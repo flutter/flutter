@@ -499,5 +499,28 @@ void main() {
       expect(none, equals(1));
       expect(without.processHistory, isEmpty);
     });
+
+    test('refuses a malformed target pattern with the hint, before Bazel is run', () async {
+      final testEnv = TestEnvironment.withTestEngine();
+      addTearDown(testEnv.cleanup);
+
+      final runner = ToolCommandRunner(environment: testEnv.environment, configs: linuxConfigs());
+      final int result = await runner.run([
+        'test',
+        '--config',
+        'host_debug',
+        '--backend',
+        'bazel',
+        'fml:fml_unittests',
+        '--',
+        '--gtest_filter=*',
+      ]);
+
+      expect(result, equals(1));
+      expect(testEnv.processHistory, isEmpty, reason: 'bazel should not run for invalid input');
+      expect(testEnv.testLogs.map((r) => r.message), [
+        allOf(contains('Invalid target pattern "fml:fml_unittests"'), isNot(contains('#0'))),
+      ]);
+    });
   });
 }

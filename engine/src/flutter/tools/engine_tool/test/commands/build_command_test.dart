@@ -982,5 +982,30 @@ The input testing/foo:foo matches no targets, configs or files.
         ),
       );
     });
+
+    test('refuses a malformed target pattern with the hint, before Bazel is run', () async {
+      final testEnv = TestEnvironment.withTestEngine();
+      addTearDown(testEnv.cleanup);
+
+      final runner = ToolCommandRunner(environment: testEnv.environment, configs: linuxConfigs());
+      final int result = await runner.run([
+        'build',
+        '--config',
+        'host_debug',
+        '--backend',
+        'bazel',
+        '//flutter/fml:fml_unittests',
+        'flutter/fml',
+      ]);
+
+      expect(result, equals(1));
+      expect(testEnv.processHistory, isEmpty, reason: 'bazel should not run for invalid input');
+      expect(testEnv.testLogs, [
+        logRecord(
+          allOf(contains('Invalid target pattern "flutter/fml"'), isNot(contains('#0'))),
+          level: Logger.errorLevel,
+        ),
+      ]);
+    });
   });
 }

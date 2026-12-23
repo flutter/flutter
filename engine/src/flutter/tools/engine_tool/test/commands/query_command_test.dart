@@ -377,4 +377,34 @@ void main() {
     expect(tests, equals(0));
     expect(testOnly.processHistory.single.command.last, 'tests(//engine/src/...)');
   });
+
+  test('query targets --backend bazel rejects a malformed target pattern with a hint', () async {
+    final testEnvironment = TestEnvironment.withTestEngine();
+    addTearDown(testEnvironment.cleanup);
+
+    final builders = TestBuilderConfig();
+    builders.addBuild(name: 'linux/host_debug', dimension: TestDroneDimension.linux);
+    final runner = ToolCommandRunner(
+      environment: testEnvironment.environment,
+      configs: {'local_engine': builders.buildConfig(path: 'ci/builders/local_engine.json')},
+    );
+    final int result = await runner.run(<String>[
+      'query',
+      'targets',
+      '--backend',
+      'bazel',
+      '//flutter/fml/...',
+      'flutter/fml',
+    ]);
+
+    expect(result, equals(1));
+    expect(
+      testEnvironment.processHistory,
+      isEmpty,
+      reason: 'bazel should not run for invalid input',
+    );
+    expect(stringsFromLogs(testEnvironment.testLogs), [
+      allOf(contains('Invalid target pattern "flutter/fml"'), isNot(contains('#0'))),
+    ]);
+  });
 }
