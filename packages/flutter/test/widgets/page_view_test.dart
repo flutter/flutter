@@ -1176,6 +1176,58 @@ void main() {
     });
   }
 
+  testWidgets('Changing physics while shrinking the viewport keeps an in-range fling active', (
+    WidgetTester tester,
+  ) async {
+    final controller = PageController(initialPage: 5);
+    addTearDown(controller.dispose);
+    var scrollEndCount = 0;
+    Widget build(double width, ScrollPhysics physics) {
+      return Directionality(
+        textDirection: TextDirection.ltr,
+        child: Center(
+          child: SizedBox(
+            width: width,
+            child: NotificationListener<ScrollEndNotification>(
+              onNotification: (ScrollEndNotification notification) {
+                scrollEndCount++;
+                return false;
+              },
+              child: PageView.builder(
+                controller: controller,
+                physics: physics,
+                pageSnapping: false,
+                itemCount: 20,
+                itemBuilder: (BuildContext context, int index) => Text('Page $index'),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    await tester.pumpWidget(build(800.0, const ClampingScrollPhysics()));
+    await tester.fling(find.byType(PageView), const Offset(-100.0, 0.0), 1000.0);
+    await tester.pump();
+
+    // Wait until only the velocity scaled to the smaller viewport is below the
+    // velocity tolerance.
+    final ScrollPosition position = controller.position;
+    final double tolerance = position.physics.toleranceFor(position).velocity;
+    for (var i = 0; i < 2000 && position.activity!.velocity >= tolerance * 1.6; i++) {
+      await tester.pump(const Duration(milliseconds: 1));
+    }
+    expect(position.activity!.velocity, inExclusiveRange(tolerance, tolerance * 1.6));
+
+    await tester.pumpWidget(build(500.0, const BouncingScrollPhysics()));
+    expect(controller.position.outOfRange, isFalse);
+    expect(controller.position.isScrollingNotifier.value, isTrue);
+    expect(scrollEndCount, 0);
+
+    await tester.pumpAndSettle();
+    expect(scrollEndCount, 1);
+  });
+
   testWidgets('Shrinking viewportFraction during a fling with physics that stop it early', (
     WidgetTester tester,
   ) async {

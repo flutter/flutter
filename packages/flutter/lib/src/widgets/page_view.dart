@@ -650,8 +650,7 @@ class _PageBallisticScrollActivity extends BallisticScrollActivity {
   @override
   void applyNewDimensions() {
     if (delegate case final _PagePosition position
-        when identical(position.physics, _physics) &&
-            _pageExtent != 0.0 &&
+        when _pageExtent != 0.0 &&
             position._pageExtent != 0.0 &&
             _minPage != null &&
             _maxPage != null) {
@@ -661,7 +660,9 @@ class _PageBallisticScrollActivity extends BallisticScrollActivity {
           (position.maxScrollExtent - position._initialPageOffset) / position._pageExtent;
       // Only the page extent changed, so applyMoveTo already keeps the
       // simulation aligned with the pages.
-      if (_isSamePage(_minPage, minPage) && _isSamePage(_maxPage, maxPage)) {
+      if (identical(position.physics, _physics) &&
+          _isSamePage(_minPage, minPage) &&
+          _isSamePage(_maxPage, maxPage)) {
         return;
       }
       // Restarting with the velocity converted to a smaller page extent must not
@@ -672,6 +673,9 @@ class _PageBallisticScrollActivity extends BallisticScrollActivity {
           position._pageExtent < _pageExtent &&
           physics.createBallisticSimulation(position, velocity) == null &&
           physics.createBallisticSimulation(position, super.velocity) != null) {
+        // The physics or the page bounds changed, so the simulation has to
+        // restart. Restart with the velocity that keeps the fling active.
+        position.goBallistic(super.velocity);
         return;
       }
     }
