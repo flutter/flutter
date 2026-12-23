@@ -6,7 +6,8 @@
 
 """A trial of a Windows builder's build under Bazel, beside the archives GN's builder uploaded.
 
-    windows_trial.py --build "ci\\host_debug"
+    windows_trial.py --builder-file flutter/ci/builders/windows_arm_host_engine.json \\
+        --build "ci\\host_profile_arm64"
 
 The Windows builds that ship an engine are GN's (ci/builders/windows_*.json).
 Before one of them is given to Bazel, this script does on a Windows CI
@@ -73,9 +74,6 @@ import windows_probe  # pylint: disable=wrong-import-position
 
 # What the files this script keeps in the logs directory are named with.
 PREFIX = 'windows_trial_'
-
-# The builder file of the Windows builds that upload an x64 engine.
-BUILDER_FILE = 'flutter/ci/builders/windows_host_engine.json'
 
 # The seconds the script has in all, and how many of them are kept back
 # from the build for what follows it: the comparison and the removal of the
@@ -914,7 +912,7 @@ def argument_parser():
   parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
   parser.add_argument('--build', required=True, help="The build's name in its builder file.")
   parser.add_argument(
-      '--builder-file', default=BUILDER_FILE, help='The builder file, under engine/src.'
+      '--builder-file', required=True, help="The build's builder file, under engine/src."
   )
   parser.add_argument('--budget', type=int, default=BUDGET_SECS, help='Seconds for all of it.')
   parser.add_argument(

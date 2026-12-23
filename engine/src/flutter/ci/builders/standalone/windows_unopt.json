@@ -41,19 +41,34 @@
             "test_timeout_secs": 3300
         },
         {
-            "name": "windows_bazel_trial_arm64",
+            "name": "windows_bazel_trial_arm64_profile",
             "language": "python3",
             "script": "flutter/build/bazel/windows_trial.py",
             "parameters": [
                 "--builder-file",
                 "flutter/ci/builders/windows_arm_host_engine.json",
                 "--build",
-                "ci\\host_debug_arm64",
+                "ci\\host_profile_arm64",
                 "--budget",
-                "2400"
+                "1500"
             ],
             "max_attempts": 1,
-            "test_timeout_secs": 2700
+            "test_timeout_secs": 1800
+        },
+        {
+            "name": "windows_bazel_trial_arm64_release",
+            "language": "python3",
+            "script": "flutter/build/bazel/windows_trial.py",
+            "parameters": [
+                "--builder-file",
+                "flutter/ci/builders/windows_arm_host_engine.json",
+                "--build",
+                "ci\\host_release_arm64",
+                "--budget",
+                "1500"
+            ],
+            "max_attempts": 1,
+            "test_timeout_secs": 1800
         },
         {
             "language": "python3",

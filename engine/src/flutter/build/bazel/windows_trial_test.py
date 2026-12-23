@@ -97,6 +97,12 @@ def checked_in_engine_src():
   return None
 
 
+def trial_steps(engine_src):
+  """The steps of the Windows test builder's file that run the trial script."""
+  with open(os.path.join(engine_src, *STEPS_FILE.split('/')), encoding='utf-8') as stream:
+    return [test for test in json.load(stream)['tests'] if test.get('script') == TRIAL_SCRIPT]
+
+
 # llvm-readobj's two listings of a DLL, as windows_probe reads them: what it
 # exports and imports and the PDB it names; its sections.
 LINKS = """Export {
@@ -355,10 +361,8 @@ class BuilderBuildTest(TrialTestCase):
     engine_src = checked_in_engine_src()
     if engine_src is None:
       self.skipTest('no builder files beside the module')
-    with open(os.path.join(engine_src, *STEPS_FILE.split('/')), encoding='utf-8') as stream:
-      steps = [test for test in json.load(stream)['tests'] if test.get('script') == TRIAL_SCRIPT]
     tried = []
-    for step in steps:
+    for step in trial_steps(engine_src):
       arguments = windows_trial.argument_parser().parse_args(step['parameters'])
       build = windows_trial.builder_build(engine_src, arguments.builder_file, arguments.build)
       self.assertTrue(build['targets'], step['name'])
@@ -371,9 +375,38 @@ class BuilderBuildTest(TrialTestCase):
           step['name']
       )
       self.assertEqual(step['max_attempts'], 1, step['name'])
-    # The arm64 debug build is on trial. The x64 host builds are the
+    # The arm64 profile and release builds are on trial; the arm64 debug
+    # build's trial has passed and left. The x64 host builds are the
     # builders' own under Bazel and are tried no more.
-    self.assertEqual(tried, ['ci/host_debug_arm64'])
+    self.assertEqual(tried, ['ci/host_profile_arm64', 'ci/host_release_arm64'])
+
+  def test_tools_gn_finds_each_steps_build_by_the_trials_flags(self):
+    # tools/gn --bazel looks a build up in the converter's table by the
+    # flags it is handed (bazel_ci.match_build) and stops when no build has
+    # them: the trial then has no build directory and builds nothing. A
+    # trial hands it the builder file's flags in a Bazel build's form; in a
+    # presubmit with --no-lto after those that lack it, unless the step asks
+    # for the build's own.
+    engine_src = checked_in_engine_src()
+    if engine_src is None:
+      self.skipTest('no builder files beside the module')
+    table = bazel_ci.load_builds(engine_src, 'windows')
+    for step in trial_steps(engine_src):
+      arguments = windows_trial.argument_parser().parse_args(step['parameters'])
+      build = windows_trial.builder_build(engine_src, arguments.builder_file, arguments.build)
+      own = windows_trial.bazel_flags(build['flags'])
+      forms = [(own, [])]
+      if not arguments.own_flags:
+        lto_off = [] if bazel_ci.NO_LTO_FLAG in own else [bazel_ci.LTO_OFF_OPTION]
+        forms.append((windows_trial.presubmit_flags(own), lto_off))
+      expected = (os.path.basename(arguments.builder_file), arguments.build)
+      for flags, options in forms:
+        found = bazel_ci.match_build(table, flags)
+        self.assertEqual((found['file'], found['name']), expected, step['name'])
+        self.assertEqual(found['options'], options, step['name'])
+        self.assertTrue(
+            found['install'].startswith('//engine/src/flutter/ci/builders:'), step['name']
+        )
 
   def test_the_checked_in_arm64_builds_are_gns_and_can_be_tried(self):
     # windows_arm_host_engine.json's three builds are GN's: the bucket holds
@@ -1367,10 +1400,10 @@ class MainTest(TrialTestCase):
         unittest.mock.patch.object(windows_probe.Probe, 'watchdog'), \
         unittest.mock.patch.object(windows_trial, 'deadline_seconds', return_value=deadline), \
         unittest.mock.patch.object(windows_trial, 'trial') as trial:
-      status = windows_trial.main(
-          ['windows_trial.py', '--build', 'ci\\host_release', '--engine-src', self.engine_src] +
-          arguments
-      )
+      status = windows_trial.main([
+          'windows_trial.py', '--builder-file', BUILDER_FILE, '--build', 'ci\\host_release',
+          '--engine-src', self.engine_src
+      ] + arguments)
     self.assertEqual(status, 0)
     return trial
 
@@ -1379,6 +1412,15 @@ class MainTest(TrialTestCase):
     self.assertEqual(trial.call_args[0][1:], (BUILDER_FILE, 'ci\\host_release', False))
     trial = self.main_with(['--own-flags'], None)
     self.assertEqual(trial.call_args[0][1:], (BUILDER_FILE, 'ci\\host_release', True))
+
+  def test_a_step_names_its_builder_file(self):
+    # The script chooses no file by itself: the one it once named holds the
+    # builds that are Bazel's already, which a trial refuses.
+    with contextlib.redirect_stderr(io.StringIO()) as errors, self.assertRaises(SystemExit):
+      windows_trial.main([
+          'windows_trial.py', '--build', 'ci\\host_release', '--engine-src', self.engine_src
+      ])
+    self.assertIn('--builder-file', errors.getvalue())
 
   def test_the_report_says_how_far_the_deadline_is(self):
     self.main_with([], 1234.9)
@@ -1391,8 +1433,8 @@ class MainTest(TrialTestCase):
         unittest.mock.patch.object(windows_probe.Probe, 'watchdog') as watchdog, \
         unittest.mock.patch.object(windows_trial, 'trial', side_effect=RuntimeError('broken')):
       status = windows_trial.main([
-          'windows_trial.py', '--build', 'ci\\host_debug', '--engine-src', self.engine_src,
-          '--budget', '100'
+          'windows_trial.py', '--builder-file', BUILDER_FILE, '--build', 'ci\\host_debug',
+          '--engine-src', self.engine_src, '--budget', '100'
       ])
     self.assertEqual(status, 0)
     watchdog.assert_called_once_with(100 + windows_trial.WATCHDOG_GRACE_SECS)

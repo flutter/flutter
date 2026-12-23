@@ -1099,12 +1099,12 @@ there on. The arm64 builds (`windows_arm_host_engine.json`), the Android
 builders' Windows `gen_snapshot` (`windows_android_aot_engine.json`) and the
 test builders' own builds are GN's. The arm64 builds have a configuration
 and an install here (`ci/builders/configs.bazelrc`: the arm64 Windows
-platform, `docs/toolchains.md`), and the debug one is on trial (below).
+platform, `docs/toolchains.md`), and are tried one after the other (below).
 
 **The trial of a build that ships** is how each of the three came there,
 and how the others will: a test step of `Windows windows_unopt`, right
-after the probe, `windows_trial.py --build <name> --budget <seconds>`
-(`--builder-file` for a file other than `windows_host_engine.json`).
+after the probe, `windows_trial.py --builder-file <file> --build <name>
+--budget <seconds>`.
 Neither of the two can fail the build, and the recipe stops at the first
 test that does; so what they report comes before the tests that can -- GN's
 own, with a test of upstream's that fails now and then, and the port's real
@@ -1198,16 +1198,27 @@ Bazel's actions 1,993 came from the workers' cache -- 1,995 of the tools'
 2,115 compiles have the command line they had in the profile build -- and
 3,560 ran there. That trial has left the builder again too.
 
-**The arm64 debug build is on trial now**: `ci\host_debug_arm64` of
+**The arm64 debug build** -- `ci\host_debug_arm64` of
 `windows_arm_host_engine.json`, the build an x64 machine makes for Windows
-on arm64 (`tools/gn --windows-cpu arm64`), with 40 minutes. GN's builder
-builds it too, so the bucket holds GN's archives of the same commit, and
-the report says besides which machine each DLL and program is for: arm64,
-but for the `gen_snapshot.exe` beside the engine's DLL, which GN builds with
-its host toolchain and which runs where an application is built. No
-presubmit runs what such a build makes -- none of its test builders is an
-arm64 Windows machine -- so the archives held against GN's are all a
-presubmit shows of it.
+on arm64 (`tools/gn --windows-cpu arm64`) -- was tried first, and built the
+first time (23 December, eleven minutes with nothing of it in a cache,
+nearly ten of them the wrapped Dart build's 3,213 compiles on the workers).
+GN's builder builds it too, so the bucket holds GN's archives of the same
+commit: the seven archives have GN's entries and GN's modes, and GN's order
+but for the two whose order differs in the x64 build as well; each of the
+16 DLLs and programs has GN's exports and imported DLLs name for name, the
+Windows shell's DLL 165 and 25, and that DLL is 9,728 bytes larger than
+GN's in 45 million. The report says besides which machine each DLL and
+program is for: arm64 on both sides, but for the `gen_snapshot.exe` beside
+the engine's DLL, x64 on both, which GN builds with its host toolchain and
+which runs where an application is built. That trial has left the builder
+again.
+
+**The arm64 profile and release builds are on trial now**
+(`ci\host_profile_arm64`, `ci\host_release_arm64`), each as a presubmit
+builds it, with 25 minutes each. No presubmit runs what an arm64 build
+makes -- none of its test builders is an arm64 Windows machine -- so the
+archives held against GN's are all a presubmit shows of it.
 
 The x64 debug build's trial ran in six presubmits
 with one result: GN's entries and modes in every archive, 30 of the 36
