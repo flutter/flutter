@@ -87,6 +87,7 @@ import java.util.List;
   // to this FlutterActivityAndFragmentDelegate.
   @NonNull private Host host;
   @Nullable private FlutterEngine flutterEngine;
+  @Nullable private String cachedEngineId;
   @VisibleForTesting @Nullable FlutterView flutterView;
   @Nullable private PlatformPlugin platformPlugin;
   @Nullable private SensitiveContentPlugin sensitiveContentPlugin;
@@ -139,6 +140,7 @@ import java.util.List;
   void release() {
     this.host = null;
     this.flutterEngine = null;
+    this.cachedEngineId = null;
     this.flutterView = null;
     this.platformPlugin = null;
     this.sensitiveContentPlugin = null;
@@ -151,6 +153,16 @@ import java.util.List;
   @Nullable
   /* package */ FlutterEngine getFlutterEngine() {
     return flutterEngine;
+  }
+
+  /**
+   * Returns the cache ID from which this delegate acquired its {@link FlutterEngine}, or {@code
+   * null} if the engine was provided via {@link Host#provideFlutterEngine(Context)} or created by
+   * this delegate.
+   */
+  @Nullable
+  /* package */ String getAttachedCachedEngineId() {
+    return cachedEngineId;
   }
 
   /**
@@ -286,6 +298,7 @@ import java.util.List;
     String cachedEngineId = host.getCachedEngineId();
     if (cachedEngineId != null) {
       flutterEngine = FlutterEngineCache.getInstance().get(cachedEngineId);
+      this.cachedEngineId = cachedEngineId;
       isFlutterEngineFromHost = true;
       if (flutterEngine == null) {
         throw new IllegalStateException(
@@ -299,6 +312,7 @@ import java.util.List;
     // Second, defer to subclasses for a custom FlutterEngine.
     flutterEngine = host.provideFlutterEngine(host.getContext());
     if (flutterEngine != null) {
+      this.cachedEngineId = null;
       isFlutterEngineFromHost = true;
       return;
     }
@@ -319,6 +333,7 @@ import java.util.List;
       flutterEngine =
           flutterEngineGroup.createAndRunEngine(
               addEntrypointOptions(new FlutterEngineGroup.Options(host.getContext())));
+      this.cachedEngineId = null;
       isFlutterEngineFromHost = false;
       return;
     }
@@ -341,6 +356,7 @@ import java.util.List;
                 new FlutterEngineGroup.Options(host.getContext())
                     .setAutomaticallyRegisterPlugins(false)
                     .setWaitForRestorationData(host.shouldRestoreAndSaveState())));
+    this.cachedEngineId = null;
     isFlutterEngineFromHost = false;
   }
 
@@ -779,11 +795,13 @@ import java.util.List;
     if (host.shouldDestroyEngineWithHost()) {
       flutterEngine.destroy();
 
-      if (host.getCachedEngineId() != null) {
-        FlutterEngineCache.getInstance().remove(host.getCachedEngineId());
+      if (cachedEngineId != null
+          && FlutterEngineCache.getInstance().get(cachedEngineId) == flutterEngine) {
+        FlutterEngineCache.getInstance().remove(cachedEngineId);
       }
 
       flutterEngine = null;
+      cachedEngineId = null;
     }
 
     isAttached = false;

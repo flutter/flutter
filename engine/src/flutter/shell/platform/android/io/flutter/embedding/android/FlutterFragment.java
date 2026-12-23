@@ -483,7 +483,6 @@ public class FlutterFragment extends Fragment
           ARG_FLUTTERVIEW_TRANSPARENCY_MODE,
           transparencyMode != null ? transparencyMode.name() : TransparencyMode.transparent.name());
       args.putBoolean(ARG_SHOULD_ATTACH_ENGINE_TO_ACTIVITY, shouldAttachEngineToActivity);
-      args.putBoolean(ARG_DESTROY_ENGINE_WITH_FRAGMENT, true);
       args.putBoolean(
           ARG_SHOULD_AUTOMATICALLY_HANDLE_ON_BACK_PRESSED, shouldAutomaticallyHandleOnBackPressed);
       args.putBoolean(ARG_SHOULD_DELAY_FIRST_ANDROID_VIEW_DRAW, shouldDelayFirstAndroidViewDraw);
@@ -982,7 +981,6 @@ public class FlutterFragment extends Fragment
           ARG_FLUTTERVIEW_TRANSPARENCY_MODE,
           transparencyMode != null ? transparencyMode.name() : TransparencyMode.transparent.name());
       args.putBoolean(ARG_SHOULD_ATTACH_ENGINE_TO_ACTIVITY, shouldAttachEngineToActivity);
-      args.putBoolean(ARG_DESTROY_ENGINE_WITH_FRAGMENT, true);
       args.putBoolean(
           ARG_SHOULD_AUTOMATICALLY_HANDLE_ON_BACK_PRESSED, shouldAutomaticallyHandleOnBackPressed);
       args.putBoolean(ARG_SHOULD_DELAY_FIRST_ANDROID_VIEW_DRAW, shouldDelayFirstAndroidViewDraw);
@@ -1410,7 +1408,8 @@ public class FlutterFragment extends Fragment
   @Nullable
   @Override
   public String getCachedEngineId() {
-    return getArguments().getString(ARG_CACHED_ENGINE_ID, null);
+    Bundle args = getArguments();
+    return args != null ? args.getString(ARG_CACHED_ENGINE_ID, null) : null;
   }
 
   /**
@@ -1429,27 +1428,46 @@ public class FlutterFragment extends Fragment
    * FlutterFragment} rather than one that was created implicitly in the {@code FlutterFragment}.
    */
   /* package */ boolean isFlutterEngineInjected() {
-    return delegate.isFlutterEngineFromHost();
+    return delegate != null && delegate.isFlutterEngineFromHost();
   }
 
   /**
    * Returns false if the {@link io.flutter.embedding.engine.FlutterEngine} within this {@code
    * FlutterFragment} should outlive the {@code FlutterFragment}, itself.
    *
-   * <p>Defaults to true if no custom {@link io.flutter.embedding.engine.FlutterEngine is provided},
-   * false if a custom {@link FlutterEngine} is provided.
+   * <p>Defaults to true if no custom {@link io.flutter.embedding.engine.FlutterEngine} is provided,
+   * false if a cached or custom {@link FlutterEngine} is provided. When hosted as the managed,
+   * non-cached fragment of a {@link FlutterFragmentActivity} without an explicit {@link
+   * #ARG_DESTROY_ENGINE_WITH_FRAGMENT} argument, defers to {@link
+   * FlutterFragmentActivity#shouldDestroyEngineWithHost()}.
+   *
+   * <p>For host-provided engines, engine provenance is only known while attached (after {@link
+   * #onAttach(Context)} and before {@link #onDetach()} releases the delegate).
    */
   @Override
   public boolean shouldDestroyEngineWithHost() {
-    boolean explicitDestructionRequested =
-        getArguments().getBoolean(ARG_DESTROY_ENGINE_WITH_FRAGMENT, false);
-    if (getCachedEngineId() != null || delegate.isFlutterEngineFromHost()) {
-      // Only destroy a cached engine if explicitly requested by app developer.
-      return explicitDestructionRequested;
+    Bundle args = getArguments();
+    if (args != null && args.containsKey(ARG_DESTROY_ENGINE_WITH_FRAGMENT)) {
+      return args.getBoolean(ARG_DESTROY_ENGINE_WITH_FRAGMENT);
+    }
+    if (getCachedEngineId() == null) {
+      FragmentActivity attachedActivity = getActivity();
+      if (attachedActivity instanceof FlutterFragmentActivity) {
+        FlutterFragmentActivity flutterFragmentActivity =
+            (FlutterFragmentActivity) attachedActivity;
+        if (flutterFragmentActivity.isManagedFlutterFragment(this)) {
+          return flutterFragmentActivity.shouldDestroyEngineWithHost();
+        }
+      }
+    }
+    // delegate is null before onAttach() and after onDetach() releases it.
+    if (getCachedEngineId() != null || (delegate != null && delegate.isFlutterEngineFromHost())) {
+      // Only destroy a cached or host-provided engine if explicitly requested by app developer.
+      return false;
     } else {
       // If this Fragment created the FlutterEngine, destroy it by default unless
       // explicitly requested not to.
-      return getArguments().getBoolean(ARG_DESTROY_ENGINE_WITH_FRAGMENT, true);
+      return true;
     }
   }
 
@@ -1568,7 +1586,10 @@ public class FlutterFragment extends Fragment
    *
    * <p>Consider returning a cached {@link io.flutter.embedding.engine.FlutterEngine} instance from
    * this method to avoid the typical warm-up time that a new {@link
-   * io.flutter.embedding.engine.FlutterEngine} instance requires.
+   * io.flutter.embedding.engine.FlutterEngine} instance requires. By default, a provided {@link
+   * io.flutter.embedding.engine.FlutterEngine} is not destroyed when this {@code FlutterFragment}
+   * is destroyed; the provider is responsible for destroying it unless destruction is explicitly
+   * requested via {@link #shouldDestroyEngineWithHost()}.
    *
    * <p>If null is returned then a new default {@link io.flutter.embedding.engine.FlutterEngine}
    * will be created to back this {@code FlutterFragment}.
