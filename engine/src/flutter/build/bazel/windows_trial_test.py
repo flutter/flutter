@@ -334,69 +334,17 @@ class BuilderBuildTest(TrialTestCase):
     with self.assertRaisesRegex(windows_trial.TrialError, 'is not read'):
       windows_trial.builder_build(self.engine_src, 'flutter/ci/builders/none.json', 'x')
 
-  def test_the_checked_in_build_uploads_seven_archives(self):
+  def test_the_checked_in_x64_builds_are_bazels_and_not_to_be_tried(self):
+    # windows_host_engine.json's three builds are the builders' own under
+    # Bazel: what the bucket holds for them is Bazel's upload, and a trial
+    # beside it would hold a build against itself.
     engine_src = checked_in_engine_src()
     if engine_src is None:
       self.skipTest('no builder files beside the module')
-    build = windows_trial.builder_build(engine_src, BUILDER_FILE, 'ci\\host_debug')
-    self.assertEqual(build['directory'], 'ci/host_debug')
-    self.assertEqual(len(build['targets']), 7)
-    self.assertEqual(len(build['uploads']), 7)
-    for local, remote in build['uploads']:
-      self.assertEqual(local, 'out/ci/host_debug/zip_archives/' + remote)
-
-  def test_the_checked_in_release_build_is_a_presubmits_without_lto(self):
-    engine_src = checked_in_engine_src()
-    if engine_src is None:
-      self.skipTest('no builder files beside the module')
-    build = windows_trial.builder_build(engine_src, BUILDER_FILE, 'ci\\host_release')
-    self.assertEqual(build['directory'], 'ci/host_release')
-    self.assertEqual(
-        build['targets'], ['windows', 'gen_snapshot', 'flutter/build/archives:windows_flutter']
-    )
-    self.assertEqual(
-        build['uploads'], [(
-            'out/ci/host_release/zip_archives/windows-x64-release/windows-x64-flutter.zip',
-            'windows-x64-release/windows-x64-flutter.zip'
-        )]
-    )
-    # What tools/gn --bazel makes of the flags, from the table beside this
-    # module: the build's own are a build with link-time optimization, a
-    # presubmit's the same build with it turned off.
-    builds = bazel_ci.load_builds(engine_src, 'windows')
-    flags = windows_trial.bazel_flags(build['flags'])
-    own = bazel_ci.match_build(builds, flags)
-    self.assertEqual((own['name'], own['options']), ('ci\\host_release', []))
-    presubmit = bazel_ci.match_build(builds, windows_trial.presubmit_flags(flags))
-    self.assertEqual((presubmit['name'], presubmit['config'], presubmit['options']),
-                     ('ci\\host_release', own['config'], [bazel_ci.LTO_OFF_OPTION]))
-
-  def test_the_checked_in_profile_build_is_a_presubmits_too(self):
-    engine_src = checked_in_engine_src()
-    if engine_src is None:
-      self.skipTest('no builder files beside the module')
-    build = windows_trial.builder_build(engine_src, BUILDER_FILE, 'ci\\host_profile')
-    self.assertEqual(build['directory'], 'ci/host_profile')
-    self.assertEqual(
-        build['targets'], ['windows', 'gen_snapshot', 'flutter/build/archives:windows_flutter']
-    )
-    # The archive that has the VM service's snapshot library beside the
-    # release build's entries.
-    self.assertEqual(
-        build['uploads'], [(
-            'out/ci/host_profile/zip_archives/windows-x64-profile/windows-x64-flutter.zip',
-            'windows-x64-profile/windows-x64-flutter.zip'
-        )]
-    )
-    # tools/gn --bazel finds the build by its own flags, and a presubmit's
-    # is the same build without link-time optimization.
-    builds = bazel_ci.load_builds(engine_src, 'windows')
-    flags = windows_trial.bazel_flags(build['flags'])
-    own = bazel_ci.match_build(builds, flags)
-    self.assertEqual((own['name'], own['options']), ('ci\\host_profile', []))
-    presubmit = bazel_ci.match_build(builds, windows_trial.presubmit_flags(flags))
-    self.assertEqual((presubmit['name'], presubmit['config'], presubmit['options']),
-                     ('ci\\host_profile', own['config'], [bazel_ci.LTO_OFF_OPTION]))
+    for name in ('ci\\host_debug', 'ci\\host_profile', 'ci\\host_release'):
+      with self.assertRaises(windows_trial.TrialError) as raised:
+        windows_trial.builder_build(engine_src, BUILDER_FILE, name)
+      self.assertEqual(str(raised.exception), '%s is a Bazel build already: nothing to try' % name)
 
   def test_the_trial_steps_name_builds_and_end_in_their_time(self):
     engine_src = checked_in_engine_src()
@@ -418,12 +366,9 @@ class BuilderBuildTest(TrialTestCase):
           step['name']
       )
       self.assertEqual(step['max_attempts'], 1, step['name'])
-    # The debug build as a presubmit builds it, and the release build with
-    # its own flags, which is with link-time optimization.
-    self.assertEqual(tried, ['ci/host_debug', 'ci/host_release'])
-    self.assertEqual([
-        windows_trial.argument_parser().parse_args(step['parameters']).own_flags for step in steps
-    ], [False, True])
+    # No build is on trial now: the x64 host builds are the builders' own
+    # under Bazel, and the next trials come with the next builds' port.
+    self.assertEqual(tried, [])
 
 
 class BazelFlagsTest(unittest.TestCase):

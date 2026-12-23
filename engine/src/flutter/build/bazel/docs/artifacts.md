@@ -110,6 +110,25 @@ SDK's wasm modules hold their functions and their data in the order of
 Bazel's link line, as a binary lists its libraries: the same functions at
 other indices and addresses, a few of them inlined or merged otherwise.
 
+The Windows x64 host builds' archives were held against GN's of the same
+commit, entry by entry, before their builder file gave the builds to Bazel
+(`ci.md`, "The trial of a build that ships"). Every archive has GN's
+entries with GN's modes; two list them in another order (`artifacts.zip`
+from its fourth entry on, the Dart SDK's archive from its second). The Dart
+SDK's 814 entries and the client wrapper's 37 are GN's byte for byte, and
+so are 30 of the 36 of `artifacts.zip`. The engine's own binaries export
+and import what GN's do, name for name, and differ from them in size by a
+few kilobytes either way. The largest difference is the Windows shell's DLL
+(`flutter_windows.dll`), 24 to 28 kilobytes more in 22 to 47 million bytes:
+the two links keep different copies of the same inline functions of the C++
+library -- the same template compiled under two targets' flags gives copies
+of different size -- and the order of a link's inputs decides which copy
+stays. The Impeller SDK's static library is half a percent larger. A binary
+that Bazel links names its PDB without the directory GN's link writes
+before the name, and a program's PDB is `<name>.pdb` where GN's is
+`<name>.exe.pdb`; the PDB the shell's archive ships has the name its DLL
+asks for under both.
+
 The GTK bundle places every header the copy `publish_headers_linux` lays
 into `flutter_linux/` at its build-directory path -- GN's `foreach` over
 `get_target_outputs(":publish_headers_linux")` with `destination =

@@ -342,7 +342,8 @@ the test for real, and so does the command from `engine/src`.
   spares GN's pkg-config on a bot without the desktop's packages, asks for
   what the sysroot-based build has already, and its test runner runs as
   `run_tests.py --type binaries` as the Mac licenses builder's does);
-  Windows. The Mac engine builders build this way
+  the Windows builders but `windows_host_engine`, whose three builds are
+  Bazel's ("Windows", below). The Mac engine builders build this way
   (`mac_host_engine`, `mac_android_aot_engine`, `mac_ios_engine` and
   `_ddm`), and so do the eight standalone Mac test builders that replaced
   `mac_unopt.json` (#195868, #196027: `ci/builders/standalone/mac_*.json`,
@@ -704,8 +705,9 @@ make no convenience links (one command only reads
 the lock file, and fails where a step of CI, with Bazel's default, would
 rewrite it). The
 build's `download_bazelisk` brings bazelisk, as
-on the other hosts. The step goes when the first Windows build under Bazel
-takes its place.
+on the other hosts. The step goes when the last Windows build has gone to
+Bazel: the three x64 host builds have (below), the arm64 builds and the
+Android builders' Windows `gen_snapshot` are tried next.
 
 The builder's last test steps are the port's real ones. The first:
 `bazel_ci.py test --rbe --experimental_convenience_symlinks=ignore -c dbg`
@@ -1082,23 +1084,38 @@ trial, or comes back for one: a case that no Windows machine has run is as
 new to it as a file, and one such case, in a file the rules' tests already
 ran there, once turned the builder red.
 
-**The trial of a build that ships** is the builder's second test, right
-after the probe: `windows_trial.py --build "ci\host_debug" --budget 1500`.
-Neither of the
-two can fail the build, and the recipe stops at the first test that does;
-so what they report comes before the tests that can -- GN's own, with a
-test of upstream's that fails now and then, and the port's real steps.
-The Windows builds that upload
-an engine are other builders' (`ci/builders/windows_host_engine.json` and
-its neighbours) and GN's: their file wants no tests among them, and they
-are the first stage of a presubmit, which every other build waits for. So
-the build is tried here, where nothing waits: the script reads it from its
-builder file, gives its flags the form a Bazel build's have (`--rbe` as
-`--no-rbe --bazel --bazel-rbe`), and runs the builder's own sequence in the
-build's own directory, which this machine has not got -- `tools/gn
-<flags>`, then `ninja -C out/ci/host_debug <the build's targets>` (the
-table's `windows` builds; the install there is a batch file that starts
-`build_defs/dist/install_files.py`, since Windows starts no shell script).
+**The three x64 host builds are the builders' own under Bazel**
+(`ci/builders/windows_host_engine.json`: `ci\host_debug`, `ci\host_profile`
+and `ci\host_release`). Their file says `--no-rbe --bazel --bazel-rbe` where
+it said `--rbe`, and asks the sync for bazelisk (`download_bazelisk`), as
+the Linux and Mac builds' files do. The recipe then does what it did under
+GN -- `tools/gn <flags>`, with `--no-lto` after them in a presubmit, `ninja
+-C out/ci/host_debug <the build's targets>`, the uploads -- and `tools/gn`
+finds the build among the table's `windows` builds (the install there is a
+batch file that starts `build_defs/dist/install_files.py`, since Windows
+starts no shell script). What a presubmit's Windows framework, tool and
+plugin tests take from the bucket for these three builds is Bazel's from
+there on. The arm64 builds (`windows_arm_host_engine.json`), the Android
+builders' Windows `gen_snapshot` (`windows_android_aot_engine.json`) and the
+test builders' own builds are GN's.
+
+**The trial of a build that ships** is how each of the three came there,
+and how the others will: a test step of `Windows windows_unopt`, right
+after the probe, `windows_trial.py --build <name> --budget <seconds>`
+(`--builder-file` for a file other than `windows_host_engine.json`).
+Neither of the two can fail the build, and the recipe stops at the first
+test that does; so what they report comes before the tests that can -- GN's
+own, with a test of upstream's that fails now and then, and the port's real
+steps. The Windows builds that upload an engine are other builders': their
+file wants no tests among them, and they are the first stage of a
+presubmit, which every other build waits for. So a build that is still GN's
+is tried here, where nothing waits: the script reads it from its builder
+file, gives its flags the form a Bazel build's have (`--rbe` as `--no-rbe
+--bazel --bazel-rbe`), and runs the builder's own sequence in the build's
+own directory, which this machine has not got -- `tools/gn <flags>`, then
+`ninja -C out/<the build's directory> <the build's targets>`. A build that
+is Bazel's already it refuses: what the bucket holds for that one is its
+own upload.
 Then each archive the builder uploads is held against GN's own of the same
 commit: the engine's builders have uploaded theirs by then, to the bucket
 the framework's tests take a presubmit's engine from, which anyone can
@@ -1167,24 +1184,41 @@ releases are served from -- the shell's DLL is 24,576 bytes larger in 23.8
 million, `gen_snapshot.exe` 512 bytes smaller and the snapshot's DLL 1,536,
 each section in GN's place. That trial has left the builder again too.
 
-The second trial now is the release build with its own flags:
-`windows_trial.py --build "ci\host_release" --own-flags --budget 2400`. Its
-library is the one an app ships, and no Windows machine has built it with
-link-time optimization under Bazel. The trial is there for that one answer
-and leaves again.
+The release build was tried so next (`--build "ci\host_release"
+--own-flags`), and built the first time as well (22 December, eleven and a
+half minutes, nine of them the wrapped Dart build's 2,173 compiles on the
+workers): GN's ten entries in GN's order with GN's modes, the shell's DLL
+with GN's 165 exports and 26 imported DLLs name for name, `gen_snapshot.exe`
+with GN's nine imported DLLs. Beside GN's postsubmit archive of the commit
+the branch stood on, the shell's DLL is 24,064 bytes larger in 22.7 million
+and `gen_snapshot.exe` 512 bytes smaller, each section in GN's place. Of
+Bazel's actions 1,993 came from the workers' cache -- 1,995 of the tools'
+2,115 compiles have the command line they had in the profile build -- and
+3,560 ran there. That trial has left the builder again too.
 
-A trial's time is its step's word, 25 and 40 minutes at most, and each
-step's own limit is five minutes more, 75 minutes together: the probe and
-the trials stand before the builder's own tests, which need the rest of the
-builder's time. The build with ThinLTO has most of it. The flag is in every
+No step tries a build now. The debug build's trial ran in six presubmits
+with one result: GN's entries and modes in every archive, 30 of the 36
+entries of `artifacts.zip` byte for byte, and the differences
+`docs/artifacts.md` lists -- the largest the shell's DLL, 27,648 bytes more
+in 47 million, by the two PDBs' account different copies of the same inline
+functions that the two links keep. It left when the builder file gave the
+three builds to Bazel: from then on the bucket holds Bazel's archives for
+them, and a trial would hold a build against itself.
+
+A trial's time is its step's word, and the step's own limit five minutes
+more: the probe and the trials stand before the builder's own tests, which
+need the rest of the builder's time. The debug build's trial had 25
+minutes and a build with ThinLTO 40, most of the 75 the two limits made
+together. The flag is in every
 compile's key -- 5,555 of Bazel's, the build's own 3,440 and its tools'
 2,115, and the wrapped Dart build's 1,789 -- so the first such build found
-none of them in the workers' cache. The release build finds the profile
-build's tools there (1,995 of the 2,115 have the same command line) and
-compiles its own anew. The links run the ThinLTO backends on the machine.
+none of them in the workers' cache. The release build, after it, found the
+profile build's tools there and compiled its own anew. The links run the
+ThinLTO backends on the machine.
 The profile build's first run, as a presubmit builds it, took eleven
 minutes for 3,560 remote actions of Bazel's and 1,789 of the wrapped Dart
-build's; its first run with ThinLTO took nine, for 5,553 and 1,789.
+build's; its first run with ThinLTO took nine, for 5,553 and 1,789; the
+release build's with ThinLTO eleven and a half, for 3,560 and 2,173.
 Each trial's report says how far off the task's deadline is as the recipe
 hands it to the step (`LUCI_CONTEXT`). It is the step's own: a step limited
 to 1,800 s read 1,799, with more than an hour of the builder's time left.

@@ -4806,7 +4806,9 @@
           "--runtime-mode",
           "debug",
           "--no-lto",
-          "--rbe"
+          "--no-rbe",
+          "--bazel",
+          "--bazel-rbe"
         ],
         "build_directory": "ci/host_debug",
         "config": "windows_host_debug",
@@ -4840,7 +4842,9 @@
           "--runtime-mode",
           "profile",
           "--thin-lto",
-          "--rbe"
+          "--no-rbe",
+          "--bazel",
+          "--bazel-rbe"
         ],
         "build_directory": "ci/host_profile",
         "config": "ci_windows_host_profile",
@@ -4870,7 +4874,9 @@
           "--runtime-mode",
           "release",
           "--thin-lto",
-          "--rbe"
+          "--no-rbe",
+          "--bazel",
+          "--bazel-rbe"
         ],
         "build_directory": "ci/host_release",
         "config": "ci_windows_host_release",

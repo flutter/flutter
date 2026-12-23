@@ -94,7 +94,10 @@ BUILDS = [HOST_DEBUG_UNOPT, HOST_DEBUG, HOST_DEBUG_NO_PREBUILT, UNSUPPORTED]
 WINDOWS_HOST_DEBUG = {
     'file': 'windows_host_engine.json',
     'name': 'ci\\host_debug',
-    'gn': ['--target-dir', 'ci/host_debug', '--runtime-mode', 'debug', '--no-lto', '--rbe'],
+    'gn': [
+        '--target-dir', 'ci/host_debug', '--runtime-mode', 'debug', '--no-lto', '--no-rbe',
+        '--bazel', '--bazel-rbe'
+    ],
     'build_directory': 'ci/host_debug',
     'config': 'windows_host_debug',
     'unsupported': [],
@@ -1643,11 +1646,14 @@ class RealTableTest(unittest.TestCase):
     if not os.path.isfile(bazel_ci.builds_table(engine_src)):
       self.skipTest('no builds.json beside the module')
     remote = local = 0
-    for host in ('linux', 'mac'):
+    of_windows = []
+    for host in ('linux', 'mac', 'windows'):
       for build in bazel_ci.load_builds(engine_src, host):
         flags = build['gn']
         if '--bazel' not in flags:
           continue
+        if host == 'windows':
+          of_windows.append(build['name'])
         # The file's own say: --no-rbe for the recipe, --bazel-rbe after it
         # for a build on RBE.
         self.assertIn('--no-rbe', flags, build['name'])
@@ -1660,6 +1666,65 @@ class RealTableTest(unittest.TestCase):
         self.assertIs(bazel_ci.rbe_flag(flags + ['--no-goma', '--no-rbe']), False, build['name'])
     self.assertGreater(remote, 10)
     self.assertGreater(local, 0)
+    # A Windows machine's: the three x64 host builds, at least.
+    for name in ('ci\\host_debug', 'ci\\host_profile', 'ci\\host_release'):
+      self.assertIn(name, of_windows)
+
+  def test_the_windows_x64_builds_are_found_by_the_recipes_flags(self):
+    # The recipe hands tools/gn the file's flags, and in a presubmit
+    # --no-lto after those that lack it: the same build either way, a
+    # presubmit's with its link-time optimization turned off.
+    this = os.path.abspath(__file__)
+    engine_src = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(this))))
+    builder_file = os.path.join(engine_src, 'flutter', 'ci', 'builders', 'windows_host_engine.json')
+    if not os.path.isfile(bazel_ci.builds_table(engine_src)) or not os.path.isfile(builder_file):
+      self.skipTest('no builds.json or no builder file beside the module')
+    with open(builder_file, encoding='utf-8') as stream:
+      of_file = {build['name']: build['gn'] for build in json.load(stream)['builds']}
+    self.assertEqual(sorted(of_file), ['ci\\host_debug', 'ci\\host_profile', 'ci\\host_release'])
+    builds = bazel_ci.load_builds(engine_src, 'windows')
+    for name, flags in of_file.items():
+      self.assertIn('--bazel', flags, name)
+      # --no-rbe for the recipe, which then starts no proxy of its own.
+      self.assertIn('--no-rbe', flags, name)
+      self.assertNotIn('--rbe', flags, name)
+      own = bazel_ci.match_build(builds, flags)
+      self.assertEqual((own['name'], own['options']), (name, []))
+      self.assertIsNotNone(own['install'], name)
+      self.assertIs(bazel_ci.rbe_flag(flags), True, name)
+      as_recipe = flags if bazel_ci.NO_LTO_FLAG in flags else flags + [bazel_ci.NO_LTO_FLAG]
+      presubmit = bazel_ci.match_build(builds, as_recipe)
+      self.assertEqual((presubmit['name'], presubmit['config']), (name, own['config']))
+      # The debug build says --no-lto itself, and the recipe adds no second:
+      # nothing to turn off. The two with ThinLTO have theirs turned off.
+      expected = [] if bazel_ci.NO_LTO_FLAG in flags else [bazel_ci.LTO_OFF_OPTION]
+      self.assertEqual(presubmit['options'], expected, name)
+
+  def test_every_bazel_build_brings_bazelisk(self):
+    # tools/gn --bazel runs the checkout's bazelisk, which the sync fetches
+    # for a build whose file asks for it (download_bazelisk) and for no
+    # other: a Bazel build without the variable has nothing to run.
+    this = os.path.abspath(__file__)
+    engine_src = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(this))))
+    builders = pathlib.Path(engine_src) / 'flutter' / 'ci' / 'builders'
+    files = sorted(builders.glob('*.json')) + sorted(builders.glob('standalone/*.json'))
+    if not files:
+      self.skipTest('no builder files beside the module')
+    checked = collections.Counter()
+    for path in files:
+      description = json.loads(path.read_text(encoding='utf-8'))
+      # A standalone file is one build; the others list theirs.
+      for build in description.get('builds', [description]):
+        if '--bazel' not in (build.get('gn') or []):
+          continue
+        variables = build.get('gclient_variables') or {}
+        self.assertIs(
+            variables.get('download_bazelisk'), True, '%s: %s' % (path.name, build.get('name'))
+        )
+        checked[path.name.split('_')[0]] += 1
+    self.assertGreater(checked['linux'], 10)
+    self.assertGreater(checked['mac'], 10)
+    self.assertGreaterEqual(checked['windows'], 3)
 
 
 class RootBazelrcTest(unittest.TestCase):
