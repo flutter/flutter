@@ -367,7 +367,7 @@ class BuilderBuildTest(TrialTestCase):
       build = windows_trial.builder_build(engine_src, arguments.builder_file, arguments.build)
       self.assertTrue(build['targets'], step['name'])
       self.assertTrue(build['uploads'], step['name'])
-      tried.append(build['directory'])
+      tried.append((build['directory'], arguments.own_flags))
       # The script ends by itself before the recipe would end the step: a
       # step the recipe ends has failed, and the build with it.
       self.assertLess(
@@ -375,10 +375,11 @@ class BuilderBuildTest(TrialTestCase):
           step['name']
       )
       self.assertEqual(step['max_attempts'], 1, step['name'])
-    # The arm64 profile and release builds are on trial; the arm64 debug
-    # build's trial has passed and left. The x64 host builds are the
-    # builders' own under Bazel and are tried no more.
-    self.assertEqual(tried, ['ci/host_profile_arm64', 'ci/host_release_arm64'])
+    # The arm64 profile and release builds are on trial with their own
+    # flags, which is with link-time optimization; the three arm64 builds'
+    # trials as a presubmit builds them have passed and left. The x64 host
+    # builds are the builders' own under Bazel and are tried no more.
+    self.assertEqual(tried, [('ci/host_profile_arm64', True), ('ci/host_release_arm64', True)])
 
   def test_tools_gn_finds_each_steps_build_by_the_trials_flags(self):
     # tools/gn --bazel looks a build up in the converter's table by the

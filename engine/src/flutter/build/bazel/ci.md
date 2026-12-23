@@ -1214,11 +1214,33 @@ the engine's DLL, x64 on both, which GN builds with its host toolchain and
 which runs where an application is built. That trial has left the builder
 again.
 
-**The arm64 profile and release builds are on trial now**
-(`ci\host_profile_arm64`, `ci\host_release_arm64`), each as a presubmit
-builds it, with 25 minutes each. No presubmit runs what an arm64 build
-makes -- none of its test builders is an arm64 Windows machine -- so the
-archives held against GN's are all a presubmit shows of it.
+**The arm64 profile and release builds** (`ci\host_profile_arm64`,
+`ci\host_release_arm64`) were tried next, each as a presubmit builds it,
+and each built the first time (23 December, in twelve minutes and in five
+and a quarter, most of either the wrapped Dart build's compiles on the
+workers). The profile build's archive has GN's eleven entries and the
+release build's GN's ten, in GN's order with GN's modes, seven of either
+the same bytes. The Windows shell's DLL is for arm64 on both sides and has
+GN's 165 exports and 25 imported DLLs name for name; it is 8,192 bytes
+larger than GN's in 20.5 million in the profile build and 8,704 in 19.7
+million in the release build. `gen_snapshot.exe` is for x64 on both sides
+and 512 bytes smaller than GN's. The profile build's snapshot DLL -- the
+first AOT snapshot for arm64 that the build's `gen_snapshot` wrote on a
+Windows machine under Bazel -- is for arm64 on both sides, with GN's two
+exports and no imported DLL, a code section of GN's size and 1,536 bytes
+less data, as the x64 build's has. Those trials have left the builder
+again.
+
+**The same two builds are on trial now with their own flags**
+(`--own-flags`), which is with ThinLTO: the profile build with 35 minutes,
+the release build with 25. Analysed for a Windows machine, each compiles
+3,392 files for arm64 with `-flto=thin` -- all but one assembly -- and its
+tools' 2,115 for x64 with it. The tools' compiles have the command lines
+the x64 builds' had with ThinLTO, and the release build's are the profile
+build's but for 120, so the second trial has less to compile whatever the
+workers' cache still holds. No presubmit runs what an arm64 build makes --
+none of its test builders is an arm64 Windows machine -- so the archives
+held against GN's are all a presubmit shows of it.
 
 The x64 debug build's trial ran in six presubmits
 with one result: GN's entries and modes in every archive, 30 of the 36
