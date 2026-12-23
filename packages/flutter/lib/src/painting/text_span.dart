@@ -24,6 +24,8 @@ import 'text_scaler.dart';
 
 // Examples can assume:
 // late TextSpan myTextSpan;
+// late TextStyle baseStyle;
+// late TextStyle yellowBackground;
 
 /// An immutable span of text.
 ///
@@ -460,7 +462,46 @@ class TextSpan extends InlineSpan implements HitTestTarget, MouseTrackerAnnotati
   /// Splits the [text] of this span where the styles of the attributes
   /// change, and applies the attributes to the [children].
   ///
-  /// See [InlineSpan.applyAttributes] for the tree that this returns.
+  /// Tree structure and style inheritance are preserved: a touched [TextSpan]
+  /// becomes a textless parent whose children are its text pieces followed by
+  /// its original children. Adjacent text whose merged style is equal stays in
+  /// one piece.
+  ///
+  /// For example, applying `TextRange(start: 3, end: 5)` with
+  /// `yellowBackground` to:
+  ///
+  /// ```dart
+  /// TextSpan(
+  ///   text: 'hello ',
+  ///   style: baseStyle,
+  ///   children: <InlineSpan>[TextSpan(text: 'world')],
+  /// )
+  /// ```
+  ///
+  /// produces:
+  ///
+  /// ```dart
+  /// TextSpan(
+  ///   style: baseStyle,
+  ///   children: <InlineSpan>[
+  ///     TextSpan(text: 'hel'),
+  ///     TextSpan(text: 'lo', style: yellowBackground),
+  ///     TextSpan(text: ' '),
+  ///     TextSpan(text: 'world'), // kept by identity
+  ///   ],
+  /// )
+  /// ```
+  ///
+  /// The [mouseCursor] is copied to each piece (it is not inherited). Rebuilt
+  /// spans and pieces are plain [TextSpan]s, even for subclasses. A subclass
+  /// that has to keep its type overrides this method.
+  ///
+  /// A span with a [recognizer], [onEnter], [onExit], [semanticsLabel], or
+  /// [semanticsIdentifier] is currently skipped (left unchanged) because
+  /// [TextSpan] does not yet support these properties on a parent span for its
+  /// children; see https://github.com/flutter/flutter/issues/197907 and
+  /// https://github.com/flutter/flutter/issues/197960. Its children are still
+  /// visited.
   @override
   InlineSpan applyAttributesVisitor(TextAttributeCursor cursor) {
     if (cursor.isDone) {

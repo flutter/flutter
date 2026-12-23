@@ -23,8 +23,6 @@ import 'text_style.dart';
 
 // Examples can assume:
 // late InlineSpan myInlineSpan;
-// late TextStyle baseStyle;
-// late TextStyle yellowBackground;
 
 /// Mutable wrapper of an integer that can be passed by reference to track a
 /// value across a recursive stack.
@@ -393,60 +391,22 @@ abstract class InlineSpan extends DiagnosticableTree {
   /// Applies `attributes` to this span and returns the resulting [InlineSpan]
   /// tree.
   ///
-  /// [TextAttribute.range] offsets are in
+  /// The offsets of each [TextAttribute.range] are in
   /// `toPlainText(includeSemanticsLabels: false)`, and the result has the same
   /// plain text. Overlapping attributes merge in list order (later wins, see
   /// [TextAttribute.style]).
   ///
-  /// Each span in the tree decides how the attributes apply to itself, in its
-  /// [applyAttributesVisitor]. By default a span is returned unchanged.
+  /// Spans that no attribute touches are kept by identity. If nothing is
+  /// touched, this span is returned unchanged.
   ///
-  /// For [TextSpan]s, tree structure and style inheritance are preserved: a
-  /// touched [TextSpan] becomes a textless parent whose children are its text
-  /// pieces followed by its original children. Adjacent text whose merged
-  /// style is equal stays in one piece. Untouched spans (with untouched
-  /// descendants) are kept by identity; if nothing is touched, this span is
-  /// returned unchanged.
+  /// Ranges must not start or end inside a UTF-16 surrogate pair. Such a
+  /// range fails an assertion in debug mode. It is not repaired: a span
+  /// that starts or ends inside a pair has a lone surrogate.
   ///
-  /// For example, applying `TextRange(start: 3, end: 5)` with
-  /// `yellowBackground` to:
+  /// See also:
   ///
-  /// ```dart
-  /// TextSpan(
-  ///   text: 'hello ',
-  ///   style: baseStyle,
-  ///   children: <InlineSpan>[TextSpan(text: 'world')],
-  /// )
-  /// ```
-  ///
-  /// produces:
-  ///
-  /// ```dart
-  /// TextSpan(
-  ///   style: baseStyle,
-  ///   children: <InlineSpan>[
-  ///     TextSpan(text: 'hel'),
-  ///     TextSpan(text: 'lo', style: yellowBackground),
-  ///     TextSpan(text: ' '),
-  ///     TextSpan(text: 'world'), // kept by identity
-  ///   ],
-  /// )
-  /// ```
-  ///
-  /// Edge cases:
-  /// - [TextSpan.mouseCursor] is copied to each piece (it is not inherited).
-  ///   Rebuilt spans and pieces are plain [TextSpan]s, even for subclasses. A
-  ///   subclass that has to keep its type overrides [applyAttributesVisitor].
-  /// - Spans with [TextSpan.recognizer], [TextSpan.onEnter], [TextSpan.onExit],
-  ///   [TextSpan.semanticsLabel], or [TextSpan.semanticsIdentifier] are currently
-  ///   skipped (left unchanged) because [TextSpan] does not yet support these
-  ///   properties on a parent span for its children; see
-  ///   https://github.com/flutter/flutter/issues/197907 and
-  ///   https://github.com/flutter/flutter/issues/197960.
-  /// - Ranges must not start or end inside a UTF-16 surrogate pair. Such a
-  ///   range fails an assertion in debug mode. It is not repaired: a span
-  ///   that starts or ends inside a pair has a lone surrogate.
-  /// - [PlaceholderSpan]s are never changed.
+  ///  * [TextSpan.applyAttributesVisitor], which describes the tree that a
+  ///    [TextSpan] returns.
   InlineSpan applyAttributes(List<TextAttribute> attributes) {
     assert(() {
       for (final attribute in attributes) {
@@ -466,7 +426,7 @@ abstract class InlineSpan extends DiagnosticableTree {
       final String text = toPlainText(includeSemanticsLabels: false);
       for (final attribute in attributes) {
         for (final offset in <int>[attribute.range.start, attribute.range.end]) {
-          if (_isInsideSurrogatePair(text, offset)) {
+          if (_debugIsInsideSurrogatePair(text, offset)) {
             throw FlutterError.fromParts(<DiagnosticsNode>[
               ErrorSummary(
                 'A TextAttribute has a range that starts or ends inside a surrogate pair.',
@@ -489,7 +449,7 @@ abstract class InlineSpan extends DiagnosticableTree {
     return cursor.isDone ? this : applyAttributesVisitor(cursor);
   }
 
-  static bool _isInsideSurrogatePair(String text, int index) {
+  static bool _debugIsInsideSurrogatePair(String text, int index) {
     return index > 0 &&
         index < text.length &&
         (text.codeUnitAt(index) & 0xFC00) == 0xDC00 &&

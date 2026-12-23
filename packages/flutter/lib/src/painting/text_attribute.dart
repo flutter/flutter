@@ -18,7 +18,7 @@ import 'text_style.dart';
 /// An attribute applied to a range of plain text via
 /// [InlineSpan.applyAttributes].
 ///
-/// [range] uses offsets into `InlineSpan.toPlainText(includeSemanticsLabels: false)`,
+/// The [range] uses offsets into `InlineSpan.toPlainText(includeSemanticsLabels: false)`,
 /// where each [PlaceholderSpan] is one code unit.
 @immutable
 class TextAttribute {
@@ -39,6 +39,11 @@ class TextAttribute {
   /// [TextStyle.foreground], and a later [TextStyle.backgroundColor] replaces
   /// an earlier [TextStyle.background], and the other way around. This is
   /// unlike [TextStyle.merge], which keeps the `Paint`.
+  ///
+  /// Properties are replaced, not combined, as in [TextStyle.merge]. A later
+  /// [TextStyle.decoration] replaces an earlier one, so an underline and a
+  /// strikethrough from two attributes do not both show. To show both, one
+  /// attribute has to have the combined decoration.
   ///
   /// Against the style that the text already has, the rules of a child
   /// [TextSpan] apply: a [TextStyle.color] does not show on text whose style
