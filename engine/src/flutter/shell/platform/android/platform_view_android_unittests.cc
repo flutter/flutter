@@ -360,6 +360,7 @@ TEST(AndroidPlatformView,
   settings.enable_software_rendering = false;
   settings.enable_impeller = true;
   settings.enable_surface_control = true;
+  settings.enable_android_performance_hints = false;
 
   auto jni =
       std::make_shared<::testing::NiceMock<MockPlatformViewAndroidJNI>>();
