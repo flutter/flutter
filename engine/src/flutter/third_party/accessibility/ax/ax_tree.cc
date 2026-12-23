@@ -978,15 +978,20 @@ bool AXTree::Unserialize(const AXTreeUpdate& update) {
 
   // Notify observers of subtrees and nodes that are about to be destroyed or
   // reparented, this must be done before applying any updates to the tree.
-  for (auto&& pair : update_state.node_id_to_pending_data) {
-    const AXNode::AXID node_id = pair.first;
-    const std::unique_ptr<PendingStructureChanges>& data = pair.second;
-    if (data->DoesNodeExpectSubtreeOrNodeWillBeDestroyed()) {
-      if (AXNode* node = GetFromId(node_id)) {
-        if (data->DoesNodeExpectSubtreeWillBeDestroyed())
-          NotifySubtreeWillBeReparentedOrDeleted(node, &update_state);
-        if (data->DoesNodeExpectNodeWillBeDestroyed())
-          NotifyNodeWillBeReparentedOrDeleted(node, &update_state);
+  {
+    // Every live text range measures the text around its endpoints here. The
+    // tree does not change until all of them are notified, so they share this.
+    ScopedAXPositionTextLengthCache text_length_cache;
+    for (auto&& pair : update_state.node_id_to_pending_data) {
+      const AXNode::AXID node_id = pair.first;
+      const std::unique_ptr<PendingStructureChanges>& data = pair.second;
+      if (data->DoesNodeExpectSubtreeOrNodeWillBeDestroyed()) {
+        if (AXNode* node = GetFromId(node_id)) {
+          if (data->DoesNodeExpectSubtreeWillBeDestroyed())
+            NotifySubtreeWillBeReparentedOrDeleted(node, &update_state);
+          if (data->DoesNodeExpectNodeWillBeDestroyed())
+            NotifyNodeWillBeReparentedOrDeleted(node, &update_state);
+        }
       }
     }
   }
@@ -1164,9 +1169,13 @@ bool AXTree::Unserialize(const AXTreeUpdate& update) {
 
   // Now that the unignored cached values are up to date, update observers to
   // the nodes that were deleted from the tree but not reparented.
-  for (AXNode::AXID node_id : update_state.removed_node_ids) {
-    if (!update_state.IsCreatedNode(node_id))
-      NotifyNodeHasBeenDeleted(node_id);
+  {
+    // Text ranges that left a deleted subtree now measure the remaining text.
+    ScopedAXPositionTextLengthCache text_length_cache;
+    for (AXNode::AXID node_id : update_state.removed_node_ids) {
+      if (!update_state.IsCreatedNode(node_id))
+        NotifyNodeHasBeenDeleted(node_id);
+    }
   }
 
   // Now that the unignored cached values are up to date, update observers to

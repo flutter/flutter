@@ -461,6 +461,57 @@ TEST(AXTreeTest, NoReparentingOfRootIfNoNewRoot) {
   EXPECT_FALSE(test_observer.tree_data_changed());
 }
 
+// Records whether text lengths are being cached during each kind of
+// notification.
+class TextLengthCacheObserver : public AXTreeObserver {
+ public:
+  void OnSubtreeWillBeDeleted(AXTree* tree, AXNode* node) override {
+    subtree_deletions++;
+    cached_in_deletions &= !!ScopedAXPositionTextLengthCache::current();
+  }
+  void OnNodeDeleted(AXTree* tree, int32_t node_id) override {
+    node_deletions++;
+    cached_in_deletions &= !!ScopedAXPositionTextLengthCache::current();
+  }
+  void OnAtomicUpdateFinished(AXTree* tree,
+                              bool root_changed,
+                              const std::vector<Change>& changes) override {
+    cached_after_update |= !!ScopedAXPositionTextLengthCache::current();
+  }
+
+  int subtree_deletions = 0;
+  int node_deletions = 0;
+  bool cached_in_deletions = true;
+  bool cached_after_update = false;
+};
+
+// Observers that keep text positions valid measure the text around them before
+// and after a subtree is deleted. They share the lengths in both rounds.
+TEST(AXTreeTest, TextLengthsAreCachedOnlyInDeletionNotifications) {
+  AXTreeUpdate initial_state;
+  initial_state.root_id = 1;
+  initial_state.nodes.resize(3);
+  initial_state.nodes[0].id = 1;
+  initial_state.nodes[0].child_ids = {2, 3};
+  initial_state.nodes[1].id = 2;
+  initial_state.nodes[2].id = 3;
+  AXTree tree(initial_state);
+
+  TextLengthCacheObserver observer;
+  tree.AddObserver(&observer);
+  AXTreeUpdate update;
+  update.nodes.resize(1);
+  update.nodes[0].id = 1;
+  ASSERT_TRUE(tree.Unserialize(update));
+  tree.RemoveObserver(&observer);
+
+  EXPECT_EQ(2, observer.subtree_deletions);
+  EXPECT_EQ(2, observer.node_deletions);
+  EXPECT_TRUE(observer.cached_in_deletions);
+  EXPECT_FALSE(observer.cached_after_update);
+  EXPECT_EQ(nullptr, ScopedAXPositionTextLengthCache::current());
+}
+
 TEST(AXTreeTest, NoReparentingIfOnlyRemovedAndChangedNotReAdded) {
   AXNodeData root;
   root.id = 1;

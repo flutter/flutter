@@ -117,7 +117,8 @@ class AX_EXPORT ScopedAXEmbeddedObjectBehaviorSetter {
 };
 
 // While alive, remembers text lengths of anchors on this thread. Nothing that
-// affects them, e.g. the tree, may change meanwhile: keep it to one API call.
+// affects them, e.g. the tree, may change meanwhile: keep it to one API call or
+// to one round of notifications about an unchanged tree.
 class ScopedAXPositionTextLengthCache {
  public:
   ScopedAXPositionTextLengthCache()

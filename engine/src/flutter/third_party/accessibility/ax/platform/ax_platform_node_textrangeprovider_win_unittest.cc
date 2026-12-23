@@ -7,6 +7,7 @@
 #include <UIAutomationClient.h>
 #include <UIAutomationCoreApi.h>
 
+#include <algorithm>
 #include <filesystem>
 #include <memory>
 #include <utility>
@@ -6775,6 +6776,94 @@ TEST_F(AXPlatformNodeTextRangeProviderTest,
 
   EXPECT_EQ(root_1.id, GetEnd(range.Get())->anchor_id());
   EXPECT_EQ(3, GetEnd(range.Get())->text_offset());
+}
+
+TEST_F(AXPlatformNodeTextRangeProviderTest,
+       TestDeleteSubtreesThatIncludeManyRanges) {
+  // One update deletes the second and the fourth paragraph while a range is
+  // alive on every line. The endpoints on a deleted line must move to the same
+  // offset in the root, or to its end if less text is left there. Ranges on the
+  // other paragraphs must not move.
+  //
+  // ++1 kRootWebArea
+  // ++++2..5 kGenericContainer, each with two kStaticText lines
+  constexpr int kParagraphCount = 4;
+  constexpr int kLinesPerParagraph = 2;
+  // A Hebrew word and an emoji: seven UTF-16 code units, as an emoji takes two.
+  const std::string line_text =
+      "\xD7\xA9\xD7\x9C\xD7\x95\xD7\x9D \xF0\x9F\x98\x80";
+  constexpr int kLineLength = 7;
+  constexpr int kRemainingLength =
+      kParagraphCount / 2 * kLinesPerParagraph * kLineLength;
+
+  AXNodeData root;
+  root.id = 1;
+  root.role = ax::mojom::Role::kRootWebArea;
+  std::vector<AXNodeData> paragraphs;
+  std::vector<AXNodeData> lines;
+  for (int i = 0; i < kParagraphCount; ++i) {
+    AXNodeData paragraph;
+    paragraph.id = 2 + i;
+    paragraph.role = ax::mojom::Role::kGenericContainer;
+    for (int j = 0; j < kLinesPerParagraph; ++j) {
+      AXNodeData line;
+      line.id = 100 + i * kLinesPerParagraph + j;
+      line.role = ax::mojom::Role::kStaticText;
+      line.SetName(line_text);
+      paragraph.child_ids.push_back(line.id);
+      lines.push_back(line);
+    }
+    root.child_ids.push_back(paragraph.id);
+    paragraphs.push_back(paragraph);
+  }
+
+  AXTreeUpdate update;
+  AXTreeID tree_id = AXTreeID::CreateNewAXTreeID();
+  update.root_id = root.id;
+  update.tree_data.tree_id = tree_id;
+  update.has_tree_data = true;
+  update.nodes = {root};
+  update.nodes.insert(update.nodes.end(), paragraphs.begin(), paragraphs.end());
+  update.nodes.insert(update.nodes.end(), lines.begin(), lines.end());
+  Init(update);
+
+  AXPlatformNodeWin* owner = static_cast<AXPlatformNodeWin*>(
+      AXPlatformNodeFromNode(GetNodeFromTree(tree_id, root.id)));
+  std::vector<ComPtr<AXPlatformNodeTextRangeProviderWin>> ranges(lines.size());
+  for (size_t i = 0; i < lines.size(); ++i) {
+    const AXNode* line_node = GetTree()->GetFromId(lines[i].id);
+    CreateTextRangeProviderWin(
+        ranges[i], owner,
+        /*start_anchor*/ line_node, /*start_offset*/ 0,
+        /*start_affinity*/ ax::mojom::TextAffinity::kDownstream,
+        /*end_anchor*/ line_node, /*end_offset*/ kLineLength,
+        /*end_affinity*/ ax::mojom::TextAffinity::kDownstream);
+  }
+
+  root.child_ids = {paragraphs[0].id, paragraphs[2].id};
+  AXTreeUpdate deletion;
+  deletion.nodes = {root};
+  ASSERT_TRUE(GetTree()->Unserialize(deletion));
+
+  for (size_t i = 0; i < lines.size(); ++i) {
+    SCOPED_TRACE(i);
+    const int paragraph = static_cast<int>(i) / kLinesPerParagraph;
+    const auto& start = GetStart(ranges[i].Get());
+    const auto& end = GetEnd(ranges[i].Get());
+    if (paragraph % 2 == 0) {
+      EXPECT_EQ(lines[i].id, start->anchor_id());
+      EXPECT_EQ(0, start->text_offset());
+      EXPECT_EQ(lines[i].id, end->anchor_id());
+      EXPECT_EQ(kLineLength, end->text_offset());
+    } else {
+      const int line_start = static_cast<int>(i) * kLineLength;
+      EXPECT_EQ(root.id, start->anchor_id());
+      EXPECT_EQ(std::min(line_start, kRemainingLength), start->text_offset());
+      EXPECT_EQ(root.id, end->anchor_id());
+      EXPECT_EQ(std::min(line_start + kLineLength, kRemainingLength),
+                end->text_offset());
+    }
+  }
 }
 
 // TODO(schectman) https://github.com/flutter/flutter/issues/117012
