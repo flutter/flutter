@@ -514,7 +514,7 @@ void main() {
         selection: TextSelection.collapsed(offset: 1),
       );
       await tester.pump();
-      expect(find.widgetWithText(TestListTile, 'bobcat'), findsOneWidget);
+      expect(find.widgetWithText(TestListTile, 'bobcat'), findsOne);
 
       // Click the option. A real click spans at least one frame between the
       // pointer going down and coming back up, so pump in between.
@@ -532,7 +532,7 @@ void main() {
       expect(find.byType(TestListTile), findsNothing);
       expect(controller.text, 'bobcat');
       expect(selected, 'bobcat');
-    }, variant: TargetPlatformVariant.all());
+    });
 
     testWidgets(
       'tapping the popup of a focused non-editable descendant keeps the selection and the tap',
@@ -606,7 +606,7 @@ void main() {
         await tester.pump();
         popupController.show();
         await tester.pump();
-        expect(find.widgetWithText(TestListTile, 'Item'), findsOneWidget);
+        expect(find.widgetWithText(TestListTile, 'Item'), findsOne);
         expect(paragraph.selections, isNotEmpty);
 
         // Click the popup item across a frame.
@@ -623,7 +623,6 @@ void main() {
         expect(anchorFocusNode.hasFocus, isTrue);
         expect(paragraph.selections, isNotEmpty);
       },
-      variant: TargetPlatformVariant.all(),
     );
 
     group('focus moving to a descendant', () {
@@ -667,7 +666,7 @@ void main() {
 
         expect(fieldFocusNode.hasFocus, isTrue);
         expect(paragraph.selections, isEmpty);
-      }, variant: TargetPlatformVariant.all());
+      });
 
       testWidgets(
         'moving the focus to an editable descendant with the keyboard dismisses the selection',
@@ -685,7 +684,6 @@ void main() {
           expect(fieldFocusNode.hasFocus, isTrue);
           expect(paragraph.selections, isEmpty);
         },
-        variant: TargetPlatformVariant.all(),
       );
 
       testWidgets('focusing a non-editable descendant keeps the selection', (
@@ -703,7 +701,73 @@ void main() {
 
         expect(buttonFocusNode.hasFocus, isTrue);
         expect(paragraph.selections, isNotEmpty);
-      }, variant: TargetPlatformVariant.all());
+      });
+
+      testWidgets(
+        'moving focus from a non-editable descendant to an editable descendant with a click dismisses the selection',
+        (WidgetTester tester) async {
+          final buttonFocusNode = FocusNode();
+          final fieldFocusNode = FocusNode();
+          addTearDown(buttonFocusNode.dispose);
+          addTearDown(fieldFocusNode.dispose);
+
+          final RenderParagraph paragraph = await pumpAndSelect(
+            tester,
+            Column(
+              children: <Widget>[
+                Focus(
+                  focusNode: buttonFocusNode,
+                  child: const SizedBox(width: 100.0, height: 40.0),
+                ),
+                TestTextField(focusNode: fieldFocusNode),
+              ],
+            ),
+          );
+
+          buttonFocusNode.requestFocus();
+          await tester.pump();
+          expect(buttonFocusNode.hasFocus, isTrue);
+          expect(paragraph.selections, isNotEmpty);
+
+          await tester.tap(find.byType(TestTextField), kind: PointerDeviceKind.mouse);
+          await tester.pump();
+          expect(fieldFocusNode.hasFocus, isTrue);
+          expect(paragraph.selections, isEmpty);
+        },
+      );
+
+      testWidgets(
+        'moving focus from a non-editable descendant to an editable descendant with the keyboard dismisses the selection',
+        (WidgetTester tester) async {
+          final buttonFocusNode = FocusNode();
+          final fieldFocusNode = FocusNode();
+          addTearDown(buttonFocusNode.dispose);
+          addTearDown(fieldFocusNode.dispose);
+
+          final RenderParagraph paragraph = await pumpAndSelect(
+            tester,
+            Column(
+              children: <Widget>[
+                Focus(
+                  focusNode: buttonFocusNode,
+                  child: const SizedBox(width: 100.0, height: 40.0),
+                ),
+                TestTextField(focusNode: fieldFocusNode),
+              ],
+            ),
+          );
+
+          buttonFocusNode.requestFocus();
+          await tester.pump();
+          expect(buttonFocusNode.hasFocus, isTrue);
+          expect(paragraph.selections, isNotEmpty);
+
+          await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+          await tester.pump();
+          expect(fieldFocusNode.hasFocus, isTrue);
+          expect(paragraph.selections, isEmpty);
+        },
+      );
     });
 
     testWidgets('does not merge semantics node of the children', (WidgetTester tester) async {

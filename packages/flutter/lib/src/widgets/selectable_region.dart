@@ -459,6 +459,7 @@ class SelectableRegionState extends State<SelectableRegion>
   void initState() {
     super.initState();
     _focusNode.addListener(_handleFocusChanged);
+    FocusManager.instance.addListener(_handlePrimaryFocusChanged);
     _initMouseGestureRecognizer();
     _initTouchGestureRecognizer();
     // Right clicks.
@@ -522,6 +523,7 @@ class SelectableRegionState extends State<SelectableRegion>
       if (_focusNode.hasFocus != oldWidget.focusNode?.hasFocus) {
         _handleFocusChanged();
       }
+      _handlePrimaryFocusChanged();
     }
   }
 
@@ -550,28 +552,30 @@ class SelectableRegionState extends State<SelectableRegion>
         _selectionStatusNotifier.value = SelectableRegionSelectionStatus.changing;
         _finalizeSelectableRegionStatus();
       }
-    } else {
-      if (!_focusNode.hasPrimaryFocus &&
-          _selectionDelegate.value.hasSelection &&
-          _primaryFocusIsEditable) {
-        // The selection is dismissed when an editable descendant takes the
-        // focus, and kept when the focus moves to a non-editable descendant
-        // such as a button. This is what a browser does with the page
-        // selection, and what the native text selection does on Android and
-        // iOS.
-        clearSelection();
-        _selectionStatusNotifier.value = SelectableRegionSelectionStatus.changing;
-        _finalizeSelectableRegionStatus();
-      }
-      if (_webContextMenuEnabled) {
-        PlatformSelectableRegionContextMenu.attach(_selectionDelegate);
-      }
+    } else if (_webContextMenuEnabled) {
+      PlatformSelectableRegionContextMenu.attach(_selectionDelegate);
     }
   }
 
-  /// Whether the node that currently holds the primary focus belongs to an
-  /// [EditableText].
-  static bool get _primaryFocusIsEditable {
+  void _handlePrimaryFocusChanged() {
+    if (_selectionDelegate.value.hasSelection &&
+        _focusNode.hasFocus &&
+        !_focusNode.hasPrimaryFocus &&
+        _isPrimaryFocusEditable()) {
+      // The selection is dismissed when an editable descendant takes the
+      // focus, and kept when the focus moves to a non-editable descendant
+      // such as a button. This is what a browser does with the page
+      // selection, and what the native text selection does on Android and
+      // iOS.
+      clearSelection();
+      _selectionStatusNotifier.value = SelectableRegionSelectionStatus.changing;
+      _finalizeSelectableRegionStatus();
+    }
+  }
+
+  /// Returns whether the node that currently holds the primary focus belongs to
+  /// an [EditableText].
+  static bool _isPrimaryFocusEditable() {
     final BuildContext? context = FocusManager.instance.primaryFocus?.context;
     return context != null && context.findAncestorStateOfType<EditableTextState>() != null;
   }
@@ -1975,6 +1979,7 @@ class SelectableRegionState extends State<SelectableRegion>
     _selectionOverlay?.hideMagnifier();
     _selectionOverlay?.dispose();
     _selectionOverlay = null;
+    FocusManager.instance.removeListener(_handlePrimaryFocusChanged);
     widget.focusNode?.removeListener(_handleFocusChanged);
     _localFocusNode?.removeListener(_handleFocusChanged);
     _localFocusNode?.dispose();
