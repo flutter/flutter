@@ -121,6 +121,9 @@ void main() {
     test('converts to string', () {
       expect(TargetPattern('//foo/bar').toString(), '//foo/bar:bar');
       expect(TargetPattern('//foo/bar', 'baz').toString(), '//foo/bar:baz');
+      expect(TargetPattern('//foo/bar/...').toString(), '//foo/bar/...');
+      expect(TargetPattern('//...').toString(), '//...');
+      expect(TargetPattern.parse('//foo/bar/...').toString(), '//foo/bar/...');
     });
 
     test('converts to the GN format', () {
