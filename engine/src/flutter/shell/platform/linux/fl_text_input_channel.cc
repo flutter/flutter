@@ -29,6 +29,8 @@ static constexpr char kSetMarkedTextRect[] = "TextInput.setMarkedTextRect";
 static constexpr char kInputActionKey[] = "inputAction";
 static constexpr char kTextInputTypeKey[] = "inputType";
 static constexpr char kEnableDeltaModel[] = "enableDeltaModel";
+static constexpr char kObscureTextKey[] = "obscureText";
+static constexpr char kAutocorrectKey[] = "autocorrect";
 static constexpr char kTextInputTypeNameKey[] = "name";
 static constexpr char kTextKey[] = "text";
 static constexpr char kSelectionBaseKey[] = "selectionBase";
@@ -170,6 +172,25 @@ static FlMethodResponse* update_config(FlTextInputChannel* self,
       fl_text_input_parse_input_type_name(input_type_name, &input_type,
                                           &im_purpose, &im_hints);
     }
+  }
+
+  FlValue* obscure_text_value =
+      fl_value_lookup_string(config_value, kObscureTextKey);
+  if (obscure_text_value != nullptr &&
+      fl_value_get_type(obscure_text_value) == FL_VALUE_TYPE_BOOL &&
+      fl_value_get_bool(obscure_text_value)) {
+    im_purpose = im_purpose == GTK_INPUT_PURPOSE_NUMBER
+                     ? GTK_INPUT_PURPOSE_PIN
+                     : GTK_INPUT_PURPOSE_PASSWORD;
+  }
+
+  FlValue* autocorrect_value =
+      fl_value_lookup_string(config_value, kAutocorrectKey);
+  if (autocorrect_value != nullptr &&
+      fl_value_get_type(autocorrect_value) == FL_VALUE_TYPE_BOOL &&
+      !fl_value_get_bool(autocorrect_value)) {
+    im_hints = static_cast<GtkInputHints>(
+        (im_hints & ~GTK_INPUT_HINT_SPELLCHECK) | GTK_INPUT_HINT_NO_SPELLCHECK);
   }
 
   self->vtable->configure(input_action, enable_delta_model, input_type,
