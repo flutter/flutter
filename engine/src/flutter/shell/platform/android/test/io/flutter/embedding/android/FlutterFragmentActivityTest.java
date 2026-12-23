@@ -14,7 +14,9 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -78,6 +80,10 @@ public class FlutterFragmentActivityTest {
 
   @After
   public void tearDown() {
+    FlutterFragmentActivityWithRetainedEngine.retainedEngine = null;
+    FlutterFragmentActivityWithFreshProvidedEngine.providedEngine = null;
+    FlutterFragmentActivityWithExplicitFragmentKeepArg.providedEngine = null;
+    UnmanagedProvidedEngineFlutterFragment.providedEngine = null;
     for (FlutterEngine engine : enginesToDestroy) {
       if (FlutterEngine.engineForId(engine.getEngineId()) != null) {
         engine.destroy();
@@ -462,6 +468,39 @@ public class FlutterFragmentActivityTest {
 
     // Clean up.
     flutterFragmentActivityActivityScenario.close();
+  }
+
+  @Test
+  @Config(minSdk = Build.API_LEVELS.API_34)
+  @TargetApi(Build.API_LEVELS.API_34)
+  public void whenUsingProvidedEngine_predictiveBackStateIsPreservedOnRecreate() {
+    FlutterLoader mockFlutterLoader = mock(FlutterLoader.class);
+    FlutterJNI mockFlutterJni = mock(FlutterJNI.class);
+    when(mockFlutterJni.isAttached()).thenReturn(true);
+    FlutterEngine retainedEngine = new FlutterEngine(ctx, mockFlutterLoader, mockFlutterJni);
+    enginesToDestroy.add(retainedEngine);
+    ArgumentCaptor<PlatformMessageHandler> handlerCaptor =
+        ArgumentCaptor.forClass(PlatformMessageHandler.class);
+    verify(mockFlutterJni).setPlatformMessageHandler(handlerCaptor.capture());
+    PlatformMessageHandler messageHandler = handlerCaptor.getValue();
+    FlutterFragmentActivityWithRetainedEngine.retainedEngine = retainedEngine;
+
+    ActivityController<FlutterFragmentActivityWithRetainedEngine> controller =
+        Robolectric.buildActivity(FlutterFragmentActivityWithRetainedEngine.class).setup();
+    try {
+      FlutterFragment fragment = controller.get().retrieveExistingFlutterFragmentIfPossible();
+      sendFrameworkHandlesBack(messageHandler, true);
+      assertTrue(fragment.onBackPressedCallback.isEnabled());
+
+      controller.recreate();
+
+      FlutterFragment recreatedFragment =
+          controller.get().retrieveExistingFlutterFragmentIfPossible();
+      assertNotNull(recreatedFragment);
+      assertTrue(recreatedFragment.onBackPressedCallback.isEnabled());
+    } finally {
+      controller.pause().stop().destroy();
+    }
   }
 
   @Test
@@ -932,6 +971,354 @@ public class FlutterFragmentActivityTest {
     }
   }
 
+  @Test
+  public void itDoesNotDestroyHostProvidedEngineWhenDestroyed() {
+    FlutterLoader mockFlutterLoader = mock(FlutterLoader.class);
+    FlutterJNI mockFlutterJni = mock(FlutterJNI.class);
+    when(mockFlutterJni.isAttached()).thenReturn(true);
+    FlutterEngine retainedEngine = spy(new FlutterEngine(ctx, mockFlutterLoader, mockFlutterJni));
+    enginesToDestroy.add(retainedEngine);
+    FlutterFragmentActivityWithRetainedEngine.retainedEngine = retainedEngine;
+
+    ActivityController<FlutterFragmentActivityWithRetainedEngine> controller =
+        Robolectric.buildActivity(FlutterFragmentActivityWithRetainedEngine.class).setup();
+    try {
+      FlutterFragment fragment = controller.get().retrieveExistingFlutterFragmentIfPossible();
+      assertNotNull(fragment);
+      assertFalse(controller.get().shouldDestroyEngineWithHost());
+      assertFalse(fragment.shouldDestroyEngineWithHost());
+    } finally {
+      controller.pause().stop().destroy();
+    }
+
+    verify(retainedEngine, never()).destroy();
+  }
+
+  @Test
+  public void itDoesNotDestroyHostProvidedEngineWhenLaunchedWithNewEngineIntentBuilder() {
+    FlutterLoader mockFlutterLoader = mock(FlutterLoader.class);
+    FlutterJNI mockFlutterJni = mock(FlutterJNI.class);
+    when(mockFlutterJni.isAttached()).thenReturn(true);
+    FlutterEngine retainedEngine = spy(new FlutterEngine(ctx, mockFlutterLoader, mockFlutterJni));
+    enginesToDestroy.add(retainedEngine);
+    FlutterFragmentActivityWithRetainedEngine.retainedEngine = retainedEngine;
+
+    Intent intent =
+        new FlutterFragmentActivity.NewEngineIntentBuilder(
+                FlutterFragmentActivityWithRetainedEngine.class)
+            .build(ctx);
+    ActivityController<FlutterFragmentActivityWithRetainedEngine> controller =
+        Robolectric.buildActivity(FlutterFragmentActivityWithRetainedEngine.class, intent).setup();
+    try {
+      FlutterFragment fragment = controller.get().retrieveExistingFlutterFragmentIfPossible();
+      assertNotNull(fragment);
+      assertFalse(controller.get().shouldDestroyEngineWithHost());
+      assertFalse(fragment.shouldDestroyEngineWithHost());
+    } finally {
+      controller.pause().stop().destroy();
+    }
+
+    verify(retainedEngine, never()).destroy();
+  }
+
+  @Test
+  public void itDoesNotDestroyHostProvidedEngineWhenLaunchedWithNewEngineInGroupIntentBuilder() {
+    FlutterLoader mockFlutterLoader = mock(FlutterLoader.class);
+    FlutterJNI mockFlutterJni = mock(FlutterJNI.class);
+    when(mockFlutterJni.isAttached()).thenReturn(true);
+    FlutterEngine retainedEngine = spy(new FlutterEngine(ctx, mockFlutterLoader, mockFlutterJni));
+    enginesToDestroy.add(retainedEngine);
+    FlutterFragmentActivityWithRetainedEngine.retainedEngine = retainedEngine;
+
+    Intent intent =
+        new FlutterFragmentActivity.NewEngineInGroupIntentBuilder(
+                FlutterFragmentActivityWithRetainedEngine.class, "my_group")
+            .build(ctx);
+    ActivityController<FlutterFragmentActivityWithRetainedEngine> controller =
+        Robolectric.buildActivity(FlutterFragmentActivityWithRetainedEngine.class, intent).setup();
+    try {
+      FlutterFragment fragment = controller.get().retrieveExistingFlutterFragmentIfPossible();
+      assertNotNull(fragment);
+      assertFalse(controller.get().shouldDestroyEngineWithHost());
+      assertFalse(fragment.shouldDestroyEngineWithHost());
+    } finally {
+      controller.pause().stop().destroy();
+    }
+
+    verify(retainedEngine, never()).destroy();
+  }
+
+  @Test
+  public void itDestroysHostProvidedEngineWhenExplicitlyRequested() {
+    List<Intent> intents =
+        Arrays.asList(
+            new Intent(ctx, FlutterFragmentActivityWithFreshProvidedEngine.class),
+            new FlutterFragmentActivity.NewEngineIntentBuilder(
+                    FlutterFragmentActivityWithFreshProvidedEngine.class)
+                .build(ctx),
+            new FlutterFragmentActivity.NewEngineInGroupIntentBuilder(
+                    FlutterFragmentActivityWithFreshProvidedEngine.class, "my_group")
+                .build(ctx));
+
+    for (Intent intent : intents) {
+      FlutterLoader mockFlutterLoader = mock(FlutterLoader.class);
+      FlutterJNI mockFlutterJni = mock(FlutterJNI.class);
+      when(mockFlutterJni.isAttached()).thenReturn(true);
+      FlutterEngine freshEngine = spy(new FlutterEngine(ctx, mockFlutterLoader, mockFlutterJni));
+      enginesToDestroy.add(freshEngine);
+      FlutterFragmentActivityWithFreshProvidedEngine.providedEngine = freshEngine;
+
+      ActivityController<FlutterFragmentActivityWithFreshProvidedEngine> controller =
+          Robolectric.buildActivity(FlutterFragmentActivityWithFreshProvidedEngine.class, intent)
+              .setup();
+      try {
+        FlutterFragment fragment = controller.get().retrieveExistingFlutterFragmentIfPossible();
+        assertNotNull(fragment);
+        assertTrue(controller.get().shouldDestroyEngineWithHost());
+        assertTrue(fragment.shouldDestroyEngineWithHost());
+      } finally {
+        controller.pause().stop().destroy();
+      }
+
+      verify(freshEngine, times(1)).destroy();
+    }
+  }
+
+  @Test
+  public void itDestroysFragmentCreatedEngineByDefault() {
+    List<Intent> intents =
+        Arrays.asList(
+            new Intent(ctx, FlutterFragmentActivity.class),
+            FlutterFragmentActivity.withNewEngine().build(ctx));
+
+    for (Intent intent : intents) {
+      ActivityController<FlutterFragmentActivity> controller =
+          Robolectric.buildActivity(FlutterFragmentActivity.class, intent).setup();
+      long engineId;
+      try {
+        FlutterFragment fragment = controller.get().retrieveExistingFlutterFragmentIfPossible();
+        assertNotNull(fragment);
+        FlutterEngine engine = fragment.getFlutterEngine();
+        assertNotNull(engine);
+        enginesToDestroy.add(engine);
+        engineId = engine.getEngineId();
+        assertTrue(controller.get().shouldDestroyEngineWithHost());
+        assertTrue(fragment.shouldDestroyEngineWithHost());
+        assertNotNull(FlutterEngine.engineForId(engineId));
+      } finally {
+        controller.pause().stop().destroy();
+      }
+
+      assertNull(FlutterEngine.engineForId(engineId));
+    }
+  }
+
+  @Test
+  public void itDestroysFallbackEngineWhenCachedEngineIdIsNotSelfSent() {
+    Intent intent = FlutterFragmentActivity.withCachedEngine("my_cached_engine").build(ctx);
+    try (MockedStatic<IntentUtils> mockedIntentUtils = mockStatic(IntentUtils.class)) {
+      mockedIntentUtils
+          .when(
+              () ->
+                  IntentUtils.safeGetStringExtra(
+                      any(), eq(FlutterActivityLaunchConfigs.EXTRA_CACHED_ENGINE_ID)))
+          .thenReturn(null);
+
+      ActivityController<FlutterFragmentActivity> controller =
+          Robolectric.buildActivity(FlutterFragmentActivity.class, intent).setup();
+      long engineId;
+      try {
+        FlutterFragmentActivity activity = controller.get();
+        FlutterFragment fragment = activity.retrieveExistingFlutterFragmentIfPossible();
+        assertNotNull(fragment);
+        assertNull(activity.getCachedEngineId());
+        assertNull(fragment.getCachedEngineId());
+        assertFalse(fragment.isFlutterEngineInjected());
+        assertTrue(activity.shouldDestroyEngineWithHost());
+        assertTrue(fragment.shouldDestroyEngineWithHost());
+        FlutterEngine engine = fragment.getFlutterEngine();
+        assertNotNull(engine);
+        enginesToDestroy.add(engine);
+        engineId = engine.getEngineId();
+        assertNotNull(FlutterEngine.engineForId(engineId));
+      } finally {
+        controller.pause().stop().destroy();
+      }
+      assertNull(FlutterEngine.engineForId(engineId));
+    }
+  }
+
+  @Test
+  public void itDoesNotDestroyAcceptedCachedEngineByDefault() {
+    FlutterLoader mockFlutterLoader = mock(FlutterLoader.class);
+    FlutterJNI mockFlutterJni = mock(FlutterJNI.class);
+    when(mockFlutterJni.isAttached()).thenReturn(true);
+    FlutterEngine cachedEngine = spy(new FlutterEngine(ctx, mockFlutterLoader, mockFlutterJni));
+    enginesToDestroy.add(cachedEngine);
+    FlutterEngineCache.getInstance().put("my_cached_engine", cachedEngine);
+
+    Intent intent = FlutterFragmentActivity.withCachedEngine("my_cached_engine").build(ctx);
+    ActivityController<FlutterFragmentActivity> controller =
+        Robolectric.buildActivity(FlutterFragmentActivity.class, intent).setup();
+    try {
+      FlutterFragment fragment = controller.get().retrieveExistingFlutterFragmentIfPossible();
+      assertNotNull(fragment);
+      assertEquals("my_cached_engine", fragment.getCachedEngineId());
+      assertFalse(controller.get().shouldDestroyEngineWithHost());
+      assertFalse(fragment.shouldDestroyEngineWithHost());
+    } finally {
+      controller.pause().stop().destroy();
+    }
+    verify(cachedEngine, never()).destroy();
+  }
+
+  @Test
+  public void itHonorsExplicitKeepOverrideForFragmentCreatedEngine() {
+    ActivityController<FlutterFragmentActivityWithKeepCreatedEngine> controller =
+        Robolectric.buildActivity(FlutterFragmentActivityWithKeepCreatedEngine.class).setup();
+    long engineId;
+    try {
+      FlutterFragment fragment = controller.get().retrieveExistingFlutterFragmentIfPossible();
+      assertNotNull(fragment);
+      FlutterEngine engine = fragment.getFlutterEngine();
+      assertNotNull(engine);
+      enginesToDestroy.add(engine);
+      engineId = engine.getEngineId();
+      assertFalse(controller.get().shouldDestroyEngineWithHost());
+      assertFalse(fragment.shouldDestroyEngineWithHost());
+    } finally {
+      controller.pause().stop().destroy();
+    }
+    assertNotNull(FlutterEngine.engineForId(engineId));
+  }
+
+  @Test
+  public void itDoesNotApplyActivityDestroyOverrideToUnmanagedSecondaryFragment() {
+    FlutterLoader mockFlutterLoader = mock(FlutterLoader.class);
+    FlutterJNI primaryJni = mock(FlutterJNI.class);
+    when(primaryJni.isAttached()).thenReturn(true);
+    FlutterEngine primaryEngine = spy(new FlutterEngine(ctx, mockFlutterLoader, primaryJni));
+    enginesToDestroy.add(primaryEngine);
+    FlutterFragmentActivityWithFreshProvidedEngine.providedEngine = primaryEngine;
+
+    FlutterJNI secondaryJni = mock(FlutterJNI.class);
+    when(secondaryJni.isAttached()).thenReturn(true);
+    FlutterEngine secondaryEngine = spy(new FlutterEngine(ctx, mockFlutterLoader, secondaryJni));
+    enginesToDestroy.add(secondaryEngine);
+
+    ActivityController<FlutterFragmentActivityWithFreshProvidedEngine> controller =
+        Robolectric.buildActivity(FlutterFragmentActivityWithFreshProvidedEngine.class).setup();
+    try {
+      FlutterFragment primaryFragment =
+          controller.get().retrieveExistingFlutterFragmentIfPossible();
+      assertNotNull(primaryFragment);
+      assertTrue(primaryFragment.shouldDestroyEngineWithHost());
+
+      UnmanagedProvidedEngineFlutterFragment.providedEngine = secondaryEngine;
+      FlutterFragment secondaryFragment =
+          new FlutterFragment.NewEngineFragmentBuilder(UnmanagedProvidedEngineFlutterFragment.class)
+              .build();
+      controller
+          .get()
+          .getSupportFragmentManager()
+          .beginTransaction()
+          .add(secondaryFragment, "secondary_flutter_fragment")
+          .commitNow();
+      assertFalse(secondaryFragment.shouldDestroyEngineWithHost());
+    } finally {
+      controller.pause().stop().destroy();
+    }
+    verify(primaryEngine, times(1)).destroy();
+    verify(secondaryEngine, never()).destroy();
+  }
+
+  public static class UnmanagedProvidedEngineFlutterFragment extends FlutterFragment {
+    @Nullable static FlutterEngine providedEngine;
+
+    @Nullable
+    @Override
+    public FlutterEngine provideFlutterEngine(@NonNull Context context) {
+      return providedEngine;
+    }
+  }
+
+  @Test
+  public void itHonorsExplicitFragmentArgOverActivityPolicy() {
+    FlutterLoader mockFlutterLoader = mock(FlutterLoader.class);
+    FlutterJNI mockFlutterJni = mock(FlutterJNI.class);
+    when(mockFlutterJni.isAttached()).thenReturn(true);
+    FlutterEngine retainedEngine = spy(new FlutterEngine(ctx, mockFlutterLoader, mockFlutterJni));
+    enginesToDestroy.add(retainedEngine);
+    FlutterFragmentActivityWithExplicitFragmentKeepArg.providedEngine = retainedEngine;
+
+    ActivityController<FlutterFragmentActivityWithExplicitFragmentKeepArg> controller =
+        Robolectric.buildActivity(FlutterFragmentActivityWithExplicitFragmentKeepArg.class).setup();
+    try {
+      FlutterFragment fragment = controller.get().retrieveExistingFlutterFragmentIfPossible();
+      assertNotNull(fragment);
+      assertTrue(controller.get().shouldDestroyEngineWithHost());
+      assertFalse(fragment.shouldDestroyEngineWithHost());
+    } finally {
+      controller.pause().stop().destroy();
+    }
+    verify(retainedEngine, never()).destroy();
+  }
+
+  static class FlutterFragmentActivityWithKeepCreatedEngine extends FlutterFragmentActivity {
+    @Override
+    public boolean shouldDestroyEngineWithHost() {
+      return false;
+    }
+  }
+
+  static class FlutterFragmentActivityWithExplicitFragmentKeepArg extends FlutterFragmentActivity {
+    @Nullable static FlutterEngine providedEngine;
+
+    @NonNull
+    @Override
+    protected FlutterFragment createFlutterFragment() {
+      FlutterFragment fragment = super.createFlutterFragment();
+      fragment.getArguments().putBoolean(FlutterFragment.ARG_DESTROY_ENGINE_WITH_FRAGMENT, false);
+      return fragment;
+    }
+
+    @Nullable
+    @Override
+    public FlutterEngine provideFlutterEngine(@NonNull Context context) {
+      return providedEngine;
+    }
+
+    @Override
+    public boolean shouldDestroyEngineWithHost() {
+      return true;
+    }
+  }
+
+  static class FlutterFragmentActivityWithRetainedEngine extends FlutterFragmentActivity {
+    @Nullable static FlutterEngine retainedEngine;
+
+    @Nullable
+    @Override
+    public FlutterEngine provideFlutterEngine(@NonNull Context context) {
+      return retainedEngine;
+    }
+  }
+
+  static class FlutterFragmentActivityWithFreshProvidedEngine extends FlutterFragmentActivity {
+    @Nullable static FlutterEngine providedEngine;
+
+    @Nullable
+    @Override
+    public FlutterEngine provideFlutterEngine(@NonNull Context context) {
+      return providedEngine;
+    }
+
+    @Override
+    public boolean shouldDestroyEngineWithHost() {
+      return true;
+    }
+  }
+
   static class FlutterFragmentActivityWithProvidedEngine extends FlutterFragmentActivity {
     int numberOfEnginesCreated = 0;
 
@@ -950,6 +1337,11 @@ public class FlutterFragmentActivityTest {
 
       numberOfEnginesCreated++;
       return new FlutterEngine(context, flutterLoader, flutterJNI, new String[] {}, true);
+    }
+
+    @Override
+    public boolean shouldDestroyEngineWithHost() {
+      return true;
     }
   }
 

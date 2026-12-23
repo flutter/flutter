@@ -93,6 +93,8 @@ public class FlutterActivityTest {
 
   @After
   public void tearDown() {
+    FlutterActivityWithRetainedEngine.retainedEngine = null;
+    FlutterActivityWithFreshProvidedEngine.providedEngine = null;
     for (FlutterEngine engine : enginesToDestroy) {
       if (FlutterEngine.engineForId(engine.getEngineId()) != null) {
         engine.destroy();
@@ -1028,6 +1030,260 @@ public class FlutterActivityTest {
                       any(), eq(FlutterActivityLaunchConfigs.EXTRA_DART_ENTRYPOINT)))
           .thenReturn(null);
       assertEquals("meta_entrypoint", flutterActivity.getDartEntrypointFunctionName());
+    }
+  }
+
+  @Test
+  public void itDoesNotDestroyHostProvidedEngineWhenLaunchedWithNewEngineIntentBuilders() {
+    List<Intent> intents =
+        Arrays.asList(
+            new Intent(ctx, FlutterActivityWithRetainedEngine.class),
+            new FlutterActivity.NewEngineIntentBuilder(FlutterActivityWithRetainedEngine.class)
+                .build(ctx),
+            new FlutterActivity.NewEngineInGroupIntentBuilder(
+                    FlutterActivityWithRetainedEngine.class, "my_group")
+                .build(ctx));
+
+    for (Intent intent : intents) {
+      FlutterLoader mockFlutterLoader = mock(FlutterLoader.class);
+      FlutterJNI mockFlutterJni = mock(FlutterJNI.class);
+      when(mockFlutterJni.isAttached()).thenReturn(true);
+      FlutterEngine retainedEngine = spy(new FlutterEngine(ctx, mockFlutterLoader, mockFlutterJni));
+      enginesToDestroy.add(retainedEngine);
+      FlutterActivityWithRetainedEngine.retainedEngine = retainedEngine;
+
+      ActivityController<FlutterActivityWithRetainedEngine> controller =
+          Robolectric.buildActivity(FlutterActivityWithRetainedEngine.class, intent).setup();
+      try {
+        assertFalse(controller.get().shouldDestroyEngineWithHost());
+      } finally {
+        controller.pause().stop().destroy();
+      }
+      verify(retainedEngine, never()).destroy();
+    }
+  }
+
+  @Test
+  public void itDestroysHostProvidedEngineWhenExplicitlyRequested() {
+    List<Intent> intents =
+        Arrays.asList(
+            new Intent(ctx, FlutterActivityWithFreshProvidedEngine.class),
+            new FlutterActivity.NewEngineIntentBuilder(FlutterActivityWithFreshProvidedEngine.class)
+                .build(ctx),
+            new FlutterActivity.NewEngineInGroupIntentBuilder(
+                    FlutterActivityWithFreshProvidedEngine.class, "my_group")
+                .build(ctx));
+
+    for (Intent intent : intents) {
+      FlutterLoader mockFlutterLoader = mock(FlutterLoader.class);
+      FlutterJNI mockFlutterJni = mock(FlutterJNI.class);
+      when(mockFlutterJni.isAttached()).thenReturn(true);
+      FlutterEngine freshEngine = spy(new FlutterEngine(ctx, mockFlutterLoader, mockFlutterJni));
+      enginesToDestroy.add(freshEngine);
+      FlutterActivityWithFreshProvidedEngine.providedEngine = freshEngine;
+
+      ActivityController<FlutterActivityWithFreshProvidedEngine> controller =
+          Robolectric.buildActivity(FlutterActivityWithFreshProvidedEngine.class, intent).setup();
+      try {
+        assertTrue(controller.get().shouldDestroyEngineWithHost());
+      } finally {
+        controller.pause().stop().destroy();
+      }
+      verify(freshEngine, times(1)).destroy();
+    }
+  }
+
+  @Test
+  public void itDestroysFallbackEngineWhenCachedEngineIdIsNotSelfSent() {
+    Intent intent = FlutterActivity.withCachedEngine("my_cached_engine").build(ctx);
+    try (MockedStatic<IntentUtils> mockedIntentUtils = mockStatic(IntentUtils.class)) {
+      mockedIntentUtils
+          .when(
+              () ->
+                  IntentUtils.safeGetStringExtra(
+                      any(), eq(FlutterActivityLaunchConfigs.EXTRA_CACHED_ENGINE_ID)))
+          .thenReturn(null);
+
+      ActivityController<FlutterActivity> controller =
+          Robolectric.buildActivity(FlutterActivity.class, intent).setup();
+      long engineId;
+      try {
+        FlutterActivity activity = controller.get();
+        assertNull(activity.getCachedEngineId());
+        assertFalse(activity.delegate.isFlutterEngineFromHost());
+        assertTrue(activity.shouldDestroyEngineWithHost());
+        FlutterEngine engine = activity.getFlutterEngine();
+        assertNotNull(engine);
+        enginesToDestroy.add(engine);
+        engineId = engine.getEngineId();
+        assertNotNull(FlutterEngine.engineForId(engineId));
+      } finally {
+        controller.pause().stop().destroy();
+      }
+      assertNull(FlutterEngine.engineForId(engineId));
+    }
+  }
+
+  @Test
+  public void itDoesNotDestroyAcceptedCachedEngineByDefault() {
+    FlutterLoader mockFlutterLoader = mock(FlutterLoader.class);
+    FlutterJNI mockFlutterJni = mock(FlutterJNI.class);
+    when(mockFlutterJni.isAttached()).thenReturn(true);
+    FlutterEngine cachedEngine = spy(new FlutterEngine(ctx, mockFlutterLoader, mockFlutterJni));
+    enginesToDestroy.add(cachedEngine);
+    FlutterEngineCache.getInstance().put("my_cached_engine", cachedEngine);
+
+    Intent intent = FlutterActivity.withCachedEngine("my_cached_engine").build(ctx);
+    ActivityController<FlutterActivity> controller =
+        Robolectric.buildActivity(FlutterActivity.class, intent).setup();
+    try {
+      assertEquals("my_cached_engine", controller.get().getCachedEngineId());
+      assertFalse(controller.get().shouldDestroyEngineWithHost());
+    } finally {
+      controller.pause().stop().destroy();
+    }
+    verify(cachedEngine, never()).destroy();
+  }
+
+  @Test
+  public void itDoesNotThrowWhenShouldDestroyEngineWithHostCalledBeforeAttach() {
+    Intent intent = FlutterActivity.withNewEngine().build(ctx);
+    FlutterActivity activity = Robolectric.buildActivity(FlutterActivity.class, intent).get();
+    assertNull(activity.delegate);
+    assertTrue(activity.shouldDestroyEngineWithHost());
+  }
+
+  @Test
+  public void itDestroysCreatedEngineWithoutEvictingUnrelatedCachedEngineAfterSetIntent() {
+    FlutterLoader mockFlutterLoader = mock(FlutterLoader.class);
+    FlutterJNI cachedJni = mock(FlutterJNI.class);
+    when(cachedJni.isAttached()).thenReturn(true);
+    FlutterEngine unrelatedCachedEngine = spy(new FlutterEngine(ctx, mockFlutterLoader, cachedJni));
+    enginesToDestroy.add(unrelatedCachedEngine);
+    FlutterEngineCache.getInstance().put("unrelated_cached_engine", unrelatedCachedEngine);
+
+    ActivityController<FlutterActivity> controller =
+        Robolectric.buildActivity(FlutterActivity.class).setup();
+    long createdEngineId;
+    try {
+      FlutterActivity activity = controller.get();
+      FlutterEngine createdEngine = activity.getFlutterEngine();
+      assertNotNull(createdEngine);
+      enginesToDestroy.add(createdEngine);
+      createdEngineId = createdEngine.getEngineId();
+      assertNotNull(FlutterEngine.engineForId(createdEngineId));
+
+      // Replacing the Intent after attach (e.g. from singleTop onNewIntent) must not prevent
+      // destroying the created engine or evict the unrelated cached engine.
+      activity.setIntent(FlutterActivity.withCachedEngine("unrelated_cached_engine").build(ctx));
+      assertTrue(activity.shouldDestroyEngineWithHost());
+    } finally {
+      controller.pause().stop().destroy();
+    }
+
+    assertNull(FlutterEngine.engineForId(createdEngineId));
+    assertEquals(
+        unrelatedCachedEngine, FlutterEngineCache.getInstance().get("unrelated_cached_engine"));
+    verify(unrelatedCachedEngine, never()).destroy();
+  }
+
+  @Test
+  public void itPreservesProvidedEngineAndUnrelatedCachedEngineAfterSetIntentWithDestroyTrue() {
+    FlutterLoader mockFlutterLoader = mock(FlutterLoader.class);
+    FlutterJNI providedJni = mock(FlutterJNI.class);
+    when(providedJni.isAttached()).thenReturn(true);
+    FlutterEngine providedEngine = spy(new FlutterEngine(ctx, mockFlutterLoader, providedJni));
+    enginesToDestroy.add(providedEngine);
+    FlutterActivityWithRetainedEngine.retainedEngine = providedEngine;
+
+    FlutterJNI cachedJni = mock(FlutterJNI.class);
+    when(cachedJni.isAttached()).thenReturn(true);
+    FlutterEngine unrelatedCachedEngine = spy(new FlutterEngine(ctx, mockFlutterLoader, cachedJni));
+    enginesToDestroy.add(unrelatedCachedEngine);
+    FlutterEngineCache.getInstance().put("unrelated_cached_engine", unrelatedCachedEngine);
+
+    ActivityController<FlutterActivityWithRetainedEngine> controller =
+        Robolectric.buildActivity(FlutterActivityWithRetainedEngine.class).setup();
+    try {
+      FlutterActivityWithRetainedEngine activity = controller.get();
+      activity.setIntent(
+          FlutterActivity.withCachedEngine("unrelated_cached_engine")
+              .destroyEngineWithActivity(true)
+              .build(ctx));
+      assertFalse(activity.shouldDestroyEngineWithHost());
+    } finally {
+      controller.pause().stop().destroy();
+    }
+
+    verify(providedEngine, never()).destroy();
+    assertEquals(
+        unrelatedCachedEngine, FlutterEngineCache.getInstance().get("unrelated_cached_engine"));
+    verify(unrelatedCachedEngine, never()).destroy();
+  }
+
+  @Test
+  public void itDestroysAndRemovesSelectedCachedEngineWhenDestroyExplicitlyRequested() {
+    FlutterLoader mockFlutterLoader = mock(FlutterLoader.class);
+    FlutterJNI cachedJni = mock(FlutterJNI.class);
+    when(cachedJni.isAttached()).thenReturn(true);
+    FlutterEngine cachedEngine = spy(new FlutterEngine(ctx, mockFlutterLoader, cachedJni));
+    enginesToDestroy.add(cachedEngine);
+    FlutterEngineCache.getInstance().put("selected_cached_engine", cachedEngine);
+
+    FlutterJNI otherJni = mock(FlutterJNI.class);
+    when(otherJni.isAttached()).thenReturn(true);
+    FlutterEngine otherCachedEngine = spy(new FlutterEngine(ctx, mockFlutterLoader, otherJni));
+    enginesToDestroy.add(otherCachedEngine);
+    FlutterEngineCache.getInstance().put("other_cached_engine", otherCachedEngine);
+
+    Intent intent =
+        FlutterActivity.withCachedEngine("selected_cached_engine")
+            .destroyEngineWithActivity(true)
+            .build(ctx);
+    ActivityController<FlutterActivity> controller =
+        Robolectric.buildActivity(FlutterActivity.class, intent).setup();
+    try {
+      // Replacing the Intent after attach must not override the launch-time destroy policy or
+      // remove the unrelated cache entry.
+      controller
+          .get()
+          .setIntent(
+              FlutterActivity.withCachedEngine("other_cached_engine")
+                  .destroyEngineWithActivity(false)
+                  .build(ctx));
+      assertTrue(controller.get().shouldDestroyEngineWithHost());
+    } finally {
+      controller.pause().stop().destroy();
+    }
+
+    verify(cachedEngine, times(1)).destroy();
+    assertNull(FlutterEngineCache.getInstance().get("selected_cached_engine"));
+    assertEquals(otherCachedEngine, FlutterEngineCache.getInstance().get("other_cached_engine"));
+    verify(otherCachedEngine, never()).destroy();
+  }
+
+  static class FlutterActivityWithRetainedEngine extends FlutterActivity {
+    @Nullable static FlutterEngine retainedEngine;
+
+    @Nullable
+    @Override
+    public FlutterEngine provideFlutterEngine(@NonNull Context context) {
+      return retainedEngine;
+    }
+  }
+
+  static class FlutterActivityWithFreshProvidedEngine extends FlutterActivity {
+    @Nullable static FlutterEngine providedEngine;
+
+    @Nullable
+    @Override
+    public FlutterEngine provideFlutterEngine(@NonNull Context context) {
+      return providedEngine;
+    }
+
+    @Override
+    public boolean shouldDestroyEngineWithHost() {
+      return true;
     }
   }
 
