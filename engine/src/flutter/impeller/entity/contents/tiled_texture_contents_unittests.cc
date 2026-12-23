@@ -65,15 +65,13 @@ TEST_P(EntityTest, TiledTextureContentsRendersWithCorrectPipeline) {
 // texture itself, but not when there is a color filter, which is only applied
 // when rendering.
 TEST_P(EntityTest, TiledTextureContentsSnapshotAppliesColorFilter) {
-  TextureDescriptor texture_desc;
-  texture_desc.size = {100, 100};
-  texture_desc.type = TextureType::kTexture2D;
-  texture_desc.format = PixelFormat::kR8G8B8A8UNormInt;
-  texture_desc.storage_mode = StorageMode::kDevicePrivate;
-  auto texture =
-      GetContext()->GetResourceAllocator()->CreateTexture(texture_desc);
+  // A texture with contents, so that rendering the snapshot samples an
+  // initialized image. (On Vulkan, an image that was never written is in the
+  // undefined layout and can't be sampled.)
+  auto texture = CreateTextureForFixture("kalimba.jpg");
+  ASSERT_TRUE(texture);
 
-  auto geom = Geometry::MakeRect(Rect::MakeXYWH(0, 0, 100, 100));
+  auto geom = Geometry::MakeRect(Rect::MakeSize(texture->GetSize()));
   TiledTextureContents contents(geom.get());
   contents.SetTexture(texture);
 
