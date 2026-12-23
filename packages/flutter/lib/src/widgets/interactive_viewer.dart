@@ -703,10 +703,7 @@ class _InteractiveViewerState extends State<InteractiveViewer> with TickerProvid
     widget.onInteractionStart?.call(details);
 
     if (_controller.isAnimating) {
-      _controller.stop();
-      _controller.reset();
-      _animation?.removeListener(_handleInertiaAnimation);
-      _animation = null;
+      _stopPanAnimation();
     }
     if (_scaleController.isAnimating) {
       _scaleController.stop();
@@ -948,6 +945,11 @@ class _InteractiveViewerState extends State<InteractiveViewer> with TickerProvid
       return;
     }
 
+    // A pan fling would overwrite the translation that keeps the zoom anchored.
+    if (_controller.isAnimating) {
+      _stopPanAnimation();
+    }
+
     final Offset focalPointScene = _transformer.toScene(local);
     _transformer.value = _matrixScale(_transformer.value, scaleChange);
 
@@ -965,12 +967,16 @@ class _InteractiveViewerState extends State<InteractiveViewer> with TickerProvid
     widget.onInteractionEnd?.call(ScaleEndDetails());
   }
 
+  void _stopPanAnimation() {
+    _currentAxis = null;
+    _animation?.removeListener(_handleInertiaAnimation);
+    _animation = null;
+    _controller.reset();
+  }
+
   void _handleInertiaAnimation() {
     if (!_controller.isAnimating) {
-      _currentAxis = null;
-      _animation?.removeListener(_handleInertiaAnimation);
-      _animation = null;
-      _controller.reset();
+      _stopPanAnimation();
       return;
     }
     // Translate such that the resulting translation is _animation.value.
