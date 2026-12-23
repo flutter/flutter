@@ -1003,6 +1003,43 @@ void main() {
     });
   });
 
+  testWidgets('selection follows a moved container when a selectable is added', (
+    WidgetTester tester,
+  ) async {
+    Future<void> pumpContent({required bool expanded}) async {
+      await tester.pumpWidget(
+        TestWidgetsApp(
+          home: Padding(
+            padding: EdgeInsets.only(top: expanded ? 0 : 100),
+            child: _selectableRegion(
+              child: Column(
+                children: <Widget>[const Text('First'), if (expanded) const Text('Second')],
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    await pumpContent(expanded: false);
+    final SelectableRegionState region = tester.state<SelectableRegionState>(
+      find.byType(SelectableRegion),
+    );
+    region.selectAll();
+    await tester.pump();
+    await pumpContent(expanded: true);
+
+    final RenderParagraph first = tester.renderObject<RenderParagraph>(
+      find.descendant(of: find.text('First'), matching: find.byType(RichText)),
+    );
+    final RenderParagraph second = tester.renderObject<RenderParagraph>(
+      find.descendant(of: find.text('Second'), matching: find.byType(RichText)),
+    );
+    expect(first.selections, const <TextSelection>[TextSelection(baseOffset: 0, extentOffset: 5)]);
+    expect(second.selections, isEmpty);
+  });
+
   testWidgets('Can extend StaticSelectionContainerDelegate', (WidgetTester tester) async {
     SelectedContent? content;
 

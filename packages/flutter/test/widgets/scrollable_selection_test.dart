@@ -152,6 +152,71 @@ void main() {
     await gesture.up();
   });
 
+  // Regression test for https://github.com/flutter/flutter/issues/199262.
+  for (final reverse in <bool>[false, true]) {
+    testWidgets('selection stays continuous when an ancestor scrolls (reverse: $reverse)', (
+      WidgetTester tester,
+    ) async {
+      const double rowHeight = 20;
+      const double distance = 4 * rowHeight;
+      final controller = ScrollController(initialScrollOffset: reverse ? distance : 0);
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SizedBox(
+              height: 10 * rowHeight,
+              child: SingleChildScrollView(
+                controller: controller,
+                child: SelectionArea(
+                  child: Column(
+                    children: <Widget>[
+                      for (int i = 0; i < 20; i++)
+                        SizedBox(
+                          height: rowHeight,
+                          child: Center(child: Text('Item $i')),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      Offset center(int index) => tester.getCenter(find.text('Item $index'));
+      final TestGesture mouse = await tester.startGesture(
+        center(reverse ? 12 : 7),
+        kind: ui.PointerDeviceKind.mouse,
+      );
+      addTearDown(mouse.removePointer);
+      final Offset pointer = center(reverse ? 11 : 8);
+      await mouse.moveTo(pointer);
+      await tester.pump();
+      await tester.sendEventToBinding(
+        PointerScrollEvent(
+          position: pointer,
+          scrollDelta: Offset(0, reverse ? -distance : distance),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(center(reverse ? 7 : 12), pointer);
+      // Extend into the item that scrolled under the pointer.
+      await mouse.moveBy(const Offset(2, 0));
+      await mouse.up();
+      await tester.pumpAndSettle();
+
+      for (var i = 8; i < 12; i++) {
+        final RenderParagraph paragraph = tester.renderObject<RenderParagraph>(
+          find.descendant(of: find.text('Item $i'), matching: find.byType(RichText)),
+        );
+        expect(paragraph.selections.single.textInside('Item $i'), 'Item $i');
+      }
+    }, variant: TargetPlatformVariant.desktop());
+  }
+
   testWidgets('mouse can select multiple widgets - horizontal', (WidgetTester tester) async {
     await tester.pumpWidget(
       MaterialApp(
