@@ -1442,7 +1442,7 @@ void main() {
         );
 
         tester.semantics.scrollLeft();
-        await tester.pump();
+        await tester.pumpAndSettle();
 
         expect(
           find.semantics.scrollable(),
@@ -1454,7 +1454,7 @@ void main() {
         final SemanticsFinder leftScrollable = find.semantics.byAction(SemanticsAction.scrollLeft);
         while (leftScrollable.tryEvaluate()) {
           tester.semantics.scrollLeft(scrollable: leftScrollable);
-          await tester.pump();
+          await tester.pumpAndSettle();
         }
 
         expect(
@@ -1464,7 +1464,7 @@ void main() {
         );
 
         tester.semantics.scrollRight();
-        await tester.pump();
+        await tester.pumpAndSettle();
 
         expect(
           find.semantics.scrollable(),
@@ -1494,7 +1494,7 @@ void main() {
         );
 
         tester.semantics.scrollUp();
-        await tester.pump();
+        await tester.pumpAndSettle();
 
         expect(
           find.semantics.scrollable(),
@@ -1506,7 +1506,7 @@ void main() {
         final SemanticsFinder upScrollable = find.semantics.byAction(SemanticsAction.scrollUp);
         while (upScrollable.tryEvaluate()) {
           tester.semantics.scrollUp(scrollable: upScrollable);
-          await tester.pump();
+          await tester.pumpAndSettle();
         }
 
         expect(
@@ -1516,7 +1516,7 @@ void main() {
         );
 
         tester.semantics.scrollDown();
-        await tester.pump();
+        await tester.pumpAndSettle();
 
         expect(
           find.semantics.scrollable(),

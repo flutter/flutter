@@ -1263,6 +1263,10 @@ void main() {
             .id,
         SemanticsAction.scrollUp,
       );
+      // Perform the whole scroll in a single frame, so that the last item is
+      // only laid out after it.
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
       await tester.pumpAndSettle();
 
       expect(controller.offset, 120.0);
@@ -1469,11 +1473,6 @@ void main() {
         ),
       );
       expect(controller.position.maxScrollExtent, 300.0);
-
-      // The content shrinks in the same frame as the semantic scroll.
-      updateState(() {
-        trailingHeight = 150.0;
-      });
       tester.binding.pipelineOwner.semanticsOwner!.performAction(
         semantics
             .nodesWith(
@@ -1483,8 +1482,13 @@ void main() {
             .id,
         SemanticsAction.scrollUp,
       );
-      expect(controller.offset, 300.0);
       await tester.pump();
+      // The content shrinks in the same frame as the semantic scroll.
+      updateState(() {
+        trailingHeight = 150.0;
+      });
+      // Perform the whole scroll in this frame.
+      await tester.pump(const Duration(milliseconds: 300));
 
       // Lands on the new max extent without bouncing back to it.
       expect(controller.position.maxScrollExtent, 150.0);
@@ -1527,12 +1531,6 @@ void main() {
         ),
       );
       expect(controller.position.minScrollExtent, -300.0);
-
-      // The content before the center shrinks in the same frame as the
-      // semantic scroll.
-      updateState(() {
-        leadingHeight = 100.0;
-      });
       tester.binding.pipelineOwner.semanticsOwner!.performAction(
         semantics
             .nodesWith(
@@ -1546,8 +1544,14 @@ void main() {
             .id,
         SemanticsAction.scrollDown,
       );
-      expect(controller.offset, -300.0);
       await tester.pump();
+      // The content before the center shrinks in the same frame as the
+      // semantic scroll.
+      updateState(() {
+        leadingHeight = 100.0;
+      });
+      // Perform the whole scroll in this frame.
+      await tester.pump(const Duration(milliseconds: 300));
 
       // Lands on the new min extent without bouncing back to it.
       expect(controller.position.minScrollExtent, -100.0);
@@ -1616,7 +1620,11 @@ void main() {
           )
           .single
           .id;
-
+      tester.binding.pipelineOwner.semanticsOwner!.performAction(
+        scrollableId,
+        SemanticsAction.scrollDown,
+      );
+      await tester.pump();
       // The first item grows while it is not laid out, so the sliver corrects
       // the scroll offset once the semantic scroll brings it back. The content
       // after it shrinks in the same frame.
@@ -1624,12 +1632,8 @@ void main() {
         item0Height = 1100.0;
         middleHeight = 50.0;
       });
-      tester.binding.pipelineOwner.semanticsOwner!.performAction(
-        scrollableId,
-        SemanticsAction.scrollDown,
-      );
-      expect(controller.offset, 0.0);
-      await tester.pump();
+      // Perform the whole scroll in this frame.
+      await tester.pump(const Duration(milliseconds: 300));
 
       expect(controller.position.maxScrollExtent, 940.0);
       expect(controller.offset, 940.0);
@@ -1679,6 +1683,8 @@ void main() {
             .id,
         SemanticsAction.scrollUp,
       );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
       expect(controller.offset, 300.0);
 
       // A pointer drag takes over before the next frame, and the content
@@ -2024,6 +2030,65 @@ void main() {
       semantics.dispose();
     });
 
+    testWidgets('reaches content that is laid out during the scroll', (WidgetTester tester) async {
+      final semantics = SemanticsTester(tester);
+      final controller = ScrollController();
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: ListView.builder(
+            controller: controller,
+            cacheExtent: 0.0,
+            itemCount: 9,
+            itemBuilder: (BuildContext context, int index) {
+              return SizedBox(height: index < 8 ? 80.0 : 800.0, child: Text('Item $index'));
+            },
+          ),
+        ),
+      );
+      // The last item is not laid out yet, so its extent is underestimated.
+      expect(controller.position.maxScrollExtent, 120.0);
+
+      performAction(tester, SemanticsAction.scrollUp);
+      await tester.pumpAndSettle();
+      expect(controller.offset, moreOrLessEquals(480.0));
+      semantics.dispose();
+    });
+
+    testWidgets('stays in range when the content shrinks while it is at the edge', (
+      WidgetTester tester,
+    ) async {
+      final semantics = SemanticsTester(tester);
+      final controller = ScrollController();
+      addTearDown(controller.dispose);
+      Future<void> pumpContent(double height, Duration duration) => tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: SingleChildScrollView(
+            controller: controller,
+            physics: const BouncingScrollPhysics(),
+            child: SizedBox(height: height),
+          ),
+        ),
+        duration: duration,
+      );
+      await pumpContent(900.0, Duration.zero);
+
+      performAction(tester, SemanticsAction.scrollUp);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 230));
+      await tester.pump(const Duration(milliseconds: 20));
+      expect(controller.offset, 300.0);
+
+      await pumpContent(750.0, const Duration(milliseconds: 20));
+      expect(controller.position.maxScrollExtent, 150.0);
+      expect(controller.offset, 150.0);
+      await tester.pumpAndSettle();
+      expect(controller.offset, 150.0);
+      semantics.dispose();
+    });
+
     testWidgets('stops when a pointer takes over', (WidgetTester tester) async {
       final semantics = SemanticsTester(tester);
       final controller = ScrollController();
@@ -2188,28 +2253,33 @@ void main() {
             ),
           ),
         );
-        if (behavior != DiagonalDragBehavior.none) {
-          tester
-              .state<RawGestureDetectorState>(find.byType(RawGestureDetector).first)
-              .replaceSemanticsActions(<SemanticsAction>{
-                SemanticsAction.scrollUp,
-                SemanticsAction.scrollLeft,
-              });
-          await tester.pump();
+        Future<void> performTableAction(SemanticsAction action) async {
+          if (behavior != DiagonalDragBehavior.none) {
+            // The pan gesture recognizer of the vertical scrollable handles
+            // both axes.
+            tester
+                .state<RawGestureDetectorState>(find.byType(RawGestureDetector).first)
+                .replaceSemanticsActions(<SemanticsAction>{
+                  SemanticsAction.scrollUp,
+                  SemanticsAction.scrollLeft,
+                });
+            await tester.pump(Duration.zero);
+          }
+          performAction(tester, action);
         }
 
-        performAction(tester, SemanticsAction.scrollLeft);
+        await performTableAction(SemanticsAction.scrollLeft);
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 100));
         expect(horizontal.offset, inExclusiveRange(0.0, 640.0));
         // A second action, on the other axis, does not cut the first one short.
-        performAction(tester, SemanticsAction.scrollUp);
+        await performTableAction(SemanticsAction.scrollUp);
         await tester.pumpAndSettle();
         expect(horizontal.offset, moreOrLessEquals(640.0));
         expect(vertical.offset, moreOrLessEquals(480.0));
 
         // A pointer takes over from the replay.
-        performAction(tester, SemanticsAction.scrollLeft);
+        await performTableAction(SemanticsAction.scrollLeft);
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 100));
         final double offset = horizontal.offset;
@@ -2310,80 +2380,4 @@ SemanticsNode? findNodeWithAction(SemanticsNode node, SemanticsAction action) {
     return result == null;
   });
   return result;
-}
-
-Future<void> flingUp(WidgetTester tester, {int repetitions = 1}) =>
-    fling(tester, const Offset(0.0, -200.0), repetitions);
-
-Future<void> flingDown(WidgetTester tester, {int repetitions = 1}) =>
-    fling(tester, const Offset(0.0, 200.0), repetitions);
-
-Future<void> fling(WidgetTester tester, Offset offset, int repetitions) async {
-  while (repetitions-- > 0) {
-    await tester.fling(find.byType(ListView), offset, 1000.0);
-    await tester.pump();
-    await tester.pump(const Duration(seconds: 5));
-  }
-}
-
-Rect nodeGlobalRect(SemanticsNode node) {
-  Matrix4 globalTransform = node.transform ?? Matrix4.identity();
-  for (SemanticsNode? parent = node.parent; parent != null; parent = parent.parent) {
-    if (parent.transform != null) {
-      globalTransform = parent.transform!.multiplied(globalTransform);
-    }
-  }
-  return MatrixUtils.transformRect(globalTransform, node.rect);
-}
-
-class _NoImplicitScrollingScrollPhysics extends ScrollPhysics {
-  @override
-  bool get allowImplicitScrolling => false;
-
-  @override
-  ScrollPhysics applyTo(ScrollPhysics? ancestor) => this;
-}
-
-class _NoDimensionsDuringSemanticsScrollController extends ScrollController {
-  @override
-  ScrollPosition createScrollPosition(
-    ScrollPhysics physics,
-    ScrollContext context,
-    ScrollPosition? oldPosition,
-  ) {
-    return _NoDimensionsDuringSemanticsScrollPosition(
-      physics: physics,
-      context: context,
-      oldPosition: oldPosition,
-      initialPixels: initialScrollOffset,
-      keepScrollOffset: keepScrollOffset,
-      debugLabel: debugLabel,
-    );
-  }
-}
-
-class _NoDimensionsDuringSemanticsScrollPosition extends ScrollPositionWithSingleContext {
-  _NoDimensionsDuringSemanticsScrollPosition({
-    required super.physics,
-    required super.context,
-    super.oldPosition,
-    super.initialPixels,
-    super.keepScrollOffset,
-    super.debugLabel,
-  });
-
-  bool _useRealDimensionsForLayout = false;
-
-  @override
-  bool get haveDimensions => _useRealDimensionsForLayout && super.haveDimensions;
-
-  @override
-  bool applyContentDimensions(double minScrollExtent, double maxScrollExtent) {
-    // Let ScrollPosition update its layout state normally, then hide dimensions
-    // again so semantics sees the transient no-dimensions state.
-    _useRealDimensionsForLayout = true;
-    final bool result = super.applyContentDimensions(minScrollExtent, maxScrollExtent);
-    _useRealDimensionsForLayout = false;
-    return result;
-  }
 }

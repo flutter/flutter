@@ -1865,7 +1865,9 @@ class _ScrollableSemanticsGestureDelegate extends SemanticsGestureDelegate {
     final Offset globalEnd = renderObject.localToGlobal(localEnd);
 
     _runSemanticDragStep(() {
-      state._handleDragDown(DragDownDetails(localPosition: localStart, globalPosition: globalStart));
+      state._handleDragDown(
+        DragDownDetails(localPosition: localStart, globalPosition: globalStart),
+      );
       state._handleDragStart(
         DragStartDetails(localPosition: localStart, globalPosition: globalStart),
       );
@@ -1903,7 +1905,11 @@ class _ScrollableSemanticsGestureDelegate extends SemanticsGestureDelegate {
       if (_isDragging) {
         _runSemanticDragStep(() {
           state._handleDragEnd(
-            DragEndDetails(primaryVelocity: 0.0, localPosition: localEnd, globalPosition: globalEnd),
+            DragEndDetails(
+              primaryVelocity: 0.0,
+              localPosition: localEnd,
+              globalPosition: globalEnd,
+            ),
           );
         });
       }
@@ -2371,7 +2377,8 @@ class _TwoDimensionalScrollableSemanticsGestureDelegate
   bool get _isDiagonal => state._gestureRecognizers.containsKey(PanGestureRecognizer);
 
   @override
-  bool get _isDragging => super._isDragging || (_isDiagonal && state.horizontalScrollable._drag != null);
+  bool get _isDragging =>
+      super._isDragging || (_isDiagonal && state.horizontalScrollable._drag != null);
 
   @override
   void _runSemanticDragStep(VoidCallback step) {
