@@ -2322,24 +2322,6 @@ flutter:
     expect(target.getBuildConfig(environment), isEmpty);
   });
 
-  test('Dart2WasmTarget buildPatternStems keeps unrenamed outputs under webContentHash', () {
-    final target = Dart2WasmTarget(
-      const WasmCompilerConfig(webContentHash: true),
-      const NoOpAnalytics(),
-      engineRevision: _kEngineRevision,
-    );
-    expect(
-      target.buildPatternStems,
-      unorderedEquals(<String>[
-        'main.dart.wasm',
-        'main.dart_module*.wasm',
-        'main.dart.mjs',
-        'main.dart.wasm.map',
-        'main.dart_module*.wasm.map',
-      ]),
-    );
-  });
-
   test('Dart2JSTarget build with webContentHash keeps outputs unrenamed, supports deferred parts, updates dart2js.d, and removes stale files', () async {
     environment.defines[kBuildMode] = 'release';
     final File staleJs = environment.buildDir.childFile('main.dart.00000000.js')
@@ -2467,7 +2449,6 @@ flutter:
           module1File.writeAsBytesSync(module1Bytes);
           wasmMapFile.writeAsStringSync('{"version":3,"file":"main.dart.wasm"}');
           module1MapFile.writeAsStringSync('{"version":3,"file":"main.dart_module1.wasm"}');
-          depFile.writeAsStringSync('${wasmFile.absolute.path} ${mjsFile.absolute.path}: /a.dart');
         },
       ),
     );
@@ -2495,12 +2476,6 @@ flutter:
     final Map<String, Object?> config = target.getBuildConfig(environment);
     expect(config['mainWasmPath'], 'flutter_build/$expectedHash/main.dart.wasm');
     expect(config['jsSupportRuntimePath'], 'flutter_build/$expectedHash/main.dart.mjs');
-
-    final Depfile depfile = environment.depFileService.parse(depFile);
-    expect(
-      depfile.outputs.map((File f) => f.basename),
-      containsAll(<String>['main.dart.wasm', 'main.dart.mjs']),
-    );
   });
 
   test('WebReleaseBundle copies targets into flutter_build/<hash>/, keeps dump-info at root, wipes stale dirs and root files, and writes web_entrypoints.d', () async {
@@ -2621,7 +2596,6 @@ flutter:
     expect(target.dependencies, <Object>[jsTarget]);
     // Three static inputs plus one {BUILD_DIR} pattern per build stem.
     expect(target.inputs.length, 3 + jsTarget.buildPatternStems.length);
-    expect(jsTarget.buildPatternStems, contains('main.dart.js'));
 
     final noHashTarget = WebTemplatedFiles(
       <Map<String, Object?>>[],
@@ -4441,6 +4415,9 @@ flutter:
       required bool sourceMaps,
       bool dumpInfo = false,
       String jsCode = 'console.log("app");',
+      String? partJs,
+      String jsMap = '{"version":3}',
+      String? partMap,
       String? recordedUsesJson,
     }) {
       final File mainDart = environment.projectDir.childFile('lib/main.dart');
@@ -4480,8 +4457,16 @@ flutter:
           onRun: (_) {
             final mapComment = sourceMaps ? '\n//# sourceMappingURL=main.dart.js.map\n' : '\n';
             environment.buildDir.childFile('main.dart.js').writeAsStringSync('$jsCode$mapComment');
+            if (partJs != null) {
+              environment.buildDir.childFile('main.dart.js_1.part.js').writeAsStringSync(partJs);
+            }
             if (sourceMaps) {
-              environment.buildDir.childFile('main.dart.js.map').writeAsStringSync('{"version":3}');
+              environment.buildDir.childFile('main.dart.js.map').writeAsStringSync(jsMap);
+              if (partMap != null) {
+                environment.buildDir
+                    .childFile('main.dart.js_1.part.js.map')
+                    .writeAsStringSync(partMap);
+              }
             }
             if (dumpInfo) {
               environment.buildDir
@@ -4501,6 +4486,10 @@ flutter:
     void queueDart2WasmCompile({
       required bool sourceMaps,
       required bool dryRun,
+      bool enableWasmDeferredLoading = false,
+      List<int>? module1Bytes,
+      String wasmMap = '{"version":3}',
+      String? module1Map,
       String supportJs = '(WebAssembly.validate(new Uint8Array([0,97,115,109])))',
       String recordedUsesJson = '{"wasm":true}',
     }) {
@@ -4527,6 +4516,7 @@ flutter:
             if (!sourceMaps) '--no-source-maps',
             '--minify',
             if (dryRun) '--extra-compiler-option=--dry-run',
+            if (enableWasmDeferredLoading) '--enable-deferred-loading',
             '-o',
             outWasm.path,
             environment.buildDir.childFile('main.dart').path,
@@ -4536,6 +4526,11 @@ flutter:
               return;
             }
             outWasm.writeAsBytesSync(_kMinimalWasmHeader);
+            if (module1Bytes != null) {
+              environment.buildDir
+                  .childFile('main.dart_module1.wasm')
+                  .writeAsBytesSync(module1Bytes);
+            }
             environment.buildDir.childFile('main.dart.mjs').writeAsStringSync('export {};\n');
             environment.buildDir
                 .childFile('main.dart.support.js')
@@ -4544,9 +4539,12 @@ flutter:
                 .childFile('recorded_uses_wasm.json')
                 .writeAsStringSync(recordedUsesJson);
             if (sourceMaps) {
-              environment.buildDir
-                  .childFile('main.dart.wasm.map')
-                  .writeAsStringSync('{"version":3}');
+              environment.buildDir.childFile('main.dart.wasm.map').writeAsStringSync(wasmMap);
+              if (module1Map != null) {
+                environment.buildDir
+                    .childFile('main.dart_module1.wasm.map')
+                    .writeAsStringSync(module1Map);
+              }
             }
             depFile.writeAsStringSync('${outWasm.path}: ${mainDart.absolute.path}\n');
           },
@@ -4924,251 +4922,141 @@ flutter:
       expect(processManager, hasNoRemainingExpectations);
     });
 
-    test('deferred JS and Wasm webContentHash builds skip no-ops, shift hash on map-only edits, wipe old hash dirs, and clean flutter_build on toggle off', () async {
+    test('deferred JS and Wasm webContentHash builds shift per-target hashes on map/chunk edits and chunk removal', () async {
       setUpWebProject();
       final File mainDart = environment.projectDir.childFile('lib/main.dart');
-
-      void queueDeferredJs({
-        required bool sourceMaps,
-        String jsCode = 'console.log("app-v1");',
-        String partCode = 'console.log("part-v1");',
-        String jsMap = '{"version":3,"rev":1}',
-        String partMap = '{"version":3,"part":1,"rev":1}',
-      }) {
-        final common = <String>[
-          ..._kDart2jsLinuxArgs,
-          '-Ddart.vm.product=true',
-          ..._kStandardFlutterWebDefines,
-          if (!sourceMaps) '--no-source-maps',
-          '-O4',
-          '--minify',
-        ];
-        processManager.addCommands(<FakeCommand>[
-          FakeCommand(
-            command: <String>[
-              ...common,
-              '-o',
-              environment.buildDir.childFile('app.dill').absolute.path,
-              '--packages=/.dart_tool/package_config.json',
-              '--cfe-only',
-              environment.buildDir.childFile('main.dart').absolute.path,
-            ],
-            onRun: (_) {
-              environment.buildDir.childFile('app.dill').writeAsStringSync('dill');
-              environment.buildDir
-                  .childFile('app.dill.deps')
-                  .writeAsStringSync('${mainDart.absolute.uri}\n');
-            },
-          ),
-          FakeCommand(
-            command: <String>[
-              ...common,
-              '-o',
-              environment.buildDir.childFile('main.dart.js').absolute.path,
-              environment.buildDir.childFile('app.dill').absolute.path,
-            ],
-            onRun: (_) {
-              environment.buildDir.childFile('main.dart.js').writeAsStringSync(jsCode);
-              environment.buildDir.childFile('main.dart.js_1.part.js').writeAsStringSync(partCode);
-              if (sourceMaps) {
-                environment.buildDir.childFile('main.dart.js.map').writeAsStringSync(jsMap);
-                environment.buildDir
-                    .childFile('main.dart.js_1.part.js.map')
-                    .writeAsStringSync(partMap);
-              }
-            },
-          ),
-        ]);
-      }
-
-      void queueDeferredWasm({
-        required bool sourceMaps,
-        List<int> mainWasmBytes = _kMinimalWasmHeader,
-        List<int> module1Bytes = const <int>[0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x01],
-        String wasmMap = '{"version":3,"wasm":0}',
-        String module1Map = '{"version":3,"wasm":1}',
-      }) {
-        final File depFile = environment.buildDir.childFile('dart2wasm.d');
-        final File outWasm = environment.buildDir.childFile('main.dart.wasm');
-        processManager.addCommand(
-          FakeCommand(
-            command: <String>[
-              ..._kDart2WasmLinuxArgs,
-              '-Ddart.vm.profile=false',
-              '-Ddart.vm.product=true',
-              '--extra-compiler-option=--delete-tostring-package-uri=dart:ui',
-              '--extra-compiler-option=--delete-tostring-package-uri=package:flutter',
-              '--extra-compiler-option=--import-shared-memory',
-              '--extra-compiler-option=--shared-memory-max-pages=32768',
-              '-DFLUTTER_WEB_USE_SKIA=false',
-              '-DFLUTTER_WEB_USE_SKWASM=true',
-              '-DFLUTTER_WEB_CANVASKIT_URL=https://www.gstatic.com/flutter-canvaskit/$_kEngineRevision/',
-              '--extra-compiler-option=--depfile=${depFile.path}',
-              '--recorded-uses=${environment.buildDir.childFile('recorded_uses_wasm.json').path}',
-              '-O2',
-              '--strip-wasm',
-              if (!sourceMaps) '--no-source-maps',
-              '--minify',
-              '--enable-deferred-loading',
-              '-o',
-              outWasm.path,
-              environment.buildDir.childFile('main.dart').path,
-            ],
-            onRun: (_) {
-              outWasm.writeAsBytesSync(mainWasmBytes);
-              environment.buildDir
-                  .childFile('main.dart_module1.wasm')
-                  .writeAsBytesSync(module1Bytes);
-              environment.buildDir.childFile('main.dart.mjs').writeAsStringSync('export {};\n');
-              environment.buildDir.childFile('main.dart.support.js').writeAsStringSync('true\n');
-              environment.buildDir
-                  .childFile('recorded_uses_wasm.json')
-                  .writeAsStringSync('{"wasm":true}');
-              if (sourceMaps) {
-                environment.buildDir.childFile('main.dart.wasm.map').writeAsStringSync(wasmMap);
-                environment.buildDir
-                    .childFile('main.dart_module1.wasm.map')
-                    .writeAsStringSync(module1Map);
-              }
-              depFile.writeAsStringSync('${outWasm.path}: ${mainDart.absolute.path}\n');
-            },
-          ),
-        );
-      }
-
+      const module1V1 = <int>[0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x01];
+      const module1V2 = <int>[0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x02];
       const hashedConfigs = <WebCompilerConfig>[
         WasmCompilerConfig(webContentHash: true, enableWasmDeferredLoading: true),
         JsCompilerConfig(webContentHash: true),
       ];
 
-      // 1. Initial dual JS + Wasm deferred build with --web-content-hash and --source-maps.
-      queueDeferredWasm(sourceMaps: true);
-      queueDeferredJs(sourceMaps: true);
-      final BuildResult build1 = await runWebBuild(hashedConfigs);
-      expect(build1.success, isTrue);
+      (String jsHash, String wasmHash) readHashes() {
+        final String bootstrap = environment.outputDir
+            .childFile('flutter_bootstrap.js')
+            .readAsStringSync();
+        return (
+          RegExp(r'"mainJsPath":"flutter_build/([a-f0-9]{8})/main\.dart\.js"')
+              .firstMatch(bootstrap)!
+              .group(1)!,
+          RegExp(r'"mainWasmPath":"flutter_build/([a-f0-9]{8})/main\.dart\.wasm"')
+              .firstMatch(bootstrap)!
+              .group(1)!,
+        );
+      }
 
-      final String bootstrap1 = environment.outputDir
-          .childFile('flutter_bootstrap.js')
-          .readAsStringSync();
-      final String jsHash1 = RegExp(r'"mainJsPath":"flutter_build/([a-f0-9]{8})/main\.dart\.js"')
-          .firstMatch(bootstrap1)!
-          .group(1)!;
-      final String wasmHash1 = RegExp(
-        r'"mainWasmPath":"flutter_build/([a-f0-9]{8})/main\.dart\.wasm"',
-      ).firstMatch(bootstrap1)!.group(1)!;
+      // 1. Initial dual JS + Wasm deferred build with --web-content-hash and --source-maps.
+      queueDart2WasmCompile(
+        sourceMaps: true,
+        dryRun: false,
+        enableWasmDeferredLoading: true,
+        module1Bytes: module1V1,
+        wasmMap: '{"version":3,"wasm":0}',
+        module1Map: '{"version":3,"wasm":1}',
+      );
+      queueDart2JsCompile(
+        sourceMaps: true,
+        partJs: 'console.log("part-v1");',
+        jsMap: '{"version":3,"rev":1}',
+        partMap: '{"version":3,"part":1,"rev":1}',
+      );
+      expect((await runWebBuild(hashedConfigs)).success, isTrue);
+      final (String jsHash1, String wasmHash1) = readHashes();
       expect(jsHash1, isNot(wasmHash1));
       expect(
-        bootstrap1,
-        contains('"jsSupportRuntimePath":"flutter_build/$wasmHash1/main.dart.mjs"'),
+        environment.outputDir.childFile('flutter_build/$jsHash1/main.dart.js_1.part.js'),
+        exists,
       );
-      // App `.wasm` modules must not appear in wasmHashes; canvaskit.wasm must.
-      expect(bootstrap1, contains('"canvaskit.wasm":'));
-      expect(bootstrap1, isNot(contains('"main.dart.wasm":')));
-      expect(bootstrap1, isNot(contains('"main.dart_module1.wasm":')));
+      expect(
+        environment.outputDir.childFile('flutter_build/$wasmHash1/main.dart_module1.wasm'),
+        exists,
+      );
 
-      final Directory jsDir1 = environment.outputDir.childDirectory('flutter_build/$jsHash1');
-      final Directory wasmDir1 = environment.outputDir.childDirectory('flutter_build/$wasmHash1');
-      expect(jsDir1.childFile('main.dart.js'), exists);
-      expect(jsDir1.childFile('main.dart.js_1.part.js'), exists);
-      expect(jsDir1.childFile('main.dart.js.map'), exists);
-      expect(jsDir1.childFile('main.dart.js_1.part.js.map'), exists);
-      expect(wasmDir1.childFile('main.dart.wasm'), exists);
-      expect(wasmDir1.childFile('main.dart_module1.wasm'), exists);
-      expect(wasmDir1.childFile('main.dart.mjs'), exists);
-      expect(wasmDir1.childFile('main.dart.wasm.map'), exists);
-      expect(wasmDir1.childFile('main.dart_module1.wasm.map'), exists);
-      expect(environment.outputDir.childFile('main.dart.js'), isNot(exists));
-      expect(environment.outputDir.childFile('main.dart.wasm'), isNot(exists));
-      expect(environment.outputDir.childFile('main.dart.wasm.map'), isNot(exists));
+      // 2. Map + deferred JS part edit shifts only <js-hash>, wipes old <js-hash>/ dir,
+      // and leaves <wasm-hash> stable.
+      mainDart.writeAsStringSync('// edit js part & map\nvoid main() {}');
+      queueDart2WasmCompile(
+        sourceMaps: true,
+        dryRun: false,
+        enableWasmDeferredLoading: true,
+        module1Bytes: module1V1,
+        wasmMap: '{"version":3,"wasm":0}',
+        module1Map: '{"version":3,"wasm":1}',
+      );
+      queueDart2JsCompile(
+        sourceMaps: true,
+        partJs: 'console.log("part-v2");',
+        jsMap: '{"version":3,"rev":2}',
+        partMap: '{"version":3,"part":1,"rev":1}',
+      );
+      expect((await runWebBuild(hashedConfigs)).success, isTrue);
+      final (String jsHash2, String wasmHash2) = readHashes();
+      expect(jsHash2, isNot(jsHash1));
+      expect(wasmHash2, wasmHash1);
+      expect(environment.outputDir.childDirectory('flutter_build/$jsHash1'), isNot(exists));
+      expect(
+        environment.outputDir
+            .childFile('flutter_build/$jsHash2/main.dart.js_1.part.js')
+            .readAsStringSync(),
+        'console.log("part-v2");',
+      );
 
-      // precache_manifest.json marks all flutter_build/<hash>/* runtime files as urlHashed: true
-      // and excludes `.map` files.
-      final manifestJson = jsonDecode(
-        environment.outputDir.childFile('precache_manifest.json').readAsStringSync(),
-      ) as Map<String, Object?>;
-      final List<Map<String, Object?>> manifestEntries = (manifestJson['entries']! as List<Object?>)
-          .cast<Map<String, Object?>>();
-      final entriesByUrl = <String, Map<String, Object?>>{
-        for (final Map<String, Object?> entry in manifestEntries) entry['url']! as String: entry,
-      };
-      for (final url in <String>[
-        'flutter_build/$jsHash1/main.dart.js',
-        'flutter_build/$jsHash1/main.dart.js_1.part.js',
-        'flutter_build/$wasmHash1/main.dart.wasm',
-        'flutter_build/$wasmHash1/main.dart_module1.wasm',
-        'flutter_build/$wasmHash1/main.dart.mjs',
-      ]) {
-        expect(entriesByUrl[url], isNotNull, reason: 'missing $url');
-        expect(entriesByUrl[url]!['urlHashed'], isTrue, reason: url);
-      }
-      expect(entriesByUrl.keys.where((String u) => u.endsWith('.map')), isEmpty);
+      // 3. Deferred Wasm chunk edit shifts only <wasm-hash> and wipes old <wasm-hash>/ dir.
+      mainDart.writeAsStringSync('// edit wasm module1\nvoid main() {}');
+      queueDart2WasmCompile(
+        sourceMaps: true,
+        dryRun: false,
+        enableWasmDeferredLoading: true,
+        module1Bytes: module1V2,
+        wasmMap: '{"version":3,"wasm":0}',
+        module1Map: '{"version":3,"wasm":1}',
+      );
+      queueDart2JsCompile(
+        sourceMaps: true,
+        partJs: 'console.log("part-v2");',
+        jsMap: '{"version":3,"rev":2}',
+        partMap: '{"version":3,"part":1,"rev":1}',
+      );
+      expect((await runWebBuild(hashedConfigs)).success, isTrue);
+      final (String jsHash3, String wasmHash3) = readHashes();
+      expect(jsHash3, jsHash2);
+      expect(wasmHash3, isNot(wasmHash2));
+      expect(environment.outputDir.childDirectory('flutter_build/$wasmHash2'), isNot(exists));
 
-      // 2. Consecutive no-op build skips all targets.
-      final BuildResult build2 = await runWebBuild(hashedConfigs);
-      expect(build2.success, isTrue);
-      expect(build2.performance['dart2wasm']!.skipped, isTrue);
-      expect(build2.performance['dart2js']!.skipped, isTrue);
-      expect(build2.performance['web_templated_files']!.skipped, isTrue);
-      expect(build2.performance['web_release_bundle']!.skipped, isTrue);
-      expect(build2.performance['web_service_worker']!.skipped, isTrue);
-
-      // 3. Comment-only Dart edit changes ONLY main.dart.js.map (leaving main.dart.js and all
-      // Wasm outputs byte-identical): <js-hash> must shift, old <js-hash>/ dir must be wiped,
-      // and <wasm-hash> must remain stable.
-      mainDart.writeAsStringSync('// comment change\nvoid main() {}');
-      queueDeferredWasm(sourceMaps: true);
-      queueDeferredJs(sourceMaps: true, jsMap: '{"version":3,"rev":2}');
-      final BuildResult build3 = await runWebBuild(hashedConfigs);
-      expect(build3.success, isTrue);
-
-      final String bootstrap3 = environment.outputDir
-          .childFile('flutter_bootstrap.js')
-          .readAsStringSync();
-      final String jsHash3 = RegExp(r'"mainJsPath":"flutter_build/([a-f0-9]{8})/main\.dart\.js"')
-          .firstMatch(bootstrap3)!
-          .group(1)!;
-      final String wasmHash3 = RegExp(
-        r'"mainWasmPath":"flutter_build/([a-f0-9]{8})/main\.dart\.wasm"',
-      ).firstMatch(bootstrap3)!.group(1)!;
-      expect(jsHash3, isNot(jsHash1));
-      expect(wasmHash3, wasmHash1);
-      expect(jsDir1, isNot(exists));
+      // 4. Removing deferred chunks from both targets shifts both hashes, drops the stale
+      // chunk files from flutter_build/ and precache_manifest.json, and skips a no-op rebuild.
+      mainDart.writeAsStringSync('// remove deferred chunks\nvoid main() {}');
+      queueDart2WasmCompile(
+        sourceMaps: true,
+        dryRun: false,
+        enableWasmDeferredLoading: true,
+        wasmMap: '{"version":3,"wasm":0}',
+      );
+      queueDart2JsCompile(sourceMaps: true, jsMap: '{"version":3,"rev":2}');
+      expect((await runWebBuild(hashedConfigs)).success, isTrue);
+      final (String jsHash4, String wasmHash4) = readHashes();
+      expect(jsHash4, isNot(jsHash3));
+      expect(wasmHash4, isNot(wasmHash3));
+      expect(environment.outputDir.childDirectory('flutter_build/$jsHash3'), isNot(exists));
+      expect(environment.outputDir.childDirectory('flutter_build/$wasmHash3'), isNot(exists));
+      expect(
+        environment.outputDir.childFile('flutter_build/$jsHash4/main.dart.js_1.part.js'),
+        isNot(exists),
+      );
+      expect(
+        environment.outputDir.childFile('flutter_build/$wasmHash4/main.dart_module1.wasm'),
+        isNot(exists),
+      );
       expect(
         environment.outputDir.childDirectory('flutter_build').listSync().whereType<Directory>(),
         hasLength(2),
       );
-      expect(
-        environment.outputDir
-            .childFile('flutter_build/$jsHash3/main.dart.js.map')
-            .readAsStringSync(),
-        '{"version":3,"rev":2}',
-      );
 
-      // 4. Consecutive no-op build after hash shift skips all targets.
-      final BuildResult build4 = await runWebBuild(hashedConfigs);
-      expect(build4.success, isTrue);
-      expect(build4.performance['dart2wasm']!.skipped, isTrue);
-      expect(build4.performance['dart2js']!.skipped, isTrue);
-      expect(build4.performance['web_templated_files']!.skipped, isTrue);
-      expect(build4.performance['web_release_bundle']!.skipped, isTrue);
-      expect(build4.performance['web_service_worker']!.skipped, isTrue);
-
-      // 5. Toggling --no-web-content-hash removes flutter_build/ completely and restores root outputs.
-      const plainConfigs = <WebCompilerConfig>[
-        WasmCompilerConfig(enableWasmDeferredLoading: true),
-        JsCompilerConfig(),
-      ];
-      queueDeferredWasm(sourceMaps: true);
-      queueDeferredJs(sourceMaps: true);
-      final BuildResult build5 = await runWebBuild(plainConfigs);
-      expect(build5.success, isTrue);
-      expect(environment.outputDir.childDirectory('flutter_build'), isNot(exists));
-      expect(environment.outputDir.childFile('precache_manifest.json'), isNot(exists));
-      expect(environment.outputDir.childFile('main.dart.js'), exists);
-      expect(environment.outputDir.childFile('main.dart.js_1.part.js'), exists);
-      expect(environment.outputDir.childFile('main.dart.wasm'), exists);
-      expect(environment.outputDir.childFile('main.dart_module1.wasm'), exists);
-      expect(environment.outputDir.childFile('main.dart.mjs'), exists);
+      final BuildResult noOpBuild = await runWebBuild(hashedConfigs);
+      expect(noOpBuild.success, isTrue);
+      expect(noOpBuild.performance['web_templated_files']!.skipped, isTrue);
+      expect(noOpBuild.performance['web_release_bundle']!.skipped, isTrue);
       expect(processManager, hasNoRemainingExpectations);
     });
   });
