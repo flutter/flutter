@@ -318,6 +318,40 @@ TEST(SwapchainTest, IdleSwapchainReleasesFinalCmdBufferProbe) {
   }
   EXPECT_EQ(GetQueryPoolResultCounts(context->GetDevice()).size(), 18u);
 }
+
+TEST(SwapchainTest, UnsubmittedDrawableClosesFrameScope) {
+  auto const context =
+      MockVulkanContextBuilder()
+          .SetSettingsCallback([](ContextVK::Settings& settings) {
+            settings.enable_gpu_tracing = true;
+          })
+          .Build();
+  ASSERT_TRUE(context->GetGPUTracer()->IsEnabled());
+
+  auto surface = CreateSurface(*context);
+  SetSwapchainImageSize(ISize{1, 1});
+  auto swapchain = KHRSwapchainVK::Create(context, std::move(surface),
+                                          ISize(1, 1), /*enable_msaa=*/false);
+  ASSERT_NE(swapchain, nullptr);
+
+  // Acquire a drawable and drop it without calling Present().
+  {
+    auto dropped_drawable = swapchain->AcquireNextDrawable();
+    ASSERT_NE(dropped_drawable, nullptr);
+  }
+
+  // Subsequent frame must still trace cleanly as a single 2-timestamp frame.
+  auto drawable = swapchain->AcquireNextDrawable();
+  ASSERT_NE(drawable, nullptr);
+  auto cmd_buffer = context->CreateCommandBuffer();
+  ASSERT_NE(cmd_buffer, nullptr);
+  swapchain->AddFinalCommandBuffer(std::move(cmd_buffer));
+  ASSERT_TRUE(drawable->Present());
+
+  FlushFenceWaiter(context);
+  EXPECT_EQ(GetQueryPoolResultCounts(context->GetDevice()),
+            std::vector<uint32_t>({2u}));
+}
 #endif  // IMPELLER_DEBUG
 
 TEST(SwapchainTest, TracksOnscreenSubmissions) {
