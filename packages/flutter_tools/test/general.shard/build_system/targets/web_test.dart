@@ -2792,7 +2792,7 @@ flutter:
     );
   });
 
-  test('WebReleaseBundle build cleans up stale hashed files and flutter_build/ even when webContentHash is false', () async {
+  test('WebReleaseBundle build cleans up stale compiler outputs under flutter_build/<8-hex>/ while preserving unrelated files', () async {
     environment.defines[kBuildMode] = 'release';
     environment.projectDir
         .childDirectory('web')
@@ -2804,7 +2804,20 @@ flutter:
       ..createSync(recursive: true);
     final Directory staleFlutterBuildDir = environment.outputDir.childDirectory('flutter_build')
       ..createSync(recursive: true);
-    staleFlutterBuildDir.childFile('deadbeef/main.dart.js').createSync(recursive: true);
+    final Directory staleHashSubdir = staleFlutterBuildDir.childDirectory('deadbeef')
+      ..createSync(recursive: true);
+    staleHashSubdir.childFile('main.dart.js').createSync(recursive: true);
+    staleHashSubdir.childFile('main.dart.js_1.part.js').createSync(recursive: true);
+    final Directory mixedHashSubdir = staleFlutterBuildDir.childDirectory('cafebabe')
+      ..createSync(recursive: true);
+    final File mixedStaleArtifact = mixedHashSubdir.childFile('main.dart.wasm')
+      ..createSync(recursive: true);
+    final File mixedUnrelatedFile = mixedHashSubdir.childFile('keep.txt')
+      ..createSync(recursive: true)
+      ..writeAsStringSync('keep');
+    final File unrelatedFile = staleFlutterBuildDir.childFile('notes.txt')
+      ..createSync(recursive: true)
+      ..writeAsStringSync('notes');
 
     await WebReleaseBundle(
       <WebCompilerConfig>[const JsCompilerConfig()],
@@ -2813,8 +2826,26 @@ flutter:
     ).build(environment);
 
     expect(staleHashedJs, isNot(exists));
-    expect(staleFlutterBuildDir, isNot(exists));
+    expect(staleHashSubdir, isNot(exists));
+    expect(mixedStaleArtifact, isNot(exists));
+    expect(mixedUnrelatedFile, exists);
+    expect(mixedUnrelatedFile.readAsStringSync(), 'keep');
+    expect(unrelatedFile, exists);
+    expect(unrelatedFile.readAsStringSync(), 'notes');
     expect(environment.outputDir.childFile('main.dart.js'), exists);
+
+    // Once unrelated files are gone, an empty flutter_build/ directory is also removed.
+    mixedUnrelatedFile.deleteSync();
+    unrelatedFile.deleteSync();
+    staleHashSubdir.childFile('main.dart.js').createSync(recursive: true);
+
+    await WebReleaseBundle(
+      <WebCompilerConfig>[const JsCompilerConfig()],
+      const NoOpAnalytics(),
+      engineRevision: _kEngineRevision,
+    ).build(environment);
+
+    expect(staleFlutterBuildDir, isNot(exists));
   });
 
   test('WebReleaseBundle hashes all physical assets, shaders, NOTICES, and manifests and injects manifest filenames into buildConfig when webContentHash is true', () async {

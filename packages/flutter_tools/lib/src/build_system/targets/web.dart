@@ -1150,23 +1150,25 @@ class WebReleaseBundle extends Target {
     environment.outputDir.createSync(recursive: true);
     final Directory outputDir = environment.resolvedOutputDir;
 
-    // Wipe any previous content-hashed compiler output directories so stale
-    // `<hash>/` directories do not linger across rebuilds or when toggling
-    // `--web-content-hash` off.
+    // If a non-directory entity sits at `flutter_build`, clear it only when
+    // `--web-content-hash` needs to create `flutter_build/<hash>/`.
     final Directory flutterBuildDir = outputDir.childDirectory(kWebContentHashOutputDir);
-    final FileSystemEntityType flutterBuildType = fileSystem.typeSync(
-      flutterBuildDir.path,
-      followLinks: false,
-    );
-    if (flutterBuildType == FileSystemEntityType.directory) {
-      flutterBuildDir.deleteSync(recursive: true);
-    } else if (flutterBuildType == FileSystemEntityType.link) {
-      fileSystem.link(flutterBuildDir.path).deleteSync();
-    } else if (flutterBuildType != FileSystemEntityType.notFound) {
-      fileSystem.file(flutterBuildDir.path).deleteSync();
+    if (_hasWebContentHash) {
+      final FileSystemEntityType flutterBuildType = fileSystem.typeSync(
+        flutterBuildDir.path,
+        followLinks: false,
+      );
+      if (flutterBuildType == FileSystemEntityType.link) {
+        fileSystem.link(flutterBuildDir.path).deleteSync();
+      } else if (flutterBuildType != FileSystemEntityType.notFound &&
+          flutterBuildType != FileSystemEntityType.directory) {
+        fileSystem.file(flutterBuildDir.path).deleteSync();
+      }
     }
 
-    final Set<String> currentRootBasenames = _copyCompiledTargets(environment, outputDir);
+    final ({Set<String> rootBasenames, Set<String> hashedOutputPaths}) copied =
+        _copyCompiledTargets(environment, outputDir);
+    _cleanStaleFlutterBuildDir(fileSystem, flutterBuildDir, copied.hashedOutputPaths);
 
     // Delete outdated compiled artifacts in the root of outputDir (for example
     // unhashed entrypoints when switching to `--web-content-hash`, legacy
@@ -1174,7 +1176,7 @@ class WebReleaseBundle extends Target {
     // part files from prior builds).
     for (final File file in outputDir.listSync().whereType<File>()) {
       if (WebCompiledArtifact.tryParse(file.basename) != null &&
-          !currentRootBasenames.contains(file.basename)) {
+          !copied.rootBasenames.contains(file.basename)) {
         file.deleteSync();
       }
     }
@@ -1229,13 +1231,17 @@ class WebReleaseBundle extends Target {
   /// Copies compiled target outputs into `outputDir` (or
   /// `outputDir/flutter_build/<hash>/` when `--web-content-hash` is enabled),
   /// writes `web_entrypoints.d`, and returns the basenames placed at `outputDir`
-  /// root.
-  Set<String> _copyCompiledTargets(Environment environment, Directory outputDir) {
+  /// root along with the paths written under `flutter_build/`.
+  ({Set<String> rootBasenames, Set<String> hashedOutputPaths}) _copyCompiledTargets(
+    Environment environment,
+    Directory outputDir,
+  ) {
     final FileSystem fileSystem = environment.fileSystem;
     final Directory flutterBuildDir = outputDir.childDirectory(kWebContentHashOutputDir);
     final entrypointInputs = <File>[];
     final entrypointOutputs = <File>[];
     final currentRootBasenames = <String>{};
+    final currentHashedOutputPaths = <String>{};
 
     for (final Dart2WebTarget target in compileTargets) {
       final List<File> targetFiles = target.buildFiles(environment).toList();
@@ -1250,6 +1256,7 @@ class WebReleaseBundle extends Target {
         final File destinationFile;
         if (targetHashedDir != null && target.isContentHashedArtifact(inputFile)) {
           destinationFile = targetHashedDir.childFile(basename);
+          currentHashedOutputPaths.add(destinationFile.path);
         } else {
           currentRootBasenames.add(basename);
           destinationFile = outputDir.childFile(basename);
@@ -1265,7 +1272,39 @@ class WebReleaseBundle extends Target {
       environment.buildDir.childFile('web_entrypoints.d'),
       writeEmpty: true,
     );
-    return currentRootBasenames;
+    return (rootBasenames: currentRootBasenames, hashedOutputPaths: currentHashedOutputPaths);
+  }
+
+  /// Removes stale compiler artifacts under 8-hex subdirectories of
+  /// [flutterBuildDir] without touching unrelated files, deleting each
+  /// subdirectory and [flutterBuildDir] itself only when empty.
+  void _cleanStaleFlutterBuildDir(
+    FileSystem fileSystem,
+    Directory flutterBuildDir,
+    Set<String> currentHashedOutputPaths,
+  ) {
+    if (fileSystem.typeSync(flutterBuildDir.path, followLinks: false) !=
+        FileSystemEntityType.directory) {
+      return;
+    }
+    for (final Directory subdir
+        in flutterBuildDir.listSync(followLinks: false).whereType<Directory>()) {
+      if (!isContentHashDirSegment(subdir.basename)) {
+        continue;
+      }
+      for (final File file in subdir.listSync(followLinks: false).whereType<File>()) {
+        if (WebCompiledArtifact.tryParse(file.basename) != null &&
+            !currentHashedOutputPaths.contains(file.path)) {
+          file.deleteSync();
+        }
+      }
+      if (subdir.listSync(followLinks: false).isEmpty) {
+        subdir.deleteSync();
+      }
+    }
+    if (flutterBuildDir.listSync(followLinks: false).isEmpty) {
+      flutterBuildDir.deleteSync();
+    }
   }
 
   /// Copies non-templated files from `web/` into the build output directory,

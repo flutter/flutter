@@ -62,6 +62,10 @@ const String kWebContentHashOutputDir = 'flutter_build';
 
 final RegExp _kContentHashDirSegmentRegex = RegExp(r'^[a-f0-9]{8}$');
 
+/// Returns whether [segment] is an 8-character lowercase hex target directory
+/// name under [kWebContentHashOutputDir].
+bool isContentHashDirSegment(String segment) => _kContentHashDirSegmentRegex.hasMatch(segment);
+
 /// The short content hash embedded in hashed web output filenames and
 /// target directories.
 String computeShortContentHash(List<int> bytes) =>
@@ -567,7 +571,7 @@ File? updatePrecacheManifest(
     final bool isInContentHashDir =
         segments.length >= 3 &&
         segments.first == kWebContentHashOutputDir &&
-        _kContentHashDirSegmentRegex.hasMatch(segments[1]);
+        isContentHashDirSegment(segments[1]);
     final bool urlHashed =
         isInContentHashDir || basename.contains('.$shortHash.') || basename.endsWith('.$shortHash');
 

@@ -341,7 +341,9 @@ void main() {
     expect(logger.statusText, contains('with "Cache-Control: no-cache"'));
     expect(
       logger.statusText,
-      contains('Hashed files (everything under "flutter_build/**" and "assets/**")'),
+      contains(
+        'Files under "flutter_build/**" and files with content hashes in their names under "assets/"',
+      ),
     );
     expect(
       logger.statusText,
