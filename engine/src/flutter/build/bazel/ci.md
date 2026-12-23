@@ -1072,7 +1072,8 @@ order, with which modes each archive stores its entries, and, where GN's
 archive is there, which entries have another mode. The lists in full are
 files of the logs directory (a line of the report is cut).
 
-The last stage, `tests`, runs unit tests on trial (`TRIAL_TESTS`): the
+The last stage but one, `tests`, runs unit tests on trial (`TRIAL_TESTS`):
+the
 tests of scripts whose subject is how a host treats a file -- the modes an
 archive stores, a params file's line ends -- and of the trial script
 below. Their Bazel targets are incompatible with Windows until the files
@@ -1083,6 +1084,23 @@ two scripts about files. A file with new cases stays for another
 trial, or comes back for one: a case that no Windows machine has run is as
 new to it as a file, and one such case, in a file the rules' tests already
 ran there, once turned the builder red.
+
+The last stage, `gn_builds`, asks GN about builds this machine does not
+make: the six of `ci/builders/windows_android_aot_engine.json`, each the
+`gen_snapshot` an Android build is compiled with on a Windows machine, which
+are GN's alone still. For each of them `tools/gn` writes the build
+directory from the build's own flags, as the recipe would -- nothing is
+built -- and the report keeps of it what the `gn` stage keeps of the
+machine's own build: `args.gn` and the ninja files, the values of GN's
+arguments and the commands of the build's own target (`ninja -t
+commands`); of the first build GN's description of every target as well.
+The directory is removed again; one that is there already is somebody's
+build and is left alone. No Windows checkout has the Android SDK or NDK --
+DEPS fetches them on a Mac and on x64 Linux -- and those builds' machines
+ask the sync for nothing this one lacks, so GN writes here what it writes
+there. The stage was in the probe once before, for the x64 and arm64 host
+builds, and left when their record had been read; it is what a Windows
+build of this port is held against before a machine has built one.
 
 **The six host builds are the builders' own under Bazel**
 (`ci/builders/windows_host_engine.json`: `ci\host_debug`, `ci\host_profile`

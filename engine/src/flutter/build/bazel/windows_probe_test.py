@@ -2583,6 +2583,251 @@ class TestsOnTrialTest(ProbeTestCase):
       self.assertTrue(os.path.isfile(os.path.join(root, *file.split('/'))), file)
 
 
+class GnBuildsTest(ProbeTestCase):
+  """What GN would run for the builds of another builder file, without a build."""
+
+  FILE = 'flutter/ci/builders/windows_android_aot_engine.json'
+  PROFILE = [
+      '--target-dir', 'ci/android_profile', '--runtime-mode', 'profile', '--android', '--rbe'
+  ]
+  RELEASE = ['--target-dir', 'ci/android_release', '--runtime-mode', 'release', '--android']
+  TARGETS = ['flutter/build/archives:archive_win_gen_snapshot']
+
+  def lay_builds(self, builds, file=None):
+    """A builder file of the temporary checkout with `builds`."""
+    path = os.path.join(self.engine_src, *(file or self.FILE).split('/'))
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, 'w', encoding='utf-8') as stream:
+      json.dump({'builds': builds}, stream)
+
+  def stage(self, written=True, verdicts=None):
+    """Runs the stage; tools/gn writes its directory (unless told not to). The starts."""
+    probe = self.probe()
+    starts = []
+
+    def run(name, command, limit, **options):
+      starts.append((name, command, limit, options))
+      if name.startswith('gn_gen_') and written:
+        directory = command[command.index('--target-dir') + 1]
+        for file in ('args.gn', 'build.ninja', 'toolchain.ninja', 'flutter_engine.sln'):
+          lay_file(os.path.join(self.engine_src, 'out', *directory.split('/'), file))
+      output = os.path.join(probe.scratch, windows_probe.PREFIX + name + '.txt')
+      with open(output, 'w', encoding='utf-8') as stream:
+        stream.write('output of %s\n' % name)
+      return (verdicts or {}).get(name, 'exit 0'), output
+
+    with unittest.mock.patch.object(probe, 'run', side_effect=run):
+      probe.stage('gn_builds', windows_probe.gn_builds, probe)
+    return starts
+
+  def test_the_android_builds_of_a_builder_file(self):
+    # An Android build with its directory, flags and targets; not a host
+    # build, a build without flags, one whose flags name no directory or
+    # one outside out/, or one that asks for a Bazel build directory.
+    self.lay_builds([
+        {
+            'name': 'ci\\android_profile', 'gn': self.PROFILE,
+            'ninja': {'config': 'ci/android_profile', 'targets': self.TARGETS}
+        },
+        {
+            'name': 'ci\\host_debug',
+            'gn': ['--target-dir', 'ci/host_debug', '--runtime-mode', 'debug']
+        },
+        {'name': 'ci\\android_release', 'gn': self.RELEASE, 'ninja': {}},
+        {'name': 'ci\\android_profile_x64'},
+        {'name': 'ci\\android_a', 'gn': ['--runtime-mode', 'profile', '--android']},
+        {'name': 'ci\\android_b', 'gn': ['--target-dir', '../elsewhere', '--android']},
+        {'name': 'ci\\android_c', 'gn': ['--android', '--target-dir']},
+        {'name': 'ci\\android_d', 'gn': ['--target-dir', 'ci/android_d', '--android', '--bazel']},
+    ])
+    self.assertEqual(
+        windows_probe.other_builds(self.engine_src, (self.FILE, 'flutter/ci/builders/none.json')), [
+            ('ci\\android_profile', 'ci/android_profile', self.PROFILE, self.TARGETS),
+            ('ci\\android_release', 'ci/android_release', self.RELEASE, []),
+        ]
+    )
+
+  def test_a_builder_file_that_says_something_else(self):
+    path = os.path.join(self.engine_src, *self.FILE.split('/'))
+    os.makedirs(os.path.dirname(path))
+    for text in ('', '[]', '{"builds": 3}', '{"tests": []}', 'not JSON'):
+      with open(path, 'w', encoding='utf-8') as stream:
+        stream.write(text)
+      self.assertEqual(windows_probe.other_builds(self.engine_src), [])
+
+  def test_the_builder_file_of_this_checkout(self):
+    # Whatever the file holds: each build found has a plain directory under
+    # out/, and the flags that name it. And while the file's builds are
+    # GN's, there is one to ask about.
+    engine_src = os.path.normpath(os.path.join(os.path.dirname(SCRIPT), '..', '..', '..'))
+    for file in windows_probe.OTHER_BUILDER_FILES:
+      if not os.path.isfile(os.path.join(engine_src, *file.split('/'))):
+        self.skipTest('no builder files beside the module')
+    found = windows_probe.other_builds(engine_src)
+    for _, directory, flags, _ in found:
+      self.assertRegex(directory, '^[A-Za-z0-9_/]+$')
+      self.assertEqual(flags[flags.index('--target-dir') + 1], directory)
+      self.assertIn('--android', flags)
+    self.assertTrue(found)
+
+  def test_each_build_is_recorded_and_its_directory_removed(self):
+    self.lay_builds([{
+        'name': 'ci\\android_profile', 'gn': self.PROFILE, 'ninja': {'targets': self.TARGETS}
+    }])
+    starts = self.stage()
+    out = os.path.join(self.engine_src, 'out', 'ci', 'android_profile')
+    self.assertEqual([start[0] for start in starts], [
+        'gn_gen_android_profile', 'gn_args_android_profile', 'ninja_commands_android_profile',
+        'gn_desc_android_profile'
+    ])
+    # tools/gn with the build's own flags, from engine/src, as the recipe runs it.
+    self.assertEqual(
+        starts[0][1],
+        [sys.executable, os.path.join(self.engine_src, 'flutter', 'tools', 'gn')] + self.PROFILE
+    )
+    self.assertEqual(starts[0][3]['cwd'], self.engine_src)
+    self.assertEqual(starts[1][1][1:], ['args', 'out/ci/android_profile', '--list', '--short'])
+    # The commands of the build's own targets.
+    self.assertEqual(
+        starts[2][1][1:], ['-C', 'out/ci/android_profile', '-t', 'commands'] + self.TARGETS
+    )
+    self.assertEqual(
+        starts[3][1][1:],
+        ['desc', 'out/ci/android_profile', '//*', '--format=json', '--all-toolchains']
+    )
+    # What is kept: the three files GN wrote, the two outputs, the description.
+    kept = {}
+    for name in ('gn_files_android_profile', 'gn_commands_android_profile',
+                 'gn_desc_android_profile'):
+      with zipfile.ZipFile(os.path.join(self.logs, windows_probe.PREFIX + name + '.zip')) as files:
+        kept[name] = sorted(files.namelist())
+    self.assertEqual(
+        kept['gn_files_android_profile'], ['args.gn', 'build.ninja', 'toolchain.ninja']
+    )
+    self.assertEqual(
+        kept['gn_commands_android_profile'], [
+            windows_probe.PREFIX + 'gn_args_android_profile.txt',
+            windows_probe.PREFIX + 'ninja_commands_android_profile.txt'
+        ]
+    )
+    self.assertEqual(
+        kept['gn_desc_android_profile'], [windows_probe.PREFIX + 'gn_desc_android_profile.txt']
+    )
+    # The directory GN wrote is gone again.
+    self.assertFalse(os.path.lexists(out))
+    report = self.report()
+    self.assertNotIn('EXCEPTION', report)
+    self.assertIn('1 build(s) in ', report)
+    self.assertIn('ci\\android_profile: %s is removed again\n' % out, report)
+
+  def test_the_targets_are_described_for_one_build(self):
+    # GN's description of every target is the largest thing kept and the
+    # slowest to get: it is asked for once, of the first build.
+    self.lay_builds([
+        {'name': 'ci\\android_profile', 'gn': self.PROFILE},
+        {'name': 'ci\\android_release', 'gn': self.RELEASE},
+    ])
+    starts = self.stage()
+    self.assertEqual([start[0] for start in starts], [
+        'gn_gen_android_profile', 'gn_args_android_profile', 'ninja_commands_android_profile',
+        'gn_desc_android_profile', 'gn_gen_android_release', 'gn_args_android_release',
+        'ninja_commands_android_release'
+    ])
+    self.assertFalse(
+        os.path.exists(
+            os.path.join(self.logs, windows_probe.PREFIX + 'gn_desc_android_release.zip')
+        )
+    )
+    for name in ('gn_files_android_release', 'gn_commands_android_release'):
+      self.assertTrue(
+          os.path.isfile(os.path.join(self.logs, windows_probe.PREFIX + name + '.zip')), name
+      )
+    self.assertNotIn('EXCEPTION', self.report())
+
+  def test_a_directory_that_is_there_is_left_alone(self):
+    # Somebody's build: nothing is asked of GN, and nothing is removed.
+    self.lay_builds([{'name': 'ci\\android_profile', 'gn': self.PROFILE}])
+    out = os.path.join(self.engine_src, 'out', 'ci', 'android_profile')
+    kept = lay_file(os.path.join(out, 'gen_snapshot.exe'))
+    self.assertEqual(self.stage(), [])
+    self.assertTrue(os.path.isfile(kept))
+    report = self.report()
+    self.assertIn('ci\\android_profile: %s is there already: left alone\n' % out, report)
+    self.assertNotIn('removed again', report)
+
+  def test_a_build_gn_cannot_write(self):
+    # tools/gn fails: nothing else is asked, what it left is removed, and
+    # the next build is tried -- and is the one whose targets are
+    # described.
+    self.lay_builds([
+        {'name': 'ci\\android_profile', 'gn': self.PROFILE},
+        {'name': 'ci\\android_release', 'gn': self.RELEASE},
+    ])
+    starts = self.stage(verdicts={'gn_gen_android_profile': 'exit 1'})
+    self.assertEqual([start[0] for start in starts], [
+        'gn_gen_android_profile', 'gn_gen_android_release', 'gn_args_android_release',
+        'ninja_commands_android_release', 'gn_desc_android_release'
+    ])
+    self.assertFalse(os.path.lexists(os.path.join(self.engine_src, 'out', 'ci', 'android_profile')))
+    self.assertFalse(os.path.lexists(os.path.join(self.engine_src, 'out', 'ci', 'android_release')))
+    self.assertFalse(
+        os.path.exists(
+            os.path.join(self.logs, windows_probe.PREFIX + 'gn_files_android_profile.zip')
+        )
+    )
+    self.assertNotIn('EXCEPTION', self.report())
+
+  def test_a_target_ninja_does_not_list(self):
+    # ninja ends the listing of a target it does not know with nothing:
+    # the commands of the default target are listed then, and kept too. A
+    # build without targets of its own has asked for those already.
+    self.lay_builds([
+        {'name': 'ci\\android_profile', 'gn': self.PROFILE, 'ninja': {'targets': ['windows']}},
+        {'name': 'ci\\android_release', 'gn': self.RELEASE},
+    ])
+    failed = {
+        'ninja_commands_android_profile': 'exit 1', 'ninja_commands_android_release': 'exit 1'
+    }
+    starts = self.stage(verdicts=failed)
+    self.assertEqual([start[0] for start in starts], [
+        'gn_gen_android_profile', 'gn_args_android_profile', 'ninja_commands_android_profile',
+        'ninja_commands_all_android_profile', 'gn_desc_android_profile', 'gn_gen_android_release',
+        'gn_args_android_release', 'ninja_commands_android_release'
+    ])
+    self.assertEqual(
+        starts[2][1][1:], ['-C', 'out/ci/android_profile', '-t', 'commands', 'windows']
+    )
+    self.assertEqual(starts[3][1][1:], ['-C', 'out/ci/android_profile', '-t', 'commands'])
+    self.assertEqual(starts[7][1][1:], ['-C', 'out/ci/android_release', '-t', 'commands'])
+    name = windows_probe.PREFIX + 'gn_commands_android_profile.zip'
+    with zipfile.ZipFile(os.path.join(self.logs, name)) as files:
+      self.assertEqual(
+          sorted(files.namelist()), [
+              windows_probe.PREFIX + 'gn_args_android_profile.txt',
+              windows_probe.PREFIX + 'ninja_commands_all_android_profile.txt',
+              windows_probe.PREFIX + 'ninja_commands_android_profile.txt'
+          ]
+      )
+    self.assertNotIn('EXCEPTION', self.report())
+
+  def test_no_builder_file(self):
+    self.assertEqual(self.stage(), [])
+    report = self.report()
+    self.assertNotIn('EXCEPTION', report)
+    self.assertIn('0 build(s) in ', report)
+
+  def test_a_build_after_the_stage_s_time(self):
+    # The builds have a time together; one that would begin after it is
+    # named and not asked about.
+    self.lay_builds([{'name': 'ci\\android_profile', 'gn': self.PROFILE}])
+    with unittest.mock.patch.object(windows_probe, 'GN_BUILDS_LIMIT_SECS', -1):
+      self.assertEqual(self.stage(), [])
+    report = self.report()
+    self.assertNotIn('EXCEPTION', report)
+    self.assertIn('ci\\android_profile: not asked about: the stage has had its time\n', report)
+    self.assertFalse(os.path.lexists(os.path.join(self.engine_src, 'out')))
+
+
 class ScriptTest(ProbeTestCase):
   """The script as the recipe runs it: it ends, and with status 0."""
 
@@ -2605,21 +2850,23 @@ class ScriptTest(ProbeTestCase):
   def test_every_stage_left_out(self):
     status, output = self.script([
         '--engine-src', self.engine_src, '--skip',
-        'machine,tools,gn,bazel,steps,resources,artifacts,converter,tests'
+        'machine,tools,gn,bazel,steps,resources,artifacts,converter,tests,gn_builds'
     ])
     self.assertEqual(status, 0, output)
     self.assertIn('#### summary', output)
     self.assertIn('#### summary', self.report())
-    self.assertEqual(output.count(': left out (--skip)'), 9)
+    self.assertEqual(output.count(': left out (--skip)'), 10)
     self.assertNotIn('\n-- ', output)
 
   def test_the_stages_in_their_order(self):
-    names = ['machine', 'tools', 'gn', 'bazel', 'steps', 'resources', 'converter', 'tests']
+    names = [
+        'machine', 'tools', 'gn', 'bazel', 'steps', 'resources', 'converter', 'tests', 'gn_builds'
+    ]
     status, output = self.script(['--engine-src', self.engine_src, '--skip', ','.join(names)])
     self.assertEqual(status, 0, output)
     # The resources' stage reads what the steps' stage built; the
-    # converter's is the longest of the three; the unit tests on trial,
-    # which nothing waits for, are the last.
+    # converter's is the longest of the three; the unit tests on trial
+    # and GN's other builds, which nothing waits for, are the last.
     left_out = [
         line[len('#### '):].partition(':')[0]
         for line in output.splitlines()
@@ -2669,6 +2916,9 @@ class ScriptTest(ProbeTestCase):
     self.assertIn('#### tests', output)
     for file in windows_probe.TRIAL_TESTS:
       self.assertIn('test on trial: %s: not there\n' % file, self.report())
+    # And GN's other builds, of which such a checkout has no file.
+    self.assertIn('#### gn_builds', output)
+    self.assertIn('0 build(s) in ', output)
 
   def test_an_argument_it_does_not_know(self):
     status, _ = self.script(['--no-such-argument'])

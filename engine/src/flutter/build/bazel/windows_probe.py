@@ -76,9 +76,15 @@ generated file with what this host generates. A repository made of GN
 files is converted where it is fetched, by the host's Dart over the host's
 paths, and the hosts the converter is written on are not this one.
 
-Last, unit tests on trial (TRIAL_TESTS): tests of scripts whose subject is
+Then unit tests on trial (TRIAL_TESTS): tests of scripts whose subject is
 how a host treats a file, run here by this machine's Python before their
 test targets join the rules' tests on a Windows machine.
+
+Last, GN is asked what it would run for the Windows builds that are still
+its own alone, which other machines build (OTHER_BUILDER_FILES): tools/gn
+writes each one's build directory, nothing is built, the arguments and the
+commands are kept -- of one build the targets' descriptions too -- and the
+directory is removed.
 
 Every stage and every command has a time limit, a watchdog ends the script
 when the stages have not, and the exit status is always 0: a probe that
@@ -2897,6 +2903,155 @@ def tests_on_trial(probe):
     probe.say('test on trial: %s: %s' % (file, passed))
 
 
+# The builder file of the Windows builds that are still GN's alone: for each
+# Android build, the gen_snapshot an application is built with on a Windows
+# machine. This machine builds none of them; GN can say what each would
+# run, without a build. No Windows checkout has the Android SDK or NDK --
+# DEPS fetches them on a Mac and on x64 Linux, and those builds' machines
+# ask for nothing this one lacks -- so what tools/gn writes here is what it
+# writes there.
+OTHER_BUILDER_FILES = ('flutter/ci/builders/windows_android_aot_engine.json',)
+
+# The name of such a build, and a build directory's path under out/ as a
+# build's flags name it.
+OTHER_BUILD = re.compile(r'^ci[\\/]android_[a-z0-9_]+$')
+TARGET_DIRECTORY = re.compile(r'^[A-Za-z0-9_]+(/[A-Za-z0-9_]+)*$')
+
+# Seconds for tools/gn to write a build directory, and for the stage's
+# builds together: no build is begun after them.
+GN_GEN_LIMIT_SECS = 420
+GN_BUILDS_LIMIT_SECS = 8 * 60
+
+
+def other_builds(engine_src, files=OTHER_BUILDER_FILES):
+  """The Android builds of the builder files, in the files' order.
+
+  Of each its name, its directory under out/, GN's flags and the targets.
+  The directory is the one the flags name (`--target-dir`). A build is
+  left out when its name is not such a build's, when its flags name no
+  directory or one that is no plain path, or ask for a Bazel build
+  directory (`--bazel`); so is a file that cannot be read.
+  """
+  found = []
+  for file in files:
+    try:
+      with open(os.path.join(engine_src, *file.split('/')), encoding='utf-8') as stream:
+        builds = json.load(stream)['builds']
+    except (OSError, ValueError, KeyError, TypeError):
+      continue
+    for build in builds if isinstance(builds, list) else []:
+      if not isinstance(build, dict):
+        continue
+      name, flags = build.get('name'), build.get('gn')
+      if not isinstance(name, str) or not OTHER_BUILD.match(name) or not isinstance(flags, list):
+        continue
+      flags = [str(flag) for flag in flags]
+      where = flags.index('--target-dir') + 1 if '--target-dir' in flags else len(flags)
+      if '--bazel' in flags or where >= len(flags) or not TARGET_DIRECTORY.match(flags[where]):
+        continue
+      ninja = build.get('ninja')
+      targets = ninja.get('targets') if isinstance(ninja, dict) else None
+      targets = [str(target) for target in targets] if isinstance(targets, list) else []
+      found.append((name, flags[where], flags, targets))
+  return found
+
+
+def record_gn_build(probe, directory, flags, targets, describe):
+  """Has tools/gn write a build directory and keeps what GN says of the build.
+
+  `directory` is the build directory's path under out/. Kept under the
+  directory's last name: the arguments and the ninja files, the values of
+  GN's arguments, the commands of the build's own targets -- and of the
+  default target where ninja does not list them -- and, with `describe`,
+  GN's description of every target. Nothing is built. True when tools/gn
+  wrote the directory.
+  """
+  flutter = os.path.join(probe.engine_src, 'flutter')
+  gn_exe = os.path.join(flutter, 'third_party', 'gn', 'gn' + EXE)
+  ninja_exe = find_ninja(probe.engine_src) or 'ninja'
+  out = 'out/' + directory
+  tag = directory.split('/')[-1]
+  verdict, _ = probe.run(
+      'gn_gen_' + tag, [sys.executable, os.path.join(flutter, 'tools', 'gn')] + flags,
+      GN_GEN_LIMIT_SECS,
+      cwd=probe.engine_src,
+      show=4
+  )
+  if verdict != 'exit 0':
+    return False
+  written = os.path.join(probe.engine_src, *out.split('/'))
+  probe.archive(
+      'gn_files_' + tag,
+      [os.path.join(written, name) for name in ('args.gn', 'build.ninja', 'toolchain.ninja')]
+  )
+  big = []
+  _, path = probe.run(
+      'gn_args_' + tag, [gn_exe, 'args', out, '--list', '--short'],
+      180,
+      cwd=probe.engine_src,
+      show=0,
+      big=True
+  )
+  big.append(path)
+  commands = [ninja_exe, '-C', out, '-t', 'commands']
+  verdict, path = probe.run(
+      'ninja_commands_' + tag, commands + targets, 300, cwd=probe.engine_src, show=0, big=True
+  )
+  big.append(path)
+  if verdict != 'exit 0' and targets:
+    # A target ninja does not know ends the listing with nothing: the
+    # commands of the default target then, which builds more.
+    _, path = probe.run(
+        'ninja_commands_all_' + tag, commands, 300, cwd=probe.engine_src, show=0, big=True
+    )
+    big.append(path)
+  probe.archive('gn_commands_' + tag, big)
+  if describe:
+    _, path = probe.run(
+        'gn_desc_' + tag, [gn_exe, 'desc', out, '//*', '--format=json', '--all-toolchains'],
+        420,
+        cwd=probe.engine_src,
+        show=0,
+        big=True
+    )
+    probe.archive('gn_desc_' + tag, [path])
+  return True
+
+
+def gn_builds(probe):
+  """What GN would run for the Windows builds that are still GN's alone.
+
+  For each Android build of OTHER_BUILDER_FILES, tools/gn writes the build
+  directory from the build's own flags, as the recipe runs it, and the
+  report keeps of it what the `gn` stage keeps of the machine's own build
+  (record_gn_build) -- GN's description of every target, the largest part
+  of that, for the first build tools/gn can write alone: the builds of the
+  file differ in the CPU and the mode their arguments name. The directory
+  is removed again. A directory that is there already is somebody's
+  build: it is left alone, and nothing is asked about it. The builds have
+  GN_BUILDS_LIMIT_SECS together: one that would begin after them is not
+  asked about.
+  """
+  builds = other_builds(probe.engine_src)
+  probe.say('%d build(s) in %s' % (len(builds), ', '.join(OTHER_BUILDER_FILES)))
+  started = time.time()
+  described = False
+  for name, directory, flags, targets in builds:
+    written = os.path.join(probe.engine_src, 'out', *directory.split('/'))
+    if time.time() - started > GN_BUILDS_LIMIT_SECS:
+      probe.say('%s: not asked about: the stage has had its time' % name)
+      continue
+    if os.path.lexists(written):
+      probe.say('%s: %s is there already: left alone' % (name, written))
+      continue
+    try:
+      described = record_gn_build(probe, directory, flags, targets, not described) or described
+    finally:
+      remove_tree(written)
+      state = 'is still there' if os.path.lexists(written) else 'is removed again'
+      probe.say('%s: %s %s' % (name, written, state))
+
+
 def writable_then_retry(function, path, _):
   """shutil.rmtree's handler: Bazel's outputs are read-only, which stops a removal on Windows.
 
@@ -2957,6 +3112,7 @@ def main(argv):
       ('artifacts', artifacts, (probe, arguments.variant)),
       ('converter', converter, (probe,)),
       ('tests', tests_on_trial, (probe,)),
+      ('gn_builds', gn_builds, (probe,)),
   )
   for name, function, parameters in stages:
     if name in skipped:
