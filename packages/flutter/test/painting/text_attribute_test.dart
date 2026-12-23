@@ -44,7 +44,7 @@ class _TaggedSpan extends TextSpan {
 
 /// An [InlineSpan] that is neither a [TextSpan] nor a [PlaceholderSpan].
 class _CustomSpan extends InlineSpan {
-  const _CustomSpan(this.text);
+  const _CustomSpan(this.text, {super.style});
 
   final String text;
 
@@ -102,6 +102,29 @@ class _CustomSpan extends InlineSpan {
   }
 }
 
+/// A custom span that applies attributes to itself, and keeps its type and
+/// its [tag].
+///
+/// It is one unit: an attribute that covers any of its text styles all of it.
+class _AttributedCustomSpan extends _CustomSpan {
+  const _AttributedCustomSpan(super.text, {required this.tag, super.style});
+
+  final String tag;
+
+  @override
+  InlineSpan applyAttributesVisitor(TextAttributeCursor cursor) {
+    final List<TextAttributeRun>? runs = cursor.consume(text.length);
+    if (runs == null) {
+      return this;
+    }
+    TextStyle? newStyle = style;
+    for (final TextAttributeRun run in runs) {
+      newStyle = newStyle?.mergeOverriding(run.style) ?? run.style;
+    }
+    return _AttributedCustomSpan(text, tag: tag, style: newStyle);
+  }
+}
+
 void main() {
   test('TextAttribute equality', () {
     expect(_style(1, 2, _yellow), _style(1, 2, _yellow));
@@ -115,16 +138,61 @@ void main() {
     expect(_style(1, 2, _yellow), isNot(const TextAttribute(range: TextRange(start: 1, end: 2))));
   });
 
+  test('TextAttributeCursor skips and consumes text in order', () {
+    final cursor = TextAttributeCursor(<TextAttribute>[
+      _style(2, 6, _yellow),
+      _style(4, 12, _red),
+      // These two can never apply.
+      _style(20, 20, _yellow),
+      const TextAttribute(range: TextRange(start: 30, end: 40)),
+    ]);
+    expect(cursor.offset, 0);
+    expect(cursor.isDone, isFalse);
+
+    // Nothing covers the first two code units.
+    expect(cursor.consume(2), isNull);
+    expect(cursor.offset, 2);
+
+    // The offsets of the runs are relative to where the text started, and the
+    // later attribute wins where the two overlap.
+    final List<TextAttributeRun> runs = cursor.consume(6)!;
+    expect(cursor.offset, 8);
+    expect(
+      <(int, int, TextStyle?)>[for (final run in runs) (run.start, run.end, run.style)],
+      <(int, int, TextStyle?)>[
+        (0, 2, _yellow),
+        (2, 4, _yellow.mergeOverriding(_red)),
+        (4, 6, _red),
+      ],
+    );
+
+    // Skipped content is not styled, and the cursor is done at the end of the
+    // last attribute that can apply.
+    cursor.skip(3);
+    expect(cursor.offset, 11);
+    expect(cursor.isDone, isFalse);
+    final List<TextAttributeRun> last = cursor.consume(4)!;
+    expect(
+      <(int, int, TextStyle?)>[for (final run in last) (run.start, run.end, run.style)],
+      <(int, int, TextStyle?)>[(0, 1, _red), (1, 4, null)],
+    );
+    expect(cursor.isDone, isTrue);
+
+    // A cursor without an attribute that can apply is done from the start.
+    expect(TextAttributeCursor(const <TextAttribute>[]).isDone, isTrue);
+    expect(TextAttributeCursor(<TextAttribute>[_style(3, 3, _yellow)]).isDone, isTrue);
+  });
+
   test('returns the same span when there is nothing to do', () {
     const span = TextSpan(text: 'hello world');
-    expect(TextAttribute.applyAll(span, const <TextAttribute>[]), same(span));
+    expect(span.applyAttributes(const <TextAttribute>[]), same(span));
     // An attribute outside of the text.
-    expect(TextAttribute.applyAll(span, <TextAttribute>[_style(50, 60, _yellow)]), same(span));
+    expect(span.applyAttributes(<TextAttribute>[_style(50, 60, _yellow)]), same(span));
     // A collapsed range.
-    expect(TextAttribute.applyAll(span, <TextAttribute>[_style(3, 3, _yellow)]), same(span));
+    expect(span.applyAttributes(<TextAttribute>[_style(3, 3, _yellow)]), same(span));
     // An attribute without a style.
     expect(
-      TextAttribute.applyAll(span, const <TextAttribute>[
+      span.applyAttributes(const <TextAttribute>[
         TextAttribute(range: TextRange(start: 0, end: 5)),
       ]),
       same(span),
@@ -134,7 +202,7 @@ void main() {
   test('a range that is not valid or not normalized fails an assertion', () {
     const span = TextSpan(text: 'hello world');
     expect(
-      () => TextAttribute.applyAll(span, const <TextAttribute>[
+      () => span.applyAttributes(const <TextAttribute>[
         TextAttribute(range: TextRange.empty, style: _yellow),
       ]),
       throwsA(
@@ -146,15 +214,12 @@ void main() {
       ),
     );
     // The start is after the end.
-    expect(
-      () => TextAttribute.applyAll(span, <TextAttribute>[_style(5, 2, _yellow)]),
-      throwsFlutterError,
-    );
+    expect(() => span.applyAttributes(<TextAttribute>[_style(5, 2, _yellow)]), throwsFlutterError);
   });
 
   test('splits a span around a range and keeps the plain text', () {
     const span = TextSpan(text: 'hello world', style: TextStyle(fontSize: 20));
-    final InlineSpan result = TextAttribute.applyAll(span, <TextAttribute>[_style(6, 11, _yellow)]);
+    final InlineSpan result = span.applyAttributes(<TextAttribute>[_style(6, 11, _yellow)]);
     expect(result.toPlainText(), 'hello world');
     expect(_leaves(result), <(String, TextStyle?)>[
       ('hello ', const TextStyle(fontSize: 20)),
@@ -165,18 +230,18 @@ void main() {
   test('a range that covers the whole text, and one that goes past the end', () {
     const span = TextSpan(text: 'hello');
     expect(
-      _leaves(TextAttribute.applyAll(span, <TextAttribute>[_style(0, 5, _yellow)])),
+      _leaves(span.applyAttributes(<TextAttribute>[_style(0, 5, _yellow)])),
       <(String, TextStyle?)>[('hello', _yellow)],
     );
     expect(
-      _leaves(TextAttribute.applyAll(span, <TextAttribute>[_style(3, 50, _yellow)])),
+      _leaves(span.applyAttributes(<TextAttribute>[_style(3, 50, _yellow)])),
       <(String, TextStyle?)>[('hel', null), ('lo', _yellow)],
     );
   });
 
   test('a later attribute wins where two overlap', () {
     const span = TextSpan(text: '0123456789');
-    final InlineSpan result = TextAttribute.applyAll(span, <TextAttribute>[
+    final InlineSpan result = span.applyAttributes(<TextAttribute>[
       _style(0, 6, const TextStyle(color: Color(0xFF00FF00), fontSize: 10)),
       _style(4, 8, _red),
     ]);
@@ -197,21 +262,21 @@ void main() {
 
     // The earlier attribute has the paints, the later one the colors.
     // TextStyle.merge alone would keep the paints.
-    InlineSpan result = TextAttribute.applyAll(span, <TextAttribute>[
+    InlineSpan result = span.applyAttributes(<TextAttribute>[
       _style(0, 5, TextStyle(background: background, foreground: foreground)),
       _style(0, 5, const TextStyle(backgroundColor: yellow, color: red)),
     ]);
     expect(_leaves(result).single.$2, const TextStyle(backgroundColor: yellow, color: red));
 
     // Only one of the two pairs meets. The other Paint stays.
-    result = TextAttribute.applyAll(span, <TextAttribute>[
+    result = span.applyAttributes(<TextAttribute>[
       _style(0, 5, TextStyle(background: background, foreground: foreground)),
       _style(0, 5, const TextStyle(color: red)),
     ]);
     expect(_leaves(result).single.$2, TextStyle(background: background, color: red));
 
     // The other way around.
-    result = TextAttribute.applyAll(span, <TextAttribute>[
+    result = span.applyAttributes(<TextAttribute>[
       _style(0, 5, const TextStyle(backgroundColor: yellow, color: red)),
       _style(0, 5, TextStyle(background: background, foreground: foreground)),
     ]);
@@ -219,14 +284,14 @@ void main() {
 
     // Two paints.
     final laterBackground = Paint()..color = const Color(0xFF00FFFF);
-    result = TextAttribute.applyAll(span, <TextAttribute>[
+    result = span.applyAttributes(<TextAttribute>[
       _style(0, 5, TextStyle(background: background)),
       _style(0, 5, TextStyle(background: laterBackground)),
     ]);
     expect(_leaves(result).single.$2!.background, same(laterBackground));
 
     // Three attributes: the last one that sets the background wins.
-    result = TextAttribute.applyAll(span, <TextAttribute>[
+    result = span.applyAttributes(<TextAttribute>[
       _style(0, 5, const TextStyle(backgroundColor: yellow)),
       _style(0, 5, TextStyle(background: background)),
       _style(0, 5, const TextStyle(backgroundColor: red)),
@@ -266,7 +331,7 @@ void main() {
       package: 'pkg',
       overflow: TextOverflow.ellipsis,
     );
-    final InlineSpan result = TextAttribute.applyAll(const TextSpan(text: 'hello'), <TextAttribute>[
+    final InlineSpan result = const TextSpan(text: 'hello').applyAttributes(<TextAttribute>[
       _style(0, 5, earlier),
       _style(0, 5, const TextStyle(color: red, backgroundColor: yellow)),
     ]);
@@ -318,10 +383,8 @@ void main() {
       package: 'pkg1',
     );
     TextStyle merged(TextStyle later) {
-      final InlineSpan result = TextAttribute.applyAll(
-        const TextSpan(text: 'hello'),
-        <TextAttribute>[_style(0, 5, earlier), _style(0, 5, later)],
-      );
+      final InlineSpan result = const TextSpan(text: 'hello')
+          .applyAttributes(<TextAttribute>[_style(0, 5, earlier), _style(0, 5, later)]);
       return _leaves(result).single.$2!;
     }
 
@@ -342,12 +405,12 @@ void main() {
     const span = TextSpan(text: '0123456789');
     const green = TextStyle(color: Color(0xFF00FF00));
     // The later attribute starts first and contains the earlier one.
-    final InlineSpan result = TextAttribute.applyAll(span, <TextAttribute>[
+    final InlineSpan result = span.applyAttributes(<TextAttribute>[
       _style(4, 6, green),
       _style(2, 8, _red),
     ]);
     expect(_leaves(result), <(String, TextStyle?)>[('01', null), ('234567', _red), ('89', null)]);
-    final InlineSpan swapped = TextAttribute.applyAll(span, <TextAttribute>[
+    final InlineSpan swapped = span.applyAttributes(<TextAttribute>[
       _style(2, 8, _red),
       _style(4, 6, green),
     ]);
@@ -364,7 +427,7 @@ void main() {
     const span = TextSpan(text: '0123456789');
     const green = TextStyle(color: Color(0xFF00FF00));
     // Two ranges that touch and have the same style.
-    final InlineSpan adjacent = TextAttribute.applyAll(span, <TextAttribute>[
+    final InlineSpan adjacent = span.applyAttributes(<TextAttribute>[
       _style(2, 5, _red),
       _style(5, 8, _red),
     ]);
@@ -373,11 +436,11 @@ void main() {
 
     // An attribute that a later one fully shadows does not split the text, so
     // moving it changes nothing.
-    final InlineSpan shadowed = TextAttribute.applyAll(span, <TextAttribute>[
+    final InlineSpan shadowed = span.applyAttributes(<TextAttribute>[
       _style(3, 5, green),
       _style(2, 8, _red),
     ]);
-    final InlineSpan shadowedMoved = TextAttribute.applyAll(span, <TextAttribute>[
+    final InlineSpan shadowedMoved = span.applyAttributes(<TextAttribute>[
       _style(4, 6, green),
       _style(2, 8, _red),
     ]);
@@ -388,7 +451,7 @@ void main() {
     // Text without a style on both sides of a range that does nothing.
     expect(
       _leaves(
-        TextAttribute.applyAll(span, <TextAttribute>[
+        span.applyAttributes(<TextAttribute>[
           _style(0, 2, _red),
           const TextAttribute(range: TextRange(start: 4, end: 6)),
         ]),
@@ -408,7 +471,7 @@ void main() {
     );
     const last = TextSpan(text: 'world');
     const span = TextSpan(children: <InlineSpan>[first, nested, last]);
-    final result = TextAttribute.applyAll(span, <TextAttribute>[_style(0, 5, _yellow)]) as TextSpan;
+    final result = span.applyAttributes(<TextAttribute>[_style(0, 5, _yellow)]) as TextSpan;
     expect(result.toPlainText(), span.toPlainText());
     expect(result.children, hasLength(3));
     expect(result.children![1], same(nested));
@@ -428,7 +491,7 @@ void main() {
     final span = TextSpan(
       children: <InlineSpan>[for (var i = 0; i < 200; i += 1) const TextSpan(text: '0123456789')],
     );
-    final InlineSpan result = TextAttribute.applyAll(span, <TextAttribute>[
+    final InlineSpan result = span.applyAttributes(<TextAttribute>[
       for (var offset = 0; offset < 2000; offset += 3) _style(offset, offset + 1, _yellow),
     ]);
     final List<(String, TextStyle?)> leaves = _leaves(result);
@@ -461,7 +524,7 @@ void main() {
               : TextStyle(color: Color(0xFF000000 + i)),
         ),
     ];
-    final InlineSpan result = TextAttribute.applyAll(span, attributes);
+    final InlineSpan result = span.applyAttributes(attributes);
     expect(result.toPlainText(), span.toPlainText());
     var offset = 0;
     for (final (String text, TextStyle? style) in _leaves(result)) {
@@ -487,7 +550,7 @@ void main() {
       spellOut: true,
       children: <InlineSpan>[TextSpan(text: 'monde')],
     );
-    final result = TextAttribute.applyAll(span, <TextAttribute>[_style(3, 5, _yellow)]) as TextSpan;
+    final result = span.applyAttributes(<TextAttribute>[_style(3, 5, _yellow)]) as TextSpan;
     expect(result.text, isNull);
     expect(result.style, const TextStyle(fontSize: 20));
     expect(result.locale, const Locale('fr'));
@@ -517,7 +580,7 @@ void main() {
         TextSpan(text: ' world'),
       ],
     );
-    final InlineSpan result = TextAttribute.applyAll(span, <TextAttribute>[
+    final InlineSpan result = span.applyAttributes(<TextAttribute>[
       _style(3, 8, _yellow),
       _style(11, 13, _red),
     ]);
@@ -538,7 +601,7 @@ void main() {
       ],
     );
     // The range crosses all three spans.
-    final InlineSpan result = TextAttribute.applyAll(span, <TextAttribute>[_style(1, 5, _yellow)]);
+    final InlineSpan result = span.applyAttributes(<TextAttribute>[_style(1, 5, _yellow)]);
     expect(result.toPlainText(), 'abcdef');
     const base = TextStyle(fontSize: 20);
     expect(_leaves(result), <(String, TextStyle?)>[
@@ -553,7 +616,7 @@ void main() {
   test('a child that is not touched is kept by identity', () {
     const untouched = TextSpan(text: 'world');
     const span = TextSpan(text: 'hello ', children: <TextSpan>[untouched]);
-    final InlineSpan result = TextAttribute.applyAll(span, <TextAttribute>[_style(0, 5, _yellow)]);
+    final InlineSpan result = span.applyAttributes(<TextAttribute>[_style(0, 5, _yellow)]);
     expect((result as TextSpan).children!.last, same(untouched));
   });
 
@@ -578,8 +641,7 @@ void main() {
       spellOut: true,
       children: const <TextSpan>[TextSpan(text: 'world')],
     );
-    final result =
-        TextAttribute.applyAll(span, <TextAttribute>[_style(3, 11, _yellow)]) as TextSpan;
+    final result = span.applyAttributes(<TextAttribute>[_style(3, 11, _yellow)]) as TextSpan;
     expect(result, isNot(same(span)));
     expect(result.text, 'hello ');
     expect(result.style, style);
@@ -599,7 +661,7 @@ void main() {
 
   test('a mouse cursor is copied to every piece', () {
     const span = TextSpan(text: 'look here', mouseCursor: SystemMouseCursors.help);
-    final InlineSpan result = TextAttribute.applyAll(span, <TextAttribute>[_style(3, 7, _yellow)]);
+    final InlineSpan result = span.applyAttributes(<TextAttribute>[_style(3, 7, _yellow)]);
     final List<InlineSpan> pieces = (result as TextSpan).children!;
     expect(pieces, hasLength(3));
     for (final TextSpan piece in pieces.cast<TextSpan>()) {
@@ -619,7 +681,7 @@ void main() {
       ],
     );
     // Covers "ad the docs n": crosses the link into the text before and after it.
-    final InlineSpan result = TextAttribute.applyAll(span, <TextAttribute>[_style(2, 15, _yellow)]);
+    final InlineSpan result = span.applyAttributes(<TextAttribute>[_style(2, 15, _yellow)]);
     // The link is kept by identity; the surrounding text is still attributed.
     expect((result as TextSpan).children![2], same(link));
     expect(_leaves(result), <(String, TextStyle?)>[
@@ -643,9 +705,7 @@ void main() {
       TextSpan(text: 'hover here', onEnter: onEnter),
       TextSpan(text: 'hover here', onExit: onExit),
     ]) {
-      final InlineSpan result = TextAttribute.applyAll(span, <TextAttribute>[
-        _style(3, 7, _yellow),
-      ]);
+      final InlineSpan result = span.applyAttributes(<TextAttribute>[_style(3, 7, _yellow)]);
       expect(result, same(span));
     }
   });
@@ -660,7 +720,7 @@ void main() {
       ],
     );
     // Covers "y GOOG n": crosses the labeled span.
-    final InlineSpan result = TextAttribute.applyAll(span, <TextAttribute>[_style(2, 10, _yellow)]);
+    final InlineSpan result = span.applyAttributes(<TextAttribute>[_style(2, 10, _yellow)]);
     expect(result.toPlainText(includeSemanticsLabels: false), 'Buy GOOG now');
     expect(result.toPlainText(), 'Buy Alphabet now');
     expect((result as TextSpan).children![1], same(labeled));
@@ -675,7 +735,7 @@ void main() {
 
   test('a span with a semantics identifier is skipped', () {
     const span = TextSpan(text: 'hello world', semanticsIdentifier: 'greeting');
-    final InlineSpan result = TextAttribute.applyAll(span, <TextAttribute>[
+    final InlineSpan result = span.applyAttributes(<TextAttribute>[
       _style(0, 2, _yellow),
       _style(8, 9, _red),
     ]);
@@ -694,9 +754,7 @@ void main() {
     final String text = span.toPlainText(includeSemanticsLabels: false);
     final int start = text.indexOf('GOOG');
     expect(start, 6);
-    final InlineSpan result = TextAttribute.applyAll(span, <TextAttribute>[
-      _style(2, start + 4, _yellow),
-    ]);
+    final InlineSpan result = span.applyAttributes(<TextAttribute>[_style(2, start + 4, _yellow)]);
     expect((result as TextSpan).children![1], same(placeholder));
     expect(_leaves(result), <(String, TextStyle?)>[
       ('Bu', null),
@@ -718,24 +776,15 @@ void main() {
       ),
     );
     // It ends inside the pair.
-    expect(
-      () => TextAttribute.applyAll(span, <TextAttribute>[_style(0, 2, _red)]),
-      throwsSurrogateError,
-    );
+    expect(() => span.applyAttributes(<TextAttribute>[_style(0, 2, _red)]), throwsSurrogateError);
     // It starts inside the pair.
-    expect(
-      () => TextAttribute.applyAll(span, <TextAttribute>[_style(2, 4, _red)]),
-      throwsSurrogateError,
-    );
+    expect(() => span.applyAttributes(<TextAttribute>[_style(2, 4, _red)]), throwsSurrogateError);
     // The pair is in a child span, and in a span that is not split.
     expect(
-      () => TextAttribute.applyAll(
-        const TextSpan(
-          text: 'a',
-          children: <InlineSpan>[TextSpan(text: '\u{1F600}b', semanticsLabel: 'smile')],
-        ),
-        <TextAttribute>[_style(0, 2, _red)],
-      ),
+      () => const TextSpan(
+        text: 'a',
+        children: <InlineSpan>[TextSpan(text: '\u{1F600}b', semanticsLabel: 'smile')],
+      ).applyAttributes(<TextAttribute>[_style(0, 2, _red)]),
       throwsSurrogateError,
     );
   });
@@ -743,11 +792,11 @@ void main() {
   test('a range around a surrogate pair does not split the pair', () {
     const span = TextSpan(text: 'a\u{1F600}b');
     expect(
-      _leaves(TextAttribute.applyAll(span, <TextAttribute>[_style(1, 3, _red)])),
+      _leaves(span.applyAttributes(<TextAttribute>[_style(1, 3, _red)])),
       <(String, TextStyle?)>[('a', null), ('\u{1F600}', _red), ('b', null)],
     );
     expect(
-      _leaves(TextAttribute.applyAll(span, <TextAttribute>[_style(0, 1, _red)])),
+      _leaves(span.applyAttributes(<TextAttribute>[_style(0, 1, _red)])),
       <(String, TextStyle?)>[('a', _red), ('\u{1F600}b', null)],
     );
   });
@@ -759,7 +808,7 @@ void main() {
     const spans = <TextSpan>[TextSpan(), TextSpan(text: ''), TextSpan(children: <InlineSpan>[])];
     for (final span in spans) {
       expect(span.toPlainText(), isEmpty);
-      final InlineSpan result = TextAttribute.applyAll(span, <TextAttribute>[
+      final InlineSpan result = span.applyAttributes(<TextAttribute>[
         _style(0, 5, _yellow),
         _style(2, 3, _red),
       ]);
@@ -771,7 +820,7 @@ void main() {
     const span = WidgetSpan(child: SizedBox());
     expect(span.toPlainText(includeSemanticsLabels: false), '\uFFFC');
     // The range covers the one code unit of the placeholder, and more.
-    final InlineSpan result = TextAttribute.applyAll(span, <TextAttribute>[
+    final InlineSpan result = span.applyAttributes(<TextAttribute>[
       _style(0, 1, _yellow),
       _style(0, 9, _red),
     ]);
@@ -790,7 +839,7 @@ void main() {
     expect(span.toPlainText(includeSemanticsLabels: false), 'abXYZcd');
 
     // The range starts before the custom span and ends after it.
-    final result = TextAttribute.applyAll(span, <TextAttribute>[_style(1, 6, _yellow)]) as TextSpan;
+    final result = span.applyAttributes(<TextAttribute>[_style(1, 6, _yellow)]) as TextSpan;
     expect(result.toPlainText(includeSemanticsLabels: false), 'abXYZcd');
     expect(result.children, hasLength(3));
     // The custom span is the same object. It cannot be split or restyled.
@@ -814,10 +863,52 @@ void main() {
     ]);
 
     // A range inside the custom span changes nothing.
-    expect(TextAttribute.applyAll(span, <TextAttribute>[_style(3, 4, _yellow)]), same(span));
+    expect(span.applyAttributes(<TextAttribute>[_style(3, 4, _yellow)]), same(span));
 
     // A custom span as the root is returned as it is.
-    expect(TextAttribute.applyAll(custom, <TextAttribute>[_style(0, 2, _yellow)]), same(custom));
+    expect(custom.applyAttributes(<TextAttribute>[_style(0, 2, _yellow)]), same(custom));
+  });
+
+  test('a custom InlineSpan can override how attributes apply to itself', () {
+    const custom = _AttributedCustomSpan('XYZ', tag: 'mine', style: TextStyle(fontSize: 20));
+    const span = TextSpan(
+      children: <InlineSpan>[
+        TextSpan(text: 'ab'),
+        custom,
+        TextSpan(text: 'cd'),
+      ],
+    );
+
+    // The ranges cover "b" and "X", then "Z" and "c". The later one wins for
+    // the color.
+    final result = span.applyAttributes(<TextAttribute>[
+      _style(1, 3, const TextStyle(color: Color(0xFF00FF00), fontWeight: FontWeight.bold)),
+      _style(4, 6, _red),
+    ]) as TextSpan;
+    expect(result.toPlainText(includeSemanticsLabels: false), 'abXYZcd');
+    expect(result.children, hasLength(3));
+    // The custom span is a new span of its own type, with its own field.
+    final InlineSpan attributed = result.children![1];
+    expect(attributed, isNot(same(custom)));
+    expect(attributed, isA<_AttributedCustomSpan>());
+    expect((attributed as _AttributedCustomSpan).tag, 'mine');
+    expect(attributed.text, 'XYZ');
+    expect(
+      attributed.style,
+      const TextStyle(fontSize: 20, color: Color(0xFFFF0000), fontWeight: FontWeight.bold),
+    );
+    // It advanced the offset by its three code units, so the text after it is
+    // split at offset 6.
+    expect(_leaves(result.children![2]), <(String, TextStyle?)>[('c', _red), ('d', null)]);
+
+    // It is kept by identity when no attribute touches it.
+    final untouched = span.applyAttributes(<TextAttribute>[_style(0, 2, _yellow)]) as TextSpan;
+    expect(untouched.children![1], same(custom));
+
+    // It also works as the root.
+    final InlineSpan root = custom.applyAttributes(<TextAttribute>[_style(0, 1, _red)]);
+    expect(root, isA<_AttributedCustomSpan>());
+    expect(root.style, const TextStyle(fontSize: 20, color: Color(0xFFFF0000)));
   });
 
   test('a subclass of TextSpan is kept if it is not touched, and not kept for pieces', () {
@@ -827,7 +918,7 @@ void main() {
         _TaggedSpan(text: ' and split'),
       ],
     );
-    final result = TextAttribute.applyAll(span, <TextAttribute>[_style(9, 14, _red)]) as TextSpan;
+    final result = span.applyAttributes(<TextAttribute>[_style(9, 14, _red)]) as TextSpan;
     expect(result.children!.first, isA<_TaggedSpan>());
     final types = <Type>[];
     result.children!.last.visitChildren((InlineSpan child) {
@@ -839,11 +930,11 @@ void main() {
 
   test('a new style compares as paint, a new range as layout', () {
     const span = TextSpan(text: 'hello world');
-    final InlineSpan yellow = TextAttribute.applyAll(span, <TextAttribute>[_style(6, 11, _yellow)]);
-    final InlineSpan orange = TextAttribute.applyAll(span, <TextAttribute>[
+    final InlineSpan yellow = span.applyAttributes(<TextAttribute>[_style(6, 11, _yellow)]);
+    final InlineSpan orange = span.applyAttributes(<TextAttribute>[
       _style(6, 11, const TextStyle(backgroundColor: Color(0xFFFF8800))),
     ]);
-    final InlineSpan moved = TextAttribute.applyAll(span, <TextAttribute>[_style(0, 5, _yellow)]);
+    final InlineSpan moved = span.applyAttributes(<TextAttribute>[_style(0, 5, _yellow)]);
     expect(span.compareTo(yellow), RenderComparison.layout);
     expect(yellow.compareTo(orange), RenderComparison.paint);
     expect(yellow.compareTo(moved), RenderComparison.layout);
@@ -854,7 +945,7 @@ void main() {
     // kerning or ligatures. It shows that the metrics and the caret positions
     // are those of the text that is not split.
     const whole = TextSpan(text: 'hello world, hello', style: TextStyle(fontSize: 20));
-    final InlineSpan split = TextAttribute.applyAll(whole, <TextAttribute>[
+    final InlineSpan split = whole.applyAttributes(<TextAttribute>[
       _style(3, 8, _red),
       _style(14, 16, _yellow),
     ]);

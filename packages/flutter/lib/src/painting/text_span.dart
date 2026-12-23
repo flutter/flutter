@@ -18,6 +18,7 @@ import 'package:flutter/services.dart';
 
 import 'basic_types.dart';
 import 'inline_span.dart';
+import 'text_attribute.dart';
 import 'text_painter.dart';
 import 'text_scaler.dart';
 
@@ -454,6 +455,99 @@ class TextSpan extends InlineSpan implements HitTestTarget, MouseTrackerAnnotati
     assert(localOffset >= 0);
     offset.increment(text.length);
     return localOffset < text.length ? text.codeUnitAt(localOffset) : null;
+  }
+
+  /// Splits the [text] of this span where the styles of the attributes
+  /// change, and applies the attributes to the [children].
+  ///
+  /// See [InlineSpan.applyAttributes] for the tree that this returns.
+  @override
+  InlineSpan applyAttributesVisitor(TextAttributeCursor cursor) {
+    if (cursor.isDone) {
+      // Every attribute has ended, so the rest of the tree is untouched.
+      // The cursor is not needed (and not moved) from here on.
+      return this;
+    }
+
+    List<InlineSpan>? pieces;
+    final String? text = this.text;
+    if (text != null && text.isNotEmpty) {
+      if (_isOneUnit) {
+        // Skip interactive/semantic spans until TextSpan supports them on
+        // parents (#197907, #197960).
+        cursor.skip(text.length);
+      } else {
+        final List<TextAttributeRun>? runs = cursor.consume(text.length);
+        if (runs != null) {
+          pieces = <InlineSpan>[
+            for (final run in runs)
+              TextSpan(
+                text: text.substring(run.start, run.end),
+                style: run.style,
+                mouseCursor: mouseCursor,
+              ),
+          ];
+        }
+      }
+    }
+
+    List<InlineSpan>? newChildren;
+    final List<InlineSpan>? children = this.children;
+    if (children != null) {
+      for (var i = 0; i < children.length; i += 1) {
+        if (cursor.isDone) {
+          // The remaining children are untouched.
+          newChildren?.addAll(children.skip(i));
+          break;
+        }
+        final InlineSpan child = children[i];
+        final InlineSpan result = child.applyAttributesVisitor(cursor);
+        if (newChildren == null && !identical(result, child)) {
+          // Avoid sublist: children may be a List<TextSpan>.
+          newChildren = <InlineSpan>[...children.take(i)];
+        }
+        newChildren?.add(result);
+      }
+    }
+
+    if (pieces == null && newChildren == null) {
+      return this;
+    }
+    if (pieces == null) {
+      return TextSpan(
+        text: text,
+        children: newChildren,
+        style: style,
+        recognizer: recognizer,
+        mouseCursor: mouseCursor,
+        onEnter: onEnter,
+        onExit: onExit,
+        semanticsLabel: semanticsLabel,
+        semanticsIdentifier: semanticsIdentifier,
+        locale: locale,
+        spellOut: spellOut,
+      );
+    }
+    // Inherited properties stay on the parent; non-inherited ones move to pieces.
+    return TextSpan(
+      style: style,
+      locale: locale,
+      spellOut: spellOut,
+      children: <InlineSpan>[...pieces, ...?(newChildren ?? children)],
+    );
+  }
+
+  // TODO(hannah-hyj): Because of a limitation in TextSpan, these spans are
+  // currently skipped. Support them (split and keep these properties on a
+  // parent TextSpan) once https://github.com/flutter/flutter/issues/197907
+  // (label, identifier) and https://github.com/flutter/flutter/issues/197960
+  // (recognizer, hover) land.
+  bool get _isOneUnit {
+    return recognizer != null ||
+        onEnter != null ||
+        onExit != null ||
+        semanticsLabel != null ||
+        semanticsIdentifier != null;
   }
 
   /// In debug mode, throws an exception if the object is not in a valid

@@ -1131,7 +1131,7 @@ class TextStyle with Diagnosticable {
   /// is dropped if `other` has a [color], and a [background] of this style is
   /// dropped if `other` has a [backgroundColor].
   ///
-  /// For example, `TextAttribute.applyAll` uses this so that a later attribute
+  /// For example, `InlineSpan.applyAttributes` uses this so that a later attribute
   /// wins over an earlier one.
   ///
   /// See also:
