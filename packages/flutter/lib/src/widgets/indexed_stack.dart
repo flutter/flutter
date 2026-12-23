@@ -429,9 +429,12 @@ class Visibility extends StatelessWidget {
   /// [maintainState] is true. An [IndexedStack] hides its unselected children.
   /// If no ancestor hides the context, returns true.
   ///
-  /// This will register a dependency from the specified context on any
-  /// [Visibility] and [IndexedStack] elements in the ancestor tree, such that
-  /// when their visibility changes, the specified context will be rebuilt.
+  /// Other widgets that hide their children, such as [SliverVisibility],
+  /// [Offstage], and [Opacity], do not affect the result.
+  ///
+  /// This registers a dependency from the specified context on the
+  /// [Visibility] and [IndexedStack] ancestors that determine the result, so
+  /// that the context is rebuilt when the result changes.
   static bool of(BuildContext context) {
     var isVisible = true;
     var ancestorContext = context;
@@ -470,10 +473,12 @@ class Visibility extends StatelessWidget {
       } else {
         assert(!maintainAnimation);
         assert(!maintainState);
-        result = visible ? child : replacement;
+        // Only the widget being shown is in the tree, so its subtree is
+        // visible whether it is the child or the replacement.
+        return _VisibilityScope(isVisible: true, child: visible ? child : replacement);
       }
     }
-    return _VisibilityScope(isVisible: visible || !maintainState, child: result);
+    return _VisibilityScope(isVisible: visible, child: result);
   }
 
   @override
