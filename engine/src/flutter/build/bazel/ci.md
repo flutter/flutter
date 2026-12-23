@@ -748,8 +748,12 @@ that uploads a debug engine ships: `artifacts.zip` with the tester, the
 Impeller SDK's archive, the C++ client wrapper's, the tester's second
 program, and the Dart SDK's archive. And, since their trial of 22 December,
 the six tests of the toolchain's link-time optimization, which read command
-lines, under their suite's label (`toolchains/tests:windows_lto_test`): 43
-labels, 35 tests.
+lines, under their suite's label (`toolchains/tests:windows_lto_test`); and,
+since theirs later that day, the six tests of a Windows snapshot library
+(`docs/toolchains.md`): a suite of five that read command lines
+(`toolchains/tests:windows_snapshot_test`), and
+`windows_snapshot_library_test`, which builds a DLL the way the VM service's
+snapshot library is built, opens it and reads it. 45 labels, 41 tests.
 (12-15, as the step began with the first suite and the compiler:
 2,311 actions in seven minutes, all on the bot's own cores. 12-16, with
 nine labels, after the probe had
@@ -811,13 +815,7 @@ is the one test program that GN's builder runs and the step does not: the
 Windows shell's suite (`flutter_windows_unittests`), the shell's sources
 over the accessibility bridge and over ANGLE linked statically, with the
 suite's Dart fixtures (its first two trials, the eighth and the ninth, are
-below); and beside it the tests of a Windows snapshot library
-(`toolchains/tests:windows_snapshot_test` and
-`windows_snapshot_library_test`, `docs/toolchains.md`): five that read
-command lines and build nothing, and one that builds a DLL the way the VM
-service's snapshot library is built, opens it and reads it -- an object
-and a link of a kind no Windows machine has made under Bazel yet. The
-accessibility tree under the bridge is
+below). The accessibility tree under the bridge is
 Chromium's `ui/accessibility`, trimmed, and on Windows it is written
 against ATL, whose headers and library are the Visual Studio package's
 (`/winsysroot` finds both). Eight headers that these sources include are in

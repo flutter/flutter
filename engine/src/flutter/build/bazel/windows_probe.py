@@ -1935,22 +1935,14 @@ STEP_LINES = 45
 #
 # The six tests of the toolchain's link-time optimization (toolchains/tests'
 # windows_lto_test) were on trial beside the suite (22 December 2026),
-# passed, and are the step's, under the one label of their suite.
-#
-# With the suite now, the tests of a Windows snapshot library
-# (toolchains/tests' windows_snapshot_test and windows_snapshot_library_test;
-# docs/toolchains.md). Five read command lines: the object the compiler
-# makes of an assembly by itself and the DLL's link without the delay-load
-# flags, of the VM service's own targets and of a small assembly's, and an
-# ordinary link's. The sixth builds the small assembly's DLL, opens it as
-# the engine opens the VM service's and reads a word through the name the
-# assembly exports. No Windows machine has made such an object or linked
-# such a DLL under Bazel yet.
-_TESTS = '//engine/src/flutter/build/bazel/toolchains/tests:'
-TRIAL_LABELS = ('//engine/src/flutter/shell/platform/windows:flutter_windows_unittests',) + tuple(
-    _TESTS + 'windows_snapshot_test_' + kind
-    for kind in ('object', 'ordinary_link', 'library', 'vmservice_object', 'vmservice_library')
-) + (_TESTS + 'windows_snapshot_library_test',)
+# passed, and are the step's, under the one label of their suite. So are,
+# since their own trial later that day, the six tests of a Windows snapshot
+# library (toolchains/tests' windows_snapshot_test, a suite of five that
+# read command lines, and windows_snapshot_library_test, which builds a
+# small DLL the way the VM service's is built, opens it as the engine opens
+# that one and reads a word through the name it exports; docs/toolchains.md).
+# The Windows shell's suite is alone on the list again.
+TRIAL_LABELS = ('//engine/src/flutter/shell/platform/windows:flutter_windows_unittests',)
 
 # The trial's own options, which its command has after the step's: none
 # now. One trial had a toolchain here: the compiler under its GNU name,
