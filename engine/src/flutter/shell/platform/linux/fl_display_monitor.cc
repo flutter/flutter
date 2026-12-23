@@ -23,6 +23,11 @@ struct _FlDisplayMonitor {
 
 G_DEFINE_TYPE(FlDisplayMonitor, fl_display_monitor, G_TYPE_OBJECT)
 
+static void monitor_refresh_rate_changed_cb(GdkMonitor* monitor,
+                                            GParamSpec* pspec,
+                                            FlDisplayMonitor* self);
+static void monitor_invalidated_cb(GdkMonitor* monitor, FlDisplayMonitor* self);
+
 // Send the current monitor state to the engine.
 static void notify_display_update(FlDisplayMonitor* self) {
   g_autoptr(FlEngine) engine = FL_ENGINE(g_weak_ref_get(&self->engine));
@@ -44,6 +49,16 @@ static void notify_display_update(FlDisplayMonitor* self) {
       g_hash_table_insert(self->display_ids_by_monitor, g_object_ref(monitor),
                           GINT_TO_POINTER(display_id));
       self->next_display_id++;
+
+      // Monitor mode changes have no dedicated signal in GDK 3. The
+      // refresh-rate property and invalidate signal cover the backends that
+      // report mode changes.
+      g_signal_connect_object(monitor, "notify::refresh-rate",
+                              G_CALLBACK(monitor_refresh_rate_changed_cb), self,
+                              static_cast<GConnectFlags>(0));
+      g_signal_connect_object(monitor, "invalidate",
+                              G_CALLBACK(monitor_invalidated_cb), self,
+                              static_cast<GConnectFlags>(0));
     }
 
     GdkRectangle geometry;
@@ -65,7 +80,22 @@ static void monitor_added_cb(FlDisplayMonitor* self, GdkMonitor* monitor) {
   notify_display_update(self);
 }
 
+static void monitor_refresh_rate_changed_cb(GdkMonitor* monitor,
+                                            GParamSpec* pspec,
+                                            FlDisplayMonitor* self) {
+  (void)monitor;
+  (void)pspec;
+  notify_display_update(self);
+}
+
+static void monitor_invalidated_cb(GdkMonitor* monitor,
+                                   FlDisplayMonitor* self) {
+  (void)monitor;
+  notify_display_update(self);
+}
+
 static void monitor_removed_cb(FlDisplayMonitor* self, GdkMonitor* monitor) {
+  g_signal_handlers_disconnect_by_data(monitor, self);
   g_hash_table_remove(self->display_ids_by_monitor, monitor);
   notify_display_update(self);
 }
