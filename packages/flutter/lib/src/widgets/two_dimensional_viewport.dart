@@ -1336,7 +1336,6 @@ abstract class RenderTwoDimensionalViewport extends RenderBox implements RenderA
     _firstChild = null;
     _lastChild = null;
     _activeChildrenForLayoutPass.clear();
-    _hasVisualOverflow = horizontalOffset.pixels > 0.0 || verticalOffset.pixels > 0.0;
     _childManager._startLayout();
 
     // Subclass lays out children.
@@ -1346,6 +1345,7 @@ abstract class RenderTwoDimensionalViewport extends RenderBox implements RenderA
     _didResize = false;
     _needsDelegateRebuild = false;
     _cacheKeepAlives();
+    _hasVisualOverflow = horizontalOffset.pixels > 0.0 || verticalOffset.pixels > 0.0;
     invokeLayoutCallback<BoxConstraints>((BoxConstraints _) {
       _childManager._endLayout();
       assert(_debugOrphans?.isEmpty ?? true);

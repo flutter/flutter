@@ -2271,6 +2271,15 @@ void main() {
       );
     });
 
+    testWidgets('supports scroll positions without initial pixels', (WidgetTester tester) async {
+      final controller = _NullInitialPixelsScrollController();
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        simpleBuilderTest(horizontalDetails: ScrollableDetails.horizontal(controller: controller)),
+      );
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('Rebuilds when delegate changes', (WidgetTester tester) async {
       final firstChildKey = UniqueKey();
       final delegate = TwoDimensionalChildBuilderDelegate(
@@ -3561,6 +3570,28 @@ class _SimpleTwoDimensionalViewport extends RenderTwoDimensionalViewport {
 }
 
 class _SimpleChildManager extends TwoDimensionalChildManager {}
+
+class _NullInitialPixelsScrollController extends ScrollController {
+  @override
+  ScrollPosition createScrollPosition(
+    ScrollPhysics physics,
+    ScrollContext context,
+    ScrollPosition? oldPosition,
+  ) {
+    return _NullInitialPixelsScrollPosition(physics: physics, context: context);
+  }
+}
+
+class _NullInitialPixelsScrollPosition extends ScrollPositionWithSingleContext {
+  _NullInitialPixelsScrollPosition({required super.physics, required super.context})
+    : super(initialPixels: null);
+
+  @override
+  void applyNewDimensions() {
+    correctPixels(0.0);
+    super.applyNewDimensions();
+  }
+}
 
 class _SimpleDelegate extends TwoDimensionalChildDelegate {
   _SimpleDelegate();

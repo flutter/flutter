@@ -232,7 +232,7 @@ class RenderSimpleBuilderTableViewport extends RenderTwoDimensionalViewport {
   void layoutChildSequence() {
     // Really simple table implementation for testing.
     // Every child is 200x200 square
-    final double horizontalPixels = horizontalOffset.pixels;
+    final double horizontalPixels = horizontalOffset.hasPixels ? horizontalOffset.pixels : 0.0;
     final double verticalPixels = verticalOffset.pixels;
     final double cacheExtentValue = useCacheExtent ? cacheExtent : 0.0;
     final double horizontalCacheExtent;
@@ -270,7 +270,7 @@ class RenderSimpleBuilderTableViewport extends RenderTwoDimensionalViewport {
       maxRowIndex,
     );
 
-    double xLayoutOffset = (leadingColumn * 200) - horizontalOffset.pixels;
+    double xLayoutOffset = (leadingColumn * 200) - horizontalPixels;
     for (var column = leadingColumn; column <= trailingColumn; column++) {
       double yLayoutOffset = (leadingRow * 200) - verticalOffset.pixels;
       for (var row = leadingRow; row <= trailingRow; row++) {
