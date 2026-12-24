@@ -82,6 +82,13 @@ class FilterInput {
   virtual std::optional<Rect> GetSourceCoverage(const Matrix& effect_transform,
                                                 const Rect& output_limit) const;
 
+  /// @brief  Whether this is the backdrop of a layer, maybe with other filters
+  ///         applied to it.
+  ///
+  ///         A layer or a draw call has edges, and there is nothing around it.
+  ///         A backdrop only ends where the screen ends.
+  virtual bool IsBackdrop() const;
+
   /// @brief  Get the local transform of this filter input. This transform is
   ///         relative to the `Entity` transform space.
   virtual Matrix GetLocalTransform(const Entity& entity) const;

@@ -83,7 +83,8 @@ absl::StatusOr<Scalar> CalculateSigmaForBlurRadius(
 /// A filter input that only keeps how much of it was asked for.
 class RecordingFilterInput final : public FilterInput {
  public:
-  explicit RecordingFilterInput(const Rect& coverage) : coverage_(coverage) {}
+  RecordingFilterInput(const Rect& coverage, bool is_backdrop)
+      : coverage_(coverage), is_backdrop_(is_backdrop) {}
 
   std::optional<Snapshot> GetSnapshot(std::string_view label,
                                       const ContentContext& renderer,
@@ -98,12 +99,15 @@ class RecordingFilterInput final : public FilterInput {
     return coverage_.TransformBounds(entity.GetTransform());
   }
 
+  bool IsBackdrop() const override { return is_backdrop_; }
+
   const std::optional<Rect>& GetCoverageLimit() const {
     return coverage_limit_;
   }
 
  private:
   Rect coverage_;
+  bool is_backdrop_;
   mutable std::optional<Rect> coverage_limit_;
 };
 
@@ -580,8 +584,10 @@ TEST_P(GaussianBlurFilterContentsTest, RendersTheSameRegionOverAnotherFilter) {
 // If the input is another filter, it only has to render what the blur asks for.
 TEST_P(GaussianBlurFilterContentsTest, LimitsItsInput) {
   auto get_limit = [&](const Rect& input_coverage, const Rect& hint,
-                       Entity::TileMode tile_mode, Scalar sigma_y = 30.0) {
-    auto input = std::make_shared<RecordingFilterInput>(input_coverage);
+                       Entity::TileMode tile_mode, bool is_backdrop = true,
+                       Scalar sigma_y = 30.0) {
+    auto input =
+        std::make_shared<RecordingFilterInput>(input_coverage, is_backdrop);
     GaussianBlurFilterContents contents(
         /*sigma_x=*/30.0, sigma_y, tile_mode,
         /*bounds=*/std::nullopt, FilterContents::BlurStyle::kNormal,
@@ -618,13 +624,19 @@ TEST_P(GaussianBlurFilterContentsTest, LimitsItsInput) {
 
   // Without a blur in this direction, only one more block is read.
   EXPECT_RECT_NEAR(get_limit(screen, at_the_bottom, Entity::TileMode::kClamp,
-                             /*sigma_y=*/0),
+                             /*is_backdrop=*/true, /*sigma_y=*/0),
                    Rect::MakeLTRB(0, 688, 400, 795));
 
-  // An input that ends on the screen keeps its border, so its edges stay soft.
+  // A matrix filter can make the backdrop smaller than the screen. Layers and
+  // draw calls keep their border, so their edges stay soft. That must not
+  // depend on whether they are exactly as large as the screen.
   for (const Rect& input :
-       {Rect::MakeLTRB(100, 100, 200, 200), Rect::MakeLTRB(4, 4, 396, 791)}) {
-    EXPECT_TRUE(get_limit(input, screen, Entity::TileMode::kClamp)
+       {screen, Rect::MakeLTRB(1, 0, 400, 795), Rect::MakeLTRB(4, 4, 396, 791),
+        Rect::MakeLTRB(100, 100, 200, 200)}) {
+    EXPECT_TRUE(input.Contains(get_limit(
+        input, screen, Entity::TileMode::kClamp, /*is_backdrop=*/true)));
+    EXPECT_TRUE(get_limit(input, screen, Entity::TileMode::kClamp,
+                          /*is_backdrop=*/false)
                     .Contains(input.Expand(1)));
   }
 

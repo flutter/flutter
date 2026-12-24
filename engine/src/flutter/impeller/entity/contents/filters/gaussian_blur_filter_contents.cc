@@ -358,29 +358,39 @@ std::optional<NeededRegion> CalculateNeededRegion(
 
 /// Calculates how much of its input a blur asks for. If the input is another
 /// filter, it doesn't render more than that.
-std::optional<Rect> CalculateInputLimit(const NeededRegion& needed_region,
-                                        const Rect& source_coverage_hint,
-                                        Entity::TileMode tile_mode) {
-  const Rect& input_coverage = needed_region.input_coverage;
-  Rect limit = needed_region.region.Shift(input_coverage.GetOrigin());
+std::optional<Rect> CalculateInputLimit(
+    const std::optional<NeededRegion>& needed_region,
+    const std::optional<Rect>& source_expanded_coverage_hint,
+    const std::optional<Rect>& input_coverage,
+    bool is_backdrop,
+    Entity::TileMode tile_mode) {
+  std::optional<Rect> limit = source_expanded_coverage_hint;
+  if (needed_region.has_value()) {
+    limit =
+        needed_region->region.Shift(needed_region->input_coverage.GetOrigin());
+  }
 
   // Some filters, for example a color matrix, add a transparent border around
-  // their result. A backdrop doesn't have one, it just ends at the edge of the
-  // screen. So the border must not get into its blur, otherwise the sharp
-  // backdrop would shine through at that edge.
-  //
-  // With kDecal, what is past the edge is transparent anyway. And if the edges
-  // of the input are visible, the border keeps them soft.
-  if (tile_mode == Entity::TileMode::kDecal ||
-      !input_coverage.Contains(source_coverage_hint)) {
+  // their result. It keeps the edges of a layer or of a draw call soft. But a
+  // backdrop doesn't have edges, it just ends where the screen ends. So the
+  // border must not get into its blur, otherwise the sharp backdrop would shine
+  // through there. With kDecal, what is past the edge is transparent anyway.
+  if (!is_backdrop || tile_mode == Entity::TileMode::kDecal ||
+      !input_coverage.has_value()) {
     return limit;
   }
-  if (tile_mode == Entity::TileMode::kRepeat &&
-      !input_coverage.Contains(limit)) {
-    // What is past an edge comes from the other end of the input.
-    return input_coverage;
+  Rect visible = input_coverage.value();
+  // With kRepeat, what is past an edge comes from the other end of the input.
+  if (limit.has_value() && (tile_mode != Entity::TileMode::kRepeat ||
+                            input_coverage->Contains(limit.value()))) {
+    visible = limit->Intersection(input_coverage.value()).value_or(Rect());
   }
-  return limit.Intersection(input_coverage);
+  // A matrix filter can scale the backdrop to a fraction of a pixel. A pixel
+  // that is only covered in part would be translucent, like the border.
+  return Rect::MakeOriginSize(
+      visible.GetOrigin(),
+      Size(std::floor(visible.GetWidth() + kEhCloseEnough),
+           std::floor(visible.GetHeight() + kEhCloseEnough)));
 }
 
 /// Whether the region that a blur needs can be cut out of the snapshot of its
@@ -943,17 +953,15 @@ std::optional<Entity> GaussianBlurFilterContents::RenderFilter(
         expanded_coverage_hint->TransformBounds(source_transform);
   }
 
+  std::optional<Rect> input_coverage = inputs[0]->GetCoverage(snapshot_entity);
   std::optional<NeededRegion> needed_region = CalculateNeededRegion(
       blur_info.padding,
       /*divisor=*/
       std::round(1.0f / CalculateDownsampleScalar(blur_info.scaled_sigma)),
-      tile_mode_, inputs[0]->GetCoverage(snapshot_entity),
-      source_coverage_hint);
-  std::optional<Rect> input_limit = source_expanded_coverage_hint;
-  if (needed_region.has_value() && source_coverage_hint.has_value()) {
-    input_limit = CalculateInputLimit(needed_region.value(),
-                                      source_coverage_hint.value(), tile_mode_);
-  }
+      tile_mode_, input_coverage, source_coverage_hint);
+  std::optional<Rect> input_limit =
+      CalculateInputLimit(needed_region, source_expanded_coverage_hint,
+                          input_coverage, inputs[0]->IsBackdrop(), tile_mode_);
 
   std::optional<Snapshot> input_snapshot =
       GetSnapshot(inputs[0], renderer, snapshot_entity, input_limit);
