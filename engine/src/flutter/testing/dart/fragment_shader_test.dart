@@ -1807,7 +1807,7 @@ void main() async {
     }
 
     // This stands the square on its corner, around its center.
-    const diagonal = sqrt1_2;
+    const double diagonal = sqrt1_2;
     final rotate = ImageFilter.matrix(
       Float64List.fromList(<double>[
         ...<double>[diagonal, diagonal, 0, 0],
