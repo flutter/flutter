@@ -1828,7 +1828,9 @@ class SemanticsObject {
     if (parentElement == null || children == null) {
       return;
     }
-    children.remove(SemanticRole.getIdAttribute(id));
+    if (!children.remove(SemanticRole.getIdAttribute(id))) {
+      return;
+    }
     if (children.isEmpty) {
       parentElement.removeAttribute('aria-owns');
     } else {
