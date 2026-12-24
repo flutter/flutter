@@ -1695,7 +1695,7 @@ void main() async {
       final FragmentShader shader = program.fragmentShader();
       final recorder = PictureRecorder();
       Canvas(recorder).drawColor(const Color(0xFFFF0000), BlendMode.src);
-      ImageFilter filter = ImageFilter.shader(shader);
+      var filter = ImageFilter.shader(shader);
       if (overBlur) {
         filter = ImageFilter.compose(
           outer: filter,
