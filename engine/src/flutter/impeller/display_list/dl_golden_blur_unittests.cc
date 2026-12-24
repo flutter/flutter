@@ -5,6 +5,8 @@
 #include "impeller/display_list/dl_golden_unittests.h"
 
 #include "flutter/display_list/dl_builder.h"
+#include "flutter/display_list/effects/dl_color_filter.h"
+#include "flutter/display_list/effects/dl_image_filter.h"
 #include "flutter/display_list/effects/dl_mask_filter.h"
 #include "flutter/impeller/display_list/testing/render_text_in_canvas.h"
 #include "flutter/impeller/display_list/testing/rmse.h"
@@ -211,6 +213,82 @@ TEST_P(DlGoldenTest, BackdropBlurDoesNotDependOnClip) {
       // texture coordinates, which changes some pixels by one or two levels.
       EXPECT_LT(RMSE(expected.get(), actual.get()), 0.5)
           << "sigma: " << sigma << " clip: " << clip;
+    }
+  }
+}
+
+// A blur over a color filter must look like the blur of a backdrop that already
+// has these colors, wherever its clip is.
+TEST_P(DlGoldenTest, BackdropBlurOverColorFilterLooksLikeBlur) {
+  impeller::Point content_scale = GetContentScale();
+  sk_sp<DlImage> image = CreateDlImageForFixture("boston.jpg");
+  const DlRect screen = DlRect::MakeLTRB(0, 0, 1024, 768);
+  const float swap_red_and_blue[20] = {
+      0, 0, 1, 0, 0,  //
+      0, 1, 0, 0, 0,  //
+      1, 0, 0, 0, 0,  //
+      0, 0, 0, 1, 0,  //
+  };
+  std::shared_ptr<const DlColorFilter> swap =
+      DlColorFilter::MakeMatrix(swap_red_and_blue);
+
+  auto make_screenshot = [&](const DlRect& clip,
+                             const std::shared_ptr<DlImageFilter>& blur,
+                             bool is_swapped_by_backdrop_filter) {
+    DlPaint paint;
+    std::shared_ptr<DlImageFilter> backdrop_filter = blur;
+    if (is_swapped_by_backdrop_filter) {
+      backdrop_filter = DlImageFilter::MakeCompose(
+          /*outer=*/blur, /*inner=*/DlImageFilter::MakeColorFilter(swap));
+    } else {
+      paint.setColorFilter(swap);
+    }
+
+    DisplayListBuilder builder;
+    builder.Scale(content_scale.x, content_scale.y);
+    builder.DrawImageRect(image, screen, DlImageSampling::kLinear, &paint);
+    // Sharp edges, to notice when the backdrop shines through.
+    for (int i = 0; i < 11; i++) {
+      builder.DrawRect(DlRect::MakeXYWH(i * 100, 0, 30, screen.GetHeight()),
+                       DlPaint(DlColor::kWhite()));
+    }
+
+    builder.Save();
+    builder.ClipRect(clip);
+    builder.SaveLayer(std::nullopt, /*paint=*/nullptr, backdrop_filter.get());
+    builder.Restore();
+    builder.Restore();
+
+    builder.ClipRect(clip, DlClipOp::kDifference);
+    builder.DrawColor(DlColor::kBlack(), DlBlendMode::kSrc);
+    return MakeScreenshot(builder.Build());
+  };
+
+  for (DlTileMode tile_mode :
+       {DlTileMode::kClamp, DlTileMode::kRepeat, DlTileMode::kMirror}) {
+    for (DlScalar sigma : {5.0f, 30.0f}) {
+      for (const DlRect& clip : {
+               // In the middle, one pixel further, and at the edges.
+               DlRect::MakeLTRB(400, 250, 700, 400),
+               DlRect::MakeLTRB(400.5, 250.5, 700.5, 400.5),
+               DlRect::MakeLTRB(0, 0, 1024, 100),
+               DlRect::MakeLTRB(8, 500, 1016, 760),
+           }) {
+        auto blur = DlImageFilter::MakeBlur(sigma, sigma, tile_mode);
+        std::unique_ptr<impeller::testing::Screenshot> expected =
+            make_screenshot(clip, blur,
+                            /*is_swapped_by_backdrop_filter=*/false);
+        std::unique_ptr<impeller::testing::Screenshot> actual =
+            make_screenshot(clip, blur, /*is_swapped_by_backdrop_filter=*/true);
+        if (!expected || !actual) {
+          GTEST_SKIP() << "making screenshots not supported.";
+        }
+        // It's below 0.1 on Metal and OpenGL ES. SwiftShader rounds the texture
+        // coordinates, which changes some pixels by one or two levels.
+        EXPECT_LT(RMSE(expected.get(), actual.get()), 0.5)
+            << "tile mode: " << static_cast<int>(tile_mode)
+            << " sigma: " << sigma << " clip: " << clip;
+      }
     }
   }
 }

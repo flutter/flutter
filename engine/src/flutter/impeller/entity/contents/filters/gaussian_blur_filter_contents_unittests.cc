@@ -5,7 +5,9 @@
 #include "flutter/testing/testing.h"
 #include "gmock/gmock.h"
 #include "impeller/entity/contents/content_context.h"
+#include "impeller/entity/contents/filters/color_filter_contents.h"
 #include "impeller/entity/contents/filters/gaussian_blur_filter_contents.h"
+#include "impeller/entity/contents/filters/inputs/filter_input.h"
 #include "impeller/entity/contents/texture_contents.h"
 #include "impeller/entity/entity_playground.h"
 #include "impeller/geometry/color.h"
@@ -77,6 +79,33 @@ absl::StatusOr<Scalar> CalculateSigmaForBlurRadius(
   // non-trivial because of conditional logic and would be fragile to changes.
   return LowerBoundNewtonianMethod(f, radius, 2.f, 0.001f);
 }
+
+/// A filter input that only keeps how much of it was asked for.
+class RecordingFilterInput final : public FilterInput {
+ public:
+  explicit RecordingFilterInput(const Rect& coverage) : coverage_(coverage) {}
+
+  std::optional<Snapshot> GetSnapshot(std::string_view label,
+                                      const ContentContext& renderer,
+                                      const Entity& entity,
+                                      std::optional<Rect> coverage_limit,
+                                      int32_t mip_count) const override {
+    coverage_limit_ = coverage_limit;
+    return std::nullopt;
+  }
+
+  std::optional<Rect> GetCoverage(const Entity& entity) const override {
+    return coverage_.TransformBounds(entity.GetTransform());
+  }
+
+  const std::optional<Rect>& GetCoverageLimit() const {
+    return coverage_limit_;
+  }
+
+ private:
+  Rect coverage_;
+  mutable std::optional<Rect> coverage_limit_;
+};
 
 }  // namespace
 
@@ -496,6 +525,114 @@ TEST_P(GaussianBlurFilterContentsTest, UsesAllOfAScaledInputAtTheEdge) {
       get_rendered(Rect::MakeLTRB(300, 700, 500, 900));
   ASSERT_TRUE(in_the_middle.has_value());
   EXPECT_LT(in_the_middle->GetHeight(), 600);
+}
+
+// With another filter under it, a blur has to render the same part of the
+// backdrop as without one. The blocks that it averages would start somewhere
+// else otherwise, and it would shimmer when it moves.
+TEST_P(GaussianBlurFilterContentsTest, RendersTheSameRegionOverAnotherFilter) {
+  constexpr ColorMatrix kSwapRedAndGreen = {
+      0, 1, 0, 0, 0,  //
+      1, 0, 0, 0, 0,  //
+      0, 0, 1, 0, 0,  //
+      0, 0, 0, 1, 0,  //
+  };
+  std::shared_ptr<Texture> texture = MakeTexture(ISize(400, 800));
+
+  auto get_rendered = [&](const FilterInput::Ref& input, const Point& position,
+                          const Rect& hint) {
+    GaussianBlurFilterContents contents(
+        /*sigma_x=*/30.0, /*sigma_y=*/30.0, Entity::TileMode::kMirror,
+        /*bounds=*/std::nullopt, FilterContents::BlurStyle::kNormal,
+        /*mask_geometry=*/nullptr);
+    contents.SetInputs({input});
+    Entity entity;
+    entity.SetTransform(Matrix::MakeTranslation(-position));
+    std::optional<Entity> result =
+        contents.GetEntity(GetContentContext(), entity, hint);
+    return result.has_value() ? result->GetCoverage() : std::nullopt;
+  };
+
+  const std::vector<std::pair<Point, Size>> filters = {
+      // In the middle.
+      {Point(100, 300), Size(200, 100)},
+      {Point(101, 303), Size(200, 100)},
+      // At the edges.
+      {Point(0, 0), Size(400, 100)},
+      {Point(3, 700), Size(397, 100)},
+      {Point(0, 0), Size(400, 800)},
+  };
+  for (const auto& [position, size] : filters) {
+    std::optional<Rect> expected = get_rendered(FilterInput::Make(texture),
+                                                position, Rect::MakeSize(size));
+    std::shared_ptr<FilterContents> color_filter =
+        ColorFilterContents::MakeColorMatrix(FilterInput::Make(texture),
+                                             kSwapRedAndGreen);
+    std::optional<Rect> actual = get_rendered(FilterInput::Make(color_filter),
+                                              position, Rect::MakeSize(size));
+
+    ASSERT_TRUE(expected.has_value());
+    ASSERT_TRUE(actual.has_value());
+    EXPECT_RECT_NEAR(actual.value(), expected.value());
+  }
+}
+
+// If the input is another filter, it only has to render what the blur asks for.
+TEST_P(GaussianBlurFilterContentsTest, LimitsItsInput) {
+  auto get_limit = [&](const Rect& input_coverage, const Rect& hint,
+                       Entity::TileMode tile_mode, Scalar sigma_y = 30.0) {
+    auto input = std::make_shared<RecordingFilterInput>(input_coverage);
+    GaussianBlurFilterContents contents(
+        /*sigma_x=*/30.0, sigma_y, tile_mode,
+        /*bounds=*/std::nullopt, FilterContents::BlurStyle::kNormal,
+        /*mask_geometry=*/nullptr);
+    contents.SetInputs({input});
+    contents.GetEntity(GetContentContext(), Entity(), hint);
+    return input->GetCoverageLimit().value_or(Rect());
+  };
+  const Rect screen = Rect::MakeWH(400, 795);
+  const Rect in_the_middle = Rect::MakeLTRB(200, 300, 300, 400);
+  const Rect at_the_bottom = Rect::MakeLTRB(0, 700, 400, 795);
+
+  // This blur averages blocks of 8x8 pixels and reads 6 of them in every
+  // direction. Scaling the result up reads one more.
+  for (Entity::TileMode tile_mode :
+       {Entity::TileMode::kClamp, Entity::TileMode::kRepeat,
+        Entity::TileMode::kMirror, Entity::TileMode::kDecal}) {
+    EXPECT_RECT_NEAR(get_limit(screen, in_the_middle, tile_mode),
+                     Rect::MakeLTRB(144, 240, 360, 456));
+  }
+
+  // Some filters, for example a color matrix, add a transparent border around
+  // their result. It must not get into the blur, unless that is what is past
+  // the edge anyway.
+  EXPECT_RECT_NEAR(get_limit(screen, at_the_bottom, Entity::TileMode::kClamp),
+                   Rect::MakeLTRB(0, 640, 400, 795));
+  EXPECT_RECT_NEAR(get_limit(screen, at_the_bottom, Entity::TileMode::kMirror),
+                   Rect::MakeLTRB(0, 640, 400, 795));
+  EXPECT_RECT_NEAR(get_limit(screen, at_the_bottom, Entity::TileMode::kDecal),
+                   Rect::MakeLTRB(-56, 640, 456, 856));
+  // The top of the input is past the bottom.
+  EXPECT_RECT_NEAR(get_limit(screen, at_the_bottom, Entity::TileMode::kRepeat),
+                   screen);
+
+  // Without a blur in this direction, only one more block is read.
+  EXPECT_RECT_NEAR(get_limit(screen, at_the_bottom, Entity::TileMode::kClamp,
+                             /*sigma_y=*/0),
+                   Rect::MakeLTRB(0, 688, 400, 795));
+
+  // An input that ends on the screen keeps its border, so its edges stay soft.
+  for (const Rect& input :
+       {Rect::MakeLTRB(100, 100, 200, 200), Rect::MakeLTRB(4, 4, 396, 791)}) {
+    EXPECT_TRUE(get_limit(input, screen, Entity::TileMode::kClamp)
+                    .Contains(input.Expand(1)));
+  }
+
+  // A huge path begins too far away to count the blocks from there, so this is
+  // only the hint with the padding.
+  EXPECT_RECT_NEAR(get_limit(Rect::MakeLTRB(-1e8, -1e8, 1e8, 1e8), screen,
+                             Entity::TileMode::kDecal),
+                   Rect::MakeLTRB(-46, -46, 446, 841));
 }
 
 TEST_P(GaussianBlurFilterContentsTest, CalculateUVsSimple) {
