@@ -7,6 +7,8 @@
 
 #include "gmock/gmock.h"
 
+#include <atomic>
+
 #include <epoxy/egl.h>
 #include <epoxy/gl.h>
 
@@ -126,6 +128,9 @@ class MockEpoxy {
               glViewport,
               (GLint x, GLint y, GLsizei width, GLsizei height));
   MOCK_METHOD(void, eglSwapBuffers, ());
+
+  // The context last made current with eglMakeCurrent(), on any thread.
+  std::atomic<EGLContext> egl_current_context = EGL_NO_CONTEXT;
 
   // The size reported for EGL surfaces. Zero by default, so anything drawing
   // to a mock surface sees a size change on its first frame.

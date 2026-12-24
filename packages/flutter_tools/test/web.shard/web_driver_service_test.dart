@@ -3,28 +3,18 @@
 // found in the LICENSE file.
 
 import 'package:flutter_tools/src/base/common.dart';
-import 'package:flutter_tools/src/build_system/build_system.dart';
 import 'package:flutter_tools/src/drive/drive_service.dart';
 import 'package:flutter_tools/src/drive/web_driver_service.dart';
-import 'package:flutter_tools/src/isolated/build_targets.dart';
 import 'package:package_config/package_config_types.dart';
-import 'package:unified_analytics/unified_analytics.dart';
 
 import '../src/common.dart';
-import '../src/fakes.dart';
-import '../src/test_build_system.dart';
+import '../src/contexts.dart';
 
 void main() {
-  testWithoutContext(
+  test(
     'WebDriverService catches SocketExceptions cleanly and includes link to documentation',
     () async {
-      final service = WebDriverService(
-        analytics: const NoOpAnalytics(),
-        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-        buildTargets: const BuildTargetsImpl(),
-        dartSdkPath: 'dart',
-        toolContext: FakeToolContext(),
-      );
+      final service = WebDriverService(context: TestWebDriverServiceContext(), dartSdkPath: 'dart');
       const link = 'https://flutter.dev/to/integration-test-on-web';
       try {
         await service.startTest(

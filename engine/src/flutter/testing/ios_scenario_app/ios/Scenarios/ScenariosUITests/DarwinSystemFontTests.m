@@ -5,6 +5,7 @@
 #import <Flutter/Flutter.h>
 #import <XCTest/XCTest.h>
 #import "GoldenTestManager.h"
+#import "XCUIApplication+Scenarios.h"
 
 @interface DarwinSystemFontTests : XCTestCase
 
@@ -15,8 +16,8 @@
 - (void)testFontRendering {
   self.continueAfterFailure = NO;
 
-  XCUIApplication* application = [[XCUIApplication alloc] init];
-  application.launchArguments = @[ @"--darwin-system-font" ];
+  XCUIApplication* application =
+      [XCUIApplication scenariosApplicationWithLaunchArguments:@[ @"--darwin-system-font" ]];
   [application launch];
 
   XCUIElement* addTextField = application.textFields[@"ready"];

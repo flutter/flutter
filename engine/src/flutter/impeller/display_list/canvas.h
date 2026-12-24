@@ -35,6 +35,8 @@
 #include "impeller/geometry/vector.h"
 #include "impeller/renderer/snapshot.h"
 #include "impeller/typographer/text_frame.h"
+#include "third_party/abseil-cpp/absl/status/status.h"
+#include "third_party/abseil-cpp/absl/status/statusor.h"
 
 namespace impeller {
 
@@ -123,22 +125,20 @@ class Canvas {
  public:
   static constexpr uint32_t kMaxDepth = 1 << 24;
 
-  Canvas(ContentContext& renderer,
-         const RenderTarget& render_target,
-         bool is_onscreen,
-         bool requires_readback);
+  static absl::StatusOr<Canvas> Create(
+      ContentContext& renderer,
+      const RenderTarget& render_target,
+      bool is_onscreen,
+      bool requires_readback,
+      std::optional<Rect> cull_rect = std::nullopt);
 
-  explicit Canvas(ContentContext& renderer,
-                  const RenderTarget& render_target,
-                  bool is_onscreen,
-                  bool requires_readback,
-                  Rect cull_rect);
+  static absl::StatusOr<Canvas> Create(ContentContext& renderer,
+                                       const RenderTarget& render_target,
+                                       bool is_onscreen,
+                                       bool requires_readback,
+                                       IRect32 cull_rect);
 
-  explicit Canvas(ContentContext& renderer,
-                  const RenderTarget& render_target,
-                  bool is_onscreen,
-                  bool requires_readback,
-                  IRect32 cull_rect);
+  Canvas(Canvas&&) = default;
 
   ~Canvas() = default;
 
@@ -246,6 +246,18 @@ class Canvas {
                      Point position,
                      const Paint& paint);
 
+  /// @brief Get the path that DrawTextFrame renders `text_frame` with instead
+  ///        of the glyph atlas.
+  ///
+  /// Text that is too large under `transform` is rendered as a path when one
+  /// is available. Such text doesn't need to be added to the glyph atlas.
+  ///
+  /// @return The path, or `std::nullopt` if `text_frame` is rendered with the
+  ///         glyph atlas.
+  static std::optional<flutter::DlPath> GetTextFramePath(
+      const TextFrame& text_frame,
+      const Matrix& transform);
+
   void DrawVertices(const std::shared_ptr<VerticesGeometry>& vertices,
                     BlendMode blend_mode,
                     const Paint& paint);
@@ -270,6 +282,11 @@ class Canvas {
 
   // Visible for testing.
   bool RequiresReadback() const { return requires_readback_; }
+
+  // Visible for testing.
+  Scalar GetDistributedOpacity() const {
+    return transform_stack_.back().distributed_opacity;
+  }
 
   // Whether the current device has the capabilities to blit an offscreen
   // texture into the onscreen.
@@ -338,6 +355,11 @@ class Canvas {
 
   uint64_t current_depth_ = 0u;
 
+  Canvas(ContentContext& renderer,
+         const RenderTarget& render_target,
+         bool is_onscreen,
+         bool requires_readback);
+
   Point GetGlobalPassPosition() const;
 
   // clip depth of the previous save or 0.
@@ -350,25 +372,39 @@ class Canvas {
   /// @brief Skip all rendering/clipping entities until next restore.
   void SkipUntilMatchingRestore(size_t total_content_depth);
 
-  void SetupRenderPass();
+  absl::Status SetupRenderPass();
 
-  /// @brief  Ends the current render pass, saving the result as a texture, and
-  ///         thenrestart it with the backdrop cleared to the previous contents.
+  /// @brief  Ends the current render pass, obtains its color texture (resolving
+  ///         MSAA if active), and starts a new render pass initialized with the
+  ///         previous backdrop contents and active clips.
   ///
   /// The returned texture is used as the input for backdrop filters and
   /// emulated advanced blends. Returns nullptr if there was a validation
   /// failure.
+  ///
+  /// Starting a new render pass clears the depth and stencil buffers. When the
+  /// new pass uses a different color attachment (the MSAA path or switching to
+  /// the root target), this method draws the previous backdrop texture into the
+  /// new pass (`TextureContents` with `BlendMode::kSrc`); when reusing the same
+  /// non-MSAA target, the pass reloads color directly via `LoadAction::kLoad`
+  /// and skips the draw. In both cases, it replays active clips for the current
+  /// subpass from [clip_coverage_stack_] whose `clip_depth` exceeds the current
+  /// depth, restoring both scissor rects and depth-buffer clip geometry.
   ///
   /// [should_remove_texture] defaults to false. If true, the render target
   /// texture is removed from the entity pass target. This allows the texture to
   /// be cached by the canvas dispatcher for usage in the backdrop filter reuse
   /// mechanism.
   ///
-  /// [should_use_onscreen] defaults to false. If true, the results are flipped
-  /// to the onscreen render target. This will set requires_readback_ to false.
-  /// This action is only safe to perform when there are no more backdrop
-  /// filters or advanced blends, or no more backdrop filters and the device
-  /// supports framebuffer fetch.
+  /// [should_use_onscreen] defaults to false. If true, the new render pass
+  /// targets the original root render target (which may be onscreen or an
+  /// offscreen snapshot) and sets requires_readback_ to false. Only set by the
+  /// backdrop-filter path on the root pass when `backdrop_count_ == 0` and the
+  /// device supports framebuffer fetch.
+  ///
+  /// [post_depth_increment] defaults to false. If true, clip replay compares
+  /// against `current_depth_ - 1` because the blended entity's depth is already
+  /// assigned (even when reused), so replay must include clips at that depth.
   std::shared_ptr<Texture> FlipBackdrop(Point global_pass_position,
                                         bool should_remove_texture = false,
                                         bool should_use_onscreen = false,
@@ -455,6 +491,8 @@ class Canvas {
   Canvas(const Canvas&) = delete;
 
   Canvas& operator=(const Canvas&) = delete;
+
+  Canvas& operator=(Canvas&&) = delete;
 };
 
 }  // namespace impeller

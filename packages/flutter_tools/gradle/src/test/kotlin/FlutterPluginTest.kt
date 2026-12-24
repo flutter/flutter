@@ -1,11 +1,14 @@
 package com.flutter.gradle
 
+import com.android.build.api.artifact.InAndOutDirectoryOperationRequest
 import com.android.build.api.artifact.SingleArtifact
+import com.android.build.api.artifact.TaskBasedOperation
 import com.android.build.api.dsl.ApplicationBuildType
 import com.android.build.api.dsl.ApplicationDefaultConfig
 import com.android.build.api.dsl.ApplicationExtension
 import com.android.build.api.dsl.LibraryBuildType
 import com.android.build.api.dsl.LibraryExtension
+import com.android.build.api.dsl.Ndk
 import com.android.build.api.variant.AndroidComponentsExtension
 import com.android.build.api.variant.ApplicationVariant
 import com.android.build.api.variant.BuiltArtifactsLoader
@@ -15,13 +18,13 @@ import com.android.build.api.variant.Sources
 import com.android.build.api.variant.Variant
 import com.android.build.api.variant.VariantBuilder
 import com.android.build.api.variant.VariantOutput
-import com.android.build.gradle.AbstractAppExtension
-import com.android.build.gradle.BaseExtension
-import com.android.build.gradle.api.AndroidSourceDirectorySet
 import com.flutter.gradle.tasks.CopyFlutterApksTask
 import com.flutter.gradle.tasks.CopyFlutterAssetsTask
 import com.flutter.gradle.tasks.CopyFlutterJniLibsTask
 import com.flutter.gradle.tasks.FlutterTask
+import com.flutter.gradle.tasks.GenerateEngineFlagsManifestTask
+import com.flutter.gradle.tasks.ManifestVersionCodeTask
+import com.flutter.gradle.tasks.ManifestVersionCodeTaskHelper
 import com.flutter.gradle.tasks.PrintTask
 import com.flutter.gradle.testing.mockAbiFilters
 import com.flutter.gradle.testing.mockProductFlavors
@@ -42,10 +45,12 @@ import org.gradle.api.Project
 import org.gradle.api.Task
 import org.gradle.api.Transformer
 import org.gradle.api.file.Directory
+import org.gradle.api.file.RegularFile
 import org.gradle.api.provider.Property
 import org.gradle.api.provider.Provider
 import org.gradle.api.specs.Spec
 import org.gradle.api.tasks.TaskProvider
+import org.gradle.testfixtures.ProjectBuilder
 import org.jetbrains.kotlin.gradle.plugin.extraProperties
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.assertThrows
@@ -110,7 +115,6 @@ class FlutterPluginTest {
             FlutterPluginUtils.detectApplyingKotlinGradlePlugin(project)
             DependencyVersionChecker.checkDependencyVersions(project)
             project.tasks.register("javaVersion", PrintTask::class.java, any())
-            mockComponentsExtension.finalizeDsl(any<(Any) -> Unit>())
             mockComponentsExtension.onVariants(any(), any<(Variant) -> Unit>())
             mockApplicationExtension.defaultConfig
             mockApplicationExtension.buildTypes
@@ -202,7 +206,7 @@ class FlutterPluginTest {
     }
 
     @Test
-    fun `onVariants registers compile and asset tasks and adds generated asset source directory`(
+    fun `onVariants registers compile and asset tasks and transforms the merged assets`(
         @TempDir tempDir: Path
     ) {
         val env = setupTestProjectEnvironment(tempDir)
@@ -217,8 +221,9 @@ class FlutterPluginTest {
         } returns mockCopyAssetsTaskProvider
 
         val onVariant = applyPluginCapturingVariantCallback(env)
-        val mockAssetsSource = mockk<SourceDirectories.Layered>(relaxed = true)
-        onVariant(mockApplicationVariant(assetsSource = mockAssetsSource))
+        val variant = mockApplicationVariant()
+        val assetsTransform = stubAssetsTransform(variant, mockCopyAssetsTaskProvider)
+        onVariant(variant)
 
         verify {
             project.tasks.register("compileFlutterBuildDebug", FlutterTask::class.java, any())
@@ -226,31 +231,9 @@ class FlutterPluginTest {
         verify {
             project.tasks.register("copyFlutterAssetsDebug", CopyFlutterAssetsTask::class.java, any())
         }
-        verify {
-            mockAssetsSource.addGeneratedSourceDirectory(
-                mockCopyAssetsTaskProvider,
-                CopyFlutterAssetsTask::destinationDir
-            )
-        }
-    }
-
-    @Test
-    fun `onVariants throws GradleException when variant sources assets is null`(
-        @TempDir tempDir: Path
-    ) {
-        val env = setupTestProjectEnvironment(tempDir)
-
-        val onVariant = applyPluginCapturingVariantCallback(env)
-
-        val exception =
-            assertThrows<GradleException> {
-                onVariant(mockApplicationVariant(assetsSource = null))
-            }
-        assertContains(
-            exception.message!!,
-            "Flutter could not register its generated assets for variant 'debug'"
-        )
-        assertTrue(exception.message!!.endsWith("https://github.com/flutter/flutter/issues"))
+        // A transform of the merged assets, not an assets source directory, because AGP filters
+        // assets source directories with ignoreAssetsPattern, which drops assets such as `.env`.
+        verify { assetsTransform.toTransform(SingleArtifact.ASSETS) }
     }
 
     @Test
@@ -322,16 +305,15 @@ class FlutterPluginTest {
         project.setCommandLineTasks(":app:assembleDemoStaging")
         val copyAssetsTaskProvider = project.stubTaskRegistration<CopyFlutterAssetsTask>("copyFlutterAssetsDebug")
         val copyJniLibsTaskProvider = project.stubTaskRegistration<CopyFlutterJniLibsTask>("copyJniLibsflutterBuildDebug")
-        val assetsSource = mockk<SourceDirectories.Layered>(relaxed = true)
         val jniLibsSource = mockk<SourceDirectories.Layered>(relaxed = true)
+        val variant = mockLibraryVariant(jniLibsSource = jniLibsSource)
+        val assetsTransform = stubAssetsTransform(variant, copyAssetsTaskProvider)
 
-        applyPluginToModuleCapturingVariantCallback(env)(
-            mockLibraryVariant(assetsSource = assetsSource, jniLibsSource = jniLibsSource)
-        )
+        applyPluginToModuleCapturingVariantCallback(env)(variant)
 
         val taskContainer = project.tasks
         verify { taskContainer.register("compileFlutterBuildDebug", FlutterTask::class.java, any()) }
-        verify { assetsSource.addGeneratedSourceDirectory(copyAssetsTaskProvider, CopyFlutterAssetsTask::destinationDir) }
+        verify { assetsTransform.toTransform(SingleArtifact.ASSETS) }
         verify { jniLibsSource.addGeneratedSourceDirectory(copyJniLibsTaskProvider, CopyFlutterJniLibsTask::destinationDir) }
         verify(exactly = 0) { taskContainer.register(any(), CopyFlutterApksTask::class.java, any()) }
         verify(exactly = 0) { taskContainer.configureEach(any<Action<in Task>>()) }
@@ -442,28 +424,130 @@ class FlutterPluginTest {
     }
 
     @Test
-    fun `onVariants warns and leaves versionCodes unchanged when the DSL declares no versionCode`(
+    fun `onVariants offsets a versionCode that a later finalizeDsl callback sets`(
         @TempDir tempDir: Path
     ) {
         val env = setupTestProjectEnvironment(tempDir)
         every { env.project.findProperty("split-per-abi") } returns "true"
         val arm64 = mockVariantOutput(abi = "arm64-v8a")
-
         val onVariant = applyPluginCapturingVariantCallback(env, defaultConfigVersionCode = null)
+        // Like a finalizeDsl block in the app's build script, which AGP runs after Flutter's
+        // callbacks and before any onVariants callback.
+        val appExtension = env.project.extensions.getByType(ApplicationExtension::class.java)
+        every { appExtension.defaultConfig.versionCode } returns 55
+
         onVariant(mockApplicationVariant(outputs = listOf(arm64.output)))
 
-        verify(exactly = 0) { arm64.versionCode.set(any<Int>()) }
-        val logger = env.project.logger
-        verify {
-            logger.error(
-                match<String> {
-                    it.contains("variant 'debug'") &&
-                        it.contains("declares no versionCode") &&
-                        it.contains("versionCode = flutter.versionCode")
-                }
-            )
+        verify { arm64.versionCode.set(2055) }
+    }
+
+    @Test
+    fun `onVariants fails instead of overflowing a split APK versionCode`(
+        @TempDir tempDir: Path
+    ) {
+        val env = setupTestProjectEnvironment(tempDir)
+        every { env.project.findProperty("split-per-abi") } returns "true"
+        val arm32 = mockVariantOutput(abi = "armeabi-v7a")
+        val arm64 = mockVariantOutput(abi = "arm64-v8a")
+        val onVariant = applyPluginCapturingVariantCallback(env, defaultConfigVersionCode = 2147482000)
+
+        val error =
+            assertThrows<GradleException> {
+                onVariant(mockApplicationVariant(outputs = listOf(arm32.output, arm64.output)))
+            }
+
+        // 1000 + 2147482000 still fits in an Int; 2000 + 2147482000 does not.
+        verify { arm32.versionCode.set(2147483000) }
+        assertContains(error.message!!, "arm64-v8a split APK of variant 'debug'")
+        assertContains(error.message!!, "2000 + 2147482000 is larger than 2147483647")
+        assertContains(error.message!!, "force-version-code-ignoring-abi=true")
+    }
+
+    @Test
+    fun `splitApkVersionCode allows versionCodes up to Int MAX_VALUE`() {
+        assertEquals(Int.MAX_VALUE, FlutterPlugin.splitApkVersionCode("release", "x86_64", 4, Int.MAX_VALUE - 4000))
+        assertThrows<GradleException> {
+            FlutterPlugin.splitApkVersionCode("release", "x86_64", 4, Int.MAX_VALUE - 3999)
         }
-        verify(exactly = 0) { logger.warn(any<String>()) }
+    }
+
+    @Test
+    fun `onVariants reads the main manifest versionCode in a task when the DSL declares none`(
+        @TempDir tempDir: Path
+    ) {
+        val env = setupTestProjectEnvironment(tempDir)
+        every { env.project.findProperty("split-per-abi") } returns "true"
+        val arm64 = mockVariantOutput(abi = "arm64-v8a")
+        val versionCodeProvider = slot<Provider<Int>>()
+        every { arm64.versionCode.set(capture(versionCodeProvider)) } just Runs
+        val onVariant = applyPluginCapturingVariantCallback(env, defaultConfigVersionCode = null)
+        val project = stubManifestVersionCodeTaskRegistration(env, tempDir)
+        val debugManifest = tempDir.resolve("debug.xml").toFile()
+        val mainManifest = tempDir.resolve("main.xml").toFile()
+        val variant = mockApplicationVariant(outputs = listOf(arm64.output))
+        // AGP's ManifestFiles.all lists the main manifest last.
+        every { variant.sources.manifests.all } returns
+            project.provider { listOf(debugManifest, mainManifest).map { project.layout.projectDirectory.file(it.path) } }
+
+        onVariant(variant)
+        // Written after configuration, so the value must be read when the task runs.
+        debugManifest.writeText(
+            """<manifest xmlns:android="http://schemas.android.com/apk/res/android" android:versionCode="9"/>"""
+        )
+        mainManifest.writeText(
+            """<manifest xmlns:android="http://schemas.android.com/apk/res/android" android:versionCode="7"/>"""
+        )
+
+        verify(exactly = 0) { arm64.versionCode.set(any<Int>()) }
+        assertTrue(versionCodeProvider.isCaptured)
+        val task = project.tasks.getByName("resolveManifestVersionCodeDebug") as ManifestVersionCodeTask
+        val versionCodeFile = task.versionCodeFile.get().asFile
+        // Gradle creates the parent of an @OutputFile before it runs the task.
+        versionCodeFile.parentFile.mkdirs()
+        task.writeVersionCode()
+        // Gradle refuses to query the offset provider outside a build, because it maps a task
+        // output. flutter_build_apk_split_per_abi_test checks the offset values.
+        assertEquals("7", versionCodeFile.readText())
+        mainManifest.writeText("""<manifest xmlns:android="http://schemas.android.com/apk/res/android"/>""")
+        val error = assertThrows<GradleException> { task.writeVersionCode() }
+        assertContains(error.message!!, "variant 'debug'")
+        assertContains(error.message!!, "$mainManifest does not set android:versionCode")
+        assertContains(error.message!!, "versionCode = flutter.versionCode")
+    }
+
+    @Test
+    fun `onVariants reads the manifest versionCode after tasks that generate manifests`(
+        @TempDir tempDir: Path
+    ) {
+        val env = setupTestProjectEnvironment(tempDir)
+        every { env.project.findProperty("split-per-abi") } returns "true"
+        val arm64 = mockVariantOutput(abi = "arm64-v8a")
+        val versionCodeProvider = slot<Provider<Int>>()
+        every { arm64.versionCode.set(capture(versionCodeProvider)) } just Runs
+        val onVariant = applyPluginCapturingVariantCallback(env, defaultConfigVersionCode = null)
+        val project = stubManifestVersionCodeTaskRegistration(env, tempDir)
+        // Like AGP's ManifestFiles.all after addGeneratedManifestFile: the reversed list of the
+        // main manifest and then the generated one, which a task produces.
+        val generateManifest =
+            project.tasks.register("generateEngineFlagsManifestDebug", GenerateEngineFlagsManifestTask::class.java) {
+                manifestOutputFile.set(project.layout.buildDirectory.file("generated/AndroidManifest.xml"))
+            }
+        val manifestFiles = project.objects.listProperty(RegularFile::class.java)
+        manifestFiles.add(project.layout.projectDirectory.file("src/main/AndroidManifest.xml"))
+        manifestFiles.add(generateManifest.flatMap { it.manifestOutputFile })
+        val variant = mockApplicationVariant(outputs = listOf(arm64.output))
+        every { variant.sources.manifests.all } returns manifestFiles.map { it.reversed() }
+
+        onVariant(variant)
+
+        // Building the task graph must not query the generated manifest before its task ran.
+        val processManifest =
+            project.tasks.register("processDebugMainManifest") {
+                inputs.property("versionCode", versionCodeProvider.captured)
+            }
+        val resolveVersionCode = project.tasks.getByName("resolveManifestVersionCodeDebug")
+        assertEquals(setOf(resolveVersionCode), processManifest.get().taskDependencies.getDependencies(null))
+        assertEquals(setOf(generateManifest.get()), resolveVersionCode.taskDependencies.getDependencies(null))
     }
 
     @Test
@@ -480,7 +564,7 @@ class FlutterPluginTest {
     }
 
     @Test
-    fun `onVariants leaves versionCodes unchanged when force-version-code-ignoring-abi is set`(
+    fun `onVariants leaves DSL versionCodes unchanged when force-version-code-ignoring-abi is set`(
         @TempDir tempDir: Path
     ) {
         val env = setupTestProjectEnvironment(tempDir)
@@ -492,6 +576,32 @@ class FlutterPluginTest {
         onVariant(mockApplicationVariant(outputs = listOf(arm64.output)))
 
         verify(exactly = 0) { arm64.versionCode.set(any<Int>()) }
+        verify(exactly = 0) { arm64.versionCode.set(any<Provider<Int>>()) }
+    }
+
+    @Test
+    fun `onVariants uses the checked main manifest versionCode without an offset when force-version-code-ignoring-abi is set`(
+        @TempDir tempDir: Path
+    ) {
+        val env = setupTestProjectEnvironment(tempDir)
+        every { env.project.findProperty("split-per-abi") } returns "true"
+        every { env.project.findProperty("force-version-code-ignoring-abi") } returns "true"
+        val arm64 = mockVariantOutput(abi = "arm64-v8a")
+        val versionCodeProvider = slot<Provider<Int>>()
+        every { arm64.versionCode.set(capture(versionCodeProvider)) } just Runs
+        val onVariant = applyPluginCapturingVariantCallback(env, defaultConfigVersionCode = null)
+        val variant = mockApplicationVariant(outputs = listOf(arm64.output))
+        // Stands in for the ManifestVersionCodeTask output, which fails the build when the main
+        // manifest sets no positive versionCode.
+        mockkObject(ManifestVersionCodeTaskHelper)
+        every { ManifestVersionCodeTaskHelper.registerTask(env.project, variant) } returns
+            ProjectBuilder.builder().build().provider { 7 }
+
+        onVariant(variant)
+
+        verify(exactly = 1) { ManifestVersionCodeTaskHelper.registerTask(env.project, variant) }
+        // 7, not 2007: with the flag, every split APK gets the manifest versionCode.
+        assertEquals(7, versionCodeProvider.captured.get())
     }
 
     @Test
@@ -645,9 +755,85 @@ class FlutterPluginTest {
         verify { mockFlutterTask.codeSizeDirectory = "code/size" }
     }
 
+    @Test
+    fun `apply sets defaultConfig abiFilters to default ABIs when target-platform is unset`(
+        @TempDir tempDir: Path
+    ) {
+        val env = setupTestProjectEnvironment(tempDir)
+        val abiFilters = applyPluginCapturingAbiFilters(env, mutableSetOf("x86"))
+
+        assertEquals(setOf("armeabi-v7a", "arm64-v8a", "x86_64"), abiFilters)
+    }
+
+    @Test
+    fun `apply sets defaultConfig abiFilters to single target-platform`(
+        @TempDir tempDir: Path
+    ) {
+        val env = setupTestProjectEnvironment(tempDir)
+        every { env.project.hasProperty("target-platform") } returns true
+        every { env.project.property("target-platform") } returns "android-arm64"
+        val abiFilters = applyPluginCapturingAbiFilters(env, mutableSetOf("x86", "armeabi-v7a"))
+
+        assertEquals(setOf("arm64-v8a"), abiFilters)
+    }
+
+    @Test
+    fun `apply sets defaultConfig abiFilters to multiple target-platforms`(
+        @TempDir tempDir: Path
+    ) {
+        val env = setupTestProjectEnvironment(tempDir)
+        every { env.project.hasProperty("target-platform") } returns true
+        every { env.project.property("target-platform") } returns "android-arm,android-x64"
+        val abiFilters = applyPluginCapturingAbiFilters(env, mutableSetOf("x86", "arm64-v8a"))
+
+        assertEquals(setOf("armeabi-v7a", "x86_64"), abiFilters)
+    }
+
+    @Test
+    fun `apply leaves defaultConfig abiFilters unchanged when disable-abi-filtering is true`(
+        @TempDir tempDir: Path
+    ) {
+        val env = setupTestProjectEnvironment(tempDir)
+        every { env.project.hasProperty("target-platform") } returns true
+        every { env.project.property("target-platform") } returns "android-arm64"
+        every { env.project.findProperty("disable-abi-filtering") } returns "true"
+        val abiFilters = applyPluginCapturingAbiFilters(env, mutableSetOf("x86"))
+
+        assertEquals(setOf("x86"), abiFilters)
+    }
+
+    @Test
+    fun `apply leaves defaultConfig abiFilters unchanged when split-per-abi is true`(
+        @TempDir tempDir: Path
+    ) {
+        val env = setupTestProjectEnvironment(tempDir)
+        every { env.project.hasProperty("target-platform") } returns true
+        every { env.project.property("target-platform") } returns "android-arm64"
+        every { env.project.findProperty("split-per-abi") } returns "true"
+        val abiFilters = applyPluginCapturingAbiFilters(env, mutableSetOf("x86"))
+
+        assertEquals(setOf("x86"), abiFilters)
+    }
+
+    private fun applyPluginCapturingAbiFilters(
+        env: TestProjectEnvironment,
+        abiFilters: MutableSet<String>
+    ): MutableSet<String> {
+        val appExtension = setupMockApplicationExtension(env.project)
+        val mockNdk = mockk<Ndk>(relaxed = true)
+        every { mockNdk.abiFilters } returns abiFilters
+        every { appExtension.defaultConfig.ndk(any<Ndk.() -> Unit>()) } answers {
+            firstArg<Ndk.() -> Unit>().invoke(mockNdk)
+        }
+        setupMockComponentsExtension(env.project)
+        setupMockNativePluginLoader(env.project, env.flutterExtension)
+        FlutterPlugin().apply(env.project)
+        return abiFilters
+    }
+
     /**
      * Applies the plugin to [env]'s project, runs its `finalizeDsl` callbacks as AGP would, and
-     * returns its `onVariants` callback.
+     * returns a function that invokes all of its `onVariants` callbacks.
      */
     private fun applyPluginCapturingVariantCallback(
         env: TestProjectEnvironment,
@@ -664,12 +850,13 @@ class FlutterPluginTest {
 
         val finalizeDslCallbacks = mutableListOf<(Any) -> Unit>()
         every { mockComponentsExtension.finalizeDsl(capture(finalizeDslCallbacks)) } returns Unit
-        val onVariantSlot = slot<(Variant) -> Unit>()
-        every { mockComponentsExtension.onVariants(any(), capture(onVariantSlot)) } returns Unit
+        val onVariantCallbacks = mutableListOf<(Variant) -> Unit>()
+        every { mockComponentsExtension.onVariants(any(), capture(onVariantCallbacks)) } returns Unit
 
         FlutterPlugin().apply(env.project)
         finalizeDslCallbacks.forEach { callback -> callback(appExtension) }
-        return onVariantSlot.captured
+        assertTrue(onVariantCallbacks.isNotEmpty(), "Expected FlutterPlugin.apply to register at least one onVariants callback")
+        return { variant -> onVariantCallbacks.forEach { callback -> callback(variant) } }
     }
 
     /** [applyPluginCapturingVariantCallback] for an add-to-app module (Android library plugin). */
@@ -701,11 +888,12 @@ class FlutterPluginTest {
 
         val mockComponentsExtension = setupMockComponentsExtension(project)
         setupMockNativePluginLoader(project, env.flutterExtension)
-        val onVariantSlot = slot<(Variant) -> Unit>()
-        every { mockComponentsExtension.onVariants(any(), capture(onVariantSlot)) } returns Unit
+        val onVariantCallbacks = mutableListOf<(Variant) -> Unit>()
+        every { mockComponentsExtension.onVariants(any(), capture(onVariantCallbacks)) } returns Unit
 
         FlutterPlugin().apply(project)
-        return onVariantSlot.captured
+        assertTrue(onVariantCallbacks.isNotEmpty(), "Expected FlutterPlugin.apply to register at least one onVariants callback")
+        return { variant -> onVariantCallbacks.forEach { callback -> callback(variant) } }
     }
 
     /**
@@ -719,19 +907,15 @@ class FlutterPluginTest {
         flavorName: String? = null,
         productFlavors: List<Pair<String, String>> = emptyList(),
         minSdkApiLevel: Int = 21,
-        assetsSource: SourceDirectories.Layered? = mockk(relaxed = true),
         outputs: List<VariantOutput> = emptyList()
     ): ApplicationVariant {
         val mockVariant = mockk<ApplicationVariant>(relaxed = true)
-        val mockSources = mockk<Sources>(relaxed = true)
         every { mockVariant.name } returns name
         every { mockVariant.buildType } returns buildType
         every { mockVariant.debuggable } returns debuggable
         every { mockVariant.flavorName } returns flavorName
         every { mockVariant.productFlavors } returns productFlavors
         every { mockVariant.minSdk.apiLevel } returns minSdkApiLevel
-        every { mockVariant.sources } returns mockSources
-        every { mockSources.assets } returns assetsSource
         every { mockVariant.outputs } returns outputs
         return mockVariant
     }
@@ -742,7 +926,6 @@ class FlutterPluginTest {
         buildType: String = "debug",
         debuggable: Boolean = true,
         minSdkApiLevel: Int = 21,
-        assetsSource: SourceDirectories.Layered? = mockk(relaxed = true),
         jniLibsSource: SourceDirectories.Layered? = mockk(relaxed = true)
     ): LibraryVariant {
         val mockVariant = mockk<LibraryVariant>(relaxed = true)
@@ -754,7 +937,6 @@ class FlutterPluginTest {
         every { mockVariant.productFlavors } returns emptyList()
         every { mockVariant.minSdk.apiLevel } returns minSdkApiLevel
         every { mockVariant.sources } returns mockSources
-        every { mockSources.assets } returns assetsSource
         every { mockSources.jniLibs } returns jniLibsSource
         return mockVariant
     }
@@ -764,6 +946,26 @@ class FlutterPluginTest {
         val output: VariantOutput,
         val versionCode: Property<Int>
     )
+
+    /**
+     * Stubs [variant]'s artifacts so that [taskProvider] can only be wired as a transform from
+     * `mergedAssetsDir` to `destinationDir`, and returns the request to verify `toTransform` on.
+     */
+    private fun stubAssetsTransform(
+        variant: Variant,
+        taskProvider: TaskProvider<CopyFlutterAssetsTask>
+    ): InAndOutDirectoryOperationRequest<CopyFlutterAssetsTask> {
+        val operation = mockk<TaskBasedOperation<CopyFlutterAssetsTask>>()
+        val request = mockk<InAndOutDirectoryOperationRequest<CopyFlutterAssetsTask>>(relaxed = true)
+        every { variant.artifacts.use(taskProvider) } returns operation
+        every {
+            operation.wiredWithDirectories(
+                CopyFlutterAssetsTask::mergedAssetsDir,
+                CopyFlutterAssetsTask::destinationDir
+            )
+        } returns request
+        return request
+    }
 
     /** Stubs registering task [name] to return a relaxed provider, which is returned. */
     private inline fun <reified T : Task> Project.stubTaskRegistration(name: String): TaskProvider<T> {
@@ -797,6 +999,27 @@ class FlutterPluginTest {
         every { output.filters } returns mockAbiFilters(abi)
         every { output.versionCode } returns versionCodeProperty
         return MockVariantOutput(output, versionCodeProperty)
+    }
+
+    /**
+     * Makes [env]'s project register the `resolveManifestVersionCodeDebug` task in a real project
+     * in [tempDir], which is returned, so the task's properties and dependencies are real. Call it
+     * after [applyPluginCapturingVariantCallback], which stubs the build directory too.
+     */
+    private fun stubManifestVersionCodeTaskRegistration(
+        env: TestProjectEnvironment,
+        tempDir: Path
+    ): Project {
+        val project = ProjectBuilder.builder().withProjectDir(tempDir.toFile()).build()
+        every {
+            env.project.layout.buildDirectory
+                .file(any<String>())
+        } answers
+            { project.layout.buildDirectory.file(firstArg<String>()) }
+        every {
+            env.project.tasks.register("resolveManifestVersionCodeDebug", ManifestVersionCodeTask::class.java, any())
+        } answers { project.tasks.register(firstArg(), ManifestVersionCodeTask::class.java, thirdArg()) }
+        return project
     }
 
     private data class TestProjectEnvironment(
@@ -859,19 +1082,10 @@ class FlutterPluginTest {
                 every { isDebuggable } returns false
             }
     ): ApplicationExtension {
-        val mockAbstractAppExtension =
-            mockk<AbstractAppExtension>(
-                moreInterfaces = arrayOf(ApplicationExtension::class),
-                relaxed = true
-            )
-        val mockApplicationExtension = mockAbstractAppExtension as ApplicationExtension
+        val mockApplicationExtension = mockk<ApplicationExtension>(relaxed = true)
         val mockLibraryExtension = mockk<LibraryExtension>(relaxed = true)
-        every { project.extensions.findByType(AbstractAppExtension::class.java) } returns mockAbstractAppExtension
-        every { project.extensions.getByType(AbstractAppExtension::class.java) } returns mockAbstractAppExtension
         every { project.extensions.getByType(LibraryExtension::class.java) } returns mockLibraryExtension
-        every { project.extensions.findByName("android") } returns mockAbstractAppExtension
-
-        every { project.extensions.findByType(BaseExtension::class.java) } returns mockk(relaxed = true)
+        every { project.extensions.findByName("android") } returns mockApplicationExtension
         every { project.extensions.findByType(ApplicationExtension::class.java) } returns mockApplicationExtension
         every { project.extensions.getByType(ApplicationExtension::class.java) } returns mockApplicationExtension
 
@@ -885,18 +1099,10 @@ class FlutterPluginTest {
         }
         every { mockApplicationExtension.buildTypes } returns container
 
-        val mockApplicationDefaultConfig =
-            mockk<com.android.build.gradle.internal.dsl.DefaultConfig>(
-                moreInterfaces = arrayOf(ApplicationDefaultConfig::class),
-                relaxed = true
-            )
+        val mockApplicationDefaultConfig = mockk<ApplicationDefaultConfig>(relaxed = true)
         every { mockApplicationExtension.defaultConfig } returns mockApplicationDefaultConfig
         val mockDirectory = mockk<Directory>(relaxed = true)
         every { project.layout.buildDirectory.get() } returns mockDirectory
-        val mockAndroidSourceSet = mockk<com.android.build.gradle.api.AndroidSourceSet>(relaxed = true)
-        val mockAndroidSourceDirectorySet = mockk<AndroidSourceDirectorySet>(relaxed = true)
-        every { mockAndroidSourceSet.jniLibs.srcDir(any()) } returns mockAndroidSourceDirectorySet
-        every { mockAbstractAppExtension.sourceSets.getByName("main") } returns mockAndroidSourceSet
 
         return mockApplicationExtension
     }

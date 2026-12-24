@@ -145,14 +145,23 @@ class FlutterManifest {
 
   /// Contains the name of the dependencies.
   /// These are the keys specified in the `dependency` map.
-  Set<String> get dependencies {
-    final dependencies = _descriptor['dependencies'] as YamlMap?;
-    return dependencies != null ? <String>{...dependencies.keys.cast<String>()} : <String>{};
-  }
+  Set<String> get dependencies => switch (_descriptor['dependencies']) {
+    final YamlMap map => map.keys.whereType<String>().toSet(),
+    _ => <String>{},
+  };
+
+  /// Contains the names of the development dependencies.
+  /// These are the keys specified in the `dev_dependencies` map.
+  Set<String> get devDependencies => switch (_descriptor['dev_dependencies']) {
+    final YamlMap map => map.keys.whereType<String>().toSet(),
+    _ => <String>{},
+  };
 
   /// List of all the entries in the workspace field of the `pubspec.yaml` file.
-  List<String> get workspace =>
-      (_descriptor['workspace'] as YamlList?)?.cast<String>() ?? <String>[];
+  List<String> get workspace => switch (_descriptor['workspace']) {
+    final YamlList list => list.whereType<String>().toList(),
+    _ => <String>[],
+  };
 
   // Flag to avoid printing multiple invalid version messages.
   var _hasShowInvalidVersionMsg = false;
@@ -341,6 +350,22 @@ class FlutterManifest {
       if (_flutterDescriptor case {'module': final YamlMap map}) {
         return map['iosBundleIdentifier'] as String?;
       }
+    }
+    return null;
+  }
+
+  /// Whether the project is a module and should use an ephemeral iOS project (.ios/).
+  ///
+  /// When false, the project should use a normal iOS project (ios/).
+  ///
+  /// If the project is not a module, this value is null.
+  bool? get iosEphemeralModule {
+    if (isModule) {
+      if (_flutterDescriptor case {'module': final YamlMap map}) {
+        final Object? iosEphemeral = map['iosEphemeral'];
+        return iosEphemeral is bool ? iosEphemeral : null;
+      }
+      return true;
     }
     return null;
   }
@@ -586,6 +611,9 @@ void _validateFlutter(YamlMap? yaml, List<String> errors, {required String packa
         if (yamlValue['iosBundleIdentifier'] != null &&
             yamlValue['iosBundleIdentifier'] is! String) {
           errors.add('The "iosBundleIdentifier" section must be a string if set.');
+        }
+        if (yamlValue['iosEphemeral'] != null && yamlValue['iosEphemeral'] is! bool) {
+          errors.add('The "iosEphemeral" section must be a boolean if set.');
         }
       case 'plugin':
         if (yamlValue is! YamlMap) {

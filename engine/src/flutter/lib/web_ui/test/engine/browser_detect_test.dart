@@ -108,4 +108,9 @@ void testMain() {
       expectOs(ui_web.OperatingSystem.windows, platform: 'WinCE');
     });
   });
+
+  test('isWasm matches compilation target', () {
+    // In JS (dart2js/DDC), 0 and 0.0 are identical; in dart2wasm they are not.
+    expect(ui_web.browser.isWasm, !identical(0, 0.0));
+  });
 }

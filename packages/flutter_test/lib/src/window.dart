@@ -459,12 +459,22 @@ class TestPlatformDispatcher implements PlatformDispatcher {
   // ignore: avoid_setters_without_getters
   set alwaysUse24HourFormatTestValue(bool alwaysUse24HourFormatTestValue) {
     _alwaysUse24HourFormatTestValue = alwaysUse24HourFormatTestValue;
+    onAlwaysUse24HourFormatChanged?.call();
   }
 
   /// Deletes any existing test clock format and returns to using the real clock
   /// format.
   void clearAlwaysUse24HourTestValue() {
     _alwaysUse24HourFormatTestValue = null;
+    onAlwaysUse24HourFormatChanged?.call();
+  }
+
+  @override
+  VoidCallback? get onAlwaysUse24HourFormatChanged =>
+      _platformDispatcher.onAlwaysUse24HourFormatChanged;
+  @override
+  set onAlwaysUse24HourFormatChanged(VoidCallback? callback) {
+    _platformDispatcher.onAlwaysUse24HourFormatChanged = callback;
   }
 
   @override
@@ -1156,6 +1166,17 @@ class TestPlatformDispatcher implements PlatformDispatcher {
   @override
   void updateSemantics(SemanticsUpdate update) {
     _platformDispatcher.updateSemantics(update);
+  }
+
+  /// Forwards [PlatformDispatcher.setSemanticsTreeEnabled] to the wrapped
+  /// dispatcher.
+  ///
+  /// An explicit override is required so the call is not swallowed by
+  /// [noSuchMethod], which returns null as a grace-time fallback for new
+  /// dart:ui methods during engine rolls.
+  @override
+  void setSemanticsTreeEnabled(bool enabled) {
+    _platformDispatcher.setSemanticsTreeEnabled(enabled);
   }
 
   /// This gives us some grace time when the dart:ui side adds something to

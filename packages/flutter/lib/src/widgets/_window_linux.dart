@@ -14,11 +14,12 @@
 //
 // See: https://github.com/flutter/flutter/issues/30701.
 
-import 'dart:convert';
+import 'dart:async';
 import 'dart:ffi' as ffi;
 import 'dart:io';
 import 'dart:ui' show Display, FlutterView;
 
+import 'package:ffi/ffi.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
 
@@ -812,6 +813,14 @@ class DialogWindowControllerLinux extends DialogWindowController
         _window.present();
       },
     );
+
+    // Popups stay open while they have a dialog descendant, see
+    // PopupWindowControllerLinux._hasOpenDialog.
+    for (var ancestor = parent; ancestor != null; ancestor = _parentOf(ancestor)) {
+      if (ancestor is PopupWindowControllerLinux) {
+        ancestor._dialogDescendants.add(this);
+      }
+    }
   }
 
   final DialogWindowControllerDelegate _delegate;
@@ -880,6 +889,17 @@ class TooltipWindowControllerLinux extends TooltipWindowController
   final TooltipWindowControllerDelegate _delegate;
 }
 
+/// Returns the window [window] was created as a child of, if any.
+BaseWindowController? _parentOf(BaseWindowController window) {
+  return switch (window) {
+    WindowController() => null,
+    DialogWindowController(:final BaseWindowController? parent) => parent,
+    TooltipWindowController(:final BaseWindowController parent) => parent,
+    PopupWindowController(:final BaseWindowController parent) => parent,
+    SatelliteWindowController(:final BaseWindowController parent) => parent,
+  };
+}
+
 /// Implementation of [PopupWindowController] for the Linux platform.
 ///
 /// {@macro flutter.widgets.windowing.experimental}
@@ -934,14 +954,75 @@ class PopupWindowControllerLinux extends PopupWindowController
       positioner: positioner,
       description: 'popup',
     );
+    _watchForDeactivation();
   }
 
   final PopupWindowControllerDelegate _delegate;
   Offset? _offsetFromParent;
 
+  // The top level window this popup belongs to, watched so the popup can be
+  // closed when another window receives input focus.
+  late final BaseWindowController _toplevel;
+  bool _toplevelWasActive = false;
+
+  // Dialogs opened from this popup or its descendants. Registered by
+  // DialogWindowControllerLinux.
+  final List<DialogWindowControllerLinux> _dialogDescendants = <DialogWindowControllerLinux>[];
+
+  // A dialog opened from this popup takes input focus from the top level
+  // window, so the popup is kept open while such a dialog exists.
+  bool get _hasOpenDialog {
+    _dialogDescendants.removeWhere((DialogWindowControllerLinux dialog) => dialog.isDestroyed);
+    return _dialogDescendants.isNotEmpty;
+  }
+
   @override
   Offset get offsetFromParent {
     return _offsetFromParent ?? Offset.zero;
+  }
+
+  @override
+  void destroy() {
+    _toplevel.removeListener(_onToplevelChanged);
+    super.destroy();
+  }
+
+  // A popup never takes input focus, so the top level window it belongs to
+  // stays active while it is open. That window becoming inactive means focus
+  // has moved to another window, possibly in another application.
+  void _watchForDeactivation() {
+    BaseWindowController window = _parent;
+    while (true) {
+      if (window is PopupWindowController) {
+        window = window.parent;
+      } else if (window is TooltipWindowController) {
+        window = window.parent;
+      } else {
+        break;
+      }
+    }
+    _toplevel = window;
+    _toplevelWasActive = _toplevelWindow()?.isActive() ?? false;
+    _toplevel.addListener(_onToplevelChanged);
+  }
+
+  // Null once the top level window has been destroyed.
+  _GtkWindow? _toplevelWindow() => _owner.registrar._windowForViewId(_toplevel.rootView.viewId);
+
+  void _onToplevelChanged() {
+    final _GtkWindow? toplevelWindow = _toplevelWindow();
+    final bool wasActive = _toplevelWasActive;
+    final bool isActive = toplevelWindow?.isActive() ?? false;
+    _toplevelWasActive = isActive;
+    if (toplevelWindow == null || (wasActive && !isActive && !_hasOpenDialog)) {
+      // Deferred so the native window is not destroyed while GTK is still
+      // emitting the signal that caused this change.
+      scheduleMicrotask(() {
+        if (!isDestroyed) {
+          destroy();
+        }
+      });
+    }
   }
 }
 
@@ -1040,32 +1121,6 @@ enum _GdkGravity {
 /// when passed to GTK.
 enum _GdkAnchorHint { flipX, flipY, slideX, slideY, resizeX, resizeY }
 
-@ffi.Native<ffi.Pointer<ffi.NativeType> Function(ffi.Int)>(symbol: 'g_malloc0')
-external ffi.Pointer<ffi.NativeType> _gMalloc0(int count);
-
-@ffi.Native<ffi.Void Function(ffi.Pointer<ffi.NativeType>)>(symbol: 'g_free')
-external void _gFree(ffi.Pointer<ffi.NativeType> value);
-
-ffi.Pointer<ffi.Uint8> _stringToNative(String value) {
-  final Uint8List units = utf8.encode(value);
-  final ffi.Pointer<ffi.Uint8> buffer = _gMalloc0(units.length + 1).cast<ffi.Uint8>();
-  final Uint8List nativeString = buffer.asTypedList(units.length + 1);
-  nativeString.setAll(0, units);
-  nativeString[units.length] = 0;
-  return buffer;
-}
-
-String? _nativeToString(ffi.Pointer<ffi.Uint8> value) {
-  if (value == ffi.nullptr) {
-    return null;
-  }
-  var length = 0;
-  while (value[length] != 0) {
-    length++;
-  }
-  return utf8.decode(value.asTypedList(length));
-}
-
 /// Wraps GObject.
 class _GObject {
   /// Creates a wrapper to an existing GObject in [instance].
@@ -1129,7 +1184,7 @@ class _GtkWidget extends _GObject {
 
   /// Translates coordinates from this widget to the [destWidget]. Returns null if the widgets do not have a common ancestor.
   (int, int)? translateCoordinates(_GtkWidget destWidget, (int, int) src) {
-    final ffi.Pointer<ffi.Int> dest = _gMalloc0(ffi.sizeOf<ffi.Int>() * 2).cast<ffi.Int>();
+    final ffi.Pointer<ffi.Int> dest = calloc<ffi.Int>(2);
     final bool translated = _gtkWidgetTranslateCoordinates(
       instance,
       destWidget.instance,
@@ -1139,7 +1194,7 @@ class _GtkWidget extends _GObject {
       dest.elementAt(1),
     );
     final (int, int)? result = translated ? (dest[0], dest[1]) : null;
-    _gFree(dest);
+    calloc.free(dest);
     return result;
   }
 
@@ -1295,8 +1350,7 @@ class _GdkWindow extends _GObject {
     int rectAnchorDx = 0,
     int rectAnchorDy = 0,
   }) {
-    final ffi.Pointer<_GdkRectangle> rect = _gMalloc0(ffi.sizeOf<_GdkRectangle>())
-        .cast<_GdkRectangle>();
+    final ffi.Pointer<_GdkRectangle> rect = calloc<_GdkRectangle>();
     final _GdkRectangle r = rect.ref;
     r.x = x;
     r.y = y;
@@ -1315,7 +1369,7 @@ class _GdkWindow extends _GObject {
       rectAnchorDx,
       rectAnchorDy,
     );
-    _gFree(rect);
+    calloc.free(rect);
   }
 
   @ffi.Native<ffi.Int Function(ffi.Pointer<ffi.NativeType>)>(symbol: 'gdk_window_get_state')
@@ -1450,14 +1504,15 @@ class _GtkWindow extends _GtkContainer {
 
   /// Sets the title of the window.
   void setTitle(String title) {
-    final ffi.Pointer<ffi.Uint8> titleBuffer = _stringToNative(title);
+    final ffi.Pointer<Utf8> titleBuffer = title.toNativeUtf8(allocator: calloc);
     _gtkWindowSetTitle(instance, titleBuffer);
-    _gFree(titleBuffer);
+    calloc.free(titleBuffer);
   }
 
   /// Gets the current title of the window.
   String getTitle() {
-    return _nativeToString(_gtkWindowGetTitle(instance)) ?? '';
+    final ffi.Pointer<Utf8> title = _gtkWindowGetTitle(instance);
+    return title == ffi.nullptr ? '' : title.toDartString();
   }
 
   /// Set the default size of the window.
@@ -1467,8 +1522,7 @@ class _GtkWindow extends _GtkContainer {
 
   /// Set minimum and maximum size of the window.
   void setGeometryHints({int? minWidth, int? minHeight, int? maxWidth, int? maxHeight}) {
-    final ffi.Pointer<_GdkGeometry> geometry = _gMalloc0(ffi.sizeOf<_GdkGeometry>())
-        .cast<_GdkGeometry>();
+    final ffi.Pointer<_GdkGeometry> geometry = calloc<_GdkGeometry>();
     final _GdkGeometry g = geometry.ref;
     var geometryMask = 0;
     if (minWidth != null || minHeight != null) {
@@ -1482,7 +1536,7 @@ class _GtkWindow extends _GtkContainer {
       geometryMask |= 4; // GDK_HINT_MAX_SIZE
     }
     _gtkWindowSetGeometryHints(instance, ffi.nullptr, geometry, geometryMask);
-    _gFree(geometry);
+    calloc.free(geometry);
   }
 
   /// Resize to [width]x[height].
@@ -1522,10 +1576,10 @@ class _GtkWindow extends _GtkContainer {
 
   /// Get the current size of the window.
   Size getSize() {
-    final ffi.Pointer<ffi.Int> size = _gMalloc0(ffi.sizeOf<ffi.Int>() * 2).cast<ffi.Int>();
+    final ffi.Pointer<ffi.Int> size = calloc<ffi.Int>(2);
     _gtkWindowGetSize(instance, size.elementAt(0), size.elementAt(1));
     final result = Size(size[0].toDouble(), size[1].toDouble());
-    _gFree(size);
+    calloc.free(size);
     return result;
   }
 
@@ -1558,12 +1612,12 @@ class _GtkWindow extends _GtkContainer {
     ffi.Pointer<ffi.NativeType> parent,
   );
 
-  @ffi.Native<ffi.Void Function(ffi.Pointer<ffi.NativeType>, ffi.Pointer<ffi.Uint8>)>(
+  @ffi.Native<ffi.Void Function(ffi.Pointer<ffi.NativeType>, ffi.Pointer<Utf8>)>(
     symbol: 'gtk_window_set_title',
   )
   external static void _gtkWindowSetTitle(
     ffi.Pointer<ffi.NativeType> window,
-    ffi.Pointer<ffi.Uint8> title,
+    ffi.Pointer<Utf8> title,
   );
 
   @ffi.Native<ffi.Void Function(ffi.Pointer<ffi.NativeType>, ffi.Bool)>(
@@ -1594,10 +1648,10 @@ class _GtkWindow extends _GtkContainer {
     int timestamp,
   );
 
-  @ffi.Native<ffi.Pointer<ffi.Uint8> Function(ffi.Pointer<ffi.NativeType>)>(
+  @ffi.Native<ffi.Pointer<Utf8> Function(ffi.Pointer<ffi.NativeType>)>(
     symbol: 'gtk_window_get_title',
   )
-  external static ffi.Pointer<ffi.Uint8> _gtkWindowGetTitle(ffi.Pointer<ffi.NativeType> window);
+  external static ffi.Pointer<Utf8> _gtkWindowGetTitle(ffi.Pointer<ffi.NativeType> window);
 
   @ffi.Native<ffi.Void Function(ffi.Pointer<ffi.NativeType>, ffi.Int, ffi.Int)>(
     symbol: 'gtk_window_set_default_size',
@@ -1703,14 +1757,14 @@ class _FlView extends _GtkWidget {
 
   /// Sets the color drawn behind the Flutter contents.
   void setBackgroundColor(Color color) {
-    final ffi.Pointer<_GdkRGBA> rgba = _gMalloc0(ffi.sizeOf<_GdkRGBA>()).cast<_GdkRGBA>();
+    final ffi.Pointer<_GdkRGBA> rgba = calloc<_GdkRGBA>();
     rgba.ref
       ..red = color.r
       ..green = color.g
       ..blue = color.b
       ..alpha = color.a;
     _flViewSetBackgroundColor(instance, rgba);
-    _gFree(rgba);
+    calloc.free(rgba);
   }
 
   @ffi.Native<ffi.Pointer<ffi.NativeType> Function(ffi.Pointer<ffi.NativeType>)>(

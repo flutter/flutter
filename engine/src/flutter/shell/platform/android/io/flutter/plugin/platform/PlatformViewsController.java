@@ -1050,7 +1050,9 @@ public class PlatformViewsController implements PlatformViewsAccessibilityDelega
               ? TextureRegistry.SurfaceLifecycle.resetInBackground
               : TextureRegistry.SurfaceLifecycle.manual;
       final TextureRegistry.SurfaceProducer textureEntry =
-          textureRegistry.createSurfaceProducer(lifecycle);
+          textureRegistry instanceof FlutterRenderer
+              ? ((FlutterRenderer) textureRegistry).createPlatformViewSurfaceProducer(lifecycle)
+              : textureRegistry.createSurfaceProducer(lifecycle);
       Log.i(TAG, "PlatformView is using SurfaceProducer backend");
       return new SurfaceProducerPlatformViewRenderTarget(textureEntry);
     }
@@ -1259,7 +1261,8 @@ public class PlatformViewsController implements PlatformViewsAccessibilityDelega
     }
 
     final FlutterMutatorView parentView = platformViewParent.get(viewId);
-    parentView.readyToDisplay(mutatorsStack, x, y, width, height);
+    // Opacity is not supported on Hybrid Composition.
+    parentView.readyToDisplay(mutatorsStack, x, y, width, height, /*applyOpacity=*/ false);
     parentView.setVisibility(View.VISIBLE);
     parentView.bringToFront();
 

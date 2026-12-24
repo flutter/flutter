@@ -3368,11 +3368,8 @@ base class _NativeParagraph extends NativeFieldWrapperClass1 implements Paragrap
 
   @override
   TextRange getLineBoundary(TextPosition position) {
-    final List<int> boundary = _getLineBoundary(position.offset);
-    final line = TextRange(start: boundary[0], end: boundary[1]);
-
-    final List<int> nextBoundary = _getLineBoundary(position.offset + 1);
-    final nextLine = TextRange(start: nextBoundary[0], end: nextBoundary[1]);
+    final TextRange line = _lineBoundaryAt(position.offset);
+    final TextRange nextLine = _lineBoundaryAt(position.offset + 1);
     // If there is no next line, because we're at the end of the field, return line.
     if (!nextLine.isValid) {
       return line;
@@ -3385,13 +3382,20 @@ base class _NativeParagraph extends NativeFieldWrapperClass1 implements Paragrap
         line != nextLine &&
         position.offset == line.end &&
         line.end == nextLine.start) {
-      return TextRange(start: nextBoundary[0], end: nextBoundary[1]);
+      return nextLine;
     }
     return line;
   }
 
-  @Native<Handle Function(Pointer<Void>, Uint32)>(symbol: 'Paragraph::getLineBoundary')
-  external List<int> _getLineBoundary(int offset);
+  TextRange _lineBoundaryAt(int offset) {
+    final int range = _getLineBoundary(offset);
+    return TextRange(start: range >> 32, end: range.toSigned(32));
+  }
+
+  /// Returns the line's signed UTF-16 start and end offsets in the high and
+  /// low 32 bits, respectively. Both offsets are -1 if no line contains [offset].
+  @Native<Int64 Function(Pointer<Void>, Uint32)>(symbol: 'Paragraph::getLineBoundary')
+  external int _getLineBoundary(int offset);
 
   // Redirecting the paint function in this way solves some dependency problems
   // in the C++ code. If we straighten out the C++ dependencies, we can remove

@@ -2,17 +2,12 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-/// @docImport 'package:flutter/rendering.dart';
-library;
-
 import 'dart:ui_web' as ui_web;
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/rendering.dart';
 
 import '../painting/_web_image_info_web.dart';
-import '../rendering/box.dart';
-import '../rendering/platform_view.dart';
-import '../rendering/shifted_box.dart';
 import '../web.dart' as web;
 import 'basic.dart';
 import 'framework.dart';

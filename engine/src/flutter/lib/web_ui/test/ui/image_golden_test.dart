@@ -628,4 +628,67 @@ Future<void> testMain() async {
       region: const ui.Rect.fromLTWH(0, 0, 100, 100),
     );
   });
+
+  test('drawImageNine_fractional_center', () async {
+    final ui.Picture sourcePicture = drawPicture((ui.Canvas canvas) {
+      final paint = ui.Paint()..isAntiAlias = false;
+      canvas.drawRect(
+        const ui.Rect.fromLTWH(0, 0, 30, 30),
+        paint..color = const ui.Color(0xFFFF0000),
+      );
+      canvas.drawRect(
+        const ui.Rect.fromLTWH(0, 0, 10, 10),
+        paint..color = const ui.Color(0xFF0000FF),
+      );
+      canvas.drawRect(
+        const ui.Rect.fromLTWH(20, 0, 10, 10),
+        paint..color = const ui.Color(0xFF00FF00),
+      );
+      canvas.drawRect(
+        const ui.Rect.fromLTWH(0, 20, 10, 10),
+        paint..color = const ui.Color(0xFFFFFF00),
+      );
+      canvas.drawRect(
+        const ui.Rect.fromLTWH(20, 20, 10, 10),
+        paint..color = const ui.Color(0xFFFF00FF),
+      );
+      canvas.drawRect(
+        const ui.Rect.fromLTWH(10, 10, 5, 5),
+        paint..color = const ui.Color(0xFF00FFFF),
+      );
+      canvas.drawRect(
+        const ui.Rect.fromLTWH(15, 10, 5, 5),
+        paint..color = const ui.Color(0xFFFFFFFF),
+      );
+      canvas.drawRect(
+        const ui.Rect.fromLTWH(10, 15, 5, 5),
+        paint..color = const ui.Color(0xFF000000),
+      );
+      canvas.drawRect(
+        const ui.Rect.fromLTWH(15, 15, 5, 5),
+        paint..color = const ui.Color(0xFF808080),
+      );
+    });
+    final ui.Image image = await sourcePicture.toImage(30, 30);
+    sourcePicture.dispose();
+
+    final recorder = ui.PictureRecorder();
+    final canvas = ui.Canvas(recorder, drawRegion);
+    canvas.drawImageNine(
+      image,
+      const ui.Rect.fromLTRB(9.6, 9.6, 20.4, 20.4),
+      drawRegion,
+      ui.Paint()
+        ..filterQuality = ui.FilterQuality.none
+        ..isAntiAlias = false,
+    );
+    final ui.Picture picture = recorder.endRecording();
+    try {
+      await drawPictureUsingCurrentRenderer(picture);
+      await matchGoldenFile('canvas_drawImageNine_fractional_center.png', region: drawRegion);
+    } finally {
+      picture.dispose();
+      image.dispose();
+    }
+  });
 }

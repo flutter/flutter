@@ -11,9 +11,8 @@ import '../application_package.dart';
 import '../artifacts.dart';
 import '../base/dds.dart';
 import '../base/logger.dart';
-import '../build_info.dart';
-import '../context/tool_context.dart';
 import '../device.dart';
+import '../experimental/extension_device_manager.dart';
 import '../version.dart';
 import '../vmservice.dart';
 import 'test_device.dart';
@@ -22,24 +21,35 @@ const kIntegrationTestExtension = 'Flutter.IntegrationTest';
 const kIntegrationTestData = 'data';
 const kIntegrationTestMethod = 'ext.flutter.integrationTest';
 
+/// Dependencies required by [IntegrationTestTestDevice].
+abstract interface class IntegrationTestTestDeviceContext
+    implements
+        ApplicationPackageFactoryProvider,
+        ArtifactsProvider,
+        FlutterVersionProvider,
+        LoggerProvider {}
+
 class IntegrationTestTestDevice extends TestDevice {
   IntegrationTestTestDevice({
-    required this.id,
-    required this.device,
-    required this.debuggingOptions,
-    required this.userIdentifier,
     required this.compileExpression,
-    required super.toolContext,
+    required this._context,
+    required this.debuggingOptions,
+    required this.device,
+    required this.id,
+    required this.userIdentifier,
     this.ddsShutdownTimeout = const Duration(seconds: 5),
+    this._vmServiceConnector = connectToVmService,
   });
 
+  final IntegrationTestTestDeviceContext _context;
   final int id;
   final Device device;
   final DebuggingOptions debuggingOptions;
   final String? userIdentifier;
   final CompileExpression? compileExpression;
   final Duration ddsShutdownTimeout;
-  late final _ddsLauncher = DartDevelopmentService(logger: toolContext.logger);
+  final VMServiceConnector _vmServiceConnector;
+  late final _ddsLauncher = DartDevelopmentService(logger: _context.logger);
 
   ApplicationPackage? _applicationPackage;
   final _finished = Completer<void>();
@@ -50,15 +60,15 @@ class IntegrationTestTestDevice extends TestDevice {
   /// [entrypointPath] must be a path to an un-compiled source file.
   @override
   Future<StreamChannel<String>> start(String entrypointPath) async {
-    final ToolContext(:Artifacts artifacts, :FlutterVersion flutterVersion, :Logger logger) =
-        toolContext;
-    final TargetPlatform targetPlatform = await device.targetPlatform;
-    _applicationPackage = await ApplicationPackageFactory.instance?.getPackageForPlatform(
-      targetPlatform,
+    _applicationPackage = await _context.applicationPackageFactory.getPackageForDevice(
+      device,
       buildInfo: debuggingOptions.buildInfo,
     );
     final ApplicationPackage? package = _applicationPackage;
     if (package == null) {
+      final Object targetPlatform = device is ExtensionBackedDevice
+          ? await device.targetPlatformDisplayName
+          : await device.targetPlatform;
       throw TestDeviceException('No application found for $targetPlatform.', StackTrace.current);
     }
 
@@ -83,11 +93,12 @@ class IntegrationTestTestDevice extends TestDevice {
     // No need to set up the log reader because the logs are captured and
     // streamed to the package:test_core runner.
 
+    final Logger logger = _context.logger;
     if (debuggingOptions.enableDds) {
       logger.printTrace('test $id: Starting Dart Development Service');
       await _ddsLauncher.startDartDevelopmentServiceFromDebuggingOptions(
         vmServiceUri,
-        artifacts: artifacts,
+        artifacts: _context.artifacts,
         appName:
             'Kind: Flutter - Device: ${device.displayName} - '
             'Package: ${package.name}',
@@ -101,10 +112,10 @@ class IntegrationTestTestDevice extends TestDevice {
 
     logger.printTrace('test $id: Connecting to vm service');
     final FlutterVmService vmService =
-        await connectToVmService(
+        await _vmServiceConnector(
           vmServiceUri!,
           compileExpression: compileExpression,
-          flutterVersion: flutterVersion,
+          flutterVersion: _context.flutterVersion,
           logger: logger,
         ).timeout(
           const Duration(seconds: 5),
@@ -152,7 +163,7 @@ class IntegrationTestTestDevice extends TestDevice {
 
   @override
   Future<void> kill() async {
-    final Logger logger = toolContext.logger;
+    final Logger logger = _context.logger;
     final ApplicationPackage? applicationPackage = _applicationPackage;
     if (applicationPackage != null) {
       if (!await device.stopApp(applicationPackage, userIdentifier: userIdentifier)) {

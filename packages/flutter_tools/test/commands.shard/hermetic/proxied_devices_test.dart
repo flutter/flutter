@@ -6,8 +6,8 @@ import 'dart:async';
 
 import 'package:file/memory.dart';
 import 'package:flutter_tools/src/android/android_device.dart';
-import 'package:flutter_tools/src/android/java.dart';
 import 'package:flutter_tools/src/application_package.dart';
+import 'package:flutter_tools/src/asset.dart';
 import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/build_info.dart';
@@ -19,11 +19,11 @@ import 'package:flutter_tools/src/isolated/build_targets.dart';
 import 'package:flutter_tools/src/proxied_devices/devices.dart';
 import 'package:flutter_tools/src/vmservice.dart';
 import 'package:test/fake.dart';
-import 'package:unified_analytics/unified_analytics.dart';
 
 import '../../src/common.dart';
-import '../../src/context.dart';
+import '../../src/contexts.dart';
 import '../../src/fake_devices.dart';
+import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart';
 import '../../src/test_build_system.dart';
 
@@ -36,6 +36,7 @@ void main() {
   late FakeApplicationPackageFactory applicationPackageFactory;
   late MemoryFileSystem memoryFileSystem;
   late FakeProcessManager fakeProcessManager;
+  late FakeToolContext toolContext;
 
   group('ProxiedDevices', () {
     late DaemonConnection serverDaemonConnection;
@@ -60,6 +61,11 @@ void main() {
       applicationPackageFactory = FakeApplicationPackageFactory();
       memoryFileSystem = MemoryFileSystem();
       fakeProcessManager = FakeProcessManager.empty();
+      toolContext = FakeToolContext(
+        fs: memoryFileSystem,
+        logger: bufferLogger,
+        processManager: fakeProcessManager,
+      );
     });
 
     tearDown(() async {
@@ -71,16 +77,19 @@ void main() {
       await clientDaemonConnection.dispose();
     });
 
-    testUsingContext('can list devices', () async {
+    test('can list devices', () async {
       daemon = Daemon(
         serverDaemonConnection,
-        analytics: const NoOpAnalytics(),
-        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-        buildTargets: const BuildTargetsImpl(),
-        toolContext: const DelegatingToolContext(),
-        xcode: null,
+        context: TestAppDaemonContext(
+          applicationPackageFactory: applicationPackageFactory,
+          assetBundleFactory: _FakeAssetBundleFactory(),
+          buildSystem: TestBuildSystem.all(BuildResult(success: true)),
+          buildTargets: const BuildTargetsImpl(),
+          devtoolsLauncher: FakeDevtoolsLauncher(),
+          featureFlags: TestFeatureFlags(),
+          toolContext: toolContext,
+        ),
         notifyingLogger: notifyingLogger,
-        featureFlags: TestFeatureFlags(),
       );
       fakeDevice = FakeAndroidDevice();
       final discoverer = FakePollingDeviceDiscovery();
@@ -98,16 +107,19 @@ void main() {
       expect(await device.isLocalEmulator, await fakeDevice.isLocalEmulator);
     });
 
-    testUsingContext('calls supportsRuntimeMode', () async {
+    test('calls supportsRuntimeMode', () async {
       daemon = Daemon(
         serverDaemonConnection,
-        analytics: const NoOpAnalytics(),
-        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-        buildTargets: const BuildTargetsImpl(),
-        toolContext: const DelegatingToolContext(),
-        xcode: null,
+        context: TestAppDaemonContext(
+          applicationPackageFactory: applicationPackageFactory,
+          assetBundleFactory: _FakeAssetBundleFactory(),
+          buildSystem: TestBuildSystem.all(BuildResult(success: true)),
+          buildTargets: const BuildTargetsImpl(),
+          devtoolsLauncher: FakeDevtoolsLauncher(),
+          featureFlags: TestFeatureFlags(),
+          toolContext: toolContext,
+        ),
         notifyingLogger: notifyingLogger,
-        featureFlags: TestFeatureFlags(),
       );
       fakeDevice = FakeAndroidDevice();
       final discoverer = FakePollingDeviceDiscovery();
@@ -122,18 +134,21 @@ void main() {
       final bool supportsRuntimeMode = await device.supportsRuntimeMode(BuildMode.release);
       expect(fakeDevice.supportsRuntimeModeCalledBuildMode, BuildMode.release);
       expect(supportsRuntimeMode, true);
-    }, overrides: <Type, Generator>{Java: () => FakeJava()});
+    });
 
-    testUsingContext('redirects logs', () async {
+    test('redirects logs', () async {
       daemon = Daemon(
         serverDaemonConnection,
-        analytics: const NoOpAnalytics(),
-        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-        buildTargets: const BuildTargetsImpl(),
-        toolContext: const DelegatingToolContext(),
-        xcode: null,
+        context: TestAppDaemonContext(
+          applicationPackageFactory: applicationPackageFactory,
+          assetBundleFactory: _FakeAssetBundleFactory(),
+          buildSystem: TestBuildSystem.all(BuildResult(success: true)),
+          buildTargets: const BuildTargetsImpl(),
+          devtoolsLauncher: FakeDevtoolsLauncher(),
+          featureFlags: TestFeatureFlags(),
+          toolContext: toolContext,
+        ),
         notifyingLogger: notifyingLogger,
-        featureFlags: TestFeatureFlags(),
       );
       fakeDevice = FakeAndroidDevice();
       final discoverer = FakePollingDeviceDiscovery();
@@ -160,110 +175,100 @@ void main() {
       await pumpEventQueue();
       expect(fakeLogReader.disposeCalled, true);
     });
-    testUsingContext(
-      'starts and stops app',
-      () async {
-        daemon = Daemon(
-          serverDaemonConnection,
-          analytics: const NoOpAnalytics(),
+
+    test('starts and stops app', () async {
+      daemon = Daemon(
+        serverDaemonConnection,
+        context: TestAppDaemonContext(
+          applicationPackageFactory: applicationPackageFactory,
+          assetBundleFactory: _FakeAssetBundleFactory(),
           buildSystem: TestBuildSystem.all(BuildResult(success: true)),
           buildTargets: const BuildTargetsImpl(),
-          toolContext: const DelegatingToolContext(),
-          xcode: null,
-          notifyingLogger: notifyingLogger,
+          devtoolsLauncher: FakeDevtoolsLauncher(),
           featureFlags: TestFeatureFlags(),
-        );
-        fakeDevice = FakeAndroidDevice();
-        final discoverer = FakePollingDeviceDiscovery();
-        daemon!.deviceDomain.addDeviceDiscoverer(discoverer);
-        discoverer.addDevice(fakeDevice);
+          toolContext: toolContext,
+        ),
+        notifyingLogger: notifyingLogger,
+      );
+      fakeDevice = FakeAndroidDevice();
+      final discoverer = FakePollingDeviceDiscovery();
+      daemon!.deviceDomain.addDeviceDiscoverer(discoverer);
+      discoverer.addDevice(fakeDevice);
 
-        final proxiedDevices = ProxiedDevices(clientDaemonConnection, logger: bufferLogger);
-        final prebuiltApplicationPackage = FakePrebuiltApplicationPackage();
-        final File dummyApplicationBinary = memoryFileSystem.file('/directory/dummy_file');
-        dummyApplicationBinary.parent.createSync();
-        dummyApplicationBinary.writeAsStringSync('dummy content');
-        prebuiltApplicationPackage.applicationPackage = dummyApplicationBinary;
+      final proxiedDevices = ProxiedDevices(clientDaemonConnection, logger: bufferLogger);
+      final prebuiltApplicationPackage = FakePrebuiltApplicationPackage();
+      final File dummyApplicationBinary = memoryFileSystem.file('/directory/dummy_file');
+      dummyApplicationBinary.parent.createSync();
+      dummyApplicationBinary.writeAsStringSync('dummy content');
+      prebuiltApplicationPackage.applicationPackage = dummyApplicationBinary;
 
-        final List<Device> devices = await proxiedDevices.devices();
-        expect(devices, hasLength(1));
-        final Device device = devices[0];
+      final List<Device> devices = await proxiedDevices.devices();
+      expect(devices, hasLength(1));
+      final Device device = devices[0];
 
-        // Now try to start the app
-        final applicationPackage = FakeApplicationPackage();
-        applicationPackageFactory.applicationPackage = applicationPackage;
+      // Now try to start the app
+      final applicationPackage = FakeApplicationPackage();
+      applicationPackageFactory.applicationPackage = applicationPackage;
 
-        final Uri vmServiceUri = Uri.parse('http://127.0.0.1:12345/vmService');
-        fakeDevice.launchResult = LaunchResult.succeeded(vmServiceUri: vmServiceUri);
+      final Uri vmServiceUri = Uri.parse('http://127.0.0.1:12345/vmService');
+      fakeDevice.launchResult = LaunchResult.succeeded(vmServiceUri: vmServiceUri);
 
-        final LaunchResult launchResult = await device.startApp(
-          prebuiltApplicationPackage,
-          debuggingOptions: DebuggingOptions.enabled(BuildInfo.debug),
-        );
+      final LaunchResult launchResult = await device.startApp(
+        prebuiltApplicationPackage,
+        debuggingOptions: DebuggingOptions.enabled(BuildInfo.debug),
+      );
 
-        expect(launchResult.started, true);
-        // The returned vmServiceUri was a forwarded port, so we cannot compare them directly.
-        expect(launchResult.vmServiceUri!.path, vmServiceUri.path);
+      expect(launchResult.started, true);
+      // The returned vmServiceUri was a forwarded port, so we cannot compare them directly.
+      expect(launchResult.vmServiceUri!.path, vmServiceUri.path);
 
-        expect(
-          applicationPackageFactory.applicationBinaryRequested!.readAsStringSync(),
-          'dummy content',
-        );
-        expect(applicationPackageFactory.platformRequested, TargetPlatform.android_arm);
+      expect(
+        applicationPackageFactory.applicationBinaryRequested!.readAsStringSync(),
+        'dummy content',
+      );
+      expect(applicationPackageFactory.platformRequested, TargetPlatform.android_arm);
 
-        expect(fakeDevice.startAppPackage, applicationPackage);
+      expect(fakeDevice.startAppPackage, applicationPackage);
 
-        // Now try to stop the app
-        final bool stopAppResult = await device.stopApp(prebuiltApplicationPackage);
-        expect(fakeDevice.stopAppPackage, applicationPackage);
-        expect(stopAppResult, true);
-      },
-      overrides: <Type, Generator>{
-        Java: () => FakeJava(),
-        ApplicationPackageFactory: () => applicationPackageFactory,
-        FileSystem: () => memoryFileSystem,
-        ProcessManager: () => fakeProcessManager,
-      },
-    );
+      // Now try to stop the app
+      final bool stopAppResult = await device.stopApp(prebuiltApplicationPackage);
+      expect(fakeDevice.stopAppPackage, applicationPackage);
+      expect(stopAppResult, true);
+    });
 
-    testUsingContext(
-      'takes screenshot',
-      () async {
-        daemon = Daemon(
-          serverDaemonConnection,
-          analytics: const NoOpAnalytics(),
+    test('takes screenshot', () async {
+      daemon = Daemon(
+        serverDaemonConnection,
+        context: TestAppDaemonContext(
+          applicationPackageFactory: applicationPackageFactory,
+          assetBundleFactory: _FakeAssetBundleFactory(),
           buildSystem: TestBuildSystem.all(BuildResult(success: true)),
           buildTargets: const BuildTargetsImpl(),
-          toolContext: const DelegatingToolContext(),
-          xcode: null,
-          notifyingLogger: notifyingLogger,
+          devtoolsLauncher: FakeDevtoolsLauncher(),
           featureFlags: TestFeatureFlags(),
-        );
-        fakeDevice = FakeAndroidDevice();
-        final discoverer = FakePollingDeviceDiscovery();
-        daemon!.deviceDomain.addDeviceDiscoverer(discoverer);
-        discoverer.addDevice(fakeDevice);
+          toolContext: toolContext,
+        ),
+        notifyingLogger: notifyingLogger,
+      );
+      fakeDevice = FakeAndroidDevice();
+      final discoverer = FakePollingDeviceDiscovery();
+      daemon!.deviceDomain.addDeviceDiscoverer(discoverer);
+      discoverer.addDevice(fakeDevice);
 
-        final proxiedDevices = ProxiedDevices(clientDaemonConnection, logger: bufferLogger);
+      final proxiedDevices = ProxiedDevices(clientDaemonConnection, logger: bufferLogger);
 
-        final List<Device> devices = await proxiedDevices.devices();
-        expect(devices, hasLength(1));
-        final Device device = devices[0];
+      final List<Device> devices = await proxiedDevices.devices();
+      expect(devices, hasLength(1));
+      final Device device = devices[0];
 
-        final screenshot = <int>[1, 2, 3, 4, 5];
-        fakeDevice.screenshot = screenshot;
+      final screenshot = <int>[1, 2, 3, 4, 5];
+      fakeDevice.screenshot = screenshot;
 
-        final File screenshotOutputFile = memoryFileSystem.file('screenshot_file');
-        await device.takeScreenshot(screenshotOutputFile);
+      final File screenshotOutputFile = memoryFileSystem.file('screenshot_file');
+      await device.takeScreenshot(screenshotOutputFile);
 
-        expect(await screenshotOutputFile.readAsBytes(), screenshot);
-      },
-      overrides: <Type, Generator>{
-        Java: () => FakeJava(),
-        FileSystem: () => memoryFileSystem,
-        ProcessManager: () => fakeProcessManager,
-      },
-    );
+      expect(await screenshotOutputFile.readAsBytes(), screenshot);
+    });
   });
 }
 
@@ -435,3 +440,5 @@ class FakePrebuiltApplicationPackage extends Fake implements PrebuiltApplication
   @override
   late File applicationPackage;
 }
+
+class _FakeAssetBundleFactory extends Fake implements AssetBundleFactory {}

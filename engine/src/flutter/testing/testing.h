@@ -14,6 +14,16 @@
 #include "gtest/gtest.h"
 #include "third_party/skia/include/core/SkData.h"
 
+// Skips the current GoogleTest in release runtime modes (release and
+// jit_release).
+#define FLUTTER_GTEST_SKIP_RELEASE()                                        \
+  do {                                                                      \
+    if constexpr ((FLUTTER_RUNTIME_MODE != FLUTTER_RUNTIME_MODE_DEBUG) &&   \
+                  (FLUTTER_RUNTIME_MODE != FLUTTER_RUNTIME_MODE_PROFILE)) { \
+      GTEST_SKIP();                                                         \
+    }                                                                       \
+  } while (false)
+
 namespace flutter::testing {
 
 const char* GetSourcePath();

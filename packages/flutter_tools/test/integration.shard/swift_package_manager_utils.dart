@@ -4,6 +4,7 @@
 
 import 'dart:convert';
 
+import 'package:file_testing/file_testing.dart';
 import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/io.dart';
 
@@ -86,6 +87,7 @@ class SwiftPackageManagerUtils {
     required List<String> options,
     List<Pattern>? expectedLines,
     List<String>? unexpectedLines,
+    bool expectFailure = false,
   }) async {
     final List<Pattern> remainingExpectedLines = expectedLines ?? <Pattern>[];
     final List<String> allUnexpectedLines = unexpectedLines ?? <String>[];
@@ -122,9 +124,9 @@ class SwiftPackageManagerUtils {
     }
     expect(
       result.exitCode,
-      0,
+      expectFailure ? isNot(0) : 0,
       reason:
-          'Failed to build app for "${command.join(' ')}":\n'
+          '${expectFailure ? 'Expected build to fail' : 'Failed to build app'} for "${command.join(' ')}":\n'
           'stdout: \n${result.stdout}\n'
           'stderr: \n${result.stderr}\n',
     );
@@ -345,6 +347,23 @@ class SwiftPackageManagerUtils {
       );
       podspec.writeAsStringSync(podspecContent);
     }
+  }
+
+  /// Converts a module to a legacy ephemeral module by removing `iosEphemeral: false`
+  /// from its `pubspec.yaml` and deleting its `ios/` directory.
+  static void convertToLegacyEphemeralModule({required String appDirectoryPath}) {
+    final Directory appDirectory = fileSystem.directory(appDirectoryPath);
+    final File pubspec = appDirectory.childFile('pubspec.yaml');
+
+    // New modules default to non-ephemeral (iosEphemeral: false) with a standard ios/ directory.
+    final String pubspecContent = pubspec.readAsStringSync();
+    expect(pubspecContent, contains('    iosEphemeral: false\n'));
+    expect(appDirectory.childDirectory('ios'), exists);
+    expect(appDirectory.childDirectory('.ios'), isNot(exists));
+
+    // Convert to a legacy ephemeral module by removing iosEphemeral: false and deleting ios/.
+    pubspec.writeAsStringSync(pubspecContent.replaceFirst('    iosEphemeral: false\n', ''));
+    appDirectory.childDirectory('ios').deleteSync(recursive: true);
   }
 
   static String _capitalize(String str) {

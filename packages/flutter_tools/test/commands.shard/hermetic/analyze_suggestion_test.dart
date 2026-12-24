@@ -15,8 +15,8 @@ import 'package:flutter_tools/src/project_validator.dart';
 import 'package:flutter_tools/src/project_validator_result.dart';
 
 import '../../src/common.dart';
+import '../../src/contexts.dart';
 import '../../src/fake_process_manager.dart';
-import '../../src/fakes.dart';
 import '../../src/test_flutter_command_runner.dart';
 
 class ProjectValidatorDummy extends ProjectValidator {
@@ -129,7 +129,7 @@ environment:
       Cache.enableLocking();
     });
 
-    testWithoutContext('success, error and warning', () async {
+    test('success, error and warning', () async {
       final loggerTest = BufferLogger.test();
       final command = AnalyzeCommand(
         allProjectValidators: <ProjectValidator>[
@@ -137,7 +137,7 @@ environment:
           ProjectValidatorSecondDummy(),
         ],
         suppressAnalytics: true,
-        toolContext: FakeToolContext(
+        context: TestAnalyzeCommandContext(
           artifacts: Artifacts.test(),
           fs: fileSystem,
           logger: loggerTest,
@@ -164,12 +164,12 @@ environment:
       expect(loggerTest.statusText, contains(expected));
     });
 
-    testWithoutContext('crash', () async {
+    test('crash', () async {
       final loggerTest = BufferLogger.test();
       final command = AnalyzeCommand(
         allProjectValidators: <ProjectValidator>[ProjectValidatorCrash()],
         suppressAnalytics: true,
-        toolContext: FakeToolContext(
+        context: TestAnalyzeCommandContext(
           artifacts: Artifacts.test(),
           fs: fileSystem,
           logger: loggerTest,
@@ -186,12 +186,12 @@ environment:
       expect(loggerTest.statusText, contains(expected));
     });
 
-    testWithoutContext('--watch and --suggestions not compatible together', () async {
+    test('--watch and --suggestions not compatible together', () async {
       final loggerTest = BufferLogger.test();
       final command = AnalyzeCommand(
         allProjectValidators: <ProjectValidator>[],
         suppressAnalytics: true,
-        toolContext: FakeToolContext(
+        context: TestAnalyzeCommandContext(
           artifacts: Artifacts.test(),
           fs: fileSystem,
           logger: loggerTest,

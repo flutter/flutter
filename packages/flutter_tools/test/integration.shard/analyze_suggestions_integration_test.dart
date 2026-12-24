@@ -20,13 +20,14 @@ import 'package:flutter_tools/src/project.dart';
 import 'package:flutter_tools/src/project_validator.dart';
 
 import '../src/common.dart';
+import '../src/contexts.dart';
 import '../src/fakes.dart';
 import '../src/test_flutter_command_runner.dart';
 import 'test_utils.dart';
 
 void main() {
   group('analyze --suggestions command integration', () {
-    testWithoutContext('General Info Project Validator', () async {
+    test('General Info Project Validator', () async {
       Cache.disableLocking();
       addTearDown(Cache.enableLocking);
       final loggerTest = BufferLogger.test();
@@ -74,7 +75,12 @@ void main() {
           ),
         ],
         suppressAnalytics: true,
-        toolContext: toolContext,
+        context: TestAnalyzeCommandContext(
+          artifacts: artifacts,
+          processManager: processManager,
+          terminal: toolContext.terminal,
+          toolContext: toolContext,
+        ),
       );
       final CommandRunner<void> runner = createTestCommandRunner(command);
 
@@ -120,7 +126,7 @@ void main() {
       tryToDelete(tempDir);
     });
 
-    testWithoutContext('analyze --suggestions --machine produces expected values', () async {
+    test('analyze --suggestions --machine produces expected values', () async {
       final ProcessResult result = await processManager.run(<String>[
         'flutter',
         'analyze',

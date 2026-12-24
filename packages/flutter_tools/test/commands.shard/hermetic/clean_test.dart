@@ -25,6 +25,7 @@ import 'package:meta/meta.dart';
 import 'package:test/fake.dart';
 
 import '../../src/common.dart';
+import '../../src/contexts.dart';
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart';
 import '../../src/package_config.dart';
@@ -59,7 +60,7 @@ void main() {
         buildDirectory.createSync(recursive: true);
       });
 
-      testWithoutContext(
+      test(
         '$CleanCommand removes build and .dart_tool and ephemeral directories, cleans Xcode for iOS and macOS',
         () async {
           final FlutterProject projectUnderTest = setupProjectUnderTest(fs.currentDirectory, true);
@@ -111,7 +112,7 @@ void main() {
         },
       );
 
-      testWithoutContext('$CleanCommand does not clean Xcode by default', () async {
+      test('$CleanCommand does not clean Xcode by default', () async {
         final FlutterProject projectUnderTest = setupProjectUnderTest(fs.currentDirectory, true);
         xcodeProjectInterpreter.isInstalled = true;
         xcodeProjectInterpreter.version = Version(1000, 0, 0);
@@ -134,35 +135,32 @@ void main() {
         expect(xcodeProjectInterpreter.workspaces, isEmpty);
       });
 
-      testWithoutContext(
-        '$CleanCommand stops progress status for each deleted directory',
-        () async {
-          setupProjectUnderTest(fs.currentDirectory, false);
-          final stdio = FakeStdio();
-          final stdoutLogger = StdoutLogger(
-            terminal: AnsiTerminal(stdio: stdio, platform: FakePlatform()),
-            stdio: stdio,
-            outputPreferences: OutputPreferences.test(),
-          );
-          final CommandRunner<void> runner = createTestCommandRunner(
-            createCleanCommand(
-              fs: fs,
-              logger: stdoutLogger,
-              xcode: xcode,
-              xcodeProjectInterpreter: xcodeProjectInterpreter,
-            ),
-          );
-          await runner.run(<String>['clean']);
+      test('$CleanCommand stops progress status for each deleted directory', () async {
+        setupProjectUnderTest(fs.currentDirectory, false);
+        final stdio = FakeStdio();
+        final stdoutLogger = StdoutLogger(
+          terminal: AnsiTerminal(stdio: stdio, platform: FakePlatform()),
+          stdio: stdio,
+          outputPreferences: OutputPreferences.test(),
+        );
+        final CommandRunner<void> runner = createTestCommandRunner(
+          createCleanCommand(
+            fs: fs,
+            logger: stdoutLogger,
+            xcode: xcode,
+            xcodeProjectInterpreter: xcodeProjectInterpreter,
+          ),
+        );
+        await runner.run(<String>['clean']);
 
-          final String output = stdio.writtenToStdout.join();
-          expect(output, contains('Deleting build...'));
-          expect(output, contains('Deleting .dart_tool...'));
-          expect(output, contains('Deleting ephemeral...'));
-          expect(output.endsWith('\n'), isTrue);
-        },
-      );
+        final String output = stdio.writtenToStdout.join();
+        expect(output, contains('Deleting build...'));
+        expect(output, contains('Deleting .dart_tool...'));
+        expect(output, contains('Deleting ephemeral...'));
+        expect(output.endsWith('\n'), isTrue);
+      });
 
-      testWithoutContext('$CleanCommand does not clean the example directory by default', () async {
+      test('$CleanCommand does not clean the example directory by default', () async {
         setupProjectUnderTest(fs.currentDirectory, true);
         final FlutterProject exampleProject = setupProjectUnderTest(
           fs.currentDirectory.childDirectory('example'),
@@ -202,86 +200,80 @@ void main() {
         ]);
       });
 
-      testWithoutContext(
-        '$CleanCommand cleans the example directory with --include-example',
-        () async {
-          final FlutterProject projectUnderTest = setupProjectUnderTest(fs.currentDirectory, true);
-          final FlutterProject exampleProject = setupProjectUnderTest(
-            fs.currentDirectory.childDirectory('example'),
-            true,
-          );
-          final Directory exampleBuildDir = exampleProject.directory.childDirectory('build');
-          exampleBuildDir.createSync(recursive: true);
+      test('$CleanCommand cleans the example directory with --include-example', () async {
+        final FlutterProject projectUnderTest = setupProjectUnderTest(fs.currentDirectory, true);
+        final FlutterProject exampleProject = setupProjectUnderTest(
+          fs.currentDirectory.childDirectory('example'),
+          true,
+        );
+        final Directory exampleBuildDir = exampleProject.directory.childDirectory('build');
+        exampleBuildDir.createSync(recursive: true);
 
-          xcodeProjectInterpreter.isInstalled = true;
-          xcodeProjectInterpreter.version = Version(1000, 0, 0);
+        xcodeProjectInterpreter.isInstalled = true;
+        xcodeProjectInterpreter.version = Version(1000, 0, 0);
 
-          final CommandRunner<void> runner = createTestCommandRunner(
-            createCleanCommand(
-              fs: fs,
-              logger: logger,
-              xcode: xcode,
-              xcodeProjectInterpreter: xcodeProjectInterpreter,
-            ),
-          );
-          await runner.run(<String>['clean', '--include-example', '--include-xcode-workspace']);
+        final CommandRunner<void> runner = createTestCommandRunner(
+          createCleanCommand(
+            fs: fs,
+            logger: logger,
+            xcode: xcode,
+            xcodeProjectInterpreter: xcodeProjectInterpreter,
+          ),
+        );
+        await runner.run(<String>['clean', '--include-example', '--include-xcode-workspace']);
 
-          expect(buildDirectory, isNot(exists));
-          expect(projectUnderTest.dartTool, isNot(exists));
+        expect(buildDirectory, isNot(exists));
+        expect(projectUnderTest.dartTool, isNot(exists));
 
-          expect(exampleBuildDir, isNot(exists));
-          expect(exampleProject.dartTool, isNot(exists));
-          expect(exampleProject.android.ephemeralDirectory, isNot(exists));
+        expect(exampleBuildDir, isNot(exists));
+        expect(exampleProject.dartTool, isNot(exists));
+        expect(exampleProject.android.ephemeralDirectory, isNot(exists));
 
-          expect(exampleProject.ios.ephemeralDirectory, isNot(exists));
-          expect(exampleProject.ios.ephemeralModuleDirectory, isNot(exists));
-          expect(exampleProject.ios.generatedXcodePropertiesFile, isNot(exists));
-          expect(exampleProject.ios.generatedEnvironmentVariableExportScript, isNot(exists));
-          expect(exampleProject.ios.deprecatedCompiledDartFramework, isNot(exists));
-          expect(exampleProject.ios.deprecatedProjectFlutterFramework, isNot(exists));
-          expect(exampleProject.ios.flutterPodspec, isNot(exists));
+        expect(exampleProject.ios.ephemeralDirectory, isNot(exists));
+        expect(exampleProject.ios.ephemeralModuleDirectory, isNot(exists));
+        expect(exampleProject.ios.generatedXcodePropertiesFile, isNot(exists));
+        expect(exampleProject.ios.generatedEnvironmentVariableExportScript, isNot(exists));
+        expect(exampleProject.ios.deprecatedCompiledDartFramework, isNot(exists));
+        expect(exampleProject.ios.deprecatedProjectFlutterFramework, isNot(exists));
+        expect(exampleProject.ios.flutterPodspec, isNot(exists));
 
-          expect(exampleProject.linux.ephemeralDirectory, isNot(exists));
-          expect(exampleProject.macos.ephemeralDirectory, isNot(exists));
-          expect(exampleProject.windows.ephemeralDirectory, isNot(exists));
-          expect(exampleProject.flutterPluginsDependenciesFile, isNot(exists));
+        expect(exampleProject.linux.ephemeralDirectory, isNot(exists));
+        expect(exampleProject.macos.ephemeralDirectory, isNot(exists));
+        expect(exampleProject.windows.ephemeralDirectory, isNot(exists));
+        expect(exampleProject.flutterPluginsDependenciesFile, isNot(exists));
 
-          expect(xcodeProjectInterpreter.workspaces, const <CleanWorkspaceCall>[
-            CleanWorkspaceCall('/ios/Runner.xcworkspace', 'Runner', false),
-            CleanWorkspaceCall('/ios/Runner.xcworkspace', 'custom-scheme', false),
-            CleanWorkspaceCall('/macos/Runner.xcworkspace', 'Runner', false),
-            CleanWorkspaceCall('/macos/Runner.xcworkspace', 'custom-scheme', false),
-            CleanWorkspaceCall('/example/ios/Runner.xcworkspace', 'Runner', false),
-            CleanWorkspaceCall('/example/ios/Runner.xcworkspace', 'custom-scheme', false),
-            CleanWorkspaceCall('/example/macos/Runner.xcworkspace', 'Runner', false),
-            CleanWorkspaceCall('/example/macos/Runner.xcworkspace', 'custom-scheme', false),
-          ]);
-        },
-      );
+        expect(xcodeProjectInterpreter.workspaces, const <CleanWorkspaceCall>[
+          CleanWorkspaceCall('/ios/Runner.xcworkspace', 'Runner', false),
+          CleanWorkspaceCall('/ios/Runner.xcworkspace', 'custom-scheme', false),
+          CleanWorkspaceCall('/macos/Runner.xcworkspace', 'Runner', false),
+          CleanWorkspaceCall('/macos/Runner.xcworkspace', 'custom-scheme', false),
+          CleanWorkspaceCall('/example/ios/Runner.xcworkspace', 'Runner', false),
+          CleanWorkspaceCall('/example/ios/Runner.xcworkspace', 'custom-scheme', false),
+          CleanWorkspaceCall('/example/macos/Runner.xcworkspace', 'Runner', false),
+          CleanWorkspaceCall('/example/macos/Runner.xcworkspace', 'custom-scheme', false),
+        ]);
+      });
 
-      testWithoutContext(
-        '$CleanCommand warns when --include-example is passed but no example exists',
-        () async {
-          setupProjectUnderTest(fs.currentDirectory, true);
-          // No example directory created.
+      test('$CleanCommand warns when --include-example is passed but no example exists', () async {
+        setupProjectUnderTest(fs.currentDirectory, true);
+        // No example directory created.
 
-          xcodeProjectInterpreter.isInstalled = true;
-          xcodeProjectInterpreter.version = Version(1000, 0, 0);
-          final CommandRunner<void> runner = createTestCommandRunner(
-            createCleanCommand(
-              fs: fs,
-              logger: logger,
-              xcode: xcode,
-              xcodeProjectInterpreter: xcodeProjectInterpreter,
-            ),
-          );
-          await runner.run(<String>['clean', '--include-example', '--include-xcode-workspace']);
+        xcodeProjectInterpreter.isInstalled = true;
+        xcodeProjectInterpreter.version = Version(1000, 0, 0);
+        final CommandRunner<void> runner = createTestCommandRunner(
+          createCleanCommand(
+            fs: fs,
+            logger: logger,
+            xcode: xcode,
+            xcodeProjectInterpreter: xcodeProjectInterpreter,
+          ),
+        );
+        await runner.run(<String>['clean', '--include-example', '--include-xcode-workspace']);
 
-          expect(logger.statusText, contains('No example app found'));
-        },
-      );
+        expect(logger.statusText, contains('No example app found'));
+      });
 
-      testWithoutContext('$CleanCommand removes a specific xcode scheme --scheme', () async {
+      test('$CleanCommand removes a specific xcode scheme --scheme', () async {
         setupProjectUnderTest(fs.currentDirectory, true);
         // Xcode is installed and version satisfactory.
         xcodeProjectInterpreter.isInstalled = true;
@@ -302,7 +294,7 @@ void main() {
         ]);
       });
 
-      testWithoutContext('$CleanCommand does not run when there is no xcworkspace', () async {
+      test('$CleanCommand does not run when there is no xcworkspace', () async {
         setupProjectUnderTest(fs.currentDirectory, false);
         // Xcode is installed and version satisfactory.
         xcodeProjectInterpreter.isInstalled = true;
@@ -320,7 +312,7 @@ void main() {
         expect(xcodeProjectInterpreter.workspaces, const <CleanWorkspaceCall>[]);
       });
 
-      testWithoutContext('$CleanCommand throws when given an invalid value for --scheme', () async {
+      test('$CleanCommand throws when given an invalid value for --scheme', () async {
         setupProjectUnderTest(fs.currentDirectory, true);
         // Xcode is installed and version satisfactory.
         xcodeProjectInterpreter.isInstalled = true;
@@ -342,7 +334,7 @@ void main() {
         );
       });
 
-      testWithoutContext('$CleanCommand cleans Xcode verbosely for iOS and macOS', () async {
+      test('$CleanCommand cleans Xcode verbosely for iOS and macOS', () async {
         setupProjectUnderTest(fs.currentDirectory, true);
         // Xcode is installed and version satisfactory.
         xcodeProjectInterpreter.isInstalled = true;
@@ -383,7 +375,7 @@ void main() {
         logger = BufferLogger.test();
       });
 
-      testWithoutContext('$CleanCommand prints a helpful error message on Windows', () async {
+      test('$CleanCommand prints a helpful error message on Windows', () async {
         xcodeProjectInterpreter.isInstalled = false;
 
         final File file = fileSystem.file('file')..createSync();
@@ -408,7 +400,7 @@ void main() {
         );
       });
 
-      testWithoutContext('$CleanCommand handles missing delete permissions', () async {
+      test('$CleanCommand handles missing delete permissions', () async {
         final handler = FileExceptionHandler();
 
         // Ensures we handle ErrorHandlingFileSystem appropriately in prod.
@@ -444,7 +436,7 @@ void main() {
         expect(throwingFile, exists);
       });
 
-      testWithoutContext(
+      test(
         '$CleanCommand invokes gradlew --stop and retries deletion when --stop-gradle flag is passed',
         () async {
           xcodeProjectInterpreter.isInstalled = false;
@@ -492,7 +484,7 @@ void main() {
         },
       );
 
-      testWithoutContext(
+      test(
         '$CleanCommand prompts user and invokes gradlew --stop when locked on Windows interactively',
         () async {
           xcodeProjectInterpreter.isInstalled = false;
@@ -541,7 +533,7 @@ void main() {
         },
       );
 
-      testWithoutContext(
+      test(
         '$CleanCommand prompts user but skips gradlew --stop when user declines prompt',
         () async {
           xcodeProjectInterpreter.isInstalled = false;
@@ -584,7 +576,7 @@ void main() {
         },
       );
 
-      testWithoutContext(
+      test(
         '$CleanCommand invokes ExtensionCleanManager with configured build-dir before deleting .dart_tool',
         () async {
           xcodeProjectInterpreter.isInstalled = false;
@@ -660,7 +652,6 @@ class FakeTerminal extends Fake implements AnsiTerminal {
 }
 
 FlutterProject setupProjectUnderTest(Directory currentDirectory, bool setupXcodeWorkspace) {
-  // This needs to be run within testWithoutContext and not setUp since FlutterProject uses context.
   final FlutterProject projectUnderTest = FlutterProject.fromDirectoryTest(currentDirectory);
   if (setupXcodeWorkspace) {
     projectUnderTest.ios.hostAppRoot
@@ -749,6 +740,40 @@ class CleanWorkspaceCall {
   String toString() => '{$workspacePath, $scheme, $verbose}';
 }
 
+class _TestCleanCommandContext extends TestFlutterCommandContext implements CleanCommandContext {
+  _TestCleanCommandContext({
+    required this.processUtils,
+    required this.terminal,
+    required this.xcode,
+    required this.xcodeProjectInterpreter,
+    this._extensionCleanManager,
+    super.toolContext,
+  });
+
+  final ExtensionCleanManager? _extensionCleanManager;
+
+  @override
+  late final ExtensionCleanManager extensionCleanManager =
+      _extensionCleanManager ??
+      ExtensionCleanManager(
+        extensionManager: FakeExtensionManager(),
+        featureFlags: featureFlags,
+        logger: logger,
+      );
+
+  @override
+  final ProcessUtils processUtils;
+
+  @override
+  final AnsiTerminal terminal;
+
+  @override
+  final Xcode xcode;
+
+  @override
+  final XcodeProjectInterpreter xcodeProjectInterpreter;
+}
+
 CleanCommand createCleanCommand({
   ExtensionCleanManager? extensionCleanManager,
   FileSystem? fs,
@@ -768,26 +793,34 @@ CleanCommand createCleanCommand({
   final Platform resolvedPlatform = platform ?? FakePlatform();
   final ProcessManager resolvedProcessManager = processManager ?? FakeProcessManager.any();
   final Logger resolvedLogger = logger ?? BufferLogger.test();
+  final ProcessUtils resolvedProcessUtils =
+      processUtils ?? ProcessUtils(processManager: resolvedProcessManager, logger: resolvedLogger);
+  final AnsiTerminal resolvedTerminal =
+      terminal ?? AnsiTerminal(stdio: FakeStdio(), platform: resolvedPlatform);
   return CleanCommand(
-    extensionCleanManager: extensionCleanManager,
-    toolContext: FakeToolContext(
-      fs: resolvedFs,
-      logger: resolvedLogger,
-      platform: resolvedPlatform,
-      processManager: resolvedProcessManager,
-      processUtils:
-          processUtils ??
-          ProcessUtils(processManager: resolvedProcessManager, logger: resolvedLogger),
-      systemClock: systemClock ?? const SystemClock(),
-      terminal: terminal ?? AnsiTerminal(stdio: FakeStdio(), platform: resolvedPlatform),
-      userMessages: userMessages ?? UserMessages(),
-      config: config ?? Config.test(directory: resolvedFs.directory('/')),
-      stdio: FakeStdio(),
+    context: _TestCleanCommandContext(
+      extensionCleanManager: extensionCleanManager,
+      processUtils: resolvedProcessUtils,
+      terminal: resolvedTerminal,
+      toolContext: FakeToolContext(
+        fs: resolvedFs,
+        logger: resolvedLogger,
+        platform: resolvedPlatform,
+        processManager: resolvedProcessManager,
+        processUtils: resolvedProcessUtils,
+        systemClock: systemClock ?? const SystemClock(),
+        terminal: resolvedTerminal,
+        userMessages: userMessages ?? UserMessages(),
+        config: config ?? Config.test(directory: resolvedFs.directory('/')),
+        stdio: FakeStdio(),
+      ),
+      xcode:
+          xcode ??
+          Xcode.test(
+            toolContext: FakeToolContext.macosHost(processManager: resolvedProcessManager),
+          ),
+      xcodeProjectInterpreter: xcodeProjectInterpreter ?? FakeXcodeProjectInterpreter(),
     ),
     verbose: verbose,
-    xcode:
-        xcode ??
-        Xcode.test(toolContext: FakeToolContext.macosHost(processManager: resolvedProcessManager)),
-    xcodeProjectInterpreter: xcodeProjectInterpreter ?? FakeXcodeProjectInterpreter(),
   );
 }

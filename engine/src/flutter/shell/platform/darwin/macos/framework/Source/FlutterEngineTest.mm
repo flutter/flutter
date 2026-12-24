@@ -12,11 +12,13 @@
 #include <thread>
 #include <vector>
 
+#include "flutter/common/constants.h"
 #include "flutter/fml/synchronization/waitable_event.h"
 #include "flutter/lib/ui/window/platform_message.h"
 #include "flutter/shell/platform/common/accessibility_bridge.h"
 #import "flutter/shell/platform/darwin/common/InternalFlutterSwiftCommon/InternalFlutterSwiftCommon.h"
 #import "flutter/shell/platform/darwin/common/framework/Headers/FlutterChannels.h"
+#import "flutter/shell/platform/darwin/common/framework/Headers/FlutterMacros.h"
 #import "flutter/shell/platform/darwin/common/framework/Source/FlutterBinaryMessengerRelay.h"
 #import "flutter/shell/platform/darwin/common/test_utils_swift/test_utils_swift.h"
 #import "flutter/shell/platform/darwin/macos/InternalFlutterSwift/InternalFlutterSwift.h"
@@ -33,6 +35,8 @@
 #include "flutter/testing/stream_capture.h"
 #include "flutter/testing/test_dart_native_resolver.h"
 #include "gtest/gtest.h"
+
+FLUTTER_ASSERT_ARC
 
 // CREATE_FFI_LAMBDA and MOCK_ENGINE_PROC are leaky by design
 // NOLINTBEGIN(clang-analyzer-core.StackAddressEscape)
@@ -849,6 +853,40 @@ TEST_F(FlutterEngineTest, MessengerCleanupConnectionWorks) {
 
   [engine.binaryMessenger sendOnChannel:@"test/send_message" message:channel_data];
   EXPECT_EQ(record, 21);
+
+  // Cleaning up an unregistration must not remove a subsequently registered handler.
+  FlutterBinaryMessengerConnection removedConnection =
+      [engine.binaryMessenger setMessageHandlerOnChannel:channel binaryMessageHandler:nil];
+  [channel2 setMethodCallHandler:^(FlutterMethodCall* call, FlutterResult result) {
+    record += 100;
+  }];
+  [engine.binaryMessenger cleanUpConnection:removedConnection];
+
+  [engine.binaryMessenger sendOnChannel:@"test/send_message" message:channel_data];
+  EXPECT_EQ(record, 121);
+}
+
+TEST_F(FlutterEngineTest, NilMessageHandlerUnregistersChannel) {
+  FlutterEngine* engine = GetFlutterEngine();
+  [engine.binaryMessenger setMessageHandlerOnChannel:@"foo"
+                                binaryMessageHandler:^(NSData* message, FlutterBinaryReply reply) {
+                                  ADD_FAILURE()
+                                      << "An unregistered handler must not receive messages";
+                                  reply(nil);
+                                }];
+  [engine.binaryMessenger setMessageHandlerOnChannel:@"foo" binaryMessageHandler:nil];
+
+  bool didReply = false;
+  AddFfiNativeCallback("NotifyPlatformMessageResponse",
+                       CREATE_FFI_LAMBDA([&](Dart_Handle response) {
+                         EXPECT_TRUE(Dart_IsNull(response));
+                         didReply = true;
+                       }));
+
+  ASSERT_TRUE([engine runWithEntrypoint:@"sendFooMessageAndNotifyResponse"]);
+  while (!didReply) {
+    CFRunLoopRunInMode(kCFRunLoopDefaultMode, 1, YES);
+  }
 }
 
 TEST_F(FlutterEngineTest, HasStringsWhenPasteboardEmpty) {
@@ -1164,6 +1202,18 @@ TEST_F(FlutterEngineTest, IgnoresTerminationRequestIfNotFlutterAppDelegate) {
 
 TEST_F(FlutterEngineTest, HandleAccessibilityEvent) {
   __block BOOL announced = NO;
+  __block FlutterMessageHandler handler = nil;
+  id channelMock = OCMClassMock([FlutterBasicMessageChannel class]);
+  OCMStub([channelMock messageChannelWithName:@"flutter/accessibility"
+                              binaryMessenger:[OCMArg any]
+                                        codec:[OCMArg any]])
+      .andReturn(channelMock);
+  OCMStub([channelMock setMessageHandler:[OCMArg any]]).andDo(^(NSInvocation* invocation) {
+    __unsafe_unretained FlutterMessageHandler registeredHandler = nil;
+    [invocation getArgument:&registeredHandler atIndex:2];
+    handler = [registeredHandler copy];
+  });
+
   id engineMock = CreateMockFlutterEngine(nil);
 
   OCMStub([engineMock announceAccessibilityMessage:[OCMArg any]
@@ -1180,9 +1230,15 @@ TEST_F(FlutterEngineTest, HandleAccessibilityEvent) {
       @{@"type" : @"announce",
         @"data" : @{@"message" : @"error message"}};
 
-  [engineMock handleAccessibilityEvent:annotatedEvent];
+  ASSERT_NE(handler, nil);
+  __block int replyCount = 0;
+  handler(annotatedEvent, ^(id reply) {
+    EXPECT_EQ(reply, nil);
+    ++replyCount;
+  });
 
   EXPECT_TRUE(announced);
+  EXPECT_EQ(replyCount, 1);
 }
 
 TEST_F(FlutterEngineTest, HandleLifecycleStates) API_AVAILABLE(macos(10.9)) {
@@ -1435,6 +1491,81 @@ TEST_F(FlutterEngineTest, ReportsHourFormat) {
   [mockHourFormat stopMocking];
   [engineMock stopMocking];
   [channelMock stopMocking];
+}
+
+TEST_F(FlutterEngineTest, PluginRegistrarViewForIdentifierSingleView) {
+  NSString* fixtures = @(flutter::testing::GetFixturesPath());
+  FlutterDartProject* project = [[FlutterDartProject alloc]
+      initWithAssetsPath:fixtures
+             ICUDataPath:[fixtures stringByAppendingString:@"/icudtl.dat"]];
+  FlutterEngine* engine = [[FlutterEngine alloc] initWithName:@"test"
+                                                      project:project
+                                       allowHeadlessExecution:YES];
+  id<FlutterPluginRegistrar> registrar = [engine registrarForPlugin:@"MyPlugin"];
+
+  // Headless engine has no views.
+  EXPECT_EQ([registrar viewForIdentifier:flutter::kFlutterImplicitViewId], nil);
+  EXPECT_EQ([registrar viewForIdentifier:123], nil);
+
+  FlutterViewController* viewController = [[FlutterViewController alloc] initWithEngine:engine
+                                                                                nibName:nil
+                                                                                 bundle:nil];
+  EXPECT_EQ(viewController.viewIdentifier, flutter::kFlutterImplicitViewId);
+  NSView* view = [registrar viewForIdentifier:viewController.viewIdentifier];
+  EXPECT_NE(view, nil);
+  EXPECT_EQ(view, viewController.flutterView);
+  EXPECT_EQ([registrar viewForIdentifier:123], nil);
+
+  engine.viewController = nil;
+  EXPECT_EQ([registrar viewForIdentifier:flutter::kFlutterImplicitViewId], nil);
+
+  [engine shutDownEngine];
+}
+
+TEST_F(FlutterEngineTest, PluginRegistrarViewForIdentifierMultiView) {
+  NSString* fixtures = @(flutter::testing::GetFixturesPath());
+  FlutterDartProject* project = [[FlutterDartProject alloc]
+      initWithAssetsPath:fixtures
+             ICUDataPath:[fixtures stringByAppendingString:@"/icudtl.dat"]];
+  FlutterEngine* engine = [[FlutterEngine alloc] initWithName:@"test"
+                                                      project:project
+                                       allowHeadlessExecution:YES];
+  [engine enableMultiView];
+  EXPECT_TRUE([engine runWithEntrypoint:@"main"]);
+  id<FlutterPluginRegistrar> registrar = [engine registrarForPlugin:@"MyPlugin"];
+
+  EXPECT_EQ([registrar viewForIdentifier:flutter::kFlutterImplicitViewId], nil);
+
+  @autoreleasepool {
+    FlutterViewController* viewController1 = [[FlutterViewController alloc] initWithEngine:engine
+                                                                                   nibName:nil
+                                                                                    bundle:nil];
+    FlutterViewIdentifier viewId1 = viewController1.viewIdentifier;
+    FlutterViewIdentifier viewId2 = 0;
+
+    @autoreleasepool {
+      FlutterViewController* viewController2 = [[FlutterViewController alloc] initWithEngine:engine
+                                                                                     nibName:nil
+                                                                                      bundle:nil];
+      viewId2 = viewController2.viewIdentifier;
+      EXPECT_NE(viewId1, viewId2);
+
+      NSView* view1 = [registrar viewForIdentifier:viewId1];
+      NSView* view2 = [registrar viewForIdentifier:viewId2];
+      EXPECT_NE(view1, nil);
+      EXPECT_NE(view2, nil);
+      EXPECT_NE(view1, view2);
+      EXPECT_EQ(view1, viewController1.flutterView);
+      EXPECT_EQ(view2, viewController2.flutterView);
+      EXPECT_EQ([registrar viewForIdentifier:999], nil);
+    }
+
+    // After viewController2 is deallocated, its view should no longer be found.
+    EXPECT_EQ([registrar viewForIdentifier:viewId2], nil);
+    EXPECT_EQ([registrar viewForIdentifier:viewId1], viewController1.flutterView);
+  }
+
+  [engine shutDownEngine];
 }
 
 }  // namespace flutter::testing

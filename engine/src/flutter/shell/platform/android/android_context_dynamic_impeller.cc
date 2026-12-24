@@ -80,7 +80,13 @@ static std::shared_ptr<AndroidContextVKImpeller>
 GetActualRenderingAPIForImpeller(
     int api_level,
     const AndroidContext::ContextSettings& settings) {
-  constexpr int kMinimumAndroidApiLevelForMediaTekVulkan = 32;
+  // Compared against the vendor partition's API level. Devices rarely rebuild
+  // their vendor partition, so MediaTek devices that launched on API 31 keep
+  // reporting it after OS updates. Many of those work with Vulkan, see
+  // https://github.com/flutter/flutter/issues/193148. SoCs with known Vulkan
+  // defects at this level are blocked by GPU in
+  // |impeller::DriverInfoVK::IsKnownBadDriver|.
+  constexpr int kMinimumAndroidApiLevelForMediaTekVulkan = 31;
 
   // have requisite features to support platform views.
   //
@@ -110,8 +116,9 @@ GetActualRenderingAPIForImpeller(
 
   if (vendor_api_level < kMinimumAndroidApiLevelForMediaTekVulkan &&
       __system_property_find("ro.vendor.mediatek.platform") != nullptr) {
-    // Probably MediaTek. Avoid Vulkan if older than 32 to work around
-    // crashes when importing AHB.
+    // Probably MediaTek. Avoid Vulkan if older than
+    // kMinimumAndroidApiLevelForMediaTekVulkan to work around crashes when
+    // importing AHB.
     __system_property_get("ro.vendor.mediatek.platform", property);
     FML_LOG(INFO) << "MediaTek vendor API level " << vendor_api_level
                   << " is below " << kMinimumAndroidApiLevelForMediaTekVulkan
@@ -139,6 +146,7 @@ GetActualRenderingAPIForImpeller(
 #endif  // FLUTTER_RUNTIME_MODE == FLUTTER_RUNTIME_MODE_DEBUG
           .enable_gpu_tracing = settings.enable_gpu_tracing,
           .enable_surface_control = settings.enable_surface_control,
+          .impeller_flags = settings.impeller_flags,
       });
   if (!vulkan_backend->IsValid()) {
     FML_LOG(INFO)
@@ -208,7 +216,8 @@ void AndroidContextDynamicImpeller::SetupImpellerContext() {
   if (!vk_context_) {
     gl_context_ = std::make_shared<AndroidContextGLImpeller>(
         std::make_unique<impeller::egl::Display>(),
-        settings_.enable_gpu_tracing, io_task_runner_);
+        settings_.enable_gpu_tracing, settings_.impeller_flags,
+        io_task_runner_);
   }
   // The id is only meaningful while setup is in flight. Cleared before the
   // signal so a waiter can never observe a completed setup alongside a stale

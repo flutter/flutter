@@ -22,7 +22,7 @@ import 'object.dart';
 /// are given relative to another rectangle's edges, known as the container.
 /// Since the dimensions of the rectangle are relative to those of the
 /// container, this class has no width and height members. To determine the
-/// width or height of the rectangle, convert it to a [Rect] using [toRect()]
+/// width or height of the rectangle, convert it to a [Rect] using [toRect]
 /// (passing the container's own Rect), and then examine that object.
 @immutable
 class RelativeRect {
@@ -170,7 +170,7 @@ class RelativeRect {
     }
     if (b == null) {
       final double k = 1.0 - t;
-      return RelativeRect.fromLTRB(b!.left * k, b.top * k, b.right * k, b.bottom * k);
+      return RelativeRect.fromLTRB(a.left * k, a.top * k, a.right * k, a.bottom * k);
     }
     return RelativeRect.fromLTRB(
       lerpDouble(a.left, b.left, t)!,

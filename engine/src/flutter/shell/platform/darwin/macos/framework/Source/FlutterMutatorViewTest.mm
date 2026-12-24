@@ -8,7 +8,10 @@
 
 #include "third_party/googletest/googletest/include/gtest/gtest.h"
 
+#import "flutter/shell/platform/darwin/common/framework/Headers/FlutterMacros.h"
 #import "flutter/shell/platform/darwin/macos/framework/Source/NSView+ClipsToBounds.h"
+
+FLUTTER_ASSERT_ARC
 
 @interface FlutterMutatorView (Private)
 

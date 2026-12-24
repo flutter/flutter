@@ -10,6 +10,7 @@
 #include <memory>
 
 #include "impeller/core/formats.h"
+#include "impeller/core/shader_types.h"
 
 namespace impeller {
 
@@ -167,11 +168,24 @@ class Capabilities {
   virtual bool SupportsTextureCompression(
       CompressedTextureFamily family) const = 0;
 
+  /// @brief Whether the sample-only 16-bit float color formats (`kR16Float`
+  ///        and `kR16G16Float`) can be uploaded, sampled and linearly
+  ///        filtered. They are unavailable on OpenGL ES 2.0, so callers must
+  ///        check this before allocating. `kR16G16B16A16Float` is not covered;
+  ///        it is supported everywhere and usable as a render target.
+  virtual bool SupportsFloat16Formats() const = 0;
+
   /// @brief Whether a non-zero mip level of a texture can be attached as a
   ///        render target. Rendering into a cube map face or array layer is
   ///        always supported. Metal and Vulkan support this; the GLES backend
   ///        does not yet, so it returns false there.
   virtual bool SupportsFramebufferRenderMipmap() const = 0;
+
+  /// @brief Whether the given vertex attribute format can be read by a
+  ///        pipeline on this device. Only the GLES backend constrains the set,
+  ///        since it targets an OpenGL ES 2.0 floor; callers that use anything
+  ///        beyond 32-bit floats must check this before building a pipeline.
+  virtual bool SupportsVertexFormat(VertexAttributeFormat format) const = 0;
 
   /// @brief The maximum anisotropy clamp supported by device samplers.
   ///
@@ -194,6 +208,11 @@ class Capabilities {
   /// @brief Whether the host buffer should use separate device buffers
   /// for indexes from other data.
   virtual bool NeedsPartitionedHostBuffer() const = 0;
+
+  /// @brief Whether gradients should be drawn from a gradient texture instead
+  ///        of with the uniform gradient shaders, whose color stop arrays
+  ///        some drivers read out of bounds.
+  virtual bool NeedsTextureGradients() const = 0;
 
  protected:
   Capabilities();
@@ -239,6 +258,8 @@ class CapabilitiesBuilder {
       CompressedTextureFamily family,
       bool value);
 
+  CapabilitiesBuilder& SetSupportsFloat16Formats(bool value);
+
   CapabilitiesBuilder& SetDefaultGlyphAtlasFormat(PixelFormat value);
 
   CapabilitiesBuilder& SetSupportsTriangleFan(bool value);
@@ -250,6 +271,8 @@ class CapabilitiesBuilder {
   CapabilitiesBuilder& SetMinimumUniformAlignment(size_t value);
 
   CapabilitiesBuilder& SetNeedsPartitionedHostBuffer(bool value);
+
+  CapabilitiesBuilder& SetNeedsTextureGradients(bool value);
 
   CapabilitiesBuilder& SetComputeLimits(const ComputeLimits& value);
 
@@ -268,10 +291,12 @@ class CapabilitiesBuilder {
   bool supports_triangle_fan_ = false;
   bool supports_extended_range_formats_ = false;
   bool needs_partitioned_host_buffer_ = false;
+  bool needs_texture_gradients_ = false;
   bool supports_texture_compression_bc_ = false;
   bool supports_texture_compression_etc2_ = false;
   bool supports_texture_compression_astc_ = false;
   bool supports_texture_compression_astc_hdr_ = false;
+  bool supports_float16_formats_ = false;
   std::optional<PixelFormat> default_color_format_ = std::nullopt;
   std::optional<PixelFormat> default_stencil_format_ = std::nullopt;
   std::optional<PixelFormat> default_depth_stencil_format_ = std::nullopt;

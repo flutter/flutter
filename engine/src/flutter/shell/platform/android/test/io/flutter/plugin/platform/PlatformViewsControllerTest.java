@@ -193,6 +193,43 @@ public class PlatformViewsControllerTest {
   }
 
   @Test
+  @Config(
+      shadows = {ShadowFlutterJNI.class, ShadowPlatformTaskQueue.class},
+      sdk = 29)
+  public void itUsesPlatformViewSurfaceProducerOfFlutterRenderer() {
+    PlatformViewsController platformViewsController = new PlatformViewsController();
+    FlutterJNI jni = new FlutterJNI();
+    platformViewsController.setFlutterJNI(jni);
+    attach(jni, platformViewsController);
+    FlutterRenderer renderer = spy(new FlutterRenderer(jni));
+    doReturn(mock(TextureRegistry.SurfaceProducer.class))
+        .when(renderer)
+        .createPlatformViewSurfaceProducer(any());
+    platformViewsController.textureRegistry = renderer;
+
+    PlatformViewRegistry registry = platformViewsController.getRegistry();
+    registry.registerViewFactory(
+        CountingPlatformView.VIEW_TYPE_ID,
+        new PlatformViewFactory(StandardMessageCodec.INSTANCE) {
+          @Override
+          public PlatformView create(Context context, int viewId, Object args) {
+            return new CountingPlatformView(context);
+          }
+        });
+
+    final PlatformViewCreationRequest request =
+        new PlatformViewCreationRequest(
+            0, CountingPlatformView.VIEW_TYPE_ID, 0, 0, 128, 128, View.LAYOUT_DIRECTION_LTR, null);
+    PlatformView pView = platformViewsController.createPlatformView(request, true);
+    platformViewsController.configureForTextureLayerComposition(pView, request);
+
+    // Platform views must not get the HardwareBuffer defect fallback meant for plugins.
+    verify(renderer, times(1))
+        .createPlatformViewSurfaceProducer(TextureRegistry.SurfaceLifecycle.resetInBackground);
+    verify(renderer, never()).createSurfaceProducer(any());
+  }
+
+  @Test
   @Config(shadows = {ShadowFlutterJNI.class, ShadowPlatformTaskQueue.class})
   public void itNotifiesPlatformViewsOfEngineAttachmentAndDetachment() {
     PlatformViewsController platformViewsController = new PlatformViewsController();
@@ -1875,6 +1912,56 @@ public class PlatformViewsControllerTest {
     assertTrue(flutterView.getChildAt(1) instanceof FlutterMutatorView);
 
     // Simulate dispose call from the framework.
+    disposePlatformView(jni, platformViewsController, platformViewId);
+  }
+
+  @Test
+  @Config(shadows = {ShadowFlutterJNI.class, ShadowPlatformTaskQueue.class})
+  public void onDisplayPlatformView_doesNotApplyOpacity() {
+    final PlatformViewsController platformViewsController = new PlatformViewsController();
+    final int platformViewId = 0;
+
+    final PlatformViewFactory viewFactory = mock(PlatformViewFactory.class);
+    final PlatformView platformView = mock(PlatformView.class);
+    final View androidView = mock(View.class);
+    when(platformView.getView()).thenReturn(androidView);
+    when(viewFactory.create(any(), eq(platformViewId), any())).thenReturn(platformView);
+    platformViewsController.getRegistry().registerViewFactory("testType", viewFactory);
+
+    final FlutterJNI jni = new FlutterJNI();
+    jni.attachToNative();
+    platformViewsController.setFlutterJNI(jni);
+    attach(jni, platformViewsController);
+
+    createPlatformView(jni, platformViewsController, platformViewId, "testType", /* hybrid=*/ true);
+
+    // Non-opaque alpha value; Classic Hybrid Composition must leave parent alpha at 1.0f so
+    // SurfaceView hole-punching is not promoted into an offscreen layer.
+    final float translucentOpacity = 0.3f;
+    // Arbitrary non-zero layout size for displaying the platform view.
+    final int viewSize = 10;
+    final FlutterMutatorsStack mutatorsStack = new FlutterMutatorsStack();
+    mutatorsStack.pushOpacity(translucentOpacity);
+
+    platformViewsController.onBeginFrame();
+    platformViewsController.onDisplayPlatformView(
+        platformViewId,
+        /* x=*/ 0,
+        /* y=*/ 0,
+        /* width=*/ viewSize,
+        /* height=*/ viewSize,
+        /* viewWidth=*/ viewSize,
+        /* viewHeight=*/ viewSize,
+        mutatorsStack);
+
+    final FlutterMutatorView parentView =
+        platformViewsController.getPlatformViewParent(platformViewId);
+    assertNotNull(parentView);
+    assertEquals(View.VISIBLE, parentView.getVisibility());
+    // Exact float match against default opaque alpha (1.0f).
+    assertEquals(1.0f, parentView.getAlpha(), 0.0f);
+    assertEquals(View.LAYER_TYPE_NONE, parentView.getLayerType());
+
     disposePlatformView(jni, platformViewsController, platformViewId);
   }
 

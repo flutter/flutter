@@ -15,6 +15,8 @@ import 'base/logger.dart';
 import 'base/utils.dart';
 import 'resident_runner.dart';
 
+export 'resident_runner.dart' show DevtoolsLauncherProvider;
+
 /// An implementation of the devtools launcher that uses `dart devtools` to
 /// start a DevTools server instance.
 class DevtoolsServerLauncher extends DevtoolsLauncher {

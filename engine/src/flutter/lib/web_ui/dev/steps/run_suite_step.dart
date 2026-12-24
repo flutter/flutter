@@ -237,7 +237,14 @@ class RunSuiteStep implements PipelineStep {
       'CanvasKitVariant': ?variant?.name,
       if (isWebParagraph) 'WebParagraph': 'true',
     };
-    final skiaClient = SkiaGoldClient(workDirectory, dimensions: dimensions);
+    final skiaClient = SkiaGoldClient(
+      workDirectory,
+      dimensions: dimensions,
+      // Each screenshot test has a 30-second timeout, and the first test also
+      // runs `imgtest init` before `imgtest add`. A 5s x 3 budget keeps a
+      // stalled goldctl call well under the test timeout.
+      goldctlTimeoutPolicy: (timeout: const Duration(seconds: 5), maxAttempts: 3),
+    );
 
     final (bool success, String? reason) = await _checkSkiaClient(skiaClient);
     if (success) {

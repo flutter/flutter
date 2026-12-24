@@ -13,6 +13,7 @@ import 'package:ui/ui.dart' as ui;
 
 import '../common/fake_asset_manager.dart';
 import '../common/test_initialization.dart';
+import 'utils.dart';
 
 void main() {
   internalBootstrapBrowserTest(() => testMain);
@@ -214,12 +215,15 @@ Future<void> testMain() async {
     ]);
   });
 
+  const expectedFallbackRobotoUrl =
+      'assets/fallback_fonts/roboto/v51/KFOmCnqEu92Fr1Me4GZLCzYlKw.woff2';
+
   test('Loading asset fonts downloads fallback Roboto when absent from manifest', () async {
     final ByteBuffer robotoBytes = await httpFetchByteBuffer(robotoTestFontUrl);
     final requestedUrls = <String>[];
     mockHttpFetchResponseFactory = (String url) async {
       requestedUrls.add(url);
-      if (url.endsWith('roboto/v32/KFOmCnqEu92Fr1Me4GZLCzYlKw.woff2')) {
+      if (url == expectedFallbackRobotoUrl) {
         return MockHttpFetchResponse(
           url: url,
           status: 200,
@@ -240,16 +244,73 @@ Future<void> testMain() async {
 
     expect(warnings, isEmpty);
     expect(result.fontFailures, isEmpty);
-    expect(
-      requestedUrls,
-      contains('assets/fallback_fonts/roboto/v32/KFOmCnqEu92Fr1Me4GZLCzYlKw.woff2'),
-    );
+    expect(requestedUrls, contains(expectedFallbackRobotoUrl));
     expect(
       collection.debugRegisteredFonts
           .sublist(registeredBefore)
           .map((RegisteredFont font) => font.family),
       <String>[ahemFontFamily, robotoFontFamily],
     );
+  });
+
+  test('Default Roboto loaded via fallback URL renders distinct font weights', () async {
+    final collection = renderer.fontCollection as EngineFontCollection;
+    addTearDown(() async {
+      mockHttpFetchResponseFactory = null;
+      collection.clear();
+      await collection.loadAssetFonts(await fetchFontManifest(fakeAssetManager));
+    });
+
+    final ByteBuffer robotoBytes = await httpFetchByteBuffer(robotoTestFontUrl);
+    mockHttpFetchResponseFactory = (String url) async {
+      if (url == expectedFallbackRobotoUrl) {
+        return MockHttpFetchResponse(
+          url: url,
+          status: 200,
+          payload: MockHttpFetchPayload(byteBuffer: robotoBytes),
+        );
+      }
+      return null;
+    };
+
+    collection.clear();
+    final AssetFontsResult fallbackResult = await collection.loadAssetFonts(
+      FontManifest(<FontFamily>[]),
+    );
+    expect(warnings, isEmpty);
+    expect(fallbackResult.fontFailures, isEmpty);
+    expect(fallbackResult.loadedFonts, <String>[expectedFallbackRobotoUrl]);
+
+    Future<ui.Image> drawWeightedText(ui.FontWeight fontWeight) async {
+      final builder = ui.ParagraphBuilder(
+        ui.ParagraphStyle(fontFamily: robotoFontFamily, fontSize: 28, fontWeight: fontWeight),
+      );
+      builder.pushStyle(ui.TextStyle(color: const ui.Color(0xFF000000)));
+      builder.addText('Hello 123');
+      builder.pop();
+      return (await renderParagraph(builder.build())).image;
+    }
+
+    const weights = <ui.FontWeight>[
+      ui.FontWeight.w300,
+      ui.FontWeight.w400,
+      ui.FontWeight.w500,
+      ui.FontWeight.w700,
+    ];
+    final images = <ui.Image>[
+      for (final ui.FontWeight weight in weights) await drawWeightedText(weight),
+    ];
+    for (var i = 0; i < weights.length; i++) {
+      for (int j = i + 1; j < weights.length; j++) {
+        expect(
+          await matchImage(images[i], images[j]),
+          isFalse,
+          reason:
+              'Expected ${weights[i]} and ${weights[j]} to render distinctly '
+              'when loaded via fallback URL',
+        );
+      }
+    }
   });
 
   test(
@@ -340,4 +401,135 @@ Future<void> testMain() async {
     expect(fontAsset.descriptors['style'], 'italic');
     expect(fontAsset.descriptors['weight'], '400');
   });
+
+  test(
+    'loadFontFromBytes disposes typeface once when familyName or registerTypeface throws',
+    () async {
+      final cases =
+          <({String label, String? fontFamily, bool throwOnFamilyName, bool throwOnRegister})>[
+            (
+              label: 'null fontFamily, familyName throws',
+              fontFamily: null,
+              throwOnFamilyName: true,
+              throwOnRegister: false,
+            ),
+            (
+              label: 'explicit fontFamily, familyName throws',
+              fontFamily: 'CustomFamily',
+              throwOnFamilyName: true,
+              throwOnRegister: false,
+            ),
+            (
+              label: 'null fontFamily, registerTypeface throws',
+              fontFamily: null,
+              throwOnFamilyName: false,
+              throwOnRegister: true,
+            ),
+            (
+              label: 'explicit fontFamily, registerTypeface throws',
+              fontFamily: 'CustomFamily',
+              throwOnFamilyName: false,
+              throwOnRegister: true,
+            ),
+          ];
+
+      for (final (
+            :String label,
+            :String? fontFamily,
+            :bool throwOnFamilyName,
+            :bool throwOnRegister,
+          )
+          in cases) {
+        final typeface = _FakeBackendTypeface(throwOnFamilyName: throwOnFamilyName);
+        final collection = EngineFontCollection(
+          _FakeBackendFontCollection(typeface, throwOnRegister: throwOnRegister),
+        );
+        await expectLater(
+          collection.loadFontFromBytes(Uint8List(4), fontFamily: fontFamily),
+          throwsStateError,
+          reason: label,
+        );
+        expect(typeface.disposeCount, 1, reason: '$label: typeface must be disposed once');
+        expect(
+          collection.debugRegisteredFonts,
+          isEmpty,
+          reason: '$label: failed font must not be recorded in debugRegisteredFonts',
+        );
+      }
+    },
+  );
+
+  test(
+    'loadAssetFonts disposes typeface once when familyName or registerTypeface throws',
+    () async {
+      const assetPath = 'fonts/fake_font.ttf';
+      testScope.setAsset(assetPath, ByteData(4));
+      final manifest = FontManifest(<FontFamily>[
+        FontFamily(robotoFontFamily, <FontAsset>[FontAsset(assetPath, <String, String>{})]),
+      ]);
+
+      final cases = <({String label, bool throwOnFamilyName, bool throwOnRegister})>[
+        (label: 'familyName throws', throwOnFamilyName: true, throwOnRegister: false),
+        (label: 'registerTypeface throws', throwOnFamilyName: false, throwOnRegister: true),
+      ];
+
+      for (final (:String label, :bool throwOnFamilyName, :bool throwOnRegister) in cases) {
+        final typeface = _FakeBackendTypeface(throwOnFamilyName: throwOnFamilyName);
+        final collection = EngineFontCollection(
+          _FakeBackendFontCollection(typeface, throwOnRegister: throwOnRegister),
+        );
+        await expectLater(collection.loadAssetFonts(manifest), throwsStateError, reason: label);
+        expect(typeface.disposeCount, 1, reason: '$label: typeface must be disposed once');
+        expect(
+          collection.debugRegisteredFonts,
+          isEmpty,
+          reason: '$label: failed font must not be recorded in debugRegisteredFonts',
+        );
+      }
+    },
+  );
+}
+
+class _FakeBackendTypeface implements BackendTypeface {
+  _FakeBackendTypeface({this.throwOnFamilyName = false});
+
+  final bool throwOnFamilyName;
+  int disposeCount = 0;
+
+  @override
+  String get familyName {
+    if (throwOnFamilyName) {
+      throw StateError('familyName failed');
+    }
+    return 'FakeFamily';
+  }
+
+  @override
+  void dispose() {
+    disposeCount++;
+  }
+}
+
+class _FakeBackendFontCollection implements BackendFontCollection {
+  _FakeBackendFontCollection(this._typeface, {this.throwOnRegister = false});
+
+  final BackendTypeface _typeface;
+  final bool throwOnRegister;
+
+  @override
+  Future<BackendTypeface?> createTypeface(Uint8List bytes) =>
+      Future<BackendTypeface?>.value(_typeface);
+
+  @override
+  void registerTypeface(BackendTypeface typeface, String family) {
+    if (throwOnRegister) {
+      throw StateError('registerTypeface failed');
+    }
+  }
+
+  @override
+  void setFallbackFontFamilies(List<String> families) {}
+
+  @override
+  void clear() {}
 }

@@ -5,8 +5,8 @@
 import 'dart:async';
 import 'dart:convert' show JsonEncoder, LineSplitter, json, utf8;
 import 'dart:io' as io;
-import 'dart:math' as math;
 
+import 'package:meta/meta.dart';
 import 'package:path/path.dart' as path;
 import 'package:webkit_inspection_protocol/webkit_inspection_protocol.dart';
 
@@ -20,12 +20,6 @@ const kGcmDisabledFlags = <String>[
   '--gcm-mcs-endpoint=127.0.0.1:0',
 ];
 
-/// The number of samples used to extract metrics, such as noise, means,
-/// max/min values.
-///
-/// Keep this constant in sync with the same constant defined in `dev/benchmarks/macrobenchmarks/lib/src/web/recorder.dart`.
-const int _kMeasuredSampleCount = 10;
-
 /// Options passed to Chrome when launching it.
 class ChromeOptions {
   ChromeOptions({
@@ -36,6 +30,7 @@ class ChromeOptions {
     this.headless,
     this.debugPort,
     this.enableWasmGC = false,
+    this.enableExtendedTextMetrics = false,
     this.silent = false,
   });
 
@@ -68,6 +63,9 @@ class ChromeOptions {
 
   /// Whether to enable experimental WasmGC flags
   final bool enableWasmGC;
+
+  /// Whether to enable Blink's experimental `ExtendedTextMetrics` feature.
+  final bool enableExtendedTextMetrics;
 
   /// Disables Chrome stdio outputs.
   final bool silent;
@@ -108,11 +106,37 @@ class Chrome {
       print('Launching Chrome...');
     }
 
+    final withDebugging = options.debugPort != null;
+    final List<String> args = buildChromeArgs(options);
+
+    final (:io.Process process, :int? remoteDebuggingPort) = await _spawnChromiumProcess(
+      _findSystemChromeExecutable(),
+      args,
+      silent: options.silent,
+      workingDirectory: workingDirectory,
+    );
+
+    WipConnection? debugConnection;
+    if (withDebugging) {
+      final int? port = options.debugPort == 0 ? remoteDebuggingPort : options.debugPort;
+      if (port == null || port == 0) {
+        process.kill();
+        throw StateError('Failed to determine Chrome remote debugging port.');
+      }
+      debugConnection = await _connectToChromeDebugPort(port, options.url);
+    }
+
+    return Chrome._(process, onError, debugConnection);
+  }
+
+  /// Builds the Chrome command-line flags for [options].
+  @visibleForTesting
+  static List<String> buildChromeArgs(ChromeOptions options) {
     final String jsFlags = options.enableWasmGC
         ? <String>['--experimental-wasm-gc', '--experimental-wasm-type-reflection'].join(' ')
         : '';
     final withDebugging = options.debugPort != null;
-    final args = <String>[
+    return <String>[
       if (options.userDataDirectory != null) '--user-data-dir=${options.userDataDirectory}',
       ?options.url,
       if (io.Platform.environment['CHROME_NO_SANDBOX'] == 'true') '--no-sandbox',
@@ -127,6 +151,7 @@ class Chrome {
       ],
       if (withDebugging) '--remote-debugging-port=${options.debugPort}',
       '--window-size=${options.windowWidth},${options.windowHeight}',
+      if (options.enableExtendedTextMetrics) '--enable-blink-features=ExtendedTextMetrics',
       '--disable-extensions',
       '--disable-popup-blocking',
       '--disable-background-timer-throttling',
@@ -147,25 +172,6 @@ class Chrome {
       if (io.Platform.isMacOS) '--use-mock-keychain',
       if (jsFlags.isNotEmpty) '--js-flags=$jsFlags',
     ];
-
-    final (:io.Process process, :int? remoteDebuggingPort) = await _spawnChromiumProcess(
-      _findSystemChromeExecutable(),
-      args,
-      silent: options.silent,
-      workingDirectory: workingDirectory,
-    );
-
-    WipConnection? debugConnection;
-    if (withDebugging) {
-      final int? port = options.debugPort == 0 ? remoteDebuggingPort : options.debugPort;
-      if (port == null || port == 0) {
-        process.kill();
-        throw StateError('Failed to determine Chrome remote debugging port.');
-      }
-      debugConnection = await _connectToChromeDebugPort(port, options.url);
-    }
-
-    return Chrome._(process, onError, debugConnection);
   }
 
   /// Connects to an existing Chrome process with the given [options].
@@ -511,22 +517,21 @@ class BlinkFrame {
   BlinkTraceEvent? endMeasuredFrame;
 }
 
-/// Takes a list of events that have non-null [BlinkTraceEvent.tdur] computes
-/// their average as a [Duration] value.
+/// Takes a non-empty list of [BlinkTraceEvent]s with a non-null
+/// [BlinkTraceEvent.tdur] or [BlinkTraceEvent.dur] and computes their average
+/// as a [Duration].
 Duration _computeAverageDuration(List<BlinkTraceEvent> events) {
-  // Compute the sum of "tdur" fields of the last _kMeasuredSampleCount events.
-  final double sum = events.skip(math.max(events.length - _kMeasuredSampleCount, 0)).fold(0.0, (
-    double previousValue,
-    BlinkTraceEvent event,
-  ) {
+  if (events.isEmpty) {
+    throw const FormatException('Cannot compute average duration of an empty event list.');
+  }
+  final int sum = events.fold(0, (int previousValue, BlinkTraceEvent event) {
     final int? duration = event.tdur ?? event.dur;
     if (duration == null) {
       throw FormatException('Trace event lacks "tdur" and "dur" fields: $event');
     }
     return previousValue + duration;
   });
-  final int sampleCount = math.min(events.length, _kMeasuredSampleCount);
-  return Duration(microseconds: sum ~/ sampleCount);
+  return Duration(microseconds: sum ~/ events.length);
 }
 
 /// An event collected by the Blink tracer (in Chrome accessible using chrome://tracing).

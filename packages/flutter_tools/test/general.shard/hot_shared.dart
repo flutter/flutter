@@ -3,7 +3,6 @@
 // found in the LICENSE file.
 
 import 'package:flutter_tools/src/application_package.dart';
-import 'package:flutter_tools/src/artifacts.dart';
 import 'package:flutter_tools/src/asset.dart';
 import 'package:flutter_tools/src/base/dds.dart';
 import 'package:flutter_tools/src/build_info.dart';
@@ -18,7 +17,7 @@ import 'package:package_config/package_config.dart';
 import 'package:test/fake.dart';
 import 'package:vm_service/vm_service.dart' as vm_service;
 
-import '../src/fakes.dart';
+import 'resident_runner_helpers.dart' show TestFlutterDeviceContext;
 
 class FakeDevFs extends Fake implements DevFS {
   @override
@@ -83,6 +82,9 @@ class FakeDevice extends Fake implements Device {
   }
 
   @override
+  Uri? get devToolsUri => null;
+
+  @override
   Future<void> dispose() async {
     disposed = true;
   }
@@ -90,6 +92,12 @@ class FakeDevice extends Fake implements Device {
 
 class FakeDartDevelopmentService extends Fake implements DartDevelopmentService {
   bool wasShutdown = false;
+
+  @override
+  Uri? get dtdUri => null;
+
+  @override
+  Uri? get devToolsUri => null;
 
   @override
   Future<void> shutdown() async {
@@ -139,6 +147,52 @@ class FakeFlutterDevice extends Fake implements FlutterDevice {
   Future<void> handleHotRestart() async {}
 
   @override
+  bool get defersServiceProtocolConnection => false;
+
+  @override
+  bool get alwaysReloadSources => false;
+
+  @override
+  String get hotRestartTimingVariableName => 'restart';
+
+  @override
+  bool get supportsDebugRuntime => true;
+
+  @override
+  bool get supportsProfileServiceProtocol => true;
+
+  @override
+  bool get usesSharedDartPluginRegistry => true;
+
+  @override
+  bool get supportsShaderReload => true;
+
+  @override
+  bool get supportsIsolatePauseEventLookup => true;
+
+  bool canRestart = true;
+
+  @override
+  bool supportsRestart({required bool hotMode}) => hotMode && canRestart;
+
+  @override
+  Future<bool?> performRestart({required ResidentRunner runner}) async => null;
+
+  @override
+  Future<void> confirmAssetDirectory(List<FlutterView> views) async {}
+
+  @override
+  Future<void> destroyDevFS() async {
+    await devFS?.destroy();
+    devFS = null;
+  }
+
+  @override
+  Future<void> dispose() async {
+    await device.dispose();
+  }
+
+  @override
   TargetPlatform get targetPlatform => device._targetPlatform;
 }
 
@@ -150,7 +204,7 @@ class TestFlutterDevice extends FlutterDevice {
     Future<Uri>? vmServiceUri,
   }) : super(
          device,
-         toolContext: DelegatingToolContext(artifacts: Artifacts.test()),
+         context: TestFlutterDeviceContext(),
          targetPlatform: .unsupported,
          buildInfo: BuildInfo.debug,
          generator: generator,
