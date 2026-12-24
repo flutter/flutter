@@ -15,7 +15,9 @@ import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -45,6 +47,8 @@ import android.provider.Settings;
 import android.util.DisplayMetrics;
 import android.util.SparseArray;
 import android.view.DisplayCutout;
+import android.view.InputDevice;
+import android.view.MotionEvent;
 import android.view.RoundedCorner;
 import android.view.Surface;
 import android.view.View;
@@ -63,6 +67,7 @@ import io.flutter.embedding.engine.FlutterEngine;
 import io.flutter.embedding.engine.FlutterJNI;
 import io.flutter.embedding.engine.dart.DartExecutor;
 import io.flutter.embedding.engine.loader.FlutterLoader;
+import io.flutter.embedding.engine.mutatorsstack.FlutterMutatorView;
 import io.flutter.embedding.engine.renderer.FlutterRenderer;
 import io.flutter.embedding.engine.systemchannels.SettingsChannel;
 import io.flutter.embedding.engine.systemchannels.TextInputChannel;
@@ -70,14 +75,17 @@ import io.flutter.plugin.platform.PlatformViewsController;
 import io.flutter.plugin.platform.PlatformViewsController2;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.nio.ByteBuffer;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.MockitoAnnotations;
 import org.mockito.Spy;
@@ -183,6 +191,116 @@ public class FlutterViewTest {
 
     verify(platformViewsController, times(1)).detachFromView();
     verify(platformViewsController2, times(1)).detachFromView();
+  }
+
+  private MotionEvent obtainStylusEvent(int action) {
+    MotionEvent.PointerProperties properties = new MotionEvent.PointerProperties();
+    properties.id = 0;
+    properties.toolType = MotionEvent.TOOL_TYPE_STYLUS;
+    MotionEvent.PointerCoords coords = new MotionEvent.PointerCoords();
+    return MotionEvent.obtain(
+        0,
+        0,
+        action,
+        1,
+        new MotionEvent.PointerProperties[] {properties},
+        new MotionEvent.PointerCoords[] {coords},
+        0,
+        0,
+        1.0f,
+        1.0f,
+        0,
+        0,
+        InputDevice.SOURCE_STYLUS,
+        0);
+  }
+
+  @Test
+  public void detachFromFlutterEngine_sendsPendingHoverExit() {
+    FlutterView flutterView = new FlutterView(ctx);
+    FlutterEngine flutterEngine = spy(new FlutterEngine(ctx, mockFlutterLoader, mockFlutterJni));
+
+    flutterView.attachToFlutterEngine(flutterEngine);
+    flutterView.onGenericMotionEvent(obtainStylusEvent(MotionEvent.ACTION_HOVER_MOVE));
+    flutterView.onGenericMotionEvent(obtainStylusEvent(MotionEvent.ACTION_HOVER_EXIT));
+    verify(mockFlutterJni, times(1)).dispatchPointerDataPacket(any(), anyInt());
+
+    flutterView.detachFromFlutterEngine();
+    verify(mockFlutterJni, times(2)).dispatchPointerDataPacket(any(), anyInt());
+
+    // Nothing is sent after the view is detached.
+    shadowOf(Looper.getMainLooper())
+        .idleFor(AndroidTouchProcessor.HOVER_EXIT_DELAY_MILLIS, TimeUnit.MILLISECONDS);
+    verify(mockFlutterJni, times(2)).dispatchPointerDataPacket(any(), anyInt());
+  }
+
+  @Test
+  public void hoverExit_whenEngineIsDestroyedDuringDelay_isSentBefore() {
+    FlutterView flutterView = new FlutterView(ctx);
+    FlutterEngine flutterEngine = new FlutterEngine(ctx, mockFlutterLoader, mockFlutterJni);
+
+    flutterView.attachToFlutterEngine(flutterEngine);
+    flutterView.onGenericMotionEvent(obtainStylusEvent(MotionEvent.ACTION_HOVER_MOVE));
+    flutterView.onGenericMotionEvent(obtainStylusEvent(MotionEvent.ACTION_HOVER_EXIT));
+    flutterEngine.destroy();
+    shadowOf(Looper.getMainLooper())
+        .idleFor(AndroidTouchProcessor.HOVER_EXIT_DELAY_MILLIS, TimeUnit.MILLISECONDS);
+
+    InOrder inOrder = inOrder(mockFlutterJni);
+    inOrder.verify(mockFlutterJni, times(2)).dispatchPointerDataPacket(any(), anyInt());
+    inOrder.verify(mockFlutterJni).detachFromNativeAndReleaseResources();
+    inOrder.verify(mockFlutterJni, never()).dispatchPointerDataPacket(any(), anyInt());
+  }
+
+  @Test
+  public void detachFromFlutterEngine_whileEngineIsDestroyed_doesNotThrow() {
+    FlutterView flutterView = new FlutterView(ctx);
+    FlutterEngine flutterEngine = new FlutterEngine(ctx, mockFlutterLoader, mockFlutterJni);
+    flutterView.attachToFlutterEngine(flutterEngine);
+    // More than one listener, so that at least one is notified after the view is detached.
+    for (int i = 0; i < 3; i++) {
+      flutterEngine.addEngineLifecycleListener(
+          new FlutterEngine.EngineLifecycleListener() {
+            @Override
+            public void onPreEngineRestart() {}
+
+            @Override
+            public void onEngineWillDestroy() {
+              flutterView.detachFromFlutterEngine();
+            }
+          });
+    }
+
+    flutterEngine.destroy();
+    shadowOf(Looper.getMainLooper()).idle();
+    assertFalse(flutterView.isAttachedToFlutterEngine());
+  }
+
+  @Test
+  public void hoverExit_afterStylusTapOnPlatformView_removesPointer() {
+    FlutterView flutterView = new FlutterView(ctx);
+    FlutterEngine flutterEngine = spy(new FlutterEngine(ctx, mockFlutterLoader, mockFlutterJni));
+    flutterView.attachToFlutterEngine(flutterEngine);
+    FlutterMutatorView platformView =
+        new FlutterMutatorView(
+            ctx, 1.0f, new AndroidTouchProcessor(flutterEngine.getRenderer(), true));
+    flutterView.addView(platformView);
+    flutterView.layout(0, 0, 100, 100);
+    platformView.layout(0, 0, 100, 100);
+
+    // The stylus touches the platform view without hovering before.
+    flutterView.dispatchTouchEvent(obtainStylusEvent(MotionEvent.ACTION_DOWN));
+    flutterView.dispatchTouchEvent(obtainStylusEvent(MotionEvent.ACTION_UP));
+    verify(mockFlutterJni, times(2)).dispatchPointerDataPacket(any(), anyInt());
+
+    flutterView.onGenericMotionEvent(obtainStylusEvent(MotionEvent.ACTION_HOVER_EXIT));
+    shadowOf(Looper.getMainLooper())
+        .idleFor(AndroidTouchProcessor.HOVER_EXIT_DELAY_MILLIS, TimeUnit.MILLISECONDS);
+    ArgumentCaptor<ByteBuffer> packetCaptor = ArgumentCaptor.forClass(ByteBuffer.class);
+    verify(mockFlutterJni, times(3)).dispatchPointerDataPacket(packetCaptor.capture(), anyInt());
+    assertEquals(
+        AndroidTouchProcessor.PointerChange.REMOVE,
+        packetCaptor.getValue().getLong(2 * AndroidTouchProcessor.BYTES_PER_FIELD));
   }
 
   @Test
