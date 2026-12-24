@@ -1635,6 +1635,250 @@ void main() async {
     expect(color, const Color(0xFF0000FF));
   });
 
+  // Regression test for https://github.com/flutter/flutter/issues/199275.
+  _runImpellerTest('ImageFilter.shader does not see the padding of a blur', () async {
+    const screen = Size(200, 100);
+    const box = Rect.fromLTRB(40, 10, 160, 90);
+    final FragmentProgram fragCoord = await FragmentProgram.fromAsset(
+      'filter_shader_frag_coord.frag.iplr',
+    );
+    final FragmentProgram swap = await FragmentProgram.fromAsset('filter_shader.frag.iplr');
+
+    Picture red(Rect rect) {
+      final recorder = PictureRecorder();
+      Canvas(recorder).drawRect(rect, Paint()..color = const Color(0xFFFF0000));
+      return recorder.endRecording();
+    }
+
+    // Returns the coordinates that the shader sees in the middle of `box`.
+    Future<Offset> coordinatesInBox(void Function(SceneBuilder builder) build) async {
+      final builder = SceneBuilder();
+      build(builder);
+      final Scene scene = builder.build();
+      final Image image = await scene.toImage(screen.width.toInt(), screen.height.toInt());
+      final ByteData data = (await image.toByteData())!;
+      image.dispose();
+      scene.dispose();
+      final int offset = (box.center.dy.toInt() * image.width + box.center.dx.toInt()) * 4;
+      return Offset(data.getUint8(offset).toDouble(), data.getUint8(offset + 1).toDouble());
+    }
+
+    final blur = ImageFilter.blur(sigmaX: 10, sigmaY: 10, tileMode: TileMode.mirror);
+    const invert = ColorFilter.matrix(<double>[
+      ...<double>[-1, 0, 0, 0, 255],
+      ...<double>[0, -1, 0, 0, 255],
+      ...<double>[0, 0, -1, 0, 255],
+      ...<double>[0, 0, 0, 1, 0],
+    ]);
+    for (final (String name, ImageFilter input) in <(String, ImageFilter)>[
+      ('a blur', blur),
+      ('a color filter over a blur', ImageFilter.compose(outer: invert, inner: blur)),
+      (
+        'a shader over a blur',
+        ImageFilter.compose(outer: ImageFilter.shader(swap.fragmentShader()), inner: blur),
+      ),
+    ]) {
+      final filter = ImageFilter.compose(
+        outer: ImageFilter.shader(fragCoord.fragmentShader()),
+        inner: input,
+      );
+
+      // In a backdrop filter, they are relative to the corner of the screen.
+      final Offset inBackdrop = await coordinatesInBox((SceneBuilder builder) {
+        builder.addPicture(Offset.zero, red(Offset.zero & screen));
+        builder.pushClipRect(box);
+        builder.pushBackdropFilter(filter);
+        builder.pop();
+        builder.pop();
+      });
+      expect(inBackdrop.dx, closeTo(box.center.dx, 2), reason: name);
+      expect(inBackdrop.dy, closeTo(box.center.dy, 2), reason: name);
+
+      // Otherwise, they are relative to the corner of what is filtered. The opacity is applied to
+      // the result of the blur, before the shader.
+      for (final alpha in <int>[255, 254]) {
+        final Offset inLayer = await coordinatesInBox((SceneBuilder builder) {
+          builder.pushOpacity(alpha);
+          builder.pushImageFilter(filter);
+          builder.addPicture(Offset.zero, red(box));
+          builder.pop();
+          builder.pop();
+        });
+        expect(inLayer.dx, closeTo(box.width / 2, 2), reason: '$name, alpha $alpha');
+        expect(inLayer.dy, closeTo(box.height / 2, 2), reason: '$name, alpha $alpha');
+      }
+    }
+  });
+
+  _runImpellerTest(
+    'ImageFilter.shader over a filtered blur does not cut off a draw call',
+    () async {
+      final FragmentProgram swap = await FragmentProgram.fromAsset('filter_shader.frag.iplr');
+      final recorder = PictureRecorder();
+      Canvas(recorder)
+        ..translate(100, 50)
+        // Three quarters of it are before the origin.
+        ..drawRect(
+          const Rect.fromLTRB(-60, -30, 60, 30),
+          Paint()
+            ..color = const Color(0xFFFF0000)
+            ..imageFilter = ImageFilter.compose(
+              outer: ImageFilter.shader(swap.fragmentShader()),
+              inner: ImageFilter.compose(
+                outer: const ColorFilter.mode(Color(0xFF00FF00), BlendMode.srcIn),
+                inner: ImageFilter.blur(sigmaX: 5, sigmaY: 5),
+              ),
+            ),
+        );
+      final Image image = await recorder.endRecording().toImage(200, 100);
+      final ByteData data = (await image.toByteData())!;
+      image.dispose();
+      int greenAt(Offset position) =>
+          data.getUint8((position.dy.toInt() * 200 + position.dx.toInt()) * 4 + 1);
+      for (final position in const <Offset>[Offset(70, 35), Offset(130, 35), Offset(70, 65)]) {
+        expect(greenAt(position), greaterThan(200), reason: '$position');
+      }
+      // The soft edge of the blur, on each side of the rect.
+      for (final position in const <Offset>[
+        Offset(36, 50),
+        Offset(100, 16),
+        Offset(163, 50),
+        Offset(100, 83),
+      ]) {
+        expect(greenAt(position), inInclusiveRange(30, 90), reason: '$position');
+      }
+    },
+  );
+
+  _runImpellerTest('ImageFilter.shader over a filtered blur keeps what a matrix moves', () async {
+    final FragmentProgram swap = await FragmentProgram.fromAsset('filter_shader.frag.iplr');
+    final recorder = PictureRecorder();
+    Canvas(recorder)
+        .drawRect(const Rect.fromLTRB(80, 30, 120, 70), Paint()..color = const Color(0xFFFF0000));
+    final Picture square = recorder.endRecording();
+
+    // Whether the square covers each of `positions` after `filter` and the shader are applied.
+    Future<List<bool>> covers(ImageFilter filter, List<Offset> positions) async {
+      final builder = SceneBuilder()
+        ..pushImageFilter(
+          ImageFilter.compose(outer: ImageFilter.shader(swap.fragmentShader()), inner: filter),
+        )
+        ..addPicture(Offset.zero, square)
+        ..pop();
+      final Scene scene = builder.build();
+      final Image image = await scene.toImage(200, 100);
+      final ByteData data = (await image.toByteData())!;
+      image.dispose();
+      scene.dispose();
+      return <bool>[
+        for (final Offset position in positions)
+          data.getUint8((position.dy.toInt() * 200 + position.dx.toInt()) * 4 + 1) > 128,
+      ];
+    }
+
+    final blur = ImageFilter.blur(sigmaX: 2, sigmaY: 2);
+    const color = ColorFilter.mode(Color(0xFF00FF00), BlendMode.srcIn);
+
+    // This moves the square before the corner of the layer.
+    final move = ImageFilter.matrix(
+      Float64List.fromList(<double>[
+        ...<double>[1, 0, 0, 0],
+        ...<double>[0, 1, 0, 0],
+        ...<double>[0, 0, 1, 0],
+        ...<double>[-30, -20, 0, 1],
+      ]),
+    );
+    const corners = <Offset>[Offset(54, 14), Offset(86, 14), Offset(54, 46), Offset(86, 46)];
+    for (final filter in <ImageFilter>[
+      ImageFilter.compose(
+        outer: color,
+        inner: ImageFilter.compose(outer: move, inner: blur),
+      ),
+      ImageFilter.compose(
+        outer: move,
+        inner: ImageFilter.compose(outer: color, inner: blur),
+      ),
+      ImageFilter.compose(
+        outer: color,
+        inner: ImageFilter.compose(outer: blur, inner: move),
+      ),
+    ]) {
+      expect(await covers(filter, corners), everyElement(isTrue), reason: '$filter');
+    }
+
+    // This stands the square on its corner, around its center.
+    const diagonal = sqrt1_2;
+    final rotate = ImageFilter.matrix(
+      Float64List.fromList(<double>[
+        ...<double>[diagonal, diagonal, 0, 0],
+        ...<double>[-diagonal, diagonal, 0, 0],
+        ...<double>[0, 0, 1, 0],
+        ...<double>[100 - 50 * diagonal, 50 - 150 * diagonal, 0, 1],
+      ]),
+    );
+    const tips = <Offset>[Offset(100, 25), Offset(75, 50), Offset(125, 50), Offset(100, 75)];
+    const outside = <Offset>[Offset(82, 32), Offset(118, 32), Offset(82, 68), Offset(118, 68)];
+    for (final filter in <ImageFilter>[
+      ImageFilter.compose(
+        outer: color,
+        inner: ImageFilter.compose(outer: rotate, inner: blur),
+      ),
+      ImageFilter.compose(
+        outer: rotate,
+        inner: ImageFilter.compose(outer: color, inner: blur),
+      ),
+    ]) {
+      expect(await covers(filter, tips), everyElement(isTrue), reason: '$filter');
+      expect(await covers(filter, outside), everyElement(isFalse), reason: '$filter');
+    }
+  });
+
+  _runImpellerTest('ImageFilter.shader over a blur looks the same in a backdrop group', () async {
+    final FragmentProgram swap = await FragmentProgram.fromAsset('filter_shader.frag.iplr');
+    final filter = ImageFilter.compose(
+      outer: ImageFilter.shader(swap.fragmentShader()),
+      inner: ImageFilter.blur(sigmaX: 6, sigmaY: 6, tileMode: TileMode.mirror),
+    );
+    final recorder = PictureRecorder();
+    final canvas = Canvas(recorder)..drawColor(const Color(0xFFFFFFFF), BlendMode.src);
+    for (var i = 0; i < 10; i++) {
+      canvas.drawRect(
+        Rect.fromLTWH(i * 20, i * 7, 9, 30),
+        Paint()..color = Color.fromARGB(255, i * 25, 0, 200 - i * 20),
+      );
+    }
+    final Picture picture = recorder.endRecording();
+
+    Future<Uint8List> render({required int? backdropId}) async {
+      final builder = SceneBuilder()..addPicture(Offset.zero, picture);
+      for (final place in const <Rect>[
+        Rect.fromLTRB(20, 10, 70, 50),
+        Rect.fromLTRB(110, 40, 190, 90),
+      ]) {
+        builder
+          ..pushClipRect(place)
+          ..pushBackdropFilter(filter, backdropId: backdropId)
+          ..pop()
+          ..pop();
+      }
+      final Scene scene = builder.build();
+      final Image image = await scene.toImage(200, 100);
+      final ByteData data = (await image.toByteData())!;
+      image.dispose();
+      scene.dispose();
+      return data.buffer.asUint8List();
+    }
+
+    final Uint8List separate = await render(backdropId: null);
+    final Uint8List grouped = await render(backdropId: 1);
+    var difference = 0;
+    for (var i = 0; i < separate.length; i++) {
+      difference += (separate[i] - grouped[i]).abs();
+    }
+    // Single pixels can differ more on Metal, because its offscreen textures are compressed.
+    expect(difference / separate.length, lessThan(0.1));
+  });
+
   // For an explaination of the problem see https://github.com/flutter/flutter/issues/163302 .
   _runImpellerTest('ImageFilter.shader equality checks consider uniform values', () async {
     final FragmentProgram program = await FragmentProgram.fromAsset('filter_shader.frag.iplr');

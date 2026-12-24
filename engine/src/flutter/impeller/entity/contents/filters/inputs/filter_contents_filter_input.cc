@@ -45,9 +45,15 @@ std::optional<Rect> FilterContentsFilterInput::GetSourceCoverage(
   return filter_->GetSourceCoverage(effect_transform, output_limit);
 }
 
-std::optional<Rect> FilterContentsFilterInput::GetCoverageToRasterize(
+std::optional<Rect> FilterContentsFilterInput::GetCoverageWithoutPadding(
     const Entity& entity) const {
-  return filter_->GetCoverageToRasterize(entity);
+  return filter_->GetCoverageWithoutPadding(entity);
+}
+
+std::optional<Rect> FilterContentsFilterInput::GetCoverageToRasterize(
+    const ContentContext& renderer,
+    const Entity& entity) const {
+  return filter_->GetCoverageToRasterize(renderer, entity);
 }
 
 Matrix FilterContentsFilterInput::GetLocalTransform(

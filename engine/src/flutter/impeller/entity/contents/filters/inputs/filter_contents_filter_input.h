@@ -29,7 +29,12 @@ class FilterContentsFilterInput final : public FilterInput {
       const Rect& output_limit) const override;
 
   // |FilterInput|
+  std::optional<Rect> GetCoverageWithoutPadding(
+      const Entity& entity) const override;
+
+  // |FilterInput|
   std::optional<Rect> GetCoverageToRasterize(
+      const ContentContext& renderer,
       const Entity& entity) const override;
 
   // |FilterInput|

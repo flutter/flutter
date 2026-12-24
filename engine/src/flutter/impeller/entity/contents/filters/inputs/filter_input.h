@@ -82,15 +82,30 @@ class FilterInput {
   virtual std::optional<Rect> GetSourceCoverage(const Matrix& effect_transform,
                                                 const Rect& output_limit) const;
 
-  /// @brief  If a runtime effect can't read the snapshot of this input as it
-  ///         is, the coverage that this snapshot has without a coverage limit.
+  /// @brief  If there is a blur in this input, the coverage of this input
+  ///         without the padding that the blur adds around it.
   ///
-  ///         Such a snapshot gets rasterized again, and only the part of it
-  ///         that is needed is kept. This tells it before the snapshot is made,
-  ///         so that the rest doesn't have to be rendered.
+  ///         A runtime effect counts from the corner of its texture, and it
+  ///         doesn't know about the padding. So its texture has to begin where
+  ///         this coverage begins.
+  ///
+  ///         `Snapshot::needs_rasterization_for_runtime_effects` says that
+  ///         there is a padding, too. But that gets lost when the snapshot is
+  ///         drawn into another texture, for example by another filter.
+  virtual std::optional<Rect> GetCoverageWithoutPadding(
+      const Entity& entity) const;
+
+  /// @brief  If this input is a blur, the coverage of its snapshot without a
+  ///         limit.
+  ///
+  ///         A runtime effect can't read the snapshot of a blur as it is, so it
+  ///         gets rasterized again, and only the part of it that is needed is
+  ///         kept. This tells it before the snapshot is made, so that the rest
+  ///         doesn't have to be rendered.
   ///
   /// @see    `Snapshot::needs_rasterization_for_runtime_effects`
   virtual std::optional<Rect> GetCoverageToRasterize(
+      const ContentContext& renderer,
       const Entity& entity) const;
 
   /// @brief  Get the local transform of this filter input. This transform is

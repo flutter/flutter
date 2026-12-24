@@ -125,6 +125,23 @@ BlurInfo CalculateBlurInfo(const Entity& entity,
   };
 }
 
+/// The entity that the input of the blur is rendered with, in source space.
+Entity MakeSnapshotEntity(const BlurInfo& blur_info) {
+  Entity snapshot_entity;
+  snapshot_entity.SetTransform(
+      Matrix::MakeTranslation(blur_info.source_space_offset) *
+      Matrix::MakeScale(blur_info.source_space_scalar));
+  return snapshot_entity;
+}
+
+/// Transforms from source space to the space that `entity` is rendered in.
+Matrix MakeSourceToEntityTransform(const BlurInfo& blur_info,
+                                   const Entity& entity) {
+  return entity.GetTransform() *                                   //
+         Matrix::MakeScale(1.f / blur_info.source_space_scalar) *  //
+         Matrix::MakeTranslation(-1 * blur_info.source_space_offset);
+}
+
 /// Whether the blur is so small that the filter returns its input as it is.
 bool IsWithoutBlur(const BlurInfo& blur_info) {
   return blur_info.scaled_sigma.x < kEhCloseEnough &&
@@ -858,21 +875,39 @@ std::optional<Rect> GaussianBlurFilterContents::GetFilterCoverage(
       Point(blur_info.local_padding.x, blur_info.local_padding.y));
 }
 
+bool GaussianBlurFilterContents::AddsPadding(
+    const Entity& entity,
+    const Matrix& effect_transform) const {
+  return !IsWithoutBlur(CalculateBlurInfo(entity, effect_transform, sigma_));
+}
+
 std::optional<Rect> GaussianBlurFilterContents::GetFilterCoverageToRasterize(
     const FilterInput::Vector& inputs,
+    const ContentContext& renderer,
     const Entity& entity,
     const Matrix& effect_transform) const {
   BlurInfo blur_info = CalculateBlurInfo(entity, effect_transform, sigma_);
   if (inputs.empty() || IsWithoutBlur(blur_info)) {
     return std::nullopt;
   }
-  std::optional<Rect> input_coverage = inputs[0]->GetCoverage(entity);
-  if (!input_coverage.has_value()) {
+  // The input keeps this snapshot, so `RenderFilter` uses the same one. It is
+  // made without a limit, because if the input is a filter, it would only
+  // return the part around the clip then. The blur would shimmer when the clip
+  // moves, since the down-sampling starts at the corner of the snapshot.
+  std::optional<Snapshot> input_snapshot =
+      GetSnapshot(inputs[0], renderer, MakeSnapshotEntity(blur_info),
+                  /*coverage_hint=*/std::nullopt);
+  if (!input_snapshot.has_value()) {
     return std::nullopt;
   }
-  return input_coverage->Expand(CalculateDivisiblePadding(
-      input_coverage->GetSize(), blur_info.padding,
-      CalculateDownsampleScalar(blur_info.scaled_sigma)));
+  Size input_size(input_snapshot->texture->GetSize());
+  Vector2 padding = CalculateDivisiblePadding(
+      input_size, blur_info.padding,
+      CalculateDownsampleScalar(blur_info.scaled_sigma));
+  return Rect::MakeSize(input_size)
+      .Expand(padding)
+      .TransformBounds(MakeSourceToEntityTransform(blur_info, entity) *
+                       input_snapshot->transform);
 }
 
 std::optional<Entity> GaussianBlurFilterContents::RenderFilter(
@@ -896,10 +931,7 @@ std::optional<Entity> GaussianBlurFilterContents::RenderFilter(
     expanded_coverage_hint = coverage_hint->Expand(blur_info.local_padding);
   }
 
-  Entity snapshot_entity;
-  snapshot_entity.SetTransform(
-      Matrix::MakeTranslation(blur_info.source_space_offset) *
-      Matrix::MakeScale(blur_info.source_space_scalar));
+  Entity snapshot_entity = MakeSnapshotEntity(blur_info);
 
   std::optional<Rect> source_coverage_hint;
   std::optional<Rect> source_expanded_coverage_hint;
@@ -928,11 +960,8 @@ std::optional<Entity> GaussianBlurFilterContents::RenderFilter(
     Entity result =
         Entity::FromSnapshot(input_snapshot.value(),
                              entity.GetBlendMode());  // No blur to render.
-    result.SetTransform(
-        entity.GetTransform() *
-        Matrix::MakeScale(1.f / blur_info.source_space_scalar) *
-        Matrix::MakeTranslation(-1 * blur_info.source_space_offset) *
-        input_snapshot->transform);
+    result.SetTransform(MakeSourceToEntityTransform(blur_info, entity) *
+                        input_snapshot->transform);
     return result;
   }
 
@@ -1041,10 +1070,8 @@ std::optional<Entity> GaussianBlurFilterContents::RenderFilter(
   Entity blur_output_entity = Entity::FromSnapshot(
       Snapshot{.texture = pass3_out.value().GetRenderTargetTexture(),
                .transform =
-                   entity.GetTransform() *                                   //
-                   Matrix::MakeScale(1.f / blur_info.source_space_scalar) *  //
-                   Matrix::MakeTranslation(-1 * blur_info.source_space_offset) *
-                   downsample_pass_args.transform *  //
+                   MakeSourceToEntityTransform(blur_info, entity) *  //
+                   downsample_pass_args.transform *                  //
                    Matrix::MakeScale(1 / downsample_pass_args.effective_scalar),
                .sampler_descriptor = sampler_desc,
                .opacity = input_snapshot->opacity,

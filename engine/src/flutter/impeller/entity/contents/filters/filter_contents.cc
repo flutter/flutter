@@ -227,17 +227,57 @@ std::optional<Rect> FilterContents::GetSourceCoverage(
   return inputs_coverage;
 }
 
-std::optional<Rect> FilterContents::GetCoverageToRasterize(
+std::optional<Rect> FilterContents::GetCoverageWithoutPadding(
     const Entity& entity) const {
   Entity entity_with_local_transform = entity.Clone();
   entity_with_local_transform.SetTransform(GetTransform(entity.GetTransform()));
 
-  return GetFilterCoverageToRasterize(inputs_, entity_with_local_transform,
-                                      effect_transform_);
+  const bool adds_padding =
+      AddsPadding(entity_with_local_transform, effect_transform_);
+  bool has_padding = adds_padding;
+  FilterInput::Vector inputs_without_padding;
+  for (const auto& input : inputs_) {
+    std::optional<Rect> coverage =
+        input->GetCoverageWithoutPadding(entity_with_local_transform);
+    if (coverage.has_value()) {
+      has_padding = true;
+    } else {
+      coverage = input->GetCoverage(entity_with_local_transform);
+    }
+    if (coverage.has_value()) {
+      inputs_without_padding.push_back(FilterInput::Make(coverage.value()));
+    }
+  }
+  if (!has_padding) {
+    return std::nullopt;
+  }
+  if (adds_padding) {
+    // This is the union of the inputs, without the padding of this filter.
+    return FilterContents::GetFilterCoverage(
+        inputs_without_padding, entity_with_local_transform, effect_transform_);
+  }
+  return GetFilterCoverage(inputs_without_padding, entity_with_local_transform,
+                           effect_transform_);
+}
+
+bool FilterContents::AddsPadding(const Entity& entity,
+                                 const Matrix& effect_transform) const {
+  return false;
+}
+
+std::optional<Rect> FilterContents::GetCoverageToRasterize(
+    const ContentContext& renderer,
+    const Entity& entity) const {
+  Entity entity_with_local_transform = entity.Clone();
+  entity_with_local_transform.SetTransform(GetTransform(entity.GetTransform()));
+
+  return GetFilterCoverageToRasterize(
+      inputs_, renderer, entity_with_local_transform, effect_transform_);
 }
 
 std::optional<Rect> FilterContents::GetFilterCoverageToRasterize(
     const FilterInput::Vector& inputs,
+    const ContentContext& renderer,
     const Entity& entity,
     const Matrix& effect_transform) const {
   return std::nullopt;

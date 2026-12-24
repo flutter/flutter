@@ -243,7 +243,7 @@ TEST_P(DlGoldenTest, BackdropBlurUnderShaderDoesNotDependOnClip) {
   // The shader draws a circle in the middle of `shown`, and what is under it
   // everywhere else.
   auto make_screenshot = [&](const DlRect& filtered, const DlRect& shown,
-                             DlScalar sigma) {
+                             const std::shared_ptr<DlImageFilter>& input) {
     struct FragUniforms {
       impeller::Vector2 size;
       impeller::Vector2 origin;
@@ -254,26 +254,51 @@ TEST_P(DlGoldenTest, BackdropBlurUnderShaderDoesNotDependOnClip) {
     auto filter = DlImageFilter::MakeCompose(
         /*outer=*/DlImageFilter::MakeRuntimeEffect(effect, {nullptr},
                                                    uniform_data),
-        /*inner=*/DlImageFilter::MakeBlur(sigma, sigma, DlTileMode::kMirror));
+        /*inner=*/input);
     return MakeScreenshot(DrawFilteredBackdrop(image, GetContentScale(),
                                                filter.get(), filtered, shown));
   };
 
+  struct Input {
+    std::string_view description;
+    std::shared_ptr<DlImageFilter> filter;
+    double max_rmse;
+  };
+  std::vector<Input> inputs;
+  // Swaps red and green.
+  const float swap_matrix[20] = {
+      0, 1, 0, 0, 0,  //
+      1, 0, 0, 0, 0,  //
+      0, 0, 1, 0, 0,  //
+      0, 0, 0, 1, 0,  //
+  };
+  auto swap =
+      DlImageFilter::MakeColorFilter(DlColorFilter::MakeMatrix(swap_matrix));
   for (DlScalar sigma : {5.0f, 30.0f}) {
+    auto blur = DlImageFilter::MakeBlur(sigma, sigma, DlTileMode::kMirror);
+    inputs.push_back({"blur", blur, 0.5});
+    // With another filter, the whole blur is rendered. So nothing may change.
+    inputs.push_back({"blur over a color filter",
+                      DlImageFilter::MakeCompose(blur, swap), 0.05});
+    inputs.push_back({"color filter over a blur",
+                      DlImageFilter::MakeCompose(swap, blur), 0.05});
+  }
+
+  for (const Input& input : inputs) {
     for (const DlRect& clip : {
              DlRect::MakeLTRB(403, 255, 603, 405),
              DlRect::MakeLTRB(0, 0, 1024, 200),
              DlRect::MakeLTRB(600, 400, 1024, 768),
          }) {
       std::unique_ptr<impeller::testing::Screenshot> expected =
-          make_screenshot(kScreen, clip, sigma);
+          make_screenshot(kScreen, clip, input.filter);
       std::unique_ptr<impeller::testing::Screenshot> actual =
-          make_screenshot(clip, clip, sigma);
+          make_screenshot(clip, clip, input.filter);
       if (!expected || !actual) {
         GTEST_SKIP() << "making screenshots not supported.";
       }
-      EXPECT_LT(RMSE(expected.get(), actual.get()), 0.5)
-          << "sigma: " << sigma << " clip: " << clip;
+      EXPECT_LT(RMSE(expected.get(), actual.get()), input.max_rmse)
+          << input.description << " clip: " << clip;
     }
   }
 }
