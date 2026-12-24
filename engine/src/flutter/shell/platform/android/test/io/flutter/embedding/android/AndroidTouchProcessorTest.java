@@ -900,6 +900,29 @@ public class AndroidTouchProcessorTest {
   }
 
   @Test
+  public void hoverExit_afterMissedUp_removesPointerThatHoveredAgain() {
+    MotionEventMocker mocker =
+        new MotionEventMocker(0, InputDevice.SOURCE_STYLUS, MotionEvent.TOOL_TYPE_STYLUS);
+    InOrder inOrder = inOrder(mockRenderer);
+
+    for (int hoverAction :
+        new int[] {MotionEvent.ACTION_HOVER_ENTER, MotionEvent.ACTION_HOVER_MOVE}) {
+      dispatchTouchEvent(mocker.mockEvent(MotionEvent.ACTION_DOWN, 10.0f, 5.0f, 0));
+      verifyNextPacket(inOrder);
+
+      // The pointer hovers although neither ACTION_UP nor ACTION_CANCEL was received.
+      sendGenericMotionEvent(mocker.mockEvent(hoverAction, 10.0f, 5.0f, 0));
+      assertEquals(
+          AndroidTouchProcessor.PointerChange.HOVER, readPointerChange(verifyNextPacket(inOrder)));
+      sendGenericMotionEvent(mocker.mockEvent(MotionEvent.ACTION_HOVER_EXIT, 10.0f, 5.0f, 0));
+      waitForHoverExitDelay();
+      assertEquals(
+          AndroidTouchProcessor.PointerChange.REMOVE, readPointerChange(verifyNextPacket(inOrder)));
+    }
+    inOrder.verifyNoMoreInteractions();
+  }
+
+  @Test
   public void hoverExit_withOnlyOnTouchEvent_keepsPointerThatIsDown() {
     // Not every user of this class calls beforeDispatchTouchEvent, which is not public.
     MotionEventMocker mocker =

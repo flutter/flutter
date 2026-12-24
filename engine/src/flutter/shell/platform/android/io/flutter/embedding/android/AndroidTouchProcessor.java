@@ -287,6 +287,11 @@ public class AndroidTouchProcessor {
     }
 
     final int pointerId = uniquePointerIdByType(event, event.getActionIndex());
+    if (event.getActionMasked() == MotionEvent.ACTION_HOVER_ENTER
+        || event.getActionMasked() == MotionEvent.ACTION_HOVER_MOVE) {
+      // A hovering pointer is not down, even if the event that ended its gesture was missed.
+      downPointers.remove(pointerId);
+    }
     if (isHoverExitEvent && downPointers.contains(pointerId)) {
       // Removing the pointer would cancel its gesture.
       return false;
