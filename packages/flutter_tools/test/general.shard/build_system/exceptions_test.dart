@@ -27,6 +27,7 @@ void main() {
     ], 'example');
     final misplacedOutputException = MisplacedOutputException('foo', 'example');
     final missingDefineException = MissingDefineException('foobar', 'example');
+    const dartCompilationException = DartCompilationException();
 
     expect(
       missingInputException.toString(),
@@ -49,6 +50,7 @@ void main() {
       missingDefineException.toString(),
       'Target example required define foobar but it was not provided',
     );
+    expect(dartCompilationException.toString(), 'Dart compilation failed.');
   });
 }
 

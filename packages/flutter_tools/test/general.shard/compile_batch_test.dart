@@ -321,6 +321,120 @@ void main() {
     expect(await output, null);
   });
 
+  test(
+    'KernelCompiler returns CompilerOutput when frontend_server exits with compilation errors',
+    () async {
+      final logger = BufferLogger.test();
+      final stdoutHandler = StdoutHandler(logger: logger, fileSystem: MemoryFileSystem.test());
+
+      final kernelCompiler = KernelCompiler(
+        artifacts: Artifacts.test(),
+        fileSystem: MemoryFileSystem.test(),
+        fileSystemRoots: <String>[],
+        fileSystemScheme: '',
+        logger: logger,
+        processManager: FakeProcessManager.list(<FakeCommand>[
+          const FakeCommand(
+            command: <String>[
+              'Artifact.engineDartAotRuntime',
+              'Artifact.frontendServerSnapshotForEngineDartSdk',
+              '--sdk-root',
+              '/path/to/sdkroot/',
+              '--target=flutter',
+              '--no-print-incremental-dependencies',
+              '-Ddart.vm.profile=false',
+              '-Ddart.vm.product=false',
+              '--enable-asserts',
+              '--no-link-platform',
+              '--packages',
+              '.dart_tool/package_config.json',
+              '--verbosity=error',
+              'file:///path/to/main.dart',
+            ],
+            stdout:
+                'result abc\n'
+                "lib/main.dart:1:1: Error: A value of type 'String' can't be assigned to a variable of type 'int'.\n"
+                'abc\n'
+                'abc /path/to/app.dill 1\n',
+            exitCode: 254,
+          ),
+        ]),
+        stdoutHandler: stdoutHandler,
+      );
+      final CompilerOutput? output = await kernelCompiler.compile(
+        sdkRoot: '/path/to/sdkroot',
+        mainPath: '/path/to/main.dart',
+        buildMode: BuildMode.debug,
+        trackWidgetCreation: false,
+        dartDefines: const <String>[],
+        packageConfig: PackageConfig.empty,
+        packagesPath: '.dart_tool/package_config.json',
+      );
+
+      expect(output, isNotNull);
+      expect(output!.errorCount, 1);
+      expect(
+        logger.errorText,
+        contains("lib/main.dart:1:1: Error: A value of type 'String' can't be assigned"),
+      );
+    },
+  );
+
+  test(
+    'KernelCompiler returns CompilerOutput when frontend_server exits 254 without dill output',
+    () async {
+      final logger = BufferLogger.test();
+      final stdoutHandler = StdoutHandler(logger: logger, fileSystem: MemoryFileSystem.test());
+
+      final kernelCompiler = KernelCompiler(
+        artifacts: Artifacts.test(),
+        fileSystem: MemoryFileSystem.test(),
+        fileSystemRoots: <String>[],
+        fileSystemScheme: '',
+        logger: logger,
+        processManager: FakeProcessManager.list(<FakeCommand>[
+          const FakeCommand(
+            command: <String>[
+              'Artifact.engineDartAotRuntime',
+              'Artifact.frontendServerSnapshotForEngineDartSdk',
+              '--sdk-root',
+              '/path/to/sdkroot/',
+              '--target=flutter',
+              '--no-print-incremental-dependencies',
+              '-Ddart.vm.profile=false',
+              '-Ddart.vm.product=false',
+              '--enable-asserts',
+              '--no-link-platform',
+              '--packages',
+              '.dart_tool/package_config.json',
+              '--verbosity=error',
+              'file:///path/to/missing.dart',
+            ],
+            stdout:
+                'result abc\n'
+                "lib/missing.dart: Error: Error when reading 'lib/missing.dart': No such file or directory\n"
+                'abc\n',
+            exitCode: 254,
+          ),
+        ]),
+        stdoutHandler: stdoutHandler,
+      );
+      final CompilerOutput? output = await kernelCompiler.compile(
+        sdkRoot: '/path/to/sdkroot',
+        mainPath: '/path/to/missing.dart',
+        buildMode: BuildMode.debug,
+        trackWidgetCreation: false,
+        dartDefines: const <String>[],
+        packageConfig: PackageConfig.empty,
+        packagesPath: '.dart_tool/package_config.json',
+      );
+
+      expect(output, isNotNull);
+      expect(output!.errorCount, 1);
+      expect(logger.errorText, contains("Error when reading 'lib/missing.dart'"));
+    },
+  );
+
   test('KernelCompiler passes correct AOT config to frontend_server in aot/profile mode', () async {
     final logger = BufferLogger.test();
     final stdoutHandler = StdoutHandler(logger: logger, fileSystem: MemoryFileSystem.test());
