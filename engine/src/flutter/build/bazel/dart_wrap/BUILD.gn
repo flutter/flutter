@@ -106,3 +106,14 @@ group("dart_wrap") {
     }
   }
 }
+
+# A Windows host's build for an Android target (tools/gn --android there: the
+# Android builders' `archive_win_gen_snapshot`). GN builds one thing in it,
+# the host's gen_snapshot for the target, and the default toolchain is a
+# Windows one that builds nothing else: no Windows checkout has the Android
+# SDK or NDK the target's libraries above would be compiled against. The
+# Bazel build asks ninja for this group there, and for no library.
+group("host_gen_snapshot") {
+  deps =
+      [ "//flutter/third_party/dart/runtime/bin:gen_snapshot($host_toolchain)" ]
+}

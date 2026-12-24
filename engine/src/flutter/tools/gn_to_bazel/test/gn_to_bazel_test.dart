@@ -14251,7 +14251,7 @@ test_suite(
   ${build(r'ci\\host_debug_x86', '--target-dir ci/host_debug_x86 --runtime-mode debug --no-lto --windows-cpu x86 --rbe', <String>['flutter/build/archives:artifacts'])}
 ]}''',
         'windows_android_aot_engine.json':
-            '{"builds": [${build(r'ci\\android_release', '--target-dir ci/android_release --runtime-mode release --android --rbe', <String>['flutter/build/archives:archive_win_gen_snapshot'])}]}',
+            '{"builds": [${build(r'ci\\android_release', '--target-dir ci/android_release --runtime-mode release --android --rbe', <String>['flutter'])}]}',
         'local_engine.json':
             '''
 {"builds": [
@@ -14309,9 +14309,10 @@ test_suite(
       expect(named(r'ci\host_debug_x86').unsupported, <String>[
         '--windows-cpu=x86 (the Bazel build has Windows x64 and arm64 platforms only)',
       ]);
-      expect(named(r'ci\android_release').unsupported, <String>[
-        '--android (a Windows machine builds its own platform alone under Bazel so far)',
-      ]);
+      const androidRefusal =
+          '--android (a Windows machine builds its own platform under Bazel, and of an Android '
+          "build the host's gen_snapshot alone)";
+      expect(named(r'ci\android_release').unsupported, <String>[androidRefusal]);
       expect(named('windows/host_release').unsupported, isEmpty);
 
       final String bazelrc = configsBazelrc(builds, leftOut: leftOutBuilds(loaded));
@@ -14478,6 +14479,119 @@ install(
       ]);
       expect(hostDebugX86['install'], isNull);
       expect(table['mac']! as List<Object?>, isEmpty);
+    });
+
+    test("of an Android build a Windows machine builds the host's gen_snapshot alone", () {
+      // The Android builders' Windows builds: one ninja target each, the
+      // archive of the gen_snapshot.exe an application is compiled with on
+      // a Windows machine. The program is the host's and takes nothing of
+      // the Android toolchain, so such a build has the Android platform of
+      // its CPU and mode for a configuration, as the Linux build of the
+      // name has; an Android build there with another target beside it, or
+      // with ninja's default, has none.
+      const archive = 'flutter/build/archives:archive_win_gen_snapshot';
+      final Map<String, BuilderConfig> loaded = configs(<String, String>{
+        'linux_android_aot_engine.json':
+            '{"builds": [${build('ci/android_release', '--target-dir ci/android_release --runtime-mode release --android --rbe', <String>['flutter/build/archives:artifacts'])}]}',
+        'windows_android_aot_engine.json':
+            '''
+{"builds": [
+  ${build(r'ci\\android_profile_arm64', '--target-dir ci/android_profile_arm64 --runtime-mode profile --android --android-cpu=arm64 --rbe', <String>[archive])},
+  ${build(r'ci\\android_release', '--target-dir ci/android_release --runtime-mode release --android --rbe', <String>[archive])},
+  ${build(r'ci\\android_release_x64', '--target-dir ci/android_release_x64 --runtime-mode release --android --android-cpu=x64 --rbe', <String>[archive, 'flutter'])}
+]}''',
+        'local_engine.json':
+            '{"builds": [${build('windows/android_debug_unopt', '--runtime-mode debug --android --unoptimized --no-lto --rbe', <String>[])}]}',
+      });
+      final List<BuilderBuild> builds = builderBuilds(loaded);
+      BuilderBuild named(String name) =>
+          builds.firstWhere((BuilderBuild b) => b.name == name && b.host == BuilderHost.windows);
+      // 32-bit arm, tools/gn's default CPU: the arm platform of the mode
+      // and the flags of a build with LTO, as the Linux build has them. A
+      // Linux build has the name, so the Windows build keeps its OS.
+      expect(named(r'ci\android_release').unsupported, isEmpty);
+      expect(named(r'ci\android_release').bazelFlags, <String>[
+        '--compilation_mode=opt',
+        '--//engine/src/flutter/common:runtime_mode=release',
+        '--platforms=//engine/src/flutter/build/bazel/toolchains:android_arm_release',
+        '--//engine/src/flutter/build/bazel:lto',
+        '--//engine/src/flutter/build/bazel:stripped=false',
+      ]);
+      expect(
+        named(r'ci\android_release').bazelFlags,
+        builds.firstWhere((BuilderBuild b) => b.name == 'ci/android_release').bazelFlags,
+      );
+      expect(named(r'ci\android_release').configName, 'windows_android_release');
+      // arm64: its platform; no other build has the name.
+      expect(named(r'ci\android_profile_arm64').unsupported, isEmpty);
+      expect(
+        named(r'ci\android_profile_arm64').bazelFlags,
+        contains('--platforms=//engine/src/flutter/build/bazel/toolchains:android_arm64_profile'),
+      );
+      expect(named(r'ci\android_profile_arm64').configName, 'android_profile_arm64');
+      // Another target beside the archive, and ninja's default: the engine
+      // for Android, which a Windows machine does not build.
+      const refusal =
+          '--android (a Windows machine builds its own platform under Bazel, and of an Android '
+          "build the host's gen_snapshot alone)";
+      expect(named(r'ci\android_release_x64').unsupported, <String>[refusal]);
+      expect(named('windows/android_debug_unopt').unsupported, contains(refusal));
+
+      final String bazelrc = configsBazelrc(builds, leftOut: leftOutBuilds(loaded));
+      expect(
+        bazelrc,
+        contains(r'''
+# windows_android_aot_engine.json: ci\android_release
+#   --target-dir ci/android_release --runtime-mode release --android --rbe
+build:windows_android_release --compilation_mode=opt --//engine/src/flutter/common:runtime_mode=release --platforms=//engine/src/flutter/build/bazel/toolchains:android_arm_release --//engine/src/flutter/build/bazel:lto --//engine/src/flutter/build/bazel:stripped=false
+'''),
+      );
+      expect(bazelrc, isNot(contains('build:android_release_x64')));
+
+      // The install: the archive, into the build's directory, on a Windows
+      // machine alone.
+      final converted = <String, Set<String>>{
+        '//flutter/build/archives': <String>{'artifacts', 'archive_win_gen_snapshot'},
+      };
+      final String buildFile = buildersBuildFile(builds, converted);
+      expect(
+        buildFile,
+        contains(r'''
+# windows_android_aot_engine.json: ci\android_release
+#   bazel run --config=windows_android_release :windows_android_release
+install(
+    name = "windows_android_release",
+    testonly = True,
+    contents = ["//engine/src/flutter/build/archives:archive_win_gen_snapshot"],
+    directory = "ci/android_release",
+    target_compatible_with = select({
+        "//engine/src/flutter/build/bazel:host_os_is_win": [],
+        "//conditions:default": ["@platforms//:incompatible"],
+    }),
+)
+'''),
+      );
+
+      // The table tools/gn --bazel reads: the build with its configuration
+      // and its install; the one with another target with neither.
+      final table =
+          (jsonDecode(buildersJson(builds, converted)) as Map<String, Object?>)['builds']!
+              as Map<String, Object?>;
+      final List<Map<String, Object?>> windows = (table['windows']! as List<Object?>)
+          .cast<Map<String, Object?>>();
+      Map<String, Object?> entry(String name) =>
+          windows.firstWhere((Map<String, Object?> b) => b['name'] == name);
+      expect(entry(r'ci\android_release')['config'], 'windows_android_release');
+      expect(entry(r'ci\android_release')['unsupported'], isEmpty);
+      expect(
+        entry(r'ci\android_release')['install'],
+        '//engine/src/flutter/ci/builders:windows_android_release',
+      );
+      expect(entry(r'ci\android_release')['build_directory'], 'ci/android_release');
+      expect(entry(r'ci\android_release')['ninja_targets'], <String>[archive]);
+      expect(entry(r'ci\android_release_x64')['config'], isNull);
+      expect(entry(r'ci\android_release_x64')['unsupported'], <String>[refusal]);
+      expect(entry(r'ci\android_release_x64')['install'], isNull);
     });
   });
 

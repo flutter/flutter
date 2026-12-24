@@ -202,6 +202,16 @@ const Map<String, String> windowsPlatforms = <String, String>{
 /// tools/gn's `--windows-cpu` default.
 const String defaultWindowsCpu = 'x64';
 
+/// The ninja targets of an Android build that a Windows machine builds under
+/// Bazel: the archive of the gen_snapshot.exe an application is compiled
+/// with there (build/archives' `host_os == "win"` branch). The program is
+/// the host's and takes nothing of the Android toolchain or of the NDK,
+/// which no Windows checkout has (the wrapped Dart build's
+/// `android_from_windows`).
+const Set<String> windowsHostAndroidTargets = <String>{
+  'flutter/build/archives:archive_win_gen_snapshot',
+};
+
 /// The iOS platforms (build/bazel/toolchains: the iOS toolchains):
 /// a device's, and the simulator's by tools/gn's
 /// `--simulator-cpu` (x64 unless given).
@@ -849,14 +859,25 @@ final class BuilderBuild {
     // the Windows toolchain's feature of the name): `lto` without
     // `thin_lto` changes no command line there. The settings are the
     // build's own flags, which keeps CI's build apart from the developer's
-    // build of the name without LTO. A Windows machine builds for no other
-    // platform yet (the Android builders' host gen_snapshot).
+    // build of the name without LTO. Of another platform a Windows machine
+    // builds one thing, the host's gen_snapshot for an Android target in
+    // its archive ([windowsHostAndroidTargets]): such a build has the
+    // Android platform for a configuration, as a Linux or Mac build of the
+    // name has. An Android build there with another target, or with
+    // ninja's default, has none.
     final bool windows = windowsPlatforms.values.any((String p) => platform == '--platforms=$p');
     if (host == BuilderHost.windows && !windows && platform != null) {
-      unsupported.add(
-        "${targetOs == 'android' ? '--android' : platform} (a Windows machine builds its own "
-        'platform alone under Bazel so far)',
-      );
+      final List<String> targets = build.ninja.targets;
+      final bool hostToolAlone =
+          targetOs == 'android' &&
+          targets.isNotEmpty &&
+          targets.every(windowsHostAndroidTargets.contains);
+      if (!hostToolAlone) {
+        unsupported.add(
+          "${targetOs == 'android' ? '--android' : platform} (a Windows machine builds its own "
+          "platform under Bazel, and of an Android build the host's gen_snapshot alone)",
+        );
+      }
     }
     if (!unoptimized && lto && !wasm) {
       settings.add('--$ltoSetting');

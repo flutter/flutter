@@ -285,6 +285,58 @@ selects.config_setting_group(
     ],
 )
 
+# An Android target built on a Windows host (windows_android_* in
+# ci/builders: the gen_snapshot.exe an application is compiled with on a
+# Windows machine). GN builds the host's gen_snapshot there and nothing
+# else, in Windows toolchains alone -- tools/gn sets `current_cpu`, and with
+# it the default toolchain, to a CPU Windows has a toolchain for -- and no
+# Windows checkout has the Android SDK or NDK (DEPS fetches them on a Mac
+# and on x64 Linux). By the target's CPU, since the host's CPU and the
+# place of the program follow it (the GN args and out_paths below).
+selects.config_setting_group(
+    name = "android_from_windows",
+    match_all = [
+        "@platforms//os:android",
+        "//engine/src/flutter/build/bazel:host_os_is_win",
+    ],
+)
+
+selects.config_setting_group(
+    name = "android_arm_from_windows",
+    match_all = [
+        "@platforms//os:android",
+        "@platforms//cpu:armv7",
+        "//engine/src/flutter/build/bazel:host_os_is_win",
+    ],
+)
+
+selects.config_setting_group(
+    name = "android_arm64_from_windows",
+    match_all = [
+        "@platforms//os:android",
+        "@platforms//cpu:aarch64",
+        "//engine/src/flutter/build/bazel:host_os_is_win",
+    ],
+)
+
+selects.config_setting_group(
+    name = "android_x64_from_windows",
+    match_all = [
+        "@platforms//os:android",
+        "@platforms//cpu:x86_64",
+        "//engine/src/flutter/build/bazel:host_os_is_win",
+    ],
+)
+
+# An Android target on a host that has the NDK: every host but Windows.
+selects.config_setting_group(
+    name = "android_with_ndk",
+    match_all = [
+        "@platforms//os:android",
+        "//engine/src/flutter/build/bazel:host_os_is_not_win",
+    ],
+)
+
 # An Android target built on a Mac (mac_android_* in ci/builders), or an
 # iOS one: the universal gen_snapshot's halves come from the Mac toolchains,
 # neither of them the default toolchain.
@@ -454,7 +506,42 @@ _GN_ARGS = {
         "flutter_build_dart_sdk": "true",
     },
     "//conditions:default": {},
+}) | select({
+    # 32-bit arm from a Windows host, as tools/gn writes it there:
+    # `current_cpu` the host's kind "so that the GN build doesn't go looking
+    # for a Windows arm toolchain, which does not exist", and `host_cpu`
+    # x86 "so that it shares the bitwidth of the 32-bit arm target". The
+    # build's one toolchain is then Windows' for x86, and its gen_snapshot.exe
+    # a 32-bit program -- the one android-arm-<mode>/windows-x64.zip ships.
+    # The 64-bit CPUs keep the host's own.
+    ":android_arm_from_windows": {
+        "current_cpu": '"x86"',
+        "host_cpu": '"x86"',
+    },
+    "//conditions:default": {},
 })
+
+# The products GN does not make for an Android target on a Windows host:
+# every one but the host's gen_snapshot (out_paths).
+_ANDROID_FROM_WINDOWS_NO_PRODUCT = {
+    "analyze_snapshot": "",
+    "analyze_snapshot_host": "",
+    "bootstrap_compile_platform.exe": "",
+    "gen_snapshot": "",
+}
+
+# The libraries of the wrapped build (gn_build's archives), which that build
+# does not make either.
+_LIBRARIES = [
+    "libcommon_embedder_dart_io.a",
+    "libdart_aotruntime.a",
+    "libdart_builtin.a",
+    "libdart_jit.a",
+    "libdouble_conversion.a",
+    "libelf_loader.a",
+    "libnative_assets_api.a",
+    "libprotozero.a",
+]
 
 # runtime/vm/version_in.cc, the template tools/make_version.py writes the
 # VM's version.cc from, with the two values the script asks git for already
@@ -551,7 +638,17 @@ gn_build(
         "//conditions:default": {},
     }),
     gn_args = _GN_ARGS,
-    ninja_target = "dart_wrap",
+    # BUILD.gn's root group; the host's gen_snapshot alone for an Android
+    # target on a Windows host (its second group).
+    ninja_target = select({
+        ":android_from_windows": "host_gen_snapshot",
+        "//conditions:default": "dart_wrap",
+    }),
+    # No library there: the default toolchain builds nothing.
+    omit_archives = select({
+        ":android_from_windows": _LIBRARIES,
+        "//conditions:default": [],
+    }),
     out_paths = select({
         ":host_own": {
             "analyze_snapshot_host": "analyze_snapshot",
@@ -636,6 +733,24 @@ gn_build(
             "gen_snapshot_host": "gen_snapshot.exe",
         },
         "//conditions:default": {},
+    }) | select({
+        # An Android target on a Windows host: the host's gen_snapshot.exe
+        # is the one product, where GN's build of the name has it (read in
+        # the Android builders' own build directories on a Windows machine).
+        # For arm and x64 the build's one toolchain is the host's, x86 or
+        # x64, and the program is at the root; for arm64 the default
+        # toolchain is another Windows one, which builds nothing, and the
+        # program is the host toolchain's, under its directory.
+        ":android_arm_from_windows": _ANDROID_FROM_WINDOWS_NO_PRODUCT | {
+            "gen_snapshot_host": "gen_snapshot.exe",
+        },
+        ":android_arm64_from_windows": _ANDROID_FROM_WINDOWS_NO_PRODUCT | {
+            "gen_snapshot_host": "clang_%s/gen_snapshot.exe" % HOST_CPU,
+        },
+        ":android_x64_from_windows": _ANDROID_FROM_WINDOWS_NO_PRODUCT | {
+            "gen_snapshot_host": "gen_snapshot.exe",
+        },
+        "//conditions:default": {},
     }),
     root_target_dir = "flutter/build/bazel/dart_wrap",
     # The GN source root: the engine's build configuration, the trees GN
@@ -663,8 +778,10 @@ gn_build(
         "//engine/src/flutter/build:gn_files": "flutter/build",
     } | select({
         # The NDK, for the Android platforms (build/config/android/config.gni's
-        # android_ndk_root; the toolchain's sysroot and runtime).
-        "@platforms//os:android": {
+        # android_ndk_root; the toolchain's sysroot and runtime) -- on a
+        # host that has it. A Windows host has none and compiles nothing
+        # for Android: its build is the host's gen_snapshot.
+        ":android_with_ndk": {
             "@android_tools//:ndk_build_tree": "flutter/third_party/android_tools",
             # zlib's Android branch reads cpu_features' NDK shim.
             "@cpu_features//:build_tree": "flutter/third_party/cpu_features",

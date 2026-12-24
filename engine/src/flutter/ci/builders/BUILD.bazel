@@ -2130,8 +2130,7 @@ test_suite(
 #   ninja's default target, everything: bazel build --config=host_debug_unopt_arm64 //engine/src/flutter:local_engine
 
 # windows_android_aot_engine.json: ci\android_profile
-#   no configuration (configs.bazelrc); the flags would be:
-#   --compilation_mode=opt --//engine/src/flutter/common:runtime_mode=profile --platforms=//engine/src/flutter/build/bazel/toolchains:android_arm_profile --//engine/src/flutter/build/bazel:lto --//engine/src/flutter/build/bazel:stripped=false
+#   bazel run --config=windows_android_profile :windows_android_profile
 install(
     name = "windows_android_profile",
     testonly = True,
@@ -2144,8 +2143,7 @@ install(
 )
 
 # windows_android_aot_engine.json: ci\android_profile_arm64
-#   no configuration (configs.bazelrc); the flags would be:
-#   --compilation_mode=opt --//engine/src/flutter/common:runtime_mode=profile --platforms=//engine/src/flutter/build/bazel/toolchains:android_arm64_profile --//engine/src/flutter/build/bazel:lto --//engine/src/flutter/build/bazel:stripped=false
+#   bazel run --config=windows_android_profile_arm64 :windows_android_profile_arm64
 install(
     name = "windows_android_profile_arm64",
     testonly = True,
@@ -2158,8 +2156,7 @@ install(
 )
 
 # windows_android_aot_engine.json: ci\android_profile_x64
-#   no configuration (configs.bazelrc); the flags would be:
-#   --compilation_mode=opt --//engine/src/flutter/common:runtime_mode=profile --platforms=//engine/src/flutter/build/bazel/toolchains:android_x64_profile --//engine/src/flutter/build/bazel:lto --//engine/src/flutter/build/bazel:stripped=false
+#   bazel run --config=windows_android_profile_x64 :windows_android_profile_x64
 install(
     name = "windows_android_profile_x64",
     testonly = True,
@@ -2172,8 +2169,7 @@ install(
 )
 
 # windows_android_aot_engine.json: ci\android_release
-#   no configuration (configs.bazelrc); the flags would be:
-#   --compilation_mode=opt --//engine/src/flutter/common:runtime_mode=release --platforms=//engine/src/flutter/build/bazel/toolchains:android_arm_release --//engine/src/flutter/build/bazel:lto --//engine/src/flutter/build/bazel:stripped=false
+#   bazel run --config=windows_android_release :windows_android_release
 install(
     name = "windows_android_release",
     testonly = True,
@@ -2186,8 +2182,7 @@ install(
 )
 
 # windows_android_aot_engine.json: ci\android_release_arm64
-#   no configuration (configs.bazelrc); the flags would be:
-#   --compilation_mode=opt --//engine/src/flutter/common:runtime_mode=release --platforms=//engine/src/flutter/build/bazel/toolchains:android_arm64_release --//engine/src/flutter/build/bazel:lto --//engine/src/flutter/build/bazel:stripped=false
+#   bazel run --config=windows_android_release_arm64 :windows_android_release_arm64
 install(
     name = "windows_android_release_arm64",
     testonly = True,
@@ -2200,8 +2195,7 @@ install(
 )
 
 # windows_android_aot_engine.json: ci\android_release_x64
-#   no configuration (configs.bazelrc); the flags would be:
-#   --compilation_mode=opt --//engine/src/flutter/common:runtime_mode=release --platforms=//engine/src/flutter/build/bazel/toolchains:android_x64_release --//engine/src/flutter/build/bazel:lto --//engine/src/flutter/build/bazel:stripped=false
+#   bazel run --config=windows_android_release_x64 :windows_android_release_x64
 install(
     name = "windows_android_release_x64",
     testonly = True,

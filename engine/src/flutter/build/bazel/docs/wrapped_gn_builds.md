@@ -134,6 +134,24 @@ from the two scripts, and for the first also seen on Linux, where
 `vs_toolchain.py` over a record like the machine's goes looking for
 depot_tools unless the variable names the record's release.
 
+For an Android target a Windows host builds one program and nothing else
+(`dart_wrap`'s `android_from_windows`; the Android builders'
+`archive_win_gen_snapshot`): ninja is asked for the root file's second
+group, `host_gen_snapshot`, which is the host's `gen_snapshot` for the
+target; no library is exported, and no NDK is among the trees. No Windows
+checkout has an NDK, and GN compiles nothing for Android there: on a
+Windows host `current_os` is Windows whatever the target
+(`BUILDCONFIG.gn`), so every toolchain of the build is a Windows one. The
+arguments are `tools/gn`'s. For 32-bit arm `host_cpu` and `current_cpu` are
+x86: the build's one toolchain is Windows' for x86, and the program, a
+32-bit one, is at the build's root. For x64 the one toolchain is the
+host's own and the program is at the root too. For arm64 the default
+toolchain builds nothing and the program is the host toolchain's, under
+`clang_x64/`. That is GN's own record of the six builds, read on a Windows
+CI machine (`ci.md`); `dart_wrap/tests`' `android_from_windows_test` holds
+the build's parameters to it. The mode has been analysed for a Windows host
+and not built on one.
+
 Known limits. Some outputs carry the absolute path of the build directory,
 as a GN build's carry the checkout's. Inside a sandbox that directory has
 the sandbox's number in it, which depends on how many sandboxed actions the

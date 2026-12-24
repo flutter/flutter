@@ -36,6 +36,7 @@ test_suite(
         "//engine/src/flutter/build/bazel:bazel_ci_test",
         "//engine/src/flutter/build/bazel:windows_probe_test",
         "//engine/src/flutter/build/bazel:windows_trial_test",
+        "//engine/src/flutter/build/bazel/dart_wrap/tests:android_from_windows_test",
         "//engine/src/flutter/build/bazel/toolchains/tests:compile_flags_test",
         "//engine/src/flutter/build/bazel/toolchains/tests:objc_library_test",
         "//engine/src/flutter/build/bazel/toolchains/tests:windows_cpu_test",

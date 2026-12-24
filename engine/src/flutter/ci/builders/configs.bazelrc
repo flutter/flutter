@@ -531,33 +531,27 @@ build:ios_debug_sim_unopt_arm64 --compilation_mode=dbg --//engine/src/flutter/co
 
 # windows_android_aot_engine.json: ci\android_profile
 #   --target-dir ci/android_profile --runtime-mode profile --android --rbe
-# No configuration: the Bazel build cannot express
-#   --android (a Windows machine builds its own platform alone under Bazel so far)
+build:windows_android_profile --compilation_mode=opt --//engine/src/flutter/common:runtime_mode=profile --platforms=//engine/src/flutter/build/bazel/toolchains:android_arm_profile --//engine/src/flutter/build/bazel:lto --//engine/src/flutter/build/bazel:stripped=false
 
 # windows_android_aot_engine.json: ci\android_profile_arm64
 #   --target-dir ci/android_profile_arm64 --runtime-mode profile --android --android-cpu=arm64 --rbe
-# No configuration: the Bazel build cannot express
-#   --android (a Windows machine builds its own platform alone under Bazel so far)
+build:windows_android_profile_arm64 --compilation_mode=opt --//engine/src/flutter/common:runtime_mode=profile --platforms=//engine/src/flutter/build/bazel/toolchains:android_arm64_profile --//engine/src/flutter/build/bazel:lto --//engine/src/flutter/build/bazel:stripped=false
 
 # windows_android_aot_engine.json: ci\android_profile_x64
 #   --target-dir ci/android_profile_x64 --runtime-mode profile --android --android-cpu=x64 --rbe
-# No configuration: the Bazel build cannot express
-#   --android (a Windows machine builds its own platform alone under Bazel so far)
+build:windows_android_profile_x64 --compilation_mode=opt --//engine/src/flutter/common:runtime_mode=profile --platforms=//engine/src/flutter/build/bazel/toolchains:android_x64_profile --//engine/src/flutter/build/bazel:lto --//engine/src/flutter/build/bazel:stripped=false
 
 # windows_android_aot_engine.json: ci\android_release
 #   --target-dir ci/android_release --runtime-mode release --android --rbe
-# No configuration: the Bazel build cannot express
-#   --android (a Windows machine builds its own platform alone under Bazel so far)
+build:windows_android_release --compilation_mode=opt --//engine/src/flutter/common:runtime_mode=release --platforms=//engine/src/flutter/build/bazel/toolchains:android_arm_release --//engine/src/flutter/build/bazel:lto --//engine/src/flutter/build/bazel:stripped=false
 
 # windows_android_aot_engine.json: ci\android_release_arm64
 #   --target-dir ci/android_release_arm64 --runtime-mode release --android --android-cpu=arm64 --rbe
-# No configuration: the Bazel build cannot express
-#   --android (a Windows machine builds its own platform alone under Bazel so far)
+build:windows_android_release_arm64 --compilation_mode=opt --//engine/src/flutter/common:runtime_mode=release --platforms=//engine/src/flutter/build/bazel/toolchains:android_arm64_release --//engine/src/flutter/build/bazel:lto --//engine/src/flutter/build/bazel:stripped=false
 
 # windows_android_aot_engine.json: ci\android_release_x64
 #   --target-dir ci/android_release_x64 --runtime-mode release --android --android-cpu=x64 --rbe
-# No configuration: the Bazel build cannot express
-#   --android (a Windows machine builds its own platform alone under Bazel so far)
+build:windows_android_release_x64 --compilation_mode=opt --//engine/src/flutter/common:runtime_mode=release --platforms=//engine/src/flutter/build/bazel/toolchains:android_x64_release --//engine/src/flutter/build/bazel:lto --//engine/src/flutter/build/bazel:stripped=false
 
 # windows_arm_host_engine.json: ci\host_debug_arm64
 #   --target-dir ci/host_debug_arm64 --runtime-mode debug --no-lto --windows-cpu arm64 --no-rbe --bazel --bazel-rbe
@@ -594,17 +588,17 @@ build:windows_host_debug_unopt --compilation_mode=dbg --//engine/src/flutter/com
 # local_engine.json: windows/android_debug_arm64
 #   --runtime-mode debug --android --android-cpu=arm64 --no-stripped --no-lto --rbe
 # No configuration: the Bazel build cannot express
-#   --android (a Windows machine builds its own platform alone under Bazel so far)
+#   --android (a Windows machine builds its own platform under Bazel, and of an Android build the host's gen_snapshot alone)
 
 # local_engine.json: windows/android_profile_arm64
 #   --runtime-mode profile --android --android-cpu=arm64 --no-stripped --no-lto --rbe
 # No configuration: the Bazel build cannot express
-#   --android (a Windows machine builds its own platform alone under Bazel so far)
+#   --android (a Windows machine builds its own platform under Bazel, and of an Android build the host's gen_snapshot alone)
 
 # local_engine.json: windows/android_release_arm64
 #   --runtime-mode release --android --android-cpu=arm64 --no-stripped --no-lto --rbe
 # No configuration: the Bazel build cannot express
-#   --android (a Windows machine builds its own platform alone under Bazel so far)
+#   --android (a Windows machine builds its own platform under Bazel, and of an Android build the host's gen_snapshot alone)
 
 # local_engine.json: windows/host_debug
 #   --runtime-mode debug --no-stripped --no-lto --rbe

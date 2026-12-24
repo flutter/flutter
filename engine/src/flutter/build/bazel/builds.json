@@ -4513,11 +4513,9 @@
           "--rbe"
         ],
         "build_directory": "ci/android_profile",
-        "config": null,
-        "unsupported": [
-          "--android (a Windows machine builds its own platform alone under Bazel so far)"
-        ],
-        "install": null,
+        "config": "windows_android_profile",
+        "unsupported": [],
+        "install": "//engine/src/flutter/ci/builders:windows_android_profile",
         "ninja_targets": [
           "flutter/build/archives:archive_win_gen_snapshot"
         ],
@@ -4544,11 +4542,9 @@
           "--rbe"
         ],
         "build_directory": "ci/android_profile_arm64",
-        "config": null,
-        "unsupported": [
-          "--android (a Windows machine builds its own platform alone under Bazel so far)"
-        ],
-        "install": null,
+        "config": "windows_android_profile_arm64",
+        "unsupported": [],
+        "install": "//engine/src/flutter/ci/builders:windows_android_profile_arm64",
         "ninja_targets": [
           "flutter/build/archives:archive_win_gen_snapshot"
         ],
@@ -4575,11 +4571,9 @@
           "--rbe"
         ],
         "build_directory": "ci/android_profile_x64",
-        "config": null,
-        "unsupported": [
-          "--android (a Windows machine builds its own platform alone under Bazel so far)"
-        ],
-        "install": null,
+        "config": "windows_android_profile_x64",
+        "unsupported": [],
+        "install": "//engine/src/flutter/ci/builders:windows_android_profile_x64",
         "ninja_targets": [
           "flutter/build/archives:archive_win_gen_snapshot"
         ],
@@ -4605,11 +4599,9 @@
           "--rbe"
         ],
         "build_directory": "ci/android_release",
-        "config": null,
-        "unsupported": [
-          "--android (a Windows machine builds its own platform alone under Bazel so far)"
-        ],
-        "install": null,
+        "config": "windows_android_release",
+        "unsupported": [],
+        "install": "//engine/src/flutter/ci/builders:windows_android_release",
         "ninja_targets": [
           "flutter/build/archives:archive_win_gen_snapshot"
         ],
@@ -4636,11 +4628,9 @@
           "--rbe"
         ],
         "build_directory": "ci/android_release_arm64",
-        "config": null,
-        "unsupported": [
-          "--android (a Windows machine builds its own platform alone under Bazel so far)"
-        ],
-        "install": null,
+        "config": "windows_android_release_arm64",
+        "unsupported": [],
+        "install": "//engine/src/flutter/ci/builders:windows_android_release_arm64",
         "ninja_targets": [
           "flutter/build/archives:archive_win_gen_snapshot"
         ],
@@ -4667,11 +4657,9 @@
           "--rbe"
         ],
         "build_directory": "ci/android_release_x64",
-        "config": null,
-        "unsupported": [
-          "--android (a Windows machine builds its own platform alone under Bazel so far)"
-        ],
-        "install": null,
+        "config": "windows_android_release_x64",
+        "unsupported": [],
+        "install": "//engine/src/flutter/ci/builders:windows_android_release_x64",
         "ninja_targets": [
           "flutter/build/archives:archive_win_gen_snapshot"
         ],
@@ -5007,7 +4995,7 @@
         "build_directory": null,
         "config": null,
         "unsupported": [
-          "--android (a Windows machine builds its own platform alone under Bazel so far)"
+          "--android (a Windows machine builds its own platform under Bazel, and of an Android build the host's gen_snapshot alone)"
         ],
         "install": null,
         "ninja_targets": [],
@@ -5036,7 +5024,7 @@
         "build_directory": null,
         "config": null,
         "unsupported": [
-          "--android (a Windows machine builds its own platform alone under Bazel so far)"
+          "--android (a Windows machine builds its own platform under Bazel, and of an Android build the host's gen_snapshot alone)"
         ],
         "install": null,
         "ninja_targets": [],
@@ -5065,7 +5053,7 @@
         "build_directory": null,
         "config": null,
         "unsupported": [
-          "--android (a Windows machine builds its own platform alone under Bazel so far)"
+          "--android (a Windows machine builds its own platform under Bazel, and of an Android build the host's gen_snapshot alone)"
         ],
         "install": null,
         "ninja_targets": [],

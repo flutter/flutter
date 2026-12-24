@@ -167,9 +167,16 @@ follow the same rules, `windows_<name>` where another host has the name:
 `windows_host_debug_unopt`, the developer's `windows_host_profile` and
 `windows_host_release` (`--no-lto`) and CI's `ci_windows_host_profile` and
 `ci_windows_host_release` (`--thin-lto`: the two LTO settings, which the
-Windows toolchain reads). Its arm64 builds and the Android builders' host
-tools have no configuration yet, each with its reason in `configs.bazelrc`.
-No builder builds CI's two under Bazel so far. The iOS builds have
+Windows toolchain reads). Its arm64 builds have the arm64 Windows platform
+(`host_debug_arm64`, `windows_host_profile_arm64`,
+`windows_host_release_arm64`, the developer's
+`windows_host_debug_unopt_arm64`). The Android builders' Windows builds
+have the Android platform of their CPU and mode, as the Mac's have
+(`windows_android_profile`, `windows_android_release` and their `_arm64`
+and `_x64` forms): their flags are Linux's and their one target is the
+machine's own `gen_snapshot.exe`. An Android build there with any other
+target has no configuration, with its reason in `configs.bazelrc`. CI's six
+host builds are the builders' own under Bazel (`ci.md`). The iOS builds have
 configurations too: `--ios` is the device platform (`ios_arm64`),
 `--simulator` the simulator's of `--simulator-cpu` (`ios_sim_x64` unless
 given, `ios_sim_arm64`), each with its mode (`ci_ios_debug`,
