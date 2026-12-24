@@ -656,24 +656,21 @@ class RenderTable extends RenderBox {
   @override
   void visitChildrenForSemantics(RenderObjectVisitor visitor) {
     for (final RenderBox? child in _children) {
-      if (child != null && _isLaidOutCell(child)) {
+      if (child != null && _isVisibleCell(child)) {
         visitor(child);
       }
     }
   }
 
-  // Whether `child` took part in the last layout, and so is painted, hit tested
-  // and included in the semantics tree.
+  // Whether `child` is painted, hit tested and included in the semantics tree.
   //
-  // Layout skips placeholders (TableCell.none) and, in release builds where the
-  // placeholder assertion does not run, any other widget in a slot that a span
-  // covers. hasSize alone does not exclude them, because a cell that ends up in
-  // such a slot keeps the size and offset from its last layout: its element,
-  // and with it its render object, is reused.
-  bool _isLaidOutCell(RenderBox child) {
+  // This leaves out placeholders (TableCell.none) and, in release builds where
+  // the placeholder assertion does not run, any other widget in a slot that a
+  // span covers. Layout gives them a size of zero, but their children could
+  // still overflow it.
+  bool _isVisibleCell(RenderBox child) {
     final childParentData = child.parentData! as TableCellParentData;
-    return child.hasSize &&
-        childParentData._isVisible &&
+    return childParentData._isVisible &&
         !(_cachedSpannedCells?.isCovered(childParentData.x!, childParentData.y!) ?? false);
   }
 
@@ -719,19 +716,18 @@ class RenderTable extends RenderBox {
           return i;
         }
       }
-      return -1;
+      // A child that is transformed can start above the table.
+      return 0;
     }
 
     int findColumnIndex(double left) {
-      if (_columnLefts == null) {
-        return -1;
-      }
       for (int i = _columnLefts!.length - 1; i >= 0; i--) {
         if (_columnLefts!.elementAt(i) <= left) {
           return i;
         }
       }
-      return -1;
+      // A child that is transformed can start to the left of the table.
+      return 0;
     }
 
     final List<_Span> spans = _cachedSpannedCells?.spans ?? const <_Span>[];
@@ -788,9 +784,7 @@ class RenderTable extends RenderBox {
         y = spans[owner].y;
         x = _leftColumnOf(spans[owner]);
       }
-      if (y != -1 && x != -1) {
-        rawCells[y][x].add(child);
-      }
+      rawCells[y][x].add(child);
     }
 
     for (var y = 0; y < _rows; y++) {
@@ -1197,8 +1191,8 @@ class RenderTable extends RenderBox {
   /// column, in row order, starting from the first row.
   ///
   /// Hidden placeholder cells, whose [TableCellParentData.colSpan] and
-  /// [TableCellParentData.rowSpan] are 0, are left out, because they are not
-  /// laid out and do not affect the width of the column.
+  /// [TableCellParentData.rowSpan] are 0, are left out, because they have a size
+  /// of zero and do not affect the width of the column.
   ///
   /// This is a lazily-evaluated iterable.
   // The following uses sync* because it is public API documented to return a
@@ -1217,8 +1211,8 @@ class RenderTable extends RenderBox {
   /// row, in column order, starting with the first column.
   ///
   /// Hidden placeholder cells, whose [TableCellParentData.colSpan] and
-  /// [TableCellParentData.rowSpan] are 0, are left out, because they are not
-  /// laid out.
+  /// [TableCellParentData.rowSpan] are 0, are left out, because they have a size
+  /// of zero.
   ///
   /// This is a lazily-evaluated iterable.
   // The following uses sync* because it is public API documented to return a
@@ -1434,7 +1428,7 @@ class RenderTable extends RenderBox {
   }) {
     return switch (textDirection) {
       TextDirection.ltr => positions[columnIndex],
-      TextDirection.rtl => positions[columnIndex + colSpan - 1],
+      TextDirection.rtl => positions[math.min(columnIndex + colSpan, columns) - 1],
     };
   }
 
@@ -1655,6 +1649,9 @@ class RenderTable extends RenderBox {
           'where it is covered by a span.',
         );
         if (isHiddenCell || !childParentData._isVisible) {
+          // Every child needs a size, because the widget inspector reads the
+          // bounds of all of them.
+          child.layout(const BoxConstraints.tightFor(width: 0.0, height: 0.0));
           continue;
         }
 
@@ -1865,7 +1862,7 @@ class RenderTable extends RenderBox {
     assert(_children.length == rows * columns);
     for (int index = _children.length - 1; index >= 0; index -= 1) {
       final RenderBox? child = _children[index];
-      if (child != null && _isLaidOutCell(child)) {
+      if (child != null && _isVisibleCell(child)) {
         final childParentData = child.parentData! as BoxParentData;
         final bool isHit = result.addWithPaintOffset(
           offset: childParentData.offset,
@@ -1918,7 +1915,7 @@ class RenderTable extends RenderBox {
     }
     for (var index = 0; index < _children.length; index += 1) {
       final RenderBox? child = _children[index];
-      if (child != null && _isLaidOutCell(child)) {
+      if (child != null && _isVisibleCell(child)) {
         final childParentData = child.parentData! as BoxParentData;
         context.paintChild(child, childParentData.offset + offset);
       }

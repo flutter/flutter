@@ -594,9 +594,8 @@ void main() {
     });
 
     test('a cell that turns into a placeholder is neither painted nor hit tested', () {
-      // Placeholders are never laid out, so a cell that turns into one keeps
-      // the size and offset from its last layout. Paint and hit testing must
-      // still skip it.
+      // A placeholder has a size of zero, but what it holds could still paint.
+      // Paint and hit testing must skip it.
       const leadColor = Color(0xFF00FF00);
       const coveredColor = Color(0xFFFF0000);
       RenderBox coloredCell(Color color) {
@@ -621,7 +620,7 @@ void main() {
         ..rowSpan = 0;
       table.markNeedsLayout();
       pumpFrame();
-      expect(covered.hasSize, isTrue);
+      expect(covered.size, Size.zero);
 
       final result = BoxHitTestResult();
       table.hitTest(result, position: const Offset(150.0, 25.0));

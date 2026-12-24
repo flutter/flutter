@@ -1078,6 +1078,44 @@ void main() {
     handle.dispose();
   });
 
+  testWidgets('Table keeps the semantics of a cell that is painted outside of the table', (
+    WidgetTester tester,
+  ) async {
+    final SemanticsHandle handle = tester.ensureSemantics();
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: Center(
+          child: Table(
+            defaultColumnWidth: const FixedColumnWidth(100.0),
+            children: <TableRow>[
+              TableRow(
+                children: <Widget>[
+                  // Scaled around its center, so it starts above and to the
+                  // left of the table.
+                  Transform.scale(scale: 1.2, child: const Text('Scaled')),
+                  const Text('B'),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+
+    final SemanticsNode scaled = tester.getSemantics(find.text('Scaled'));
+    final SemanticsNode cellB = tester.getSemantics(find.text('B'));
+    // Each of them is in a cell of its own in the only row.
+    expect(scaled.parent!.role, SemanticsRole.cell);
+    expect(scaled.parent!.indexInParent, 0);
+    expect(cellB.parent!.role, SemanticsRole.cell);
+    expect(cellB.parent!.indexInParent, 1);
+    expect(scaled.parent!.parent!.role, SemanticsRole.row);
+    expect(scaled.parent!.parent, same(cellB.parent!.parent));
+
+    handle.dispose();
+  });
+
   testWidgets('Table semantics follow the cells when a row above them changes its height', (
     WidgetTester tester,
   ) async {
@@ -1719,6 +1757,47 @@ void main() {
       final placeholderParentData = placeholder.parentData! as TableCellParentData;
       expect(placeholderParentData.colSpan, equals(0));
       expect(placeholderParentData.rowSpan, equals(0));
+      expect(placeholder.size, Size.zero);
+    });
+
+    testWidgets('the widget inspector can select a cell of a table with a span', (
+      WidgetTester tester,
+    ) async {
+      WidgetInspectorService.instance.isSelectMode = true;
+      addTearDown(() {
+        WidgetInspectorService.instance.isSelectMode = false;
+        WidgetInspectorService.instance.selection.clear();
+      });
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: WidgetInspector(
+            exitWidgetSelectionButtonBuilder: null,
+            moveExitWidgetSelectionButtonBuilder: null,
+            tapBehaviorButtonBuilder: null,
+            child: Table(
+              children: const <TableRow>[
+                TableRow(
+                  children: <Widget>[
+                    TableCell(colSpan: 2, child: Text('A')),
+                    TableCell.none,
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+
+      // The inspector reads the bounds of every child of the table, also of the
+      // placeholder.
+      await tester.tap(find.text('A'), warnIfMissed: false);
+      await tester.pump();
+
+      expect(
+        WidgetInspectorService.instance.selection.current,
+        tester.renderObject<RenderParagraph>(find.text('A')),
+      );
     });
 
     testWidgets('Table with complex colSpan and rowSpan layout', (WidgetTester tester) async {

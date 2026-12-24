@@ -535,11 +535,11 @@ class TableCell extends StatelessWidget {
   /// Placeholders are only checked in debug builds: a slot that a span covers
   /// but that holds any other widget, and a [TableCell.none] outside of any
   /// span, fail an assertion that names the slot. In release builds, a widget
-  /// in a slot that a span covers is not laid out, painted or hit tested, so
-  /// it is silently dropped.
+  /// in a slot that a span covers has a size of zero and is not painted or hit
+  /// tested, so it is silently dropped.
   ///
-  /// The [colSpan] and [rowSpan] of this cell are 0. It is not laid out,
-  /// painted or hit tested, and it is not part of the semantics tree.
+  /// The [colSpan] and [rowSpan] of this cell are 0. It has a size of zero, is
+  /// not painted or hit tested, and is not part of the semantics tree.
   static const TableCell none = TableCell._none();
 
   /// How this cell is aligned vertically.
