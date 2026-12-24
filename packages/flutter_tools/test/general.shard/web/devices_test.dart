@@ -15,7 +15,6 @@ import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/build_info.dart';
 import 'package:flutter_tools/src/build_system/tools/shader_compiler.dart';
 import 'package:flutter_tools/src/compile.dart';
-import 'package:flutter_tools/src/context/tool_context.dart';
 import 'package:flutter_tools/src/context/web_context.dart';
 import 'package:flutter_tools/src/device.dart';
 import 'package:flutter_tools/src/device_vm_service_discovery_for_attach.dart';
@@ -34,6 +33,7 @@ import 'package:vm_service/vm_service.dart' as vm_service;
 import '../../src/common.dart';
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart';
+import '../resident_runner_helpers.dart' show TestFlutterDeviceFactoryContext;
 
 WebDevices _createWebDevices({
   FeatureFlags? featureFlags,
@@ -632,8 +632,8 @@ void main() {
       await expectLater(
         () => device.createFlutterDevice(
           buildInfo: BuildInfo.debug,
+          context: TestFlutterDeviceFactoryContext(toolContext: toolContext),
           flutterProject: flutterProject,
-          toolContext: toolContext,
         ),
         throwsA(
           isA<StateError>().having(
@@ -654,11 +654,11 @@ void main() {
               (
                 Device device, {
                 required BuildInfo buildInfo,
+                required FlutterDeviceFactoryContext context,
                 required DevelopmentShaderCompiler developmentShaderCompiler,
                 required FlutterProject flutterProject,
                 required ResidentCompiler? generator,
                 required TargetPlatform targetPlatform,
-                required ToolContext toolContext,
                 Map<String, Object?> platformArgs = const <String, Object?>{},
                 UrlTunneller? urlTunneller,
                 String? userIdentifier,
@@ -666,10 +666,10 @@ void main() {
               }) => FlutterDevice(
                 device,
                 buildInfo: buildInfo,
+                context: context,
                 developmentShaderCompiler: developmentShaderCompiler,
                 generator: generator,
                 targetPlatform: targetPlatform,
-                toolContext: toolContext,
                 userIdentifier: userIdentifier,
               ),
         );
@@ -681,8 +681,8 @@ void main() {
 
         await device.createFlutterDevice(
           buildInfo: BuildInfo.debug,
+          context: TestFlutterDeviceFactoryContext(toolContext: toolContext),
           flutterProject: flutterProject,
-          toolContext: toolContext,
         );
 
         // After createFlutterDevice with a builder, getLogReader returns WebDeviceLogReader.
@@ -718,11 +718,11 @@ void main() {
             (
               Device device, {
               required BuildInfo buildInfo,
+              required FlutterDeviceFactoryContext context,
               required DevelopmentShaderCompiler developmentShaderCompiler,
               required FlutterProject flutterProject,
               required ResidentCompiler? generator,
               required TargetPlatform targetPlatform,
-              required ToolContext toolContext,
               Map<String, Object?> platformArgs = const <String, Object?>{},
               UrlTunneller? urlTunneller,
               String? userIdentifier,
@@ -734,10 +734,10 @@ void main() {
               return FlutterDevice(
                 device,
                 buildInfo: buildInfo,
+                context: context,
                 developmentShaderCompiler: developmentShaderCompiler,
                 generator: generator,
                 targetPlatform: targetPlatform,
-                toolContext: toolContext,
                 userIdentifier: userIdentifier,
               );
             },
@@ -746,12 +746,12 @@ void main() {
       // Debug JS with enableExposeUrl: true -> generator created and urlTunneller forwarded.
       await device.createFlutterDevice(
         buildInfo: BuildInfo.debug,
+        context: TestFlutterDeviceFactoryContext(toolContext: toolContext),
         debuggingOptions: DebuggingOptions.enabled(
           BuildInfo.debug,
           platformOptions: const <PlatformDebuggingOptions>[WebDebugConfig(enableExposeUrl: true)],
         ),
         flutterProject: flutterProject,
-        toolContext: toolContext,
         urlTunneller: fakeTunneller,
       );
       expect(capturedGenerator, isNotNull);
@@ -761,12 +761,12 @@ void main() {
       // Debug Wasm with enableExposeUrl: false -> no generator and urlTunneller withheld.
       await device.createFlutterDevice(
         buildInfo: BuildInfo.debug,
+        context: TestFlutterDeviceFactoryContext(toolContext: toolContext),
         debuggingOptions: DebuggingOptions.enabled(
           BuildInfo.debug,
           platformOptions: const <PlatformDebuggingOptions>[WebDebugConfig(useWasm: true)],
         ),
         flutterProject: flutterProject,
-        toolContext: toolContext,
         urlTunneller: fakeTunneller,
       );
       expect(capturedGenerator, isNull);

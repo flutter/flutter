@@ -25,7 +25,6 @@ import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/commands/daemon.dart';
 import 'package:flutter_tools/src/commands/run.dart';
 import 'package:flutter_tools/src/compile.dart';
-import 'package:flutter_tools/src/context/tool_context.dart';
 import 'package:flutter_tools/src/devfs.dart';
 import 'package:flutter_tools/src/device.dart';
 import 'package:flutter_tools/src/features.dart';
@@ -2259,11 +2258,11 @@ _FakeRunWebDevice _createRunWebDevice({
         (
           Device device, {
           required BuildInfo buildInfo,
+          required FlutterDeviceFactoryContext context,
           required DevelopmentShaderCompiler developmentShaderCompiler,
           required FlutterProject flutterProject,
           required ResidentCompiler? generator,
           required TargetPlatform targetPlatform,
-          required ToolContext toolContext,
           Map<String, Object?> platformArgs = const <String, Object?>{},
           UrlTunneller? urlTunneller,
           String? userIdentifier,
@@ -2272,9 +2271,9 @@ _FakeRunWebDevice _createRunWebDevice({
           final created = _FakeRunWebFlutterDevice(
             device,
             buildInfo: buildInfo,
+            context: context,
             developmentShaderCompiler: developmentShaderCompiler,
             targetPlatform: targetPlatform,
-            toolContext: toolContext,
             webConfig: webConfig,
           );
           onCreated?.call(created);
@@ -2311,9 +2310,9 @@ class _FakeRunWebFlutterDevice extends FlutterDevice {
   _FakeRunWebFlutterDevice(
     super.device, {
     required super.buildInfo,
+    required super.context,
     required super.developmentShaderCompiler,
     required super.targetPlatform,
-    required super.toolContext,
     this.webConfig = const WebDebugConfig(),
   }) : super(generator: null) {
     devFS = _FakeRunWebDevFS();

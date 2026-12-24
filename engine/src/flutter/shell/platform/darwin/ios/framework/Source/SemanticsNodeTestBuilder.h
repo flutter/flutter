@@ -85,6 +85,13 @@ class SemanticsNodeBuilder {
     return *this;
   }
 
+  /// Sets the IDs of the node's children in hit-test order, for nodes whose
+  /// hit-test order differs from the traversal order that `Children` sets.
+  SemanticsNodeBuilder& HitTestChildren(std::vector<int32_t> children) {
+    node_.childrenInHitTestOrder = std::move(children);
+    return *this;
+  }
+
   /// Sets the IDs of the node's custom accessibility actions.
   SemanticsNodeBuilder& CustomActions(std::vector<int32_t> action_ids) {
     node_.customAccessibilityActions = std::move(action_ids);

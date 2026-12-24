@@ -14,15 +14,16 @@
 #include "flutter/shell/platform/darwin/ios/framework/Source/overlay_layer_pool.h"
 #import "flutter/shell/platform/darwin/ios/ios_context.h"
 
+@class FlutterPlatformViewsController;
+
 namespace flutter {
 
 class IOSExternalViewEmbedder : public ExternalViewEmbedder {
  public:
-  IOSExternalViewEmbedder(
-      __weak FlutterPlatformViewsController* platform_views_controller,
-      const std::shared_ptr<IOSContext>& context,
-      fml::RefPtr<fml::TaskRunner> platform_task_runner,
-      fml::RefPtr<fml::TaskRunner> raster_task_runner);
+  IOSExternalViewEmbedder(__weak FlutterPlatformViewsController* platform_views_controller,
+                          const std::shared_ptr<IOSContext>& context,
+                          fml::RefPtr<fml::TaskRunner> platform_task_runner,
+                          fml::RefPtr<fml::TaskRunner> raster_task_runner);
 
   // |ExternalViewEmbedder|
   virtual ~IOSExternalViewEmbedder() override;
@@ -130,46 +131,39 @@ class IOSExternalViewEmbedder : public ExternalViewEmbedder {
 
   // |ExternalViewEmbedder|
   void BeginFrame(GrDirectContext* context,
-                  const fml::RefPtr<fml::RasterThreadMerger>&
-                      raster_thread_merger) override;
+                  const fml::RefPtr<fml::RasterThreadMerger>& raster_thread_merger) override;
 
   // |ExternalViewEmbedder|
-  void PrepareFlutterView(DlISize frame_size,
-                          double device_pixel_ratio) override;
+  void PrepareFlutterView(DlISize frame_size, double device_pixel_ratio) override;
 
   // |ExternalViewEmbedder|
-  void PrerollCompositeEmbeddedView(
-      int64_t view_id,
-      std::unique_ptr<flutter::EmbeddedViewParams> params) override;
+  void PrerollCompositeEmbeddedView(int64_t view_id,
+                                    std::unique_ptr<flutter::EmbeddedViewParams> params) override;
 
   // |ExternalViewEmbedder|
   DlCanvas* CompositeEmbeddedView(int64_t view_id) override;
 
   // |ExternalViewEmbedder|
-  void SubmitFlutterView(
-      int64_t flutter_view_id,
-      GrDirectContext* context,
-      const std::shared_ptr<impeller::AiksContext>& aiks_context,
-      std::unique_ptr<SurfaceFrame> frame) override;
+  void SubmitFlutterView(int64_t flutter_view_id,
+                         GrDirectContext* context,
+                         const std::shared_ptr<impeller::AiksContext>& aiks_context,
+                         std::unique_ptr<SurfaceFrame> frame) override;
 
   // |ExternalViewEmbedder|
   bool SupportsDynamicThreadMerging() override;
 
   // |ExternalViewEmbedder|
-  void PushFilterToVisitedPlatformViews(
-      const std::shared_ptr<DlImageFilter>& filter,
-      const DlRect& filter_rect) override;
+  void PushFilterToVisitedPlatformViews(const std::shared_ptr<DlImageFilter>& filter,
+                                        const DlRect& filter_rect) override;
 
   // |ExternalViewEmbedder|
   void PushClipRectToVisitedPlatformViews(const DlRect& clip_rect) override;
 
   // |ExternalViewEmbedder|
-  void PushClipRRectToVisitedPlatformViews(
-      const DlRoundRect& clip_rrect) override;
+  void PushClipRRectToVisitedPlatformViews(const DlRoundRect& clip_rrect) override;
 
   // |ExternalViewEmbedder|
-  void PushClipRSuperellipseToVisitedPlatformViews(
-      const DlRoundSuperellipse& clip_rse) override;
+  void PushClipRSuperellipseToVisitedPlatformViews(const DlRoundSuperellipse& clip_rse) override;
 
   // |ExternalViewEmbedder|
   void PushClipPathToVisitedPlatformViews(const DlPath& clip_path) override;

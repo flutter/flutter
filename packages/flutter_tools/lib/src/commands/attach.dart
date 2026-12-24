@@ -5,12 +5,9 @@
 import 'dart:async';
 
 import 'package:meta/meta.dart';
-import 'package:unified_analytics/unified_analytics.dart';
 import 'package:vm_service/vm_service.dart';
 
 import '../android/android_device.dart';
-import '../application_package.dart';
-import '../asset.dart';
 import '../base/common.dart';
 import '../base/file_system.dart';
 import '../base/io.dart';
@@ -19,21 +16,16 @@ import '../base/net.dart';
 import '../base/signals.dart';
 import '../base/terminal.dart';
 import '../build_info.dart';
-import '../build_system/build_system.dart';
-import '../build_system/build_targets.dart';
 import '../compile.dart';
-import '../context/tool_context.dart';
 import '../convert.dart';
 import '../daemon.dart';
 import '../device.dart';
 import '../device_port_forwarder.dart';
 import '../device_vm_service_discovery_for_attach.dart';
-import '../features.dart';
 import '../hook_runner.dart' show FlutterHookRunner;
 import '../ios/devices.dart';
 import '../ios/simulators.dart';
 import '../macos/macos_ipad_device.dart';
-import '../macos/xcode.dart';
 import '../mdns_discovery.dart';
 import '../project.dart';
 import '../resident_runner.dart';
@@ -375,10 +367,10 @@ known, it can be explicitly provided to attach via the command-line, e.g.
 
     final FlutterDevice flutterDevice = await device.createFlutterDevice(
       buildInfo: buildInfo,
+      context: context,
       flutterProject: projectFactory.fromDirectory(fs.currentDirectory),
       residentCompilerFactory: residentCompilerFactory,
       targetModelOverride: TargetModel(getValue(DebuggingOptionDescriptors.fuchsiaTargetModel)),
-      toolContext: context.toolContext,
       userIdentifier: userIdentifier,
     );
     flutterDevice.vmServiceUri = vmServiceUri;
@@ -401,34 +393,20 @@ known, it can be explicitly provided to attach via the command-line, e.g.
     return buildInfo.isDebug
         ? _hotRunnerFactory.build(
             flutterDevices,
+            context: context,
             target: targetFile,
             debuggingOptions: debuggingOptions,
             projectRootPath: getValue(DebuggingOptionDescriptors.projectRoot),
             dillOutputPath: getValue(BuildInfoOptions.outputDill),
             nativeAssetsYamlFile: getValue(BuildInfoOptions.nativeAssetsYamlFile),
-            analytics: context.analytics,
-            applicationPackageFactory: context.applicationPackageFactory,
-            assetBundleFactory: context.assetBundleFactory,
-            buildSystem: context.buildSystem,
-            buildTargets: context.buildTargets,
             dartBuilder: context.flutterHookRunner,
-            featureFlags: context.featureFlags,
-            toolContext: context.toolContext,
-            xcode: context.xcode,
           )
         : ColdRunner(
             flutterDevices,
+            context: context,
             target: targetFile,
             debuggingOptions: debuggingOptions,
             dartBuilder: context.flutterHookRunner,
-            analytics: context.analytics,
-            applicationPackageFactory: context.applicationPackageFactory,
-            assetBundleFactory: context.assetBundleFactory,
-            buildSystem: context.buildSystem,
-            buildTargets: context.buildTargets,
-            featureFlags: context.featureFlags,
-            toolContext: context.toolContext,
-            xcode: context.xcode,
           );
   }
 
@@ -603,16 +581,9 @@ known, it can be explicitly provided to attach via the command-line, e.g.
 class HotRunnerFactory {
   HotRunner build(
     List<FlutterDevice> devices, {
-    required Analytics analytics,
-    required ApplicationPackageFactory applicationPackageFactory,
-    required AssetBundleFactory assetBundleFactory,
-    required BuildSystem buildSystem,
-    required BuildTargets buildTargets,
+    required ResidentRunnerContext context,
     required DebuggingOptions debuggingOptions,
-    required FeatureFlags featureFlags,
     required String target,
-    required ToolContext toolContext,
-    required Xcode? xcode,
     File? applicationBinary,
     bool benchmarkMode = false,
     FlutterHookRunner? dartBuilder,
@@ -623,16 +594,9 @@ class HotRunnerFactory {
     bool stayResident = true,
   }) => HotRunner(
     devices,
-    analytics: analytics,
-    applicationPackageFactory: applicationPackageFactory,
-    assetBundleFactory: assetBundleFactory,
-    buildSystem: buildSystem,
-    buildTargets: buildTargets,
+    context: context,
     debuggingOptions: debuggingOptions,
-    featureFlags: featureFlags,
     target: target,
-    toolContext: toolContext,
-    xcode: xcode,
     benchmarkMode: benchmarkMode,
     applicationBinary: applicationBinary,
     hostIsIde: hostIsIde,

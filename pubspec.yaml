@@ -141,17 +141,17 @@ dependencies:
   meta: ^1.19.0
   metrics_center: 1.0.15
   mime: 2.1.0
-  native_toolchain_c: 0.19.6
+  native_toolchain_c: 0.19.7
   nested: 1.0.0
   node_preamble: 2.0.2
   package_config: 2.2.0
   path: ^1.9.1
-  path_provider: 2.1.6
-  path_provider_android: 2.3.1
-  path_provider_foundation: 2.6.0
-  path_provider_linux: 2.2.2
+  path_provider: 2.1.7
+  path_provider_android: 2.3.2
+  path_provider_foundation: 2.6.1
+  path_provider_linux: 2.2.3
   path_provider_platform_interface: 2.1.3
-  path_provider_windows: 2.3.0
+  path_provider_windows: 2.3.1
   petitparser: 7.3.0
   platform: 3.2.0
   plugin_platform_interface: 2.1.8
@@ -222,4 +222,4 @@ dependencies:
 dev_dependencies:
   ffigen: 23.0.0
 
-# PUBSPEC CHECKSUM: djr1oh
+# PUBSPEC CHECKSUM: pq6cge

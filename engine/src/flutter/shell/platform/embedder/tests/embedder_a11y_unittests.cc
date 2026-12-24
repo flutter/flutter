@@ -171,10 +171,16 @@ TEST_F(EmbedderA11yTest, A11yTreeIsConsistentUsingV3Callbacks) {
 
           if (node->id == 128) {
             ASSERT_EQ(0x3f3, node->platform_view_id);
+            ASSERT_STREQ(node->min_value, "minimum");
+            ASSERT_STREQ(node->max_value, "maximum");
           } else {
             ASSERT_NE(kFlutterSemanticsNodeIdBatchEnd, node->id);
             ASSERT_EQ(0, node->platform_view_id);
+            ASSERT_STREQ(node->min_value, "");
+            ASSERT_STREQ(node->max_value, "");
           }
+          // The nodes have no locale.
+          ASSERT_STREQ(node->locale, "");
         }
 
         semantics_update_latch.Signal();
@@ -286,6 +292,17 @@ TEST_F(EmbedderA11yTest, A11yStringAttributes) {
         // Verify identifier
         {
           ASSERT_EQ(std::string(node->identifier), "identifier");
+        }
+
+        // Verify locale
+        {
+          ASSERT_STREQ(node->locale, "fr-CA");
+        }
+
+        // Verify range values
+        {
+          ASSERT_STREQ(node->min_value, "-10");
+          ASSERT_STREQ(node->max_value, "100");
         }
 
         // Verify label

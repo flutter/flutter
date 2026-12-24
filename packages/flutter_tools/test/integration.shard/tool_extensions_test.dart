@@ -9,39 +9,71 @@ import 'package:flutter_tools/src/base/io.dart';
 import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/experimental/extension_discovery.dart';
-import 'package:flutter_tools_core/flutter_tools_core.dart';
-import 'package:yaml/yaml.dart';
+import 'package:package_config/package_config.dart';
 
 import '../src/common.dart';
 import 'test_utils.dart';
 
+void _seedProjectWithLinuxPrototypeExtension(
+  Directory projectDir, {
+  String packageName = 'test_ext_project',
+}) {
+  projectDir.createSync(recursive: true);
+  final String flutterRoot = getFlutterRoot();
+  final Directory flutterToolsDir = fileSystem
+      .directory(flutterRoot)
+      .childDirectory('packages')
+      .childDirectory('flutter_tools');
+  final Directory prototypeDir = flutterToolsDir
+      .childDirectory('packages')
+      .childDirectory('flutter_tools_extension_linux_prototype');
+
+  projectDir.childFile('pubspec.yaml').writeAsStringSync('''
+name: $packageName
+environment:
+  sdk: ^3.7.0-0
+dev_dependencies:
+  flutter_tools_extension_linux_prototype:
+    path: ${prototypeDir.path}
+''');
+
+  final File sourcePackageConfig = flutterToolsDir
+      .childDirectory('.dart_tool')
+      .childFile('package_config.json');
+  final PackageConfig sourceConfig = PackageConfig.parseBytes(
+    sourcePackageConfig.readAsBytesSync(),
+    sourcePackageConfig.absolute.uri,
+  );
+  final buffer = StringBuffer();
+  PackageConfig.writeString(sourceConfig, buffer);
+  projectDir.childDirectory('.dart_tool').childFile('package_config.json')
+    ..createSync(recursive: true)
+    ..writeAsStringSync(buffer.toString());
+}
+
 const _linuxPrototypePackageName = 'flutter_tools_extension_linux_prototype';
 
-Future<(Uri, Uri, ExtensionPackageConfig)> _resolveLinuxPrototypeExtension() async {
+Future<(Uri, Uri)> _resolveLinuxPrototypeExtension() async {
   final Uri? libUri = await Isolate.resolvePackageUri(
     Uri.parse('package:$_linuxPrototypePackageName/$_linuxPrototypePackageName.dart'),
   );
   expect(libUri, isNotNull);
-  final Uri entrypointUri = libUri!.resolve('../bin/$_linuxPrototypePackageName.dart');
+  final Uri entrypointUri = libUri!.resolve('../extension/flutter_tools/extension.dart');
   final Uri? packageConfigUri = await Isolate.packageConfig;
   expect(packageConfigUri, isNotNull);
-
-  final Uri configUri = libUri.resolve('../extension/flutter_tools/config.yaml');
-  final rawYaml = loadYaml(fileSystem.file(configUri).readAsStringSync()) as YamlMap;
-  final expectedConfig = ExtensionPackageConfig.fromMap(
-    rawYaml.cast<String, Object?>(),
-    packageName: _linuxPrototypePackageName,
-  );
-  return (entrypointUri, packageConfigUri!, expectedConfig);
+  return (entrypointUri, packageConfigUri!);
 }
 
 void main() {
   final bool isLinux = const LocalPlatform().isLinux;
   late Directory tempHome;
+  late Directory workspaceProjectDir;
   late Map<String, String> baseEnv;
 
   setUpAll(() {
     tempHome = createResolvedTempDirectorySync('tool_extensions_home.');
+    workspaceProjectDir = tempHome.childDirectory('workspace_project');
+    _seedProjectWithLinuxPrototypeExtension(workspaceProjectDir);
     baseEnv = <String, String>{
       'HOME': tempHome.path,
       'USERPROFILE': tempHome.path,
@@ -57,6 +89,7 @@ void main() {
   test('flutter doctor executes extension validators when enabled', () async {
     final ProcessResult result = await processManager.run(
       <String>[flutterBin, 'doctor', '-v'],
+      workingDirectory: workspaceProjectDir.path,
       environment: <String, String>{...baseEnv, 'FLUTTER_TOOL_EXTENSIONS': 'true'},
     );
 
@@ -72,6 +105,7 @@ void main() {
   test('flutter config outputs extension settings when enabled', () async {
     final ProcessResult result = await processManager.run(
       <String>[flutterBin, 'config', '--list'],
+      workingDirectory: workspaceProjectDir.path,
       environment: <String, String>{...baseEnv, 'FLUTTER_TOOL_EXTENSIONS': 'true'},
     );
 
@@ -96,11 +130,11 @@ void main() {
     }
     final env = <String, String>{...baseEnv, 'FLUTTER_TOOL_EXTENSIONS': 'true'};
 
-    final ProcessResult setResult = await processManager.run(<String>[
-      flutterBin,
-      'config',
-      '--linux-gtk-version=4',
-    ], environment: env);
+    final ProcessResult setResult = await processManager.run(
+      <String>[flutterBin, 'config', '--linux-gtk-version=4'],
+      workingDirectory: workspaceProjectDir.path,
+      environment: env,
+    );
     expect(
       setResult.exitCode,
       0,
@@ -108,19 +142,19 @@ void main() {
     );
     expect(setResult.stdout, contains('Setting "linux-gtk-version" value to "4".'));
 
-    final ProcessResult listAfterSet = await processManager.run(<String>[
-      flutterBin,
-      'config',
-      '--list',
-    ], environment: env);
+    final ProcessResult listAfterSet = await processManager.run(
+      <String>[flutterBin, 'config', '--list'],
+      workingDirectory: workspaceProjectDir.path,
+      environment: env,
+    );
     expect(listAfterSet.exitCode, 0);
     expect(listAfterSet.stdout, contains('    linux-gtk-version: 4'));
 
-    final ProcessResult clearActionResult = await processManager.run(<String>[
-      flutterBin,
-      'config',
-      '--clear-linux-custom-settings',
-    ], environment: env);
+    final ProcessResult clearActionResult = await processManager.run(
+      <String>[flutterBin, 'config', '--clear-linux-custom-settings'],
+      workingDirectory: workspaceProjectDir.path,
+      environment: env,
+    );
     expect(
       clearActionResult.exitCode,
       0,
@@ -128,11 +162,11 @@ void main() {
     );
     expect(clearActionResult.stdout, contains('Removing "linux-gtk-version" value.'));
 
-    final ProcessResult listAfterClear = await processManager.run(<String>[
-      flutterBin,
-      'config',
-      '--list',
-    ], environment: env);
+    final ProcessResult listAfterClear = await processManager.run(
+      <String>[flutterBin, 'config', '--list'],
+      workingDirectory: workspaceProjectDir.path,
+      environment: env,
+    );
     expect(listAfterClear.exitCode, 0);
     expect(listAfterClear.stdout, contains('    linux-gtk-version: 3'));
   });
@@ -140,6 +174,7 @@ void main() {
   test('flutter devices outputs custom extension device when enabled', () async {
     final ProcessResult result = await processManager.run(
       <String>[flutterBin, 'devices'],
+      workingDirectory: workspaceProjectDir.path,
       environment: <String, String>{...baseEnv, 'FLUTTER_TOOL_EXTENSIONS': 'true'},
     );
 
@@ -152,25 +187,27 @@ void main() {
   });
 
   test('tool extensions are disabled by default', () async {
-    final ProcessResult doctorResult = await processManager.run(<String>[
-      flutterBin,
-      'doctor',
-      '-v',
-    ], environment: baseEnv);
+    final ProcessResult doctorResult = await processManager.run(
+      <String>[flutterBin, 'doctor', '-v'],
+      workingDirectory: workspaceProjectDir.path,
+      environment: baseEnv,
+    );
     expect(doctorResult.stdout, isNot(contains('Linux Custom Extension Prototype')));
     expect(doctorResult.exitCode, 0);
-    final ProcessResult configResult = await processManager.run(<String>[
-      flutterBin,
-      'config',
-      '--list',
-    ], environment: baseEnv);
+
+    final ProcessResult configResult = await processManager.run(
+      <String>[flutterBin, 'config', '--list'],
+      workingDirectory: workspaceProjectDir.path,
+      environment: baseEnv,
+    );
     expect(configResult.stdout, isNot(contains('Extension Settings:')));
     expect(configResult.exitCode, 0);
 
-    final ProcessResult devicesResult = await processManager.run(<String>[
-      flutterBin,
-      'devices',
-    ], environment: baseEnv);
+    final ProcessResult devicesResult = await processManager.run(
+      <String>[flutterBin, 'devices'],
+      workingDirectory: workspaceProjectDir.path,
+      environment: baseEnv,
+    );
     expect(devicesResult.stdout, isNot(contains('Linux Custom Extension Prototype Device')));
     expect(devicesResult.exitCode, 0);
   });
@@ -182,12 +219,8 @@ void main() {
       if (projectDir.existsSync()) {
         projectDir.deleteSync(recursive: true);
       }
+      _seedProjectWithLinuxPrototypeExtension(projectDir, packageName: 'custom_app_prebuilt');
       projectDir.childDirectory('linux').createSync(recursive: true);
-      projectDir.childFile('pubspec.yaml').writeAsStringSync('''
-name: custom_app_prebuilt
-environment:
-  sdk: ^3.0.0
-''');
 
       final File envOutFile = projectDir.childFile('prebuilt_env.txt');
       final File envTmpFile = projectDir.childFile('prebuilt_env.txt.tmp');
@@ -255,10 +288,12 @@ exit 0
       };
       final ProcessResult baseline = await processManager.run(
         <String>[flutterBin, 'emulators'],
+        workingDirectory: workspaceProjectDir.path,
         environment: <String, String>{...envWithoutAndroid, 'FLUTTER_TOOL_EXTENSIONS': 'false'},
       );
       final ProcessResult enabled = await processManager.run(
         <String>[flutterBin, 'emulators'],
+        workingDirectory: workspaceProjectDir.path,
         environment: <String, String>{...envWithoutAndroid, 'FLUTTER_TOOL_EXTENSIONS': 'true'},
       );
 
@@ -284,12 +319,7 @@ exit 0
       if (projectDir.existsSync()) {
         projectDir.deleteSync(recursive: true);
       }
-      projectDir.createSync(recursive: true);
-      projectDir.childFile('pubspec.yaml').writeAsStringSync('''
-name: custom_install_app
-environment:
-  sdk: ^3.7.0-0
-''');
+      _seedProjectWithLinuxPrototypeExtension(projectDir, packageName: 'custom_install_app');
       final File binaryFile = projectDir.childFile('prebuilt_bundle.bin')
         ..writeAsStringSync('binary-payload');
 
@@ -332,6 +362,7 @@ environment:
   test('flutter devices -v gracefully shuts down active tool extensions on exit', () async {
     final ProcessResult result = await processManager.run(
       <String>[flutterBin, 'devices', '-v'],
+      workingDirectory: workspaceProjectDir.path,
       environment: <String, String>{...baseEnv, 'FLUTTER_TOOL_EXTENSIONS': 'true'},
     );
 
@@ -348,12 +379,10 @@ environment:
   // Regression tests moved from general.shard for https://github.com/flutter/flutter/issues/195966.
   test('ExtensionConnection.spawnUri spawns extension script and completes handshake', () async {
     final logger = BufferLogger.test();
-    final (Uri entrypointUri, Uri packageConfigUri, ExtensionPackageConfig expectedConfig) =
-        await _resolveLinuxPrototypeExtension();
+    final (Uri entrypointUri, Uri packageConfigUri) = await _resolveLinuxPrototypeExtension();
 
     final ExtensionConnection connection = await ExtensionConnection.spawnUri(
       entrypointUri,
-      expectedConfig: expectedConfig,
       extensionName: _linuxPrototypePackageName,
       logger: logger,
       packageConfigUri: packageConfigUri,
@@ -363,55 +392,15 @@ environment:
     expect(connection.extensionName, _linuxPrototypePackageName);
     expect(
       connection.capabilities.services,
-      containsAll(const <String>['diagnostics', 'config', 'build', 'template']),
-    );
-  });
-
-  test('ExtensionConnection.spawnUri throws StateError when expectedConfig does not match capabilities', () async {
-    final logger = BufferLogger.test();
-    final (Uri entrypointUri, Uri packageConfigUri, ExtensionPackageConfig prototypeConfig) =
-        await _resolveLinuxPrototypeExtension();
-
-    await expectLater(
-      ExtensionConnection.spawnUri(
-        entrypointUri,
-        expectedConfig: ExtensionPackageConfig(
-          name: _linuxPrototypePackageName,
-          hostPlatforms: prototypeConfig.hostPlatforms,
-          services: const <String>{'diagnostics'},
-        ),
-        logger: logger,
-        packageConfigUri: packageConfigUri,
-      ),
-      throwsA(
-        isA<StateError>().having(
-          (StateError e) => e.message,
-          'message',
-          contains('capabilities mismatch: extension/flutter_tools/config.yaml declares services'),
-        ),
-      ),
-    );
-
-    await expectLater(
-      ExtensionConnection.spawnUri(
-        entrypointUri,
-        expectedConfig: ExtensionPackageConfig(
-          name: _linuxPrototypePackageName,
-          hostPlatforms: const <String>{'macos'},
-          services: prototypeConfig.services,
-        ),
-        logger: logger,
-        packageConfigUri: packageConfigUri,
-      ),
-      throwsA(
-        isA<StateError>().having(
-          (StateError e) => e.message,
-          'message',
-          contains(
-            'capabilities mismatch: extension/flutter_tools/config.yaml declares host_platforms',
-          ),
-        ),
-      ),
+      containsAll(const <String>[
+        'diagnostics',
+        'config',
+        'template',
+        'device',
+        'build',
+        'clean',
+        'artifact',
+      ]),
     );
   });
 

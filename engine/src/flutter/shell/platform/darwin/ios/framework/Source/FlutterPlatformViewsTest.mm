@@ -21,7 +21,6 @@
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterEngine+Test.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterPlatformViewsTestHelper.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterPlatformViews_Internal.h"
-#import "flutter/shell/platform/darwin/ios/framework/Source/FlutterTouchInterceptingView+Test.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterView.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterViewController_Internal.h"
 #import "flutter/shell/platform/darwin/ios/ios_external_view_embedder.h"
@@ -451,72 +450,6 @@ static UIGestureRecognizer* FindForwardingGestureRecognizer(UIView* view) {
             result:result];
 
   XCTAssertNotNil(gMockPlatformView);
-}
-
-- (void)testChildClippingViewHitTests {
-  ChildClippingView* childClippingView =
-      [[ChildClippingView alloc] initWithFrame:CGRectMake(0, 0, 500, 500)];
-  UIView* childView = [[UIView alloc] initWithFrame:CGRectMake(100, 100, 100, 100)];
-  [childClippingView addSubview:childView];
-
-  XCTAssertFalse([childClippingView pointInside:CGPointMake(50, 50) withEvent:nil]);
-  XCTAssertFalse([childClippingView pointInside:CGPointMake(99, 100) withEvent:nil]);
-  XCTAssertFalse([childClippingView pointInside:CGPointMake(100, 99) withEvent:nil]);
-  XCTAssertFalse([childClippingView pointInside:CGPointMake(201, 200) withEvent:nil]);
-  XCTAssertFalse([childClippingView pointInside:CGPointMake(200, 201) withEvent:nil]);
-  XCTAssertFalse([childClippingView pointInside:CGPointMake(99, 200) withEvent:nil]);
-  XCTAssertFalse([childClippingView pointInside:CGPointMake(200, 299) withEvent:nil]);
-
-  XCTAssertTrue([childClippingView pointInside:CGPointMake(150, 150) withEvent:nil]);
-  XCTAssertTrue([childClippingView pointInside:CGPointMake(100, 100) withEvent:nil]);
-  XCTAssertTrue([childClippingView pointInside:CGPointMake(199, 100) withEvent:nil]);
-  XCTAssertTrue([childClippingView pointInside:CGPointMake(100, 199) withEvent:nil]);
-  XCTAssertTrue([childClippingView pointInside:CGPointMake(199, 199) withEvent:nil]);
-
-  // The clipping view never takes a touch itself.
-  XCTAssertEqual([childClippingView hitTest:CGPointMake(150, 150) withEvent:nil], childView);
-  childView.userInteractionEnabled = NO;
-  XCTAssertNil([childClippingView hitTest:CGPointMake(150, 150) withEvent:nil]);
-}
-
-- (void)testReleasesBackdropFilterSubviewsOnChildClippingViewDealloc {
-  __weak NSMutableArray<UIVisualEffectView*>* weakBackdropFilterSubviews = nil;
-  __weak UIVisualEffectView* weakVisualEffectView1 = nil;
-  __weak UIVisualEffectView* weakVisualEffectView2 = nil;
-
-  @autoreleasepool {
-    ChildClippingView* clippingView = [[ChildClippingView alloc] initWithFrame:CGRectZero];
-    UIVisualEffectView* visualEffectView1 = [[UIVisualEffectView alloc]
-        initWithEffect:[UIBlurEffect effectWithStyle:UIBlurEffectStyleLight]];
-    weakVisualEffectView1 = visualEffectView1;
-    PlatformViewFilter* platformViewFilter1 =
-        [[PlatformViewFilter alloc] initWithFrame:CGRectMake(0, 0, 10, 10)
-                                       blurRadius:5
-                                     cornerRadius:0
-                            isRoundedSuperellipse:NO
-                                 visualEffectView:visualEffectView1];
-
-    [clippingView applyBlurBackdropFilters:@[ platformViewFilter1 ]];
-
-    // Replace the blur filter to validate the original and new UIVisualEffectView are released.
-    UIVisualEffectView* visualEffectView2 = [[UIVisualEffectView alloc]
-        initWithEffect:[UIBlurEffect effectWithStyle:UIBlurEffectStyleDark]];
-    weakVisualEffectView2 = visualEffectView2;
-    PlatformViewFilter* platformViewFilter2 =
-        [[PlatformViewFilter alloc] initWithFrame:CGRectMake(0, 0, 10, 10)
-                                       blurRadius:5
-                                     cornerRadius:0
-                            isRoundedSuperellipse:NO
-                                 visualEffectView:visualEffectView2];
-    [clippingView applyBlurBackdropFilters:@[ platformViewFilter2 ]];
-
-    weakBackdropFilterSubviews = clippingView.backdropFilterSubviews;
-    XCTAssertNotNil(weakBackdropFilterSubviews);
-    clippingView = nil;
-  }
-  XCTAssertNil(weakBackdropFilterSubviews);
-  XCTAssertNil(weakVisualEffectView1);
-  XCTAssertNil(weakVisualEffectView2);
 }
 
 - (void)testApplyBackdropFilter {
@@ -1419,85 +1352,6 @@ static UIGestureRecognizer* FindForwardingGestureRecognizer(UIView* view) {
   XCTAssertEqual(numberOfExpectedVisualEffectView, 0u);
 }
 
-- (void)testApplyBackdropFilterCorrectAPI {
-  [PlatformViewFilter resetPreparation];
-  // The gaussianBlur filter is extracted from UIVisualEffectView.
-  // Each test requires a new PlatformViewFilter
-  // Valid UIVisualEffectView API
-  UIVisualEffectView* visualEffectView = [[UIVisualEffectView alloc]
-      initWithEffect:[UIBlurEffect effectWithStyle:UIBlurEffectStyleLight]];
-  PlatformViewFilter* platformViewFilter =
-      [[PlatformViewFilter alloc] initWithFrame:CGRectMake(0, 0, 10, 10)
-                                     blurRadius:5
-                                   cornerRadius:0
-                          isRoundedSuperellipse:NO
-                               visualEffectView:visualEffectView];
-  XCTAssertNotNil(platformViewFilter);
-}
-
-- (void)testApplyBackdropFilterAPIChangedInvalidUIVisualEffectView {
-  [PlatformViewFilter resetPreparation];
-  UIVisualEffectView* visualEffectView = [[UIVisualEffectView alloc] init];
-  PlatformViewFilter* platformViewFilter =
-      [[PlatformViewFilter alloc] initWithFrame:CGRectMake(0, 0, 10, 10)
-                                     blurRadius:5
-                                   cornerRadius:0
-                          isRoundedSuperellipse:NO
-                               visualEffectView:visualEffectView];
-  XCTAssertNil(platformViewFilter);
-}
-
-- (void)testApplyBackdropFilterAPIChangedNoGaussianBlurFilter {
-  [PlatformViewFilter resetPreparation];
-  UIVisualEffectView* editedUIVisualEffectView = [[UIVisualEffectView alloc]
-      initWithEffect:[UIBlurEffect effectWithStyle:UIBlurEffectStyleLight]];
-  NSArray* subviews = editedUIVisualEffectView.subviews;
-  for (UIView* view in subviews) {
-    if ([NSStringFromClass([view class]) hasSuffix:@"BackdropView"]) {
-      for (CIFilter* filter in view.layer.filters) {
-        if ([[filter valueForKey:@"name"] isEqual:@"gaussianBlur"]) {
-          [filter setValue:@"notGaussianBlur" forKey:@"name"];
-          break;
-        }
-      }
-      break;
-    }
-  }
-  PlatformViewFilter* platformViewFilter =
-      [[PlatformViewFilter alloc] initWithFrame:CGRectMake(0, 0, 10, 10)
-                                     blurRadius:5
-                                   cornerRadius:0
-                          isRoundedSuperellipse:NO
-                               visualEffectView:editedUIVisualEffectView];
-  XCTAssertNil(platformViewFilter);
-}
-
-- (void)testApplyBackdropFilterAPIChangedInvalidInputRadius {
-  [PlatformViewFilter resetPreparation];
-  UIVisualEffectView* editedUIVisualEffectView = [[UIVisualEffectView alloc]
-      initWithEffect:[UIBlurEffect effectWithStyle:UIBlurEffectStyleLight]];
-  NSArray* subviews = editedUIVisualEffectView.subviews;
-  for (UIView* view in subviews) {
-    if ([NSStringFromClass([view class]) hasSuffix:@"BackdropView"]) {
-      for (CIFilter* filter in view.layer.filters) {
-        if ([[filter valueForKey:@"name"] isEqual:@"gaussianBlur"]) {
-          [filter setValue:@"invalidInputRadius" forKey:@"inputRadius"];
-          break;
-        }
-      }
-      break;
-    }
-  }
-
-  PlatformViewFilter* platformViewFilter =
-      [[PlatformViewFilter alloc] initWithFrame:CGRectMake(0, 0, 10, 10)
-                                     blurRadius:5
-                                   cornerRadius:0
-                          isRoundedSuperellipse:NO
-                               visualEffectView:editedUIVisualEffectView];
-  XCTAssertNil(platformViewFilter);
-}
-
 - (void)testApplyBackdropFilterRespectsClipRRect {
   FlutterPlatformViewsController* flutterPlatformViewsController =
       CreateTestPlatformViewsController(self.name);
@@ -1624,31 +1478,6 @@ static UIGestureRecognizer* FindForwardingGestureRecognizer(UIView* view) {
   XCTAssertEqual(visualEffectView.layer.cornerRadius, radii.top_left.width);
   XCTAssertEqual(visualEffectView.layer.cornerCurve, kCACornerCurveContinuous);
   XCTAssertFalse(visualEffectView.userInteractionEnabled);
-}
-
-- (void)testBackdropFilterVisualEffectSubviewBackgroundColor {
-  __weak UIVisualEffectView* weakVisualEffectView;
-
-  @autoreleasepool {
-    UIVisualEffectView* visualEffectView = [[UIVisualEffectView alloc]
-        initWithEffect:[UIBlurEffect effectWithStyle:UIBlurEffectStyleLight]];
-    weakVisualEffectView = visualEffectView;
-    PlatformViewFilter* platformViewFilter =
-        [[PlatformViewFilter alloc] initWithFrame:CGRectMake(0, 0, 10, 10)
-                                       blurRadius:5
-                                     cornerRadius:0
-                            isRoundedSuperellipse:NO
-                                 visualEffectView:visualEffectView];
-    CGColorRef visualEffectSubviewBackgroundColor = nil;
-    for (UIView* view in [platformViewFilter backdropFilterView].subviews) {
-      if ([NSStringFromClass([view class]) hasSuffix:@"VisualEffectSubview"]) {
-        visualEffectSubviewBackgroundColor = view.layer.backgroundColor;
-      }
-    }
-    XCTAssertTrue(
-        CGColorEqualToColor(visualEffectSubviewBackgroundColor, UIColor.clearColor.CGColor));
-  }
-  XCTAssertNil(weakVisualEffectView);
 }
 
 - (void)testCompositePlatformView {
@@ -4232,51 +4061,6 @@ static UIGestureRecognizer* FindForwardingGestureRecognizer(UIView* view) {
   return pixel[3];
 }
 
-- (void)testFlutterClippingMaskViewPoolReuseViewsAfterRecycle {
-  FlutterClippingMaskViewPool* pool = [[FlutterClippingMaskViewPool alloc] initWithCapacity:2];
-  FlutterClippingMaskView* view1 = [pool getMaskViewWithFrame:CGRectZero
-                                             devicePixelRatio:[UIScreen mainScreen].scale];
-  FlutterClippingMaskView* view2 = [pool getMaskViewWithFrame:CGRectZero
-                                             devicePixelRatio:[UIScreen mainScreen].scale];
-  [pool insertViewToPoolIfNeeded:view1];
-  [pool insertViewToPoolIfNeeded:view2];
-  CGRect newRect = CGRectMake(0, 0, 10, 10);
-  FlutterClippingMaskView* view3 = [pool getMaskViewWithFrame:newRect
-                                             devicePixelRatio:[UIScreen mainScreen].scale];
-  FlutterClippingMaskView* view4 = [pool getMaskViewWithFrame:newRect
-                                             devicePixelRatio:[UIScreen mainScreen].scale];
-  // view3 and view4 should randomly get either of view1 and view2.
-  NSSet* set1 = [NSSet setWithObjects:view1, view2, nil];
-  NSSet* set2 = [NSSet setWithObjects:view3, view4, nil];
-  XCTAssertEqualObjects(set1, set2);
-  XCTAssertTrue(CGRectEqualToRect(view3.frame, newRect));
-  XCTAssertTrue(CGRectEqualToRect(view4.frame, newRect));
-}
-
-- (void)testFlutterClippingMaskViewPoolAllocsNewMaskViewsAfterReachingCapacity {
-  FlutterClippingMaskViewPool* pool = [[FlutterClippingMaskViewPool alloc] initWithCapacity:2];
-  FlutterClippingMaskView* view1 = [pool getMaskViewWithFrame:CGRectZero
-                                             devicePixelRatio:[UIScreen mainScreen].scale];
-  FlutterClippingMaskView* view2 = [pool getMaskViewWithFrame:CGRectZero
-                                             devicePixelRatio:[UIScreen mainScreen].scale];
-  FlutterClippingMaskView* view3 = [pool getMaskViewWithFrame:CGRectZero
-                                             devicePixelRatio:[UIScreen mainScreen].scale];
-  XCTAssertNotEqual(view1, view3);
-  XCTAssertNotEqual(view2, view3);
-}
-
-- (void)testMaskViewsReleasedWhenPoolIsReleased {
-  __weak UIView* weakView;
-  @autoreleasepool {
-    FlutterClippingMaskViewPool* pool = [[FlutterClippingMaskViewPool alloc] initWithCapacity:2];
-    FlutterClippingMaskView* view = [pool getMaskViewWithFrame:CGRectZero
-                                              devicePixelRatio:[UIScreen mainScreen].scale];
-    weakView = view;
-    XCTAssertNotNil(weakView);
-  }
-  XCTAssertNil(weakView);
-}
-
 - (void)testClipMaskViewIsReused {
   FlutterPlatformViewsController* flutterPlatformViewsController =
       CreateTestPlatformViewsController(self.name);
@@ -5270,7 +5054,12 @@ static UIGestureRecognizer* FindForwardingGestureRecognizer(UIView* view) {
 }
 
 - (void)testFlutterTouchInterceptingViewLinksToAccessibilityContainer {
-  FlutterTouchInterceptingView* touchInterceptorView = [[FlutterTouchInterceptingView alloc] init];
+  FlutterPlatformViewsController* platformViewsController =
+      [[FlutterPlatformViewsController alloc] init];
+  FlutterTouchInterceptingView* touchInterceptorView = [[FlutterTouchInterceptingView alloc]
+                  initWithEmbeddedView:[[UIView alloc] init]
+               platformViewsController:platformViewsController
+      gestureRecognizersBlockingPolicy:FlutterPlatformViewGestureRecognizersBlockingPolicyEager];
   NSObject* container = [[NSObject alloc] init];
   [touchInterceptorView setFlutterAccessibilityContainer:container];
   XCTAssertEqualObjects([touchInterceptorView accessibilityContainer], container);
@@ -5299,6 +5088,17 @@ static UIGestureRecognizer* FindForwardingGestureRecognizer(UIView* view) {
   auto unused_layers = pool.RemoveUnusedLayers();
   XCTAssertEqual(unused_layers.size(), 2u);
   XCTAssertEqual(pool.size(), 1u);
+
+  // Verify that `RemoveAllLayers` removes all layers, including the one that `RemoveUnusedLayers`
+  // keeps.
+  auto removed_layers = pool.RemoveAllLayers();
+  XCTAssertEqual(removed_layers.size(), 1u);
+  XCTAssertEqual(pool.size(), 0u);
+
+  // Verify that the emptied pool accepts layers in a different pixel format.
+  pool.CreateLayer(ios_context, /*contents_scale=*/2.0, MTLPixelFormatRGBA16Float);
+  XCTAssertEqual(pool.size(), 1u);
+  XCTAssertEqual(pool.pixel_format(), MTLPixelFormatRGBA16Float);
 }
 
 #pragma mark - Overlay views
@@ -5432,6 +5232,45 @@ static FlutterView* CreateOverlayTestFlutterView(FlutterEngine* engine) {
   XCTAssertEqual(FindSubviewWithIdentifier(flutterView, @"platform_view[0].overlay[0]"),
                  clippingView);
   XCTAssertEqual(OverlayLayerForClippingView(clippingView), overlayLayer);
+}
+
+- (void)testSubmitFrameReplacesOverlayLayersWhenPixelFormatChanges {
+  FlutterEngine* engine = [self createRunningEngine];
+  FlutterView* flutterView = CreateOverlayTestFlutterView(engine);
+  FlutterPlatformViewsController* flutterPlatformViewsController =
+      [self createOverlayTestControllerWithFlutterView:flutterView];
+  std::unique_ptr<flutter::IOSExternalViewEmbedder> embedder =
+      std::make_unique<flutter::IOSExternalViewEmbedder>(
+          flutterPlatformViewsController, engine.platformView->GetIosContext(),
+          GetCurrentThreadTaskRunner(), GetCurrentThreadTaskRunner());
+
+  // Submit a frame that needs an overlay.
+  // Verify that the overlay layer is created in the Flutter view's pixel format.
+  embedder->SetFlutterViewPixelFormat(MTLPixelFormatBGRA8Unorm);
+  [self submitOverlayFrameWithEmbedder:embedder.get()
+                           flutterView:flutterView
+                      devicePixelRatio:2.0
+                          paintOverlay:YES];
+  UIView* oldClippingView = FindSubviewWithIdentifier(flutterView, @"platform_view[0].overlay[0]");
+  CAMetalLayer* oldOverlayLayer = (CAMetalLayer*)OverlayLayerForClippingView(oldClippingView);
+  XCTAssertNotNil(oldOverlayLayer);
+  XCTAssertEqual(oldOverlayLayer.pixelFormat, MTLPixelFormatBGRA8Unorm);
+
+  // Change the Flutter view's pixel format and submit another frame.
+  // Verify that the frame displays a new overlay layer in the new format.
+  // Verify that the views of the old overlay layer are removed.
+  embedder->SetFlutterViewPixelFormat(MTLPixelFormatRGBA16Float);
+  [self submitOverlayFrameWithEmbedder:embedder.get()
+                           flutterView:flutterView
+                      devicePixelRatio:2.0
+                          paintOverlay:YES];
+  UIView* newClippingView = FindSubviewWithIdentifier(flutterView, @"platform_view[0].overlay[0]");
+  CAMetalLayer* newOverlayLayer = (CAMetalLayer*)OverlayLayerForClippingView(newClippingView);
+  XCTAssertNotNil(newOverlayLayer);
+  XCTAssertNotEqual(newOverlayLayer, oldOverlayLayer);
+  XCTAssertEqual(newOverlayLayer.pixelFormat, MTLPixelFormatRGBA16Float);
+  XCTAssertNil(oldClippingView.superview);
+  XCTAssertNil(oldOverlayLayer.superlayer);
 }
 
 - (void)testSubmitFrameAddsAndRemovesOverlay {

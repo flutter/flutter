@@ -30,6 +30,7 @@ CAPABILITY_TEST(SupportsDeviceTransientTextures, false);
 CAPABILITY_TEST(SupportsTriangleFan, false);
 CAPABILITY_TEST(SupportsExtendedRangeFormats, false);
 CAPABILITY_TEST(NeedsPartitionedHostBuffer, false);
+CAPABILITY_TEST(NeedsTextureGradients, false);
 
 TEST(CapabilitiesTest, DefaultColorFormat) {
   auto defaults = CapabilitiesBuilder().Build();

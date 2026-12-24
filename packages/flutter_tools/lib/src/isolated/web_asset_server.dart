@@ -26,9 +26,9 @@ import '../base/platform.dart';
 import '../build_info.dart';
 import '../cache.dart';
 import '../compile.dart' show kDdcCanaryFeatures;
-import '../context/tool_context.dart';
 import '../convert.dart';
 import '../dart/package_map.dart';
+import '../devfs.dart';
 import '../version.dart';
 import '../web/bootstrap.dart';
 import '../web/chrome.dart';
@@ -79,10 +79,10 @@ class WebAssetServer implements AssetReader {
     this._digests, {
     required this.webRenderer,
     required this.useLocalCanvasKit,
-    required this._toolContext,
+    required this._context,
     this._baseHref,
     this._webDefines = const <String, String>{},
-  }) : basePath = WebTemplate.baseHref(htmlTemplate(_toolContext.fs, 'index.html', _kDefaultIndex));
+  }) : basePath = WebTemplate.baseHref(htmlTemplate(_context.fs, 'index.html', _kDefaultIndex));
 
   // Fallback to "application/octet-stream" on null which
   // makes no claims as to the structure of the data.
@@ -207,19 +207,19 @@ class WebAssetServer implements AssetReader {
     Uri entrypoint,
     ExpressionCompiler? expressionCompiler, {
     required bool useLocalCanvasKit,
-    required ToolContext toolContext,
+    required WebAssetServerContext context,
     required WebDebugConfig webConfig,
     bool testMode = false,
     DwdsLauncher dwdsLauncher = Dwds.start,
     bool useDwdsWebSocketConnection = false,
   }) async {
-    final ToolContext(
+    final WebAssetServerContext(
       :Cache cache,
       :Config config,
       :FileSystem fs,
       :Logger logger,
       :Platform platform,
-    ) = toolContext;
+    ) = context;
     final WebDevServerConfig webDevServerConfig =
         webConfig.devServerConfig ?? const WebDevServerConfig();
     final String hostname = webDevServerConfig.host;
@@ -280,7 +280,7 @@ class WebAssetServer implements AssetReader {
       digests,
       webRenderer: webConfig.renderer,
       useLocalCanvasKit: useLocalCanvasKit,
-      toolContext: toolContext,
+      context: context,
       baseHref: webDevServerConfig.baseHref,
       webDefines: webConfig.webDefines,
     );
@@ -502,8 +502,12 @@ class WebAssetServer implements AssetReader {
       return shelf.Response.ok(bytes, headers: headers);
     }
 
-    final ToolContext(:Artifacts artifacts, :Config config, :FileSystem fs, :Platform platform) =
-        _toolContext;
+    final WebAssetServerContext(
+      :Artifacts artifacts,
+      :Config config,
+      :FileSystem fs,
+      :Platform platform,
+    ) = _context;
     File file = _resolveDartFile(requestPath);
 
     if (!file.existsSync() && requestPath.startsWith('canvaskit/')) {
@@ -606,11 +610,14 @@ class WebAssetServer implements AssetReader {
 
   final bool useLocalCanvasKit;
 
-  final ToolContext _toolContext;
+  final WebAssetServerContext _context;
 
   String get _buildConfigString {
-    final ToolContext(:Artifacts artifacts, :FlutterVersion flutterVersion, :FileSystem fs) =
-        _toolContext;
+    final WebAssetServerContext(
+      :Artifacts artifacts,
+      :FlutterVersion flutterVersion,
+      :FileSystem fs,
+    ) = _context;
     final wasmHashes = <String, String>{};
     for (final String path in _webMemoryFS.files.keys) {
       if (path.endsWith('.wasm')) {
@@ -651,7 +658,7 @@ _flutter.buildConfig = ${jsonEncode(buildConfig)};
   }
 
   File get _flutterJsFile {
-    final ToolContext(:Artifacts artifacts, :FileSystem fs) = _toolContext;
+    final WebAssetServerContext(:Artifacts artifacts, :FileSystem fs) = _context;
     return fs.file(
       fs.path.join(artifacts.getHostArtifact(HostArtifact.flutterJsDirectory).path, 'flutter.js'),
     );
@@ -659,7 +666,7 @@ _flutter.buildConfig = ${jsonEncode(buildConfig)};
 
   String get _flutterBootstrapJsContent {
     final WebTemplate bootstrapTemplate = getWebTemplate(
-      _toolContext.fs,
+      _context.fs,
       'flutter_bootstrap.js',
       generateDefaultFlutterBootstrapScript(),
     );
@@ -667,7 +674,7 @@ _flutter.buildConfig = ${jsonEncode(buildConfig)};
       baseHref: _baseHref ?? '/',
       buildConfig: _buildConfigString,
       flutterJsFile: _flutterJsFile,
-      logger: _toolContext.logger,
+      logger: _context.logger,
       webDefines: _webDefines,
     );
   }
@@ -680,7 +687,7 @@ _flutter.buildConfig = ${jsonEncode(buildConfig)};
   }
 
   shelf.Response _serveIndexHtml() {
-    final WebTemplate indexHtml = getWebTemplate(_toolContext.fs, 'index.html', _kDefaultIndex);
+    final WebTemplate indexHtml = getWebTemplate(_context.fs, 'index.html', _kDefaultIndex);
     return shelf.Response.ok(
       indexHtml.withSubstitutions(
         baseHref: _baseHref ?? '/',
@@ -689,7 +696,7 @@ _flutter.buildConfig = ${jsonEncode(buildConfig)};
         buildConfig: _buildConfigString,
         flutterJsFile: _flutterJsFile,
         flutterBootstrapJs: _flutterBootstrapJsContent,
-        logger: _toolContext.logger,
+        logger: _context.logger,
         webDefines: _webDefines,
       ),
       encoding: utf8,
@@ -713,7 +720,8 @@ _flutter.buildConfig = ${jsonEncode(buildConfig)};
         return entrypointCacheDirectory.childFile('web_entrypoint.dart');
     }
 
-    final ToolContext(:Artifacts artifacts, :FileSystem fs, :Platform platform) = _toolContext;
+    final WebAssetServerContext(:Artifacts artifacts, :FileSystem fs, :Platform platform) =
+        _context;
     final File missing = fs.currentDirectory.childFile('.non_existent_file');
     if (!isRelativeRequestPath(path)) {
       return missing;
@@ -806,12 +814,11 @@ _flutter.buildConfig = ${jsonEncode(buildConfig)};
     return missing;
   }
 
-  File get _resolveDartSdkJsFile => _toolContext.fs.file(
-    _toolContext.artifacts.getHostArtifact(kDDCSdkArtifactMap[webRenderer]!),
-  );
+  File get _resolveDartSdkJsFile =>
+      _context.fs.file(_context.artifacts.getHostArtifact(kDDCSdkArtifactMap[webRenderer]!));
 
-  File get _resolveDartSdkJsMapFile => _toolContext.fs.file(
-    _toolContext.artifacts.getHostArtifact(kDDCSdkSourcemapsArtifactMap[webRenderer]!),
+  File get _resolveDartSdkJsMapFile => _context.fs.file(
+    _context.artifacts.getHostArtifact(kDDCSdkSourcemapsArtifactMap[webRenderer]!),
   );
 
   @override

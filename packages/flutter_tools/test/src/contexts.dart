@@ -47,6 +47,8 @@ import 'package:flutter_tools/src/custom_devices/custom_devices_config.dart';
 import 'package:flutter_tools/src/dart/pub.dart';
 import 'package:flutter_tools/src/device.dart';
 import 'package:flutter_tools/src/doctor.dart';
+import 'package:flutter_tools/src/drive/drive_service.dart';
+import 'package:flutter_tools/src/drive/web_driver_service.dart';
 import 'package:flutter_tools/src/emulator.dart';
 import 'package:flutter_tools/src/experimental/extension_artifact_manager.dart';
 import 'package:flutter_tools/src/experimental/extension_build_manager.dart';
@@ -61,8 +63,11 @@ import 'package:flutter_tools/src/ios/simulators.dart';
 import 'package:flutter_tools/src/ios/xcodeproj.dart';
 import 'package:flutter_tools/src/isolated/build_targets.dart';
 import 'package:flutter_tools/src/isolated/mustache_template.dart';
+import 'package:flutter_tools/src/linux/linux_device.dart';
 import 'package:flutter_tools/src/macos/cocoapods.dart';
 import 'package:flutter_tools/src/macos/cocoapods_validator.dart';
+import 'package:flutter_tools/src/macos/macos_device.dart';
+import 'package:flutter_tools/src/macos/macos_workflow.dart';
 import 'package:flutter_tools/src/macos/xcdevice.dart';
 import 'package:flutter_tools/src/macos/xcode.dart';
 import 'package:flutter_tools/src/native_assets.dart';
@@ -77,6 +82,8 @@ import 'package:flutter_tools/src/runner/local_engine.dart';
 import 'package:flutter_tools/src/template.dart';
 import 'package:flutter_tools/src/version.dart';
 import 'package:flutter_tools/src/windows/visual_studio.dart';
+import 'package:flutter_tools/src/windows/windows_device.dart';
+import 'package:flutter_tools/src/windows/windows_workflow.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 
 import 'android_common.dart';
@@ -778,38 +785,29 @@ class TestFlutterCommandRunnerContext extends TestFlutterCommandContext
     super.analytics,
     super.androidContext,
     super.appleContext,
-    this._applicationPackageFactory,
     this._artifacts,
     this._botDetector,
     super.cache,
-    this._cocoaPods,
     super.config,
     this._deviceManager,
     this._devtoolsLauncher,
-    this._doctor,
     this._extensionManager,
     super.featureFlags,
     super.fileSystemUtils,
     super.flutterVersion,
     super.fs,
-    this._gradleUtils,
     this._localEngineLocator,
     super.logger,
     super.os,
     super.outputPreferences,
     super.platform,
-    this._plistParser,
     super.preRunValidator,
     super.processInfo,
-    this._processManager,
     super.projectFactory,
-    this._pub,
     this._shutdownHooks,
     super.signals,
     super.stdio,
     super.systemClock,
-    this._templateLocator,
-    this._templateRenderer,
     super.toolContext,
     super.userMessages,
   });
@@ -819,47 +817,32 @@ class TestFlutterCommandRunnerContext extends TestFlutterCommandContext
     super.analytics,
     super.androidContext,
     super.appleContext,
-    ApplicationPackageFactory? applicationPackageFactory,
     Artifacts? artifacts,
     BotDetector? botDetector,
     super.cache,
-    CocoaPods? cocoaPods,
     super.config,
     DeviceManager? deviceManager,
     DevtoolsLauncher? devtoolsLauncher,
-    Doctor? doctor,
     ExtensionManager? extensionManager,
     super.featureFlags,
     super.fileSystemUtils,
     super.flutterVersion,
     super.fs,
-    GradleUtils? gradleUtils,
     LocalEngineLocator? localEngineLocator,
     super.logger,
     super.os,
     super.outputPreferences,
     super.platform,
-    PlistParser? plistParser,
     super.preRunValidator,
     super.processInfo,
-    ProcessManager? processManager,
     super.projectFactory,
-    Pub? pub,
     ShutdownHooks? shutdownHooks,
     super.signals,
     super.stdio,
     super.systemClock,
-    TemplateLocator? templateLocator,
-    TemplateRenderer? templateRenderer,
     super.toolContext,
     super.userMessages,
-  }) : _applicationPackageFactory =
-           applicationPackageFactory ??
-           _fromProvider<ApplicationPackageFactoryProvider, ApplicationPackageFactory>(
-             other,
-             (p) => p.applicationPackageFactory,
-           ),
-       _artifacts =
+  }) : _artifacts =
            artifacts ??
            toolContext?.artifacts ??
            _fromProvider<ArtifactsProvider, Artifacts>(other, (p) => p.artifacts),
@@ -867,10 +850,6 @@ class TestFlutterCommandRunnerContext extends TestFlutterCommandContext
            botDetector ??
            toolContext?.botDetector ??
            _fromProvider<BotDetectorProvider, BotDetector>(other, (p) => p.botDetector),
-       _cocoaPods =
-           cocoaPods ??
-           appleContext?.cocoaPods ??
-           _fromProvider<CocoaPodsProvider, CocoaPods>(other, (p) => p.cocoaPods),
        _deviceManager =
            deviceManager ??
            _fromProvider<DeviceManagerProvider, DeviceManager>(other, (p) => p.deviceManager),
@@ -880,17 +859,12 @@ class TestFlutterCommandRunnerContext extends TestFlutterCommandContext
              other,
              (p) => p.devtoolsLauncher,
            ),
-       _doctor = doctor ?? _fromProvider<DoctorProvider, Doctor>(other, (p) => p.doctor),
        _extensionManager =
            extensionManager ??
            _fromProvider<ExtensionManagerProvider, ExtensionManager>(
              other,
              (p) => p.extensionManager,
            ),
-       _gradleUtils =
-           gradleUtils ??
-           androidContext?.gradleUtils ??
-           _fromProvider<GradleUtilsProvider, GradleUtils>(other, (p) => p.gradleUtils),
        _localEngineLocator =
            localEngineLocator ??
            toolContext?.localEngineLocator ??
@@ -898,56 +872,19 @@ class TestFlutterCommandRunnerContext extends TestFlutterCommandContext
              other,
              (p) => p.localEngineLocator,
            ),
-       _plistParser =
-           plistParser ??
-           appleContext?.plistParser ??
-           _fromProvider<PlistParserProvider, PlistParser>(other, (p) => p.plistParser),
-       _processManager =
-           processManager ??
-           toolContext?.processManager ??
-           _fromProvider<ProcessManagerProvider, ProcessManager>(other, (p) => p.processManager),
-       _pub = pub ?? _fromProvider<PubProvider, Pub>(other, (p) => p.pub),
        _shutdownHooks =
            shutdownHooks ??
            toolContext?.shutdownHooks ??
            _fromProvider<ShutdownHooksProvider, ShutdownHooks>(other, (p) => p.shutdownHooks),
-       _templateLocator =
-           templateLocator ??
-           _fromProvider<TemplateLocatorProvider, TemplateLocator>(other, (p) => p.templateLocator),
-       _templateRenderer =
-           templateRenderer ??
-           _fromProvider<TemplateRendererProvider, TemplateRenderer>(
-             other,
-             (p) => p.templateRenderer,
-           ),
        super.from();
 
-  final ApplicationPackageFactory? _applicationPackageFactory;
   final Artifacts? _artifacts;
   final BotDetector? _botDetector;
-  final CocoaPods? _cocoaPods;
   final DeviceManager? _deviceManager;
   final DevtoolsLauncher? _devtoolsLauncher;
-  final Doctor? _doctor;
   final ExtensionManager? _extensionManager;
-  final GradleUtils? _gradleUtils;
   final LocalEngineLocator? _localEngineLocator;
-  final PlistParser? _plistParser;
-  final ProcessManager? _processManager;
-  final Pub? _pub;
   final ShutdownHooks? _shutdownHooks;
-  final TemplateLocator? _templateLocator;
-  final TemplateRenderer? _templateRenderer;
-
-  @override
-  late final ApplicationPackageFactory applicationPackageFactory =
-      _applicationPackageFactory ??
-      FlutterApplicationPackageFactory(
-        androidSdkBuilder: () => androidContext.androidSdk,
-        plistParserBuilder: () => plistParser,
-        templateLocator: templateLocator,
-        toolContext: toolContext,
-      );
 
   @override
   late final Artifacts artifacts = switch (_artifacts ?? _toolContext?.artifacts) {
@@ -961,23 +898,13 @@ class TestFlutterCommandRunnerContext extends TestFlutterCommandContext
       _botDetector ?? _toolContext?.botDetector ?? const FakeBotDetector(false);
 
   @override
-  late final CocoaPods cocoaPods = _cocoaPods ?? _appleContext?.cocoaPods ?? FakeCocoaPods();
-
-  @override
   late final DeviceManager deviceManager = _deviceManager ?? FakeDeviceManager();
 
   @override
   late final DevtoolsLauncher devtoolsLauncher = _devtoolsLauncher ?? FakeDevtoolsLauncher();
 
   @override
-  late final Doctor doctor = _doctor ?? FakeDoctor();
-
-  @override
   late final ExtensionManager extensionManager = _extensionManager ?? FakeExtensionManager();
-
-  @override
-  late final GradleUtils gradleUtils =
-      _gradleUtils ?? _androidContext?.gradleUtils ?? FakeGradleUtils();
 
   @override
   late final LocalEngineLocator localEngineLocator =
@@ -992,27 +919,8 @@ class TestFlutterCommandRunnerContext extends TestFlutterCommandContext
       );
 
   @override
-  late final PlistParser plistParser =
-      _plistParser ?? _appleContext?.plistParser ?? FakePlistParser();
-
-  @override
-  late final ProcessManager processManager =
-      _processManager ?? _toolContext?.processManager ?? FakeProcessManager.empty();
-
-  @override
-  late final Pub pub = _pub ?? const ThrowingPub();
-
-  @override
   late final ShutdownHooks shutdownHooks =
       _shutdownHooks ?? _toolContext?.shutdownHooks ?? ShutdownHooks();
-
-  @override
-  late final TemplateLocator templateLocator =
-      _templateLocator ?? TemplateLocator(flutterRoot: cache.flutterRoot);
-
-  @override
-  late final TemplateRenderer templateRenderer =
-      _templateRenderer ?? const MustacheTemplateRenderer();
 }
 
 /// Shared strict test context for [AnalyzeCommand].
@@ -1955,4 +1863,168 @@ class TestRunCommandContext extends TestPubAndTargetDevicesCommandContext
 
   @override
   late final Xcode xcode = _xcode ?? _appleContext?.xcode ?? FakeXcode();
+}
+
+/// Shared strict test context for [WebDriverService].
+class TestWebDriverServiceContext extends TestAppDaemonContext implements WebDriverServiceContext {
+  TestWebDriverServiceContext({super.toolContext})
+    : super(
+        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
+        featureFlags: TestFeatureFlags(isWebEnabled: true),
+      );
+
+  @override
+  late final ProcessUtils processUtils =
+      _toolContext?.processUtils ?? ProcessUtils(processManager: processManager, logger: logger);
+}
+
+/// Shared strict test context for [FlutterDriverService].
+class TestFlutterDriverServiceContext implements FlutterDriverServiceContext {
+  TestFlutterDriverServiceContext({
+    required this.applicationPackageFactory,
+    required this.devtoolsLauncher,
+    required this._toolContext,
+  });
+
+  final ToolContext _toolContext;
+
+  @override
+  final ApplicationPackageFactory applicationPackageFactory;
+
+  @override
+  Artifacts get artifacts => _toolContext.artifacts;
+
+  @override
+  final DevtoolsLauncher devtoolsLauncher;
+
+  @override
+  FlutterVersion get flutterVersion => _toolContext.flutterVersion;
+
+  @override
+  FileSystem get fs => _toolContext.fs;
+
+  @override
+  Logger get logger => _toolContext.logger;
+
+  @override
+  Platform get platform => _toolContext.platform;
+
+  @override
+  ProcessUtils get processUtils => _toolContext.processUtils;
+
+  @override
+  FlutterProjectFactory get projectFactory => _toolContext.projectFactory;
+}
+
+/// Shared strict test context for desktop devices and device discoveries
+/// ([LinuxDevices], [MacOSDevices], and [WindowsDevices]).
+class TestDesktopDevicesContext
+    implements LinuxDevicesContext, MacOSDevicesContext, WindowsDevicesContext {
+  TestDesktopDevicesContext({
+    this.analytics = const NoOpAnalytics(),
+    this.botDetector = const FakeBotDetector(false),
+    this._cache,
+    FeatureFlags? featureFlags,
+    FileSystem? fs,
+    Logger? logger,
+    this._macOSWorkflow,
+    OperatingSystemUtils? os,
+    Platform? platform,
+    ProcessManager? processManager,
+    this._windowsWorkflow,
+  }) : featureFlags = featureFlags ?? TestFeatureFlags(),
+       fs = fs ?? MemoryFileSystem.test(),
+       logger = logger ?? BufferLogger.test(),
+       os = os ?? FakeOperatingSystemUtils(),
+       platform = platform ?? FakePlatform(),
+       processManager = processManager ?? FakeProcessManager.any();
+
+  final Cache? _cache;
+  final MacOSWorkflow? _macOSWorkflow;
+  final WindowsWorkflow? _windowsWorkflow;
+
+  @override
+  final Analytics analytics;
+
+  @override
+  late final AppleContext appleContext = FakeAppleContext();
+
+  @override
+  late final Artifacts artifacts = Artifacts.test(fileSystem: fs);
+
+  @override
+  final BotDetector botDetector;
+
+  @override
+  late final Cache cache = _cache ?? Cache.test(fileSystem: fs, processManager: processManager);
+
+  @override
+  late final Config config = FakeConfig();
+
+  @override
+  final FeatureFlags featureFlags;
+
+  @override
+  late final FileSystemUtils fileSystemUtils = FileSystemUtils(fileSystem: fs, platform: platform);
+
+  @override
+  final FileSystem fs;
+
+  @override
+  final Logger logger;
+
+  @override
+  late final MacOSWorkflow macOSWorkflow =
+      _macOSWorkflow ?? MacOSWorkflow(featureFlags: featureFlags, platform: platform);
+
+  @override
+  final OperatingSystemUtils os;
+
+  @override
+  final Platform platform;
+
+  @override
+  final ProcessManager processManager;
+
+  @override
+  late final ProcessUtils processUtils = ProcessUtils(
+    processManager: processManager,
+    logger: logger,
+  );
+
+  @override
+  late final FlutterProjectFactory projectFactory = FlutterProjectFactory(
+    fileSystem: fs,
+    logger: logger,
+    config: config,
+  );
+
+  @override
+  late final TemplateRenderer templateRenderer = FakeTemplateRenderer();
+
+  @override
+  late final AnsiTerminal terminal = FakeTerminal();
+
+  @override
+  late final ToolContext toolContext = FakeToolContext(
+    artifacts: artifacts,
+    botDetector: botDetector,
+    cache: cache,
+    config: config,
+    fs: fs,
+    logger: logger,
+    os: os,
+    platform: platform,
+    processManager: processManager,
+  );
+
+  @override
+  late final UserMessages userMessages = UserMessages();
+
+  @override
+  late final VisualStudio visualStudio = VisualStudio(toolContext: toolContext);
+
+  @override
+  late final WindowsWorkflow windowsWorkflow =
+      _windowsWorkflow ?? WindowsWorkflow(featureFlags: featureFlags, platform: platform);
 }

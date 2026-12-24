@@ -237,6 +237,24 @@ class ContentContext {
 
   const Capabilities& GetDeviceCapabilities() const;
 
+  /// @brief  The pixel format of the color attachment of offscreen render
+  ///         targets, such as those of save layers, filters, and snapshots.
+  ///
+  ///         This is the format set by `SetOffscreenColorFormat`, or the
+  ///         default color format of the capabilities if none has been set.
+  PixelFormat GetOffscreenColorFormat() const;
+
+  /// @brief  Sets the pixel format of the color attachment of offscreen render
+  ///         targets created from now on.
+  ///
+  ///         Except on OpenGL ES, `RenderToTarget` sets this to the format of
+  ///         the render target it draws to, so that the offscreen render
+  ///         targets it creates match that render target.
+  ///
+  ///         Like the rest of this class, this must only be called on the
+  ///         thread that renders with it.
+  void SetOffscreenColorFormat(PixelFormat format);
+
   using SubpassCallback =
       std::function<bool(const ContentContext&, RenderPass&)>;
 
@@ -397,6 +415,9 @@ class ContentContext {
   std::shared_ptr<HostBuffer> indexes_host_buffer_;
   std::shared_ptr<Texture> empty_texture_;
   std::unique_ptr<TextShadowCache> text_shadow_cache_;
+
+  /// See `GetOffscreenColorFormat`.
+  std::optional<PixelFormat> offscreen_color_format_;
 
   bool is_texture_caching_enabled_ = false;
   mutable std::unordered_map<const flutter::DlImage*, std::shared_ptr<Texture>>

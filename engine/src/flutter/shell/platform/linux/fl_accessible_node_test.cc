@@ -6,7 +6,12 @@
 #include "flutter/shell/platform/linux/testing/linux_test.h"
 #include "gtest/gtest.h"
 
+#include <vector>
+
+#include "flutter/shell/platform/embedder/test_utils/proc_table_replacement.h"
 #include "flutter/shell/platform/linux/fl_accessible_node.h"
+#include "flutter/shell/platform/linux/fl_engine_private.h"
+#include "flutter/shell/platform/linux/public/flutter_linux/fl_standard_message_codec.h"
 #include "flutter/shell/platform/linux/testing/mock_gtk.h"
 
 class FlAccessibleNodeTest : public flutter::testing::LinuxTest {
@@ -179,6 +184,63 @@ TEST_F(FlAccessibleNodeTest, CheckedAndToggledFlags) {
   g_object_unref(state5);
 }
 
+TEST_F(FlAccessibleNodeTest, MixedCheckState) {
+  g_autoptr(FlAccessibleNode) node = fl_accessible_node_new(engine, 123, 0);
+  AtkObject* accessible = ATK_OBJECT(node);
+
+  FlutterSemanticsFlags flags = {};
+  flags.is_checked = kFlutterCheckStateFalse;
+  fl_accessible_node_set_flags(node, &flags);
+
+  EXPECT_CALL(mock_gtk, atk_object_notify_state_change(
+                            accessible, ATK_STATE_INDETERMINATE, TRUE));
+  flags.is_checked = kFlutterCheckStateMixed;
+  fl_accessible_node_set_flags(node, &flags);
+  fl_accessible_node_set_flags(node, &flags);
+  AtkStateSet* mixed_state = atk_object_ref_state_set(accessible);
+  EXPECT_TRUE(atk_state_set_contains_state(mixed_state, ATK_STATE_CHECKABLE));
+  EXPECT_TRUE(
+      atk_state_set_contains_state(mixed_state, ATK_STATE_INDETERMINATE));
+  EXPECT_FALSE(atk_state_set_contains_state(mixed_state, ATK_STATE_CHECKED));
+  g_object_unref(mixed_state);
+
+  EXPECT_CALL(mock_gtk, atk_object_notify_state_change(
+                            accessible, ATK_STATE_CHECKED, TRUE));
+  EXPECT_CALL(mock_gtk, atk_object_notify_state_change(
+                            accessible, ATK_STATE_INDETERMINATE, FALSE));
+  flags.is_checked = kFlutterCheckStateTrue;
+  fl_accessible_node_set_flags(node, &flags);
+  AtkStateSet* checked_state = atk_object_ref_state_set(accessible);
+  EXPECT_TRUE(atk_state_set_contains_state(checked_state, ATK_STATE_CHECKED));
+  EXPECT_FALSE(
+      atk_state_set_contains_state(checked_state, ATK_STATE_INDETERMINATE));
+  g_object_unref(checked_state);
+
+  EXPECT_CALL(mock_gtk, atk_object_notify_state_change(
+                            accessible, ATK_STATE_INDETERMINATE, TRUE));
+  EXPECT_CALL(mock_gtk, atk_object_notify_state_change(
+                            accessible, ATK_STATE_CHECKED, FALSE));
+  flags.is_checked = kFlutterCheckStateMixed;
+  fl_accessible_node_set_flags(node, &flags);
+  AtkStateSet* mixed_again_state = atk_object_ref_state_set(accessible);
+  EXPECT_TRUE(
+      atk_state_set_contains_state(mixed_again_state, ATK_STATE_INDETERMINATE));
+  EXPECT_FALSE(
+      atk_state_set_contains_state(mixed_again_state, ATK_STATE_CHECKED));
+  g_object_unref(mixed_again_state);
+
+  EXPECT_CALL(mock_gtk, atk_object_notify_state_change(
+                            accessible, ATK_STATE_INDETERMINATE, FALSE));
+  flags.is_checked = kFlutterCheckStateFalse;
+  fl_accessible_node_set_flags(node, &flags);
+  AtkStateSet* unchecked_state = atk_object_ref_state_set(accessible);
+  EXPECT_FALSE(
+      atk_state_set_contains_state(unchecked_state, ATK_STATE_INDETERMINATE));
+  EXPECT_FALSE(
+      atk_state_set_contains_state(unchecked_state, ATK_STATE_CHECKED));
+  g_object_unref(unchecked_state);
+}
+
 // Checks the Flutter selected flag is mapped to ATK flags.
 TEST_F(FlAccessibleNodeTest, SelectedFlags) {
   g_autoptr(FlAccessibleNode) node = fl_accessible_node_new(engine, 123, 0);
@@ -206,6 +268,68 @@ TEST_F(FlAccessibleNodeTest, SelectedFlags) {
   EXPECT_TRUE(atk_state_set_contains_state(state3, ATK_STATE_SELECTED));
   g_object_unref(state3);
 }
+
+// MOCK_ENGINE_PROC is leaky by design
+// NOLINTBEGIN(clang-analyzer-core.StackAddressEscape)
+TEST_F(FlAccessibleNodeTest, Selection) {
+  StartEngine();
+
+  std::vector<int64_t> tapped_ids;
+  fl_engine_get_embedder_api(engine)->SendSemanticsAction = MOCK_ENGINE_PROC(
+      SendSemanticsAction,
+      ([&tapped_ids](auto engine, const FlutterSendSemanticsActionInfo* info) {
+        EXPECT_EQ(info->action, kFlutterSemanticsActionTap);
+        tapped_ids.push_back(info->node_id);
+        return kSuccess;
+      }));
+
+  g_autoptr(FlAccessibleNode) tabs = fl_accessible_node_new(engine, 123, 0);
+  g_autoptr(GPtrArray) children =
+      g_ptr_array_new_with_free_func(g_object_unref);
+  FlutterTristate selected[] = {kFlutterTristateFalse, kFlutterTristateTrue,
+                                kFlutterTristateNone};
+  for (int i = 0; i < 3; i++) {
+    FlAccessibleNode* child = fl_accessible_node_new(engine, 123, i + 1);
+    FlutterSemanticsFlags flags = {};
+    flags.is_selected = selected[i];
+    fl_accessible_node_set_flags(child, &flags);
+    fl_accessible_node_set_parent(child, ATK_OBJECT(tabs), i);
+    g_ptr_array_add(children, child);
+  }
+  fl_accessible_node_set_children(tabs, children);
+
+  AtkSelection* selection = ATK_SELECTION(tabs);
+  EXPECT_EQ(atk_selection_get_selection_count(selection), 1);
+  EXPECT_FALSE(atk_selection_is_child_selected(selection, 0));
+  EXPECT_TRUE(atk_selection_is_child_selected(selection, 1));
+  EXPECT_FALSE(atk_selection_is_child_selected(selection, 2));
+  g_autoptr(AtkObject) selected_child =
+      atk_selection_ref_selection(selection, 0);
+  EXPECT_EQ(selected_child, g_ptr_array_index(children, 1));
+  EXPECT_EQ(atk_selection_ref_selection(selection, 1), nullptr);
+
+  // Selecting taps the child.
+  EXPECT_TRUE(atk_selection_add_selection(selection, 0));
+  EXPECT_EQ(tapped_ids, std::vector<int64_t>{1});
+  // Already selected.
+  EXPECT_TRUE(atk_selection_add_selection(selection, 1));
+  // Not selectable.
+  EXPECT_FALSE(atk_selection_add_selection(selection, 2));
+  EXPECT_EQ(tapped_ids.size(), 1u);
+
+  // Selection changes are notified on the parent.
+  int changed_count = 0;
+  g_signal_connect_swapped(tabs, "selection-changed",
+                           G_CALLBACK(+[](int* count) { (*count)++; }),
+                           &changed_count);
+  FlutterSemanticsFlags flags = {};
+  flags.is_selected = kFlutterTristateTrue;
+  fl_accessible_node_set_flags(
+      FL_ACCESSIBLE_NODE(g_ptr_array_index(children, 0)), &flags);
+  EXPECT_EQ(changed_count, 1);
+  EXPECT_EQ(atk_selection_get_selection_count(selection), 2);
+}
+// NOLINTEND(clang-analyzer-core.StackAddressEscape)
 
 // Checks the Flutter expanded flag is mapped to ATK flags.
 TEST_F(FlAccessibleNodeTest, ExpandedFlags) {
@@ -497,6 +621,29 @@ TEST_F(FlAccessibleNodeTest, HeadingLevel) {
   EXPECT_EQ(attributes, nullptr);
 }
 
+// Checks live regions are exposed as ATK attributes.
+TEST_F(FlAccessibleNodeTest, LiveRegion) {
+  g_autoptr(FlAccessibleNode) node = fl_accessible_node_new(engine, 123, 0);
+
+  AtkAttributeSet* attributes = atk_object_get_attributes(ATK_OBJECT(node));
+  EXPECT_EQ(attributes, nullptr);
+
+  FlutterSemanticsFlags flags = {.is_live_region = true};
+  fl_accessible_node_set_flags(node, &flags);
+  attributes = atk_object_get_attributes(ATK_OBJECT(node));
+  int live_count = 0;
+  for (AtkAttributeSet* a = attributes; a != nullptr; a = a->next) {
+    AtkAttribute* attribute = static_cast<AtkAttribute*>(a->data);
+    if (g_str_equal(attribute->name, "live") ||
+        g_str_equal(attribute->name, "container-live")) {
+      EXPECT_STREQ(attribute->value, "polite");
+      live_count++;
+    }
+  }
+  EXPECT_EQ(live_count, 2);
+  atk_attribute_set_free(attributes);
+}
+
 // Checks the identifier is exposed as an "id" attribute.
 TEST_F(FlAccessibleNodeTest, Identifier) {
   g_autoptr(FlAccessibleNode) node = fl_accessible_node_new(engine, 123, 0);
@@ -591,13 +738,106 @@ TEST_F(FlAccessibleNodeTest, ExposesTextViaAtkText) {
 TEST_F(FlAccessibleNodeTest, SetActions) {
   g_autoptr(FlAccessibleNode) node = fl_accessible_node_new(engine, 123, 0);
   fl_accessible_node_set_actions(
-      node, static_cast<FlutterSemanticsAction>(
-                kFlutterSemanticsActionTap | kFlutterSemanticsActionLongPress));
+      node,
+      static_cast<FlutterSemanticsAction>(kFlutterSemanticsActionTap |
+                                          kFlutterSemanticsActionLongPress),
+      nullptr, 0);
 
   EXPECT_EQ(atk_action_get_n_actions(ATK_ACTION(node)), 2);
   EXPECT_STREQ(atk_action_get_name(ATK_ACTION(node), 0), "Tap");
   EXPECT_STREQ(atk_action_get_name(ATK_ACTION(node), 1), "LongPress");
 }
+
+// MOCK_ENGINE_PROC is leaky by design
+// NOLINTBEGIN(clang-analyzer-core.StackAddressEscape)
+TEST_F(FlAccessibleNodeTest, GrabFocusAndScrollTo) {
+  StartEngine();
+
+  std::vector<FlutterSemanticsAction> actions;
+  fl_engine_get_embedder_api(engine)->SendSemanticsAction = MOCK_ENGINE_PROC(
+      SendSemanticsAction,
+      ([&actions](auto engine, const FlutterSendSemanticsActionInfo* info) {
+        actions.push_back(info->action);
+        return kSuccess;
+      }));
+
+  g_autoptr(FlAccessibleNode) node = fl_accessible_node_new(engine, 123, 0);
+
+  // Focus is unsupported, but show on screen is always sent as Flutter
+  // forwards it to a scrollable ancestor.
+  EXPECT_FALSE(atk_component_grab_focus(ATK_COMPONENT(node)));
+  EXPECT_TRUE(
+      atk_component_scroll_to(ATK_COMPONENT(node), ATK_SCROLL_ANYWHERE));
+  EXPECT_EQ(actions, (std::vector<FlutterSemanticsAction>{
+                         kFlutterSemanticsActionShowOnScreen}));
+
+  actions.clear();
+  fl_accessible_node_set_actions(node, kFlutterSemanticsActionFocus, nullptr,
+                                 0);
+  EXPECT_TRUE(atk_component_grab_focus(ATK_COMPONENT(node)));
+  EXPECT_EQ(
+      actions,
+      (std::vector<FlutterSemanticsAction>{kFlutterSemanticsActionFocus}));
+}
+
+TEST_F(FlAccessibleNodeTest, SetCustomActions) {
+  StartEngine();
+
+  FlutterSemanticsAction sent_action = static_cast<FlutterSemanticsAction>(0);
+  int64_t sent_id = -1;
+  fl_engine_get_embedder_api(engine)->SendSemanticsAction = MOCK_ENGINE_PROC(
+      SendSemanticsAction,
+      ([&sent_action, &sent_id](auto engine,
+                                const FlutterSendSemanticsActionInfo* info) {
+        sent_action = info->action;
+        if (info->data_length > 0) {
+          g_autoptr(GBytes) data = g_bytes_new(info->data, info->data_length);
+          g_autoptr(FlStandardMessageCodec) codec =
+              fl_standard_message_codec_new();
+          g_autoptr(FlValue) value = fl_message_codec_decode_message(
+              FL_MESSAGE_CODEC(codec), data, nullptr);
+          sent_id = fl_value_get_int(value);
+        }
+        return kSuccess;
+      }));
+
+  g_autoptr(FlAccessibleNode) node = fl_accessible_node_new(engine, 123, 0);
+  FlutterSemanticsCustomAction2 pin = {
+      .id = 7,
+      .override_action = kFlutterSemanticsActionLongPress,
+      .label = "",
+      .hint = "Pin"};
+  FlutterSemanticsCustomAction2 archive = {
+      .id = 8,
+      .override_action = static_cast<FlutterSemanticsAction>(-1),
+      .label = "Archive"};
+  const FlutterSemanticsCustomAction2* custom_actions[] = {&pin, &archive};
+  fl_accessible_node_set_actions(
+      node,
+      static_cast<FlutterSemanticsAction>(kFlutterSemanticsActionTap |
+                                          kFlutterSemanticsActionLongPress |
+                                          kFlutterSemanticsActionCustomAction),
+      custom_actions, 2);
+
+  // Overrides describe the standard action, rather than adding an action.
+  EXPECT_EQ(atk_action_get_n_actions(ATK_ACTION(node)), 3);
+  EXPECT_STREQ(atk_action_get_name(ATK_ACTION(node), 0), "Tap");
+  EXPECT_EQ(atk_action_get_description(ATK_ACTION(node), 0), nullptr);
+  EXPECT_STREQ(atk_action_get_name(ATK_ACTION(node), 1), "LongPress");
+  EXPECT_STREQ(atk_action_get_description(ATK_ACTION(node), 1), "Pin");
+  EXPECT_STREQ(atk_action_get_name(ATK_ACTION(node), 2), "Archive");
+  EXPECT_STREQ(atk_action_get_description(ATK_ACTION(node), 2), "Archive");
+
+  EXPECT_TRUE(atk_action_do_action(ATK_ACTION(node), 2));
+  EXPECT_EQ(sent_action, kFlutterSemanticsActionCustomAction);
+  EXPECT_EQ(sent_id, 8);
+
+  EXPECT_TRUE(atk_action_do_action(ATK_ACTION(node), 1));
+  EXPECT_EQ(sent_action, kFlutterSemanticsActionLongPress);
+
+  EXPECT_FALSE(atk_action_do_action(ATK_ACTION(node), 3));
+}
+// NOLINTEND(clang-analyzer-core.StackAddressEscape)
 
 // The AT-SPI bridge can keep nodes alive past engine teardown. Accessing a
 // node after its engine is destroyed must not dereference freed memory.
@@ -607,7 +847,7 @@ TEST_F(FlAccessibleNodeTest, SurvivesEngineDestruction) {
   FlEngine* local_engine = fl_engine_new(project);
   g_autoptr(FlAccessibleNode) node =
       fl_accessible_node_new(local_engine, 123, 0);
-  fl_accessible_node_set_actions(node, kFlutterSemanticsActionTap);
+  fl_accessible_node_set_actions(node, kFlutterSemanticsActionTap, nullptr, 0);
 
   // Destroy the engine while the node is still alive.
   g_object_unref(local_engine);

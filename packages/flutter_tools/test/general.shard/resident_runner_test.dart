@@ -23,11 +23,9 @@ import 'package:flutter_tools/src/build_system/build_system.dart';
 import 'package:flutter_tools/src/build_system/tools/shader_compiler.dart';
 import 'package:flutter_tools/src/bundle.dart';
 import 'package:flutter_tools/src/compile.dart';
-import 'package:flutter_tools/src/context/tool_context.dart';
 import 'package:flutter_tools/src/devfs.dart';
 import 'package:flutter_tools/src/device.dart';
 import 'package:flutter_tools/src/experimental/extension_device_manager.dart';
-import 'package:flutter_tools/src/features.dart';
 import 'package:flutter_tools/src/flutter_application_package.dart';
 import 'package:flutter_tools/src/isolated/build_targets.dart';
 import 'package:flutter_tools/src/isolated/web_flutter_device.dart';
@@ -1248,8 +1246,10 @@ flutter:
           webFlutterDeviceBuilder: _buildWebFlutterDevice,
         ).createFlutterDevice(
           buildInfo: BuildInfo.profile,
+          context: TestFlutterDeviceFactoryContext(
+            toolContext: FakeToolContext(artifacts: Artifacts.test()),
+          ),
           flutterProject: FlutterProject.fromDirectoryTest(fs.currentDirectory),
-          toolContext: FakeToolContext(artifacts: Artifacts.test()),
         );
 
     final ResidentRunner residentRunner = createHotRunner(
@@ -1614,8 +1614,8 @@ flutter:
                 treeShakeIcons: false,
                 packageConfigPath: '.dart_tool/package_config.json',
               ),
+              context: TestFlutterDeviceFactoryContext(toolContext: toolContext),
               flutterProject: FlutterProject.fromDirectoryTest(fs.currentDirectory),
-              toolContext: toolContext,
             )).generator
             as DefaultResidentCompiler?;
 
@@ -1656,8 +1656,8 @@ flutter:
                 extraFrontEndOptions: <String>[],
                 packageConfigPath: '.dart_tool/package_config.json',
               ),
+              context: TestFlutterDeviceFactoryContext(toolContext: FakeToolContext()),
               flutterProject: FlutterProject.fromDirectoryTest(fs.currentDirectory),
-              toolContext: FakeToolContext(),
             )).generator
             as DefaultResidentCompiler?;
 
@@ -1681,8 +1681,8 @@ flutter:
                 initializeFromDill: '/foo/bar.dill',
                 packageConfigPath: '.dart_tool/package_config.json',
               ),
+              context: TestFlutterDeviceFactoryContext(toolContext: FakeToolContext()),
               flutterProject: FlutterProject.fromDirectoryTest(fs.currentDirectory),
-              toolContext: FakeToolContext(),
             )).generator
             as DefaultResidentCompiler?;
 
@@ -1704,8 +1704,8 @@ flutter:
                 assumeInitializeFromDillUpToDate: true,
                 packageConfigPath: '.dart_tool/package_config.json',
               ),
+              context: TestFlutterDeviceFactoryContext(toolContext: FakeToolContext()),
               flutterProject: FlutterProject.fromDirectoryTest(fs.currentDirectory),
-              toolContext: FakeToolContext(),
             )).generator
             as DefaultResidentCompiler?;
 
@@ -1725,8 +1725,8 @@ flutter:
                 frontendServerStarterPath: '/foo/bar/frontend_server_starter.dart',
                 packageConfigPath: '.dart_tool/package_config.json',
               ),
+              context: TestFlutterDeviceFactoryContext(toolContext: FakeToolContext()),
               flutterProject: FlutterProject.fromDirectoryTest(fs.currentDirectory),
-              toolContext: FakeToolContext(),
             )).generator
             as DefaultResidentCompiler?;
 
@@ -1756,7 +1756,7 @@ flutter:
         };
     final flutterDevice = FlutterDevice(
       device,
-      toolContext: FakeToolContext(artifacts: Artifacts.test()),
+      context: TestFlutterDeviceContext(),
       generator: FakeResidentCompiler(),
       targetPlatform: .unsupported,
       buildInfo: BuildInfo.debug,
@@ -1833,7 +1833,7 @@ flutter:
         };
     final flutterDevice = FlutterDevice(
       device,
-      toolContext: FakeToolContext(artifacts: Artifacts.test()),
+      context: TestFlutterDeviceContext(),
       generator: FakeResidentCompiler(),
       targetPlatform: .unsupported,
       buildInfo: BuildInfo.debug,
@@ -1945,8 +1945,10 @@ flutter:
             webFlutterDeviceBuilder: _buildWebFlutterDevice,
           ).createFlutterDevice(
             buildInfo: BuildInfo.debug,
+            context: TestFlutterDeviceFactoryContext(
+              toolContext: FakeToolContext(artifacts: Artifacts.test()),
+            ),
             flutterProject: FlutterProject.fromDirectoryTest(fs.currentDirectory),
-            toolContext: FakeToolContext(artifacts: Artifacts.test()),
           )
           ..devFS = devFS;
     fakeVmServiceHost = FakeVmServiceHost(
@@ -2128,26 +2130,27 @@ flutter:
         ..fakeDevFS = devFS;
       residentRunner = TestHotRunner(
         <FlutterDevice>[flutterDevice],
-        applicationPackageFactory: FlutterApplicationPackageFactory(
-          androidSdkBuilder: () => null,
-          plistParserBuilder: FakePlistParser.new,
-          templateLocator: const TemplateLocator(flutterRoot: ''),
+        context: TestResidentRunnerContext(
+          applicationPackageFactory: FlutterApplicationPackageFactory(
+            androidSdkBuilder: () => null,
+            plistParserBuilder: FakePlistParser.new,
+            templateLocator: const TemplateLocator(flutterRoot: ''),
+            toolContext: FakeToolContext(config: localConfig, fs: localFs),
+          ),
+          assetBundleFactory: AssetBundleFactory.defaultInstance(
+            fileSystem: localFs,
+            flutterRoot: getFlutterRoot(),
+            logger: BufferLogger.test(),
+            platform: FakePlatform(),
+          ),
+          buildSystem: TestBuildSystem.all(BuildResult(success: true)),
+          buildTargets: const BuildTargetsImpl(),
           toolContext: FakeToolContext(config: localConfig, fs: localFs),
+          analytics: localAnalytics,
         ),
-        assetBundleFactory: AssetBundleFactory.defaultInstance(
-          fileSystem: localFs,
-          flutterRoot: getFlutterRoot(),
-          logger: BufferLogger.test(),
-          platform: FakePlatform(),
-        ),
-        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-        buildTargets: const BuildTargetsImpl(),
         stayResident: false,
         debuggingOptions: DebuggingOptions.enabled(BuildInfo.debug),
         target: 'main.dart',
-        toolContext: FakeToolContext(config: localConfig, fs: localFs),
-        xcode: null,
-        analytics: localAnalytics,
       );
       // Write the source dill file
       localFs.file(residentRunner.dillOutputPath)
@@ -2215,11 +2218,13 @@ flutter:
     final device = FakeDevice();
     final FlutterDevice flutterDevice = await FlutterDevice.createDefault(
       device,
-      toolContext: FakeToolContext(
-        artifacts: Artifacts.test(),
-        config: config,
-        fs: fs,
-        processManager: FakeProcessManager.any(),
+      context: TestFlutterDeviceContext(
+        toolContext: FakeToolContext(
+          artifacts: Artifacts.test(),
+          config: config,
+          fs: fs,
+          processManager: FakeProcessManager.any(),
+        ),
       ),
       buildInfo: BuildInfo.debug,
       residentCompilerFactory: compilerFactory,
@@ -2323,10 +2328,10 @@ flutter:
       final device = FlutterDevice(
         FakeDevice(),
         buildInfo: buildInfo,
+        context: TestFlutterDeviceContext(toolContext: toolContext),
         developmentShaderCompiler: const FakeShaderCompiler(),
         generator: FakeResidentCompiler(),
         targetPlatform: TargetPlatform.android_arm,
-        toolContext: toolContext,
       );
 
       expect(device.defersServiceProtocolConnection, false);
@@ -2353,10 +2358,10 @@ flutter:
       final releaseDevice = FlutterDevice(
         FakeDevice(),
         buildInfo: BuildInfo.release,
+        context: TestFlutterDeviceContext(toolContext: toolContext),
         developmentShaderCompiler: const FakeShaderCompiler(),
         generator: FakeResidentCompiler(),
         targetPlatform: TargetPlatform.android_arm,
-        toolContext: toolContext,
       );
       expect(releaseDevice.supportsRestart(hotMode: true), false);
 
@@ -2408,10 +2413,10 @@ flutter:
         final device = FlutterDevice(
           rawDevice,
           buildInfo: BuildInfo.debug,
+          context: TestFlutterDeviceContext(toolContext: toolContext),
           developmentShaderCompiler: const FakeShaderCompiler(),
           generator: FakeResidentCompiler(),
           targetPlatform: TargetPlatform.android_arm,
-          toolContext: toolContext,
         )..devFS = devFS;
 
         await device.dispose();
@@ -2434,10 +2439,10 @@ flutter:
     final extensionFlutterDevice = FlutterDevice(
       extensionDevice,
       buildInfo: BuildInfo.debug,
+      context: TestFlutterDeviceContext(toolContext: toolContext),
       developmentShaderCompiler: const FakeShaderCompiler(),
       generator: FakeResidentCompiler(),
       targetPlatform: TargetPlatform.unsupported,
-      toolContext: toolContext,
     );
     final HotRunner hotRunner = createHotRunner(
       <FlutterDevice>[extensionFlutterDevice],
@@ -2508,11 +2513,11 @@ class _FakeResidentCompilerFactory implements ResidentCompilerFactory {
 FlutterDevice _buildWebFlutterDevice(
   Device device, {
   required BuildInfo buildInfo,
+  required FlutterDeviceFactoryContext context,
   required DevelopmentShaderCompiler developmentShaderCompiler,
   required FlutterProject flutterProject,
   required ResidentCompiler? generator,
   required TargetPlatform targetPlatform,
-  required ToolContext toolContext,
   Map<String, Object?> platformArgs = const <String, Object?>{},
   UrlTunneller? urlTunneller,
   String? userIdentifier,
@@ -2520,12 +2525,12 @@ FlutterDevice _buildWebFlutterDevice(
 }) => WebFlutterDevice(
   device,
   buildInfo: buildInfo,
+  context: context,
   developmentShaderCompiler: developmentShaderCompiler,
   flutterProject: flutterProject,
   generator: generator,
   targetPlatform: targetPlatform,
   templateRenderer: FakeTemplateRenderer(),
-  toolContext: toolContext,
   platformArgs: platformArgs,
   urlTunneller: urlTunneller,
   userIdentifier: userIdentifier,
@@ -2567,18 +2572,11 @@ class _RecordingDestroyDevFS extends FakeDevFS {
 class TestHotRunner extends HotRunner {
   TestHotRunner(
     super.flutterDevices, {
-    required super.analytics,
-    required super.applicationPackageFactory,
-    required super.assetBundleFactory,
-    required super.buildSystem,
-    required super.buildTargets,
+    required super.context,
     required super.debuggingOptions,
     required super.stayResident,
     required super.target,
-    required super.toolContext,
-    required super.xcode,
-    FeatureFlags? featureFlags,
-  }) : super(featureFlags: featureFlags ?? TestFeatureFlags());
+  });
 
   void testCacheInitialDillCompilation() {
     cacheInitialDillCompilation();

@@ -88,32 +88,32 @@ struct SnapshotContext {
 SnapshotContext MakeSnapshotContextCurrent(
     const SnapshotController::Delegate& delegate) {
   SnapshotContext result;
-  if (const std::unique_ptr<Surface>& surface = delegate.GetSurface()) {
-    result.context_result = surface->MakeRenderContextCurrent();
-    if (!result.context_result || !result.context_result->GetResult()) {
-      return result;
-    }
-    result.aiks_context = delegate.GetAiksContext();
-  } else if (const std::unique_ptr<SnapshotSurfaceProducer>& producer =
-                 delegate.GetSnapshotSurfaceProducer()) {
-    // The producer makes its offscreen surface current before it constructs
-    // the surface's AiksContext, so reuse that AiksContext rather than asking
-    // the delegate, which would construct yet another one.
+  // Prefer reusing the AiksContext of the onscreen surface, if any.
+  Surface* surface = delegate.GetSurface().get();
+  // Otherwise, try to create an offscreen surface. Only backends needing a
+  // current context (OpenGL ES) produce one; others may have a producer
+  // returning nullptr (Android Vulkan).
+  const std::unique_ptr<SnapshotSurfaceProducer>& producer =
+      delegate.GetSnapshotSurfaceProducer();
+  if (!surface && producer) {
     result.pbuffer_surface = producer->CreateSnapshotSurface();
-    if (!result.pbuffer_surface) {
-      return result;
-    }
-    result.context_result = result.pbuffer_surface->MakeRenderContextCurrent();
-    if (!result.context_result || !result.context_result->GetResult()) {
-      return result;
-    }
-    result.aiks_context = result.pbuffer_surface->GetAiksContext();
-  } else {
-    // No surface and no way to make one. Backends that get here (Metal,
-    // Vulkan) have no notion of a current context, so constructing an
-    // AiksContext is safe.
-    result.aiks_context = delegate.GetAiksContext();
+    surface = result.pbuffer_surface.get();
   }
+  if (surface) {
+    // Use the surface's own AiksContext. For an offscreen surface, the
+    // producer made it current before constructing that AiksContext, so asking
+    // the delegate would needlessly construct yet another one.
+    result.context_result = surface->MakeRenderContextCurrent();
+    if (result.context_result && result.context_result->GetResult()) {
+      result.aiks_context = surface->GetAiksContext();
+    }
+    return result;
+  }
+  // No onscreen or offscreen surface. The delegate constructs an AiksContext
+  // directly on backends that have no notion of a current context (Metal,
+  // Vulkan) and returns nullptr on those that do (OpenGL ES), failing the
+  // snapshot.
+  result.aiks_context = delegate.GetAiksContext();
   return result;
 }
 

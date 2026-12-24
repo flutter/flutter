@@ -39,6 +39,7 @@ abstract interface class RunToolContext
         CrashReporterProvider,
         DoctorProvider,
         FlutterCommandRunnerContext,
+        ProcessManagerProvider,
         TerminalProvider {}
 
 /// Runs the Flutter tool with support for the specified list of [commands].

@@ -16,7 +16,6 @@ import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/base/time.dart';
 import 'package:flutter_tools/src/build_info.dart';
-import 'package:flutter_tools/src/isolated/mustache_template.dart';
 import 'package:flutter_tools/src/project.dart';
 import 'package:flutter_tools/src/test/flutter_web_platform.dart';
 import 'package:flutter_tools/src/test/test_wrapper.dart' show webSuitePlatform;
@@ -37,6 +36,7 @@ import '../../src/common.dart';
 import '../../src/fake_process_manager.dart' hide FakeProcess;
 import '../../src/fake_process_manager.dart' as fpm show FakeProcess;
 import '../../src/fakes.dart';
+import '../../src/test_runner_contexts.dart';
 
 /// Thrown by [_RecordingChromiumLauncher] to terminate the browser startup early
 /// once browser launch arguments have been intercepted and recorded.
@@ -228,22 +228,23 @@ void main() {
         treeShakeIcons: false,
       ),
       browserLauncher: chromiumLauncher,
+      context: TestFlutterWebPlatformContext(
+        toolContext: FakeToolContext(
+          artifacts: artifacts,
+          fs: fileSystem,
+          logger: logger,
+          processManager: processManager,
+        ),
+      ),
       runtime: Runtime.chrome,
       crossOriginIsolation: false,
       flutterProject: FlutterProject.fromDirectoryTest(tempDir),
       flutterTesterBinPath: artifacts.getArtifactPath(Artifact.flutterTester),
-      toolContext: FakeToolContext(
-        artifacts: artifacts,
-        fs: fileSystem,
-        logger: logger,
-        processManager: processManager,
-      ),
       useWasm: false,
       webMemoryFS: WebMemoryFS(),
       webRenderer: WebRendererMode.canvaskit,
       serverFactory: () async => server,
       testPackageUri: Uri.parse('test'),
-      templateRenderer: const MustacheTemplateRenderer(),
     );
     final shelf.Handler? handler = server.mountedHandler;
     expect(handler, isNotNull);
@@ -350,22 +351,23 @@ void main() {
         treeShakeIcons: false,
       ),
       browserLauncher: chromiumLauncher,
+      context: TestFlutterWebPlatformContext(
+        toolContext: FakeToolContext(
+          artifacts: artifacts,
+          fs: fileSystem,
+          logger: logger,
+          processManager: processManager,
+        ),
+      ),
       runtime: Runtime.chrome,
       crossOriginIsolation: false,
       flutterProject: FlutterProject.fromDirectoryTest(tempDir),
       flutterTesterBinPath: artifacts.getArtifactPath(Artifact.flutterTester),
-      toolContext: FakeToolContext(
-        artifacts: artifacts,
-        fs: fileSystem,
-        logger: logger,
-        processManager: processManager,
-      ),
       useWasm: false,
       webMemoryFS: webMemoryFS,
       webRenderer: WebRendererMode.canvaskit,
       serverFactory: () async => server,
       testPackageUri: Uri.parse('test'),
-      templateRenderer: const MustacheTemplateRenderer(),
     );
     final shelf.Handler? handler = server.mountedHandler;
     expect(handler, isNotNull);
@@ -497,17 +499,16 @@ void main() {
             treeShakeIcons: false,
           ),
           browserLauncher: chromiumLauncher,
+          context: TestFlutterWebPlatformContext(toolContext: toolContext),
           runtime: Runtime.chrome,
           crossOriginIsolation: true,
           flutterProject: FlutterProject.fromDirectoryTest(projectDir),
           flutterTesterBinPath: testArtifacts.getArtifactPath(Artifact.flutterTester),
-          toolContext: toolContext,
           useWasm: true,
           webMemoryFS: WebMemoryFS(),
           webRenderer: WebRendererMode.skwasm,
           serverFactory: () async => server,
           testPackageUri: testPkgDir.uri,
-          templateRenderer: const MustacheTemplateRenderer(),
         );
         final shelf.Handler handler = server.mountedHandler!;
 
@@ -576,22 +577,23 @@ void main() {
         treeShakeIcons: false,
       ),
       browserLauncher: recordingLauncher,
+      context: TestFlutterWebPlatformContext(
+        toolContext: FakeToolContext(
+          artifacts: artifacts,
+          fs: fileSystem,
+          logger: logger,
+          processManager: processManager,
+        ),
+      ),
       runtime: Runtime.chrome,
       crossOriginIsolation: false,
       flutterProject: FlutterProject.fromDirectoryTest(tempDir),
       flutterTesterBinPath: artifacts.getArtifactPath(Artifact.flutterTester),
-      toolContext: FakeToolContext(
-        artifacts: artifacts,
-        fs: fileSystem,
-        logger: logger,
-        processManager: processManager,
-      ),
       useWasm: false,
       webMemoryFS: WebMemoryFS(),
       webRenderer: WebRendererMode.canvaskit,
       serverFactory: () async => server,
       testPackageUri: Uri.parse('test'),
-      templateRenderer: const MustacheTemplateRenderer(),
     );
 
     final suitePlatform = SuitePlatform(Runtime.chrome);
@@ -824,22 +826,23 @@ void main() {
           treeShakeIcons: false,
         ),
         browserLauncher: chromiumLauncher,
+        context: TestFlutterWebPlatformContext(
+          toolContext: FakeToolContext(
+            artifacts: artifacts,
+            fs: fileSystem,
+            logger: logger,
+            processManager: processManager,
+          ),
+        ),
         runtime: Runtime.chrome,
         crossOriginIsolation: false,
         flutterProject: FlutterProject.fromDirectoryTest(projectDir),
         flutterTesterBinPath: artifacts.getArtifactPath(Artifact.flutterTester),
-        toolContext: FakeToolContext(
-          artifacts: artifacts,
-          fs: fileSystem,
-          logger: logger,
-          processManager: processManager,
-        ),
         useWasm: false,
         webMemoryFS: WebMemoryFS(),
         webRenderer: WebRendererMode.canvaskit,
         serverFactory: () async => server,
         testPackageUri: Uri.parse('test'),
-        templateRenderer: const MustacheTemplateRenderer(),
       );
       try {
         final shelf.Handler handler = server.mountedHandler!;
@@ -1047,23 +1050,27 @@ void main() {
         treeShakeIcons: false,
       ),
       browserLauncher: chromiumLauncher,
+      context: TestFlutterWebPlatformContext(
+        toolContext: FakeToolContext(
+          artifacts: artifacts,
+          cache: FakeCache(
+            fileSystem: fileSystem,
+            flutterRoot: fileSystem.directory('flutter').path,
+          ),
+          fs: fileSystem,
+          logger: logger,
+          processManager: processManager,
+        ),
+      ),
       runtime: Runtime.chrome,
       crossOriginIsolation: false,
       flutterProject: FlutterProject.fromDirectoryTest(tempDir),
       flutterTesterBinPath: artifacts.getArtifactPath(Artifact.flutterTester),
-      toolContext: FakeToolContext(
-        artifacts: artifacts,
-        cache: FakeCache(fileSystem: fileSystem, flutterRoot: fileSystem.directory('flutter').path),
-        fs: fileSystem,
-        logger: logger,
-        processManager: processManager,
-      ),
       useWasm: true,
       webMemoryFS: WebMemoryFS(),
       webRenderer: WebRendererMode.canvaskit,
       serverFactory: () async => FakeServer(),
       testPackageUri: Uri.parse('test'),
-      templateRenderer: const MustacheTemplateRenderer(),
       browserManagerFactory: browserManagerFactory,
     );
   }
@@ -1503,25 +1510,26 @@ void main() {
           treeShakeIcons: false,
         ),
         browserLauncher: launcher,
+        context: TestFlutterWebPlatformContext(
+          toolContext: FakeToolContext(
+            artifacts: localArtifacts,
+            fs: fs,
+            logger: localLogger,
+            processManager: fakeProcessManager ?? FakeProcessManager.empty(),
+          ),
+        ),
         runtime: runtime,
         headless: headless,
         webBrowserFlags: webBrowserFlags,
         crossOriginIsolation: crossOriginIsolation,
         flutterProject: FlutterProject.fromDirectoryTest(resolvedProjectDir),
         flutterTesterBinPath: localArtifacts.getArtifactPath(Artifact.flutterTester),
-        toolContext: FakeToolContext(
-          artifacts: localArtifacts,
-          fs: fs,
-          logger: localLogger,
-          processManager: fakeProcessManager ?? FakeProcessManager.empty(),
-        ),
         useWasm: useWasm,
         webMemoryFS: WebMemoryFS(),
         webRenderer: webRenderer,
         pauseAfterLoad: pauseAfterLoad,
         serverFactory: () async => server,
         testPackageUri: Uri.parse('test'),
-        templateRenderer: const MustacheTemplateRenderer(),
       );
       return (webPlatform: webPlatform, server: server, logger: localLogger);
     }
@@ -2103,21 +2111,22 @@ void main() {
             treeShakeIcons: false,
           ),
           browserLauncher: launcher,
+          context: TestFlutterWebPlatformContext(
+            toolContext: FakeToolContext(
+              artifacts: localArtifacts,
+              fs: fs,
+              logger: BufferLogger.test(),
+              processManager: FakeProcessManager.empty(),
+            ),
+          ),
           runtime: Runtime.firefox,
           crossOriginIsolation: false,
           flutterProject: FlutterProject.fromDirectoryTest(projectDir),
           flutterTesterBinPath: localArtifacts.getArtifactPath(Artifact.flutterTester),
-          toolContext: FakeToolContext(
-            artifacts: localArtifacts,
-            fs: fs,
-            logger: BufferLogger.test(),
-            processManager: FakeProcessManager.empty(),
-          ),
           useWasm: false,
           webMemoryFS: WebMemoryFS(),
           webRenderer: WebRendererMode.canvaskit,
           testPackageUri: Uri.parse('test'),
-          templateRenderer: const MustacheTemplateRenderer(),
         );
 
         Object? loadError;

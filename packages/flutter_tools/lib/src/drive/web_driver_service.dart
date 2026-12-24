@@ -7,11 +7,8 @@ import 'dart:math' as math;
 
 import 'package:file/file.dart';
 import 'package:meta/meta.dart';
-import 'package:unified_analytics/unified_analytics.dart';
 import 'package:webdriver/async_io.dart' as async_io;
 
-import '../application_package.dart';
-import '../asset.dart';
 import '../base/common.dart';
 import '../base/io.dart';
 import '../base/logger.dart';
@@ -19,13 +16,9 @@ import '../base/platform.dart';
 import '../base/process.dart';
 import '../base/utils.dart';
 import '../build_info.dart';
-import '../build_system/build_system.dart';
-import '../build_system/build_targets.dart';
-import '../context/tool_context.dart';
 import '../convert.dart';
 import '../device.dart';
-import '../features.dart' show FeatureFlags;
-import '../hook_runner.dart' show FlutterHookRunner;
+import '../hook_runner.dart';
 import '../project.dart';
 import '../resident_runner.dart';
 import '../run_cold.dart';
@@ -34,30 +27,25 @@ import '../web/chrome_constants.dart';
 import '../web/web_debug_config.dart';
 import 'drive_service.dart';
 
+/// Dependencies required by [WebDriverService].
+abstract interface class WebDriverServiceContext
+    implements
+        FlutterDeviceFactoryContext,
+        FlutterHookRunnerProvider,
+        ProcessUtilsProvider,
+        ResidentRunnerContext {}
+
 /// An implementation of the driver service for web debug and release applications.
 class WebDriverService extends DriverService {
   WebDriverService({
-    required this._analytics,
-    required this._applicationPackageFactory,
-    required this._assetBundleFactory,
-    required this.buildSystem,
-    required this.buildTargets,
+    required this._context,
     required this._dartSdkPath,
-    required this._featureFlags,
-    required super.toolContext,
     @visibleForTesting this._debugConnectionTimeout = const Duration(seconds: 30),
-    this._flutterHookRunner,
   });
 
-  final Analytics _analytics;
-  final ApplicationPackageFactory _applicationPackageFactory;
-  final AssetBundleFactory _assetBundleFactory;
-  final BuildSystem buildSystem;
-  final BuildTargets buildTargets;
+  final WebDriverServiceContext _context;
   final String _dartSdkPath;
   final Duration _debugConnectionTimeout;
-  final FeatureFlags _featureFlags;
-  final FlutterHookRunner? _flutterHookRunner;
 
   late ResidentRunner _residentRunner;
   late final Completer<DebugConnectionInfo> _connectionInfoCompleter;
@@ -85,7 +73,7 @@ class WebDriverService extends DriverService {
     String? mainPath,
     Map<String, Object> platformArgs = const <String, Object>{},
   }) async {
-    final ToolContext(:FileSystem fs, :FlutterProjectFactory projectFactory) = toolContext;
+    final WebDriverServiceContext(:FileSystem fs, :FlutterProjectFactory projectFactory) = _context;
     final FlutterProject flutterProject = projectFactory.fromDirectory(fs.currentDirectory);
     final resolvedDebuggingOptions = buildInfo.isRelease
         ? DebuggingOptions.disabled(
@@ -99,42 +87,28 @@ class WebDriverService extends DriverService {
           );
     final FlutterDevice flutterDevice = await device.createFlutterDevice(
       buildInfo: buildInfo,
+      context: _context,
       debuggingOptions: resolvedDebuggingOptions,
       flutterProject: flutterProject,
       platformArgs: platformArgs,
-      toolContext: toolContext,
       userIdentifier: userIdentifier,
     );
     final String target = mainPath ?? fs.path.join('lib', 'main.dart');
     if (flutterDevice.usesHotRunner(hotMode: true)) {
       _residentRunner = HotRunner(
         <FlutterDevice>[flutterDevice],
-        analytics: _analytics,
-        applicationPackageFactory: _applicationPackageFactory,
-        assetBundleFactory: _assetBundleFactory,
-        buildSystem: buildSystem,
-        buildTargets: buildTargets,
-        dartBuilder: _flutterHookRunner,
+        context: _context,
+        dartBuilder: _context.flutterHookRunner,
         debuggingOptions: resolvedDebuggingOptions,
-        featureFlags: _featureFlags,
         target: target,
-        toolContext: toolContext,
-        xcode: null,
       );
     } else {
       _residentRunner = ColdRunner(
         <FlutterDevice>[flutterDevice],
-        analytics: _analytics,
-        applicationPackageFactory: _applicationPackageFactory,
-        assetBundleFactory: _assetBundleFactory,
-        buildSystem: buildSystem,
-        buildTargets: buildTargets,
-        dartBuilder: _flutterHookRunner,
+        context: _context,
+        dartBuilder: _context.flutterHookRunner,
         debuggingOptions: resolvedDebuggingOptions,
-        featureFlags: _featureFlags,
         target: target,
-        toolContext: toolContext,
-        xcode: null,
       );
     }
     final appStartedCompleter = Completer<void>.sync();
@@ -182,7 +156,8 @@ class WebDriverService extends DriverService {
 
   @override
   Future<int> startTest(String testFile, DriveTestSpecification spec) async {
-    final ToolContext(:Logger logger, :Platform platform, :ProcessUtils processUtils) = toolContext;
+    final WebDriverServiceContext(:Logger logger, :Platform platform, :ProcessUtils processUtils) =
+        _context;
     late async_io.WebDriver webDriver;
     final Browser browser = Browser.fromCliName(spec.browserName);
     final isAndroidChrome = browser == Browser.androidChrome;

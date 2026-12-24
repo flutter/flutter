@@ -483,6 +483,10 @@ class LabelAndValue extends SemanticBehavior {
 
   LabelRepresentationBehavior? _representation;
 
+  /// Whether this behavior is currently rendering a label, value, or tooltip
+  /// into the DOM.
+  bool get hasContent => _representation != null;
+
   /// Return the representation that should be used based on the current
   /// parameters of the semantic node.
   ///

@@ -101,28 +101,20 @@ enum WrapAlignment {
   ) {
     assert(itemCount > 0);
     return switch (this) {
-      WrapAlignment.start => (flipped ? freeSpace : 0.0, itemSpacing),
+      start => (flipped ? freeSpace : 0.0, itemSpacing),
 
-      WrapAlignment.end => WrapAlignment.start._distributeSpace(
-        freeSpace,
-        itemSpacing,
-        itemCount,
-        !flipped,
-      ),
-      WrapAlignment.spaceBetween when itemCount < 2 => WrapAlignment.start._distributeSpace(
+      end => start._distributeSpace(freeSpace, itemSpacing, itemCount, !flipped),
+      spaceBetween when itemCount < 2 => start._distributeSpace(
         freeSpace,
         itemSpacing,
         itemCount,
         flipped,
       ),
 
-      WrapAlignment.center => (freeSpace / 2.0, itemSpacing),
-      WrapAlignment.spaceBetween => (0, freeSpace / (itemCount - 1) + itemSpacing),
-      WrapAlignment.spaceAround => (freeSpace / itemCount / 2, freeSpace / itemCount + itemSpacing),
-      WrapAlignment.spaceEvenly => (
-        freeSpace / (itemCount + 1),
-        freeSpace / (itemCount + 1) + itemSpacing,
-      ),
+      center => (freeSpace / 2.0, itemSpacing),
+      spaceBetween => (0, freeSpace / (itemCount - 1) + itemSpacing),
+      spaceAround => (freeSpace / itemCount / 2, freeSpace / itemCount + itemSpacing),
+      spaceEvenly => (freeSpace / (itemCount + 1), freeSpace / (itemCount + 1) + itemSpacing),
     };
   }
 }
@@ -156,15 +148,15 @@ enum WrapCrossAlignment {
   // TODO(ianh): baseline.
 
   WrapCrossAlignment get _flipped => switch (this) {
-    WrapCrossAlignment.start => WrapCrossAlignment.end,
-    WrapCrossAlignment.end => WrapCrossAlignment.start,
-    WrapCrossAlignment.center => WrapCrossAlignment.center,
+    start => end,
+    end => start,
+    center => center,
   };
 
   double get _alignment => switch (this) {
-    WrapCrossAlignment.start => 0,
-    WrapCrossAlignment.end => 1,
-    WrapCrossAlignment.center => 0.5,
+    start => 0,
+    end => 1,
+    center => 0.5,
   };
 }
 

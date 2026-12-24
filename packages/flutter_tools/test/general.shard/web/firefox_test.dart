@@ -10,13 +10,22 @@ import 'package:fake_async/fake_async.dart';
 import 'package:file/memory.dart';
 import 'package:file_testing/file_testing.dart';
 import 'package:flutter_tools/src/artifacts.dart';
+import 'package:flutter_tools/src/base/bot_detector.dart';
 import 'package:flutter_tools/src/base/common.dart';
+import 'package:flutter_tools/src/base/config.dart';
 import 'package:flutter_tools/src/base/error_handling_io.dart';
 import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/io.dart';
 import 'package:flutter_tools/src/base/logger.dart';
+import 'package:flutter_tools/src/base/os.dart';
 import 'package:flutter_tools/src/base/platform.dart';
+import 'package:flutter_tools/src/base/process.dart';
+import 'package:flutter_tools/src/base/template.dart';
+import 'package:flutter_tools/src/base/terminal.dart';
+import 'package:flutter_tools/src/base/time.dart';
 import 'package:flutter_tools/src/build_info.dart';
+import 'package:flutter_tools/src/cache.dart';
+import 'package:flutter_tools/src/context/tool_context.dart';
 import 'package:flutter_tools/src/device.dart';
 import 'package:flutter_tools/src/isolated/mustache_template.dart';
 import 'package:flutter_tools/src/project.dart';
@@ -50,6 +59,55 @@ const _kXvfbCommand = <String>[
   '-nolisten',
   'tcp',
 ];
+
+class _FakeFlutterTestRunnerContext extends Fake implements FlutterTestRunnerContext {
+  _FakeFlutterTestRunnerContext({required this.toolContext});
+
+  @override
+  final ToolContext toolContext;
+
+  @override
+  Analytics get analytics => const NoOpAnalytics();
+
+  @override
+  Artifacts get artifacts => toolContext.artifacts;
+
+  @override
+  BotDetector get botDetector => toolContext.botDetector;
+
+  @override
+  Cache get cache => toolContext.cache;
+
+  @override
+  Config get config => toolContext.config;
+
+  @override
+  FileSystem get fs => toolContext.fs;
+
+  @override
+  Logger get logger => toolContext.logger;
+
+  @override
+  OperatingSystemUtils get os => toolContext.os;
+
+  @override
+  Platform get platform => toolContext.platform;
+
+  @override
+  ProcessManager get processManager => toolContext.processManager;
+
+  @override
+  ShutdownHooks get shutdownHooks => toolContext.shutdownHooks;
+
+  @override
+  SystemClock get systemClock => toolContext.systemClock;
+
+  @override
+  TemplateRenderer get templateRenderer => const MustacheTemplateRenderer();
+
+  @override
+  AnsiTerminal get terminal => toolContext.terminal;
+}
 
 class _FakeServer implements shelf.Server {
   _FakeServer({this.closeError});
@@ -1137,15 +1195,15 @@ void main() {
       final shutdownHooks = FakeShutdownHooks();
       final logger = BufferLogger.test();
       final runner = FlutterTestRunner(
-        analytics: const NoOpAnalytics(),
-        templateRenderer: const MustacheTemplateRenderer(),
-        toolContext: FakeToolContext(
-          artifacts: Artifacts.test(fileSystem: fs),
-          fs: fs,
-          logger: logger,
-          platform: FakePlatform(),
-          processManager: FakeProcessManager.empty(),
-          shutdownHooks: shutdownHooks,
+        context: _FakeFlutterTestRunnerContext(
+          toolContext: FakeToolContext(
+            artifacts: Artifacts.test(fileSystem: fs),
+            fs: fs,
+            logger: logger,
+            platform: FakePlatform(),
+            processManager: FakeProcessManager.empty(),
+            shutdownHooks: shutdownHooks,
+          ),
         ),
         webTestCompiler: compiler,
         webServerFactory: () async => server,
@@ -1211,15 +1269,15 @@ void main() {
       final chromeCompiler = _RecordingWebTestCompiler();
       final failingWrapper = _RecordingTestWrapper(errorToThrow: StateError('boom'));
       final chromeRunner = FlutterTestRunner(
-        analytics: const NoOpAnalytics(),
-        templateRenderer: const MustacheTemplateRenderer(),
-        toolContext: FakeToolContext(
-          artifacts: Artifacts.test(fileSystem: fs),
-          fs: fs,
-          logger: logger,
-          platform: FakePlatform(),
-          processManager: FakeProcessManager.empty(),
-          shutdownHooks: FakeShutdownHooks(),
+        context: _FakeFlutterTestRunnerContext(
+          toolContext: FakeToolContext(
+            artifacts: Artifacts.test(fileSystem: fs),
+            fs: fs,
+            logger: logger,
+            platform: FakePlatform(),
+            processManager: FakeProcessManager.empty(),
+            shutdownHooks: FakeShutdownHooks(),
+          ),
         ),
         webTestCompiler: chromeCompiler,
         webServerFactory: () async => chromeServer,
@@ -1302,15 +1360,15 @@ void main() {
       final logger = BufferLogger.test();
       final shutdownHooks = FakeShutdownHooks();
       final passingRunner = FlutterTestRunner(
-        analytics: const NoOpAnalytics(),
-        templateRenderer: const MustacheTemplateRenderer(),
-        toolContext: FakeToolContext(
-          artifacts: Artifacts.test(fileSystem: fs),
-          fs: fs,
-          logger: logger,
-          platform: windowsPlatform,
-          processManager: FakeProcessManager.empty(),
-          shutdownHooks: shutdownHooks,
+        context: _FakeFlutterTestRunnerContext(
+          toolContext: FakeToolContext(
+            artifacts: Artifacts.test(fileSystem: fs),
+            fs: fs,
+            logger: logger,
+            platform: windowsPlatform,
+            processManager: FakeProcessManager.empty(),
+            shutdownHooks: shutdownHooks,
+          ),
         ),
         webTestCompiler: _RecordingWebTestCompiler(),
         webServerFactory: () async => _FakeServer(),
@@ -1336,15 +1394,15 @@ void main() {
 
       // Also ensure a test failure is not masked by ToolExit from finally cleanup.
       final failingRunner = FlutterTestRunner(
-        analytics: const NoOpAnalytics(),
-        templateRenderer: const MustacheTemplateRenderer(),
-        toolContext: FakeToolContext(
-          artifacts: Artifacts.test(fileSystem: fs),
-          fs: fs,
-          logger: logger,
-          platform: windowsPlatform,
-          processManager: FakeProcessManager.empty(),
-          shutdownHooks: FakeShutdownHooks(),
+        context: _FakeFlutterTestRunnerContext(
+          toolContext: FakeToolContext(
+            artifacts: Artifacts.test(fileSystem: fs),
+            fs: fs,
+            logger: logger,
+            platform: windowsPlatform,
+            processManager: FakeProcessManager.empty(),
+            shutdownHooks: FakeShutdownHooks(),
+          ),
         ),
         webTestCompiler: _RecordingWebTestCompiler(),
         webServerFactory: () async => _FakeServer(),
@@ -1383,15 +1441,15 @@ void main() {
       // 1. If webPlatform.close() throws, tempBuildDir is still deleted.
       final throwCompiler = _RecordingWebTestCompiler();
       final throwRunner = FlutterTestRunner(
-        analytics: const NoOpAnalytics(),
-        templateRenderer: const MustacheTemplateRenderer(),
-        toolContext: FakeToolContext(
-          artifacts: Artifacts.test(fileSystem: fs),
-          fs: fs,
-          logger: BufferLogger.test(),
-          platform: FakePlatform(),
-          processManager: FakeProcessManager.empty(),
-          shutdownHooks: FakeShutdownHooks(),
+        context: _FakeFlutterTestRunnerContext(
+          toolContext: FakeToolContext(
+            artifacts: Artifacts.test(fileSystem: fs),
+            fs: fs,
+            logger: BufferLogger.test(),
+            platform: FakePlatform(),
+            processManager: FakeProcessManager.empty(),
+            shutdownHooks: FakeShutdownHooks(),
+          ),
         ),
         webTestCompiler: throwCompiler,
         webServerFactory: () async => _FakeServer(closeError: StateError('server close failed')),
@@ -1421,15 +1479,15 @@ void main() {
       final lateCompiler = _RecordingWebTestCompiler();
       final lateShutdownHooks = FakeShutdownHooks();
       final lateRunner = FlutterTestRunner(
-        analytics: const NoOpAnalytics(),
-        templateRenderer: const MustacheTemplateRenderer(),
-        toolContext: FakeToolContext(
-          artifacts: Artifacts.test(fileSystem: fs),
-          fs: fs,
-          logger: BufferLogger.test(),
-          platform: FakePlatform(),
-          processManager: FakeProcessManager.empty(),
-          shutdownHooks: lateShutdownHooks,
+        context: _FakeFlutterTestRunnerContext(
+          toolContext: FakeToolContext(
+            artifacts: Artifacts.test(fileSystem: fs),
+            fs: fs,
+            logger: BufferLogger.test(),
+            platform: FakePlatform(),
+            processManager: FakeProcessManager.empty(),
+            shutdownHooks: lateShutdownHooks,
+          ),
         ),
         webTestCompiler: lateCompiler,
         webServerFactory: () => serverCompleter.future,

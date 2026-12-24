@@ -5,9 +5,7 @@
 import 'package:meta/meta.dart';
 import 'package:process/process.dart';
 import 'package:shelf/shelf.dart' as shelf;
-import 'package:unified_analytics/unified_analytics.dart';
 
-import '../application_package.dart';
 import '../artifacts.dart';
 import '../base/error_handling_io.dart';
 import '../base/file_system.dart';
@@ -15,12 +13,9 @@ import '../base/io.dart';
 import '../base/logger.dart';
 import '../base/os.dart';
 import '../base/platform.dart';
-import '../base/template.dart';
 import '../base/terminal.dart';
 import '../build_info.dart';
-import '../context/tool_context.dart';
 import '../device.dart';
-import '../native_assets.dart';
 import '../project.dart';
 import '../web/chrome.dart';
 import '../web/firefox.dart';
@@ -32,6 +27,15 @@ import 'test_time_recorder.dart';
 import 'test_wrapper.dart';
 import 'watcher.dart';
 import 'web_test_compiler.dart';
+
+/// Dependencies required by [FlutterTestRunner].
+abstract interface class FlutterTestRunnerContext
+    implements
+        FlutterWebPlatformContext,
+        OperatingSystemUtilsProvider,
+        TerminalProvider,
+        WebTestCompilerContext,
+        loader.FlutterPlatformContext {}
 
 /// Immutable specification of test filtering, selection, and sharding options for `package:test`.
 @immutable
@@ -88,7 +92,6 @@ class TestExecutionSpecification {
     this.integrationTestDevice,
     this.integrationTestUserIdentifier,
     this.testTimeRecorder,
-    this.nativeAssetsBuilder,
   });
 
   final DebuggingOptions debuggingOptions;
@@ -121,7 +124,6 @@ class TestExecutionSpecification {
   final Device? integrationTestDevice;
   final String? integrationTestUserIdentifier;
   final TestTimeRecorder? testTimeRecorder;
-  final TestCompilerNativeAssetsBuilder? nativeAssetsBuilder;
 
   /// Computes the command-line arguments passed to `package:test`.
   List<String> toPackageTestArgs({required bool supportsColor, bool pauseAfterLoad = false}) {
@@ -154,19 +156,13 @@ class TestExecutionSpecification {
 /// Launching the `flutter_tester` process from the test runner.
 interface class FlutterTestRunner {
   const FlutterTestRunner({
-    required this._analytics,
-    required this._templateRenderer,
-    required this._toolContext,
-    this._applicationPackageFactory,
+    required this._context,
     @visibleForTesting this._webTestCompiler,
     @visibleForTesting this._webServerFactory = FlutterWebPlatform.defaultServerFactory,
     @visibleForTesting this._testPackageUri,
   });
 
-  final Analytics _analytics;
-  final ApplicationPackageFactory? _applicationPackageFactory;
-  final TemplateRenderer _templateRenderer;
-  final ToolContext _toolContext;
+  final FlutterTestRunnerContext _context;
   final WebTestCompiler? _webTestCompiler;
   final Future<shelf.Server> Function() _webServerFactory;
   final Uri? _testPackageUri;
@@ -177,7 +173,7 @@ interface class FlutterTestRunner {
     List<Uri> testFiles,
     TestExecutionSpecification spec,
   ) async {
-    final ToolContext(
+    final FlutterTestRunnerContext(
       :Artifacts artifacts,
       :FileSystem fs,
       :Logger logger,
@@ -185,7 +181,7 @@ interface class FlutterTestRunner {
       :Platform platform,
       :ProcessManager processManager,
       :AnsiTerminal terminal,
-    ) = _toolContext;
+    ) = _context;
 
     // Configure package:test to use the Flutter engine for child processes.
     final String flutterTesterBinPath = artifacts.getArtifactPath(Artifact.flutterTester);
@@ -239,10 +235,9 @@ interface class FlutterTestRunner {
         }();
       }
 
-      _toolContext.shutdownHooks.addShutdownHook(cleanup);
+      _context.shutdownHooks.addShutdownHook(cleanup);
       try {
-        final WebTestCompiler compiler =
-            _webTestCompiler ?? WebTestCompiler(analytics: _analytics, toolContext: _toolContext);
+        final WebTestCompiler compiler = _webTestCompiler ?? WebTestCompiler(context: _context);
         final WebMemoryFS result = await compiler.initialize(
           projectDirectory: flutterProject!.directory,
           testOutputDir: tempBuildDir.absolute.uri.toFilePath(windows: platform.isWindows),
@@ -273,7 +268,7 @@ interface class FlutterTestRunner {
             platform: platform,
             processManager: processManager,
             logger: logger,
-            isRunningOnBot: _toolContext.botDetector.isRunningOnBot,
+            isRunningOnBot: _context.botDetector.isRunningOnBot,
           ),
           _ => throw UnsupportedError('Unsupported web test runtime: ${runtime.name}.'),
         };
@@ -283,14 +278,13 @@ interface class FlutterTestRunner {
             buildDirectory: tempBuildDir,
             buildInfo: debuggingOptions.buildInfo,
             browserLauncher: browserLauncher,
+            context: _context,
             runtime: runtime,
             headless: spec.webHeadless,
             webBrowserFlags: debuggingOptions.webConfig.browserFlags,
             crossOriginIsolation: debuggingOptions.webConfig.crossOriginIsolation,
             flutterProject: flutterProject,
             flutterTesterBinPath: flutterTesterBinPath,
-            templateRenderer: _templateRenderer,
-            toolContext: _toolContext,
             useWasm: useWasm,
             webMemoryFS: result,
             webRenderer: debuggingOptions.webConfig.renderer,
@@ -323,18 +317,15 @@ interface class FlutterTestRunner {
 
     final loader.FlutterPlatform platformInstance = loader.installHook(
       buildInfo: spec.buildInfo,
+      context: _context,
       debuggingOptions: debuggingOptions,
       flutterTesterBinPath: flutterTesterBinPath,
-      templateRenderer: _templateRenderer,
-      toolContext: _toolContext,
-      applicationPackageFactory: _applicationPackageFactory,
       enableVmService: spec.enableVmService,
       flutterProject: flutterProject,
       icudtlPath: spec.icudtlPath,
       integrationTestDevice: spec.integrationTestDevice,
       integrationTestUserIdentifier: spec.integrationTestUserIdentifier,
       machine: spec.machine,
-      nativeAssetsBuilder: spec.nativeAssetsBuilder,
       precompiledDillFiles: spec.precompiledDillFiles,
       precompiledDillPath: spec.precompiledDillPath,
       projectRootDirectory: fs.currentDirectory.uri,

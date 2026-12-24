@@ -149,6 +149,71 @@ TEST_P(AiksTest, CanRenderInvertedImageWithColorFilter) {
   ASSERT_TRUE(OpenPlaygroundHere(builder.Build()));
 }
 
+// Regression test for https://github.com/flutter/flutter/issues/195816.
+//
+// The display list doesn't reset the shader for ops that don't use one, such
+// as saveLayer. So after a draw with an image shader, a later saveLayer's
+// paint still carries that image color source, and its color filter used to
+// be dropped.
+//
+// Expected result: on the left, the top-left 100x100 of kalimba.jpg,
+// unfiltered. On the right, a solid green square. A white square on the right
+// means the layer's color filter was dropped.
+TEST_P(AiksTest, SaveLayerColorFilterAppliesAfterImageShaderDraw) {
+  auto image = DlImageImpeller::Make(CreateTextureForFixture("kalimba.jpg"));
+  DisplayListBuilder builder;
+
+  // Left: an image shader draw, which leaves an image color source in the
+  // display list's paint state. Shows the top-left 100x100 of the image.
+  DlPaint shader_paint;
+  shader_paint.setColorSource(
+      DlColorSource::MakeImage(image, DlTileMode::kClamp, DlTileMode::kClamp));
+  builder.DrawRect(DlRect::MakeXYWH(0, 0, 100, 100), shader_paint);
+
+  // Right: a white square in a layer whose color filter blends green over it
+  // with kSrcATop, so the layer comes out solid green.
+  builder.Translate(150, 0);
+  DlPaint layer_paint;
+  layer_paint.setColorFilter(
+      DlColorFilter::MakeBlend(DlColor::kGreen(), DlBlendMode::kSrcATop));
+  builder.SaveLayer(std::nullopt, &layer_paint);
+  builder.DrawRect(DlRect::MakeXYWH(0, 0, 100, 100),
+                   DlPaint(DlColor::kWhite()));
+  builder.Restore();
+
+  ASSERT_TRUE(OpenPlaygroundHere(builder.Build()));
+}
+
+// Regression test for https://github.com/flutter/flutter/issues/195816.
+//
+// Like SaveLayerColorFilterAppliesAfterImageShaderDraw, but for drawImageRect,
+// which also doesn't reset the shader. Its paint still carries the earlier
+// image color source, and its invert colors filter used to be dropped.
+//
+// Expected result: on the left, the top-left 100x100 of kalimba.jpg,
+// unfiltered. On the right, the whole of kalimba.jpg scaled into 100x100 with
+// its colors inverted. Normal colors on the right mean the filter was dropped.
+TEST_P(AiksTest, DrawImageColorFilterAppliesAfterImageShaderDraw) {
+  auto image = DlImageImpeller::Make(CreateTextureForFixture("kalimba.jpg"));
+  DisplayListBuilder builder;
+
+  // Left: an image shader draw, which leaves an image color source in the
+  // display list's paint state. Shows the top-left 100x100 of the image.
+  DlPaint shader_paint;
+  shader_paint.setColorSource(
+      DlColorSource::MakeImage(image, DlTileMode::kClamp, DlTileMode::kClamp));
+  builder.DrawRect(DlRect::MakeXYWH(0, 0, 100, 100), shader_paint);
+
+  // Right: the whole image scaled into 100x100, with inverted colors.
+  builder.Translate(150, 0);
+  DlPaint image_paint;
+  image_paint.setInvertColors(true);
+  builder.DrawImageRect(image, DlRect::MakeXYWH(0, 0, 100, 100),
+                        DlImageSampling::kLinear, &image_paint);
+
+  ASSERT_TRUE(OpenPlaygroundHere(builder.Build()));
+}
+
 TEST_P(AiksTest, CanRenderColorFilterWithInvertColors) {
   DisplayListBuilder builder;
   DlPaint paint;

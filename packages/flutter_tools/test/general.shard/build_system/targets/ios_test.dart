@@ -640,6 +640,187 @@ void main() {
     ]);
   });
 
+  group('DebugIosApplicationBundle simulator VMService stub', () {
+    const bundle = DebugIosApplicationBundle();
+
+    Environment createEnv(Map<String, String> defines, {Directory? outputDir}) => Environment.test(
+      fileSystem.currentDirectory,
+      defines: defines,
+      artifacts: artifacts,
+      featureFlags: TestFeatureFlags(),
+      processManager: processManager,
+      logger: logger,
+      fileSystem: fileSystem,
+      outputDir: outputDir,
+      xcode: environment.xcode,
+    );
+
+    List<FakeCommand> setUpProfileBundleFixtures(Environment testEnvironment) {
+      fileSystem.file('pubspec.yaml').writeAsStringSync('name: my_app');
+      writePackageConfigFiles(directory: fileSystem.currentDirectory, mainLibName: 'my_app');
+      fileSystem
+          .file(fileSystem.path.join('ios', 'Flutter', 'AppFrameworkInfo.plist'))
+          .createSync(recursive: true);
+      testEnvironment.buildDir
+          .childDirectory('App.framework')
+          .childFile('App')
+          .createSync(recursive: true);
+      testEnvironment.buildDir.childFile('native_assets.json').createSync(recursive: true);
+
+      final Directory appFrameworkDir = testEnvironment.outputDir.childDirectory('App.framework');
+      final File appBinary = appFrameworkDir.childFile('App');
+      return <FakeCommand>[
+        createPlutilFakeCommand(appFrameworkDir.childFile('Info.plist')),
+        FakeCommand(command: <String>['xattr', '-r', '-d', 'com.apple.FinderInfo', appBinary.path]),
+        FakeCommand(command: <String>['xattr', '-r', '-d', 'com.apple.provenance', appBinary.path]),
+        FakeCommand(
+          command: <String>[
+            'codesign',
+            '--force',
+            '--sign',
+            'ABC123',
+            '--timestamp=none',
+            appBinary.path,
+          ],
+        ),
+      ];
+    }
+
+    test('resolveOutputs includes VMService.framework only in profile SwiftPM builds', () {
+      List<String> vmServiceOutputs(Environment env) => <String>[
+        env.outputDir.childFile('VMService.framework/VMService').path,
+        env.outputDir.childFile('VMService.framework/Info.plist').path,
+      ];
+
+      expect(
+        bundle.resolveOutputs(environment).sources.map((File file) => file.path),
+        isNot(anyElement(isIn(vmServiceOutputs(environment)))),
+      );
+
+      final Environment debugSwiftPmEnv = createEnv(<String, String>{
+        kBuildMode: 'debug',
+        kBuildSwiftPackage: 'true',
+      });
+      expect(
+        bundle.resolveOutputs(debugSwiftPmEnv).sources.map((File file) => file.path),
+        isNot(anyElement(isIn(vmServiceOutputs(debugSwiftPmEnv)))),
+      );
+
+      final Environment profileNonSwiftPmEnv = createEnv(<String, String>{kBuildMode: 'profile'});
+      expect(
+        bundle.resolveOutputs(profileNonSwiftPmEnv).sources.map((File file) => file.path),
+        isNot(anyElement(isIn(vmServiceOutputs(profileNonSwiftPmEnv)))),
+      );
+
+      final Environment profileSwiftPmEnv = createEnv(<String, String>{
+        kBuildMode: 'profile',
+        kBuildSwiftPackage: 'true',
+      });
+      expect(
+        bundle.resolveOutputs(profileSwiftPmEnv).sources.map((File file) => file.path),
+        containsAll(vmServiceOutputs(profileSwiftPmEnv)),
+      );
+    });
+
+    test('build creates simulator stub VMService.framework in profile SwiftPM builds', () async {
+      final Directory outputDir = fileSystem.directory('output');
+      final Directory vmServiceFrameworkDirectory = outputDir.childDirectory('VMService.framework');
+      final File staleDeviceFile = vmServiceFrameworkDirectory.childFile('stale_device_file')
+        ..createSync(recursive: true);
+      final File vmServiceBinary = vmServiceFrameworkDirectory.childFile('VMService');
+      final File vmServiceInfoPlist = vmServiceFrameworkDirectory.childFile('Info.plist');
+
+      final Environment testEnvironment = createEnv(<String, String>{
+        kBuildMode: 'profile',
+        kBuildSwiftPackage: 'true',
+        kSdkRoot: 'path/to/iPhoneSimulator.sdk',
+        kIosArchs: 'x86_64 arm64',
+        kCodesignIdentity: 'ABC123',
+      }, outputDir: outputDir);
+
+      processManager.addCommands(<FakeCommand>[
+        ...setUpProfileBundleFixtures(testEnvironment),
+        FakeCommand(
+          command: <String>[
+            'xcrun',
+            'clang',
+            '-x',
+            'c',
+            '-arch',
+            'x86_64',
+            '-arch',
+            'arm64',
+            fileSystem.path.join('/.tmp_rand0', 'flutter_tools_stub_source.rand0', 'debug_app.cc'),
+            '-dynamiclib',
+            '-miphonesimulator-version-min=15.0',
+            '-Xlinker',
+            '-rpath',
+            '-Xlinker',
+            '@executable_path/Frameworks',
+            '-Xlinker',
+            '-rpath',
+            '-Xlinker',
+            '@loader_path/Frameworks',
+            '-fapplication-extension',
+            '-install_name',
+            '@rpath/VMService.framework/VMService',
+            '-isysroot',
+            'path/to/iPhoneSimulator.sdk',
+            '-o',
+            vmServiceBinary.path,
+          ],
+        ),
+        FakeCommand(
+          command: <String>['xattr', '-r', '-d', 'com.apple.FinderInfo', vmServiceBinary.path],
+        ),
+        FakeCommand(
+          command: <String>['xattr', '-r', '-d', 'com.apple.provenance', vmServiceBinary.path],
+        ),
+        FakeCommand(
+          command: <String>[
+            'codesign',
+            '--force',
+            '--sign',
+            'ABC123',
+            '--timestamp=none',
+            vmServiceBinary.path,
+          ],
+        ),
+      ]);
+
+      await bundle.build(testEnvironment);
+
+      expect(processManager, hasNoRemainingExpectations);
+      expect(staleDeviceFile, isNot(exists));
+      expect(vmServiceBinary, exists);
+      expect(vmServiceInfoPlist, exists);
+      final String plistContents = vmServiceInfoPlist.readAsStringSync();
+      expect(plistContents, contains('<string>io.flutter.flutter.vmservice</string>'));
+      expect(plistContents, contains('<string>VMService</string>'));
+      expect(plistContents, contains('<string>iPhoneSimulator</string>'));
+      expect(plistContents, contains('<string>15.0</string>'));
+      expect(plistContents, contains('<string>profile</string>'));
+      expect(plistContents, isNot(contains('iPhoneOS')));
+    });
+
+    test('build skips VMService.framework in profile mode without kBuildSwiftPackage', () async {
+      final Directory outputDir = fileSystem.directory('output');
+      final Environment testEnvironment = createEnv(<String, String>{
+        kBuildMode: 'profile',
+        kSdkRoot: 'path/to/iPhoneSimulator.sdk',
+        kIosArchs: 'x86_64 arm64',
+        kCodesignIdentity: 'ABC123',
+      }, outputDir: outputDir);
+
+      processManager.addCommands(setUpProfileBundleFixtures(testEnvironment));
+
+      await bundle.build(testEnvironment);
+
+      expect(processManager, hasNoRemainingExpectations);
+      expect(outputDir.childDirectory('VMService.framework'), isNot(exists));
+    });
+  });
+
   test('ReleaseIosApplicationBundle sends archive success event', () async {
     environment.defines[kBuildMode] = 'release';
     environment.defines[kXcodeAction] = 'install';
@@ -1401,7 +1582,7 @@ void main() {
     const target = UnpackIosVmService();
     const vmServiceArtifact = 'Artifact.vmserviceFramework.TargetPlatform.ios.profile';
 
-    test('declares expected inputs, outputs, and skips SwiftPM', () async {
+    test('declares expected inputs, outputs, and does not skip SwiftPM', () async {
       expect(target.inputs, const <Source>[
         Source.artifact(Artifact.vmserviceFramework, platform: .ios, mode: .profile),
       ]);
@@ -1417,14 +1598,15 @@ void main() {
 
       final swiftPmEnvironment = Environment.test(
         fileSystem.currentDirectory,
-        defines: <String, String>{kBuildSwiftPackage: 'true'},
+        defines: <String, String>{kBuildMode: 'profile', kBuildSwiftPackage: 'true'},
         artifacts: artifacts,
         featureFlags: TestFeatureFlags(),
         processManager: processManager,
         logger: logger,
         fileSystem: fileSystem,
       );
-      expect(await target.canSkip(swiftPmEnvironment), isTrue);
+      expect(await target.canSkip(swiftPmEnvironment), isFalse);
+      expect(await const ProfileUnpackIOS().canSkip(swiftPmEnvironment), isTrue);
     });
 
     test('copies, updates permissions, skips lipo for single-arch, and codesigns', () async {

@@ -169,7 +169,7 @@ Dart_Handle Paragraph::getWordBoundary(unsigned utf16Offset) {
   return tonic::DartConverter<decltype(result)>::ToDart(result);
 }
 
-Dart_Handle Paragraph::getLineBoundary(unsigned utf16Offset) {
+int64_t Paragraph::getLineBoundary(unsigned utf16Offset) {
   std::vector<txt::LineMetrics> metrics = m_paragraph_->GetLineMetrics();
   int line_start = -1;
   int line_end = -1;
@@ -180,8 +180,10 @@ Dart_Handle Paragraph::getLineBoundary(unsigned utf16Offset) {
       break;
     }
   }
-  std::vector<int> result = {line_start, line_end};
-  return tonic::DartConverter<decltype(result)>::ToDart(result);
+  // Return both signed UTF-16 offsets without allocating a Dart list.
+  // An unmatched offset still encodes (-1, -1).
+  const uint64_t start = static_cast<uint32_t>(line_start);
+  return static_cast<int64_t>((start << 32) | static_cast<uint32_t>(line_end));
 }
 
 tonic::Float64List Paragraph::computeLineMetrics() const {

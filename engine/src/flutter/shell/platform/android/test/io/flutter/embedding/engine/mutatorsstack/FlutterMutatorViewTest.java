@@ -418,6 +418,58 @@ public class FlutterMutatorViewTest {
     assertEquals(View.LAYER_TYPE_NONE, view.getLayerType());
   }
 
+  @Test
+  public void readyToDisplay_doesNotApplyOpacityWhenDisabled() {
+    final List<Float> alphaCalls = new ArrayList<>();
+    final List<Integer> layerTypeCalls = new ArrayList<>();
+    final FlutterMutatorView view = newRecordingView(alphaCalls, layerTypeCalls);
+    // Arbitrary non-zero layout bounds to confirm layout parameters still update.
+    final int left = 4;
+    final int top = 8;
+    final int width = 100;
+    final int height = 120;
+    final float defaultOpaqueAlpha = 1.0f;
+    final float translucentAlpha = 0.3f;
+    final float ignoredAlpha = 0.8f;
+
+    view.readyToDisplay(
+        stackWithOpacity(translucentAlpha), left, top, width, height, /*applyOpacity=*/ false);
+    view.draw(new Canvas());
+    assertEquals(defaultOpaqueAlpha, view.getAlpha());
+    assertTrue(alphaCalls.isEmpty());
+    assertTrue(layerTypeCalls.isEmpty());
+    assertEquals(View.LAYER_TYPE_NONE, view.getLayerType());
+    assertFalse(view.willNotDraw());
+    final FrameLayout.LayoutParams params = (FrameLayout.LayoutParams) view.getLayoutParams();
+    assertEquals(left, params.leftMargin);
+    assertEquals(top, params.topMargin);
+    assertEquals(width, params.width);
+    assertEquals(height, params.height);
+
+    // Zero alpha is also skipped when applyOpacity is false.
+    view.readyToDisplay(stackWithOpacity(0.0f), left, top, width, height, /*applyOpacity=*/ false);
+    view.draw(new Canvas());
+    assertEquals(defaultOpaqueAlpha, view.getAlpha());
+    assertTrue(alphaCalls.isEmpty());
+    assertTrue(layerTypeCalls.isEmpty());
+
+    // Enabling applyOpacity applies the stack opacity without touching layer type.
+    view.readyToDisplay(
+        stackWithOpacity(translucentAlpha), left, top, width, height, /*applyOpacity=*/ true);
+    assertEquals(translucentAlpha, view.getAlpha());
+    assertEquals(1, alphaCalls.size());
+    assertEquals(translucentAlpha, alphaCalls.get(0));
+    assertTrue(layerTypeCalls.isEmpty());
+
+    // Disabling applyOpacity again leaves the existing alpha unchanged.
+    view.readyToDisplay(
+        stackWithOpacity(ignoredAlpha), left, top, width, height, /*applyOpacity=*/ false);
+    assertEquals(translucentAlpha, view.getAlpha());
+    assertEquals(1, alphaCalls.size());
+    assertTrue(layerTypeCalls.isEmpty());
+    assertEquals(View.LAYER_TYPE_NONE, view.getLayerType());
+  }
+
   private FlutterMutatorView newRecordingView(
       List<Float> alphaCalls, List<Integer> layerTypeCalls) {
     return new FlutterMutatorView(ctx) {
