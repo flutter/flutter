@@ -54,6 +54,14 @@ Future<Rect?> redBounds(void Function(SceneBuilder builder) build) async {
   return bounds;
 }
 
+/// Swaps green and blue, which changes neither red nor white.
+const ImageFilter swap = ColorFilter.matrix(<double>[
+  ...<double>[1, 0, 0, 0, 0],
+  ...<double>[0, 0, 1, 0, 0],
+  ...<double>[0, 1, 0, 0, 0],
+  ...<double>[0, 0, 0, 1, 0],
+]);
+
 void main() {
   test('grouped filters read the backdrop of the save layer they are in', () async {
     final Rect? bounds = await redBounds((SceneBuilder builder) {
@@ -63,17 +71,25 @@ void main() {
         clipBehavior: Clip.antiAliasWithSaveLayer,
       );
       builder.addPicture(Offset.zero, content(const Rect.fromLTRB(50, 50, 60, 60)));
-      // Swaps green and blue, which changes neither red nor white.
-      const swap = ColorFilter.matrix(<double>[
-        ...<double>[1, 0, 0, 0, 0],
-        ...<double>[0, 0, 1, 0, 0],
-        ...<double>[0, 1, 0, 0, 0],
-        ...<double>[0, 0, 0, 1, 0],
-      ]);
       addFilter(builder, const Rect.fromLTRB(32, 32, 40, 40), swap, backdropId: 1);
       addFilter(builder, const Rect.fromLTRB(42, 42, 90, 90), swap, backdropId: 1);
       builder.pop();
     });
     expect(bounds, const Rect.fromLTRB(50, 50, 60, 60));
+  });
+
+  test('grouped filters after a save layer do not read its backdrop', () async {
+    final Rect? bounds = await redBounds((SceneBuilder builder) {
+      builder.addPicture(Offset.zero, content(const Rect.fromLTRB(70, 70, 80, 80)));
+      builder.pushClipRect(
+        const Rect.fromLTRB(0, 0, 50, 50),
+        clipBehavior: Clip.antiAliasWithSaveLayer,
+      );
+      builder.addPicture(Offset.zero, content(Rect.zero));
+      addFilter(builder, const Rect.fromLTRB(10, 10, 40, 40), swap, backdropId: 1);
+      builder.pop();
+      addFilter(builder, const Rect.fromLTRB(60, 60, 90, 90), swap, backdropId: 1);
+    });
+    expect(bounds, const Rect.fromLTRB(70, 70, 80, 80));
   });
 }
