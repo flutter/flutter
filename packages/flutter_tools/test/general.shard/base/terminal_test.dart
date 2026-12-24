@@ -241,11 +241,99 @@ void main() {
       expect(await terminalUnderTest.readLine(), '11');
     });
 
+    test('readLine pauses stdin between calls so buffered lines are not dropped', () async {
+      final stdio = FakeStdio()
+        .._stdin = Stream<List<int>>.fromIterable(<List<int>>[
+          'first\nsecond\n'.codeUnits,
+          'third\n'.codeUnits,
+        ]);
+      terminalUnderTest = AnsiTerminal(stdio: stdio, platform: const LocalPlatform());
+
+      expect(await terminalUnderTest.readLine(), 'first');
+      expect(await terminalUnderTest.readLine(), 'second');
+      expect(await terminalUnderTest.readLine(), 'third');
+    });
+
     test('Does not set single char mode when a terminal is not attached', () {
       final Stdio stdio = FakeStdio()..stdinHasTerminal = false;
       final ansiTerminal = AnsiTerminal(stdio: stdio, platform: const LocalPlatform());
 
       expect(() => ansiTerminal.singleCharMode = true, returnsNormally);
+    });
+
+    test('promptForNumberedChoice uses single-char input for fewer than 10 options', () async {
+      final bufferLogger = BufferLogger(
+        terminal: terminalUnderTest,
+        outputPreferences: OutputPreferences.test(),
+      );
+      mockStdInStream = Stream<String>.fromFutures(<Future<String>>[
+        Future<String>.value('9'), // Out of range for 2 options.
+        Future<String>.value('2'),
+      ]).asBroadcastStream();
+
+      final int? choice = await terminalUnderTest.promptForNumberedChoice(
+        logger: bufferLogger,
+        options: const <String>['alpha', 'beta'],
+      );
+
+      expect(terminalUnderTest.usesTerminalUi, isTrue);
+      expect(choice, 1);
+      expect(
+        bufferLogger.statusText,
+        '[1]: alpha\n'
+        '[2]: beta\n'
+        'Please choose one (or "q" to quit): 9\n'
+        'Please choose one (or "q" to quit): 2\n',
+      );
+
+      mockStdInStream = Stream<String>.value('q').asBroadcastStream();
+      final int? quitChoice = await terminalUnderTest.promptForNumberedChoice(
+        logger: bufferLogger,
+        options: const <String>['alpha', 'beta'],
+      );
+      expect(quitChoice, isNull);
+    });
+
+    test(
+      'promptForNumberedChoice uses line input for 10 or more options and invokes onInvalidInput',
+      () async {
+        final stdio = FakeStdio()
+          .._stdin = Stream<List<int>>.fromIterable(<List<int>>[
+            '0\n'.codeUnits,
+            '11\n'.codeUnits,
+            '10\n'.codeUnits,
+          ]);
+        terminalUnderTest = AnsiTerminal(stdio: stdio, platform: const LocalPlatform());
+        final bufferLogger = BufferLogger(
+          terminal: terminalUnderTest,
+          outputPreferences: OutputPreferences.test(),
+        );
+        var invalidCount = 0;
+
+        final int? choice = await terminalUnderTest.promptForNumberedChoice(
+          logger: bufferLogger,
+          onInvalidInput: () => invalidCount++,
+          options: List<String>.generate(10, (int i) => 'option_$i'),
+        );
+
+        expect(choice, 9);
+        expect(invalidCount, 2);
+      },
+    );
+
+    test('readNumberedChoiceLine returns defaultChoiceIndex on empty input', () async {
+      final stdio = FakeStdio()
+        .._stdin = Stream<List<int>>.fromIterable(<List<int>>['\n'.codeUnits]);
+      terminalUnderTest = AnsiTerminal(stdio: stdio, platform: const LocalPlatform());
+
+      expect(
+        await terminalUnderTest.readNumberedChoiceLine(
+          defaultChoiceIndex: 1,
+          logger: BufferLogger.test(),
+          optionCount: 3,
+        ),
+        '2',
+      );
     });
   });
 

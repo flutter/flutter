@@ -99,6 +99,113 @@ void main() {
       expect(flags.isEnabled(exampleFeature), false);
     });
 
+    test('explicitSetting distinguishes explicit configuration from channel defaults', () {
+      const defaultOnFeature = Feature(
+        name: 'default-on',
+        master: FeatureChannelSetting(available: true, enabledByDefault: true),
+      );
+      const defaultOffFeature = Feature(
+        name: 'default-off',
+        master: FeatureChannelSetting(available: true),
+      );
+      const unavailableFeature = Feature(name: 'unavailable');
+
+      final config = _FakeFeaturesConfig();
+      final flags = FlutterFeatureFlags(
+        flutterVersion: FakeFlutterVersion(),
+        featuresConfig: config,
+        platform: FakePlatform(),
+      );
+
+      expect(flags.explicitSetting(defaultOnFeature), isNull);
+      expect(flags.explicitSetting(defaultOffFeature), isNull);
+
+      config.cannedResponse[defaultOnFeature] = false;
+      config.cannedResponse[defaultOffFeature] = true;
+      config.cannedResponse[unavailableFeature] = true;
+
+      expect(flags.explicitSetting(defaultOnFeature), isFalse);
+      expect(flags.explicitSetting(defaultOffFeature), isTrue);
+      expect(flags.explicitSetting(unavailableFeature), isNull);
+    });
+
+    test('explicitSetting reads global config and env var for hcpp across channels', () {
+      for (final channel in const <String>['master', 'beta', 'stable']) {
+        final unconfigured = FlutterFeatureFlags(
+          flutterVersion: FakeFlutterVersion(branch: channel),
+          featuresConfig: FlutterFeaturesConfig(
+            globalConfig: FakeConfig(),
+            platform: FakePlatform(),
+            projectManifest: null,
+          ),
+          platform: FakePlatform(),
+        );
+        expect(unconfigured.explicitSetting(hcpp), isNull, reason: 'unconfigured on $channel');
+
+        final globalDisabled = FlutterFeatureFlags(
+          flutterVersion: FakeFlutterVersion(branch: channel),
+          featuresConfig: FlutterFeaturesConfig(
+            globalConfig: FakeConfig(<String, Object?>{'enable-hcpp': false}),
+            platform: FakePlatform(),
+            projectManifest: null,
+          ),
+          platform: FakePlatform(),
+        );
+        expect(globalDisabled.explicitSetting(hcpp), isFalse, reason: 'global false on $channel');
+
+        final envEnabledPlatform = FakePlatform(
+          environment: const <String, String>{'FLUTTER_ENABLE_HCPP': 'true'},
+        );
+        final envEnabled = FlutterFeatureFlags(
+          flutterVersion: FakeFlutterVersion(branch: channel),
+          featuresConfig: FlutterFeaturesConfig(
+            globalConfig: FakeConfig(),
+            platform: envEnabledPlatform,
+            projectManifest: null,
+          ),
+          platform: envEnabledPlatform,
+        );
+        expect(envEnabled.explicitSetting(hcpp), isTrue, reason: 'env true on $channel');
+
+        final envDisabledPlatform = FakePlatform(
+          environment: const <String, String>{'FLUTTER_ENABLE_HCPP': 'false'},
+        );
+        final envDisabled = FlutterFeatureFlags(
+          flutterVersion: FakeFlutterVersion(branch: channel),
+          featuresConfig: FlutterFeaturesConfig(
+            globalConfig: FakeConfig(),
+            platform: envDisabledPlatform,
+            projectManifest: null,
+          ),
+          platform: envDisabledPlatform,
+        );
+        expect(envDisabled.explicitSetting(hcpp), isFalse, reason: 'env false on $channel');
+      }
+    });
+
+    test('explicitSetting respects channel availability after withFlutterVersion', () {
+      const masterOnlyFeature = Feature(
+        name: 'master-only',
+        configSetting: 'enable-master-only',
+        master: FeatureChannelSetting(available: true),
+      );
+      final masterFlags = FlutterFeatureFlags(
+        flutterVersion: FakeFlutterVersion(),
+        featuresConfig: FlutterFeaturesConfig(
+          globalConfig: FakeConfig(<String, Object?>{'enable-master-only': true}),
+          platform: FakePlatform(),
+          projectManifest: null,
+        ),
+        platform: FakePlatform(),
+      );
+
+      expect(masterFlags.explicitSetting(masterOnlyFeature), isTrue);
+      final FlutterFeatureFlags stableFlags = masterFlags.withFlutterVersion(
+        FakeFlutterVersion(branch: 'stable'),
+      );
+      expect(stableFlags.explicitSetting(masterOnlyFeature), isNull);
+    });
+
     FileSystem createFsWithPubspec() {
       final FileSystem fs = MemoryFileSystem.test();
       fs.currentDirectory.childFile('pubspec.yaml').writeAsStringSync('''
@@ -139,6 +246,33 @@ void main() {
         resolvedFlags.isEnabled(const Feature(name: 'baz', configSetting: 'enable-baz')),
         isFalse,
         reason: 'Is not available',
+      );
+
+      expect(
+        resolvedFlags.explicitSetting(
+          const Feature(
+            name: 'foo',
+            configSetting: 'enable-foo',
+            master: FeatureChannelSetting(available: true),
+          ),
+        ),
+        isTrue,
+      );
+      expect(
+        resolvedFlags.explicitSetting(
+          const Feature.fullyEnabled(name: 'bar', configSetting: 'enable-bar'),
+        ),
+        isFalse,
+      );
+      expect(
+        resolvedFlags.explicitSetting(
+          const Feature.fullyEnabled(name: 'unset', configSetting: 'enable-unset'),
+        ),
+        isNull,
+      );
+      expect(
+        resolvedFlags.explicitSetting(const Feature(name: 'baz', configSetting: 'enable-baz')),
+        isNull,
       );
     });
 
@@ -629,6 +763,9 @@ final class _TestIsGetterForwarding with FlutterFeatureFlagsIsEnabled {
   bool isEnabled(Feature feature) {
     return feature == shouldInvoke;
   }
+
+  @override
+  bool? explicitSetting(Feature feature) => null;
 
   @override
   List<Feature> get allFeatures => throw UnimplementedError();

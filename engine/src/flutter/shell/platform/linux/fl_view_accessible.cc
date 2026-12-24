@@ -2,14 +2,11 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-// Workaround missing C code compatibility in ATK header.
-// Fixed in https://gitlab.gnome.org/GNOME/at-spi2-core/-/merge_requests/219
-extern "C" {
 #include <atk/atk.h>
-}
 
 #include "flutter/shell/platform/linux/fl_accessible_node.h"
 #include "flutter/shell/platform/linux/fl_accessible_text_field.h"
+#include "flutter/shell/platform/linux/fl_engine_private.h"
 #include "flutter/shell/platform/linux/fl_view_accessible.h"
 #include "flutter/shell/platform/linux/public/flutter_linux/fl_value.h"
 #include "flutter/shell/platform/linux/public/flutter_linux/fl_view.h"
@@ -26,8 +23,14 @@ struct _FlViewAccessible {
   // Semantics nodes keyed by ID
   GHashTable* semantics_nodes_by_id;
 
+  // Custom actions keyed by ID, as FlutterSemanticsCustomAction2.
+  GHashTable* custom_actions_by_id;
+
   // Flag to track when root node is created.
   gboolean root_node_created;
+
+  // GTK scaling factor associated with the latest semantics update.
+  gint scale_factor;
 };
 
 static void fl_view_accessible_component_interface_init(
@@ -62,6 +65,16 @@ static FlAccessibleNode* create_node(FlViewAccessible* self,
   return fl_accessible_node_new(engine, self->view_id, semantics->id);
 }
 
+// Returns TRUE if updating [node] with [semantics] should be announced, i.e.
+// a live region such as a snackbar has appeared or changed.
+static gboolean is_live_region_change(FlAccessibleNode* node,
+                                      FlutterSemanticsNode2* semantics) {
+  return semantics->flags2->is_live_region && semantics->label != nullptr &&
+         semantics->label[0] != '\0' &&
+         g_strcmp0(atk_object_get_name(ATK_OBJECT(node)), semantics->label) !=
+             0;
+}
+
 static FlAccessibleNode* lookup_node(FlViewAccessible* self, int32_t id) {
   return FL_ACCESSIBLE_NODE(
       g_hash_table_lookup(self->semantics_nodes_by_id, GINT_TO_POINTER(id)));
@@ -91,6 +104,17 @@ static FlAccessibleNode* get_node(FlViewAccessible* self,
   }
 
   return node;
+}
+
+// Builds semantics once an assistive technology reads the view, for one that
+// reads the tree without registering for events, so the AT-SPI registry does
+// not show it. get_n_children is not used for this, as the ATK bridge calls it
+// when it embeds the view whether or not an assistive technology is running.
+static void enable_semantics(FlViewAccessible* self) {
+  g_autoptr(FlEngine) engine = FL_ENGINE(g_weak_ref_get(&self->engine));
+  if (engine != nullptr) {
+    fl_engine_update_semantics_enabled(engine, TRUE);
+  }
 }
 
 // Returns true if [node] currently has a child that is not in [children].
@@ -134,7 +158,11 @@ static void remove_unreachable_nodes(FlViewAccessible* self) {
       self->semantics_nodes_by_id,
       [](gpointer key, gpointer value, gpointer user_data) -> gboolean {
         GHashTable* reachable = static_cast<GHashTable*>(user_data);
-        return !g_hash_table_contains(reachable, value);
+        if (g_hash_table_contains(reachable, value)) {
+          return FALSE;
+        }
+        fl_accessible_node_set_defunct(FL_ACCESSIBLE_NODE(value));
+        return TRUE;
       },
       reachable);
 }
@@ -165,6 +193,7 @@ static gint fl_view_accessible_get_n_children(AtkObject* accessible) {
 // Implements AtkObject::ref_child
 static AtkObject* fl_view_accessible_ref_child(AtkObject* accessible, gint i) {
   FlViewAccessible* self = FL_VIEW_ACCESSIBLE(accessible);
+  enable_semantics(self);
   FlAccessibleNode* node = lookup_node(self, 0);
 
   if (i != 0 || node == nullptr) {
@@ -176,12 +205,14 @@ static AtkObject* fl_view_accessible_ref_child(AtkObject* accessible, gint i) {
 
 // Implements AtkObject::get_role
 static AtkRole fl_view_accessible_get_role(AtkObject* accessible) {
+  enable_semantics(FL_VIEW_ACCESSIBLE(accessible));
   return ATK_ROLE_PANEL;
 }
 
 // Implements AtkObject::ref_state_set
 static AtkStateSet* fl_view_accessible_ref_state_set(AtkObject* accessible) {
   FlViewAccessible* self = FL_VIEW_ACCESSIBLE(accessible);
+  enable_semantics(self);
   FlAccessibleNode* node = lookup_node(self, 0);
   return node != nullptr ? atk_object_ref_state_set(ATK_OBJECT(node)) : nullptr;
 }
@@ -226,10 +257,17 @@ static void fl_view_accessible_component_interface_init(
   iface->get_size = fl_view_accessible_get_size;
 }
 
+static void custom_action_free(FlutterSemanticsCustomAction2* action) {
+  g_free(const_cast<gchar*>(action->label));
+  g_free(const_cast<gchar*>(action->hint));
+  g_free(action);
+}
+
 static void fl_view_accessible_dispose(GObject* object) {
   FlViewAccessible* self = FL_VIEW_ACCESSIBLE(object);
 
   g_clear_pointer(&self->semantics_nodes_by_id, g_hash_table_unref);
+  g_clear_pointer(&self->custom_actions_by_id, g_hash_table_unref);
 
   g_weak_ref_clear(&self->engine);
 
@@ -248,6 +286,10 @@ static void fl_view_accessible_class_init(FlViewAccessibleClass* klass) {
 static void fl_view_accessible_init(FlViewAccessible* self) {
   self->semantics_nodes_by_id = g_hash_table_new_full(
       g_direct_hash, g_direct_equal, nullptr, g_object_unref);
+  self->custom_actions_by_id = g_hash_table_new_full(
+      g_direct_hash, g_direct_equal, nullptr,
+      reinterpret_cast<GDestroyNotify>(custom_action_free));
+  self->scale_factor = 1;
 }
 
 FlViewAccessible* fl_view_accessible_new(FlEngine* engine,
@@ -261,38 +303,86 @@ FlViewAccessible* fl_view_accessible_new(FlEngine* engine,
 
 void fl_view_accessible_handle_update_semantics(
     FlViewAccessible* self,
-    const FlutterSemanticsUpdate2* update) {
+    const FlutterSemanticsUpdate2* update,
+    gint scale_factor) {
   g_return_if_fail(FL_IS_VIEW_ACCESSIBLE(self));
+  g_return_if_fail(scale_factor > 0);
+
+  self->scale_factor = scale_factor;
 
   g_autoptr(GHashTable) pending_children =
       g_hash_table_new_full(g_direct_hash, g_direct_equal, nullptr,
                             reinterpret_cast<GDestroyNotify>(fl_value_unref));
+  g_autoptr(GHashTable) pending_hit_test_children =
+      g_hash_table_new_full(g_direct_hash, g_direct_equal, nullptr,
+                            reinterpret_cast<GDestroyNotify>(fl_value_unref));
+
+  // Only new or changed custom actions are sent.
+  for (size_t i = 0; i < update->custom_action_count; i++) {
+    const FlutterSemanticsCustomAction2* action = update->custom_actions[i];
+    FlutterSemanticsCustomAction2* copy =
+        g_new0(FlutterSemanticsCustomAction2, 1);
+    copy->struct_size = sizeof(FlutterSemanticsCustomAction2);
+    copy->id = action->id;
+    copy->override_action = action->override_action;
+    copy->label = g_strdup(action->label != nullptr ? action->label : "");
+    copy->hint = g_strdup(action->hint);
+    g_hash_table_insert(self->custom_actions_by_id, GINT_TO_POINTER(copy->id),
+                        copy);
+  }
+
   for (size_t i = 0; i < update->node_count; i++) {
     FlutterSemanticsNode2* node = update->nodes[i];
     FlAccessibleNode* atk_node = get_node(self, node);
 
+    if (is_live_region_change(atk_node, node)) {
+      fl_view_accessible_send_announcement(self, node->label, FALSE);
+    }
+
     fl_accessible_node_set_flags(atk_node, node->flags2);
-    fl_accessible_node_set_actions(atk_node, node->actions);
+    g_autofree const FlutterSemanticsCustomAction2** custom_actions =
+        g_new0(const FlutterSemanticsCustomAction2*,
+               node->custom_accessibility_actions_count);
+    size_t custom_actions_length = 0;
+    for (size_t j = 0; j < node->custom_accessibility_actions_count; j++) {
+      const FlutterSemanticsCustomAction2* action =
+          static_cast<const FlutterSemanticsCustomAction2*>(g_hash_table_lookup(
+              self->custom_actions_by_id,
+              GINT_TO_POINTER(node->custom_accessibility_actions[j])));
+      if (action != nullptr) {
+        custom_actions[custom_actions_length++] = action;
+      }
+    }
+    fl_accessible_node_set_actions(atk_node, node->actions, custom_actions,
+                                   custom_actions_length);
     fl_accessible_node_set_name(atk_node, node->label);
-    fl_accessible_node_set_extents(
-        atk_node, node->rect.left + node->transform.transX,
-        node->rect.top + node->transform.transY,
-        node->rect.right - node->rect.left, node->rect.bottom - node->rect.top);
+    fl_accessible_node_set_extents(atk_node, node->rect.left, node->rect.top,
+                                   node->rect.right - node->rect.left,
+                                   node->rect.bottom - node->rect.top);
+    fl_accessible_node_set_transform(atk_node, &node->transform);
     fl_accessible_node_set_value(atk_node, node->value);
     fl_accessible_node_set_text_selection(atk_node, node->text_selection_base,
                                           node->text_selection_extent);
     fl_accessible_node_set_text_direction(atk_node, node->text_direction);
     fl_accessible_node_set_heading_level(atk_node, node->heading_level);
+    fl_accessible_node_set_identifier(atk_node, node->identifier);
 
     FlValue* children = fl_value_new_int32_list(
         node->children_in_traversal_order, node->child_count);
     g_hash_table_insert(pending_children, atk_node, children);
+    FlValue* hit_test_children =
+        fl_value_new_int32_list(node->children_in_hit_test_order != nullptr
+                                    ? node->children_in_hit_test_order
+                                    : node->children_in_traversal_order,
+                                node->child_count);
+    g_hash_table_insert(pending_hit_test_children, atk_node, hit_test_children);
   }
 
   struct UpdateChildrenData {
     FlViewAccessible* self;
+    GHashTable* pending_hit_test_children;
     gboolean children_removed;
-  } data = {self, FALSE};
+  } data = {self, pending_hit_test_children, FALSE};
   g_hash_table_foreach_remove(
       pending_children,
       [](gpointer key, gpointer value, gpointer user_data) -> gboolean {
@@ -312,13 +402,29 @@ void fl_view_accessible_handle_update_semantics(
           if (child == nullptr) {
             continue;
           }
-          fl_accessible_node_set_parent(child, ATK_OBJECT(parent), i);
+          fl_accessible_node_set_parent(child, ATK_OBJECT(parent),
+                                        children->len);
           g_ptr_array_add(children, child);
         }
         if (has_removed_children(parent, children)) {
           data->children_removed = TRUE;
         }
         fl_accessible_node_set_children(parent, children);
+
+        FlValue* hit_test_value = static_cast<FlValue*>(
+            g_hash_table_lookup(data->pending_hit_test_children, parent));
+        const int32_t* children_in_hit_test_order =
+            fl_value_get_int32_list(hit_test_value);
+        g_autoptr(GPtrArray) hit_test_children = g_ptr_array_new();
+        for (size_t i = 0; i < child_count; i++) {
+          FlAccessibleNode* child =
+              lookup_node(self, children_in_hit_test_order[i]);
+          if (child != nullptr) {
+            g_ptr_array_add(hit_test_children, child);
+          }
+        }
+        fl_accessible_node_set_children_in_hit_test_order(parent,
+                                                          hit_test_children);
 
         return TRUE;
       },
@@ -327,6 +433,11 @@ void fl_view_accessible_handle_update_semantics(
   if (data.children_removed) {
     remove_unreachable_nodes(self);
   }
+}
+
+gint fl_view_accessible_get_scale_factor(FlViewAccessible* self) {
+  g_return_val_if_fail(FL_IS_VIEW_ACCESSIBLE(self), 1);
+  return self->scale_factor;
 }
 
 void fl_view_accessible_send_announcement(FlViewAccessible* self,

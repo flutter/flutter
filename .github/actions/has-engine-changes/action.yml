@@ -23,7 +23,7 @@ runs:
         EVENT_NAME: ${{ github.event_name }}
         GITHUB_REPOSITORY: ${{ github.repository }}
         PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
-        MERGE_GROUP_BASE_SHA: ${{ github.event.merge_group.base_sha }}
+        MERGE_GROUP_BASE_REF: ${{ github.event.merge_group.base_ref }}
         PUSH_BEFORE_SHA: ${{ github.event.before }}
       run: |
         EMPTY_SHA="0000000000000000000000000000000000000000"
@@ -36,7 +36,21 @@ runs:
             BASE_REF="$PR_BASE_SHA"
           fi
         elif [ "$EVENT_NAME" = "merge_group" ]; then
-          BASE_REF="$MERGE_GROUP_BASE_SHA"
+          # A merge group contains its own changes plus the changes of every
+          # merge group ahead of it in the merge queue. None of them have landed
+          # yet.
+          #
+          # Compare against the branch the merge group will land on (master), so
+          # that all of those changes count. If any of them touches the engine,
+          # this merge group needs engine artifacts that master does not have.
+          #
+          # Do not compare against `merge_group.base_sha`. That is the parent
+          # commit of the merge group: the merge group ahead of it in the queue,
+          # or master if there is none. It only shows the merge group's own
+          # changes.
+          #
+          # MERGE_GROUP_BASE_REF is a full ref, such as refs/heads/master.
+          BASE_REF="origin/${MERGE_GROUP_BASE_REF#refs/heads/}"
         elif [ "$EVENT_NAME" = "push" ] && [ -n "$PUSH_BEFORE_SHA" ] && [ "$PUSH_BEFORE_SHA" != "$EMPTY_SHA" ]; then
           BASE_REF="$PUSH_BEFORE_SHA"
         else

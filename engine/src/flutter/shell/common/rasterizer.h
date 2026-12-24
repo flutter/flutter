@@ -716,54 +716,53 @@ class Rasterizer final : public SnapshotDelegate,
 #endif
   }
 
-  // |SnapshotDelegate| and |SnapshotController::Delegate|
+  // |SnapshotController::Delegate|
   std::shared_ptr<impeller::AiksContext> GetAiksContext() const override {
 #if IMPELLER_SUPPORTS_RENDERING
     if (surface_) {
       return surface_->GetAiksContext();
     }
-    // On OpenGL ES the producer makes an offscreen context current before
-    // constructing the surface's AiksContext.
+    // There is no surface to get an AiksContext from, so construct a new one.
+    // On OpenGL ES, that requires a current context, so we can't construct one
+    // directly. Create a snapshot surface to make an offscreen context current,
+    // then return the snapshot surface's AiksContext. Only OpenGL ES provides a
+    // snapshot surface, so other backends skip this.
     if (snapshot_surface_producer_) {
       if (std::unique_ptr<Surface> snapshot_surface =
               snapshot_surface_producer_->CreateSnapshotSurface()) {
         return snapshot_surface->GetAiksContext();
       }
     }
-    if (auto context =
-            impeller_context_ ? impeller_context_->GetContext() : nullptr;
-        context &&
-        context->GetBackendType() == impeller::Context::BackendType::kMetal) {
+    // Other backends can construct an AiksContext directly. OpenGL ES can't
+    // since there is no guarantee a context is current.
+    std::shared_ptr<impeller::Context> context =
+        impeller_context_ ? impeller_context_->GetContext() : nullptr;
+    if (context && context->GetBackendType() !=
+                       impeller::Context::BackendType::kOpenGLES) {
+      if (context->GetBackendType() ==
+          impeller::Context::BackendType::kVulkan) {
+        if (!context->IsValid()) {
+          headless_vulkan_context_.reset();
+          return nullptr;
+        }
+        // Reuse the headless Vulkan AiksContext across snapshots so destroying
+        // a temporary HostBuffer does not trigger vkDeviceWaitIdle per
+        // snapshot.
+        if (!headless_vulkan_context_) {
+          auto headless = std::make_shared<impeller::AiksContext>(
+              context, impeller::TypographerContextSkia::Make());
+          if (!headless->IsValid()) {
+            return nullptr;
+          }
+          headless_vulkan_context_ = std::move(headless);
+        }
+        return headless_vulkan_context_;
+      }
       return std::make_shared<impeller::AiksContext>(
           context, impeller::TypographerContextSkia::Make());
     }
 #endif
-    return CreateHeadlessAiksContext();
-  }
-
-  // |SnapshotController::Delegate|
-  std::shared_ptr<impeller::AiksContext> CreateHeadlessAiksContext()
-      const override {
-#if IMPELLER_SUPPORTS_RENDERING
-    auto context =
-        impeller_context_ ? impeller_context_->GetContext() : nullptr;
-    if (!context ||
-        context->GetBackendType() != impeller::Context::BackendType::kVulkan ||
-        !context->IsValid()) {
-      return nullptr;
-    }
-    if (!headless_vulkan_context_) {
-      auto headless = std::make_shared<impeller::AiksContext>(
-          context, impeller::TypographerContextSkia::Make());
-      if (!headless->IsValid()) {
-        return nullptr;
-      }
-      headless_vulkan_context_ = std::move(headless);
-    }
-    return headless_vulkan_context_;
-#else
     return nullptr;
-#endif
   }
 
   // |SnapshotController::Delegate|

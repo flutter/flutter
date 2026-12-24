@@ -56,7 +56,7 @@ typedef PreviewLocalizations = PreviewLocalizationsData Function();
 /// **Important Note:** all values provided to the `@Preview()` annotation must
 /// be constant, and callback parameters must also be static and non-private. These
 /// restrictions do not apply when creating instances of [Preview] at runtime, including
-/// within [Preview.transform()].
+/// within [Preview.transform].
 ///
 /// See also:
 ///   - [MultiPreview], a base class which allows for creating multiple [Preview]s
@@ -235,7 +235,7 @@ base class Preview {
 /// **Important Note:** all values provided to [MultiPreview] derived annotations must
 /// be constant, and callback parameters must also be static and non-private. These
 /// restrictions do not apply when creating instances of [MultiPreview] at runtime, including
-/// within [Preview.transform()].
+/// within [Preview.transform].
 ///
 /// See also:
 ///   - [Preview], the annotation used to mark functions that return a widget preview.

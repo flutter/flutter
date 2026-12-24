@@ -88,6 +88,12 @@ class AiksTestNoSSBO : public AiksTest {
     FLT_FORWARD(capabilities, old_capabilities_, SupportsPrimitiveRestart);
     FLT_FORWARD(capabilities, old_capabilities_, Supports32BitPrimitiveIndices);
     FLT_FORWARD(capabilities, old_capabilities_, NeedsPartitionedHostBuffer);
+    if (ForcesTextureGradients()) {
+      ON_CALL(*capabilities, NeedsTextureGradients())
+          .WillByDefault(::testing::Return(true));
+    } else {
+      FLT_FORWARD(capabilities, old_capabilities_, NeedsTextureGradients);
+    }
     FLT_FORWARD(capabilities, old_capabilities_, GetMinimumUniformAlignment);
     FLT_FORWARD(capabilities, old_capabilities_,
                 GetMaximumRenderPassAttachmentSize);
@@ -103,9 +109,28 @@ class AiksTestNoSSBO : public AiksTest {
     AiksTest::TearDown();
   }
 
+  virtual bool ForcesTextureGradients() const { return false; }
+
  private:
   std::shared_ptr<const Capabilities> old_capabilities_;
 };
+
+/// Runs tests with `NeedsTextureGradients()` forced to true as well, as on
+/// SwiftShader's OpenGL ES: every gradient is drawn from a gradient texture.
+class AiksTestTextureGradients : public AiksTestNoSSBO {
+ protected:
+  bool ForcesTextureGradients() const override { return true; }
+};
+
+INSTANTIATE_TEST_SUITE_P(
+    Play,
+    AiksTestTextureGradients,
+    // Metal is the only backend that implements `SetCapabilities`. Not
+    // MetalSDF, which draws linear and radial gradients without the gradient
+    // contents.
+    ::testing::Values(PlaygroundBackend::kMetal),
+    [](const ::testing::TestParamInfo<AiksTestTextureGradients::ParamType>&
+           info) { return PlaygroundBackendToString(info.param); });
 
 INSTANTIATE_TEST_SUITE_P(
     Play,
@@ -421,6 +446,23 @@ TEST_P(AiksTestNoSSBO, CanRenderLinearGradientWithIncompleteStops) {
 TEST_P(AiksTestNoSSBO, CanRenderRadialGradientWithIncompleteStops) {
   CanRenderGradientWithIncompleteStops(this,
                                        DlColorSourceType::kRadialGradient);
+}
+
+// The same gradients drawn from gradient textures, as on SwiftShader.
+TEST_P(AiksTestTextureGradients, CanRenderLinearGradientWithIncompleteStops) {
+  CanRenderGradientWithIncompleteStops(this,
+                                       DlColorSourceType::kLinearGradient);
+}
+TEST_P(AiksTestTextureGradients, CanRenderRadialGradientWithIncompleteStops) {
+  CanRenderGradientWithIncompleteStops(this,
+                                       DlColorSourceType::kRadialGradient);
+}
+TEST_P(AiksTestTextureGradients, CanRenderConicalGradientWithIncompleteStops) {
+  CanRenderGradientWithIncompleteStops(this,
+                                       DlColorSourceType::kConicalGradient);
+}
+TEST_P(AiksTestTextureGradients, CanRenderSweepGradientWithIncompleteStops) {
+  CanRenderGradientWithIncompleteStops(this, DlColorSourceType::kSweepGradient);
 }
 
 TEST_P(AiksTest, CanRenderConicalGradientWithIncompleteStops) {

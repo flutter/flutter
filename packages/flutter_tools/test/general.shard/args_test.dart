@@ -33,7 +33,7 @@ void main() {
     );
     final fakeAppleContext = FakeAppleContext();
     final fakeToolContext = FakeToolContext();
-    final fakeToolDependencies = FakeToolDependencies(
+    final fakeToolDependencies = _TestGenerateCommandsContext(
       androidContext: fakeAndroidContext,
       appleContext: fakeAppleContext,
       toolContext: fakeToolContext,
@@ -44,7 +44,7 @@ void main() {
       verboseHelp: true,
     );
     executable
-        .generateCommands(toolDependencies: fakeToolDependencies, verbose: true, verboseHelp: true)
+        .generateCommands(context: fakeToolDependencies, verbose: true, verboseHelp: true)
         .forEach(runner.addCommand);
     verifyCommandRunner(runner);
     for (final Command<void> command in runner.commands.values) {
@@ -476,4 +476,9 @@ class FakeAnalytics extends Fake implements Analytics {
 
   @override
   bool get okToSend => false;
+}
+
+class _TestGenerateCommandsContext extends FakeToolDependencies
+    implements executable.GenerateCommandsContext {
+  _TestGenerateCommandsContext({super.androidContext, super.appleContext, super.toolContext});
 }

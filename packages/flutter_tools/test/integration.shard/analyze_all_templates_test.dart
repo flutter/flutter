@@ -4,6 +4,7 @@
 
 import 'package:args/command_runner.dart';
 import 'package:file/file.dart';
+import 'package:flutter_tools/src/android/gradle_utils.dart';
 import 'package:flutter_tools/src/base/io.dart';
 import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/os.dart';
@@ -14,6 +15,7 @@ import 'package:flutter_tools/src/isolated/mustache_template.dart';
 import 'package:flutter_tools/src/template.dart';
 
 import '../src/common.dart';
+import '../src/contexts.dart';
 import '../src/fakes.dart';
 import '../src/test_flutter_command_runner.dart';
 import '../src/throwing_pub.dart';
@@ -47,37 +49,34 @@ void main() {
           platform: platform,
           processManager: processManager,
         );
-        final toolContext = FakeToolContext(
-          cache: cache,
-          fs: fileSystem,
+        final os = OperatingSystemUtils(
+          fileSystem: fileSystem,
           logger: logger,
-          os: OperatingSystemUtils(
-            fileSystem: fileSystem,
-            logger: logger,
-            platform: platform,
-            processManager: processManager,
-          ),
           platform: platform,
           processManager: processManager,
         );
         final featureFlags = TestFeatureFlags(isNativeAssetsEnabled: true);
         final String projectPath = fileSystem.path.join(tempDir.path, 'flutter_project');
-        final command = CreateCommand(
-          androidContext: FakeAndroidContext(),
-          appleContext: FakeAppleContext(),
+        final commandContext = TestCreateCommandContext(
+          cache: cache,
           featureFlags: featureFlags,
+          fs: fileSystem,
+          gradleUtils: GradleUtils(
+            cache: cache,
+            logger: logger,
+            operatingSystemUtils: os,
+            platform: platform,
+          ),
+          logger: logger,
+          os: os,
+          platform: platform,
+          processManager: processManager,
           pub: const ThrowingPub(),
-          templatePathProvider: TemplatePathProvider(flutterRoot: flutterRoot),
+          templateLocator: TemplateLocator(flutterRoot: flutterRoot),
           templateRenderer: const MustacheTemplateRenderer(),
-          toolContext: toolContext,
         );
-        final CommandRunner<void> runner = createTestCommandRunner(
-          command,
-          null,
-          toolContext,
-          featureFlags,
-          const ThrowingPub(),
-        );
+        final command = CreateCommand(context: commandContext);
+        final CommandRunner<void> runner = createTestCommandRunner(command);
         await runner.run(<String>[
           'create',
           '--no-pub',

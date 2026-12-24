@@ -318,16 +318,15 @@ id CreateMockViewControllerOnScreen(CGSize screenNativeSize, CGFloat screenScale
 // Checks releasing a running engine without calling -destroyContext doesn't
 // fail.
 //
-// Shell::~Shell waits for tasks it posts to the raster and IO threads, which
-// _backend owns, so this deadlocks unless FlutterEngine destroys _shell before
-// _backend. FlutterShell must also stop the profiler before it joins the
-// profiler thread.
+// Shell::~Shell waits for tasks it posts to the raster and IO threads, so this
+// deadlocks unless FlutterShell destroys its shell before its thread host.
+// FlutterShell must also stop the profiler before it joins the profiler thread.
 - (void)testDeallocated {
-  // Watchdog to prevent hangs and fail immediately if FlutterEngine->_shell was
-  // destroyed before the ThreadHost in FlutterShell.
+  // Watchdog to prevent hangs and fail immediately if the shell was destroyed
+  // after the ThreadHost in FlutterShell.
   dispatch_block_t watchdog = dispatch_block_create(static_cast<dispatch_block_flags_t>(0), ^{
-    FML_LOG(FATAL) << "Releasing a running FlutterEngine deadlocked. Check that FlutterEngine "
-                      "destroys _shell before _backend.";
+    FML_LOG(FATAL) << "Releasing a running FlutterEngine deadlocked. Check that FlutterShell "
+                      "destroys _shell before _threadHost.";
   });
   dispatch_after(dispatch_time(DISPATCH_TIME_NOW, static_cast<int64_t>(30 * NSEC_PER_SEC)),
                  dispatch_get_global_queue(QOS_CLASS_DEFAULT, 0), watchdog);

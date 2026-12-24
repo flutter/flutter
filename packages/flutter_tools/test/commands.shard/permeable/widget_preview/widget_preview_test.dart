@@ -7,6 +7,7 @@ import 'dart:async';
 import 'package:args/command_runner.dart';
 import 'package:file/memory.dart';
 import 'package:file_testing/file_testing.dart';
+import 'package:flutter_tools/src/application_package.dart';
 import 'package:flutter_tools/src/artifacts.dart';
 import 'package:flutter_tools/src/asset.dart';
 import 'package:flutter_tools/src/base/bot_detector.dart';
@@ -17,9 +18,11 @@ import 'package:flutter_tools/src/base/os.dart';
 import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/base/process.dart';
 import 'package:flutter_tools/src/base/signals.dart';
+import 'package:flutter_tools/src/base/template.dart';
 import 'package:flutter_tools/src/base/terminal.dart';
 import 'package:flutter_tools/src/build_info.dart';
 import 'package:flutter_tools/src/build_system/build_system.dart';
+import 'package:flutter_tools/src/build_system/build_targets.dart';
 import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/commands/widget_preview.dart';
 import 'package:flutter_tools/src/dart/analysis.dart';
@@ -27,7 +30,10 @@ import 'package:flutter_tools/src/dart/pub.dart';
 import 'package:flutter_tools/src/devfs.dart';
 import 'package:flutter_tools/src/device.dart';
 import 'package:flutter_tools/src/features.dart';
+import 'package:flutter_tools/src/hook_runner.dart';
 import 'package:flutter_tools/src/isolated/build_targets.dart';
+import 'package:flutter_tools/src/isolated/mustache_template.dart';
+import 'package:flutter_tools/src/macos/xcode.dart';
 import 'package:flutter_tools/src/project.dart';
 import 'package:flutter_tools/src/resident_runner.dart';
 import 'package:flutter_tools/src/template.dart';
@@ -36,11 +42,14 @@ import 'package:flutter_tools/src/widget_preview/analytics.dart';
 import 'package:flutter_tools/src/widget_preview/dtd_services.dart';
 import 'package:flutter_tools/src/widget_preview/dtd_types.dart';
 import 'package:flutter_tools/src/widget_preview/preview_code_generator.dart';
+import 'package:flutter_tools/src/windows/visual_studio.dart';
 import 'package:json_rpc_2/json_rpc_2.dart';
+import 'package:process/process.dart';
 import 'package:test/fake.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 
 import '../../../src/common.dart';
+import '../../../src/contexts.dart';
 import '../../../src/fakes.dart';
 import '../../../src/test_build_system.dart';
 import '../../../src/test_flutter_command_runner.dart';
@@ -125,7 +134,9 @@ class FakeAnalysisServer extends Fake implements AnalysisServer {
   }
 }
 
-class FakeGoogleChromeDevice extends Fake implements GoogleChromeDevice {
+class FakeGoogleChromeDevice extends Fake
+    with DefaultCreateFlutterDevice
+    implements GoogleChromeDevice {
   @override
   Future<TargetPlatform> get targetPlatform async => TargetPlatform.web_javascript;
 
@@ -136,7 +147,9 @@ class FakeGoogleChromeDevice extends Fake implements GoogleChromeDevice {
   String get displayName => GoogleChromeDevice.kChromeDeviceName;
 }
 
-class FakeMicrosoftEdgeDevice extends Fake implements MicrosoftEdgeDevice {
+class FakeMicrosoftEdgeDevice extends Fake
+    with DefaultCreateFlutterDevice
+    implements MicrosoftEdgeDevice {
   @override
   Future<TargetPlatform> get targetPlatform async => TargetPlatform.web_javascript;
 
@@ -147,7 +160,9 @@ class FakeMicrosoftEdgeDevice extends Fake implements MicrosoftEdgeDevice {
   String get displayName => MicrosoftEdgeDevice.kEdgeDeviceName;
 }
 
-class FakeCustomBrowserDevice extends Fake implements ChromiumDevice {
+class FakeCustomBrowserDevice extends Fake
+    with DefaultCreateFlutterDevice
+    implements ChromiumDevice {
   @override
   Future<TargetPlatform> get targetPlatform async => TargetPlatform.web_javascript;
 
@@ -161,6 +176,7 @@ class FakeCustomBrowserDevice extends Fake implements ChromiumDevice {
 class FakeResidentRunner extends Fake implements ResidentRunner {
   FakeResidentRunner({this.waitForAppToFinishCompleter});
 
+  OperationResult Function(bool fullRestart)? onRestart;
   final Completer<int>? waitForAppToFinishCompleter;
   int restartCount = 0;
   int concurrentRestarts = 0;
@@ -199,7 +215,7 @@ class FakeResidentRunner extends Fake implements ResidentRunner {
       await currentRestartCompleter!.future;
     }
     concurrentRestarts--;
-    return OperationResult.ok;
+    return onRestart?.call(fullRestart) ?? OperationResult.ok;
   }
 
   @override
@@ -332,23 +348,33 @@ void main() {
   WidgetPreviewCommand createWidgetPreviewCommand({
     required Pub pub,
     required FakeToolContext toolContext,
+    Analytics? analytics,
     DeviceManager? deviceManager,
+    FeatureFlags? featureFlags,
     Future<AnalysisServer> Function()? analysisServerFactoryOverride,
     ResidentRunnerFactory? residentRunnerFactoryOverride,
   }) {
     return WidgetPreviewCommand(
-      assetBundleFactory: AssetBundleFactory.defaultInstance(
-        fileSystem: fs,
-        flutterRoot: flutterRoot,
-        logger: logger,
-        platform: platform,
+      context: _TestWidgetPreviewCommandContext(
+        analytics: analytics ?? fakeAnalytics,
+        applicationPackageFactory: _FakeApplicationPackageFactory(),
+        artifacts: toolContext.artifacts,
+        assetBundleFactory: AssetBundleFactory.defaultInstance(
+          fileSystem: fs,
+          flutterRoot: flutterRoot,
+          logger: logger,
+          platform: platform,
+        ),
+        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
+        buildTargets: const BuildTargetsImpl(),
+        deviceManager: deviceManager ?? fakeDeviceManager,
+        featureFlags: featureFlags ?? TestFeatureFlags(isWebEnabled: true),
+        processManager: toolContext.processManager,
+        pub: pub,
+        shutdownHooks: toolContext.shutdownHooks,
+        templateLocator: TemplateLocator(flutterRoot: flutterRoot),
+        toolContext: toolContext,
       ),
-      buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-      buildTargets: const BuildTargetsImpl(),
-      deviceManager: deviceManager ?? fakeDeviceManager,
-      pub: pub,
-      templatePathProvider: TemplatePathProvider(flutterRoot: flutterRoot),
-      toolContext: toolContext,
       dtdServicesOverride: fakeDtdServices,
       analysisServerFactoryOverride:
           analysisServerFactoryOverride ?? () async => FakeAnalysisServer(),
@@ -364,17 +390,18 @@ void main() {
   }) async {
     final FakeToolContext toolContext = createToolContext();
     final Pub pub = createPub();
+    final FeatureFlags resolvedFeatureFlags = featureFlags ?? TestFeatureFlags(isWebEnabled: true);
     final runner = TestFlutterCommandRunner(
       analytics: fakeAnalytics,
       deviceManager: fakeDeviceManager,
-      featureFlags: featureFlags ?? TestFeatureFlags(isWebEnabled: true),
-      pub: pub,
-      templatePathProvider: TemplatePathProvider(flutterRoot: flutterRoot),
+      featureFlags: resolvedFeatureFlags,
       toolContext: toolContext,
     );
     runner.addCommand(
       createWidgetPreviewCommand(
-        deviceManager: runner.deviceManager,
+        analytics: fakeAnalytics,
+        deviceManager: fakeDeviceManager,
+        featureFlags: resolvedFeatureFlags,
         pub: pub,
         toolContext: toolContext,
         analysisServerFactoryOverride: analysisServerFactoryOverride,
@@ -408,20 +435,12 @@ void main() {
     required Directory? rootProject,
     List<String>? arguments,
     FeatureFlags? featureFlags,
-    bool legacyDetection = false,
     Future<AnalysisServer> Function()? analysisServerFactoryOverride,
   }) async {
     // This might get changed during the test, so keep track of the original directory.
     final Directory current = fs.currentDirectory;
     await runWidgetPreviewCommand(
-      <String>[
-        'start',
-        if (legacyDetection) '--legacy-preview-detection',
-        ...?arguments,
-        '--no-launch-previewer',
-        '--verbose',
-        ?rootProject?.path,
-      ],
+      <String>['start', ...?arguments, '--no-launch-previewer', '--verbose', ?rootProject?.path],
       featureFlags: featureFlags,
       analysisServerFactoryOverride: analysisServerFactoryOverride,
     );
@@ -790,70 +809,6 @@ List<_i1.WidgetPreview> previews() => [
       );
     });
 
-    group('Legacy preview detection', () {
-      test(
-        'start finds existing previews and injects them into ${PreviewCodeGenerator.getGeneratedPreviewFilePath(fs)}',
-        () async {
-          final Directory rootProject = await createRootProject();
-          rootProject
-              .childDirectory('lib')
-              .childFile('foo.dart')
-              .writeAsStringSync(samplePreviewFile);
-
-          await startWidgetPreview(rootProject: rootProject, legacyDetection: true);
-
-          final File generatedFile = rootProject
-              .childDirectory('.widget_preview')
-              .childFile(PreviewCodeGenerator.getGeneratedPreviewFilePath(fs));
-
-          expect(generatedFile.readAsStringSync().stripScriptUris, expectedGeneratedFileContents);
-          expectSinglePreviewLaunchTimingEvent();
-        },
-      );
-
-      test(
-        'start finds existing previews in the CWD and injects them into ${PreviewCodeGenerator.getGeneratedPreviewFilePath(fs)}',
-        () async {
-          final Directory rootProject = await createRootProject();
-          rootProject
-              .childDirectory('lib')
-              .childFile('foo.dart')
-              .writeAsStringSync(samplePreviewFile);
-
-          // Try to execute using the CWD.
-          fs.currentDirectory = rootProject;
-          await startWidgetPreview(rootProject: null, legacyDetection: true);
-
-          final File generatedFile = rootProject
-              .childDirectory('.widget_preview')
-              .childFile(PreviewCodeGenerator.getGeneratedPreviewFilePath(fs));
-
-          expect(generatedFile.readAsStringSync().stripScriptUris, expectedGeneratedFileContents);
-          expectSinglePreviewLaunchTimingEvent();
-        },
-      );
-
-      test(
-        'start finds existing previews in the provided directory and injects them into ${PreviewCodeGenerator.getGeneratedPreviewFilePath(fs)}',
-        () async {
-          final Directory rootProject = await createRootProject();
-          rootProject
-              .childDirectory('lib')
-              .childFile('foo.dart')
-              .writeAsStringSync(samplePreviewFile);
-
-          await startWidgetPreview(rootProject: rootProject, legacyDetection: true);
-
-          final File generatedFile = rootProject
-              .childDirectory('.widget_preview')
-              .childFile(PreviewCodeGenerator.getGeneratedPreviewFilePath(fs));
-
-          expect(generatedFile.readAsStringSync().stripScriptUris, expectedGeneratedFileContents);
-          expectSinglePreviewLaunchTimingEvent();
-        },
-      );
-    });
-
     test('invokes pub in online and offline modes', () async {
       // Run pub online first in order to populate the pub cache.
       final Directory rootProject = await createRootProject();
@@ -944,7 +899,6 @@ List<_i1.WidgetPreview> previews() => [
         fakeAnalytics,
         toolContext,
         TestFeatureFlags(isWebEnabled: true),
-        pub,
       );
 
       final startCommand =
@@ -1031,13 +985,133 @@ List<_i1.WidgetPreview> previews() => [
       expect(fakeResidentRunner.maxConcurrentRestarts, 1);
       expect(fakeResidentRunner.fullRestartRequests, <bool>[false, false, false, false, true]);
 
-      // 4. Ignore reload requests after the previewer has finished.
+      // 4. A rejected hot reload falls back to a hot restart under the mutex,
+      // before any reload queued while the rejected reload was in flight.
+      const failedRecompileMessage = 'Failed to recompile application.';
+      var rejectNextHotReload = true;
+      fakeResidentRunner.onRestart = (bool fullRestart) {
+        if (!fullRestart && rejectNextHotReload) {
+          rejectNextHotReload = false;
+          return OperationResult(
+            1,
+            failedRecompileMessage,
+            updateFSReport: UpdateFSReport(hotReloadRejected: true),
+          );
+        }
+        return OperationResult.ok;
+      };
+      final rejectedReloadCompleter = Completer<OperationResult>();
+      fakeResidentRunner.currentRestartCompleter = rejectedReloadCompleter;
+
+      triggerChange();
+      await pumpEventQueue();
+      triggerChange();
+
+      fakeResidentRunner.currentRestartCompleter = null;
+      rejectedReloadCompleter.complete(OperationResult.ok);
+      await pumpEventQueue();
+
+      final BufferLogger bufferLogger = asLogger<BufferLogger>(logger);
+      expect(fakeResidentRunner.restartCount, 8);
+      expect(fakeResidentRunner.maxConcurrentRestarts, 1);
+      expect(fakeResidentRunner.fullRestartRequests.skip(5), <bool>[false, true, false]);
+      expect(
+        bufferLogger.statusText,
+        contains(WidgetPreviewStartCommand.kHotReloadRejectedMessage),
+      );
+
+      // 5. Do not fall back to hot restart when hot reload fails without
+      // rejection.
+      bufferLogger.clear();
+      fakeResidentRunner.onRestart = (_) =>
+          OperationResult(1, failedRecompileMessage, updateFSReport: UpdateFSReport());
+
+      triggerChange();
+      await pumpEventQueue();
+
+      expect(fakeResidentRunner.restartCount, 9);
+      expect(fakeResidentRunner.fullRestartRequests.last, isFalse);
+      expect(
+        bufferLogger.statusText,
+        isNot(contains(WidgetPreviewStartCommand.kHotReloadRejectedMessage)),
+      );
+      fakeResidentRunner.onRestart = null;
+
+      // 6. Ignore reload requests after the previewer has finished.
       fakeResidentRunner.waitForAppToFinishCompleter!.complete(0);
       await runFuture;
 
       triggerChange();
       await pumpEventQueue();
-      expect(fakeResidentRunner.restartCount, 5);
+      expect(fakeResidentRunner.restartCount, 9);
     });
   });
 }
+
+class _TestWidgetPreviewCommandContext extends TestFlutterCommandContext
+    implements WidgetPreviewCommandContext {
+  _TestWidgetPreviewCommandContext({
+    required this.applicationPackageFactory,
+    required this.artifacts,
+    required this.assetBundleFactory,
+    required this.buildSystem,
+    required this.buildTargets,
+    required this.deviceManager,
+    required this.processManager,
+    required this.pub,
+    required this.shutdownHooks,
+    required this.templateLocator,
+    super.analytics,
+    super.featureFlags,
+    super.toolContext,
+  });
+
+  @override
+  final ApplicationPackageFactory applicationPackageFactory;
+
+  @override
+  final Artifacts artifacts;
+
+  @override
+  final AssetBundleFactory assetBundleFactory;
+
+  @override
+  final BuildSystem buildSystem;
+
+  @override
+  final BuildTargets buildTargets;
+
+  @override
+  final DeviceManager deviceManager;
+
+  @override
+  FlutterHookRunner? get flutterHookRunner => null;
+
+  @override
+  final ProcessManager processManager;
+
+  @override
+  final Pub pub;
+
+  @override
+  final ShutdownHooks shutdownHooks;
+
+  @override
+  final TemplateLocator templateLocator;
+
+  @override
+  TemplateRenderer get templateRenderer => const MustacheTemplateRenderer();
+
+  @override
+  AnsiTerminal get terminal => toolContext.terminal;
+
+  @override
+  late final Xcode xcode = FakeXcode();
+
+  @override
+  late final VisualStudio visualStudio = _FakeVisualStudio();
+}
+
+class _FakeApplicationPackageFactory extends Fake implements ApplicationPackageFactory {}
+
+class _FakeVisualStudio extends Fake implements VisualStudio {}

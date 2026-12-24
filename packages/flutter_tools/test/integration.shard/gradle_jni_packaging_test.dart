@@ -4,6 +4,7 @@
 
 import 'dart:io';
 
+import 'package:archive/archive.dart';
 import 'package:collection/collection.dart';
 import 'package:file_testing/file_testing.dart';
 import 'package:flutter_tools/src/base/file_system.dart';
@@ -203,6 +204,54 @@ void main() {
     ], workingDirectory: projectDir.path);
 
     expect(_apkHasVersionCode(projectDir, 2, abi: 'arm64-v8a'), true);
+  });
+
+  test('target-platform filters out unrequested 3rd-party ABIs in APK and app bundle', () async {
+    final Directory projectDir = createProjectWithThirdpartyLib(tempDir);
+    final File sampleLib = projectDir.childFile('android/app/src/main/jniLibs/x86/libflutter.so');
+    for (final abi in const <String>['arm64-v8a', 'armeabi-v7a', 'x86_64']) {
+      final Directory abiDir = projectDir.childDirectory('android/app/src/main/jniLibs/$abi');
+      abiDir.createSync(recursive: true);
+      sampleLib.copySync(abiDir.childFile('libthirdparty.so').path);
+    }
+
+    final ProcessResult apkResult = processManager.runSync(<String>[
+      flutterBin,
+      'build',
+      'apk',
+      '--release',
+      '--target-platform',
+      'android-arm64',
+    ], workingDirectory: projectDir.path);
+    expect(apkResult, const ProcessResultMatcher());
+
+    expect(_checkLibIsInApk(projectDir, 'lib/arm64-v8a/libflutter.so'), true);
+    expect(_checkLibIsInApk(projectDir, 'lib/arm64-v8a/libapp.so'), true);
+    expect(_checkLibIsInApk(projectDir, 'lib/arm64-v8a/libthirdparty.so'), true);
+    expect(_checkLibIsInApk(projectDir, 'lib/armeabi-v7a/'), false);
+    expect(_checkLibIsInApk(projectDir, 'lib/x86_64/'), false);
+    expect(_checkLibIsInApk(projectDir, 'lib/x86/'), false);
+
+    final ProcessResult aabResult = processManager.runSync(<String>[
+      flutterBin,
+      'build',
+      'appbundle',
+      '--release',
+      '--target-platform',
+      'android-arm64',
+    ], workingDirectory: projectDir.path);
+    expect(aabResult, const ProcessResultMatcher());
+
+    final File aabFile = projectDir.childFile('build/app/outputs/bundle/release/app-release.aab');
+    expect(aabFile, exists);
+    final Archive aabArchive = ZipDecoder().decodeBytes(aabFile.readAsBytesSync());
+    final List<String> aabEntries = aabArchive.files.map((ArchiveFile f) => f.name).toList();
+    expect(aabEntries, contains('base/lib/arm64-v8a/libflutter.so'));
+    expect(aabEntries, contains('base/lib/arm64-v8a/libapp.so'));
+    expect(aabEntries, contains('base/lib/arm64-v8a/libthirdparty.so'));
+    expect(aabEntries.any((String e) => e.startsWith('base/lib/armeabi-v7a/')), false);
+    expect(aabEntries.any((String e) => e.startsWith('base/lib/x86_64/')), false);
+    expect(aabEntries.any((String e) => e.startsWith('base/lib/x86/')), false);
   });
 }
 

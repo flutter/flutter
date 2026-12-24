@@ -2,6 +2,8 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+/// @docImport 'dart:core' as core;
+///
 /// @docImport 'package:flutter/material.dart';
 /// @docImport 'package:flutter/rendering.dart';
 ///
@@ -86,7 +88,7 @@ export 'package:flutter/foundation.dart' show VoidCallback;
 /// For example, [layout] (index 3) implies [paint] (2).
 enum RenderComparison {
   /// The two objects are identical (meaning deeply equal, not necessarily
-  /// [dart:core.identical]).
+  /// [core.identical]).
   identical,
 
   /// The two objects are identical for the purpose of layout, but may be different

@@ -102,8 +102,10 @@ fun setUpMockLibraryAndroidExtension(
     every { container.create(any(), any<Action<LibraryBuildType>>()) } answers {
         val name = firstArg<String>()
         val action = secondArg<Action<LibraryBuildType>>()
+        // AGP uses one build type class for every module type, so a library build type
+        // is also an ApplicationBuildType.
         val created =
-            mockk<LibraryBuildType>(relaxed = true) {
+            mockk<LibraryBuildType>(relaxed = true, moreInterfaces = arrayOf(ApplicationBuildType::class)) {
                 every { this@mockk.name } returns name
             }
         action.execute(created)

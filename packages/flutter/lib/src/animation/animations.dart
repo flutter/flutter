@@ -494,7 +494,7 @@ enum _TrainHoppingMode { minimize, maximize }
 ///
 /// Since this object must track the two animations even when it has no
 /// listeners of its own, instead of shutting down when all its listeners are
-/// removed, it exposes a [dispose()] method. Call this method to shut this
+/// removed, it exposes a [dispose] method. Call this method to shut this
 /// object down.
 class TrainHoppingAnimation extends Animation<double>
     with

@@ -2,11 +2,14 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+#import "flutter/shell/platform/darwin/common/framework/Headers/FlutterMacros.h"
 #import "flutter/shell/platform/darwin/macos/framework/Source/FlutterView.h"
 
 #import <Metal/Metal.h>
 
 #import "flutter/testing/testing.h"
+
+FLUTTER_ASSERT_ARC
 
 constexpr int64_t kImplicitViewId = 0ll;
 

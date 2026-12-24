@@ -28,15 +28,15 @@ class SnapshotController {
     virtual ~Delegate() = default;
     virtual const std::unique_ptr<Surface>& GetSurface() const = 0;
     virtual bool IsAiksContextInitialized() const = 0;
-
-    /// Gets an AiksContext, creating a snapshot surface if necessary.
+    /// Returns the onscreen surface's AiksContext or, if there is no onscreen
+    /// surface, may construct a new AiksContext.
+    ///
+    /// Constructing an AiksContext issues graphics commands. On backends that
+    /// need a current context (OpenGL ES), a new AiksContext is only
+    /// constructed through a snapshot surface, which makes a context current.
+    /// If there is no onscreen surface and no snapshot surface can be created,
+    /// returns nullptr on those backends.
     virtual std::shared_ptr<impeller::AiksContext> GetAiksContext() const = 0;
-
-    /// Gets the cached headless Vulkan AiksContext, creating it on first use.
-    /// Returns nullptr when a usable Vulkan backend is unavailable.
-    virtual std::shared_ptr<impeller::AiksContext> CreateHeadlessAiksContext()
-        const = 0;
-
     virtual const std::unique_ptr<SnapshotSurfaceProducer>&
     GetSnapshotSurfaceProducer() const = 0;
     virtual std::shared_ptr<const fml::SyncSwitch> GetIsGpuDisabledSyncSwitch()

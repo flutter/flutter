@@ -2,6 +2,8 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+import 'dart:async';
+
 import '../convert.dart';
 import '../features.dart';
 import 'io.dart' as io;
@@ -385,7 +387,10 @@ class AnsiTerminal implements Terminal {
   Future<String> readLine() {
     return (_broadcastStdInLines ??= _stdio.stdin
             .transform<String>(utf8AllowMalformedLineDecoder)
-            .asBroadcastStream())
+            .asBroadcastStream(
+              onListen: (StreamSubscription<String> subscription) => subscription.resume(),
+              onCancel: (StreamSubscription<String> subscription) => subscription.pause(),
+            ))
         .first;
   }
 
@@ -428,6 +433,79 @@ class AnsiTerminal implements Terminal {
       choice = acceptedCharacters[defaultChoiceIndex];
     }
     return choice;
+  }
+}
+
+/// Default prompt string displayed when selecting from a numbered list of options.
+const defaultNumberedChoicePrompt = 'Please choose one (or "q" to quit)';
+
+/// Helpers on [Terminal] for selecting a 1-based numbered option or `'q'` to quit.
+extension TerminalNumberedChoicePrompt on Terminal {
+  /// Prints [options] as a 1-based numbered list and prompts the user to pick
+  /// one or `'q'` to quit.
+  ///
+  /// Returns the 0-based index into [options] for the chosen entry, or `null`
+  /// if the user quit. Uses single-character input when [options] has fewer
+  /// than `10` entries and line-buffered input otherwise.
+  Future<int?> promptForNumberedChoice({
+    required Logger logger,
+    required List<String> options,
+    void Function()? onInvalidInput,
+    String prompt = defaultNumberedChoicePrompt,
+  }) async {
+    assert(options.isNotEmpty, 'options must not be empty.');
+    for (final (int index, String option) in options.indexed) {
+      logger.printStatus('[${index + 1}]: $option');
+    }
+    final String choice;
+    if (options.length >= 10) {
+      choice = await readNumberedChoiceLine(
+        logger: logger,
+        onInvalidInput: onInvalidInput,
+        optionCount: options.length,
+        prompt: prompt,
+      );
+    } else {
+      usesTerminalUi = true;
+      choice = await promptForCharInput(
+        <String>[for (var i = 0; i < options.length; i++) '${i + 1}', 'q', 'Q'],
+        displayAcceptedCharacters: false,
+        logger: logger,
+        prompt: prompt,
+      );
+    }
+    return choice.toLowerCase() == 'q' ? null : int.parse(choice) - 1;
+  }
+
+  /// Reads a line-buffered 1-based choice from `1..optionCount` or `'q'` to quit.
+  ///
+  /// When [defaultChoiceIndex] is provided, an empty line returns its 1-based
+  /// choice string (`'${defaultChoiceIndex + 1}'`).
+  Future<String> readNumberedChoiceLine({
+    required Logger logger,
+    required int optionCount,
+    int? defaultChoiceIndex,
+    void Function()? onInvalidInput,
+    String prompt = defaultNumberedChoicePrompt,
+  }) async {
+    assert(optionCount > 0, 'optionCount must be positive.');
+    assert(
+      defaultChoiceIndex == null || (defaultChoiceIndex >= 0 && defaultChoiceIndex < optionCount),
+      'defaultChoiceIndex must be in range 0..${optionCount - 1}.',
+    );
+    while (true) {
+      logger.printStatus(prompt, emphasis: true, newline: false);
+      logger.printStatus(': ', emphasis: true, newline: false);
+      final String choice = (await readLine()).trim();
+      if (choice.isEmpty && defaultChoiceIndex != null) {
+        return '${defaultChoiceIndex + 1}';
+      }
+      final int? number = int.tryParse(choice);
+      if (choice.toLowerCase() == 'q' || (number != null && number >= 1 && number <= optionCount)) {
+        return choice;
+      }
+      onInvalidInput?.call();
+    }
   }
 }
 
@@ -497,4 +575,14 @@ class _TestTerminal implements Terminal {
 
   @override
   String get warningMark => '[!]';
+}
+
+/// Provides access to [AnsiTerminal].
+abstract interface class TerminalProvider {
+  AnsiTerminal get terminal;
+}
+
+/// Provides access to [OutputPreferences].
+abstract interface class OutputPreferencesProvider {
+  OutputPreferences get outputPreferences;
 }

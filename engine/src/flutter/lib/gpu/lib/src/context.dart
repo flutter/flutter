@@ -156,6 +156,16 @@ base class GpuContext extends NativeFieldWrapperClass1 {
     );
   }
 
+  /// Whether this device can read vertex attributes stored as [format].
+  ///
+  /// Support varies by backend and device, and OpenGL ES is the most limited
+  /// (see [VertexFormat]). [createRenderPipeline] throws when its vertex
+  /// layout uses a format this returns false for, so check before choosing a
+  /// layout and fall back to a wider format such as [VertexFormat.float32x4].
+  bool supportsVertexFormat(VertexFormat format) {
+    return _supportsVertexFormat(format.index);
+  }
+
   /// Allocates a new region of GPU-resident memory.
   ///
   /// The [storageMode] must be either [StorageMode.hostVisible] or
@@ -434,6 +444,16 @@ base class GpuContext extends NativeFieldWrapperClass1 {
     return ComputePipeline._(this, computeShader);
   }
 
+  /// Creates a pipeline that draws with [vertexShader] and [fragmentShader].
+  ///
+  /// By default vertex data is read in the interleaved layout the vertex
+  /// shader's bundle declares. Pass [vertexLayout] to describe another one.
+  ///
+  /// Throws if the shaders are not a vertex and a fragment shader, or if
+  /// [vertexLayout] is malformed, names an input the vertex shader does not
+  /// declare, uses a [VertexFormat] this device does not support (see
+  /// [supportsVertexFormat]), or pairs a format with a shader input of
+  /// another scalar type.
   RenderPipeline createRenderPipeline(
     Shader vertexShader,
     Shader fragmentShader, {
@@ -547,6 +567,11 @@ base class GpuContext extends NativeFieldWrapperClass1 {
     bool shaderRead,
     bool shaderWrite,
   );
+
+  @Native<Bool Function(Pointer<Void>, Int)>(
+    symbol: 'InternalFlutterGpu_Context_SupportsVertexFormat',
+  )
+  external bool _supportsVertexFormat(int format);
 }
 
 /// The default graphics context.

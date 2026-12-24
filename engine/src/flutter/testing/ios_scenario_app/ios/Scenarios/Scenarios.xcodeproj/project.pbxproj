@@ -47,6 +47,7 @@
 		68C9D8012AD9B0EF00DF9D79 /* DarwinSystemFontTests.m in Sources */ = {isa = PBXBuildFile; fileRef = 68C9D8002AD9B0EF00DF9D79 /* DarwinSystemFontTests.m */; };
 		68D4017D2564859300ECD91A /* ContinuousTexture.m in Sources */ = {isa = PBXBuildFile; fileRef = 68D4017C2564859300ECD91A /* ContinuousTexture.m */; };
 		F26F15B8268B6B5600EC54D3 /* iPadGestureTests.m in Sources */ = {isa = PBXBuildFile; fileRef = F26F15B7268B6B5500EC54D3 /* iPadGestureTests.m */; };
+		F4E1A0032EB0000100A1B2C3 /* XCUIApplication+Scenarios.m in Sources */ = {isa = PBXBuildFile; fileRef = F4E1A0022EB0000100A1B2C3 /* XCUIApplication+Scenarios.m */; };
 		04EB617CD958B43CC1A80CAE /* golden_bogus_font_text_impeller_iPhone SE (3rd generation)_27.2_simulator.png in Resources */ = {isa = PBXBuildFile; fileRef = 21C15BDB794F61D0706DF179 /* golden_bogus_font_text_impeller_iPhone SE (3rd generation)_27.2_simulator.png */; };
 		C3A5F88CC5D39FF4AF7BB0EE /* golden_darwin_system_font_impeller_iPhone SE (3rd generation)_27.2_simulator.png in Resources */ = {isa = PBXBuildFile; fileRef = AAD032C50FB93A4D46C467D6 /* golden_darwin_system_font_impeller_iPhone SE (3rd generation)_27.2_simulator.png */; };
 		8FB292E4E5D5689F5817E8EB /* golden_non_full_screen_flutter_view_platform_view_impeller_iPhone SE (3rd generation)_27.2_simulator.png in Resources */ = {isa = PBXBuildFile; fileRef = 5BA530B25CC9089C12F2A472 /* golden_non_full_screen_flutter_view_platform_view_impeller_iPhone SE (3rd generation)_27.2_simulator.png */; };
@@ -236,6 +237,8 @@
 		68D4017B2564859300ECD91A /* ContinuousTexture.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = ContinuousTexture.h; sourceTree = "<group>"; };
 		68D4017C2564859300ECD91A /* ContinuousTexture.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = ContinuousTexture.m; sourceTree = "<group>"; };
 		F26F15B7268B6B5500EC54D3 /* iPadGestureTests.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = iPadGestureTests.m; sourceTree = "<group>"; };
+		F4E1A0012EB0000100A1B2C3 /* XCUIApplication+Scenarios.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "XCUIApplication+Scenarios.h"; sourceTree = "<group>"; };
+		F4E1A0022EB0000100A1B2C3 /* XCUIApplication+Scenarios.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = "XCUIApplication+Scenarios.m"; sourceTree = "<group>"; };
 		21C15BDB794F61D0706DF179 /* golden_bogus_font_text_impeller_iPhone SE (3rd generation)_27.2_simulator.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "golden_bogus_font_text_impeller_iPhone SE (3rd generation)_27.2_simulator.png"; sourceTree = "<group>"; };
 		AAD032C50FB93A4D46C467D6 /* golden_darwin_system_font_impeller_iPhone SE (3rd generation)_27.2_simulator.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "golden_darwin_system_font_impeller_iPhone SE (3rd generation)_27.2_simulator.png"; sourceTree = "<group>"; };
 		5BA530B25CC9089C12F2A472 /* golden_non_full_screen_flutter_view_platform_view_impeller_iPhone SE (3rd generation)_27.2_simulator.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "golden_non_full_screen_flutter_view_platform_view_impeller_iPhone SE (3rd generation)_27.2_simulator.png"; sourceTree = "<group>"; };
@@ -395,6 +398,8 @@
 				F26F15B7268B6B5500EC54D3 /* iPadGestureTests.m */,
 				686383122AC202B700E27AAD /* AppExtensionTests.m */,
 				68C9D8002AD9B0EF00DF9D79 /* DarwinSystemFontTests.m */,
+				F4E1A0012EB0000100A1B2C3 /* XCUIApplication+Scenarios.h */,
+				F4E1A0022EB0000100A1B2C3 /* XCUIApplication+Scenarios.m */,
 			);
 			path = ScenariosUITests;
 			sourceTree = "<group>";
@@ -733,6 +738,7 @@
 				4F06F1B32473296E000AF246 /* LocalizationInitializationTest.m in Sources */,
 				686383132AC202B700E27AAD /* AppExtensionTests.m in Sources */,
 				0DDEBC89258830B40065D0E8 /* SpawnEngineTest.m in Sources */,
+				F4E1A0032EB0000100A1B2C3 /* XCUIApplication+Scenarios.m in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

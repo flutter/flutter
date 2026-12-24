@@ -7,6 +7,7 @@
 #include <utility>
 
 #include "flutter/fml/logging.h"
+#import "flutter/shell/platform/darwin/ios/InternalFlutterSwift/InternalFlutterSwift.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterEngine_Internal.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterViewController_Internal.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/TextInputSemanticsObject.h"
@@ -62,6 +63,7 @@ AccessibilityBridge::AccessibilityBridge(
     if (weak_self) {
       weak_self->HandleEvent((NSDictionary*)message);
     }
+    reply(nil);
   }];
 }
 
@@ -147,7 +149,12 @@ void AccessibilityBridge::UpdateSemantics(
       NSMutableArray<FlutterCustomAccessibilityAction*>* accessibilityCustomActions =
           [[NSMutableArray alloc] init];
       for (int32_t action_id : node.customAccessibilityActions) {
-        flutter::CustomAccessibilityAction& action = actions_[action_id];
+        auto found = actions_.find(action_id);
+        if (found == actions_.end()) {
+          // The framework hasn't sent an action with this ID, so it has no label.
+          continue;
+        }
+        const flutter::CustomAccessibilityAction& action = found->second;
         if (action.overrideId != -1) {
           // iOS does not support overriding standard actions, so we ignore any
           // custom actions that have an override id provided.
@@ -163,6 +170,10 @@ void AccessibilityBridge::UpdateSemantics(
         [accessibilityCustomActions addObject:customAction];
       }
       object.accessibilityCustomActions = accessibilityCustomActions;
+    } else {
+      // The node has no custom actions.
+      // Remove any that a previous update set on the object.
+      object.accessibilityCustomActions = nil;
     }
 
     if (needsAnnouncement && shouldPostAccessibilityNotifications) {
@@ -172,7 +183,7 @@ void AccessibilityBridge::UpdateSemantics(
       // Expectation: roughly match the behavior of polite announcements on
       // Android.
       NSString* announcement = [[NSString alloc] initWithUTF8String:object.node.label.c_str()];
-      UIAccessibilityPostNotification(
+      ios_delegate_->PostAccessibilityNotification(
           UIAccessibilityAnnouncementNotification,
           [[NSAttributedString alloc] initWithString:announcement
                                           attributes:@{
@@ -325,12 +336,26 @@ SemanticsObject* AccessibilityBridge::GetOrCreateObject(int32_t uid,
                                                         flutter::SemanticsNodeUpdates& updates) {
   SemanticsObject* object = objects_[@(uid)];
   if (!object) {
-    object = CreateObject(updates[uid], GetWeakPtr());
+    auto newNodeEntry = updates.find(uid);
+    if (newNodeEntry != updates.end()) {
+      object = CreateObject(newNodeEntry->second, GetWeakPtr());
+    } else {
+      // The bridge hasn't received a node with this ID.
+      // Use an empty node that will be updated in a future update.
+      flutter::SemanticsNode node;
+      node.id = uid;
+      object = CreateObject(node, GetWeakPtr());
+      [object setSemanticsNode:&node];
+    }
     objects_[@(uid)] = object;
   } else {
     // Existing node case
-    auto nodeEntry = updates.find(object.node.id);
-    if (nodeEntry != updates.end()) {
+    // Skip the type check for an object created or replaced earlier in this update. It was
+    // created from this update, so it already has the right type. Until `UpdateSemantics`
+    // applies the update, it has no node, so its node ID is still the default of 0.
+    bool hasNode = object.node.id == uid;
+    auto nodeEntry = updates.find(uid);
+    if (hasNode && nodeEntry != updates.end()) {
       // There's an update for this node
       flutter::SemanticsNode node = nodeEntry->second;
       if (object.node.flags.isTextField != node.flags.isTextField ||

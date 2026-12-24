@@ -84,7 +84,10 @@ et test //flutter/fml:fml_benchmarks  # Run a single test target in `//flutter/f
     if (buildExitCode != 0) {
       return buildExitCode;
     }
-    final workerPool = WorkerPool(environment, ProcessTaskProgressReporter(environment));
+    final workerPool = WorkerPool(
+      environment,
+      ProcessTaskProgressReporter(environment, showFailureOutput: true),
+    );
     final tasks = <ProcessTask>{};
     for (final target in testTargets) {
       final commandLine = <String>[target.executable];

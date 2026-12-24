@@ -4,6 +4,7 @@
 
 #import "flutter/shell/platform/darwin/macos/framework/Source/FlutterPlatformNodeDelegateMac.h"
 
+#import "flutter/shell/platform/darwin/common/framework/Headers/FlutterMacros.h"
 #import "flutter/shell/platform/darwin/macos/framework/Headers/FlutterAppDelegate.h"
 #import "flutter/shell/platform/darwin/macos/framework/Source/FlutterEngine_Internal.h"
 #import "flutter/shell/platform/darwin/macos/framework/Source/FlutterTextInputSemanticsObject.h"
@@ -17,6 +18,8 @@
 #include "flutter/third_party/accessibility/base/string_utils.h"
 #include "flutter/third_party/accessibility/gfx/geometry/rect_conversions.h"
 #include "flutter/third_party/accessibility/gfx/mac/coordinate_conversion.h"
+
+FLUTTER_ASSERT_ARC
 
 namespace flutter {  // namespace
 

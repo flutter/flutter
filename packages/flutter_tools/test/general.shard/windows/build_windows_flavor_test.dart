@@ -19,6 +19,7 @@ import 'package:test/fake.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 
 import '../../src/common.dart';
+import '../../src/contexts.dart';
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart';
 import '../../src/package_config.dart';
@@ -185,11 +186,14 @@ void main() {
       ),
     );
     final command = BuildWindowsCommand(
-      buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-      featureFlags: TestFeatureFlags(isWindowsEnabled: true),
-      toolContext: toolContext,
+      context: TestBuildCommandContext(
+        analytics: fakeAnalytics,
+        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
+        featureFlags: TestFeatureFlags(isWindowsEnabled: true),
+        toolContext: toolContext,
+        visualStudio: fakeVisualStudio,
+      ),
       verboseHelp: false,
-      visualStudio: fakeVisualStudio,
     );
 
     await createTestCommandRunner(
@@ -230,11 +234,14 @@ void main() {
       ),
     );
     final command = BuildWindowsCommand(
-      buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-      featureFlags: TestFeatureFlags(isWindowsEnabled: true),
-      toolContext: toolContext,
+      context: TestBuildCommandContext(
+        analytics: fakeAnalytics,
+        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
+        featureFlags: TestFeatureFlags(isWindowsEnabled: true),
+        toolContext: toolContext,
+        visualStudio: fakeVisualStudio,
+      ),
       verboseHelp: false,
-      visualStudio: fakeVisualStudio,
     );
 
     await createTestCommandRunner(

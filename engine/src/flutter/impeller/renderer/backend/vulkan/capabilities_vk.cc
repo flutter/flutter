@@ -815,6 +815,10 @@ bool CapabilitiesVK::NeedsPartitionedHostBuffer() const {
   return false;
 }
 
+bool CapabilitiesVK::NeedsTextureGradients() const {
+  return false;
+}
+
 ComputeLimits CapabilitiesVK::GetComputeLimits() const {
   const vk::PhysicalDeviceLimits& limits = device_properties_.limits;
   return ComputeLimits{
@@ -959,6 +963,13 @@ bool CapabilitiesVK::SupportsTextureCompression(
       return supports_texture_compression_astc_hdr_;
   }
   return false;
+}
+
+bool CapabilitiesVK::SupportsFloat16Formats() const {
+  // Sampling and linear filtering of R16_SFLOAT and R16G16_SFLOAT are
+  // mandatory in Vulkan (and transfer with them, since Vulkan 1.1). See
+  // https://docs.vulkan.org/spec/latest/chapters/formats.html#formats-mandatory-features-16bit
+  return true;
 }
 
 }  // namespace impeller

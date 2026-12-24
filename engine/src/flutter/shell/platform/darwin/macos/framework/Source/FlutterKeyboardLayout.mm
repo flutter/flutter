@@ -7,6 +7,9 @@
 #include <Carbon/Carbon.h>
 #include <cctype>
 #include "flutter/fml/platform/darwin/cf_utils.h"
+#import "flutter/shell/platform/darwin/common/framework/Headers/FlutterMacros.h"
+
+FLUTTER_ASSERT_ARC
 
 @implementation FlutterKeyboardLayout {
   NSData* _keyboardLayoutData;

@@ -12,7 +12,6 @@ import '../base/file_system.dart';
 import '../base/io.dart';
 import '../base/logger.dart';
 import '../base/utils.dart';
-import '../context/tool_context.dart';
 import '../convert.dart';
 import 'test_compiler.dart';
 import 'test_config.dart';
@@ -32,8 +31,11 @@ import 'test_config.dart';
 ///
 /// ```dart
 /// final comparator = TestGoldenComparator(
+///   compilerFactory: ...,
 ///   flutterTesterBinPath: '/path/to/flutter_tester',
-///   toolContext: ...,
+///   fs: ...,
+///   logger: ...,
+///   processManager: ...,
 /// );
 ///
 /// final result = await comparator.compare(testUri, bytes, goldenKey);
@@ -43,15 +45,19 @@ final class TestGoldenComparator {
   TestGoldenComparator({
     required this._compilerFactory,
     required this._flutterTesterBinPath,
-    required this._toolContext,
+    required this._fs,
+    required this._logger,
+    required this._processManager,
     this._environment = const <String, String>{},
   }) {
-    _tempDir = _toolContext.fs.systemTempDirectory.createTempSync('flutter_web_platform.');
+    _tempDir = _fs.systemTempDirectory.createTempSync('flutter_web_platform.');
   }
 
   final String _flutterTesterBinPath;
   late final Directory _tempDir;
-  final ToolContext _toolContext;
+  final FileSystem _fs;
+  final Logger _logger;
+  final ProcessManager _processManager;
   final Map<String, String> _environment;
   final TestCompiler Function() _compilerFactory;
   late final TestCompiler _compiler = _compilerFactory();
@@ -75,18 +81,17 @@ final class TestGoldenComparator {
       return _previousComparator!;
     }
 
-    final ToolContext(:FileSystem fs, :Logger logger) = _toolContext;
     final String bootstrap = TestGoldenComparatorProcess.generateBootstrap(
-      fs.file(testUri),
+      _fs.file(testUri),
       testUri,
-      logger: logger,
+      logger: _logger,
     );
     final Process? process = await _startProcess(bootstrap);
     if (process == null) {
       return null;
     }
     unawaited(_previousComparator?.close());
-    _previousComparator = TestGoldenComparatorProcess(process, logger: logger);
+    _previousComparator = TestGoldenComparatorProcess(process, logger: _logger);
     _previousTestUri = testUri;
 
     return _previousComparator!;
@@ -97,11 +102,10 @@ final class TestGoldenComparator {
     final File listenerFile = (await _tempDir.createTemp('listener')).childFile('listener.dart');
     await listenerFile.writeAsString(testBootstrap);
 
-    final ToolContext(:Logger logger, :ProcessManager processManager) = _toolContext;
     final TestCompilerResult result = await _compiler.compile(listenerFile.uri);
     switch (result) {
       case TestCompilerFailure(:final String error):
-        logger.printWarning('An error occurred compiling ${listenerFile.uri}: $error.');
+        _logger.printWarning('An error occurred compiling ${listenerFile.uri}: $error.');
         return null;
       case TestCompilerComplete(:final String outputPath):
         final command = <String>[
@@ -111,7 +115,7 @@ final class TestGoldenComparator {
           outputPath,
         ];
 
-        return processManager.start(command, environment: _environment);
+        return _processManager.start(command, environment: _environment);
     }
   }
 
@@ -305,8 +309,14 @@ class TestGoldenComparatorProcess {
     return streamIterator.current;
   }
 
+  static String _dartStringLiteral(String value) => jsonEncode(value).replaceAll(r'$', r'\$');
+
   static String generateBootstrap(File testFile, Uri testUri, {required Logger logger}) {
     final File? testConfigFile = findTestConfigFile(testFile, logger);
+    final String? testConfigUriLiteral = testConfigFile == null
+        ? null
+        : _dartStringLiteral(testConfigFile.uri.toString());
+    final String testUriLiteral = _dartStringLiteral(testUri.toString());
     // Generate comparator process for the file.
     return '''
 import 'dart:convert'; // flutter_ignore: dart_convert_import
@@ -314,10 +324,10 @@ import 'dart:io'; // flutter_ignore: dart_io_import
 
 import 'package:flutter_test/flutter_test.dart';
 
-${testConfigFile != null ? "import '${Uri.file(testConfigFile.path)}' as test_config;" : ""}
+${testConfigUriLiteral != null ? 'import $testConfigUriLiteral as test_config;' : ''}
 
 void main() async {
-  LocalFileComparator comparator = LocalFileComparator(Uri.parse('$testUri'));
+  LocalFileComparator comparator = LocalFileComparator(Uri.parse($testUriLiteral));
   goldenFileComparator = comparator;
 
   ${testConfigFile != null ? 'test_config.testExecutable(() async {' : ''}

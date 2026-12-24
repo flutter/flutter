@@ -5,7 +5,9 @@
 #define FML_USED_ON_EMBEDDER
 
 #include <atomic>
+#include <cstddef>
 #include <cstring>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -15,6 +17,7 @@
 #include "flutter/fml/closure.h"
 #include "flutter/fml/synchronization/count_down_latch.h"
 #include "flutter/fml/synchronization/waitable_event.h"
+#include "flutter/fml/task_runner.h"
 #include "flutter/shell/platform/embedder/tests/embedder_config_builder.h"
 #include "flutter/shell/platform/embedder/tests/embedder_test.h"
 #include "flutter/shell/platform/embedder/tests/embedder_test_backingstore_producer.h"
@@ -36,6 +39,11 @@
 #include "third_party/skia/include/gpu/ganesh/vk/GrVkBackendSurface.h"
 #include "third_party/skia/include/gpu/ganesh/vk/GrVkTypes.h"
 
+#if IMPELLER_SUPPORTS_RENDERING
+#include "impeller/renderer/backend/vulkan/context_vk.h"  // nogncheck
+#include "impeller/renderer/backend/vulkan/swapchain/transients_cache_vk.h"  // nogncheck
+#endif  // IMPELLER_SUPPORTS_RENDERING
+
 // CREATE_FFI_LAMBDA is leaky by design
 // NOLINTBEGIN(clang-analyzer-core.StackAddressEscape)
 
@@ -55,7 +63,22 @@ struct VulkanProcInfo {
   PFN_vkGetInstanceProcAddr get_instance_proc_addr = nullptr;
   PFN_vkGetDeviceProcAddr get_device_proc_addr = nullptr;
   PFN_vkQueueSubmit queue_submit_proc_addr = nullptr;
+  PFN_vkCmdPipelineBarrier cmd_pipeline_barrier_proc_addr = nullptr;
   bool did_call_queue_submit = false;
+  // Image barriers recorded into VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL.
+  // Impeller records barriers on worker and IO threads as well as the raster
+  // thread.
+  std::atomic<int> color_attachment_optimal_barriers = 0;
+
+  // `std::atomic` is not assignable, so this stands in for `= {}`.
+  void Reset() {
+    get_instance_proc_addr = nullptr;
+    get_device_proc_addr = nullptr;
+    queue_submit_proc_addr = nullptr;
+    cmd_pipeline_barrier_proc_addr = nullptr;
+    did_call_queue_submit = false;
+    color_attachment_optimal_barriers = 0;
+  }
 };
 
 static_assert(std::is_trivially_destructible_v<VulkanProcInfo>);
@@ -70,6 +93,30 @@ VkResult QueueSubmit(VkQueue queue,
   g_vulkan_proc_info.did_call_queue_submit = true;
   return g_vulkan_proc_info.queue_submit_proc_addr(queue, submitCount, pSubmits,
                                                    fence);
+}
+
+void CmdPipelineBarrier(VkCommandBuffer command_buffer,
+                        VkPipelineStageFlags src_stage_mask,
+                        VkPipelineStageFlags dst_stage_mask,
+                        VkDependencyFlags dependency_flags,
+                        uint32_t memory_barrier_count,
+                        const VkMemoryBarrier* memory_barriers,
+                        uint32_t buffer_memory_barrier_count,
+                        const VkBufferMemoryBarrier* buffer_memory_barriers,
+                        uint32_t image_memory_barrier_count,
+                        const VkImageMemoryBarrier* image_memory_barriers) {
+  FML_DCHECK(g_vulkan_proc_info.cmd_pipeline_barrier_proc_addr != nullptr);
+  for (const VkImageMemoryBarrier& barrier :
+       std::span(image_memory_barriers, image_memory_barrier_count)) {
+    if (barrier.newLayout == VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL) {
+      g_vulkan_proc_info.color_attachment_optimal_barriers++;
+    }
+  }
+  g_vulkan_proc_info.cmd_pipeline_barrier_proc_addr(
+      command_buffer, src_stage_mask, dst_stage_mask, dependency_flags,
+      memory_barrier_count, memory_barriers, buffer_memory_barrier_count,
+      buffer_memory_barriers, image_memory_barrier_count,
+      image_memory_barriers);
 }
 
 PFN_vkVoidFunction GetDeviceProcAddr(VkDevice device, const char* pName) {
@@ -95,6 +142,12 @@ PFN_vkVoidFunction GetInstanceProcAddr(VkInstance instance, const char* pName) {
             g_vulkan_proc_info.get_instance_proc_addr(instance, pName));
     return reinterpret_cast<PFN_vkVoidFunction>(QueueSubmit);
   }
+  if (std::strcmp(pName, "vkCmdPipelineBarrier") == 0) {
+    g_vulkan_proc_info.cmd_pipeline_barrier_proc_addr =
+        reinterpret_cast<PFN_vkCmdPipelineBarrier>(
+            g_vulkan_proc_info.get_instance_proc_addr(instance, pName));
+    return reinterpret_cast<PFN_vkVoidFunction>(CmdPipelineBarrier);
+  }
   if (std::strcmp(pName, "vkGetDeviceProcAddr") == 0) {
     g_vulkan_proc_info.get_device_proc_addr =
         reinterpret_cast<PFN_vkGetDeviceProcAddr>(
@@ -119,7 +172,25 @@ static_assert(
 static_assert(
     CheckSameSignature<decltype(QueueSubmit),
                        std::remove_pointer_t<PFN_vkQueueSubmit>>::value);
+static_assert(
+    CheckSameSignature<decltype(CmdPipelineBarrier),
+                       std::remove_pointer_t<PFN_vkCmdPipelineBarrier>>::value);
 }  // namespace
+
+// Hands the engine GetInstanceProcAddr above in place of the real
+// vkGetInstanceProcAddr, so that its vkQueueSubmit lands in QueueSubmit.
+static void* SwapInInstanceProcAddr(void* user_data,
+                                    FlutterVulkanInstanceHandle instance,
+                                    const char* name) {
+  if (std::strcmp(name, "vkGetInstanceProcAddr") == 0) {
+    g_vulkan_proc_info.get_instance_proc_addr =
+        reinterpret_cast<PFN_vkGetInstanceProcAddr>(
+            EmbedderTestContextVulkan::InstanceProcAddr(user_data, instance,
+                                                        name));
+    return reinterpret_cast<void*>(GetInstanceProcAddr);
+  }
+  return EmbedderTestContextVulkan::InstanceProcAddr(user_data, instance, name);
+}
 
 TEST_F(EmbedderTest, CanGetVulkanEmbedderContext) {
   EmbedderTestContextVulkan& context =
@@ -403,6 +474,281 @@ TEST_F(EmbedderTest, ImpellerVulkanBackingStoreAvoidCacheDestructionCallback) {
   EXPECT_EQ(tracker.destroyed_count.load(), tracker.created_count.load());
 }
 
+/// Verifies that render targets made from embedder-supplied Vulkan images take
+/// their MSAA and depth-stencil attachments from the context's cache: a new
+/// backing store each frame reuses the set for its size rather than bringing
+/// a new one.
+TEST_F(EmbedderTest, ImpellerVulkanBackingStoresShareCachedTransients) {
+  auto& context = GetEmbedderContext<EmbedderTestContextVulkan>();
+  EmbedderConfigBuilder builder(context);
+
+  builder.AddCommandLineArgument("--enable-impeller");
+  builder.SetDartEntrypoint("render_impeller_test");
+  builder.SetSurface(DlISize(800, 600));
+  builder.SetCompositor(/*avoid_backing_store_cache=*/true);
+  builder.SetRenderTargetType(
+      EmbedderTestBackingStoreProducer::RenderTargetType::kVulkanImage);
+
+  static VulkanDestructionTracker tracker;
+  tracker.Reset();
+
+  builder.GetCompositor().create_backing_store_callback =
+      [](const FlutterBackingStoreConfig* config,
+         FlutterBackingStore* backing_store_out, void* user_data) -> bool {
+    auto* compositor = reinterpret_cast<EmbedderTestCompositor*>(user_data);
+    if (!compositor->CreateBackingStore(config, backing_store_out)) {
+      return false;
+    }
+    tracker.WrapBackingStore(backing_store_out);
+    return true;
+  };
+
+  fml::AutoResetWaitableEvent latch;
+  context.GetCompositor().SetPresentCallback(
+      [&](FlutterViewId view_id, const FlutterLayer** layers,
+          size_t layers_count) { latch.Signal(); },
+      /*one_shot=*/false);
+
+  auto engine = builder.LaunchEngine();
+  ASSERT_TRUE(engine.is_valid());
+
+  flutter::Shell& shell = ToEmbedderEngine(engine.get())->GetShell();
+  auto impeller_context = shell.GetPlatformView()->GetImpellerContext();
+  ASSERT_NE(impeller_context, nullptr);
+  const auto& context_vk = impeller::ContextVK::Cast(*impeller_context);
+  const auto* cache = context_vk.GetTransientsCacheForTesting();
+  ASSERT_NE(cache, nullptr);
+
+  auto render_at = [&](int width, int height) {
+    FlutterWindowMetricsEvent event = {};
+    event.struct_size = sizeof(event);
+    event.width = width;
+    event.height = height;
+    event.pixel_ratio = 1.0;
+    ASSERT_EQ(FlutterEngineSendWindowMetricsEvent(engine.get(), &event),
+              kSuccess);
+    ASSERT_FALSE(latch.WaitWithTimeout(fml::TimeDelta::FromSeconds(30)))
+        << "frame at " << width << "x" << height
+        << " did not reach the compositor";
+  };
+
+  // The set cached for an 800x600 backing store. Asked for on the raster
+  // thread, where the cache is used.
+  auto cached_800x600 = [&]() {
+    std::shared_ptr<impeller::SwapchainTransientsVK> transients;
+    fml::AutoResetWaitableEvent done;
+    fml::TaskRunner::RunNowOrPostTask(
+        shell.GetTaskRunners().GetRasterTaskRunner(), [&]() {
+          impeller::TextureDescriptor desc;
+          desc.format = impeller::PixelFormat::kR8G8B8A8UNormInt;
+          desc.size = impeller::ISize(800, 600);
+          transients = context_vk.GetSwapchainTransients(
+              desc, impeller::TransientsMSAA::kEnabled);
+          done.Signal();
+        });
+    done.Wait();
+    return transients;
+  };
+
+  render_at(800, 600);
+  // The frame put its set in the cache; this only looks it up.
+  EXPECT_EQ(cache->GetEntryCountForTesting(), 1u);
+  std::weak_ptr<impeller::SwapchainTransientsVK> first = cached_800x600();
+  EXPECT_EQ(cache->GetEntryCountForTesting(), 1u);
+
+  render_at(400, 300);
+  EXPECT_EQ(cache->GetEntryCountForTesting(), 2u);
+
+  // A new backing store of the first size gets the first set back.
+  render_at(800, 600);
+  EXPECT_EQ(cache->GetEntryCountForTesting(), 2u);
+  EXPECT_FALSE(first.expired());
+  EXPECT_EQ(cached_800x600(), first.lock());
+
+  EXPECT_GE(tracker.created_count.load(), 3);
+}
+
+/// Renders `frames` frames of `render_impeller_test` into Vulkan backing
+/// stores that set `FlutterVulkanBackingStore.struct_size` to `struct_size`
+/// and `presentation_layout` to `layout`, and checks each frame against the
+/// fixture. Returns the number of backing stores created.
+static int RenderWithPresentationLayout(EmbedderTestContextVulkan& context,
+                                        size_t struct_size,
+                                        uint32_t layout,
+                                        int frames) {
+  static size_t requested_struct_size;
+  static uint32_t requested_layout;
+  static std::atomic<int> created_count;
+  requested_struct_size = struct_size;
+  requested_layout = layout;
+  created_count = 0;
+
+  context.SetVulkanInstanceProcAddressCallback(SwapInInstanceProcAddr);
+  EmbedderConfigBuilder builder(context);
+
+  builder.AddCommandLineArgument("--enable-impeller");
+  builder.SetDartEntrypoint("render_impeller_test");
+  builder.SetSurface(DlISize(800, 600));
+  builder.SetCompositor();
+  builder.SetRenderTargetType(
+      EmbedderTestBackingStoreProducer::RenderTargetType::kVulkanImage);
+
+  builder.GetCompositor().create_backing_store_callback =
+      [](const FlutterBackingStoreConfig* config,
+         FlutterBackingStore* backing_store_out, void* user_data) -> bool {
+    auto* compositor = reinterpret_cast<EmbedderTestCompositor*>(user_data);
+    if (!compositor->CreateBackingStore(config, backing_store_out)) {
+      return false;
+    }
+    created_count++;
+    backing_store_out->vulkan.struct_size = requested_struct_size;
+    backing_store_out->vulkan.presentation_layout = requested_layout;
+    return true;
+  };
+
+  // In a lambda so that a failed ASSERT ends the run and the count is still
+  // returned; callers wrap the call in ASSERT_NO_FATAL_FAILURE.
+  [&] {
+    auto engine = builder.LaunchEngine();
+    ASSERT_TRUE(engine.is_valid());
+
+    for (int frame = 0; frame < frames; frame++) {
+      fml::AutoResetWaitableEvent latch;
+      context.GetCompositor().SetNextPresentCallback(
+          [&](FlutterViewId view_id, const FlutterLayer** layers,
+              size_t layers_count) { latch.Signal(); });
+      auto rendered_scene = context.GetNextSceneImage();
+
+      if (frame == 0) {
+        FlutterWindowMetricsEvent event = {};
+        event.struct_size = sizeof(event);
+        event.width = 800;
+        event.height = 600;
+        event.pixel_ratio = 1.0;
+        ASSERT_EQ(FlutterEngineSendWindowMetricsEvent(engine.get(), &event),
+                  kSuccess);
+      } else {
+        ASSERT_EQ(FlutterEngineScheduleFrame(engine.get()), kSuccess);
+      }
+
+      ASSERT_FALSE(latch.WaitWithTimeout(fml::TimeDelta::FromSeconds(30)))
+          << "frame " << frame << " did not reach the compositor";
+      ASSERT_TRUE(ImageMatchesFixture("impeller_test.png", rendered_scene));
+    }
+  }();
+  return created_count.load();
+}
+
+/// Verifies that a Vulkan backing store asking for a presentation layout
+/// other than `VK_IMAGE_LAYOUT_GENERAL` still renders and presents the
+/// expected scene.
+TEST_F(EmbedderTest, ImpellerVulkanBackingStoreHonorsPresentationLayout) {
+  // The capture is global. Declared before the engine so that the engine has
+  // shut down by the time it is cleared.
+  fml::ScopedCleanupClosure reset_proc_info([] { g_vulkan_proc_info.Reset(); });
+
+  // Two frames, so the second renders into the backing store the cache kept
+  // from the first, starting from the layout the first handed off in.
+  int created = 0;
+  ASSERT_NO_FATAL_FAILURE(created = RenderWithPresentationLayout(
+                              GetEmbedderContext<EmbedderTestContextVulkan>(),
+                              sizeof(FlutterVulkanBackingStore),
+                              VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                              /*frames=*/2));
+
+  // Impeller's own render passes keep the image in VK_IMAGE_LAYOUT_GENERAL,
+  // so a barrier into the requested layout can only be the handoff: one per
+  // frame.
+  EXPECT_EQ(created, 1);
+  EXPECT_GE(g_vulkan_proc_info.color_attachment_optimal_barriers.load(), 2);
+}
+
+/// Verifies that a `FlutterVulkanBackingStore.struct_size` that stops short of
+/// `presentation_layout` keeps the default, whatever is written past it.
+TEST_F(EmbedderTest, ImpellerVulkanBackingStoreLayoutPastStructSizeIsIgnored) {
+  fml::ScopedCleanupClosure reset_proc_info([] { g_vulkan_proc_info.Reset(); });
+
+  int created = 0;
+  ASSERT_NO_FATAL_FAILURE(
+      created = RenderWithPresentationLayout(
+          GetEmbedderContext<EmbedderTestContextVulkan>(),
+          offsetof(FlutterVulkanBackingStore, presentation_layout),
+          VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL, /*frames=*/1));
+
+  EXPECT_GT(created, 0);
+  EXPECT_EQ(g_vulkan_proc_info.color_attachment_optimal_barriers.load(), 0);
+}
+
+/// Verifies that a Vulkan backing store asking for a presentation layout the
+/// engine can't give it is refused, and that its cleanup still runs.
+TEST_F(EmbedderTest,
+       ImpellerVulkanBackingStoreUnsupportedLayoutInvokesCleanup) {
+  auto& context = GetEmbedderContext<EmbedderTestContextVulkan>();
+  EmbedderConfigBuilder builder(context);
+
+  builder.AddCommandLineArgument("--enable-impeller");
+  builder.SetDartEntrypoint("render_impeller_test");
+  builder.SetSurface(DlISize(800, 600));
+  builder.SetCompositor();
+  builder.SetRenderTargetType(
+      EmbedderTestBackingStoreProducer::RenderTargetType::kVulkanImage);
+
+  static VulkanDestructionTracker tracker;
+  tracker.Reset();
+  static std::atomic<int> collected_count{0};
+  collected_count.store(0);
+  static fml::AutoResetWaitableEvent* collect_latch = nullptr;
+  fml::AutoResetWaitableEvent latch;
+  collect_latch = &latch;
+  // Declared before the engine, so an early ASSERT cannot leave the pointer
+  // aimed at `latch` once it is gone.
+  fml::ScopedCleanupClosure reset_collect_latch(
+      [] { collect_latch = nullptr; });
+
+  builder.GetCompositor().create_backing_store_callback =
+      [](const FlutterBackingStoreConfig* config,
+         FlutterBackingStore* backing_store_out, void* user_data) -> bool {
+    auto* compositor = reinterpret_cast<EmbedderTestCompositor*>(user_data);
+    if (!compositor->CreateBackingStore(config, backing_store_out)) {
+      return false;
+    }
+    backing_store_out->vulkan.struct_size = sizeof(FlutterVulkanBackingStore);
+    backing_store_out->vulkan.presentation_layout =
+        VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+    tracker.WrapBackingStore(backing_store_out);
+    return true;
+  };
+
+  builder.GetCompositor().collect_backing_store_callback =
+      [](const FlutterBackingStore* backing_store, void* user_data) -> bool {
+    collected_count++;
+    if (collect_latch) {
+      collect_latch->Signal();
+    }
+    return true;
+  };
+
+  {
+    auto engine = builder.LaunchEngine();
+    ASSERT_TRUE(engine.is_valid());
+
+    FlutterWindowMetricsEvent event = {};
+    event.struct_size = sizeof(event);
+    event.width = 800;
+    event.height = 600;
+    event.pixel_ratio = 1.0;
+    ASSERT_EQ(FlutterEngineSendWindowMetricsEvent(engine.get(), &event),
+              kSuccess);
+
+    ASSERT_FALSE(latch.WaitWithTimeout(fml::TimeDelta::FromSeconds(30)))
+        << "the refused backing store was not collected";
+  }
+
+  EXPECT_GT(tracker.created_count.load(), 0);
+  EXPECT_EQ(tracker.destroyed_count.load(), tracker.created_count.load());
+  EXPECT_EQ(collected_count.load(), tracker.created_count.load());
+}
+
 /// Verifies that both `collect_backing_store_callback` and
 /// `FlutterVulkanBackingStore.destruction_callback` are invoked when render
 /// target creation fails due to an unsupported pixel format.
@@ -424,25 +770,10 @@ TEST_F(EmbedderTest, ImpellerVulkanBackingStoreNullImageInvokesCleanup) {
 
 #endif  // IMPELLER_SUPPORTS_RENDERING
 
-// Hands the engine GetInstanceProcAddr above in place of the real
-// vkGetInstanceProcAddr, so that its vkQueueSubmit lands in QueueSubmit.
-static void* SwapInInstanceProcAddr(void* user_data,
-                                    FlutterVulkanInstanceHandle instance,
-                                    const char* name) {
-  if (std::strcmp(name, "vkGetInstanceProcAddr") == 0) {
-    g_vulkan_proc_info.get_instance_proc_addr =
-        reinterpret_cast<PFN_vkGetInstanceProcAddr>(
-            EmbedderTestContextVulkan::InstanceProcAddr(user_data, instance,
-                                                        name));
-    return reinterpret_cast<void*>(GetInstanceProcAddr);
-  }
-  return EmbedderTestContextVulkan::InstanceProcAddr(user_data, instance, name);
-}
-
 TEST_F(EmbedderTest, CanSwapOutVulkanCalls) {
   // The capture is global. Declared before the engine so that the engine has
   // shut down by the time it is cleared.
-  fml::ScopedCleanupClosure reset_proc_info([] { g_vulkan_proc_info = {}; });
+  fml::ScopedCleanupClosure reset_proc_info([] { g_vulkan_proc_info.Reset(); });
   fml::AutoResetWaitableEvent latch;
 
   EmbedderTestContextVulkan& context =
@@ -857,7 +1188,7 @@ TEST_F(EmbedderTest, RenderNV12TextureWithSkiaVulkan) {
 TEST_F(EmbedderTest, CanSwapOutVulkanCallsWithImpeller) {
   // Declared before the engine so that the engine has shut down by the time
   // the capture is cleared.
-  fml::ScopedCleanupClosure reset_proc_info([] { g_vulkan_proc_info = {}; });
+  fml::ScopedCleanupClosure reset_proc_info([] { g_vulkan_proc_info.Reset(); });
 
   auto& context =
       static_cast<EmbedderTestContextVulkan&>(GetVulkanImpellerContext());

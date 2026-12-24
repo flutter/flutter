@@ -138,19 +138,17 @@ enum AccessibilityFocusBlockType {
   /// The AccessibilityFocusBlockType when two nodes get merged.
   AccessibilityFocusBlockType _merge(AccessibilityFocusBlockType other) {
     // 1. If either is blockSubtree, the result is blockSubtree.
-    if (this == AccessibilityFocusBlockType.blockSubtree ||
-        other == AccessibilityFocusBlockType.blockSubtree) {
-      return AccessibilityFocusBlockType.blockSubtree;
+    if (this == blockSubtree || other == blockSubtree) {
+      return blockSubtree;
     }
 
     // 2. If either is blockNode, the result is blockNode
-    if (this == AccessibilityFocusBlockType.blockNode ||
-        other == AccessibilityFocusBlockType.blockNode) {
-      return AccessibilityFocusBlockType.blockNode;
+    if (this == blockNode || other == blockNode) {
+      return blockNode;
     }
 
     // 3. If neither is blockSubtree nor blockNode, both must be none.
-    return AccessibilityFocusBlockType.none;
+    return none;
   }
 }
 
@@ -1445,7 +1443,9 @@ class SemanticsData with Diagnosticable {
   /// The locale for this semantics node.
   ///
   /// Assistive technologies uses this property to correctly interpret the
-  /// content of this semantics node.
+  /// content of this semantics node. When null, the node's content uses the
+  /// application locale reported via [PlatformDispatcher.setApplicationLocale]
+  /// (or the platform default if none was set).
   final Locale? locale;
 
   /// {@macro flutter.semantics.SemanticsProperties.maxValue}

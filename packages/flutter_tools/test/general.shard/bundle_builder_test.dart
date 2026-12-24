@@ -20,6 +20,7 @@ import 'package:flutter_tools/src/bundle.dart' hide defaultManifestPath;
 import 'package:flutter_tools/src/bundle_builder.dart';
 import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/compile.dart';
+import 'package:flutter_tools/src/context/tool_context.dart';
 import 'package:flutter_tools/src/devfs.dart';
 import 'package:flutter_tools/src/device.dart';
 import 'package:flutter_tools/src/flutter_manifest.dart';
@@ -417,14 +418,21 @@ flutter:
         cache: Cache.test(fileSystem: fileSystem, processManager: FakeProcessManager.empty()),
       );
 
-      await fuchsia_asset_builder.run(<String>[
-        '--packages=.dart_tool/package_config.json',
-        '--asset-dir=out/assets',
-        '--manifest=pubspec.yaml',
-        '--asset-manifest-out=out/fuchsia.manifest',
-        '--component-name=my_component',
-        '--depfile=out/assets.d',
-      ], toolContext: toolContext);
+      await fuchsia_asset_builder.run(
+        <String>[
+          '--packages=.dart_tool/package_config.json',
+          '--asset-dir=out/assets',
+          '--manifest=pubspec.yaml',
+          '--asset-manifest-out=out/fuchsia.manifest',
+          '--component-name=my_component',
+          '--depfile=out/assets.d',
+        ],
+        context: _TestFuchsiaAssetBuilderContext(
+          fs: fileSystem,
+          logger: logger,
+          toolContext: toolContext,
+        ),
+      );
 
       expect(logger.errorText, isEmpty);
       expect(fileSystem.file('out/assets/assets/foo.txt'), exists);
@@ -475,6 +483,125 @@ flutter:
     expect(sdkEvaluations, 1);
     expect(capturedAndroidSdk, same(fakeAndroidSdk));
   });
+
+  test(
+    'writeBundle converts ShaderCompilerException into ToolExit when shader compilation fails',
+    () async {
+      final fileSystem = MemoryFileSystem.test();
+      final String shaderRelativePath = fileSystem.path.join('shaders', 'my_shader.frag');
+      final File shaderAsset = fileSystem.file(shaderRelativePath)
+        ..createSync(recursive: true)
+        ..writeAsStringSync('void main() {}');
+      final artifacts = Artifacts.test();
+      final String impellerc = artifacts.getHostArtifact(HostArtifact.impellerc).path;
+      fileSystem.file(impellerc).createSync(recursive: true);
+
+      final String inputShaderPath = shaderAsset.path;
+      final String outputShaderPath = fileSystem.path.join(
+        'build',
+        'unit_test_assets',
+        'shaders',
+        'my_shader.frag',
+      );
+      final outputSpirvPath = '$outputShaderPath.spirv';
+      final String shaderLibPath = fileSystem.path.join(
+        fileSystem.file(impellerc).parent.absolute.path,
+        'shader_lib',
+      );
+
+      final processManager = FakeProcessManager.list(<FakeCommand>[
+        FakeCommand(
+          command: <String>[
+            impellerc,
+            '--sksl',
+            '--runtime-stage-vulkan',
+            '--iplr',
+            '--sl=$outputShaderPath',
+            '--spirv=$outputSpirvPath',
+            '--input=$inputShaderPath',
+            '--input-type=frag',
+            '--include=${shaderAsset.parent.path}',
+            '--include=$shaderLibPath',
+          ],
+          exitCode: 1,
+          stderr: 'Could not write file to "$outputShaderPath"',
+        ),
+        FakeCommand(
+          command: <String>[
+            impellerc,
+            '--runtime-stage-vulkan',
+            '--iplr',
+            '--sl=$outputShaderPath',
+            '--spirv=$outputSpirvPath',
+            '--input=$inputShaderPath',
+            '--input-type=frag',
+            '--include=${shaderAsset.parent.path}',
+            '--include=$shaderLibPath',
+          ],
+          exitCode: 1,
+          stderr: 'Could not write file to "$outputShaderPath"',
+        ),
+      ]);
+
+      final bundle = FakeAssetBundle()
+        ..entries[shaderRelativePath] = AssetBundleEntry(
+          DevFSFileContent(shaderAsset),
+          kind: AssetKind.shader,
+          transformers: const <AssetTransformerEntry>[],
+        );
+
+      final Directory bundleDir = fileSystem.directory(
+        fileSystem.path.join('build', 'unit_test_assets'),
+      );
+      final logger = BufferLogger.test();
+
+      await expectLater(
+        () => writeBundle(
+          bundleDir,
+          bundle.entries,
+          targetPlatform: TargetPlatform.tester,
+          impellerStatus: ImpellerStatus.platformDefault,
+          projectDir: fileSystem.currentDirectory,
+          buildMode: BuildMode.debug,
+          toolContext: FakeToolContext(
+            artifacts: artifacts,
+            fs: fileSystem,
+            logger: logger,
+            platform: FakePlatform(),
+            processManager: processManager,
+          ),
+        ),
+        throwsToolExit(
+          message:
+              'Shader compilation of "$inputShaderPath" to "$outputShaderPath" '
+              'failed with exit code 1.\n'
+              'The shader compiler (impellerc) failed to write the output file.\n'
+              'Ensure the build/ directory is writable and concurrent flutter test '
+              'runs are not racing on it.\n'
+              'Could not write file to "$outputShaderPath"',
+        ),
+      );
+      expect(logger.errorText, contains('Could not write file to "$outputShaderPath"'));
+      expect(processManager, hasNoRemainingExpectations);
+    },
+  );
+}
+
+class _TestFuchsiaAssetBuilderContext implements fuchsia_asset_builder.FuchsiaAssetBuilderContext {
+  const _TestFuchsiaAssetBuilderContext({
+    required this.fs,
+    required this.logger,
+    required this.toolContext,
+  });
+
+  @override
+  final FileSystem fs;
+
+  @override
+  final Logger logger;
+
+  @override
+  final ToolContext toolContext;
 }
 
 class FakeAssetBundle extends Fake implements AssetBundle {

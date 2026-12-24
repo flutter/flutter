@@ -122,4 +122,80 @@ void main() {
       reason: 'protoc is not marked as testonly',
     );
   });
+
+  group('test output', () {
+    const gnDescOutput = '''
+      {
+        "//flutter/fml:display_list_unittests": {
+          "outputs": ["//out/host_debug/flutter/fml:display_list_unittests"],
+          "testonly": true,
+          "type": "executable"
+        }
+      }
+    ''';
+
+    Future<(int, String)> runTest({required int exitCode}) async {
+      final testEnvironment = TestEnvironment.withTestEngine(
+        cannedProcesses: [
+          CannedProcess((command) => command.contains('desc'), stdout: gnDescOutput),
+          CannedProcess(
+            (command) => command.first.endsWith('display_list_unittests'),
+            exitCode: exitCode,
+            stdout: '[ RUN      ] Foo.Bar\nexpected 1, got 2\n[  FAILED  ] Foo.Bar\n',
+            stderr: 'something on stderr\n',
+          ),
+        ],
+      );
+      addTearDown(testEnvironment.cleanup);
+
+      final builders = TestBuilderConfig();
+      builders.addBuild(
+        name: 'linux/host_debug',
+        dimension: TestDroneDimension.linux,
+        targetDir: 'host_debug',
+      );
+
+      final runner = ToolCommandRunner(
+        environment: testEnvironment.environment,
+        configs: {
+          'linux_test_config': builders.buildConfig(path: 'ci/builders/linux_test_config.json'),
+        },
+      );
+      final int result = await runner.run(['test', '//flutter/fml:display_list_unittests']);
+      return (result, testEnvironment.testLogs.map((t) => t.message).join('\n'));
+    }
+
+    test('prints the output of a failing test inline', () async {
+      final (int result, String logs) = await runTest(exitCode: 1);
+      printOnFailure(logs);
+
+      expect(result, equals(1));
+      expect(
+        logs,
+        stringContainsInOrder([
+          'FAIL:',
+          '//flutter/fml:display_list_unittests',
+          'BEGIN //flutter/fml:display_list_unittests (exit code 1)',
+          'display_list_unittests',
+          'expected 1, got 2',
+          '[  FAILED  ] Foo.Bar',
+          'stderr',
+          'something on stderr',
+          'END //flutter/fml:display_list_unittests',
+          'Saved to ',
+        ]),
+      );
+      expect(logs, isNot(contains('details in')));
+    });
+
+    test('does not print the output of a passing test', () async {
+      final (int result, String logs) = await runTest(exitCode: 0);
+      printOnFailure(logs);
+
+      expect(result, equals(0));
+      expect(logs, contains('OKAY:'));
+      expect(logs, isNot(contains('expected 1, got 2')));
+      expect(logs, isNot(contains('BEGIN')));
+    });
+  });
 }

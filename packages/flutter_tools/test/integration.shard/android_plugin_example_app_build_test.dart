@@ -42,7 +42,12 @@ void main() {
     return tempDir.childDirectory(testName).childDirectory('example');
   }
 
-  Future<void> testPlugin({required String template, required Directory tempDir}) async {
+  Future<void> testPlugin({
+    required String template,
+    required Directory tempDir,
+    required bool hasAndroidGradleSubproject,
+  }) async {
+    final testName = '${template}_test';
     final Directory exampleAppDir = createPluginExampleApp(template: template, tempDir: tempDir);
 
     // Add build type settings that AGP rejects in a library, to check that they
@@ -72,6 +77,9 @@ android {
             initWith(getByName("release"))
             isMinifyEnabled = true
             isShrinkResources = true
+        }
+        create("qa") {
+            isDebuggable = true
         }
     }
 }
@@ -106,22 +114,67 @@ android {
     );
     expect(exampleApk, exists);
 
-    if (template == 'plugin_ffi') {
-      // Does not support AGP 3.3.0.
-      return;
-    }
+    // Plugins with an Android Gradle subproject (android/build.gradle.kts) have
+    // compiled plugin classes and BuildConfig tasks to verify.
+    if (hasAndroidGradleSubproject) {
+      // Turn on the plugin's BuildConfig, to check which build types it treats as
+      // debuggable.
+      final File pluginGradleFile = tempDir
+          .childDirectory(testName)
+          .childDirectory('android')
+          .childFile('build.gradle.kts');
+      expect(pluginGradleFile, exists);
+      pluginGradleFile.writeAsStringSync('''
+${pluginGradleFile.readAsStringSync()}
 
-    // The staging build type minifies the app. Check that R8 keeps the plugin
-    // classes.
-    final Directory exampleAndroidDir = exampleAppDir.childDirectory('android');
-    result = processManager.runSync(<String>[
-      exampleAndroidDir.childFile(platform.isWindows ? 'gradlew.bat' : 'gradlew').path,
-      ':app:assembleStaging',
-      '-Ptarget-platform=android-arm',
-    ], workingDirectory: exampleAndroidDir.path);
-    if (result.exitCode != 0) {
-      throw Exception(
-        'gradlew :app:assembleStaging failed: ${result.exitCode}\n${result.stderr}\n${result.stdout}',
+android {
+    buildFeatures {
+        buildConfig = true
+    }
+}
+''');
+
+      // The staging build type minifies the app. Check that R8 keeps the plugin
+      // classes. Also generate the plugin's BuildConfig for the checks below.
+      final Directory exampleAndroidDir = exampleAppDir.childDirectory('android');
+      result = processManager.runSync(<String>[
+        exampleAndroidDir.childFile(platform.isWindows ? 'gradlew.bat' : 'gradlew').path,
+        ':app:assembleStaging',
+        ':$testName:generateStagingBuildConfig',
+        ':$testName:generateQaBuildConfig',
+        '-Ptarget-platform=android-arm',
+      ], workingDirectory: exampleAndroidDir.path);
+      if (result.exitCode != 0) {
+        throw Exception('gradlew failed: ${result.exitCode}\n${result.stderr}\n${result.stdout}');
+      }
+
+      // LibraryBuildType has no isDebuggable, so the Flutter Gradle plugin can
+      // only copy it because AGP uses one class for every build type. If a
+      // future AGP breaks that, the plugin's qa build type stops being
+      // debuggable and this check fails.
+      String pluginBuildConfig(String buildType) => exampleAppDir
+          .childDirectory('build')
+          .childDirectory(testName)
+          .childDirectory('generated')
+          .childDirectory('source')
+          .childDirectory('buildConfig')
+          .childDirectory(buildType)
+          .childDirectory('com')
+          .childDirectory('example')
+          .childDirectory(testName)
+          .childFile('BuildConfig.java')
+          .readAsStringSync();
+      final debugField = RegExp(r'boolean DEBUG = .*\btrue\b');
+      expect(
+        pluginBuildConfig('qa'),
+        matches(debugField),
+        reason: 'PluginHandler.copyLibraryBuildTypeProperties did not copy isDebuggable',
+      );
+      expect(
+        pluginBuildConfig('staging'),
+        isNot(matches(debugField)),
+        reason:
+            'The plugin staging build type is debuggable, but the app staging build type is not',
       );
     }
 
@@ -152,7 +205,7 @@ android {
 org.gradle.jvmargs=-Xmx8G -XX:MaxMetaspaceSize=4G -XX:ReservedCodeCacheSize=512m -XX:+HeapDumpOnOutOfMemoryError
 android.useAndroidX=true''');
 
-    // Run flutter build apk using AGP 3.3.0
+    // Rebuild without the Gradle wrapper, which flutter build regenerates.
     result = processManager.runSync(<String>[
       flutterBin,
       ...getLocalEngineArguments(),
@@ -234,11 +287,19 @@ android.useAndroidX=true''');
   }
 
   test('plugin example can be built using current Flutter Gradle plugin', () async {
-    await testPlugin(template: 'plugin', tempDir: tempDirPluginMethodChannels);
+    await testPlugin(
+      template: 'plugin',
+      tempDir: tempDirPluginMethodChannels,
+      hasAndroidGradleSubproject: true,
+    );
   });
 
   test('FFI plugin example can be built using current Flutter Gradle plugin', () async {
-    await testPlugin(template: 'plugin_ffi', tempDir: tempDirPluginFfi);
+    await testPlugin(
+      template: 'plugin_ffi',
+      tempDir: tempDirPluginFfi,
+      hasAndroidGradleSubproject: false,
+    );
   });
 
   test('plugin example builds with android.newDsl and android.builtInKotlin enabled', () async {

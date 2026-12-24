@@ -134,7 +134,10 @@ engine build.
 # Builds the current platform's (host) debug build.
 et build
 
-# Equivalent to the above.
+# Equivalent to the above on an ARM64 (Apple Silicon) macOS host.
+et build --config host_debug_unopt_arm64
+
+# Equivalent to the above on other hosts (e.g. x64 Linux).
 et build --config host_debug
 ```
 

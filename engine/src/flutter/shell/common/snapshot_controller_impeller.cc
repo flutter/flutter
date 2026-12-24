@@ -23,8 +23,7 @@ std::shared_ptr<impeller::Texture> DoMakeRasterSnapshot(
     const sk_sp<DisplayList>& display_list,
     DlISize size,
     const std::shared_ptr<impeller::AiksContext>& context,
-    SnapshotPixelFormat pixel_format,
-    bool reset_host_buffer = false) {
+    SnapshotPixelFormat pixel_format) {
   TRACE_EVENT0("flutter", __FUNCTION__);
   if (!context) {
     return nullptr;
@@ -63,7 +62,8 @@ std::shared_ptr<impeller::Texture> DoMakeRasterSnapshot(
   }
 
   return impeller::DisplayListToTexture(
-      display_list, render_target_size, *context, reset_host_buffer,
+      display_list, render_target_size, *context,
+      /*reset_host_buffer=*/true,
       /*generate_mips=*/false, impeller_pixel_format);
 }
 
@@ -73,7 +73,6 @@ std::shared_ptr<impeller::Texture> DoMakeRasterSnapshot(
 struct SnapshotContext {
   // Destroyed in reverse order: the context result is released before the
   // offscreen surface it made current.
-  bool reset_host_buffer = false;
   std::unique_ptr<Surface> pbuffer_surface;
   std::unique_ptr<GLContextResult> context_result;
   std::shared_ptr<impeller::AiksContext> aiks_context;
@@ -89,38 +88,32 @@ struct SnapshotContext {
 SnapshotContext MakeSnapshotContextCurrent(
     const SnapshotController::Delegate& delegate) {
   SnapshotContext result;
-  if (const std::unique_ptr<Surface>& surface = delegate.GetSurface()) {
+  // Prefer reusing the AiksContext of the onscreen surface, if any.
+  Surface* surface = delegate.GetSurface().get();
+  // Otherwise, try to create an offscreen surface. Only backends needing a
+  // current context (OpenGL ES) produce one; others may have a producer
+  // returning nullptr (Android Vulkan).
+  const std::unique_ptr<SnapshotSurfaceProducer>& producer =
+      delegate.GetSnapshotSurfaceProducer();
+  if (!surface && producer) {
+    result.pbuffer_surface = producer->CreateSnapshotSurface();
+    surface = result.pbuffer_surface.get();
+  }
+  if (surface) {
+    // Use the surface's own AiksContext. For an offscreen surface, the
+    // producer made it current before constructing that AiksContext, so asking
+    // the delegate would needlessly construct yet another one.
     result.context_result = surface->MakeRenderContextCurrent();
-    if (!result.context_result || !result.context_result->GetResult()) {
-      return result;
+    if (result.context_result && result.context_result->GetResult()) {
+      result.aiks_context = surface->GetAiksContext();
     }
-    result.aiks_context = delegate.GetAiksContext();
     return result;
   }
-  if (const auto& producer = delegate.GetSnapshotSurfaceProducer()) {
-    // The producer makes its offscreen surface current before it constructs
-    // the surface's AiksContext, so reuse that AiksContext rather than asking
-    // the delegate, which would construct yet another one.
-    result.pbuffer_surface = producer->CreateSnapshotSurface();
-    if (result.pbuffer_surface) {
-      result.context_result =
-          result.pbuffer_surface->MakeRenderContextCurrent();
-      if (!result.context_result || !result.context_result->GetResult()) {
-        return result;
-      }
-      result.aiks_context = result.pbuffer_surface->GetAiksContext();
-      return result;
-    }
-    // Android Vulkan has a producer but cannot create a snapshot surface.
-    result.aiks_context = delegate.CreateHeadlessAiksContext();
-  } else {
-    // Vulkan reuses its headless context. Metal can construct one directly.
-    result.aiks_context = delegate.GetAiksContext();
-  }
-  result.reset_host_buffer =
-      result.aiks_context &&
-      result.aiks_context->GetContext()->GetBackendType() ==
-          impeller::Context::BackendType::kVulkan;
+  // No onscreen or offscreen surface. The delegate constructs an AiksContext
+  // directly on backends that have no notion of a current context (Metal,
+  // Vulkan) and returns nullptr on those that do (OpenGL ES), failing the
+  // snapshot.
+  result.aiks_context = delegate.GetAiksContext();
   return result;
 }
 
@@ -141,8 +134,7 @@ std::shared_ptr<impeller::Texture> DoMakeRasterSnapshot(
   if (!display_list) {
     return nullptr;
   }
-  return DoMakeRasterSnapshot(display_list, size, aiks_context, pixel_format,
-                              snapshot_context.reset_host_buffer);
+  return DoMakeRasterSnapshot(display_list, size, aiks_context, pixel_format);
 }
 
 std::shared_ptr<impeller::Texture> DoMakeRasterSnapshot(

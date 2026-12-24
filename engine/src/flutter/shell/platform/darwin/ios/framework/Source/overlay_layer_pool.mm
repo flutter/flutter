@@ -4,9 +4,14 @@
 
 #include "flutter/shell/platform/darwin/ios/framework/Source/overlay_layer_pool.h"
 
+#include <utility>
+
 #include "flutter/fml/platform/darwin/cf_utils.h"
+#import "flutter/shell/platform/darwin/common/framework/Headers/FlutterMacros.h"
 #import "flutter/shell/platform/darwin/ios/ios_surface.h"
 #import "flutter/shell/platform/darwin/ios/rendering_api_selection.h"
+
+FLUTTER_ASSERT_ARC
 
 namespace flutter {
 
@@ -56,6 +61,10 @@ std::shared_ptr<OverlayLayer> OverlayLayerPool::GetNextLayer() {
 void OverlayLayerPool::CreateLayer(const std::shared_ptr<IOSContext>& ios_context,
                                    CGFloat contents_scale,
                                    MTLPixelFormat pixel_format) {
+  // All layers in the pool must have the same pixel format.
+  // `IOSExternalViewEmbedder` calls `RemoveAllLayers` when the Flutter view's format changes.
+  FML_DCHECK(layers_.empty() || pixel_format_ == pixel_format);
+  pixel_format_ = pixel_format;
   CALayer* ca_layer = CreateOverlayCALayer(contents_scale, pixel_format);
   std::unique_ptr<IOSSurface> ios_surface = IOSSurface::Create(ios_context, ca_layer);
   std::unique_ptr<Surface> surface = ios_surface->CreateGPUSurface();
@@ -81,6 +90,12 @@ std::vector<std::shared_ptr<OverlayLayer>> OverlayLayerPool::RemoveUnusedLayers(
   if (erase_offset < layers_.size()) {
     layers_.erase(layers_.begin() + erase_offset, layers_.end());
   }
+  return results;
+}
+
+std::vector<std::shared_ptr<OverlayLayer>> OverlayLayerPool::RemoveAllLayers() {
+  std::vector<std::shared_ptr<OverlayLayer>> results = std::exchange(layers_, {});
+  available_layer_index_ = 0;
   return results;
 }
 

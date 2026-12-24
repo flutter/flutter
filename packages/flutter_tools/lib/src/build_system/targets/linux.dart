@@ -194,8 +194,8 @@ class LinuxAotBundle extends Target {
   /// Create a [LinuxAotBundle] wrapper for [aotTarget].
   const LinuxAotBundle(this.aotTarget);
 
-  /// The [AotSnapshotBase] subclass that produces the app.so.
-  final AotSnapshotBase aotTarget;
+  /// The [AotElfBase] subclass that produces the app.so.
+  final AotElfBase aotTarget;
 
   @override
   String get name => 'linux_aot_bundle';
@@ -251,7 +251,7 @@ class ProfileBundleLinuxAssets extends BundleLinuxAssets {
   @override
   List<Target> get dependencies => <Target>[
     ...super.dependencies,
-    LinuxAotBundle(AotSnapshotProfile(targetPlatform)),
+    LinuxAotBundle(AotElfProfile(targetPlatform)),
   ];
 }
 
@@ -267,6 +267,6 @@ class ReleaseBundleLinuxAssets extends BundleLinuxAssets {
   @override
   List<Target> get dependencies => <Target>[
     ...super.dependencies,
-    LinuxAotBundle(AotSnapshotRelease(targetPlatform)),
+    LinuxAotBundle(AotElfRelease(targetPlatform)),
   ];
 }

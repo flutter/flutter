@@ -11,6 +11,7 @@
 
 #include "flutter/fml/file.h"
 #include "fml/command_line.h"
+#include "impeller/compiler/shader_bundle.h"
 #include "impeller/compiler/types.h"
 #include "impeller/compiler/utilities.h"
 
@@ -56,13 +57,20 @@ void Switches::PrintHelp(std::ostream& stream) {
             "--input=<source_file> --sl=<sl_output_file> <optional arguments>"
          << std::endl
          << std::endl;
+  stream << "or, to emit a shader bundle:" << std::endl << std::endl;
+  stream << "./impellerc <Any number of platforms> "
+            "--shader-bundle=<bundle_spec> --sl=<bundle_output_file> "
+            "<optional arguments>"
+         << std::endl
+         << std::endl;
 
   stream << "Valid platforms are:" << std::endl << std::endl;
   stream << "One of [";
   for (const auto& platform : kKnownPlatforms) {
     stream << " --" << platform.first;
   }
-  stream << " ]" << std::endl << std::endl;
+  stream << " ], or any number of them for a shader bundle" << std::endl
+         << std::endl;
 
   stream << "Valid runtime stages are:" << std::endl << std::endl;
   stream << "At least one of [";
@@ -96,7 +104,9 @@ void Switches::PrintHelp(std::ostream& stream) {
   stream << optional_prefix
          << "--shader-bundle=<bundle_spec> (causes --sl "
             "file to be "
-            "emitted in Flutter GPU's shader bundle format)"
+            "emitted in Flutter GPU's shader bundle format. Platform flags "
+            "select which backends the bundle contains, and may be combined. "
+            "Defaults to every backend when none are given)"
          << std::endl;
   stream << optional_prefix << "--reflection-json=<reflection_json_file>"
          << std::endl;
@@ -128,22 +138,15 @@ Switches::Switches() = default;
 
 Switches::~Switches() = default;
 
-static TargetPlatform TargetPlatformFromCommandLine(
+static std::vector<TargetPlatform> TargetPlatformsFromCommandLine(
     const fml::CommandLine& command_line) {
-  auto target = TargetPlatform::kUnknown;
+  std::vector<TargetPlatform> platforms;
   for (const auto& platform : kKnownPlatforms) {
     if (command_line.HasOption(platform.first)) {
-      // If the platform has already been determined, the caller may have
-      // specified multiple platforms. This is an error and only one must be
-      // selected.
-      if (target != TargetPlatform::kUnknown) {
-        return TargetPlatform::kUnknown;
-      }
-      target = platform.second;
-      // Keep going to detect duplicates.
+      platforms.push_back(platform.second);
     }
   }
-  return target;
+  return platforms;
 }
 
 static std::vector<TargetPlatform> RuntimeStagesFromCommandLine(
@@ -209,7 +212,7 @@ Switches::Switches(const fml::CommandLine& command_line)
           command_line.HasOption("require-framebuffer-fetch")),
       minify(command_line.HasOption("minify")),
       verbose(command_line.HasOption("verbose")),
-      target_platform_(TargetPlatformFromCommandLine(command_line)),
+      target_platforms_(TargetPlatformsFromCommandLine(command_line)),
       runtime_stages_(RuntimeStagesFromCommandLine(command_line)) {
   auto language = ToLowerCase(
       command_line.GetOptionValueWithDefault("source-language", "glsl"));
@@ -267,17 +270,47 @@ bool Switches::AreValid(std::ostream& explain) const {
   const bool shader_bundle_mode = !shader_bundle.empty();
 
   bool valid = true;
-  if (target_platform_ == TargetPlatform::kUnknown && runtime_stages_.empty() &&
-      !shader_bundle_mode) {
-    explain << "Either a target platform was not specified, or no runtime "
-               "stages were specified."
-            << std::endl;
-    valid = false;
-  }
+  if (shader_bundle_mode) {
+    if (!runtime_stages_.empty()) {
+      explain << "Runtime stages cannot be compiled into a shader bundle. "
+                 "Select its backends with platform flags instead."
+              << std::endl;
+      valid = false;
+    }
 
-  if (source_language == SourceLanguage::kUnknown && !shader_bundle_mode) {
-    explain << "Invalid source language type." << std::endl;
-    valid = false;
+    if (iplr) {
+      explain << "--iplr and --shader-bundle flag cannot be specified at the "
+                 "same time"
+              << std::endl;
+      valid = false;
+    }
+  } else {
+    if (target_platforms_.size() > 1) {
+      explain << "Only one target platform may be specified unless "
+                 "--shader-bundle is set."
+              << std::endl;
+      valid = false;
+    } else if (target_platforms_.empty() && runtime_stages_.empty()) {
+      explain << "Either a target platform was not specified, or no runtime "
+                 "stages were specified."
+              << std::endl;
+      valid = false;
+    }
+
+    if (source_language == SourceLanguage::kUnknown) {
+      explain << "Invalid source language type." << std::endl;
+      valid = false;
+    }
+
+    if (source_file_name.empty()) {
+      explain << "Input file name was empty." << std::endl;
+      valid = false;
+    }
+
+    if (spirv_file_name.empty()) {
+      explain << "Spirv file name was empty." << std::endl;
+      valid = false;
+    }
   }
 
   if (!working_directory || !working_directory->is_valid()) {
@@ -287,25 +320,8 @@ bool Switches::AreValid(std::ostream& explain) const {
     valid = false;
   }
 
-  if (source_file_name.empty() && !shader_bundle_mode) {
-    explain << "Input file name was empty." << std::endl;
-    valid = false;
-  }
-
   if (sl_file_name.empty()) {
     explain << "Target shading language file name was empty." << std::endl;
-    valid = false;
-  }
-
-  if (spirv_file_name.empty() && !shader_bundle_mode) {
-    explain << "Spirv file name was empty." << std::endl;
-    valid = false;
-  }
-
-  if (iplr && shader_bundle_mode) {
-    explain << "--iplr and --shader-bundle flag cannot be specified at the "
-               "same time"
-            << std::endl;
     valid = false;
   }
 
@@ -313,10 +329,17 @@ bool Switches::AreValid(std::ostream& explain) const {
 }
 
 std::vector<TargetPlatform> Switches::PlatformsToCompile() const {
-  if (target_platform_ == TargetPlatform::kUnknown) {
+  if (target_platforms_.empty()) {
     return runtime_stages_;
   }
-  return {target_platform_};
+  return {target_platforms_.front()};
+}
+
+std::vector<TargetPlatform> Switches::PlatformsToBundle() const {
+  if (target_platforms_.empty()) {
+    return ShaderBundlePlatforms();
+  }
+  return target_platforms_;
 }
 
 SourceOptions Switches::CreateSourceOptions() const {

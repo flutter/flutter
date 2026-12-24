@@ -152,7 +152,7 @@ class ProfileAndroidApplication extends CopyFlutterAotBundle {
 
   @override
   List<Target> get dependencies => const <Target>[
-    AotSnapshotProfile(TargetPlatform.android_arm),
+    AotElfProfile(TargetPlatform.android_arm),
     AotAndroidAssetBundle(),
   ];
 }
@@ -166,7 +166,7 @@ class ReleaseAndroidApplication extends CopyFlutterAotBundle {
 
   @override
   List<Target> get dependencies => const <Target>[
-    AotSnapshotRelease(TargetPlatform.android_arm),
+    AotElfRelease(TargetPlatform.android_arm),
     AotAndroidAssetBundle(),
   ];
 }
@@ -182,7 +182,7 @@ class ReleaseAndroidApplication extends CopyFlutterAotBundle {
 ///
 /// It will produce an 'app.so` in the build directory under a folder named with
 /// the matching Android ABI.
-class AndroidAot extends AotSnapshotBase {
+class AndroidAot extends AotElfBase {
   /// Create an [AndroidAot] implementation for a given [targetPlatform] and [buildMode].
   const AndroidAot(this.targetPlatform, this.buildMode);
 
@@ -197,7 +197,6 @@ class AndroidAot extends AotSnapshotBase {
       '${targetPlatform.getName()}';
 
   /// The specific Android ABI we are building for.
-  @override
   final TargetPlatform targetPlatform;
 
   /// The selected build mode.

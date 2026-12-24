@@ -4,6 +4,7 @@
 
 #import "flutter/shell/platform/darwin/ios/framework/Source/SemanticsObject.h"
 
+#import "flutter/shell/platform/darwin/ios/InternalFlutterSwift/InternalFlutterSwift.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterPlatformViews_Internal.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterSemanticsScrollView.h"
 
@@ -263,10 +264,9 @@ CGRect ConvertRectToGlobal(SemanticsObject* reference, CGRect local_rect) {
     return 0.0f;
   }
   float scrollPosition = self.node.scrollPosition;
-  if (isnan(scrollPosition)) {
+  if (!isfinite(scrollPosition)) {
     scrollPosition = 0.0f;
   }
-  NSCAssert(isfinite(scrollPosition), @"The scrollPosition must not be infinity");
   return scrollPosition;
 }
 
@@ -834,7 +834,8 @@ CGRect ConvertRectToGlobal(SemanticsObject* reference, CGRect local_rect) {
     return;
   }
   if (self.node.HasAction(flutter::SemanticsAction::kIncrease)) {
-    self.node.value = self.node.increasedValue;
+    // self.node is returned by value. Update the internal value.
+    _node.value = _node.increasedValue;
     bridge->DispatchSemanticsAction(self.uid, flutter::SemanticsAction::kIncrease);
   }
 }
@@ -845,7 +846,8 @@ CGRect ConvertRectToGlobal(SemanticsObject* reference, CGRect local_rect) {
     return;
   }
   if (self.node.HasAction(flutter::SemanticsAction::kDecrease)) {
-    self.node.value = self.node.decreasedValue;
+    // self.node is returned by value. Update the internal value.
+    _node.value = _node.decreasedValue;
     bridge->DispatchSemanticsAction(self.uid, flutter::SemanticsAction::kDecrease);
   }
 }

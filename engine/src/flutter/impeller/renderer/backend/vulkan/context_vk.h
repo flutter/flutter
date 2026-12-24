@@ -43,6 +43,9 @@ class CommandPoolRecyclerVK;
 class FenceWaiterVK;
 class ResourceManagerVK;
 class SurfaceContextVK;
+class SwapchainTransientsVK;
+class TransientsCacheVK;
+enum class TransientsMSAA;
 class GPUTracerVK;
 class DescriptorPoolRecyclerVK;
 class CommandQueueVK;
@@ -286,6 +289,30 @@ class ContextVK final : public Context,
   // |Context|
   void DisposeThreadLocalCachedResources() override;
 
+  //----------------------------------------------------------------------------
+  /// @brief      The transient attachments (MSAA color and depth-stencil) for a
+  ///             render target that wraps an image of `desc`'s size and
+  ///             format, shared by every such render target on this context.
+  ///             Null after `Shutdown`.
+  ///
+  ///             Call this, and use the textures of the set it returns, on the
+  ///             raster thread. `ClearCachedTransients` and `Shutdown` may be
+  ///             called from any thread.
+  ///
+  /// @see        TransientsCacheVK
+  ///
+  std::shared_ptr<SwapchainTransientsVK> GetSwapchainTransients(
+      const TextureDescriptor& desc,
+      TransientsMSAA msaa) const;
+
+  // |Context|
+  void ClearCachedTransients() override;
+
+  /// The cache behind `GetSwapchainTransients`. For tests.
+  const TransientsCacheVK* GetTransientsCacheForTesting() const {
+    return transients_cache_.get();
+  }
+
   /// @brief Whether the Android Surface control based swapchain should be
   ///        enabled
   bool GetShouldEnableSurfaceControlSwapchain() const;
@@ -351,6 +378,7 @@ class ContextVK final : public Context,
   std::shared_ptr<GPUTracerVK> gpu_tracer_;
   std::shared_ptr<CommandQueue> command_queue_vk_;
   std::shared_ptr<const IdleWaiter> idle_waiter_vk_;
+  std::unique_ptr<TransientsCacheVK> transients_cache_;
   WorkaroundsVK workarounds_;
 
   using DescriptorPoolMap =

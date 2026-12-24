@@ -18,8 +18,8 @@ import 'package:flutter_tools/src/project_validator.dart';
 import 'package:test/fake.dart';
 
 import '../../src/common.dart';
+import '../../src/contexts.dart';
 import '../../src/fake_process_manager.dart';
-import '../../src/fakes.dart';
 import '../../src/test_flutter_command_runner.dart';
 
 void main() {
@@ -31,7 +31,7 @@ void main() {
     final AnalyzeCommand command = FakeAndroidAnalyzeCommand(
       allProjectValidators: <ProjectValidator>[],
       suppressAnalytics: true,
-      toolContext: FakeToolContext(
+      context: TestAnalyzeCommandContext(
         artifacts: Artifacts.test(),
         fs: fileSystem,
         logger: logger,
@@ -65,9 +65,9 @@ void main() {
       builder = FakeAndroidBuilder();
       command = AnalyzeCommand(
         allProjectValidators: <ProjectValidator>[],
-        androidBuilder: builder,
         suppressAnalytics: true,
-        toolContext: FakeToolContext(
+        context: TestAnalyzeCommandContext(
+          androidBuilder: builder,
           artifacts: Artifacts.test(),
           fs: fileSystem,
           logger: logger,
@@ -158,7 +158,7 @@ class FakeAndroidAnalyzeCommand extends AnalyzeCommand {
   FakeAndroidAnalyzeCommand({
     required super.allProjectValidators,
     required super.suppressAnalytics,
-    required super.toolContext,
+    required super.context,
   });
 
   @override

@@ -10,6 +10,7 @@ import 'dart:ui';
 
 import 'package:vector_math/vector_math_64.dart';
 
+import 'channel_util.dart';
 import 'scenario.dart';
 import 'scenarios.dart';
 
@@ -1644,6 +1645,101 @@ class PlatformViewForTouchIOSScenario extends Scenario with _BasePlatformViewSce
   }
 }
 
+/// A full-screen platform view with Flutter UI covering its left half.
+///
+/// Responds to touches like the framework does: a hit test finds the platform view only on the
+/// right half, a pointer down on the left half rejects the gesture, and a pointer up on the right
+/// half accepts it. Reports the position of each pointer down on the `display_data` channel.
+class PlatformViewUnderFlutterUIScenario extends Scenario with _BasePlatformViewScenarioMixin {
+  /// Creates the PlatformViewUnderFlutterUIScenario.
+  PlatformViewUnderFlutterUIScenario(
+    super.view, {
+    required this.id,
+    this.rejectUntilTouchesEnded = false,
+    this.presentShareSheet = false,
+  });
+
+  /// The platform view identifier.
+  final int id;
+
+  /// Whether touches should be rejected until the gesture ends.
+  final bool rejectUntilTouchesEnded;
+
+  /// Whether to present a share sheet once the platform view is created.
+  final bool presentShareSheet;
+
+  bool _requestedShareSheet = false;
+
+  String get _viewType => rejectUntilTouchesEnded
+      ? 'scenarios/textPlatformView_blockPolicyUntilTouchesEnded'
+      : 'scenarios/textPlatformView';
+
+  bool _isUnderFlutterUI(double physicalX) => physicalX < view.physicalSize.width / 2;
+
+  @override
+  void onBeginFrame(Duration duration) {
+    final Size size = view.physicalSize;
+    final builder = SceneBuilder();
+    addPlatformView(
+      id,
+      dispatcher: view.platformDispatcher,
+      sceneBuilder: builder,
+      width: size.width,
+      height: size.height,
+      viewType: _viewType,
+    );
+    final recorder = PictureRecorder();
+    Canvas(recorder).drawRect(
+      Rect.fromLTWH(0, 0, size.width / 2, size.height),
+      Paint()..color = const Color(0xFFABCDEF),
+    );
+    final Picture picture = recorder.endRecording();
+    builder.addPicture(Offset.zero, picture);
+    final Scene scene = builder.build();
+    view.render(scene);
+    scene.dispose();
+  }
+
+  @override
+  void onDrawFrame() {
+    super.onDrawFrame();
+    if (presentShareSheet &&
+        !_requestedShareSheet &&
+        _createdPlatformViews.containsKey('$_viewType-$id')) {
+      _requestedShareSheet = true;
+      view.platformDispatcher.sendPlatformMessage('present_share_sheet', null, null);
+    }
+  }
+
+  @override
+  void onPointerDataPacket(PointerDataPacket packet) {
+    for (final PointerData data in packet.data) {
+      final bool isUnderFlutterUI = _isUnderFlutterUI(data.physicalX);
+      if (data.change == PointerChange.down) {
+        final int x = (data.physicalX / view.devicePixelRatio).round();
+        final int y = (data.physicalY / view.devicePixelRatio).round();
+        sendJsonMessage(
+          dispatcher: view.platformDispatcher,
+          channel: 'display_data',
+          json: <String, dynamic>{'data': 'pointer_down:$x,$y'},
+        );
+        if (isUnderFlutterUI) {
+          _sendGestureDecision('rejectGesture', id: id, dispatcher: view.platformDispatcher);
+        }
+      } else if (data.change == PointerChange.up && !isUnderFlutterUI) {
+        _sendGestureDecision('acceptGesture', id: id, dispatcher: view.platformDispatcher);
+      }
+    }
+  }
+
+  @override
+  HitTestResponse onHitTest(HitTestRequest request) {
+    return HitTestResponse(
+      hasPlatformView: !_isUnderFlutterUI(request.offset.dx * view.devicePixelRatio),
+    );
+  }
+}
+
 /// Scenario for verifying overlapping platform views can accept touch gesture.
 /// See: https://github.com/flutter/flutter/issues/118366.
 ///
@@ -2352,6 +2448,28 @@ void addPlatformView(
     _createdPlatformViews[platformViewKey] = textureId;
     dispatcher.scheduleFrame();
   });
+}
+
+/// Sends `acceptGesture` or `rejectGesture` for the platform view with the given [id].
+void _sendGestureDecision(
+  String method, {
+  required int id,
+  required PlatformDispatcher dispatcher,
+}) {
+  const valueString = 7;
+  const valueInt32 = 3;
+  const valueMap = 13;
+  final message = Uint8List.fromList(<int>[
+    valueString,
+    ..._encodeString(method),
+    valueMap,
+    1,
+    valueString,
+    ..._encodeString('id'),
+    valueInt32,
+    ..._to32(id),
+  ]);
+  dispatcher.sendPlatformMessage('flutter/platform_views', message.buffer.asByteData(), null);
 }
 
 /// Adds the platform view to the scene builder.

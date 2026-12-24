@@ -22,7 +22,7 @@ ReusableFragmentShader::ReusableFragmentShader(
     uint64_t float_count,
     uint64_t sampler_count)
     : program_(std::move(program)),
-      uniform_data_(SkData::MakeUninitialized(
+      uniform_data_(SkData::MakeZeroInitialized(
           (float_count + 2 * sampler_count) * sizeof(float))),
       samplers_(sampler_count),
       float_count_(float_count) {}

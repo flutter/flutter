@@ -628,3 +628,8 @@ String _androidJdkLocationMessage(String location, JavaSource source) {
       '$sourceMessagePart\n'
       '$setWithConfigBreadcrumb';
 }
+
+/// Provides access to [AndroidWorkflow].
+abstract interface class AndroidWorkflowProvider {
+  AndroidWorkflow get androidWorkflow;
+}

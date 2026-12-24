@@ -70,7 +70,8 @@ Future<List<int>> launch({required bool isFirstRun}) async {
                 onError: (String e) {},
               );
             }
-            if (line.contains('DevHandler: Debug service listening on')) {
+            if (!waitForService.isCompleted &&
+                line.contains('A Dart VM Service on Web Server is available at:')) {
               waitForService.complete();
             }
             // non-dwds builds do not know when the browser is loaded so keep trying

@@ -1416,6 +1416,57 @@ flutter:
         },
       );
 
+      test('Injecting creates FlutterPluginRegistrant.podspec for ephemeral iOS module', () async {
+        flutterProject.isModule = true;
+        iosProject.isEphemeralModule = true;
+        final dependencyManagement = FakeDarwinDependencyManagement();
+        await injectPlugins(
+          flutterProject,
+          analytics: analytics,
+          cocoaPods: cocoaPods,
+          darwinDependencyManagement: dependencyManagement,
+          featureFlags: featureFlags,
+          releaseMode: false,
+          templateRenderer: templateRenderer,
+          toolContext: createToolContext(),
+          iosPlatform: true,
+        );
+
+        expect(iosProject.pluginRegistrantHeader, exists);
+        expect(iosProject.pluginRegistrantImplementation, exists);
+        expect(
+          iosProject.pluginRegistrantHost.childFile('FlutterPluginRegistrant.podspec'),
+          exists,
+        );
+      });
+
+      test(
+        'Injecting does not create FlutterPluginRegistrant.podspec for non-ephemeral iOS module',
+        () async {
+          flutterProject.isModule = true;
+          iosProject.isEphemeralModule = false;
+          final dependencyManagement = FakeDarwinDependencyManagement();
+          await injectPlugins(
+            flutterProject,
+            analytics: analytics,
+            cocoaPods: cocoaPods,
+            darwinDependencyManagement: dependencyManagement,
+            featureFlags: featureFlags,
+            releaseMode: false,
+            templateRenderer: templateRenderer,
+            toolContext: createToolContext(),
+            iosPlatform: true,
+          );
+
+          expect(iosProject.pluginRegistrantHeader, exists);
+          expect(iosProject.pluginRegistrantImplementation, exists);
+          expect(
+            iosProject.pluginRegistrantHost.childFile('FlutterPluginRegistrant.podspec'),
+            isNot(exists),
+          );
+        },
+      );
+
       test('Injecting does not overwrite unchanged registrant files', () async {
         createFakePlugin(fs);
 
@@ -3754,6 +3805,9 @@ class FakeMacOSProject extends Fake implements MacOSProject {
 class FakeIosProject extends Fake implements IosProject {
   @override
   String pluginConfigKey = 'ios';
+
+  @override
+  bool isEphemeralModule = false;
 
   bool testExists = false;
 

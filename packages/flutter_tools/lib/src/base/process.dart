@@ -713,3 +713,18 @@ Future<int> exitWithHooks(
   await completer.future;
   return code;
 }
+
+/// Provides access to [ProcessManager].
+abstract interface class ProcessManagerProvider {
+  ProcessManager get processManager;
+}
+
+/// Provides access to [ProcessUtils].
+abstract interface class ProcessUtilsProvider {
+  ProcessUtils get processUtils;
+}
+
+/// Provides access to [ShutdownHooks].
+abstract interface class ShutdownHooksProvider {
+  ShutdownHooks get shutdownHooks;
+}
