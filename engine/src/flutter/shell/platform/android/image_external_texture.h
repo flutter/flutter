@@ -105,6 +105,7 @@ class ImageExternalTexture : public flutter::Texture {
   void OnGrContextDestroyed() override;
 
   const ImageLifecycle texture_lifecycle_;
+  uint64_t last_processed_frame_id_ = 0;
   FML_DISALLOW_COPY_AND_ASSIGN(ImageExternalTexture);
 };
 

@@ -41,6 +41,10 @@ class Texture : public ContextListener {
     GrDirectContext* gr_context = nullptr;
     impeller::AiksContext* aiks_context = nullptr;
     const DlPaint* paint = nullptr;
+    // Identifies the frame being painted, or zero when painting outside of a
+    // compositor frame. A texture that is painted more than once in a frame
+    // receives the same id each time.
+    uint64_t frame_id = 0;
   };
 
   explicit Texture(int64_t id);  // Called from UI or raster thread.
