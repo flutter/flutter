@@ -356,6 +356,8 @@ void fl_view_accessible_handle_update_semantics(
     fl_accessible_node_set_actions(atk_node, node->actions, custom_actions,
                                    custom_actions_length);
     fl_accessible_node_set_name(atk_node, node->label);
+    atk_object_set_description(ATK_OBJECT(atk_node),
+                               node->hint != nullptr ? node->hint : "");
     fl_accessible_node_set_extents(atk_node, node->rect.left, node->rect.top,
                                    node->rect.right - node->rect.left,
                                    node->rect.bottom - node->rect.top);
