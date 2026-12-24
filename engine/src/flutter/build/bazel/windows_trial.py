@@ -10,7 +10,7 @@
 
 A Windows build that ships an engine is GN's until it has been tried here
 (ci/builders/windows_*.json: the host builds have been, the Android
-builds' gen_snapshot has not). Before one of them is given to Bazel, this
+builds' gen_snapshot is on trial). Before one of them is given to Bazel, this
 script does on a Windows CI machine what that builder would then do, and
 holds the result against what GN's builder really uploaded for the same
 commit:

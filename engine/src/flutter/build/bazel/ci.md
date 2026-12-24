@@ -706,8 +706,8 @@ the lock file, and fails where a step of CI, with Bazel's default, would
 rewrite it). The
 build's `download_bazelisk` brings bazelisk, as
 on the other hosts. The step goes when the last Windows build has gone to
-Bazel: the three x64 host builds have (below), the arm64 builds and the
-Android builders' Windows `gen_snapshot` are tried next.
+Bazel: the six host builds have (below), and the Android builders' Windows
+`gen_snapshot` is on trial.
 
 The builder's last test steps are the port's real ones. The first:
 `bazel_ci.py test --rbe --experimental_convenience_symlinks=ignore -c dbg`
@@ -1120,7 +1120,7 @@ it: no test builder of a presubmit is an arm64 Windows machine. What a
 presubmit shows of those three is that they build, and what their archives
 hold beside GN's (below); a program of theirs has not been started. The
 Android builders' Windows `gen_snapshot` (`windows_android_aot_engine.json`)
-and the test builders' own builds are GN's.
+and the test builders' own builds are GN's; the first is on trial (below).
 
 **The trial of a build that ships** is how each of the six came there,
 and how the others will: a test step of `Windows windows_unopt`, right
@@ -1273,6 +1273,31 @@ the profile build and 6,656 in 20.4 million in the release build,
 `gen_snapshot.exe` 512 bytes smaller in both and the snapshot's DLL 1,536,
 each section in GN's place. Those trials left the builder when the builder
 file gave the three builds to Bazel.
+
+**The Android builders' `gen_snapshot.exe` is on trial now**
+(`windows_android_aot_engine.json`: six builds, each one ninja target,
+`archive_win_gen_snapshot` -- the program an Android application is compiled
+with on a Windows machine, zipped). GN's own record of the six, which the
+probe's `gn_builds` stage brought (23 December), says what they are. Each
+compiles about a thousand files of the Dart VM for the host (1,018 in a
+release build, 1,060 in a profile build) and links one program, in Windows
+toolchains alone: on a Windows host GN's `current_os` is Windows whatever
+the target, and no Windows checkout has the NDK. For Android arm64 and x64
+the host is the machine's own, x64. For 32-bit arm `tools/gn` sets
+`host_cpu` and `current_cpu` to x86, and the program in
+`android-arm-<mode>/windows-x64.zip` is a 32-bit one, whatever the archive's
+name says. `enable_lto`, which all six have, puts no flag on any of their
+compiles -- GN's Windows toolchain has ThinLTO or nothing -- so a
+presubmit's `--no-lto` changes no command. Under Bazel the build is the
+wrapped Dart build in a mode of its own (`docs/wrapped_gn_builds.md`: the
+host's `gen_snapshot` alone, no library, no NDK) and the archive's zip; the
+six have configurations (`windows_android_profile` and its five siblings:
+the Android platform of the CPU and the mode) and installs. Tried first, as
+a presubmit builds them: `ci\android_release_arm64`, whose program is made
+the way the arm64 host build makes its own, and `ci\android_release`, the
+first x86 build of this port. Unlike the arm64 host builds' archives, these
+are used in a presubmit: Windows builders build Android applications with
+them (`Windows build_android_host_app_with_module_aar` fetches all six).
 
 The x64 debug build's trial ran in six presubmits
 with one result: GN's entries and modes in every archive, 30 of the 36
