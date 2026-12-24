@@ -947,6 +947,83 @@ void main() {
     }),
   );
 
+  // Regression test for https://github.com/flutter/flutter/issues/199262.
+  for (final start in <bool>[true, false]) {
+    testWidgets(
+      'dragging the ${start ? 'start' : 'end'} handle back across the anchor after scrolling',
+      (WidgetTester tester) async {
+        const anchorIndex = 7;
+        const rowHeight = 40.0;
+        const double distance = 3.0 * rowHeight;
+        final controller = ScrollController(initialScrollOffset: start ? distance : 0.0);
+        addTearDown(controller.dispose);
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: SizedBox(
+                height: 12.0 * rowHeight,
+                child: SingleChildScrollView(
+                  controller: controller,
+                  child: SelectionArea(
+                    // Keep the toolbar out of the handle's hit test area.
+                    contextMenuBuilder: (BuildContext context, SelectableRegionState state) =>
+                        const SizedBox.shrink(),
+                    child: Column(
+                      children: <Widget>[
+                        for (var index = 0; index < 15; index += 1)
+                          SizedBox(
+                            height: rowHeight,
+                            child: Center(child: Text('Item $index')),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        RenderParagraph paragraph(int index) => tester.renderObject<RenderParagraph>(
+          find.descendant(of: find.text('Item $index'), matching: find.byType(RichText)),
+        );
+
+        final RenderParagraph anchor = paragraph(anchorIndex);
+        await tester.longPressAt(textOffsetToPosition(anchor, 2));
+        await tester.pumpAndSettle();
+        expect(anchor.selections.single, const TextSelection(baseOffset: 0, extentOffset: 4));
+        final Rect word = anchor.getBoxesForSelection(anchor.selections.single).single.toRect();
+        final Offset handle = anchor.localToGlobal(start ? word.bottomLeft : word.bottomRight);
+        final TestGesture finger = await tester.startGesture(handle);
+        addTearDown(finger.removePointer);
+        final direction = start ? -1 : 1;
+        await finger.moveBy(Offset(0.0, direction * rowHeight));
+        await tester.pump();
+        controller.jumpTo(start ? 0.0 : distance);
+        await tester.pumpAndSettle();
+
+        // Cross the stationary edge and extend back into the scrolled content.
+        await finger.moveTo(tester.getCenter(find.text('Item ${anchorIndex - direction * 2}')));
+        await tester.pump();
+        expect(paragraph(anchorIndex - direction).selections.single.isCollapsed, isFalse);
+        await finger.moveTo(tester.getCenter(find.text('Item ${anchorIndex + direction * 6}')));
+        await finger.up();
+        await tester.pumpAndSettle();
+
+        expect(
+          anchor.selections.single.textInside('Item $anchorIndex'),
+          start ? 'Item' : 'Item $anchorIndex',
+        );
+        for (var step = 1; step <= 4; step += 1) {
+          final int index = anchorIndex + direction * step;
+          expect(paragraph(index).selections.single.textInside('Item $index'), 'Item $index');
+        }
+      },
+      variant: TargetPlatformVariant.mobile(),
+    );
+  }
+
   testWidgets('select to scroll by dragging selection handles forward', (
     WidgetTester tester,
   ) async {
