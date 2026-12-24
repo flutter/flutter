@@ -291,6 +291,65 @@ void main() async {
     checkBytes(bytes, 0, 0, 0);
   });
 
+  test('ImageFilter - blur keeps its bounds without a tile mode', () async {
+    const bounds = Rect.fromLTRB(20.0, 20.0, 80.0, 80.0);
+    ImageFilter blur([TileMode? tileMode]) =>
+        ImageFilter.blur(sigmaX: 10.0, sigmaY: 10.0, tileMode: tileMode, bounds: bounds);
+
+    // Green inside of the bounds, and red around them.
+    void drawColors(Canvas canvas) {
+      canvas.drawPaint(Paint()..color = red);
+      canvas.drawRect(bounds, Paint()..color = green);
+    }
+
+    Picture record(void Function(Canvas canvas) draw) {
+      final recorder = PictureRecorder();
+      draw(Canvas(recorder));
+      return recorder.endRecording();
+    }
+
+    Future<Uint32List> render(void Function(SceneBuilder builder) addLayers) async {
+      final builder = SceneBuilder()..pushClipRect(bounds);
+      addLayers(builder);
+      final Image image = await builder.build().toImage(100, 100);
+      return (await image.toByteData())!.buffer.asUint32List();
+    }
+
+    Future<Uint32List> backdrop(ImageFilter filter) => render((SceneBuilder builder) {
+      builder.addPicture(Offset.zero, record(drawColors));
+      builder.pushBackdropFilter(filter);
+    });
+
+    Future<Uint32List> layer(ImageFilter filter) => render((SceneBuilder builder) {
+      builder.pushImageFilter(filter);
+      builder.addPicture(Offset.zero, record(drawColors));
+    });
+
+    Future<Uint32List> saveLayer(ImageFilter filter) => render((SceneBuilder builder) {
+      builder.addPicture(
+        Offset.zero,
+        record((Canvas canvas) {
+          canvas.saveLayer(null, Paint()..imageFilter = filter);
+          drawColors(canvas);
+          canvas.restore();
+        }),
+      );
+    });
+
+    // If a blur has no tile mode, the engine picks one that fits.
+    expect(await backdrop(blur()), await backdrop(blur(TileMode.mirror)));
+    expect(await layer(blur()), await layer(blur(TileMode.decal)));
+    expect(await saveLayer(blur()), await saveLayer(blur(TileMode.decal)));
+
+    // The bounds keep the red out. Only Impeller supports them.
+    if (impellerEnabled) {
+      int redAtTopEdge(Uint32List bytes) => bytes[20 * 100 + 50] & 0xFF;
+      expect(redAtTopEdge(await backdrop(blur())), 0);
+      expect(redAtTopEdge(await layer(blur())), 0);
+      expect(redAtTopEdge(await saveLayer(blur())), 0);
+    }
+  });
+
   test('ImageFilter - matrix', () async {
     if (impellerEnabled) {
       print('Disabled - see https://github.com/flutter/flutter/issues/135712');
