@@ -1031,6 +1031,8 @@ class IosDeviceDiscovery implements DeviceDiscovery {
       final device = result as Map<String, dynamic>;
       if (device['targetPlatform'] == 'ios' &&
           device['id'] != null &&
+          // The host, which can run iOS apps if it is an ARM Mac.
+          device['id'] != 'mac-designed-for-ipad' &&
           device['emulator'] != true &&
           device['isSupported'] == true) {
         deviceIds.add(device['id'] as String);

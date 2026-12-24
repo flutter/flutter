@@ -120,7 +120,7 @@ void main() {
     expect(await macOSDevices.devices(), hasLength(1));
   });
 
-  test('has a well known device id macos', () async {
+  test('has well known device ids that take priority over mac-designed-for-ipad', () async {
     final featureFlags = TestFeatureFlags(isMacOSEnabled: true);
     final macOSDevices = MacOSDevices(
       context: _macOSDevicesContext(
@@ -130,7 +130,7 @@ void main() {
       ),
     );
 
-    expect(macOSDevices.wellKnownIds, <String>['macos']);
+    expect(macOSDevices.wellKnownIds, <String>['macos', 'mac']);
   });
 
   test('can discover devices with a provided timeout', () async {
