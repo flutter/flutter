@@ -27,6 +27,8 @@ import 'debug.dart';
 import 'framework.dart';
 import 'inherited_model.dart';
 
+export 'dart:ui' show VerticalBarEdge;
+
 // Examples can assume:
 // late BuildContext context;
 
@@ -962,9 +964,7 @@ class MediaQueryData {
   /// The value is a physical side and does not change with the ambient
   /// [Directionality].
   ///
-  /// This is [ui.VerticalBarEdge.none] if the system has no preferred edge,
-  /// or if the platform does not report one. Currently, only iOS 27.1 and later
-  /// report it.
+  /// Currently, only iOS 27.1 and later report an edge.
   ///
   /// See also:
   ///
@@ -1011,7 +1011,6 @@ class MediaQueryData {
     DeviceGestureSettings? gestureSettings,
     List<ui.DisplayFeature>? displayFeatures,
     bool? supportsShowingSystemContextMenu,
-    ui.VerticalBarEdge? verticalBarEdge,
   }) {
     assert(textScaleFactor == null || textScaler == null);
     if (textScaleFactor != null) {
@@ -1045,7 +1044,7 @@ class MediaQueryData {
       wordSpacingOverride: wordSpacingOverride,
       paragraphSpacingOverride: paragraphSpacingOverride,
       displayCornerRadii: displayCornerRadii,
-      verticalBarEdge: verticalBarEdge ?? this.verticalBarEdge,
+      verticalBarEdge: verticalBarEdge,
     );
   }
 

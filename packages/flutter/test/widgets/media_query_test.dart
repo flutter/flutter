@@ -3,13 +3,7 @@
 // found in the LICENSE file.
 
 import 'dart:ui'
-    show
-        Brightness,
-        DisplayFeature,
-        DisplayFeatureState,
-        DisplayFeatureType,
-        GestureSettings,
-        VerticalBarEdge;
+    show Brightness, DisplayFeature, DisplayFeatureState, DisplayFeatureType, GestureSettings;
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/widgets.dart';
@@ -222,7 +216,7 @@ void main() {
 
     expect(left, isNot(right));
     expect(left.hashCode, isNot(right.hashCode));
-    expect(left, const MediaQueryData().copyWith(verticalBarEdge: VerticalBarEdge.left));
+    expect(left, left.copyWith());
     expect(left.toString(), contains('verticalBarEdge: VerticalBarEdge.left'));
   });
 
@@ -803,7 +797,6 @@ void main() {
       navigationMode: NavigationMode.directional,
       gestureSettings: gestureSettings,
       displayFeatures: customDisplayFeatures,
-      verticalBarEdge: VerticalBarEdge.right,
     );
     expect(copied.size, customSize);
     expect(copied.devicePixelRatio, customDevicePixelRatio);
@@ -825,7 +818,6 @@ void main() {
     expect(copied.navigationMode, NavigationMode.directional);
     expect(copied.gestureSettings, gestureSettings);
     expect(copied.displayFeatures, customDisplayFeatures);
-    expect(copied.verticalBarEdge, VerticalBarEdge.right);
   });
 
   testWidgets('MediaQueryData.applyDisplayCornerRadii applies specified display corner radii', (
