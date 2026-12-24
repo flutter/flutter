@@ -603,6 +603,10 @@ void main() {
       binding.handlePointerEvent(PointerDownEvent(pointer: pointer, position: position));
       pushRoute(tester);
       await tester.pump();
+      // The first cancel is still queued behind the buffered test up, so the
+      // Navigator cancels the pointer again.
+      pushRoute(tester);
+      await tester.pump();
       binding.handlePointerEvent(PointerUpEvent(pointer: pointer, position: position));
       for (var i = 0; i < 15; i++) {
         await Future<void>.delayed(const Duration(milliseconds: 20));
@@ -614,6 +618,48 @@ void main() {
         (PointerDownEvent, pointer),
         (PointerUpEvent, pointer),
       ]);
+    });
+
+    testWidgets('keeps tracking a test pointer that reuses the ID of a buffered up', (
+      WidgetTester tester,
+    ) async {
+      final Duration previousOffset = binding.samplingOffset;
+      addTearDown(() {
+        binding.resamplingEnabled = false;
+        binding.samplingOffset = previousOffset;
+      });
+      binding.resamplingEnabled = true;
+      // A negative offset makes the resampler hold the test events for a while.
+      binding.samplingOffset = const Duration(milliseconds: -200);
+      await tester.pumpWidget(buildTarget());
+      for (var i = 0; i < 5; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+        await tester.pump();
+      }
+
+      const pointer = 34;
+      final Offset position = tester.getCenter(find.text('Target'));
+      final TestGesture first = await tester.createGesture(pointer: pointer);
+      await first.down(position, timeStamp: binding.currentSystemFrameTimeStamp);
+      for (var i = 0; i < 15; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+        await tester.pump();
+      }
+      final Duration timeStamp = binding.currentSystemFrameTimeStamp;
+      await first.up(timeStamp: timeStamp);
+      // The up is still buffered when a new gesture reuses the pointer ID.
+      final TestGesture second = await tester.createGesture(pointer: pointer);
+      await second.down(position, timeStamp: timeStamp);
+      for (var i = 0; i < 15; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+        await tester.pump();
+      }
+      expect(tapCount, 1);
+
+      pushRoute(tester);
+      await tester.pump();
+
+      expect(tapCancelCount, 1);
     });
 
     testWidgets('reset clears tracked test pointers and device hit tests', (

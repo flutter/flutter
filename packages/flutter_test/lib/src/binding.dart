@@ -3181,10 +3181,10 @@ class LiveTestWidgetsFlutterBinding extends TestWidgetsFlutterBinding {
     }
   }
 
-  /// The IDs of the pointers whose down event was a
+  /// The number of pointers, keyed by ID, whose down event was a
   /// [TestBindingEventSource.test] event and whose up or cancel event has not
   /// been dispatched yet.
-  final Set<int> _testSourcedPointers = <int>{};
+  final Map<int, int> _testSourcedPointers = <int, int>{};
 
   /// The number of [PointerCancelEvent]s queued by [cancelPointer] that have
   /// not been handled yet, keyed by test-sourced pointer ID.
@@ -3192,7 +3192,7 @@ class LiveTestWidgetsFlutterBinding extends TestWidgetsFlutterBinding {
 
   @override
   void cancelPointer(int pointer) {
-    if (_testSourcedPointers.contains(pointer)) {
+    if (_testSourcedPointers.containsKey(pointer)) {
       _pendingTestPointerCancels[pointer] = (_pendingTestPointerCancels[pointer] ?? 0) + 1;
     }
     super.cancelPointer(pointer);
@@ -3217,7 +3217,6 @@ class LiveTestWidgetsFlutterBinding extends TestWidgetsFlutterBinding {
       } else {
         _pendingTestPointerCancels[event.pointer] = pendingCancelCount - 1;
       }
-      _testSourcedPointers.remove(event.pointer);
       // GestureBinding.cancelPointer delivers its PointerCancelEvent in a
       // microtask, after the withPointerEventSource scope of the test event
       // that started the pointer has ended, so pointerEventSource has reverted
@@ -3236,7 +3235,9 @@ class LiveTestWidgetsFlutterBinding extends TestWidgetsFlutterBinding {
 
     if (event is PointerDownEvent || event is PointerPanZoomStartEvent) {
       if (pointerEventSource == TestBindingEventSource.test) {
-        _testSourcedPointers.add(event.pointer);
+        // With resamplingEnabled, an ID can be reused before the up of the
+        // previous pointer is dispatched.
+        _testSourcedPointers[event.pointer] = (_testSourcedPointers[event.pointer] ?? 0) + 1;
       } else {
         _testSourcedPointers.remove(event.pointer);
       }
@@ -3245,6 +3246,12 @@ class LiveTestWidgetsFlutterBinding extends TestWidgetsFlutterBinding {
     _routePointerEvent(event);
   }
 
+  /// Dispatch an event to the targets of a hit test result, regardless of the
+  /// [pointerEventSource].
+  ///
+  /// [TestBindingEventSource.device] events that are not propagated are sent
+  /// to the [deviceEventDispatcher] by [handlePointerEvent] and do not reach
+  /// this method.
   @override
   void dispatchEvent(PointerEvent event, HitTestResult? hitTestResult) {
     // GestureBinding forgets the hit test of a pointer right before it
@@ -3252,7 +3259,12 @@ class LiveTestWidgetsFlutterBinding extends TestWidgetsFlutterBinding {
     // after handlePointerEvent has returned, so the pointer is only forgotten
     // here, and a cancelPointer call before then still cancels the test pointer.
     if (event is PointerUpEvent || event is PointerCancelEvent || event is PointerPanZoomEndEvent) {
-      _testSourcedPointers.remove(event.pointer);
+      final int count = _testSourcedPointers[event.pointer] ?? 0;
+      if (count > 1) {
+        _testSourcedPointers[event.pointer] = count - 1;
+      } else {
+        _testSourcedPointers.remove(event.pointer);
+      }
     }
     super.dispatchEvent(event, hitTestResult);
   }
