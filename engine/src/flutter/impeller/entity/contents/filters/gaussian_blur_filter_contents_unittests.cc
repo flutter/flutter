@@ -361,6 +361,37 @@ TEST_P(GaussianBlurFilterContentsTest,
   }
 }
 
+TEST_P(GaussianBlurFilterContentsTest,
+       RenderCoverageMatchesGetCoverageWithScaleAndRotation) {
+  const std::vector<std::pair<Scalar, Scalar>> scales_and_degrees = {
+      {0.5, 0}, {3, 0}, {1, 45}, {0.5, 20}, {3, 30},
+  };
+  for (const auto& [scale, degrees] : scales_and_degrees) {
+    SCOPED_TRACE("scale: " + std::to_string(scale) +
+                 " degrees: " + std::to_string(degrees));
+    // The result is a down-sampled texture if the sigma is larger than 4 pixels
+    // on the screen. Then it would be a few pixels larger.
+    GaussianBlurFilterContents contents(
+        /*sigma_x=*/1.2, /*sigma_y=*/1.2, Entity::TileMode::kDecal,
+        /*bounds=*/std::nullopt, FilterContents::BlurStyle::kNormal,
+        /*mask_geometry=*/nullptr);
+    contents.SetInputs({FilterInput::Make(MakeTexture(ISize(100, 60)))});
+    Entity entity;
+    entity.SetTransform(Matrix::MakeTranslation({200, 200, 0}) *
+                        Matrix::MakeRotationZ(Degrees(degrees)) *
+                        Matrix::MakeScale({scale, scale, 1.0}));
+
+    std::optional<Entity> result = contents.GetEntity(
+        GetContentContext(), entity, Rect::MakeLTRB(-1000, -1000, 1000, 1000));
+    std::optional<Rect> coverage = contents.GetCoverage(entity);
+
+    ASSERT_TRUE(result.has_value());
+    ASSERT_TRUE(result->GetCoverage().has_value());
+    ASSERT_TRUE(coverage.has_value());
+    EXPECT_RECT_NEAR(coverage.value(), result->GetCoverage().value());
+  }
+}
+
 TEST_P(GaussianBlurFilterContentsTest, CalculateUVsSimple) {
   std::shared_ptr<Texture> texture = MakeTexture(ISize(100, 100));
   auto filter_input = FilterInput::Make(texture);
@@ -429,8 +460,8 @@ TEST_P(GaussianBlurFilterContentsTest,
 
   Entity entity;
   entity.SetTransform(Matrix::MakeScale({2.0, 2.0, 1.0}));
-  std::optional<Entity> result =
-      contents->GetEntity(renderer, entity, /*coverage_hint=*/{});
+  std::optional<Entity> result = contents->GetEntity(
+      renderer, entity, /*coverage_hint=*/Rect::MakeLTRB(0, 0, 400, 400));
   EXPECT_TRUE(result.has_value());
   if (result.has_value()) {
     EXPECT_EQ(result.value().GetBlendMode(), BlendMode::kSrcOver);
@@ -440,11 +471,10 @@ TEST_P(GaussianBlurFilterContentsTest,
     EXPECT_TRUE(contents_coverage.has_value());
     if (result_coverage.has_value() && contents_coverage.has_value()) {
       EXPECT_TRUE(RectNear(result_coverage.value(), contents_coverage.value()));
-      // Scaling a blurred entity doesn't seem to scale the blur radius linearly
-      // when comparing results with rrect_blur. That's why this is not
-      // Rect::MakeXYWH(98.f, 78.f, 204.0f, 204.f).
+      // The blur radius isn't proportional to sigma, see CalculateBlurRadius.
+      // That's why this is not Rect::MakeXYWH(98.f, 78.f, 204.0f, 204.f).
       EXPECT_TRUE(RectNear(contents_coverage.value(),
-                           Rect::MakeXYWH(94.f, 74.f, 212.0f, 212.f)));
+                           Rect::MakeXYWH(97.f, 77.f, 206.0f, 206.f)));
     }
   }
 }
@@ -485,6 +515,95 @@ TEST_P(GaussianBlurFilterContentsTest, TextureContentsWithEffectTransform) {
                            Rect::MakeXYWH(49.f, 39.f, 102.f, 102.f)));
     }
   }
+}
+
+// The texture of an image can have more or fewer pixels than the image covers
+// on the screen. That must not make its blur stronger or weaker.
+TEST_P(GaussianBlurFilterContentsTest, DoesNotDependOnTheSizeOfTheTexture) {
+  struct Result {
+    Rect coverage;
+    ISize texture_size;
+  };
+  auto blur = [&](ISize texture_size, const Rect& destination,
+                  Entity::TileMode tile_mode,
+                  const std::optional<Rect>& coverage_hint,
+                  Scalar sigma = 10) -> Result {
+    std::shared_ptr<TextureContents> image =
+        TextureContents::MakeRect(destination);
+    image->SetTexture(MakeTexture(texture_size));
+    image->SetSourceRect(Rect::MakeSize(texture_size));
+    GaussianBlurFilterContents contents(
+        /*sigma_x=*/sigma, /*sigma_y=*/sigma, tile_mode,
+        /*bounds=*/std::nullopt, FilterContents::BlurStyle::kNormal,
+        /*mask_geometry=*/nullptr);
+    contents.SetInputs({FilterInput::Make(image)});
+
+    std::optional<Entity> entity =
+        contents.GetEntity(GetContentContext(), Entity(), coverage_hint);
+
+    EXPECT_TRUE(entity.has_value());
+    if (!entity.has_value()) {
+      return {};
+    }
+    auto* result = static_cast<TextureContents*>(entity->GetContents().get());
+    return {.coverage = entity->GetCoverage().value_or(Rect()),
+            .texture_size = result->GetTexture()->GetSize()};
+  };
+
+  const Rect destination = Rect::MakeXYWH(50, 40, 200, 160);
+  const Rect screen = Rect::MakeLTRB(0, 0, 400, 300);
+  // This blur reads 16 pixels in every direction.
+  constexpr Scalar kPadding = 16;
+  for (ISize texture_size : {ISize(200, 160), ISize(20, 16), ISize(150, 120),
+                             ISize(300, 40), ISize(1000, 800)}) {
+    SCOPED_TRACE("texture: " + std::to_string(texture_size.width));
+    EXPECT_RECT_NEAR(
+        blur(texture_size, destination, Entity::TileMode::kDecal, screen)
+            .coverage,
+        destination.Expand(kPadding));
+  }
+
+  // Only what is visible gets drawn. This blur averages blocks of 8x8 pixels,
+  // and they have to stay in place. Otherwise, it would flicker while the image
+  // moves.
+  for (Scalar offset : {0, 1, 10}) {
+    const Rect image = Rect::MakeXYWH(-3000 - offset, -2000, 8000, 6000);
+    const Rect visible = blur(ISize(400, 300), image, Entity::TileMode::kClamp,
+                              screen, /*sigma=*/30)
+                             .coverage;
+    EXPECT_TRUE(visible.Contains(screen));
+    EXPECT_TRUE(screen.Expand(120).Contains(visible)) << visible;
+    const Point start = visible.GetOrigin() - image.GetOrigin();
+    EXPECT_EQ(std::fmod(start.x, 8.0f), 0.0f) << start;
+    EXPECT_EQ(std::fmod(start.y, 8.0f), 0.0f) << start;
+  }
+
+  // Without a hint, it isn't known which part of an image is visible. So a huge
+  // one isn't drawn in the resolution of the screen. Its blur gets the same
+  // strength anyway, but the padding is in pixels of the texture.
+  const Rect huge = Rect::MakeXYWH(0, 0, 8000, 6000);
+  Result result = blur(ISize(800, 600), huge, Entity::TileMode::kDecal,
+                       /*coverage_hint=*/std::nullopt);
+  EXPECT_RECT_NEAR(result.coverage, huge.Expand(20));
+  EXPECT_LE(result.texture_size.width, 810);
+
+  // An image can be flatter than a pixel, for example while it is flipped. Then
+  // one pixel of the texture is almost nothing on the screen.
+  for (Scalar height : {0.1f, 1e-4f}) {
+    result = blur(ISize(100, 80), Rect::MakeXYWH(50, 40, 200, height),
+                  Entity::TileMode::kDecal, screen);
+    EXPECT_LE(result.texture_size.height, 1000);
+  }
+
+  // With kRepeat, what is past the left edge comes from the right one. So all
+  // of the image is necessary, even if only a part of it is visible.
+  const Rect image = Rect::MakeXYWH(10, 0, 450, 300);
+  EXPECT_RECT_NEAR(
+      blur(ISize(90, 60), image, Entity::TileMode::kRepeat, screen).coverage,
+      image.Expand(kPadding));
+  result = blur(ISize(800, 600), huge, Entity::TileMode::kRepeat, screen);
+  EXPECT_TRUE(result.coverage.Contains(huge));
+  EXPECT_LE(result.texture_size.width, 810);
 }
 
 TEST(GaussianBlurFilterContentsTest, CalculateSigmaForBlurRadius) {

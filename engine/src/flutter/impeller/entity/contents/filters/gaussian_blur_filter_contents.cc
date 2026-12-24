@@ -9,6 +9,7 @@
 #include "flutter/fml/make_copyable.h"
 #include "impeller/entity/contents/clip_contents.h"
 #include "impeller/entity/contents/content_context.h"
+#include "impeller/entity/contents/texture_contents.h"
 #include "impeller/entity/entity.h"
 #include "impeller/entity/texture_downsample.frag.h"
 #include "impeller/entity/texture_downsample_bounded.frag.h"
@@ -85,7 +86,7 @@ struct BlurInfo {
   Vector2 blur_radius;
   /// The halo padding in source space.
   Vector2 padding;
-  /// Padding in unrotated local space.
+  /// Padding in the space of the entity, where the blur can be rotated.
   Vector2 local_padding;
 };
 
@@ -113,8 +114,14 @@ BlurInfo CalculateBlurInfo(const Entity& entity,
       Vector2(GaussianBlurFilterContents::CalculateBlurRadius(scaled_sigma.x),
               GaussianBlurFilterContents::CalculateBlurRadius(scaled_sigma.y));
   Vector2 padding(ceil(blur_radius.x), ceil(blur_radius.y));
+  // The scale is already a part of the padding, so only the rotation is
+  // missing.
+  Vector2 x_axis =
+      (entity.GetTransform().Basis() * Vector2(1.0, 0.0)).Normalize();
+  Vector2 y_axis =
+      (entity.GetTransform().Basis() * Vector2(0.0, 1.0)).Normalize();
   Vector2 local_padding =
-      (Matrix::MakeScale(source_space_scalar) * padding).Abs();
+      (x_axis * padding.x).Abs() + (y_axis * padding.y).Abs();
   return {
       .source_space_scalar = source_space_scalar,
       .source_space_offset = source_space_offset,
@@ -138,6 +145,100 @@ std::optional<Snapshot> GetSnapshot(const std::shared_ptr<FilterInput>& input,
   }
 
   return input_snapshot;
+}
+
+/// Calculates how many pixels the input of a blur gets if it's drawn in the
+/// resolution of the screen.
+Size CalculateSizeOnScreen(const Snapshot& input_snapshot,
+                           Vector2 scaled_sigma) {
+  // The down-sampling pass makes both axes smaller by the same factor. So an
+  // axis with less blur has to keep its pixels, for example while an image is
+  // flipped. Otherwise, the pass would mix them with what is next to the image.
+  Vector2 scale = ExtractScale(input_snapshot.transform.Basis());
+  if (scaled_sigma.x < scaled_sigma.y / 2) {
+    scale.x = std::max(scale.x, 1.0f);
+  }
+  if (scaled_sigma.y < scaled_sigma.x / 2) {
+    scale.y = std::max(scale.y, 1.0f);
+  }
+
+  const Size texture_size(input_snapshot.texture->GetSize());
+  return Size(texture_size.width * scale.x, texture_size.height * scale.y)
+      .Round()
+      .Max({1, 1});
+}
+
+/// Draws the input of a blur in the resolution of the screen, if its texture
+/// has more or fewer pixels than it covers there. For example, that is the case
+/// for an image that is drawn with a scale.
+///
+/// Returns std::nullopt if nothing of it is visible. Returns the input as it is
+/// if it could get huge, because it isn't known which part of it is necessary.
+std::optional<Snapshot> RasterizeAtScreenResolution(
+    const ContentContext& renderer,
+    const Snapshot& input_snapshot,
+    Vector2 scaled_sigma,
+    const std::optional<Rect>& source_expanded_coverage_hint,
+    Entity::TileMode tile_mode) {
+  if (!input_snapshot.transform.IsInvertible()) {
+    return std::nullopt;
+  }
+
+  const Size texture_size(input_snapshot.texture->GetSize());
+  const Size size = CalculateSizeOnScreen(input_snapshot, scaled_sigma);
+  if (size == texture_size || input_snapshot.transform.HasPerspective2D()) {
+    return input_snapshot;
+  }
+
+  const Matrix transform =
+      input_snapshot.transform *
+      Matrix::MakeScale(Vector2(texture_size) / Vector2(size));
+  Rect region = Rect::MakeSize(size);
+  std::optional<Rect> needed;
+  if (source_expanded_coverage_hint.has_value()) {
+    needed = source_expanded_coverage_hint->TransformBounds(transform.Invert());
+  }
+  // With kRepeat, what is past an edge comes from the other end of the input.
+  if (needed.has_value() && (tile_mode != Entity::TileMode::kRepeat ||
+                             region.Contains(needed.value()))) {
+    // The down-sampling pass averages blocks of up to 16x16 pixels. They have
+    // to stay in place, otherwise the blur would flicker while the input moves.
+    constexpr Scalar kLargestBlock = 16;
+    std::optional<Rect> visible =
+        Rect::RoundOut(needed->Scale(1 / kLargestBlock))
+            .Scale(kLargestBlock)
+            .Intersection(region);
+    if (!visible.has_value()) {
+      return std::nullopt;
+    }
+    region = visible.value();
+  } else if (region.Area() >
+             std::max(texture_size.Area(), needed.value_or(Rect()).Area())) {
+    return input_snapshot;
+  }
+
+  TextureContents texture_contents;
+  texture_contents.SetTexture(input_snapshot.texture);
+  texture_contents.SetSamplerDescriptor(input_snapshot.sampler_descriptor);
+  texture_contents.SetSourceRect(Rect::MakeSize(texture_size));
+  texture_contents.SetDestinationRect(Rect::MakeSize(size));
+  // The implementation of TextureContents would return the same texture. The
+  // limit also cuts off the transparent border that a snapshot usually has. It
+  // must not get into the blur.
+  std::optional<Snapshot> snapshot =
+      texture_contents.Contents::RenderToSnapshot(
+          renderer, Entity(),
+          {.coverage_limit = region,
+           .msaa_enabled = false,
+           .label = "Gaussian Blur Input"});
+  if (!snapshot.has_value()) {
+    return std::nullopt;
+  }
+
+  Snapshot result = input_snapshot;
+  result.texture = snapshot->texture;
+  result.transform = transform * snapshot->transform;
+  return result;
 }
 
 /// Returns `rect` relative to `reference`, where Rect::MakeXYWH(0,0,1,1) will
@@ -864,6 +965,24 @@ std::optional<Entity> GaussianBlurFilterContents::RenderFilter(
         input_snapshot->transform);
     return result;
   }
+
+  input_snapshot = RasterizeAtScreenResolution(
+      renderer, input_snapshot.value(), blur_info.scaled_sigma,
+      source_expanded_coverage_hint, tile_mode_);
+  if (!input_snapshot.has_value()) {
+    return std::nullopt;
+  }
+
+  // From here on, everything is in pixels of the texture. They can still have
+  // another size than the ones on the screen. If they are almost flat, there is
+  // nothing to see, but the blur would get huge.
+  constexpr Scalar kSmallestPixel = 1.0f / 64;
+  Vector2 texture_scale = ExtractScale(input_snapshot->transform.Basis())
+                              .Max({kSmallestPixel, kSmallestPixel});
+  blur_info.scaled_sigma = blur_info.scaled_sigma / texture_scale;
+  blur_info.blur_radius = blur_info.blur_radius / texture_scale;
+  blur_info.padding =
+      Vector2(ceil(blur_info.blur_radius.x), ceil(blur_info.blur_radius.y));
 
   // Note: The code below uses three different command buffers when it would be
   // possible to combine the operations into a single buffer. From testing and
