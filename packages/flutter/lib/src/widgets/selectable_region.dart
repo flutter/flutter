@@ -2182,6 +2182,9 @@ class StaticSelectionContainerDelegate extends MultiSelectableSelectionContainer
     required Offset globalSelectionEdgeLocation,
     required bool forEnd,
   }) {
+    if (selectables.isEmpty) {
+      return;
+    }
     // An ancestor can move the whole container between updates, for example
     // when scrolling. Keep the edges in the container's coordinate system.
     final Matrix4 transform = getTransformTo(null);
@@ -2791,6 +2794,19 @@ abstract class MultiSelectableSelectionContainerDelegate extends SelectionContai
   /// [currentSelectionEndIndex] changes. Otherwise, the handle may be painted
   /// in the wrong place.
   void _updateHandleLayersAndOwners() {
+    if (currentSelectionStartIndex == -1 || currentSelectionEndIndex == -1) {
+      // The last selectable may have unregistered after the container was detached.
+      if (_startHandleLayerOwner != null) {
+        _startHandleLayerOwner!.pushHandleLayers(null, null);
+        _startHandleLayerOwner = null;
+      }
+      if (_endHandleLayerOwner != null) {
+        _endHandleLayerOwner!.pushHandleLayers(null, null);
+        _endHandleLayerOwner = null;
+      }
+      return;
+    }
+
     LayerLink? effectiveStartHandle = _startHandleLayer;
     LayerLink? effectiveEndHandle = _endHandleLayer;
     if (effectiveStartHandle != null || effectiveEndHandle != null) {
@@ -2812,18 +2828,6 @@ abstract class MultiSelectableSelectionContainerDelegate extends SelectionContai
           !drawableArea.contains(value.endSelectionPoint!.localPosition);
       effectiveStartHandle = hideStartHandle ? null : _startHandleLayer;
       effectiveEndHandle = hideEndHandle ? null : _endHandleLayer;
-    }
-    if (currentSelectionStartIndex == -1 || currentSelectionEndIndex == -1) {
-      // No valid selection.
-      if (_startHandleLayerOwner != null) {
-        _startHandleLayerOwner!.pushHandleLayers(null, null);
-        _startHandleLayerOwner = null;
-      }
-      if (_endHandleLayerOwner != null) {
-        _endHandleLayerOwner!.pushHandleLayers(null, null);
-        _endHandleLayerOwner = null;
-      }
-      return;
     }
 
     if (selectables[currentSelectionStartIndex] != _startHandleLayerOwner) {

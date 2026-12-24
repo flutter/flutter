@@ -1040,6 +1040,53 @@ void main() {
     expect(second.selections, isEmpty);
   });
 
+  test('an empty static delegate ignores selection edge updates', () {
+    final delegate = StaticSelectionContainerDelegate();
+    addTearDown(delegate.dispose);
+
+    expect(
+      delegate.dispatchSelectionEvent(
+        const SelectionEdgeUpdateEvent.forStart(globalPosition: Offset.zero),
+      ),
+      SelectionResult.none,
+    );
+  });
+
+  testWidgets('replacing the delegate during selection allows the new delegate to select', (
+    WidgetTester tester,
+  ) async {
+    final first = StaticSelectionContainerDelegate();
+    final second = StaticSelectionContainerDelegate();
+    addTearDown(first.dispose);
+    addTearDown(second.dispose);
+
+    Future<void> pumpDelegate(StaticSelectionContainerDelegate delegate) async {
+      await tester.pumpWidget(
+        TestWidgetsApp(
+          home: _selectableRegion(
+            child: SelectionContainer(delegate: delegate, child: const Text('Selectable')),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    await pumpDelegate(first);
+    final SelectableRegionState region = tester.state<SelectableRegionState>(
+      find.byType(SelectableRegion),
+    );
+    region.selectAll();
+    await tester.pump();
+    expect(first.value.hasSelection, isTrue);
+
+    await pumpDelegate(second);
+    expect(first.value.hasContent, isFalse);
+    expect(second.value.hasContent, isTrue);
+    region.selectAll();
+    await tester.pump();
+    expect(second.value.hasSelection, isTrue);
+  });
+
   testWidgets('Can extend StaticSelectionContainerDelegate', (WidgetTester tester) async {
     SelectedContent? content;
 
