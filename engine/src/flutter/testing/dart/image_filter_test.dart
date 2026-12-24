@@ -430,7 +430,7 @@ void main() async {
         makeScale(0.5, 0.5, 100, 100),
         makeScale(2, 2, 100, 100),
       ]) {
-        final Paint content = Paint()..color = green;
+        final content = Paint()..color = green;
         const contentRect = Rect.fromLTRB(80, 80, 120, 120);
         final Uint8List composed = await render((Canvas canvas) {
           canvas
