@@ -921,6 +921,99 @@ void main() {
     expect(focusScope.child, isA<Router<Object>>());
   });
 
+  // Regression test for https://github.com/flutter/flutter/issues/199276.
+  testWidgets(
+    'WidgetsApp.router lets Tab move between the routes and widgets beside them',
+    (WidgetTester tester) async {
+      final pageA = FocusNode(debugLabel: 'page A');
+      addTearDown(pageA.dispose);
+      final pageB = FocusNode(debugLabel: 'page B');
+      addTearDown(pageB.dispose);
+      final strip = FocusNode(debugLabel: 'strip');
+      addTearDown(strip.dispose);
+
+      final delegate = SimpleNavigatorRouterDelegate(
+        builder: (BuildContext context, RouteInformation information) {
+          return Row(
+            children: <Widget>[
+              Focus(focusNode: pageA, child: const SizedBox(width: 10, height: 10)),
+              Focus(focusNode: pageB, child: const SizedBox(width: 10, height: 10)),
+            ],
+          );
+        },
+        onPopPage: (Route<Object?> route, Object? result, SimpleNavigatorRouterDelegate delegate) =>
+            true,
+      );
+      addTearDown(delegate.dispose);
+      delegate.routeInformation = RouteInformation(uri: Uri.parse('initial'));
+
+      Widget besideStrip(BuildContext context, Widget? child) {
+        return Column(
+          children: <Widget>[
+            Expanded(child: child!),
+            Focus(focusNode: strip, child: const SizedBox(width: 10, height: 10)),
+          ],
+        );
+      }
+
+      Future<List<FocusNode?>> pressTab(int times) async {
+        final focused = <FocusNode?>[];
+        for (var i = 0; i < times; i += 1) {
+          await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+          await tester.pump();
+          focused.add(primaryFocus);
+        }
+        return focused;
+      }
+
+      final routerConfig = RouterConfig<RouteInformation>(routerDelegate: delegate);
+      final apps = <String, Widget>{
+        'routerDelegate': WidgetsApp.router(
+          key: UniqueKey(),
+          routeInformationParser: SimpleRouteInformationParser(),
+          routerDelegate: delegate,
+          builder: besideStrip,
+          color: const Color(0xFF123456),
+        ),
+        'routerConfig': WidgetsApp.router(
+          key: UniqueKey(),
+          routerConfig: routerConfig,
+          builder: besideStrip,
+          color: const Color(0xFF123456),
+        ),
+      };
+      for (final MapEntry<String, Widget>(key: String name, value: Widget app) in apps.entries) {
+        await tester.pumpWidget(app);
+        await tester.pumpAndSettle();
+
+        expect(await pressTab(6), <FocusNode>[
+          pageA,
+          pageB,
+          strip,
+          pageA,
+          pageB,
+          strip,
+        ], reason: name);
+
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+        expect(await pressTab(3), <FocusNode>[pageB, pageA, strip], reason: name);
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+      }
+
+      // With nothing beside the routes, Tab wraps around inside the page.
+      await tester.pumpWidget(
+        WidgetsApp.router(
+          key: UniqueKey(),
+          routerConfig: routerConfig,
+          color: const Color(0xFF123456),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(await pressTab(4), <FocusNode>[pageA, pageB, pageA, pageB]);
+    },
+    skip: kIsWeb, // [intended] on the web, Tab leaves the FlutterView at the edge of a route.
+  );
+
   testWidgets('WidgetsApp.router produces expected semantics tree structure', (
     WidgetTester tester,
   ) async {
