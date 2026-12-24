@@ -1293,11 +1293,21 @@ wrapped Dart build in a mode of its own (`docs/wrapped_gn_builds.md`: the
 host's `gen_snapshot` alone, no library, no NDK) and the archive's zip; the
 six have configurations (`windows_android_profile` and its five siblings:
 the Android platform of the CPU and the mode) and installs. Tried first, as
-a presubmit builds them: `ci\android_release_arm64`, whose program is made
-the way the arm64 host build makes its own, and `ci\android_release`, the
-first x86 build of this port. Unlike the arm64 host builds' archives, these
-are used in a presubmit: Windows builders build Android applications with
-them (`Windows build_android_host_app_with_module_aar` fetches all six).
+a presubmit builds them (23 December): `ci\android_release_arm64`, whose
+program is made the way the arm64 host build makes its own, and
+`ci\android_release`, the first x86 build of this port. Both built the
+first time, in 487.5 and 133.8 seconds, each with its 1,018 compiles on the
+workers and none from the cache. Each archive has GN's two entries in GN's
+order with GN's modes and the licence byte for byte; the program is for
+GN's machine -- x64, and x86 for 32-bit arm -- with no export and GN's nine
+imported DLLs, and 512 bytes smaller than GN's (4,844,032 for 4,844,544 and
+4,130,816 for 4,131,328), in its read-only data alone, as `gen_snapshot.exe`
+is in the host builds' archives. On trial now: `ci\android_profile_x64` and
+`ci\android_profile`, the CPU and the mode those two did not have. Unlike
+the arm64 host builds' archives, these are used in a presubmit: Windows
+builders build Android applications with them
+(`Windows build_android_host_app_with_module_aar` fetches all six). A trial
+holds an archive against GN's and starts nothing of it.
 
 The x64 debug build's trial ran in six presubmits
 with one result: GN's entries and modes in every archive, 30 of the 36

@@ -41,14 +41,14 @@
             "test_timeout_secs": 3300
         },
         {
-            "name": "windows_bazel_trial_android_release_arm64",
+            "name": "windows_bazel_trial_android_profile_x64",
             "language": "python3",
             "script": "flutter/build/bazel/windows_trial.py",
             "parameters": [
                 "--builder-file",
                 "flutter/ci/builders/windows_android_aot_engine.json",
                 "--build",
-                "ci\\android_release_arm64",
+                "ci\\android_profile_x64",
                 "--budget",
                 "1500"
             ],
@@ -56,14 +56,14 @@
             "test_timeout_secs": 1800
         },
         {
-            "name": "windows_bazel_trial_android_release",
+            "name": "windows_bazel_trial_android_profile",
             "language": "python3",
             "script": "flutter/build/bazel/windows_trial.py",
             "parameters": [
                 "--builder-file",
                 "flutter/ci/builders/windows_android_aot_engine.json",
                 "--build",
-                "ci\\android_release",
+                "ci\\android_profile",
                 "--budget",
                 "1500"
             ],

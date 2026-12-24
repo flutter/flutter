@@ -149,8 +149,9 @@ host's own and the program is at the root too. For arm64 the default
 toolchain builds nothing and the program is the host toolchain's, under
 `clang_x64/`. That is GN's own record of the six builds, read on a Windows
 CI machine (`ci.md`); `dart_wrap/tests`' `android_from_windows_test` holds
-the build's parameters to it. The mode has been analysed for a Windows host
-and not built on one.
+the build's parameters to it. Two of the six builds have been built in the
+mode on a Windows CI machine, one for arm64 and the one for 32-bit arm
+(`ci.md`): each made GN's program, for GN's machine.
 
 Known limits. Some outputs carry the absolute path of the build directory,
 as a GN build's carry the checkout's. Inside a sandbox that directory has

@@ -381,12 +381,12 @@ class BuilderBuildTest(TrialTestCase):
           step['name']
       )
       self.assertEqual(step['max_attempts'], 1, step['name'])
-    # On trial now: two of the Android builders' six builds, each the
+    # On trial now: two more of the Android builders' six builds, each the
     # gen_snapshot.exe an Android application is compiled with on a Windows
-    # machine, as a presubmit builds them -- the release build for arm64,
-    # whose program is an x64 one, and the one for 32-bit arm, whose
-    # program GN builds for x86.
-    self.assertEqual(tried, [('ci/android_release_arm64', False), ('ci/android_release', False)])
+    # machine, as a presubmit builds them -- the profile builds for x64 and
+    # for 32-bit arm: the CPU and the mode that the first two on trial, the
+    # release builds for arm64 and for 32-bit arm, did not have.
+    self.assertEqual(tried, [('ci/android_profile_x64', False), ('ci/android_profile', False)])
 
   def test_tools_gn_finds_each_steps_build_by_the_trials_flags(self):
     # tools/gn --bazel looks a build up in the converter's table by the
