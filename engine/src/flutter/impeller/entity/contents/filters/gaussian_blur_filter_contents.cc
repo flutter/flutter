@@ -289,14 +289,15 @@ DownsamplePassArgs CalculateDownsamplePassArgs(
     const std::optional<Quad>& source_bounds,
     const std::shared_ptr<FilterInput>& input,
     const Entity& snapshot_entity) {
-  Scalar desired_scalar =
-      std::min(GaussianBlurFilterContents::CalculateScale(scaled_sigma.x),
-               GaussianBlurFilterContents::CalculateScale(scaled_sigma.y));
-
-  // TODO(jonahwilliams): If desired_scalar is 1.0 and we fully acquired the
+  // Each axis is scaled down on its own. If there is no blur along one of them,
+  // all of its pixels are needed.
+  //
+  // TODO(jonahwilliams): If downsample_scalar is 1.0 and we fully acquired the
   // gutter from the expanded_coverage_hint, we can skip the downsample pass.
   // pass.
-  Vector2 downsample_scalar(desired_scalar, desired_scalar);
+  Vector2 downsample_scalar(
+      GaussianBlurFilterContents::CalculateScale(scaled_sigma.x),
+      GaussianBlurFilterContents::CalculateScale(scaled_sigma.y));
   // TODO(gaaclarke): The padding could be removed if we know it's not needed or
   //   resized to account for the expanded_clip_coverage. There doesn't appear
   //   to be the math to make those calculations though. The following
@@ -319,16 +320,17 @@ DownsamplePassArgs CalculateDownsamplePassArgs(
     //
     // The region we cut out will be aligned with the down-sample divisor to
     // avoid pixel alignment problems that create shimmering.
-    int32_t divisor = std::round(1.0f / desired_scalar);
+    int32_t divisor_x = std::round(1.0f / downsample_scalar.x);
+    int32_t divisor_y = std::round(1.0f / downsample_scalar.y);
     Rect aligned_coverage_hint = Rect::MakeLTRB(
-        FloorToDivisible(source_expanded_coverage_hint->GetLeft(), divisor),
-        FloorToDivisible(source_expanded_coverage_hint->GetTop(), divisor),
+        FloorToDivisible(source_expanded_coverage_hint->GetLeft(), divisor_x),
+        FloorToDivisible(source_expanded_coverage_hint->GetTop(), divisor_y),
         source_expanded_coverage_hint->GetRight(),
         source_expanded_coverage_hint->GetBottom());
     aligned_coverage_hint = Rect::MakeXYWH(
         aligned_coverage_hint.GetX(), aligned_coverage_hint.GetY(),
-        CeilToDivisible(aligned_coverage_hint.GetWidth(), divisor),
-        CeilToDivisible(aligned_coverage_hint.GetHeight(), divisor));
+        CeilToDivisible(aligned_coverage_hint.GetWidth(), divisor_x),
+        CeilToDivisible(aligned_coverage_hint.GetHeight(), divisor_y));
     ISize source_size = ISize(aligned_coverage_hint.GetSize().width,
                               aligned_coverage_hint.GetSize().height);
     Vector2 downsampled_size = source_size * downsample_scalar;
@@ -412,12 +414,14 @@ absl::StatusOr<RenderTarget> MakeDownsampleSubpass(
   using VS = TextureFillVertexShader;
 
   // If the texture already had mip levels generated, then we can use the
-  // original downsample shader.
+  // original downsample shader. Their two axes are scaled down by the same
+  // factor, so they don't fit if the blur is stronger along one of them.
   //
   // Bounded blur must not use existing mip levels, since bounded blurs need to
   // treat out-of-bounds pixels as transparent.
   bool may_reuse_mipmap =
       !pass_args.uv_bounds.has_value() &&
+      pass_args.effective_scalar.x == pass_args.effective_scalar.y &&
       (pass_args.effective_scalar.x >= 0.5f ||
        (!input_texture->NeedsMipmapGeneration() &&
         input_texture->GetTextureDescriptor().mip_count > 1));
@@ -466,16 +470,11 @@ absl::StatusOr<RenderTarget> MakeDownsampleSubpass(
                                 /*msaa_enabled=*/false,
                                 /*depth_stencil_enabled=*/false);
   } else {
-    // This assumes we don't scale below 1/16.
-    Scalar edge = 1.0;
-    Scalar ratio = 0.25;
-    if (pass_args.effective_scalar.x <= 0.0625f) {
-      edge = 7.0;
-      ratio = 1.0f / 64.0f;
-    } else if (pass_args.effective_scalar.x <= 0.125f) {
-      edge = 3.0;
-      ratio = 1.0f / 16.0f;
-    }
+    // A read in between two pixels gives the average of both, so an axis that
+    // is scaled down to 1/8 needs 4 reads.
+    auto count_reads = [](Scalar scalar) { return std::ceil(0.5f / scalar); };
+    Vector2 reads(count_reads(pass_args.effective_scalar.x),
+                  count_reads(pass_args.effective_scalar.y));
     ContentContext::SubpassCallback subpass_callback =
         [&](const ContentContext& renderer, RenderPass& pass) {
           HostBuffer& data_host_buffer = renderer.GetTransientsDataBuffer();
@@ -514,8 +513,8 @@ absl::StatusOr<RenderTarget> MakeDownsampleSubpass(
           frame_info.mvp = Matrix::MakeOrthographic(ISize(1, 1));
 
           TextureDownsampleFragmentShader::FragInfo frag_info;
-          frag_info.edge = edge;
-          frag_info.ratio = ratio;
+          frag_info.edge = reads - Vector2(1, 1);
+          frag_info.ratio = 1.0f / (reads.x * reads.y);
           frag_info.pixel_size = Vector2(1.0f / Size(input_texture->GetSize()));
 
           const Quad& uvs = pass_args.uvs;
@@ -531,6 +530,7 @@ absl::StatusOr<RenderTarget> MakeDownsampleSubpass(
           SetTileMode(&linear_sampler_descriptor, renderer, tile_mode);
           linear_sampler_descriptor.mag_filter = MinMagFilter::kLinear;
           linear_sampler_descriptor.min_filter = MinMagFilter::kLinear;
+          linear_sampler_descriptor.mip_filter = MipFilter::kBase;
           TextureFillVertexShader::BindFrameInfo(
               pass, data_host_buffer.EmplaceUniform(frame_info));
           TextureDownsampleFragmentShader::BindFragInfo(
