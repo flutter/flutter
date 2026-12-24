@@ -757,10 +757,6 @@ class _HeroFlight {
       if (manifest.fromHero != newManifest.toHero) {
         manifest.fromHero.endFlight();
         newManifest.toHero.startFlight();
-        heroRectTween = manifest.createHeroRectTween(
-          begin: heroRectTween.begin,
-          end: newManifest.toHeroLocation,
-        );
       }
     } else if (manifest.type == HeroFlightDirection.pop &&
         newManifest.type == HeroFlightDirection.push) {
