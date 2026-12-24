@@ -41,9 +41,8 @@ void addFilter(SceneBuilder builder, Rect clip, ImageFilter filter, {int? backdr
   builder.pop();
 }
 
-/// The bounds of everything red in the scene that [build] builds, or null if
-/// nothing is red.
-Future<Rect?> redBounds(void Function(SceneBuilder builder) build) async {
+/// The pixels of the scene that [build] builds.
+Future<ByteData> render(void Function(SceneBuilder builder) build) async {
   final builder = SceneBuilder();
   build(builder);
   final Scene scene = builder.build();
@@ -51,6 +50,13 @@ Future<Rect?> redBounds(void Function(SceneBuilder builder) build) async {
   scene.dispose();
   final ByteData data = (await image.toByteData())!;
   image.dispose();
+  return data;
+}
+
+/// The bounds of everything red in the scene that [build] builds, or null if
+/// nothing is red.
+Future<Rect?> redBounds(void Function(SceneBuilder builder) build) async {
+  final ByteData data = await render(build);
 
   Rect? bounds;
   for (var y = 0; y < size; y++) {
@@ -159,5 +165,28 @@ void main() {
       builder.pop();
     });
     expect(bounds, const Rect.fromLTRB(50, 50, 70, 70));
+  });
+
+  // Regression test for https://github.com/flutter/flutter/issues/199265.
+  test('grouped blurs in differently scaled layers each keep their strength', () async {
+    Future<ByteData> blurs({required int? backdropId}) => render((SceneBuilder builder) {
+      builder.addPicture(Offset.zero, content(const Rect.fromLTRB(0, 45, 100, 55)));
+      final blur = ImageFilter.blur(sigmaX: 2, sigmaY: 2);
+      addFilter(builder, const Rect.fromLTRB(0, 0, 40, 100), blur, backdropId: backdropId);
+      builder.pushTransform(
+        Float64List.fromList(<double>[
+          ...<double>[3, 0, 0, 0],
+          ...<double>[0, 3, 0, 0],
+          ...<double>[0, 0, 1, 0],
+          ...<double>[0, 0, 0, 1],
+        ]),
+      );
+      addFilter(builder, const Rect.fromLTRB(20, 0, 34, 34), blur, backdropId: backdropId);
+      builder.pop();
+    });
+
+    final ByteData grouped = await blurs(backdropId: 1);
+    final ByteData separate = await blurs(backdropId: null);
+    expect(grouped.buffer.asUint8List(), separate.buffer.asUint8List());
   });
 }

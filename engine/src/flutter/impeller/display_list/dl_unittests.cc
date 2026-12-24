@@ -1766,13 +1766,14 @@ TEST_P(DisplayListTest, FirstPassDispatcherBackdropCoverageUnion) {
 // the canvas, when that space is somewhere else for each of them.
 TEST_P(DisplayListTest, FirstPassDispatcherBackdropFiltersDependOnLocalSpace) {
   auto all_filters_equal =
-      [&](const std::shared_ptr<flutter::DlImageFilter>& filter, bool move) {
+      [&](const std::shared_ptr<flutter::DlImageFilter>& filter,
+          const flutter::DlMatrix& transform_of_second_filter) {
         flutter::DisplayListBuilder builder;
         flutter::DlPaint save_paint;
         for (int i = 0; i < 2; i++) {
           builder.Save();
-          if (move) {
-            builder.Translate(100 * i, 0);
+          if (i == 1) {
+            builder.Transform(transform_of_second_filter);
           }
           builder.ClipRect(DlRect::MakeLTRB(0, 0, 50, 50));
           builder.SaveLayer(std::nullopt, &save_paint, filter.get(),
@@ -1787,20 +1788,28 @@ TEST_P(DisplayListTest, FirstPassDispatcherBackdropFiltersDependOnLocalSpace) {
         return backdrop_data.at(1).all_filters_equal;
       };
 
+  const auto same = flutter::DlMatrix();
+  const auto moved = flutter::DlMatrix::MakeTranslation({100, 0});
+  const auto scaled = flutter::DlMatrix::MakeScale({3, 3, 1});
+
+  // The sigma of a blur is in the local space as well.
   auto blur =
       flutter::DlImageFilter::MakeBlur(10, 10, flutter::DlTileMode::kClamp);
-  EXPECT_TRUE(all_filters_equal(blur, /*move=*/false));
-  EXPECT_TRUE(all_filters_equal(blur, /*move=*/true));
+  EXPECT_TRUE(all_filters_equal(blur, same));
+  EXPECT_TRUE(all_filters_equal(blur, moved));
+  EXPECT_FALSE(all_filters_equal(blur, scaled));
 
   auto matrix = flutter::DlImageFilter::MakeMatrix(
       flutter::DlMatrix::MakeScale({2, 2, 1}),
       flutter::DlImageSampling::kLinear);
-  EXPECT_TRUE(all_filters_equal(matrix, /*move=*/false));
-  EXPECT_FALSE(all_filters_equal(matrix, /*move=*/true));
+  EXPECT_TRUE(all_filters_equal(matrix, same));
+  EXPECT_FALSE(all_filters_equal(matrix, moved));
+  EXPECT_FALSE(all_filters_equal(matrix, scaled));
 
   auto composed = flutter::DlImageFilter::MakeCompose(blur, matrix);
-  EXPECT_TRUE(all_filters_equal(composed, /*move=*/false));
-  EXPECT_FALSE(all_filters_equal(composed, /*move=*/true));
+  EXPECT_TRUE(all_filters_equal(composed, same));
+  EXPECT_FALSE(all_filters_equal(composed, moved));
+  EXPECT_FALSE(all_filters_equal(composed, scaled));
 }
 
 TEST_P(DisplayListTest, FirstPassDispatcherBackdropCoverageUnionClippedOut) {

@@ -1003,7 +1003,8 @@ void FirstPassDispatcher::save() {
 namespace {
 /// Whether the result of a backdrop filter depends on where the local space of
 /// the canvas is, because a part of the filter is defined in it. The result of
-/// other filters stays the same when the canvas is translated.
+/// other filters stays the same when the canvas is translated, but not when it
+/// is scaled, because their radius is in that space too.
 bool DependsOnLocalSpace(const flutter::DlImageFilter& filter) {
   switch (filter.type()) {
     case flutter::DlImageFilterType::kMatrix:
@@ -1044,9 +1045,12 @@ void RecordBackdropData(
     BackdropData& data = existing->second;
     data.backdrop_count++;
     if (data.all_filters_equal) {
-      data.all_filters_equal = *data.last_backdrop == *shared_backdrop &&
-                               (data.last_transform == transform ||
-                                !DependsOnLocalSpace(*shared_backdrop));
+      const bool is_same_space =
+          DependsOnLocalSpace(*shared_backdrop)
+              ? data.last_transform == transform
+              : data.last_transform.Basis() == transform.Basis();
+      data.all_filters_equal =
+          is_same_space && *data.last_backdrop == *shared_backdrop;
       data.last_backdrop = shared_backdrop;
       data.last_transform = transform;
     }
