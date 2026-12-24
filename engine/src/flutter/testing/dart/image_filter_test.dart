@@ -376,6 +376,52 @@ void main() async {
       image.dispose();
     });
 
+    // The blur gets squeezed together with the image, also if the image is larger
+    // than the screen.
+    test('is weaker along an axis that is squeezed', () async {
+      final Image image = drawSquares(80);
+      for (final scale in <double>[0.8, 0.6, 0.4]) {
+        for (final squeezesX in <bool>[false, true]) {
+          final double scaleX = squeezesX ? scale : 1;
+          final double scaleY = squeezesX ? 1 : scale;
+          void drawImage(Canvas canvas, Paint paint) {
+            canvas
+              ..translate(100, 100)
+              ..scale(scaleX, scaleY)
+              ..translate(-400, -400)
+              ..drawImage(image, Offset.zero, paint);
+          }
+
+          final Uint8List actual = await render((Canvas canvas) {
+            drawImage(canvas, Paint()..imageFilter = makeBlur(4, 4, TileMode.clamp));
+          });
+          // A layer only has the pixels of the screen, so it gets the blur that
+          // is visible.
+          final Uint8List expected = await render((Canvas canvas) {
+            canvas
+              ..saveLayer(
+                null,
+                Paint()..imageFilter = makeBlur(4 * scaleX, 4 * scaleY, TileMode.clamp),
+              )
+              ..save();
+            drawImage(canvas, Paint());
+            canvas
+              ..restore()
+              ..restore();
+          });
+          // The layer ends at the edges of the screen, so they look different.
+          var maxDifference = 0;
+          for (var y = 30; y < 170; y++) {
+            for (int i = (y * 200 + 30) * 4; i < (y * 200 + 170) * 4; i++) {
+              maxDifference = math.max(maxDifference, (actual[i] - expected[i]).abs());
+            }
+          }
+          expect(maxDifference, lessThan(8), reason: 'scale: $scale, squeezes x: $squeezesX');
+        }
+      }
+      image.dispose();
+    });
+
     test('does not depend on the filter under it', () async {
       final ImageFilter blur = makeBlur(6, 6, TileMode.decal);
       for (final inner in <ImageFilter>[

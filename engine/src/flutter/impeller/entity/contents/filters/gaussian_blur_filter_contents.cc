@@ -984,6 +984,15 @@ std::optional<Entity> GaussianBlurFilterContents::RenderFilter(
   blur_info.padding =
       Vector2(ceil(blur_info.blur_radius.x), ceil(blur_info.blur_radius.y));
 
+  // The part of the input that is needed is in pixels of the screen. It can't
+  // be cut out of a texture with other pixels, so all of it gets blurred then.
+  const Size texture_size(input_snapshot->texture->GetSize());
+  const Size size_on_screen(texture_size.width * texture_scale.x,
+                            texture_size.height * texture_scale.y);
+  if (size_on_screen.Round() != texture_size) {
+    source_expanded_coverage_hint.reset();
+  }
+
   // Note: The code below uses three different command buffers when it would be
   // possible to combine the operations into a single buffer. From testing and
   // user bug reports (see https://github.com/flutter/flutter/issues/154046 ),
