@@ -530,6 +530,31 @@ class _PagePosition extends ScrollPositionWithSingleContext implements PageMetri
     }
   }
 
+  // Whether the viewport or the physics corrected the pixels during this
+  // layout, which is not a change of the page extent.
+  bool _receivedCorrection = false;
+
+  @override
+  void correctBy(double correction) {
+    super.correctBy(correction);
+    _receivedCorrection = true;
+  }
+
+  @override
+  bool correctForNewDimensions(ScrollMetrics oldPosition, ScrollMetrics newPosition) {
+    final bool result = super.correctForNewDimensions(oldPosition, newPosition);
+    if (!result) {
+      _receivedCorrection = true;
+    }
+    return result;
+  }
+
+  @override
+  void applyNewDimensions() {
+    super.applyNewDimensions();
+    _receivedCorrection = false;
+  }
+
   @override
   bool applyViewportDimension(double viewportDimension) {
     final double? oldViewportDimensions = hasViewportDimension ? this.viewportDimension : null;
@@ -660,7 +685,8 @@ class _PageBallisticScrollActivity extends BallisticScrollActivity {
           (position.maxScrollExtent - position._initialPageOffset) / position._pageExtent;
       // Only the page extent changed, so applyMoveTo already keeps the
       // simulation aligned with the pages.
-      if (identical(position.physics, _physics) &&
+      if (!position._receivedCorrection &&
+          identical(position.physics, _physics) &&
           _isSamePage(_minPage, minPage) &&
           _isSamePage(_maxPage, maxPage)) {
         return;

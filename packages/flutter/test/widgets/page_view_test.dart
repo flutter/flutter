@@ -1218,10 +1218,13 @@ void main() {
       await tester.pump(const Duration(milliseconds: 1));
     }
     expect(position.activity!.velocity, inExclusiveRange(tolerance, tolerance * 1.6));
+    final ScrollActivity? activity = position.activity;
 
     await tester.pumpWidget(build(500.0, const BouncingScrollPhysics()));
     expect(controller.position.outOfRange, isFalse);
     expect(controller.position.isScrollingNotifier.value, isTrue);
+    // The new physics created a new simulation.
+    expect(controller.position.activity, isNot(same(activity)));
     expect(scrollEndCount, 0);
 
     await tester.pumpAndSettle();
@@ -1474,9 +1477,10 @@ void main() {
 
       // Wait until the bounce turns around and moves back to the first page.
       final ScrollPosition position = controller.position;
-      while (position.activity!.velocity <= 0.0) {
+      for (var i = 0; i < 2000 && position.activity!.velocity <= 0.0; i++) {
         await tester.pump(const Duration(milliseconds: 1));
       }
+      expect(position.activity!.velocity, greaterThan(0.0));
       expect(position.pixels, lessThan(position.minScrollExtent));
 
       await tester.pumpWidget(build(600.0));
@@ -1571,6 +1575,147 @@ void main() {
     }
     await tester.pumpAndSettle();
     expect(controller.page, 51.0);
+  });
+
+  testWidgets('Resizing a PageView with a viewportFraction above 1 keeps the page', (
+    WidgetTester tester,
+  ) async {
+    final controller = PageController(viewportFraction: 1.25, initialPage: 3);
+    addTearDown(controller.dispose);
+    Widget build(double width) {
+      return Directionality(
+        textDirection: TextDirection.ltr,
+        child: Align(
+          alignment: Alignment.topLeft,
+          child: SizedBox(
+            width: width,
+            height: 400.0,
+            child: PageView.builder(
+              controller: controller,
+              itemCount: 12,
+              itemBuilder: (BuildContext context, int index) => Text('Page $index'),
+            ),
+          ),
+        ),
+      );
+    }
+
+    await tester.pumpWidget(build(800.0));
+    expect(controller.page, 3.0);
+
+    // The old pixels are read with the initial page offset of the old size.
+    await tester.pumpWidget(build(400.0));
+    expect(controller.page, 3.0);
+  });
+
+  testWidgets('Updating viewportFraction during a fling converts its velocity', (
+    WidgetTester tester,
+  ) async {
+    Widget build(PageController controller) {
+      return Directionality(
+        textDirection: TextDirection.ltr,
+        child: PageView.builder(
+          controller: controller,
+          itemBuilder: (BuildContext context, int index) => Text('Page $index'),
+        ),
+      );
+    }
+
+    final oldController = PageController(viewportFraction: 0.5, initialPage: 10);
+    addTearDown(oldController.dispose);
+    await tester.pumpWidget(build(oldController));
+    await tester.fling(find.byType(PageView), const Offset(-100.0, 0.0), 1000.0);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+    final ScrollPosition position = oldController.position;
+    final double velocity = position.activity!.velocity;
+    expect(velocity, greaterThan(0.0));
+
+    final newController = PageController(viewportFraction: 0.8, initialPage: 10);
+    addTearDown(newController.dispose);
+    await tester.pumpWidget(build(newController));
+
+    // The pages are 1.6 times as wide, so the same fling covers 1.6 times as
+    // many pixels per second.
+    expect(position.activity!.velocity, moreOrLessEquals(velocity * 0.8 / 0.5));
+  });
+
+  testWidgets('Updating viewportFraction during animateToPage converts its velocity', (
+    WidgetTester tester,
+  ) async {
+    Widget build(PageController controller) {
+      return Directionality(
+        textDirection: TextDirection.ltr,
+        child: PageView.builder(
+          controller: controller,
+          itemCount: 20,
+          itemBuilder: (BuildContext context, int index) => Text('Page $index'),
+        ),
+      );
+    }
+
+    final oldController = PageController(viewportFraction: 0.5);
+    addTearDown(oldController.dispose);
+    await tester.pumpWidget(build(oldController));
+    unawaited(
+      oldController.animateToPage(
+        5,
+        duration: const Duration(milliseconds: 300),
+        curve: Curves.linear,
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    final ScrollPosition position = oldController.position;
+    final double velocity = position.activity!.velocity;
+    expect(velocity, greaterThan(0.0));
+
+    final newController = PageController(viewportFraction: 0.8);
+    addTearDown(newController.dispose);
+    await tester.pumpWidget(build(newController));
+    expect(position.activity!.velocity, moreOrLessEquals(velocity * 0.8 / 0.5));
+
+    await tester.pumpAndSettle();
+    expect(newController.page, 5.0);
+  });
+
+  testWidgets('A fling continues from a position that the physics corrected during a resize', (
+    WidgetTester tester,
+  ) async {
+    final controller = PageController(initialPage: 3);
+    addTearDown(controller.dispose);
+    Widget build(double width) {
+      return Directionality(
+        textDirection: TextDirection.ltr,
+        child: Align(
+          alignment: Alignment.topLeft,
+          child: SizedBox(
+            width: width,
+            height: 600.0,
+            child: PageView.builder(
+              controller: controller,
+              physics: const _SnapOnResizeScrollPhysics(),
+              pageSnapping: false,
+              itemCount: 20,
+              itemBuilder: (BuildContext context, int index) => Text('Page $index'),
+            ),
+          ),
+        ),
+      );
+    }
+
+    await tester.pumpWidget(build(800.0));
+    await tester.fling(find.byType(PageView), const Offset(-100.0, 0.0), 1500.0);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 48));
+
+    await tester.pumpWidget(build(600.0));
+    final double corrected = controller.offset;
+    expect(corrected % _SnapOnResizeScrollPhysics.grid, 0.0);
+
+    // The fling does not write the uncorrected pixels back.
+    await tester.pump(const Duration(milliseconds: 16));
+    expect(controller.offset, greaterThan(corrected));
   });
 
   testWidgets('PageView large viewportFraction can scroll to the last page and snap', (
@@ -2823,5 +2968,36 @@ class _EarlyStopScrollPhysics extends ClampingScrollPhysics {
       return null;
     }
     return super.createBallisticSimulation(position, velocity);
+  }
+}
+
+// Scroll physics that move the position onto a grid when the viewport is
+// resized.
+class _SnapOnResizeScrollPhysics extends ScrollPhysics {
+  const _SnapOnResizeScrollPhysics({super.parent});
+
+  static const double grid = 250.0;
+
+  @override
+  _SnapOnResizeScrollPhysics applyTo(ScrollPhysics? ancestor) {
+    return _SnapOnResizeScrollPhysics(parent: buildParent(ancestor));
+  }
+
+  @override
+  double adjustPositionForNewDimensions({
+    required ScrollMetrics oldPosition,
+    required ScrollMetrics newPosition,
+    required bool isScrolling,
+    required double velocity,
+  }) {
+    if (oldPosition.viewportDimension != newPosition.viewportDimension) {
+      return (newPosition.pixels / grid).ceilToDouble() * grid;
+    }
+    return super.adjustPositionForNewDimensions(
+      oldPosition: oldPosition,
+      newPosition: newPosition,
+      isScrolling: isScrolling,
+      velocity: velocity,
+    );
   }
 }
