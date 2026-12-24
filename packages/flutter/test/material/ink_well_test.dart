@@ -1348,6 +1348,7 @@ void main() {
                   const SizedBox(height: 500.0),
                   const SizedBox(height: 500.0),
                   const SizedBox(height: 500.0),
+                  const SizedBox(height: 500.0),
                 ],
               ),
             ),
@@ -1365,9 +1366,9 @@ void main() {
         tester.renderObject<RenderProxyBox>(find.byType(PhysicalModel)).child,
         paints..circle(),
       );
-      await tester.drag(find.byType(ListView), const Offset(0.0, -1000.0));
+      await tester.drag(find.byType(ListView), const Offset(0.0, -1200.0));
       await tester.pump(const Duration(milliseconds: 10));
-      await tester.drag(find.byType(ListView), const Offset(0.0, 1000.0));
+      await tester.drag(find.byType(ListView), const Offset(0.0, 1200.0));
       await tester.pump(const Duration(milliseconds: 10));
       expect(
         tester.renderObject<RenderProxyBox>(find.byType(PhysicalModel)).child,

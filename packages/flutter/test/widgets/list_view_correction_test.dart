@@ -90,10 +90,10 @@ void main() {
       ),
     );
 
-    controller.jumpTo(1000.0);
+    controller.jumpTo(1100.0);
     await tester.pump();
 
-    expect(tester.getTopLeft(find.text('4')).dy, equals(200.0));
+    expect(tester.getTopLeft(find.text('4')).dy, equals(100.0));
 
     await tester.pumpWidget(
       Directionality(
@@ -112,14 +112,15 @@ void main() {
       ),
     );
 
-    expect(controller.offset, equals(1000.0));
-    expect(tester.getTopLeft(find.text('4')).dy, equals(200.0));
+    expect(controller.offset, equals(1100.0));
+    expect(tester.getTopLeft(find.text('4')).dy, equals(100.0));
 
-    controller.jumpTo(550.0);
+    controller.jumpTo(750.0);
     await tester.pump();
 
-    expect(controller.offset, equals(480.0));
-    expect(tester.getTopLeft(find.text('2')).dy, equals(-280.0));
+    expect(controller.offset, equals(600.0));
+    expect(tester.getTopLeft(find.text('2', skipOffstage: false)).dy, equals(-400.0));
+    expect(tester.getTopLeft(find.text('3')).dy, equals(0.0));
 
     controller.jumpTo(50.0);
     await tester.pump();

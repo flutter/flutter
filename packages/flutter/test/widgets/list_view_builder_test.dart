@@ -38,10 +38,10 @@ void main() {
       callbackTracker,
       equals(<int>[
         0, 1, 2, 3, 4, 5, // visible in viewport
-        6, 7, 8, 9, 10, // in caching area
+        6, 7, 8, 9, 10, 11, // in caching area
       ]),
     );
-    check(visible: <int>[0, 1, 2, 3, 4, 5], hidden: <int>[6, 7, 8, 9, 10]);
+    check(visible: <int>[0, 1, 2, 3, 4, 5], hidden: <int>[6, 7, 8, 9, 10, 11]);
 
     callbackTracker.clear();
     testWidget.flip();
@@ -57,10 +57,10 @@ void main() {
       callbackTracker,
       equals(<int>[
         0, 1, 2, 3, 4, 5,
-        6, 7, 8, 9, 10, // in caching area
+        6, 7, 8, 9, 10, 11, // in caching area
       ]),
     );
-    check(visible: <int>[0, 1, 2, 3, 4, 5], hidden: <int>[6, 7, 8, 9, 10]);
+    check(visible: <int>[0, 1, 2, 3, 4, 5], hidden: <int>[6, 7, 8, 9, 10, 11]);
   });
 
   testWidgets('ListView.builder vertical', (WidgetTester tester) async {
@@ -109,10 +109,10 @@ void main() {
       equals(<int>[
         0, // in caching area
         1, 2, 3, 4,
-        5, 6, // in caching area
+        5, 6, 7, // in caching area
       ]),
     );
-    check(visible: <int>[1, 2, 3, 4], hidden: <int>[0, 5, 6]);
+    check(visible: <int>[1, 2, 3, 4], hidden: <int>[0, 5, 6, 7]);
     callbackTracker.clear();
 
     jumpTo(400.0);
@@ -141,10 +141,10 @@ void main() {
       equals(<int>[
         0, 1, // in caching area
         2, 3, 4, 5,
-        6, 7, // in caching area
+        6, 7, 8, // in caching area
       ]),
     );
-    check(visible: <int>[2, 3, 4, 5], hidden: <int>[0, 1, 6, 7]);
+    check(visible: <int>[2, 3, 4, 5], hidden: <int>[0, 1, 6, 7, 8]);
     callbackTracker.clear();
   });
 
@@ -195,10 +195,10 @@ void main() {
       equals(<int>[
         0, // in caching area
         1, 2, 3, 4, 5,
-        6, 7, 8, // in caching area
+        6, 7, 8, 9, // in caching area
       ]),
     );
-    check(visible: <int>[1, 2, 3, 4, 5], hidden: <int>[0, 6, 7, 8]);
+    check(visible: <int>[1, 2, 3, 4, 5], hidden: <int>[0, 6, 7, 8, 9]);
     callbackTracker.clear();
 
     jumpTo(400.0);
@@ -227,10 +227,10 @@ void main() {
       equals(<int>[
         0, 1, // in caching area
         2, 3, 4, 5, 6,
-        7, 8, 9, // in caching area
+        7, 8, 9, 10, // in caching area
       ]),
     );
-    check(visible: <int>[2, 3, 4, 5, 6], hidden: <int>[0, 1, 7, 8, 9]);
+    check(visible: <int>[2, 3, 4, 5, 6], hidden: <int>[0, 1, 7, 8, 9, 10]);
     callbackTracker.clear();
   });
 
