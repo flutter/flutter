@@ -100,26 +100,26 @@ void main() {
     });
 
     testWidgets('can fake verticalBarEdge', (WidgetTester tester) async {
-      verifyPropertyFaked<ViewVerticalBarEdge?>(
+      verifyPropertyFaked<VerticalBarEdge?>(
         tester: tester,
         realValue: trueImplicitView().verticalBarEdge,
-        fakeValue: ViewVerticalBarEdge.right,
+        fakeValue: VerticalBarEdge.right,
         propertyRetriever: () => boundImplicitView().verticalBarEdge,
-        propertyFaker: (_, ViewVerticalBarEdge? fakeValue) {
+        propertyFaker: (_, VerticalBarEdge? fakeValue) {
           tester.view.verticalBarEdge = fakeValue;
         },
       );
     });
 
     testWidgets('can reset verticalBarEdge', (WidgetTester tester) async {
-      verifyPropertyReset<ViewVerticalBarEdge?>(
+      verifyPropertyReset<VerticalBarEdge?>(
         tester: tester,
-        fakeValue: ViewVerticalBarEdge.right,
+        fakeValue: VerticalBarEdge.right,
         propertyRetriever: () => boundImplicitView().verticalBarEdge,
         propertyResetter: () {
           tester.view.resetVerticalBarEdge();
         },
-        propertyFaker: (ViewVerticalBarEdge? fakeValue) {
+        propertyFaker: (VerticalBarEdge? fakeValue) {
           tester.view.verticalBarEdge = fakeValue;
         },
       );
@@ -339,8 +339,8 @@ void main() {
         physicalDoubleTapSlop: 5,
       );
 
-      final ViewVerticalBarEdge? initialVerticalBarEdge = tester.view.verticalBarEdge;
-      tester.view.verticalBarEdge = ViewVerticalBarEdge.right;
+      final VerticalBarEdge? initialVerticalBarEdge = tester.view.verticalBarEdge;
+      tester.view.verticalBarEdge = VerticalBarEdge.right;
 
       final faked = FlutterViewSnapshot(tester.view);
 

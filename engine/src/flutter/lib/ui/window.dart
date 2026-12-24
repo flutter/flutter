@@ -351,13 +351,13 @@ class FlutterView {
   ///
   /// The value is a physical side and does not change with the text direction.
   ///
-  /// [ViewVerticalBarEdge.none] means that the platform reported that there is
-  /// no preferred edge, while null means that the platform does not report
-  /// this information.
+  /// [VerticalBarEdge.none] means that the platform reported that there is no
+  /// preferred edge, while null means that the platform does not report this
+  /// information.
   ///
   /// This is currently populated only on iOS 27.1 and later. On earlier iOS
   /// versions and other platforms, this value is `null`.
-  ViewVerticalBarEdge? get verticalBarEdge => _viewConfiguration.verticalBarEdge;
+  VerticalBarEdge? get verticalBarEdge => _viewConfiguration.verticalBarEdge;
 
   /// Updates the view's rendering on the GPU with the newly provided [Scene].
   ///

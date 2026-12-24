@@ -1423,13 +1423,13 @@ void hooksTests() async {
     expectEquals(window.verticalBarEdge, null);
 
     updateVerticalBarEdge(0);
-    expectEquals(window.verticalBarEdge, ViewVerticalBarEdge.none);
+    expectEquals(window.verticalBarEdge, VerticalBarEdge.none);
 
     updateVerticalBarEdge(1);
-    expectEquals(window.verticalBarEdge, ViewVerticalBarEdge.left);
+    expectEquals(window.verticalBarEdge, VerticalBarEdge.left);
 
     updateVerticalBarEdge(2);
-    expectEquals(window.verticalBarEdge, ViewVerticalBarEdge.right);
+    expectEquals(window.verticalBarEdge, VerticalBarEdge.right);
   });
 
   await test('onLocaleChanged preserves callback zone', () {

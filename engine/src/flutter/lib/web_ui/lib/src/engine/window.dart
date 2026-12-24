@@ -319,7 +319,7 @@ class EngineFlutterView implements ui.FlutterView {
 
   // Browsers don't place system bars along the side of the page.
   @override
-  ui.ViewVerticalBarEdge? get verticalBarEdge => null;
+  ui.VerticalBarEdge? get verticalBarEdge => null;
 
   @override
   EngineFlutterDisplay get display => EngineFlutterDisplay.instance;

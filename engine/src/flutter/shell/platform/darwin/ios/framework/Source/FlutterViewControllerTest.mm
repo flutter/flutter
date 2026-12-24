@@ -1432,16 +1432,16 @@ extern NSNotificationName const FlutterViewControllerWillDealloc;
     // The vertical bar follows the hardware, so only the logical edge flips in right-to-left.
     XCTAssertEqual([self verticalBarEdgeSentForEdge:UIVerticalBarEdgeLeading
                                     layoutDirection:UITraitEnvironmentLayoutDirectionLeftToRight],
-                   1);  // ViewVerticalBarEdge.left
+                   1);  // VerticalBarEdge.left
     XCTAssertEqual([self verticalBarEdgeSentForEdge:UIVerticalBarEdgeTrailing
                                     layoutDirection:UITraitEnvironmentLayoutDirectionLeftToRight],
-                   2);  // ViewVerticalBarEdge.right
+                   2);  // VerticalBarEdge.right
     XCTAssertEqual([self verticalBarEdgeSentForEdge:UIVerticalBarEdgeLeading
                                     layoutDirection:UITraitEnvironmentLayoutDirectionRightToLeft],
-                   2);  // ViewVerticalBarEdge.right
+                   2);  // VerticalBarEdge.right
     XCTAssertEqual([self verticalBarEdgeSentForEdge:UIVerticalBarEdgeTrailing
                                     layoutDirection:UITraitEnvironmentLayoutDirectionRightToLeft],
-                   1);  // ViewVerticalBarEdge.left
+                   1);  // VerticalBarEdge.left
     return;
   }
 #endif
@@ -1453,7 +1453,7 @@ extern NSNotificationName const FlutterViewControllerWillDealloc;
   if (@available(iOS 27.1, *)) {
     XCTAssertEqual([self verticalBarEdgeSentForEdge:UIVerticalBarEdgeUnspecified
                                     layoutDirection:UITraitEnvironmentLayoutDirectionLeftToRight],
-                   0);  // ViewVerticalBarEdge.none
+                   0);  // VerticalBarEdge.none
     return;
   }
 #endif

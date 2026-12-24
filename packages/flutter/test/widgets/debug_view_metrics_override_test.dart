@@ -1594,7 +1594,7 @@ class _FakeView implements ui.FlutterView {
   ui.DisplayCornerRadii? get displayCornerRadii => null;
 
   @override
-  ui.ViewVerticalBarEdge? get verticalBarEdge => null;
+  ui.VerticalBarEdge? get verticalBarEdge => null;
 
   @override
   dynamic noSuchMethod(Invocation invocation) =>

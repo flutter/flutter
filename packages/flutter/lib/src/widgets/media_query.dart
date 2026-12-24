@@ -246,7 +246,7 @@ class MediaQueryData {
     this.wordSpacingOverride,
     this.paragraphSpacingOverride,
     this.displayCornerRadii,
-    this.verticalBarEdge = ui.ViewVerticalBarEdge.none,
+    this.verticalBarEdge = ui.VerticalBarEdge.none,
   }) : _textScaleFactor = textScaleFactor,
        _textScaler = textScaler,
        assert(
@@ -377,7 +377,7 @@ class MediaQueryData {
           platformData?.paragraphSpacingOverride ??
           view.platformDispatcher.paragraphSpacingOverride,
       displayCornerRadii = _displayCornerRadiiFromView(view),
-      verticalBarEdge = view.verticalBarEdge ?? ui.ViewVerticalBarEdge.none;
+      verticalBarEdge = view.verticalBarEdge ?? ui.VerticalBarEdge.none;
 
   // Used by the methods that copy this object.
   //
@@ -962,7 +962,7 @@ class MediaQueryData {
   /// The value is a physical side and does not change with the ambient
   /// [Directionality].
   ///
-  /// This is [ui.ViewVerticalBarEdge.none] if the system has no preferred edge,
+  /// This is [ui.VerticalBarEdge.none] if the system has no preferred edge,
   /// or if the platform does not report one. Currently, only iOS 27.1 and later
   /// report it.
   ///
@@ -970,7 +970,7 @@ class MediaQueryData {
   ///
   ///  * [ui.FlutterView.verticalBarEdge], which reports this value for a view,
   ///    and is null if the platform does not report it.
-  final ui.ViewVerticalBarEdge verticalBarEdge;
+  final ui.VerticalBarEdge verticalBarEdge;
 
   /// The orientation of the media (e.g., whether the device is in landscape or
   /// portrait mode).
@@ -1011,7 +1011,7 @@ class MediaQueryData {
     DeviceGestureSettings? gestureSettings,
     List<ui.DisplayFeature>? displayFeatures,
     bool? supportsShowingSystemContextMenu,
-    ui.ViewVerticalBarEdge? verticalBarEdge,
+    ui.VerticalBarEdge? verticalBarEdge,
   }) {
     assert(textScaleFactor == null || textScaler == null);
     if (textScaleFactor != null) {
@@ -2423,7 +2423,7 @@ class MediaQuery extends InheritedModel<_MediaQueryAspect> {
   /// changes.
   ///
   /// {@macro flutter.widgets.media_query.MediaQuery.dontUseOf}
-  static ui.ViewVerticalBarEdge verticalBarEdgeOf(BuildContext context) =>
+  static ui.VerticalBarEdge verticalBarEdgeOf(BuildContext context) =>
       _of(context, _MediaQueryAspect.verticalBarEdge).verticalBarEdge;
 
   /// Returns [MediaQueryData.verticalBarEdge] for the nearest [MediaQuery]
@@ -2434,7 +2434,7 @@ class MediaQuery extends InheritedModel<_MediaQueryAspect> {
   /// changes.
   ///
   /// {@macro flutter.widgets.media_query.MediaQuery.dontUseMaybeOf}
-  static ui.ViewVerticalBarEdge? maybeVerticalBarEdgeOf(BuildContext context) =>
+  static ui.VerticalBarEdge? maybeVerticalBarEdgeOf(BuildContext context) =>
       _maybeOf(context, _MediaQueryAspect.verticalBarEdge)?.verticalBarEdge;
 
   @override

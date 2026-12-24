@@ -257,7 +257,7 @@ class _TestFlutterView implements FlutterView {
   ui.DisplayCornerRadii? get displayCornerRadii => null;
 
   @override
-  ui.ViewVerticalBarEdge? get verticalBarEdge => null;
+  ui.VerticalBarEdge? get verticalBarEdge => null;
 
   @override
   void render(ui.Scene scene, {ui.Size? size}) {

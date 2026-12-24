@@ -9,7 +9,7 @@ import 'dart:ui'
         DisplayFeatureState,
         DisplayFeatureType,
         GestureSettings,
-        ViewVerticalBarEdge;
+        VerticalBarEdge;
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/widgets.dart';
@@ -177,14 +177,14 @@ void main() {
   ) async {
     addTearDown(tester.view.resetVerticalBarEdge);
 
-    for (final ViewVerticalBarEdge edge in ViewVerticalBarEdge.values) {
+    for (final VerticalBarEdge edge in VerticalBarEdge.values) {
       tester.view.verticalBarEdge = edge;
       expect(MediaQueryData.fromView(tester.view).verticalBarEdge, edge);
     }
 
     // The platform does not report the edge.
     tester.view.verticalBarEdge = null;
-    expect(MediaQueryData.fromView(tester.view).verticalBarEdge, ViewVerticalBarEdge.none);
+    expect(MediaQueryData.fromView(tester.view).verticalBarEdge, VerticalBarEdge.none);
   });
 
   test('MediaQueryData keeps verticalBarEdge when other properties are replaced', () {
@@ -193,7 +193,7 @@ void main() {
       padding: EdgeInsets.all(10),
       viewPadding: EdgeInsets.all(10),
       viewInsets: EdgeInsets.all(10),
-      verticalBarEdge: ViewVerticalBarEdge.left,
+      verticalBarEdge: VerticalBarEdge.left,
     );
     final copies = <String, MediaQueryData>{
       'copyWith': data.copyWith(padding: EdgeInsets.zero),
@@ -212,27 +212,27 @@ void main() {
 
     for (final MapEntry<String, MediaQueryData> copy in copies.entries) {
       expect(copy.value, isNot(data), reason: copy.key);
-      expect(copy.value.verticalBarEdge, ViewVerticalBarEdge.left, reason: copy.key);
+      expect(copy.value.verticalBarEdge, VerticalBarEdge.left, reason: copy.key);
     }
   });
 
   test('MediaQueryData equality, hashCode and toString include verticalBarEdge', () {
-    const left = MediaQueryData(verticalBarEdge: ViewVerticalBarEdge.left);
-    const right = MediaQueryData(verticalBarEdge: ViewVerticalBarEdge.right);
+    const left = MediaQueryData(verticalBarEdge: VerticalBarEdge.left);
+    const right = MediaQueryData(verticalBarEdge: VerticalBarEdge.right);
 
     expect(left, isNot(right));
     expect(left.hashCode, isNot(right.hashCode));
-    expect(left, const MediaQueryData().copyWith(verticalBarEdge: ViewVerticalBarEdge.left));
-    expect(left.toString(), contains('verticalBarEdge: ViewVerticalBarEdge.left'));
+    expect(left, const MediaQueryData().copyWith(verticalBarEdge: VerticalBarEdge.left));
+    expect(left.toString(), contains('verticalBarEdge: VerticalBarEdge.left'));
   });
 
   testWidgets('MediaQuery.verticalBarEdgeOf does not depend on the ambient Directionality', (
     WidgetTester tester,
   ) async {
-    ViewVerticalBarEdge? edge;
-    ViewVerticalBarEdge? maybeEdge;
+    VerticalBarEdge? edge;
+    VerticalBarEdge? maybeEdge;
     final Widget child = MediaQuery(
-      data: const MediaQueryData(verticalBarEdge: ViewVerticalBarEdge.right),
+      data: const MediaQueryData(verticalBarEdge: VerticalBarEdge.right),
       child: Builder(
         builder: (BuildContext context) {
           edge = MediaQuery.verticalBarEdgeOf(context);
@@ -243,8 +243,8 @@ void main() {
     );
 
     await tester.pumpWidget(child);
-    expect(edge, ViewVerticalBarEdge.right);
-    expect(maybeEdge, ViewVerticalBarEdge.right);
+    expect(edge, VerticalBarEdge.right);
+    expect(maybeEdge, VerticalBarEdge.right);
 
     for (final TextDirection textDirection in TextDirection.values) {
       edge = null;
@@ -252,8 +252,8 @@ void main() {
       await tester.pumpWidget(
         Directionality(key: UniqueKey(), textDirection: textDirection, child: child),
       );
-      expect(edge, ViewVerticalBarEdge.right);
-      expect(maybeEdge, ViewVerticalBarEdge.right);
+      expect(edge, VerticalBarEdge.right);
+      expect(maybeEdge, VerticalBarEdge.right);
     }
   });
 
@@ -261,8 +261,8 @@ void main() {
     WidgetTester tester,
   ) async {
     addTearDown(tester.view.reset);
-    tester.view.verticalBarEdge = ViewVerticalBarEdge.left;
-    final edges = <ViewVerticalBarEdge>[];
+    tester.view.verticalBarEdge = VerticalBarEdge.left;
+    final edges = <VerticalBarEdge>[];
 
     await tester.pumpWidget(
       Builder(
@@ -272,15 +272,15 @@ void main() {
         },
       ),
     );
-    expect(edges, <ViewVerticalBarEdge>[ViewVerticalBarEdge.left]);
+    expect(edges, <VerticalBarEdge>[VerticalBarEdge.left]);
 
     tester.view.physicalSize = const Size(1200, 2400);
     await tester.pump();
-    expect(edges, <ViewVerticalBarEdge>[ViewVerticalBarEdge.left]);
+    expect(edges, <VerticalBarEdge>[VerticalBarEdge.left]);
 
-    tester.view.verticalBarEdge = ViewVerticalBarEdge.right;
+    tester.view.verticalBarEdge = VerticalBarEdge.right;
     await tester.pump();
-    expect(edges, <ViewVerticalBarEdge>[ViewVerticalBarEdge.left, ViewVerticalBarEdge.right]);
+    expect(edges, <VerticalBarEdge>[VerticalBarEdge.left, VerticalBarEdge.right]);
   });
 
   testWidgets('MediaQuery.maybeVerticalBarEdgeOf is null without a MediaQuery', (
@@ -803,7 +803,7 @@ void main() {
       navigationMode: NavigationMode.directional,
       gestureSettings: gestureSettings,
       displayFeatures: customDisplayFeatures,
-      verticalBarEdge: ViewVerticalBarEdge.right,
+      verticalBarEdge: VerticalBarEdge.right,
     );
     expect(copied.size, customSize);
     expect(copied.devicePixelRatio, customDevicePixelRatio);
@@ -825,7 +825,7 @@ void main() {
     expect(copied.navigationMode, NavigationMode.directional);
     expect(copied.gestureSettings, gestureSettings);
     expect(copied.displayFeatures, customDisplayFeatures);
-    expect(copied.verticalBarEdge, ViewVerticalBarEdge.right);
+    expect(copied.verticalBarEdge, VerticalBarEdge.right);
   });
 
   testWidgets('MediaQueryData.applyDisplayCornerRadii applies specified display corner radii', (
@@ -2167,11 +2167,11 @@ void main() {
         ),
         const _MediaQueryAspectCase(
           MediaQuery.verticalBarEdgeOf,
-          MediaQueryData(verticalBarEdge: ViewVerticalBarEdge.right),
+          MediaQueryData(verticalBarEdge: VerticalBarEdge.right),
         ),
         const _MediaQueryAspectCase(
           MediaQuery.maybeVerticalBarEdgeOf,
-          MediaQueryData(verticalBarEdge: ViewVerticalBarEdge.right),
+          MediaQueryData(verticalBarEdge: VerticalBarEdge.right),
         ),
       ],
     ),

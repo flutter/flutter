@@ -1520,7 +1520,7 @@ static flutter::PointerData::DeviceKind DeviceKindFromTouchType(UITouch* touch) 
 }
 
 // Values of `flutter::ViewportMetrics::vertical_bar_edge`, matching the indices of dart:ui's
-// `ViewVerticalBarEdge`.
+// `VerticalBarEdge`.
 static constexpr int kVerticalBarEdgeNotReported = -1;
 #if defined(__IPHONE_OS_VERSION_MAX_ALLOWED) && __IPHONE_OS_VERSION_MAX_ALLOWED >= 270100
 static constexpr int kVerticalBarEdgeNone = 0;

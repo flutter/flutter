@@ -1287,11 +1287,11 @@ class TestFlutterView implements FlutterView {
   ///   * [resetVerticalBarEdge] to reset this value specifically
   ///   * [reset] to reset all test values for this view
   @override
-  ViewVerticalBarEdge? get verticalBarEdge =>
+  VerticalBarEdge? get verticalBarEdge =>
       _hasVerticalBarEdge ? _verticalBarEdge : _view.verticalBarEdge;
-  ViewVerticalBarEdge? _verticalBarEdge;
+  VerticalBarEdge? _verticalBarEdge;
   bool _hasVerticalBarEdge = false;
-  set verticalBarEdge(ViewVerticalBarEdge? value) {
+  set verticalBarEdge(VerticalBarEdge? value) {
     _verticalBarEdge = value;
     _hasVerticalBarEdge = true;
     platformDispatcher._handleMetricsChanged();

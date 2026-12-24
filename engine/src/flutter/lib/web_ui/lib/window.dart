@@ -25,7 +25,7 @@ abstract class FlutterView {
   List<DisplayFeature> get displayFeatures;
   Display get display;
   DisplayCornerRadii? get displayCornerRadii;
-  ViewVerticalBarEdge? get verticalBarEdge;
+  VerticalBarEdge? get verticalBarEdge;
   void render(Scene scene, {Size? size});
   void updateSemantics(SemanticsUpdate update) => platformDispatcher.updateSemantics(update);
 }
