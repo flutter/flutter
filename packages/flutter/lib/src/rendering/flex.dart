@@ -233,34 +233,26 @@ enum MainAxisAlignment {
   ) {
     assert(itemCount >= 0);
     return switch (this) {
-      MainAxisAlignment.start => flipped ? (freeSpace, spacing) : (0.0, spacing),
+      start => flipped ? (freeSpace, spacing) : (0.0, spacing),
 
-      MainAxisAlignment.end => MainAxisAlignment.start._distributeSpace(
-        freeSpace,
-        itemCount,
-        !flipped,
-        spacing,
-      ),
-      MainAxisAlignment.spaceBetween when itemCount < 2 => MainAxisAlignment.start._distributeSpace(
+      end => start._distributeSpace(freeSpace, itemCount, !flipped, spacing),
+      spaceBetween when itemCount < 2 => start._distributeSpace(
         freeSpace,
         itemCount,
         flipped,
         spacing,
       ),
-      MainAxisAlignment.spaceAround when itemCount == 0 => MainAxisAlignment.start._distributeSpace(
+      spaceAround when itemCount == 0 => start._distributeSpace(
         freeSpace,
         itemCount,
         flipped,
         spacing,
       ),
 
-      MainAxisAlignment.center => (freeSpace / 2.0, spacing),
-      MainAxisAlignment.spaceBetween => (0.0, freeSpace / (itemCount - 1) + spacing),
-      MainAxisAlignment.spaceAround => (freeSpace / itemCount / 2, freeSpace / itemCount + spacing),
-      MainAxisAlignment.spaceEvenly => (
-        freeSpace / (itemCount + 1),
-        freeSpace / (itemCount + 1) + spacing,
-      ),
+      center => (freeSpace / 2.0, spacing),
+      spaceBetween => (0.0, freeSpace / (itemCount - 1) + spacing),
+      spaceAround => (freeSpace / itemCount / 2, freeSpace / itemCount + spacing),
+      spaceEvenly => (freeSpace / (itemCount + 1), freeSpace / (itemCount + 1) + spacing),
     };
   }
 }
@@ -351,13 +343,10 @@ enum CrossAxisAlignment {
   double _getChildCrossAxisOffset(double freeSpace, bool flipped) {
     // This method should not be used to position baseline-aligned children.
     return switch (this) {
-      CrossAxisAlignment.stretch || CrossAxisAlignment.baseline => 0.0,
-      CrossAxisAlignment.start => flipped ? freeSpace : 0.0,
-      CrossAxisAlignment.center => freeSpace / 2,
-      CrossAxisAlignment.end => CrossAxisAlignment.start._getChildCrossAxisOffset(
-        freeSpace,
-        !flipped,
-      ),
+      stretch || baseline => 0.0,
+      start => flipped ? freeSpace : 0.0,
+      center => freeSpace / 2,
+      end => start._getChildCrossAxisOffset(freeSpace, !flipped),
     };
   }
 }

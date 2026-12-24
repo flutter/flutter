@@ -184,4 +184,237 @@ void main() {
     expect(tester.takeException(), isNull);
     expect(tester.getSemantics(find.bySemanticsLabel('other')), isNotNull);
   });
+
+  testWidgets('excluded geometry is not retried until its branch rejoins', (
+    WidgetTester tester,
+  ) async {
+    Widget buildExcluded({required bool excluding, required double offset}) {
+      return Directionality(
+        textDirection: TextDirection.ltr,
+        child: Align(
+          alignment: Alignment.topLeft,
+          child: ExcludeSemantics(
+            excluding: excluding,
+            child: Transform.translate(
+              offset: Offset(0, offset),
+              child: _OwnerReadCounter(
+                child: Semantics(
+                  container: true,
+                  label: 'target',
+                  child: const SizedBox(key: targetKey, width: 100, height: 20),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    await tester.pumpWidget(buildExcluded(excluding: false, offset: 0));
+    await tester.pumpWidget(buildExcluded(excluding: true, offset: 0));
+    await tester.pumpWidget(buildExcluded(excluding: true, offset: 50));
+    final _RenderOwnerReadCounter counter = tester.renderObject(find.byType(_OwnerReadCounter));
+    final PipelineOwner owner = counter.owner!;
+    counter.markNeedsSemanticsUpdate();
+    owner.flushSemantics();
+    counter.ownerReads = 0;
+
+    // flushSemantics reads each queued render object's owner. Count these reads
+    // to detect repeated visits to the excluded branch without exposing the queue.
+    for (var frame = 0; frame < 100; frame += 1) {
+      owner.flushSemantics();
+    }
+    expect(counter.ownerReads, 0, reason: 'Geometry updates must wait until the branch rejoins.');
+
+    await tester.pumpWidget(buildExcluded(excluding: false, offset: 50));
+    expect(
+      globalSemanticsRect(tester, tester.getSemantics(find.bySemanticsLabel('target'))),
+      tester.getRect(find.byKey(targetKey)),
+    );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('excluded transforms and clips are current when semantics rejoin', (
+    WidgetTester tester,
+  ) async {
+    const clipKey = Key('clip');
+    var taps = 0;
+    Widget buildExcluded({required bool excluding, required Offset offset, required double width}) {
+      return Directionality(
+        textDirection: TextDirection.ltr,
+        child: Align(
+          alignment: Alignment.topLeft,
+          child: ExcludeSemantics(
+            excluding: excluding,
+            child: SizedBox(
+              width: width,
+              height: 100,
+              child: ClipRect(
+                key: clipKey,
+                child: Transform.translate(
+                  offset: offset,
+                  child: Semantics(
+                    container: true,
+                    label: 'target',
+                    button: true,
+                    onTap: () => taps += 1,
+                    child: const SizedBox.expand(key: targetKey),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    await tester.pumpWidget(buildExcluded(excluding: false, offset: Offset.zero, width: 120));
+    await tester.pumpWidget(buildExcluded(excluding: true, offset: Offset.zero, width: 120));
+    for (var frame = 1; frame <= 5; frame += 1) {
+      await tester.pumpWidget(
+        buildExcluded(
+          excluding: true,
+          offset: Offset(frame * 5, frame * 10),
+          width: 120 + frame * 10,
+        ),
+      );
+    }
+    expect(find.semantics.byLabel('target'), findsNothing);
+    await tester.pumpWidget(
+      buildExcluded(excluding: false, offset: const Offset(25, 50), width: 170),
+    );
+
+    expect(
+      globalSemanticsRect(tester, tester.getSemantics(find.bySemanticsLabel('target'))),
+      tester.getRect(find.byKey(targetKey)).intersect(tester.getRect(find.byKey(clipKey))),
+    );
+    tester.semantics.tap(find.semantics.byLabel('target'));
+    expect(taps, 1);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a node that becomes invisible while its branch is blocked does not '
+      'crash when an ancestor geometry cache is stale', (WidgetTester tester) async {
+    final blocked = ValueNotifier<bool>(false);
+    addTearDown(blocked.dispose);
+    final outerLabel = ValueNotifier<String>('outer');
+    addTearDown(outerLabel.dispose);
+    final offset = ValueNotifier<double>(0.0);
+    addTearDown(offset.dispose);
+    final middleLabel = ValueNotifier<String>('middle');
+    addTearDown(middleLabel.dispose);
+    final innerLabel = ValueNotifier<String>('inner');
+    addTearDown(innerLabel.dispose);
+
+    // Each part of the tree is rebuilt by its own notifier so that each frame
+    // only dirties the render objects it needs to.
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: ValueListenableBuilder<bool>(
+          valueListenable: blocked,
+          builder: (BuildContext context, bool isBlocked, Widget? page) {
+            return Stack(
+              children: <Widget>[
+                page!,
+                if (isBlocked) const BlockSemantics(child: SizedBox.expand()),
+              ],
+            );
+          },
+          child: Align(
+            alignment: Alignment.topLeft,
+            child: SizedBox(
+              width: 200.0,
+              height: 200.0,
+              // "outer" is a semantics boundary and a relayout boundary.
+              child: ValueListenableBuilder<String>(
+                valueListenable: outerLabel,
+                builder: (BuildContext context, String label, Widget? child) {
+                  return Semantics(
+                    container: true,
+                    explicitChildNodes: true,
+                    label: label,
+                    child: child,
+                  );
+                },
+                // The transform does not contribute to the semantics tree, so
+                // changing it clears the geometry of "middle".
+                child: ValueListenableBuilder<double>(
+                  valueListenable: offset,
+                  builder: (BuildContext context, double dx, Widget? child) {
+                    return Transform.translate(offset: Offset(dx, 0.0), child: child);
+                  },
+                  child: Align(
+                    alignment: Alignment.topLeft,
+                    // "middle" forms a semantics node but is not a boundary.
+                    child: ValueListenableBuilder<String>(
+                      valueListenable: middleLabel,
+                      builder: (BuildContext context, String label, Widget? child) {
+                        return Semantics(label: label, child: child);
+                      },
+                      // "inner" is a semantics boundary with an empty rect.
+                      child: ValueListenableBuilder<String>(
+                        valueListenable: innerLabel,
+                        builder: (BuildContext context, String label, Widget? child) {
+                          return Semantics(
+                            container: true,
+                            label: label,
+                            child: const SizedBox.shrink(),
+                          );
+                        },
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    // A modal barrier blocks the page.
+    blocked.value = true;
+    await tester.pump();
+
+    // "middle" gets dirty geometry and caches "outer", which still has clean
+    // geometry, as its first ancestor with clean geometry.
+    offset.value = 1.0;
+    middleLabel.value = 'middle 2';
+    await tester.pump();
+
+    // "outer" and "middle" get dirty geometry, which cannot be recomputed
+    // while the page is blocked, and the invisible "inner" makes
+    // flushSemantics look up the first ancestor of "middle" with clean
+    // geometry. That lookup must not reuse the cache from the previous frame.
+    outerLabel.value = 'outer 2';
+    offset.value = 2.0;
+    innerLabel.value = 'inner 2';
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+
+    // The barrier goes away.
+    blocked.value = false;
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+    expect(find.bySemanticsLabel('outer 2'), findsOneWidget);
+    expect(find.bySemanticsLabel('middle 2'), findsOneWidget);
+  });
+}
+
+class _OwnerReadCounter extends SingleChildRenderObjectWidget {
+  const _OwnerReadCounter({super.child});
+
+  @override
+  _RenderOwnerReadCounter createRenderObject(BuildContext context) => _RenderOwnerReadCounter();
+}
+
+class _RenderOwnerReadCounter extends RenderProxyBox {
+  int ownerReads = 0;
+
+  @override
+  PipelineOwner? get owner {
+    ownerReads += 1;
+    return super.owner;
+  }
 }

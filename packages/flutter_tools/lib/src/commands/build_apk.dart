@@ -2,7 +2,6 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-import 'package:meta/meta.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 
 import '../android/android_builder.dart';
@@ -12,21 +11,20 @@ import '../android/gradle_utils.dart';
 import '../base/logger.dart';
 import '../base/terminal.dart';
 import '../build_info.dart';
-import '../build_system/build_system.dart';
-import '../context/android_context.dart';
-import '../context/tool_context.dart';
 import '../project.dart';
 import '../runner/flutter_command.dart';
 import 'build.dart';
 
-class BuildApkCommand extends BuildSubCommand {
-  BuildApkCommand({
-    required this._androidBuilder,
-    required this._androidContext,
-    required this._buildSystem,
-    required ToolContext toolContext,
-    super.verboseHelp = false,
-  }) : super(logger: toolContext.logger, toolContext: toolContext) {
+/// Dependencies required by [BuildApkCommand].
+abstract interface class BuildApkCommandContext
+    implements
+        AndroidBuilderProvider,
+        AndroidSdkLocatorProvider,
+        PubAndToolingCommandContext,
+        TerminalProvider {}
+
+class BuildApkCommand extends BuildSubCommand<BuildApkCommandContext> {
+  BuildApkCommand({required super.context, super.verboseHelp = false}) {
     registerOptionBundles(const <OptionBundle>[
       CommonBuildOptionsBundle(),
       BuildModeOptionsBundle(),
@@ -35,8 +33,8 @@ class BuildApkCommand extends BuildSubCommand {
     ]);
     argParser.addDescriptors(const <OptionDescriptor<Object?>>[
       _splitPerAbi,
-      _configOnly,
-      _targetPlatform,
+      BuildInfoOptions.configOnly,
+      AndroidBuildOptionsBundle.targetPlatform,
     ]);
   }
 
@@ -47,35 +45,6 @@ class BuildApkCommand extends BuildSubCommand {
         'Whether to split the APKs per ABIs. '
         'To learn more, see: https://developer.android.com/studio/build/configure-apk-splits#configure-abi-split',
   );
-
-  static const _configOnly = FlagOptionDescriptor(
-    name: 'config-only',
-    help:
-        'Generate build files used by flutter but '
-        'do not build any artifacts.',
-  );
-
-  static const _targetPlatform = MultiOptionDescriptor(
-    name: 'target-platform',
-    allowed: <String>['android-arm', 'android-arm64', 'android-x64'],
-    help: 'The target platform for which the app is compiled.',
-  );
-
-  final AndroidBuilder _androidBuilder;
-  final AndroidContext _androidContext;
-  final BuildSystem _buildSystem;
-
-  @visibleForTesting
-  AndroidBuilder get androidBuilder => _androidBuilder;
-
-  @visibleForTesting
-  AndroidContext get androidContext => _androidContext;
-
-  @visibleForTesting
-  AndroidSdk? get androidSdk => _androidContext.androidSdk;
-
-  @visibleForTesting
-  BuildSystem get buildSystem => _buildSystem;
 
   BuildMode get _buildMode {
     if (getValue(CommonOptions.releaseMode)) {
@@ -93,7 +62,7 @@ class BuildApkCommand extends BuildSubCommand {
   static const _kDefaultJitArchs = <String>['android-arm', 'android-arm64', 'android-x64'];
   static const _kDefaultAotArchs = <String>['android-arm', 'android-arm64', 'android-x64'];
   List<String> get _targetArchs {
-    final List<String> targetPlatform = getValue(_targetPlatform);
+    final List<String> targetPlatform = getValue(AndroidBuildOptionsBundle.targetPlatform);
     return targetPlatform.isEmpty
         ? switch (_buildMode) {
             BuildMode.release || BuildMode.profile => _kDefaultAotArchs,
@@ -103,11 +72,7 @@ class BuildApkCommand extends BuildSubCommand {
   }
 
   @override
-  ToolContext get toolContext => super.toolContext!;
-
-  @override
-  FlutterProject get project =>
-      toolContext.projectFactory.fromDirectory(toolContext.fs.currentDirectory);
+  FlutterProject get project => context.projectFactory.fromDirectory(context.fs.currentDirectory);
 
   @override
   String get targetFile {
@@ -118,7 +83,7 @@ class BuildApkCommand extends BuildSubCommand {
     if (rest != null && rest.isNotEmpty) {
       return rest.first;
     }
-    return toolContext.fs.path.join('lib', 'main.dart');
+    return context.fs.path.join('lib', 'main.dart');
   }
 
   @override
@@ -129,7 +94,7 @@ class BuildApkCommand extends BuildSubCommand {
       ? DeprecationBehavior.ignore
       : DeprecationBehavior.exit;
 
-  bool get configOnly => getValue(_configOnly);
+  bool get configOnly => getValue(BuildInfoOptions.configOnly);
 
   @override
   Future<Set<DevelopmentArtifact>> get requiredArtifacts async => <DevelopmentArtifact>{
@@ -161,8 +126,8 @@ class BuildApkCommand extends BuildSubCommand {
 
   @override
   Future<FlutterCommandResult> runCommand() async {
-    final ToolContext(:Logger logger, :Terminal terminal) = toolContext;
-    if (androidSdk == null) {
+    final BuildApkCommandContext(:Logger logger, :Terminal terminal) = context;
+    if (context.androidSdkLocator.androidSdk == null) {
       exitWithNoSdkMessage(analytics: analytics, logger: logger);
     }
     final BuildInfo buildInfo = await getBuildInfo();
@@ -174,7 +139,7 @@ class BuildApkCommand extends BuildSubCommand {
     );
     validateBuild(androidBuildInfo);
     terminal.usesTerminalUi = true;
-    await _androidBuilder.buildApk(
+    await context.androidBuilder.buildApk(
       project: project,
       target: targetFile,
       androidBuildInfo: androidBuildInfo,
@@ -184,6 +149,9 @@ class BuildApkCommand extends BuildSubCommand {
     final bool impellerEnabled = project.android.computeImpellerEnabled();
     final buildLabel = impellerEnabled ? 'manifest-impeller-enabled' : 'manifest-impeller-disabled';
     analytics.send(Event.flutterBuildInfo(label: buildLabel, buildType: 'android'));
+    if (!configOnly) {
+      analytics.send(hcppIntentBuildInfoEvent(project.android));
+    }
 
     return FlutterCommandResult.success();
   }

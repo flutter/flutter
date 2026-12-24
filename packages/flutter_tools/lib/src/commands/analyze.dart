@@ -3,15 +3,15 @@
 // found in the LICENSE file.
 
 import 'package:meta/meta.dart';
-import 'package:process/process.dart';
 
+import '../android/android_builder.dart';
 import '../artifacts.dart';
+import '../base/bot_detector.dart';
 import '../base/common.dart';
 import '../base/file_system.dart';
 import '../base/logger.dart';
-import '../base/platform.dart';
+import '../base/process.dart';
 import '../base/terminal.dart';
-import '../context/tool_context.dart';
 import '../project.dart';
 import '../project_validator.dart';
 import '../runner/flutter_command.dart';
@@ -22,11 +22,22 @@ import 'android_analyze.dart';
 import 'ios_analyze.dart';
 import 'validate_project.dart';
 
-class AnalyzeCommand extends FlutterCommand {
+/// Dependencies required by [AnalyzeCommand].
+abstract interface class AnalyzeCommandContext
+    implements
+        AndroidBuilderProvider,
+        ArtifactsProvider,
+        BotDetectorProvider,
+        ProcessManagerProvider,
+        PubAndToolingCommandContext,
+        TerminalProvider {}
+
+class AnalyzeCommand extends FlutterCommand<AnalyzeCommandContext>
+    with PubAndToolingCommandMixin<AnalyzeCommandContext> {
   AnalyzeCommand({
     required this._allProjectValidators,
     required this._suppressAnalytics,
-    required super.toolContext,
+    required super.context,
     bool verboseHelp = false,
     this.workingDirectory,
   }) {
@@ -76,7 +87,7 @@ class AnalyzeCommand extends FlutterCommand {
       hide: !verboseHelp,
     );
     argParser.addFlag('suggestions', help: 'Show suggestions about the current flutter project.');
-    addMachineOutputFlag(verboseHelp: verboseHelp);
+    CommonOptions.machine.addTo(argParser, verboseHelp: verboseHelp);
 
     // Hidden option to enable a benchmarking mode.
     argParser.addFlag(
@@ -85,9 +96,34 @@ class AnalyzeCommand extends FlutterCommand {
       hide: !verboseHelp,
       help: 'Also output the analysis time.',
     );
-    argParser.addFlag('plugins', defaultsTo: true, help: 'Whether to enable analyzer plugins.');
+    argParser.addFlag(
+      'plugins',
+      defaultsTo: null,
+      help: 'Use analyzer plugins. Defaults to true when running on CI.',
+    );
+    argParser.addFlag(
+      'trust-plugins',
+      negatable: false,
+      help:
+          'Trust the analyzer plugins specified in analysis options, '
+          'with their current contents, to execute code.',
+    );
+    argParser.addFlag(
+      'always-trust-plugins',
+      negatable: false,
+      help:
+          'Always trust the analyzer plugins specified in analysis options '
+          'to execute code.',
+    );
+    argParser.addFlag(
+      'never-trust-plugins',
+      negatable: false,
+      help:
+          'Never trust the analyzer plugins specified in analysis options '
+          'to execute code.',
+    );
 
-    usesPubOption();
+    CommonOptions.pub.addTo(argParser);
 
     // Not used by analyze --watch
     argParser.addFlag(
@@ -198,9 +234,6 @@ class AnalyzeCommand extends FlutterCommand {
   final bool _suppressAnalytics;
 
   @override
-  ToolContext get toolContext => super.toolContext!;
-
-  @override
   String get name => 'analyze';
 
   @override
@@ -220,7 +253,7 @@ class AnalyzeCommand extends FlutterCommand {
     }
 
     // Or we're not in a project directory.
-    if (!toolContext.fs.file('pubspec.yaml').existsSync()) {
+    if (!context.fs.file('pubspec.yaml').existsSync()) {
       return false;
     }
 
@@ -240,13 +273,23 @@ class AnalyzeCommand extends FlutterCommand {
 
   @override
   Future<FlutterCommandResult> runCommand() async {
-    final Artifacts artifacts = toolContext.artifacts;
-    final FileSystem fileSystem = toolContext.fs;
-    final Logger logger = toolContext.logger;
-    final Platform platform = toolContext.platform;
-    final ProcessManager processManager = toolContext.processManager;
-    final FlutterProjectFactory projectFactory = toolContext.projectFactory;
-    final Terminal terminal = toolContext.terminal;
+    final AnalyzeCommandContext(
+      :FileSystem fs,
+      :Logger logger,
+      :FlutterProjectFactory projectFactory,
+    ) = context;
+
+    final int trustFlagCount = <bool>[
+      boolArg('trust-plugins'),
+      boolArg('always-trust-plugins'),
+      boolArg('never-trust-plugins'),
+    ].where((bool flag) => flag).length;
+    if (trustFlagCount > 1) {
+      throwToolExit(
+        'Cannot specify more than one of "--trust-plugins", '
+        '"--always-trust-plugins", and "--never-trust-plugins".',
+      );
+    }
 
     if (boolArg('android')) {
       final AndroidAnalyzeOption option;
@@ -269,11 +312,11 @@ class AnalyzeCommand extends FlutterCommand {
       } else {
         throwToolExit('No argument is provided to analyze. Use -h to see available commands.');
       }
-      final Set<String> items = findDirectories(argResults!, fileSystem);
+      final Set<String> items = findDirectories(argResults!, fs);
       final String directoryPath;
       if (items.isEmpty) {
         // user did not specify any path
-        directoryPath = fileSystem.currentDirectory.path;
+        directoryPath = fs.currentDirectory.path;
       } else if (items.length > 1) {
         // if the user sends more than one path
         throwToolExit('The Android analyze can process only one directory path');
@@ -281,7 +324,8 @@ class AnalyzeCommand extends FlutterCommand {
         directoryPath = items.first;
       }
       await AndroidAnalyze(
-        fileSystem: fileSystem,
+        androidBuilder: context.androidBuilder,
+        fileSystem: fs,
         option: option,
         userPath: directoryPath,
         buildVariant: buildVariant,
@@ -314,11 +358,11 @@ class AnalyzeCommand extends FlutterCommand {
       } else {
         throwToolExit('No argument is provided to analyze. Use -h to see available commands.');
       }
-      final Set<String> items = findDirectories(argResults!, fileSystem);
+      final Set<String> items = findDirectories(argResults!, fs);
       final String directoryPath;
       if (items.isEmpty) {
         // user did not specify any path
-        directoryPath = fileSystem.currentDirectory.path;
+        directoryPath = fs.currentDirectory.path;
       } else if (items.length > 1) {
         // if the user sends more than one path
         throwToolExit('The iOS analyze can process only one directory path');
@@ -326,7 +370,7 @@ class AnalyzeCommand extends FlutterCommand {
         directoryPath = items.first;
       }
       await IOSAnalyze(
-        project: projectFactory.fromDirectory(fileSystem.directory(directoryPath)),
+        project: projectFactory.fromDirectory(fs.directory(directoryPath)),
         option: option,
         configuration: configuration,
         target: target,
@@ -338,10 +382,10 @@ class AnalyzeCommand extends FlutterCommand {
         throwToolExit('flag --watch is not compatible with --suggestions');
       }
       if (workingDirectory == null) {
-        final Set<String> items = findDirectories(argResults!, fileSystem);
+        final Set<String> items = findDirectories(argResults!, fs);
         if (items.isEmpty) {
           // user did not specify any path
-          directoryPath = fileSystem.currentDirectory.path;
+          directoryPath = fs.currentDirectory.path;
           logger.printTrace('Showing suggestions for current directory: $directoryPath');
         } else if (items.length > 1) {
           // if the user sends more than one path
@@ -354,10 +398,7 @@ class AnalyzeCommand extends FlutterCommand {
       }
       return ValidateProject(
         allProjectValidators: _allProjectValidators,
-        fileSystem: fileSystem,
-        logger: logger,
-        processManager: processManager,
-        projectFactory: projectFactory,
+        toolContext: context.toolContext,
         userPath: directoryPath,
         machine: outputMachineFormat,
       ).run();
@@ -365,26 +406,16 @@ class AnalyzeCommand extends FlutterCommand {
       await AnalyzeContinuously(
         argResults!,
         runner!.getRepoPackages(),
-        artifacts: artifacts,
-        fileSystem: fileSystem,
-        logger: logger,
-        platform: platform,
-        processManager: processManager,
-        shutdownHooks: toolContext.shutdownHooks,
+        analytics: analytics,
         suppressAnalytics: _suppressAnalytics,
-        terminal: terminal,
+        toolContext: context.toolContext,
       ).analyze();
     } else {
       await AnalyzeOnce(
         argResults!,
         runner!.getRepoPackages(),
-        artifacts: artifacts,
-        fileSystem: fileSystem,
-        logger: logger,
-        platform: platform,
-        processManager: processManager,
         suppressAnalytics: _suppressAnalytics,
-        terminal: terminal,
+        toolContext: context.toolContext,
         workingDirectory: workingDirectory,
       ).analyze();
     }

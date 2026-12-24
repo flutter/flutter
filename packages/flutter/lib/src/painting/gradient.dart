@@ -151,7 +151,7 @@ class GradientRotation extends GradientTransform {
 ///
 /// See also:
 ///
-///  * [Gradient](dart-ui/Gradient-class.html), the class in the [dart:ui] library.
+///  * [ui.Gradient], the class in the dart:[ui] library.
 ///
 @immutable
 abstract class Gradient {

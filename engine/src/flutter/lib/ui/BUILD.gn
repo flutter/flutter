@@ -190,6 +190,7 @@ source_set("ui") {
     "//flutter/third_party/rapidjson",
     "//flutter/third_party/tonic",
     "//third_party/abseil-cpp/absl/status:statusor",
+    "//third_party/abseil-cpp/absl/strings",
     "//third_party/zlib",
   ]
 
@@ -307,6 +308,37 @@ if (enable_unittests) {
       sources += [ "painting/image_decoder_unittests.cc" ]
 
       deps += [ "//flutter/testing:opengl" ]
+    }
+
+    if (impeller_enable_opengles) {
+      sources += [ "impeller_gles_without_surface_unittests.cc" ]
+
+      deps += [
+        "//flutter/impeller/entity:entity_shaders",
+        "//flutter/impeller/entity:framebuffer_blend_entity_shaders",
+        "//flutter/impeller/entity:modern_entity_shaders",
+        "//flutter/impeller/renderer/backend/gles:mock_gles",
+        "//flutter/shell/gpu:gpu_surface_gl",
+      ]
+    }
+
+    if (impeller_enable_vulkan && !is_fuchsia) {
+      sources += [ "impeller_vulkan_without_surface_unittests.cc" ]
+
+      deps += [
+        "//flutter/impeller/entity:entity_shaders",
+        "//flutter/impeller/entity:framebuffer_blend_entity_shaders",
+        "//flutter/impeller/entity:modern_entity_shaders",
+        "//flutter/impeller/renderer:compute_shaders",
+      ]
+
+      # The test loads the Vulkan loader at runtime, which `run_tests.py`
+      # points at the SwiftShader ICD with `VK_DRIVER_FILES`. Statically
+      # linking SwiftShader crashes on Linux and Windows.
+      data_deps = [
+        "//flutter/third_party/swiftshader",
+        "//flutter/third_party/vulkan-deps/vulkan-loader/src:libvulkan",
+      ]
     }
   }
 

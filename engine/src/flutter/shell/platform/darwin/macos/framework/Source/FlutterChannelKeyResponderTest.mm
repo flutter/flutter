@@ -2,6 +2,7 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+#import "flutter/shell/platform/darwin/common/framework/Headers/FlutterMacros.h"
 #import "flutter/shell/platform/darwin/macos/framework/Source/FlutterChannelKeyResponder.h"
 
 #include <Carbon/Carbon.h>
@@ -11,6 +12,8 @@
 #include "flutter/testing/autoreleasepool_test.h"
 #include "flutter/testing/testing.h"
 #include "third_party/googletest/googletest/include/gtest/gtest.h"
+
+FLUTTER_ASSERT_ARC
 
 // FlutterBasicMessageChannel fake instance that records Flutter key event messages.
 //

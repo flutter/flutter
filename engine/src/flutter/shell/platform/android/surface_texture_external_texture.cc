@@ -42,8 +42,19 @@ void SurfaceTextureExternalTexture::Paint(PaintContext& context,
   if (state_ == AttachmentState::kDetached) {
     return;
   }
-  const bool should_process_frame =
-      !freeze || ShouldUpdate() || dl_image_ == nullptr;
+  // Process a frame if the texture isn't frozen and there is a new one (or the
+  // current one needs to be processed again for these bounds), or if there is
+  // nothing to draw, like before the first frame or after the GL context is
+  // recreated.
+  //
+  // TODO(camsim99): Keep the frozen frame after the GL context is recreated
+  // instead of processing the newest one.
+  // https://github.com/flutter/flutter/issues/197636
+  const bool update_needed =
+      !freeze && (ShouldUpdate() || NeedsReprocess(context, ToSkRect(bounds)));
+  const bool need_frame =
+      state_ != AttachmentState::kAttached || dl_image_ == nullptr;
+  const bool should_process_frame = update_needed || need_frame;
   if (should_process_frame) {
     ProcessFrame(context, ToSkRect(bounds));
   }
@@ -97,12 +108,18 @@ void SurfaceTextureExternalTexture::DrawFrame(
   auto source = DlColorSource::MakeImage(
       dl_image_, DlTileMode::kClamp, DlTileMode::kClamp, sampling, &transform);
 
-  DlPaint paintWithShader;
-  if (context.paint) {
-    paintWithShader = *context.paint;
-  }
+  DlPaint paintWithShader =
+      context.paint ? *context.paint
+                    // Set AA to false to preserve historical behavior. See
+                    // https://github.com/flutter/flutter/pull/193939
+                    : DlPaint().setAntiAlias(false);
   paintWithShader.setColorSource(source);
   context.canvas->DrawRect(DlRect::MakeWH(1, 1), paintWithShader);
+}
+
+bool SurfaceTextureExternalTexture::NeedsReprocess(const PaintContext& context,
+                                                   const SkRect& bounds) const {
+  return false;
 }
 
 void SurfaceTextureExternalTexture::OnGrContextDestroyed() {

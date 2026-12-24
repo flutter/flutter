@@ -23,27 +23,3 @@ abstract class LayerCanvas implements ui.Canvas {
   /// canvas. May give false negatives, but never false positives.
   bool quickReject(ui.Rect rect);
 }
-
-/// A [ui.Picture] that provides approximate bounds for the drawings contained
-/// within it.
-abstract class LayerPicture implements ui.Picture {
-  // This is a conservative bounding box of all the drawing primitives in this picture.
-  ui.Rect get cullRect;
-
-  /// Creates a copy of this picture.
-  ///
-  /// The copy points to the same underlying Skia picture as this picture.
-  LayerPicture clone();
-
-  /// Returns `true` if the picture has been disposed.
-  bool get isDisposed;
-}
-
-/// A [ui.PictureRecorder] which allows callers to know if it has been disposed.
-abstract class LayerPictureRecorder implements ui.PictureRecorder {
-  /// Whether this reference to the underlying picture recorder is [dispose]d.
-  ///
-  /// This only returns a valid value if asserts are enabled, and must not be
-  /// used otherwise.
-  bool get debugDisposed;
-}

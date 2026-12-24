@@ -586,7 +586,7 @@ class _ScreenshotPaintingContext extends PaintingContext {
   ///  * [RenderRepaintBoundary.toImage] for a similar API for [RenderObject]s
   ///    that are repaint boundaries that can be used outside of the inspector.
   ///  * [OffsetLayer.toImage] for a similar API at the layer level.
-  ///  * [dart:ui.Scene.toImage] for more information about the image returned.
+  ///  * [Scene.toImage] for more information about the image returned.
   static Future<ui.Image> toImage(
     RenderObject renderObject,
     Rect renderBounds, {
@@ -789,6 +789,7 @@ mixin WidgetInspectorService {
   /// normal interactions. Otherwise the previously selected widget is
   /// highlighted but the application can be interacted with normally.
   @visibleForTesting
+  // ignore: avoid_setters_without_getters
   set isSelectMode(bool enabled) {
     _changeWidgetSelectionMode(enabled);
   }
@@ -4429,7 +4430,7 @@ class InspectorSerializationDelegate implements DiagnosticsSerializationDelegate
   /// contain live object ids.
   ///
   /// Object ids returned as part of the json will remain live at least until
-  /// [WidgetInspectorService.disposeGroup()] is called on [groupName].
+  /// [WidgetInspectorService.disposeGroup] is called on [groupName].
   final String? groupName;
 
   /// Whether the tree should only include nodes created by the local project.

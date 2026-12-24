@@ -9,7 +9,7 @@ const int kMaxUnsignedSMI = 0x3FFFFFFFFFFFFFFF; // ignore: avoid_js_rounded_ints
 
 /// The dart:io implementation of [bitfield.BitField].
 class BitField<T extends dynamic> implements bitfield.BitField<T> {
-  /// The dart:io implementation of [bitfield.Bitfield()].
+  /// The dart:io implementation of [bitfield.BitField.new].
   BitField(this._length) : assert(_length <= _smiBits), _bits = _allZeros;
 
   /// The dart:io implementation of [bitfield.BitField.filled].

@@ -107,6 +107,7 @@ class ObjectKey extends LocalKey {
 
   @override
   String toString() {
+    // ignore: flutter_analyzer_plugin/no_runtimetype_in_tostring
     if (runtimeType == ObjectKey) {
       return '[${describeIdentity(value)}]';
     }
@@ -213,6 +214,7 @@ class LabeledGlobalKey<T extends State<StatefulWidget>> extends GlobalKey<T> {
   @override
   String toString() {
     final label = _debugLabel != null ? ' $_debugLabel' : '';
+    // ignore: flutter_analyzer_plugin/no_runtimetype_in_tostring
     if (runtimeType == LabeledGlobalKey) {
       return '[GlobalKey#${shortHash(this)}$label]';
     }
@@ -999,9 +1001,11 @@ abstract class State<T extends StatefulWidget> with Diagnosticable {
   /// {@endtemplate}
   ///
   /// You should not use [BuildContext.dependOnInheritedWidgetOfExactType] from this
-  /// method. However, [didChangeDependencies] will be called immediately
-  /// following this method, and [BuildContext.dependOnInheritedWidgetOfExactType] can
-  /// be used there.
+  /// method: the framework calls this method only once for each [State] object
+  /// and does not call it again when an inherited widget changes, so a value
+  /// read here from an inherited widget is never updated. However,
+  /// [didChangeDependencies] will be called immediately following this method,
+  /// and [BuildContext.dependOnInheritedWidgetOfExactType] can be used there.
   ///
   /// Implementations of this method should start with a call to the inherited
   /// method, as in `super.initState()`.
@@ -1154,10 +1158,22 @@ abstract class State<T extends StatefulWidget> with Diagnosticable {
   /// will, as a result of whatever state change was detected, change its result
   /// meaningfully.
   ///
+  /// To limit the cost of a rebuild, keep the [State] that calls [setState] as
+  /// close as possible to the widgets that actually change, rather than at the
+  /// top of a large subtree. When the changing state lives in a [Listenable]
+  /// (such as a [ChangeNotifier], an [Animation], or a [ValueNotifier]), a
+  /// [ListenableBuilder], an [AnimatedBuilder], or a [ValueListenableBuilder]
+  /// can rebuild only the part of the subtree that depends on it, without a
+  /// [setState] call in the enclosing [State].
+  ///
   /// See also:
   ///
   ///  * [StatefulWidget], the API documentation for which has a section on
   ///    performance considerations that are relevant here.
+  ///  * [ListenableBuilder], [AnimatedBuilder], and [ValueListenableBuilder],
+  ///    which rebuild a part of the widget tree when a [Listenable] notifies
+  ///    its listeners, so the enclosing [State] does not need to call
+  ///    [setState].
   @protected
   void setState(VoidCallback fn) {
     assert(() {
@@ -1301,7 +1317,22 @@ abstract class State<T extends StatefulWidget> with Diagnosticable {
   /// {@macro flutter.widgets.State.initState}
   ///
   /// Implementations of this method should end with a call to the inherited
-  /// method, as in `super.dispose()`.
+  /// method, as in `super.dispose()`. The framework does not wait for any
+  /// [Future] returned by this method, and checks that `super.dispose()` was
+  /// called as soon as this method returns, so this method should not be
+  /// asynchronous. Asynchronous cleanup can be started, without being awaited,
+  /// before calling `super.dispose()`. Any such cleanup continues after the
+  /// [State] is unmounted, so it must not access [context] or call [setState]
+  /// after an asynchronous gap, and it should handle its own errors.
+  ///
+  /// {@tool dartpad}
+  /// This example shows a [StatefulWidget] that listens to a [Stream]. Its
+  /// [State] cancels the subscription in [dispose] without awaiting the
+  /// returned [Future], and resubscribes in [didUpdateWidget] when the
+  /// widget is given a different stream.
+  ///
+  /// ** See code in examples/api/lib/widgets/framework/state.dispose.0.dart **
+  /// {@end-tool}
   ///
   /// ## Caveats
   ///
@@ -2221,7 +2252,7 @@ typedef ConditionalElementVisitor = bool Function(Element element);
 /// In particular, this means that within a build method, the build context of
 /// the widget which has the build method is not the same as the build context
 /// of the widgets returned by the build method. This can lead to some tricky cases.
-/// For example, [Theme.of(context)] looks for the nearest enclosing [Theme] of
+/// For example, [Theme.of] looks for the nearest enclosing [Theme] of
 /// the given build context. If a build method for a widget Q includes a [Theme]
 /// within its returned widget tree, and attempts to use [Theme.of] passing its
 /// own context, the build method for Q will not find that [Theme] object. It
@@ -6045,7 +6076,7 @@ class StatefulElement extends ComponentElement {
   @override
   void unmount() {
     super.unmount();
-    state.dispose();
+    final debugCheckForReturnedFuture = state.dispose() as Object?;
     assert(() {
       if (state._debugLifecycleState == _StateLifecycle.defunct) {
         return true;
@@ -6056,6 +6087,13 @@ class StatefulElement extends ComponentElement {
           'dispose() implementations must always call their superclass dispose() method, to ensure '
           'that all the resources used by the widget are fully released.',
         ),
+        if (debugCheckForReturnedFuture is Future)
+          ErrorHint(
+            '${state.runtimeType}.dispose() returned a Future, but the framework does not await '
+            'dispose(), so super.dispose() must be called synchronously, not after an await. '
+            'Consider making dispose() synchronous and starting any asynchronous cleanup '
+            'without awaiting it.',
+          ),
       ]);
     }());
     state._element = null;
@@ -6075,10 +6113,10 @@ class StatefulElement extends ComponentElement {
           ),
           ErrorDescription(
             'When an inherited widget changes, for example if the value of Theme.of() changes, '
-            "its dependent widgets are rebuilt. If the dependent widget's reference to "
-            'the inherited widget is in a constructor or an initState() method, '
-            'then the rebuilt dependent widget will not reflect the changes in the '
-            'inherited widget.',
+            'its dependent widgets are rebuilt. The framework calls initState() only once for '
+            'each State object and does not call it again for those rebuilds, so a value that '
+            'initState() reads from an inherited widget is never updated when that inherited '
+            'widget changes.',
           ),
           ErrorHint(
             'Typically references to inherited widgets should occur in widget build() methods. Alternatively, '

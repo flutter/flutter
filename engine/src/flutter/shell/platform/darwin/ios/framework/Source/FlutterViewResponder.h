@@ -5,7 +5,7 @@
 #ifndef FLUTTER_SHELL_PLATFORM_DARWIN_IOS_FRAMEWORK_SOURCE_FLUTTERVIEWRESPONDER_H_
 #define FLUTTER_SHELL_PLATFORM_DARWIN_IOS_FRAMEWORK_SOURCE_FLUTTERVIEWRESPONDER_H_
 
-#import <Foundation/Foundation.h>
+#import <UIKit/UIKit.h>
 
 NS_ASSUME_NONNULL_BEGIN
 
@@ -19,33 +19,33 @@ NS_ASSUME_NONNULL_BEGIN
 /**
  * See `-[UIResponder touchesBegan:withEvent:]`
  */
-- (void)touchesBegan:(NSSet*)touches withEvent:(UIEvent*)event;
+- (void)touchesBegan:(NSSet<UITouch*>*)touches withEvent:(nullable UIEvent*)event;
 
 /**
  * See `-[UIResponder touchesMoved:withEvent:]`
  */
-- (void)touchesMoved:(NSSet*)touches withEvent:(UIEvent*)event;
+- (void)touchesMoved:(NSSet<UITouch*>*)touches withEvent:(nullable UIEvent*)event;
 
 /**
  * See `-[UIResponder touchesEnded:withEvent:]`
  */
-- (void)touchesEnded:(NSSet*)touches withEvent:(UIEvent*)event;
+- (void)touchesEnded:(NSSet<UITouch*>*)touches withEvent:(nullable UIEvent*)event;
 
 /**
  * See `-[UIResponder touchesCancelled:withEvent:]`
  */
-- (void)touchesCancelled:(NSSet*)touches withEvent:(UIEvent*)event;
+- (void)touchesCancelled:(NSSet<UITouch*>*)touches withEvent:(nullable UIEvent*)event;
 
 /**
  * See `-[UIResponder touchesEstimatedPropertiesUpdated:]`
  */
-- (void)touchesEstimatedPropertiesUpdated:(NSSet*)touches;
+- (void)touchesEstimatedPropertiesUpdated:(NSSet<UITouch*>*)touches;
 
 /**
  * Send touches to the Flutter Engine while forcing the change type to be cancelled.
  * The `phase`s in `touches` are ignored.
  */
-- (void)forceTouchesCancelled:(NSSet*)touches;
+- (void)forceTouchesCancelled:(NSSet<UITouch*>*)touches;
 
 /**
  * Returns YES if a platform view should accept the gesture started at specified location.

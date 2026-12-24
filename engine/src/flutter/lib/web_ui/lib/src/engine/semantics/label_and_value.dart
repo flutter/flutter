@@ -157,16 +157,25 @@ final class DomTextRepresentation extends LabelRepresentationBehavior {
     if (label == _previousLabel) {
       return;
     }
+    _previousLabel = label;
 
     _domText?.remove();
     final DomText domText = domDocument.createTextNode(label);
     _domText = domText;
     semanticsObject.element.appendChild(domText);
+
+    // Clip the text to the node's rect. Text that overflows, such as a long
+    // label wrapping inside a small button, is still hit-tested by the browser
+    // and would steal taps from nodes underneath it. This is safe because DOM
+    // text is only used by nodes without children.
+    semanticsObject.element.style.overflow = 'hidden';
   }
 
   @override
   void cleanUp() {
+    _previousLabel = null;
     _domText?.remove();
+    semanticsObject.element.style.overflow = 'visible';
   }
 
   // DOM text does not introduce extra DOM elements, so focus should go to the
@@ -473,6 +482,10 @@ class LabelAndValue extends SemanticBehavior {
   }
 
   LabelRepresentationBehavior? _representation;
+
+  /// Whether this behavior is currently rendering a label, value, or tooltip
+  /// into the DOM.
+  bool get hasContent => _representation != null;
 
   /// Return the representation that should be used based on the current
   /// parameters of the semantic node.

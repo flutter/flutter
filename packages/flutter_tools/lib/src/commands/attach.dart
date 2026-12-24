@@ -5,7 +5,6 @@
 import 'dart:async';
 
 import 'package:meta/meta.dart';
-import 'package:unified_analytics/unified_analytics.dart';
 import 'package:vm_service/vm_service.dart';
 
 import '../android/android_device.dart';
@@ -13,30 +12,32 @@ import '../base/common.dart';
 import '../base/file_system.dart';
 import '../base/io.dart';
 import '../base/logger.dart';
+import '../base/net.dart';
 import '../base/signals.dart';
 import '../base/terminal.dart';
 import '../build_info.dart';
-import '../build_system/build_system.dart';
-import '../build_system/build_targets.dart';
 import '../compile.dart';
-import '../context/tool_context.dart';
+import '../convert.dart';
 import '../daemon.dart';
 import '../device.dart';
+import '../device_port_forwarder.dart';
 import '../device_vm_service_discovery_for_attach.dart';
-import '../features.dart';
-import '../hook_runner.dart' show hookRunner;
+import '../hook_runner.dart' show FlutterHookRunner;
 import '../ios/devices.dart';
 import '../ios/simulators.dart';
 import '../macos/macos_ipad_device.dart';
-import '../macos/xcode.dart';
 import '../mdns_discovery.dart';
+import '../project.dart';
 import '../resident_runner.dart';
 import '../run_cold.dart';
 import '../run_hot.dart';
 import '../runner/flutter_command.dart';
-import '../runner/flutter_command_runner.dart';
 import '../vmservice.dart';
 import 'daemon.dart';
+
+/// Dependencies required by [AttachCommand].
+abstract interface class AttachCommandContext
+    implements AppDaemonContext, TargetDevicesCommandContext {}
 
 /// A Flutter-command that attaches to applications that have been launched
 /// without `flutter run`.
@@ -63,87 +64,89 @@ import 'daemon.dart';
 ///
 /// To attach to a flutter mod running on a fuchsia device, `--module` must
 /// also be provided.
-class AttachCommand extends FlutterCommand {
+class AttachCommand extends FlutterCommand<AttachCommandContext>
+    with TargetDevicesCommandMixin<AttachCommandContext> {
   AttachCommand({
-    required this._buildSystem,
-    required this._buildTargets,
-    required ToolContext super.toolContext,
-    required this._xcode,
+    required super.context,
     HotRunnerFactory? hotRunnerFactory,
-    bool verboseHelp = false,
+    HttpClientFactory? httpClientFactory,
+    super.verboseHelp = false,
   }) : _hotRunnerFactory = hotRunnerFactory ?? HotRunnerFactory(),
-       _toolContext = toolContext {
-    addBuildModeFlags(verboseHelp: verboseHelp, defaultToRelease: false, excludeRelease: true);
-    usesTargetOption();
-    usesPortOptions(verboseHelp: verboseHelp);
-    usesIpv6Flag(verboseHelp: verboseHelp);
-    usesFilesystemOptions(hide: !verboseHelp);
-    usesFuchsiaOptions(hide: !verboseHelp);
-    usesDartDefineOption();
-    usesDeviceUserOption();
-    addEnableExperimentation(hide: !verboseHelp);
-    usesInitializeFromDillOption(hide: !verboseHelp);
-    usesNativeAssetsOption(hide: !verboseHelp);
-    argParser
-      ..addOption(
-        'debug-port',
-        hide: !verboseHelp,
-        help:
-            '(deprecated) Device port where the Dart VM Service is listening. Requires '
-            '"--disable-service-auth-codes" to also be provided to the Flutter '
-            'application at launch, otherwise this command will fail to connect to '
-            'the application. In general, "--debug-url" should be used instead.',
-      )
-      ..addOption(
-        'debug-url',
-        aliases: <String>['debug-uri'], // supported for historical reasons
-        help: 'The URL at which the Dart VM Service is listening.',
-      )
-      ..addOption(
-        'app-id',
-        help:
-            'The package name (Android) or bundle identifier (iOS) for the app. '
-            'This can be specified to avoid being prompted if multiple Dart VM Service ports '
-            'are advertised.\n'
-            'If you have multiple devices or emulators running, you should include the '
-            'device hostname as well, e.g. "com.example.myApp@my-iphone".\n'
-            'This parameter is case-insensitive.',
-      )
-      ..addOption(
-        'pid-file',
-        help:
-            'Specify a file to write the process ID to. '
-            'You can send SIGUSR1 to trigger a hot reload '
-            'and SIGUSR2 to trigger a hot restart. '
-            'The file is created when the signal handlers '
-            'are hooked and deleted when they are removed.',
-      )
-      ..addFlag(
-        'report-ready',
-        help:
-            'Print "ready" to the console after handling a keyboard command.\n'
-            'This is primarily useful for tests and other automation, but consider '
-            'using "--machine" instead.',
-        hide: !verboseHelp,
-      )
-      ..addOption('project-root', hide: !verboseHelp, help: 'Normally used only in run target.');
-    addMachineOutputFlag(verboseHelp: verboseHelp);
-    usesTrackWidgetCreation(verboseHelp: verboseHelp);
-    addDdsOptions(verboseHelp: verboseHelp);
-    addDevToolsOptions(verboseHelp: verboseHelp);
-    usesDeviceTimeoutOption();
-    usesDeviceConnectionOption();
-    usesAdbLogFilteringOption(hide: !verboseHelp);
+       _httpClientFactory = httpClientFactory ?? HttpClient.new {
+    registerOptionBundles(const <OptionBundle>[
+      BuildModeOptionsBundle(defaultToRelease: false, excludeRelease: true),
+      VmServicePortOptionsBundle(),
+      FilesystemOptionsBundle(),
+      DeviceDiscoveryOptionsBundle(includeDeviceUser: true),
+      ResidentCompilerOptionsBundle(),
+      DdsAndDevToolsOptionsBundle(),
+    ]);
+    argParser.addDescriptors(const <OptionDescriptor<Object?>>[
+      CommonOptions.target,
+      DebuggingOptionDescriptors.fuchsiaTargetModel,
+      DebuggingOptionDescriptors.fuchsiaModule,
+      CommonOptions.dartDefines,
+      CommonOptions.dartDefineFromFile,
+      CommonOptions.enableExperiment,
+      _debugPort,
+      _debugUrl,
+      _appId,
+      DebuggingOptionDescriptors.pidFile,
+      DebuggingOptionDescriptors.reportReady,
+      DebuggingOptionDescriptors.projectRoot,
+      CommonOptions.machine,
+      BuildInfoOptions.trackWidgetCreation,
+      DebuggingOptionDescriptors.adbLogFiltering,
+    ], verboseHelp: verboseHelp);
   }
 
-  final HotRunnerFactory _hotRunnerFactory;
-  final ToolContext _toolContext;
-  final BuildSystem _buildSystem;
-  final BuildTargets _buildTargets;
-  final Xcode? _xcode;
+  static const _debugPort = StringOptionDescriptor(
+    name: 'debug-port',
+    verboseOnly: true,
+    help:
+        '(deprecated) Device port where the Dart VM Service is listening. Requires '
+        '"--disable-service-auth-codes" to also be provided to the Flutter '
+        'application at launch, otherwise this command will fail to connect to '
+        'the application. In general, "--debug-url" should be used instead.',
+  );
 
-  @override
-  ToolContext get toolContext => _toolContext;
+  static const _debugUrl = StringOptionDescriptor(
+    name: 'debug-url',
+    aliases: <String>['debug-uri'], // supported for historical reasons
+    help:
+        'The URL at which the Dart VM Service is listening. May be either an '
+        'on-device URL (which will be port-forwarded) or a URL that is already '
+        'reachable on the host (such as one printed by "flutter run").',
+  );
+
+  static const _appId = StringOptionDescriptor(
+    name: 'app-id',
+    help:
+        'The package name (Android) or bundle identifier (iOS) for the app. '
+        'This can be specified to avoid being prompted if multiple Dart VM Service ports '
+        'are advertised.\n'
+        'If you have multiple devices or emulators running, you should include the '
+        'device hostname as well, e.g. "com.example.myApp@my-iphone".\n'
+        'This parameter is case-insensitive.',
+  );
+
+  static const _directProxy = 'DIRECT';
+
+  // Cap the host probe timeout at 500ms. Linux and macOS reject closed
+  // loopback ports immediately with ECONNREFUSED, whereas Windows retries
+  // loopback SYNs for 1-2s; a short cap keeps the fallback to device port
+  // forwarding fast while giving a live local VM Service or DDS plenty of
+  // time to respond.
+  static const _hostVmServiceProbeTimeout = Duration(milliseconds: 500);
+  static const _localhostHostname = 'localhost';
+  static const _wsScheme = 'ws';
+  static const _wsPathSegment = 'ws';
+  static const _supportedProbeSchemes = <String>{'http', _wsScheme};
+  static const _vmServiceVersionMethod = 'getVersion';
+  static const _vmServiceVersionType = 'Version';
+
+  final HotRunnerFactory _hotRunnerFactory;
+  final HttpClientFactory _httpClientFactory;
 
   @override
   final name = 'attach';
@@ -172,18 +175,19 @@ known, it can be explicitly provided to attach via the command-line, e.g.
   bool get refreshWirelessDevices => true;
 
   int? get debugPort {
-    if (argResults!['debug-port'] == null) {
+    final String? port = getValue(_debugPort);
+    if (port == null) {
       return null;
     }
     try {
-      return int.parse(stringArg('debug-port')!);
+      return int.parse(port);
     } on Exception catch (error) {
       throwToolExit('Invalid port for `--debug-port`: $error');
     }
   }
 
   Uri? get debugUri {
-    final String? debugUrl = stringArg('debug-url');
+    final String? debugUrl = getValue(_debugUrl);
     if (debugUrl == null) {
       return null;
     }
@@ -197,11 +201,9 @@ known, it can be explicitly provided to attach via the command-line, e.g.
     return uri;
   }
 
-  String? get appId {
-    return stringArg('app-id');
-  }
+  String? get appId => getValue(_appId);
 
-  String? get userIdentifier => stringArg(FlutterOptions.kDeviceUser);
+  String? get userIdentifier => getValue(CommonOptions.deviceUser);
 
   @override
   Future<void> validateCommand() async {
@@ -221,7 +223,7 @@ known, it can be explicitly provided to attach via the command-line, e.g.
     if (!_isIOSDevice(targetDevice) &&
         debugPort == null &&
         debugUri == null &&
-        argResults!.wasParsed(FlutterCommand.ipv6Flag)) {
+        wasParsed(DebuggingOptionDescriptors.ipv6)) {
       throwToolExit(
         'When the --debug-port or --debug-url is unknown, this command determines '
         'the value of --ipv6 on its own.',
@@ -229,7 +231,7 @@ known, it can be explicitly provided to attach via the command-line, e.g.
     }
     if (debugPort == null &&
         debugUri == null &&
-        argResults!.wasParsed(FlutterCommand.vmServicePortOption)) {
+        wasParsed(DebuggingOptionDescriptors.vmServicePort)) {
       throwToolExit(
         'When the --debug-port or --debug-url is unknown, this command does not use '
         'the value of --vm-service-port.',
@@ -242,7 +244,7 @@ known, it can be explicitly provided to attach via the command-line, e.g.
     if (userIdentifier != null) {
       final Device? device = await findTargetDevice();
       if (device is! AndroidDevice) {
-        throwToolExit('--${FlutterOptions.kDeviceUser} is only supported for Android');
+        throwToolExit('--${CommonOptions.deviceUser.name} is only supported for Android');
       }
     }
   }
@@ -255,7 +257,7 @@ known, it can be explicitly provided to attach via the command-line, e.g.
       throwToolExit('Did not find any valid target devices.');
     }
 
-    final bool machineMode = boolArg(FlutterGlobalOptions.kMachineFlag);
+    final bool machineMode = getValue(CommonOptions.machine);
 
     try {
       await (machineMode ? _attachDaemon(device: device) : _attach(device: device));
@@ -268,7 +270,7 @@ known, it can be explicitly provided to attach via the command-line, e.g.
       // However we exited from the runner, ensure the terminal has line mode
       // and echo mode enabled before we return the user to the shell.
       try {
-        toolContext.terminal.singleCharMode = false;
+        context.terminal.singleCharMode = false;
       } on StdinException {
         // Do nothing, if the STDIN handle is no longer available, there is nothing actionable for us to do at this point
       }
@@ -278,12 +280,12 @@ known, it can be explicitly provided to attach via the command-line, e.g.
   }
 
   Future<void> _attach({required Device device}) async {
-    final ToolContext(
+    final AttachCommandContext(
       :Logger logger,
       :ProcessInfo processInfo,
       :Signals signals,
       :Terminal terminal,
-    ) = toolContext;
+    ) = context;
     terminal.usesTerminalUi = true;
     final ResidentRunner runner = await _discoverVmServiceAndCreateResidentRunner(device: device);
     final onAppStart = Completer<void>.sync();
@@ -297,8 +299,8 @@ known, it can be explicitly provided to attach via the command-line, e.g.
                 terminal: terminal,
                 signals: signals,
                 processInfo: processInfo,
-                reportReady: boolArg('report-ready'),
-                pidFile: stringArg('pid-file'),
+                reportReady: getValue(DebuggingOptionDescriptors.reportReady),
+                pidFile: getValue(DebuggingOptionDescriptors.pidFile),
               )
               ..registerSignalHandlers()
               ..setupTerminal();
@@ -312,22 +314,17 @@ known, it can be explicitly provided to attach via the command-line, e.g.
   }
 
   Future<void> _attachDaemon({required Device device}) async {
-    final ToolContext(:FileSystem fs, :Logger logger, :Stdio stdio) = toolContext;
+    final AttachCommandContext(:FileSystem fs, :Logger logger, :Stdio stdio) = context;
     final daemon = Daemon(
       DaemonConnection(
         daemonStreams: DaemonStreams.fromStdio(stdio, logger: logger),
         logger: logger,
       ),
-      analytics: analytics,
-      buildSystem: _buildSystem,
-      buildTargets: _buildTargets,
-      toolContext: toolContext,
-      xcode: _xcode,
+      context: context,
       notifyingLogger: (logger is NotifyingLogger)
           ? logger
           : NotifyingLogger(verbose: logger.isVerbose, parent: logger),
       logToStdout: true,
-      featureFlags: featureFlags,
     );
 
     final ResidentRunner runner = await _discoverVmServiceAndCreateResidentRunner(device: device);
@@ -357,18 +354,23 @@ known, it can be explicitly provided to attach via the command-line, e.g.
     await app.runner.waitForAppToFinish();
   }
 
+  /// Factory used to construct the [ResidentCompiler] for the attached device.
+  @protected
+  ResidentCompilerFactory get residentCompilerFactory => const ResidentCompilerFactory();
+
   Future<ResidentRunner> _discoverVmServiceAndCreateResidentRunner({required Device device}) async {
+    final AttachCommandContext(:FileSystem fs, :FlutterProjectFactory projectFactory) = context;
     final Future<Uri> vmServiceUri = _discoverVmService(device: device);
     vmServiceUri.ignore();
 
     final BuildInfo buildInfo = await getBuildInfo();
 
-    final FlutterDevice flutterDevice = await FlutterDevice.create(
-      device,
-      toolContext: toolContext,
+    final FlutterDevice flutterDevice = await device.createFlutterDevice(
       buildInfo: buildInfo,
-      target: targetFile,
-      targetModelOverride: TargetModel(stringArg('target-model')!),
+      context: context,
+      flutterProject: projectFactory.fromDirectory(fs.currentDirectory),
+      residentCompilerFactory: residentCompilerFactory,
+      targetModelOverride: TargetModel(getValue(DebuggingOptionDescriptors.fuchsiaTargetModel)),
       userIdentifier: userIdentifier,
     );
     flutterDevice.vmServiceUri = vmServiceUri;
@@ -380,55 +382,69 @@ known, it can be explicitly provided to attach via the command-line, e.g.
       devToolsServerAddress: devToolsServerAddress,
       usingCISystem: usingCISystem,
       debugLogsDirectoryPath: debugLogsDirectoryPath,
-      enableDevTools: boolArg(FlutterCommand.kEnableDevTools),
+      enableDevTools: getValue(DebuggingOptionDescriptors.enableDevTools),
       ipv6: ipv6!,
-      printDtd: boolArg(FlutterGlobalOptions.kPrintDtd, global: true),
+      printDtd: getValue(CommonOptions.printDtd),
       adbLogFiltering:
-          argParser.options.containsKey('adb-log-filtering') && boolArg('adb-log-filtering'),
+          hasOption(DebuggingOptionDescriptors.adbLogFiltering) &&
+          getValue(DebuggingOptionDescriptors.adbLogFiltering),
     );
 
     return buildInfo.isDebug
         ? _hotRunnerFactory.build(
             flutterDevices,
+            context: context,
             target: targetFile,
             debuggingOptions: debuggingOptions,
-            projectRootPath: stringArg('project-root'),
-            dillOutputPath: stringArg('output-dill'),
-            nativeAssetsYamlFile: stringArg(FlutterOptions.kNativeAssetsYamlFile),
-            analytics: analytics,
-            buildSystem: _buildSystem,
-            buildTargets: _buildTargets,
-            toolContext: toolContext,
-            xcode: _xcode,
+            projectRootPath: getValue(DebuggingOptionDescriptors.projectRoot),
+            dillOutputPath: getValue(BuildInfoOptions.outputDill),
+            nativeAssetsYamlFile: getValue(BuildInfoOptions.nativeAssetsYamlFile),
+            dartBuilder: context.flutterHookRunner,
           )
         : ColdRunner(
             flutterDevices,
+            context: context,
             target: targetFile,
             debuggingOptions: debuggingOptions,
-            dartBuilder: hookRunner,
-            analytics: analytics,
-            buildSystem: _buildSystem,
-            buildTargets: _buildTargets,
-            toolContext: toolContext,
-            xcode: _xcode,
+            dartBuilder: context.flutterHookRunner,
           );
   }
 
   Future<Uri> _discoverVmService({required Device device}) async {
-    final Logger logger = toolContext.logger;
+    final Logger logger = context.logger;
     final bool usesIpv6 = ipv6!;
     final String ipv6Loopback = InternetAddress.loopbackIPv6.address;
     final String ipv4Loopback = InternetAddress.loopbackIPv4.address;
     final hostname = usesIpv6 ? ipv6Loopback : ipv4Loopback;
     final bool isWirelessIOSDevice = (device is IOSDevice) && device.isWirelesslyConnected;
 
-    if (!isWirelessIOSDevice && (debugPort != null || debugUri != null)) {
+    final Uri? explicitDebugUri = debugUri;
+    if (!isWirelessIOSDevice && (debugPort != null || explicitDebugUri != null)) {
+      final int? configuredHostPort = hostVmservicePort;
+      final DevicePortForwarder? portForwarder = device.portForwarder;
+      // `buildVMServiceUri` treats the port in `--debug-url` as an on-device
+      // port and forwards it (for example via `adb forward` or `iproxy`). When
+      // attaching with a host-side DDS or VM Service URL printed by an active
+      // `flutter run` session, nothing is listening on that port on the device,
+      // so forwarding would fail.
+      //
+      // Probe the host first when `--host-vmservice-port` is not explicitly set
+      // (which already skips forwarding) and the device uses a real forwarder.
+      if (explicitDebugUri != null &&
+          (configuredHostPort == null || configuredHostPort == 0) &&
+          portForwarder != null &&
+          portForwarder is! NoOpDevicePortForwarder) {
+        final Uri? hostUri = await _probeHostVmServiceUri(explicitDebugUri, logger: logger);
+        if (hostUri != null) {
+          return hostUri;
+        }
+      }
       return buildVMServiceUri(
         device,
-        debugUri?.host ?? hostname,
-        debugPort ?? debugUri!.port,
-        hostVmservicePort,
-        debugUri?.path,
+        explicitDebugUri?.host ?? hostname,
+        debugPort ?? explicitDebugUri!.port,
+        configuredHostPort,
+        explicitDebugUri?.path,
       );
     }
 
@@ -437,7 +453,7 @@ known, it can be explicitly provided to attach via the command-line, e.g.
 
     final VMServiceDiscoveryForAttach vmServiceDiscovery = device.getVMServiceDiscoveryForAttach(
       appId: appId,
-      fuchsiaModule: stringArg('module'),
+      fuchsiaModule: getValue(DebuggingOptionDescriptors.fuchsiaModule),
       filterDevicePort: devicePort,
       expectedHostPort: hostVmservicePort,
       ipv6: usesIpv6,
@@ -480,6 +496,83 @@ known, it can be explicitly provided to attach via the command-line, e.g.
     }
   }
 
+  /// Checks whether [uri] is already served by a live Dart VM Service or DDS
+  /// instance on the host machine.
+  ///
+  /// Returns the normalized HTTP base URI (with a trailing slash, and with any
+  /// trailing `/ws` segment stripped for `ws://` URIs) when the host responds
+  /// to `GET <uri>/getVersion` with a VM Service `Version` payload, or `null`
+  /// if the probe fails so the caller falls back to device port forwarding.
+  ///
+  /// Only loopback `http` and `ws` URIs are probed so non-local addresses are
+  /// never contacted directly. Verifying the auth-coded `getVersion` response
+  /// prevents false positives if an unrelated local server, or a different VM
+  /// Service instance with another auth code (which returns HTTP 403), is
+  /// listening on the same port. When the target was launched with
+  /// `--disable-service-auth-codes`, the path is `/` and any unauthenticated VM
+  /// Service listening on that loopback port will match.
+  Future<Uri?> _probeHostVmServiceUri(Uri uri, {required Logger logger}) async {
+    final String host = uri.host;
+    final bool isLoopback =
+        host.toLowerCase() == _localhostHostname ||
+        (InternetAddress.tryParse(host)?.isLoopback ?? false);
+    if (!_supportedProbeSchemes.contains(uri.scheme) || !isLoopback) {
+      return null;
+    }
+    // Normalize `ws://` to `http://`, strip any trailing `/ws` segment from
+    // WebSocket URLs, and ensure a trailing slash so `resolve` appends
+    // `getVersion` beneath the auth-code path segment and the returned URI
+    // matches the shape produced by `buildVMServiceUri`.
+    String path = uri.path.endsWith('/') ? uri.path : '${uri.path}/';
+    if (uri.scheme == _wsScheme && path.endsWith('/$_wsPathSegment/')) {
+      path = path.substring(0, path.length - _wsPathSegment.length - 1);
+    }
+    final hostUri = Uri(scheme: 'http', host: host, port: uri.port, path: path);
+    final Uri versionUri = hostUri.resolve(_vmServiceVersionMethod);
+    final HttpClient httpClient = _httpClientFactory()
+      ..connectionTimeout = _hostVmServiceProbeTimeout
+      // Bypass any configured HTTP proxy so loopback probes connect directly.
+      ..findProxy = (_) => _directProxy;
+    Future<bool> probe() async {
+      final HttpClientRequest request = await httpClient.getUrl(versionUri);
+      // Do not follow redirects so an unrelated local server cannot redirect
+      // the probe to another endpoint.
+      request.followRedirects = false;
+      final HttpClientResponse response = await request.close();
+      if (response.statusCode != HttpStatus.ok) {
+        return false;
+      }
+      final String body = await response.transform(utf8.decoder).join();
+      final Object? decoded = jsonDecode(body);
+      if (decoded case {'result': {'type': _vmServiceVersionType}}) {
+        return true;
+      }
+      return false;
+    }
+
+    try {
+      // Bound the full request and body read so a stalled local listener cannot
+      // delay falling back to port forwarding.
+      if (await probe().timeout(_hostVmServiceProbeTimeout)) {
+        logger.printStatus(
+          'Dart VM Service at $hostUri is already reachable on the host; skipping port forwarding.',
+        );
+        return hostUri;
+      }
+    } on TimeoutException {
+      logger.printTrace('Timed out probing host Dart VM Service at $versionUri.');
+    } on IOException catch (error) {
+      logger.printTrace('Host Dart VM Service probe failed for $versionUri: $error');
+    } on FormatException catch (error) {
+      logger.printTrace(
+        'Host endpoint at $versionUri did not return valid VM Service JSON: $error',
+      );
+    } finally {
+      httpClient.close(force: true);
+    }
+    return null;
+  }
+
   bool _isIOSDevice(Device device) {
     return (device.platformType == PlatformType.ios) || (device is MacOSDesignedForIPadDevice);
   }
@@ -488,15 +581,12 @@ known, it can be explicitly provided to attach via the command-line, e.g.
 class HotRunnerFactory {
   HotRunner build(
     List<FlutterDevice> devices, {
-    required Analytics analytics,
-    required BuildSystem buildSystem,
-    required BuildTargets buildTargets,
+    required ResidentRunnerContext context,
     required DebuggingOptions debuggingOptions,
     required String target,
-    required ToolContext toolContext,
-    required Xcode? xcode,
     File? applicationBinary,
     bool benchmarkMode = false,
+    FlutterHookRunner? dartBuilder,
     String? dillOutputPath,
     bool hostIsIde = false,
     String? nativeAssetsYamlFile,
@@ -504,13 +594,9 @@ class HotRunnerFactory {
     bool stayResident = true,
   }) => HotRunner(
     devices,
-    analytics: analytics,
-    buildSystem: buildSystem,
-    buildTargets: buildTargets,
+    context: context,
     debuggingOptions: debuggingOptions,
     target: target,
-    toolContext: toolContext,
-    xcode: xcode,
     benchmarkMode: benchmarkMode,
     applicationBinary: applicationBinary,
     hostIsIde: hostIsIde,
@@ -518,7 +604,7 @@ class HotRunnerFactory {
     dillOutputPath: dillOutputPath,
     stayResident: stayResident,
     nativeAssetsYamlFile: nativeAssetsYamlFile,
-    dartBuilder: hookRunner,
+    dartBuilder: dartBuilder,
   );
 }
 

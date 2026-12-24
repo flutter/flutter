@@ -294,7 +294,7 @@ enum BlendMode {
 enum Clip { none, hardEdge, antiAlias, antiAliasWithSaveLayer }
 
 abstract class Paint {
-  factory Paint() => engine.renderer.createPaint();
+  factory Paint() => engine.EnginePaint();
 
   factory Paint.from(Paint other) {
     final paint = Paint();
@@ -645,9 +645,13 @@ class ImageFilter {
     double sigmaX = 0.0,
     double sigmaY = 0.0,
     TileMode? tileMode,
-    // ignore: avoid_unused_constructor_parameters
     Rect? bounds,
-  }) => engine.EngineImageFilter.blur(sigmaX: sigmaX, sigmaY: sigmaY, tileMode: tileMode);
+  }) => engine.EngineImageFilter.blur(
+    sigmaX: sigmaX,
+    sigmaY: sigmaY,
+    tileMode: tileMode,
+    bounds: bounds,
+  );
 
   factory ImageFilter.dilate({double radiusX = 0.0, double radiusY = 0.0}) =>
       engine.EngineImageFilter.dilate(radiusX: radiusX, radiusY: radiusY);
@@ -748,27 +752,15 @@ Future<Codec> instantiateImageCodecWithSize(
   ImmutableBuffer buffer, {
   TargetImageSizeCallback? getTargetSize,
 }) async {
-  Codec? codec;
-  FrameInfo? info;
   try {
     if (getTargetSize == null) {
       return await engine.engineInstantiateImageCodec(buffer._list!);
-    } else {
-      codec = await engine.engineInstantiateImageCodec(buffer._list!);
-      info = await codec.getNextFrame();
-      final int width = info.image.width;
-      final int height = info.image.height;
-      final TargetImageSize targetSize = getTargetSize(width, height);
-      return await engine.engineInstantiateImageCodec(
-        buffer._list!,
-        targetWidth: targetSize.width,
-        targetHeight: targetSize.height,
-        allowUpscaling: false,
-      );
     }
+    return await engine.engineInstantiateImageCodecWithSize(
+      buffer._list!,
+      getTargetSize: getTargetSize,
+    );
   } finally {
-    info?.image.dispose();
-    codec?.dispose();
     buffer.dispose();
   }
 }
@@ -802,8 +794,8 @@ Future<void> _decodeImageFromListAsync(Uint8List list, ImageDecoderCallback call
 // Encodes the input pixels into a BMP file that supports transparency.
 //
 // The `pixels` should be the scanlined raw pixels, 4 bytes per pixel, from left
-// to right, then from top to down. The order of the 4 bytes of pixels is
-// decided by `format`.
+// to right, then from top to down. Each row starts `rowBytes` bytes after the
+// previous one. The order of the 4 bytes of pixels is decided by `format`.
 Future<Codec> createBmp(Uint8List pixels, int width, int height, int rowBytes, PixelFormat format) {
   final bool swapRedBlue = switch (format) {
     PixelFormat.bgra8888 => true,
@@ -812,6 +804,10 @@ Future<Codec> createBmp(Uint8List pixels, int width, int height, int rowBytes, P
       'RGB conversion from rgbaFloat32 data is not implemented',
     ),
   };
+  final int rowLength = width * 4;
+  if (rowBytes < rowLength) {
+    throw RangeError.range(rowBytes, rowLength, null, 'rowBytes');
+  }
 
   // See https://en.wikipedia.org/wiki/BMP_file_format for format examples.
   // The header is in the 108-byte BITMAPV4HEADER format, or as called by
@@ -859,18 +855,15 @@ Future<Codec> createBmp(Uint8List pixels, int width, int height, int rowBytes, P
   bmpData.setUint32(0x42, 0xFF000000, Endian.little);
 
   var destinationByte = headerSize;
-  final combinedPixels = Uint32List.sublistView(pixels);
+  final Uint8List bmpBytes = bmpData.buffer.asUint8List();
   // BMP is scanlined from bottom to top. Rearrange here.
   for (int rowCount = height - 1; rowCount >= 0; rowCount -= 1) {
-    int sourcePixel = rowCount * rowBytes;
-    for (var colCount = 0; colCount < width; colCount += 1) {
-      bmpData.setUint32(destinationByte, combinedPixels[sourcePixel], Endian.little);
-      destinationByte += 4;
-      sourcePixel += 1;
-    }
+    final int sourceByte = rowCount * rowBytes;
+    bmpBytes.setRange(destinationByte, destinationByte + rowLength, pixels, sourceByte);
+    destinationByte += rowLength;
   }
 
-  return instantiateImageCodec(bmpData.buffer.asUint8List());
+  return instantiateImageCodec(bmpBytes);
 }
 
 void decodeImageFromPixels(
@@ -1081,15 +1074,10 @@ class ImageDescriptor {
       throw StateError('Object is disposed');
     }
     if (_width == null) {
-      return instantiateImageCodec(
-        _data!,
-        targetWidth: targetWidth,
-        targetHeight: targetHeight,
-        allowUpscaling: false,
-      );
+      return instantiateImageCodec(_data!, targetWidth: targetWidth, targetHeight: targetHeight);
     }
 
-    return createBmp(_data!, width, height, _rowBytes ?? width, _format!);
+    return createBmp(_data!, width, height, _rowBytes ?? width * 4, _format!);
   }
 }
 
@@ -1183,6 +1171,11 @@ abstract class ImageSamplerSlot {
 }
 
 abstract class FragmentShader implements Shader {
+  @Deprecated(
+    'Use getUniformFloat, getUniformVec2, getUniformVec3, getUniformVec4, or a related method '
+    'to set uniforms by name instead. '
+    'This feature was deprecated after v3.51.0-0.1.pre.',
+  )
   void setFloat(int index, double value);
 
   void setImageSampler(int index, Image image, {FilterQuality filterQuality = FilterQuality.none});

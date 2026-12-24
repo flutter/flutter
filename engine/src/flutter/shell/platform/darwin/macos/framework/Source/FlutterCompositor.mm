@@ -6,6 +6,9 @@
 
 #include "flutter/common/constants.h"
 #include "flutter/fml/logging.h"
+#import "flutter/shell/platform/darwin/common/framework/Headers/FlutterMacros.h"
+
+FLUTTER_ASSERT_ARC
 
 namespace flutter {
 

@@ -4,22 +4,32 @@
 
 #include "flutter/shell/platform/android/surface_texture_external_texture_vk_impeller.h"
 
-#include <chrono>
-
 #include <GLES2/gl2.h>
 #define GL_GLEXT_PROTOTYPES
 #include <GLES2/gl2ext.h>
 
-#include "flutter/fml/trace_event.h"
+#include "flutter/fml/unique_fd.h"
 #include "flutter/impeller/display_list/dl_image_impeller.h"
-#include "flutter/impeller/renderer/backend/vulkan/command_buffer_vk.h"
+#include "flutter/impeller/renderer/backend/vulkan/capabilities_vk.h"
 #include "flutter/impeller/renderer/backend/vulkan/surface_context_vk.h"
 #include "flutter/impeller/renderer/backend/vulkan/texture_vk.h"
 #include "flutter/impeller/toolkit/android/hardware_buffer.h"
+#include "flutter/shell/platform/android/surface_texture_blit_sync_vk.h"
 
 namespace flutter {
 
 using namespace impeller;
+
+namespace {
+
+// The size, in device pixels, that the frame is copied at for these bounds.
+ISize GetCopySize(const Texture::PaintContext& context, const SkRect& bounds) {
+  return SurfaceTextureExternalTextureVKImpeller::ComputeTextureSize(
+             ToDlRect(bounds), context.canvas->GetMatrix())
+      .Max(ISize{1u, 1u});
+}
+
+}  // namespace
 
 SurfaceTextureExternalTextureVKImpeller::
     SurfaceTextureExternalTextureVKImpeller(
@@ -36,84 +46,6 @@ SurfaceTextureExternalTextureVKImpeller::
 SurfaceTextureExternalTextureVKImpeller::
     ~SurfaceTextureExternalTextureVKImpeller() = default;
 
-enum class LayoutUpdateMode {
-  kSync,
-  kAsync,
-};
-
-static bool SetTextureLayout(const ContextVK& context,
-                             const TextureSourceVK* texture,
-                             vk::ImageLayout layout,
-                             LayoutUpdateMode mode) {
-  TRACE_EVENT0("flutter", __FUNCTION__);
-  if (!texture) {
-    return true;
-  }
-  auto command_buffer = context.CreateCommandBuffer();
-  if (!command_buffer) {
-    VALIDATION_LOG
-        << "Could not create command buffer for texture layout update.";
-    return false;
-  }
-  command_buffer->SetLabel("GLVKTextureLayoutUpdateCB");
-  const CommandBufferVK& encoder = CommandBufferVK::Cast(*command_buffer);
-  const auto command_buffer_vk = encoder.GetCommandBuffer();
-
-  BarrierVK barrier;
-  barrier.cmd_buffer = command_buffer_vk;
-  barrier.new_layout = layout;
-  barrier.src_stage = vk::PipelineStageFlagBits::eColorAttachmentOutput |
-                      impeller::vk::PipelineStageFlagBits::eFragmentShader;
-  barrier.src_access = vk::AccessFlagBits::eColorAttachmentWrite |
-                       vk::AccessFlagBits::eShaderRead;
-  barrier.dst_stage = impeller::vk::PipelineStageFlagBits::eFragmentShader;
-  barrier.dst_access = vk::AccessFlagBits::eShaderRead;
-
-  if (!texture->SetLayout(barrier).ok()) {
-    VALIDATION_LOG << "Could not encoder layout transition.";
-    return false;
-  }
-
-  encoder.EndCommandBuffer();
-
-  vk::SubmitInfo submit_info;
-  submit_info.setCommandBuffers(command_buffer_vk);
-
-  // There is no need to track the fence in the encoder since we are going to do
-  // a sync wait for completion.
-  vk::UniqueFence fence;
-
-  if (mode == LayoutUpdateMode::kSync) {
-    auto fence_pair =
-        context.GetDevice().createFenceUnique(vk::FenceCreateFlags{});
-    if (fence_pair.result != impeller::vk::Result::eSuccess) {
-      VALIDATION_LOG << "Could not create fence.";
-      return false;
-    }
-    fence = std::move(fence_pair.value);
-  }
-
-  if (context.GetGraphicsQueue()->Submit(submit_info, fence.get()) !=
-      impeller::vk::Result::eSuccess) {
-    VALIDATION_LOG << "Could not submit layout transition fence.";
-    return false;
-  }
-
-  using namespace std::chrono_literals;
-
-  if (fence &&
-      context.GetDevice().waitForFences(
-          fence.get(),                                                      //
-          VK_TRUE,                                                          //
-          std::chrono::duration_cast<std::chrono::nanoseconds>(1s).count()  //
-          ) != impeller::vk::Result::eSuccess) {
-    VALIDATION_LOG << "Could not perform sync wait on fence.";
-    return false;
-  }
-
-  return true;
-}
-
 // |SurfaceTextureExternalTexture|
 void SurfaceTextureExternalTextureVKImpeller::ProcessFrame(
     PaintContext& context,
@@ -122,17 +54,12 @@ void SurfaceTextureExternalTextureVKImpeller::ProcessFrame(
     VALIDATION_LOG << "Invalid external texture.";
     return;
   }
-  DlMatrix matrix = context.canvas->GetMatrix();
-  DlRect mapped_bounds = ToDlRect(bounds).TransformAndClipBounds(matrix);
-
   const auto& surface_context =
       SurfaceContextVK::Cast(*context.aiks_context->GetContext());
   const auto& context_vk = ContextVK::Cast(*surface_context.GetParent());
 
-  auto dst_texture = GetCachedTextureSource(
-      surface_context.GetParent(),                                        //
-      ISize::MakeWH(mapped_bounds.GetWidth(), mapped_bounds.GetHeight())  //
-  );
+  auto dst_texture = GetCachedTextureSource(surface_context.GetParent(),
+                                            GetCopySize(context, bounds));
   if (!dst_texture || !dst_texture->IsValid()) {
     VALIDATION_LOG << "Could not fetch trampoline texture target.";
     return;
@@ -145,7 +72,7 @@ void SurfaceTextureExternalTextureVKImpeller::ProcessFrame(
   Attach(src_gl_texture);
   Update();
 
-  SetTextureLayout(context_vk, dst_texture.get(),
+  SetTextureLayout(context_vk, dst_texture,
                    vk::ImageLayout::eColorAttachmentOptimal,
                    LayoutUpdateMode::kSync);
 
@@ -158,13 +85,30 @@ void SurfaceTextureExternalTextureVKImpeller::ProcessFrame(
   src_texture.target = GL_TEXTURE_EXTERNAL_OES;
   src_texture.uv_transformation = uv_transformation;
 
-  if (!trampoline_->BlitTextureOpenGLToVulkan(src_texture, *dst_texture)) {
+  // Vulkan must not sample the texture before the OpenGL blit completes. If
+  // Vulkan can import sync file descriptors, wait on the blit on the GPU.
+  // Otherwise, the trampoline blocks until the blit completes.
+  const bool can_import_sync_fd =
+      CapabilitiesVK::Cast(*context_vk.GetCapabilities())
+          .SupportsExternalSemaphoreExtensions();
+  fml::UniqueFD blit_fence;
+  if (!trampoline_->BlitTextureOpenGLToVulkan(
+          src_texture, *dst_texture,
+          can_import_sync_fd ? &blit_fence : nullptr)) {
     VALIDATION_LOG << "Texture copy failed.";
   }
 
-  SetTextureLayout(context_vk, dst_texture.get(),
+  SharedHandleVK<vk::Semaphore> blit_semaphore =
+      ImportSyncFD(context_vk, blit_fence);
+  if (!blit_semaphore) {
+    // Either there is no fence, or it could not be imported. In the latter
+    // case, wait on the CPU instead.
+    WaitForSyncFD(blit_fence);
+  }
+
+  SetTextureLayout(context_vk, dst_texture,
                    vk::ImageLayout::eShaderReadOnlyOptimal,
-                   LayoutUpdateMode::kAsync);
+                   LayoutUpdateMode::kAsync, blit_semaphore);
 
   glDeleteTextures(1u, &src_gl_texture);
 
@@ -173,6 +117,17 @@ void SurfaceTextureExternalTextureVKImpeller::ProcessFrame(
 }
 
 // |SurfaceTextureExternalTexture|
+bool SurfaceTextureExternalTextureVKImpeller::NeedsReprocess(
+    const PaintContext& context,
+    const SkRect& bounds) const {
+  // The frame is copied at its on-screen size, so copy it again if that changed
+  // or if the last copy failed.
+  return context.canvas &&
+         (!cached_texture_source_ ||
+          cached_texture_source_->GetTextureDescriptor().size !=
+              GetCopySize(context, bounds));
+}
+
 void SurfaceTextureExternalTextureVKImpeller::Detach() {
   // Detaching from the underlying surface texture requires a context to be
   // current. On the other hand, the texture source is a pure Vulkan construct
@@ -180,6 +135,22 @@ void SurfaceTextureExternalTextureVKImpeller::Detach() {
   auto context = trampoline_->MakeCurrentContext();
   SurfaceTextureExternalTexture::Detach();
   cached_texture_source_.reset();
+}
+
+impeller::ISize SurfaceTextureExternalTextureVKImpeller::ComputeTextureSize(
+    const DlRect& bounds,
+    const DlMatrix& matrix) {
+  // Round rather than truncate. Under a fractional translation (for example,
+  // while scrolling), floating point error can produce a mapped size such as
+  // 891.99994 for a 892 pixel tall texture. Truncating that would make the
+  // size alternate between frames and reallocate the intermediate texture
+  // each time. See https://github.com/flutter/flutter/issues/197775.
+  const DlRect transformed = bounds.TransformAndClipBounds(matrix);
+  // Converting a non-finite size to integers is undefined behavior.
+  if (!transformed.IsFinite()) {
+    return {};
+  }
+  return impeller::ISize(transformed.GetSize().Round());
 }
 
 std::shared_ptr<impeller::AHBTextureSourceVK>

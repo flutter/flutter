@@ -159,11 +159,13 @@ TEST_F(FlAccessibleTextFieldTest, PerformAction) {
   g_autoptr(FlAccessibleNode) node =
       fl_accessible_text_field_new(engine, 123, 1);
   fl_accessible_node_set_actions(
-      node, static_cast<FlutterSemanticsAction>(
-                kFlutterSemanticsActionMoveCursorForwardByCharacter |
-                kFlutterSemanticsActionMoveCursorBackwardByCharacter |
-                kFlutterSemanticsActionMoveCursorForwardByWord |
-                kFlutterSemanticsActionMoveCursorBackwardByWord));
+      node,
+      static_cast<FlutterSemanticsAction>(
+          kFlutterSemanticsActionMoveCursorForwardByCharacter |
+          kFlutterSemanticsActionMoveCursorBackwardByCharacter |
+          kFlutterSemanticsActionMoveCursorForwardByWord |
+          kFlutterSemanticsActionMoveCursorBackwardByWord),
+      nullptr, 0);
 
   g_autoptr(FlValue) expand_selection = fl_value_new_bool(false);
 

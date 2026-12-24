@@ -65,6 +65,41 @@ const Duration kTransientBlurSettleDelay = Duration(milliseconds: 100);
 
 void _emptyCallback(dynamic _) {}
 
+/// The smallest font size that does not make iOS zoom the page.
+///
+/// iOS zooms when it focuses an editable element whose font size is below this,
+/// and leaves the page zoomed afterwards.
+///
+/// See:
+/// * https://github.com/flutter/flutter/issues/192327
+/// * https://github.com/flutter/flutter/issues/196959
+const double iosMinimumEditableFontSize = 16.0;
+
+/// Raises [element]'s font size to [iosMinimumEditableFontSize] on iOS when
+/// [frameworkFontSize] is smaller than that, or absent.
+///
+/// iOS zooms the whole page when it focuses an editable element below the
+/// threshold, and leaves it zoomed. The element is invisible, so enlarging a
+/// small size changes nothing the user sees, and a larger framework size is kept
+/// as it is.
+///
+/// Called both at element creation (when no framework style has arrived yet and
+/// the element would fall back to the browser default, 11px on iOS) and from
+/// [EditableTextStyle.applyToDomElement] after the inline `font` shorthand is
+/// written, because the framework font size may be below the threshold.
+///
+/// Assigning `font-size` as a longhand after that inline `font` shorthand
+/// overrides only the size and leaves the rest of the shorthand alone. It also
+/// has to be set on the element rather than in the global stylesheet, because an
+/// inline declaration outranks any stylesheet rule.
+void applyIosMinimumFontSize(DomHTMLElement element, double? frameworkFontSize) {
+  if (!isIosSafari) {
+    return;
+  }
+  final double effectiveFontSize = math.max(iosMinimumEditableFontSize, frameworkFontSize ?? 0.0);
+  element.style.fontSize = '${effectiveFontSize}px';
+}
+
 /// These style attributes are constant throughout the life time of an input
 /// element.
 ///
@@ -95,6 +130,11 @@ void _setStaticStyleAttributes(DomHTMLElement domElement) {
     ..textShadow = 'none'
     ..overflow = 'hidden'
     ..transformOrigin = '0 0 0';
+
+  // Seed the iOS font-size floor so focusing the element before the first
+  // [EditableTextStyle] arrives cannot fall back to WebKit's 11px default and
+  // zoom the page.
+  applyIosMinimumFontSize(domElement, null);
 
   if (browserHasAutofillOverlay()) {
     domElement.classList.add(transparentTextEditingClass);
@@ -453,7 +493,8 @@ class EngineAutofillForm {
       // A synthetic placeholder already represents this field.
       return;
     }
-    final DomHTMLElement synthetic = field.inputType.createDomElement();
+    // The -1 tab index value makes this element not reachable by keyboard.
+    final DomHTMLElement synthetic = field.inputType.createDomElement()..tabIndex = -1;
     field.autofillInfo.applyToDomElement(synthetic);
     // Preserve the value the user (or autofill) just put in the real element so
     // the field still submits correctly for credential save.
@@ -463,8 +504,33 @@ class EngineAutofillForm {
       shouldHideElement: !_isWebKit,
       shouldDisablePointerEvents: _isWebKit,
     );
+    _hideSyntheticElementFromAssistiveTechnology(synthetic);
     elements[id] = synthetic;
     formElement!.append(synthetic);
+  }
+
+  /// Hides a synthetic autofill element from screen readers in semantics mode.
+  ///
+  /// Synthetic elements exist for the browser's autofill and form submission.
+  /// They always use `tabIndex = -1` so keyboard and IME focus traversal cannot
+  /// land on them (see https://github.com/flutter/flutter/issues/195741).
+  ///
+  /// The semantics tree already exposes each field through its own element, so
+  /// a synthetic copy would show up as an extra, unlabeled control, and the
+  /// dormant form keeps it in the page for the rest of the session. Browser
+  /// autofill does not read ARIA, so credential save and autofill keep working
+  /// through these elements.
+  ///
+  /// Without semantics, password manager extensions fill these elements, and
+  /// some of them skip elements hidden with `aria-hidden="true"`, so ARIA
+  /// hiding is skipped in that mode.
+  ///
+  /// See: https://github.com/flutter/flutter/issues/195174
+  void _hideSyntheticElementFromAssistiveTechnology(DomHTMLElement element) {
+    if (!associateFocusedElementByAttribute) {
+      return;
+    }
+    element.setAttribute('aria-hidden', 'true');
   }
 
   /// Makes the form dormant.
@@ -515,7 +581,8 @@ class EngineAutofillForm {
         // Do not create the focused element here since it is created already. Use the provided one.
         htmlElement = focusedElement;
       } else {
-        htmlElement = field.inputType.createDomElement();
+        // The -1 tab index value makes this element not reachable by keyboard.
+        htmlElement = field.inputType.createDomElement()..tabIndex = -1;
         field.autofillInfo.applyToDomElement(htmlElement);
 
         // Safari does not respect elements that are invisible (or
@@ -529,6 +596,7 @@ class EngineAutofillForm {
           shouldHideElement: !_isWebKit,
           shouldDisablePointerEvents: _isWebKit,
         );
+        _hideSyntheticElementFromAssistiveTechnology(htmlElement);
       }
 
       elements[field.autofillInfo.uniqueIdentifier] = htmlElement;
@@ -1416,6 +1484,9 @@ class GloballyPositionedTextEditingStrategy extends DefaultTextEditingStrategy {
       // events (like blur). These events might invalidate the current
       // inputConfiguration or disable the strategy before placeForm() returns.
       // Therefore, we must defensively check if the element is still valid/present.
+      if (domElement == null) {
+        return;
+      }
       focusedFormElement?.focusWithoutScroll();
       moveFocusToActiveDomElement();
     }
@@ -1451,6 +1522,13 @@ class SafariDesktopTextEditingStrategy extends DefaultTextEditingStrategy {
     geometry?.applyToDomElement(activeDomElement);
     if (hasAutofillGroup) {
       placeForm();
+      // placeForm() involves DOM manipulation which can trigger synchronous
+      // events (like blur), and those can disable the strategy before it
+      // returns. Everything below dereferences activeDomElement, so bail out
+      // rather than throwing on a strategy that is no longer active.
+      if (domElement == null) {
+        return;
+      }
       // If domElement is not focused cursor location will not be correct.
       moveFocusToActiveDomElement();
     }
@@ -1638,9 +1716,7 @@ abstract class DefaultTextEditingStrategy
       activeDomElement.setAttribute('type', 'password');
     }
 
-    if (config.inputType.inputmodeAttribute == 'none') {
-      activeDomElement.setAttribute('inputmode', 'none');
-    }
+    config.inputType.configureInputMode(activeDomElement);
 
     final EngineInputAction action = EngineInputAction.fromName(config.inputAction);
     action.configureInputAction(activeDomElement);
@@ -1773,9 +1849,17 @@ abstract class DefaultTextEditingStrategy
 
   @override
   void setEditingState(EditingState? editingState) {
+    final String? previousText = lastEditingState?.text;
     lastEditingState = editingState;
     if (!isEnabled || !editingState!.isValid) {
       return;
+    }
+    // Writing different text into the element ends any composition in
+    // progress, and Chrome does so without a `compositionend` event. This
+    // happens when an input formatter rejects a dead key character. Forget the
+    // composition so its stale range is not reported back to the framework.
+    if (editingState.text != previousText) {
+      resetComposition();
     }
     lastEditingState!.applyToDomElement(domElement);
   }
@@ -2052,9 +2136,6 @@ abstract class DefaultTextEditingStrategy
 ///
 /// [disable] is also different since the [_positionInputElementTimer]
 /// also needs to be cleaned.
-///
-/// inputmodeAttribute needs to be set for mobile devices. Due to this
-/// [initializeTextEditing] is different.
 class IOSTextEditingStrategy extends GloballyPositionedTextEditingStrategy {
   IOSTextEditingStrategy(super.owner);
 
@@ -2093,7 +2174,6 @@ class IOSTextEditingStrategy extends GloballyPositionedTextEditingStrategy {
     required OnActionCallback onAction,
   }) {
     super.initializeTextEditing(inputConfig, onChange: onChange, onAction: onAction);
-    inputConfig.inputType.configureInputMode(activeDomElement);
     if (hasAutofillGroup) {
       placeForm();
     }
@@ -2232,9 +2312,6 @@ class IOSTextEditingStrategy extends GloballyPositionedTextEditingStrategy {
 
 /// Android behaviour for text editing.
 ///
-/// inputmodeAttribute needs to be set for mobile devices. Due to this
-/// [initializeTextEditing] is different.
-///
 /// Keyboard acts differently than other devices. [addEventHandlers] handles
 /// this case as an extra.
 class AndroidTextEditingStrategy extends GloballyPositionedTextEditingStrategy {
@@ -2247,7 +2324,6 @@ class AndroidTextEditingStrategy extends GloballyPositionedTextEditingStrategy {
     required OnActionCallback onAction,
   }) {
     super.initializeTextEditing(inputConfig, onChange: onChange, onAction: onAction);
-    inputConfig.inputType.configureInputMode(activeDomElement);
     if (hasAutofillGroup) {
       placeForm();
     } else {
@@ -2956,6 +3032,7 @@ class EditableTextStyle {
       ..letterSpacing = letterSpacing != null ? '${letterSpacing}px' : ''
       ..wordSpacing = wordSpacing != null ? '${wordSpacing}px' : ''
       ..lineHeight = lineHeight != null ? '${lineHeight}px' : 'normal';
+    applyIosMinimumFontSize(domElement, fontSize);
   }
 }
 

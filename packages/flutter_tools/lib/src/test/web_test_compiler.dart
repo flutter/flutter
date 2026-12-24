@@ -5,6 +5,7 @@
 import 'package:package_config/package_config.dart';
 import 'package:package_config/package_config_types.dart';
 import 'package:process/process.dart';
+import 'package:unified_analytics/unified_analytics.dart';
 
 import '../artifacts.dart';
 import '../base/common.dart';
@@ -17,18 +18,31 @@ import '../build_info.dart';
 import '../bundle.dart';
 import '../cache.dart';
 import '../compile.dart';
-import '../context/tool_context.dart';
 import '../dart/language_version.dart';
+import '../reporting/analytics_provider.dart';
 import '../web/bootstrap.dart';
 import '../web/compile.dart';
 import '../web/memory_fs.dart';
 import 'test_config.dart';
 
+/// Dependencies required by [WebTestCompiler].
+abstract interface class WebTestCompilerContext
+    implements
+        AnalyticsProvider,
+        ArtifactsProvider,
+        CacheProvider,
+        ConfigProvider,
+        FileSystemProvider,
+        LoggerProvider,
+        PlatformProvider,
+        ProcessManagerProvider,
+        ShutdownHooksProvider {}
+
 /// A web compiler for the test runner.
 class WebTestCompiler {
-  WebTestCompiler({required this._toolContext});
+  WebTestCompiler({required this._context});
 
-  final ToolContext _toolContext;
+  final WebTestCompilerContext _context;
 
   Future<File> _generateTestEntrypoint({
     required List<String> testFiles,
@@ -36,7 +50,7 @@ class WebTestCompiler {
     required Directory outputDirectory,
     required LanguageVersion languageVersion,
   }) async {
-    final ToolContext(:FileSystem fs, :Logger logger) = _toolContext;
+    final WebTestCompilerContext(:FileSystem fs, :Logger logger) = _context;
     final List<WebTestInfo> testInfos = testFiles.map((String testFilePath) {
       final List<String> relativeTestSegments = fs.path.split(
         fs.path.relative(testFilePath, from: projectDirectory.childDirectory('test').path),
@@ -99,16 +113,18 @@ class WebTestCompiler {
     required BuildInfo buildInfo,
     required WebRendererMode webRenderer,
   }) async {
-    final ToolContext(
+    final WebTestCompilerContext(
+      :Analytics analytics,
       :Artifacts artifacts,
+      :Cache cache,
       :Config config,
       :FileSystem fs,
       :Logger logger,
       :Platform platform,
       :ProcessManager processManager,
       :ShutdownHooks shutdownHooks,
-    ) = _toolContext;
-    final LanguageVersion languageVersion = currentLanguageVersion(fs, Cache.flutterRoot!);
+    ) = _context;
+    final LanguageVersion languageVersion = currentLanguageVersion(fs, cache.flutterRoot);
 
     final Directory outputDirectory = fs.directory(testOutputDir)..createSync(recursive: true);
     final File testFile = await _generateTestEntrypoint(
@@ -126,7 +142,7 @@ class WebTestCompiler {
       fileSystem: fs,
       config: config,
     );
-    final ResidentCompiler residentCompiler = residentCompilerFactory.create(
+    final ResidentCompiler residentCompiler = const ResidentCompilerFactory().create(
       buildInfo: buildInfo.copyWith(
         fileSystemRoots: <String>[projectDirectory.childDirectory('test').path, testOutputDir],
         initializeFromDill: cachedKernelPath,
@@ -150,7 +166,14 @@ class WebTestCompiler {
       fs: fs,
       projectRootPath: projectDirectory.absolute.path,
     );
-    if (output == null || output.errorCount > 0) {
+    final bool compileFailed = output == null || output.errorCount > 0;
+    sendDdcCompileAnalytics(
+      analytics: analytics,
+      deprecatedJsInterop: buildInfo.deprecatedJsInterop,
+      command: 'test',
+      succeeded: !compileFailed,
+    );
+    if (compileFailed) {
       throwToolExit('Failed to compile');
     }
     // Cache the output kernel file to speed up subsequent compiles.
@@ -172,18 +195,19 @@ class WebTestCompiler {
     required BuildInfo buildInfo,
     required WebRendererMode webRenderer,
   }) async {
-    final ToolContext(
+    final WebTestCompilerContext(
       :Artifacts artifacts,
+      :Cache cache,
       :FileSystem fs,
       :Logger logger,
       :ProcessManager processManager,
-    ) = _toolContext;
+    ) = _context;
     final Directory outputDirectory = fs.directory(testOutputDir)..createSync(recursive: true);
     final File testFile = await _generateTestEntrypoint(
       testFiles: testFiles,
       projectDirectory: projectDirectory,
       outputDirectory: outputDirectory,
-      languageVersion: currentLanguageVersion(fs, Cache.flutterRoot!),
+      languageVersion: currentLanguageVersion(fs, cache.flutterRoot),
     );
 
     final String platformBinariesPath = artifacts

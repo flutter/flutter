@@ -3,6 +3,7 @@
 // found in the LICENSE file.
 
 #include "impeller/renderer/backend/gles/context_gles.h"
+#include <algorithm>
 #include <memory>
 
 #include "impeller/base/config.h"
@@ -14,6 +15,7 @@
 #include "impeller/renderer/backend/gles/handle_gles.h"
 #include "impeller/renderer/backend/gles/render_pass_gles.h"
 #include "impeller/renderer/backend/gles/texture_gles.h"
+#include "impeller/renderer/backend/gles/unique_handle_gles.h"
 #include "impeller/renderer/command_queue.h"
 
 namespace impeller {
@@ -203,6 +205,65 @@ bool ContextGLES::AddTrackingFence(
   HandleGLES fence = reactor_->CreateHandle(HandleType::kFence);
   TextureGLES::Cast(*texture).SetFence(fence);
   return true;
+}
+
+namespace {
+
+class CompletionFenceGLES final : public CompletionFence {
+ public:
+  CompletionFenceGLES(std::shared_ptr<ReactorGLES> reactor, HandleGLES fence)
+      : reactor_(std::move(reactor)), fence_(reactor_, fence) {}
+
+  // |CompletionFence|
+  bool Wait(std::chrono::nanoseconds timeout) override {
+    if (signaled_) {
+      return true;
+    }
+    // Without a context to wait with, or a sync object to wait on, the wait
+    // can never succeed.
+    std::optional<GLsync> sync;
+    if (reactor_->CanReactOnCurrentThread()) {
+      sync = reactor_->GetGLFence(fence_.Get());
+    }
+    if (!sync.has_value() || !sync.value()) {
+      signaled_ = true;
+      return true;
+    }
+    const GLenum result = reactor_->GetProcTable().ClientWaitSync(
+        sync.value(), GL_SYNC_FLUSH_COMMANDS_BIT,
+        static_cast<GLuint64>(std::max<int64_t>(timeout.count(), 0)));
+    // A failed wait counts as signaled, since it will never succeed.
+    signaled_ = result != GL_TIMEOUT_EXPIRED;
+    if (signaled_) {
+      fence_.Reset();
+    }
+    return signaled_;
+  }
+
+ private:
+  std::shared_ptr<ReactorGLES> reactor_;
+  UniqueHandleGLES fence_;
+  bool signaled_ = false;
+};
+
+}  // namespace
+
+// |Context|
+std::shared_ptr<CompletionFence> ContextGLES::CreateCompletionFence() const {
+  if (!reactor_ || !reactor_->CanReactOnCurrentThread()) {
+    return nullptr;
+  }
+  const ProcTableGLES& gl = reactor_->GetProcTable();
+  if (!gl.FenceSync.IsAvailable() || !gl.ClientWaitSync.IsAvailable()) {
+    return nullptr;
+  }
+  HandleGLES fence = reactor_->CreateHandle(HandleType::kFence);
+  if (fence.IsDead()) {
+    return nullptr;
+  }
+  // The fence is only reached once the commands before it are flushed.
+  gl.Flush();
+  return std::make_shared<CompletionFenceGLES>(reactor_, fence);
 }
 
 // |Context|
