@@ -5,6 +5,8 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:async/async.dart';
+import 'package:fake_async/fake_async.dart';
 import 'package:file/memory.dart';
 import 'package:file_testing/file_testing.dart';
 import 'package:flutter_tools/src/application_package.dart';
@@ -30,6 +32,7 @@ import 'package:flutter_tools/src/macos/xcode.dart';
 import 'package:flutter_tools/src/mdns_discovery.dart';
 import 'package:flutter_tools/src/project.dart';
 import 'package:flutter_tools/src/template.dart';
+import 'package:meta/meta.dart';
 import 'package:test/fake.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 
@@ -129,61 +132,67 @@ void main() {
   });
 
   group('MacOSDesignedForIPadDevice.buildForDevice', () {
-    test('builds the iOS app for the Designed for iPad destination', () async {
-      final FileSystem fileSystem = MemoryFileSystem.test();
-      fileSystem.file('pubspec.yaml').writeAsStringSync('name: my_app\n');
-      writePackageConfigFiles(directory: fileSystem.currentDirectory, mainLibName: 'my_app');
-      fileSystem.directory('ios/Runner.xcworkspace').createSync(recursive: true);
-      fileSystem.file('ios/Runner.xcodeproj/project.pbxproj').createSync(recursive: true);
-      fileSystem.file('ios/Runner/Info.plist')
-        ..createSync(recursive: true)
-        ..writeAsStringSync('UIApplicationSceneManifest');
-      fileSystem.file('ios/Runner.xcodeproj/xcshareddata/xcschemes/Runner.xcscheme')
-        ..createSync(recursive: true)
-        ..writeAsStringSync('<Scheme><LaunchAction></LaunchAction></Scheme>');
-      final processManager = FakeProcessManager.list(<FakeCommand>[
-        const FakeCommand(
-          command: <String>[
-            'xcrun',
-            'xcodebuild',
-            '-configuration',
-            'Release',
-            '-quiet',
-            '-allowProvisioningUpdates',
-            '-allowProvisioningDeviceRegistration',
-            '-workspace',
-            'Runner.xcworkspace',
-            '-scheme',
-            'Runner',
-            'BUILD_DIR=/build/ios',
-            '-destination',
-            'platform=macOS,arch=arm64,variant=Designed for iPad',
-            'ONLY_ACTIVE_ARCH=YES',
-            'ARCHS=arm64',
-            '-resultBundlePath',
-            '/.tmp_rand0/flutter_ios_build_temp_dirrand0/temporary_xcresult_bundle',
-            '-resultBundleVersion',
-            '3',
-            'FLUTTER_SUPPRESS_ANALYTICS=true',
-            'COMPILER_INDEX_STORE_ENABLE=NO',
-          ],
-          exitCode: 1,
-        ),
-      ]);
-      final device = MacOSDesignedForIPadDevice(
-        context: _TestMacOSDesignedForIPadDevicesContext(
-          fs: fileSystem,
-          processManager: processManager,
-        ),
-      );
+    for (final (bool supportsMac, String error) in <(bool, String)>[
+      (true, 'Could not build the application for Mac Designed for iPad.'),
+      (false, 'SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD is NO'),
+    ]) {
+      test('builds for the Designed for iPad destination (supported: $supportsMac)', () async {
+        final FileSystem fileSystem = MemoryFileSystem.test();
+        fileSystem.file('pubspec.yaml').writeAsStringSync('name: my_app\n');
+        writePackageConfigFiles(directory: fileSystem.currentDirectory, mainLibName: 'my_app');
+        fileSystem.directory('ios/Runner.xcworkspace').createSync(recursive: true);
+        fileSystem.file('ios/Runner.xcodeproj/project.pbxproj').createSync(recursive: true);
+        fileSystem.file('ios/Runner/Info.plist')
+          ..createSync(recursive: true)
+          ..writeAsStringSync('UIApplicationSceneManifest');
+        fileSystem.file('ios/Runner.xcodeproj/xcshareddata/xcschemes/Runner.xcscheme')
+          ..createSync(recursive: true)
+          ..writeAsStringSync('<Scheme><LaunchAction></LaunchAction></Scheme>');
+        final processManager = FakeProcessManager.list(<FakeCommand>[
+          const FakeCommand(
+            command: <String>[
+              'xcrun',
+              'xcodebuild',
+              '-configuration',
+              'Release',
+              '-quiet',
+              '-allowProvisioningUpdates',
+              '-allowProvisioningDeviceRegistration',
+              '-workspace',
+              'Runner.xcworkspace',
+              '-scheme',
+              'Runner',
+              'BUILD_DIR=/build/ios',
+              '-destination',
+              'platform=macOS,arch=arm64,variant=Designed for iPad',
+              'ONLY_ACTIVE_ARCH=YES',
+              'ARCHS=arm64',
+              '-resultBundlePath',
+              '/.tmp_rand0/flutter_ios_build_temp_dirrand0/temporary_xcresult_bundle',
+              '-resultBundleVersion',
+              '3',
+              'FLUTTER_SUPPRESS_ANALYTICS=true',
+              'COMPILER_INDEX_STORE_ENABLE=NO',
+            ],
+            exitCode: 1,
+          ),
+        ]);
+        final device = MacOSDesignedForIPadDevice(
+          context: _TestMacOSDesignedForIPadDevicesContext(
+            fs: fileSystem,
+            processManager: processManager,
+            supportsMac: supportsMac,
+          ),
+        );
 
-      await expectLater(
-        device.buildForDevice(buildInfo: BuildInfo.release),
-        throwsToolExit(message: 'Could not build the application for Mac Designed for iPad.'),
-      );
+        await expectLater(
+          device.buildForDevice(buildInfo: BuildInfo.release),
+          throwsToolExit(message: error),
+        );
 
-      expect(processManager, hasNoRemainingExpectations);
-    });
+        expect(processManager, hasNoRemainingExpectations);
+      });
+    }
 
     test('fails if there is no iOS app', () async {
       final device = MacOSDesignedForIPadDevice(context: _TestMacOSDesignedForIPadDevicesContext());
@@ -225,9 +234,9 @@ void main() {
       );
     });
 
+    // This does not use a fake clock, because VM service discovery awaits futures of the root zone.
+    // Nothing in this test waits for time to pass.
     test('launches a debug app under a debugger and finds the Dart VM service', () async {
-      final openExit = Completer<void>();
-      final open = FakeProcess(completer: openExit);
       final log = FakeProcess(
         stdout: utf8.encode(
           'Filtering the log data using "..."\n'
@@ -268,9 +277,8 @@ void main() {
             '--verify-entry-points',
             '--route=/home',
           ],
-          process: open,
+          completer: Completer<void>(),
         ),
-        _findProcess(),
         _findProcess(processId: 42),
       ]);
 
@@ -290,12 +298,9 @@ void main() {
       );
 
       expect(log.signals, isEmpty);
-      openExit.complete();
-      await device.dispose();
-      expect(log.signals, isNotEmpty, reason: 'the log stream should end with the app');
     });
 
-    test('does not attach a debugger in release mode', () async {
+    testWithFakeAsync('does not attach a debugger in release mode', () async {
       processManager.addCommands(<FakeCommand>[
         _findProcess(),
         _wrap,
@@ -324,7 +329,7 @@ void main() {
       expect(processManager, hasNoRemainingExpectations);
     });
 
-    test('replaces the wrapper of a previous run', () async {
+    testWithFakeAsync('replaces the wrapper of a previous run', () async {
       final File stale = fileSystem.file(
         '/build/ios/mac-designed-for-ipad/Runner.app/Wrapper/Runner.app/stale',
       )..createSync(recursive: true);
@@ -345,7 +350,7 @@ void main() {
       expect(stale, isNot(exists));
     });
 
-    test('dispose stops the log stream of an app that is still running', () async {
+    testWithFakeAsync('dispose stops the log stream of an app that is still running', () async {
       final log = FakeProcess(stdout: utf8.encode('Filtering\n'));
       processManager.addCommands(<FakeCommand>[
         _findProcess(),
@@ -365,39 +370,48 @@ void main() {
       expect(log.signals, isNotEmpty);
     });
 
-    test('an app that exits does not stop the log stream of the next launch', () async {
-      final firstOpen = Completer<void>();
-      final firstLog = FakeProcess(stdout: utf8.encode('Filtering\n'));
-      final secondLog = FakeProcess(stdout: utf8.encode('Filtering\n'));
-      for (final (FakeProcess log, Completer<void> open) in <(FakeProcess, Completer<void>)>[
-        (firstLog, firstOpen),
-        (secondLog, Completer<void>()),
-      ]) {
-        processManager.addCommands(<FakeCommand>[
-          _findProcess(),
-          _wrap,
-          FakeCommand(command: _logCommand, process: log),
-          FakeCommand(command: <Pattern>['open', ..._any(5)], completer: open),
-          _findProcess(processId: 42),
-        ]);
-      }
-      Future<LaunchResult> launch() => device.startApp(
-        app,
-        prebuiltApplication: true,
-        debuggingOptions: DebuggingOptions.disabled(BuildInfo.release),
-      );
+    testWithFakeAsync(
+      'an app that exits does not stop the log stream of the next launch',
+      () async {
+        final firstOpen = Completer<void>();
+        final firstLog = FakeProcess(stdout: utf8.encode('Filtering\n'));
+        final secondLog = FakeProcess(stdout: utf8.encode('Filtering\n'));
+        for (final (FakeProcess log, Completer<void> open) in <(FakeProcess, Completer<void>)>[
+          (firstLog, firstOpen),
+          (secondLog, Completer<void>()),
+        ]) {
+          processManager.addCommands(<FakeCommand>[
+            _findProcess(),
+            _wrap,
+            FakeCommand(command: _logCommand, process: log),
+            FakeCommand(command: <Pattern>['open', ..._any(5)], completer: open),
+            _findProcess(processId: 42),
+          ]);
+        }
+        Future<LaunchResult> launch() => device.startApp(
+          app,
+          prebuiltApplication: true,
+          debuggingOptions: DebuggingOptions.disabled(BuildInfo.release),
+        );
 
-      await launch();
-      firstOpen.complete();
-      await launch();
-      await Future<void>.delayed(const Duration(milliseconds: 400));
+        await launch();
+        firstOpen.complete();
+        await launch();
+        await Future<void>.delayed(const Duration(seconds: 1));
 
-      expect(firstLog.signals, isNotEmpty);
-      expect(secondLog.signals, isEmpty);
-    });
+        expect(firstLog.signals, isNotEmpty);
+        expect(secondLog.signals, isEmpty);
+      },
+    );
 
-    test('fails if the app is already running', () async {
-      processManager.addCommand(_findProcess(processId: 7));
+    testWithFakeAsync('fails if the user already opened the app', () async {
+      processManager.addCommands(<FakeCommand>[
+        _findProcess(processId: 7),
+        const FakeCommand(
+          command: <String>['ps', '-wwo', 'args=', '-p', '7'],
+          stdout: '/private/var/folders/X/ID/d/Wrapper/Runner.app/Runner\n',
+        ),
+      ]);
 
       final LaunchResult result = await device.startApp(
         app,
@@ -413,7 +427,7 @@ void main() {
       expect(processManager, hasNoRemainingExpectations);
     });
 
-    test('fails if macOS cannot open the app', () async {
+    testWithFakeAsync('fails if macOS cannot open the app', () async {
       processManager.addCommands(<FakeCommand>[
         _findProcess(),
         _wrap,
@@ -436,7 +450,7 @@ void main() {
       );
     });
 
-    test('ignores another iOS app with the same name', () async {
+    testWithFakeAsync('ignores another iOS app with the same name', () async {
       device = MacOSDesignedForIPadDevice(
         context: _TestMacOSDesignedForIPadDevicesContext(
           fs: fileSystem,
@@ -466,7 +480,7 @@ void main() {
       expect(processManager, hasNoRemainingExpectations);
     });
 
-    test('fails if the unified log is not available', () async {
+    testWithFakeAsync('fails if the unified log is not available', () async {
       processManager.addCommands(<FakeCommand>[
         _findProcess(),
         _wrap,
@@ -486,7 +500,7 @@ void main() {
       );
     });
 
-    test('fails if LLDB cannot be started', () async {
+    testWithFakeAsync('fails if LLDB cannot be started', () async {
       final log = FakeProcess(stdout: utf8.encode('Filtering\n'));
       processManager.addCommands(<FakeCommand>[
         _findProcess(),
@@ -510,7 +524,7 @@ void main() {
       expect(log.signals, isNotEmpty);
     });
 
-    test('fails if LLDB attached to another process', () async {
+    testWithFakeAsync('fails if LLDB attached to another process', () async {
       processManager.addCommands(<FakeCommand>[
         _findProcess(),
         _wrap,
@@ -533,7 +547,7 @@ void main() {
       expect(logger.errorText, contains('Could not attach a debugger to com.example.app'));
     });
 
-    test('stops the log stream when the tool shuts down', () async {
+    testWithFakeAsync('stops the log stream when the tool shuts down', () async {
       final context = _TestMacOSDesignedForIPadDevicesContext(
         fs: fileSystem,
         logger: logger,
@@ -564,7 +578,102 @@ void main() {
       expect(log.signals, isNotEmpty);
     });
 
-    test('fails if the bundle is not a valid app', () async {
+    testWithFakeAsync('stops a previous instance that the tool launched', () async {
+      final previousInstance = FakeProcess(pid: 7, completer: Completer<void>());
+      processManager.addCommand(
+        FakeCommand(command: const <String>['previous'], process: previousInstance),
+      );
+      await processManager.start(<String>['previous']);
+      processManager.addCommands(<FakeCommand>[
+        _findProcess(processId: 7),
+        const FakeCommand(
+          command: <String>['ps', '-wwo', 'args=', '-p', '7'],
+          stdout: '/private/var/folders/X/ID/d/Wrapper/Runner.app/Runner --enable-dart-profiling\n',
+        ),
+        // The app takes a moment to exit.
+        _findProcess(processId: 7),
+        _findProcess(),
+        _wrap,
+        FakeCommand(command: _logCommand, stdout: 'Filtering\n'),
+        FakeCommand(command: <Pattern>['open', ..._any(5)], completer: Completer<void>()),
+        _findProcess(processId: 42),
+      ]);
+
+      final LaunchResult result = await device.startApp(
+        app,
+        prebuiltApplication: true,
+        debuggingOptions: DebuggingOptions.disabled(BuildInfo.release),
+      );
+
+      expect(result.started, isTrue);
+      expect(previousInstance.signals, isNotEmpty);
+      expect(processManager, hasNoRemainingExpectations);
+    });
+
+    testWithFakeAsync('warns if the app takes long to launch', () async {
+      processManager.addCommands(<FakeCommand>[
+        _findProcess(),
+        _wrap,
+        FakeCommand(command: _logCommand, stdout: 'Filtering\n'),
+        FakeCommand(command: <Pattern>['open', ..._any(5)], completer: Completer<void>()),
+        for (var i = 0; i < 310; i++) _findProcess(),
+        _findProcess(processId: 42),
+      ]);
+
+      final LaunchResult result = await device.startApp(
+        app,
+        prebuiltApplication: true,
+        debuggingOptions: DebuggingOptions.disabled(BuildInfo.release),
+      );
+
+      expect(result.started, isTrue);
+      expect(logger.warningText, contains('com.example.app has not launched after 30 seconds.'));
+    });
+
+    testWithFakeAsync(
+      'stops the app when the tool shuts down before the app has started',
+      () async {
+        final context = _TestMacOSDesignedForIPadDevicesContext(
+          fs: fileSystem,
+          logger: logger,
+          processManager: processManager,
+          plistParser: FakePlistParser(<String, Object>{
+            'CFBundleIdentifier': 'com.example.app',
+            'CFBundleExecutable': 'Runner',
+          }),
+        );
+        device = MacOSDesignedForIPadDevice(context: context);
+        final runningApp = FakeProcess(pid: 42, completer: Completer<void>());
+        processManager.addCommands(<FakeCommand>[
+          _findProcess(),
+          _wrap,
+          // The log never contains the URI of the Dart VM service.
+          FakeCommand(
+            command: _logCommand,
+            process: FakeProcess(stdout: utf8.encode('Filtering\n'), completer: Completer<void>()),
+          ),
+          FakeCommand(command: <Pattern>['open', ..._any(7)], process: runningApp),
+          _findProcess(processId: 42),
+          // Run by the shutdown hook.
+          _findProcess(processId: 42),
+        ]);
+        unawaited(
+          device.startApp(
+            app,
+            prebuiltApplication: true,
+            debuggingOptions: DebuggingOptions.enabled(BuildInfo.profile),
+          ),
+        );
+        await Future<void>.delayed(const Duration(seconds: 1));
+
+        await context.toolContext.shutdownHooks.runShutdownHooks(logger);
+
+        expect(runningApp.signals, isNotEmpty);
+        expect(processManager, hasNoRemainingExpectations);
+      },
+    );
+
+    testWithFakeAsync('fails if the bundle is not a valid app', () async {
       device = MacOSDesignedForIPadDevice(
         context: _TestMacOSDesignedForIPadDevicesContext(
           logger: logger,
@@ -580,6 +689,27 @@ void main() {
 
       expect(result.started, isFalse);
       expect(logger.errorText, contains('Could not find a valid iOS app at /out/Runner.app'));
+    });
+  });
+}
+
+/// Runs [body] with a fake clock, which is advanced until [body] completes.
+@isTest
+void testWithFakeAsync(String description, Future<void> Function() body) {
+  test(description, () {
+    FakeAsync().run((FakeAsync time) {
+      Result<void>? result;
+      unawaited(Result.capture(body()).then((Result<void> value) => result = value));
+      for (var i = 0; i < 1000 && result == null; i++) {
+        time.elapse(const Duration(milliseconds: 100));
+      }
+      switch (result) {
+        case ErrorResult(:final Object error, :final StackTrace stackTrace):
+          Error.throwWithStackTrace(error, stackTrace);
+        case null:
+          fail('The test did not complete.');
+        case _:
+      }
     });
   });
 }
@@ -610,6 +740,7 @@ List<Pattern> _any(int count) => List<Pattern>.filled(count, RegExp('.*'));
 /// The macOS and simulator versions of the app are always running.
 FakeCommand _findProcess({int? processId}) => FakeCommand(
   command: const <String>['ps', '-axwwo', 'pid=,comm='],
+  environment: const <String, String>{'LC_ALL': 'en_US.UTF-8'},
   stdout: <String>[
     '    1 /sbin/launchd',
     '    8 /out/macos/Runner.app/Contents/MacOS/Runner',
@@ -628,9 +759,10 @@ class _TestMacOSDesignedForIPadDevicesContext implements MacOSDesignedForIPadDev
     Platform? platform,
     PlistParser? plistParser,
     ProcessManager? processManager,
+    bool supportsMac = true,
   }) : appleContext = FakeAppleContext(
          plistParser: plistParser,
-         xcodeProjectInterpreter: _FakeXcodeProjectInterpreter(),
+         xcodeProjectInterpreter: _FakeXcodeProjectInterpreter(supportsMac: supportsMac),
          xcode: Xcode.test(
            toolContext: FakeToolContext.macosHost(processManager: FakeProcessManager.any()),
            xcodeProjectInterpreter: _FakeXcodeProjectInterpreter(),
@@ -720,12 +852,19 @@ class _PathPlistParser extends FakePlistParser {
 }
 
 class _FakeXcodeProjectInterpreter extends FakeXcodeProjectInterpreter {
+  _FakeXcodeProjectInterpreter({this.supportsMac = true});
+
+  final bool supportsMac;
+
   @override
   Future<Map<String, String>> getBuildSettings(
     XcodeBasedProject xcodeProject, {
     required XcodeProjectBuildContext buildContext,
     Duration timeout = const Duration(minutes: 1),
-  }) async => <String, String>{'DEVELOPMENT_TEAM': '3333CCCC33'};
+  }) async => <String, String>{
+    'DEVELOPMENT_TEAM': '3333CCCC33',
+    if (!supportsMac) 'SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD': 'NO',
+  };
 
   @override
   Future<List<String>> fetchDependenciesAndGenerateXcodebuildArgs(

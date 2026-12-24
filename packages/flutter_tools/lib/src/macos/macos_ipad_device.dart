@@ -3,6 +3,7 @@
 // found in the LICENSE file.
 
 import 'dart:async';
+// The signature of Process.kill requires the ProcessSignal of dart:io.
 import 'dart:io' as io show ProcessSignal; // flutter_ignore: dart_io_import;
 
 import 'package:process/process.dart';
@@ -47,6 +48,7 @@ abstract interface class MacOSDesignedForIPadDeviceContext
         MDnsVmServiceDiscoveryProvider,
         TemplateRendererProvider,
         // TODO(chingjun): Drop ToolContextProvider once buildXcodeProject takes a narrow context.
+        // https://github.com/flutter/flutter/issues/197621
         ToolContextProvider {}
 
 /// Dependencies required by [MacOSDesignedForIPadDevices].
@@ -65,13 +67,28 @@ class MacOSDesignedForIPadDevice extends DesktopDevice<MacOSDesignedForIPadDevic
   /// The `xcodebuild` run destination that Xcode shows as "My Mac (Designed for iPad)".
   static const _xcodeDestination = 'platform=macOS,arch=arm64,variant=Designed for iPad';
 
+  /// The build setting for the "Mac (Designed for iPad)" destination of an Xcode target.
+  static const _supportsMacBuildSetting = 'SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD';
+
   /// How often to check whether the launched app is running.
   static const _launchPollInterval = Duration(milliseconds: 100);
+
+  /// An argument that the tool launches apps with, and that is not used when a user opens an app.
+  static const _toolLaunchArgument = '--enable-dart-profiling';
 
   /// The Launch Services error when an app with the same bundle identifier is running.
   static const _alreadyRunningError = '-10670';
 
+  /// How long to wait for the app to launch before warning the user.
+  static const _slowLaunchWarningDelay = Duration(seconds: 30);
+
+  /// How long to wait for a previous instance of the app to exit.
+  static const _exitTimeout = Duration(seconds: 5);
+
   /// How long to keep reading the log after the app exits.
+  ///
+  /// The log is written asynchronously, and does not have an event that marks the last message of
+  /// a process.
   static const _logGracePeriod = Duration(milliseconds: 250);
 
   @override
@@ -143,7 +160,48 @@ class MacOSDesignedForIPadDevice extends DesktopDevice<MacOSDesignedForIPadDevic
     }
   }
 
+  /// The app that [startApp] has not finished starting.
+  ({String executablePath, String bundleId})? _startingApp;
+
   var _registeredShutdownHook = false;
+
+  Future<void> _onShutdown() async {
+    // Launch Services starts the app, so it does not exit when the user interrupts the tool.
+    // Once it has started, the runner stops it.
+    if (_startingApp case (:final String executablePath, :final String bundleId)) {
+      final int? processId = await _findProcessId(executablePath, bundleId);
+      if (processId != null) {
+        // LLDB intercepts other signals while it is attached.
+        context.processManager.killPid(processId, io.ProcessSignal.sigkill);
+      }
+    }
+    _stopHelperProcesses();
+  }
+
+  @override
+  Future<LaunchResult> startApp(
+    ApplicationPackage package, {
+    String? mainPath,
+    String? route,
+    required DebuggingOptions debuggingOptions,
+    Map<String, Object?> platformArgs = const <String, Object>{},
+    bool prebuiltApplication = false,
+    String? userIdentifier,
+  }) async {
+    try {
+      return await super.startApp(
+        package,
+        mainPath: mainPath,
+        route: route,
+        debuggingOptions: debuggingOptions,
+        platformArgs: platformArgs,
+        prebuiltApplication: prebuiltApplication,
+        userIdentifier: userIdentifier,
+      );
+    } finally {
+      _startingApp = null;
+    }
+  }
 
   @override
   Future<void> dispose() async {
@@ -201,6 +259,12 @@ class MacOSDesignedForIPadDevice extends DesktopDevice<MacOSDesignedForIPadDevic
         xcode: appleContext.xcode,
         device: this,
       );
+      if (result.xcodeBuildExecution?.buildSettings[_supportsMacBuildSetting] == 'NO') {
+        throwToolExit(
+          'This app does not support running on a Mac, because $_supportsMacBuildSetting is NO in '
+          'the build settings of its Xcode project.',
+        );
+      }
       throwToolExit('Could not build the application for $name.');
     }
   }
@@ -212,11 +276,7 @@ class MacOSDesignedForIPadDevice extends DesktopDevice<MacOSDesignedForIPadDevic
     required Map<String, Object?> platformArgs,
     String? route,
   }) async {
-    final MacOSDesignedForIPadDeviceContext(
-      :FileSystem fs,
-      :Logger logger,
-      :ProcessManager processManager,
-    ) = context;
+    final MacOSDesignedForIPadDeviceContext(:FileSystem fs, :Logger logger) = context;
     final PlistParser plistParser = context.appleContext.plistParser;
 
     final Directory bundle = fs.directory(package.deviceBundlePath);
@@ -235,13 +295,9 @@ class MacOSDesignedForIPadDevice extends DesktopDevice<MacOSDesignedForIPadDevic
     }
 
     // For example "Runner.app/Runner".
-    final executablePath = '${bundle.basename}/$executable';
+    final String executablePath = fs.path.join(bundle.basename, executable);
 
-    // macOS only allows a single instance of an iOS app.
-    if (await _findProcessId(executablePath, bundleId) case final int processId) {
-      logger.printError(
-        '$bundleId is already running on this Mac (process $processId). Quit it and try again.',
-      );
+    if (!await _stopPreviousInstance(executablePath, bundleId)) {
       return null;
     }
 
@@ -249,8 +305,14 @@ class MacOSDesignedForIPadDevice extends DesktopDevice<MacOSDesignedForIPadDevic
 
     if (!_registeredShutdownHook) {
       _registeredShutdownHook = true;
-      context.toolContext.shutdownHooks.addShutdownHook(_stopHelperProcesses);
+      context.toolContext.shutdownHooks.addShutdownHook(_onShutdown);
     }
+    final slowLaunchTimer = Timer(_slowLaunchWarningDelay, () {
+      logger.printWarning(
+        '$bundleId has not launched after ${_slowLaunchWarningDelay.inSeconds} seconds. This is '
+        'taking much longer than expected...',
+      );
+    });
     Process? launched;
     try {
       launched = await _openAndWaitForProcess(
@@ -268,10 +330,47 @@ class MacOSDesignedForIPadDevice extends DesktopDevice<MacOSDesignedForIPadDevic
       );
       return launched;
     } finally {
+      slowLaunchTimer.cancel();
       if (launched == null) {
         _stopHelperProcesses();
       }
     }
+  }
+
+  /// Stops the app if it was launched by a previous run, because macOS only allows a single
+  /// instance of an iOS app.
+  ///
+  /// Returns whether the app can be launched.
+  Future<bool> _stopPreviousInstance(String executablePath, String bundleId) async {
+    final MacOSDesignedForIPadDeviceContext(:Logger logger, :ProcessManager processManager) =
+        context;
+    final int? processId = await _findProcessId(executablePath, bundleId);
+    if (processId == null) {
+      return true;
+    }
+    final RunResult arguments = await context.toolContext.processUtils.run(<String>[
+      'ps',
+      '-wwo',
+      'args=',
+      '-p',
+      '$processId',
+    ]);
+    // Do not quit an app that the user opened, because it could have unsaved changes.
+    if (arguments.stdout.contains(_toolLaunchArgument)) {
+      logger.printTrace('Stopping the previous instance of $bundleId (process $processId).');
+      processManager.killPid(processId);
+      final int attempts = _exitTimeout.inMilliseconds ~/ _launchPollInterval.inMilliseconds;
+      for (var i = 0; i < attempts; i++) {
+        await Future<void>.delayed(_launchPollInterval);
+        if (await _findProcessId(executablePath, bundleId) == null) {
+          return true;
+        }
+      }
+    }
+    logger.printError(
+      '$bundleId is already running on this Mac (process $processId). Quit it and try again.',
+    );
+    return false;
   }
 
   Future<Process?> _openAndWaitForProcess(
@@ -299,6 +398,7 @@ class MacOSDesignedForIPadDevice extends DesktopDevice<MacOSDesignedForIPadDevic
       }
     }
 
+    _startingApp = (executablePath: executablePath, bundleId: bundleId);
     // iOS apps are killed by macOS unless they are launched through Launch Services.
     final Process open = await processManager.start(<String>[
       'open',
@@ -395,11 +495,12 @@ class MacOSDesignedForIPadDevice extends DesktopDevice<MacOSDesignedForIPadDevic
   /// apps are matched on the path of an executable inside of a wrapper.
   Future<int?> _findProcessId(String executablePath, String bundleId) async {
     final MacOSDesignedForIPadDeviceContext(:FileSystem fs, :AppleContext appleContext) = context;
-    final RunResult result = await context.toolContext.processUtils.run(<String>[
-      'ps',
-      '-axwwo',
-      'pid=,comm=',
-    ]);
+    final RunResult result = await context.toolContext.processUtils.run(
+      <String>['ps', '-axwwo', 'pid=,comm='],
+      // Without a UTF-8 locale, ps escapes names that are not ASCII.
+      environment: <String, String>{'LC_ALL': 'en_US.UTF-8'},
+    );
+    // Example: "  42 /private/var/folders/X/ID/d/Wrapper/Runner.app/Runner".
     final processPattern = RegExp(
       r'^\s*(\d+)\s+(/.*/Wrapper/' + RegExp.escape(executablePath) + r')$',
       multiLine: true,
@@ -481,9 +582,12 @@ class MacOSDesignedForIPadDevice extends DesktopDevice<MacOSDesignedForIPadDevic
   }
 }
 
+/// The characters that have to be escaped inside of double quotes: `"` and `\`.
+final _quotedSpecialCharacters = RegExp(r'["\\]');
+
 /// Escapes [value] for use inside of double quotes.
 String _escapeQuoted(String value) =>
-    value.replaceAllMapped(RegExp(r'["\\]'), (Match match) => '\\${match[0]}');
+    value.replaceAllMapped(_quotedSpecialCharacters, (Match match) => '\\${match[0]}');
 
 /// An LLDB process that waits for an app to launch.
 class _LaunchDebugger {
@@ -491,7 +595,8 @@ class _LaunchDebugger {
     void onLine(String line) {
       logger.printTrace('[lldb] $line');
       output.writeln(line);
-      // LLDB echoes each command as it is run.
+      // LLDB echoes each command right before it is run. Launching the app takes much longer than
+      // LLDB needs to start waiting. If it is late, then attaching fails with an error.
       if (line.contains(attachCommand) && !_ready.isCompleted) {
         _ready.complete(true);
       }

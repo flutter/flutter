@@ -448,7 +448,8 @@ abstract class DeviceDiscovery {
   /// devices (will be an empty list if there are no issues).
   Future<List<String>> getDiagnostics() => Future<List<String>>.value(<String>[]);
 
-  /// Hard-coded device IDs that the discoverer can produce.
+  /// Hard-coded device IDs that the discoverer can produce, and aliases that
+  /// only select devices of this discoverer. These must be lowercase.
   ///
   /// These values are used by the device discovery to determine if it can
   /// short-circuit the other detectors if a specific ID is provided. If a
