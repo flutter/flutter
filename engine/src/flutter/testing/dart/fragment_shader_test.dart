@@ -1879,6 +1879,51 @@ void main() async {
     expect(difference / separate.length, lessThan(0.1));
   });
 
+  // While scrolling, the clips are often at a fraction of a pixel.
+  _runImpellerTest('ImageFilter.shader over a blur fills its clip in a backdrop group', () async {
+    final FragmentProgram swap = await FragmentProgram.fromAsset('filter_shader.frag.iplr');
+    final filter = ImageFilter.compose(
+      outer: ImageFilter.shader(swap.fragmentShader()),
+      inner: ImageFilter.blur(sigmaX: 6, sigmaY: 6, tileMode: TileMode.mirror),
+    );
+    final recorder = PictureRecorder();
+    Canvas(recorder).drawColor(const Color(0xFFFFFFFF), BlendMode.src);
+    final Picture picture = recorder.endRecording();
+
+    for (final offset in const <Offset>[
+      Offset.zero,
+      Offset(0.25, 0.25),
+      Offset(0.5, 0.5),
+      Offset(0.75, 0.75),
+    ]) {
+      final builder = SceneBuilder()..addPicture(Offset.zero, picture);
+      for (final place in const <Rect>[
+        Rect.fromLTRB(20, 10, 70, 50),
+        Rect.fromLTRB(110, 40, 180, 90),
+      ]) {
+        builder
+          // This clip shows a pixel completely or not at all.
+          ..pushClipRect(place.shift(offset), clipBehavior: Clip.hardEdge)
+          ..pushBackdropFilter(filter, blendMode: BlendMode.src, backdropId: 1)
+          ..pop()
+          ..pop();
+      }
+      final Scene scene = builder.build();
+      final Image image = await scene.toImage(200, 100);
+      final ByteData data = (await image.toByteData())!;
+      image.dispose();
+      scene.dispose();
+      for (var i = 3; i < data.lengthInBytes; i += 4) {
+        if (data.getUint8(i) != 255) {
+          final int pixel = i ~/ 4;
+          fail(
+            'With $offset, (${pixel % 200}, ${pixel ~/ 200}) is not opaque: ${data.getUint8(i)}',
+          );
+        }
+      }
+    }
+  });
+
   // For an explaination of the problem see https://github.com/flutter/flutter/issues/163302 .
   _runImpellerTest('ImageFilter.shader equality checks consider uniform values', () async {
     final FragmentProgram program = await FragmentProgram.fromAsset('filter_shader.frag.iplr');

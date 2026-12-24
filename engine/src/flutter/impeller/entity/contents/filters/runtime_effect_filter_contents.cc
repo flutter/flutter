@@ -66,7 +66,11 @@ std::optional<Entity> RuntimeEffectFilterContents::RenderFilter(
   std::optional<Rect> coverage_without_padding;
   if (maybe_input_coverage.has_value()) {
     if (coverage_hint.has_value()) {
-      std::optional<Rect> visible_area = coverage.Intersection(*coverage_hint);
+      // In a backdrop group, the hint can be at a fraction of a pixel. The
+      // pixels at its edges must not be drawn only partly, otherwise the sharp
+      // backdrop shines through.
+      std::optional<Rect> visible_area =
+          coverage.Intersection(Rect::RoundOut(*coverage_hint));
       if (!visible_area.has_value()) {
         return std::nullopt;
       }
