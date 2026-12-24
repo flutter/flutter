@@ -1385,9 +1385,11 @@ extern NSNotificationName const FlutterViewControllerWillDealloc;
 
 #if defined(__IPHONE_OS_VERSION_MAX_ALLOWED) && __IPHONE_OS_VERSION_MAX_ALLOWED >= 270100
 // Returns the vertical bar edge that the view controller sends to the engine when its view
-// reports `edge` and `layoutDirection`.
+// reports `edge` and `viewLayoutDirection` in an app whose layout direction is
+// `appLayoutDirection`.
 - (int)verticalBarEdgeSentForEdge:(UIVerticalBarEdge)edge
-                  layoutDirection:(UITraitEnvironmentLayoutDirection)layoutDirection
+               appLayoutDirection:(UIUserInterfaceLayoutDirection)appLayoutDirection
+              viewLayoutDirection:(UITraitEnvironmentLayoutDirection)viewLayoutDirection
     API_AVAILABLE(ios(27.1)) {
   // A fresh engine mock per call, so stubs from earlier calls can't capture the metrics.
   id engineMock = OCMClassMock([FlutterEngine class]);
@@ -1402,10 +1404,15 @@ extern NSNotificationName const FlutterViewControllerWillDealloc;
                       convertedFrame:CGRectZero];
   id traitCollectionMock = OCMClassMock([UITraitCollection class]);
   OCMStub([traitCollectionMock verticalBarEdge]).andReturn(edge);
-  OCMStub([traitCollectionMock layoutDirection]).andReturn(layoutDirection);
+  OCMStub([traitCollectionMock layoutDirection]).andReturn(viewLayoutDirection);
   id viewMock = OCMPartialMock(view);
   OCMStub([viewMock traitCollection]).andReturn(traitCollectionMock);
   OCMStub([engineMock viewController]).andReturn(viewController);
+
+  id viewClassMock = OCMClassMock([UIView class]);
+  OCMStub(ClassMethod([viewClassMock userInterfaceLayoutDirectionForSemanticContentAttribute:
+                                         UISemanticContentAttributeUnspecified]))
+      .andReturn(appLayoutDirection);
 
   __block int sentEdge = -2;
   flutter::ViewportMetrics viewportMetrics;
@@ -1419,6 +1426,7 @@ extern NSNotificationName const FlutterViewControllerWillDealloc;
 
   [viewControllerMock viewSafeAreaInsetsDidChange];
 
+  [viewClassMock stopMocking];
   [viewMock stopMocking];
   [(id)viewControllerMock stopMocking];
   [engineMock stopMocking];
@@ -1429,19 +1437,36 @@ extern NSNotificationName const FlutterViewControllerWillDealloc;
 - (void)testViewportMetricsReportVerticalBarEdgeAsPhysicalSide {
 #if defined(__IPHONE_OS_VERSION_MAX_ALLOWED) && __IPHONE_OS_VERSION_MAX_ALLOWED >= 270100
   if (@available(iOS 27.1, *)) {
-    // The vertical bar follows the hardware, so only the logical edge flips in right-to-left.
-    XCTAssertEqual([self verticalBarEdgeSentForEdge:UIVerticalBarEdgeLeading
-                                    layoutDirection:UITraitEnvironmentLayoutDirectionLeftToRight],
-                   1);  // VerticalBarEdge.left
-    XCTAssertEqual([self verticalBarEdgeSentForEdge:UIVerticalBarEdgeTrailing
-                                    layoutDirection:UITraitEnvironmentLayoutDirectionLeftToRight],
-                   2);  // VerticalBarEdge.right
-    XCTAssertEqual([self verticalBarEdgeSentForEdge:UIVerticalBarEdgeLeading
-                                    layoutDirection:UITraitEnvironmentLayoutDirectionRightToLeft],
-                   2);  // VerticalBarEdge.right
-    XCTAssertEqual([self verticalBarEdgeSentForEdge:UIVerticalBarEdgeTrailing
-                                    layoutDirection:UITraitEnvironmentLayoutDirectionRightToLeft],
-                   1);  // VerticalBarEdge.left
+    // The logical edge follows the layout direction of the app, so the result must be the same for
+    // every layout direction of the view, including an unspecified one.
+    for (NSNumber* viewLayoutDirection in @[
+           @(UITraitEnvironmentLayoutDirectionUnspecified),
+           @(UITraitEnvironmentLayoutDirectionLeftToRight),
+           @(UITraitEnvironmentLayoutDirectionRightToLeft)
+         ]) {
+      UITraitEnvironmentLayoutDirection direction =
+          static_cast<UITraitEnvironmentLayoutDirection>(viewLayoutDirection.integerValue);
+      XCTAssertEqual([self verticalBarEdgeSentForEdge:UIVerticalBarEdgeLeading
+                                   appLayoutDirection:UIUserInterfaceLayoutDirectionLeftToRight
+                                  viewLayoutDirection:direction],
+                     1,  // VerticalBarEdge.left
+                     @"view layout direction: %@", viewLayoutDirection);
+      XCTAssertEqual([self verticalBarEdgeSentForEdge:UIVerticalBarEdgeTrailing
+                                   appLayoutDirection:UIUserInterfaceLayoutDirectionLeftToRight
+                                  viewLayoutDirection:direction],
+                     2,  // VerticalBarEdge.right
+                     @"view layout direction: %@", viewLayoutDirection);
+      XCTAssertEqual([self verticalBarEdgeSentForEdge:UIVerticalBarEdgeLeading
+                                   appLayoutDirection:UIUserInterfaceLayoutDirectionRightToLeft
+                                  viewLayoutDirection:direction],
+                     2,  // VerticalBarEdge.right
+                     @"view layout direction: %@", viewLayoutDirection);
+      XCTAssertEqual([self verticalBarEdgeSentForEdge:UIVerticalBarEdgeTrailing
+                                   appLayoutDirection:UIUserInterfaceLayoutDirectionRightToLeft
+                                  viewLayoutDirection:direction],
+                     1,  // VerticalBarEdge.left
+                     @"view layout direction: %@", viewLayoutDirection);
+    }
     return;
   }
 #endif
@@ -1452,7 +1477,8 @@ extern NSNotificationName const FlutterViewControllerWillDealloc;
 #if defined(__IPHONE_OS_VERSION_MAX_ALLOWED) && __IPHONE_OS_VERSION_MAX_ALLOWED >= 270100
   if (@available(iOS 27.1, *)) {
     XCTAssertEqual([self verticalBarEdgeSentForEdge:UIVerticalBarEdgeUnspecified
-                                    layoutDirection:UITraitEnvironmentLayoutDirectionLeftToRight],
+                                 appLayoutDirection:UIUserInterfaceLayoutDirectionLeftToRight
+                                viewLayoutDirection:UITraitEnvironmentLayoutDirectionLeftToRight],
                    0);  // VerticalBarEdge.none
     return;
   }

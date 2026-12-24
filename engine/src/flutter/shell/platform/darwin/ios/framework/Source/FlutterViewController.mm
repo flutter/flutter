@@ -1530,10 +1530,12 @@ static constexpr int kVerticalBarEdgeRight = 2;
 
 // Returns the physical side of the system's vertical bar described by `traits`.
 //
-// UIKit reports a logical edge. The bar itself follows the hardware, so the edge is resolved with
-// the layout direction of the same trait collection: the leading edge is the left side in
-// left-to-right layouts and the right side in right-to-left layouts. It is read from the view
-// rather than the window or the scene because only the view reflects
+// UIKit reports a logical edge that follows the layout direction of the app: the leading edge is
+// the left side in left-to-right apps and the right side in right-to-left apps. Overriding the
+// layout direction of the view, the window or the scene doesn't change the edge, so
+// `traits.layoutDirection` can't be used to resolve it.
+//
+// The edge is read from the view rather than the window or the scene because only the view reflects
 // `preferredVerticalBarBehavior`.
 static int FlutterVerticalBarEdgeFromTraits(UITraitCollection* traits) {
 #if defined(__IPHONE_OS_VERSION_MAX_ALLOWED) && __IPHONE_OS_VERSION_MAX_ALLOWED >= 270100
@@ -1543,7 +1545,11 @@ static int FlutterVerticalBarEdgeFromTraits(UITraitCollection* traits) {
       return kVerticalBarEdgeNone;
     }
     BOOL isLeading = edge == UIVerticalBarEdgeLeading;
-    BOOL isRightToLeft = traits.layoutDirection == UITraitEnvironmentLayoutDirectionRightToLeft;
+    // The layout direction of the app. Unlike `UIApplication.sharedApplication`, this is available
+    // in app extensions.
+    BOOL isRightToLeft = [UIView userInterfaceLayoutDirectionForSemanticContentAttribute:
+                                     UISemanticContentAttributeUnspecified] ==
+                         UIUserInterfaceLayoutDirectionRightToLeft;
     return isLeading != isRightToLeft ? kVerticalBarEdgeLeft : kVerticalBarEdgeRight;
   }
 #endif  // __IPHONE_OS_VERSION_MAX_ALLOWED >= 270100
