@@ -139,6 +139,7 @@ TEST(MatrixTest, InvertKeepsAffineMatricesAffine) {
     Matrix inverse = matrix.Invert();
     EXPECT_FALSE(inverse.HasPerspective()) << "scale " << scale;
     EXPECT_TRUE(inverse.IsTranslationScaleOnly()) << "scale " << scale;
+    EXPECT_TRUE(inverse.IsAffine()) << "scale " << scale;
 
     // Applying a filter's matrix in the space of the current transform, as
     // MatrixFilterContents does.
@@ -149,7 +150,15 @@ TEST(MatrixTest, InvertKeepsAffineMatricesAffine) {
     Matrix rotated = Matrix::MakeTranslation({13, 7, 0}) *
                      Matrix::MakeRotationZ(Degrees(30)) * matrix;
     EXPECT_FALSE(rotated.Invert().HasPerspective()) << "scale " << scale;
+    EXPECT_TRUE(rotated.Invert().IsAffine()) << "scale " << scale;
   }
+}
+
+// `IsAffine` is only about matrices that leave z alone.
+TEST(MatrixTest, InvertKeepsScaleInZ) {
+  Matrix inverse = Matrix::MakeScale({2.75f, 2.75f, 4.0f}).Invert();
+  EXPECT_FALSE(inverse.IsAffine());
+  EXPECT_FLOAT_EQ(inverse.m[10], 0.25f);
 }
 
 TEST(MatrixTest, InvertKeepsPerspective) {

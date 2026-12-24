@@ -173,6 +173,11 @@ Matrix Matrix::Invert() const {
     result.m[11] = 0.0f;
     result.m[15] = 1.0f;
   }
+  // If the matrix leaves z alone, `IsAffine` also expects a 1 here, which is
+  // rounded in the same way.
+  if (IsAffine()) {
+    result.m[10] = 1.0f;
+  }
   return result;
 }
 
