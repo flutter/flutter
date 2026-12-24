@@ -1880,31 +1880,27 @@ void main() async {
   });
 
   // While scrolling, the clips are often at a fraction of a pixel.
-  _runImpellerTest('ImageFilter.shader over a blur fills its clip in a backdrop group', () async {
+  _runImpellerTest('ImageFilter.shader in a backdrop group at a fraction of a pixel', () async {
     final FragmentProgram swap = await FragmentProgram.fromAsset('filter_shader.frag.iplr');
-    final filter = ImageFilter.compose(
-      outer: ImageFilter.shader(swap.fragmentShader()),
-      inner: ImageFilter.blur(sigmaX: 6, sigmaY: 6, tileMode: TileMode.mirror),
-    );
+    final shader = ImageFilter.shader(swap.fragmentShader());
     final recorder = PictureRecorder();
-    Canvas(recorder).drawColor(const Color(0xFFFFFFFF), BlendMode.src);
-    final Picture picture = recorder.endRecording();
+    final canvas = Canvas(recorder)..drawColor(const Color(0xFFFFFFFF), BlendMode.src);
+    for (var y = 0; y < 100; y += 2) {
+      canvas.drawRect(Rect.fromLTWH(0, y.toDouble(), 200, 1), Paint());
+    }
+    final Picture lines = recorder.endRecording();
 
-    for (final offset in const <Offset>[
-      Offset.zero,
-      Offset(0.25, 0.25),
-      Offset(0.5, 0.5),
-      Offset(0.75, 0.75),
-    ]) {
-      final builder = SceneBuilder()..addPicture(Offset.zero, picture);
-      for (final place in const <Rect>[
-        Rect.fromLTRB(20, 10, 70, 50),
-        Rect.fromLTRB(110, 40, 180, 90),
-      ]) {
+    Future<Uint8List> render(
+      ImageFilter filter,
+      List<Rect> places, {
+      required bool isGrouped,
+    }) async {
+      final builder = SceneBuilder()..addPicture(Offset.zero, lines);
+      for (final place in places) {
         builder
           // This clip shows a pixel completely or not at all.
-          ..pushClipRect(place.shift(offset), clipBehavior: Clip.hardEdge)
-          ..pushBackdropFilter(filter, blendMode: BlendMode.src, backdropId: 1)
+          ..pushClipRect(place, clipBehavior: Clip.hardEdge)
+          ..pushBackdropFilter(filter, blendMode: BlendMode.src, backdropId: isGrouped ? 1 : null)
           ..pop()
           ..pop();
       }
@@ -1913,11 +1909,38 @@ void main() async {
       final ByteData data = (await image.toByteData())!;
       image.dispose();
       scene.dispose();
-      for (var i = 3; i < data.lengthInBytes; i += 4) {
-        if (data.getUint8(i) != 255) {
+      return data.buffer.asUint8List();
+    }
+
+    final blurred = ImageFilter.compose(
+      outer: shader,
+      inner: ImageFilter.blur(sigmaX: 6, sigmaY: 6, tileMode: TileMode.mirror),
+    );
+    for (final places in const <List<Rect>>[
+      <Rect>[Rect.fromLTRB(20, 10, 70, 50), Rect.fromLTRB(110, 40, 180, 90)],
+      <Rect>[Rect.fromLTRB(20.5, 10.5, 70.5, 50.5), Rect.fromLTRB(110.5, 40.5, 180.5, 90.5)],
+      // The top and the bottom of the group are at different fractions.
+      <Rect>[Rect.fromLTRB(20, 10.75, 70, 50), Rect.fromLTRB(110, 40, 180, 90)],
+      <Rect>[Rect.fromLTRB(20.3, 10.6, 70.1, 50.2), Rect.fromLTRB(110.8, 40.4, 179.7, 89.9)],
+    ]) {
+      // The blur fills its clip, so nothing shines through at the edges.
+      final Uint8List blur = await render(blurred, places, isGrouped: true);
+      for (var i = 3; i < blur.length; i += 4) {
+        if (blur[i] != 255) {
+          final int pixel = i ~/ 4;
+          fail('With $places, (${pixel % 200}, ${pixel ~/ 200}) is not opaque: ${blur[i]}');
+        }
+      }
+
+      // Without a blur, the lines are as sharp as without a group.
+      final Uint8List grouped = await render(shader, places, isGrouped: true);
+      final Uint8List separate = await render(shader, places, isGrouped: false);
+      for (var i = 0; i < grouped.length; i++) {
+        if ((grouped[i] - separate[i]).abs() > 1) {
           final int pixel = i ~/ 4;
           fail(
-            'With $offset, (${pixel % 200}, ${pixel ~/ 200}) is not opaque: ${data.getUint8(i)}',
+            'With $places, (${pixel % 200}, ${pixel ~/ 200}) is different in a group: '
+            '${grouped[i]} instead of ${separate[i]}',
           );
         }
       }

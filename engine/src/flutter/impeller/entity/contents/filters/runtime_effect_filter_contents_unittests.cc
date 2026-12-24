@@ -183,16 +183,6 @@ TEST_P(RuntimeEffectFilterContentsTest, OnlyAsksForTheLimitOfASnapshot) {
   EXPECT_EQ(asked_for, limit);
 }
 
-// This limit is at a fraction of a pixel, for example while the group scrolls.
-// The pixels at the edges have to be drawn completely.
-TEST_P(RuntimeEffectFilterContentsTest, AsksForWholePixelsOfABlur) {
-  auto [asked_for, size] =
-      Filter(MakeBlurredInput(ISize(1000, 1000), Sigma(10)), {},
-             Rect::MakeLTRB(300.25, 400.75, 500.25, 500.5),
-             /*has_coverage_hint=*/false);
-  EXPECT_EQ(asked_for, Rect::MakeLTRB(300, 400, 501, 501));
-}
-
 // The shader reads these as they are, so it may find something beyond the clip.
 TEST_P(RuntimeEffectFilterContentsTest, AsksForAllOfOtherInputs) {
   const Rect clip = Rect::MakeLTRB(300, 400, 500, 500);
