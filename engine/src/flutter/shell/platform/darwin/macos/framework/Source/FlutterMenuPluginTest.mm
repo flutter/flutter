@@ -7,6 +7,7 @@
 
 #import "flutter/shell/platform/common/platform_provided_menu.h"
 #import "flutter/shell/platform/darwin/common/framework/Headers/FlutterChannels.h"
+#import "flutter/shell/platform/darwin/common/framework/Headers/FlutterMacros.h"
 #import "flutter/shell/platform/darwin/macos/framework/Headers/FlutterPluginMacOS.h"
 #import "flutter/shell/platform/darwin/macos/framework/Headers/FlutterPluginRegistrarMacOS.h"
 #import "flutter/shell/platform/darwin/macos/framework/Headers/FlutterViewController.h"
@@ -19,6 +20,8 @@
 #include "flutter/testing/testing.h"
 #include "gtest/gtest.h"
 
+FLUTTER_ASSERT_ARC
+
 @interface FakePluginRegistrar : NSObject <FlutterPluginRegistrar>
 @property(nonatomic, readonly) id<FlutterPlugin> plugin;
 @property(nonatomic, readonly) FlutterMethodChannel* channel;
@@ -27,6 +30,7 @@
 @implementation FakePluginRegistrar
 
 // Synthesize properties declared in FlutterPluginRegistrar protocol.
+@synthesize engineIdentifier;
 @synthesize messenger;
 @synthesize textures;
 @synthesize view;
@@ -50,6 +54,10 @@
 - (void)publish:(nonnull NSObject*)value {
 }
 
+- (nullable NSObject*)valuePublishedByPlugin:(nonnull NSString*)pluginKey {
+  return nil;
+}
+
 - (nonnull NSString*)lookupKeyForAsset:(nonnull NSString*)asset {
   return @"";
 }
@@ -57,6 +65,14 @@
 - (nonnull NSString*)lookupKeyForAsset:(nonnull NSString*)asset
                            fromPackage:(nonnull NSString*)package {
   return @"";
+}
+
+- (NSViewController*)viewController {
+  return nil;
+}
+
+- (nullable NSView*)viewForIdentifier:(FlutterViewIdentifier)viewIdentifier {
+  return nil;
 }
 @end
 
@@ -107,6 +123,7 @@ TEST_F(FlutterMenuPluginTest, TestSetMenu) {
       @{
         @"id" : [NSNumber numberWithInt:1],
         @"label" : @"APP_NAME",
+        @"tooltip" : @"APP_NAME",
         @"enabled" : @(YES),
         @"children" : @[
           @{
@@ -117,6 +134,7 @@ TEST_F(FlutterMenuPluginTest, TestSetMenu) {
           @{
             @"id" : [NSNumber numberWithInt:2],
             @"label" : @"APP_NAME Info",
+            @"tooltip" : @"APP_NAME Info Tooltip",
             @"enabled" : @(YES),
             @"shortcutTrigger" : [NSNumber numberWithUnsignedLongLong:0x61],
             @"shortcutModifiers" : [NSNumber numberWithUnsignedInt:0],
@@ -131,6 +149,7 @@ TEST_F(FlutterMenuPluginTest, TestSetMenu) {
           @{
             @"id" : [NSNumber numberWithInt:5],
             @"label" : @"Help me!",
+            @"tooltip" : @"Help me tooltip!",
             @"enabled" : @(YES),
           },
           @{
@@ -166,6 +185,7 @@ TEST_F(FlutterMenuPluginTest, TestSetMenu) {
   EXPECT_EQ([NSApp.mainMenu numberOfItems], 2);
   NSMenuItem* firstMenu = [NSApp.mainMenu itemAtIndex:0];
   EXPECT_TRUE([[firstMenu title] isEqualToString:@"flutter_desktop_darwin_unittests"]);
+  EXPECT_TRUE([[firstMenu toolTip] isEqualToString:@"flutter_desktop_darwin_unittests"]);
   EXPECT_EQ([firstMenu tag], 1);
   EXPECT_TRUE([firstMenu isEnabled]);
   EXPECT_FALSE([firstMenu isHidden]);
@@ -174,6 +194,8 @@ TEST_F(FlutterMenuPluginTest, TestSetMenu) {
   EXPECT_EQ([[firstMenu submenu] numberOfItems], 1);
   NSMenuItem* firstItem = [[firstMenu submenu] itemAtIndex:0];
   EXPECT_TRUE([[firstItem title] isEqualToString:@"flutter_desktop_darwin_unittests Info"]);
+  EXPECT_TRUE(
+      [[firstItem toolTip] isEqualToString:@"flutter_desktop_darwin_unittests Info Tooltip"]);
   EXPECT_TRUE([[firstItem keyEquivalent] isEqualToString:@"a"]);
   EXPECT_TRUE([firstItem isEnabled]);
   EXPECT_FALSE([firstItem isHidden]);
@@ -183,6 +205,7 @@ TEST_F(FlutterMenuPluginTest, TestSetMenu) {
 
   NSMenuItem* secondMenu = [NSApp.mainMenu itemAtIndex:1];
   EXPECT_TRUE([[secondMenu title] isEqualToString:@"Help for flutter_desktop_darwin_unittests"]);
+  EXPECT_EQ([secondMenu toolTip], nil);
   EXPECT_EQ([secondMenu tag], 4);
   EXPECT_TRUE([secondMenu isEnabled]);
   EXPECT_FALSE([secondMenu isHidden]);
@@ -190,6 +213,7 @@ TEST_F(FlutterMenuPluginTest, TestSetMenu) {
   EXPECT_EQ([[secondMenu submenu] numberOfItems], 3);
   NSMenuItem* secondMenuFirst = [[secondMenu submenu] itemAtIndex:0];
   EXPECT_TRUE([[secondMenuFirst title] isEqualToString:@"Help me!"]);
+  EXPECT_TRUE([[secondMenuFirst toolTip] isEqualToString:@"Help me tooltip!"]);
   EXPECT_TRUE([secondMenuFirst isEnabled]);
   EXPECT_FALSE([secondMenuFirst isHidden]);
   EXPECT_TRUE(
@@ -198,6 +222,7 @@ TEST_F(FlutterMenuPluginTest, TestSetMenu) {
 
   NSMenuItem* secondMenuDivider = [[secondMenu submenu] itemAtIndex:1];
   EXPECT_TRUE([[secondMenuDivider title] isEqualToString:@""]);
+  EXPECT_EQ([secondMenuDivider toolTip], nil);
   EXPECT_TRUE([[secondMenuDivider keyEquivalent] isEqualToString:@""]);
   EXPECT_FALSE([secondMenuDivider isEnabled]);
   EXPECT_FALSE([secondMenuDivider isHidden]);
@@ -206,6 +231,7 @@ TEST_F(FlutterMenuPluginTest, TestSetMenu) {
 
   NSMenuItem* secondMenuLast = [[secondMenu submenu] itemAtIndex:2];
   EXPECT_TRUE([[secondMenuLast title] isEqualToString:@"Search help"]);
+  EXPECT_EQ([secondMenuLast toolTip], nil);
   EXPECT_FALSE([secondMenuLast isEnabled]);
   EXPECT_FALSE([secondMenuLast isHidden]);
   EXPECT_TRUE(

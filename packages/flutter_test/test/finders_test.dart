@@ -8,6 +8,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+const _kBlue = Color(0xFF0000FF);
+
 const List<Widget> fooBarTexts = <Text>[
   Text('foo', textDirection: TextDirection.ltr),
   Text('bar', textDirection: TextDirection.ltr),
@@ -16,15 +18,17 @@ const List<Widget> fooBarTexts = <Text>[
 void main() {
   group('image', () {
     testWidgets('finds Image widgets', (WidgetTester tester) async {
+      addTearDown(imageCache.clear);
       await tester.pumpWidget(_boilerplate(Image(image: FileImage(File('test')))));
       expect(find.image(FileImage(File('test'))), findsOneWidget);
     });
 
     testWidgets('finds Button widgets with Image', (WidgetTester tester) async {
+      addTearDown(imageCache.clear);
       await tester.pumpWidget(
-        _boilerplate(ElevatedButton(onPressed: null, child: Image(image: FileImage(File('test'))))),
+        _boilerplate(TestButton(child: Image(image: FileImage(File('test'))))),
       );
-      expect(find.widgetWithImage(ElevatedButton, FileImage(File('test'))), findsOneWidget);
+      expect(find.widgetWithImage(TestButton, FileImage(File('test'))), findsOneWidget);
     });
   });
 
@@ -166,11 +170,19 @@ void main() {
     });
 
     testWidgets('finds EditableText widgets', (WidgetTester tester) async {
+      final controller = TextEditingController()..text = 'this is test';
+      addTearDown(controller.dispose);
+      final focusNode = FocusNode();
+      addTearDown(focusNode.dispose);
       await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: _boilerplate(
-              TextField(controller: TextEditingController()..text = 'this is test'),
+        TestWidgetsApp(
+          home: _boilerplate(
+            EditableText(
+              controller: controller,
+              focusNode: focusNode,
+              style: const TextStyle(),
+              cursorColor: const Color(0xFF000000),
+              backgroundCursorColor: _kBlue,
             ),
           ),
         ),
@@ -276,7 +288,7 @@ void main() {
           Semantics(
             label: 'Add',
             button: true,
-            child: const TextButton(onPressed: null, child: Text('+')),
+            child: const TestButton(child: Text('+')),
           ),
         ),
       );
@@ -308,22 +320,20 @@ void main() {
       semanticsHandle.dispose();
     });
 
-    testWidgets(
-      'Throws StateError if semantics are not enabled (bySemanticsIdentifier)',
-      (WidgetTester tester) async {
-        expect(
-          () => find.bySemanticsIdentifier('Add'),
-          throwsA(
-            isA<StateError>().having(
-              (StateError e) => e.message,
-              'message',
-              contains('Semantics are not enabled'),
-            ),
+    testWidgets('Throws StateError if semantics are not enabled (bySemanticsIdentifier)', (
+      WidgetTester tester,
+    ) async {
+      expect(
+        () => find.bySemanticsIdentifier('Add'),
+        throwsA(
+          isA<StateError>().having(
+            (StateError e) => e.message,
+            'message',
+            contains('Semantics are not enabled'),
           ),
-        );
-      },
-      semanticsEnabled: false,
-    );
+        ),
+      );
+    }, semanticsEnabled: false);
 
     testWidgets('finds Semantically labeled widgets by identifier', (WidgetTester tester) async {
       final SemanticsHandle semanticsHandle = tester.ensureSemantics();
@@ -332,7 +342,7 @@ void main() {
           Semantics(
             identifier: 'Add',
             button: true,
-            child: const TextButton(onPressed: null, child: Text('+')),
+            child: const TestButton(child: Text('+')),
           ),
         ),
       );
@@ -359,6 +369,92 @@ void main() {
       expect(find.bySemanticsIdentifier(RegExp(r'^item-')), findsNWidgets(2));
       semanticsHandle.dispose();
     });
+
+    testWidgets(
+      'bySemanticsIdentifier contains given semantics identifier string in the error message',
+      (WidgetTester tester) async {
+        await tester.pumpWidget(const Text('foo', textDirection: TextDirection.ltr));
+
+        late TestFailure failure;
+        try {
+          expect(find.bySemanticsIdentifier('custom-identifier'), findsOneWidget);
+        } on TestFailure catch (e) {
+          failure = e;
+        }
+
+        expect(failure, isNotNull);
+        expect(
+          failure.message,
+          contains(
+            'Actual: _ElementPredicateWidgetFinder:<Found 0 widgets with a semantics identifier named "custom-identifier"',
+          ),
+        );
+      },
+    );
+
+    testWidgets(
+      'bySemanticsIdentifier contains given semantics identifier RegExp in the error message',
+      (WidgetTester tester) async {
+        await tester.pumpWidget(const Text('foo', textDirection: TextDirection.ltr));
+
+        late TestFailure failure;
+        try {
+          expect(find.bySemanticsIdentifier(RegExp(r'^item-')), findsOneWidget);
+        } on TestFailure catch (e) {
+          failure = e;
+        }
+
+        expect(failure, isNotNull);
+        expect(
+          failure.message,
+          contains(
+            'Actual: _ElementPredicateWidgetFinder:<Found 0 widgets with a semantics identifier matching the pattern "^item-"',
+          ),
+        );
+      },
+    );
+
+    testWidgets('bySemanticsLabel contains given label string in the error message', (
+      WidgetTester tester,
+    ) async {
+      await tester.pumpWidget(const Text('foo', textDirection: TextDirection.ltr));
+
+      late TestFailure failure;
+      try {
+        expect(find.bySemanticsLabel('label'), findsOneWidget);
+      } on TestFailure catch (e) {
+        failure = e;
+      }
+
+      expect(failure, isNotNull);
+      expect(
+        failure.message,
+        contains(
+          'Actual: _ElementPredicateWidgetFinder:<Found 0 widgets with a semantics label named "label"',
+        ),
+      );
+    });
+
+    testWidgets('bySemanticsLabel contains given label RegExp in the error message', (
+      WidgetTester tester,
+    ) async {
+      await tester.pumpWidget(const Text('foo', textDirection: TextDirection.ltr));
+
+      late TestFailure failure;
+      try {
+        expect(find.bySemanticsLabel(RegExp(r'^item-')), findsOneWidget);
+      } on TestFailure catch (e) {
+        failure = e;
+      }
+
+      expect(failure, isNotNull);
+      expect(
+        failure.message,
+        contains(
+          'Actual: _ElementPredicateWidgetFinder:<Found 0 widgets with a semantics label matching the pattern "^item-"',
+        ),
+      );
+    });
   });
 
   group('byTooltip', () {
@@ -369,9 +465,38 @@ void main() {
       expect(find.byTooltip('Tooltip Message'), findsOneWidget);
     });
 
+    testWidgets('finds widgets by tooltip - RawTooltip', (WidgetTester tester) async {
+      await tester.pumpWidget(
+        _boilerplate(
+          RawTooltip(
+            semanticsTooltip: 'Tooltip Message',
+            tooltipBuilder: (BuildContext context, Animation<double> animation) =>
+                const Text('Tooltip Message'),
+            child: const Text('+'),
+          ),
+        ),
+      );
+      expect(find.byTooltip('Tooltip Message'), findsOneWidget);
+    });
+
     testWidgets('finds widgets with tooltip by RegExp', (WidgetTester tester) async {
       await tester.pumpWidget(
         _boilerplate(const Tooltip(message: 'Tooltip Message', child: Text('+'))),
+      );
+      expect(find.byTooltip('Tooltip'), findsNothing);
+      expect(find.byTooltip(RegExp(r'^Tooltip')), findsOneWidget);
+    });
+
+    testWidgets('finds widgets with tooltip by RegExp - RawTooltip', (WidgetTester tester) async {
+      await tester.pumpWidget(
+        _boilerplate(
+          RawTooltip(
+            semanticsTooltip: 'Tooltip Message',
+            tooltipBuilder: (BuildContext context, Animation<double> animation) =>
+                const Text('Tooltip Message'),
+            child: const Text('+'),
+          ),
+        ),
       );
       expect(find.byTooltip('Tooltip'), findsNothing);
       expect(find.byTooltip(RegExp(r'^Tooltip')), findsOneWidget);
@@ -442,6 +567,22 @@ void main() {
   });
 
   group('hitTestable', () {
+    Future<void> tapAndCheckHitTestWarning(
+      WidgetTester tester,
+      Finder finder, {
+      bool shouldWarn = false,
+    }) async {
+      WidgetController.hitTestWarningShouldBeFatal = true;
+      FlutterError? tapError;
+      try {
+        await tester.tap(finder);
+      } on FlutterError catch (e) {
+        tapError = e;
+      }
+      expect(tapError, shouldWarn ? isNotNull : isNull);
+      WidgetController.hitTestWarningShouldBeFatal = false;
+    }
+
     testWidgets('excludes non-hit-testable widgets', (WidgetTester tester) async {
       await tester.pumpWidget(
         _boilerplate(
@@ -471,31 +612,275 @@ void main() {
       expect(tester.widget(hitTestable).key, const ValueKey<int>(0));
     });
 
-    // Regression test for https://github.com/flutter/flutter/issues/67743.
-    testWidgets('tapping directly on a Sliver produces an error', (WidgetTester tester) async {
-      int sliverToBoxAdapterTapped = 0;
-      await tester.pumpWidget(
-        MaterialApp(
-          title: 'Flutter Demo',
-          theme: ThemeData(primarySwatch: Colors.blue),
-          home: Scaffold(
-            body: SafeArea(
-              child: CustomScrollView(
-                slivers: <Widget>[
-                  SliverToBoxAdapter(
-                    child: GestureDetector(
-                      onTap: () {
-                        sliverToBoxAdapterTapped++;
-                      },
-                      child: Container(
-                        color: Colors.orange,
-                        padding: const EdgeInsets.all(16.0),
-                        child: const Text('Sliver Grid Header', style: TextStyle(fontSize: 28)),
-                      ),
-                    ),
+    // Regression test for https://github.com/flutter/flutter/issues/100758
+    testWidgets(
+      'GestureDetector inside Transform is tappable and hit testable and warnIfMissed will not warn if button is not missed',
+      (WidgetTester tester) async {
+        var tapCount = 0;
+
+        await tester.pumpWidget(
+          Center(
+            child: _ButtonWithTransform(
+              onTap: () {
+                tapCount++;
+              },
+            ),
+          ),
+        );
+
+        await tapAndCheckHitTestWarning(tester, find.byType(_ButtonWithTransform));
+
+        expect(find.byType(_ButtonWithTransform).hitTestable(), findsOneWidget);
+
+        expect(tapCount, 1);
+      },
+    );
+
+    // Regression test for https://github.com/flutter/flutter/issues/99302
+    testWidgets(
+      'GestureDetector inside AnimatedScale is tappable and hit testable and warnIfMissed will not warn if button is not missed',
+      (WidgetTester tester) async {
+        var tapCount = 0;
+
+        await tester.pumpWidget(
+          Center(
+            child: _ButtonWithAnimatedScale(
+              onTap: () {
+                tapCount++;
+              },
+            ),
+          ),
+        );
+
+        await tapAndCheckHitTestWarning(tester, find.byType(_ButtonWithAnimatedScale));
+
+        expect(find.byType(_ButtonWithAnimatedScale).hitTestable(), findsOneWidget);
+
+        expect(tapCount, 1);
+      },
+    );
+
+    testWidgets(
+      'GestureDetector inside IgnorePointer is tappable and hit testable and warnIfMissed will not warn when ignoring is false',
+      (WidgetTester tester) async {
+        var tapCount = 0;
+
+        await tester.pumpWidget(
+          Center(
+            child: _ButtonWithIgnorePointer(
+              onTap: () {
+                tapCount++;
+              },
+              ignoring: false,
+            ),
+          ),
+        );
+
+        await tapAndCheckHitTestWarning(tester, find.byType(_ButtonWithIgnorePointer));
+
+        expect(find.byType(_ButtonWithIgnorePointer).hitTestable(), findsOneWidget);
+
+        expect(tapCount, 1);
+      },
+    );
+
+    testWidgets(
+      'GestureDetector inside IgnorePointer is not tappable or hit testable and warnIfMissed will warn when ignoring is true',
+      (WidgetTester tester) async {
+        var tapCount = 0;
+
+        await tester.pumpWidget(
+          Center(
+            child: _ButtonWithIgnorePointer(
+              onTap: () {
+                tapCount++;
+              },
+              ignoring: true,
+            ),
+          ),
+        );
+
+        await tapAndCheckHitTestWarning(
+          tester,
+          find.byType(_ButtonWithIgnorePointer),
+          shouldWarn: true,
+        );
+
+        expect(find.byType(_ButtonWithIgnorePointer).hitTestable(), findsNothing);
+
+        expect(tapCount, 0);
+      },
+    );
+
+    testWidgets(
+      'GestureDetector inside AbsorbPointer is not hit testable and warnIfMissed will warn',
+      (WidgetTester tester) async {
+        var tapCount = 0;
+        await tester.pumpWidget(
+          Directionality(
+            textDirection: TextDirection.ltr,
+            child: Center(
+              child: AbsorbPointer(
+                child: GestureDetector(
+                  onTap: () {
+                    tapCount++;
+                  },
+                  child: const Text('Target'),
+                ),
+              ),
+            ),
+          ),
+        );
+
+        await tapAndCheckHitTestWarning(tester, find.text('Target'), shouldWarn: true);
+        expect(find.text('Target').hitTestable(), findsNothing);
+        expect(tapCount, 0);
+      },
+    );
+
+    testWidgets(
+      'GestureDetector obscured by another widget in a Stack is not hit testable and warnIfMissed will warn',
+      (WidgetTester tester) async {
+        var tapCount = 0;
+        await tester.pumpWidget(
+          Directionality(
+            textDirection: TextDirection.ltr,
+            child: Center(
+              child: Stack(
+                children: <Widget>[
+                  GestureDetector(
+                    onTap: () {
+                      tapCount++;
+                    },
+                    child: const Text('Target'),
+                  ),
+                  GestureDetector(
+                    onTap: () {},
+                    child: Container(color: const Color(0xFF000000), width: 100, height: 100),
                   ),
                 ],
               ),
+            ),
+          ),
+        );
+
+        await tapAndCheckHitTestWarning(tester, find.text('Target'), shouldWarn: true);
+        expect(find.text('Target').hitTestable(), findsNothing);
+        expect(tapCount, 0);
+      },
+    );
+
+    testWidgets(
+      'GestureDetector inside Visibility(visible: false) is not hit testable and warnIfMissed will warn',
+      (WidgetTester tester) async {
+        var tapCount = 0;
+        await tester.pumpWidget(
+          Directionality(
+            textDirection: TextDirection.ltr,
+            child: Center(
+              child: Visibility(
+                visible: false,
+                child: GestureDetector(
+                  onTap: () {
+                    tapCount++;
+                  },
+                  child: const Text('Target'),
+                ),
+              ),
+            ),
+          ),
+        );
+
+        await tapAndCheckHitTestWarning(
+          tester,
+          find.text('Target', skipOffstage: false),
+          shouldWarn: true,
+        );
+        expect(find.text('Target', skipOffstage: false).hitTestable(), findsNothing);
+        expect(tapCount, 0);
+      },
+    );
+
+    testWidgets('GestureDetector inside Offstage is not hit testable and warnIfMissed will warn', (
+      WidgetTester tester,
+    ) async {
+      var tapCount = 0;
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: Center(
+            child: Offstage(
+              child: GestureDetector(
+                onTap: () {
+                  tapCount++;
+                },
+                child: const Text('Target'),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      await tapAndCheckHitTestWarning(
+        tester,
+        find.text('Target', skipOffstage: false),
+        shouldWarn: true,
+      );
+      expect(find.text('Target', skipOffstage: false).hitTestable(), findsNothing);
+      expect(tapCount, 0);
+    });
+
+    testWidgets(
+      'GestureDetector off-screen in a ScrollView is not hit testable and warnIfMissed will warn',
+      (WidgetTester tester) async {
+        var tapCount = 0;
+        await tester.pumpWidget(
+          TestWidgetsApp(
+            home: ListView(
+              children: <Widget>[
+                const SizedBox(height: 2000), // Push the target off-screen
+                GestureDetector(
+                  onTap: () {
+                    tapCount++;
+                  },
+                  child: const Text('Target'),
+                ),
+              ],
+            ),
+          ),
+        );
+
+        await tapAndCheckHitTestWarning(
+          tester,
+          find.text('Target', skipOffstage: false),
+          shouldWarn: true,
+        );
+        expect(find.text('Target', skipOffstage: false).hitTestable(), findsNothing);
+        expect(tapCount, 0);
+      },
+    );
+
+    // Regression test for https://github.com/flutter/flutter/issues/67743.
+    testWidgets('tapping directly on a Sliver produces an error', (WidgetTester tester) async {
+      var sliverToBoxAdapterTapped = 0;
+      await tester.pumpWidget(
+        TestWidgetsApp(
+          home: SafeArea(
+            child: CustomScrollView(
+              slivers: <Widget>[
+                SliverToBoxAdapter(
+                  child: GestureDetector(
+                    onTap: () {
+                      sliverToBoxAdapterTapped++;
+                    },
+                    child: Container(
+                      color: _kBlue,
+                      padding: const EdgeInsets.all(16.0),
+                      child: const Text('Sliver Grid Header', style: TextStyle(fontSize: 28)),
+                    ),
+                  ),
+                ),
+              ],
             ),
           ),
         ),
@@ -517,29 +902,25 @@ void main() {
     testWidgets('tapping by filtering by .hitTestable excludes Slivers', (
       WidgetTester tester,
     ) async {
-      int sliverToBoxAdapterTapped = 0;
+      var sliverToBoxAdapterTapped = 0;
       await tester.pumpWidget(
-        MaterialApp(
-          title: 'Flutter Demo',
-          theme: ThemeData(primarySwatch: Colors.blue),
-          home: Scaffold(
-            body: SafeArea(
-              child: CustomScrollView(
-                slivers: <Widget>[
-                  SliverToBoxAdapter(
-                    child: GestureDetector(
-                      onTap: () {
-                        sliverToBoxAdapterTapped++;
-                      },
-                      child: Container(
-                        color: Colors.orange,
-                        padding: const EdgeInsets.all(16.0),
-                        child: const Text('Sliver Grid Header', style: TextStyle(fontSize: 28)),
-                      ),
+        TestWidgetsApp(
+          home: SafeArea(
+            child: CustomScrollView(
+              slivers: <Widget>[
+                SliverToBoxAdapter(
+                  child: GestureDetector(
+                    onTap: () {
+                      sliverToBoxAdapterTapped++;
+                    },
+                    child: Container(
+                      color: _kBlue,
+                      padding: const EdgeInsets.all(16.0),
+                      child: const Text('Sliver Grid Header', style: TextStyle(fontSize: 28)),
                     ),
                   ),
-                ],
-              ),
+                ),
+              ],
             ),
           ),
         ),
@@ -665,11 +1046,16 @@ void main() {
     });
 
     testWidgets('finds only static text for now', (WidgetTester tester) async {
+      final focusNode = FocusNode();
+      addTearDown(focusNode.dispose);
+      final controller = TextEditingController(text: 'text');
+      addTearDown(controller.dispose);
+
       await tester.pumpWidget(
         _boilerplate(
           EditableText(
-            controller: TextEditingController(text: 'text'),
-            focusNode: FocusNode(),
+            controller: controller,
+            focusNode: focusNode,
             style: const TextStyle(),
             cursorColor: const Color(0x00000000),
             backgroundCursorColor: const Color(0x00000000),
@@ -698,7 +1084,7 @@ void main() {
     // candidates, it should find 1 instead of 2. If the _LastFinder wasn't
     // correctly chained after the descendant's candidates, the last element
     // with a Text widget would have been 2.
-    final Text text =
+    final text =
         find
                 .descendant(of: find.byKey(key1), matching: find.byType(Text))
                 .last
@@ -711,6 +1097,7 @@ void main() {
   });
 
   testWidgets('finds multiple subtypes', (WidgetTester tester) async {
+    addTearDown(imageCache.clear);
     await tester.pumpWidget(
       _boilerplate(
         Row(
@@ -748,7 +1135,7 @@ void main() {
     testWidgets('fails with a custom description in the message', (WidgetTester tester) async {
       await tester.pumpWidget(const Text('foo', textDirection: TextDirection.ltr));
 
-      const String customDescription = 'custom description';
+      const customDescription = 'custom description';
       late TestFailure failure;
       try {
         expect(
@@ -771,7 +1158,7 @@ void main() {
     testWidgets('fails with a custom description in the message', (WidgetTester tester) async {
       await tester.pumpWidget(const Text('foo', textDirection: TextDirection.ltr));
 
-      const String customDescription = 'custom description';
+      const customDescription = 'custom description';
       late TestFailure failure;
       try {
         expect(
@@ -1082,7 +1469,7 @@ void main() {
 
     group('byPredicate', () {
       testWidgets('finds nodes matching given predicate', (WidgetTester tester) async {
-        final RegExp replaceRegExp = RegExp(r'^[^\d]+');
+        final replaceRegExp = RegExp(r'^[^\d]+');
         await tester.pumpWidget(semanticsTree);
 
         final SemanticsFinder finder = find.semantics.byPredicate((SemanticsNode node) {
@@ -1095,7 +1482,7 @@ void main() {
 
       testWidgets('fails with default message', (WidgetTester tester) async {
         late TestFailure failure;
-        final RegExp replaceRegExp = RegExp(r'^[^\d]+');
+        final replaceRegExp = RegExp(r'^[^\d]+');
         await tester.pumpWidget(semanticsTree);
 
         final SemanticsFinder finder = find.semantics.byPredicate((SemanticsNode node) {
@@ -1116,8 +1503,8 @@ void main() {
 
       testWidgets('fails with given message', (WidgetTester tester) async {
         late TestFailure failure;
-        const String expected = 'custom error message';
-        final RegExp replaceRegExp = RegExp(r'^[^\d]+');
+        const expected = 'custom error message';
+        final replaceRegExp = RegExp(r'^[^\d]+');
         await tester.pumpWidget(semanticsTree);
 
         final SemanticsFinder finder = find.semantics.byPredicate((SemanticsNode node) {
@@ -1382,9 +1769,10 @@ void main() {
 
     group('scrollable', () {
       testWidgets('can find node that can scroll up', (WidgetTester tester) async {
-        final ScrollController controller = ScrollController();
+        final controller = ScrollController();
+        addTearDown(controller.dispose);
         await tester.pumpWidget(
-          MaterialApp(
+          TestWidgetsApp(
             home: SingleChildScrollView(
               controller: controller,
               child: const SizedBox(width: 100, height: 1000),
@@ -1394,14 +1782,15 @@ void main() {
 
         expect(
           find.semantics.scrollable(),
-          containsSemantics(hasScrollUpAction: true, hasScrollDownAction: false),
+          isSemantics(hasScrollUpAction: true, hasScrollDownAction: false),
         );
       });
 
       testWidgets('can find node that can scroll down', (WidgetTester tester) async {
-        final ScrollController controller = ScrollController(initialScrollOffset: 400);
+        final controller = ScrollController(initialScrollOffset: 400);
+        addTearDown(controller.dispose);
         await tester.pumpWidget(
-          MaterialApp(
+          TestWidgetsApp(
             home: SingleChildScrollView(
               controller: controller,
               child: const SizedBox(width: 100, height: 1000),
@@ -1411,14 +1800,15 @@ void main() {
 
         expect(
           find.semantics.scrollable(),
-          containsSemantics(hasScrollUpAction: false, hasScrollDownAction: true),
+          isSemantics(hasScrollUpAction: false, hasScrollDownAction: true),
         );
       });
 
       testWidgets('can find node that can scroll left', (WidgetTester tester) async {
-        final ScrollController controller = ScrollController();
+        final controller = ScrollController();
+        addTearDown(controller.dispose);
         await tester.pumpWidget(
-          MaterialApp(
+          TestWidgetsApp(
             home: SingleChildScrollView(
               scrollDirection: Axis.horizontal,
               controller: controller,
@@ -1429,14 +1819,15 @@ void main() {
 
         expect(
           find.semantics.scrollable(),
-          containsSemantics(hasScrollLeftAction: true, hasScrollRightAction: false),
+          isSemantics(hasScrollLeftAction: true, hasScrollRightAction: false),
         );
       });
 
       testWidgets('can find node that can scroll right', (WidgetTester tester) async {
-        final ScrollController controller = ScrollController(initialScrollOffset: 200);
+        final controller = ScrollController(initialScrollOffset: 200);
+        addTearDown(controller.dispose);
         await tester.pumpWidget(
-          MaterialApp(
+          TestWidgetsApp(
             home: SingleChildScrollView(
               scrollDirection: Axis.horizontal,
               controller: controller,
@@ -1447,7 +1838,7 @@ void main() {
 
         expect(
           find.semantics.scrollable(),
-          containsSemantics(hasScrollLeftAction: false, hasScrollRightAction: true),
+          isSemantics(hasScrollLeftAction: false, hasScrollRightAction: true),
         );
       });
 
@@ -1455,7 +1846,7 @@ void main() {
         WidgetTester tester,
       ) async {
         await tester.pumpWidget(
-          const MaterialApp(
+          const TestWidgetsApp(
             home: Column(
               children: <Widget>[
                 SingleChildScrollView(
@@ -1473,7 +1864,7 @@ void main() {
 
       testWidgets('can exclusively find node that scrolls vertically', (WidgetTester tester) async {
         await tester.pumpWidget(
-          const MaterialApp(
+          const TestWidgetsApp(
             home: Column(
               children: <Widget>[
                 SingleChildScrollView(
@@ -1494,8 +1885,8 @@ void main() {
   group('FinderBase', () {
     group('describeMatch', () {
       test('is used for Finder and results', () {
-        const String expected = 'Fake finder describe match';
-        final _FakeFinder finder = _FakeFinder(
+        const expected = 'Fake finder describe match';
+        final finder = _FakeFinder(
           describeMatchCallback: (_) {
             return expected;
           },
@@ -1505,7 +1896,7 @@ void main() {
         expect(finder.toString(describeSelf: true), contains(expected));
       });
 
-      for (int i = 0; i < 4; i++) {
+      for (var i = 0; i < 4; i++) {
         test('gets expected plurality for $i when reporting results from find', () {
           final Plurality expected = switch (i) {
             0 => Plurality.zero,
@@ -1513,7 +1904,7 @@ void main() {
             _ => Plurality.many,
           };
           late final Plurality actual;
-          final _FakeFinder finder = _FakeFinder(
+          final finder = _FakeFinder(
             describeMatchCallback: (Plurality plurality) {
               actual = plurality;
               return 'Fake description';
@@ -1533,7 +1924,7 @@ void main() {
             _ => Plurality.many,
           };
           late final Plurality actual;
-          final _FakeFinder finder = _FakeFinder(
+          final finder = _FakeFinder(
             describeMatchCallback: (Plurality plurality) {
               actual = plurality;
               return 'Fake description';
@@ -1549,7 +1940,7 @@ void main() {
         test('always gets many when describing finder', () {
           const Plurality expected = Plurality.many;
           late final Plurality actual;
-          final _FakeFinder finder = _FakeFinder(
+          final finder = _FakeFinder(
             describeMatchCallback: (Plurality plurality) {
               actual = plurality;
               return 'Fake description';
@@ -1565,9 +1956,9 @@ void main() {
     });
 
     test('findInCandidates gets allCandidates', () {
-      final List<String> expected = <String>['Test1', 'Test2', 'Test3', 'Test4'];
+      final expected = <String>['Test1', 'Test2', 'Test3', 'Test4'];
       late final List<String> actual;
-      final _FakeFinder finder = _FakeFinder(
+      final finder = _FakeFinder(
         allCandidatesCallback: () => expected,
         findInCandidatesCallback: (Iterable<String> candidates) {
           actual = candidates.toList();
@@ -1580,15 +1971,15 @@ void main() {
     });
 
     test('allCandidates calculated for each find', () {
-      const int expectedCallCount = 3;
-      int actualCallCount = 0;
-      final _FakeFinder finder = _FakeFinder(
+      const expectedCallCount = 3;
+      var actualCallCount = 0;
+      final finder = _FakeFinder(
         allCandidatesCallback: () {
           actualCallCount++;
           return <String>['test'];
         },
       );
-      for (int i = 0; i < expectedCallCount; i++) {
+      for (var i = 0; i < expectedCallCount; i++) {
         finder.evaluate();
       }
 
@@ -1596,15 +1987,15 @@ void main() {
     });
 
     test('allCandidates only called once while caching', () {
-      int actualCallCount = 0;
-      final _FakeFinder finder = _FakeFinder(
+      var actualCallCount = 0;
+      final finder = _FakeFinder(
         allCandidatesCallback: () {
           actualCallCount++;
           return <String>['test'];
         },
       );
       finder.runCached(() {
-        for (int i = 0; i < 5; i++) {
+        for (var i = 0; i < 5; i++) {
           finder.evaluate();
           finder.tryEvaluate();
           final FinderResult<String> _ = finder.found;
@@ -1616,15 +2007,13 @@ void main() {
 
     group('tryFind', () {
       test('returns false if no results', () {
-        final _FakeFinder finder = _FakeFinder(findInCandidatesCallback: (_) => <String>[]);
+        final finder = _FakeFinder(findInCandidatesCallback: (_) => <String>[]);
 
         expect(finder.tryEvaluate(), false);
       });
 
       test('returns true if results are available', () {
-        final _FakeFinder finder = _FakeFinder(
-          findInCandidatesCallback: (_) => <String>['Results'],
-        );
+        final finder = _FakeFinder(findInCandidatesCallback: (_) => <String>['Results']);
 
         expect(finder.tryEvaluate(), true);
       });
@@ -1632,14 +2021,14 @@ void main() {
 
     group('found', () {
       test('throws before any calls to evaluate or tryEvaluate', () {
-        final _FakeFinder finder = _FakeFinder();
+        final finder = _FakeFinder();
 
         expect(finder.hasFound, false);
         expect(() => finder.found, throwsAssertionError);
       });
 
       test('has same results as evaluate after call to evaluate', () {
-        final _FakeFinder finder = _FakeFinder();
+        final finder = _FakeFinder();
         final FinderResult<String> expected = finder.evaluate();
 
         expect(finder.hasFound, true);
@@ -1647,12 +2036,24 @@ void main() {
       });
 
       test('has expected results after call to tryFind', () {
-        final Iterable<String> expected = Iterable<String>.generate(10, (int i) => i.toString());
-        final _FakeFinder finder = _FakeFinder(findInCandidatesCallback: (_) => expected);
+        final expected = Iterable<String>.generate(10, (int i) => i.toString());
+        final finder = _FakeFinder(findInCandidatesCallback: (_) => expected);
         finder.tryEvaluate();
 
         expect(finder.hasFound, true);
         expect(finder.found, orderedEquals(expected));
+      });
+    });
+
+    group('first and last', () {
+      test('describes first correctly', () {
+        final finder = _FakeFinder();
+        expect(finder.first.toString(describeSelf: true), contains('(ignoring all but first)'));
+      });
+
+      test('describes last correctly', () {
+        final finder = _FakeFinder();
+        expect(finder.last.toString(describeSelf: true), contains('(ignoring all but last)'));
       });
     });
   });
@@ -1663,7 +2064,7 @@ Widget _boilerplate(Widget child) {
     textDirection: TextDirection.ltr,
     child: Navigator(
       onGenerateRoute: (RouteSettings settings) {
-        return MaterialPageRoute<void>(builder: (BuildContext context) => child);
+        return TestRoute<void>(builder: (BuildContext context) => child);
       },
     ),
   );
@@ -1701,7 +2102,7 @@ class SimpleCustomSemanticsRenderObject extends RenderBox {
 }
 
 class SimpleGenericWidget<T> extends StatelessWidget {
-  const SimpleGenericWidget({required Widget child, super.key}) : _child = child;
+  const SimpleGenericWidget({required this._child, super.key});
 
   final Widget _child;
 
@@ -1713,11 +2114,111 @@ class SimpleGenericWidget<T> extends StatelessWidget {
 
 /// Wraps [child] in [depth] layers of [SizedBox]
 Widget _deepWidgetTree({required int depth, required Widget child}) {
-  Widget tree = child;
-  for (int i = 0; i < depth; i += 1) {
+  var tree = child;
+  for (var i = 0; i < depth; i += 1) {
     tree = SizedBox(child: tree);
   }
   return tree;
+}
+
+class TestRoute<T> extends PageRoute<T> {
+  TestRoute({
+    this.child,
+    this.builder,
+    RouteSettings super.settings = const RouteSettings(),
+    this.barrierColor,
+    this.maintainState = false,
+    this.transitionDuration = Duration.zero,
+    this.reverseTransitionDuration = Duration.zero,
+    this.transitionsBuilder,
+    super.fullscreenDialog,
+    super.allowSnapshotting,
+  }) : assert(child != null || builder != null, 'Either child or builder must be provided.');
+
+  final Widget? child;
+  final WidgetBuilder? builder;
+  final PageTransitionsBuilder? transitionsBuilder;
+
+  @override
+  final Duration transitionDuration;
+
+  @override
+  final Duration reverseTransitionDuration;
+
+  @override
+  final Color? barrierColor;
+
+  @override
+  String? get barrierLabel => null;
+
+  @override
+  final bool maintainState;
+
+  @override
+  Widget buildPage(
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+  ) {
+    return child ?? builder?.call(context) ?? const SizedBox.shrink();
+  }
+
+  @override
+  Widget buildTransitions(
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+    Widget child,
+  ) {
+    if (transitionsBuilder == null) {
+      return child;
+    }
+
+    return transitionsBuilder!.buildTransitions<T>(
+      this,
+      context,
+      animation,
+      secondaryAnimation,
+      child,
+    );
+  }
+}
+
+class TestButton extends StatelessWidget {
+  const TestButton({
+    required this.child,
+    this.focusNode,
+    this.autofocus = false,
+    this.onPressed,
+    this.behavior,
+    super.key,
+  });
+
+  final bool autofocus;
+  final FocusNode? focusNode;
+  final VoidCallback? onPressed;
+  final Widget child;
+  final HitTestBehavior? behavior;
+
+  void _onFocus() => focusNode?.requestFocus();
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      label: 'button',
+      button: true,
+      enabled: onPressed != null,
+      onTap: onPressed,
+      onFocus: _onFocus,
+      focusable: true,
+      child: FocusableActionDetector(
+        enabled: onPressed != null,
+        focusNode: focusNode,
+        autofocus: autofocus,
+        child: GestureDetector(behavior: behavior, onTap: onPressed, child: child),
+      ),
+    );
+  }
 }
 
 class _FakeFinder extends FinderBase<String> {
@@ -1748,5 +2249,56 @@ class _FakeFinder extends FinderBase<String> {
   @override
   Iterable<String> findInCandidates(Iterable<String> candidates) {
     return findInCandidatesCallback?.call(candidates) ?? candidates;
+  }
+}
+
+class _ButtonWithTransform extends StatelessWidget {
+  const _ButtonWithTransform({required this.onTap});
+
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Transform.scale(
+    scale: 1.1,
+    child: GestureDetector(
+      onTap: onTap,
+      child: Container(width: 40, height: 40, color: const Color(0xffff0000)),
+    ),
+  );
+}
+
+class _ButtonWithAnimatedScale extends StatelessWidget {
+  const _ButtonWithAnimatedScale({required this.onTap});
+
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedScale(
+      scale: 0.9,
+      duration: const Duration(milliseconds: 200),
+      child: GestureDetector(
+        onTap: onTap,
+        child: Container(width: 40, height: 40, color: const Color(0xffff0000)),
+      ),
+    );
+  }
+}
+
+class _ButtonWithIgnorePointer extends StatelessWidget {
+  const _ButtonWithIgnorePointer({required this.onTap, required this.ignoring});
+
+  final VoidCallback onTap;
+  final bool ignoring;
+
+  @override
+  Widget build(BuildContext context) {
+    return IgnorePointer(
+      ignoring: ignoring,
+      child: GestureDetector(
+        onTap: onTap,
+        child: Container(width: 40, height: 40, color: const Color(0xffff0000)),
+      ),
+    );
   }
 }

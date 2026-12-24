@@ -185,7 +185,10 @@ Future<ProcessTestResult> runFlutter(
   final clock = Stopwatch()..start();
   final Process process = await processManager.start(<String>[
     // In a container with no X display, use the virtual framebuffer.
-    if (platform.isLinux && (platform.environment['DISPLAY'] ?? '').isEmpty) '/usr/bin/xvfb-run',
+    if (platform.isLinux && (platform.environment['DISPLAY'] ?? '').isEmpty) ...<String>[
+      '/usr/bin/xvfb-run',
+      '-a',
+    ],
     flutterBin,
     ...arguments,
   ], workingDirectory: workingDirectory);
@@ -235,8 +238,8 @@ Future<ProcessTestResult> runFlutter(
   }
 
   String stamp() => '[${(clock.elapsed.inMilliseconds / 1000.0).toStringAsFixed(1).padLeft(5)}s]';
-  void processStdout(String line) {
-    final log = LogLine('stdout', stamp(), line);
+
+  void logLine(LogLine log, String line) {
     if (logging) {
       logs.add(log);
     }
@@ -280,12 +283,14 @@ Future<ProcessTestResult> runFlutter(
     }
   }
 
-  void processStderr(String line) {
+  void processStdout(String line) {
     final log = LogLine('stdout', stamp(), line);
-    logs.add(log);
-    if (streamingLogs) {
-      log.printClearly();
-    }
+    logLine(log, line);
+  }
+
+  void processStderr(String line) {
+    final log = LogLine('stderr', stamp(), line);
+    logLine(log, line);
   }
 
   if (debug) {
@@ -320,6 +325,12 @@ Future<ProcessTestResult> runFlutter(
               inLog.printClearly();
             }
             process.stdin.write('q');
+            // Start a timer to kill the process if it still hasn't exited after 5 seconds.
+            final timer = Timer(const Duration(seconds: 5), () {
+              debugPrint('${stamp()} (process still did not quit, killing forcefully)');
+              process.kill(ProcessSignal.sigkill);
+            });
+            process.exitCode.whenComplete(timer.cancel);
             return -1; // discarded
           },
         )

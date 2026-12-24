@@ -4,6 +4,8 @@
 
 import 'package:file/file.dart';
 import 'package:file/memory.dart';
+
+import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/web_template.dart';
 
 import '../src/common.dart';
@@ -87,7 +89,7 @@ const htmlSampleInlineFlutterJsBootstrapOutput = '''
     (build config)
     _flutter.loader.load({
       serviceWorker: {
-        serviceWorkerVersion: "(service worker version)",
+        serviceWorkerVersion: null /* Flutter's service worker is deprecated and has been removed. */,
       },
     });
   </script>
@@ -181,7 +183,7 @@ const htmlSampleLegacyLoadEntrypoint =
 </html>
 ''';
 
-String htmlSample2Replaced({required String baseHref, required String serviceWorkerVersion}) =>
+String htmlSample2Replaced({required String baseHref}) =>
     '''
 <!DOCTYPE html>
 <html>
@@ -195,10 +197,10 @@ String htmlSample2Replaced({required String baseHref, required String serviceWor
   <div></div>
   <script src="main.dart.js"></script>
   <script>
-    const serviceWorkerVersion = "$serviceWorkerVersion";
+    const serviceWorkerVersion = null;
   </script>
   <script>
-    navigator.serviceWorker.register('flutter_service_worker.js?v=$serviceWorkerVersion');
+    navigator.serviceWorker.register('flutter_service_worker.js');
   </script>
 </body>
 </html>
@@ -285,6 +287,7 @@ String htmlSampleStaticAssetsUrlReplaced({required String staticAssetsUrl}) =>
 
 void main() {
   final fs = MemoryFileSystem();
+  final logger = BufferLogger.test();
   final File flutterJs = fs.file('flutter.js');
   flutterJs.writeAsStringSync('(flutter.js content)');
 
@@ -312,37 +315,27 @@ void main() {
     const indexHtml = WebTemplate(htmlSample2);
 
     expect(
-      indexHtml.withSubstitutions(
-        baseHref: '/foo/333/',
-        serviceWorkerVersion: 'v123xyz',
-        flutterJsFile: flutterJs,
-      ),
-      htmlSample2Replaced(baseHref: '/foo/333/', serviceWorkerVersion: 'v123xyz'),
-    );
-  });
-
-  test('applies substitutions with legacy var version syntax', () {
-    const indexHtml = WebTemplate(htmlSampleLegacyVar);
-    expect(
-      indexHtml.withSubstitutions(
-        baseHref: '/foo/333/',
-        serviceWorkerVersion: 'v123xyz',
-        flutterJsFile: flutterJs,
-      ),
-      htmlSample2Replaced(baseHref: '/foo/333/', serviceWorkerVersion: 'v123xyz'),
+      indexHtml.withSubstitutions(baseHref: '/foo/333/', flutterJsFile: flutterJs, logger: logger),
+      htmlSample2Replaced(baseHref: '/foo/333/'),
     );
   });
 
   test('applies substitutions to inline flutter.js bootstrap script', () {
     const indexHtml = WebTemplate(htmlSampleInlineFlutterJsBootstrap);
-    expect(indexHtml.getWarnings(), isEmpty);
+    final List<WebTemplateWarning> warnings = indexHtml.getWarnings();
+    expect(warnings, hasLength(1));
+    expect(warnings.single.lineNumber, 16);
+    expect(
+      warnings.single.warningText,
+      contains("Flutter's service worker is deprecated and has been removed."),
+    );
 
     expect(
       indexHtml.withSubstitutions(
         baseHref: '/',
-        serviceWorkerVersion: '(service worker version)',
         flutterJsFile: flutterJs,
         buildConfig: '(build config)',
+        logger: logger,
       ),
       htmlSampleInlineFlutterJsBootstrapOutput,
     );
@@ -355,10 +348,10 @@ void main() {
     expect(
       indexHtml.withSubstitutions(
         baseHref: '/',
-        serviceWorkerVersion: '(service worker version)',
         flutterJsFile: flutterJs,
         buildConfig: '(build config)',
         flutterBootstrapJs: '(flutter bootstrap script)',
+        logger: logger,
       ),
       htmlSampleFullFlutterBootstrapReplacementOutput,
     );
@@ -371,9 +364,9 @@ void main() {
     expect(
       indexHtml.withSubstitutions(
         baseHref: '/',
-        serviceWorkerVersion: 'v123xyz',
         flutterJsFile: flutterJs,
         staticAssetsUrl: expectedStaticAssetsUrl,
+        logger: logger,
       ),
       htmlSampleStaticAssetsUrlReplaced(staticAssetsUrl: expectedStaticAssetsUrl),
     );
@@ -385,8 +378,8 @@ void main() {
 
     final String substituted = indexHtml.withSubstitutions(
       baseHref: '/foo/333/',
-      serviceWorkerVersion: 'v123xyz',
       flutterJsFile: flutterJs,
+      logger: logger,
     );
     // The parsed base href should be updated after substitutions.
     expect(WebTemplate.baseHref(substituted), 'foo/333');
@@ -395,10 +388,22 @@ void main() {
   test('warns on legacy service worker patterns', () {
     const indexHtml = WebTemplate(htmlSampleLegacyVar);
     final List<WebTemplateWarning> warnings = indexHtml.getWarnings();
-    expect(warnings.length, 2);
+    expect(warnings, hasLength(2));
 
-    expect(warnings.where((WebTemplateWarning warning) => warning.lineNumber == 13), isNotEmpty);
-    expect(warnings.where((WebTemplateWarning warning) => warning.lineNumber == 16), isNotEmpty);
+    final Iterable<WebTemplateWarning> serviceWorkerWarnings = warnings.where(
+      (WebTemplateWarning warning) => warning.lineNumber == 13 || warning.lineNumber == 16,
+    );
+    expect(serviceWorkerWarnings, hasLength(2));
+    expect(
+      serviceWorkerWarnings,
+      everyElement(
+        isA<WebTemplateWarning>().having(
+          (WebTemplateWarning warning) => warning.warningText,
+          'service worker warning message',
+          contains("Flutter's service worker is deprecated and has been removed."),
+        ),
+      ),
+    );
   });
 
   test('warns on legacy FlutterLoader.loadEntrypoint', () {
@@ -407,5 +412,201 @@ void main() {
 
     expect(warnings.length, 1);
     expect(warnings.single.lineNumber, 14);
+  });
+
+  test('warns on custom serviceWorkerUrl and hardcoded serviceWorkerSettings', () {
+    const bootstrapWithCustomUrl = '''
+{{flutter_js}}
+{{flutter_build_config}}
+_flutter.loader.load({
+  serviceWorkerSettings: {
+    serviceWorkerUrl: 'my_custom_sw.js',
+  },
+});
+''';
+    final List<WebTemplateWarning> urlWarnings = const WebTemplate(bootstrapWithCustomUrl)
+        .getWarnings();
+    expect(urlWarnings, hasLength(1));
+    expect(urlWarnings.single.lineNumber, 5);
+    expect(
+      urlWarnings.single.warningText,
+      contains(
+        'Register custom service workers directly using "navigator.serviceWorker.register(...)"',
+      ),
+    );
+
+    const bootstrapWithHardcodedVersion = '''
+{{flutter_js}}
+{{flutter_build_config}}
+_flutter.loader.load({
+  serviceWorkerSettings: {
+    serviceWorkerVersion: 'v1',
+  },
+});
+''';
+    final List<WebTemplateWarning> settingsWarnings = const WebTemplate(
+      bootstrapWithHardcodedVersion,
+    ).getWarnings();
+    expect(settingsWarnings, hasLength(1));
+    expect(settingsWarnings.single.lineNumber, 4);
+    expect(
+      settingsWarnings.single.warningText,
+      contains("Flutter's service worker is deprecated and has been removed."),
+    );
+  });
+
+  test('applies web-define variable substitutions', () {
+    const htmlWithWebDefines = '''
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Test</title>
+  <base href="/">
+</head>
+<body>
+  <script>
+    window.config = {
+      apiUrl: '{{API_URL}}',
+      environment: '{{ENV}}',
+      debugMode: {{DEBUG_MODE}}
+    };
+  </script>
+</body>
+</html>''';
+
+    const indexHtml = WebTemplate(htmlWithWebDefines);
+    final String result = indexHtml.withSubstitutions(
+      baseHref: '/',
+      flutterJsFile: flutterJs,
+      webDefines: <String, String>{
+        'API_URL': 'https://api.example.com',
+        'ENV': 'production',
+        'DEBUG_MODE': 'false',
+      },
+      logger: logger,
+    );
+
+    expect(result, contains("apiUrl: 'https://api.example.com'"));
+    expect(result, contains("environment: 'production'"));
+    expect(result, contains('debugMode: false'));
+  });
+
+  test('logs warning when user defined web-define variable is missing', () {
+    const htmlWithMissingVar = '''
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Test</title>
+  <base href="/">
+</head>
+<body>
+  <script>
+    const apiUrl = '{{API_URL}}';
+  </script>
+</body>
+</html>''';
+
+    final logger = BufferLogger.test();
+    const indexHtml = WebTemplate(htmlWithMissingVar);
+    final String result = indexHtml.withSubstitutions(
+      baseHref: '/',
+      flutterJsFile: flutterJs,
+      webDefines: <String, String>{}, // Missing API_URL
+      logger: logger,
+    );
+
+    expect(logger.warningText, contains('Missing web-define variable: API_URL'));
+    // Verify the placeholder is preserved
+    expect(result, contains("const apiUrl = '{{API_URL}}';"));
+  });
+
+  test('logs warning with multiple missing user defined variables', () {
+    const htmlWithMultipleMissingVars = '''
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Test</title>
+  <base href="/">
+</head>
+<body>
+  <script>
+    window.config = {
+      api: '{{API_URL}}',
+      env: '{{ENV}}',
+      version: '{{VERSION}}'
+    };
+  </script>
+</body>
+</html>''';
+
+    final logger = BufferLogger.test();
+    const indexHtml = WebTemplate(htmlWithMultipleMissingVars);
+    final String result = indexHtml.withSubstitutions(
+      baseHref: '/',
+      flutterJsFile: flutterJs,
+      webDefines: <String, String>{'API_URL': 'test'}, // Missing ENV, VERSION
+      logger: logger,
+    );
+
+    expect(logger.warningText, contains('Missing web-define variables: ENV, VERSION'));
+    expect(result, contains("env: '{{ENV}}'"));
+    expect(result, contains("version: '{{VERSION}}'"));
+  });
+
+  test('ignores Flutter built-in variables and logs warning for missing user variables', () {
+    const htmlWithBuiltInVars = '''
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Test</title>
+  <base href="/">
+</head>
+<body>
+  <script>
+    {{flutter_js}}
+    {{flutter_build_config}}
+    const customVar = '{{CUSTOM_VAR}}';
+  </script>
+</body>
+</html>''';
+
+    final logger = BufferLogger.test();
+    const indexHtml = WebTemplate(htmlWithBuiltInVars);
+    final String result = indexHtml.withSubstitutions(
+      baseHref: '/',
+      flutterJsFile: flutterJs,
+      buildConfig: 'test config',
+      webDefines: <String, String>{}, // Missing CUSTOM_VAR but built-in vars should be ignored
+      logger: logger,
+    );
+
+    expect(logger.warningText, contains('Missing web-define variable: CUSTOM_VAR'));
+    expect(result, contains("const customVar = '{{CUSTOM_VAR}}';"));
+  });
+
+  test('allows empty web-define variables', () {
+    const htmlWithEmptyVar = '''
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Test</title>
+  <base href="/">
+</head>
+<body>
+  <script>
+    const value = '{{EMPTY_VAR}}';
+  </script>
+</body>
+</html>''';
+
+    const indexHtml = WebTemplate(htmlWithEmptyVar);
+    final String result = indexHtml.withSubstitutions(
+      baseHref: '/',
+      flutterJsFile: flutterJs,
+      webDefines: <String, String>{'EMPTY_VAR': ''},
+      logger: logger,
+    );
+
+    expect(result, contains("const value = '';"));
   });
 }

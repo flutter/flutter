@@ -2,6 +2,7 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+import 'package:analyzer/dart/ast/token.dart';
 import 'package:intl/locale.dart';
 
 import '../base/common.dart';
@@ -156,19 +157,6 @@ class L10nParserException extends L10nException {
   final int charNumber;
 }
 
-class L10nMissingPlaceholderException extends L10nParserException {
-  L10nMissingPlaceholderException(
-    super.error,
-    super.fileName,
-    super.messageId,
-    super.messageString,
-    super.charNumber,
-    this.placeholderName,
-  );
-
-  final String placeholderName;
-}
-
 // One optional named parameter to be used by a NumberFormat.
 //
 // Some of the NumberFormat factory constructors have optional named parameters.
@@ -194,6 +182,22 @@ class OptionalParameter {
 
   final String name;
   final Object value;
+}
+
+/// Whether [name] is a Dart reserved word.
+bool isDartReservedWord(String name) => Keyword.keywords[name]?.isReservedWord ?? false;
+
+final _validPlaceholderNameRegExp = RegExp(r'^[a-zA-Z_$][a-zA-Z0-9_$]*$');
+
+void _validatePlaceholderName(String resourceId, String name) {
+  if (name == '_' || isDartReservedWord(name) || !_validPlaceholderNameRegExp.hasMatch(name)) {
+    throw L10nException(
+      'Invalid placeholder name "$name" in message "$resourceId". '
+      'Placeholder names must be valid Dart identifiers: they cannot be empty, '
+      'be a single underscore, start with a number, contain non-alphanumeric '
+      'characters, or be a Dart reserved word.',
+    );
+  }
 }
 
 // One message parameter: one placeholder from an @foo entry in the template ARB file.
@@ -232,7 +236,7 @@ class OptionalParameter {
 class Placeholder {
   Placeholder(this.resourceId, this.name, Map<String, Object?> attributes)
     : example = _stringAttribute(resourceId, name, attributes, 'example'),
-      type = _stringAttribute(resourceId, name, attributes, 'type'),
+      type = _typeAttribute(resourceId, name, attributes),
       format = _stringAttribute(resourceId, name, attributes, 'format'),
       optionalParameters = _optionalParameters(resourceId, name, attributes),
       isCustomDateFormat = _boolAttribute(resourceId, name, attributes, 'isCustomDateFormat');
@@ -245,10 +249,10 @@ class Placeholder {
   final bool? isCustomDateFormat;
   // The following will be initialized after all messages are parsed in the Message constructor.
   String? type;
-  var isPlural = false;
-  var isSelect = false;
-  var isDateTime = false;
-  var requiresDateFormatting = false;
+  bool isPlural = false;
+  bool isSelect = false;
+  bool isDateTime = false;
+  bool requiresDateFormatting = false;
 
   bool get requiresFormatting => requiresDateFormatting || requiresNumFormatting;
   bool get requiresNumFormatting =>
@@ -258,6 +262,44 @@ class Placeholder {
   // 'format' can contain a number of date time formats separated by `dateFormatPartsDelimiter`.
   List<String> get dateFormatParts => format?.split(_dateFormatPartsDelimiter) ?? <String>[];
   bool get hasValidDateFormat => dateFormatParts.every(validDateFormats.contains);
+
+  // Matches valid Dart type syntax:
+  // - Optional library or namespace prefixes, e.g. `prefix.`, `package.prefix.`
+  // - Leading Dart identifier for the type name (letters, numbers, underscores, $)
+  // - Optional generic type arguments enclosed in angle brackets, restricted to valid type characters (letters, numbers, underscores, $, commas, spaces, nested angle brackets, and ?)
+  // - Optional trailing nullability operator `?`
+  //
+  // Enforcing full-string anchoring and disallowing wildcard characters prevents code injection
+  // from crafted ARB placeholder types attempting to break out of generated method parameter declarations.
+  static final RegExp _validTypeRegExp = RegExp(
+    r'^([a-zA-Z_$][a-zA-Z0-9_$]*\.)*[a-zA-Z_$][a-zA-Z0-9_$]*(\s*<[a-zA-Z0-9_$,\s<>?]+>)?\??$',
+  );
+
+  /// Validates that [type] represents a syntactically valid Dart type identifier.
+  static bool _isValidType(String type) {
+    if (type.isEmpty) {
+      return false;
+    }
+    return _validTypeRegExp.hasMatch(type);
+  }
+
+  /// Parses and validates the "type" attribute for placeholder [name].
+  ///
+  /// Throws an [L10nException] if the type is present but does not conform to
+  /// valid Dart type syntax.
+  static String? _typeAttribute(String resourceId, String name, Map<String, Object?> attributes) {
+    final String? type = _stringAttribute(resourceId, name, attributes, 'type');
+    if (type == null) {
+      return null;
+    }
+    if (!_isValidType(type)) {
+      throw L10nException(
+        'Invalid placeholder type "$type" for placeholder "$name" in message "$resourceId". '
+        'Placeholder types must be valid Dart type names.',
+      );
+    }
+    return type;
+  }
 
   static String? _stringAttribute(
     String resourceId,
@@ -400,6 +442,9 @@ class Message {
     }
     // Infer the placeholders
     _inferPlaceholders();
+    for (final String name in templatePlaceholders.keys) {
+      _validatePlaceholderName(resourceId, name);
+    }
   }
 
   final String resourceId;
@@ -412,7 +457,7 @@ class Message {
   final bool useEscaping;
   final bool useRelaxedSyntax;
   final Logger? logger;
-  var hadErrors = false;
+  bool hadErrors = false;
 
   Iterable<Placeholder> getPlaceholders(LocaleInfo locale) {
     final Map<String, Placeholder>? placeholders = localePlaceholders[locale];
@@ -638,38 +683,42 @@ class AppResourceBundle {
     // Look for the first instance of an ISO 639-1 language code, matching exactly.
     final String fileName = file.fileSystem.path.basenameWithoutExtension(file.path);
 
-    for (var index = 0; index < fileName.length; index += 1) {
-      // If an underscore was found, check if locale string follows.
-      if (fileName[index] == '_') {
-        // If Locale.tryParse fails, it returns null.
-        final Locale? parserResult = Locale.tryParse(fileName.substring(index + 1));
-        // If the parserResult is not an actual locale identifier, end the loop.
-        if (parserResult != null && _iso639Languages.contains(parserResult.languageCode)) {
-          // The parsed result uses dashes ('-'), but we want underscores ('_').
-          final String parserLocaleString = parserResult.toString().replaceAll('-', '_');
+    // Try to parse a locale from the filename.
+    String? fileNameLocale;
 
-          if (localeString == null) {
-            // If @@locale was not defined, use the filename locale suffix.
-            localeString = parserLocaleString;
-          } else {
-            // If the localeString was defined in @@locale and in the filename, verify to
-            // see if the parsed locale matches, throw an error if it does not. This
-            // prevents developers from confusing issues when both @@locale and
-            // "_{locale}" is specified in the filename.
-            if (localeString != parserLocaleString) {
-              throw L10nException(
-                'The locale specified in @@locale and the arb filename do not match. \n'
-                'Please make sure that they match, since this prevents any confusion \n'
-                'with which locale to use. Otherwise, specify the locale in either the \n'
-                'filename or the @@locale key only.\n'
-                'Current @@locale value: $localeString\n'
-                'Current filename extension: $parserLocaleString',
-              );
-            }
+    // First, try parsing the whole filename as a locale.
+    Locale? parserResult = Locale.tryParse(fileName);
+    if (parserResult != null && _iso639Languages.contains(parserResult.languageCode)) {
+      fileNameLocale = parserResult.toString().replaceAll('-', '_');
+    } else {
+      // If that fails, look for underscores and try parsing after each one.
+      for (var index = 0; index < fileName.length; index += 1) {
+        if (fileName[index] == '_') {
+          parserResult = Locale.tryParse(fileName.substring(index + 1));
+          if (parserResult != null && _iso639Languages.contains(parserResult.languageCode)) {
+            // The parsed result uses dashes ('-'), but we want underscores ('_').
+            fileNameLocale = parserResult.toString().replaceAll('-', '_');
+            break;
           }
-          break;
         }
       }
+    }
+
+    if (localeString != null) {
+      // If @@locale is provided, check if there's a conflicting locale in the filename.
+      if (fileNameLocale != null && localeString != fileNameLocale) {
+        throw L10nException(
+          'The locale specified in @@locale and the arb filename do not match. \n'
+          'Please make sure that they match, since this prevents any confusion \n'
+          'with which locale to use. Otherwise, specify the locale in either the \n'
+          'filename or the @@locale key only.\n'
+          'Current @@locale value: $localeString\n'
+          'Current filename extension: $fileNameLocale',
+        );
+      }
+    } else {
+      // If @@locale is not provided, use the locale parsed from the filename.
+      localeString = fileNameLocale;
     }
 
     if (localeString == null) {

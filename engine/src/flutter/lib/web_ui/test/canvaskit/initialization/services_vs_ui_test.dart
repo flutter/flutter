@@ -13,7 +13,7 @@ void main() {
 }
 
 void testMain() {
-  test('services are initalized separately from UI', () async {
+  test('services are initialized separately from UI', () async {
     final JsFlutterConfiguration? config = await bootstrapAndExtractConfig();
 
     expect(findGlassPane(), isNull);
@@ -49,8 +49,8 @@ Future<JsFlutterConfiguration?> bootstrapAndExtractConfig() {
   // configuration object that is passed into flutter.js to actually initialize the
   // engine with, so here we do a little no-op bootstrap that just retrieves the
   // configuration that is passed into the `initializeEngine` callback.
-  final Completer<JsFlutterConfiguration?> configCompleter = Completer<JsFlutterConfiguration?>();
-  final AppBootstrap bootstrap = AppBootstrap(
+  final configCompleter = Completer<JsFlutterConfiguration?>();
+  final bootstrap = AppBootstrap(
     initializeEngine: ([JsFlutterConfiguration? config]) async => configCompleter.complete(config),
     runApp: () async {},
   );

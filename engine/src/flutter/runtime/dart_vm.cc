@@ -19,6 +19,7 @@
 #include "flutter/runtime/dart_isolate.h"
 #include "flutter/runtime/dart_vm_initializer.h"
 #include "flutter/runtime/ptrace_check.h"
+#include "third_party/dart/runtime/bin/platform.h"
 #include "third_party/dart/runtime/include/bin/dart_io_api.h"
 #include "third_party/skia/include/core/SkExecutor.h"
 #include "third_party/tonic/converter/dart_converter.h"
@@ -41,16 +42,6 @@ static const char* kDartAllConfigsArgs[] = {
 };
 
 static const char* kDartPrecompilationArgs[] = {"--precompilation"};
-
-static const char* kSerialGCArgs[] = {
-    // clang-format off
-    "--concurrent_mark=false",
-    "--concurrent_sweep=false",
-    "--compactor_tasks=1",
-    "--scavenger_tasks=0",
-    "--marker_tasks=0",
-    // clang-format on
-};
 
 [[maybe_unused]]
 static const char* kDartWriteProtectCodeArgs[] = {
@@ -88,7 +79,7 @@ static std::string DartFileRecorderArgs(const std::string& path) {
 
 // "Microtask" is included in all argument strings below, but "Microtask" stream
 // events will only be recorded by the VM's timeline recorders when
-// |Switch::ProfileMicrotasks| is set.
+// |Switch::kProfileMicrotasks| is set.
 
 [[maybe_unused]]
 static const char* kDartDefaultTraceStreamsArgs[]{
@@ -125,7 +116,7 @@ bool DartFileModifiedCallback(const char* source_url, int64_t since_ms) {
   }
 
   const char* path = source_url + kFileUriPrefixLength;
-  struct stat info;
+  struct stat info{};
   if (stat(path, &info) < 0) {
     return true;
   }
@@ -295,6 +286,10 @@ DartVM::DartVM(const std::shared_ptr<const DartVMData>& vm_data,
   FML_DCHECK(isolate_name_server_);
   FML_DCHECK(service_protocol_);
 
+  if (!dart::bin::Platform::Initialize(false)) {
+    FML_LOG(FATAL) << "Dart platform-specific initialization failed";
+  }
+
   {
     TRACE_EVENT0("flutter", "dart::bin::BootstrapDartIo");
     dart::bin::BootstrapDartIo();
@@ -360,13 +355,6 @@ DartVM::DartVM(const std::shared_ptr<const DartVMData>& vm_data,
 
   if (enable_asserts) {
     PushBackAll(&args, kDartAssertArgs, std::size(kDartAssertArgs));
-  }
-
-  // On low power devices with lesser number of cores, using concurrent
-  // marking or sweeping causes contention for the UI thread leading to
-  // Jank, this option can be used to turn off all concurrent GC activities.
-  if (settings_.enable_serial_gc) {
-    PushBackAll(&args, kSerialGCArgs, std::size(kSerialGCArgs));
   }
 
   if (settings_.start_paused) {
@@ -440,9 +428,6 @@ DartVM::DartVM(const std::shared_ptr<const DartVMData>& vm_data,
     TRACE_EVENT0("flutter", "Dart_Initialize");
     Dart_InitializeParams params = {};
     params.version = DART_INITIALIZE_PARAMS_CURRENT_VERSION;
-    params.vm_snapshot_data = vm_data_->GetVMSnapshot().GetDataMapping();
-    params.vm_snapshot_instructions =
-        vm_data_->GetVMSnapshot().GetInstructionsMapping();
     params.create_group = reinterpret_cast<decltype(params.create_group)>(
         DartIsolate::DartIsolateGroupCreateCallback);
     params.initialize_isolate =

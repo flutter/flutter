@@ -6,11 +6,14 @@ import 'dart:ui'
     show Brightness, DisplayFeature, DisplayFeatureState, DisplayFeatureType, GestureSettings;
 
 import 'package:flutter/gestures.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+import 'button_tester.dart';
 
 class _MediaQueryAspectCase {
   const _MediaQueryAspectCase(this.method, this.data);
+
   final void Function(BuildContext) method;
   final MediaQueryData data;
 }
@@ -86,7 +89,7 @@ void main() {
   testWidgets('MediaQuery.of finds a MediaQueryData when there is one', (
     WidgetTester tester,
   ) async {
-    bool tested = false;
+    var tested = false;
     await tester.pumpWidget(
       MediaQuery(
         data: const MediaQueryData(),
@@ -106,7 +109,7 @@ void main() {
   });
 
   testWidgets('MediaQuery.maybeOf defaults to null', (WidgetTester tester) async {
-    bool tested = false;
+    var tested = false;
     // Cannot use tester.pumpWidget here because it wraps the widget in a View,
     // which introduces a MediaQuery ancestor.
     await tester.pumpWidget(
@@ -126,7 +129,7 @@ void main() {
   testWidgets('MediaQuery.maybeOf finds a MediaQueryData when there is one', (
     WidgetTester tester,
   ) async {
-    bool tested = false;
+    var tested = false;
     await tester.pumpWidget(
       MediaQuery(
         data: const MediaQueryData(),
@@ -145,13 +148,14 @@ void main() {
 
   testWidgets('MediaQueryData.fromView is sane', (WidgetTester tester) async {
     tester.platformDispatcher.accessibilityFeaturesTestValue = const FakeAccessibilityFeatures();
-    final MediaQueryData data = MediaQueryData.fromView(tester.view);
+    final data = MediaQueryData.fromView(tester.view);
     expect(data, hasOneLineDescription);
     expect(data.hashCode, equals(data.copyWith().hashCode));
     expect(data.size, equals(tester.view.physicalSize / tester.view.devicePixelRatio));
     expect(data.accessibleNavigation, false);
     expect(data.invertColors, false);
     expect(data.disableAnimations, false);
+    expect(data.reduceMotion, false);
     expect(data.boldText, false);
     expect(data.highContrast, false);
     expect(data.onOffSwitchLabels, false);
@@ -159,15 +163,17 @@ void main() {
     expect(data.platformBrightness, Brightness.light);
     expect(data.gestureSettings.touchSlop, null);
     expect(data.displayFeatures, isEmpty);
+    expect(data.displayCornerRadii, isNull);
   });
 
   testWidgets('MediaQueryData.fromView uses platformData if provided', (WidgetTester tester) async {
-    const MediaQueryData platformData = MediaQueryData(
+    const platformData = MediaQueryData(
       textScaler: TextScaler.linear(1234),
       platformBrightness: Brightness.dark,
       accessibleNavigation: true,
       invertColors: true,
       disableAnimations: true,
+      reduceMotion: true,
       boldText: true,
       highContrast: true,
       onOffSwitchLabels: true,
@@ -176,7 +182,7 @@ void main() {
       navigationMode: NavigationMode.directional,
     );
 
-    final MediaQueryData data = MediaQueryData.fromView(tester.view, platformData: platformData);
+    final data = MediaQueryData.fromView(tester.view, platformData: platformData);
     expect(data, hasOneLineDescription);
     expect(data.hashCode, data.copyWith().hashCode);
     expect(data.size, tester.view.physicalSize / tester.view.devicePixelRatio);
@@ -202,6 +208,7 @@ void main() {
     expect(data.accessibleNavigation, platformData.accessibleNavigation);
     expect(data.invertColors, platformData.invertColors);
     expect(data.disableAnimations, platformData.disableAnimations);
+    expect(data.reduceMotion, platformData.reduceMotion);
     expect(data.boldText, platformData.boldText);
     expect(data.highContrast, platformData.highContrast);
     expect(data.onOffSwitchLabels, platformData.onOffSwitchLabels);
@@ -221,7 +228,7 @@ void main() {
         ..accessibilityFeaturesTestValue = FakeAccessibilityFeatures.allOn;
       addTearDown(() => tester.platformDispatcher.clearAllTestValues());
 
-      final MediaQueryData data = MediaQueryData.fromView(tester.view);
+      final data = MediaQueryData.fromView(tester.view);
       expect(data, hasOneLineDescription);
       expect(data.hashCode, data.copyWith().hashCode);
       expect(data.size, tester.view.physicalSize / tester.view.devicePixelRatio);
@@ -253,6 +260,7 @@ void main() {
         data.disableAnimations,
         tester.platformDispatcher.accessibilityFeatures.disableAnimations,
       );
+      expect(data.reduceMotion, tester.platformDispatcher.accessibilityFeatures.reduceMotion);
       expect(data.boldText, tester.platformDispatcher.accessibilityFeatures.boldText);
       expect(data.highContrast, tester.platformDispatcher.accessibilityFeatures.highContrast);
       expect(
@@ -273,12 +281,13 @@ void main() {
   testWidgets(
     'MediaQuery.fromView injects a new MediaQuery with data from view, preserving platform-specific data',
     (WidgetTester tester) async {
-      const MediaQueryData platformData = MediaQueryData(
+      const platformData = MediaQueryData(
         textScaler: TextScaler.linear(1234),
         platformBrightness: Brightness.dark,
         accessibleNavigation: true,
         invertColors: true,
         disableAnimations: true,
+        reduceMotion: true,
         boldText: true,
         highContrast: true,
         onOffSwitchLabels: true,
@@ -327,6 +336,7 @@ void main() {
       expect(data.accessibleNavigation, platformData.accessibleNavigation);
       expect(data.invertColors, platformData.invertColors);
       expect(data.disableAnimations, platformData.disableAnimations);
+      expect(data.reduceMotion, platformData.reduceMotion);
       expect(data.boldText, platformData.boldText);
       expect(data.highContrast, platformData.highContrast);
       expect(data.onOffSwitchLabels, platformData.onOffSwitchLabels);
@@ -397,6 +407,7 @@ void main() {
         data.disableAnimations,
         tester.platformDispatcher.accessibilityFeatures.disableAnimations,
       );
+      expect(data.reduceMotion, tester.platformDispatcher.accessibilityFeatures.reduceMotion);
       expect(data.boldText, tester.platformDispatcher.accessibilityFeatures.boldText);
       expect(data.highContrast, tester.platformDispatcher.accessibilityFeatures.highContrast);
       expect(
@@ -423,12 +434,13 @@ void main() {
     tester.platformDispatcher
       ..textScaleFactorTestValue = 123
       ..platformBrightnessTestValue = Brightness.dark
-      ..accessibilityFeaturesTestValue = FakeAccessibilityFeatures.allOn;
+      ..accessibilityFeaturesTestValue = FakeAccessibilityFeatures.allOn
+      ..alwaysUse24HourFormatTestValue = false;
     tester.view.devicePixelRatio = 44;
 
     late MediaQueryData data;
     MediaQueryData? outerData;
-    int rebuildCount = 0;
+    var rebuildCount = 0;
     await tester.pumpWidget(
       wrapWithView: false,
       Builder(
@@ -469,11 +481,17 @@ void main() {
     expect(data.accessibleNavigation, false);
     expect(rebuildCount, 4);
 
+    expect(data.alwaysUse24HourFormat, false);
+    tester.platformDispatcher.alwaysUse24HourFormatTestValue = true;
+    await tester.pump();
+    expect(data.alwaysUse24HourFormat, true);
+    expect(rebuildCount, 5);
+
     expect(data.devicePixelRatio, 44);
     tester.view.devicePixelRatio = 55;
     await tester.pump();
     expect(data.devicePixelRatio, 55);
-    expect(rebuildCount, 5);
+    expect(rebuildCount, 6);
   });
 
   testWidgets('MediaQuery.fromView updates on notifications (with parent data)', (
@@ -485,17 +503,19 @@ void main() {
     tester.platformDispatcher
       ..textScaleFactorTestValue = 123
       ..platformBrightnessTestValue = Brightness.dark
-      ..accessibilityFeaturesTestValue = FakeAccessibilityFeatures.allOn;
+      ..accessibilityFeaturesTestValue = FakeAccessibilityFeatures.allOn
+      ..alwaysUse24HourFormatTestValue = false;
     tester.view.devicePixelRatio = 44;
 
     late MediaQueryData data;
-    int rebuildCount = 0;
+    var rebuildCount = 0;
     await tester.pumpWidget(
       MediaQuery(
         data: const MediaQueryData(
           textScaler: TextScaler.linear(44),
           platformBrightness: Brightness.dark,
           accessibleNavigation: true,
+          alwaysUse24HourFormat: true,
         ),
         child: MediaQuery.fromView(
           view: tester.view,
@@ -530,6 +550,12 @@ void main() {
     expect(data.accessibleNavigation, true);
     expect(rebuildCount, 1);
 
+    expect(data.alwaysUse24HourFormat, true);
+    tester.platformDispatcher.alwaysUse24HourFormatTestValue = true;
+    await tester.pump();
+    expect(data.alwaysUse24HourFormat, true);
+    expect(rebuildCount, 1);
+
     expect(data.devicePixelRatio, 44);
     tester.view.devicePixelRatio = 55;
     await tester.pump();
@@ -539,8 +565,8 @@ void main() {
 
   testWidgets('MediaQuery.fromView updates when parent data changes', (WidgetTester tester) async {
     late MediaQueryData data;
-    int rebuildCount = 0;
-    TextScaler textScaler = const TextScaler.linear(55);
+    var rebuildCount = 0;
+    var textScaler = const TextScaler.linear(55);
     late StateSetter stateSetter;
     await tester.pumpWidget(
       StatefulBuilder(
@@ -575,7 +601,7 @@ void main() {
   });
 
   testWidgets('MediaQueryData.copyWith defaults to source', (WidgetTester tester) async {
-    final MediaQueryData data = MediaQueryData.fromView(tester.view);
+    final data = MediaQueryData.fromView(tester.view);
     final MediaQueryData copied = data.copyWith();
     expect(copied.size, data.size);
     expect(copied.devicePixelRatio, data.devicePixelRatio);
@@ -588,6 +614,7 @@ void main() {
     expect(copied.accessibleNavigation, data.accessibleNavigation);
     expect(copied.invertColors, data.invertColors);
     expect(copied.disableAnimations, data.disableAnimations);
+    expect(copied.reduceMotion, data.reduceMotion);
     expect(copied.boldText, data.boldText);
     expect(copied.highContrast, data.highContrast);
     expect(copied.onOffSwitchLabels, data.onOffSwitchLabels);
@@ -595,20 +622,21 @@ void main() {
     expect(copied.platformBrightness, data.platformBrightness);
     expect(copied.gestureSettings, data.gestureSettings);
     expect(copied.displayFeatures, data.displayFeatures);
+    expect(copied.displayCornerRadii, data.displayCornerRadii);
   });
 
   testWidgets('MediaQuery.copyWith copies specified values', (WidgetTester tester) async {
     // Random and unique double values are used to ensure that the correct
     // values are copied over exactly
-    const Size customSize = Size(3.14, 2.72);
-    const double customDevicePixelRatio = 1.41;
-    const TextScaler customTextScaler = TextScaler.linear(1.23);
-    const EdgeInsets customPadding = EdgeInsets.all(9.10938);
-    const EdgeInsets customViewPadding = EdgeInsets.all(11.24031);
-    const EdgeInsets customViewInsets = EdgeInsets.all(1.67262);
-    const EdgeInsets customSystemGestureInsets = EdgeInsets.all(1.5556);
-    const DeviceGestureSettings gestureSettings = DeviceGestureSettings(touchSlop: 8.0);
-    const List<DisplayFeature> customDisplayFeatures = <DisplayFeature>[
+    const customSize = Size(3.14, 2.72);
+    const customDevicePixelRatio = 1.41;
+    const customTextScaler = TextScaler.linear(1.23);
+    const customPadding = EdgeInsets.all(9.10938);
+    const customViewPadding = EdgeInsets.all(11.24031);
+    const customViewInsets = EdgeInsets.all(1.67262);
+    const customSystemGestureInsets = EdgeInsets.all(1.5556);
+    const gestureSettings = DeviceGestureSettings(touchSlop: 8.0);
+    const customDisplayFeatures = <DisplayFeature>[
       DisplayFeature(
         bounds: Rect.zero,
         type: DisplayFeatureType.cutout,
@@ -616,7 +644,7 @@ void main() {
       ),
     ];
 
-    final MediaQueryData data = MediaQueryData.fromView(tester.view);
+    final data = MediaQueryData.fromView(tester.view);
     final MediaQueryData copied = data.copyWith(
       size: customSize,
       devicePixelRatio: customDevicePixelRatio,
@@ -629,6 +657,7 @@ void main() {
       accessibleNavigation: true,
       invertColors: true,
       disableAnimations: true,
+      reduceMotion: true,
       boldText: true,
       highContrast: true,
       onOffSwitchLabels: true,
@@ -649,6 +678,7 @@ void main() {
     expect(copied.accessibleNavigation, true);
     expect(copied.invertColors, true);
     expect(copied.disableAnimations, true);
+    expect(copied.reduceMotion, true);
     expect(copied.boldText, true);
     expect(copied.highContrast, true);
     expect(copied.onOffSwitchLabels, true);
@@ -659,14 +689,113 @@ void main() {
     expect(copied.displayFeatures, customDisplayFeatures);
   });
 
+  testWidgets('MediaQueryData.applyDisplayCornerRadii applies specified display corner radii', (
+    WidgetTester tester,
+  ) async {
+    const data = MediaQueryData(displayCornerRadii: BorderRadius.all(Radius.circular(33)));
+
+    late MediaQueryData updatedData;
+
+    await tester.pumpWidget(
+      MediaQuery(
+        data: data,
+        child: Builder(
+          builder: (BuildContext context) {
+            return MediaQuery(
+              data: MediaQuery.of(context)
+                  .applyDisplayCornerRadii(const BorderRadius.all(Radius.circular(99))),
+              child: Builder(
+                builder: (BuildContext context) {
+                  updatedData = MediaQuery.of(context);
+                  return Container();
+                },
+              ),
+            );
+          },
+        ),
+      ),
+    );
+
+    expect(updatedData.size, data.size);
+    expect(updatedData.devicePixelRatio, data.devicePixelRatio);
+    expect(updatedData.textScaler, data.textScaler);
+    expect(updatedData.padding, data.padding);
+    expect(updatedData.viewPadding, data.viewPadding);
+    expect(updatedData.viewInsets, data.viewInsets);
+    expect(updatedData.systemGestureInsets, data.systemGestureInsets);
+    expect(updatedData.alwaysUse24HourFormat, data.alwaysUse24HourFormat);
+    expect(updatedData.accessibleNavigation, data.accessibleNavigation);
+    expect(updatedData.invertColors, data.invertColors);
+    expect(updatedData.disableAnimations, data.disableAnimations);
+    expect(updatedData.reduceMotion, data.reduceMotion);
+    expect(updatedData.boldText, data.boldText);
+    expect(updatedData.highContrast, data.highContrast);
+    expect(updatedData.onOffSwitchLabels, data.onOffSwitchLabels);
+    expect(updatedData.supportsAnnounce, data.supportsAnnounce);
+    expect(updatedData.platformBrightness, data.platformBrightness);
+    expect(updatedData.gestureSettings, data.gestureSettings);
+    expect(updatedData.displayFeatures, data.displayFeatures);
+    expect(updatedData.supportsShowingSystemContextMenu, data.supportsShowingSystemContextMenu);
+    expect(updatedData.lineHeightScaleFactorOverride, data.lineHeightScaleFactorOverride);
+    expect(updatedData.letterSpacingOverride, data.letterSpacingOverride);
+    expect(updatedData.wordSpacingOverride, data.wordSpacingOverride);
+    expect(updatedData.paragraphSpacingOverride, data.paragraphSpacingOverride);
+    expect(updatedData.displayCornerRadii, const BorderRadius.all(Radius.circular(99)));
+
+    await tester.pumpWidget(
+      MediaQuery(
+        data: data,
+        child: Builder(
+          builder: (BuildContext context) {
+            return MediaQuery(
+              data: MediaQuery.of(context).applyDisplayCornerRadii(null),
+              child: Builder(
+                builder: (BuildContext context) {
+                  updatedData = MediaQuery.of(context);
+                  return Container();
+                },
+              ),
+            );
+          },
+        ),
+      ),
+    );
+
+    expect(updatedData.size, data.size);
+    expect(updatedData.devicePixelRatio, data.devicePixelRatio);
+    expect(updatedData.textScaler, data.textScaler);
+    expect(updatedData.padding, data.padding);
+    expect(updatedData.viewPadding, data.viewPadding);
+    expect(updatedData.viewInsets, data.viewInsets);
+    expect(updatedData.systemGestureInsets, data.systemGestureInsets);
+    expect(updatedData.alwaysUse24HourFormat, data.alwaysUse24HourFormat);
+    expect(updatedData.accessibleNavigation, data.accessibleNavigation);
+    expect(updatedData.invertColors, data.invertColors);
+    expect(updatedData.disableAnimations, data.disableAnimations);
+    expect(updatedData.reduceMotion, data.reduceMotion);
+    expect(updatedData.boldText, data.boldText);
+    expect(updatedData.highContrast, data.highContrast);
+    expect(updatedData.onOffSwitchLabels, data.onOffSwitchLabels);
+    expect(updatedData.supportsAnnounce, data.supportsAnnounce);
+    expect(updatedData.platformBrightness, data.platformBrightness);
+    expect(updatedData.gestureSettings, data.gestureSettings);
+    expect(updatedData.displayFeatures, data.displayFeatures);
+    expect(updatedData.supportsShowingSystemContextMenu, data.supportsShowingSystemContextMenu);
+    expect(updatedData.lineHeightScaleFactorOverride, data.lineHeightScaleFactorOverride);
+    expect(updatedData.letterSpacingOverride, data.letterSpacingOverride);
+    expect(updatedData.wordSpacingOverride, data.wordSpacingOverride);
+    expect(updatedData.paragraphSpacingOverride, data.paragraphSpacingOverride);
+    expect(updatedData.displayCornerRadii, isNull);
+  });
+
   testWidgets('MediaQuery.removePadding removes specified padding', (WidgetTester tester) async {
-    const Size size = Size(2.0, 4.0);
-    const double devicePixelRatio = 2.0;
-    const TextScaler textScaler = TextScaler.linear(1.2);
-    const EdgeInsets padding = EdgeInsets.only(top: 1.0, right: 2.0, left: 3.0, bottom: 4.0);
-    const EdgeInsets viewPadding = EdgeInsets.only(top: 6.0, right: 8.0, left: 10.0, bottom: 12.0);
-    const EdgeInsets viewInsets = EdgeInsets.only(top: 5.0, right: 6.0, left: 7.0, bottom: 8.0);
-    const List<DisplayFeature> displayFeatures = <DisplayFeature>[
+    const size = Size(2.0, 4.0);
+    const devicePixelRatio = 2.0;
+    const textScaler = TextScaler.linear(1.2);
+    const padding = EdgeInsets.only(top: 1.0, right: 2.0, left: 3.0, bottom: 4.0);
+    const viewPadding = EdgeInsets.only(top: 6.0, right: 8.0, left: 10.0, bottom: 12.0);
+    const viewInsets = EdgeInsets.only(top: 5.0, right: 6.0, left: 7.0, bottom: 8.0);
+    const displayFeatures = <DisplayFeature>[
       DisplayFeature(
         bounds: Rect.zero,
         type: DisplayFeatureType.cutout,
@@ -688,6 +817,7 @@ void main() {
           accessibleNavigation: true,
           invertColors: true,
           disableAnimations: true,
+          reduceMotion: true,
           boldText: true,
           highContrast: true,
           onOffSwitchLabels: true,
@@ -725,6 +855,7 @@ void main() {
     expect(unpadded.accessibleNavigation, true);
     expect(unpadded.invertColors, true);
     expect(unpadded.disableAnimations, true);
+    expect(unpadded.reduceMotion, true);
     expect(unpadded.boldText, true);
     expect(unpadded.highContrast, true);
     expect(unpadded.onOffSwitchLabels, true);
@@ -736,13 +867,13 @@ void main() {
   testWidgets('MediaQuery.removePadding only removes specified padding', (
     WidgetTester tester,
   ) async {
-    const Size size = Size(2.0, 4.0);
-    const double devicePixelRatio = 2.0;
-    const TextScaler textScaler = TextScaler.linear(1.2);
-    const EdgeInsets padding = EdgeInsets.only(top: 1.0, right: 2.0, left: 3.0, bottom: 4.0);
-    const EdgeInsets viewPadding = EdgeInsets.only(top: 6.0, right: 8.0, left: 10.0, bottom: 12.0);
-    const EdgeInsets viewInsets = EdgeInsets.only(top: 5.0, right: 6.0, left: 7.0, bottom: 8.0);
-    const List<DisplayFeature> displayFeatures = <DisplayFeature>[
+    const size = Size(2.0, 4.0);
+    const devicePixelRatio = 2.0;
+    const textScaler = TextScaler.linear(1.2);
+    const padding = EdgeInsets.only(top: 1.0, right: 2.0, left: 3.0, bottom: 4.0);
+    const viewPadding = EdgeInsets.only(top: 6.0, right: 8.0, left: 10.0, bottom: 12.0);
+    const viewInsets = EdgeInsets.only(top: 5.0, right: 6.0, left: 7.0, bottom: 8.0);
+    const displayFeatures = <DisplayFeature>[
       DisplayFeature(
         bounds: Rect.zero,
         type: DisplayFeatureType.cutout,
@@ -764,6 +895,7 @@ void main() {
           accessibleNavigation: true,
           invertColors: true,
           disableAnimations: true,
+          reduceMotion: true,
           boldText: true,
           highContrast: true,
           onOffSwitchLabels: true,
@@ -798,6 +930,7 @@ void main() {
     expect(unpadded.accessibleNavigation, true);
     expect(unpadded.invertColors, true);
     expect(unpadded.disableAnimations, true);
+    expect(unpadded.reduceMotion, true);
     expect(unpadded.boldText, true);
     expect(unpadded.highContrast, true);
     expect(unpadded.onOffSwitchLabels, true);
@@ -809,13 +942,13 @@ void main() {
   testWidgets('MediaQuery.removeViewInsets removes specified viewInsets', (
     WidgetTester tester,
   ) async {
-    const Size size = Size(2.0, 4.0);
-    const double devicePixelRatio = 2.0;
-    const TextScaler textScaler = TextScaler.linear(1.2);
-    const EdgeInsets padding = EdgeInsets.only(top: 5.0, right: 6.0, left: 7.0, bottom: 8.0);
-    const EdgeInsets viewPadding = EdgeInsets.only(top: 6.0, right: 8.0, left: 10.0, bottom: 12.0);
-    const EdgeInsets viewInsets = EdgeInsets.only(top: 1.0, right: 2.0, left: 3.0, bottom: 4.0);
-    const List<DisplayFeature> displayFeatures = <DisplayFeature>[
+    const size = Size(2.0, 4.0);
+    const devicePixelRatio = 2.0;
+    const textScaler = TextScaler.linear(1.2);
+    const padding = EdgeInsets.only(top: 5.0, right: 6.0, left: 7.0, bottom: 8.0);
+    const viewPadding = EdgeInsets.only(top: 6.0, right: 8.0, left: 10.0, bottom: 12.0);
+    const viewInsets = EdgeInsets.only(top: 1.0, right: 2.0, left: 3.0, bottom: 4.0);
+    const displayFeatures = <DisplayFeature>[
       DisplayFeature(
         bounds: Rect.zero,
         type: DisplayFeatureType.cutout,
@@ -837,6 +970,7 @@ void main() {
           accessibleNavigation: true,
           invertColors: true,
           disableAnimations: true,
+          reduceMotion: true,
           boldText: true,
           highContrast: true,
           onOffSwitchLabels: true,
@@ -874,6 +1008,7 @@ void main() {
     expect(unpadded.accessibleNavigation, true);
     expect(unpadded.invertColors, true);
     expect(unpadded.disableAnimations, true);
+    expect(unpadded.reduceMotion, true);
     expect(unpadded.boldText, true);
     expect(unpadded.highContrast, true);
     expect(unpadded.onOffSwitchLabels, true);
@@ -885,13 +1020,13 @@ void main() {
   testWidgets('MediaQuery.removeViewInsets removes only specified viewInsets', (
     WidgetTester tester,
   ) async {
-    const Size size = Size(2.0, 4.0);
-    const double devicePixelRatio = 2.0;
-    const TextScaler textScaler = TextScaler.linear(1.2);
-    const EdgeInsets padding = EdgeInsets.only(top: 5.0, right: 6.0, left: 7.0, bottom: 8.0);
-    const EdgeInsets viewPadding = EdgeInsets.only(top: 6.0, right: 8.0, left: 10.0, bottom: 12.0);
-    const EdgeInsets viewInsets = EdgeInsets.only(top: 1.0, right: 2.0, left: 3.0, bottom: 4.0);
-    const List<DisplayFeature> displayFeatures = <DisplayFeature>[
+    const size = Size(2.0, 4.0);
+    const devicePixelRatio = 2.0;
+    const textScaler = TextScaler.linear(1.2);
+    const padding = EdgeInsets.only(top: 5.0, right: 6.0, left: 7.0, bottom: 8.0);
+    const viewPadding = EdgeInsets.only(top: 6.0, right: 8.0, left: 10.0, bottom: 12.0);
+    const viewInsets = EdgeInsets.only(top: 1.0, right: 2.0, left: 3.0, bottom: 4.0);
+    const displayFeatures = <DisplayFeature>[
       DisplayFeature(
         bounds: Rect.zero,
         type: DisplayFeatureType.cutout,
@@ -913,6 +1048,7 @@ void main() {
           accessibleNavigation: true,
           invertColors: true,
           disableAnimations: true,
+          reduceMotion: true,
           boldText: true,
           highContrast: true,
           onOffSwitchLabels: true,
@@ -947,6 +1083,7 @@ void main() {
     expect(unpadded.accessibleNavigation, true);
     expect(unpadded.invertColors, true);
     expect(unpadded.disableAnimations, true);
+    expect(unpadded.reduceMotion, true);
     expect(unpadded.boldText, true);
     expect(unpadded.highContrast, true);
     expect(unpadded.onOffSwitchLabels, true);
@@ -958,13 +1095,13 @@ void main() {
   testWidgets('MediaQuery.removeViewPadding removes specified viewPadding', (
     WidgetTester tester,
   ) async {
-    const Size size = Size(2.0, 4.0);
-    const double devicePixelRatio = 2.0;
-    const TextScaler textScaler = TextScaler.linear(1.2);
-    const EdgeInsets padding = EdgeInsets.only(top: 5.0, right: 6.0, left: 7.0, bottom: 8.0);
-    const EdgeInsets viewPadding = EdgeInsets.only(top: 6.0, right: 8.0, left: 10.0, bottom: 12.0);
-    const EdgeInsets viewInsets = EdgeInsets.only(top: 1.0, right: 2.0, left: 3.0, bottom: 4.0);
-    const List<DisplayFeature> displayFeatures = <DisplayFeature>[
+    const size = Size(2.0, 4.0);
+    const devicePixelRatio = 2.0;
+    const textScaler = TextScaler.linear(1.2);
+    const padding = EdgeInsets.only(top: 5.0, right: 6.0, left: 7.0, bottom: 8.0);
+    const viewPadding = EdgeInsets.only(top: 6.0, right: 8.0, left: 10.0, bottom: 12.0);
+    const viewInsets = EdgeInsets.only(top: 1.0, right: 2.0, left: 3.0, bottom: 4.0);
+    const displayFeatures = <DisplayFeature>[
       DisplayFeature(
         bounds: Rect.zero,
         type: DisplayFeatureType.cutout,
@@ -986,6 +1123,7 @@ void main() {
           accessibleNavigation: true,
           invertColors: true,
           disableAnimations: true,
+          reduceMotion: true,
           boldText: true,
           highContrast: true,
           onOffSwitchLabels: true,
@@ -1023,6 +1161,7 @@ void main() {
     expect(unpadded.accessibleNavigation, true);
     expect(unpadded.invertColors, true);
     expect(unpadded.disableAnimations, true);
+    expect(unpadded.reduceMotion, true);
     expect(unpadded.boldText, true);
     expect(unpadded.highContrast, true);
     expect(unpadded.onOffSwitchLabels, true);
@@ -1034,13 +1173,13 @@ void main() {
   testWidgets('MediaQuery.removeViewPadding removes only specified viewPadding', (
     WidgetTester tester,
   ) async {
-    const Size size = Size(2.0, 4.0);
-    const double devicePixelRatio = 2.0;
-    const TextScaler textScaler = TextScaler.linear(1.2);
-    const EdgeInsets padding = EdgeInsets.only(top: 5.0, right: 6.0, left: 7.0, bottom: 8.0);
-    const EdgeInsets viewPadding = EdgeInsets.only(top: 6.0, right: 8.0, left: 10.0, bottom: 12.0);
-    const EdgeInsets viewInsets = EdgeInsets.only(top: 1.0, right: 2.0, left: 3.0, bottom: 4.0);
-    const List<DisplayFeature> displayFeatures = <DisplayFeature>[
+    const size = Size(2.0, 4.0);
+    const devicePixelRatio = 2.0;
+    const textScaler = TextScaler.linear(1.2);
+    const padding = EdgeInsets.only(top: 5.0, right: 6.0, left: 7.0, bottom: 8.0);
+    const viewPadding = EdgeInsets.only(top: 6.0, right: 8.0, left: 10.0, bottom: 12.0);
+    const viewInsets = EdgeInsets.only(top: 1.0, right: 2.0, left: 3.0, bottom: 4.0);
+    const displayFeatures = <DisplayFeature>[
       DisplayFeature(
         bounds: Rect.zero,
         type: DisplayFeatureType.cutout,
@@ -1062,6 +1201,7 @@ void main() {
           accessibleNavigation: true,
           invertColors: true,
           disableAnimations: true,
+          reduceMotion: true,
           boldText: true,
           highContrast: true,
           onOffSwitchLabels: true,
@@ -1096,12 +1236,75 @@ void main() {
     expect(unpadded.accessibleNavigation, true);
     expect(unpadded.invertColors, true);
     expect(unpadded.disableAnimations, true);
+    expect(unpadded.reduceMotion, true);
     expect(unpadded.boldText, true);
     expect(unpadded.highContrast, true);
     expect(unpadded.onOffSwitchLabels, true);
     expect(unpadded.supportsAnnounce, true);
     expect(unpadded.navigationMode, NavigationMode.directional);
     expect(unpadded.displayFeatures, displayFeatures);
+  });
+
+  testWidgets('MediaQuery.applyTextStyleOverrides applies the specified text style overrides', (
+    WidgetTester tester,
+  ) async {
+    late MediaQueryData withTextStyleOverrides;
+    await tester.pumpWidget(
+      MediaQuery(
+        data: const MediaQueryData(
+          lineHeightScaleFactorOverride: 9.0,
+          letterSpacingOverride: 9.0,
+          wordSpacingOverride: 9.0,
+          paragraphSpacingOverride: 9.0,
+        ),
+        child: MediaQuery.applyTextStyleOverrides(
+          lineHeightScaleFactorOverride: 2.0,
+          letterSpacingOverride: 2.0,
+          wordSpacingOverride: 2.0,
+          paragraphSpacingOverride: 2.0,
+          child: Builder(
+            builder: (BuildContext context) {
+              withTextStyleOverrides = MediaQuery.of(context);
+              return Container();
+            },
+          ),
+        ),
+      ),
+    );
+
+    expect(withTextStyleOverrides.lineHeightScaleFactorOverride, 2.0);
+    expect(withTextStyleOverrides.letterSpacingOverride, 2.0);
+    expect(withTextStyleOverrides.wordSpacingOverride, 2.0);
+    expect(withTextStyleOverrides.paragraphSpacingOverride, 2.0);
+
+    await tester.pumpAndSettle();
+
+    await tester.pumpWidget(
+      MediaQuery(
+        data: const MediaQueryData(
+          lineHeightScaleFactorOverride: 9.0,
+          letterSpacingOverride: 9.0,
+          wordSpacingOverride: 9.0,
+          paragraphSpacingOverride: 9.0,
+        ),
+        child: MediaQuery.applyTextStyleOverrides(
+          lineHeightScaleFactorOverride: null,
+          letterSpacingOverride: null,
+          wordSpacingOverride: null,
+          paragraphSpacingOverride: null,
+          child: Builder(
+            builder: (BuildContext context) {
+              withTextStyleOverrides = MediaQuery.of(context);
+              return Container();
+            },
+          ),
+        ),
+      ),
+    );
+    expect(withTextStyleOverrides.lineHeightScaleFactorOverride, isNull);
+    expect(withTextStyleOverrides.letterSpacingOverride, isNull);
+    expect(withTextStyleOverrides.wordSpacingOverride, isNull);
+    expect(withTextStyleOverrides.paragraphSpacingOverride, isNull);
   });
 
   testWidgets('MediaQuery.textScalerOf', (WidgetTester tester) async {
@@ -1292,7 +1495,7 @@ void main() {
   testWidgets('MediaQueryData.fromWindow is created using window values', (
     WidgetTester tester,
   ) async {
-    final MediaQueryData windowData = MediaQueryData.fromWindow(tester.view);
+    final windowData = MediaQueryData.fromWindow(tester.view);
     late MediaQueryData fromWindowData;
 
     await tester.pumpWidget(
@@ -1310,18 +1513,18 @@ void main() {
   });
 
   test('DeviceGestureSettings has reasonable hashCode', () {
-    final DeviceGestureSettings settingsA = DeviceGestureSettings(touchSlop: nonconst(16));
-    final DeviceGestureSettings settingsB = DeviceGestureSettings(touchSlop: nonconst(8));
-    final DeviceGestureSettings settingsC = DeviceGestureSettings(touchSlop: nonconst(16));
+    final settingsA = DeviceGestureSettings(touchSlop: nonconst(16));
+    final settingsB = DeviceGestureSettings(touchSlop: nonconst(8));
+    final settingsC = DeviceGestureSettings(touchSlop: nonconst(16));
 
     expect(settingsA.hashCode, settingsC.hashCode);
     expect(settingsA.hashCode, isNot(settingsB.hashCode));
   });
 
   test('DeviceGestureSettings has reasonable equality', () {
-    final DeviceGestureSettings settingsA = DeviceGestureSettings(touchSlop: nonconst(16));
-    final DeviceGestureSettings settingsB = DeviceGestureSettings(touchSlop: nonconst(8));
-    final DeviceGestureSettings settingsC = DeviceGestureSettings(touchSlop: nonconst(16));
+    final settingsA = DeviceGestureSettings(touchSlop: nonconst(16));
+    final settingsB = DeviceGestureSettings(touchSlop: nonconst(8));
+    final settingsC = DeviceGestureSettings(touchSlop: nonconst(16));
 
     expect(settingsA, equals(settingsC));
     expect(settingsA, isNot(settingsB));
@@ -1330,13 +1533,13 @@ void main() {
   testWidgets('MediaQuery.removeDisplayFeatures removes specified display features and padding', (
     WidgetTester tester,
   ) async {
-    const Size size = Size(82.0, 40.0);
-    const double devicePixelRatio = 2.0;
-    const TextScaler textScaler = TextScaler.linear(1.2);
-    const EdgeInsets padding = EdgeInsets.only(top: 1.0, right: 2.0, left: 3.0, bottom: 4.0);
-    const EdgeInsets viewPadding = EdgeInsets.only(top: 6.0, right: 8.0, left: 10.0, bottom: 12.0);
-    const EdgeInsets viewInsets = EdgeInsets.only(top: 5.0, right: 6.0, left: 7.0, bottom: 8.0);
-    const List<DisplayFeature> displayFeatures = <DisplayFeature>[
+    const size = Size(82.0, 40.0);
+    const devicePixelRatio = 2.0;
+    const textScaler = TextScaler.linear(1.2);
+    const padding = EdgeInsets.only(top: 1.0, right: 2.0, left: 3.0, bottom: 4.0);
+    const viewPadding = EdgeInsets.only(top: 6.0, right: 8.0, left: 10.0, bottom: 12.0);
+    const viewInsets = EdgeInsets.only(top: 5.0, right: 6.0, left: 7.0, bottom: 8.0);
+    const displayFeatures = <DisplayFeature>[
       DisplayFeature(
         bounds: Rect.fromLTRB(40, 0, 42, 40),
         type: DisplayFeatureType.hinge,
@@ -1350,7 +1553,7 @@ void main() {
     ];
 
     // A section of the screen that intersects no display feature or padding area
-    const Rect subScreen = Rect.fromLTRB(20, 10, 40, 20);
+    const subScreen = Rect.fromLTRB(20, 10, 40, 20);
 
     late MediaQueryData subScreenMediaQuery;
     await tester.pumpWidget(
@@ -1366,6 +1569,7 @@ void main() {
           accessibleNavigation: true,
           invertColors: true,
           disableAnimations: true,
+          reduceMotion: true,
           boldText: true,
           highContrast: true,
           onOffSwitchLabels: true,
@@ -1398,6 +1602,7 @@ void main() {
     expect(subScreenMediaQuery.accessibleNavigation, true);
     expect(subScreenMediaQuery.invertColors, true);
     expect(subScreenMediaQuery.disableAnimations, true);
+    expect(subScreenMediaQuery.reduceMotion, true);
     expect(subScreenMediaQuery.boldText, true);
     expect(subScreenMediaQuery.highContrast, true);
     expect(subScreenMediaQuery.onOffSwitchLabels, true);
@@ -1408,18 +1613,18 @@ void main() {
   testWidgets('MediaQuery.removePadding only removes specified display features and padding', (
     WidgetTester tester,
   ) async {
-    const Size size = Size(82.0, 40.0);
-    const double devicePixelRatio = 2.0;
-    const TextScaler textScaler = TextScaler.linear(1.2);
-    const EdgeInsets padding = EdgeInsets.only(top: 1.0, right: 2.0, left: 3.0, bottom: 4.0);
-    const EdgeInsets viewPadding = EdgeInsets.only(top: 6.0, right: 8.0, left: 46.0, bottom: 12.0);
-    const EdgeInsets viewInsets = EdgeInsets.only(top: 5.0, right: 6.0, left: 7.0, bottom: 8.0);
-    const DisplayFeature cutoutDisplayFeature = DisplayFeature(
+    const size = Size(82.0, 40.0);
+    const devicePixelRatio = 2.0;
+    const textScaler = TextScaler.linear(1.2);
+    const padding = EdgeInsets.only(top: 1.0, right: 2.0, left: 3.0, bottom: 4.0);
+    const viewPadding = EdgeInsets.only(top: 6.0, right: 8.0, left: 46.0, bottom: 12.0);
+    const viewInsets = EdgeInsets.only(top: 5.0, right: 6.0, left: 7.0, bottom: 8.0);
+    const cutoutDisplayFeature = DisplayFeature(
       bounds: Rect.fromLTRB(70, 10, 74, 14),
       type: DisplayFeatureType.cutout,
       state: DisplayFeatureState.unknown,
     );
-    const List<DisplayFeature> displayFeatures = <DisplayFeature>[
+    const displayFeatures = <DisplayFeature>[
       DisplayFeature(
         bounds: Rect.fromLTRB(40, 0, 42, 40),
         type: DisplayFeatureType.hinge,
@@ -1429,7 +1634,7 @@ void main() {
     ];
 
     // A section of the screen that does contain display features and padding
-    const Rect subScreen = Rect.fromLTRB(42, 0, 82, 40);
+    const subScreen = Rect.fromLTRB(42, 0, 82, 40);
 
     late MediaQueryData subScreenMediaQuery;
     await tester.pumpWidget(
@@ -1445,6 +1650,7 @@ void main() {
           accessibleNavigation: true,
           invertColors: true,
           disableAnimations: true,
+          reduceMotion: true,
           boldText: true,
           highContrast: true,
           onOffSwitchLabels: true,
@@ -1483,6 +1689,7 @@ void main() {
     expect(subScreenMediaQuery.accessibleNavigation, true);
     expect(subScreenMediaQuery.invertColors, true);
     expect(subScreenMediaQuery.disableAnimations, true);
+    expect(subScreenMediaQuery.reduceMotion, true);
     expect(subScreenMediaQuery.boldText, true);
     expect(subScreenMediaQuery.highContrast, true);
     expect(subScreenMediaQuery.onOffSwitchLabels, true);
@@ -1497,7 +1704,7 @@ void main() {
       physicalDoubleTapSlop: 100,
       physicalTouchSlop: 100,
     );
-    addTearDown(() => tester.view.resetGestureSettings());
+    addTearDown(tester.view.resetGestureSettings);
 
     expect(
       MediaQueryData.fromView(tester.view).gestureSettings.touchSlop,
@@ -1506,13 +1713,10 @@ void main() {
   });
 
   testWidgets('MediaQuery can be partially depended-on', (WidgetTester tester) async {
-    MediaQueryData data = const MediaQueryData(
-      size: Size(800, 600),
-      textScaler: TextScaler.linear(1.1),
-    );
+    var data = const MediaQueryData(size: Size(800, 600), textScaler: TextScaler.linear(1.1));
 
-    int sizeBuildCount = 0;
-    int textScalerBuildCount = 0;
+    var sizeBuildCount = 0;
+    var textScalerBuildCount = 0;
 
     final Widget showSize = Builder(
       builder: (BuildContext context) {
@@ -1537,7 +1741,7 @@ void main() {
               children: <Widget>[
                 showSize,
                 showTextScaler,
-                ElevatedButton(
+                TestButton(
                   onPressed: () {
                     setState(() {
                       data = data.copyWith(size: Size(data.size.width + 100, data.size.height));
@@ -1545,7 +1749,7 @@ void main() {
                   },
                   child: const Text('Increase width by 100'),
                 ),
-                ElevatedButton(
+                TestButton(
                   onPressed: () {
                     setState(() {
                       data = data.copyWith(textScaler: TextScaler.noScaling);
@@ -1560,7 +1764,7 @@ void main() {
       },
     );
 
-    await tester.pumpWidget(MaterialApp(home: page));
+    await tester.pumpWidget(TestWidgetsApp(home: page));
     expect(find.text('size: Size(800.0, 600.0)'), findsOneWidget);
     expect(find.text('textScaler: linear (1.1x)'), findsOneWidget);
     expect(sizeBuildCount, 1);
@@ -1584,9 +1788,9 @@ void main() {
   testWidgets(
     'MediaQuery partial dependencies',
     (WidgetTester tester) async {
-      MediaQueryData data = const MediaQueryData();
+      var data = const MediaQueryData();
 
-      int buildCount = 0;
+      var buildCount = 0;
 
       final Widget builder = Builder(
         builder: (BuildContext context) {
@@ -1603,7 +1807,7 @@ void main() {
             child: ListView(
               children: <Widget>[
                 builder,
-                ElevatedButton(
+                TestButton(
                   onPressed: () {
                     setState(() {
                       data = _MediaQueryAspectVariant.aspect!.data;
@@ -1611,7 +1815,7 @@ void main() {
                   },
                   child: const Text('Change data'),
                 ),
-                ElevatedButton(
+                TestButton(
                   onPressed: () {
                     setState(() {
                       data = data.copyWith();
@@ -1625,7 +1829,7 @@ void main() {
         },
       );
 
-      await tester.pumpWidget(MaterialApp(home: page));
+      await tester.pumpWidget(TestWidgetsApp(home: page));
       expect(buildCount, 1);
 
       await tester.tap(find.text('Copy data'));
@@ -1767,6 +1971,11 @@ void main() {
           MediaQuery.maybeDisableAnimationsOf,
           MediaQueryData(disableAnimations: true),
         ),
+        const _MediaQueryAspectCase(MediaQuery.reduceMotionOf, MediaQueryData(reduceMotion: true)),
+        const _MediaQueryAspectCase(
+          MediaQuery.maybeReduceMotionOf,
+          MediaQueryData(reduceMotion: true),
+        ),
         const _MediaQueryAspectCase(MediaQuery.boldTextOf, MediaQueryData(boldText: true)),
         const _MediaQueryAspectCase(MediaQuery.maybeBoldTextOf, MediaQueryData(boldText: true)),
         const _MediaQueryAspectCase(
@@ -1809,6 +2018,14 @@ void main() {
             ],
           ),
         ),
+        const _MediaQueryAspectCase(
+          MediaQuery.displayCornerRadiiOf,
+          MediaQueryData(displayCornerRadii: BorderRadius.all(Radius.circular(33))),
+        ),
+        const _MediaQueryAspectCase(
+          MediaQuery.maybeDisplayCornerRadiiOf,
+          MediaQueryData(displayCornerRadii: BorderRadius.all(Radius.circular(33))),
+        ),
       ],
     ),
   );
@@ -1816,10 +2033,10 @@ void main() {
   testWidgets('MediaQuery width and height can be listened to independently', (
     WidgetTester tester,
   ) async {
-    MediaQueryData data = const MediaQueryData(size: Size(800, 600));
+    var data = const MediaQueryData(size: Size(800, 600));
 
-    int widthBuildCount = 0;
-    int heightBuildCount = 0;
+    var widthBuildCount = 0;
+    var heightBuildCount = 0;
 
     final Widget showWidth = Builder(
       builder: (BuildContext context) {
@@ -1844,7 +2061,7 @@ void main() {
               children: <Widget>[
                 showWidth,
                 showHeight,
-                ElevatedButton(
+                TestButton(
                   onPressed: () {
                     setState(() {
                       data = data.copyWith(size: Size(data.size.width + 100, data.size.height));
@@ -1852,7 +2069,7 @@ void main() {
                   },
                   child: const Text('Increase width by 100'),
                 ),
-                ElevatedButton(
+                TestButton(
                   onPressed: () {
                     setState(() {
                       data = data.copyWith(size: Size(data.size.width, data.size.height + 100));
@@ -1867,7 +2084,7 @@ void main() {
       },
     );
 
-    await tester.pumpWidget(MaterialApp(home: page));
+    await tester.pumpWidget(TestWidgetsApp(home: page));
     expect(find.text('width: 800.0'), findsOneWidget);
     expect(find.text('height: 600.0'), findsOneWidget);
     expect(widthBuildCount, 1);
@@ -1886,5 +2103,30 @@ void main() {
     expect(find.text('height: 700.0'), findsOneWidget);
     expect(widthBuildCount, 2);
     expect(heightBuildCount, 2);
+  });
+
+  testWidgets('MediaQuery.fromView updates when alwaysUse24HourFormat changes at runtime', (
+    WidgetTester tester,
+  ) async {
+    addTearDown(tester.platformDispatcher.clearAlwaysUse24HourTestValue);
+    await tester.pumpWidget(
+      MediaQuery.fromView(
+        view: tester.view,
+        child: Builder(
+          builder: (BuildContext context) {
+            return Text(
+              MediaQuery.alwaysUse24HourFormatOf(context) ? '24-hour' : '12-hour',
+              textDirection: TextDirection.ltr,
+            );
+          },
+        ),
+      ),
+    );
+    expect(find.text('12-hour'), findsOneWidget);
+
+    tester.platformDispatcher.alwaysUse24HourFormatTestValue = true;
+    await tester.pump();
+
+    expect(find.text('24-hour'), findsOneWidget);
   });
 }

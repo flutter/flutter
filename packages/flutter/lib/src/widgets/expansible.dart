@@ -5,6 +5,8 @@
 /// @docImport 'package:flutter/material.dart';
 library;
 
+import 'package:flutter/foundation.dart';
+
 import 'basic.dart';
 import 'framework.dart';
 import 'page_storage.dart';
@@ -23,8 +25,10 @@ import 'transitions.dart';
 ///
 ///   * [Expansible.headerBuilder], which is of this type.
 ///   * [Expansible.bodyBuilder], which is also of this type.
-typedef ExpansibleComponentBuilder =
-    Widget Function(BuildContext context, Animation<double> animation);
+typedef ExpansibleComponentBuilder = Widget Function(
+  BuildContext context,
+  Animation<double> animation,
+);
 
 /// The type of the callback that uses the header and body of an [Expansible]
 /// widget to build the widget.
@@ -42,8 +46,12 @@ typedef ExpansibleComponentBuilder =
 /// See also:
 ///
 ///   * [Expansible.expansibleBuilder], which is of this type.
-typedef ExpansibleBuilder =
-    Widget Function(BuildContext context, Widget header, Widget body, Animation<double> animation);
+typedef ExpansibleBuilder = Widget Function(
+  BuildContext context,
+  Widget header,
+  Widget body,
+  Animation<double> animation,
+);
 
 /// A controller for managing the expansion state of an [Expansible].
 ///
@@ -126,6 +134,21 @@ class ExpansibleController extends ChangeNotifier {
     _setExpansionState(false);
   }
 
+  /// Convenience method for toggling the current [isExpanded] status.
+  ///
+  /// Calling this method may cause the [Expansible] to rebuild, so it may not
+  /// be called from a build method.
+  ///
+  /// Calling this method will notify registered listeners of this controller
+  /// that the expansion state has changed.
+  ///
+  /// See also:
+  ///
+  ///  * [expand], which expands the [Expansible].
+  ///  * [collapse], which collapses the [Expansible].
+  ///  * [isExpanded] to check whether the [Expansible] is expanded.
+  void toggle() => isExpanded ? collapse() : expand();
+
   /// Finds the [ExpansibleController] for the closest [Expansible] instance
   /// that encloses the given context.
   ///
@@ -188,6 +211,8 @@ class ExpansibleController extends ChangeNotifier {
 
 /// A [StatefulWidget] that expands and collapses.
 ///
+/// {@youtube 560 315 https://www.youtube.com/watch?v=TfoJ55nx1S4}
+///
 /// An [Expansible] consists of a header, which is always shown, and a
 /// body, which is hidden in its collapsed state and shown in its expanded
 /// state.
@@ -200,7 +225,12 @@ class ExpansibleController extends ChangeNotifier {
 /// collapse" list entry. When used with scrolling widgets like [ListView], a
 /// unique [PageStorageKey] must be specified as the [key], to enable the
 /// [Expansible] to save and restore its expanded state when it is scrolled
-/// in and out of view.
+/// in and out of view. The saved expansion state does not conflict with state
+/// saved by other kinds of widgets (such as the scroll offset of a [Scrollable]
+/// in the body) that share the same [PageStorageKey] ancestors. It does
+/// conflict with other [Expansible]s that share them, such as a nested or
+/// sibling [Expansible] without a [PageStorageKey] of its own, so each
+/// [Expansible] that saves its state needs its own key.
 ///
 /// Provide [headerBuilder] and [bodyBuilder] callbacks to
 /// build the header and body widgets. An additional [expansibleBuilder]
@@ -210,6 +240,13 @@ class ExpansibleController extends ChangeNotifier {
 /// the expansion state, call [ExpansibleController.expand] and
 /// [ExpansibleController.collapse] as needed, most typically when the header
 /// returned in [headerBuilder] is tapped.
+///
+///{@tool dartpad}
+/// This example demonstrates how to use the [Expansible] widget and how an
+/// [ExpansibleController] can be used to programmatically expand or collapse it.
+///
+/// ** See code in examples/api/lib/widgets/expansible/expansible.0.dart **
+/// {@end-tool}
 ///
 /// See also:
 ///
@@ -222,8 +259,21 @@ class Expansible extends StatefulWidget {
     required this.bodyBuilder,
     required this.controller,
     this.expansibleBuilder = _defaultExpansibleBuilder,
+    this.animationStyle,
+    @Deprecated(
+      'Use animationStyle instead. '
+      'This feature was deprecated after v3.38.0-0.2.pre.',
+    )
     this.duration = const Duration(milliseconds: 200),
+    @Deprecated(
+      'Use animationStyle instead. '
+      'This feature was deprecated after v3.38.0-0.2.pre.',
+    )
     this.curve = Curves.ease,
+    @Deprecated(
+      'Use animationStyle instead. '
+      'This feature was deprecated after v3.38.0-0.2.pre.',
+    )
     this.reverseCurve,
     this.maintainState = true,
   });
@@ -246,19 +296,54 @@ class Expansible extends StatefulWidget {
   /// its fully extended height.
   final ExpansibleComponentBuilder bodyBuilder;
 
+  /// Used to override the expansion animation curve and duration.
+  ///
+  /// If [AnimationStyle.duration] is provided, it will be used instead of
+  /// [duration]. If not provided, [duration] is used, which defaults to
+  /// 200ms.
+  ///
+  /// If [AnimationStyle.curve] is provided, it will be used to override
+  /// [curve]. If it is null, then [curve] will be used. Otherwise, defaults
+  /// to [Curves.ease].
+  ///
+  /// If [AnimationStyle.reverseCurve] is provided, it will be used to
+  /// override [reverseCurve]. If it is null, then [reverseCurve] will be
+  /// used.
+  ///
+  /// To disable the theme animation, use [AnimationStyle.noAnimation].
+  final AnimationStyle? animationStyle;
+
   /// The duration of the expansion animation.
   ///
   /// Defaults to a duration of 200ms.
+  ///
+  /// This property is deprecated, use [animationStyle] instead.
+  @Deprecated(
+    'Use animationStyle instead. '
+    'This feature was deprecated after v3.38.0-0.2.pre.',
+  )
   final Duration duration;
 
   /// The curve of the expansion animation.
   ///
   /// Defaults to [Curves.ease].
+  ///
+  /// This property is deprecated, use [animationStyle] instead.
+  @Deprecated(
+    'Use animationStyle instead. '
+    'This feature was deprecated after v3.38.0-0.2.pre.',
+  )
   final Curve curve;
 
   /// The reverse curve of the expansion animation.
   ///
   /// If null, uses [curve] in both directions.
+  ///
+  /// This property is deprecated, use [animationStyle] instead.
+  @Deprecated(
+    'Use animationStyle instead. '
+    'This feature was deprecated after v3.38.0-0.2.pre.',
+  )
   final Curve? reverseCurve;
 
   /// Whether the state of the body is maintained when the widget expands or
@@ -268,7 +353,7 @@ class Expansible extends StatefulWidget {
   /// collapsed. Otherwise, the body is removed from the tree when the
   /// widget is collapsed and recreated upon expansion.
   ///
-  /// Defaults to false.
+  /// Defaults to true.
   final bool maintainState;
 
   /// Builds the widget with the results of [headerBuilder] and [bodyBuilder].
@@ -293,23 +378,62 @@ class _ExpansibleState extends State<Expansible> with SingleTickerProviderStateM
   late AnimationController _animationController;
   late CurvedAnimation _heightFactor;
 
+  Duration get _duration {
+    return widget.animationStyle?.duration ?? widget.duration;
+  }
+
+  Curve get _curve {
+    return widget.animationStyle?.curve ?? widget.curve;
+  }
+
+  Curve? get _reverseCurve {
+    return widget.animationStyle?.reverseCurve ?? widget.reverseCurve;
+  }
+
+  // The state is saved under an identifier of its own, built from the
+  // PageStorageKeys above this widget, so it never shares a slot with other
+  // widgets under the same keys, such as a Scrollable in the body.
+  //
+  // This collects the keys the same way as PageStorageBucket._allKeys and must
+  // be kept in sync with it.
+  // TODO(omar-alshyokh): Remove this once PageStorageBucket supports namespaces, https://github.com/flutter/flutter/issues/193699
+  Object? _computeStorageIdentifier() {
+    final keys = <PageStorageKey<dynamic>>[];
+    void addKey(Widget widget) {
+      final Key? key = widget.key;
+      if (key is PageStorageKey) {
+        keys.add(key);
+      }
+    }
+
+    addKey(widget);
+    context.visitAncestorElements((Element element) {
+      addKey(element.widget);
+      return element.widget is! PageStorage;
+    });
+    return keys.isEmpty ? null : _ExpansibleStorageIdentifier(keys);
+  }
+
   @override
   void initState() {
     super.initState();
-    _animationController = AnimationController(duration: widget.duration, vsync: this);
-    final bool initiallyExpanded =
-        PageStorage.maybeOf(context)?.readState(context) as bool? ?? widget.controller.isExpanded;
+    _animationController = AnimationController(duration: _duration, vsync: this);
+    final Object? identifier = _computeStorageIdentifier();
+    final bool? storedExpansionState = identifier == null
+        ? null
+        : PageStorage.maybeOf(context)?.readState(context, identifier: identifier) as bool?;
+    final bool initiallyExpanded = storedExpansionState ?? widget.controller.isExpanded;
     if (initiallyExpanded) {
       _animationController.value = 1.0;
       widget.controller.expand();
     } else {
       widget.controller.collapse();
     }
-    final Tween<double> heightFactorTween = Tween<double>(begin: 0.0, end: 1.0);
+    final heightFactorTween = Tween<double>(begin: 0.0, end: 1.0);
     _heightFactor = CurvedAnimation(
       parent: _animationController.drive(heightFactorTween),
-      curve: widget.curve,
-      reverseCurve: widget.reverseCurve,
+      curve: _curve,
+      reverseCurve: _reverseCurve,
     );
     widget.controller.addListener(_toggleExpansion);
   }
@@ -317,14 +441,18 @@ class _ExpansibleState extends State<Expansible> with SingleTickerProviderStateM
   @override
   void didUpdateWidget(covariant Expansible oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.curve != oldWidget.curve) {
-      _heightFactor.curve = widget.curve;
+    final Duration oldDuration = oldWidget.animationStyle?.duration ?? oldWidget.duration;
+    final Curve oldCurve = oldWidget.animationStyle?.curve ?? oldWidget.curve;
+    final Curve? oldReverseCurve = oldWidget.animationStyle?.reverseCurve ?? oldWidget.reverseCurve;
+
+    if (_curve != oldCurve) {
+      _heightFactor.curve = _curve;
     }
-    if (widget.reverseCurve != oldWidget.reverseCurve) {
-      _heightFactor.reverseCurve = widget.reverseCurve;
+    if (_reverseCurve != oldReverseCurve) {
+      _heightFactor.reverseCurve = _reverseCurve;
     }
-    if (widget.duration != oldWidget.duration) {
-      _animationController.duration = widget.duration;
+    if (_duration != oldDuration) {
+      _animationController.duration = _duration;
     }
     if (widget.controller != oldWidget.controller) {
       oldWidget.controller.removeListener(_toggleExpansion);
@@ -358,7 +486,11 @@ class _ExpansibleState extends State<Expansible> with SingleTickerProviderStateM
           });
         });
       }
-      PageStorage.maybeOf(context)?.writeState(context, widget.controller.isExpanded);
+      final Object? identifier = _computeStorageIdentifier();
+      if (identifier != null) {
+        PageStorage.maybeOf(context)
+            ?.writeState(context, widget.controller.isExpanded, identifier: identifier);
+      }
     });
   }
 
@@ -384,5 +516,30 @@ class _ExpansibleState extends State<Expansible> with SingleTickerProviderStateM
       },
       child: shouldRemoveBody ? null : result,
     );
+  }
+}
+
+// Keeps the Expansible state apart from other state saved under the same
+// PageStorageKeys.
+@immutable
+class _ExpansibleStorageIdentifier {
+  const _ExpansibleStorageIdentifier(this.keys);
+
+  final List<PageStorageKey<dynamic>> keys;
+
+  @override
+  bool operator ==(Object other) {
+    if (other.runtimeType != runtimeType) {
+      return false;
+    }
+    return other is _ExpansibleStorageIdentifier && listEquals(other.keys, keys);
+  }
+
+  @override
+  int get hashCode => Object.hash(_ExpansibleStorageIdentifier, Object.hashAll(keys));
+
+  @override
+  String toString() {
+    return 'ExpansibleStorageIdentifier(${keys.join(":")})';
   }
 }

@@ -2,11 +2,14 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+#import "flutter/shell/platform/darwin/common/framework/Headers/FlutterMacros.h"
 #import "flutter/shell/platform/darwin/macos/framework/Source/FlutterView.h"
 
 #import <Metal/Metal.h>
 
 #import "flutter/testing/testing.h"
+
+FLUTTER_ASSERT_ARC
 
 constexpr int64_t kImplicitViewId = 0ll;
 
@@ -32,7 +35,8 @@ TEST(FlutterView, ShouldInheritContentsScaleReturnsYes) {
   FlutterView* view = [[FlutterView alloc] initWithMTLDevice:device
                                                 commandQueue:queue
                                                     delegate:delegate
-                                              viewIdentifier:kImplicitViewId];
+                                              viewIdentifier:kImplicitViewId
+                                             enableWideGamut:NO];
   EXPECT_EQ([view layer:view.layer shouldInheritContentsScale:3.0 fromWindow:view.window], YES);
 }
 
@@ -75,7 +79,8 @@ TEST(FlutterView, CursorUpdateDoesHitTest) {
   TestFlutterView* view = [[TestFlutterView alloc] initWithMTLDevice:device
                                                         commandQueue:queue
                                                             delegate:delegate
-                                                      viewIdentifier:kImplicitViewId];
+                                                      viewIdentifier:kImplicitViewId
+                                                     enableWideGamut:NO];
   NSWindow* window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 800, 600)
                                                  styleMask:NSBorderlessWindowMask
                                                    backing:NSBackingStoreBuffered
@@ -117,7 +122,8 @@ TEST(FlutterView, CursorUpdateDoesNotOverridePlatformView) {
   TestFlutterView* view = [[TestFlutterView alloc] initWithMTLDevice:device
                                                         commandQueue:queue
                                                             delegate:delegate
-                                                      viewIdentifier:kImplicitViewId];
+                                                      viewIdentifier:kImplicitViewId
+                                                     enableWideGamut:NO];
   NSWindow* window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 800, 600)
                                                  styleMask:NSBorderlessWindowMask
                                                    backing:NSBackingStoreBuffered

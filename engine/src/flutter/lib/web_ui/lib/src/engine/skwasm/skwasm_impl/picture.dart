@@ -6,27 +6,13 @@ import 'package:ui/src/engine.dart';
 import 'package:ui/src/engine/skwasm/skwasm_impl.dart';
 import 'package:ui/ui.dart' as ui;
 
-class SkwasmPicture extends SkwasmObjectWrapper<RawPicture> implements ScenePicture {
-  SkwasmPicture.fromHandle(PictureHandle handle) : super(handle, _registry);
+/// The Skwasm [BackendPicture], wrapping a native picture handle.
+class SkwasmPicture implements BackendPicture {
+  /// Wraps [handle], which this picture owns.
+  SkwasmPicture(this.handle);
 
-  static final SkwasmFinalizationRegistry<RawPicture> _registry =
-      SkwasmFinalizationRegistry<RawPicture>((PictureHandle handle) => pictureDispose(handle));
-
-  @override
-  Future<ui.Image> toImage(int width, int height) async => toImageSync(width, height);
-
-  @override
-  int get approximateBytesUsed => pictureApproximateBytesUsed(handle);
-
-  @override
-  void dispose() {
-    super.dispose();
-    ui.Picture.onDispose?.call(this);
-  }
-
-  @override
-  ui.Image toImageSync(int width, int height) =>
-      SkwasmImage(imageCreateFromPicture(handle, width, height));
+  /// The underlying native picture.
+  final PictureHandle handle;
 
   @override
   ui.Rect get cullRect {
@@ -36,27 +22,46 @@ class SkwasmPicture extends SkwasmObjectWrapper<RawPicture> implements ScenePict
       return s.convertRectFromNative(rect);
     });
   }
-}
-
-class SkwasmPictureRecorder extends SkwasmObjectWrapper<RawPictureRecorder>
-    implements ScenePictureRecorder {
-  SkwasmPictureRecorder() : super(pictureRecorderCreate(), _registry);
-
-  static final SkwasmFinalizationRegistry<RawPictureRecorder> _registry =
-      SkwasmFinalizationRegistry<RawPictureRecorder>(
-        (PictureRecorderHandle handle) => pictureRecorderDispose(handle),
-      );
 
   @override
-  SkwasmPicture endRecording() {
-    isRecording = false;
+  int get approximateBytesUsed => pictureApproximateBytesUsed(handle);
 
-    final SkwasmPicture picture = SkwasmPicture.fromHandle(pictureRecorderEndRecording(handle));
-    ui.Picture.onCreate?.call(picture);
-    dispose();
-    return picture;
+  @override
+  bool get toImageSyncIsDeferred => true;
+
+  @override
+  BackendImage toImageSync(int width, int height, ui.TargetPixelFormat targetFormat) {
+    return SkwasmImage(imageCreateFromPicture(handle, width, height));
   }
 
   @override
-  bool isRecording = true;
+  void dispose() => pictureDispose(handle);
+}
+
+/// The Skwasm [BackendPictureRecorder], wrapping a native picture recorder
+/// handle.
+class SkwasmPictureRecorder implements BackendPictureRecorder {
+  final PictureRecorderHandle _handle = pictureRecorderCreate();
+  bool _disposed = false;
+
+  @override
+  BackendCanvas beginRecording(ui.Rect cullRect) {
+    return SkwasmCanvas(
+      withStackScope(
+        (StackScope s) => pictureRecorderBeginRecording(_handle, s.convertRectToNative(cullRect)),
+      ),
+    );
+  }
+
+  @override
+  BackendPicture endRecording() => SkwasmPicture(pictureRecorderEndRecording(_handle));
+
+  @override
+  void dispose() {
+    if (_disposed) {
+      return;
+    }
+    _disposed = true;
+    pictureRecorderDispose(_handle);
+  }
 }

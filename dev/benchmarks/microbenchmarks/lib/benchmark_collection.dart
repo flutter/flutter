@@ -15,6 +15,7 @@ import 'foundation/all_elements_bench.dart' as all_elements_bench;
 import 'foundation/change_notifier_bench.dart' as change_notifier_bench;
 import 'foundation/clamp.dart' as clamp;
 import 'foundation/decode_and_parse_asset_manifest.dart' as decode_and_parse_asset_manifest;
+import 'foundation/inherited_model_bench.dart' as inherited_model_bench;
 import 'foundation/observer_list_bench.dart' as observer_list_bench;
 import 'foundation/platform_asset_bundle.dart' as platform_asset_bundle;
 import 'foundation/standard_message_codec_bench.dart' as standard_message_codec_bench;
@@ -33,6 +34,8 @@ import 'stocks/build_bench.dart' as build_bench;
 import 'stocks/build_bench_profiled.dart' as build_bench_profiled;
 import 'stocks/layout_bench.dart' as layout_bench;
 import 'ui/image_bench.dart' as image_bench;
+import 'ui/paragraph_build_bench.dart' as paragraph_build_bench;
+import 'ui/paragraph_get_line_boundary_bench.dart' as paragraph_get_line_boundary_bench;
 
 typedef Benchmark = (String name, Future<void> Function() value);
 
@@ -42,10 +45,11 @@ Future<void> main() async {
   // BenchmarkingBinding is used by animation_bench, providing a simple
   // stopwatch interface over rendering. Lifting it here makes all
   // benchmarks run together.
-  final BenchmarkingBinding binding = BenchmarkingBinding();
-  final List<Benchmark> benchmarks = <Benchmark>[
+  final binding = BenchmarkingBinding();
+  final benchmarks = <Benchmark>[
     ('foundation/change_notifier_bench.dart', change_notifier_bench.execute),
     ('foundation/clamp.dart', clamp.execute),
+    ('foundation/inherited_model_bench.dart', inherited_model_bench.execute),
     ('foundation/platform_asset_bundle.dart', platform_asset_bundle.execute),
     ('foundation/standard_message_codec_bench.dart', standard_message_codec_bench.execute),
     ('foundation/standard_method_codec_bench.dart', standard_method_codec_bench.execute),
@@ -64,6 +68,8 @@ Future<void> main() async {
     ('stocks/build_bench_profiled.dart', build_bench_profiled.execute),
     ('stocks/layout_bench.dart', layout_bench.execute),
     ('ui/image_bench.dart', image_bench.execute),
+    ('ui/paragraph_build_bench.dart', paragraph_build_bench.execute),
+    ('ui/paragraph_get_line_boundary_bench.dart', paragraph_get_line_boundary_bench.execute),
     ('layout/text_intrinsic_bench.dart', text_intrinsic_bench.execute),
     (
       'foundation/all_elements_bench.dart',
@@ -78,7 +84,7 @@ Future<void> main() async {
 
   // Parses the optional compile-time dart variables; we can't have
   // arguments passed in to main.
-  final ArgParser parser = ArgParser();
+  final parser = ArgParser();
   final List<String> allowed = benchmarks.map((Benchmark e) => e.$1).toList();
   parser.addMultiOption(
     'tests',
@@ -88,13 +94,13 @@ Future<void> main() async {
     help: 'selected tests to run',
   );
   parser.addOption('seed', defaultsTo: '12345', help: 'selects seed to sort tests by');
-  final List<String> mainArgs = <String>[];
-  const String testArgs = String.fromEnvironment('tests');
+  final mainArgs = <String>[];
+  const testArgs = String.fromEnvironment('tests');
   if (testArgs.isNotEmpty) {
     mainArgs.addAll(<String>['--tests', testArgs]);
     print('╡ ••• environment test override: $testArgs ••• ╞');
   }
-  const String seedArgs = String.fromEnvironment('seed');
+  const seedArgs = String.fromEnvironment('seed');
   if (seedArgs.isNotEmpty) {
     mainArgs.addAll(<String>['--seed', seedArgs]);
     print('╡ ••• environment seed override: $seedArgs ••• ╞');
@@ -111,7 +117,7 @@ Future<void> main() async {
   tests.shuffle(Random(int.parse(results.option('seed')!)));
 
   print('╡ ••• Running microbenchmarks ••• ╞');
-  for (final Benchmark mark in tests) {
+  for (final mark in tests) {
     // Reset the frame policy to default - each test can set it on their own.
     binding.framePolicy = LiveTestWidgetsFlutterBindingFramePolicy.fadePointers;
     print('╡ ••• Running ${mark.$1} ••• ╞');
@@ -119,5 +125,12 @@ Future<void> main() async {
   }
 
   print('\n\n╡ ••• Done ••• ╞\n\n');
+
+  // Ensure stdout buffers are flushed so the collecting process gets Done
+  await stdout.flush();
+
+  // Now we're just being paranoid here and letting the process churn through
+  // log lines before handling the exit code.
+  await Future<void>.delayed(const Duration(seconds: 5));
   exit(0);
 }

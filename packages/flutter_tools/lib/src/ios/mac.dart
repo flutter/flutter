@@ -9,30 +9,43 @@ import 'package:process/process.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 
 import '../artifacts.dart';
+import '../base/bot_detector.dart';
+import '../base/config.dart';
+import '../base/error_handling_io.dart';
 import '../base/file_system.dart';
+import '../base/fingerprint.dart';
 import '../base/io.dart';
 import '../base/logger.dart';
+import '../base/os.dart';
+import '../base/platform.dart';
 import '../base/process.dart';
 import '../base/project_migrator.dart';
+import '../base/template.dart';
 import '../base/utils.dart';
+import '../base/version.dart';
 import '../build_info.dart';
 import '../cache.dart';
+import '../context/tool_context.dart';
+import '../convert.dart';
 import '../darwin/darwin.dart';
 import '../device.dart';
+import '../features.dart';
 import '../flutter_manifest.dart';
-import '../flutter_plugins.dart';
-import '../globals.dart' as globals;
 import '../macos/cocoapod_utils.dart';
+import '../macos/cocoapods.dart';
+import '../macos/darwin_dependency_management.dart';
 import '../macos/swift_package_manager.dart';
 import '../macos/xcode.dart';
 import '../migrations/lldb_init_migration.dart';
 import '../migrations/swift_package_manager_gitignore_migration.dart';
 import '../migrations/swift_package_manager_integration_migration.dart';
+import '../migrations/uiscene_migration.dart';
 import '../migrations/xcode_project_object_version_migration.dart';
 import '../migrations/xcode_script_build_phase_migration.dart';
 import '../migrations/xcode_thin_binary_build_phase_input_paths_migration.dart';
 import '../plugins.dart';
 import '../project.dart';
+import '../reporting/crash_reporting.dart';
 import 'application_package.dart';
 import 'code_signing.dart';
 import 'migrations/host_app_info_plist_migration.dart';
@@ -44,6 +57,7 @@ import 'migrations/remove_bitcode_migration.dart';
 import 'migrations/remove_framework_link_and_embedding_migration.dart';
 import 'migrations/uiapplicationmain_deprecation_migration.dart';
 import 'migrations/xcode_build_system_migration.dart';
+import 'plist_parser.dart';
 import 'xcode_build_settings.dart';
 import 'xcodeproj.dart';
 import 'xcresult.dart';
@@ -69,15 +83,12 @@ For more information, please visit:
 
 class IMobileDevice {
   IMobileDevice({
-    required Artifacts artifacts,
+    required this._artifacts,
     required Cache cache,
     required ProcessManager processManager,
     required Logger logger,
-  }) : _idevicesyslogPath = artifacts.getHostArtifact(HostArtifact.idevicesyslog).path,
-       _idevicescreenshotPath = artifacts.getHostArtifact(HostArtifact.idevicescreenshot).path,
-       _dyLdLibEntry = cache.dyLdLibEntry,
-       _processUtils = ProcessUtils(logger: logger, processManager: processManager),
-       _processManager = processManager;
+  }) : _dyLdLibEntry = cache.dyLdLibEntry,
+       _processUtils = ProcessUtils(logger: logger, processManager: processManager);
 
   /// Create an [IMobileDevice] for testing.
   factory IMobileDevice.test({required ProcessManager processManager}) {
@@ -90,13 +101,11 @@ class IMobileDevice {
     );
   }
 
-  final String _idevicesyslogPath;
-  final String _idevicescreenshotPath;
+  final Artifacts _artifacts;
   final MapEntry<String, String> _dyLdLibEntry;
-  final ProcessManager _processManager;
   final ProcessUtils _processUtils;
 
-  late final bool isInstalled = _processManager.canRun(_idevicescreenshotPath);
+  String get _idevicesyslogPath => _artifacts.getHostArtifact(HostArtifact.idevicesyslog).path;
 
   /// Starts `idevicesyslog` and returns the running process.
   Future<Process> startLogger(String deviceID, bool isWirelesslyConnected) {
@@ -107,94 +116,126 @@ class IMobileDevice {
       if (isWirelesslyConnected) '--network',
     ], environment: Map<String, String>.fromEntries(<MapEntry<String, String>>[_dyLdLibEntry]));
   }
-
-  /// Captures a screenshot to the specified outputFile.
-  Future<void> takeScreenshot(
-    File outputFile,
-    String deviceID,
-    DeviceConnectionInterface interfaceType,
-  ) {
-    return _processUtils.run(
-      <String>[
-        _idevicescreenshotPath,
-        outputFile.path,
-        '--udid',
-        deviceID,
-        if (interfaceType == DeviceConnectionInterface.wireless) '--network',
-      ],
-      throwOnError: true,
-      environment: Map<String, String>.fromEntries(<MapEntry<String, String>>[_dyLdLibEntry]),
-    );
-  }
 }
 
 Future<XcodeBuildResult> buildXcodeProject({
+  required Analytics analytics,
   required BuildableIOSApp app,
   required BuildInfo buildInfo,
+  required CocoaPods cocoaPods,
+  required FeatureFlags featureFlags,
+  required PlistParser plistParser,
+  required TemplateRenderer templateRenderer,
+  required ToolContext toolContext,
+  required Xcode xcode,
+  required XcodeProjectInterpreter xcodeProjectInterpreter,
   String? targetOverride,
   EnvironmentType environmentType = EnvironmentType.physical,
-  DarwinArch? activeArch,
+  CpuArch? activeArch,
   bool codesign = true,
   String? deviceID,
   bool configOnly = false,
   XcodeBuildAction buildAction = XcodeBuildAction.build,
   bool disablePortPublication = false,
+  bool verboseLogging = false,
 }) async {
-  if (!upgradePbxProjWithFlutterAssets(app.project, globals.logger)) {
+  final ToolContext(
+    :Artifacts artifacts,
+    :BotDetector botDetector,
+    :Config config,
+    :FileSystem fs,
+    :Logger logger,
+    :OperatingSystemUtils os,
+    :Platform platform,
+    :ProcessUtils processUtils,
+  ) = toolContext;
+  final bool isVerbose = verboseLogging || logger.isVerbose;
+
+  if (!upgradePbxProjWithFlutterAssets(app.project, logger)) {
     return XcodeBuildResult(success: false);
   }
 
-  final FlutterProject project = FlutterProject.current();
-
+  final FlutterProject project = app.project.parent;
+  const FlutterDarwinPlatform darwinPlatform = FlutterDarwinPlatform.ios;
   final migrators = <ProjectMigrator>[
-    RemoveFrameworkLinkAndEmbeddingMigration(app.project, globals.logger, globals.analytics),
-    XcodeBuildSystemMigration(app.project, globals.logger),
-    ProjectBaseConfigurationMigration(app.project, globals.logger),
-    ProjectBuildLocationMigration(app.project, globals.logger),
-    IOSDeploymentTargetMigration(app.project, globals.logger),
-    XcodeProjectObjectVersionMigration(app.project, globals.logger),
-    HostAppInfoPlistMigration(app.project, globals.logger),
-    XcodeScriptBuildPhaseMigration(app.project, globals.logger),
-    RemoveBitcodeMigration(app.project, globals.logger),
-    XcodeThinBinaryBuildPhaseInputPathsMigration(app.project, globals.logger),
-    UIApplicationMainDeprecationMigration(app.project, globals.logger),
+    RemoveFrameworkLinkAndEmbeddingMigration(app.project, logger, analytics),
+    XcodeBuildSystemMigration(app.project, logger),
+    ProjectBaseConfigurationMigration(app.project, logger),
+    ProjectBuildLocationMigration(app.project, logger),
+    IOSDeploymentTargetMigration(app.project, logger),
+    XcodeProjectObjectVersionMigration(app.project, logger),
+    HostAppInfoPlistMigration(app.project, logger),
+    XcodeScriptBuildPhaseMigration(app.project, logger),
+    RemoveBitcodeMigration(app.project, logger),
+    XcodeThinBinaryBuildPhaseInputPathsMigration(app.project, logger),
+    UIApplicationMainDeprecationMigration(app.project, logger),
     SwiftPackageManagerIntegrationMigration(
       app.project,
-      FlutterDarwinPlatform.ios,
+      darwinPlatform,
       buildInfo,
-      xcodeProjectInterpreter: globals.xcodeProjectInterpreter!,
-      logger: globals.logger,
-      fileSystem: globals.fs,
-      plistParser: globals.plistParser,
+      analytics: analytics,
+      crashReportSenderFactory: botDetector.isRunningOnBot
+          ? null
+          : () => CrashReportSender(
+              platform: platform,
+              logger: logger,
+              operatingSystemUtils: os,
+              analytics: analytics,
+            ),
+      plistParser: plistParser,
+      toolContext: toolContext,
+      xcodeProjectInterpreter: xcodeProjectInterpreter,
     ),
-    SwiftPackageManagerGitignoreMigration(project, globals.logger),
-    MetalAPIValidationMigrator.ios(app.project, globals.logger),
+    SwiftPackageManagerGitignoreMigration(project, logger),
+    MetalAPIValidationMigrator.ios(app.project, logger),
     LLDBInitMigration(
       app.project,
       buildInfo,
-      globals.logger,
+      logger,
       deviceID: deviceID,
-      fileSystem: globals.fs,
+      fileSystem: fs,
       environmentType: environmentType,
+    ),
+    UISceneMigration(
+      app.project,
+      logger,
+      isMigrationFeatureEnabled: featureFlags.isUISceneMigrationEnabled,
+      plistParser: plistParser,
     ),
   ];
 
   final migration = ProjectMigration(migrators);
   await migration.run();
 
-  if (!_checkXcodeVersion()) {
+  if (!_checkXcodeVersion(
+    logger: logger,
+    platform: platform,
+    xcode: xcode,
+    xcodeProjectInterpreter: xcodeProjectInterpreter,
+  )) {
     return XcodeBuildResult(success: false);
   }
 
-  await removeFinderExtendedAttributes(
-    app.project.parent.directory,
-    globals.processUtils,
-    globals.logger,
+  await DarwinDependencyManagement.validatePluginSupport(
+    platform: darwinPlatform,
+    xcodeProject: project.ios,
+    plugins: await project.ios.getPlugins(),
+    fileSystem: fs,
+    logger: logger,
+    cocoapods: cocoaPods,
+    analytics: analytics,
+    featureFlags: featureFlags,
+  );
+
+  await removeExtendedAttributesForProject(
+    xcodeProject: app.project,
+    toolContext: toolContext,
+    xcodeProjectInterpreter: xcodeProjectInterpreter,
   );
 
   final XcodeProjectInfo? projectInfo = await app.project.projectInfo();
   if (projectInfo == null) {
-    globals.printError('Xcode project not found.');
+    logger.printError('Xcode project not found.');
     return XcodeBuildResult(success: false);
   }
   final String? scheme = projectInfo.schemeFor(buildInfo);
@@ -203,67 +244,85 @@ Future<XcodeBuildResult> buildXcodeProject({
   }
   final String? configuration = projectInfo.buildConfigurationFor(buildInfo, scheme);
   if (configuration == null) {
-    globals.printError('');
-    globals.printError(
+    logger.printError('');
+    logger.printError(
       'The Xcode project defines build configurations: ${projectInfo.buildConfigurations.join(', ')}',
     );
-    globals.printError(
+    logger.printError(
       'Flutter expects a build configuration named ${XcodeProjectInfo.expectedBuildConfigurationFor(buildInfo, scheme)} or similar.',
     );
-    globals.printError('Open Xcode to fix the problem:');
-    globals.printError('  open ios/Runner.xcworkspace');
-    globals.printError('1. Click on "Runner" in the project navigator.');
-    globals.printError('2. Ensure the Runner PROJECT is selected, not the Runner TARGET.');
+    logger.printError('Open Xcode to fix the problem:');
+    logger.printError('  open ios/Runner.xcworkspace');
+    logger.printError('1. Click on "Runner" in the project navigator.');
+    logger.printError('2. Ensure the Runner PROJECT is selected, not the Runner TARGET.');
     if (buildInfo.isDebug) {
-      globals.printError(
-        '3. Click the Editor->Add Configuration->Duplicate "Debug" Configuration.',
-      );
+      logger.printError('3. Click the Editor->Add Configuration->Duplicate "Debug" Configuration.');
     } else {
-      globals.printError(
+      logger.printError(
         '3. Click the Editor->Add Configuration->Duplicate "Release" Configuration.',
       );
     }
-    globals.printError('');
-    globals.printError(
+    logger.printError('');
+    logger.printError(
       '   If this option is disabled, it is likely you have the target selected instead',
     );
-    globals.printError('   of the project; see:');
-    globals.printError(
+    logger.printError('   of the project; see:');
+    logger.printError(
       '   https://stackoverflow.com/questions/19842746/adding-a-build-configuration-in-xcode',
     );
-    globals.printError('');
-    globals.printError('   If you have created a completely custom set of build configurations,');
-    globals.printError('   you can set the FLUTTER_BUILD_MODE=${buildInfo.modeName.toLowerCase()}');
-    globals.printError('   in the .xcconfig file for that configuration and run from Xcode.');
-    globals.printError('');
-    globals.printError(
+    logger.printError('');
+    logger.printError('   If you have created a completely custom set of build configurations,');
+    logger.printError('   you can set the FLUTTER_BUILD_MODE=${buildInfo.modeName.toLowerCase()}');
+    logger.printError('   in the .xcconfig file for that configuration and run from Xcode.');
+    logger.printError('');
+    logger.printError(
       '4. If you are not using completely custom build configurations, name the newly created configuration ${buildInfo.modeName}.',
     );
     return XcodeBuildResult(success: false);
+  } else if (buildInfo.flavor != null &&
+      !configuration.toLowerCase().contains(buildInfo.flavor!.toLowerCase())) {
+    final String expectedConfiguration = XcodeProjectInfo.expectedBuildConfigurationFor(
+      buildInfo,
+      scheme,
+    );
+    logger.printWarning(
+      'Unable to find "$expectedConfiguration" build configuration for flavor "${buildInfo.flavor}".\n'
+      'Using "$configuration" configuration instead.\n'
+      '  To optionally support custom build settings for this flavor, consider adding the "$expectedConfiguration" build configuration to your Xcode project.\n'
+      '  Visit https://docs.flutter.dev/deployment/flavors-ios for instructions.',
+    );
   }
 
   final FlutterManifest manifest = app.project.parent.manifest;
-  final String? buildName = parsedBuildName(manifest: manifest, buildInfo: buildInfo);
+  final String? buildName = parsedBuildName(
+    manifest: manifest,
+    logger: logger,
+    buildInfo: buildInfo,
+  );
   final bool buildNameIsMissing = buildName == null || buildName.isEmpty;
 
   if (buildNameIsMissing) {
-    globals.printStatus('Warning: Missing build name (CFBundleShortVersionString).');
+    logger.printStatus('Warning: Missing build name (CFBundleShortVersionString).');
   }
 
-  final String? buildNumber = parsedBuildNumber(manifest: manifest, buildInfo: buildInfo);
+  final String? buildNumber = parsedBuildNumber(
+    manifest: manifest,
+    logger: logger,
+    buildInfo: buildInfo,
+  );
   final bool buildNumberIsMissing = buildNumber == null || buildNumber.isEmpty;
 
   if (buildNumberIsMissing) {
-    globals.printStatus('Warning: Missing build number (CFBundleVersion).');
+    logger.printStatus('Warning: Missing build number (CFBundleVersion).');
   }
   if (buildNameIsMissing || buildNumberIsMissing) {
-    globals.printError(
+    logger.printError(
       'Action Required: You must set a build name and number in the pubspec.yaml '
       'file version field before submitting to the App Store.',
     );
   }
 
-  Map<String, String>? autoSigningConfigs;
+  final String buildDirectoryPath = getIosBuildDirectory(config: config, fileSystem: fs);
 
   final Map<String, String> buildSettings =
       await app.project.buildSettingsForBuildInfo(
@@ -273,17 +332,56 @@ Future<XcodeBuildResult> buildXcodeProject({
       ) ??
       <String, String>{};
 
+  if (buildSettings.isEmpty) {
+    // xcodebuild should have printed possible error messages already, as when
+    // it fails, it returns an empty build settings Map.
+    logger.printError(
+      'No Xcode build settings have been found. Please check possible errors above.',
+    );
+    return XcodeBuildResult(success: false);
+  }
+
+  final String? targetBuildDirPath = buildSettings['TARGET_BUILD_DIR'];
+  final Directory? targetBuildDir = targetBuildDirPath != null
+      ? fs.directory(targetBuildDirPath)
+      : null;
+  final bool incrementalBuild = targetBuildDir != null && targetBuildDir.existsSync();
+
+  final List<String> xcodebuildCommandArgs = await xcode.fetchDependenciesAndGenerateXcodebuildArgs(
+    app.project,
+    fs.directory(buildDirectoryPath),
+    skipPackageValidation: false,
+  );
+  final buildCommands = <String>[...xcodebuildCommandArgs, '-configuration', configuration];
+
+  // Check the public headers before checking Xcode version so headers fingerprinter is created
+  // regardless of Xcode version.
+  final bool headersChanged = publicHeadersChanged(
+    environmentType: environmentType,
+    mode: buildInfo.mode,
+    configuration: configuration,
+    buildDirectory: buildDirectoryPath,
+    artifacts: artifacts,
+    fileSystem: fs,
+    logger: logger,
+  );
+  final Version? xcodeVersion = xcode.currentVersion;
+  if (headersChanged &&
+      incrementalBuild &&
+      (xcodeVersion != null && xcodeVersion >= Version(26, 0, 0))) {
+    // Xcode 26 changed the way headers are pre-compiled and will throw an error if the headers
+    // have changed since the last time they were compiled. To avoid this error, clean before
+    // building if headers have changed.
+    targetBuildDir.deleteSync(recursive: true);
+    buildCommands.addAll(<String>['clean', 'build']);
+  }
+
+  Map<String, String>? autoSigningConfigs;
   if (codesign && environmentType == EnvironmentType.physical) {
     autoSigningConfigs = await getCodeSigningIdentityDevelopmentTeamBuildSetting(
       buildSettings: buildSettings,
-      platform: globals.platform,
-      processManager: globals.processManager,
-      logger: globals.logger,
-      config: globals.config,
-      terminal: globals.terminal,
-      fileSystem: globals.fs,
-      fileSystemUtils: globals.fsUtils,
-      plistParser: globals.plistParser,
+      plistParser: plistParser,
+      toolContext: toolContext,
     );
   }
 
@@ -291,30 +389,33 @@ Future<XcodeBuildResult> buildXcodeProject({
     project: project,
     targetOverride: targetOverride,
     buildInfo: buildInfo,
+    toolContext: toolContext,
+    printWarnings: true,
   );
   if (app.project.usesSwiftPackageManager) {
     final String? iosDeploymentTarget = buildSettings['IPHONEOS_DEPLOYMENT_TARGET'];
     if (iosDeploymentTarget != null) {
       SwiftPackageManager.updateMinimumDeployment(
-        platform: FlutterDarwinPlatform.ios,
+        platform: darwinPlatform,
         project: project.ios,
         deploymentTarget: iosDeploymentTarget,
       );
     }
   }
-  await processPodsIfNeeded(project.ios, getIosBuildDirectory(), buildInfo.mode);
+  await processPodsIfNeeded(
+    project.ios,
+    buildDirectoryPath,
+    buildInfo.mode,
+    cocoaPods: cocoaPods,
+    featureFlags: featureFlags,
+    templateRenderer: templateRenderer,
+    toolContext: toolContext,
+  );
   if (configOnly) {
     return XcodeBuildResult(success: true);
   }
 
-  final buildCommands = <String>[
-    ...globals.xcode!.xcrunCommand(),
-    'xcodebuild',
-    '-configuration',
-    configuration,
-  ];
-
-  if (globals.logger.isVerbose) {
+  if (isVerbose) {
     // An environment variable to be passed to xcode_backend.sh determining
     // whether to echo back executed commands.
     buildCommands.add('VERBOSE_SCRIPT_LOGGING=YES');
@@ -324,8 +425,8 @@ Future<XcodeBuildResult> buildXcodeProject({
   }
 
   if (autoSigningConfigs != null) {
-    for (final MapEntry<String, String> signingConfig in autoSigningConfigs.entries) {
-      buildCommands.add('${signingConfig.key}=${signingConfig.value}');
+    for (final MapEntry(:String key, :String value) in autoSigningConfigs.entries) {
+      buildCommands.add('$key=$value');
     }
   }
 
@@ -336,16 +437,17 @@ Future<XcodeBuildResult> buildXcodeProject({
 
   final Directory? workspacePath = app.project.xcodeWorkspace;
   if (workspacePath != null) {
-    buildCommands.addAll(<String>[
-      '-workspace',
-      workspacePath.basename,
-      '-scheme',
-      scheme,
-      if (buildAction !=
-          XcodeBuildAction.archive) // dSYM files aren't copied to the archive if BUILD_DIR is set.
-        'BUILD_DIR=${globals.fs.path.absolute(getIosBuildDirectory())}',
-    ]);
+    buildCommands.addAll(<String>['-workspace', workspacePath.basename]);
+  } else {
+    buildCommands.addAll(<String>['-project', app.project.xcodeProject.basename]);
   }
+  buildCommands.addAll(<String>[
+    '-scheme',
+    scheme,
+    if (buildAction !=
+        XcodeBuildAction.archive) // dSYM files aren't copied to the archive if BUILD_DIR is set.
+      'BUILD_DIR=${fs.path.absolute(buildDirectoryPath)}',
+  ]);
 
   // Check if the project contains a watchOS companion app.
   final bool hasWatchCompanion = await app.project.containsWatchCompanion(
@@ -354,24 +456,18 @@ Future<XcodeBuildResult> buildXcodeProject({
     deviceId: deviceID,
   );
   if (hasWatchCompanion) {
-    // The -sdk argument has to be omitted if a watchOS companion app exists.
-    // Otherwise the build will fail as WatchKit dependencies cannot be build using the iOS SDK.
-    globals.printStatus('Watch companion app found.');
+    logger.printStatus('Watch companion app found.');
     if (environmentType == EnvironmentType.simulator && (deviceID == null || deviceID == '')) {
-      globals.printError('No simulator device ID has been set.');
-      globals.printError('A device ID is required to build an app with a watchOS companion app.');
-      globals.printError('Please run "flutter devices" to get a list of available device IDs');
-      globals.printError('and specify one using the -d, --device-id flag.');
+      logger.printError('No simulator device ID has been set.');
+      logger.printError('A device ID is required to build an app with a watchOS companion app.');
+      logger.printError('Please run "flutter devices" to get a list of available device IDs');
+      logger.printError('and specify one using the -d, --device-id flag.');
       return XcodeBuildResult(success: false);
-    }
-  } else {
-    if (environmentType == EnvironmentType.physical) {
-      buildCommands.addAll(<String>['-sdk', XcodeSdk.IPhoneOS.platformName]);
-    } else {
-      buildCommands.addAll(<String>['-sdk', XcodeSdk.IPhoneSimulator.platformName]);
     }
   }
 
+  // -destination already determines the SDK, so -sdk is not passed. An explicit -sdk would also be
+  // applied to host tools of Swift package plugins, building them with the simulator SDK.
   buildCommands.add('-destination');
   if (deviceID != null) {
     buildCommands.add('id=$deviceID');
@@ -387,10 +483,10 @@ Future<XcodeBuildResult> buildXcodeProject({
     if (!hasWatchCompanion) {
       // ONLY_ACTIVE_ARCH specifies whether the product includes only code for
       // the native architecture.
-      final onlyActiveArch = activeArch == getCurrentDarwinArch();
+      final onlyActiveArch = activeArch == os.hostPlatform.cpuArch;
 
       buildCommands.add('ONLY_ACTIVE_ARCH=${onlyActiveArch ? 'YES' : 'NO'}');
-      buildCommands.add('ARCHS=${activeArch.name}');
+      buildCommands.add('ARCHS=${activeArch.darwinArchName}');
     }
   }
 
@@ -408,16 +504,31 @@ Future<XcodeBuildResult> buildXcodeProject({
   RunResult? buildResult;
   XCResult? xcResult;
 
-  final Directory tempDir = globals.fs.systemTempDirectory.createTempSync(
-    'flutter_ios_build_temp_dir',
-  );
+  final Directory tempDir = fs.systemTempDirectory.createTempSync('flutter_ios_build_temp_dir');
   try {
-    if (globals.logger.hasTerminal) {
+    if (logger.hasTerminal) {
       scriptOutputPipeFile = tempDir.childFile('pipe_to_stdout');
-      globals.os.makePipe(scriptOutputPipeFile.path);
+      os.makePipe(scriptOutputPipeFile.path);
 
       Future<void> listenToScriptOutputLine() async {
-        final List<String> lines = await scriptOutputPipeFile!.readAsLines();
+        // The temporary directory may have been deleted mid-build (e.g. by
+        // fatal-signal temp cleanup), so there's nothing left to listen to.
+        if (!scriptOutputPipeFile!.existsSync()) {
+          return;
+        }
+        final List<String> lines;
+        try {
+          // Use openRead() instead of readAsLines() so ErrorHandlingFile does
+          // not convert ENOENT into a ToolExit if the pipe is deleted between
+          // existsSync() and opening the stream.
+          lines = await scriptOutputPipeFile
+              .openRead()
+              .transform(utf8AllowMalformed.decoder)
+              .transform(const LineSplitter())
+              .toList();
+        } on FileSystemException {
+          return;
+        }
         var inWarningBlock = false;
         var inNoteBlock = false;
         for (final line in lines) {
@@ -428,14 +539,14 @@ Future<XcodeBuildResult> buildXcodeProject({
               return;
             }
           } else {
-            if (!globals.logger.isVerbose) {
+            if (!isVerbose) {
               if (line.contains('error:')) {
-                globals.printError(line);
+                logger.printError(line);
               } else if (line.contains('warning:')) {
-                globals.printWarning(line);
+                logger.printWarning(line);
                 inWarningBlock = true;
               } else if (inNoteBlock) {
-                globals.printWarning(line);
+                logger.printWarning(line);
                 inNoteBlock = false;
               } else if (inWarningBlock) {
                 if (line.startsWith(RegExp(r'\s+?note[:]'))) {
@@ -449,7 +560,7 @@ Future<XcodeBuildResult> buildXcodeProject({
 
             initialBuildStatus?.cancel();
             initialBuildStatus = null;
-            buildSubStatus = globals.logger.startProgress(
+            buildSubStatus = logger.startProgress(
               line,
               progressIndicatorPadding: kDefaultStatusPadding - 7,
             );
@@ -482,33 +593,46 @@ Future<XcodeBuildResult> buildXcodeProject({
     // e.g. `flutter build bundle`.
     buildCommands.add('FLUTTER_SUPPRESS_ANALYTICS=true');
     buildCommands.add('COMPILER_INDEX_STORE_ENABLE=NO');
-    buildCommands.addAll(environmentVariablesAsXcodeBuildSettings(globals.platform));
+    buildCommands.addAll(environmentVariablesAsXcodeBuildSettings(platform));
 
     if (buildAction == XcodeBuildAction.archive) {
       buildCommands.addAll(<String>[
         '-archivePath',
-        globals.fs.path.absolute(app.archiveBundlePath),
+        fs.path.absolute(app.archiveBundlePath),
         'archive',
       ]);
     }
 
     final sw = Stopwatch()..start();
-    initialBuildStatus = globals.logger.startProgress('Running Xcode build...');
+    initialBuildStatus = logger.startProgress('Running Xcode build...');
 
-    buildResult = await _runBuildWithRetries(buildCommands, app, resultBundleDirectory);
+    buildResult = await _runBuildWithRetries(
+      buildCommands,
+      app,
+      resultBundleDirectory,
+      logger: logger,
+      processUtils: processUtils,
+    );
 
-    // Notifies listener that no more output is coming.
-    scriptOutputPipeFile?.writeAsStringSync('all done');
+    // Notifies listener that no more output is coming. The temporary directory
+    // may have been deleted mid-build (e.g. by fatal-signal temp cleanup).
+    try {
+      ErrorHandlingFileSystem.noExitOnFailure(
+        () => scriptOutputPipeFile?.writeAsStringSync('all done'),
+      );
+    } on FileSystemException {
+      // Ignore if the temporary directory or pipe was deleted mid-build.
+    }
     buildSubStatus?.stop();
     buildSubStatus = null;
     initialBuildStatus?.cancel();
     initialBuildStatus = null;
-    globals.printStatus(
+    logger.printStatus(
       'Xcode ${xcodeBuildActionToString(buildAction)} done.'.padRight(kDefaultStatusPadding + 1) +
           getElapsedAsSeconds(sw.elapsed).padLeft(5),
     );
     final Duration elapsedDuration = sw.elapsed;
-    globals.analytics.send(
+    analytics.send(
       Event.timing(
         workflow: xcodeBuildActionToString(buildAction),
         variableName: 'xcode-ios',
@@ -520,7 +644,7 @@ Future<XcodeBuildResult> buildXcodeProject({
       // Display additional warning and error message from xcresult bundle.
       final Directory resultBundle = tempDir.childDirectory(_kResultBundlePath);
       if (!resultBundle.existsSync()) {
-        globals.printTrace(
+        logger.printTrace(
           'The xcresult bundle are not generated. Displaying xcresult is disabled.',
         );
       } else {
@@ -531,8 +655,8 @@ Future<XcodeBuildResult> buildXcodeProject({
         );
         final xcResultGenerator = XCResultGenerator(
           resultPath: resultBundle.absolute.path,
-          xcode: globals.xcode!,
-          processUtils: globals.processUtils,
+          xcode: xcode,
+          processUtils: processUtils,
         );
         xcResult = await xcResultGenerator.generate(
           issueDiscarders: <XCResultIssueDiscarder>[warningDiscarder, dartBuildErrorDiscarder],
@@ -540,10 +664,10 @@ Future<XcodeBuildResult> buildXcodeProject({
       }
     }
   } finally {
-    tempDir.deleteSync(recursive: true);
+    ErrorHandlingFileSystem.deleteIfExists(tempDir, recursive: true);
   }
   if (buildResult != null && buildResult.exitCode != 0) {
-    globals.printStatus('Failed to build iOS app');
+    logger.printStatus('Failed to build iOS app');
     return XcodeBuildResult(
       success: false,
       stdout: buildResult.stdout,
@@ -565,28 +689,34 @@ Future<XcodeBuildResult> buildXcodeProject({
       // The value of TARGET_BUILD_DIR is adjusted to accommodate for this effect.
       String? targetBuildDir = buildSettings['TARGET_BUILD_DIR'];
       if (targetBuildDir == null) {
-        globals.printError('Xcode build is missing expected TARGET_BUILD_DIR build setting.');
+        logger.printError('Xcode build is missing expected TARGET_BUILD_DIR build setting.');
         return XcodeBuildResult(success: false);
       }
       if (hasWatchCompanion && environmentType == EnvironmentType.simulator) {
-        globals.printTrace('Replacing iphoneos with iphonesimulator in TARGET_BUILD_DIR.');
+        logger.printTrace('Replacing iphoneos with iphonesimulator in TARGET_BUILD_DIR.');
         targetBuildDir = targetBuildDir.replaceFirst(
           XcodeSdk.IPhoneOS.platformName,
           XcodeSdk.IPhoneSimulator.platformName,
         );
       }
+
+      await ensureTargetBuildDirAttribute(
+        targetBuildDir,
+        logger: logger,
+        processUtils: processUtils,
+      );
       final String? appBundle = buildSettings['WRAPPER_NAME'];
-      final String expectedOutputDirectory = globals.fs.path.join(targetBuildDir, appBundle);
-      if (globals.fs.directory(expectedOutputDirectory).existsSync()) {
+      final String expectedOutputDirectory = fs.path.join(targetBuildDir, appBundle);
+      if (fs.directory(expectedOutputDirectory).existsSync()) {
         // Copy app folder to a place where other tools can find it without knowing
         // the BuildInfo.
         outputDir = targetBuildDir.replaceFirst('/$configuration-', '/');
-        globals.fs.directory(outputDir).createSync(recursive: true);
+        fs.directory(outputDir).createSync(recursive: true);
 
         // rsync instead of copy to maintain timestamps to support incremental
         // app install deltas. Use --delete to remove incompatible artifacts
         // (for example, kernel binary files produced from previous run).
-        await globals.processUtils.run(<String>[
+        await processUtils.run(<String>[
           'rsync',
           '-8', // Avoid mangling filenames with encodings that do not match the current locale.
           '-av',
@@ -594,16 +724,16 @@ Future<XcodeBuildResult> buildXcodeProject({
           expectedOutputDirectory,
           outputDir,
         ], throwOnError: true);
-        outputDir = globals.fs.path.join(outputDir, appBundle);
+        outputDir = fs.path.join(outputDir, appBundle);
       } else {
-        globals.printError(
+        logger.printError(
           'Build succeeded but the expected app at $expectedOutputDirectory not found',
         );
       }
     } else {
-      outputDir = globals.fs.path.absolute(app.archiveBundleOutputPath);
-      if (!globals.fs.isDirectorySync(outputDir)) {
-        globals.printError('Archive succeeded but the expected xcarchive at $outputDir not found');
+      outputDir = fs.path.absolute(app.archiveBundleOutputPath);
+      if (!fs.isDirectorySync(outputDir)) {
+        logger.printError('Archive succeeded but the expected xcarchive at $outputDir not found');
       }
     }
     return XcodeBuildResult(
@@ -620,31 +750,176 @@ Future<XcodeBuildResult> buildXcodeProject({
   }
 }
 
-/// Extended attributes applied by Finder can cause code signing errors. Remove them.
-/// https://developer.apple.com/library/archive/qa/qa1940/_index.html
-Future<void> removeFinderExtendedAttributes(
+/// Ensure the TARGET_BUILD_DIR has the `com.apple.xcode.CreatedByBuildSystem` extended attribute.
+/// When using SwiftPM, this attribute is missing. This is required for `xcodebuild clean`.
+Future<void> ensureTargetBuildDirAttribute(
+  String targetBuildDirPath, {
+  required Logger logger,
+  required ProcessUtils processUtils,
+}) async {
+  final RunResult result = await processUtils.run(<String>[
+    'xattr',
+    '-w',
+    'com.apple.xcode.CreatedByBuildSystem',
+    'true',
+    targetBuildDirPath,
+  ]);
+  if (result.exitCode != 0) {
+    logger.printTrace(
+      'Failed to add xattr com.apple.xcode.CreatedByBuildSystem to $targetBuildDirPath.\n'
+      'Exit code: ${result.exitCode}\n'
+      'Stdout: ${result.stdout}\n'
+      'Stderr: ${result.stderr}',
+    );
+  }
+}
+
+/// Check if the Flutter framework's public headers have changed since the last build with the same
+/// Xcode build [configuration] and SDK ([environmentType]).
+bool publicHeadersChanged({
+  required BuildMode mode,
+  required EnvironmentType environmentType,
+  required String configuration,
+  required String buildDirectory,
+  required Artifacts? artifacts,
+  required FileSystem fileSystem,
+  required Logger logger,
+}) {
+  final String? basePath = artifacts?.getArtifactPath(
+    Artifact.flutterFramework,
+    platform: TargetPlatform.ios,
+    mode: mode,
+    environmentType: environmentType,
+  );
+  if (basePath == null) {
+    return false;
+  }
+  final Directory headersDirectory = fileSystem.directory(
+    fileSystem.path.join(basePath, 'Headers'),
+  );
+  if (!headersDirectory.existsSync()) {
+    return false;
+  }
+  final List<String> files = headersDirectory
+      .listSync()
+      .map<String>((FileSystemEntity header) => header.path)
+      .toList();
+
+  // The headers live in a different directory for each build mode and environment, and the
+  // fingerprint is keyed by path, so a single fingerprint would mistake switching between them
+  // (e.g. simulator and physical device) for a header change. Instead, keep one for each build
+  // configuration and SDK, like the TARGET_BUILD_DIR that the caller deletes on Xcode 26+ when the
+  // headers have changed.
+  final String fingerprintPath = fileSystem.path.join(
+    buildDirectory,
+    'framework_public_headers',
+    '$configuration-${getSDKNameForIOSEnvironmentType(environmentType)}.fingerprint',
+  );
+  final fingerprinter = Fingerprinter(
+    fingerprintPath: fingerprintPath,
+    paths: files,
+    fileSystem: fileSystem,
+    logger: logger,
+  );
+  final bool headersChanged = !fingerprinter.doesFingerprintMatch();
+  if (headersChanged) {
+    fingerprinter.writeFingerprint();
+  }
+  return headersChanged;
+}
+
+/// Remove extended attributes from all files in the Flutter project, except the Swift package
+/// cache in the build directory.
+///
+/// The Swift package cache is skipped because it makes the command very slow and are not expected to
+/// need to have the attributes removed. See https://github.com/flutter/flutter/issues/183662.
+///
+/// Attributes must be removed from the entire project rather than just the iOS directory due to
+/// user reporting images in the root of their project also need to have the attributes removed.
+/// See https://github.com/flutter/flutter/pull/81435.
+Future<void> removeExtendedAttributesForProject({
+  required XcodeBasedProject xcodeProject,
+  required ToolContext toolContext,
+  required XcodeProjectInterpreter xcodeProjectInterpreter,
+}) async {
+  final ToolContext(
+    :Config config,
+    fs: FileSystem fileSystem,
+    :Logger logger,
+    :ProcessUtils processUtils,
+  ) = toolContext;
+  final Directory projectDirectory = xcodeProject.parent.directory;
+  final futures = <Future<void>>[];
+
+  // Remove for all files from the project (except the build directory).
+  final Directory buildDir = fileSystem.directory(getBuildDirectory(config, fileSystem));
+  if (projectDirectory.existsSync()) {
+    for (final FileSystemEntity entity in projectDirectory.listSync()) {
+      if (fileSystem.path.equals(entity.absolute.path, buildDir.absolute.path)) {
+        continue;
+      }
+      futures.add(removeExtendedAttributes(entity, processUtils, logger));
+    }
+  }
+
+  // Remove for all files from the iOS build directory (except the Swift package cache).
+  // We don't remove from other directories in the build directory since they should be unrelated
+  // to the iOS build.
+  final Directory iosBuildDir = fileSystem.directory(
+    getIosBuildDirectory(config: config, fileSystem: fileSystem),
+  );
+  final String swiftPackageCachePath = xcodeProjectInterpreter.swiftPackageCachePath(iosBuildDir);
+  if (iosBuildDir.existsSync()) {
+    for (final FileSystemEntity entity in iosBuildDir.listSync()) {
+      if (fileSystem.path.equals(entity.absolute.path, swiftPackageCachePath)) {
+        continue;
+      }
+      futures.add(removeExtendedAttributes(entity, processUtils, logger));
+    }
+  }
+  await Future.wait(futures);
+}
+
+/// Extended attributes can cause code signing errors. Remove them.
+///
+/// Attributes like `com.apple.FinderInfo` and `com.apple.provenance` are added
+/// by Finder, cloud storage services (OneDrive, iCloud, Dropbox), or when files
+/// are downloaded. These must be removed before code signing.
+///
+/// See: https://developer.apple.com/library/archive/qa/qa1940/_index.html
+/// See: https://github.com/flutter/flutter/issues/180351
+Future<void> removeExtendedAttributes(
   FileSystemEntity projectDirectory,
   ProcessUtils processUtils,
   Logger logger,
 ) async {
-  final bool success = await processUtils.exitsHappy(<String>[
-    'xattr',
-    '-r',
-    '-d',
-    'com.apple.FinderInfo',
-    projectDirectory.path,
-  ]);
-  // Ignore all errors, for example if directory is missing.
-  if (!success) {
-    logger.printTrace('Failed to remove xattr com.apple.FinderInfo from ${projectDirectory.path}');
+  // Remove specific extended attributes that cause code signing failures.
+  // We remove com.apple.FinderInfo and com.apple.provenance, but preserve
+  // com.apple.xcode.CreatedByBuildSystem which Xcode uses to manage build directories.
+  const attributesToRemove = <String>{'com.apple.FinderInfo', 'com.apple.provenance'};
+
+  for (final attribute in attributesToRemove) {
+    final bool success = await processUtils.exitsHappy(<String>[
+      'xattr',
+      '-r',
+      '-d',
+      attribute,
+      projectDirectory.path,
+    ]);
+    // Ignore all errors, for example if directory is missing or attribute doesn't exist.
+    if (!success) {
+      logger.printTrace('Failed to remove $attribute from ${projectDirectory.path}');
+    }
   }
 }
 
 Future<RunResult?> _runBuildWithRetries(
   List<String> buildCommands,
   BuildableIOSApp app,
-  Directory resultBundleDirectory,
-) async {
+  Directory resultBundleDirectory, {
+  required Logger logger,
+  required ProcessUtils processUtils,
+}) async {
   var buildRetryDelaySeconds = 1;
   var remainingTries = 8;
 
@@ -656,7 +931,7 @@ Future<RunResult?> _runBuildWithRetries(
     remainingTries--;
     buildRetryDelaySeconds *= 2;
 
-    buildResult = await globals.processUtils.run(
+    buildResult = await processUtils.run(
       buildCommands,
       workingDirectory: app.project.hostAppRoot.path,
       allowReentrantFlutter: true,
@@ -669,13 +944,13 @@ Future<RunResult?> _runBuildWithRetries(
     }
 
     if (remainingTries > 0) {
-      globals.printStatus(
+      logger.printStatus(
         'Xcode build failed due to concurrent builds, '
         'will retry in $buildRetryDelaySeconds seconds.',
       );
       await Future<void>.delayed(Duration(seconds: buildRetryDelaySeconds));
     } else {
-      globals.printStatus(
+      logger.printStatus(
         'Xcode build failed too many times due to concurrent builds, '
         'giving up.',
       );
@@ -698,7 +973,10 @@ Future<void> diagnoseXcodeBuildFailure(
   required Logger logger,
   required FileSystem fileSystem,
   required FlutterDarwinPlatform platform,
+  required ProcessUtils processUtils,
   required FlutterProject project,
+  required Xcode? xcode,
+  Device? device,
 }) async {
   final XcodeBuildExecution? xcodeBuildExecution = result.xcodeBuildExecution;
   if (xcodeBuildExecution != null &&
@@ -725,8 +1003,12 @@ Future<void> diagnoseXcodeBuildFailure(
     xcodeBuildExecution,
     project: project,
     platform: platform,
+    processUtils: processUtils,
     logger: logger,
     fileSystem: fileSystem,
+    analytics: analytics,
+    xcode: xcode,
+    device: device,
   );
 
   if (!issueDetected && xcodeBuildExecution != null) {
@@ -791,17 +1073,21 @@ class XcodeBuildExecution {
 
 final _xcodeRequirement = 'Xcode $xcodeRequiredVersion or greater is required to develop for iOS.';
 
-bool _checkXcodeVersion() {
-  if (!globals.platform.isMacOS) {
+bool _checkXcodeVersion({
+  required Logger logger,
+  required Platform platform,
+  required Xcode xcode,
+  required XcodeProjectInterpreter xcodeProjectInterpreter,
+}) {
+  if (!platform.isMacOS) {
     return false;
   }
-  final XcodeProjectInterpreter? xcodeProjectInterpreter = globals.xcodeProjectInterpreter;
-  if (xcodeProjectInterpreter?.isInstalled != true) {
-    globals.printError('Cannot find "xcodebuild". $_xcodeRequirement');
+  if (!xcodeProjectInterpreter.isInstalled) {
+    logger.printError('Cannot find "xcodebuild". $_xcodeRequirement');
     return false;
   }
-  if (globals.xcode?.isRequiredVersionSatisfactory != true) {
-    globals.printError('Found "${xcodeProjectInterpreter?.versionText}". $_xcodeRequirement');
+  if (!xcode.isRequiredVersionSatisfactory) {
+    logger.printError('Found "${xcodeProjectInterpreter.versionText}". $_xcodeRequirement');
     return false;
   }
   return true;
@@ -901,15 +1187,42 @@ _XCResultIssueHandlingResult _handleXCResultIssue({
       hasProvisioningProfileIssue: false,
       duplicateModule: duplicateModule,
     );
-  } else if (message.toLowerCase().contains('not found')) {
-    final String? missingModule = _parseMissingModule(message);
-    if (missingModule != null) {
-      return _XCResultIssueHandlingResult(
-        requiresProvisioningProfile: false,
-        hasProvisioningProfileIssue: false,
-        missingModule: missingModule,
-      );
-    }
+  } else if (message.toLowerCase().contains('not found') && _parseMissingModule(message) != null) {
+    return _XCResultIssueHandlingResult(
+      requiresProvisioningProfile: false,
+      hasProvisioningProfileIssue: false,
+      missingModule: _parseMissingModule(message),
+    );
+  } else if (message.toLowerCase().contains('has been modified since') ||
+      (message.toLowerCase().contains('module map file') &&
+          message.toLowerCase().contains('not found'))) {
+    return _XCResultIssueHandlingResult(
+      requiresProvisioningProfile: false,
+      hasProvisioningProfileIssue: false,
+      modifiedPrecompiledSource: true,
+    );
+  } else if (message.contains(
+        'Unable to find a destination matching the provided destination specifier',
+      ) &&
+      message.contains('platform:iOS Simulator, arch:x86_64,') &&
+      !message.contains('platform:iOS Simulator, arch:arm64,') &&
+      !message.contains(
+        'The requested device could not be found because no available devices matched the request.',
+      )) {
+    return _XCResultIssueHandlingResult(
+      requiresProvisioningProfile: false,
+      hasProvisioningProfileIssue: false,
+      unableToFindArmDestination: true,
+    );
+  } else if (message.contains("deployment target 'IPHONEOS_DEPLOYMENT_TARGET' is set to") &&
+      message.contains('but the range of supported deployment target versions is')) {
+    final String? minVersion = _parseMinDeploymentTarget(message);
+    return _XCResultIssueHandlingResult(
+      requiresProvisioningProfile: false,
+      hasProvisioningProfileIssue: false,
+      iOSMinDeploymentTarget: minVersion,
+      hasIOSMinDeploymentTargetIssue: true,
+    );
   }
   return _XCResultIssueHandlingResult(
     requiresProvisioningProfile: false,
@@ -923,13 +1236,23 @@ Future<bool> _handleIssues(
   XcodeBuildExecution? xcodeBuildExecution, {
   required FlutterProject project,
   required FlutterDarwinPlatform platform,
+  required ProcessUtils processUtils,
   required Logger logger,
   required FileSystem fileSystem,
+  required Analytics analytics,
+  required Xcode? xcode,
+  Device? device,
 }) async {
   var requiresProvisioningProfile = false;
   var hasProvisioningProfileIssue = false;
+  // Tracks whether we already surfaced a targeted issue message and can skip
+  // the less-accurate stdout fallback diagnostics.
   var issueDetected = false;
+  var modifiedPrecompiledSource = false;
+  var unableToFindArmDestination = false;
+  var hasIOSMinDeploymentTargetIssue = false;
   String? missingPlatform;
+  String? iOSMinDeploymentTarget;
   final duplicateModules = <String>[];
   final missingModules = <String>[];
 
@@ -954,13 +1277,23 @@ Future<bool> _handleIssues(
       if (handlingResult.missingModule != null) {
         missingModules.add(handlingResult.missingModule!);
       }
+      modifiedPrecompiledSource = handlingResult.modifiedPrecompiledSource;
+      unableToFindArmDestination = handlingResult.unableToFindArmDestination;
+      if (handlingResult.iOSMinDeploymentTarget != null) {
+        iOSMinDeploymentTarget = handlingResult.iOSMinDeploymentTarget;
+      }
+      if (handlingResult.hasIOSMinDeploymentTargetIssue) {
+        hasIOSMinDeploymentTargetIssue = true;
+      }
       issueDetected = true;
     }
   } else if (xcResult != null) {
-    globals.printTrace('XCResult parsing error: ${xcResult.parsingErrorMessage}');
+    logger.printTrace('XCResult parsing error: ${xcResult.parsingErrorMessage}');
   }
 
   final XcodeBasedProject xcodeProject = platform.xcodeProject(project);
+  final String? swiftPackageManagerMinPlatformMismatchMessage =
+      _swiftPackageManagerMinPlatformMismatchMessageFromStdout(result.stdout);
 
   if (requiresProvisioningProfile) {
     logger.printError(noProvisioningProfileInstruction, emphasis: true);
@@ -970,22 +1303,39 @@ Future<bool> _handleIssues(
     logger.printError(noDevelopmentTeamInstruction, emphasis: true);
   } else if (hasProvisioningProfileIssue) {
     logger.printError('');
+    logger.printError('Error: could not code sign the application.');
+    logger.printError('');
+    logger.printError('To resolve this issue, try the following steps:');
+    logger.printError('  1. Open the project in Xcode:');
+    logger.printError('     open ios/Runner.xcworkspace');
+    logger.printError('  2. In Runner > Signing & Capabilities, verify:');
+    logger.printError('     - Team is set to a valid Apple Developer account');
+    logger.printError('     - Bundle Identifier is correct for your app');
     logger.printError(
-      'It appears that there was a problem signing your application prior to installation on the device.',
+      '     - If Automatically manage signing is enabled, Xcode manages the provisioning profile',
+    );
+    logger.printError(
+      '     - If manual signing is used, the provisioning profile matches the Bundle Identifier',
+    );
+    logger.printError(
+      '  3. In Xcode Settings > Accounts, verify the correct Apple Developer account is added',
     );
     logger.printError('');
-    logger.printError(
-      'Verify that the Bundle Identifier in your project is your signing id in Xcode',
-    );
-    logger.printError('  open ios/Runner.xcworkspace');
-    logger.printError('');
-    logger.printError("Also try selecting 'Product > Build' to fix the problem.");
+    logger.printError('  4. Run Product > Build and fix any code signing issues shown by Xcode.');
   } else if (missingPlatform != null) {
     logger.printError(missingPlatformInstructions(missingPlatform), emphasis: true);
+  } else if (swiftPackageManagerMinPlatformMismatchMessage != null) {
+    logger.printError(swiftPackageManagerMinPlatformMismatchMessage, emphasis: true);
+    issueDetected = true;
   } else if (duplicateModules.isNotEmpty) {
     final bool usesCocoapods = xcodeProject.podfile.existsSync();
     final bool usesSwiftPackageManager = xcodeProject.usesSwiftPackageManager;
     if (usesCocoapods && usesSwiftPackageManager) {
+      for (final module in duplicateModules) {
+        analytics.send(
+          Event.appleUsageEvent(workflow: 'duplicate-modules-build-failure', parameter: module),
+        );
+      }
       logger.printError(
         'Your project uses both CocoaPods and Swift Package Manager, which can '
         'cause the above error. It may be caused by there being both a CocoaPod '
@@ -995,10 +1345,7 @@ Future<bool> _handleIssues(
         'looking at your "ios/Podfile.lock" dependency tree and requesting the '
         'author add Swift Package Manager compatibility. See https://stackoverflow.com/a/27955017 '
         'to learn more about understanding Podlock dependency tree. \n\n'
-        'You can also disable Swift Package Manager for the project by adding the '
-        'following in the project\'s pubspec.yaml under the "flutter" section:\n'
-        '  config:'
-        '    enable-swift-package-manager: false\n',
+        '$kDisableSwiftPMInstructions',
       );
     }
   } else if (missingModules.isNotEmpty) {
@@ -1009,7 +1356,7 @@ Future<bool> _handleIssues(
       for (final module in missingModules) {
         if (await _isPluginSwiftPackageOnly(
           platform: platform,
-          project: project,
+          project: xcodeProject,
           pluginName: module,
           fileSystem: fileSystem,
         )) {
@@ -1024,18 +1371,70 @@ Future<bool> _handleIssues(
         );
       }
     }
+  } else if (modifiedPrecompiledSource) {
+    logger.printError(
+      '════════════════════════════════════════════════════════════════════════════════\n'
+      'A precompiled file has been changed since last built. Please run "flutter clean --include-xcode-workspace" to clear '
+      'the cache.\n'
+      '════════════════════════════════════════════════════════════════════════════════',
+    );
+  } else if (unableToFindArmDestination &&
+      xcodeBuildExecution != null &&
+      xcodeBuildExecution.environmentType == EnvironmentType.simulator &&
+      device != null) {
+    final bool simulatorSupportsIntel = await _simulatorSupportsIntel(
+      device,
+      processUtils: processUtils,
+      xcode: xcode,
+    );
+    if (!simulatorSupportsIntel) {
+      logger.printError(
+        '════════════════════════════════════════════════════════════════════════════════\n'
+        'The selected simulator is incompatible with the current build settings.\n'
+        'Please use a simulator that supports x86_64, such as a simulator prior to iOS 26 or '
+        'download the universal variant of the iOS 26 simulator using '
+        '"xcodebuild -downloadPlatform iOS -architectureVariant universal".\n'
+        '════════════════════════════════════════════════════════════════════════════════',
+      );
+    }
+  } else if (hasIOSMinDeploymentTargetIssue) {
+    logger.printError(_iOSDeploymentTargetTooLowMessage(iOSMinDeploymentTarget), emphasis: true);
   }
   return issueDetected;
+}
+
+Future<bool> _simulatorSupportsIntel(
+  Device device, {
+  required ProcessUtils processUtils,
+  required Xcode? xcode,
+}) async {
+  if (xcode == null) {
+    return true;
+  }
+  final Version? xcodeVersion = xcode.currentVersion;
+  if (xcodeVersion != null && xcodeVersion.major < 26) {
+    return true;
+  }
+  final String runtime = await device.sdkNameAndVersion;
+  final RunResult result = await processUtils.run(<String>[
+    ...xcode.xcrunCommand(),
+    'simctl',
+    'list',
+    'runtimes',
+    runtime,
+    '--json',
+  ]);
+  return result.stdout.contains('x86_64');
 }
 
 /// Returns true if a Package.swift is found for the plugin and a podspec is not.
 Future<bool> _isPluginSwiftPackageOnly({
   required FlutterDarwinPlatform platform,
-  required FlutterProject project,
+  required XcodeBasedProject project,
   required String pluginName,
   required FileSystem fileSystem,
 }) async {
-  final List<Plugin> plugins = await findPlugins(project);
+  final List<Plugin> plugins = await project.getPlugins();
   final Plugin? matched = plugins
       .where(
         (Plugin plugin) =>
@@ -1116,6 +1515,56 @@ String? _parseMissingPlatform(String message) {
   return pattern.firstMatch(message)?.group(1);
 }
 
+String? _swiftPackageManagerMinPlatformMismatchMessageFromStdout(String? stdout) {
+  if (stdout == null || stdout.isEmpty) {
+    return null;
+  }
+
+  final pattern = RegExp(
+    r"The package product '([^']+)' requires minimum platform version "
+    r'([0-9\.]+) for the (iOS|macOS) platform, but this target supports '
+    r"([0-9\.]+)(?: \(in target '([^']+)' from project '[^']+'\))?",
+    caseSensitive: false,
+  );
+
+  // We keep only the highest required version because bumping app minimum
+  // version to that value also satisfies lower plugin requirements.
+  // `highestSupportedVersion` is from the same mismatch to report "from X to Y".
+  String? highestRequiredByProduct;
+  Version? highestRequiredVersion;
+  Version? highestSupportedVersion;
+  for (final RegExpMatch match in pattern.allMatches(stdout)) {
+    final String? requiredByProduct = match.group(1);
+    final Version? requiredMinVersion = Version.parse(match.group(2));
+    final Version? targetSupportedVersion = Version.parse(match.group(4));
+    final String? targetName = match.group(5);
+    if (targetName != kFlutterGeneratedPluginSwiftPackageName) {
+      continue;
+    }
+    if (requiredByProduct == null || requiredMinVersion == null || targetSupportedVersion == null) {
+      continue;
+    }
+    if (highestRequiredVersion == null || requiredMinVersion > highestRequiredVersion) {
+      highestRequiredByProduct = requiredByProduct;
+      highestRequiredVersion = requiredMinVersion;
+      highestSupportedVersion = targetSupportedVersion;
+    }
+  }
+
+  if (highestRequiredByProduct == null ||
+      highestRequiredVersion == null ||
+      highestSupportedVersion == null) {
+    return null;
+  }
+
+  return '''
+To fix this error, increase your app's minimum platform version from $highestSupportedVersion to at least $highestRequiredVersion or remove the $highestRequiredByProduct dependency.
+
+To increase your app's minimum platform version, follow these instructions:
+  https://docs.flutter.dev/packages-and-plugins/swift-package-manager/for-app-developers#how-to-use-a-swift-package-manager-flutter-plugin-that-requires-a-higher-os-version
+''';
+}
+
 String? _parseModuleRedefinition(String message) {
   // Example: "Redefinition of module 'plugin_1_name'"
   final pattern = RegExp(r"Redefinition of module '(.*?)'");
@@ -1153,6 +1602,26 @@ String? _parseMissingModule(String message) {
   return null;
 }
 
+String? _parseMinDeploymentTarget(String message) {
+  final pattern = RegExp(r'range of supported deployment target versions is ([0-9.]+) to');
+  return pattern.firstMatch(message)?.group(1);
+}
+
+String _iOSDeploymentTargetTooLowMessage(String? minVersion) {
+  final String versionText = minVersion ?? 'the minimum supported version';
+  return '''
+════════════════════════════════════════════════════════════════════════════════
+The iOS deployment target is too low. Xcode requires at least $versionText.
+
+To upgrade your iOS deployment target, follow these steps:
+  1. Open the project in Xcode:
+     open ios/Runner.xcworkspace
+  2. Select the "Runner" project in the project navigator.
+  3. Select the "Runner" TARGET, and in the "General" tab:
+     Update "Minimum Deployments" to at least $versionText.
+════════════════════════════════════════════════════════════════════════════════''';
+}
+
 // The result of [_handleXCResultIssue].
 class _XCResultIssueHandlingResult {
   _XCResultIssueHandlingResult({
@@ -1161,6 +1630,10 @@ class _XCResultIssueHandlingResult {
     this.missingPlatform,
     this.duplicateModule,
     this.missingModule,
+    this.modifiedPrecompiledSource = false,
+    this.unableToFindArmDestination = false,
+    this.iOSMinDeploymentTarget,
+    this.hasIOSMinDeploymentTargetIssue = false,
   });
 
   /// An issue indicates that user didn't provide the provisioning profile.
@@ -1178,6 +1651,16 @@ class _XCResultIssueHandlingResult {
   /// An issue indicates a module was imported but not found, potentially due
   /// to it being Swift Package Manager compatible only.
   final String? missingModule;
+
+  /// An issue indicates that a source file, such as a header in the Flutter framework, has
+  /// changed since last built. This requires "flutter clean --include-xcode-workspace" to resolve.
+  final bool modifiedPrecompiledSource;
+
+  final bool unableToFindArmDestination;
+
+  final String? iOSMinDeploymentTarget;
+
+  final bool hasIOSMinDeploymentTargetIssue;
 }
 
 const _kResultBundlePath = 'temporary_xcresult_bundle';

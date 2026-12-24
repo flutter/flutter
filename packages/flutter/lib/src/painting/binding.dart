@@ -9,6 +9,7 @@
 library;
 
 import 'dart:ui' as ui;
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart' show ServicesBinding;
 
@@ -84,7 +85,7 @@ mixin PaintingBinding on BindingBase, ServicesBinding {
   @protected
   ImageCache createImageCache() => ImageCache();
 
-  /// Calls through to [dart:ui.instantiateImageCodecFromBuffer] from [ImageCache].
+  /// Calls through to [ui.instantiateImageCodecFromBuffer] from [ImageCache].
   ///
   /// The [buffer] parameter should be an [ui.ImmutableBuffer] instance which can
   /// be acquired from [ui.ImmutableBuffer.fromUint8List] or [ui.ImmutableBuffer.fromAsset].
@@ -125,7 +126,7 @@ mixin PaintingBinding on BindingBase, ServicesBinding {
     );
   }
 
-  /// Calls through to [dart:ui.instantiateImageCodecWithSize] from [ImageCache].
+  /// Calls through to [ui.instantiateImageCodecWithSize] from [ImageCache].
   ///
   /// The [buffer] parameter should be an [ui.ImmutableBuffer] instance which can
   /// be acquired from [ui.ImmutableBuffer.fromUint8List] or
@@ -175,8 +176,8 @@ mixin PaintingBinding on BindingBase, ServicesBinding {
   @override
   Future<void> handleSystemMessage(Object systemMessage) async {
     await super.handleSystemMessage(systemMessage);
-    final Map<String, dynamic> message = systemMessage as Map<String, dynamic>;
-    final String type = message['type'] as String;
+    final message = systemMessage as Map<String, dynamic>;
+    final type = message['type'] as String;
     switch (type) {
       case 'fontsChange':
         _systemFonts.notifyListeners();

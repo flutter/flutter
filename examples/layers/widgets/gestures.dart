@@ -2,7 +2,7 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 class _GesturePainter extends CustomPainter {
   const _GesturePainter({
@@ -34,7 +34,7 @@ class _GesturePainter extends CustomPainter {
           ? <Color>[swatch.shade50, swatch.shade900]
           : <Color>[swatch.shade900, swatch.shade50],
     );
-    final Paint paint = Paint()
+    final paint = Paint()
       ..shader = gradient.createShader(Rect.fromCircle(center: center, radius: radius));
     canvas.drawCircle(center, radius, paint);
   }

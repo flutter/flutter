@@ -514,7 +514,7 @@ class ItemGalleryBox extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final List<String> tabNames = <String>['A', 'B', 'C', 'D'];
+    final tabNames = <String>['A', 'B', 'C', 'D'];
 
     return SizedBox(
       height: 200.0,
@@ -538,9 +538,8 @@ class ItemGalleryBox extends StatelessWidget {
                                 child: Center(
                                   child: Text(
                                     tabName,
-                                    style: Theme.of(
-                                      context,
-                                    ).textTheme.headlineSmall!.copyWith(color: Colors.white),
+                                    style: Theme.of(context).textTheme.headlineSmall!
+                                        .copyWith(color: Colors.white),
                                   ),
                                 ),
                               ),

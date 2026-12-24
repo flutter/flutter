@@ -33,7 +33,7 @@ abstract class BackdropFilterEngineLayer implements EngineLayer {}
 abstract class ShaderMaskEngineLayer implements EngineLayer {}
 
 abstract class SceneBuilder {
-  factory SceneBuilder() => engine.renderer.createSceneBuilder();
+  factory SceneBuilder() => engine.LayerSceneBuilder();
 
   OffsetEngineLayer pushOffset(double dx, double dy, {OffsetEngineLayer? oldLayer});
   TransformEngineLayer pushTransform(Float64List matrix4, {TransformEngineLayer? oldLayer});

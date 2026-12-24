@@ -13,7 +13,7 @@ namespace txt {
 class TextShadow {
  public:
   SkColor color = SK_ColorBLACK;
-  SkPoint offset;
+  SkPoint offset{};
   double blur_sigma = 0.0;
 
   TextShadow();
@@ -21,8 +21,6 @@ class TextShadow {
   TextShadow(SkColor color, SkPoint offset, double blur_sigma);
 
   bool operator==(const TextShadow& other) const;
-
-  bool operator!=(const TextShadow& other) const;
 
   bool hasShadow() const;
 };

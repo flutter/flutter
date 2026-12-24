@@ -24,6 +24,7 @@
 #include "impeller/display_list/dl_dispatcher.h"
 #include "impeller/display_list/dl_image_impeller.h"
 #include "impeller/display_list/dl_playground.h"
+#include "impeller/display_list/dl_text_impeller.h"
 #include "impeller/entity/contents/clip_contents.h"
 #include "impeller/entity/contents/solid_color_contents.h"
 #include "impeller/entity/contents/solid_rrect_blur_contents.h"
@@ -31,6 +32,9 @@
 #include "impeller/geometry/point.h"
 #include "impeller/geometry/scalar.h"
 #include "impeller/playground/widgets.h"
+#include "impeller/typographer/backends/skia/text_frame_skia.h"
+#include "impeller/typographer/backends/skia/typographer_context_skia.h"
+#include "impeller/typographer/glyph_atlas.h"
 #include "third_party/imgui/imgui.h"
 
 namespace impeller {
@@ -53,7 +57,7 @@ TEST_P(DisplayListTest, CanDrawRect) {
 
 TEST_P(DisplayListTest, CanDrawTextBlob) {
   flutter::DisplayListBuilder builder;
-  builder.DrawText(flutter::DlTextSkia::Make(
+  builder.DrawText(flutter::DlTextImpeller::MakeFromBlob(
                        SkTextBlob::MakeFromString("Hello", CreateTestFont())),
                    100, 100, flutter::DlPaint(flutter::DlColor::kBlue()));
   ASSERT_TRUE(OpenPlaygroundHere(builder.Build()));
@@ -66,21 +70,22 @@ TEST_P(DisplayListTest, CanDrawTextBlobWithGradient) {
                                           flutter::DlColor::kRed()};
   const float stops[2] = {0.0, 1.0};
 
-  auto linear = flutter::DlColorSource::MakeLinear({0.0, 0.0}, {300.0, 300.0},
-                                                   2, colors.data(), stops,
-                                                   flutter::DlTileMode::kClamp);
+  auto linear = flutter::DlColorSource::MakeLinear(
+      {0.0, 0.0}, {300.0, 300.0}, 2, colors.data(), stops,
+      flutter::DlTileMode::kMirror);
   flutter::DlPaint paint;
   paint.setColorSource(linear);
 
-  builder.DrawText(flutter::DlTextSkia::Make(SkTextBlob::MakeFromString(
-                       "Hello World", CreateTestFont())),
-                   100, 100, paint);
+  builder.DrawText(
+      flutter::DlTextImpeller::MakeFromBlob(
+          SkTextBlob::MakeFromString("Hello World", CreateTestFont())),
+      100, 100, paint);
   ASSERT_TRUE(OpenPlaygroundHere(builder.Build()));
 }
 
 TEST_P(DisplayListTest, CanDrawTextWithSaveLayer) {
   flutter::DisplayListBuilder builder;
-  builder.DrawText(flutter::DlTextSkia::Make(
+  builder.DrawText(flutter::DlTextImpeller::MakeFromBlob(
                        SkTextBlob::MakeFromString("Hello", CreateTestFont())),
                    100, 100, flutter::DlPaint(flutter::DlColor::kRed()));
 
@@ -88,9 +93,10 @@ TEST_P(DisplayListTest, CanDrawTextWithSaveLayer) {
   float alpha = 0.5;
   save_paint.setAlpha(static_cast<uint8_t>(255 * alpha));
   builder.SaveLayer(std::nullopt, &save_paint);
-  builder.DrawText(flutter::DlTextSkia::Make(SkTextBlob::MakeFromString(
-                       "Hello with half alpha", CreateTestFontOfSize(100))),
-                   100, 300, flutter::DlPaint(flutter::DlColor::kRed()));
+  builder.DrawText(
+      flutter::DlTextImpeller::MakeFromBlob(SkTextBlob::MakeFromString(
+          "Hello with half alpha", CreateTestFontOfSize(100))),
+      100, 300, flutter::DlPaint(flutter::DlColor::kRed()));
   builder.Restore();
   ASSERT_TRUE(OpenPlaygroundHere(builder.Build()));
 }
@@ -163,14 +169,16 @@ TEST_P(DisplayListTest, CanDrawArc) {
     const char* cap_names[] = {"Butt", "Round", "Square"};
     flutter::DlStrokeCap cap;
 
-    ImGui::Begin("Controls", nullptr, ImGuiWindowFlags_AlwaysAutoResize);
-    ImGui::SliderFloat("Start angle", &start_angle, -360, 360);
-    ImGui::SliderFloat("Sweep angle", &sweep_angle, -360, 360);
-    ImGui::SliderFloat("Stroke width", &stroke_width, 0, 300);
-    ImGui::Combo("Cap", &selected_cap, cap_names,
-                 sizeof(cap_names) / sizeof(char*));
-    ImGui::Checkbox("Use center", &use_center);
-    ImGui::End();
+    if (IsPlaygroundEnabled()) {
+      ImGui::Begin("Controls", nullptr, ImGuiWindowFlags_AlwaysAutoResize);
+      ImGui::SliderFloat("Start angle", &start_angle, -360, 360);
+      ImGui::SliderFloat("Sweep angle", &sweep_angle, -360, 360);
+      ImGui::SliderFloat("Stroke width", &stroke_width, 0, 300);
+      ImGui::Combo("Cap", &selected_cap, cap_names,
+                   sizeof(cap_names) / sizeof(char*));
+      ImGui::Checkbox("Use center", &use_center);
+      ImGui::End();
+    }
 
     switch (selected_cap) {
       case 0:
@@ -227,13 +235,15 @@ TEST_P(DisplayListTest, StrokedPathsDrawCorrectly) {
     const char* stroke_types[] = {"Butte", "Round", "Square"};
     const char* join_type[] = {"kMiter", "Round", "kBevel"};
 
-    ImGui::Begin("Controls", nullptr, ImGuiWindowFlags_AlwaysAutoResize);
-    ImGui::Combo("Cap", &selected_stroke_type, stroke_types,
-                 sizeof(stroke_types) / sizeof(char*));
-    ImGui::Combo("Join", &selected_join_type, join_type,
-                 sizeof(join_type) / sizeof(char*));
-    ImGui::SliderFloat("Stroke Width", &stroke_width, 10.0f, 50.0f);
-    ImGui::End();
+    if (IsPlaygroundEnabled()) {
+      ImGui::Begin("Controls", nullptr, ImGuiWindowFlags_AlwaysAutoResize);
+      ImGui::Combo("Cap", &selected_stroke_type, stroke_types,
+                   sizeof(stroke_types) / sizeof(char*));
+      ImGui::Combo("Join", &selected_join_type, join_type,
+                   sizeof(join_type) / sizeof(char*));
+      ImGui::SliderFloat("Stroke Width", &stroke_width, 10.0f, 50.0f);
+      ImGui::End();
+    }
 
     flutter::DlStrokeCap cap;
     flutter::DlStrokeJoin join;
@@ -466,9 +476,10 @@ TEST_P(DisplayListTest, CanDrawWithMaskBlur) {
     auto filter =
         flutter::DlBlurMaskFilter(flutter::DlBlurStyle::kSolid, 10.0f);
     paint.setMaskFilter(&filter);
-    builder.DrawText(flutter::DlTextSkia::Make(SkTextBlob::MakeFromString(
-                         "Testing", CreateTestFont())),
-                     220, 170, paint);
+    builder.DrawText(
+        flutter::DlTextImpeller::MakeFromBlob(
+            SkTextBlob::MakeFromString("Testing", CreateTestFont())),
+        220, 170, paint);
   }
 
   ASSERT_TRUE(OpenPlaygroundHere(builder.Build()));
@@ -480,9 +491,10 @@ TEST_P(DisplayListTest, CanDrawStrokedText) {
 
   paint.setDrawStyle(flutter::DlDrawStyle::kStroke);
   paint.setColor(flutter::DlColor::kRed());
-  builder.DrawText(flutter::DlTextSkia::Make(SkTextBlob::MakeFromString(
-                       "stoked about stroked text", CreateTestFont())),
-                   250, 250, paint);
+  builder.DrawText(
+      flutter::DlTextImpeller::MakeFromBlob(SkTextBlob::MakeFromString(
+          "stoked about stroked text", CreateTestFont())),
+      250, 250, paint);
 
   ASSERT_TRUE(OpenPlaygroundHere(builder.Build()));
 }
@@ -492,7 +504,7 @@ TEST_P(DisplayListTest, StrokedTextNotOffsetFromNormalText) {
   flutter::DisplayListBuilder builder;
   flutter::DlPaint paint;
   auto const& text_blob = SkTextBlob::MakeFromString("00000", CreateTestFont());
-  auto text = flutter::DlTextSkia::Make(text_blob);
+  auto text = flutter::DlTextImpeller::MakeFromBlob(text_blob);
 
   // https://api.flutter.dev/flutter/material/Colors/blue-constant.html.
   auto const& mat_blue = flutter::DlColor(0xFF2196f3);
@@ -584,9 +596,11 @@ TEST_P(DisplayListTest, CanDrawWithImageBlurFilter) {
   auto callback = [&]() {
     static float sigma[] = {10, 10};
 
-    ImGui::Begin("Controls", nullptr, ImGuiWindowFlags_AlwaysAutoResize);
-    ImGui::SliderFloat2("Sigma", sigma, 0, 100);
-    ImGui::End();
+    if (IsPlaygroundEnabled()) {
+      ImGui::Begin("Controls", nullptr, ImGuiWindowFlags_AlwaysAutoResize);
+      ImGui::SliderFloat2("Sigma", sigma, 0, 100);
+      ImGui::End();
+    }
 
     flutter::DisplayListBuilder builder;
     flutter::DlPaint paint;
@@ -663,17 +677,19 @@ TEST_P(DisplayListTest, CanDrawBackdropFilter) {
     static bool draw_circle = true;
     static bool add_clip = true;
 
-    ImGui::Begin("Controls", nullptr, ImGuiWindowFlags_AlwaysAutoResize);
-    ImGui::SliderFloat2("Sigma", sigma, 0, 100);
-    ImGui::SliderFloat("Scale", &ctm_scale, 0, 10);
-    ImGui::NewLine();
-    ImGui::TextWrapped(
-        "If everything is working correctly, none of the options below should "
-        "impact the filter's appearance.");
-    ImGui::Checkbox("Use SaveLayer bounds", &use_bounds);
-    ImGui::Checkbox("Draw child element", &draw_circle);
-    ImGui::Checkbox("Add pre-clip", &add_clip);
-    ImGui::End();
+    if (IsPlaygroundEnabled()) {
+      ImGui::Begin("Controls", nullptr, ImGuiWindowFlags_AlwaysAutoResize);
+      ImGui::SliderFloat2("Sigma", sigma, 0, 100);
+      ImGui::SliderFloat("Scale", &ctm_scale, 0, 10);
+      ImGui::NewLine();
+      ImGui::TextWrapped(
+          "If everything is working correctly, none of the options below "
+          "should impact the filter's appearance.");
+      ImGui::Checkbox("Use SaveLayer bounds", &use_bounds);
+      ImGui::Checkbox("Draw child element", &draw_circle);
+      ImGui::Checkbox("Add pre-clip", &add_clip);
+      ImGui::End();
+    }
 
     flutter::DisplayListBuilder builder;
 
@@ -714,6 +730,83 @@ TEST_P(DisplayListTest, CanDrawBackdropFilter) {
       paint.setColor(flutter::DlColor::kRed().withAlpha(100));
       builder.DrawCircle(DlPoint(circle_center.x, circle_center.y), 100, paint);
     }
+
+    return builder.Build();
+  };
+
+  ASSERT_TRUE(OpenPlaygroundHere(callback));
+}
+
+TEST_P(DisplayListTest, CanDrawBoundedBlur) {
+  auto texture = CreateTextureForFixture("kalimba.jpg");
+  const char* tile_mode_names[] = {"Clamp", "Repeat", "Mirror", "Decal"};
+  const flutter::DlTileMode tile_modes[] = {
+      flutter::DlTileMode::kClamp, flutter::DlTileMode::kRepeat,
+      flutter::DlTileMode::kMirror, flutter::DlTileMode::kDecal};
+
+  auto callback = [&]() {
+    static float sigma = 20;
+    static float bg_scale = 2.1;
+    static float rotate_degree = 0;
+    static float bounds_scale = 1.0;
+    static bool use_bounds = true;
+    static int selected_tile_mode = 0;
+
+    if (IsPlaygroundEnabled()) {
+      ImGui::Begin("Controls", nullptr, ImGuiWindowFlags_AlwaysAutoResize);
+      ImGui::SliderFloat("Background scale", &bg_scale, 0, 10);
+      ImGui::SliderFloat("Sigma", &sigma, 0, 100);
+      ImGui::SliderFloat("Bounds rotate", &rotate_degree, -200, 200);
+      ImGui::SliderFloat("Bounds scale", &bounds_scale, 0.5f, 2.0f);
+      ImGui::Combo("Tile mode", &selected_tile_mode, tile_mode_names,
+                   sizeof(tile_mode_names) / sizeof(char*));
+      ImGui::NewLine();
+      ImGui::Checkbox("Bounded blur", &use_bounds);
+      ImGui::End();
+    }
+
+    // Draw from top right to bottom left.
+    static PlaygroundPoint blur_point_a(Point(410, 30), 10, Color::White());
+    static PlaygroundPoint blur_point_b(Point(150, 320), 10, Color::White());
+    auto [p1_raw, p2_raw] = DrawPlaygroundLine(blur_point_a, blur_point_b);
+    Matrix content_scale_transform = Matrix::MakeScale(GetContentScale());
+    Point p1_global = content_scale_transform * p1_raw;
+    Point p2_global = content_scale_transform * p2_raw;
+
+    flutter::DisplayListBuilder builder;
+
+    builder.Save();
+    builder.Scale(bg_scale, bg_scale);
+    builder.DrawImage(DlImageImpeller::Make(texture), DlPoint(0, 0),
+                      flutter::DlImageSampling::kNearestNeighbor, nullptr);
+    builder.Restore();
+
+    Matrix transform =
+        Matrix::MakeRotationZ(Radians(rotate_degree / 180.0f * kPi));
+    Matrix inverse_transform = transform.Invert();
+
+    builder.Transform(transform);
+
+    Point p1 = inverse_transform * p1_global;
+    Point p2 = inverse_transform * p2_global;
+    DlRect bounds =
+        DlRect::MakeLTRB(p2.x, p1.y, p1.x, p2.y).Scale(bounds_scale);
+
+    builder.ClipRect(bounds);
+    builder.Save();
+
+    flutter::DlPaint save_paint;
+    save_paint.setBlendMode(flutter::DlBlendMode::kSrcOver);
+
+    std::optional<DlRect> blur_bounds;
+    if (use_bounds) {
+      blur_bounds = bounds;
+    }
+    auto filter = flutter::DlBlurImageFilter(
+        sigma, sigma, tile_modes[selected_tile_mode], blur_bounds);
+    builder.SaveLayer(std::nullopt, &save_paint, &filter);
+    builder.Restore();
+    builder.Restore();
 
     return builder.Build();
   };
@@ -806,6 +899,22 @@ TEST_P(DisplayListTest, NinePatchImagePrecision) {
                         DlIRect::MakeXYWH(10, 10, 1, 1),
                         DlRect::MakeXYWH(0, 0, 200, 100),
                         flutter::DlFilterMode::kNearest, nullptr);
+  ASSERT_TRUE(OpenPlaygroundHere(builder.Build()));
+}
+
+TEST_P(DisplayListTest, NinePatchImageColorFilter) {
+  auto texture = CreateTextureForFixture("nine_patch2.png");
+
+  auto filter = flutter::DlColorFilter::MakeBlend(flutter::DlColor::kGreen(),
+                                                  flutter::DlBlendMode::kSrcIn);
+  flutter::DlPaint paint;
+  paint.setColorFilter(filter);
+
+  flutter::DisplayListBuilder builder;
+  builder.DrawImageNine(DlImageImpeller::Make(texture),
+                        DlIRect::MakeXYWH(10, 10, 1, 1),
+                        DlRect::MakeXYWH(0, 0, 200, 100),
+                        flutter::DlFilterMode::kNearest, &paint);
   ASSERT_TRUE(OpenPlaygroundHere(builder.Build()));
 }
 
@@ -967,8 +1076,8 @@ TEST_P(DisplayListTest, CanDrawWithMatrixFilter) {
 
     static bool enable_savelayer = true;
 
-    ImGui::Begin("Controls", nullptr, ImGuiWindowFlags_AlwaysAutoResize);
-    {
+    if (IsPlaygroundEnabled()) {
+      ImGui::Begin("Controls", nullptr, ImGuiWindowFlags_AlwaysAutoResize);
       ImGui::Combo("Filter type", &selected_matrix_type, matrix_type_names,
                    sizeof(matrix_type_names) / sizeof(char*));
 
@@ -993,8 +1102,8 @@ TEST_P(DisplayListTest, CanDrawWithMatrixFilter) {
           "issues. If the rendered image gets cut off when this setting is "
           "enabled, there's a coverage bug in the filter.");
       ImGui::Checkbox("Render in layer", &enable_savelayer);
+      ImGui::End();
     }
-    ImGui::End();
 
     flutter::DisplayListBuilder builder;
     flutter::DlPaint paint;
@@ -1059,10 +1168,12 @@ TEST_P(DisplayListTest, CanDrawWithMatrixFilterWhenSavingLayer) {
     static float translation[2] = {0, 0};
     static bool enable_save_layer = true;
 
-    ImGui::Begin("Controls", nullptr, ImGuiWindowFlags_AlwaysAutoResize);
-    ImGui::SliderFloat2("Translation", translation, -130, 130);
-    ImGui::Checkbox("Enable save layer", &enable_save_layer);
-    ImGui::End();
+    if (IsPlaygroundEnabled()) {
+      ImGui::Begin("Controls", nullptr, ImGuiWindowFlags_AlwaysAutoResize);
+      ImGui::SliderFloat2("Translation", translation, -130, 130);
+      ImGui::Checkbox("Enable save layer", &enable_save_layer);
+      ImGui::End();
+    }
 
     flutter::DisplayListBuilder builder;
     builder.Save();
@@ -1344,6 +1455,53 @@ TEST_P(DisplayListTest, DrawShapes) {
   ASSERT_TRUE(OpenPlaygroundHere(builder.Build()));
 }
 
+TEST_P(DisplayListTest, DrawCirclesWithTransformations) {
+  auto callback = [&]() {
+    static float filled_radius = 100.0;
+    static float filled_alpha = 255.0;
+    static float filled_scale[2] = {1.0, 1.0};
+    static float stroked_radius = 20.0;
+    static float stroke_width = 10.0;
+    static float stroke_width_fine = 0.0;
+    static float stroked_alpha = 255.0;
+    static float stroked_scale[2] = {1.0, 1.0};
+
+    if (IsPlaygroundEnabled()) {
+      ImGui::Begin("Controls", nullptr, ImGuiWindowFlags_AlwaysAutoResize);
+      ImGui::SliderFloat("Filled Radius", &filled_radius, 0, 500);
+      ImGui::SliderFloat("Filled Alpha", &filled_alpha, 0, 255);
+      ImGui::SliderFloat2("Filled Scale", filled_scale, 0, 10.0);
+      ImGui::SliderFloat("Stroked Radius", &stroked_radius, 0, 500);
+      ImGui::SliderFloat("Stroked Width", &stroke_width, 0, 500);
+      ImGui::SliderFloat("Stroked Width Fine", &stroke_width_fine, 0, 5);
+      ImGui::SliderFloat("Stroked Alpha", &stroked_alpha, 0, 10.0);
+      ImGui::SliderFloat2("Stroked Scale", stroked_scale, 0, 10.0);
+      ImGui::End();
+    }
+
+    flutter::DisplayListBuilder builder;
+    flutter::DlPaint paint;
+
+    paint.setColor(flutter::DlColor::kBlue().withAlpha(filled_alpha));
+    paint.setDrawStyle(flutter::DlDrawStyle::kFill);
+    builder.Save();
+    builder.Scale(filled_scale[0], filled_scale[1]);
+    builder.DrawCircle(DlPoint(500, 750), filled_radius, paint);
+    builder.Restore();
+
+    paint.setColor(flutter::DlColor::kRed().withAlpha(stroked_alpha));
+    paint.setDrawStyle(flutter::DlDrawStyle::kStroke);
+    paint.setStrokeWidth(stroke_width + stroke_width_fine);
+    builder.Save();
+    builder.Scale(stroked_scale[0], stroked_scale[1]);
+    builder.DrawCircle(DlPoint(1250, 750), stroked_radius, paint);
+    builder.Restore();
+    return builder.Build();
+  };
+
+  ASSERT_TRUE(OpenPlaygroundHere(callback));
+}
+
 TEST_P(DisplayListTest, ClipDrawRRectWithNonCircularRadii) {
   flutter::DisplayListBuilder builder;
 
@@ -1460,8 +1618,8 @@ TEST_P(DisplayListTest, DrawVerticesBlendModes) {
     static float color2[4] = {0.0f, 0.0f, 1.0f, 1.0f};
     static float src_color[4] = {1.0f, 1.0f, 1.0f, 1.0f};
 
-    ImGui::Begin("Controls", nullptr, ImGuiWindowFlags_AlwaysAutoResize);
-    {
+    if (IsPlaygroundEnabled()) {
+      ImGui::Begin("Controls", nullptr, ImGuiWindowFlags_AlwaysAutoResize);
       ImGui::ListBox("Blending mode", &current_blend_index,
                      blend_mode_names.data(), blend_mode_names.size());
       ImGui::SliderFloat("Source alpha", &src_alpha, 0, 1);
@@ -1470,8 +1628,8 @@ TEST_P(DisplayListTest, DrawVerticesBlendModes) {
       ImGui::ColorEdit4("Color C", color2);
       ImGui::ColorEdit4("Source Color", src_color);
       ImGui::SliderFloat("Destination alpha", &dst_alpha, 0, 1);
+      ImGui::End();
     }
-    ImGui::End();
 
     std::vector<DlPoint> positions = {DlPoint(100, 300),  //
                                       DlPoint(200, 100),  //
@@ -1565,6 +1723,269 @@ TEST_P(DisplayListTest, DrawMaskBlursThatMightUseSaveLayers) {
   builder.Restore();
 
   ASSERT_TRUE(OpenPlaygroundHere(builder.Build()));
+}
+
+TEST_P(DisplayListTest, FirstPassDispatcherBackdropCoverageUnion) {
+  flutter::DisplayListBuilder builder;
+  auto blur =
+      flutter::DlImageFilter::MakeBlur(10, 10, flutter::DlTileMode::kClamp);
+  flutter::DlPaint save_paint;
+
+  // Layer 1: clipped to (10, 20, 60, 80)
+  builder.Save();
+  builder.ClipRect(DlRect::MakeLTRB(10, 20, 60, 80));
+  builder.SaveLayer(std::nullopt, &save_paint, blur.get(), /*backdrop_id=*/1);
+  builder.Restore();
+  builder.Restore();
+
+  // Layer 2: translated by (100, 100), clipped to (0, 0, 50, 50) -> global
+  // (100, 100, 150, 150)
+  builder.Save();
+  builder.Translate(100, 100);
+  builder.ClipRect(DlRect::MakeLTRB(0, 0, 50, 50));
+  builder.SaveLayer(std::nullopt, &save_paint, blur.get(), /*backdrop_id=*/1);
+  builder.Restore();
+  builder.Restore();
+
+  auto display_list = builder.Build();
+  FirstPassDispatcher collector(GetContentContext(), Matrix(),
+                                Rect::MakeLTRB(0, 0, 1000, 1000));
+  display_list->Dispatch(collector);
+
+  auto [backdrop_data, backdrop_count] = collector.TakeBackdropData();
+  EXPECT_EQ(backdrop_count, 2u);
+  auto it = backdrop_data.find(1);
+  ASSERT_TRUE(it != backdrop_data.end());
+  EXPECT_EQ(it->second.backdrop_count, 2u);
+  EXPECT_TRUE(it->second.all_filters_equal);
+  EXPECT_EQ(it->second.coverage_union, Rect::MakeLTRB(10, 20, 150, 150));
+}
+
+TEST_P(DisplayListTest, FirstPassDispatcherBackdropCoverageUnionClippedOut) {
+  flutter::DisplayListBuilder builder;
+  auto blur =
+      flutter::DlImageFilter::MakeBlur(10, 10, flutter::DlTileMode::kClamp);
+  flutter::DlPaint save_paint;
+
+  // Layer 1: clipped out completely (cull rect is outside initial cull rect or
+  // empty)
+  builder.Save();
+  builder.ClipRect(DlRect::MakeLTRB(-100, -100, -50, -50));
+  builder.SaveLayer(std::nullopt, &save_paint, blur.get(), /*backdrop_id=*/1);
+  builder.Restore();
+  builder.Restore();
+
+  // Layer 2: also clipped out completely
+  builder.Save();
+  builder.ClipRect(DlRect::MakeLTRB(-200, -200, -150, -150));
+  builder.SaveLayer(std::nullopt, &save_paint, blur.get(), /*backdrop_id=*/1);
+  builder.Restore();
+  builder.Restore();
+
+  auto display_list = builder.Build();
+  FirstPassDispatcher collector(GetContentContext(), Matrix(),
+                                Rect::MakeLTRB(0, 0, 1000, 1000));
+  display_list->Dispatch(collector);
+
+  auto [backdrop_data, backdrop_count] = collector.TakeBackdropData();
+  EXPECT_EQ(backdrop_count, 2u);
+  auto it = backdrop_data.find(1);
+  ASSERT_TRUE(it != backdrop_data.end());
+  EXPECT_EQ(it->second.backdrop_count, 2u);
+  EXPECT_TRUE(it->second.all_filters_equal);
+  EXPECT_TRUE(it->second.coverage_union.IsEmpty());
+  EXPECT_EQ(it->second.coverage_union, Rect::MakeLTRB(0, 0, 0, 0));
+}
+
+TEST_P(DisplayListTest,
+       FirstPassDispatcherBackdropCoverageUnionFirstClippedOut) {
+  flutter::DisplayListBuilder builder;
+  auto blur =
+      flutter::DlImageFilter::MakeBlur(10, 10, flutter::DlTileMode::kClamp);
+  flutter::DlPaint save_paint;
+
+  // Layer 1: clipped out completely
+  builder.Save();
+  builder.ClipRect(DlRect::MakeLTRB(-100, -100, -50, -50));
+  builder.SaveLayer(std::nullopt, &save_paint, blur.get(), /*backdrop_id=*/1);
+  builder.Restore();
+  builder.Restore();
+
+  // Layer 2: visible at (10, 20, 60, 80)
+  builder.Save();
+  builder.ClipRect(DlRect::MakeLTRB(10, 20, 60, 80));
+  builder.SaveLayer(std::nullopt, &save_paint, blur.get(), /*backdrop_id=*/1);
+  builder.Restore();
+  builder.Restore();
+
+  auto display_list = builder.Build();
+  FirstPassDispatcher collector(GetContentContext(), Matrix(),
+                                Rect::MakeLTRB(0, 0, 1000, 1000));
+  display_list->Dispatch(collector);
+
+  auto [backdrop_data, backdrop_count] = collector.TakeBackdropData();
+  EXPECT_EQ(backdrop_count, 2u);
+  auto it = backdrop_data.find(1);
+  ASSERT_TRUE(it != backdrop_data.end());
+  EXPECT_EQ(it->second.backdrop_count, 2u);
+  EXPECT_TRUE(it->second.all_filters_equal);
+  EXPECT_EQ(it->second.coverage_union, Rect::MakeLTRB(10, 20, 60, 80));
+}
+
+TEST_P(DisplayListTest,
+       FirstPassDispatcherBackdropCoverageUnionDisjointBounds) {
+  flutter::DisplayListBuilder builder;
+  auto blur =
+      flutter::DlImageFilter::MakeBlur(10, 10, flutter::DlTileMode::kClamp);
+  flutter::DlPaint save_paint;
+
+  // Layer 1: disjoint bounds (outside initial cull rect 0, 0, 1000, 1000)
+  builder.SaveLayer(DlRect::MakeLTRB(-100, -100, -50, -50), &save_paint,
+                    blur.get(), /*backdrop_id=*/1);
+  builder.Restore();
+
+  // Layer 2: visible at (10, 20, 60, 80)
+  builder.SaveLayer(DlRect::MakeLTRB(10, 20, 60, 80), &save_paint, blur.get(),
+                    /*backdrop_id=*/1);
+  builder.Restore();
+
+  auto display_list = builder.Build();
+  FirstPassDispatcher collector(GetContentContext(), Matrix(),
+                                Rect::MakeLTRB(0, 0, 1000, 1000));
+  display_list->Dispatch(collector);
+
+  auto [backdrop_data, backdrop_count] = collector.TakeBackdropData();
+  EXPECT_EQ(backdrop_count, 2u);
+  auto it = backdrop_data.find(1);
+  ASSERT_TRUE(it != backdrop_data.end());
+  EXPECT_EQ(it->second.backdrop_count, 2u);
+  EXPECT_TRUE(it->second.all_filters_equal);
+  EXPECT_EQ(it->second.coverage_union, Rect::MakeLTRB(10, 20, 60, 80));
+}
+
+TEST_P(DisplayListTest,
+       FirstPassDispatcherSaveLayerMaximalBoundsDoesNotClipCullRect) {
+  auto blur =
+      flutter::DlImageFilter::MakeBlur(10, 10, flutter::DlTileMode::kClamp);
+  // A perspective transform where homogeneous coordinates (w) flip sign for
+  // distant points if maximal bounds are transformed.
+  Matrix transform(1.0f, 0.0f, 0.0f, 0.0001f,  //
+                   0.0f, 1.0f, 0.0f, 0.0f,     //
+                   0.0f, 0.0f, 1.0f, 0.0f,     //
+                   0.0f, 0.0f, 0.0f, 1.0f);
+  FirstPassDispatcher collector(GetContentContext(), transform,
+                                Rect::MakeLTRB(0, 0, 1000, 1000));
+  flutter::SaveLayerOptions options;
+  options = options.with_bounds_from_caller();
+
+  // Maximal bounds with bounds_from_caller.
+  collector.saveLayer(DlRect::MakeMaximum(), options, nullptr, std::nullopt);
+  // Inner layer with backdrop filter.
+  collector.saveLayer(DlRect(), flutter::SaveLayerOptions(), blur.get(),
+                      /*backdrop_id=*/1);
+  collector.restore();
+  collector.restore();
+
+  auto [backdrop_data, backdrop_count] = collector.TakeBackdropData();
+  EXPECT_EQ(backdrop_count, 1u);
+  auto it = backdrop_data.find(1);
+  ASSERT_TRUE(it != backdrop_data.end());
+  EXPECT_FALSE(it->second.coverage_union.IsEmpty());
+  EXPECT_EQ(it->second.coverage_union, Rect::MakeLTRB(0, 0, 1000, 1000));
+}
+
+// Regression test for https://github.com/flutter/flutter/issues/190519 and
+// https://github.com/flutter/flutter/issues/197306.
+//
+// Text that is too large for the glyph atlas is rendered as a path, so it
+// must not be added to the glyph atlas. Otherwise the atlas can fail to grow,
+// which prevents all of the other text in the frame from rendering.
+TEST_P(DisplayListTest, FirstPassDispatcherSkipsTextRenderedAsPath) {
+  AiksContext aiks_context(GetContext(),
+                           std::make_shared<TypographerContextSkia>());
+  ContentContext& content_context = aiks_context.GetContentContext();
+
+  flutter::DisplayListBuilder builder;
+  builder.DrawText(
+      flutter::DlTextImpeller::MakeFromBlob(
+          SkTextBlob::MakeFromString("hello", CreateTestFontOfSize(12))),
+      10, 20, flutter::DlPaint());
+  // A glyph that is wider than the glyph atlas (4096px) at this scale.
+  builder.Save();
+  builder.Scale(48, 48);
+  builder.DrawText(
+      flutter::DlTextImpeller::MakeFromBlob(
+          SkTextBlob::MakeFromString("W", CreateTestFontOfSize(200))),
+      0, 0, flutter::DlPaint());
+  builder.Restore();
+  auto display_list = builder.Build();
+
+  FirstPassDispatcher collector(content_context, Matrix(),
+                                Rect::MakeLTRB(0, 0, 1000, 1000));
+  display_list->Dispatch(collector);
+
+  const std::shared_ptr<GlyphAtlas>& atlas =
+      content_context.GetLazyGlyphAtlas()->CreateOrGetGlyphAtlas(
+          *GetContext(), content_context.GetTransientsDataBuffer(),
+          GlyphAtlas::Type::kAlphaBitmap);
+  ASSERT_TRUE(atlas && atlas->IsValid());
+
+  // Only the glyphs of the small text are in the atlas.
+  EXPECT_GT(atlas->GetGlyphCount(), 0u);
+  atlas->IterateGlyphs([](const ScaledFont& scaled_font,
+                          const SubpixelGlyph& glyph, const Rect& rect) {
+    EXPECT_EQ(scaled_font.font.GetMetrics().point_size, 12);
+    return true;
+  });
+}
+
+// Text that is large enough to be rendered as a path but has no path available
+// falls back to the glyph atlas, so it must still be added to the glyph atlas.
+TEST_P(DisplayListTest, FirstPassDispatcherKeepsLargeTextWithoutPath) {
+  AiksContext aiks_context(GetContext(),
+                           std::make_shared<TypographerContextSkia>());
+  ContentContext& content_context = aiks_context.GetContentContext();
+
+  // Copy the runs into a new TextFrame that has no path creator.
+  std::shared_ptr<TextFrame> frame_with_path = MakeTextFrameFromTextBlobSkia(
+      SkTextBlob::MakeFromString("W", CreateTestFontOfSize(10)));
+  ASSERT_TRUE(frame_with_path);
+  std::vector<TextRun> runs = frame_with_path->GetRuns();
+  auto frame_without_path = std::make_shared<TextFrame>(
+      runs, frame_with_path->GetBounds(), frame_with_path->HasColor());
+  ASSERT_FALSE(frame_without_path->GetPath().ok());
+
+  // Large enough to exceed the path rendering threshold, but small enough for
+  // the glyph to fit in the glyph atlas.
+  constexpr Scalar kScale = 30;
+  Matrix transform = Matrix::MakeScale({kScale, kScale, 1});
+  ASSERT_TRUE(
+      Canvas::GetTextFramePath(*frame_with_path, transform).has_value());
+  ASSERT_FALSE(
+      Canvas::GetTextFramePath(*frame_without_path, transform).has_value());
+
+  flutter::DisplayListBuilder builder;
+  builder.Scale(kScale, kScale);
+  builder.DrawText(flutter::DlTextImpeller::Make(frame_without_path), 0, 0,
+                   flutter::DlPaint());
+  auto display_list = builder.Build();
+
+  FirstPassDispatcher collector(content_context, Matrix(),
+                                Rect::MakeLTRB(0, 0, 1000, 1000));
+  display_list->Dispatch(collector);
+
+  const std::shared_ptr<GlyphAtlas>& atlas =
+      content_context.GetLazyGlyphAtlas()->CreateOrGetGlyphAtlas(
+          *GetContext(), content_context.GetTransientsDataBuffer(),
+          GlyphAtlas::Type::kAlphaBitmap);
+  ASSERT_TRUE(atlas && atlas->IsValid());
+
+  EXPECT_EQ(atlas->GetGlyphCount(), 1u);
+  atlas->IterateGlyphs([](const ScaledFont& scaled_font,
+                          const SubpixelGlyph& glyph, const Rect& rect) {
+    EXPECT_EQ(scaled_font.font.GetMetrics().point_size, 10);
+    return true;
+  });
 }
 
 }  // namespace testing

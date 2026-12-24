@@ -66,10 +66,10 @@ class LoadTestImageProvider extends ImageProvider<Object> {
 }
 
 FadeInImageParts findFadeInImage(WidgetTester tester) {
-  final List<FadeInImageElements> elements = <FadeInImageElements>[];
+  final elements = <FadeInImageElements>[];
   final Iterable<Element> rawImageElements = tester.elementList(find.byType(RawImage));
   ComponentElement? fadeInImageElement;
-  for (final Element rawImageElement in rawImageElements) {
+  for (final rawImageElement in rawImageElements) {
     rawImageElement.visitAncestorElements((Element ancestor) {
       if (ancestor.widget is FadeInImage) {
         if (fadeInImageElement == null) {
@@ -112,8 +112,8 @@ void main() {
 
   group('FadeInImage', () {
     testWidgets('animates an uncached image', (WidgetTester tester) async {
-      final TestImageProvider placeholderProvider = TestImageProvider(placeholderImage);
-      final TestImageProvider imageProvider = TestImageProvider(targetImage);
+      final placeholderProvider = TestImageProvider(placeholderImage);
+      final imageProvider = TestImageProvider(targetImage);
 
       await tester.pumpWidget(
         FadeInImage(
@@ -140,7 +140,7 @@ void main() {
 
       imageProvider.complete();
       await tester.pump();
-      for (int i = 0; i < 5; i += 1) {
+      for (var i = 0; i < 5; i += 1) {
         final FadeInImageParts parts = findFadeInImage(tester);
         expect(parts.placeholder!.rawImage.image!.isCloneOf(placeholderImage), true);
         expect(parts.target.rawImage.image!.isCloneOf(targetImage), true);
@@ -149,7 +149,7 @@ void main() {
         await tester.pump(const Duration(milliseconds: 10));
       }
 
-      for (int i = 0; i < 5; i += 1) {
+      for (var i = 0; i < 5; i += 1) {
         final FadeInImageParts parts = findFadeInImage(tester);
         expect(parts.placeholder!.rawImage.image!.isCloneOf(placeholderImage), true);
         expect(parts.target.rawImage.image!.isCloneOf(targetImage), true);
@@ -164,9 +164,9 @@ void main() {
     });
 
     testWidgets("FadeInImage's image obeys gapless playback", (WidgetTester tester) async {
-      final TestImageProvider placeholderProvider = TestImageProvider(placeholderImage);
-      final TestImageProvider imageProvider = TestImageProvider(targetImage);
-      final TestImageProvider secondImageProvider = TestImageProvider(replacementImage);
+      final placeholderProvider = TestImageProvider(placeholderImage);
+      final imageProvider = TestImageProvider(targetImage);
+      final secondImageProvider = TestImageProvider(replacementImage);
 
       await tester.pumpWidget(
         FadeInImage(
@@ -208,9 +208,9 @@ void main() {
     testWidgets(
       "FadeInImage's image obeys gapless playback when first image is cached but second isn't",
       (WidgetTester tester) async {
-        final TestImageProvider placeholderProvider = TestImageProvider(placeholderImage);
-        final TestImageProvider imageProvider = TestImageProvider(targetImage);
-        final TestImageProvider secondImageProvider = TestImageProvider(replacementImage);
+        final placeholderProvider = TestImageProvider(placeholderImage);
+        final imageProvider = TestImageProvider(targetImage);
+        final secondImageProvider = TestImageProvider(replacementImage);
 
         // Pre-cache the initial image.
         imageProvider.resolve(ImageConfiguration.empty);
@@ -243,9 +243,9 @@ void main() {
     );
 
     testWidgets("FadeInImage's placeholder obeys gapless playback", (WidgetTester tester) async {
-      final TestImageProvider placeholderProvider = TestImageProvider(placeholderImage);
-      final TestImageProvider secondPlaceholderProvider = TestImageProvider(replacementImage);
-      final TestImageProvider imageProvider = TestImageProvider(targetImage);
+      final placeholderProvider = TestImageProvider(placeholderImage);
+      final secondPlaceholderProvider = TestImageProvider(replacementImage);
+      final imageProvider = TestImageProvider(targetImage);
 
       await tester.pumpWidget(FadeInImage(placeholder: placeholderProvider, image: imageProvider));
 
@@ -277,8 +277,8 @@ void main() {
     testWidgets('shows a cached image immediately when skipFadeOnSynchronousLoad=true', (
       WidgetTester tester,
     ) async {
-      final TestImageProvider placeholderProvider = TestImageProvider(placeholderImage);
-      final TestImageProvider imageProvider = TestImageProvider(targetImage);
+      final placeholderProvider = TestImageProvider(placeholderImage);
+      final imageProvider = TestImageProvider(targetImage);
       imageProvider.resolve(ImageConfiguration.empty);
       imageProvider.complete();
 
@@ -290,9 +290,9 @@ void main() {
     });
 
     testWidgets('handles updating the placeholder image', (WidgetTester tester) async {
-      final TestImageProvider placeholderProvider = TestImageProvider(placeholderImage);
-      final TestImageProvider secondPlaceholderProvider = TestImageProvider(replacementImage);
-      final TestImageProvider imageProvider = TestImageProvider(targetImage);
+      final placeholderProvider = TestImageProvider(placeholderImage);
+      final secondPlaceholderProvider = TestImageProvider(replacementImage);
+      final imageProvider = TestImageProvider(targetImage);
 
       await tester.pumpWidget(
         FadeInImage(
@@ -334,8 +334,8 @@ void main() {
     testWidgets('does not keep the placeholder in the tree if it is invisible', (
       WidgetTester tester,
     ) async {
-      final TestImageProvider placeholderProvider = TestImageProvider(placeholderImage);
-      final TestImageProvider imageProvider = TestImageProvider(targetImage);
+      final placeholderProvider = TestImageProvider(placeholderImage);
+      final imageProvider = TestImageProvider(targetImage);
 
       await tester.pumpWidget(
         FadeInImage(
@@ -360,8 +360,8 @@ void main() {
     testWidgets("doesn't interrupt in-progress animation when animation values are updated", (
       WidgetTester tester,
     ) async {
-      final TestImageProvider placeholderProvider = TestImageProvider(placeholderImage);
-      final TestImageProvider imageProvider = TestImageProvider(targetImage);
+      final placeholderProvider = TestImageProvider(placeholderImage);
+      final imageProvider = TestImageProvider(targetImage);
 
       await tester.pumpWidget(
         FadeInImage(
@@ -397,9 +397,35 @@ void main() {
       expect(findFadeInImage(tester).target.opacity, moreOrLessEquals(1));
     });
 
+    testWidgets('can be disposed while the fade animation is in progress', (
+      WidgetTester tester,
+    ) async {
+      final placeholderProvider = TestImageProvider(placeholderImage);
+      final imageProvider = TestImageProvider(targetImage);
+
+      await tester.pumpWidget(
+        FadeInImage(
+          placeholder: placeholderProvider,
+          image: imageProvider,
+          fadeOutDuration: animationDuration,
+          fadeInDuration: animationDuration,
+          excludeFromSemantics: true,
+        ),
+      );
+
+      placeholderProvider.complete();
+      imageProvider.complete();
+      await tester.pump();
+      // Part way through the animation, remove the widget from the tree.
+      await tester.pump(animationDuration ~/ 2);
+      await tester.pumpWidget(const SizedBox());
+
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('Image color and colorBlend parameters', (WidgetTester tester) async {
-      final TestImageProvider placeholderProvider = TestImageProvider(placeholderImage);
-      final TestImageProvider imageProvider = TestImageProvider(targetImage);
+      final placeholderProvider = TestImageProvider(placeholderImage);
+      final imageProvider = TestImageProvider(targetImage);
 
       await tester.pumpWidget(
         FadeInImage(
@@ -424,8 +450,8 @@ void main() {
 
     group('ImageProvider', () {
       test('memory placeholder cacheWidth and cacheHeight is passed through', () async {
-        final Uint8List testBytes = Uint8List.fromList(kTransparentImage);
-        final FadeInImage image = FadeInImage.memoryNetwork(
+        final testBytes = Uint8List.fromList(kTransparentImage);
+        final image = FadeInImage.memoryNetwork(
           placeholder: testBytes,
           image: 'test.com',
           placeholderCacheWidth: 20,
@@ -434,7 +460,7 @@ void main() {
           imageCacheHeight: 50,
         );
 
-        bool called = false;
+        var called = false;
         Future<ui.Codec> decode(
           ui.ImmutableBuffer buffer, {
           int? cacheWidth,
@@ -456,13 +482,13 @@ void main() {
         final ImageProvider resizeImage = image.placeholder;
         expect(image.placeholder, isA<ResizeImage>());
         expect(called, false);
-        final LoadTestImageProvider testProvider = LoadTestImageProvider(image.placeholder);
+        final testProvider = LoadTestImageProvider(image.placeholder);
         final ImageStreamCompleter streamCompleter = testProvider.testLoad(
           await resizeImage.obtainKey(ImageConfiguration.empty),
           decode,
         );
 
-        final Completer<void> completer = Completer<void>();
+        final completer = Completer<void>();
         streamCompleter.addListener(
           ImageStreamListener((ImageInfo imageInfo, bool syncCall) {
             completer.complete();
@@ -474,13 +500,10 @@ void main() {
       });
 
       test('do not resize when null cache dimensions', () async {
-        final Uint8List testBytes = Uint8List.fromList(kTransparentImage);
-        final FadeInImage image = FadeInImage.memoryNetwork(
-          placeholder: testBytes,
-          image: 'test.com',
-        );
+        final testBytes = Uint8List.fromList(kTransparentImage);
+        final image = FadeInImage.memoryNetwork(placeholder: testBytes, image: 'test.com');
 
-        bool called = false;
+        var called = false;
         Future<ui.Codec> decode(
           ui.ImmutableBuffer buffer, {
           int? cacheWidth,
@@ -502,13 +525,13 @@ void main() {
         final ImageProvider memoryImage = image.placeholder;
         expect(image.placeholder, isA<MemoryImage>());
         expect(called, false);
-        final LoadTestImageProvider testProvider = LoadTestImageProvider(image.placeholder);
+        final testProvider = LoadTestImageProvider(image.placeholder);
         final ImageStreamCompleter streamCompleter = testProvider.testLoad(
           await memoryImage.obtainKey(ImageConfiguration.empty),
           decode,
         );
 
-        final Completer<void> completer = Completer<void>();
+        final completer = Completer<void>();
         streamCompleter.addListener(
           ImageStreamListener((ImageInfo imageInfo, bool syncCall) {
             completer.complete();
@@ -518,14 +541,59 @@ void main() {
 
         expect(called, true);
       });
+
+      test('memoryNetwork forwards useLogicalCacheSize to placeholder and image', () {
+        final testBytes = Uint8List.fromList(kTransparentImage);
+        for (final flag in <bool>[false, true]) {
+          final image = FadeInImage.memoryNetwork(
+            placeholder: testBytes,
+            image: 'test.com',
+            placeholderCacheWidth: 20,
+            placeholderCacheHeight: 30,
+            imageCacheWidth: 40,
+            imageCacheHeight: 50,
+            useLogicalCacheSize: flag,
+          );
+          expect(
+            image.placeholder,
+            isA<ResizeImage>().having((r) => r.useLogicalSize, 'useLogicalSize', flag),
+          );
+          expect(
+            image.image,
+            isA<ResizeImage>().having((r) => r.useLogicalSize, 'useLogicalSize', flag),
+          );
+        }
+      });
+
+      test('assetNetwork forwards useLogicalCacheSize to placeholder and image', () {
+        for (final flag in <bool>[false, true]) {
+          final image = FadeInImage.assetNetwork(
+            placeholder: 'asset.png',
+            image: 'test.com',
+            placeholderCacheWidth: 20,
+            placeholderCacheHeight: 30,
+            imageCacheWidth: 40,
+            imageCacheHeight: 50,
+            useLogicalCacheSize: flag,
+          );
+          expect(
+            image.placeholder,
+            isA<ResizeImage>().having((r) => r.useLogicalSize, 'useLogicalSize', flag),
+          );
+          expect(
+            image.image,
+            isA<ResizeImage>().having((r) => r.useLogicalSize, 'useLogicalSize', flag),
+          );
+        }
+      });
     });
 
     group('semantics', () {
       testWidgets('only one Semantics node appears within FadeInImage', (
         WidgetTester tester,
       ) async {
-        final TestImageProvider placeholderProvider = TestImageProvider(placeholderImage);
-        final TestImageProvider imageProvider = TestImageProvider(targetImage);
+        final placeholderProvider = TestImageProvider(placeholderImage);
+        final imageProvider = TestImageProvider(targetImage);
 
         await tester.pumpWidget(
           FadeInImage(placeholder: placeholderProvider, image: imageProvider),
@@ -535,8 +603,8 @@ void main() {
       });
 
       testWidgets('is excluded if excludeFromSemantics is true', (WidgetTester tester) async {
-        final TestImageProvider placeholderProvider = TestImageProvider(placeholderImage);
-        final TestImageProvider imageProvider = TestImageProvider(targetImage);
+        final placeholderProvider = TestImageProvider(placeholderImage);
+        final imageProvider = TestImageProvider(targetImage);
 
         await tester.pumpWidget(
           FadeInImage(
@@ -550,15 +618,15 @@ void main() {
       });
 
       group('label', () {
-        const String imageSemanticText = 'Test image semantic label';
+        const imageSemanticText = 'Test image semantic label';
 
         testWidgets('defaults to image label if placeholder label is unspecified', (
           WidgetTester tester,
         ) async {
           Semantics semanticsWidget() => tester.widget(find.byType(Semantics));
 
-          final TestImageProvider placeholderProvider = TestImageProvider(placeholderImage);
-          final TestImageProvider imageProvider = TestImageProvider(targetImage);
+          final placeholderProvider = TestImageProvider(placeholderImage);
+          final imageProvider = TestImageProvider(targetImage);
 
           await tester.pumpWidget(
             Directionality(
@@ -586,8 +654,8 @@ void main() {
         testWidgets('is empty without any specified semantics labels', (WidgetTester tester) async {
           Semantics semanticsWidget() => tester.widget(find.byType(Semantics));
 
-          final TestImageProvider placeholderProvider = TestImageProvider(placeholderImage);
-          final TestImageProvider imageProvider = TestImageProvider(targetImage);
+          final placeholderProvider = TestImageProvider(placeholderImage);
+          final imageProvider = TestImageProvider(targetImage);
 
           await tester.pumpWidget(
             FadeInImage(
@@ -612,8 +680,8 @@ void main() {
 
     group("placeholder's BoxFit", () {
       testWidgets("should be the image's BoxFit when not set", (WidgetTester tester) async {
-        final TestImageProvider placeholderProvider = TestImageProvider(placeholderImage);
-        final TestImageProvider imageProvider = TestImageProvider(targetImage);
+        final placeholderProvider = TestImageProvider(placeholderImage);
+        final imageProvider = TestImageProvider(targetImage);
 
         await tester.pumpWidget(
           FadeInImage(placeholder: placeholderProvider, image: imageProvider, fit: BoxFit.cover),
@@ -627,8 +695,8 @@ void main() {
       });
 
       testWidgets('should be the given value when set', (WidgetTester tester) async {
-        final TestImageProvider placeholderProvider = TestImageProvider(placeholderImage);
-        final TestImageProvider imageProvider = TestImageProvider(targetImage);
+        final placeholderProvider = TestImageProvider(placeholderImage);
+        final imageProvider = TestImageProvider(targetImage);
 
         await tester.pumpWidget(
           FadeInImage(
@@ -646,8 +714,8 @@ void main() {
 
     group("placeholder's FilterQuality", () {
       testWidgets("should be the image's FilterQuality when not set", (WidgetTester tester) async {
-        final TestImageProvider placeholderProvider = TestImageProvider(placeholderImage);
-        final TestImageProvider imageProvider = TestImageProvider(targetImage);
+        final placeholderProvider = TestImageProvider(placeholderImage);
+        final imageProvider = TestImageProvider(targetImage);
 
         await tester.pumpWidget(
           FadeInImage(placeholder: placeholderProvider, image: imageProvider),
@@ -661,8 +729,8 @@ void main() {
       });
 
       testWidgets('should be the given value when set', (WidgetTester tester) async {
-        final TestImageProvider placeholderProvider = TestImageProvider(placeholderImage);
-        final TestImageProvider imageProvider = TestImageProvider(targetImage);
+        final placeholderProvider = TestImageProvider(placeholderImage);
+        final imageProvider = TestImageProvider(targetImage);
 
         await tester.pumpWidget(
           FadeInImage(
@@ -674,6 +742,397 @@ void main() {
 
         expect(findFadeInImage(tester).target.filterQuality, equals(FilterQuality.medium));
         expect(findFadeInImage(tester).placeholder!.filterQuality, equals(FilterQuality.high));
+      });
+    });
+
+    // Regression test: a zero fadeOutDuration must not build a zero-weight
+    // TweenSequence item (which asserts weight > 0).
+    testWidgets('sequential transition handles a zero fadeOutDuration', (
+      WidgetTester tester,
+    ) async {
+      final placeholderProvider = TestImageProvider(placeholderImage);
+      final imageProvider = TestImageProvider(targetImage);
+
+      await tester.pumpWidget(
+        FadeInImage(
+          placeholder: placeholderProvider,
+          image: imageProvider,
+          fadeOutDuration: Duration.zero,
+          fadeInDuration: animationDuration,
+          fadeInCurve: Curves.linear,
+          excludeFromSemantics: true,
+        ),
+      );
+
+      // While the image is still loading, the placeholder is shown at full
+      // opacity (it is not faded out prematurely).
+      placeholderProvider.complete();
+      await tester.pump();
+      expect(findFadeInImage(tester).placeholder!.opacity, 1);
+      expect(findFadeInImage(tester).target.rawImage.image, null);
+
+      // Once the image loads, the placeholder is hidden immediately (no
+      // fade-out) while the image fades in over fadeInDuration.
+      imageProvider.complete();
+      await tester.pump();
+      for (var i = 0; i < 5; i += 1) {
+        final FadeInImageParts parts = findFadeInImage(tester);
+        expect(parts.placeholder!.opacity, 0);
+        expect(parts.target.opacity, moreOrLessEquals(i / 5));
+        await tester.pump(const Duration(milliseconds: 10));
+      }
+
+      await tester.pumpAndSettle();
+      expect(findFadeInImage(tester).target.opacity, 1);
+      expect(find.byType(Image), findsOneWidget);
+    });
+
+    testWidgets('sequential transition handles a zero fadeInDuration', (WidgetTester tester) async {
+      final placeholderProvider = TestImageProvider(placeholderImage);
+      final imageProvider = TestImageProvider(targetImage);
+
+      await tester.pumpWidget(
+        FadeInImage(
+          placeholder: placeholderProvider,
+          image: imageProvider,
+          fadeOutDuration: animationDuration,
+          fadeInDuration: Duration.zero,
+          fadeOutCurve: Curves.linear,
+          excludeFromSemantics: true,
+        ),
+      );
+
+      placeholderProvider.complete();
+      await tester.pump();
+      expect(findFadeInImage(tester).placeholder!.opacity, 1);
+
+      // Without a fade-in the image is shown right away, and is revealed as the
+      // placeholder fades out over fadeOutDuration.
+      imageProvider.complete();
+      await tester.pump();
+      for (var i = 0; i < 5; i += 1) {
+        final FadeInImageParts parts = findFadeInImage(tester);
+        expect(parts.placeholder!.opacity, moreOrLessEquals(1 - i / 5));
+        expect(parts.target.opacity, 1);
+        await tester.pump(const Duration(milliseconds: 10));
+      }
+
+      await tester.pumpAndSettle();
+      expect(findFadeInImage(tester).target.opacity, 1);
+      expect(find.byType(Image), findsOneWidget);
+    });
+
+    testWidgets('handles a zero fadeInDuration and fadeOutDuration', (WidgetTester tester) async {
+      final placeholderProvider = TestImageProvider(placeholderImage);
+      final imageProvider = TestImageProvider(targetImage);
+
+      await tester.pumpWidget(
+        FadeInImage(
+          placeholder: placeholderProvider,
+          image: imageProvider,
+          fadeOutDuration: Duration.zero,
+          fadeInDuration: Duration.zero,
+          excludeFromSemantics: true,
+        ),
+      );
+
+      placeholderProvider.complete();
+      await tester.pump();
+      expect(findFadeInImage(tester).placeholder!.opacity, 1);
+
+      // With no animation at all the image replaces the placeholder outright.
+      imageProvider.complete();
+      await tester.pumpAndSettle();
+      expect(findFadeInImage(tester).target.opacity, 1);
+      expect(find.byType(Image), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('FadeInImage does not crash at zero area', (WidgetTester tester) async {
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: Center(
+            child: SizedBox.shrink(
+              child: FadeInImage(
+                placeholder: TestImageProvider(placeholderImage),
+                image: TestImageProvider(targetImage),
+              ),
+            ),
+          ),
+        ),
+      );
+      expect(tester.getSize(find.byType(FadeInImage)), Size.zero);
+    });
+
+    group('FadeInImageTransition.fadeInOver', () {
+      testWidgets('Runtime switching between sequential and fadeInOver transitions', (
+        WidgetTester tester,
+      ) async {
+        final placeholderProvider = TestImageProvider(placeholderImage);
+        final imageProvider = TestImageProvider(targetImage);
+
+        // Pump with the default (sequential) transition.
+        await tester.pumpWidget(
+          FadeInImage(placeholder: placeholderProvider, image: imageProvider),
+        );
+
+        placeholderProvider.complete();
+        await tester.pump();
+
+        // Switch runtime transition to fadeInOver
+        await tester.pumpWidget(
+          FadeInImage(
+            placeholder: placeholderProvider,
+            image: imageProvider,
+            transition: FadeInImageTransition.fadeInOver,
+          ),
+        );
+        await tester.pump();
+
+        // Switch back to the default (sequential) transition.
+        await tester.pumpWidget(
+          FadeInImage(placeholder: placeholderProvider, image: imageProvider),
+        );
+        await tester.pump();
+
+        expect(tester.takeException(), isNull);
+      });
+
+      // Helper: finds the two RawImages inside a fadeInOver FadeInImage.
+      // In fadeInOver the Stack order is [placeholder, target], so the first
+      // RawImage in the tree is the placeholder and the second is the target.
+      ({FadeInImageElements placeholder, FadeInImageElements target}) findFadeInOverImages(
+        WidgetTester tester,
+      ) {
+        final List<FadeInImageElements> elements = tester
+            .elementList(find.byType(RawImage))
+            .map(FadeInImageElements.new)
+            .toList();
+        expect(elements, hasLength(2));
+        // In [placeholder, target] stack order the first element is the placeholder.
+        return (placeholder: elements.first, target: elements.last);
+      }
+
+      testWidgets('placeholder stays opaque while image fades in', (WidgetTester tester) async {
+        final placeholderProvider = TestImageProvider(placeholderImage);
+        final imageProvider = TestImageProvider(targetImage);
+
+        await tester.pumpWidget(
+          FadeInImage(
+            placeholder: placeholderProvider,
+            image: imageProvider,
+            fadeInDuration: animationDuration,
+            fadeInCurve: Curves.linear,
+            transition: FadeInImageTransition.fadeInOver,
+            excludeFromSemantics: true,
+          ),
+        );
+
+        placeholderProvider.complete();
+        await tester.pump();
+
+        imageProvider.complete();
+        await tester.pump();
+
+        // Placeholder should remain at full opacity while image fades in.
+        for (var i = 0; i < 5; i += 1) {
+          final ({FadeInImageElements placeholder, FadeInImageElements target}) images =
+              findFadeInOverImages(tester);
+          expect(
+            images.placeholder.rawImage.image!.isCloneOf(placeholderImage),
+            true,
+            reason: 'placeholder image should still be shown',
+          );
+          expect(
+            images.target.rawImage.image!.isCloneOf(targetImage),
+            true,
+            reason: 'target image should be shown',
+          );
+          expect(images.placeholder.opacity, moreOrLessEquals(1.0), reason: 'step $i');
+          expect(images.target.opacity, moreOrLessEquals(i / 5), reason: 'step $i');
+          await tester.pump(const Duration(milliseconds: 10));
+        }
+      });
+
+      testWidgets('placeholder is removed from tree once image fully fades in', (
+        WidgetTester tester,
+      ) async {
+        final placeholderProvider = TestImageProvider(placeholderImage);
+        final imageProvider = TestImageProvider(targetImage);
+
+        await tester.pumpWidget(
+          FadeInImage(
+            placeholder: placeholderProvider,
+            image: imageProvider,
+            fadeInDuration: animationDuration,
+            transition: FadeInImageTransition.fadeInOver,
+            excludeFromSemantics: true,
+          ),
+        );
+
+        placeholderProvider.complete();
+        imageProvider.complete();
+        await tester.pump();
+        expect(find.byType(Image), findsNWidgets(2));
+
+        await tester.pumpAndSettle();
+        // After the animation completes the placeholder should be removed.
+        expect(find.byType(Image), findsOneWidget);
+      });
+
+      testWidgets('image fades in within fadeInDuration without an added fade-out', (
+        WidgetTester tester,
+      ) async {
+        final placeholderProvider = TestImageProvider(placeholderImage);
+        final imageProvider = TestImageProvider(targetImage);
+
+        await tester.pumpWidget(
+          FadeInImage(
+            placeholder: placeholderProvider,
+            image: imageProvider,
+            fadeInDuration: animationDuration,
+            fadeInCurve: Curves.linear,
+            transition: FadeInImageTransition.fadeInOver,
+            excludeFromSemantics: true,
+          ),
+        );
+
+        placeholderProvider.complete();
+        imageProvider.complete();
+        await tester.pump();
+
+        // Halfway through fadeInDuration the image is halfway faded in. In
+        // sequential mode the target would still be at 0 during this window,
+        // so this confirms the fade-in starts immediately (no fade-out phase).
+        await tester.pump(animationDuration ~/ 2);
+        expect(findFadeInOverImages(tester).target.opacity, moreOrLessEquals(0.5));
+
+        // After the full fadeInDuration the image is completely faded in. If
+        // fadeOutDuration were (incorrectly) added to the total, the image
+        // would not yet be fully opaque here.
+        await tester.pump(animationDuration ~/ 2);
+        expect(findFadeInImage(tester).target.opacity, 1.0);
+      });
+
+      testWidgets('shows a cached image immediately when synchronously loaded', (
+        WidgetTester tester,
+      ) async {
+        final placeholderProvider = TestImageProvider(placeholderImage);
+        final imageProvider = TestImageProvider(targetImage);
+        imageProvider.resolve(ImageConfiguration.empty);
+        imageProvider.complete();
+
+        await tester.pumpWidget(
+          FadeInImage(
+            placeholder: placeholderProvider,
+            image: imageProvider,
+            transition: FadeInImageTransition.fadeInOver,
+          ),
+        );
+
+        expect(findFadeInImage(tester).target.rawImage.image!.isCloneOf(targetImage), true);
+        expect(findFadeInImage(tester).placeholder, isNull);
+        expect(findFadeInImage(tester).target.opacity, 1);
+      });
+
+      testWidgets('handles a zero fadeInDuration', (WidgetTester tester) async {
+        final placeholderProvider = TestImageProvider(placeholderImage);
+        final imageProvider = TestImageProvider(targetImage);
+
+        await tester.pumpWidget(
+          FadeInImage(
+            placeholder: placeholderProvider,
+            image: imageProvider,
+            fadeInDuration: Duration.zero,
+            transition: FadeInImageTransition.fadeInOver,
+            excludeFromSemantics: true,
+          ),
+        );
+
+        placeholderProvider.complete();
+        await tester.pump();
+        expect(findFadeInOverImages(tester).placeholder.opacity, 1);
+
+        // Without a fade-in the image appears at once and the placeholder is
+        // removed, rather than a zero-weight sequence item being built.
+        imageProvider.complete();
+        await tester.pumpAndSettle();
+        expect(findFadeInImage(tester).target.opacity, 1);
+        expect(find.byType(Image), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      });
+
+      testWidgets('asserts when fadeOutDuration is set', (WidgetTester tester) async {
+        expect(
+          () => FadeInImage(
+            placeholder: TestImageProvider(placeholderImage),
+            image: TestImageProvider(targetImage),
+            fadeOutDuration: const Duration(seconds: 1),
+            transition: FadeInImageTransition.fadeInOver,
+          ),
+          throwsAssertionError,
+        );
+      });
+
+      testWidgets('asserts when fadeOutCurve is set', (WidgetTester tester) async {
+        expect(
+          () => FadeInImage(
+            placeholder: TestImageProvider(placeholderImage),
+            image: TestImageProvider(targetImage),
+            fadeOutCurve: Curves.bounceIn,
+            transition: FadeInImageTransition.fadeInOver,
+          ),
+          throwsAssertionError,
+        );
+      });
+
+      testWidgets('memoryNetwork asserts when fadeOutCurve is set', (WidgetTester tester) async {
+        expect(
+          () => FadeInImage.memoryNetwork(
+            placeholder: Uint8List.fromList(kTransparentImage),
+            image: 'test.com',
+            fadeOutCurve: Curves.bounceIn,
+            transition: FadeInImageTransition.fadeInOver,
+          ),
+          throwsAssertionError,
+        );
+      });
+
+      testWidgets('memoryNetwork asserts when fadeOutDuration is set', (WidgetTester tester) async {
+        expect(
+          () => FadeInImage.memoryNetwork(
+            placeholder: Uint8List.fromList(kTransparentImage),
+            image: 'test.com',
+            fadeOutDuration: const Duration(seconds: 1),
+            transition: FadeInImageTransition.fadeInOver,
+          ),
+          throwsAssertionError,
+        );
+      });
+
+      testWidgets('assetNetwork asserts when fadeOutDuration is set', (WidgetTester tester) async {
+        expect(
+          () => FadeInImage.assetNetwork(
+            placeholder: 'placeholder.png',
+            image: 'test.com',
+            fadeOutDuration: const Duration(seconds: 1),
+            transition: FadeInImageTransition.fadeInOver,
+          ),
+          throwsAssertionError,
+        );
+      });
+
+      testWidgets('assetNetwork asserts when fadeOutCurve is set', (WidgetTester tester) async {
+        expect(
+          () => FadeInImage.assetNetwork(
+            placeholder: 'placeholder.png',
+            image: 'test.com',
+            fadeOutCurve: Curves.bounceIn,
+            transition: FadeInImageTransition.fadeInOver,
+          ),
+          throwsAssertionError,
+        );
       });
     });
   });

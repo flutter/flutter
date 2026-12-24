@@ -8,20 +8,57 @@ import 'dart:typed_data';
 import 'package:meta/meta.dart';
 import 'package:package_config/package_config.dart';
 import 'package:process/process.dart';
-import 'package:usage/uuid/uuid.dart';
+import 'package:uuid/uuid.dart';
 
 import 'artifacts.dart';
 import 'base/common.dart';
+import 'base/config.dart';
 import 'base/file_system.dart';
 import 'base/io.dart';
 import 'base/logger.dart';
 import 'base/platform.dart';
 import 'base/process.dart';
+import 'base/utils.dart';
 import 'build_info.dart';
+import 'bundle.dart';
+import 'cache.dart';
 import 'convert.dart';
+import 'dart/package_map.dart';
 
 /// Opt-in changes to the dart compilers.
 const kDartCompilerExperiments = <String>[];
+
+/// Whether DDC canary features are enabled.
+///
+/// This is the single source of truth for DDC canary mode. It controls both
+/// the flags passed to the frontend server when compiling with DDC (see
+/// [kDdcLibraryBundleFlags]) and which precompiled artifacts are served at
+/// runtime. Keeping these in sync is required: code compiled with canary
+/// features must be loaded alongside an SDK compiled the same way.
+///
+/// This must stay `true` until DDC emits the library bundle format without
+/// `--dartdevc-canary`. Until then, `--dartdevc-module-format=ddc` without
+/// canary selects the legacy DDC module format, which is no longer supported.
+const kDdcCanaryFeatures = true;
+
+// Flags passed when compiling with DDC.
+const kDdcLibraryBundleFlags = <String>[
+  '--dartdevc-module-format=ddc',
+  if (kDdcCanaryFeatures) '--dartdevc-canary',
+  '--no-js-strongly-connected-components',
+];
+
+/// Returns the frontend server options used when compiling [buildInfo] with
+/// DDC.
+///
+/// These options are part of the default cached kernel path (see
+/// [getDefaultCachedKernelPath]), so any code that reads or writes the cached
+/// kernel for DDC must use them to compute the same path as the compiler.
+List<String> ddcFrontEndOptions(BuildInfo buildInfo) => <String>[
+  ...buildInfo.extraFrontEndOptions,
+  ...kDdcLibraryBundleFlags,
+  ...deprecatedJsInteropCompilerFlags(buildInfo.deprecatedJsInterop),
+];
 
 /// The target model describes the set of core libraries that are available within
 /// the SDK.
@@ -58,6 +95,15 @@ class TargetModel {
 
   @override
   String toString() => _value;
+
+  /// Infers the appropriate [TargetModel] from a given [TargetPlatform].
+  static TargetModel fromTargetPlatform(TargetPlatform? platform) {
+    return switch (platform?.os) {
+      .web => TargetModel.dartdevc,
+      .fuchsia => TargetModel.flutterRunner,
+      _ => TargetModel.flutter,
+    };
+  }
 }
 
 class CompilerOutput {
@@ -84,9 +130,7 @@ enum StdoutState { CollectDiagnostic, CollectDependencies }
 
 /// Handles stdin/stdout communication with the frontend server.
 class StdoutHandler {
-  StdoutHandler({required Logger logger, required FileSystem fileSystem})
-    : _logger = logger,
-      _fileSystem = fileSystem {
+  StdoutHandler({required this._logger, required this._fileSystem}) {
     reset();
   }
 
@@ -206,22 +250,28 @@ List<String> buildModeOptions(BuildMode mode, List<String> dartDefines) => switc
   _ => throw Exception('Unknown BuildMode: $mode'),
 };
 
+final _extraFrontEndOptionsFilterSet = <String>{
+  // Don't allow for users to pass --include-unsupported-platform-library-stubs to bypass
+  // unsupported library compile time errors as this flag is only safe for use by developer
+  // tooling.
+  '--include-unsupported-platform-library-stubs',
+};
+
+Iterable<String>? _filterExtraFrontEndOptions(List<String>? options) =>
+    options?.where((e) => !_extraFrontEndOptionsFilterSet.contains(e));
+
 /// A compiler interface for producing single (non-incremental) kernel files.
 class KernelCompiler {
   KernelCompiler({
     required FileSystem fileSystem,
     required Logger logger,
-    required ProcessManager processManager,
-    required Artifacts artifacts,
-    required List<String> fileSystemRoots,
-    String? fileSystemScheme,
+    required this._processManager,
+    required this._artifacts,
+    required this._fileSystemRoots,
+    this._fileSystemScheme,
     @visibleForTesting StdoutHandler? stdoutHandler,
   }) : _logger = logger,
        _fileSystem = fileSystem,
-       _artifacts = artifacts,
-       _processManager = processManager,
-       _fileSystemScheme = fileSystemScheme,
-       _fileSystemRoots = fileSystemRoots,
        _stdoutHandler = stdoutHandler ?? StdoutHandler(logger: logger, fileSystem: fileSystem);
 
   final FileSystem _fileSystem;
@@ -268,7 +318,7 @@ class KernelCompiler {
       final File mainFile = _fileSystem.file(mainPath);
       final Uri mainFileUri = mainFile.uri;
       if (packagesPath != null) {
-        mainUri = packageConfig.toPackageUri(mainFileUri)?.toString();
+        mainUri = packageConfig.toPackageUriForWorkspace(mainFileUri)?.toString();
       }
       mainUri ??= toMultiRootPath(
         mainFileUri,
@@ -291,7 +341,7 @@ class KernelCompiler {
     if (dartPluginRegistrant != null && dartPluginRegistrant.existsSync()) {
       final Uri dartPluginRegistrantFileUri = dartPluginRegistrant.uri;
       dartPluginRegistrantUri =
-          packageConfig.toPackageUri(dartPluginRegistrantFileUri)?.toString() ??
+          packageConfig.toPackageUriForWorkspace(dartPluginRegistrantFileUri)?.toString() ??
           toMultiRootPath(
             dartPluginRegistrantFileUri,
             _fileSystemScheme,
@@ -300,32 +350,13 @@ class KernelCompiler {
           );
     }
 
-    final List<String> commandToStartFrontendServer;
-    if (frontendServerStarterPath != null && frontendServerStarterPath.isNotEmpty) {
-      final String engineDartPath = _artifacts.getArtifactPath(
-        Artifact.engineDartBinary,
-        platform: platform,
-      );
-      if (!_processManager.canRun(engineDartPath)) {
-        throwToolExit('Unable to find Dart binary at $engineDartPath');
-      }
-      commandToStartFrontendServer = <String>[engineDartPath, frontendServerStarterPath];
-    } else {
-      final String engineDartAotRuntimePath = _artifacts.getArtifactPath(
-        Artifact.engineDartAotRuntime,
-        platform: platform,
-      );
-      if (!_processManager.canRun(engineDartAotRuntimePath)) {
-        throwToolExit('Unable to find dartaotruntime binary at $engineDartAotRuntimePath');
-      }
-      commandToStartFrontendServer = <String>[
-        engineDartAotRuntimePath,
-        _artifacts.getArtifactPath(
-          Artifact.frontendServerSnapshotForEngineDartSdk,
-          platform: platform,
-        ),
-      ];
-    }
+    final List<String> commandToStartFrontendServer = _commandToStartFrontendServer(
+      artifacts: _artifacts,
+      processManager: _processManager,
+      fileSystem: _fileSystem,
+      frontendServerStarterPath: frontendServerStarterPath,
+      platform: platform,
+    );
 
     final List<String> command =
         commandToStartFrontendServer +
@@ -336,7 +367,7 @@ class KernelCompiler {
           '--no-print-incremental-dependencies',
           for (final Object dartDefine in dartDefines) '-D$dartDefine',
           ...buildModeOptions(buildMode, dartDefines),
-          if (trackWidgetCreation) '--track-widget-creation',
+          if (trackWidgetCreation) '--track-creation-locations',
           if (!linkPlatformKernelIn) '--no-link-platform',
           if (aot) ...<String>[
             '--aot',
@@ -370,24 +401,71 @@ class KernelCompiler {
           if (nativeAssets != null) ...<String>['--native-assets', nativeAssets],
           // See: https://github.com/flutter/flutter/issues/103994
           '--verbosity=error',
-          ...?extraFrontEndOptions,
+          ...?_filterExtraFrontEndOptions(extraFrontEndOptions),
           mainUri ?? '--native-assets-only',
         ];
 
     _logger.printTrace(command.join(' '));
     final Process server = await _processManager.start(command);
 
-    server.stderr.transform<String>(utf8.decoder).listen(_logger.printError);
-    server.stdout
-        .transform<String>(utf8.decoder)
-        .transform<String>(const LineSplitter())
-        .listen(_stdoutHandler.handler);
+    // Use permissive decoder for compiler stderr which may contain invalid UTF-8
+    server.stderr.transform<String>(utf8AllowMalformed.decoder).listen(_logger.printError);
+    server.stdout.transform(utf8LineDecoder).listen(_stdoutHandler.handler);
     final int exitCode = await server.exitCode;
     if (exitCode == 0) {
       return _stdoutHandler.compilerOutput?.future;
     }
     return null;
   }
+}
+
+/// Returns the command used to start the frontend server.
+///
+/// When [frontendServerStarterPath] is provided, the frontend server is run
+/// from source with the Dart binary. Otherwise its AOT snapshot is run with
+/// `dartaotruntime`, which must be present in the Flutter cache. If it is not
+/// (for example because the cache is corrupted, partially downloaded, or
+/// quarantined by antivirus software), the tool exits with an actionable
+/// message instead of crashing when the process fails to start.
+List<String> _commandToStartFrontendServer({
+  required Artifacts artifacts,
+  required ProcessManager processManager,
+  required FileSystem fileSystem,
+  required String? frontendServerStarterPath,
+  required TargetPlatform? platform,
+}) {
+  if (frontendServerStarterPath != null && frontendServerStarterPath.isNotEmpty) {
+    return <String>[
+      artifacts.getArtifactPath(Artifact.engineDartBinary, platform: platform),
+      frontendServerStarterPath,
+    ];
+  }
+  final String engineDartAotRuntimePath = artifacts.getArtifactPath(
+    Artifact.engineDartAotRuntime,
+    platform: platform,
+  );
+  if (!processManager.canRun(engineDartAotRuntimePath)) {
+    if (artifacts.localEngineInfo != null) {
+      throwToolExit(
+        'Unable to find dartaotruntime binary at $engineDartAotRuntimePath. '
+        'Rebuild your local engine to generate the missing binary.',
+      );
+    }
+    if (artifacts.usesLocalArtifacts) {
+      throwToolExit('Unable to find dartaotruntime binary at $engineDartAotRuntimePath.');
+    }
+    // Derive the cache directory from the Dart SDK path's parent so that the
+    // public Artifacts interface does not require changes.
+    final String dartSdkDir = artifacts.getArtifactPath(Artifact.engineDartSdkPath);
+    Cache.throwDartSdkCacheCorruptionToolExit(
+      cacheDir: fileSystem.directory(dartSdkDir).parent,
+      message: 'Unable to find dartaotruntime binary at $engineDartAotRuntimePath.',
+    );
+  }
+  return <String>[
+    engineDartAotRuntimePath,
+    artifacts.getArtifactPath(Artifact.frontendServerSnapshotForEngineDartSdk, platform: platform),
+  ];
 }
 
 /// Class that allows to serialize compilation requests to the compiler.
@@ -464,6 +542,7 @@ class _CompileExpressionToJsRequest extends _CompilationRequest {
   _CompileExpressionToJsRequest(
     super.completer,
     this.libraryUri,
+    this.scriptUri,
     this.line,
     this.column,
     this.jsModules,
@@ -473,6 +552,7 @@ class _CompileExpressionToJsRequest extends _CompilationRequest {
   );
 
   final String? libraryUri;
+  final String? scriptUri;
   final int line;
   final int column;
   final Map<String, String>? jsModules;
@@ -492,37 +572,96 @@ class _RejectRequest extends _CompilationRequest {
   Future<CompilerOutput?> _run(DefaultResidentCompiler compiler) async => compiler._reject();
 }
 
-/// Wrapper around incremental frontend server compiler, that communicates with
-/// server via stdin/stdout.
-///
-/// The wrapper is intended to stay resident in memory as user changes, reloads,
-/// restarts the Flutter app.
-abstract class ResidentCompiler {
-  factory ResidentCompiler(
-    String sdkRoot, {
-    required BuildMode buildMode,
+/// A factory for generating [ResidentCompiler] instances.
+class ResidentCompilerFactory {
+  const ResidentCompilerFactory();
+
+  ResidentCompiler create({
+    required TargetPlatform targetPlatform,
+    required BuildInfo buildInfo,
     required Logger logger,
     required ProcessManager processManager,
     required Artifacts artifacts,
     required Platform platform,
     required FileSystem fileSystem,
     required ShutdownHooks shutdownHooks,
-    bool testCompilation,
-    bool trackWidgetCreation,
-    String packagesPath,
-    List<String> fileSystemRoots,
-    String? fileSystemScheme,
-    String initializeFromDill,
-    bool assumeInitializeFromDillUpToDate,
-    TargetModel targetModel,
-    bool unsafePackageSerialization,
-    String? frontendServerStarterPath,
-    List<String> extraFrontEndOptions,
-    String platformDill,
-    List<String>? dartDefines,
-    String librariesSpec,
-  }) = DefaultResidentCompiler;
+    required Config config,
+    bool testCompilation = false,
+    TargetModel? targetModelOverride,
+  }) {
+    String sdkRoot = artifacts.getArtifactPath(
+      Artifact.flutterPatchedSdkPath,
+      platform: targetPlatform,
+      mode: buildInfo.mode,
+    );
+    String? platformDillPath;
+    String? librariesSpec;
+    TargetModel targetModel = targetModelOverride ?? .flutter;
 
+    // Configure the compiler to target the DDC runtime.
+    if (targetPlatform case .web_javascript) {
+      sdkRoot = artifacts.getHostArtifact(HostArtifact.flutterWebSdk).path;
+      targetModel = .dartdevc;
+
+      const platformDillName = 'ddc_outline.dill';
+      platformDillPath = fileSystem
+          .file(
+            fileSystem.path.join(
+              artifacts.getHostArtifact(.webPlatformKernelFolder).path,
+              platformDillName,
+            ),
+          )
+          .absolute
+          .uri
+          .toString();
+
+      librariesSpec = fileSystem
+          .file(artifacts.getHostArtifact(.flutterWebLibrariesJson))
+          .uri
+          .toString();
+
+      buildInfo = buildInfo.copyWith(
+        // Override the filesystem scheme so that the frontend_server can find
+        // the generated entrypoint code.
+        fileSystemScheme: 'org-dartlang-app',
+        extraFrontEndOptions: ddcFrontEndOptions(buildInfo),
+      );
+    } else {
+      if (targetPlatform case .fuchsia_arm64 || .fuchsia_x64) {
+        targetModel = .flutterRunner;
+      }
+      buildInfo = buildInfo.copyWith(
+        extraFrontEndOptions: [
+          ...buildInfo.extraFrontEndOptions,
+          '--enable-experiment=alternative-invalidation-strategy',
+        ],
+      );
+    }
+
+    return DefaultResidentCompiler(
+      sdkRoot,
+      buildInfo: buildInfo,
+      logger: logger,
+      processManager: processManager,
+      artifacts: artifacts,
+      platform: platform,
+      fileSystem: fileSystem,
+      shutdownHooks: shutdownHooks,
+      config: config,
+      targetModel: targetModel,
+      platformDill: platformDillPath,
+      librariesSpec: librariesSpec,
+      testCompilation: testCompilation,
+    );
+  }
+}
+
+/// Wrapper around incremental frontend server compiler, that communicates with
+/// server via stdin/stdout.
+///
+/// The wrapper is intended to stay resident in memory as user changes, reloads,
+/// restarts the Flutter app.
+abstract interface class ResidentCompiler {
   // TODO(zanderso): find a better way to configure additional file system
   // roots from the runner.
   // See: https://github.com/flutter/flutter/issues/50494
@@ -591,6 +730,7 @@ abstract class ResidentCompiler {
   /// compilation result and a number of errors.
   Future<CompilerOutput?> compileExpressionToJs(
     String libraryUri,
+    String scriptUri,
     int line,
     int column,
     Map<String, String> jsModules,
@@ -621,40 +761,57 @@ abstract class ResidentCompiler {
 class DefaultResidentCompiler implements ResidentCompiler {
   DefaultResidentCompiler(
     String sdkRoot, {
-    required this.buildMode,
+    required BuildInfo buildInfo,
     required Logger logger,
-    required ProcessManager processManager,
+    required this._processManager,
     required this.artifacts,
-    required Platform platform,
-    required FileSystem fileSystem,
-    required ShutdownHooks shutdownHooks,
+    required this._platform,
+    required this._fileSystem,
+    required this._shutdownHooks,
+    required Config config,
     this.testCompilation = false,
-    this.trackWidgetCreation = true,
-    this.packagesPath,
-    List<String> fileSystemRoots = const <String>[],
-    this.fileSystemScheme,
-    this.initializeFromDill,
-    this.assumeInitializeFromDillUpToDate = false,
     this.targetModel = TargetModel.flutter,
-    this.unsafePackageSerialization = false,
-    this.frontendServerStarterPath,
-    this.extraFrontEndOptions,
     this.platformDill,
-    List<String>? dartDefines,
     this.librariesSpec,
     @visibleForTesting StdoutHandler? stdoutHandler,
-  }) : _logger = logger,
-       _processManager = processManager,
-       _shutdownHooks = shutdownHooks,
-       _stdoutHandler = stdoutHandler ?? StdoutHandler(logger: logger, fileSystem: fileSystem),
-       _platform = platform,
-       dartDefines = dartDefines ?? const <String>[],
+  }) : buildMode = buildInfo.mode,
+       trackWidgetCreation = buildInfo.trackWidgetCreation,
+       includeUnsupportedPlatformLibraryStubs = buildInfo.includeUnsupportedPlatformLibraryStubs,
+       packagesPath = buildInfo.packageConfigPath,
+       initializeFromDill =
+           buildInfo.initializeFromDill ??
+           getDefaultCachedKernelPath(
+             config: config,
+             fileSystem: _fileSystem,
+             trackWidgetCreation: buildInfo.trackWidgetCreation,
+             dartDefines: buildInfo.dartDefines,
+             targetModel: targetModel,
+             extraFrontEndOptions: buildInfo.extraFrontEndOptions,
+           ),
+       extraFrontEndOptions = buildInfo.extraFrontEndOptions,
+       fileSystemScheme = buildInfo.fileSystemScheme,
+       assumeInitializeFromDillUpToDate = buildInfo.assumeInitializeFromDillUpToDate,
+       frontendServerStarterPath = buildInfo.frontendServerStarterPath,
+       _logger = logger,
+       _stdoutHandler = stdoutHandler ?? StdoutHandler(logger: logger, fileSystem: _fileSystem),
+       dartDefines = buildInfo.dartDefines,
        // This is a URI, not a file path, so the forward slash is correct even on Windows.
        sdkRoot = sdkRoot.endsWith('/') ? sdkRoot : '$sdkRoot/',
        // Make a copy, we might need to modify it later.
-       fileSystemRoots = List<String>.from(fileSystemRoots);
+       fileSystemRoots = List<String>.from(buildInfo.fileSystemRoots) {
+    // Currently, the only developer tooling that requires support for importing unsupported
+    // platform libraries at compile time is the widget previewer. Only developer tooling use cases
+    // should support this, so this is restricted to the widget previewer's runtime target for now.
+    if (includeUnsupportedPlatformLibraryStubs && targetModel != TargetModel.dartdevc) {
+      throw StateError(
+        'includeUnsupportedPlatformLibraryStubs should only be used by the widget-preview '
+        'command.',
+      );
+    }
+  }
 
   final Logger _logger;
+  final FileSystem _fileSystem;
   final ProcessManager _processManager;
   final Artifacts artifacts;
   final Platform _platform;
@@ -663,13 +820,13 @@ class DefaultResidentCompiler implements ResidentCompiler {
   final bool testCompilation;
   final BuildMode buildMode;
   final bool trackWidgetCreation;
+  final bool includeUnsupportedPlatformLibraryStubs;
   final String? packagesPath;
   final TargetModel targetModel;
   final List<String> fileSystemRoots;
   final String? fileSystemScheme;
   final String? initializeFromDill;
   final bool assumeInitializeFromDillUpToDate;
-  final bool unsafePackageSerialization;
   final String? frontendServerStarterPath;
   final List<String>? extraFrontEndOptions;
   final List<String> dartDefines;
@@ -743,13 +900,15 @@ class DefaultResidentCompiler implements ResidentCompiler {
     _stdoutHandler._suppressCompilerMessages = request.suppressErrors;
 
     final String mainUri =
-        request.packageConfig.toPackageUri(request.mainUri)?.toString() ??
+        request.packageConfig.toPackageUriForWorkspace(request.mainUri)?.toString() ??
         toMultiRootPath(request.mainUri, fileSystemScheme, fileSystemRoots, _platform.isWindows);
 
     String? additionalSourceUri;
     if (request.additionalSourceUri != null) {
       additionalSourceUri =
-          request.packageConfig.toPackageUri(request.additionalSourceUri!)?.toString() ??
+          request.packageConfig
+              .toPackageUriForWorkspace(request.additionalSourceUri!)
+              ?.toString() ??
           toMultiRootPath(
             request.additionalSourceUri!,
             fileSystemScheme,
@@ -768,7 +927,7 @@ class DefaultResidentCompiler implements ResidentCompiler {
         nativeAssetsUri: nativeAssets,
       );
     }
-    final String inputKey = Uuid().generateV4();
+    final String inputKey = const Uuid().v4();
 
     if (nativeAssets != null && nativeAssets.isNotEmpty) {
       server.stdin.writeln('native-assets $nativeAssets');
@@ -788,7 +947,7 @@ class DefaultResidentCompiler implements ResidentCompiler {
           message = fileUri.toString();
         } else {
           message =
-              request.packageConfig.toPackageUri(fileUri)?.toString() ??
+              request.packageConfig.toPackageUriForWorkspace(fileUri)?.toString() ??
               toMultiRootPath(fileUri, fileSystemScheme, fileSystemRoots, _platform.isWindows);
         }
         server.stdin.writeln(message);
@@ -827,87 +986,74 @@ class DefaultResidentCompiler implements ResidentCompiler {
     final TargetPlatform? platform = (targetModel == TargetModel.dartdevc)
         ? TargetPlatform.web_javascript
         : null;
-    late final List<String> commandToStartFrontendServer;
-    if (frontendServerStarterPath != null && frontendServerStarterPath!.isNotEmpty) {
-      commandToStartFrontendServer = <String>[
-        artifacts.getArtifactPath(Artifact.engineDartBinary, platform: platform),
-        frontendServerStarterPath!,
-      ];
-    } else {
-      commandToStartFrontendServer = <String>[
-        artifacts.getArtifactPath(Artifact.engineDartAotRuntime, platform: platform),
-        artifacts.getArtifactPath(
-          Artifact.frontendServerSnapshotForEngineDartSdk,
-          platform: platform,
-        ),
-      ];
-    }
+    final List<String> commandToStartFrontendServer = _commandToStartFrontendServer(
+      artifacts: artifacts,
+      processManager: _processManager,
+      fileSystem: _fileSystem,
+      frontendServerStarterPath: frontendServerStarterPath,
+      platform: platform,
+    );
 
-    final List<String> command =
-        commandToStartFrontendServer +
-        <String>[
-          '--sdk-root',
-          sdkRoot,
-          '--incremental',
-          if (testCompilation) '--no-print-incremental-dependencies',
-          '--target=$targetModel',
-          // TODO(annagrin): remove once this becomes the default behavior
-          // in the frontend_server.
-          // https://github.com/flutter/flutter/issues/59902
-          '--experimental-emit-debug-metadata',
-          for (final Object dartDefine in dartDefines) '-D$dartDefine',
-          if (outputPath != null) ...<String>['--output-dill', outputPath],
-          // If we have a platform dill, we don't need to pass the libraries spec,
-          // since the information is embedded in the .dill file.
-          if (librariesSpec != null && platformDill == null) ...<String>[
-            '--libraries-spec',
-            librariesSpec!,
-          ],
-          if (packagesPath != null) ...<String>['--packages', packagesPath!],
-          ...buildModeOptions(buildMode, dartDefines),
-          if (trackWidgetCreation) '--track-widget-creation',
-          for (final String root in fileSystemRoots) ...<String>['--filesystem-root', root],
-          if (fileSystemScheme != null) ...<String>['--filesystem-scheme', fileSystemScheme!],
-          if (initializeFromDill != null) ...<String>[
-            '--initialize-from-dill',
-            initializeFromDill!,
-          ],
-          if (assumeInitializeFromDillUpToDate) '--assume-initialize-from-dill-up-to-date',
-          if (additionalSourceUri != null) ...<String>[
-            '--source',
-            additionalSourceUri,
-            '--source',
-            'package:flutter/src/dart_plugin_registrant.dart',
-            '-Dflutter.dart_plugin_registrant=$additionalSourceUri',
-          ],
-          if (nativeAssetsUri != null) ...<String>['--native-assets', nativeAssetsUri],
-          if (platformDill != null) ...<String>['--platform', platformDill!],
-          if (unsafePackageSerialization) '--unsafe-package-serialization',
-          // See: https://github.com/flutter/flutter/issues/103994
-          '--verbosity=error',
-          ...?extraFrontEndOptions,
-        ];
+    final command = <String>[
+      ...commandToStartFrontendServer,
+      '--sdk-root',
+      sdkRoot,
+      '--incremental',
+      if (testCompilation) '--no-print-incremental-dependencies',
+      '--target=$targetModel',
+      // TODO(annagrin): remove once this becomes the default behavior
+      // in the frontend_server.
+      // https://github.com/flutter/flutter/issues/59902
+      '--experimental-emit-debug-metadata',
+      for (final Object dartDefine in dartDefines) '-D$dartDefine',
+      if (outputPath != null) ...<String>['--output-dill', outputPath],
+      // If we have a platform dill, we don't need to pass the libraries spec,
+      // since the information is embedded in the .dill file.
+      if (librariesSpec != null && platformDill == null) ...<String>[
+        '--libraries-spec',
+        librariesSpec!,
+      ],
+      if (packagesPath != null) ...<String>['--packages', packagesPath!],
+      ...buildModeOptions(buildMode, dartDefines),
+      if (trackWidgetCreation) '--track-creation-locations',
+      if (includeUnsupportedPlatformLibraryStubs) '--include-unsupported-platform-library-stubs',
+      for (final String root in fileSystemRoots) ...<String>['--filesystem-root', root],
+      if (fileSystemScheme != null) ...<String>['--filesystem-scheme', fileSystemScheme!],
+      if (initializeFromDill != null) ...<String>['--initialize-from-dill', initializeFromDill!],
+      if (assumeInitializeFromDillUpToDate) '--assume-initialize-from-dill-up-to-date',
+      if (additionalSourceUri != null) ...<String>[
+        '--source',
+        additionalSourceUri,
+        '--source',
+        'package:flutter/src/dart_plugin_registrant.dart',
+        '-Dflutter.dart_plugin_registrant=$additionalSourceUri',
+      ],
+      if (nativeAssetsUri != null) ...<String>['--native-assets', nativeAssetsUri],
+      if (platformDill != null) ...<String>['--platform', platformDill!],
+      // See: https://github.com/flutter/flutter/issues/103994
+      '--verbosity=error',
+      ...?_filterExtraFrontEndOptions(extraFrontEndOptions),
+    ];
     _logger.printTrace(command.join(' '));
-    _server = await _processManager.start(command);
+    final Process server = await _processManager.start(command);
+    _server = server;
     _server?.stdout
-        .transform<String>(utf8.decoder)
-        .transform<String>(const LineSplitter())
+        .transform(utf8LineDecoder)
         .listen(
           _stdoutHandler.handler,
           onDone: () {
             // when outputFilename future is not completed, but stdout is closed
             // process has died unexpectedly.
-            if (_stdoutHandler.compilerOutput?.isCompleted == false) {
+            if (_stdoutHandler.compilerOutput?.isCompleted == false &&
+                !_shutdownHooks.isShuttingDown) {
               _stdoutHandler.compilerOutput?.complete();
               throwToolExit('The Dart compiler exited unexpectedly.');
             }
           },
         );
 
-    _server?.stderr
-        .transform<String>(utf8.decoder)
-        .transform<String>(const LineSplitter())
-        .listen(_logger.printError);
+    // Use permissive decoder for compiler stderr which may contain invalid UTF-8
+    _server?.stderr.transform(utf8AllowMalformedLineDecoder).listen(_logger.printError);
 
     unawaited(
       _server?.exitCode.then((int code) {
@@ -920,14 +1066,39 @@ class DefaultResidentCompiler implements ResidentCompiler {
     );
 
     if (nativeAssetsUri != null && nativeAssetsUri.isNotEmpty) {
-      _server?.stdin.writeln('native-assets $nativeAssetsUri');
-      _logger.printTrace('<- native-assets $nativeAssetsUri');
+      if (!await _writelnToServerStdin(server.stdin, 'native-assets $nativeAssetsUri')) {
+        return _stdoutHandler.compilerOutput?.future;
+      }
     }
 
-    _server?.stdin.writeln('compile $scriptUri');
-    _logger.printTrace('<- compile $scriptUri');
+    await _writelnToServerStdin(server.stdin, 'compile $scriptUri');
 
     return _stdoutHandler.compilerOutput?.future;
+  }
+
+  /// Writes [line] to [stdin], the stdin of the frontend server process.
+  ///
+  /// If the frontend server exits right after starting, writing to its stdin
+  /// fails, for example with a "Broken pipe" [SocketException]. The listeners
+  /// on its stdout and exit code already report that failure, so the write
+  /// error is only logged.
+  ///
+  /// Returns whether the write succeeded. After a failed write, [stdin] must
+  /// not be written to again.
+  Future<bool> _writelnToServerStdin(IOSink stdin, String line) async {
+    var succeeded = true;
+    await ProcessUtils.writelnToStdinGuarded(
+      stdin: stdin,
+      line: line,
+      onError: (Object error, _) {
+        succeeded = false;
+        _logger.printTrace('Failed to write to the frontend server: $error');
+      },
+    );
+    if (succeeded) {
+      _logger.printTrace('<- $line');
+    }
+    return succeeded;
   }
 
   @override
@@ -975,25 +1146,25 @@ class DefaultResidentCompiler implements ResidentCompiler {
       return null;
     }
 
-    final String inputKey = Uuid().generateV4();
     server.stdin
-      ..writeln('compile-expression $inputKey')
-      ..writeln(request.expression);
-    request.definitions?.forEach(server.stdin.writeln);
-    server.stdin.writeln(inputKey);
-    request.definitionTypes?.forEach(server.stdin.writeln);
-    server.stdin.writeln(inputKey);
-    request.typeDefinitions?.forEach(server.stdin.writeln);
-    server.stdin.writeln(inputKey);
-    request.typeBounds?.forEach(server.stdin.writeln);
-    server.stdin.writeln(inputKey);
-    request.typeDefaults?.forEach(server.stdin.writeln);
-    server.stdin
-      ..writeln(inputKey)
-      ..writeln(request.libraryUri ?? '')
-      ..writeln(request.klass ?? '')
-      ..writeln(request.method ?? '')
-      ..writeln(request.isStatic);
+      ..writeln('JSON_INPUT')
+      ..writeln(
+        json.encode(<String, Object?>{
+          'type': 'COMPILE_EXPRESSION',
+          'data': <String, Object?>{
+            'expression': request.expression,
+            'definitions': request.definitions ?? <String>[],
+            'definitionTypes': request.definitionTypes ?? <String>[],
+            'typeDefinitions': request.typeDefinitions ?? <String>[],
+            'typeBounds': request.typeBounds ?? <String>[],
+            'typeDefaults': request.typeDefaults ?? <String>[],
+            'libraryUri': request.libraryUri ?? '',
+            'class': request.klass,
+            'method': request.method,
+            'static': request.isStatic,
+          },
+        }),
+      );
 
     return _stdoutHandler.compilerOutput?.future;
   }
@@ -1001,6 +1172,7 @@ class DefaultResidentCompiler implements ResidentCompiler {
   @override
   Future<CompilerOutput?> compileExpressionToJs(
     String libraryUri,
+    String scriptUri,
     int line,
     int column,
     Map<String, String> jsModules,
@@ -1017,6 +1189,7 @@ class DefaultResidentCompiler implements ResidentCompiler {
       _CompileExpressionToJsRequest(
         completer,
         libraryUri,
+        scriptUri,
         line,
         column,
         jsModules,
@@ -1038,23 +1211,23 @@ class DefaultResidentCompiler implements ResidentCompiler {
       return null;
     }
 
-    final String inputKey = Uuid().generateV4();
     server.stdin
-      ..writeln('compile-expression-to-js $inputKey')
-      ..writeln(request.libraryUri ?? '')
-      ..writeln(request.line)
-      ..writeln(request.column);
-    request.jsModules?.forEach((String k, String v) {
-      server.stdin.writeln('$k:$v');
-    });
-    server.stdin.writeln(inputKey);
-    request.jsFrameValues?.forEach((String k, String v) {
-      server.stdin.writeln('$k:$v');
-    });
-    server.stdin
-      ..writeln(inputKey)
-      ..writeln(request.moduleName ?? '')
-      ..writeln(request.expression ?? '');
+      ..writeln('JSON_INPUT')
+      ..writeln(
+        json.encode({
+          'type': 'COMPILE_EXPRESSION_JS',
+          'data': {
+            'expression': request.expression,
+            'libraryUri': request.libraryUri,
+            'scriptUri': request.scriptUri,
+            'line': request.line,
+            'column': request.column,
+            'jsModules': request.jsModules,
+            'jsFrameValues': request.jsFrameValues,
+            'moduleName': request.moduleName,
+          },
+        }),
+      );
 
     return _stdoutHandler.compilerOutput?.future;
   }

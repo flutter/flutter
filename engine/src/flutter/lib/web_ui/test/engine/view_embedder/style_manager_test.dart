@@ -5,7 +5,6 @@
 import 'package:test/bootstrap/browser.dart';
 import 'package:test/test.dart';
 import 'package:ui/src/engine.dart';
-import 'package:ui/ui_web/src/ui_web.dart' as ui_web;
 
 import '../../common/matchers.dart';
 
@@ -18,6 +17,9 @@ void doTests() {
     test('attachGlobalStyles hides the outline when focused', () {
       final DomElement flutterViewElement = createDomElement(DomManager.flutterViewTagName);
 
+      // Set a tab index so that the element is focusable.
+      flutterViewElement.tabIndex = 0;
+
       domDocument.body!.append(flutterViewElement);
       StyleManager.attachGlobalStyles(
         node: flutterViewElement,
@@ -25,10 +27,20 @@ void doTests() {
         styleNonce: 'testing',
         cssSelectorPrefix: DomManager.flutterViewTagName,
       );
-      final String expected = ui_web.browser.browserEngine == ui_web.BrowserEngine.firefox
+      final Object expected = isFirefox
           ? 'rgb(0, 0, 0) 0px'
-          : 'rgb(0, 0, 0) none 0px';
-      final String got = domWindow.getComputedStyle(flutterViewElement, 'focus').outline;
+          : anyOf(<String>[
+              'rgb(0, 0, 0) none 0px',
+              '0px none rgb(0, 0, 0)',
+              // In WebKit, `:focus` does not match when the Safari window lacks
+              // OS-level WindowServer focus (`!domDocument.hasFocus()`), returning
+              // the initial unfocused outline width (`medium` = `3px`) with `none`.
+              if (isSafari && !domDocument.hasFocus()) '3px none rgb(0, 0, 0)',
+            ]);
+
+      // Focus the element.
+      flutterViewElement.focusWithoutScroll();
+      final String got = domWindow.getComputedStyle(flutterViewElement).outline;
 
       expect(got, expected);
     });
@@ -58,6 +70,12 @@ void doTests() {
       StyleManager.styleSemanticsHost(semanticsHost, 4.0);
       expect(semanticsHost.style.transform, 'scale(0.25)');
       expect(semanticsHost.style.position, 'absolute');
+      // The host must be anchored at the view origin. Without an explicit
+      // left/top it falls back to a static position flowed after its sibling
+      // hosts, offsetting the whole semantics tree. See:
+      // https://github.com/flutter/flutter/issues/190483
+      expect(semanticsHost.style.left, '0px');
+      expect(semanticsHost.style.top, '0px');
       expect(semanticsHost.style.transformOrigin, anyOf('0px 0px 0px', '0px 0px'));
     });
 

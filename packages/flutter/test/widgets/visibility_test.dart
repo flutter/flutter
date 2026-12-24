@@ -31,8 +31,8 @@ class _TestStateState extends State<TestState> {
 
 void main() {
   testWidgets('Visibility', (WidgetTester tester) async {
-    final SemanticsTester semantics = SemanticsTester(tester);
-    final List<String> log = <String>[];
+    final semantics = SemanticsTester(tester);
+    final log = <String>[];
 
     final Widget testChild = GestureDetector(
       onTap: () {
@@ -492,6 +492,18 @@ void main() {
     },
   );
 
+  testWidgets(
+    'Visibility throws assertion error if maintainFocusability is true without maintainState',
+    (WidgetTester tester) async {
+      expect(() {
+        Visibility(
+          maintainFocusability: true,
+          child: const Text('hello', textDirection: TextDirection.ltr),
+        );
+      }, throwsAssertionError);
+    },
+  );
+
   testWidgets('Visibility does not force compositing when visible and maintain*', (
     WidgetTester tester,
   ) async {
@@ -566,7 +578,7 @@ void main() {
   testWidgets('Visibility.of works when multiple Visibility widgets are in hierarchy', (
     WidgetTester tester,
   ) async {
-    bool didChangeDependencies = false;
+    var didChangeDependencies = false;
     void handleDidChangeDependencies() {
       didChangeDependencies = true;
     }
@@ -608,6 +620,17 @@ void main() {
     await tester.pumpWidget(newWidget(ancestorIsVisible: false, descendantIsVisible: true));
     expect(didChangeDependencies, isTrue);
     expect(find.text('is visible ? false', skipOffstage: false), findsOneWidget);
+  });
+
+  testWidgets('Visibility does not crash at zero area', (WidgetTester tester) async {
+    tester.view.physicalSize = Size.zero;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      const TestWidgetsApp(
+        home: Center(child: Visibility(child: Placeholder())),
+      ),
+    );
+    expect(tester.getSize(find.byType(Visibility)), Size.zero);
   });
 }
 

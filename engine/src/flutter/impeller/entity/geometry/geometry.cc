@@ -36,7 +36,7 @@ GeometryResult Geometry::ComputePositionGeometry(
       .type = generator.GetTriangleType(),
       .vertex_buffer =
           {
-              .vertex_buffer = renderer.GetTransientsBuffer().Emplace(
+              .vertex_buffer = renderer.GetTransientsDataBuffer().Emplace(
                   count * sizeof(VT), alignof(VT),
                   [&generator](uint8_t* buffer) {
                     auto vertices = reinterpret_cast<VT*>(buffer);
@@ -133,7 +133,7 @@ std::unique_ptr<Geometry> Geometry::MakeRoundSuperellipse(
   return std::make_unique<RoundSuperellipseGeometry>(rect, corner_radius);
 }
 
-bool Geometry::CoversArea(const Matrix& transform, const Rect& rect) const {
+bool Geometry::CoversArea(const Matrix& transform, const IRect& rect) const {
   return false;
 }
 

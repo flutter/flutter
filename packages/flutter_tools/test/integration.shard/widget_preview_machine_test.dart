@@ -8,7 +8,6 @@ import 'dart:convert';
 import 'package:file/file.dart';
 import 'package:flutter_tools/src/base/io.dart';
 import 'package:flutter_tools/src/commands/widget_preview.dart';
-import 'package:flutter_tools/src/widget_preview/dtd_services.dart';
 import 'package:http/http.dart';
 import 'package:process/process.dart';
 
@@ -16,20 +15,28 @@ import '../src/common.dart';
 import 'test_data/basic_project.dart';
 import 'test_utils.dart';
 
-typedef ExpectedEvent = ({String event, FutureOr<void> Function(Map<String, Object?>)? validator});
+typedef ExpectedEvent = ({String event, FutureOr<bool> Function(Map<String, Object?>)? validator});
 
 final launchEvents = <ExpectedEvent>[
   (
+    event: 'widget_preview.initializing',
+    validator: (Map<String, Object?> params) {
+      return params.containsKey('pid');
+    },
+  ),
+  (
     event: 'widget_preview.started',
     validator: (Map<String, Object?> params) async {
-      if (params case {'uri': final String uri}) {
+      if (params case {'url': final String uri}) {
         try {
           final Response response = await get(Uri.parse(uri));
-          expect(response.statusCode, HttpStatus.ok, reason: 'Failed to retrieve widget previewer');
+          return response.statusCode == HttpStatus.ok;
+          // ignore: avoid_catches_without_on_clauses
         } catch (e) {
-          fail('Failed to access widget previewer: $e');
+          printOnFailure('Failed to access widget previewer: $e');
         }
       }
+      return false;
     },
   ),
 ];
@@ -37,7 +44,6 @@ final launchEvents = <ExpectedEvent>[
 void main() {
   late Directory tempDir;
   Process? process;
-  DtdLauncher? dtdLauncher;
   final project = BasicProject();
   const ProcessManager processManager = LocalProcessManager();
 
@@ -49,8 +55,6 @@ void main() {
   tearDown(() async {
     process?.kill();
     process = null;
-    await dtdLauncher?.dispose();
-    dtdLauncher = null;
     tryToDelete(tempDir);
   });
 
@@ -82,7 +86,11 @@ void main() {
         if (event case [final Map<String, Object?> eventObject]) {
           final ExpectedEvent expectation = expectedEvents[nextExpectationIndex];
           if (expectation.event == eventObject['event']) {
-            await expectation.validator?.call(eventObject);
+            expect(
+              await expectation.validator?.call(eventObject['params']! as Map<String, Object?>),
+              true,
+              reason: 'Validator[$nextExpectationIndex] failed.',
+            );
             ++nextExpectationIndex;
           }
         }
@@ -112,11 +120,11 @@ void main() {
   }
 
   group('flutter widget-preview start --machine', () {
-    testWithoutContext('launches in browser', () async {
+    test('launches in browser', () async {
       await runWidgetPreviewMachineMode(expectedEvents: launchEvents);
     });
 
-    testWithoutContext('launches web server', () async {
+    test('launches web server', () async {
       await runWidgetPreviewMachineMode(expectedEvents: launchEvents, useWebServer: true);
     });
   });

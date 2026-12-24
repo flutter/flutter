@@ -63,7 +63,7 @@ abstract class RenderShiftedBox extends RenderBox with RenderObjectWithChildMixi
     if (child != null) {
       assert(!child.debugNeedsLayout);
       result = child.getDistanceToActualBaseline(baseline);
-      final BoxParentData childParentData = child.parentData! as BoxParentData;
+      final childParentData = child.parentData! as BoxParentData;
       if (result != null) {
         result += childParentData.offset.dy;
       }
@@ -74,10 +74,27 @@ abstract class RenderShiftedBox extends RenderBox with RenderObjectWithChildMixi
   }
 
   @override
+  double? computeDryBaseline(covariant BoxConstraints constraints, TextBaseline baseline) {
+    final RenderBox? child = this.child;
+    if (child == null) {
+      return null;
+    }
+
+    // Get the child baseline using the same constraints as would be used in actual layout
+    final double? childBaseline = child.getDryBaseline(constraints, baseline);
+    if (childBaseline == null) {
+      return null;
+    }
+
+    // Base class doesn't apply transforms; subclasses override to add offsets.
+    return childBaseline;
+  }
+
+  @override
   void paint(PaintingContext context, Offset offset) {
     final RenderBox? child = this.child;
     if (child != null) {
-      final BoxParentData childParentData = child.parentData! as BoxParentData;
+      final childParentData = child.parentData! as BoxParentData;
       context.paintChild(child, childParentData.offset + offset);
     }
   }
@@ -86,7 +103,7 @@ abstract class RenderShiftedBox extends RenderBox with RenderObjectWithChildMixi
   bool hitTestChildren(BoxHitTestResult result, {required Offset position}) {
     final RenderBox? child = this.child;
     if (child != null) {
-      final BoxParentData childParentData = child.parentData! as BoxParentData;
+      final childParentData = child.parentData! as BoxParentData;
       return result.addWithPaintOffset(
         offset: childParentData.offset,
         position: position,
@@ -110,14 +127,10 @@ class RenderPadding extends RenderShiftedBox {
   /// Creates a render object that insets its child.
   ///
   /// The [padding] argument must have non-negative insets.
-  RenderPadding({
-    required EdgeInsetsGeometry padding,
-    TextDirection? textDirection,
-    RenderBox? child,
-  }) : assert(padding.isNonNegative),
-       _textDirection = textDirection,
-       _padding = padding,
-       super(child);
+  RenderPadding({required EdgeInsetsGeometry padding, this._textDirection, RenderBox? child})
+    : assert(padding.isNonNegative),
+      _padding = padding,
+      super(child);
 
   EdgeInsets? _resolvedPaddingCache;
   EdgeInsets get _resolvedPadding {
@@ -226,9 +239,11 @@ class RenderPadding extends RenderShiftedBox {
     }
     final EdgeInsets padding = _resolvedPadding;
     final BoxConstraints innerConstraints = constraints.deflate(padding);
-    final BaselineOffset result =
-        BaselineOffset(child.getDryBaseline(innerConstraints, baseline)) + padding.top;
-    return result.offset;
+    final double? childBaseline = child.getDryBaseline(innerConstraints, baseline);
+    if (childBaseline == null) {
+      return null;
+    }
+    return childBaseline + padding.top;
   }
 
   @override
@@ -241,7 +256,7 @@ class RenderPadding extends RenderShiftedBox {
     }
     final BoxConstraints innerConstraints = constraints.deflate(padding);
     child!.layout(innerConstraints, parentUsesSize: true);
-    final BoxParentData childParentData = child!.parentData! as BoxParentData;
+    final childParentData = child!.parentData! as BoxParentData;
     childParentData.offset = Offset(padding.left, padding.top);
     size = constraints.constrain(
       Size(padding.horizontal + child!.size.width, padding.vertical + child!.size.height),
@@ -275,15 +290,13 @@ class RenderPadding extends RenderShiftedBox {
 abstract class RenderAligningShiftedBox extends RenderShiftedBox {
   /// Initializes member variables for subclasses.
   ///
-  /// The [textDirection] must be non-null if the [alignment] is
+  /// The [_textDirection] must be non-null if the [_alignment] is
   /// direction-sensitive.
   RenderAligningShiftedBox({
-    AlignmentGeometry alignment = Alignment.center,
-    required TextDirection? textDirection,
+    this._alignment = Alignment.center,
+    required this._textDirection,
     RenderBox? child,
-  }) : _alignment = alignment,
-       _textDirection = textDirection,
-       super(child);
+  }) : super(child);
 
   /// The [Alignment] to use for aligning the child.
   ///
@@ -353,7 +366,7 @@ abstract class RenderAligningShiftedBox extends RenderShiftedBox {
     assert(!child!.debugNeedsLayout);
     assert(child!.hasSize);
     assert(hasSize);
-    final BoxParentData childParentData = child!.parentData! as BoxParentData;
+    final childParentData = child!.parentData! as BoxParentData;
     childParentData.offset = resolvedAlignment.alongOffset(size - child!.size as Offset);
   }
 
@@ -489,7 +502,7 @@ class RenderPositionedBox extends RenderAligningShiftedBox {
           ..strokeWidth = 1.0
           ..color = const Color(0xFFFFFF00);
         path = Path();
-        final BoxParentData childParentData = child!.parentData! as BoxParentData;
+        final childParentData = child!.parentData! as BoxParentData;
         if (childParentData.offset.dy > 0.0) {
           // vertical alignment arrows
           final double headSize = math.min(childParentData.offset.dy * 0.2, 10.0);
@@ -539,6 +552,33 @@ class RenderPositionedBox extends RenderAligningShiftedBox {
     super.debugFillProperties(properties);
     properties.add(DoubleProperty('widthFactor', _widthFactor, ifNull: 'expand'));
     properties.add(DoubleProperty('heightFactor', _heightFactor, ifNull: 'expand'));
+  }
+
+  @override
+  double? computeDryBaseline(covariant BoxConstraints constraints, TextBaseline baseline) {
+    final RenderBox? child = this.child;
+    if (child == null) {
+      return null;
+    }
+    final BoxConstraints childConstraints = constraints.loosen();
+    final double? result = child.getDryBaseline(childConstraints, baseline);
+    if (result == null) {
+      return null;
+    }
+    final Size childSize = child.getDryLayout(childConstraints);
+
+    // Calculate size using exactly the same logic as performLayout to ensure consistency
+    final bool shrinkWrapWidth = _widthFactor != null || constraints.maxWidth == double.infinity;
+    final bool shrinkWrapHeight = _heightFactor != null || constraints.maxHeight == double.infinity;
+    final Size size = constraints.constrain(
+      Size(
+        shrinkWrapWidth ? childSize.width * (_widthFactor ?? 1.0) : double.infinity,
+        shrinkWrapHeight ? childSize.height * (_heightFactor ?? 1.0) : double.infinity,
+      ),
+    );
+
+    final Offset childOffset = resolvedAlignment.alongOffset(size - childSize as Offset);
+    return result + childOffset.dy;
   }
 }
 
@@ -590,18 +630,14 @@ class RenderConstrainedOverflowBox extends RenderAligningShiftedBox {
   /// Creates a render object that lets its child overflow itself.
   RenderConstrainedOverflowBox({
     super.child,
-    double? minWidth,
-    double? maxWidth,
-    double? minHeight,
-    double? maxHeight,
-    OverflowBoxFit fit = OverflowBoxFit.max,
+    this._minWidth,
+    this._maxWidth,
+    this._minHeight,
+    this._maxHeight,
+    this._fit = OverflowBoxFit.max,
     super.alignment,
     super.textDirection,
-  }) : _minWidth = minWidth,
-       _maxWidth = maxWidth,
-       _minHeight = minHeight,
-       _maxHeight = maxHeight,
-       _fit = fit;
+  });
 
   /// The minimum width constraint to give the child. Set this to null (the
   /// default) to use the constraint from the parent instead.
@@ -691,7 +727,9 @@ class RenderConstrainedOverflowBox extends RenderAligningShiftedBox {
   Size computeDryLayout(covariant BoxConstraints constraints) {
     return switch (fit) {
       OverflowBoxFit.max => constraints.biggest,
-      OverflowBoxFit.deferToChild => child?.getDryLayout(constraints) ?? constraints.smallest,
+      OverflowBoxFit.deferToChild => constraints.constrain(
+        child?.getDryLayout(_getInnerConstraints(constraints)) ?? constraints.smallest,
+      ),
     };
   }
 
@@ -793,11 +831,10 @@ class RenderConstraintsTransformBox extends RenderAligningShiftedBox
   RenderConstraintsTransformBox({
     required super.alignment,
     required super.textDirection,
-    required BoxConstraintsTransform constraintsTransform,
+    required this._constraintsTransform,
     super.child,
-    Clip clipBehavior = Clip.none,
-  }) : _constraintsTransform = constraintsTransform,
-       _clipBehavior = clipBehavior;
+    this._clipBehavior = Clip.none,
+  });
 
   /// {@macro flutter.widgets.constraintsTransform}
   BoxConstraintsTransform get constraintsTransform => _constraintsTransform;
@@ -899,7 +936,7 @@ class RenderConstraintsTransformBox extends RenderAligningShiftedBox
       child.layout(childConstraints, parentUsesSize: true);
       size = constraints.constrain(child.size);
       alignChild();
-      final BoxParentData childParentData = child.parentData! as BoxParentData;
+      final childParentData = child.parentData! as BoxParentData;
       _overflowContainerRect = Offset.zero & size;
       _overflowChildRect = childParentData.offset & child.size;
     } else {
@@ -1001,10 +1038,10 @@ class RenderSizedOverflowBox extends RenderAligningShiftedBox {
   /// direction-sensitive.
   RenderSizedOverflowBox({
     super.child,
-    required Size requestedSize,
+    required this._requestedSize,
     super.alignment,
     super.textDirection,
-  }) : _requestedSize = requestedSize;
+  });
 
   /// The size this render box should attempt to be.
   Size get requestedSize => _requestedSize;
@@ -1039,8 +1076,16 @@ class RenderSizedOverflowBox extends RenderAligningShiftedBox {
 
   @override
   double? computeDistanceToActualBaseline(TextBaseline baseline) {
-    return child?.getDistanceToActualBaseline(baseline) ??
-        super.computeDistanceToActualBaseline(baseline);
+    final RenderBox? child = this.child;
+    if (child == null) {
+      return super.computeDistanceToActualBaseline(baseline);
+    }
+    final double? result = child.getDistanceToActualBaseline(baseline);
+    if (result == null) {
+      return super.computeDistanceToActualBaseline(baseline);
+    }
+    final childParentData = child.parentData! as BoxParentData;
+    return result + childParentData.offset.dy;
   }
 
   @override
@@ -1088,22 +1133,19 @@ class RenderSizedOverflowBox extends RenderAligningShiftedBox {
 class RenderFractionallySizedOverflowBox extends RenderAligningShiftedBox {
   /// Creates a render box that sizes its child to a fraction of the total available space.
   ///
-  /// If non-null, the [widthFactor] and [heightFactor] arguments must be
+  /// If non-null, the [_widthFactor] and [_heightFactor] arguments must be
   /// non-negative.
   ///
   /// The [textDirection] must be non-null if the [alignment] is
   /// direction-sensitive.
   RenderFractionallySizedOverflowBox({
     super.child,
-    double? widthFactor,
-    double? heightFactor,
+    this._widthFactor,
+    this._heightFactor,
     super.alignment,
     super.textDirection,
-  }) : _widthFactor = widthFactor,
-       _heightFactor = heightFactor {
-    assert(_widthFactor == null || _widthFactor! >= 0.0);
-    assert(_heightFactor == null || _heightFactor! >= 0.0);
-  }
+  }) : assert(_widthFactor == null || _widthFactor >= 0.0),
+       assert(_heightFactor == null || _heightFactor >= 0.0);
 
   /// If non-null, the factor of the incoming width to use.
   ///
@@ -1286,8 +1328,8 @@ class RenderFractionallySizedOverflowBox extends RenderAligningShiftedBox {
 abstract class SingleChildLayoutDelegate {
   /// Creates a layout delegate.
   ///
-  /// The layout will update whenever [relayout] notifies its listeners.
-  const SingleChildLayoutDelegate({Listenable? relayout}) : _relayout = relayout;
+  /// The layout will update whenever [_relayout] notifies its listeners.
+  const SingleChildLayoutDelegate({this._relayout});
 
   final Listenable? _relayout;
 
@@ -1347,10 +1389,8 @@ abstract class SingleChildLayoutDelegate {
 class RenderCustomSingleChildLayoutBox extends RenderShiftedBox {
   /// Creates a render box that defers its layout to a delegate.
   ///
-  /// The [delegate] argument must not be null.
-  RenderCustomSingleChildLayoutBox({RenderBox? child, required SingleChildLayoutDelegate delegate})
-    : _delegate = delegate,
-      super(child);
+  /// The [_delegate] argument must not be null.
+  RenderCustomSingleChildLayoutBox({RenderBox? child, required this._delegate}) : super(child);
 
   /// A delegate that controls this object's layout.
   SingleChildLayoutDelegate get delegate => _delegate;
@@ -1462,7 +1502,7 @@ class RenderCustomSingleChildLayoutBox extends RenderShiftedBox {
       final BoxConstraints childConstraints = delegate.getConstraintsForChild(constraints);
       assert(childConstraints.debugAssertIsValid(isAppliedConstraint: true));
       child!.layout(childConstraints, parentUsesSize: !childConstraints.isTight);
-      final BoxParentData childParentData = child!.parentData! as BoxParentData;
+      final childParentData = child!.parentData! as BoxParentData;
       childParentData.offset = delegate.getPositionForChild(
         size,
         childConstraints.isTight ? childConstraints.smallest : child!.size,
@@ -1489,10 +1529,8 @@ class RenderCustomSingleChildLayoutBox extends RenderShiftedBox {
 /// and the bottom of the box.
 class RenderBaseline extends RenderShiftedBox {
   /// Creates a [RenderBaseline] object.
-  RenderBaseline({RenderBox? child, required double baseline, required TextBaseline baselineType})
-    : _baseline = baseline,
-      _baselineType = baselineType,
-      super(child);
+  RenderBaseline({RenderBox? child, required this._baseline, required this._baselineType})
+    : super(child);
 
   /// The number of logical pixels from the top of this box at which to position
   /// the child's baseline.

@@ -11,7 +11,7 @@ import '../../../packages/flutter/test/image_data.dart';
 
 // Returns a mock HTTP client that responds with an image to all requests.
 FakeHttpClient createMockImageHttpClient(SecurityContext? _) {
-  final FakeHttpClient client = FakeHttpClient();
+  final client = FakeHttpClient();
   return client;
 }
 
@@ -61,9 +61,8 @@ class FakeHttpClientResponse extends Fake implements HttpClientResponse {
     Function? onError,
     bool? cancelOnError,
   }) {
-    return Stream<List<int>>.fromIterable(<List<int>>[
-      kTransparentImage,
-    ]).listen(onData, onDone: onDone, onError: onError, cancelOnError: cancelOnError);
+    return Stream<List<int>>.fromIterable(<List<int>>[kTransparentImage])
+        .listen(onData, onDone: onDone, onError: onError, cancelOnError: cancelOnError);
   }
 }
 

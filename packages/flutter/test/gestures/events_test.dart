@@ -56,7 +56,7 @@ void main() {
   });
 
   test('computed hit slop values defer to device value when pointer kind is touch', () {
-    const DeviceGestureSettings settings = DeviceGestureSettings(touchSlop: 1);
+    const settings = DeviceGestureSettings(touchSlop: 1);
 
     expect(computeHitSlop(PointerDeviceKind.mouse, settings), kPrecisePointerHitSlop);
     expect(computeHitSlop(PointerDeviceKind.stylus, settings), 1);
@@ -114,8 +114,8 @@ void main() {
     );
 
     test('PointerEnterEvent.fromMouseEvent(hover)', () {
-      final PointerEnterEvent event = PointerEnterEvent.fromMouseEvent(hover);
-      const PointerEnterEvent empty = PointerEnterEvent();
+      final event = PointerEnterEvent.fromMouseEvent(hover);
+      const empty = PointerEnterEvent();
       expect(event.timeStamp, hover.timeStamp);
       expect(event.pointer, empty.pointer);
       expect(event.kind, hover.kind);
@@ -141,8 +141,8 @@ void main() {
     });
 
     test('PointerExitEvent.fromMouseEvent(hover)', () {
-      final PointerExitEvent event = PointerExitEvent.fromMouseEvent(hover);
-      const PointerExitEvent empty = PointerExitEvent();
+      final event = PointerExitEvent.fromMouseEvent(hover);
+      const empty = PointerExitEvent();
       expect(event.timeStamp, hover.timeStamp);
       expect(event.pointer, empty.pointer);
       expect(event.kind, hover.kind);
@@ -168,8 +168,8 @@ void main() {
     });
 
     test('PointerEnterEvent.fromMouseEvent(move)', () {
-      final PointerEnterEvent event = PointerEnterEvent.fromMouseEvent(move);
-      const PointerEnterEvent empty = PointerEnterEvent();
+      final event = PointerEnterEvent.fromMouseEvent(move);
+      const empty = PointerEnterEvent();
       expect(event.timeStamp, move.timeStamp);
       expect(event.pointer, empty.pointer);
       expect(event.kind, move.kind);
@@ -195,8 +195,8 @@ void main() {
     });
 
     test('PointerExitEvent.fromMouseEvent(move)', () {
-      final PointerExitEvent event = PointerExitEvent.fromMouseEvent(move);
-      const PointerExitEvent empty = PointerExitEvent();
+      final event = PointerExitEvent.fromMouseEvent(move);
+      const empty = PointerExitEvent();
       expect(event.timeStamp, move.timeStamp);
       expect(event.pointer, empty.pointer);
       expect(event.kind, move.kind);
@@ -226,18 +226,18 @@ void main() {
     // Some parameters are intentionally set to a non-trivial value.
 
     test('PointerDownEvent', () {
-      const PointerDownEvent event = PointerDownEvent();
+      const event = PointerDownEvent();
       expect(event.buttons, kPrimaryButton);
     });
 
     test('PointerMoveEvent', () {
-      const PointerMoveEvent event = PointerMoveEvent();
+      const event = PointerMoveEvent();
       expect(event.buttons, kPrimaryButton);
     });
   });
 
   test('paintTransformToPointerEventTransform', () {
-    Matrix4 original = Matrix4.identity();
+    var original = Matrix4.identity();
     Matrix4 changed = PointerEvent.removePerspectiveTransform(original);
     expect(changed, original);
 
@@ -251,10 +251,10 @@ void main() {
   });
 
   test('transformPosition', () {
-    const Offset position = Offset(20, 30);
+    const position = Offset(20, 30);
     expect(PointerEvent.transformPosition(null, position), position);
     expect(PointerEvent.transformPosition(Matrix4.identity(), position), position);
-    final Matrix4 transform = Matrix4.translationValues(10, 20, 0);
+    final transform = Matrix4.translationValues(10, 20, 0);
     expect(
       PointerEvent.transformPosition(transform, position),
       const Offset(20.0 + 10.0, 30.0 + 20.0),
@@ -290,10 +290,10 @@ void main() {
     final Matrix4 transform = (Matrix4.identity()..scale(2.0, 2.0, 1.0)).multiplied(
       Matrix4.translationValues(10.0, 20.0, 0.0),
     );
-    const Offset localPosition = Offset(60, 100);
-    const Offset localDelta = Offset(10, 10);
+    const localPosition = Offset(60, 100);
+    const localDelta = Offset(10, 10);
 
-    const PointerAddedEvent added = PointerAddedEvent(
+    const added = PointerAddedEvent(
       timeStamp: Duration(seconds: 2),
       kind: PointerDeviceKind.mouse,
       device: 1,
@@ -310,7 +310,7 @@ void main() {
     );
     _expectTransformedEvent(original: added, transform: transform, localPosition: localPosition);
 
-    const PointerCancelEvent cancel = PointerCancelEvent(
+    const cancel = PointerCancelEvent(
       timeStamp: Duration(seconds: 2),
       pointer: 45,
       kind: PointerDeviceKind.mouse,
@@ -332,7 +332,7 @@ void main() {
     );
     _expectTransformedEvent(original: cancel, transform: transform, localPosition: localPosition);
 
-    const PointerDownEvent down = PointerDownEvent(
+    const down = PointerDownEvent(
       timeStamp: Duration(seconds: 2),
       pointer: 45,
       kind: PointerDeviceKind.mouse,
@@ -354,7 +354,7 @@ void main() {
     );
     _expectTransformedEvent(original: down, transform: transform, localPosition: localPosition);
 
-    const PointerEnterEvent enter = PointerEnterEvent(
+    const enter = PointerEnterEvent(
       timeStamp: Duration(seconds: 2),
       kind: PointerDeviceKind.mouse,
       device: 1,
@@ -382,7 +382,7 @@ void main() {
       localDelta: localDelta,
     );
 
-    const PointerExitEvent exit = PointerExitEvent(
+    const exit = PointerExitEvent(
       timeStamp: Duration(seconds: 2),
       kind: PointerDeviceKind.mouse,
       device: 1,
@@ -410,7 +410,7 @@ void main() {
       localDelta: localDelta,
     );
 
-    const PointerHoverEvent hover = PointerHoverEvent(
+    const hover = PointerHoverEvent(
       timeStamp: Duration(seconds: 2),
       kind: PointerDeviceKind.mouse,
       device: 1,
@@ -438,7 +438,7 @@ void main() {
       localDelta: localDelta,
     );
 
-    const PointerMoveEvent move = PointerMoveEvent(
+    const move = PointerMoveEvent(
       timeStamp: Duration(seconds: 2),
       pointer: 45,
       kind: PointerDeviceKind.mouse,
@@ -468,7 +468,7 @@ void main() {
       localDelta: localDelta,
     );
 
-    const PointerRemovedEvent removed = PointerRemovedEvent(
+    const removed = PointerRemovedEvent(
       timeStamp: Duration(seconds: 2),
       kind: PointerDeviceKind.mouse,
       device: 1,
@@ -482,14 +482,14 @@ void main() {
     );
     _expectTransformedEvent(original: removed, transform: transform, localPosition: localPosition);
 
-    const PointerScrollEvent scroll = PointerScrollEvent(
+    const scroll = PointerScrollEvent(
       timeStamp: Duration(seconds: 2),
       device: 1,
       position: Offset(20, 30),
     );
     _expectTransformedEvent(original: scroll, transform: transform, localPosition: localPosition);
 
-    const PointerPanZoomStartEvent panZoomStart = PointerPanZoomStartEvent(
+    const panZoomStart = PointerPanZoomStartEvent(
       timeStamp: Duration(seconds: 2),
       device: 1,
       position: Offset(20, 30),
@@ -500,18 +500,24 @@ void main() {
       localPosition: localPosition,
     );
 
-    const PointerPanZoomUpdateEvent panZoomUpdate = PointerPanZoomUpdateEvent(
+    const panZoomUpdate = PointerPanZoomUpdateEvent(
       timeStamp: Duration(seconds: 2),
       device: 1,
       position: Offset(20, 30),
+      pan: Offset(10, 15),
+      panDelta: Offset(5, 5),
+      scale: 1.5,
+      rotation: 0.5,
     );
     _expectTransformedEvent(
       original: panZoomUpdate,
       transform: transform,
       localPosition: localPosition,
+      localPan: const Offset(20, 30),
+      localPanDelta: const Offset(10, 10),
     );
 
-    const PointerPanZoomEndEvent panZoomEnd = PointerPanZoomEndEvent(
+    const panZoomEnd = PointerPanZoomEndEvent(
       timeStamp: Duration(seconds: 2),
       device: 1,
       position: Offset(20, 30),
@@ -522,7 +528,7 @@ void main() {
       localPosition: localPosition,
     );
 
-    const PointerUpEvent up = PointerUpEvent(
+    const up = PointerUpEvent(
       timeStamp: Duration(seconds: 2),
       pointer: 45,
       kind: PointerDeviceKind.mouse,
@@ -544,6 +550,123 @@ void main() {
       tilt: 4,
     );
     _expectTransformedEvent(original: up, transform: transform, localPosition: localPosition);
+  });
+
+  group('transforming pan-zoom events', () {
+    group('affine transform', () {
+      final Matrix4 transform = (Matrix4.identity()..scaleByDouble(2.0, 2.0, 1.0, 1.0)).multiplied(
+        Matrix4.translationValues(10.0, 20.0, 0.0),
+      );
+      const position = Offset(20, 30);
+      const pan = Offset(20, 30);
+      const localPan = Offset(40, 60);
+      const panDelta = Offset(5, 5);
+      const localPanDelta = Offset(10, 10);
+
+      test('zero pan is not affected by translation', () {
+        const update = PointerPanZoomUpdateEvent(
+          timeStamp: Duration(seconds: 2),
+          device: 1,
+          position: position,
+        );
+
+        final PointerPanZoomUpdateEvent transformed = update.transformed(transform);
+        expect(transformed.localPan, Offset.zero);
+        expect(transformed.localPanDelta, Offset.zero);
+      });
+
+      test('non-zero pan and panDelta', () {
+        const update = PointerPanZoomUpdateEvent(
+          timeStamp: Duration(seconds: 2),
+          device: 1,
+          position: position,
+          pan: pan,
+          panDelta: panDelta,
+        );
+
+        final PointerPanZoomUpdateEvent transformed = update.transformed(transform);
+        expect(transformed.pan, pan);
+        expect(transformed.localPan, localPan);
+        expect(
+          transformed.localPosition + transformed.localPan,
+          PointerEvent.transformPosition(transform, position + pan),
+        );
+        expect(transformed.panDelta, panDelta);
+        expect(transformed.localPanDelta, localPanDelta);
+      });
+    });
+
+    group('perspective transform', () {
+      final transform = Matrix4.translationValues(220.0, 120.0, 0.0)
+        ..setEntry(3, 2, 0.0025)
+        ..rotateY(-0.45);
+      const position = Offset(80, 60);
+      const pan0 = Offset(15, 25);
+      const panDelta = Offset(7, -11);
+      const pan1 = Offset(15 + 7, 25 - 11);
+
+      test('zero pan is Offset.zero at non-zero position', () {
+        const update = PointerPanZoomUpdateEvent(
+          timeStamp: Duration(seconds: 2),
+          device: 1,
+          position: position,
+        );
+
+        final PointerPanZoomUpdateEvent transformed = update.transformed(transform);
+        expect(transformed.localPan, Offset.zero);
+        expect(transformed.localPanDelta, Offset.zero);
+      });
+
+      test('localPosition + localPan matches transformed(position + pan)', () {
+        const updateAtPosition = PointerPanZoomUpdateEvent(
+          timeStamp: Duration(seconds: 2),
+          device: 1,
+          position: position,
+          pan: pan1,
+          panDelta: panDelta,
+        );
+        const updateAtOrigin = PointerPanZoomUpdateEvent(
+          timeStamp: Duration(seconds: 2),
+          device: 1,
+          pan: pan1,
+          panDelta: panDelta,
+        );
+
+        final PointerPanZoomUpdateEvent transformed = updateAtPosition.transformed(transform);
+        final PointerPanZoomUpdateEvent transformedAtOrigin = updateAtOrigin.transformed(transform);
+
+        // Under perspective projection, localPan depends on the anchor `position`.
+        expect(transformed.localPan, isNot(offsetMoreOrLessEquals(transformedAtOrigin.localPan)));
+        expect(
+          transformed.localPosition + transformed.localPan,
+          offsetMoreOrLessEquals(PointerEvent.transformPosition(transform, position + pan1)),
+        );
+      });
+
+      test('localPanDelta equals change in localPan across frames', () {
+        const prevUpdate = PointerPanZoomUpdateEvent(
+          timeStamp: Duration(seconds: 1),
+          device: 1,
+          position: position,
+          pan: pan0,
+        );
+        const currUpdate = PointerPanZoomUpdateEvent(
+          timeStamp: Duration(seconds: 2),
+          device: 1,
+          position: position,
+          pan: pan1,
+          panDelta: panDelta,
+        );
+
+        final PointerPanZoomUpdateEvent prevTransformed = prevUpdate.transformed(transform);
+        final PointerPanZoomUpdateEvent currTransformed = currUpdate.transformed(transform);
+
+        expect(
+          currTransformed.localPanDelta,
+          offsetMoreOrLessEquals(currTransformed.localPan - prevTransformed.localPan),
+        );
+      });
+    });
   });
 
   group('copyWith', () {
@@ -655,7 +778,7 @@ void main() {
     );
 
     const Offset position = Offset.zero;
-    const Duration timeStamp = Duration(days: 2);
+    const timeStamp = Duration(days: 2);
 
     test('PointerAddedEvent.copyWith()', () {
       final PointerEvent event = added.copyWith(position: position, timeStamp: timeStamp);
@@ -848,6 +971,8 @@ void _expectTransformedEvent({
   required Matrix4 transform,
   Offset? localDelta,
   Offset? localPosition,
+  Offset? localPan,
+  Offset? localPanDelta,
 }) {
   expect(original.position, original.localPosition);
   expect(original.delta, original.localDelta);
@@ -859,6 +984,18 @@ void _expectTransformedEvent({
   expect(transformed.transform, transform);
   expect(transformed.localDelta, localDelta ?? original.localDelta);
   expect(transformed.localPosition, localPosition ?? original.localPosition);
+
+  if (original is PointerPanZoomUpdateEvent) {
+    expect(original.pan, original.localPan);
+    expect(original.panDelta, original.localPanDelta);
+    transformed as PointerPanZoomUpdateEvent;
+    expect(transformed.pan, original.pan);
+    expect(transformed.panDelta, original.panDelta);
+    expect(transformed.scale, original.scale);
+    expect(transformed.rotation, original.rotation);
+    expect(transformed.localPan, localPan ?? original.localPan);
+    expect(transformed.localPanDelta, localPanDelta ?? original.localPanDelta);
+  }
 
   expect(transformed.buttons, original.buttons);
   expect(transformed.delta, original.delta);

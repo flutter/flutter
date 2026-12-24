@@ -4,96 +4,17 @@
 
 import 'package:ui/ui.dart' as ui;
 
-class EngineLineMetrics implements ui.LineMetrics {
-  const EngineLineMetrics({
-    required this.hardBreak,
-    required this.ascent,
-    required this.descent,
-    required this.unscaledAscent,
-    required this.height,
-    required this.width,
-    required this.left,
-    required this.baseline,
-    required this.lineNumber,
-  });
-
-  @override
-  final bool hardBreak;
-
-  @override
-  final double ascent;
-
-  @override
-  final double descent;
-
-  @override
-  final double unscaledAscent;
-
-  @override
-  final double height;
-
-  @override
-  final double width;
-
-  @override
-  final double left;
-
-  @override
-  final double baseline;
-
-  @override
-  final int lineNumber;
-
-  @override
-  int get hashCode => Object.hash(
-    hardBreak,
-    ascent,
-    descent,
-    unscaledAscent,
-    height,
-    width,
-    left,
-    baseline,
-    lineNumber,
-  );
-
-  @override
-  bool operator ==(Object other) {
-    if (identical(this, other)) {
-      return true;
-    }
-    if (other.runtimeType != runtimeType) {
-      return false;
-    }
-    return other is EngineLineMetrics &&
-        other.hardBreak == hardBreak &&
-        other.ascent == ascent &&
-        other.descent == descent &&
-        other.unscaledAscent == unscaledAscent &&
-        other.height == height &&
-        other.width == width &&
-        other.left == left &&
-        other.baseline == baseline &&
-        other.lineNumber == lineNumber;
+extension FontStyleExtension on ui.FontStyle {
+  /// Converts a [ui.FontStyle] value to its CSS equivalent.
+  String toCssString() {
+    return this == ui.FontStyle.normal ? 'normal' : 'italic';
   }
+}
 
-  @override
-  String toString() {
-    String result = super.toString();
-    assert(() {
-      result =
-          'LineMetrics(hardBreak: $hardBreak, '
-          'ascent: $ascent, '
-          'descent: $descent, '
-          'unscaledAscent: $unscaledAscent, '
-          'height: $height, '
-          'width: $width, '
-          'left: $left, '
-          'baseline: $baseline, '
-          'lineNumber: $lineNumber)';
-      return true;
-    }());
-    return result;
+extension FontWeightExtension on ui.FontWeight {
+  /// Converts a [ui.FontWeight] value to its CSS equivalent.
+  String toCssString() {
+    return fontWeightIndexToCss(fontWeightIndex: index);
   }
 }
 
@@ -157,4 +78,36 @@ String textAlignToCssValue(ui.TextAlign? align, ui.TextDirection textDirection) 
       // If align is not specified return default.
       return '';
   }
+}
+
+String fontFeatureListToCss(List<ui.FontFeature> fontFeatures) {
+  assert(fontFeatures.isNotEmpty);
+
+  // For more details, see:
+  // * https://developer.mozilla.org/en-US/docs/Web/CSS/font-feature-settings
+  final sb = StringBuffer();
+  final int len = fontFeatures.length;
+  for (var i = 0; i < len; i++) {
+    if (i != 0) {
+      sb.write(',');
+    }
+    final ui.FontFeature fontFeature = fontFeatures[i];
+    sb.write('"${fontFeature.feature}" ${fontFeature.value}');
+  }
+  return sb.toString();
+}
+
+String fontVariationListToCss(List<ui.FontVariation> fontVariations) {
+  assert(fontVariations.isNotEmpty);
+
+  final sb = StringBuffer();
+  final int len = fontVariations.length;
+  for (var i = 0; i < len; i++) {
+    if (i != 0) {
+      sb.write(',');
+    }
+    final ui.FontVariation fontVariation = fontVariations[i];
+    sb.write('"${fontVariation.axis}" ${fontVariation.value}');
+  }
+  return sb.toString();
 }

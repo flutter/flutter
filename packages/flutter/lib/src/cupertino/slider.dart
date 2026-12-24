@@ -359,25 +359,18 @@ const double _kAdjustmentUnit = 0.1; // Matches iOS implementation of material s
 class _RenderCupertinoSlider extends RenderConstrainedBox implements MouseTrackerAnnotation {
   _RenderCupertinoSlider({
     required double value,
-    int? divisions,
-    required Color activeColor,
-    required Color thumbColor,
-    required Color trackColor,
-    _SliderValueChanged onChanged,
+    this._divisions,
+    required this._activeColor,
+    required this._thumbColor,
+    required this._trackColor,
+    this._onChanged,
     this.onChangeStart,
     this.onChangeEnd,
     required TickerProvider vsync,
-    required TextDirection textDirection,
-    MouseCursor cursor = MouseCursor.defer,
+    required this._textDirection,
+    this._cursor = MouseCursor.defer,
   }) : assert(value >= 0.0 && value <= 1.0),
-       _cursor = cursor,
        _value = value,
-       _divisions = divisions,
-       _activeColor = activeColor,
-       _thumbColor = thumbColor,
-       _trackColor = trackColor,
-       _onChanged = onChanged,
-       _textDirection = textDirection,
        super(
          additionalConstraints: const BoxConstraints.tightFor(
            width: _kSliderWidth,
@@ -525,7 +518,7 @@ class _RenderCupertinoSlider extends RenderConstrainedBox implements MouseTracke
     };
 
     // Default to false if no source timestamp is available.
-    bool isFast = false;
+    var isFast = false;
     final Duration? currentTimestamp = details.sourceTimeStamp;
     if (currentTimestamp != null && _lastUpdateTimestamp != null) {
       final int timeDelta = (currentTimestamp - _lastUpdateTimestamp!).inMilliseconds;
@@ -584,7 +577,7 @@ class _RenderCupertinoSlider extends RenderConstrainedBox implements MouseTracke
 
     final Canvas canvas = context.canvas;
     if (visualPosition > 0.0) {
-      final Paint paint = Paint()..color = rightColor;
+      final paint = Paint()..color = rightColor;
       // Use RRect instead of RSuperellipse here since the radius is too
       // small to make enough visual difference.
       canvas.drawRRect(
@@ -594,7 +587,7 @@ class _RenderCupertinoSlider extends RenderConstrainedBox implements MouseTracke
     }
 
     if (visualPosition < 1.0) {
-      final Paint paint = Paint()..color = leftColor;
+      final paint = Paint()..color = leftColor;
       // Use RRect instead of RSuperellipse here since the radius is too
       // small to make enough visual difference.
       canvas.drawRRect(
@@ -603,10 +596,9 @@ class _RenderCupertinoSlider extends RenderConstrainedBox implements MouseTracke
       );
     }
 
-    final Offset thumbCenter = Offset(trackActive, trackCenter);
-    CupertinoThumbPainter(
-      color: thumbColor,
-    ).paint(canvas, Rect.fromCircle(center: thumbCenter, radius: CupertinoThumbPainter.radius));
+    final thumbCenter = Offset(trackActive, trackCenter);
+    CupertinoThumbPainter(color: thumbColor)
+        .paint(canvas, Rect.fromCircle(center: thumbCenter, radius: CupertinoThumbPainter.radius));
   }
 
   @override

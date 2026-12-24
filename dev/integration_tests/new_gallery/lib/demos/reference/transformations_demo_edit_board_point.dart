@@ -3,6 +3,7 @@
 // found in the LICENSE file.
 
 import 'package:flutter/material.dart';
+
 import '../../themes/gallery_theme_data.dart';
 import 'transformations_demo_board.dart';
 import 'transformations_demo_color_picker.dart';
@@ -19,7 +20,7 @@ class EditBoardPoint extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final Set<Color> boardPointColors = <Color>{
+    final boardPointColors = <Color>{
       Colors.white,
       GalleryThemeData.darkColorScheme.primary,
       GalleryThemeData.darkColorScheme.primaryContainer,

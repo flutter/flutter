@@ -81,7 +81,9 @@ void fl_keyboard_manager_handle_event(FlKeyboardManager* manager,
  * @result: a #GAsyncResult.
  * @redispatched_event: FIXME
  * @error: (allow-none): #GError location to store the error occurring, or %NULL
- * to ignore.
+ * to ignore. If `error` is not %NULL, `*error` must be initialized (typically
+ * %NULL, but an error from a previous call using GLib error handling is
+ * explicitly valid).
  *
  * Completes request started with fl_keyboard_manager_handle_event().
  *
@@ -105,6 +107,18 @@ gboolean fl_keyboard_manager_handle_event_finish(
 void fl_keyboard_manager_sync_modifier_if_needed(FlKeyboardManager* manager,
                                                  guint state,
                                                  double event_time);
+
+/**
+ * fl_keyboard_manager_release_pressed_keys:
+ * @manager: the #FlKeyboardManager self.
+ * @event_time: the time to use for the synthesized events.
+ *
+ * Synthesizes key up events for all keys that are recorded as pressed. Used
+ * when the view loses focus, since the matching key up events will be sent to
+ * the newly focused window instead.
+ */
+void fl_keyboard_manager_release_pressed_keys(FlKeyboardManager* manager,
+                                              double event_time);
 
 /**
  * fl_keyboard_manager_get_pressed_state:

@@ -30,25 +30,37 @@ void main() {
     });
 
     test('WaitForCondition deserialize', () {
-      final Map<String, String> jsonMap = <String, String>{
+      final jsonMap = <String, String>{
         'command': 'waitForCondition',
         'conditionName': 'NoTransientCallbacksCondition',
       };
-      final WaitForCondition waitForCondition = WaitForCondition.deserialize(jsonMap);
+      final waitForCondition = WaitForCondition.deserialize(jsonMap);
       expect(waitForCondition.kind, 'waitForCondition');
       expect(waitForCondition.condition, equals(const NoTransientCallbacks()));
     });
 
     test('WaitForCondition deserialize with timeout', () {
-      final Map<String, String> jsonMap = <String, String>{
+      final jsonMap = <String, String>{
         'command': 'waitForCondition',
         'timeout': '10',
         'conditionName': 'NoTransientCallbacksCondition',
       };
-      final WaitForCondition waitForCondition = WaitForCondition.deserialize(jsonMap);
+      final waitForCondition = WaitForCondition.deserialize(jsonMap);
       expect(waitForCondition.kind, 'waitForCondition');
       expect(waitForCondition.condition, equals(const NoTransientCallbacks()));
       expect(waitForCondition.timeout, equals(const Duration(milliseconds: 10)));
+    });
+
+    test('WaitForCondition deserialize with missing conditionName', () {
+      final jsonMap = <String, String>{'command': 'waitForCondition'};
+      expect(
+        () => WaitForCondition.deserialize(jsonMap),
+        throwsA(
+          isA<ArgumentError>()
+              .having((ArgumentError e) => e.message, 'message', 'Must not be null')
+              .having((ArgumentError e) => e.name, 'name', 'conditionName'),
+        ),
+      );
     });
 
     test('WaitForCondition requiresRootWidget', () {
@@ -65,10 +77,8 @@ void main() {
     });
 
     test('NoTransientCallbacksCondition deserialize', () {
-      final Map<String, String> jsonMap = <String, String>{
-        'conditionName': 'NoTransientCallbacksCondition',
-      };
-      final NoTransientCallbacks condition = NoTransientCallbacks.deserialize(jsonMap);
+      final jsonMap = <String, String>{'conditionName': 'NoTransientCallbacksCondition'};
+      final condition = NoTransientCallbacks.deserialize(jsonMap);
       expect(condition, equals(const NoTransientCallbacks()));
       expect(condition.serialize(), equals(jsonMap));
     });
@@ -78,9 +88,7 @@ void main() {
         () => NoTransientCallbacks.deserialize(<String, String>{'conditionName': 'Unknown'}),
         throwsA(
           predicate<SerializationException>(
-            (SerializationException e) =>
-                e.message ==
-                'Error occurred during deserializing the NoTransientCallbacksCondition JSON string: {conditionName: Unknown}',
+            (SerializationException e) => e.message == 'Error occurred during deserializing the NoTransientCallbacksCondition JSON string: {conditionName: Unknown}',
           ),
         ),
       );
@@ -95,10 +103,8 @@ void main() {
     });
 
     test('NoPendingFrameCondition deserialize', () {
-      final Map<String, String> jsonMap = <String, String>{
-        'conditionName': 'NoPendingFrameCondition',
-      };
-      final NoPendingFrame condition = NoPendingFrame.deserialize(jsonMap);
+      final jsonMap = <String, String>{'conditionName': 'NoPendingFrameCondition'};
+      final condition = NoPendingFrame.deserialize(jsonMap);
       expect(condition, equals(const NoPendingFrame()));
       expect(condition.serialize(), equals(jsonMap));
     });
@@ -108,9 +114,7 @@ void main() {
         () => NoPendingFrame.deserialize(<String, String>{'conditionName': 'Unknown'}),
         throwsA(
           predicate<SerializationException>(
-            (SerializationException e) =>
-                e.message ==
-                'Error occurred during deserializing the NoPendingFrameCondition JSON string: {conditionName: Unknown}',
+            (SerializationException e) => e.message == 'Error occurred during deserializing the NoPendingFrameCondition JSON string: {conditionName: Unknown}',
           ),
         ),
       );
@@ -125,10 +129,8 @@ void main() {
     });
 
     test('FirstFrameRasterizedCondition deserialize', () {
-      final Map<String, String> jsonMap = <String, String>{
-        'conditionName': 'FirstFrameRasterizedCondition',
-      };
-      final FirstFrameRasterized condition = FirstFrameRasterized.deserialize(jsonMap);
+      final jsonMap = <String, String>{'conditionName': 'FirstFrameRasterizedCondition'};
+      final condition = FirstFrameRasterized.deserialize(jsonMap);
       expect(condition, equals(const FirstFrameRasterized()));
       expect(condition.serialize(), equals(jsonMap));
     });
@@ -138,9 +140,7 @@ void main() {
         () => FirstFrameRasterized.deserialize(<String, String>{'conditionName': 'Unknown'}),
         throwsA(
           predicate<SerializationException>(
-            (SerializationException e) =>
-                e.message ==
-                'Error occurred during deserializing the FirstFrameRasterizedCondition JSON string: {conditionName: Unknown}',
+            (SerializationException e) => e.message == 'Error occurred during deserializing the FirstFrameRasterizedCondition JSON string: {conditionName: Unknown}',
           ),
         ),
       );
@@ -153,20 +153,19 @@ void main() {
 
   group('CombinedCondition', () {
     test('CombinedCondition serialize', () {
-      const CombinedCondition combinedCondition = CombinedCondition(<SerializableWaitCondition>[
+      const combinedCondition = CombinedCondition(<SerializableWaitCondition>[
         NoTransientCallbacks(),
         NoPendingFrame(),
       ]);
 
       expect(combinedCondition.serialize(), <String, String>{
         'conditionName': 'CombinedCondition',
-        'conditions':
-            '[{"conditionName":"NoTransientCallbacksCondition"},{"conditionName":"NoPendingFrameCondition"}]',
+        'conditions': '[{"conditionName":"NoTransientCallbacksCondition"},{"conditionName":"NoPendingFrameCondition"}]',
       });
     });
 
     test('CombinedCondition serialize - empty condition list', () {
-      const CombinedCondition combinedCondition = CombinedCondition(<SerializableWaitCondition>[]);
+      const combinedCondition = CombinedCondition(<SerializableWaitCondition>[]);
 
       expect(combinedCondition.serialize(), <String, String>{
         'conditionName': 'CombinedCondition',
@@ -175,22 +174,18 @@ void main() {
     });
 
     test('CombinedCondition deserialize - empty condition list', () {
-      final Map<String, String> jsonMap = <String, String>{
-        'conditionName': 'CombinedCondition',
-        'conditions': '[]',
-      };
-      final CombinedCondition condition = CombinedCondition.deserialize(jsonMap);
+      final jsonMap = <String, String>{'conditionName': 'CombinedCondition', 'conditions': '[]'};
+      final condition = CombinedCondition.deserialize(jsonMap);
       expect(condition.conditions, equals(<SerializableWaitCondition>[]));
       expect(condition.serialize(), equals(jsonMap));
     });
 
     test('CombinedCondition deserialize', () {
-      final Map<String, String> jsonMap = <String, String>{
+      final jsonMap = <String, String>{
         'conditionName': 'CombinedCondition',
-        'conditions':
-            '[{"conditionName":"NoPendingFrameCondition"},{"conditionName":"NoTransientCallbacksCondition"}]',
+        'conditions': '[{"conditionName":"NoPendingFrameCondition"},{"conditionName":"NoTransientCallbacksCondition"}]',
       };
-      final CombinedCondition condition = CombinedCondition.deserialize(jsonMap);
+      final condition = CombinedCondition.deserialize(jsonMap);
       expect(
         condition.conditions,
         equals(<SerializableWaitCondition>[const NoPendingFrame(), const NoTransientCallbacks()]),
@@ -199,7 +194,7 @@ void main() {
     });
 
     test('CombinedCondition deserialize - no condition list', () {
-      final CombinedCondition condition = CombinedCondition.deserialize(<String, String>{
+      final condition = CombinedCondition.deserialize(<String, String>{
         'conditionName': 'CombinedCondition',
       });
       expect(condition.conditions, equals(<SerializableWaitCondition>[]));
@@ -214,9 +209,7 @@ void main() {
         () => CombinedCondition.deserialize(<String, String>{'conditionName': 'Unknown'}),
         throwsA(
           predicate<SerializationException>(
-            (SerializationException e) =>
-                e.message ==
-                'Error occurred during deserializing the CombinedCondition JSON string: {conditionName: Unknown}',
+            (SerializationException e) => e.message == 'Error occurred during deserializing the CombinedCondition JSON string: {conditionName: Unknown}',
           ),
         ),
       );
@@ -227,15 +220,12 @@ void main() {
         () {
           return CombinedCondition.deserialize(<String, String>{
             'conditionName': 'CombinedCondition',
-            'conditions':
-                '[{"conditionName":"UnknownCondition"},{"conditionName":"NoTransientCallbacksCondition"}]',
+            'conditions': '[{"conditionName":"UnknownCondition"},{"conditionName":"NoTransientCallbacksCondition"}]',
           });
         },
         throwsA(
           predicate<SerializationException>(
-            (SerializationException e) =>
-                e.message ==
-                'Unsupported wait condition UnknownCondition in the JSON string {conditionName: UnknownCondition}',
+            (SerializationException e) => e.message == 'Unsupported wait condition UnknownCondition in the JSON string {conditionName: UnknownCondition}',
           ),
         ),
       );

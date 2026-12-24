@@ -15,8 +15,7 @@ import '../convert.dart';
 ///
 /// This is only used in development mode.
 class WebExpressionCompiler implements ExpressionCompiler {
-  WebExpressionCompiler(this._generator, {required FileSystem fileSystem})
-    : _fileSystem = fileSystem;
+  WebExpressionCompiler(this._generator, {required this._fileSystem});
 
   final ResidentCompiler _generator;
   final FileSystem _fileSystem;
@@ -25,6 +24,7 @@ class WebExpressionCompiler implements ExpressionCompiler {
   Future<ExpressionCompilationResult> compileExpressionToJs(
     String isolateId,
     String libraryUri,
+    String scriptUri,
     int line,
     int column,
     Map<String, String> jsModules,
@@ -34,6 +34,7 @@ class WebExpressionCompiler implements ExpressionCompiler {
   ) async {
     final CompilerOutput? compilerOutput = await _generator.compileExpressionToJs(
       libraryUri,
+      scriptUri,
       line,
       column,
       jsModules,

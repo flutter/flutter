@@ -784,9 +784,9 @@ enum _WordWrapParseMode { inSpace, inWord, atBreak }
 class _PrefixedStringBuilder {
   _PrefixedStringBuilder({
     required this.prefixLineOne,
-    required String? prefixOtherLines,
+    required this._prefixOtherLines,
     this.wrapWidth,
-  }) : _prefixOtherLines = prefixOtherLines;
+  });
 
   /// Prefix to add to the first line.
   final String prefixLineOne;
@@ -836,7 +836,7 @@ class _PrefixedStringBuilder {
 
   void _finalizeLine(bool addTrailingLineBreak) {
     final bool firstLine = _buffer.isEmpty;
-    final String text = _currentLine.toString();
+    final text = _currentLine.toString();
     _currentLine.clear();
 
     if (_wrappableRanges.isEmpty) {
@@ -851,9 +851,9 @@ class _PrefixedStringBuilder {
       startOffset: firstLine ? prefixLineOne.length : _prefixOtherLines!.length,
       otherLineOffset: _prefixOtherLines!.length,
     );
-    int i = 0;
+    var i = 0;
     final int length = lines.length;
-    for (final String line in lines) {
+    for (final line in lines) {
       i++;
       _writeLine(line, includeLineBreak: addTrailingLineBreak || i < length, firstLine: firstLine);
     }
@@ -881,16 +881,16 @@ class _PrefixedStringBuilder {
       // Nothing to do. The line doesn't wrap.
       return <String>[message];
     }
-    final List<String> wrappedLine = <String>[];
+    final wrappedLine = <String>[];
     int startForLengthCalculations = -startOffset;
-    bool addPrefix = false;
-    int index = 0;
+    var addPrefix = false;
+    var index = 0;
     _WordWrapParseMode mode = _WordWrapParseMode.inSpace;
     late int lastWordStart;
     int? lastWordEnd;
-    int start = 0;
+    var start = 0;
 
-    int currentChunk = 0;
+    var currentChunk = 0;
 
     // This helper is called with increasing indexes.
     bool noWrap(int index) {
@@ -975,7 +975,7 @@ class _PrefixedStringBuilder {
     }
 
     final List<String> lines = s.split('\n');
-    for (int i = 0; i < lines.length; i += 1) {
+    for (var i = 0; i < lines.length; i += 1) {
       if (i > 0) {
         _finalizeLine(true);
         _updatePrefix();
@@ -1007,8 +1007,7 @@ class _PrefixedStringBuilder {
   }
 
   void _writeLine(String line, {required bool includeLineBreak, required bool firstLine}) {
-    line = '${_getCurrentPrefix(firstLine)}$line';
-    _buffer.write(line.trimRight());
+    _buffer.write('${_getCurrentPrefix(firstLine)}$line'.trimRight());
     if (includeLineBreak) {
       _buffer.write('\n');
     }
@@ -1086,22 +1085,19 @@ class TextTreeRenderer {
   /// Creates a [TextTreeRenderer] object with the given arguments specifying
   /// how the tree is rendered.
   ///
-  /// Lines are wrapped to at the maximum of [wrapWidth] and the current indent
-  /// plus [wrapWidthProperties] characters. This ensures that wrapping does not
+  /// Lines are wrapped to at the maximum of [_wrapWidth] and the current indent
+  /// plus [_wrapWidthProperties] characters. This ensures that wrapping does not
   /// become too excessive when displaying very deep trees and that wrapping
-  /// only occurs at the overall [wrapWidth] when the tree is not very indented.
-  /// If [maxDescendentsTruncatableNode] is specified, [DiagnosticsNode] objects
+  /// only occurs at the overall [_wrapWidth] when the tree is not very indented.
+  /// If [_maxDescendentsTruncatableNode] is specified, [DiagnosticsNode] objects
   /// with `allowTruncate` set to `true` are truncated after including
-  /// [maxDescendentsTruncatableNode] descendants of the node to be truncated.
+  /// [_maxDescendentsTruncatableNode] descendants of the node to be truncated.
   TextTreeRenderer({
-    DiagnosticLevel minLevel = DiagnosticLevel.debug,
-    int wrapWidth = 100,
-    int wrapWidthProperties = 65,
-    int maxDescendentsTruncatableNode = -1,
-  }) : _minLevel = minLevel,
-       _wrapWidth = wrapWidth,
-       _wrapWidthProperties = wrapWidthProperties,
-       _maxDescendentsTruncatableNode = maxDescendentsTruncatableNode;
+    this._minLevel = DiagnosticLevel.debug,
+    this._wrapWidth = 100,
+    this._wrapWidthProperties = 65,
+    this._maxDescendentsTruncatableNode = -1,
+  });
 
   final int _wrapWidth;
   final int _wrapWidthProperties;
@@ -1165,11 +1161,11 @@ class TextTreeRenderer {
     if (node.style == DiagnosticsTreeStyle.truncateChildren) {
       // This style is different enough that it isn't worthwhile to reuse the
       // existing logic.
-      final List<String> descendants = <String>[];
-      const int maxDepth = 5;
-      int depth = 0;
-      const int maxLines = 25;
-      int lines = 0;
+      final descendants = <String>[];
+      const maxDepth = 5;
+      var depth = 0;
+      const maxLines = 25;
+      var lines = 0;
       void visitor(DiagnosticsNode node) {
         for (final DiagnosticsNode child in node.getChildren()) {
           if (lines < maxLines) {
@@ -1189,7 +1185,7 @@ class TextTreeRenderer {
       }
 
       visitor(node);
-      final StringBuffer information = StringBuffer(prefixLineOne);
+      final information = StringBuffer(prefixLineOne);
       if (lines > 1) {
         information.writeln(
           'This ${node.name} had the following descendants (showing up to depth $maxDepth):',
@@ -1202,7 +1198,7 @@ class TextTreeRenderer {
       information.writeAll(descendants, '\n');
       return information.toString();
     }
-    final _PrefixedStringBuilder builder = _PrefixedStringBuilder(
+    final builder = _PrefixedStringBuilder(
       prefixLineOne: prefixLineOne,
       prefixOtherLines: prefixOtherLines,
       wrapWidth: math.max(_wrapWidth, prefixOtherLines.length + _wrapWidthProperties),
@@ -1216,7 +1212,7 @@ class TextTreeRenderer {
     }
     final bool wrapName = !isSingleLine && node.allowNameWrap;
     final bool wrapDescription = !isSingleLine && node.allowWrap;
-    final bool uppercaseTitle = node.style == DiagnosticsTreeStyle.error;
+    final uppercaseTitle = node.style == DiagnosticsTreeStyle.error;
     String? name = node.name;
     if (uppercaseTitle) {
       name = name?.toUpperCase();
@@ -1226,7 +1222,7 @@ class TextTreeRenderer {
         builder.write(name, allowWrap: wrapName);
       }
     } else {
-      bool includeName = false;
+      var includeName = false;
       if (name != null && name.isNotEmpty && node.showName) {
         includeName = true;
         builder.write(name, allowWrap: wrapName);
@@ -1314,7 +1310,7 @@ class TextTreeRenderer {
       }
     }
 
-    for (int i = 0; i < properties.length; ++i) {
+    for (var i = 0; i < properties.length; ++i) {
       final DiagnosticsNode property = properties[i];
       if (i > 0) {
         builder.write(config.propertySeparator);
@@ -1362,7 +1358,7 @@ class TextTreeRenderer {
     }
 
     final String prefixChildren = config.bodyIndent;
-    final String prefixChildrenRaw = '$prefixOtherLines$prefixChildren';
+    final prefixChildrenRaw = '$prefixOtherLines$prefixChildren';
     if (children.isEmpty &&
         config.addBlankLineIfNoChildren &&
         builder.requiresMultipleLines &&
@@ -1379,13 +1375,12 @@ class TextTreeRenderer {
 
       builder.prefixOtherLines = prefixOtherLines;
 
-      for (int i = 0; i < children.length; i++) {
+      for (var i = 0; i < children.length; i++) {
         final DiagnosticsNode child = children[i];
         final TextTreeConfiguration childConfig = _childTextConfiguration(child, config)!;
         if (i == children.length - 1) {
-          final String lastChildPrefixLineOne =
-              '$prefixChildrenRaw${childConfig.prefixLastChildLineOne}';
-          final String childPrefixOtherLines =
+          final lastChildPrefixLineOne = '$prefixChildrenRaw${childConfig.prefixLastChildLineOne}';
+          final childPrefixOtherLines =
               '$prefixChildrenRaw${childConfig.childLinkSpace}${childConfig.prefixOtherLines}';
           builder.writeRawLines(
             render(
@@ -1411,8 +1406,8 @@ class TextTreeRenderer {
             children[i + 1],
             config,
           )!;
-          final String childPrefixLineOne = '$prefixChildrenRaw${childConfig.prefixLineOne}';
-          final String childPrefixOtherLines =
+          final childPrefixLineOne = '$prefixChildrenRaw${childConfig.prefixLineOne}';
+          final childPrefixOtherLines =
               '$prefixChildrenRaw${nextChildStyle.linkCharacter}${childConfig.prefixOtherLines}';
           builder.writeRawLines(
             render(
@@ -1615,7 +1610,7 @@ abstract class DiagnosticsNode {
           'this application is compiled in profile mode and yet still invoked the method.',
         );
       }
-      final Map<String, String> result = <String, String>{};
+      final result = <String, String>{};
       for (final DiagnosticsNode property in getProperties()) {
         if (property.name != null) {
           result[property.name!] = property.toDescription(
@@ -1641,7 +1636,7 @@ abstract class DiagnosticsNode {
   ///    plugin.
   @mustCallSuper
   Map<String, Object?> toJsonMap(DiagnosticsSerializationDelegate delegate) {
-    Map<String, Object?> result = <String, Object?>{};
+    var result = <String, Object?>{};
     assert(() {
       final bool hasChildren = getChildren().isNotEmpty;
       result = <String, Object?>{
@@ -1683,9 +1678,8 @@ abstract class DiagnosticsNode {
   /// See https://github.com/flutter/devtools/issues/8553 for details about this
   /// iterative approach.
   Map<String, Object?> toJsonMapIterative(DiagnosticsSerializationDelegate delegate) {
-    final _NodesToJsonifyStack childrenToJsonify =
-        ListQueue<(DiagnosticsNode, void Function(_JsonDiagnosticsNode))>();
-    _JsonDiagnosticsNode result = <String, Object?>{};
+    final childrenToJsonify = ListQueue<(DiagnosticsNode, void Function(_JsonDiagnosticsNode))>();
+    var result = <String, Object?>{};
     assert(() {
       result = _toJson(delegate, childrenToJsonify: childrenToJsonify);
       _jsonifyNextNodesInStack(childrenToJsonify, delegate: delegate);
@@ -1704,7 +1698,7 @@ abstract class DiagnosticsNode {
     DiagnosticsNode? parent,
     DiagnosticsSerializationDelegate delegate,
   ) {
-    bool truncated = false;
+    var truncated = false;
     if (nodes == null) {
       return const <Map<String, Object?>>[];
     }
@@ -1740,7 +1734,7 @@ abstract class DiagnosticsNode {
     TextTreeConfiguration? parentConfiguration,
     DiagnosticLevel minLevel = DiagnosticLevel.info,
   }) {
-    String result = super.toString();
+    var result = super.toString();
     assert(style != null);
     assert(() {
       if (_isSingleLine(style)) {
@@ -1815,7 +1809,7 @@ abstract class DiagnosticsNode {
     DiagnosticLevel minLevel = DiagnosticLevel.debug,
     int wrapWidth = 65,
   }) {
-    String result = '';
+    var result = '';
     assert(() {
       result = TextTreeRenderer(minLevel: minLevel, wrapWidth: wrapWidth).render(
         this,
@@ -1847,11 +1841,11 @@ abstract class DiagnosticsNode {
     DiagnosticsSerializationDelegate delegate, {
     required _NodesToJsonifyStack childrenToJsonify,
   }) {
-    final List<_JsonDiagnosticsNode> childrenJsonList = <_JsonDiagnosticsNode>[];
+    final childrenJsonList = <_JsonDiagnosticsNode>[];
     final bool includeChildren = getChildren().isNotEmpty && delegate.subtreeDepth > 0;
 
     // Collect the children nodes to convert to JSON later.
-    bool truncated = false;
+    var truncated = false;
     if (includeChildren) {
       List<DiagnosticsNode> childrenNodes = delegate.filterChildren(getChildren(), this);
       final int originalNodeCount = childrenNodes.length;
@@ -1860,7 +1854,7 @@ abstract class DiagnosticsNode {
         childrenNodes.add(DiagnosticsNode.message('...'));
         truncated = true;
       }
-      for (final DiagnosticsNode child in childrenNodes) {
+      for (final child in childrenNodes) {
         childrenToJsonify.add((
           child,
           (_JsonDiagnosticsNode jsonChild) {
@@ -1929,9 +1923,9 @@ class MessageProperty extends DiagnosticsProperty<void> {
   MessageProperty(
     String name,
     String message, {
-    DiagnosticsTreeStyle style = DiagnosticsTreeStyle.singleLine,
-    DiagnosticLevel level = DiagnosticLevel.info,
-  }) : super(name, null, description: message, style: style, level: level);
+    super.style = DiagnosticsTreeStyle.singleLine,
+    super.level = DiagnosticLevel.info,
+  }) : super(name, null, description: message);
 }
 
 /// Property which encloses its string [value] in quotes.
@@ -2535,12 +2529,7 @@ class FlagsSummary<T> extends DiagnosticsProperty<Map<String, T?>> {
 
   bool _hasNonNullEntry() => value.values.any((T? o) => o != null);
 
-  // An iterable of each entry's description in [value].
-  //
-  // For a non-null value, its description is its key.
-  //
-  // For a null value, it is omitted unless `includeEmpty` is true and
-  // [ifEntryNull] contains a corresponding description.
+  // Returns the keys of entries in [value] whose values are non-null.
   Iterable<String> _formattedValues() {
     return value.entries
         .where((MapEntry<String, T?> entry) => entry.value != null)
@@ -2572,7 +2561,7 @@ class DiagnosticsProperty<T> extends DiagnosticsNode {
   DiagnosticsProperty(
     String? name,
     T? value, {
-    String? description,
+    this._description,
     String? ifNull,
     this.ifEmpty,
     super.showName,
@@ -2586,8 +2575,7 @@ class DiagnosticsProperty<T> extends DiagnosticsNode {
     this.allowNameWrap = true,
     DiagnosticsTreeStyle super.style = DiagnosticsTreeStyle.singleLine,
     DiagnosticLevel level = DiagnosticLevel.info,
-  }) : _description = description,
-       _valueComputed = true,
+  }) : _valueComputed = true,
        _value = value,
        _computeValue = null,
        ifNull = ifNull ?? (missingIfNull ? 'MISSING' : null),
@@ -2606,7 +2594,7 @@ class DiagnosticsProperty<T> extends DiagnosticsNode {
   DiagnosticsProperty.lazy(
     String? name,
     ComputePropertyValueCallback<T> computeValue, {
-    String? description,
+    this._description,
     String? ifNull,
     this.ifEmpty,
     super.showName,
@@ -2620,7 +2608,6 @@ class DiagnosticsProperty<T> extends DiagnosticsNode {
     DiagnosticsTreeStyle super.style = DiagnosticsTreeStyle.singleLine,
     DiagnosticLevel level = DiagnosticLevel.info,
   }) : assert(defaultValue == kNoDefaultValue || defaultValue is T?),
-       _description = description,
        _valueComputed = false,
        _value = null,
        _computeValue = computeValue,
@@ -2951,7 +2938,7 @@ class DiagnosticableNode<T extends Diagnosticable> extends DiagnosticsNode {
 
   @override
   String toDescription({TextTreeConfiguration? parentConfiguration}) {
-    String result = '';
+    var result = '';
     assert(() {
       result = value.toStringShort();
       return true;
@@ -3009,6 +2996,7 @@ String describeIdentity(Object? object) =>
 ///
 /// void validateDescribeEnum() {
 ///   assert(Day.monday.toString() == 'Day.monday');
+///   // ignore: deprecated_member_use
 ///   assert(describeEnum(Day.monday) == 'monday');
 ///   assert(Day.monday.name == 'monday'); // preferred for real enums
 /// }
@@ -3022,7 +3010,7 @@ String describeEnum(Object enumEntry) {
   if (enumEntry is Enum) {
     return enumEntry.name;
   }
-  final String description = enumEntry.toString();
+  final description = enumEntry.toString();
   final int indexOfDot = description.indexOf('.');
   assert(
     indexOfDot != -1 && indexOfDot < description.length - 1,
@@ -3099,9 +3087,8 @@ mixin Diagnosticable {
   String toString({DiagnosticLevel minLevel = DiagnosticLevel.info}) {
     String? fullString;
     assert(() {
-      fullString = toDiagnosticsNode(
-        style: DiagnosticsTreeStyle.singleLine,
-      ).toString(minLevel: minLevel);
+      fullString = toDiagnosticsNode(style: DiagnosticsTreeStyle.singleLine)
+          .toString(minLevel: minLevel);
       return true;
     }());
     return fullString ?? toStringShort();
@@ -3373,10 +3360,10 @@ abstract class DiagnosticableTree with Diagnosticable {
   String toStringShallow({String joiner = ', ', DiagnosticLevel minLevel = DiagnosticLevel.debug}) {
     String? shallowString;
     assert(() {
-      final StringBuffer result = StringBuffer();
+      final result = StringBuffer();
       result.write(toString());
       result.write(joiner);
-      final DiagnosticPropertiesBuilder builder = DiagnosticPropertiesBuilder();
+      final builder = DiagnosticPropertiesBuilder();
       debugFillProperties(builder);
       result.write(
         builder.properties.where((DiagnosticsNode n) => !n.isFiltered(minLevel)).join(joiner),
@@ -3464,10 +3451,10 @@ mixin DiagnosticableTreeMixin implements DiagnosticableTree {
   String toStringShallow({String joiner = ', ', DiagnosticLevel minLevel = DiagnosticLevel.debug}) {
     String? shallowString;
     assert(() {
-      final StringBuffer result = StringBuffer();
+      final result = StringBuffer();
       result.write(toStringShort());
       result.write(joiner);
-      final DiagnosticPropertiesBuilder builder = DiagnosticPropertiesBuilder();
+      final builder = DiagnosticPropertiesBuilder();
       debugFillProperties(builder);
       result.write(
         builder.properties.where((DiagnosticsNode n) => !n.isFiltered(minLevel)).join(joiner),
@@ -3513,8 +3500,8 @@ mixin DiagnosticableTreeMixin implements DiagnosticableTree {
 ///
 /// This class is typically used for displaying complex nested error messages.
 class DiagnosticsBlock extends DiagnosticsNode {
-  /// Creates a diagnostic with properties specified by [properties] and
-  /// children specified by [children].
+  /// Creates a diagnostic with properties specified by [_properties] and
+  /// children specified by [_children].
   DiagnosticsBlock({
     super.name,
     DiagnosticsTreeStyle super.style = DiagnosticsTreeStyle.whitespace,
@@ -3525,11 +3512,9 @@ class DiagnosticsBlock extends DiagnosticsNode {
     String? description,
     this.level = DiagnosticLevel.info,
     this.allowTruncate = false,
-    List<DiagnosticsNode> children = const <DiagnosticsNode>[],
-    List<DiagnosticsNode> properties = const <DiagnosticsNode>[],
+    this._children = const <DiagnosticsNode>[],
+    this._properties = const <DiagnosticsNode>[],
   }) : _description = description ?? '',
-       _children = children,
-       _properties = properties,
        super(showName: showName && name != null);
 
   final List<DiagnosticsNode> _children;

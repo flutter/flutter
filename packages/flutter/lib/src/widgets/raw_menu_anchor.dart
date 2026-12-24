@@ -100,8 +100,10 @@ class RawMenuOverlayInfo {
 /// The `info` describes the anchor's [Rect], the [Size] of the overlay,
 /// the [TapRegion.groupId] used by members of the menu system, and the
 /// `position` argument passed to [MenuController.open].
-typedef RawMenuAnchorOverlayBuilder =
-    Widget Function(BuildContext context, RawMenuOverlayInfo info);
+typedef RawMenuAnchorOverlayBuilder = Widget Function(
+  BuildContext context,
+  RawMenuOverlayInfo info,
+);
 
 /// Signature for the builder function used by [RawMenuAnchor.builder] to build
 /// the widget that the [RawMenuAnchor] surrounds.
@@ -114,15 +116,20 @@ typedef RawMenuAnchorOverlayBuilder =
 /// The `child` is an optional child supplied as the [RawMenuAnchor.child]
 /// attribute. The child is intended to be incorporated in the result of the
 /// function.
-typedef RawMenuAnchorChildBuilder =
-    Widget Function(BuildContext context, MenuController controller, Widget? child);
+typedef RawMenuAnchorChildBuilder = Widget Function(
+  BuildContext context,
+  MenuController controller,
+  Widget? child,
+);
 
 /// Signature for the callback used by [RawMenuAnchor.onOpenRequested] to
 /// intercept requests to open a menu.
 ///
 /// See [RawMenuAnchor.onOpenRequested] for more information.
-typedef RawMenuAnchorOpenRequestedCallback =
-    void Function(Offset? position, VoidCallback showOverlay);
+typedef RawMenuAnchorOpenRequestedCallback = void Function(
+  Offset? position,
+  VoidCallback showOverlay,
+);
 
 /// Signature for the callback used by [RawMenuAnchor.onCloseRequested] to
 /// intercept requests to close a menu.
@@ -310,10 +317,23 @@ class RawMenuAnchor extends StatefulWidget {
 
   /// Called when a request is made to close the menu.
   ///
+  /// This callback can be used to add a delay or a closing animation before the
+  /// menu is hidden.
+  ///
   /// This callback is triggered every time [MenuController.close] is called,
-  /// regardless of whether the overlay is already hidden. As a result, this
-  /// callback can be used to add a delay or a closing animation before the menu
-  /// is hidden.
+  /// even when the menu overlay is already hidden.
+  ///
+  /// This callback is also triggered when a sibling [RawMenuAnchor] is opened.
+  /// In this case, the callback can be used to add a delay or a closing
+  /// animation while the sibling menu opens. When implementing this behavior,
+  /// consider disabling interactions so that the closing menu does not
+  /// interfere with the opening sibling menu. Also consider disabling
+  /// semantics, focus, and hit testing for the closing menu for the duration of
+  /// the closing animation.
+  ///
+  /// Pending timers or animations started in a previous call to
+  /// [onCloseRequested] should be canceled when this callback is triggered to
+  /// prevent them from closing the menu at an unintended time.
   ///
   /// If the menu is not closed, this callback will also be called when the root
   /// menu anchor is scrolled and when the screen is resized.
@@ -517,6 +537,11 @@ mixin _RawMenuAnchorBaseMixin<T extends StatefulWidget> on State<T> {
       close(inDispose: true);
     }
 
+    if (isRoot) {
+      _scrollPosition?.isScrollingNotifier.removeListener(_handleScroll);
+      _scrollPosition = null;
+    }
+
     _parent?._removeChild(this);
     _parent = null;
     _anchorChildren.clear();
@@ -600,22 +625,40 @@ mixin _RawMenuAnchorBaseMixin<T extends StatefulWidget> on State<T> {
   @protected
   void handleCloseRequest();
 
-  /// Request that the submenus of this menu be closed.
+  /// Close the open submenus of this menu.
   ///
-  /// By default, this method will call [handleCloseRequest] on each child of this
-  /// menu, which will trigger the closing sequence of each child.
+  /// This method will call [close] on each child of this menu, which will
+  /// immediately close the child.
   ///
   /// If `inDispose` is true, this method was triggered by the widget being
   /// unmounted.
+  ///
+  /// See also:
+  /// * [requestChildrenClose], which triggers the closing sequence of each
+  ///   child by calling [handleCloseRequest] on each child.
   @protected
   void closeChildren({bool inDispose = false}) {
     assert(_debugMenuInfo('Closing children of $this${inDispose ? ' (dispose)' : ''}'));
-    for (final _RawMenuAnchorBaseMixin child in List<_RawMenuAnchorBaseMixin>.of(_anchorChildren)) {
-      if (inDispose) {
-        child.close(inDispose: inDispose);
-      } else {
-        child.handleCloseRequest();
-      }
+    final children = List<_RawMenuAnchorBaseMixin>.of(_anchorChildren);
+    for (final child in children) {
+      child.close(inDispose: inDispose);
+    }
+  }
+
+  /// Request that the open submenus of this menu be closed.
+  ///
+  /// This method will call [handleCloseRequest] on each child of this menu,
+  /// which will trigger the closing sequence of each child.
+  ///
+  /// See also:
+  /// * [closeChildren], which immediately closes each child without triggering
+  ///   the closing sequence.
+  @protected
+  void requestChildrenClose() {
+    assert(_debugMenuInfo('Calling handleCloseRequest for children of $this'));
+    final children = List<_RawMenuAnchorBaseMixin>.of(_anchorChildren);
+    for (final child in children) {
+      child.handleCloseRequest();
     }
   }
 
@@ -626,7 +669,7 @@ mixin _RawMenuAnchorBaseMixin<T extends StatefulWidget> on State<T> {
   void handleOutsideTap(PointerDownEvent pointerDownEvent) {
     assert(_debugMenuInfo('Tapped Outside $menuController'));
     if (isOpen) {
-      closeChildren();
+      requestChildrenClose();
     }
   }
 
@@ -708,7 +751,7 @@ class _RawMenuAnchorState extends State<RawMenuAnchor> with _RawMenuAnchorBaseMi
     assert(_debugMenuInfo('Opening $this at ${position ?? Offset.zero}'));
 
     // Close all siblings.
-    _parent?.closeChildren();
+    _parent?.requestChildrenClose();
     assert(!_overlayController.isShowing);
     _menuPosition = position;
     _parent?._childChangedOpenState();
@@ -731,7 +774,9 @@ class _RawMenuAnchorState extends State<RawMenuAnchor> with _RawMenuAnchorBaseMi
       return;
     }
 
+    // Parents will close after children do.
     closeChildren(inDispose: inDispose);
+
     // Don't hide if we're in the middle of a build.
     if (SchedulerBinding.instance.schedulerPhase != SchedulerPhase.persistentCallbacks) {
       _overlayController.hide();
@@ -779,23 +824,21 @@ class _RawMenuAnchorState extends State<RawMenuAnchor> with _RawMenuAnchorBaseMi
         }
       }, debugLabel: 'RawMenuAnchor.handleCloseRequest');
     }
+
+    // Parents will request close before children do.
+    requestChildrenClose();
   }
 
-  Widget _buildOverlay(BuildContext context) {
-    final BuildContext anchorContext = _anchorKey.currentContext!;
-    final RenderBox overlay =
-        Overlay.of(anchorContext, rootOverlay: useRootOverlay).context.findRenderObject()!
-            as RenderBox;
-    final RenderBox anchorBox = anchorContext.findRenderObject()! as RenderBox;
-    final ui.Offset upperLeft = anchorBox.localToGlobal(Offset.zero, ancestor: overlay);
-    final ui.Offset bottomRight = anchorBox.localToGlobal(
-      anchorBox.size.bottomRight(Offset.zero),
-      ancestor: overlay,
-    );
+  Widget _buildOverlay(BuildContext context, OverlayChildLayoutInfo layoutInfo) {
+    final Matrix4 transform = layoutInfo.childPaintTransform;
+    final Size anchorSize = layoutInfo.childSize;
 
-    final RawMenuOverlayInfo info = RawMenuOverlayInfo(
-      anchorRect: Rect.fromPoints(upperLeft, bottomRight),
-      overlaySize: overlay.size,
+    // Transform the anchor rectangle using the full transform matrix.
+    final Rect anchorRect = MatrixUtils.transformRect(transform, Offset.zero & anchorSize);
+
+    final info = RawMenuOverlayInfo(
+      anchorRect: anchorRect,
+      overlaySize: layoutInfo.overlaySize,
       position: _menuPosition,
       tapRegionGroupId: root.menuController,
     );
@@ -823,19 +866,14 @@ class _RawMenuAnchorState extends State<RawMenuAnchor> with _RawMenuAnchorBaseMi
       ),
     );
 
-    if (useRootOverlay) {
-      return OverlayPortal.targetsRootOverlay(
-        controller: _overlayController,
-        overlayChildBuilder: _buildOverlay,
-        child: child,
-      );
-    } else {
-      return OverlayPortal(
-        controller: _overlayController,
-        overlayChildBuilder: _buildOverlay,
-        child: child,
-      );
-    }
+    return OverlayPortal.overlayChildLayoutBuilder(
+      controller: _overlayController,
+      overlayChildBuilder: _buildOverlay,
+      overlayLocation: useRootOverlay
+          ? OverlayChildLocation.rootOverlay
+          : OverlayChildLocation.nearestOverlay,
+      child: child,
+    );
   }
 
   @override
@@ -949,7 +987,7 @@ class _RawMenuAnchorGroupState extends State<RawMenuAnchorGroup>
   @override
   void handleCloseRequest() {
     assert(_debugMenuInfo('Requesting close $this'));
-    close();
+    requestChildrenClose();
   }
 
   @override
@@ -987,7 +1025,7 @@ class _RawMenuAnchorGroupState extends State<RawMenuAnchorGroup>
 ///   [MenuController].
 /// * [SubmenuButton], a widget that has a button that manages a submenu.
 /// * [RawMenuAnchor], a widget that defines a region that has submenu.
-final class MenuController {
+class MenuController {
   // The anchor that this controller controls.
   //
   // This is set automatically when this `MenuController` is attached to an
@@ -1028,7 +1066,7 @@ final class MenuController {
   /// without closing the menu itself.
   void closeChildren() {
     assert(_anchor != null);
-    _anchor!.closeChildren();
+    _anchor!.requestChildrenClose();
   }
 
   // ignore: use_setters_to_change_properties

@@ -6,23 +6,29 @@
 #include <gtest/gtest.h>
 #include <lib/async-loop/cpp/loop.h>
 #include <lib/async-loop/default.h>
+// TODO(cbracken): https://github.com/flutter/flutter/issues/192609
+// Remove once the Fuchsia SDK marks bindings_local as maybe_unused in
+// BindingSet::CloseAll.
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-variable"
 #include <lib/fidl/cpp/binding_set.h>
+#pragma clang diagnostic pop
 #include <lib/zx/eventpair.h>
 
-#include "focus_delegate.h"
-#include "tests/fakes/focuser.h"
-#include "tests/fakes/platform_message.h"
-#include "tests/fakes/view_ref_focused.h"
+#include "flutter/shell/platform/fuchsia/flutter/focus_delegate.h"
+#include "flutter/shell/platform/fuchsia/flutter/tests/fakes/focuser.h"
+#include "flutter/shell/platform/fuchsia/flutter/tests/fakes/platform_message.h"
+#include "flutter/shell/platform/fuchsia/flutter/tests/fakes/view_ref_focused.h"
 #include "third_party/rapidjson/include/rapidjson/document.h"
 
-rapidjson::Value ParsePlatformMessage(std::string json) {
+rapidjson::Document ParsePlatformMessage(std::string json) {
   rapidjson::Document document;
   document.Parse(json);
   if (document.HasParseError() || !document.IsObject()) {
     FML_LOG(ERROR) << "Could not parse document";
-    return rapidjson::Value();
+    return rapidjson::Document();
   }
-  return document.GetObject();
+  return document;
 }
 
 namespace flutter_runner::testing {

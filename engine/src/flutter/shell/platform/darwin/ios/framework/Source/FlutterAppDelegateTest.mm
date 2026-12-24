@@ -8,9 +8,10 @@
 #import "flutter/shell/platform/darwin/ios/framework/Headers/FlutterAppDelegate.h"
 #import "flutter/shell/platform/darwin/ios/framework/Headers/FlutterEngine.h"
 #import "flutter/shell/platform/darwin/ios/framework/Headers/FlutterViewController.h"
+#import "flutter/shell/platform/darwin/ios/framework/Source/FlutterAppDelegate+Test.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterAppDelegate_Internal.h"
-#import "flutter/shell/platform/darwin/ios/framework/Source/FlutterAppDelegate_Test.h"
-#import "flutter/shell/platform/darwin/ios/framework/Source/FlutterEngine_Test.h"
+#import "flutter/shell/platform/darwin/ios/framework/Source/FlutterEngine+Test.h"
+#import "flutter/shell/platform/darwin/ios/framework/Source/FlutterEngine_Internal.h"
 
 FLUTTER_ASSERT_ARC
 
@@ -19,6 +20,7 @@ FLUTTER_ASSERT_ARC
 @property(strong) FlutterViewController* viewController;
 @property(strong) id mockMainBundle;
 @property(strong) id mockNavigationChannel;
+@property(strong) FlutterEngine* engine;
 
 // Retain callback until the tests are done.
 // https://github.com/flutter/flutter/issues/74267
@@ -46,6 +48,7 @@ FLUTTER_ASSERT_ARC
   FlutterEngine* engine = OCMClassMock([FlutterEngine class]);
   OCMStub([engine navigationChannel]).andReturn(navigationChannel);
   OCMStub([viewController engine]).andReturn(engine);
+  self.engine = engine;
 
   id mockEngineFirstFrameCallback = [OCMArg invokeBlockWithArgs:@NO, nil];
   self.mockEngineFirstFrameCallback = mockEngineFirstFrameCallback;
@@ -189,12 +192,12 @@ FLUTTER_ASSERT_ARC
   OCMVerifyAll(self.mockNavigationChannel);
 }
 
-- (void)testUseNonDeprecatedOpenURLAPI {
+- (void)testUniversalLinkDoesNotRelayToSystemWhenUnhandled {
   OCMStub([self.mockMainBundle objectForInfoDictionaryKey:@"FlutterDeepLinkingEnabled"])
       .andReturn(@YES);
   NSUserActivity* userActivity = [[NSUserActivity alloc] initWithActivityType:@"com.example.test"];
   userActivity.webpageURL = [NSURL URLWithString:@"http://myApp/custom/route?query=nonexist"];
-  OCMStub([self.viewController sendDeepLinkToFramework:[OCMArg any] completionHandler:[OCMArg any]])
+  OCMStub([self.engine sendDeepLinkToFramework:[OCMArg any] completionHandler:[OCMArg any]])
       .andDo(^(NSInvocation* invocation) {
         void (^handler)(BOOL success);
         [invocation getArgument:&handler atIndex:3];
@@ -202,13 +205,15 @@ FLUTTER_ASSERT_ARC
       });
   id mockApplication = OCMClassMock([UIApplication class]);
   OCMStub([mockApplication sharedApplication]).andReturn(mockApplication);
+
   BOOL result = [self.appDelegate
                application:[UIApplication sharedApplication]
       continueUserActivity:userActivity
         restorationHandler:^(NSArray<id<UIUserActivityRestoring>>* __nullable restorableObjects){
         }];
   XCTAssertTrue(result);
-  OCMVerify([mockApplication openURL:[OCMArg any]
+  // openURL should NOT have been called.
+  OCMReject([mockApplication openURL:[OCMArg any]
                              options:[OCMArg any]
                    completionHandler:[OCMArg any]]);
 }

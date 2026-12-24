@@ -52,7 +52,16 @@
 - (nullable instancetype)initWithDevice:(nonnull id<MTLDevice>)device
                            commandQueue:(nonnull id<MTLCommandQueue>)commandQueue
                                   layer:(nonnull CALayer*)containingLayer
-                               delegate:(nonnull id<FlutterSurfaceManagerDelegate>)delegate;
+                               delegate:(nonnull id<FlutterSurfaceManagerDelegate>)delegate
+                              wideGamut:(BOOL)wideGamut;
+
+/**
+ * Updates the wide gamut setting. Flushes cached surfaces so new surfaces
+ * will be created with the updated pixel format.
+ *
+ * Must be called on the platform thread.
+ */
+- (void)setEnableWideGamut:(BOOL)enableWideGamut;
 
 /**
  * Returns a back buffer surface of the given size to which Flutter can render content.
@@ -84,6 +93,8 @@
 
 /**
  * Removes surface with given size from cache (if available) and returns it.
+ * All cached surfaces are the same size; a request for a different size
+ * purges the cache first.
  */
 - (nullable FlutterSurface*)removeSurfaceForSize:(CGSize)size;
 
@@ -91,6 +102,11 @@
  * Removes all cached surfaces replacing them with new ones.
  */
 - (void)returnSurfaces:(nonnull NSArray<FlutterSurface*>*)surfaces;
+
+/**
+ * Removes all cached surfaces.
+ */
+- (void)flush;
 
 /**
  * Returns number of surfaces currently in cache. Used for tests.

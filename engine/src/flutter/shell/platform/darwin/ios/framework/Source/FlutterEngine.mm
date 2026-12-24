@@ -2,6 +2,7 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+#include <UIKit/UIKit.h>
 #include "common/settings.h"
 #define FML_USED_ON_EMBEDDER
 
@@ -10,25 +11,22 @@
 #include <memory>
 
 #include "flutter/common/constants.h"
-#include "flutter/fml/message_loop.h"
-#include "flutter/fml/platform/darwin/platform_version.h"
-#include "flutter/fml/trace_event.h"
 #include "flutter/runtime/ptrace_check.h"
-#include "flutter/shell/common/engine.h"
 #include "flutter/shell/common/platform_view.h"
+#include "flutter/shell/common/run_configuration.h"
 #include "flutter/shell/common/shell.h"
-#include "flutter/shell/common/switches.h"
-#include "flutter/shell/common/thread_host.h"
 #include "flutter/shell/common/variable_refresh_rate_display.h"
 #import "flutter/shell/platform/darwin/common/InternalFlutterSwiftCommon/InternalFlutterSwiftCommon.h"
-#import "flutter/shell/platform/darwin/common/command_line.h"
 #import "flutter/shell/platform/darwin/common/framework/Source/FlutterBinaryMessengerRelay.h"
 #import "flutter/shell/platform/darwin/ios/InternalFlutterSwift/InternalFlutterSwift.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterDartProject_Internal.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterDartVMServicePublisher.h"
+#import "flutter/shell/platform/darwin/ios/framework/Source/FlutterFMLTaskRunner.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterIndirectScribbleDelegate.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterPlatformPlugin.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterSharedApplication.h"
+#import "flutter/shell/platform/darwin/ios/framework/Source/FlutterShell.h"
+#import "flutter/shell/platform/darwin/ios/framework/Source/FlutterShell_Internal.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterSpellCheckPlugin.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterTextInputDelegate.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterTextureRegistryRelay.h"
@@ -37,47 +35,11 @@
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterViewController_Internal.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/UIViewController+FlutterScreenAndSceneIfLoaded.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/platform_message_response_darwin.h"
-#import "flutter/shell/platform/darwin/ios/framework/Source/profiler_metrics_ios.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/vsync_waiter_ios.h"
 #import "flutter/shell/platform/darwin/ios/platform_view_ios.h"
-#import "flutter/shell/platform/darwin/ios/rendering_api_selection.h"
-#include "flutter/shell/profiling/sampling_profiler.h"
+#include "flutter/shell/platform/darwin/ios/pointer_event_conversion.h"
 
 FLUTTER_ASSERT_ARC
-
-/// Inheriting ThreadConfigurer and use iOS platform thread API to configure the thread priorities
-/// Using iOS platform thread API to configure thread priority
-static void IOSPlatformThreadConfigSetter(const fml::Thread::ThreadConfig& config) {
-  // set thread name
-  fml::Thread::SetCurrentThreadName(config);
-
-  // set thread priority
-  switch (config.priority) {
-    case fml::Thread::ThreadPriority::kBackground: {
-      pthread_set_qos_class_self_np(QOS_CLASS_BACKGROUND, 0);
-      [[NSThread currentThread] setThreadPriority:0];
-      break;
-    }
-    case fml::Thread::ThreadPriority::kNormal: {
-      pthread_set_qos_class_self_np(QOS_CLASS_DEFAULT, 0);
-      [[NSThread currentThread] setThreadPriority:0.5];
-      break;
-    }
-    case fml::Thread::ThreadPriority::kRaster:
-    case fml::Thread::ThreadPriority::kDisplay: {
-      pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0);
-      [[NSThread currentThread] setThreadPriority:1.0];
-      sched_param param;
-      int policy;
-      pthread_t thread = pthread_self();
-      if (!pthread_getschedparam(thread, &policy, &param)) {
-        param.sched_priority = 50;
-        pthread_setschedparam(thread, policy, &param);
-      }
-      break;
-    }
-  }
-}
 
 #pragma mark - Public exported constants
 
@@ -87,35 +49,52 @@ NSString* const FlutterDefaultInitialRoute = nil;
 #pragma mark - Internal constants
 
 NSString* const kFlutterKeyDataChannel = @"flutter/keydata";
-static constexpr int kNumProfilerSamplesPerSec = 5;
+NSString* const kFlutterApplicationRegistrarKey = @"io.flutter.flutter.application_registrar";
 
-@interface FlutterEngineRegistrar : NSObject <FlutterPluginRegistrar>
+@interface FlutterEngineBaseRegistrar : NSObject <FlutterBaseRegistrar>
+
 @property(nonatomic, weak) FlutterEngine* flutterEngine;
-- (instancetype)initWithPlugin:(NSString*)pluginKey flutterEngine:(FlutterEngine*)flutterEngine;
+@property(nonatomic, readonly) NSString* key;
+
+- (instancetype)initWithKey:(NSString*)key flutterEngine:(FlutterEngine*)flutterEngine;
+
+@end
+
+@interface FlutterEngineApplicationRegistrar
+    : FlutterEngineBaseRegistrar <FlutterApplicationRegistrar>
+@end
+
+@interface FlutterEnginePluginRegistrar : FlutterEngineBaseRegistrar <FlutterPluginRegistrar>
 @end
 
 @interface FlutterEngine () <FlutterIndirectScribbleDelegate,
                              FlutterUndoManagerDelegate,
                              FlutterTextInputDelegate,
                              FlutterBinaryMessenger,
-                             FlutterTextureRegistry>
+                             FlutterTextureRegistry,
+                             FlutterEngineBackendDelegate>
 
 #pragma mark - Properties
 
+@property(nonatomic, readonly) FlutterShell* backend;
 @property(nonatomic, readonly) FlutterDartProject* dartProject;
-@property(nonatomic, readonly, copy) NSString* labelPrefix;
 @property(nonatomic, readonly, assign) BOOL allowHeadlessExecution;
 @property(nonatomic, readonly, assign) BOOL restorationEnabled;
 
 @property(nonatomic, strong) FlutterPlatformViewsController* platformViewsController;
+@property(nonatomic, strong) FlutterEnginePluginSceneLifeCycleDelegate* sceneLifeCycleDelegate;
 
 // Maintains a dictionary of plugin names that have registered with the engine.  Used by
-// FlutterEngineRegistrar to implement a FlutterPluginRegistrar.
+// FlutterEnginePluginRegistrar to implement a FlutterPluginRegistrar.
 @property(nonatomic, readonly) NSMutableDictionary* pluginPublications;
-@property(nonatomic, readonly) NSMutableDictionary<NSString*, FlutterEngineRegistrar*>* registrars;
+@property(nonatomic, readonly)
+    NSMutableDictionary<NSString*, FlutterEngineBaseRegistrar*>* registrars;
 
 @property(nonatomic, readwrite, copy) NSString* isolateId;
 @property(nonatomic, copy) NSString* initialRoute;
+
+// Whether the engine has been destroyed. A destroyed engine cannot be run again.
+@property(nonatomic, assign, getter=isDestroyed) BOOL destroyed;
 @property(nonatomic, strong) id<NSObject> flutterViewControllerWillDeallocObserver;
 @property(nonatomic, strong) FlutterDartVMServicePublisher* publisher;
 @property(nonatomic, strong) FlutterConnectionCollection* connections;
@@ -132,6 +111,9 @@ static constexpr int kNumProfilerSamplesPerSec = 5;
 @property(nonatomic, strong) FlutterMethodChannel* navigationChannel;
 @property(nonatomic, strong) FlutterMethodChannel* restorationChannel;
 @property(nonatomic, strong) FlutterMethodChannel* platformChannel;
+// This channel only sends status bar related events to the framework thus has
+// no handlers.
+@property(nonatomic, strong) FlutterMethodChannel* statusBarChannel;
 @property(nonatomic, strong) FlutterMethodChannel* platformViewsChannel;
 @property(nonatomic, strong) FlutterMethodChannel* textInputChannel;
 @property(nonatomic, strong) FlutterMethodChannel* undoManagerChannel;
@@ -151,16 +133,44 @@ static constexpr int kNumProfilerSamplesPerSec = 5;
 
 @end
 
-@implementation FlutterEngine {
-  std::shared_ptr<flutter::ThreadHost> _threadHost;
-  std::unique_ptr<flutter::Shell> _shell;
+@implementation FlutterImplicitEngineBridgeImpl {
+  FlutterEngine* _engine;
+  NSObject<FlutterApplicationRegistrar>* _appRegistrar;
+}
 
-  flutter::IOSRenderingAPI _renderingApi;
-  std::shared_ptr<flutter::SamplingProfiler> _profiler;
+- (instancetype)initWithEngine:(FlutterEngine*)engine {
+  self = [super init];
+  if (self) {
+    _engine = engine;
+    _appRegistrar = [engine registrarForApplication:kFlutterApplicationRegistrarKey];
+  }
+  return self;
+}
+
+- (NSObject<FlutterPluginRegistry>*)pluginRegistry {
+  return _engine;
+}
+
+- (NSObject<FlutterApplicationRegistrar>*)applicationRegistrar {
+  return _appRegistrar;
+}
+@end
+
+@implementation FlutterEngine {
+  FlutterShell* _backend;
 
   FlutterBinaryMessengerRelay* _binaryMessenger;
   FlutterTextureRegistryRelay* _textureRegistry;
+
+  // The display information last sent to the framework by `updateDisplays`.
+  BOOL _hasSentDisplays;
+  CGSize _lastSentScreenNativeSize;
+  CGFloat _lastSentScreenScale;
 }
+
+@synthesize backend = _backend;
+// Declared by FlutterEngineBackendDelegate; protocol properties are not auto-synthesized.
+@synthesize labelPrefix = _labelPrefix;
 
 - (int64_t)engineIdentifier {
   return reinterpret_cast<int64_t>((__bridge void*)self);
@@ -195,14 +205,20 @@ static constexpr int kNumProfilerSamplesPerSec = 5;
   NSAssert(self, @"Super init cannot be nil");
   NSAssert(labelPrefix, @"labelPrefix is required");
 
+  // Reading the UIApplication lifecycle state and registering for UIKit notifications below both
+  // require the main thread, as does running the engine.
+  FML_DCHECK(NSThread.isMainThread) << "FlutterEngine must be created on the main thread.";
+
   _restorationEnabled = restorationEnabled;
   _allowHeadlessExecution = allowHeadlessExecution;
   _labelPrefix = [labelPrefix copy];
   _dartProject = project ?: [[FlutterDartProject alloc] init];
+  _backend = [[FlutterShell alloc] init];
+  _backend.delegate = self;
 
   _enableEmbedderAPI = _dartProject.settings.enable_embedder_api;
   if (_enableEmbedderAPI) {
-    NSLog(@"============== iOS: enable_embedder_api is on ==============");
+    [FlutterLogger logInfo:@"Embedder API enabled."];
     _embedderAPI.struct_size = sizeof(FlutterEngineProcTable);
     FlutterEngineGetProcAddresses(&_embedderAPI);
   }
@@ -230,22 +246,63 @@ static constexpr int kNumProfilerSamplesPerSec = 5;
                object:nil];
 
   [self setUpLifecycleNotifications:center];
+  [self updateGpuAvailabilityFromLifecycleState];
 
   [center addObserver:self
              selector:@selector(onLocaleUpdated:)
                  name:NSCurrentLocaleDidChangeNotification
                object:nil];
 
+  self.sceneLifeCycleDelegate = [[FlutterEnginePluginSceneLifeCycleDelegate alloc] init];
+
+  if (!FlutterSharedApplication.application.supportsMultipleScenes) {
+    [FlutterPluginSceneLifeCycleDelegate registerEngineForSingleScene:self];
+  }
+
   return self;
 }
 
 + (FlutterEngine*)engineForIdentifier:(int64_t)identifier {
-  NSAssert([[NSThread currentThread] isMainThread], @"Must be called on the main thread.");
+  NSAssert(NSThread.isMainThread, @"Must be called on the main thread.");
   return (__bridge FlutterEngine*)reinterpret_cast<void*>(identifier);
 }
 
+// Updates `isGpuDisabled` from the current lifecycle state and propagates to shell if available.
+//
+// This is process-level state that controls whether or not it's safe to submit work to the GPU.
+// Submitting GPU work while the app is backgrounded results in immediate process termination.
+//
+// For apps, we can read the state from `UIApplication.sharedApplication`.
+//
+// In an app extension, the state may be unreadable: there is no `UIApplication`, and the scene is
+// nil until the attached view controller's view is attached to a window's view hierarchy. In these
+// cases, we leave `isGpuDisabled` unmodified. This avoids the possibility of a crash from
+// incorrectly re-enabling the GPU on an engine that was disabled during backgrounding.
+//
+// Aside from on state transitions, the state has to be manually read and updated at the following
+// points:
+//
+// * When the engine is created, to determine if background or foreground.
+// * In app extensions, when a view controller is attached or detached.
+//
+- (void)updateGpuAvailabilityFromLifecycleState {
+  // When UIApplication.sharedApplication is available, it's authoritative for
+  // the process.
+  UIApplication* application = FlutterSharedApplication.application;
+  if (application) {
+    self.isGpuDisabled = application.applicationState == UIApplicationStateBackground;
+    return;
+  }
+
+  // Otherwise, we're in an app extension.
+  // Check if the view is attached to a Window, and query the scene.
+  UIWindowScene* scene = self.viewController.viewIfLoaded.window.windowScene;
+  if (scene) {
+    self.isGpuDisabled = scene.activationState == UISceneActivationStateBackground;
+  }
+}
+
 - (void)setUpLifecycleNotifications:(NSNotificationCenter*)center {
-  // If the application is not available, use the scene for lifecycle notifications if available.
   if (!FlutterSharedApplication.isAvailable) {
     [center addObserver:self
                selector:@selector(sceneWillEnterForeground:)
@@ -268,12 +325,7 @@ static constexpr int kNumProfilerSamplesPerSec = 5;
 }
 
 - (void)recreatePlatformViewsController {
-  _renderingApi = flutter::GetRenderingAPIForProcess(/*force_software=*/false);
   _platformViewsController = [[FlutterPlatformViewsController alloc] init];
-}
-
-- (flutter::IOSRenderingAPI)platformViewsRenderingAPI {
-  return _renderingApi;
 }
 
 - (void)dealloc {
@@ -281,18 +333,20 @@ static constexpr int kNumProfilerSamplesPerSec = 5;
   /// plugins may be talking to things like the binaryMessenger.
   [_pluginPublications enumerateKeysAndObjectsUsingBlock:^(id key, id object, BOOL* stop) {
     if ([object respondsToSelector:@selector(detachFromEngineForRegistrar:)]) {
-      NSObject<FlutterPluginRegistrar>* registrar = self.registrars[key];
-      [object detachFromEngineForRegistrar:registrar];
+      FlutterEngineBaseRegistrar* registrar = self.registrars[key];
+      if ([registrar conformsToProtocol:@protocol(FlutterPluginRegistrar)]) {
+        [object detachFromEngineForRegistrar:((id<FlutterPluginRegistrar>)registrar)];
+      }
     }
   }];
 
   // nil out weak references.
   // TODO(cbracken): https://github.com/flutter/flutter/issues/156222
-  // Ensure that FlutterEngineRegistrar is using weak pointers, then eliminate this code.
-  [_registrars
-      enumerateKeysAndObjectsUsingBlock:^(id key, FlutterEngineRegistrar* registrar, BOOL* stop) {
-        registrar.flutterEngine = nil;
-      }];
+  // Ensure that FlutterEnginePluginRegistrar is using weak pointers, then eliminate this code.
+  [_registrars enumerateKeysAndObjectsUsingBlock:^(id key, FlutterEngineBaseRegistrar* registrar,
+                                                   BOOL* stop) {
+    registrar.flutterEngine = nil;
+  }];
 
   _binaryMessenger.parent = nil;
   _textureRegistry.parent = nil;
@@ -305,8 +359,7 @@ static constexpr int kNumProfilerSamplesPerSec = 5;
 }
 
 - (flutter::Shell&)shell {
-  FML_DCHECK(_shell);
-  return *_shell;
+  return self.backend.shell;
 }
 
 - (void)updateViewportMetrics:(flutter::ViewportMetrics)viewportMetrics {
@@ -320,7 +373,33 @@ static constexpr int kNumProfilerSamplesPerSec = 5;
   if (!self.platformView) {
     return;
   }
+  auto vsync_waiter = self.shell.GetVsyncWaiter().lock();
+  auto vsync_waiter_ios = std::static_pointer_cast<flutter::VsyncWaiterIOS>(vsync_waiter);
+  if (vsync_waiter_ios) {
+    vsync_waiter_ios->SetDispatchingEvent(true);
+  }
   self.platformView->DispatchPointerDataPacket(std::move(packet));
+  if (vsync_waiter_ios) {
+    vsync_waiter_ios->SetDispatchingEvent(false);
+  }
+}
+
+- (void)dispatchPointerEvents:(const FlutterIOSPointerEvent*)events count:(size_t)count {
+  FML_DCHECK(events != nullptr || count == 0);
+  if (events == nullptr || count == 0) {
+    return;
+  }
+  // Do not inline: test fakes intercept this call.
+  [self
+      dispatchPointerDataPacket:flutter::ConvertIOSPointerEventsToPointerDataPacket(events, count)];
+}
+
+- (BOOL)platformViewShouldAcceptTouchAtTouchBeganLocation:(flutter::PointData)location
+                                                   viewId:(uint64_t)viewId {
+  if (!self.platformView) {
+    return NO;
+  }
+  return self.platformView->HitTest(viewId, location).has_platform_view;
 }
 
 - (void)installFirstFrameCallback:(void (^)(void))block {
@@ -336,9 +415,11 @@ static constexpr int kNumProfilerSamplesPerSec = 5;
     }
     FML_DCHECK(strongSelf.platformTaskRunner);
     FML_DCHECK(strongSelf.rasterTaskRunner);
-    FML_DCHECK(strongSelf.rasterTaskRunner->RunsTasksOnCurrentThread());
+    FML_DCHECK([strongSelf.rasterTaskRunner runsTasksOnCurrentThread]);
     // Get callback on raster thread and jump back to platform thread.
-    strongSelf.platformTaskRunner->PostTask([block]() { block(); });
+    [strongSelf.platformTaskRunner postTask:^{
+      block();
+    }];
   });
 }
 
@@ -365,31 +446,20 @@ static constexpr int kNumProfilerSamplesPerSec = 5;
 }
 
 - (flutter::PlatformViewIOS*)platformView {
-  if (!_shell) {
-    return nullptr;
-  }
-  return static_cast<flutter::PlatformViewIOS*>(_shell->GetPlatformView().get());
+  return self.backend.platformView;
 }
 
-- (fml::RefPtr<fml::TaskRunner>)platformTaskRunner {
-  if (!_shell) {
-    return {};
-  }
-  return _shell->GetTaskRunners().GetPlatformTaskRunner();
+- (FlutterFMLTaskRunner*)platformTaskRunner {
+  return self.backend.platformTaskRunner;
 }
 
-- (fml::RefPtr<fml::TaskRunner>)uiTaskRunner {
-  if (!_shell) {
-    return {};
-  }
-  return _shell->GetTaskRunners().GetUITaskRunner();
+- (FlutterFMLTaskRunner*)uiTaskRunner {
+  // The platform and UI threads are always merged on iOS.
+  return self.backend.uiTaskRunner;
 }
 
-- (fml::RefPtr<fml::TaskRunner>)rasterTaskRunner {
-  if (!_shell) {
-    return {};
-  }
-  return _shell->GetTaskRunners().GetRasterTaskRunner();
+- (FlutterFMLTaskRunner*)rasterTaskRunner {
+  return self.backend.rasterTaskRunner;
 }
 
 - (void)sendKeyEvent:(const FlutterKeyEvent&)event
@@ -404,7 +474,7 @@ static constexpr int kNumProfilerSamplesPerSec = 5;
   }
   const char* character = event.character;
 
-  flutter::KeyData key_data;
+  flutter::KeyData key_data{};
   key_data.Clear();
   key_data.timestamp = (uint64_t)event.timestamp;
   switch (event.type) {
@@ -449,6 +519,10 @@ static constexpr int kNumProfilerSamplesPerSec = 5;
 - (void)setViewController:(FlutterViewController*)viewController {
   FML_DCHECK(self.platformView);
   _viewController = viewController;
+
+  // Attaching a view controller makes it possible for app extensions to check GPU availability.
+  [self updateGpuAvailabilityFromLifecycleState];
+
   self.platformView->SetOwnerViewController(_viewController);
   [self maybeSetupPlatformViewChannels];
   [self updateDisplays];
@@ -497,11 +571,13 @@ static constexpr int kNumProfilerSamplesPerSec = 5;
 }
 
 - (void)destroyContext {
+  if (self.destroyed) {
+    return;
+  }
+  self.destroyed = YES;
   [self resetChannels];
   self.isolateId = nil;
-  _shell.reset();
-  _profiler.reset();
-  _threadHost.reset();
+  [self.backend destroyShell];
   _platformViewsController = nil;
 }
 
@@ -514,6 +590,7 @@ static constexpr int kNumProfilerSamplesPerSec = 5;
   self.navigationChannel = nil;
   self.restorationChannel = nil;
   self.platformChannel = nil;
+  self.statusBarChannel = nil;
   self.platformViewsChannel = nil;
   self.textInputChannel = nil;
   self.undoManagerChannel = nil;
@@ -523,18 +600,6 @@ static constexpr int kNumProfilerSamplesPerSec = 5;
   self.settingsChannel = nil;
   self.keyEventChannel = nil;
   self.spellCheckChannel = nil;
-}
-
-- (void)startProfiler {
-  FML_DCHECK(!_threadHost->name_prefix.empty());
-  _profiler = std::make_shared<flutter::SamplingProfiler>(
-      _threadHost->name_prefix.c_str(), _threadHost->profiler_thread->GetTaskRunner(),
-      []() {
-        flutter::ProfilerMetricsIOS profiler_metrics;
-        return profiler_metrics.GenerateSample();
-      },
-      kNumProfilerSamplesPerSec);
-  _profiler->Start();
 }
 
 // If you add a channel, be sure to also update `resetChannels`.
@@ -577,6 +642,12 @@ static constexpr int kNumProfilerSamplesPerSec = 5;
       [[FlutterMethodChannel alloc] initWithName:@"flutter/platform"
                                  binaryMessenger:self.binaryMessenger
                                            codec:[FlutterJSONMethodCodec sharedInstance]];
+
+  self.statusBarChannel =
+      [[FlutterMethodChannel alloc] initWithName:@"flutter/status_bar"
+                                 binaryMessenger:self.binaryMessenger
+                                           codec:[FlutterJSONMethodCodec sharedInstance]];
+  [self.statusBarChannel resizeChannelBuffer:0];  // No buffering.
 
   self.platformViewsChannel =
       [[FlutterMethodChannel alloc] initWithName:@"flutter/platform_views"
@@ -643,7 +714,7 @@ static constexpr int kNumProfilerSamplesPerSec = 5;
   [self.screenshotChannel setMethodCallHandler:^(FlutterMethodCall* _Nonnull call,
                                                  FlutterResult _Nonnull result) {
     FlutterEngine* strongSelf = weakSelf;
-    if (!(strongSelf && strongSelf->_shell && strongSelf->_shell->IsSetup())) {
+    if (!(strongSelf && strongSelf.backend.isShellRunning && strongSelf.shell.IsSetup())) {
       return result([FlutterError
           errorWithCode:@"invalid_state"
                 message:@"Requesting screenshot while engine is not running."
@@ -667,7 +738,7 @@ static constexpr int kNumProfilerSamplesPerSec = 5;
 }
 
 - (void)maybeSetupPlatformViewChannels {
-  if (_shell && self.shell.IsSetup()) {
+  if (self.backend.isShellRunning && self.shell.IsSetup()) {
     __weak FlutterEngine* weakSelf = self;
 
     [self.platformChannel setMethodCallHandler:^(FlutterMethodCall* call, FlutterResult result) {
@@ -713,86 +784,49 @@ static constexpr int kNumProfilerSamplesPerSec = 5;
   self.shell.RunEngine(std::move(configuration));
 }
 
-- (void)setUpShell:(std::unique_ptr<flutter::Shell>)shell
-    withVMServicePublication:(BOOL)doesVMServicePublication {
-  _shell = std::move(shell);
+/// Configures the engine.
+///
+/// Wires up platform channels, pushes initial state to the framework and starts the VM service
+/// publisher.
+- (void)configureForRunningShellWithVMServicePublication:(BOOL)doesVMServicePublication {
   [self setUpChannels];
   [self onLocaleUpdated:nil];
   [self updateDisplays];
   self.publisher = [[FlutterDartVMServicePublisher alloc]
       initWithEnableVMServicePublication:doesVMServicePublication];
   [self maybeSetupPlatformViewChannels];
-  _shell->SetGpuAvailability(_isGpuDisabled ? flutter::GpuAvailability::kUnavailable
-                                            : flutter::GpuAvailability::kAvailable);
 }
 
-+ (BOOL)isProfilerEnabled {
-  bool profilerEnabled = false;
-#if (FLUTTER_RUNTIME_MODE == FLUTTER_RUNTIME_MODE_DEBUG) || \
-    (FLUTTER_RUNTIME_MODE == FLUTTER_RUNTIME_MODE_PROFILE)
-  profilerEnabled = true;
-#endif
-  return profilerEnabled;
-}
-
-+ (NSString*)generateThreadLabel:(NSString*)labelPrefix {
-  static size_t s_shellCount = 0;
-  return [NSString stringWithFormat:@"%@.%zu", labelPrefix, ++s_shellCount];
-}
-
-static flutter::ThreadHost MakeThreadHost(NSString* thread_label,
-                                          const flutter::Settings& settings) {
-  // The current thread will be used as the platform thread. Ensure that the message loop is
-  // initialized.
-  fml::MessageLoop::EnsureInitializedForCurrentThread();
-
-  uint32_t threadHostType = flutter::ThreadHost::Type::kRaster | flutter::ThreadHost::Type::kIo;
-  if (settings.merged_platform_ui_thread != flutter::Settings::MergedPlatformUIThread::kEnabled) {
-    threadHostType |= flutter::ThreadHost::Type::kUi;
-  }
-
-  if ([FlutterEngine isProfilerEnabled]) {
-    threadHostType = threadHostType | flutter::ThreadHost::Type::kProfiler;
-  }
-
-  flutter::ThreadHost::ThreadHostConfig host_config(thread_label.UTF8String, threadHostType,
-                                                    IOSPlatformThreadConfigSetter);
-
-  host_config.ui_config =
-      fml::Thread::ThreadConfig(flutter::ThreadHost::ThreadHostConfig::MakeThreadName(
-                                    flutter::ThreadHost::Type::kUi, thread_label.UTF8String),
-                                fml::Thread::ThreadPriority::kDisplay);
-  host_config.raster_config =
-      fml::Thread::ThreadConfig(flutter::ThreadHost::ThreadHostConfig::MakeThreadName(
-                                    flutter::ThreadHost::Type::kRaster, thread_label.UTF8String),
-                                fml::Thread::ThreadPriority::kRaster);
-
-  host_config.io_config =
-      fml::Thread::ThreadConfig(flutter::ThreadHost::ThreadHostConfig::MakeThreadName(
-                                    flutter::ThreadHost::Type::kIo, thread_label.UTF8String),
-                                fml::Thread::ThreadPriority::kNormal);
-
-  return (flutter::ThreadHost){host_config};
-}
-
-static void SetEntryPoint(flutter::Settings* settings, NSString* entrypoint, NSString* libraryURI) {
-  if (libraryURI) {
-    FML_DCHECK(entrypoint) << "Must specify entrypoint if specifying library";
-    settings->advisory_script_entrypoint = entrypoint.UTF8String;
-    settings->advisory_script_uri = libraryURI.UTF8String;
-  } else if (entrypoint) {
-    settings->advisory_script_entrypoint = entrypoint.UTF8String;
-    settings->advisory_script_uri = std::string("main.dart");
-  } else {
-    settings->advisory_script_entrypoint = std::string("main");
-    settings->advisory_script_uri = std::string("main.dart");
-  }
+- (void)setUpShell:(std::unique_ptr<flutter::Shell>)shell
+    withVMServicePublication:(BOOL)doesVMServicePublication {
+  // A new shell has not received any display information yet.
+  _hasSentDisplays = NO;
+  [self.backend adoptShell:std::move(shell)];
+  [self configureForRunningShellWithVMServicePublication:doesVMServicePublication];
 }
 
 - (BOOL)createShell:(NSString*)entrypoint
          libraryURI:(NSString*)libraryURI
        initialRoute:(NSString*)initialRoute {
-  if (_shell != nullptr) {
+  // MakeThreadHost below adopts the calling thread as this engine's platform/UI thread, which
+  // must be the main thread. The engine relies on UIApplicationMain to pump the platform thread's
+  // run loop, and the platform thread reads UIKit state (UIScreen, CADisplayLink) and runs all
+  // plugin and platform channel callbacks.
+  //
+  // Engines spawned from this one inherit these task runners, so this applies to every engine in a
+  // FlutterEngineGroup.
+  FML_CHECK(NSThread.isMainThread)
+      << "FlutterEngine must be run on the main thread. The engine adopts the calling thread as "
+         "its platform and UI thread, both of which must be the main thread. To start an engine "
+         "from a background queue, dispatch to the main queue first.";
+
+  if (self.destroyed) {
+    [FlutterLogger
+        logWarning:@"This FlutterEngine was destroyed by destroyContext and cannot be run again."];
+    return NO;
+  }
+
+  if (self.backend.isShellRunning) {
     [FlutterLogger logWarning:@"This FlutterEngine was already invoked."];
     return NO;
   }
@@ -808,60 +842,11 @@ static void SetEntryPoint(flutter::Settings* settings, NSString* entrypoint, NSS
 
   auto platformData = [self.dartProject defaultPlatformData];
 
-  SetEntryPoint(&settings, entrypoint, libraryURI);
-
-  NSString* threadLabel = [FlutterEngine generateThreadLabel:self.labelPrefix];
-  _threadHost = std::make_shared<flutter::ThreadHost>();
-  *_threadHost = MakeThreadHost(threadLabel, settings);
-
-  __weak FlutterEngine* weakSelf = self;
-  flutter::Shell::CreateCallback<flutter::PlatformView> on_create_platform_view =
-      [weakSelf](flutter::Shell& shell) {
-        FlutterEngine* strongSelf = weakSelf;
-        if (!strongSelf) {
-          return std::unique_ptr<flutter::PlatformViewIOS>();
-        }
-        [strongSelf recreatePlatformViewsController];
-        strongSelf.platformViewsController.taskRunner =
-            shell.GetTaskRunners().GetPlatformTaskRunner();
-        return std::make_unique<flutter::PlatformViewIOS>(
-            shell, strongSelf->_renderingApi, strongSelf.platformViewsController,
-            shell.GetTaskRunners(), shell.GetConcurrentWorkerTaskRunner(),
-            shell.GetIsGpuDisabledSyncSwitch());
-      };
-
-  flutter::Shell::CreateCallback<flutter::Rasterizer> on_create_rasterizer =
-      [](flutter::Shell& shell) { return std::make_unique<flutter::Rasterizer>(shell); };
-
-  fml::RefPtr<fml::TaskRunner> ui_runner;
-  if (settings.enable_impeller &&
-      settings.merged_platform_ui_thread == flutter::Settings::MergedPlatformUIThread::kEnabled) {
-    ui_runner = fml::MessageLoop::GetCurrent().GetTaskRunner();
-  } else {
-    ui_runner = _threadHost->ui_thread->GetTaskRunner();
-  }
-  flutter::TaskRunners task_runners(threadLabel.UTF8String,                          // label
-                                    fml::MessageLoop::GetCurrent().GetTaskRunner(),  // platform
-                                    _threadHost->raster_thread->GetTaskRunner(),     // raster
-                                    ui_runner,                                       // ui
-                                    _threadHost->io_thread->GetTaskRunner()          // io
-  );
-
-  // Disable GPU if the app or scene is running in the background.
-  self.isGpuDisabled = self.viewController
-                           ? self.viewController.stateIsBackground
-                           : FlutterSharedApplication.application &&
-                                 FlutterSharedApplication.application.applicationState ==
-                                     UIApplicationStateBackground;
-
   // Create the shell. This is a blocking operation.
-  std::unique_ptr<flutter::Shell> shell = flutter::Shell::Create(
-      /*platform_data=*/platformData,
-      /*task_runners=*/task_runners,
-      /*settings=*/settings,
-      /*on_create_platform_view=*/on_create_platform_view,
-      /*on_create_rasterizer=*/on_create_rasterizer,
-      /*is_gpu_disabled=*/_isGpuDisabled);
+  std::unique_ptr<flutter::Shell> shell = [self.backend createShellWithSettings:settings
+                                                                   platformData:platformData
+                                                                     entrypoint:entrypoint
+                                                                     libraryURI:libraryURI];
 
   if (shell == nullptr) {
     NSString* errorMessage = [NSString
@@ -870,27 +855,60 @@ static void SetEntryPoint(flutter::Settings* settings, NSString* entrypoint, NSS
   } else {
     [self setUpShell:std::move(shell)
         withVMServicePublication:settings.enable_vm_service_publication];
-    if ([FlutterEngine isProfilerEnabled]) {
-      [self startProfiler];
-    }
+    [self.backend startProfilerIfEnabled];
   }
 
-  return _shell != nullptr;
+  return self.backend.isShellRunning;
+}
+
+- (BOOL)performImplicitEngineCallback {
+  id appDelegate = FlutterSharedApplication.application.delegate;
+  if ([appDelegate conformsToProtocol:@protocol(FlutterImplicitEngineDelegate)]) {
+    id<FlutterImplicitEngineDelegate> provider = (id<FlutterImplicitEngineDelegate>)appDelegate;
+    [provider didInitializeImplicitFlutterEngine:[[FlutterImplicitEngineBridgeImpl alloc]
+                                                     initWithEngine:self]];
+    return YES;
+  }
+  return NO;
 }
 
 - (void)updateDisplays {
-  if (!_shell) {
+  if (!self.backend.isShellRunning) {
     // Tests may do this.
     return;
   }
-  auto vsync_waiter = _shell->GetVsyncWaiter().lock();
+  // Prefer the screen that the view is on. Fallback to main screen if not available (e.g. the
+  // Flutter view hasn't been added to any screen).
+  UIScreen* screen = self.viewController.viewIfLoaded.window.windowScene.screen;
+  if (!screen) {
+    if (_hasSentDisplays) {
+      // Keep the last reported display, rather than regressing to a guess.
+      return;
+    }
+    // The framework can read the display information as soon as the isolate launches, before any
+    // view is on screen (e.g. a headless or pre-warmed engine). Use `UIScreen.mainScreen` as a
+    // best-effort guess until the view is in a window.
+    screen = UIScreen.mainScreen;
+  }
+  CGSize screen_size = screen.nativeBounds.size;
+  CGFloat scale = screen.scale;
+  if (_hasSentDisplays && CGSizeEqualToSize(screen_size, _lastSentScreenNativeSize) &&
+      scale == _lastSentScreenScale) {
+    return;
+  }
+  _hasSentDisplays = YES;
+  _lastSentScreenNativeSize = screen_size;
+  _lastSentScreenScale = scale;
+  [self sendDisplayWithScreenNativeSize:screen_size scale:scale];
+}
+
+- (void)sendDisplayWithScreenNativeSize:(CGSize)screenNativeSize scale:(CGFloat)scale {
+  auto vsync_waiter = self.shell.GetVsyncWaiter().lock();
   auto vsync_waiter_ios = std::static_pointer_cast<flutter::VsyncWaiterIOS>(vsync_waiter);
   std::vector<std::unique_ptr<flutter::Display>> displays;
-  auto screen_size = UIScreen.mainScreen.nativeBounds.size;
-  auto scale = UIScreen.mainScreen.scale;
   displays.push_back(std::make_unique<flutter::VariableRefreshRateDisplay>(
-      0, vsync_waiter_ios, screen_size.width, screen_size.height, scale));
-  _shell->OnDisplayUpdates(std::move(displays));
+      0, vsync_waiter_ios, screenNativeSize.width, screenNativeSize.height, scale));
+  self.shell.OnDisplayUpdates(std::move(displays));
 }
 
 - (BOOL)run {
@@ -926,16 +944,16 @@ static void SetEntryPoint(flutter::Settings* settings, NSString* entrypoint, NSS
                libraryURI:(NSString*)libraryURI
              initialRoute:(NSString*)initialRoute
            entrypointArgs:(NSArray<NSString*>*)entrypointArgs {
-  if ([self createShell:entrypoint libraryURI:libraryURI initialRoute:initialRoute]) {
-    [self launchEngine:entrypoint libraryURI:libraryURI entrypointArgs:entrypointArgs];
+  if (![self createShell:entrypoint libraryURI:libraryURI initialRoute:initialRoute]) {
+    return NO;
   }
-
-  return _shell != nullptr;
+  [self launchEngine:entrypoint libraryURI:libraryURI entrypointArgs:entrypointArgs];
+  return YES;
 }
 
 - (void)notifyLowMemory {
-  if (_shell) {
-    _shell->NotifyLowMemoryWarning();
+  if (self.backend.isShellRunning) {
+    self.shell.NotifyLowMemoryWarning();
   }
   [self.systemChannel sendMessage:@{@"type" : @"memoryPressure"}];
 }
@@ -1061,6 +1079,11 @@ static void SetEntryPoint(flutter::Settings* settings, NSString* entrypoint, NSS
 }
 
 - (void)flutterTextInputView:(FlutterTextInputView*)textInputView
+       translateSelectedText:(NSString*)selectedText {
+  [self.platformPlugin showTranslateViewControllerForTerm:selectedText];
+}
+
+- (void)flutterTextInputView:(FlutterTextInputView*)textInputView
     performContextMenuCustomActionWithActionID:(NSString*)actionID
                                textInputClient:(int)client {
   [self.platformChannel invokeMethod:@"ContextMenu.onPerformCustomAction"
@@ -1171,6 +1194,14 @@ static void SetEntryPoint(flutter::Settings* settings, NSString* entrypoint, NSS
   });
 }
 
+- (void)flutterTextInputView:(FlutterTextInputView*)textInputView
+    didRestoreFirstResponderWithTextInputClient:(int)client
+                                         result:(FlutterResult)callback {
+  [self.textInputChannel invokeMethod:@"TextInputClient.onFocusReceived"
+                            arguments:@[ @(client) ]
+                               result:callback];
+}
+
 #pragma mark - Undo Manager Delegate
 
 - (void)handleUndoWithDirection:(FlutterUndoRedoDirection)direction {
@@ -1190,8 +1221,8 @@ static void SetEntryPoint(flutter::Settings* settings, NSString* entrypoint, NSS
 
 - (flutter::Rasterizer::Screenshot)takeScreenshot:(flutter::Rasterizer::ScreenshotType)type
                                   asBase64Encoded:(BOOL)base64Encode {
-  FML_DCHECK(_shell) << "Cannot takeScreenshot without a shell";
-  return _shell->Screenshot(type, base64Encode);
+  FML_DCHECK(self.backend.isShellRunning) << "Cannot takeScreenshot without a shell";
+  return self.shell.Screenshot(type, base64Encode);
 }
 
 - (void)flutterViewAccessibilityDidCall {
@@ -1228,7 +1259,11 @@ static void SetEntryPoint(flutter::Settings* settings, NSString* entrypoint, NSS
               message:(NSData*)message
           binaryReply:(FlutterBinaryReply)callback {
   NSParameterAssert(channel);
-  NSAssert(_shell && _shell->IsSetup(),
+  if (self.destroyed) {
+    // Drop any messages after the engine has been destroyed via destroyContext.
+    return;
+  }
+  NSAssert(self.backend.isShellRunning && self.shell.IsSetup(),
            @"Sending a message before the FlutterEngine has been run.");
   fml::RefPtr<flutter::PlatformMessageResponseDarwin> response =
       (callback == nil) ? nullptr
@@ -1236,13 +1271,13 @@ static void SetEntryPoint(flutter::Settings* settings, NSString* entrypoint, NSS
                               ^(NSData* reply) {
                                 callback(reply);
                               },
-                              _shell->GetTaskRunners().GetPlatformTaskRunner());
+                              self.shell.GetTaskRunners().GetPlatformTaskRunner());
   std::unique_ptr<flutter::PlatformMessage> platformMessage =
       (message == nil) ? std::make_unique<flutter::PlatformMessage>(channel.UTF8String, response)
                        : std::make_unique<flutter::PlatformMessage>(
                              channel.UTF8String, flutter::CopyNSDataToMapping(message), response);
 
-  _shell->GetPlatformView()->DispatchPlatformMessage(std::move(platformMessage));
+  self.shell.GetPlatformView()->DispatchPlatformMessage(std::move(platformMessage));
   // platformMessage takes ownership of response.
   // NOLINTNEXTLINE(clang-analyzer-cplusplus.NewDeleteLeaks)
 }
@@ -1262,7 +1297,11 @@ static void SetEntryPoint(flutter::Settings* settings, NSString* entrypoint, NSS
           binaryMessageHandler:(FlutterBinaryMessageHandler)handler
                      taskQueue:(NSObject<FlutterTaskQueue>* _Nullable)taskQueue {
   NSParameterAssert(channel);
-  if (_shell && _shell->IsSetup()) {
+  if (self.destroyed) {
+    // Ignore any handlers set after the engine has been destroyed via destroyContext.
+    return [FlutterConnectionCollection makeErrorConnectionWithErrorCode:-1L];
+  }
+  if (self.backend.isShellRunning && self.shell.IsSetup()) {
     self.platformView->GetPlatformMessageHandlerIos()->SetMessageHandler(channel.UTF8String,
                                                                          handler, taskQueue);
     return [self.connections acquireConnectionForChannel:channel];
@@ -1274,7 +1313,7 @@ static void SetEntryPoint(flutter::Settings* settings, NSString* entrypoint, NSS
 }
 
 - (void)cleanUpConnection:(FlutterBinaryMessengerConnection)connection {
-  if (_shell && _shell->IsSetup()) {
+  if (self.backend.isShellRunning && self.shell.IsSetup()) {
     NSString* channel = [self.connections cleanupConnectionWithID:connection];
     if (channel.length > 0) {
       self.platformView->GetPlatformMessageHandlerIos()->SetMessageHandler(channel.UTF8String, nil,
@@ -1293,11 +1332,19 @@ static void SetEntryPoint(flutter::Settings* settings, NSString* entrypoint, NSS
 }
 
 - (void)unregisterTexture:(int64_t)textureId {
-  _shell->GetPlatformView()->UnregisterTexture(textureId);
+  flutter::PlatformViewIOS* platform_view = self.platformView;
+  if (!platform_view) {
+    return;
+  }
+  platform_view->UnregisterTexture(textureId);
 }
 
 - (void)textureFrameAvailable:(int64_t)textureId {
-  _shell->GetPlatformView()->MarkTextureFrameAvailable(textureId);
+  flutter::PlatformViewIOS* platform_view = self.platformView;
+  if (!platform_view) {
+    return;
+  }
+  platform_view->MarkTextureFrameAvailable(textureId);
 }
 
 - (NSString*)lookupKeyForAsset:(NSString*)asset {
@@ -1317,9 +1364,18 @@ static void SetEntryPoint(flutter::Settings* settings, NSString* entrypoint, NSS
 - (NSObject<FlutterPluginRegistrar>*)registrarForPlugin:(NSString*)pluginKey {
   NSAssert(self.pluginPublications[pluginKey] == nil, @"Duplicate plugin key: %@", pluginKey);
   self.pluginPublications[pluginKey] = [NSNull null];
-  FlutterEngineRegistrar* result = [[FlutterEngineRegistrar alloc] initWithPlugin:pluginKey
-                                                                    flutterEngine:self];
+  FlutterEnginePluginRegistrar* result = [[FlutterEnginePluginRegistrar alloc] initWithKey:pluginKey
+                                                                             flutterEngine:self];
   self.registrars[pluginKey] = result;
+  return result;
+}
+
+- (NSObject<FlutterApplicationRegistrar>*)registrarForApplication:(NSString*)key {
+  NSAssert(self.pluginPublications[key] == nil, @"Duplicate key: %@", key);
+  self.pluginPublications[key] = [NSNull null];
+  FlutterEngineApplicationRegistrar* result =
+      [[FlutterEngineApplicationRegistrar alloc] initWithKey:key flutterEngine:self];
+  self.registrars[key] = result;
   return result;
 }
 
@@ -1331,13 +1387,23 @@ static void SetEntryPoint(flutter::Settings* settings, NSString* entrypoint, NSS
   return _pluginPublications[pluginKey];
 }
 
+- (void)addSceneLifeCycleDelegate:(NSObject<FlutterSceneLifeCycleDelegate>*)delegate {
+  [self.sceneLifeCycleDelegate addDelegate:delegate];
+}
+
 #pragma mark - Notifications
 
 - (void)sceneWillEnterForeground:(NSNotification*)notification API_AVAILABLE(ios(13.0)) {
+  if (self.viewController && ![self.viewController shouldHandleSceneNotification:notification]) {
+    return;
+  }
   [self flutterWillEnterForeground:notification];
 }
 
 - (void)sceneDidEnterBackground:(NSNotification*)notification API_AVAILABLE(ios(13.0)) {
+  if (self.viewController && ![self.viewController shouldHandleSceneNotification:notification]) {
+    return;
+  }
   [self flutterDidEnterBackground:notification];
 }
 
@@ -1363,9 +1429,15 @@ static void SetEntryPoint(flutter::Settings* settings, NSString* entrypoint, NSS
 }
 
 - (void)setIsGpuDisabled:(BOOL)value {
-  if (_shell) {
-    _shell->SetGpuAvailability(value ? flutter::GpuAvailability::kUnavailable
-                                     : flutter::GpuAvailability::kAvailable);
+  // `fml::SyncSwitch::SetSwitch` notifies its observers whether or not the value changed and is a
+  // blocking call. The Metal backend observes it to drain pending image uploads or flush tasks
+  // awaiting the GPU. Bail out early if unchanged so we only propagate state changes.
+  if (value == _isGpuDisabled) {
+    return;
+  }
+  if (self.backend.isShellRunning) {
+    self.shell.SetGpuAvailability(value ? flutter::GpuAvailability::kUnavailable
+                                        : flutter::GpuAvailability::kAvailable);
   }
   _isGpuDisabled = value;
 }
@@ -1396,55 +1468,56 @@ static void SetEntryPoint(flutter::Settings* settings, NSString* entrypoint, NSS
   [self.localizationChannel invokeMethod:@"setLocale" arguments:localeData];
 }
 
-- (void)waitForFirstFrameSync:(NSTimeInterval)timeout
-                     callback:(NS_NOESCAPE void (^_Nonnull)(BOOL didTimeout))callback {
-  fml::TimeDelta waitTime = fml::TimeDelta::FromMilliseconds(timeout * 1000);
-  fml::Status status = self.shell.WaitForFirstFrame(waitTime);
-  callback(status.code() == fml::StatusCode::kDeadlineExceeded);
+- (void)onStatusBarTap {
+  // Called by FlutterViewController to notify the framework that a tap landed
+  // on the status bar, and the most relevant vertical scroll view visible in the
+  // app, if applicable, should scroll to top.
+  [self.statusBarChannel invokeMethod:@"handleScrollToTop" arguments:nil];
 }
 
 - (void)waitForFirstFrame:(NSTimeInterval)timeout
                  callback:(void (^_Nonnull)(BOOL didTimeout))callback {
-  dispatch_queue_t queue = dispatch_get_global_queue(QOS_CLASS_BACKGROUND, 0);
-  dispatch_group_t group = dispatch_group_create();
-
-  __weak FlutterEngine* weakSelf = self;
-  __block BOOL didTimeout = NO;
-  dispatch_group_async(group, queue, ^{
-    FlutterEngine* strongSelf = weakSelf;
-    if (!strongSelf) {
-      return;
+  // Set up a completion handler that will nil itself out when it fires.
+  __block void (^completion)(BOOL) = [callback copy];
+  void (^complete)(BOOL) = ^(BOOL didTimeout) {
+    if (completion) {
+      void (^cb)(BOOL) = completion;
+      completion = nil;
+      cb(didTimeout);
     }
+  };
 
-    fml::TimeDelta waitTime = fml::TimeDelta::FromMilliseconds(timeout * 1000);
-    fml::Status status = strongSelf.shell.WaitForFirstFrame(waitTime);
-    didTimeout = status.code() == fml::StatusCode::kDeadlineExceeded;
+  if (!self.backend.isShellRunning) {
+    // No shell. Bail out since there'll never be a first frame.
+    dispatch_async(dispatch_get_main_queue(), ^{
+      complete(YES);
+    });
+    return;
+  }
+
+  // Register the first-frame callback and fire the timeout completion handler.
+  // Both are scheduled on the main thread to guarantee ordering.
+  // The winner nils out the completion handler so the loser is a no-op.
+  self.shell.AddFirstFrameCallback([complete] {
+    dispatch_async(dispatch_get_main_queue(), ^{
+      complete(NO);
+    });
   });
 
-  // Only execute the main queue task once the background task has completely finished executing.
-  dispatch_group_notify(group, dispatch_get_main_queue(), ^{
-    // Strongly capture self on the task dispatched to the main thread.
-    //
-    // When we capture weakSelf strongly in the above block on a background thread, we risk the
-    // possibility that all other strong references to FlutterEngine go out of scope while the block
-    // executes and that the engine is dealloc'ed at the end of the above block on a background
-    // thread. FlutterEngine is not safe to release on any thread other than the main thread.
-    //
-    // self is never nil here since it's a strong reference that's verified non-nil above, but we
-    // use a conditional check to avoid an unused expression compiler warning.
-    FlutterEngine* strongSelf = self;
-    if (!strongSelf) {
-      return;
-    }
-    callback(didTimeout);
-  });
+  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(timeout * NSEC_PER_SEC)),
+                 dispatch_get_main_queue(), ^{
+                   complete(YES);
+                 });
 }
 
 - (FlutterEngine*)spawnWithEntrypoint:(/*nullable*/ NSString*)entrypoint
                            libraryURI:(/*nullable*/ NSString*)libraryURI
                          initialRoute:(/*nullable*/ NSString*)initialRoute
                        entrypointArgs:(/*nullable*/ NSArray<NSString*>*)entrypointArgs {
-  NSAssert(_shell, @"Spawning from an engine without a shell (possibly not run).");
+  FML_CHECK(NSThread.isMainThread) << "FlutterEngine must be spawned on the iOS main thread.";
+
+  NSAssert(self.backend.isShellRunning,
+           @"Spawning from an engine without a shell (possibly not run).");
   FlutterEngine* result = [[FlutterEngine alloc] initWithName:self.labelPrefix
                                                       project:self.dartProject
                                        allowHeadlessExecution:self.allowHeadlessExecution];
@@ -1455,99 +1528,75 @@ static void SetEntryPoint(flutter::Settings* settings, NSString* entrypoint, NSS
 
   configuration.SetEngineId(result.engineIdentifier);
 
-  fml::WeakPtr<flutter::PlatformView> platform_view = _shell->GetPlatformView();
-  FML_DCHECK(platform_view);
-  // Static-cast safe since this class always creates PlatformViewIOS instances.
-  flutter::PlatformViewIOS* ios_platform_view =
-      static_cast<flutter::PlatformViewIOS*>(platform_view.get());
-  std::shared_ptr<flutter::IOSContext> context = ios_platform_view->GetIosContext();
-  FML_DCHECK(context);
+  std::unique_ptr<flutter::Shell> shell =
+      [result.backend spawnShellFromBackend:self.backend
+                           runConfiguration:std::move(configuration)
+                               initialRoute:initialRoute];
 
-  // Lambda captures by pointers to ObjC objects are fine here because the
-  // create call is synchronous.
-  flutter::Shell::CreateCallback<flutter::PlatformView> on_create_platform_view =
-      [result, context](flutter::Shell& shell) {
-        [result recreatePlatformViewsController];
-        result.platformViewsController.taskRunner = shell.GetTaskRunners().GetPlatformTaskRunner();
-        return std::make_unique<flutter::PlatformViewIOS>(
-            shell, context, result.platformViewsController, shell.GetTaskRunners());
-      };
-
-  flutter::Shell::CreateCallback<flutter::Rasterizer> on_create_rasterizer =
-      [](flutter::Shell& shell) { return std::make_unique<flutter::Rasterizer>(shell); };
-
-  std::string cppInitialRoute;
-  if (initialRoute) {
-    cppInitialRoute = [initialRoute UTF8String];
-  }
-
-  std::unique_ptr<flutter::Shell> shell = _shell->Spawn(
-      std::move(configuration), cppInitialRoute, on_create_platform_view, on_create_rasterizer);
-
-  result->_threadHost = _threadHost;
-  result->_profiler = _profiler;
   result->_isGpuDisabled = _isGpuDisabled;
   [result setUpShell:std::move(shell) withVMServicePublication:NO];
   return result;
 }
 
 - (const flutter::ThreadHost&)threadHost {
-  return *_threadHost;
+  FML_DCHECK(self.backend.threadHost);
+  return *self.backend.threadHost;
 }
 
 - (FlutterDartProject*)project {
   return self.dartProject;
 }
 
-@end
-
-@implementation FlutterEngineRegistrar {
-  NSString* _pluginKey;
+- (void)sendDeepLinkToFramework:(NSURL*)url completionHandler:(void (^)(BOOL success))completion {
+  __weak FlutterEngine* weakSelf = self;
+  [self waitForFirstFrame:3.0
+                 callback:^(BOOL didTimeout) {
+                   if (didTimeout) {
+                     [FlutterLogger
+                         logError:@"Timeout waiting for first frame when launching a URL."];
+                     completion(NO);
+                   } else {
+                     // invove the method and get the result
+                     [weakSelf.navigationChannel
+                         invokeMethod:@"pushRouteInformation"
+                            arguments:@{
+                              @"location" : url.absoluteString ?: [NSNull null],
+                            }
+                               result:^(id _Nullable result) {
+                                 BOOL success =
+                                     [result isKindOfClass:[NSNumber class]] && [result boolValue];
+                                 if (!success) {
+                                   // Logging the error if the result is not successful
+                                   [FlutterLogger
+                                       logError:@"Failed to handle route information in Flutter."];
+                                 }
+                                 completion(success);
+                               }];
+                   }
+                 }];
 }
 
-- (instancetype)initWithPlugin:(NSString*)pluginKey flutterEngine:(FlutterEngine*)flutterEngine {
+@end
+
+@implementation FlutterEngineBaseRegistrar
+
+- (instancetype)initWithKey:(NSString*)key flutterEngine:(FlutterEngine*)flutterEngine {
   self = [super init];
   NSAssert(self, @"Super init cannot be nil");
-  _pluginKey = [pluginKey copy];
+  _key = [key copy];
   _flutterEngine = flutterEngine;
   return self;
+}
+
+- (int64_t)engineIdentifier {
+  return _flutterEngine.engineIdentifier;
 }
 
 - (NSObject<FlutterBinaryMessenger>*)messenger {
   return _flutterEngine.binaryMessenger;
 }
-
 - (NSObject<FlutterTextureRegistry>*)textures {
   return _flutterEngine.textureRegistry;
-}
-
-- (void)publish:(NSObject*)value {
-  _flutterEngine.pluginPublications[_pluginKey] = value;
-}
-
-- (void)addMethodCallDelegate:(NSObject<FlutterPlugin>*)delegate
-                      channel:(FlutterMethodChannel*)channel {
-  [channel setMethodCallHandler:^(FlutterMethodCall* call, FlutterResult result) {
-    [delegate handleMethodCall:call result:result];
-  }];
-}
-
-- (void)addApplicationDelegate:(NSObject<FlutterPlugin>*)delegate
-    NS_EXTENSION_UNAVAILABLE_IOS("Disallowed in plugins used in app extensions") {
-  id<UIApplicationDelegate> appDelegate = [[UIApplication sharedApplication] delegate];
-  if ([appDelegate conformsToProtocol:@protocol(FlutterAppLifeCycleProvider)]) {
-    id<FlutterAppLifeCycleProvider> lifeCycleProvider =
-        (id<FlutterAppLifeCycleProvider>)appDelegate;
-    [lifeCycleProvider addApplicationLifeCycleDelegate:delegate];
-  }
-}
-
-- (NSString*)lookupKeyForAsset:(NSString*)asset {
-  return [_flutterEngine lookupKeyForAsset:asset];
-}
-
-- (NSString*)lookupKeyForAsset:(NSString*)asset fromPackage:(NSString*)package {
-  return [_flutterEngine lookupKeyForAsset:asset fromPackage:package];
 }
 
 - (void)registerViewFactory:(NSObject<FlutterPlatformViewFactory>*)factory
@@ -1566,4 +1615,87 @@ static void SetEntryPoint(flutter::Settings* settings, NSString* entrypoint, NSS
                              gestureRecognizersBlockingPolicy:gestureRecognizersBlockingPolicy];
 }
 
+@end
+
+@implementation FlutterEnginePluginRegistrar
+
+- (nullable UIViewController*)viewController {
+  return self.flutterEngine.viewController;
+}
+
+- (void)publish:(NSObject*)value {
+  self.flutterEngine.pluginPublications[self.key] = value;
+}
+
+- (void)addMethodCallDelegate:(NSObject<FlutterPlugin>*)delegate
+                      channel:(FlutterMethodChannel*)channel {
+  [channel setMethodCallHandler:^(FlutterMethodCall* call, FlutterResult result) {
+    [delegate handleMethodCall:call result:result];
+  }];
+}
+
+/// Returns YES if the Flutter plugin responds to any legacy app lifecycle selectors.
+/// These selectors correspond to UIApplicationDelegate methods that have scene-based
+/// equivalents and require migration to FlutterSceneLifeCycleDelegate.
+static BOOL FLTFlutterPluginRespondsToLegacyAppLifecycleSelectors(
+    NSObject<FlutterPlugin>* delegate) {
+  SEL selectors[] = {
+      @selector(applicationDidBecomeActive:),
+      @selector(applicationWillResignActive:),
+      @selector(applicationWillEnterForeground:),
+      @selector(applicationDidEnterBackground:),
+      @selector(application:continueUserActivity:restorationHandler:),
+      @selector(application:performActionForShortcutItem:completionHandler:),
+      @selector(application:openURL:options:),
+      @selector(application:performFetchWithCompletionHandler:),
+  };
+  for (SEL sel : selectors) {
+    if ([delegate respondsToSelector:sel]) {
+      return YES;
+    }
+  }
+  return NO;
+}
+
+- (void)addApplicationDelegate:(NSObject<FlutterPlugin>*)delegate {
+  id<UIApplicationDelegate> appDelegate = FlutterSharedApplication.application.delegate;
+  if ([appDelegate conformsToProtocol:@protocol(FlutterAppLifeCycleProvider)]) {
+    id<FlutterAppLifeCycleProvider> lifeCycleProvider =
+        (id<FlutterAppLifeCycleProvider>)appDelegate;
+    [lifeCycleProvider addApplicationLifeCycleDelegate:delegate];
+  }
+  if (![delegate conformsToProtocol:@protocol(FlutterSceneLifeCycleDelegate)] &&
+      FLTFlutterPluginRespondsToLegacyAppLifecycleSelectors(delegate)) {
+    [FlutterLogger
+        logWarning:
+            [NSString stringWithFormat:
+                          @"Plugin %@ uses deprecated application lifecycle events. Please contact "
+                          @"plugin maintainers and request UIScene lifecycle support. This will be "
+                          @"required in a future version of Flutter. See "
+                          @"https://docs.flutter.dev/release/breaking-changes/"
+                          @"uiscenedelegate#migration-guide-for-flutter-plugins",
+                          self.key]];
+  }
+}
+
+- (void)addSceneDelegate:(NSObject<FlutterSceneLifeCycleDelegate>*)delegate {
+  // If the plugin conforms to FlutterSceneLifeCycleDelegate, add it to the engine.
+  [self.flutterEngine addSceneLifeCycleDelegate:delegate];
+}
+
+- (NSString*)lookupKeyForAsset:(NSString*)asset {
+  return [self.flutterEngine lookupKeyForAsset:asset];
+}
+
+- (NSString*)lookupKeyForAsset:(NSString*)asset fromPackage:(NSString*)package {
+  return [self.flutterEngine lookupKeyForAsset:asset fromPackage:package];
+}
+
+- (nullable NSObject*)valuePublishedByPlugin:(NSString*)pluginKey {
+  return [self.flutterEngine valuePublishedByPlugin:pluginKey];
+}
+
+@end
+
+@implementation FlutterEngineApplicationRegistrar
 @end

@@ -8,6 +8,7 @@ library;
 import 'dart:ui';
 
 import 'package:flutter/foundation.dart';
+
 import 'system_channels.dart';
 
 /// A data structure representing a range of misspelled text and the suggested
@@ -147,12 +148,12 @@ class DefaultSpellCheckService implements SpellCheckService {
     List<SuggestionSpan> oldResults,
     List<SuggestionSpan> newResults,
   ) {
-    final List<SuggestionSpan> mergedResults = <SuggestionSpan>[];
+    final mergedResults = <SuggestionSpan>[];
 
     SuggestionSpan oldSpan;
     SuggestionSpan newSpan;
-    int oldSpanPointer = 0;
-    int newSpanPointer = 0;
+    var oldSpanPointer = 0;
+    var newSpanPointer = 0;
 
     while (oldSpanPointer < oldResults.length && newSpanPointer < newResults.length) {
       oldSpan = oldResults[oldSpanPointer];
@@ -185,18 +186,16 @@ class DefaultSpellCheckService implements SpellCheckService {
     final String languageTag = locale.toLanguageTag();
 
     try {
-      rawResults =
-          await spellCheckChannel.invokeMethod('SpellCheck.initiateSpellCheck', <String>[
-                languageTag,
-                text,
-              ])
-              as List<dynamic>;
+      rawResults = await spellCheckChannel.invokeMethod('SpellCheck.initiateSpellCheck', <String>[
+        languageTag,
+        text,
+      ]) as List<dynamic>;
     } catch (e) {
       // Spell check request canceled due to pending request.
       return null;
     }
 
-    List<SuggestionSpan> suggestionSpans = <SuggestionSpan>[
+    var suggestionSpans = <SuggestionSpan>[
       for (final Map<dynamic, dynamic> resultMap in rawResults.cast<Map<dynamic, dynamic>>())
         SuggestionSpan(
           TextRange(start: resultMap['startIndex'] as int, end: resultMap['endIndex'] as int),
@@ -207,7 +206,7 @@ class DefaultSpellCheckService implements SpellCheckService {
     if (lastSavedResults != null) {
       // Merge current and previous spell check results if between requests,
       // the text has not changed but the spell check results have.
-      final bool textHasNotChanged = lastSavedResults!.spellCheckedText == text;
+      final textHasNotChanged = lastSavedResults!.spellCheckedText == text;
       final bool spansHaveChanged = listEquals(lastSavedResults!.suggestionSpans, suggestionSpans);
 
       if (textHasNotChanged && spansHaveChanged) {

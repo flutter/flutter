@@ -35,9 +35,7 @@ abstract class AssetManifest {
       // json+base64-decoded to get to the binary data.
       return bundle.loadStructuredData(_kAssetManifestWebFilename, (String jsonData) async {
         // Decode the manifest JSON file to the underlying BIN, and convert to ByteData.
-        final ByteData message = ByteData.sublistView(
-          base64.decode(json.decode(jsonData) as String),
-        );
+        final message = ByteData.sublistView(base64.decode(json.decode(jsonData) as String));
         // Now we can keep operating as usual.
         return _AssetManifestBin.fromStandardMessageCodecMessage(message);
       });
@@ -88,6 +86,14 @@ class _AssetManifestBin implements AssetManifest {
     return _AssetManifestBin(data as Map<Object?, Object?>);
   }
 
+  static final RegExp _hashedExtensionSuffixPattern = RegExp(
+    r'\.[0-9a-f]{8}((?:\.(?:js|wasm|mjs)\.map)|(?:\.[^./]+))?$',
+  );
+
+  static String _stripContentHash(String path) {
+    return path.replaceFirstMapped(_hashedExtensionSuffixPattern, (Match m) => m.group(1) ?? '');
+  }
+
   final Map<Object?, Object?> _data;
   final Map<String, List<AssetMetadata>> _typeCastedData = <String, List<AssetMetadata>>{};
 
@@ -104,12 +110,12 @@ class _AssetManifestBin implements AssetManifest {
       _typeCastedData[key] = ((_data[key] ?? <Object?>[]) as Iterable<Object?>)
           .cast<Map<Object?, Object?>>()
           .map((Map<Object?, Object?> data) {
-            final String asset = data['asset']! as String;
+            final asset = data['asset']! as String;
             final Object? dpr = data['dpr'];
             return AssetMetadata(
-              key: data['asset']! as String,
+              key: asset,
               targetDevicePixelRatio: dpr as double?,
-              main: key == asset,
+              main: key == asset || _stripContentHash(asset) == key,
             );
           })
           .toList();

@@ -4,16 +4,18 @@
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:leak_tracker_flutter_testing/leak_tracker_flutter_testing.dart';
 
 import 'clipboard_utils.dart';
+import 'editable_text_tester.dart';
 import 'editable_text_utils.dart';
 
 const int kSingleTapUpTimeout = 500;
+const Color _white = Color(0xFFFFFFFF);
 
 void main() {
   late int tapCount;
@@ -27,7 +29,7 @@ void main() {
   late int dragStartCount;
   late int dragUpdateCount;
   late int dragEndCount;
-  const Offset forcePressOffset = Offset(400.0, 50.0);
+  const forcePressOffset = Offset(400.0, 50.0);
 
   void handleTapDown(TapDragDownDetails details) {
     tapCount++;
@@ -112,24 +114,21 @@ void main() {
     bool forcePressEnabled = true,
     bool selectionEnabled = true,
   }) async {
-    final GlobalKey<EditableTextState> editableTextKey = GlobalKey<EditableTextState>();
-    final FakeTextSelectionGestureDetectorBuilderDelegate delegate =
-        FakeTextSelectionGestureDetectorBuilderDelegate(
-          editableTextKey: editableTextKey,
-          forcePressEnabled: forcePressEnabled,
-          selectionEnabled: selectionEnabled,
-        );
-
-    final TextSelectionGestureDetectorBuilder provider = TextSelectionGestureDetectorBuilder(
-      delegate: delegate,
+    final editableTextKey = GlobalKey<EditableTextState>();
+    final delegate = FakeTextSelectionGestureDetectorBuilderDelegate(
+      editableTextKey: editableTextKey,
+      forcePressEnabled: forcePressEnabled,
+      selectionEnabled: selectionEnabled,
     );
-    final TextEditingController controller = TextEditingController();
+
+    final provider = TextSelectionGestureDetectorBuilder(delegate: delegate);
+    final controller = TextEditingController();
     addTearDown(controller.dispose);
-    final FocusNode focusNode = FocusNode();
+    final focusNode = FocusNode();
     addTearDown(focusNode.dispose);
 
     await tester.pumpWidget(
-      MaterialApp(
+      TestWidgetsApp(
         home: provider.buildGestureDetector(
           behavior: HitTestBehavior.translucent,
           child: FakeEditableText(
@@ -556,48 +555,44 @@ void main() {
     ),
   );
 
-  testWidgets(
-    'does not crash when long press is cancelled after unmounting',
-    (WidgetTester tester) async {
-      // Regression test for b/425840577.
-      final ScrollController scrollController = ScrollController();
-      addTearDown(scrollController.dispose);
+  testWidgets('does not crash when long press is cancelled after unmounting', (
+    WidgetTester tester,
+  ) async {
+    // Regression test for b/425840577.
+    final scrollController = ScrollController();
+    addTearDown(scrollController.dispose);
 
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Material(
-            child: CustomScrollView(
-              controller: scrollController,
-              slivers: <Widget>[
-                SliverList(
-                  delegate: SliverChildBuilderDelegate(
-                    (_, int index) => index == 0 ? const TextField() : const SizedBox(height: 50),
-                    childCount: 200,
-                    addAutomaticKeepAlives: false,
-                  ),
-                ),
-              ],
+    await tester.pumpWidget(
+      TestWidgetsApp(
+        home: CustomScrollView(
+          controller: scrollController,
+          slivers: <Widget>[
+            SliverList(
+              delegate: SliverChildBuilderDelegate(
+                (_, int index) => index == 0 ? const TestTextField() : const SizedBox(height: 50),
+                childCount: 200,
+                addAutomaticKeepAlives: false,
+              ),
             ),
-          ),
+          ],
         ),
-      );
+      ),
+    );
 
-      final EditableTextState state = tester.state<EditableTextState>(find.byType(EditableText));
-      // Start a long press, don't release it, and don't completely reach kLongPressTimeout so the
-      // gesture is not accepted and is cancelled when the recognizer is disposed.
-      await tester.startGesture(tester.getCenter(find.byType(TextField)));
-      await tester.pump(const Duration(milliseconds: 200));
-      await tester.pumpAndSettle();
+    final EditableTextState state = tester.state<EditableTextState>(find.byType(EditableText));
+    // Start a long press, don't release it, and don't completely reach kLongPressTimeout so the
+    // gesture is not accepted and is cancelled when the recognizer is disposed.
+    await tester.startGesture(tester.getCenter(find.byType(TestTextField)));
+    await tester.pump(const Duration(milliseconds: 200));
+    await tester.pumpAndSettle();
 
-      // While attempting to long press, scroll the TextField out of view
-      // to dispose of it and its gesture recognizers.
-      scrollController.jumpTo(8000.0);
-      await tester.pump();
-      expect(state.mounted, isFalse);
-      // Should reach the end of the test without any failures.
-    },
-    variant: TargetPlatformVariant.only(TargetPlatform.iOS),
-  );
+    // While attempting to long press, scroll the TextField out of view
+    // to dispose of it and its gesture recognizers.
+    scrollController.jumpTo(8000.0);
+    await tester.pump();
+    expect(state.mounted, isFalse);
+    // Should reach the end of the test without any failures.
+  }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 
   testWidgets(
     'TextSelectionGestureDetectorBuilder right click Apple platforms',
@@ -790,7 +785,7 @@ void main() {
       await pumpTextSelectionGestureDetectorBuilder(tester);
       final FakeEditableTextState state = tester.state(find.byType(FakeEditableText));
       final FakeRenderEditable renderEditable = tester.renderObject(find.byType(FakeEditable));
-      const TextSelection selection = TextSelection.collapsed(offset: 1);
+      const selection = TextSelection.collapsed(offset: 1);
       state.updateEditingValue(
         const TextEditingValue(text: 'something misspelled', selection: selection),
       );
@@ -800,7 +795,7 @@ void main() {
       await tester.pump();
 
       // Test spell check suggestions toolbar is shown on first tap of misspelled word.
-      const Offset position = Offset(25.0, 200.0);
+      const position = Offset(25.0, 200.0);
       await tester.tapAt(position);
       await tester.pumpAndSettle();
 
@@ -875,11 +870,13 @@ void main() {
 
   testWidgets('Mouse drag does not show handles nor toolbar', (WidgetTester tester) async {
     // Regression test for https://github.com/flutter/flutter/issues/69001
+    final controller = TextEditingController(text: 'I love Flutter!');
+    addTearDown(controller.dispose);
     await tester.pumpWidget(
-      const MaterialApp(home: Scaffold(body: SelectableText('I love Flutter!'))),
+      TestWidgetsApp(home: TestTextField(controller: controller, readOnly: true)),
     );
 
-    final Offset textFieldStart = tester.getTopLeft(find.byType(SelectableText));
+    final Offset textFieldStart = tester.getTopLeft(find.byType(TestTextField));
 
     final TestGesture gesture = await tester.startGesture(
       textFieldStart,
@@ -898,33 +895,30 @@ void main() {
 
   testWidgets('Mouse drag selects and cannot drag cursor', (WidgetTester tester) async {
     // Regression test for https://github.com/flutter/flutter/issues/102928
-    final TextEditingController controller = TextEditingController(text: 'I love flutter!');
+    final controller = TextEditingController(text: 'I love flutter!');
     addTearDown(controller.dispose);
-    final GlobalKey<EditableTextState> editableTextKey = GlobalKey<EditableTextState>();
-    final FakeTextSelectionGestureDetectorBuilderDelegate delegate =
-        FakeTextSelectionGestureDetectorBuilderDelegate(
-          editableTextKey: editableTextKey,
-          forcePressEnabled: false,
-          selectionEnabled: true,
-        );
-    final TextSelectionGestureDetectorBuilder provider = TextSelectionGestureDetectorBuilder(
-      delegate: delegate,
+    final editableTextKey = GlobalKey<EditableTextState>();
+    final delegate = FakeTextSelectionGestureDetectorBuilderDelegate(
+      editableTextKey: editableTextKey,
+      forcePressEnabled: false,
+      selectionEnabled: true,
     );
-    final FocusNode focusNode = FocusNode();
+    final provider = TextSelectionGestureDetectorBuilder(delegate: delegate);
+    final focusNode = FocusNode();
     addTearDown(focusNode.dispose);
 
     await tester.pumpWidget(
-      MaterialApp(
+      TestWidgetsApp(
         home: provider.buildGestureDetector(
           behavior: HitTestBehavior.translucent,
           child: EditableText(
             key: editableTextKey,
             controller: controller,
             focusNode: focusNode,
-            backgroundCursorColor: Colors.white,
-            cursorColor: Colors.white,
+            backgroundCursorColor: _white,
+            cursorColor: _white,
             style: const TextStyle(),
-            selectionControls: materialTextSelectionControls,
+            selectionControls: testTextSelectionHandleControls,
           ),
         ),
       ),
@@ -964,33 +958,30 @@ void main() {
 
   testWidgets('Touch drag moves the cursor', (WidgetTester tester) async {
     // Regression test for https://github.com/flutter/flutter/issues/102928
-    final TextEditingController controller = TextEditingController(text: 'I love flutter!');
+    final controller = TextEditingController(text: 'I love flutter!');
     addTearDown(controller.dispose);
-    final GlobalKey<EditableTextState> editableTextKey = GlobalKey<EditableTextState>();
-    final FakeTextSelectionGestureDetectorBuilderDelegate delegate =
-        FakeTextSelectionGestureDetectorBuilderDelegate(
-          editableTextKey: editableTextKey,
-          forcePressEnabled: false,
-          selectionEnabled: true,
-        );
-    final TextSelectionGestureDetectorBuilder provider = TextSelectionGestureDetectorBuilder(
-      delegate: delegate,
+    final editableTextKey = GlobalKey<EditableTextState>();
+    final delegate = FakeTextSelectionGestureDetectorBuilderDelegate(
+      editableTextKey: editableTextKey,
+      forcePressEnabled: false,
+      selectionEnabled: true,
     );
-    final FocusNode focusNode = FocusNode();
+    final provider = TextSelectionGestureDetectorBuilder(delegate: delegate);
+    final focusNode = FocusNode();
     addTearDown(focusNode.dispose);
 
     await tester.pumpWidget(
-      MaterialApp(
+      TestWidgetsApp(
         home: provider.buildGestureDetector(
           behavior: HitTestBehavior.translucent,
           child: EditableText(
             key: editableTextKey,
             controller: controller,
             focusNode: focusNode,
-            backgroundCursorColor: Colors.white,
-            cursorColor: Colors.white,
+            backgroundCursorColor: _white,
+            cursorColor: _white,
             style: const TextStyle(),
-            selectionControls: materialTextSelectionControls,
+            selectionControls: testTextSelectionHandleControls,
           ),
         ),
       ),
@@ -1021,94 +1012,103 @@ void main() {
     expect(controller.selection.baseOffset, 10);
   });
 
-  testWidgets('Stylus drag moves the cursor', (WidgetTester tester) async {
-    // Regression test for https://github.com/flutter/flutter/issues/102928
-    final TextEditingController controller = TextEditingController(text: 'I love flutter!');
-    addTearDown(controller.dispose);
-    final GlobalKey<EditableTextState> editableTextKey = GlobalKey<EditableTextState>();
-    final FakeTextSelectionGestureDetectorBuilderDelegate delegate =
-        FakeTextSelectionGestureDetectorBuilderDelegate(
-          editableTextKey: editableTextKey,
-          forcePressEnabled: false,
-          selectionEnabled: true,
-        );
-    final TextSelectionGestureDetectorBuilder provider = TextSelectionGestureDetectorBuilder(
-      delegate: delegate,
-    );
-    final FocusNode focusNode = FocusNode();
-    addTearDown(focusNode.dispose);
+  testWidgets(
+    'Stylus drag selects text',
+    (WidgetTester tester) async {
+      // Regression test for https://github.com/flutter/flutter/issues/102928
+      final controller = TextEditingController(text: 'I love flutter!');
+      addTearDown(controller.dispose);
+      final editableTextKey = GlobalKey<EditableTextState>();
+      final delegate = FakeTextSelectionGestureDetectorBuilderDelegate(
+        editableTextKey: editableTextKey,
+        forcePressEnabled: false,
+        selectionEnabled: true,
+      );
+      final provider = TextSelectionGestureDetectorBuilder(delegate: delegate);
+      final focusNode = FocusNode();
+      addTearDown(focusNode.dispose);
 
-    await tester.pumpWidget(
-      MaterialApp(
-        home: provider.buildGestureDetector(
-          behavior: HitTestBehavior.translucent,
-          child: EditableText(
-            key: editableTextKey,
-            controller: controller,
-            focusNode: focusNode,
-            backgroundCursorColor: Colors.white,
-            cursorColor: Colors.white,
-            style: const TextStyle(),
-            selectionControls: materialTextSelectionControls,
+      await tester.pumpWidget(
+        TestWidgetsApp(
+          home: provider.buildGestureDetector(
+            behavior: HitTestBehavior.translucent,
+            child: EditableText(
+              key: editableTextKey,
+              controller: controller,
+              focusNode: focusNode,
+              backgroundCursorColor: _white,
+              cursorColor: _white,
+              style: const TextStyle(),
+              selectionControls: testTextSelectionHandleControls,
+            ),
           ),
         ),
-      ),
-    );
+      );
 
-    expect(controller.selection.isCollapsed, isTrue);
-    expect(controller.selection.baseOffset, -1);
+      expect(controller.selection.isCollapsed, isTrue);
+      expect(controller.selection.baseOffset, -1);
 
-    final Offset position = textOffsetToPosition(tester, 4);
+      final Offset position = textOffsetToPosition(tester, 4);
 
-    await tester.tapAt(position);
-    await tester.pump();
+      await tester.tapAt(position);
+      await tester.pump();
 
-    expect(controller.selection.isCollapsed, isTrue);
-    expect(controller.selection.baseOffset, 4);
+      expect(controller.selection.isCollapsed, isTrue);
+      expect(controller.selection.baseOffset, 4);
 
-    final TestGesture gesture = await tester.startGesture(position, kind: PointerDeviceKind.stylus);
-    addTearDown(gesture.removePointer);
-    await tester.pump();
-    await gesture.moveTo(textOffsetToPosition(tester, 7));
-    await tester.pump();
-    await gesture.moveTo(textOffsetToPosition(tester, 10));
-    await tester.pump();
-    await gesture.up();
-    await tester.pumpAndSettle();
+      final TestGesture gesture = await tester.startGesture(
+        position,
+        kind: PointerDeviceKind.stylus,
+      );
+      addTearDown(gesture.removePointer);
+      await tester.pump();
+      await gesture.moveTo(textOffsetToPosition(tester, 7));
+      await tester.pump();
+      await gesture.moveTo(textOffsetToPosition(tester, 10));
+      await tester.pump();
+      await gesture.up();
+      await tester.pumpAndSettle();
 
-    expect(controller.selection.isCollapsed, isTrue);
-    expect(controller.selection.baseOffset, 10);
-  });
+      // On Android, stylus drag selects text (like mouse), not moves cursor.
+      expect(controller.selection.isCollapsed, isFalse);
+      expect(controller.selection.baseOffset, 4);
+      expect(controller.selection.extentOffset, 10);
+    },
+    variant: const TargetPlatformVariant(<TargetPlatform>{
+      TargetPlatform.android,
+      TargetPlatform.fuchsia,
+      TargetPlatform.linux,
+      TargetPlatform.macOS,
+      TargetPlatform.windows,
+    }),
+  );
 
   testWidgets('Drag of unknown type moves the cursor', (WidgetTester tester) async {
     // Regression test for https://github.com/flutter/flutter/issues/102928
-    final TextEditingController controller = TextEditingController(text: 'I love flutter!');
+    final controller = TextEditingController(text: 'I love flutter!');
     addTearDown(controller.dispose);
-    final GlobalKey<EditableTextState> editableTextKey = GlobalKey<EditableTextState>();
-    final FakeTextSelectionGestureDetectorBuilderDelegate delegate =
-        FakeTextSelectionGestureDetectorBuilderDelegate(
-          editableTextKey: editableTextKey,
-          forcePressEnabled: false,
-          selectionEnabled: true,
-        );
-    final TextSelectionGestureDetectorBuilder provider = TextSelectionGestureDetectorBuilder(
-      delegate: delegate,
+    final editableTextKey = GlobalKey<EditableTextState>();
+    final delegate = FakeTextSelectionGestureDetectorBuilderDelegate(
+      editableTextKey: editableTextKey,
+      forcePressEnabled: false,
+      selectionEnabled: true,
     );
-    final FocusNode focusNode = FocusNode();
+    final provider = TextSelectionGestureDetectorBuilder(delegate: delegate);
+    final focusNode = FocusNode();
     addTearDown(focusNode.dispose);
 
     await tester.pumpWidget(
-      MaterialApp(
+      TestWidgetsApp(
         home: provider.buildGestureDetector(
           behavior: HitTestBehavior.translucent,
           child: EditableText(
             key: editableTextKey,
             controller: controller,
             focusNode: focusNode,
-            backgroundCursorColor: Colors.white,
-            cursorColor: Colors.white,
+            backgroundCursorColor: _white,
+            cursorColor: _white,
             style: const TextStyle(),
-            selectionControls: materialTextSelectionControls,
+            selectionControls: testTextSelectionHandleControls,
           ),
         ),
       ),
@@ -1150,7 +1150,7 @@ void main() {
 
       // Reconfigure the RenderEditable for multi-line.
       renderEditable.maxLines = null;
-      final ViewportOffset offset1 = ViewportOffset.fixed(20.0);
+      final offset1 = ViewportOffset.fixed(20.0);
       addTearDown(offset1.dispose);
       renderEditable.offset = offset1;
       renderEditable.layout(const BoxConstraints.tightFor(width: 400, height: 300.0));
@@ -1170,7 +1170,7 @@ void main() {
       expect(renderEditable.selectPositionAtTo, const Offset(300.0, 200.0));
 
       // Move the viewport offset (scroll).
-      final ViewportOffset offset2 = ViewportOffset.fixed(150.0);
+      final offset2 = ViewportOffset.fixed(150.0);
       addTearDown(offset2.dispose);
       renderEditable.offset = offset2;
       renderEditable.layout(const BoxConstraints.tightFor(width: 400, height: 300.0));
@@ -1243,37 +1243,207 @@ void main() {
   });
 
   // Regression test for https://github.com/flutter/flutter/issues/37032.
+  testWidgets("selection handle's GestureDetector should not cover the entire screen", (
+    WidgetTester tester,
+  ) async {
+    final controller = TextEditingController(text: 'a');
+    addTearDown(controller.dispose);
+
+    await tester.pumpWidget(
+      TestWidgetsApp(home: TestTextField(autofocus: true, controller: controller)),
+    );
+
+    await tester.pumpAndSettle();
+
+    final Finder gestureDetector = find.descendant(
+      of: find.byType(CompositedTransformFollower),
+      matching: find.descendant(
+        of: find.byType(FadeTransition),
+        matching: find.byType(RawGestureDetector),
+      ),
+    );
+
+    expect(gestureDetector, findsOneWidget);
+    // The GestureDetector's size should not exceed that of the TextField.
+    final Rect hitRect = tester.getRect(gestureDetector);
+    final Rect textFieldRect = tester.getRect(find.byType(TestTextField));
+
+    expect(hitRect.size.width, lessThanOrEqualTo(textFieldRect.size.width));
+    expect(hitRect.size.height, lessThanOrEqualTo(textFieldRect.size.height));
+  }, variant: const TargetPlatformVariant(<TargetPlatform>{TargetPlatform.iOS}));
+
+  testWidgets('dragging selection handle does not crash when RenderObject is degenerate', (
+    WidgetTester tester,
+  ) async {
+    // Regression test for https://github.com/flutter/flutter/issues/187644
+    final controller = TextEditingController(text: 'The quick fox jumps over the fence.');
+    final focusNode = FocusNode();
+    final selectionControls = _MockTextSelectionHandleControls();
+    addTearDown(controller.dispose);
+    addTearDown(focusNode.dispose);
+
+    var scaleY = 1.0;
+    late StateSetter setState;
+
+    // Build the widget tree with a Transform that scales only the height (Y-axis).
+    // Collapsing only the height axis to a subnormal value (like 1e-310) mirrors
+    // a horizontal fold and causes the inverse Y coordinate to overflow to Infinity.
+    await tester.pumpWidget(
+      TestWidgetsApp(
+        home: Center(
+          child: StatefulBuilder(
+            builder: (BuildContext context, StateSetter localSetState) {
+              setState = localSetState;
+              return Transform(
+                transform: Matrix4.diagonal3Values(1.0, scaleY, 1.0),
+                alignment: Alignment.center,
+                child: SizedBox(
+                  width: 300,
+                  height: 200,
+                  child: TestTextField(
+                    controller: controller,
+                    focusNode: focusNode,
+                    maxLines: null,
+                    selectionControls: selectionControls,
+                    showSelectionHandles: true,
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+      ),
+    );
+
+    // Focus and select text programatically.
+    focusNode.requestFocus();
+    await tester.pump();
+    controller.selection = const TextSelection(baseOffset: 14, extentOffset: 19);
+    await tester.pumpAndSettle();
+
+    final RenderEditable renderEditable = tester.allRenderObjects.whereType<RenderEditable>().first;
+
+    final List<TextSelectionPoint> endpoints = renderEditable.getEndpointsForSelection(
+      controller.selection,
+    );
+    final Offset handleGlobalPos = renderEditable.localToGlobal(endpoints[1].point);
+
+    // Start a drag gesture.
+    final TestGesture gesture = await tester.startGesture(handleGlobalPos);
+    await tester.pump();
+
+    // Move the gesture slightly to exceed the touch slop and accept the gesture.
+    await gesture.moveBy(const Offset(20.0, 0.0));
+    await tester.pump();
+
+    // Trigger a degenerate transform mid-drag.
+    // Set the height scale (Y-axis) to a subnormal value (1e-310) to trigger
+    // coordinate inversion overflow.
+    setState(() {
+      scaleY = 1e-310;
+    });
+    await tester.pump();
+
+    final Offset newGlobalPos = handleGlobalPos + const Offset(50.0, 0.0);
+
+    // Move the drag handle, this should not crash.
+    await gesture.moveTo(newGlobalPos);
+    await gesture.moveTo(newGlobalPos + const Offset(10.0, 0.0));
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+
+    await gesture.up();
+    await tester.pumpAndSettle();
+  });
+
   testWidgets(
-    "selection handle's GestureDetector should not cover the entire screen",
+    'dragging selection handle does not crash when layout is degenerate (preferredLineHeight == 0)',
     (WidgetTester tester) async {
-      final TextEditingController controller = TextEditingController(text: 'a');
+      // Regression test for https://github.com/flutter/flutter/issues/187644
+      final controller = TextEditingController(text: 'The quick fox jumps over the fence.');
+      final focusNode = FocusNode();
+      final selectionControls = _MockTextSelectionHandleControls();
       addTearDown(controller.dispose);
+      addTearDown(focusNode.dispose);
+
+      var scaleFactor = 1.0;
+      late StateSetter setState;
 
       await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(body: TextField(autofocus: true, controller: controller)),
+        TestWidgetsApp(
+          home: Center(
+            child: StatefulBuilder(
+              builder: (BuildContext context, StateSetter localSetState) {
+                setState = localSetState;
+                return SizedBox(
+                  width: 300,
+                  height: 200,
+                  child: MediaQuery(
+                    data: MediaQuery.of(context)
+                        .copyWith(textScaler: TextScaler.linear(scaleFactor)),
+                    child: TestTextField(
+                      controller: controller,
+                      focusNode: focusNode,
+                      maxLines: null,
+                      style: const TextStyle(fontSize: 14.0, height: 1.0),
+                      showSelectionHandles: true,
+                      selectionControls: selectionControls,
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
         ),
       );
 
+      // Focus the text field to allow selection.
+      focusNode.requestFocus();
+      await tester.pump();
+
+      // Programmatically select a range of text to show the selection handles.
+      controller.selection = const TextSelection(baseOffset: 14, extentOffset: 19);
       await tester.pumpAndSettle();
 
-      final Finder gestureDetector = find.descendant(
-        of: find.byType(CompositedTransformFollower),
-        matching: find.descendant(
-          of: find.byType(FadeTransition),
-          matching: find.byType(RawGestureDetector),
-        ),
+      // Find the RenderEditable to get the handle coordinates.
+      final RenderEditable renderEditable = tester.allRenderObjects
+          .whereType<RenderEditable>()
+          .first;
+      final List<TextSelectionPoint> endpoints = renderEditable.getEndpointsForSelection(
+        controller.selection,
       );
+      expect(endpoints.length, 2);
 
-      expect(gestureDetector, findsOneWidget);
-      // The GestureDetector's size should not exceed that of the TextField.
-      final Rect hitRect = tester.getRect(gestureDetector);
-      final Rect textFieldRect = tester.getRect(find.byType(TextField));
+      // Calculate the global coordinate of the end handle.
+      final Offset handleLocalPos = endpoints[1].point;
+      final Offset handleGlobalPos = renderEditable.localToGlobal(handleLocalPos);
 
-      expect(hitRect.size.width, lessThanOrEqualTo(textFieldRect.size.width));
-      expect(hitRect.size.height, lessThanOrEqualTo(textFieldRect.size.height));
+      // Start the drag gesture on the end handle.
+      final TestGesture gesture = await tester.startGesture(handleGlobalPos);
+      await tester.pump();
+
+      // Simulate a transient degenerate layout state mid-drag.
+      // By setting scaleFactor to 0.0, the RenderEditable's preferredLineHeight
+      // will become 0.0 on the next layout pass.
+      setState(() {
+        scaleFactor = 0.0;
+      });
+      await tester.pump();
+
+      // Move the drag handle. This triggers the drag update callback which
+      // should not crash.
+      final Offset newGlobalPos = handleGlobalPos + const Offset(50.0, 0.0);
+
+      // We expect this to not throw.
+      await gesture.moveTo(newGlobalPos);
+      await gesture.moveTo(newGlobalPos + const Offset(20.0, 0.0));
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+
+      // Clean up the gesture.
+      await gesture.up();
+      await tester.pumpAndSettle();
     },
-    variant: const TargetPlatformVariant(<TargetPlatform>{TargetPlatform.iOS}),
   );
 
   group('SelectionOverlay', () {
@@ -1289,27 +1459,33 @@ void main() {
       TextSelectionControls? selectionControls,
       TextMagnifierConfiguration? magnifierConfiguration,
     }) async {
-      final UniqueKey column = UniqueKey();
-      final LayerLink startHandleLayerLink = LayerLink();
-      final LayerLink endHandleLayerLink = LayerLink();
-      final LayerLink toolbarLayerLink = LayerLink();
+      final column = UniqueKey();
+      final startHandleLayerLink = LayerLink();
+      final endHandleLayerLink = LayerLink();
+      final toolbarLayerLink = LayerLink();
       await tester.pumpWidget(
-        MaterialApp(
+        TestWidgetsApp(
           home: Column(
             key: column,
             children: <Widget>[
               CompositedTransformTarget(
                 link: startHandleLayerLink,
-                child: const Text('start handle'),
+                child: const SizedBox(height: 100, child: Text('start handle')),
               ),
-              CompositedTransformTarget(link: endHandleLayerLink, child: const Text('end handle')),
-              CompositedTransformTarget(link: toolbarLayerLink, child: const Text('toolbar')),
+              CompositedTransformTarget(
+                link: endHandleLayerLink,
+                child: const SizedBox(height: 100, child: Text('end handle')),
+              ),
+              CompositedTransformTarget(
+                link: toolbarLayerLink,
+                child: const SizedBox(height: 100, child: Text('toolbar')),
+              ),
             ],
           ),
         ),
       );
 
-      final FakeClipboardStatusNotifier clipboardStatus = FakeClipboardStatusNotifier();
+      final clipboardStatus = FakeClipboardStatusNotifier();
       addTearDown(clipboardStatus.dispose);
 
       return SelectionOverlay(
@@ -1347,7 +1523,7 @@ void main() {
     });
 
     testWidgets('can show and hide handles', (WidgetTester tester) async {
-      final TextSelectionControlsSpy spy = TextSelectionControlsSpy();
+      final spy = TextSelectionControlsSpy();
       final SelectionOverlay selectionOverlay = await pumpApp(tester, selectionControls: spy);
       selectionOverlay
         ..startHandleType = TextSelectionHandleType.left
@@ -1392,7 +1568,7 @@ void main() {
     });
 
     testWidgets('only paints one collapsed handle', (WidgetTester tester) async {
-      final TextSelectionControlsSpy spy = TextSelectionControlsSpy();
+      final spy = TextSelectionControlsSpy();
       final SelectionOverlay selectionOverlay = await pumpApp(tester, selectionControls: spy);
       selectionOverlay
         ..startHandleType = TextSelectionHandleType.collapsed
@@ -1412,7 +1588,7 @@ void main() {
     });
 
     testWidgets('can change handle parameter', (WidgetTester tester) async {
-      final TextSelectionControlsSpy spy = TextSelectionControlsSpy();
+      final spy = TextSelectionControlsSpy();
       final SelectionOverlay selectionOverlay = await pumpApp(tester, selectionControls: spy);
       selectionOverlay
         ..startHandleType = TextSelectionHandleType.left
@@ -1425,8 +1601,8 @@ void main() {
         ];
       selectionOverlay.showHandles();
       await tester.pump();
-      Text leftHandle = tester.widget(find.byKey(spy.leftHandleKey)) as Text;
-      Text rightHandle = tester.widget(find.byKey(spy.rightHandleKey)) as Text;
+      var leftHandle = tester.widget(find.byKey(spy.leftHandleKey)) as Text;
+      var rightHandle = tester.widget(find.byKey(spy.rightHandleKey)) as Text;
       expect(leftHandle.data, 'height 10');
       expect(rightHandle.data, 'height 11');
 
@@ -1446,9 +1622,9 @@ void main() {
     });
 
     testWidgets('can trigger selection handle onTap', (WidgetTester tester) async {
-      bool selectionHandleTapped = false;
+      var selectionHandleTapped = false;
       void handleTapped() => selectionHandleTapped = true;
-      final TextSelectionControlsSpy spy = TextSelectionControlsSpy();
+      final spy = TextSelectionControlsSpy();
       final SelectionOverlay selectionOverlay = await pumpApp(
         tester,
         onSelectionHandleTapped: handleTapped,
@@ -1493,7 +1669,7 @@ void main() {
       void endDragStart(DragStartDetails details) => endDragStartDetails = details;
       void endDragUpdate(DragUpdateDetails details) => endDragUpdateDetails = details;
       void endDragEnd(DragEndDetails details) => endDragEndDetails = details;
-      final TextSelectionControlsSpy spy = TextSelectionControlsSpy();
+      final spy = TextSelectionControlsSpy();
       final SelectionOverlay selectionOverlay = await pumpApp(
         tester,
         onStartDragStart: startDragStart,
@@ -1533,7 +1709,7 @@ void main() {
         tester.getCenter(find.byKey(spy.leftHandleKey)),
       );
 
-      const Offset newLocation = Offset(20, 20);
+      const newLocation = Offset(20, 20);
       await gesture.moveTo(newLocation);
       await tester.pump(const Duration(milliseconds: 20));
       expect(startDragUpdateDetails!.globalPosition, newLocation);
@@ -1584,9 +1760,9 @@ void main() {
 
       expect(find.byKey(magnifierKey), findsNothing);
 
-      const Offset globalGesturePosition = Offset(10.0, 10.0);
+      const globalGesturePosition = Offset(10.0, 10.0);
       final Rect fieldBounds = Offset.zero & const Size(200.0, 50.0);
-      final MagnifierInfo info = MagnifierInfo(
+      final info = MagnifierInfo(
         globalGesturePosition: globalGesturePosition,
         caretRect: Offset.zero & const Size(5.0, 20.0),
         fieldBounds: fieldBounds,
@@ -1608,7 +1784,7 @@ void main() {
   group('ClipboardStatusNotifier', () {
     group('when Clipboard fails', () {
       setUp(() {
-        final MockClipboard mockClipboard = MockClipboard(hasStringsThrows: true);
+        final mockClipboard = MockClipboard(hasStringsThrows: true);
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
           SystemChannels.platform,
           mockClipboard.handleMethodCall,
@@ -1623,7 +1799,7 @@ void main() {
       });
 
       test('Clipboard API failure is gracefully recovered from', () async {
-        final ClipboardStatusNotifier notifier = ClipboardStatusNotifier();
+        final notifier = ClipboardStatusNotifier();
         expect(notifier.value, ClipboardStatus.unknown);
 
         await expectLater(notifier.update(), completes);
@@ -1632,7 +1808,7 @@ void main() {
     });
 
     group('when Clipboard succeeds', () {
-      final MockClipboard mockClipboard = MockClipboard();
+      final mockClipboard = MockClipboard();
 
       setUp(() {
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
@@ -1649,13 +1825,13 @@ void main() {
       });
 
       test('update sets value based on clipboard contents', () async {
-        final ClipboardStatusNotifier notifier = ClipboardStatusNotifier();
+        final notifier = ClipboardStatusNotifier();
         expect(notifier.value, ClipboardStatus.unknown);
 
         await expectLater(notifier.update(), completes);
         expect(notifier.value, ClipboardStatus.notPasteable);
 
-        mockClipboard.handleMethodCall(
+        await mockClipboard.handleMethodCall(
           const MethodCall('Clipboard.setData', <String, dynamic>{'text': 'pasteablestring'}),
         );
         await expectLater(notifier.update(), completes);
@@ -1666,47 +1842,42 @@ void main() {
 
   testWidgets('Mouse edge scrolling works in an outer scrollable', (WidgetTester tester) async {
     // Regression test for https://github.com/flutter/flutter/issues/102484
-    final TextEditingController controller = TextEditingController(text: 'I love flutter!\n' * 8);
+    final controller = TextEditingController(text: 'I love flutter!\n' * 8);
     addTearDown(controller.dispose);
-    final GlobalKey<EditableTextState> editableTextKey = GlobalKey<EditableTextState>();
-    final FakeTextSelectionGestureDetectorBuilderDelegate delegate =
-        FakeTextSelectionGestureDetectorBuilderDelegate(
-          editableTextKey: editableTextKey,
-          forcePressEnabled: false,
-          selectionEnabled: true,
-        );
-
-    final ScrollController scrollController = ScrollController();
-    addTearDown(scrollController.dispose);
-    const double kLineHeight = 16.0;
-    final TextSelectionGestureDetectorBuilder provider = TextSelectionGestureDetectorBuilder(
-      delegate: delegate,
+    final editableTextKey = GlobalKey<EditableTextState>();
+    final delegate = FakeTextSelectionGestureDetectorBuilderDelegate(
+      editableTextKey: editableTextKey,
+      forcePressEnabled: false,
+      selectionEnabled: true,
     );
-    final FocusNode focusNode = FocusNode();
+
+    final scrollController = ScrollController();
+    addTearDown(scrollController.dispose);
+    const kLineHeight = 16.0;
+    final provider = TextSelectionGestureDetectorBuilder(delegate: delegate);
+    final focusNode = FocusNode();
     addTearDown(focusNode.dispose);
 
     await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: SizedBox(
-            // Only 4 lines visible of 8 given.
-            height: kLineHeight * 4,
-            child: SingleChildScrollView(
-              controller: scrollController,
-              child: provider.buildGestureDetector(
-                behavior: HitTestBehavior.translucent,
-                child: EditableText(
-                  key: editableTextKey,
-                  controller: controller,
-                  focusNode: focusNode,
-                  backgroundCursorColor: Colors.white,
-                  cursorColor: Colors.white,
-                  style: const TextStyle(),
-                  selectionControls: materialTextSelectionControls,
-                  // EditableText will expand to the full 8 line height and will
-                  // not scroll itself.
-                  maxLines: null,
-                ),
+      TestWidgetsApp(
+        home: SizedBox(
+          // Only 4 lines visible of 8 given.
+          height: kLineHeight * 4,
+          child: SingleChildScrollView(
+            controller: scrollController,
+            child: provider.buildGestureDetector(
+              behavior: HitTestBehavior.translucent,
+              child: EditableText(
+                key: editableTextKey,
+                controller: controller,
+                focusNode: focusNode,
+                backgroundCursorColor: _white,
+                cursorColor: _white,
+                style: const TextStyle(),
+                selectionControls: testTextSelectionHandleControls,
+                // EditableText will expand to the full 8 line height and will
+                // not scroll itself.
+                maxLines: null,
               ),
             ),
           ),
@@ -1747,47 +1918,42 @@ void main() {
     'Mouse edge scrolling works with both an outer scrollable and scrolling in the EditableText',
     (WidgetTester tester) async {
       // Regression test for https://github.com/flutter/flutter/issues/102484
-      final TextEditingController controller = TextEditingController(text: 'I love flutter!\n' * 8);
+      final controller = TextEditingController(text: 'I love flutter!\n' * 8);
       addTearDown(controller.dispose);
-      final GlobalKey<EditableTextState> editableTextKey = GlobalKey<EditableTextState>();
-      final FakeTextSelectionGestureDetectorBuilderDelegate delegate =
-          FakeTextSelectionGestureDetectorBuilderDelegate(
-            editableTextKey: editableTextKey,
-            forcePressEnabled: false,
-            selectionEnabled: true,
-          );
-
-      final ScrollController scrollController = ScrollController();
-      addTearDown(scrollController.dispose);
-      const double kLineHeight = 16.0;
-      final TextSelectionGestureDetectorBuilder provider = TextSelectionGestureDetectorBuilder(
-        delegate: delegate,
+      final editableTextKey = GlobalKey<EditableTextState>();
+      final delegate = FakeTextSelectionGestureDetectorBuilderDelegate(
+        editableTextKey: editableTextKey,
+        forcePressEnabled: false,
+        selectionEnabled: true,
       );
-      final FocusNode focusNode = FocusNode();
+
+      final scrollController = ScrollController();
+      addTearDown(scrollController.dispose);
+      const kLineHeight = 16.0;
+      final provider = TextSelectionGestureDetectorBuilder(delegate: delegate);
+      final focusNode = FocusNode();
       addTearDown(focusNode.dispose);
 
       await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: SizedBox(
-              // Only 4 lines visible of 8 given.
-              height: kLineHeight * 4,
-              child: SingleChildScrollView(
-                controller: scrollController,
-                child: provider.buildGestureDetector(
-                  behavior: HitTestBehavior.translucent,
-                  child: EditableText(
-                    key: editableTextKey,
-                    controller: controller,
-                    focusNode: focusNode,
-                    backgroundCursorColor: Colors.white,
-                    cursorColor: Colors.white,
-                    style: const TextStyle(),
-                    selectionControls: materialTextSelectionControls,
-                    // EditableText is taller than the SizedBox but not taller
-                    // than the text.
-                    maxLines: 6,
-                  ),
+        TestWidgetsApp(
+          home: SizedBox(
+            // Only 4 lines visible of 8 given.
+            height: kLineHeight * 4,
+            child: SingleChildScrollView(
+              controller: scrollController,
+              child: provider.buildGestureDetector(
+                behavior: HitTestBehavior.translucent,
+                child: EditableText(
+                  key: editableTextKey,
+                  controller: controller,
+                  focusNode: focusNode,
+                  backgroundCursorColor: _white,
+                  cursorColor: _white,
+                  style: const TextStyle(),
+                  selectionControls: testTextSelectionHandleControls,
+                  // EditableText is taller than the SizedBox but not taller
+                  // than the text.
+                  maxLines: 6,
                 ),
               ),
             ),
@@ -1830,19 +1996,19 @@ void main() {
 
   group('TextSelectionOverlay', () {
     Future<TextSelectionOverlay> pumpApp(WidgetTester tester) async {
-      final UniqueKey column = UniqueKey();
-      final LayerLink startHandleLayerLink = LayerLink();
-      final LayerLink endHandleLayerLink = LayerLink();
-      final LayerLink toolbarLayerLink = LayerLink();
+      final column = UniqueKey();
+      final startHandleLayerLink = LayerLink();
+      final endHandleLayerLink = LayerLink();
+      final toolbarLayerLink = LayerLink();
 
-      final UniqueKey editableTextKey = UniqueKey();
-      final TextEditingController controller = TextEditingController();
+      final editableTextKey = UniqueKey();
+      final controller = TextEditingController();
       addTearDown(controller.dispose);
-      final FocusNode focusNode = FocusNode();
+      final focusNode = FocusNode();
       addTearDown(focusNode.dispose);
 
       await tester.pumpWidget(
-        MaterialApp(
+        TestWidgetsApp(
           home: Column(
             key: column,
             children: <Widget>[
@@ -1883,33 +2049,28 @@ void main() {
   });
 
   testWidgets('Context menus', (WidgetTester tester) async {
-    final TextEditingController controller = TextEditingController(
-      text: 'You make wine from sour grapes',
-    );
+    final controller = TextEditingController(text: 'You make wine from sour grapes');
     addTearDown(controller.dispose);
-    final GlobalKey<EditableTextState> editableTextKey = GlobalKey<EditableTextState>();
-    final FakeTextSelectionGestureDetectorBuilderDelegate delegate =
-        FakeTextSelectionGestureDetectorBuilderDelegate(
-          editableTextKey: editableTextKey,
-          forcePressEnabled: false,
-          selectionEnabled: true,
-        );
-    final TextSelectionGestureDetectorBuilder provider = TextSelectionGestureDetectorBuilder(
-      delegate: delegate,
+    final editableTextKey = GlobalKey<EditableTextState>();
+    final delegate = FakeTextSelectionGestureDetectorBuilderDelegate(
+      editableTextKey: editableTextKey,
+      forcePressEnabled: false,
+      selectionEnabled: true,
     );
-    final FocusNode focusNode = FocusNode();
+    final provider = TextSelectionGestureDetectorBuilder(delegate: delegate);
+    final focusNode = FocusNode();
     addTearDown(focusNode.dispose);
 
     await tester.pumpWidget(
-      MaterialApp(
+      TestWidgetsApp(
         home: provider.buildGestureDetector(
           behavior: HitTestBehavior.translucent,
           child: EditableText(
             key: editableTextKey,
             controller: controller,
             focusNode: focusNode,
-            backgroundCursorColor: Colors.white,
-            cursorColor: Colors.white,
+            backgroundCursorColor: _white,
+            cursorColor: _white,
             style: const TextStyle(),
             contextMenuBuilder: (BuildContext context, EditableTextState editableTextState) {
               return const Placeholder();
@@ -1925,6 +2086,173 @@ void main() {
     await tester.pump();
     expect(find.byType(Placeholder), findsOneWidget);
   }, skip: kIsWeb); // [intended] On web, we use native context menus for text fields.
+
+  const androidDirectionalityTestCases = <_DirectionalityTestCase>[
+    _DirectionalityTestCase(
+      description: 'ambient LTR, English text',
+      ambientDirection: TextDirection.ltr,
+      text: 'Hello World',
+      selectionBase: 0,
+      selectionExtent: 5,
+      expectedStartEndpointDirection: TextDirection.ltr,
+      expectedEndEndpointDirection: TextDirection.ltr,
+      expectedStartHandleType: TextSelectionHandleType.left,
+      expectedEndHandleType: TextSelectionHandleType.right,
+    ),
+    _DirectionalityTestCase(
+      description: 'ambient RTL, English text',
+      ambientDirection: TextDirection.rtl,
+      text: 'Hello World',
+      selectionBase: 0,
+      selectionExtent: 5,
+      expectedStartEndpointDirection: TextDirection.ltr,
+      expectedEndEndpointDirection: TextDirection.ltr,
+      expectedStartHandleType: TextSelectionHandleType.left,
+      expectedEndHandleType: TextSelectionHandleType.right,
+    ),
+    _DirectionalityTestCase(
+      description: 'ambient RTL, Arabic text',
+      ambientDirection: TextDirection.rtl,
+      text: 'مرحبا بالعالم',
+      selectionBase: 0,
+      selectionExtent: 5,
+      expectedStartEndpointDirection: TextDirection.rtl,
+      expectedEndEndpointDirection: TextDirection.rtl,
+      expectedStartHandleType: TextSelectionHandleType.right,
+      expectedEndHandleType: TextSelectionHandleType.left,
+    ),
+    _DirectionalityTestCase(
+      description: 'ambient LTR, Arabic text',
+      ambientDirection: TextDirection.ltr,
+      text: 'مرحبا بالعالم',
+      selectionBase: 0,
+      selectionExtent: 5,
+      expectedStartEndpointDirection: TextDirection.rtl,
+      expectedEndEndpointDirection: TextDirection.rtl,
+      expectedStartHandleType: TextSelectionHandleType.right,
+      expectedEndHandleType: TextSelectionHandleType.left,
+    ),
+    _DirectionalityTestCase(
+      description: 'ambient LTR, English then Arabic text',
+      ambientDirection: TextDirection.ltr,
+      text: 'abc مرحبا',
+      selectionBase: 0,
+      selectionExtent: 9,
+      expectedStartEndpointDirection: TextDirection.ltr,
+      expectedEndEndpointDirection: TextDirection.rtl,
+      expectedStartHandleType: TextSelectionHandleType.left,
+      expectedEndHandleType: TextSelectionHandleType.left,
+    ),
+    _DirectionalityTestCase(
+      description: 'ambient RTL, English then Arabic text',
+      ambientDirection: TextDirection.rtl,
+      text: 'abc مرحبا',
+      selectionBase: 0,
+      selectionExtent: 9,
+      expectedStartEndpointDirection: TextDirection.rtl,
+      expectedEndEndpointDirection: TextDirection.ltr,
+      expectedStartHandleType: TextSelectionHandleType.right,
+      expectedEndHandleType: TextSelectionHandleType.right,
+    ),
+  ];
+
+  for (final testCase in androidDirectionalityTestCases) {
+    testWidgets('Android selection handles match endpoint direction: ${testCase.description}', (
+      WidgetTester tester,
+    ) async {
+      final customControls = _DirectionalitySpyTextSelectionControls();
+      final controller = TextEditingController(text: testCase.text);
+      final focusNode = FocusNode();
+      addTearDown(controller.dispose);
+      addTearDown(focusNode.dispose);
+
+      await tester.pumpWidget(
+        TestWidgetsApp(
+          home: Directionality(
+            textDirection: testCase.ambientDirection,
+            child: TestTextField(
+              controller: controller,
+              focusNode: focusNode,
+              selectionControls: customControls,
+              // On the web selectAllOnFocus defaults to true, interfering with
+              // this test's programmatic selection.
+              selectAllOnFocus: false,
+            ),
+          ),
+        ),
+      );
+
+      final RenderEditable renderEditable = tester.allRenderObjects
+          .whereType<RenderEditable>()
+          .first;
+      expect(renderEditable.textDirection, testCase.ambientDirection);
+
+      focusNode.requestFocus();
+      await tester.pump();
+
+      customControls.clearBuiltHandleTypes();
+      controller.selection = TextSelection(
+        baseOffset: testCase.selectionBase,
+        extentOffset: testCase.selectionExtent,
+      );
+      await tester.pumpAndSettle();
+
+      final List<TextSelectionPoint> endpoints = renderEditable.getEndpointsForSelection(
+        controller.selection,
+      );
+      expect(endpoints, hasLength(2));
+      expect(endpoints.first.direction, testCase.expectedStartEndpointDirection);
+      expect(endpoints.last.direction, testCase.expectedEndEndpointDirection);
+      expect(customControls.builtHandleTypes, hasLength(2));
+      expect(customControls.builtHandleTypes.first, testCase.expectedStartHandleType);
+      expect(customControls.builtHandleTypes.last, testCase.expectedEndHandleType);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+  }
+
+  testWidgets('selection handles use text direction for mixed-directionality text on iOS', (
+    WidgetTester tester,
+  ) async {
+    final customControls = _DirectionalitySpyTextSelectionControls();
+    final controller = TextEditingController(text: 'abc مرحبا');
+    addTearDown(controller.dispose);
+    final focusNode = FocusNode();
+    addTearDown(focusNode.dispose);
+
+    await tester.pumpWidget(
+      TestWidgetsApp(
+        home: Directionality(
+          textDirection: TextDirection.ltr,
+          child: TestTextField(
+            controller: controller,
+            focusNode: focusNode,
+            selectionControls: customControls,
+            // On the web selectAllOnFocus defaults to true, interfering with
+            // this test's programmatic selection.
+            selectAllOnFocus: false,
+          ),
+        ),
+      ),
+    );
+
+    focusNode.requestFocus();
+    await tester.pump();
+
+    customControls.clearBuiltHandleTypes();
+    controller.selection = TextSelection(baseOffset: 0, extentOffset: controller.text.length);
+    await tester.pumpAndSettle();
+
+    final RenderEditable renderEditable = tester.allRenderObjects.whereType<RenderEditable>().first;
+    final List<TextSelectionPoint> endpoints = renderEditable.getEndpointsForSelection(
+      controller.selection,
+    );
+
+    expect(endpoints, hasLength(2));
+    expect(endpoints.first.direction, TextDirection.ltr);
+    expect(endpoints.last.direction, TextDirection.rtl);
+    expect(customControls.builtHandleTypes, hasLength(2));
+    expect(customControls.builtHandleTypes.first, TextSelectionHandleType.left);
+    expect(customControls.builtHandleTypes.last, TextSelectionHandleType.right);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 }
 
 class FakeTextSelectionGestureDetectorBuilderDelegate
@@ -1947,11 +2275,7 @@ class FakeTextSelectionGestureDetectorBuilderDelegate
 
 class FakeEditableText extends EditableText {
   FakeEditableText({required super.controller, required super.focusNode, super.key})
-    : super(
-        backgroundCursorColor: Colors.white,
-        cursorColor: Colors.white,
-        style: const TextStyle(),
-      );
+    : super(backgroundCursorColor: _white, cursorColor: _white, style: const TextStyle());
 
   @override
   FakeEditableTextState createState() => FakeEditableTextState();
@@ -2102,8 +2426,8 @@ class TextSelectionControlsSpy extends TextSelectionControls {
     double textLineHeight, [
     VoidCallback? onTap,
   ]) {
-    return ElevatedButton(
-      onPressed: onTap,
+    return _TapCallbackWidget(
+      onTap: onTap,
       child: Text(
         key: switch (type) {
           TextSelectionHandleType.left => leftHandleKey,
@@ -2156,4 +2480,125 @@ class FakeTextSelectionDelegate extends Fake implements TextSelectionDelegate {
 
   @override
   void copySelection(SelectionChangedCause cause) {}
+}
+
+/// A widget that calls [onTap] when tapped via a [Listener] rather than a
+/// [GestureDetector], so it does not participate in the gesture arena.
+///
+/// This is used in [TextSelectionControlsSpy] to handle tap callbacks from
+/// [TextSelectionControls.buildHandle] without interfering with the
+/// [PanGestureRecognizer] used by [SelectionOverlay] for handle dragging.
+class _TapCallbackWidget extends StatelessWidget {
+  const _TapCallbackWidget({required this.onTap, required this.child});
+
+  final VoidCallback? onTap;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return Listener(
+      behavior: HitTestBehavior.opaque,
+      onPointerUp: onTap != null ? (_) => onTap!() : null,
+      child: child,
+    );
+  }
+}
+
+class _MockTextSelectionHandleControls extends TextSelectionControls
+    with TextSelectionHandleControls {
+  @override
+  Size getHandleSize(double textLineHeight) => const Size(30.0, 30.0);
+
+  @override
+  Offset getHandleAnchor(TextSelectionHandleType type, double textLineHeight) {
+    // Anchor the handle at the top-center (x: 15, y: 0) of the 30x30 box.
+    return const Offset(15.0, 0.0);
+  }
+
+  @override
+  Widget buildHandle(
+    BuildContext context,
+    TextSelectionHandleType type,
+    double textLineHeight, [
+    VoidCallback? onTap,
+  ]) {
+    return GestureDetector(
+      onTap: onTap,
+      // A plain colored container that is large enough to target and drag easily in tests.
+      child: const SizedBox(
+        width: 30.0,
+        height: 30.0,
+        child: ColoredBox(
+          color: Color(0xFF0000FF), // Pure Blue
+        ),
+      ),
+    );
+  }
+}
+
+class _DirectionalitySpyTextSelectionControls extends TextSelectionControls {
+  final List<TextSelectionHandleType> builtHandleTypes = <TextSelectionHandleType>[];
+
+  void clearBuiltHandleTypes() {
+    builtHandleTypes.clear();
+  }
+
+  @override
+  Widget buildHandle(
+    BuildContext context,
+    TextSelectionHandleType type,
+    double textLineHeight, [
+    VoidCallback? onTap,
+  ]) {
+    builtHandleTypes.add(type);
+    return SizedBox.square(dimension: textLineHeight);
+  }
+
+  @override
+  Widget buildToolbar(
+    BuildContext context,
+    Rect globalEditableRegion,
+    double textLineHeight,
+    Offset selectionMidpoint,
+    List<TextSelectionPoint> endpoints,
+    TextSelectionDelegate delegate,
+    ValueListenable<ClipboardStatus>? clipboardStatus,
+    Offset? lastSecondaryTapDownPosition,
+  ) {
+    return const SizedBox.shrink();
+  }
+
+  @override
+  Offset getHandleAnchor(TextSelectionHandleType type, double textLineHeight) {
+    return Offset.zero;
+  }
+
+  @override
+  Size getHandleSize(double textLineHeight) {
+    return Size.square(textLineHeight);
+  }
+}
+
+class _DirectionalityTestCase {
+  const _DirectionalityTestCase({
+    required this.description,
+    required this.ambientDirection,
+    required this.text,
+    required this.selectionBase,
+    required this.selectionExtent,
+    required this.expectedStartEndpointDirection,
+    required this.expectedEndEndpointDirection,
+    required this.expectedStartHandleType,
+    required this.expectedEndHandleType,
+  });
+
+  final String description;
+  final TextDirection ambientDirection;
+  final String text;
+  final int selectionBase;
+  final int selectionExtent;
+  final TextDirection expectedStartEndpointDirection;
+  final TextDirection expectedEndEndpointDirection;
+  final TextSelectionHandleType expectedStartHandleType;
+  final TextSelectionHandleType expectedEndHandleType;
 }

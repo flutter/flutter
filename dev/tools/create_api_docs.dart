@@ -8,10 +8,10 @@ import 'dart:math' as math;
 
 import 'package:archive/archive_io.dart';
 import 'package:args/args.dart';
+import 'package:convert/convert.dart';
 import 'package:file/file.dart';
 import 'package:file/local.dart';
 import 'package:http/http.dart' as http;
-import 'package:intl/intl.dart';
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as path;
 import 'package:platform/platform.dart';
@@ -126,7 +126,7 @@ Future<void> main(List<String> arguments) async {
     filesystem.directory(publishRoot).createSync(recursive: true);
   }
 
-  final Configurator configurator = Configurator(
+  final configurator = Configurator(
     publishRoot: publishRoot,
     packageRoot: packageRoot,
     docsRoot: docsRoot,
@@ -136,13 +136,10 @@ Future<void> main(List<String> arguments) async {
   );
   configurator.generateConfiguration();
 
-  final PlatformDocGenerator platformGenerator = PlatformDocGenerator(
-    outputDir: publishRoot,
-    filesystem: filesystem,
-  );
+  final platformGenerator = PlatformDocGenerator(outputDir: publishRoot, filesystem: filesystem);
   await platformGenerator.generatePlatformDocs();
 
-  final DartdocGenerator dartdocGenerator = DartdocGenerator(
+  final dartdocGenerator = DartdocGenerator(
     publishRoot: publishRoot,
     packageRoot: packageRoot,
     docsRoot: docsRoot,
@@ -158,7 +155,7 @@ Future<void> main(List<String> arguments) async {
 }
 
 ArgParser _createArgsParser({required String publishDefault}) {
-  final ArgParser parser = ArgParser();
+  final parser = ArgParser();
   parser.addFlag('help', abbr: 'h', negatable: false, help: 'Show command help.');
   parser.addFlag(
     'verbose',
@@ -279,7 +276,7 @@ class Configurator {
 
   void _createDummyPubspec() {
     // Create the pubspec.yaml file.
-    final List<String> pubspec = <String>[
+    final pubspec = <String>[
       'name: $kDummyPackageName',
       'homepage: https://flutter.dev',
       'version: 0.0.0',
@@ -302,7 +299,7 @@ class Configurator {
     final Directory libDir = packageRoot.childDirectory('lib');
     libDir.createSync();
 
-    final StringBuffer contents = StringBuffer('library temp_doc;\n\n');
+    final contents = StringBuffer('library temp_doc;\n\n');
     for (final String libraryRef in _libraryRefs()) {
       contents.writeln("import 'package:$libraryRef';");
     }
@@ -312,14 +309,14 @@ class Configurator {
   }
 
   void _createPageFooter(Directory footerPath, Version version) {
-    final String timestamp = DateFormat('yyyy-MM-dd HH:mm').format(DateTime.now());
+    final String timestamp = FixedDateTimeFormatter('YYYY-MM-DD hh:mm').encode(DateTime.now());
     String channel = FlutterInformation.instance.getBranchName();
     // Backward compatibility: Still support running on "master", but pretend it is "main".
     if (channel == 'master') {
       channel = 'main';
     }
     final String gitRevision = FlutterInformation.instance.getFlutterRevision();
-    final String channelOut = channel.isEmpty ? '' : '• $channel';
+    final channelOut = channel.isEmpty ? '' : '• $channel';
     footerPath.childFile('footer.html').writeAsStringSync('<script src="footer.js"></script>');
     publishRoot.childDirectory('flutter').childFile('footer.js')
       ..createSync(recursive: true)
@@ -338,12 +335,8 @@ class Configurator {
   }
 
   void _copyCustomizations() {
-    final List<String> files = <String>[
-      'README.md',
-      'analysis_options.yaml',
-      'dartdoc_options.yaml',
-    ];
-    for (final String file in files) {
+    final files = <String>['README.md', 'analysis_options.yaml', 'dartdoc_options.yaml'];
+    for (final file in files) {
       final File source = docsRoot.childFile(file);
       final File destination = packageRoot.childFile(file);
       // Have to canonicalize because otherwise things like /foo/bar/baz and
@@ -403,7 +396,7 @@ class Configurator {
     // If dashing gets stuck, LUCI will time out the build after an hour, and we
     // never get to see the logs. Thus, we run it in the background and tail the
     // logs only if it fails.
-    final ProcessWrapper result = ProcessWrapper(
+    final result = ProcessWrapper(
       await processManager.start(<String>[
         'dashing',
         'build',
@@ -413,7 +406,7 @@ class Configurator {
         docsRoot.childFile('dashing.json').path,
       ], workingDirectory: packageRoot.path),
     );
-    final List<int> buffer = <int>[];
+    final buffer = <int>[];
     result.stdout.listen(buffer.addAll);
     result.stderr.listen(buffer.addAll);
     // If the dashing process exited with an error, print the last 200 lines of stderr and exit.
@@ -445,7 +438,7 @@ class Configurator {
 
     // Since I didn't want to add the XML package as a dependency just for this,
     // I just used a regular expression to make this simple change.
-    final RegExp findRe = RegExp(
+    final findRe = RegExp(
       r'(\s*<key>DocSetPlatformFamily</key>\s*<string>)[^<]+(</string>)',
       multiLine: true,
     );
@@ -464,7 +457,7 @@ class Configurator {
     );
 
     // Write the Dash/Zeal XML feed file.
-    final bool isStable = platform.environment['LUCI_BRANCH'] == 'stable';
+    final isStable = platform.environment['LUCI_BRANCH'] == 'stable';
     offlineDir
         .childFile('flutter.xml')
         .writeAsStringSync(
@@ -555,9 +548,7 @@ class DartdocGenerator {
 
   Future<void> generateDartdoc() async {
     final Directory flutterRoot = FlutterInformation.instance.getFlutterRoot();
-    final Map<String, String> pubEnvironment = <String, String>{
-      'FLUTTER_ROOT': flutterRoot.absolute.path,
-    };
+    final pubEnvironment = <String, String>{'FLUTTER_ROOT': flutterRoot.absolute.path};
 
     // If there's a .pub-cache dir in the Flutter root, use that.
     final File pubCache = flutterRoot.childFile('.pub-cache');
@@ -566,7 +557,7 @@ class DartdocGenerator {
     }
 
     // Run pub.
-    ProcessWrapper process = ProcessWrapper(
+    var process = ProcessWrapper(
       await runPubProcess(
         arguments: <String>['get'],
         workingDirectory: packageRoot,
@@ -596,7 +587,7 @@ class DartdocGenerator {
       r'^(?<name>dartdoc) (?<version>[^\s]+)',
       multiLine: true,
     ).allMatches(versionResults.stdout as String);
-    for (final RegExpMatch match in versionMatches) {
+    for (final match in versionMatches) {
       print('${match.namedGroup('name')} version: ${match.namedGroup('version')}');
     }
 
@@ -604,7 +595,7 @@ class DartdocGenerator {
 
     // Dartdoc warnings and errors in these packages are considered fatal.
     // All packages owned by flutter should be in the list.
-    final List<String> flutterPackages = <String>[
+    final flutterPackages = <String>[
       kDummyPackageName,
       kPlatformIntegrationPackageName,
       ...findPackageNames(filesystem),
@@ -616,13 +607,14 @@ class DartdocGenerator {
     // Generate the documentation. We don't need to exclude flutter_tools in
     // this list because it's not in the recursive dependencies of the package
     // defined at packageRoot
-    final List<String> dartdocArgs = <String>[
+    final dartdocArgs = <String>[
       'global',
       'run',
       '--enable-asserts',
       'dartdoc',
       '--output',
       publishRoot.childDirectory('flutter').path,
+      '--rel-canonical-prefix=https://api.flutter.dev/flutter',
       '--allow-tools',
       if (useJson) '--json',
       if (validateLinks) '--validate-links' else '--no-validate-links',
@@ -750,7 +742,7 @@ class DartdocGenerator {
   void _sanityCheckExample(String fileString, String regExpString) {
     final File file = filesystem.file(fileString);
     if (file.existsSync()) {
-      final RegExp regExp = RegExp(regExpString, dotAll: true);
+      final regExp = RegExp(regExpString, dotAll: true);
       final String contents = file.readAsStringSync();
       if (!regExp.hasMatch(contents)) {
         throw Exception("Missing example code matching '$regExpString' in ${file.path}.");
@@ -823,23 +815,39 @@ class DartdocGenerator {
     // Just use "main" for any branch other than "stable", just like it is done
     // in the snippet generator at https://github.com/flutter/assets-for-api-docs/blob/cc56972b8f03552fc5f9f9f1ef309efc6c93d7bc/packages/snippets/lib/src/snippet_generator.dart#L104.
     final String? luciBranch = platform.environment['LUCI_BRANCH']?.trim();
-    final String expectedChannel = luciBranch == 'stable' ? 'stable' : 'main';
-    final List<String> argumentRegExps = <String>[
+    final expectedChannel = luciBranch == 'stable' ? 'stable' : 'main';
+    final argumentRegExps = <String>[
       r'split=\d+',
       r'run=true',
       r'sample_id=widgets\.Listener\.\d+',
       'channel=$expectedChannel',
     ];
-    for (final String argumentRegExp in argumentRegExps) {
+    for (final argumentRegExp in argumentRegExps) {
       _sanityCheckExample(
         widgetsDirectory.childFile('Listener-class.html').path,
-        r'\s*<iframe\s+class="snippet-dartpad"\s+src="'
+        r'\s*<iframe\s+class="snippet-dartpad"\s+allow="clipboard-write"\s+src="'
         r'https:\/\/dartpad.dev\/embed-flutter.html\?.*?\b'
         '$argumentRegExp'
         r'\b.*">\s*<\/iframe>',
       );
     }
   }
+
+  /// Matches an entire `<link rel="canonical" ...>` line so utility pages that
+  /// should not self-canonicalize (`search.html` and `__404error.html`) can
+  /// strip the tag emitted by `dartdoc --rel-canonical-prefix`.
+  static final RegExp _canonicalTagPattern = RegExp(r'[ \t]*<link rel="canonical"[^>]*>\r?\n?');
+
+  /// Matches the relative canonical tag that `dartdoc` emits on legacy
+  /// `dart-*-library.html` meta-refresh redirect stubs (which use either `/` or
+  /// HTML-escaped `&#47;`).
+  static final RegExp _dartLibraryRedirectCanonicalPattern = RegExp(
+    r'<link rel="canonical" href="\.\./(dart-[^"&/]+)(?:&#47;|/)"\s*/?>',
+  );
+
+  /// `dart:*` libraries whose canonical reference documentation lives on
+  /// `api.flutter.dev` rather than `api.dart.dev`.
+  static const Set<String> _flutterOwnedDartLibraries = <String>{'dart-ui', 'dart-ui_web'};
 
   /// Creates a custom index.html because we try to maintain old
   /// paths. Cleanup unused index.html files no longer needed.
@@ -849,6 +857,7 @@ class DartdocGenerator {
     _addHtmlBaseToIndex();
     _changePackageToSdkInTitlebar();
     _putRedirectInOldIndexLocation();
+    _rewriteDartSdkCanonicals();
     _writeSnippetsIndexFile();
     print('\nDocs ready to go!');
   }
@@ -878,6 +887,14 @@ class DartdocGenerator {
       '</title>\n',
       '</title>\n  <base href="./flutter/">\n',
     );
+    // `publishRoot/index.html` is copied from `flutter/index.html` before
+    // `_putRedirectInOldIndexLocation` overwrites `flutter/index.html` with a
+    // meta-refresh redirect back to `../index.html`. Point its canonical tag at
+    // the root URL so it does not canonicalize to a redirect stub.
+    indexContents = indexContents.replaceAll(
+      '<link rel="canonical" href="https://api.flutter.dev/flutter/"',
+      '<link rel="canonical" href="https://api.flutter.dev/"',
+    );
 
     for (final String platform in kPlatformDocs.keys) {
       final String sectionName = kPlatformDocs[platform]!.sectionName;
@@ -892,14 +909,74 @@ class DartdocGenerator {
   }
 
   void _putRedirectInOldIndexLocation() {
-    const String metaTag = '<meta http-equiv="refresh" content="0;URL=../index.html">';
+    const metaTag = '<meta http-equiv="refresh" content="0;URL=../index.html">';
     publishRoot.childDirectory('flutter').childFile('index.html').writeAsStringSync(metaTag);
+  }
+
+  /// Strips canonical tags from non-content utility pages (`search.html` and
+  /// `__404error.html`) and rewrites canonical tags on mirrored core Dart SDK
+  /// library pages (`flutter/dart-*/**`, excluding `dart:ui` and `dart:ui_web`)
+  /// to point directly to `https://api.dart.dev/`.
+  ///
+  /// `create_api_docs.dart` invokes `dartdoc` with
+  /// `--rel-canonical-prefix=https://api.flutter.dev/flutter` so Flutter
+  /// framework and engine libraries self-canonicalize. Because `dartdoc` also
+  /// generates mirrored HTML pages for the Dart SDK under `flutter/dart-*`,
+  /// leaving those pages pointed at `api.flutter.dev` causes search engines to
+  /// treat `api.flutter.dev/flutter/dart-*` as canonical over the authoritative
+  /// Dart SDK docs on `api.dart.dev`. Unversioned `https://api.dart.dev/...`
+  /// URLs (without `/stable/`, which `301`-redirects back to root) serve `200`
+  /// directly and match `api.dart.dev`'s own self-referencing canonical tags.
+  void _rewriteDartSdkCanonicals() {
+    final Directory flutterDir = publishRoot.childDirectory('flutter');
+    for (final fileName in const <String>['search.html', '__404error.html']) {
+      final File utilityFile = flutterDir.childFile(fileName);
+      if (!utilityFile.existsSync()) {
+        continue;
+      }
+      final String contents = utilityFile.readAsStringSync();
+      final String stripped = contents.replaceAll(_canonicalTagPattern, '');
+      if (stripped != contents) {
+        utilityFile.writeAsStringSync(stripped);
+      }
+    }
+
+    final Iterable<File> dartSdkHtmlFiles = flutterDir
+        .listSync()
+        .whereType<Directory>()
+        .where(
+          (Directory dir) =>
+              dir.basename.startsWith('dart-') &&
+              !_flutterOwnedDartLibraries.contains(dir.basename),
+        )
+        .expand((Directory dir) => dir.listSync(recursive: true))
+        .whereType<File>()
+        .where((File file) => file.path.endsWith('.html'));
+
+    for (final htmlFile in dartSdkHtmlFiles) {
+      final String original = htmlFile.readAsStringSync();
+      // Match `<link rel="canonical"` specifically so prose `<a href="...">`
+      // links (such as `dart:math` references to `dart-ui/Offset-class.html`)
+      // continue pointing to `api.flutter.dev`.
+      final String updated = original
+          .replaceAll(
+            '<link rel="canonical" href="https://api.flutter.dev/flutter/',
+            '<link rel="canonical" href="https://api.dart.dev/',
+          )
+          .replaceAllMapped(
+            _dartLibraryRedirectCanonicalPattern,
+            (Match m) => '<link rel="canonical" href="https://api.dart.dev/${m[1]}/">',
+          );
+      if (updated != original) {
+        htmlFile.writeAsStringSync(updated);
+      }
+    }
   }
 
   void _writeSnippetsIndexFile() {
     final Directory snippetsDir = publishRoot.childDirectory('snippets');
     if (snippetsDir.existsSync()) {
-      const JsonEncoder jsonEncoder = JsonEncoder.withIndent('    ');
+      const jsonEncoder = JsonEncoder.withIndent('    ');
       final Iterable<File> files = snippetsDir.listSync().whereType<File>().where(
         (File file) => path.extension(file.path) == '.json',
       );
@@ -928,11 +1005,11 @@ class PlatformDocGenerator {
   /// This downloads an archive of platform docs for the engine from the artifact
   /// store and extracts them to the location used for Dartdoc.
   Future<void> generatePlatformDocs() async {
-    final String realm = engineRealm.isNotEmpty ? '$engineRealm/' : '';
+    final realm = engineRealm.isNotEmpty ? '$engineRealm/' : '';
 
     for (final String platform in kPlatformDocs.keys) {
       final String zipFile = kPlatformDocs[platform]!.zipName;
-      final String url =
+      final url =
           'https://storage.googleapis.com/${realm}flutter_infra_release/flutter/$engineRevision/$zipFile';
       await _extractDocs(url, platform, kPlatformDocs[platform]!, outputDir);
     }
@@ -943,7 +1020,7 @@ class PlatformDocGenerator {
   /// Returns null if the archive fails to download after [maxTries] attempts.
   Future<Archive?> _fetchArchive(String url, int maxTries) async {
     List<int>? responseBytes;
-    for (int i = 0; i < maxTries; i++) {
+    for (var i = 0; i < maxTries; i++) {
       final http.Response response = await http.get(Uri.parse(url));
       if (response.statusCode == 200) {
         responseBytes = response.bodyBytes;
@@ -967,7 +1044,7 @@ class PlatformDocGenerator {
     PlatformDocsSection platform,
     Directory outputDir,
   ) async {
-    const int maxTries = 5;
+    const maxTries = 5;
     final Archive? archive = await _fetchArchive(url, maxTries);
     if (archive == null) {
       stderr.writeln('Failed to fetch zip archive from: $url after $maxTries attempts. Giving up.');
@@ -1094,9 +1171,9 @@ Future<Process> runPubProcess({
 }
 
 List<String> findPackageNames(FileSystem filesystem) {
-  return findPackages(
-    filesystem,
-  ).map<String>((FileSystemEntity file) => path.basename(file.path)).toList();
+  return findPackages(filesystem)
+      .map<String>((FileSystemEntity file) => path.basename(file.path))
+      .toList();
 }
 
 /// Finds all packages in the Flutter SDK
@@ -1249,8 +1326,7 @@ class FlutterInformation {
       );
     }
 
-    final Map<String, dynamic> flutterVersion =
-        json.decode(flutterVersionJson) as Map<String, dynamic>;
+    final flutterVersion = json.decode(flutterVersionJson) as Map<String, dynamic>;
     if (flutterVersion['flutterRoot'] == null ||
         flutterVersion['frameworkVersion'] == null ||
         flutterVersion['dartSdkVersion'] == null) {
@@ -1259,7 +1335,7 @@ class FlutterInformation {
       );
     }
 
-    final Map<String, Object> info = <String, Object>{};
+    final info = <String, Object>{};
     final Directory flutterRoot = filesystem.directory(flutterVersion['flutterRoot']! as String);
     info['flutterRoot'] = flutterRoot;
     info['frameworkVersion'] = Version.parse(flutterVersion['frameworkVersion'] as String);
@@ -1307,7 +1383,7 @@ class FlutterInformation {
     if (gitResult.exitCode != 0) {
       throw 'git status exit with non-zero exit code: ${gitResult.exitCode}';
     }
-    final RegExp gitBranchRegexp = RegExp(r'^## (.*)');
+    final gitBranchRegexp = RegExp(r'^## (.*)');
     final RegExpMatch? gitBranchMatch = gitBranchRegexp.firstMatch(
       (gitResult.stdout as String).trim().split('\n').first,
     );
@@ -1316,7 +1392,7 @@ class FlutterInformation {
 
   // Get the git revision for the repo.
   String _getFlutterGitRevision() {
-    const int kGitRevisionLength = 10;
+    const kGitRevisionLength = 10;
 
     final ProcessResult gitResult = processManager.runSync(<String>['git', 'rev-parse', 'HEAD']);
     if (gitResult.exitCode != 0) {

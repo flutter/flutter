@@ -26,17 +26,20 @@ import 'basic.dart';
 import 'framework.dart';
 import 'layout_builder.dart';
 import 'lookup_boundary.dart';
+import 'media_query.dart';
 import 'ticker_provider.dart';
 
 /// The signature of the widget builder callback used in
 /// [OverlayPortal.overlayChildLayoutBuilder].
-typedef OverlayChildLayoutBuilder =
-    Widget Function(BuildContext context, OverlayChildLayoutInfo info);
+typedef OverlayChildLayoutBuilder = Widget Function(
+  BuildContext context,
+  OverlayChildLayoutInfo info,
+);
 
 /// The additional layout information available to the
 /// [OverlayPortal.overlayChildLayoutBuilder] callback.
 extension type OverlayChildLayoutInfo._(
-  (Size childSize, Matrix4 childPaintTransform, Size overlaySize) _info
+  (Size childSize, Matrix4 childPaintTransform, Size overlaySize) _info,
 ) {
   /// The size of [OverlayPortal.child] in its own coordinates.
   Size get childSize => _info.$1;
@@ -113,11 +116,10 @@ class OverlayEntry implements Listenable {
   /// call [remove] on the overlay entry itself.
   OverlayEntry({
     required this.builder,
-    bool opaque = false,
-    bool maintainState = false,
+    this._opaque = false,
+    this._maintainState = false,
     this.canSizeOverlay = false,
-  }) : _opaque = opaque,
-       _maintainState = maintainState {
+  }) {
     assert(debugMaybeDispatchCreated('widgets', 'OverlayEntry', this));
   }
 
@@ -223,7 +225,7 @@ class OverlayEntry implements Listenable {
   /// that if you do call this after the overlay rebuild, the UI will not update
   /// until the next frame (i.e. many milliseconds later).
   void remove() {
-    assert(_overlay != null);
+    assert(_overlay != null, 'An OverlayEntry should be removed only once.');
     assert(!_disposedByOwner);
     final OverlayState overlay = _overlay!;
     _overlay = null;
@@ -261,8 +263,8 @@ class OverlayEntry implements Listenable {
 
   /// Discards any resources used by this [OverlayEntry].
   ///
-  /// This method must be called after [remove] if the [OverlayEntry] is
-  /// inserted into an [Overlay].
+  /// The [remove] method must be called before this method if the
+  /// [OverlayEntry] is inserted into an [Overlay].
   ///
   /// After this is called, the object is not in a usable state and should be
   /// discarded (calls to [addListener] will throw after the object is disposed).
@@ -421,7 +423,9 @@ class _OverlayEntryWidgetState extends State<_OverlayEntryWidget> {
       child: _RenderTheaterMarker(
         theater: _theater,
         overlayEntryWidgetState: this,
-        child: widget.entry.builder(context),
+        // Use a Builder so that the `widget.entry.builder` can have access to
+        // _RenderTheaterMarker.of
+        child: Builder(builder: widget.entry.builder),
       ),
     );
   }
@@ -454,6 +458,16 @@ class _OverlayEntryWidgetState extends State<_OverlayEntryWidget> {
 /// that it can resolve direction-sensitive coordinates of any
 /// [Positioned.directional] children.
 ///
+/// The widget an entry builds, or that [OverlayPortal] shows on this overlay,
+/// can be a [Positioned], in which case it is laid out and placed the way a
+/// positioned child of a [Stack] would be. See [Positioned] for the
+/// restrictions that apply. Where such a child leaves an axis unspecified, it
+/// is aligned on that axis as if [Stack.alignment] were
+/// [AlignmentDirectional.topStart] — this is not configurable. Children that
+/// are not positioned normally fill the overlay, as the children of a [Stack]
+/// with [StackFit.expand] do. See [OverlayEntry.canSizeOverlay] and
+/// [alwaysSizeToContent] for when a child sizes the overlay instead.
+///
 /// For widgets drawn in an [OverlayEntry], do not assume that the size of the
 /// [Overlay] is the size returned by [MediaQuery.sizeOf]. Nested overlays can
 /// have different sizes.
@@ -473,6 +487,8 @@ class _OverlayEntryWidgetState extends State<_OverlayEntryWidget> {
 ///  * [MaterialApp], which inserts an [Overlay] widget indirectly via its [Navigator].
 ///  * [CupertinoApp], which inserts an [Overlay] widget indirectly via its [Navigator].
 ///  * [Stack], which allows directly displaying a stack of widgets.
+///  * [Positioned], which the widget an entry builds can be, to position it
+///    within the overlay the same way it positions a child of a [Stack].
 class Overlay extends StatefulWidget {
   /// Creates an overlay.
   ///
@@ -486,6 +502,7 @@ class Overlay extends StatefulWidget {
     super.key,
     this.initialEntries = const <OverlayEntry>[],
     this.clipBehavior = Clip.hardEdge,
+    this.alwaysSizeToContent = false,
   });
 
   /// Wrap the provided `child` in an [Overlay] to allow other visual elements
@@ -494,8 +511,18 @@ class Overlay extends StatefulWidget {
   /// This is a convenience method over the regular [Overlay] constructor: It
   /// creates an [Overlay] and puts the provided `child` in an [OverlayEntry]
   /// at the bottom of that newly created Overlay.
-  static Widget wrap({Key? key, Clip clipBehavior = Clip.hardEdge, required Widget child}) {
-    return _WrappingOverlay(key: key, clipBehavior: clipBehavior, child: child);
+  static Widget wrap({
+    Key? key,
+    Clip clipBehavior = Clip.hardEdge,
+    bool alwaysSizeToContent = false,
+    required Widget child,
+  }) {
+    return _WrappingOverlay(
+      key: key,
+      clipBehavior: clipBehavior,
+      alwaysSizeToContent: alwaysSizeToContent,
+      child: child,
+    );
   }
 
   /// The entries to include in the overlay initially.
@@ -518,6 +545,18 @@ class Overlay extends StatefulWidget {
   /// Defaults to [Clip.hardEdge].
   final Clip clipBehavior;
 
+  /// Determines that the overlay should always size itself to content.
+  ///
+  /// Normally overlay will only size itself to content if the incoming
+  /// constraints are infinite and there is a [OverlayEntry] that can size
+  /// the overlay. Setting this to `true` will force this behavior even for
+  /// finite (but possibly loose) constraints.
+  ///
+  /// Setting this to true requires an [OverlayEntry] that can size the overlay
+  /// based on itself ([OverlayEntry.canSizeOverlay] set to true). If not provided
+  /// an exception is thrown.
+  final bool alwaysSizeToContent;
+
   /// The [OverlayState] from the closest instance of [Overlay] that encloses
   /// the given context within the closest [LookupBoundary], and, in debug mode,
   /// will throw if one is not found.
@@ -536,11 +575,11 @@ class Overlay extends StatefulWidget {
   /// OverlayState overlay = Overlay.of(context);
   /// ```
   ///
+  /// {@template flutter.widgets.Overlay.of}
   /// If `rootOverlay` is set to true, the state from the furthest instance of
   /// this class is given instead. Useful for installing overlay entries above
   /// all subsequent instances of [Overlay].
-  ///
-  /// This method can be expensive (it walks the element tree).
+  /// {@endtemplate}
   ///
   /// See also:
   ///
@@ -557,7 +596,7 @@ class Overlay extends StatefulWidget {
         final bool hiddenByBoundary = LookupBoundary.debugIsHidingAncestorStateOfType<OverlayState>(
           context,
         );
-        final List<DiagnosticsNode> information = <DiagnosticsNode>[
+        final information = <DiagnosticsNode>[
           ErrorSummary(
             'No Overlay widget found${hiddenByBoundary ? ' within the closest LookupBoundary' : ''}.',
           ),
@@ -569,7 +608,7 @@ class Overlay extends StatefulWidget {
             '${debugRequiredFor?.runtimeType ?? 'Some'} widgets require an Overlay widget ancestor for correct operation.',
           ),
           ErrorHint(
-            'The most common way to add an Overlay to an application is to include a MaterialApp, CupertinoApp or Navigator widget in the runApp() call.',
+            'The most common way to add an Overlay to an application is to include a WidgetsApp or Navigator widget in the runApp() call.',
           ),
           if (debugRequiredFor != null)
             DiagnosticsProperty<Widget>(
@@ -599,21 +638,18 @@ class Overlay extends StatefulWidget {
   /// OverlayState? overlay = Overlay.maybeOf(context);
   /// ```
   ///
-  /// If `rootOverlay` is set to true, the state from the furthest instance of
-  /// this class is given instead. Useful for installing overlay entries above
-  /// all subsequent instances of [Overlay].
-  ///
-  /// This method can be expensive (it walks the element tree).
+  /// {@macro flutter.widgets.Overlay.of}
   ///
   /// See also:
   ///
   ///  * [Overlay.of] for a similar function that returns a non-nullable result
   ///    and throws if an [Overlay] is not found.
-
   static OverlayState? maybeOf(BuildContext context, {bool rootOverlay = false}) {
-    return rootOverlay
-        ? LookupBoundary.findRootAncestorStateOfType<OverlayState>(context)
-        : LookupBoundary.findAncestorStateOfType<OverlayState>(context);
+    return _RenderTheaterMarker.maybeOf(
+      context,
+      targetRootOverlay: rootOverlay,
+      createDependency: false,
+    )?.overlayEntryWidgetState.widget.overlayState;
   }
 
   @override
@@ -646,7 +682,7 @@ class OverlayState extends State<Overlay> with TickerProviderStateMixin {
   }
 
   bool _debugCanInsertEntry(OverlayEntry entry) {
-    final List<DiagnosticsNode> operandsInformation = <DiagnosticsNode>[
+    final operandsInformation = <DiagnosticsNode>[
       DiagnosticsProperty<OverlayEntry>(
         'The OverlayEntry was',
         entry,
@@ -738,7 +774,7 @@ class OverlayState extends State<Overlay> with TickerProviderStateMixin {
     if (entries.isEmpty) {
       return;
     }
-    for (final OverlayEntry entry in entries) {
+    for (final entry in entries) {
       assert(entry._overlay == null);
       entry._overlay = this;
     }
@@ -810,8 +846,8 @@ class OverlayState extends State<Overlay> with TickerProviderStateMixin {
     if (listEquals(_entries, newEntriesList)) {
       return;
     }
-    final LinkedHashSet<OverlayEntry> old = LinkedHashSet<OverlayEntry>.of(_entries);
-    for (final OverlayEntry entry in newEntriesList) {
+    final old = LinkedHashSet<OverlayEntry>.of(_entries);
+    for (final entry in newEntriesList) {
       entry._overlay ??= this;
     }
     setState(() {
@@ -835,7 +871,7 @@ class OverlayState extends State<Overlay> with TickerProviderStateMixin {
   /// asserts. To avoid people depending on it, this function is implemented
   /// only in debug mode, and always returns false in release mode.
   bool debugIsVisible(OverlayEntry entry) {
-    bool result = false;
+    var result = false;
     assert(_entries.contains(entry));
     assert(() {
       for (int i = _entries.length - 1; i > 0; i -= 1) {
@@ -865,9 +901,9 @@ class OverlayState extends State<Overlay> with TickerProviderStateMixin {
   Widget build(BuildContext context) {
     // This list is filled backwards and then reversed below before
     // it is added to the tree.
-    final List<_OverlayEntryWidget> children = <_OverlayEntryWidget>[];
-    bool onstage = true;
-    int onstageCount = 0;
+    final children = <_OverlayEntryWidget>[];
+    var onstage = true;
+    var onstageCount = 0;
     for (final OverlayEntry entry in _entries.reversed) {
       if (onstage) {
         onstageCount += 1;
@@ -889,6 +925,7 @@ class OverlayState extends State<Overlay> with TickerProviderStateMixin {
     return _Theater(
       skipCount: children.length - onstageCount,
       clipBehavior: widget.clipBehavior,
+      alwaysSizeToContent: widget.alwaysSizeToContent,
       children: children.reversed.toList(growable: false),
     );
   }
@@ -904,9 +941,15 @@ class OverlayState extends State<Overlay> with TickerProviderStateMixin {
 }
 
 class _WrappingOverlay extends StatefulWidget {
-  const _WrappingOverlay({super.key, this.clipBehavior = Clip.hardEdge, required this.child});
+  const _WrappingOverlay({
+    super.key,
+    this.clipBehavior = Clip.hardEdge,
+    required this.alwaysSizeToContent,
+    required this.child,
+  });
 
   final Clip clipBehavior;
+  final bool alwaysSizeToContent;
   final Widget child;
 
   @override
@@ -938,7 +981,11 @@ class _WrappingOverlayState extends State<_WrappingOverlay> {
 
   @override
   Widget build(BuildContext context) {
-    return Overlay(clipBehavior: widget.clipBehavior, initialEntries: <OverlayEntry>[_entry]);
+    return Overlay(
+      clipBehavior: widget.clipBehavior,
+      alwaysSizeToContent: widget.alwaysSizeToContent,
+      initialEntries: <OverlayEntry>[_entry],
+    );
   }
 }
 
@@ -950,6 +997,7 @@ class _Theater extends MultiChildRenderObjectWidget {
   const _Theater({
     this.skipCount = 0,
     this.clipBehavior = Clip.hardEdge,
+    required this.alwaysSizeToContent,
     required List<_OverlayEntryWidget> super.children,
   }) : assert(skipCount >= 0),
        assert(children.length >= skipCount);
@@ -957,6 +1005,8 @@ class _Theater extends MultiChildRenderObjectWidget {
   final int skipCount;
 
   final Clip clipBehavior;
+
+  final bool alwaysSizeToContent;
 
   @override
   _TheaterElement createElement() => _TheaterElement(this);
@@ -967,6 +1017,7 @@ class _Theater extends MultiChildRenderObjectWidget {
       skipCount: skipCount,
       textDirection: Directionality.of(context),
       clipBehavior: clipBehavior,
+      alwaysSizeToContent: alwaysSizeToContent,
     );
   }
 
@@ -975,7 +1026,8 @@ class _Theater extends MultiChildRenderObjectWidget {
     renderObject
       ..skipCount = skipCount
       ..textDirection = Directionality.of(context)
-      ..clipBehavior = clipBehavior;
+      ..clipBehavior = clipBehavior
+      ..alwaysSizeToContent = alwaysSizeToContent;
   }
 
   @override
@@ -994,7 +1046,7 @@ class _TheaterElement extends MultiChildRenderObjectElement {
   @override
   void insertRenderObjectChild(RenderBox child, IndexedSlot<Element?> slot) {
     super.insertRenderObjectChild(child, slot);
-    final _TheaterParentData parentData = child.parentData! as _TheaterParentData;
+    final parentData = child.parentData! as _TheaterParentData;
     parentData.overlayEntry =
         ((widget as _Theater).children[slot.index] as _OverlayEntryWidget).entry;
     assert(parentData.overlayEntry != null);
@@ -1008,7 +1060,7 @@ class _TheaterElement extends MultiChildRenderObjectElement {
   ) {
     super.moveRenderObjectChild(child, oldSlot, newSlot);
     assert(() {
-      final _TheaterParentData parentData = child.parentData! as _TheaterParentData;
+      final parentData = child.parentData! as _TheaterParentData;
       final OverlayEntry entryAtNewSlot =
           ((widget as _Theater).children[newSlot.index] as _OverlayEntryWidget).entry;
       assert(parentData.overlayEntry == entryAtNewSlot);
@@ -1018,7 +1070,7 @@ class _TheaterElement extends MultiChildRenderObjectElement {
 
   @override
   void debugVisitOnstageChildren(ElementVisitor visitor) {
-    final _Theater theater = widget as _Theater;
+    final theater = widget as _Theater;
     assert(children.length >= theater.skipCount);
     children.skip(theater.skipCount).forEach(visitor);
   }
@@ -1031,6 +1083,8 @@ mixin _RenderTheaterMixin on RenderBox {
 
   Iterable<RenderBox> _childrenInPaintOrder();
   Iterable<RenderBox> _childrenInHitTestOrder();
+  void _visitOnstageOverlayEntryChildren(ValueChanged<RenderBox> visitor) =>
+      _childrenInPaintOrder().forEach(visitor);
 
   @override
   void setupParentData(RenderBox child) {
@@ -1043,13 +1097,13 @@ mixin _RenderTheaterMixin on RenderBox {
   double? computeDistanceToActualBaseline(TextBaseline baseline) {
     assert(!debugNeedsLayout);
     BaselineOffset baselineOffset = BaselineOffset.noBaseline;
-    for (final RenderBox child in _childrenInPaintOrder()) {
+    _visitOnstageOverlayEntryChildren((RenderBox child) {
       assert(!child.debugNeedsLayout);
-      final StackParentData childParentData = child.parentData! as StackParentData;
+      final childParentData = child.parentData! as StackParentData;
       baselineOffset = baselineOffset.minOf(
         BaselineOffset(child.getDistanceToActualBaseline(baseline)) + childParentData.offset.dy,
       );
-    }
+    });
     return baselineOffset.offset;
   }
 
@@ -1060,7 +1114,7 @@ mixin _RenderTheaterMixin on RenderBox {
     Alignment alignment,
     TextBaseline baseline,
   ) {
-    final StackParentData childParentData = child.parentData! as StackParentData;
+    final childParentData = child.parentData! as StackParentData;
     final BoxConstraints childConstraints = childParentData.isPositioned
         ? childParentData.positionedChildConstraints(theaterSize)
         : nonPositionedChildConstraints;
@@ -1079,7 +1133,7 @@ mixin _RenderTheaterMixin on RenderBox {
   }
 
   void layoutChild(RenderBox child, BoxConstraints nonPositionedChildConstraints) {
-    final StackParentData childParentData = child.parentData! as StackParentData;
+    final childParentData = child.parentData! as StackParentData;
     final Alignment alignment = theater._resolvedAlignment;
     if (!childParentData.isPositioned) {
       child.layout(nonPositionedChildConstraints, parentUsesSize: true);
@@ -1097,11 +1151,11 @@ mixin _RenderTheaterMixin on RenderBox {
   @override
   bool hitTestChildren(BoxHitTestResult result, {required Offset position}) {
     final Iterator<RenderBox> iterator = _childrenInHitTestOrder().iterator;
-    bool isHit = false;
+    var isHit = false;
     while (!isHit && iterator.moveNext()) {
       final RenderBox child = iterator.current;
-      final StackParentData childParentData = child.parentData! as StackParentData;
-      final RenderBox localChild = child;
+      final childParentData = child.parentData! as StackParentData;
+      final localChild = child;
       bool childHitTest(BoxHitTestResult result, Offset position) =>
           localChild.hitTest(result, position: position);
       isHit = result.addWithPaintOffset(
@@ -1116,7 +1170,7 @@ mixin _RenderTheaterMixin on RenderBox {
   @override
   void paint(PaintingContext context, Offset offset) {
     for (final RenderBox child in _childrenInPaintOrder()) {
-      final StackParentData childParentData = child.parentData! as StackParentData;
+      final childParentData = child.parentData! as StackParentData;
       context.paintChild(child, childParentData.offset + offset);
     }
   }
@@ -1156,13 +1210,12 @@ class _RenderTheater extends RenderBox
     with ContainerRenderObjectMixin<RenderBox, StackParentData>, _RenderTheaterMixin {
   _RenderTheater({
     List<RenderBox>? children,
-    required TextDirection textDirection,
+    required this._textDirection,
     int skipCount = 0,
-    Clip clipBehavior = Clip.hardEdge,
+    this._clipBehavior = Clip.hardEdge,
+    required this._alwaysSizeToContent,
   }) : assert(skipCount >= 0),
-       _textDirection = textDirection,
-       _skipCount = skipCount,
-       _clipBehavior = clipBehavior {
+       _skipCount = skipCount {
     addAll(children);
   }
 
@@ -1181,7 +1234,7 @@ class _RenderTheater extends RenderBox
     super.attach(owner);
     RenderBox? child = firstChild;
     while (child != null) {
-      final _TheaterParentData childParentData = child.parentData! as _TheaterParentData;
+      final childParentData = child.parentData! as _TheaterParentData;
       final Iterator<RenderBox>? iterator = childParentData.paintOrderIterator;
       if (iterator != null) {
         while (iterator.moveNext()) {
@@ -1199,7 +1252,7 @@ class _RenderTheater extends RenderBox
     super.detach();
     RenderBox? child = firstChild;
     while (child != null) {
-      final _TheaterParentData childParentData = child.parentData! as _TheaterParentData;
+      final childParentData = child.parentData! as _TheaterParentData;
       childParentData.visitOverlayPortalChildrenOnOverlayEntry(_detachChild);
       child = childParentData.nextSibling;
     }
@@ -1249,21 +1302,32 @@ class _RenderTheater extends RenderBox
     }
   }
 
+  bool get alwaysSizeToContent => _alwaysSizeToContent;
+  set alwaysSizeToContent(bool value) {
+    if (_alwaysSizeToContent != value) {
+      _alwaysSizeToContent = value;
+      markNeedsLayout();
+    }
+  }
+
+  bool _alwaysSizeToContent;
+
   // Adding/removing deferred child does not affect the layout of other children,
   // or that of the Overlay, so there's no need to invalidate the layout of the
   // Overlay.
   //
-  // When _skipMarkNeedsLayout is true, markNeedsLayout does not do anything.
-  bool _skipMarkNeedsLayout = false;
+  // When _outstandingDeferredChildUpdateCalls is positive, markNeedsLayout does
+  // not do anything.
+  int _outstandingDeferredChildUpdateCalls = 0;
   void _addDeferredChild(_RenderDeferredLayoutBox child) {
-    assert(!_skipMarkNeedsLayout);
-    _skipMarkNeedsLayout = true;
+    _outstandingDeferredChildUpdateCalls += 1;
     adoptChild(child);
     // The Overlay still needs repainting when a deferred child is added. Usually
     // `markNeedsLayout` implies `markNeedsPaint`, but here `markNeedsLayout` is
-    // skipped when the `_skipMarkNeedsLayout` flag is set.
+    // skipped when there are outstanding deferred add/remove calls.
     markNeedsPaint();
-    _skipMarkNeedsLayout = false;
+    _outstandingDeferredChildUpdateCalls -= 1;
+    assert(_outstandingDeferredChildUpdateCalls >= 0);
 
     // After adding `child` to the render tree, we want to make sure it will be
     // laid out in the same frame. This is done by calling markNeedsLayout on the
@@ -1273,18 +1337,18 @@ class _RenderTheater extends RenderBox
   }
 
   void _removeDeferredChild(_RenderDeferredLayoutBox child) {
-    assert(!_skipMarkNeedsLayout);
-    _skipMarkNeedsLayout = true;
+    _outstandingDeferredChildUpdateCalls += 1;
     dropChild(child);
     // The Overlay still needs repainting when a deferred child is dropped. See
     // the comment in `_addDeferredChild`.
     markNeedsPaint();
-    _skipMarkNeedsLayout = false;
+    _outstandingDeferredChildUpdateCalls -= 1;
+    assert(_outstandingDeferredChildUpdateCalls >= 0);
   }
 
   @override
   void markNeedsLayout() {
-    if (!_skipMarkNeedsLayout) {
+    if (_outstandingDeferredChildUpdateCalls == 0) {
       super.markNeedsLayout();
     }
   }
@@ -1295,7 +1359,7 @@ class _RenderTheater extends RenderBox
     }
     RenderBox? child = super.firstChild;
     for (int toSkip = skipCount; toSkip > 0; toSkip--) {
-      final StackParentData childParentData = child!.parentData! as StackParentData;
+      final childParentData = child!.parentData! as StackParentData;
       child = childParentData.nextSibling;
       assert(child != null);
     }
@@ -1338,35 +1402,46 @@ class _RenderTheater extends RenderBox
 
   @override
   double? computeDryBaseline(BoxConstraints constraints, TextBaseline baseline) {
-    final Size size = constraints.biggest.isFinite
+    final Size size = !alwaysSizeToContent && constraints.biggest.isFinite
         ? constraints.biggest
         : _findSizeDeterminingChild().getDryLayout(constraints);
-    final BoxConstraints nonPositionedChildConstraints = BoxConstraints.tight(size);
+    final dryChildConstraints = BoxConstraints.tight(size);
     final Alignment alignment = theater._resolvedAlignment;
 
     BaselineOffset baselineOffset = BaselineOffset.noBaseline;
-    for (final RenderBox child in _childrenInPaintOrder()) {
+    _visitOnstageOverlayEntryChildren((RenderBox child) {
       baselineOffset = baselineOffset.minOf(
         BaselineOffset(
           _RenderTheaterMixin.baselineForChild(
             child,
             size,
-            nonPositionedChildConstraints,
+            dryChildConstraints,
             alignment,
             baseline,
           ),
         ),
       );
-    }
+    });
     return baselineOffset.offset;
   }
 
   @override
   Size computeDryLayout(BoxConstraints constraints) {
-    if (constraints.biggest.isFinite) {
+    if (!alwaysSizeToContent && constraints.biggest.isFinite) {
       return constraints.biggest;
     }
     return _findSizeDeterminingChild().getDryLayout(constraints);
+  }
+
+  // Like intrinsic dimensions, baselines only depend on ordinary entry children.
+  // Portal children are laid out after the theater and its ancestors.
+  @override
+  void _visitOnstageOverlayEntryChildren(ValueChanged<RenderBox> visitor) {
+    RenderBox? child = _firstOnstageChild;
+    while (child != null) {
+      visitor(child);
+      child = (child.parentData! as _TheaterParentData).nextSibling;
+    }
   }
 
   @override
@@ -1376,7 +1451,7 @@ class _RenderTheater extends RenderBox
     RenderBox? child = _firstOnstageChild;
     while (child != null) {
       yield child;
-      final _TheaterParentData childParentData = child.parentData! as _TheaterParentData;
+      final childParentData = child.parentData! as _TheaterParentData;
       final Iterator<RenderBox>? innerIterator = childParentData.paintOrderIterator;
       if (innerIterator != null) {
         while (innerIterator.moveNext()) {
@@ -1393,7 +1468,7 @@ class _RenderTheater extends RenderBox
     RenderBox? child = _lastOnstageChild;
     int childLeft = childCount - skipCount;
     while (child != null) {
-      final _TheaterParentData childParentData = child.parentData! as _TheaterParentData;
+      final childParentData = child.parentData! as _TheaterParentData;
       final Iterator<RenderBox>? innerIterator = childParentData.hitTestOrderIterator;
       if (innerIterator != null) {
         while (innerIterator.moveNext()) {
@@ -1410,10 +1485,20 @@ class _RenderTheater extends RenderBox
   bool get sizedByParent => false;
 
   bool _layingOutSizeDeterminingChild = false;
+
+  // The `BoxConstraints` to use for laying out `_DeferredLayoutBox`es and other
+  // non-positioned and non-size-determining children.
+  //
+  // Adding a `_DeferredLayoutBox` child does not trigger a `_RenderTheater`
+  // relayout, so `_RenderTheater` must cache this value for
+  // `_RenderLayoutSurrogateProxyBox.performLayout` to set the correct
+  // `BoxConstraints` on the newly added `_DeferredLayoutBox`.
+  late BoxConstraints _nonPositionedChildConstraints;
+
   @override
   void performLayout() {
     RenderBox? sizeDeterminingChild;
-    if (constraints.biggest.isFinite) {
+    if (!alwaysSizeToContent && constraints.biggest.isFinite) {
       size = constraints.biggest;
     } else {
       sizeDeterminingChild = _findSizeDeterminingChild();
@@ -1424,10 +1509,10 @@ class _RenderTheater extends RenderBox
     }
 
     // Equivalent to BoxConstraints used by RenderStack for StackFit.expand.
-    final BoxConstraints nonPositionedChildConstraints = BoxConstraints.tight(size);
+    _nonPositionedChildConstraints = BoxConstraints.tight(size);
     for (final RenderBox child in _childrenInPaintOrder()) {
       if (child != sizeDeterminingChild) {
-        layoutChild(child, nonPositionedChildConstraints);
+        layoutChild(child, _nonPositionedChildConstraints);
       }
     }
   }
@@ -1435,12 +1520,26 @@ class _RenderTheater extends RenderBox
   RenderBox _findSizeDeterminingChild() {
     RenderBox? child = _lastOnstageChild;
     while (child != null) {
-      final _TheaterParentData childParentData = child.parentData! as _TheaterParentData;
+      final childParentData = child.parentData! as _TheaterParentData;
       if ((childParentData.overlayEntry?.canSizeOverlay ?? false) &&
           !childParentData.isPositioned) {
         return child;
       }
       child = childParentData.previousSibling;
+    }
+    if (alwaysSizeToContent) {
+      throw FlutterError.fromParts(<DiagnosticsNode>[
+        ErrorSummary(
+          'Overlay was asked to size itself to content but does not have a suitable child.',
+        ),
+        ErrorDescription(
+          'When `alwaysSizeToContent` is true, the Overlay requires at least one '
+          'non-positioned `OverlayEntry` with `canSizeOverlay` set to true to determine its size.',
+        ),
+        ErrorHint(
+          'Try removing alwaysSizeToContent=true or provide a suitable child that can size the Overlay',
+        ),
+      ]);
     }
     throw FlutterError.fromParts(<DiagnosticsNode>[
       ErrorSummary(
@@ -1489,7 +1588,7 @@ class _RenderTheater extends RenderBox
     RenderBox? child = firstChild;
     while (child != null) {
       visitor(child);
-      final _TheaterParentData childParentData = child.parentData! as _TheaterParentData;
+      final childParentData = child.parentData! as _TheaterParentData;
       childParentData.visitOverlayPortalChildrenOnOverlayEntry(visitor);
       child = childParentData.nextSibling;
     }
@@ -1500,7 +1599,9 @@ class _RenderTheater extends RenderBox
     RenderBox? child = _firstOnstageChild;
     while (child != null) {
       visitor(child);
-      final _TheaterParentData childParentData = child.parentData! as _TheaterParentData;
+      final childParentData = child.parentData! as _TheaterParentData;
+
+      childParentData.visitOverlayPortalChildrenOnOverlayEntry(visitor);
       child = childParentData.nextSibling;
     }
   }
@@ -1526,15 +1627,15 @@ class _RenderTheater extends RenderBox
 
   @override
   List<DiagnosticsNode> debugDescribeChildren() {
-    final List<DiagnosticsNode> offstageChildren = <DiagnosticsNode>[];
-    final List<DiagnosticsNode> onstageChildren = <DiagnosticsNode>[];
+    final offstageChildren = <DiagnosticsNode>[];
+    final onstageChildren = <DiagnosticsNode>[];
 
-    int count = 1;
-    bool onstage = false;
+    var count = 1;
+    var onstage = false;
     RenderBox? child = firstChild;
     final RenderBox? firstOnstageChild = _firstOnstageChild;
     while (child != null) {
-      final _TheaterParentData childParentData = child.parentData! as _TheaterParentData;
+      final childParentData = child.parentData! as _TheaterParentData;
       if (child == firstOnstageChild) {
         onstage = true;
         count = 1;
@@ -1548,9 +1649,9 @@ class _RenderTheater extends RenderBox
         );
       }
 
-      int subcount = 1;
+      var subcount = 1;
       childParentData.visitOverlayPortalChildrenOnOverlayEntry((RenderObject renderObject) {
-        final RenderBox child = renderObject as RenderBox;
+        final child = renderObject as RenderBox;
         if (onstage) {
           onstageChildren.add(child.toDiagnosticsNode(name: 'onstage $count - $subcount'));
         } else {
@@ -1617,7 +1718,7 @@ class _RenderTheater extends RenderBox
 class OverlayPortalController {
   /// Creates an [OverlayPortalController], optionally with a String identifier
   /// `debugLabel`.
-  OverlayPortalController({String? debugLabel}) : _debugLabel = debugLabel;
+  OverlayPortalController({this._debugLabel});
 
   _OverlayPortalState? _attachTarget;
 
@@ -1628,7 +1729,8 @@ class OverlayPortalController {
   int? _zOrderIndex;
   final String? _debugLabel;
 
-  static int _wallTime = kIsWeb
+  // TODO(kevmoo): Use double.minSafeInteger - 1 when the minimum Dart SDK is 3.15, https://github.com/flutter/flutter/issues/195202.
+  static int _wallTime = kIsWeb && !kIsWasm
       ? -9007199254740992 // -2^53
       : -1 << 63;
 
@@ -1698,13 +1800,32 @@ class OverlayPortalController {
   @override
   String toString() {
     final String? debugLabel = _debugLabel;
-    final String label = debugLabel == null ? '' : '($debugLabel)';
-    final String isDetached = _attachTarget != null ? '' : ' DETACHED';
+    final label = debugLabel == null ? '' : '($debugLabel)';
+    final isDetached = _attachTarget != null ? '' : ' DETACHED';
     return '${objectRuntimeType(this, 'OverlayPortalController')}$label$isDetached';
   }
 }
 
+/// The location of the [Overlay] that an [OverlayPortal] renders its overlay
+/// child on.
+///
+/// This is typically used in [OverlayPortal].
+enum OverlayChildLocation {
+  /// The [OverlayPortal] renders its overlay child on the closest ancestor
+  /// [Overlay] above the widget tree.
+  nearestOverlay,
+
+  /// The [OverlayPortal] renders its overlay child on the root [Overlay] above
+  /// the widget tree.
+  ///
+  /// In case of multi-view apps, the root [Overlay] refers to the first Overlay
+  /// below the View.
+  rootOverlay,
+}
+
 /// A widget that renders its overlay child on an [Overlay].
+///
+/// {@youtube 560 315 https://www.youtube.com/watch?v=S0Ylpa44OAQ}
 ///
 /// The overlay child is initially hidden until [OverlayPortalController.show]
 /// is called on the associated [controller]. The [OverlayPortal] uses
@@ -1717,6 +1838,9 @@ class OverlayPortalController {
 /// overlay child is showing. The overlay child is rendered by the [Overlay]
 /// ancestor, not by the widget itself. This allows the overlay child to float
 /// above other widgets, independent of its position in the widget tree.
+///
+/// The overlay child does not contribute to the target [Overlay]'s intrinsic
+/// dimensions or baseline.
 ///
 /// When [OverlayPortalController.hide] is called, the widget built using
 /// [overlayChildBuilder] will be removed from the widget tree the next time the
@@ -1785,33 +1909,49 @@ class OverlayPortal extends StatefulWidget {
   /// Creates an [OverlayPortal] that renders the widget [overlayChildBuilder]
   /// builds on the closest [Overlay] when [OverlayPortalController.show] is
   /// called.
+  ///
+  /// The [overlayLocation] sets which [Overlay] this widget attaches the widget
+  /// returned by [overlayChildBuilder] to. Defaults to
+  /// [OverlayChildLocation.nearestOverlay].
   const OverlayPortal({
     super.key,
     required this.controller,
     required this.overlayChildBuilder,
+    this.overlayLocation = OverlayChildLocation.nearestOverlay,
     this.child,
-  }) : _targetRootOverlay = false;
+  });
 
   /// Creates an [OverlayPortal] that renders the widget [overlayChildBuilder]
   /// builds on the root [Overlay] when [OverlayPortalController.show] is
   /// called.
+  @Deprecated(
+    'Use OverlayPortal with root overlay instead. '
+    'This feature was deprecated after v3.33.0-0.0.pre.',
+  )
   const OverlayPortal.targetsRootOverlay({
     super.key,
     required this.controller,
     required this.overlayChildBuilder,
     this.child,
-  }) : _targetRootOverlay = true;
+  }) : overlayLocation = OverlayChildLocation.rootOverlay;
 
   /// Creates an [OverlayPortal] that renders the widget `overlayChildBuilder`
   /// builds on the closest [Overlay] when [OverlayPortalController.show] is
   /// called.
   ///
   /// Developers can use `overlayChildBuilder` to configure the overlay child
-  /// based on the the size and the location of [OverlayPortal.child] within the
+  /// based on the size and the location of [OverlayPortal.child] within the
   /// target [Overlay], as well as the size of the [Overlay] itself. This allows
   /// the overlay child to, for example, always follow [OverlayPortal.child] and
   /// at the same time resize itself base on how close it is to the edges of
   /// the [Overlay].
+  ///
+  /// {@tool dartpad}
+  /// This example uses [OverlayPortal.overlayChildLayoutBuilder] to build a
+  /// tooltip that becomes visible when the user taps on the [child] widget.
+  ///
+  /// ** See code in examples/api/lib/widgets/overlay/overlay_portal.1.dart **
+  /// {@end-tool}
   ///
   /// The `overlayChildBuilder` callback is called during layout. To ensure the
   /// paint transform of [OverlayPortal.child] in relation to the target
@@ -1821,18 +1961,24 @@ class OverlayPortal extends StatefulWidget {
   /// exception is the [CompositedTransformFollower] widget, whose [RenderObject]
   /// only establishes the paint transform when composited. Putting a
   /// [CompositedTransformFollower] between the [OverlayPortal] and the [Overlay]
-  /// may resulting in an incorrect child paint transform being provided to the
+  /// may result in an incorrect child paint transform being provided to the
   /// `overlayChildBuilder` and will cause an assertion in debug mode.
+  ///
+  /// The [overlayLocation] sets which [Overlay] this widget attaches the widget
+  /// returned by `overlayChildBuilder` to. Defaults to
+  /// [OverlayChildLocation.nearestOverlay].
   OverlayPortal.overlayChildLayoutBuilder({
     Key? key,
     required OverlayPortalController controller,
     required OverlayChildLayoutBuilder overlayChildBuilder,
+    OverlayChildLocation overlayLocation = OverlayChildLocation.nearestOverlay,
     required Widget? child,
   }) : this(
          key: key,
          controller: controller,
          overlayChildBuilder: (_) => _OverlayChildLayoutBuilder(builder: overlayChildBuilder),
          child: child,
+         overlayLocation: overlayLocation,
        );
 
   /// The controller to show, hide and bring to top the overlay child.
@@ -1859,7 +2005,9 @@ class OverlayPortal extends StatefulWidget {
   /// A widget below this widget in the tree.
   final Widget? child;
 
-  final bool _targetRootOverlay;
+  /// The [Overlay] that the widget returns from [overlayChildBuilder] is
+  /// attached to.
+  final OverlayChildLocation overlayLocation;
 
   @override
   State<OverlayPortal> createState() => _OverlayPortalState();
@@ -1884,11 +2032,11 @@ class _OverlayPortalState extends State<OverlayPortal> {
         locationCache._theater == marker.theater;
   }
 
-  _OverlayEntryLocation _getLocation(int zOrderIndex, bool targetRootOverlay) {
+  _OverlayEntryLocation _getLocation(int zOrderIndex, OverlayChildLocation overlayLocation) {
     final _OverlayEntryLocation? cachedLocation = _locationCache;
     late final _RenderTheaterMarker marker = _RenderTheaterMarker.of(
       context,
-      targetRootOverlay: targetRootOverlay,
+      targetRootOverlay: overlayLocation == OverlayChildLocation.rootOverlay,
     );
     final bool isCacheValid =
         cachedLocation != null &&
@@ -1901,7 +2049,7 @@ class _OverlayPortalState extends State<OverlayPortal> {
     }
     // Otherwise invalidate the cache and create a new location.
     cachedLocation?._debugMarkLocationInvalid();
-    final _OverlayEntryLocation newLocation = _OverlayEntryLocation(
+    final newLocation = _OverlayEntryLocation(
       zOrderIndex,
       marker.overlayEntryWidgetState,
       marker.theater,
@@ -1942,7 +2090,7 @@ class _OverlayPortalState extends State<OverlayPortal> {
   void didUpdateWidget(OverlayPortal oldWidget) {
     super.didUpdateWidget(oldWidget);
     _childModelMayHaveChanged =
-        _childModelMayHaveChanged || oldWidget._targetRootOverlay != widget._targetRootOverlay;
+        _childModelMayHaveChanged || oldWidget.overlayLocation != widget.overlayLocation;
     if (oldWidget.controller != widget.controller) {
       oldWidget.controller._attachTarget = null;
       _setupController(widget.controller);
@@ -1988,12 +2136,30 @@ class _OverlayPortalState extends State<OverlayPortal> {
   Widget build(BuildContext context) {
     final int? zOrderIndex = _zOrderIndex;
     if (zOrderIndex == null) {
-      return _OverlayPortal(overlayLocation: null, overlayChild: null, child: widget.child);
+      return _OverlayPortal(
+        overlayLocation: null,
+        overlayChild: null,
+        child: Semantics(traversalParentIdentifier: this, child: widget.child),
+      );
     }
+
+    final _OverlayEntryLocation overlayLocation = _getLocation(zOrderIndex, widget.overlayLocation);
+    final MediaQueryData overlayData = MediaQuery.of(overlayLocation._childModel.context);
+    final MediaQueryData data = MediaQuery.of(context).copyWith(
+      padding: overlayData.padding,
+      viewInsets: overlayData.viewInsets,
+      viewPadding: overlayData.viewPadding,
+    );
     return _OverlayPortal(
-      overlayLocation: _getLocation(zOrderIndex, widget._targetRootOverlay),
-      overlayChild: _DeferredLayout(child: Builder(builder: widget.overlayChildBuilder)),
-      child: widget.child,
+      overlayLocation: overlayLocation,
+      overlayChild: _DeferredLayout(
+        childIdentifier: this,
+        child: MediaQuery(
+          data: data,
+          child: Builder(builder: widget.overlayChildBuilder),
+        ),
+      ),
+      child: Semantics(traversalParentIdentifier: this, child: widget.child),
     );
   }
 }
@@ -2011,14 +2177,13 @@ class _OverlayPortalState extends State<OverlayPortal> {
 // The occupant (a `RenderBox`) will be painted above the associated
 // [OverlayEntry], but below the [OverlayEntry] above that [OverlayEntry].
 //
-// Additionally, `_activate` and `_deactivate` are called when the overlay
-// child's `_OverlayPortalElement` activates/deactivates (for instance, during
-// global key reparenting).
-// `_OverlayPortalElement` removes its overlay child's render object from the
-// target `_RenderTheater` when it deactivates and puts it back on `activated`.
-// These 2 methods can be used to "hide" a child in the child model without
-// removing it, when the child is expensive/difficult to re-insert at the
-// correct location on `activated`.
+// Additionally, `_reattachFromLayoutSurrogate` and `_detachFromLayoutSurrogate`
+// are called when the overlay child's `_OverlayPortalElement` activates/deactivates
+// (for instance, during global key reparenting). `_OverlayPortalElement` removes
+// its overlay child's render object from the target `_RenderTheater` when it
+// deactivates and puts it back on `activated`. These 2 methods can be used to
+// "hide" a child in the child model without removing it, when the child is
+// expensive/difficult to re-insert at the correct location on `activated`.
 //
 // ### Equality
 //
@@ -2091,16 +2256,30 @@ final class _OverlayEntryLocation extends LinkedListEntry<_OverlayEntryLocation>
     }
   }
 
-  void _activate(_RenderDeferredLayoutBox child) {
-    // This call is allowed even when this location is invalidated.
-    // See _OverlayPortalElement.activate.
-    assert(_overlayChildRenderBox == null, '$_overlayChildRenderBox');
+  /// Undoes _detachFromLayoutSurrogate by adding the given `child` back to the
+  /// `_theater`.
+  ///
+  /// This is called when the OverlayPortal is activated.
+  /// This call is allowed even when this location is invalidated.
+  void _reattachFromLayoutSurrogate(_RenderDeferredLayoutBox child) {
+    assert(
+      _overlayChildRenderBox == null,
+      '$this failed to reattach: _detachFromLayoutSurrogate must be called before _reattachFromLayoutSurrogate.',
+    );
     _theater._addDeferredChild(child);
     _overlayChildRenderBox = child;
   }
 
-  void _deactivate(_RenderDeferredLayoutBox child) {
-    // This call is allowed even when this location is invalidated.
+  /// Removes the given `child` from the `_theater` but keeps it in the child list
+  /// (unlike `_removeChild`).
+  ///
+  /// This is typically called when the [OverlayPortal] deactivates. Since every
+  /// [RenderObject] in the render tree must be attached, when an [OverlayPortal]
+  /// deactivates, it must remove the overlay child from the render tree instead
+  /// of just detaching it.
+  ///
+  /// This call is allowed even when this location is invalidated.
+  void _detachFromLayoutSurrogate(_RenderDeferredLayoutBox child) {
     _theater._removeDeferredChild(child);
     _overlayChildRenderBox = null;
   }
@@ -2110,12 +2289,15 @@ final class _OverlayEntryLocation extends LinkedListEntry<_OverlayEntryLocation>
   //
   // Generally, `assert(_debugIsLocationValid())` should be used to prevent
   // invalid accesses to an invalid `_OverlayEntryLocation` object. Exceptions
-  // to this rule are _removeChild, _deactivate, which will be called when the
-  // OverlayPortal is being removed from the widget tree and may use the
-  // location information to perform cleanup tasks.
+  // to this rule are _removeChild, _detachFromLayoutSurrogate, which will be
+  // called when the OverlayPortal is being removed from the widget tree and
+  // may use the location information to perform cleanup tasks.
   //
-  // Another exception is the _activate method which is called by
-  // _OverlayPortalElement.activate. See the comment in _OverlayPortalElement.activate.
+  // Another exception is the _reattachFromLayoutSurrogate method which is
+  // called shortly after the `OverlayPortal` activates because it's possible
+  // that the widget subtree hasn't been rebuilt at that point, so we'll have
+  // to re-attach the overlay child render object using a potentially outdated
+  // location.
   bool _debugIsLocationValid() {
     if (_debugMarkLocationInvalidStackTrace == null) {
       return true;
@@ -2162,18 +2344,7 @@ class _RenderTheaterMarker extends InheritedWidget {
   }
 
   static _RenderTheaterMarker of(BuildContext context, {bool targetRootOverlay = false}) {
-    final _RenderTheaterMarker? marker;
-    if (targetRootOverlay) {
-      final InheritedElement? ancestor = _rootRenderTheaterMarkerOf(
-        context.getElementForInheritedWidgetOfExactType<_RenderTheaterMarker>(),
-      );
-      assert(ancestor == null || ancestor.widget is _RenderTheaterMarker);
-      marker = ancestor != null
-          ? context.dependOnInheritedElement(ancestor) as _RenderTheaterMarker?
-          : null;
-    } else {
-      marker = context.dependOnInheritedWidgetOfExactType<_RenderTheaterMarker>();
-    }
+    final _RenderTheaterMarker? marker = maybeOf(context, targetRootOverlay: targetRootOverlay);
     if (marker != null) {
       return marker;
     }
@@ -2186,10 +2357,36 @@ class _RenderTheaterMarker extends InheritedWidget {
       ErrorHint(
         'To introduce an Overlay widget, you can either directly '
         'include one, or use a widget that contains an Overlay itself, '
-        'such as a Navigator, WidgetApp, MaterialApp, or CupertinoApp.',
+        'such as a Navigator or WidgetsApp.',
       ),
       ...context.describeMissingAncestor(expectedAncestorType: Overlay),
     ]);
+  }
+
+  static _RenderTheaterMarker? maybeOf(
+    BuildContext context, {
+    bool targetRootOverlay = false,
+    bool createDependency = true,
+  }) {
+    if (targetRootOverlay) {
+      final InheritedElement? ancestor = _rootRenderTheaterMarkerOf(
+        LookupBoundary.getElementForInheritedWidgetOfExactType<_RenderTheaterMarker>(context),
+      );
+      assert(ancestor == null || ancestor.widget is _RenderTheaterMarker);
+      if (ancestor == null) {
+        return null;
+      }
+      if (createDependency) {
+        return context.dependOnInheritedElement(ancestor) as _RenderTheaterMarker;
+      }
+      return ancestor.widget as _RenderTheaterMarker;
+    }
+
+    if (createDependency) {
+      return LookupBoundary.dependOnInheritedWidgetOfExactType<_RenderTheaterMarker>(context);
+    }
+
+    return LookupBoundary.getInheritedWidgetOfExactType<_RenderTheaterMarker>(context);
   }
 
   static InheritedElement? _rootRenderTheaterMarkerOf(InheritedElement? theaterMarkerElement) {
@@ -2199,7 +2396,9 @@ class _RenderTheaterMarker extends InheritedWidget {
     }
     InheritedElement? ancestor;
     theaterMarkerElement.visitAncestorElements((Element element) {
-      ancestor = element.getElementForInheritedWidgetOfExactType<_RenderTheaterMarker>();
+      ancestor = LookupBoundary.getElementForInheritedWidgetOfExactType<_RenderTheaterMarker>(
+        element,
+      );
       return false;
     });
     return ancestor == null ? theaterMarkerElement : _rootRenderTheaterMarkerOf(ancestor);
@@ -2227,7 +2426,13 @@ class _OverlayPortal extends RenderObjectWidget {
   RenderObjectElement createElement() => _OverlayPortalElement(this);
 
   @override
-  RenderObject createRenderObject(BuildContext context) => _RenderLayoutSurrogateProxyBox();
+  RenderObject createRenderObject(BuildContext context) =>
+      _RenderLayoutSurrogateProxyBox(overlayLocation);
+
+  @override
+  void updateRenderObject(BuildContext context, _RenderLayoutSurrogateProxyBox renderObject) {
+    renderObject.overlayLocation = overlayLocation;
+  }
 }
 
 class _OverlayPortalElement extends RenderObjectElement {
@@ -2243,7 +2448,7 @@ class _OverlayPortalElement extends RenderObjectElement {
   @override
   void mount(Element? parent, Object? newSlot) {
     super.mount(parent, newSlot);
-    final _OverlayPortal widget = this.widget as _OverlayPortal;
+    final widget = this.widget as _OverlayPortal;
     _child = updateChild(_child, widget.child, null);
     _overlayChild = updateChild(_overlayChild, widget.overlayChild, widget.overlayLocation);
   }
@@ -2278,37 +2483,12 @@ class _OverlayPortalElement extends RenderObjectElement {
   }
 
   @override
-  void activate() {
-    super.activate();
-    final _RenderDeferredLayoutBox? box = _overlayChild?.renderObject as _RenderDeferredLayoutBox?;
-    if (box != null) {
-      assert(!box.attached);
-      assert(renderObject._deferredLayoutChild == box);
-      // updateChild has not been called at this point so the RenderTheater in
-      // the overlay location could be detached. Adding children to a detached
-      // RenderObject is still allowed however this isn't the most efficient.
-      (_overlayChild!.slot! as _OverlayEntryLocation)._activate(box);
-    }
-  }
-
-  @override
-  void deactivate() {
-    // Instead of just detaching the render objects, removing them from the
-    // render subtree entirely. This is a workaround for the
-    // !renderObject.attached assert in the `super.deactivate()` method.
-    final _RenderDeferredLayoutBox? box = _overlayChild?.renderObject as _RenderDeferredLayoutBox?;
-    if (box != null) {
-      (_overlayChild!.slot! as _OverlayEntryLocation)._deactivate(box);
-    }
-    super.deactivate();
-  }
-
-  @override
   void insertRenderObjectChild(RenderBox child, _OverlayEntryLocation? slot) {
     assert(child.parent == null, "$child's parent is not null: ${child.parent}");
     if (slot != null) {
-      renderObject._deferredLayoutChild = child as _RenderDeferredLayoutBox;
-      slot._addChild(child);
+      // _deferredLayoutChild is assigned in _DeferredLayout.createRenderObject.
+      assert(renderObject._deferredLayoutChild == child);
+      slot._addChild(child as _RenderDeferredLayoutBox);
       renderObject.markNeedsSemanticsUpdate();
     } else {
       renderObject.child = child;
@@ -2355,8 +2535,11 @@ class _DeferredLayout extends SingleChildRenderObjectWidget {
   const _DeferredLayout({
     // This widget must not be given a key: we currently do not support
     // reparenting between the overlayChild and child.
-    required Widget child,
-  }) : super(child: child);
+    required Widget super.child,
+    this.childIdentifier,
+  });
+
+  final Object? childIdentifier;
 
   _RenderLayoutSurrogateProxyBox getLayoutParent(BuildContext context) {
     return context.findAncestorRenderObjectOfType<_RenderLayoutSurrogateProxyBox>()!;
@@ -2365,7 +2548,7 @@ class _DeferredLayout extends SingleChildRenderObjectWidget {
   @override
   _RenderDeferredLayoutBox createRenderObject(BuildContext context) {
     final _RenderLayoutSurrogateProxyBox parent = getLayoutParent(context);
-    final _RenderDeferredLayoutBox renderObject = _RenderDeferredLayoutBox(parent);
+    final renderObject = _RenderDeferredLayoutBox(parent, childIdentifier);
     parent._deferredLayoutChild = renderObject;
     return renderObject;
   }
@@ -2374,6 +2557,7 @@ class _DeferredLayout extends SingleChildRenderObjectWidget {
   void updateRenderObject(BuildContext context, _RenderDeferredLayoutBox renderObject) {
     assert(renderObject._layoutSurrogate == getLayoutParent(context));
     assert(getLayoutParent(context)._deferredLayoutChild == renderObject);
+    renderObject.childIdentifier = childIdentifier;
   }
 }
 
@@ -2399,10 +2583,20 @@ class _DeferredLayout extends SingleChildRenderObjectWidget {
 //  like an `Overlay` that has only one entry.
 final class _RenderDeferredLayoutBox extends RenderProxyBox
     with _RenderTheaterMixin, LinkedListEntry<_RenderDeferredLayoutBox> {
-  _RenderDeferredLayoutBox(this._layoutSurrogate);
+  _RenderDeferredLayoutBox(this._layoutSurrogate, Object? childIdentifier)
+    : _childIdentifier = childIdentifier;
 
   StackParentData get stackParentData => parentData! as StackParentData;
   final _RenderLayoutSurrogateProxyBox _layoutSurrogate;
+
+  Object? get childIdentifier => _childIdentifier;
+  Object? _childIdentifier;
+  set childIdentifier(Object? value) {
+    if (_childIdentifier == childIdentifier) {
+      return;
+    }
+    _childIdentifier = value;
+  }
 
   @override
   Iterable<RenderBox> _childrenInPaintOrder() {
@@ -2423,7 +2617,13 @@ final class _RenderDeferredLayoutBox extends RenderProxyBox
 
   @override
   void redepthChildren() {
-    _layoutSurrogate.redepthChild(this);
+    // The layout surrogate can be adopted after this box enters the theater.
+    // Until then, the surrogate has no owner and cannot redepth this child.
+    // Once the surrogate is adopted, its own [redepthChildren] will restore the
+    // depth invariant.
+    if (_layoutSurrogate.attached) {
+      _layoutSurrogate.redepthChild(this);
+    }
     super.redepthChildren();
   }
 
@@ -2441,9 +2641,6 @@ final class _RenderDeferredLayoutBox extends RenderProxyBox
     _needsLayout = true;
     super.markNeedsLayout();
   }
-
-  @override
-  RenderObject? get semanticsParent => _layoutSurrogate;
 
   @override
   double? computeDryBaseline(BoxConstraints constraints, TextBaseline baseline) {
@@ -2541,8 +2738,16 @@ final class _RenderDeferredLayoutBox extends RenderProxyBox
   }
 
   @override
+  void describeSemanticsConfiguration(SemanticsConfiguration config) {
+    super.describeSemanticsConfiguration(config);
+    if (childIdentifier != null) {
+      config.traversalChildIdentifier = childIdentifier;
+    }
+  }
+
+  @override
   void applyPaintTransform(RenderBox child, Matrix4 transform) {
-    final BoxParentData childParentData = child.parentData! as BoxParentData;
+    final childParentData = child.parentData! as BoxParentData;
     final Offset offset = childParentData.offset;
     transform.translateByDouble(offset.dx, offset.dy, 0, 1);
   }
@@ -2550,8 +2755,49 @@ final class _RenderDeferredLayoutBox extends RenderProxyBox
 
 // A RenderProxyBox that makes sure its `deferredLayoutChild` has a greater
 // depth than itself.
+//
+// This RenderObject also conditionally attaches and detaches the associated
+// [_RenderDeferredLayoutBox] when itself attaches and detaches from its
+// [PipelineOwner]. This guarantees that the deferred box's attached status is
+// always kept in sync with both the surrogate and its parent theater.
 class _RenderLayoutSurrogateProxyBox extends RenderProxyBox {
+  _RenderLayoutSurrogateProxyBox(this.overlayLocation);
+  // This variable is set as soon as the _DeferredLayout widget creates it, and
+  // it is only set to null when the _DeferredLayout widget is being removed
+  // from the tree.
   _RenderDeferredLayoutBox? _deferredLayoutChild;
+  _OverlayEntryLocation? overlayLocation;
+
+  bool _debugIsFirstAttach = true;
+  @override
+  void attach(PipelineOwner owner) {
+    super.attach(owner);
+    // If attach is called after _didDetachDeferredChild is set to true then
+    // it is always safe to put deferred child back because the theater must
+    // be an ancestor of both render objects.
+    if (_didDetachDeferredChild) {
+      _didDetachDeferredChild = false;
+      assert(_deferredLayoutChild != null);
+      assert(!_debugIsFirstAttach);
+      overlayLocation!._reattachFromLayoutSurrogate(_deferredLayoutChild!);
+    }
+    assert(() {
+      _debugIsFirstAttach = false;
+      return true;
+    }());
+  }
+
+  bool _didDetachDeferredChild = false;
+  @override
+  void detach() {
+    // Detaches the deferred child if this node is being detached, but only if the theater isn't
+    // already detached (so the deferred child will be detached by the theater).
+    if (_deferredLayoutChild case final deferredChild? when deferredChild.theater.attached) {
+      overlayLocation!._detachFromLayoutSurrogate(deferredChild);
+      _didDetachDeferredChild = true;
+    }
+    super.detach();
+  }
 
   @override
   void redepthChildren() {
@@ -2581,7 +2827,7 @@ class _RenderLayoutSurrogateProxyBox extends RenderProxyBox {
     // (its _relayoutBoundary is unknown to the framework so it's not treated as
     // one). The code below handles this case and makes sure the deferred child
     // is in the dirty list.
-    final _RenderTheater theater = deferredChild.parent! as _RenderTheater;
+    final theater = deferredChild.parent! as _RenderTheater;
     // If the theater is laying out the size-determining child, its size is not
     // available yet. Since the theater always lays out the size-determining
     // child first and the deferred child can never be size-determining,
@@ -2589,20 +2835,7 @@ class _RenderLayoutSurrogateProxyBox extends RenderProxyBox {
     // constraints of the deferred child and resize / put it in the dirty list if
     // needed.
     if (!theater._layingOutSizeDeterminingChild) {
-      final BoxConstraints theaterConstraints = theater.constraints;
-      final Size boxSize = theaterConstraints.biggest.isFinite
-          ? theaterConstraints.biggest
-          : theater.size;
-      deferredChild._doLayoutFrom(this, constraints: BoxConstraints.tight(boxSize));
-    }
-  }
-
-  @override
-  void visitChildrenForSemantics(RenderObjectVisitor visitor) {
-    super.visitChildrenForSemantics(visitor);
-    final _RenderDeferredLayoutBox? deferredChild = _deferredLayoutChild;
-    if (deferredChild != null) {
-      visitor(deferredChild);
+      deferredChild._doLayoutFrom(this, constraints: theater._nonPositionedChildConstraints);
     }
   }
 }
@@ -2659,7 +2892,7 @@ class _RenderLayoutBuilder extends RenderProxyBox
 
   @override
   void applyPaintTransform(RenderBox child, Matrix4 transform) {
-    final BoxParentData childParentData = child.parentData! as BoxParentData;
+    final childParentData = child.parentData! as BoxParentData;
     final Offset offset = childParentData.offset;
     transform.translateByDouble(offset.dx, offset.dy, 0, 1);
   }
@@ -2669,9 +2902,10 @@ class _RenderLayoutBuilder extends RenderProxyBox
   OverlayChildLayoutInfo get layoutInfo => _layoutInfo!;
   // The size here is the child size of the regular child in its own parent's coordinates.
   OverlayChildLayoutInfo? _layoutInfo;
+
   OverlayChildLayoutInfo _computeNewLayoutInfo() {
     final _RenderTheater theater = this.theater;
-    final _RenderDeferredLayoutBox parent = this.parent! as _RenderDeferredLayoutBox;
+    final parent = this.parent! as _RenderDeferredLayoutBox;
     final _RenderLayoutSurrogateProxyBox layoutSurrogate = parent._layoutSurrogate;
     assert(() {
       for (

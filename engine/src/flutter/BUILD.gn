@@ -5,6 +5,7 @@
 import("//build/toolchain/clang.gni")
 import("//flutter/common/config.gni")
 import("//flutter/examples/examples.gni")
+import("//flutter/shell/config.gni")
 import("//flutter/shell/platform/config.gni")
 import("//flutter/shell/platform/glfw/config.gni")
 import("//flutter/testing/testing.gni")
@@ -101,6 +102,12 @@ group("flutter") {
   # If enabled, compile the SDK / snapshot.
   if (!is_fuchsia && !is_qnx) {
     public_deps += [ "//flutter/lib/snapshot:generate_snapshot_bins" ]
+    if (flutter_runtime_mode == "debug" ||
+        flutter_runtime_mode == "debug_unopt") {
+      public_deps += [ "//flutter/shell/vmservice:vmservice_snapshot_dill" ]
+    } else if (flutter_runtime_mode == "profile") {
+      public_deps += [ "//flutter/shell/vmservice:vmservice_snapshot" ]
+    }
 
     if (build_engine_artifacts) {
       public_deps += [
@@ -145,7 +152,6 @@ group("flutter") {
       "//flutter/build/dart/test:gen_dartcli_call",
       "//flutter/build/dart/test:gen_executable_call",
       "//flutter/shell/testing",
-      "//flutter/tools/const_finder",
       "//flutter/tools/engine_tool:tests",
       "//flutter/tools/font_subset",
     ]
@@ -158,6 +164,7 @@ group("flutter") {
       "//flutter/display_list:display_list_builder_benchmarks",
       "//flutter/display_list:display_list_region_benchmarks",
       "//flutter/display_list:display_list_transform_benchmarks",
+      "//flutter/display_list:primitive_rendering_benchmarks",
       "//flutter/fml:fml_benchmarks",
       "//flutter/impeller/geometry:geometry_benchmarks",
       "//flutter/lib/ui:ui_benchmarks",
@@ -213,6 +220,8 @@ group("unittests") {
       "//flutter/runtime:no_dart_plugin_registrant_unittests",
       "//flutter/runtime:runtime_unittests",
       "//flutter/shell/common:shell_unittests",
+      "//flutter/shell/geometry:geometry_unittests",
+      "//flutter/shell/gpu:gpu_surface_unittests",
       "//flutter/shell/platform/embedder:embedder_a11y_unittests",
       "//flutter/shell/platform/embedder:embedder_proctable_unittests",
       "//flutter/shell/platform/embedder:embedder_unittests",
@@ -222,6 +231,17 @@ group("unittests") {
       "//flutter/third_party/tonic/tests:tonic_unittests",
       "//flutter/txt:txt_unittests",
     ]
+
+    if (!is_fuchsia) {
+      public_deps += [ "//flutter/lib/gpu:gpu_unittests" ]
+    }
+
+    if (!is_fuchsia && !is_qnx) {
+      public_deps += [ "//flutter/shell/vmservice:vmservice_snapshot_dill" ]
+      if (flutter_runtime_mode == "profile") {
+        public_deps += [ "//flutter/shell/vmservice:vmservice_snapshot" ]
+      }
+    }
 
     # The accessibility library only supports Mac and Windows at the moment.
     if (is_mac || is_win) {
@@ -244,7 +264,6 @@ group("unittests") {
     if (is_mac) {
       public_deps += [
         "//flutter/impeller/golden_tests:impeller_golden_tests",
-        "//flutter/shell/gpu:gpu_surface_metal_unittests",
         "//flutter/shell/platform/darwin/common:availability_version_check_unittests",
         "//flutter/shell/platform/darwin/common:framework_common_swift_unittests",
         "//flutter/shell/platform/darwin/common:framework_common_unittests",
@@ -335,6 +354,7 @@ if (is_fuchsia && enable_unittests) {
 # we can specify the toolchain to use, too.
 if (host_os == "win") {
   _gen_snapshot_target = "$dart_src/runtime/bin:gen_snapshot($host_toolchain)"
+
   copy("gen_snapshot") {
     deps = [ _gen_snapshot_target ]
 

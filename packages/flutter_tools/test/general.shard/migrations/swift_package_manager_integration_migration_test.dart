@@ -5,18 +5,24 @@
 import 'package:file/file.dart';
 import 'package:file/memory.dart';
 import 'package:flutter_tools/src/base/common.dart';
+import 'package:flutter_tools/src/base/config.dart';
 import 'package:flutter_tools/src/base/logger.dart';
+import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/build_info.dart';
 import 'package:flutter_tools/src/darwin/darwin.dart';
 import 'package:flutter_tools/src/ios/plist_parser.dart';
 import 'package:flutter_tools/src/ios/xcodeproj.dart';
 import 'package:flutter_tools/src/migrations/swift_package_manager_integration_migration.dart';
-
+import 'package:flutter_tools/src/plugins.dart';
 import 'package:flutter_tools/src/project.dart';
+import 'package:flutter_tools/src/reporting/crash_reporting.dart';
 import 'package:test/fake.dart';
+import 'package:unified_analytics/unified_analytics.dart';
 
 import '../../src/common.dart';
+import '../../src/fakes.dart';
 
+const pluginName = 'my_plugin';
 const supportedPlatforms = <FlutterDarwinPlatform>[
   FlutterDarwinPlatform.ios,
   FlutterDarwinPlatform.macos,
@@ -24,9 +30,13 @@ const supportedPlatforms = <FlutterDarwinPlatform>[
 
 void main() {
   group('Flutter Package Migration', () {
-    testWithoutContext('skips if swift package manager is off', () async {
+    test('skips if swift package manager is off', () async {
       final memoryFileSystem = MemoryFileSystem();
       final testLogger = BufferLogger.test();
+      final FakeAnalytics fakeAnalytics = getInitializedFakeAnalyticsInstance(
+        fs: memoryFileSystem,
+        fakeFlutterVersion: FakeFlutterVersion(),
+      );
       final project = FakeXcodeProject(
         platform: FlutterDarwinPlatform.ios.name,
         fileSystem: memoryFileSystem,
@@ -39,10 +49,17 @@ void main() {
         project,
         FlutterDarwinPlatform.ios,
         BuildInfo.debug,
-        xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
-        logger: testLogger,
-        fileSystem: memoryFileSystem,
+        analytics: fakeAnalytics,
         plistParser: FakePlistParser(),
+        toolContext: FakeToolContext(
+          config: FakeConfig(),
+          flutterVersion: FakeFlutterVersion(),
+          fs: memoryFileSystem,
+          logger: testLogger,
+          os: FakeOperatingSystemUtils(),
+          platform: FakePlatform(),
+        ),
+        xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
       );
       await projectMigration.migrate();
       expect(
@@ -50,11 +67,16 @@ void main() {
         contains('Skipping the migration that adds Swift Package Manager integration...'),
       );
       expect(testLogger.statusText, isEmpty);
+      expect(fakeAnalytics.sentEvents, isEmpty);
     });
 
-    testWithoutContext("skips if there's no generated swift package", () async {
+    test("skips if there's no generated swift package", () async {
       final memoryFileSystem = MemoryFileSystem();
       final testLogger = BufferLogger.test();
+      final FakeAnalytics fakeAnalytics = getInitializedFakeAnalyticsInstance(
+        fs: memoryFileSystem,
+        fakeFlutterVersion: FakeFlutterVersion(),
+      );
 
       final projectMigration = SwiftPackageManagerIntegrationMigration(
         FakeXcodeProject(
@@ -64,10 +86,17 @@ void main() {
         ),
         FlutterDarwinPlatform.ios,
         BuildInfo.debug,
-        xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
-        logger: testLogger,
-        fileSystem: memoryFileSystem,
+        analytics: fakeAnalytics,
         plistParser: FakePlistParser(),
+        toolContext: FakeToolContext(
+          config: FakeConfig(),
+          flutterVersion: FakeFlutterVersion(),
+          fs: memoryFileSystem,
+          logger: testLogger,
+          os: FakeOperatingSystemUtils(),
+          platform: FakePlatform(),
+        ),
+        xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
       );
       await projectMigration.migrate();
       expect(
@@ -76,11 +105,16 @@ void main() {
       );
       expect(testLogger.traceText, contains('The tool did not generate a Swift package.'));
       expect(testLogger.statusText, isEmpty);
+      expect(fakeAnalytics.sentEvents, isEmpty);
     });
 
-    testWithoutContext('fails if Xcode project not found', () async {
+    test('fails if Xcode project not found', () async {
       final memoryFileSystem = MemoryFileSystem();
       final testLogger = BufferLogger.test();
+      final FakeAnalytics fakeAnalytics = getInitializedFakeAnalyticsInstance(
+        fs: memoryFileSystem,
+        fakeFlutterVersion: FakeFlutterVersion(),
+      );
       final project = FakeXcodeProject(
         platform: FlutterDarwinPlatform.ios.name,
         fileSystem: memoryFileSystem,
@@ -93,95 +127,116 @@ void main() {
         project,
         FlutterDarwinPlatform.ios,
         BuildInfo.debug,
-        xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
-        logger: testLogger,
-        fileSystem: memoryFileSystem,
+        analytics: fakeAnalytics,
         plistParser: FakePlistParser(),
+        toolContext: FakeToolContext(
+          config: FakeConfig(),
+          flutterVersion: FakeFlutterVersion(),
+          fs: memoryFileSystem,
+          logger: testLogger,
+          os: FakeOperatingSystemUtils(),
+          platform: FakePlatform(),
+        ),
+        xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
       );
       await expectLater(
         () => projectMigration.migrate(),
         throwsToolExit(message: 'Xcode project not found.'),
+      );
+      expect(
+        fakeAnalytics.sentEvents,
+        contains(
+          Event.appleUsageEvent(
+            workflow: 'swiftpm-migration-failure',
+            parameter: 'full',
+            result: 'Xcode project not found.',
+          ),
+        ),
       );
       expect(testLogger.traceText, isEmpty);
       expect(testLogger.statusText, isEmpty);
     });
 
     group('get scheme file', () {
-      testWithoutContext('fails if Xcode project info not found', () async {
+      test('fails if Xcode project info not found', () async {
         final memoryFileSystem = MemoryFileSystem();
         final testLogger = BufferLogger.test();
+        final FakeAnalytics fakeAnalytics = getInitializedFakeAnalyticsInstance(
+          fs: memoryFileSystem,
+          fakeFlutterVersion: FakeFlutterVersion(),
+        );
         final project = FakeXcodeProject(
           platform: FlutterDarwinPlatform.ios.name,
           fileSystem: memoryFileSystem,
           logger: testLogger,
         );
-        _createProjectFiles(project, FlutterDarwinPlatform.ios);
+        _createProjectFiles(project, FlutterDarwinPlatform.ios, schemeMigrated: false);
         project._projectInfo = null;
 
         final projectMigration = SwiftPackageManagerIntegrationMigration(
           project,
           FlutterDarwinPlatform.ios,
           BuildInfo.debug,
-          xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
-          logger: testLogger,
-          fileSystem: memoryFileSystem,
+          analytics: fakeAnalytics,
           plistParser: FakePlistParser(),
+          toolContext: FakeToolContext(
+            config: FakeConfig(),
+            flutterVersion: FakeFlutterVersion(),
+            fs: memoryFileSystem,
+            logger: testLogger,
+            os: FakeOperatingSystemUtils(),
+            platform: FakePlatform(),
+          ),
+          xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
         );
         await expectLater(
           () => projectMigration.migrate(),
           throwsToolExit(message: 'Unable to get Xcode project info.'),
         );
-        expect(testLogger.traceText, isEmpty);
-        expect(testLogger.statusText, isEmpty);
-      });
-
-      testWithoutContext('fails if Xcode workspace not found', () async {
-        final memoryFileSystem = MemoryFileSystem();
-        final testLogger = BufferLogger.test();
-        final project = FakeXcodeProject(
-          platform: FlutterDarwinPlatform.ios.name,
-          fileSystem: memoryFileSystem,
-          logger: testLogger,
-        );
-        _createProjectFiles(project, FlutterDarwinPlatform.ios);
-        project.xcodeWorkspace = null;
-
-        final projectMigration = SwiftPackageManagerIntegrationMigration(
-          project,
-          FlutterDarwinPlatform.ios,
-          BuildInfo.debug,
-          xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
-          logger: testLogger,
-          fileSystem: memoryFileSystem,
-          plistParser: FakePlistParser(),
-        );
-        await expectLater(
-          () => projectMigration.migrate(),
-          throwsToolExit(message: 'Xcode workspace not found.'),
+        expect(
+          fakeAnalytics.sentEvents,
+          contains(
+            Event.appleUsageEvent(
+              workflow: 'swiftpm-migration-failure',
+              parameter: 'full',
+              result: 'Unable to get Xcode project info.',
+            ),
+          ),
         );
         expect(testLogger.traceText, isEmpty);
         expect(testLogger.statusText, isEmpty);
       });
 
-      testWithoutContext('fails if scheme not found', () async {
+      test('fails if scheme not found', () async {
         final memoryFileSystem = MemoryFileSystem();
         final testLogger = BufferLogger.test();
+        final FakeAnalytics fakeAnalytics = getInitializedFakeAnalyticsInstance(
+          fs: memoryFileSystem,
+          fakeFlutterVersion: FakeFlutterVersion(),
+        );
         final project = FakeXcodeProject(
           platform: FlutterDarwinPlatform.ios.name,
           fileSystem: memoryFileSystem,
           logger: testLogger,
         );
-        _createProjectFiles(project, FlutterDarwinPlatform.ios);
+        _createProjectFiles(project, FlutterDarwinPlatform.ios, schemeMigrated: false);
         project._projectInfo = XcodeProjectInfo(<String>[], <String>[], <String>[], testLogger);
 
         final projectMigration = SwiftPackageManagerIntegrationMigration(
           project,
           FlutterDarwinPlatform.ios,
           BuildInfo.debug,
-          xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
-          logger: testLogger,
-          fileSystem: memoryFileSystem,
+          analytics: fakeAnalytics,
           plistParser: FakePlistParser(),
+          toolContext: FakeToolContext(
+            config: FakeConfig(),
+            flutterVersion: FakeFlutterVersion(),
+            fs: memoryFileSystem,
+            logger: testLogger,
+            os: FakeOperatingSystemUtils(),
+            platform: FakePlatform(),
+          ),
+          xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
         );
         await expectLater(
           () => projectMigration.migrate(),
@@ -189,41 +244,137 @@ void main() {
             message: 'You must specify a --flavor option to select one of the available schemes.',
           ),
         );
+        expect(fakeAnalytics.sentEvents, isEmpty);
         expect(testLogger.traceText, isEmpty);
         expect(testLogger.statusText, isEmpty);
       });
 
-      testWithoutContext('fails if scheme file not found', () async {
+      test('fails if scheme file not found', () async {
         final memoryFileSystem = MemoryFileSystem();
         final testLogger = BufferLogger.test();
+        final FakeAnalytics fakeAnalytics = getInitializedFakeAnalyticsInstance(
+          fs: memoryFileSystem,
+          fakeFlutterVersion: FakeFlutterVersion(),
+        );
         final project = FakeXcodeProject(
           platform: FlutterDarwinPlatform.ios.name,
           fileSystem: memoryFileSystem,
           logger: testLogger,
         );
-        _createProjectFiles(project, FlutterDarwinPlatform.ios, createSchemeFile: false);
+        _createProjectFiles(
+          project,
+          FlutterDarwinPlatform.ios,
+          createSchemeFile: false,
+          schemeMigrated: false,
+        );
 
         final projectMigration = SwiftPackageManagerIntegrationMigration(
           project,
           FlutterDarwinPlatform.ios,
           BuildInfo.debug,
-          xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
-          logger: testLogger,
-          fileSystem: memoryFileSystem,
+          analytics: fakeAnalytics,
           plistParser: FakePlistParser(),
+          toolContext: FakeToolContext(
+            config: FakeConfig(),
+            flutterVersion: FakeFlutterVersion(),
+            fs: memoryFileSystem,
+            logger: testLogger,
+            os: FakeOperatingSystemUtils(),
+            platform: FakePlatform(),
+          ),
+          xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
         );
         await expectLater(
           () => projectMigration.migrate(),
           throwsToolExit(message: 'Unable to get scheme file for Runner.'),
+        );
+        expect(
+          fakeAnalytics.sentEvents,
+          contains(
+            Event.appleUsageEvent(
+              workflow: 'swiftpm-migration-failure',
+              parameter: 'full',
+              result: 'Unable to get scheme file for Runner.',
+            ),
+          ),
+        );
+        expect(testLogger.traceText, isEmpty);
+        expect(testLogger.statusText, isEmpty);
+      });
+
+      test('fails if custom scheme file not found', () async {
+        final memoryFileSystem = MemoryFileSystem();
+        final testLogger = BufferLogger.test();
+        final FakeAnalytics fakeAnalytics = getInitializedFakeAnalyticsInstance(
+          fs: memoryFileSystem,
+          fakeFlutterVersion: FakeFlutterVersion(),
+        );
+        final project = FakeXcodeProject(
+          platform: FlutterDarwinPlatform.ios.name,
+          fileSystem: memoryFileSystem,
+          logger: testLogger,
+        );
+        project._projectInfo = XcodeProjectInfo(
+          <String>['custom_flavor'],
+          <String>['Debug', 'Release', 'Profile'],
+          <String>['custom_flavor'],
+          testLogger,
+        );
+        _createProjectFiles(
+          project,
+          FlutterDarwinPlatform.ios,
+          createSchemeFile: false,
+          schemeMigrated: false,
+          scheme: 'custom_flavor',
+        );
+
+        final projectMigration = SwiftPackageManagerIntegrationMigration(
+          project,
+          FlutterDarwinPlatform.ios,
+          const BuildInfo(
+            BuildMode.debug,
+            'custom_flavor',
+            treeShakeIcons: false,
+            packageConfigPath: '',
+          ),
+          analytics: fakeAnalytics,
+          plistParser: FakePlistParser(),
+          toolContext: FakeToolContext(
+            config: FakeConfig(),
+            flutterVersion: FakeFlutterVersion(),
+            fs: memoryFileSystem,
+            logger: testLogger,
+            os: FakeOperatingSystemUtils(),
+            platform: FakePlatform(),
+          ),
+          xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
+        );
+        await expectLater(
+          () => projectMigration.migrate(),
+          throwsToolExit(message: 'Unable to get scheme file for custom_flavor.'),
+        );
+        expect(
+          fakeAnalytics.sentEvents,
+          contains(
+            Event.appleUsageEvent(
+              workflow: 'swiftpm-migration-failure',
+              parameter: 'full',
+              result: 'Unable to get scheme file for custom.',
+            ),
+          ),
         );
         expect(testLogger.traceText, isEmpty);
         expect(testLogger.statusText, isEmpty);
       });
     });
 
-    testWithoutContext('does not migrate if already migrated', () async {
+    test('does not migrate if already migrated', () async {
       final memoryFileSystem = MemoryFileSystem();
       final testLogger = BufferLogger.test();
+      final FakeAnalytics fakeAnalytics = getInitializedFakeAnalyticsInstance(
+        fs: memoryFileSystem,
+        fakeFlutterVersion: FakeFlutterVersion(),
+      );
       final project = FakeXcodeProject(
         platform: FlutterDarwinPlatform.ios.name,
         fileSystem: memoryFileSystem,
@@ -241,20 +392,28 @@ void main() {
         project,
         FlutterDarwinPlatform.ios,
         BuildInfo.debug,
-        xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
-        logger: testLogger,
-        fileSystem: memoryFileSystem,
+        analytics: fakeAnalytics,
         plistParser: FakePlistParser(),
+        toolContext: FakeToolContext(
+          config: FakeConfig(),
+          flutterVersion: FakeFlutterVersion(),
+          fs: memoryFileSystem,
+          logger: testLogger,
+          os: FakeOperatingSystemUtils(),
+          platform: FakePlatform(),
+        ),
+        xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
       );
       await projectMigration.migrate();
       expect(testLogger.traceText, isEmpty);
       expect(testLogger.statusText, isEmpty);
       expect(testLogger.warningText, isEmpty);
       expect(testLogger.errorText, isEmpty);
+      expect(fakeAnalytics.sentEvents, isEmpty);
     });
 
     group('migrate scheme', () {
-      testWithoutContext('skipped if already updated', () async {
+      test('skipped if already updated', () async {
         final memoryFileSystem = MemoryFileSystem();
         final testLogger = BufferLogger.test();
         final project = FakeXcodeProject(
@@ -278,10 +437,17 @@ void main() {
           project,
           FlutterDarwinPlatform.ios,
           BuildInfo.debug,
-          xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
-          logger: testLogger,
-          fileSystem: memoryFileSystem,
+          analytics: const NoOpAnalytics(),
           plistParser: FakePlistParser(json: _plutilOutput(settingsAsJsonBeforeMigration)),
+          toolContext: FakeToolContext(
+            config: FakeConfig(),
+            flutterVersion: FakeFlutterVersion(),
+            fs: memoryFileSystem,
+            logger: testLogger,
+            os: FakeOperatingSystemUtils(),
+            platform: FakePlatform(),
+          ),
+          xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
         );
         await expectLater(() => projectMigration.migrate(), throwsToolExit());
         expect(testLogger.traceText, contains('Runner.xcscheme already migrated. Skipping...'));
@@ -289,49 +455,57 @@ void main() {
 
       for (final FlutterDarwinPlatform platform in supportedPlatforms) {
         group('for ${platform.name}', () {
-          testWithoutContext(
-            'fails if scheme is missing BlueprintIdentifier for Runner native target',
-            () async {
-              final memoryFileSystem = MemoryFileSystem();
-              final testLogger = BufferLogger.test();
-              final project = FakeXcodeProject(
-                platform: platform.name,
-                fileSystem: memoryFileSystem,
-                logger: testLogger,
-              );
-              _createProjectFiles(project, platform);
-              project.xcodeProjectSchemeFile().writeAsStringSync('');
+          test('fails if scheme is missing BlueprintIdentifier for Runner native target', () async {
+            final memoryFileSystem = MemoryFileSystem();
+            final testLogger = BufferLogger.test();
+            final project = FakeXcodeProject(
+              platform: platform.name,
+              fileSystem: memoryFileSystem,
+              logger: testLogger,
+            );
+            _createProjectFiles(project, platform, schemeMigrated: false);
+            project.xcodeProjectSchemeFile().writeAsStringSync(
+              '<?xml version="1.0" encoding="UTF-8"?><Scheme></Scheme>',
+            );
 
-              final projectMigration = SwiftPackageManagerIntegrationMigration(
-                project,
-                platform,
-                BuildInfo.debug,
-                xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
+            final projectMigration = SwiftPackageManagerIntegrationMigration(
+              project,
+              platform,
+              BuildInfo.debug,
+              analytics: const NoOpAnalytics(),
+              plistParser: FakePlistParser(),
+              toolContext: FakeToolContext(
+                config: FakeConfig(),
+                flutterVersion: FakeFlutterVersion(),
+                fs: memoryFileSystem,
                 logger: testLogger,
-                fileSystem: memoryFileSystem,
-                plistParser: FakePlistParser(),
-              );
-              await expectLater(
-                () => projectMigration.migrate(),
-                throwsToolExit(
-                  message: 'Failed to parse Runner.xcscheme: Could not find BuildableReference',
-                ),
-              );
-            },
-          );
+                os: FakeOperatingSystemUtils(),
+                platform: FakePlatform(),
+              ),
+              xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
+            );
+            await expectLater(
+              () => projectMigration.migrate(),
+              throwsToolExit(
+                message: 'Failed to parse Runner.xcscheme: Could not find BuildableReference',
+              ),
+            );
+          });
 
-          testWithoutContext(
-            'fails if BuildableName does not follow BlueprintIdentifier in scheme',
-            () async {
-              final memoryFileSystem = MemoryFileSystem();
-              final testLogger = BufferLogger.test();
-              final project = FakeXcodeProject(
-                platform: platform.name,
-                fileSystem: memoryFileSystem,
-                logger: testLogger,
-              );
-              _createProjectFiles(project, platform);
-              project.xcodeProjectSchemeFile().writeAsStringSync('''
+          test('fails if BuildableName does not follow BlueprintIdentifier in scheme', () async {
+            final memoryFileSystem = MemoryFileSystem();
+            final testLogger = BufferLogger.test();
+            final FakeAnalytics fakeAnalytics = getInitializedFakeAnalyticsInstance(
+              fs: memoryFileSystem,
+              fakeFlutterVersion: FakeFlutterVersion(),
+            );
+            final project = FakeXcodeProject(
+              platform: platform.name,
+              fileSystem: memoryFileSystem,
+              logger: testLogger,
+            );
+            _createProjectFiles(project, platform, schemeMigrated: false);
+            project.xcodeProjectSchemeFile().writeAsStringSync('''
          <BuildableReference
             BuildableIdentifier = "primary"
             BlueprintIdentifier = "${_runnerNativeTargetIdentifier(platform)}"
@@ -340,37 +514,55 @@ void main() {
          </BuildableReference>
 ''');
 
-              final projectMigration = SwiftPackageManagerIntegrationMigration(
-                project,
-                platform,
-                BuildInfo.debug,
-                xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
+            final projectMigration = SwiftPackageManagerIntegrationMigration(
+              project,
+              platform,
+              BuildInfo.debug,
+              analytics: fakeAnalytics,
+              plistParser: FakePlistParser(),
+              toolContext: FakeToolContext(
+                config: FakeConfig(),
+                flutterVersion: FakeFlutterVersion(),
+                fs: memoryFileSystem,
                 logger: testLogger,
-                fileSystem: memoryFileSystem,
-                plistParser: FakePlistParser(),
-              );
+                os: FakeOperatingSystemUtils(),
+                platform: FakePlatform(),
+              ),
+              xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
+            );
 
-              await expectLater(
-                () => projectMigration.migrate(),
-                throwsToolExit(
-                  message: 'Failed to parse Runner.xcscheme: Could not find BuildableName',
+            await expectLater(
+              () => projectMigration.migrate(),
+              throwsToolExit(
+                message: 'Failed to parse Runner.xcscheme: Could not find BuildableName',
+              ),
+            );
+            expect(
+              fakeAnalytics.sentEvents,
+              contains(
+                Event.appleUsageEvent(
+                  workflow: 'swiftpm-migration-failure',
+                  parameter: 'full',
+                  result: 'Failed to parse Runner.xcscheme: Could not find BuildableName.',
                 ),
-              );
-            },
-          );
+              ),
+            );
+          });
 
-          testWithoutContext(
-            'fails if BlueprintName does not follow BuildableName in scheme',
-            () async {
-              final memoryFileSystem = MemoryFileSystem();
-              final testLogger = BufferLogger.test();
-              final project = FakeXcodeProject(
-                platform: platform.name,
-                fileSystem: memoryFileSystem,
-                logger: testLogger,
-              );
-              _createProjectFiles(project, platform);
-              project.xcodeProjectSchemeFile().writeAsStringSync('''
+          test('fails if BlueprintName does not follow BuildableName in scheme', () async {
+            final memoryFileSystem = MemoryFileSystem();
+            final testLogger = BufferLogger.test();
+            final FakeAnalytics fakeAnalytics = getInitializedFakeAnalyticsInstance(
+              fs: memoryFileSystem,
+              fakeFlutterVersion: FakeFlutterVersion(),
+            );
+            final project = FakeXcodeProject(
+              platform: platform.name,
+              fileSystem: memoryFileSystem,
+              logger: testLogger,
+            );
+            _createProjectFiles(project, platform, schemeMigrated: false);
+            project.xcodeProjectSchemeFile().writeAsStringSync('''
          <BuildableReference
             BuildableIdentifier = "primary"
             BlueprintIdentifier = "${_runnerNativeTargetIdentifier(platform)}"
@@ -379,37 +571,55 @@ void main() {
          </BuildableReference>
 ''');
 
-              final projectMigration = SwiftPackageManagerIntegrationMigration(
-                project,
-                platform,
-                BuildInfo.debug,
-                xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
+            final projectMigration = SwiftPackageManagerIntegrationMigration(
+              project,
+              platform,
+              BuildInfo.debug,
+              analytics: fakeAnalytics,
+              plistParser: FakePlistParser(),
+              toolContext: FakeToolContext(
+                config: FakeConfig(),
+                flutterVersion: FakeFlutterVersion(),
+                fs: memoryFileSystem,
                 logger: testLogger,
-                fileSystem: memoryFileSystem,
-                plistParser: FakePlistParser(),
-              );
+                os: FakeOperatingSystemUtils(),
+                platform: FakePlatform(),
+              ),
+              xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
+            );
 
-              await expectLater(
-                () => projectMigration.migrate(),
-                throwsToolExit(
-                  message: 'Failed to parse Runner.xcscheme: Could not find BlueprintName',
+            await expectLater(
+              () => projectMigration.migrate(),
+              throwsToolExit(
+                message: 'Failed to parse Runner.xcscheme: Could not find BlueprintName',
+              ),
+            );
+            expect(
+              fakeAnalytics.sentEvents,
+              contains(
+                Event.appleUsageEvent(
+                  workflow: 'swiftpm-migration-failure',
+                  parameter: 'full',
+                  result: 'Failed to parse Runner.xcscheme: Could not find BlueprintName.',
                 ),
-              );
-            },
-          );
+              ),
+            );
+          });
 
-          testWithoutContext(
-            'fails if ReferencedContainer does not follow BlueprintName in scheme',
-            () async {
-              final memoryFileSystem = MemoryFileSystem();
-              final testLogger = BufferLogger.test();
-              final project = FakeXcodeProject(
-                platform: platform.name,
-                fileSystem: memoryFileSystem,
-                logger: testLogger,
-              );
-              _createProjectFiles(project, platform);
-              project.xcodeProjectSchemeFile().writeAsStringSync('''
+          test('fails if ReferencedContainer does not follow BlueprintName in scheme', () async {
+            final memoryFileSystem = MemoryFileSystem();
+            final testLogger = BufferLogger.test();
+            final FakeAnalytics fakeAnalytics = getInitializedFakeAnalyticsInstance(
+              fs: memoryFileSystem,
+              fakeFlutterVersion: FakeFlutterVersion(),
+            );
+            final project = FakeXcodeProject(
+              platform: platform.name,
+              fileSystem: memoryFileSystem,
+              logger: testLogger,
+            );
+            _createProjectFiles(project, platform, schemeMigrated: false);
+            project.xcodeProjectSchemeFile().writeAsStringSync('''
          <BuildableReference
             BuildableIdentifier = "primary"
             BlueprintIdentifier = "${_runnerNativeTargetIdentifier(platform)}"
@@ -418,44 +628,71 @@ void main() {
          </BuildableReference>
 ''');
 
-              final projectMigration = SwiftPackageManagerIntegrationMigration(
-                project,
-                platform,
-                BuildInfo.debug,
-                xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
+            final projectMigration = SwiftPackageManagerIntegrationMigration(
+              project,
+              platform,
+              BuildInfo.debug,
+              analytics: fakeAnalytics,
+              plistParser: FakePlistParser(),
+              toolContext: FakeToolContext(
+                config: FakeConfig(),
+                flutterVersion: FakeFlutterVersion(),
+                fs: memoryFileSystem,
                 logger: testLogger,
-                fileSystem: memoryFileSystem,
-                plistParser: FakePlistParser(),
-              );
+                os: FakeOperatingSystemUtils(),
+                platform: FakePlatform(),
+              ),
+              xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
+            );
 
-              await expectLater(
-                () => projectMigration.migrate(),
-                throwsToolExit(
-                  message: 'Failed to parse Runner.xcscheme: Could not find ReferencedContainer',
+            await expectLater(
+              () => projectMigration.migrate(),
+              throwsToolExit(
+                message: 'Failed to parse Runner.xcscheme: Could not find ReferencedContainer',
+              ),
+            );
+            expect(
+              fakeAnalytics.sentEvents,
+              contains(
+                Event.appleUsageEvent(
+                  workflow: 'swiftpm-migration-failure',
+                  parameter: 'full',
+                  result: 'Failed to parse Runner.xcscheme: Could not find ReferencedContainer.',
                 ),
-              );
-            },
-          );
+              ),
+            );
+          });
 
-          testWithoutContext('fails if cannot find BuildAction in scheme', () async {
+          test('fails if cannot find BuildAction in scheme', () async {
             final memoryFileSystem = MemoryFileSystem();
             final testLogger = BufferLogger.test();
+            final FakeAnalytics fakeAnalytics = getInitializedFakeAnalyticsInstance(
+              fs: memoryFileSystem,
+              fakeFlutterVersion: FakeFlutterVersion(),
+            );
             final project = FakeXcodeProject(
               platform: platform.name,
               fileSystem: memoryFileSystem,
               logger: testLogger,
             );
-            _createProjectFiles(project, platform);
+            _createProjectFiles(project, platform, schemeMigrated: false);
             project.xcodeProjectSchemeFile().writeAsStringSync(_validBuildableReference(platform));
 
             final projectMigration = SwiftPackageManagerIntegrationMigration(
               project,
               platform,
               BuildInfo.debug,
-              xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
-              logger: testLogger,
-              fileSystem: memoryFileSystem,
+              analytics: fakeAnalytics,
               plistParser: FakePlistParser(),
+              toolContext: FakeToolContext(
+                config: FakeConfig(),
+                flutterVersion: FakeFlutterVersion(),
+                fs: memoryFileSystem,
+                logger: testLogger,
+                os: FakeOperatingSystemUtils(),
+                platform: FakePlatform(),
+              ),
+              xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
             );
 
             await expectLater(
@@ -464,17 +701,31 @@ void main() {
                 message: 'Failed to parse Runner.xcscheme: Could not find BuildAction',
               ),
             );
+            expect(
+              fakeAnalytics.sentEvents,
+              contains(
+                Event.appleUsageEvent(
+                  workflow: 'swiftpm-migration-failure',
+                  parameter: 'full',
+                  result: 'Failed to parse Runner.xcscheme: Could not find BuildAction.',
+                ),
+              ),
+            );
           });
 
-          testWithoutContext('fails if updated scheme is not valid xml', () async {
+          test('fails if scheme is not valid xml', () async {
             final memoryFileSystem = MemoryFileSystem();
             final testLogger = BufferLogger.test();
+            final FakeAnalytics fakeAnalytics = getInitializedFakeAnalyticsInstance(
+              fs: memoryFileSystem,
+              fakeFlutterVersion: FakeFlutterVersion(),
+            );
             final project = FakeXcodeProject(
               platform: platform.name,
               fileSystem: memoryFileSystem,
               logger: testLogger,
             );
-            _createProjectFiles(project, platform);
+            _createProjectFiles(project, platform, schemeMigrated: false);
             project.xcodeProjectSchemeFile().writeAsStringSync(
               '${_validBuildActions(platform)} <an opening without a close>',
             );
@@ -482,19 +733,36 @@ void main() {
               project,
               platform,
               BuildInfo.debug,
-              xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
-              logger: testLogger,
-              fileSystem: memoryFileSystem,
+              analytics: fakeAnalytics,
               plistParser: FakePlistParser(),
+              toolContext: FakeToolContext(
+                config: FakeConfig(),
+                flutterVersion: FakeFlutterVersion(),
+                fs: memoryFileSystem,
+                logger: testLogger,
+                os: FakeOperatingSystemUtils(),
+                platform: FakePlatform(),
+              ),
+              xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
             );
 
             await expectLater(
               () => projectMigration.migrate(),
               throwsToolExit(message: 'Failed to parse Runner.xcscheme: Invalid xml:'),
             );
+            expect(
+              fakeAnalytics.sentEvents,
+              contains(
+                Event.appleUsageEvent(
+                  workflow: 'swiftpm-migration-failure',
+                  parameter: 'full',
+                  result: 'Failed to parse Runner.xcscheme: Invalid xml',
+                ),
+              ),
+            );
           });
 
-          testWithoutContext('successfully updates scheme with no BuildActionEntries', () async {
+          test('successfully updates scheme with no BuildActionEntries', () async {
             final memoryFileSystem = MemoryFileSystem();
             final testLogger = BufferLogger.test();
             final project = FakeXcodeProject(
@@ -502,7 +770,7 @@ void main() {
               fileSystem: memoryFileSystem,
               logger: testLogger,
             );
-            _createProjectFiles(project, platform);
+            _createProjectFiles(project, platform, schemeMigrated: false);
             project.xcodeProjectSchemeFile().writeAsStringSync(
               _validBuildActions(platform, hasBuildEntries: false),
             );
@@ -511,14 +779,24 @@ void main() {
               _plutilOutput(_allSectionsMigratedAsJson(platform)),
               _plutilOutput(_allSectionsMigratedAsJson(platform)),
             ]);
+            project.xcodeProjectInfoFile.writeAsStringSync(
+              _projectSettings(_allSectionsMigrated(platform)),
+            );
             final projectMigration = SwiftPackageManagerIntegrationMigration(
               project,
               platform,
               BuildInfo.debug,
-              xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
-              logger: testLogger,
-              fileSystem: memoryFileSystem,
+              analytics: const NoOpAnalytics(),
               plistParser: plistParser,
+              toolContext: FakeToolContext(
+                config: FakeConfig(),
+                flutterVersion: FakeFlutterVersion(),
+                fs: memoryFileSystem,
+                logger: testLogger,
+                os: FakeOperatingSystemUtils(),
+                platform: FakePlatform(),
+              ),
+              xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
             );
 
             await projectMigration.migrate();
@@ -528,7 +806,7 @@ void main() {
             );
           });
 
-          testWithoutContext('successfully updates scheme with preexisting PreActions', () async {
+          test('successfully updates scheme with no Runner.xcworkspace', () async {
             final memoryFileSystem = MemoryFileSystem();
             final testLogger = BufferLogger.test();
             final project = FakeXcodeProject(
@@ -536,22 +814,32 @@ void main() {
               fileSystem: memoryFileSystem,
               logger: testLogger,
             );
-            _createProjectFiles(project, platform);
-            project.xcodeProjectSchemeFile().writeAsStringSync(
-              _validBuildActions(platform, hasPreActions: true),
-            );
+            _createProjectFiles(project, platform, schemeMigrated: false);
+            project.xcodeWorkspace = null;
+            project.xcodeProjectSchemeFile().writeAsStringSync(_validBuildActions(platform));
+
             final plistParser = FakePlistParser.multiple(<String>[
               _plutilOutput(_allSectionsMigratedAsJson(platform)),
               _plutilOutput(_allSectionsMigratedAsJson(platform)),
             ]);
+            project.xcodeProjectInfoFile.writeAsStringSync(
+              _projectSettings(_allSectionsMigrated(platform)),
+            );
             final projectMigration = SwiftPackageManagerIntegrationMigration(
               project,
               platform,
               BuildInfo.debug,
-              xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
-              logger: testLogger,
-              fileSystem: memoryFileSystem,
+              analytics: const NoOpAnalytics(),
               plistParser: plistParser,
+              toolContext: FakeToolContext(
+                config: FakeConfig(),
+                flutterVersion: FakeFlutterVersion(),
+                fs: memoryFileSystem,
+                logger: testLogger,
+                os: FakeOperatingSystemUtils(),
+                platform: FakePlatform(),
+              ),
+              xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
             );
 
             await projectMigration.migrate();
@@ -561,46 +849,233 @@ void main() {
             );
           });
 
-          testWithoutContext(
-            'successfully updates scheme with no preexisting PreActions',
-            () async {
-              final memoryFileSystem = MemoryFileSystem();
-              final testLogger = BufferLogger.test();
-              final project = FakeXcodeProject(
-                platform: platform.name,
-                fileSystem: memoryFileSystem,
+          test('successfully updates scheme with preexisting PreActions', () async {
+            final memoryFileSystem = MemoryFileSystem();
+            final testLogger = BufferLogger.test();
+            final project = FakeXcodeProject(
+              platform: platform.name,
+              fileSystem: memoryFileSystem,
+              logger: testLogger,
+            );
+            _createProjectFiles(project, platform, schemeMigrated: false);
+            project.xcodeProjectSchemeFile().writeAsStringSync(
+              _validBuildActions(platform, hasPreActions: true),
+            );
+            final plistParser = FakePlistParser.multiple(<String>[
+              _plutilOutput(_allSectionsMigratedAsJson(platform)),
+              _plutilOutput(_allSectionsMigratedAsJson(platform)),
+            ]);
+            project.xcodeProjectInfoFile.writeAsStringSync(
+              _projectSettings(_allSectionsMigrated(platform)),
+            );
+            final projectMigration = SwiftPackageManagerIntegrationMigration(
+              project,
+              platform,
+              BuildInfo.debug,
+              analytics: const NoOpAnalytics(),
+              plistParser: plistParser,
+              toolContext: FakeToolContext(
+                config: FakeConfig(),
+                flutterVersion: FakeFlutterVersion(),
+                fs: memoryFileSystem,
                 logger: testLogger,
-              );
-              _createProjectFiles(project, platform);
-              project.xcodeProjectSchemeFile().writeAsStringSync(_validBuildActions(platform));
+                os: FakeOperatingSystemUtils(),
+                platform: FakePlatform(),
+              ),
+              xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
+            );
 
-              final plistParser = FakePlistParser.multiple(<String>[
-                _plutilOutput(_allSectionsMigratedAsJson(platform)),
-                _plutilOutput(_allSectionsMigratedAsJson(platform)),
-              ]);
-              final projectMigration = SwiftPackageManagerIntegrationMigration(
-                project,
-                platform,
-                BuildInfo.debug,
-                xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
+            await projectMigration.migrate();
+            expect(
+              project.xcodeProjectSchemeFile().readAsStringSync(),
+              _validBuildActions(platform, hasFrameworkScript: true),
+            );
+          });
+
+          test('successfully updates scheme with no preexisting PreActions', () async {
+            final memoryFileSystem = MemoryFileSystem();
+            final testLogger = BufferLogger.test();
+            final FakeAnalytics fakeAnalytics = getInitializedFakeAnalyticsInstance(
+              fs: memoryFileSystem,
+              fakeFlutterVersion: FakeFlutterVersion(),
+            );
+            final project = FakeXcodeProject(
+              platform: platform.name,
+              fileSystem: memoryFileSystem,
+              logger: testLogger,
+            );
+            _createProjectFiles(project, platform, schemeMigrated: false);
+            project.xcodeProjectSchemeFile().writeAsStringSync(_validBuildActions(platform));
+
+            final plistParser = FakePlistParser.multiple(<String>[
+              _plutilOutput(_allSectionsMigratedAsJson(platform)),
+              _plutilOutput(_allSectionsMigratedAsJson(platform)),
+            ]);
+            project.xcodeProjectInfoFile.writeAsStringSync(
+              _projectSettings(_allSectionsMigrated(platform)),
+            );
+            final projectMigration = SwiftPackageManagerIntegrationMigration(
+              project,
+              platform,
+              BuildInfo.debug,
+              analytics: fakeAnalytics,
+              plistParser: plistParser,
+              toolContext: FakeToolContext(
+                config: FakeConfig(),
+                flutterVersion: FakeFlutterVersion(),
+                fs: memoryFileSystem,
                 logger: testLogger,
-                fileSystem: memoryFileSystem,
-                plistParser: plistParser,
-              );
+                os: FakeOperatingSystemUtils(),
+                platform: FakePlatform(),
+              ),
+              xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
+            );
 
-              await projectMigration.migrate();
-              expect(
-                project.xcodeProjectSchemeFile().readAsStringSync(),
-                _validBuildActions(platform, hasFrameworkScript: true),
-              );
-            },
-          );
+            await projectMigration.migrate();
+            expect(
+              project.xcodeProjectSchemeFile().readAsStringSync(),
+              _validBuildActions(platform, hasFrameworkScript: true),
+            );
+            expect(
+              fakeAnalytics.sentEvents,
+              contains(
+                Event.appleUsageEvent(workflow: 'swiftpm-migration-success', parameter: 'full'),
+              ),
+            );
+          });
+
+          test('successfully updates when spacing differs', () async {
+            final memoryFileSystem = MemoryFileSystem();
+            final testLogger = BufferLogger.test();
+            final project = FakeXcodeProject(
+              platform: platform.name,
+              fileSystem: memoryFileSystem,
+              logger: testLogger,
+            );
+            _createProjectFiles(project, platform, schemeMigrated: false);
+            project.xcodeProjectSchemeFile().writeAsStringSync('''
+<?xml version="1.0" encoding="UTF-8"?>
+<Scheme
+   LastUpgradeVersion="1510"
+   version="1.3">
+   <BuildAction
+      parallelizeBuildables="YES"
+      buildImplicitDependencies="YES">
+      <BuildActionEntries>
+         <BuildActionEntry
+            buildForTesting="YES"
+            buildForRunning="YES"
+            buildForProfiling="YES"
+            buildForArchiving="YES"
+            buildForAnalyzing="YES">
+            <BuildableReference
+               BuildableIdentifier="primary"
+               BlueprintIdentifier="${_runnerNativeTargetIdentifier(platform)}"
+               BuildableName="Runner.app"
+               BlueprintName="Runner"
+               ReferencedContainer="container:Runner.xcodeproj">
+            </BuildableReference>
+         </BuildActionEntry>
+      </BuildActionEntries>
+   </BuildAction>
+   <TestAction>
+   </TestAction>
+   <LaunchAction>
+   </LaunchAction>
+   <ProfileAction>
+   </ProfileAction>
+   <AnalyzeAction>
+   </AnalyzeAction>
+   <ArchiveAction>
+   </ArchiveAction>
+</Scheme>''');
+
+            final plistParser = FakePlistParser.multiple(<String>[
+              _plutilOutput(_allSectionsMigratedAsJson(platform)),
+              _plutilOutput(_allSectionsMigratedAsJson(platform)),
+            ]);
+            project.xcodeProjectInfoFile.writeAsStringSync(
+              _projectSettings(_allSectionsMigrated(platform)),
+            );
+            final projectMigration = SwiftPackageManagerIntegrationMigration(
+              project,
+              platform,
+              BuildInfo.debug,
+              analytics: const NoOpAnalytics(),
+              plistParser: plistParser,
+              toolContext: FakeToolContext(
+                config: FakeConfig(),
+                flutterVersion: FakeFlutterVersion(),
+                fs: memoryFileSystem,
+                logger: testLogger,
+                os: FakeOperatingSystemUtils(),
+                platform: FakePlatform(),
+              ),
+              xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
+            );
+
+            await projectMigration.migrate();
+            expect(project.xcodeProjectSchemeFile().readAsStringSync(), '''
+<?xml version="1.0" encoding="UTF-8"?>
+<Scheme
+   LastUpgradeVersion="1510"
+   version="1.3">
+   <BuildAction
+      parallelizeBuildables="YES"
+      buildImplicitDependencies="YES">
+      <PreActions>
+         <ExecutionAction
+            ActionType = "Xcode.IDEStandardExecutionActionsCore.ExecutionActionType.ShellScriptAction">
+            <ActionContent
+               title = "Run Prepare Flutter Framework Script"
+               ${_scriptText(platform)}
+               <EnvironmentBuildable>
+                  <BuildableReference
+                     BuildableIdentifier = "primary"
+                     BlueprintIdentifier = "${_runnerNativeTargetIdentifier(platform)}"
+                     BuildableName = "Runner.app"
+                     BlueprintName = "Runner"
+                     ReferencedContainer = "container:Runner.xcodeproj">
+                  </BuildableReference>
+               </EnvironmentBuildable>
+            </ActionContent>
+         </ExecutionAction>
+      </PreActions>
+      <BuildActionEntries>
+         <BuildActionEntry
+            buildForTesting="YES"
+            buildForRunning="YES"
+            buildForProfiling="YES"
+            buildForArchiving="YES"
+            buildForAnalyzing="YES">
+            <BuildableReference
+               BuildableIdentifier="primary"
+               BlueprintIdentifier="${_runnerNativeTargetIdentifier(platform)}"
+               BuildableName="Runner.app"
+               BlueprintName="Runner"
+               ReferencedContainer="container:Runner.xcodeproj">
+            </BuildableReference>
+         </BuildActionEntry>
+      </BuildActionEntries>
+   </BuildAction>
+   <TestAction>
+   </TestAction>
+   <LaunchAction>
+   </LaunchAction>
+   <ProfileAction>
+   </ProfileAction>
+   <AnalyzeAction>
+   </AnalyzeAction>
+   <ArchiveAction>
+   </ArchiveAction>
+</Scheme>''');
+          });
         });
       }
     });
 
     group('migrate pbxproj', () {
-      testWithoutContext('skipped if already updated', () async {
+      test('skipped if already updated', () async {
         final memoryFileSystem = MemoryFileSystem();
         final testLogger = BufferLogger.test();
         final project = FakeXcodeProject(
@@ -623,19 +1098,30 @@ void main() {
           project,
           FlutterDarwinPlatform.ios,
           BuildInfo.debug,
-          xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
-          logger: testLogger,
-          fileSystem: memoryFileSystem,
+          analytics: const NoOpAnalytics(),
           plistParser: FakePlistParser(json: _plutilOutput(settingsAsJsonBeforeMigration)),
+          toolContext: FakeToolContext(
+            config: FakeConfig(),
+            flutterVersion: FakeFlutterVersion(),
+            fs: memoryFileSystem,
+            logger: testLogger,
+            os: FakeOperatingSystemUtils(),
+            platform: FakePlatform(),
+          ),
+          xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
         );
         await projectMigration.migrate();
-        expect(testLogger.traceText, contains('project.pbxproj already migrated. Skipping...'));
+        expect(testLogger.traceText, isEmpty);
       });
 
       group('fails if parsing project.pbxproj', () {
-        testWithoutContext('fails plutil command', () async {
+        test('fails plutil command', () async {
           final memoryFileSystem = MemoryFileSystem();
           final testLogger = BufferLogger.test();
+          final FakeAnalytics fakeAnalytics = getInitializedFakeAnalyticsInstance(
+            fs: memoryFileSystem,
+            fakeFlutterVersion: FakeFlutterVersion(),
+          );
           final project = FakeXcodeProject(
             platform: FlutterDarwinPlatform.ios.name,
             fileSystem: memoryFileSystem,
@@ -647,20 +1133,41 @@ void main() {
             project,
             FlutterDarwinPlatform.ios,
             BuildInfo.debug,
-            xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
-            logger: testLogger,
-            fileSystem: memoryFileSystem,
+            analytics: fakeAnalytics,
             plistParser: FakePlistParser(),
+            toolContext: FakeToolContext(
+              config: FakeConfig(),
+              flutterVersion: FakeFlutterVersion(),
+              fs: memoryFileSystem,
+              logger: testLogger,
+              os: FakeOperatingSystemUtils(),
+              platform: FakePlatform(),
+            ),
+            xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
           );
           await expectLater(
             () => projectMigration.migrate(),
             throwsToolExit(message: 'Failed to parse project settings.'),
           );
+          expect(
+            fakeAnalytics.sentEvents,
+            contains(
+              Event.appleUsageEvent(
+                workflow: 'swiftpm-migration-failure',
+                parameter: 'full',
+                result: 'Failed to parse project settings.',
+              ),
+            ),
+          );
         });
 
-        testWithoutContext('returns unexpected JSON', () async {
+        test('returns unexpected JSON', () async {
           final memoryFileSystem = MemoryFileSystem();
           final testLogger = BufferLogger.test();
+          final FakeAnalytics fakeAnalytics = getInitializedFakeAnalyticsInstance(
+            fs: memoryFileSystem,
+            fakeFlutterVersion: FakeFlutterVersion(),
+          );
           final project = FakeXcodeProject(
             platform: FlutterDarwinPlatform.ios.name,
             fileSystem: memoryFileSystem,
@@ -672,20 +1179,41 @@ void main() {
             project,
             FlutterDarwinPlatform.ios,
             BuildInfo.debug,
-            xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
-            logger: testLogger,
-            fileSystem: memoryFileSystem,
+            analytics: fakeAnalytics,
             plistParser: FakePlistParser(json: '[]'),
+            toolContext: FakeToolContext(
+              config: FakeConfig(),
+              flutterVersion: FakeFlutterVersion(),
+              fs: memoryFileSystem,
+              logger: testLogger,
+              os: FakeOperatingSystemUtils(),
+              platform: FakePlatform(),
+            ),
+            xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
           );
           await expectLater(
             () => projectMigration.migrate(),
             throwsToolExit(message: 'project.pbxproj returned unexpected JSON response'),
           );
+          expect(
+            fakeAnalytics.sentEvents,
+            contains(
+              Event.appleUsageEvent(
+                workflow: 'swiftpm-migration-failure',
+                parameter: 'full',
+                result: 'project.pbxproj returned unexpected JSON response',
+              ),
+            ),
+          );
         });
 
-        testWithoutContext('returns non-JSON', () async {
+        test('returns non-JSON', () async {
           final memoryFileSystem = MemoryFileSystem();
           final testLogger = BufferLogger.test();
+          final FakeAnalytics fakeAnalytics = getInitializedFakeAnalyticsInstance(
+            fs: memoryFileSystem,
+            fakeFlutterVersion: FakeFlutterVersion(),
+          );
           final project = FakeXcodeProject(
             platform: FlutterDarwinPlatform.ios.name,
             fileSystem: memoryFileSystem,
@@ -697,22 +1225,43 @@ void main() {
             project,
             FlutterDarwinPlatform.ios,
             BuildInfo.debug,
-            xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
-            logger: testLogger,
-            fileSystem: memoryFileSystem,
+            analytics: fakeAnalytics,
             plistParser: FakePlistParser(json: 'this is not json'),
+            toolContext: FakeToolContext(
+              config: FakeConfig(),
+              flutterVersion: FakeFlutterVersion(),
+              fs: memoryFileSystem,
+              logger: testLogger,
+              os: FakeOperatingSystemUtils(),
+              platform: FakePlatform(),
+            ),
+            xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
           );
           await expectLater(
             () => projectMigration.migrate(),
             throwsToolExit(message: 'project.pbxproj returned non-JSON response'),
           );
+          expect(
+            fakeAnalytics.sentEvents,
+            contains(
+              Event.appleUsageEvent(
+                workflow: 'swiftpm-migration-failure',
+                parameter: 'full',
+                result: 'project.pbxproj returned non-JSON response',
+              ),
+            ),
+          );
         });
       });
 
       group('fails if duplicate id', () {
-        testWithoutContext('for PBXBuildFile', () async {
+        test('for PBXBuildFile', () async {
           final memoryFileSystem = MemoryFileSystem();
           final testLogger = BufferLogger.test();
+          final FakeAnalytics fakeAnalytics = getInitializedFakeAnalyticsInstance(
+            fs: memoryFileSystem,
+            fakeFlutterVersion: FakeFlutterVersion(),
+          );
           final project = FakeXcodeProject(
             platform: FlutterDarwinPlatform.ios.name,
             fileSystem: memoryFileSystem,
@@ -725,20 +1274,41 @@ void main() {
             project,
             FlutterDarwinPlatform.ios,
             BuildInfo.debug,
-            xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
-            logger: testLogger,
-            fileSystem: memoryFileSystem,
+            analytics: fakeAnalytics,
             plistParser: FakePlistParser(),
+            toolContext: FakeToolContext(
+              config: FakeConfig(),
+              flutterVersion: FakeFlutterVersion(),
+              fs: memoryFileSystem,
+              logger: testLogger,
+              os: FakeOperatingSystemUtils(),
+              platform: FakePlatform(),
+            ),
+            xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
           );
-          expect(
+          await expectLater(
             () => projectMigration.migrate(),
             throwsToolExit(message: 'Duplicate id found for PBXBuildFile'),
           );
+          expect(
+            fakeAnalytics.sentEvents,
+            contains(
+              Event.appleUsageEvent(
+                workflow: 'swiftpm-migration-failure',
+                parameter: 'full',
+                result: 'Duplicate id found for PBXBuildFile.',
+              ),
+            ),
+          );
         });
 
-        testWithoutContext('for XCSwiftPackageProductDependency', () async {
+        test('for XCSwiftPackageProductDependency', () async {
           final memoryFileSystem = MemoryFileSystem();
           final testLogger = BufferLogger.test();
+          final FakeAnalytics fakeAnalytics = getInitializedFakeAnalyticsInstance(
+            fs: memoryFileSystem,
+            fakeFlutterVersion: FakeFlutterVersion(),
+          );
           final project = FakeXcodeProject(
             platform: FlutterDarwinPlatform.ios.name,
             fileSystem: memoryFileSystem,
@@ -751,20 +1321,41 @@ void main() {
             project,
             FlutterDarwinPlatform.ios,
             BuildInfo.debug,
-            xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
-            logger: testLogger,
-            fileSystem: memoryFileSystem,
+            analytics: fakeAnalytics,
             plistParser: FakePlistParser(),
+            toolContext: FakeToolContext(
+              config: FakeConfig(),
+              flutterVersion: FakeFlutterVersion(),
+              fs: memoryFileSystem,
+              logger: testLogger,
+              os: FakeOperatingSystemUtils(),
+              platform: FakePlatform(),
+            ),
+            xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
           );
-          expect(
+          await expectLater(
             () => projectMigration.migrate(),
             throwsToolExit(message: 'Duplicate id found for XCSwiftPackageProductDependency'),
           );
+          expect(
+            fakeAnalytics.sentEvents,
+            contains(
+              Event.appleUsageEvent(
+                workflow: 'swiftpm-migration-failure',
+                parameter: 'full',
+                result: 'Duplicate id found for XCSwiftPackageProductDependency.',
+              ),
+            ),
+          );
         });
 
-        testWithoutContext('for XCLocalSwiftPackageReference', () async {
+        test('for XCLocalSwiftPackageReference', () async {
           final memoryFileSystem = MemoryFileSystem();
           final testLogger = BufferLogger.test();
+          final FakeAnalytics fakeAnalytics = getInitializedFakeAnalyticsInstance(
+            fs: memoryFileSystem,
+            fakeFlutterVersion: FakeFlutterVersion(),
+          );
           final project = FakeXcodeProject(
             platform: FlutterDarwinPlatform.ios.name,
             fileSystem: memoryFileSystem,
@@ -777,22 +1368,200 @@ void main() {
             project,
             FlutterDarwinPlatform.ios,
             BuildInfo.debug,
-            xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
-            logger: testLogger,
-            fileSystem: memoryFileSystem,
+            analytics: fakeAnalytics,
             plistParser: FakePlistParser(),
+            toolContext: FakeToolContext(
+              config: FakeConfig(),
+              flutterVersion: FakeFlutterVersion(),
+              fs: memoryFileSystem,
+              logger: testLogger,
+              os: FakeOperatingSystemUtils(),
+              platform: FakePlatform(),
+            ),
+            xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
           );
-          expect(
+          await expectLater(
             () => projectMigration.migrate(),
             throwsToolExit(message: 'Duplicate id found for XCLocalSwiftPackageReference'),
           );
+          expect(
+            fakeAnalytics.sentEvents,
+            contains(
+              Event.appleUsageEvent(
+                workflow: 'swiftpm-migration-failure',
+                parameter: 'full',
+                result: 'Duplicate id found for XCLocalSwiftPackageReference.',
+              ),
+            ),
+          );
+        });
+
+        test('for FlutterGeneratedPluginSwiftPackage PBXFileReference', () async {
+          final memoryFileSystem = MemoryFileSystem();
+          final testLogger = BufferLogger.test();
+          final FakeAnalytics fakeAnalytics = getInitializedFakeAnalyticsInstance(
+            fs: memoryFileSystem,
+            fakeFlutterVersion: FakeFlutterVersion(),
+          );
+          final project = FakeXcodeProject(
+            platform: FlutterDarwinPlatform.ios.name,
+            fileSystem: memoryFileSystem,
+            logger: testLogger,
+          );
+          _createProjectFiles(project, FlutterDarwinPlatform.ios);
+          project.xcodeProjectInfoFile.writeAsStringSync('78E0A7A72DC9AD7400C4905E');
+
+          final projectMigration = SwiftPackageManagerIntegrationMigration(
+            project,
+            FlutterDarwinPlatform.ios,
+            BuildInfo.debug,
+            analytics: fakeAnalytics,
+            plistParser: FakePlistParser(),
+            toolContext: FakeToolContext(
+              config: FakeConfig(),
+              flutterVersion: FakeFlutterVersion(),
+              fs: memoryFileSystem,
+              logger: testLogger,
+              os: FakeOperatingSystemUtils(),
+              platform: FakePlatform(),
+            ),
+            xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
+          );
+          await expectLater(
+            () => projectMigration.migrate(),
+            throwsToolExit(
+              message: 'Duplicate id found for FlutterGeneratedPluginSwiftPackage PBXFileReference',
+            ),
+          );
+          expect(
+            fakeAnalytics.sentEvents,
+            contains(
+              Event.appleUsageEvent(
+                workflow: 'swiftpm-migration-failure',
+                parameter: 'full',
+                result:
+                    'Duplicate id found for FlutterGeneratedPluginSwiftPackage PBXFileReference.',
+              ),
+            ),
+          );
+        });
+
+        group('for plugin', () {
+          late MemoryFileSystem memoryFileSystem;
+          setUp(() {
+            memoryFileSystem = MemoryFileSystem.test();
+          });
+
+          test('PBXFileReference', () async {
+            final testLogger = BufferLogger.test();
+            final FakeAnalytics fakeAnalytics = getInitializedFakeAnalyticsInstance(
+              fs: memoryFileSystem,
+              fakeFlutterVersion: FakeFlutterVersion(),
+            );
+            final project = FakeXcodeProject(
+              platform: FlutterDarwinPlatform.ios.name,
+              fileSystem: memoryFileSystem,
+              logger: testLogger,
+              projectDir: memoryFileSystem.currentDirectory
+                  .childDirectory(pluginName)
+                  .childDirectory('example/ios'),
+              plugins: [
+                FakePlugin(name: pluginName, swiftPackagePath: '/$pluginName/ios/$pluginName'),
+              ],
+            );
+            _createProjectFiles(project, FlutterDarwinPlatform.ios, isExampleApp: true);
+            project.xcodeProjectInfoFile.writeAsStringSync('78DABEA22ED26510000E7860');
+
+            final projectMigration = SwiftPackageManagerIntegrationMigration(
+              project,
+              FlutterDarwinPlatform.ios,
+              BuildInfo.debug,
+              analytics: fakeAnalytics,
+              plistParser: FakePlistParser(),
+              toolContext: FakeToolContext(
+                config: FakeConfig(),
+                flutterVersion: FakeFlutterVersion(),
+                fs: memoryFileSystem,
+                logger: testLogger,
+                os: FakeOperatingSystemUtils(),
+                platform: FakePlatform(),
+              ),
+              xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
+            );
+            await expectLater(
+              () => projectMigration.migrate(),
+              throwsToolExit(message: 'Duplicate id found for $pluginName PBXFileReference'),
+            );
+            expect(
+              fakeAnalytics.sentEvents,
+              contains(
+                Event.appleUsageEvent(
+                  workflow: 'swiftpm-migration-failure',
+                  parameter: 'full',
+                  result: 'Duplicate id found for plugin PBXFileReference.',
+                ),
+              ),
+            );
+          });
+
+          test('FlutterFramework PBXFileReference', () async {
+            final testLogger = BufferLogger.test();
+            final FakeAnalytics fakeAnalytics = getInitializedFakeAnalyticsInstance(
+              fs: memoryFileSystem,
+              fakeFlutterVersion: FakeFlutterVersion(),
+            );
+            final project = FakeXcodeProject(
+              platform: FlutterDarwinPlatform.ios.name,
+              fileSystem: memoryFileSystem,
+              logger: testLogger,
+              projectDir: memoryFileSystem.currentDirectory
+                  .childDirectory(pluginName)
+                  .childDirectory('example/ios'),
+              plugins: [
+                FakePlugin(name: pluginName, swiftPackagePath: '/$pluginName/ios/$pluginName'),
+              ],
+            );
+            _createProjectFiles(project, FlutterDarwinPlatform.ios, isExampleApp: true);
+            project.xcodeProjectInfoFile.writeAsStringSync('784666492D4C4C64000A1A5F');
+
+            final projectMigration = SwiftPackageManagerIntegrationMigration(
+              project,
+              FlutterDarwinPlatform.ios,
+              BuildInfo.debug,
+              analytics: fakeAnalytics,
+              plistParser: FakePlistParser(),
+              toolContext: FakeToolContext(
+                config: FakeConfig(),
+                flutterVersion: FakeFlutterVersion(),
+                fs: memoryFileSystem,
+                logger: testLogger,
+                os: FakeOperatingSystemUtils(),
+                platform: FakePlatform(),
+              ),
+              xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
+            );
+            await expectLater(
+              () => projectMigration.migrate(),
+              throwsToolExit(message: 'Duplicate id found for FlutterFramework PBXFileReference'),
+            );
+            expect(
+              fakeAnalytics.sentEvents,
+              contains(
+                Event.appleUsageEvent(
+                  workflow: 'swiftpm-migration-failure',
+                  parameter: 'full',
+                  result: 'Duplicate id found for FlutterFramework PBXFileReference.',
+                ),
+              ),
+            );
+          });
         });
       });
 
       for (final FlutterDarwinPlatform platform in supportedPlatforms) {
         group('for ${platform.name}', () {
           group('migrate PBXBuildFile', () {
-            testWithoutContext('fails if missing Begin PBXBuildFile section', () async {
+            test('fails if missing Begin PBXBuildFile section', () async {
               final memoryFileSystem = MemoryFileSystem();
               final testLogger = BufferLogger.test();
               final project = FakeXcodeProject(
@@ -806,10 +1575,17 @@ void main() {
                 project,
                 platform,
                 BuildInfo.debug,
-                xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
-                logger: testLogger,
-                fileSystem: memoryFileSystem,
+                analytics: const NoOpAnalytics(),
                 plistParser: FakePlistParser(json: _plutilOutput(<String>[])),
+                toolContext: FakeToolContext(
+                  config: FakeConfig(),
+                  flutterVersion: FakeFlutterVersion(),
+                  fs: memoryFileSystem,
+                  logger: testLogger,
+                  os: FakeOperatingSystemUtils(),
+                  platform: FakePlatform(),
+                ),
+                xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
               );
               expect(
                 () => projectMigration.migrate(),
@@ -817,7 +1593,7 @@ void main() {
               );
             });
 
-            testWithoutContext('fails if missing End PBXBuildFile section', () async {
+            test('fails if missing End PBXBuildFile section', () async {
               final memoryFileSystem = MemoryFileSystem();
               final testLogger = BufferLogger.test();
               final project = FakeXcodeProject(
@@ -844,10 +1620,17 @@ void main() {
                 project,
                 platform,
                 BuildInfo.debug,
-                xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
-                logger: testLogger,
-                fileSystem: memoryFileSystem,
+                analytics: const NoOpAnalytics(),
                 plistParser: FakePlistParser(json: _plutilOutput(<String>[])),
+                toolContext: FakeToolContext(
+                  config: FakeConfig(),
+                  flutterVersion: FakeFlutterVersion(),
+                  fs: memoryFileSystem,
+                  logger: testLogger,
+                  os: FakeOperatingSystemUtils(),
+                  platform: FakePlatform(),
+                ),
+                xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
               );
               expect(
                 () => projectMigration.migrate(),
@@ -855,7 +1638,7 @@ void main() {
               );
             });
 
-            testWithoutContext('fails if End before Begin for PBXBuildFile section', () async {
+            test('fails if End before Begin for PBXBuildFile section', () async {
               final memoryFileSystem = MemoryFileSystem();
               final testLogger = BufferLogger.test();
               final project = FakeXcodeProject(
@@ -883,10 +1666,17 @@ void main() {
                 project,
                 platform,
                 BuildInfo.debug,
-                xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
-                logger: testLogger,
-                fileSystem: memoryFileSystem,
+                analytics: const NoOpAnalytics(),
                 plistParser: FakePlistParser(json: _plutilOutput(<String>[])),
+                toolContext: FakeToolContext(
+                  config: FakeConfig(),
+                  flutterVersion: FakeFlutterVersion(),
+                  fs: memoryFileSystem,
+                  logger: testLogger,
+                  os: FakeOperatingSystemUtils(),
+                  platform: FakePlatform(),
+                ),
+                xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
               );
               expect(
                 () => projectMigration.migrate(),
@@ -896,9 +1686,13 @@ void main() {
               );
             });
 
-            testWithoutContext('successfully added', () async {
+            test('successfully added', () async {
               final memoryFileSystem = MemoryFileSystem();
               final testLogger = BufferLogger.test();
+              final FakeAnalytics fakeAnalytics = getInitializedFakeAnalyticsInstance(
+                fs: memoryFileSystem,
+                fakeFlutterVersion: FakeFlutterVersion(),
+              );
               final project = FakeXcodeProject(
                 platform: platform.name,
                 fileSystem: memoryFileSystem,
@@ -926,10 +1720,17 @@ void main() {
                 project,
                 platform,
                 BuildInfo.debug,
-                xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
-                logger: testLogger,
-                fileSystem: memoryFileSystem,
+                analytics: fakeAnalytics,
                 plistParser: plistParser,
+                toolContext: FakeToolContext(
+                  config: FakeConfig(),
+                  flutterVersion: FakeFlutterVersion(),
+                  fs: memoryFileSystem,
+                  logger: testLogger,
+                  os: FakeOperatingSystemUtils(),
+                  platform: FakePlatform(),
+                ),
+                xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
               );
               await projectMigration.migrate();
               expect(testLogger.errorText, isEmpty);
@@ -943,11 +1744,17 @@ void main() {
                 _projectSettings(settingsBeforeMigration),
               );
               expect(plistParser.hasRemainingExpectations, isFalse);
+              expect(
+                fakeAnalytics.sentEvents,
+                contains(
+                  Event.appleUsageEvent(workflow: 'swiftpm-migration-success', parameter: 'full'),
+                ),
+              );
             });
           });
 
           group('migrate PBXFileReference', () {
-            testWithoutContext('fails if missing Begin PBXFileReference section', () async {
+            test('fails if missing Begin PBXFileReference section', () async {
               final memoryFileSystem = MemoryFileSystem();
               final testLogger = BufferLogger.test();
               final project = FakeXcodeProject(
@@ -971,10 +1778,17 @@ void main() {
                 project,
                 platform,
                 BuildInfo.debug,
-                xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
-                logger: testLogger,
-                fileSystem: memoryFileSystem,
+                analytics: const NoOpAnalytics(),
                 plistParser: FakePlistParser(json: _plutilOutput(settingsAsJsonBeforeMigration)),
+                toolContext: FakeToolContext(
+                  config: FakeConfig(),
+                  flutterVersion: FakeFlutterVersion(),
+                  fs: memoryFileSystem,
+                  logger: testLogger,
+                  os: FakeOperatingSystemUtils(),
+                  platform: FakePlatform(),
+                ),
+                xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
               );
               expect(
                 () => projectMigration.migrate(),
@@ -982,7 +1796,7 @@ void main() {
               );
             });
 
-            testWithoutContext('fails if missing End PBXFileReference section', () async {
+            test('fails if missing End PBXFileReference section', () async {
               final memoryFileSystem = MemoryFileSystem();
               final testLogger = BufferLogger.test();
               final project = FakeXcodeProject(
@@ -1003,16 +1817,23 @@ void main() {
                 ..._allSectionsMigratedAsJson(platform),
               ];
               settingsAsJsonBeforeMigration[_fileReferenceSectionIndex] =
-                  unmigratedFileReferenceAsJson;
+                  unmigratedFileReferenceAsJson(platform);
 
               final projectMigration = SwiftPackageManagerIntegrationMigration(
                 project,
                 platform,
                 BuildInfo.debug,
+                analytics: const NoOpAnalytics(),
+                plistParser: FakePlistParser(json: _plutilOutput(settingsAsJsonBeforeMigration)),
+                toolContext: FakeToolContext(
+                  config: FakeConfig(),
+                  flutterVersion: FakeFlutterVersion(),
+                  fs: memoryFileSystem,
+                  logger: testLogger,
+                  os: FakeOperatingSystemUtils(),
+                  platform: FakePlatform(),
+                ),
                 xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
-                logger: testLogger,
-                fileSystem: memoryFileSystem,
-                plistParser: FakePlistParser(json: _plutilOutput(<String>[])),
               );
               expect(
                 () => projectMigration.migrate(),
@@ -1020,7 +1841,7 @@ void main() {
               );
             });
 
-            testWithoutContext('fails if End before Begin for PBXFileReference section', () async {
+            test('fails if End before Begin for PBXFileReference section', () async {
               final memoryFileSystem = MemoryFileSystem();
               final testLogger = BufferLogger.test();
               final project = FakeXcodeProject(
@@ -1042,16 +1863,23 @@ void main() {
                 ..._allSectionsMigratedAsJson(platform),
               ];
               settingsAsJsonBeforeMigration[_fileReferenceSectionIndex] =
-                  unmigratedFileReferenceAsJson;
+                  unmigratedFileReferenceAsJson(platform);
 
               final projectMigration = SwiftPackageManagerIntegrationMigration(
                 project,
                 platform,
                 BuildInfo.debug,
+                analytics: const NoOpAnalytics(),
+                plistParser: FakePlistParser(json: _plutilOutput(settingsAsJsonBeforeMigration)),
+                toolContext: FakeToolContext(
+                  config: FakeConfig(),
+                  flutterVersion: FakeFlutterVersion(),
+                  fs: memoryFileSystem,
+                  logger: testLogger,
+                  os: FakeOperatingSystemUtils(),
+                  platform: FakePlatform(),
+                ),
                 xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
-                logger: testLogger,
-                fileSystem: memoryFileSystem,
-                plistParser: FakePlistParser(json: _plutilOutput(<String>[])),
               );
               expect(
                 () => projectMigration.migrate(),
@@ -1061,7 +1889,7 @@ void main() {
               );
             });
 
-            testWithoutContext('successfully added', () async {
+            test('successfully added', () async {
               final memoryFileSystem = MemoryFileSystem();
               final testLogger = BufferLogger.test();
               final project = FakeXcodeProject(
@@ -1080,7 +1908,7 @@ void main() {
                 ..._allSectionsMigratedAsJson(platform),
               ];
               settingsAsJsonBeforeMigration[_fileReferenceSectionIndex] =
-                  unmigratedFileReferenceAsJson;
+                  unmigratedFileReferenceAsJson(platform);
 
               final plistParser = FakePlistParser.multiple(<String>[
                 _plutilOutput(settingsAsJsonBeforeMigration),
@@ -1091,10 +1919,17 @@ void main() {
                 project,
                 platform,
                 BuildInfo.debug,
-                xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
-                logger: testLogger,
-                fileSystem: memoryFileSystem,
+                analytics: const NoOpAnalytics(),
                 plistParser: plistParser,
+                toolContext: FakeToolContext(
+                  config: FakeConfig(),
+                  flutterVersion: FakeFlutterVersion(),
+                  fs: memoryFileSystem,
+                  logger: testLogger,
+                  os: FakeOperatingSystemUtils(),
+                  platform: FakePlatform(),
+                ),
+                xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
               );
               await projectMigration.migrate();
               expect(testLogger.errorText, isEmpty);
@@ -1111,10 +1946,87 @@ void main() {
               );
               expect(plistParser.hasRemainingExpectations, isFalse);
             });
+
+            group('for plugin', () {
+              late MemoryFileSystem memoryFileSystem;
+              setUp(() {
+                memoryFileSystem = MemoryFileSystem.test();
+              });
+
+              test('successfully added', () async {
+                final testLogger = BufferLogger.test();
+                final project = FakeXcodeProject(
+                  platform: platform.name,
+                  fileSystem: memoryFileSystem,
+                  logger: testLogger,
+                  projectDir: memoryFileSystem.currentDirectory
+                      .childDirectory(pluginName)
+                      .childDirectory('example/${platform.name}'),
+                  plugins: [
+                    FakePlugin(
+                      name: pluginName,
+                      swiftPackagePath: '/$pluginName/${platform.name}/$pluginName',
+                    ),
+                  ],
+                );
+                _createProjectFiles(project, platform, isExampleApp: true);
+
+                final settingsBeforeMigration = <String>[
+                  ..._allSectionsMigrated(platform, includePlugin: true),
+                ];
+                settingsBeforeMigration[_fileReferenceSectionIndex] =
+                    unmigratedFileReferenceSection;
+                project.xcodeProjectInfoFile.writeAsStringSync(
+                  _projectSettings(settingsBeforeMigration),
+                );
+                final settingsAsJsonBeforeMigration = <String>[
+                  ..._allSectionsMigratedAsJson(platform, includePlugin: true),
+                ];
+                settingsAsJsonBeforeMigration[_fileReferenceSectionIndex] =
+                    unmigratedFileReferenceAsJson(platform);
+
+                final plistParser = FakePlistParser.multiple(<String>[
+                  _plutilOutput(settingsAsJsonBeforeMigration),
+                  _plutilOutput(_allSectionsMigratedAsJson(platform, includePlugin: true)),
+                ]);
+
+                final projectMigration = SwiftPackageManagerIntegrationMigration(
+                  project,
+                  platform,
+                  BuildInfo.debug,
+                  analytics: const NoOpAnalytics(),
+                  plistParser: plistParser,
+                  toolContext: FakeToolContext(
+                    config: FakeConfig(),
+                    flutterVersion: FakeFlutterVersion(),
+                    fs: memoryFileSystem,
+                    logger: testLogger,
+                    os: FakeOperatingSystemUtils(),
+                    platform: FakePlatform(),
+                  ),
+                  xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
+                );
+                await projectMigration.migrate();
+                expect(testLogger.errorText, isEmpty);
+                expect(
+                  testLogger.traceText.contains('PBXFileReference already migrated. Skipping...'),
+                  isFalse,
+                );
+                settingsBeforeMigration[_fileReferenceSectionIndex] = migratedFileReferenceSection(
+                  platform,
+                  includePlugin: true,
+                );
+                expect(
+                  project.xcodeProjectInfoFile.readAsStringSync(),
+                  _projectSettings(settingsBeforeMigration),
+                );
+                expect(plistParser.hasRemainingExpectations, isFalse);
+              });
+            });
           });
 
           group('migrate PBXFrameworksBuildPhase', () {
-            testWithoutContext('fails if missing PBXFrameworksBuildPhase section', () async {
+            test('fails if missing PBXFrameworksBuildPhase section', () async {
               final memoryFileSystem = MemoryFileSystem();
               final testLogger = BufferLogger.test();
               final project = FakeXcodeProject(
@@ -1138,10 +2050,17 @@ void main() {
                 project,
                 platform,
                 BuildInfo.debug,
-                xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
-                logger: testLogger,
-                fileSystem: memoryFileSystem,
+                analytics: const NoOpAnalytics(),
                 plistParser: FakePlistParser(json: _plutilOutput(settingsAsJsonBeforeMigration)),
+                toolContext: FakeToolContext(
+                  config: FakeConfig(),
+                  flutterVersion: FakeFlutterVersion(),
+                  fs: memoryFileSystem,
+                  logger: testLogger,
+                  os: FakeOperatingSystemUtils(),
+                  platform: FakePlatform(),
+                ),
+                xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
               );
               await expectLater(
                 () => projectMigration.migrate(),
@@ -1151,50 +2070,52 @@ void main() {
               );
             });
 
-            testWithoutContext(
-              'fails if missing Runner target subsection following PBXFrameworksBuildPhase begin header',
-              () async {
-                final memoryFileSystem = MemoryFileSystem();
-                final testLogger = BufferLogger.test();
-                final project = FakeXcodeProject(
-                  platform: platform.name,
-                  fileSystem: memoryFileSystem,
-                  logger: testLogger,
-                );
-                _createProjectFiles(project, platform);
+            test('fails if missing Runner target subsection following PBXFrameworksBuildPhase begin header', () async {
+              final memoryFileSystem = MemoryFileSystem();
+              final testLogger = BufferLogger.test();
+              final project = FakeXcodeProject(
+                platform: platform.name,
+                fileSystem: memoryFileSystem,
+                logger: testLogger,
+              );
+              _createProjectFiles(project, platform);
 
-                final settingsBeforeMigration = <String>[..._allSectionsUnmigrated(platform)];
-                settingsBeforeMigration[_frameworksBuildPhaseSectionIndex] = '''
+              final settingsBeforeMigration = <String>[..._allSectionsUnmigrated(platform)];
+              settingsBeforeMigration[_frameworksBuildPhaseSectionIndex] = '''
 /* Begin PBXFrameworksBuildPhase section */
 /* End PBXFrameworksBuildPhase section */
 ''';
-                project.xcodeProjectInfoFile.writeAsStringSync(
-                  _projectSettings(settingsBeforeMigration),
-                );
-                final settingsAsJsonBeforeMigration = <String>[
-                  ..._allSectionsMigratedAsJson(platform),
-                ];
-                settingsAsJsonBeforeMigration.removeAt(_frameworksBuildPhaseSectionIndex);
+              project.xcodeProjectInfoFile.writeAsStringSync(
+                _projectSettings(settingsBeforeMigration),
+              );
+              final settingsAsJsonBeforeMigration = <String>[
+                ..._allSectionsMigratedAsJson(platform),
+              ];
+              settingsAsJsonBeforeMigration.removeAt(_frameworksBuildPhaseSectionIndex);
 
-                final projectMigration = SwiftPackageManagerIntegrationMigration(
-                  project,
-                  platform,
-                  BuildInfo.debug,
-                  xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
+              final projectMigration = SwiftPackageManagerIntegrationMigration(
+                project,
+                platform,
+                BuildInfo.debug,
+                analytics: const NoOpAnalytics(),
+                plistParser: FakePlistParser(json: _plutilOutput(settingsAsJsonBeforeMigration)),
+                toolContext: FakeToolContext(
+                  config: FakeConfig(),
+                  flutterVersion: FakeFlutterVersion(),
+                  fs: memoryFileSystem,
                   logger: testLogger,
-                  fileSystem: memoryFileSystem,
-                  plistParser: FakePlistParser(json: _plutilOutput(settingsAsJsonBeforeMigration)),
-                );
-                await expectLater(
-                  () => projectMigration.migrate(),
-                  throwsToolExit(
-                    message: 'Unable to find PBXFrameworksBuildPhase for Runner target',
-                  ),
-                );
-              },
-            );
+                  os: FakeOperatingSystemUtils(),
+                  platform: FakePlatform(),
+                ),
+                xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
+              );
+              await expectLater(
+                () => projectMigration.migrate(),
+                throwsToolExit(message: 'Unable to find PBXFrameworksBuildPhase for Runner target'),
+              );
+            });
 
-            testWithoutContext(
+            test(
               'fails if missing Runner target subsection before PBXFrameworksBuildPhase end header',
               () async {
                 final memoryFileSystem = MemoryFileSystem();
@@ -1228,10 +2149,17 @@ void main() {
                   project,
                   platform,
                   BuildInfo.debug,
-                  xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
-                  logger: testLogger,
-                  fileSystem: memoryFileSystem,
+                  analytics: const NoOpAnalytics(),
                   plistParser: FakePlistParser(json: _plutilOutput(settingsAsJsonBeforeMigration)),
+                  toolContext: FakeToolContext(
+                    config: FakeConfig(),
+                    flutterVersion: FakeFlutterVersion(),
+                    fs: memoryFileSystem,
+                    logger: testLogger,
+                    os: FakeOperatingSystemUtils(),
+                    platform: FakePlatform(),
+                  ),
+                  xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
                 );
                 await expectLater(
                   () => projectMigration.migrate(),
@@ -1242,9 +2170,13 @@ void main() {
               },
             );
 
-            testWithoutContext('fails if missing Runner target in parsed settings', () async {
+            test('fails if missing Runner target in parsed settings', () async {
               final memoryFileSystem = MemoryFileSystem();
               final testLogger = BufferLogger.test();
+              final FakeAnalytics fakeAnalytics = getInitializedFakeAnalyticsInstance(
+                fs: memoryFileSystem,
+                fakeFlutterVersion: FakeFlutterVersion(),
+              );
               final project = FakeXcodeProject(
                 platform: platform.name,
                 fileSystem: memoryFileSystem,
@@ -1267,10 +2199,17 @@ void main() {
                 project,
                 platform,
                 BuildInfo.debug,
-                xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
-                logger: testLogger,
-                fileSystem: memoryFileSystem,
+                analytics: fakeAnalytics,
                 plistParser: FakePlistParser(json: _plutilOutput(settingsAsJsonBeforeMigration)),
+                toolContext: FakeToolContext(
+                  config: FakeConfig(),
+                  flutterVersion: FakeFlutterVersion(),
+                  fs: memoryFileSystem,
+                  logger: testLogger,
+                  os: FakeOperatingSystemUtils(),
+                  platform: FakePlatform(),
+                ),
+                xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
               );
               await expectLater(
                 () => projectMigration.migrate(),
@@ -1278,9 +2217,82 @@ void main() {
                   message: 'Unable to find parsed PBXFrameworksBuildPhase for Runner target',
                 ),
               );
+              expect(
+                fakeAnalytics.sentEvents,
+                contains(
+                  Event.appleUsageEvent(
+                    workflow: 'swiftpm-migration-failure',
+                    parameter: 'full',
+                    result: 'Unable to find parsed PBXFrameworksBuildPhase for Runner target.',
+                  ),
+                ),
+              );
             });
 
-            testWithoutContext('successfully added when files field is missing', () async {
+            test(
+              'fails and anonymizes names if missing CustomApp target in parsed settings',
+              () async {
+                final memoryFileSystem = MemoryFileSystem();
+                final testLogger = BufferLogger.test();
+                final FakeAnalytics fakeAnalytics = getInitializedFakeAnalyticsInstance(
+                  fs: memoryFileSystem,
+                  fakeFlutterVersion: FakeFlutterVersion(),
+                );
+                final project = FakeXcodeProject(
+                  platform: platform.name,
+                  fileSystem: memoryFileSystem,
+                  logger: testLogger,
+                );
+                project.hostAppProjectName = 'CustomApp';
+                _createProjectFiles(project, platform);
+
+                final settingsBeforeMigration = <String>[..._allSectionsUnmigrated(platform)];
+                settingsBeforeMigration[_frameworksBuildPhaseSectionIndex] =
+                    unmigratedFrameworksBuildPhaseSection(platform);
+                project.xcodeProjectInfoFile.writeAsStringSync(
+                  _projectSettings(settingsBeforeMigration),
+                );
+                final settingsAsJsonBeforeMigration = <String>[
+                  ..._allSectionsMigratedAsJson(platform),
+                ];
+                settingsAsJsonBeforeMigration.removeAt(_frameworksBuildPhaseSectionIndex);
+
+                final projectMigration = SwiftPackageManagerIntegrationMigration(
+                  project,
+                  platform,
+                  BuildInfo.debug,
+                  analytics: fakeAnalytics,
+                  plistParser: FakePlistParser(json: _plutilOutput(settingsAsJsonBeforeMigration)),
+                  toolContext: FakeToolContext(
+                    config: FakeConfig(),
+                    flutterVersion: FakeFlutterVersion(),
+                    fs: memoryFileSystem,
+                    logger: testLogger,
+                    os: FakeOperatingSystemUtils(),
+                    platform: FakePlatform(),
+                  ),
+                  xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
+                );
+                await expectLater(
+                  () => projectMigration.migrate(),
+                  throwsToolExit(
+                    message: 'Unable to find parsed PBXFrameworksBuildPhase for CustomApp target',
+                  ),
+                );
+                expect(
+                  fakeAnalytics.sentEvents,
+                  contains(
+                    Event.appleUsageEvent(
+                      workflow: 'swiftpm-migration-failure',
+                      parameter: 'full',
+                      result: 'Unable to find parsed PBXFrameworksBuildPhase for custom target.',
+                    ),
+                  ),
+                );
+              },
+            );
+
+            test('successfully added when files field is missing', () async {
               final memoryFileSystem = MemoryFileSystem();
               final testLogger = BufferLogger.test();
               final project = FakeXcodeProject(
@@ -1314,10 +2326,17 @@ void main() {
                 project,
                 platform,
                 BuildInfo.debug,
-                xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
-                logger: testLogger,
-                fileSystem: memoryFileSystem,
+                analytics: const NoOpAnalytics(),
                 plistParser: plistParser,
+                toolContext: FakeToolContext(
+                  config: FakeConfig(),
+                  flutterVersion: FakeFlutterVersion(),
+                  fs: memoryFileSystem,
+                  logger: testLogger,
+                  os: FakeOperatingSystemUtils(),
+                  platform: FakePlatform(),
+                ),
+                xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
               );
               await projectMigration.migrate();
               expect(testLogger.errorText, isEmpty);
@@ -1334,7 +2353,7 @@ void main() {
               expect(plistParser.hasRemainingExpectations, isFalse);
             });
 
-            testWithoutContext('successfully added when files field is empty', () async {
+            test('successfully added when files field is empty', () async {
               final memoryFileSystem = MemoryFileSystem();
               final testLogger = BufferLogger.test();
               final project = FakeXcodeProject(
@@ -1361,10 +2380,17 @@ void main() {
                 project,
                 platform,
                 BuildInfo.debug,
-                xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
-                logger: testLogger,
-                fileSystem: memoryFileSystem,
+                analytics: const NoOpAnalytics(),
                 plistParser: plistParser,
+                toolContext: FakeToolContext(
+                  config: FakeConfig(),
+                  flutterVersion: FakeFlutterVersion(),
+                  fs: memoryFileSystem,
+                  logger: testLogger,
+                  os: FakeOperatingSystemUtils(),
+                  platform: FakePlatform(),
+                ),
+                xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
               );
               await projectMigration.migrate();
               expect(testLogger.errorText, isEmpty);
@@ -1381,7 +2407,7 @@ void main() {
               expect(plistParser.hasRemainingExpectations, isFalse);
             });
 
-            testWithoutContext('successfully added when files field is not empty', () async {
+            test('successfully added when files field is not empty', () async {
               final memoryFileSystem = MemoryFileSystem();
               final testLogger = BufferLogger.test();
               final project = FakeXcodeProject(
@@ -1415,10 +2441,17 @@ void main() {
                 project,
                 platform,
                 BuildInfo.debug,
-                xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
-                logger: testLogger,
-                fileSystem: memoryFileSystem,
+                analytics: const NoOpAnalytics(),
                 plistParser: plistParser,
+                toolContext: FakeToolContext(
+                  config: FakeConfig(),
+                  flutterVersion: FakeFlutterVersion(),
+                  fs: memoryFileSystem,
+                  logger: testLogger,
+                  os: FakeOperatingSystemUtils(),
+                  platform: FakePlatform(),
+                ),
+                xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
               );
               await projectMigration.migrate();
               expect(testLogger.errorText, isEmpty);
@@ -1437,7 +2470,7 @@ void main() {
           });
 
           group('migrate PBXGroup', () {
-            testWithoutContext('fails if missing PBXGroup section', () async {
+            test('fails if missing PBXGroup section', () async {
               final memoryFileSystem = MemoryFileSystem();
               final testLogger = BufferLogger.test();
               final project = FakeXcodeProject(
@@ -1461,10 +2494,17 @@ void main() {
                 project,
                 platform,
                 BuildInfo.debug,
-                xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
-                logger: testLogger,
-                fileSystem: memoryFileSystem,
+                analytics: const NoOpAnalytics(),
                 plistParser: FakePlistParser(json: _plutilOutput(settingsAsJsonBeforeMigration)),
+                toolContext: FakeToolContext(
+                  config: FakeConfig(),
+                  flutterVersion: FakeFlutterVersion(),
+                  fs: memoryFileSystem,
+                  logger: testLogger,
+                  os: FakeOperatingSystemUtils(),
+                  platform: FakePlatform(),
+                ),
+                xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
               );
               await expectLater(
                 () => projectMigration.migrate(),
@@ -1472,7 +2512,7 @@ void main() {
               );
             });
 
-            testWithoutContext('fails if missing Flutter group in parsed settings', () async {
+            test('fails if missing Flutter group in parsed settings', () async {
               final memoryFileSystem = MemoryFileSystem();
               final testLogger = BufferLogger.test();
               final project = FakeXcodeProject(
@@ -1496,10 +2536,17 @@ void main() {
                 project,
                 platform,
                 BuildInfo.debug,
-                xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
-                logger: testLogger,
-                fileSystem: memoryFileSystem,
+                analytics: const NoOpAnalytics(),
                 plistParser: FakePlistParser(json: _plutilOutput(settingsAsJsonBeforeMigration)),
+                toolContext: FakeToolContext(
+                  config: FakeConfig(),
+                  flutterVersion: FakeFlutterVersion(),
+                  fs: memoryFileSystem,
+                  logger: testLogger,
+                  os: FakeOperatingSystemUtils(),
+                  platform: FakePlatform(),
+                ),
+                xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
               );
               await expectLater(
                 () => projectMigration.migrate(),
@@ -1507,7 +2554,7 @@ void main() {
               );
             });
 
-            testWithoutContext(
+            test(
               'fails if missing Flutter group subsection following PBXGroup begin header',
               () async {
                 final memoryFileSystem = MemoryFileSystem();
@@ -1535,10 +2582,17 @@ void main() {
                   project,
                   platform,
                   BuildInfo.debug,
-                  xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
-                  logger: testLogger,
-                  fileSystem: memoryFileSystem,
+                  analytics: const NoOpAnalytics(),
                   plistParser: FakePlistParser(json: _plutilOutput(settingsAsJsonBeforeMigration)),
+                  toolContext: FakeToolContext(
+                    config: FakeConfig(),
+                    flutterVersion: FakeFlutterVersion(),
+                    fs: memoryFileSystem,
+                    logger: testLogger,
+                    os: FakeOperatingSystemUtils(),
+                    platform: FakePlatform(),
+                  ),
+                  xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
                 );
                 await expectLater(
                   () => projectMigration.migrate(),
@@ -1547,21 +2601,19 @@ void main() {
               },
             );
 
-            testWithoutContext(
-              'fails if missing Flutter group subsection before PBXGroup end header',
-              () async {
-                final memoryFileSystem = MemoryFileSystem();
-                final testLogger = BufferLogger.test();
-                final project = FakeXcodeProject(
-                  platform: platform.name,
-                  fileSystem: memoryFileSystem,
-                  logger: testLogger,
-                );
-                _createProjectFiles(project, platform);
+            test('fails if missing Flutter group subsection before PBXGroup end header', () async {
+              final memoryFileSystem = MemoryFileSystem();
+              final testLogger = BufferLogger.test();
+              final project = FakeXcodeProject(
+                platform: platform.name,
+                fileSystem: memoryFileSystem,
+                logger: testLogger,
+              );
+              _createProjectFiles(project, platform);
 
-                final settingsBeforeMigration = <String>[..._allSectionsUnmigrated(platform)];
-                settingsBeforeMigration[_groupSectionIndex] =
-                    '''
+              final settingsBeforeMigration = <String>[..._allSectionsUnmigrated(platform)];
+              settingsBeforeMigration[_groupSectionIndex] =
+                  '''
 /* Begin PBXGroup section */
 /* End PBXGroup section */
 /* Begin NonExistant section */
@@ -1569,30 +2621,36 @@ void main() {
     };
 /* End NonExistant section */
 ''';
-                project.xcodeProjectInfoFile.writeAsStringSync(
-                  _projectSettings(settingsBeforeMigration),
-                );
-                final settingsAsJsonBeforeMigration = <String>[
-                  ..._allSectionsUnmigratedAsJson(platform),
-                ];
+              project.xcodeProjectInfoFile.writeAsStringSync(
+                _projectSettings(settingsBeforeMigration),
+              );
+              final settingsAsJsonBeforeMigration = <String>[
+                ..._allSectionsUnmigratedAsJson(platform),
+              ];
 
-                final projectMigration = SwiftPackageManagerIntegrationMigration(
-                  project,
-                  platform,
-                  BuildInfo.debug,
-                  xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
+              final projectMigration = SwiftPackageManagerIntegrationMigration(
+                project,
+                platform,
+                BuildInfo.debug,
+                analytics: const NoOpAnalytics(),
+                plistParser: FakePlistParser(json: _plutilOutput(settingsAsJsonBeforeMigration)),
+                toolContext: FakeToolContext(
+                  config: FakeConfig(),
+                  flutterVersion: FakeFlutterVersion(),
+                  fs: memoryFileSystem,
                   logger: testLogger,
-                  fileSystem: memoryFileSystem,
-                  plistParser: FakePlistParser(json: _plutilOutput(settingsAsJsonBeforeMigration)),
-                );
-                await expectLater(
-                  () => projectMigration.migrate(),
-                  throwsToolExit(message: 'Unable to find Flutter PBXGroup.'),
-                );
-              },
-            );
+                  os: FakeOperatingSystemUtils(),
+                  platform: FakePlatform(),
+                ),
+                xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
+              );
+              await expectLater(
+                () => projectMigration.migrate(),
+                throwsToolExit(message: 'Unable to find Flutter PBXGroup.'),
+              );
+            });
 
-            testWithoutContext('successfully added when children field is missing', () async {
+            test('successfully added when children field is missing', () async {
               final memoryFileSystem = MemoryFileSystem();
               final testLogger = BufferLogger.test();
               final project = FakeXcodeProject(
@@ -1632,10 +2690,17 @@ void main() {
                 project,
                 platform,
                 BuildInfo.debug,
-                xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
-                logger: testLogger,
-                fileSystem: memoryFileSystem,
+                analytics: const NoOpAnalytics(),
                 plistParser: plistParser,
+                toolContext: FakeToolContext(
+                  config: FakeConfig(),
+                  flutterVersion: FakeFlutterVersion(),
+                  fs: memoryFileSystem,
+                  logger: testLogger,
+                  os: FakeOperatingSystemUtils(),
+                  platform: FakePlatform(),
+                ),
+                xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
               );
               await projectMigration.migrate();
               expect(testLogger.errorText, isEmpty);
@@ -1650,7 +2715,7 @@ void main() {
               expect(plistParser.hasRemainingExpectations, isFalse);
             });
 
-            testWithoutContext('successfully added when children field is not empty', () async {
+            test('successfully added when children field is not empty', () async {
               final memoryFileSystem = MemoryFileSystem();
               final testLogger = BufferLogger.test();
               final project = FakeXcodeProject(
@@ -1680,10 +2745,17 @@ void main() {
                 project,
                 platform,
                 BuildInfo.debug,
-                xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
-                logger: testLogger,
-                fileSystem: memoryFileSystem,
+                analytics: const NoOpAnalytics(),
                 plistParser: plistParser,
+                toolContext: FakeToolContext(
+                  config: FakeConfig(),
+                  flutterVersion: FakeFlutterVersion(),
+                  fs: memoryFileSystem,
+                  logger: testLogger,
+                  os: FakeOperatingSystemUtils(),
+                  platform: FakePlatform(),
+                ),
+                xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
               );
               await projectMigration.migrate();
               expect(testLogger.errorText, isEmpty);
@@ -1697,10 +2769,90 @@ void main() {
               );
               expect(plistParser.hasRemainingExpectations, isFalse);
             });
+
+            group('for plugin', () {
+              late MemoryFileSystem memoryFileSystem;
+              setUp(() {
+                memoryFileSystem = MemoryFileSystem.test();
+              });
+
+              test('successfully added', () async {
+                final testLogger = BufferLogger.test();
+                final project = FakeXcodeProject(
+                  platform: platform.name,
+                  fileSystem: memoryFileSystem,
+                  logger: testLogger,
+                  projectDir: memoryFileSystem.currentDirectory
+                      .childDirectory(pluginName)
+                      .childDirectory('example/${platform.name}'),
+                  plugins: [
+                    FakePlugin(
+                      name: pluginName,
+                      swiftPackagePath: '/$pluginName/${platform.name}/$pluginName',
+                    ),
+                  ],
+                );
+                _createProjectFiles(project, platform, isExampleApp: true);
+
+                final settingsBeforeMigration = <String>[..._allSectionsUnmigrated(platform)];
+                settingsBeforeMigration[_groupSectionIndex] = unmigratedGroupSection(platform);
+                project.xcodeProjectInfoFile.writeAsStringSync(
+                  _projectSettings(settingsBeforeMigration),
+                );
+
+                final settingsAsJsonBeforeMigration = <String>[
+                  ..._allSectionsUnmigratedAsJson(platform),
+                ];
+
+                final expectedSettings = <String>[
+                  ..._allSectionsMigrated(platform, includePlugin: true),
+                ];
+                expectedSettings[_groupSectionIndex] = migratedGroupSection(
+                  platform,
+                  includePlugin: true,
+                );
+                expectedSettings[_fileReferenceSectionIndex] = migratedFileReferenceSection(
+                  platform,
+                  includePlugin: true,
+                );
+                final plistParser = FakePlistParser.multiple(<String>[
+                  _plutilOutput(settingsAsJsonBeforeMigration),
+                  _plutilOutput(_allSectionsMigratedAsJson(platform, includePlugin: true)),
+                ]);
+
+                final projectMigration = SwiftPackageManagerIntegrationMigration(
+                  project,
+                  platform,
+                  BuildInfo.debug,
+                  analytics: const NoOpAnalytics(),
+                  plistParser: plistParser,
+                  toolContext: FakeToolContext(
+                    config: FakeConfig(),
+                    flutterVersion: FakeFlutterVersion(),
+                    fs: memoryFileSystem,
+                    logger: testLogger,
+                    os: FakeOperatingSystemUtils(),
+                    platform: FakePlatform(),
+                  ),
+                  xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
+                );
+                await projectMigration.migrate();
+                expect(testLogger.errorText, isEmpty);
+                expect(
+                  testLogger.traceText.contains('PBXGroup already migrated. Skipping...'),
+                  isFalse,
+                );
+                expect(
+                  project.xcodeProjectInfoFile.readAsStringSync(),
+                  _projectSettings(expectedSettings),
+                );
+                expect(plistParser.hasRemainingExpectations, isFalse);
+              });
+            });
           });
 
           group('migrate PBXNativeTarget', () {
-            testWithoutContext('fails if missing PBXNativeTarget section', () async {
+            test('fails if missing PBXNativeTarget section', () async {
               final memoryFileSystem = MemoryFileSystem();
               final testLogger = BufferLogger.test();
               final project = FakeXcodeProject(
@@ -1724,10 +2876,17 @@ void main() {
                 project,
                 platform,
                 BuildInfo.debug,
-                xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
-                logger: testLogger,
-                fileSystem: memoryFileSystem,
+                analytics: const NoOpAnalytics(),
                 plistParser: FakePlistParser(json: _plutilOutput(settingsAsJsonBeforeMigration)),
+                toolContext: FakeToolContext(
+                  config: FakeConfig(),
+                  flutterVersion: FakeFlutterVersion(),
+                  fs: memoryFileSystem,
+                  logger: testLogger,
+                  os: FakeOperatingSystemUtils(),
+                  platform: FakePlatform(),
+                ),
+                xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
               );
               await expectLater(
                 () => projectMigration.migrate(),
@@ -1735,9 +2894,13 @@ void main() {
               );
             });
 
-            testWithoutContext('fails if missing Runner target in parsed settings', () async {
+            test('fails if missing Runner target in parsed settings', () async {
               final memoryFileSystem = MemoryFileSystem();
               final testLogger = BufferLogger.test();
+              final FakeAnalytics fakeAnalytics = getInitializedFakeAnalyticsInstance(
+                fs: memoryFileSystem,
+                fakeFlutterVersion: FakeFlutterVersion(),
+              );
               final project = FakeXcodeProject(
                 platform: platform.name,
                 fileSystem: memoryFileSystem,
@@ -1761,18 +2924,99 @@ void main() {
                 project,
                 platform,
                 BuildInfo.debug,
-                xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
-                logger: testLogger,
-                fileSystem: memoryFileSystem,
+                analytics: fakeAnalytics,
                 plistParser: FakePlistParser(json: _plutilOutput(settingsAsJsonBeforeMigration)),
+                toolContext: FakeToolContext(
+                  config: FakeConfig(),
+                  flutterVersion: FakeFlutterVersion(),
+                  fs: memoryFileSystem,
+                  logger: testLogger,
+                  os: FakeOperatingSystemUtils(),
+                  platform: FakePlatform(),
+                ),
+                xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
               );
               await expectLater(
                 () => projectMigration.migrate(),
                 throwsToolExit(message: 'Unable to find parsed PBXNativeTarget for Runner target'),
               );
+              expect(
+                fakeAnalytics.sentEvents,
+                contains(
+                  Event.appleUsageEvent(
+                    workflow: 'swiftpm-migration-failure',
+                    parameter: 'full',
+                    result: 'Unable to find parsed PBXNativeTarget for Runner target.',
+                  ),
+                ),
+              );
             });
 
-            testWithoutContext(
+            test(
+              'fails and anonymizes names if missing CustomApp target in parsed settings',
+              () async {
+                final memoryFileSystem = MemoryFileSystem();
+                final testLogger = BufferLogger.test();
+                final FakeAnalytics fakeAnalytics = getInitializedFakeAnalyticsInstance(
+                  fs: memoryFileSystem,
+                  fakeFlutterVersion: FakeFlutterVersion(),
+                );
+                final project = FakeXcodeProject(
+                  platform: platform.name,
+                  fileSystem: memoryFileSystem,
+                  logger: testLogger,
+                );
+                project.hostAppProjectName = 'CustomApp';
+                _createProjectFiles(project, platform);
+
+                final settingsBeforeMigration = <String>[..._allSectionsUnmigrated(platform)];
+                settingsBeforeMigration[_nativeTargetSectionIndex] = unmigratedNativeTargetSection(
+                  platform,
+                );
+                project.xcodeProjectInfoFile.writeAsStringSync(
+                  _projectSettings(settingsBeforeMigration),
+                );
+                final settingsAsJsonBeforeMigration = <String>[
+                  ..._allSectionsUnmigratedAsJson(platform),
+                ];
+                settingsAsJsonBeforeMigration.removeAt(_nativeTargetSectionIndex);
+
+                final projectMigration = SwiftPackageManagerIntegrationMigration(
+                  project,
+                  platform,
+                  BuildInfo.debug,
+                  analytics: fakeAnalytics,
+                  plistParser: FakePlistParser(json: _plutilOutput(settingsAsJsonBeforeMigration)),
+                  toolContext: FakeToolContext(
+                    config: FakeConfig(),
+                    flutterVersion: FakeFlutterVersion(),
+                    fs: memoryFileSystem,
+                    logger: testLogger,
+                    os: FakeOperatingSystemUtils(),
+                    platform: FakePlatform(),
+                  ),
+                  xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
+                );
+                await expectLater(
+                  () => projectMigration.migrate(),
+                  throwsToolExit(
+                    message: 'Unable to find parsed PBXNativeTarget for CustomApp target',
+                  ),
+                );
+                expect(
+                  fakeAnalytics.sentEvents,
+                  contains(
+                    Event.appleUsageEvent(
+                      workflow: 'swiftpm-migration-failure',
+                      parameter: 'full',
+                      result: 'Unable to find parsed PBXNativeTarget for custom target.',
+                    ),
+                  ),
+                );
+              },
+            );
+
+            test(
               'fails if missing Runner target subsection following PBXNativeTarget begin header',
               () async {
                 final memoryFileSystem = MemoryFileSystem();
@@ -1800,10 +3044,17 @@ void main() {
                   project,
                   platform,
                   BuildInfo.debug,
-                  xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
-                  logger: testLogger,
-                  fileSystem: memoryFileSystem,
+                  analytics: const NoOpAnalytics(),
                   plistParser: FakePlistParser(json: _plutilOutput(settingsAsJsonBeforeMigration)),
+                  toolContext: FakeToolContext(
+                    config: FakeConfig(),
+                    flutterVersion: FakeFlutterVersion(),
+                    fs: memoryFileSystem,
+                    logger: testLogger,
+                    os: FakeOperatingSystemUtils(),
+                    platform: FakePlatform(),
+                  ),
+                  xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
                 );
                 await expectLater(
                   () => projectMigration.migrate(),
@@ -1812,7 +3063,7 @@ void main() {
               },
             );
 
-            testWithoutContext(
+            test(
               'fails if missing Runner target subsection before PBXNativeTarget end header',
               () async {
                 final memoryFileSystem = MemoryFileSystem();
@@ -1845,10 +3096,17 @@ void main() {
                   project,
                   platform,
                   BuildInfo.debug,
-                  xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
-                  logger: testLogger,
-                  fileSystem: memoryFileSystem,
+                  analytics: const NoOpAnalytics(),
                   plistParser: FakePlistParser(json: _plutilOutput(settingsAsJsonBeforeMigration)),
+                  toolContext: FakeToolContext(
+                    config: FakeConfig(),
+                    flutterVersion: FakeFlutterVersion(),
+                    fs: memoryFileSystem,
+                    logger: testLogger,
+                    os: FakeOperatingSystemUtils(),
+                    platform: FakePlatform(),
+                  ),
+                  xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
                 );
                 await expectLater(
                   () => projectMigration.migrate(),
@@ -1857,179 +3115,191 @@ void main() {
               },
             );
 
-            testWithoutContext(
-              'successfully added when packageProductDependencies field is missing',
-              () async {
-                final memoryFileSystem = MemoryFileSystem();
-                final testLogger = BufferLogger.test();
-                final project = FakeXcodeProject(
-                  platform: platform.name,
-                  fileSystem: memoryFileSystem,
+            test('successfully added when packageProductDependencies field is missing', () async {
+              final memoryFileSystem = MemoryFileSystem();
+              final testLogger = BufferLogger.test();
+              final project = FakeXcodeProject(
+                platform: platform.name,
+                fileSystem: memoryFileSystem,
+                logger: testLogger,
+              );
+              _createProjectFiles(project, platform);
+
+              final settingsBeforeMigration = <String>[..._allSectionsUnmigrated(platform)];
+              settingsBeforeMigration[_nativeTargetSectionIndex] = unmigratedNativeTargetSection(
+                platform,
+                missingPackageProductDependencies: true,
+              );
+              project.xcodeProjectInfoFile.writeAsStringSync(
+                _projectSettings(settingsBeforeMigration),
+              );
+              final settingsAsJsonBeforeMigration = <String>[
+                ..._allSectionsUnmigratedAsJson(platform),
+              ];
+              settingsAsJsonBeforeMigration[_nativeTargetSectionIndex] =
+                  unmigratedNativeTargetSectionAsJson(
+                    platform,
+                    missingPackageProductDependencies: true,
+                  );
+              final expectedSettings = <String>[..._allSectionsMigrated(platform)];
+              expectedSettings[_nativeTargetSectionIndex] = migratedNativeTargetSection(
+                platform,
+                missingPackageProductDependencies: true,
+              );
+
+              final plistParser = FakePlistParser.multiple(<String>[
+                _plutilOutput(settingsAsJsonBeforeMigration),
+                _plutilOutput(_allSectionsMigratedAsJson(platform)),
+              ]);
+
+              final projectMigration = SwiftPackageManagerIntegrationMigration(
+                project,
+                platform,
+                BuildInfo.debug,
+                analytics: const NoOpAnalytics(),
+                plistParser: plistParser,
+                toolContext: FakeToolContext(
+                  config: FakeConfig(),
+                  flutterVersion: FakeFlutterVersion(),
+                  fs: memoryFileSystem,
                   logger: testLogger,
-                );
-                _createProjectFiles(project, platform);
+                  os: FakeOperatingSystemUtils(),
+                  platform: FakePlatform(),
+                ),
+                xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
+              );
+              await projectMigration.migrate();
+              expect(testLogger.errorText, isEmpty);
+              expect(
+                testLogger.traceText.contains('PBXNativeTarget already migrated. Skipping...'),
+                isFalse,
+              );
+              expect(
+                project.xcodeProjectInfoFile.readAsStringSync(),
+                _projectSettings(expectedSettings),
+              );
+              expect(plistParser.hasRemainingExpectations, isFalse);
+            });
 
-                final settingsBeforeMigration = <String>[..._allSectionsUnmigrated(platform)];
-                settingsBeforeMigration[_nativeTargetSectionIndex] = unmigratedNativeTargetSection(
-                  platform,
-                  missingPackageProductDependencies: true,
-                );
-                project.xcodeProjectInfoFile.writeAsStringSync(
-                  _projectSettings(settingsBeforeMigration),
-                );
-                final settingsAsJsonBeforeMigration = <String>[
-                  ..._allSectionsUnmigratedAsJson(platform),
-                ];
-                settingsAsJsonBeforeMigration[_nativeTargetSectionIndex] =
-                    unmigratedNativeTargetSectionAsJson(
-                      platform,
-                      missingPackageProductDependencies: true,
-                    );
-                final expectedSettings = <String>[..._allSectionsMigrated(platform)];
-                expectedSettings[_nativeTargetSectionIndex] = migratedNativeTargetSection(
-                  platform,
-                  missingPackageProductDependencies: true,
-                );
+            test('successfully added when packageProductDependencies field is empty', () async {
+              final memoryFileSystem = MemoryFileSystem();
+              final testLogger = BufferLogger.test();
+              final project = FakeXcodeProject(
+                platform: platform.name,
+                fileSystem: memoryFileSystem,
+                logger: testLogger,
+              );
+              _createProjectFiles(project, platform);
 
-                final plistParser = FakePlistParser.multiple(<String>[
-                  _plutilOutput(settingsAsJsonBeforeMigration),
-                  _plutilOutput(_allSectionsMigratedAsJson(platform)),
-                ]);
+              final settingsBeforeMigration = <String>[..._allSectionsUnmigrated(platform)];
+              settingsBeforeMigration[_nativeTargetSectionIndex] = unmigratedNativeTargetSection(
+                platform,
+              );
+              project.xcodeProjectInfoFile.writeAsStringSync(
+                _projectSettings(settingsBeforeMigration),
+              );
+              final settingsAsJsonBeforeMigration = <String>[
+                ..._allSectionsUnmigratedAsJson(platform),
+              ];
 
-                final projectMigration = SwiftPackageManagerIntegrationMigration(
-                  project,
-                  platform,
-                  BuildInfo.debug,
-                  xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
+              final plistParser = FakePlistParser.multiple(<String>[
+                _plutilOutput(settingsAsJsonBeforeMigration),
+                _plutilOutput(_allSectionsMigratedAsJson(platform)),
+              ]);
+
+              final projectMigration = SwiftPackageManagerIntegrationMigration(
+                project,
+                platform,
+                BuildInfo.debug,
+                analytics: const NoOpAnalytics(),
+                plistParser: plistParser,
+                toolContext: FakeToolContext(
+                  config: FakeConfig(),
+                  flutterVersion: FakeFlutterVersion(),
+                  fs: memoryFileSystem,
                   logger: testLogger,
-                  fileSystem: memoryFileSystem,
-                  plistParser: plistParser,
-                );
-                await projectMigration.migrate();
-                expect(testLogger.errorText, isEmpty);
-                expect(
-                  testLogger.traceText.contains('PBXNativeTarget already migrated. Skipping...'),
-                  isFalse,
-                );
-                expect(
-                  project.xcodeProjectInfoFile.readAsStringSync(),
-                  _projectSettings(expectedSettings),
-                );
-                expect(plistParser.hasRemainingExpectations, isFalse);
-              },
-            );
+                  os: FakeOperatingSystemUtils(),
+                  platform: FakePlatform(),
+                ),
+                xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
+              );
+              await projectMigration.migrate();
+              expect(testLogger.errorText, isEmpty);
+              expect(
+                testLogger.traceText.contains('PBXNativeTarget already migrated. Skipping...'),
+                isFalse,
+              );
+              expect(
+                project.xcodeProjectInfoFile.readAsStringSync(),
+                _projectSettings(_allSectionsMigrated(platform)),
+              );
+              expect(plistParser.hasRemainingExpectations, isFalse);
+            });
 
-            testWithoutContext(
-              'successfully added when packageProductDependencies field is empty',
-              () async {
-                final memoryFileSystem = MemoryFileSystem();
-                final testLogger = BufferLogger.test();
-                final project = FakeXcodeProject(
-                  platform: platform.name,
-                  fileSystem: memoryFileSystem,
+            test('successfully added when packageProductDependencies field is not empty', () async {
+              final memoryFileSystem = MemoryFileSystem();
+              final testLogger = BufferLogger.test();
+              final project = FakeXcodeProject(
+                platform: platform.name,
+                fileSystem: memoryFileSystem,
+                logger: testLogger,
+              );
+              _createProjectFiles(project, platform);
+
+              final settingsBeforeMigration = <String>[..._allSectionsUnmigrated(platform)];
+              settingsBeforeMigration[_nativeTargetSectionIndex] = unmigratedNativeTargetSection(
+                platform,
+                withOtherDependency: true,
+              );
+              project.xcodeProjectInfoFile.writeAsStringSync(
+                _projectSettings(settingsBeforeMigration),
+              );
+              final settingsAsJsonBeforeMigration = <String>[
+                ..._allSectionsUnmigratedAsJson(platform),
+              ];
+              final expectedSettings = <String>[..._allSectionsMigrated(platform)];
+              expectedSettings[_nativeTargetSectionIndex] = migratedNativeTargetSection(
+                platform,
+                withOtherDependency: true,
+              );
+
+              final plistParser = FakePlistParser.multiple(<String>[
+                _plutilOutput(settingsAsJsonBeforeMigration),
+                _plutilOutput(_allSectionsMigratedAsJson(platform)),
+              ]);
+
+              final projectMigration = SwiftPackageManagerIntegrationMigration(
+                project,
+                platform,
+                BuildInfo.debug,
+                analytics: const NoOpAnalytics(),
+                plistParser: plistParser,
+                toolContext: FakeToolContext(
+                  config: FakeConfig(),
+                  flutterVersion: FakeFlutterVersion(),
+                  fs: memoryFileSystem,
                   logger: testLogger,
-                );
-                _createProjectFiles(project, platform);
-
-                final settingsBeforeMigration = <String>[..._allSectionsUnmigrated(platform)];
-                settingsBeforeMigration[_nativeTargetSectionIndex] = unmigratedNativeTargetSection(
-                  platform,
-                );
-                project.xcodeProjectInfoFile.writeAsStringSync(
-                  _projectSettings(settingsBeforeMigration),
-                );
-                final settingsAsJsonBeforeMigration = <String>[
-                  ..._allSectionsUnmigratedAsJson(platform),
-                ];
-
-                final plistParser = FakePlistParser.multiple(<String>[
-                  _plutilOutput(settingsAsJsonBeforeMigration),
-                  _plutilOutput(_allSectionsMigratedAsJson(platform)),
-                ]);
-
-                final projectMigration = SwiftPackageManagerIntegrationMigration(
-                  project,
-                  platform,
-                  BuildInfo.debug,
-                  xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
-                  logger: testLogger,
-                  fileSystem: memoryFileSystem,
-                  plistParser: plistParser,
-                );
-                await projectMigration.migrate();
-                expect(testLogger.errorText, isEmpty);
-                expect(
-                  testLogger.traceText.contains('PBXNativeTarget already migrated. Skipping...'),
-                  isFalse,
-                );
-                expect(
-                  project.xcodeProjectInfoFile.readAsStringSync(),
-                  _projectSettings(_allSectionsMigrated(platform)),
-                );
-                expect(plistParser.hasRemainingExpectations, isFalse);
-              },
-            );
-
-            testWithoutContext(
-              'successfully added when packageProductDependencies field is not empty',
-              () async {
-                final memoryFileSystem = MemoryFileSystem();
-                final testLogger = BufferLogger.test();
-                final project = FakeXcodeProject(
-                  platform: platform.name,
-                  fileSystem: memoryFileSystem,
-                  logger: testLogger,
-                );
-                _createProjectFiles(project, platform);
-
-                final settingsBeforeMigration = <String>[..._allSectionsUnmigrated(platform)];
-                settingsBeforeMigration[_nativeTargetSectionIndex] = unmigratedNativeTargetSection(
-                  platform,
-                  withOtherDependency: true,
-                );
-                project.xcodeProjectInfoFile.writeAsStringSync(
-                  _projectSettings(settingsBeforeMigration),
-                );
-                final settingsAsJsonBeforeMigration = <String>[
-                  ..._allSectionsUnmigratedAsJson(platform),
-                ];
-                final expectedSettings = <String>[..._allSectionsMigrated(platform)];
-                expectedSettings[_nativeTargetSectionIndex] = migratedNativeTargetSection(
-                  platform,
-                  withOtherDependency: true,
-                );
-
-                final plistParser = FakePlistParser.multiple(<String>[
-                  _plutilOutput(settingsAsJsonBeforeMigration),
-                  _plutilOutput(_allSectionsMigratedAsJson(platform)),
-                ]);
-
-                final projectMigration = SwiftPackageManagerIntegrationMigration(
-                  project,
-                  platform,
-                  BuildInfo.debug,
-                  xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
-                  logger: testLogger,
-                  fileSystem: memoryFileSystem,
-                  plistParser: plistParser,
-                );
-                await projectMigration.migrate();
-                expect(testLogger.errorText, isEmpty);
-                expect(
-                  testLogger.traceText.contains('PBXNativeTarget already migrated. Skipping...'),
-                  isFalse,
-                );
-                expect(
-                  project.xcodeProjectInfoFile.readAsStringSync(),
-                  _projectSettings(expectedSettings),
-                );
-                expect(plistParser.hasRemainingExpectations, isFalse);
-              },
-            );
+                  os: FakeOperatingSystemUtils(),
+                  platform: FakePlatform(),
+                ),
+                xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
+              );
+              await projectMigration.migrate();
+              expect(testLogger.errorText, isEmpty);
+              expect(
+                testLogger.traceText.contains('PBXNativeTarget already migrated. Skipping...'),
+                isFalse,
+              );
+              expect(
+                project.xcodeProjectInfoFile.readAsStringSync(),
+                _projectSettings(expectedSettings),
+              );
+              expect(plistParser.hasRemainingExpectations, isFalse);
+            });
           });
 
           group('migrate PBXProject', () {
-            testWithoutContext('fails if missing PBXProject section', () async {
+            test('fails if missing PBXProject section', () async {
               final memoryFileSystem = MemoryFileSystem();
               final testLogger = BufferLogger.test();
               final project = FakeXcodeProject(
@@ -2053,10 +3323,17 @@ void main() {
                 project,
                 platform,
                 BuildInfo.debug,
-                xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
-                logger: testLogger,
-                fileSystem: memoryFileSystem,
+                analytics: const NoOpAnalytics(),
                 plistParser: FakePlistParser(json: _plutilOutput(settingsAsJsonBeforeMigration)),
+                toolContext: FakeToolContext(
+                  config: FakeConfig(),
+                  flutterVersion: FakeFlutterVersion(),
+                  fs: memoryFileSystem,
+                  logger: testLogger,
+                  os: FakeOperatingSystemUtils(),
+                  platform: FakePlatform(),
+                ),
+                xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
               );
               await expectLater(
                 () => projectMigration.migrate(),
@@ -2064,7 +3341,7 @@ void main() {
               );
             });
 
-            testWithoutContext(
+            test(
               'fails if missing Runner project subsection following PBXProject begin header',
               () async {
                 final memoryFileSystem = MemoryFileSystem();
@@ -2094,10 +3371,17 @@ void main() {
                   project,
                   platform,
                   BuildInfo.debug,
-                  xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
-                  logger: testLogger,
-                  fileSystem: memoryFileSystem,
+                  analytics: const NoOpAnalytics(),
                   plistParser: FakePlistParser(json: _plutilOutput(settingsAsJsonBeforeMigration)),
+                  toolContext: FakeToolContext(
+                    config: FakeConfig(),
+                    flutterVersion: FakeFlutterVersion(),
+                    fs: memoryFileSystem,
+                    logger: testLogger,
+                    os: FakeOperatingSystemUtils(),
+                    platform: FakePlatform(),
+                  ),
+                  xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
                 );
                 await expectLater(
                   () => projectMigration.migrate(),
@@ -2106,7 +3390,7 @@ void main() {
               },
             );
 
-            testWithoutContext(
+            test(
               'fails if missing Runner project subsection before PBXProject end header',
               () async {
                 final memoryFileSystem = MemoryFileSystem();
@@ -2141,10 +3425,17 @@ void main() {
                   project,
                   platform,
                   BuildInfo.debug,
-                  xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
-                  logger: testLogger,
-                  fileSystem: memoryFileSystem,
+                  analytics: const NoOpAnalytics(),
                   plistParser: FakePlistParser(json: _plutilOutput(settingsAsJsonBeforeMigration)),
+                  toolContext: FakeToolContext(
+                    config: FakeConfig(),
+                    flutterVersion: FakeFlutterVersion(),
+                    fs: memoryFileSystem,
+                    logger: testLogger,
+                    os: FakeOperatingSystemUtils(),
+                    platform: FakePlatform(),
+                  ),
+                  xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
                 );
                 await expectLater(
                   () => projectMigration.migrate(),
@@ -2153,9 +3444,13 @@ void main() {
               },
             );
 
-            testWithoutContext('fails if missing Runner project in parsed settings', () async {
+            test('fails if missing Runner project in parsed settings', () async {
               final memoryFileSystem = MemoryFileSystem();
               final testLogger = BufferLogger.test();
+              final FakeAnalytics fakeAnalytics = getInitializedFakeAnalyticsInstance(
+                fs: memoryFileSystem,
+                fakeFlutterVersion: FakeFlutterVersion(),
+              );
               final project = FakeXcodeProject(
                 platform: platform.name,
                 fileSystem: memoryFileSystem,
@@ -2177,88 +3472,49 @@ void main() {
                 project,
                 platform,
                 BuildInfo.debug,
-                xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
-                logger: testLogger,
-                fileSystem: memoryFileSystem,
+                analytics: fakeAnalytics,
                 plistParser: FakePlistParser(json: _plutilOutput(settingsAsJsonBeforeMigration)),
+                toolContext: FakeToolContext(
+                  config: FakeConfig(),
+                  flutterVersion: FakeFlutterVersion(),
+                  fs: memoryFileSystem,
+                  logger: testLogger,
+                  os: FakeOperatingSystemUtils(),
+                  platform: FakePlatform(),
+                ),
+                xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
               );
               await expectLater(
                 () => projectMigration.migrate(),
                 throwsToolExit(message: 'Unable to find parsed PBXProject for Runner'),
               );
+              expect(
+                fakeAnalytics.sentEvents,
+                contains(
+                  Event.appleUsageEvent(
+                    workflow: 'swiftpm-migration-failure',
+                    parameter: 'full',
+                    result: 'Unable to find parsed PBXProject for Runner.',
+                  ),
+                ),
+              );
             });
 
-            testWithoutContext(
-              'successfully added when packageReferences field is missing',
+            test(
+              'fails and anonymizes names if missing CustomApp project in parsed settings',
               () async {
                 final memoryFileSystem = MemoryFileSystem();
                 final testLogger = BufferLogger.test();
+                final FakeAnalytics fakeAnalytics = getInitializedFakeAnalyticsInstance(
+                  fs: memoryFileSystem,
+                  fakeFlutterVersion: FakeFlutterVersion(),
+                );
                 final project = FakeXcodeProject(
                   platform: platform.name,
                   fileSystem: memoryFileSystem,
                   logger: testLogger,
                 );
-                _createProjectFiles(project, platform);
-
-                final settingsBeforeMigration = <String>[..._allSectionsUnmigrated(platform)];
-                settingsBeforeMigration[_projectSectionIndex] = unmigratedProjectSection(
-                  platform,
-                  missingPackageReferences: true,
-                );
-                project.xcodeProjectInfoFile.writeAsStringSync(
-                  _projectSettings(settingsBeforeMigration),
-                );
-
-                final settingsAsJsonBeforeMigration = <String>[
-                  ..._allSectionsUnmigratedAsJson(platform),
-                ];
-                settingsAsJsonBeforeMigration[_projectSectionIndex] =
-                    unmigratedProjectSectionAsJson(platform, missingPackageReferences: true);
-
-                final expectedSettings = <String>[..._allSectionsMigrated(platform)];
-                expectedSettings[_projectSectionIndex] = migratedProjectSection(
-                  platform,
-                  missingPackageReferences: true,
-                );
-
-                final plistParser = FakePlistParser.multiple(<String>[
-                  _plutilOutput(settingsAsJsonBeforeMigration),
-                  _plutilOutput(_allSectionsMigratedAsJson(platform)),
-                ]);
-
-                final projectMigration = SwiftPackageManagerIntegrationMigration(
-                  project,
-                  platform,
-                  BuildInfo.debug,
-                  xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
-                  logger: testLogger,
-                  fileSystem: memoryFileSystem,
-                  plistParser: plistParser,
-                );
-                await projectMigration.migrate();
-                expect(testLogger.errorText, isEmpty);
-                expect(
-                  testLogger.traceText.contains('PBXProject already migrated. Skipping...'),
-                  isFalse,
-                );
-                expect(
-                  project.xcodeProjectInfoFile.readAsStringSync(),
-                  _projectSettings(expectedSettings),
-                );
-                expect(plistParser.hasRemainingExpectations, isFalse);
-              },
-            );
-
-            testWithoutContext(
-              'successfully added when packageReferences field is empty',
-              () async {
-                final memoryFileSystem = MemoryFileSystem();
-                final testLogger = BufferLogger.test();
-                final project = FakeXcodeProject(
-                  platform: platform.name,
-                  fileSystem: memoryFileSystem,
-                  logger: testLogger,
-                );
+                project.hostAppProjectName = 'CustomApp';
                 _createProjectFiles(project, platform);
 
                 final settingsBeforeMigration = <String>[..._allSectionsUnmigrated(platform)];
@@ -2269,95 +3525,225 @@ void main() {
                 final settingsAsJsonBeforeMigration = <String>[
                   ..._allSectionsUnmigratedAsJson(platform),
                 ];
-
-                final plistParser = FakePlistParser.multiple(<String>[
-                  _plutilOutput(settingsAsJsonBeforeMigration),
-                  _plutilOutput(_allSectionsMigratedAsJson(platform)),
-                ]);
+                settingsAsJsonBeforeMigration.removeAt(_projectSectionIndex);
 
                 final projectMigration = SwiftPackageManagerIntegrationMigration(
                   project,
                   platform,
                   BuildInfo.debug,
+                  analytics: fakeAnalytics,
+                  plistParser: FakePlistParser(json: _plutilOutput(settingsAsJsonBeforeMigration)),
+                  toolContext: FakeToolContext(
+                    config: FakeConfig(),
+                    flutterVersion: FakeFlutterVersion(),
+                    fs: memoryFileSystem,
+                    logger: testLogger,
+                    os: FakeOperatingSystemUtils(),
+                    platform: FakePlatform(),
+                  ),
                   xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
-                  logger: testLogger,
-                  fileSystem: memoryFileSystem,
-                  plistParser: plistParser,
                 );
-                await projectMigration.migrate();
-                expect(testLogger.errorText, isEmpty);
-                expect(
-                  testLogger.traceText.contains('PBXProject already migrated. Skipping...'),
-                  isFalse,
+                await expectLater(
+                  () => projectMigration.migrate(),
+                  throwsToolExit(message: 'Unable to find parsed PBXProject for CustomApp'),
                 );
                 expect(
-                  project.xcodeProjectInfoFile.readAsStringSync(),
-                  _projectSettings(_allSectionsMigrated(platform)),
+                  fakeAnalytics.sentEvents,
+                  contains(
+                    Event.appleUsageEvent(
+                      workflow: 'swiftpm-migration-failure',
+                      parameter: 'full',
+                      result: 'Unable to find parsed PBXProject for custom.',
+                    ),
+                  ),
                 );
-                expect(plistParser.hasRemainingExpectations, isFalse);
               },
             );
 
-            testWithoutContext(
-              'successfully added when packageReferences field is not empty',
-              () async {
-                final memoryFileSystem = MemoryFileSystem();
-                final testLogger = BufferLogger.test();
-                final project = FakeXcodeProject(
-                  platform: platform.name,
-                  fileSystem: memoryFileSystem,
+            test('successfully added when packageReferences field is missing', () async {
+              final memoryFileSystem = MemoryFileSystem();
+              final testLogger = BufferLogger.test();
+              final project = FakeXcodeProject(
+                platform: platform.name,
+                fileSystem: memoryFileSystem,
+                logger: testLogger,
+              );
+              _createProjectFiles(project, platform);
+
+              final settingsBeforeMigration = <String>[..._allSectionsUnmigrated(platform)];
+              settingsBeforeMigration[_projectSectionIndex] = unmigratedProjectSection(
+                platform,
+                missingPackageReferences: true,
+              );
+              project.xcodeProjectInfoFile.writeAsStringSync(
+                _projectSettings(settingsBeforeMigration),
+              );
+
+              final settingsAsJsonBeforeMigration = <String>[
+                ..._allSectionsUnmigratedAsJson(platform),
+              ];
+              settingsAsJsonBeforeMigration[_projectSectionIndex] = unmigratedProjectSectionAsJson(
+                platform,
+                missingPackageReferences: true,
+              );
+
+              final expectedSettings = <String>[..._allSectionsMigrated(platform)];
+              expectedSettings[_projectSectionIndex] = migratedProjectSection(
+                platform,
+                missingPackageReferences: true,
+              );
+
+              final plistParser = FakePlistParser.multiple(<String>[
+                _plutilOutput(settingsAsJsonBeforeMigration),
+                _plutilOutput(_allSectionsMigratedAsJson(platform)),
+              ]);
+
+              final projectMigration = SwiftPackageManagerIntegrationMigration(
+                project,
+                platform,
+                BuildInfo.debug,
+                analytics: const NoOpAnalytics(),
+                plistParser: plistParser,
+                toolContext: FakeToolContext(
+                  config: FakeConfig(),
+                  flutterVersion: FakeFlutterVersion(),
+                  fs: memoryFileSystem,
                   logger: testLogger,
-                );
-                _createProjectFiles(project, platform);
+                  os: FakeOperatingSystemUtils(),
+                  platform: FakePlatform(),
+                ),
+                xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
+              );
+              await projectMigration.migrate();
+              expect(testLogger.errorText, isEmpty);
+              expect(
+                testLogger.traceText.contains('PBXProject already migrated. Skipping...'),
+                isFalse,
+              );
+              expect(
+                project.xcodeProjectInfoFile.readAsStringSync(),
+                _projectSettings(expectedSettings),
+              );
+              expect(plistParser.hasRemainingExpectations, isFalse);
+            });
 
-                final settingsBeforeMigration = <String>[..._allSectionsUnmigrated(platform)];
-                settingsBeforeMigration[_projectSectionIndex] = unmigratedProjectSection(
-                  platform,
-                  withOtherReference: true,
-                );
-                project.xcodeProjectInfoFile.writeAsStringSync(
-                  _projectSettings(settingsBeforeMigration),
-                );
-                final settingsAsJsonBeforeMigration = <String>[
-                  ..._allSectionsUnmigratedAsJson(platform),
-                ];
-                final expectedSettings = <String>[..._allSectionsMigrated(platform)];
-                expectedSettings[_projectSectionIndex] = migratedProjectSection(
-                  platform,
-                  withOtherReference: true,
-                );
+            test('successfully added when packageReferences field is empty', () async {
+              final memoryFileSystem = MemoryFileSystem();
+              final testLogger = BufferLogger.test();
+              final project = FakeXcodeProject(
+                platform: platform.name,
+                fileSystem: memoryFileSystem,
+                logger: testLogger,
+              );
+              _createProjectFiles(project, platform);
 
-                final plistParser = FakePlistParser.multiple(<String>[
-                  _plutilOutput(settingsAsJsonBeforeMigration),
-                  _plutilOutput(_allSectionsMigratedAsJson(platform)),
-                ]);
+              final settingsBeforeMigration = <String>[..._allSectionsUnmigrated(platform)];
+              settingsBeforeMigration[_projectSectionIndex] = unmigratedProjectSection(platform);
+              project.xcodeProjectInfoFile.writeAsStringSync(
+                _projectSettings(settingsBeforeMigration),
+              );
+              final settingsAsJsonBeforeMigration = <String>[
+                ..._allSectionsUnmigratedAsJson(platform),
+              ];
 
-                final projectMigration = SwiftPackageManagerIntegrationMigration(
-                  project,
-                  platform,
-                  BuildInfo.debug,
-                  xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
+              final plistParser = FakePlistParser.multiple(<String>[
+                _plutilOutput(settingsAsJsonBeforeMigration),
+                _plutilOutput(_allSectionsMigratedAsJson(platform)),
+              ]);
+
+              final projectMigration = SwiftPackageManagerIntegrationMigration(
+                project,
+                platform,
+                BuildInfo.debug,
+                analytics: const NoOpAnalytics(),
+                plistParser: plistParser,
+                toolContext: FakeToolContext(
+                  config: FakeConfig(),
+                  flutterVersion: FakeFlutterVersion(),
+                  fs: memoryFileSystem,
                   logger: testLogger,
-                  fileSystem: memoryFileSystem,
-                  plistParser: plistParser,
-                );
-                await projectMigration.migrate();
-                expect(testLogger.errorText, isEmpty);
-                expect(
-                  testLogger.traceText.contains('PBXProject already migrated. Skipping...'),
-                  isFalse,
-                );
-                expect(
-                  project.xcodeProjectInfoFile.readAsStringSync(),
-                  _projectSettings(expectedSettings),
-                );
-                expect(plistParser.hasRemainingExpectations, isFalse);
-              },
-            );
+                  os: FakeOperatingSystemUtils(),
+                  platform: FakePlatform(),
+                ),
+                xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
+              );
+              await projectMigration.migrate();
+              expect(testLogger.errorText, isEmpty);
+              expect(
+                testLogger.traceText.contains('PBXProject already migrated. Skipping...'),
+                isFalse,
+              );
+              expect(
+                project.xcodeProjectInfoFile.readAsStringSync(),
+                _projectSettings(_allSectionsMigrated(platform)),
+              );
+              expect(plistParser.hasRemainingExpectations, isFalse);
+            });
+
+            test('successfully added when packageReferences field is not empty', () async {
+              final memoryFileSystem = MemoryFileSystem();
+              final testLogger = BufferLogger.test();
+              final project = FakeXcodeProject(
+                platform: platform.name,
+                fileSystem: memoryFileSystem,
+                logger: testLogger,
+              );
+              _createProjectFiles(project, platform);
+
+              final settingsBeforeMigration = <String>[..._allSectionsUnmigrated(platform)];
+              settingsBeforeMigration[_projectSectionIndex] = unmigratedProjectSection(
+                platform,
+                withOtherReference: true,
+              );
+              project.xcodeProjectInfoFile.writeAsStringSync(
+                _projectSettings(settingsBeforeMigration),
+              );
+              final settingsAsJsonBeforeMigration = <String>[
+                ..._allSectionsUnmigratedAsJson(platform),
+              ];
+              final expectedSettings = <String>[..._allSectionsMigrated(platform)];
+              expectedSettings[_projectSectionIndex] = migratedProjectSection(
+                platform,
+                withOtherReference: true,
+              );
+
+              final plistParser = FakePlistParser.multiple(<String>[
+                _plutilOutput(settingsAsJsonBeforeMigration),
+                _plutilOutput(_allSectionsMigratedAsJson(platform)),
+              ]);
+
+              final projectMigration = SwiftPackageManagerIntegrationMigration(
+                project,
+                platform,
+                BuildInfo.debug,
+                analytics: const NoOpAnalytics(),
+                plistParser: plistParser,
+                toolContext: FakeToolContext(
+                  config: FakeConfig(),
+                  flutterVersion: FakeFlutterVersion(),
+                  fs: memoryFileSystem,
+                  logger: testLogger,
+                  os: FakeOperatingSystemUtils(),
+                  platform: FakePlatform(),
+                ),
+                xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
+              );
+              await projectMigration.migrate();
+              expect(testLogger.errorText, isEmpty);
+              expect(
+                testLogger.traceText.contains('PBXProject already migrated. Skipping...'),
+                isFalse,
+              );
+              expect(
+                project.xcodeProjectInfoFile.readAsStringSync(),
+                _projectSettings(expectedSettings),
+              );
+              expect(plistParser.hasRemainingExpectations, isFalse);
+            });
           });
 
           group('migrate XCLocalSwiftPackageReference', () {
-            testWithoutContext('fails if unable to find section to append it after', () async {
+            test('fails if unable to find section to append it after', () async {
               final memoryFileSystem = MemoryFileSystem();
               final testLogger = BufferLogger.test();
               final project = FakeXcodeProject(
@@ -2376,10 +3762,17 @@ void main() {
                 project,
                 platform,
                 BuildInfo.debug,
-                xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
-                logger: testLogger,
-                fileSystem: memoryFileSystem,
+                analytics: const NoOpAnalytics(),
                 plistParser: FakePlistParser(json: _plutilOutput(settingsAsJsonBeforeMigration)),
+                toolContext: FakeToolContext(
+                  config: FakeConfig(),
+                  flutterVersion: FakeFlutterVersion(),
+                  fs: memoryFileSystem,
+                  logger: testLogger,
+                  os: FakeOperatingSystemUtils(),
+                  platform: FakePlatform(),
+                ),
+                xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
               );
               await expectLater(
                 () => projectMigration.migrate(),
@@ -2387,7 +3780,7 @@ void main() {
               );
             });
 
-            testWithoutContext('successfully added when section is missing', () async {
+            test('successfully added when section is missing', () async {
               final memoryFileSystem = MemoryFileSystem();
               final testLogger = BufferLogger.test();
               final project = FakeXcodeProject(
@@ -2418,10 +3811,17 @@ void main() {
                 project,
                 platform,
                 BuildInfo.debug,
-                xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
-                logger: testLogger,
-                fileSystem: memoryFileSystem,
+                analytics: const NoOpAnalytics(),
                 plistParser: plistParser,
+                toolContext: FakeToolContext(
+                  config: FakeConfig(),
+                  flutterVersion: FakeFlutterVersion(),
+                  fs: memoryFileSystem,
+                  logger: testLogger,
+                  os: FakeOperatingSystemUtils(),
+                  platform: FakePlatform(),
+                ),
+                xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
               );
               await projectMigration.migrate();
               expect(testLogger.errorText, isEmpty);
@@ -2438,7 +3838,7 @@ void main() {
               expect(plistParser.hasRemainingExpectations, isFalse);
             });
 
-            testWithoutContext('successfully added when section is empty', () async {
+            test('successfully added when section is empty', () async {
               final memoryFileSystem = MemoryFileSystem();
               final testLogger = BufferLogger.test();
               final project = FakeXcodeProject(
@@ -2467,10 +3867,17 @@ void main() {
                 project,
                 platform,
                 BuildInfo.debug,
-                xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
-                logger: testLogger,
-                fileSystem: memoryFileSystem,
+                analytics: const NoOpAnalytics(),
                 plistParser: plistParser,
+                toolContext: FakeToolContext(
+                  config: FakeConfig(),
+                  flutterVersion: FakeFlutterVersion(),
+                  fs: memoryFileSystem,
+                  logger: testLogger,
+                  os: FakeOperatingSystemUtils(),
+                  platform: FakePlatform(),
+                ),
+                xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
               );
               await projectMigration.migrate();
               expect(testLogger.errorText, isEmpty);
@@ -2487,7 +3894,7 @@ void main() {
               expect(plistParser.hasRemainingExpectations, isFalse);
             });
 
-            testWithoutContext('successfully added when section is not empty', () async {
+            test('successfully added when section is not empty', () async {
               final memoryFileSystem = MemoryFileSystem();
               final testLogger = BufferLogger.test();
               final project = FakeXcodeProject(
@@ -2519,10 +3926,17 @@ void main() {
                 project,
                 platform,
                 BuildInfo.debug,
-                xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
-                logger: testLogger,
-                fileSystem: memoryFileSystem,
+                analytics: const NoOpAnalytics(),
                 plistParser: plistParser,
+                toolContext: FakeToolContext(
+                  config: FakeConfig(),
+                  flutterVersion: FakeFlutterVersion(),
+                  fs: memoryFileSystem,
+                  logger: testLogger,
+                  os: FakeOperatingSystemUtils(),
+                  platform: FakePlatform(),
+                ),
+                xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
               );
               await projectMigration.migrate();
               expect(testLogger.errorText, isEmpty);
@@ -2541,7 +3955,7 @@ void main() {
           });
 
           group('migrate XCSwiftPackageProductDependency', () {
-            testWithoutContext('fails if unable to find section to append it after', () async {
+            test('fails if unable to find section to append it after', () async {
               final memoryFileSystem = MemoryFileSystem();
               final testLogger = BufferLogger.test();
               final project = FakeXcodeProject(
@@ -2560,10 +3974,17 @@ void main() {
                 project,
                 platform,
                 BuildInfo.debug,
-                xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
-                logger: testLogger,
-                fileSystem: memoryFileSystem,
+                analytics: const NoOpAnalytics(),
                 plistParser: FakePlistParser(json: _plutilOutput(settingsAsJsonBeforeMigration)),
+                toolContext: FakeToolContext(
+                  config: FakeConfig(),
+                  flutterVersion: FakeFlutterVersion(),
+                  fs: memoryFileSystem,
+                  logger: testLogger,
+                  os: FakeOperatingSystemUtils(),
+                  platform: FakePlatform(),
+                ),
+                xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
               );
               await expectLater(
                 () => projectMigration.migrate(),
@@ -2571,7 +3992,7 @@ void main() {
               );
             });
 
-            testWithoutContext('successfully added when section is missing', () async {
+            test('successfully added when section is missing', () async {
               final memoryFileSystem = MemoryFileSystem();
               final testLogger = BufferLogger.test();
               final project = FakeXcodeProject(
@@ -2599,10 +4020,17 @@ void main() {
                 project,
                 platform,
                 BuildInfo.debug,
-                xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
-                logger: testLogger,
-                fileSystem: memoryFileSystem,
+                analytics: const NoOpAnalytics(),
                 plistParser: plistParser,
+                toolContext: FakeToolContext(
+                  config: FakeConfig(),
+                  flutterVersion: FakeFlutterVersion(),
+                  fs: memoryFileSystem,
+                  logger: testLogger,
+                  os: FakeOperatingSystemUtils(),
+                  platform: FakePlatform(),
+                ),
+                xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
               );
               await projectMigration.migrate();
               expect(testLogger.errorText, isEmpty);
@@ -2619,7 +4047,7 @@ void main() {
               expect(plistParser.hasRemainingExpectations, isFalse);
             });
 
-            testWithoutContext('successfully added when section is empty', () async {
+            test('successfully added when section is empty', () async {
               final memoryFileSystem = MemoryFileSystem();
               final testLogger = BufferLogger.test();
               final project = FakeXcodeProject(
@@ -2648,10 +4076,17 @@ void main() {
                 project,
                 platform,
                 BuildInfo.debug,
-                xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
-                logger: testLogger,
-                fileSystem: memoryFileSystem,
+                analytics: const NoOpAnalytics(),
                 plistParser: plistParser,
+                toolContext: FakeToolContext(
+                  config: FakeConfig(),
+                  flutterVersion: FakeFlutterVersion(),
+                  fs: memoryFileSystem,
+                  logger: testLogger,
+                  os: FakeOperatingSystemUtils(),
+                  platform: FakePlatform(),
+                ),
+                xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
               );
               await projectMigration.migrate();
               expect(testLogger.errorText, isEmpty);
@@ -2668,7 +4103,7 @@ void main() {
               expect(plistParser.hasRemainingExpectations, isFalse);
             });
 
-            testWithoutContext('successfully added when section is not empty', () async {
+            test('successfully added when section is not empty', () async {
               final memoryFileSystem = MemoryFileSystem();
               final testLogger = BufferLogger.test();
               final project = FakeXcodeProject(
@@ -2700,10 +4135,17 @@ void main() {
                 project,
                 platform,
                 BuildInfo.debug,
-                xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
-                logger: testLogger,
-                fileSystem: memoryFileSystem,
+                analytics: const NoOpAnalytics(),
                 plistParser: plistParser,
+                toolContext: FakeToolContext(
+                  config: FakeConfig(),
+                  flutterVersion: FakeFlutterVersion(),
+                  fs: memoryFileSystem,
+                  logger: testLogger,
+                  os: FakeOperatingSystemUtils(),
+                  platform: FakePlatform(),
+                ),
+                xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
               );
               await projectMigration.migrate();
               expect(testLogger.errorText, isEmpty);
@@ -2721,98 +4163,13 @@ void main() {
             });
           });
 
-          testWithoutContext('migrates only PBXFileReference and PBXGroup', () async {
+          test('throw if settings not updated correctly', () async {
             final memoryFileSystem = MemoryFileSystem();
             final testLogger = BufferLogger.test();
-            final project = FakeXcodeProject(
-              platform: platform.name,
-              fileSystem: memoryFileSystem,
-              logger: testLogger,
+            final FakeAnalytics fakeAnalytics = getInitializedFakeAnalyticsInstance(
+              fs: memoryFileSystem,
+              fakeFlutterVersion: FakeFlutterVersion(),
             );
-            _createProjectFiles(project, platform);
-
-            final settingsBeforeMigration = <String>[..._allSectionsMigrated(platform)];
-            settingsBeforeMigration[_fileReferenceSectionIndex] = unmigratedFileReferenceSection;
-            settingsBeforeMigration[_groupSectionIndex] = unmigratedGroupSection(platform);
-            project.xcodeProjectInfoFile.writeAsStringSync(
-              _projectSettings(settingsBeforeMigration),
-            );
-
-            final settingsAsJsonBeforeMigration = <String>[..._allSectionsMigratedAsJson(platform)];
-            settingsAsJsonBeforeMigration[_fileReferenceSectionIndex] =
-                unmigratedFileReferenceAsJson;
-            settingsAsJsonBeforeMigration[_groupSectionIndex] = unmigratedGroupSectionAsJson(
-              platform,
-            );
-
-            final plistParser = FakePlistParser.multiple(<String>[
-              _plutilOutput(settingsAsJsonBeforeMigration),
-              _plutilOutput(_allSectionsMigratedAsJson(platform)),
-            ]);
-
-            final projectMigration = SwiftPackageManagerIntegrationMigration(
-              project,
-              platform,
-              BuildInfo.debug,
-              xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
-              logger: testLogger,
-              fileSystem: memoryFileSystem,
-              plistParser: plistParser,
-            );
-            await projectMigration.migrate();
-            expect(testLogger.errorText, isEmpty);
-            expect(
-              testLogger.traceText.contains('PBXBuildFile already migrated. Skipping...'),
-              isTrue,
-            );
-            expect(
-              testLogger.traceText.contains('PBXFileReference already migrated. Skipping...'),
-              isFalse,
-            );
-            expect(
-              testLogger.traceText.contains(
-                'PBXFrameworksBuildPhase already migrated. Skipping...',
-              ),
-              isTrue,
-            );
-            expect(
-              testLogger.traceText.contains('PBXGroup already migrated. Skipping...'),
-              isFalse,
-            );
-            expect(
-              testLogger.traceText.contains('PBXNativeTarget already migrated. Skipping...'),
-              isTrue,
-            );
-            expect(
-              testLogger.traceText.contains('PBXProject already migrated. Skipping...'),
-              isTrue,
-            );
-            expect(
-              testLogger.traceText.contains(
-                'XCLocalSwiftPackageReference already migrated. Skipping...',
-              ),
-              isTrue,
-            );
-            expect(
-              testLogger.traceText.contains(
-                'XCSwiftPackageProductDependency already migrated. Skipping...',
-              ),
-              isTrue,
-            );
-            settingsBeforeMigration[_fileReferenceSectionIndex] = migratedFileReferenceSection(
-              platform,
-            );
-            settingsBeforeMigration[_groupSectionIndex] = migratedGroupSection(platform);
-            expect(
-              project.xcodeProjectInfoFile.readAsStringSync(),
-              _projectSettings(settingsBeforeMigration),
-            );
-            expect(plistParser.hasRemainingExpectations, isFalse);
-          });
-
-          testWithoutContext('throw if settings not updated correctly', () async {
-            final memoryFileSystem = MemoryFileSystem();
-            final testLogger = BufferLogger.test();
             final project = FakeXcodeProject(
               platform: platform.name,
               fileSystem: memoryFileSystem,
@@ -2832,10 +4189,17 @@ void main() {
               project,
               platform,
               BuildInfo.debug,
-              xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
-              logger: testLogger,
-              fileSystem: memoryFileSystem,
+              analytics: fakeAnalytics,
               plistParser: plistParser,
+              toolContext: FakeToolContext(
+                config: FakeConfig(),
+                flutterVersion: FakeFlutterVersion(),
+                fs: memoryFileSystem,
+                logger: testLogger,
+                os: FakeOperatingSystemUtils(),
+                platform: FakePlatform(),
+              ),
+              xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
             );
             await expectLater(
               () => projectMigration.migrate(),
@@ -2847,17 +4211,7 @@ void main() {
             );
             expect(
               testLogger.errorText,
-              contains(
-                'PBXFileReference for FlutterGeneratedPluginSwiftPackage was not migrated or was migrated incorrectly.',
-              ),
-            );
-            expect(
-              testLogger.errorText,
               contains('PBXFrameworksBuildPhase was not migrated or was migrated incorrectly.'),
-            );
-            expect(
-              testLogger.errorText,
-              contains('PBXGroup was not migrated or was migrated incorrectly.'),
             );
             expect(
               testLogger.errorText,
@@ -2879,15 +4233,261 @@ void main() {
                 'XCSwiftPackageProductDependency was not migrated or was migrated incorrectly.',
               ),
             );
+            expect(
+              fakeAnalytics.sentEvents,
+              contains(
+                Event.appleUsageEvent(
+                  workflow: 'swiftpm-migration-failure',
+                  parameter: 'full',
+                  result: 'Settings were not updated correctly.',
+                ),
+              ),
+            );
+          });
+
+          test('migrates FlutterGeneratedPluginSwiftPackage file and group when already partially migrated', () async {
+            final memoryFileSystem = MemoryFileSystem();
+            final testLogger = BufferLogger.test();
+            final FakeAnalytics fakeAnalytics = getInitializedFakeAnalyticsInstance(
+              fs: memoryFileSystem,
+              fakeFlutterVersion: FakeFlutterVersion(),
+            );
+            final project = FakeXcodeProject(
+              platform: platform.name,
+              fileSystem: memoryFileSystem,
+              logger: testLogger,
+            );
+            _createProjectFiles(project, platform);
+
+            final settingsBeforeMigration = <String>[..._allSectionsMigrated(platform)];
+            settingsBeforeMigration[_fileReferenceSectionIndex] = unmigratedFileReferenceSection;
+            settingsBeforeMigration[_groupSectionIndex] = unmigratedGroupSection(platform);
+            project.xcodeProjectInfoFile.writeAsStringSync(
+              _projectSettings(settingsBeforeMigration),
+            );
+            final settingsAsJsonBeforeMigration = <String>[..._allSectionsMigratedAsJson(platform)];
+            settingsAsJsonBeforeMigration[_fileReferenceSectionIndex] =
+                unmigratedFileReferenceAsJson(platform);
+            settingsAsJsonBeforeMigration[_groupSectionIndex] = unmigratedGroupSectionAsJson(
+              platform,
+            );
+
+            final plistParser = FakePlistParser.multiple(<String>[
+              _plutilOutput(settingsAsJsonBeforeMigration),
+              _plutilOutput(_allSectionsMigratedAsJson(platform)),
+            ]);
+
+            final projectMigration = SwiftPackageManagerIntegrationMigration(
+              project,
+              platform,
+              BuildInfo.debug,
+              analytics: fakeAnalytics,
+              plistParser: plistParser,
+              toolContext: FakeToolContext(
+                config: FakeConfig(),
+                flutterVersion: FakeFlutterVersion(),
+                fs: memoryFileSystem,
+                logger: testLogger,
+                os: FakeOperatingSystemUtils(),
+                platform: FakePlatform(),
+              ),
+              xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
+            );
+            await projectMigration.migrate();
+            expect(
+              testLogger.traceText,
+              'Runner.xcscheme already migrated. Skipping...\n'
+              'Updating project settings...\n'
+              'Validating project settings...\n',
+            );
+            expect(testLogger.errorText, isEmpty);
+            expect(
+              project.xcodeProjectInfoFile.readAsStringSync(),
+              _projectSettings([..._allSectionsMigrated(platform)]),
+            );
+            expect(plistParser.hasRemainingExpectations, isFalse);
+            expect(
+              fakeAnalytics.sentEvents,
+              contains(
+                Event.appleUsageEvent(workflow: 'swiftpm-migration-success', parameter: 'optional'),
+              ),
+            );
+          });
+
+          group('migrates plugin when already partially migrated', () {
+            late MemoryFileSystem memoryFileSystem;
+            setUp(() {
+              memoryFileSystem = MemoryFileSystem.test();
+            });
+
+            test('successfully added', () async {
+              final testLogger = BufferLogger.test();
+              final FakeAnalytics fakeAnalytics = getInitializedFakeAnalyticsInstance(
+                fs: memoryFileSystem,
+                fakeFlutterVersion: FakeFlutterVersion(),
+              );
+              final project = FakeXcodeProject(
+                platform: platform.name,
+                fileSystem: memoryFileSystem,
+                logger: testLogger,
+                projectDir: memoryFileSystem.currentDirectory
+                    .childDirectory(pluginName)
+                    .childDirectory('example/${platform.name}'),
+                plugins: [
+                  FakePlugin(
+                    name: pluginName,
+                    swiftPackagePath: '/$pluginName/${platform.name}/$pluginName',
+                  ),
+                ],
+              );
+              _createProjectFiles(project, platform, isExampleApp: true);
+
+              final settingsBeforeMigration = <String>[..._allSectionsMigrated(platform)];
+              project.xcodeProjectInfoFile.writeAsStringSync(
+                _projectSettings(settingsBeforeMigration),
+              );
+              final settingsAsJsonBeforeMigration = <String>[
+                ..._allSectionsMigratedAsJson(platform),
+              ];
+
+              final expectedSettings = <String>[
+                ..._allSectionsMigrated(platform, includePlugin: true),
+              ];
+              final plistParser = FakePlistParser.multiple(<String>[
+                _plutilOutput(settingsAsJsonBeforeMigration),
+                _plutilOutput(_allSectionsMigratedAsJson(platform, includePlugin: true)),
+              ]);
+
+              final projectMigration = SwiftPackageManagerIntegrationMigration(
+                project,
+                platform,
+                BuildInfo.debug,
+                analytics: fakeAnalytics,
+                plistParser: plistParser,
+                toolContext: FakeToolContext(
+                  config: FakeConfig(),
+                  flutterVersion: FakeFlutterVersion(),
+                  fs: memoryFileSystem,
+                  logger: testLogger,
+                  os: FakeOperatingSystemUtils(),
+                  platform: FakePlatform(),
+                ),
+                xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
+              );
+              await projectMigration.migrate();
+              expect(
+                testLogger.traceText,
+                'Runner.xcscheme already migrated. Skipping...\n'
+                'PBXFileReference for 78E0A7A72DC9AD7400C4905E already migrated. Skipping...\n'
+                'PBXGroup for 78E0A7A72DC9AD7400C4905E already migrated. Skipping...\n'
+                'Updating project settings...\n'
+                'Validating project settings...\n',
+              );
+              expect(testLogger.errorText, isEmpty);
+              expect(
+                project.xcodeProjectInfoFile.readAsStringSync(),
+                _projectSettings(expectedSettings),
+              );
+              expect(plistParser.hasRemainingExpectations, isFalse);
+              expect(
+                fakeAnalytics.sentEvents,
+                contains(
+                  Event.appleUsageEvent(
+                    workflow: 'swiftpm-migration-success',
+                    parameter: 'optional',
+                  ),
+                ),
+              );
+            });
+
+            test('failure does not throw', () async {
+              final testLogger = BufferLogger.test();
+              final FakeAnalytics fakeAnalytics = getInitializedFakeAnalyticsInstance(
+                fs: memoryFileSystem,
+                fakeFlutterVersion: FakeFlutterVersion(),
+              );
+              final project = FakeXcodeProject(
+                platform: platform.name,
+                fileSystem: memoryFileSystem,
+                logger: testLogger,
+                projectDir: memoryFileSystem.currentDirectory
+                    .childDirectory(pluginName)
+                    .childDirectory('example/${platform.name}'),
+                plugins: [
+                  FakePlugin(
+                    name: pluginName,
+                    swiftPackagePath: '/$pluginName/${platform.name}/$pluginName',
+                  ),
+                ],
+              );
+              _createProjectFiles(project, platform, isExampleApp: true);
+
+              final settingsBeforeMigration = <String>[..._allSectionsMigrated(platform)];
+              project.xcodeProjectInfoFile.writeAsStringSync(
+                _projectSettings(settingsBeforeMigration),
+              );
+              final settingsAsJsonBeforeMigration = <String>[
+                ..._allSectionsMigratedAsJson(platform),
+              ];
+
+              final plistParser = FakePlistParser.multiple(<String>[
+                _plutilOutput(settingsAsJsonBeforeMigration),
+              ]);
+
+              final projectMigration = SwiftPackageManagerIntegrationMigration(
+                project,
+                platform,
+                BuildInfo.debug,
+                analytics: fakeAnalytics,
+                plistParser: plistParser,
+                toolContext: FakeToolContext(
+                  config: FakeConfig(),
+                  flutterVersion: FakeFlutterVersion(),
+                  fs: memoryFileSystem,
+                  logger: testLogger,
+                  os: FakeOperatingSystemUtils(),
+                  platform: FakePlatform(),
+                ),
+                xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
+              );
+              await projectMigration.migrate();
+              expect(testLogger.errorText, isEmpty);
+              expect(
+                testLogger.traceText,
+                contains(
+                  "An error occurred when adding the plugin's Swift package to the Xcode project",
+                ),
+              );
+              expect(
+                project.xcodeProjectInfoFile.readAsStringSync(),
+                _projectSettings(settingsBeforeMigration),
+              );
+              expect(plistParser.hasRemainingExpectations, isFalse);
+              expect(
+                fakeAnalytics.sentEvents,
+                contains(
+                  Event.appleUsageEvent(
+                    workflow: 'swiftpm-migration-failure',
+                    parameter: 'optional',
+                    result: 'Failed to parse project settings.',
+                  ),
+                ),
+              );
+            });
           });
         });
       }
     });
 
     group('validate project settings', () {
-      testWithoutContext('throw if settings fail to compile', () async {
+      test('throw if settings fail to compile', () async {
         final memoryFileSystem = MemoryFileSystem();
         final testLogger = BufferLogger.test();
+        final FakeAnalytics fakeAnalytics = getInitializedFakeAnalyticsInstance(
+          fs: memoryFileSystem,
+          fakeFlutterVersion: FakeFlutterVersion(),
+        );
+        final crashReportSender = FakeCrashReportSender();
         const FlutterDarwinPlatform platform = FlutterDarwinPlatform.ios;
         final project = FakeXcodeProject(
           platform: platform.name,
@@ -2908,18 +4508,225 @@ void main() {
           project,
           platform,
           BuildInfo.debug,
-          xcodeProjectInterpreter: FakeXcodeProjectInterpreter(throwErrorOnGetInfo: true),
-          logger: testLogger,
-          fileSystem: memoryFileSystem,
+          analytics: fakeAnalytics,
+          crashReportSenderFactory: () => crashReportSender,
           plistParser: plistParser,
+          toolContext: FakeToolContext(
+            config: FakeConfig(),
+            flutterVersion: FakeFlutterVersion(),
+            fs: memoryFileSystem,
+            logger: testLogger,
+            os: FakeOperatingSystemUtils(),
+            platform: FakePlatform(),
+          ),
+          xcodeProjectInterpreter: FakeXcodeProjectInterpreter(throwErrorOnGetInfo: true),
         );
         await expectLater(
           () => projectMigration.migrate(),
           throwsToolExit(message: 'Unable to get Xcode project information'),
         );
+        expect(
+          fakeAnalytics.sentEvents,
+          contains(
+            Event.appleUsageEvent(
+              workflow: 'swiftpm-migration-failure',
+              parameter: 'full',
+              result: 'Xcode failed for unknown reason.',
+            ),
+          ),
+        );
+        expect(crashReportSender.sentReports, hasLength(1));
+        final SentCrashReport report = crashReportSender.sentReports.single;
+        expect(report.command, 'swiftpm-migration');
+        expect(
+          report.error,
+          isA<ToolExit>().having(
+            (ToolExit e) => e.message,
+            'message',
+            'Unable to get Xcode project information',
+          ),
+        );
+        expect(report.flutterVersion, 'master/11111111111111111111');
+        expect(report.typeId, 'XcodeBuildError');
       });
 
-      testWithoutContext('restore project settings from backup on failure', () async {
+      test('throw if settings fail to compile due to package dependencies', () async {
+        final memoryFileSystem = MemoryFileSystem();
+        final testLogger = BufferLogger.test();
+        final FakeAnalytics fakeAnalytics = getInitializedFakeAnalyticsInstance(
+          fs: memoryFileSystem,
+          fakeFlutterVersion: FakeFlutterVersion(),
+        );
+        final crashReportSender = FakeCrashReportSender();
+        const FlutterDarwinPlatform platform = FlutterDarwinPlatform.ios;
+        final project = FakeXcodeProject(
+          platform: platform.name,
+          fileSystem: memoryFileSystem,
+          logger: testLogger,
+        );
+        _createProjectFiles(project, platform);
+        project.xcodeProjectInfoFile.writeAsStringSync(
+          _projectSettings(_allSectionsUnmigrated(platform)),
+        );
+
+        final plistParser = FakePlistParser.multiple(<String>[
+          _plutilOutput(_allSectionsUnmigratedAsJson(platform)),
+          _plutilOutput(_allSectionsMigratedAsJson(platform)),
+        ]);
+
+        final projectMigration = SwiftPackageManagerIntegrationMigration(
+          project,
+          platform,
+          BuildInfo.debug,
+          analytics: fakeAnalytics,
+          crashReportSenderFactory: () => crashReportSender,
+          plistParser: plistParser,
+          toolContext: FakeToolContext(
+            config: FakeConfig(),
+            flutterVersion: FakeFlutterVersion(),
+            fs: memoryFileSystem,
+            logger: testLogger,
+            os: FakeOperatingSystemUtils(),
+            platform: FakePlatform(),
+          ),
+          xcodeProjectInterpreter: FakeXcodeProjectInterpreter(
+            errorMessageOnGetInfo: 'Could not resolve package dependencies: network error',
+          ),
+        );
+        await expectLater(
+          () => projectMigration.migrate(),
+          throwsToolExit(message: 'Could not resolve package dependencies: network error'),
+        );
+        expect(
+          fakeAnalytics.sentEvents,
+          contains(
+            Event.appleUsageEvent(
+              workflow: 'swiftpm-migration-failure',
+              parameter: 'full',
+              result: 'Xcode could not resolve package dependencies.',
+            ),
+          ),
+        );
+        expect(crashReportSender.sentReports, hasLength(1));
+        final SentCrashReport report = crashReportSender.sentReports.single;
+        expect(report.command, 'swiftpm-migration');
+        expect(
+          report.error,
+          isA<ToolExit>().having(
+            (ToolExit e) => e.message,
+            'message',
+            'Could not resolve package dependencies: network error',
+          ),
+        );
+        expect(report.flutterVersion, 'master/11111111111111111111');
+        expect(report.typeId, 'XcodeBuildError');
+      });
+
+      test('does not send crash report if crashReportSenderFactory is null', () async {
+        final memoryFileSystem = MemoryFileSystem();
+        final testLogger = BufferLogger.test();
+        final FakeAnalytics fakeAnalytics = getInitializedFakeAnalyticsInstance(
+          fs: memoryFileSystem,
+          fakeFlutterVersion: FakeFlutterVersion(),
+        );
+        const FlutterDarwinPlatform platform = FlutterDarwinPlatform.ios;
+        final project = FakeXcodeProject(
+          platform: platform.name,
+          fileSystem: memoryFileSystem,
+          logger: testLogger,
+        );
+        _createProjectFiles(project, platform);
+        project.xcodeProjectInfoFile.writeAsStringSync(
+          _projectSettings(_allSectionsUnmigrated(platform)),
+        );
+
+        final plistParser = FakePlistParser.multiple(<String>[
+          _plutilOutput(_allSectionsUnmigratedAsJson(platform)),
+          _plutilOutput(_allSectionsMigratedAsJson(platform)),
+        ]);
+
+        final projectMigration = SwiftPackageManagerIntegrationMigration(
+          project,
+          platform,
+          BuildInfo.debug,
+          analytics: fakeAnalytics,
+          plistParser: plistParser,
+          toolContext: FakeToolContext(
+            config: FakeConfig(),
+            flutterVersion: FakeFlutterVersion(),
+            fs: memoryFileSystem,
+            logger: testLogger,
+            os: FakeOperatingSystemUtils(),
+            platform: FakePlatform(),
+          ),
+          xcodeProjectInterpreter: FakeXcodeProjectInterpreter(throwErrorOnGetInfo: true),
+        );
+        await expectLater(
+          () => projectMigration.migrate(),
+          throwsToolExit(message: 'Unable to get Xcode project information'),
+        );
+        expect(
+          fakeAnalytics.sentEvents,
+          contains(
+            Event.appleUsageEvent(
+              workflow: 'swiftpm-migration-failure',
+              parameter: 'full',
+              result: 'Xcode failed for unknown reason.',
+            ),
+          ),
+        );
+        expect(testLogger.traceText, isNot(contains('Sending crash report to Google.')));
+      });
+
+      test('does not invoke crashReportSenderFactory if settings compile', () async {
+        final memoryFileSystem = MemoryFileSystem();
+        final testLogger = BufferLogger.test();
+        final FakeAnalytics fakeAnalytics = getInitializedFakeAnalyticsInstance(
+          fs: memoryFileSystem,
+          fakeFlutterVersion: FakeFlutterVersion(),
+        );
+        const FlutterDarwinPlatform platform = FlutterDarwinPlatform.ios;
+        final project = FakeXcodeProject(
+          platform: platform.name,
+          fileSystem: memoryFileSystem,
+          logger: testLogger,
+        );
+        _createProjectFiles(project, platform);
+        project.xcodeProjectInfoFile.writeAsStringSync(
+          _projectSettings(_allSectionsUnmigrated(platform)),
+        );
+
+        final plistParser = FakePlistParser.multiple(<String>[
+          _plutilOutput(_allSectionsUnmigratedAsJson(platform)),
+          _plutilOutput(_allSectionsMigratedAsJson(platform)),
+        ]);
+
+        final projectMigration = SwiftPackageManagerIntegrationMigration(
+          project,
+          platform,
+          BuildInfo.debug,
+          analytics: fakeAnalytics,
+          crashReportSenderFactory: () =>
+              fail('crashReportSenderFactory should not be invoked when settings compile'),
+          plistParser: plistParser,
+          toolContext: FakeToolContext(
+            config: FakeConfig(),
+            flutterVersion: FakeFlutterVersion(),
+            fs: memoryFileSystem,
+            logger: testLogger,
+            os: FakeOperatingSystemUtils(),
+            platform: FakePlatform(),
+          ),
+          xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
+        );
+        await projectMigration.migrate();
+        expect(
+          fakeAnalytics.sentEvents,
+          contains(Event.appleUsageEvent(workflow: 'swiftpm-migration-success', parameter: 'full')),
+        );
+      });
+
+      test('restore project settings from backup on failure', () async {
         final memoryFileSystem = MemoryFileSystem();
         final testLogger = BufferLogger.test();
         const FlutterDarwinPlatform platform = FlutterDarwinPlatform.ios;
@@ -2928,7 +4735,7 @@ void main() {
           fileSystem: memoryFileSystem,
           logger: testLogger,
         );
-        _createProjectFiles(project, platform);
+        _createProjectFiles(project, platform, schemeMigrated: false);
 
         final String originalProjectInfo = _projectSettings(_allSectionsUnmigrated(platform));
         project.xcodeProjectInfoFile.writeAsStringSync(originalProjectInfo);
@@ -2943,12 +4750,17 @@ void main() {
           project,
           platform,
           BuildInfo.debug,
-          xcodeProjectInterpreter: FakeXcodeProjectInterpreter(throwErrorOnGetInfo: true),
-          logger: testLogger,
-          fileSystem: memoryFileSystem,
           plistParser: plistParser,
-
+          toolContext: FakeToolContext(
+            config: FakeConfig(),
+            flutterVersion: FakeFlutterVersion(),
+            fs: memoryFileSystem,
+            logger: testLogger,
+            os: FakeOperatingSystemUtils(),
+            platform: FakePlatform(),
+          ),
           validateBackup: true,
+          xcodeProjectInterpreter: FakeXcodeProjectInterpreter(throwErrorOnGetInfo: true),
         );
         await expectLater(() async => projectMigration.migrate(), throwsToolExit());
         expect(testLogger.traceText, contains('Restoring project settings from backup file...'));
@@ -2956,22 +4768,124 @@ void main() {
         expect(project.xcodeProjectSchemeFile().readAsStringSync(), originalSchemeContents);
       });
     });
+
+    group('SwiftPackageManagerMigrationException', () {
+      test('sets user and machine message', () {
+        final exception = SwiftPackageManagerMigrationException(
+          'user message',
+          analyticsMessage: 'machine message',
+        );
+        expect(exception.userMessage, 'user message');
+        expect(exception.analyticsMessage, 'machine message');
+        expect(exception.toString(), 'user message');
+      });
+
+      test('sets user message when machine message is null', () {
+        final exception = SwiftPackageManagerMigrationException('user message');
+        expect(exception.userMessage, 'user message');
+        expect(exception.analyticsMessage, isNull);
+        expect(exception.toString(), 'user message');
+      });
+
+      test('sanitized creates sanitized analyticsMessage', () {
+        final exception = SwiftPackageManagerMigrationException.sanitized(
+          (sanitize) =>
+              'Error for ${sanitize('MyName', SanitizeType.name)}: ${sanitize('some error details', SanitizeType.error)}',
+        );
+        expect(exception.userMessage, 'Error for MyName: some error details');
+        expect(exception.analyticsMessage, 'Error for custom: ');
+        expect(exception.toString(), 'Error for MyName: some error details');
+      });
+
+      test('sanitized preserves Runner for name', () {
+        final exception = SwiftPackageManagerMigrationException.sanitized(
+          (sanitize) => 'Error for ${sanitize('Runner', SanitizeType.name)}',
+        );
+        expect(exception.userMessage, 'Error for Runner');
+        expect(exception.analyticsMessage, 'Error for Runner');
+        expect(exception.toString(), 'Error for Runner');
+      });
+
+      test('sanitized preserves Runner.xcscheme for basename', () {
+        final exception = SwiftPackageManagerMigrationException.sanitized(
+          (sanitize) => 'Error for ${sanitize('Runner.xcscheme', SanitizeType.basename)}',
+        );
+        expect(exception.userMessage, 'Error for Runner.xcscheme');
+        expect(exception.analyticsMessage, 'Error for Runner.xcscheme');
+        expect(exception.toString(), 'Error for Runner.xcscheme');
+      });
+
+      test('sanitized replaces custom scheme for basename', () {
+        final exception = SwiftPackageManagerMigrationException.sanitized(
+          (sanitize) => 'Error for ${sanitize('MyName.xcscheme', SanitizeType.basename)}',
+        );
+        expect(exception.userMessage, 'Error for MyName.xcscheme');
+        expect(exception.analyticsMessage, 'Error for custom.xcscheme');
+        expect(exception.toString(), 'Error for MyName.xcscheme');
+      });
+
+      test('sanitized replaces custom scheme for unexpected basename', () {
+        // Verify basename with multiple "." in the path
+        final exception = SwiftPackageManagerMigrationException.sanitized(
+          (sanitize) => 'Error for ${sanitize('MyName.debug.xcscheme', SanitizeType.basename)}',
+        );
+        expect(exception.userMessage, 'Error for MyName.debug.xcscheme');
+        expect(exception.analyticsMessage, 'Error for custom.xcscheme');
+        expect(exception.toString(), 'Error for MyName.debug.xcscheme');
+
+        // Verify basename with no "." in the path
+        final exception2 = SwiftPackageManagerMigrationException.sanitized(
+          (sanitize) => 'Error for ${sanitize('MyName', SanitizeType.basename)}',
+        );
+        expect(exception2.userMessage, 'Error for MyName');
+        expect(exception2.analyticsMessage, 'Error for custom');
+        expect(exception2.toString(), 'Error for MyName');
+      });
+    });
   });
 }
 
 void _createProjectFiles(
-  FakeXcodeProject project,
+  FakeXcodeProject xcodeProject,
   FlutterDarwinPlatform platform, {
   bool createSchemeFile = true,
   String? scheme,
+  bool isExampleApp = false,
+  bool schemeMigrated = true,
 }) {
-  project.parent.directory.createSync(recursive: true);
-  project.hostAppRoot.createSync(recursive: true);
-  project.xcodeProjectInfoFile.createSync(recursive: true);
-  project.flutterPluginSwiftPackageManifest.createSync(recursive: true);
-  if (createSchemeFile) {
-    project.xcodeProjectSchemeFile(scheme: scheme).createSync(recursive: true);
-    project.xcodeProjectSchemeFile().writeAsStringSync(_validBuildActions(platform));
+  final FakeFlutterProject flutterProject = xcodeProject.parent;
+  flutterProject.directory.createSync(recursive: true);
+  xcodeProject.hostAppRoot.createSync(recursive: true);
+  xcodeProject.xcodeProjectInfoFile.createSync(recursive: true);
+  xcodeProject.flutterPluginSwiftPackageManifest.createSync(recursive: true);
+  if (schemeMigrated) {
+    xcodeProject.xcodeProjectSchemeFile(scheme: scheme).createSync(recursive: true);
+    xcodeProject.xcodeProjectSchemeFile().writeAsStringSync(
+      _validBuildActions(platform, hasFrameworkScript: true),
+    );
+  } else if (createSchemeFile) {
+    xcodeProject.xcodeProjectSchemeFile(scheme: scheme).createSync(recursive: true);
+    xcodeProject.xcodeProjectSchemeFile().writeAsStringSync(_validBuildActions(platform));
+  }
+  if (isExampleApp) {
+    final Directory pluginProjectDir = flutterProject.directory.parent;
+    pluginProjectDir.childFile('pubspec.yaml').writeAsStringSync('''
+name: $pluginName
+
+flutter:
+  plugin:
+    platforms:
+      ios:
+        pluginClass: MyPlugin
+''');
+  }
+}
+
+String _scriptText(FlutterDarwinPlatform platform) {
+  if (platform == FlutterDarwinPlatform.ios) {
+    return r'scriptText = "/bin/sh &quot;$FLUTTER_ROOT/packages/flutter_tools/bin/xcode_backend.sh&quot; prepare&#10;">';
+  } else {
+    return r'scriptText = "&quot;$FLUTTER_ROOT&quot;/packages/flutter_tools/bin/macos_assemble.sh prepare&#10;">';
   }
 }
 
@@ -2981,14 +4895,6 @@ String _validBuildActions(
   bool hasFrameworkScript = false,
   bool hasBuildEntries = true,
 }) {
-  final String scriptText;
-  if (platform == FlutterDarwinPlatform.ios) {
-    scriptText =
-        r'scriptText = "/bin/sh &quot;$FLUTTER_ROOT/packages/flutter_tools/bin/xcode_backend.sh&quot; prepare&#10;">';
-  } else {
-    scriptText =
-        r'scriptText = "&quot;$FLUTTER_ROOT&quot;/packages/flutter_tools/bin/macos_assemble.sh prepare&#10;">';
-  }
   var preActions = '';
   if (hasFrameworkScript) {
     preActions =
@@ -2998,7 +4904,7 @@ String _validBuildActions(
             ActionType = "Xcode.IDEStandardExecutionActionsCore.ExecutionActionType.ShellScriptAction">
             <ActionContent
                title = "Run Prepare Flutter Framework Script"
-               $scriptText
+               ${_scriptText(platform)}
                <EnvironmentBuildable>
                   <BuildableReference
                      BuildableIdentifier = "primary"
@@ -3071,12 +4977,12 @@ const _projectSectionIndex = 5;
 const _localSwiftPackageReferenceSectionIndex = 6;
 const _swiftPackageProductDependencySectionIndex = 7;
 
-List<String> _allSectionsMigrated(FlutterDarwinPlatform platform) {
+List<String> _allSectionsMigrated(FlutterDarwinPlatform platform, {bool includePlugin = false}) {
   return <String>[
     migratedBuildFileSection,
-    migratedFileReferenceSection(platform),
+    migratedFileReferenceSection(platform, includePlugin: includePlugin),
     migratedFrameworksBuildPhaseSection(platform),
-    migratedGroupSection(platform),
+    migratedGroupSection(platform, includePlugin: includePlugin),
     migratedNativeTargetSection(platform),
     migratedProjectSection(platform),
     migratedLocalSwiftPackageReferenceSection(),
@@ -3084,12 +4990,15 @@ List<String> _allSectionsMigrated(FlutterDarwinPlatform platform) {
   ];
 }
 
-List<String> _allSectionsMigratedAsJson(FlutterDarwinPlatform platform) {
+List<String> _allSectionsMigratedAsJson(
+  FlutterDarwinPlatform platform, {
+  bool includePlugin = false,
+}) {
   return <String>[
     migratedBuildFileSectionAsJson,
-    migratedFileReferenceAsJson(platform),
+    migratedFileReferenceAsJson(platform, includePlugin: includePlugin),
     migratedFrameworksBuildPhaseSectionAsJson(platform),
-    migratedGroupSectionAsJson(platform),
+    migratedGroupSectionAsJson(platform, includePlugin: includePlugin),
     migratedNativeTargetSectionAsJson(platform),
     migratedProjectSectionAsJson(platform),
     migratedLocalSwiftPackageReferenceSectionAsJson,
@@ -3113,7 +5022,7 @@ List<String> _allSectionsUnmigrated(FlutterDarwinPlatform platform) {
 List<String> _allSectionsUnmigratedAsJson(FlutterDarwinPlatform platform) {
   return <String>[
     unmigratedBuildFileSectionAsJson,
-    unmigratedFileReferenceAsJson,
+    unmigratedFileReferenceAsJson(platform),
     unmigratedFrameworksBuildPhaseSectionAsJson(platform),
     unmigratedGroupSectionAsJson(platform),
     unmigratedNativeTargetSectionAsJson(platform),
@@ -3213,17 +5122,42 @@ const unmigratedFileReferenceSection = '''
 		1498D2331E8E89220040F4C2 /* GeneratedPluginRegistrant.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = GeneratedPluginRegistrant.m; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 ''';
-String migratedFileReferenceSection(FlutterDarwinPlatform platform) {
-  return '''
-/* Begin PBXFileReference section */
-		1498D2321E8E86230040F4C2 /* GeneratedPluginRegistrant.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = GeneratedPluginRegistrant.h; sourceTree = "<group>"; };
-		1498D2331E8E89220040F4C2 /* GeneratedPluginRegistrant.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = GeneratedPluginRegistrant.m; sourceTree = "<group>"; };
-		78E0A7A72DC9AD7400C4905E /* FlutterGeneratedPluginSwiftPackage */ = {isa = PBXFileReference; lastKnownFileType = wrapper; name = FlutterGeneratedPluginSwiftPackage; path = ${_relativeEphemeralPath(platform)}/Packages/FlutterGeneratedPluginSwiftPackage; sourceTree = "<group>"; };
-/* End PBXFileReference section */
-''';
+
+String migratedFileReferenceSection(FlutterDarwinPlatform platform, {bool includePlugin = false}) {
+  var pluginFileReferences = '';
+  if (includePlugin) {
+    final pluginLeadingPath = platform == FlutterDarwinPlatform.ios ? '../../' : '../../../';
+    pluginFileReferences =
+        '		784666492D4C4C64000A1A5F /* FlutterFramework */ = {isa = PBXFileReference; lastKnownFileType = wrapper; name = FlutterFramework; path = ${_relativeEphemeralPath(platform)}/Packages/.packages/FlutterFramework; sourceTree = "<group>"; };\n'
+        '		78DABEA22ED26510000E7860 /* $pluginName */ = {isa = PBXFileReference; lastKnownFileType = wrapper; name = $pluginName; path = $pluginLeadingPath${platform.name}/$pluginName; sourceTree = "<group>"; };\n';
+  }
+  return '/* Begin PBXFileReference section */\n'
+      '		1498D2321E8E86230040F4C2 /* GeneratedPluginRegistrant.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = GeneratedPluginRegistrant.h; sourceTree = "<group>"; };\n'
+      '		1498D2331E8E89220040F4C2 /* GeneratedPluginRegistrant.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = GeneratedPluginRegistrant.m; sourceTree = "<group>"; };\n'
+      '		78E0A7A72DC9AD7400C4905E /* FlutterGeneratedPluginSwiftPackage */ = {isa = PBXFileReference; lastKnownFileType = wrapper; name = FlutterGeneratedPluginSwiftPackage; path = ${_relativeEphemeralPath(platform)}/Packages/FlutterGeneratedPluginSwiftPackage; sourceTree = "<group>"; };\n'
+      '$pluginFileReferences'
+      '/* End PBXFileReference section */\n';
 }
 
-const unmigratedFileReferenceAsJson = '''
+String unmigratedFileReferenceAsJson(
+  FlutterDarwinPlatform platform, {
+  bool includeFlutterGeneratedPluginSwiftPackage = false,
+}) {
+  var flutterGeneratedPluginSwiftPackage = '';
+  if (includeFlutterGeneratedPluginSwiftPackage) {
+    flutterGeneratedPluginSwiftPackage =
+        '''
+   "78E0A7A72DC9AD7400C4905E": {
+      "path": "${_relativeEphemeralPath(platform)}/Packages/FlutterGeneratedPluginSwiftPackage",
+      "isa": "PBXFileReference",
+      "name": "flutter",
+      "lastKnownFileType": "wrapper",
+      "sourceTree": "<group>"
+    },
+''';
+  }
+  return '''
+$flutterGeneratedPluginSwiftPackage
     "1498D2321E8E86230040F4C2": {
       "path": "GeneratedPluginRegistrant.h",
       "isa": "PBXFileReference",
@@ -3237,8 +5171,11 @@ const unmigratedFileReferenceAsJson = '''
       "sourceTree": "<group>",
       "fileEncoding": "4"
     }''';
-String migratedFileReferenceAsJson(FlutterDarwinPlatform platform) {
-  return '''
+}
+
+String migratedFileReferenceAsJson(FlutterDarwinPlatform platform, {bool includePlugin = false}) {
+  var migratedJson =
+      '''
     "1498D2321E8E86230040F4C2": {
       "path": "GeneratedPluginRegistrant.h",
       "isa": "PBXFileReference",
@@ -3259,6 +5196,27 @@ String migratedFileReferenceAsJson(FlutterDarwinPlatform platform) {
       "lastKnownFileType": "wrapper",
       "sourceTree": "<group>"
     }''';
+  if (includePlugin) {
+    final pluginLeadingPath = platform == FlutterDarwinPlatform.ios ? '../../' : '../../../';
+    migratedJson =
+        '''
+$migratedJson,
+    "784666492D4C4C64000A1A5F": {
+      "path": "${_relativeEphemeralPath(platform)}/Packages/.packages/FlutterFramework",
+      "isa": "PBXFileReference",
+      "name": "flutter",
+      "lastKnownFileType": "wrapper",
+      "sourceTree": "<group>"
+    },
+    "78DABEA22ED26510000E7860": {
+      "path": "$pluginLeadingPath${platform.name}/$pluginName",
+      "isa": "PBXFileReference",
+      "name": "flutter",
+      "lastKnownFileType": "wrapper",
+      "sourceTree": "<group>"
+    }''';
+  }
+  return migratedJson;
 }
 
 // PBXFrameworksBuildPhase
@@ -3359,18 +5317,30 @@ String unmigratedGroupSection(FlutterDarwinPlatform platform, {bool missingChild
   ].join('\n');
 }
 
-String migratedGroupSection(FlutterDarwinPlatform platform, {bool missingChildren = false}) {
+String migratedGroupSection(
+  FlutterDarwinPlatform platform, {
+  bool missingChildren = false,
+  bool includePlugin = false,
+}) {
   return <String>[
     '/* Begin PBXGroup section */',
     '		${_flutterGroupIdentifier(platform)} /* Flutter */ = {',
     if (missingChildren) ...<String>[
       '			children = (',
       '				78E0A7A72DC9AD7400C4905E /* FlutterGeneratedPluginSwiftPackage */,',
+      if (includePlugin) ...[
+        '				78DABEA22ED26510000E7860 /* $pluginName */,',
+        '				784666492D4C4C64000A1A5F /* FlutterFramework */,',
+      ],
       '			);',
       '			isa = PBXGroup;',
     ] else ...<String>[
       '			isa = PBXGroup;',
       '			children = (',
+      if (includePlugin) ...[
+        '				78DABEA22ED26510000E7860 /* $pluginName */,',
+        '				784666492D4C4C64000A1A5F /* FlutterFramework */,',
+      ],
       '				78E0A7A72DC9AD7400C4905E /* FlutterGeneratedPluginSwiftPackage */,',
       '				3B3967151E833CAA004F5970 /* AppFrameworkInfo.plist */,',
       '				9740EEB21CF90195004384FC /* Debug.xcconfig */,',
@@ -3388,6 +5358,7 @@ String migratedGroupSection(FlutterDarwinPlatform platform, {bool missingChildre
 String unmigratedGroupSectionAsJson(
   FlutterDarwinPlatform platform, {
   bool missingChildren = false,
+  bool includeFlutterGeneratedPluginSwiftPackage = false,
 }) {
   return <String>[
     '    "${_flutterGroupIdentifier(platform)}" : {',
@@ -3395,6 +5366,7 @@ String unmigratedGroupSectionAsJson(
     '      "name": "Flutter",',
     if (!missingChildren) ...<String>[
       '        "children": [',
+      if (includeFlutterGeneratedPluginSwiftPackage) '            "78E0A7A72DC9AD7400C4905E",',
       '            "3B3967151E833CAA004F5970",',
       '            "9740EEB21CF90195004384FC",',
       '            "7AFA3C8E1D35360C0083082E",',
@@ -3406,20 +5378,35 @@ String unmigratedGroupSectionAsJson(
   ].join('\n');
 }
 
-String migratedGroupSectionAsJson(FlutterDarwinPlatform platform, {bool missingChildren = false}) {
+String migratedGroupSectionAsJson(
+  FlutterDarwinPlatform platform, {
+  bool missingChildren = false,
+  bool includePlugin = false,
+}) {
   return <String>[
     '    "${_flutterGroupIdentifier(platform)}" : {',
     '      "isa": "PBXGroup",',
     '      "name": "Flutter",',
     '        "children": [',
-    if (missingChildren) ...<String>['            "78E0A7A72DC9AD7400C4905E",'] else ...<String>[
+    if (missingChildren) ...<String>[
       '            "78E0A7A72DC9AD7400C4905E",',
+      if (includePlugin) ...[
+        '            "78DABEA22ED26510000E7860",',
+        '            "784666492D4C4C64000A1A5F",',
+      ],
+    ] else ...<String>[
+      '            "78E0A7A72DC9AD7400C4905E",',
+      if (includePlugin) ...[
+        '            "78DABEA22ED26510000E7860",',
+        '            "784666492D4C4C64000A1A5F",',
+      ],
       '            "3B3967151E833CAA004F5970",',
       '            "9740EEB21CF90195004384FC",',
       '            "7AFA3C8E1D35360C0083082E",',
       '            "9740EEB31CF90195004384FC"',
+
+      '      ],',
     ],
-    '      ],',
     '      "sourceTree": "<group>"',
     '    }',
   ].join('\n');
@@ -3827,20 +5814,25 @@ const migratedSwiftPackageProductDependencySectionAsJson = '''
     }''';
 
 class FakeXcodeProjectInterpreter extends Fake implements XcodeProjectInterpreter {
-  FakeXcodeProjectInterpreter({this.throwErrorOnGetInfo = false});
+  FakeXcodeProjectInterpreter({this.throwErrorOnGetInfo = false, this.errorMessageOnGetInfo});
 
   @override
-  var isInstalled = false;
+  bool isInstalled = false;
 
   @override
   List<String> xcrunCommand() => <String>['xcrun'];
 
   final bool throwErrorOnGetInfo;
+  final String? errorMessageOnGetInfo;
 
   @override
-  Future<XcodeProjectInfo?> getInfo(String projectPath, {String? projectFilename}) async {
-    if (throwErrorOnGetInfo) {
-      throwToolExit('Unable to get Xcode project information');
+  Future<XcodeProjectInfo?> getInfo(
+    XcodeBasedProject xcodeProject, {
+    String? projectFilename,
+    required Directory buildDirectory,
+  }) async {
+    if (throwErrorOnGetInfo || errorMessageOnGetInfo != null) {
+      throwToolExit(errorMessageOnGetInfo ?? 'Unable to get Xcode project information');
     }
     return null;
   }
@@ -3872,8 +5864,13 @@ class FakeXcodeProject extends Fake implements IosProject {
     required String platform,
     required this.logger,
     this.usesSwiftPackageManager = true,
-  }) : hostAppRoot = fileSystem.directory('app_name').childDirectory(platform),
-       parent = FakeFlutterProject(fileSystem: fileSystem);
+    Directory? projectDir,
+    this._plugins = const <FakePlugin>[],
+  }) : hostAppRoot = projectDir ?? fileSystem.directory('app_name').childDirectory(platform),
+       parent = FakeFlutterProject(
+         fileSystem: fileSystem,
+         appName: projectDir != null ? projectDir.parent.basename : 'app_name',
+       );
 
   final Logger logger;
   late XcodeProjectInfo? _projectInfo = XcodeProjectInfo(
@@ -3889,6 +5886,13 @@ class FakeXcodeProject extends Fake implements IosProject {
   @override
   FakeFlutterProject parent;
 
+  final List<FakePlugin> _plugins;
+
+  @override
+  Future<List<Plugin>> getPlugins() async {
+    return _plugins;
+  }
+
   @override
   Directory get xcodeProject => hostAppRoot.childDirectory('$hostAppProjectName.xcodeproj');
 
@@ -3899,10 +5903,17 @@ class FakeXcodeProject extends Fake implements IosProject {
   late Directory? xcodeWorkspace = hostAppRoot.childDirectory('$hostAppProjectName.xcworkspace');
 
   @override
-  var hostAppProjectName = 'Runner';
+  String hostAppProjectName = 'Runner';
 
   @override
   bool usesSwiftPackageManager;
+
+  @override
+  Directory get managedDirectory => hostAppRoot.childDirectory('Flutter');
+
+  @override
+  Directory get ephemeralDirectory =>
+      hostAppRoot.childDirectory('Flutter').childDirectory('ephemeral');
 
   @override
   Directory get flutterPluginSwiftPackageDirectory => hostAppRoot
@@ -3922,6 +5933,14 @@ class FakeXcodeProject extends Fake implements IosProject {
   }
 
   @override
+  Directory get flutterFrameworkSwiftPackageDirectory => hostAppRoot
+      .childDirectory('Flutter')
+      .childDirectory('ephemeral')
+      .childDirectory('Packages')
+      .childDirectory('.packages')
+      .childDirectory('FlutterFramework');
+
+  @override
   Future<XcodeProjectInfo?> projectInfo() async {
     return _projectInfo;
   }
@@ -3937,8 +5956,8 @@ class FakeXcodeProject extends Fake implements IosProject {
 }
 
 class FakeFlutterProject extends Fake implements FlutterProject {
-  FakeFlutterProject({required MemoryFileSystem fileSystem})
-    : directory = fileSystem.directory('app_name');
+  FakeFlutterProject({required MemoryFileSystem fileSystem, required String appName})
+    : directory = fileSystem.directory(appName);
 
   @override
   Directory directory;
@@ -3949,11 +5968,11 @@ class FakeSwiftPackageManagerIntegrationMigration extends SwiftPackageManagerInt
     super.project,
     super.platform,
     super.buildInfo, {
-    required super.xcodeProjectInterpreter,
-    required super.logger,
-    required super.fileSystem,
+    super.analytics = const NoOpAnalytics(),
     required super.plistParser,
+    required super.toolContext,
     this.validateBackup = false,
+    required super.xcodeProjectInterpreter,
   }) : _xcodeProject = project;
 
   final XcodeBasedProject _xcodeProject;
@@ -3978,5 +5997,46 @@ class FakeSwiftPackageManagerIntegrationMigration extends SwiftPackageManagerInt
     } else {
       super.restoreFromBackup(schemeInfo);
     }
+  }
+}
+
+class FakePlugin extends Fake implements Plugin {
+  FakePlugin({required this.name, required this.swiftPackagePath});
+
+  final String swiftPackagePath;
+
+  @override
+  final String name;
+
+  @override
+  String? pluginSwiftPackagePath(FileSystem fileSystem, String platform, {String? overridePath}) {
+    return swiftPackagePath;
+  }
+}
+
+class FakeConfig extends Fake implements Config {
+  @override
+  Object? getValue(String key) => null;
+}
+
+typedef SentCrashReport = ({String command, Object error, String flutterVersion, String? typeId});
+
+class FakeCrashReportSender extends Fake implements CrashReportSender {
+  final sentReports = <SentCrashReport>[];
+
+  @override
+  Future<void> sendReport({
+    required Object error,
+    required StackTrace stackTrace,
+    required String Function() getFlutterVersion,
+    required String command,
+    String? typeId,
+  }) async {
+    sentReports.add((
+      command: command,
+      error: error,
+      flutterVersion: getFlutterVersion(),
+      typeId: typeId,
+    ));
   }
 }

@@ -62,7 +62,7 @@ void main() {
         'mac_test_config': macOSBuilders.buildConfig(path: 'ci/builders/mac_test_config.json'),
       },
     );
-    final result = await runner.run(<String>['query', 'builders']);
+    final int result = await runner.run(<String>['query', 'builders']);
 
     printOnFailure(testEnvironment.testLogs.map((r) => r.message).join('\n'));
     expect(result, equals(0));
@@ -123,7 +123,7 @@ void main() {
         ),
       },
     );
-    final result = await runner.run(<String>[
+    final int result = await runner.run(<String>[
       'query',
       'builders',
       '--builder',
@@ -187,7 +187,7 @@ void main() {
         'mac_test_config': macOSBuilders.buildConfig(path: 'ci/builders/mac_test_config.json'),
       },
     );
-    final result = await runner.run(<String>['query', 'builders', '--all']);
+    final int result = await runner.run(<String>['query', 'builders', '--all']);
 
     printOnFailure(testEnvironment.testLogs.map((r) => r.message).join('\n'));
     expect(result, equals(0));
@@ -270,7 +270,7 @@ void main() {
         'linux_test_config': linuxBuilders1.buildConfig(path: 'ci/builders/linux_test_config.json'),
       },
     );
-    final result = await runner.run(<String>['query', 'targets']);
+    final int result = await runner.run(<String>['query', 'targets']);
 
     printOnFailure(testEnvironment.testLogs.map((r) => r.message).join('\n'));
     expect(result, equals(0));
@@ -281,7 +281,7 @@ void main() {
       '//flutter/fml:fml_unittests',
     ];
 
-    final testLogs = stringsFromLogs(testEnvironment.testLogs);
+    final List<String> testLogs = stringsFromLogs(testEnvironment.testLogs);
     for (final testLog in testLogs) {
       // Expect one of the expected targets to be in the output.
       // Then remove it from the list of expected targets.
@@ -294,5 +294,26 @@ void main() {
     }
 
     expect(expected.isEmpty, isTrue, reason: 'All expected targets were found');
+  });
+
+  test('query targets rejects a malformed target pattern with a hint', () async {
+    final testEnvironment = TestEnvironment.withTestEngine();
+    addTearDown(testEnvironment.cleanup);
+
+    final builders = TestBuilderConfig();
+    builders.addBuild(name: 'linux/host_debug', dimension: TestDroneDimension.linux);
+    final runner = ToolCommandRunner(
+      environment: testEnvironment.environment,
+      configs: {
+        'linux_test_config': builders.buildConfig(path: 'ci/builders/linux_test_config.json'),
+      },
+    );
+    final int result = await runner.run(['query', 'targets', 'flutter/fml']);
+
+    expect(result, equals(1));
+    expect(testEnvironment.processHistory, isEmpty, reason: 'gn should not run for invalid input');
+    expect(stringsFromLogs(testEnvironment.testLogs), [
+      allOf(contains('Invalid target pattern "flutter/fml"'), isNot(contains('#0'))),
+    ]);
   });
 }

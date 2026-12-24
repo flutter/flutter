@@ -77,9 +77,9 @@ final class ProcessArtifacts {
   /// Returns the File.
   File saveTemp() {
     final Directory systemTemp = Directory.systemTemp;
-    final String prefix = pid != null ? 'et$pid' : 'et';
+    final prefix = pid != null ? 'et$pid' : 'et';
     final Directory artifacts = systemTemp.createTempSync(prefix);
-    final File resultFile = File(p.join(artifacts.path, 'process_artifacts.json'));
+    final resultFile = File(p.join(artifacts.path, 'process_artifacts.json'));
     save(resultFile);
     return resultFile;
   }
@@ -147,9 +147,17 @@ class ProcessTask extends WorkerTask {
 /// A WorkerPoolProgressReporter designed to work with ProcessTasks.
 class ProcessTaskProgressReporter implements WorkerPoolProgressReporter {
   /// Construct a new reporter.
-  ProcessTaskProgressReporter(this._environment);
+  ///
+  /// If [showFailureOutput] is true, the stdout and stderr of a failed task
+  /// are printed to the console as soon as the task finishes, instead of only
+  /// referencing the file the output was saved to.
+  ProcessTaskProgressReporter(this._environment, {this.showFailureOutput = false});
 
   final Environment _environment;
+
+  /// Whether the output of a failed task is printed inline.
+  final bool showFailureOutput;
+
   Spinner? _spinner;
   bool _finished = false;
   int _longestName = 0;
@@ -159,7 +167,7 @@ class ProcessTaskProgressReporter implements WorkerPoolProgressReporter {
   @override
   void onRun(Set<WorkerTask> tasks) {
     _totalCount = tasks.length;
-    for (final WorkerTask task in tasks) {
+    for (final task in tasks) {
       assert(task is ProcessTask);
       _longestName = max(_longestName, task.name.length);
     }
@@ -185,12 +193,34 @@ class ProcessTaskProgressReporter implements WorkerPoolProgressReporter {
     if (pa.exitCode != 0) {
       final String paPath = task.processArtifactsPath;
       _environment.logger.clearLine();
-      _environment.logger.status('FAIL: $dt ${task.name} [details in $paPath]');
+      if (showFailureOutput) {
+        _environment.logger.status('FAIL: $dt ${task.name}');
+        _printFailureOutput(task.name, pa, paPath);
+      } else {
+        _environment.logger.status('FAIL: $dt ${task.name} [details in $paPath]');
+      }
     } else {
       _environment.logger.clearLine();
       _environment.logger.status('OKAY: $dt ${task.name}');
     }
     _updateSpinner(pool.running);
+  }
+
+  void _printFailureOutput(String name, ProcessArtifacts pa, String paPath) {
+    final Logger logger = _environment.logger;
+    logger.status(
+      '==================== BEGIN $name (exit code ${pa.exitCode}) ====================',
+    );
+    logger.status('\$ ${pa.commandLine.join(' ')}');
+    if (pa.stdout.isNotEmpty) {
+      logger.status(pa.stdout.trimRight());
+    }
+    if (pa.stderr.isNotEmpty) {
+      logger.status('-------------------- stderr --------------------');
+      logger.status(pa.stderr.trimRight());
+    }
+    logger.status('==================== END $name ====================');
+    logger.status('Saved to $paPath');
   }
 
   void _updateSpinner(Set<WorkerTask> tasks) {
@@ -203,14 +233,14 @@ class ProcessTaskProgressReporter implements WorkerPoolProgressReporter {
     }
     _environment.logger.clearLine();
     final String taskName = tasks.isEmpty ? '' : tasks.first.name;
-    final String etc = tasks.length > 1 ? '... [${tasks.length}]' : '';
+    final etc = tasks.length > 1 ? '... [${tasks.length}]' : '';
     _environment.logger.status('Running $_doneCount/$_totalCount $taskName$etc ', newline: false);
     _spinner = _environment.logger.startSpinner();
   }
 
   String _formatDurationShort(Duration dur) {
     int micros = dur.inMicroseconds;
-    String r = '';
+    var r = '';
     if (micros >= Duration.microsecondsPerMinute) {
       final int minutes = micros ~/ Duration.microsecondsPerMinute;
       micros -= minutes * Duration.microsecondsPerMinute;
@@ -251,7 +281,7 @@ void fatalIfFailed(Environment environment, List<String> commandLine, ProcessRun
 
 /// Ensures that pathToBinary includes a '.exe' suffix on relevant platforms.
 String exePath(Environment environment, String pathToBinary) {
-  String suffix = '';
+  var suffix = '';
   if (environment.platform.isWindows) {
     suffix = '.exe';
   }

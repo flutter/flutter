@@ -39,6 +39,11 @@ class RenderPassMTL final : public RenderPass {
   size_t base_vertex_ = 0u;
   size_t vertex_count_ = 0u;
   bool has_valid_pipeline_ = false;
+  // The pipeline whose state is set on the encoder, which persists across
+  // draws. Only compared, never dereferenced. A pipeline has to outlive the
+  // pass it is set on, which the backends that encode at the end already
+  // require.
+  PipelineRef bound_pipeline_;
   bool has_label_ = false;
   BufferView index_buffer_ = {};
   PrimitiveType primitive_type_ = {};
@@ -89,7 +94,7 @@ class RenderPassMTL final : public RenderPass {
   bool SetIndexBuffer(BufferView index_buffer, IndexType index_type) override;
 
   // |RenderPass|
-  fml::Status Draw() override;
+  absl::Status Draw() override;
 
   // |RenderPass|
   bool BindResource(ShaderStage stage,

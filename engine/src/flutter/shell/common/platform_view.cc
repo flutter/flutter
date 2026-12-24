@@ -35,6 +35,11 @@ void PlatformView::DispatchPointerDataPacket(
   delegate_.OnPlatformViewDispatchPointerDataPacket(std::move(packet));
 }
 
+HitTestResponse PlatformView::HitTest(int64_t view_id,
+                                      const flutter::PointData offset) {
+  return delegate_.OnPlatformViewHitTest(view_id, offset);
+}
+
 void PlatformView::DispatchSemanticsAction(int64_t view_id,
                                            int32_t node_id,
                                            SemanticsAction action,
@@ -79,6 +84,10 @@ void PlatformView::NotifyCreated() {
   delegate_.OnPlatformViewCreated(std::move(surface));
 }
 
+void PlatformView::NotifyCreatedDeferred(SurfaceFactory surface_factory) {
+  delegate_.OnPlatformViewCreatedDeferred(std::move(surface_factory));
+}
+
 void PlatformView::NotifyDestroyed() {
   delegate_.OnPlatformViewDestroyed();
 }
@@ -114,12 +123,6 @@ std::shared_ptr<impeller::Context> PlatformView::GetImpellerContext() const {
 
 void PlatformView::ReleaseResourceContext() const {}
 
-PointerDataDispatcherMaker PlatformView::GetDispatcherMaker() {
-  return [](DefaultPointerDataDispatcher::Delegate& delegate) {
-    return std::make_unique<DefaultPointerDataDispatcher>(delegate);
-  };
-}
-
 fml::WeakPtr<PlatformView> PlatformView::GetWeakPtr() const {
   return weak_factory_.GetWeakPtr();
 }
@@ -129,6 +132,14 @@ void PlatformView::UpdateSemantics(
     SemanticsNodeUpdates update,  // NOLINT(performance-unnecessary-value-param)
     // NOLINTNEXTLINE(performance-unnecessary-value-param)
     CustomAccessibilityActionUpdates actions) {}
+
+void PlatformView::SetApplicationLocale(
+    std::string locale  // NOLINT(performance-unnecessary-value-param)
+) {}
+
+void PlatformView::SetSemanticsTreeEnabled(
+    bool enabled  // NOLINT(performance-unnecessary-value-param)
+) {}
 
 void PlatformView::SendChannelUpdate(const std::string& name, bool listening) {}
 

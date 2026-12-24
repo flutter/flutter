@@ -70,7 +70,7 @@ class Registrar extends BinaryMessenger {
   /// from this object.
   ///
   /// This method uses a function called `setPluginHandler` in
-  /// the [dart:ui_web] library. That function is only available when
+  /// the dart:[ui_web] library. That function is only available when
   /// compiling for the web.
   void registerMessageHandler() {
     ui_web.setPluginHandler(handleFrameworkMessage);
@@ -152,7 +152,7 @@ class Registrar extends BinaryMessenger {
   /// Sends a platform message from the platform side back to the framework.
   @override
   Future<ByteData?> send(String channel, ByteData? message) {
-    final Completer<ByteData?> completer = Completer<ByteData?>();
+    final completer = Completer<ByteData?>();
     ui.channelBuffers.push(channel, message, (ByteData? reply) {
       try {
         completer.complete(reply);

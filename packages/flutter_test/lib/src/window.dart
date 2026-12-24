@@ -33,6 +33,9 @@ class FakeAccessibilityFeatures implements AccessibilityFeatures {
     this.highContrast = false,
     this.onOffSwitchLabels = false,
     this.supportsAnnounce = false,
+    this.autoPlayAnimatedImages = false,
+    this.autoPlayVideos = false,
+    this.deterministicCursor = false,
   });
 
   /// An instance of [AccessibilityFeatures] where all the features are enabled.
@@ -45,6 +48,9 @@ class FakeAccessibilityFeatures implements AccessibilityFeatures {
     highContrast: true,
     onOffSwitchLabels: true,
     supportsAnnounce: true,
+    autoPlayAnimatedImages: true,
+    autoPlayVideos: true,
+    deterministicCursor: true,
   );
 
   @override
@@ -72,6 +78,15 @@ class FakeAccessibilityFeatures implements AccessibilityFeatures {
   final bool supportsAnnounce;
 
   @override
+  final bool autoPlayAnimatedImages;
+
+  @override
+  final bool autoPlayVideos;
+
+  @override
+  final bool deterministicCursor;
+
+  @override
   bool operator ==(Object other) {
     if (other.runtimeType != runtimeType) {
       return false;
@@ -84,7 +99,10 @@ class FakeAccessibilityFeatures implements AccessibilityFeatures {
         other.reduceMotion == reduceMotion &&
         other.highContrast == highContrast &&
         other.onOffSwitchLabels == onOffSwitchLabels &&
-        other.supportsAnnounce == supportsAnnounce;
+        other.supportsAnnounce == supportsAnnounce &&
+        other.autoPlayAnimatedImages == autoPlayAnimatedImages &&
+        other.autoPlayVideos == autoPlayVideos &&
+        other.deterministicCursor == deterministicCursor;
   }
 
   @override
@@ -98,6 +116,9 @@ class FakeAccessibilityFeatures implements AccessibilityFeatures {
       highContrast,
       onOffSwitchLabels,
       supportsAnnounce,
+      autoPlayAnimatedImages,
+      autoPlayVideos,
+      deterministicCursor,
     );
   }
 
@@ -158,8 +179,7 @@ class FakeViewPadding implements ViewPadding {
 class TestPlatformDispatcher implements PlatformDispatcher {
   /// Constructs a [TestPlatformDispatcher] that defers all behavior to the given
   /// [PlatformDispatcher] unless explicitly overridden for test purposes.
-  TestPlatformDispatcher({required PlatformDispatcher platformDispatcher})
-    : _platformDispatcher = platformDispatcher {
+  TestPlatformDispatcher({required this._platformDispatcher}) {
     _updateViewsAndDisplays();
     _platformDispatcher.onMetricsChanged = _handleMetricsChanged;
     _platformDispatcher.onViewFocusChange = _handleViewFocusChanged;
@@ -175,37 +195,91 @@ class TestPlatformDispatcher implements PlatformDispatcher {
         : null;
   }
 
+  @override
+  int? get engineId => 1;
+
   final Map<int, TestFlutterView> _testViews = <int, TestFlutterView>{};
   final Map<int, TestDisplay> _testDisplays = <int, TestDisplay>{};
+  final Map<int, FlutterView> _customViews = <int, FlutterView>{};
 
   @override
-  VoidCallback? get onMetricsChanged => _platformDispatcher.onMetricsChanged;
+  VoidCallback? get onMetricsChanged => _onMetricsChanged;
   VoidCallback? _onMetricsChanged;
   @override
   set onMetricsChanged(VoidCallback? callback) {
     _onMetricsChanged = callback;
   }
 
+  bool _isHandlingMetricsChanged = false;
+
+  // Refreshes the view and display registries and then reports the change to
+  // whatever registered [onMetricsChanged].
+  //
+  // This is what the wrapped [PlatformDispatcher] calls, and it is also what
+  // every test value setter in this library calls. Such a setter must not
+  // invoke [onMetricsChanged] itself: that getter reports the framework's
+  // callback, so calling it directly would deliver the notification without the
+  // registry refresh that a real metrics change performs first.
+  //
+  // Reentrant calls are dropped. The refresh can construct a [TestFlutterView],
+  // and reporting a change from inside a change would describe a registry that
+  // is only half rebuilt.
   void _handleMetricsChanged() {
-    _updateViewsAndDisplays();
-    _onMetricsChanged?.call();
+    if (_isHandlingMetricsChanged) {
+      return;
+    }
+    _isHandlingMetricsChanged = true;
+    try {
+      _updateViewsAndDisplays();
+      _onMetricsChanged?.call();
+    } finally {
+      _isHandlingMetricsChanged = false;
+    }
   }
 
   @override
-  ViewFocusChangeCallback? get onViewFocusChange => _platformDispatcher.onViewFocusChange;
+  ViewFocusChangeCallback? get onViewFocusChange => _onViewFocusChange;
   ViewFocusChangeCallback? _onViewFocusChange;
   @override
   set onViewFocusChange(ViewFocusChangeCallback? callback) {
     _onViewFocusChange = callback;
   }
 
+  bool _isHandlingViewFocusChanged = false;
+
+  // The [onViewFocusChange] counterpart of [_handleMetricsChanged], and the
+  // same rule applies: nothing in this library may invoke [onViewFocusChange]
+  // directly.
   void _handleViewFocusChanged(ViewFocusEvent event) {
-    _updateViewsAndDisplays();
-    _currentlyFocusedViewId = switch (event.state) {
-      ViewFocusState.focused => event.viewId,
-      ViewFocusState.unfocused => null,
-    };
-    _onViewFocusChange?.call(event);
+    if (_isHandlingViewFocusChanged) {
+      return;
+    }
+    _isHandlingViewFocusChanged = true;
+    try {
+      _updateViewsAndDisplays();
+      _currentlyFocusedViewId = switch (event.state) {
+        ViewFocusState.focused => event.viewId,
+        ViewFocusState.unfocused => null,
+      };
+      _onViewFocusChange?.call(event);
+    } finally {
+      _isHandlingViewFocusChanged = false;
+    }
+  }
+
+  /// Reports a view focus change, updating [currentlyFocusedViewIdTestValue]
+  /// and the view and display registries first, exactly as a change delivered
+  /// by the platform does.
+  ///
+  /// This is how a test injects a focus event. Invoking [onViewFocusChange]
+  /// directly is not: that getter reports the callback the framework
+  /// registered, so calling it delivers the event without the bookkeeping a
+  /// real change performs first, and [resetFocusedViewTestValues] would then
+  /// have no record of the focused view to unfocus when the test ends.
+  ///
+  /// The [onMetricsChanged] counterpart is [notifyMetricsChanged].
+  void notifyViewFocusChanged(ViewFocusEvent event) {
+    _handleViewFocusChanged(event);
   }
 
   /// Returns the list of [ViewFocusEvent]s that have been received by
@@ -230,7 +304,7 @@ class TestPlatformDispatcher implements PlatformDispatcher {
     if (_currentlyFocusedViewId != null) {
       // If there is a focused view, then tell everyone who still cares that
       // it's unfocusing.
-      _platformDispatcher.onViewFocusChange?.call(
+      notifyViewFocusChanged(
         ViewFocusEvent(
           viewId: _currentlyFocusedViewId!,
           state: ViewFocusState.unfocused,
@@ -327,8 +401,27 @@ class TestPlatformDispatcher implements PlatformDispatcher {
     onTextScaleFactorChanged?.call();
   }
 
+  // An explicit [textScaleFactorTestValue] scales every font size by that
+  // factor. Otherwise the wrapped dispatcher scales them, so that its own curve
+  // applies. That curve can be a non-linear table that a debug view metrics
+  // override installs. A fake dispatcher may not implement scaleFontSize at all,
+  // because this method used to need only textScaleFactor. Such a fake gets the
+  // linear scaling it always got.
   @override
-  double scaleFontSize(double unscaledFontSize) => textScaleFactor * unscaledFontSize;
+  double scaleFontSize(double unscaledFontSize) {
+    final double? testValue = _textScaleFactorTestValue;
+    if (testValue != null) {
+      return testValue * unscaledFontSize;
+    }
+    try {
+      return _platformDispatcher.scaleFontSize(unscaledFontSize);
+    } on UnimplementedError {
+      // A Fake test double that does not implement scaleFontSize.
+    } on NoSuchMethodError {
+      // A test double that forwards scaleFontSize to noSuchMethod.
+    }
+    return textScaleFactor * unscaledFontSize;
+  }
 
   @override
   Brightness get platformBrightness =>
@@ -366,12 +459,22 @@ class TestPlatformDispatcher implements PlatformDispatcher {
   // ignore: avoid_setters_without_getters
   set alwaysUse24HourFormatTestValue(bool alwaysUse24HourFormatTestValue) {
     _alwaysUse24HourFormatTestValue = alwaysUse24HourFormatTestValue;
+    onAlwaysUse24HourFormatChanged?.call();
   }
 
   /// Deletes any existing test clock format and returns to using the real clock
   /// format.
   void clearAlwaysUse24HourTestValue() {
     _alwaysUse24HourFormatTestValue = null;
+    onAlwaysUse24HourFormatChanged?.call();
+  }
+
+  @override
+  VoidCallback? get onAlwaysUse24HourFormatChanged =>
+      _platformDispatcher.onAlwaysUse24HourFormatChanged;
+  @override
+  set onAlwaysUse24HourFormatChanged(VoidCallback? callback) {
+    _platformDispatcher.onAlwaysUse24HourFormatChanged = callback;
   }
 
   @override
@@ -427,6 +530,208 @@ class TestPlatformDispatcher implements PlatformDispatcher {
     _brieflyShowPasswordTestValue = null;
   }
 
+  /// The system-suggested height of the text, as a multiple of the font size.
+  ///
+  /// This value takes precedence over any text height specified at the
+  /// application level. For example, at framework level, in the [TextStyle]
+  /// for [Text], [SelectableText], and [EditableText] widgets, this value
+  /// overrides the existing value of [TextStyle.height] and [StrutStyle.height].
+  ///
+  /// Returns null when no override has been set by the system.
+  ///
+  /// Defaults to the value provided by [PlatformDispatcher.lineHeightScaleFactorOverride].
+  /// This can only be set in a test environment to emulate different platform
+  /// configurations. A standard [PlatformDispatcher] is not mutable from the
+  /// framework.
+  ///
+  /// Setting this value to `null` will force [lineHeightScaleFactorOverride] to return
+  /// `null`. If you want to have the value default to the platform
+  /// [lineHeightScaleFactorOverride], use [clearLineHeightScaleFactorOverrideTestValue].
+  ///
+  /// See also:
+  ///
+  ///   * [PlatformDispatcher.lineHeightScaleFactorOverride] for the standard implementation
+  ///   * [clearLineHeightScaleFactorOverrideTestValue] to reset this value specifically
+  ///   * [clearAllTestValues] to reset all test values for this view
+  @override
+  double? get lineHeightScaleFactorOverride => _forceLineHeightScaleFactorOverrideToBeNull
+      ? null
+      : _lineHeightScaleFactorOverrideTestValue ??
+            _platformDispatcher.lineHeightScaleFactorOverride;
+  double? _lineHeightScaleFactorOverrideTestValue;
+  bool _forceLineHeightScaleFactorOverrideToBeNull = false;
+
+  /// Hides the real line height scale factor and reports the given
+  /// [lineHeightScaleFactorOverrideTestValue] instead.
+  // ignore: avoid_setters_without_getters
+  set lineHeightScaleFactorOverrideTestValue(double? lineHeightScaleFactorOverrideTestValue) {
+    _lineHeightScaleFactorOverrideTestValue = lineHeightScaleFactorOverrideTestValue;
+    if (lineHeightScaleFactorOverrideTestValue == null) {
+      _forceLineHeightScaleFactorOverrideToBeNull = true;
+    }
+    _handleMetricsChanged();
+  }
+
+  /// Deletes any existing test line height scale factor and returns to using
+  /// the real line height scale factor.
+  void clearLineHeightScaleFactorOverrideTestValue() {
+    _lineHeightScaleFactorOverrideTestValue = null;
+    _forceLineHeightScaleFactorOverrideToBeNull = false;
+    _handleMetricsChanged();
+  }
+
+  /// The system-suggested amount of additional space (in logical pixels)
+  /// to add between each letter.
+  ///
+  /// A negative value can be used to bring the letters closer.
+  ///
+  /// This value takes precedence over any text letter spacing specified at the
+  /// application level. For example, at framework level, in the [TextStyle]
+  /// for [Text], [SelectableText], and [EditableText] widgets, this value
+  /// overrides the existing value of [TextStyle.letterSpacing].
+  ///
+  /// Returns null when no override has been set by the system.
+  ///
+  /// Defaults to the value provided by [PlatformDispatcher.letterSpacingOverride].
+  /// This can only be set in a test environment to emulate different platform
+  /// configurations. A standard [PlatformDispatcher] is not mutable from the
+  /// framework.
+  ///
+  /// Setting this value to `null` will force [letterSpacingOverride] to return
+  /// `null`. If you want to have the value default to the platform
+  /// [letterSpacingOverride], use [clearLetterSpacingOverrideTestValue].
+  ///
+  /// See also:
+  ///
+  ///   * [PlatformDispatcher.letterSpacingOverride] for the standard implementation
+  ///   * [clearLetterSpacingOverrideTestValue] to reset this value specifically
+  ///   * [clearAllTestValues] to reset all test values for this view
+  @override
+  double? get letterSpacingOverride => _forceLetterSpacingOverrideToBeNull
+      ? null
+      : _letterSpacingOverrideTestValue ?? _platformDispatcher.letterSpacingOverride;
+  double? _letterSpacingOverrideTestValue;
+  bool _forceLetterSpacingOverrideToBeNull = false;
+
+  /// Hides the real letter spacing and reports the given
+  /// [letterSpacingOverrideTestValue] instead.
+  /// ignore: avoid_setters_without_getters
+  set letterSpacingOverrideTestValue(double? letterSpacingOverrideTestValue) {
+    _letterSpacingOverrideTestValue = letterSpacingOverrideTestValue;
+    if (letterSpacingOverrideTestValue == null) {
+      _forceLetterSpacingOverrideToBeNull = true;
+    }
+    _handleMetricsChanged();
+  }
+
+  /// Deletes any existing test letter spacing and returns to using the real
+  /// letter spacing.
+  void clearLetterSpacingOverrideTestValue() {
+    _letterSpacingOverrideTestValue = null;
+    _forceLetterSpacingOverrideToBeNull = false;
+    _handleMetricsChanged();
+  }
+
+  /// The system-suggested amount of additional space (in logical pixels)
+  /// to add between each sequence of white-space (i.e. between each word).
+  ///
+  /// A negative value can be used to bring the words closer.
+  ///
+  /// This value takes precedence over any text word spacing specified at the
+  /// application level. For example, at framework level, in the [TextStyle]
+  /// for [Text], [SelectableText], and [EditableText] widgets, this value
+  /// overrides the existing value of [TextStyle.wordSpacing].
+  ///
+  /// Returns null when no override has been set by the system.
+  ///
+  /// Defaults to the value provided by [PlatformDispatcher.wordSpacingOverride].
+  /// This can only be set in a test environment to emulate different platform
+  /// configurations. A standard [PlatformDispatcher] is not mutable from the
+  /// framework.
+  ///
+  /// Setting this value to `null` will force [wordSpacingOverride] to return
+  /// `null`. If you want to have the value default to the platform
+  /// [wordSpacingOverride], use [clearWordSpacingOverrideTestValue].
+  ///
+  /// See also:
+  ///
+  ///   * [PlatformDispatcher.wordSpacingOverride] for the standard implementation
+  ///   * [clearWordSpacingOverrideTestValue] to reset this value specifically
+  ///   * [clearAllTestValues] to reset all test values for this view
+  @override
+  double? get wordSpacingOverride => _forceWordSpacingOverrideToBeNull
+      ? null
+      : _wordSpacingOverrideTestValue ?? _platformDispatcher.wordSpacingOverride;
+  double? _wordSpacingOverrideTestValue;
+  bool _forceWordSpacingOverrideToBeNull = false;
+
+  /// Hides the real word spacing and reports the given
+  /// [wordSpacingOverrideTestValue] instead.
+  /// ignore: avoid_setters_without_getters
+  set wordSpacingOverrideTestValue(double? wordSpacingOverrideTestValue) {
+    _wordSpacingOverrideTestValue = wordSpacingOverrideTestValue;
+    if (wordSpacingOverrideTestValue == null) {
+      _forceWordSpacingOverrideToBeNull = true;
+    }
+    _handleMetricsChanged();
+  }
+
+  /// Deletes any existing test word spacing and returns to using the real
+  /// word spacing.
+  void clearWordSpacingOverrideTestValue() {
+    _wordSpacingOverrideTestValue = null;
+    _forceWordSpacingOverrideToBeNull = false;
+    _handleMetricsChanged();
+  }
+
+  /// The system-suggested amount of additional space (in logical pixels)
+  /// to add following each paragraph in text.
+  ///
+  /// This value takes precedence over any text paragraph spacing specified at
+  /// the application level.
+  ///
+  /// Returns null when no override has been set by the system.
+  ///
+  /// Defaults to the value provided by [PlatformDispatcher.paragraphSpacingOverride].
+  /// This can only be set in a test environment to emulate different platform
+  /// configurations. A standard [PlatformDispatcher] is not mutable from the
+  /// framework.
+  ///
+  /// Setting this value to `null` will force [paragraphSpacingOverride] to return
+  /// `null`. If you want to have the value default to the platform
+  /// [paragraphSpacingOverride], use [clearParagraphSpacingOverrideTestValue].
+  ///
+  /// See also:
+  ///
+  ///   * [PlatformDispatcher.paragraphSpacingOverride] for the standard implementation
+  ///   * [clearParagraphSpacingOverrideTestValue] to reset this value specifically
+  ///   * [clearAllTestValues] to reset all test values for this view
+  @override
+  double? get paragraphSpacingOverride => _forceParagraphSpacingOverrideToBeNull
+      ? null
+      : _paragraphSpacingOverrideTestValue ?? _platformDispatcher.paragraphSpacingOverride;
+  double? _paragraphSpacingOverrideTestValue;
+  bool _forceParagraphSpacingOverrideToBeNull = false;
+
+  /// Hides the real paragraph spacing and reports the given
+  /// [paragraphSpacingOverrideTestValue] instead.
+  /// ignore: avoid_setters_without_getters
+  set paragraphSpacingOverrideTestValue(double? paragraphSpacingOverrideTestValue) {
+    _paragraphSpacingOverrideTestValue = paragraphSpacingOverrideTestValue;
+    if (paragraphSpacingOverrideTestValue == null) {
+      _forceParagraphSpacingOverrideToBeNull = true;
+    }
+    _handleMetricsChanged();
+  }
+
+  /// Deletes any existing test paragraph spacing and returns to using the real
+  /// paragraph spacing.
+  void clearParagraphSpacingOverrideTestValue() {
+    _paragraphSpacingOverrideTestValue = null;
+    _forceParagraphSpacingOverrideToBeNull = false;
+    _handleMetricsChanged();
+  }
+
   @override
   FrameCallback? get onBeginFrame => _platformDispatcher.onBeginFrame;
   @override
@@ -477,9 +782,32 @@ class TestPlatformDispatcher implements PlatformDispatcher {
     _platformDispatcher.scheduleFrame();
   }
 
+  /// Resets the engine's internal caches.
+  ///
+  /// This is primarily intended for test harnesses to ensure test isolation
+  /// and prevent cached offscreen render targets or other transient engine
+  /// state from leaking across consecutive tests.
+  @override
+  void resetInternalState() {
+    _platformDispatcher.resetInternalState();
+  }
+
   @override
   bool get semanticsEnabled => _semanticsEnabledTestValue ?? _platformDispatcher.semanticsEnabled;
   bool? _semanticsEnabledTestValue;
+
+  /// The application locale set during the test.
+  Locale? applicationLocale;
+
+  /// Resets [applicationLocale] to null.
+  void resetApplicationLocale() {
+    applicationLocale = null;
+  }
+
+  @override
+  void setApplicationLocale(Locale locale) {
+    applicationLocale = locale;
+  }
 
   /// Hides the real semantics enabled and reports the given
   /// [semanticsEnabledTestValue] instead.
@@ -559,15 +887,22 @@ class TestPlatformDispatcher implements PlatformDispatcher {
   /// If desired, clearing of properties can be done on an individual basis,
   /// e.g., [clearLocaleTestValue].
   void clearAllTestValues() {
+    _customViews.clear();
+    _updateViewsAndDisplays();
     clearAccessibilityFeaturesTestValue();
     clearAlwaysUse24HourTestValue();
     clearDefaultRouteNameTestValue();
     clearPlatformBrightnessTestValue();
     clearLocaleTestValue();
     clearLocalesTestValue();
+    resetApplicationLocale();
     clearSemanticsEnabledTestValue();
     clearTextScaleFactorTestValue();
     clearNativeSpellCheckServiceDefined();
+    clearLineHeightScaleFactorOverrideTestValue();
+    clearLetterSpacingOverrideTestValue();
+    clearWordSpacingOverrideTestValue();
+    clearParagraphSpacingOverrideTestValue();
     resetBrieflyShowPassword();
     resetSupportsShowingSystemContextMenu();
     resetInitialLifecycleState();
@@ -609,13 +944,13 @@ class TestPlatformDispatcher implements PlatformDispatcher {
   Iterable<TestFlutterView> get views => _testViews.values;
 
   @override
-  FlutterView? view({required int id}) => _testViews[id];
+  TestFlutterView? view({required int id}) => _testViews[id];
 
   @override
   Iterable<TestDisplay> get displays => _testDisplays.values;
 
   void _updateViewsAndDisplays() {
-    final List<Object> extraDisplayKeys = <Object>[..._testDisplays.keys];
+    final extraDisplayKeys = <Object>[..._testDisplays.keys];
     for (final Display display in _platformDispatcher.displays) {
       extraDisplayKeys.remove(display.id);
       if (!_testDisplays.containsKey(display.id)) {
@@ -624,37 +959,141 @@ class TestPlatformDispatcher implements PlatformDispatcher {
     }
     extraDisplayKeys.forEach(_testDisplays.remove);
 
-    final List<Object> extraViewKeys = <Object>[..._testViews.keys];
-    for (final FlutterView view in _platformDispatcher.views) {
-      // TODO(pdblasi-google): Remove this try-catch once the Display API is stable and supported on all platforms
-      late final TestDisplay display;
-      try {
-        final Display realDisplay = view.display;
-        if (_testDisplays.containsKey(realDisplay.id)) {
-          display = _testDisplays[view.display.id]!;
-        } else {
-          display = _UnsupportedDisplay(
-            this,
-            view,
-            'PlatformDispatcher did not contain a Display with id ${realDisplay.id}, '
-            'which was expected by FlutterView ($view)',
-          );
-        }
-      } catch (error) {
-        display = _UnsupportedDisplay(this, view, error);
-      }
-
+    final extraViewKeys = <Object>[..._testViews.keys];
+    // A custom view registered for an id the engine also reports shadows the
+    // engine's. Both would otherwise be visited, and the second visit would
+    // replace the wrapper the first one just built, so every refresh would hand
+    // back a new [TestFlutterView] and drop the test values set on the old one.
+    final allViews = <FlutterView>[
+      for (final FlutterView view in _platformDispatcher.views)
+        if (!_customViews.containsKey(view.viewId)) view,
+      ..._customViews.values,
+    ];
+    for (final view in allViews) {
       extraViewKeys.remove(view.viewId);
-      if (!_testViews.containsKey(view.viewId)) {
+      final TestFlutterView? testView = _testViews[view.viewId];
+      final TestDisplay display = _displayFor(view, testView);
+
+      if (testView == null || !identical(testView._view, view)) {
         _testViews[view.viewId] = TestFlutterView(
           view: view,
           platformDispatcher: this,
           display: display,
         );
+      } else if (!identical(testView._display, display)) {
+        testView._display = display;
       }
     }
 
     extraViewKeys.forEach(_testViews.remove);
+  }
+
+  // The [TestDisplay] to attach [view] to, and [existing] is the [TestFlutterView]
+  // already registered for its id, if there is one.
+  //
+  // Ordinarily this is the display the view itself reports. A view a test added
+  // usually reports one the real [PlatformDispatcher] never told this one
+  // about, though, so it falls back to the first display there is: attaching it
+  // to the display the test is already working with keeps
+  // `view.display.devicePixelRatio` writable, where a placeholder would not be.
+  //
+  // With no display at all to fall back to, [existing]'s placeholder is reused
+  // rather than replaced, so that a display a test already reached through
+  // `view.display` is not swapped out from under it on the next refresh.
+  //
+  // TODO(pdblasi-google): Remove the try-catch once the Display API is stable
+  // and supported on all platforms.
+  TestDisplay _displayFor(FlutterView view, TestFlutterView? existing) {
+    try {
+      final Display realDisplay = view.display;
+      return _testDisplays[realDisplay.id] ??
+          _fallbackDisplayFor(
+            view,
+            existing,
+            'PlatformDispatcher did not contain a Display with id ${realDisplay.id}, '
+            'which was expected by FlutterView ($view)',
+          );
+    } catch (error) {
+      return _fallbackDisplayFor(view, existing, error);
+    }
+  }
+
+  TestDisplay _fallbackDisplayFor(FlutterView view, TestFlutterView? existing, Object reason) {
+    if (_testDisplays.isNotEmpty) {
+      return _testDisplays.values.first;
+    }
+    final TestDisplay? placeholder = existing?._display;
+    return placeholder is _UnsupportedDisplay
+        ? placeholder
+        : _UnsupportedDisplay(this, view, reason);
+  }
+
+  /// Adds a [TestFlutterView] that wraps the given [view] to the list of views
+  /// managed by this [TestPlatformDispatcher], and returns it.
+  ///
+  /// The added view will be associated with the display matching [FlutterView.display]
+  /// if managed by this [TestPlatformDispatcher], or the first display in [displays]
+  /// if not found or unsupported.
+  ///
+  /// Reports a metrics change, unless [notify] is false. A caller with more to
+  /// do before the framework should see the view passes false and calls
+  /// [notifyMetricsChanged] once it is ready: a window controller assigns its
+  /// late `rootView` from the return value here, and a notification delivered
+  /// before that assignment would wake observers that can reach a controller
+  /// which has no view yet.
+  TestFlutterView addTestView(FlutterView view, {bool notify = true}) {
+    _customViews[view.viewId] = view;
+    if (notify) {
+      _handleMetricsChanged();
+    }
+    // Normally the notification above refreshed the registry already, and this
+    // finds the view and refreshes nothing. It has to be checked rather than
+    // assumed: a notification reported from inside another one is dropped as
+    // reentrant, and `notify` may be false, so this is what guarantees the
+    // registry is up to date before the wrapper is read out of it.
+    TestFlutterView? added = _testViews[view.viewId];
+    if (added == null || !identical(added._view, view)) {
+      _updateViewsAndDisplays();
+      added = _testViews[view.viewId];
+    }
+    assert(
+      added != null,
+      'addTestView did not register a TestFlutterView for view ${view.viewId}. '
+      'A subclass that overrides views or view(id:) has to keep reporting the '
+      'views added to it.',
+    );
+    return added!;
+  }
+
+  /// Reports a metrics change, refreshing the view and display registries first,
+  /// exactly as a change delivered by the platform does.
+  ///
+  /// Pairs with `addTestView(view, notify: false)`.
+  void notifyMetricsChanged() {
+    _handleMetricsChanged();
+  }
+
+  /// Removes the [TestFlutterView] that wraps the given [view] from the list of
+  /// views managed by this [TestPlatformDispatcher].
+  ///
+  /// Accepts either the view passed to [addTestView] or the [TestFlutterView]
+  /// it returned, which is what a window controller holds as its `rootView`.
+  ///
+  /// Reports a metrics change if the view was there to remove, and nothing at
+  /// all if it was not, so that removing twice is not reported twice.
+  void removeTestView(FlutterView view) {
+    if (_customViews.remove(view.viewId) == null) {
+      return;
+    }
+    _handleMetricsChanged();
+    // For the reason [addTestView] gives: a dropped reentrant notification
+    // would otherwise leave the registry reporting a view that is gone. The
+    // caller may hold either the backing view or the wrapper, so both identify
+    // the entry that the removal above just invalidated.
+    final TestFlutterView? stale = _testViews[view.viewId];
+    if (stale != null && (identical(stale._view, view) || identical(stale, view))) {
+      _updateViewsAndDisplays();
+    }
   }
 
   @override
@@ -729,6 +1168,17 @@ class TestPlatformDispatcher implements PlatformDispatcher {
     _platformDispatcher.updateSemantics(update);
   }
 
+  /// Forwards [PlatformDispatcher.setSemanticsTreeEnabled] to the wrapped
+  /// dispatcher.
+  ///
+  /// An explicit override is required so the call is not swallowed by
+  /// [noSuchMethod], which returns null as a grace-time fallback for new
+  /// dart:ui methods during engine rolls.
+  @override
+  void setSemanticsTreeEnabled(bool enabled) {
+    _platformDispatcher.setSemanticsTreeEnabled(enabled);
+  }
+
   /// This gives us some grace time when the dart:ui side adds something to
   /// [PlatformDispatcher], and makes things easier when we do rolls to give
   /// us time to catch up.
@@ -756,13 +1206,7 @@ class TestPlatformDispatcher implements PlatformDispatcher {
 class TestFlutterView implements FlutterView {
   /// Constructs a [TestFlutterView] that defers all behavior to the given
   /// [FlutterView] unless explicitly overridden for testing.
-  TestFlutterView({
-    required FlutterView view,
-    required TestPlatformDispatcher platformDispatcher,
-    required TestDisplay display,
-  }) : _view = view,
-       _platformDispatcher = platformDispatcher,
-       _display = display;
+  TestFlutterView({required this._view, required this._platformDispatcher, required this._display});
 
   /// The [FlutterView] backing this [TestFlutterView].
   final FlutterView _view;
@@ -773,7 +1217,7 @@ class TestFlutterView implements FlutterView {
 
   @override
   TestDisplay get display => _display;
-  final TestDisplay _display;
+  TestDisplay _display;
 
   @override
   int get viewId => _view.viewId;
@@ -791,7 +1235,20 @@ class TestFlutterView implements FlutterView {
   ///   * [resetDevicePixelRatio] to reset this value specifically
   ///   * [reset] to reset all test values for this view
   @override
-  double get devicePixelRatio => _display._devicePixelRatio ?? _view.devicePixelRatio;
+  double get devicePixelRatio {
+    try {
+      final double? explicit = _display._devicePixelRatio;
+      if (explicit != null) {
+        return explicit;
+      }
+    } on NoSuchMethodError {
+      // Allow Fake test doubles that implement TestDisplay without _devicePixelRatio.
+    } on UnimplementedError {
+      // Allow Fake test doubles that implement TestDisplay without _devicePixelRatio.
+    }
+    return _view.devicePixelRatio;
+  }
+
   set devicePixelRatio(double value) {
     _display.devicePixelRatio = value;
   }
@@ -820,13 +1277,13 @@ class TestFlutterView implements FlutterView {
   List<DisplayFeature>? _displayFeatures;
   set displayFeatures(List<DisplayFeature> value) {
     _displayFeatures = value;
-    platformDispatcher.onMetricsChanged?.call();
+    platformDispatcher._handleMetricsChanged();
   }
 
   /// Resets [displayFeatures] to the default values for this view.
   void resetDisplayFeatures() {
     _displayFeatures = null;
-    platformDispatcher.onMetricsChanged?.call();
+    platformDispatcher._handleMetricsChanged();
   }
 
   /// The padding to use for this test.
@@ -846,13 +1303,13 @@ class TestFlutterView implements FlutterView {
   FakeViewPadding? _padding;
   set padding(FakeViewPadding value) {
     _padding = value;
-    platformDispatcher.onMetricsChanged?.call();
+    platformDispatcher._handleMetricsChanged();
   }
 
   /// Resets [padding] to the default value for this view.
   void resetPadding() {
     _padding = null;
-    platformDispatcher.onMetricsChanged?.call();
+    platformDispatcher._handleMetricsChanged();
   }
 
   /// The physical size to use for this test.
@@ -901,13 +1358,13 @@ class TestFlutterView implements FlutterView {
   ViewConstraints? _physicalConstraints;
   set physicalConstraints(ViewConstraints value) {
     _physicalConstraints = value;
-    platformDispatcher.onMetricsChanged?.call();
+    platformDispatcher._handleMetricsChanged();
   }
 
   /// Resets [physicalConstraints] to the default value for this view.
   void resetPhysicalConstraints() {
     _physicalConstraints = null;
-    platformDispatcher.onMetricsChanged?.call();
+    platformDispatcher._handleMetricsChanged();
   }
 
   /// The system gesture insets to use for this test.
@@ -928,13 +1385,13 @@ class TestFlutterView implements FlutterView {
   FakeViewPadding? _systemGestureInsets;
   set systemGestureInsets(FakeViewPadding value) {
     _systemGestureInsets = value;
-    platformDispatcher.onMetricsChanged?.call();
+    platformDispatcher._handleMetricsChanged();
   }
 
   /// Resets [systemGestureInsets] to the default value for this view.
   void resetSystemGestureInsets() {
     _systemGestureInsets = null;
-    platformDispatcher.onMetricsChanged?.call();
+    platformDispatcher._handleMetricsChanged();
   }
 
   /// The view insets to use for this test.
@@ -954,13 +1411,13 @@ class TestFlutterView implements FlutterView {
   FakeViewPadding? _viewInsets;
   set viewInsets(FakeViewPadding value) {
     _viewInsets = value;
-    platformDispatcher.onMetricsChanged?.call();
+    platformDispatcher._handleMetricsChanged();
   }
 
   /// Resets [viewInsets] to the default value for this view.
   void resetViewInsets() {
     _viewInsets = null;
-    platformDispatcher.onMetricsChanged?.call();
+    platformDispatcher._handleMetricsChanged();
   }
 
   /// The view padding to use for this test.
@@ -980,13 +1437,13 @@ class TestFlutterView implements FlutterView {
   FakeViewPadding? _viewPadding;
   set viewPadding(FakeViewPadding value) {
     _viewPadding = value;
-    platformDispatcher.onMetricsChanged?.call();
+    platformDispatcher._handleMetricsChanged();
   }
 
   /// Resets [viewPadding] to the default value for this view.
   void resetViewPadding() {
     _viewPadding = null;
-    platformDispatcher.onMetricsChanged?.call();
+    platformDispatcher._handleMetricsChanged();
   }
 
   /// The gesture settings to use for this test.
@@ -1005,13 +1462,13 @@ class TestFlutterView implements FlutterView {
   GestureSettings? _gestureSettings;
   set gestureSettings(GestureSettings value) {
     _gestureSettings = value;
-    platformDispatcher.onMetricsChanged?.call();
+    platformDispatcher._handleMetricsChanged();
   }
 
   /// Resets [gestureSettings] to the default value for this view.
   void resetGestureSettings() {
     _gestureSettings = null;
-    platformDispatcher.onMetricsChanged?.call();
+    platformDispatcher._handleMetricsChanged();
   }
 
   @override
@@ -1091,7 +1548,7 @@ class TestDisplay implements Display {
   double? _devicePixelRatio;
   set devicePixelRatio(double value) {
     _devicePixelRatio = value;
-    _platformDispatcher.onMetricsChanged?.call();
+    _platformDispatcher._handleMetricsChanged();
   }
 
   /// Resets [devicePixelRatio] to the default value for this display.
@@ -1100,7 +1557,7 @@ class TestDisplay implements Display {
   /// that are related to this display.
   void resetDevicePixelRatio() {
     _devicePixelRatio = null;
-    _platformDispatcher.onMetricsChanged?.call();
+    _platformDispatcher._handleMetricsChanged();
   }
 
   /// The refresh rate to use for this test.
@@ -1119,13 +1576,13 @@ class TestDisplay implements Display {
   double? _refreshRate;
   set refreshRate(double value) {
     _refreshRate = value;
-    _platformDispatcher.onMetricsChanged?.call();
+    _platformDispatcher._handleMetricsChanged();
   }
 
   /// Resets [refreshRate] to the default value for this display.
   void resetRefreshRate() {
     _refreshRate = null;
-    _platformDispatcher.onMetricsChanged?.call();
+    _platformDispatcher._handleMetricsChanged();
   }
 
   /// The size of the [Display] to use for this test.
@@ -1144,13 +1601,13 @@ class TestDisplay implements Display {
   Size? _size;
   set size(Size value) {
     _size = value;
-    _platformDispatcher.onMetricsChanged?.call();
+    _platformDispatcher._handleMetricsChanged();
   }
 
   /// Resets [size] to the default value for this display.
   void resetSize() {
     _size = null;
-    _platformDispatcher.onMetricsChanged?.call();
+    _platformDispatcher._handleMetricsChanged();
   }
 
   /// Resets all values on this [TestDisplay].
@@ -1191,13 +1648,13 @@ class _UnsupportedDisplay implements TestDisplay {
   @override
   set devicePixelRatio(double value) {
     _devicePixelRatio = value;
-    _platformDispatcher.onMetricsChanged?.call();
+    _platformDispatcher._handleMetricsChanged();
   }
 
   @override
   void resetDevicePixelRatio() {
     _devicePixelRatio = null;
-    _platformDispatcher.onMetricsChanged?.call();
+    _platformDispatcher._handleMetricsChanged();
   }
 
   @override

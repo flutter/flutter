@@ -17,7 +17,6 @@ import '../base/version.dart';
 import '../base/version_range.dart';
 import '../build_info.dart';
 import '../cache.dart';
-import '../globals.dart' as globals;
 import '../project.dart';
 import 'android_sdk.dart';
 
@@ -29,20 +28,23 @@ import 'android_sdk.dart';
 //
 // Please see the README before changing any of these values.
 
+// When bumping, also update:
+//  * Gradle warn version in packages/flutter_tools/gradle/src/main/kotlin/DependencyVersionChecker.kt
 // See https://gradle.org/releases
-const templateDefaultGradleVersion = '8.12';
+const templateDefaultGradleVersion = '9.5.0';
 
 // When bumping, also update:
-//  * ndkVersion constant in this file
-//  * ndkVersion in FlutterExtension in packages/flutter_tools/gradle/src/main/kotlin/FlutterExtension.kt
-//  * AGP version constants in packages/flutter_tools/gradle/build.gradle.kts
-//  * AGP test constants in packages/flutter_tools/gradle/src/test/kotlin/DependencyVersionCheckerTest.kt
+//  * AGP warn version in packages/flutter_tools/gradle/src/main/kotlin/DependencyVersionChecker.kt
+//  * AGP test constants in packages/flutter_tools/gradle/src/test/kotlin/FlutterPluginUtilsTest.kt
 // See https://mvnrepository.com/artifact/com.android.tools.build/gradle
-const templateAndroidGradlePluginVersion = '8.9.1';
-const templateAndroidGradlePluginVersionForModule = '8.9.1';
+const templateAndroidGradlePluginVersion = '9.3.1';
+const templateAndroidGradlePluginVersionForModule = '9.3.1';
 
+// When bumping, also update:
+//  * KGP version constants in packages/flutter_tools/gradle/build.gradle.kts
+//  * KGP warn version in packages/flutter_tools/gradle/src/main/kotlin/DependencyVersionChecker.kt
 // See https://kotlinlang.org/docs/releases.html#release-details
-const templateKotlinGradlePluginVersion = '2.1.0';
+const templateKotlinGradlePluginVersion = '2.4.20';
 
 // The Flutter Gradle Plugin is only applied to app projects, and modules that
 // are built from source using (`include_flutter.groovy`). The remaining
@@ -51,42 +53,53 @@ const templateKotlinGradlePluginVersion = '2.1.0';
 // so new versions are picked up after a Flutter upgrade.
 //
 // Please see the README before changing any of these values.
-const compileSdkVersion = '36';
-final int compileSdkVersionInt = int.parse(compileSdkVersion);
-const minSdkVersion = '24';
-final int minSdkVersionInt = int.parse(minSdkVersion);
+const compileSdkVersionInt = 36;
+const compileSdkVersion = '$compileSdkVersionInt';
+const minSdkVersionInt = 24;
+const minSdkVersion = '$minSdkVersionInt';
 const targetSdkVersion = '36';
-const ndkVersion = '27.0.12077973';
+// When bumping, also update:
+//  * ndkVersion constant in this file
+//  * ndkVersion in FlutterExtension in packages/flutter_tools/gradle/src/main/kotlin/FlutterExtension.kt
+const ndkVersion = '28.2.13676358';
 final minBuildToolsVersion = Version(28, 0, 3);
-final minJavaMinVersionAndroid = Version(11, 0, 0);
+// Align with packages/flutter_tools/gradle/src/main/kotlin/DependencyVersionChecker.kt.
+final errorJavaMinVersionAndroid = Version(17, 0, 0);
+final warnJavaMinVersionAndroid = Version(17, 0, 0);
 
 // Update these when new major versions of Java are supported by new Gradle
 // versions that we support.
 // Source of truth: https://docs.gradle.org/current/userguide/compatibility.html
-const oneMajorVersionHigherJavaVersion = '24';
+const oneMajorVersionHigherJavaVersion = '26';
 
 // Update this when new versions of Gradle come out including minor versions
 // and should correspond to the maximum Gradle version we test in CI.
 //
 // Supported here means supported by the tooling for
 // flutter analyze --suggestions and does not imply broader flutter support.
-const maxKnownAndSupportedGradleVersion = '8.12';
+const maxKnownAndSupportedGradleVersion = '9.5.0';
 
 // Update this with new KGP versions come out including minor versions.
 //
 // Supported here means supported by the tooling for
 // flutter analyze --suggestions and does not imply broader flutter support.
-const maxKnownAndSupportedKgpVersion = '2.1.20';
+const maxKnownAndSupportedKgpVersion = '2.4.20';
 
 // Update this when new versions of AGP come out.
 //
 // Supported here means tooling is aware of this version's Java <-> AGP
 // compatibility.
 @visibleForTesting
-const maxKnownAndSupportedAgpVersion = '8.9.1';
+const maxKnownAndSupportedAgpVersion = '9.4';
+
+// Update this when new versions of AGP with Kotlin support come out.
+//
+// Supported here means supported by the tooling for
+// flutter analyze --suggestions and does not imply broader flutter support.
+const maxKnownAgpVersionWithFullKotlinSupport = '9.3.1';
 
 // Update this when new versions of AGP come out.
-const maxKnownAgpVersion = '8.9.1';
+const maxKnownAgpVersion = '9.4';
 
 // Supported here means tooling is aware of this versions
 // Java <-> AGP compatibility and does not imply broader flutter support.
@@ -169,7 +182,7 @@ final gradleOrgVersionMatch = RegExp(
 );
 
 // This matches uncommented minSdkVersion lines in the module-level build.gradle
-// file which have minSdkVersion 16, 17, 18, 19, 20, 21, 22, 23 set with space sytax,
+// file which have minSdkVersion 16, 17, 18, 19, 20, 21, 22, 23 set with space syntax,
 // equals syntax and when using minSdk or minSdkVersion.
 // Matches uncommented minSdkVersion lines using equals syntax (=)
 final tooOldMinSdkVersionEqualsMatch = RegExp(
@@ -200,14 +213,11 @@ const gradleWrapperPropertiesFilename = 'gradle-wrapper.properties';
 /// or constructing a Gradle project.
 class GradleUtils {
   GradleUtils({
-    required Platform platform,
-    required Logger logger,
-    required Cache cache,
-    required OperatingSystemUtils operatingSystemUtils,
-  }) : _platform = platform,
-       _logger = logger,
-       _cache = cache,
-       _operatingSystemUtils = operatingSystemUtils;
+    required this._platform,
+    required this._logger,
+    required this._cache,
+    required this._operatingSystemUtils,
+  });
 
   final Cache _cache;
   final Platform _platform;
@@ -297,32 +307,37 @@ File getGradleWrapperFile(Directory directory) {
       .childFile(gradleWrapperPropertiesFilename);
 }
 
+// Matches the file name of a Gradle distribution, for example
+// 'gradle-7.4.2-all.zip', 'gradle-8.1-rc-3-bin.zip',
+// 'gradle-9.6-20261201000000+0000-bin.zip' or the Maven-style
+// 'gradle-bin-7.4.zip'. Only the last path segment is considered, because
+// hosts and directories (mirrors, GitHub releases) can contain hyphens and
+// version-like text.
+final _gradleDistributionFileNameRegex = RegExp(
+  r'(?:^|[/\\]|=\s*)gradle-(?:bin-|all-)?(\d+(?:\.\d+){1,2})(?:-[^/\\?#]*)?\.zip(?:[?#].*)?$',
+);
+
 /// Parses the gradle wrapper distribution url to return a string containing
 /// the version number.
 ///
 /// Expected input is of the form '...gradle-7.4.2-all.zip', and the output
-/// would be of the form '7.4.2'.
+/// would be of the form '7.4.2'. Pre-release qualifiers are dropped, so
+/// '...gradle-8.1-rc-3-all.zip' returns '8.1'.
+///
+/// Returns `null` if [distributionUrl] is `null` or its file name is not a
+/// recognized Gradle distribution file name.
 String? parseGradleVersionFromDistributionUrl(String? distributionUrl) {
   if (distributionUrl == null) {
     return null;
   }
-  final List<String> zipParts = distributionUrl.split('-');
-  if (zipParts.length < 2) {
-    return null;
-  }
-  return zipParts[1];
+  return _gradleDistributionFileNameRegex.firstMatch(distributionUrl.trim())?.group(1);
 }
 
-/// Returns either the gradle-wrapper.properties value from the passed in
-/// [directory] or if not present the version available in local path.
+/// Returns the gradle-wrapper.properties value from the passed in [directory].
 ///
-/// If gradle version is not found null is returned.
-/// [directory] should be an android directory with a build.gradle file.
-Future<String?> getGradleVersion(
-  Directory directory,
-  Logger logger,
-  ProcessManager processManager,
-) async {
+/// If gradle version is not found in the file, null is returned.
+/// [directory] should be an android directory.
+Future<String?> getGradleVersionFromFile(Directory directory, Logger logger) async {
   final File propertiesFile = getGradleWrapperFile(directory);
 
   if (propertiesFile.existsSync()) {
@@ -339,14 +354,30 @@ Future<String?> getGradleVersion(
       }
     } else {
       // If no distributionUrl log then treat as if there was no propertiesFile.
-      logger.printTrace(
-        '$propertiesFile does not provide a Gradle version falling back to system gradle.',
-      );
+      logger.printTrace('$propertiesFile does not provide a Gradle version.');
     }
   } else {
     // Could not find properties file.
-    logger.printTrace('$propertiesFile does not exist falling back to system gradle');
+    logger.printTrace('$propertiesFile does not exist.');
   }
+  return null;
+}
+
+/// Returns either the gradle-wrapper.properties value from the passed in
+/// [directory] or if not present the version available in local path.
+///
+/// If gradle version is not found null is returned.
+/// [directory] should be an android directory with a build.gradle file.
+Future<String?> getGradleVersion(
+  Directory directory,
+  Logger logger,
+  ProcessManager processManager,
+) async {
+  final String? gradleVersion = await getGradleVersionFromFile(directory, logger);
+  if (gradleVersion != null) {
+    return gradleVersion;
+  }
+  logger.printTrace('Falling back to system gradle');
   // System installed Gradle version.
   // TODO(reidbaker): Modify this gradle execution to use gradlew.
   if (processManager.canRun('gradle')) {
@@ -392,8 +423,9 @@ OS:           Mac OS X 13.2.1 aarch64
 Future<String?> getKgpVersion(
   Directory androidDirectory,
   Logger logger,
-  ProcessManager processManager,
-) async {
+  ProcessManager processManager, {
+  Platform platform = const LocalPlatform(),
+}) async {
   // Maintainers of the kotlin dsl and the kotlin gradle plugin are different.
   //
   // Android Docs refer to the kotlin gradle plugin with either the full name or KGP.
@@ -402,14 +434,15 @@ Future<String?> getKgpVersion(
   // gradle --version or ./gradlew --version will print the kotlin dsl version.
   // This version normally changes with the version of gradle.
   // https://github.com/gradle/gradle/blob/cefbee263181a924ac4efcaace6bda97a55bc0f7/platforms/core-runtime/gradle-cli/src/main/java/org/gradle/launcher/cli/DefaultCommandLineActionFactory.java#L260
-  // This vesion is NOT the version of KGP that the project uses.
+  // This version is NOT the version of KGP that the project uses.
   //
-  // Instead the kgpVersion task is a custom flutter task dynamiclly added that can
-  // print the kgp version if gradle can run successfuly.
+  // Instead the kgpVersion task is a custom flutter task dynamically added that can
+  // print the kgp version if gradle can run successfully.
 
-  if (processManager.canRun('./gradlew', workingDirectory: androidDirectory.path)) {
+  final String gradlew = androidDirectory.childFile(getGradlewFileName(platform)).path;
+  if (processManager.canRun(gradlew, workingDirectory: androidDirectory.path)) {
     final ProcessResult command = await processManager.run(<String>[
-      './gradlew',
+      gradlew,
       'kgpVersion',
       '-q',
     ], workingDirectory: androidDirectory.path);
@@ -559,14 +592,33 @@ bool validateGradleAndKGP(Logger logger, {required String? kgpV, required String
   }
 
   // https://kotlinlang.org/docs/gradle-configure-project.html#apply-the-plugin
-  // Documenation is non continuous, past versions are known to the
+  // Documentation is non continuous, past versions are known to the
   // publishers of KGP. When covering version ranges beyond what is documented
   // add a comment with the documented value.
-  // Continuous KGP version handling is prefered in case an emergency patch to a
+  // Continuous KGP version handling is preferred in case an emergency patch to a
   // past release is shipped this code will assume the version range that is closest.
-  if (isWithinVersionRange(kgpV, min: '2.1.20', max: '2.1.20')) {
-    // Documented max is 8.11, using 8.12 non inclusive covers patch versions.
-    return isWithinVersionRange(gradleV, min: '7.6.3', max: '8.12', inclusiveMax: false);
+
+  // Documented max is 2.4.20, using 2.4.29 covers patch versions.
+  if (isWithinVersionRange(kgpV, min: '2.4.0', max: '2.4.29')) {
+    return isWithinVersionRange(gradleV, min: '8.5', max: '9.5.99', inclusiveMax: false);
+  }
+  // Documented max is 2.3.10, using 2.3.29 covers patch versions.
+  if (isWithinVersionRange(kgpV, min: '2.3.0', max: '2.3.29')) {
+    // Documented max is 9.5.0, using 9.5.99 non inclusive covers patch versions.
+    return isWithinVersionRange(gradleV, min: '7.6.3', max: '9.5.99', inclusiveMax: false);
+  }
+  // Documented max is 2.2.21, using 2.3.0 covers patch versions.
+  if (isWithinVersionRange(kgpV, min: '2.2.20', max: '2.3.0')) {
+    // Documented max is 8.14, using 8.14.99 non inclusive covers patch versions.
+    return isWithinVersionRange(gradleV, min: '7.6.3', max: '8.14.99', inclusiveMax: false);
+  }
+  if (isWithinVersionRange(kgpV, min: '2.2.0', max: '2.2.10')) {
+    // Documented max is 8.14, using 8.14.99 non inclusive covers patch versions.
+    return isWithinVersionRange(gradleV, min: '7.6.3', max: '8.14.99', inclusiveMax: false);
+  }
+  if (isWithinVersionRange(kgpV, min: '2.1.20', max: '2.1.21')) {
+    // Documented max is 8.12.1, using 8.12.99 non inclusive covers patch versions.
+    return isWithinVersionRange(gradleV, min: '7.6.3', max: '8.12.99', inclusiveMax: false);
   }
   if (isWithinVersionRange(kgpV, min: '2.1.0', max: '2.1.10')) {
     // Documented max is 8.10, using 8.11 non inclusive covers patch versions.
@@ -637,7 +689,6 @@ bool validateAgpAndKgp(Logger logger, {required String? kgpV, required String? a
       'AGP version ($agpV) older than oldest supported $oldestConsideredAgpVersion.',
     );
   }
-  const maxKnownAgpVersionWithFullKotinSupport = '8.7.2';
 
   if (isWithinVersionRange(
         kgpV,
@@ -647,7 +698,7 @@ bool validateAgpAndKgp(Logger logger, {required String? kgpV, required String? a
       ) ||
       isWithinVersionRange(
         agpV,
-        min: maxKnownAgpVersionWithFullKotinSupport,
+        min: maxKnownAgpVersionWithFullKotlinSupport,
         max: '100.100',
         inclusiveMin: false,
       )) {
@@ -659,12 +710,44 @@ bool validateAgpAndKgp(Logger logger, {required String? kgpV, required String? a
   }
 
   // https://kotlinlang.org/docs/gradle-configure-project.html#apply-the-plugin
-  // Documenation is non continuous, past versions are known to the
+  // Documentation is non continuous, past versions are known to the
   // publishers of KGP. When covering version ranges beyond what is documented
   // add a comment with the documented value.
-  // Continuous KGP version handling is prefered in case an emergency patch to a
+  // Continuous KGP version handling is preferred in case an emergency patch to a
   // past release is shipped this code will assume the version range that is closest.
-  if (isWithinVersionRange(kgpV, min: '2.1.0', max: '2.1.20')) {
+
+  // Documented max is 2.4.20.
+  if (isWithinVersionRange(kgpV, min: '2.4.20', max: '2.4.29')) {
+    // Documented max is 9.3.1
+    return isWithinVersionRange(agpV, min: '8.2.2', max: '9.3.99', inclusiveMax: false);
+  }
+  // Documented max is 2.4.10, using 2.4.19 covers patch versions.
+  if (isWithinVersionRange(kgpV, min: '2.4.0', max: '2.4.19')) {
+    // Documented max is 9.2.0
+    return isWithinVersionRange(agpV, min: '8.2.2', max: '9.2.99', inclusiveMax: false);
+  }
+  // Documented max is 2.3.10
+  if (isWithinVersionRange(kgpV, min: '2.3.10', max: '2.3.29')) {
+    // Documented max is 9.2.0
+    return isWithinVersionRange(agpV, min: '8.2.2', max: '9.2.99', inclusiveMax: false);
+  }
+  // Documented max is 2.3.0
+  if (isWithinVersionRange(kgpV, min: '2.3.0', max: '2.3.10', inclusiveMax: false)) {
+    // Documented max is 8.13.0
+    return isWithinVersionRange(agpV, min: '8.2.2', max: '8.14', inclusiveMax: false);
+  }
+  // Documented max is 2.2.20
+  if (isWithinVersionRange(kgpV, min: '2.2.20', max: '2.3.0', inclusiveMax: false)) {
+    // Documented max is 8.11.1
+    return isWithinVersionRange(agpV, min: '7.3.1', max: '8.12', inclusiveMax: false);
+  }
+  // Documented max is 2.2.10
+  if (isWithinVersionRange(kgpV, min: '2.2.0', max: '2.2.19')) {
+    // Documented max is 8.10.0
+    return isWithinVersionRange(agpV, min: '7.3.1', max: '8.11', inclusiveMax: false);
+  }
+  // Documented max is 2.1.21
+  if (isWithinVersionRange(kgpV, min: '2.1.0', max: '2.1.21')) {
     return isWithinVersionRange(agpV, min: '7.3.1', max: '8.7.2');
   }
   // Documented max is 2.0.21
@@ -745,13 +828,23 @@ bool validateGradleAndAgp(Logger logger, {required String? gradleV, required Str
   }
 
   // Check highest supported version before checking unknown versions.
-  if (isWithinVersionRange(agpV, min: '8.0', max: maxKnownAndSupportedAgpVersion)) {
-    return isWithinVersionRange(gradleV, min: '8.0', max: maxKnownAndSupportedGradleVersion);
+  // https://developer.android.com/build/releases/agp-preview#android-gradle-plugin-compatibility
+  if (isWithinVersionRange(agpV, min: '9.0', max: '9.0.99')) {
+    return isWithinVersionRange(gradleV, min: '9.0', max: maxKnownAndSupportedGradleVersion);
+  }
+  if (isWithinVersionRange(agpV, min: '9.1.0', max: '9.1.99')) {
+    return isWithinVersionRange(gradleV, min: '9.3.1', max: maxKnownAndSupportedGradleVersion);
+  }
+  if (isWithinVersionRange(agpV, min: '9.2.0', max: '9.2.99')) {
+    return isWithinVersionRange(gradleV, min: '9.4.1', max: maxKnownAndSupportedGradleVersion);
+  }
+  if (isWithinVersionRange(agpV, min: '9.3.0', max: '9.3.99')) {
+    return isWithinVersionRange(gradleV, min: '9.5.0', max: maxKnownAndSupportedGradleVersion);
   }
   // Check if versions are newer than the max known versions.
   if (isWithinVersionRange(agpV, min: maxKnownAndSupportedAgpVersion, max: '100.100')) {
     // Assume versions we do not know about are valid but log.
-    final bool validGradle = isWithinVersionRange(gradleV, min: '8.0', max: '100.00');
+    final bool validGradle = isWithinVersionRange(gradleV, min: '9.5.0', max: '100.00');
     logger.printTrace(
       'Newer than known AGP version ($agpV), gradle ($gradleV).'
       '\n Treating as valid configuration.',
@@ -760,6 +853,33 @@ bool validateGradleAndAgp(Logger logger, {required String? gradleV, required Str
   }
 
   // Begin Known Gradle <-> AGP validation.
+  if (isWithinVersionRange(agpV, min: '8.13.0', max: '8.13.99')) {
+    return isWithinVersionRange(gradleV, min: '8.13', max: maxKnownAndSupportedGradleVersion);
+  }
+  if (isWithinVersionRange(agpV, min: '8.12.0', max: '8.12.99')) {
+    return isWithinVersionRange(gradleV, min: '8.13', max: maxKnownAndSupportedGradleVersion);
+  }
+  if (isWithinVersionRange(agpV, min: '8.11.0', max: '8.11.99')) {
+    return isWithinVersionRange(gradleV, min: '8.13', max: maxKnownAndSupportedGradleVersion);
+  }
+  if (isWithinVersionRange(agpV, min: '8.10.0', max: '8.10.99')) {
+    return isWithinVersionRange(gradleV, min: '8.11.1', max: maxKnownAndSupportedGradleVersion);
+  }
+  if (isWithinVersionRange(agpV, min: '8.9.0', max: '8.9.99')) {
+    return isWithinVersionRange(gradleV, min: '8.11.1', max: maxKnownAndSupportedGradleVersion);
+  }
+  if (isWithinVersionRange(agpV, min: '8.8.0', max: '8.8.99')) {
+    return isWithinVersionRange(gradleV, min: '8.10.2', max: maxKnownAndSupportedGradleVersion);
+  }
+  if (isWithinVersionRange(agpV, min: '8.7.0', max: '8.7.99')) {
+    return isWithinVersionRange(gradleV, min: '8.9', max: maxKnownAndSupportedGradleVersion);
+  }
+  if (isWithinVersionRange(agpV, min: '8.6.0', max: '8.6.99')) {
+    return isWithinVersionRange(gradleV, min: '8.7', max: maxKnownAndSupportedGradleVersion);
+  }
+  if (isWithinVersionRange(agpV, min: '8.5.0', max: '8.5.99')) {
+    return isWithinVersionRange(gradleV, min: '8.7', max: maxKnownAndSupportedGradleVersion);
+  }
   if (isWithinVersionRange(agpV, min: '8.4.0', max: '8.4.99')) {
     return isWithinVersionRange(gradleV, min: '8.6', max: maxKnownAndSupportedGradleVersion);
   }
@@ -879,7 +999,12 @@ bool validateJavaAndGradle(
       max: data.javaMax,
       inclusiveMax: false,
     )) {
-      return isWithinVersionRange(gradleVersion, min: data.gradleMin, max: data.gradleMax);
+      // Null max value should be treated as unbounded on the max side.
+      return isWithinVersionRange(
+        gradleVersion,
+        min: data.gradleMin,
+        max: data.gradleMax ?? '100.100',
+      );
     }
   }
 
@@ -911,7 +1036,7 @@ JavaGradleCompat? getValidGradleVersionRangeForJavaVersion(Logger logger, {requi
 /// compatible with each other.
 ///
 /// Returns true when the specified Java and AGP versions are
-/// definitely compatible; otherwise, false is assumed by default. In addition,
+/// definitely compatible; True if AGP is newer than known, otherwise, false. In addition,
 /// this will return false when either a null Java or AGP version is provided.
 ///
 /// Source of truth are the AGP release notes:
@@ -940,7 +1065,7 @@ bool validateJavaAndAgp(Logger logger, {required String? javaV, required String?
     inclusiveMin: false,
   )) {
     logger.printTrace('AGP Version: $agpV is too new to determine Java compatibility.');
-    return false;
+    return true;
   }
 
   // Begin known Java <-> AGP evaluation.
@@ -997,7 +1122,7 @@ VersionRange getJavaVersionFor({required String gradleV, required String agpV}) 
 /// Returns the Gradle version that is required by the given Android Gradle plugin version
 /// by picking the largest compatible version from
 /// https://developer.android.com/studio/releases/gradle-plugin#updating-gradle
-String getGradleVersionFor(String androidPluginVersion) {
+String getGradleVersionFor(String agpV) {
   final compatList = <GradleForAgp>[
     GradleForAgp(agpMin: '1.0.0', agpMax: '1.1.3', minRequiredGradle: '2.3'),
     GradleForAgp(agpMin: '1.2.0', agpMax: '1.3.1', minRequiredGradle: '2.9'),
@@ -1023,7 +1148,15 @@ String getGradleVersionFor(String androidPluginVersion) {
     GradleForAgp(agpMin: '8.7.0', agpMax: '8.7.99', minRequiredGradle: '8.9'),
     GradleForAgp(agpMin: '8.8.0', agpMax: '8.8.99', minRequiredGradle: '8.10.2'),
     GradleForAgp(agpMin: '8.9.0', agpMax: '8.9.99', minRequiredGradle: '8.11.1'),
-    // Assume if AGP is newer than this code know about return the highest gradle
+    GradleForAgp(agpMin: '8.10.0', agpMax: '8.10.99', minRequiredGradle: '8.11.1'),
+    GradleForAgp(agpMin: '8.11.0', agpMax: '8.11.99', minRequiredGradle: '8.14'),
+    GradleForAgp(agpMin: '8.12.0', agpMax: '8.12.99', minRequiredGradle: '8.14'),
+    GradleForAgp(agpMin: '8.13.0', agpMax: '8.13.99', minRequiredGradle: '8.14'),
+    GradleForAgp(agpMin: '9.0', agpMax: '9.0.99', minRequiredGradle: '9.1.0'),
+    GradleForAgp(agpMin: '9.1.0', agpMax: '9.1.99', minRequiredGradle: '9.3.1'),
+    GradleForAgp(agpMin: '9.2.0', agpMax: '9.2.99', minRequiredGradle: '9.4.1'),
+    GradleForAgp(agpMin: '9.3.0', agpMax: '9.3.99', minRequiredGradle: '9.5.0'),
+    // Assume if AGP is newer than this code knows about return the highest gradle
     // version we know about.
     GradleForAgp(
       agpMin: maxKnownAgpVersion,
@@ -1032,14 +1165,14 @@ String getGradleVersionFor(String androidPluginVersion) {
     ),
   ];
   for (final data in compatList) {
-    if (isWithinVersionRange(androidPluginVersion, min: data.agpMin, max: data.agpMax)) {
+    if (isWithinVersionRange(agpV, min: data.agpMin, max: data.agpMax)) {
       return data.minRequiredGradle;
     }
   }
-  if (isWithinVersionRange(androidPluginVersion, min: maxKnownAgpVersion, max: '100.100')) {
+  if (isWithinVersionRange(agpV, min: maxKnownAgpVersion, max: '100.100')) {
     return maxKnownAndSupportedGradleVersion;
   }
-  throwToolExit('Unsupported Android Plugin version: $androidPluginVersion.');
+  throwToolExit('Unsupported Android Plugin version: $agpV.');
 }
 
 /// Overwrite local.properties in the specified Flutter project's Android
@@ -1048,12 +1181,20 @@ String getGradleVersionFor(String androidPluginVersion) {
 /// If [requireAndroidSdk] is true (the default) and no Android SDK is found,
 /// this will fail with a [ToolExit].
 void updateLocalProperties({
+  required Cache cache,
   required FlutterProject project,
+  Analytics? analytics,
+  AndroidSdk? androidSdk,
   BuildInfo? buildInfo,
+  FileSystemUtils? fileSystemUtils,
+  Logger? logger,
   bool requireAndroidSdk = true,
 }) {
-  if (requireAndroidSdk && globals.androidSdk == null) {
-    exitWithNoSdkMessage();
+  if (requireAndroidSdk && androidSdk == null) {
+    exitWithNoSdkMessage(
+      analytics: analytics ?? const NoOpAnalytics(),
+      logger: logger ?? BufferLogger.test(),
+    );
   }
   final File localProperties = project.android.localPropertiesFile;
   var changed = false;
@@ -1078,24 +1219,27 @@ void updateLocalProperties({
     changed = true;
   }
 
-  final AndroidSdk? androidSdk = globals.androidSdk;
+  final FileSystemUtils fsUtils =
+      fileSystemUtils ??
+      FileSystemUtils(fileSystem: project.directory.fileSystem, platform: const LocalPlatform());
+
   if (androidSdk != null) {
-    changeIfNecessary('sdk.dir', globals.fsUtils.escapePath(androidSdk.directory.path));
+    changeIfNecessary('sdk.dir', fsUtils.escapePath(androidSdk.directory.path));
   }
 
-  changeIfNecessary('flutter.sdk', globals.fsUtils.escapePath(Cache.flutterRoot!));
+  changeIfNecessary('flutter.sdk', fsUtils.escapePath(cache.flutterRoot));
   if (buildInfo != null) {
     changeIfNecessary('flutter.buildMode', buildInfo.modeName);
     final String? buildName = validatedBuildNameForPlatform(
       TargetPlatform.android_arm,
       buildInfo.buildName ?? project.manifest.buildName,
-      globals.logger,
+      logger ?? BufferLogger.test(),
     );
     changeIfNecessary('flutter.versionName', buildName);
     final String? buildNumber = validatedBuildNumberForPlatform(
       TargetPlatform.android_arm,
       buildInfo.buildNumber ?? project.manifest.buildNumber,
-      globals.logger,
+      logger ?? BufferLogger.test(),
     );
     changeIfNecessary('flutter.versionCode', buildNumber);
   }
@@ -1105,20 +1249,9 @@ void updateLocalProperties({
   }
 }
 
-/// Writes standard Android local properties to the specified [properties] file.
-///
-/// Writes the path to the Android SDK, if known.
-void writeLocalProperties(File properties) {
-  final settings = SettingsFile();
-  final AndroidSdk? androidSdk = globals.androidSdk;
-  if (androidSdk != null) {
-    settings.values['sdk.dir'] = globals.fsUtils.escapePath(androidSdk.directory.path);
-  }
-  settings.writeContents(properties);
-}
-
-void exitWithNoSdkMessage() {
-  globals.analytics.send(
+/// Logs an analytics event indicating the Android SDK is missing and throws a [ToolExit].
+void exitWithNoSdkMessage({required Analytics analytics, required Logger logger}) {
+  analytics.send(
     Event.flutterBuildInfo(
       label: 'unsupported-project',
       buildType: 'gradle',
@@ -1126,7 +1259,7 @@ void exitWithNoSdkMessage() {
     ),
   );
   throwToolExit(
-    '${globals.logger.terminal.warningMark} No Android SDK found. '
+    '${logger.terminal.warningMark} No Android SDK found. '
     'Try setting the ANDROID_HOME environment variable.',
   );
 }
@@ -1135,19 +1268,20 @@ void exitWithNoSdkMessage() {
 //
 // The [javaMax] is exclusive in terms of supporting the noted [gradleMin],
 // whereas [javaMin] is inclusive.
+// Gradle Max is not required and when unset should mean unbound.
 @immutable
 class JavaGradleCompat {
   const JavaGradleCompat({
     required this.javaMin,
     required this.javaMax,
     required this.gradleMin,
-    required this.gradleMax,
+    this.gradleMax,
   });
 
   final String javaMin;
   final String javaMax;
   final String gradleMin;
-  final String gradleMax;
+  final String? gradleMax;
 
   @override
   bool operator ==(Object other) =>
@@ -1159,6 +1293,11 @@ class JavaGradleCompat {
 
   @override
   int get hashCode => Object.hash(javaMin, javaMax, gradleMin, gradleMax);
+
+  @override
+  String toString() {
+    return '$javaMin, $javaMax, $gradleMin, $gradleMax';
+  }
 }
 
 // Data class to hold defined Java <-> AGP compatibility criteria.
@@ -1208,108 +1347,78 @@ String getGradlewFileName(Platform platform) {
   }
 }
 
+@visibleForTesting
+const maxGradleVersionForJavaPre17 = '8.14.100';
+
 /// List of compatible Java/Gradle versions.
 ///
 /// Should be updated when a new version of Java is supported by a new version
 /// of Gradle, as https://docs.gradle.org/current/userguide/compatibility.html
 /// details.
 var _javaGradleCompatList = const <JavaGradleCompat>[
-  JavaGradleCompat(
-    javaMin: '23',
-    javaMax: '24',
-    gradleMin: '8.10',
-    gradleMax: maxKnownAndSupportedGradleVersion,
-  ),
-  JavaGradleCompat(
-    javaMin: '22',
-    javaMax: '23',
-    gradleMin: '8.7',
-    gradleMax: maxKnownAndSupportedGradleVersion,
-  ),
-  JavaGradleCompat(
-    javaMin: '21',
-    javaMax: '22',
-    gradleMin: '8.4',
-    gradleMax: maxKnownAndSupportedGradleVersion,
-  ),
-  JavaGradleCompat(
-    javaMin: '20',
-    javaMax: '21',
-    gradleMin: '8.1',
-    gradleMax: maxKnownAndSupportedGradleVersion,
-  ),
-  JavaGradleCompat(
-    javaMin: '19',
-    javaMax: '20',
-    gradleMin: '7.6',
-    gradleMax: maxKnownAndSupportedGradleVersion,
-  ),
-  JavaGradleCompat(
-    javaMin: '18',
-    javaMax: '19',
-    gradleMin: '7.5',
-    gradleMax: maxKnownAndSupportedGradleVersion,
-  ),
-  JavaGradleCompat(
-    javaMin: '17',
-    javaMax: '18',
-    gradleMin: '7.3',
-    gradleMax: maxKnownAndSupportedGradleVersion,
-  ),
+  JavaGradleCompat(javaMin: '25', javaMax: '26', gradleMin: '9.1.0'),
+  JavaGradleCompat(javaMin: '24', javaMax: '25', gradleMin: '8.14'),
+  JavaGradleCompat(javaMin: '23', javaMax: '24', gradleMin: '8.10'),
+  JavaGradleCompat(javaMin: '22', javaMax: '23', gradleMin: '8.7'),
+  JavaGradleCompat(javaMin: '21', javaMax: '22', gradleMin: '8.4'),
+  JavaGradleCompat(javaMin: '20', javaMax: '21', gradleMin: '8.1'),
+  JavaGradleCompat(javaMin: '19', javaMax: '20', gradleMin: '7.6'),
+  JavaGradleCompat(javaMin: '18', javaMax: '19', gradleMin: '7.5'),
+  JavaGradleCompat(javaMin: '17', javaMax: '18', gradleMin: '7.3'),
   JavaGradleCompat(
     javaMin: '16',
     javaMax: '17',
     gradleMin: '7.0',
-    gradleMax: maxKnownAndSupportedGradleVersion,
+    gradleMax: maxGradleVersionForJavaPre17,
   ),
   JavaGradleCompat(
     javaMin: '15',
     javaMax: '16',
     gradleMin: '6.7',
-    gradleMax: maxKnownAndSupportedGradleVersion,
+    gradleMax: maxGradleVersionForJavaPre17,
   ),
   JavaGradleCompat(
     javaMin: '14',
     javaMax: '15',
     gradleMin: '6.3',
-    gradleMax: maxKnownAndSupportedGradleVersion,
+    gradleMax: maxGradleVersionForJavaPre17,
   ),
   JavaGradleCompat(
     javaMin: '13',
     javaMax: '14',
     gradleMin: '6.0',
-    gradleMax: maxKnownAndSupportedGradleVersion,
+    gradleMax: maxGradleVersionForJavaPre17,
   ),
   JavaGradleCompat(
     javaMin: '12',
     javaMax: '13',
     gradleMin: '5.4',
-    gradleMax: maxKnownAndSupportedGradleVersion,
+    gradleMax: maxGradleVersionForJavaPre17,
   ),
   JavaGradleCompat(
     javaMin: '11',
     javaMax: '12',
     gradleMin: '5.0',
-    gradleMax: maxKnownAndSupportedGradleVersion,
+    gradleMax: maxGradleVersionForJavaPre17,
   ),
   // 1.11 is a made up java version to cover everything in 1.10.*
   JavaGradleCompat(
     javaMin: '1.10',
     javaMax: '1.11',
     gradleMin: '4.7',
-    gradleMax: maxKnownAndSupportedGradleVersion,
+    gradleMax: maxGradleVersionForJavaPre17,
   ),
   JavaGradleCompat(
     javaMin: '1.9',
     javaMax: '1.10',
     gradleMin: '4.3',
-    gradleMax: maxKnownAndSupportedGradleVersion,
+    gradleMax: maxGradleVersionForJavaPre17,
   ),
   JavaGradleCompat(
     javaMin: '1.8',
     javaMax: '1.9',
     gradleMin: '2.0',
-    gradleMax: maxKnownAndSupportedGradleVersion,
+    gradleMax: maxGradleVersionForJavaPre17,
   ),
 ];
 
@@ -1335,3 +1444,8 @@ var _javaAgpCompatList = const <JavaAgpCompat>[
     agpMax: '4.2',
   ),
 ];
+
+/// Provides access to [GradleUtils].
+abstract interface class GradleUtilsProvider {
+  GradleUtils get gradleUtils;
+}

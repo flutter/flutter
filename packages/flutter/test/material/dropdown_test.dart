@@ -2,15 +2,10 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-// no-shuffle:
-//   //TODO(gspencergoog): Remove this tag once this test's state leaks/test
-//   dependencies have been fixed.
-//   https://github.com/flutter/flutter/issues/85160
-//   Fails with "flutter test --test-randomize-ordering-seed=456"
 // reduced-test-set:
 //   This file is run as part of a reduced test set in CI on Mac and Windows
 //   machines.
-@Tags(<String>['reduced-test-set', 'no-shuffle'])
+@Tags(<String>['reduced-test-set'])
 library;
 
 import 'dart:math' as math;
@@ -27,6 +22,7 @@ import '../widgets/feedback_tester.dart';
 import '../widgets/semantics_tester.dart';
 
 const List<String> menuItems = <String>['one', 'two', 'three', 'four'];
+
 void onChanged<T>(T _) {}
 
 final Type dropdownButtonType = DropdownButton<String>(
@@ -167,6 +163,7 @@ Widget buildFrame({
   Alignment dropdownAlignment = Alignment.center,
   bool? useMaterial3,
   InputDecoration? decoration,
+  InputDecorationThemeData? localInputDecorationTheme,
 }) {
   return Theme(
     data: ThemeData(useMaterial3: useMaterial3),
@@ -177,33 +174,36 @@ Widget buildFrame({
         child: Align(
           alignment: dropdownAlignment,
           child: RepaintBoundary(
-            child: buildDropdown(
-              isFormField: isFormField,
-              buttonKey: buttonKey,
-              initialValue: initialValue,
-              hint: hint,
-              disabledHint: disabledHint,
-              onChanged: onChanged,
-              onTap: onTap,
-              icon: icon,
-              iconSize: iconSize,
-              iconDisabledColor: iconDisabledColor,
-              iconEnabledColor: iconEnabledColor,
-              isDense: isDense,
-              isExpanded: isExpanded,
-              underline: underline,
-              focusNode: focusNode,
-              autofocus: autofocus,
-              focusColor: focusColor,
-              dropdownColor: dropdownColor,
-              items: items,
-              selectedItemBuilder: selectedItemBuilder,
-              itemHeight: itemHeight,
-              menuWidth: menuWidth,
-              alignment: alignment,
-              menuMaxHeight: menuMaxHeight,
-              padding: padding,
-              decoration: decoration,
+            child: InputDecorationTheme(
+              data: localInputDecorationTheme,
+              child: buildDropdown(
+                isFormField: isFormField,
+                buttonKey: buttonKey,
+                initialValue: initialValue,
+                hint: hint,
+                disabledHint: disabledHint,
+                onChanged: onChanged,
+                onTap: onTap,
+                icon: icon,
+                iconSize: iconSize,
+                iconDisabledColor: iconDisabledColor,
+                iconEnabledColor: iconEnabledColor,
+                isDense: isDense,
+                isExpanded: isExpanded,
+                underline: underline,
+                focusNode: focusNode,
+                autofocus: autofocus,
+                focusColor: focusColor,
+                dropdownColor: dropdownColor,
+                items: items,
+                selectedItemBuilder: selectedItemBuilder,
+                itemHeight: itemHeight,
+                menuWidth: menuWidth,
+                alignment: alignment,
+                menuMaxHeight: menuMaxHeight,
+                padding: padding,
+                decoration: decoration,
+              ),
             ),
           ),
         ),
@@ -294,7 +294,7 @@ Rect getMenuRect(WidgetTester tester) {
   late Rect menuRect;
   tester.element(find.byType(ListView)).visitAncestorElements((Element element) {
     if (element.toString().startsWith('_DropdownMenu')) {
-      final RenderBox box = element.findRenderObject()! as RenderBox;
+      final box = element.findRenderObject()! as RenderBox;
       menuRect = box.localToGlobal(Offset.zero) & box.size;
       return false;
     }
@@ -308,7 +308,7 @@ Future<void> checkDropdownColor(
   Color? color,
   bool isFormField = false,
 }) async {
-  const String text = 'foo';
+  const text = 'foo';
   await tester.pumpWidget(
     MaterialApp(
       theme: ThemeData(useMaterial3: false),
@@ -539,7 +539,7 @@ void main() {
 
   testWidgets('Dropdown form field uses form field state', (WidgetTester tester) async {
     final Key buttonKey = UniqueKey();
-    final GlobalKey<FormState> formKey = GlobalKey<FormState>();
+    final formKey = GlobalKey<FormState>();
     String? value;
     await tester.pumpWidget(
       StatefulBuilder(
@@ -571,7 +571,7 @@ void main() {
       ),
     );
     int getIndex() {
-      final IndexedStack stack = tester.element(find.byType(IndexedStack)).widget as IndexedStack;
+      final stack = tester.element(find.byType(IndexedStack)).widget as IndexedStack;
       return stack.index!;
     }
 
@@ -593,7 +593,7 @@ void main() {
   testWidgets(
     'Dropdown form field only uses initialValue parameter when first built and when reset',
     (WidgetTester tester) async {
-      final GlobalKey<FormFieldState<String>> fieldKey = GlobalKey<FormFieldState<String>>();
+      final fieldKey = GlobalKey<FormFieldState<String>>();
       await tester.pumpWidget(
         StatefulBuilder(
           builder: (BuildContext context, StateSetter setState) {
@@ -643,8 +643,8 @@ void main() {
     // Regression test for https://github.com/flutter/flutter/issues/12053
     // Positions a DropdownButton at the left and right edges of the screen,
     // forcing it to be sized down to the viewport width
-    const String value = 'foo';
-    final UniqueKey itemKey = UniqueKey();
+    const value = 'foo';
+    final itemKey = UniqueKey();
     await tester.pumpWidget(
       MaterialApp(
         home: Material(
@@ -720,7 +720,7 @@ void main() {
 
   testWidgets('Dropdown screen edges', (WidgetTester tester) async {
     int? value = 4;
-    final List<DropdownMenuItem<int>> items = <DropdownMenuItem<int>>[
+    final items = <DropdownMenuItem<int>>[
       for (int i = 0; i < 20; ++i) DropdownMenuItem<int>(value: i, child: Text('$i')),
     ];
 
@@ -728,11 +728,7 @@ void main() {
       value = newValue;
     }
 
-    final DropdownButton<int> button = DropdownButton<int>(
-      value: value,
-      onChanged: handleChanged,
-      items: items,
-    );
+    final button = DropdownButton<int>(value: value, onChanged: handleChanged, items: items);
 
     await tester.pumpWidget(
       MaterialApp(
@@ -790,7 +786,7 @@ void main() {
           .renderObjectList<RenderBox>(find.byKey(const ValueKey<String>('two')))
           .toList();
       expect(itemBoxes.length, equals(2));
-      for (final RenderBox itemBox in itemBoxes) {
+      for (final itemBox in itemBoxes) {
         assert(itemBox.attached);
         switch (textDirection) {
           case TextDirection.rtl:
@@ -858,7 +854,7 @@ void main() {
     WidgetTester tester,
   ) async {
     final Key iconKey = UniqueKey();
-    final Icon customIcon = Icon(Icons.assessment, key: iconKey);
+    final customIcon = Icon(Icons.assessment, key: iconKey);
 
     await tester.pumpWidget(buildFrame(icon: customIcon, onChanged: onChanged));
 
@@ -881,7 +877,7 @@ void main() {
     WidgetTester tester,
   ) async {
     final Key iconKey = UniqueKey();
-    final Icon customIcon = Icon(Icons.assessment, key: iconKey);
+    final customIcon = Icon(Icons.assessment, key: iconKey);
 
     await tester.pumpWidget(
       buildFrame(
@@ -920,12 +916,7 @@ void main() {
     (WidgetTester tester) async {
       final Key iconKey = UniqueKey();
 
-      final Icon customIcon = Icon(
-        Icons.assessment,
-        key: iconKey,
-        size: 40.0,
-        color: Colors.yellow,
-      );
+      final customIcon = Icon(Icons.assessment, key: iconKey, size: 40.0, color: Colors.yellow);
 
       await tester.pumpWidget(
         buildFrame(
@@ -990,7 +981,7 @@ void main() {
         .reduce(math.max);
     expect(menuItemHeight, greaterThan(buttonBox.size.height));
 
-    for (final RenderBox itemBox in itemBoxes) {
+    for (final itemBox in itemBoxes) {
       assert(itemBox.attached);
       final Offset buttonBoxCenter = buttonBox.size.center(buttonBox.localToGlobal(Offset.zero));
       final Offset itemBoxCenter = itemBox.size.center(itemBox.localToGlobal(Offset.zero));
@@ -1006,8 +997,8 @@ void main() {
     WidgetTester tester,
   ) async {
     // Regression test for https://github.com/flutter/flutter/issues/33425
-    const String value = 'foo';
-    final UniqueKey itemKey = UniqueKey();
+    const value = 'foo';
+    final itemKey = UniqueKey();
 
     await tester.pumpWidget(
       TestApp(
@@ -1053,7 +1044,7 @@ void main() {
 
     // List should be scrolled so that the first item is at the top. Menu items
     // are offset 8.0 from the top edge of the scrollable menu.
-    const Offset selectedItemOffset = Offset(0.0, -8.0);
+    const selectedItemOffset = Offset(0.0, -8.0);
     expect(
       firstItem.size.topCenter(firstItem.localToGlobal(selectedItemOffset)).dy,
       equals(menuItemContainer.size.topCenter(menuItemContainer.localToGlobal(Offset.zero)).dy),
@@ -1119,7 +1110,7 @@ void main() {
     );
 
     // kMaterialListPadding.vertical is 8.
-    const Offset menuPaddingOffset = Offset(0.0, -8.0);
+    const menuPaddingOffset = Offset(0.0, -8.0);
     final Offset selectedItemOffset = selectedItem.localToGlobal(Offset.zero);
     final Offset menuItemContainerOffset = menuItemContainer.localToGlobal(menuPaddingOffset);
     // Selected item should be aligned to the bottom of the dropdown menu.
@@ -1242,7 +1233,7 @@ void main() {
     // In all of the tests that follow we're assuming that the dropdown menu
     // is horizontally aligned with the center of the dropdown button and padded
     // on the top, left, and right.
-    const EdgeInsets buttonPadding = EdgeInsets.only(top: 8.0, left: 16.0, right: 24.0);
+    const buttonPadding = EdgeInsets.only(top: 8.0, left: 16.0, right: 24.0);
 
     Rect getExpandedButtonRect() {
       final RenderBox box = tester.renderObject<RenderBox>(find.byType(dropdownButtonType));
@@ -1385,7 +1376,7 @@ void main() {
   );
 
   testWidgets('Semantics Tree contains only selected element', (WidgetTester tester) async {
-    final SemanticsTester semantics = SemanticsTester(tester);
+    final semantics = SemanticsTester(tester);
     await tester.pumpWidget(buildFrame(onChanged: onChanged));
 
     expect(semantics, isNot(includesNodeWith(label: menuItems[0])));
@@ -1398,7 +1389,7 @@ void main() {
 
   testWidgets('Dropdown button includes semantics', (WidgetTester tester) async {
     final SemanticsHandle handle = tester.ensureSemantics();
-    const Key key = Key('test');
+    const key = Key('test');
     await tester.pumpWidget(
       buildFrame(
         buttonKey: key,
@@ -1445,9 +1436,65 @@ void main() {
     handle.dispose();
   });
 
+  testWidgets('Dropdown button Semantics expanded state should update when menu opens and closes', (
+    WidgetTester tester,
+  ) async {
+    // Regression test for https://github.com/flutter/flutter/issues/183432
+    const key = Key('test');
+    await tester.pumpWidget(buildFrame(buttonKey: key, onChanged: onChanged));
+
+    // Before opening: should have expanded state but not be expanded.
+    expect(
+      tester.getSemantics(find.byType(DropdownButton<String>)),
+      matchesSemantics(
+        isButton: true,
+        hasExpandedState: true,
+        label: 'two',
+        hasTapAction: true,
+        hasFocusAction: true,
+        isFocusable: true,
+      ),
+    );
+
+    // Open the menu.
+    await tester.tap(find.text('two'));
+    await tester.pumpAndSettle();
+
+    // While the menu is open, BlockSemantics in ModalBarrier blocks the
+    // button's semantics node (making tester.getSemantics return a stale node).
+    // Verify the Semantics widget's expanded property directly instead.
+    final Semantics expandedSemantics = tester.widget<Semantics>(
+      find.descendant(
+        of: find.byKey(key),
+        matching: find.byWidgetPredicate(
+          (Widget widget) => widget is Semantics && widget.properties.expanded != null,
+        ),
+      ),
+    );
+    expect(expandedSemantics.properties.expanded, isTrue);
+
+    // Close the menu by selecting an item.
+    await tester.tap(find.text('one').last);
+    await tester.pumpAndSettle();
+
+    // After closing: should have expanded state but not be expanded.
+    expect(
+      tester.getSemantics(find.byType(DropdownButton<String>)),
+      matchesSemantics(
+        isButton: true,
+        hasExpandedState: true,
+        label: 'two',
+        hasTapAction: true,
+        hasFocusAction: true,
+        isFocusable: true,
+        isFocused: true,
+      ),
+    );
+  });
+
   testWidgets('Dropdown menu includes semantics', (WidgetTester tester) async {
-    final SemanticsTester semantics = SemanticsTester(tester);
-    const Key key = Key('test');
+    final semantics = SemanticsTester(tester);
+    const key = Key('test');
     await tester.pumpWidget(buildFrame(buttonKey: key, initialValue: null, onChanged: onChanged));
     await tester.tap(find.byKey(key));
     await tester.pumpAndSettle();
@@ -1458,75 +1505,85 @@ void main() {
         TestSemantics.root(
           children: <TestSemantics>[
             TestSemantics.rootChild(
-              actions: <SemanticsAction>[SemanticsAction.tap, SemanticsAction.dismiss],
-              label: 'Dismiss',
-              textDirection: TextDirection.ltr,
               children: <TestSemantics>[
                 TestSemantics(
-                  role: SemanticsRole.menu,
-                  flags: <SemanticsFlag>[SemanticsFlag.scopesRoute, SemanticsFlag.namesRoute],
-                  label: 'Popup menu',
                   children: <TestSemantics>[
                     TestSemantics(
+                      role: SemanticsRole.menu,
+                      flags: <SemanticsFlag>[SemanticsFlag.scopesRoute, SemanticsFlag.namesRoute],
+                      label: 'Popup menu',
+                      textDirection: TextDirection.ltr,
                       children: <TestSemantics>[
                         TestSemantics(
-                          flags: <SemanticsFlag>[SemanticsFlag.hasImplicitScrolling],
                           children: <TestSemantics>[
                             TestSemantics(
-                              role: SemanticsRole.menuItem,
-                              label: 'one',
-                              textDirection: TextDirection.ltr,
-                              flags: <SemanticsFlag>[
-                                SemanticsFlag.isButton,
-                                SemanticsFlag.isFocused,
-                                SemanticsFlag.isFocusable,
-                              ],
-                              tags: <SemanticsTag>[const SemanticsTag('RenderViewport.twoPane')],
-                              actions: <SemanticsAction>[
-                                SemanticsAction.tap,
-                                SemanticsAction.focus,
-                              ],
-                            ),
-                            TestSemantics(
-                              role: SemanticsRole.menuItem,
-                              label: 'two',
-                              textDirection: TextDirection.ltr,
-                              flags: <SemanticsFlag>[
-                                SemanticsFlag.isButton,
-                                SemanticsFlag.isFocusable,
-                              ],
-                              tags: <SemanticsTag>[const SemanticsTag('RenderViewport.twoPane')],
-                              actions: <SemanticsAction>[
-                                SemanticsAction.tap,
-                                SemanticsAction.focus,
-                              ],
-                            ),
-                            TestSemantics(
-                              role: SemanticsRole.menuItem,
-                              label: 'three',
-                              textDirection: TextDirection.ltr,
-                              flags: <SemanticsFlag>[
-                                SemanticsFlag.isButton,
-                                SemanticsFlag.isFocusable,
-                              ],
-                              tags: <SemanticsTag>[const SemanticsTag('RenderViewport.twoPane')],
-                              actions: <SemanticsAction>[
-                                SemanticsAction.tap,
-                                SemanticsAction.focus,
-                              ],
-                            ),
-                            TestSemantics(
-                              role: SemanticsRole.menuItem,
-                              label: 'four',
-                              textDirection: TextDirection.ltr,
-                              flags: <SemanticsFlag>[
-                                SemanticsFlag.isButton,
-                                SemanticsFlag.isFocusable,
-                              ],
-                              tags: <SemanticsTag>[const SemanticsTag('RenderViewport.twoPane')],
-                              actions: <SemanticsAction>[
-                                SemanticsAction.tap,
-                                SemanticsAction.focus,
+                              flags: <SemanticsFlag>[SemanticsFlag.hasImplicitScrolling],
+                              children: <TestSemantics>[
+                                TestSemantics(
+                                  role: SemanticsRole.menuItem,
+                                  label: 'one',
+                                  textDirection: TextDirection.ltr,
+                                  flags: <SemanticsFlag>[
+                                    SemanticsFlag.isButton,
+                                    SemanticsFlag.isFocused,
+                                    SemanticsFlag.isFocusable,
+                                  ],
+                                  tags: <SemanticsTag>[
+                                    const SemanticsTag('RenderViewport.twoPane'),
+                                  ],
+                                  actions: <SemanticsAction>[
+                                    SemanticsAction.tap,
+                                    SemanticsAction.focus,
+                                  ],
+                                ),
+                                TestSemantics(
+                                  role: SemanticsRole.menuItem,
+                                  label: 'two',
+                                  textDirection: TextDirection.ltr,
+                                  flags: <SemanticsFlag>[
+                                    SemanticsFlag.isButton,
+                                    SemanticsFlag.isFocusable,
+                                  ],
+                                  tags: <SemanticsTag>[
+                                    const SemanticsTag('RenderViewport.twoPane'),
+                                  ],
+                                  actions: <SemanticsAction>[
+                                    SemanticsAction.tap,
+                                    SemanticsAction.focus,
+                                  ],
+                                ),
+                                TestSemantics(
+                                  role: SemanticsRole.menuItem,
+                                  label: 'three',
+                                  textDirection: TextDirection.ltr,
+                                  flags: <SemanticsFlag>[
+                                    SemanticsFlag.isButton,
+                                    SemanticsFlag.isFocusable,
+                                  ],
+                                  tags: <SemanticsTag>[
+                                    const SemanticsTag('RenderViewport.twoPane'),
+                                  ],
+                                  actions: <SemanticsAction>[
+                                    SemanticsAction.tap,
+                                    SemanticsAction.focus,
+                                  ],
+                                ),
+                                TestSemantics(
+                                  role: SemanticsRole.menuItem,
+                                  label: 'four',
+                                  textDirection: TextDirection.ltr,
+                                  flags: <SemanticsFlag>[
+                                    SemanticsFlag.isButton,
+                                    SemanticsFlag.isFocusable,
+                                  ],
+                                  tags: <SemanticsTag>[
+                                    const SemanticsTag('RenderViewport.twoPane'),
+                                  ],
+                                  actions: <SemanticsAction>[
+                                    SemanticsAction.tap,
+                                    SemanticsAction.focus,
+                                  ],
+                                ),
                               ],
                             ),
                           ],
@@ -1534,6 +1591,11 @@ void main() {
                       ],
                     ),
                   ],
+                ),
+                TestSemantics(
+                  actions: <SemanticsAction>[SemanticsAction.tap, SemanticsAction.dismiss],
+                  label: 'Dismiss',
+                  textDirection: TextDirection.ltr,
                 ),
               ],
             ),
@@ -1631,7 +1693,7 @@ void main() {
     expect(tester.getCenter(find.text('hint')).dy, tester.getCenter(find.byType(Icon)).dy);
 
     int? getIndex() {
-      final IndexedStack stack = tester.element(find.byType(IndexedStack)).widget as IndexedStack;
+      final stack = tester.element(find.byType(IndexedStack)).widget as IndexedStack;
       return stack.index;
     }
 
@@ -1741,8 +1803,8 @@ void main() {
   testWidgets(
     'Size of largest widget is used DropdownButton when selectedItemBuilder is non-null',
     (WidgetTester tester) async {
-      final List<String> items = <String>['25', '50', '100'];
-      const String selectedItem = '25';
+      final items = <String>['25', '50', '100'];
+      const selectedItem = '25';
 
       await tester.pumpWidget(
         buildFrame(
@@ -1752,15 +1814,13 @@ void main() {
           initialValue: selectedItem,
           items: items,
           itemHeight: null,
-          selectedItemBuilder: (BuildContext context) {
-            return items.map<Widget>((String item) {
-              return SizedBox(
-                height: double.parse(item),
-                width: double.parse(item),
+          selectedItemBuilder: (BuildContext context) => [
+            for (final item in items)
+              SizedBox.square(
+                dimension: double.parse(item),
                 child: Center(child: Text(item)),
-              );
-            }).toList();
-          },
+              ),
+          ],
           onChanged: (String? newValue) {},
         ),
       );
@@ -1779,7 +1839,7 @@ void main() {
     'Enabled button - Size of largest widget is used DropdownButton when selectedItemBuilder '
     'is non-null and hint is defined, but smaller than largest selected item widget',
     (WidgetTester tester) async {
-      final List<String> items = <String>['25', '50', '100'];
+      final items = <String>['25', '50', '100'];
 
       await tester.pumpWidget(
         buildFrame(
@@ -1788,15 +1848,13 @@ void main() {
           hint: const SizedBox(height: 50, width: 50, child: Text('hint')),
           items: items,
           itemHeight: null,
-          selectedItemBuilder: (BuildContext context) {
-            return items.map<Widget>((String item) {
-              return SizedBox(
-                height: double.parse(item),
-                width: double.parse(item),
+          selectedItemBuilder: (BuildContext context) => [
+            for (final item in items)
+              SizedBox.square(
+                dimension: double.parse(item),
                 child: Center(child: Text(item)),
-              );
-            }).toList();
-          },
+              ),
+          ],
           onChanged: (String? newValue) {},
         ),
       );
@@ -1815,8 +1873,8 @@ void main() {
     'Enabled button - Size of largest widget is used DropdownButton when selectedItemBuilder '
     'is non-null and hint is defined, but larger than largest selected item widget',
     (WidgetTester tester) async {
-      final List<String> items = <String>['25', '50', '100'];
-      const String selectedItem = '25';
+      final items = <String>['25', '50', '100'];
+      const selectedItem = '25';
 
       await tester.pumpWidget(
         buildFrame(
@@ -1828,15 +1886,13 @@ void main() {
           hint: const SizedBox(height: 125, width: 125, child: Text('hint')),
           items: items,
           itemHeight: null,
-          selectedItemBuilder: (BuildContext context) {
-            return items.map<Widget>((String item) {
-              return SizedBox(
-                height: double.parse(item),
-                width: double.parse(item),
+          selectedItemBuilder: (BuildContext context) => [
+            for (final item in items)
+              SizedBox.square(
+                dimension: double.parse(item),
                 child: Center(child: Text(item)),
-              );
-            }).toList();
-          },
+              ),
+          ],
           onChanged: (String? newValue) {},
         ),
       );
@@ -1855,7 +1911,7 @@ void main() {
     'Disabled button - Size of largest widget is used DropdownButton when selectedItemBuilder '
     'is non-null, and hint is defined, but smaller than largest selected item widget',
     (WidgetTester tester) async {
-      final List<String> items = <String>['25', '50', '100'];
+      final items = <String>['25', '50', '100'];
 
       await tester.pumpWidget(
         buildFrame(
@@ -1864,15 +1920,13 @@ void main() {
           hint: const SizedBox(height: 50, width: 50, child: Text('hint')),
           items: items,
           itemHeight: null,
-          selectedItemBuilder: (BuildContext context) {
-            return items.map<Widget>((String item) {
-              return SizedBox(
-                height: double.parse(item),
-                width: double.parse(item),
+          selectedItemBuilder: (BuildContext context) => [
+            for (final item in items)
+              SizedBox.square(
+                dimension: double.parse(item),
                 child: Center(child: Text(item)),
-              );
-            }).toList();
-          },
+              ),
+          ],
         ),
       );
 
@@ -1890,7 +1944,7 @@ void main() {
     'Disabled button - Size of largest widget is used DropdownButton when selectedItemBuilder '
     'is non-null and hint is defined, but larger than largest selected item widget',
     (WidgetTester tester) async {
-      final List<String> items = <String>['25', '50', '100'];
+      final items = <String>['25', '50', '100'];
 
       await tester.pumpWidget(
         buildFrame(
@@ -1899,15 +1953,13 @@ void main() {
           hint: const SizedBox(height: 125, width: 125, child: Text('hint')),
           items: items,
           itemHeight: null,
-          selectedItemBuilder: (BuildContext context) {
-            return items.map<Widget>((String item) {
-              return SizedBox(
-                height: double.parse(item),
-                width: double.parse(item),
+          selectedItemBuilder: (BuildContext context) => [
+            for (final item in items)
+              SizedBox.square(
+                dimension: double.parse(item),
                 child: Center(child: Text(item)),
-              );
-            }).toList();
-          },
+              ),
+          ],
         ),
       );
 
@@ -1925,7 +1977,7 @@ void main() {
     'Disabled button - Size of largest widget is used DropdownButton when selectedItemBuilder '
     'is non-null, and disabledHint is defined, but smaller than largest selected item widget',
     (WidgetTester tester) async {
-      final List<String> items = <String>['25', '50', '100'];
+      final items = <String>['25', '50', '100'];
 
       await tester.pumpWidget(
         buildFrame(
@@ -1934,15 +1986,13 @@ void main() {
           disabledHint: const SizedBox(height: 50, width: 50, child: Text('hint')),
           items: items,
           itemHeight: null,
-          selectedItemBuilder: (BuildContext context) {
-            return items.map<Widget>((String item) {
-              return SizedBox(
-                height: double.parse(item),
-                width: double.parse(item),
+          selectedItemBuilder: (BuildContext context) => [
+            for (final item in items)
+              SizedBox.square(
+                dimension: double.parse(item),
                 child: Center(child: Text(item)),
-              );
-            }).toList();
-          },
+              ),
+          ],
         ),
       );
 
@@ -1960,7 +2010,7 @@ void main() {
     'Disabled button - Size of largest widget is used DropdownButton when selectedItemBuilder '
     'is non-null and disabledHint is defined, but larger than largest selected item widget',
     (WidgetTester tester) async {
-      final List<String> items = <String>['25', '50', '100'];
+      final items = <String>['25', '50', '100'];
 
       await tester.pumpWidget(
         buildFrame(
@@ -1969,15 +2019,13 @@ void main() {
           disabledHint: const SizedBox(height: 125, width: 125, child: Text('hint')),
           items: items,
           itemHeight: null,
-          selectedItemBuilder: (BuildContext context) {
-            return items.map<Widget>((String item) {
-              return SizedBox(
-                height: double.parse(item),
-                width: double.parse(item),
+          selectedItemBuilder: (BuildContext context) => [
+            for (final item in items)
+              SizedBox.square(
+                dimension: double.parse(item),
                 child: Center(child: Text(item)),
-              );
-            }).toList();
-          },
+              ),
+          ],
         ),
       );
 
@@ -1993,23 +2041,21 @@ void main() {
 
   testWidgets('Menu width is correct when set', (WidgetTester tester) async {
     // Regression test for https://github.com/flutter/flutter/issues/133267.
-    final List<String> items = <String>['25', '50', '100'];
-    const String selectedItem = '25';
+    final items = <String>['25', '50', '100'];
+    const selectedItem = '25';
 
     await tester.pumpWidget(
       buildFrame(
         initialValue: selectedItem,
         items: items,
         menuWidth: 200,
-        selectedItemBuilder: (BuildContext context) {
-          return items.map<Widget>((String item) {
-            return SizedBox(
-              height: double.parse(item),
-              width: double.parse(item),
+        selectedItemBuilder: (BuildContext context) => [
+          for (final item in items)
+            SizedBox.square(
+              dimension: double.parse(item),
               child: Center(child: Text(item)),
-            );
-          }).toList();
-        },
+            ),
+        ],
         onChanged: (String? newValue) {},
       ),
     );
@@ -2021,16 +2067,12 @@ void main() {
   });
 
   testWidgets('Dropdown in middle showing middle item', (WidgetTester tester) async {
-    final List<DropdownMenuItem<int>> items = List<DropdownMenuItem<int>>.generate(
+    final items = List<DropdownMenuItem<int>>.generate(
       100,
       (int i) => DropdownMenuItem<int>(value: i, child: Text('$i')),
     );
 
-    final DropdownButton<int> button = DropdownButton<int>(
-      value: 50,
-      onChanged: (int? newValue) {},
-      items: items,
-    );
+    final button = DropdownButton<int>(value: 50, onChanged: (int? newValue) {}, items: items);
 
     double getMenuScroll() {
       double scrollPosition;
@@ -2053,16 +2095,12 @@ void main() {
   });
 
   testWidgets('Dropdown in top showing bottom item', (WidgetTester tester) async {
-    final List<DropdownMenuItem<int>> items = List<DropdownMenuItem<int>>.generate(
+    final items = List<DropdownMenuItem<int>>.generate(
       100,
       (int i) => DropdownMenuItem<int>(value: i, child: Text('$i')),
     );
 
-    final DropdownButton<int> button = DropdownButton<int>(
-      value: 99,
-      onChanged: (int? newValue) {},
-      items: items,
-    );
+    final button = DropdownButton<int>(value: 99, onChanged: (int? newValue) {}, items: items);
 
     double getMenuScroll() {
       double scrollPosition;
@@ -2087,16 +2125,12 @@ void main() {
   });
 
   testWidgets('Dropdown in bottom showing top item', (WidgetTester tester) async {
-    final List<DropdownMenuItem<int>> items = List<DropdownMenuItem<int>>.generate(
+    final items = List<DropdownMenuItem<int>>.generate(
       100,
       (int i) => DropdownMenuItem<int>(value: i, child: Text('$i')),
     );
 
-    final DropdownButton<int> button = DropdownButton<int>(
-      value: 0,
-      onChanged: (int? newValue) {},
-      items: items,
-    );
+    final button = DropdownButton<int>(value: 0, onChanged: (int? newValue) {}, items: items);
 
     double getMenuScroll() {
       double scrollPosition;
@@ -2121,16 +2155,12 @@ void main() {
   });
 
   testWidgets('Dropdown in center showing bottom item', (WidgetTester tester) async {
-    final List<DropdownMenuItem<int>> items = List<DropdownMenuItem<int>>.generate(
+    final items = List<DropdownMenuItem<int>>.generate(
       100,
       (int i) => DropdownMenuItem<int>(value: i, child: Text('$i')),
     );
 
-    final DropdownButton<int> button = DropdownButton<int>(
-      value: 99,
-      onChanged: (int? newValue) {},
-      items: items,
-    );
+    final button = DropdownButton<int>(value: 99, onChanged: (int? newValue) {}, items: items);
 
     double getMenuScroll() {
       double scrollPosition;
@@ -2199,10 +2229,10 @@ void main() {
   });
 
   testWidgets('Dropdown button will accept widgets as its underline', (WidgetTester tester) async {
-    const BoxDecoration decoration = BoxDecoration(
+    const decoration = BoxDecoration(
       border: Border(bottom: BorderSide(color: Color(0xFFCCBB00), width: 4.0)),
     );
-    const BoxDecoration defaultDecoration = BoxDecoration(
+    const defaultDecoration = BoxDecoration(
       border: Border(bottom: BorderSide(color: Color(0xFFBDBDBD), width: 0.0)),
     );
 
@@ -2226,7 +2256,7 @@ void main() {
   testWidgets('DropdownButton selectedItemBuilder builds custom buttons', (
     WidgetTester tester,
   ) async {
-    const List<String> items = <String>['One', 'Two', 'Three'];
+    const items = <String>['One', 'Two', 'Three'];
     String? selectedItem = items[0];
 
     await tester.pumpWidget(
@@ -2240,7 +2270,7 @@ void main() {
                   setState(() => selectedItem = string);
                 },
                 selectedItemBuilder: (BuildContext context) {
-                  int index = 0;
+                  var index = 0;
                   return items.map((String string) {
                     index += 1;
                     return Text('$string as an Arabic numeral: $index');
@@ -2286,7 +2316,7 @@ void main() {
     WidgetTester tester,
   ) async {
     // Regression test for https://github.com/flutter/flutter/issues/42340
-    final List<String> items = <String>['1', '2', '3'];
+    final items = <String>['1', '2', '3'];
     String? selectedItem;
 
     await tester.pumpWidget(
@@ -2328,7 +2358,7 @@ void main() {
   });
 
   testWidgets('Variable size and oversized menu items', (WidgetTester tester) async {
-    final List<double> itemHeights = <double>[30, 40, 50, 60];
+    final itemHeights = <double>[30, 40, 50, 60];
     double? dropdownValue = itemHeights[0];
 
     Widget buildFrame() {
@@ -2428,7 +2458,7 @@ void main() {
     WidgetTester tester,
   ) async {
     // Regression test for https://github.com/flutter/flutter/issues/44877.
-    const List<String> items = <String>['one', 'two', 'three'];
+    const items = <String>['one', 'two', 'three'];
     String? item = items[0];
     late double textScale;
 
@@ -2477,7 +2507,7 @@ void main() {
 
   testWidgets('DropdownButton hint is selected item', (WidgetTester tester) async {
     const double hintPaddingOffset = 8;
-    const List<String> itemValues = <String>['item0', 'item1', 'item2', 'item3'];
+    const itemValues = <String>['item0', 'item1', 'item2', 'item3'];
     String? selectedItem = 'item0';
 
     Widget buildFrame() {
@@ -2551,8 +2581,8 @@ void main() {
 
   testWidgets('DropdownButton can be focused, and has focusColor', (WidgetTester tester) async {
     tester.binding.focusManager.highlightStrategy = FocusHighlightStrategy.alwaysTraditional;
-    final UniqueKey buttonKey = UniqueKey();
-    final FocusNode focusNode = FocusNode(debugLabel: 'DropdownButton');
+    final buttonKey = UniqueKey();
+    final focusNode = FocusNode(debugLabel: 'DropdownButton');
     addTearDown(focusNode.dispose);
 
     await tester.pumpWidget(
@@ -2597,8 +2627,8 @@ void main() {
     WidgetTester tester,
   ) async {
     tester.binding.focusManager.highlightStrategy = FocusHighlightStrategy.alwaysTraditional;
-    final UniqueKey buttonKey = UniqueKey();
-    final FocusNode focusNode = FocusNode(debugLabel: 'DropdownButtonFormField');
+    final buttonKey = UniqueKey();
+    final focusNode = FocusNode(debugLabel: 'DropdownButtonFormField');
     addTearDown(focusNode.dispose);
 
     await tester.pumpWidget(
@@ -2619,7 +2649,7 @@ void main() {
     final ThemeData theme = Theme.of(tester.element(find.byType(InputDecorator)));
     expect(
       findInputDecoratorBorderPainter(),
-      paints..path(style: PaintingStyle.fill, color: theme.colorScheme.surfaceContainerHighest),
+      paints..rrect(style: PaintingStyle.fill, color: theme.colorScheme.surfaceContainerHighest),
     );
 
     // Focus color from Decoration.
@@ -2635,7 +2665,7 @@ void main() {
 
     expect(
       findInputDecoratorBorderPainter(),
-      paints..path(style: PaintingStyle.fill, color: const Color(0xff00ffff)),
+      paints..rrect(style: PaintingStyle.fill, color: const Color(0xff00ffff)),
     );
 
     // Focus color from focusColor property.
@@ -2652,7 +2682,7 @@ void main() {
 
     expect(
       findInputDecoratorBorderPainter(),
-      paints..path(style: PaintingStyle.fill, color: const Color(0xff00ff00)),
+      paints..rrect(style: PaintingStyle.fill, color: const Color(0xff00ff00)),
     );
   });
 
@@ -2661,8 +2691,8 @@ void main() {
     WidgetTester tester,
   ) async {
     tester.binding.focusManager.highlightStrategy = FocusHighlightStrategy.alwaysTraditional;
-    final UniqueKey buttonKey = UniqueKey();
-    FocusNode focusNode = FocusNode(debugLabel: 'DropdownButtonFormField');
+    final buttonKey = UniqueKey();
+    var focusNode = FocusNode(debugLabel: 'DropdownButtonFormField');
     addTearDown(() => focusNode.dispose());
 
     Widget buildFormField() => buildFrame(
@@ -2675,12 +2705,12 @@ void main() {
     );
 
     await tester.pumpWidget(buildFormField());
-    final Color defaultBorderColor = Theme.of(
-      tester.element(find.byType(InputDecorator)),
-    ).colorScheme.surfaceContainerHighest;
+    final Color defaultBorderColor = Theme.of(tester.element(find.byType(InputDecorator)))
+        .colorScheme
+        .surfaceContainerHighest;
     expect(
       findInputDecoratorBorderPainter(),
-      paints..path(style: PaintingStyle.fill, color: defaultBorderColor),
+      paints..rrect(style: PaintingStyle.fill, color: defaultBorderColor),
     );
 
     // Replace focusNode and request focus.
@@ -2692,7 +2722,7 @@ void main() {
     await tester.pump(); // Wait for requestFocus to take effect.
     expect(
       findInputDecoratorBorderPainter(),
-      paints..path(style: PaintingStyle.fill, color: const Color(0xff00ff00)),
+      paints..rrect(style: PaintingStyle.fill, color: const Color(0xff00ff00)),
     );
 
     // Replace focusNode and request focus.
@@ -2705,13 +2735,13 @@ void main() {
     await tester.pump(); // Wait for unfocus to take effect.
     expect(
       findInputDecoratorBorderPainter(),
-      paints..path(style: PaintingStyle.fill, color: defaultBorderColor),
+      paints..rrect(style: PaintingStyle.fill, color: defaultBorderColor),
     );
   });
 
   testWidgets('DropdownButtonFormField should properly dispose its internal FocusNode '
       'when replaced by an external FocusNode', (WidgetTester tester) async {
-    final UniqueKey buttonKey = UniqueKey();
+    final buttonKey = UniqueKey();
     FocusNode? focusNode;
     addTearDown(() => focusNode?.dispose());
 
@@ -2750,7 +2780,7 @@ void main() {
   // Regression test for https://github.com/flutter/flutter/issues/147069.
   testWidgets('DropdownButtonFormField can be hovered', (WidgetTester tester) async {
     tester.binding.focusManager.highlightStrategy = FocusHighlightStrategy.alwaysTraditional;
-    final UniqueKey buttonKey = UniqueKey();
+    final buttonKey = UniqueKey();
 
     await tester.pumpWidget(
       buildFrame(isFormField: true, buttonKey: buttonKey, onChanged: onChanged),
@@ -2773,7 +2803,7 @@ void main() {
   // Regression test for https://github.com/flutter/flutter/issues/151460.
   testWidgets('DropdownButtonFormField has hover color', (WidgetTester tester) async {
     tester.binding.focusManager.highlightStrategy = FocusHighlightStrategy.alwaysTraditional;
-    final UniqueKey buttonKey = UniqueKey();
+    final buttonKey = UniqueKey();
 
     await tester.pumpWidget(
       buildFrame(
@@ -2795,14 +2825,14 @@ void main() {
     final ThemeData theme = Theme.of(tester.element(find.byType(InputDecorator)));
     expect(
       findInputDecoratorBorderPainter(),
-      paints..path(
+      paints..rrect(
         style: PaintingStyle.fill,
         color: Color.alphaBlend(theme.hoverColor, theme.colorScheme.surfaceContainerHighest),
       ),
     );
 
     // Custom hover color.
-    const Color hoverColor = Color(0xaa00ff00);
+    const hoverColor = Color(0xaa00ff00);
     await tester.pumpWidget(
       buildFrame(
         isFormField: true,
@@ -2813,7 +2843,7 @@ void main() {
     );
     expect(
       findInputDecoratorBorderPainter(),
-      paints..path(
+      paints..rrect(
         style: PaintingStyle.fill,
         color: Color.alphaBlend(hoverColor, theme.colorScheme.surfaceContainerHighest),
       ),
@@ -2821,8 +2851,8 @@ void main() {
   });
 
   testWidgets("DropdownButton won't be focused if not enabled", (WidgetTester tester) async {
-    final UniqueKey buttonKey = UniqueKey();
-    final FocusNode focusNode = FocusNode(debugLabel: 'DropdownButton');
+    final buttonKey = UniqueKey();
+    final focusNode = FocusNode(debugLabel: 'DropdownButton');
     addTearDown(focusNode.dispose);
 
     await tester.pumpWidget(
@@ -2847,7 +2877,7 @@ void main() {
   });
 
   testWidgets('DropdownButton is activated with the enter key', (WidgetTester tester) async {
-    final FocusNode focusNode = FocusNode(debugLabel: 'DropdownButton');
+    final focusNode = FocusNode(debugLabel: 'DropdownButton');
     addTearDown(focusNode.dispose);
     String? value = 'one';
 
@@ -2906,7 +2936,7 @@ void main() {
   testWidgets('DropdownButton selecting a null valued item should be selected', (
     WidgetTester tester,
   ) async {
-    final List<MapEntry<String?, String>> items = <MapEntry<String?, String>>[
+    final items = <MapEntry<String?, String>>[
       const MapEntry<String?, String>(null, 'None'),
       const MapEntry<String?, String>('one', 'One'),
       const MapEntry<String?, String>('two', 'Two'),
@@ -2943,7 +2973,7 @@ void main() {
   });
 
   testWidgets('DropdownButton is activated with the space key', (WidgetTester tester) async {
-    final FocusNode focusNode = FocusNode(debugLabel: 'DropdownButton');
+    final focusNode = FocusNode(debugLabel: 'DropdownButton');
     addTearDown(focusNode.dispose);
     String? value = 'one';
 
@@ -2999,7 +3029,7 @@ void main() {
   });
 
   testWidgets('Selected element is focused when dropdown is opened', (WidgetTester tester) async {
-    final FocusNode focusNode = FocusNode(debugLabel: 'DropdownButton');
+    final focusNode = FocusNode(debugLabel: 'DropdownButton');
     addTearDown(focusNode.dispose);
     String? value = 'one';
     await tester.pumpWidget(
@@ -3067,10 +3097,10 @@ void main() {
   testWidgets(
     'Selected element is correctly focused with dropdown that more items than fit on the screen',
     (WidgetTester tester) async {
-      final FocusNode focusNode = FocusNode(debugLabel: 'DropdownButton');
+      final focusNode = FocusNode(debugLabel: 'DropdownButton');
       addTearDown(focusNode.dispose);
       int? value = 1;
-      final List<int> hugeMenuItems = List<int>.generate(50, (int index) => index);
+      final hugeMenuItems = List<int>.generate(50, (int index) => index);
 
       await tester.pumpWidget(
         MaterialApp(
@@ -3115,7 +3145,7 @@ void main() {
         isTrue,
       );
 
-      for (int i = 0; i < 41; ++i) {
+      for (var i = 0; i < 41; ++i) {
         await tester.sendKeyEvent(LogicalKeyboardKey.tab); // Move to the next one.
         await tester.pumpAndSettle(
           const Duration(milliseconds: 200),
@@ -3139,10 +3169,10 @@ void main() {
   testWidgets("Having a focused element doesn't interrupt scroll when flung by touch", (
     WidgetTester tester,
   ) async {
-    final FocusNode focusNode = FocusNode(debugLabel: 'DropdownButton');
+    final focusNode = FocusNode(debugLabel: 'DropdownButton');
     addTearDown(focusNode.dispose);
     int? value = 1;
-    final List<int> hugeMenuItems = List<int>.generate(100, (int index) => index);
+    final hugeMenuItems = List<int>.generate(100, (int index) => index);
 
     await tester.pumpWidget(
       MaterialApp(
@@ -3188,7 +3218,7 @@ void main() {
     );
 
     // Move to an item very far down the menu.
-    for (int i = 0; i < 90; ++i) {
+    for (var i = 0; i < 90; ++i) {
       await tester.sendKeyEvent(LogicalKeyboardKey.tab); // Move to the next one.
       await tester.pumpAndSettle(); // Wait for it to animate the menu.
     }
@@ -3202,7 +3232,7 @@ void main() {
       return widget.runtimeType.toString().startsWith('_DropdownMenu<');
     });
     final Rect menuRect = tester.getRect(menu).shift(tester.getTopLeft(menu));
-    for (int i = 0; i < 10; ++i) {
+    for (var i = 0; i < 10; ++i) {
       await tester.fling(menu, Offset(0.0, menuRect.height), 10.0);
     }
     await tester.pumpAndSettle();
@@ -3218,18 +3248,17 @@ void main() {
     // Scrolling to the top again has removed the one the focus was on from the
     // tree, causing it to lose focus.
     expect(
-      Focus.of(
-        tester.element(find.byKey(const ValueKey<int>(91), skipOffstage: false).last),
-      ).hasPrimaryFocus,
+      Focus.of(tester.element(find.byKey(const ValueKey<int>(91), skipOffstage: false).last))
+          .hasPrimaryFocus,
       isFalse,
     );
   });
 
   testWidgets('DropdownButton onTap callback can request focus', (WidgetTester tester) async {
-    final FocusNode focusNode = FocusNode(debugLabel: 'DropdownButton')..addListener(() {});
+    final focusNode = FocusNode(debugLabel: 'DropdownButton')..addListener(() {});
     addTearDown(focusNode.dispose);
     int? value = 1;
-    final List<int> hugeMenuItems = List<int>.generate(100, (int index) => index);
+    final hugeMenuItems = List<int>.generate(100, (int index) => index);
 
     await tester.pumpWidget(
       MaterialApp(
@@ -3275,7 +3304,7 @@ void main() {
   });
 
   testWidgets('DropdownButton changes selected item with arrow keys', (WidgetTester tester) async {
-    final FocusNode focusNode = FocusNode(debugLabel: 'DropdownButton');
+    final focusNode = FocusNode(debugLabel: 'DropdownButton');
     addTearDown(focusNode.dispose);
     String? value = 'one';
 
@@ -3335,7 +3364,7 @@ void main() {
   });
 
   testWidgets('DropdownButton onTap callback is called when defined', (WidgetTester tester) async {
-    int dropdownButtonTapCounter = 0;
+    var dropdownButtonTapCounter = 0;
     String? value = 'one';
 
     void onChanged(String? newValue) {
@@ -3384,12 +3413,12 @@ void main() {
     WidgetTester tester,
   ) async {
     String? value = 'one';
-    final List<int> menuItemTapCounters = <int>[0, 0, 0, 0];
+    final menuItemTapCounters = <int>[0, 0, 0, 0];
     void onChanged(String? newValue) {
       value = newValue;
     }
 
-    final List<VoidCallback> onTapCallbacks = <VoidCallback>[
+    final onTapCallbacks = <VoidCallback>[
       () {
         menuItemTapCounters[0] += 1;
       },
@@ -3404,7 +3433,7 @@ void main() {
       },
     ];
 
-    int currentIndex = -1;
+    var currentIndex = -1;
     await tester.pumpWidget(
       TestApp(
         textDirection: TextDirection.ltr,
@@ -3482,7 +3511,7 @@ void main() {
     (WidgetTester tester) async {
       // Regression test for b/171846624.
 
-      final List<String> options = <String>['first', 'second', 'third'];
+      final options = <String>['first', 'second', 'third'];
       String? value = options.first;
 
       await tester.pumpWidget(
@@ -3663,8 +3692,8 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
 
-    const String value = 'foo';
-    final UniqueKey itemKey = UniqueKey();
+    const value = 'foo';
+    final itemKey = UniqueKey();
     await tester.pumpWidget(
       MaterialApp(
         theme: ThemeData(useMaterial3: false),
@@ -3893,7 +3922,7 @@ void main() {
     }
 
     testWidgets('Dropdown with enabled feedback', (WidgetTester tester) async {
-      const bool enableFeedback = true;
+      const enableFeedback = true;
 
       await tester.pumpWidget(feedbackBoilerplate(enableFeedback: enableFeedback));
 
@@ -3906,7 +3935,7 @@ void main() {
     });
 
     testWidgets('Dropdown with disabled feedback', (WidgetTester tester) async {
-      const bool enableFeedback = false;
+      const enableFeedback = false;
 
       await tester.pumpWidget(feedbackBoilerplate(enableFeedback: enableFeedback));
 
@@ -3930,8 +3959,59 @@ void main() {
     });
   });
 
-  testWidgets('DropdownButton changes mouse cursor when hovered', (WidgetTester tester) async {
-    const Key key = Key('testDropdownButton');
+  testWidgets('DropdownMenuItem has expected default mouse cursor on hover', (
+    WidgetTester tester,
+  ) async {
+    const menuKey = Key('testDropdownMenuButton');
+    const itemKey = Key('testDropdownMenuItem');
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Material(
+          child: DropdownButton<String>(
+            key: menuKey,
+            onChanged: (String? value) {},
+            items: const <DropdownMenuItem<String>>[
+              DropdownMenuItem<String>(
+                key: itemKey,
+                value: 'testDropdownMenuItem',
+                child: Text('TestDropdownMenuItem'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+
+    // Open DropdownButton.
+    await tester.tap(find.byKey(menuKey));
+    await tester.pump();
+
+    // Find DropdownMenuItem.
+    final Finder menuItemFinder = find.byKey(itemKey);
+    final Offset onMenuItem = tester.getCenter(menuItemFinder);
+    final Offset offMenuItem = tester.getBottomRight(menuItemFinder) + const Offset(1, 1);
+    final TestGesture gesture = await tester.createGesture(kind: PointerDeviceKind.mouse);
+
+    await gesture.addPointer(location: onMenuItem);
+    await tester.pump();
+
+    expect(
+      RendererBinding.instance.mouseTracker.debugDeviceActiveCursor(1),
+      kIsWeb ? SystemMouseCursors.click : SystemMouseCursors.basic,
+    );
+
+    await gesture.moveTo(offMenuItem);
+
+    expect(
+      RendererBinding.instance.mouseTracker.debugDeviceActiveCursor(1),
+      SystemMouseCursors.basic,
+    );
+  });
+
+  testWidgets('DropdownButton changes mouse cursor when hovered as expected', (
+    WidgetTester tester,
+  ) async {
+    const key = Key('testDropdownButton');
     await tester.pumpWidget(
       MaterialApp(
         home: Material(
@@ -3963,8 +4043,9 @@ void main() {
 
     expect(
       RendererBinding.instance.mouseTracker.debugDeviceActiveCursor(1),
-      SystemMouseCursors.click,
+      kIsWeb ? SystemMouseCursors.click : SystemMouseCursors.basic,
     );
+
     await gesture.moveTo(offDropdownButton);
     expect(
       RendererBinding.instance.mouseTracker.debugDeviceActiveCursor(1),
@@ -4000,39 +4081,116 @@ void main() {
     );
   });
 
-  testWidgets(
-    'Conflicting scrollbars are not applied by ScrollBehavior to Dropdown',
-    (WidgetTester tester) async {
-      // Regression test for https://github.com/flutter/flutter/issues/83819
-      // Open the dropdown menu
-      final Key buttonKey = UniqueKey();
-      await tester.pumpWidget(
-        buildFrame(
-          buttonKey: buttonKey,
-          initialValue: null, // nothing selected
-          items: List<String>.generate(100, (int index) => index.toString()),
-          onChanged: onChanged,
+  testWidgets('DropdownButton has expected mouse cursor when explicitly configured', (
+    WidgetTester tester,
+  ) async {
+    const menuKey = Key('testDropdownButton');
+    const itemKey = Key('testDropdownMenuItem');
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Material(
+          child: DropdownButton<String>(
+            key: menuKey,
+            mouseCursor: SystemMouseCursors.cell,
+            dropdownMenuItemMouseCursor: SystemMouseCursors.grab,
+            onChanged: (String? newValue) {},
+            items: const <DropdownMenuItem<String>>[
+              DropdownMenuItem<String>(key: itemKey, value: 'One', child: Text('One')),
+            ],
+          ),
         ),
-      );
-      await tester.tap(find.byKey(buttonKey));
-      await tester.pump();
-      await tester.pumpAndSettle(); // finish the menu animation
+      ),
+    );
 
-      // The inherited ScrollBehavior should not apply Scrollbars since they are
-      // already built in to the widget. For iOS platform, ScrollBar directly returns
-      // CupertinoScrollbar
-      expect(
-        find.byType(CupertinoScrollbar),
-        debugDefaultTargetPlatformOverride == TargetPlatform.iOS ? findsOneWidget : findsNothing,
-      );
-      expect(find.byType(Scrollbar), findsOneWidget);
-      expect(find.byType(RawScrollbar), findsNothing);
-    },
-    variant: TargetPlatformVariant.all(),
-  );
+    final Finder dropdownButtonFinder = find.byKey(menuKey);
+    final Offset onDropdownButton = tester.getCenter(dropdownButtonFinder);
+    final TestGesture gesture = await tester.createGesture(
+      kind: PointerDeviceKind.mouse,
+      pointer: 1,
+    );
+
+    await gesture.addPointer(location: onDropdownButton);
+    await tester.pump();
+
+    expect(
+      RendererBinding.instance.mouseTracker.debugDeviceActiveCursor(1),
+      SystemMouseCursors.cell,
+    );
+  });
+
+  testWidgets('DropdownMenuItem has expected mouse cursor when explicitly configured', (
+    WidgetTester tester,
+  ) async {
+    const menuKey = Key('testDropdownButton');
+    const itemKey = Key('testDropdownMenuItem');
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Material(
+          child: DropdownButton<String>(
+            key: menuKey,
+            dropdownMenuItemMouseCursor: SystemMouseCursors.grab,
+            onChanged: (String? newValue) {},
+            items: const <DropdownMenuItem<String>>[
+              DropdownMenuItem<String>(key: itemKey, value: 'One', child: Text('One')),
+            ],
+          ),
+        ),
+      ),
+    );
+
+    final TestGesture gesture = await tester.createGesture(
+      kind: PointerDeviceKind.mouse,
+      pointer: 1,
+    );
+
+    // Open DropdownButton.
+    await tester.tap(find.byKey(menuKey));
+    await tester.pumpAndSettle();
+
+    // Find DropdownMenuItem.
+    final Finder menuItemFinder = find.byKey(itemKey);
+    final Offset onMenuItem = tester.getCenter(menuItemFinder);
+
+    await gesture.addPointer(location: onMenuItem);
+    await tester.pump();
+
+    expect(
+      RendererBinding.instance.mouseTracker.debugDeviceActiveCursor(1),
+      SystemMouseCursors.grab,
+    );
+  });
+
+  testWidgets('Conflicting scrollbars are not applied by ScrollBehavior to Dropdown', (
+    WidgetTester tester,
+  ) async {
+    // Regression test for https://github.com/flutter/flutter/issues/83819
+    // Open the dropdown menu
+    final Key buttonKey = UniqueKey();
+    await tester.pumpWidget(
+      buildFrame(
+        buttonKey: buttonKey,
+        initialValue: null, // nothing selected
+        items: List<String>.generate(100, (int index) => index.toString()),
+        onChanged: onChanged,
+      ),
+    );
+    await tester.tap(find.byKey(buttonKey));
+    await tester.pump();
+    await tester.pumpAndSettle(); // finish the menu animation
+
+    // The inherited ScrollBehavior should not apply Scrollbars since they are
+    // already built in to the widget. For iOS platform, ScrollBar directly returns
+    // CupertinoScrollbar
+    expect(
+      find.byType(CupertinoScrollbar),
+      debugDefaultTargetPlatformOverride == TargetPlatform.iOS ? findsOneWidget : findsNothing,
+    );
+    expect(find.byType(Scrollbar), findsOneWidget);
+    expect(find.byType(RawScrollbar), findsNothing);
+  }, variant: TargetPlatformVariant.all());
 
   testWidgets('borderRadius property works properly', (WidgetTester tester) async {
-    const double radius = 20.0;
+    const radius = 20.0;
 
     await tester.pumpWidget(
       MaterialApp(
@@ -4040,7 +4198,7 @@ void main() {
         home: Scaffold(
           body: Center(
             child: DropdownButton<String>(
-              borderRadius: BorderRadius.circular(radius),
+              borderRadius: const BorderRadius.all(Radius.circular(radius)),
               value: 'One',
               items: <String>['One', 'Two', 'Three', 'Four'].map<DropdownMenuItem<String>>((
                 String value,
@@ -4072,7 +4230,7 @@ void main() {
   testWidgets("specifying itemHeight affects popup menu items' height", (
     WidgetTester tester,
   ) async {
-    const String value = 'One';
+    const value = 'One';
     const double itemHeight = 80;
     final List<DropdownMenuItem<String>> menuItems = <String>[value, 'Two', 'Free', 'Four']
         .map<DropdownMenuItem<String>>((String value) {
@@ -4097,9 +4255,9 @@ void main() {
     await tester.tap(find.text(value));
     await tester.pumpAndSettle();
 
-    for (final DropdownMenuItem<String> item in menuItems) {
+    for (final item in menuItems) {
       final Iterable<Element> elements = tester.elementList(find.byWidget(item));
-      for (final Element element in elements) {
+      for (final element in elements) {
         expect(element.size!.height, itemHeight);
       }
     }
@@ -4107,8 +4265,8 @@ void main() {
 
   // Regression test for https://github.com/flutter/flutter/issues/92438
   testWidgets('Do not throw due to the double precision', (WidgetTester tester) async {
-    const String value = 'One';
-    const double itemHeight = 77.701;
+    const value = 'One';
+    const itemHeight = 77.701;
     final List<DropdownMenuItem<String>> menuItems = <String>[value, 'Two', 'Free']
         .map<DropdownMenuItem<String>>((String value) {
           return DropdownMenuItem<String>(value: value, child: Text(value));
@@ -4138,14 +4296,14 @@ void main() {
   testWidgets('BorderRadius property works properly for DropdownButtonFormField', (
     WidgetTester tester,
   ) async {
-    const double radius = 20.0;
+    const radius = 20.0;
 
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
           body: Center(
             child: DropdownButtonFormField<String>(
-              borderRadius: BorderRadius.circular(radius),
+              borderRadius: const BorderRadius.all(Radius.circular(radius)),
               initialValue: 'One',
               items: <String>['One', 'Two', 'Three', 'Four'].map<DropdownMenuItem<String>>((
                 String value,
@@ -4174,7 +4332,7 @@ void main() {
   });
 
   testWidgets('DropdownButton hint alignment', (WidgetTester tester) async {
-    const String hintText = 'hint';
+    const hintText = 'hint';
 
     // AlignmentDirectional.centerStart (default)
     await tester.pumpWidget(
@@ -4267,7 +4425,7 @@ void main() {
   testWidgets('DropdownButton hint alignment with selectedItemBuilder', (
     WidgetTester tester,
   ) async {
-    const String hintText = 'hint';
+    const hintText = 'hint';
 
     // AlignmentDirectional.centerStart (default)
     await tester.pumpWidget(
@@ -4414,9 +4572,9 @@ void main() {
   });
 
   group('DropdownButtonFormField decoration hintText', () {
-    const String decorationHintText = 'Decoration Hint text';
-    const String hintText = 'Hint text';
-    const String disabledHintText = 'Disabled Hint text';
+    const decorationHintText = 'Decoration Hint text';
+    const hintText = 'Hint text';
+    const disabledHintText = 'Disabled Hint text';
 
     testWidgets('is the fallback value for DropdownButtonFormField.hint', (
       WidgetTester tester,
@@ -4494,14 +4652,14 @@ void main() {
   });
 
   testWidgets('BorderRadius property clips dropdown menu', (WidgetTester tester) async {
-    const double radius = 20.0;
+    const radius = 20.0;
 
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
           body: Center(
             child: DropdownButtonFormField<String>(
-              borderRadius: BorderRadius.circular(radius),
+              borderRadius: const BorderRadius.all(Radius.circular(radius)),
               initialValue: 'One',
               items: <String>['One', 'Two', 'Three', 'Four'].map<DropdownMenuItem<String>>((
                 String value,
@@ -4519,7 +4677,7 @@ void main() {
     await tester.pumpAndSettle();
 
     final RenderClipRRect renderClip = tester.allRenderObjects.whereType<RenderClipRRect>().first;
-    expect(renderClip.borderRadius, BorderRadius.circular(radius));
+    expect(renderClip.borderRadius, const BorderRadius.all(Radius.circular(radius)));
   });
 
   testWidgets('Size of DropdownButton with padding', (WidgetTester tester) async {
@@ -4533,13 +4691,13 @@ void main() {
     await tester.pumpWidget(build());
     final RenderBox buttonBoxNoPadding = tester.renderObject<RenderBox>(find.byKey(buttonKey));
     assert(buttonBoxNoPadding.attached);
-    final Size noPaddingSize = Size.copy(buttonBoxNoPadding.size);
+    final noPaddingSize = Size.copy(buttonBoxNoPadding.size);
 
     padding = const EdgeInsets.symmetric(vertical: padVertical, horizontal: padHorizontal);
     await tester.pumpWidget(build());
     final RenderBox buttonBoxPadded = tester.renderObject<RenderBox>(find.byKey(buttonKey));
     assert(buttonBoxPadded.attached);
-    final Size paddedSize = Size.copy(buttonBoxPadded.size);
+    final paddedSize = Size.copy(buttonBoxPadded.size);
 
     // dropdowns with padding should be that much larger than with no padding
     expect(noPaddingSize.height, equals(paddedSize.height - padVertical * 2));
@@ -4612,7 +4770,7 @@ void main() {
     'The previous selected item should be highlighted when reopening dropdown on mobile',
     (WidgetTester tester) async {
       final Color selectedColor = Colors.black.withValues(alpha: 0.12);
-      String currentValue = 'one';
+      var currentValue = 'one';
       await tester.pumpWidget(
         MaterialApp(
           theme: ThemeData(focusColor: selectedColor),
@@ -4662,7 +4820,7 @@ void main() {
       final Ink selectedItemInk = tester.widget<Ink>(
         find.ancestor(of: find.text('two'), matching: find.byType(Ink)).first,
       );
-      final BoxDecoration decoration = selectedItemInk.decoration! as BoxDecoration;
+      final decoration = selectedItemInk.decoration! as BoxDecoration;
       expect(decoration.color, selectedColor);
     },
     variant: TargetPlatformVariant.mobile(),
@@ -4671,7 +4829,7 @@ void main() {
   testWidgets(
     'DropdownButtonFormField deprecated "value" parameter can still be used to set the initial value',
     (WidgetTester tester) async {
-      final GlobalKey<FormFieldState<String>> fieldKey = GlobalKey<FormFieldState<String>>();
+      final fieldKey = GlobalKey<FormFieldState<String>>();
       await tester.pumpWidget(
         StatefulBuilder(
           builder: (BuildContext context, StateSetter setState) {
@@ -4692,6 +4850,136 @@ void main() {
         ),
       );
       expect(fieldKey.currentState!.value, 'one');
+    },
+  );
+
+  testWidgets('DropdownButton does not crash at zero area', (WidgetTester tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Center(
+            child: SizedBox.shrink(
+              child: DropdownButton<String>(
+                value: 'a',
+                onChanged: (_) {},
+                items: const <DropdownMenuItem<String>>[
+                  DropdownMenuItem<String>(value: 'a', child: Text('a')),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    expect(tester.getSize(find.byType(DropdownButton<String>)), Size.zero);
+  });
+
+  testWidgets('DropdownButtonFormField does not crash at zero area', (WidgetTester tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Center(
+            child: SizedBox.shrink(
+              child: DropdownButtonFormField<String>(
+                onChanged: (_) {},
+                items: const <DropdownMenuItem<String>>[
+                  DropdownMenuItem<String>(value: 'a', child: Text('a')),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    expect(tester.getSize(find.byType(DropdownButtonFormField<String>)), Size.zero);
+  });
+
+  testWidgets('DropdownMenuItem does not crash at zero area', (WidgetTester tester) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(
+          body: Center(
+            child: SizedBox.shrink(
+              child: DropdownMenuItem<String>(value: 'a', child: Text('a')),
+            ),
+          ),
+        ),
+      ),
+    );
+    expect(tester.getSize(find.byType(DropdownMenuItem<String>)), Size.zero);
+  });
+
+  testWidgets('DropdownButtonFormField can inherit from local InputDecorationThemeData', (
+    WidgetTester tester,
+  ) async {
+    const labelText = 'Label';
+    const Color labelColor = Colors.green;
+    const decoration = InputDecoration(labelText: labelText);
+    const decorationTheme = InputDecorationThemeData(labelStyle: TextStyle(color: labelColor));
+
+    await tester.pumpWidget(
+      buildFrame(
+        isFormField: true,
+        decoration: decoration,
+        onChanged: (_) {},
+        localInputDecorationTheme: decorationTheme,
+      ),
+    );
+
+    final TextStyle labelStyle = DefaultTextStyle.of(tester.firstElement(find.text(labelText)))
+        .style;
+    expect(labelStyle.color, labelColor);
+  });
+
+  testWidgets('DropdownButton selectedItemBuilder length must match items length', (
+    WidgetTester tester,
+  ) async {
+    // Regression test for https://github.com/flutter/flutter/issues/92773
+    final List<DropdownMenuItem<String>> items = <String>['a', 'b']
+        .map<DropdownMenuItem<String>>(
+          (String value) => DropdownMenuItem<String>(value: value, child: Text(value)),
+        )
+        .toList();
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Center(
+            child: SizedBox.shrink(
+              child: DropdownButtonFormField<String>(
+                onChanged: (_) {},
+                items: items,
+                selectedItemBuilder: (BuildContext context) {
+                  return <Widget>[const Text('a')];
+                },
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    expect(
+      (tester.takeException() as AssertionError).message,
+      'The selectedItemBuilder must return a list of widgets with the same length as the items list.\n'
+      'Currently, selectedItemBuilder returns a list of length 1, but items has length 2.',
+    );
+  });
+
+  testWidgets(
+    'DropdownButtonFormField asserts when both errorBuilder and decoration.errorText are provided',
+    (WidgetTester tester) async {
+      expect(
+        () => DropdownButtonFormField<String>(
+          items: const <DropdownMenuItem<String>>[],
+          onChanged: (String? value) {},
+          decoration: const InputDecoration(errorText: 'Decoration error'),
+          errorBuilder: (BuildContext context, String errorText) {
+            return Text(errorText);
+          },
+        ),
+        throwsAssertionError,
+      );
     },
   );
 }

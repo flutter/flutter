@@ -4,7 +4,7 @@
 
 import 'dart:typed_data';
 
-import 'package:quiver/testing/async.dart';
+import 'package:fake_async/fake_async.dart';
 import 'package:test/bootstrap/browser.dart';
 import 'package:test/test.dart';
 import 'package:ui/src/engine.dart';
@@ -153,37 +153,33 @@ void testMain() {
     });
 
     // Regression test for https://github.com/flutter/flutter/issues/125672.
-    test(
-      'updates meta state for Meta key and wrong DOM event metaKey value (Linux)',
-      () {
-        RawKeyboard.initialize();
+    test('updates meta state for Meta key and wrong DOM event metaKey value (Linux)', () {
+      RawKeyboard.initialize();
 
-        Map<String, dynamic>? dataReceived;
-        ui.PlatformDispatcher.instance.onPlatformMessage =
-            (String channel, ByteData? data, ui.PlatformMessageResponseCallback? callback) {
-              dataReceived = const JSONMessageCodec().decodeMessage(data) as Map<String, dynamic>?;
-            };
+      Map<String, dynamic>? dataReceived;
+      ui.PlatformDispatcher.instance.onPlatformMessage =
+          (String channel, ByteData? data, ui.PlatformMessageResponseCallback? callback) {
+            dataReceived = const JSONMessageCodec().decodeMessage(data) as Map<String, dynamic>?;
+          };
 
-        // Purposely send an incoherent DOM event where Meta key is pressed but event.metaKey is not set to true.
-        final DomKeyboardEvent event = dispatchKeyboardEvent(
-          'keydown',
-          key: 'Meta',
-          code: 'MetaLeft',
-        );
-        expect(event.defaultPrevented, isFalse);
-        expect(dataReceived, <String, dynamic>{
-          'type': 'keydown',
-          'keymap': 'web',
-          'code': 'MetaLeft',
-          'key': 'Meta',
-          'location': 0,
-          'metaState': 0x8,
-          'keyCode': 0,
-        });
-        RawKeyboard.instance!.dispose();
-      },
-      skip: ui_web.browser.operatingSystem != ui_web.OperatingSystem.linux,
-    );
+      // Purposely send an incoherent DOM event where Meta key is pressed but event.metaKey is not set to true.
+      final DomKeyboardEvent event = dispatchKeyboardEvent(
+        'keydown',
+        key: 'Meta',
+        code: 'MetaLeft',
+      );
+      expect(event.defaultPrevented, isFalse);
+      expect(dataReceived, <String, dynamic>{
+        'type': 'keydown',
+        'keymap': 'web',
+        'code': 'MetaLeft',
+        'key': 'Meta',
+        'location': 0,
+        'metaState': 0x8,
+        'keyCode': 0,
+      });
+      RawKeyboard.instance!.dispose();
+    }, skip: ui_web.browser.operatingSystem != ui_web.OperatingSystem.linux);
 
     // Regression test for https://github.com/flutter/flutter/issues/141186.
     test('updates meta state for Meta key seen as "Process" key', () {
@@ -220,7 +216,7 @@ void testMain() {
     test('dispatches repeat events', () {
       RawKeyboard.initialize();
 
-      final List<Map<String, dynamic>> messages = <Map<String, dynamic>>[];
+      final messages = <Map<String, dynamic>>[];
       ui.PlatformDispatcher.instance.onPlatformMessage =
           (String channel, ByteData? data, ui.PlatformMessageResponseCallback? callback) {
             messages.add(const JSONMessageCodec().decodeMessage(data) as Map<String, dynamic>);
@@ -237,7 +233,7 @@ void testMain() {
       event = dispatchKeyboardEvent('keydown', key: 'SomeKey', code: 'SomeCode', repeat: true);
       expect(event.defaultPrevented, isFalse);
 
-      final Map<String, dynamic> expectedMessage = <String, dynamic>{
+      final expectedMessage = <String, dynamic>{
         'type': 'keydown',
         'keymap': 'web',
         'code': 'SomeCode',
@@ -254,7 +250,7 @@ void testMain() {
     test('stops dispatching events after dispose', () {
       RawKeyboard.initialize();
 
-      int count = 0;
+      var count = 0;
       ui.PlatformDispatcher.instance.onPlatformMessage =
           (String channel, ByteData? data, ui.PlatformMessageResponseCallback? callback) {
             count += 1;
@@ -278,7 +274,7 @@ void testMain() {
     test('prevents default when key is handled by the framework', () {
       RawKeyboard.initialize();
 
-      int count = 0;
+      var count = 0;
       ui.PlatformDispatcher.instance.onPlatformMessage =
           (String channel, ByteData? data, ui.PlatformMessageResponseCallback? callback) {
             count += 1;
@@ -299,7 +295,7 @@ void testMain() {
     test("Doesn't prevent default when key is not handled by the framework", () {
       RawKeyboard.initialize();
 
-      int count = 0;
+      var count = 0;
       ui.PlatformDispatcher.instance.onPlatformMessage =
           (String channel, ByteData? data, ui.PlatformMessageResponseCallback? callback) {
             count += 1;
@@ -320,7 +316,7 @@ void testMain() {
     test('keyboard events should be triggered on text fields', () {
       RawKeyboard.initialize();
 
-      int count = 0;
+      var count = 0;
       ui.PlatformDispatcher.instance.onPlatformMessage =
           (String channel, ByteData? data, ui.PlatformMessageResponseCallback? callback) {
             count += 1;
@@ -344,7 +340,7 @@ void testMain() {
     test('the "Tab" key should never be ignored when it is not a part of IME composition', () {
       RawKeyboard.initialize();
 
-      int count = 0;
+      var count = 0;
       ui.PlatformDispatcher.instance.onPlatformMessage =
           (String channel, ByteData? data, ui.PlatformMessageResponseCallback? callback) {
             count += 1;
@@ -372,7 +368,7 @@ void testMain() {
     test('Ignores event when Tab key is hit during IME composition', () {
       RawKeyboard.initialize();
 
-      int count = 0;
+      var count = 0;
       ui.PlatformDispatcher.instance.onPlatformMessage =
           (String channel, ByteData? data, ui.PlatformMessageResponseCallback? callback) {
             count += 1;
@@ -409,7 +405,7 @@ void testMain() {
       // `keyup(i)` event.
       RawKeyboard.initialize(onMacOs: true);
 
-      final List<Map<String, dynamic>> messages = <Map<String, dynamic>>[];
+      final messages = <Map<String, dynamic>>[];
       ui.PlatformDispatcher.instance.onPlatformMessage =
           (String channel, ByteData? data, ui.PlatformMessageResponseCallback? callback) {
             messages.add(const JSONMessageCodec().decodeMessage(data) as Map<String, dynamic>);
@@ -501,7 +497,7 @@ void testMain() {
       ]);
       messages.clear();
 
-      // Still too eary to synthesize a keyup event.
+      // Still too early to synthesize a keyup event.
       async.elapse(const Duration(milliseconds: 50));
       expect(messages, isEmpty);
 
@@ -526,7 +522,7 @@ void testMain() {
     ) {
       RawKeyboard.initialize(onMacOs: true);
 
-      final List<Map<String, dynamic>> messages = <Map<String, dynamic>>[];
+      final messages = <Map<String, dynamic>>[];
       ui.PlatformDispatcher.instance.onPlatformMessage =
           (String channel, ByteData? data, ui.PlatformMessageResponseCallback? callback) {
             messages.add(const JSONMessageCodec().decodeMessage(data) as Map<String, dynamic>);
@@ -569,14 +565,14 @@ void testMain() {
 
       // Spend more than 2 seconds sending repeat events and make sure no
       // keyup was synthesized.
-      for (int i = 0; i < 20; i++) {
+      for (var i = 0; i < 20; i++) {
         async.elapse(const Duration(milliseconds: 100));
         dispatchKeyboardEvent('keydown', key: 'i', code: 'KeyI', repeat: true);
       }
 
       // There should be no synthesized keyup.
       expect(messages, hasLength(20));
-      for (int i = 0; i < 20; i++) {
+      for (var i = 0; i < 20; i++) {
         expect(messages[i], <String, dynamic>{
           'type': 'keydown',
           'keymap': 'web',
@@ -597,7 +593,7 @@ void testMain() {
       (FakeAsync async) {
         RawKeyboard.initialize();
 
-        final List<Map<String, dynamic>> messages = <Map<String, dynamic>>[];
+        final messages = <Map<String, dynamic>>[];
         ui.PlatformDispatcher.instance.onPlatformMessage =
             (String channel, ByteData? data, ui.PlatformMessageResponseCallback? callback) {
               messages.add(const JSONMessageCodec().decodeMessage(data) as Map<String, dynamic>);
@@ -619,7 +615,7 @@ void testMain() {
     testFakeAsync('On macOS, do not synthesize keyup for meta keys', (FakeAsync async) {
       RawKeyboard.initialize(onMacOs: true);
 
-      final List<Map<String, dynamic>> messages = <Map<String, dynamic>>[];
+      final messages = <Map<String, dynamic>>[];
       ui.PlatformDispatcher.instance.onPlatformMessage =
           (String channel, ByteData? data, ui.PlatformMessageResponseCallback? callback) {
             messages.add(const JSONMessageCodec().decodeMessage(data) as Map<String, dynamic>);
@@ -681,7 +677,7 @@ void testMain() {
     testFakeAsync('On non-macOS, do not synthesize keyup for shortcuts', (FakeAsync async) {
       RawKeyboard.initialize(); // onMacOs: false
 
-      final List<Map<String, dynamic>> messages = <Map<String, dynamic>>[];
+      final messages = <Map<String, dynamic>>[];
       ui.PlatformDispatcher.instance.onPlatformMessage =
           (String channel, ByteData? data, ui.PlatformMessageResponseCallback? callback) {
             messages.add(const JSONMessageCodec().decodeMessage(data) as Map<String, dynamic>);

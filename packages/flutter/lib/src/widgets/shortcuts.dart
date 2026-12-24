@@ -55,7 +55,7 @@ class KeySet<T extends KeyboardKey> {
   ///
   /// The same [KeyboardKey] may not be appear more than once in the set.
   KeySet(T key1, [T? key2, T? key3, T? key4]) : _keys = HashSet<T>()..add(key1) {
-    int count = 1;
+    var count = 1;
     if (key2 != null) {
       _keys.add(key2);
       assert(() {
@@ -88,10 +88,7 @@ class KeySet<T extends KeyboardKey> {
   /// Do not mutate the `keys` set after passing it to this object.
   ///
   /// The `keys` set must not be empty.
-  KeySet.fromSet(Set<T> keys)
-    : assert(keys.isNotEmpty),
-      assert(!keys.contains(null)),
-      _keys = HashSet<T>.of(keys);
+  KeySet.fromSet(Set<T> keys) : assert(keys.isNotEmpty), _keys = HashSet<T>.of(keys);
 
   /// Returns a copy of the [KeyboardKey]s in this [KeySet].
   Set<T> get keys => _keys.toSet();
@@ -120,7 +117,7 @@ class KeySet<T extends KeyboardKey> {
 
     // There's always at least one key. Just extract it.
     iterator.moveNext();
-    final int h1 = iterator.current.hashCode;
+    final h1 = iterator.current.hashCode;
 
     if (length == 1) {
       // Don't do anything fancy if there's exactly one key.
@@ -128,7 +125,7 @@ class KeySet<T extends KeyboardKey> {
     }
 
     iterator.moveNext();
-    final int h2 = iterator.current.hashCode;
+    final h2 = iterator.current.hashCode;
     if (length == 2) {
       // No need to sort if there's two keys, just compare them.
       return h1 < h2 ? Object.hash(h1, h2) : Object.hash(h2, h1);
@@ -600,9 +597,9 @@ class SingleActivator with Diagnosticable, MenuSerializableShortcut implements S
   /// [debugDescribeKeys] returns an empty string.
   @override
   String debugDescribeKeys() {
-    String result = '';
+    var result = '';
     assert(() {
-      final List<String> keys = <String>[
+      final keys = <String>[
         if (control) 'Control',
         if (alt) 'Alt',
         if (meta) 'Meta',
@@ -773,9 +770,9 @@ class CharacterActivator
 
   @override
   String debugDescribeKeys() {
-    String result = '';
+    var result = '';
     assert(() {
-      final List<String> keys = <String>[
+      final keys = <String>[
         if (alt) 'Alt',
         if (control) 'Control',
         if (meta) 'Meta',
@@ -826,10 +823,7 @@ class _ActivatorIntentPair with Diagnosticable {
 /// subclassed [ShortcutManager] may be supplied.
 class ShortcutManager with Diagnosticable, ChangeNotifier {
   /// Constructs a [ShortcutManager].
-  ShortcutManager({
-    Map<ShortcutActivator, Intent> shortcuts = const <ShortcutActivator, Intent>{},
-    this.modal = false,
-  }) : _shortcuts = shortcuts {
+  ShortcutManager({this._shortcuts = const <ShortcutActivator, Intent>{}, this.modal = false}) {
     if (kFlutterMemoryAllocationsEnabled) {
       ChangeNotifier.maybeDispatchObjectCreation(this);
     }
@@ -866,8 +860,7 @@ class ShortcutManager with Diagnosticable, ChangeNotifier {
   static Map<LogicalKeyboardKey?, List<_ActivatorIntentPair>> _indexShortcuts(
     Map<ShortcutActivator, Intent> source,
   ) {
-    final Map<LogicalKeyboardKey?, List<_ActivatorIntentPair>> result =
-        <LogicalKeyboardKey?, List<_ActivatorIntentPair>>{};
+    final result = <LogicalKeyboardKey?, List<_ActivatorIntentPair>>{};
     source.forEach((ShortcutActivator activator, Intent intent) {
       // This intermediate variable is necessary to comply with Dart analyzer.
       final Iterable<LogicalKeyboardKey?>? nullableTriggers = activator.triggers;
@@ -925,14 +918,13 @@ class ShortcutManager with Diagnosticable, ChangeNotifier {
   @protected
   KeyEventResult handleKeypress(BuildContext context, KeyEvent event) {
     // Marking some variables as "late" ensures that they aren't evaluated unless needed.
-    late final Intent? intent = _find(event, HardwareKeyboard.instance);
-    late final BuildContext? context = primaryFocus?.context;
+    final Intent? intent = _find(event, HardwareKeyboard.instance);
+    final BuildContext? context = primaryFocus?.context;
     late final Action<Intent>? action = Actions.maybeFind<Intent>(context!, intent: intent);
 
     if (intent != null && context != null && action != null) {
-      final (bool enabled, Object? invokeResult) = Actions.of(
-        context,
-      ).invokeActionIfEnabled(action, intent, context);
+      final (bool enabled, Object? invokeResult) = Actions.of(context)
+          .invokeActionIfEnabled(action, intent, context);
 
       if (enabled) {
         return action.toKeyEventResult(intent, invokeResult);
@@ -1011,7 +1003,7 @@ class Shortcuts extends StatefulWidget {
   ///
   /// When using this constructor, [manager] will return null.
   ///
-  /// The [child] and [shortcuts] arguments are required.
+  /// The [child] and [_shortcuts] arguments are required.
   ///
   /// See also:
   ///
@@ -1019,12 +1011,11 @@ class Shortcuts extends StatefulWidget {
   ///    manage the shortcuts list instead.
   const Shortcuts({
     super.key,
-    required Map<ShortcutActivator, Intent> shortcuts,
+    required this._shortcuts,
     required this.child,
     this.debugLabel,
     this.includeSemantics = true,
-  }) : _shortcuts = shortcuts,
-       manager = null;
+  }) : manager = null;
 
   /// Creates a const [Shortcuts] widget that uses the [manager] to
   /// manage the map of shortcuts.
@@ -1138,7 +1129,7 @@ class _ShortcutsState extends State<Shortcuts> {
   @override
   Widget build(BuildContext context) {
     return Focus(
-      debugLabel: '$Shortcuts',
+      debugLabel: widget.debugLabel != null ? '$Shortcuts: ${widget.debugLabel}' : '$Shortcuts',
       canRequestFocus: false,
       onKeyEvent: _handleOnKeyEvent,
       includeSemantics: widget.includeSemantics,
@@ -1348,7 +1339,7 @@ class ShortcutRegistry with ChangeNotifier {
   ShortcutRegistryEntry addAll(Map<ShortcutActivator, Intent> value) {
     assert(ChangeNotifier.debugAssertNotDisposed(this));
     assert(value.isNotEmpty, 'Cannot register an empty map of shortcuts');
-    final ShortcutRegistryEntry entry = ShortcutRegistryEntry._(this);
+    final entry = ShortcutRegistryEntry._(this);
     _registeredShortcuts[entry] = value;
     assert(_debugCheckForDuplicates());
     _notifyListenersNextFrame();
@@ -1467,8 +1458,7 @@ class ShortcutRegistry with ChangeNotifier {
   }
 
   bool _debugCheckForDuplicates() {
-    final Map<ShortcutActivator, ShortcutRegistryEntry?> previous =
-        <ShortcutActivator, ShortcutRegistryEntry?>{};
+    final previous = <ShortcutActivator, ShortcutRegistryEntry?>{};
     for (final MapEntry<ShortcutRegistryEntry, Map<ShortcutActivator, Intent>> tokenEntry
         in _registeredShortcuts.entries) {
       for (final ShortcutActivator shortcut in tokenEntry.value.keys) {
@@ -1549,7 +1539,11 @@ class _ShortcutRegistrarState extends State<ShortcutRegistrar> {
   Widget build(BuildContext context) {
     return _ShortcutRegistrarScope(
       registry: registry,
-      child: Shortcuts.manager(manager: manager, child: widget.child),
+      child: Shortcuts.manager(
+        manager: manager,
+        debugLabel: '<Shortcut Registrar>',
+        child: widget.child,
+      ),
     );
   }
 }

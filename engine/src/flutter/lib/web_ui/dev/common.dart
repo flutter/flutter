@@ -75,7 +75,7 @@ class WindowsPlatformBinding extends PlatformBinding {
 
   @override
   String getFirefoxDownloadUrl(String version) =>
-      'https://download-installer.cdn.mozilla.net/pub/firefox/releases/$version/win64/en-US/'
+      'https://ftp.mozilla.org/pub/firefox/releases/$version/win64/en-US/'
       '${getFirefoxDownloadFilename(version)}';
 
   @override
@@ -109,11 +109,11 @@ class LinuxPlatformBinding extends PlatformBinding {
 
   @override
   String getFirefoxDownloadUrl(String version) =>
-      'https://download-installer.cdn.mozilla.net/pub/firefox/releases/$version/linux-x86_64/en-US/'
+      'https://ftp.mozilla.org/pub/firefox/releases/$version/linux-x86_64/en-US/'
       '${getFirefoxDownloadFilename(version)}';
 
   @override
-  String getFirefoxDownloadFilename(String version) => 'firefox-$version.tar.bz2';
+  String getFirefoxDownloadFilename(String version) => 'firefox-$version.tar.xz';
 
   @override
   String getFirefoxExecutablePath(io.Directory versionDir) =>
@@ -145,7 +145,7 @@ abstract class MacPlatformBinding extends PlatformBinding {
 
   @override
   String getFirefoxDownloadUrl(String version) =>
-      'https://download-installer.cdn.mozilla.net/pub/firefox/releases/$version/mac/en-US/'
+      'https://ftp.mozilla.org/pub/firefox/releases/$version/mac/en-US/'
       '${getFirefoxDownloadFilename(version)}';
 
   @override
@@ -239,11 +239,11 @@ final LuciConfig? luciConfig = () {
 bool get isLuci => io.Platform.environment['LUCI_CONTEXT'] != null;
 
 /// Whether the felt command is running on one of the Continuous Integration
-/// environements.
+/// environments.
 bool get isCi => isLuci;
 
 final String gitRevision = () {
-  final result = io.Process.runSync(
+  final io.ProcessResult result = io.Process.runSync(
     'git',
     <String>['rev-parse', 'HEAD'],
     workingDirectory: path.join(environment.engineSrcDir.path, 'flutter'),
@@ -259,16 +259,17 @@ final String gitRevision = () {
 }();
 
 final String contentHash = () {
+  final String scriptDir = path.join(environment.flutterRootDir.path, 'bin', 'internal');
   final String executable;
   final List<String> args;
   if (io.Platform.isWindows) {
     executable = 'powershell';
-    args = <String>[path.join('bin', 'internal', 'content_aware_hash.ps1')];
+    args = <String>['-File', path.join(scriptDir, 'content_aware_hash.ps1')];
   } else {
-    executable = path.join('bin', 'internal', 'content_aware_hash.sh');
+    executable = path.join(scriptDir, 'content_aware_hash.sh');
     args = <String>[];
   }
-  final result = io.Process.runSync(
+  final io.ProcessResult result = io.Process.runSync(
     executable,
     args,
     workingDirectory: environment.flutterRootDir.path,

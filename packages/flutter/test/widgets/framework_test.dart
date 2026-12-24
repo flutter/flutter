@@ -4,13 +4,15 @@
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:leak_tracker_testing/leak_tracker_testing.dart';
 
 typedef ElementRebuildCallback = void Function(StatefulElement element);
+
+const Color _green = Color(0xFF00FF00);
 
 class TestState extends State<StatefulWidget> {
   @override
@@ -30,8 +32,8 @@ void main() {
   });
 
   testWidgets('ObjectKey control test', (WidgetTester tester) async {
-    final Object a = Object();
-    final Object b = Object();
+    final a = Object();
+    final b = Object();
     final Key keyA = ObjectKey(a);
     final Key keyA2 = ObjectKey(a);
     final Key keyB = ObjectKey(b);
@@ -44,7 +46,7 @@ void main() {
 
   testWidgets('GlobalObjectKey toString test', (WidgetTester tester) async {
     const GlobalObjectKey one = GlobalObjectKey(1);
-    const GlobalObjectKey<TestState> two = GlobalObjectKey<TestState>(2);
+    const two = GlobalObjectKey<TestState>(2);
     const GlobalObjectKey three = _MyGlobalObjectKey(3);
     const GlobalObjectKey<TestState> four = _MyGlobalObjectKey<TestState>(4);
 
@@ -55,8 +57,8 @@ void main() {
   });
 
   testWidgets('GlobalObjectKey control test', (WidgetTester tester) async {
-    final Object a = Object();
-    final Object b = Object();
+    final a = Object();
+    final b = Object();
     final Key keyA = GlobalObjectKey(a);
     final Key keyA2 = GlobalObjectKey(a);
     final Key keyB = GlobalObjectKey(b);
@@ -165,7 +167,7 @@ void main() {
                   onElementRebuild: (StatefulElement element) {
                     // We don't want noise to override the result;
                     expect(rebuiltKeyOfSecondChildBeforeLayout, isNull);
-                    final _Stateful statefulWidget = element.widget as _Stateful;
+                    final statefulWidget = element.widget as _Stateful;
                     rebuiltKeyOfSecondChildBeforeLayout = statefulWidget.child.key;
                   },
                 ),
@@ -193,7 +195,7 @@ void main() {
                     expect(rebuiltKeyOfSecondChildBeforeLayout, isNull);
                     // We don't want noise to override the result;
                     expect(rebuiltKeyOfFirstChildAfterLayout, isNull);
-                    final _Stateful statefulWidget = element.widget as _Stateful;
+                    final statefulWidget = element.widget as _Stateful;
                     rebuiltKeyOfFirstChildAfterLayout = statefulWidget.child.key;
                   },
                 ),
@@ -204,7 +206,7 @@ void main() {
                     expect(rebuiltKeyOfSecondChildBeforeLayout, isNull);
                     // We don't want noise to override the result;
                     expect(rebuiltKeyOfSecondChildAfterLayout, isNull);
-                    final _Stateful statefulWidget = element.widget as _Stateful;
+                    final statefulWidget = element.widget as _Stateful;
                     rebuiltKeyOfSecondChildAfterLayout = statefulWidget.child.key;
                   },
                 ),
@@ -241,7 +243,7 @@ void main() {
                   onElementRebuild: (StatefulElement element) {
                     // We don't want noise to override the result;
                     expect(rebuiltKeyOfSecondChildBeforeLayout, isNull);
-                    final _Stateful statefulWidget = element.widget as _Stateful;
+                    final statefulWidget = element.widget as _Stateful;
                     rebuiltKeyOfSecondChildBeforeLayout = statefulWidget.child.key;
                   },
                 ),
@@ -275,7 +277,7 @@ void main() {
                     expect(rebuiltKeyOfSecondChildBeforeLayout, isNull);
                     // We don't want noise to override the result;
                     expect(rebuiltKeyOfSecondChildAfterLayout, isNull);
-                    final _Stateful statefulWidget = element.widget as _Stateful;
+                    final statefulWidget = element.widget as _Stateful;
                     rebuiltKeyOfSecondChildAfterLayout = statefulWidget.child.key;
                   },
                 ),
@@ -286,7 +288,7 @@ void main() {
                     expect(rebuiltKeyOfSecondChildBeforeLayout, isNull);
                     // We don't want noise to override the result;
                     expect(rebuiltKeyOfThirdChildAfterLayout, isNull);
-                    final _Stateful statefulWidget = element.widget as _Stateful;
+                    final statefulWidget = element.widget as _Stateful;
                     rebuiltKeyOfThirdChildAfterLayout = statefulWidget.child.key;
                   },
                 ),
@@ -318,7 +320,7 @@ void main() {
                   onElementRebuild: (StatefulElement element) {
                     // We don't want noise to override the result;
                     expect(rebuiltKeyOfSecondChildBeforeLayout, isNull);
-                    final _Stateful statefulWidget = element.widget as _Stateful;
+                    final statefulWidget = element.widget as _Stateful;
                     rebuiltKeyOfSecondChildBeforeLayout = statefulWidget.child.key;
                   },
                 ),
@@ -355,7 +357,7 @@ void main() {
                     expect(rebuiltKeyOfSecondChildBeforeLayout, isNull);
                     // We don't want noise to override the result;
                     expect(rebuiltKeyOfThirdChildAfterLayout, isNull);
-                    final _Stateful statefulWidget = element.widget as _Stateful;
+                    final statefulWidget = element.widget as _Stateful;
                     rebuiltKeyOfThirdChildAfterLayout = statefulWidget.child.key;
                   },
                 ),
@@ -923,7 +925,7 @@ void main() {
         ],
       ),
     );
-    int count = 0;
+    var count = 0;
     final FlutterExceptionHandler? oldHandler = FlutterError.onError;
     FlutterError.onError = (FlutterErrorDetails details) {
       expect(details.exception, isFlutterError);
@@ -950,7 +952,7 @@ void main() {
     WidgetTester tester,
   ) async {
     final Key key = GlobalKey(debugLabel: 'problematic');
-    final Stack stack = Stack(
+    final stack = Stack(
       textDirection: TextDirection.ltr,
       children: <Widget>[
         const SwapKeyWidget(childKey: ValueKey<int>(0)),
@@ -989,13 +991,13 @@ void main() {
     WidgetTester tester,
   ) async {
     final Key key = GlobalKey(debugLabel: 'problematic');
-    final Stack stack = Stack(
+    final stack = Stack(
       textDirection: TextDirection.ltr,
       children: <Widget>[
         const SwapKeyWidget(childKey: ValueKey<int>(0)),
         Container(key: const ValueKey<int>(1)),
         ColoredBox(
-          color: Colors.green,
+          color: _green,
           child: SizedBox(key: key),
         ),
       ],
@@ -1039,7 +1041,7 @@ void main() {
                   onElementRebuild: (StatefulElement element) {
                     // We don't want noise to override the result;
                     expect(rebuiltKeyOfSecondChildBeforeLayout, isNull);
-                    final _Stateful statefulWidget = element.widget as _Stateful;
+                    final statefulWidget = element.widget as _Stateful;
                     rebuiltKeyOfSecondChildBeforeLayout = statefulWidget.child.key;
                   },
                 ),
@@ -1067,7 +1069,7 @@ void main() {
                     expect(rebuiltKeyOfSecondChildBeforeLayout, isNull);
                     // We don't want noise to override the result;
                     expect(rebuiltKeyOfFirstChildAfterLayout, isNull);
-                    final _Stateful statefulWidget = element.widget as _Stateful;
+                    final statefulWidget = element.widget as _Stateful;
                     rebuiltKeyOfFirstChildAfterLayout = statefulWidget.child.key;
                   },
                 ),
@@ -1078,7 +1080,7 @@ void main() {
                     expect(rebuiltKeyOfSecondChildBeforeLayout, isNull);
                     // We don't want noise to override the result;
                     expect(rebuiltKeyOfSecondChildAfterLayout, isNull);
-                    final _Stateful statefulWidget = element.widget as _Stateful;
+                    final statefulWidget = element.widget as _Stateful;
                     rebuiltKeyOfSecondChildAfterLayout = statefulWidget.child.key;
                   },
                 ),
@@ -1109,7 +1111,7 @@ void main() {
   testWidgets('GlobalKey - detach and re-attach child to different parents', (
     WidgetTester tester,
   ) async {
-    final ScrollController scrollController = ScrollController();
+    final scrollController = ScrollController();
     addTearDown(scrollController.dispose);
 
     await tester.pumpWidget(
@@ -1151,9 +1153,9 @@ void main() {
       const Key key1 = GlobalObjectKey('key1');
       const Key key2 = GlobalObjectKey('key2');
       late StateSetter setState;
-      int tabBarViewCnt = 2;
-      TabController tabController = TabController(length: tabBarViewCnt, vsync: const TestVSync());
-      addTearDown(tabController.dispose);
+      var pageCount = 2;
+      var pageController = PageController();
+      addTearDown(pageController.dispose);
 
       await tester.pumpWidget(
         Directionality(
@@ -1161,11 +1163,11 @@ void main() {
           child: StatefulBuilder(
             builder: (BuildContext context, StateSetter setter) {
               setState = setter;
-              return TabBarView(
-                controller: tabController,
+              return PageView(
+                controller: pageController,
                 children: <Widget>[
-                  if (tabBarViewCnt > 0) const Text('key1', key: key1),
-                  if (tabBarViewCnt > 1) const Text('key2', key: key2),
+                  if (pageCount > 0) const Text('key1', key: key1),
+                  if (pageCount > 1) const Text('key2', key: key2),
                 ],
               );
             },
@@ -1173,27 +1175,28 @@ void main() {
         ),
       );
 
-      expect(tabController.index, 0);
+      expect(pageController.page, 0.0);
 
-      // switch tabs 0 -> 1
+      // switch pages 0 -> 1
+      pageController.animateToPage(
+        1,
+        duration: const Duration(milliseconds: 300),
+        curve: Curves.ease,
+      );
+      await tester.pumpAndSettle(); // finish the animation
+
+      expect(pageController.page, 1.0);
+
+      // rebuild PageView that only have the 1st page with GlobalKey 'key1'
       setState(() {
-        tabController.index = 1;
+        pageCount = 1;
+        pageController = PageController();
+        addTearDown(pageController.dispose);
       });
 
       await tester.pump(const Duration(seconds: 1)); // finish the animation
 
-      expect(tabController.index, 1);
-
-      // rebuild TabBarView that only have the 1st page with GlobalKey 'key1'
-      setState(() {
-        tabBarViewCnt = 1;
-        tabController = TabController(length: tabBarViewCnt, vsync: const TestVSync());
-        addTearDown(tabController.dispose);
-      });
-
-      await tester.pump(const Duration(seconds: 1)); // finish the animation
-
-      expect(tabController.index, 0);
+      expect(pageController.page, 0.0);
     },
   );
 
@@ -1219,8 +1222,39 @@ void main() {
     }, throwsFlutterError);
   });
 
+  testWidgets('setState() after dispose() error explains asynchronous causes', (
+    WidgetTester tester,
+  ) async {
+    late StateSetter setState;
+
+    await tester.pumpWidget(
+      StatefulBuilder(
+        builder: (BuildContext context, StateSetter setter) {
+          setState = setter;
+          return Container();
+        },
+      ),
+    );
+
+    // Remove the widget from the tree so its State becomes defunct.
+    await tester.pumpWidget(Container());
+
+    // The error should call out asynchronous gaps (the most common cause) and
+    // point at the "mounted" check after an "await".
+    expect(
+      () => setState(() {}),
+      throwsA(
+        isA<FlutterError>().having(
+          (FlutterError error) => error.toString(),
+          'message',
+          allOf(contains('asynchronous'), contains('await')),
+        ),
+      ),
+    );
+  });
+
   testWidgets('State toString', (WidgetTester tester) async {
-    final TestState state = TestState();
+    final state = TestState();
     expect(state.toString(), contains('no widget'));
   });
 
@@ -1230,7 +1264,7 @@ void main() {
     final DebugPrintCallback oldCallback = debugPrint;
     debugPrintGlobalKeyedWidgetLifecycle = true;
 
-    final List<String> log = <String>[];
+    final log = <String>[];
     debugPrint = (String? message, {int? wrapWidth}) {
       log.add(message!);
     };
@@ -1261,8 +1295,7 @@ void main() {
         ],
       ),
     );
-    final MultiChildRenderObjectElement element =
-        key0.currentContext! as MultiChildRenderObjectElement;
+    final element = key0.currentContext! as MultiChildRenderObjectElement;
     expect(element.children.map((Element element) => element.widget.key), <Key?>[
       null,
       key1,
@@ -1272,25 +1305,26 @@ void main() {
     ]);
   });
 
-  testWidgets('Can not attach a non-RenderObjectElement to the MultiChildRenderObjectElement - mount', (
-    WidgetTester tester,
-  ) async {
-    await tester.pumpWidget(Column(children: <Widget>[Container(), const _EmptyWidget()]));
+  testWidgets(
+    'Can not attach a non-RenderObjectElement to the MultiChildRenderObjectElement - mount',
+    (WidgetTester tester) async {
+      await tester.pumpWidget(Column(children: <Widget>[Container(), const _EmptyWidget()]));
 
-    final dynamic exception = tester.takeException();
-    expect(exception, isFlutterError);
-    expect(
-      exception.toString(),
-      startsWith(
-        'The children of `MultiChildRenderObjectElement` must each has an associated render object.\n'
-        'This typically means that the `_EmptyWidget` or its children\n'
-        'are not a subtype of `RenderObjectWidget`.\n'
-        'The following element does not have an associated render object:\n'
-        '  _EmptyWidget\n'
-        'debugCreator: _EmptyWidget ← Column ← ', // Omitted end of debugCreator chain because it's irrelevant for test.
-      ),
-    );
-  });
+      final dynamic exception = tester.takeException();
+      expect(exception, isFlutterError);
+      expect(
+        exception.toString(),
+        startsWith(
+          'The children of `MultiChildRenderObjectElement` must each has an associated render object.\n'
+          'This typically means that the `_EmptyWidget` or its children\n'
+          'are not a subtype of `RenderObjectWidget`.\n'
+          'The following element does not have an associated render object:\n'
+          '  _EmptyWidget\n'
+          'debugCreator: _EmptyWidget ← Column ← ', // Omitted end of debugCreator chain because it's irrelevant for test.
+        ),
+      );
+    },
+  );
 
   testWidgets(
     'Can not attach a non-RenderObjectElement to the MultiChildRenderObjectElement - update',
@@ -1323,14 +1357,13 @@ void main() {
         children: <Widget>[
           Container(),
           Container(key: GlobalKey()),
-          ColoredBox(color: Colors.green, child: Container()),
+          ColoredBox(color: _green, child: Container()),
           Container(key: GlobalKey()),
           Container(),
         ],
       ),
     );
-    final MultiChildRenderObjectElement element =
-        key0.currentContext! as MultiChildRenderObjectElement;
+    final element = key0.currentContext! as MultiChildRenderObjectElement;
 
     expect(element, hasAGoodToStringDeep);
     expect(
@@ -1343,7 +1376,7 @@ void main() {
         '├Container-[GlobalKey#00000]\n'
         '│└LimitedBox(maxWidth: 0.0, maxHeight: 0.0, renderObject: RenderLimitedBox#00000 relayoutBoundary=up1)\n'
         '│ └ConstrainedBox(BoxConstraints(biggest), renderObject: RenderConstrainedBox#00000 relayoutBoundary=up2)\n'
-        '├ColoredBox(color: MaterialColor(primary value: ${const Color(0xff4caf50)}), renderObject: _RenderColoredBox#00000 relayoutBoundary=up1)\n'
+        '├ColoredBox(color: $_green, renderObject: _RenderColoredBox#00000 relayoutBoundary=up1)\n'
         '│└Container\n'
         '│ └LimitedBox(maxWidth: 0.0, maxHeight: 0.0, renderObject: RenderLimitedBox#00000 relayoutBoundary=up2)\n'
         '│  └ConstrainedBox(BoxConstraints(biggest), renderObject: RenderConstrainedBox#00000 relayoutBoundary=up3)\n'
@@ -1415,7 +1448,7 @@ void main() {
   testWidgets('didUpdateDependencies is not called on a State that never rebuilds', (
     WidgetTester tester,
   ) async {
-    final GlobalKey<DependentState> key = GlobalKey<DependentState>();
+    final key = GlobalKey<DependentState>();
 
     /// Initial build - should call didChangeDependencies, not deactivate
     await tester.pumpWidget(Inherited(1, child: DependentStatefulWidget(key: key)));
@@ -1560,7 +1593,7 @@ void main() {
       late bool debugDoingBuildOnCreateRenderObject;
       bool? debugDoingBuildOnUpdateRenderObject;
       bool? debugDoingBuildOnDidUnmountRenderObject;
-      final ValueNotifier<int> notifier = ValueNotifier<int>(0);
+      final notifier = ValueNotifier<int>(0);
       addTearDown(notifier.dispose);
 
       late BuildContext spyContext;
@@ -1654,7 +1687,7 @@ void main() {
       final int pointerRouterCount = GestureBinding.instance.pointerRouter.debugGlobalRouteCount;
       final RawKeyEventHandler? rawKeyEventHandler = RawKeyboard.instance.keyEventHandler;
       expect(rawKeyEventHandler, isNotNull);
-      final FocusManager focusManager = FocusManager();
+      final focusManager = FocusManager();
       addTearDown(focusManager.dispose);
       BuildOwner(focusManager: focusManager);
       expect(GestureBinding.instance.pointerRouter.debugGlobalRouteCount, pointerRouterCount);
@@ -1665,7 +1698,7 @@ void main() {
   testWidgets('Can access debugFillProperties without _LateInitializationError', (
     WidgetTester tester,
   ) async {
-    final DiagnosticPropertiesBuilder builder = DiagnosticPropertiesBuilder();
+    final builder = DiagnosticPropertiesBuilder();
     TestRenderObjectElement().debugFillProperties(builder);
     expect(
       builder.properties.any(
@@ -1678,27 +1711,24 @@ void main() {
   testWidgets('debugFillProperties sorts dependencies in alphabetical order', (
     WidgetTester tester,
   ) async {
-    final DiagnosticPropertiesBuilder builder = DiagnosticPropertiesBuilder();
-    final TestRenderObjectElement element = TestRenderObjectElement();
+    final builder = DiagnosticPropertiesBuilder();
+    final element = TestRenderObjectElement();
 
-    final _TestInheritedElement focusTraversalOrder = _TestInheritedElement(
-      const FocusTraversalOrder(order: LexicalFocusOrder(''), child: Placeholder()),
+    final focusTraversalOrder = _TestInheritedElement(
+      const FocusTraversalOrder(order: .lexical(''), child: Placeholder()),
     );
-    final _TestInheritedElement directionality = _TestInheritedElement(
+    final directionality = _TestInheritedElement(
       const Directionality(textDirection: TextDirection.ltr, child: Placeholder()),
     );
-    final _TestInheritedElement navigationBarTheme = _TestInheritedElement(
-      const NavigationBarTheme(
-        data: NavigationBarThemeData(indicatorColor: Color(0xff00ff00)),
-        child: Placeholder(),
-      ),
+    final mediaQuery = _TestInheritedElement(
+      const MediaQuery(data: MediaQueryData(), child: Placeholder()),
     );
 
     // Dependencies are added out of alphabetical order.
     element
       ..dependOnInheritedElement(focusTraversalOrder)
       ..dependOnInheritedElement(directionality)
-      ..dependOnInheritedElement(navigationBarTheme);
+      ..dependOnInheritedElement(mediaQuery);
 
     // Dependencies will be sorted by [debugFillProperties].
     element.debugFillProperties(builder);
@@ -1709,16 +1739,16 @@ void main() {
       ),
       isTrue,
     );
-    final DiagnosticsProperty<Set<InheritedElement>> dependenciesProperty =
-        builder.properties.firstWhere((DiagnosticsNode property) => property.name == 'dependencies')
-            as DiagnosticsProperty<Set<InheritedElement>>;
+    final dependenciesProperty = builder.properties.firstWhere(
+      (DiagnosticsNode property) => property.name == 'dependencies',
+    ) as DiagnosticsProperty<Set<InheritedElement>>;
     expect(dependenciesProperty, isNotNull);
 
     final Set<InheritedElement> dependencies = dependenciesProperty.value!;
     expect(dependencies.length, equals(3));
     expect(
       dependenciesProperty.toDescription(),
-      '[Directionality, FocusTraversalOrder, NavigationBarTheme]',
+      '[Directionality, FocusTraversalOrder, MediaQuery]',
     );
   });
 
@@ -1765,7 +1795,7 @@ void main() {
     WidgetTester tester,
   ) async {
     // Regression test for https://github.com/flutter/flutter/issues/96959.
-    final LayerLink link = LayerLink();
+    final link = LayerLink();
     await tester.pumpWidget(
       _TestLeaderLayerWidget(
         link: link,
@@ -1784,7 +1814,7 @@ void main() {
   });
 
   testWidgets('Deactivate and activate are called correctly', (WidgetTester tester) async {
-    final List<String> states = <String>[];
+    final states = <String>[];
     Widget build([Key? key]) {
       return StatefulWidgetSpy(
         key: key,
@@ -1833,7 +1863,7 @@ void main() {
   testWidgets('Element.deactivate reports its deactivation to the InheritedElement it depends on', (
     WidgetTester tester,
   ) async {
-    final List<Key> removedDependentWidgetKeys = <Key>[];
+    final removedDependentWidgetKeys = <Key>[];
 
     InheritedElement elementCreator(InheritedWidget widget) {
       return _InheritedElementSpy(
@@ -1919,14 +1949,14 @@ The findRenderObject() method was called for the following element:
     'Elements use the identity hashCode',
     experimentalLeakTesting: LeakTesting.settings.withIgnoredAll(), // The test leaks by design.
     (WidgetTester tester) async {
-      final StatefulElement statefulElement = StatefulElement(const _StatefulLeaf());
+      final statefulElement = StatefulElement(const _StatefulLeaf());
       expect(statefulElement.hashCode, identityHashCode(statefulElement));
 
-      final StatelessElement statelessElement = StatelessElement(const Placeholder());
+      final statelessElement = StatelessElement(const Placeholder());
 
       expect(statelessElement.hashCode, identityHashCode(statelessElement));
 
-      final InheritedElement inheritedElement = InheritedElement(
+      final inheritedElement = InheritedElement(
         const Directionality(textDirection: TextDirection.ltr, child: Placeholder()),
       );
 
@@ -1935,10 +1965,10 @@ The findRenderObject() method was called for the following element:
   );
 
   testWidgets('doesDependOnInheritedElement', (WidgetTester tester) async {
-    final _TestInheritedElement ancestor = _TestInheritedElement(
+    final ancestor = _TestInheritedElement(
       const Directionality(textDirection: TextDirection.ltr, child: Placeholder()),
     );
-    final _TestInheritedElement child = _TestInheritedElement(
+    final child = _TestInheritedElement(
       const Directionality(textDirection: TextDirection.ltr, child: Placeholder()),
     );
     expect(child.doesDependOnInheritedElement(ancestor), isFalse);
@@ -1973,7 +2003,7 @@ The findRenderObject() method was called for the following element:
   });
 
   testWidgets('BuildScope segregates dirty elements', (WidgetTester tester) async {
-    final BuildScope buildScope = BuildScope();
+    final buildScope = BuildScope();
     await tester.pumpWidget(
       StatefulBuilder(
         builder: (BuildContext context, StateSetter stateSetter) {
@@ -2020,7 +2050,7 @@ The findRenderObject() method was called for the following element:
   });
 
   testWidgets('reparenting Element to another BuildScope', (WidgetTester tester) async {
-    final BuildScope buildScope = BuildScope();
+    final buildScope = BuildScope();
     final GlobalKey key = GlobalKey(debugLabel: 'key');
     await tester.pumpWidget(
       _DummyMultiChildWidget(<Widget>[
@@ -2537,7 +2567,7 @@ class _TestLeaderLayerWidget extends SingleChildRenderObjectWidget {
 }
 
 class _RenderTestLeaderLayerWidget extends RenderProxyBox {
-  _RenderTestLeaderLayerWidget({LayerLink? link, RenderBox? child}) : _link = link, super(child);
+  _RenderTestLeaderLayerWidget({this._link, RenderBox? child}) : super(child);
 
   LayerLink? get link => _link;
   LayerLink? _link;
@@ -2620,7 +2650,7 @@ class _DummyMultiChildElement extends Element {
     final List<Widget> childWidgets = (widget as _DummyMultiChildWidget).children;
 
     Element? previousChild;
-    final List<Element> children = List<Element>.generate(childWidgets.length, (int i) {
+    final children = List<Element>.generate(childWidgets.length, (int i) {
       final Element child = previousChild = inflateWidget(
         childWidgets[i],
         IndexedSlot<Element?>(i, previousChild),

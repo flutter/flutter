@@ -16,8 +16,8 @@ import '../../base/version.dart';
 import '../../build_info.dart';
 import '../../darwin/darwin.dart';
 import '../../devfs.dart';
-import '../../globals.dart' as globals;
 import '../../ios/mac.dart';
+import '../../isolated/native_assets/dart_hook_result.dart';
 import '../../macos/xcode.dart';
 import '../../project.dart';
 import '../build_system.dart';
@@ -45,7 +45,7 @@ abstract class AotAssemblyBase extends Target {
     final snapshotter = AOTSnapshotter(
       fileSystem: environment.fileSystem,
       logger: environment.logger,
-      xcode: globals.xcode!,
+      xcode: environment.xcode,
       artifacts: environment.artifacts,
       processManager: environment.processManager,
     );
@@ -68,17 +68,17 @@ abstract class AotAssemblyBase extends Target {
       kExtraGenSnapshotOptions,
     );
     final buildMode = BuildMode.fromCliName(environmentBuildMode);
-    final TargetPlatform targetPlatform = getTargetPlatformForName(environmentTargetPlatform);
+    final targetPlatform = TargetPlatform.fromName(environmentTargetPlatform);
     final String? splitDebugInfo = environment.defines[kSplitDebugInfo];
     final dartObfuscation = environment.defines[kDartObfuscation] == 'true';
-    final List<DarwinArch> darwinArchs =
-        environment.defines[kIosArchs]?.split(' ').map(getIOSArchForName).toList() ??
-        <DarwinArch>[DarwinArch.arm64];
+    final List<CpuArch> cpuArchs =
+        environment.defines[kIosArchs]?.split(' ').map(getCpuArchForName).toList() ??
+        <CpuArch>[CpuArch.arm64];
     if (targetPlatform != TargetPlatform.ios) {
       throw Exception('aot_assembly is only supported for iOS applications.');
     }
 
-    final EnvironmentType? environmentType = environmentTypeFromSdkroot(
+    final EnvironmentType environmentType = environmentTypeFromSdkroot(
       sdkRoot,
       environment.fileSystem,
     );
@@ -90,18 +90,23 @@ abstract class AotAssemblyBase extends Target {
     }
     final String? codeSizeDirectory = environment.defines[kCodeSizeDirectory];
 
+    // sdkRoot is the SDK being built against (Xcode's SDKROOT for app
+    // builds), so xcrun reports that exact SDK's version. Look it up once
+    // here rather than once per architecture.
+    final String sdkVersion = await environment.xcode!.sdkVersion(sdkRoot);
+
     // If we're building multiple iOS archs the binaries need to be lipo'd
     // together.
     final pending = <Future<int>>[];
-    for (final darwinArch in darwinArchs) {
+    for (final cpuArch in cpuArchs) {
       final archExtraGenSnapshotOptions = List<String>.of(extraGenSnapshotOptions);
       if (codeSizeDirectory != null) {
         final File codeSizeFile = environment.fileSystem
             .directory(codeSizeDirectory)
-            .childFile('snapshot.${darwinArch.name}.json');
+            .childFile('snapshot.${cpuArch.darwinArchName}.json');
         final File precompilerTraceFile = environment.fileSystem
             .directory(codeSizeDirectory)
-            .childFile('trace.${darwinArch.name}.json');
+            .childFile('trace.${cpuArch.darwinArchName}.json');
         archExtraGenSnapshotOptions.add('--write-v8-snapshot-profile-to=${codeSizeFile.path}');
         archExtraGenSnapshotOptions.add('--trace-precompiler-to=${precompilerTraceFile.path}');
       }
@@ -110,9 +115,9 @@ abstract class AotAssemblyBase extends Target {
           platform: targetPlatform,
           buildMode: buildMode,
           mainPath: environment.buildDir.childFile('app.dill').path,
-          outputPath: environment.fileSystem.path.join(buildOutputPath, darwinArch.name),
-          darwinArch: darwinArch,
-          sdkRoot: sdkRoot,
+          outputPath: environment.fileSystem.path.join(buildOutputPath, cpuArch.darwinArchName),
+          cpuArch: cpuArch,
+          sdkVersion: sdkVersion,
           quiet: true,
           splitDebugInfo: splitDebugInfo,
           dartObfuscation: dartObfuscation,
@@ -128,7 +133,7 @@ abstract class AotAssemblyBase extends Target {
     // Combine the app lib into a fat framework.
     await Lipo.create(
       environment,
-      darwinArchs,
+      cpuArchs,
       relativePath: 'App.framework/App',
       inputDir: buildOutputPath,
     );
@@ -136,7 +141,7 @@ abstract class AotAssemblyBase extends Target {
     // And combine the dSYM for each architecture too, if it was created.
     await Lipo.create(
       environment,
-      darwinArchs,
+      cpuArchs,
       relativePath: 'App.framework.dSYM/Contents/Resources/DWARF/App',
       inputDir: buildOutputPath,
       // Don't fail if the dSYM wasn't created (i.e. during a debug build).
@@ -232,7 +237,13 @@ class DebugUniversalFramework extends Target {
     final Set<String>? iosArchNames = environment.defines[kIosArchs]?.split(' ').toSet();
     final File output = environment.buildDir.childDirectory('App.framework').childFile('App');
     environment.buildDir.createSync(recursive: true);
-    await _createStubAppFramework(output, environment, iosArchNames, sdkRoot);
+    await _createStubFramework(
+      output,
+      environment,
+      iosArchNames,
+      sdkRoot,
+      installName: '@rpath/App.framework/App',
+    );
   }
 }
 
@@ -253,15 +264,16 @@ abstract class UnpackIOS extends UnpackDarwin {
   ];
 
   @override
-  List<Source> get outputs => const <Source>[
-    Source.pattern('{OUTPUT_DIR}/Flutter.framework/Flutter'),
-  ];
+  List<Source> get outputs => const <Source>[kFlutterIOSFrameworkBinarySource];
 
   @override
   List<Target> get dependencies => <Target>[];
 
   @visibleForOverriding
   BuildMode get buildMode;
+
+  @override
+  FlutterDarwinPlatform get darwinPlatform => FlutterDarwinPlatform.ios;
 
   @override
   Future<void> build(Environment environment) async {
@@ -275,7 +287,7 @@ abstract class UnpackIOS extends UnpackDarwin {
     }
 
     // Copy Flutter framework.
-    final EnvironmentType? environmentType = environmentTypeFromSdkroot(
+    final EnvironmentType environmentType = environmentTypeFromSdkroot(
       sdkRoot,
       environment.fileSystem,
     );
@@ -292,10 +304,11 @@ abstract class UnpackIOS extends UnpackDarwin {
         .childDirectory(FlutterDarwinPlatform.ios.frameworkName)
         .childFile(FlutterDarwinPlatform.ios.binaryName);
     final String frameworkBinaryPath = frameworkBinary.path;
-    if (!await frameworkBinary.exists()) {
+    if (!frameworkBinary.existsSync()) {
       throw Exception('Binary $frameworkBinaryPath does not exist, cannot thin');
     }
     await thinFramework(environment, frameworkBinaryPath, archs);
+
     await _signFramework(environment, frameworkBinary, buildMode);
   }
 
@@ -365,6 +378,61 @@ class DebugUnpackIOS extends UnpackIOS {
 
   @override
   BuildMode get buildMode => BuildMode.debug;
+}
+
+const _kVmServiceFrameworkName = 'VMService.framework';
+const _kVmServiceExecutableName = 'VMService';
+
+/// Unpack the profile prebuilt VM service framework.
+class UnpackIosVmService extends UnpackDarwin {
+  const UnpackIosVmService();
+
+  @override
+  String get name => 'unpack_ios_vm_service';
+
+  @override
+  FlutterDarwinPlatform get darwinPlatform => .ios;
+
+  @override
+  List<Source> get inputs => const <Source>[
+    Source.artifact(Artifact.vmserviceFramework, platform: .ios, mode: .profile),
+  ];
+
+  @override
+  List<Source> get outputs => const <Source>[
+    Source.pattern('{OUTPUT_DIR}/$_kVmServiceFrameworkName/$_kVmServiceExecutableName'),
+    Source.pattern('{OUTPUT_DIR}/$_kVmServiceFrameworkName/Info.plist'),
+  ];
+
+  @override
+  List<Target> get dependencies => const <Target>[];
+
+  @override
+  Future<bool> canSkip(Environment environment) async => false;
+
+  @override
+  Future<void> build(Environment environment) async {
+    final String? archs = environment.defines[kIosArchs];
+    if (archs == null) {
+      throw MissingDefineException(kIosArchs, name);
+    }
+
+    await copyFramework(
+      environment,
+      buildMode: .profile,
+      framework: .vmserviceFramework,
+      targetPlatform: .ios,
+    );
+
+    final File frameworkBinary = environment.outputDir
+        .childDirectory(_kVmServiceFrameworkName)
+        .childFile(_kVmServiceExecutableName);
+    if (!frameworkBinary.existsSync()) {
+      throw Exception('Binary ${frameworkBinary.path} does not exist, cannot thin');
+    }
+    await thinFramework(environment, frameworkBinary.path, archs);
+    await _signFramework(environment, frameworkBinary, .profile);
+  }
 }
 
 // TODO(gaaclarke): Remove this after a reasonable amount of time where the
@@ -451,17 +519,20 @@ class _IssueLaunchRootViewControllerAccess extends Target {
 
   @override
   Future<void> build(Environment environment) async {
-    final FlutterProject flutterProject = FlutterProject.fromDirectory(environment.projectDir);
+    final FlutterProject flutterProject = FlutterProject.fromDirectory(
+      environment.projectDir,
+      logger: environment.logger,
+    );
     if (flutterProject.ios.appDelegateSwift.existsSync()) {
       await checkForLaunchRootViewControllerAccessDeprecationSwift(
         environment.logger,
         flutterProject.ios.appDelegateSwift,
       );
     }
-    if (flutterProject.ios.appDelegateObjc.existsSync()) {
+    if (flutterProject.ios.appDelegateObjcImplementation.existsSync()) {
       await checkForLaunchRootViewControllerAccessDeprecationObjc(
         environment.logger,
-        flutterProject.ios.appDelegateObjc,
+        flutterProject.ios.appDelegateObjcImplementation,
       );
     }
   }
@@ -475,7 +546,10 @@ class _IssueLaunchRootViewControllerAccess extends Target {
       const Source.pattern(
         '{FLUTTER_ROOT}/packages/flutter_tools/lib/src/build_system/targets/ios.dart',
       ),
-      Source.fromProject((FlutterProject project) => project.ios.appDelegateObjc, optional: true),
+      Source.fromProject(
+        (FlutterProject project) => project.ios.appDelegateObjcImplementation,
+        optional: true,
+      ),
       Source.fromProject((FlutterProject project) => project.ios.appDelegateSwift, optional: true),
     ];
   }
@@ -514,12 +588,18 @@ class DebugIosLLDBInit extends Target {
   List<Target> get dependencies => <Target>[];
 
   @override
+  Future<bool> canSkip(Environment environment) async {
+    // The `build swift-package` is not run on a device and therefore does not need an LLDB Init File.
+    return environment.defines[kBuildSwiftPackage] == 'true';
+  }
+
+  @override
   Future<void> build(Environment environment) async {
     final String? sdkRoot = environment.defines[kSdkRoot];
     if (sdkRoot == null) {
       throw MissingDefineException(kSdkRoot, name);
     }
-    final EnvironmentType? environmentType = environmentTypeFromSdkroot(
+    final EnvironmentType environmentType = environmentTypeFromSdkroot(
       sdkRoot,
       environment.fileSystem,
     );
@@ -571,24 +651,29 @@ class DebugIosLLDBInit extends Target {
     // Also, this cannot check for a specific path/name for the LLDB Init File
     // since Flutter's LLDB Init file may be imported from within a user's
     // custom LLDB Init File.
-    var anyLLDBInitFound = false;
-    await for (final FileSystemEntity entity in xcodeProjectDir.list(recursive: true)) {
-      if (environment.fileSystem.path.extension(entity.path) == '.xcscheme' && entity is File) {
-        if (entity.readAsStringSync().contains('customLLDBInitFile')) {
-          anyLLDBInitFound = true;
-          break;
+    final FlutterProject flutterProject = FlutterProject.fromDirectory(
+      environment.projectDir,
+      logger: environment.logger,
+    );
+    if (flutterProject.ios.isEphemeralModule) {
+      var anyLLDBInitFound = false;
+      await for (final FileSystemEntity entity in xcodeProjectDir.list(recursive: true)) {
+        if (environment.fileSystem.path.extension(entity.path) == '.xcscheme' && entity is File) {
+          if (entity.readAsStringSync().contains('customLLDBInitFile')) {
+            anyLLDBInitFound = true;
+            break;
+          }
         }
       }
-    }
-    if (!anyLLDBInitFound) {
-      final FlutterProject flutterProject = FlutterProject.fromDirectory(environment.projectDir);
-      final tab = flutterProject.isModule ? 'Use CocoaPods' : 'Use frameworks';
-      printXcodeWarning(
-        'Debugging Flutter on new iOS versions requires an LLDB Init File. To '
-        'ensure debug mode works, please complete instructions found in '
-        '"Embed a Flutter module in your iOS app > $tab > Set LLDB Init File" '
-        'section of https://docs.flutter.dev/to/ios-add-to-app-embed-setup.',
-      );
+      if (!anyLLDBInitFound) {
+        printXcodeWarning(
+          'Debugging Flutter on new iOS versions requires an LLDB Init File. To '
+          'ensure debug mode works, please complete instructions found in '
+          '"Embed a Flutter module in your iOS app > Use CocoaPods > Set LLDB Init File" '
+          'section of https://docs.flutter.dev/to/ios-add-to-app-embed-setup.',
+          logger: environment.logger,
+        );
+      }
     }
     return;
   }
@@ -609,12 +694,14 @@ abstract class IosAssetBundle extends Target {
     KernelSnapshot(),
     InstallCodeAssets(),
     _IssueLaunchRootViewControllerAccess(),
+    LinkHooks(),
   ];
 
   @override
   List<Source> get inputs => const <Source>[
     Source.pattern('{BUILD_DIR}/App.framework/App'),
     Source.pattern('{PROJECT_DIR}/pubspec.yaml'),
+    Source.pattern('{BUILD_DIR}/${LinkHooks.resultFilename}'),
     ...IconTreeShaker.inputs,
     ...ShaderCompiler.inputs,
   ];
@@ -666,6 +753,14 @@ abstract class IosAssetBundle extends Target {
       environment.fileSystem
           .file(isolateSnapshotData)
           .copySync(assetDirectory.childFile('isolate_snapshot_data').path);
+
+      final String vmserviceDill = environment.artifacts.getArtifactPath(
+        Artifact.vmserviceKernelDill,
+        mode: BuildMode.debug,
+      );
+      environment.fileSystem
+          .file(vmserviceDill)
+          .copySync(assetDirectory.childFile('vmservice_snapshot.dill').path);
     } else {
       environment.buildDir
           .childDirectory('App.framework')
@@ -691,13 +786,17 @@ abstract class IosAssetBundle extends Target {
           .copySync(dsymOutputBinary.path);
     }
 
-    final FlutterProject flutterProject = FlutterProject.fromDirectory(environment.projectDir);
+    final FlutterProject flutterProject = environment.projectFactory.fromDirectory(
+      environment.projectDir,
+    );
     final String? flavor = await flutterProject.ios.parseFlavorFromConfiguration(environment);
 
     // Copy the assets.
+    final DartHooksResult dartHookResult = await LinkHooks.loadHookResult(environment);
     final Depfile assetDepfile = await copyAssets(
       environment,
       assetDirectory,
+      dartHookResult: dartHookResult,
       targetPlatform: TargetPlatform.ios,
       buildMode: buildMode,
       additionalInputs: <File>[
@@ -717,9 +816,12 @@ abstract class IosAssetBundle extends Target {
     );
 
     // Copy the plist from either the project or module.
-    flutterProject.ios.appFrameworkInfoPlist.copySync(
-      environment.outputDir.childDirectory('App.framework').childFile('Info.plist').path,
-    );
+    final File appFrameworkInfoPlist = environment.outputDir
+        .childDirectory('App.framework')
+        .childFile('Info.plist');
+    flutterProject.ios.appFrameworkInfoPlist.copySync(appFrameworkInfoPlist.path);
+
+    await _updateMinimumOSVersion(appFrameworkInfoPlist, environment);
 
     await _signFramework(environment, frameworkBinary, buildMode);
   }
@@ -736,6 +838,7 @@ class DebugIosApplicationBundle extends IosAssetBundle {
   List<Source> get inputs => <Source>[
     const Source.artifact(Artifact.vmSnapshotData, mode: BuildMode.debug),
     const Source.artifact(Artifact.isolateSnapshotData, mode: BuildMode.debug),
+    const Source.artifact(Artifact.vmserviceKernelDill, mode: BuildMode.debug),
     const Source.pattern('{BUILD_DIR}/app.dill'),
     ...super.inputs,
   ];
@@ -745,6 +848,7 @@ class DebugIosApplicationBundle extends IosAssetBundle {
     const Source.pattern('{OUTPUT_DIR}/App.framework/flutter_assets/vm_snapshot_data'),
     const Source.pattern('{OUTPUT_DIR}/App.framework/flutter_assets/isolate_snapshot_data'),
     const Source.pattern('{OUTPUT_DIR}/App.framework/flutter_assets/kernel_blob.bin'),
+    const Source.pattern('{OUTPUT_DIR}/App.framework/flutter_assets/vmservice_snapshot.dill'),
     ...super.outputs,
   ];
 
@@ -754,7 +858,102 @@ class DebugIosApplicationBundle extends IosAssetBundle {
     const DebugIosLLDBInit(),
     ...super.dependencies,
   ];
+
+  // `flutter build swift-package` runs `DebugIosApplicationBundle` for iOS
+  // simulator in profile mode and needs a simulator stub `VMService.framework`
+  // so `VMService.xcframework` contains a simulator variant.
+  bool _shouldCreateSimulatorVmServiceStub(Environment environment) {
+    final String? buildMode = environment.defines[kBuildMode];
+    return environment.defines[kBuildSwiftPackage] == 'true' &&
+        buildMode != null &&
+        BuildMode.fromCliName(buildMode) == .profile;
+  }
+
+  @override
+  ResolvedFiles resolveOutputs(Environment environment) {
+    final ResolvedFiles resolved = super.resolveOutputs(environment);
+    if (_shouldCreateSimulatorVmServiceStub(environment)) {
+      final Directory vmServiceFrameworkDir = environment.outputDir.childDirectory(
+        _kVmServiceFrameworkName,
+      );
+      resolved.sources.addAll(<File>[
+        vmServiceFrameworkDir.childFile(_kVmServiceExecutableName),
+        vmServiceFrameworkDir.childFile('Info.plist'),
+      ]);
+    }
+    return resolved;
+  }
+
+  @override
+  Future<void> build(Environment environment) async {
+    await super.build(environment);
+    if (_shouldCreateSimulatorVmServiceStub(environment)) {
+      await _buildSimulatorVmServiceStub(environment);
+    }
+  }
+
+  Future<void> _buildSimulatorVmServiceStub(Environment environment) async {
+    final String? sdkRoot = environment.defines[kSdkRoot];
+    if (sdkRoot == null) {
+      throw MissingDefineException(kSdkRoot, name);
+    }
+    final String? archs = environment.defines[kIosArchs];
+    if (archs == null) {
+      throw MissingDefineException(kIosArchs, name);
+    }
+    final Directory vmServiceFrameworkDir = environment.outputDir.childDirectory(
+      _kVmServiceFrameworkName,
+    );
+    if (vmServiceFrameworkDir.existsSync()) {
+      vmServiceFrameworkDir.deleteSync(recursive: true);
+    }
+    vmServiceFrameworkDir.createSync(recursive: true);
+    vmServiceFrameworkDir.childFile('Info.plist').writeAsStringSync(_simulatorVmServiceInfoPlist());
+    await _createStubFramework(
+      vmServiceFrameworkDir.childFile(_kVmServiceExecutableName),
+      environment,
+      archs.split(' ').toSet(),
+      sdkRoot,
+      installName: '@rpath/$_kVmServiceFrameworkName/$_kVmServiceExecutableName',
+    );
+  }
 }
+
+String _simulatorVmServiceInfoPlist() =>
+    '''
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleDevelopmentRegion</key>
+  <string>en</string>
+  <key>CFBundleExecutable</key>
+  <string>$_kVmServiceExecutableName</string>
+  <key>CFBundleIdentifier</key>
+  <string>io.flutter.flutter.vmservice</string>
+  <key>CFBundleInfoDictionaryVersion</key>
+  <string>6.0</string>
+  <key>CFBundleName</key>
+  <string>$_kVmServiceExecutableName</string>
+  <key>CFBundlePackageType</key>
+  <string>FMWK</string>
+  <key>CFBundleShortVersionString</key>
+  <string>1.0</string>
+  <key>CFBundleSignature</key>
+  <string>????</string>
+  <key>CFBundleSupportedPlatforms</key>
+  <array>
+    <string>iPhoneSimulator</string>
+  </array>
+  <key>CFBundleVersion</key>
+  <string>1.0</string>
+  <key>MinimumOSVersion</key>
+  <string>${FlutterDarwinPlatform.ios.deploymentTarget()}</string>
+  <key>BuildMode</key>
+  <string>profile</string>
+</dict>
+</plist>
+''';
 
 /// IosAssetBundle with debug symbols, used for Profile and Release builds.
 abstract class _IosAssetBundleWithDSYM extends IosAssetBundle {
@@ -781,7 +980,11 @@ class ProfileIosApplicationBundle extends _IosAssetBundleWithDSYM {
   String get name => 'profile_ios_bundle_flutter_assets';
 
   @override
-  List<Target> get dependencies => const <Target>[AotAssemblyProfile(), InstallCodeAssets()];
+  List<Target> get dependencies => const <Target>[
+    AotAssemblyProfile(),
+    InstallCodeAssets(),
+    UnpackIosVmService(),
+  ];
 }
 
 /// Build a release iOS application bundle.
@@ -820,21 +1023,43 @@ class ReleaseIosApplicationBundle extends _IosAssetBundleWithDSYM {
   }
 }
 
-/// Create an App.framework for debug iOS targets.
+/// Update the MinimumOSVersion key in the given Info.plist file.
+Future<void> _updateMinimumOSVersion(File infoPlist, Environment environment) async {
+  final minimumOSVersion = FlutterDarwinPlatform.ios.deploymentTarget().toString();
+  final plutilArgs = <String>[
+    'plutil',
+    '-replace',
+    'MinimumOSVersion',
+    '-string',
+    minimumOSVersion,
+    infoPlist.path,
+  ];
+  final ProcessResult result = await environment.processManager.run(plutilArgs);
+  if (result.exitCode != 0) {
+    printXcodeWarning(
+      'Failed to update MinimumOSVersion in ${infoPlist.path}. This may cause AppStore validation failures. Please file an issue at https://github.com/flutter/flutter/issues/new/choose',
+      logger: environment.logger,
+    );
+  }
+}
+
+/// Create a stub framework for iOS targets (such as `App.framework` in debug/simulator
+/// builds or `VMService.framework` in profile SwiftPM simulator builds).
 ///
-/// This framework needs to exist for the Xcode project to link/bundle,
+/// This framework needs to exist for the Xcode project or XCFramework to link/bundle,
 /// but it isn't actually executed. To generate something valid, we compile a trivial
 /// constant.
-Future<void> _createStubAppFramework(
+Future<void> _createStubFramework(
   File outputFile,
   Environment environment,
   Set<String>? iosArchNames,
-  String sdkRoot,
-) async {
+  String sdkRoot, {
+  required String installName,
+}) async {
   try {
     outputFile.createSync(recursive: true);
   } on Exception catch (e) {
-    throwToolExit('Failed to create App.framework stub at ${outputFile.path}: $e');
+    throwToolExit('Failed to create framework stub at ${outputFile.path}: $e');
   }
 
   final FileSystem fileSystem = environment.fileSystem;
@@ -847,9 +1072,9 @@ Future<void> _createStubAppFramework(
   static const int Moo = 88;
   ''');
 
-    final EnvironmentType? environmentType = environmentTypeFromSdkroot(sdkRoot, fileSystem);
+    final EnvironmentType environmentType = environmentTypeFromSdkroot(sdkRoot, fileSystem);
 
-    await globals.xcode!.clang(<String>[
+    await environment.xcode!.clang(<String>[
       '-x',
       'c',
       for (final String arch in iosArchNames ?? <String>{}) ...<String>['-arch', arch],
@@ -863,7 +1088,7 @@ Future<void> _createStubAppFramework(
       '-Xlinker', '-rpath', '-Xlinker', '@executable_path/Frameworks',
       '-Xlinker', '-rpath', '-Xlinker', '@loader_path/Frameworks',
       '-fapplication-extension',
-      '-install_name', '@rpath/App.framework/App',
+      '-install_name', installName,
       '-isysroot', sdkRoot,
       '-o', outputFile.path,
     ]);
@@ -873,7 +1098,7 @@ Future<void> _createStubAppFramework(
     } on FileSystemException {
       // Best effort. Sometimes we can't delete things from system temp.
     } on Exception catch (e) {
-      throwToolExit('Failed to create App.framework stub at ${outputFile.path}: $e');
+      throwToolExit('Failed to create framework stub at ${outputFile.path}: $e');
     }
   }
 
@@ -881,7 +1106,7 @@ Future<void> _createStubAppFramework(
 }
 
 Future<void> _signFramework(Environment environment, File binary, BuildMode buildMode) async {
-  await removeFinderExtendedAttributes(
+  await removeExtendedAttributes(
     binary,
     ProcessUtils(processManager: environment.processManager, logger: environment.logger),
     environment.logger,

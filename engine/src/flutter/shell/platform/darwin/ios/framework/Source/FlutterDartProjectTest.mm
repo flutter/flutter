@@ -252,6 +252,85 @@ FLUTTER_ASSERT_ARC
   [mockMainBundle stopMocking];
 }
 
+- (void)testEmbedderAPIDisabledByDefault {
+  id mockMainBundle = OCMPartialMock([NSBundle mainBundle]);
+  OCMStub([mockMainBundle objectForInfoDictionaryKey:@"FLTEnableIOSEmbedderAPI"]).andReturn(nil);
+  id mockProcessInfo = OCMPartialMock([NSProcessInfo processInfo]);
+  NSArray* arguments = @[ @"process_name" ];
+  OCMStub([mockProcessInfo arguments]).andReturn(arguments);
+
+  auto settings = FLTDefaultSettingsForBundle(nil, mockProcessInfo);
+
+  XCTAssertFalse(settings.enable_embedder_api);
+  [mockProcessInfo stopMocking];
+  [mockMainBundle stopMocking];
+}
+
+- (void)testEnableEmbedderAPICommandLineArgument {
+  id mockMainBundle = OCMPartialMock([NSBundle mainBundle]);
+  OCMStub([mockMainBundle objectForInfoDictionaryKey:@"FLTEnableIOSEmbedderAPI"]).andReturn(nil);
+  id mockProcessInfo = OCMPartialMock([NSProcessInfo processInfo]);
+  NSArray* arguments = @[ @"process_name", @"--enable-embedder-api" ];
+  OCMStub([mockProcessInfo arguments]).andReturn(arguments);
+
+  auto settings = FLTDefaultSettingsForBundle(nil, mockProcessInfo);
+
+  XCTAssertTrue(settings.enable_embedder_api);
+  [mockProcessInfo stopMocking];
+  [mockMainBundle stopMocking];
+}
+
+- (void)testEmbedderAPIInfoPlistKeyOverridesCommandLineArgument {
+  id mockMainBundle = OCMPartialMock([NSBundle mainBundle]);
+  OCMStub([mockMainBundle objectForInfoDictionaryKey:@"FLTEnableIOSEmbedderAPI"]).andReturn(@NO);
+  id mockProcessInfo = OCMPartialMock([NSProcessInfo processInfo]);
+  NSArray* arguments = @[ @"process_name", @"--enable-embedder-api" ];
+  OCMStub([mockProcessInfo arguments]).andReturn(arguments);
+
+  auto settings = FLTDefaultSettingsForBundle(nil, mockProcessInfo);
+
+  XCTAssertFalse(settings.enable_embedder_api);
+  [mockProcessInfo stopMocking];
+  [mockMainBundle stopMocking];
+}
+
+- (void)testWideGamutSettingUsesBundleValue {
+  id mockBundle = OCMClassMock([NSBundle class]);
+  id mockMainBundle = OCMClassMock([NSBundle class]);
+  OCMStub([mockBundle objectForInfoDictionaryKey:@"FLTEnableWideGamut"]).andReturn(@YES);
+  OCMStub([mockMainBundle objectForInfoDictionaryKey:@"FLTEnableWideGamut"]).andReturn(@NO);
+
+  NSNumber* enableWideGamut = FLTEnableWideGamutFromBundle(mockBundle, mockMainBundle);
+
+  XCTAssertEqualObjects(enableWideGamut, @YES);
+  [mockMainBundle stopMocking];
+  [mockBundle stopMocking];
+}
+
+- (void)testWideGamutSettingFallsBackToMainBundleValue {
+  id mockBundle = OCMClassMock([NSBundle class]);
+  id mockMainBundle = OCMClassMock([NSBundle class]);
+  OCMStub([mockBundle objectForInfoDictionaryKey:@"FLTEnableWideGamut"]).andReturn(nil);
+  OCMStub([mockMainBundle objectForInfoDictionaryKey:@"FLTEnableWideGamut"]).andReturn(@NO);
+
+  NSNumber* enableWideGamut = FLTEnableWideGamutFromBundle(mockBundle, mockMainBundle);
+
+  XCTAssertEqualObjects(enableWideGamut, @NO);
+  [mockMainBundle stopMocking];
+  [mockBundle stopMocking];
+}
+
+- (void)testWideGamutSettingDoesNotRepeatMainBundleLookup {
+  id mockMainBundle = OCMClassMock([NSBundle class]);
+  OCMStub([mockMainBundle objectForInfoDictionaryKey:@"FLTEnableWideGamut"]).andReturn(nil);
+
+  NSNumber* enableWideGamut = FLTEnableWideGamutFromBundle(mockMainBundle, mockMainBundle);
+
+  XCTAssertNil(enableWideGamut);
+  OCMVerify(times(1), [mockMainBundle objectForInfoDictionaryKey:@"FLTEnableWideGamut"]);
+  [mockMainBundle stopMocking];
+}
+
 - (void)testEnableTraceSystraceSettingIsCorrectlyParsed {
   NSBundle* mainBundle = [NSBundle mainBundle];
   NSNumber* enableTraceSystrace = [mainBundle objectForInfoDictionaryKey:@"FLTTraceSystrace"];

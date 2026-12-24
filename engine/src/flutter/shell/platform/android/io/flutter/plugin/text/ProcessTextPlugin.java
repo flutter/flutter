@@ -11,9 +11,10 @@ import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
 import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
-import androidx.annotation.RequiresApi;
 import io.flutter.embedding.engine.plugins.FlutterPlugin;
 import io.flutter.embedding.engine.plugins.activity.ActivityAware;
 import io.flutter.embedding.engine.plugins.activity.ActivityPluginBinding;
@@ -33,9 +34,14 @@ public class ProcessTextPlugin
 
   @NonNull private final ProcessTextChannel processTextChannel;
   @NonNull private final PackageManager packageManager;
-  @Nullable private ActivityPluginBinding activityBinding;
+  @NonNull private final Handler mainThreadHandler;
+  @Nullable private volatile ActivityPluginBinding activityBinding;
+  // The use of a Map for this variable assumes that it is only accessed
+  // serially on the background task queue.
   private Map<String, ResolveInfo> resolveInfosById;
 
+  // The use of a Map for this variable assumes that it is only accessed
+  // serially on the main thread.
   @NonNull
   private Map<Integer, MethodChannel.Result> requestsByCode =
       new HashMap<Integer, MethodChannel.Result>();
@@ -43,6 +49,7 @@ public class ProcessTextPlugin
   public ProcessTextPlugin(@NonNull ProcessTextChannel processTextChannel) {
     this.processTextChannel = processTextChannel;
     this.packageManager = processTextChannel.packageManager;
+    this.mainThreadHandler = new Handler(Looper.getMainLooper());
 
     processTextChannel.setMethodHandler(this);
   }
@@ -71,11 +78,6 @@ public class ProcessTextPlugin
       return;
     }
 
-    if (Build.VERSION.SDK_INT < API_LEVELS.API_23) {
-      result.error("error", "Android version not supported", null);
-      return;
-    }
-
     if (resolveInfosById == null) {
       result.error("error", "Can not process text actions before calling queryTextActions", null);
       return;
@@ -87,28 +89,31 @@ public class ProcessTextPlugin
       return;
     }
 
-    Integer requestCode = result.hashCode();
-    requestsByCode.put(requestCode, result);
+    mainThreadHandler.post(
+        () -> {
+          if (activityBinding == null) {
+            result.error("error", "Plugin not bound to an Activity", null);
+            return;
+          }
 
-    Intent intent = new Intent();
-    intent.setClassName(info.activityInfo.packageName, info.activityInfo.name);
-    intent.setAction(Intent.ACTION_PROCESS_TEXT);
-    intent.setType("text/plain");
-    intent.putExtra(Intent.EXTRA_PROCESS_TEXT, text);
-    intent.putExtra(Intent.EXTRA_PROCESS_TEXT_READONLY, readOnly);
+          final Integer requestCode = result.hashCode();
+          requestsByCode.put(requestCode, result);
 
-    // Start the text processing activity. When the activity completes, the onActivityResult
-    // callback
-    // is called.
-    activityBinding.getActivity().startActivityForResult(intent, requestCode);
+          Intent intent = new Intent();
+          intent.setClassName(info.activityInfo.packageName, info.activityInfo.name);
+          intent.setAction(Intent.ACTION_PROCESS_TEXT);
+          intent.setType("text/plain");
+          intent.putExtra(Intent.EXTRA_PROCESS_TEXT, text);
+          intent.putExtra(Intent.EXTRA_PROCESS_TEXT_READONLY, readOnly);
+
+          // Start the text processing activity. When the activity completes, the
+          // onActivityResult callback is called.
+          activityBinding.getActivity().startActivityForResult(intent, requestCode);
+        });
   }
 
   private void cacheResolveInfos() {
     resolveInfosById = new HashMap<String, ResolveInfo>();
-
-    if (Build.VERSION.SDK_INT < API_LEVELS.API_23) {
-      return;
-    }
 
     Intent intent = new Intent().setAction(Intent.ACTION_PROCESS_TEXT).setType("text/plain");
 
@@ -121,7 +126,6 @@ public class ProcessTextPlugin
 
     for (ResolveInfo info : infos) {
       final String id = info.activityInfo.name;
-      final String label = info.loadLabel(packageManager).toString();
       resolveInfosById.put(id, info);
     }
   }
@@ -135,7 +139,6 @@ public class ProcessTextPlugin
    * <p>When an activity does not return a value. the request is completed successfully and returns
    * null.
    */
-  @RequiresApi(API_LEVELS.API_23)
   public boolean onActivityResult(int requestCode, int resultCode, @Nullable Intent intent) {
     // Return early if the result is not related to a request sent by this plugin.
     if (!requestsByCode.containsKey(requestCode)) {
@@ -178,7 +181,7 @@ public class ProcessTextPlugin
   public void onAttachedToActivity(@NonNull ActivityPluginBinding binding) {
     this.activityBinding = binding;
     this.activityBinding.addActivityResultListener(this);
-  };
+  }
 
   public void onDetachedFromActivityForConfigChanges() {
     this.activityBinding.removeActivityResultListener(this);

@@ -32,31 +32,37 @@ INSTANTIATE_PLAYGROUND_SUITE(TypographerTest);
 static std::shared_ptr<GlyphAtlas> CreateGlyphAtlas(
     Context& context,
     const TypographerContext* typographer_context,
-    HostBuffer& host_buffer,
+    HostBuffer& data_host_buffer,
     GlyphAtlas::Type type,
-    Rational scale,
+    const Matrix& transform,
     const std::shared_ptr<GlyphAtlasContext>& atlas_context,
     const std::shared_ptr<TextFrame>& frame) {
-  frame->SetPerFrameData(scale, {0, 0}, Matrix(), std::nullopt);
-  return typographer_context->CreateGlyphAtlas(context, type, host_buffer,
-                                               atlas_context, {frame});
+  RenderableText render_frame{
+      .text_frame = frame,
+      .origin_transform = transform,
+      .properties = GlyphProperties{},
+  };
+  return typographer_context->CreateGlyphAtlas(context, type, data_host_buffer,
+                                               atlas_context, {render_frame});
 }
 
 static std::shared_ptr<GlyphAtlas> CreateGlyphAtlas(
     Context& context,
     const TypographerContext* typographer_context,
-    HostBuffer& host_buffer,
+    HostBuffer& data_host_buffer,
     GlyphAtlas::Type type,
-    Rational scale,
+    const Matrix& transform,
     const std::shared_ptr<GlyphAtlasContext>& atlas_context,
     const std::vector<std::shared_ptr<TextFrame>>& frames,
-    const std::vector<std::optional<GlyphProperties>>& properties) {
+    const std::vector<GlyphProperties>& properties) {
   size_t offset = 0;
+  std::vector<RenderableText> render_frames;
+  render_frames.reserve(frames.size());
   for (auto& frame : frames) {
-    frame->SetPerFrameData(scale, {0, 0}, Matrix(), properties[offset++]);
+    render_frames.emplace_back(frame, transform, properties[offset++]);
   }
-  return typographer_context->CreateGlyphAtlas(context, type, host_buffer,
-                                               atlas_context, frames);
+  return typographer_context->CreateGlyphAtlas(context, type, data_host_buffer,
+                                               atlas_context, render_frames);
 }
 
 TEST_P(TypographerTest, CanConvertTextBlob) {
@@ -81,7 +87,7 @@ TEST_P(TypographerTest, CanCreateGlyphAtlas) {
   auto context = TypographerContextSkia::Make();
   auto atlas_context =
       context->CreateGlyphAtlasContext(GlyphAtlas::Type::kAlphaBitmap);
-  auto host_buffer = HostBuffer::Create(
+  auto data_host_buffer = HostBuffer::Create(
       GetContext()->GetResourceAllocator(), GetContext()->GetIdleWaiter(),
       GetContext()->GetCapabilities()->GetMinimumUniformAlignment());
   ASSERT_TRUE(context && context->IsValid());
@@ -89,9 +95,9 @@ TEST_P(TypographerTest, CanCreateGlyphAtlas) {
   auto blob = SkTextBlob::MakeFromString("hello", sk_font);
   ASSERT_TRUE(blob);
   auto atlas =
-      CreateGlyphAtlas(*GetContext(), context.get(), *host_buffer,
-                       GlyphAtlas::Type::kAlphaBitmap, Rational(1),
-                       atlas_context, MakeTextFrameFromTextBlobSkia(blob));
+      CreateGlyphAtlas(*GetContext(), context.get(), *data_host_buffer,
+                       GlyphAtlas::Type::kAlphaBitmap, Matrix(), atlas_context,
+                       MakeTextFrameFromTextBlobSkia(blob));
 
   ASSERT_NE(atlas, nullptr);
   ASSERT_NE(atlas->GetTexture(), nullptr);
@@ -118,7 +124,7 @@ TEST_P(TypographerTest, CanCreateGlyphAtlas) {
 }
 
 TEST_P(TypographerTest, LazyAtlasTracksColor) {
-  auto host_buffer = HostBuffer::Create(
+  auto data_host_buffer = HostBuffer::Create(
       GetContext()->GetResourceAllocator(), GetContext()->GetIdleWaiter(),
       GetContext()->GetCapabilities()->GetMinimumUniformAlignment());
 #if FML_OS_MACOSX
@@ -139,21 +145,21 @@ TEST_P(TypographerTest, LazyAtlasTracksColor) {
 
   LazyGlyphAtlas lazy_atlas(TypographerContextSkia::Make());
 
-  lazy_atlas.AddTextFrame(frame, Rational(1), {0, 0}, Matrix(), {});
+  lazy_atlas.AddTextFrame(frame, {0, 0}, Matrix(), {});
 
   frame = MakeTextFrameFromTextBlobSkia(
       SkTextBlob::MakeFromString("😀 ", emoji_font));
 
   ASSERT_TRUE(frame->GetAtlasType() == GlyphAtlas::Type::kColorBitmap);
 
-  lazy_atlas.AddTextFrame(frame, Rational(1), {0, 0}, Matrix(), {});
+  lazy_atlas.AddTextFrame(frame, {0, 0}, Matrix(), {});
 
   // Creates different atlases for color and red bitmap.
   auto color_atlas = lazy_atlas.CreateOrGetGlyphAtlas(
-      *GetContext(), *host_buffer, GlyphAtlas::Type::kColorBitmap);
+      *GetContext(), *data_host_buffer, GlyphAtlas::Type::kColorBitmap);
 
   auto bitmap_atlas = lazy_atlas.CreateOrGetGlyphAtlas(
-      *GetContext(), *host_buffer, GlyphAtlas::Type::kAlphaBitmap);
+      *GetContext(), *data_host_buffer, GlyphAtlas::Type::kAlphaBitmap);
 
   ASSERT_FALSE(color_atlas == bitmap_atlas);
 }
@@ -162,7 +168,7 @@ TEST_P(TypographerTest, GlyphAtlasWithOddUniqueGlyphSize) {
   auto context = TypographerContextSkia::Make();
   auto atlas_context =
       context->CreateGlyphAtlasContext(GlyphAtlas::Type::kAlphaBitmap);
-  auto host_buffer = HostBuffer::Create(
+  auto data_host_buffer = HostBuffer::Create(
       GetContext()->GetResourceAllocator(), GetContext()->GetIdleWaiter(),
       GetContext()->GetCapabilities()->GetMinimumUniformAlignment());
   ASSERT_TRUE(context && context->IsValid());
@@ -170,9 +176,9 @@ TEST_P(TypographerTest, GlyphAtlasWithOddUniqueGlyphSize) {
   auto blob = SkTextBlob::MakeFromString("AGH", sk_font);
   ASSERT_TRUE(blob);
   auto atlas =
-      CreateGlyphAtlas(*GetContext(), context.get(), *host_buffer,
-                       GlyphAtlas::Type::kAlphaBitmap, Rational(1),
-                       atlas_context, MakeTextFrameFromTextBlobSkia(blob));
+      CreateGlyphAtlas(*GetContext(), context.get(), *data_host_buffer,
+                       GlyphAtlas::Type::kAlphaBitmap, Matrix(), atlas_context,
+                       MakeTextFrameFromTextBlobSkia(blob));
   ASSERT_NE(atlas, nullptr);
   ASSERT_NE(atlas->GetTexture(), nullptr);
 
@@ -184,7 +190,7 @@ TEST_P(TypographerTest, GlyphAtlasIsRecycledIfUnchanged) {
   auto context = TypographerContextSkia::Make();
   auto atlas_context =
       context->CreateGlyphAtlasContext(GlyphAtlas::Type::kAlphaBitmap);
-  auto host_buffer = HostBuffer::Create(
+  auto data_host_buffer = HostBuffer::Create(
       GetContext()->GetResourceAllocator(), GetContext()->GetIdleWaiter(),
       GetContext()->GetCapabilities()->GetMinimumUniformAlignment());
   ASSERT_TRUE(context && context->IsValid());
@@ -192,9 +198,9 @@ TEST_P(TypographerTest, GlyphAtlasIsRecycledIfUnchanged) {
   auto blob = SkTextBlob::MakeFromString("spooky skellingtons", sk_font);
   ASSERT_TRUE(blob);
   auto atlas =
-      CreateGlyphAtlas(*GetContext(), context.get(), *host_buffer,
-                       GlyphAtlas::Type::kAlphaBitmap, Rational(1),
-                       atlas_context, MakeTextFrameFromTextBlobSkia(blob));
+      CreateGlyphAtlas(*GetContext(), context.get(), *data_host_buffer,
+                       GlyphAtlas::Type::kAlphaBitmap, Matrix(), atlas_context,
+                       MakeTextFrameFromTextBlobSkia(blob));
   ASSERT_NE(atlas, nullptr);
   ASSERT_NE(atlas->GetTexture(), nullptr);
   ASSERT_EQ(atlas, atlas_context->GetGlyphAtlas());
@@ -202,15 +208,15 @@ TEST_P(TypographerTest, GlyphAtlasIsRecycledIfUnchanged) {
   // now attempt to re-create an atlas with the same text blob.
 
   auto next_atlas =
-      CreateGlyphAtlas(*GetContext(), context.get(), *host_buffer,
-                       GlyphAtlas::Type::kAlphaBitmap, Rational(1),
-                       atlas_context, MakeTextFrameFromTextBlobSkia(blob));
+      CreateGlyphAtlas(*GetContext(), context.get(), *data_host_buffer,
+                       GlyphAtlas::Type::kAlphaBitmap, Matrix(), atlas_context,
+                       MakeTextFrameFromTextBlobSkia(blob));
   ASSERT_EQ(atlas, next_atlas);
   ASSERT_EQ(atlas_context->GetGlyphAtlas(), atlas);
 }
 
 TEST_P(TypographerTest, GlyphAtlasWithLotsOfdUniqueGlyphSize) {
-  auto host_buffer = HostBuffer::Create(
+  auto data_host_buffer = HostBuffer::Create(
       GetContext()->GetResourceAllocator(), GetContext()->GetIdleWaiter(),
       GetContext()->GetCapabilities()->GetMinimumUniformAlignment());
   auto context = TypographerContextSkia::Make();
@@ -229,15 +235,16 @@ TEST_P(TypographerTest, GlyphAtlasWithLotsOfdUniqueGlyphSize) {
   ASSERT_TRUE(blob);
 
   size_t size_count = 8;
-  std::vector<std::shared_ptr<TextFrame>> frames;
+  std::vector<RenderableText> render_frames;
   for (size_t index = 0; index < size_count; index += 1) {
-    frames.push_back(MakeTextFrameFromTextBlobSkia(blob));
-    frames.back()->SetPerFrameData(Rational(6 * index, 10), {0, 0}, Matrix(),
-                                   {});
+    Scalar scale = 6.0f * index / 10.0f;
+    render_frames.emplace_back(MakeTextFrameFromTextBlobSkia(blob),
+                               Matrix::MakeScale({scale, scale, 1.0f}),
+                               GlyphProperties{});
   };
-  auto atlas =
-      context->CreateGlyphAtlas(*GetContext(), GlyphAtlas::Type::kAlphaBitmap,
-                                *host_buffer, atlas_context, frames);
+  auto atlas = context->CreateGlyphAtlas(
+      *GetContext(), GlyphAtlas::Type::kAlphaBitmap, *data_host_buffer,
+      atlas_context, render_frames);
   ASSERT_NE(atlas, nullptr);
   ASSERT_NE(atlas->GetTexture(), nullptr);
 
@@ -260,7 +267,7 @@ TEST_P(TypographerTest, GlyphAtlasWithLotsOfdUniqueGlyphSize) {
 }
 
 TEST_P(TypographerTest, GlyphAtlasTextureIsRecycledIfUnchanged) {
-  auto host_buffer = HostBuffer::Create(
+  auto data_host_buffer = HostBuffer::Create(
       GetContext()->GetResourceAllocator(), GetContext()->GetIdleWaiter(),
       GetContext()->GetCapabilities()->GetMinimumUniformAlignment());
   auto context = TypographerContextSkia::Make();
@@ -271,9 +278,9 @@ TEST_P(TypographerTest, GlyphAtlasTextureIsRecycledIfUnchanged) {
   auto blob = SkTextBlob::MakeFromString("spooky 1", sk_font);
   ASSERT_TRUE(blob);
   auto atlas =
-      CreateGlyphAtlas(*GetContext(), context.get(), *host_buffer,
-                       GlyphAtlas::Type::kAlphaBitmap, Rational(1),
-                       atlas_context, MakeTextFrameFromTextBlobSkia(blob));
+      CreateGlyphAtlas(*GetContext(), context.get(), *data_host_buffer,
+                       GlyphAtlas::Type::kAlphaBitmap, Matrix(), atlas_context,
+                       MakeTextFrameFromTextBlobSkia(blob));
   auto old_packer = atlas_context->GetRectPacker();
 
   ASSERT_NE(atlas, nullptr);
@@ -286,9 +293,9 @@ TEST_P(TypographerTest, GlyphAtlasTextureIsRecycledIfUnchanged) {
 
   auto blob2 = SkTextBlob::MakeFromString("spooky 2", sk_font);
   auto next_atlas =
-      CreateGlyphAtlas(*GetContext(), context.get(), *host_buffer,
-                       GlyphAtlas::Type::kAlphaBitmap, Rational(1),
-                       atlas_context, MakeTextFrameFromTextBlobSkia(blob2));
+      CreateGlyphAtlas(*GetContext(), context.get(), *data_host_buffer,
+                       GlyphAtlas::Type::kAlphaBitmap, Matrix(), atlas_context,
+                       MakeTextFrameFromTextBlobSkia(blob2));
   ASSERT_EQ(atlas, next_atlas);
   auto* second_texture = next_atlas->GetTexture().get();
 
@@ -299,7 +306,7 @@ TEST_P(TypographerTest, GlyphAtlasTextureIsRecycledIfUnchanged) {
 }
 
 TEST_P(TypographerTest, GlyphColorIsPartOfCacheKey) {
-  auto host_buffer = HostBuffer::Create(
+  auto data_host_buffer = HostBuffer::Create(
       GetContext()->GetResourceAllocator(), GetContext()->GetIdleWaiter(),
       GetContext()->GetCapabilities()->GetMinimumUniformAlignment());
 #if FML_OS_MACOSX
@@ -321,21 +328,21 @@ TEST_P(TypographerTest, GlyphColorIsPartOfCacheKey) {
       SkTextBlob::MakeFromString("😂", emoji_font));
   auto frame_2 = MakeTextFrameFromTextBlobSkia(
       SkTextBlob::MakeFromString("😂", emoji_font));
-  std::vector<std::optional<GlyphProperties>> properties = {
-      GlyphProperties{.color = Color::Red()},
-      GlyphProperties{.color = Color::Blue()},
+  std::vector<GlyphProperties> properties = {
+      GlyphProperties{.tone_or_color = Color::Red()},
+      GlyphProperties{.tone_or_color = Color::Blue()},
   };
 
   auto next_atlas =
-      CreateGlyphAtlas(*GetContext(), context.get(), *host_buffer,
-                       GlyphAtlas::Type::kColorBitmap, Rational(1),
-                       atlas_context, {frame, frame_2}, properties);
+      CreateGlyphAtlas(*GetContext(), context.get(), *data_host_buffer,
+                       GlyphAtlas::Type::kColorBitmap, Matrix(), atlas_context,
+                       {frame, frame_2}, properties);
 
   EXPECT_EQ(next_atlas->GetGlyphCount(), 2u);
 }
 
 TEST_P(TypographerTest, GlyphColorIsIgnoredForNonEmojiFonts) {
-  auto host_buffer = HostBuffer::Create(
+  auto data_host_buffer = HostBuffer::Create(
       GetContext()->GetResourceAllocator(), GetContext()->GetIdleWaiter(),
       GetContext()->GetCapabilities()->GetMinimumUniformAlignment());
   sk_sp<SkFontMgr> font_mgr = txt::GetDefaultFontManager();
@@ -353,17 +360,53 @@ TEST_P(TypographerTest, GlyphColorIsIgnoredForNonEmojiFonts) {
       MakeTextFrameFromTextBlobSkia(SkTextBlob::MakeFromString("A", sk_font));
   auto frame_2 =
       MakeTextFrameFromTextBlobSkia(SkTextBlob::MakeFromString("A", sk_font));
-  std::vector<std::optional<GlyphProperties>> properties = {
+  std::vector<GlyphProperties> properties = {
       GlyphProperties{},
       GlyphProperties{},
   };
 
   auto next_atlas =
-      CreateGlyphAtlas(*GetContext(), context.get(), *host_buffer,
-                       GlyphAtlas::Type::kColorBitmap, Rational(1),
-                       atlas_context, {frame, frame_2}, properties);
+      CreateGlyphAtlas(*GetContext(), context.get(), *data_host_buffer,
+                       GlyphAtlas::Type::kColorBitmap, Matrix(), atlas_context,
+                       {frame, frame_2}, properties);
 
   EXPECT_EQ(next_atlas->GetGlyphCount(), 1u);
+}
+
+TEST_P(TypographerTest, GlyphIsLightIsPartOfCacheKey) {
+  auto data_host_buffer = HostBuffer::Create(
+      GetContext()->GetResourceAllocator(), GetContext()->GetIdleWaiter(),
+      GetContext()->GetCapabilities()->GetMinimumUniformAlignment());
+  auto context = TypographerContextSkia::Make();
+  auto atlas_context =
+      context->CreateGlyphAtlasContext(GlyphAtlas::Type::kAlphaBitmap);
+
+  SkFont sk_font = flutter::testing::CreateTestFontOfSize(12);
+  auto blob1 = SkTextBlob::MakeFromString("A", sk_font);
+  auto blob2 = SkTextBlob::MakeFromString("A", sk_font);
+  auto frame1 = MakeTextFrameFromTextBlobSkia(blob1);
+  auto frame2 = MakeTextFrameFromTextBlobSkia(blob2);
+
+  std::vector<GlyphProperties> properties = {
+      GlyphProperties{},
+      GlyphProperties{},
+  };
+  // One light color, one dark color
+  properties[0].tone_or_color = GlyphProperties::ComputeTone(Color::Beige());
+  properties[1].tone_or_color = GlyphProperties::ComputeTone(Color::Crimson());
+
+  auto next_atlas =
+      CreateGlyphAtlas(*GetContext(), context.get(), *data_host_buffer,
+                       GlyphAtlas::Type::kAlphaBitmap, Matrix(), atlas_context,
+                       {frame1, frame2}, properties);
+
+#if defined(FML_OS_MACOSX)
+  // On Apple platforms, they should be separated into 2 entries
+  EXPECT_EQ(next_atlas->GetGlyphCount(), 2u);
+#else
+  // On other platforms, both are classified as "dark" (false) and share 1 entry
+  EXPECT_EQ(next_atlas->GetGlyphCount(), 1u);
+#endif
 }
 
 TEST_P(TypographerTest, RectanglePackerAddsNonoverlapingRectangles) {
@@ -400,7 +443,7 @@ TEST_P(TypographerTest, RectanglePackerAddsNonoverlapingRectangles) {
 
   // There's enough area to add this rectangle, but no space big enough for
   // the 50 units of width.
-  IPoint16 output;
+  IPoint16 output{};
   ASSERT_FALSE(packer->AddRect(50, 50, &output));
   // Should be unchanged.
   ASSERT_TRUE(flutter::testing::NumberNear(packer->PercentFull(), 0.65));
@@ -414,7 +457,7 @@ TEST(TypographerTest, RectanglePackerFillsRows) {
   auto skyline = RectanglePacker::Factory(257, 256);
 
   // Fill up the first row.
-  IPoint16 loc;
+  IPoint16 loc{};
   for (auto i = 0u; i < 16; i++) {
     skyline->AddRect(16, 16, &loc);
   }
@@ -432,11 +475,12 @@ TEST(TypographerTest, RectanglePackerFillsRows) {
 }
 
 TEST_P(TypographerTest, GlyphAtlasTextureWillGrowTilMaxTextureSize) {
-  if (GetBackend() == PlaygroundBackend::kOpenGLES) {
+  if (GetBackend() == PlaygroundBackend::kOpenGLES ||
+      GetBackend() == PlaygroundBackend::kOpenGLESSDF) {
     GTEST_SKIP() << "Atlas growth isn't supported for OpenGLES currently.";
   }
 
-  auto host_buffer = HostBuffer::Create(
+  auto data_host_buffer = HostBuffer::Create(
       GetContext()->GetResourceAllocator(), GetContext()->GetIdleWaiter(),
       GetContext()->GetCapabilities()->GetMinimumUniformAlignment());
   auto context = TypographerContextSkia::Make();
@@ -447,39 +491,23 @@ TEST_P(TypographerTest, GlyphAtlasTextureWillGrowTilMaxTextureSize) {
   auto blob = SkTextBlob::MakeFromString("A", sk_font);
   ASSERT_TRUE(blob);
   auto atlas =
-      CreateGlyphAtlas(*GetContext(), context.get(), *host_buffer,
-                       GlyphAtlas::Type::kAlphaBitmap, Rational(1),
-                       atlas_context, MakeTextFrameFromTextBlobSkia(blob));
-  // Continually append new glyphs until the glyph size grows to the maximum.
-  // Note that the sizes here are more or less experimentally determined, but
-  // the important expectation is that the atlas size will shrink again after
-  // growing to the maximum size.
-  constexpr ISize expected_sizes[13] = {
-      {4096, 4096},   //
-      {4096, 4096},   //
-      {4096, 8192},   //
-      {4096, 8192},   //
-      {4096, 8192},   //
-      {4096, 8192},   //
-      {4096, 16384},  //
-      {4096, 16384},  //
-      {4096, 16384},  //
-      {4096, 16384},  //
-      {4096, 16384},  //
-      {4096, 16384},  //
-      {4096, 4096}    // Shrinks!
-  };
+      CreateGlyphAtlas(*GetContext(), context.get(), *data_host_buffer,
+                       GlyphAtlas::Type::kAlphaBitmap, Matrix(), atlas_context,
+                       MakeTextFrameFromTextBlobSkia(blob));
 
   SkFont sk_font_small = flutter::testing::CreateTestFontOfSize(10);
 
-  for (int i = 0; i < 13; i++) {
+  ISize prev_atlas_size;
+  for (int i = 0; i < 100; i++) {
     SkTextBlobBuilder builder;
 
     auto add_char = [&](const SkFont& sk_font, char c) {
       int count = sk_font.countText(&c, 1, SkTextEncoding::kUTF8);
       auto buffer = builder.allocRunPos(sk_font, count);
-      sk_font.textToGlyphs(&c, 1, SkTextEncoding::kUTF8, buffer.glyphs, count);
-      sk_font.getPos(buffer.glyphs, count, buffer.points(), {0, 0});
+      sk_font.textToGlyphs(&c, 1, SkTextEncoding::kUTF8,
+                           {buffer.glyphs, count});
+      sk_font.getPos({buffer.glyphs, count}, {buffer.points(), count},
+                     {0, 0} /*=origin*/);
     };
 
     SkFont sk_font = flutter::testing::CreateTestFontOfSize(50 + i);
@@ -487,142 +515,100 @@ TEST_P(TypographerTest, GlyphAtlasTextureWillGrowTilMaxTextureSize) {
     add_char(sk_font_small, 'B');
     auto blob = builder.make();
 
+    Matrix transform = Matrix::MakeScale({50.0f + i, 50.0f + i, 1.0f});
     atlas =
-        CreateGlyphAtlas(*GetContext(), context.get(), *host_buffer,
-                         GlyphAtlas::Type::kAlphaBitmap, Rational(50 + i, 1),
+        CreateGlyphAtlas(*GetContext(), context.get(), *data_host_buffer,
+                         GlyphAtlas::Type::kAlphaBitmap, transform,
                          atlas_context, MakeTextFrameFromTextBlobSkia(blob));
     ASSERT_TRUE(!!atlas);
-    EXPECT_EQ(atlas->GetTexture()->GetTextureDescriptor().size,
-              expected_sizes[i]);
+    ISize atlas_size = atlas->GetTexture()->GetTextureDescriptor().size;
+    if (atlas_size.width < prev_atlas_size.width ||
+        atlas_size.height < prev_atlas_size.height) {
+      // We've triggered an atlas flush and recreate. We're done.
+
+      // The final atlas should contain both the "A" glyph (which was not
+      // present in the previous atlas) and the "B" glyph (which existed
+      // in the previous atlas).
+      ASSERT_EQ(atlas->GetGlyphCount(), 2u);
+      return;
+    }
+    prev_atlas_size = atlas_size;
   }
 
-  // The final atlas should contain both the "A" glyph (which was not present
-  // in the previous atlas) and the "B" glyph (which existed in the previous
-  // atlas).
-  ASSERT_EQ(atlas->GetGlyphCount(), 2u);
+  // We never triggered the atlas recreate after 100 text calls.
+  // Either something is wrong with the atlas code or we need to fix this test.
+  GTEST_FAIL() << "Test did not encounter an atlas growth situation";
 }
 
-TEST_P(TypographerTest, TextFrameInitialBoundsArePlaceholder) {
-  SkFont font = flutter::testing::CreateTestFontOfSize(12);
-  auto blob = SkTextBlob::MakeFromString(
-      "the quick brown fox jumped over the lazy dog.", font);
-  ASSERT_TRUE(blob);
-  auto frame = MakeTextFrameFromTextBlobSkia(blob);
-
-  EXPECT_FALSE(frame->IsFrameComplete());
-
+// Regression test for https://github.com/flutter/flutter/issues/190519 and
+// https://github.com/flutter/flutter/issues/197306.
+//
+// When the atlas fails to grow because a glyph can't fit (here, a glyph wider
+// than the atlas), glyphs added on later frames must not be placed on top of
+// glyphs that are already in the atlas.
+TEST_P(TypographerTest, FailedAtlasGrowthDoesNotCorruptLaterGlyphs) {
+  auto data_host_buffer = HostBuffer::Create(
+      GetContext()->GetResourceAllocator(), GetContext()->GetIdleWaiter(),
+      GetContext()->GetCapabilities()->GetMinimumUniformAlignment());
   auto context = TypographerContextSkia::Make();
   auto atlas_context =
       context->CreateGlyphAtlasContext(GlyphAtlas::Type::kAlphaBitmap);
-  auto host_buffer = HostBuffer::Create(
-      GetContext()->GetResourceAllocator(), GetContext()->GetIdleWaiter(),
-      GetContext()->GetCapabilities()->GetMinimumUniformAlignment());
+  ASSERT_TRUE(context && context->IsValid());
 
-  auto atlas = CreateGlyphAtlas(*GetContext(), context.get(), *host_buffer,
-                                GlyphAtlas::Type::kAlphaBitmap,
-                                /*scale=*/Rational(1), atlas_context, frame);
+  SkFont sk_font = flutter::testing::CreateTestFontOfSize(12);
 
-  // The glyph position in the atlas was not known when this value
-  // was recorded. It is marked as a placeholder.
-  EXPECT_TRUE(frame->IsFrameComplete());
-  EXPECT_TRUE(frame->GetFrameBounds(0).is_placeholder);
+  // Frame 1: populate the atlas with a few glyphs.
+  auto first_blob = SkTextBlob::MakeFromString("abc", sk_font);
+  ASSERT_TRUE(first_blob);
+  auto atlas =
+      CreateGlyphAtlas(*GetContext(), context.get(), *data_host_buffer,
+                       GlyphAtlas::Type::kAlphaBitmap, Matrix(), atlas_context,
+                       MakeTextFrameFromTextBlobSkia(first_blob));
+  ASSERT_NE(atlas, nullptr);
+  ASSERT_NE(atlas->GetTexture(), nullptr);
+  ASSERT_EQ(atlas->GetGlyphCount(), 3u);
 
-  atlas = CreateGlyphAtlas(*GetContext(), context.get(), *host_buffer,
-                           GlyphAtlas::Type::kAlphaBitmap,
-                           /*scale=*/Rational(1), atlas_context, frame);
+  // Frame 2: a glyph that is wider than the atlas (4096px) at any height, so
+  // the atlas can't grow to fit it. The last atlas is still used.
+  SkFont huge_font = flutter::testing::CreateTestFontOfSize(200);
+  auto huge_blob = SkTextBlob::MakeFromString("W", huge_font);
+  ASSERT_TRUE(huge_blob);
+  auto failed_atlas = CreateGlyphAtlas(
+      *GetContext(), context.get(), *data_host_buffer,
+      GlyphAtlas::Type::kAlphaBitmap, Matrix::MakeScale({48.0f, 48.0f, 1.0f}),
+      atlas_context, MakeTextFrameFromTextBlobSkia(huge_blob));
+  EXPECT_EQ(failed_atlas, atlas);
+  EXPECT_EQ(failed_atlas->GetGlyphCount(), 3u);
 
-  // The second time the glyph is rendered, the bounds are correcly known.
-  EXPECT_TRUE(frame->IsFrameComplete());
-  EXPECT_FALSE(frame->GetFrameBounds(0).is_placeholder);
-}
+  // Frame 3: draw glyphs that weren't in the atlas before.
+  auto second_blob = SkTextBlob::MakeFromString("xyz", sk_font);
+  ASSERT_TRUE(second_blob);
+  atlas =
+      CreateGlyphAtlas(*GetContext(), context.get(), *data_host_buffer,
+                       GlyphAtlas::Type::kAlphaBitmap, Matrix(), atlas_context,
+                       MakeTextFrameFromTextBlobSkia(second_blob));
+  ASSERT_NE(atlas, nullptr);
+  ASSERT_NE(atlas->GetTexture(), nullptr);
 
-TEST_P(TypographerTest, TextFrameInvalidationWithScale) {
-  SkFont font = flutter::testing::CreateTestFontOfSize(12);
-  auto blob = SkTextBlob::MakeFromString(
-      "the quick brown fox jumped over the lazy dog.", font);
-  ASSERT_TRUE(blob);
-  auto frame = MakeTextFrameFromTextBlobSkia(blob);
-
-  EXPECT_FALSE(frame->IsFrameComplete());
-
-  auto context = TypographerContextSkia::Make();
-  auto atlas_context =
-      context->CreateGlyphAtlasContext(GlyphAtlas::Type::kAlphaBitmap);
-  auto host_buffer = HostBuffer::Create(
-      GetContext()->GetResourceAllocator(), GetContext()->GetIdleWaiter(),
-      GetContext()->GetCapabilities()->GetMinimumUniformAlignment());
-
-  auto atlas = CreateGlyphAtlas(*GetContext(), context.get(), *host_buffer,
-                                GlyphAtlas::Type::kAlphaBitmap,
-                                /*scale=*/Rational(1), atlas_context, frame);
-
-  // The glyph position in the atlas was not known when this value
-  // was recorded. It is marked as a placeholder.
-  EXPECT_TRUE(frame->IsFrameComplete());
-  EXPECT_TRUE(frame->GetFrameBounds(0).is_placeholder);
-
-  // Change the scale and the glyph data will still be a placeholder, as the
-  // old data is no longer valid.
-  atlas = CreateGlyphAtlas(*GetContext(), context.get(), *host_buffer,
-                           GlyphAtlas::Type::kAlphaBitmap,
-                           /*scale=*/Rational(2), atlas_context, frame);
-
-  // The second time the glyph is rendered, the bounds are correcly known.
-  EXPECT_TRUE(frame->IsFrameComplete());
-  EXPECT_TRUE(frame->GetFrameBounds(0).is_placeholder);
-}
-
-TEST_P(TypographerTest, TextFrameAtlasGenerationTracksState) {
-  SkFont font = flutter::testing::CreateTestFontOfSize(12);
-  auto blob = SkTextBlob::MakeFromString(
-      "the quick brown fox jumped over the lazy dog.", font);
-  ASSERT_TRUE(blob);
-  auto frame = MakeTextFrameFromTextBlobSkia(blob);
-
-  EXPECT_FALSE(frame->IsFrameComplete());
-
-  auto context = TypographerContextSkia::Make();
-  auto atlas_context =
-      context->CreateGlyphAtlasContext(GlyphAtlas::Type::kAlphaBitmap);
-  auto host_buffer = HostBuffer::Create(
-      GetContext()->GetResourceAllocator(), GetContext()->GetIdleWaiter(),
-      GetContext()->GetCapabilities()->GetMinimumUniformAlignment());
-
-  auto atlas = CreateGlyphAtlas(*GetContext(), context.get(), *host_buffer,
-                                GlyphAtlas::Type::kAlphaBitmap,
-                                /*scale=*/Rational(1), atlas_context, frame);
-
-  // The glyph position in the atlas was not known when this value
-  // was recorded. It is marked as a placeholder.
-  EXPECT_TRUE(frame->IsFrameComplete());
-  EXPECT_TRUE(frame->GetFrameBounds(0).is_placeholder);
-  if (GetBackend() == PlaygroundBackend::kOpenGLES) {
-    // OpenGLES must always increase the atlas backend if the texture grows.
-    EXPECT_EQ(frame->GetAtlasGenerationAndID().first, 1u);
-  } else {
-    EXPECT_EQ(frame->GetAtlasGenerationAndID().first, 0u);
+  // The glyphs from frame 1 are kept, and every glyph in the atlas has its own
+  // region inside the texture.
+  Rect texture_bounds = Rect::MakeSize(atlas->GetTexture()->GetSize());
+  std::vector<Rect> glyph_rects;
+  atlas->IterateGlyphs([&](const ScaledFont& scaled_font,
+                           const SubpixelGlyph& glyph, const Rect& rect) {
+    glyph_rects.push_back(rect);
+    return true;
+  });
+  EXPECT_EQ(glyph_rects.size(), 6u);
+  for (size_t i = 0; i < glyph_rects.size(); i++) {
+    EXPECT_TRUE(texture_bounds.Contains(glyph_rects[i]))
+        << "Glyph " << glyph_rects[i] << " is outside of the atlas texture "
+        << texture_bounds;
+    for (size_t j = i + 1; j < glyph_rects.size(); j++) {
+      EXPECT_FALSE(glyph_rects[i].IntersectsWithRect(glyph_rects[j]))
+          << "Glyph " << glyph_rects[i] << " overlaps glyph " << glyph_rects[j];
+    }
   }
-
-  atlas = CreateGlyphAtlas(*GetContext(), context.get(), *host_buffer,
-                           GlyphAtlas::Type::kAlphaBitmap,
-                           /*scale=*/Rational(1), atlas_context, frame);
-
-  // The second time the glyph is rendered, the bounds are correcly known.
-  EXPECT_TRUE(frame->IsFrameComplete());
-  EXPECT_FALSE(frame->GetFrameBounds(0).is_placeholder);
-  if (GetBackend() == PlaygroundBackend::kOpenGLES) {
-    EXPECT_EQ(frame->GetAtlasGenerationAndID().first, 1u);
-  } else {
-    EXPECT_EQ(frame->GetAtlasGenerationAndID().first, 0u);
-  }
-
-  // Force increase the generation.
-  atlas_context->GetGlyphAtlas()->SetAtlasGeneration(2u);
-  atlas = CreateGlyphAtlas(*GetContext(), context.get(), *host_buffer,
-                           GlyphAtlas::Type::kAlphaBitmap,
-                           /*scale=*/Rational(1), atlas_context, frame);
-
-  EXPECT_EQ(frame->GetAtlasGenerationAndID().first, 2u);
 }
 
 TEST_P(TypographerTest, InvalidAtlasForcesRepopulation) {
@@ -632,29 +618,16 @@ TEST_P(TypographerTest, InvalidAtlasForcesRepopulation) {
   ASSERT_TRUE(blob);
   auto frame = MakeTextFrameFromTextBlobSkia(blob);
 
-  EXPECT_FALSE(frame->IsFrameComplete());
-
   auto context = TypographerContextSkia::Make();
   auto atlas_context =
       context->CreateGlyphAtlasContext(GlyphAtlas::Type::kAlphaBitmap);
-  auto host_buffer = HostBuffer::Create(
+  auto data_host_buffer = HostBuffer::Create(
       GetContext()->GetResourceAllocator(), GetContext()->GetIdleWaiter(),
       GetContext()->GetCapabilities()->GetMinimumUniformAlignment());
 
-  auto atlas = CreateGlyphAtlas(*GetContext(), context.get(), *host_buffer,
-                                GlyphAtlas::Type::kAlphaBitmap,
-                                /*scale=*/Rational(1), atlas_context, frame);
-
-  // The glyph position in the atlas was not known when this value
-  // was recorded. It is marked as a placeholder.
-  EXPECT_TRUE(frame->IsFrameComplete());
-  EXPECT_TRUE(frame->GetFrameBounds(0).is_placeholder);
-  if (GetBackend() == PlaygroundBackend::kOpenGLES) {
-    // OpenGLES must always increase the atlas backend if the texture grows.
-    EXPECT_EQ(frame->GetAtlasGenerationAndID().first, 1u);
-  } else {
-    EXPECT_EQ(frame->GetAtlasGenerationAndID().first, 0u);
-  }
+  auto atlas = CreateGlyphAtlas(*GetContext(), context.get(), *data_host_buffer,
+                                GlyphAtlas::Type::kAlphaBitmap, Matrix(),
+                                atlas_context, frame);
 
   auto second_context = TypographerContextSkia::Make();
   auto second_atlas_context =
@@ -662,11 +635,191 @@ TEST_P(TypographerTest, InvalidAtlasForcesRepopulation) {
 
   EXPECT_FALSE(second_atlas_context->GetGlyphAtlas()->IsValid());
 
-  atlas = CreateGlyphAtlas(*GetContext(), second_context.get(), *host_buffer,
-                           GlyphAtlas::Type::kAlphaBitmap,
-                           /*scale=*/Rational(1), second_atlas_context, frame);
+  atlas = CreateGlyphAtlas(*GetContext(), second_context.get(),
+                           *data_host_buffer, GlyphAtlas::Type::kAlphaBitmap,
+                           Matrix(), second_atlas_context, frame);
 
   EXPECT_TRUE(second_atlas_context->GetGlyphAtlas()->IsValid());
+}
+
+TEST_P(TypographerTest, ColorBitmapAtlasSkiaBitmapIsRGBA8888) {
+  auto context = TypographerContextSkia::Make();
+  auto atlas_context =
+      context->CreateGlyphAtlasContext(GlyphAtlas::Type::kColorBitmap);
+  auto data_host_buffer = HostBuffer::Create(
+      GetContext()->GetResourceAllocator(), GetContext()->GetIdleWaiter(),
+      GetContext()->GetCapabilities()->GetMinimumUniformAlignment());
+  ASSERT_TRUE(context && context->IsValid());
+  SkFont sk_font = flutter::testing::CreateTestFontOfSize(12);
+  auto blob = SkTextBlob::MakeFromString("A", sk_font);
+  ASSERT_TRUE(blob);
+  auto atlas =
+      CreateGlyphAtlas(*GetContext(), context.get(), *data_host_buffer,
+                       GlyphAtlas::Type::kColorBitmap, Matrix(), atlas_context,
+                       MakeTextFrameFromTextBlobSkia(blob));
+
+  SkImageInfo image_info = TypographerContextSkia::GetImageInfo(
+      *atlas, Size{100, 100}, /*support_light_glyphs=*/false);
+  EXPECT_EQ(image_info.colorType(), kRGBA_8888_SkColorType);
+}
+
+TEST_P(TypographerTest, AlphaBitmapAtlasSkiaBitmapIsA8) {
+  auto context = TypographerContextSkia::Make();
+  auto atlas_context =
+      context->CreateGlyphAtlasContext(GlyphAtlas::Type::kAlphaBitmap);
+  auto data_host_buffer = HostBuffer::Create(
+      GetContext()->GetResourceAllocator(), GetContext()->GetIdleWaiter(),
+      GetContext()->GetCapabilities()->GetMinimumUniformAlignment());
+  ASSERT_TRUE(context && context->IsValid());
+  SkFont sk_font = flutter::testing::CreateTestFontOfSize(12);
+  auto blob = SkTextBlob::MakeFromString("A", sk_font);
+  ASSERT_TRUE(blob);
+  auto atlas =
+      CreateGlyphAtlas(*GetContext(), context.get(), *data_host_buffer,
+                       GlyphAtlas::Type::kAlphaBitmap, Matrix(), atlas_context,
+                       MakeTextFrameFromTextBlobSkia(blob));
+
+  SkImageInfo image_info = TypographerContextSkia::GetImageInfo(
+      *atlas, Size{100, 100}, /*support_light_glyphs=*/false);
+  EXPECT_EQ(image_info.colorType(), kAlpha_8_SkColorType);
+}
+
+TEST_P(TypographerTest, AlphaBitmapAtlasWithLightGlyphsSkiaBitmapIsRGBA8888) {
+  auto context = TypographerContextSkia::Make();
+  auto atlas_context =
+      context->CreateGlyphAtlasContext(GlyphAtlas::Type::kAlphaBitmap);
+  auto data_host_buffer = HostBuffer::Create(
+      GetContext()->GetResourceAllocator(), GetContext()->GetIdleWaiter(),
+      GetContext()->GetCapabilities()->GetMinimumUniformAlignment());
+  ASSERT_TRUE(context && context->IsValid());
+  SkFont sk_font = flutter::testing::CreateTestFontOfSize(12);
+  auto blob = SkTextBlob::MakeFromString("A", sk_font);
+  ASSERT_TRUE(blob);
+  auto atlas =
+      CreateGlyphAtlas(*GetContext(), context.get(), *data_host_buffer,
+                       GlyphAtlas::Type::kAlphaBitmap, Matrix(), atlas_context,
+                       MakeTextFrameFromTextBlobSkia(blob));
+
+  SkImageInfo image_info = TypographerContextSkia::GetImageInfo(
+      *atlas, Size{100, 100}, /*support_light_glyphs=*/true);
+  EXPECT_EQ(image_info.colorType(), kRGBA_8888_SkColorType);
+}
+
+TEST(TypographerTest, SubpixelGlyphHashIsConsistentWithEquality) {
+  const Glyph glyph_a(42, Glyph::Type::kPath);
+  const Glyph glyph_b(43, Glyph::Type::kPath);
+  const Glyph glyph_high(0xFF42, Glyph::Type::kPath);
+  const Glyph glyph_a_bitmap(42, Glyph::Type::kBitmap);
+
+  GlyphProperties dark;
+  GlyphProperties dark_copy;
+  GlyphProperties light;
+  light.tone_or_color = GlyphProperties::kLightTone;
+  GlyphProperties light_copy;
+  light_copy.tone_or_color = GlyphProperties::kLightTone;
+  GlyphProperties transparent;
+  transparent.tone_or_color = Color::BlackTransparent();
+  GlyphProperties red;
+  red.tone_or_color = Color::Red();
+  GlyphProperties red_copy;
+  red_copy.tone_or_color = Color::Red();
+  GlyphProperties blue;
+  blue.tone_or_color = Color::Blue();
+  GlyphProperties stroked_default;
+  stroked_default.stroke = StrokeParameters{};
+  GlyphProperties stroked_neg_zero;
+  stroked_neg_zero.stroke = StrokeParameters{.width = -0.0f};
+  GlyphProperties stroked;
+  stroked.stroke = StrokeParameters{.width = 2.0f};
+  GlyphProperties stroked_copy;
+  stroked_copy.stroke = StrokeParameters{.width = 2.0f};
+  GlyphProperties stroked_wide;
+  stroked_wide.stroke = StrokeParameters{.width = 3.0f};
+  GlyphProperties stroked_round;
+  stroked_round.stroke = StrokeParameters{.width = 2.0f, .cap = Cap::kRound};
+  GlyphProperties stroked_bevel;
+  stroked_bevel.stroke = StrokeParameters{.width = 2.0f, .join = Join::kBevel};
+  GlyphProperties stroked_miter;
+  stroked_miter.stroke = StrokeParameters{.width = 2.0f, .miter_limit = 8.0f};
+  GlyphProperties red_stroked;
+  red_stroked.tone_or_color = Color::Red();
+  red_stroked.stroke = StrokeParameters{.width = 2.0f};
+  GlyphProperties red_stroked_copy;
+  red_stroked_copy.tone_or_color = Color::Red();
+  red_stroked_copy.stroke = StrokeParameters{.width = 2.0f};
+
+  // Keys that compare equal must hash equally.
+  const absl::Hash<SubpixelGlyph> hash;
+  EXPECT_EQ(hash(SubpixelGlyph(glyph_a, kSubpixel00, dark)),
+            hash(SubpixelGlyph(glyph_a, kSubpixel00, dark_copy)));
+  EXPECT_EQ(hash(SubpixelGlyph(glyph_a, kSubpixel00, light)),
+            hash(SubpixelGlyph(glyph_a, kSubpixel00, light_copy)));
+  EXPECT_EQ(hash(SubpixelGlyph(glyph_a, kSubpixel10, red)),
+            hash(SubpixelGlyph(glyph_a, kSubpixel10, red_copy)));
+  EXPECT_EQ(hash(SubpixelGlyph(glyph_a, kSubpixel01, stroked)),
+            hash(SubpixelGlyph(glyph_a, kSubpixel01, stroked_copy)));
+  EXPECT_EQ(hash(SubpixelGlyph(glyph_a, kSubpixel01, stroked_default)),
+            hash(SubpixelGlyph(glyph_a, kSubpixel01, stroked_neg_zero)));
+  EXPECT_EQ(hash(SubpixelGlyph(glyph_a, kSubpixel33, red_stroked)),
+            hash(SubpixelGlyph(glyph_a, kSubpixel33, red_stroked_copy)));
+
+  // Varying any hashed field should change the hash.
+  const SubpixelGlyph base(glyph_a, kSubpixel00, dark);
+  EXPECT_NE(hash(base), hash(SubpixelGlyph(glyph_b, kSubpixel00, dark)));
+  EXPECT_NE(hash(base), hash(SubpixelGlyph(glyph_high, kSubpixel00, dark)));
+  EXPECT_NE(hash(SubpixelGlyph(glyph_high, kSubpixel00, dark)),
+            hash(SubpixelGlyph(glyph_high, kSubpixel10, dark)));
+  EXPECT_NE(hash(base), hash(SubpixelGlyph(glyph_a, kSubpixel10, dark)));
+  EXPECT_NE(hash(base), hash(SubpixelGlyph(glyph_a, kSubpixel01, dark)));
+  EXPECT_NE(hash(base), hash(SubpixelGlyph(glyph_a, kSubpixel00, light)));
+  EXPECT_NE(hash(base), hash(SubpixelGlyph(glyph_a, kSubpixel00, transparent)));
+  EXPECT_NE(hash(base), hash(SubpixelGlyph(glyph_a, kSubpixel00, red)));
+  EXPECT_NE(hash(SubpixelGlyph(glyph_a, kSubpixel00, red)),
+            hash(SubpixelGlyph(glyph_a, kSubpixel00, blue)));
+  EXPECT_NE(hash(base),
+            hash(SubpixelGlyph(glyph_a, kSubpixel00, stroked_default)));
+  EXPECT_NE(hash(base), hash(SubpixelGlyph(glyph_a, kSubpixel00, stroked)));
+  const SubpixelGlyph base_stroked(glyph_a, kSubpixel00, stroked);
+  EXPECT_NE(hash(base_stroked),
+            hash(SubpixelGlyph(glyph_a, kSubpixel00, stroked_wide)));
+  EXPECT_NE(hash(base_stroked),
+            hash(SubpixelGlyph(glyph_a, kSubpixel00, stroked_round)));
+  EXPECT_NE(hash(base_stroked),
+            hash(SubpixelGlyph(glyph_a, kSubpixel00, stroked_bevel)));
+  EXPECT_NE(hash(base_stroked),
+            hash(SubpixelGlyph(glyph_a, kSubpixel00, stroked_miter)));
+  EXPECT_NE(hash(base_stroked),
+            hash(SubpixelGlyph(glyph_a, kSubpixel00, red_stroked)));
+
+  // Every distinct combination of glyph, subpixel offset and properties must
+  // be a distinct key in a hash map, and each must be found again.
+  absl::flat_hash_map<SubpixelGlyph, size_t, absl::Hash<SubpixelGlyph>,
+                      SubpixelGlyph::Equal>
+      map;
+  std::vector<SubpixelGlyph> keys;
+  for (const Glyph& glyph : {glyph_a, glyph_b, glyph_high, glyph_a_bitmap}) {
+    for (SubpixelPosition subpixel :
+         {kSubpixel00, kSubpixel10, kSubpixel01, kSubpixel33}) {
+      for (const GlyphProperties& properties :
+           {dark, light, transparent, red, blue, stroked_default, stroked,
+            stroked_wide, stroked_round, stroked_bevel, stroked_miter,
+            red_stroked}) {
+        keys.emplace_back(glyph, subpixel, properties);
+      }
+    }
+  }
+  for (size_t i = 0; i < keys.size(); i++) {
+    EXPECT_TRUE(map.emplace(keys[i], i).second) << i;
+  }
+  EXPECT_EQ(map.size(), keys.size());
+  for (size_t i = 0; i < keys.size(); i++) {
+    auto found = map.find(keys[i]);
+    ASSERT_NE(found, map.end()) << i;
+    EXPECT_EQ(found->second, i);
+  }
+  // An equal key is found rather than inserted again.
+  EXPECT_FALSE(
+      map.emplace(SubpixelGlyph(glyph_a, kSubpixel10, red_copy), 0u).second);
 }
 
 }  // namespace testing

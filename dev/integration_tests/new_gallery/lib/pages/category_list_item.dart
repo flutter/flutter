@@ -116,7 +116,9 @@ class _CategoryListItemState extends State<CategoryListItem> with SingleTickerPr
         ),
         Padding(
           padding: _childrenPadding.value,
-          child: ClipRect(child: Align(heightFactor: _childrenHeightFactor.value, child: child)),
+          child: ClipRect(
+            child: Align(heightFactor: _childrenHeightFactor.value, child: child),
+          ),
         ),
       ],
     );
@@ -127,10 +129,9 @@ class _CategoryListItemState extends State<CategoryListItem> with SingleTickerPr
     return AnimatedBuilder(
       animation: _controller.view,
       builder: _buildHeaderWithChildren,
-      child:
-          _controller.isDismissed
-              ? null
-              : _ExpandedCategoryDemos(category: widget.category, demos: widget.demos),
+      child: _controller.isDismissed
+          ? null
+          : _ExpandedCategoryDemos(category: widget.category, demos: widget.demos),
     );
   }
 }
@@ -166,7 +167,7 @@ class _CategoryHeader extends StatelessWidget {
         color: colorScheme.onBackground,
         clipBehavior: Clip.antiAlias,
         child: SizedBox(
-          width: MediaQuery.of(context).size.width,
+          width: MediaQuery.widthOf(context),
           child: InkWell(
             // Makes integration tests possible.
             key: ValueKey<String>('${category.name}CategoryHeader'),
@@ -192,9 +193,8 @@ class _CategoryHeader extends StatelessWidget {
                         padding: const EdgeInsetsDirectional.only(start: 8),
                         child: Text(
                           category.displayTitle(GalleryLocalizations.of(context)!)!,
-                          style: Theme.of(
-                            context,
-                          ).textTheme.headlineSmall!.apply(color: colorScheme.onSurface),
+                          style: Theme.of(context).textTheme.headlineSmall!
+                              .apply(color: colorScheme.onSurface),
                         ),
                       ),
                     ],
@@ -202,13 +202,12 @@ class _CategoryHeader extends StatelessWidget {
                 ),
                 Opacity(
                   opacity: chevronOpacity,
-                  child:
-                      chevronOpacity != 0
-                          ? Padding(
-                            padding: const EdgeInsetsDirectional.only(start: 8, end: 32),
-                            child: Icon(Icons.keyboard_arrow_up, color: colorScheme.onSurface),
-                          )
-                          : null,
+                  child: chevronOpacity != 0
+                      ? Padding(
+                          padding: const EdgeInsetsDirectional.only(start: 8, end: 32),
+                          child: Icon(Icons.keyboard_arrow_up, color: colorScheme.onSurface),
+                        )
+                      : null,
                 ),
               ],
             ),

@@ -36,6 +36,10 @@ class RuntimeDelegate {
                                SemanticsNodeUpdates update,
                                CustomAccessibilityActionUpdates actions) = 0;
 
+  virtual void SetApplicationLocale(std::string locale) = 0;
+
+  virtual void SetSemanticsTreeEnabled(bool enabled) = 0;
+
   virtual void HandlePlatformMessage(
       std::unique_ptr<PlatformMessage> message) = 0;
 
@@ -66,6 +70,8 @@ class RuntimeDelegate {
 
   virtual void RequestViewFocusChange(
       const ViewFocusChangeRequest& request) = 0;
+
+  virtual void ResetInternalState() = 0;
 
  protected:
   virtual ~RuntimeDelegate();

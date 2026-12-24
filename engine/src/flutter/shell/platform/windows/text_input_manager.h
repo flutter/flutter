@@ -12,7 +12,7 @@
 #include <string>
 
 #include "flutter/fml/macros.h"
-#include "flutter/shell/platform/common/geometry.h"
+#include "flutter/shell/geometry/geometry.h"
 
 namespace flutter {
 
@@ -80,6 +80,10 @@ class TextInputManager {
   /// Aborts composing, closes the candidates window, and clears the contents
   /// of the composing string.
   void AbortComposing();
+
+ protected:
+  // Reads the string selected by |type| from the IMM context of the window.
+  virtual std::optional<std::u16string> ReadImmString(int type) const;
 
  private:
   // Returns either the composing string or result string based on the value of

@@ -2,9 +2,12 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+import 'dart:io' as io;
+
 import 'package:collection/collection.dart';
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
+import 'package:process_runner/process_runner.dart';
 
 import 'environment.dart';
 import 'label.dart';
@@ -22,6 +25,34 @@ interface class Gn {
   const Gn.fromEnvironment(this._environment);
 
   final Environment _environment;
+
+  /// Describes why [pattern] matched nothing, with a next step when possible.
+  ///
+  /// If the pattern omits the `//flutter/` prefix and the corresponding
+  /// directory exists under `src/flutter`, suggests the prefixed pattern.
+  /// Otherwise, for a specific target, suggests how to list the targets that
+  /// do exist in the package.
+  String _noTargetsMatchedMessage(TargetPattern pattern) {
+    final message = StringBuffer('No targets matched the pattern `$pattern`.');
+
+    // The package without the leading `//` or trailing `...` (if recursive).
+    String dir = pattern.package.substring(2);
+    if (dir.endsWith('...')) {
+      dir = dir.substring(0, dir.length - 3);
+    }
+    final bool hasFlutterPrefix = dir == 'flutter' || dir.startsWith('flutter/');
+    if (dir.isNotEmpty &&
+        !hasFlutterPrefix &&
+        io.Directory(p.join(_environment.engine.flutterDir.path, dir)).existsSync()) {
+      message.write(' Did you mean `//flutter/${pattern.toString().substring(2)}`?');
+    } else if (pattern.target != null && pattern.target != 'all') {
+      final allInPackage = TargetPattern(pattern.package, 'all');
+      message.write(
+        ' To list the targets in `${pattern.package}`, run `et query targets $allInPackage`.',
+      );
+    }
+    return message.toString();
+  }
 
   String get _gnPath {
     return p.join(
@@ -44,8 +75,8 @@ interface class Gn {
   ///
   /// See also: <https://gn.googlesource.com/gn/+/main/docs/reference.md#cmd_desc>.
   Future<List<BuildTarget>> desc(String outDir, TargetPattern pattern) async {
-    final command = [_gnPath, 'desc', '--format=json', outDir, pattern.toGnPattern()];
-    final process = await _environment.processRunner.runProcess(
+    final List<String> command = [_gnPath, 'desc', '--format=json', outDir, pattern.toGnPattern()];
+    final ProcessRunnerResult process = await _environment.processRunner.runProcess(
       command,
       workingDirectory: _environment.engine.srcDir,
       failOk: true,
@@ -55,17 +86,9 @@ interface class Gn {
       // "The input testing/foo:foo matches no targets, configs or files."
       //
       // Then report a nicer error, versus a fatal error.
-      final stdout = process.stdout;
+      final String stdout = process.stdout;
       if (stdout.contains('matches no targets, configs or files')) {
-        final gnPattern = pattern.toGnPattern();
-        if (!gnPattern.startsWith('//flutter')) {
-          _environment.logger.warning(
-            'No targets matched the pattern `$gnPattern`.'
-            'Did you mean `//flutter/$gnPattern`?',
-          );
-        } else {
-          _environment.logger.warning('No targets matched the pattern `${pattern.toGnPattern()}`');
-        }
+        _environment.logger.warning(_noTargetsMatchedMessage(pattern));
         return [];
       }
 
@@ -90,16 +113,25 @@ interface class Gn {
         .asMap()
         .entries
         .map((entry) {
-          final label = entry.key;
-          final properties = entry.value;
+          final String label = entry.key;
+          final Object? properties = entry.value;
           if (properties is! Map<String, Object?>) {
             return null;
           }
-          final target = BuildTarget._fromJson(label, JsonObject(properties));
+          final BuildTarget? target;
+          try {
+            target = BuildTarget._fromJson(label, JsonObject(properties));
+          } on FormatException catch (e) {
+            // A single target engine_tool cannot represent should not prevent
+            // reporting every other target.
+            _environment.logger.warning('Skipping $label: ${e.message}');
+            return null;
+          }
           if (target == null) {
-            _environment.logger.warning(
-              'Unknown target type for $label: type=${properties['type']}',
-            );
+            // Most targets in the engine are types engine_tool does not need to
+            // represent (e.g. source_set, copy, action_foreach), so only report
+            // them in verbose mode; a full `gn desc //...` has well over 1000.
+            _environment.logger.info('Unknown target type for $label: type=${properties['type']}');
             return null;
           }
           return target;
@@ -119,12 +151,12 @@ sealed class BuildTarget {
     required bool testOnly,
     required JsonObject json,
   }) {
-    final metadata = json.objectOrNull('metadata');
+    final JsonObject? metadata = json.objectOrNull('metadata');
     if (metadata != null) {
-      final actionTypes = metadata.stringListOrNull('action_type');
+      final List<String>? actionTypes = metadata.stringListOrNull('action_type');
       if (actionTypes != null && actionTypes.contains('dart_test')) {
         final String executable;
-        final outputs = json.stringListOrNull('outputs');
+        final List<String>? outputs = json.stringListOrNull('outputs');
         if (outputs == null || outputs.isEmpty) {
           throw StateError('Expected at least one output for $label');
         }

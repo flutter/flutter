@@ -5,10 +5,30 @@
 #ifndef FLUTTER_SHELL_PLATFORM_ANDROID_PLATFORM_VIEW_ANDROID_JNI_IMPL_H_
 #define FLUTTER_SHELL_PLATFORM_ANDROID_PLATFORM_VIEW_ANDROID_JNI_IMPL_H_
 
+#include <functional>
+#include <string>
+#include <vector>
+
 #include "flutter/fml/platform/android/jni_weak_ref.h"
 #include "flutter/shell/platform/android/jni/platform_view_android_jni.h"
 
 namespace flutter {
+
+//------------------------------------------------------------------------------
+/// @brief      Returns the handle from the first entry of `search_paths` that
+///             `open_library` loads (returns non-null for), or nullptr if none
+///             of them load.
+///
+///             Paths are tried in order, i.e. in descending priority: this
+///             matches the contract documented on
+///             `FlutterJNI.loadDartDeferredLibrary`, so callers list the most
+///             trusted candidate first. The loader is a parameter (rather than
+///             calling `dlopen` directly) so the ordering can be covered by
+///             unit tests; production callers pass a `dlopen` wrapper.
+///
+void* FindFirstLoadableLibrary(
+    const std::vector<std::string>& search_paths,
+    const std::function<void*(const std::string&)>& open_library);
 
 //------------------------------------------------------------------------------
 /// @brief      Concrete implementation of `PlatformViewAndroidJNI` that is
@@ -16,8 +36,12 @@ namespace flutter {
 ///
 class PlatformViewAndroidJNIImpl final : public PlatformViewAndroidJNI {
  public:
+  using NativeWindowFromSurfaceFn =
+      std::function<AndroidNativeWindow::Handle(JNIEnv*, jobject)>;
+
   explicit PlatformViewAndroidJNIImpl(
-      const fml::jni::JavaObjectWeakGlobalRef& java_object);
+      const fml::jni::JavaObjectWeakGlobalRef& java_object,
+      NativeWindowFromSurfaceFn native_window_from_surface = nullptr);
 
   ~PlatformViewAndroidJNIImpl() override;
 
@@ -34,6 +58,8 @@ class PlatformViewAndroidJNIImpl final : public PlatformViewAndroidJNI {
       std::vector<std::string> strings,
       std::vector<std::vector<uint8_t>> string_attribute_args) override;
 
+  void FlutterViewSetApplicationLocale(std::string locale) override;
+
   void FlutterViewUpdateCustomAccessibilityActions(
       std::vector<uint8_t> actions_buffer,
       std::vector<std::string> strings) override;
@@ -41,6 +67,8 @@ class PlatformViewAndroidJNIImpl final : public PlatformViewAndroidJNI {
   void FlutterViewOnFirstFrame() override;
 
   void FlutterViewOnPreEngineRestart() override;
+
+  void FlutterViewSetSemanticsTreeEnabled(bool enabled) override;
 
   void SurfaceTextureAttachToGLContext(JavaLocalRef surface_texture,
                                        int textureId) override;
@@ -104,14 +132,15 @@ class PlatformViewAndroidJNIImpl final : public PlatformViewAndroidJNI {
                                       int configuration_id) const override;
 
   // New Platform View Support.
-  ASurfaceTransaction* createTransaction() override;
+  ASurfaceTransaction* createTransaction(
+      std::function<void()>& out_publish_callback) override;
+
+  void sealFrameTransactions() override;
 
   void swapTransaction() override;
 
-  void applyTransaction() override;
-
   std::unique_ptr<PlatformViewAndroidJNI::OverlayMetadata>
-  createOverlaySurface2() override;
+  createOverlaySurface2(int32_t width, int32_t height) override;
 
   void destroyOverlaySurface2() override;
 
@@ -124,15 +153,22 @@ class PlatformViewAndroidJNIImpl final : public PlatformViewAndroidJNI {
                               int32_t viewHeight,
                               MutatorsStack mutators_stack) override;
 
+  void hidePlatformView2(int32_t view_id) override;
+
   void showOverlaySurface2() override;
 
   void hideOverlaySurface2() override;
 
   void onEndFrame2() override;
 
+  void MaybeResizeSurfaceView(int32_t width, int32_t height) const override;
+
  private:
   // Reference to FlutterJNI object.
   const fml::jni::JavaObjectWeakGlobalRef java_object_;
+
+  // Optional test seam replacing ANativeWindow_fromSurface.
+  NativeWindowFromSurfaceFn native_window_from_surface_;
 
   FML_DISALLOW_COPY_AND_ASSIGN(PlatformViewAndroidJNIImpl);
 };

@@ -21,10 +21,9 @@ Future<void> testMain() async {
   );
 
   test('empty paragraph', () {
-    const double fontSize = 10.0;
-    final ui.Paragraph paragraph = ui.ParagraphBuilder(
-      ui.ParagraphStyle(fontSize: fontSize),
-    ).build();
+    const fontSize = 10.0;
+    final ui.Paragraph paragraph = ui.ParagraphBuilder(ui.ParagraphStyle(fontSize: fontSize))
+        .build();
     paragraph.layout(const ui.ParagraphConstraints(width: double.infinity));
 
     expect(paragraph.getLineMetricsAt(0), isNull);
@@ -34,7 +33,7 @@ Future<void> testMain() async {
 
   test('Basic line related metrics', () {
     const double fontSize = 10;
-    final ui.ParagraphBuilder builder = ui.ParagraphBuilder(
+    final builder = ui.ParagraphBuilder(
       ui.ParagraphStyle(
         fontStyle: ui.FontStyle.normal,
         fontWeight: ui.FontWeight.normal,
@@ -60,9 +59,8 @@ Future<void> testMain() async {
   });
 
   test('respects paragraph height', () {
-    final ui.ParagraphBuilder builder = ui.ParagraphBuilder(
-      ui.ParagraphStyle(fontSize: 10, height: 1.5),
-    )..addText('A' * 10);
+    final builder = ui.ParagraphBuilder(ui.ParagraphStyle(fontSize: 10, height: 1.5))
+      ..addText('A' * 10);
     final ui.Paragraph paragraph = builder.build();
     paragraph.layout(const ui.ParagraphConstraints(width: double.infinity));
 
@@ -74,7 +72,7 @@ Future<void> testMain() async {
 
   test('Basic glyph metrics', () {
     const double fontSize = 10;
-    final ui.ParagraphBuilder builder = ui.ParagraphBuilder(
+    final builder = ui.ParagraphBuilder(
       ui.ParagraphStyle(
         fontStyle: ui.FontStyle.normal,
         fontWeight: ui.FontWeight.normal,
@@ -103,8 +101,8 @@ Future<void> testMain() async {
   });
 
   test('Basic glyph metrics - hit test', () {
-    const double fontSize = 10.0;
-    final ui.ParagraphBuilder builder = ui.ParagraphBuilder(
+    const fontSize = 10.0;
+    final builder = ui.ParagraphBuilder(
       ui.ParagraphStyle(fontSize: fontSize, fontFamily: 'FlutterTest'),
     )..addText('Test\nTest');
     final ui.Paragraph paragraph = builder.build();
@@ -123,10 +121,10 @@ Future<void> testMain() async {
   });
 
   test('rounding hack is always disabled', () {
-    const double fontSize = 1.25;
-    const String text = '12345';
+    const fontSize = 1.25;
+    const text = '12345';
     assert((fontSize * text.length).truncate() != fontSize * text.length);
-    final ui.ParagraphBuilder builder = ui.ParagraphBuilder(
+    final builder = ui.ParagraphBuilder(
       ui.ParagraphStyle(fontSize: fontSize, fontFamily: 'FlutterTest'),
     );
     builder.addText(text);
@@ -142,6 +140,81 @@ Future<void> testMain() async {
     }
   });
 
+  test('getLineBoundary respects position affinity at a soft wrap', () {
+    const fontSize = 10.0;
+    final builder = ui.ParagraphBuilder(
+      ui.ParagraphStyle(fontSize: fontSize, fontFamily: 'FlutterTest'),
+    )..addText('Test Text');
+    final ui.Paragraph paragraph = builder.build();
+    // The test font is square, so five characters fit and the text wraps to
+    // 'Test ' and 'Text'.
+    paragraph.layout(const ui.ParagraphConstraints(width: fontSize * 5.0));
+    expect(paragraph.computeLineMetrics(), hasLength(2));
+
+    // Offset 5 is the seam: it is both the end of the first line and the start
+    // of the second, so only the affinity distinguishes the two. Downstream
+    // means the start of the second line.
+    expect(
+      paragraph.getLineBoundary(const ui.TextPosition(offset: 5)),
+      const ui.TextRange(start: 5, end: 9),
+    );
+
+    // Upstream means the end of the first line.
+    expect(
+      paragraph.getLineBoundary(
+        const ui.TextPosition(offset: 5, affinity: ui.TextAffinity.upstream),
+      ),
+      const ui.TextRange(start: 0, end: 5),
+    );
+
+    // Away from the seam the affinity makes no difference. Downstream at 0 and
+    // upstream at 2 both resolve to the first line.
+    expect(
+      paragraph.getLineBoundary(const ui.TextPosition(offset: 0)),
+      const ui.TextRange(start: 0, end: 5),
+    );
+    expect(
+      paragraph.getLineBoundary(
+        const ui.TextPosition(offset: 2, affinity: ui.TextAffinity.upstream),
+      ),
+      const ui.TextRange(start: 0, end: 5),
+    );
+
+    // The end of the last line has no following line to move to.
+    expect(
+      paragraph.getLineBoundary(const ui.TextPosition(offset: 9)),
+      const ui.TextRange(start: 5, end: 9),
+    );
+  });
+
+  test('getLineBoundary is unaffected by affinity at a hard line break', () {
+    const fontSize = 10.0;
+    final builder = ui.ParagraphBuilder(
+      ui.ParagraphStyle(fontSize: fontSize, fontFamily: 'FlutterTest'),
+    )..addText('Test\nText');
+    final ui.Paragraph paragraph = builder.build();
+    paragraph.layout(const ui.ParagraphConstraints(width: double.infinity));
+    expect(paragraph.computeLineMetrics(), hasLength(2));
+
+    // Unlike a soft wrap, the newline occupies an offset of its own, so the
+    // first line's end and the second line's start are not the same position
+    // and there is no seam for the affinity to disambiguate.
+    expect(
+      paragraph.getLineBoundary(const ui.TextPosition(offset: 4)),
+      const ui.TextRange(start: 0, end: 4),
+    );
+    expect(
+      paragraph.getLineBoundary(
+        const ui.TextPosition(offset: 4, affinity: ui.TextAffinity.upstream),
+      ),
+      const ui.TextRange(start: 0, end: 4),
+    );
+    expect(
+      paragraph.getLineBoundary(const ui.TextPosition(offset: 5)),
+      const ui.TextRange(start: 5, end: 9),
+    );
+  });
+
   group('when flutter tester emulation is enabled', () {
     setUp(() {
       ui_web.TestEnvironment.setUp(const ui_web.TestEnvironment.flutterTester());
@@ -151,7 +224,7 @@ Future<void> testMain() async {
     });
 
     test('overrides with flutter test font', () {
-      final ui.ParagraphBuilder builder = ui.ParagraphBuilder(ui.ParagraphStyle());
+      final builder = ui.ParagraphBuilder(ui.ParagraphStyle());
       builder.pushStyle(ui.TextStyle(fontSize: 10.0, fontFamily: 'Roboto'));
       builder.addText('XXXX');
       final ui.Paragraph paragraph = builder.build();
@@ -168,7 +241,7 @@ Future<void> testMain() async {
     });
 
     test('uses flutter test font by default', () {
-      final ui.ParagraphBuilder builder = ui.ParagraphBuilder(ui.ParagraphStyle());
+      final builder = ui.ParagraphBuilder(ui.ParagraphStyle());
       builder.pushStyle(ui.TextStyle(fontSize: 10.0));
       builder.addText('XXXX');
       final ui.Paragraph paragraph = builder.build();
@@ -194,7 +267,7 @@ Future<void> testMain() async {
     });
 
     test('uses specified font', () {
-      final ui.ParagraphBuilder builder = ui.ParagraphBuilder(ui.ParagraphStyle());
+      final builder = ui.ParagraphBuilder(ui.ParagraphStyle());
       builder.pushStyle(ui.TextStyle(fontSize: 16.0, fontFamily: 'Roboto'));
       builder.addText('O');
       final ui.Paragraph paragraph = builder.build();
@@ -205,8 +278,8 @@ Future<void> testMain() async {
       final ui.LineMetrics? metrics = paragraph.getLineMetricsAt(0);
       expect(metrics, isNotNull);
 
-      // In Roboto, the width should be 11 here. In the test font, it would be square (16 points)
-      expect(metrics!.width, 11);
+      // In Roboto, 'O' is ~11 points wide. In the square test font, it would be 16.
+      expect(metrics!.width, closeTo(11, 0.05));
     });
   });
 }

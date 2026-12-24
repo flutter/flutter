@@ -63,11 +63,11 @@ class FrameTiming {
 
  private:
   fml::TimePoint data_[kCount];
-  uint64_t frame_number_;
-  size_t layer_cache_count_;
-  size_t layer_cache_bytes_;
-  size_t picture_cache_count_;
-  size_t picture_cache_bytes_;
+  uint64_t frame_number_ = 0;
+  size_t layer_cache_count_ = 0;
+  size_t layer_cache_bytes_ = 0;
+  size_t picture_cache_count_ = 0;
+  size_t picture_cache_bytes_ = 0;
 };
 
 using TaskObserverAdd =
@@ -88,6 +88,8 @@ using MappingCallback = std::function<std::unique_ptr<fml::Mapping>(void)>;
 using Mappings = std::vector<std::unique_ptr<const fml::Mapping>>;
 using MappingsCallback = std::function<Mappings(void)>;
 
+using FrameBuiltCallback =
+    std::function<void(fml::TimePoint build_start, fml::TimePoint build_end)>;
 using FrameRasterizedCallback = std::function<void(const FrameTiming&)>;
 
 class DartIsolate;
@@ -137,6 +139,12 @@ struct Settings {
   // the VM service isolate.
   std::vector<std::string> vmservice_snapshot_library_path;
 
+  // Callbacks returning mappings for the VM service isolate snapshot data and
+  // instructions (used in AOT mode and checked before
+  // `vmservice_snapshot_library_path`).
+  MappingCallback vmservice_snapshot_data;
+  MappingCallback vmservice_snapshot_instr;
+
   std::string application_kernel_asset;       // deprecated
   std::string application_kernel_list_asset;  // deprecated
   MappingsCallback application_kernels;
@@ -160,7 +168,6 @@ struct Settings {
   bool enable_dart_profiling = false;
   bool profile_startup = false;
   bool disable_dart_asserts = false;
-  bool enable_serial_gc = false;
   bool profile_microtasks = false;
 
   // Whether embedder only allows secure connections.
@@ -201,6 +208,9 @@ struct Settings {
   // the VM service.
   bool disable_service_auth_codes = true;
 
+  // Determines whether WebSocket origin checks are disabled for the VM service.
+  bool disable_service_origin_check = false;
+
   // Determine whether the vmservice should fallback to automatic port selection
   // after failing to bind to a specified port.
   bool enable_service_port_fallback = false;
@@ -238,8 +248,16 @@ struct Settings {
   // Whether to lazily initialize impeller PSO state.
   bool impeller_enable_lazy_shader_mode = false;
 
-  // An experimental mode that antialiases lines.
-  bool impeller_antialiased_lines = false;
+  // Whether to use SDFs for rendering in Impeller.
+  bool impeller_use_sdfs = false;
+
+  // Whether the origin of the default framebuffer (framebuffer 0) is the
+  // top-left of the window rather than OpenGL's usual bottom-left.
+  //
+  // Set by embedders whose window surface is created with an inverted Y axis,
+  // such as ANGLE's EGL_SURFACE_ORIENTATION_INVERT_Y_ANGLE. Only meaningful
+  // for OpenGL ES backends.
+  bool impeller_top_left_default_framebuffer_origin = false;
 
   // Log a warning during shell initialization if Impeller is not enabled.
   bool warn_on_impeller_opt_out = false;
@@ -331,6 +349,12 @@ struct Settings {
   fml::UniqueFD::element_type assets_dir =
       fml::UniqueFD::traits_type::InvalidValue();
   std::string assets_path;
+
+  // Callback invoked synchronously on the UI thread with the frame's build
+  // start and end timestamps (FrameTiming::kBuildStart /
+  // FrameTiming::kBuildFinish) once a built frame is committed to the pipeline.
+  // Not called for frames that reuse the last layer trees or fail to commit.
+  FrameBuiltCallback frame_built_callback;
 
   // Callback to handle the timings of a rasterized frame. This is called as
   // soon as a frame is rasterized.

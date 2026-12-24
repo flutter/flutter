@@ -5,22 +5,58 @@
 import 'package:args/args.dart';
 import 'package:args/command_runner.dart';
 import 'package:completion/completion.dart';
-import 'package:file/file.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 
 import '../artifacts.dart';
+import '../base/bot_detector.dart';
 import '../base/common.dart';
-import '../base/context.dart';
 import '../base/file_system.dart';
+import '../base/io.dart';
+import '../base/logger.dart';
+import '../base/os.dart';
+import '../base/platform.dart';
+import '../base/process.dart';
 import '../base/terminal.dart';
+import '../base/time.dart';
+import '../base/user_messages.dart';
 import '../base/utils.dart';
 import '../cache.dart';
+import '../context/tool_context.dart';
 import '../convert.dart';
-import '../globals.dart' as globals;
+import '../device.dart';
+import '../experimental/extension_manager.dart';
+import '../features.dart';
+import '../reporting/analytics_provider.dart';
 import '../resident_runner.dart';
 import '../tester/flutter_tester.dart';
 import '../version.dart';
 import '../web/web_device.dart';
+import 'flutter_command.dart';
+import 'local_engine.dart';
+
+/// Dependencies required by [FlutterCommandRunner].
+abstract interface class FlutterCommandRunnerContext
+    implements
+        AnalyticsProvider,
+        ArtifactsProvider,
+        BotDetectorProvider,
+        CacheProvider,
+        DeviceManagerProvider,
+        DevtoolsLauncherProvider,
+        ExtensionManagerProvider,
+        FeatureFlagsProvider,
+        FileSystemProvider,
+        FlutterVersionProvider,
+        LocalEngineLocatorProvider,
+        LoggerProvider,
+        OperatingSystemUtilsProvider,
+        OutputPreferencesProvider,
+        PlatformProvider,
+        ShutdownHooksProvider,
+        StdioProvider,
+        SystemClockProvider,
+        ToolContextProvider,
+        UserMessagesProvider {}
 
 /// Common flutter command line options.
 abstract final class FlutterGlobalOptions {
@@ -47,11 +83,13 @@ abstract final class FlutterGlobalOptions {
   static const kWrapColumnOption = 'wrap-column';
   static const kWrapFlag = 'wrap';
   static const kDebugLogsDirectoryFlag = 'debug-logs-dir';
+  static const kExtensionsFlag = 'extensions';
 }
 
 class FlutterCommandRunner extends CommandRunner<void> {
-  FlutterCommandRunner({bool verboseHelp = false})
-    : super(
+  FlutterCommandRunner({required this._context, this._verboseHelp = false})
+    : _argParser = _createInitialArgParser(_context.outputPreferences),
+      super(
         'flutter',
         'Manage your Flutter app development.\n'
             '\n'
@@ -63,6 +101,51 @@ class FlutterCommandRunner extends CommandRunner<void> {
             '  flutter run [options]\n'
             '    Run your Flutter application on an attached device or in an emulator.',
       ) {
+    _populateOptions(argParser, verboseHelp: _verboseHelp);
+  }
+
+  final FlutterCommandRunnerContext _context;
+
+  static ArgParser _createInitialArgParser(OutputPreferences outputPreferences) {
+    return ArgParser(
+      allowTrailingOptions: false,
+      usageLineLength: outputPreferences.wrapText ? outputPreferences.wrapColumn : null,
+    );
+  }
+
+  final bool _verboseHelp;
+
+  @override
+  ArgParser get argParser => _argParser;
+  ArgParser _argParser;
+
+  static ArgParser _createGlobalArgParser() {
+    final parser = ArgParser(allowTrailingOptions: false)
+      ..addFlag('help', abbr: 'h', negatable: false, help: 'Print this usage information.')
+      ..addCommand('help');
+    _populateOptions(parser, verboseHelp: false);
+    return parser;
+  }
+
+  /// The name of the command in [args], or null if there isn't one.
+  ///
+  /// Global options can come before the command, so it can't be found by
+  /// position. A throwaway parser walks past them instead: trailing options are
+  /// disabled, so parsing stops at the command and leaves it at the head of
+  /// [ArgResults.rest]. `help` is the exception, since the command runner
+  /// registers it on the parser itself and so reports it as a parsed command.
+  static String? findCommandName(List<String> args) {
+    final ArgResults results;
+    try {
+      results = _createGlobalArgParser().parse(args);
+    } on ArgParserException {
+      // The real parser will complain about these later.
+      return null;
+    }
+    return results.command?.name ?? results.rest.firstOrNull;
+  }
+
+  static void _populateOptions(ArgParser argParser, {required bool verboseHelp}) {
     argParser.addFlag(
       FlutterGlobalOptions.kVerboseFlag,
       abbr: 'v',
@@ -146,16 +229,13 @@ class FlutterCommandRunner extends CommandRunner<void> {
       negatable: false,
       help: 'Suppress analytics reporting for the current CLI invocation.',
     );
-    argParser.addOption(
-      FlutterGlobalOptions.kPackagesOption,
-      hide: !verboseHelp,
-      help: 'Path to your "package_config.json" file.',
-    );
+    argParser.addDescriptor(CommonOptions.packages, verboseHelp: verboseHelp);
+    argParser.addDescriptor(CommonOptions.printDtd, verboseHelp: verboseHelp);
     argParser.addFlag(
-      FlutterGlobalOptions.kPrintDtd,
-      negatable: false,
-      help: 'Print the address of the Dart Tooling Daemon, if one is hosted by the Flutter CLI.',
+      FlutterGlobalOptions.kExtensionsFlag,
+      defaultsTo: true,
       hide: !verboseHelp,
+      help: 'Whether to load Flutter tool extensions (pass "--no-extensions" for safe mode).',
     );
 
     if (verboseHelp) {
@@ -191,14 +271,7 @@ class FlutterCommandRunner extends CommandRunner<void> {
           'platform (e.g. MacOS ARM64) but intend to run Flutter on another (e.g. Android).',
     );
 
-    argParser.addOption(
-      FlutterGlobalOptions.kLocalWebSDKOption,
-      hide: !verboseHelp,
-      help:
-          'Name of a build output within the engine out directory, if you are building Flutter locally.\n'
-          'Use this to select a specific version of the web sdk if you have built multiple engine targets.\n'
-          'This path is relative to "--local-engine-src-path" (see above).',
-    );
+    argParser.addDescriptor(CommonOptions.localWebSdk, verboseHelp: verboseHelp);
 
     if (verboseHelp) {
       argParser.addSeparator('Options for testing the "flutter" tool itself:');
@@ -217,44 +290,40 @@ class FlutterCommandRunner extends CommandRunner<void> {
       hide: !verboseHelp,
       help: 'List the special "web-server" device in device listings.',
     );
-    argParser.addFlag(
-      FlutterGlobalOptions.kContinuousIntegrationFlag,
-      negatable: false,
-      help: 'Enable a set of CI-specific test debug settings.',
-      hide: !verboseHelp,
-    );
-    argParser.addOption(
-      FlutterGlobalOptions.kDebugLogsDirectoryFlag,
-      help: 'Path to a directory where logs for debugging may be added.',
-      hide: !verboseHelp,
-    );
+    argParser.addDescriptor(CommonOptions.ci, verboseHelp: verboseHelp);
+    argParser.addDescriptor(CommonOptions.debugLogsDir, verboseHelp: verboseHelp);
+  }
+
+  void _updateArgParser({required int? wrapColumn}) {
+    _argParser = ArgParser(allowTrailingOptions: false, usageLineLength: wrapColumn);
+
+    argParser.addFlag('help', abbr: 'h', negatable: false, help: 'Print this usage information.');
+
+    _populateOptions(argParser, verboseHelp: _verboseHelp);
+
+    for (final MapEntry(:String key, :Command<void> value) in commands.entries) {
+      argParser.addCommand(key, value.argParser);
+    }
   }
 
   @override
-  ArgParser get argParser => _argParser;
-  final _argParser = ArgParser(
-    allowTrailingOptions: false,
-    usageLineLength: globals.outputPreferences.wrapText
-        ? globals.outputPreferences.wrapColumn
-        : null,
-  );
-
-  @override
   String get usageFooter {
+    final OutputPreferences outputPreferences = _context.outputPreferences;
     return wrapText(
       'Run "flutter help -v" for verbose help output, including less commonly used options.',
-      columnWidth: globals.outputPreferences.wrapColumn,
-      shouldWrap: globals.outputPreferences.wrapText,
+      columnWidth: outputPreferences.wrapColumn,
+      shouldWrap: outputPreferences.wrapText,
     );
   }
 
   @override
   String get usage {
     final String usageWithoutDescription = super.usage.substring(description.length + 2);
+    final OutputPreferences outputPreferences = _context.outputPreferences;
     final String prefix = wrapText(
       description,
-      shouldWrap: globals.outputPreferences.wrapText,
-      columnWidth: globals.outputPreferences.wrapColumn,
+      shouldWrap: outputPreferences.wrapText,
+      columnWidth: outputPreferences.wrapColumn,
     );
     return '$prefix\n\n$usageWithoutDescription';
   }
@@ -285,13 +354,16 @@ class FlutterCommandRunner extends CommandRunner<void> {
   late bool _machineFlagPresentInAnyCliArg;
 
   @override
-  Future<void> run(Iterable<String> args) {
+  Future<void> run(Iterable<String> args) async {
+    var exitWithCodeOne = false;
+
     // Have invocations of 'build', 'custom-devices', and 'pub' print out
     // their sub-commands.
     // TODO(ianh): Move this to the Build command itself somehow.
     if (args.length == 1) {
       if (args.first == 'build') {
         args = <String>['build', '-h'];
+        exitWithCodeOne = true;
       } else if (args.first == 'custom-devices') {
         args = <String>['custom-devices', '-h'];
       } else if (args.first == 'pub') {
@@ -300,7 +372,128 @@ class FlutterCommandRunner extends CommandRunner<void> {
     }
 
     _machineFlagPresentInAnyCliArg = args.contains('--${FlutterGlobalOptions.kMachineFlag}');
-    return super.run(args);
+    if (_machineFlagPresentInAnyCliArg) {
+      _context.extensionManager.enableMachineMode();
+    }
+    await _initializeDynamicOptions(args);
+    await super.run(args);
+    if (exitWithCodeOne) {
+      // No need to print anything because the help was already printed.
+      await exitWithHooks(
+        1,
+        analytics: _context.analytics,
+        logger: _context.logger,
+        shutdownHooks: _context.shutdownHooks,
+      );
+    }
+  }
+
+  /// Traverses [args] to identify the target command being invoked and triggers
+  /// dynamic option initialization (via [FlutterCommand.initializeDynamicOptions])
+  /// before argument parsing begins.
+  Future<void> _initializeDynamicOptions(Iterable<String> args) async {
+    final (:Command<void>? command, :bool extensionsEnabled) = _findTargetCommand(args);
+    if (!extensionsEnabled) {
+      _context.extensionManager.disable();
+      return;
+    }
+    if (!_context.featureFlags.isToolExtensionsEnabled) {
+      return;
+    }
+    var current = command;
+    if (current?.name == 'help') {
+      // If the top-level 'help' command was matched (e.g. `flutter help config` or `flutter help --verbose config`),
+      // identify the target command whose help documentation is requested rather than the help command itself.
+      current =
+          _findTargetCommand(args.skipWhile((String arg) => arg == 'help' || arg.startsWith('-')))
+              .command ??
+          current;
+    }
+    var rebuiltAnyParser = false;
+    while (current != null) {
+      if (current case final FlutterCommand flutterCommand) {
+        final ArgParser previousParser = flutterCommand.argParser;
+        await flutterCommand.initializeDynamicOptions();
+        if (!identical(previousParser, flutterCommand.argParser)) {
+          rebuiltAnyParser = true;
+        }
+      }
+      current = current.parent;
+    }
+    if (rebuiltAnyParser) {
+      // `initializeDynamicOptions()` rebuilds `command.argParser` via `ExtensionArgParserMixin`,
+      // so `_argParser` must re-register command parsers before `super.run(args)` parses CLI flags.
+      final OutputPreferences outputPreferences = _context.outputPreferences;
+      _updateArgParser(
+        wrapColumn: outputPreferences.wrapText ? outputPreferences.wrapColumn : null,
+      );
+    }
+  }
+
+  /// Helper to find the target command from [args] and determine whether
+  /// tool extensions are enabled (`--no-extensions` disables them).
+  ///
+  /// Skips global and command-level options and their values so that
+  /// non-option arguments are matched against registered command and
+  /// subcommand names. Stops scanning at `--`. If both `--extensions` and
+  /// `--no-extensions` appear, the last one wins.
+  ({Command<void>? command, bool extensionsEnabled}) _findTargetCommand(Iterable<String> args) {
+    Map<String, Command<void>> commandsMap = commands;
+    Command<void>? lastFoundCommand;
+    ArgParser currentParser = argParser;
+    final List<String> argsList = args.toList();
+    var extensionsEnabled = true;
+    var i = 0;
+    while (i < argsList.length) {
+      final String arg = argsList[i];
+      if (arg == '--') {
+        break;
+      }
+      // Options and flags start with '-'.
+      if (arg.startsWith('-')) {
+        if (arg == '--${FlutterGlobalOptions.kExtensionsFlag}') {
+          extensionsEnabled = true;
+        } else if (arg == '--no-${FlutterGlobalOptions.kExtensionsFlag}') {
+          extensionsEnabled = false;
+        }
+        i += _optionTokenCount(currentParser, arg);
+      } else {
+        if (commandsMap[arg] case final matchedCommand?) {
+          lastFoundCommand = matchedCommand;
+          final Command<void>(
+            subcommands: Map<String, Command<void>> nextCommands,
+            argParser: ArgParser nextParser,
+          ) = matchedCommand;
+          commandsMap = nextCommands;
+          currentParser = nextParser;
+        }
+        i++;
+      }
+    }
+    return (command: lastFoundCommand, extensionsEnabled: extensionsEnabled);
+  }
+
+  /// Returns the number of argument tokens consumed by [arg] against [parser]
+  /// (`2` for non-flag options with a separate value argument like `-d linux`,
+  /// `1` otherwise).
+  int _optionTokenCount(ArgParser parser, String arg) {
+    var name = arg;
+    while (name.startsWith('-')) {
+      name = name.substring(1);
+    }
+    // Option with inline value (e.g., '--device-id=foo' or '-d=foo'): consumes 1 argument token.
+    if (name.contains('=')) {
+      return 1;
+    }
+    final Option? option =
+        parser.findByNameOrAlias(name) ??
+        parser.findByAbbreviation(name) ??
+        argParser.findByNameOrAlias(name) ??
+        argParser.findByAbbreviation(name);
+    if (option != null) {
+      return option.isFlag ? 1 : 2;
+    }
+    return 1;
   }
 
   /// Whether to perform a flutter version check, which prints a warning if old.
@@ -308,10 +501,11 @@ class FlutterCommandRunner extends CommandRunner<void> {
   /// This method should be narrowly used in the following manner:
   /// ```dart
   /// if (await _shouldCheckForUpdates(topLevelResult)) {
-  ///   await globals.flutterVersion.checkFlutterVersionFreshness();
+  ///   await flutterVersion.checkFlutterVersionFreshness();
   /// }
   /// ```
   Future<bool> _shouldCheckForUpdates(ArgResults topLevelResults) async {
+    final FlutterCommandRunnerContext(:BotDetector botDetector, :Stdio stdio) = _context;
     // Check if the user has explicitly requested a version check.
     final bool versionCheckFlag =
         topLevelResults[FlutterGlobalOptions.kVersionCheckFlag] as bool? ?? false;
@@ -322,7 +516,9 @@ class FlutterCommandRunner extends CommandRunner<void> {
     }
 
     // Running the "upgrade" command is already checking, don't check twice.
-    if (topLevelResults.command?.name == 'upgrade') {
+    // The "daemon" command is a non-interactive JSON-RPC server and should not
+    // run git version checks unless explicitly requested.
+    if (topLevelResults.command?.name case 'upgrade' || 'daemon') {
       return false;
     }
 
@@ -339,8 +535,8 @@ class FlutterCommandRunner extends CommandRunner<void> {
 
     // e.g. `flutter bash-completion` or `flutter zsh-completion`
     final bool isShellCompletionCommand =
-        !globals.stdio.hasTerminal && (topLevelResults.command?.name ?? '').endsWith('-completion');
-    if (isShellCompletionCommand || await globals.botDetector.isRunningOnBot) {
+        !stdio.hasTerminal && (topLevelResults.command?.name ?? '').endsWith('-completion');
+    if (isShellCompletionCommand || botDetector.isRunningOnBot) {
       return false;
     }
 
@@ -350,7 +546,23 @@ class FlutterCommandRunner extends CommandRunner<void> {
 
   @override
   Future<void> runCommand(ArgResults topLevelResults) async {
-    final contextOverrides = <Type, Object?>{};
+    final FlutterCommandRunnerContext(
+      :Analytics analytics,
+      :Artifacts artifacts,
+      :Cache cache,
+      :DeviceManager deviceManager,
+      :DevtoolsLauncher devtoolsLauncher,
+      :ExtensionManager extensionManager,
+      :FlutterVersion flutterVersion,
+      :LocalEngineLocator localEngineLocator,
+      :Logger logger,
+      :OperatingSystemUtils os,
+      :OutputPreferences outputPreferences,
+      :Platform platform,
+      :Stdio stdio,
+      :SystemClock systemClock,
+      :UserMessages userMessages,
+    ) = _context;
 
     // If the flag for enabling or disabling telemetry is passed in,
     // we will return out
@@ -368,14 +580,14 @@ class FlutterCommandRunner extends CommandRunner<void> {
         wrapColumn = int.parse(topLevelResults[FlutterGlobalOptions.kWrapColumnOption] as String);
         if (wrapColumn < 0) {
           throwToolExit(
-            globals.userMessages.runnerWrapColumnInvalid(
+            userMessages.runnerWrapColumnInvalid(
               topLevelResults[FlutterGlobalOptions.kWrapColumnOption],
             ),
           );
         }
       } on FormatException {
         throwToolExit(
-          globals.userMessages.runnerWrapColumnParseError(
+          userMessages.runnerWrapColumnParseError(
             topLevelResults[FlutterGlobalOptions.kWrapColumnOption],
           ),
         );
@@ -383,16 +595,22 @@ class FlutterCommandRunner extends CommandRunner<void> {
     }
 
     // If we're not writing to a terminal with a defined width, then don't wrap
-    // anything, unless the user explicitly said to.
+    // anything, unless the user explicitly said to. AI coding agents often run
+    // the tool in a pseudo-terminal, but read its output as a whole, so wrapping
+    // only splits lines such as error messages; don't wrap for them either.
     final bool useWrapping = topLevelResults.wasParsed(FlutterGlobalOptions.kWrapFlag)
         ? topLevelResults[FlutterGlobalOptions.kWrapFlag] as bool
-        : globals.stdio.terminalColumns != null &&
+        : stdio.terminalColumns != null &&
+              AiAgent.detectAgentName(platform.environment) == null &&
               topLevelResults[FlutterGlobalOptions.kWrapFlag] as bool;
-    contextOverrides[OutputPreferences] = OutputPreferences(
-      wrapText: useWrapping,
-      showColor: topLevelResults[FlutterGlobalOptions.kColorFlag] as bool?,
+    final showColor = topLevelResults[FlutterGlobalOptions.kColorFlag] as bool?;
+    outputPreferences.configure(
+      showColor: showColor,
       wrapColumn: wrapColumn,
+      wrapText: useWrapping,
     );
+
+    _updateArgParser(wrapColumn: useWrapping ? (wrapColumn ?? stdio.terminalColumns) : null);
 
     if (((topLevelResults[FlutterGlobalOptions.kShowTestDeviceFlag] as bool?) ?? false) ||
         topLevelResults[FlutterGlobalOptions.kDeviceIdOption] ==
@@ -406,7 +624,7 @@ class FlutterCommandRunner extends CommandRunner<void> {
     }
 
     // Set up the tooling configuration.
-    final EngineBuildPaths? engineBuildPaths = await globals.localEngineLocator?.findEnginePath(
+    final EngineBuildPaths? engineBuildPaths = await localEngineLocator.findEnginePath(
       engineSourcePath: topLevelResults[FlutterGlobalOptions.kLocalEngineSrcPathOption] as String?,
       localEngine: topLevelResults[FlutterGlobalOptions.kLocalEngineOption] as String?,
       localHostEngine: topLevelResults[FlutterGlobalOptions.kLocalEngineHostOption] as String?,
@@ -414,115 +632,126 @@ class FlutterCommandRunner extends CommandRunner<void> {
       packagePath: topLevelResults[FlutterGlobalOptions.kPackagesOption] as String?,
     );
     if (engineBuildPaths != null) {
-      contextOverrides.addAll(<Type, Object?>{
-        Artifacts: Artifacts.getLocalEngine(engineBuildPaths),
-      });
+      final Artifacts localArtifacts = Artifacts.getLocalEngine(
+        engineBuildPaths,
+        toolContext: _context.toolContext,
+      );
+      // Update the artifacts the commands were created with.
+      if (artifacts is DeferredArtifacts) {
+        artifacts.resolve(localArtifacts);
+      }
     }
 
-    await context.run<void>(
-      overrides: contextOverrides.map<Type, Generator>((Type type, Object? value) {
-        return MapEntry<Type, Generator>(type, () => value);
-      }),
-      body: () async {
-        globals.logger.quiet = (topLevelResults[FlutterGlobalOptions.kQuietFlag] as bool?) ?? false;
+    logger.quiet = (topLevelResults[FlutterGlobalOptions.kQuietFlag] as bool?) ?? false;
 
-        if (globals.platform.environment['FLUTTER_ALREADY_LOCKED'] != 'true') {
-          await globals.cache.lock();
-        }
+    if (platform.environment['FLUTTER_ALREADY_LOCKED'] != 'true') {
+      await cache.lock();
+    }
 
-        if ((topLevelResults[FlutterGlobalOptions.kSuppressAnalyticsFlag] as bool?) ?? false) {
-          globals.analytics.suppressTelemetry();
-        }
+    if ((topLevelResults[FlutterGlobalOptions.kSuppressAnalyticsFlag] as bool?) ?? false) {
+      analytics.suppressTelemetry();
+    }
 
-        // Required to support `flutter --version` before artifacts are cached.
-        await globals.cache.updateAll(<DevelopmentArtifact>{DevelopmentArtifact.informative});
+    if (!((topLevelResults[FlutterGlobalOptions.kExtensionsFlag] as bool?) ?? true)) {
+      extensionManager.disable();
+    }
 
-        globals.flutterVersion.ensureVersionFile();
-        if (await _shouldCheckForUpdates(topLevelResults)) {
-          await globals.flutterVersion.checkFlutterVersionFreshness();
-        }
+    // Required to support `flutter --version` before artifacts are cached.
+    await cache.updateAll(<DevelopmentArtifact>{DevelopmentArtifact.informative});
 
-        // See if the user specified a specific device.
-        final specifiedDeviceId = topLevelResults[FlutterGlobalOptions.kDeviceIdOption] as String?;
-        if (specifiedDeviceId != null) {
-          globals.deviceManager?.specifiedDeviceId = specifiedDeviceId;
-        }
+    flutterVersion.ensureVersionFile();
+    if (await _shouldCheckForUpdates(topLevelResults)) {
+      await flutterVersion.checkFlutterVersionFreshness();
+    }
 
-        final bool topLevelMachineFlag =
-            topLevelResults[FlutterGlobalOptions.kMachineFlag] as bool? ?? false;
-        if ((topLevelResults[FlutterGlobalOptions.kVersionFlag] as bool?) ?? false) {
-          globals.analytics.send(
-            Event.flutterCommandResult(
-              commandPath: 'version',
-              result: 'success',
-              commandHasTerminal: globals.stdio.hasTerminal,
-            ),
-          );
-          final FlutterVersion version = globals.flutterVersion.fetchTagsAndGetVersion(
-            clock: globals.systemClock,
-          );
-          final String status;
-          if (topLevelMachineFlag) {
-            final Map<String, Object> jsonOut = version.toJson();
-            jsonOut['flutterRoot'] = Cache.flutterRoot!;
-            status = const JsonEncoder.withIndent('  ').convert(jsonOut);
-          } else {
-            status = version.toString();
-          }
-          globals.printStatus(status);
-          return;
-        }
-        if (topLevelMachineFlag && topLevelResults.command?.name != 'analyze') {
-          throwToolExit(
-            'The "--machine" flag is only valid with the "--version" flag or the "analyze --suggestions" command.',
-            exitCode: 2,
-          );
-        }
+    // See if the user specified a specific device.
+    final specifiedDeviceId = topLevelResults[FlutterGlobalOptions.kDeviceIdOption] as String?;
+    if (specifiedDeviceId != null) {
+      deviceManager.specifiedDeviceId = specifiedDeviceId;
+    }
 
-        // TODO(bkonyi): can this be removed and passed solely via DebuggingOptions?
-        final bool shouldPrintDtdUri =
-            topLevelResults[FlutterGlobalOptions.kPrintDtd] as bool? ?? false;
-        DevtoolsLauncher.instance!.printDtdUri = shouldPrintDtdUri;
+    final bool topLevelMachineFlag =
+        topLevelResults[FlutterGlobalOptions.kMachineFlag] as bool? ?? false;
+    if ((topLevelResults[FlutterGlobalOptions.kVersionFlag] as bool?) ?? false) {
+      analytics.send(
+        Event.flutterCommandResult(
+          commandPath: 'version',
+          result: 'success',
+          commandHasTerminal: stdio.hasTerminal,
+          hostArch: os.hostPlatform.cliName,
+        ),
+      );
+      final FlutterVersion version = flutterVersion.fetchTagsAndGetVersion(clock: systemClock);
+      final String status;
+      if (topLevelMachineFlag) {
+        final Map<String, Object> jsonOut = version.toJson();
+        jsonOut['flutterRoot'] = cache.flutterRoot;
+        status = const JsonEncoder.withIndent('  ').convert(jsonOut);
+      } else {
+        status = version.toString();
+      }
+      logger.printStatus(status);
+      return;
+    }
+    if (topLevelMachineFlag && topLevelResults.command?.name != 'analyze') {
+      throwToolExit(
+        'The "--machine" flag is only valid with the "--version" flag or the "analyze --suggestions" command.',
+        exitCode: 2,
+      );
+    }
 
-        await super.runCommand(topLevelResults);
-      },
-    );
+    // TODO(bkonyi): can this be removed and passed solely via DebuggingOptions?
+    final bool shouldPrintDtdUri =
+        topLevelResults[FlutterGlobalOptions.kPrintDtd] as bool? ?? false;
+    if (shouldPrintDtdUri) {
+      devtoolsLauncher.printDtdUri = shouldPrintDtdUri;
+    }
+
+    await super.runCommand(topLevelResults);
   }
 
   /// Get the root directories of the repo - the directories containing Dart packages.
   List<String> getRepoRoots() {
-    final String root = globals.fs.path.absolute(Cache.flutterRoot!);
+    final FlutterCommandRunnerContext(:Cache cache, :FileSystem fs) = _context;
+    final String root = fs.path.absolute(cache.flutterRoot);
     // not bin, and not the root
     return <String>['dev', 'examples', 'packages'].map<String>((String item) {
-      return globals.fs.path.join(root, item);
+      return fs.path.join(root, item);
     }).toList();
   }
 
   /// Get all pub packages in the Flutter repo.
   List<Directory> getRepoPackages() {
+    final FileSystem fs = _context.fs;
     return getRepoRoots()
-        .expand<String>((String root) => _gatherProjectPaths(root))
-        .map<Directory>((String dir) => globals.fs.directory(dir))
+        .expand<String>((String root) => _gatherProjectPaths(fs, root))
+        .map<Directory>((String dir) => fs.directory(dir))
         .toList();
   }
 
-  static List<String> _gatherProjectPaths(String rootPath) {
-    if (globals.fs.isFileSync(globals.fs.path.join(rootPath, '.dartignore'))) {
+  /// Directory names to skip when scanning repository packages to avoid
+  /// traversing build caches and generated artifacts.
+  static const _ignoredDirectoryNames = <String>{'.dart_tool', 'build'};
+
+  static List<String> _gatherProjectPaths(FileSystem fs, String rootPath) {
+    if (fs.isFileSync(fs.path.join(rootPath, '.dartignore'))) {
+      return <String>[];
+    }
+    final Directory directory = fs.directory(rootPath);
+    if (!directory.existsSync()) {
       return <String>[];
     }
 
-    final List<String> projectPaths = globals.fs
-        .directory(rootPath)
-        .listSync(followLinks: false)
-        .expand((FileSystemEntity entity) {
-          if (entity is Directory && !globals.fs.path.split(entity.path).contains('.dart_tool')) {
-            return _gatherProjectPaths(entity.path);
-          }
-          return <String>[];
-        })
-        .toList();
+    final List<String> projectPaths = directory.listSync(followLinks: false).expand((
+      FileSystemEntity entity,
+    ) {
+      if (entity is Directory && !_ignoredDirectoryNames.contains(fs.path.basename(entity.path))) {
+        return _gatherProjectPaths(fs, entity.path);
+      }
+      return <String>[];
+    }).toList();
 
-    if (globals.fs.isFileSync(globals.fs.path.join(rootPath, 'pubspec.yaml'))) {
+    if (fs.isFileSync(fs.path.join(rootPath, 'pubspec.yaml'))) {
       projectPaths.add(rootPath);
     }
 

@@ -3,6 +3,7 @@
 // found in the LICENSE file.
 
 /// @docImport 'package:flutter/widgets.dart';
+/// @docImport 'package:flutter_test/flutter_test.dart' as flutter_test;
 ///
 /// @docImport '_goldens_io.dart';
 /// @docImport 'binding.dart';
@@ -96,7 +97,7 @@ abstract class GoldenFileComparator {
     if (version == null) {
       return key;
     }
-    final String keyString = key.toString();
+    final keyString = key.toString();
     final String extension = path.extension(keyString);
     return Uri.parse('${keyString.split(extension).join()}.$version$extension');
   }

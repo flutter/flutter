@@ -9,7 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 void main() {
   for (final String language in kWidgetsSupportedLanguages) {
     testWidgets('translations exist for $language', (WidgetTester tester) async {
-      final Locale locale = Locale(language);
+      final locale = Locale(language);
 
       expect(GlobalWidgetsLocalizations.delegate.isSupported(locale), isTrue);
 
@@ -25,4 +25,11 @@ void main() {
       expect(localizations.reorderItemUp, isNotNull);
     });
   }
+
+  testWidgets('Uyghur (ug) uses RTL text direction', (WidgetTester tester) async {
+    final WidgetsLocalizations ug = await GlobalWidgetsLocalizations.delegate.load(
+      const Locale('ug'),
+    );
+    expect(ug.textDirection, TextDirection.rtl);
+  });
 }

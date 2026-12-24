@@ -26,8 +26,8 @@ void main() {
     ];
   });
 
-  test('Cache extent - null, pixels', () async {
-    final RenderViewport renderViewport = RenderViewport(
+  test('Cache extent - null, defaults to 0.8x viewport', () async {
+    final renderViewport = RenderViewport(
       crossAxisDirection: AxisDirection.left,
       offset: ViewportOffset.zero(),
       children: children,
@@ -35,12 +35,12 @@ void main() {
     layout(renderViewport, phase: EnginePhase.flushSemantics);
     expect(
       renderViewport.describeSemanticsClip(null),
-      rectExpandedOnAxis(RenderAbstractViewport.defaultCacheExtent),
+      rectExpandedOnAxis(height * RenderAbstractViewport.kDefaultScrollCacheExtent.value),
     );
   });
 
   test('Cache extent - 0, pixels', () async {
-    final RenderViewport renderViewport = RenderViewport(
+    final renderViewport = RenderViewport(
       crossAxisDirection: AxisDirection.left,
       offset: ViewportOffset.zero(),
       cacheExtent: 0.0,
@@ -51,7 +51,7 @@ void main() {
   });
 
   test('Cache extent - 500, pixels', () async {
-    final RenderViewport renderViewport = RenderViewport(
+    final renderViewport = RenderViewport(
       crossAxisDirection: AxisDirection.left,
       offset: ViewportOffset.zero(),
       cacheExtent: 500.0,
@@ -74,7 +74,7 @@ void main() {
   });
 
   test('Cache extent - 0x viewport', () async {
-    final RenderViewport renderViewport = RenderViewport(
+    final renderViewport = RenderViewport(
       crossAxisDirection: AxisDirection.left,
       offset: ViewportOffset.zero(),
       cacheExtent: 0.0,
@@ -87,7 +87,7 @@ void main() {
   });
 
   test('Cache extent - .5x viewport', () async {
-    final RenderViewport renderViewport = RenderViewport(
+    final renderViewport = RenderViewport(
       crossAxisDirection: AxisDirection.left,
       offset: ViewportOffset.zero(),
       cacheExtent: .5,
@@ -100,7 +100,7 @@ void main() {
   });
 
   test('Cache extent - 1x viewport', () async {
-    final RenderViewport renderViewport = RenderViewport(
+    final renderViewport = RenderViewport(
       crossAxisDirection: AxisDirection.left,
       offset: ViewportOffset.zero(),
       cacheExtent: 1.0,
@@ -113,7 +113,7 @@ void main() {
   });
 
   test('Cache extent - 2.5x viewport', () async {
-    final RenderViewport renderViewport = RenderViewport(
+    final renderViewport = RenderViewport(
       crossAxisDirection: AxisDirection.left,
       offset: ViewportOffset.zero(),
       cacheExtent: 2.5,
@@ -125,39 +125,36 @@ void main() {
     expect(renderViewport.describeSemanticsClip(null), rectExpandedOnAxis(height * 2.5));
   });
 
-  test(
-    'RenderShrinkWrappingViewport describeApproximatePaintClip with infinite viewportMainAxisExtent returns finite rect',
-    () {
-      final RenderSliver child = CustomConstraintsRenderSliver(
-        const SliverConstraints(
-          axisDirection: AxisDirection.down,
-          cacheOrigin: 0.0,
-          crossAxisDirection: AxisDirection.left,
-          crossAxisExtent: 400.0,
-          growthDirection: GrowthDirection.forward,
-          overlap: 1.0, // must not equal 0 for this test
-          precedingScrollExtent: 0.0,
-          remainingPaintExtent: double.infinity,
-          remainingCacheExtent: 0.0,
-          scrollOffset: 0.0,
-          userScrollDirection: ScrollDirection.idle,
-          viewportMainAxisExtent: double.infinity, // must == infinity
-        ),
-      );
-
-      final RenderShrinkWrappingViewport viewport = RenderShrinkWrappingViewport(
+  test('RenderShrinkWrappingViewport describeApproximatePaintClip with infinite viewportMainAxisExtent returns finite rect', () {
+    final RenderSliver child = CustomConstraintsRenderSliver(
+      const SliverConstraints(
+        axisDirection: AxisDirection.down,
+        cacheOrigin: 0.0,
         crossAxisDirection: AxisDirection.left,
-        offset: ViewportOffset.zero(),
-        children: <RenderSliver>[child],
-      );
+        crossAxisExtent: 400.0,
+        growthDirection: GrowthDirection.forward,
+        overlap: 1.0, // must not equal 0 for this test
+        precedingScrollExtent: 0.0,
+        remainingPaintExtent: double.infinity,
+        remainingCacheExtent: 0.0,
+        scrollOffset: 0.0,
+        userScrollDirection: ScrollDirection.idle,
+        viewportMainAxisExtent: double.infinity, // must == infinity
+      ),
+    );
 
-      layout(viewport);
-      expect(
-        viewport.describeApproximatePaintClip(child),
-        const Rect.fromLTRB(0.0, 0.0, 800.0, 600.0),
-      );
-    },
-  );
+    final viewport = RenderShrinkWrappingViewport(
+      crossAxisDirection: AxisDirection.left,
+      offset: ViewportOffset.zero(),
+      children: <RenderSliver>[child],
+    );
+
+    layout(viewport);
+    expect(
+      viewport.describeApproximatePaintClip(child),
+      const Rect.fromLTRB(0.0, 0.0, 800.0, 600.0),
+    );
+  });
 }
 
 class CustomConstraintsRenderSliver extends RenderSliver {

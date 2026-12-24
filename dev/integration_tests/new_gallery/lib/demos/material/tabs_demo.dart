@@ -3,6 +3,7 @@
 // found in the LICENSE file.
 
 import 'package:flutter/material.dart';
+
 import '../../gallery_localizations.dart';
 import 'material_demo_types.dart';
 
@@ -65,7 +66,7 @@ class __TabsScrollableDemoState extends State<_TabsScrollableDemo>
   @override
   Widget build(BuildContext context) {
     final GalleryLocalizations localizations = GalleryLocalizations.of(context)!;
-    final List<String> tabs = <String>[
+    final tabs = <String>[
       localizations.colorsRed,
       localizations.colorsOrange,
       localizations.colorsGreen,
@@ -145,7 +146,7 @@ class __TabsNonScrollableDemoState extends State<_TabsNonScrollableDemo>
   @override
   Widget build(BuildContext context) {
     final GalleryLocalizations localizations = GalleryLocalizations.of(context)!;
-    final List<String> tabs = <String>[
+    final tabs = <String>[
       localizations.colorsRed,
       localizations.colorsOrange,
       localizations.colorsGreen,

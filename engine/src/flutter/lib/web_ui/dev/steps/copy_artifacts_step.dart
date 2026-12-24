@@ -55,11 +55,11 @@ class CopyArtifactsStep implements PipelineStep {
         'Could not generate artifact bucket url for unknown realm.',
       ),
     };
-    final Uri url = Uri.https(
+    final url = Uri.https(
       'storage.googleapis.com',
       '${realmComponent}flutter_infra_release/flutter/${realm == LuciRealm.Try ? gitRevision : contentHash}/flutter-web-sdk.zip',
     );
-    final http.Response response = await http.Client().get(url);
+    final http.Response response = await http.get(url);
     if (response.statusCode != 200) {
       throw ToolExit(
         'Could not download flutter-web-sdk.zip from cloud bucket at URL: $url. Response status code: ${response.statusCode}',
@@ -74,31 +74,31 @@ class CopyArtifactsStep implements PipelineStep {
   @override
   Future<void> run() async {
     final String flutterJsSourceDirectory;
-    final String canvaskitExperimentalWebParagraphSourceDirectory;
+    final String canvaskitWebParagraphSourceDirectory;
     final String canvaskitSourceDirectory;
     final String canvaskitChromiumSourceDirectory;
     final String skwasmSourceDirectory;
     final String skwasmHeavySourceDirectory;
     switch (source) {
-      case LocalArtifactSource(:final mode):
-        final buildDirectory = getBuildDirectoryForRuntimeMode(mode).path;
+      case LocalArtifactSource(:final RuntimeMode mode):
+        final String buildDirectory = getBuildDirectoryForRuntimeMode(mode).path;
         flutterJsSourceDirectory = pathlib.join(buildDirectory, 'flutter_web_sdk', 'flutter_js');
-        canvaskitExperimentalWebParagraphSourceDirectory = pathlib.join(
+        canvaskitWebParagraphSourceDirectory = pathlib.join(
           buildDirectory,
-          'canvaskit_experimental_webparagraph',
+          'canvaskit_webparagraph',
         );
         canvaskitSourceDirectory = pathlib.join(buildDirectory, 'canvaskit');
         canvaskitChromiumSourceDirectory = pathlib.join(buildDirectory, 'canvaskit_chromium');
         skwasmSourceDirectory = pathlib.join(buildDirectory, 'skwasm');
         skwasmHeavySourceDirectory = pathlib.join(buildDirectory, 'skwasm_heavy');
 
-      case GcsArtifactSource(:final realm):
-        final artifactsDirectory = (await _downloadArtifacts(realm)).path;
+      case GcsArtifactSource(:final LuciRealm realm):
+        final String artifactsDirectory = (await _downloadArtifacts(realm)).path;
         flutterJsSourceDirectory = pathlib.join(artifactsDirectory, 'flutter_js');
-        canvaskitExperimentalWebParagraphSourceDirectory = pathlib.join(
+        canvaskitWebParagraphSourceDirectory = pathlib.join(
           artifactsDirectory,
           'canvaskit',
-          'experimental_webparagraph',
+          'webparagraph',
         );
         canvaskitSourceDirectory = pathlib.join(artifactsDirectory, 'canvaskit');
         canvaskitChromiumSourceDirectory = pathlib.join(
@@ -116,12 +116,12 @@ class CopyArtifactsStep implements PipelineStep {
     await copySkiaTestImages();
     await copyFlutterJsFiles(flutterJsSourceDirectory);
     final copied = <String>[];
-    if (artifactDeps.canvasKitExperimentalWebParagraph) {
-      copied.add('CanvasKit (Experimental Web Paragraph)');
+    if (artifactDeps.canvasKitWebParagraph) {
+      copied.add('CanvasKit (Web Paragraph)');
       await copyWasmLibrary(
         'canvaskit',
-        canvaskitExperimentalWebParagraphSourceDirectory,
-        'canvaskit/experimental_webparagraph',
+        canvaskitWebParagraphSourceDirectory,
+        'canvaskit/webparagraph',
       );
     }
     if (artifactDeps.canvasKit) {
@@ -136,14 +136,16 @@ class CopyArtifactsStep implements PipelineStep {
       copied.add('Skwasm');
       await copyWasmLibrary('skwasm', skwasmSourceDirectory, 'canvaskit');
       await copyWasmLibrary('skwasm_heavy', skwasmHeavySourceDirectory, 'canvaskit');
+      await copyWasmLibrary('wimp', skwasmSourceDirectory, 'canvaskit');
+      await copyWasmLibrary('wimp_heavy', skwasmHeavySourceDirectory, 'canvaskit');
     }
     print('Copied artifacts: ${copied.join(', ')}');
   }
 
   Future<void> copyTestFonts() async {
-    const Map<String, String> testFonts = <String, String>{
+    const testFonts = <String, String>{
       'Ahem': 'ahem.ttf',
-      'Roboto': 'Roboto-Regular.ttf',
+      'Roboto': 'Roboto-VariableFont_wdth,wght.ttf',
       'RobotoVariable': 'RobotoSlab-VariableFont_wght.ttf',
       'Noto Naskh Arabic UI': 'NotoNaskhArabic-Regular.ttf',
       'Noto Color Emoji': 'NotoColorEmoji.ttf',
@@ -156,7 +158,7 @@ class CopyArtifactsStep implements PipelineStep {
       'fonts',
     );
 
-    final List<dynamic> fontManifest = <dynamic>[];
+    final fontManifest = <dynamic>[];
     for (final MapEntry<String, String> fontEntry in testFonts.entries) {
       final String family = fontEntry.key;
       final String fontFile = fontEntry.value;
@@ -164,25 +166,30 @@ class CopyArtifactsStep implements PipelineStep {
       fontManifest.add(<String, dynamic>{
         'family': family,
         'fonts': <dynamic>[
-          <String, String>{'asset': 'fonts/$fontFile'},
+          <String, String>{
+            'asset': 'fonts/$fontFile',
+            // Expose the variable weight range for browser FontFace descriptors
+            // (WebFontCollection); EngineFontCollection reads `fvar` directly.
+            if (family == 'Roboto') 'weight': '100 900',
+          },
         ],
       });
 
-      final io.File sourceTtf = io.File(pathlib.join(fontsPath, fontFile));
-      final io.File destinationTtf = io.File(
+      final sourceTtf = io.File(pathlib.join(fontsPath, fontFile));
+      final destinationTtf = io.File(
         pathlib.join(environment.webTestsArtifactsDir.path, 'assets', 'fonts', fontFile),
       );
       await destinationTtf.create(recursive: true);
       await sourceTtf.copy(destinationTtf.path);
     }
 
-    final io.File fontManifestFile = io.File(
+    final fontManifestFile = io.File(
       pathlib.join(environment.webTestsArtifactsDir.path, 'assets', 'FontManifest.json'),
     );
     await fontManifestFile.create(recursive: true);
     await fontManifestFile.writeAsString(const JsonEncoder.withIndent('  ').convert(fontManifest));
 
-    final io.Directory fallbackFontsSource = io.Directory(
+    final fallbackFontsSource = io.Directory(
       pathlib.join(
         environment.engineSrcDir.path,
         'flutter',
@@ -195,20 +202,21 @@ class CopyArtifactsStep implements PipelineStep {
       'assets',
       'fallback_fonts',
     );
-    for (final io.File file in fallbackFontsSource.listSync(recursive: true).whereType<io.File>()) {
-      final String relativePath = pathlib.relative(file.path, from: fallbackFontsSource.path);
-      final io.File destinationFile = io.File(
-        pathlib.join(fallbackFontsDestinationPath, relativePath),
-      );
-      if (!destinationFile.parent.existsSync()) {
-        destinationFile.parent.createSync(recursive: true);
+    if (fallbackFontsSource.existsSync()) {
+      for (final io.File file
+          in fallbackFontsSource.listSync(recursive: true).whereType<io.File>()) {
+        final String relativePath = pathlib.relative(file.path, from: fallbackFontsSource.path);
+        final destinationFile = io.File(pathlib.join(fallbackFontsDestinationPath, relativePath));
+        if (!destinationFile.parent.existsSync()) {
+          destinationFile.parent.createSync(recursive: true);
+        }
+        file.copySync(destinationFile.path);
       }
-      file.copySync(destinationFile.path);
     }
   }
 
   Future<void> copySkiaTestImages() async {
-    final io.Directory testImagesDir = io.Directory(
+    final testImagesDir = io.Directory(
       pathlib.join(
         environment.engineSrcDir.path,
         'flutter',
@@ -219,43 +227,53 @@ class CopyArtifactsStep implements PipelineStep {
       ),
     );
 
-    for (final io.File imageFile in testImagesDir.listSync(recursive: true).whereType<io.File>()) {
-      // Skip files that are used by Skia to test handling of invalid input.
-      final String imageBaseName = pathlib.basename(imageFile.path);
-      if (imageBaseName.contains('invalid') || imageBaseName.contains('missing_eof')) {
-        continue;
+    if (testImagesDir.existsSync()) {
+      for (final io.File imageFile
+          in testImagesDir.listSync(recursive: true).whereType<io.File>()) {
+        // Skip files that are used by Skia to test handling of invalid input.
+        final String imageBaseName = pathlib.basename(imageFile.path);
+        if (imageBaseName.contains('invalid') || imageBaseName.contains('missing_eof')) {
+          continue;
+        }
+        final destination = io.File(
+          pathlib.join(
+            environment.webTestsArtifactsDir.path,
+            'test_images',
+            pathlib.relative(imageFile.path, from: testImagesDir.path),
+          ),
+        );
+        destination.createSync(recursive: true);
+        await imageFile.copy(destination.path);
       }
-      final io.File destination = io.File(
-        pathlib.join(
-          environment.webTestsArtifactsDir.path,
-          'test_images',
-          pathlib.relative(imageFile.path, from: testImagesDir.path),
-        ),
-      );
-      destination.createSync(recursive: true);
-      await imageFile.copy(destination.path);
     }
   }
 
   Future<void> copyFlutterJsFiles(String sourcePath) async {
-    final io.Directory flutterJsInputDirectory = io.Directory(sourcePath);
+    var flutterJsInputDirectory = io.Directory(sourcePath);
+    if (!flutterJsInputDirectory.existsSync()) {
+      flutterJsInputDirectory = io.Directory(
+        pathlib.join(environment.webUiRootDir.path, 'flutter_js', 'src'),
+      );
+    }
     final String targetDirectoryPath = pathlib.join(
       environment.webTestsArtifactsDir.path,
       'flutter_js',
     );
 
-    for (final io.File sourceFile
-        in flutterJsInputDirectory.listSync(recursive: true).whereType<io.File>()) {
-      final String relativePath = pathlib.relative(
-        sourceFile.path,
-        from: flutterJsInputDirectory.path,
-      );
-      final String targetPath = pathlib.join(targetDirectoryPath, relativePath);
-      final io.File targetFile = io.File(targetPath);
-      if (!targetFile.parent.existsSync()) {
-        targetFile.parent.createSync(recursive: true);
+    if (flutterJsInputDirectory.existsSync()) {
+      for (final io.File sourceFile
+          in flutterJsInputDirectory.listSync(recursive: true).whereType<io.File>()) {
+        final String relativePath = pathlib.relative(
+          sourceFile.path,
+          from: flutterJsInputDirectory.path,
+        );
+        final String targetPath = pathlib.join(targetDirectoryPath, relativePath);
+        final targetFile = io.File(targetPath);
+        if (!targetFile.parent.existsSync()) {
+          targetFile.parent.createSync(recursive: true);
+        }
+        sourceFile.copySync(targetPath);
       }
-      sourceFile.copySync(targetPath);
     }
   }
 
@@ -269,22 +287,20 @@ class CopyArtifactsStep implements PipelineStep {
       destinationPath,
     );
 
-    for (final String filename in <String>[
+    for (final filename in <String>[
       '$libraryName.js',
       '$libraryName.wasm',
       '$libraryName.wasm.map',
     ]) {
-      final io.File sourceFile = io.File(pathlib.join(sourcePath, filename));
-      final io.File targetFile = io.File(pathlib.join(targetDirectoryPath, filename));
+      final sourceFile = io.File(pathlib.join(sourcePath, filename));
+      final targetFile = io.File(pathlib.join(targetDirectoryPath, filename));
       if (!sourceFile.existsSync()) {
         if (filename.endsWith('.map')) {
           // Sourcemaps are only generated under certain build conditions, so
           // they are optional.
           continue;
         }
-        {
-          throw ToolExit('Built artifact not found at path "$sourceFile".');
-        }
+        throw ToolExit('Built artifact not found at path "$sourceFile".');
       }
       await targetFile.create(recursive: true);
       await sourceFile.copy(targetFile.path);
@@ -293,27 +309,27 @@ class CopyArtifactsStep implements PipelineStep {
 
   Future<void> buildHostPage() async {
     final String hostDartPath = pathlib.join('lib', 'static', 'host.dart');
-    final io.File hostDartFile = io.File(
+    final hostDartFile = io.File(
       pathlib.join(environment.webEngineTesterRootDir.path, hostDartPath),
     );
     final String targetDirectoryPath = pathlib.join(environment.webTestsArtifactsDir.path, 'host');
     io.Directory(targetDirectoryPath).createSync(recursive: true);
     final String targetFilePath = pathlib.join(targetDirectoryPath, 'host.dart');
 
-    const List<String> staticFiles = <String>['favicon.ico', 'host.css', 'index.html'];
-    for (final String staticFilePath in staticFiles) {
-      final io.File source = io.File(
+    const staticFiles = <String>['favicon.ico', 'host.css', 'index.html'];
+    for (final staticFilePath in staticFiles) {
+      final source = io.File(
         pathlib.join(environment.webEngineTesterRootDir.path, 'lib', 'static', staticFilePath),
       );
-      final io.File destination = io.File(pathlib.join(targetDirectoryPath, staticFilePath));
+      final destination = io.File(pathlib.join(targetDirectoryPath, staticFilePath));
       await source.copy(destination.path);
     }
 
-    final io.File timestampFile = io.File(
+    final timestampFile = io.File(
       pathlib.join(environment.webEngineTesterRootDir.path, '$targetFilePath.js.timestamp'),
     );
 
-    final String timestamp = hostDartFile.statSync().modified.millisecondsSinceEpoch.toString();
+    final timestamp = hostDartFile.statSync().modified.millisecondsSinceEpoch.toString();
     if (timestampFile.existsSync()) {
       final String lastBuildTimestamp = timestampFile.readAsStringSync();
       if (lastBuildTimestamp == timestamp) {

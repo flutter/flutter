@@ -41,10 +41,6 @@ CanvasPathMeasure::CanvasPathMeasure() {}
 
 CanvasPathMeasure::~CanvasPathMeasure() {}
 
-void CanvasPathMeasure::setPath(const CanvasPath* path, bool isClosed) {
-  path_measure_->reset(path->path().GetSkPath(), isClosed);
-}
-
 double CanvasPathMeasure::getLength(int contour_index) {
   if (static_cast<std::vector<sk_sp<SkContourMeasure>>::size_type>(
           contour_index) < measures_.size()) {
@@ -62,7 +58,7 @@ tonic::Float32List CanvasPathMeasure::getPosTan(int contour_index,
     return posTan;
   }
 
-  SkPoint pos;
+  SkPoint pos{};
   SkVector tan;
   float fdistance = SafeNarrow(distance);
   bool success = measures_[contour_index]->getPosTan(fdistance, &pos, &tan);
@@ -87,13 +83,13 @@ void CanvasPathMeasure::getSegment(Dart_Handle path_handle,
           contour_index) >= measures_.size()) {
     CanvasPath::Create(path_handle);
   }
-  SkPath dst;
+  SkPathBuilder dst;
   bool success = measures_[contour_index]->getSegment(
       SafeNarrow(start_d), SafeNarrow(stop_d), &dst, start_with_move_to);
   if (!success) {
     CanvasPath::Create(path_handle);
   } else {
-    CanvasPath::CreateFrom(path_handle, dst);
+    CanvasPath::CreateFrom(path_handle, dst.detach());
   }
 }
 

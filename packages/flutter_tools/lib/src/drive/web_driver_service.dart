@@ -7,7 +7,6 @@ import 'dart:math' as math;
 
 import 'package:file/file.dart';
 import 'package:meta/meta.dart';
-import 'package:package_config/package_config.dart';
 import 'package:webdriver/async_io.dart' as async_io;
 
 import '../base/common.dart';
@@ -15,41 +14,42 @@ import '../base/io.dart';
 import '../base/logger.dart';
 import '../base/platform.dart';
 import '../base/process.dart';
-import '../base/terminal.dart';
 import '../base/utils.dart';
 import '../build_info.dart';
 import '../convert.dart';
 import '../device.dart';
-import '../globals.dart' as globals;
+import '../hook_runner.dart';
 import '../project.dart';
 import '../resident_runner.dart';
-import '../web/web_runner.dart';
+import '../run_cold.dart';
+import '../run_hot.dart';
+import '../web/chrome_constants.dart';
+import '../web/web_debug_config.dart';
 import 'drive_service.dart';
+
+/// Dependencies required by [WebDriverService].
+abstract interface class WebDriverServiceContext
+    implements
+        FlutterDeviceFactoryContext,
+        FlutterHookRunnerProvider,
+        ProcessUtilsProvider,
+        ResidentRunnerContext {}
 
 /// An implementation of the driver service for web debug and release applications.
 class WebDriverService extends DriverService {
   WebDriverService({
-    required ProcessUtils processUtils,
-    required String dartSdkPath,
-    required Platform platform,
-    required Logger logger,
-    required Terminal terminal,
-    required OutputPreferences outputPreferences,
-  }) : _processUtils = processUtils,
-       _dartSdkPath = dartSdkPath,
-       _platform = platform,
-       _logger = logger,
-       _terminal = terminal,
-       _outputPreferences = outputPreferences;
+    required this._context,
+    required this._dartSdkPath,
+    @visibleForTesting this._debugConnectionTimeout = const Duration(seconds: 30),
+  });
 
-  final ProcessUtils _processUtils;
+  final WebDriverServiceContext _context;
   final String _dartSdkPath;
-  final Platform _platform;
-  final Logger _logger;
-  final Terminal _terminal;
-  final OutputPreferences _outputPreferences;
+  final Duration _debugConnectionTimeout;
 
   late ResidentRunner _residentRunner;
+  late final Completer<DebugConnectionInfo> _connectionInfoCompleter;
+  late final Future<void> _runComplete;
   Uri? _webUri;
 
   @visibleForTesting
@@ -73,54 +73,61 @@ class WebDriverService extends DriverService {
     String? mainPath,
     Map<String, Object> platformArgs = const <String, Object>{},
   }) async {
-    final FlutterDevice flutterDevice = await FlutterDevice.create(
-      device,
-      target: mainPath,
+    final WebDriverServiceContext(:FileSystem fs, :FlutterProjectFactory projectFactory) = _context;
+    final FlutterProject flutterProject = projectFactory.fromDirectory(fs.currentDirectory);
+    final resolvedDebuggingOptions = buildInfo.isRelease
+        ? DebuggingOptions.disabled(
+            buildInfo,
+            platformOptions: <PlatformDebuggingOptions>[debuggingOptions.webConfig],
+          )
+        : DebuggingOptions.enabled(
+            buildInfo,
+            disablePortPublication: debuggingOptions.disablePortPublication,
+            platformOptions: <PlatformDebuggingOptions>[debuggingOptions.webConfig],
+          );
+    final FlutterDevice flutterDevice = await device.createFlutterDevice(
       buildInfo: buildInfo,
-      platform: globals.platform,
+      context: _context,
+      debuggingOptions: resolvedDebuggingOptions,
+      flutterProject: flutterProject,
+      platformArgs: platformArgs,
+      userIdentifier: userIdentifier,
     );
-    _residentRunner = webRunnerFactory!.createWebRunner(
-      flutterDevice,
-      target: mainPath,
-      debuggingOptions: buildInfo.isRelease
-          ? DebuggingOptions.disabled(
-              buildInfo,
-              webDevServerConfig: debuggingOptions.webDevServerConfig,
-              webRenderer: debuggingOptions.webRenderer,
-              webUseWasm: debuggingOptions.webUseWasm,
-            )
-          : DebuggingOptions.enabled(
-              buildInfo,
-              webDevServerConfig: debuggingOptions.webDevServerConfig,
-              disablePortPublication: debuggingOptions.disablePortPublication,
-              webRenderer: debuggingOptions.webRenderer,
-              webUseWasm: debuggingOptions.webUseWasm,
-            ),
-      stayResident: true,
-      flutterProject: FlutterProject.current(),
-      fileSystem: globals.fs,
-      analytics: globals.analytics,
-      logger: _logger,
-      terminal: _terminal,
-      platform: _platform,
-      outputPreferences: _outputPreferences,
-      systemClock: globals.systemClock,
-    );
+    final String target = mainPath ?? fs.path.join('lib', 'main.dart');
+    if (flutterDevice.usesHotRunner(hotMode: true)) {
+      _residentRunner = HotRunner(
+        <FlutterDevice>[flutterDevice],
+        context: _context,
+        dartBuilder: _context.flutterHookRunner,
+        debuggingOptions: resolvedDebuggingOptions,
+        target: target,
+      );
+    } else {
+      _residentRunner = ColdRunner(
+        <FlutterDevice>[flutterDevice],
+        context: _context,
+        dartBuilder: _context.flutterHookRunner,
+        debuggingOptions: resolvedDebuggingOptions,
+        target: target,
+      );
+    }
     final appStartedCompleter = Completer<void>.sync();
+    _connectionInfoCompleter = Completer<DebugConnectionInfo>();
     final Future<int?> runFuture = _residentRunner.run(
       appStartedCompleter: appStartedCompleter,
+      connectionInfoCompleter: _connectionInfoCompleter,
       route: route,
     );
 
+    _runComplete = runFuture.then<void>((int? result) {
+      _runResult = result;
+    });
+
     var isAppStarted = false;
-    await Future.any(<Future<Object?>>[
-      runFuture.then((int? result) {
-        _runResult = result;
-        return null;
-      }),
-      appStartedCompleter.future.then((_) {
+    await Future.any(<Future<void>>[
+      _runComplete,
+      appStartedCompleter.future.then<void>((_) {
         isAppStarted = true;
-        return null;
       }),
     ]);
 
@@ -139,34 +146,25 @@ class WebDriverService extends DriverService {
       throwToolExit('Unable to connect to the app. URL not available.');
     }
 
-    if (debuggingOptions.webLaunchUrl != null) {
+    if (debuggingOptions.webConfig.launchUrl case final String launchUrl) {
       // It should throw an error if the provided url is invalid so no tryParse
-      _webUri = Uri.parse(debuggingOptions.webLaunchUrl!);
+      _webUri = Uri.parse(launchUrl);
     } else {
       _webUri = _residentRunner.uri;
     }
   }
 
   @override
-  Future<int> startTest(
-    String testFile,
-    List<String> arguments,
-    PackageConfig packageConfig, {
-    bool? headless,
-    String? chromeBinary,
-    String? browserName,
-    bool? androidEmulator,
-    int? driverPort,
-    List<String> webBrowserFlags = const <String>[],
-    List<String>? browserDimension,
-    String? profileMemory,
-  }) async {
+  Future<int> startTest(String testFile, DriveTestSpecification spec) async {
+    final WebDriverServiceContext(:Logger logger, :Platform platform, :ProcessUtils processUtils) =
+        _context;
     late async_io.WebDriver webDriver;
-    final Browser browser = Browser.fromCliName(browserName);
+    final Browser browser = Browser.fromCliName(spec.browserName);
     final isAndroidChrome = browser == Browser.androidChrome;
+    final List<String>? browserDimension = spec.browserDimension;
     late int width;
     late int height;
-    Map<String, dynamic>? mobileEmulation;
+    Map<String, Object?>? mobileEmulation;
 
     // Do not resize Android Chrome browser.
     // For PC Chrome use mobileEmulation if dpr is provided.
@@ -179,8 +177,8 @@ class WebDriverService extends DriverService {
         width = int.parse(browserDimension[0]);
         height = int.parse(browserDimension[1]);
         if (len == 3) {
-          mobileEmulation = <String, dynamic>{
-            'deviceMetrics': <String, dynamic>{
+          mobileEmulation = <String, Object?>{
+            'deviceMetrics': <String, Object?>{
               'width': width,
               'height': height,
               'pixelRatio': double.parse(browserDimension[2]),
@@ -197,47 +195,108 @@ class WebDriverService extends DriverService {
 
     try {
       webDriver = await async_io.createDriver(
-        uri: Uri.parse('http://localhost:$driverPort/'),
+        uri: Uri.parse('http://localhost:${spec.driverPort}/'),
         desired: getDesiredCapabilities(
           browser,
-          headless,
-          webBrowserFlags: webBrowserFlags,
-          chromeBinary: chromeBinary,
+          spec.headless,
+          platform: platform,
+          webBrowserFlags: spec.webBrowserFlags,
+          chromeBinary: spec.chromeBinary,
           mobileEmulation: mobileEmulation,
         ),
       );
     } on SocketException catch (error) {
-      _logger.printTrace('$error');
+      logger.printTrace('$error');
       throwToolExit(
         'Unable to start a WebDriver session for web testing.\n'
-        'Make sure you have the correct WebDriver server (e.g. chromedriver) running at $driverPort.\n'
+        'Make sure you have the correct WebDriver server (e.g. chromedriver) running at ${spec.driverPort}.\n'
+        'For instructions on how to obtain and run a WebDriver server, see:\n'
+        'https://flutter.dev/to/integration-test-on-web\n',
+      );
+    } on async_io.WebDriverException catch (error) {
+      // The WebDriver server is reachable, but it could not create a browser
+      // session. This typically happens when the browser fails to launch, when
+      // the browser and WebDriver server versions do not match, or when the
+      // session request times out.
+      throwToolExit(
+        'Unable to start a WebDriver session for web testing.\n'
+        'The WebDriver server running at ${spec.driverPort} could not create a browser session:\n'
+        '$error\n'
+        'Make sure the WebDriver server matches --browser-name=${spec.browserName}, '
+        'the browser is installed, and its version is compatible with the WebDriver server '
+        '(e.g. chromedriver must match the installed Chrome version).\n'
         'For instructions on how to obtain and run a WebDriver server, see:\n'
         'https://flutter.dev/to/integration-test-on-web\n',
       );
     }
 
-    if (!isAndroidChrome && browserDimension != null) {
-      final async_io.Window window = await webDriver.window;
-      await window.setLocation(const math.Point<int>(0, 0));
-      await window.setSize(math.Rectangle<int>(0, 0, width, height));
+    try {
+      if (!isAndroidChrome && browserDimension != null) {
+        final async_io.Window window = await webDriver.window;
+        await window.setLocation(const math.Point<int>(0, 0));
+        await window.setSize(math.Rectangle<int>(0, 0, width, height));
+      }
+
+      Uri? vmServiceUri;
+      if (_residentRunner.supportsServiceProtocol) {
+        if (!_connectionInfoCompleter.isCompleted) {
+          // DWDS creates the debug service only after a browser loads the web app.
+          // Navigate before starting the driver process so VM_SERVICE_URL is available
+          // in the driver script's environment.
+          final Uri targetUri = isAndroidChrome && spec.androidEmulator!
+              ? _webUri!.replace(host: '10.0.2.2')
+              : _webUri!;
+          // `FlutterDriver.connect()` reloads, so `main()` runs twice.
+          await webDriver.get(targetUri.toString());
+        }
+        final Status status = logger.startProgress('Waiting for connection from debug service...');
+        try {
+          final DebugConnectionInfo connectionInfo = await Future.any(<Future<DebugConnectionInfo>>[
+            _connectionInfoCompleter.future,
+            _runComplete.then(
+              (_) => throwToolExit(
+                'Application exited before the test started. Check web driver logs '
+                'for possible application-side errors.',
+              ),
+            ),
+          ]).timeout(_debugConnectionTimeout);
+          vmServiceUri = connectionInfo.wsUri;
+        } on TimeoutException {
+          logger.printWarning(
+            'Timed out waiting for connection from web debug service. '
+            'Proceeding without VM_SERVICE_URL.',
+          );
+        } finally {
+          status.stop();
+        }
+      }
+
+      final environment = <String, String>{
+        ...platform.environment,
+        'FLUTTER_WEB_URL': _webUri.toString(),
+        ..._additionalDriverEnvironment(webDriver, spec.browserName, spec.androidEmulator),
+      };
+      if (vmServiceUri != null) {
+        environment['VM_SERVICE_URL'] = vmServiceUri.toString();
+      } else {
+        environment.remove('VM_SERVICE_URL');
+      }
+
+      return await processUtils.stream(<String>[
+        _dartSdkPath,
+        ...spec.arguments,
+        testFile,
+      ], environment: environment);
+    } finally {
+      await webDriver.quit();
     }
-    final int result = await _processUtils.stream(
-      <String>[_dartSdkPath, ...arguments, testFile],
-      environment: <String, String>{
-        ..._platform.environment,
-        'VM_SERVICE_URL': _webUri.toString(),
-        ..._additionalDriverEnvironment(webDriver, browserName, androidEmulator),
-      },
-    );
-    await webDriver.quit();
-    return result;
   }
 
   @override
   Future<void> stop({String? userIdentifier}) async {
     final appDidFinishPrematurely = _runResult != null;
     await _residentRunner.exitApp();
-    await _residentRunner.cleanupAtFinish();
+    await _runComplete;
 
     if (appDidFinishPrematurely) {
       throwToolExit(
@@ -297,18 +356,18 @@ enum Browser implements CliEnum {
 
   @override
   String get helpText => switch (this) {
-    Browser.androidChrome => 'Chrome on Android (see also "--android-emulator").',
-    Browser.chrome => 'Google Chrome on this computer (see also "--chrome-binary").',
-    Browser.edge => 'Microsoft Edge on this computer (Windows only).',
-    Browser.firefox => 'Mozilla Firefox on this computer.',
-    Browser.iosSafari => 'Apple Safari on an iOS device.',
-    Browser.safari => 'Apple Safari on this computer (macOS only).',
+    androidChrome => 'Chrome on Android (see also "--android-emulator").',
+    chrome => 'Google Chrome on this computer (see also "--chrome-binary").',
+    edge => 'Microsoft Edge on this computer (Windows only).',
+    firefox => 'Mozilla Firefox on this computer.',
+    iosSafari => 'Apple Safari on an iOS device.',
+    safari => 'Apple Safari on this computer (macOS only).',
   };
 
   @override
   String get cliName => kebabCase(name);
 
-  static Browser fromCliName(String? value) => Browser.values.singleWhere(
+  static Browser fromCliName(String? value) => values.singleWhere(
     (Browser element) => element.cliName == value,
     orElse: () => throw UnsupportedError('Browser $value not supported'),
   );
@@ -317,25 +376,32 @@ enum Browser implements CliEnum {
 /// Returns desired capabilities for given [browser], [headless], [chromeBinary]
 /// and [webBrowserFlags].
 @visibleForTesting
-Map<String, dynamic> getDesiredCapabilities(
+Map<String, Object?> getDesiredCapabilities(
   Browser browser,
   bool? headless, {
-  List<String> webBrowserFlags = const <String>[],
+  required Platform platform,
   String? chromeBinary,
-  Map<String, dynamic>? mobileEmulation,
+  Map<String, Object?>? mobileEmulation,
+  List<String> webBrowserFlags = const <String>[],
 }) => switch (browser) {
-  Browser.chrome => <String, dynamic>{
+  Browser.chrome => <String, Object?>{
     'acceptInsecureCerts': true,
     'browserName': 'chrome',
     'goog:loggingPrefs': <String, String>{
       async_io.LogType.browser: 'INFO',
       async_io.LogType.performance: 'ALL',
     },
-    'goog:chromeOptions': <String, dynamic>{
+    'goog:chromeOptions': <String, Object?>{
       'w3c': true,
       'args': <String>[
         '--bwsi',
         '--disable-background-timer-throttling',
+        '--disable-renderer-backgrounding',
+        '--disable-background-networking',
+        '--disable-sync',
+        '--disable-client-side-phishing-detection',
+        '--disable-notifications',
+        ...kGcmDisabledFlags,
         '--disable-default-apps',
         '--disable-extensions',
         '--disable-popup-blocking',
@@ -343,7 +409,18 @@ Map<String, dynamic> getDesiredCapabilities(
         '--no-default-browser-check',
         '--no-sandbox',
         '--no-first-run',
-        if (headless!) '--headless',
+        '--password-store=basic',
+        if (platform.isMacOS) '--use-mock-keychain',
+        '--disable-search-engine-choice-screen',
+        if (headless!) ...<String>[
+          '--headless',
+          if (platform.isLinux) ...<String>[
+            '--use-gl=angle',
+            '--use-angle=swiftshader',
+            '--enable-unsafe-swiftshader',
+            '--disable-gpu-sandbox',
+          ],
+        ],
         ...webBrowserFlags,
       ],
       'perfLoggingPrefs': <String, String>{
@@ -356,12 +433,12 @@ Map<String, dynamic> getDesiredCapabilities(
       'mobileEmulation': ?mobileEmulation,
     },
   },
-  Browser.firefox => <String, dynamic>{
+  Browser.firefox => <String, Object?>{
     'acceptInsecureCerts': true,
     'browserName': 'firefox',
-    'moz:firefoxOptions': <String, dynamic>{
+    'moz:firefoxOptions': <String, Object?>{
       'args': <String>[if (headless!) '-headless', ...webBrowserFlags],
-      'prefs': <String, dynamic>{
+      'prefs': <String, Object?>{
         'dom.file.createInChild': true,
         'dom.timeout.background_throttling_max_budget': -1,
         'media.autoplay.default': 0,
@@ -374,17 +451,17 @@ Map<String, dynamic> getDesiredCapabilities(
       'log': <String, String>{'level': 'trace'},
     },
   },
-  Browser.edge => <String, dynamic>{'acceptInsecureCerts': true, 'browserName': 'edge'},
-  Browser.safari => <String, dynamic>{'browserName': 'safari'},
-  Browser.iosSafari => <String, dynamic>{
+  Browser.edge => <String, Object?>{'acceptInsecureCerts': true, 'browserName': 'edge'},
+  Browser.safari => <String, Object?>{'browserName': 'safari'},
+  Browser.iosSafari => <String, Object?>{
     'platformName': 'ios',
     'browserName': 'safari',
     'safari:useSimulator': true,
   },
-  Browser.androidChrome => <String, dynamic>{
+  Browser.androidChrome => <String, Object?>{
     'browserName': 'chrome',
     'platformName': 'android',
-    'goog:chromeOptions': <String, dynamic>{
+    'goog:chromeOptions': <String, Object?>{
       'androidPackage': 'com.android.chrome',
       'args': <String>['--disable-fullscreen', ...webBrowserFlags],
     },

@@ -6,12 +6,15 @@
 ///
 /// @docImport 'package:flutter/scheduler.dart';
 /// @docImport 'package:flutter_driver/flutter_driver.dart';
+/// @docImport 'package:flutter_test/flutter_test.dart' as flutter_test;
 ///
 /// @docImport 'binding.dart';
 /// @docImport 'finders.dart';
 /// @docImport 'matchers.dart';
 /// @docImport 'widget_tester.dart';
 library;
+
+import 'dart:ui' as ui;
 
 import 'package:clock/clock.dart';
 import 'package:flutter/foundation.dart';
@@ -73,17 +76,6 @@ class SemanticsController {
       SemanticsAction.scrollLeft.index |
       SemanticsAction.scrollRight.index |
       SemanticsAction.scrollToOffset.index;
-
-  /// Based on Android's FOCUSABLE_FLAGS. See [flutter/engine/AccessibilityBridge.java](https://github.com/flutter/flutter/blob/main/engine/src/flutter/shell/platform/android/io/flutter/view/AccessibilityBridge.java).
-  static final int _importantFlagsForAccessibility =
-      SemanticsFlag.hasCheckedState.index |
-      SemanticsFlag.hasToggledState.index |
-      SemanticsFlag.hasEnabledState.index |
-      SemanticsFlag.isButton.index |
-      SemanticsFlag.isTextField.index |
-      SemanticsFlag.isFocusable.index |
-      SemanticsFlag.isSlider.index |
-      SemanticsFlag.isInMutuallyExclusiveGroup.index;
 
   final WidgetController _controller;
 
@@ -157,8 +149,8 @@ class SemanticsController {
   ///   expect(
   ///     tester.semantics.simulatedAccessibilityTraversal(),
   ///     containsAllInOrder(<Matcher>[
-  ///       containsSemantics(label: 'My Widget'),
-  ///       containsSemantics(label: 'is awesome!', isChecked: true),
+  ///       isSemantics(label: 'My Widget'),
+  ///       isSemantics(label: 'is awesome!', isChecked: true),
   ///     ]),
   ///   );
   /// });
@@ -166,7 +158,7 @@ class SemanticsController {
   ///
   /// See also:
   ///
-  /// * [containsSemantics] and [matchesSemantics], which can be used to match
+  /// * [isSemantics] and [matchesSemantics], which can be used to match
   ///   against a single node in the traversal.
   /// * [containsAllInOrder], which can be given an [Iterable<Matcher>] to fuzzy
   ///   match the order allowing extra nodes before after and between matching
@@ -271,7 +263,7 @@ class SemanticsController {
       (RenderView r) => r.flutterView == actualView,
     );
 
-    final List<SemanticsNode> traversal = <SemanticsNode>[];
+    final traversal = <SemanticsNode>[];
     _accessibilityTraversal(renderView.owner!.semanticsOwner!.rootSemanticsNode!, traversal);
 
     // Setting the range
@@ -332,7 +324,7 @@ class SemanticsController {
     final List<SemanticsNode> children = node.debugListChildrenInOrder(
       DebugSemanticsDumpOrder.traversalOrder,
     );
-    for (final SemanticsNode child in children) {
+    for (final child in children) {
       _accessibilityTraversal(child, traversal);
     }
   }
@@ -344,6 +336,9 @@ class SemanticsController {
   ///
   /// * [flutter/engine/AccessibilityBridge.java#SemanticsNode.isFocusable()](https://github.com/flutter/flutter/blob/main/engine/src/flutter/shell/platform/android/io/flutter/view/AccessibilityBridge.java#L2641)
   /// * [flutter/engine/SemanticsObject.mm#SemanticsObject.isAccessibilityElement](https://github.com/flutter/flutter/blob/main/engine/src/flutter/shell/platform/darwin/ios/framework/Source/SemanticsObject.mm#L449)
+  //
+  // TODO(quncheng): If this method is modified, please also update the copy of
+  // this method located in `packages/flutter/lib/src/widgets/accessibility_evaluations.dart`.
   bool _isImportantForAccessibility(SemanticsNode node) {
     if (node.isMergedIntoParent) {
       // If this node is merged, all its information are present on an ancestor
@@ -353,21 +348,35 @@ class SemanticsController {
     final SemanticsData data = node.getSemanticsData();
     // If the node scopes a route, it doesn't matter what other flags/actions it
     // has, it is _not_ important for accessibility, so we short circuit.
-    if (data.hasFlag(SemanticsFlag.scopesRoute)) {
+    if (data.flagsCollection.scopesRoute) {
       return false;
     }
 
-    final bool hasNonScrollingAction = data.actions & ~_scrollingActions != 0;
+    final hasNonScrollingAction = data.actions & ~_scrollingActions != 0;
     if (hasNonScrollingAction) {
       return true;
     }
 
-    final bool hasImportantFlag = data.flags & _importantFlagsForAccessibility != 0;
+    /// Based on Android's FOCUSABLE_FLAGS. See [flutter/engine/AccessibilityBridge.java](https://github.com/flutter/flutter/blob/main/engine/src/flutter/shell/platform/android/io/flutter/view/AccessibilityBridge.java).
+    final bool hasImportantFlag =
+        data.flagsCollection.isChecked != ui.CheckedState.none ||
+        data.flagsCollection.isToggled != ui.Tristate.none ||
+        data.flagsCollection.isEnabled != ui.Tristate.none ||
+        data.flagsCollection.isButton ||
+        data.flagsCollection.isTextField ||
+        data.flagsCollection.isFocused != ui.Tristate.none ||
+        data.flagsCollection.isSlider ||
+        data.flagsCollection.isInMutuallyExclusiveGroup;
+
     if (hasImportantFlag) {
       return true;
     }
 
-    final bool hasContent = data.label.isNotEmpty || data.value.isNotEmpty || data.hint.isNotEmpty;
+    final bool hasContent =
+        data.label.isNotEmpty ||
+        data.value.isNotEmpty ||
+        data.hint.isNotEmpty ||
+        data.tooltip.isNotEmpty;
     if (hasContent) {
       return true;
     }
@@ -772,9 +781,24 @@ abstract class WidgetController {
   }
 
   FlutterView _viewOf(finders.FinderBase<Element> finder) {
-    return firstWidget<View>(
+    final FlutterView? view = _maybeViewOf(finder);
+    if (view == null) {
+      throw StateError(
+        'No FlutterView ancestor found for finder: '
+        '${finder.toString(describeSelf: true)}',
+      );
+    }
+    return view;
+  }
+
+  FlutterView? _maybeViewOf(finders.FinderBase<Element> finder) {
+    final Iterable<View> views = widgetList<View>(
       finders.find.ancestor(of: finder, matching: finders.find.byType(View)),
-    ).view;
+    );
+    if (views.isEmpty) {
+      return null;
+    }
+    return views.first.view;
   }
 
   /// Checks if `finder` exists in the tree.
@@ -822,7 +846,7 @@ abstract class WidgetController {
   Iterable<T> widgetList<T extends Widget>(finders.FinderBase<Element> finder) {
     TestAsyncUtils.guardSync();
     return finder.evaluate().map<T>((Element element) {
-      final T result = element.widget as T;
+      final result = element.widget as T;
       return result;
     });
   }
@@ -834,7 +858,7 @@ abstract class WidgetController {
     TestAsyncUtils.guardSync();
     final Element element = finder.evaluate().single;
     final RenderObject object = element.renderObject!;
-    RenderObject current = object;
+    var current = object;
     while (current.debugLayer == null) {
       current = current.parent!;
     }
@@ -984,7 +1008,7 @@ abstract class WidgetController {
   Iterable<T> renderObjectList<T extends RenderObject>(finders.FinderBase<Element> finder) {
     TestAsyncUtils.guardSync();
     return finder.evaluate().map<T>((Element element) {
-      final T result = element.renderObject! as T;
+      final result = element.renderObject! as T;
       return result;
     });
   }
@@ -1012,6 +1036,20 @@ abstract class WidgetController {
 
   // INTERACTION
 
+  /// Sends a 'handleScrollToTop' message to the test application via the
+  /// [SystemChannels.statusBar] channel, to simulate an iOS status bar tap
+  /// event.
+  void simulateStatusBarTap() {
+    final ByteData message = const JSONMethodCodec().encodeMethodCall(
+      const MethodCall('handleScrollToTop'),
+    );
+    binding.defaultBinaryMessenger.handlePlatformMessage(
+      SystemChannels.statusBar.name,
+      message,
+      (ByteData? data) {},
+    );
+  }
+
   /// Dispatch a pointer down / pointer up sequence at the center of
   /// the given widget, assuming it is exposed.
   ///
@@ -1037,11 +1075,13 @@ abstract class WidgetController {
     bool warnIfMissed = true,
     PointerDeviceKind kind = PointerDeviceKind.touch,
   }) {
+    final FlutterView? view = _maybeViewOf(finder);
     return tapAt(
       getCenter(finder, warnIfMissed: warnIfMissed, callee: 'tap'),
       pointer: pointer,
       buttons: buttons,
       kind: kind,
+      view: view,
     );
   }
 
@@ -1093,7 +1133,7 @@ abstract class WidgetController {
         ),
       ]);
     }
-    return tapAt(tapLocation, pointer: pointer, buttons: buttons);
+    return tapAt(tapLocation, pointer: pointer, buttons: buttons, view: ranges.single.view.view);
   }
 
   /// Dispatch a pointer down / pointer up sequence at the given location.
@@ -1102,6 +1142,7 @@ abstract class WidgetController {
     int? pointer,
     int buttons = kPrimaryButton,
     PointerDeviceKind kind = PointerDeviceKind.touch,
+    FlutterView? view,
   }) {
     return TestAsyncUtils.guard<void>(() async {
       final TestGesture gesture = await startGesture(
@@ -1109,8 +1150,9 @@ abstract class WidgetController {
         pointer: pointer,
         buttons: buttons,
         kind: kind,
+        view: view,
       );
-      await gesture.up();
+      await gesture.up(view: view);
     });
   }
 
@@ -1134,13 +1176,122 @@ abstract class WidgetController {
     bool warnIfMissed = true,
     PointerDeviceKind kind = PointerDeviceKind.touch,
   }) {
+    final FlutterView? view = _maybeViewOf(finder);
     return TestAsyncUtils.guard<TestGesture>(() {
       return startGesture(
         getCenter(finder, warnIfMissed: warnIfMissed, callee: 'press'),
         pointer: pointer,
         buttons: buttons,
         kind: kind,
+        view: view,
       );
+    });
+  }
+
+  /// Dispatch a hover sequence at the center of the given widget, assuming it is
+  /// exposed.
+  ///
+  /// {@macro flutter.flutter_test.WidgetController.tap.warnIfMissed}
+  ///
+  /// {@template flutter.flutter_test.WidgetController.startHover}
+  /// This method dispatches a [PointerAddedEvent] (via [TestGesture.addPointer])
+  /// followed by a [PointerHoverEvent] (via [TestGesture.moveTo]) at the target
+  /// location. For hit-tested widgets at that location:
+  ///
+  ///  * [MouseRegion.onEnter] is fired once when the [PointerAddedEvent] is
+  ///    processed (for mouse and stylus pointers tracked by [MouseTracker]).
+  ///  * [MouseRegion.onHover] and [Listener.onPointerHover] are each fired once
+  ///    when the subsequent [PointerHoverEvent] is processed.
+  ///
+  /// The return value is a [TestGesture] object that can be used to continue the
+  /// hover (e.g. moving the pointer with [TestGesture.moveTo] or
+  /// [TestGesture.moveBy], or dispatching a down event with [TestGesture.down]).
+  ///
+  /// By default, `kind` is [PointerDeviceKind.mouse] because touch pointers
+  /// ([PointerDeviceKind.touch]) cannot generate hover events.
+  ///
+  /// No mouse or stylus device may already be connected to [MouseTracker] when
+  /// this method is called (for example, from an active hover gesture or a prior
+  /// [tap], [press], or [drag] with [PointerDeviceKind.mouse] or
+  /// [PointerDeviceKind.stylus]). If a previous gesture returned a [TestGesture]
+  /// (such as [startHover], [press], [startGesture], or [createGesture]), call
+  /// [TestGesture.removePointer] on it before starting a new hover gesture (or
+  /// reuse it with [TestGesture.moveTo] / [TestGesture.moveBy]). Because
+  /// one-shot helpers like [tap] and [drag] discard their [TestGesture] without
+  /// removing the pointer, use a method that returns a [TestGesture] instead
+  /// when combining mouse or stylus interactions with [startHover]. Callers
+  /// should also clean up the pointer at the end of the test:
+  ///
+  /// ```dart
+  /// testWidgets('MyWidget', (WidgetTester tester) async {
+  ///   final TestGesture gesture = await tester.startHover(find.text('target'));
+  ///   addTearDown(gesture.removePointer);
+  /// });
+  /// ```
+  /// {@endtemplate}
+  ///
+  /// In multi-view tests, [startHover] resolves the target [FlutterView] from
+  /// `finder` for the initial hover events, but follow-up calls on the returned
+  /// [TestGesture] (such as [TestGesture.moveTo], [TestGesture.down], or
+  /// [TestGesture.removePointer]) must explicitly pass `view` if targeting a
+  /// view other than [view].
+  ///
+  /// See also:
+  ///
+  ///  * [press], which dispatches a pointer down sequence.
+  ///  * [startHoverAt], which starts a hover gesture at a specific location.
+  Future<TestGesture> startHover(
+    finders.FinderBase<Element> finder, {
+    int? pointer,
+    bool warnIfMissed = true,
+    PointerDeviceKind kind = PointerDeviceKind.mouse,
+  }) {
+    final FlutterView? view = _maybeViewOf(finder);
+    return startHoverAt(
+      getCenter(finder, warnIfMissed: warnIfMissed, callee: 'startHover'),
+      pointer: pointer,
+      kind: kind,
+      view: view,
+    );
+  }
+
+  /// Dispatch a hover sequence at the given location.
+  ///
+  /// {@macro flutter.flutter_test.WidgetController.startHover}
+  ///
+  /// In multi-view tests, if `view` is provided, follow-up calls on the returned
+  /// [TestGesture] (such as [TestGesture.moveTo], [TestGesture.down], or
+  /// [TestGesture.removePointer]) must also explicitly pass `view`.
+  ///
+  /// See also:
+  ///
+  ///  * [startHover], which starts a hover gesture at the center of a widget.
+  Future<TestGesture> startHoverAt(
+    Offset location, {
+    int? pointer,
+    PointerDeviceKind kind = PointerDeviceKind.mouse,
+    FlutterView? view,
+  }) {
+    assert(
+      kind != PointerDeviceKind.touch && kind != PointerDeviceKind.trackpad,
+      'Touch and trackpad pointers cannot generate hover events.',
+    );
+    assert(
+      !binding.mouseTracker.mouseIsConnected,
+      'A mouse or stylus pointer is already connected to MouseTracker (for '
+      'example, from an active hover gesture or a prior tap, press, or drag '
+      'with PointerDeviceKind.mouse or PointerDeviceKind.stylus). If the '
+      'previous gesture returned a TestGesture, call removePointer() on it '
+      'before starting a new hover gesture (or use moveTo() / moveBy() on it). '
+      'One-shot helpers like tap() and drag() discard their TestGesture '
+      'without removing the pointer, so use startHover(), press(), or '
+      'startGesture() instead when combining mouse or stylus gestures.',
+    );
+    return TestAsyncUtils.guard<TestGesture>(() async {
+      final TestGesture gesture = await createGesture(pointer: pointer, kind: kind);
+      await gesture.addPointer(location: location, view: view);
+      await gesture.moveTo(location, view: view);
+      return gesture;
     });
   }
 
@@ -1163,11 +1314,13 @@ abstract class WidgetController {
     bool warnIfMissed = true,
     PointerDeviceKind kind = PointerDeviceKind.touch,
   }) {
+    final FlutterView? view = _maybeViewOf(finder);
     return longPressAt(
       getCenter(finder, warnIfMissed: warnIfMissed, callee: 'longPress'),
       pointer: pointer,
       buttons: buttons,
       kind: kind,
+      view: view,
     );
   }
 
@@ -1178,6 +1331,7 @@ abstract class WidgetController {
     int? pointer,
     int buttons = kPrimaryButton,
     PointerDeviceKind kind = PointerDeviceKind.touch,
+    FlutterView? view,
   }) {
     return TestAsyncUtils.guard<void>(() async {
       final TestGesture gesture = await startGesture(
@@ -1185,9 +1339,10 @@ abstract class WidgetController {
         pointer: pointer,
         buttons: buttons,
         kind: kind,
+        view: view,
       );
       await pump(kLongPressTimeout + kPressTimeout);
-      await gesture.up();
+      await gesture.up(view: view);
     });
   }
 
@@ -1249,6 +1404,7 @@ abstract class WidgetController {
     bool warnIfMissed = true,
     PointerDeviceKind deviceKind = PointerDeviceKind.touch,
   }) {
+    final FlutterView? view = _maybeViewOf(finder);
     return flingFrom(
       getCenter(finder, warnIfMissed: warnIfMissed, callee: 'fling'),
       offset,
@@ -1259,6 +1415,7 @@ abstract class WidgetController {
       initialOffset: initialOffset,
       initialOffsetDelay: initialOffsetDelay,
       deviceKind: deviceKind,
+      view: view,
     );
   }
 
@@ -1279,39 +1436,44 @@ abstract class WidgetController {
     Offset initialOffset = Offset.zero,
     Duration initialOffsetDelay = const Duration(seconds: 1),
     PointerDeviceKind deviceKind = PointerDeviceKind.touch,
+    FlutterView? view,
   }) {
     assert(offset.distance > 0.0);
     assert(speed > 0.0); // speed is pixels/second
     return TestAsyncUtils.guard<void>(() async {
-      final TestPointer testPointer = TestPointer(
-        pointer ?? _getNextPointer(),
-        deviceKind,
-        null,
-        buttons,
-      );
-      const int kMoveCount =
+      final testPointer = TestPointer(pointer ?? _getNextPointer(), deviceKind, null, buttons);
+      const kMoveCount =
           50; // Needs to be >= kHistorySize, see _LeastSquaresVelocityTrackerStrategy
       final double timeStampDelta = 1000000.0 * offset.distance / (kMoveCount * speed);
-      double timeStamp = 0.0;
-      double lastTimeStamp = timeStamp;
+      var timeStamp = 0.0;
+      var lastTimeStamp = timeStamp;
       await sendEventToBinding(
-        testPointer.down(startLocation, timeStamp: Duration(microseconds: timeStamp.round())),
+        testPointer.down(
+          startLocation,
+          timeStamp: Duration(microseconds: timeStamp.round()),
+          view: view,
+        ),
       );
       if (initialOffset.distance > 0.0) {
         await sendEventToBinding(
           testPointer.move(
             startLocation + initialOffset,
             timeStamp: Duration(microseconds: timeStamp.round()),
+            view: view,
           ),
         );
         timeStamp += initialOffsetDelay.inMicroseconds;
         await pump(initialOffsetDelay);
       }
-      for (int i = 0; i <= kMoveCount; i += 1) {
+      for (var i = 0; i <= kMoveCount; i += 1) {
         final Offset location =
             startLocation + initialOffset + Offset.lerp(Offset.zero, offset, i / kMoveCount)!;
         await sendEventToBinding(
-          testPointer.move(location, timeStamp: Duration(microseconds: timeStamp.round())),
+          testPointer.move(
+            location,
+            timeStamp: Duration(microseconds: timeStamp.round()),
+            view: view,
+          ),
         );
         timeStamp += timeStampDelta;
         if (timeStamp - lastTimeStamp > frameInterval.inMicroseconds) {
@@ -1320,7 +1482,10 @@ abstract class WidgetController {
         }
       }
       await sendEventToBinding(
-        testPointer.up(timeStamp: Duration(microseconds: timeStamp.round())),
+        testPointer.up(
+          timeStamp: Duration(microseconds: timeStamp.round()),
+          view: view,
+        ),
       );
     });
   }
@@ -1346,6 +1511,7 @@ abstract class WidgetController {
     Duration initialOffsetDelay = const Duration(seconds: 1),
     bool warnIfMissed = true,
   }) {
+    final FlutterView? view = _maybeViewOf(finder);
     return trackpadFlingFrom(
       getCenter(finder, warnIfMissed: warnIfMissed, callee: 'fling'),
       offset,
@@ -1355,6 +1521,7 @@ abstract class WidgetController {
       frameInterval: frameInterval,
       initialOffset: initialOffset,
       initialOffsetDelay: initialOffsetDelay,
+      view: view,
     );
   }
 
@@ -1375,25 +1542,27 @@ abstract class WidgetController {
     Duration frameInterval = const Duration(milliseconds: 16),
     Offset initialOffset = Offset.zero,
     Duration initialOffsetDelay = const Duration(seconds: 1),
+    FlutterView? view,
   }) {
     assert(offset.distance > 0.0);
     assert(speed > 0.0); // speed is pixels/second
     return TestAsyncUtils.guard<void>(() async {
-      final TestPointer testPointer = TestPointer(
+      final testPointer = TestPointer(
         pointer ?? _getNextPointer(),
         PointerDeviceKind.trackpad,
         null,
         buttons,
       );
-      const int kMoveCount =
+      const kMoveCount =
           50; // Needs to be >= kHistorySize, see _LeastSquaresVelocityTrackerStrategy
       final double timeStampDelta = 1000000.0 * offset.distance / (kMoveCount * speed);
-      double timeStamp = 0.0;
-      double lastTimeStamp = timeStamp;
+      var timeStamp = 0.0;
+      var lastTimeStamp = timeStamp;
       await sendEventToBinding(
         testPointer.panZoomStart(
           startLocation,
           timeStamp: Duration(microseconds: timeStamp.round()),
+          view: view,
         ),
       );
       if (initialOffset.distance > 0.0) {
@@ -1402,18 +1571,20 @@ abstract class WidgetController {
             startLocation,
             pan: initialOffset,
             timeStamp: Duration(microseconds: timeStamp.round()),
+            view: view,
           ),
         );
         timeStamp += initialOffsetDelay.inMicroseconds;
         await pump(initialOffsetDelay);
       }
-      for (int i = 0; i <= kMoveCount; i += 1) {
+      for (var i = 0; i <= kMoveCount; i += 1) {
         final Offset pan = initialOffset + Offset.lerp(Offset.zero, offset, i / kMoveCount)!;
         await sendEventToBinding(
           testPointer.panZoomUpdate(
             startLocation,
             pan: pan,
             timeStamp: Duration(microseconds: timeStamp.round()),
+            view: view,
           ),
         );
         timeStamp += timeStampDelta;
@@ -1423,7 +1594,10 @@ abstract class WidgetController {
         }
       }
       await sendEventToBinding(
-        testPointer.panZoomEnd(timeStamp: Duration(microseconds: timeStamp.round())),
+        testPointer.panZoomEnd(
+          timeStamp: Duration(microseconds: timeStamp.round()),
+          view: view,
+        ),
       );
     });
   }
@@ -1533,6 +1707,7 @@ abstract class WidgetController {
     bool warnIfMissed = true,
     PointerDeviceKind kind = PointerDeviceKind.touch,
   }) {
+    final FlutterView? view = _maybeViewOf(finder);
     return dragFrom(
       getCenter(finder, warnIfMissed: warnIfMissed, callee: 'drag'),
       offset,
@@ -1541,6 +1716,7 @@ abstract class WidgetController {
       touchSlopX: touchSlopX,
       touchSlopY: touchSlopY,
       kind: kind,
+      view: view,
     );
   }
 
@@ -1563,6 +1739,7 @@ abstract class WidgetController {
     double touchSlopX = kDragSlopDefault,
     double touchSlopY = kDragSlopDefault,
     PointerDeviceKind kind = PointerDeviceKind.touch,
+    FlutterView? view,
   }) {
     assert(kDragSlopDefault > kTouchSlop);
     return TestAsyncUtils.guard<void>(() async {
@@ -1571,6 +1748,7 @@ abstract class WidgetController {
         pointer: pointer,
         buttons: buttons,
         kind: kind,
+        view: view,
       );
 
       final double xSign = offset.dx.sign;
@@ -1598,17 +1776,20 @@ abstract class WidgetController {
             final double diffY = offsetSlope.abs() * touchSlopX * ySign;
 
             // The vector from the origin to the vertical edge.
-            await gesture.moveBy(Offset(signedSlopX, diffY));
+            await gesture.moveBy(Offset(signedSlopX, diffY), view: view);
             if (offsetY.abs() <= touchSlopY) {
               // The drag ends on or before getting to the horizontal extension of the horizontal edge.
-              await gesture.moveBy(Offset(offsetX - signedSlopX, offsetY - diffY));
+              await gesture.moveBy(Offset(offsetX - signedSlopX, offsetY - diffY), view: view);
             } else {
               final double diffY2 = signedSlopY - diffY;
               final double diffX2 = inverseOffsetSlope * diffY2;
 
               // The vector from the edge of the box to the horizontal extension of the horizontal edge.
-              await gesture.moveBy(Offset(diffX2, diffY2));
-              await gesture.moveBy(Offset(offsetX - diffX2 - signedSlopX, offsetY - signedSlopY));
+              await gesture.moveBy(Offset(diffX2, diffY2), view: view);
+              await gesture.moveBy(
+                Offset(offsetX - diffX2 - signedSlopX, offsetY - signedSlopY),
+                view: view,
+              );
             }
           } else {
             assert(offsetY.abs() > touchSlopY);
@@ -1617,29 +1798,32 @@ abstract class WidgetController {
             final double diffX = inverseOffsetSlope.abs() * touchSlopY * xSign;
 
             // The vector from the origin to the vertical edge.
-            await gesture.moveBy(Offset(diffX, signedSlopY));
+            await gesture.moveBy(Offset(diffX, signedSlopY), view: view);
             if (offsetX.abs() <= touchSlopX) {
               // The drag ends on or before getting to the vertical extension of the vertical edge.
-              await gesture.moveBy(Offset(offsetX - diffX, offsetY - signedSlopY));
+              await gesture.moveBy(Offset(offsetX - diffX, offsetY - signedSlopY), view: view);
             } else {
               final double diffX2 = signedSlopX - diffX;
               final double diffY2 = offsetSlope * diffX2;
 
               // The vector from the edge of the box to the vertical extension of the vertical edge.
-              await gesture.moveBy(Offset(diffX2, diffY2));
-              await gesture.moveBy(Offset(offsetX - signedSlopX, offsetY - diffY2 - signedSlopY));
+              await gesture.moveBy(Offset(diffX2, diffY2), view: view);
+              await gesture.moveBy(
+                Offset(offsetX - signedSlopX, offsetY - diffY2 - signedSlopY),
+                view: view,
+              );
             }
           }
         } else {
           // The drag goes through the corner of the box.
-          await gesture.moveBy(Offset(signedSlopX, signedSlopY));
-          await gesture.moveBy(Offset(offsetX - signedSlopX, offsetY - signedSlopY));
+          await gesture.moveBy(Offset(signedSlopX, signedSlopY), view: view);
+          await gesture.moveBy(Offset(offsetX - signedSlopX, offsetY - signedSlopY), view: view);
         }
       } else {
         // The drag ends inside the box.
-        await gesture.moveBy(offset);
+        await gesture.moveBy(offset, view: view);
       }
-      await gesture.up();
+      await gesture.up(view: view);
     });
   }
 
@@ -1671,7 +1855,9 @@ abstract class WidgetController {
     int buttons = kPrimaryButton,
     double frequency = 60.0,
     bool warnIfMissed = true,
+    FlutterView? view,
   }) {
+    final FlutterView? viewOfFinder = view ?? _maybeViewOf(finder);
     return timedDragFrom(
       getCenter(finder, warnIfMissed: warnIfMissed, callee: 'timedDrag'),
       offset,
@@ -1679,6 +1865,7 @@ abstract class WidgetController {
       pointer: pointer,
       buttons: buttons,
       frequency: frequency,
+      view: viewOfFinder,
     );
   }
 
@@ -1697,27 +1884,39 @@ abstract class WidgetController {
     int? pointer,
     int buttons = kPrimaryButton,
     double frequency = 60.0,
+    FlutterView? view,
   }) {
     assert(frequency > 0);
     final int intervals = duration.inMicroseconds * frequency ~/ 1E6;
     assert(intervals > 1);
     pointer ??= _getNextPointer();
-    final List<Duration> timeStamps = <Duration>[
+    final timeStamps = <Duration>[
       for (int t = 0; t <= intervals; t += 1) duration * t ~/ intervals,
     ];
-    final List<Offset> offsets = <Offset>[
+    final offsets = <Offset>[
       startLocation,
       for (int t = 0; t <= intervals; t += 1) startLocation + offset * (t / intervals),
     ];
-    final List<PointerEventRecord> records = <PointerEventRecord>[
+    // All events of the gesture must target the same view: omitting the view
+    // id from any of them would silently dispatch it to a different view (or
+    // nowhere at all) in multi-view applications.
+    final int viewId =
+        view?.viewId ?? WidgetsBinding.instance.platformDispatcher.implicitView!.viewId;
+    final records = <PointerEventRecord>[
       PointerEventRecord(Duration.zero, <PointerEvent>[
-        PointerAddedEvent(position: startLocation),
-        PointerDownEvent(position: startLocation, pointer: pointer, buttons: buttons),
+        PointerAddedEvent(position: startLocation, viewId: viewId),
+        PointerDownEvent(
+          position: startLocation,
+          pointer: pointer,
+          buttons: buttons,
+          viewId: viewId,
+        ),
       ]),
       ...<PointerEventRecord>[
         for (int t = 0; t <= intervals; t += 1)
           PointerEventRecord(timeStamps[t], <PointerEvent>[
             PointerMoveEvent(
+              viewId: viewId,
               timeStamp: timeStamps[t],
               position: offsets[t + 1],
               delta: offsets[t + 1] - offsets[t],
@@ -1728,6 +1927,7 @@ abstract class WidgetController {
       ],
       PointerEventRecord(duration, <PointerEvent>[
         PointerUpEvent(
+          viewId: viewId,
           timeStamp: duration,
           position: offsets.last,
           pointer: pointer,
@@ -1803,12 +2003,13 @@ abstract class WidgetController {
     int? pointer,
     PointerDeviceKind kind = PointerDeviceKind.touch,
     int buttons = kPrimaryButton,
+    FlutterView? view,
   }) async {
     final TestGesture result = _createGesture(pointer: pointer, kind: kind, buttons: buttons);
     if (kind == PointerDeviceKind.trackpad) {
-      await result.panZoomStart(downLocation);
+      await result.panZoomStart(downLocation, view: view);
     } else {
-      await result.down(downLocation);
+      await result.down(downLocation, view: view);
     }
     return result;
   }
@@ -1816,7 +2017,7 @@ abstract class WidgetController {
   /// Forwards the given location to the binding's hitTest logic.
   HitTestResult hitTestOnBinding(Offset location, {int? viewId}) {
     viewId ??= view.viewId;
-    final HitTestResult result = HitTestResult();
+    final result = HitTestResult();
     binding.hitTestInView(result, location, viewId);
     return result;
   }
@@ -1979,8 +2180,8 @@ abstract class WidgetController {
               // Try hit-testing the center of each TextBox.
               .map((TextBox textBox) => textBox.toRect().center);
 
-          for (final Offset localOffset in testOffsets) {
-            final HitTestResult result = HitTestResult();
+          for (final localOffset in testOffsets) {
+            final result = HitTestResult();
             final Offset globalOffset = localOffset + renderParagraphPaintOffset;
             binding.hitTestInView(result, globalOffset, textRangeContext.view.view.viewId);
             if (result.path.any((HitTestEntry entry) => entry.target == target)) {
@@ -2029,13 +2230,15 @@ abstract class WidgetController {
         'Unfortunately "$callee()" only supports targeting widgets that correspond to RenderBox objects in the rendering.',
       );
     }
-    final RenderBox box = element.renderObject! as RenderBox;
+    final box = element.renderObject! as RenderBox;
     final Offset location = box.localToGlobal(sizeToPoint(box.size));
     if (warnIfMissed) {
       final FlutterView view = _viewOf(finder);
-      final HitTestResult result = HitTestResult();
+      final result = HitTestResult();
       binding.hitTestInView(result, location, view.viewId);
-      final bool found = result.path.any((HitTestEntry entry) => entry.target == box);
+      final bool found = result.path.any(
+        (HitTestEntry entry) => finders.isRenderObjectAncestorOfTarget(box, entry.target),
+      );
       if (!found) {
         final RenderView renderView = binding.renderViews.firstWhere(
           (RenderView r) => r.flutterView == view,
@@ -2088,7 +2291,7 @@ abstract class WidgetController {
   Size getSize(finders.FinderBase<Element> finder) {
     TestAsyncUtils.guardSync();
     final Element element = finder.evaluate().single;
-    final RenderBox box = element.renderObject! as RenderBox;
+    final box = element.renderObject! as RenderBox;
     return box.size;
   }
 
@@ -2361,6 +2564,13 @@ abstract class WidgetController {
 
   /// Repeatedly drags `view` by `moveStep` until `finder` is visible.
   ///
+  /// The `moveStep` is the offset by which the virtual finger moves on the
+  /// virtual screen between drags. Following the standard touch-input
+  /// convention, a negative [Offset.dy] swipes up (revealing items below), a
+  /// positive [Offset.dy] swipes down (revealing items above), a positive
+  /// [Offset.dx] swipes right (revealing items to the left), and a negative
+  /// [Offset.dx] swipes left (revealing items to the right).
+  ///
   /// Between each drag, advances the clock by `duration`.
   ///
   /// Throws a [StateError] if `finder` is not found after `maxIteration`
@@ -2379,18 +2589,23 @@ abstract class WidgetController {
     bool continuous = false,
   }) {
     return TestAsyncUtils.guard<void>(() async {
+      // The gesture is performed on the widget found by `view`, so its events
+      // must be dispatched to the view that widget renders into. In an
+      // application without an implicit view, falling back to the implicit
+      // view would crash.
+      final FlutterView? dragView = _maybeViewOf(view);
       TestGesture? gesture;
       while (maxIteration > 0 && finder.evaluate().isEmpty) {
         if (continuous) {
-          gesture ??= await startGesture(getCenter(view, warnIfMissed: true));
-          await gesture.moveBy(moveStep);
+          gesture ??= await startGesture(getCenter(view, warnIfMissed: true), view: dragView);
+          await gesture.moveBy(moveStep, view: dragView);
         } else {
           await drag(view, moveStep);
         }
         await pump(duration);
         maxIteration -= 1;
       }
-      await gesture?.up();
+      await gesture?.up(view: dragView);
       await Scrollable.ensureVisible(element(finder));
     });
   }
@@ -2417,7 +2632,7 @@ class LiveWidgetController extends WidgetController {
   Future<int> pumpAndSettle([Duration duration = const Duration(milliseconds: 100)]) {
     assert(duration > Duration.zero);
     return TestAsyncUtils.guard<int>(() async {
-      int count = 0;
+      var count = 0;
       do {
         await pump(duration);
         count += 1;
@@ -2430,9 +2645,9 @@ class LiveWidgetController extends WidgetController {
   Future<List<Duration>> handlePointerEventRecord(List<PointerEventRecord> records) {
     assert(records.isNotEmpty);
     return TestAsyncUtils.guard<List<Duration>>(() async {
-      final List<Duration> handleTimeStampDiff = <Duration>[];
+      final handleTimeStampDiff = <Duration>[];
       DateTime? startTime;
-      for (final PointerEventRecord record in records) {
+      for (final record in records) {
         final DateTime now = clock.now();
         startTime ??= now;
         // So that the first event is promised to receive a zero timeDiff.

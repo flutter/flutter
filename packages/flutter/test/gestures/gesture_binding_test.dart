@@ -7,11 +7,18 @@ import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/scheduler.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 typedef HandleEventCallback = void Function(PointerEvent event);
+typedef HandleHitTestInViewCallback = void Function(
+  HitTestResult result,
+  Offset position,
+  int viewId,
+);
 
-class TestGestureFlutterBinding extends BindingBase with GestureBinding, SchedulerBinding {
+class TestGestureFlutterBinding extends BindingBase
+    with GestureBinding, SchedulerBinding, ServicesBinding, TestDefaultBinaryMessengerBinding {
   @override
   void initInstances() {
     super.initInstances();
@@ -50,20 +57,149 @@ class TestGestureFlutterBinding extends BindingBase with GestureBinding, Schedul
     super.handleEvent(event, entry);
     onHandleEvent?.call(event);
   }
+
+  HandleHitTestInViewCallback? onHitTestInView;
+
+  @override
+  void hitTestInView(HitTestResult result, Offset position, int viewId) {
+    if (onHitTestInView != null) {
+      onHitTestInView!(result, position, viewId);
+      return;
+    }
+    super.hitTestInView(result, position, viewId);
+  }
+
+  PointerRouter? testPointerRouter;
+
+  @override
+  PointerRouter get pointerRouter => testPointerRouter ?? super.pointerRouter;
+}
+
+class _ThrowingPointerRouter extends PointerRouter {
+  @override
+  void route(PointerEvent event) {
+    throw StateError('pointer router error');
+  }
+}
+
+class _ThrowingHitTestTarget implements HitTestTarget {
+  @override
+  void handleEvent(PointerEvent event, HitTestEntry entry) {
+    throw StateError('target handleEvent error');
+  }
+}
+
+class _RecordingHitTestTarget implements HitTestTarget {
+  final List<PointerEvent> events = <PointerEvent>[];
+
+  @override
+  void handleEvent(PointerEvent event, HitTestEntry entry) {
+    events.add(event);
+  }
+}
+
+class _DummyHitTestTarget implements HitTestTarget {
+  @override
+  void handleEvent(PointerEvent event, HitTestEntry entry) {
+    // Nothing to do.
+  }
+}
+
+class _DummyNativeHitTestTarget implements NativeHitTestTarget, HitTestTarget {
+  @override
+  void handleEvent(PointerEvent event, HitTestEntry entry) {
+    // Nothing to do.
+  }
+}
+
+class _FakeFlutterView extends Fake implements FlutterView {
+  @override
+  final int viewId = 0;
 }
 
 void main() {
   final TestGestureFlutterBinding binding = TestGestureFlutterBinding.ensureInitialized();
 
+  binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform_views, (
+    MethodCall methodCall,
+  ) async {
+    return null;
+  });
+
+  tearDown(() {
+    binding.onHitTestInView = null;
+    binding.testPointerRouter = null;
+  });
+
+  test('Platform view hit test should not accept gesture if no hit', () {
+    // not found
+    TestGestureFlutterBinding.instance.onHitTestInView = (
+      HitTestResult result,
+      Offset position,
+      int viewId,
+    ) {};
+
+    final request = ui.HitTestRequest(view: _FakeFlutterView(), offset: const Offset(1, 1));
+    final ui.HitTestResponse response =
+        GestureBinding.instance.platformDispatcher.onHitTest?.call(request) ??
+        ui.HitTestResponse.empty;
+    expect(response.hasPlatformView, isFalse);
+  });
+
+  test('Platform view hit test should not accept gesture if no platform view', () {
+    TestGestureFlutterBinding.instance.onHitTestInView =
+        (HitTestResult result, Offset position, int viewId) {
+          result.add(HitTestEntry(_DummyHitTestTarget()));
+        };
+
+    final request = ui.HitTestRequest(view: _FakeFlutterView(), offset: const Offset(1, 1));
+    final ui.HitTestResponse response =
+        GestureBinding.instance.platformDispatcher.onHitTest?.call(request) ??
+        ui.HitTestResponse.empty;
+    expect(response.hasPlatformView, isFalse);
+  });
+
+  test('Platform view hit test should accept gesture if a platform view is not the first hit in hitTest result path', () {
+    TestGestureFlutterBinding.instance.onHitTestInView =
+        (HitTestResult result, Offset position, int viewId) {
+          result.add(HitTestEntry(_DummyHitTestTarget()));
+          result.add(HitTestEntry(_DummyNativeHitTestTarget()));
+        };
+
+    final request = ui.HitTestRequest(view: _FakeFlutterView(), offset: const Offset(1, 1));
+
+    final ui.HitTestResponse response =
+        GestureBinding.instance.platformDispatcher.onHitTest?.call(request) ??
+        ui.HitTestResponse.empty;
+
+    expect(response.hasPlatformView, isTrue);
+  });
+
+  test('Platform view hit test should accept gesture if a platform view is the first hit in hitTest result path', () {
+    TestGestureFlutterBinding.instance.onHitTestInView =
+        (HitTestResult result, Offset position, int viewId) {
+          result.add(HitTestEntry(_DummyNativeHitTestTarget()));
+          result.add(HitTestEntry(_DummyHitTestTarget()));
+        };
+
+    final request = ui.HitTestRequest(view: _FakeFlutterView(), offset: const Offset(1, 1));
+
+    final ui.HitTestResponse response =
+        GestureBinding.instance.platformDispatcher.onHitTest?.call(request) ??
+        ui.HitTestResponse.empty;
+
+    expect(response.hasPlatformView, isTrue);
+  });
+
   test('Pointer tap events', () {
-    const ui.PointerDataPacket packet = ui.PointerDataPacket(
+    const packet = ui.PointerDataPacket(
       data: <ui.PointerData>[
         ui.PointerData(change: ui.PointerChange.down),
         ui.PointerData(change: ui.PointerChange.up),
       ],
     );
 
-    final List<PointerEvent> events = <PointerEvent>[];
+    final events = <PointerEvent>[];
     TestGestureFlutterBinding.instance.onHandleEvent = events.add;
 
     GestureBinding.instance.platformDispatcher.onPointerDataPacket?.call(packet);
@@ -73,7 +209,7 @@ void main() {
   });
 
   test('Pointer move events', () {
-    const ui.PointerDataPacket packet = ui.PointerDataPacket(
+    const packet = ui.PointerDataPacket(
       data: <ui.PointerData>[
         ui.PointerData(change: ui.PointerChange.down),
         ui.PointerData(change: ui.PointerChange.move),
@@ -81,7 +217,7 @@ void main() {
       ],
     );
 
-    final List<PointerEvent> events = <PointerEvent>[];
+    final events = <PointerEvent>[];
     binding.onHandleEvent = events.add;
 
     GestureBinding.instance.platformDispatcher.onPointerDataPacket?.call(packet);
@@ -92,7 +228,7 @@ void main() {
   });
 
   test('Pointer hover events', () {
-    const ui.PointerDataPacket packet = ui.PointerDataPacket(
+    const packet = ui.PointerDataPacket(
       data: <ui.PointerData>[
         ui.PointerData(change: ui.PointerChange.add),
         ui.PointerData(change: ui.PointerChange.hover),
@@ -103,10 +239,10 @@ void main() {
       ],
     );
 
-    final List<PointerEvent> pointerRouterEvents = <PointerEvent>[];
+    final pointerRouterEvents = <PointerEvent>[];
     GestureBinding.instance.pointerRouter.addGlobalRoute(pointerRouterEvents.add);
 
-    final List<PointerEvent> events = <PointerEvent>[];
+    final events = <PointerEvent>[];
     binding.onHandleEvent = events.add;
 
     GestureBinding.instance.platformDispatcher.onPointerDataPacket?.call(packet);
@@ -128,14 +264,14 @@ void main() {
   });
 
   test('Pointer cancel events', () {
-    const ui.PointerDataPacket packet = ui.PointerDataPacket(
+    const packet = ui.PointerDataPacket(
       data: <ui.PointerData>[
         ui.PointerData(change: ui.PointerChange.down),
         ui.PointerData(),
       ],
     );
 
-    final List<PointerEvent> events = <PointerEvent>[];
+    final events = <PointerEvent>[];
     binding.onHandleEvent = events.add;
 
     GestureBinding.instance.platformDispatcher.onPointerDataPacket?.call(packet);
@@ -145,14 +281,14 @@ void main() {
   });
 
   test('Can cancel pointers', () {
-    const ui.PointerDataPacket packet = ui.PointerDataPacket(
+    const packet = ui.PointerDataPacket(
       data: <ui.PointerData>[
         ui.PointerData(change: ui.PointerChange.down),
         ui.PointerData(change: ui.PointerChange.up),
       ],
     );
 
-    final List<PointerEvent> events = <PointerEvent>[];
+    final events = <PointerEvent>[];
     binding.onHandleEvent = (PointerEvent event) {
       events.add(event);
       if (event is PointerDownEvent) {
@@ -166,10 +302,10 @@ void main() {
     expect(events[1], isA<PointerCancelEvent>());
   });
 
-  const double devicePixelRatio = 2.5;
+  const devicePixelRatio = 2.5;
 
   test('Can expand add and hover pointers', () {
-    const ui.PointerDataPacket packet = ui.PointerDataPacket(
+    const packet = ui.PointerDataPacket(
       data: <ui.PointerData>[
         ui.PointerData(change: ui.PointerChange.add, device: 24),
         ui.PointerData(change: ui.PointerChange.hover, device: 24),
@@ -193,7 +329,7 @@ void main() {
   });
 
   test('Can handle malformed scrolling event.', () {
-    ui.PointerDataPacket packet = const ui.PointerDataPacket(
+    var packet = const ui.PointerDataPacket(
       data: <ui.PointerData>[ui.PointerData(change: ui.PointerChange.add, device: 24)],
     );
     List<PointerEvent> events = PointerEventConverter.expand(
@@ -270,7 +406,7 @@ void main() {
   });
 
   test('Can expand pointer scroll events', () {
-    const ui.PointerDataPacket packet = ui.PointerDataPacket(
+    const packet = ui.PointerDataPacket(
       data: <ui.PointerData>[
         ui.PointerData(change: ui.PointerChange.add),
         ui.PointerData(change: ui.PointerChange.hover, signalKind: ui.PointerSignalKind.scroll),
@@ -289,7 +425,7 @@ void main() {
 
   test('Should synthesize kPrimaryButton for touch when no button is set', () {
     final Offset location = const Offset(10.0, 10.0) * devicePixelRatio;
-    final ui.PointerDataPacket packet = ui.PointerDataPacket(
+    final packet = ui.PointerDataPacket(
       data: <ui.PointerData>[
         ui.PointerData(
           change: ui.PointerChange.add,
@@ -335,7 +471,7 @@ void main() {
 
   test('Should not synthesize kPrimaryButton for touch when a button is set', () {
     final Offset location = const Offset(10.0, 10.0) * devicePixelRatio;
-    final ui.PointerDataPacket packet = ui.PointerDataPacket(
+    final packet = ui.PointerDataPacket(
       data: <ui.PointerData>[
         ui.PointerData(
           change: ui.PointerChange.add,
@@ -383,11 +519,11 @@ void main() {
 
   test('Should synthesize kPrimaryButton for stylus when no button is set', () {
     final Offset location = const Offset(10.0, 10.0) * devicePixelRatio;
-    for (final PointerDeviceKind kind in <PointerDeviceKind>[
+    for (final kind in <PointerDeviceKind>[
       PointerDeviceKind.stylus,
       PointerDeviceKind.invertedStylus,
     ]) {
-      final ui.PointerDataPacket packet = ui.PointerDataPacket(
+      final packet = ui.PointerDataPacket(
         data: <ui.PointerData>[
           ui.PointerData(
             change: ui.PointerChange.add,
@@ -445,7 +581,7 @@ void main() {
   test('Should synthesize kPrimaryButton for unknown devices when no button is set', () {
     final Offset location = const Offset(10.0, 10.0) * devicePixelRatio;
     const PointerDeviceKind kind = PointerDeviceKind.unknown;
-    final ui.PointerDataPacket packet = ui.PointerDataPacket(
+    final packet = ui.PointerDataPacket(
       data: <ui.PointerData>[
         ui.PointerData(
           change: ui.PointerChange.add,
@@ -501,8 +637,8 @@ void main() {
 
   test('Should not synthesize kPrimaryButton for mouse', () {
     final Offset location = const Offset(10.0, 10.0) * devicePixelRatio;
-    for (final PointerDeviceKind kind in <PointerDeviceKind>[PointerDeviceKind.mouse]) {
-      final ui.PointerDataPacket packet = ui.PointerDataPacket(
+    for (final kind in <PointerDeviceKind>[PointerDeviceKind.mouse]) {
+      final packet = ui.PointerDataPacket(
         data: <ui.PointerData>[
           ui.PointerData(
             change: ui.PointerChange.add,
@@ -559,7 +695,7 @@ void main() {
   });
 
   test('Pointer pan/zoom events', () {
-    const ui.PointerDataPacket packet = ui.PointerDataPacket(
+    const packet = ui.PointerDataPacket(
       data: <ui.PointerData>[
         ui.PointerData(change: ui.PointerChange.panZoomStart),
         ui.PointerData(change: ui.PointerChange.panZoomUpdate),
@@ -567,7 +703,7 @@ void main() {
       ],
     );
 
-    final List<PointerEvent> events = <PointerEvent>[];
+    final events = <PointerEvent>[];
     binding.onHandleEvent = events.add;
 
     binding.platformDispatcher.onPointerDataPacket?.call(packet);
@@ -578,14 +714,14 @@ void main() {
   });
 
   test('Error handling', () {
-    const ui.PointerDataPacket packet = ui.PointerDataPacket(
+    const packet = ui.PointerDataPacket(
       data: <ui.PointerData>[
         ui.PointerData(change: ui.PointerChange.down),
         ui.PointerData(change: ui.PointerChange.up),
       ],
     );
 
-    final List<String> events = <String>[];
+    final events = <String>[];
     binding.onHandlePointerEvent = (PointerEvent event) {
       throw Exception('zipzapzooey $event');
     };
@@ -612,8 +748,8 @@ void main() {
   });
 
   test('PointerEventConverter processes view IDs', () {
-    const int startID = 987654;
-    const List<ui.PointerData> data = <ui.PointerData>[
+    const startID = 987654;
+    const data = <ui.PointerData>[
       ui.PointerData(
         viewId: startID + 0,
         change: ui.PointerChange.cancel, // ignore: avoid_redundant_argument_values
@@ -629,7 +765,7 @@ void main() {
       ui.PointerData(viewId: startID + 9, change: ui.PointerChange.panZoomEnd),
     ];
 
-    final List<int> viewIds = <int>[];
+    final viewIds = <int>[];
     double devicePixelRatioGetter(int viewId) {
       viewIds.add(viewId);
       return viewId / 10.0;
@@ -640,9 +776,85 @@ void main() {
       devicePixelRatioGetter,
     ).toList();
 
-    final List<int> expectedViewIds = List<int>.generate(10, (int index) => startID + index);
+    final expectedViewIds = List<int>.generate(10, (int index) => startID + index);
     expect(viewIds, expectedViewIds);
     expect(events, hasLength(10));
     expect(events.map((PointerEvent event) => event.viewId), expectedViewIds);
   });
+
+  test(
+    'dispatchEvent reports FlutterErrorDetailsForPointerEventDispatcher for hit-tested events',
+    () {
+      final reported = <FlutterErrorDetails>[];
+      final FlutterExceptionHandler? oldOnError = FlutterError.onError;
+      FlutterError.onError = reported.add;
+      addTearDown(() {
+        FlutterError.onError = oldOnError;
+      });
+
+      final throwingTarget = _ThrowingHitTestTarget();
+      final HitTestEntry throwingEntry = HitTestEntry(throwingTarget);
+      final recordingTarget = _RecordingHitTestTarget();
+      final hitTestResult = HitTestResult()
+        ..add(throwingEntry)
+        ..add(HitTestEntry(recordingTarget));
+      const event = PointerMoveEvent(position: Offset(10, 20));
+
+      binding.dispatchEvent(event, hitTestResult);
+
+      expect(recordingTarget.events, hasLength(1));
+      expect(recordingTarget.events.single.original, same(event));
+      expect(reported, hasLength(1));
+      final FlutterErrorDetails details = reported.single;
+      expect(details, isA<FlutterErrorDetailsForPointerEventDispatcher>());
+      final dispatchDetails = details as FlutterErrorDetailsForPointerEventDispatcher;
+      expect(dispatchDetails.exception, isA<StateError>());
+      expect(dispatchDetails.library, 'gesture library');
+      expect(dispatchDetails.context?.toDescription(), 'while dispatching a pointer event');
+      expect(dispatchDetails.event, same(event));
+      expect(dispatchDetails.hitTestEntry, same(throwingEntry));
+
+      final List<DiagnosticsNode> info = dispatchDetails.informationCollector!().toList();
+      expect(info, hasLength(2));
+      expect(info[0].name, 'Event');
+      expect(info[0].value, same(event));
+      expect(info[1].name, 'Target');
+      expect(info[1].value, same(throwingTarget));
+    },
+  );
+
+  test(
+    'dispatchEvent reports FlutterErrorDetailsForPointerEventDispatcher for non-hit-tested events',
+    () {
+      final reported = <FlutterErrorDetails>[];
+      final FlutterExceptionHandler? oldOnError = FlutterError.onError;
+      FlutterError.onError = reported.add;
+      addTearDown(() {
+        FlutterError.onError = oldOnError;
+      });
+
+      binding.testPointerRouter = _ThrowingPointerRouter();
+      const event = PointerAddedEvent(position: Offset(5, 6));
+
+      binding.dispatchEvent(event, null);
+
+      expect(reported, hasLength(1));
+      final FlutterErrorDetails details = reported.single;
+      expect(details, isA<FlutterErrorDetailsForPointerEventDispatcher>());
+      final dispatchDetails = details as FlutterErrorDetailsForPointerEventDispatcher;
+      expect(dispatchDetails.exception, isA<StateError>());
+      expect(dispatchDetails.library, 'gesture library');
+      expect(
+        dispatchDetails.context?.toDescription(),
+        'while dispatching a non-hit-tested pointer event',
+      );
+      expect(dispatchDetails.event, same(event));
+      expect(dispatchDetails.hitTestEntry, isNull);
+
+      final List<DiagnosticsNode> info = dispatchDetails.informationCollector!().toList();
+      expect(info, hasLength(1));
+      expect(info[0].name, 'Event');
+      expect(info[0].value, same(event));
+    },
+  );
 }

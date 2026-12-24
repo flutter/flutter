@@ -112,7 +112,7 @@ class TextFormFieldDemoState extends State<TextFormFieldDemo> {
     if (value!.isEmpty) {
       return 'Name is required.';
     }
-    final RegExp nameExp = RegExp(r'^[A-Za-z ]+$');
+    final nameExp = RegExp(r'^[A-Za-z ]+$');
     if (!nameExp.hasMatch(value)) {
       return 'Please enter only alphabetical characters.';
     }
@@ -121,7 +121,7 @@ class TextFormFieldDemoState extends State<TextFormFieldDemo> {
 
   String? _validatePhoneNumber(String? value) {
     _formWasEdited = true;
-    final RegExp phoneExp = RegExp(r'^\(\d\d\d\) \d\d\d\-\d\d\d\d$');
+    final phoneExp = RegExp(r'^\(\d\d\d\) \d\d\d\-\d\d\d\d$');
     if (!phoneExp.hasMatch(value!)) {
       return '(###) ###-#### - Enter a US phone number.';
     }
@@ -174,7 +174,7 @@ class TextFormFieldDemoState extends State<TextFormFieldDemo> {
       // the SystemNavigator. If this wasn't the root route, then
       // Navigator.maybePop could be used instead.
       // See https://github.com/flutter/flutter/issues/11490
-      SystemNavigator.pop();
+      await SystemNavigator.pop();
     }
   }
 
@@ -258,8 +258,7 @@ class TextFormFieldDemoState extends State<TextFormFieldDemo> {
                   TextFormField(
                     decoration: const InputDecoration(
                       border: OutlineInputBorder(),
-                      hintText:
-                          'Tell us about yourself (e.g., write down what you do or what hobbies you have)',
+                      hintText: 'Tell us about yourself (e.g., write down what you do or what hobbies you have)',
                       helperText: 'Keep it short, this is just a demo.',
                       labelText: 'Life story',
                     ),
@@ -322,8 +321,8 @@ class _UsNumberTextInputFormatter extends TextInputFormatter {
   TextEditingValue formatEditUpdate(TextEditingValue oldValue, TextEditingValue newValue) {
     final int newTextLength = newValue.text.length;
     int selectionIndex = newValue.selection.end;
-    int usedSubstringIndex = 0;
-    final StringBuffer newText = StringBuffer();
+    var usedSubstringIndex = 0;
+    final newText = StringBuffer();
     if (newTextLength >= 1) {
       newText.write('(');
       if (newValue.selection.end >= 1) {

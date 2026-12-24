@@ -2,8 +2,8 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../rendering/rendering_tester.dart' show TestClipPaintingContext;
@@ -14,7 +14,7 @@ void main() {
       return Directionality(textDirection: TextDirection.ltr, child: child);
     }
 
-    final ViewportOffset offset1 = ViewportOffset.zero();
+    final offset1 = ViewportOffset.zero();
     addTearDown(offset1.dispose);
 
     await tester.pumpWidget(
@@ -33,11 +33,11 @@ void main() {
     expect(renderObject.clipBehavior, equals(Clip.hardEdge));
 
     // 2nd, check that the painting context has received the default clip behavior.
-    final TestClipPaintingContext context = TestClipPaintingContext();
+    final context = TestClipPaintingContext();
     renderObject.paint(context, Offset.zero);
     expect(context.clipBehavior, equals(Clip.hardEdge));
 
-    final ViewportOffset offset2 = ViewportOffset.zero();
+    final offset2 = ViewportOffset.zero();
     addTearDown(offset2.dispose);
 
     // 3rd, pump a new widget to check that the render object can update its clip behavior.
@@ -55,5 +55,18 @@ void main() {
     // 4th, check that a non-default clip behavior can be sent to the painting context.
     renderObject.paint(context, Offset.zero);
     expect(context.clipBehavior, equals(Clip.antiAlias));
+  });
+
+  testWidgets('ShrinkWrappingViewport does not crash at zero area', (WidgetTester tester) async {
+    tester.view.physicalSize = Size.zero;
+    final offset = ViewportOffset.fixed(5);
+    addTearDown(tester.view.reset);
+    addTearDown(offset.dispose);
+    await tester.pumpWidget(
+      TestWidgetsApp(
+        home: Center(child: ShrinkWrappingViewport(offset: offset)),
+      ),
+    );
+    expect(tester.getSize(find.byType(ShrinkWrappingViewport)), Size.zero);
   });
 }

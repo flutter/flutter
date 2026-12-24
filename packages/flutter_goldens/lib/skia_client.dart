@@ -58,6 +58,10 @@ class SkiaGoldClient {
     required this.log,
   });
 
+  /// Monotonically increasing counter combined with process ID to ensure unique
+  /// temporary file names during atomic cache writes.
+  static int _tempFileCounter = 0;
+
   /// The file system to use for storing the local clone of the repository.
   ///
   /// This is useful in tests, where a local file system (the default) can be
@@ -109,7 +113,7 @@ class SkiaGoldClient {
     if (await clientIsAuthorized()) {
       return;
     }
-    final List<String> authCommand = <String>[
+    final authCommand = <String>[
       _goldctl,
       'auth',
       '--work-dir',
@@ -120,7 +124,7 @@ class SkiaGoldClient {
     final io.ProcessResult result = await process.run(authCommand);
 
     if (result.exitCode != 0) {
-      final StringBuffer buf = StringBuffer()
+      final buf = StringBuffer()
         ..writeln('Skia Gold authorization failed.')
         ..writeln(
           'Luci environments authenticate using the file provided '
@@ -160,7 +164,7 @@ class SkiaGoldClient {
     await failures.create();
     final String commitHash = await _getCurrentCommit();
 
-    final List<String> imgtestInitCommand = <String>[
+    final imgtestInitCommand = <String>[
       _goldctl,
       'imgtest',
       'init',
@@ -177,20 +181,11 @@ class SkiaGoldClient {
       '--passfail',
     ];
 
-    if (imgtestInitCommand.contains(null)) {
-      final StringBuffer buf = StringBuffer()
-        ..writeln('A null argument was provided for Skia Gold imgtest init.')
-        ..writeln('Please confirm the settings of your golden file test.')
-        ..writeln('Arguments provided:');
-      imgtestInitCommand.forEach(buf.writeln);
-      throw SkiaException(buf.toString());
-    }
-
     final io.ProcessResult result = await process.run(imgtestInitCommand);
 
     if (result.exitCode != 0) {
       _initialized = false;
-      final StringBuffer buf = StringBuffer()
+      final buf = StringBuffer()
         ..writeln('Skia Gold imgtest init failed.')
         ..writeln('An error occurred when initializing golden file test with ')
         ..writeln('goldctl.')
@@ -213,7 +208,7 @@ class SkiaGoldClient {
   /// The [testName] and [goldenFile] parameters reference the current
   /// comparison being evaluated by the [FlutterPostSubmitFileComparator].
   Future<bool> imgtestAdd(String testName, File goldenFile) async {
-    final List<String> imgtestCommand = <String>[
+    final imgtestCommand = <String>[
       _goldctl,
       'imgtest',
       'add',
@@ -233,11 +228,11 @@ class SkiaGoldClient {
       // tree.
       String? resultContents;
       final File resultFile = workDirectory.childFile(fs.path.join('result-state.json'));
-      if (await resultFile.exists()) {
+      if (resultFile.existsSync()) {
         resultContents = await resultFile.readAsString();
       }
 
-      final StringBuffer buf = StringBuffer()
+      final buf = StringBuffer()
         ..writeln('Skia Gold received an unapproved image in post-submit ')
         ..writeln('testing. Golden file images in flutter/flutter are triaged ')
         ..writeln('in pre-submit during code review for the given PR.')
@@ -286,7 +281,7 @@ class SkiaGoldClient {
     await failures.create();
     final String commitHash = await _getCurrentCommit();
 
-    final List<String> imgtestInitCommand = <String>[
+    final imgtestInitCommand = <String>[
       _goldctl,
       'imgtest',
       'init',
@@ -308,20 +303,11 @@ class SkiaGoldClient {
       ...getCIArguments(),
     ];
 
-    if (imgtestInitCommand.contains(null)) {
-      final StringBuffer buf = StringBuffer()
-        ..writeln('A null argument was provided for Skia Gold tryjob init.')
-        ..writeln('Please confirm the settings of your golden file test.')
-        ..writeln('Arguments provided:');
-      imgtestInitCommand.forEach(buf.writeln);
-      throw SkiaException(buf.toString());
-    }
-
     final io.ProcessResult result = await process.run(imgtestInitCommand);
 
     if (result.exitCode != 0) {
       _tryjobInitialized = false;
-      final StringBuffer buf = StringBuffer()
+      final buf = StringBuffer()
         ..writeln('Skia Gold tryjobInit failure.')
         ..writeln('An error occurred when initializing golden file tryjob with ')
         ..writeln('goldctl.')
@@ -348,7 +334,7 @@ class SkiaGoldClient {
   /// as the failure will be triaged in the 'Flutter Gold' dashboard, and the
   /// `stdout` will contain the failure message; otherwise will return `null`.
   Future<String?> tryjobAdd(String testName, File goldenFile) async {
-    final List<String> imgtestCommand = <String>[
+    final imgtestCommand = <String>[
       _goldctl,
       'imgtest',
       'add',
@@ -362,15 +348,15 @@ class SkiaGoldClient {
 
     final io.ProcessResult result = await process.run(imgtestCommand);
 
-    final String resultStdout = result.stdout.toString();
+    final resultStdout = result.stdout.toString();
     if (result.exitCode != 0 &&
         !(resultStdout.contains('Untriaged') || resultStdout.contains('negative image'))) {
       String? resultContents;
       final File resultFile = workDirectory.childFile(fs.path.join('result-state.json'));
-      if (await resultFile.exists()) {
+      if (resultFile.existsSync()) {
         resultContents = await resultFile.readAsString();
       }
-      final StringBuffer buf = StringBuffer()
+      final buf = StringBuffer()
         ..writeln('Unexpected Gold tryjobAdd failure.')
         ..writeln('Tryjob execution for golden file test $testName failed for')
         ..writeln('a reason unrelated to pixel comparison.')
@@ -420,14 +406,60 @@ class SkiaGoldClient {
   /// Flutter Gold dashboard.
   ///
   /// The provided image hash represents an expectation from Flutter Gold.
+  /// Baselines are cached on disk at `.dart_tool/flutter_goldens_cache/baselines`
+  /// to avoid redundant network requests across test runs.
   Future<List<int>> getImageBytes(String imageHash) async {
-    final List<int> imageBytes = <int>[];
+    Directory? cacheDirectory;
+    if (platform.environment.containsKey(_kFlutterRootKey)) {
+      cacheDirectory = _flutterRoot
+          .childDirectory('.dart_tool')
+          .childDirectory('flutter_goldens_cache')
+          .childDirectory('baselines');
+      final File cachedFile = cacheDirectory.childFile('$imageHash.png');
+      if (cachedFile.existsSync()) {
+        return cachedFile.readAsBytes();
+      }
+    }
+
+    final imageBytes = <int>[];
     final Uri requestForImage = Uri.parse(
       'https://flutter-gold.skia.org/img/images/$imageHash.png',
     );
     final io.HttpClientRequest request = await httpClient.getUrl(requestForImage);
     final io.HttpClientResponse response = await request.close();
     await response.forEach((List<int> bytes) => imageBytes.addAll(bytes));
+
+    if (cacheDirectory != null && imageBytes.isNotEmpty) {
+      try {
+        if (!cacheDirectory.existsSync()) {
+          cacheDirectory.createSync(recursive: true);
+        }
+        final int pid = io.pid;
+        final int counter = _tempFileCounter;
+        _tempFileCounter += 1;
+        final File tempFile = cacheDirectory.childFile('$imageHash.png.tmp.${pid}_$counter');
+        await tempFile.writeAsBytes(imageBytes, flush: true);
+        final File targetFile = cacheDirectory.childFile('$imageHash.png');
+        try {
+          if (!targetFile.existsSync()) {
+            await tempFile.rename(targetFile.path);
+          }
+        } on FileSystemException {
+          if (!targetFile.existsSync()) {
+            rethrow;
+          }
+        } finally {
+          try {
+            if (tempFile.existsSync()) {
+              tempFile.deleteSync();
+            }
+          } catch (_) {}
+        }
+      } catch (_) {
+        // Caching is best-effort.
+      }
+    }
+
     return imageBytes;
   }
 
@@ -456,12 +488,12 @@ class SkiaGoldClient {
   /// rendered on.
   String _getKeysJSON() {
     final String? webRenderer = _webRendererValue;
-    final Map<String, dynamic> keys = <String, dynamic>{
+    final keys = <String, dynamic>{
       'Platform': platform.operatingSystem,
       'CI': 'luci',
       if (_isImpeller) 'impeller': 'swiftshader',
     };
-    if (_isBrowserTest) {
+    if (isBrowserTest) {
       keys['Browser'] = _browserKey;
       keys['Platform'] = '${keys['Platform']}-browser';
       if (webRenderer != null) {
@@ -482,9 +514,9 @@ class SkiaGoldClient {
   Future<bool> clientIsAuthorized() async {
     final File authFile = workDirectory.childFile(fs.path.join('temp', 'auth_opt.json'));
 
-    if (await authFile.exists()) {
+    if (authFile.existsSync()) {
       final String contents = await authFile.readAsString();
-      final Map<String, dynamic> decoded = json.decode(contents) as Map<String, dynamic>;
+      final decoded = json.decode(contents) as Map<String, dynamic>;
       return !(decoded['GSUtil'] as bool);
     }
     return false;
@@ -493,19 +525,31 @@ class SkiaGoldClient {
   /// Returns a list of arguments for initializing a tryjob based on the testing
   /// environment.
   List<String> getCIArguments() {
-    final String jobId = platform.environment['LOGDOG_STREAM_PREFIX']!.split('/').last;
+    // TODO(mdebbar): Read the build ID from a dedicated environment variable.
+    // https://github.com/flutter/flutter/issues/198502
+    //
+    // LUCI sets LOGDOG_STREAM_PREFIX to `buildbucket/<host>/<build ID>`,
+    // optionally followed by more path segments.
+    final String logdogPrefix = platform.environment['LOGDOG_STREAM_PREFIX']!;
+    final RegExpMatch? buildId = RegExp(r'^buildbucket/[^/]+/(\d+)(?:/|$)')
+        .firstMatch(logdogPrefix);
+    if (buildId == null) {
+      throw SkiaException(
+        'Could not find the Buildbucket build ID in LOGDOG_STREAM_PREFIX: $logdogPrefix',
+      );
+    }
+    final String jobId = buildId.group(1)!;
     final List<String> refs = platform.environment['GOLD_TRYJOB']!.split('/');
     final String pullRequest = refs[refs.length - 2];
 
     return <String>['--changelist', pullRequest, '--cis', 'buildbucket', '--jobid', jobId];
   }
 
-  bool get _isBrowserTest {
-    return platform.environment[_kTestBrowserKey] != null;
-  }
+  /// Whether this client is running tests for a browser.
+  bool get isBrowserTest => platform.environment[_kTestBrowserKey] != null;
 
   bool get _isBrowserSkiaTest {
-    return _isBrowserTest &&
+    return isBrowserTest &&
         switch (platform.environment[_kWebRendererKey]) {
           'canvaskit' || 'skwasm' => true,
           _ => false,
@@ -517,11 +561,11 @@ class SkiaGoldClient {
   }
 
   bool get _isImpeller {
-    return (platform.environment[_kImpellerKey] != null);
+    return platform.environment[_kImpellerKey] != null;
   }
 
   String get _browserKey {
-    assert(_isBrowserTest);
+    assert(isBrowserTest);
     return platform.environment[_kTestBrowserKey]!;
   }
 
@@ -530,21 +574,29 @@ class SkiaGoldClient {
   /// the image keys.
   String getTraceID(String testName) {
     final String? webRenderer = _webRendererValue;
-    final Map<String, Object?> parameters = <String, Object?>{
-      if (_isBrowserTest) 'Browser': _browserKey,
+    final bool isLuci = platform.environment.containsKey('SWARMING_TASK_ID');
+    // On LUCI CI, web tests capture baselines on Linux ('linux-browser').
+    // When running browser tests locally on macOS/Windows, we normalize the
+    // platform to 'linux-browser' so that local tests query the canonical CI baselines.
+    // Native tests preserve platform.operatingSystem directly.
+    final String platformValue = isBrowserTest
+        ? (isLuci ? '${platform.operatingSystem}-browser' : 'linux-browser')
+        : platform.operatingSystem;
+    final parameters = <String, Object?>{
+      if (isBrowserTest) 'Browser': _browserKey,
       'CI': 'luci',
-      'Platform': platform.operatingSystem,
+      'Platform': platformValue,
       'WebRenderer': ?webRenderer,
       if (_isImpeller) 'impeller': 'swiftshader',
       'name': testName,
       'source_type': 'flutter',
     };
-    final Map<String, Object?> sorted = <String, Object?>{};
+    final sorted = <String, Object?>{};
     for (final String key in parameters.keys.toList()..sort()) {
       sorted[key] = parameters[key];
     }
     final String jsonTrace = json.encode(sorted);
-    final String md5Sum = md5.convert(utf8.encode(jsonTrace)).toString();
+    final md5Sum = md5.convert(utf8.encode(jsonTrace)).toString();
     return md5Sum;
   }
 }

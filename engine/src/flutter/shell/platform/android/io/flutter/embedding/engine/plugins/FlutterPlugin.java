@@ -143,6 +143,15 @@ public interface FlutterPlugin {
       return flutterEngine;
     }
 
+    /**
+     * Returns the unique identifier for the {@link FlutterEngine} associated with this binding.
+     *
+     * <p>This corresponds to {@code PlatformDispatcher.instance.engineId} in Dart.
+     */
+    public long getEngineId() {
+      return flutterEngine.getEngineId();
+    }
+
     @NonNull
     public BinaryMessenger getBinaryMessenger() {
       return binaryMessenger;
@@ -161,6 +170,19 @@ public interface FlutterPlugin {
     @NonNull
     public FlutterAssets getFlutterAssets() {
       return flutterAssets;
+    }
+
+    /**
+     * Get a {@link FlutterPlugin} that has been registered to the same {@link FlutterEngine} as
+     * this binding.
+     *
+     * @param pluginClass The type of plugin.
+     * @return The instance of the requested plugin type, or null if no plugin of that type has been
+     *     registered
+     */
+    @Nullable
+    public FlutterPlugin getPlugin(@NonNull Class<? extends FlutterPlugin> pluginClass) {
+      return flutterEngine.getPlugins().get(pluginClass);
     }
 
     /**

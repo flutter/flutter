@@ -34,7 +34,6 @@
             ],
             "gclient_variables": {
                 "download_android_deps": false,
-                "download_jdk": false,
                 "use_rbe": true
             },
             "gn": [
@@ -43,8 +42,8 @@
                 "--runtime-mode",
                 "debug",
                 "--prebuilt-dart-sdk",
-                "--rbe",
-                "--no-goma"
+                "--no-lto",
+                "--rbe"
             ],
             "name": "ci/host_debug",
             "description": "Produces debug mode Linux host-side tooling.",
@@ -79,12 +78,11 @@
             "dependencies": [
                 {
                     "dependency": "goldctl",
-                    "version": "git_revision:720a542f6fe4f92922c3b8f0fdcc4d2ac6bb83cd"
+                    "version": "git_revision:98d6fb1ebb5adb90d6c9ae48c09b75182f7a6ebe"
                 }
             ],
             "gclient_variables": {
                 "download_android_deps": false,
-                "download_jdk": false,
                 "use_rbe": true
             },
             "gn": [
@@ -93,8 +91,8 @@
                 "--runtime-mode",
                 "release",
                 "--prebuilt-dart-sdk",
-                "--rbe",
-                "--no-goma"
+                "--thin-lto",
+                "--rbe"
             ],
             "name": "ci/host_release",
             "description": "Produces flutter_patched_sdk_product.zip shared by all Flutter release builds.",

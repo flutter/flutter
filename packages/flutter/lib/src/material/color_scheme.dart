@@ -136,7 +136,7 @@ class ColorScheme with Diagnosticable {
   /// to backwards compatibility concerns.
   ///
   /// If a color is not provided, the closest fallback color from the given
-  /// colors will be used for it (e.g. [primaryContainer] will default
+  /// colors will be used for it (e.g. [_primaryContainer] will default
   /// to [primary]). Material Design 3 makes use of these colors for many
   /// component defaults, so for the best results the application should
   /// supply colors for all the parameters. An easy way to ensure this is to
@@ -155,113 +155,72 @@ class ColorScheme with Diagnosticable {
   /// * [surface]
   /// * [onSurface]
   /// DEPRECATED:
-  /// * [background]
-  /// * [onBackground]
+  /// * [_background]
+  /// * [_onBackground]
   const ColorScheme({
     required this.brightness,
     required this.primary,
     required this.onPrimary,
-    Color? primaryContainer,
-    Color? onPrimaryContainer,
-    Color? primaryFixed,
-    Color? primaryFixedDim,
-    Color? onPrimaryFixed,
-    Color? onPrimaryFixedVariant,
+    this._primaryContainer,
+    this._onPrimaryContainer,
+    this._primaryFixed,
+    this._primaryFixedDim,
+    this._onPrimaryFixed,
+    this._onPrimaryFixedVariant,
     required this.secondary,
     required this.onSecondary,
-    Color? secondaryContainer,
-    Color? onSecondaryContainer,
-    Color? secondaryFixed,
-    Color? secondaryFixedDim,
-    Color? onSecondaryFixed,
-    Color? onSecondaryFixedVariant,
-    Color? tertiary,
-    Color? onTertiary,
-    Color? tertiaryContainer,
-    Color? onTertiaryContainer,
-    Color? tertiaryFixed,
-    Color? tertiaryFixedDim,
-    Color? onTertiaryFixed,
-    Color? onTertiaryFixedVariant,
+    this._secondaryContainer,
+    this._onSecondaryContainer,
+    this._secondaryFixed,
+    this._secondaryFixedDim,
+    this._onSecondaryFixed,
+    this._onSecondaryFixedVariant,
+    this._tertiary,
+    this._onTertiary,
+    this._tertiaryContainer,
+    this._onTertiaryContainer,
+    this._tertiaryFixed,
+    this._tertiaryFixedDim,
+    this._onTertiaryFixed,
+    this._onTertiaryFixedVariant,
     required this.error,
     required this.onError,
-    Color? errorContainer,
-    Color? onErrorContainer,
+    this._errorContainer,
+    this._onErrorContainer,
     required this.surface,
     required this.onSurface,
-    Color? surfaceDim,
-    Color? surfaceBright,
-    Color? surfaceContainerLowest,
-    Color? surfaceContainerLow,
-    Color? surfaceContainer,
-    Color? surfaceContainerHigh,
-    Color? surfaceContainerHighest,
-    Color? onSurfaceVariant,
-    Color? outline,
-    Color? outlineVariant,
-    Color? shadow,
-    Color? scrim,
-    Color? inverseSurface,
-    Color? onInverseSurface,
-    Color? inversePrimary,
-    Color? surfaceTint,
+    this._surfaceDim,
+    this._surfaceBright,
+    this._surfaceContainerLowest,
+    this._surfaceContainerLow,
+    this._surfaceContainer,
+    this._surfaceContainerHigh,
+    this._surfaceContainerHighest,
+    this._onSurfaceVariant,
+    this._outline,
+    this._outlineVariant,
+    this._shadow,
+    this._scrim,
+    this._inverseSurface,
+    this._onInverseSurface,
+    this._inversePrimary,
+    this._surfaceTint,
     @Deprecated(
       'Use surface instead. '
       'This feature was deprecated after v3.18.0-0.1.pre.',
     )
-    Color? background,
+    this._background,
     @Deprecated(
       'Use onSurface instead. '
       'This feature was deprecated after v3.18.0-0.1.pre.',
     )
-    Color? onBackground,
+    this._onBackground,
     @Deprecated(
       'Use surfaceContainerHighest instead. '
       'This feature was deprecated after v3.18.0-0.1.pre.',
     )
-    Color? surfaceVariant,
-  }) : _primaryContainer = primaryContainer,
-       _onPrimaryContainer = onPrimaryContainer,
-       _primaryFixed = primaryFixed,
-       _primaryFixedDim = primaryFixedDim,
-       _onPrimaryFixed = onPrimaryFixed,
-       _onPrimaryFixedVariant = onPrimaryFixedVariant,
-       _secondaryContainer = secondaryContainer,
-       _onSecondaryContainer = onSecondaryContainer,
-       _secondaryFixed = secondaryFixed,
-       _secondaryFixedDim = secondaryFixedDim,
-       _onSecondaryFixed = onSecondaryFixed,
-       _onSecondaryFixedVariant = onSecondaryFixedVariant,
-       _tertiary = tertiary,
-       _onTertiary = onTertiary,
-       _tertiaryContainer = tertiaryContainer,
-       _onTertiaryContainer = onTertiaryContainer,
-       _tertiaryFixed = tertiaryFixed,
-       _tertiaryFixedDim = tertiaryFixedDim,
-       _onTertiaryFixed = onTertiaryFixed,
-       _onTertiaryFixedVariant = onTertiaryFixedVariant,
-       _errorContainer = errorContainer,
-       _onErrorContainer = onErrorContainer,
-       _surfaceDim = surfaceDim,
-       _surfaceBright = surfaceBright,
-       _surfaceContainerLowest = surfaceContainerLowest,
-       _surfaceContainerLow = surfaceContainerLow,
-       _surfaceContainer = surfaceContainer,
-       _surfaceContainerHigh = surfaceContainerHigh,
-       _surfaceContainerHighest = surfaceContainerHighest,
-       _onSurfaceVariant = onSurfaceVariant,
-       _outline = outline,
-       _outlineVariant = outlineVariant,
-       _shadow = shadow,
-       _scrim = scrim,
-       _inverseSurface = inverseSurface,
-       _onInverseSurface = onInverseSurface,
-       _inversePrimary = inversePrimary,
-       _surfaceTint = surfaceTint,
-       // DEPRECATED (newest deprecations at the bottom)
-       _background = background,
-       _onBackground = onBackground,
-       _surfaceVariant = surfaceVariant;
+    this._surfaceVariant,
+  });
 
   /// Generate a [ColorScheme] derived from the given `seedColor`.
   ///
@@ -489,107 +448,66 @@ class ColorScheme with Diagnosticable {
     this.brightness = Brightness.light,
     this.primary = const Color(0xff6200ee),
     this.onPrimary = Colors.white,
-    Color? primaryContainer,
-    Color? onPrimaryContainer,
-    Color? primaryFixed,
-    Color? primaryFixedDim,
-    Color? onPrimaryFixed,
-    Color? onPrimaryFixedVariant,
+    this._primaryContainer,
+    this._onPrimaryContainer,
+    this._primaryFixed,
+    this._primaryFixedDim,
+    this._onPrimaryFixed,
+    this._onPrimaryFixedVariant,
     this.secondary = const Color(0xff03dac6),
     this.onSecondary = Colors.black,
-    Color? secondaryContainer,
-    Color? onSecondaryContainer,
-    Color? secondaryFixed,
-    Color? secondaryFixedDim,
-    Color? onSecondaryFixed,
-    Color? onSecondaryFixedVariant,
-    Color? tertiary,
-    Color? onTertiary,
-    Color? tertiaryContainer,
-    Color? onTertiaryContainer,
-    Color? tertiaryFixed,
-    Color? tertiaryFixedDim,
-    Color? onTertiaryFixed,
-    Color? onTertiaryFixedVariant,
+    this._secondaryContainer,
+    this._onSecondaryContainer,
+    this._secondaryFixed,
+    this._secondaryFixedDim,
+    this._onSecondaryFixed,
+    this._onSecondaryFixedVariant,
+    this._tertiary,
+    this._onTertiary,
+    this._tertiaryContainer,
+    this._onTertiaryContainer,
+    this._tertiaryFixed,
+    this._tertiaryFixedDim,
+    this._onTertiaryFixed,
+    this._onTertiaryFixedVariant,
     this.error = const Color(0xffb00020),
     this.onError = Colors.white,
-    Color? errorContainer,
-    Color? onErrorContainer,
+    this._errorContainer,
+    this._onErrorContainer,
     this.surface = Colors.white,
     this.onSurface = Colors.black,
-    Color? surfaceDim,
-    Color? surfaceBright,
-    Color? surfaceContainerLowest,
-    Color? surfaceContainerLow,
-    Color? surfaceContainer,
-    Color? surfaceContainerHigh,
-    Color? surfaceContainerHighest,
-    Color? onSurfaceVariant,
-    Color? outline,
-    Color? outlineVariant,
-    Color? shadow,
-    Color? scrim,
-    Color? inverseSurface,
-    Color? onInverseSurface,
-    Color? inversePrimary,
-    Color? surfaceTint,
+    this._surfaceDim,
+    this._surfaceBright,
+    this._surfaceContainerLowest,
+    this._surfaceContainerLow,
+    this._surfaceContainer,
+    this._surfaceContainerHigh,
+    this._surfaceContainerHighest,
+    this._onSurfaceVariant,
+    this._outline,
+    this._outlineVariant,
+    this._shadow,
+    this._scrim,
+    this._inverseSurface,
+    this._onInverseSurface,
+    this._inversePrimary,
+    this._surfaceTint,
     @Deprecated(
       'Use surface instead. '
       'This feature was deprecated after v3.18.0-0.1.pre.',
     )
-    Color? background = Colors.white,
+    this._background = Colors.white,
     @Deprecated(
       'Use onSurface instead. '
       'This feature was deprecated after v3.18.0-0.1.pre.',
     )
-    Color? onBackground = Colors.black,
+    this._onBackground = Colors.black,
     @Deprecated(
       'Use surfaceContainerHighest instead. '
       'This feature was deprecated after v3.18.0-0.1.pre.',
     )
-    Color? surfaceVariant,
-  }) : _primaryContainer = primaryContainer,
-       _onPrimaryContainer = onPrimaryContainer,
-       _primaryFixed = primaryFixed,
-       _primaryFixedDim = primaryFixedDim,
-       _onPrimaryFixed = onPrimaryFixed,
-       _onPrimaryFixedVariant = onPrimaryFixedVariant,
-       _secondaryContainer = secondaryContainer,
-       _onSecondaryContainer = onSecondaryContainer,
-       _secondaryFixed = secondaryFixed,
-       _secondaryFixedDim = secondaryFixedDim,
-       _onSecondaryFixed = onSecondaryFixed,
-       _onSecondaryFixedVariant = onSecondaryFixedVariant,
-       _tertiary = tertiary,
-       _onTertiary = onTertiary,
-       _tertiaryContainer = tertiaryContainer,
-       _onTertiaryContainer = onTertiaryContainer,
-       _tertiaryFixed = tertiaryFixed,
-       _tertiaryFixedDim = tertiaryFixedDim,
-       _onTertiaryFixed = onTertiaryFixed,
-       _onTertiaryFixedVariant = onTertiaryFixedVariant,
-       _errorContainer = errorContainer,
-       _onErrorContainer = onErrorContainer,
-       _surfaceDim = surfaceDim,
-       _surfaceBright = surfaceBright,
-       _surfaceContainerLowest = surfaceContainerLowest,
-       _surfaceContainerLow = surfaceContainerLow,
-       _surfaceContainer = surfaceContainer,
-       _surfaceContainerHigh = surfaceContainerHigh,
-       _surfaceContainerHighest = surfaceContainerHighest,
-       _onSurfaceVariant = onSurfaceVariant,
-       _outline = outline,
-       _outlineVariant = outlineVariant,
-       _shadow = shadow,
-       _scrim = scrim,
-       _inverseSurface = inverseSurface,
-       _onInverseSurface = onInverseSurface,
-       _inversePrimary = inversePrimary,
-       _surfaceTint = surfaceTint,
-       // DEPRECATED (newest deprecations at the bottom)
-       _background = background,
-       _onBackground = onBackground,
-       _surfaceVariant = surfaceVariant;
+    this._surfaceVariant,
+  });
 
   /// Create the dark color scheme that matches the
   /// [baseline Material 2 color scheme](https://material.io/design/color/dark-theme.html#ui-application).
@@ -623,107 +541,66 @@ class ColorScheme with Diagnosticable {
     this.brightness = Brightness.dark,
     this.primary = const Color(0xffbb86fc),
     this.onPrimary = Colors.black,
-    Color? primaryContainer,
-    Color? onPrimaryContainer,
-    Color? primaryFixed,
-    Color? primaryFixedDim,
-    Color? onPrimaryFixed,
-    Color? onPrimaryFixedVariant,
+    this._primaryContainer,
+    this._onPrimaryContainer,
+    this._primaryFixed,
+    this._primaryFixedDim,
+    this._onPrimaryFixed,
+    this._onPrimaryFixedVariant,
     this.secondary = const Color(0xff03dac6),
     this.onSecondary = Colors.black,
-    Color? secondaryContainer,
-    Color? onSecondaryContainer,
-    Color? secondaryFixed,
-    Color? secondaryFixedDim,
-    Color? onSecondaryFixed,
-    Color? onSecondaryFixedVariant,
-    Color? tertiary,
-    Color? onTertiary,
-    Color? tertiaryContainer,
-    Color? onTertiaryContainer,
-    Color? tertiaryFixed,
-    Color? tertiaryFixedDim,
-    Color? onTertiaryFixed,
-    Color? onTertiaryFixedVariant,
+    this._secondaryContainer,
+    this._onSecondaryContainer,
+    this._secondaryFixed,
+    this._secondaryFixedDim,
+    this._onSecondaryFixed,
+    this._onSecondaryFixedVariant,
+    this._tertiary,
+    this._onTertiary,
+    this._tertiaryContainer,
+    this._onTertiaryContainer,
+    this._tertiaryFixed,
+    this._tertiaryFixedDim,
+    this._onTertiaryFixed,
+    this._onTertiaryFixedVariant,
     this.error = const Color(0xffcf6679),
     this.onError = Colors.black,
-    Color? errorContainer,
-    Color? onErrorContainer,
+    this._errorContainer,
+    this._onErrorContainer,
     this.surface = const Color(0xff121212),
     this.onSurface = Colors.white,
-    Color? surfaceDim,
-    Color? surfaceBright,
-    Color? surfaceContainerLowest,
-    Color? surfaceContainerLow,
-    Color? surfaceContainer,
-    Color? surfaceContainerHigh,
-    Color? surfaceContainerHighest,
-    Color? onSurfaceVariant,
-    Color? outline,
-    Color? outlineVariant,
-    Color? shadow,
-    Color? scrim,
-    Color? inverseSurface,
-    Color? onInverseSurface,
-    Color? inversePrimary,
-    Color? surfaceTint,
+    this._surfaceDim,
+    this._surfaceBright,
+    this._surfaceContainerLowest,
+    this._surfaceContainerLow,
+    this._surfaceContainer,
+    this._surfaceContainerHigh,
+    this._surfaceContainerHighest,
+    this._onSurfaceVariant,
+    this._outline,
+    this._outlineVariant,
+    this._shadow,
+    this._scrim,
+    this._inverseSurface,
+    this._onInverseSurface,
+    this._inversePrimary,
+    this._surfaceTint,
     @Deprecated(
       'Use surface instead. '
       'This feature was deprecated after v3.18.0-0.1.pre.',
     )
-    Color? background = const Color(0xff121212),
+    this._background = const Color(0xff121212),
     @Deprecated(
       'Use onSurface instead. '
       'This feature was deprecated after v3.18.0-0.1.pre.',
     )
-    Color? onBackground = Colors.white,
+    this._onBackground = Colors.white,
     @Deprecated(
       'Use surfaceContainerHighest instead. '
       'This feature was deprecated after v3.18.0-0.1.pre.',
     )
-    Color? surfaceVariant,
-  }) : _primaryContainer = primaryContainer,
-       _onPrimaryContainer = onPrimaryContainer,
-       _primaryFixed = primaryFixed,
-       _primaryFixedDim = primaryFixedDim,
-       _onPrimaryFixed = onPrimaryFixed,
-       _onPrimaryFixedVariant = onPrimaryFixedVariant,
-       _secondaryContainer = secondaryContainer,
-       _onSecondaryContainer = onSecondaryContainer,
-       _secondaryFixed = secondaryFixed,
-       _secondaryFixedDim = secondaryFixedDim,
-       _onSecondaryFixed = onSecondaryFixed,
-       _onSecondaryFixedVariant = onSecondaryFixedVariant,
-       _tertiary = tertiary,
-       _onTertiary = onTertiary,
-       _tertiaryContainer = tertiaryContainer,
-       _onTertiaryContainer = onTertiaryContainer,
-       _tertiaryFixed = tertiaryFixed,
-       _tertiaryFixedDim = tertiaryFixedDim,
-       _onTertiaryFixed = onTertiaryFixed,
-       _onTertiaryFixedVariant = onTertiaryFixedVariant,
-       _errorContainer = errorContainer,
-       _onErrorContainer = onErrorContainer,
-       _surfaceDim = surfaceDim,
-       _surfaceBright = surfaceBright,
-       _surfaceContainerLowest = surfaceContainerLowest,
-       _surfaceContainerLow = surfaceContainerLow,
-       _surfaceContainer = surfaceContainer,
-       _surfaceContainerHigh = surfaceContainerHigh,
-       _surfaceContainerHighest = surfaceContainerHighest,
-       _onSurfaceVariant = onSurfaceVariant,
-       _outline = outline,
-       _outlineVariant = outlineVariant,
-       _shadow = shadow,
-       _scrim = scrim,
-       _inverseSurface = inverseSurface,
-       _onInverseSurface = onInverseSurface,
-       _inversePrimary = inversePrimary,
-       _surfaceTint = surfaceTint,
-       // DEPRECATED (newest deprecations at the bottom)
-       _background = background,
-       _onBackground = onBackground,
-       _surfaceVariant = surfaceVariant;
+    this._surfaceVariant,
+  });
 
   /// Create a high contrast ColorScheme based on a purple primary color that
   /// matches the [baseline Material 2 color scheme](https://material.io/design/color/the-color-system.html#color-theme-creation).
@@ -753,107 +630,66 @@ class ColorScheme with Diagnosticable {
     this.brightness = Brightness.light,
     this.primary = const Color(0xff0000ba),
     this.onPrimary = Colors.white,
-    Color? primaryContainer,
-    Color? onPrimaryContainer,
-    Color? primaryFixed,
-    Color? primaryFixedDim,
-    Color? onPrimaryFixed,
-    Color? onPrimaryFixedVariant,
+    this._primaryContainer,
+    this._onPrimaryContainer,
+    this._primaryFixed,
+    this._primaryFixedDim,
+    this._onPrimaryFixed,
+    this._onPrimaryFixedVariant,
     this.secondary = const Color(0xff66fff9),
     this.onSecondary = Colors.black,
-    Color? secondaryContainer,
-    Color? onSecondaryContainer,
-    Color? secondaryFixed,
-    Color? secondaryFixedDim,
-    Color? onSecondaryFixed,
-    Color? onSecondaryFixedVariant,
-    Color? tertiary,
-    Color? onTertiary,
-    Color? tertiaryContainer,
-    Color? onTertiaryContainer,
-    Color? tertiaryFixed,
-    Color? tertiaryFixedDim,
-    Color? onTertiaryFixed,
-    Color? onTertiaryFixedVariant,
+    this._secondaryContainer,
+    this._onSecondaryContainer,
+    this._secondaryFixed,
+    this._secondaryFixedDim,
+    this._onSecondaryFixed,
+    this._onSecondaryFixedVariant,
+    this._tertiary,
+    this._onTertiary,
+    this._tertiaryContainer,
+    this._onTertiaryContainer,
+    this._tertiaryFixed,
+    this._tertiaryFixedDim,
+    this._onTertiaryFixed,
+    this._onTertiaryFixedVariant,
     this.error = const Color(0xff790000),
     this.onError = Colors.white,
-    Color? errorContainer,
-    Color? onErrorContainer,
+    this._errorContainer,
+    this._onErrorContainer,
     this.surface = Colors.white,
     this.onSurface = Colors.black,
-    Color? surfaceDim,
-    Color? surfaceBright,
-    Color? surfaceContainerLowest,
-    Color? surfaceContainerLow,
-    Color? surfaceContainer,
-    Color? surfaceContainerHigh,
-    Color? surfaceContainerHighest,
-    Color? onSurfaceVariant,
-    Color? outline,
-    Color? outlineVariant,
-    Color? shadow,
-    Color? scrim,
-    Color? inverseSurface,
-    Color? onInverseSurface,
-    Color? inversePrimary,
-    Color? surfaceTint,
+    this._surfaceDim,
+    this._surfaceBright,
+    this._surfaceContainerLowest,
+    this._surfaceContainerLow,
+    this._surfaceContainer,
+    this._surfaceContainerHigh,
+    this._surfaceContainerHighest,
+    this._onSurfaceVariant,
+    this._outline,
+    this._outlineVariant,
+    this._shadow,
+    this._scrim,
+    this._inverseSurface,
+    this._onInverseSurface,
+    this._inversePrimary,
+    this._surfaceTint,
     @Deprecated(
       'Use surface instead. '
       'This feature was deprecated after v3.18.0-0.1.pre.',
     )
-    Color? background = Colors.white,
+    this._background = Colors.white,
     @Deprecated(
       'Use onSurface instead. '
       'This feature was deprecated after v3.18.0-0.1.pre.',
     )
-    Color? onBackground = Colors.black,
+    this._onBackground = Colors.black,
     @Deprecated(
       'Use surfaceContainerHighest instead. '
       'This feature was deprecated after v3.18.0-0.1.pre.',
     )
-    Color? surfaceVariant,
-  }) : _primaryContainer = primaryContainer,
-       _onPrimaryContainer = onPrimaryContainer,
-       _primaryFixed = primaryFixed,
-       _primaryFixedDim = primaryFixedDim,
-       _onPrimaryFixed = onPrimaryFixed,
-       _onPrimaryFixedVariant = onPrimaryFixedVariant,
-       _secondaryContainer = secondaryContainer,
-       _onSecondaryContainer = onSecondaryContainer,
-       _secondaryFixed = secondaryFixed,
-       _secondaryFixedDim = secondaryFixedDim,
-       _onSecondaryFixed = onSecondaryFixed,
-       _onSecondaryFixedVariant = onSecondaryFixedVariant,
-       _tertiary = tertiary,
-       _onTertiary = onTertiary,
-       _tertiaryContainer = tertiaryContainer,
-       _onTertiaryContainer = onTertiaryContainer,
-       _tertiaryFixed = tertiaryFixed,
-       _tertiaryFixedDim = tertiaryFixedDim,
-       _onTertiaryFixed = onTertiaryFixed,
-       _onTertiaryFixedVariant = onTertiaryFixedVariant,
-       _errorContainer = errorContainer,
-       _onErrorContainer = onErrorContainer,
-       _surfaceDim = surfaceDim,
-       _surfaceBright = surfaceBright,
-       _surfaceContainerLowest = surfaceContainerLowest,
-       _surfaceContainerLow = surfaceContainerLow,
-       _surfaceContainer = surfaceContainer,
-       _surfaceContainerHigh = surfaceContainerHigh,
-       _surfaceContainerHighest = surfaceContainerHighest,
-       _onSurfaceVariant = onSurfaceVariant,
-       _outline = outline,
-       _outlineVariant = outlineVariant,
-       _shadow = shadow,
-       _scrim = scrim,
-       _inverseSurface = inverseSurface,
-       _onInverseSurface = onInverseSurface,
-       _inversePrimary = inversePrimary,
-       _surfaceTint = surfaceTint,
-       // DEPRECATED (newest deprecations at the bottom)
-       _background = background,
-       _onBackground = onBackground,
-       _surfaceVariant = surfaceVariant;
+    this._surfaceVariant,
+  });
 
   /// Create a high contrast ColorScheme based on the dark
   /// [baseline Material 2 color scheme](https://material.io/design/color/dark-theme.html#ui-application).
@@ -888,107 +724,66 @@ class ColorScheme with Diagnosticable {
     this.brightness = Brightness.dark,
     this.primary = const Color(0xffefb7ff),
     this.onPrimary = Colors.black,
-    Color? primaryContainer,
-    Color? onPrimaryContainer,
-    Color? primaryFixed,
-    Color? primaryFixedDim,
-    Color? onPrimaryFixed,
-    Color? onPrimaryFixedVariant,
+    this._primaryContainer,
+    this._onPrimaryContainer,
+    this._primaryFixed,
+    this._primaryFixedDim,
+    this._onPrimaryFixed,
+    this._onPrimaryFixedVariant,
     this.secondary = const Color(0xff66fff9),
     this.onSecondary = Colors.black,
-    Color? secondaryContainer,
-    Color? onSecondaryContainer,
-    Color? secondaryFixed,
-    Color? secondaryFixedDim,
-    Color? onSecondaryFixed,
-    Color? onSecondaryFixedVariant,
-    Color? tertiary,
-    Color? onTertiary,
-    Color? tertiaryContainer,
-    Color? onTertiaryContainer,
-    Color? tertiaryFixed,
-    Color? tertiaryFixedDim,
-    Color? onTertiaryFixed,
-    Color? onTertiaryFixedVariant,
+    this._secondaryContainer,
+    this._onSecondaryContainer,
+    this._secondaryFixed,
+    this._secondaryFixedDim,
+    this._onSecondaryFixed,
+    this._onSecondaryFixedVariant,
+    this._tertiary,
+    this._onTertiary,
+    this._tertiaryContainer,
+    this._onTertiaryContainer,
+    this._tertiaryFixed,
+    this._tertiaryFixedDim,
+    this._onTertiaryFixed,
+    this._onTertiaryFixedVariant,
     this.error = const Color(0xff9b374d),
     this.onError = Colors.black,
-    Color? errorContainer,
-    Color? onErrorContainer,
+    this._errorContainer,
+    this._onErrorContainer,
     this.surface = const Color(0xff121212),
     this.onSurface = Colors.white,
-    Color? surfaceDim,
-    Color? surfaceBright,
-    Color? surfaceContainerLowest,
-    Color? surfaceContainerLow,
-    Color? surfaceContainer,
-    Color? surfaceContainerHigh,
-    Color? surfaceContainerHighest,
-    Color? onSurfaceVariant,
-    Color? outline,
-    Color? outlineVariant,
-    Color? shadow,
-    Color? scrim,
-    Color? inverseSurface,
-    Color? onInverseSurface,
-    Color? inversePrimary,
-    Color? surfaceTint,
+    this._surfaceDim,
+    this._surfaceBright,
+    this._surfaceContainerLowest,
+    this._surfaceContainerLow,
+    this._surfaceContainer,
+    this._surfaceContainerHigh,
+    this._surfaceContainerHighest,
+    this._onSurfaceVariant,
+    this._outline,
+    this._outlineVariant,
+    this._shadow,
+    this._scrim,
+    this._inverseSurface,
+    this._onInverseSurface,
+    this._inversePrimary,
+    this._surfaceTint,
     @Deprecated(
       'Use surface instead. '
       'This feature was deprecated after v3.18.0-0.1.pre.',
     )
-    Color? background = const Color(0xff121212),
+    this._background = const Color(0xff121212),
     @Deprecated(
       'Use onSurface instead. '
       'This feature was deprecated after v3.18.0-0.1.pre.',
     )
-    Color? onBackground = Colors.white,
+    this._onBackground = Colors.white,
     @Deprecated(
       'Use surfaceContainerHighest instead. '
       'This feature was deprecated after v3.18.0-0.1.pre.',
     )
-    Color? surfaceVariant,
-  }) : _primaryContainer = primaryContainer,
-       _onPrimaryContainer = onPrimaryContainer,
-       _primaryFixed = primaryFixed,
-       _primaryFixedDim = primaryFixedDim,
-       _onPrimaryFixed = onPrimaryFixed,
-       _onPrimaryFixedVariant = onPrimaryFixedVariant,
-       _secondaryContainer = secondaryContainer,
-       _onSecondaryContainer = onSecondaryContainer,
-       _secondaryFixed = secondaryFixed,
-       _secondaryFixedDim = secondaryFixedDim,
-       _onSecondaryFixed = onSecondaryFixed,
-       _onSecondaryFixedVariant = onSecondaryFixedVariant,
-       _tertiary = tertiary,
-       _onTertiary = onTertiary,
-       _tertiaryContainer = tertiaryContainer,
-       _onTertiaryContainer = onTertiaryContainer,
-       _tertiaryFixed = tertiaryFixed,
-       _tertiaryFixedDim = tertiaryFixedDim,
-       _onTertiaryFixed = onTertiaryFixed,
-       _onTertiaryFixedVariant = onTertiaryFixedVariant,
-       _errorContainer = errorContainer,
-       _onErrorContainer = onErrorContainer,
-       _surfaceDim = surfaceDim,
-       _surfaceBright = surfaceBright,
-       _surfaceContainerLowest = surfaceContainerLowest,
-       _surfaceContainerLow = surfaceContainerLow,
-       _surfaceContainer = surfaceContainer,
-       _surfaceContainerHigh = surfaceContainerHigh,
-       _surfaceContainerHighest = surfaceContainerHighest,
-       _onSurfaceVariant = onSurfaceVariant,
-       _outline = outline,
-       _outlineVariant = outlineVariant,
-       _shadow = shadow,
-       _scrim = scrim,
-       _inverseSurface = inverseSurface,
-       _onInverseSurface = onInverseSurface,
-       _inversePrimary = inversePrimary,
-       _surfaceTint = surfaceTint,
-       // DEPRECATED (newest deprecations at the bottom)
-       _background = background,
-       _onBackground = onBackground,
-       _surfaceVariant = surfaceVariant;
+    this._surfaceVariant,
+  });
 
   /// Creates a color scheme from a [MaterialColor] swatch.
   ///
@@ -1008,10 +803,10 @@ class ColorScheme with Diagnosticable {
     Color? errorColor,
     Brightness brightness = Brightness.light,
   }) {
-    final bool isDark = brightness == Brightness.dark;
-    final bool primaryIsDark = _brightnessFor(primarySwatch) == Brightness.dark;
+    final isDark = brightness == Brightness.dark;
+    final primaryIsDark = _brightnessFor(primarySwatch) == Brightness.dark;
     final Color secondary = accentColor ?? (isDark ? Colors.tealAccent[200]! : primarySwatch);
-    final bool secondaryIsDark = _brightnessFor(secondary) == Brightness.dark;
+    final secondaryIsDark = _brightnessFor(secondary) == Brightness.dark;
 
     return ColorScheme(
       primary: primarySwatch,
@@ -1667,7 +1462,7 @@ class ColorScheme with Diagnosticable {
   @override
   void debugFillProperties(DiagnosticPropertiesBuilder properties) {
     super.debugFillProperties(properties);
-    const ColorScheme defaultScheme = ColorScheme.light();
+    const defaultScheme = ColorScheme.light();
     properties.add(
       DiagnosticsProperty<Brightness>(
         'brightness',
@@ -1994,7 +1789,7 @@ class ColorScheme with Diagnosticable {
 
     // Score colors for color scheme suitability.
     final List<int> scoredResults = Score.score(colorToCount, desired: 1);
-    final ui.Color baseColor = Color(scoredResults.first);
+    final baseColor = Color(scoredResults.first);
 
     final DynamicScheme scheme = _buildDynamicScheme(
       brightness,
@@ -2105,11 +1900,11 @@ class ColorScheme with Diagnosticable {
 
   // Scale image size down to reduce computation time of color extraction.
   static Future<ui.Image> _imageProviderToScaled(ImageProvider imageProvider) async {
-    const double maxDimension = 112.0;
+    const maxDimension = 112.0;
     final ImageStream stream = imageProvider.resolve(
       const ImageConfiguration(size: Size(maxDimension, maxDimension)),
     );
-    final Completer<ui.Image> imageCompleter = Completer<ui.Image>();
+    final imageCompleter = Completer<ui.Image>();
     late ImageStreamListener listener;
     late ui.Image scaledImage;
     Timer? loadFailureTimeout;
@@ -2130,8 +1925,8 @@ class ColorScheme with Diagnosticable {
           paintWidth = (width > height) ? maxDimension : (maxDimension / height) * width;
           paintHeight = (height > width) ? maxDimension : (maxDimension / width) * height;
         }
-        final ui.PictureRecorder pictureRecorder = ui.PictureRecorder();
-        final Canvas canvas = Canvas(pictureRecorder);
+        final pictureRecorder = ui.PictureRecorder();
+        final canvas = Canvas(pictureRecorder);
         paintImage(
           canvas: canvas,
           rect: Rect.fromLTRB(0, 0, paintWidth, paintHeight),
@@ -2144,8 +1939,9 @@ class ColorScheme with Diagnosticable {
         imageCompleter.complete(info.image);
       },
       onError: (Object exception, StackTrace? stackTrace) {
+        loadFailureTimeout?.cancel();
         stream.removeListener(listener);
-        throw Exception('Failed to render image: $exception');
+        imageCompleter.completeError(Exception('Failed to render image: $exception'), stackTrace);
       },
     );
 
@@ -2161,9 +1957,9 @@ class ColorScheme with Diagnosticable {
 
   // Converts AABBGGRR color int to AARRGGBB format.
   static int _getArgbFromAbgr(int abgr) {
-    const int exceptRMask = 0xFF00FFFF;
+    const exceptRMask = 0xFF00FFFF;
     const int onlyRMask = ~exceptRMask;
-    const int exceptBMask = 0xFFFFFF00;
+    const exceptBMask = 0xFFFFFF00;
     const int onlyBMask = ~exceptBMask;
     final int r = (abgr & onlyRMask) >> 16;
     final int b = abgr & onlyBMask;
@@ -2180,7 +1976,7 @@ class ColorScheme with Diagnosticable {
       contrastLevel >= -1.0 && contrastLevel <= 1.0,
       'contrastLevel must be between -1.0 and 1.0 inclusive.',
     );
-    final bool isDark = brightness == Brightness.dark;
+    final isDark = brightness == Brightness.dark;
     final Hct sourceColor = Hct.fromInt(seedColor.value);
     return switch (schemeVariant) {
       DynamicSchemeVariant.tonalSpot => SchemeTonalSpot(

@@ -19,6 +19,7 @@ import 'src/color_filter_cache.dart';
 import 'src/color_filter_with_unstable_child.dart';
 import 'src/cubic_bezier.dart';
 import 'src/cull_opacity.dart';
+import 'src/draw_arcs.dart';
 import 'src/draw_atlas.dart';
 import 'src/draw_points.dart';
 import 'src/draw_vertices.dart';
@@ -43,6 +44,7 @@ import 'src/simple_animation.dart';
 import 'src/simple_scroll.dart';
 import 'src/sliders.dart';
 import 'src/text.dart';
+import 'src/text_shadow_perf.dart';
 import 'src/very_long_picture_scrolling.dart';
 
 const String kMacrobenchmarks = 'Macrobenchmarks';
@@ -113,6 +115,11 @@ class MacrobenchmarksApp extends StatelessWidget {
         kRSuperellipseBlurRouteName: (BuildContext context) => const RSuperellipseBlur(),
         kVeryLongPictureScrollingRouteName: (BuildContext context) =>
             const VeryLongPictureScrollingPerf(),
+        kDrawArcsAllFillStylesPageRouteName: (BuildContext context) =>
+            const DrawArcsPage(paintStyle: PaintingStyle.fill),
+        kDrawArcsAllStrokeStylesPageRouteName: (BuildContext context) =>
+            const DrawArcsPage(paintStyle: PaintingStyle.stroke),
+        kTextShadowPerfRouteName: (BuildContext context) => const TextShadowPerfPage(),
       },
     );
   }
@@ -408,6 +415,27 @@ class HomePage extends StatelessWidget {
             child: const Text('Very Long Picture Scrolling'),
             onPressed: () {
               Navigator.pushNamed(context, kVeryLongPictureScrollingRouteName);
+            },
+          ),
+          ElevatedButton(
+            key: const Key(kDrawArcsAllFillStylesPageRouteName),
+            child: const Text('Draw Fill Style Arcs'),
+            onPressed: () {
+              Navigator.pushNamed(context, kDrawArcsAllFillStylesPageRouteName);
+            },
+          ),
+          ElevatedButton(
+            key: const Key(kDrawArcsAllStrokeStylesPageRouteName),
+            child: const Text('Draw Stroke Style Arcs'),
+            onPressed: () {
+              Navigator.pushNamed(context, kDrawArcsAllStrokeStylesPageRouteName);
+            },
+          ),
+          ElevatedButton(
+            key: const Key(kTextShadowPerfRouteName),
+            child: const Text('Text Shadow Performance'),
+            onPressed: () {
+              Navigator.pushNamed(context, kTextShadowPerfRouteName);
             },
           ),
         ],

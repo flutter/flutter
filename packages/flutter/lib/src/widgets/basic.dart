@@ -9,7 +9,15 @@
 library;
 
 import 'dart:math' as math;
-import 'dart:ui' as ui show Image, ImageFilter, SemanticsInputType, TextHeightBehavior;
+import 'dart:ui'
+    as ui
+    show
+        Hyphens,
+        Image,
+        ImageFilter,
+        SemanticsHitTestBehavior,
+        SemanticsInputType,
+        TextHeightBehavior;
 
 import 'package:flutter/animation.dart';
 import 'package:flutter/foundation.dart';
@@ -20,8 +28,10 @@ import 'package:flutter/services.dart';
 import 'binding.dart';
 import 'debug.dart';
 import 'framework.dart';
+import 'indexed_stack.dart';
 import 'localizations.dart';
-import 'visibility.dart';
+import 'media_query.dart';
+import 'view.dart';
 import 'widget_span.dart';
 
 export 'package:flutter/animation.dart';
@@ -46,6 +56,7 @@ export 'package:flutter/rendering.dart'
         FlowPaintingContext,
         FractionalOffsetTween,
         HitTestBehavior,
+        ImageFilterConfig,
         LayerLink,
         MainAxisAlignment,
         MainAxisSize,
@@ -428,14 +439,14 @@ class ShaderMask extends SingleChildRenderObjectWidget {
     super.child,
   });
 
-  /// Called to create the [dart:ui.Shader] that generates the mask.
+  /// Called to create the [Shader] that generates the mask.
   ///
   /// The shader callback is called with the current size of the child so that
   /// it can customize the shader to the size and location of the child.
   ///
   /// Typically this will use a [LinearGradient], [RadialGradient], or
-  /// [SweepGradient] to create the [dart:ui.Shader], though the
-  /// [dart:ui.ImageShader] class could also be used.
+  /// [SweepGradient] to create the [Shader], though the
+  /// [ImageShader] class could also be used.
   final ShaderCallback shaderCallback;
 
   /// The [BlendMode] to use when applying the shader to the child.
@@ -500,13 +511,21 @@ class BackdropGroup extends InheritedWidget {
 /// {@endtemplate}
 ///
 /// Multiple backdrop filters can be combined into a single rendering operation
-/// by the Flutter engine if these backdrop filters widgets all share a common
-/// [BackdropKey]. The backdrop key uniquely identifies the input for a backdrop
-/// filter, and when shared, indicates the filtering can be performed once. This
-/// can significantly reduce the overhead of using multiple backdrop filters in
-/// a scene. The key can either be provided manually via the `backdropKey`
-/// constructor parameter or looked up from a [BackdropGroup] inherited widget
-/// via the `.grouped` constructor.
+/// by the Flutter engine if these backdrop filter widgets all share a common
+/// [BackdropKey] and have equivalent filter configurations. The backdrop key
+/// uniquely identifies the input for a backdrop filter, and when shared, indicates
+/// that the backdrop capture can be shared and filtering can be performed once
+/// if the filters are identical. This can significantly reduce the overhead of
+/// using multiple backdrop filters in a scene. The key can either be provided
+/// manually via the `backdropKey` constructor parameter or looked up from a
+/// [BackdropGroup] inherited widget via the `.grouped` constructor.
+///
+/// To combine the filter passes into a single operation, the resolved filters
+/// across the group must have identical properties. For example, using a "bounded"
+/// blur ([ImageFilterConfig.blur] with `bounded: true` or [ui.ImageFilter.blur]
+/// with non-null `bounds`) assigns unique layout bounds to each widget, which
+/// prevents the engine from collapsing them into a single blur pass (though the
+/// initial backdrop capture is still shared across the group).
 ///
 /// Backdrop filters that overlap with each other should not use the same
 /// backdrop key, otherwise the results may look as if only one filter is
@@ -529,7 +548,7 @@ class BackdropGroup extends InheritedWidget {
 ///                sigmaY: 40,
 ///              ),
 ///              child: Container(
-///                color: Colors.black.withOpacity(0.2),
+///                color: Colors.black.withValues(alpha: 0.2),
 ///                height: 200,
 ///                child: const Text('Blur item'),
 ///              ),
@@ -633,14 +652,26 @@ class BackdropFilter extends SingleChildRenderObjectWidget {
   ///
   /// The [blendMode] argument will default to [BlendMode.srcOver] and must not be
   /// null if provided.
+  ///
+  /// Exactly one of [filter] or [filterConfig] must be provided.
+  /// Providing both or neither will result in an assertion error.
   const BackdropFilter({
     super.key,
-    required this.filter,
+    this.filter,
+    this.filterConfig,
     super.child,
     this.blendMode = BlendMode.srcOver,
     this.enabled = true,
     this.backdropGroupKey,
-  }) : _useSharedKey = false;
+  }) : assert(
+         filter != null || filterConfig != null,
+         'Either filter or filterConfig must be provided.',
+       ),
+       assert(
+         filter == null || filterConfig == null,
+         'Cannot provide both a filter and a filterConfig.',
+       ),
+       _useSharedKey = false;
 
   /// Creates a backdrop filter that groups itself with the nearest parent
   /// [BackdropGroup].
@@ -651,20 +682,48 @@ class BackdropFilter extends SingleChildRenderObjectWidget {
   /// This constructor will automatically look up the nearest [BackdropGroup]
   /// and will share the backdrop input with sibling and child [BackdropFilter]
   /// widgets.
+  ///
+  /// Exactly one of [filter] or [filterConfig] must be provided.
+  /// Providing both or neither will result in an assertion error.
   const BackdropFilter.grouped({
     super.key,
-    required this.filter,
+    this.filter,
+    this.filterConfig,
     super.child,
     this.blendMode = BlendMode.srcOver,
     this.enabled = true,
-  }) : backdropGroupKey = null,
+  }) : assert(
+         filter != null || filterConfig != null,
+         'Either filter or filterConfig must be provided.',
+       ),
+       assert(
+         filter == null || filterConfig == null,
+         'Cannot provide both a filter and a filterConfig.',
+       ),
+       backdropGroupKey = null,
        _useSharedKey = true;
 
   /// The image filter to apply to the existing painted content before painting the child.
   ///
   /// For example, consider using [ImageFilter.blur] to create a backdrop
   /// blur effect.
-  final ui.ImageFilter filter;
+  ///
+  /// The [filter] parameter is equivalent to [filterConfig] (with the help of
+  /// the [ImageFilterConfig.new] constructor), except for features only
+  /// supported by [ImageFilterConfig] (such as the `bounds` parameter in
+  /// [ImageFilterConfig.blur]).
+  final ui.ImageFilter? filter;
+
+  /// The configuration for the image filter to apply to the existing painted content.
+  ///
+  /// For example, consider using [ImageFilterConfig.blur] to create a backdrop
+  /// blur effect.
+  ///
+  /// The [filterConfig] parameter is equivalent to [filter] (with the help of
+  /// the [ImageFilterConfig.new] constructor), except for features only
+  /// supported by [ImageFilterConfig] (such as the `bounds` parameter in
+  /// [ImageFilterConfig.blur]).
+  final ImageFilterConfig? filterConfig;
 
   /// The blend mode to use to apply the filtered background content onto the background
   /// surface.
@@ -694,10 +753,14 @@ class BackdropFilter extends SingleChildRenderObjectWidget {
     return backdropGroupKey;
   }
 
+  ImageFilterConfig get _effectiveFilterConfig {
+    return filterConfig ?? ImageFilterConfig(filter!);
+  }
+
   @override
   RenderBackdropFilter createRenderObject(BuildContext context) {
     return RenderBackdropFilter(
-      filter: filter,
+      filterConfig: _effectiveFilterConfig,
       blendMode: blendMode,
       enabled: enabled,
       backdropKey: _getBackdropGroupKey(context),
@@ -707,10 +770,21 @@ class BackdropFilter extends SingleChildRenderObjectWidget {
   @override
   void updateRenderObject(BuildContext context, RenderBackdropFilter renderObject) {
     renderObject
-      ..filter = filter
+      ..filterConfig = _effectiveFilterConfig
       ..enabled = enabled
       ..blendMode = blendMode
       ..backdropKey = _getBackdropGroupKey(context);
+  }
+
+  @override
+  void debugFillProperties(DiagnosticPropertiesBuilder properties) {
+    super.debugFillProperties(properties);
+    properties.add(DiagnosticsProperty<ui.ImageFilter>('filter', filter, defaultValue: null));
+    properties.add(
+      DiagnosticsProperty<ImageFilterConfig>('filterConfig', filterConfig, defaultValue: null),
+    );
+    properties.add(EnumProperty<BlendMode>('blendMode', blendMode));
+    properties.add(FlagProperty('enabled', value: enabled, ifTrue: 'enabled'));
   }
 }
 
@@ -1709,7 +1783,7 @@ class Transform extends SingleChildRenderObjectWidget {
   }
 
   static Matrix4 _createZRotation(double sin, double cos) {
-    final Matrix4 result = Matrix4.zero();
+    final result = Matrix4.zero();
     result.storage[0] = cos;
     result.storage[1] = sin;
     result.storage[4] = -sin;
@@ -1778,7 +1852,53 @@ class Transform extends SingleChildRenderObjectWidget {
   /// [Directionality.of] returns [TextDirection.rtl].
   final AlignmentGeometry? alignment;
 
-  /// Whether to apply the transformation when performing hit tests.
+  /// Whether to transform registered hits into the child's resulting coordinate system.
+  ///
+  /// When `true`, hit coordinates within the parent's bounds are transformed to match
+  /// where the child appears visually after any transformation such as translation,
+  /// rotation, scaling, or skewing.
+  ///
+  /// When `false`, hit coordinates are not transformed, potentially causing taps to
+  /// register in a different location relative to the child's visual position.
+  ///
+  /// **Important:** Even when [transformHitTests] is true, children cannot
+  /// receive events outside the parent's bounds. Hit testing always starts
+  /// with the parent's own bounds check in [RenderBox.hitTest]. If the pointer
+  /// is outside the parent's bounds, [RenderBox.hitTestChildren] is not
+  /// invoked and the children are not considered for hit testing.
+  ///
+  /// For interactive elements that need to be tappable outside their parent's
+  /// original bounds, consider:
+  /// - Expanding the parent widget's bounds to encompass the transformed child.
+  /// - Using an [OverlayEntry] or [OverlayPortal] to place the widget in an
+  ///   [Overlay].
+  /// - Restructuring the widget hierarchy.
+  ///
+  /// {@tool snippet}
+  /// This example shows a `Container` that is scaled up. Even though it appears
+  /// larger, taps are only registered within the original 100x100 area of the
+  /// parent `SizedBox`.
+  ///
+  /// ```dart
+  /// Center(
+  ///   child: SizedBox(
+  ///     width: 100.0,
+  ///     height: 100.0,
+  ///     child: Transform.scale(
+  ///       scale: 2.0,
+  ///       child: GestureDetector(
+  ///         onTap: () => debugPrint('Tapped!'),
+  ///         child: const ColoredBox(
+  ///           color: Colors.purple,
+  ///         ),
+  ///       ),
+  ///     ),
+  ///   ),
+  /// )
+  /// ```
+  /// {@end-tool}
+  ///
+  /// Defaults to true.
   final bool transformHitTests;
 
   /// The filter quality with which to apply the transform as a bitmap operation.
@@ -1828,10 +1948,15 @@ class Transform extends SingleChildRenderObjectWidget {
 /// The [CompositedTransformTarget] must come earlier in the paint order than
 /// any linked [CompositedTransformFollower]s.
 ///
+/// {@macro flutter.widgets.CompositedTransformFollower.overlayPortal}
+///
 /// See also:
 ///
 ///  * [CompositedTransformFollower], the widget that can target this one.
 ///  * [LeaderLayer], the layer that implements this widget's logic.
+///  * [OverlayPortal.overlayChildLayoutBuilder], which achieves a similar
+///    target-following effect, but also allows the follower to be sized and
+///    positioned dynamically based on the target's size and position.
 class CompositedTransformTarget extends SingleChildRenderObjectWidget {
   /// Creates a composited transform target widget.
   ///
@@ -1879,11 +2004,21 @@ class CompositedTransformTarget extends SingleChildRenderObjectWidget {
 /// this widget is usually used as the root of an [OverlayEntry] in an app-wide
 /// [Overlay] (e.g. as created by the [MaterialApp] widget's [Navigator]).
 ///
+/// {@template flutter.widgets.CompositedTransformFollower.overlayPortal}
+/// [CompositedTransformFollower] and [CompositedTransformTarget] are
+/// incompatible with [OverlayPortal.overlayChildLayoutBuilder] and thus
+/// must not be used together. Consider using
+/// [OverlayPortal.overlayChildLayoutBuilder] instead.
+/// {@endtemplate}
+///
 /// See also:
 ///
 ///  * [CompositedTransformTarget], the widget that this widget can target.
 ///  * [FollowerLayer], the layer that implements this widget's logic.
 ///  * [Transform], which applies an arbitrary transform to a child.
+///  * [OverlayPortal.overlayChildLayoutBuilder], which achieves a similar
+///    target-following effect, but also allows the follower to be sized and
+///    positioned dynamically based on the target's size and position.
 class CompositedTransformFollower extends SingleChildRenderObjectWidget {
   /// Creates a composited transform target widget.
   ///
@@ -2502,8 +2637,7 @@ class LayoutId extends ParentDataWidget<MultiChildLayoutParentData> {
   @override
   void applyParentData(RenderObject renderObject) {
     assert(renderObject.parentData is MultiChildLayoutParentData);
-    final MultiChildLayoutParentData parentData =
-        renderObject.parentData! as MultiChildLayoutParentData;
+    final parentData = renderObject.parentData! as MultiChildLayoutParentData;
     if (parentData.id != id) {
       parentData.id = id;
       renderObject.parent?.markNeedsLayout();
@@ -2575,14 +2709,10 @@ class CustomMultiChildLayout extends MultiChildRenderObjectWidget {
 
 /// A box with a specified size.
 ///
-/// If given a child, this widget forces it to have a specific width and/or height.
-/// These values will be ignored if this widget's parent does not permit them.
-/// For example, this happens if the parent is the screen (forces the child to
-/// be the same size as the parent), or another [SizedBox] (forces its child to
-/// have a specific width and/or height). This can be remedied by wrapping the
-/// child [SizedBox] in a widget that does permit it to be any size up to the
-/// size of the parent, such as [Center] or [Align].
+/// {@youtube 560 315 https://www.youtube.com/watch?v=EHPu_DzRfqA}
 ///
+/// If given a child, this widget will try to size its child as close to the
+/// specified [height] and [width] as possible given the parent's constraints.
 /// If either the width or height is null, this widget will try to size itself to
 /// match the child's size in that dimension. If the child's size depends on the
 /// size of its parent, the height and width must be provided.
@@ -2594,8 +2724,6 @@ class CustomMultiChildLayout extends MultiChildRenderObjectWidget {
 /// The [SizedBox.expand] constructor can be used to make a [SizedBox] that
 /// sizes itself to fit the parent. It is equivalent to setting [width] and
 /// [height] to [double.infinity].
-///
-/// {@youtube 560 315 https://www.youtube.com/watch?v=EHPu_DzRfqA}
 ///
 /// {@tool snippet}
 ///
@@ -2610,6 +2738,36 @@ class CustomMultiChildLayout extends MultiChildRenderObjectWidget {
 /// )
 /// ```
 /// {@end-tool}
+///
+/// ## Troubleshooting
+///
+/// ### Why is my [SizedBox] ignored?
+///
+/// In Flutter's layout protocol constraints go down, and sizes go up.
+/// A widget must respect the constraints passed by its parent. This can cause a
+/// [SizedBox]'s values to be ignored:
+///
+/// {@tool snippet}
+///
+/// This snippet makes the [ColoredBox] size 200x200. The 100x100 size is
+/// ignored because it is incompatible with its parent constraints of exactly
+/// 200x200:
+///
+/// ```dart
+/// const SizedBox(
+///   width: 200.0,
+///   height: 200.0,
+///   child: SizedBox( // Ignored!
+///     width: 100.0,
+///     height: 100.0,
+///     child: ColoredBox(color: Colors.green),
+///   ),
+/// )
+/// ```
+/// {@end-tool}
+///
+/// This can be fixed by wrapping the child [SizedBox] in a widget that lets
+/// it be any size up to the size of the parent, such as [Center] or [Align].
 ///
 /// See also:
 ///
@@ -3811,6 +3969,8 @@ class IgnoreBaseline extends SingleChildRenderObjectWidget {
 
 /// A sliver that contains a single box widget.
 ///
+/// {@youtube 560 315 https://www.youtube.com/watch?v=vWec9DrAbHE}
+///
 /// Slivers are special-purpose widgets that can be combined using a
 /// [CustomScrollView] to create custom scroll effects. A [SliverToBoxAdapter]
 /// is a basic sliver that creates a bridge back to one of the usual box-based
@@ -3945,6 +4105,7 @@ sealed class _SemanticsBase extends SingleChildRenderObjectWidget {
     required bool? readOnly,
     required bool? focusable,
     required bool? focused,
+    required AccessibilityFocusBlockType? accessibilityFocusBlockType,
     required bool? inMutuallyExclusiveGroup,
     required bool? obscured,
     required bool? multiline,
@@ -3958,6 +4119,8 @@ sealed class _SemanticsBase extends SingleChildRenderObjectWidget {
     required int? maxValueLength,
     required int? currentValueLength,
     required String? identifier,
+    required Object? traversalParentIdentifier,
+    required Object? traversalChildIdentifier,
     required String? label,
     required AttributedString? attributedLabel,
     required String? value,
@@ -3993,12 +4156,17 @@ sealed class _SemanticsBase extends SingleChildRenderObjectWidget {
     required VoidCallback? onDidGainAccessibilityFocus,
     required VoidCallback? onDidLoseAccessibilityFocus,
     required VoidCallback? onFocus,
+    required VoidCallback? onExpand,
+    required VoidCallback? onCollapse,
     required Map<CustomSemanticsAction, VoidCallback>? customSemanticsActions,
     required SemanticsRole? role,
     required Set<String>? controlsNodes,
     required SemanticsValidationResult validationResult,
+    required ui.SemanticsHitTestBehavior? hitTestBehavior,
     required ui.SemanticsInputType? inputType,
     required Locale? localeForSubtree,
+    required String? minValue,
+    required String? maxValue,
   }) : this.fromProperties(
          key: key,
          child: child,
@@ -4025,6 +4193,7 @@ sealed class _SemanticsBase extends SingleChildRenderObjectWidget {
            readOnly: readOnly,
            focusable: focusable,
            focused: focused,
+           accessibilityFocusBlockType: accessibilityFocusBlockType,
            inMutuallyExclusiveGroup: inMutuallyExclusiveGroup,
            obscured: obscured,
            multiline: multiline,
@@ -4037,6 +4206,8 @@ sealed class _SemanticsBase extends SingleChildRenderObjectWidget {
            maxValueLength: maxValueLength,
            currentValueLength: currentValueLength,
            identifier: identifier,
+           traversalParentIdentifier: traversalParentIdentifier,
+           traversalChildIdentifier: traversalChildIdentifier,
            label: label,
            attributedLabel: attributedLabel,
            value: value,
@@ -4070,6 +4241,8 @@ sealed class _SemanticsBase extends SingleChildRenderObjectWidget {
            onDismiss: onDismiss,
            onSetSelection: onSetSelection,
            onSetText: onSetText,
+           onExpand: onExpand,
+           onCollapse: onCollapse,
            customSemanticsActions: customSemanticsActions,
            hintOverrides: onTapHint != null || onLongPressHint != null
                ? SemanticsHintOverrides(onTapHint: onTapHint, onLongPressHint: onLongPressHint)
@@ -4077,7 +4250,10 @@ sealed class _SemanticsBase extends SingleChildRenderObjectWidget {
            role: role,
            controlsNodes: controlsNodes,
            validationResult: validationResult,
+           hitTestBehavior: hitTestBehavior,
            inputType: inputType,
+           minValue: minValue,
+           maxValue: maxValue,
          ),
        );
 
@@ -4095,11 +4271,7 @@ sealed class _SemanticsBase extends SingleChildRenderObjectWidget {
     required this.blockUserActions,
     required this.localeForSubtree,
     required this.properties,
-  }) : assert(
-         localeForSubtree == null || container,
-         'To assign locale for subtree, this widget needs to be a '
-         'container',
-       );
+  });
 
   /// Contains properties used by assistive technologies to make the application
   /// more accessible.
@@ -4108,6 +4280,9 @@ sealed class _SemanticsBase extends SingleChildRenderObjectWidget {
   /// If [container] is true, this widget will introduce a new
   /// node in the semantics tree. Otherwise, the semantics will be
   /// merged with the semantics of any ancestors (if the ancestor allows that).
+  ///
+  /// Setting [SemanticsProperties.identifier] also implicitly introduces a new
+  /// node, even if [container] is false.
   ///
   /// Whether descendants of this widget can add their semantic information to the
   /// [SemanticsNode] introduced by this configuration is controlled by
@@ -4238,6 +4413,9 @@ sealed class _SemanticsBase extends SingleChildRenderObjectWidget {
 ///
 /// {@macro flutter.widgets.SemanticsBase}
 ///  * [Semantics], the widget variant of this sliver.
+///
+/// {@youtube 560 315 https://www.youtube.com/watch?v=lPWrd08swlw}
+///
 @immutable
 class SliverSemantics extends _SemanticsBase {
   /// Creates a semantic annotation.
@@ -4269,6 +4447,7 @@ class SliverSemantics extends _SemanticsBase {
     super.readOnly,
     super.focusable,
     super.focused,
+    super.accessibilityFocusBlockType,
     super.inMutuallyExclusiveGroup,
     super.obscured,
     super.multiline,
@@ -4282,6 +4461,8 @@ class SliverSemantics extends _SemanticsBase {
     super.maxValueLength,
     super.currentValueLength,
     super.identifier,
+    super.traversalParentIdentifier,
+    super.traversalChildIdentifier,
     super.label,
     super.attributedLabel,
     super.value,
@@ -4317,12 +4498,17 @@ class SliverSemantics extends _SemanticsBase {
     super.onDidGainAccessibilityFocus,
     super.onDidLoseAccessibilityFocus,
     super.onFocus,
+    super.onExpand,
+    super.onCollapse,
     super.customSemanticsActions,
     super.role,
     super.controlsNodes,
     super.validationResult = SemanticsValidationResult.none,
+    super.hitTestBehavior,
     super.inputType,
     super.localeForSubtree,
+    super.minValue,
+    super.maxValue,
   }) : super(child: sliver);
 
   /// {@macro flutter.widgets.SemanticsBase.fromProperties}
@@ -4635,6 +4821,10 @@ class Stack extends MultiChildRenderObjectWidget {
   /// To clip children whose geometry does not overflow the stack, consider
   /// using a [ClipRect] widget.
   ///
+  /// Even when this is set to [Clip.none], the stack itself does not extend its
+  /// hit-test region: pointer events that fall outside the stack's own bounds
+  /// will not reach a child even if that child is painted in that area.
+  ///
   /// Defaults to [Clip.hardEdge].
   final Clip clipBehavior;
 
@@ -4686,178 +4876,31 @@ class Stack extends MultiChildRenderObjectWidget {
   }
 }
 
-/// A [Stack] that shows a single child from a list of children.
+/// A widget that positions its child within a [Stack] or an [Overlay].
 ///
-/// The displayed child is the one with the given [index]. The stack is
-/// always as big as the largest child.
+/// A [Positioned] widget must be inside a [Stack], or inside the widget
+/// subtree that an [Overlay] lays out: the widget returned by
+/// [OverlayEntry.builder], by [OverlayPortal.overlayChildBuilder] or by the
+/// builder passed to [OverlayPortal.overlayChildLayoutBuilder]. A [Stack] and
+/// an [Overlay] both lay their children out with the stack layout algorithm
+/// (see [RenderStack]). In either case, the path from the [Positioned] up to
+/// that boundary must contain only widgets that build other widgets rather
+/// than render anything themselves, such as [StatelessWidget]s,
+/// [StatefulWidget]s and [InheritedWidget]s; it must not contain
+/// [RenderObjectWidget]s or other [ParentDataWidget]s (such as [Expanded]).
 ///
-/// If value is null, then nothing is displayed.
-///
-/// {@youtube 560 315 https://www.youtube.com/watch?v=_O0PPD1Xfbk}
-///
-/// {@tool dartpad}
-/// This example shows a [IndexedStack] widget being used to lay out one card
-/// at a time from a series of cards, each keeping their respective states.
-///
-/// ** See code in examples/api/lib/widgets/basic/indexed_stack.0.dart **
-/// {@end-tool}
-///
-/// See also:
-///
-///  * [Stack], for more details about stacks.
-///  * The [catalog of layout widgets](https://flutter.dev/widgets/layout/).
-class IndexedStack extends StatelessWidget {
-  /// Creates a [Stack] widget that paints a single child.
-  const IndexedStack({
-    super.key,
-    this.alignment = AlignmentDirectional.topStart,
-    this.textDirection,
-    this.clipBehavior = Clip.hardEdge,
-    this.sizing = StackFit.loose,
-    this.index = 0,
-    this.children = const <Widget>[],
-  });
-
-  /// How to align the non-positioned and partially-positioned children in the
-  /// stack.
-  ///
-  /// Defaults to [AlignmentDirectional.topStart].
-  ///
-  /// See [Stack.alignment] for more information.
-  final AlignmentGeometry alignment;
-
-  /// The text direction with which to resolve [alignment].
-  ///
-  /// Defaults to the ambient [Directionality].
-  final TextDirection? textDirection;
-
-  /// {@macro flutter.material.Material.clipBehavior}
-  ///
-  /// Defaults to [Clip.hardEdge].
-  final Clip clipBehavior;
-
-  /// How to size the non-positioned children in the stack.
-  ///
-  /// Defaults to [StackFit.loose].
-  ///
-  /// See [Stack.fit] for more information.
-  final StackFit sizing;
-
-  /// The index of the child to show.
-  ///
-  /// If this is null, none of the children will be shown.
-  final int? index;
-
-  /// The child widgets of the stack.
-  ///
-  /// Only the child at index [index] will be shown.
-  ///
-  /// See [Stack.children] for more information.
-  final List<Widget> children;
-
-  @override
-  Widget build(BuildContext context) {
-    final List<Widget> wrappedChildren = List<Widget>.generate(children.length, (int i) {
-      return Visibility(
-        visible: i == index,
-        maintainInteractivity: true,
-        maintainSize: true,
-        maintainState: true,
-        maintainAnimation: true,
-        child: children[i],
-      );
-    });
-    return _RawIndexedStack(
-      alignment: alignment,
-      textDirection: textDirection,
-      clipBehavior: clipBehavior,
-      sizing: sizing,
-      index: index,
-      children: wrappedChildren,
-    );
-  }
-}
-
-/// The render object widget that backs [IndexedStack].
-class _RawIndexedStack extends Stack {
-  /// Creates a [Stack] widget that paints a single child.
-  const _RawIndexedStack({
-    super.alignment,
-    super.textDirection,
-    super.clipBehavior,
-    StackFit sizing = StackFit.loose,
-    this.index = 0,
-    super.children,
-  }) : assert(
-         index == null ||
-             (index == 0 && children.length == 0) ||
-             (index >= 0 && index < children.length),
-         'The index must be null or within the range of children.',
-       ),
-       super(fit: sizing);
-
-  /// The index of the child to show.
-  final int? index;
-
-  @override
-  RenderIndexedStack createRenderObject(BuildContext context) {
-    assert(_debugCheckHasDirectionality(context));
-    return RenderIndexedStack(
-      index: index,
-      fit: fit,
-      clipBehavior: clipBehavior,
-      alignment: alignment,
-      textDirection: textDirection ?? Directionality.maybeOf(context),
-    );
-  }
-
-  @override
-  void updateRenderObject(BuildContext context, RenderIndexedStack renderObject) {
-    assert(_debugCheckHasDirectionality(context));
-    renderObject
-      ..index = index
-      ..fit = fit
-      ..clipBehavior = clipBehavior
-      ..alignment = alignment
-      ..textDirection = textDirection ?? Directionality.maybeOf(context);
-  }
-
-  @override
-  MultiChildRenderObjectElement createElement() {
-    return _IndexedStackElement(this);
-  }
-}
-
-class _IndexedStackElement extends MultiChildRenderObjectElement {
-  _IndexedStackElement(_RawIndexedStack super.widget);
-
-  @override
-  _RawIndexedStack get widget => super.widget as _RawIndexedStack;
-
-  @override
-  void debugVisitOnstageChildren(ElementVisitor visitor) {
-    final int? index = widget.index;
-    // If the index is null, no child is onstage. Otherwise, only the child at
-    // the selected index is.
-    if (index != null && children.isNotEmpty) {
-      visitor(children.elementAt(index));
-    }
-  }
-}
-
-/// A widget that controls where a child of a [Stack] is positioned.
-///
-/// A [Positioned] widget must be a descendant of a [Stack], and the path from
-/// the [Positioned] widget to its enclosing [Stack] must contain only
-/// [StatelessWidget]s or [StatefulWidget]s (not other kinds of widgets, like
-/// [RenderObjectWidget]s).
+/// For a [Stack], the boundary is the [Stack] itself. For an [Overlay], it is
+/// the widget the builder returns, which is itself on that path and so must be
+/// the [Positioned] or something that builds it, rather than a
+/// [RenderObjectWidget] or another [ParentDataWidget].
 ///
 /// {@youtube 560 315 https://www.youtube.com/watch?v=EgtPleVwxBQ}
 ///
 /// If a widget is wrapped in a [Positioned], then it is a _positioned_ widget
-/// in its [Stack]. If the [top] property is non-null, the top edge of this child
-/// will be positioned [top] layout units from the top of the stack widget. The
-/// [right], [bottom], and [left] properties work analogously.
+/// in its [Stack] or [Overlay]. If the [top] property is non-null, the top edge
+/// of this child will be positioned [top] layout units from the top of the
+/// [Stack] or the [Overlay]. The [right], [bottom], and [left] properties work
+/// analogously.
 ///
 /// If both the [top] and [bottom] properties are non-null, then the child will
 /// be forced to have exactly the height required to satisfy both constraints.
@@ -4867,10 +4910,12 @@ class _IndexedStackElement extends MultiChildRenderObjectElement {
 /// corresponding position property (e.g. [top] and [height]).
 ///
 /// If all three values on a particular axis are null, then the
-/// [Stack.alignment] property is used to position the child.
+/// [Stack.alignment] property is used to position the child. An [Overlay] has
+/// no such property; see [Overlay] for how it aligns such children.
 ///
-/// If all six values are null, the child is a non-positioned child. The [Stack]
-/// uses only the non-positioned children to size itself.
+/// If all six values are null, the child is a non-positioned child, and a
+/// [Stack] uses only its non-positioned children to size itself. See [Overlay]
+/// for how it sizes such children.
 ///
 /// See also:
 ///
@@ -4879,8 +4924,18 @@ class _IndexedStackElement extends MultiChildRenderObjectElement {
 ///  * [PositionedTransition], which takes a provided [Animation] to transition
 ///    changes in the child's position over a given duration.
 ///  * [PositionedDirectional], which adapts to the ambient [Directionality].
+///  * [Overlay], which lays its entries out using the same stack layout
+///    algorithm, so that an [OverlayEntry] can position its contents with a
+///    [Positioned].
+///  * [OverlayPortal], the declarative API for showing a widget on an
+///    [Overlay], whose overlay child can also be positioned with a
+///    [Positioned].
+///  * [CompositedTransformFollower], which positions its child relative to a
+///    [CompositedTransformTarget] elsewhere in the tree, an alternative way to
+///    position a widget that is shown on an [Overlay].
 class Positioned extends ParentDataWidget<StackParentData> {
-  /// Creates a widget that controls where a child of a [Stack] is positioned.
+  /// Creates a widget that positions its child within a [Stack] or an
+  /// [Overlay].
   ///
   /// Only two out of the three horizontal values ([left], [right],
   /// [width]), and only two out of the three vertical values ([top],
@@ -4942,7 +4997,8 @@ class Positioned extends ParentDataWidget<StackParentData> {
   }) : width = null,
        height = null;
 
-  /// Creates a widget that controls where a child of a [Stack] is positioned.
+  /// Creates a widget that positions its child within a [Stack] or an
+  /// [Overlay].
   ///
   /// Only two out of the three horizontal values (`start`, `end`,
   /// [width]), and only two out of the three vertical values ([top],
@@ -5042,8 +5098,8 @@ class Positioned extends ParentDataWidget<StackParentData> {
   @override
   void applyParentData(RenderObject renderObject) {
     assert(renderObject.parentData is StackParentData);
-    final StackParentData parentData = renderObject.parentData! as StackParentData;
-    bool needsLayout = false;
+    final parentData = renderObject.parentData! as StackParentData;
+    var needsLayout = false;
 
     if (parentData.left != left) {
       parentData.left = left;
@@ -5095,22 +5151,34 @@ class Positioned extends ParentDataWidget<StackParentData> {
   }
 }
 
-/// A widget that controls where a child of a [Stack] is positioned without
+/// A widget that positions its child within a [Stack] or an [Overlay] without
 /// committing to a specific [TextDirection].
 ///
 /// The ambient [Directionality] is used to determine whether [start] is to the
 /// left or to the right.
 ///
-/// A [PositionedDirectional] widget must be a descendant of a [Stack], and the
-/// path from the [PositionedDirectional] widget to its enclosing [Stack] must
-/// contain only [StatelessWidget]s or [StatefulWidget]s (not other kinds of
-/// widgets, like [RenderObjectWidget]s).
+/// A [PositionedDirectional] widget must be inside a [Stack], or inside the
+/// widget subtree that an [Overlay] lays out: the widget returned by
+/// [OverlayEntry.builder], by [OverlayPortal.overlayChildBuilder] or by the
+/// builder passed to [OverlayPortal.overlayChildLayoutBuilder]. A [Stack] and
+/// an [Overlay] both lay their children out with the stack layout algorithm
+/// (see [RenderStack]). In either case, the path from the
+/// [PositionedDirectional] up to that boundary must contain only widgets that
+/// build other widgets rather than render anything themselves, such as
+/// [StatelessWidget]s, [StatefulWidget]s and [InheritedWidget]s; it must not
+/// contain [RenderObjectWidget]s or other [ParentDataWidget]s (such as
+/// [Expanded]).
+///
+/// For a [Stack], the boundary is the [Stack] itself. For an [Overlay], it is
+/// the widget the builder returns, which is itself on that path and so must be
+/// the [PositionedDirectional] or something that builds it, rather than a
+/// [RenderObjectWidget] or another [ParentDataWidget].
 ///
 /// If a widget is wrapped in a [PositionedDirectional], then it is a
-/// _positioned_ widget in its [Stack]. If the [top] property is non-null, the
-/// top edge of this child/ will be positioned [top] layout units from the top
-/// of the stack widget. The [start], [bottom], and [end] properties work
-/// analogously.
+/// _positioned_ widget in its [Stack] or [Overlay]. If the [top] property is
+/// non-null, the top edge of this child will be positioned [top] layout units
+/// from the top of the [Stack] or the [Overlay]. The [start], [bottom], and
+/// [end] properties work analogously.
 ///
 /// If both the [top] and [bottom] properties are non-null, then the child will
 /// be forced to have exactly the height required to satisfy both constraints.
@@ -5127,8 +5195,18 @@ class Positioned extends ParentDataWidget<StackParentData> {
 ///  * [AnimatedPositionedDirectional], which automatically transitions
 ///    the child's position over a given duration whenever the given position
 ///    changes.
+///  * [Overlay], which lays its entries out using the same stack layout
+///    algorithm, so that an [OverlayEntry] can position its contents with a
+///    [PositionedDirectional].
+///  * [OverlayPortal], the declarative API for showing a widget on an
+///    [Overlay], whose overlay child can also be positioned with a
+///    [PositionedDirectional].
+///  * [CompositedTransformFollower], which positions its child relative to a
+///    [CompositedTransformTarget] elsewhere in the tree, an alternative way to
+///    position a widget that is shown on an [Overlay].
 class PositionedDirectional extends StatelessWidget {
-  /// Creates a widget that controls where a child of a [Stack] is positioned.
+  /// Creates a widget that positions its child within a [Stack] or an
+  /// [Overlay].
   ///
   /// Only two out of the three horizontal values (`start`, `end`,
   /// [width]), and only two out of the three vertical values ([top],
@@ -5305,10 +5383,9 @@ class Flex extends MultiChildRenderObjectWidget {
     this.spacing = 0.0,
     super.children,
   }) : assert(
-         !identical(crossAxisAlignment, CrossAxisAlignment.baseline) || textBaseline != null,
+         (crossAxisAlignment != CrossAxisAlignment.baseline) || textBaseline != null,
          'textBaseline is required if you specify the crossAxisAlignment with CrossAxisAlignment.baseline',
        );
-  // Cannot use == in the assert above instead of identical because of https://github.com/dart-lang/language/issues/1811.
 
   /// The direction to use as the main axis.
   ///
@@ -5940,8 +6017,8 @@ class Flexible extends ParentDataWidget<FlexParentData> {
   @override
   void applyParentData(RenderObject renderObject) {
     assert(renderObject.parentData is FlexParentData);
-    final FlexParentData parentData = renderObject.parentData! as FlexParentData;
-    bool needsLayout = false;
+    final parentData = renderObject.parentData! as FlexParentData;
+    var needsLayout = false;
 
     if (parentData.flex != flex) {
       parentData.flex = flex;
@@ -6397,7 +6474,11 @@ class Flow extends MultiChildRenderObjectWidget {
 ///
 /// Text displayed in a [RichText] widget must be explicitly styled. When
 /// picking which style to use, consider using [DefaultTextStyle.of] the current
-/// [BuildContext] to provide defaults. For more details on how to style text in
+/// [BuildContext] to provide defaults. [MediaQuery.maybeBoldTextOf],
+/// [MediaQuery.maybeLineHeightScaleFactorOverrideOf],
+/// [MediaQuery.maybeLetterSpacingOverrideOf], [MediaQuery.maybeWordSpacingOverrideOf],
+/// and [MediaQuery.maybeParagraphSpacingOverrideOf] can also be used to ensure the styling
+/// for your text is accessible. For more details on how to style text in
 /// a [RichText] widget, see the documentation for [TextStyle].
 ///
 /// Consider using the [Text] widget to integrate with the [DefaultTextStyle]
@@ -6434,9 +6515,14 @@ class Flow extends MultiChildRenderObjectWidget {
 /// subtree of a [SelectionArea] or [SelectableRegion] and a
 /// [SelectionRegistrar] needs to be assigned to the
 /// [RichText.selectionRegistrar]. One can use
-/// [SelectionContainer.maybeOf] to get the [SelectionRegistrar] from a
-/// context. This enables users to select the text in [RichText]s with mice or
-/// touch events.
+/// [SelectionContainer.maybeOf] to get the [SelectionRegistrar] from a context
+/// that is below the [SelectionArea] or [SelectableRegion] in the widget tree.
+/// This enables users to select the text in [RichText]s with mice or touch
+/// events.
+///
+/// If the same build method creates both the [SelectionArea] and the
+/// [RichText], use a [Builder] so that [SelectionContainer.maybeOf] is called
+/// with a [BuildContext] below the [SelectionArea] in the widget tree.
 ///
 /// The [selectionColor] also needs to be set if the selection is enabled to
 /// draw the selection highlights.
@@ -6449,10 +6535,16 @@ class Flow extends MultiChildRenderObjectWidget {
 /// ![](https://flutter.github.io/assets-for-api-docs/assets/widgets/rich_text.png)
 ///
 /// ```dart
-/// RichText(
-///   text: const TextSpan(text: 'Hello'),
-///   selectionRegistrar: SelectionContainer.maybeOf(context),
-///   selectionColor: const Color(0xAF6694e8),
+/// SelectionArea(
+///   child: Builder(
+///     builder: (BuildContext context) {
+///       return RichText(
+///         text: const TextSpan(text: 'Hello'),
+///         selectionRegistrar: SelectionContainer.maybeOf(context),
+///         selectionColor: const Color(0xAF6694e8),
+///       );
+///     },
+///   ),
 /// )
 /// ```
 /// {@end-tool}
@@ -6493,6 +6585,7 @@ class RichText extends MultiChildRenderObjectWidget {
     this.strutStyle,
     this.textWidthBasis = TextWidthBasis.parent,
     this.textHeightBehavior,
+    this.hyphens = ui.Hyphens.manual,
     this.selectionRegistrar,
     this.selectionColor,
   }) : assert(maxLines == null || maxLines > 0),
@@ -6577,6 +6670,8 @@ class RichText extends MultiChildRenderObjectWidget {
   ///
   /// It's rarely necessary to set this property. By default its value
   /// is inherited from the enclosing app with `Localizations.localeOf(context)`.
+  /// If the app did not choose its locale (see [Localizations.isDefaultLocale]),
+  /// no locale is used and the platform's default locale applies.
   ///
   /// See [RenderParagraph.locale] for more information.
   final Locale? locale;
@@ -6589,6 +6684,9 @@ class RichText extends MultiChildRenderObjectWidget {
 
   /// {@macro dart.ui.textHeightBehavior}
   final ui.TextHeightBehavior? textHeightBehavior;
+
+  /// {@macro flutter.painting.textPainter.hyphens}
+  final ui.Hyphens hyphens;
 
   /// The [SelectionRegistrar] this rich text is subscribed to.
   ///
@@ -6604,6 +6702,19 @@ class RichText extends MultiChildRenderObjectWidget {
   /// widgets.
   final Color? selectionColor;
 
+  double _getDevicePixelRatio(BuildContext context) =>
+      MediaQuery.maybeDevicePixelRatioOf(context) ?? View.maybeOf(context)?.devicePixelRatio ?? 1.0;
+
+  // A default locale that the app didn't choose isn't passed to the engine, so
+  // the platform's default locale is used for font fallback.
+  // See https://github.com/flutter/flutter/issues/194931.
+  Locale? _effectiveLocale(BuildContext context) {
+    if (locale != null) {
+      return locale;
+    }
+    return Localizations.isDefaultLocaleOf(context) ? null : Localizations.maybeLocaleOf(context);
+  }
+
   @override
   RenderParagraph createRenderObject(BuildContext context) {
     assert(textDirection != null || debugCheckHasDirectionality(context));
@@ -6618,9 +6729,11 @@ class RichText extends MultiChildRenderObjectWidget {
       strutStyle: strutStyle,
       textWidthBasis: textWidthBasis,
       textHeightBehavior: textHeightBehavior,
-      locale: locale ?? Localizations.maybeLocaleOf(context),
+      hyphens: hyphens,
+      locale: _effectiveLocale(context),
       registrar: selectionRegistrar,
       selectionColor: selectionColor,
+      devicePixelRatio: _getDevicePixelRatio(context),
     );
   }
 
@@ -6638,9 +6751,11 @@ class RichText extends MultiChildRenderObjectWidget {
       ..strutStyle = strutStyle
       ..textWidthBasis = textWidthBasis
       ..textHeightBehavior = textHeightBehavior
-      ..locale = locale ?? Localizations.maybeLocaleOf(context)
+      ..hyphens = hyphens
+      ..locale = _effectiveLocale(context)
       ..registrar = selectionRegistrar
-      ..selectionColor = selectionColor;
+      ..selectionColor = selectionColor
+      ..devicePixelRatio = _getDevicePixelRatio(context);
   }
 
   @override
@@ -6681,16 +6796,17 @@ class RichText extends MultiChildRenderObjectWidget {
         defaultValue: null,
       ),
     );
+    properties.add(EnumProperty<Hyphens>('hyphens', hyphens, defaultValue: Hyphens.manual));
   }
 }
 
-/// A widget that displays a [dart:ui.Image] directly.
+/// A widget that displays a [ui.Image] directly.
 ///
 /// The image is painted using [paintImage], which describes the meanings of the
 /// various fields on this class in more detail.
 ///
 /// The [image] is not disposed of by this widget. Creators of the widget are
-/// expected to call [dart:ui.Image.dispose] on the [image] once the [RawImage]
+/// expected to call [ui.Image.dispose] on the [image] once the [RawImage]
 /// is no longer buildable.
 ///
 /// The `scale` argument specifies the linear scale factor for drawing this
@@ -6721,12 +6837,13 @@ class RawImage extends LeafRenderObjectWidget {
     this.invertColors = false,
     this.filterQuality = FilterQuality.medium,
     this.isAntiAlias = false,
+    this.blendMode = BlendMode.srcOver,
   });
 
   /// The image to display.
   ///
   /// Since a [RawImage] is stateless, it does not ever dispose this image.
-  /// Creators of a [RawImage] are expected to call [dart:ui.Image.dispose] on
+  /// Creators of a [RawImage] are expected to call [ui.Image.dispose] on
   /// this image handle when the [RawImage] will no longer be needed.
   final ui.Image? image;
 
@@ -6855,6 +6972,16 @@ class RawImage extends LeafRenderObjectWidget {
   /// Anti-aliasing alleviates the sawtooth artifact when the image is rotated.
   final bool isAntiAlias;
 
+  /// Used to combine the image with the destination when painting onto the
+  /// canvas. This is forwarded to [paintImage].
+  ///
+  /// Defaults to [BlendMode.srcOver].
+  ///
+  /// See also:
+  ///
+  ///  * [BlendMode], which includes an illustration of the effect of each blend mode.
+  final BlendMode blendMode;
+
   @override
   RenderImage createRenderObject(BuildContext context) {
     assert((!matchTextDirection && alignment is Alignment) || debugCheckHasDirectionality(context));
@@ -6883,6 +7010,7 @@ class RawImage extends LeafRenderObjectWidget {
       invertColors: invertColors,
       isAntiAlias: isAntiAlias,
       filterQuality: filterQuality,
+      blendMode: blendMode,
     );
   }
 
@@ -6912,7 +7040,8 @@ class RawImage extends LeafRenderObjectWidget {
           : null
       ..invertColors = invertColors
       ..isAntiAlias = isAntiAlias
-      ..filterQuality = filterQuality;
+      ..filterQuality = filterQuality
+      ..blendMode = blendMode;
   }
 
   @override
@@ -6942,6 +7071,9 @@ class RawImage extends LeafRenderObjectWidget {
     );
     properties.add(DiagnosticsProperty<bool>('invertColors', invertColors));
     properties.add(EnumProperty<FilterQuality>('filterQuality', filterQuality));
+    properties.add(
+      EnumProperty<BlendMode>('blendMode', blendMode, defaultValue: BlendMode.srcOver),
+    );
   }
 }
 
@@ -7207,7 +7339,7 @@ class Listener extends SingleChildRenderObjectWidget {
   @override
   void debugFillProperties(DiagnosticPropertiesBuilder properties) {
     super.debugFillProperties(properties);
-    final List<String> listeners = <String>[
+    final listeners = <String>[
       if (onPointerDown != null) 'down',
       if (onPointerMove != null) 'move',
       if (onPointerUp != null) 'up',
@@ -7445,7 +7577,7 @@ class MouseRegion extends SingleChildRenderObjectWidget {
   @override
   void debugFillProperties(DiagnosticPropertiesBuilder properties) {
     super.debugFillProperties(properties);
-    final List<String> listeners = <String>[
+    final listeners = <String>[
       if (onEnter != null) 'enter',
       if (onExit != null) 'exit',
       if (onHover != null) 'hover',
@@ -7552,6 +7684,19 @@ class RepaintBoundary extends SingleChildRenderObjectWidget {
 /// ** See code in examples/api/lib/widgets/basic/ignore_pointer.0.dart **
 /// {@end-tool}
 ///
+/// {@tool dartpad}
+/// The following sample shows an [IgnorePointer] and an [AbsorbPointer] side
+/// by side, each wrapping a box that partially covers a tappable target
+/// behind it in a stack. Tapping the overlapping region on the
+/// [IgnorePointer] side taps the target behind: the [IgnorePointer] is
+/// invisible to hit testing, so the pointer event goes through to the next
+/// target in the stack. Tapping the same region on the [AbsorbPointer] side
+/// does nothing: the [AbsorbPointer] absorbs the pointer events itself, so
+/// neither its child nor the target behind it receives the tap.
+///
+/// ** See code in examples/api/lib/widgets/basic/absorb_pointer.0.dart **
+/// {@end-tool}
+///
 /// ## Semantics
 ///
 /// Using this class may also affect how the semantics subtree underneath is
@@ -7562,27 +7707,6 @@ class RepaintBoundary extends SingleChildRenderObjectWidget {
 /// the semantics subtree. Otherwise, the subtree remains untouched.
 /// {@endtemplate}
 ///
-/// {@template flutter.widgets.IgnorePointer.ignoringSemantics}
-/// The usages of [ignoringSemantics] are deprecated and not recommended. This
-/// property was introduced to workaround the semantics behavior of the
-/// [IgnorePointer] and its friends before v3.8.0-12.0.pre.
-///
-/// Before that version, entire semantics subtree is dropped if [ignoring] is
-/// true. Developers can only use [ignoringSemantics] to preserver the semantics
-/// subtrees.
-///
-/// After that version, with [ignoring] set to true, it only prevents semantics
-/// user actions in the semantics subtree but leaves the other
-/// [SemanticsProperties] intact. Therefore, the [ignoringSemantics] is no
-/// longer needed.
-///
-/// If [ignoringSemantics] is true, the semantics subtree is dropped. Therefore,
-/// the subtree will be invisible to assistive technologies.
-///
-/// If [ignoringSemantics] is false, the semantics subtree is collected as
-/// usual.
-/// {@endtemplate}
-///
 /// See also:
 ///
 ///  * [AbsorbPointer], which also prevents its children from receiving pointer
@@ -7590,16 +7714,7 @@ class RepaintBoundary extends SingleChildRenderObjectWidget {
 ///  * [SliverIgnorePointer], the sliver version of this widget.
 class IgnorePointer extends SingleChildRenderObjectWidget {
   /// Creates a widget that is invisible to hit testing.
-  const IgnorePointer({
-    super.key,
-    this.ignoring = true,
-    @Deprecated(
-      'Use ExcludeSemantics or create a custom ignore pointer widget instead. '
-      'This feature was deprecated after v3.8.0-12.0.pre.',
-    )
-    this.ignoringSemantics,
-    super.child,
-  });
+  const IgnorePointer({super.key, this.ignoring = true, super.child});
 
   /// Whether this widget is ignored during hit testing.
   ///
@@ -7611,37 +7726,20 @@ class IgnorePointer extends SingleChildRenderObjectWidget {
   /// Defaults to true.
   final bool ignoring;
 
-  /// Whether the semantics of this widget is ignored when compiling the
-  /// semantics subtree.
-  ///
-  /// {@macro flutter.widgets.IgnorePointer.ignoringSemantics}
-  ///
-  /// See [SemanticsNode] for additional information about the semantics tree.
-  @Deprecated(
-    'Use ExcludeSemantics or create a custom ignore pointer widget instead. '
-    'This feature was deprecated after v3.8.0-12.0.pre.',
-  )
-  final bool? ignoringSemantics;
-
   @override
   RenderIgnorePointer createRenderObject(BuildContext context) {
-    return RenderIgnorePointer(ignoring: ignoring, ignoringSemantics: ignoringSemantics);
+    return RenderIgnorePointer(ignoring: ignoring);
   }
 
   @override
   void updateRenderObject(BuildContext context, RenderIgnorePointer renderObject) {
-    renderObject
-      ..ignoring = ignoring
-      ..ignoringSemantics = ignoringSemantics;
+    renderObject.ignoring = ignoring;
   }
 
   @override
   void debugFillProperties(DiagnosticPropertiesBuilder properties) {
     super.debugFillProperties(properties);
     properties.add(DiagnosticsProperty<bool>('ignoring', ignoring));
-    properties.add(
-      DiagnosticsProperty<bool>('ignoringSemantics', ignoringSemantics, defaultValue: null),
-    );
   }
 }
 
@@ -7653,15 +7751,17 @@ class IgnorePointer extends SingleChildRenderObjectWidget {
 /// from being the target of located events, because it returns true from
 /// [RenderBox.hitTest].
 ///
-/// When [ignoringSemantics] is true, the subtree will be invisible to
-/// the semantics layer (and thus e.g. accessibility tools).
-///
 /// {@youtube 560 315 https://www.youtube.com/watch?v=65HoWqBboI8}
 ///
 /// {@tool dartpad}
-/// The following sample has an [AbsorbPointer] widget wrapping the button on
-/// top of the stack, which absorbs pointer events, preventing its child button
-/// __and__ the button below it in the stack from receiving the pointer events.
+/// The following sample shows an [AbsorbPointer] and an [IgnorePointer] side
+/// by side, each wrapping a box that partially covers a tappable target
+/// behind it in a stack. Tapping the overlapping region on the
+/// [AbsorbPointer] side does nothing: the [AbsorbPointer] absorbs the pointer
+/// events itself, so neither its child nor the target behind it receives the
+/// tap. Tapping the same region on the [IgnorePointer] side taps the target
+/// behind: the [IgnorePointer] is invisible to hit testing, so the pointer
+/// event goes through to the next target in the stack.
 ///
 /// ** See code in examples/api/lib/widgets/basic/absorb_pointer.0.dart **
 /// {@end-tool}
@@ -7676,43 +7776,13 @@ class IgnorePointer extends SingleChildRenderObjectWidget {
 /// the semantics subtree. Otherwise, the subtree remains untouched.
 /// {@endtemplate}
 ///
-/// {@template flutter.widgets.AbsorbPointer.ignoringSemantics}
-/// The usages of [ignoringSemantics] are deprecated and not recommended. This
-/// property was introduced to workaround the semantics behavior of the
-/// [IgnorePointer] and its friends before v3.8.0-12.0.pre.
-///
-/// Before that version, entire semantics subtree is dropped if [absorbing] is
-/// true. Developers can only use [ignoringSemantics] to preserver the semantics
-/// subtrees.
-///
-/// After that version, with [absorbing] set to true, it only prevents semantics
-/// user actions in the semantics subtree but leaves the other
-/// [SemanticsProperties] intact. Therefore, the [ignoringSemantics] is no
-/// longer needed.
-///
-/// If [ignoringSemantics] is true, the semantics subtree is dropped. Therefore,
-/// the subtree will be invisible to assistive technologies.
-///
-/// If [ignoringSemantics] is false, the semantics subtree is collected as
-/// usual.
-/// {@endtemplate}
-///
 /// See also:
 ///
 ///  * [IgnorePointer], which also prevents its children from receiving pointer
 ///    events but is itself invisible to hit testing.
 class AbsorbPointer extends SingleChildRenderObjectWidget {
   /// Creates a widget that absorbs pointers during hit testing.
-  const AbsorbPointer({
-    super.key,
-    this.absorbing = true,
-    @Deprecated(
-      'Use ExcludeSemantics or create a custom absorb pointer widget instead. '
-      'This feature was deprecated after v3.8.0-12.0.pre.',
-    )
-    this.ignoringSemantics,
-    super.child,
-  });
+  const AbsorbPointer({super.key, this.absorbing = true, super.child});
 
   /// Whether this widget absorbs pointers during hit testing.
   ///
@@ -7725,37 +7795,20 @@ class AbsorbPointer extends SingleChildRenderObjectWidget {
   /// Defaults to true.
   final bool absorbing;
 
-  /// Whether the semantics of this render object is ignored when compiling the
-  /// semantics tree.
-  ///
-  /// {@macro flutter.widgets.AbsorbPointer.ignoringSemantics}
-  ///
-  /// See [SemanticsNode] for additional information about the semantics tree.
-  @Deprecated(
-    'Use ExcludeSemantics or create a custom absorb pointer widget instead. '
-    'This feature was deprecated after v3.8.0-12.0.pre.',
-  )
-  final bool? ignoringSemantics;
-
   @override
   RenderAbsorbPointer createRenderObject(BuildContext context) {
-    return RenderAbsorbPointer(absorbing: absorbing, ignoringSemantics: ignoringSemantics);
+    return RenderAbsorbPointer(absorbing: absorbing);
   }
 
   @override
   void updateRenderObject(BuildContext context, RenderAbsorbPointer renderObject) {
-    renderObject
-      ..absorbing = absorbing
-      ..ignoringSemantics = ignoringSemantics;
+    renderObject.absorbing = absorbing;
   }
 
   @override
   void debugFillProperties(DiagnosticPropertiesBuilder properties) {
     super.debugFillProperties(properties);
     properties.add(DiagnosticsProperty<bool>('absorbing', absorbing));
-    properties.add(
-      DiagnosticsProperty<bool>('ignoringSemantics', ignoringSemantics, defaultValue: null),
-    );
   }
 }
 
@@ -7842,6 +7895,7 @@ class Semantics extends _SemanticsBase {
     super.readOnly,
     super.focusable,
     super.focused,
+    super.accessibilityFocusBlockType,
     super.inMutuallyExclusiveGroup,
     super.obscured,
     super.multiline,
@@ -7855,6 +7909,8 @@ class Semantics extends _SemanticsBase {
     super.maxValueLength,
     super.currentValueLength,
     super.identifier,
+    super.traversalParentIdentifier,
+    super.traversalChildIdentifier,
     super.label,
     super.attributedLabel,
     super.value,
@@ -7890,12 +7946,17 @@ class Semantics extends _SemanticsBase {
     super.onDidGainAccessibilityFocus,
     super.onDidLoseAccessibilityFocus,
     super.onFocus,
+    super.onExpand,
+    super.onCollapse,
     super.customSemanticsActions,
     super.role,
     super.controlsNodes,
     super.validationResult = SemanticsValidationResult.none,
+    super.hitTestBehavior,
     super.inputType,
     super.localeForSubtree,
+    super.minValue,
+    super.maxValue,
   });
 
   /// {@macro flutter.widgets.SemanticsBase.fromProperties}
@@ -8145,7 +8206,7 @@ class KeyedSubtree extends StatelessWidget {
       return items;
     }
 
-    final List<Widget> itemsWithUniqueKeys = <Widget>[
+    final itemsWithUniqueKeys = <Widget>[
       for (final (int i, Widget item) in items.indexed) KeyedSubtree.wrap(item, baseIndex + i),
     ];
 
@@ -8289,17 +8350,17 @@ typedef StatefulWidgetBuilder = Widget Function(BuildContext context, StateSette
 ///     return AlertDialog(
 ///       content: StatefulBuilder(
 ///         builder: (BuildContext context, StateSetter setState) {
-///           return Column(
-///             mainAxisSize: MainAxisSize.min,
-///             children: List<Widget>.generate(4, (int index) {
-///               return Radio<int>(
-///                 value: index,
-///                 groupValue: selectedRadio,
-///                 onChanged: (int? value) {
-///                   setState(() => selectedRadio = value);
-///                 },
-///               );
-///             }),
+///           return RadioGroup<int>(
+///             groupValue: selectedRadio,
+///             onChanged: (int? value) {
+///               setState(() => selectedRadio = value);
+///             },
+///             child: Column(
+///               mainAxisSize: MainAxisSize.min,
+///               children: List<Widget>.generate(4, (int index) {
+///                 return Radio<int>(value: index);
+///               }),
+///             ),
 ///           );
 ///         },
 ///       ),
@@ -8338,32 +8399,58 @@ class _StatefulBuilderState extends State<StatefulBuilder> {
 /// child on top of that color.
 class ColoredBox extends SingleChildRenderObjectWidget {
   /// Creates a widget that paints its area with the specified [Color].
-  const ColoredBox({required this.color, super.child, super.key});
+  const ColoredBox({required this.color, this.isAntiAlias = true, super.child, super.key});
 
   /// The color to paint the background area with.
   final Color color;
 
+  /// {@template flutter.widgets.ColoredBox.isAntiAlias}
+  /// Whether to apply anti-aliasing when painting the box.
+  ///
+  /// Defaults to `true`.
+  ///
+  /// When `true`, the painted box will have smooth edges. This is crucial for
+  /// animations and transformations (such as rotation or scaling) where the
+  /// widget's edges may not align perfectly with the physical pixel grid.
+  /// Anti-aliasing allows for sub-pixel rendering, which prevents a 'jagged'
+  /// appearance during motion and ensures visually smooth transitions.
+  ///
+  /// Set this to `false` for specific use cases where multiple `ColoredBox`
+  /// widgets are positioned adjacent to each other to form a larger, seamless
+  /// area of solid color. With anti-aliasing enabled (`true`), faint seams or
+  /// gaps might appear between the boxes due to the semi-transparent pixels at
+  /// their edges. Disabling anti-aliasing ensures that the boxes align perfectly
+  /// without such visual artifacts.
+  ///
+  /// See also:
+  ///
+  ///  * [Paint.isAntiAlias], the underlying property that this controls.
+  /// {@endtemplate}
+  final bool isAntiAlias;
+
   @override
   RenderObject createRenderObject(BuildContext context) {
-    return _RenderColoredBox(color: color);
+    return _RenderColoredBox(color: color, isAntiAlias: isAntiAlias);
   }
 
   @override
   void updateRenderObject(BuildContext context, RenderObject renderObject) {
-    (renderObject as _RenderColoredBox).color = color;
+    (renderObject as _RenderColoredBox)
+      ..color = color
+      ..isAntiAlias = isAntiAlias;
   }
 
   @override
   void debugFillProperties(DiagnosticPropertiesBuilder properties) {
     super.debugFillProperties(properties);
     properties.add(DiagnosticsProperty<Color>('color', color));
+    properties.add(DiagnosticsProperty<bool>('isAntiAlias', isAntiAlias, defaultValue: true));
   }
 }
 
 class _RenderColoredBox extends RenderProxyBoxWithHitTestBehavior {
-  _RenderColoredBox({required Color color})
-    : _color = color,
-      super(behavior: HitTestBehavior.opaque);
+  _RenderColoredBox({required this._color, required this._isAntiAlias})
+    : super(behavior: HitTestBehavior.opaque);
 
   /// The fill color for this render object.
   Color get color => _color;
@@ -8376,6 +8463,16 @@ class _RenderColoredBox extends RenderProxyBoxWithHitTestBehavior {
     markNeedsPaint();
   }
 
+  bool get isAntiAlias => _isAntiAlias;
+  bool _isAntiAlias;
+  set isAntiAlias(bool value) {
+    if (value == _isAntiAlias) {
+      return;
+    }
+    _isAntiAlias = value;
+    markNeedsPaint();
+  }
+
   @override
   void paint(PaintingContext context, Offset offset) {
     // It's tempting to want to optimize out this `drawRect()` call if the
@@ -8383,7 +8480,12 @@ class _RenderColoredBox extends RenderProxyBoxWithHitTestBehavior {
     // https://github.com/flutter/flutter/pull/72526#issuecomment-749185938 for
     // a good description of why.
     if (size > Size.zero) {
-      context.canvas.drawRect(offset & size, Paint()..color = color);
+      context.canvas.drawRect(
+        offset & size,
+        Paint()
+          ..isAntiAlias = isAntiAlias
+          ..color = color,
+      );
     }
     if (child != null) {
       context.paintChild(child!, offset);

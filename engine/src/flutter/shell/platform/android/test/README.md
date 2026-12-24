@@ -1,6 +1,6 @@
 # Unit testing Java code
 
-All Java code in the engine should now be able to be tested with Robolectric 4.12.1
+All Java code in the engine should now be able to be tested with Robolectric 4.17
 and JUnit 4. The test suite has been added after the bulk of the Java code was
 first written, so most of these classes do not have existing tests. Ideally code
 after this point should be tested, either with unit tests here or with
@@ -27,7 +27,7 @@ Example: from engine/src/flutter on a Mac
 
 Note that `testing/run_tests.py` does not build the engine binaries; instead they
 should be built prior to running this command and also when the source files
-change. See [Compiling the engine](https://github.com/flutter/flutter/wiki/Compiling-the-engine)
+change. See [Compiling the engine](https://github.com/flutter/flutter/blob/main/docs/engine/contributing/Compiling-the-engine.md)
 for details on how to do so.
 
 ## Q&A

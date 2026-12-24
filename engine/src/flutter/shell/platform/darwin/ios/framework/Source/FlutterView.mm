@@ -5,8 +5,12 @@
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterView.h"
 
 #include "flutter/fml/platform/darwin/cf_utils.h"
+#include "flutter/fml/trace_event.h"
+#import "flutter/shell/platform/darwin/ios/framework/Source/FlutterSceneLifeCycle_Internal.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterSharedApplication.h"
+#import "flutter/shell/platform/darwin/ios/framework/Source/FlutterViewEngineDelegate.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/SemanticsObject.h"
+#import "flutter/shell/platform/darwin/ios/rendering_api_selection.h"
 
 FLUTTER_ASSERT_ARC
 
@@ -14,8 +18,12 @@ FLUTTER_ASSERT_ARC
 @property(nonatomic, weak) id<FlutterViewEngineDelegate> delegate;
 @end
 
+@implementation FlutterAutoResizeLayoutConstraint
+@end
+
 @implementation FlutterView {
   BOOL _isWideGamutEnabled;
+  CGSize _intrinsicSize;
 }
 
 - (instancetype)init {
@@ -35,6 +43,71 @@ FLUTTER_ASSERT_ARC
 
 - (UIScreen*)screen {
   return self.window.windowScene.screen;
+}
+
+// iOS has a concept of "intrinsicContentSize", which indicates the size a view would like to be
+// based on its content. When an intrinsicContentSize is set, iOS will automatically add Auto Layout
+// constraints for the width and/or height. However, the constraints use a private API. There are
+// situations where we may want to filter these constraints. To avoid using a private API, Flutter
+// creates a custom constraint called FlutterAutoResizeLayoutConstraint to add a width/height
+// constraint that reflects the intrinsicContentSize.
+- (void)setIntrinsicContentSize:(CGSize)size {
+  if (!self.autoResizable) {
+    return;
+  }
+
+  UIWindow* window = self.window;
+  CGFloat scale = window ? self.window.windowScene.screen.scale : self.traitCollection.displayScale;
+  CGSize scaledSize = CGSizeMake(size.width / scale, size.height / scale);
+
+  CGSize roundedScaleSize = CGSizeMake(roundf(scaledSize.width), roundf(scaledSize.height));
+  CGSize roundedIntrinsicSize =
+      CGSizeMake(roundf(_intrinsicSize.width), roundf(_intrinsicSize.height));
+
+  // If the size has not changed, don't update constraints.
+  if (CGSizeEqualToSize(roundedIntrinsicSize, roundedScaleSize)) {
+    return;
+  }
+  _intrinsicSize = scaledSize;
+
+  self.translatesAutoresizingMaskIntoConstraints = false;
+
+  // Remove any existing FlutterAutoResizeLayoutConstraint
+  [self removeAutoResizeLayoutConstraints];
+
+  FlutterAutoResizeLayoutConstraint* widthConstraint =
+      [FlutterAutoResizeLayoutConstraint constraintWithItem:self
+                                                  attribute:NSLayoutAttributeWidth
+                                                  relatedBy:NSLayoutRelationEqual
+                                                     toItem:nil
+                                                  attribute:NSLayoutAttributeNotAnAttribute
+                                                 multiplier:1.0
+                                                   constant:scaledSize.width];
+
+  FlutterAutoResizeLayoutConstraint* heightConstraint =
+      [FlutterAutoResizeLayoutConstraint constraintWithItem:self
+                                                  attribute:NSLayoutAttributeHeight
+                                                  relatedBy:NSLayoutRelationEqual
+                                                     toItem:nil
+                                                  attribute:NSLayoutAttributeNotAnAttribute
+                                                 multiplier:1.0
+                                                   constant:scaledSize.height];
+
+  [NSLayoutConstraint activateConstraints:@[ widthConstraint, heightConstraint ]];
+  [self setNeedsLayout];
+}
+
+- (void)resetIntrinsicContentSize {
+  _intrinsicSize = CGSizeMake(UIViewNoIntrinsicMetric, UIViewNoIntrinsicMetric);
+  [self removeAutoResizeLayoutConstraints];
+}
+
+- (void)removeAutoResizeLayoutConstraints {
+  for (NSLayoutConstraint* constraint in self.constraints) {
+    if ([constraint isKindOfClass:[FlutterAutoResizeLayoutConstraint class]]) {
+      constraint.active = NO;
+    }
+  }
 }
 
 - (MTLPixelFormat)pixelFormat {
@@ -77,6 +150,8 @@ FLUTTER_ASSERT_ARC
     _delegate = delegate;
     _isWideGamutEnabled = isWideGamutEnabled;
     self.layer.opaque = opaque;
+    _autoResizable = NO;
+    _intrinsicSize = CGSizeMake(UIViewNoIntrinsicMetric, UIViewNoIntrinsicMetric);
   }
 
   return self;
@@ -118,8 +193,7 @@ static void PrintWideGamutWarningOnce() {
 }
 
 + (Class)layerClass {
-  return flutter::GetCoreAnimationLayerClassForRenderingAPI(
-      flutter::GetRenderingAPIForProcess(/*force_software=*/false));
+  return flutter::GetCoreAnimationLayerClass();
 }
 
 - (void)drawLayer:(CALayer*)layer inContext:(CGContextRef)context {
@@ -228,9 +302,12 @@ static void PrintWideGamutWarningOnce() {
 - (NSArray<id<UIFocusItem>>*)focusItemsInRect:(CGRect)rect {
   NSObject* rootAccessibilityElement =
       [self.accessibilityElements count] > 0 ? self.accessibilityElements[0] : nil;
-  return [rootAccessibilityElement isKindOfClass:[SemanticsObjectContainer class]]
-             ? @[ [rootAccessibilityElement accessibilityElementAtIndex:0] ]
-             : nil;
+  if ([rootAccessibilityElement isKindOfClass:[SemanticsObjectContainer class]]) {
+    return @[ [rootAccessibilityElement accessibilityElementAtIndex:0] ];
+  } else if ([rootAccessibilityElement isKindOfClass:[FlutterSemanticsScrollView class]]) {
+    return @[ (FlutterSemanticsScrollView*)rootAccessibilityElement ];
+  }
+  return nil;
 }
 
 - (NSArray<id<UIFocusEnvironment>>*)preferredFocusEnvironments {
@@ -240,5 +317,4 @@ static void PrintWideGamutWarningOnce() {
   // (SemanticsObjects).
   return nil;
 }
-
 @end

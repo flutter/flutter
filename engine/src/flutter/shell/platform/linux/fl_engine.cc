@@ -12,8 +12,9 @@
 #include "flutter/common/constants.h"
 #include "flutter/shell/platform/common/engine_switches.h"
 #include "flutter/shell/platform/embedder/embedder.h"
+#include "flutter/shell/platform/linux/fl_accessibility_handler.h"
+#include "flutter/shell/platform/linux/fl_at_spi_monitor.h"
 #include "flutter/shell/platform/linux/fl_binary_messenger_private.h"
-#include "flutter/shell/platform/linux/fl_dart_project_private.h"
 #include "flutter/shell/platform/linux/fl_display_monitor.h"
 #include "flutter/shell/platform/linux/fl_engine_private.h"
 #include "flutter/shell/platform/linux/fl_framebuffer.h"
@@ -25,7 +26,6 @@
 #include "flutter/shell/platform/linux/fl_settings_handler.h"
 #include "flutter/shell/platform/linux/fl_texture_gl_private.h"
 #include "flutter/shell/platform/linux/fl_texture_registrar_private.h"
-#include "flutter/shell/platform/linux/fl_windowing_handler.h"
 #include "flutter/shell/platform/linux/public/flutter_linux/fl_plugin_registry.h"
 
 // Unique number associated with platform tasks.
@@ -60,11 +60,14 @@ struct _FlEngine {
   // Implements the flutter/settings channel.
   FlSettingsHandler* settings_handler;
 
+  // Watches for accessibility clients.
+  FlAtSpiMonitor* at_spi_monitor;
+
   // Implements the flutter/platform channel.
   FlPlatformHandler* platform_handler;
 
-  // Implements the flutter/windowing channel.
-  FlWindowingHandler* windowing_handler;
+  // Implements the flutter/accessibility channel.
+  FlAccessibilityHandler* accessibility_handler;
 
   // Process keyboard events.
   FlKeyboardManager* keyboard_manager;
@@ -99,6 +102,10 @@ struct _FlEngine {
 
   // Objects rendering the views.
   GHashTable* renderables_by_view_id;
+
+  // Mutex to protect access to renderables_by_view_id which is accessed by both
+  // engine threads and GTK.
+  GMutex renderables_mutex;
 
   // Function to call when a platform message is received.
   FlEnginePlatformMessageHandler platform_message_handler;
@@ -168,6 +175,35 @@ static void parse_locale(const gchar* locale,
   }
 }
 
+/// Stores a weak reference to the renderable with the given ID.
+static void set_renderable(FlEngine* self,
+                           int64_t view_id,
+                           FlRenderable* renderable) {
+  g_autoptr(GMutexLocker) locker = g_mutex_locker_new(&self->renderables_mutex);
+  GWeakRef* ref = g_new(GWeakRef, 1);
+  g_weak_ref_init(ref, G_OBJECT(renderable));
+  g_hash_table_insert(self->renderables_by_view_id, GINT_TO_POINTER(view_id),
+                      ref);
+}
+
+/// Returns the renderable with the given ID, or nullptr if no such view exists.
+/// Returns a reference to the renderable.
+static FlRenderable* get_renderable(FlEngine* self, int64_t view_id) {
+  g_autoptr(GMutexLocker) locker = g_mutex_locker_new(&self->renderables_mutex);
+  GWeakRef* ref = static_cast<GWeakRef*>(g_hash_table_lookup(
+      self->renderables_by_view_id, GINT_TO_POINTER(view_id)));
+  if (ref == nullptr) {
+    return nullptr;
+  }
+  return FL_RENDERABLE(g_weak_ref_get(ref));
+}
+
+/// Remove a renderable that no longer exists.
+static void remove_renderable(FlEngine* self, int64_t view_id) {
+  g_autoptr(GMutexLocker) locker = g_mutex_locker_new(&self->renderables_mutex);
+  g_hash_table_remove(self->renderables_by_view_id, GINT_TO_POINTER(view_id));
+}
+
 static void view_added_cb(const FlutterAddViewResult* result) {
   g_autoptr(GTask) task = G_TASK(result->user_data);
 
@@ -191,9 +227,9 @@ static void view_removed_cb(const FlutterRemoveViewResult* result) {
 }
 
 static void free_locale(FlutterLocale* locale) {
-  free(const_cast<gchar*>(locale->language_code));
-  free(const_cast<gchar*>(locale->country_code));
-  free(locale);
+  g_free(const_cast<gchar*>(locale->language_code));
+  g_free(const_cast<gchar*>(locale->country_code));
+  g_free(locale);
 }
 
 // Passes locale information to the Flutter engine.
@@ -255,15 +291,16 @@ static bool create_opengl_backing_store(
     return false;
   }
 
-  GLint sized_format = GL_RGBA8;
   GLint general_format = GL_RGBA;
+  GLint sized_format = GL_RGBA8;
   if (epoxy_has_gl_extension("GL_EXT_texture_format_BGRA8888")) {
-    sized_format = GL_BGRA8_EXT;
     general_format = GL_BGRA_EXT;
+    sized_format = GL_BGRA8_EXT;
   }
 
-  FlFramebuffer* framebuffer = fl_framebuffer_new(
-      general_format, config->size.width, config->size.height, FALSE);
+  FlFramebuffer* framebuffer = fl_framebuffer_new_multisample(
+      general_format, config->size.width, config->size.height,
+      fl_dart_project_get_enable_impeller(self->project));
   if (!framebuffer) {
     g_warning("Failed to create backing store");
     return false;
@@ -274,7 +311,8 @@ static bool create_opengl_backing_store(
   backing_store_out->open_gl.framebuffer.user_data = framebuffer;
   backing_store_out->open_gl.framebuffer.name =
       fl_framebuffer_get_id(framebuffer);
-  backing_store_out->open_gl.framebuffer.target = sized_format;
+  backing_store_out->open_gl.framebuffer.target =
+      fl_framebuffer_get_texture_id(framebuffer) != 0 ? sized_format : GL_RGBA8;
   backing_store_out->open_gl.framebuffer.destruction_callback = [](void* p) {
     // Backing store destroyed in fl_compositor_opengl_collect_backing_store(),
     // set on FlutterCompositor.collect_backing_store_callback during engine
@@ -363,12 +401,7 @@ static bool compositor_present_view_callback(
     const FlutterPresentViewInfo* info) {
   FlEngine* self = static_cast<FlEngine*>(info->user_data);
 
-  GWeakRef* ref = static_cast<GWeakRef*>(g_hash_table_lookup(
-      self->renderables_by_view_id, GINT_TO_POINTER(info->view_id)));
-  if (ref == nullptr) {
-    return true;
-  }
-  g_autoptr(FlRenderable) renderable = FL_RENDERABLE(g_weak_ref_get(ref));
+  g_autoptr(FlRenderable) renderable = get_renderable(self, info->view_id);
   if (renderable == nullptr) {
     return true;
   }
@@ -535,7 +568,7 @@ static FlPluginRegistrar* fl_engine_get_registrar_for_plugin(
     const gchar* name) {
   FlEngine* self = FL_ENGINE(registry);
 
-  return fl_plugin_registrar_new(nullptr, self->binary_messenger,
+  return fl_plugin_registrar_new(self, nullptr, self->binary_messenger,
                                  self->texture_registrar);
 }
 
@@ -564,12 +597,16 @@ static void fl_engine_dispose(GObject* object) {
   FlEngine* self = FL_ENGINE(object);
 
   if (self->engine != nullptr) {
-    self->embedder_api.Shutdown(self->engine);
+    if (self->embedder_api.Shutdown(self->engine) != kSuccess) {
+      g_warning("Failed to shutdown Flutter engine");
+    }
     self->engine = nullptr;
   }
 
   if (self->aot_data != nullptr) {
-    self->embedder_api.CollectAOTData(self->aot_data);
+    if (self->embedder_api.CollectAOTData(self->aot_data) != kSuccess) {
+      g_warning("Failed to send collect AOT data");
+    }
     self->aot_data = nullptr;
   }
 
@@ -582,14 +619,20 @@ static void fl_engine_dispose(GObject* object) {
   g_clear_object(&self->texture_registrar);
   g_clear_object(&self->binary_messenger);
   g_clear_object(&self->settings_handler);
+  g_clear_object(&self->at_spi_monitor);
   g_clear_object(&self->platform_handler);
-  g_clear_object(&self->windowing_handler);
+  g_clear_object(&self->accessibility_handler);
   g_clear_object(&self->keyboard_manager);
   g_clear_object(&self->text_input_handler);
   g_clear_object(&self->keyboard_handler);
   g_clear_object(&self->mouse_cursor_handler);
   g_clear_object(&self->task_runner);
-  g_clear_pointer(&self->renderables_by_view_id, g_hash_table_unref);
+  {
+    g_autoptr(GMutexLocker) locker =
+        g_mutex_locker_new(&self->renderables_mutex);
+    g_clear_pointer(&self->renderables_by_view_id, g_hash_table_unref);
+  }
+  g_mutex_clear(&self->renderables_mutex);
 
   if (self->platform_message_handler_destroy_notify) {
     self->platform_message_handler_destroy_notify(
@@ -637,6 +680,7 @@ static void fl_engine_init(FlEngine* self) {
 
   // Implicit view is 0, so start at 1.
   self->next_view_id = 1;
+  g_mutex_init(&self->renderables_mutex);
   self->renderables_by_view_id = g_hash_table_new_full(
       g_direct_hash, g_direct_equal, nullptr, [](gpointer value) {
         GWeakRef* ref = static_cast<GWeakRef*>(value);
@@ -679,7 +723,7 @@ static FlEngine* fl_engine_new_full(FlDartProject* project,
   self->keyboard_manager = fl_keyboard_manager_new(self);
   self->mouse_cursor_handler =
       fl_mouse_cursor_handler_new(self->binary_messenger);
-  self->windowing_handler = fl_windowing_handler_new(self);
+  self->accessibility_handler = fl_accessibility_handler_new(self);
 
   return self;
 }
@@ -717,6 +761,11 @@ FlOpenGLManager* fl_engine_get_opengl_manager(FlEngine* self) {
 FlDisplayMonitor* fl_engine_get_display_monitor(FlEngine* self) {
   g_return_val_if_fail(FL_IS_ENGINE(self), nullptr);
   return self->display_monitor;
+}
+
+static void at_spi_enabled_cb(FlEngine* self) {
+  fl_engine_update_semantics_enabled(
+      self, fl_at_spi_monitor_get_enabled(self->at_spi_monitor));
 }
 
 gboolean fl_engine_start(FlEngine* self, GError** error) {
@@ -766,16 +815,59 @@ gboolean fl_engine_start(FlEngine* self, GError** error) {
   custom_task_runners.struct_size = sizeof(FlutterCustomTaskRunners);
   custom_task_runners.platform_task_runner = &platform_task_runner;
 
-  if (fl_dart_project_get_ui_thread_policy(self->project) ==
-      FL_UI_THREAD_POLICY_RUN_ON_PLATFORM_THREAD) {
-    custom_task_runners.ui_task_runner = &platform_task_runner;
+  switch (fl_dart_project_get_ui_thread_policy(self->project)) {
+    case FL_UI_THREAD_POLICY_RUN_ON_SEPARATE_THREAD:
+      break;
+    case FL_UI_THREAD_POLICY_DEFAULT:
+    case FL_UI_THREAD_POLICY_RUN_ON_PLATFORM_THREAD:
+      custom_task_runners.ui_task_runner = &platform_task_runner;
+      break;
+  }
+
+  const std::vector<std::string> env_switches =
+      flutter::GetSwitchesFromEnvironment();
+
+  gboolean enable_impeller = fl_dart_project_get_enable_impeller(self->project);
+  gboolean has_enable_impeller = FALSE;
+  for (const auto& env_switch : env_switches) {
+    if (env_switch == "--enable-impeller" ||
+        env_switch == "--enable-impeller=true") {
+      enable_impeller = TRUE;
+      has_enable_impeller = TRUE;
+    } else if (env_switch == "--enable-impeller=false") {
+      enable_impeller = FALSE;
+      has_enable_impeller = TRUE;
+    }
   }
 
   g_autoptr(GPtrArray) command_line_args =
       g_ptr_array_new_with_free_func(g_free);
   g_ptr_array_insert(command_line_args, 0, g_strdup("flutter"));
-  for (const auto& env_switch : flutter::GetSwitchesFromEnvironment()) {
+  for (const auto& env_switch : env_switches) {
     g_ptr_array_add(command_line_args, g_strdup(env_switch.c_str()));
+  }
+  // Linux (and other desktop platforms) always uses SDFs.
+  g_ptr_array_add(command_line_args, g_strdup("--impeller-use-sdfs"));
+
+  if (enable_impeller && !has_enable_impeller) {
+    g_ptr_array_add(command_line_args, g_strdup("--enable-impeller"));
+  }
+
+  // Forward the project's Flutter GPU setting unless an environment switch
+  // already carries it (the switch is presence based, so it is only ever
+  // added, never negated).
+  if (fl_dart_project_get_enable_flutter_gpu(self->project)) {
+    gboolean has_enable_flutter_gpu = FALSE;
+    for (const auto& env_switch : env_switches) {
+      if (env_switch == "--enable-flutter-gpu" ||
+          env_switch == "--enable-flutter-gpu=true") {
+        has_enable_flutter_gpu = TRUE;
+        break;
+      }
+    }
+    if (!has_enable_flutter_gpu) {
+      g_ptr_array_add(command_line_args, g_strdup("--enable-flutter-gpu"));
+    }
   }
 
   gchar** dart_entrypoint_args =
@@ -847,10 +939,11 @@ gboolean fl_engine_start(FlEngine* self, GError** error) {
 
   setup_keyboard(self);
 
-  result = self->embedder_api.UpdateSemanticsEnabled(self->engine, TRUE);
-  if (result != kSuccess) {
-    g_warning("Failed to enable accessibility features on Flutter engine");
-  }
+  self->at_spi_monitor = fl_at_spi_monitor_new();
+  g_signal_connect_object(self->at_spi_monitor, "notify::enabled",
+                          G_CALLBACK(at_spi_enabled_cb), self,
+                          G_CONNECT_SWAPPED);
+  fl_at_spi_monitor_start(self->at_spi_monitor);
 
   fl_display_monitor_start(self->display_monitor);
 
@@ -875,16 +968,15 @@ void fl_engine_notify_display_update(FlEngine* self,
 }
 
 void fl_engine_set_implicit_view(FlEngine* self, FlRenderable* renderable) {
-  GWeakRef* ref = g_new(GWeakRef, 1);
-  g_weak_ref_init(ref, G_OBJECT(renderable));
-  g_hash_table_insert(self->renderables_by_view_id,
-                      GINT_TO_POINTER(flutter::kFlutterImplicitViewId), ref);
+  set_renderable(self, flutter::kFlutterImplicitViewId, renderable);
 }
 
 FlutterViewId fl_engine_add_view(FlEngine* self,
                                  FlRenderable* renderable,
-                                 size_t width,
-                                 size_t height,
+                                 size_t min_width,
+                                 size_t min_height,
+                                 size_t max_width,
+                                 size_t max_height,
                                  double pixel_ratio,
                                  GCancellable* cancellable,
                                  GAsyncReadyCallback callback,
@@ -896,10 +988,7 @@ FlutterViewId fl_engine_add_view(FlEngine* self,
   FlutterViewId view_id = self->next_view_id;
   self->next_view_id++;
 
-  GWeakRef* ref = g_new(GWeakRef, 1);
-  g_weak_ref_init(ref, G_OBJECT(renderable));
-  g_hash_table_insert(self->renderables_by_view_id, GINT_TO_POINTER(view_id),
-                      ref);
+  set_renderable(self, view_id, renderable);
 
   // We don't know which display this view will open on, so set to zero and this
   // will be updated in a following FlutterWindowMetricsEvent
@@ -907,11 +996,16 @@ FlutterViewId fl_engine_add_view(FlEngine* self,
 
   FlutterWindowMetricsEvent metrics = {};
   metrics.struct_size = sizeof(FlutterWindowMetricsEvent);
-  metrics.width = width;
-  metrics.height = height;
+  metrics.width = min_width;
+  metrics.height = min_height;
   metrics.pixel_ratio = pixel_ratio;
   metrics.display_id = display_id;
   metrics.view_id = view_id;
+  metrics.has_constraints = true;
+  metrics.min_width_constraint = min_width;
+  metrics.min_height_constraint = min_height;
+  metrics.max_width_constraint = max_width;
+  metrics.max_height_constraint = max_height;
   FlutterAddViewInfo info;
   info.struct_size = sizeof(FlutterAddViewInfo);
   info.view_id = view_id;
@@ -940,9 +1034,7 @@ gboolean fl_engine_add_view_finish(FlEngine* self,
 FlRenderable* fl_engine_get_renderable(FlEngine* self, FlutterViewId view_id) {
   g_return_val_if_fail(FL_IS_ENGINE(self), nullptr);
 
-  GWeakRef* ref = static_cast<GWeakRef*>(g_hash_table_lookup(
-      self->renderables_by_view_id, GINT_TO_POINTER(view_id)));
-  return FL_RENDERABLE(g_weak_ref_get(ref));
+  return get_renderable(self, view_id);
 }
 
 void fl_engine_remove_view(FlEngine* self,
@@ -952,7 +1044,7 @@ void fl_engine_remove_view(FlEngine* self,
                            gpointer user_data) {
   g_return_if_fail(FL_IS_ENGINE(self));
 
-  g_hash_table_remove(self->renderables_by_view_id, GINT_TO_POINTER(view_id));
+  remove_renderable(self, view_id);
 
   g_autoptr(GTask) task = g_task_new(self, cancellable, callback, user_data);
 
@@ -1046,6 +1138,7 @@ void fl_engine_send_platform_message(FlEngine* self,
     if (self->engine == nullptr) {
       g_task_return_new_error(task, fl_engine_error_quark(),
                               FL_ENGINE_ERROR_FAILED, "No engine to send to");
+      g_object_unref(task);
       return;
     }
 
@@ -1084,8 +1177,10 @@ void fl_engine_send_platform_message(FlEngine* self,
   }
 
   if (response_handle != nullptr) {
-    self->embedder_api.PlatformMessageReleaseResponseHandle(self->engine,
-                                                            response_handle);
+    if (self->embedder_api.PlatformMessageReleaseResponseHandle(
+            self->engine, response_handle) != kSuccess) {
+      g_warning("Failed to release response handle");
+    }
   }
 }
 
@@ -1098,11 +1193,25 @@ GBytes* fl_engine_send_platform_message_finish(FlEngine* self,
   return static_cast<GBytes*>(g_task_propagate_pointer(G_TASK(result), error));
 }
 
+void fl_engine_schedule_frame(FlEngine* self) {
+  g_return_if_fail(FL_IS_ENGINE(self));
+
+  if (self->engine == nullptr) {
+    return;
+  }
+
+  if (self->embedder_api.ScheduleFrame(self->engine) != kSuccess) {
+    g_warning("Failed to schedule frame");
+  }
+}
+
 void fl_engine_send_window_metrics_event(FlEngine* self,
                                          FlutterEngineDisplayId display_id,
                                          FlutterViewId view_id,
-                                         size_t width,
-                                         size_t height,
+                                         size_t min_width,
+                                         size_t min_height,
+                                         size_t max_width,
+                                         size_t max_height,
                                          double pixel_ratio) {
   g_return_if_fail(FL_IS_ENGINE(self));
 
@@ -1112,12 +1221,20 @@ void fl_engine_send_window_metrics_event(FlEngine* self,
 
   FlutterWindowMetricsEvent event = {};
   event.struct_size = sizeof(FlutterWindowMetricsEvent);
-  event.width = width;
-  event.height = height;
+  event.width = min_width;
+  event.height = min_height;
   event.pixel_ratio = pixel_ratio;
   event.display_id = display_id;
   event.view_id = view_id;
-  self->embedder_api.SendWindowMetricsEvent(self->engine, &event);
+  event.has_constraints = true;
+  event.min_width_constraint = min_width;
+  event.min_height_constraint = min_height;
+  event.max_width_constraint = max_width;
+  event.max_height_constraint = max_height;
+  if (self->embedder_api.SendWindowMetricsEvent(self->engine, &event) !=
+      kSuccess) {
+    g_warning("Failed to send window metrics");
+  }
 }
 
 void fl_engine_send_mouse_pointer_event(FlEngine* self,
@@ -1129,7 +1246,9 @@ void fl_engine_send_mouse_pointer_event(FlEngine* self,
                                         FlutterPointerDeviceKind device_kind,
                                         double scroll_delta_x,
                                         double scroll_delta_y,
-                                        int64_t buttons) {
+                                        int64_t buttons,
+                                        double rotation,
+                                        double pressure) {
   g_return_if_fail(FL_IS_ENGINE(self));
 
   if (self->engine == nullptr) {
@@ -1151,7 +1270,20 @@ void fl_engine_send_mouse_pointer_event(FlEngine* self,
   fl_event.buttons = buttons;
   fl_event.device = kMousePointerDeviceId;
   fl_event.view_id = view_id;
-  self->embedder_api.SendPointerEvent(self->engine, &fl_event, 1);
+  // GDK reports tablet pressure through GDK_AXIS_PRESSURE. The GDK input device
+  // documentation defines pressure as normalized from 0.0 to 1.0, which matches
+  // Flutter's expected pressure range.
+  // See: https://refspecs.linuxbase.org/gtk/2.6/gdk/gdk-Input-Devices.html
+  fl_event.pressure = pressure;
+  fl_event.pressure_min = 0.0;
+  fl_event.pressure_max = 1.0;
+  // GTK reports rotation in degrees, so convert it to radians for
+  // FlutterPointerEvent.rotation.
+  fl_event.rotation = rotation * G_PI / 180.0;
+  if (self->embedder_api.SendPointerEvent(self->engine, &fl_event, 1) !=
+      kSuccess) {
+    g_warning("Failed to send pointer event");
+  }
 }
 
 void fl_engine_send_touch_up_event(FlEngine* self,
@@ -1166,7 +1298,7 @@ void fl_engine_send_touch_up_event(FlEngine* self,
     return;
   }
 
-  FlutterPointerEvent event;
+  FlutterPointerEvent event = {};
   event.timestamp = timestamp;
   event.x = x;
   event.y = y;
@@ -1177,7 +1309,10 @@ void fl_engine_send_touch_up_event(FlEngine* self,
   event.phase = FlutterPointerPhase::kUp;
   event.struct_size = sizeof(event);
 
-  self->embedder_api.SendPointerEvent(self->engine, &event, 1);
+  if (self->embedder_api.SendPointerEvent(self->engine, &event, 1) !=
+      kSuccess) {
+    g_warning("Failed to send pointer event");
+  }
 }
 
 void fl_engine_send_touch_down_event(FlEngine* self,
@@ -1192,7 +1327,7 @@ void fl_engine_send_touch_down_event(FlEngine* self,
     return;
   }
 
-  FlutterPointerEvent event;
+  FlutterPointerEvent event = {};
   event.timestamp = timestamp;
   event.x = x;
   event.y = y;
@@ -1203,7 +1338,10 @@ void fl_engine_send_touch_down_event(FlEngine* self,
   event.phase = FlutterPointerPhase::kDown;
   event.struct_size = sizeof(event);
 
-  self->embedder_api.SendPointerEvent(self->engine, &event, 1);
+  if (self->embedder_api.SendPointerEvent(self->engine, &event, 1) !=
+      kSuccess) {
+    g_warning("Failed to send pointer event");
+  }
 }
 
 void fl_engine_send_touch_move_event(FlEngine* self,
@@ -1218,7 +1356,7 @@ void fl_engine_send_touch_move_event(FlEngine* self,
     return;
   }
 
-  FlutterPointerEvent event;
+  FlutterPointerEvent event = {};
   event.timestamp = timestamp;
   event.x = x;
   event.y = y;
@@ -1229,7 +1367,39 @@ void fl_engine_send_touch_move_event(FlEngine* self,
   event.phase = FlutterPointerPhase::kMove;
   event.struct_size = sizeof(event);
 
-  self->embedder_api.SendPointerEvent(self->engine, &event, 1);
+  if (self->embedder_api.SendPointerEvent(self->engine, &event, 1) !=
+      kSuccess) {
+    g_warning("Failed to send pointer event");
+  }
+}
+
+void fl_engine_send_touch_cancel_event(FlEngine* self,
+                                       FlutterViewId view_id,
+                                       size_t timestamp,
+                                       double x,
+                                       double y,
+                                       int32_t device) {
+  g_return_if_fail(FL_IS_ENGINE(self));
+
+  if (self->engine == nullptr) {
+    return;
+  }
+
+  FlutterPointerEvent event = {};
+  event.timestamp = timestamp;
+  event.x = x;
+  event.y = y;
+  event.device_kind = kFlutterPointerDeviceKindTouch;
+  event.device = device;
+  event.buttons = 0;
+  event.view_id = view_id;
+  event.phase = FlutterPointerPhase::kCancel;
+  event.struct_size = sizeof(event);
+
+  if (self->embedder_api.SendPointerEvent(self->engine, &event, 1) !=
+      kSuccess) {
+    g_warning("Failed to send touch cancel event");
+  }
 }
 
 void fl_engine_send_touch_add_event(FlEngine* self,
@@ -1244,7 +1414,7 @@ void fl_engine_send_touch_add_event(FlEngine* self,
     return;
   }
 
-  FlutterPointerEvent event;
+  FlutterPointerEvent event = {};
   event.timestamp = timestamp;
   event.x = x;
   event.y = y;
@@ -1255,7 +1425,10 @@ void fl_engine_send_touch_add_event(FlEngine* self,
   event.phase = FlutterPointerPhase::kAdd;
   event.struct_size = sizeof(event);
 
-  self->embedder_api.SendPointerEvent(self->engine, &event, 1);
+  if (self->embedder_api.SendPointerEvent(self->engine, &event, 1) !=
+      kSuccess) {
+    g_warning("Failed to send pointer event");
+  }
 }
 
 void fl_engine_send_touch_remove_event(FlEngine* self,
@@ -1270,7 +1443,7 @@ void fl_engine_send_touch_remove_event(FlEngine* self,
     return;
   }
 
-  FlutterPointerEvent event;
+  FlutterPointerEvent event = {};
   event.timestamp = timestamp;
   event.x = x;
   event.y = y;
@@ -1281,7 +1454,10 @@ void fl_engine_send_touch_remove_event(FlEngine* self,
   event.phase = FlutterPointerPhase::kRemove;
   event.struct_size = sizeof(event);
 
-  self->embedder_api.SendPointerEvent(self->engine, &event, 1);
+  if (self->embedder_api.SendPointerEvent(self->engine, &event, 1) !=
+      kSuccess) {
+    g_warning("Failed to send pointer event");
+  }
 }
 
 void fl_engine_send_pointer_pan_zoom_event(FlEngine* self,
@@ -1313,7 +1489,10 @@ void fl_engine_send_pointer_pan_zoom_event(FlEngine* self,
   fl_event.device = kPointerPanZoomDeviceId;
   fl_event.device_kind = kFlutterPointerDeviceKindTrackpad;
   fl_event.view_id = view_id;
-  self->embedder_api.SendPointerEvent(self->engine, &fl_event, 1);
+  if (self->embedder_api.SendPointerEvent(self->engine, &fl_event, 1) !=
+      kSuccess) {
+    g_warning("Failed to send pointer event");
+  }
 }
 
 static void send_key_event_cb(bool handled, void* user_data) {
@@ -1388,7 +1567,9 @@ void fl_engine_dispatch_semantics_action(FlEngine* self,
   info.action = action;
   info.data = action_data;
   info.data_length = action_data_length;
-  self->embedder_api.SendSemanticsAction(self->engine, &info);
+  if (self->embedder_api.SendSemanticsAction(self->engine, &info) != kSuccess) {
+    g_warning("Failed to send semantics action");
+  }
 }
 
 gboolean fl_engine_mark_texture_frame_available(FlEngine* self,
@@ -1425,7 +1606,9 @@ FlTaskRunner* fl_engine_get_task_runner(FlEngine* self) {
 
 void fl_engine_execute_task(FlEngine* self, FlutterTask* task) {
   g_return_if_fail(FL_IS_ENGINE(self));
-  self->embedder_api.RunTask(self->engine, task);
+  if (self->embedder_api.RunTask(self->engine, task) != kSuccess) {
+    g_warning("Failed to run task");
+  }
 }
 
 G_MODULE_EXPORT FlTextureRegistrar* fl_engine_get_texture_registrar(
@@ -1441,18 +1624,29 @@ void fl_engine_update_accessibility_features(FlEngine* self, int32_t flags) {
     return;
   }
 
-  self->embedder_api.UpdateAccessibilityFeatures(
-      self->engine, static_cast<FlutterAccessibilityFeature>(flags));
+  if (self->embedder_api.UpdateAccessibilityFeatures(
+          self->engine, static_cast<FlutterAccessibilityFeature>(flags)) !=
+      kSuccess) {
+    g_warning("Failed to update accessibility features");
+  }
+}
+
+void fl_engine_update_semantics_enabled(FlEngine* self, gboolean enabled) {
+  g_return_if_fail(FL_IS_ENGINE(self));
+
+  if (self->engine == nullptr) {
+    return;
+  }
+
+  if (self->embedder_api.UpdateSemanticsEnabled(self->engine, enabled) !=
+      kSuccess) {
+    g_warning("Failed to update semantics enabled");
+  }
 }
 
 void fl_engine_request_app_exit(FlEngine* self) {
   g_return_if_fail(FL_IS_ENGINE(self));
   fl_platform_handler_request_app_exit(self->platform_handler);
-}
-
-FlWindowingHandler* fl_engine_get_windowing_handler(FlEngine* self) {
-  g_return_val_if_fail(FL_IS_ENGINE(self), nullptr);
-  return self->windowing_handler;
 }
 
 FlKeyboardManager* fl_engine_get_keyboard_manager(FlEngine* self) {

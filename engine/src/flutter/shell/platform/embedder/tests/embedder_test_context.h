@@ -53,6 +53,10 @@ enum class EmbedderTestContextType {
   kOpenGLContext,
   kMetalContext,
   kVulkanContext,
+  /// The Vulkan context, rendered with Impeller rather than Skia. Selecting it
+  /// yields the same `EmbedderTestContextVulkan`; the config builder adds
+  /// `--enable-impeller` for it.
+  kVulkanImpellerContext,
 };
 
 class EmbedderTestContext {
@@ -84,6 +88,8 @@ class EmbedderTestContext {
   void SetSemanticsUpdateCallback(SemanticsUpdateCallback update_semantics);
 
   void AddNativeCallback(const char* name, Dart_NativeFunction function);
+
+  void AddFfiNativeCallback(const char* name, void* function);
 
   void SetSemanticsNodeCallback(SemanticsNodeCallback update_semantics_node);
 

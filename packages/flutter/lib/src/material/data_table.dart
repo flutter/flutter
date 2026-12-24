@@ -20,7 +20,6 @@ import 'dropdown.dart';
 import 'icons.dart';
 import 'ink_well.dart';
 import 'material.dart';
-import 'material_state.dart';
 import 'theme.dart';
 import 'tooltip.dart';
 
@@ -98,6 +97,11 @@ class DataColumn {
   final bool numeric;
 
   /// Called when the user asks to sort the table using this column.
+  ///
+  /// If non-null, space is reserved in the column header for the sort
+  /// indicator (the arrow icon), even when this column is not currently
+  /// the active sort column and no arrow is painted. This can affect
+  /// the layout and width of the column.
   ///
   /// If null, the column will not be considered sortable.
   ///
@@ -241,7 +245,7 @@ class DataRow {
   /// DataRow(
   ///   color: WidgetStateProperty.resolveWith<Color?>((Set<WidgetState> states) {
   ///     if (states.contains(WidgetState.selected)) {
-  ///       return Theme.of(context).colorScheme.primary.withOpacity(0.08);
+  ///       return Theme.of(context).colorScheme.primary.withValues(alpha: 0.08);
   ///     }
   ///     return null;  // Use the default value.
   ///   }),
@@ -589,7 +593,7 @@ class DataTable extends StatelessWidget {
   /// DataTable(
   ///   dataRowColor: WidgetStateProperty.resolveWith<Color?>((Set<WidgetState> states) {
   ///     if (states.contains(WidgetState.selected)) {
-  ///       return Theme.of(context).colorScheme.primary.withOpacity(0.08);
+  ///       return Theme.of(context).colorScheme.primary.withValues(alpha: 0.08);
   ///     }
   ///     return null;  // Use the default value.
   ///   }),
@@ -664,7 +668,7 @@ class DataTable extends StatelessWidget {
   ///   rows: _rows,
   ///   headingRowColor: WidgetStateProperty.resolveWith<Color?>((Set<WidgetState> states) {
   ///     if (states.contains(WidgetState.hovered)) {
-  ///       return Theme.of(context).colorScheme.primary.withOpacity(0.08);
+  ///       return Theme.of(context).colorScheme.primary.withValues(alpha: 0.08);
   ///     }
   ///     return null;  // Use the default value.
   ///   }),
@@ -777,7 +781,7 @@ class DataTable extends StatelessWidget {
   final int? _onlyTextColumn;
   static int? _initOnlyTextColumn(List<DataColumn> columns) {
     int? result;
-    for (int index = 0; index < columns.length; index += 1) {
+    for (var index = 0; index < columns.length; index += 1) {
       final DataColumn column = columns[index];
       if (!column.numeric) {
         if (result != null) {
@@ -933,8 +937,6 @@ class DataTable extends StatelessWidget {
       label = Tooltip(message: tooltip, child: label);
     }
 
-    // TODO(dkwingsmt): Only wrap Inkwell if onSort != null. Blocked by
-    // https://github.com/flutter/flutter/issues/51152
     label = InkWell(
       onTap: onSort,
       overlayColor: overlayColor,
@@ -1040,9 +1042,9 @@ class DataTable extends StatelessWidget {
     final WidgetStateProperty<Color?>? effectiveDataRowColor =
         dataRowColor ?? dataTableTheme.dataRowColor ?? theme.dataTableTheme.dataRowColor;
     final WidgetStateProperty<Color?> defaultRowColor = WidgetStateProperty.resolveWith((
-      Set<MaterialState> states,
+      Set<WidgetState> states,
     ) {
-      if (states.contains(MaterialState.selected)) {
+      if (states.contains(WidgetState.selected)) {
         return theme.colorScheme.primary.withOpacity(0.08);
       }
       return null;
@@ -1077,25 +1079,25 @@ class DataTable extends StatelessWidget {
         theme.dataTableTheme.columnSpacing ??
         _columnSpacing;
 
-    final List<TableColumnWidth> tableColumns = List<TableColumnWidth>.filled(
+    final tableColumns = List<TableColumnWidth>.filled(
       columns.length + (displayCheckboxColumn ? 1 : 0),
       const _NullTableColumnWidth(),
     );
-    final List<TableRow> tableRows = List<TableRow>.generate(
+    final tableRows = List<TableRow>.generate(
       rows.length + 1, // the +1 is for the header row
       (int index) {
         final bool isSelected = index > 0 && rows[index - 1].selected;
         final bool isDisabled =
             index > 0 && anyRowSelectable && rows[index - 1].onSelectChanged == null;
-        final Set<MaterialState> states = <MaterialState>{
-          if (isSelected) MaterialState.selected,
-          if (isDisabled) MaterialState.disabled,
+        final states = <WidgetState>{
+          if (isSelected) WidgetState.selected,
+          if (isDisabled) WidgetState.disabled,
         };
         final Color? resolvedDataRowColor = index > 0
             ? (rows[index - 1].color ?? effectiveDataRowColor)?.resolve(states)
             : null;
-        final Color? resolvedHeadingRowColor = effectiveHeadingRowColor?.resolve(<MaterialState>{});
-        final Color? rowColor = index > 0 ? resolvedDataRowColor : resolvedHeadingRowColor;
+        final Color? resolvedHeadingRowColor = effectiveHeadingRowColor?.resolve(<WidgetState>{});
+        final rowColor = index > 0 ? resolvedDataRowColor : resolvedHeadingRowColor;
         final BorderSide borderSide = Divider.createBorderSide(
           context,
           width:
@@ -1122,7 +1124,7 @@ class DataTable extends StatelessWidget {
 
     int rowIndex;
 
-    int displayColumnIndex = 0;
+    var displayColumnIndex = 0;
     if (displayCheckboxColumn) {
       tableColumns[0] = FixedColumnWidth(
         effectiveCheckboxHorizontalMarginStart +
@@ -1139,7 +1141,7 @@ class DataTable extends StatelessWidget {
       );
       rowIndex = 1;
       for (final DataRow row in rows) {
-        final Set<MaterialState> states = <MaterialState>{if (row.selected) MaterialState.selected};
+        final states = <WidgetState>{if (row.selected) WidgetState.selected};
         tableRows[rowIndex].children[0] = _buildCheckbox(
           context: context,
           checked: row.selected,
@@ -1157,7 +1159,7 @@ class DataTable extends StatelessWidget {
       displayColumnIndex += 1;
     }
 
-    for (int dataColumnIndex = 0; dataColumnIndex < columns.length; dataColumnIndex += 1) {
+    for (var dataColumnIndex = 0; dataColumnIndex < columns.length; dataColumnIndex += 1) {
       final DataColumn column = columns[dataColumnIndex];
 
       final double paddingStart = switch (dataColumnIndex) {
@@ -1174,10 +1176,7 @@ class DataTable extends StatelessWidget {
         paddingEnd = effectiveColumnSpacing / 2.0;
       }
 
-      final EdgeInsetsDirectional padding = EdgeInsetsDirectional.only(
-        start: paddingStart,
-        end: paddingEnd,
-      );
+      final padding = EdgeInsetsDirectional.only(start: paddingStart, end: paddingEnd);
       if (column.columnWidth != null) {
         tableColumns[displayColumnIndex] = column.columnWidth!;
       } else if (dataColumnIndex == _onlyTextColumn) {
@@ -1186,9 +1185,7 @@ class DataTable extends StatelessWidget {
         tableColumns[displayColumnIndex] = const IntrinsicColumnWidth();
       }
 
-      final Set<MaterialState> headerStates = <MaterialState>{
-        if (column.onSort == null) MaterialState.disabled,
-      };
+      final headerStates = <WidgetState>{if (column.onSort == null) WidgetState.disabled};
       tableRows[0].children[displayColumnIndex] = _buildHeadingCell(
         context: context,
         padding: padding,
@@ -1214,7 +1211,7 @@ class DataTable extends StatelessWidget {
       );
       rowIndex = 1;
       for (final DataRow row in rows) {
-        final Set<MaterialState> states = <MaterialState>{if (row.selected) MaterialState.selected};
+        final states = <WidgetState>{if (row.selected) WidgetState.selected};
         final DataCell cell = row.cells[dataColumnIndex];
         tableRows[rowIndex].children[displayColumnIndex] = _buildDataCell(
           context: context,
@@ -1299,7 +1296,7 @@ class TableRowInkWell extends InkResponse {
     return () {
       RenderObject cell = referenceBox;
       RenderObject? table = cell.parent;
-      final Matrix4 transform = Matrix4.identity();
+      final transform = Matrix4.identity();
       while (table is RenderObject && table is! RenderTable) {
         table.applyPaintTransform(cell, transform);
         assert(table == cell.parent);
@@ -1307,7 +1304,7 @@ class TableRowInkWell extends InkResponse {
         table = table.parent;
       }
       if (table is RenderTable) {
-        final TableCellParentData cellParentData = cell.parentData! as TableCellParentData;
+        final cellParentData = cell.parentData! as TableCellParentData;
         assert(cellParentData.y != null);
         final Rect rect = table.getRowBox(cellParentData.y!);
         // The rect is in the table's coordinate space. We need to change it to the
@@ -1392,7 +1389,7 @@ class _SortArrowState extends State<_SortArrow> with TickerProviderStateMixin {
   @override
   void didUpdateWidget(_SortArrow oldWidget) {
     super.didUpdateWidget(oldWidget);
-    bool skipArrow = false;
+    var skipArrow = false;
     final bool? newUp = widget.up ?? _up;
     if (oldWidget.visible != widget.visible) {
       if (widget.visible && _opacityController.isDismissed) {

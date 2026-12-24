@@ -5,8 +5,9 @@
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/src/physics/utils.dart' show nearEqual;
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 const Color _kScrollbarColor = Color(0xFF123456);
@@ -64,7 +65,7 @@ class _DrawRectOnceCanvas extends Fake implements Canvas {
 }
 
 void main() {
-  final _DrawRectOnceCanvas testCanvas = _DrawRectOnceCanvas();
+  final testCanvas = _DrawRectOnceCanvas();
   ScrollbarPainter painter;
 
   Rect captureRect() => testCanvas.rects.removeLast();
@@ -86,8 +87,8 @@ void main() {
 
   test('Scrollbar is not smaller than minLength with large scroll views, '
       'if minLength is small ', () {
-    const double minLen = 3.5;
-    const Size size = Size(600, 10);
+    const minLen = 3.5;
+    const size = Size(600, 10);
     final ScrollMetrics metrics = defaultMetrics.copyWith(
       maxScrollExtent: 100000,
       viewportDimension: size.height,
@@ -105,7 +106,7 @@ void main() {
     expect(rect0.height >= minLen, true);
 
     // When scroll normally.
-    const double newPixels = 1.0;
+    const newPixels = 1.0;
 
     painter.update(metrics.copyWith(pixels: newPixels), metrics.axisDirection);
 
@@ -125,7 +126,7 @@ void main() {
       maxScrollExtent: maxExtent,
       viewportDimension: viewportDimension,
     );
-    const Size size = Size(600, viewportDimension);
+    const size = Size(600, viewportDimension);
     const double minLen = 0;
 
     painter = _buildPainter(
@@ -134,7 +135,7 @@ void main() {
       scrollMetrics: defaultMetrics,
     );
 
-    final List<ScrollMetrics> metricsList = <ScrollMetrics>[
+    final metricsList = <ScrollMetrics>[
       startingMetrics.copyWith(pixels: 0.01),
       ...List<ScrollMetrics>.generate(
         (maxExtent / viewportDimension).round(),
@@ -144,7 +145,7 @@ void main() {
     ];
 
     late double lastCoefficient;
-    for (final ScrollMetrics metrics in metricsList) {
+    for (final metrics in metricsList) {
       painter.update(metrics, metrics.axisDirection);
       painter.paint(testCanvas, size);
 
@@ -175,11 +176,11 @@ void main() {
       maxScrollExtent: maxExtent,
       viewportDimension: viewportDimension,
     );
-    const Size size = Size(600, viewportDimension);
+    const size = Size(600, viewportDimension);
     const double minLen = 0;
 
-    const List<double> margins = <double>[-10, 1, viewportDimension / 2 - 0.01];
-    for (final double margin in margins) {
+    const margins = <double>[-10, 1, viewportDimension / 2 - 0.01];
+    for (final margin in margins) {
       painter = _buildPainter(
         mainAxisMargin: margin,
         minLength: minLen,
@@ -213,7 +214,7 @@ void main() {
       maxScrollExtent: maxExtent,
       viewportDimension: viewportDimension,
     );
-    const Size size = Size(600, viewportDimension);
+    const size = Size(600, viewportDimension);
     const double margin = 4;
 
     for (final TextDirection textDirection in TextDirection.values) {
@@ -249,7 +250,7 @@ void main() {
       maxScrollExtent: maxExtent,
       viewportDimension: viewportDimension,
     );
-    const Size size = Size(600, viewportDimension);
+    const size = Size(600, viewportDimension);
 
     for (final ScrollbarOrientation scrollbarOrientation in ScrollbarOrientation.values) {
       final AxisDirection axisDirection;
@@ -302,7 +303,7 @@ void main() {
       maxScrollExtent: maxExtent,
       viewportDimension: viewportDimension,
     );
-    const Size size = Size(600, viewportDimension);
+    const size = Size(600, viewportDimension);
     Rect rect;
 
     // Vertical scroll with TextDirection.ltr
@@ -340,8 +341,8 @@ void main() {
   });
 
   group('Padding works for all scroll directions', () {
-    const EdgeInsets padding = EdgeInsets.fromLTRB(1, 2, 3, 4);
-    const Size size = Size(60, 80);
+    const padding = EdgeInsets.fromLTRB(1, 2, 3, 4);
+    const size = Size(60, 80);
     final ScrollMetrics metrics = defaultMetrics.copyWith(
       minScrollExtent: -100,
       maxScrollExtent: 240,
@@ -472,8 +473,8 @@ void main() {
   });
 
   testWidgets('thumb resizes gradually on overscroll', (WidgetTester tester) async {
-    const EdgeInsets padding = EdgeInsets.fromLTRB(1, 2, 3, 4);
-    const Size size = Size(60, 300);
+    const padding = EdgeInsets.fromLTRB(1, 2, 3, 4);
+    const size = Size(60, 300);
     final double scrollExtent = size.height * 10;
     final ScrollMetrics metrics = defaultMetrics.copyWith(
       minScrollExtent: 0,
@@ -482,7 +483,7 @@ void main() {
       viewportDimension: size.height,
     );
 
-    const double minOverscrollLength = 8.0;
+    const minOverscrollLength = 8.0;
     final ScrollbarPainter painter = _buildPainter(
       padding: padding,
       scrollMetrics: metrics,
@@ -518,7 +519,7 @@ void main() {
   });
 
   test('should scroll towards the right direction', () {
-    const Size size = Size(60, 80);
+    const size = Size(60, 80);
     const double maxScrollExtent = 240;
     const double minScrollExtent = -100;
     final ScrollMetrics startingMetrics = defaultMetrics.copyWith(
@@ -528,7 +529,7 @@ void main() {
       viewportDimension: size.height,
     );
 
-    for (final double minLength in <double>[_kMinThumbExtent, double.infinity]) {
+    for (final minLength in <double>[_kMinThumbExtent, double.infinity]) {
       // Disregard `minLength` and `minOverscrollLength` to keep
       // scroll direction correct, if needed
       painter = _buildPainter(
@@ -544,7 +545,7 @@ void main() {
 
       Rect? previousRect;
 
-      for (final ScrollMetrics metrics in metricsList) {
+      for (final metrics in metricsList) {
         painter.update(metrics, metrics.axisDirection);
         painter.paint(testCanvas, size);
         final Rect rect = captureRect();
@@ -566,8 +567,8 @@ void main() {
   });
 
   test('trackRadius and radius is respected', () {
-    const double minLen = 3.5;
-    const Size size = Size(600, 10);
+    const minLen = 3.5;
+    const size = Size(600, 10);
     final ScrollMetrics metrics = defaultMetrics.copyWith(
       maxScrollExtent: 100000,
       viewportDimension: size.height,
@@ -599,11 +600,11 @@ void main() {
   testWidgets('ScrollbarPainter asserts if no TextDirection has been provided', (
     WidgetTester tester,
   ) async {
-    final ScrollbarPainter painter = ScrollbarPainter(
+    final painter = ScrollbarPainter(
       color: _kScrollbarColor,
       fadeoutOpacityAnimation: kAlwaysCompleteAnimation,
     );
-    const Size size = Size(60, 80);
+    const size = Size(60, 80);
     final ScrollMetrics scrollMetrics = defaultMetrics.copyWith(
       maxScrollExtent: 100000,
       viewportDimension: size.height,
@@ -618,7 +619,7 @@ void main() {
   });
 
   testWidgets('Tapping the track area pages the Scroll View', (WidgetTester tester) async {
-    final ScrollController scrollController = ScrollController();
+    final scrollController = ScrollController();
     addTearDown(scrollController.dispose);
     await tester.pumpWidget(
       Directionality(
@@ -749,7 +750,7 @@ void main() {
         ..rect(rect: const Rect.fromLTRB(794.0, 3.0, 800.0, 93.0), color: const Color(0x66BCBCBC)),
     );
 
-    final TestPointer testPointer = TestPointer(1, ui.PointerDeviceKind.mouse);
+    final testPointer = TestPointer(1, ui.PointerDeviceKind.mouse);
     // Hover over the thumb to prevent the scrollbar from fading out.
     testPointer.hover(const Offset(790.0, 5.0));
     await gesture.up();
@@ -851,7 +852,7 @@ void main() {
   });
 
   testWidgets('Scrollbar thumb can be dragged', (WidgetTester tester) async {
-    final ScrollController scrollController = ScrollController();
+    final scrollController = ScrollController();
     addTearDown(scrollController.dispose);
     await tester.pumpWidget(
       Directionality(
@@ -879,7 +880,7 @@ void main() {
     );
 
     // Drag the thumb down to scroll down.
-    const double scrollAmount = 10.0;
+    const scrollAmount = 10.0;
     final TestGesture dragScrollbarGesture = await tester.startGesture(const Offset(797.0, 45.0));
     await tester.pumpAndSettle();
     await dragScrollbarGesture.moveBy(const Offset(0.0, scrollAmount));
@@ -904,7 +905,7 @@ void main() {
   testWidgets('Scrollbar thumb cannot be dragged into overscroll if the physics do not allow', (
     WidgetTester tester,
   ) async {
-    final ScrollController scrollController = ScrollController();
+    final scrollController = ScrollController();
     addTearDown(scrollController.dispose);
     await tester.pumpWidget(
       Directionality(
@@ -932,7 +933,7 @@ void main() {
     );
 
     // Try to drag the thumb into overscroll.
-    const double scrollAmount = -10.0;
+    const scrollAmount = -10.0;
     final TestGesture dragScrollbarGesture = await tester.startGesture(const Offset(797.0, 45.0));
     await tester.pumpAndSettle();
     await dragScrollbarGesture.moveBy(const Offset(0.0, scrollAmount));
@@ -951,7 +952,7 @@ void main() {
   testWidgets(
     'Scrollbar thumb cannot be dragged into overscroll if the platform does not allow it',
     (WidgetTester tester) async {
-      final ScrollController scrollController = ScrollController();
+      final scrollController = ScrollController();
       addTearDown(scrollController.dispose);
       await tester.pumpWidget(
         Directionality(
@@ -992,7 +993,7 @@ void main() {
       );
 
       // Try to drag the thumb into overscroll.
-      const double scrollAmount = -10.0;
+      const scrollAmount = -10.0;
       final TestGesture dragScrollbarGesture = await tester.startGesture(const Offset(797.0, 45.0));
       await tester.pumpAndSettle();
       await dragScrollbarGesture.moveBy(const Offset(0.0, scrollAmount));
@@ -1024,7 +1025,7 @@ void main() {
   testWidgets(
     'Scrollbar thumb can be dragged into overscroll if the platform allows it',
     (WidgetTester tester) async {
-      final ScrollController scrollController = ScrollController();
+      final scrollController = ScrollController();
       addTearDown(scrollController.dispose);
       await tester.pumpWidget(
         Directionality(
@@ -1064,7 +1065,7 @@ void main() {
       );
 
       // Try to drag the thumb into overscroll.
-      const double scrollAmount = -10.0;
+      const scrollAmount = -10.0;
       final TestGesture dragScrollbarGesture = await tester.startGesture(const Offset(797.0, 45.0));
       await tester.pumpAndSettle();
       await dragScrollbarGesture.moveBy(const Offset(0.0, scrollAmount));
@@ -1155,7 +1156,7 @@ void main() {
   });
 
   testWidgets('Scrollbar hit test area adjusts for PointerDeviceKind', (WidgetTester tester) async {
-    final ScrollController scrollController = ScrollController();
+    final scrollController = ScrollController();
     addTearDown(scrollController.dispose);
     await tester.pumpWidget(
       Directionality(
@@ -1184,7 +1185,7 @@ void main() {
 
     // Drag the scrollbar just outside of the painted thumb with touch input.
     // The hit test area is padded to meet the minimum interactive size.
-    const double scrollAmount = 10.0;
+    const scrollAmount = 10.0;
     final TestGesture dragScrollbarGesture = await tester.startGesture(const Offset(790.0, 45.0));
     await tester.pumpAndSettle();
     await dragScrollbarGesture.moveBy(const Offset(0.0, scrollAmount));
@@ -1235,9 +1236,9 @@ void main() {
 
   testWidgets('hit test', (WidgetTester tester) async {
     // Regression test for https://github.com/flutter/flutter/issues/99324
-    final ScrollController scrollController = ScrollController();
+    final scrollController = ScrollController();
     addTearDown(scrollController.dispose);
-    bool onTap = false;
+    var onTap = false;
     await tester.pumpWidget(
       Directionality(
         textDirection: TextDirection.ltr,
@@ -1252,9 +1253,8 @@ void main() {
               child: SingleChildScrollView(
                 child: GestureDetector(
                   onTap: () => onTap = true,
-                  child: const SizedBox(
-                    width: 4000.0,
-                    height: 4000.0,
+                  child: const SizedBox.square(
+                    dimension: 4000.0,
                     child: ColoredBox(color: Color(0x00000000)),
                   ),
                 ),
@@ -1291,7 +1291,7 @@ void main() {
     FlutterError.onError = (FlutterErrorDetails details) {
       error = details;
     };
-    final ScrollController controller = ScrollController();
+    final controller = ScrollController();
     addTearDown(controller.dispose);
 
     await tester.pumpWidget(
@@ -1311,7 +1311,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(error, isNotNull);
-    final AssertionError exception = error!.exception as AssertionError;
+    final exception = error!.exception as AssertionError;
     expect(
       exception.message,
       contains("The Scrollbar's ScrollController has no ScrollPosition attached."),
@@ -1328,7 +1328,7 @@ void main() {
     FlutterError.onError = (FlutterErrorDetails details) {
       error = details;
     };
-    final ScrollController controller = ScrollController();
+    final controller = ScrollController();
     addTearDown(controller.dispose);
 
     await tester.pumpWidget(
@@ -1348,7 +1348,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(error, isNotNull);
-    final AssertionError exception = error!.exception as AssertionError;
+    final exception = error!.exception as AssertionError;
     expect(
       exception.message,
       contains("The Scrollbar's ScrollController has no ScrollPosition attached."),
@@ -1360,9 +1360,9 @@ void main() {
   testWidgets('Interactive scrollbars should have a valid scroll controller', (
     WidgetTester tester,
   ) async {
-    final ScrollController primaryScrollController = ScrollController();
+    final primaryScrollController = ScrollController();
     addTearDown(primaryScrollController.dispose);
-    final ScrollController scrollController = ScrollController();
+    final scrollController = ScrollController();
     addTearDown(scrollController.dispose);
 
     await tester.pumpWidget(
@@ -1385,7 +1385,7 @@ void main() {
 
     await tester.pumpAndSettle();
 
-    AssertionError? exception = tester.takeException() as AssertionError?;
+    var exception = tester.takeException() as AssertionError?;
     // The scrollbar is not visible and cannot be interacted with, so no assertion.
     expect(exception, isNull);
     // Scroll to trigger the scrollbar to come into view.
@@ -1407,7 +1407,7 @@ To use the PrimaryScrollController explicitly, set ScrollView.primary to true on
   });
 
   testWidgets('Scrollbars assert on multiple scroll positions', (WidgetTester tester) async {
-    final ScrollController scrollController = ScrollController();
+    final scrollController = ScrollController();
     addTearDown(scrollController.dispose);
     await tester.pumpWidget(
       Directionality(
@@ -1434,7 +1434,7 @@ To use the PrimaryScrollController explicitly, set ScrollView.primary to true on
     );
     await tester.pumpAndSettle();
 
-    AssertionError? exception = tester.takeException() as AssertionError?;
+    var exception = tester.takeException() as AssertionError?;
     // The scrollbar is not visible and cannot be interacted with, so no assertion.
     expect(exception, isNull);
     // Scroll to trigger the scrollbar to come into view.
@@ -1454,7 +1454,7 @@ The provided ScrollController cannot be shared by multiple ScrollView widgets.''
     WidgetTester tester,
   ) async {
     // Regression test for https://github.com/flutter/flutter/issues/70105
-    final ScrollController scrollController = ScrollController();
+    final scrollController = ScrollController();
     addTearDown(scrollController.dispose);
     await tester.pumpWidget(
       Directionality(
@@ -1488,7 +1488,7 @@ The provided ScrollController cannot be shared by multiple ScrollView widgets.''
     );
 
     // Drag the thumb down to scroll down.
-    const double scrollAmount = 10.0;
+    const scrollAmount = 10.0;
     final TestGesture dragScrollbarGesture = await tester.startGesture(const Offset(797.0, 45.0));
     await tester.pumpAndSettle();
 
@@ -1530,7 +1530,7 @@ The provided ScrollController cannot be shared by multiple ScrollView widgets.''
     );
 
     // Execute a pointer scroll while dragging (drag gesture has not come up yet)
-    final TestPointer pointer = TestPointer(1, ui.PointerDeviceKind.mouse);
+    final pointer = TestPointer(1, ui.PointerDeviceKind.mouse);
     pointer.hover(const Offset(798.0, 15.0));
     await tester.sendEventToBinding(pointer.scroll(const Offset(0.0, 20.0)));
     await tester.pumpAndSettle();
@@ -1602,7 +1602,7 @@ The provided ScrollController cannot be shared by multiple ScrollView widgets.''
   });
 
   testWidgets('Scrollbar thumb can be dragged in reverse', (WidgetTester tester) async {
-    final ScrollController scrollController = ScrollController();
+    final scrollController = ScrollController();
     addTearDown(scrollController.dispose);
     await tester.pumpWidget(
       Directionality(
@@ -1636,7 +1636,7 @@ The provided ScrollController cannot be shared by multiple ScrollView widgets.''
     );
 
     // Drag the thumb up to scroll up.
-    const double scrollAmount = 10.0;
+    const scrollAmount = 10.0;
     final TestGesture dragScrollbarGesture = await tester.startGesture(const Offset(797.0, 550.0));
     await tester.pumpAndSettle();
     await dragScrollbarGesture.moveBy(const Offset(0.0, -scrollAmount));
@@ -1661,13 +1661,13 @@ The provided ScrollController cannot be shared by multiple ScrollView widgets.''
   testWidgets('ScrollbarPainter asserts if scrollbarOrientation is used with wrong axisDirection', (
     WidgetTester tester,
   ) async {
-    final ScrollbarPainter painter = ScrollbarPainter(
+    final painter = ScrollbarPainter(
       color: _kScrollbarColor,
       fadeoutOpacityAnimation: kAlwaysCompleteAnimation,
       textDirection: TextDirection.ltr,
       scrollbarOrientation: ScrollbarOrientation.left,
     );
-    const Size size = Size(60, 80);
+    const size = Size(60, 80);
     final ScrollMetrics scrollMetrics = defaultMetrics.copyWith(
       maxScrollExtent: 100,
       viewportDimension: size.height,
@@ -1679,7 +1679,7 @@ The provided ScrollController cannot be shared by multiple ScrollView widgets.''
   });
 
   testWidgets('RawScrollbar mainAxisMargin property works properly', (WidgetTester tester) async {
-    final ScrollController scrollController = ScrollController();
+    final scrollController = ScrollController();
     addTearDown(scrollController.dispose);
     await tester.pumpWidget(
       Directionality(
@@ -1712,7 +1712,7 @@ The provided ScrollController cannot be shared by multiple ScrollView widgets.''
   testWidgets('shape property of RawScrollbar can draw a BeveledRectangleBorder', (
     WidgetTester tester,
   ) async {
-    final ScrollController scrollController = ScrollController();
+    final scrollController = ScrollController();
     addTearDown(scrollController.dispose);
     await tester.pumpWidget(
       Directionality(
@@ -1746,7 +1746,7 @@ The provided ScrollController cannot be shared by multiple ScrollView widgets.''
   });
 
   testWidgets('minThumbLength property of RawScrollbar is respected', (WidgetTester tester) async {
-    final ScrollController scrollController = ScrollController();
+    final scrollController = ScrollController();
     addTearDown(scrollController.dispose);
     await tester.pumpWidget(
       Directionality(
@@ -1778,7 +1778,7 @@ The provided ScrollController cannot be shared by multiple ScrollView widgets.''
   testWidgets('shape property of RawScrollbar can draw a CircleBorder', (
     WidgetTester tester,
   ) async {
-    final ScrollController scrollController = ScrollController();
+    final scrollController = ScrollController();
     addTearDown(scrollController.dispose);
     await tester.pumpWidget(
       Directionality(
@@ -1803,21 +1803,15 @@ The provided ScrollController cannot be shared by multiple ScrollView widgets.''
     expect(
       find.byType(RawScrollbar),
       paints
-        ..path(
-          includes: const <Offset>[
-            Offset(782.0, 180.0),
-            Offset(782.0, 180.0 - 18.0),
-            Offset(782.0 + 18.0, 180),
-            Offset(782.0, 180.0 + 18.0),
-            Offset(782.0 - 18.0, 180),
-          ],
-        )
-        ..circle(x: 782.0, y: 180.0, radius: 17.0, strokeWidth: 2.0),
+        // Scrollbar thumb background fill.
+        ..circle(x: 782.0, y: 180.0, radius: 18.0, style: PaintingStyle.fill)
+        // Scrollbar thumb border (stroke).
+        ..circle(x: 782.0, y: 180.0, radius: 17.0, style: PaintingStyle.stroke, strokeWidth: 2.0),
     );
   });
 
   testWidgets('crossAxisMargin property of RawScrollbar is respected', (WidgetTester tester) async {
-    final ScrollController scrollController = ScrollController();
+    final scrollController = ScrollController();
     addTearDown(scrollController.dispose);
     await tester.pumpWidget(
       Directionality(
@@ -1848,7 +1842,7 @@ The provided ScrollController cannot be shared by multiple ScrollView widgets.''
   testWidgets('shape property of RawScrollbar can draw a RoundedRectangleBorder', (
     WidgetTester tester,
   ) async {
-    final ScrollController scrollController = ScrollController();
+    final scrollController = ScrollController();
     addTearDown(scrollController.dispose);
     await tester.pumpWidget(
       Directionality(
@@ -1874,10 +1868,14 @@ The provided ScrollController cannot be shared by multiple ScrollView widgets.''
     expect(
       find.byType(RawScrollbar),
       paints
+        // Scrollbar track.
         ..rect(rect: const Rect.fromLTRB(780.0, 0.0, 800.0, 600.0))
-        ..path(
-          includes: const <Offset>[Offset(800.0, 0.0)],
-          excludes: const <Offset>[Offset(780.0, 0.0)],
+        // Scrollbar thumb background fill.
+        ..rrect(
+          rrect: RRect.fromRectAndCorners(
+            const Rect.fromLTRB(780.0, 0.0, 800.0, 360.0),
+            topLeft: const Radius.circular(8.0),
+          ),
         ),
     );
   });
@@ -1885,7 +1883,7 @@ The provided ScrollController cannot be shared by multiple ScrollView widgets.''
   testWidgets('minOverscrollLength property of RawScrollbar is respected', (
     WidgetTester tester,
   ) async {
-    final ScrollController scrollController = ScrollController();
+    final scrollController = ScrollController();
     addTearDown(scrollController.dispose);
     await tester.pumpWidget(
       Directionality(
@@ -1923,7 +1921,7 @@ The provided ScrollController cannot be shared by multiple ScrollView widgets.''
   testWidgets(
     'not passing any shape or radius to RawScrollbar will draw the usual rectangular thumb',
     (WidgetTester tester) async {
-      final ScrollController scrollController = ScrollController();
+      final scrollController = ScrollController();
       addTearDown(scrollController.dispose);
       await tester.pumpWidget(
         Directionality(
@@ -1955,7 +1953,7 @@ The provided ScrollController cannot be shared by multiple ScrollView widgets.''
   testWidgets('The bar can show or hide when the viewport size change', (
     WidgetTester tester,
   ) async {
-    final ScrollController scrollController = ScrollController();
+    final scrollController = ScrollController();
     addTearDown(scrollController.dispose);
     Widget buildFrame(double height) {
       return Directionality(
@@ -1990,7 +1988,7 @@ The provided ScrollController cannot be shared by multiple ScrollView widgets.''
   testWidgets('The bar can show or hide when the view size change', (WidgetTester tester) async {
     addTearDown(tester.view.reset);
 
-    final ScrollController scrollController = ScrollController();
+    final scrollController = ScrollController();
     addTearDown(scrollController.dispose);
     Widget buildFrame() {
       return Directionality(
@@ -2037,9 +2035,9 @@ The provided ScrollController cannot be shared by multiple ScrollView widgets.''
     'Scrollbar will not flip axes based on notification is there is a scroll controller',
     (WidgetTester tester) async {
       // Regression test for https://github.com/flutter/flutter/issues/87697
-      final ScrollController verticalScrollController = ScrollController();
+      final verticalScrollController = ScrollController();
       addTearDown(verticalScrollController.dispose);
-      final ScrollController horizontalScrollController = ScrollController();
+      final horizontalScrollController = ScrollController();
       addTearDown(horizontalScrollController.dispose);
       Widget buildFrame() {
         return Directionality(
@@ -2097,9 +2095,9 @@ The provided ScrollController cannot be shared by multiple ScrollView widgets.''
   );
 
   testWidgets('notificationPredicate depth test.', (WidgetTester tester) async {
-    final ScrollController scrollController = ScrollController();
+    final scrollController = ScrollController();
     addTearDown(scrollController.dispose);
-    final List<int> depths = <int>[];
+    final depths = <int>[];
     Widget buildFrame() {
       return Directionality(
         textDirection: TextDirection.ltr,
@@ -2135,7 +2133,7 @@ The provided ScrollController cannot be shared by multiple ScrollView widgets.''
   testWidgets('Do not crash when resize from scrollable to non-scrollable.', (
     WidgetTester tester,
   ) async {
-    final ScrollController scrollController = ScrollController();
+    final scrollController = ScrollController();
     addTearDown(scrollController.dispose);
     Widget buildFrame(double height) {
       return Directionality(
@@ -2173,9 +2171,9 @@ The provided ScrollController cannot be shared by multiple ScrollView widgets.''
     (WidgetTester tester) async {
       // Regression test for https://github.com/flutter/flutter/issues/95840
 
-      final ScrollController scrollController = ScrollController();
+      final scrollController = ScrollController();
       addTearDown(scrollController.dispose);
-      final UniqueKey uniqueKey = UniqueKey();
+      final uniqueKey = UniqueKey();
       await tester.pumpWidget(
         Directionality(
           textDirection: TextDirection.ltr,
@@ -2216,7 +2214,7 @@ The provided ScrollController cannot be shared by multiple ScrollView widgets.''
       );
 
       // Drag the thumb up to scroll up.
-      const double scrollAmount = -10.0;
+      const scrollAmount = -10.0;
       final TestGesture dragScrollbarGesture = await tester.startGesture(
         const Offset(797.0, 300.0),
       );
@@ -2247,9 +2245,9 @@ The provided ScrollController cannot be shared by multiple ScrollView widgets.''
     (WidgetTester tester) async {
       // Regression test for https://github.com/flutter/flutter/issues/95840
 
-      final ScrollController scrollController = ScrollController();
+      final scrollController = ScrollController();
       addTearDown(scrollController.dispose);
-      final UniqueKey uniqueKey = UniqueKey();
+      final uniqueKey = UniqueKey();
       await tester.pumpWidget(
         Directionality(
           textDirection: TextDirection.ltr,
@@ -2280,7 +2278,7 @@ The provided ScrollController cannot be shared by multiple ScrollView widgets.''
 
       // Rectangle for the track of scrollbar.
       // The default thickness of thumb is 6.0, hence topLeft = 800.0 - 6.0 = 794.0
-      const Rect trackRect = Rect.fromLTRB(794.0, 0.0, 800.0, 600.0);
+      const trackRect = Rect.fromLTRB(794.0, 0.0, 800.0, 600.0);
 
       expect(scrollController.offset, 0.0);
       expect(
@@ -2294,7 +2292,7 @@ The provided ScrollController cannot be shared by multiple ScrollView widgets.''
       );
 
       // Drag the thumb up to scroll up.
-      const double scrollAmount = -10.0;
+      const scrollAmount = -10.0;
       final TestGesture dragScrollbarGesture = await tester.startGesture(
         const Offset(797.0, 300.0),
       );
@@ -2323,7 +2321,7 @@ The provided ScrollController cannot be shared by multiple ScrollView widgets.''
       scrollController.jumpTo(minScrollExtent);
       await tester.pumpAndSettle();
       expect(scrollController.offset, minScrollExtent);
-      const Rect thumbRectBefore = Rect.fromLTRB(794.0, 0.0, 800.0, 200.0); // Scrollbar thumb
+      const thumbRectBefore = Rect.fromLTRB(794.0, 0.0, 800.0, 200.0); // Scrollbar thumb
       expect(
         find.byType(RawScrollbar),
         paints
@@ -2332,7 +2330,7 @@ The provided ScrollController cannot be shared by multiple ScrollView widgets.''
       );
 
       // Drag the thumb to scroll down.
-      const double scrollDownAmount = 20.0;
+      const scrollDownAmount = 20.0;
       final Offset thumbCenter = thumbRectBefore.center;
       final TestGesture dragGesture = await tester.startGesture(thumbCenter);
       await tester.pumpAndSettle();
@@ -2422,7 +2420,7 @@ The provided ScrollController cannot be shared by multiple ScrollView widgets.''
   });
 
   testWidgets('Scrollbar track can be drawn', (WidgetTester tester) async {
-    final ScrollController scrollController = ScrollController();
+    final scrollController = ScrollController();
     addTearDown(scrollController.dispose);
     await tester.pumpWidget(
       Directionality(
@@ -2458,7 +2456,7 @@ The provided ScrollController cannot be shared by multiple ScrollView widgets.''
   });
 
   testWidgets('RawScrollbar correctly assigns colors', (WidgetTester tester) async {
-    final ScrollController scrollController = ScrollController();
+    final scrollController = ScrollController();
     addTearDown(scrollController.dispose);
     await tester.pumpWidget(
       Directionality(
@@ -2499,7 +2497,7 @@ The provided ScrollController cannot be shared by multiple ScrollView widgets.''
   testWidgets('trackRadius and radius properties of RawScrollbar can draw RoundedRectangularRect', (
     WidgetTester tester,
   ) async {
-    final ScrollController scrollController = ScrollController();
+    final scrollController = ScrollController();
     addTearDown(scrollController.dispose);
     await tester.pumpWidget(
       Directionality(
@@ -2539,7 +2537,7 @@ The provided ScrollController cannot be shared by multiple ScrollView widgets.''
   testWidgets('Scrollbar asserts that a visible track has a visible thumb', (
     WidgetTester tester,
   ) async {
-    final ScrollController scrollController = ScrollController();
+    final scrollController = ScrollController();
     addTearDown(scrollController.dispose);
     Widget buildApp() {
       return Directionality(
@@ -2566,7 +2564,7 @@ The provided ScrollController cannot be shared by multiple ScrollView widgets.''
     WidgetTester tester,
   ) async {
     // Regression test for https://github.com/flutter/flutter/issues/103939
-    final ScrollController scrollController = ScrollController();
+    final scrollController = ScrollController();
     addTearDown(scrollController.dispose);
     Widget buildApp(bool buildBar) {
       return Directionality(
@@ -2602,7 +2600,7 @@ The provided ScrollController cannot be shared by multiple ScrollView widgets.''
 
   testWidgets('Track offset respects MediaQuery padding', (WidgetTester tester) async {
     // Regression test for https://github.com/flutter/flutter/issues/106834
-    final ScrollController scrollController = ScrollController();
+    final scrollController = ScrollController();
     addTearDown(scrollController.dispose);
     await tester.pumpWidget(
       Directionality(
@@ -2632,7 +2630,7 @@ The provided ScrollController cannot be shared by multiple ScrollView widgets.''
   });
 
   testWidgets('RawScrollbar.padding replaces MediaQueryData.padding', (WidgetTester tester) async {
-    final ScrollController scrollController = ScrollController();
+    final scrollController = ScrollController();
     addTearDown(scrollController.dispose);
     await tester.pumpWidget(
       Directionality(
@@ -2665,7 +2663,7 @@ The provided ScrollController cannot be shared by multiple ScrollView widgets.''
   testWidgets('Scrollbar respect the NeverScrollableScrollPhysics physics', (
     WidgetTester tester,
   ) async {
-    final ScrollController scrollController = ScrollController();
+    final scrollController = ScrollController();
     addTearDown(scrollController.dispose);
     await tester.pumpWidget(
       Directionality(
@@ -2690,7 +2688,7 @@ The provided ScrollController cannot be shared by multiple ScrollView widgets.''
     expect(scrollController.offset, 0.0);
 
     // Drag the thumb down to scroll down.
-    const double scrollAmount = 10.0;
+    const scrollAmount = 10.0;
     final TestGesture dragScrollbarGesture = await tester.startGesture(const Offset(797.0, 45.0));
     await tester.pumpAndSettle();
     await dragScrollbarGesture.moveBy(const Offset(0.0, scrollAmount));
@@ -2711,7 +2709,7 @@ The provided ScrollController cannot be shared by multiple ScrollView widgets.''
     'The thumb should follow the pointer when the scroll metrics changed during dragging',
     (WidgetTester tester) async {
       // Regression test for https://github.com/flutter/flutter/issues/112072
-      final ScrollController scrollController = ScrollController();
+      final scrollController = ScrollController();
       addTearDown(scrollController.dispose);
       await tester.pumpWidget(
         Directionality(
@@ -2724,6 +2722,7 @@ The provided ScrollController cannot be shared by multiple ScrollView widgets.''
                 thumbVisibility: true,
                 controller: scrollController,
                 child: CustomScrollView(
+                  scrollCacheExtent: const ScrollCacheExtent.pixels(250),
                   controller: scrollController,
                   slivers: <Widget>[
                     SliverList.builder(
@@ -2780,7 +2779,7 @@ The provided ScrollController cannot be shared by multiple ScrollView widgets.''
     WidgetTester tester,
   ) async {
     // Regression test for https://github.com/flutter/flutter/issues/121574
-    final ScrollController scrollController = ScrollController();
+    final scrollController = ScrollController();
     addTearDown(scrollController.dispose);
     await tester.pumpWidget(
       Directionality(
@@ -2840,7 +2839,7 @@ The provided ScrollController cannot be shared by multiple ScrollView widgets.''
 
   testWidgets('The bar supports mouse wheel event', (WidgetTester tester) async {
     // Regression test for https://github.com/flutter/flutter/pull/109659
-    final ScrollController scrollController = ScrollController();
+    final scrollController = ScrollController();
     addTearDown(scrollController.dispose);
     Widget buildFrame() {
       return Directionality(
@@ -2867,7 +2866,7 @@ The provided ScrollController cannot be shared by multiple ScrollView widgets.''
     expect(scrollController.offset, 0.0);
 
     // Execute a pointer scroll hover on the scroll bar
-    final TestPointer pointer = TestPointer(1, ui.PointerDeviceKind.mouse);
+    final pointer = TestPointer(1, ui.PointerDeviceKind.mouse);
     pointer.hover(const Offset(798.0, 15.0));
     await tester.sendEventToBinding(pointer.scroll(const Offset(0.0, 30.0)));
     await tester.pumpAndSettle();
@@ -2885,7 +2884,7 @@ The provided ScrollController cannot be shared by multiple ScrollView widgets.''
   testWidgets(
     'Flinging a vertical scrollbar thumb does not cause a ballistic scroll - non-mobile platforms',
     (WidgetTester tester) async {
-      final ScrollController scrollController = ScrollController();
+      final scrollController = ScrollController();
       addTearDown(scrollController.dispose);
 
       bool isMobilePlatform() {
@@ -3033,7 +3032,7 @@ The provided ScrollController cannot be shared by multiple ScrollView widgets.''
   testWidgets(
     'Flinging a horizontal scrollbar thumb does not cause a ballistic scroll - non-mobile platforms',
     (WidgetTester tester) async {
-      final ScrollController scrollController = ScrollController();
+      final scrollController = ScrollController();
       addTearDown(scrollController.dispose);
 
       bool isMobilePlatform() {
@@ -3177,7 +3176,7 @@ The provided ScrollController cannot be shared by multiple ScrollView widgets.''
     WidgetTester tester,
   ) async {
     // Regression test for https://github.com/flutter/flutter/issues/149803
-    final ScrollController scrollController = ScrollController();
+    final scrollController = ScrollController();
     addTearDown(scrollController.dispose);
 
     Widget buildFrame(double sizedBoxHeight) {
@@ -3236,7 +3235,7 @@ The provided ScrollController cannot be shared by multiple ScrollView widgets.''
       // the overrides of isPointerPanZoomAllowed in the scrollbar
       // gesture recognizers.
 
-      final ScrollController scrollController = ScrollController();
+      final scrollController = ScrollController();
       addTearDown(scrollController.dispose);
 
       Widget buildFrame(Axis scrollDirection) {
@@ -3325,8 +3324,8 @@ The provided ScrollController cannot be shared by multiple ScrollView widgets.''
       // by the scrollable, not the scrollbar.
 
       final Key outerListViewKey = UniqueKey();
-      final ScrollController scrollControllerY = ScrollController();
-      final ScrollController scrollControllerX = ScrollController();
+      final scrollControllerY = ScrollController();
+      final scrollControllerX = ScrollController();
       addTearDown(scrollControllerY.dispose);
       addTearDown(scrollControllerX.dispose);
 
@@ -3398,7 +3397,7 @@ The provided ScrollController cannot be shared by multiple ScrollView widgets.''
     (WidgetTester tester) async {
       // Regression test for https://github.com/flutter/flutter/issues/150342
 
-      final ScrollController scrollController = ScrollController();
+      final scrollController = ScrollController();
       addTearDown(scrollController.dispose);
 
       late Size childSize;
@@ -3465,11 +3464,105 @@ The provided ScrollController cannot be shared by multiple ScrollView widgets.''
     },
   );
 
+  testWidgets('Scrollbar gestures disabled when maxScrollExtent == minScrollExtent', (
+    WidgetTester tester,
+  ) async {
+    // Test for the condition: maxScrollExtent > minScrollExtent
+    // When maxScrollExtent == minScrollExtent, gestures should be disabled.
+    final scrollController = ScrollController();
+    addTearDown(scrollController.dispose);
+
+    RawGestureDetector getScrollbarGestureDetector() {
+      return tester.widget<RawGestureDetector>(
+        find
+            .descendant(of: find.byType(RawScrollbar), matching: find.byType(RawGestureDetector))
+            .first,
+      );
+    }
+
+    // Content that fits exactly (maxScrollExtent == minScrollExtent == 0.0)
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: MediaQuery(
+          data: const MediaQueryData(),
+          child: RawScrollbar(
+            interactive: true,
+            controller: scrollController,
+            child: SingleChildScrollView(
+              controller: scrollController,
+              child: const SizedBox(height: 600.0, width: 800.0),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // When maxScrollExtent == minScrollExtent, gestures should be disabled.
+    expect(getScrollbarGestureDetector().gestures.length, 0);
+  });
+
+  testWidgets('Scrollbar gestures enabled when maxScrollExtent > minScrollExtent by any amount', (
+    WidgetTester tester,
+  ) async {
+    final scrollController = ScrollController();
+    addTearDown(scrollController.dispose);
+
+    RawGestureDetector getScrollbarGestureDetector() {
+      return tester.widget<RawGestureDetector>(
+        find
+            .descendant(of: find.byType(RawScrollbar), matching: find.byType(RawGestureDetector))
+            .first,
+      );
+    }
+
+    // Use CustomScrollView with center to create negative minScrollExtent.
+    final uniqueKey = UniqueKey();
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: MediaQuery(
+          data: const MediaQueryData(),
+          child: ScrollConfiguration(
+            behavior: const ScrollBehavior().copyWith(scrollbars: false),
+            child: PrimaryScrollController(
+              controller: scrollController,
+              child: RawScrollbar(
+                interactive: true,
+                controller: scrollController,
+                child: CustomScrollView(
+                  center: uniqueKey,
+                  slivers: <Widget>[
+                    SliverToBoxAdapter(child: Container(height: 300.0)),
+                    SliverToBoxAdapter(key: uniqueKey, child: Container(height: 300.0)),
+                    SliverToBoxAdapter(child: Container(height: 300.0)),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(scrollController.position.minScrollExtent, lessThan(0.0));
+    expect(
+      scrollController.position.maxScrollExtent,
+      greaterThan(scrollController.position.minScrollExtent),
+    );
+
+    expect(scrollController.position.maxScrollExtent, lessThanOrEqualTo(0.0));
+
+    expect(getScrollbarGestureDetector().gestures.length, greaterThan(0));
+  });
+
   testWidgets('Drag horizontal and vertical scrollbars', (WidgetTester tester) async {
     // Regression test for https://github.com/flutter/flutter/issues/87697
-    final ScrollController verticalScrollController = ScrollController();
+    final verticalScrollController = ScrollController();
     addTearDown(verticalScrollController.dispose);
-    final ScrollController horizontalScrollController = ScrollController();
+    final horizontalScrollController = ScrollController();
     addTearDown(horizontalScrollController.dispose);
 
     final GlobalKey key1 = GlobalKey();
@@ -3506,7 +3599,7 @@ The provided ScrollController cannot be shared by multiple ScrollView widgets.''
     expect(verticalScrollController.offset, 0.0);
     expect(horizontalScrollController.offset, 0.0);
 
-    const double scrollAmount = 10.0;
+    const scrollAmount = 10.0;
 
     final TestGesture verticalScrollbarGesture = await tester.startGesture(
       const Offset(797.0, 45.0),
@@ -3530,50 +3623,8 @@ The provided ScrollController cannot be shared by multiple ScrollView widgets.''
     expect(horizontalScrollController.offset, greaterThan(0.0));
   });
 
-  // Regression test for https://github.com/flutter/flutter/issues/141348.
-  testWidgets(
-    'Scrollbar should not shown due to precision error on desktop',
-    (WidgetTester tester) async {
-      Widget buildFrame(Size size) {
-        tester.view.physicalSize = size;
-        tester.view.devicePixelRatio = 1.0;
-        addTearDown(tester.view.reset);
-        return MaterialApp(
-          home: Scaffold(
-            body: Center(
-              child: DatePickerDialog(
-                initialDate: DateTime(2020, DateTime.may), // Month with six rows.
-                firstDate: DateTime(2010),
-                lastDate: DateTime(2030),
-              ),
-            ),
-          ),
-        );
-      }
-
-      const Size screenSizePortrait = Size(400, 600);
-      await tester.pumpWidget(buildFrame(screenSizePortrait));
-      await tester.pumpAndSettle();
-
-      // Scrollbar is not shown.
-      expect(find.byType(Scrollbar), findsOneWidget);
-      expect(find.byType(Scrollbar), isNot(paints..rect()));
-
-      // Scroll on the Scrollbar.
-      final TestPointer pointer = TestPointer(1, ui.PointerDeviceKind.mouse);
-      pointer.hover(tester.getCenter(find.byType(Scrollbar)));
-      await tester.sendEventToBinding(pointer.scroll(const Offset(0.0, 10.0)));
-      await tester.pumpAndSettle();
-
-      // Scrollbar is still not shown.
-      expect(find.byType(Scrollbar), findsOneWidget);
-      expect(find.byType(Scrollbar), isNot(paints..rect()));
-    },
-    variant: TargetPlatformVariant.desktop(),
-  );
-
   test('with EdgeInsetsDirectional', () {
-    const Size size = Size(60, 80);
+    const size = Size(60, 80);
     final ScrollMetrics metrics = defaultMetrics.copyWith(
       minScrollExtent: -100,
       maxScrollExtent: 240,
@@ -3634,5 +3685,930 @@ The provided ScrollController cannot be shared by multiple ScrollView widgets.''
     final Rect rtlRect1 = captureRect();
     expect(size.height - rtlRect1.bottom, 4);
     expect(rtlRect1.left, 3);
+  });
+
+  testWidgets(
+    'RawScrollbar does not assert when dynamically assigning controller with thumbVisibility true',
+    (WidgetTester tester) async {
+      // This test reproduces the issue from https://github.com/flutter/flutter/issues/172614
+      // where dynamically assigning a controller and setting thumbVisibility to true
+      // in the same frame caused an assertion failure.
+
+      final scrollController = ScrollController();
+      addTearDown(scrollController.dispose);
+
+      var useController = false;
+      var thumbVisible = false;
+      var interactive = false;
+
+      await tester.pumpWidget(
+        StatefulBuilder(
+          builder: (BuildContext context, StateSetter setState) {
+            return Directionality(
+              textDirection: TextDirection.ltr,
+              child: MediaQuery(
+                data: const MediaQueryData(),
+                child: Column(
+                  children: <Widget>[
+                    GestureDetector(
+                      key: const ValueKey<String>('enable-scrollbar'),
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () {
+                        setState(() {
+                          // This reproduces the exact scenario from the linked issue:
+                          // Initially the controller is null, thumbVisibility is false, and interactive is false.
+                          // Then, in the next frame, the controller is non-null, thumbVisibility is true, and interactive is true.
+                          useController = true;
+                          thumbVisible = true;
+                          interactive = true;
+                        });
+                      },
+                      child: const SizedBox(height: 40, width: 200),
+                    ),
+                    Expanded(
+                      child: RawScrollbar(
+                        controller: useController ? scrollController : null,
+                        thumbVisibility: thumbVisible,
+                        interactive: interactive,
+                        child: SingleChildScrollView(
+                          controller: useController ? scrollController : null,
+                          child: const SizedBox(height: 2000.0, width: 100.0),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
+        ),
+      );
+
+      await tester.pumpAndSettle();
+      expect(find.byType(RawScrollbar), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey<String>('enable-scrollbar')));
+      await tester.pumpAndSettle();
+
+      // Verify scrollbar is now working properly and doesn't throw an assertion.
+      final Finder scrollbarFinder = find.byType(RawScrollbar);
+      expect(scrollbarFinder, findsOneWidget);
+      expect(scrollController.offset, 0.0);
+
+      // Test that scrolling works without assertions.
+      await tester.drag(find.byType(SingleChildScrollView), const Offset(0.0, -100.0));
+      await tester.pumpAndSettle();
+
+      // Verify the scroll happened.
+      expect(scrollController.offset, greaterThan(0.0));
+    },
+  );
+
+  testWidgets('RawScrollbar.mouseCursor only applies while the pointer is over the scrollbar', (
+    WidgetTester tester,
+  ) async {
+    final controller = ScrollController();
+    addTearDown(controller.dispose);
+    final resolvedStates = <Set<WidgetState>>[];
+
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: MediaQuery(
+          data: const MediaQueryData(),
+          child: MouseRegion(
+            cursor: SystemMouseCursors.text,
+            child: RawScrollbar(
+              controller: controller,
+              thumbVisibility: true,
+              mouseCursor: WidgetStateProperty.resolveWith<MouseCursor?>((Set<WidgetState> states) {
+                resolvedStates.add(Set<WidgetState>.of(states));
+                return SystemMouseCursors.basic;
+              }),
+              child: SingleChildScrollView(
+                controller: controller,
+                child: const SizedBox(width: 4000.0, height: 4000.0),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    final TestGesture gesture = await tester.createGesture(
+      kind: ui.PointerDeviceKind.mouse,
+      pointer: 1,
+    );
+    addTearDown(gesture.removePointer);
+
+    // Pointer enters over the scrollable content (not over the scrollbar):
+    // the override should not apply, leaving the parent's I-beam cursor.
+    await gesture.addPointer(location: const Offset(100.0, 100.0));
+    await tester.pump();
+    expect(
+      RendererBinding.instance.mouseTracker.debugDeviceActiveCursor(1),
+      SystemMouseCursors.text,
+    );
+
+    // Move over the painted scrollbar thumb (right edge of the viewport).
+    await gesture.moveTo(const Offset(796.0, 5.0));
+    await tester.pump();
+    expect(
+      RendererBinding.instance.mouseTracker.debugDeviceActiveCursor(1),
+      SystemMouseCursors.basic,
+    );
+    expect(resolvedStates.last, contains(WidgetState.hovered));
+    expect(resolvedStates.last, isNot(contains(WidgetState.dragged)));
+    expect(resolvedStates.last, isNot(contains(WidgetState.disabled)));
+
+    // Move back to the content area: the override should yield again.
+    await gesture.moveTo(const Offset(100.0, 100.0));
+    await tester.pump();
+    expect(
+      RendererBinding.instance.mouseTracker.debugDeviceActiveCursor(1),
+      SystemMouseCursors.text,
+    );
+    expect(resolvedStates.last, isNot(contains(WidgetState.hovered)));
+  });
+
+  testWidgets('RawScrollbar.mouseCursor resolves a WidgetStateProperty.fromMap', (
+    WidgetTester tester,
+  ) async {
+    final controller = ScrollController();
+    addTearDown(controller.dispose);
+
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: MediaQuery(
+          data: const MediaQueryData(),
+          child: MouseRegion(
+            cursor: SystemMouseCursors.text,
+            child: RawScrollbar(
+              controller: controller,
+              thumbVisibility: true,
+              mouseCursor: const WidgetStateProperty<MouseCursor?>.fromMap(
+                <WidgetStatesConstraint, MouseCursor?>{
+                  WidgetState.dragged: SystemMouseCursors.grabbing,
+                  WidgetState.hovered: SystemMouseCursors.grab,
+                },
+              ),
+              child: SingleChildScrollView(
+                controller: controller,
+                child: const SizedBox(width: 4000.0, height: 4000.0),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    // Settle so the scroll metrics arrive and the thumb drag recognizers are
+    // wired up before the drag below.
+    await tester.pumpAndSettle();
+
+    final TestGesture gesture = await tester.createGesture(
+      kind: ui.PointerDeviceKind.mouse,
+      pointer: 1,
+    );
+    addTearDown(gesture.removePointer);
+
+    // Over the content, no state matches the map, so the ancestor cursor wins.
+    await gesture.addPointer(location: const Offset(100.0, 100.0));
+    await tester.pump();
+    expect(
+      RendererBinding.instance.mouseTracker.debugDeviceActiveCursor(1),
+      SystemMouseCursors.text,
+    );
+
+    // Hovering the thumb must match WidgetState.hovered.
+    await gesture.moveTo(const Offset(796.0, 5.0));
+    await tester.pump();
+    expect(
+      RendererBinding.instance.mouseTracker.debugDeviceActiveCursor(1),
+      SystemMouseCursors.grab,
+    );
+
+    // Dragging the thumb must match WidgetState.dragged, which the map lists
+    // first and therefore takes precedence over the hovered entry.
+    await gesture.down(const Offset(796.0, 5.0));
+    await tester.pump();
+    await gesture.moveBy(const Offset(0.0, 10.0));
+    await tester.pump();
+    expect(
+      RendererBinding.instance.mouseTracker.debugDeviceActiveCursor(1),
+      SystemMouseCursors.grabbing,
+    );
+
+    // Releasing over the thumb falls back to the hovered entry.
+    await gesture.up();
+    await tester.pump();
+    expect(
+      RendererBinding.instance.mouseTracker.debugDeviceActiveCursor(1),
+      SystemMouseCursors.grab,
+    );
+  });
+
+  testWidgets('RawScrollbar without mouseCursor uses the basic cursor over the scrollbar', (
+    WidgetTester tester,
+  ) async {
+    final controller = ScrollController();
+    addTearDown(controller.dispose);
+
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: MediaQuery(
+          data: const MediaQueryData(),
+          child: MouseRegion(
+            cursor: SystemMouseCursors.text,
+            child: RawScrollbar(
+              controller: controller,
+              thumbVisibility: true,
+              child: SingleChildScrollView(
+                controller: controller,
+                child: const SizedBox(width: 4000.0, height: 4000.0),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    final TestGesture gesture = await tester.createGesture(
+      kind: ui.PointerDeviceKind.mouse,
+      pointer: 1,
+    );
+    addTearDown(gesture.removePointer);
+
+    // The content area keeps the ancestor's I-beam.
+    await gesture.addPointer(location: const Offset(100.0, 100.0));
+    await tester.pump();
+    expect(
+      RendererBinding.instance.mouseTracker.debugDeviceActiveCursor(1),
+      SystemMouseCursors.text,
+    );
+
+    // The default cursor over the painted scrollbar is the basic arrow.
+    await gesture.moveTo(const Offset(796.0, 5.0));
+    await tester.pump();
+    expect(
+      RendererBinding.instance.mouseTracker.debugDeviceActiveCursor(1),
+      SystemMouseCursors.basic,
+    );
+
+    await gesture.moveTo(const Offset(100.0, 100.0));
+    await tester.pump();
+    expect(
+      RendererBinding.instance.mouseTracker.debugDeviceActiveCursor(1),
+      SystemMouseCursors.text,
+    );
+  });
+
+  testWidgets('RawScrollbar without mouseCursor uses the basic cursor while dragging the thumb', (
+    WidgetTester tester,
+  ) async {
+    final controller = ScrollController();
+    addTearDown(controller.dispose);
+
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: MediaQuery(
+          data: const MediaQueryData(),
+          child: MouseRegion(
+            cursor: SystemMouseCursors.text,
+            child: RawScrollbar(
+              controller: controller,
+              thumbVisibility: true,
+              child: SingleChildScrollView(
+                controller: controller,
+                child: const SizedBox(width: 4000.0, height: 4000.0),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final TestGesture gesture = await tester.createGesture(
+      kind: ui.PointerDeviceKind.mouse,
+      pointer: 1,
+    );
+    addTearDown(gesture.removePointer);
+    await gesture.addPointer(location: const Offset(100.0, 100.0));
+    await gesture.moveTo(const Offset(796.0, 5.0));
+    await tester.pump();
+    expect(
+      RendererBinding.instance.mouseTracker.debugDeviceActiveCursor(1),
+      SystemMouseCursors.basic,
+    );
+
+    // Dragging the thumb into the content area keeps the basic cursor.
+    await gesture.down(const Offset(796.0, 5.0));
+    await tester.pump();
+    await gesture.moveTo(const Offset(100.0, 100.0));
+    await tester.pump();
+    expect(controller.offset, greaterThan(0.0));
+    expect(
+      RendererBinding.instance.mouseTracker.debugDeviceActiveCursor(1),
+      SystemMouseCursors.basic,
+    );
+
+    await gesture.up();
+    await tester.pump();
+    expect(
+      RendererBinding.instance.mouseTracker.debugDeviceActiveCursor(1),
+      SystemMouseCursors.text,
+    );
+  });
+
+  testWidgets('RawScrollbar.mouseCursor resolving to null uses the basic cursor', (
+    WidgetTester tester,
+  ) async {
+    final controller = ScrollController();
+    addTearDown(controller.dispose);
+
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: MediaQuery(
+          data: const MediaQueryData(),
+          child: MouseRegion(
+            cursor: SystemMouseCursors.text,
+            child: RawScrollbar(
+              controller: controller,
+              thumbVisibility: true,
+              mouseCursor: const WidgetStatePropertyAll<MouseCursor?>(null),
+              child: SingleChildScrollView(
+                controller: controller,
+                child: const SizedBox(width: 4000.0, height: 4000.0),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    final TestGesture gesture = await tester.createGesture(
+      kind: ui.PointerDeviceKind.mouse,
+      pointer: 1,
+    );
+    addTearDown(gesture.removePointer);
+    await gesture.addPointer(location: const Offset(100.0, 100.0));
+    await tester.pump();
+    expect(
+      RendererBinding.instance.mouseTracker.debugDeviceActiveCursor(1),
+      SystemMouseCursors.text,
+    );
+
+    await gesture.moveTo(const Offset(796.0, 5.0));
+    await tester.pump();
+    expect(
+      RendererBinding.instance.mouseTracker.debugDeviceActiveCursor(1),
+      SystemMouseCursors.basic,
+    );
+
+    await gesture.moveTo(const Offset(100.0, 100.0));
+    await tester.pump();
+    expect(
+      RendererBinding.instance.mouseTracker.debugDeviceActiveCursor(1),
+      SystemMouseCursors.text,
+    );
+  });
+
+  testWidgets(
+    'RawScrollbar.mouseCursor resolving to MouseCursor.defer preserves the ancestor cursor',
+    (WidgetTester tester) async {
+      final controller = ScrollController();
+      addTearDown(controller.dispose);
+      final resolvedStates = <Set<WidgetState>>[];
+
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: MediaQuery(
+            data: const MediaQueryData(),
+            child: MouseRegion(
+              cursor: SystemMouseCursors.text,
+              child: RawScrollbar(
+                controller: controller,
+                thumbVisibility: true,
+                mouseCursor: WidgetStateProperty.resolveWith<MouseCursor?>((
+                  Set<WidgetState> states,
+                ) {
+                  resolvedStates.add(Set<WidgetState>.of(states));
+                  return MouseCursor.defer;
+                }),
+                child: SingleChildScrollView(
+                  controller: controller,
+                  child: const SizedBox(width: 4000.0, height: 4000.0),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final TestGesture gesture = await tester.createGesture(
+        kind: ui.PointerDeviceKind.mouse,
+        pointer: 1,
+      );
+      addTearDown(gesture.removePointer);
+      await gesture.addPointer(location: const Offset(100.0, 100.0));
+      await gesture.moveTo(const Offset(796.0, 5.0));
+      await tester.pump();
+      // The scrollbar is hovered, but the ancestor's I-beam still wins.
+      expect(resolvedStates.last, contains(WidgetState.hovered));
+      expect(
+        RendererBinding.instance.mouseTracker.debugDeviceActiveCursor(1),
+        SystemMouseCursors.text,
+      );
+    },
+  );
+
+  testWidgets('RawScrollbar.mouseCursor falls back to the basic cursor for unmapped states', (
+    WidgetTester tester,
+  ) async {
+    final controller = ScrollController();
+    addTearDown(controller.dispose);
+
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: MediaQuery(
+          data: const MediaQueryData(),
+          child: MouseRegion(
+            cursor: SystemMouseCursors.text,
+            child: RawScrollbar(
+              controller: controller,
+              thumbVisibility: true,
+              mouseCursor: const WidgetStateProperty<MouseCursor?>.fromMap(
+                <WidgetStatesConstraint, MouseCursor?>{
+                  WidgetState.dragged: SystemMouseCursors.grabbing,
+                },
+              ),
+              child: SingleChildScrollView(
+                controller: controller,
+                child: const SizedBox(width: 4000.0, height: 4000.0),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final TestGesture gesture = await tester.createGesture(
+      kind: ui.PointerDeviceKind.mouse,
+      pointer: 1,
+    );
+    addTearDown(gesture.removePointer);
+    await gesture.addPointer(location: const Offset(100.0, 100.0));
+    await tester.pump();
+    expect(
+      RendererBinding.instance.mouseTracker.debugDeviceActiveCursor(1),
+      SystemMouseCursors.text,
+    );
+
+    // The map has no hovered entry, so hovering uses the basic cursor.
+    await gesture.moveTo(const Offset(796.0, 5.0));
+    await tester.pump();
+    expect(
+      RendererBinding.instance.mouseTracker.debugDeviceActiveCursor(1),
+      SystemMouseCursors.basic,
+    );
+
+    await gesture.down(const Offset(796.0, 5.0));
+    await tester.pump();
+    await gesture.moveBy(const Offset(0.0, 10.0));
+    await tester.pump();
+    expect(
+      RendererBinding.instance.mouseTracker.debugDeviceActiveCursor(1),
+      SystemMouseCursors.grabbing,
+    );
+
+    await gesture.up();
+    await tester.pump();
+    expect(
+      RendererBinding.instance.mouseTracker.debugDeviceActiveCursor(1),
+      SystemMouseCursors.basic,
+    );
+  });
+
+  testWidgets('RawScrollbar.mouseCursor updates when the property changes while hovered', (
+    WidgetTester tester,
+  ) async {
+    final controller = ScrollController();
+    addTearDown(controller.dispose);
+
+    Widget buildFrame(MouseCursor cursor) {
+      return Directionality(
+        textDirection: TextDirection.ltr,
+        child: MediaQuery(
+          data: const MediaQueryData(),
+          child: RawScrollbar(
+            controller: controller,
+            thumbVisibility: true,
+            mouseCursor: WidgetStatePropertyAll<MouseCursor?>(cursor),
+            child: SingleChildScrollView(
+              controller: controller,
+              child: const SizedBox(width: 4000.0, height: 4000.0),
+            ),
+          ),
+        ),
+      );
+    }
+
+    await tester.pumpWidget(buildFrame(SystemMouseCursors.basic));
+
+    final TestGesture gesture = await tester.createGesture(
+      kind: ui.PointerDeviceKind.mouse,
+      pointer: 1,
+    );
+    addTearDown(gesture.removePointer);
+    // Add the pointer outside the scrollbar, then hover over it so that the
+    // scrollbar registers the hover and applies its cursor override.
+    await gesture.addPointer(location: const Offset(100.0, 100.0));
+    await gesture.moveTo(const Offset(796.0, 5.0));
+    await tester.pump();
+    expect(
+      RendererBinding.instance.mouseTracker.debugDeviceActiveCursor(1),
+      SystemMouseCursors.basic,
+    );
+
+    await tester.pumpWidget(buildFrame(SystemMouseCursors.grab));
+    // Nudge the pointer so the [MouseTracker] re-reads the cursor for the
+    // updated [MouseRegion]; the framework only re-evaluates the active
+    // cursor when device position or annotations change.
+    await gesture.moveBy(const Offset(0.0, 1.0));
+    await tester.pump();
+    expect(
+      RendererBinding.instance.mouseTracker.debugDeviceActiveCursor(1),
+      SystemMouseCursors.grab,
+    );
+  });
+
+  testWidgets(
+    'RawScrollbar.mouseCursor stays applied while a thumb drag is active even when the pointer leaves the scrollbar',
+    (WidgetTester tester) async {
+      final controller = ScrollController();
+      addTearDown(controller.dispose);
+
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: MediaQuery(
+            data: const MediaQueryData(),
+            child: RawScrollbar(
+              controller: controller,
+              thumbVisibility: true,
+              mouseCursor: WidgetStateProperty.resolveWith<MouseCursor?>(
+                (Set<WidgetState> states) => states.contains(WidgetState.dragged)
+                    ? SystemMouseCursors.grabbing
+                    : SystemMouseCursors.grab,
+              ),
+              child: SingleChildScrollView(
+                controller: controller,
+                child: const SizedBox(width: 4000.0, height: 4000.0),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      MouseCursor scrollbarCursor() {
+        final Finder finder = find.descendant(
+          of: find.byType(RawScrollbar),
+          matching: find.byWidgetPredicate(
+            (Widget widget) => widget is MouseRegion && widget.cursor != MouseCursor.defer,
+          ),
+        );
+        if (finder.evaluate().isEmpty) {
+          return MouseCursor.defer;
+        }
+        return tester.widget<MouseRegion>(finder).cursor;
+      }
+
+      await tester.pumpAndSettle();
+
+      // Hover the mouse over the scrollbar thumb.
+      final TestGesture mouse = await tester.createGesture(
+        kind: ui.PointerDeviceKind.mouse,
+        pointer: 1,
+      );
+      addTearDown(mouse.removePointer);
+      await mouse.addPointer(location: const Offset(100.0, 100.0));
+      await mouse.moveTo(const Offset(796.0, 5.0));
+      await tester.pump();
+      expect(scrollbarCursor(), SystemMouseCursors.grab);
+
+      // Start a touch drag on the thumb so the scrollbar enters the dragged
+      // state without ending the mouse hover.
+      final TestGesture touch = await tester.startGesture(const Offset(796.0, 6.0), pointer: 2);
+      addTearDown(touch.up);
+      await touch.moveBy(const Offset(0.0, 5.0));
+      await tester.pump();
+      expect(scrollbarCursor(), SystemMouseCursors.grabbing);
+
+      // Move the mouse off the painted scrollbar (still inside the viewport)
+      // while the drag is active. The dragged state must keep the override
+      // applied; otherwise the cursor would flicker mid-drag.
+      await mouse.moveTo(const Offset(100.0, 100.0));
+      await tester.pump();
+      expect(scrollbarCursor(), SystemMouseCursors.grabbing);
+    },
+  );
+
+  testWidgets('RawScrollbar.mouseCursor is released when a mouse drag ends off the scrollbar', (
+    WidgetTester tester,
+  ) async {
+    final controller = ScrollController();
+    addTearDown(controller.dispose);
+
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: MediaQuery(
+          data: const MediaQueryData(),
+          child: MouseRegion(
+            cursor: SystemMouseCursors.text,
+            child: RawScrollbar(
+              controller: controller,
+              thumbVisibility: true,
+              mouseCursor: WidgetStateProperty.resolveWith<MouseCursor?>(
+                (Set<WidgetState> states) => states.contains(WidgetState.dragged)
+                    ? SystemMouseCursors.grabbing
+                    : SystemMouseCursors.grab,
+              ),
+              child: SingleChildScrollView(
+                controller: controller,
+                child: const SizedBox(width: 4000.0, height: 4000.0),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final TestGesture gesture = await tester.createGesture(
+      kind: ui.PointerDeviceKind.mouse,
+      pointer: 1,
+    );
+    addTearDown(gesture.removePointer);
+
+    // Hover the painted scrollbar thumb with the mouse.
+    await gesture.addPointer(location: const Offset(100.0, 100.0));
+    await gesture.moveTo(const Offset(796.0, 5.0));
+    await tester.pump();
+    expect(
+      RendererBinding.instance.mouseTracker.debugDeviceActiveCursor(1),
+      SystemMouseCursors.grab,
+    );
+
+    // Press the thumb and drag the same pointer into the content area. Hover
+    // events are not delivered while the button is down, so the dragged cursor
+    // must stay applied.
+    await gesture.down(const Offset(796.0, 5.0));
+    await tester.pump();
+    await gesture.moveTo(const Offset(100.0, 100.0));
+    await tester.pump();
+    expect(
+      RendererBinding.instance.mouseTracker.debugDeviceActiveCursor(1),
+      SystemMouseCursors.grabbing,
+    );
+
+    // Releasing in the content area must hand the cursor straight back to the
+    // ancestor, without waiting for another pointer move.
+    await gesture.up();
+    await tester.pump();
+    expect(
+      RendererBinding.instance.mouseTracker.debugDeviceActiveCursor(1),
+      SystemMouseCursors.text,
+    );
+  });
+
+  testWidgets('RawScrollbar.mouseCursor is released when the scrollbar stops being interactive', (
+    WidgetTester tester,
+  ) async {
+    final controller = ScrollController();
+    addTearDown(controller.dispose);
+
+    Widget buildFrame({required bool interactive}) {
+      return Directionality(
+        textDirection: TextDirection.ltr,
+        child: MediaQuery(
+          data: const MediaQueryData(),
+          child: MouseRegion(
+            cursor: SystemMouseCursors.text,
+            child: RawScrollbar(
+              controller: controller,
+              thumbVisibility: true,
+              interactive: interactive,
+              mouseCursor: const WidgetStateProperty<MouseCursor?>.fromMap(
+                <WidgetStatesConstraint, MouseCursor?>{
+                  WidgetState.dragged: SystemMouseCursors.grabbing,
+                  WidgetState.hovered: SystemMouseCursors.grab,
+                },
+              ),
+              child: SingleChildScrollView(
+                controller: controller,
+                child: const SizedBox(width: 4000.0, height: 4000.0),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    await tester.pumpWidget(buildFrame(interactive: true));
+    await tester.pumpAndSettle();
+
+    final TestGesture gesture = await tester.createGesture(
+      kind: ui.PointerDeviceKind.mouse,
+      pointer: 1,
+    );
+    addTearDown(gesture.removePointer);
+    await gesture.addPointer(location: const Offset(100.0, 100.0));
+    await gesture.moveTo(const Offset(796.0, 5.0));
+    await tester.pump();
+    expect(
+      RendererBinding.instance.mouseTracker.debugDeviceActiveCursor(1),
+      SystemMouseCursors.grab,
+    );
+
+    // A non-interactive scrollbar stops receiving hover events, so the hovered
+    // state has to be released when it changes; there is no later event that
+    // could clear it.
+    await tester.pumpWidget(buildFrame(interactive: false));
+    await tester.pump();
+    expect(
+      RendererBinding.instance.mouseTracker.debugDeviceActiveCursor(1),
+      SystemMouseCursors.text,
+    );
+
+    // The same applies while a drag is in flight: the thumb drag recognizer is
+    // dropped without reporting a cancel.
+    await tester.pumpWidget(buildFrame(interactive: true));
+    await gesture.moveTo(const Offset(796.0, 6.0));
+    await tester.pump();
+    await gesture.down(const Offset(796.0, 6.0));
+    await tester.pump();
+    await gesture.moveBy(const Offset(0.0, 10.0));
+    await tester.pump();
+    expect(
+      RendererBinding.instance.mouseTracker.debugDeviceActiveCursor(1),
+      SystemMouseCursors.grabbing,
+    );
+
+    await tester.pumpWidget(buildFrame(interactive: false));
+    await tester.pump();
+    expect(
+      RendererBinding.instance.mouseTracker.debugDeviceActiveCursor(1),
+      SystemMouseCursors.text,
+    );
+    await gesture.up();
+    await tester.pump();
+    expect(
+      RendererBinding.instance.mouseTracker.debugDeviceActiveCursor(1),
+      SystemMouseCursors.text,
+    );
+  });
+
+  testWidgets('RawScrollbar.mouseCursor is released when the child stops being scrollable', (
+    WidgetTester tester,
+  ) async {
+    final controller = ScrollController();
+    addTearDown(controller.dispose);
+
+    Widget buildFrame(double childHeight) {
+      return Directionality(
+        textDirection: TextDirection.ltr,
+        child: MediaQuery(
+          data: const MediaQueryData(),
+          child: MouseRegion(
+            cursor: SystemMouseCursors.text,
+            child: RawScrollbar(
+              controller: controller,
+              thumbVisibility: true,
+              mouseCursor: WidgetStateProperty.resolveWith<MouseCursor?>(
+                (Set<WidgetState> states) => states.contains(WidgetState.dragged)
+                    ? SystemMouseCursors.grabbing
+                    : SystemMouseCursors.grab,
+              ),
+              child: SingleChildScrollView(
+                controller: controller,
+                child: SizedBox(width: 4000.0, height: childHeight),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    await tester.pumpWidget(buildFrame(4000.0));
+    await tester.pumpAndSettle();
+
+    final TestGesture gesture = await tester.createGesture(
+      kind: ui.PointerDeviceKind.mouse,
+      pointer: 1,
+    );
+    addTearDown(gesture.removePointer);
+    await gesture.addPointer(location: const Offset(100.0, 100.0));
+    await gesture.moveTo(const Offset(796.0, 5.0));
+    await tester.pump();
+    await gesture.down(const Offset(796.0, 5.0));
+    await tester.pump();
+    await gesture.moveBy(const Offset(0.0, 10.0));
+    await tester.pump();
+    expect(
+      RendererBinding.instance.mouseTracker.debugDeviceActiveCursor(1),
+      SystemMouseCursors.grabbing,
+    );
+
+    // Shrinking the child mid drag removes the thumb drag recognizer, which is
+    // disposed without reporting a cancel. The dragged state must not survive
+    // it, otherwise no later event could ever clear it.
+    await tester.pumpWidget(buildFrame(10.0));
+    await tester.pumpAndSettle();
+    expect(
+      RendererBinding.instance.mouseTracker.debugDeviceActiveCursor(1),
+      SystemMouseCursors.grab,
+    );
+
+    // Hover is still tracked here, so moving away resolves normally again.
+    await gesture.up();
+    await gesture.moveTo(const Offset(100.0, 100.0));
+    await tester.pump();
+    expect(
+      RendererBinding.instance.mouseTracker.debugDeviceActiveCursor(1),
+      SystemMouseCursors.text,
+    );
+  });
+
+  testWidgets('RawScrollbar.mouseCursor clears dragged state when thumb drag is cancelled', (
+    WidgetTester tester,
+  ) async {
+    final controller = ScrollController();
+    addTearDown(controller.dispose);
+
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: MediaQuery(
+          data: const MediaQueryData(),
+          child: RawScrollbar(
+            controller: controller,
+            thumbVisibility: true,
+            mouseCursor: WidgetStateProperty.resolveWith<MouseCursor?>(
+              (Set<WidgetState> states) => states.contains(WidgetState.dragged)
+                  ? SystemMouseCursors.grabbing
+                  : SystemMouseCursors.grab,
+            ),
+            child: SingleChildScrollView(
+              controller: controller,
+              child: const SizedBox(width: 4000.0, height: 4000.0),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    MouseCursor scrollbarCursor() {
+      final Finder finder = find.descendant(
+        of: find.byType(RawScrollbar),
+        matching: find.byWidgetPredicate(
+          (Widget widget) => widget is MouseRegion && widget.cursor != MouseCursor.defer,
+        ),
+      );
+      if (finder.evaluate().isEmpty) {
+        return MouseCursor.defer;
+      }
+      return tester.widget<MouseRegion>(finder).cursor;
+    }
+
+    await tester.pumpAndSettle();
+
+    final TestGesture mouse = await tester.createGesture(
+      kind: ui.PointerDeviceKind.mouse,
+      pointer: 1,
+    );
+    addTearDown(mouse.removePointer);
+    await mouse.addPointer(location: const Offset(100.0, 100.0));
+    await mouse.moveTo(const Offset(796.0, 5.0));
+    await tester.pump();
+    expect(scrollbarCursor(), SystemMouseCursors.grab);
+
+    final TestGesture touch = await tester.startGesture(const Offset(796.0, 6.0), pointer: 2);
+    await touch.moveBy(const Offset(0.0, 5.0));
+    await tester.pump();
+    expect(scrollbarCursor(), SystemMouseCursors.grabbing);
+
+    await touch.cancel();
+    await tester.pump();
+    expect(scrollbarCursor(), SystemMouseCursors.grab);
   });
 }

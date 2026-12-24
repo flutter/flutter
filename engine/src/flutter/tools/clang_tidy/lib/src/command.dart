@@ -2,7 +2,7 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-import 'dart:convert' show LineSplitter, utf8;
+import 'dart:convert' show LineSplitter, Utf8Decoder;
 import 'dart:io' as io;
 
 import 'package:meta/meta.dart';
@@ -105,13 +105,13 @@ class Command {
       return LintAction.skipThirdParty;
     }
 
-    final io.File file = io.File(filePath);
+    final file = io.File(filePath);
     if (!file.existsSync()) {
       return LintAction.skipMissing;
     }
     final Stream<String> lines = file
         .openRead()
-        .transform(utf8.decoder)
+        .transform(const Utf8Decoder(allowMalformed: true))
         .transform(const LineSplitter());
     return lintActionFromContents(lines);
   }
@@ -135,7 +135,7 @@ class Command {
 
   /// The job for the process runner for the lint needed for this command.
   WorkerJob createLintJob(Options options) {
-    final List<String> args = <String>[
+    final args = <String>[
       filePath,
       '--warnings-as-errors=${options.warningsAsErrors ?? '*'}',
       if (options.checks != null) options.checks!,

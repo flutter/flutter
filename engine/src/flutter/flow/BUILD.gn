@@ -82,8 +82,6 @@ source_set("flow") {
     "stopwatch.h",
     "stopwatch_dl.cc",
     "stopwatch_dl.h",
-    "stopwatch_sk.cc",
-    "stopwatch_sk.h",
     "surface.cc",
     "surface.h",
     "surface_frame.cc",
@@ -100,6 +98,7 @@ source_set("flow") {
     "//flutter/display_list",
     "//flutter/fml",
     "//flutter/txt",
+    "//third_party/abseil-cpp/absl/status",
   ]
 
   deps = [ "//flutter/skia" ]
@@ -202,6 +201,7 @@ if (enable_unittests) {
       "//flutter/testing:skia",
       "//flutter/testing:testing_lib",
       "//flutter/third_party/googletest:gtest",
+      "//third_party/abseil-cpp/absl/strings",
     ]
 
     if (!defined(defines)) {

@@ -14,18 +14,33 @@ import 'package:path/path.dart' as path;
 Future<void> main() async {
   await task(() async {
     final Directory tempDir = Directory.systemTemp.createTempSync('flutter_plugin_test.');
+
+    // Relative to this script.
+    final String flutterRoot = path.dirname(
+      path.dirname(path.dirname(path.dirname(path.dirname(path.fromUri(Platform.script))))),
+    );
+    print('Flutter root at $flutterRoot');
+
     try {
+      // This test validates pods, so we need to disable SwiftPM.
+      await flutter('config', options: <String>['--no-enable-swift-package-manager']);
+      await flutter('precache', options: <String>['--macos', '--ios']);
+
+      final String flutterMacOSPodspecPath = _setUpFlutterMacOSPodspec(
+        flutterRoot: flutterRoot,
+        tempDir: tempDir,
+      );
+      final String flutterIosPodspecPath = _setUpFlutterIosPodspec(
+        flutterRoot: flutterRoot,
+        tempDir: tempDir,
+      );
+
       section('Lint integration_test');
 
       await inDirectory(tempDir, () async {
         // Update pod repo.
         await exec('pod', <String>['repo', 'update']);
 
-        // Relative to this script.
-        final String flutterRoot = path.dirname(
-          path.dirname(path.dirname(path.dirname(path.dirname(path.fromUri(Platform.script))))),
-        );
-        print('Flutter root at $flutterRoot');
         final String integrationTestPackage = path.join(
           flutterRoot,
           'packages',
@@ -37,7 +52,13 @@ Future<void> main() async {
           'integration_test.podspec',
         );
 
-        await exec('pod', <String>['lib', 'lint', iosintegrationTestPodspec, '--use-libraries']);
+        await exec('pod', <String>[
+          'lib',
+          'lint',
+          iosintegrationTestPodspec,
+          '--use-libraries',
+          '--include-podspecs=$flutterIosPodspecPath',
+        ]);
 
         final String macosintegrationTestPodspec = path.join(
           integrationTestPackage,
@@ -45,49 +66,14 @@ Future<void> main() async {
           'macos',
           'integration_test_macos.podspec',
         );
-        await _tryMacOSLint(macosintegrationTestPodspec, <String>[]);
-      });
-
-      section('Create Objective-C plugin');
-
-      const String objcPluginName = 'test_plugin_objc';
-      await inDirectory(tempDir, () async {
-        await flutter(
-          'create',
-          options: <String>[
-            '--org',
-            'io.flutter.devicelab',
-            '--template=plugin',
-            '--platforms=ios,android',
-            '--ios-language=objc',
-            objcPluginName,
-          ],
-        );
-      });
-
-      section('Lint Objective-C iOS podspec plugin as framework');
-
-      final String objcPluginPath = path.join(tempDir.path, objcPluginName);
-      final String objcPodspecPath = path.join(objcPluginPath, 'ios', '$objcPluginName.podspec');
-      await inDirectory(tempDir, () async {
-        await exec('pod', <String>['lib', 'lint', objcPodspecPath, '--allow-warnings']);
-      });
-
-      section('Lint Objective-C iOS podspec plugin as library');
-
-      await inDirectory(tempDir, () async {
-        await exec('pod', <String>[
-          'lib',
-          'lint',
-          objcPodspecPath,
-          '--allow-warnings',
-          '--use-libraries',
+        await _tryMacOSLint(macosintegrationTestPodspec, <String>[
+          '--include-podspecs=$flutterMacOSPodspecPath',
         ]);
       });
 
-      section('Create Swift plugin');
+      section('Create plugin');
 
-      const String swiftPluginName = 'test_plugin_swift';
+      const pluginName = 'test_plugin';
       await inDirectory(tempDir, () async {
         await flutter(
           'create',
@@ -96,52 +82,61 @@ Future<void> main() async {
             'io.flutter.devicelab',
             '--template=plugin',
             '--platforms=ios,macos',
-            '--ios-language=swift',
-            swiftPluginName,
+            pluginName,
           ],
         );
       });
 
-      section('Lint Swift iOS podspec plugin as framework');
+      section('Lint iOS podspec plugin as framework');
 
-      final String swiftPluginPath = path.join(tempDir.path, swiftPluginName);
-      final String swiftPodspecPath = path.join(swiftPluginPath, 'ios', '$swiftPluginName.podspec');
+      final String pluginPath = path.join(tempDir.path, pluginName);
+      final String podspecPath = path.join(pluginPath, 'ios', '$pluginName.podspec');
       await inDirectory(tempDir, () async {
-        await exec('pod', <String>['lib', 'lint', swiftPodspecPath, '--allow-warnings']);
+        await exec('pod', <String>[
+          'lib',
+          'lint',
+          podspecPath,
+          '--allow-warnings',
+          '--include-podspecs=$flutterIosPodspecPath',
+        ]);
       });
 
-      section('Lint Swift iOS podspec plugin as library');
+      section('Lint iOS podspec plugin as library');
 
       await inDirectory(tempDir, () async {
         await exec('pod', <String>[
           'lib',
           'lint',
-          swiftPodspecPath,
+          podspecPath,
           '--allow-warnings',
           '--use-libraries',
+          '--include-podspecs=$flutterIosPodspecPath',
         ]);
       });
 
-      section('Lint Swift macOS podspec plugin as framework');
+      section('Lint macOS podspec plugin as framework');
 
-      final String macOSPodspecPath = path.join(
-        swiftPluginPath,
-        'macos',
-        '$swiftPluginName.podspec',
-      );
+      final String macOSPodspecPath = path.join(pluginPath, 'macos', '$pluginName.podspec');
       await inDirectory(tempDir, () async {
-        await _tryMacOSLint(macOSPodspecPath, <String>['--allow-warnings']);
+        await _tryMacOSLint(macOSPodspecPath, <String>[
+          '--allow-warnings',
+          '--include-podspecs=$flutterMacOSPodspecPath',
+        ]);
       });
 
-      section('Lint Swift macOS podspec plugin as library');
+      section('Lint macOS podspec plugin as library');
 
       await inDirectory(tempDir, () async {
-        await _tryMacOSLint(macOSPodspecPath, <String>['--allow-warnings', '--use-libraries']);
+        await _tryMacOSLint(macOSPodspecPath, <String>[
+          '--allow-warnings',
+          '--use-libraries',
+          '--include-podspecs=$flutterMacOSPodspecPath',
+        ]);
       });
 
       section('Create iOS application');
 
-      const String iosAppName = 'test_app';
+      const iosAppName = 'test_app';
       await inDirectory(tempDir, () async {
         await flutter(
           'create',
@@ -149,18 +144,18 @@ Future<void> main() async {
         );
       });
 
-      section('Build iOS application with Swift and Objective-C plugins as frameworks');
+      section('Build iOS application with plugins as frameworks');
 
       final String appPath = path.join(tempDir.path, iosAppName);
 
-      final File pubspec = File(path.join(appPath, 'pubspec.yaml'));
+      final pubspec = File(path.join(appPath, 'pubspec.yaml'));
 
       String pubspecContent = pubspec.readAsStringSync();
       // Add (randomly selected) first-party plugins that support iOS and macOS.
       // Add the new plugins we just made.
       pubspecContent = pubspecContent.replaceFirst(
         '\ndependencies:\n',
-        '\ndependencies:\n  $objcPluginName:\n    path: $objcPluginPath\n  $swiftPluginName:\n    path: $swiftPluginPath\n  url_launcher: 6.0.16\n  url_launcher_macos:\n',
+        '\ndependencies:\n  $pluginName:\n    path: $pluginPath\n  url_launcher: 6.0.16\n  url_launcher_macos:\n',
       );
       pubspec.writeAsStringSync(pubspecContent, flush: true);
 
@@ -168,13 +163,13 @@ Future<void> main() async {
         await flutter('build', options: <String>['ios', '--no-codesign']);
       });
 
-      final File iosPodfile = File(path.join(appPath, 'ios', 'Podfile'));
+      final iosPodfile = File(path.join(appPath, 'ios', 'Podfile'));
       String iosPodfileContent = iosPodfile.readAsStringSync();
       if (!iosPodfileContent.contains('use_frameworks!')) {
         return TaskResult.failure('Expected default Podfile to contain use_frameworks');
       }
 
-      section('Build iOS application with Swift and Objective-C plugins as libraries');
+      section('Build iOS application with plugins as libraries');
 
       iosPodfileContent = iosPodfileContent.replaceAll('use_frameworks!', '');
       iosPodfile.writeAsStringSync(iosPodfileContent, flush: true);
@@ -190,13 +185,55 @@ Future<void> main() async {
         await flutter('build', options: <String>['macos']);
       });
 
-      final File macOSPodfile = File(path.join(appPath, 'macos', 'Podfile'));
+      final macOSPodfile = File(path.join(appPath, 'macos', 'Podfile'));
       String macosPodfileContent = macOSPodfile.readAsStringSync();
       if (!macosPodfileContent.contains('use_frameworks!')) {
         return TaskResult.failure('Expected default Podfile to contain use_frameworks');
       }
 
       _validateMacOSPodfile(appPath);
+
+      section('Remove iOS support from plugin');
+
+      Directory(path.join(pluginPath, 'ios')).deleteSync(recursive: true);
+
+      const iosPlatformMap = '''
+      ios:
+        pluginClass: TestPlugin''';
+
+      final pluginPubspec = File(path.join(pluginPath, 'pubspec.yaml'));
+      String pluginPubspecContent = pluginPubspec.readAsStringSync();
+      if (!pluginPubspecContent.contains(iosPlatformMap)) {
+        return TaskResult.failure('Plugin pubspec.yaml missing iOS platform map');
+      }
+
+      pluginPubspecContent = pluginPubspecContent.replaceFirst(iosPlatformMap, '');
+      pluginPubspec.writeAsStringSync(pluginPubspecContent, flush: true);
+
+      await inDirectory(appPath, () async {
+        await flutter('clean', options: <String>['--include-xcode-workspace']);
+        await flutter('build', options: <String>['ios', '--no-codesign']);
+      });
+
+      section('Validate plugin without iOS platform');
+
+      final podfileLockFile = File(path.join(appPath, 'ios', 'Podfile.lock'));
+      final String podfileLockOutput = podfileLockFile.readAsStringSync();
+      if (!podfileLockOutput.contains(':path: ".symlinks/plugins/url_launcher_ios/ios"') ||
+          !podfileLockOutput.contains(':path: Flutter')
+          // test_plugin no longer supports iOS, shouldn't be present.
+          ||
+          podfileLockOutput.contains(':path: ".symlinks/plugins/test_plugin/ios"')) {
+        print(podfileLockOutput);
+        return TaskResult.failure('Podfile.lock does not contain expected pods');
+      }
+
+      final String pluginSymlinks = path.join(appPath, 'ios', '.symlinks', 'plugins');
+
+      checkDirectoryExists(path.join(pluginSymlinks, 'url_launcher_ios', 'ios'));
+
+      // test_plugin no longer supports iOS, shouldn't exist!
+      checkDirectoryNotExists(path.join(pluginSymlinks, 'test_plugin'));
 
       section('Build macOS application with plugins as libraries');
 
@@ -208,51 +245,6 @@ Future<void> main() async {
       });
 
       _validateMacOSPodfile(appPath);
-
-      section('Remove iOS support from plugin');
-
-      Directory(path.join(objcPluginPath, 'ios')).deleteSync(recursive: true);
-
-      const String iosPlatformMap = '''
-      ios:
-        pluginClass: TestPluginObjcPlugin''';
-
-      final File pluginPubspec = File(path.join(objcPluginPath, 'pubspec.yaml'));
-      String pluginPubspecContent = pluginPubspec.readAsStringSync();
-      if (!pluginPubspecContent.contains(iosPlatformMap)) {
-        return TaskResult.failure('Plugin pubspec.yaml missing iOS platform map');
-      }
-
-      pluginPubspecContent = pluginPubspecContent.replaceFirst(iosPlatformMap, '');
-      pluginPubspec.writeAsStringSync(pluginPubspecContent, flush: true);
-
-      await inDirectory(appPath, () async {
-        await flutter('clean');
-        await flutter('build', options: <String>['ios', '--no-codesign']);
-      });
-
-      section('Validate plugin without iOS platform');
-
-      final File podfileLockFile = File(path.join(appPath, 'ios', 'Podfile.lock'));
-      final String podfileLockOutput = podfileLockFile.readAsStringSync();
-      if (!podfileLockOutput.contains(':path: ".symlinks/plugins/url_launcher_ios/ios"') ||
-          !podfileLockOutput.contains(':path: Flutter')
-          // test_plugin_objc no longer supports iOS, shouldn't be present.
-          ||
-          podfileLockOutput.contains(':path: ".symlinks/plugins/test_plugin_objc/ios"') ||
-          !podfileLockOutput.contains(':path: ".symlinks/plugins/test_plugin_swift/ios"')) {
-        print(podfileLockOutput);
-        return TaskResult.failure('Podfile.lock does not contain expected pods');
-      }
-
-      final String pluginSymlinks = path.join(appPath, 'ios', '.symlinks', 'plugins');
-
-      checkDirectoryExists(path.join(pluginSymlinks, 'url_launcher_ios', 'ios'));
-
-      checkDirectoryExists(path.join(pluginSymlinks, 'test_plugin_swift', 'ios'));
-
-      // test_plugin_objc no longer supports iOS, shouldn't exist!
-      checkDirectoryNotExists(path.join(pluginSymlinks, 'test_plugin_objc'));
 
       return TaskResult.success(null);
     } catch (e, stackTrace) {
@@ -267,12 +259,11 @@ Future<void> main() async {
 void _validateIosPodfile(String appPath) {
   section('Validate iOS Podfile');
 
-  final File podfileLockFile = File(path.join(appPath, 'ios', 'Podfile.lock'));
+  final podfileLockFile = File(path.join(appPath, 'ios', 'Podfile.lock'));
   final String podfileLockOutput = podfileLockFile.readAsStringSync();
   if (!podfileLockOutput.contains(':path: ".symlinks/plugins/url_launcher_ios/ios"') ||
       !podfileLockOutput.contains(':path: Flutter') ||
-      !podfileLockOutput.contains(':path: ".symlinks/plugins/test_plugin_objc/ios"') ||
-      !podfileLockOutput.contains(':path: ".symlinks/plugins/test_plugin_swift/ios"') ||
+      !podfileLockOutput.contains(':path: ".symlinks/plugins/test_plugin/ios"') ||
       podfileLockOutput.contains('url_launcher_macos')) {
     print(podfileLockOutput);
     throw TaskResult.failure('iOS Podfile.lock does not contain expected pods');
@@ -288,9 +279,7 @@ void _validateIosPodfile(String appPath) {
 
   checkDirectoryNotExists(path.join(pluginSymlinks, 'url_launcher_macos'));
 
-  checkDirectoryExists(path.join(pluginSymlinks, 'test_plugin_objc', 'ios'));
-
-  checkDirectoryExists(path.join(pluginSymlinks, 'test_plugin_swift', 'ios'));
+  checkDirectoryExists(path.join(pluginSymlinks, 'test_plugin', 'ios'));
 
   // Make sure no Xcode build settings are leaking derived data/build directory into the ios directory.
   checkDirectoryNotExists(path.join(appPath, 'ios', 'build'));
@@ -299,15 +288,13 @@ void _validateIosPodfile(String appPath) {
 void _validateMacOSPodfile(String appPath) {
   section('Validate macOS Podfile');
 
-  final File podfileLockFile = File(path.join(appPath, 'macos', 'Podfile.lock'));
+  final podfileLockFile = File(path.join(appPath, 'macos', 'Podfile.lock'));
   final String podfileLockOutput = podfileLockFile.readAsStringSync();
   if (!podfileLockOutput.contains(':path: Flutter/ephemeral\n') ||
       !podfileLockOutput.contains(
         ':path: Flutter/ephemeral/.symlinks/plugins/url_launcher_macos/macos',
       ) ||
-      !podfileLockOutput.contains(
-        ':path: Flutter/ephemeral/.symlinks/plugins/test_plugin_swift/macos',
-      ) ||
+      !podfileLockOutput.contains(':path: Flutter/ephemeral/.symlinks/plugins/test_plugin/macos') ||
       podfileLockOutput.contains('url_launcher_ios/')) {
     print(podfileLockOutput);
     throw TaskResult.failure('macOS Podfile.lock does not contain expected pods');
@@ -328,9 +315,76 @@ void _validateMacOSPodfile(String appPath) {
 
   checkDirectoryNotExists(path.join(pluginSymlinks, 'url_launcher_ios'));
 
-  checkDirectoryExists(path.join(pluginSymlinks, 'test_plugin_swift', 'macos'));
+  checkDirectoryExists(path.join(pluginSymlinks, 'test_plugin', 'macos'));
 }
 
 Future<void> _tryMacOSLint(String podspecPath, List<String> extraArguments) async {
   await eval('pod', <String>['lib', 'lint', podspecPath, ...extraArguments]);
+}
+
+/// Creates a local `FlutterMacOS.podspec` in [tempDir] symlinked to the cached
+/// `FlutterMacOS.xcframework` engine artifact and returns the podspec path.
+///
+/// Passing this podspec via `--include-podspecs` ensures `pod lib lint` builds
+/// against the local engine framework and current deployment target rather than
+/// pulling an outdated `FlutterMacOS` podspec from CocoaPods trunk.
+String _setUpFlutterMacOSPodspec({required String flutterRoot, required Directory tempDir}) {
+  final flutterMacOSPodspec = File(path.join(tempDir.path, 'FlutterMacOS.podspec'));
+  final flutterMacOSFramework = Directory(
+    path.join(
+      flutterRoot,
+      'bin',
+      'cache',
+      'artifacts',
+      'engine',
+      'darwin-x64',
+      'FlutterMacOS.xcframework',
+    ),
+  );
+
+  Link(path.join(tempDir.path, 'FlutterMacOS.xcframework')).createSync(flutterMacOSFramework.path);
+
+  flutterMacOSPodspec.writeAsStringSync('''
+Pod::Spec.new do |s|
+  s.name             = 'FlutterMacOS'
+  s.version          = '1.0.0'
+  s.summary          = 'A UI toolkit for beautiful and fast apps.'
+  s.homepage         = 'https://flutter.dev'
+  s.license          = { :type => 'BSD' }
+  s.author           = { 'Flutter Dev Team' => 'flutter-dev@googlegroups.com' }
+  s.source           = { :git => 'https://github.com/flutter/engine', :tag => s.version.to_s }
+  s.osx.deployment_target = '12.0'
+  s.vendored_frameworks = 'FlutterMacOS.xcframework'
+end
+''');
+  return flutterMacOSPodspec.path;
+}
+
+/// Creates a local `Flutter.podspec` in [tempDir] symlinked to the cached
+/// `Flutter.xcframework` engine artifact and returns the podspec path.
+///
+/// Passing this podspec via `--include-podspecs` ensures `pod lib lint` builds
+/// against the local engine framework and current deployment target rather than
+/// pulling an outdated `Flutter` podspec from CocoaPods trunk.
+String _setUpFlutterIosPodspec({required String flutterRoot, required Directory tempDir}) {
+  final flutterIosPodspec = File(path.join(tempDir.path, 'Flutter.podspec'));
+  final flutterIosFramework = Directory(
+    path.join(flutterRoot, 'bin', 'cache', 'artifacts', 'engine', 'ios', 'Flutter.xcframework'),
+  );
+  Link(path.join(tempDir.path, 'Flutter.xcframework')).createSync(flutterIosFramework.path);
+
+  flutterIosPodspec.writeAsStringSync('''
+Pod::Spec.new do |s|
+  s.name             = 'Flutter'
+  s.version          = '1.0.0'
+  s.summary          = 'A UI toolkit for beautiful and fast apps.'
+  s.homepage         = 'https://flutter.dev'
+  s.license          = { :type => 'BSD' }
+  s.author           = { 'Flutter Dev Team' => 'flutter-dev@googlegroups.com' }
+  s.source           = { :git => 'https://github.com/flutter/engine', :tag => s.version.to_s }
+  s.ios.deployment_target = '15.0'
+  s.vendored_frameworks = 'Flutter.xcframework'
+end
+''');
+  return flutterIosPodspec.path;
 }

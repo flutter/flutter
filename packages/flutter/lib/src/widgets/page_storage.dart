@@ -77,8 +77,10 @@ class PageStorageBucket {
     return widget is! PageStorage;
   }
 
+  // _ExpansibleState._computeStorageIdentifier in expansible.dart collects the
+  // keys the same way and must be kept in sync with this.
   List<PageStorageKey<dynamic>> _allKeys(BuildContext context) {
-    final List<PageStorageKey<dynamic>> keys = <PageStorageKey<dynamic>>[];
+    final keys = <PageStorageKey<dynamic>>[];
     if (_maybeAddKey(context, keys)) {
       context.visitAncestorElements((Element element) {
         return _maybeAddKey(element, keys);

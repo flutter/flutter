@@ -257,7 +257,7 @@ class ScrollDragController implements Drag {
   /// Creates an object that scrolls a scroll view as the user drags their
   /// finger across the screen.
   ScrollDragController({
-    required ScrollActivityDelegate delegate,
+    required this._delegate,
     required DragStartDetails details,
     this.onDragCanceled,
     this.carriedVelocity,
@@ -266,7 +266,6 @@ class ScrollDragController implements Drag {
          motionStartDistanceThreshold == null || motionStartDistanceThreshold > 0.0,
          'motionStartDistanceThreshold must be a positive number or null',
        ),
-       _delegate = delegate,
        _lastDetails = details,
        _retainMomentum = carriedVelocity != null && carriedVelocity != 0.0,
        _lastNonStationaryTimestamp = details.sourceTimeStamp,
@@ -429,7 +428,7 @@ class ScrollDragController implements Drag {
 
     if (_retainMomentum) {
       // Build momentum only if dragging in the same direction.
-      final bool isFlingingInSameDirection = velocity.sign == carriedVelocity!.sign;
+      final isFlingingInSameDirection = velocity.sign == carriedVelocity!.sign;
       // Build momentum only if the velocity of the last drag was not
       // substantially lower than the carried momentum.
       final bool isVelocityNotSubstantiallyLessThanCarriedMomentum =
@@ -599,9 +598,8 @@ class BallisticScrollActivity extends ScrollActivity {
             vsync: vsync,
           )
           ..addListener(_tick)
-          ..animateWith(
-            simulation,
-          ).whenComplete(_end); // won't trigger if we dispose _controller before it completes.
+          ..animateWith(simulation)
+              .whenComplete(_end); // won't trigger if we dispose _controller before it completes.
   }
 
   late AnimationController _controller;
@@ -732,9 +730,8 @@ class DrivenScrollActivity extends ScrollActivity {
             vsync: vsync,
           )
           ..addListener(_tick)
-          ..animateWith(
-            simulation,
-          ).whenComplete(_end); // won't trigger if we dispose _controller before it completes.
+          ..animateWith(simulation)
+              .whenComplete(_end); // won't trigger if we dispose _controller before it completes.
   }
 
   late final Completer<void> _completer;

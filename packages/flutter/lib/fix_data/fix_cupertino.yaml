@@ -18,6 +18,14 @@
 # * Fixes in this file are from the Cupertino library. *
 version: 1
 transforms:
+  # Part of https://github.com/flutter/flutter/issues/172935
+  - title: 'Migrate from flutter/cupertino.dart to cupertino_ui/cupertino_ui.dart.'
+    date: 2026-07-08
+    library: 'package:flutter/cupertino.dart'
+    changes:
+      - kind: 'replacedBy'
+        newLibrary: 'package:cupertino_ui/cupertino_ui.dart'
+
   # Change made in https://github.com/flutter/flutter/pull/20649
   # TODO(Piinks): Add tests when `bulkApply:false` testing is supported, https://github.com/dart-lang/sdk/issues/44639
   - title: "Replace with 'CupertinoPopupSurface'"
@@ -358,7 +366,7 @@ transforms:
             argumentValue:
               expression: "WidgetStateProperty.resolveWith<Color>((Set<WidgetState> states) {\n
                         if (states.contains(WidgetState.disabled)) {\n
-                          return CupertinoColors.white.withOpacity(0.5);\n
+                          return CupertinoColors.white.withValues(alpha: 0.5);\n
                         }\n
                         if (states.contains(WidgetState.selected)) {\n
                           return {% activeColor %};\n
@@ -377,7 +385,7 @@ transforms:
             argumentValue:
               expression: "WidgetStateProperty.resolveWith<Color>((Set<WidgetState> states) {\n
                         if (states.contains(WidgetState.disabled)) {\n
-                          return CupertinoColors.white.withOpacity(0.5);\n
+                          return CupertinoColors.white.withValues(alpha: 0.5);\n
                         }\n
                         if (states.contains(WidgetState.selected)) {\n
                           return CupertinoDynamicColor.resolve(CupertinoDynamicColor.withBrightness(\n
@@ -500,4 +508,56 @@ transforms:
       opacity:
         kind: 'fragment'
         value: 'arguments[0]'
+
+# Changes made in https://github.com/flutter/flutter/pull/177337
+  - title: "Migrate to 'scrollableBuilder'"
+    date: 2026-01-14
+    element:
+      uris: [ 'cupertino.dart' ]
+      function: 'showCupertinoSheet'
+    oneOf:
+      - if: "builder != ''"
+        changes:
+          - kind: 'addParameter'
+            index: 3
+            name: 'scrollableBuilder'
+            style: optional_named
+            argumentValue:
+              expression: "(BuildContext context, ScrollController controller) {\n
+                          \     WidgetBuilder widgetBuilder = {% builder %};\n
+                          \     return widgetBuilder(context);\n
+                          \   }"
+              requiredIf: "builder != ''"
+          - kind: 'removeParameter'
+            name: 'builder'
+    variables:
+      builder:
+        kind: fragment
+        value: 'arguments[builder]'
+
+# Changes made in https://github.com/flutter/flutter/pull/177337
+  - title: "Migrate to 'scrollableBuilder'"
+    date: 2026-01-14
+    element:
+      uris: [ 'cupertino.dart' ]
+      class: 'CupertinoSheetRoute'
+    oneOf:
+      - if: "builder != ''"
+        changes:
+          - kind: 'addParameter'
+            index: 3
+            name: 'scrollableBuilder'
+            style: optional_named
+            argumentValue:
+              expression: "(BuildContext context, ScrollController controller) {\n
+                          \     WidgetBuilder widgetBuilder = {% builder %};\n
+                          \     return widgetBuilder(context);\n
+                          \   }"
+              requiredIf: "builder != ''"
+          - kind: 'removeParameter'
+            name: 'builder'
+    variables:
+      builder:
+        kind: fragment
+        value: 'arguments[builder]'
 # Before adding a new fix: read instructions at the top of this file.

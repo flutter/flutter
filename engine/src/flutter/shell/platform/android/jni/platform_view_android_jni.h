@@ -5,6 +5,7 @@
 #ifndef FLUTTER_SHELL_PLATFORM_ANDROID_JNI_PLATFORM_VIEW_ANDROID_JNI_H_
 #define FLUTTER_SHELL_PLATFORM_ANDROID_JNI_PLATFORM_VIEW_ANDROID_JNI_H_
 
+#include <functional>
 #include <utility>
 
 #include "flutter/fml/mapping.h"
@@ -62,6 +63,20 @@ class PlatformViewAndroidJNI {
       std::vector<uint8_t> buffer,
       std::vector<std::string> strings,
       std::vector<std::vector<uint8_t>> string_attribute_args) = 0;
+
+  //----------------------------------------------------------------------------
+  /// @brief      Set application locale to a given language.
+  ///
+  /// @note       Must be called from the platform thread.
+  ///
+  virtual void FlutterViewSetApplicationLocale(std::string locale) = 0;
+
+  //----------------------------------------------------------------------------
+  /// @brief      Enables or disables the semantics tree.
+  ///
+  /// @note       Must be called from the platform thread.
+  ///
+  virtual void FlutterViewSetSemanticsTreeEnabled(bool enabled) = 0;
 
   //----------------------------------------------------------------------------
   /// @brief      Sends new custom accessibility events.
@@ -215,14 +230,46 @@ class PlatformViewAndroidJNI {
   virtual void FlutterViewDestroyOverlaySurfaces() = 0;
 
   // New Platform View Support.
-  virtual ASurfaceTransaction* createTransaction() = 0;
+
+  //----------------------------------------------------------------------------
+  /// @brief      Creates a transaction that is not yet visible to the platform
+  ///             thread, along with a callback that publishes it once the
+  ///             caller has finished writing into it.
+  ///
+  ///             The caller must invoke the publish callback only after its
+  ///             last write into the transaction (for example, setting buffers
+  ///             or completion callbacks). Until then the platform thread
+  ///             cannot merge, apply, or close it, and the underlying Java
+  ///             object is kept alive.
+  ///
+  /// @note       Must be called from the raster thread.
+  ///
+  /// @param[out] out_publish_callback  Receives the callback that publishes
+  ///                                   the transaction.
+  ///
+  /// @return     The native transaction, or null if one could not be created.
+  ///
+  virtual ASurfaceTransaction* createTransaction(
+      std::function<void()>& out_publish_callback) = 0;
+
+  //----------------------------------------------------------------------------
+  /// @brief      Seals the transactions published during the current raster
+  ///             frame into a batch for the next `swapTransaction()` call.
+  ///
+  /// @note       Must be called from the raster thread.
+  ///
+  virtual void sealFrameTransactions() = 0;
 
   virtual void swapTransaction() = 0;
 
-  virtual void applyTransaction() = 0;
-
+  //----------------------------------------------------------------------------
+  /// @brief      Creates the HCPP overlay surface with the requested buffer
+  ///             size in physical pixels.
+  ///
+  /// @note       May be called from the raster thread or the platform thread.
+  ///
   virtual std::unique_ptr<PlatformViewAndroidJNI::OverlayMetadata>
-  createOverlaySurface2() = 0;
+  createOverlaySurface2(int32_t width, int32_t height) = 0;
 
   virtual void destroyOverlaySurface2() = 0;
 
@@ -236,6 +283,8 @@ class PlatformViewAndroidJNI {
                                       int32_t viewWidth,
                                       int32_t viewHeight,
                                       MutatorsStack mutators_stack) = 0;
+
+  virtual void hidePlatformView2(int32_t view_id) = 0;
 
   virtual void showOverlaySurface2() = 0;
 
@@ -260,6 +309,8 @@ class PlatformViewAndroidJNI {
 
   virtual double FlutterViewGetScaledFontSize(double unscaled_font_size,
                                               int configuration_id) const = 0;
+
+  virtual void MaybeResizeSurfaceView(int32_t width, int32_t height) const = 0;
 };
 
 }  // namespace flutter

@@ -40,8 +40,7 @@ class AssetManager {
   //
   // This warns the user and points them to the new initializeEngine style.
   String? get _deprecatedAssetBase {
-    final DomHTMLMetaElement? meta =
-        domWindow.document.querySelector('meta[name=assetBase]') as DomHTMLMetaElement?;
+    final meta = domWindow.document.querySelector('meta[name=assetBase]') as DomHTMLMetaElement?;
 
     final String? fallbackBaseUrl = meta?.content;
 
@@ -77,7 +76,8 @@ class AssetManager {
     if (Uri.parse(asset).hasScheme) {
       return Uri.encodeFull(asset);
     }
-    return Uri.encodeFull('$_baseUrl$assetsDir/$asset');
+    final String resolvedAsset = resolveContentHashedAsset(asset);
+    return Uri.encodeFull('$_baseUrl$assetsDir/$resolvedAsset');
   }
 
   /// Loads an asset and returns the server response.

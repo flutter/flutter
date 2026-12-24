@@ -29,6 +29,9 @@ shelf.Request proxyRequest(shelf.Request originalRequest, Uri finalTargetUrl) {
 /// If a rule's pattern matches the request's path, the request is
 /// rewritten and forwarded to the target URI defined in the matching [ProxyRule].
 /// Otherwise, the request is passed to the next handler in the Shelf stack.
+///
+/// Proxied responses are written without output buffering, so streamed bodies
+/// such as server-sent events reach the client as soon as the backend sends them.
 Future<shelf.Response> _applyProxyRules(
   shelf.Request request,
   List<ProxyRule> effectiveProxy,
@@ -40,25 +43,14 @@ Future<shelf.Response> _applyProxyRules(
     if (!rule.matches(requestPath)) {
       continue;
     }
-
-    /// Rewrites the request path based on the matching rule by:
-    /// 1. Getting the base target URI from the rule.
-    /// 2. Replacing the request path according to the rule's replacement logic.
-    /// 3. Resolving the final target URL by combining the target URI and the rewritten
-    ///    request path.
-    final Uri targetUri = rule.getTargetUri();
-    final String rewrittenPath = rule.replace(requestPath);
-    final Uri finalTargetUrl = targetUri.resolve(rewrittenPath);
+    final shelf.Handler handler = proxyHandler(rule.targetUri, proxyName: 'flutter_tools');
+    final Uri finalTargetUrl = rule.finalTargetUri(request.requestedUri);
     try {
       final shelf.Request proxyBackendRequest = proxyRequest(request, finalTargetUrl);
-      final shelf.Response proxyResponse = await proxyHandler(targetUri)(proxyBackendRequest);
+      final shelf.Response proxyResponse = await handler(proxyBackendRequest);
       logger.printStatus('$_kLogEntryPrefix Matched "$requestPath". Requesting "$finalTargetUrl"');
       logger.printTrace('$_kLogEntryPrefix Matched with proxy rule: $rule');
-      if (proxyResponse.statusCode == 404) {
-        logger.printTrace('$_kLogEntryPrefix "$finalTargetUrl" responded with status 404');
-        return innerHandler(request);
-      }
-      return proxyResponse;
+      return proxyResponse.change(context: <String, Object>{'shelf.io.buffer_output': false});
     } on Exception catch (e) {
       logger.printError('$_kLogEntryPrefix Error for $finalTargetUrl: $e. Allowing fall-through.');
       return innerHandler(request);

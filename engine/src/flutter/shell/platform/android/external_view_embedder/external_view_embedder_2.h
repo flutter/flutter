@@ -5,6 +5,7 @@
 #ifndef FLUTTER_SHELL_PLATFORM_ANDROID_EXTERNAL_VIEW_EMBEDDER_EXTERNAL_VIEW_EMBEDDER_2_H_
 #define FLUTTER_SHELL_PLATFORM_ANDROID_EXTERNAL_VIEW_EMBEDDER_EXTERNAL_VIEW_EMBEDDER_2_H_
 
+#include <memory>
 #include <unordered_map>
 
 #include "flutter/common/task_runners.h"
@@ -13,6 +14,7 @@
 #include "flutter/shell/platform/android/external_view_embedder/surface_pool.h"
 #include "flutter/shell/platform/android/jni/platform_view_android_jni.h"
 #include "flutter/shell/platform/android/surface/android_surface.h"
+#include "third_party/abseil-cpp/absl/container/flat_hash_set.h"
 
 namespace flutter {
 
@@ -112,15 +114,26 @@ class AndroidExternalViewEmbedder2 final : public ExternalViewEmbedder {
   // The task runners.
   const TaskRunners task_runners_;
 
-  // If the overlay layer is currently shown.
-  bool overlay_layer_is_shown_ = false;
+  enum class OverlayLayerState {
+    kHidden,
+    kShown,
+    kDestroyed,
+  };
+
+  // Visibility state of the current overlay layer generation on the platform
+  // thread. Shared with tasks posted to the platform thread so they do not
+  // dereference `this` if the embedder is destroyed before they run, and
+  // marked `kDestroyed` in `DestroySurfaces` so stale tasks do not show or
+  // hide an already-destroyed overlay surface.
+  std::shared_ptr<OverlayLayerState> overlay_layer_state_ =
+      std::make_shared<OverlayLayerState>(OverlayLayerState::kHidden);
 
   // The size of the root canvas.
   DlISize frame_size_;
 
   // The pixel ratio used to determinate the size of a platform view layer
   // relative to the device layout system.
-  double device_pixel_ratio_;
+  double device_pixel_ratio_ = 0.0;
 
   // The order of composition. Each entry contains a unique id for the platform
   // view.
@@ -135,6 +148,9 @@ class AndroidExternalViewEmbedder2 final : public ExternalViewEmbedder {
   // mutation stack.
   std::unordered_map<int64_t, EmbeddedViewParams> view_params_;
 
+  // The set of platform views that were visible in the last frame.
+  absl::flat_hash_set<int64_t> views_visible_last_frame_;
+
   // Destroys the surfaces created from the surface factory.
   // This method schedules a task on the platform thread, and waits for
   // the task until it completes.
@@ -146,12 +162,13 @@ class AndroidExternalViewEmbedder2 final : public ExternalViewEmbedder {
   // Whether the layer tree in the current frame has platform layers.
   bool FrameHasPlatformLayers();
 
-  // Shows the overlay layer if it has content and the previous frame did not.
-  void ShowOverlayLayerIfNeeded();
+  // Shows the overlay layer if it is currently hidden.
+  static void ShowOverlayLayerIfNeeded(PlatformViewAndroidJNI* jni_facade,
+                                       OverlayLayerState* state);
 
-  // Hides the overlay layer if it does not have content and the previous
-  // frame did have content.
-  void HideOverlayLayerIfNeeded();
+  // Hides the overlay layer if it is currently shown.
+  static void HideOverlayLayerIfNeeded(PlatformViewAndroidJNI* jni_facade,
+                                       OverlayLayerState* state);
 };
 
 }  // namespace flutter

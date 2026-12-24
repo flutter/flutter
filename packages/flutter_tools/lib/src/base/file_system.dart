@@ -2,15 +2,19 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+import 'dart:async';
+
 import 'package:file/file.dart';
 import 'package:file/local.dart' as local_fs;
 import 'package:meta/meta.dart';
 
 import 'common.dart';
 import 'io.dart';
+import 'logger.dart';
 import 'platform.dart';
 import 'process.dart';
 import 'signals.dart';
+import 'terminal.dart';
 
 // package:file/local.dart must not be exported. This exposes LocalFileSystem,
 // which we override to ensure that temporary directories are cleaned up when
@@ -29,9 +33,7 @@ class FileNotFoundException implements IOException {
 
 /// Various convenience file system methods.
 class FileSystemUtils {
-  FileSystemUtils({required FileSystem fileSystem, required Platform platform})
-    : _fileSystem = fileSystem,
-      _platform = platform;
+  FileSystemUtils({required this._fileSystem, required this._platform});
 
   final FileSystem _fileSystem;
 
@@ -164,6 +166,7 @@ void copyDirectory(
         shouldCopyFile: shouldCopyFile,
         onFileCopied: onFileCopied,
         followLinks: followLinks,
+        shouldCopyDirectory: shouldCopyDirectory,
       );
     } else {
       throw Exception('${entity.path} is neither File nor Directory, was ${entity.runtimeType}');
@@ -271,4 +274,113 @@ class LocalFileSystem extends local_fs.LocalFileSystem {
   // This only exist because the memory file system does not support a systemTemp that does not exists #74042
   @visibleForTesting
   Directory get superSystemTempDirectory => super.systemTempDirectory;
+}
+
+// POSIX fcntl(F_SETLK) lock-contention errno values.
+const _kLinuxEagain = 11;
+const _kPosixEacces = 13;
+const _kMacOSEagain = 35;
+
+// Win32 LockFileEx lock-contention error codes.
+const _kWindowsSharingViolation = 32;
+const _kWindowsLockViolation = 33;
+
+extension FileSystemLocking on FileSystem {
+  /// Runs [scope] while holding an exclusive file lock on the file at [lockPath].
+  ///
+  /// The lock is released after [scope] completes, even if it throws.
+  ///
+  /// If the lock cannot be acquired immediately because another process holds
+  /// it, it will retry every 50ms. If locking fails for a reason other than
+  /// contention (for example, on network filesystems such as SMB that do not
+  /// support advisory file locking), [scope] runs without holding a lock.
+  Future<T> runLocked<T>({
+    required String lockPath,
+    required Platform platform,
+    required FutureOr<T> Function() scope,
+    Logger? logger,
+    String? traceMessage,
+    String? warningMessage,
+  }) async {
+    final File lockFile = file(lockPath);
+    var printed = false;
+    RandomAccessFile? openedFile;
+    while (true) {
+      try {
+        lockFile.parent.createSync(recursive: true);
+        openedFile = lockFile.openSync(mode: FileMode.write);
+        openedFile.lockSync();
+        break;
+      } on UnimplementedError {
+        logger?.printTrace(traceMessage ?? 'Locking not supported (UnimplementedError).');
+        break;
+      } on UnsupportedError {
+        logger?.printTrace(traceMessage ?? 'Locking not supported (UnsupportedError).');
+        break;
+      } on FileSystemException catch (e) {
+        final lockFailed = openedFile != null;
+        if (openedFile != null) {
+          try {
+            openedFile.closeSync();
+          } on FileSystemException {
+            // Best-effort cleanup before retrying or proceeding without lock.
+          }
+          openedFile = null;
+        }
+        if (lockFailed) {
+          final int? errorCode = e.osError?.errorCode;
+          // Only proceed without the lock for errors known not to be contention. When
+          // the OS error code is missing or the platform is unrecognized, keep retrying
+          // as before.
+          final bool shouldRetry = switch (errorCode) {
+            null || OSError.noErrorCode => true,
+            _ when platform.isMacOS => errorCode == _kPosixEacces || errorCode == _kMacOSEagain,
+            _ when platform.isLinux => errorCode == _kLinuxEagain || errorCode == _kPosixEacces,
+            _ when platform.isWindows =>
+              errorCode == _kWindowsSharingViolation || errorCode == _kWindowsLockViolation,
+            _ => true,
+          };
+          if (!shouldRetry) {
+            logger?.printTrace(
+              'Unable to acquire lock for ${lockFile.path} ($e); proceeding without lock.',
+            );
+            break;
+          }
+        }
+        if (!printed) {
+          final details = lockFailed ? '' : ' (Error: $e)';
+          logger?.printTrace(
+            traceMessage ?? 'Waiting to obtain lock of directory: ${lockFile.path}$details',
+          );
+          logger?.printWarning(
+            warningMessage ?? 'Waiting for another flutter command to release the lock...',
+            color: TerminalColor.grey,
+            fatal: false,
+          );
+          printed = true;
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+      }
+    }
+
+    try {
+      return await scope();
+    } finally {
+      if (openedFile != null) {
+        try {
+          openedFile.closeSync();
+        } on FileSystemException {} // ignore: empty_catches
+      }
+    }
+  }
+}
+
+/// Provides access to [FileSystem].
+abstract interface class FileSystemProvider {
+  FileSystem get fs;
+}
+
+/// Provides access to [FileSystemUtils].
+abstract interface class FileSystemUtilsProvider {
+  FileSystemUtils get fileSystemUtils;
 }

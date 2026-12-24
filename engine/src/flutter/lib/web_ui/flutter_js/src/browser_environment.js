@@ -2,11 +2,13 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+import { supportsDart2Wasm as defaultSupportsDart2Wasm } from './supports_dart2wasm.js';
+
 /** @type {import("./types").WasmAllowList} */
 export const defaultWasmSupport = {
   "blink": true,
-  "gecko": false,
-  "webkit": false,
+  "gecko": true,
+  "webkit": true,
   "unknown": false,
 }
 
@@ -27,7 +29,7 @@ const getBrowserEngine = () => {
   return "unknown";
 }
 
-/** @type {import("./types").BrowserEnvironment} */
+/** @type {import("./types").BrowserEngine} */
 const browserEngine = getBrowserEngine();
 
 const hasImageCodecs = () => {
@@ -38,7 +40,7 @@ const hasImageCodecs = () => {
   // Frequently, when a browser launches an API that other browsers already
   // support, there are subtle incompatibilities that may cause apps to crash if,
   // we blindly adopt the new implementation. This check prevents us from picking
-  // up potentially incompatible implementations of ImagdeDecoder API. Instead,
+  // up potentially incompatible implementations of ImageDecoder API. Instead,
   // when a new browser engine launches the API, we'll evaluate it and enable it
   // explicitly.
   return browserEngine === "blink";
@@ -49,13 +51,27 @@ const hasChromiumBreakIterators = () => {
     (typeof Intl.Segmenter !== "undefined");
 }
 
-const supportsWasmGC = () => {
-  // This attempts to instantiate a wasm module that only will validate if the
-  // final WasmGC spec is implemented in the browser.
-  //
-  // Copied from https://github.com/GoogleChromeLabs/wasm-feature-detect/blob/main/src/detectors/gc/index.js
-  const bytes = [0, 97, 115, 109, 1, 0, 0, 0, 1, 5, 1, 95, 1, 120, 0];
-  return WebAssembly.validate(new Uint8Array(bytes));
+const hasTextCluster = () => {
+  return (typeof window.TextCluster !== "undefined");
+}
+
+const hasShapedText = () => {
+  return (typeof window.ShapedText !== "undefined") &&
+    (typeof window.GlyphRun !== "undefined");
+}
+
+const getFirefoxVersion = () => {
+  const match = navigator.userAgent.match(/firefox\/(\d+)/i);
+  return match ? parseInt(match[1], 10) : -1;
+}
+
+const supportsDart2Wasm = () => {
+  // Firefox < 147 has a SpiderMonkey Ion WasmGC compilation bug that breaks dart2wasm builds.
+  // See: https://github.com/flutter/flutter/issues/186619
+  //      https://bugzilla.mozilla.org/show_bug.cgi?id=2006811
+  if (browserEngine === "gecko" && getFirefoxVersion() < 147) return false;
+
+  return window._flutter?.supportsDart2Wasm ?? defaultSupportsDart2Wasm();
 }
 
 const detectWebGLVersion = () => {
@@ -72,12 +88,23 @@ const detectWebGLVersion = () => {
   return -1;
 }
 
+const isChromeExtension = () => {
+  // Checks for the presence of the Chrome extension ID.
+  // See: https://developer.chrome.com/docs/extensions/reference/api/runtime
+  return window.chrome && chrome.runtime && chrome.runtime.id;
+}
+
 /** @type {import("./types").BrowserEnvironment} */
 export const browserEnvironment = {
   browserEngine: browserEngine,
   hasImageCodecs: hasImageCodecs(),
   hasChromiumBreakIterators: hasChromiumBreakIterators(),
-  supportsWasmGC: supportsWasmGC(),
+  hasTextCluster: hasTextCluster(),
+  hasShapedText: hasShapedText(),
+  get supportsDart2Wasm() {
+    return supportsDart2Wasm();
+  },
   crossOriginIsolated: window.crossOriginIsolated,
   webGLVersion: detectWebGLVersion(),
+  isChromeExtension: isChromeExtension(),
 };

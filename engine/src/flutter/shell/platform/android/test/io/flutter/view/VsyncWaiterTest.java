@@ -12,10 +12,9 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
-import static org.robolectric.Shadows.shadowOf;
+import static org.robolectric.shadows.ShadowLooper.shadowMainLooper;
 
 import android.hardware.display.DisplayManager;
-import android.os.Looper;
 import android.view.Display;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import io.flutter.embedding.engine.FlutterJNI;
@@ -43,8 +42,8 @@ public class VsyncWaiterTest {
         ArgumentCaptor.forClass(FlutterJNI.AsyncWaitForVsyncDelegate.class);
     verify(mockFlutterJNI, times(1)).setAsyncWaitForVsyncDelegate(delegateCaptor.capture());
     delegateCaptor.getValue().asyncWaitForVsync(1);
-    shadowOf(Looper.getMainLooper()).idle();
-    verify(mockFlutterJNI, times(1)).onVsync(anyLong(), eq(1000000000l / 10l), eq(1l));
+    shadowMainLooper().idle();
+    verify(mockFlutterJNI, times(1)).onVsync(anyLong(), eq(1000000000L / 10L), eq(1L));
   }
 
   @Test
@@ -70,16 +69,16 @@ public class VsyncWaiterTest {
         ArgumentCaptor.forClass(FlutterJNI.AsyncWaitForVsyncDelegate.class);
     verify(mockFlutterJNI, times(1)).setAsyncWaitForVsyncDelegate(delegateCaptor.capture());
     delegateCaptor.getValue().asyncWaitForVsync(1);
-    shadowOf(Looper.getMainLooper()).idle();
-    verify(mockFlutterJNI, times(1)).onVsync(anyLong(), eq(1000000000l / 90l), eq(1l));
+    shadowMainLooper().idle();
+    verify(mockFlutterJNI, times(1)).onVsync(anyLong(), eq(1000000000L / 90L), eq(1L));
 
     when(mockDisplay.getRefreshRate()).thenReturn(60.0f);
     displayListenerCaptor.getValue().onDisplayChanged(Display.DEFAULT_DISPLAY);
     verify(mockFlutterJNI, times(1)).setRefreshRateFPS(60.0f);
 
     delegateCaptor.getValue().asyncWaitForVsync(1);
-    shadowOf(Looper.getMainLooper()).idle();
-    verify(mockFlutterJNI, times(1)).onVsync(anyLong(), eq(1000000000l / 60l), eq(1l));
+    shadowMainLooper().idle();
+    verify(mockFlutterJNI, times(1)).onVsync(anyLong(), eq(1000000000L / 60L), eq(1L));
   }
 
   @Test

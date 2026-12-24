@@ -5,6 +5,7 @@
 import 'dart:async';
 import 'dart:typed_data';
 
+import 'package:crypto/crypto.dart' as crypto;
 import 'package:dwds/data/build_result.dart';
 import 'package:dwds/dwds.dart';
 import 'package:logging/logging.dart' as logging;
@@ -16,6 +17,7 @@ import 'package:shelf/shelf_io.dart' as shelf;
 
 import '../artifacts.dart';
 import '../base/common.dart';
+import '../base/config.dart';
 import '../base/file_system.dart';
 import '../base/io.dart';
 import '../base/logger.dart';
@@ -23,8 +25,11 @@ import '../base/net.dart';
 import '../base/platform.dart';
 import '../build_info.dart';
 import '../cache.dart';
+import '../compile.dart' show kDdcCanaryFeatures;
 import '../convert.dart';
-import '../globals.dart' as globals;
+import '../dart/package_map.dart';
+import '../devfs.dart';
+import '../version.dart';
 import '../web/bootstrap.dart';
 import '../web/chrome.dart';
 import '../web/compile.dart';
@@ -32,10 +37,12 @@ import '../web/devfs_config.dart';
 import '../web/devfs_proxy.dart';
 import '../web/memory_fs.dart';
 import '../web/module_metadata.dart';
+import '../web/web_constants.dart';
+import '../web/web_debug_config.dart';
 import '../web_template.dart';
 import 'proxy_middleware.dart';
 import 'release_asset_server.dart';
-import 'web_server_utlities.dart';
+import 'web_server_utilities.dart';
 
 // A minimal index for projects that do not yet support web. A meta tag is used
 // to ensure loaded scripts are always parsed as UTF-8.
@@ -51,16 +58,13 @@ const _kDefaultIndex = '''
 </html>
 ''';
 
-typedef DwdsLauncher =
-    Future<Dwds> Function({
-      required AssetReader assetReader,
-      required Stream<BuildResult> buildResults,
-      required ConnectionProvider chromeConnection,
-      required ToolConfiguration toolConfiguration,
-      bool useDwdsWebSocketConnection,
-    });
-
-const kLuciEnvName = 'LUCI_CONTEXT';
+typedef DwdsLauncher = Future<Dwds> Function({
+  required AssetReader assetReader,
+  required Stream<BuildResult> buildResults,
+  required ConnectionProvider chromeConnection,
+  required ToolConfiguration toolConfiguration,
+  bool useDwdsWebSocketConnection,
+});
 
 /// A web server which handles serving JavaScript and assets.
 ///
@@ -72,19 +76,13 @@ class WebAssetServer implements AssetReader {
     this._packages,
     this.internetAddress,
     this._modules,
-    this._digests,
-    this._ddcModuleSystem,
-    this._canaryFeatures, {
+    this._digests, {
     required this.webRenderer,
     required this.useLocalCanvasKit,
-    required this.fileSystem,
-  }) : basePath = WebTemplate.baseHref(htmlTemplate(fileSystem, 'index.html', _kDefaultIndex)) {
-    // TODO(srujzs): Remove this assertion when the library bundle format is
-    // supported without canary mode.
-    if (_ddcModuleSystem) {
-      assert(_canaryFeatures);
-    }
-  }
+    required this._context,
+    this._baseHref,
+    this._webDefines = const <String, String>{},
+  }) : basePath = WebTemplate.baseHref(htmlTemplate(_context.fs, 'index.html', _kDefaultIndex));
 
   // Fallback to "application/octet-stream" on null which
   // makes no claims as to the structure of the data.
@@ -92,6 +90,23 @@ class WebAssetServer implements AssetReader {
 
   final Map<String, String> _modules;
   final Map<String, String> _digests;
+
+  final Completer<void> _readyCompleter = Completer<void>();
+
+  /// A future that completes when the server is ready to handle requests.
+  ///
+  /// Requests received before this future completes are paused by middleware.
+  Future<void> get isReady => _readyCompleter.future;
+
+  /// Signal that the server is ready to handle incoming requests.
+  ///
+  /// This unpauses any HTTP requests that were received while the server was
+  /// initializing or waiting for initial compilation to complete.
+  void markReady() {
+    if (!_readyCompleter.isCompleted) {
+      _readyCompleter.complete();
+    }
+  }
 
   int get selectedPort => _httpServer.port;
 
@@ -110,15 +125,17 @@ class WebAssetServer implements AssetReader {
     }
   }
 
-  static const _reloadedSourcesFileName = 'reloaded_sources.json';
+  // Use relative path for the URI so the app can still find it even if it's in
+  // a different domain than the server.
+  @visibleForTesting
+  static Uri reloadedSourcesUri = Uri.parse('reloaded_sources.json');
 
-  /// Given a list of [modules] that need to be reloaded during a hot restart or
-  /// hot reload, writes a file that contains a list of objects each with three
-  /// fields:
+  /// Given a list of [modulePaths] that need to be reloaded during a hot
+  /// restart or hot reload, writes a file that contains a list of objects each
+  /// with three fields:
   ///
-  /// `src`: A string that corresponds to the file path containing a DDC library
-  /// bundle. To support embedded libraries, the path should include the
-  /// `baseUri` of the web server.
+  /// `src`: A root-relative URL path (including [basePath], i.e. the
+  /// `<base href>` of the app) that contains the DDC library bundle.
   /// `module`: The name of the library bundle in `src`.
   /// `libraries`: An array of strings containing the libraries that were
   /// compiled in `src`.
@@ -127,7 +144,7 @@ class WebAssetServer implements AssetReader {
   /// ```json
   /// [
   ///   {
-  ///     "src": "<baseUri>/<file_name>",
+  ///     "src": "/<base_path>/<file_name>",
   ///     "module": "<module_name>",
   ///     "libraries": ["<lib1>", "<lib2>"],
   ///   },
@@ -136,22 +153,34 @@ class WebAssetServer implements AssetReader {
   ///
   /// The path of the output file should stay consistent across the lifetime of
   /// the app.
-  void writeReloadedSources(List<String> modules) {
+  void writeReloadedSources(List<String> modulePaths) {
     final moduleToLibrary = <Map<String, Object>>[];
-    for (final module in modules) {
+    for (final relativeModulePath in modulePaths) {
       final metadata = ModuleMetadata.fromJson(
-        json.decode(utf8.decode(_webMemoryFS.metadataFiles['$module.metadata']!.toList()))
-            as Map<String, dynamic>,
+        json.decode(
+          utf8.decode(_webMemoryFS.metadataFiles['$relativeModulePath.metadata']!.toList()),
+        ) as Map<String, Object?>,
       );
       final List<String> libraries = metadata.libraries.keys.toList();
-      final moduleUri = '$baseUri/$module';
       moduleToLibrary.add(<String, Object>{
-        'src': moduleUri,
+        // Use only the path for the module so the app can still find it even if
+        // it's in a different domain than the server.
+        //
+        // The path must include `basePath` so that the browser requests the
+        // module through the same `<base href>` prefix as the initial load
+        // (e.g. behind a reverse proxy that only forwards `/<base_path>/**`),
+        // and so that DWDS can strip the same `basePath` off the resulting
+        // script URL when mapping it back to a module.
+        //
+        // TODO(srujzs): We use a `/` prefix to match the path that DWDS gets
+        // when parsing the parsed URL. It may be cleaner to just remove the `/`
+        // in DWDS rather than add it here.
+        'src': basePath.isEmpty ? '/$relativeModulePath' : '/$basePath/$relativeModulePath',
         'module': metadata.name,
         'libraries': libraries,
       });
     }
-    writeFile(_reloadedSourcesFileName, json.encode(moduleToLibrary));
+    writeFile(reloadedSourcesUri.path, json.encode(moduleToLibrary));
   }
 
   @visibleForTesting
@@ -162,7 +191,7 @@ class WebAssetServer implements AssetReader {
   Uri get baseUri => _baseUri;
   late Uri _baseUri;
 
-  /// Start the web asset server with configuration provided by [webDevServerConfig].
+  /// Start the web asset server with configuration provided by [webConfig].
   ///
   /// If [testMode] is true, do not actually initialize dwds or the shelf static
   /// server.
@@ -172,44 +201,35 @@ class WebAssetServer implements AssetReader {
   static Future<WebAssetServer> start(
     ChromiumLauncher? chromiumLauncher,
     UrlTunneller? urlTunneller,
-    bool useSseForDebugProxy,
-    bool useSseForDebugBackend,
-    bool useSseForInjectedClient,
     BuildInfo buildInfo,
     bool enableDwds,
-    bool enableDds,
-    int? ddsPort,
+    DartDevelopmentServiceConfiguration ddsConfig,
     Uri entrypoint,
     ExpressionCompiler? expressionCompiler, {
-    required WebDevServerConfig webDevServerConfig,
-    required WebRendererMode webRenderer,
-    required bool isWasm,
     required bool useLocalCanvasKit,
+    required WebAssetServerContext context,
+    required WebDebugConfig webConfig,
     bool testMode = false,
     DwdsLauncher dwdsLauncher = Dwds.start,
-    // TODO(markzipan): Make sure this default value aligns with that in the debugger options.
-    bool ddcModuleSystem = false,
-    bool canaryFeatures = false,
     bool useDwdsWebSocketConnection = false,
-    required FileSystem fileSystem,
-    required Logger logger,
-    required Platform platform,
-    bool shouldEnableMiddleware = true,
   }) async {
+    final WebAssetServerContext(
+      :Cache cache,
+      :Config config,
+      :FileSystem fs,
+      :Logger logger,
+      :Platform platform,
+    ) = context;
+    final WebDevServerConfig webDevServerConfig =
+        webConfig.devServerConfig ?? const WebDevServerConfig();
     final String hostname = webDevServerConfig.host;
     final int port = webDevServerConfig.port;
-    final String? tlsCertPath = webDevServerConfig.https?.certPath;
-    final String? tlsCertKeyPath = webDevServerConfig.https?.certKeyPath;
+    final HttpsConfig? httpsConfig = webDevServerConfig.https;
     final Map<String, String> extraHeaders = webDevServerConfig.headers;
     final List<ProxyRule> proxy = webDevServerConfig.proxy;
 
-    // TODO(srujzs): Remove this assertion when the library bundle format is
-    // supported without canary mode.
-    if (ddcModuleSystem) {
-      assert(canaryFeatures);
-    }
-    InternetAddress address;
-    if (hostname == 'any') {
+    final InternetAddress address;
+    if (hostname == webDevAnyHostDefault) {
       address = InternetAddress.anyIPv4;
     } else {
       address = (await InternetAddress.lookup(hostname)).first;
@@ -218,10 +238,10 @@ class WebAssetServer implements AssetReader {
     const kMaxRetries = 4;
     for (var i = 0; i <= kMaxRetries; i++) {
       try {
-        if (tlsCertPath != null && tlsCertKeyPath != null) {
+        if (httpsConfig != null) {
           final serverContext = SecurityContext()
-            ..useCertificateChain(tlsCertPath)
-            ..usePrivateKey(tlsCertKeyPath);
+            ..useCertificateChain(httpsConfig.certPath)
+            ..usePrivateKey(httpsConfig.certKeyPath);
           httpServer = await HttpServer.bindSecure(address, port, serverContext);
         } else {
           httpServer = await HttpServer.bind(address, port);
@@ -239,6 +259,12 @@ class WebAssetServer implements AssetReader {
     // Allow rendering in a iframe.
     httpServer!.defaultResponseHeaders.remove('x-frame-options', 'SAMEORIGIN');
 
+    if (webConfig.crossOriginIsolation) {
+      for (final MapEntry<String, String> header in kCrossOriginIsolationHeaders.entries) {
+        httpServer.defaultResponseHeaders.add(header.key, header.value);
+      }
+    }
+
     for (final MapEntry<String, String> header in extraHeaders.entries) {
       httpServer.defaultResponseHeaders.add(header.key, header.value);
     }
@@ -252,39 +278,54 @@ class WebAssetServer implements AssetReader {
       address,
       modules,
       digests,
-      ddcModuleSystem,
-      canaryFeatures,
-      webRenderer: webRenderer,
+      webRenderer: webConfig.renderer,
       useLocalCanvasKit: useLocalCanvasKit,
-      fileSystem: fileSystem,
+      context: context,
+      baseHref: webDevServerConfig.baseHref,
+      webDefines: webConfig.webDefines,
     );
+    if (webDevServerConfig.baseHref case final String baseHref?) {
+      server.basePath = stripLeadingSlash(baseHref.substring(0, baseHref.length - 1));
+    }
     final int selectedPort = server.selectedPort;
-    var url = '$hostname:$selectedPort';
-    if (hostname == 'any') {
-      url = 'localhost:$selectedPort';
-    }
-    server._baseUri = Uri.http(url, server.basePath);
-    if (tlsCertPath != null && tlsCertKeyPath != null) {
-      server._baseUri = Uri.https(url, server.basePath);
-    }
+
+    final cleanHost = hostname == webDevAnyHostDefault ? 'localhost' : hostname;
+    final scheme = httpsConfig != null ? 'https' : 'http';
+    server._baseUri = Uri(
+      scheme: scheme,
+      host: cleanHost,
+      port: selectedPort,
+      path: server.basePath,
+    );
     if (testMode) {
       return server;
     }
 
+    shelf.Handler waitMiddleware(shelf.Handler innerHandler) {
+      return (shelf.Request request) async {
+        await server.isReady;
+        return innerHandler(request);
+      };
+    }
+
     // In release builds (or wasm builds) deploy a simpler proxy server.
-    if (buildInfo.mode != BuildMode.debug || isWasm) {
+    if (buildInfo.mode != BuildMode.debug || webConfig.useWasm) {
       final releaseAssetServer = ReleaseAssetServer(
         entrypoint,
-        fileSystem: fileSystem,
+        fileSystem: fs,
         platform: platform,
-        flutterRoot: Cache.flutterRoot,
-        webBuildDirectory: getWebBuildDirectory(),
+        flutterRoot: cache.flutterRoot,
+        webBuildDirectory: getWebBuildDirectory(config: config, fileSystem: fs),
         basePath: server.basePath,
-        needsCoopCoep: webRenderer == WebRendererMode.skwasm,
+        needsCoopCoep: webConfig.crossOriginIsolation,
       );
+      final shelf.Handler releaseHandler = const shelf.Pipeline()
+          .addMiddleware(waitMiddleware)
+          .addMiddleware(proxyMiddleware(proxy, logger))
+          .addHandler(releaseAssetServer.handle);
       runZonedGuarded(
         () {
-          shelf.serveRequests(httpServer!, releaseAssetServer.handle);
+          shelf.serveRequests(httpServer!, releaseHandler);
         },
         (Object e, StackTrace s) {
           logger.printTrace('Release asset server: error serving requests: $e:$s');
@@ -299,20 +340,6 @@ class WebAssetServer implements AssetReader {
 
     // Ensure dwds is present and provide middleware to avoid trying to
     // load the through the isolate APIs.
-    final Directory directory = await loadDwdsDirectory(fileSystem, logger);
-    shelf.Handler middleware(FutureOr<shelf.Response> Function(shelf.Request) innerHandler) {
-      return (shelf.Request request) async {
-        if (request.url.path.endsWith('dwds/src/injected/client.js')) {
-          final Uri uri = directory.uri.resolve('src/injected/client.js');
-          final String result = await fileSystem.file(uri.toFilePath()).readAsString();
-          return shelf.Response.ok(
-            result,
-            headers: <String, String>{HttpHeaders.contentTypeHeader: 'application/javascript'},
-          );
-        }
-        return innerHandler(request);
-      };
-    }
 
     logging.Logger.root.level = logging.Level.ALL;
     logging.Logger.root.onRecord.listen((logging.LogRecord event) => log(logger, event));
@@ -326,60 +353,43 @@ class WebAssetServer implements AssetReader {
         return chromium.chromeConnection;
       },
       toolConfiguration: ToolConfiguration(
-        loadStrategy: ddcModuleSystem
-            ? FrontendServerDdcLibraryBundleStrategyProvider(
-                ReloadConfiguration.none,
-                server,
-                PackageUriMapper(packageConfig),
-                digestProvider,
-                BuildSettings(
-                  appEntrypoint: packageConfig.toPackageUri(
-                    fileSystem.file(entrypoint).absolute.uri,
-                  ),
-                ),
-                packageConfigPath: buildInfo.packageConfigPath,
-                reloadedSourcesUri: server._baseUri.replace(
-                  pathSegments: List<String>.from(server._baseUri.pathSegments)
-                    ..add(_reloadedSourcesFileName),
-                ),
-              ).strategy
-            : FrontendServerRequireStrategyProvider(
-                ReloadConfiguration.none,
-                server,
-                PackageUriMapper(packageConfig),
-                digestProvider,
-                BuildSettings(
-                  appEntrypoint: packageConfig.toPackageUri(
-                    fileSystem.file(entrypoint).absolute.uri,
-                  ),
-                ),
-                packageConfigPath: buildInfo.packageConfigPath,
-              ).strategy,
+        loadStrategy: FrontendServerDdcLibraryBundleStrategyProvider(
+          ReloadConfiguration.none,
+          server,
+          PackageUriMapper(packageConfig),
+          digestProvider,
+          BuildSettings(
+            appEntrypoint: packageConfig.toPackageUriForWorkspace(fs.file(entrypoint).absolute.uri),
+            canaryFeatures: kDdcCanaryFeatures,
+          ),
+          packageConfigPath: buildInfo.packageConfigPath,
+          reloadedSourcesUri: reloadedSourcesUri,
+        ).strategy,
         debugSettings: DebugSettings(
           enableDebugExtension: true,
           urlEncoder: urlTunneller,
-          useSseForDebugProxy: useSseForDebugProxy,
-          useSseForDebugBackend: useSseForDebugBackend,
-          useSseForInjectedClient: useSseForInjectedClient,
+          useSseForDebugProxy: webConfig.useSseForDebugProxy,
+          useSseForDebugBackend: webConfig.useSseForDebugBackend,
+          useSseForInjectedClient: webConfig.useSseForInjectedClient,
           expressionCompiler: expressionCompiler,
-          spawnDds: enableDds,
-          ddsPort: ddsPort,
+          ddsConfiguration: ddsConfig,
         ),
         appMetadata: AppMetadata(hostname: hostname),
       ),
       // Use DWDS WebSocket-based connection instead of Chrome-based connection for debugging
       useDwdsWebSocketConnection: useDwdsWebSocketConnection,
     );
-    var pipeline = const shelf.Pipeline();
-    if (shouldEnableMiddleware) {
-      pipeline = pipeline.addMiddleware(middleware).addMiddleware(dwds.middleware);
-    }
-    pipeline = pipeline.addMiddleware(proxyMiddleware(proxy, globals.logger));
-    final shelf.Handler dwdsHandler = pipeline.addHandler(server.handleRequest);
+    final shelf.Handler dwdsHandler = const shelf.Pipeline()
+        .addMiddleware(dwds.middleware)
+        .addMiddleware(proxyMiddleware(proxy, logger))
+        .addHandler(server.handleRequest);
     final shelf.Cascade cascade = shelf.Cascade().add(dwds.handler).add(dwdsHandler);
+    final shelf.Handler serverHandler = const shelf.Pipeline()
+        .addMiddleware(waitMiddleware)
+        .addHandler(cascade.handler);
     runZonedGuarded(
       () {
-        shelf.serveRequests(httpServer!, cascade.handler);
+        shelf.serveRequests(httpServer!, serverHandler);
       },
       (Object e, StackTrace s) {
         logger.printTrace('Dwds server: error serving requests: $e:$s');
@@ -390,8 +400,8 @@ class WebAssetServer implements AssetReader {
     return server;
   }
 
-  final bool _ddcModuleSystem;
-  final bool _canaryFeatures;
+  final Map<String, String> _webDefines;
+  final String? _baseHref;
   final HttpServer _httpServer;
   final _webMemoryFS = WebMemoryFS();
   final PackageConfig _packages;
@@ -492,37 +502,53 @@ class WebAssetServer implements AssetReader {
       return shelf.Response.ok(bytes, headers: headers);
     }
 
+    final WebAssetServerContext(
+      :Artifacts artifacts,
+      :Config config,
+      :FileSystem fs,
+      :Platform platform,
+    ) = _context;
     File file = _resolveDartFile(requestPath);
 
     if (!file.existsSync() && requestPath.startsWith('canvaskit/')) {
-      final Directory canvasKitDirectory = fileSystem.directory(
-        fileSystem.path.join(
-          globals.artifacts!.getHostArtifact(HostArtifact.flutterWebSdk).path,
-          'canvaskit',
-        ),
+      final Directory canvasKitDirectory = fs.directory(
+        fs.path.join(artifacts.getHostArtifact(HostArtifact.flutterWebSdk).path, 'canvaskit'),
       );
-      final Uri potential = canvasKitDirectory.uri.resolve(
+      final Uri? potential = resolveRequestPathUnder(
+        canvasKitDirectory.uri,
         requestPath.replaceFirst('canvaskit/', ''),
+        fileSystem: fs,
+        windows: platform.isWindows,
       );
-      file = fileSystem.file(potential);
+      if (potential != null) {
+        file = fs.file(potential);
+      }
     }
 
     // If all of the lookups above failed, the file might have been an asset.
     // Try and resolve the path relative to the built asset directory.
     if (!file.existsSync()) {
-      final Uri potential = fileSystem
-          .directory(getAssetBuildDirectory())
-          .uri
-          .resolve(requestPath.replaceFirst('assets/', ''));
-      file = fileSystem.file(potential);
+      final Uri? potential = resolveRequestPathUnder(
+        fs.directory(getAssetBuildDirectory(config, fs)).uri,
+        requestPath.replaceFirst('assets/', ''),
+        fileSystem: fs,
+        windows: platform.isWindows,
+      );
+      if (potential != null) {
+        file = fs.file(potential);
+      }
     }
 
     if (!file.existsSync()) {
-      final Uri webPath = fileSystem.currentDirectory
-          .childDirectory('web')
-          .uri
-          .resolve(requestPath);
-      file = fileSystem.file(webPath);
+      final Uri? webPath = resolveRequestPathUnder(
+        fs.currentDirectory.childDirectory('web').uri,
+        requestPath,
+        fileSystem: fs,
+        windows: platform.isWindows,
+      );
+      if (webPath != null) {
+        file = fs.file(webPath);
+      }
     }
 
     if (!file.existsSync()) {
@@ -561,6 +587,9 @@ class WebAssetServer implements AssetReader {
 
   /// Tear down the http server running.
   Future<void> dispose() async {
+    if (!_readyCompleter.isCompleted) {
+      _readyCompleter.complete();
+    }
     if (_dwdsInit) {
       await dwds.stop();
     }
@@ -581,11 +610,36 @@ class WebAssetServer implements AssetReader {
 
   final bool useLocalCanvasKit;
 
-  final FileSystem fileSystem;
+  final WebAssetServerContext _context;
 
   String get _buildConfigString {
+    final WebAssetServerContext(
+      :Artifacts artifacts,
+      :FlutterVersion flutterVersion,
+      :FileSystem fs,
+    ) = _context;
+    final wasmHashes = <String, String>{};
+    for (final String path in _webMemoryFS.files.keys) {
+      if (path.endsWith('.wasm')) {
+        wasmHashes[path] = crypto.sha256.convert(_webMemoryFS.files[path]!).toString();
+      }
+    }
+    final String canvasKitPath = artifacts.getHostArtifact(HostArtifact.flutterWebSdk).path;
+    final Directory canvasKitDirectory = fs.directory(fs.path.join(canvasKitPath, 'canvaskit'));
+    if (canvasKitDirectory.existsSync()) {
+      for (final File file in canvasKitDirectory.listSync(recursive: true).whereType<File>()) {
+        if (file.path.endsWith('.wasm')) {
+          final String relativePath = fs.path
+              .relative(file.path, from: canvasKitDirectory.path)
+              .replaceAll(r'\', '/');
+          wasmHashes[relativePath] = crypto.sha256.convert(file.readAsBytesSync()).toString();
+        }
+      }
+    }
+
     final buildConfig = <String, Object>{
-      'engineRevision': globals.flutterVersion.engineRevision,
+      'engineRevision': flutterVersion.engineRevision,
+      'wasmHashes': wasmHashes,
       'builds': <Object>[
         <String, Object>{
           'compileTarget': 'dartdevc',
@@ -603,24 +657,25 @@ _flutter.buildConfig = ${jsonEncode(buildConfig)};
 ''';
   }
 
-  File get _flutterJsFile => fileSystem.file(
-    fileSystem.path.join(
-      globals.artifacts!.getHostArtifact(HostArtifact.flutterJsDirectory).path,
-      'flutter.js',
-    ),
-  );
+  File get _flutterJsFile {
+    final WebAssetServerContext(:Artifacts artifacts, :FileSystem fs) = _context;
+    return fs.file(
+      fs.path.join(artifacts.getHostArtifact(HostArtifact.flutterJsDirectory).path, 'flutter.js'),
+    );
+  }
 
   String get _flutterBootstrapJsContent {
     final WebTemplate bootstrapTemplate = getWebTemplate(
-      fileSystem,
+      _context.fs,
       'flutter_bootstrap.js',
-      generateDefaultFlutterBootstrapScript(includeServiceWorkerSettings: false),
+      generateDefaultFlutterBootstrapScript(),
     );
     return bootstrapTemplate.withSubstitutions(
-      baseHref: '/',
-      serviceWorkerVersion: null,
+      baseHref: _baseHref ?? '/',
       buildConfig: _buildConfigString,
       flutterJsFile: _flutterJsFile,
+      logger: _context.logger,
+      webDefines: _webDefines,
     );
   }
 
@@ -632,23 +687,28 @@ _flutter.buildConfig = ${jsonEncode(buildConfig)};
   }
 
   shelf.Response _serveIndexHtml() {
-    final WebTemplate indexHtml = getWebTemplate(fileSystem, 'index.html', _kDefaultIndex);
+    final WebTemplate indexHtml = getWebTemplate(_context.fs, 'index.html', _kDefaultIndex);
     return shelf.Response.ok(
       indexHtml.withSubstitutions(
-        // Currently, we don't support --base-href for the "run" command.
-        baseHref: '/',
+        baseHref: _baseHref ?? '/',
         // Currently, we don't support --static-assets-url for the "run" command.
         staticAssetsUrl: '/',
-        serviceWorkerVersion: null,
         buildConfig: _buildConfigString,
         flutterJsFile: _flutterJsFile,
         flutterBootstrapJs: _flutterBootstrapJsContent,
+        logger: _context.logger,
+        webDefines: _webDefines,
       ),
+      encoding: utf8,
       headers: <String, String>{HttpHeaders.contentTypeHeader: 'text/html'},
     );
   }
 
-  // Attempt to resolve `path` to a dart file.
+  /// File extensions that may legitimately be requested from the project and
+  /// Flutter SDK roots for source-map resolution.
+  static const _sourceMapExtensions = <String>{'.dart', '.map'};
+
+  /// Attempts to resolve [path] to a dart file.
   File _resolveDartFile(String path) {
     // Return the actual file objects so that local engine changes are automatically picked up.
     switch (path) {
@@ -656,74 +716,110 @@ _flutter.buildConfig = ${jsonEncode(buildConfig)};
         return _resolveDartSdkJsFile;
       case 'dart_sdk.js.map':
         return _resolveDartSdkJsMapFile;
-    }
-    // This is the special generated entrypoint.
-    if (path == 'web_entrypoint.dart') {
-      return entrypointCacheDirectory.childFile('web_entrypoint.dart');
+      case 'web_entrypoint.dart':
+        return entrypointCacheDirectory.childFile('web_entrypoint.dart');
     }
 
-    // If this is a dart file, it must be on the local file system and is
-    // likely coming from a source map request. The tool doesn't currently
-    // consider the case of Dart files as assets.
-    final File dartFile = fileSystem.file(fileSystem.currentDirectory.uri.resolve(path));
-    if (dartFile.existsSync()) {
-      return dartFile;
+    final WebAssetServerContext(:Artifacts artifacts, :FileSystem fs, :Platform platform) =
+        _context;
+    final File missing = fs.currentDirectory.childFile('.non_existent_file');
+    if (!isRelativeRequestPath(path)) {
+      return missing;
     }
 
-    final List<String> segments = path.split('/');
-    if (segments.first.isEmpty) {
-      segments.removeAt(0);
-    }
-
-    // The file might have been a package file which is signaled by a
-    // `/packages/<package>/<path>` request.
-    if (segments.first == 'packages') {
-      final Uri? filePath = _packages.resolve(
-        Uri(scheme: 'package', pathSegments: segments.skip(1)),
+    final String extension = fs.path.extension(path);
+    if (_sourceMapExtensions.contains(extension)) {
+      // If this is a dart file, it must be on the local file system and is
+      // likely coming from a source map request. The tool doesn't currently
+      // consider the case of Dart files as assets.
+      final Uri? dartFileUri = resolveRequestPathUnder(
+        fs.currentDirectory.uri,
+        path,
+        fileSystem: fs,
+        windows: platform.isWindows,
       );
-      if (filePath != null) {
-        final File packageFile = fileSystem.file(filePath);
-        if (packageFile.existsSync()) {
-          return packageFile;
+      if (dartFileUri != null) {
+        final File dartFile = fs.file(dartFileUri);
+        if (dartFile.existsSync()) {
+          return dartFile;
+        }
+      }
+
+      final List<String> segments = path.split('/');
+      if (segments.first.isEmpty) {
+        segments.removeAt(0);
+      }
+
+      // The file might have been a package file which is signaled by a
+      // `/packages/<package>/<path>` request. The rest of the path is resolved
+      // below the package's root like any other search root, rather than
+      // through a `package:` URI built from the request segments.
+      if (segments.length >= 3 && segments.first == 'packages') {
+        final Package? package = _packages[segments[1]];
+        if (package != null) {
+          final Uri? packageFileUri = resolveRequestPathUnder(
+            package.packageUriRoot,
+            segments.skip(2).join('/'),
+            fileSystem: fs,
+            windows: platform.isWindows,
+          );
+          if (packageFileUri != null) {
+            final File packageFile = fs.file(packageFileUri);
+            if (packageFile.existsSync()) {
+              return packageFile;
+            }
+          }
+        }
+      }
+
+      // Otherwise it must be a Dart SDK source or a Flutter Web SDK source.
+      final Directory dartSdkParent = fs
+          .directory(
+            artifacts.getArtifactPath(
+              Artifact.engineDartSdkPath,
+              platform: TargetPlatform.web_javascript,
+            ),
+          )
+          .parent;
+      final Uri? dartSdkFileUri = resolveRequestPathUnder(
+        dartSdkParent.uri,
+        path,
+        fileSystem: fs,
+        windows: platform.isWindows,
+      );
+      if (dartSdkFileUri != null) {
+        final File dartSdkFile = fs.file(dartSdkFileUri);
+        if (dartSdkFile.existsSync()) {
+          return dartSdkFile;
+        }
+      }
+
+      final Directory flutterWebSdk = fs.directory(
+        artifacts.getHostArtifact(HostArtifact.flutterWebSdk),
+      );
+      final Uri? webSdkFileUri = resolveRequestPathUnder(
+        flutterWebSdk.uri,
+        path,
+        fileSystem: fs,
+        windows: platform.isWindows,
+      );
+      if (webSdkFileUri != null) {
+        final File webSdkFile = fs.file(webSdkFileUri);
+        if (webSdkFile.existsSync()) {
+          return webSdkFile;
         }
       }
     }
 
-    // Otherwise it must be a Dart SDK source or a Flutter Web SDK source.
-    final Directory dartSdkParent = fileSystem
-        .directory(
-          globals.artifacts!.getArtifactPath(
-            Artifact.engineDartSdkPath,
-            platform: TargetPlatform.web_javascript,
-          ),
-        )
-        .parent;
-    final File dartSdkFile = fileSystem.file(dartSdkParent.uri.resolve(path));
-    if (dartSdkFile.existsSync()) {
-      return dartSdkFile;
-    }
-
-    final Directory flutterWebSdk = fileSystem.directory(
-      globals.artifacts!.getHostArtifact(HostArtifact.flutterWebSdk),
-    );
-    final File webSdkFile = fileSystem.file(flutterWebSdk.uri.resolve(path));
-
-    return webSdkFile;
+    return missing;
   }
 
-  File get _resolveDartSdkJsFile {
-    final Map<WebRendererMode, HostArtifact> dartSdkArtifactMap = _ddcModuleSystem
-        ? kDdcLibraryBundleDartSdkJsArtifactMap
-        : kAmdDartSdkJsArtifactMap;
-    return fileSystem.file(globals.artifacts!.getHostArtifact(dartSdkArtifactMap[webRenderer]!));
-  }
+  File get _resolveDartSdkJsFile =>
+      _context.fs.file(_context.artifacts.getHostArtifact(kDDCSdkArtifactMap[webRenderer]!));
 
-  File get _resolveDartSdkJsMapFile {
-    final Map<WebRendererMode, HostArtifact> dartSdkArtifactMap = _ddcModuleSystem
-        ? kDdcLibraryBundleDartSdkJsMapArtifactMap
-        : kAmdDartSdkJsMapArtifactMap;
-    return fileSystem.file(globals.artifacts!.getHostArtifact(dartSdkArtifactMap[webRenderer]!));
-  }
+  File get _resolveDartSdkJsMapFile => _context.fs.file(
+    _context.artifacts.getHostArtifact(kDDCSdkSourcemapsArtifactMap[webRenderer]!),
+  );
 
   @override
   Future<String?> dartSourceContents(String serverPath) async {

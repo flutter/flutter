@@ -91,7 +91,11 @@ class FlutterWindowsViewSpy : public FlutterWindowsView {
  public:
   FlutterWindowsViewSpy(FlutterWindowsEngine* engine,
                         std::unique_ptr<WindowBindingHandler> handler)
-      : FlutterWindowsView(kImplicitViewId, engine, std::move(handler)) {}
+      : FlutterWindowsView(kImplicitViewId,
+                           engine,
+                           std::move(handler),
+                           false,
+                           BoxConstraints()) {}
 
  protected:
   virtual std::shared_ptr<AccessibilityBridgeWindows>
@@ -111,6 +115,7 @@ std::unique_ptr<FlutterWindowsEngine> GetTestEngine() {
   properties.assets_path = L"C:\\foo\\flutter_assets";
   properties.icu_data_path = L"C:\\foo\\icudtl.dat";
   properties.aot_library_path = L"C:\\foo\\aot.so";
+  properties.impeller_switch = DefaultImpeller;
   FlutterProjectBundle project(properties);
   auto engine = std::make_unique<FlutterWindowsEngine>(project);
 
@@ -257,6 +262,39 @@ TEST(AccessibilityBridgeWindows, GetParent) {
             node1_delegate->GetParent());
 }
 
+TEST(AccessibilityBridgeWindows, ChildLookupAfterSemanticsChildRemoval) {
+  auto engine = GetTestEngine();
+  FlutterWindowsViewSpy view{
+      engine.get(), std::make_unique<NiceMock<MockWindowBindingHandler>>()};
+  EngineModifier modifier{engine.get()};
+  modifier.SetImplicitView(&view);
+  view.OnUpdateSemanticsEnabled(true);
+
+  auto bridge = view.accessibility_bridge().lock();
+  PopulateAXTree(bridge);
+  auto root = bridge->GetFlutterPlatformNodeDelegateFromID(0).lock();
+  ASSERT_NE(root, nullptr);
+  ASSERT_EQ(root->GetChildCount(), 2);
+  ASSERT_NE(root->ChildAtIndex(1), nullptr);
+
+  FlutterSemanticsFlags flags{};
+  FlutterSemanticsNode2 update{sizeof(FlutterSemanticsNode2), 0};
+  int32_t children[] = {1};
+  update.flags2 = &flags;
+  update.child_count = 1;
+  update.children_in_traversal_order = children;
+  update.children_in_hit_test_order = children;
+  bridge->AddFlutterSemanticsNodeUpdate(update);
+  bridge->CommitUpdates();
+
+  ASSERT_EQ(root->GetChildCount(), 1);
+  auto remaining = bridge->GetFlutterPlatformNodeDelegateFromID(1).lock();
+  ASSERT_NE(remaining, nullptr);
+  ASSERT_NE(remaining->GetNativeViewAccessible(), nullptr);
+  EXPECT_EQ(root->ChildAtIndex(0), remaining->GetNativeViewAccessible());
+  EXPECT_EQ(root->ChildAtIndex(1), nullptr);
+}
+
 TEST(AccessibilityBridgeWindows, GetParentOnRootRetunsNullptr) {
   auto engine = GetTestEngine();
   FlutterWindowsViewSpy view{
@@ -396,6 +434,16 @@ TEST(AccessibilityBridgeWindows, OnDocumentSelectionChanged) {
   ExpectWinEventFromAXEventOnFocusNode(
       1, ui::AXEventGenerator::Event::DOCUMENT_SELECTION_CHANGED,
       ax::mojom::Event::kDocumentSelectionChanged, 2);
+}
+
+TEST(AccessibilityBridgeWindows, OnAccessibilityEnabledChanged) {
+  ExpectWinEventFromAXEvent(1, ui::AXEventGenerator::Event::ENABLED_CHANGED,
+                            ax::mojom::Event::kStateChanged);
+}
+
+TEST(AccessibilityBridgeWindows, OnAccessibilityReadOnlyChanged) {
+  ExpectWinEventFromAXEvent(1, ui::AXEventGenerator::Event::READONLY_CHANGED,
+                            ax::mojom::Event::kStateChanged);
 }
 
 }  // namespace testing

@@ -2,10 +2,6 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-import 'package:analyzer/dart/constant/value.dart';
-import 'package:analyzer/dart/element/element2.dart' as analyzer;
-import 'package:analyzer/dart/element/element2.dart';
-import 'package:analyzer/dart/element/type.dart';
 import 'package:built_collection/built_collection.dart';
 import 'package:code_builder/code_builder.dart' as cb;
 import 'package:dart_style/dart_style.dart';
@@ -13,10 +9,7 @@ import 'package:pub_semver/pub_semver.dart';
 
 import '../base/file_system.dart';
 import '../project.dart';
-import 'dependency_graph.dart';
-import 'preview_details.dart';
-
-typedef _PreviewMappingEntry = MapEntry<PreviewPath, LibraryPreviewNode>;
+import 'dtd_types.dart';
 
 /// Generates the Dart source responsible for importing widget previews from the developer's project
 /// into the widget preview scaffold.
@@ -25,85 +18,81 @@ class PreviewCodeGenerator {
 
   final FileSystem fs;
 
-  /// The project for the widget preview scaffold found under `.dart_tool/` in the developer's
+  /// The project for the widget preview scaffold found under `.widget_preview/` in the developer's
   /// project.
   final FlutterProject widgetPreviewScaffoldProject;
 
-  static const _kBuilderType = 'Builder';
-  static const _kBuilderLibraryUri = 'package:flutter/widgets.dart';
-  static const _kBuilderProperty = 'builder';
+  static const _kBuildMultiWidgetPreview = 'buildMultiWidgetPreview';
+  static const _kBuildWidgetPreview = 'buildWidgetPreview';
+  static const _kBuildWidgetPreviewError = 'buildWidgetPreviewError';
+  static const _kColumn = 'column';
+  static const _kDependencyHasErrors = 'dependencyHasErrors';
+  static const _kLine = 'line';
   static const _kListType = 'List';
+  static const _kPackageName = 'packageName';
+  static const _kPackageUri = 'packageUri';
+  static const _kPreview = 'preview';
+  static const _kPreviewFunction = 'previewFunction';
+  static const _kPreviewFunctionName = 'functionName';
   static const _kPreviewsFunctionName = 'previews';
+  static const _kScriptUri = 'scriptUri';
+  static const _kTransform = 'transform';
+  static const _kTransformedPreview = 'transformedPreview';
+  static const _kUtilsUri = 'utils.dart';
   static const _kWidgetPreviewClass = 'WidgetPreview';
   static const _kWidgetPreviewLibraryUri = 'widget_preview.dart';
 
   static String getGeneratedPreviewFilePath(FileSystem fs) =>
       fs.path.join('lib', 'src', 'generated_preview.dart');
 
-  // TODO(bkonyi): update generated example now that we're computing constants
-  /// Generates code used by the widget preview scaffold based on the preview instances listed in
-  /// [previews].
-  ///
-  /// The generated file will contain a single top level function named `previews()` which returns
-  /// a `List<WidgetPreview>` that contains each widget preview defined in [previews].
-  ///
-  /// An example of a formatted generated file containing previews from two files could be:
-  ///
-  /// ```dart
-  /// import 'widget_preview.dart' as _i1;
-  /// import 'package:splash/foo.dart' as _i2;
-  /// import 'package:splash/main.dart' as _i3;
-  /// import 'package:flutter/widgets.dart' as _i4;
-  ///
-  /// List<_i1.WidgetPreview> previews() => [
-  ///   _i1.WidgetPreview(height: 100.0, width: 10000.0, child: _i2.preview()),
-  ///   _i1.WidgetPreview(
-  ///     name: 'Foo',
-  ///     height: 50 + 20,
-  ///     width: 200.0,
-  ///     textScaleFactor: 2.0,
-  ///     child: _i3.preview(),
-  ///   ),
-  ///   _i1.WidgetPreview(
-  ///     name: 'Baz',
-  ///     height: 50.0,
-  ///     width: 200.0,
-  ///     textScaleFactor: 3.0,
-  ///     child: _i2.stateInjector(_i3.preview()),
-  ///   ),
-  ///   _i1.WidgetPreview(name: 'Bar', child: _i4.Builder(builder: _i3.preview2())),
-  ///   _i1.WidgetPreview(name: 'Constructor preview', height: 50.0, width: 100.0, child: _i3.MyWidget()),
-  ///   _i1.WidgetPreview(
-  ///     name: 'Named constructor preview',
-  ///     height: 50.0,
-  ///     width: 100.0,
-  ///     child: _i3.MyWidget.preview(),
-  ///   ),
-  ///   _i1.WidgetPreview(
-  ///     name: 'Static preview',
-  ///     height: 50.0,
-  ///     width: 100.0,
-  ///     child: _i3.MyWidget.staticPreview(),
-  ///   ),
-  /// ];
-  /// ```
-  void populatePreviewsInGeneratedPreviewScaffold(PreviewDependencyGraph previews) {
+  static String getGeneratedDtdConnectionInfoFilePath(FileSystem fs) =>
+      fs.path.join('lib', 'src', 'dtd', 'dtd_connection_info.dart');
+
+  void populateDtdConnectionInfo({
+    required Uri dtdUri,
+    required String widgetPreviewServiceName,
+    required String widgetPreviewScaffoldStreamName,
+    required String projectRootPath,
+  }) {
     final emitter = cb.DartEmitter.scoped(useNullSafetySyntax: true);
     final lib = cb.Library(
-      (cb.LibraryBuilder b) => b.body.addAll(<cb.Spec>[
-        cb.Method(
-          (cb.MethodBuilder b) => _buildGeneratedPreviewMethod(
-            allocator: emitter.allocator,
-            previews: previews,
-            builder: b,
-          ),
-        ),
-      ]),
+      (cb.LibraryBuilder b) => b
+        ..ignoreForFile.add('implementation_imports')
+        ..body.addAll(<cb.Spec>[
+          cb.Field((b) {
+            b
+              ..name = 'kWidgetPreviewDtdUri'
+              ..modifier = cb.FieldModifier.constant
+              ..type = cb.refer('String')
+              ..assignment = cb.literalString(dtdUri.toString()).code;
+          }),
+          cb.Field((b) {
+            b
+              ..name = 'kWidgetPreviewService'
+              ..modifier = cb.FieldModifier.constant
+              ..type = cb.refer('String')
+              ..assignment = cb.literalString(widgetPreviewServiceName).code;
+          }),
+          cb.Field((b) {
+            b
+              ..name = 'kWidgetPreviewScaffoldStream'
+              ..modifier = cb.FieldModifier.constant
+              ..type = cb.refer('String')
+              ..assignment = cb.literalString(widgetPreviewScaffoldStreamName).code;
+          }),
+          cb.Field((b) {
+            b
+              ..name = 'kProjectRootPath'
+              ..modifier = cb.FieldModifier.constant
+              ..type = cb.refer('String')
+              ..assignment = cb.literalString(projectRootPath, raw: true).code;
+          }),
+        ]),
     );
-    final File generatedPreviewFile = fs.file(
-      widgetPreviewScaffoldProject.directory.uri.resolve(getGeneratedPreviewFilePath(fs)),
+    final File generatedDtdConnectionInfoFile = fs.file(
+      widgetPreviewScaffoldProject.directory.uri.resolve(getGeneratedDtdConnectionInfoFilePath(fs)),
     );
-    generatedPreviewFile.writeAsStringSync(
+    generatedDtdConnectionInfoFile.writeAsStringSync(
       // Format the generated file for readability, particularly during feature development.
       // Note: we don't really care _how_ this is formatted, just that it's formatted, so we don't
       // specify a language version.
@@ -111,37 +100,88 @@ class PreviewCodeGenerator {
     );
   }
 
+  /// Generates code used by the widget preview scaffold based on the preview instances listed in
+  /// [update].
+  ///
+  /// The generated file will contain a single top level function named `previews()` which returns
+  /// a `List<WidgetPreview>` that contains each widget preview defined in [update].
+  ///
+  /// An example of a formatted generated file containing previews from two files could be:
+  ///
+  /// ```dart
+  /// // ignore_for_file: implementation_imports
+  /// // ignore_for_file: no_leading_underscores_for_library_prefixes
+  ///
+  /// import 'widget_preview.dart' as _i1;
+  /// import 'utils.dart' as _i2;
+  /// import 'package:splash/foo.dart' as _i3;
+  /// import 'package:flutter/src/widget_previews/widget_previews.dart' as _i4;
+  /// import 'package:splash/custom_previews.dart' as _i5;
+  ///
+  /// List<_i1.WidgetPreview> previews() => [
+  ///   _i2.buildWidgetPreview(
+  ///     packageName: 'splash',
+  ///     scriptUri: 'file:///path/to/splash/lib/foo.dart',
+  ///     line: 4,
+  ///     column: 1,
+  ///     previewFunction: () => _i3.preview(),
+  ///     transformedPreview: const _i4.Preview().transform(),
+  ///   ),
+  ///   ..._i2.buildMultiWidgetPreview(
+  ///     packageName: 'splash',
+  ///     scriptUri: 'file:///path/to/splash/lib/custom_previews.dart',
+  ///     line: 10,
+  ///     column: 1,
+  ///     previewFunction: () => _i5.multiPreview(),
+  ///     preview: const _i5.BrightnessPreview(name: 'Foo'),
+  ///   ),
+  /// ];
+  /// ```
+  void populatePreviewsInGeneratedPreviewScaffold(FlutterWidgetPreviews update) {
+    final allocator = PreviewPrefixedAllocator()..populateKnownImportPrefixes(update.namespaces);
+    final emitter = cb.DartEmitter(useNullSafetySyntax: true, allocator: allocator);
+    final lib = cb.Library(
+      (cb.LibraryBuilder b) => b
+        ..ignoreForFile.add('implementation_imports')
+        ..body.addAll(<cb.Spec>[
+          cb.Method(
+            (cb.MethodBuilder b) => _buildGeneratedPreviewMethod(previews: update, builder: b),
+          ),
+        ]),
+    );
+    _writeGeneratedPreviewFile(lib: lib, emitter: emitter);
+  }
+
+  void _writeGeneratedPreviewFile({required cb.Library lib, required cb.DartEmitter emitter}) {
+    final File generatedPreviewFile = fs.file(
+      widgetPreviewScaffoldProject.directory.uri.resolve(getGeneratedPreviewFilePath(fs)),
+    );
+    final code = lib.accept(emitter).toString();
+    generatedPreviewFile.writeAsStringSync(
+      // Format the generated file for readability, particularly during feature development.
+      DartFormatter(languageVersion: Version(3, 7, 0)).format(code),
+    );
+  }
+
   void _buildGeneratedPreviewMethod({
-    required PreviewDependencyGraph previews,
-    required cb.Allocator allocator,
+    required FlutterWidgetPreviews previews,
     required cb.MethodBuilder builder,
   }) {
-    final previewExpressions = <cb.Expression>[];
     // Sort the entries by URI so that the code generator assigns import prefixes in a
     // deterministic manner, mainly for testing purposes. This also results in previews being
     // displayed in the same order across platforms with differing path styles.
-    final List<_PreviewMappingEntry> sortedPreviews = previews.entries.toList()
-      ..sort((_PreviewMappingEntry a, _PreviewMappingEntry b) {
-        return a.key.uri.toString().compareTo(b.key.uri.toString());
+    final List<FlutterWidgetPreviewDetails> sortedPreviews = previews.previews.toList()
+      ..sort((FlutterWidgetPreviewDetails a, FlutterWidgetPreviewDetails b) {
+        return a.scriptUri.toString().compareTo(b.scriptUri.toString());
       });
-    for (final _PreviewMappingEntry(
-          key: (path: String _, :Uri uri),
-          value: LibraryPreviewNode libraryDetails,
-        )
-        in sortedPreviews) {
-      for (final PreviewDetails preview in libraryDetails.previews) {
-        previewExpressions.add(
-          _buildPreviewWidget(
-            allocator: allocator,
-            preview: preview,
-            uri: uri,
-            libraryDetails: libraryDetails,
-          ),
-        );
-      }
-    }
+
     builder
-      ..body = cb.literalList(previewExpressions).code
+      ..body = cb.literalList([
+        for (final preview in sortedPreviews)
+          // Previews can only be defined under the lib/ directory.
+          if (preview.packageName != null)
+            _buildPreviews(preview: preview, uri: preview.libraryUri),
+      ]).code
       ..name = _kPreviewsFunctionName
       ..returns =
           (cb.TypeReferenceBuilder()
@@ -152,168 +192,112 @@ class PreviewCodeGenerator {
               .build();
   }
 
-  cb.Expression _buildPreviewWidget({
-    required cb.Allocator allocator,
-    required PreviewDetails preview,
-    required Uri uri,
-    required LibraryPreviewNode libraryDetails,
-  }) {
-    cb.Expression previewWidget;
-    // TODO(bkonyi): clean up the error related code.
-    if (libraryDetails.hasErrors) {
-      previewWidget = cb.refer('Text', 'package:flutter/material.dart').newInstance(<cb.Expression>[
-        cb.literalString('$uri has errors!'),
-      ]);
-    } else if (libraryDetails.dependencyHasErrors) {
-      previewWidget = cb.refer('Text', 'package:flutter/material.dart').newInstance(<cb.Expression>[
-        cb.literalString('Dependency of $uri has errors!'),
-      ]);
-    } else {
-      previewWidget = cb.refer(preview.functionName, uri.toString()).call(<cb.Expression>[]);
-
-      if (preview.isBuilder) {
-        previewWidget = cb.refer(_kBuilderType, _kBuilderLibraryUri).newInstance(
-          <cb.Expression>[],
-          <String, cb.Expression>{_kBuilderProperty: previewWidget},
-        );
-      }
-
-      if (preview.hasWrapper) {
-        previewWidget = preview.wrapper.toExpression().call(<cb.Expression>[previewWidget]);
-      }
+  cb.Expression _buildPreviews({required FlutterWidgetPreviewDetails preview, required Uri uri}) {
+    final args = <String, cb.Expression>{
+      _kPackageName: cb.literalString(preview.packageName!),
+      _kScriptUri: cb.literalString(preview.scriptUri.toString()),
+      _kLine: cb.literalNum(preview.position.line),
+      _kColumn: cb.literalNum(preview.position.character),
+    };
+    // TODO(bkonyi): improve the error related code.
+    if (preview.hasError || preview.dependencyHasErrors) {
+      return cb.refer(_kBuildWidgetPreviewError, _kUtilsUri).call([], {
+        ...args,
+        _kPackageUri: cb.literalString(uri.toString()),
+        _kPreviewFunctionName: cb.literalString(preview.functionName),
+        _kDependencyHasErrors: cb.literalBool(preview.dependencyHasErrors),
+      });
     }
 
-    previewWidget = cb.Method((cb.MethodBuilder previewBuilder) {
-      previewBuilder.body = previewWidget.code;
-    }).closure;
+    final cb.Expression previewWidget = cb
+        .refer(preview.functionName, uri.toString())
+        .call(<cb.Expression>[]);
 
-    return cb.refer(_kWidgetPreviewClass, _kWidgetPreviewLibraryUri).newInstance(
-      <cb.Expression>[],
-      <String, cb.Expression>{
-        // TODO(bkonyi): try to display the preview name, even if the preview can't be displayed.
-        if (!libraryDetails.dependencyHasErrors &&
-            !libraryDetails.hasErrors) ...<String, cb.Expression>{
-          if (preview.packageName != null)
-            PreviewDetails.kPackageName: cb.literalString(preview.packageName!),
-          ...?_generateCodeFromAnalyzerExpression(
-            allocator: allocator,
-            key: PreviewDetails.kName,
-            object: preview.name,
-          ),
-          ...?_generateCodeFromAnalyzerExpression(
-            allocator: allocator,
-            key: PreviewDetails.kSize,
-            object: preview.size,
-          ),
-          ...?_generateCodeFromAnalyzerExpression(
-            allocator: allocator,
-            key: PreviewDetails.kTextScaleFactor,
-            object: preview.textScaleFactor,
-          ),
-          ...?_generateCodeFromAnalyzerExpression(
-            allocator: allocator,
-            key: PreviewDetails.kTheme,
-            object: preview.theme,
-            isCallback: true,
-          ),
-          ...?_generateCodeFromAnalyzerExpression(
-            allocator: allocator,
-            key: PreviewDetails.kBrightness,
-            object: preview.brightness,
-          ),
-          ...?_generateCodeFromAnalyzerExpression(
-            allocator: allocator,
-            key: PreviewDetails.kLocalizations,
-            object: preview.localizations,
-            isCallback: true,
-          ),
-        },
-        _kBuilderProperty: previewWidget,
-      },
-    );
-  }
+    args.addAll({
+      _kPreviewFunction: cb.Method((builder) => builder.body = previewWidget.code).closure,
+    });
 
-  Map<String, cb.Expression>? _generateCodeFromAnalyzerExpression({
-    required cb.Allocator allocator,
-    required String key,
-    required DartObject? object,
-    bool isCallback = false,
-  }) {
-    if (object == null || object.isNull) {
-      return null;
+    if (preview.isMultiPreview) {
+      return cb.refer(_kBuildMultiWidgetPreview, _kUtilsUri).call([], {
+        ...args,
+        _kPreview: cb.CodeExpression(cb.Code(preview.previewAnnotation)),
+      }).spread;
     }
-    cb.Expression expression = object.toExpression();
-    if (isCallback) {
-      expression = expression.call(<cb.Expression>[]);
-    }
-    return <String, cb.Expression>{key: expression};
+
+    return cb.refer(_kBuildWidgetPreview, _kUtilsUri).call([], {
+      ...args,
+      _kTransformedPreview: cb.CodeExpression(cb.Code(preview.previewAnnotation))
+          .property(_kTransform)
+          .call([]),
+    });
   }
 }
 
-extension on DartObject {
-  cb.Expression toExpression() {
-    final DartType type = this.type!;
-    return switch (type) {
-      DartType(isDartCoreBool: true) => cb.literalBool(toBoolValue()!),
-      DartType(isDartCoreDouble: true) => cb.literalNum(toDoubleValue()!),
-      DartType(isDartCoreInt: true) => cb.literalNum(toIntValue()!),
-      DartType(isDartCoreString: true) => cb.literalString(toStringValue()!),
-      DartType(isDartCoreNull: true) => cb.literalNull,
-      InterfaceType(element3: EnumElement()) => _createEnumInstance(this),
-      InterfaceType() => _createInstance(type, this),
-      FunctionType() => _createTearoff(toFunctionValue()!),
-      _ => throw UnsupportedError('Unexpected DartObject type: $runtimeType'),
-    };
+class PreviewPrefixedAllocator implements cb.Allocator {
+  static const _doNotPrefix = ['dart:core'];
+  static const _kImportPrefix = '_i';
+  static const _kPackageSchemePrefix = 'package:';
+  static const _kDartSchemePrefix = 'dart:';
+
+  static const _internalHelperUris = <String>{
+    PreviewCodeGenerator._kWidgetPreviewLibraryUri,
+    PreviewCodeGenerator._kUtilsUri,
+  };
+
+  final _imports = <String, int>{};
+  static const _kInitialKey = 1;
+  int _keys = _kInitialKey;
+
+  @override
+  String allocate(cb.Reference reference) {
+    final String? symbol = reference.symbol;
+    String? url = reference.url;
+    if (url == null || _doNotPrefix.contains(url)) {
+      return symbol!;
+    }
+    url = _fixUrl(url);
+    return '$_kImportPrefix${_imports.putIfAbsent(url, _nextKey)}.$symbol';
   }
 
-  cb.Expression _createTearoff(ExecutableElement element) {
-    return cb.refer(element.displayName, _elementToLibraryIdentifier(element));
+  void populateKnownImportPrefixes(Map<String, String> imports) {
+    if (_keys != _kInitialKey) {
+      throw StateError(
+        'Attempted to populated known import prefixes when prefixes have been allocated',
+      );
+    }
+    for (final MapEntry(:key, :value) in imports.entries) {
+      final int prefixKey = int.parse(value.substring(_kImportPrefix.length));
+      if (prefixKey >= _keys) {
+        _keys = prefixKey + 1;
+      }
+      final String url = _fixUrl(key);
+      if (_isValidImport(url)) {
+        _imports[url] = prefixKey;
+      }
+    }
   }
 
-  cb.Expression _createEnumInstance(DartObject object) {
-    final VariableElement variable = object.variable!;
-    return switch (variable) {
-      FieldElement(
-        isEnumConstant: true,
-        displayName: final enumValue,
-        enclosingElement: EnumElement(displayName: final enumName),
-      ) =>
-        cb.refer('$enumName.$enumValue', _elementToLibraryIdentifier(variable)),
-      PropertyInducingElement(:final displayName) => cb.refer(
-        displayName,
-        _elementToLibraryIdentifier(variable),
-      ),
-      _ => throw UnsupportedError('Unexpected enum variable type: ${variable.runtimeType}'),
-    };
+  /// Only packages, Dart SDK libraries, and the internal helper files are
+  /// valid imports for the generated preview scaffold. Previews and libraries
+  /// outside of `lib/` cannot be imported into the preview scaffold.
+  static bool _isValidImport(String uri) =>
+      uri.startsWith(_kPackageSchemePrefix) ||
+      uri.startsWith(_kDartSchemePrefix) ||
+      _internalHelperUris.contains(uri);
+
+  int _nextKey() => _keys++;
+
+  @override
+  Iterable<cb.Directive> get imports =>
+      _imports.keys.map((u) => cb.Directive.import(u, as: '$_kImportPrefix${_imports[u]}'));
+}
+
+/// Applies hardcoded fixes to [url].
+///
+/// See [cb.Allocator.imports] for explanations.
+String _fixUrl(String url) {
+  if (url.startsWith('package:fixnum/src/')) {
+    return 'package:fixnum/fixnum.dart';
   }
-
-  cb.Expression _createInstance(InterfaceType dartType, DartObject object) {
-    final ConstructorInvocation constructorInvocation = object.constructorInvocation!;
-    final ConstructorElement constructor = constructorInvocation.constructor;
-    final cb.Expression type = cb.refer(
-      dartType.element3.name3!,
-      _elementToLibraryIdentifier(dartType.element3),
-    );
-    final String? name = constructor.name3 == 'new' ? null : constructor.name3;
-
-    final List<cb.Expression> positionalArguments = constructorInvocation.positionalArguments
-        .map((e) => e.toExpression())
-        .toList();
-    final namedArguments = <String, cb.Expression>{
-      for (final MapEntry(key: name, :value) in constructorInvocation.namedArguments.entries)
-        name: value.toExpression(),
-    };
-    // TODO(bkonyi): handle type arguments?
-    final typeArguments = <cb.Reference>[];
-    return cb.InvokeExpression.constOf(
-      type,
-      positionalArguments,
-      namedArguments,
-      typeArguments,
-      name,
-    );
-  }
-
-  /// Returns the import URI for the [analyzer.LibraryElement] containing [element].
-  String? _elementToLibraryIdentifier(analyzer.Element? element) => element?.library!.identifier;
+  return url;
 }

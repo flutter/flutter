@@ -16,7 +16,7 @@ import '../../src/common.dart';
 
 void main() {
   group('LLDBInitMigration', () {
-    testWithoutContext('fails if Xcode project is not found', () async {
+    test('fails if Xcode project is not found', () async {
       final memoryFileSystem = MemoryFileSystem();
       final testLogger = BufferLogger.test();
 
@@ -34,11 +34,18 @@ void main() {
       );
 
       await migration.migrate();
-      expect(testLogger.errorText, contains('Xcode project not found'));
+      expect(testLogger.traceText, contains('Xcode project not found'));
+      expect(
+        testLogger.errorText,
+        contains(
+          'Running Flutter in debug mode on new iOS versions requires a LLDB Init File, but the '
+          'scheme does not have it set.',
+        ),
+      );
     });
 
     group('get scheme file', () {
-      testWithoutContext('fails if Xcode project info not found', () async {
+      test('fails if Xcode project info not found', () async {
         final memoryFileSystem = MemoryFileSystem();
         final testLogger = BufferLogger.test();
         final project = FakeXcodeProject(
@@ -57,32 +64,17 @@ void main() {
           fileSystem: memoryFileSystem,
         );
         await migration.migrate();
-        expect(testLogger.errorText, contains('Unable to get Xcode project info.'));
+        expect(testLogger.traceText, contains('Unable to get Xcode project info.'));
+        expect(
+          testLogger.errorText,
+          contains(
+            'Running Flutter in debug mode on new iOS versions requires a LLDB Init File, but the '
+            'scheme does not have it set.',
+          ),
+        );
       });
 
-      testWithoutContext('fails if Xcode workspace not found', () async {
-        final memoryFileSystem = MemoryFileSystem();
-        final testLogger = BufferLogger.test();
-        final project = FakeXcodeProject(
-          platform: SupportedPlatform.ios.name,
-          fileSystem: memoryFileSystem,
-          logger: testLogger,
-        );
-        _createProjectFiles(project);
-        project.xcodeWorkspace = null;
-
-        final migration = LLDBInitMigration(
-          project,
-          BuildInfo.debug,
-          testLogger,
-          environmentType: EnvironmentType.physical,
-          fileSystem: memoryFileSystem,
-        );
-        await migration.migrate();
-        expect(testLogger.errorText, contains('Xcode workspace not found.'));
-      });
-
-      testWithoutContext('fails if scheme not found', () async {
+      test('fails if scheme not found', () async {
         final memoryFileSystem = MemoryFileSystem();
         final testLogger = BufferLogger.test();
         final project = FakeXcodeProject(
@@ -100,14 +92,13 @@ void main() {
           environmentType: EnvironmentType.physical,
           fileSystem: memoryFileSystem,
         );
-        await migration.migrate();
-        expect(
-          testLogger.errorText,
+        await expectToolExitLater(
+          migration.migrate(),
           contains('You must specify a --flavor option to select one of the available schemes.'),
         );
       });
 
-      testWithoutContext('fails if scheme file not found', () async {
+      test('fails if scheme file not found', () async {
         final memoryFileSystem = MemoryFileSystem();
         final testLogger = BufferLogger.test();
         final project = FakeXcodeProject(
@@ -125,11 +116,18 @@ void main() {
           fileSystem: memoryFileSystem,
         );
         await migration.migrate();
-        expect(testLogger.errorText, contains('Unable to get scheme file for Runner.'));
+        expect(testLogger.traceText, contains('Unable to get scheme file for Runner.'));
+        expect(
+          testLogger.errorText,
+          contains(
+            'Running Flutter in debug mode on new iOS versions requires a LLDB Init File, but the '
+            'Runner scheme does not have it set.',
+          ),
+        );
       });
     });
 
-    testWithoutContext('does nothing if both Launch and Test are already migrated', () async {
+    test('does nothing if both Launch and Test are already migrated', () async {
       final memoryFileSystem = MemoryFileSystem();
       final testLogger = BufferLogger.test();
       final project = FakeXcodeProject(
@@ -156,7 +154,7 @@ void main() {
       expect(testLogger.errorText, isEmpty);
     });
 
-    testWithoutContext('prints error if only Launch action is migrated', () async {
+    test('prints error if only Launch action is migrated', () async {
       final memoryFileSystem = MemoryFileSystem();
       final testLogger = BufferLogger.test();
       final project = FakeXcodeProject(
@@ -190,7 +188,7 @@ void main() {
       );
     });
 
-    testWithoutContext('prints error if only Test action is migrated', () async {
+    test('prints error if only Test action is migrated', () async {
       final memoryFileSystem = MemoryFileSystem();
       final testLogger = BufferLogger.test();
       final project = FakeXcodeProject(
@@ -218,12 +216,12 @@ void main() {
         testLogger.errorText,
         contains(
           'Running Flutter in debug mode on new iOS versions requires a LLDB '
-          'Init File, but the Launch action in the Runner scheme does not have it set.',
+          'Init File, but the Run action in the Runner scheme does not have it set.',
         ),
       );
     });
 
-    testWithoutContext(
+    test(
       'print error if customLLDBInitFile already exists and does not contain flutter lldbinit',
       () async {
         final memoryFileSystem = MemoryFileSystem();
@@ -253,106 +251,97 @@ void main() {
       },
     );
 
-    testWithoutContext(
-      'skips if customLLDBInitFile already exists and contain flutter lldbinit',
-      () async {
-        final memoryFileSystem = MemoryFileSystem();
-        final testLogger = BufferLogger.test();
-        final project = FakeXcodeProject(
-          platform: SupportedPlatform.ios.name,
-          fileSystem: memoryFileSystem,
-          logger: testLogger,
-        );
-        _createProjectFiles(project);
-        memoryFileSystem.file('non_flutter/.lldbinit')
-          ..createSync(recursive: true)
-          ..writeAsStringSync('command source /path/to/Flutter/ephemeral/flutter_lldbinit');
-        project.xcodeProjectSchemeFile().writeAsStringSync(
-          _validScheme(lldbInitFile: '\n      customLLDBInitFile = "non_flutter/.lldbinit"'),
-        );
+    test('skips if customLLDBInitFile already exists and contain flutter lldbinit', () async {
+      final memoryFileSystem = MemoryFileSystem();
+      final testLogger = BufferLogger.test();
+      final project = FakeXcodeProject(
+        platform: SupportedPlatform.ios.name,
+        fileSystem: memoryFileSystem,
+        logger: testLogger,
+      );
+      _createProjectFiles(project);
+      memoryFileSystem.file('non_flutter/.lldbinit')
+        ..createSync(recursive: true)
+        ..writeAsStringSync('command source /path/to/Flutter/ephemeral/flutter_lldbinit');
+      project.xcodeProjectSchemeFile().writeAsStringSync(
+        _validScheme(lldbInitFile: '\n      customLLDBInitFile = "non_flutter/.lldbinit"'),
+      );
 
-        final migration = LLDBInitMigration(
-          project,
-          BuildInfo.debug,
-          testLogger,
-          environmentType: EnvironmentType.physical,
-          fileSystem: memoryFileSystem,
-        );
-        await migration.migrate();
-        expect(testLogger.errorText, isEmpty);
-      },
-    );
+      final migration = LLDBInitMigration(
+        project,
+        BuildInfo.debug,
+        testLogger,
+        environmentType: EnvironmentType.physical,
+        fileSystem: memoryFileSystem,
+      );
+      await migration.migrate();
+      expect(testLogger.errorText, isEmpty);
+    });
 
-    testWithoutContext(
-      'prints error if customLLDBInitFile already exists and not both Launch and Test contain flutter lldbinit',
-      () async {
-        final memoryFileSystem = MemoryFileSystem();
-        final testLogger = BufferLogger.test();
-        final project = FakeXcodeProject(
-          platform: SupportedPlatform.ios.name,
-          fileSystem: memoryFileSystem,
-          logger: testLogger,
-        );
-        _createProjectFiles(project);
-        memoryFileSystem.file('non_flutter/.lldbinit')
-          ..createSync(recursive: true)
-          ..writeAsStringSync('command source /path/to/Flutter/ephemeral/flutter_lldbinit');
-        project.xcodeProjectSchemeFile().writeAsStringSync(
-          _validScheme(
-            lldbInitFile: '\n      customLLDBInitFile = "non_flutter/.lldbinit"',
-            testLLDBInitFile: '\n      customLLDBInitFile = "non_flutter/.test_lldbinit"',
-          ),
-        );
+    test('prints error if customLLDBInitFile already exists and not both Launch and Test contain flutter lldbinit', () async {
+      final memoryFileSystem = MemoryFileSystem();
+      final testLogger = BufferLogger.test();
+      final project = FakeXcodeProject(
+        platform: SupportedPlatform.ios.name,
+        fileSystem: memoryFileSystem,
+        logger: testLogger,
+      );
+      _createProjectFiles(project);
+      memoryFileSystem.file('non_flutter/.lldbinit')
+        ..createSync(recursive: true)
+        ..writeAsStringSync('command source /path/to/Flutter/ephemeral/flutter_lldbinit');
+      project.xcodeProjectSchemeFile().writeAsStringSync(
+        _validScheme(
+          lldbInitFile: '\n      customLLDBInitFile = "non_flutter/.lldbinit"',
+          testLLDBInitFile: '\n      customLLDBInitFile = "non_flutter/.test_lldbinit"',
+        ),
+      );
 
-        final migration = LLDBInitMigration(
-          project,
-          BuildInfo.debug,
-          testLogger,
-          environmentType: EnvironmentType.physical,
-          fileSystem: memoryFileSystem,
-        );
-        await migration.migrate();
-        expect(
-          testLogger.errorText,
-          contains('Running Flutter in debug mode on new iOS versions requires a LLDB Init File'),
-        );
-      },
-    );
+      final migration = LLDBInitMigration(
+        project,
+        BuildInfo.debug,
+        testLogger,
+        environmentType: EnvironmentType.physical,
+        fileSystem: memoryFileSystem,
+      );
+      await migration.migrate();
+      expect(
+        testLogger.errorText,
+        contains('Running Flutter in debug mode on new iOS versions requires a LLDB Init File'),
+      );
+    });
 
-    testWithoutContext(
-      'parses customLLDBInitFile if already exists and replaces Xcode build settings',
-      () async {
-        final memoryFileSystem = MemoryFileSystem();
-        final testLogger = BufferLogger.test();
-        final project = FakeXcodeProject(
-          platform: SupportedPlatform.ios.name,
-          fileSystem: memoryFileSystem,
-          logger: testLogger,
-          buildSettings: <String, String>{'SRCROOT': 'src_root'},
-        );
-        _createProjectFiles(project);
-        memoryFileSystem.file('src_root/non_flutter/.lldbinit')
-          ..createSync(recursive: true)
-          ..writeAsStringSync('command source /path/to/Flutter/ephemeral/flutter_lldbinit');
-        project.xcodeProjectSchemeFile().writeAsStringSync(
-          _validScheme(
-            lldbInitFile: '\n      customLLDBInitFile = "\$(SRCROOT)/non_flutter/.lldbinit"',
-          ),
-        );
+    test('parses customLLDBInitFile if already exists and replaces Xcode build settings', () async {
+      final memoryFileSystem = MemoryFileSystem();
+      final testLogger = BufferLogger.test();
+      final project = FakeXcodeProject(
+        platform: SupportedPlatform.ios.name,
+        fileSystem: memoryFileSystem,
+        logger: testLogger,
+        buildSettings: <String, String>{'SRCROOT': 'src_root'},
+      );
+      _createProjectFiles(project);
+      memoryFileSystem.file('src_root/non_flutter/.lldbinit')
+        ..createSync(recursive: true)
+        ..writeAsStringSync('command source /path/to/Flutter/ephemeral/flutter_lldbinit');
+      project.xcodeProjectSchemeFile().writeAsStringSync(
+        _validScheme(
+          lldbInitFile: '\n      customLLDBInitFile = "\$(SRCROOT)/non_flutter/.lldbinit"',
+        ),
+      );
 
-        final migration = LLDBInitMigration(
-          project,
-          BuildInfo.debug,
-          testLogger,
-          environmentType: EnvironmentType.physical,
-          fileSystem: memoryFileSystem,
-        );
-        await migration.migrate();
-        expect(testLogger.errorText, isEmpty);
-      },
-    );
+      final migration = LLDBInitMigration(
+        project,
+        BuildInfo.debug,
+        testLogger,
+        environmentType: EnvironmentType.physical,
+        fileSystem: memoryFileSystem,
+      );
+      await migration.migrate();
+      expect(testLogger.errorText, isEmpty);
+    });
 
-    testWithoutContext('prints error if LaunchAction is missing', () async {
+    test('prints error if LaunchAction is missing', () async {
       final memoryFileSystem = MemoryFileSystem();
       final testLogger = BufferLogger.test();
       final project = FakeXcodeProject(
@@ -371,10 +360,17 @@ void main() {
         fileSystem: memoryFileSystem,
       );
       await migration.migrate();
-      expect(testLogger.errorText, contains('Failed to find LaunchAction for the Scheme'));
+      expect(testLogger.traceText, contains('Failed to find LaunchAction for the Scheme'));
+      expect(
+        testLogger.errorText,
+        contains(
+          'Running Flutter in debug mode on new iOS versions requires a LLDB Init File, but the '
+          'Runner scheme does not have it set.',
+        ),
+      );
     });
 
-    testWithoutContext('prints error if TestAction is missing', () async {
+    test('prints error if TestAction is missing', () async {
       final memoryFileSystem = MemoryFileSystem();
       final testLogger = BufferLogger.test();
       final project = FakeXcodeProject(
@@ -393,10 +389,17 @@ void main() {
         fileSystem: memoryFileSystem,
       );
       await migration.migrate();
-      expect(testLogger.errorText, contains('Failed to find TestAction for the Scheme'));
+      expect(testLogger.traceText, contains('Failed to find TestAction for the Scheme'));
+      expect(
+        testLogger.errorText,
+        contains(
+          'Running Flutter in debug mode on new iOS versions requires a LLDB Init File, but the '
+          'Runner scheme does not have it set.',
+        ),
+      );
     });
 
-    testWithoutContext('prints error if scheme file is invalid XML', () async {
+    test('prints error if scheme file is invalid XML', () async {
       final memoryFileSystem = MemoryFileSystem();
       final testLogger = BufferLogger.test();
       final project = FakeXcodeProject(
@@ -417,10 +420,17 @@ void main() {
         fileSystem: memoryFileSystem,
       );
       await migration.migrate();
-      expect(testLogger.errorText, contains('Failed to parse'));
+      expect(testLogger.traceText, contains('Failed to parse'));
+      expect(
+        testLogger.errorText,
+        contains(
+          'Running Flutter in debug mode on new iOS versions requires a LLDB Init File, but the '
+          'Runner scheme does not have it set.',
+        ),
+      );
     });
 
-    testWithoutContext('succeeds', () async {
+    test('succeeds', () async {
       final memoryFileSystem = MemoryFileSystem();
       final testLogger = BufferLogger.test();
       final project = FakeXcodeProject(
@@ -429,6 +439,36 @@ void main() {
         logger: testLogger,
       );
       _createProjectFiles(project);
+      project.xcodeProjectSchemeFile().writeAsStringSync(_validScheme());
+
+      final migration = LLDBInitMigration(
+        project,
+        BuildInfo.debug,
+        testLogger,
+        environmentType: EnvironmentType.physical,
+        fileSystem: memoryFileSystem,
+      );
+      await migration.migrate();
+      expect(testLogger.errorText, isEmpty);
+      expect(
+        project.xcodeProjectSchemeFile().readAsStringSync(),
+        _validScheme(
+          lldbInitFile:
+              '\n      customLLDBInitFile = "\$(SRCROOT)/Flutter/ephemeral/flutter_lldbinit"',
+        ),
+      );
+    });
+
+    test('succeeds with no Runner.xcworkspace', () async {
+      final memoryFileSystem = MemoryFileSystem();
+      final testLogger = BufferLogger.test();
+      final project = FakeXcodeProject(
+        platform: SupportedPlatform.ios.name,
+        fileSystem: memoryFileSystem,
+        logger: testLogger,
+      );
+      _createProjectFiles(project);
+      project.xcodeWorkspace = null;
       project.xcodeProjectSchemeFile().writeAsStringSync(_validScheme());
 
       final migration = LLDBInitMigration(
@@ -655,7 +695,7 @@ class FakeXcodeProject extends Fake implements IosProject {
   late Directory? xcodeWorkspace = hostAppRoot.childDirectory('$hostAppProjectName.xcworkspace');
 
   @override
-  var hostAppProjectName = 'Runner';
+  String hostAppProjectName = 'Runner';
 
   @override
   File get lldbInitFile => hostAppRoot

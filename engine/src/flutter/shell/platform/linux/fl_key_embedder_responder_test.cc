@@ -4,6 +4,10 @@
 
 #include "flutter/shell/platform/linux/fl_key_embedder_responder.h"
 
+#include <vector>
+
+#include "flutter/shell/platform/linux/testing/linux_test.h"
+#include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
 #include "flutter/shell/platform/embedder/test_utils/key_codes.g.h"
@@ -102,11 +106,11 @@ static void invoke_record_callback(FlKeyEmbedderCallRecord* record,
   record->callback(expected_handled, record->user_data);
 }
 
+class FlKeyEmbedderResponderTest : public flutter::testing::LinuxTest {};
+
 // Basic key presses
-TEST(FlKeyEmbedderResponderTest, SendKeyEvent) {
-  g_autoptr(FlDartProject) project = fl_dart_project_new();
-  g_autoptr(FlEngine) engine = fl_engine_new(project);
-  EXPECT_TRUE(fl_engine_start(engine, nullptr));
+TEST_F(FlKeyEmbedderResponderTest, SendKeyEvent) {
+  StartEngine();
 
   g_autoptr(FlKeyEmbedderResponder) responder =
       fl_key_embedder_responder_new(engine);
@@ -250,10 +254,8 @@ TEST(FlKeyEmbedderResponderTest, SendKeyEvent) {
 }
 
 // Basic key presses, but uses the specified logical key if it is not 0.
-TEST(FlKeyEmbedderResponderTest, UsesSpecifiedLogicalKey) {
-  g_autoptr(FlDartProject) project = fl_dart_project_new();
-  g_autoptr(FlEngine) engine = fl_engine_new(project);
-  EXPECT_TRUE(fl_engine_start(engine, nullptr));
+TEST_F(FlKeyEmbedderResponderTest, UsesSpecifiedLogicalKey) {
+  StartEngine();
 
   g_autoptr(FlKeyEmbedderResponder) responder =
       fl_key_embedder_responder_new(engine);
@@ -303,10 +305,8 @@ TEST(FlKeyEmbedderResponderTest, UsesSpecifiedLogicalKey) {
 }
 
 // Press Shift, key A, then release Shift, key A.
-TEST(FlKeyEmbedderResponderTest, PressShiftDuringLetterKeyTap) {
-  g_autoptr(FlDartProject) project = fl_dart_project_new();
-  g_autoptr(FlEngine) engine = fl_engine_new(project);
-  EXPECT_TRUE(fl_engine_start(engine, nullptr));
+TEST_F(FlKeyEmbedderResponderTest, PressShiftDuringLetterKeyTap) {
+  StartEngine();
 
   g_autoptr(FlKeyEmbedderResponder) responder =
       fl_key_embedder_responder_new(engine);
@@ -445,10 +445,8 @@ TEST(FlKeyEmbedderResponderTest, PressShiftDuringLetterKeyTap) {
 // This also tests the result of Numpad keys across NumLock taps, which is
 // test-worthy because the keyval for the numpad key will change before and
 // after the NumLock tap, which should not alter the resulting logical key.
-TEST(FlKeyEmbedderResponderTest, TapNumPadKeysBetweenNumLockEvents) {
-  g_autoptr(FlDartProject) project = fl_dart_project_new();
-  g_autoptr(FlEngine) engine = fl_engine_new(project);
-  EXPECT_TRUE(fl_engine_start(engine, nullptr));
+TEST_F(FlKeyEmbedderResponderTest, TapNumPadKeysBetweenNumLockEvents) {
+  StartEngine();
 
   g_autoptr(FlKeyEmbedderResponder) responder =
       fl_key_embedder_responder_new(engine);
@@ -695,10 +693,8 @@ TEST(FlKeyEmbedderResponderTest, TapNumPadKeysBetweenNumLockEvents) {
 //
 // GTK will change the virtual key during a key tap, and the embedder
 // should regularize it.
-TEST(FlKeyEmbedderResponderTest, ReleaseShiftKeyBetweenDigitKeyEvents) {
-  g_autoptr(FlDartProject) project = fl_dart_project_new();
-  g_autoptr(FlEngine) engine = fl_engine_new(project);
-  EXPECT_TRUE(fl_engine_start(engine, nullptr));
+TEST_F(FlKeyEmbedderResponderTest, ReleaseShiftKeyBetweenDigitKeyEvents) {
+  StartEngine();
 
   g_autoptr(FlKeyEmbedderResponder) responder =
       fl_key_embedder_responder_new(engine);
@@ -837,10 +833,8 @@ TEST(FlKeyEmbedderResponderTest, ReleaseShiftKeyBetweenDigitKeyEvents) {
 //
 // This tests interaction between lock keys and non-lock keys in cases that do
 // not have events missed.
-TEST(FlKeyEmbedderResponderTest, TapLetterKeysBetweenCapsLockEvents) {
-  g_autoptr(FlDartProject) project = fl_dart_project_new();
-  g_autoptr(FlEngine) engine = fl_engine_new(project);
-  EXPECT_TRUE(fl_engine_start(engine, nullptr));
+TEST_F(FlKeyEmbedderResponderTest, TapLetterKeysBetweenCapsLockEvents) {
+  StartEngine();
 
   g_autoptr(FlKeyEmbedderResponder) responder =
       fl_key_embedder_responder_new(engine);
@@ -1087,10 +1081,8 @@ TEST(FlKeyEmbedderResponderTest, TapLetterKeysBetweenCapsLockEvents) {
 // a platform with reversed logic.
 //
 // This happens when using a Chrome remote desktop on MacOS.
-TEST(FlKeyEmbedderResponderTest, TapLetterKeysBetweenCapsLockEventsReversed) {
-  g_autoptr(FlDartProject) project = fl_dart_project_new();
-  g_autoptr(FlEngine) engine = fl_engine_new(project);
-  EXPECT_TRUE(fl_engine_start(engine, nullptr));
+TEST_F(FlKeyEmbedderResponderTest, TapLetterKeysBetweenCapsLockEventsReversed) {
+  StartEngine();
 
   g_autoptr(FlKeyEmbedderResponder) responder =
       fl_key_embedder_responder_new(engine);
@@ -1333,10 +1325,8 @@ TEST(FlKeyEmbedderResponderTest, TapLetterKeysBetweenCapsLockEventsReversed) {
   g_main_loop_run(loop8);
 }
 
-TEST(FlKeyEmbedderResponderTest, TurnDuplicateDownEventsToRepeats) {
-  g_autoptr(FlDartProject) project = fl_dart_project_new();
-  g_autoptr(FlEngine) engine = fl_engine_new(project);
-  EXPECT_TRUE(fl_engine_start(engine, nullptr));
+TEST_F(FlKeyEmbedderResponderTest, TurnDuplicateDownEventsToRepeats) {
+  StartEngine();
 
   g_autoptr(FlKeyEmbedderResponder) responder =
       fl_key_embedder_responder_new(engine);
@@ -1429,10 +1419,8 @@ TEST(FlKeyEmbedderResponderTest, TurnDuplicateDownEventsToRepeats) {
   g_main_loop_run(loop3);
 }
 
-TEST(FlKeyEmbedderResponderTest, IgnoreAbruptUpEvent) {
-  g_autoptr(FlDartProject) project = fl_dart_project_new();
-  g_autoptr(FlEngine) engine = fl_engine_new(project);
-  EXPECT_TRUE(fl_engine_start(engine, nullptr));
+TEST_F(FlKeyEmbedderResponderTest, IgnoreAbruptUpEvent) {
+  StartEngine();
 
   g_autoptr(FlKeyEmbedderResponder) responder =
       fl_key_embedder_responder_new(engine);
@@ -1480,10 +1468,9 @@ TEST(FlKeyEmbedderResponderTest, IgnoreAbruptUpEvent) {
 
 // Test if missed modifier keys can be detected and synthesized with state
 // information upon events that are for this modifier key.
-TEST(FlKeyEmbedderResponderTest, SynthesizeForDesyncPressingStateOnSelfEvents) {
-  g_autoptr(FlDartProject) project = fl_dart_project_new();
-  g_autoptr(FlEngine) engine = fl_engine_new(project);
-  EXPECT_TRUE(fl_engine_start(engine, nullptr));
+TEST_F(FlKeyEmbedderResponderTest,
+       SynthesizeForDesyncPressingStateOnSelfEvents) {
+  StartEngine();
 
   g_autoptr(FlKeyEmbedderResponder) responder =
       fl_key_embedder_responder_new(engine);
@@ -1668,11 +1655,9 @@ TEST(FlKeyEmbedderResponderTest, SynthesizeForDesyncPressingStateOnSelfEvents) {
 
 // Test if missed modifier keys can be detected and synthesized with state
 // information upon events that are not for this modifier key.
-TEST(FlKeyEmbedderResponderTest,
-     SynthesizeForDesyncPressingStateOnNonSelfEvents) {
-  g_autoptr(FlDartProject) project = fl_dart_project_new();
-  g_autoptr(FlEngine) engine = fl_engine_new(project);
-  EXPECT_TRUE(fl_engine_start(engine, nullptr));
+TEST_F(FlKeyEmbedderResponderTest,
+       SynthesizeForDesyncPressingStateOnNonSelfEvents) {
+  StartEngine();
 
   g_autoptr(FlKeyEmbedderResponder) responder =
       fl_key_embedder_responder_new(engine);
@@ -1846,11 +1831,9 @@ TEST(FlKeyEmbedderResponderTest,
 
 // Test if missed modifier keys can be detected and synthesized with state
 // information upon events that do not have the standard key mapping.
-TEST(FlKeyEmbedderResponderTest,
-     SynthesizeForDesyncPressingStateOnRemappedEvents) {
-  g_autoptr(FlDartProject) project = fl_dart_project_new();
-  g_autoptr(FlEngine) engine = fl_engine_new(project);
-  EXPECT_TRUE(fl_engine_start(engine, nullptr));
+TEST_F(FlKeyEmbedderResponderTest,
+       SynthesizeForDesyncPressingStateOnRemappedEvents) {
+  StartEngine();
 
   g_autoptr(FlKeyEmbedderResponder) responder =
       fl_key_embedder_responder_new(engine);
@@ -1940,12 +1923,176 @@ TEST(FlKeyEmbedderResponderTest,
   g_main_loop_run(loop2);
 }
 
+// Test if a missed modifier key up is synthesized when two physical keys share
+// the same logical key. https://github.com/flutter/flutter/issues/150326
+TEST_F(FlKeyEmbedderResponderTest,
+       SynthesizeForDesyncPressingStateOnSharedLogicalKey) {
+  StartEngine();
+
+  g_autoptr(FlKeyEmbedderResponder) responder =
+      fl_key_embedder_responder_new(engine);
+
+  g_autoptr(GPtrArray) call_records =
+      g_ptr_array_new_with_free_func(g_object_unref);
+  fl_engine_get_embedder_api(engine)->SendKeyEvent = MOCK_ENGINE_PROC(
+      SendKeyEvent,
+      ([&call_records](auto engine, const FlutterKeyEvent* event,
+                       FlutterKeyEventCallback callback, void* user_data) {
+        g_ptr_array_add(call_records, fl_key_embedder_call_record_new(
+                                          event, callback, user_data));
+        callback(true, user_data);
+        return kSuccess;
+      }));
+
+  guint32 now_time = 1;
+  // A convenient shorthand to simulate events.
+  auto send_key_event = [responder, &now_time](bool is_press, guint keyval,
+                                               guint16 keycode,
+                                               GdkModifierType state) {
+    now_time += 1;
+    g_autoptr(FlKeyEvent) event =
+        fl_key_event_new(now_time, is_press, keycode, keyval, state, 0);
+    g_autoptr(GMainLoop) loop = g_main_loop_new(nullptr, 0);
+    fl_key_embedder_responder_handle_event(
+        responder, event, 0, nullptr,
+        [](GObject* object, GAsyncResult* result, gpointer user_data) {
+          gboolean handled;
+          EXPECT_TRUE(fl_key_embedder_responder_handle_event_finish(
+              FL_KEY_EMBEDDER_RESPONDER(object), result, &handled, nullptr));
+          EXPECT_EQ(handled, TRUE);
+
+          g_main_loop_quit(static_cast<GMainLoop*>(user_data));
+        },
+        loop);
+    g_main_loop_run(loop);
+  };
+
+  // CapsLock remapped to Control is pressed and held.
+  send_key_event(kPress, GDK_KEY_Control_L, kKeyCodeCapsLock,
+                 static_cast<GdkModifierType>(0));
+  EXPECT_EQ(call_records->len, 1u);
+  FlKeyEmbedderCallRecord* record =
+      FL_KEY_EMBEDDER_CALL_RECORD(g_ptr_array_index(call_records, 0));
+  EXPECT_EQ(record->event->type, kFlutterKeyEventTypeDown);
+  EXPECT_EQ(record->event->physical, kPhysicalCapsLock);
+  EXPECT_EQ(record->event->logical, kLogicalControlLeft);
+  EXPECT_EQ(record->event->synthesized, false);
+
+  // ControlLeft is tapped while CapsLock is still held.
+  send_key_event(kPress, GDK_KEY_Control_L, kKeyCodeControlLeft,
+                 GDK_CONTROL_MASK);
+  send_key_event(kRelease, GDK_KEY_Control_L, kKeyCodeControlLeft,
+                 GDK_CONTROL_MASK);
+  EXPECT_EQ(call_records->len, 3u);
+  record = FL_KEY_EMBEDDER_CALL_RECORD(g_ptr_array_index(call_records, 2));
+  EXPECT_EQ(record->event->type, kFlutterKeyEventTypeUp);
+  EXPECT_EQ(record->event->physical, kPhysicalControlLeft);
+  EXPECT_EQ(record->event->logical, kLogicalControlLeft);
+  clear_records(call_records);
+
+  // The CapsLock release is missed, and a pointer event reports no modifiers.
+  fl_key_embedder_responder_sync_modifiers_if_needed(responder, 0, 10);
+  EXPECT_EQ(call_records->len, 1u);
+  record = FL_KEY_EMBEDDER_CALL_RECORD(g_ptr_array_index(call_records, 0));
+  EXPECT_EQ(record->event->timestamp, 10000);
+  EXPECT_EQ(record->event->type, kFlutterKeyEventTypeUp);
+  EXPECT_EQ(record->event->physical, kPhysicalCapsLock);
+  EXPECT_EQ(record->event->logical, kLogicalControlLeft);
+  EXPECT_EQ(record->event->synthesized, true);
+  clear_records(call_records);
+
+  // Control is no longer pressed.
+  EXPECT_EQ(
+      g_hash_table_size(fl_key_embedder_responder_get_pressed_state(responder)),
+      0u);
+  send_key_event(kPress, GDK_KEY_a, kKeyCodeKeyA,
+                 static_cast<GdkModifierType>(0));
+  EXPECT_EQ(call_records->len, 1u);
+  record = FL_KEY_EMBEDDER_CALL_RECORD(g_ptr_array_index(call_records, 0));
+  EXPECT_EQ(record->event->type, kFlutterKeyEventTypeDown);
+  EXPECT_EQ(record->event->physical, kPhysicalKeyA);
+  EXPECT_EQ(record->event->logical, kLogicalKeyA);
+  EXPECT_EQ(record->event->synthesized, false);
+}
+
+// Test if all physical keys pressed as the same logical key are released when
+// the modifier is cleared. https://github.com/flutter/flutter/issues/150326
+TEST_F(FlKeyEmbedderResponderTest,
+       SynthesizeForDesyncPressingStateOnSharedLogicalKeyHeldTogether) {
+  StartEngine();
+
+  g_autoptr(FlKeyEmbedderResponder) responder =
+      fl_key_embedder_responder_new(engine);
+
+  g_autoptr(GPtrArray) call_records =
+      g_ptr_array_new_with_free_func(g_object_unref);
+  fl_engine_get_embedder_api(engine)->SendKeyEvent = MOCK_ENGINE_PROC(
+      SendKeyEvent,
+      ([&call_records](auto engine, const FlutterKeyEvent* event,
+                       FlutterKeyEventCallback callback, void* user_data) {
+        g_ptr_array_add(call_records, fl_key_embedder_call_record_new(
+                                          event, callback, user_data));
+        callback(true, user_data);
+        return kSuccess;
+      }));
+
+  guint32 now_time = 1;
+  // A convenient shorthand to simulate events.
+  auto send_key_event = [responder, &now_time](bool is_press, guint keyval,
+                                               guint16 keycode,
+                                               GdkModifierType state) {
+    now_time += 1;
+    g_autoptr(FlKeyEvent) event =
+        fl_key_event_new(now_time, is_press, keycode, keyval, state, 0);
+    g_autoptr(GMainLoop) loop = g_main_loop_new(nullptr, 0);
+    fl_key_embedder_responder_handle_event(
+        responder, event, 0, nullptr,
+        [](GObject* object, GAsyncResult* result, gpointer user_data) {
+          gboolean handled;
+          EXPECT_TRUE(fl_key_embedder_responder_handle_event_finish(
+              FL_KEY_EMBEDDER_RESPONDER(object), result, &handled, nullptr));
+          EXPECT_EQ(handled, TRUE);
+
+          g_main_loop_quit(static_cast<GMainLoop*>(user_data));
+        },
+        loop);
+    g_main_loop_run(loop);
+  };
+
+  // CapsLock remapped to Control and ControlLeft are both held.
+  send_key_event(kPress, GDK_KEY_Control_L, kKeyCodeCapsLock,
+                 static_cast<GdkModifierType>(0));
+  send_key_event(kPress, GDK_KEY_Control_L, kKeyCodeControlLeft,
+                 GDK_CONTROL_MASK);
+  EXPECT_EQ(call_records->len, 2u);
+  clear_records(call_records);
+
+  // Both releases are missed, and a pointer event reports no modifiers.
+  fl_key_embedder_responder_sync_modifiers_if_needed(responder, 0, 10);
+  EXPECT_EQ(call_records->len, 2u);
+  std::vector<uint64_t> released_physical_keys;
+  for (guint i = 0; i < call_records->len; i++) {
+    FlKeyEmbedderCallRecord* record =
+        FL_KEY_EMBEDDER_CALL_RECORD(g_ptr_array_index(call_records, i));
+    EXPECT_EQ(record->event->timestamp, 10000);
+    EXPECT_EQ(record->event->type, kFlutterKeyEventTypeUp);
+    EXPECT_EQ(record->event->logical, kLogicalControlLeft);
+    EXPECT_EQ(record->event->synthesized, true);
+    released_physical_keys.push_back(record->event->physical);
+  }
+  // The release order follows hash table order, so it is not checked.
+  EXPECT_THAT(
+      released_physical_keys,
+      ::testing::UnorderedElementsAre(kPhysicalCapsLock, kPhysicalControlLeft));
+  EXPECT_EQ(
+      g_hash_table_size(fl_key_embedder_responder_get_pressed_state(responder)),
+      0u);
+}
+
 // Test if missed lock keys can be detected and synthesized with state
 // information upon events that are not for this modifier key.
-TEST(FlKeyEmbedderResponderTest, SynthesizeForDesyncLockModeOnNonSelfEvents) {
-  g_autoptr(FlDartProject) project = fl_dart_project_new();
-  g_autoptr(FlEngine) engine = fl_engine_new(project);
-  EXPECT_TRUE(fl_engine_start(engine, nullptr));
+TEST_F(FlKeyEmbedderResponderTest, SynthesizeForDesyncLockModeOnNonSelfEvents) {
+  StartEngine();
 
   g_autoptr(FlKeyEmbedderResponder) responder =
       fl_key_embedder_responder_new(engine);
@@ -2088,10 +2235,8 @@ TEST(FlKeyEmbedderResponderTest, SynthesizeForDesyncLockModeOnNonSelfEvents) {
 
 // Test if missed lock keys can be detected and synthesized with state
 // information upon events that are for this modifier key.
-TEST(FlKeyEmbedderResponderTest, SynthesizeForDesyncLockModeOnSelfEvents) {
-  g_autoptr(FlDartProject) project = fl_dart_project_new();
-  g_autoptr(FlEngine) engine = fl_engine_new(project);
-  EXPECT_TRUE(fl_engine_start(engine, nullptr));
+TEST_F(FlKeyEmbedderResponderTest, SynthesizeForDesyncLockModeOnSelfEvents) {
+  StartEngine();
 
   g_autoptr(FlKeyEmbedderResponder) responder =
       fl_key_embedder_responder_new(engine);
@@ -2214,10 +2359,8 @@ TEST(FlKeyEmbedderResponderTest, SynthesizeForDesyncLockModeOnSelfEvents) {
 
 // Ensures that even if the primary event is ignored (due to duplicate
 // key up or down events), key synthesization is still performed.
-TEST(FlKeyEmbedderResponderTest, SynthesizationOccursOnIgnoredEvents) {
-  g_autoptr(FlDartProject) project = fl_dart_project_new();
-  g_autoptr(FlEngine) engine = fl_engine_new(project);
-  EXPECT_TRUE(fl_engine_start(engine, nullptr));
+TEST_F(FlKeyEmbedderResponderTest, SynthesizationOccursOnIgnoredEvents) {
+  StartEngine();
 
   g_autoptr(FlKeyEmbedderResponder) responder =
       fl_key_embedder_responder_new(engine);
@@ -2283,10 +2426,8 @@ TEST(FlKeyEmbedderResponderTest, SynthesizationOccursOnIgnoredEvents) {
 // The resulting event sequence is not perfectly ideal: it had to synthesize
 // AltLeft down because the physical AltRight key corresponds to logical
 // MetaRight at the moment.
-TEST(FlKeyEmbedderResponderTest, HandlesShiftAltVersusGroupNext) {
-  g_autoptr(FlDartProject) project = fl_dart_project_new();
-  g_autoptr(FlEngine) engine = fl_engine_new(project);
-  EXPECT_TRUE(fl_engine_start(engine, nullptr));
+TEST_F(FlKeyEmbedderResponderTest, HandlesShiftAltVersusGroupNext) {
+  StartEngine();
 
   g_autoptr(FlKeyEmbedderResponder) responder =
       fl_key_embedder_responder_new(engine);
@@ -2410,10 +2551,8 @@ TEST(FlKeyEmbedderResponderTest, HandlesShiftAltVersusGroupNext) {
 // this case (Shift + AltLeft) a correction is needed otherwise the physical
 // key won't be the MetaLeft one.
 // Regression test for https://github.com/flutter/flutter/issues/96082
-TEST(FlKeyEmbedderResponderTest, HandlesShiftAltLeftIsMetaLeft) {
-  g_autoptr(FlDartProject) project = fl_dart_project_new();
-  g_autoptr(FlEngine) engine = fl_engine_new(project);
-  EXPECT_TRUE(fl_engine_start(engine, nullptr));
+TEST_F(FlKeyEmbedderResponderTest, HandlesShiftAltLeftIsMetaLeft) {
+  StartEngine();
 
   g_autoptr(FlKeyEmbedderResponder) responder =
       fl_key_embedder_responder_new(engine);
@@ -2499,5 +2638,79 @@ TEST(FlKeyEmbedderResponderTest, HandlesShiftAltLeftIsMetaLeft) {
   EXPECT_EQ(record->event->type, kFlutterKeyEventTypeDown);
   EXPECT_EQ(record->event->physical, kPhysicalMetaLeft);
   EXPECT_EQ(record->event->logical, kLogicalMetaLeft);
+  EXPECT_EQ(record->event->synthesized, false);
+}
+
+// Test that keys held when the view loses focus are released, so pressing them
+// again is a down event rather than a repeat.
+// https://github.com/flutter/flutter/issues/196710
+TEST_F(FlKeyEmbedderResponderTest, ReleasePressedKeys) {
+  StartEngine();
+
+  g_autoptr(FlKeyEmbedderResponder) responder =
+      fl_key_embedder_responder_new(engine);
+
+  g_autoptr(GPtrArray) call_records =
+      g_ptr_array_new_with_free_func(g_object_unref);
+  fl_engine_get_embedder_api(engine)->SendKeyEvent = MOCK_ENGINE_PROC(
+      SendKeyEvent,
+      ([&call_records](auto engine, const FlutterKeyEvent* event,
+                       FlutterKeyEventCallback callback, void* user_data) {
+        g_ptr_array_add(call_records, fl_key_embedder_call_record_new(
+                                          event, callback, user_data));
+        if (callback != nullptr) {
+          callback(true, user_data);
+        }
+        return kSuccess;
+      }));
+
+  auto handle_event = [&](FlKeyEvent* event) {
+    g_autoptr(GMainLoop) loop = g_main_loop_new(nullptr, 0);
+    fl_key_embedder_responder_handle_event(
+        responder, event, 0, nullptr,
+        [](GObject* object, GAsyncResult* result, gpointer user_data) {
+          gboolean handled;
+          EXPECT_TRUE(fl_key_embedder_responder_handle_event_finish(
+              FL_KEY_EMBEDDER_RESPONDER(object), result, &handled, nullptr));
+          g_main_loop_quit(static_cast<GMainLoop*>(user_data));
+        },
+        loop);
+    g_main_loop_run(loop);
+  };
+
+  // Press KeyA.
+  g_autoptr(FlKeyEvent) event1 = fl_key_event_new(
+      101, kPress, kKeyCodeKeyA, GDK_KEY_a, static_cast<GdkModifierType>(0), 0);
+  handle_event(event1);
+  EXPECT_EQ(call_records->len, 1u);
+  clear_records(call_records);
+
+  // Lose focus; KeyA is released.
+  fl_key_embedder_responder_release_pressed_keys(responder, 102);
+  EXPECT_EQ(call_records->len, 1u);
+  FlKeyEmbedderCallRecord* record =
+      FL_KEY_EMBEDDER_CALL_RECORD(g_ptr_array_index(call_records, 0));
+  EXPECT_EQ(record->event->type, kFlutterKeyEventTypeUp);
+  EXPECT_EQ(record->event->physical, kPhysicalKeyA);
+  EXPECT_EQ(record->event->logical, kLogicalKeyA);
+  EXPECT_EQ(record->event->timestamp, 102000);
+  EXPECT_EQ(record->event->synthesized, true);
+  EXPECT_EQ(
+      g_hash_table_size(fl_key_embedder_responder_get_pressed_state(responder)),
+      0u);
+  clear_records(call_records);
+
+  // Releasing again does nothing.
+  fl_key_embedder_responder_release_pressed_keys(responder, 103);
+  EXPECT_EQ(call_records->len, 0u);
+
+  // Pressing KeyA again is a down event, not a repeat.
+  g_autoptr(FlKeyEvent) event2 = fl_key_event_new(
+      104, kPress, kKeyCodeKeyA, GDK_KEY_a, static_cast<GdkModifierType>(0), 0);
+  handle_event(event2);
+  EXPECT_EQ(call_records->len, 1u);
+  record = FL_KEY_EMBEDDER_CALL_RECORD(g_ptr_array_index(call_records, 0));
+  EXPECT_EQ(record->event->type, kFlutterKeyEventTypeDown);
+  EXPECT_EQ(record->event->physical, kPhysicalKeyA);
   EXPECT_EQ(record->event->synthesized, false);
 }

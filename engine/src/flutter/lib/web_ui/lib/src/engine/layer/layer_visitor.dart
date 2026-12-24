@@ -149,7 +149,9 @@ class PrerollVisitor extends LayerVisitor<void> {
       // entire screen, which is not what we want.
       imageFilter.paintBounds = childPaintBounds;
     } else {
-      imageFilter.paintBounds = imageFilter.filter.filterBounds(childPaintBounds);
+      imageFilter.paintBounds = (imageFilter.filter as EngineImageFilter).filterBounds(
+        childPaintBounds,
+      );
     }
     mutatorsStack.pop();
   }
@@ -173,6 +175,14 @@ class PrerollVisitor extends LayerVisitor<void> {
 
   @override
   void visitPicture(PictureLayer picture) {
+    if (picture.picture.isDisposed) {
+      // The picture was disposed before the layer could be painted.
+      // Just ignore it then.
+      picture.paintBounds = ui.Rect.zero;
+      picture.isCulled = true;
+      return;
+    }
+
     picture.paintBounds = picture.picture.cullRect.shift(picture.offset);
     // The picture may have been culled on a previous frame, but has since
     // scrolled back into the clip region. Reset the `isCulled` flag.
@@ -217,15 +227,14 @@ class PrerollVisitor extends LayerVisitor<void> {
 /// A layer visitor which measures the pictures that make up the scene and
 /// prepares for them to be optimized into few canvases.
 class MeasureVisitor extends LayerVisitor<void> {
-  MeasureVisitor(BitmapSize size, this.viewEmbedder)
-    : measuringRecorder = ui.PictureRecorder() as LayerPictureRecorder {
+  MeasureVisitor(BitmapSize size, this.viewEmbedder) : measuringRecorder = EnginePictureRecorder() {
     measuringCanvas = ui.Canvas(measuringRecorder, ui.Offset.zero & size.toSize()) as LayerCanvas;
   }
 
   /// A stack of image filters which apply their transforms to measured bounds.
-  List<LayerImageFilter> imageFilterStack = <LayerImageFilter>[];
+  List<EngineImageFilter> imageFilterStack = <EngineImageFilter>[];
 
-  final LayerPictureRecorder measuringRecorder;
+  final EnginePictureRecorder measuringRecorder;
 
   /// A Canvas which records the scene operations. Used to measure pictures
   /// in the scene.
@@ -346,7 +355,7 @@ class MeasureVisitor extends LayerVisitor<void> {
   void visitOpacity(OpacityEngineLayer opacity) {
     assert(opacity.needsPainting);
 
-    final ui.Paint paint = ui.Paint();
+    final paint = ui.Paint();
     paint.color = ui.Color.fromARGB(opacity.alpha, 0, 0, 0);
 
     measuringCanvas.save();
@@ -381,11 +390,11 @@ class MeasureVisitor extends LayerVisitor<void> {
     measuringCanvas.save();
     measuringCanvas.translate(imageFilter.offset.dx, imageFilter.offset.dy);
     measuringCanvas.clipRect(offsetPaintBounds, doAntiAlias: false);
-    final ui.Paint paint = ui.Paint();
+    final paint = ui.Paint();
     paint.imageFilter = imageFilter.filter;
     measuringCanvas.saveLayer(offsetPaintBounds, paint);
     if (imageFilter.filter is! ui.ColorFilter) {
-      imageFilterStack.add(imageFilter.filter);
+      imageFilterStack.add(imageFilter.filter as EngineImageFilter);
     }
     measureChildren(imageFilter);
     if (imageFilter.filter is! ui.ColorFilter) {
@@ -408,17 +417,22 @@ class MeasureVisitor extends LayerVisitor<void> {
   @override
   void visitPicture(PictureLayer picture) {
     assert(picture.needsPainting);
+    if (picture.picture.isDisposed) {
+      // The picture layer was disposed before the picture could be painted.
+      // Just ignore it then.
+      picture.isCulled = true;
+      return;
+    }
 
     measuringCanvas.save();
     measuringCanvas.translate(picture.offset.dx, picture.offset.dy);
 
     // Get the picture bounds using the measuring canvas.
-    final Float32List localTransform = Float32List.fromList(measuringCanvas.getTransform());
-    ui.Rect transformedBounds = Matrix4.fromFloat32List(
-      localTransform,
-    ).transformRect(picture.picture.cullRect);
+    final localTransform = Float32List.fromList(measuringCanvas.getTransform());
+    ui.Rect transformedBounds = Matrix4.fromFloat32List(localTransform)
+        .transformRect(picture.picture.cullRect);
     // Modify the bounds with the image filters.
-    for (final LayerImageFilter imageFilter in imageFilterStack.reversed) {
+    for (final EngineImageFilter imageFilter in imageFilterStack.reversed) {
       transformedBounds = imageFilter.filterBounds(transformedBounds);
     }
     picture.sceneBounds = transformedBounds;
@@ -434,7 +448,7 @@ class MeasureVisitor extends LayerVisitor<void> {
   void visitColorFilter(ColorFilterEngineLayer colorFilter) {
     assert(colorFilter.needsPainting);
 
-    final ui.Paint paint = ui.Paint();
+    final paint = ui.Paint();
     paint.colorFilter = colorFilter.filter;
 
     // We need to clip because if the ColorFilter affects transparent black,
@@ -484,6 +498,72 @@ class PaintVisitor extends LayerVisitor<void> {
 
   final ui.Canvas? toImageCanvas;
 
+  Map<ContainerLayer, List<ui.Canvas>>? _targetCanvasesCache;
+
+  /// Returns the canvases that receive painting from [container]'s subtree.
+  ///
+  /// The result is a list without duplicates. There are only ever a handful
+  /// of canvases, so a list is cheaper than a set here.
+  List<ui.Canvas> _targetCanvasesFor(ContainerLayer container) {
+    final Map<ContainerLayer, List<ui.Canvas>> cache = _targetCanvasesCache ??=
+        <ContainerLayer, List<ui.Canvas>>{};
+    final List<ui.Canvas>? cached = cache[container];
+    if (cached != null) {
+      return cached;
+    }
+
+    final int maxCanvases = viewEmbedder != null ? viewEmbedder!.getOptimizedCanvases().length : 1;
+    if (maxCanvases == 0) {
+      return const <ui.Canvas>[];
+    }
+
+    final canvases = <ui.Canvas>[];
+    final List<Layer> children = container.children;
+    for (var i = 0; i < children.length; i++) {
+      final Layer child = children[i];
+      if (!child.needsPainting) {
+        continue;
+      }
+      if (child is PictureLayer) {
+        if (child.picture.isDisposed) {
+          continue;
+        }
+        _addTargetCanvas(
+          canvases,
+          viewEmbedder != null ? viewEmbedder!.getOptimizedCanvasFor(child) : toImageCanvas!,
+        );
+      } else if (child is BackdropFilterEngineLayer) {
+        // A backdrop filter operates on prior backdrop content across all frame
+        // canvases via `nWayCanvas` and may have zero child pictures, so any
+        // enclosing filter must apply to every canvas in the frame.
+        canvases.clear();
+        if (viewEmbedder != null) {
+          canvases.addAll(viewEmbedder!.getOptimizedCanvases());
+        } else {
+          canvases.add(toImageCanvas!);
+        }
+        break;
+      } else if (child is ContainerLayer) {
+        final List<ui.Canvas> childCanvases = _targetCanvasesFor(child);
+        for (var j = 0; j < childCanvases.length; j++) {
+          _addTargetCanvas(canvases, childCanvases[j]);
+        }
+      }
+      if (canvases.length == maxCanvases) {
+        break;
+      }
+    }
+
+    cache[container] = canvases;
+    return canvases;
+  }
+
+  static void _addTargetCanvas(List<ui.Canvas> canvases, ui.Canvas canvas) {
+    if (!canvases.contains(canvas)) {
+      canvases.add(canvas);
+    }
+  }
+
   /// Calls [paint] on all child layers that need painting.
   void paintChildren(ContainerLayer container) {
     assert(container.needsPainting);
@@ -502,7 +582,7 @@ class PaintVisitor extends LayerVisitor<void> {
 
   @override
   void visitBackdropFilter(BackdropFilterEngineLayer backdropFilter) {
-    final ui.Paint paint = ui.Paint()..blendMode = backdropFilter.blendMode;
+    final paint = ui.Paint()..blendMode = backdropFilter.blendMode;
 
     nWayCanvas.saveLayerWithFilter(backdropFilter.paintBounds, backdropFilter.filter, paint);
     paintChildren(backdropFilter);
@@ -584,7 +664,7 @@ class PaintVisitor extends LayerVisitor<void> {
   void visitOpacity(OpacityEngineLayer opacity) {
     assert(opacity.needsPainting);
 
-    final ui.Paint paint = ui.Paint();
+    final paint = ui.Paint();
     paint.color = ui.Color.fromARGB(opacity.alpha, 0, 0, 0);
 
     nWayCanvas.save();
@@ -615,16 +695,26 @@ class PaintVisitor extends LayerVisitor<void> {
   @override
   void visitImageFilter(ImageFilterEngineLayer imageFilter) {
     assert(imageFilter.needsPainting);
+    final List<ui.Canvas> targetCanvases = _targetCanvasesFor(imageFilter);
+    if (targetCanvases.isEmpty) {
+      return;
+    }
     final ui.Rect offsetPaintBounds = imageFilter.paintBounds.shift(-imageFilter.offset);
-    nWayCanvas.save();
-    nWayCanvas.translate(imageFilter.offset.dx, imageFilter.offset.dy);
-    nWayCanvas.clipRect(offsetPaintBounds, ui.ClipOp.intersect, false);
-    final ui.Paint paint = ui.Paint();
+    final paint = ui.Paint();
     paint.imageFilter = imageFilter.filter;
-    nWayCanvas.saveLayer(offsetPaintBounds, paint);
+    for (var i = 0; i < targetCanvases.length; i++) {
+      final ui.Canvas canvas = targetCanvases[i];
+      canvas.save();
+      canvas.translate(imageFilter.offset.dx, imageFilter.offset.dy);
+      canvas.clipRect(offsetPaintBounds, doAntiAlias: false);
+      canvas.saveLayer(null, paint);
+    }
     paintChildren(imageFilter);
-    nWayCanvas.restore();
-    nWayCanvas.restore();
+    for (var i = 0; i < targetCanvases.length; i++) {
+      final ui.Canvas canvas = targetCanvases[i];
+      canvas.restore();
+      canvas.restore();
+    }
   }
 
   @override
@@ -635,14 +725,14 @@ class PaintVisitor extends LayerVisitor<void> {
     nWayCanvas.saveLayer(shaderMask.paintBounds, null);
     paintChildren(shaderMask);
 
-    final ui.Paint paint = ui.Paint();
+    final paint = ui.Paint();
     paint.shader = shaderMask.shader;
     paint.blendMode = shaderMask.blendMode;
     paint.filterQuality = shaderMask.filterQuality;
 
     late List<ui.Canvas> canvasesToApplyShaderMask;
     if (viewEmbedder != null) {
-      final Set<ui.Canvas> canvases = <ui.Canvas>{};
+      final canvases = <ui.Canvas>{};
       final List<PictureLayer>? pictureChildren = picturesUnderShaderMask[shaderMask];
       if (pictureChildren != null) {
         for (final PictureLayer picture in pictureChildren) {
@@ -654,7 +744,7 @@ class PaintVisitor extends LayerVisitor<void> {
       canvasesToApplyShaderMask = <ui.Canvas>[toImageCanvas!];
     }
 
-    for (final ui.Canvas canvas in canvasesToApplyShaderMask) {
+    for (final canvas in canvasesToApplyShaderMask) {
       canvas.save();
       canvas.translate(shaderMask.maskRect.left, shaderMask.maskRect.top);
 
@@ -671,6 +761,13 @@ class PaintVisitor extends LayerVisitor<void> {
   @override
   void visitPicture(PictureLayer picture) {
     assert(picture.needsPainting);
+
+    if (picture.picture.isDisposed) {
+      // The picture layer was disposed before the picture could be painted.
+      // Just ignore it then.
+      picture.isCulled = true;
+      return;
+    }
 
     // For each shader mask this picture is a child of, record that it needs
     // to have the shader mask applied to it.
@@ -696,23 +793,33 @@ class PaintVisitor extends LayerVisitor<void> {
   @override
   void visitColorFilter(ColorFilterEngineLayer colorFilter) {
     assert(colorFilter.needsPainting);
+    final List<ui.Canvas> targetCanvases = _targetCanvasesFor(colorFilter);
+    if (targetCanvases.isEmpty) {
+      return;
+    }
 
-    final ui.Paint paint = ui.Paint();
+    final paint = ui.Paint();
     paint.colorFilter = colorFilter.filter;
 
     // We need to clip because if the ColorFilter affects transparent black,
     // then it will fill the entire `cullRect` of the picture, ignoring the
     // `paintBounds` passed to `saveLayer`. See:
     // https://github.com/flutter/flutter/issues/88866
-    nWayCanvas.save();
+    for (var i = 0; i < targetCanvases.length; i++) {
+      final ui.Canvas canvas = targetCanvases[i];
+      canvas.save();
 
-    // TODO(hterkelsen): Only clip if the ColorFilter affects transparent black.
-    nWayCanvas.clipRect(colorFilter.paintBounds, ui.ClipOp.intersect, false);
+      // TODO(hterkelsen): Only clip if the ColorFilter affects transparent black.
+      canvas.clipRect(colorFilter.paintBounds, doAntiAlias: false);
 
-    nWayCanvas.saveLayer(colorFilter.paintBounds, paint);
+      canvas.saveLayer(colorFilter.paintBounds, paint);
+    }
     paintChildren(colorFilter);
-    nWayCanvas.restore();
-    nWayCanvas.restore();
+    for (var i = 0; i < targetCanvases.length; i++) {
+      final ui.Canvas canvas = targetCanvases[i];
+      canvas.restore();
+      canvas.restore();
+    }
   }
 
   @override
@@ -724,7 +831,7 @@ class PaintVisitor extends LayerVisitor<void> {
 
 class DebugInfoVisitor extends LayerVisitor<Map<String, dynamic>> {
   List<Map<String, dynamic>> debugChildren(ContainerLayer container) {
-    final List<Map<String, dynamic>> children = <Map<String, dynamic>>[];
+    final children = <Map<String, dynamic>>[];
 
     for (final Layer layer in container.children) {
       children.add(layer.accept(this));
@@ -843,7 +950,7 @@ class DebugInfoVisitor extends LayerVisitor<Map<String, dynamic>> {
 
   @override
   Map<String, dynamic> visitOffset(OffsetEngineLayer offset) {
-    final translation = offset.transform.getTranslation();
+    final Vector3 translation = offset.transform.getTranslation();
     return <String, dynamic>{
       'type': 'offset',
       'offset': {'x': translation.x, 'y': translation.y},
@@ -880,7 +987,7 @@ class DebugInfoVisitor extends LayerVisitor<Map<String, dynamic>> {
 
   @override
   Map<String, dynamic> visitPicture(PictureLayer picture) {
-    final ui.Rect cullRect = picture.picture.cullRect;
+    final ui.Rect cullRect = picture.picture.isDisposed ? ui.Rect.zero : picture.picture.cullRect;
     return <String, dynamic>{
       'type': 'picture',
       'offset': {'x': picture.offset.dx, 'y': picture.offset.dy},
@@ -904,7 +1011,7 @@ class DebugInfoVisitor extends LayerVisitor<Map<String, dynamic>> {
 
   @override
   Map<String, dynamic> visitPlatformView(PlatformViewLayer platformView) {
-    final ui.Rect bounds = ui.Rect.fromLTWH(
+    final bounds = ui.Rect.fromLTWH(
       platformView.offset.dx,
       platformView.offset.dy,
       platformView.width,

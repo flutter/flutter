@@ -4,7 +4,9 @@
 
 import 'package:flutter/foundation.dart';
 
-import '../../services.dart';
+import 'message_codec.dart';
+import 'platform_channel.dart';
+import 'system_channels.dart';
 
 /// The direction in which an undo action should be performed, whether undo or redo.
 enum UndoDirection {
@@ -79,7 +81,7 @@ class UndoManager {
 
   Future<dynamic> _handleUndoManagerInvocation(MethodCall methodCall) async {
     final String method = methodCall.method;
-    final List<dynamic> args = methodCall.arguments as List<dynamic>;
+    final args = methodCall.arguments as List<dynamic>;
     if (method == 'UndoManagerClient.handleUndo') {
       assert(_currentClient != null, 'There must be a current UndoManagerClient.');
       _currentClient!.handlePlatformUndo(_toUndoDirection(args[0] as String));
@@ -91,10 +93,24 @@ class UndoManager {
   }
 
   void _setUndoState({bool canUndo = false, bool canRedo = false}) {
-    _channel.invokeMethod<void>('UndoManager.setUndoState', <String, bool>{
-      'canUndo': canUndo,
-      'canRedo': canRedo,
-    });
+    _channel
+        .invokeMethod<void>('UndoManager.setUndoState', <String, bool>{
+          'canUndo': canUndo,
+          'canRedo': canRedo,
+        })
+        .then(
+          (_) {},
+          onError: (Object error, StackTrace stack) {
+            FlutterError.reportError(
+              FlutterErrorDetails(
+                exception: error,
+                stack: stack,
+                library: 'services library',
+                context: ErrorDescription('while sending the UndoManager.setUndoState event'),
+              ),
+            );
+          },
+        );
   }
 
   UndoDirection _toUndoDirection(String direction) {

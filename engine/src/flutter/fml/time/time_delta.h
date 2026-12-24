@@ -96,19 +96,14 @@ class TimeDelta {
     return TimeDelta::FromNanoseconds(delta_ % other.delta_);
   }
 
-  bool operator==(TimeDelta other) const { return delta_ == other.delta_; }
-  bool operator!=(TimeDelta other) const { return delta_ != other.delta_; }
-  bool operator<(TimeDelta other) const { return delta_ < other.delta_; }
-  bool operator<=(TimeDelta other) const { return delta_ <= other.delta_; }
-  bool operator>(TimeDelta other) const { return delta_ > other.delta_; }
-  bool operator>=(TimeDelta other) const { return delta_ >= other.delta_; }
+  constexpr auto operator<=>(const TimeDelta& other) const = default;
 
   static constexpr TimeDelta FromTimespec(struct timespec ts) {
     return TimeDelta::FromSeconds(ts.tv_sec) +
            TimeDelta::FromNanoseconds(ts.tv_nsec);
   }
   struct timespec ToTimespec() {
-    struct timespec ts;
+    struct timespec ts{};
     constexpr int64_t kNanosecondsPerSecond = 1000000000ll;
     ts.tv_sec = static_cast<time_t>(ToSeconds());
     ts.tv_nsec = delta_ % kNanosecondsPerSecond;

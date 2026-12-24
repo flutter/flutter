@@ -46,10 +46,7 @@ Future<void> testAll({required bool useDDCLibraryBundleFormat}) async {
         additionalCommandArgs: <String>[
           '--verbose',
           '--no-web-resources-cdn',
-          if (useDDCLibraryBundleFormat)
-            '--web-experimental-hot-reload'
-          else
-            '--no-web-experimental-hot-reload',
+          if (!useDDCLibraryBundleFormat) '--no-web-experimental-hot-reload',
         ],
       );
     }
@@ -65,13 +62,13 @@ Future<void> testAll({required bool useDDCLibraryBundleFormat}) async {
       );
     }
 
-    testWithoutContext('cannot evaluate expression if feature is disabled', () async {
+    test('cannot evaluate expression if feature is disabled', () async {
       await start(expressionEvaluation: false);
       await breakInTopLevelFunction(flutter);
       await failToEvaluateExpression(flutter);
     });
 
-    testWithoutContext('can evaluate expressions in library, top level and build method', () async {
+    test('can evaluate expressions in library, top level and build method', () async {
       await start(expressionEvaluation: true);
 
       await evaluateTrivialExpressionsInLibrary(flutter);
@@ -141,21 +138,18 @@ Future<void> testAll({required bool useDDCLibraryBundleFormat}) async {
         additionalCommandArgs: <String>[
           '--verbose',
           '--no-web-resources-cdn',
-          if (useDDCLibraryBundleFormat)
-            '--web-experimental-hot-reload'
-          else
-            '--no-web-experimental-hot-reload',
+          if (!useDDCLibraryBundleFormat) '--no-web-experimental-hot-reload',
         ],
       );
     }
 
-    testWithoutContext('cannot evaluate expressions if feature is disabled', () async {
+    test('cannot evaluate expressions if feature is disabled', () async {
       await startPaused(expressionEvaluation: false);
       await breakInMethod(flutter);
       await failToEvaluateExpression(flutter);
     });
 
-    testWithoutContext('can evaluate expressions in a test', () async {
+    test('can evaluate expressions in a test', () async {
       await startPaused(expressionEvaluation: true);
 
       await evaluateTrivialExpressionsInLibrary(flutter);
@@ -236,7 +230,7 @@ Future<void> evaluateWebLibraryBooleanFromEnvironmentInLibrary(FlutterTestDriver
   final LibraryRef library = await getRootLibrary(flutter);
   final ObjRef res = await flutter.evaluate(
     library.id!,
-    'const bool.fromEnvironment("dart.library.html")',
+    'const bool.fromEnvironment("dart.library.js_interop")',
   );
   expectInstance(res, InstanceKind.kBool, true.toString());
 }

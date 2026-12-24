@@ -20,9 +20,9 @@ import 'package:flutter_test/flutter_test.dart';
 void main() {
   late MenuController controller;
   String? focusedMenu;
-  final List<Tag> selected = <Tag>[];
-  final List<Tag> opened = <Tag>[];
-  final List<Tag> closed = <Tag>[];
+  final selected = <Tag>[];
+  final opened = <Tag>[];
+  final closed = <Tag>[];
 
   void onPressed(Tag item) {
     selected.add(item);
@@ -67,7 +67,7 @@ void main() {
   }
 
   List<RenderObject> findAncestorRenderTheaters(RenderObject child) {
-    final List<RenderObject> results = <RenderObject>[];
+    final results = <RenderObject>[];
     RenderObject? node = child;
     while (node != null) {
       if (node.runtimeType.toString() == '_RenderTheater') {
@@ -108,7 +108,7 @@ void main() {
   testWidgets('[Default] MenuController.open() and .close() toggle overlay visibility', (
     WidgetTester tester,
   ) async {
-    final MenuController nestedController = MenuController();
+    final nestedController = MenuController();
     await tester.pumpWidget(
       App(
         Menu(
@@ -186,7 +186,7 @@ void main() {
   testWidgets('[Default] MenuController.closeChildren closes submenu children', (
     WidgetTester tester,
   ) async {
-    final FocusNode focusNode = FocusNode();
+    final focusNode = FocusNode();
     addTearDown(focusNode.dispose);
 
     await tester.pumpWidget(
@@ -360,7 +360,7 @@ void main() {
   });
 
   testWidgets('[Group] MenuController.open does nothing', (WidgetTester tester) async {
-    final MenuController nestedController = MenuController();
+    final nestedController = MenuController();
     await tester.pumpWidget(
       App(
         RawMenuAnchorGroup(
@@ -395,7 +395,7 @@ void main() {
   });
 
   testWidgets('[Group] MenuController.close closes children', (WidgetTester tester) async {
-    final MenuController nestedController = MenuController();
+    final nestedController = MenuController();
     await tester.pumpWidget(
       App(
         RawMenuAnchorGroup(
@@ -433,7 +433,7 @@ void main() {
   });
 
   testWidgets('[Group] MenuController.closeChildren closes children', (WidgetTester tester) async {
-    final MenuController nestedController = MenuController();
+    final nestedController = MenuController();
     await tester.pumpWidget(
       App(
         RawMenuAnchorGroup(
@@ -468,6 +468,92 @@ void main() {
     expect(nestedController.isOpen, isFalse);
     expect(find.text(Tag.b.text), findsOneWidget);
     expect(find.text(Tag.b.a.text), findsNothing);
+  });
+
+  // Regression test for https://github.com/flutter/flutter/issues/182355.
+  testWidgets('Submenus call onClose before their parents', (WidgetTester tester) async {
+    final closeOrder = <NestedTag>[];
+    final controller = MenuController();
+
+    await tester.pumpWidget(
+      App(
+        Menu(
+          controller: controller,
+          onClose: () => closeOrder.add(Tag.a),
+          menuPanel: Panel(
+            children: <Widget>[
+              Menu(
+                onClose: () => closeOrder.add(Tag.a.a),
+                onCloseRequested: (hideMenu) {},
+                menuPanel: const Panel(children: <Widget>[SizedBox()]),
+                child: AnchorButton(Tag.a.a),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+
+    // Open parent menu.
+    controller.open();
+    await tester.pump();
+
+    // Open child menu.
+    await tester.tap(find.text(Tag.a.a.text));
+    await tester.pump();
+
+    // Close the root menu panel, which should close all submenus.
+    controller.close();
+    await tester.pump();
+
+    expect(closeOrder, equals(<NestedTag>[Tag.a.a, Tag.a]));
+  });
+
+  // Regression test for https://github.com/flutter/flutter/issues/182355.
+  testWidgets('[Group] Submenus call onClose before their parents', (WidgetTester tester) async {
+    final closeOrder = <NestedTag>[];
+    final controller = MenuController();
+    await tester.pumpWidget(
+      App(
+        RawMenuAnchorGroup(
+          controller: controller,
+          child: Menu(
+            onClose: () {
+              closeOrder.add(Tag.a);
+            },
+            menuPanel: Panel(
+              children: <Widget>[
+                Menu(
+                  onClose: () {
+                    closeOrder.add(Tag.a.a);
+                  },
+                  menuPanel: const Panel(children: <Widget>[SizedBox()]),
+                  child: AnchorButton(Tag.a.a),
+                ),
+              ],
+            ),
+            child: const AnchorButton(Tag.a),
+          ),
+        ),
+      ),
+    );
+
+    // Open parent menu.
+    controller.open();
+    await tester.pump();
+
+    // Open child menu.
+    await tester.tap(find.text(Tag.a.text));
+    await tester.pump();
+
+    await tester.tap(find.text(Tag.a.a.text));
+    await tester.pump();
+
+    // Close the group, which should close all submenus.
+    controller.close();
+    await tester.pump();
+
+    expect(closeOrder, equals(<NestedTag>[Tag.a.a, Tag.a]));
   });
 
   testWidgets('[Group] Should only display one open child anchor at a time', (
@@ -514,15 +600,15 @@ void main() {
   testWidgets('MenuController.maybeIsOpenOf notifies dependents when isOpen changes', (
     WidgetTester tester,
   ) async {
-    final MenuController groupController = MenuController();
-    final MenuController controller = MenuController();
-    final MenuController nestedController = MenuController();
+    final groupController = MenuController();
+    final controller = MenuController();
+    final nestedController = MenuController();
     bool? panelIsOpen;
     bool? overlayIsOpen;
     bool? anchorIsOpen;
-    int panelBuilds = 0;
-    int anchorBuilds = 0;
-    int overlayBuilds = 0;
+    var panelBuilds = 0;
+    var anchorBuilds = 0;
+    var overlayBuilds = 0;
 
     await tester.pumpWidget(
       App(
@@ -613,11 +699,11 @@ void main() {
   });
 
   testWidgets('MenuController can be changed', (WidgetTester tester) async {
-    final MenuController controller = MenuController();
-    final MenuController groupController = MenuController();
+    final controller = MenuController();
+    final groupController = MenuController();
 
-    final MenuController newController = MenuController();
-    final MenuController newGroupController = MenuController();
+    final newController = MenuController();
+    final newGroupController = MenuController();
 
     await tester.pumpWidget(
       App(
@@ -780,15 +866,15 @@ void main() {
     WidgetTester tester,
   ) async {
     final GlobalKey anchorKey = GlobalKey();
-    final MenuController demoControllerOne = MenuController();
-    final MenuController demoControllerTwo = MenuController();
+    final demoControllerOne = MenuController();
+    final demoControllerTwo = MenuController();
 
     MenuController? panelController;
     MenuController? overlayController;
     MenuController? anchorController;
-    int panelBuilds = 0;
-    int anchorBuilds = 0;
-    int overlayBuilds = 0;
+    var panelBuilds = 0;
+    var anchorBuilds = 0;
+    var overlayBuilds = 0;
 
     Widget buildAnchor({required MenuController panel, required MenuController overlay}) {
       return App(
@@ -867,7 +953,7 @@ void main() {
   testWidgets('Detached MenuController does not throw when calling close', (
     WidgetTester tester,
   ) async {
-    final MenuController controller = MenuController();
+    final controller = MenuController();
     controller.close();
     await tester.pump();
     expect(tester.takeException(), isNull);
@@ -876,7 +962,7 @@ void main() {
   testWidgets('Detached MenuController returns false when calling isOpen', (
     WidgetTester tester,
   ) async {
-    final MenuController controller = MenuController();
+    final controller = MenuController();
     expect(controller.isOpen, false);
   });
 
@@ -898,7 +984,7 @@ void main() {
       const App(Menu(menuPanel: SizedBox.shrink(), child: SizedBox.shrink())),
     );
 
-    String serializedException = '';
+    var serializedException = '';
     runZonedGuarded(controller.closeChildren, (Object exception, StackTrace stackTrace) {
       serializedException = exception.toString();
     });
@@ -918,7 +1004,7 @@ void main() {
       App(RawMenuAnchorGroup(controller: MenuController(), child: const SizedBox.shrink())),
     );
 
-    String serializedException = '';
+    var serializedException = '';
     runZonedGuarded(controller.closeChildren, (Object exception, StackTrace stackTrace) {
       serializedException = exception.toString();
     });
@@ -936,7 +1022,7 @@ void main() {
 
     await tester.pumpWidget(const App(SizedBox()));
 
-    String serializedException = '';
+    var serializedException = '';
     runZonedGuarded(controller.closeChildren, (Object exception, StackTrace stackTrace) {
       serializedException = exception.toString();
     });
@@ -954,7 +1040,7 @@ void main() {
 
     await tester.pumpWidget(const App(SizedBox()));
 
-    String serializedException = '';
+    var serializedException = '';
     runZonedGuarded(controller.closeChildren, (Object exception, StackTrace stackTrace) {
       serializedException = exception.toString();
     });
@@ -993,9 +1079,9 @@ void main() {
   });
 
   testWidgets('Escape key closes menus', (WidgetTester tester) async {
-    final FocusNode aFocusNode = FocusNode();
-    final FocusNode baaFocusNode = FocusNode();
-    final MenuController menuController = MenuController();
+    final aFocusNode = FocusNode();
+    final baaFocusNode = FocusNode();
+    final menuController = MenuController();
     addTearDown(aFocusNode.dispose);
     addTearDown(baaFocusNode.dispose);
 
@@ -1059,8 +1145,8 @@ void main() {
 
   // Credit to Closure library for the test idea.
   testWidgets('Intents are not blocked by closed anchor', (WidgetTester tester) async {
-    final List<Intent> invokedIntents = <Intent>[];
-    final FocusNode aFocusNode = FocusNode();
+    final invokedIntents = <Intent>[];
+    final aFocusNode = FocusNode();
     addTearDown(aFocusNode.dispose);
 
     await tester.pumpWidget(
@@ -1129,12 +1215,12 @@ void main() {
   testWidgets('[Default] Focus traversal shortcuts are not bound to actions', (
     WidgetTester tester,
   ) async {
-    final FocusNode anchorFocusNode = FocusNode(debugLabel: Tag.anchor.focusNode);
-    final FocusNode bFocusNode = FocusNode(debugLabel: Tag.b.focusNode);
+    final anchorFocusNode = FocusNode(debugLabel: Tag.anchor.focusNode);
+    final bFocusNode = FocusNode(debugLabel: Tag.b.focusNode);
     addTearDown(anchorFocusNode.dispose);
     addTearDown(bFocusNode.dispose);
 
-    final Map<ShortcutActivator, Intent> traversalShortcuts = <ShortcutActivator, Intent>{
+    final traversalShortcuts = <ShortcutActivator, Intent>{
       LogicalKeySet(LogicalKeyboardKey.tab): const NextFocusIntent(),
       LogicalKeySet(LogicalKeyboardKey.shift, LogicalKeyboardKey.tab): const PreviousFocusIntent(),
       LogicalKeySet(LogicalKeyboardKey.arrowLeft): const DirectionalFocusIntent(
@@ -1142,7 +1228,7 @@ void main() {
       ),
     };
 
-    final List<Intent> invokedIntents = <Intent>[];
+    final invokedIntents = <Intent>[];
     await tester.pumpWidget(
       App(
         Column(
@@ -1254,12 +1340,12 @@ void main() {
   testWidgets('Actions that wrap Menu are invoked by both anchor and overlay', (
     WidgetTester tester,
   ) async {
-    final FocusNode anchorFocusNode = FocusNode();
-    final FocusNode aFocusNode = FocusNode();
+    final anchorFocusNode = FocusNode();
+    final aFocusNode = FocusNode();
     addTearDown(anchorFocusNode.dispose);
     addTearDown(aFocusNode.dispose);
-    bool invokedAnchor = false;
-    bool invokedOverlay = false;
+    var invokedAnchor = false;
+    var invokedOverlay = false;
 
     await tester.pumpWidget(
       App(
@@ -1305,7 +1391,7 @@ void main() {
   });
 
   testWidgets('DismissMenuAction closes menus', (WidgetTester tester) async {
-    final FocusNode focusNode = FocusNode();
+    final focusNode = FocusNode();
     addTearDown(focusNode.dispose);
     await tester.pumpWidget(
       App(
@@ -1646,7 +1732,7 @@ void main() {
   });
 
   testWidgets('onOpen is called when the menu is opened', (WidgetTester tester) async {
-    bool opened = false;
+    var opened = false;
     await tester.pumpWidget(
       App(
         Menu(
@@ -1678,7 +1764,7 @@ void main() {
   });
 
   testWidgets('onClose is called when the menu is closed', (WidgetTester tester) async {
-    bool closed = true;
+    var closed = true;
     await tester.pumpWidget(
       App(
         Menu(
@@ -1717,7 +1803,7 @@ void main() {
   });
 
   testWidgets('[Default] diagnostics', (WidgetTester tester) async {
-    final FocusNode focusNode = FocusNode();
+    final focusNode = FocusNode();
     addTearDown(focusNode.dispose);
     final Widget menuAnchor = RawMenuAnchor(
       controller: controller,
@@ -1731,7 +1817,7 @@ void main() {
     controller.open();
     await tester.pump();
 
-    final DiagnosticPropertiesBuilder builder = DiagnosticPropertiesBuilder();
+    final builder = DiagnosticPropertiesBuilder();
     menuAnchor.debugFillProperties(builder);
     final List<String> properties = builder.properties
         .where((DiagnosticsNode node) => !node.isFiltered(DiagnosticLevel.info))
@@ -1750,7 +1836,7 @@ void main() {
     await tester.pumpWidget(App(menuNode));
     await tester.pump();
 
-    final DiagnosticPropertiesBuilder builder = DiagnosticPropertiesBuilder();
+    final builder = DiagnosticPropertiesBuilder();
     menuNode.debugFillProperties(builder);
     final Iterable<String> properties = builder.properties
         .where((DiagnosticsNode node) => !node.isFiltered(DiagnosticLevel.info))
@@ -1793,11 +1879,11 @@ void main() {
   // menu or traverses its items. By default, we let the user choose whether
   // to close the menu or traverse its items.
   testWidgets('Tab traversal is not handled', (WidgetTester tester) async {
-    final FocusNode bFocusNode = FocusNode(debugLabel: Tag.b.focusNode);
-    final FocusNode bbFocusNode = FocusNode(debugLabel: Tag.b.b.focusNode);
+    final bFocusNode = FocusNode(debugLabel: Tag.b.focusNode);
+    final bbFocusNode = FocusNode(debugLabel: Tag.b.b.focusNode);
     addTearDown(bFocusNode.dispose);
     addTearDown(bbFocusNode.dispose);
-    final List<Intent> invokedIntents = <Intent>[];
+    final invokedIntents = <Intent>[];
 
     await tester.pumpWidget(
       App(
@@ -1893,10 +1979,10 @@ void main() {
   });
 
   testWidgets('Menu closes on view size change', (WidgetTester tester) async {
-    final MediaQueryData mediaQueryData = MediaQueryData.fromView(tester.view);
+    final mediaQueryData = MediaQueryData.fromView(tester.view);
 
-    bool opened = false;
-    bool closed = false;
+    var opened = false;
+    var closed = false;
 
     Widget build(Size size) {
       return MediaQuery(
@@ -1926,7 +2012,7 @@ void main() {
     expect(opened, isTrue);
     expect(closed, isFalse);
 
-    const Size smallSize = Size(200, 200);
+    const smallSize = Size(200, 200);
     await changeSurfaceSize(tester, smallSize);
     await tester.pumpWidget(build(smallSize));
 
@@ -1935,7 +2021,7 @@ void main() {
   });
 
   testWidgets('Menu closes on ancestor scroll', (WidgetTester tester) async {
-    final ScrollController scrollController = ScrollController();
+    final scrollController = ScrollController();
     addTearDown(scrollController.dispose);
 
     await tester.pumpWidget(
@@ -1979,10 +2065,10 @@ void main() {
 
   testWidgets('Menus do not close on root menu internal scroll', (WidgetTester tester) async {
     // Regression test for https://github.com/flutter/flutter/issues/122168.
-    final ScrollController scrollController = ScrollController();
+    final scrollController = ScrollController();
     addTearDown(scrollController.dispose);
-    bool rootOpened = false;
-    const BoxConstraints largeButtonConstraints = BoxConstraints.tightFor(width: 200, height: 300);
+    var rootOpened = false;
+    const largeButtonConstraints = BoxConstraints.tightFor(width: 200, height: 300);
 
     await tester.pumpWidget(
       App(
@@ -2029,7 +2115,7 @@ void main() {
     expect(rootOpened, true);
 
     // Hover the first submenu anchor.
-    final TestPointer pointer = TestPointer(1, ui.PointerDeviceKind.mouse);
+    final pointer = TestPointer(1, ui.PointerDeviceKind.mouse);
     await tester.tap(find.text(Tag.a.text));
     await tester.sendEventToBinding(pointer.hover(tester.getCenter(find.text(Tag.a.text))));
     await tester.pump();
@@ -2048,13 +2134,47 @@ void main() {
     expect(closed, equals(<Tag>[Tag.a]));
   });
 
+  testWidgets('Ancestor scroll listener is removed on dispose', (WidgetTester tester) async {
+    // Regression test for https://github.com/flutter/flutter/issues/187853.
+    final scrollController = ScrollController();
+    addTearDown(scrollController.dispose);
+
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: SingleChildScrollView(
+          controller: scrollController,
+          child: RawMenuAnchor(
+            controller: MenuController(),
+            overlayBuilder: (context, info) => const SizedBox(),
+          ),
+        ),
+      ),
+    );
+
+    final ValueNotifier<bool> notifier = scrollController.position.isScrollingNotifier;
+
+    // ignore: invalid_use_of_protected_member
+    expect(notifier.hasListeners, isTrue);
+
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: SingleChildScrollView(controller: scrollController, child: const SizedBox()),
+      ),
+    );
+
+    // ignore: invalid_use_of_protected_member
+    expect(notifier.hasListeners, isFalse);
+  });
+
   // Copied from [MenuAnchor] tests.
   //
   // Regression test for https://github.com/flutter/flutter/issues/157606.
   testWidgets('Menu builder rebuilds when isOpen state changes', (WidgetTester tester) async {
-    bool isOpen = false;
-    int openCount = 0;
-    int closeCount = 0;
+    var isOpen = false;
+    var openCount = 0;
+    var closeCount = 0;
 
     await tester.pumpWidget(
       App(
@@ -2107,8 +2227,8 @@ void main() {
   testWidgets('Content is shown in the root overlay when useRootOverlay is true', (
     WidgetTester tester,
   ) async {
-    final MenuController controller = MenuController();
-    final UniqueKey overlayKey = UniqueKey();
+    final controller = MenuController();
+    final overlayKey = UniqueKey();
     final Finder a = find.text(Tag.a.text);
     final Finder aa = find.text(Tag.a.a.text);
 
@@ -2177,8 +2297,8 @@ void main() {
   testWidgets('Content is shown in the nearest ancestor overlay when useRootOverlay is false', (
     WidgetTester tester,
   ) async {
-    final MenuController controller = MenuController();
-    final UniqueKey overlayKey = UniqueKey();
+    final controller = MenuController();
+    final overlayKey = UniqueKey();
     final Finder a = find.text(Tag.a.text);
     final Finder aa = find.text(Tag.a.a.text);
 
@@ -2246,7 +2366,7 @@ void main() {
   testWidgets('Parent updates are not triggered during builds', (WidgetTester tester) async {
     // This test ensures that _MenuAnchor._childChangedOpenState does not
     // rebuild a child's parent if that parent is currently building.
-    final MediaQueryData mediaQueryData = MediaQueryData.fromView(tester.view);
+    final mediaQueryData = MediaQueryData.fromView(tester.view);
 
     Widget build(Size size) {
       return App(
@@ -2268,7 +2388,7 @@ void main() {
     await tester.tap(find.text(Tag.anchor.text));
     await tester.pump();
 
-    const Size smallSize = Size(200, 200);
+    const smallSize = Size(200, 200);
     await changeSurfaceSize(tester, smallSize);
 
     await tester.pumpWidget(build(smallSize));
@@ -2279,9 +2399,9 @@ void main() {
 
   group('onOpenRequested', () {
     testWidgets('Triggered by MenuController.open', (WidgetTester tester) async {
-      final MenuController controller = MenuController();
-      int onOpenCalled = 0;
-      int onOpenRequestedCalled = 0;
+      final controller = MenuController();
+      var onOpenCalled = 0;
+      var onOpenRequestedCalled = 0;
 
       await tester.pumpWidget(
         App(
@@ -2310,7 +2430,7 @@ void main() {
     });
 
     testWidgets('Is passed a position', (WidgetTester tester) async {
-      final MenuController controller = MenuController();
+      final controller = MenuController();
       ui.Offset? menuPosition;
 
       await tester.pumpWidget(
@@ -2345,9 +2465,9 @@ void main() {
     });
 
     testWidgets('showOverlay triggers onOpen', (WidgetTester tester) async {
-      final MenuController controller = MenuController();
-      int onOpenCalled = 0;
-      int onOpenRequestedCalled = 0;
+      final controller = MenuController();
+      var onOpenCalled = 0;
+      var onOpenRequestedCalled = 0;
       VoidCallback? showMenuOverlay;
 
       await tester.pumpWidget(
@@ -2398,7 +2518,7 @@ void main() {
     });
 
     testWidgets('showOverlay shows the menu at a position', (WidgetTester tester) async {
-      final MenuController controller = MenuController();
+      final controller = MenuController();
       await tester.pumpWidget(
         App(
           Menu(
@@ -2442,7 +2562,7 @@ void main() {
 
     testWidgets('showOverlay does nothing after the menu is disposed', (WidgetTester tester) async {
       VoidCallback? showMenuOverlay;
-      int onOpenCalled = 0;
+      var onOpenCalled = 0;
       await tester.pumpWidget(
         App(
           Menu(
@@ -2480,8 +2600,8 @@ void main() {
 
   group('onCloseRequested', () {
     testWidgets('Triggered by MenuController.close', (WidgetTester tester) async {
-      final MenuController controller = MenuController();
-      int onCloseRequestedCalled = 0;
+      final controller = MenuController();
+      var onCloseRequestedCalled = 0;
 
       await tester.pumpWidget(
         App(
@@ -2510,8 +2630,8 @@ void main() {
     });
 
     testWidgets('hideOverlay triggers onClose', (WidgetTester tester) async {
-      final MenuController controller = MenuController();
-      int onCloseCalled = 0;
+      final controller = MenuController();
+      var onCloseCalled = 0;
 
       await tester.pumpWidget(
         App(
@@ -2547,7 +2667,7 @@ void main() {
     });
 
     testWidgets('hideOverlay hides the menu overlay', (WidgetTester tester) async {
-      final MenuController controller = MenuController();
+      final controller = MenuController();
 
       await tester.pumpWidget(
         App(
@@ -2584,7 +2704,7 @@ void main() {
 
     testWidgets('hideOverlay does nothing when called after disposal', (WidgetTester tester) async {
       VoidCallback? hideMenuOverlay;
-      int onCloseCalled = 0;
+      var onCloseCalled = 0;
       await tester.pumpWidget(
         App(
           Menu(
@@ -2627,59 +2747,229 @@ void main() {
       expect(onCloseCalled, equals(1));
     });
 
+    // Regression test for https://github.com/flutter/flutter/issues/182355.
+    testWidgets('onCloseRequested is called on descendants before parent', (
+      WidgetTester tester,
+    ) async {
+      final closeOrder = <NestedTag>[];
+      final controller = MenuController();
+
+      await tester.pumpWidget(
+        App(
+          Menu(
+            controller: controller,
+            onCloseRequested: (hideOverlay) {
+              closeOrder.add(Tag.a);
+            },
+            menuPanel: Panel(
+              children: <Widget>[
+                Menu(
+                  onCloseRequested: (hideMenu) {
+                    closeOrder.add(Tag.a.a);
+                  },
+                  menuPanel: Panel(
+                    children: <Widget>[
+                      Menu(
+                        onCloseRequested: (hideMenu) {
+                          closeOrder.add(Tag.a.a.a);
+                        },
+                        menuPanel: const Panel(children: <Widget>[SizedBox()]),
+                        child: AnchorButton(Tag.a.a.a),
+                      ),
+                    ],
+                  ),
+                  child: AnchorButton(Tag.a.a),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+
+      // Open parent menu.
+      controller.open();
+      await tester.pump();
+
+      // Open submenu.
+      await tester.tap(find.text(Tag.a.a.text));
+      await tester.pump();
+
+      // Open sub-submenu.
+      await tester.tap(find.text(Tag.a.a.a.text));
+      await tester.pump();
+
+      // Menus call onCloseRequested on their children when opening, so clear
+      // previous close events.
+      closeOrder.clear();
+
+      controller.close();
+      await tester.pump();
+
+      expect(closeOrder, equals([Tag.a, Tag.a.a, Tag.a.a.a]));
+    });
+
+    testWidgets('Async onClose is called on descendants before parent', (
+      WidgetTester tester,
+    ) async {
+      final closeOrder = <NestedTag>[];
+
+      await tester.pumpWidget(
+        App(
+          Menu(
+            controller: controller,
+            onCloseRequested: (hideOverlay) {
+              // Called second
+              Timer(const Duration(milliseconds: 35), hideOverlay);
+            },
+            onClose: () {
+              closeOrder.add(Tag.a);
+            },
+            menuPanel: Panel(
+              children: <Widget>[
+                Menu(
+                  onCloseRequested: (hideOverlay) {
+                    Timer(const Duration(milliseconds: 50), hideOverlay);
+                  },
+                  onClose: () {
+                    closeOrder.add(Tag.a.a);
+                  },
+                  menuPanel: Panel(
+                    children: <Widget>[
+                      Menu(
+                        onCloseRequested: (hideOverlay) {
+                          // Called first
+                          Timer(const Duration(milliseconds: 10), hideOverlay);
+                        },
+                        onClose: () {
+                          closeOrder.add(Tag.a.a.a);
+                        },
+                        menuPanel: Panel(
+                          children: <Widget>[
+                            Menu(
+                              onCloseRequested: (hideOverlay) {
+                                Timer(const Duration(milliseconds: 25), hideOverlay);
+                              },
+                              onClose: () {
+                                closeOrder.add(Tag.a.a.a.a);
+                              },
+                              menuPanel: Panel(children: <Widget>[Text(Tag.a.a.a.a.a.text)]),
+                              child: AnchorButton(Tag.a.a.a.a),
+                            ),
+                          ],
+                        ),
+                        child: AnchorButton(Tag.a.a.a),
+                      ),
+                    ],
+                  ),
+                  child: AnchorButton(Tag.a.a),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+
+      // Open parent menu.
+      controller.open();
+      await tester.pump();
+
+      // Open submenu.
+      await tester.tap(find.text(Tag.a.a.text));
+      await tester.pump();
+
+      // Open sub-submenu.
+      await tester.tap(find.text(Tag.a.a.a.text));
+      await tester.pump();
+
+      await tester.tap(find.text(Tag.a.a.a.a.text));
+      await tester.pump();
+
+      // Menus call onCloseRequested on their children when opening, so clear
+      // previous close events.
+      closeOrder.clear();
+
+      controller.close();
+      await tester.pump();
+
+      await tester.pump(const Duration(milliseconds: 9));
+
+      expect(closeOrder, isEmpty);
+
+      // 11 milliseconds.
+      await tester.pump(const Duration(milliseconds: 2));
+
+      expect(closeOrder, equals([Tag.a.a.a.a, Tag.a.a.a]));
+
+      // 34 milliseconds.
+      await tester.pump(const Duration(milliseconds: 23));
+
+      expect(closeOrder, equals([Tag.a.a.a.a, Tag.a.a.a]));
+
+      // 36 milliseconds.
+      await tester.pump(const Duration(milliseconds: 2));
+
+      expect(closeOrder, equals([Tag.a.a.a.a, Tag.a.a.a, Tag.a.a, Tag.a]));
+
+      // The test framework checks for pending timers at the end of the
+      // testWidgets function body, before the teardown callbacks run.
+      //
+      // Pump enough time for all timers to complete to ensure that any pending
+      // timers are from the test and not from the teardown.
+      await tester.pump(const Duration(milliseconds: 20));
+    });
+
     testWidgets('DismissMenuAction triggers onCloseRequested', (WidgetTester tester) async {
-      final FocusNode focusNode = FocusNode();
+      final focusNode = FocusNode();
       addTearDown(focusNode.dispose);
-      int topCloseRequests = 0;
-      int middleCloseRequests = 0;
-      int bottomCloseRequests = 0;
+      final closeRequests = <Tag>[];
 
       await tester.pumpWidget(
         App(
           Menu(
             onCloseRequested: (VoidCallback hideOverlay) {
-              topCloseRequests += 1;
-              Timer(const Duration(milliseconds: 100), hideOverlay);
+              closeRequests.add(Tag.a);
             },
             menuPanel: Panel(
               children: <Widget>[
                 Menu(
                   onCloseRequested: (VoidCallback hideOverlay) {
-                    middleCloseRequests += 1;
+                    closeRequests.add(Tag.a.a);
                   },
                   menuPanel: Panel(
                     children: <Widget>[
                       Menu(
                         controller: controller,
                         onCloseRequested: (VoidCallback hideOverlay) {
-                          bottomCloseRequests += 1;
-                          Timer(const Duration(milliseconds: 10), hideOverlay);
+                          closeRequests.add(Tag.a.a.a);
                         },
-                        menuPanel: Panel(children: <Widget>[Text(Tag.a.a.a.text)]),
-                        child: AnchorButton(Tag.a.a, focusNode: focusNode),
+                        menuPanel: Panel(children: <Widget>[Text(Tag.a.a.a.a.text)]),
+                        child: AnchorButton(Tag.a.a.a, focusNode: focusNode),
                       ),
                     ],
                   ),
-                  child: const AnchorButton(Tag.a),
+                  child: AnchorButton(Tag.a.a),
                 ),
               ],
             ),
-            child: const AnchorButton(Tag.anchor),
+            child: const AnchorButton(Tag.a),
           ),
         ),
       );
 
-      await tester.tap(find.text(Tag.anchor.text));
-      await tester.pump();
       await tester.tap(find.text(Tag.a.text));
       await tester.pump();
       await tester.tap(find.text(Tag.a.a.text));
+      await tester.pump();
+      await tester.tap(find.text(Tag.a.a.a.text));
       await tester.pump();
 
       focusNode.requestFocus();
       await tester.pump();
 
-      expect(find.text(Tag.a.a.a.text), findsOneWidget);
+      expect(find.text(Tag.a.a.a.a.text), findsOneWidget);
+      expect(closeRequests, <Tag>[Tag.a.a, Tag.a.a.a]);
+
+      closeRequests.clear();
 
       const ActionDispatcher().invokeAction(
         DismissMenuAction(controller: controller),
@@ -2689,40 +2979,12 @@ void main() {
 
       await tester.pump();
 
-      expect(topCloseRequests, equals(1));
-      expect(middleCloseRequests, equals(1));
-      expect(bottomCloseRequests, equals(1));
-      expect(find.text(Tag.a.a.a.text), findsOneWidget);
-
-      await tester.pump(const Duration(milliseconds: 11));
-
-      expect(topCloseRequests, equals(1));
-      expect(middleCloseRequests, equals(1));
-      expect(bottomCloseRequests, equals(1));
-      expect(find.text(Tag.a.a.a.text), findsNothing);
-      expect(find.text(Tag.a.text), findsOneWidget);
-
-      await tester.pump(const Duration(milliseconds: 88));
-
-      expect(topCloseRequests, equals(1));
-      expect(middleCloseRequests, equals(1));
-      expect(bottomCloseRequests, equals(1));
-      expect(find.text(Tag.a.a.a.text), findsNothing);
-      expect(find.text(Tag.a.text), findsOneWidget);
-
-      await tester.pump(const Duration(milliseconds: 2));
-
-      expect(topCloseRequests, equals(1));
-      // Middle menu closes again in response to the outer menu calling
-      // "hideOverlay"
-      expect(middleCloseRequests, equals(2));
-      expect(bottomCloseRequests, equals(1));
-      expect(find.text(Tag.a.a.a.text), findsNothing);
-      expect(find.text(Tag.a.text), findsNothing);
+      expect(closeRequests, <Tag>[Tag.a, Tag.a.a, Tag.a.a.a]);
+      expect(find.text(Tag.a.a.a.a.text), findsOneWidget);
     });
 
     testWidgets('Outside tap triggers onCloseRequested', (WidgetTester tester) async {
-      int closeRequests = 0;
+      var closeRequests = 0;
       await tester.pumpWidget(
         App(
           Menu(
@@ -2765,9 +3027,9 @@ void main() {
     testWidgets('View size change triggers onCloseRequested on open menu', (
       WidgetTester tester,
     ) async {
-      final MediaQueryData mediaQueryData = MediaQueryData.fromView(tester.view);
+      final mediaQueryData = MediaQueryData.fromView(tester.view);
 
-      int onCloseRequestedCalled = 0;
+      var onCloseRequestedCalled = 0;
 
       Widget build(Size size) {
         return MediaQuery(
@@ -2814,10 +3076,10 @@ void main() {
     testWidgets('Ancestor scroll triggers onCloseRequested on open menu', (
       WidgetTester tester,
     ) async {
-      final ScrollController scrollController = ScrollController();
+      final scrollController = ScrollController();
       addTearDown(scrollController.dispose);
 
-      int onCloseRequestedCalled = 0;
+      var onCloseRequestedCalled = 0;
 
       await tester.pumpWidget(
         App(
@@ -2872,10 +3134,136 @@ void main() {
       expect(onCloseRequestedCalled, equals(1));
     });
   });
+
+  testWidgets('MenuController can be overridden after removing final modifier', (
+    WidgetTester tester,
+  ) async {
+    final customController = CustomMenuController();
+
+    await tester.pumpWidget(
+      App(
+        Menu(
+          controller: customController,
+          menuPanel: Panel(children: <Widget>[Text(Tag.a.text)]),
+          child: const AnchorButton(Tag.anchor),
+        ),
+      ),
+    );
+
+    customController.open();
+    await tester.pump();
+
+    expect(customController.isOpen, isTrue);
+    expect(customController.openCallCount, equals(1));
+    expect(find.text(Tag.a.text), findsOneWidget);
+
+    customController.close();
+    await tester.pump();
+
+    expect(customController.isOpen, isFalse);
+    expect(customController.closeCallCount, equals(1));
+    expect(find.text(Tag.a.text), findsNothing);
+  });
+
+  testWidgets('RawMenuAnchor correctly updates anchorRect for overlayBuilder when anchor moves', (
+    WidgetTester tester,
+  ) async {
+    RawMenuOverlayInfo? overlayPosition;
+    late StateSetter setState;
+    var showAdditionalWidget = true;
+
+    await tester.pumpWidget(
+      App(
+        StatefulBuilder(
+          builder: (BuildContext context, StateSetter setter) {
+            setState = setter;
+            return Column(
+              children: <Widget>[
+                if (showAdditionalWidget) const SizedBox(width: 100, height: 100),
+                RawMenuAnchor(
+                  overlayBuilder: (BuildContext context, RawMenuOverlayInfo position) {
+                    overlayPosition = position;
+                    return const SizedBox();
+                  },
+                  controller: controller,
+                  child: AnchorButton(Tag.anchor, onPressed: onPressed),
+                ),
+              ],
+            );
+          },
+        ),
+      ),
+    );
+
+    await tester.tap(find.text(Tag.anchor.text));
+    await tester.pump();
+
+    expect(overlayPosition!.anchorRect, tester.getRect(find.byType(Button)));
+
+    setState(() {
+      showAdditionalWidget = false;
+    });
+
+    await tester.pumpAndSettle();
+
+    expect(overlayPosition!.anchorRect, tester.getRect(find.byType(Button)));
+  });
+
+  testWidgets('RawMenuAnchor does not crash at zero area', (WidgetTester tester) async {
+    tester.view.physicalSize = Size.zero;
+    final controller = MenuController();
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: Center(
+          child: RawMenuAnchor(controller: controller, overlayBuilder: (_, _) => const Text('X')),
+        ),
+      ),
+    );
+    expect(tester.getSize(find.byType(RawMenuAnchor)), Size.zero);
+    controller.open();
+  });
+
+  testWidgets('RawMenuAnchorGroup does not crash at zero area', (WidgetTester tester) async {
+    tester.view.physicalSize = Size.zero;
+    final controller = MenuController();
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: Center(
+          child: RawMenuAnchorGroup(controller: controller, child: const Text('X')),
+        ),
+      ),
+    );
+    expect(tester.getSize(find.byType(RawMenuAnchorGroup)), Size.zero);
+    controller.open();
+  });
+}
+
+// Custom MenuController that extends the base MenuController
+// This verifies that the final modifier has been removed
+class CustomMenuController extends MenuController {
+  int openCallCount = 0;
+  int closeCallCount = 0;
+
+  @override
+  void open({Offset? position}) {
+    openCallCount++;
+    super.open(position: position);
+  }
+
+  @override
+  void close() {
+    closeCallCount++;
+    super.close();
+  }
 }
 
 // ********* UTILITIES *********  //
 /// Allows the creation of arbitrarily-nested tags in tests.
+@immutable
 abstract class Tag {
   const Tag();
 
@@ -2894,17 +3282,25 @@ abstract class Tag {
   String toString() {
     return 'Tag($text, level: $level)';
   }
+
+  @override
+  bool operator ==(Object other) {
+    return other is Tag && text == other.text && level == other.level;
+  }
+
+  @override
+  int get hashCode => Object.hash(text, level);
 }
 
+@immutable
 class NestedTag extends Tag {
-  const NestedTag(String name, {Tag? prefix, this.level = 0})
+  const NestedTag(String name, {this._prefix, this.level = 0})
     : assert(
         // Limit the nesting level to prevent stack overflow.
         level < 9,
         'NestedTag.level must be less than 9 (was $level).',
       ),
-      _name = name,
-      _prefix = prefix;
+      _name = name;
 
   final String _name;
   final Tag? _prefix;
@@ -2944,10 +3340,9 @@ class Button extends StatefulWidget {
     this.focusNode,
     this.autofocus = false,
     this.onFocusChange,
-    String? focusNodeLabel,
+    this._focusNodeLabel,
     BoxConstraints? constraints,
-  }) : _focusNodeLabel = focusNodeLabel,
-       constraints = constraints ?? const BoxConstraints.tightFor(width: 225, height: 32);
+  }) : constraints = constraints ?? const BoxConstraints.tightFor(width: 225, height: 32);
 
   factory Button.text(
     String text, {

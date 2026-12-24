@@ -39,6 +39,7 @@ import io.flutter.embedding.engine.plugins.activity.ActivityPluginBinding;
 import io.flutter.embedding.engine.systemchannels.LifecycleChannel;
 import io.flutter.plugin.platform.PlatformPlugin;
 import io.flutter.plugin.view.SensitiveContentPlugin;
+import java.util.Collections;
 import java.util.List;
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -302,6 +303,15 @@ public class FlutterAndroidComponentTest {
 
     @NonNull
     @Override
+    public List<String> getFlutterEngineFlags() {
+      return Collections.emptyList();
+    }
+
+    @NonNull
+    @Override
+    // Annotation required because support for setting engine shell arguments via Intent will be
+    // removed; see https://github.com/flutter/flutter/issues/180686.
+    @SuppressWarnings("deprecation")
     public FlutterShellArgs getFlutterShellArgs() {
       return new FlutterShellArgs(new String[] {});
     }

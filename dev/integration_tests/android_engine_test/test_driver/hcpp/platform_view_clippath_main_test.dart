@@ -25,7 +25,7 @@ import '../_luci_skia_gold_prelude.dart';
 ///
 /// For a convenient way to deflake a test, see `tool/deflake.dart`.
 void main() async {
-  const String goldenPrefix = 'hybrid_composition_pp_platform_view';
+  const goldenPrefix = 'hybrid_composition_pp_platform_view';
 
   late final FlutterDriver flutterDriver;
   late final NativeDriver nativeDriver;
@@ -38,6 +38,7 @@ void main() async {
     nativeDriver = await AndroidNativeDriver.connect(flutterDriver);
     await nativeDriver.configureForScreenshotTesting();
     await flutterDriver.waitUntilFirstFrameRasterized();
+    await nativeDriver.waitUntilFirstFrameDisplayed();
   });
 
   tearDownAll(() async {
@@ -46,8 +47,7 @@ void main() async {
   });
 
   test('verify that HCPP is supported and enabled', () async {
-    final Map<String, Object?> response =
-        json.decode(await flutterDriver.requestData('')) as Map<String, Object?>;
+    final response = json.decode(await flutterDriver.requestData('')) as Map<String, Object?>;
 
     expect(response['supported'], true);
   }, timeout: Timeout.none);
@@ -76,22 +76,18 @@ void main() async {
     timeout: Timeout.none,
   );
 
-  test(
-    'should start with wave cutoff on bottom, and toggle to no wave cutoff on bottom',
-    () async {
-      await flutterDriver.tap(find.byValueKey('clipper_button_cubicWave'));
-      await expectLater(
-        nativeDriver.screenshot(),
-        matchesGoldenFile('$goldenPrefix.only_cubicWave.png'),
-      );
-      await flutterDriver.tap(find.byValueKey('clipper_button_cubicWave'));
-      await expectLater(
-        nativeDriver.screenshot(),
-        matchesGoldenFile('$goldenPrefix.no_path_clipping.png'),
-      );
-    },
-    timeout: Timeout.none,
-  );
+  test('should start with wave cutoff on bottom, and toggle to no wave cutoff on bottom', () async {
+    await flutterDriver.tap(find.byValueKey('clipper_button_cubicWave'));
+    await expectLater(
+      nativeDriver.screenshot(),
+      matchesGoldenFile('$goldenPrefix.only_cubicWave.png'),
+    );
+    await flutterDriver.tap(find.byValueKey('clipper_button_cubicWave'));
+    await expectLater(
+      nativeDriver.screenshot(),
+      matchesGoldenFile('$goldenPrefix.no_path_clipping.png'),
+    );
+  }, timeout: Timeout.none);
 
   test('should start with box cutout (nonZero), and toggle to no box cutout', () async {
     await flutterDriver.tap(find.byValueKey('clipper_button_overlappingNonZero'));

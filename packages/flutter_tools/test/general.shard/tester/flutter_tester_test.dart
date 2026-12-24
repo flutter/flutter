@@ -4,20 +4,29 @@
 
 import 'dart:async';
 
-import 'package:file/file.dart';
 import 'package:file/memory.dart';
 import 'package:flutter_tools/src/application_package.dart';
 import 'package:flutter_tools/src/artifacts.dart';
+import 'package:flutter_tools/src/base/config.dart';
+import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/build_info.dart';
 import 'package:flutter_tools/src/build_system/build_system.dart';
+import 'package:flutter_tools/src/build_system/build_targets.dart';
+import 'package:flutter_tools/src/cache.dart';
+import 'package:flutter_tools/src/context/tool_context.dart';
 import 'package:flutter_tools/src/device.dart';
+import 'package:flutter_tools/src/features.dart';
+import 'package:flutter_tools/src/isolated/build_targets.dart';
+import 'package:flutter_tools/src/native_assets.dart';
+import 'package:flutter_tools/src/project.dart';
 import 'package:flutter_tools/src/tester/flutter_tester.dart';
+import 'package:flutter_tools/src/version.dart';
 import 'package:test/fake.dart';
+import 'package:unified_analytics/unified_analytics.dart';
 
 import '../../src/common.dart';
-import '../../src/context.dart';
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart';
 import '../../src/test_build_system.dart';
@@ -29,7 +38,7 @@ void main() {
     fileSystem = MemoryFileSystem.test();
   });
 
-  testWithoutContext('FlutterTesterApp can be created from the current directory', () async {
+  test('FlutterTesterApp can be created from the current directory', () async {
     const projectPath = '/home/my/projects/my_project';
     await fileSystem.directory(projectPath).create(recursive: true);
     fileSystem.currentDirectory = projectPath;
@@ -44,14 +53,14 @@ void main() {
       FlutterTesterDevices.showFlutterTesterDevice = false;
     });
 
-    testWithoutContext('no device', () async {
+    test('no device', () async {
       final FlutterTesterDevices discoverer = setUpFlutterTesterDevices();
 
       final List<Device> devices = await discoverer.devices();
       expect(devices, isEmpty);
     });
 
-    testWithoutContext('has device', () async {
+    test('has device', () async {
       FlutterTesterDevices.showFlutterTesterDevice = true;
       final FlutterTesterDevices discoverer = setUpFlutterTesterDevices();
 
@@ -63,7 +72,7 @@ void main() {
       expect(device.id, 'flutter-tester');
     });
 
-    testWithoutContext('discoverDevices', () async {
+    test('discoverDevices', () async {
       FlutterTesterDevices.showFlutterTesterDevice = true;
       final FlutterTesterDevices discoverer = setUpFlutterTesterDevices();
 
@@ -83,30 +92,22 @@ void main() {
     late FakeProcessManager fakeProcessManager;
     late TestBuildSystem buildSystem;
 
-    final startOverrides = <Type, Generator>{
-      Platform: () => FakePlatform(),
-      FileSystem: () => fileSystem,
-      ProcessManager: () => fakeProcessManager,
-      Artifacts: () => Artifacts.test(),
-      BuildSystem: () => buildSystem,
-    };
-
     setUp(() {
       buildSystem = TestBuildSystem.all(BuildResult(success: true));
       fakeProcessManager = FakeProcessManager.empty();
       device = FlutterTesterDevice(
         'flutter-tester',
-        fileSystem: fileSystem,
-        processManager: fakeProcessManager,
-        artifacts: Artifacts.test(),
-        logger: BufferLogger.test(),
-        flutterVersion: FakeFlutterVersion(),
+        context: _TestFlutterTesterDeviceContext(
+          buildSystem: buildSystem,
+          fs: fileSystem,
+          processManager: fakeProcessManager,
+        ),
       );
       logLines = <String>[];
       device.getLogReader().logLines.listen(logLines.add);
     });
 
-    testWithoutContext('default settings', () async {
+    test('default settings', () async {
       expect(device.id, 'flutter-tester');
       expect(await device.isLocalEmulator, isFalse);
       expect(device.name, 'Flutter test device');
@@ -121,7 +122,7 @@ void main() {
       expect(await device.isSupported(), isTrue);
     });
 
-    testWithoutContext('does not accept profile, release, or jit-release builds', () async {
+    test('does not accept profile, release, or jit-release builds', () async {
       final LaunchResult releaseResult = await device.startApp(
         FakeApplicationPackage(),
         mainPath: mainPath,
@@ -143,7 +144,7 @@ void main() {
       expect(jitReleaseResult.started, isFalse);
     });
 
-    testUsingContext('performs a build and starts in debug mode', () async {
+    test('performs a build and starts in debug mode', () async {
       final app = FlutterTesterApp.fromCurrentDirectory(fileSystem);
       final Uri vmServiceUri = Uri.parse('http://127.0.0.1:6666/');
       final completer = Completer<void>();
@@ -183,57 +184,116 @@ Hello!
       expect(result.vmServiceUri, vmServiceUri);
       expect(logLines.last, 'Hello!');
       expect(fakeProcessManager, hasNoRemainingExpectations);
-    }, overrides: startOverrides);
+    });
 
-    testUsingContext(
-      'performs a build and starts in debug mode with track-widget-creation',
-      () async {
-        final app = FlutterTesterApp.fromCurrentDirectory(fileSystem);
-        final Uri vmServiceUri = Uri.parse('http://127.0.0.1:6666/');
-        final completer = Completer<void>();
-        fakeProcessManager.addCommand(
-          FakeCommand(
-            command: const <String>[
-              'Artifact.flutterTester',
-              '--run-forever',
-              '--non-interactive',
-              '--enable-dart-profiling',
-              '--packages=.dart_tool/package_config.json',
-              '--flutter-assets-dir=/.tmp_rand0/flutter_tester.rand0',
-              '/.tmp_rand0/flutter_tester.rand0/flutter-tester-app.dill.track.dill',
-            ],
-            completer: completer,
-            stdout:
-                '''
+    test('performs a build and starts in debug mode with track-widget-creation', () async {
+      final app = FlutterTesterApp.fromCurrentDirectory(fileSystem);
+      final Uri vmServiceUri = Uri.parse('http://127.0.0.1:6666/');
+      final completer = Completer<void>();
+      fakeProcessManager.addCommand(
+        FakeCommand(
+          command: const <String>[
+            'Artifact.flutterTester',
+            '--run-forever',
+            '--non-interactive',
+            '--enable-dart-profiling',
+            '--packages=.dart_tool/package_config.json',
+            '--flutter-assets-dir=/.tmp_rand0/flutter_tester.rand0',
+            '/.tmp_rand0/flutter_tester.rand0/flutter-tester-app.dill.track.dill',
+          ],
+          completer: completer,
+          stdout:
+              '''
 The Dart VM service is listening on $vmServiceUri
 Hello!
 ''',
-          ),
-        );
+        ),
+      );
 
-        final LaunchResult result = await device.startApp(
-          app,
-          mainPath: mainPath,
-          debuggingOptions: DebuggingOptions.enabled(BuildInfo.debug),
-        );
+      final LaunchResult result = await device.startApp(
+        app,
+        mainPath: mainPath,
+        debuggingOptions: DebuggingOptions.enabled(BuildInfo.debug),
+      );
 
-        expect(result.started, isTrue);
-        expect(result.vmServiceUri, vmServiceUri);
-        expect(logLines.last, 'Hello!');
-        expect(fakeProcessManager, hasNoRemainingExpectations);
-      },
-      overrides: startOverrides,
-    );
+      expect(result.started, isTrue);
+      expect(result.vmServiceUri, vmServiceUri);
+      expect(logLines.last, 'Hello!');
+      expect(fakeProcessManager, hasNoRemainingExpectations);
+    });
   });
 }
 
 FlutterTesterDevices setUpFlutterTesterDevices() {
   return FlutterTesterDevices(
-    logger: BufferLogger.test(),
-    artifacts: Artifacts.test(),
-    processManager: FakeProcessManager.any(),
-    fileSystem: MemoryFileSystem.test(),
-    flutterVersion: FakeFlutterVersion(),
+    context: _TestFlutterTesterDeviceContext(
+      buildSystem: TestBuildSystem.all(BuildResult(success: true)),
+      fs: MemoryFileSystem.test(),
+      processManager: FakeProcessManager.any(),
+    ),
+  );
+}
+
+class _TestFlutterTesterDeviceContext implements FlutterTesterDeviceContext {
+  _TestFlutterTesterDeviceContext({
+    required this.buildSystem,
+    required this.fs,
+    required this.processManager,
+  });
+
+  @override
+  Analytics get analytics => const NoOpAnalytics();
+
+  @override
+  final Artifacts artifacts = Artifacts.test();
+
+  @override
+  final BuildSystem buildSystem;
+
+  @override
+  BuildTargets get buildTargets => const BuildTargetsImpl();
+
+  @override
+  final Config config = Config.test();
+
+  @override
+  final FeatureFlags featureFlags = TestFeatureFlags();
+
+  @override
+  final FlutterVersion flutterVersion = FakeFlutterVersion();
+
+  @override
+  final FileSystem fs;
+
+  @override
+  final Logger logger = BufferLogger.test();
+
+  @override
+  TestCompilerNativeAssetsBuilder? get nativeAssetsBuilder => null;
+
+  @override
+  final Platform platform = FakePlatform();
+
+  @override
+  final ProcessManager processManager;
+
+  @override
+  late final FlutterProjectFactory projectFactory = FlutterProjectFactory(
+    fileSystem: fs,
+    logger: logger,
+    config: config,
+  );
+
+  @override
+  late final ToolContext toolContext = FakeToolContext(
+    artifacts: artifacts,
+    cache: Cache.test(fileSystem: fs, processManager: processManager),
+    config: config,
+    flutterVersion: flutterVersion,
+    fs: fs,
+    logger: logger,
+    platform: platform,
+    processManager: processManager,
   );
 }
 

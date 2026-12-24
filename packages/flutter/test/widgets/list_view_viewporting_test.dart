@@ -2,15 +2,19 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'test_widgets.dart';
 
 void main() {
+  const debugBlue = Color(0xFF0000FF);
+  const debugGreen = Color(0xFF00FF00);
+  const debugBlack = Color(0xFF000000);
+  const debugRed = Color(0xFFFF0000);
   testWidgets('ListView mount/dismount smoke test', (WidgetTester tester) async {
-    final List<int> callbackTracker = <int>[];
+    final callbackTracker = <int>[];
 
     // the root view is 800x600 in the test environment
     // so if our widget is 100 pixels tall, it should fit exactly 6 times.
@@ -38,7 +42,7 @@ void main() {
       callbackTracker,
       equals(<int>[
         0, 1, 2, 3, 4, 5, // visible
-        6, 7, 8, // in cached area
+        6, 7, 8, 9, 10, // in cached area
       ]),
     );
 
@@ -56,13 +60,13 @@ void main() {
       callbackTracker,
       equals(<int>[
         0, 1, 2, 3, 4, 5, // visible
-        6, 7, 8, // in cached area
+        6, 7, 8, 9, 10, // in cached area
       ]),
     );
   });
 
   testWidgets('ListView vertical', (WidgetTester tester) async {
-    final List<int> callbackTracker = <int>[];
+    final callbackTracker = <int>[];
 
     // the root view is 800x600 in the test environment
     // so if our widget is 200 pixels tall, it should fit exactly 3 times.
@@ -79,7 +83,7 @@ void main() {
     }
 
     Widget builder() {
-      final ScrollController controller = ScrollController(initialScrollOffset: 300.0);
+      final controller = ScrollController(initialScrollOffset: 300.0);
       addTearDown(controller.dispose);
 
       return Directionality(
@@ -98,7 +102,7 @@ void main() {
       callbackTracker,
       equals(<int>[
         0, 1, 2, 3, 4,
-        5, // in cached area
+        5, 6, // in cached area
       ]),
     );
     callbackTracker.clear();
@@ -114,7 +118,7 @@ void main() {
       equals(<int>[
         0, 1, 2,
         3, 4, 5, //visible
-        6, 7,
+        6, 7, 8,
       ]),
     );
     callbackTracker.clear();
@@ -125,16 +129,16 @@ void main() {
     expect(
       callbackTracker,
       equals(<int>[
-        1, 2,
+        0, 1, 2,
         3, 4, 5, // visible
-        6, 7,
+        6, 7, 8,
       ]),
     );
     callbackTracker.clear();
   });
 
   testWidgets('ListView horizontal', (WidgetTester tester) async {
-    final List<int> callbackTracker = <int>[];
+    final callbackTracker = <int>[];
 
     // the root view is 800x600 in the test environment
     // so if our widget is 200 pixels wide, it should fit exactly 4 times.
@@ -151,7 +155,7 @@ void main() {
     }
 
     Widget builder() {
-      final ScrollController controller = ScrollController(initialScrollOffset: 500.0);
+      final controller = ScrollController(initialScrollOffset: 500.0);
       addTearDown(controller.dispose);
 
       return Directionality(
@@ -170,7 +174,7 @@ void main() {
     await tester.pumpWidget(builder());
 
     // 0 is built to find its width
-    expect(callbackTracker, equals(<int>[0, 1, 2, 3, 4, 5, 6, 7]));
+    expect(callbackTracker, equals(<int>[0, 1, 2, 3, 4, 5, 6, 7, 8, 9]));
 
     callbackTracker.clear();
 
@@ -180,19 +184,19 @@ void main() {
     await tester.pumpWidget(builder());
 
     // We build the visible children to find their new size.
-    expect(callbackTracker, equals(<int>[1, 2, 3, 4, 5, 6, 7, 8]));
+    expect(callbackTracker, equals(<int>[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]));
     callbackTracker.clear();
 
     await tester.pumpWidget(builder());
 
     // 0 isn't built because they're not visible.
-    expect(callbackTracker, equals(<int>[1, 2, 3, 4, 5, 6, 7, 8]));
+    expect(callbackTracker, equals(<int>[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]));
     callbackTracker.clear();
   });
 
   testWidgets('ListView reinvoke builders', (WidgetTester tester) async {
-    final List<int> callbackTracker = <int>[];
-    final List<String?> text = <String?>[];
+    final callbackTracker = <int>[];
+    final text = <String?>[];
 
     Widget itemBuilder(BuildContext context, int index) {
       callbackTracker.add(index);
@@ -223,12 +227,12 @@ void main() {
       callbackTracker,
       equals(<int>[
         0, 1, 2,
-        3, // in cached area
+        3, 4, // in cached area
       ]),
     );
     callbackTracker.clear();
     tester.allWidgets.forEach(collectText);
-    expect(text, equals(<String>['0', '1', '2', '3']));
+    expect(text, equals(<String>['0', '1', '2', '3', '4']));
     text.clear();
 
     await tester.pumpWidget(builder());
@@ -237,30 +241,28 @@ void main() {
       callbackTracker,
       equals(<int>[
         0, 1, 2,
-        3, // in cached area
+        3, 4, // in cached area
       ]),
     );
     callbackTracker.clear();
     tester.allWidgets.forEach(collectText);
-    expect(text, equals(<String>['0', '1', '2', '3']));
+    expect(text, equals(<String>['0', '1', '2', '3', '4']));
     text.clear();
   });
 
   testWidgets('ListView reinvoke builders', (WidgetTester tester) async {
     late StateSetter setState;
-    ThemeData themeData = ThemeData.light(useMaterial3: false);
+    var itemColor = debugBlue;
 
     Widget itemBuilder(BuildContext context, int index) {
       return Container(
         key: ValueKey<int>(index),
         width: 500.0, // this should be ignored
         height: 220.0,
-        color: Theme.of(context).primaryColor,
+        color: itemColor,
         child: Text('$index', textDirection: TextDirection.ltr),
       );
     }
-
-    final Widget viewport = ListView.builder(itemBuilder: itemBuilder);
 
     await tester.pumpWidget(
       Directionality(
@@ -268,23 +270,23 @@ void main() {
         child: StatefulBuilder(
           builder: (BuildContext context, StateSetter setter) {
             setState = setter;
-            return Theme(data: themeData, child: viewport);
+            return ListView.builder(itemBuilder: itemBuilder);
           },
         ),
       ),
     );
 
     Container widget = tester.firstWidget(find.byType(Container));
-    expect(widget.color, equals(Colors.blue));
+    expect(widget.color, equals(debugBlue));
 
     setState(() {
-      themeData = ThemeData(primarySwatch: Colors.green, useMaterial3: false);
+      itemColor = debugGreen;
     });
 
     await tester.pump();
 
     widget = tester.firstWidget(find.byType(Container));
-    expect(widget.color, equals(Colors.green));
+    expect(widget.color, equals(debugGreen));
   });
 
   testWidgets('ListView padding', (WidgetTester tester) async {
@@ -293,7 +295,7 @@ void main() {
         key: ValueKey<int>(index),
         width: 500.0, // this should be ignored
         height: 220.0,
-        color: Colors.green[500],
+        color: debugGreen,
         child: Text('$index', textDirection: TextDirection.ltr),
       );
     }
@@ -349,7 +351,7 @@ void main() {
         ' │   0.0, precedingScrollExtent: 0.0, remainingPaintExtent: 600.0,\n'
         ' │   crossAxisExtent: 800.0, crossAxisDirection:\n'
         ' │   AxisDirection.right, viewportMainAxisExtent: 600.0,\n'
-        ' │   remainingCacheExtent: 850.0, cacheOrigin: 0.0)\n'
+        ' │   remainingCacheExtent: 1080.0, cacheOrigin: 0.0)\n'
         ' │ geometry: SliverGeometry(scrollExtent: 300.0, paintExtent: 300.0,\n'
         ' │   maxPaintExtent: 300.0, cacheExtent: 300.0)\n'
         ' │ currently live children: 0 to 2\n'
@@ -450,8 +452,8 @@ void main() {
   });
 
   testWidgets('ListView should not paint hidden children', (WidgetTester tester) async {
-    const Text text = Text('test');
-    final ScrollController controller = ScrollController(initialScrollOffset: 300.0);
+    const text = Text('test');
+    final controller = ScrollController(initialScrollOffset: 300.0);
     addTearDown(controller.dispose);
 
     await tester.pumpWidget(
@@ -482,18 +484,18 @@ void main() {
   });
 
   testWidgets('ListView should paint with offset', (WidgetTester tester) async {
-    final ScrollController controller = ScrollController(initialScrollOffset: 120.0);
+    final controller = ScrollController(initialScrollOffset: 120.0);
     addTearDown(controller.dispose);
 
     await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: SizedBox(
+      TestWidgetsApp(
+        home: Center(
+          child: SizedBox(
             height: 500.0,
             child: CustomScrollView(
               controller: controller,
               slivers: <Widget>[
-                const SliverAppBar(expandedHeight: 250.0),
+                const SliverToBoxAdapter(child: SizedBox(height: 250.0)),
                 SliverList(
                   delegate: ListView.builder(
                     itemExtent: 100.0,
@@ -524,7 +526,7 @@ void main() {
             itemExtent: 200.0,
             itemCount: 10,
             itemBuilder: (_, int i) =>
-                Container(height: 200.0, width: 200.0, color: i.isEven ? Colors.black : Colors.red),
+                Container(height: 200.0, width: 200.0, color: i.isEven ? debugBlack : debugRed),
           ),
         ),
       ),

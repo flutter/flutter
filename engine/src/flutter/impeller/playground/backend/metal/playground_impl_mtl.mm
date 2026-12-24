@@ -62,7 +62,7 @@ void PlaygroundImplMTL::DestroyWindowHandle(WindowHandle handle) {
   ::glfwDestroyWindow(reinterpret_cast<GLFWwindow*>(handle));
 }
 
-PlaygroundImplMTL::PlaygroundImplMTL(PlaygroundSwitches switches)
+PlaygroundImplMTL::PlaygroundImplMTL(const PlaygroundSwitches& switches)
     : PlaygroundImpl(switches),
       handle_(nullptr, &DestroyWindowHandle),
       data_(std::make_unique<Data>()),
@@ -76,12 +76,13 @@ PlaygroundImplMTL::PlaygroundImplMTL(PlaygroundSwitches switches)
     return;
   }
 
+  std::optional<PixelFormat> wide_gamut_format = std::nullopt;
+  if (switches.enable_wide_gamut) {
+    wide_gamut_format = PixelFormat::kB10G10R10A10XR;
+  }
   auto context = ContextMTL::Create(
       switches.flags, ShaderLibraryMappingsForPlayground(),
-      is_gpu_disabled_sync_switch_, "Playground Library",
-      switches.enable_wide_gamut
-          ? std::optional<PixelFormat>(PixelFormat::kB10G10R10A10XR)
-          : std::nullopt);
+      is_gpu_disabled_sync_switch_, "Playground Library", wide_gamut_format);
   if (!context) {
     return;
   }
@@ -132,14 +133,18 @@ std::unique_ptr<Surface> PlaygroundImplMTL::AcquireSurfaceFrame(
                                                 swapchain_transients_);
 }
 
-fml::Status PlaygroundImplMTL::SetCapabilities(
+absl::Status PlaygroundImplMTL::SetCapabilities(
     const std::shared_ptr<Capabilities>& capabilities) {
   context_->SetCapabilities(capabilities);
-  return fml::Status();
+  return absl::OkStatus();
 }
 
 void PlaygroundImplMTL::SetGPUDisabled(bool disabled) const {
   is_gpu_disabled_sync_switch_->SetSwitch(disabled);
+}
+
+RuntimeStageBackend PlaygroundImplMTL::GetRuntimeStageBackend() const {
+  return RuntimeStageBackend::kMetal;
 }
 
 }  // namespace impeller

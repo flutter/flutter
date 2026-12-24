@@ -5,6 +5,9 @@
 /// @docImport 'package:flutter/widgets.dart';
 library;
 
+import 'dart:async';
+import 'dart:ui' as ui show SemanticsHitTestBehavior;
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/scheduler.dart';
@@ -77,9 +80,8 @@ class RenderAndroidView extends PlatformViewRenderBox {
     required AndroidViewController viewController,
     required PlatformViewHitTestBehavior hitTestBehavior,
     required Set<Factory<OneSequenceGestureRecognizer>> gestureRecognizers,
-    Clip clipBehavior = Clip.hardEdge,
+    this._clipBehavior = Clip.hardEdge,
   }) : _viewController = viewController,
-       _clipBehavior = clipBehavior,
        super(
          controller: viewController,
          hitTestBehavior: hitTestBehavior,
@@ -165,7 +167,13 @@ class RenderAndroidView extends PlatformViewRenderBox {
     // Android virtual displays cannot have a zero size.
     // Trying to size it to 0 crashes the app, which was happening when starting the app
     // with a locked screen (see: https://github.com/flutter/flutter/issues/20456).
-    if (_state == _PlatformViewState.resizing || size.isEmpty) {
+    //
+    // Don't ask for the size before the first layout either. The controller can be swapped
+    // while a route transition is in flight, and reading the size of a render box that has
+    // not been laid out throws out of this future, where nothing can catch it.
+    // performResize() sizes the platform view once layout has run.
+    // See https://github.com/flutter/flutter/issues/190833.
+    if (_state == _PlatformViewState.resizing || !hasSize || size.isEmpty) {
       return;
     }
 
@@ -198,7 +206,12 @@ class RenderAndroidView extends PlatformViewRenderBox {
   void _setOffset() {
     SchedulerBinding.instance.addPostFrameCallback((_) async {
       if (!_isDisposed) {
-        if (attached) {
+        // Don't send an offset if not laid out. For example, a RenderBox that
+        // is attached while a route transition is in flight has no position on
+        // screen yet, and asking for one throws out of this frame callback,
+        // where nothing can catch it.
+        // See https://github.com/flutter/flutter/issues/190833.
+        if (attached && hasSize) {
           await _viewController.setOffset(localToGlobal(Offset.zero));
         }
         // Schedule a new post frame callback.
@@ -209,7 +222,8 @@ class RenderAndroidView extends PlatformViewRenderBox {
 
   @override
   void paint(PaintingContext context, Offset offset) {
-    if (_viewController.textureId == null || _currentTextureSize == null) {
+    if ((_viewController.textureId == null && !_viewController.requiresViewComposition) ||
+        _currentTextureSize == null) {
       return;
     }
 
@@ -253,6 +267,13 @@ class RenderAndroidView extends PlatformViewRenderBox {
       return;
     }
 
+    if (_viewController.requiresViewComposition) {
+      context.addLayer(
+        PlatformViewLayer(rect: offset & _currentTextureSize!, viewId: _viewController.viewId),
+      );
+      return;
+    }
+
     context.addLayer(
       TextureLayer(rect: offset & _currentTextureSize!, textureId: _viewController.textureId!),
     );
@@ -267,6 +288,9 @@ class RenderAndroidView extends PlatformViewRenderBox {
 
     if (_viewController.isCreated) {
       config.platformViewId = _viewController.viewId;
+      // Platform views should allow pointer events to pass through to the
+      // underlying platform view content.
+      config.hitTestBehavior = ui.SemanticsHitTestBehavior.transparent;
     }
   }
 }
@@ -279,10 +303,10 @@ class RenderAndroidView extends PlatformViewRenderBox {
 abstract class RenderDarwinPlatformView<T extends DarwinPlatformViewController> extends RenderBox {
   /// Creates a render object for a platform view.
   RenderDarwinPlatformView({
-    required T viewController,
+    required this._viewController,
     required this.hitTestBehavior,
     required Set<Factory<OneSequenceGestureRecognizer>> gestureRecognizers,
-  }) : _viewController = viewController {
+  }) {
     updateGestureRecognizers(gestureRecognizers);
   }
 
@@ -293,7 +317,7 @@ abstract class RenderDarwinPlatformView<T extends DarwinPlatformViewController> 
     if (_viewController == value) {
       return;
     }
-    final bool needsSemanticsUpdate = _viewController.id != value.id;
+    final needsSemanticsUpdate = _viewController.id != value.id;
     _viewController = value;
     markNeedsPaint();
     if (needsSemanticsUpdate) {
@@ -372,6 +396,9 @@ abstract class RenderDarwinPlatformView<T extends DarwinPlatformViewController> 
     super.describeSemanticsConfiguration(config);
     config.isSemanticBoundary = true;
     config.platformViewId = _viewController.id;
+    // Platform views should allow pointer events to pass through to the
+    // underlying platform view content.
+    config.hitTestBehavior = ui.SemanticsHitTestBehavior.transparent;
   }
 
   @override
@@ -408,7 +435,8 @@ abstract class RenderDarwinPlatformView<T extends DarwinPlatformViewController> 
 ///
 ///  * [UiKitView], which is a widget that is used to show a UIView.
 ///  * [PlatformViewsService], which is a service for controlling platform views.
-class RenderUiKitView extends RenderDarwinPlatformView<UiKitViewController> {
+class RenderUiKitView extends RenderDarwinPlatformView<UiKitViewController>
+    with NativeHitTestTarget {
   /// Creates a render object for an iOS UIView.
   RenderUiKitView({
     required super.viewController,
@@ -554,8 +582,9 @@ typedef _HandlePointerEvent = Future<void> Function(PointerEvent event);
 class _PlatformViewGestureRecognizer extends OneSequenceGestureRecognizer {
   _PlatformViewGestureRecognizer(
     _HandlePointerEvent handlePointerEvent,
-    this.gestureRecognizerFactories,
-  ) {
+    this.gestureRecognizerFactories, {
+    this.onRejectGesture,
+  }) {
     team = GestureArenaTeam()..captain = this;
     _gestureRecognizers = gestureRecognizerFactories.map((
       Factory<OneSequenceGestureRecognizer> recognizerFactory,
@@ -577,7 +606,20 @@ class _PlatformViewGestureRecognizer extends OneSequenceGestureRecognizer {
     _handlePointerEvent = handlePointerEvent;
   }
 
+  final void Function(int? gestureId)? onRejectGesture;
+
   late _HandlePointerEvent _handlePointerEvent;
+
+  // Maps active pointer IDs to the embedderId of the pointer down event.
+  //
+  // On Android, the engine assigns each MotionEvent a unique motionEventId tracked by
+  // MotionEventTracker, which is passed to the framework as PointerEvent.embedderId.
+  //
+  // When Flutter wins the gesture arena, this embedderId is passed as `gestureId` to the
+  // platform side to correlate with the active MotionEvent sequence via MotionEventTracker.
+  // If the gestureId is invalid or does not match (e.g. on non-Android embedders), the
+  // optimization safely degrades to standard buffered touch dispatch.
+  final Map<int, int> _gestureIds = <int, int>{};
 
   // Maps a pointer to a list of its cached pointer events.
   // Before the arena for a pointer is resolved all events are cached here, if we win the arena
@@ -597,6 +639,7 @@ class _PlatformViewGestureRecognizer extends OneSequenceGestureRecognizer {
 
   @override
   void addAllowedPointer(PointerDownEvent event) {
+    _gestureIds[event.pointer] = event.embedderId;
     super.addAllowedPointer(event);
     for (final OneSequenceGestureRecognizer recognizer in _gestureRecognizers) {
       recognizer.addPointer(event);
@@ -627,8 +670,12 @@ class _PlatformViewGestureRecognizer extends OneSequenceGestureRecognizer {
 
   @override
   void rejectGesture(int pointer) {
+    final int? gestureId = _gestureIds[pointer];
     stopTrackingPointer(pointer);
     cachedEvents.remove(pointer);
+    if (gestureId != null && gestureId != 0) {
+      onRejectGesture?.call(gestureId);
+    }
   }
 
   void _cacheEvent(PointerEvent event) {
@@ -644,11 +691,13 @@ class _PlatformViewGestureRecognizer extends OneSequenceGestureRecognizer {
 
   @override
   void stopTrackingPointer(int pointer) {
+    _gestureIds.remove(pointer);
     super.stopTrackingPointer(pointer);
     forwardedPointers.remove(pointer);
   }
 
   void reset() {
+    _gestureIds.clear();
     forwardedPointers.forEach(super.stopTrackingPointer);
     forwardedPointers.clear();
     cachedEvents.keys.forEach(super.stopTrackingPointer);
@@ -684,7 +733,7 @@ class PlatformViewRenderBox extends RenderBox with _PlatformViewGestureMixin {
     if (_controller == controller) {
       return;
     }
-    final bool needsSemanticsUpdate = _controller.viewId != controller.viewId;
+    final needsSemanticsUpdate = _controller.viewId != controller.viewId;
     _controller = controller;
     markNeedsPaint();
     if (needsSemanticsUpdate) {
@@ -709,7 +758,15 @@ class PlatformViewRenderBox extends RenderBox with _PlatformViewGestureMixin {
   /// Any active gesture arena the `PlatformView` participates in is rejected when the
   /// set of gesture recognizers is changed.
   void updateGestureRecognizers(Set<Factory<OneSequenceGestureRecognizer>> gestureRecognizers) {
-    _updateGestureRecognizersWithCallBack(gestureRecognizers, _controller.dispatchPointerEvent);
+    _updateGestureRecognizersWithCallBack(
+      gestureRecognizers,
+      _controller.dispatchPointerEvent,
+      onRejectGesture: (int? gestureId) {
+        if (gestureId != null) {
+          _controller.rejectGesture(gestureId: gestureId).ignore();
+        }
+      },
+    );
   }
 
   @override
@@ -737,6 +794,9 @@ class PlatformViewRenderBox extends RenderBox with _PlatformViewGestureMixin {
     super.describeSemanticsConfiguration(config);
     config.isSemanticBoundary = true;
     config.platformViewId = _controller.viewId;
+    // Platform views should allow pointer events to pass through to the
+    // underlying platform view content.
+    config.hitTestBehavior = ui.SemanticsHitTestBehavior.transparent;
   }
 }
 
@@ -744,6 +804,7 @@ class PlatformViewRenderBox extends RenderBox with _PlatformViewGestureMixin {
 mixin _PlatformViewGestureMixin on RenderBox implements MouseTrackerAnnotation {
   /// How to behave during hit testing.
   // Changing _hitTestBehavior might affect which objects are considered hovered over.
+  // ignore: avoid_setters_without_getters
   set hitTestBehavior(PlatformViewHitTestBehavior value) {
     if (value != _hitTestBehavior) {
       _hitTestBehavior = value;
@@ -763,8 +824,9 @@ mixin _PlatformViewGestureMixin on RenderBox implements MouseTrackerAnnotation {
   /// set of gesture recognizers is changed.
   void _updateGestureRecognizersWithCallBack(
     Set<Factory<OneSequenceGestureRecognizer>> gestureRecognizers,
-    _HandlePointerEvent handlePointerEvent,
-  ) {
+    _HandlePointerEvent handlePointerEvent, {
+    void Function(int? gestureId)? onRejectGesture,
+  }) {
     assert(
       _factoriesTypeSet(gestureRecognizers).length == gestureRecognizers.length,
       'There were multiple gesture recognizer factories for the same type, there must only be a single '
@@ -777,7 +839,11 @@ mixin _PlatformViewGestureMixin on RenderBox implements MouseTrackerAnnotation {
       return;
     }
     _gestureRecognizer?.dispose();
-    _gestureRecognizer = _PlatformViewGestureRecognizer(handlePointerEvent, gestureRecognizers);
+    _gestureRecognizer = _PlatformViewGestureRecognizer(
+      handlePointerEvent,
+      gestureRecognizers,
+      onRejectGesture: onRejectGesture,
+    );
     _handlePointerEvent = handlePointerEvent;
   }
 
@@ -802,7 +868,7 @@ mixin _PlatformViewGestureMixin on RenderBox implements MouseTrackerAnnotation {
   PointerExitEventListener? get onExit => null;
 
   @override
-  MouseCursor get cursor => MouseCursor.uncontrolled;
+  MouseCursor get cursor => kIsWeb ? MouseCursor.defer : MouseCursor.uncontrolled;
 
   @override
   bool get validForMouseTracker => true;

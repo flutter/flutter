@@ -9,7 +9,7 @@ import 'test_widgets.dart';
 
 void main() {
   testWidgets('ListView.builder mount/dismount smoke test', (WidgetTester tester) async {
-    final List<int> callbackTracker = <int>[];
+    final callbackTracker = <int>[];
 
     // the root view is 800x600 in the test environment
     // so if our widget is 100 pixels tall, it should fit exactly 6 times.
@@ -38,10 +38,10 @@ void main() {
       callbackTracker,
       equals(<int>[
         0, 1, 2, 3, 4, 5, // visible in viewport
-        6, 7, 8, // in caching area
+        6, 7, 8, 9, 10, // in caching area
       ]),
     );
-    check(visible: <int>[0, 1, 2, 3, 4, 5], hidden: <int>[6, 7, 8]);
+    check(visible: <int>[0, 1, 2, 3, 4, 5], hidden: <int>[6, 7, 8, 9, 10]);
 
     callbackTracker.clear();
     testWidget.flip();
@@ -57,14 +57,14 @@ void main() {
       callbackTracker,
       equals(<int>[
         0, 1, 2, 3, 4, 5,
-        6, 7, 8, // in caching area
+        6, 7, 8, 9, 10, // in caching area
       ]),
     );
-    check(visible: <int>[0, 1, 2, 3, 4, 5], hidden: <int>[6, 7, 8]);
+    check(visible: <int>[0, 1, 2, 3, 4, 5], hidden: <int>[6, 7, 8, 9, 10]);
   });
 
   testWidgets('ListView.builder vertical', (WidgetTester tester) async {
-    final List<int> callbackTracker = <int>[];
+    final callbackTracker = <int>[];
 
     // the root view is 800x600 in the test environment
     // so if our widget is 200 pixels tall, it should fit exactly 3 times.
@@ -81,7 +81,7 @@ void main() {
     }
 
     Widget buildWidget() {
-      final ScrollController controller = ScrollController(initialScrollOffset: 300.0);
+      final controller = ScrollController(initialScrollOffset: 300.0);
       addTearDown(controller.dispose);
 
       return Directionality(
@@ -109,10 +109,10 @@ void main() {
       equals(<int>[
         0, // in caching area
         1, 2, 3, 4,
-        5, // in caching area
+        5, 6, // in caching area
       ]),
     );
-    check(visible: <int>[1, 2, 3, 4], hidden: <int>[0, 5]);
+    check(visible: <int>[1, 2, 3, 4], hidden: <int>[0, 5, 6]);
     callbackTracker.clear();
 
     jumpTo(400.0);
@@ -125,10 +125,10 @@ void main() {
       equals(<int>[
         0, 1, // in caching area
         2, 3, 4,
-        5, 6, // in caching area
+        5, 6, 7, // in caching area
       ]),
     );
-    check(visible: <int>[2, 3, 4], hidden: <int>[0, 1, 5, 6]);
+    check(visible: <int>[2, 3, 4], hidden: <int>[0, 1, 5, 6, 7]);
     callbackTracker.clear();
 
     jumpTo(500.0);
@@ -141,15 +141,15 @@ void main() {
       equals(<int>[
         0, 1, // in caching area
         2, 3, 4, 5,
-        6, // in caching area
+        6, 7, // in caching area
       ]),
     );
-    check(visible: <int>[2, 3, 4, 5], hidden: <int>[0, 1, 6]);
+    check(visible: <int>[2, 3, 4, 5], hidden: <int>[0, 1, 6, 7]);
     callbackTracker.clear();
   });
 
   testWidgets('ListView.builder horizontal', (WidgetTester tester) async {
-    final List<int> callbackTracker = <int>[];
+    final callbackTracker = <int>[];
 
     // the root view is 800x600 in the test environment
     // so if our widget is 200 pixels wide, it should fit exactly 4 times.
@@ -166,7 +166,7 @@ void main() {
     }
 
     Widget buildWidget() {
-      final ScrollController controller = ScrollController(initialScrollOffset: 300.0);
+      final controller = ScrollController(initialScrollOffset: 300.0);
       addTearDown(controller.dispose);
 
       return Directionality(
@@ -195,10 +195,10 @@ void main() {
       equals(<int>[
         0, // in caching area
         1, 2, 3, 4, 5,
-        6, // in caching area
+        6, 7, 8, // in caching area
       ]),
     );
-    check(visible: <int>[1, 2, 3, 4, 5], hidden: <int>[0, 6]);
+    check(visible: <int>[1, 2, 3, 4, 5], hidden: <int>[0, 6, 7, 8]);
     callbackTracker.clear();
 
     jumpTo(400.0);
@@ -211,10 +211,10 @@ void main() {
       equals(<int>[
         0, 1, // in caching area
         2, 3, 4, 5,
-        6, 7, // in caching area
+        6, 7, 8, 9, // in caching area
       ]),
     );
-    check(visible: <int>[2, 3, 4, 5], hidden: <int>[0, 1, 6, 7]);
+    check(visible: <int>[2, 3, 4, 5], hidden: <int>[0, 1, 6, 7, 8, 9]);
     callbackTracker.clear();
 
     jumpTo(500.0);
@@ -227,15 +227,15 @@ void main() {
       equals(<int>[
         0, 1, // in caching area
         2, 3, 4, 5, 6,
-        7, // in caching area
+        7, 8, 9, // in caching area
       ]),
     );
-    check(visible: <int>[2, 3, 4, 5, 6], hidden: <int>[0, 1, 7]);
+    check(visible: <int>[2, 3, 4, 5, 6], hidden: <int>[0, 1, 7, 8, 9]);
     callbackTracker.clear();
   });
 
   testWidgets('ListView.builder 10 items, 2-3 items visible', (WidgetTester tester) async {
-    final List<int> callbackTracker = <int>[];
+    final callbackTracker = <int>[];
 
     // The root view is 800x600 in the test environment and our list
     // items are 300 tall. Scrolling should cause two or three items
@@ -257,36 +257,36 @@ void main() {
     }
 
     await tester.pumpWidget(testWidget);
-    expect(callbackTracker, equals(<int>[0, 1, 2]));
-    check(visible: <int>[0, 1], hidden: <int>[2]);
+    expect(callbackTracker, equals(<int>[0, 1, 2, 3]));
+    check(visible: <int>[0, 1], hidden: <int>[2, 3]);
     callbackTracker.clear();
 
     jumpTo(150.0);
     await tester.pump();
 
-    expect(callbackTracker, equals(<int>[3]));
-    check(visible: <int>[0, 1, 2], hidden: <int>[3]);
+    expect(callbackTracker, equals(<int>[4]));
+    check(visible: <int>[0, 1, 2], hidden: <int>[3, 4]);
     callbackTracker.clear();
 
     jumpTo(600.0);
     await tester.pump();
 
-    expect(callbackTracker, equals(<int>[4]));
-    check(visible: <int>[2, 3], hidden: <int>[0, 1, 4]);
+    expect(callbackTracker, equals(<int>[5]));
+    check(visible: <int>[2, 3], hidden: <int>[0, 1, 4, 5]);
     callbackTracker.clear();
 
     jumpTo(750.0);
     await tester.pump();
 
-    expect(callbackTracker, equals(<int>[5]));
-    check(visible: <int>[2, 3, 4], hidden: <int>[0, 1, 5]);
+    expect(callbackTracker, equals(<int>[6]));
+    check(visible: <int>[2, 3, 4], hidden: <int>[0, 1, 5, 6]);
     callbackTracker.clear();
   });
 
   testWidgets('ListView.builder 30 items with big jump, using prototypeItem', (
     WidgetTester tester,
   ) async {
-    final List<int> callbackTracker = <int>[];
+    final callbackTracker = <int>[];
 
     // The root view is 800x600 in the test environment and our list
     // items are 300 tall. Scrolling should cause two or three items
@@ -314,9 +314,9 @@ void main() {
     await tester.pumpWidget(testWidget);
 
     // 2 is in the cache area, but not visible.
-    expect(callbackTracker, equals(<int>[0, 1, 2]));
-    final List<int> initialExpectedHidden = List<int>.generate(28, (int i) => i + 2);
-    check(visible: <int>[0, 1], hidden: initialExpectedHidden);
+    expect(callbackTracker, equals(<int>[0, 1, 2, 3]));
+    final initialExpectedHidden = List<int>.generate(28, (int i) => i + 2);
+    check(visible: <int>[0, 1], hidden: <int>[2, 3, ...initialExpectedHidden.sublist(2)]);
     callbackTracker.clear();
 
     // Jump to the end of the ListView.
@@ -324,9 +324,16 @@ void main() {
     await tester.pump();
 
     // 27 is in the cache area, but not visible.
-    expect(callbackTracker, equals(<int>[27, 28, 29]));
-    final List<int> finalExpectedHidden = List<int>.generate(28, (int i) => i);
-    check(visible: <int>[28, 29], hidden: finalExpectedHidden);
+    expect(callbackTracker, equals(<int>[26, 27, 28, 29]));
+    final finalExpectedHidden = List<int>.generate(29, (int i) => i);
+    check(
+      visible: <int>[28, 29],
+      hidden: <int>[
+        26,
+        27,
+        ...finalExpectedHidden.where((int i) => i != 26 && i != 27 && i != 28 && i != 29),
+      ],
+    );
     callbackTracker.clear();
   });
 
@@ -362,19 +369,7 @@ void main() {
 
     // ListView's height is 600, so items i0-i5 and s0-s4 fit.
     await tester.pumpWidget(buildFrame(itemCount: 25));
-    for (final String s in <String>[
-      'i0',
-      's0',
-      'i1',
-      's1',
-      'i2',
-      's2',
-      'i3',
-      's3',
-      'i4',
-      's4',
-      'i5',
-    ]) {
+    for (final s in <String>['i0', 's0', 'i1', 's1', 'i2', 's2', 'i3', 's3', 'i4', 's4', 'i5']) {
       expect(find.text(s), findsOneWidget);
     }
     expect(find.text('s5'), findsNothing);
@@ -446,10 +441,10 @@ void main() {
 }
 
 void check({List<int> visible = const <int>[], List<int> hidden = const <int>[]}) {
-  for (final int i in visible) {
+  for (final i in visible) {
     expect(find.text('$i'), findsOneWidget);
   }
-  for (final int i in hidden) {
+  for (final i in hidden) {
     expect(find.text('$i'), findsNothing);
   }
 }

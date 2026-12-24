@@ -41,7 +41,7 @@ class FakeAssetManager implements ui_web.AssetManager {
   }
 
   FakeAssetScope pushAssetScope() {
-    final FakeAssetScope scope = FakeAssetScope._(_currentScope);
+    final scope = FakeAssetScope._(_currentScope);
     _currentScope = scope;
     return scope;
   }
@@ -92,7 +92,7 @@ ByteData stringAsUtf8Data(String string) {
 const String ahemFontFamily = 'Ahem';
 const String ahemFontUrl = '/assets/fonts/ahem.ttf';
 const String robotoFontFamily = 'Roboto';
-const String robotoTestFontUrl = '/assets/fonts/Roboto-Regular.ttf';
+const String robotoTestFontUrl = '/assets/fonts/Roboto-VariableFont_wdth,wght.ttf';
 const String robotoVariableFontFamily = 'RobotoVariable';
 const String robotoVariableFontUrl = '/assets/fonts/RobotoSlab-VariableFont_wght.ttf';
 
@@ -114,7 +114,7 @@ FakeAssetScope configureDebugFontsAssetScope(FakeAssetManager manager) {
   [
    {
       "family":"$robotoFontFamily",
-      "fonts":[{"asset":"$robotoTestFontUrl"}]
+      "fonts":[{"asset":"$robotoTestFontUrl","weight":"100 900"}]
    },
    {
       "family":"$ahemFontFamily",

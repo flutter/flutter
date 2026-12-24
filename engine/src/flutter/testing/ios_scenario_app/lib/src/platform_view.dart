@@ -7,19 +7,21 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 import 'dart:ui';
+
 import 'package:vector_math/vector_math_64.dart';
 
+import 'channel_util.dart';
 import 'scenario.dart';
 import 'scenarios.dart';
 
 List<int> _to32(int value) {
-  final Uint8List temp = Uint8List(4);
+  final temp = Uint8List(4);
   temp.buffer.asByteData().setInt32(0, value, Endian.little);
   return temp;
 }
 
 List<int> _to64(num value) {
-  final Uint8List temp = Uint8List(15);
+  final temp = Uint8List(15);
   if (value is double) {
     temp.buffer.asByteData().setFloat64(7, value, Endian.little);
     // ignore: avoid_double_and_int_checks
@@ -46,7 +48,7 @@ class PlatformViewScenario extends Scenario with _BasePlatformViewScenarioMixin 
 
   @override
   void onBeginFrame(Duration duration) {
-    final SceneBuilder builder = SceneBuilder();
+    final builder = SceneBuilder();
     addPlatformView(id, dispatcher: view.platformDispatcher, sceneBuilder: builder);
     finishBuilder(builder);
   }
@@ -63,7 +65,7 @@ class NonFullScreenFlutterViewPlatformViewScenario extends Scenario
 
   @override
   void onBeginFrame(Duration duration) {
-    final SceneBuilder builder = SceneBuilder();
+    final builder = SceneBuilder();
     addPlatformView(id, dispatcher: view.platformDispatcher, sceneBuilder: builder);
     finishBuilder(builder);
   }
@@ -80,7 +82,7 @@ class PlatformViewNoOverlayIntersectionScenario extends Scenario
 
   @override
   void onBeginFrame(Duration duration) {
-    final SceneBuilder builder = SceneBuilder();
+    final builder = SceneBuilder();
 
     addPlatformView(id, dispatcher: view.platformDispatcher, sceneBuilder: builder);
 
@@ -100,7 +102,7 @@ class PlatformViewLargerThanDisplaySize extends Scenario with _BasePlatformViewS
 
   @override
   void onBeginFrame(Duration duration) {
-    final SceneBuilder builder = SceneBuilder();
+    final builder = SceneBuilder();
 
     addPlatformView(
       id,
@@ -124,7 +126,7 @@ class PlatformViewPartialIntersectionScenario extends Scenario with _BasePlatfor
 
   @override
   void onBeginFrame(Duration duration) {
-    final SceneBuilder builder = SceneBuilder();
+    final builder = SceneBuilder();
 
     addPlatformView(id, dispatcher: view.platformDispatcher, sceneBuilder: builder);
 
@@ -143,11 +145,11 @@ class PlatformViewTwoIntersectingOverlaysScenario extends Scenario
 
   @override
   void onBeginFrame(Duration duration) {
-    final SceneBuilder builder = SceneBuilder();
+    final builder = SceneBuilder();
 
     addPlatformView(id, dispatcher: view.platformDispatcher, sceneBuilder: builder);
-    final PictureRecorder recorder = PictureRecorder();
-    final Canvas canvas = Canvas(recorder);
+    final recorder = PictureRecorder();
+    final canvas = Canvas(recorder);
     canvas.drawCircle(const Offset(50, 50), 50, Paint()..color = const Color(0xFFABCDEF));
     canvas.drawCircle(const Offset(100, 100), 50, Paint()..color = const Color(0xFFABCDEF));
     final Picture picture = recorder.endRecording();
@@ -169,12 +171,12 @@ class PlatformViewOneOverlayTwoIntersectingOverlaysScenario extends Scenario
 
   @override
   void onBeginFrame(Duration duration) {
-    final SceneBuilder builder = SceneBuilder();
+    final builder = SceneBuilder();
 
     addPlatformView(id, dispatcher: view.platformDispatcher, sceneBuilder: builder);
 
-    final PictureRecorder recorder = PictureRecorder();
-    final Canvas canvas = Canvas(recorder);
+    final recorder = PictureRecorder();
+    final canvas = Canvas(recorder);
     canvas.drawCircle(const Offset(50, 50), 50, Paint()..color = const Color(0xFFABCDEF));
     canvas.drawCircle(const Offset(100, 100), 50, Paint()..color = const Color(0xFFABCDEF));
     canvas.drawCircle(const Offset(-100, 200), 50, Paint()..color = const Color(0xFFABCDEF));
@@ -204,7 +206,7 @@ class MultiPlatformViewWithoutOverlaysScenario extends Scenario
 
   @override
   void onBeginFrame(Duration duration) {
-    final SceneBuilder builder = SceneBuilder();
+    final builder = SceneBuilder();
 
     builder.pushOffset(0, 600);
 
@@ -224,8 +226,8 @@ class MultiPlatformViewWithoutOverlaysScenario extends Scenario
       text: 'platform view 2',
     );
 
-    final PictureRecorder recorder = PictureRecorder();
-    final Canvas canvas = Canvas(recorder);
+    final recorder = PictureRecorder();
+    final canvas = Canvas(recorder);
     canvas.drawRect(const Rect.fromLTRB(0, 0, 100, 1000), Paint()..color = const Color(0xFFFF0000));
     final Picture picture = recorder.endRecording();
     builder.addPicture(const Offset(580, 0), picture);
@@ -247,11 +249,11 @@ class PlatformViewMaxOverlaysScenario extends Scenario with _BasePlatformViewSce
 
   @override
   void onBeginFrame(Duration duration) {
-    final SceneBuilder builder = SceneBuilder();
+    final builder = SceneBuilder();
 
     addPlatformView(id, dispatcher: view.platformDispatcher, sceneBuilder: builder);
-    final PictureRecorder recorder = PictureRecorder();
-    final Canvas canvas = Canvas(recorder);
+    final recorder = PictureRecorder();
+    final canvas = Canvas(recorder);
     canvas.drawCircle(const Offset(50, 50), 50, Paint()..color = const Color(0xFFABCDEF));
     canvas.drawCircle(const Offset(100, 100), 50, Paint()..color = const Color(0xFFABCDEF));
     canvas.drawCircle(const Offset(-100, 200), 50, Paint()..color = const Color(0xFFABCDEF));
@@ -275,7 +277,7 @@ class PlatformViewSurroundingLayersFractionalCoordinateScenario extends Scenario
 
   @override
   void onBeginFrame(Duration duration) {
-    final SceneBuilder builder = SceneBuilder();
+    final builder = SceneBuilder();
 
     // Simulate partial pixel offsets as we would see while scrolling.
     // All objects in the scene below are then on sub-pixel boundaries.
@@ -292,10 +294,10 @@ class PlatformViewSurroundingLayersFractionalCoordinateScenario extends Scenario
     );
     builder.pop();
 
-    final PictureRecorder recorder = PictureRecorder();
-    final Canvas canvas = Canvas(recorder);
+    final recorder = PictureRecorder();
+    final canvas = Canvas(recorder);
 
-    const Rect rect = Rect.fromLTWH(100, 100, 100, 100);
+    const rect = Rect.fromLTWH(100, 100, 100, 100);
 
     // Rect at the left of platform view
     canvas.drawRect(rect.shift(const Offset(-100, 0)), Paint()..color = const Color(0x22FF0000));
@@ -332,7 +334,7 @@ class PlatformViewPartialIntersectionFractionalCoordinateScenario extends Scenar
 
   @override
   void onBeginFrame(Duration duration) {
-    final SceneBuilder builder = SceneBuilder();
+    final builder = SceneBuilder();
 
     // Simulate partial pixel offsets as we would see while scrolling.
     // All objects in the scene below are then on sub-pixel boundaries.
@@ -347,8 +349,8 @@ class PlatformViewPartialIntersectionFractionalCoordinateScenario extends Scenar
       sceneBuilder: builder,
     );
 
-    final PictureRecorder recorder = PictureRecorder();
-    final Canvas canvas = Canvas(recorder);
+    final recorder = PictureRecorder();
+    final canvas = Canvas(recorder);
 
     canvas.drawRect(
       const Rect.fromLTWH(50, 50, 100, 100),
@@ -380,7 +382,7 @@ class MultiPlatformViewScenario extends Scenario with _BasePlatformViewScenarioM
 
   @override
   void onBeginFrame(Duration duration) {
-    final SceneBuilder builder = SceneBuilder();
+    final builder = SceneBuilder();
 
     builder.pushOffset(0, 600);
 
@@ -435,7 +437,7 @@ class MultiPlatformViewBackgroundForegroundScenario extends Scenario
   }
 
   void _firstFrame() {
-    final SceneBuilder builder = SceneBuilder();
+    final builder = SceneBuilder();
 
     builder.pushOffset(50, 600);
 
@@ -459,8 +461,8 @@ class MultiPlatformViewBackgroundForegroundScenario extends Scenario
 
     builder.pop();
 
-    final PictureRecorder recorder = PictureRecorder();
-    final Canvas canvas = Canvas(recorder);
+    final recorder = PictureRecorder();
+    final canvas = Canvas(recorder);
     canvas.drawRect(const Rect.fromLTRB(0, 0, 500, 1000), Paint()..color = const Color(0xFFFF0000));
     final Picture picture = recorder.endRecording();
     builder.addPicture(Offset.zero, picture);
@@ -471,7 +473,7 @@ class MultiPlatformViewBackgroundForegroundScenario extends Scenario
   }
 
   void _secondFrame() {
-    final SceneBuilder builder = SceneBuilder();
+    final builder = SceneBuilder();
 
     builder.pushOffset(0, 600);
 
@@ -533,8 +535,7 @@ class PlatformViewClipRectScenario extends Scenario with _BasePlatformViewScenar
 
   @override
   void onBeginFrame(Duration duration) {
-    final SceneBuilder builder = SceneBuilder()
-      ..pushClipRect(const Rect.fromLTRB(100, 100, 400, 400));
+    final builder = SceneBuilder()..pushClipRect(const Rect.fromLTRB(100, 100, 400, 400));
 
     addPlatformView(id, dispatcher: view.platformDispatcher, sceneBuilder: builder);
 
@@ -545,7 +546,7 @@ class PlatformViewClipRectScenario extends Scenario with _BasePlatformViewScenar
 /// Platform view with clip rect, with multiple clips.
 class PlatformViewClipRectMultipleClipsScenario extends Scenario
     with _BasePlatformViewScenarioMixin {
-  /// Constructs a platform view with clip rect scenario.
+  /// Constructs a platform view with clip rect and multiple clips.
   PlatformViewClipRectMultipleClipsScenario(super.view, {required this.id});
 
   /// The platform view identifier.
@@ -553,7 +554,7 @@ class PlatformViewClipRectMultipleClipsScenario extends Scenario
 
   @override
   void onBeginFrame(Duration duration) {
-    final SceneBuilder builder = SceneBuilder()
+    final builder = SceneBuilder()
       ..pushClipRect(const Rect.fromLTRB(100, 100, 400, 400))
       ..pushClipRect(const Rect.fromLTRB(200, 200, 600, 600));
 
@@ -579,8 +580,8 @@ class PlatformViewClipRectAfterMovedScenario extends Scenario with _BasePlatform
 
   @override
   void onBeginFrame(Duration duration) {
-    final Matrix4 translateMatrix = Matrix4.identity()..translate(0.0, _y);
-    final SceneBuilder builder = SceneBuilder()
+    final translateMatrix = Matrix4.identity()..translate(0.0, _y);
+    final builder = SceneBuilder()
       ..pushTransform(translateMatrix.storage)
       ..pushClipRect(const Rect.fromLTRB(100, 100, 400, 400));
 
@@ -591,8 +592,8 @@ class PlatformViewClipRectAfterMovedScenario extends Scenario with _BasePlatform
     );
 
     // Add a translucent rect that has the same size of PlatformView.
-    final PictureRecorder recorder = PictureRecorder();
-    final Canvas canvas = Canvas(recorder);
+    final recorder = PictureRecorder();
+    final canvas = Canvas(recorder);
     canvas.drawRect(const Rect.fromLTWH(0, 0, 500, 500), Paint()..color = const Color(0x22FF0000));
     final Picture picture = recorder.endRecording();
     builder.addPicture(Offset.zero, picture);
@@ -617,7 +618,7 @@ class PlatformViewClipRectAfterMovedScenario extends Scenario with _BasePlatform
 /// The clip rect moves with the same transform matrix with the PlatformView.
 class PlatformViewClipRectAfterMovedMultipleClipsScenario extends Scenario
     with _BasePlatformViewScenarioMixin {
-  /// Constructs a platform view with clip rect scenario.
+  /// Constructs a platform view with clip rect after moved and multiple clips.
   PlatformViewClipRectAfterMovedMultipleClipsScenario(super.view, {required this.id});
 
   /// The platform view identifier.
@@ -629,8 +630,8 @@ class PlatformViewClipRectAfterMovedMultipleClipsScenario extends Scenario
 
   @override
   void onBeginFrame(Duration duration) {
-    final Matrix4 translateMatrix = Matrix4.identity()..translate(0.0, _y);
-    final SceneBuilder builder = SceneBuilder()
+    final translateMatrix = Matrix4.identity()..translate(0.0, _y);
+    final builder = SceneBuilder()
       ..pushTransform(translateMatrix.storage)
       ..pushClipRect(const Rect.fromLTRB(100, 100, 400, 400))
       ..pushClipRect(const Rect.fromLTRB(200, 200, 600, 600));
@@ -642,8 +643,8 @@ class PlatformViewClipRectAfterMovedMultipleClipsScenario extends Scenario
     );
 
     // Add a translucent rect that has the same size of PlatformView.
-    final PictureRecorder recorder = PictureRecorder();
-    final Canvas canvas = Canvas(recorder);
+    final recorder = PictureRecorder();
+    final canvas = Canvas(recorder);
     canvas.drawRect(const Rect.fromLTWH(0, 0, 500, 500), Paint()..color = const Color(0x22FF0000));
     final Picture picture = recorder.endRecording();
     builder.addPicture(Offset.zero, picture);
@@ -670,7 +671,7 @@ class PlatformViewClipRRectScenario extends PlatformViewScenario {
 
   @override
   void onBeginFrame(Duration duration) {
-    final SceneBuilder builder = SceneBuilder();
+    final builder = SceneBuilder();
     builder.pushClipRRect(
       RRect.fromLTRBAndCorners(
         100,
@@ -691,12 +692,12 @@ class PlatformViewClipRRectScenario extends PlatformViewScenario {
 
 /// Platform view with clip rrect, with multiple clips.
 class PlatformViewClipRRectMultipleClipsScenario extends PlatformViewScenario {
-  /// Constructs a platform view with clip rrect scenario.
+  /// Constructs a platform view with clip rrect and multiple clips.
   PlatformViewClipRRectMultipleClipsScenario(super.view, {super.id = 0});
 
   @override
   void onBeginFrame(Duration duration) {
-    final SceneBuilder builder = SceneBuilder();
+    final builder = SceneBuilder();
     builder
       ..pushClipRRect(
         RRect.fromLTRBAndCorners(
@@ -717,6 +718,56 @@ class PlatformViewClipRRectMultipleClipsScenario extends PlatformViewScenario {
   }
 }
 
+/// Platform view with clip rsuperellipse.
+///
+/// Rounded superellipse clipped natively with `cornerCurve` set to
+/// `kCACornerCurveContinuous`, rather than by the circular corner curve used
+/// for a plain rrect.
+class PlatformViewClipRSuperellipseScenario extends PlatformViewScenario {
+  /// Constructs a platform view with clip rsuperellipse scenario.
+  PlatformViewClipRSuperellipseScenario(super.view, {super.id = 0});
+
+  @override
+  void onBeginFrame(Duration duration) {
+    final builder = SceneBuilder();
+    // Uniform radii on purpose.
+    //
+    // iOS renders a rounded-superellipse clip by setting `CALayer.cornerCurve`
+    // to `kCACornerCurveContinuous`, which only applies when the clip can be
+    // expressed as a single `cornerRadius`. Asymmetric radii fall back to a
+    // mask path that renders identically to a plain rrect, so they would not
+    // exercise the superellipse at all.
+    builder.pushClipRSuperellipse(
+      RSuperellipse.fromRectXY(const Rect.fromLTRB(100, 100, 400, 400), 50, 50),
+    );
+
+    addPlatformView(id, dispatcher: view.platformDispatcher, sceneBuilder: builder);
+
+    finishBuilder(builder);
+  }
+}
+
+/// Platform view with clip rsuperellipse, with multiple clips.
+class PlatformViewClipRSuperellipseMultipleClipsScenario extends PlatformViewScenario {
+  /// Constructs a platform view with clip rsuperellipse and multiple clips.
+  PlatformViewClipRSuperellipseMultipleClipsScenario(super.view, {super.id = 0});
+
+  @override
+  void onBeginFrame(Duration duration) {
+    final builder = SceneBuilder();
+    // See `PlatformViewClipRSuperellipseScenario` for why the radii are uniform.
+    builder
+      ..pushClipRSuperellipse(
+        RSuperellipse.fromRectXY(const Rect.fromLTRB(100, 100, 400, 400), 50, 50),
+      )
+      ..pushClipRect(const Rect.fromLTRB(200, 0, 600, 600));
+
+    addPlatformView(id, dispatcher: view.platformDispatcher, sceneBuilder: builder);
+
+    finishBuilder(builder);
+  }
+}
+
 /// Platform view with clip rrect.
 /// The bounding rect of the rrect is the same as PlatformView and only the corner radii clips the PlatformView.
 class PlatformViewLargeClipRRectScenario extends PlatformViewScenario {
@@ -725,7 +776,7 @@ class PlatformViewLargeClipRRectScenario extends PlatformViewScenario {
 
   @override
   void onBeginFrame(Duration duration) {
-    final SceneBuilder builder = SceneBuilder();
+    final builder = SceneBuilder();
     builder.pushClipRRect(
       RRect.fromLTRBAndCorners(
         0,
@@ -747,12 +798,12 @@ class PlatformViewLargeClipRRectScenario extends PlatformViewScenario {
 /// Platform view with clip rrect, with multiple clips.
 /// The bounding rect of the rrect is the same as PlatformView and only the corner radii clips the PlatformView.
 class PlatformViewLargeClipRRectMultipleClipsScenario extends PlatformViewScenario {
-  /// Constructs a platform view with large clip rrect scenario.
+  /// Constructs a platform view with large clip rrect and multiple clips.
   PlatformViewLargeClipRRectMultipleClipsScenario(super.view, {super.id = 0});
 
   @override
   void onBeginFrame(Duration duration) {
-    final SceneBuilder builder = SceneBuilder();
+    final builder = SceneBuilder();
     builder
       ..pushClipRRect(
         RRect.fromLTRBAndCorners(
@@ -780,14 +831,14 @@ class PlatformViewClipPathScenario extends PlatformViewScenario {
 
   @override
   void onBeginFrame(Duration duration) {
-    final Path path = Path()
+    final path = Path()
       ..moveTo(100, 100)
       ..quadraticBezierTo(50, 250, 100, 400)
       ..lineTo(350, 400)
       ..cubicTo(400, 300, 300, 200, 350, 100)
       ..close();
 
-    final SceneBuilder builder = SceneBuilder()..pushClipPath(path);
+    final builder = SceneBuilder()..pushClipPath(path);
     addPlatformView(id, dispatcher: view.platformDispatcher, sceneBuilder: builder);
     finishBuilder(builder);
   }
@@ -795,19 +846,19 @@ class PlatformViewClipPathScenario extends PlatformViewScenario {
 
 /// Platform view with clip path, with multiple clips.
 class PlatformViewClipPathMultipleClipsScenario extends PlatformViewScenario {
-  /// Constructs a platform view with clip path scenario.
+  /// Constructs a platform view with clip path and multiple clips.
   PlatformViewClipPathMultipleClipsScenario(super.view, {super.id = 0});
 
   @override
   void onBeginFrame(Duration duration) {
-    final Path path = Path()
+    final path = Path()
       ..moveTo(100, 100)
       ..quadraticBezierTo(50, 250, 100, 400)
       ..lineTo(350, 400)
       ..cubicTo(400, 300, 300, 200, 350, 100)
       ..close();
 
-    final SceneBuilder builder = SceneBuilder()
+    final builder = SceneBuilder()
       ..pushClipPath(path)
       ..pushClipRect(const Rect.fromLTRB(200, 200, 600, 600));
 
@@ -823,19 +874,19 @@ class PlatformViewClipRectWithTransformScenario extends PlatformViewScenario {
 
   @override
   void onBeginFrame(Duration duration) {
-    final Matrix4 matrix4 = Matrix4.identity()
+    final matrix4 = Matrix4.identity()
       ..rotateZ(1)
       ..scale(0.5, 0.5, 1.0)
       ..translate(1000.0, 100.0);
 
-    final SceneBuilder builder = SceneBuilder()..pushTransform(matrix4.storage);
+    final builder = SceneBuilder()..pushTransform(matrix4.storage);
     builder.pushClipRect(const Rect.fromLTRB(100, 100, 400, 400));
 
     addPlatformView(id, dispatcher: view.platformDispatcher, sceneBuilder: builder);
 
     // Add a translucent rect that has the same size of PlatformView.
-    final PictureRecorder recorder = PictureRecorder();
-    final Canvas canvas = Canvas(recorder);
+    final recorder = PictureRecorder();
+    final canvas = Canvas(recorder);
     canvas.drawRect(const Rect.fromLTWH(0, 0, 500, 500), Paint()..color = const Color(0x22FF0000));
     final Picture picture = recorder.endRecording();
     builder.addPicture(Offset.zero, picture);
@@ -846,17 +897,17 @@ class PlatformViewClipRectWithTransformScenario extends PlatformViewScenario {
 
 /// Platform view with clip rect after transformed, with multiple clips.
 class PlatformViewClipRectWithTransformMultipleClipsScenario extends PlatformViewScenario {
-  /// Constructs a platform view with clip rect with transform scenario.
+  /// Constructs a platform view with clip rect with transform and multiple clips.
   PlatformViewClipRectWithTransformMultipleClipsScenario(super.view, {super.id = 0});
 
   @override
   void onBeginFrame(Duration duration) {
-    final Matrix4 matrix4 = Matrix4.identity()
+    final matrix4 = Matrix4.identity()
       ..rotateZ(1)
       ..scale(0.5, 0.5, 1.0)
       ..translate(1000.0, 100.0);
 
-    final SceneBuilder builder = SceneBuilder()..pushTransform(matrix4.storage);
+    final builder = SceneBuilder()..pushTransform(matrix4.storage);
     builder
       ..pushClipRect(const Rect.fromLTRB(100, 100, 400, 400))
       ..pushClipRect(const Rect.fromLTRB(200, 200, 600, 600));
@@ -864,8 +915,8 @@ class PlatformViewClipRectWithTransformMultipleClipsScenario extends PlatformVie
     addPlatformView(id, dispatcher: view.platformDispatcher, sceneBuilder: builder);
 
     // Add a translucent rect that has the same size of PlatformView.
-    final PictureRecorder recorder = PictureRecorder();
-    final Canvas canvas = Canvas(recorder);
+    final recorder = PictureRecorder();
+    final canvas = Canvas(recorder);
     canvas.drawRect(const Rect.fromLTWH(0, 0, 500, 500), Paint()..color = const Color(0x22FF0000));
     final Picture picture = recorder.endRecording();
     builder.addPicture(Offset.zero, picture);
@@ -881,12 +932,12 @@ class PlatformViewClipRRectWithTransformScenario extends PlatformViewScenario {
 
   @override
   void onBeginFrame(Duration duration) {
-    final Matrix4 matrix4 = Matrix4.identity()
+    final matrix4 = Matrix4.identity()
       ..rotateZ(1)
       ..scale(0.5, 0.5, 1.0)
       ..translate(1000.0, 100.0);
 
-    final SceneBuilder builder = SceneBuilder()..pushTransform(matrix4.storage);
+    final builder = SceneBuilder()..pushTransform(matrix4.storage);
     builder.pushClipRRect(
       RRect.fromLTRBAndCorners(
         100,
@@ -901,8 +952,8 @@ class PlatformViewClipRRectWithTransformScenario extends PlatformViewScenario {
     addPlatformView(id, dispatcher: view.platformDispatcher, sceneBuilder: builder);
 
     // Add a translucent rect that has the same size of PlatformView.
-    final PictureRecorder recorder = PictureRecorder();
-    final Canvas canvas = Canvas(recorder);
+    final recorder = PictureRecorder();
+    final canvas = Canvas(recorder);
     canvas.drawRect(const Rect.fromLTWH(0, 0, 500, 500), Paint()..color = const Color(0x22FF0000));
     final Picture picture = recorder.endRecording();
     builder.addPicture(Offset.zero, picture);
@@ -913,17 +964,17 @@ class PlatformViewClipRRectWithTransformScenario extends PlatformViewScenario {
 
 /// Platform view with clip rrect after transformed, with multiple clips.
 class PlatformViewClipRRectWithTransformMultipleClipsScenario extends PlatformViewScenario {
-  /// Constructs a platform view with clip rrect with transform scenario.
+  /// Constructs a platform view with clip rrect with transform and multiple clips.
   PlatformViewClipRRectWithTransformMultipleClipsScenario(super.view, {super.id = 0});
 
   @override
   void onBeginFrame(Duration duration) {
-    final Matrix4 matrix4 = Matrix4.identity()
+    final matrix4 = Matrix4.identity()
       ..rotateZ(1)
       ..scale(0.5, 0.5, 1.0)
       ..translate(1000.0, 100.0);
 
-    final SceneBuilder builder = SceneBuilder()..pushTransform(matrix4.storage);
+    final builder = SceneBuilder()..pushTransform(matrix4.storage);
     builder
       ..pushClipRRect(
         RRect.fromLTRBAndCorners(
@@ -941,8 +992,8 @@ class PlatformViewClipRRectWithTransformMultipleClipsScenario extends PlatformVi
     addPlatformView(id, dispatcher: view.platformDispatcher, sceneBuilder: builder);
 
     // Add a translucent rect that has the same size of PlatformView.
-    final PictureRecorder recorder = PictureRecorder();
-    final Canvas canvas = Canvas(recorder);
+    final recorder = PictureRecorder();
+    final canvas = Canvas(recorder);
     canvas.drawRect(const Rect.fromLTWH(0, 0, 500, 500), Paint()..color = const Color(0x22FF0000));
     final Picture picture = recorder.endRecording();
     builder.addPicture(Offset.zero, picture);
@@ -959,12 +1010,12 @@ class PlatformViewLargeClipRRectWithTransformScenario extends PlatformViewScenar
 
   @override
   void onBeginFrame(Duration duration) {
-    final Matrix4 matrix4 = Matrix4.identity()
+    final matrix4 = Matrix4.identity()
       ..rotateZ(1)
       ..scale(0.5, 0.5, 1.0)
       ..translate(1000.0, 100.0);
 
-    final SceneBuilder builder = SceneBuilder()..pushTransform(matrix4.storage);
+    final builder = SceneBuilder()..pushTransform(matrix4.storage);
     builder.pushClipRRect(
       RRect.fromLTRBAndCorners(
         0,
@@ -979,8 +1030,8 @@ class PlatformViewLargeClipRRectWithTransformScenario extends PlatformViewScenar
     addPlatformView(id, dispatcher: view.platformDispatcher, sceneBuilder: builder);
 
     // Add a translucent rect that has the same size of PlatformView.
-    final PictureRecorder recorder = PictureRecorder();
-    final Canvas canvas = Canvas(recorder);
+    final recorder = PictureRecorder();
+    final canvas = Canvas(recorder);
     canvas.drawRect(const Rect.fromLTWH(0, 0, 500, 500), Paint()..color = const Color(0x22FF0000));
     final Picture picture = recorder.endRecording();
     builder.addPicture(Offset.zero, picture);
@@ -992,17 +1043,17 @@ class PlatformViewLargeClipRRectWithTransformScenario extends PlatformViewScenar
 /// Platform view with clip rrect after transformed, with multiple clips.
 /// The bounding rect of the rrect is the same as PlatformView and only the corner radii clips the PlatformView.
 class PlatformViewLargeClipRRectWithTransformMultipleClipsScenario extends PlatformViewScenario {
-  /// Constructs a platform view with large clip rrect with transform scenario.
+  /// Constructs a platform view with large clip rrect with transform and multiple clips.
   PlatformViewLargeClipRRectWithTransformMultipleClipsScenario(super.view, {super.id = 0});
 
   @override
   void onBeginFrame(Duration duration) {
-    final Matrix4 matrix4 = Matrix4.identity()
+    final matrix4 = Matrix4.identity()
       ..rotateZ(1)
       ..scale(0.5, 0.5, 1.0)
       ..translate(1000.0, 100.0);
 
-    final SceneBuilder builder = SceneBuilder()..pushTransform(matrix4.storage);
+    final builder = SceneBuilder()..pushTransform(matrix4.storage);
     builder
       ..pushClipRRect(
         RRect.fromLTRBAndCorners(
@@ -1020,8 +1071,8 @@ class PlatformViewLargeClipRRectWithTransformMultipleClipsScenario extends Platf
     addPlatformView(id, dispatcher: view.platformDispatcher, sceneBuilder: builder);
 
     // Add a translucent rect that has the same size of PlatformView.
-    final PictureRecorder recorder = PictureRecorder();
-    final Canvas canvas = Canvas(recorder);
+    final recorder = PictureRecorder();
+    final canvas = Canvas(recorder);
     canvas.drawRect(const Rect.fromLTWH(0, 0, 500, 500), Paint()..color = const Color(0x22FF0000));
     final Picture picture = recorder.endRecording();
     builder.addPicture(Offset.zero, picture);
@@ -1037,13 +1088,13 @@ class PlatformViewClipPathWithTransformScenario extends PlatformViewScenario {
 
   @override
   void onBeginFrame(Duration duration) {
-    final Matrix4 matrix4 = Matrix4.identity()
+    final matrix4 = Matrix4.identity()
       ..rotateZ(1)
       ..scale(0.5, 0.5, 1.0)
       ..translate(1000.0, 100.0);
 
-    final SceneBuilder builder = SceneBuilder()..pushTransform(matrix4.storage);
-    final Path path = Path()
+    final builder = SceneBuilder()..pushTransform(matrix4.storage);
+    final path = Path()
       ..moveTo(100, 100)
       ..quadraticBezierTo(50, 250, 100, 400)
       ..lineTo(350, 400)
@@ -1054,8 +1105,8 @@ class PlatformViewClipPathWithTransformScenario extends PlatformViewScenario {
     addPlatformView(id, dispatcher: view.platformDispatcher, sceneBuilder: builder);
 
     // Add a translucent rect that has the same size of PlatformView.
-    final PictureRecorder recorder = PictureRecorder();
-    final Canvas canvas = Canvas(recorder);
+    final recorder = PictureRecorder();
+    final canvas = Canvas(recorder);
     canvas.drawRect(const Rect.fromLTWH(0, 0, 500, 500), Paint()..color = const Color(0x22FF0000));
     final Picture picture = recorder.endRecording();
     builder.addPicture(Offset.zero, picture);
@@ -1066,18 +1117,18 @@ class PlatformViewClipPathWithTransformScenario extends PlatformViewScenario {
 
 /// Platform view with clip path after transformed, with multiple clips.
 class PlatformViewClipPathWithTransformMultipleClipsScenario extends PlatformViewScenario {
-  /// Constructs a platform view with clip path with transform scenario.
+  /// Constructs a platform view with clip path with transform and multiple clips.
   PlatformViewClipPathWithTransformMultipleClipsScenario(super.view, {super.id = 0});
 
   @override
   void onBeginFrame(Duration duration) {
-    final Matrix4 matrix4 = Matrix4.identity()
+    final matrix4 = Matrix4.identity()
       ..rotateZ(1)
       ..scale(0.5, 0.5, 1.0)
       ..translate(1000.0, 100.0);
 
-    final SceneBuilder builder = SceneBuilder()..pushTransform(matrix4.storage);
-    final Path path = Path()
+    final builder = SceneBuilder()..pushTransform(matrix4.storage);
+    final path = Path()
       ..moveTo(100, 100)
       ..quadraticBezierTo(50, 250, 100, 400)
       ..lineTo(350, 400)
@@ -1091,8 +1142,8 @@ class PlatformViewClipPathWithTransformMultipleClipsScenario extends PlatformVie
     addPlatformView(id, dispatcher: view.platformDispatcher, sceneBuilder: builder);
 
     // Add a translucent rect that has the same size of PlatformView.
-    final PictureRecorder recorder = PictureRecorder();
-    final Canvas canvas = Canvas(recorder);
+    final recorder = PictureRecorder();
+    final canvas = Canvas(recorder);
     canvas.drawRect(const Rect.fromLTWH(0, 0, 500, 500), Paint()..color = const Color(0x22FF0000));
     final Picture picture = recorder.endRecording();
     builder.addPicture(Offset.zero, picture);
@@ -1114,7 +1165,7 @@ class TwoPlatformViewClipRect extends Scenario with _BasePlatformViewScenarioMix
 
   @override
   void onBeginFrame(Duration duration) {
-    final SceneBuilder builder = SceneBuilder();
+    final builder = SceneBuilder();
     builder.pushOffset(0, 600);
     builder.pushClipRect(const Rect.fromLTRB(100, 100, 400, 400));
 
@@ -1158,7 +1209,7 @@ class TwoPlatformViewClipRectMultipleClips extends Scenario with _BasePlatformVi
 
   @override
   void onBeginFrame(Duration duration) {
-    final SceneBuilder builder = SceneBuilder();
+    final builder = SceneBuilder();
     builder.pushOffset(0, 600);
     builder
       ..pushClipRect(const Rect.fromLTRB(100, 100, 400, 400))
@@ -1208,7 +1259,7 @@ class TwoPlatformViewClipRRect extends Scenario with _BasePlatformViewScenarioMi
 
   @override
   void onBeginFrame(Duration duration) {
-    final SceneBuilder builder = SceneBuilder();
+    final builder = SceneBuilder();
     builder.pushOffset(0, 600);
     builder.pushClipRRect(
       RRect.fromLTRBAndCorners(
@@ -1276,7 +1327,7 @@ class TwoPlatformViewClipRRectMultipleClips extends Scenario with _BasePlatformV
 
   @override
   void onBeginFrame(Duration duration) {
-    final SceneBuilder builder = SceneBuilder();
+    final builder = SceneBuilder();
     builder.pushOffset(0, 600);
     builder
       ..pushClipRRect(
@@ -1346,9 +1397,9 @@ class TwoPlatformViewClipPath extends Scenario with _BasePlatformViewScenarioMix
 
   @override
   void onBeginFrame(Duration duration) {
-    final SceneBuilder builder = SceneBuilder();
+    final builder = SceneBuilder();
     builder.pushOffset(0, 600);
-    final Path path = Path()
+    final path = Path()
       ..moveTo(100, 100)
       ..quadraticBezierTo(50, 250, 100, 400)
       ..lineTo(350, 400)
@@ -1368,7 +1419,7 @@ class TwoPlatformViewClipPath extends Scenario with _BasePlatformViewScenarioMix
     builder.pop();
 
     // Use a different path to differentiate from the 1st clip path.
-    final Path path2 = Path()
+    final path2 = Path()
       ..moveTo(100, 100)
       ..quadraticBezierTo(100, 150, 100, 400)
       ..lineTo(350, 350)
@@ -1404,9 +1455,9 @@ class TwoPlatformViewClipPathMultipleClips extends Scenario with _BasePlatformVi
 
   @override
   void onBeginFrame(Duration duration) {
-    final SceneBuilder builder = SceneBuilder();
+    final builder = SceneBuilder();
     builder.pushOffset(0, 600);
-    final Path path = Path()
+    final path = Path()
       ..moveTo(100, 100)
       ..quadraticBezierTo(50, 250, 100, 400)
       ..lineTo(350, 400)
@@ -1429,7 +1480,7 @@ class TwoPlatformViewClipPathMultipleClips extends Scenario with _BasePlatformVi
     builder.pop();
 
     // Use a different path to differentiate from the 1st clip path.
-    final Path path2 = Path()
+    final path2 = Path()
       ..moveTo(100, 100)
       ..quadraticBezierTo(100, 150, 100, 400)
       ..lineTo(350, 350)
@@ -1462,12 +1513,12 @@ class PlatformViewTransformScenario extends PlatformViewScenario {
 
   @override
   void onBeginFrame(Duration duration) {
-    final Matrix4 matrix4 = Matrix4.identity()
+    final matrix4 = Matrix4.identity()
       ..rotateZ(1)
       ..scale(0.5, 0.5, 1.0)
       ..translate(1000.0, 100.0);
 
-    final SceneBuilder builder = SceneBuilder()..pushTransform(matrix4.storage);
+    final builder = SceneBuilder()..pushTransform(matrix4.storage);
     addPlatformView(id, dispatcher: view.platformDispatcher, sceneBuilder: builder);
     finishBuilder(builder);
   }
@@ -1480,7 +1531,7 @@ class PlatformViewOpacityScenario extends PlatformViewScenario {
 
   @override
   void onBeginFrame(Duration duration) {
-    final SceneBuilder builder = SceneBuilder()..pushOpacity(150);
+    final builder = SceneBuilder()..pushOpacity(150);
     addPlatformView(id, dispatcher: view.platformDispatcher, sceneBuilder: builder);
     finishBuilder(builder);
   }
@@ -1529,14 +1580,14 @@ class PlatformViewForTouchIOSScenario extends Scenario with _BasePlatformViewSce
   @override
   void onPointerDataPacket(PointerDataPacket packet) {
     if (packet.data.first.change == PointerChange.add) {
-      String method = 'rejectGesture';
+      var method = 'rejectGesture';
       if (accept) {
         method = 'acceptGesture';
       }
-      const int valueString = 7;
-      const int valueInt32 = 3;
-      const int valueMap = 13;
-      final Uint8List message = Uint8List.fromList(<int>[
+      const valueString = 7;
+      const valueInt32 = 3;
+      const valueMap = 13;
+      final message = Uint8List.fromList(<int>[
         valueString,
         ..._encodeString(method),
         valueMap,
@@ -1555,7 +1606,7 @@ class PlatformViewForTouchIOSScenario extends Scenario with _BasePlatformViewSce
   }
 
   void _firstFrame() {
-    final SceneBuilder builder = SceneBuilder();
+    final builder = SceneBuilder();
 
     if (rejectUntilTouchesEnded) {
       addPlatformView(
@@ -1571,7 +1622,7 @@ class PlatformViewForTouchIOSScenario extends Scenario with _BasePlatformViewSce
   }
 
   void _secondFrame() {
-    final SceneBuilder builder = SceneBuilder()..pushOffset(5, 5);
+    final builder = SceneBuilder()..pushOffset(5, 5);
     if (rejectUntilTouchesEnded) {
       addPlatformView(
         id,
@@ -1583,6 +1634,109 @@ class PlatformViewForTouchIOSScenario extends Scenario with _BasePlatformViewSce
       addPlatformView(id, dispatcher: view.platformDispatcher, sceneBuilder: builder);
     }
     finishBuilder(builder);
+  }
+
+  @override
+  HitTestResponse onHitTest(HitTestRequest request) {
+    const Rect rect1 = .fromLTWH(0, 0, 500, 500);
+    const Rect rect2 = .fromLTWH(5, 5, 500, 500);
+    final bool hasPlatformView = rect1.contains(request.offset) || rect2.contains(request.offset);
+    return HitTestResponse(hasPlatformView: hasPlatformView);
+  }
+}
+
+/// A full-screen platform view with Flutter UI covering its left half.
+///
+/// Responds to touches like the framework does: a hit test finds the platform view only on the
+/// right half, a pointer down on the left half rejects the gesture, and a pointer up on the right
+/// half accepts it. Reports the position of each pointer down on the `display_data` channel.
+class PlatformViewUnderFlutterUIScenario extends Scenario with _BasePlatformViewScenarioMixin {
+  /// Creates the PlatformViewUnderFlutterUIScenario.
+  PlatformViewUnderFlutterUIScenario(
+    super.view, {
+    required this.id,
+    this.rejectUntilTouchesEnded = false,
+    this.presentShareSheet = false,
+  });
+
+  /// The platform view identifier.
+  final int id;
+
+  /// Whether touches should be rejected until the gesture ends.
+  final bool rejectUntilTouchesEnded;
+
+  /// Whether to present a share sheet once the platform view is created.
+  final bool presentShareSheet;
+
+  bool _requestedShareSheet = false;
+
+  String get _viewType => rejectUntilTouchesEnded
+      ? 'scenarios/textPlatformView_blockPolicyUntilTouchesEnded'
+      : 'scenarios/textPlatformView';
+
+  bool _isUnderFlutterUI(double physicalX) => physicalX < view.physicalSize.width / 2;
+
+  @override
+  void onBeginFrame(Duration duration) {
+    final Size size = view.physicalSize;
+    final builder = SceneBuilder();
+    addPlatformView(
+      id,
+      dispatcher: view.platformDispatcher,
+      sceneBuilder: builder,
+      width: size.width,
+      height: size.height,
+      viewType: _viewType,
+    );
+    final recorder = PictureRecorder();
+    Canvas(recorder).drawRect(
+      Rect.fromLTWH(0, 0, size.width / 2, size.height),
+      Paint()..color = const Color(0xFFABCDEF),
+    );
+    final Picture picture = recorder.endRecording();
+    builder.addPicture(Offset.zero, picture);
+    final Scene scene = builder.build();
+    view.render(scene);
+    scene.dispose();
+  }
+
+  @override
+  void onDrawFrame() {
+    super.onDrawFrame();
+    if (presentShareSheet &&
+        !_requestedShareSheet &&
+        _createdPlatformViews.containsKey('$_viewType-$id')) {
+      _requestedShareSheet = true;
+      view.platformDispatcher.sendPlatformMessage('present_share_sheet', null, null);
+    }
+  }
+
+  @override
+  void onPointerDataPacket(PointerDataPacket packet) {
+    for (final PointerData data in packet.data) {
+      final bool isUnderFlutterUI = _isUnderFlutterUI(data.physicalX);
+      if (data.change == PointerChange.down) {
+        final int x = (data.physicalX / view.devicePixelRatio).round();
+        final int y = (data.physicalY / view.devicePixelRatio).round();
+        sendJsonMessage(
+          dispatcher: view.platformDispatcher,
+          channel: 'display_data',
+          json: <String, dynamic>{'data': 'pointer_down:$x,$y'},
+        );
+        if (isUnderFlutterUI) {
+          _sendGestureDecision('rejectGesture', id: id, dispatcher: view.platformDispatcher);
+        }
+      } else if (data.change == PointerChange.up && !isUnderFlutterUI) {
+        _sendGestureDecision('acceptGesture', id: id, dispatcher: view.platformDispatcher);
+      }
+    }
+  }
+
+  @override
+  HitTestResponse onHitTest(HitTestRequest request) {
+    return HitTestResponse(
+      hasPlatformView: !_isUnderFlutterUI(request.offset.dx * view.devicePixelRatio),
+    );
   }
 }
 
@@ -1619,7 +1773,7 @@ class PlatformViewForOverlappingPlatformViewsScenario extends Scenario
   }
 
   void _firstFrame() {
-    final SceneBuilder builder = SceneBuilder();
+    final builder = SceneBuilder();
 
     builder.pushOffset(100, 100);
     addPlatformView(
@@ -1638,7 +1792,7 @@ class PlatformViewForOverlappingPlatformViewsScenario extends Scenario
   }
 
   void _secondFrame() {
-    final SceneBuilder builder = SceneBuilder();
+    final builder = SceneBuilder();
 
     builder.pushOffset(0, 0);
     addPlatformView(
@@ -1688,10 +1842,10 @@ class PlatformViewForOverlappingPlatformViewsScenario extends Scenario
     final double x = data.physicalX;
     final double y = data.physicalY;
     if (data.change == PointerChange.up && 100 <= x && x < 200 && 100 <= y && y < 200) {
-      const int valueString = 7;
-      const int valueInt32 = 3;
-      const int valueMap = 13;
-      final Uint8List message = Uint8List.fromList(<int>[
+      const valueString = 7;
+      const valueInt32 = 3;
+      const valueMap = 13;
+      final message = Uint8List.fromList(<int>[
         valueString,
         ..._encodeString('acceptGesture'),
         valueMap,
@@ -1708,6 +1862,15 @@ class PlatformViewForOverlappingPlatformViewsScenario extends Scenario
       );
     }
   }
+
+  @override
+  HitTestResponse onHitTest(HitTestRequest request) {
+    // rect1 and rect2 will overlap, but explicitly check them in case we introduce more platform views.
+    const Rect rect1 = .fromLTWH(100, 100, 100, 100);
+    const Rect rect2 = .fromLTWH(0, 0, 300, 300);
+    final bool hasPlatformView = rect1.contains(request.offset) || rect2.contains(request.offset);
+    return HitTestResponse(hasPlatformView: hasPlatformView);
+  }
 }
 
 /// A simple platform view for testing platform view with a continuous texture layer.
@@ -1718,7 +1881,7 @@ class PlatformViewWithContinuousTexture extends PlatformViewScenario {
 
   @override
   void onBeginFrame(Duration duration) {
-    final SceneBuilder builder = SceneBuilder();
+    final builder = SceneBuilder();
 
     builder.addTexture(0, width: 300, height: 300, offset: const Offset(200, 200));
 
@@ -1740,10 +1903,10 @@ class PlatformViewWithOtherBackDropFilter extends PlatformViewScenario {
 
   @override
   void onBeginFrame(Duration duration) {
-    final SceneBuilder builder = SceneBuilder();
+    final builder = SceneBuilder();
 
-    final PictureRecorder recorder = PictureRecorder();
-    final Canvas canvas = Canvas(recorder);
+    final recorder = PictureRecorder();
+    final canvas = Canvas(recorder);
     // This is just a background picture to make the result more viewable.
     canvas.drawRect(const Rect.fromLTRB(0, 0, 500, 400), Paint()..color = const Color(0xFFFF0000));
     // This rect should look blur due to the backdrop filter.
@@ -1751,11 +1914,11 @@ class PlatformViewWithOtherBackDropFilter extends PlatformViewScenario {
     final Picture picture = recorder.endRecording();
     builder.addPicture(Offset.zero, picture);
 
-    final ImageFilter filter = ImageFilter.blur(sigmaX: 8, sigmaY: 8, tileMode: TileMode.clamp);
+    final filter = ImageFilter.blur(sigmaX: 8, sigmaY: 8, tileMode: TileMode.clamp);
     builder.pushBackdropFilter(filter);
 
-    final PictureRecorder recorder2 = PictureRecorder();
-    final Canvas canvas2 = Canvas(recorder2);
+    final recorder2 = PictureRecorder();
+    final canvas2 = Canvas(recorder2);
     // This circle should not look blur.
     canvas2.drawCircle(const Offset(200, 100), 50, Paint()..color = const Color(0xFF0000EF));
     final Picture picture2 = recorder2.endRecording();
@@ -1769,8 +1932,8 @@ class PlatformViewWithOtherBackDropFilter extends PlatformViewScenario {
 
     builder.pop();
 
-    final PictureRecorder recorder3 = PictureRecorder();
-    final Canvas canvas3 = Canvas(recorder3);
+    final recorder3 = PictureRecorder();
+    final canvas3 = Canvas(recorder3);
     // Add another picture layer so an overlay UIView is created, which was
     // the root cause of the original issue.
     canvas3.drawCircle(const Offset(300, 200), 50, Paint()..color = const Color(0xFF0000EF));
@@ -1797,10 +1960,10 @@ class TwoPlatformViewsWithOtherBackDropFilter extends Scenario with _BasePlatfor
 
   @override
   void onBeginFrame(Duration duration) {
-    final SceneBuilder builder = SceneBuilder();
+    final builder = SceneBuilder();
 
-    final PictureRecorder recorder = PictureRecorder();
-    final Canvas canvas = Canvas(recorder);
+    final recorder = PictureRecorder();
+    final canvas = Canvas(recorder);
     // This is just a background picture to make the result more viewable.
     canvas.drawRect(const Rect.fromLTRB(0, 0, 600, 1000), Paint()..color = const Color(0xFFFF0000));
     // This rect should look blur due to the backdrop filter.
@@ -1819,14 +1982,14 @@ class TwoPlatformViewsWithOtherBackDropFilter extends Scenario with _BasePlatfor
       text: 'platform view 1',
     );
 
-    final PictureRecorder recorder2 = PictureRecorder();
-    final Canvas canvas2 = Canvas(recorder2);
+    final recorder2 = PictureRecorder();
+    final canvas2 = Canvas(recorder2);
     // This circle should look blur due to the backdrop filter.
     canvas2.drawCircle(const Offset(200, 100), 50, Paint()..color = const Color(0xFF0000EF));
     final Picture picture2 = recorder2.endRecording();
     builder.addPicture(const Offset(100, 100), picture2);
 
-    final ImageFilter filter = ImageFilter.blur(sigmaX: 8, sigmaY: 8, tileMode: TileMode.clamp);
+    final filter = ImageFilter.blur(sigmaX: 8, sigmaY: 8, tileMode: TileMode.clamp);
     builder.pushBackdropFilter(filter);
 
     builder.pushOffset(0, 600);
@@ -1842,8 +2005,8 @@ class TwoPlatformViewsWithOtherBackDropFilter extends Scenario with _BasePlatfor
 
     builder.pop();
 
-    final PictureRecorder recorder3 = PictureRecorder();
-    final Canvas canvas3 = Canvas(recorder3);
+    final recorder3 = PictureRecorder();
+    final canvas3 = Canvas(recorder3);
     // Add another picture layer so an overlay UIView is created, which was
     // the root cause of the original issue.
     canvas3.drawCircle(const Offset(300, 200), 50, Paint()..color = const Color(0xFF0000EF));
@@ -1868,10 +2031,10 @@ class PlatformViewWithNegativeBackDropFilter extends Scenario with _BasePlatform
 
   @override
   void onBeginFrame(Duration duration) {
-    final SceneBuilder builder = SceneBuilder();
+    final builder = SceneBuilder();
 
-    final PictureRecorder recorder = PictureRecorder();
-    final Canvas canvas = Canvas(recorder);
+    final recorder = PictureRecorder();
+    final canvas = Canvas(recorder);
     // This is just a background picture to make the result more viewable.
     canvas.drawRect(const Rect.fromLTRB(0, 0, 600, 1000), Paint()..color = const Color(0xFFFF0000));
     canvas.drawRect(const Rect.fromLTRB(0, 0, 300, 300), Paint()..color = const Color(0xFF00FF00));
@@ -1889,13 +2052,13 @@ class PlatformViewWithNegativeBackDropFilter extends Scenario with _BasePlatform
       text: 'platform view 1',
     );
 
-    final PictureRecorder recorder2 = PictureRecorder();
-    final Canvas canvas2 = Canvas(recorder2);
+    final recorder2 = PictureRecorder();
+    final canvas2 = Canvas(recorder2);
     canvas2.drawCircle(const Offset(200, 100), 50, Paint()..color = const Color(0xFF0000EF));
     final Picture picture2 = recorder2.endRecording();
     builder.addPicture(const Offset(100, 100), picture2);
 
-    final ImageFilter filter = ImageFilter.blur(sigmaX: -8, sigmaY: 8, tileMode: TileMode.clamp);
+    final filter = ImageFilter.blur(sigmaX: -8, sigmaY: 8, tileMode: TileMode.clamp);
     builder.pushBackdropFilter(filter);
 
     final Scene scene = builder.build();
@@ -1947,8 +2110,8 @@ class PlatformViewScrollingUnderWidget extends Scenario with _BasePlatformViewSc
 
   Future<void> _buildOneFrame(double offset) async {
     const double cellWidth = 1000;
-    double localOffset = offset;
-    final SceneBuilder builder = SceneBuilder();
+    var localOffset = offset;
+    final builder = SceneBuilder();
     const double cellHeight = 300;
     for (int i = _firstPlatformViewId; i <= _lastPlatformViewId; i++) {
       // Build a list view with platform views.
@@ -1966,8 +2129,8 @@ class PlatformViewScrollingUnderWidget extends Scenario with _BasePlatformViewSc
     }
 
     // Add a "banner" that should display on top of the list view.
-    final PictureRecorder recorder = PictureRecorder();
-    final Canvas canvas = Canvas(recorder);
+    final recorder = PictureRecorder();
+    final canvas = Canvas(recorder);
     canvas.drawRect(
       const Rect.fromLTRB(0, cellHeight, cellWidth, 100),
       Paint()..color = const Color(0xFFFF0000),
@@ -2024,13 +2187,13 @@ class PlatformViewsWithClipsScrolling extends Scenario with _BasePlatformViewSce
 
   Future<void> _buildOneFrame(double offset) async {
     const double cellWidth = 1000;
-    double localOffset = offset;
-    final SceneBuilder builder = SceneBuilder();
+    var localOffset = offset;
+    final builder = SceneBuilder();
     const double cellHeight = 300;
     for (int i = _firstPlatformViewId; i <= _lastPlatformViewId; i++) {
       // Build a list view with platform views.
       builder.pushOffset(0, localOffset);
-      bool addedClipRRect = false;
+      var addedClipRRect = false;
       if (localOffset > -1) {
         addedClipRRect = true;
         builder.pushClipRRect(
@@ -2110,13 +2273,13 @@ class PlatformViewsWithClipsScrollingMultipleClips extends Scenario
 
   Future<void> _buildOneFrame(double offset) async {
     const double cellWidth = 1000;
-    double localOffset = offset;
-    final SceneBuilder builder = SceneBuilder();
+    var localOffset = offset;
+    final builder = SceneBuilder();
     const double cellHeight = 300;
     for (int i = _firstPlatformViewId; i <= _lastPlatformViewId; i++) {
       // Build a list view with platform views.
       builder.pushOffset(0, localOffset);
-      bool addedClipRRect = false;
+      var addedClipRRect = false;
       if (localOffset > -1) {
         addedClipRRect = true;
         builder
@@ -2169,12 +2332,13 @@ void addPlatformView(
   double width = 500,
   double height = 500,
   String viewType = 'scenarios/textPlatformView',
+  String gestureBlockingPolicy = 'fallbackToPluginDefault',
 }) {
   if (scenarioParams['view_type'] is String) {
     viewType = scenarioParams['view_type'] as String;
   }
 
-  final String platformViewKey = '$viewType-$id';
+  final platformViewKey = '$viewType-$id';
   if (_createdPlatformViews.containsKey(platformViewKey)) {
     addPlatformViewToSceneBuilder(
       id,
@@ -2194,18 +2358,18 @@ void addPlatformView(
   final bool expectAndroidHybridCompositionFallback =
       scenarioParams['expect_android_view_fallback'] as bool? ?? false;
 
-  const int valueTrue = 1;
-  const int valueFalse = 2;
-  const int valueInt32 = 3;
-  const int valueFloat64 = 6;
-  const int valueString = 7;
-  const int valueUint8List = 8;
-  const int valueMap = 13;
-  final Uint8List message = Uint8List.fromList(<int>[
+  const valueTrue = 1;
+  const valueFalse = 2;
+  const valueInt32 = 3;
+  const valueFloat64 = 6;
+  const valueString = 7;
+  const valueUint8List = 8;
+  const valueMap = 13;
+  final message = Uint8List.fromList(<int>[
     valueString,
     ..._encodeString('create'),
     valueMap,
-    if (Platform.isIOS) 3, // 3 entries in map for iOS.
+    if (Platform.isIOS) 4, // 4 entries in map for iOS.
     if (Platform.isAndroid && !usesAndroidHybridComposition)
       7, // 7 entries in map for texture on Android.
     if (Platform.isAndroid && usesAndroidHybridComposition)
@@ -2218,6 +2382,12 @@ void addPlatformView(
     ..._encodeString('viewType'),
     valueString,
     ..._encodeString(viewType),
+    if (Platform.isIOS) ...<int>[
+      valueString,
+      ..._encodeString('gestureBlockingPolicy'),
+      valueString,
+      ..._encodeString(gestureBlockingPolicy),
+    ],
     if (Platform.isAndroid && !usesAndroidHybridComposition) ...<int>[
       valueString,
       ..._encodeString('width'),
@@ -2280,6 +2450,28 @@ void addPlatformView(
   });
 }
 
+/// Sends `acceptGesture` or `rejectGesture` for the platform view with the given [id].
+void _sendGestureDecision(
+  String method, {
+  required int id,
+  required PlatformDispatcher dispatcher,
+}) {
+  const valueString = 7;
+  const valueInt32 = 3;
+  const valueMap = 13;
+  final message = Uint8List.fromList(<int>[
+    valueString,
+    ..._encodeString(method),
+    valueMap,
+    1,
+    valueString,
+    ..._encodeString('id'),
+    valueInt32,
+    ..._to32(id),
+  ]);
+  dispatcher.sendPlatformMessage('flutter/platform_views', message.buffer.asByteData(), null);
+}
+
 /// Adds the platform view to the scene builder.
 Future<void> addPlatformViewToSceneBuilder(
   int id, {
@@ -2312,8 +2504,8 @@ mixin _BasePlatformViewScenarioMixin on Scenario {
   // Add a picture and finishes the `sceneBuilder`.
   void finishBuilder(SceneBuilder sceneBuilder, {Offset? overlayOffset}) {
     overlayOffset ??= const Offset(50, 50);
-    final PictureRecorder recorder = PictureRecorder();
-    final Canvas canvas = Canvas(recorder);
+    final recorder = PictureRecorder();
+    final canvas = Canvas(recorder);
     canvas.drawCircle(overlayOffset, 50, Paint()..color = const Color(0xFFABCDEF));
     final Picture picture = recorder.endRecording();
     sceneBuilder.addPicture(const Offset(300, 300), picture);

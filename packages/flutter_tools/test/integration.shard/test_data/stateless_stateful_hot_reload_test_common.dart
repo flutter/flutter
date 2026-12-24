@@ -9,9 +9,9 @@ import 'package:flutter_tools/src/tester/flutter_tester.dart';
 import 'package:flutter_tools/src/web/web_device.dart' show GoogleChromeDevice;
 
 import '../../src/common.dart';
-import '../test_data/stateless_stateful_project.dart';
 import '../test_driver.dart';
 import '../test_utils.dart';
+import 'stateless_stateful_project.dart';
 
 // This test verifies that we can hot reload a stateless widget into a
 // stateful one and back.
@@ -33,7 +33,7 @@ void testAll({bool chrome = false, List<String> additionalCommandArgs = const <S
       tryToDelete(tempDir);
     });
 
-    testWithoutContext('Can switch from stateless to stateful', () async {
+    test('Can switch from stateless to stateful', () async {
       final completer = Completer<void>();
       StreamSubscription<String> subscription = flutter.stdout.listen((String line) {
         if (line.contains('STATELESS')) {

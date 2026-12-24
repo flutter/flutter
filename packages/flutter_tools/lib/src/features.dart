@@ -7,10 +7,30 @@ library;
 
 import 'package:meta/meta.dart';
 
-import 'base/context.dart';
-
-/// The current [FeatureFlags] implementation.
-FeatureFlags get featureFlags => context.get<FeatureFlags>()!;
+/// All current Flutter feature flags.
+const allFlutterFeatures = <Feature>[
+  flutterWebFeature,
+  flutterLinuxDesktopFeature,
+  flutterMacOSDesktopFeature,
+  flutterWindowsDesktopFeature,
+  flutterAndroidFeature,
+  flutterIOSFeature,
+  flutterFuchsiaFeature,
+  flutterCustomDevicesFeature,
+  cliAnimation,
+  nativeAssets,
+  dartDataAssets,
+  recordUse,
+  swiftPackageManager,
+  omitLegacyVersionFile,
+  windowingFeature,
+  lldbDebugging,
+  uiSceneMigration,
+  riscv64,
+  macOSArm64Only,
+  hcpp,
+  toolExtensionsFeature,
+];
 
 /// The interface used to determine if a particular [Feature] is enabled.
 ///
@@ -56,6 +76,12 @@ abstract class FeatureFlags {
   /// Whether native assets compilation and bundling is enabled.
   bool get isNativeAssetsEnabled;
 
+  /// Whether dart data assets building and bundling is enabled.
+  bool get isDartDataAssetsEnabled => false;
+
+  /// Whether record use experiment is enabled.
+  bool get isRecordUseEnabled;
+
   /// Whether Swift Package Manager dependency management is enabled.
   bool get isSwiftPackageManagerEnabled;
 
@@ -70,28 +96,36 @@ abstract class FeatureFlags {
   /// Whether physical iOS devices are debugging with LLDB.
   bool get isLLDBDebuggingEnabled;
 
+  /// Whether UIScene migration is enabled.
+  bool get isUISceneMigrationEnabled;
+
+  /// Whether riscv64 support is enabled.
+  bool get isRiscv64SupportEnabled;
+
+  /// Whether to only build for arm64 when targeting macOS.
+  bool get isMacOSArm64OnlyEnabled;
+
+  /// Whether the HCPP platform view rendering mode is enabled by default.
+  bool get isHcppEnabled;
+
+  /// Whether support for tool extensions is enabled.
+  bool get isToolExtensionsEnabled;
+
   /// Whether a particular feature is enabled for the current channel.
   ///
   /// Prefer using one of the specific getters above instead of this API.
   bool isEnabled(Feature feature);
 
+  /// Returns the configured value for [feature] (from `pubspec.yaml`, global
+  /// `flutter config`, or environment override), or `null` if not configured or
+  /// unavailable on the current channel.
+  ///
+  /// The base implementation returns `null` for subclasses that do not read
+  /// project or user feature configuration.
+  bool? explicitSetting(Feature feature) => null;
+
   /// All current Flutter feature flags.
-  List<Feature> get allFeatures => const <Feature>[
-    flutterWebFeature,
-    flutterLinuxDesktopFeature,
-    flutterMacOSDesktopFeature,
-    flutterWindowsDesktopFeature,
-    flutterAndroidFeature,
-    flutterIOSFeature,
-    flutterFuchsiaFeature,
-    flutterCustomDevicesFeature,
-    cliAnimation,
-    nativeAssets,
-    swiftPackageManager,
-    omitLegacyVersionFile,
-    windowingFeature,
-    lldbDebugging,
-  ];
+  List<Feature> get allFeatures => allFlutterFeatures;
 
   /// All current Flutter feature flags that can be configured.
   ///
@@ -101,7 +135,7 @@ abstract class FeatureFlags {
   }
 
   /// All Flutter feature flags that are enabled.
-  // This member is overriden in google3.
+  // This member is overridden in google3.
   Iterable<Feature> get allEnabledFeatures {
     return allFeatures.where(isEnabled);
   }
@@ -110,7 +144,8 @@ abstract class FeatureFlags {
 /// All current Flutter feature flags that can be configured.
 ///
 /// [Feature.configSetting] is not `null`.
-Iterable<Feature> get allConfigurableFeatures => featureFlags.allConfigurableFeatures;
+Iterable<Feature> get allConfigurableFeatures =>
+    allFlutterFeatures.where((Feature feature) => feature.configSetting != null);
 
 /// The [Feature] for flutter web.
 const flutterWebFeature = Feature.fullyEnabled(
@@ -184,16 +219,43 @@ const nativeAssets = Feature(
   environmentOverride: 'FLUTTER_NATIVE_ASSETS',
   master: FeatureChannelSetting(available: true, enabledByDefault: true),
   beta: FeatureChannelSetting(available: true, enabledByDefault: true),
+  stable: FeatureChannelSetting(available: true, enabledByDefault: true),
 );
+
+/// Enable Dart data assets building and bundling.
+const dartDataAssets = Feature(
+  name: 'Dart data assets building and bundling',
+  configSetting: 'enable-dart-data-assets',
+  environmentOverride: 'FLUTTER_DART_DATA_ASSETS',
+  master: FeatureChannelSetting(available: true),
+);
+
+/// Enable record use experiment.
+const recordUse = Feature(
+  name: 'record use experiment',
+  configSetting: 'enable-record-use',
+  environmentOverride: 'FLUTTER_RECORD_USE',
+  master: FeatureChannelSetting(available: true, enabledByDefault: true),
+  beta: FeatureChannelSetting(available: true, enabledByDefault: true),
+  stable: FeatureChannelSetting(available: true, enabledByDefault: true),
+);
+
+/// Warning printed when Swift Package Manager is disabled in configuration.
+const kSwiftPackageManagerDisabledWarning =
+    'Enabling Swift Package Manager will be required in a future version of Flutter. '
+    'Flutter plans to end active CocoaPods support in Q1 2028. '
+    'However, CocoaPods is already read-only and in maintenance mode, '
+    'and might stop working with a future Xcode release before then.';
 
 /// Enable Swift Package Manager as a darwin dependency manager.
 const swiftPackageManager = Feature(
   name: 'support for Swift Package Manager for iOS and macOS',
   configSetting: 'enable-swift-package-manager',
   environmentOverride: 'FLUTTER_SWIFT_PACKAGE_MANAGER',
-  master: FeatureChannelSetting(available: true),
-  beta: FeatureChannelSetting(available: true),
-  stable: FeatureChannelSetting(available: true),
+  warningMessageOnDisable: kSwiftPackageManagerDisabledWarning,
+  master: FeatureChannelSetting(available: true, enabledByDefault: true),
+  beta: FeatureChannelSetting(available: true, enabledByDefault: true),
+  stable: FeatureChannelSetting(available: true, enabledByDefault: true),
 );
 
 /// Whether to continue writing the `{FLUTTER_ROOT}/version` legacy file.
@@ -236,6 +298,81 @@ const lldbDebugging = Feature(
   stable: FeatureChannelSetting(available: true, enabledByDefault: true),
 );
 
+/// Enable UIScene lifecycle migration for iOS apps. When enabled, if possible the tool will
+/// attempt to auto-migrate the app. Otherwise, it will print a warning with instructions on how to
+/// migrate manually.
+const uiSceneMigration = Feature(
+  name: 'support for migrating to UIScene lifecycle',
+  extraHelpText:
+      'If enabled, Flutter will migrate your app to iOS UIScene lifecycle if possible or '
+      'otherwise instruct you to migrate manually.',
+  configSetting: 'enable-uiscene-migration',
+  environmentOverride: 'FLUTTER_UISCENE_MIGRATION',
+  master: FeatureChannelSetting(available: true, enabledByDefault: true),
+  beta: FeatureChannelSetting(available: true, enabledByDefault: true),
+  stable: FeatureChannelSetting(available: true, enabledByDefault: true),
+);
+
+/// The [Feature] for building code targetting riscv64 architecture
+const riscv64 = Feature(
+  name: 'support for riscv64 architecture',
+  configSetting: 'enable-riscv64',
+  environmentOverride: 'FLUTTER_RISCV64',
+  master: FeatureChannelSetting(available: true, enabledByDefault: true),
+  beta: FeatureChannelSetting(available: true),
+  stable: FeatureChannelSetting(available: true),
+);
+
+/// Whether to only build for arm64 when targeting macOS.
+const macOSArm64Only = Feature(
+  name: 'building arm64 architecture only for non-debug macOS builds',
+  extraHelpText:
+      'If enabled, macOS release and profile builds generate Apple Silicon binaries instead of universal binaries. '
+      'This feature is disabled by default, but will default to enabled in a future release, before Intel Mac support is eventually discontinued. '
+      'See https://flutter.dev/go/macos-intel-deprecation for details.',
+  configSetting: 'enable-macos-arm64-only',
+  environmentOverride: 'FLUTTER_MACOS_ARM64_ONLY',
+  master: FeatureChannelSetting(available: true),
+  beta: FeatureChannelSetting(available: true),
+  stable: FeatureChannelSetting(available: true),
+);
+
+/// Whether the HCPP (Hybrid Composition++) platform view rendering mode is used
+/// by default on Android.
+///
+/// This is the default only: it is baked into the Android manifest of the
+/// artifact the tool builds, and an explicit
+/// `io.flutter.embedding.android.EnableHcpp` entry in the app's manifest, or an
+/// explicit `--[no-]enable-hcpp`, takes priority over it.
+const hcpp = Feature(
+  name: 'the HCPP platform view rendering mode',
+  extraHelpText:
+      'HCPP requires the Impeller rendering backend, and Android API 34 or above. '
+      "Devices that do not support it fall back to each platform view's developer-chosen mode.",
+  configSetting: 'enable-hcpp',
+  environmentOverride: 'FLUTTER_ENABLE_HCPP',
+  master: FeatureChannelSetting(available: true, enabledByDefault: true),
+  beta: FeatureChannelSetting(available: true, enabledByDefault: true),
+  stable: FeatureChannelSetting(available: true),
+);
+
+/// Environment variable that disables all tool extensions when set to `'1'`, `'true'`, or `'yes'`.
+const kFlutterNoExtensionsEnv = 'FLUTTER_NO_EXTENSIONS';
+
+/// Whether [environment] sets [kFlutterNoExtensionsEnv] to a truthy value (`1`, `true`, or `yes`).
+bool isSafeModeActive(Map<String, String> environment) {
+  final String? value = environment[kFlutterNoExtensionsEnv]?.trim().toLowerCase();
+  return value == '1' || value == 'true' || value == 'yes';
+}
+
+/// Enable tool extensions feature.
+const toolExtensionsFeature = Feature(
+  name: 'support for tool extensions',
+  configSetting: 'enable-tool-extensions',
+  environmentOverride: 'FLUTTER_TOOL_EXTENSIONS',
+  master: FeatureChannelSetting(available: true),
+);
+
 /// A [Feature] is a process for conditionally enabling tool features.
 ///
 /// All settings are optional, and if not provided will generally default to
@@ -252,6 +389,7 @@ class Feature {
     this.configSetting,
     this.runtimeId,
     this.extraHelpText,
+    this.warningMessageOnDisable,
     this.master = const FeatureChannelSetting(),
     this.beta = const FeatureChannelSetting(),
     this.stable = const FeatureChannelSetting(),
@@ -264,6 +402,7 @@ class Feature {
     this.configSetting,
     this.runtimeId,
     this.extraHelpText,
+    this.warningMessageOnDisable,
   }) : master = const FeatureChannelSetting(available: true, enabledByDefault: true),
        beta = const FeatureChannelSetting(available: true, enabledByDefault: true),
        stable = const FeatureChannelSetting(available: true, enabledByDefault: true);
@@ -304,6 +443,11 @@ class Feature {
   ///
   /// If not provided, defaults to `null` meaning there is no additional text.
   final String? extraHelpText;
+
+  /// A warning to print when this feature is explicitly disabled.
+  ///
+  /// If not provided, defaults to `null` meaning there is no warning.
+  final String? warningMessageOnDisable;
 
   /// A help message for the `flutter config` command, or null if unsupported.
   String? generateHelpMessage() {
@@ -368,4 +512,9 @@ final class FeatureChannelSetting {
   String toString() {
     return 'FeatureChannelSetting <available: $available, enabledByDefault: $enabledByDefault>';
   }
+}
+
+/// Provides access to [FeatureFlags].
+abstract interface class FeatureFlagsProvider {
+  FeatureFlags get featureFlags;
 }

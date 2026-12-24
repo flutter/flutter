@@ -2,6 +2,7 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+/// @docImport 'editable_text.dart';
 /// @docImport 'scroll_view.dart';
 /// @docImport 'sliver.dart';
 /// @docImport 'spacer.dart';
@@ -184,7 +185,7 @@ abstract class SliverChildDelegate {
   /// included in the current layout. The `lastIndex` argument is the index of
   /// the last child that was included in the current layout.
   ///
-  /// Useful for subclasses that which to track which children are included in
+  /// Useful for subclasses that wish to track which children are included in
   /// the underlying render tree.
   void didFinishLayout(int firstIndex, int lastIndex) {}
 
@@ -212,7 +213,7 @@ abstract class SliverChildDelegate {
 
   @override
   String toString() {
-    final List<String> description = <String>[];
+    final description = <String>[];
     debugFillDescription(description);
     return '${describeIdentity(this)}(${description.join(", ")})';
   }
@@ -304,7 +305,7 @@ typedef ChildIndexGetter = int? Function(Key key);
 /// {@end-tool}
 ///
 /// In certain cases, only a subset of child widgets should be annotated
-/// with a semantic index. For example, in [ListView.separated()] the
+/// with a semantic index. For example, in [ListView.separated] the
 /// separators do not have an index associated with them. This is done by
 /// providing a `semanticIndexCallback` which returns null for separators
 /// indexes and rounds the non-separator indexes down by half.
@@ -618,7 +619,7 @@ class SliverChildBuilderDelegate extends SliverChildDelegate {
 /// second delegate should offset its children by 10.
 ///
 /// In certain cases, only a subset of child widgets should be annotated
-/// with a semantic index. For example, in [ListView.separated()] the
+/// with a semantic index. For example, in [ListView.separated] the
 /// separators do not have an index associated with them. This is done by
 /// providing a `semanticIndexCallback` which returns null for separators
 /// indexes and rounds the non-separator indexes down by half.
@@ -912,7 +913,7 @@ class _SelectionKeepAliveState extends State<_SelectionKeepAlive>
 
 // Return a Widget for the given Exception
 Widget _createErrorWidget(Object exception, StackTrace stackTrace) {
-  final FlutterErrorDetails details = FlutterErrorDetails(
+  final details = FlutterErrorDetails(
     exception: exception,
     stack: stackTrace,
     library: 'widgets library',

@@ -10,9 +10,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  final MagnifierController magnifierController = MagnifierController();
-  const Rect reasonableTextField = Rect.fromLTRB(50, 100, 200, 100);
-  final Offset basicOffset = Offset(
+  final magnifierController = MagnifierController();
+  const reasonableTextField = Rect.fromLTRB(50, 100, 200, 100);
+  final basicOffset = Offset(
     Magnifier.kDefaultMagnifierSize.width / 2,
     Magnifier.kStandardVerticalFocalPointShift + Magnifier.kDefaultMagnifierSize.height,
   );
@@ -52,51 +52,39 @@ void main() {
   });
 
   group('adaptiveMagnifierControllerBuilder', () {
-    testWidgets(
-      'should return a TextEditingMagnifier on Android',
-      (WidgetTester tester) async {
-        await tester.pumpWidget(const MaterialApp(home: Placeholder()));
+    testWidgets('should return a TextEditingMagnifier on Android', (WidgetTester tester) async {
+      await tester.pumpWidget(const MaterialApp(home: Placeholder()));
 
-        final BuildContext context = tester.firstElement(find.byType(Placeholder));
+      final BuildContext context = tester.firstElement(find.byType(Placeholder));
 
-        final ValueNotifier<MagnifierInfo> magnifierPositioner = ValueNotifier<MagnifierInfo>(
-          MagnifierInfo.empty,
-        );
-        addTearDown(magnifierPositioner.dispose);
+      final magnifierPositioner = ValueNotifier<MagnifierInfo>(MagnifierInfo.empty);
+      addTearDown(magnifierPositioner.dispose);
 
-        final Widget? builtWidget = TextMagnifier.adaptiveMagnifierConfiguration.magnifierBuilder(
-          context,
-          MagnifierController(),
-          magnifierPositioner,
-        );
+      final Widget? builtWidget = TextMagnifier.adaptiveMagnifierConfiguration.magnifierBuilder(
+        context,
+        MagnifierController(),
+        magnifierPositioner,
+      );
 
-        expect(builtWidget, isA<TextMagnifier>());
-      },
-      variant: TargetPlatformVariant.only(TargetPlatform.android),
-    );
+      expect(builtWidget, isA<TextMagnifier>());
+    }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
-    testWidgets(
-      'should return a CupertinoMagnifier on iOS',
-      (WidgetTester tester) async {
-        await tester.pumpWidget(const MaterialApp(home: Placeholder()));
+    testWidgets('should return a CupertinoMagnifier on iOS', (WidgetTester tester) async {
+      await tester.pumpWidget(const MaterialApp(home: Placeholder()));
 
-        final BuildContext context = tester.firstElement(find.byType(Placeholder));
+      final BuildContext context = tester.firstElement(find.byType(Placeholder));
 
-        final ValueNotifier<MagnifierInfo> magnifierPositioner = ValueNotifier<MagnifierInfo>(
-          MagnifierInfo.empty,
-        );
-        addTearDown(magnifierPositioner.dispose);
+      final magnifierPositioner = ValueNotifier<MagnifierInfo>(MagnifierInfo.empty);
+      addTearDown(magnifierPositioner.dispose);
 
-        final Widget? builtWidget = TextMagnifier.adaptiveMagnifierConfiguration.magnifierBuilder(
-          context,
-          MagnifierController(),
-          magnifierPositioner,
-        );
+      final Widget? builtWidget = TextMagnifier.adaptiveMagnifierConfiguration.magnifierBuilder(
+        context,
+        MagnifierController(),
+        magnifierPositioner,
+      );
 
-        expect(builtWidget, isA<CupertinoTextMagnifier>());
-      },
-      variant: TargetPlatformVariant.only(TargetPlatform.iOS),
-    );
+      expect(builtWidget, isA<CupertinoTextMagnifier>());
+    }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 
     testWidgets(
       'should return null on all platforms not Android, iOS',
@@ -105,9 +93,7 @@ void main() {
 
         final BuildContext context = tester.firstElement(find.byType(Placeholder));
 
-        final ValueNotifier<MagnifierInfo> magnifierPositioner = ValueNotifier<MagnifierInfo>(
-          MagnifierInfo.empty,
-        );
+        final magnifierPositioner = ValueNotifier<MagnifierInfo>(MagnifierInfo.empty);
         addTearDown(magnifierPositioner.dispose);
 
         final Widget? builtWidget = TextMagnifier.adaptiveMagnifierConfiguration.magnifierBuilder(
@@ -153,12 +139,11 @@ void main() {
         final BuildContext context = tester.firstElement(find.byType(Placeholder));
 
         // Magnifier should be positioned directly over the red square.
-        final RenderBox tapPointRenderBox =
-            tester.firstRenderObject(find.byKey(textField)) as RenderBox;
+        final tapPointRenderBox = tester.firstRenderObject(find.byKey(textField)) as RenderBox;
         final Rect fakeTextFieldRect =
             tapPointRenderBox.localToGlobal(Offset.zero) & tapPointRenderBox.size;
 
-        final ValueNotifier<MagnifierInfo> magnifierInfo = ValueNotifier<MagnifierInfo>(
+        final magnifierInfo = ValueNotifier<MagnifierInfo>(
           MagnifierInfo(
             currentLineBoundaries: fakeTextFieldRect,
             fieldBounds: fakeTextFieldRect,
@@ -275,7 +260,7 @@ void main() {
       testWidgets('should reposition vertically if mashed against the ceiling', (
         WidgetTester tester,
       ) async {
-        final Rect topOfScreenTextFieldRect = Rect.fromPoints(Offset.zero, const Offset(200, 0));
+        final topOfScreenTextFieldRect = Rect.fromPoints(Offset.zero, const Offset(200, 0));
 
         await tester.pumpWidget(const MaterialApp(home: Placeholder()));
 
@@ -337,7 +322,7 @@ void main() {
       testWidgets('focal point should shift if mashed against the top to always point to text', (
         WidgetTester tester,
       ) async {
-        final Rect topOfScreenTextFieldRect = Rect.fromPoints(Offset.zero, const Offset(200, 0));
+        final topOfScreenTextFieldRect = Rect.fromPoints(Offset.zero, const Offset(200, 0));
 
         await tester.pumpWidget(const MaterialApp(home: Placeholder()));
 
@@ -400,7 +385,7 @@ void main() {
 
         final BuildContext context = tester.firstElement(find.byType(Placeholder));
 
-        final ValueNotifier<MagnifierInfo> magnifierPositioner = ValueNotifier<MagnifierInfo>(
+        final magnifierPositioner = ValueNotifier<MagnifierInfo>(
           MagnifierInfo(
             currentLineBoundaries: reasonableTextField,
             fieldBounds: reasonableTextField,
@@ -425,13 +410,13 @@ void main() {
       });
 
       testWidgets('should be animated on vertical shifts', (WidgetTester tester) async {
-        const Offset verticalShift = Offset(0, 200);
+        const verticalShift = Offset(0, 200);
 
         await tester.pumpWidget(const MaterialApp(home: Placeholder()));
 
         final BuildContext context = tester.firstElement(find.byType(Placeholder));
 
-        final ValueNotifier<MagnifierInfo> magnifierPositioner = ValueNotifier<MagnifierInfo>(
+        final magnifierPositioner = ValueNotifier<MagnifierInfo>(
           MagnifierInfo(
             currentLineBoundaries: reasonableTextField,
             fieldBounds: reasonableTextField,
@@ -459,13 +444,13 @@ void main() {
       });
 
       testWidgets('should stop being animated when timer is up', (WidgetTester tester) async {
-        const Offset verticalShift = Offset(0, 200);
+        const verticalShift = Offset(0, 200);
 
         await tester.pumpWidget(const MaterialApp(home: Placeholder()));
 
         final BuildContext context = tester.firstElement(find.byType(Placeholder));
 
-        final ValueNotifier<MagnifierInfo> magnifierPositioner = ValueNotifier<MagnifierInfo>(
+        final magnifierPositioner = ValueNotifier<MagnifierInfo>(
           MagnifierInfo(
             currentLineBoundaries: reasonableTextField,
             fieldBounds: reasonableTextField,

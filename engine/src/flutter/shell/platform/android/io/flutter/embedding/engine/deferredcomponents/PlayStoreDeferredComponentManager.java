@@ -40,6 +40,10 @@ import java.util.Queue;
 /**
  * Flutter default implementation of DeferredComponentManager that downloads deferred component from
  * the Google Play store as a dynamic feature module.
+ *
+ * <p>The Flutter embedding does not bundle Play Feature Delivery, so apps that use this class must
+ * add it as a dependency, for example {@code
+ * implementation("com.google.android.play:feature-delivery:2.1.0")}.
  */
 public class PlayStoreDeferredComponentManager implements DeferredComponentManager {
   private static final String TAG = "PlayStoreDeferredComponentManager";
@@ -271,7 +275,7 @@ public class PlayStoreDeferredComponentManager implements DeferredComponentManag
                   + "' is defined in the base module's AndroidManifest.");
           return;
         }
-        if (rawMappingString.equals("")) {
+        if (rawMappingString.isEmpty()) {
           // Asset-only components, so no loading units to map.
           return;
         }
@@ -298,7 +302,7 @@ public class PlayStoreDeferredComponentManager implements DeferredComponentManag
     }
 
     // Handle a loading unit that is included in the base module that does not need download.
-    if (resolvedComponentName.equals("") && loadingUnitId > 0) {
+    if (resolvedComponentName.isEmpty() && loadingUnitId > 0) {
       // No need to load assets as base assets are already loaded.
       loadDartLibrary(loadingUnitId, resolvedComponentName);
       return;
@@ -326,7 +330,10 @@ public class PlayStoreDeferredComponentManager implements DeferredComponentManag
             })
         .addOnFailureListener(
             exception -> {
-              switch (((SplitInstallException) exception).getErrorCode()) {
+              SplitInstallException splitInstallException = (SplitInstallException) exception;
+              int errorCode = splitInstallException.getErrorCode();
+
+              switch (errorCode) {
                 case SplitInstallErrorCode.NETWORK_ERROR:
                   flutterJNI.deferredComponentInstallFailure(
                       loadingUnitId,
@@ -335,6 +342,7 @@ public class PlayStoreDeferredComponentManager implements DeferredComponentManag
                           + "\" failed with a network error",
                       true);
                   break;
+
                 case SplitInstallErrorCode.MODULE_UNAVAILABLE:
                   flutterJNI.deferredComponentInstallFailure(
                       loadingUnitId,
@@ -343,14 +351,13 @@ public class PlayStoreDeferredComponentManager implements DeferredComponentManag
                           + "\" failed as it is unavailable",
                       false);
                   break;
+
                 default:
                   flutterJNI.deferredComponentInstallFailure(
                       loadingUnitId,
                       String.format(
                           "Install of deferred component module \"%s\" failed with error %d: %s",
-                          componentName,
-                          ((SplitInstallException) exception).getErrorCode(),
-                          ((SplitInstallException) exception).getMessage()),
+                          componentName, errorCode, splitInstallException.getMessage()),
                       false);
                   break;
               }
@@ -456,18 +463,26 @@ public class PlayStoreDeferredComponentManager implements DeferredComponentManag
       }
     }
 
+    // These paths are handed to the native loader in descending priority order: it tries them
+    // first to last and stops at the first that loads (see FlutterJNI.loadDartDeferredLibrary).
+    // Ordering matters for security -- OS-installed signed APKs must be preferred over standalone,
+    // unbundled .so files in the app-writable internal storage dir (getFilesDir()), which are only
+    // a fallback and could be tampered with if anything else manages to write into internal
+    // storage.
     List<String> searchPaths = new ArrayList<>();
 
-    // Add the bare filename as the first search path. In some devices, the so
-    // file can be dlopen-ed with just the file name.
+    // Add the bare filename as the first search path. On some devices the .so file can be
+    // dlopen-ed with just the file name (resolved via the linker's own trusted search path).
     searchPaths.add(aotSharedLibraryName);
 
+    // Signed split APKs installed by the OS. Preferred over anything in app-writable storage.
     for (String path : apkPaths) {
       searchPaths.add(path + "!lib/" + abi + "/" + aotSharedLibraryName);
     }
-    for (String path : soPaths) {
-      searchPaths.add(path);
-    }
+
+    // Standalone, unbundled .so files discovered in getFilesDir(). App-writable, so least trusted:
+    // searched last and only used as a fallback when no signed APK contains the library.
+    searchPaths.addAll(soPaths);
 
     flutterJNI.loadDartDeferredLibrary(
         loadingUnitId, searchPaths.toArray(new String[searchPaths.size()]));

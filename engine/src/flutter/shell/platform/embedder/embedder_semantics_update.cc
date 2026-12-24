@@ -32,6 +32,7 @@ FlutterTristate ToFlutterTristate(flutter::SemanticsTristate state) {
 std::unique_ptr<FlutterSemanticsFlags> ConvertToFlutterSemanticsFlags(
     const flutter::SemanticsFlags& source) {
   return std::make_unique<FlutterSemanticsFlags>(FlutterSemanticsFlags{
+      .struct_size = sizeof(FlutterSemanticsFlags),
       .is_checked = ToFlutterCheckState(source.isChecked),
       .is_selected = ToFlutterTristate(source.isSelected),
       .is_enabled = ToFlutterTristate(source.isEnabled),
@@ -55,6 +56,7 @@ std::unique_ptr<FlutterSemanticsFlags> ConvertToFlutterSemanticsFlags(
       .is_link = source.isLink,
       .is_slider = source.isSlider,
       .is_keyboard_key = source.isKeyboardKey,
+      .is_accessibility_focus_blocked = source.isAccessibilityFocusBlocked,
   });
 }
 
@@ -341,6 +343,11 @@ void EmbedderSemanticsUpdate2::AddNode(const SemanticsNode& node) {
       decreased_value_attributes.count,
       decreased_value_attributes.attributes,
       flags_.back().get(),
+      node.headingLevel,
+      node.identifier.c_str(),
+      node.locale.c_str(),
+      node.minValue.c_str(),
+      node.maxValue.c_str(),
   });
 }
 
@@ -396,7 +403,7 @@ EmbedderSemanticsUpdate2::CreateStringAttributes(
         // All spell out attributes are identical and share a lazily created
         // instance.
         if (!spell_out_attribute_) {
-          auto spell_out_attribute_ =
+          spell_out_attribute_ =
               std::make_unique<FlutterSpellOutStringAttribute>();
           spell_out_attribute_->struct_size =
               sizeof(FlutterSpellOutStringAttribute);

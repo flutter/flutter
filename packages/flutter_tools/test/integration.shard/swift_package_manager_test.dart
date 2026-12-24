@@ -7,6 +7,7 @@ import 'dart:convert';
 import 'package:file_testing/file_testing.dart';
 import 'package:flutter_tools/src/base/error_handling_io.dart';
 import 'package:flutter_tools/src/base/file_system.dart';
+import 'package:flutter_tools/src/base/io.dart';
 
 import '../src/common.dart';
 import 'swift_package_manager_utils.dart';
@@ -15,287 +16,272 @@ import 'test_utils.dart';
 void main() {
   final platforms = <String>['ios', 'macos'];
   for (final platformName in platforms) {
-    final iosLanguages = <String>[if (platformName == 'ios') 'objc', 'swift'];
     final SwiftPackageManagerPlugin integrationTestPlugin =
         SwiftPackageManagerUtils.integrationTestPlugin(platformName);
 
-    for (final iosLanguage in iosLanguages) {
-      test(
-        'Swift Package Manager integration for $platformName with $iosLanguage',
-        () async {
-          final Directory workingDirectory = fileSystem.systemTempDirectory.createTempSync(
-            'swift_package_manager_enabled.',
-          );
-          final String workingDirectoryPath = workingDirectory.path;
+    test(
+      'Swift Package Manager integration for $platformName',
+      () async {
+        final Directory workingDirectory = fileSystem.systemTempDirectory.createTempSync(
+          'swift_package_manager_enabled.',
+        );
+        final String workingDirectoryPath = workingDirectory.path;
 
-          addTearDown(() async {
-            await SwiftPackageManagerUtils.disableSwiftPackageManager(
+        addTearDown(() async {
+          await SwiftPackageManagerUtils.disableSwiftPackageManager(
+            flutterBin,
+            workingDirectoryPath,
+          );
+          ErrorHandlingFileSystem.deleteIfExists(workingDirectory, recursive: true);
+        });
+
+        // Create and build an app using the CocoaPods version of
+        // integration_test.
+        await SwiftPackageManagerUtils.disableSwiftPackageManager(flutterBin, workingDirectoryPath);
+        final String appDirectoryPath = await SwiftPackageManagerUtils.createApp(
+          flutterBin,
+          workingDirectoryPath,
+          platform: platformName,
+          options: <String>['--platforms=$platformName'],
+        );
+        SwiftPackageManagerUtils.addDependency(
+          appDirectoryPath: appDirectoryPath,
+          plugin: integrationTestPlugin,
+        );
+        await SwiftPackageManagerUtils.buildApp(
+          flutterBin,
+          appDirectoryPath,
+          options: <String>[platformName, '--debug', '-v'],
+          expectedLines: SwiftPackageManagerUtils.expectedLines(
+            platform: platformName,
+            appDirectoryPath: appDirectoryPath,
+            cocoaPodsPlugin: integrationTestPlugin,
+          ),
+          unexpectedLines: SwiftPackageManagerUtils.unexpectedLines(
+            platform: platformName,
+            appDirectoryPath: appDirectoryPath,
+            cocoaPodsPlugin: integrationTestPlugin,
+          ),
+        );
+        expect(
+          fileSystem.directory(appDirectoryPath).childDirectory(platformName).childFile('Podfile'),
+          exists,
+        );
+        final File generatedSwiftPackage = fileSystem
+            .directory(appDirectoryPath)
+            .childDirectory(platformName)
+            .childDirectory('Flutter')
+            .childDirectory('ephemeral')
+            .childDirectory('Packages')
+            .childDirectory('FlutterGeneratedPluginSwiftPackage')
+            .childFile('Package.swift');
+        expect(generatedSwiftPackage, isNot(exists));
+
+        // Create a plugin and convert it to legacy CocoaPods structure to simulate
+        // a plugin created before SwiftPM was introduced.
+        final SwiftPackageManagerPlugin createdCocoaPodsPlugin =
+            await SwiftPackageManagerUtils.createPlugin(
               flutterBin,
               workingDirectoryPath,
+              platform: platformName,
             );
-            ErrorHandlingFileSystem.deleteIfExists(workingDirectory, recursive: true);
-          });
+        SwiftPackageManagerUtils.convertToLegacyCocoaPodsPlugin(
+          createdCocoaPodsPlugin,
+          platform: platformName,
+        );
 
-          // Create and build an app using the CocoaPods version of
-          // integration_test.
-          await SwiftPackageManagerUtils.disableSwiftPackageManager(
-            flutterBin,
-            workingDirectoryPath,
-          );
-          final String appDirectoryPath = await SwiftPackageManagerUtils.createApp(
-            flutterBin,
-            workingDirectoryPath,
+        // Rebuild app with Swift Package Manager enabled, migrating the app and using the Swift Package Manager version of
+        // integration_test.
+        await SwiftPackageManagerUtils.enableSwiftPackageManager(flutterBin, workingDirectoryPath);
+
+        // Create a SwiftPM plugin that depends on native code from another SwiftPM plugin
+        final SwiftPackageManagerPlugin createdSwiftPMPlugin =
+            await SwiftPackageManagerUtils.createPlugin(
+              flutterBin,
+              workingDirectoryPath,
+              platform: platformName,
+              usesSwiftPackageManager: true,
+            );
+        final File swiftPMPluginPackageManifest = fileSystem
+            .directory(createdSwiftPMPlugin.pluginPath)
+            .childDirectory(platformName)
+            .childDirectory(createdSwiftPMPlugin.pluginName)
+            .childFile('Package.swift');
+        final String manifestContents = swiftPMPluginPackageManifest.readAsStringSync();
+        const flutterFrameworkPackageDep =
+            '.package(name: "FlutterFramework", path: "../FlutterFramework")';
+        const flutterFrameworkTargetDep =
+            '.product(name: "FlutterFramework", package: "FlutterFramework")';
+        swiftPMPluginPackageManifest.writeAsStringSync(
+          manifestContents
+              .replaceFirst(
+                flutterFrameworkPackageDep,
+                '$flutterFrameworkPackageDep,\n.package(name: "${integrationTestPlugin.pluginName}", path: "../${integrationTestPlugin.pluginName}")',
+              )
+              .replaceFirst(
+                flutterFrameworkTargetDep,
+                '$flutterFrameworkTargetDep,\n.product(name: "${integrationTestPlugin.pluginName.replaceAll('_', '-')}", package: "${integrationTestPlugin.pluginName}")',
+              ),
+        );
+        final File swiftPMPluginPodspec = fileSystem
+            .directory(createdSwiftPMPlugin.pluginPath)
+            .childDirectory(platformName)
+            .childFile('${createdSwiftPMPlugin.pluginName}.podspec');
+        final String podspecContents = swiftPMPluginPodspec.readAsStringSync();
+        swiftPMPluginPodspec.writeAsStringSync(
+          podspecContents.replaceFirst(
+            '\nend',
+            "\n  s.dependency '${integrationTestPlugin.pluginName}'\n\nend",
+          ),
+        );
+        final pluginClassFileName = '${createdSwiftPMPlugin.className}.swift';
+        final pluginClassFileImport = 'import ${integrationTestPlugin.pluginName}';
+        final File pluginClassFile = fileSystem
+            .directory(createdSwiftPMPlugin.pluginPath)
+            .childDirectory(platformName)
+            .childDirectory(createdSwiftPMPlugin.pluginName)
+            .childDirectory('Sources')
+            .childDirectory(createdSwiftPMPlugin.pluginName)
+            .childFile(pluginClassFileName);
+        final String pluginClassFileContent = pluginClassFile.readAsStringSync();
+        pluginClassFile.writeAsStringSync('$pluginClassFileImport\n$pluginClassFileContent');
+        SwiftPackageManagerUtils.addDependency(
+          appDirectoryPath: createdSwiftPMPlugin.pluginPath,
+          plugin: integrationTestPlugin,
+        );
+
+        SwiftPackageManagerUtils.addDependency(
+          appDirectoryPath: appDirectoryPath,
+          plugin: createdSwiftPMPlugin,
+        );
+
+        await SwiftPackageManagerUtils.buildApp(
+          flutterBin,
+          appDirectoryPath,
+          options: <String>[platformName, '--debug', '-v'],
+          expectedLines: SwiftPackageManagerUtils.expectedLines(
             platform: platformName,
-            usesSwiftPackageManager: true,
-            options: <String>['--platforms=$platformName'],
-          );
-          SwiftPackageManagerUtils.addDependency(
             appDirectoryPath: appDirectoryPath,
-            plugin: integrationTestPlugin,
-          );
-          await SwiftPackageManagerUtils.buildApp(
-            flutterBin,
-            appDirectoryPath,
-            options: <String>[platformName, '--debug', '-v'],
-            expectedLines: SwiftPackageManagerUtils.expectedLines(
-              platform: platformName,
-              appDirectoryPath: appDirectoryPath,
-              cocoaPodsPlugin: integrationTestPlugin,
-            ),
-            unexpectedLines: SwiftPackageManagerUtils.unexpectedLines(
-              platform: platformName,
-              appDirectoryPath: appDirectoryPath,
-              cocoaPodsPlugin: integrationTestPlugin,
-            ),
-          );
-          expect(
-            fileSystem
-                .directory(appDirectoryPath)
-                .childDirectory(platformName)
-                .childFile('Podfile'),
-            exists,
-          );
-          expect(
-            fileSystem
-                .directory(appDirectoryPath)
-                .childDirectory(platformName)
-                .childDirectory('Flutter')
-                .childDirectory('ephemeral')
-                .childDirectory('Packages')
-                .childDirectory('FlutterGeneratedPluginSwiftPackage'),
-            isNot(exists),
-          );
-
-          final SwiftPackageManagerPlugin createdCocoaPodsPlugin =
-              await SwiftPackageManagerUtils.createPlugin(
-                flutterBin,
-                workingDirectoryPath,
-                platform: platformName,
-                iosLanguage: iosLanguage,
-              );
-
-          // Rebuild app with Swift Package Manager enabled, migrating the app and using the Swift Package Manager version of
-          // integration_test.
-          await SwiftPackageManagerUtils.enableSwiftPackageManager(
-            flutterBin,
-            workingDirectoryPath,
-          );
-
-          // Create a SwiftPM plugin that depends on native code from another SwiftPM plugin
-          final SwiftPackageManagerPlugin createdSwiftPMPlugin =
-              await SwiftPackageManagerUtils.createPlugin(
-                flutterBin,
-                workingDirectoryPath,
-                platform: platformName,
-                iosLanguage: iosLanguage,
-                usesSwiftPackageManager: true,
-              );
-          final File swiftPMPluginPackageManifest = fileSystem
-              .directory(createdSwiftPMPlugin.pluginPath)
-              .childDirectory(platformName)
-              .childDirectory(createdSwiftPMPlugin.pluginName)
-              .childFile('Package.swift');
-          final String manifestContents = swiftPMPluginPackageManifest.readAsStringSync();
-          swiftPMPluginPackageManifest.writeAsStringSync(
-            manifestContents
-                .replaceFirst(
-                  'dependencies: []',
-                  'dependencies: [.package(name: "${integrationTestPlugin.pluginName}", path: "../${integrationTestPlugin.pluginName}")]',
-                )
-                .replaceFirst(
-                  'dependencies: []',
-                  'dependencies: [.product(name: "${integrationTestPlugin.pluginName.replaceAll('_', '-')}", package: "${integrationTestPlugin.pluginName}")]',
-                ),
-          );
-          final File swiftPMPluginPodspec = fileSystem
-              .directory(createdSwiftPMPlugin.pluginPath)
-              .childDirectory(platformName)
-              .childFile('${createdSwiftPMPlugin.pluginName}.podspec');
-          final String podspecContents = swiftPMPluginPodspec.readAsStringSync();
-          swiftPMPluginPodspec.writeAsStringSync(
-            podspecContents.replaceFirst(
-              '\nend',
-              "\n  s.dependency '${integrationTestPlugin.pluginName}'\n\nend",
-            ),
-          );
-          final pluginClassFileName = iosLanguage == 'swift'
-              ? '${createdSwiftPMPlugin.className}.swift'
-              : '${createdSwiftPMPlugin.className}.m';
-          final pluginClassFileImport = iosLanguage == 'swift'
-              ? 'import ${integrationTestPlugin.pluginName}'
-              : '@import ${integrationTestPlugin.pluginName};';
-          final File pluginClassFile = fileSystem
-              .directory(createdSwiftPMPlugin.pluginPath)
-              .childDirectory(platformName)
-              .childDirectory(createdSwiftPMPlugin.pluginName)
-              .childDirectory('Sources')
-              .childDirectory(createdSwiftPMPlugin.pluginName)
-              .childFile(pluginClassFileName);
-          final String pluginClassFileContent = pluginClassFile.readAsStringSync();
-          pluginClassFile.writeAsStringSync('$pluginClassFileImport\n$pluginClassFileContent');
-          SwiftPackageManagerUtils.addDependency(
-            appDirectoryPath: createdSwiftPMPlugin.pluginPath,
-            plugin: integrationTestPlugin,
-          );
-
-          SwiftPackageManagerUtils.addDependency(
+            swiftPackageMangerEnabled: true,
+            swiftPackagePlugin: integrationTestPlugin,
+            migrated: true,
+          ),
+          unexpectedLines: SwiftPackageManagerUtils.unexpectedLines(
+            platform: platformName,
             appDirectoryPath: appDirectoryPath,
-            plugin: createdSwiftPMPlugin,
-          );
+            swiftPackageMangerEnabled: true,
+            swiftPackagePlugin: integrationTestPlugin,
+            migrated: true,
+          ),
+        );
 
-          await SwiftPackageManagerUtils.buildApp(
-            flutterBin,
-            appDirectoryPath,
-            options: <String>[platformName, '--debug', '-v'],
-            expectedLines: SwiftPackageManagerUtils.expectedLines(
-              platform: platformName,
-              appDirectoryPath: appDirectoryPath,
-              swiftPackageMangerEnabled: true,
-              swiftPackagePlugin: integrationTestPlugin,
-              migrated: true,
-            ),
-            unexpectedLines: SwiftPackageManagerUtils.unexpectedLines(
-              platform: platformName,
-              appDirectoryPath: appDirectoryPath,
-              swiftPackageMangerEnabled: true,
-              swiftPackagePlugin: integrationTestPlugin,
-              migrated: true,
-            ),
-          );
+        expect(
+          fileSystem.directory(appDirectoryPath).childDirectory(platformName).childFile('Podfile'),
+          exists,
+        );
+        expect(generatedSwiftPackage, exists);
 
-          expect(
-            fileSystem
-                .directory(appDirectoryPath)
-                .childDirectory(platformName)
-                .childFile('Podfile'),
-            exists,
-          );
-          expect(
-            fileSystem
-                .directory(appDirectoryPath)
-                .childDirectory(platformName)
-                .childDirectory('Flutter')
-                .childDirectory('ephemeral')
-                .childDirectory('Packages')
-                .childDirectory('FlutterGeneratedPluginSwiftPackage'),
-            exists,
-          );
+        // Validate targeted configuration matches the embedded Flutter Framework configuration
+        final Directory buildDir = fileSystem
+            .directory(appDirectoryPath)
+            .childDirectory('build')
+            .childDirectory(platformName);
+        validateFrameworkConfiguration(buildDir, 'Debug', platformName);
 
-          // Build an app using both a CocoaPods and Swift Package Manager plugin.
-          SwiftPackageManagerUtils.addDependency(
+        // Validate targeted configuration matches the embedded Flutter Framework configuration
+        // when switching configuration directly with Xcode
+        await SwiftPackageManagerUtils.xcodebuildApp(
+          '$appDirectoryPath/$platformName',
+          platformName: platformName,
+          configuration: 'Release',
+          buildDir: buildDir.path,
+        );
+        validateFrameworkConfiguration(buildDir, 'Release', platformName);
+
+        await SwiftPackageManagerUtils.xcodebuildApp(
+          '$appDirectoryPath/$platformName',
+          platformName: platformName,
+          configuration: 'Debug',
+          buildDir: buildDir.path,
+        );
+        validateFrameworkConfiguration(buildDir, 'Debug', platformName);
+
+        // Build an app using both a CocoaPods and Swift Package Manager plugin.
+        SwiftPackageManagerUtils.addDependency(
+          appDirectoryPath: appDirectoryPath,
+          plugin: createdCocoaPodsPlugin,
+        );
+        await SwiftPackageManagerUtils.buildApp(
+          flutterBin,
+          appDirectoryPath,
+          options: <String>[platformName, '--debug', '-v'],
+          expectedLines: SwiftPackageManagerUtils.expectedLines(
+            platform: platformName,
             appDirectoryPath: appDirectoryPath,
-            plugin: createdCocoaPodsPlugin,
-          );
-          await SwiftPackageManagerUtils.buildApp(
-            flutterBin,
-            appDirectoryPath,
-            options: <String>[platformName, '--debug', '-v'],
-            expectedLines: SwiftPackageManagerUtils.expectedLines(
-              platform: platformName,
-              appDirectoryPath: appDirectoryPath,
-              cocoaPodsPlugin: createdCocoaPodsPlugin,
-              swiftPackageMangerEnabled: true,
-              swiftPackagePlugin: integrationTestPlugin,
-            ),
-            unexpectedLines: SwiftPackageManagerUtils.unexpectedLines(
-              platform: platformName,
-              appDirectoryPath: appDirectoryPath,
-              cocoaPodsPlugin: createdCocoaPodsPlugin,
-              swiftPackageMangerEnabled: true,
-              swiftPackagePlugin: integrationTestPlugin,
-            ),
-          );
-
-          expect(
-            fileSystem
-                .directory(appDirectoryPath)
-                .childDirectory(platformName)
-                .childFile('Podfile'),
-            exists,
-          );
-          expect(
-            fileSystem
-                .directory(appDirectoryPath)
-                .childDirectory(platformName)
-                .childDirectory('Flutter')
-                .childDirectory('ephemeral')
-                .childDirectory('Packages')
-                .childDirectory('FlutterGeneratedPluginSwiftPackage'),
-            exists,
-          );
-
-          // Build app again but with Swift Package Manager disabled by config.
-          // App will now use CocoaPods version of integration_test plugin.
-          await SwiftPackageManagerUtils.disableSwiftPackageManager(
-            flutterBin,
-            workingDirectoryPath,
-          );
-          await SwiftPackageManagerUtils.cleanApp(flutterBin, appDirectoryPath);
-          await SwiftPackageManagerUtils.buildApp(
-            flutterBin,
-            appDirectoryPath,
-            options: <String>[platformName, '--debug', '-v'],
-            expectedLines: SwiftPackageManagerUtils.expectedLines(
-              platform: platformName,
-              appDirectoryPath: appDirectoryPath,
-              cocoaPodsPlugin: integrationTestPlugin,
-            ),
-            unexpectedLines: SwiftPackageManagerUtils.unexpectedLines(
-              platform: platformName,
-              appDirectoryPath: appDirectoryPath,
-              cocoaPodsPlugin: integrationTestPlugin,
-            ),
-          );
-
-          // Build app again but with Swift Package Manager disabled by pubspec.
-          // App will still use CocoaPods version of integration_test plugin.
-          await SwiftPackageManagerUtils.enableSwiftPackageManager(
-            flutterBin,
-            workingDirectoryPath,
-          );
-          await SwiftPackageManagerUtils.cleanApp(flutterBin, appDirectoryPath);
-          SwiftPackageManagerUtils.disableSwiftPackageManagerByPubspec(
+            cocoaPodsPlugin: createdCocoaPodsPlugin,
+            swiftPackageMangerEnabled: true,
+            swiftPackagePlugin: integrationTestPlugin,
+          ),
+          unexpectedLines: SwiftPackageManagerUtils.unexpectedLines(
+            platform: platformName,
             appDirectoryPath: appDirectoryPath,
-          );
-          await SwiftPackageManagerUtils.buildApp(
-            flutterBin,
-            appDirectoryPath,
-            options: <String>[platformName, '--debug', '-v'],
-            expectedLines: SwiftPackageManagerUtils.expectedLines(
-              platform: platformName,
-              appDirectoryPath: appDirectoryPath,
-              cocoaPodsPlugin: integrationTestPlugin,
-            ),
-            unexpectedLines: SwiftPackageManagerUtils.unexpectedLines(
-              platform: platformName,
-              appDirectoryPath: appDirectoryPath,
-              cocoaPodsPlugin: integrationTestPlugin,
-            ),
-          );
-        },
-        skip: !platform.isMacOS, // [intended] Swift Package Manager only works on macos.
-      );
-    }
+            cocoaPodsPlugin: createdCocoaPodsPlugin,
+            swiftPackageMangerEnabled: true,
+            swiftPackagePlugin: integrationTestPlugin,
+          ),
+        );
+
+        expect(
+          fileSystem.directory(appDirectoryPath).childDirectory(platformName).childFile('Podfile'),
+          exists,
+        );
+        expect(generatedSwiftPackage, exists);
+
+        // Build app again but with Swift Package Manager disabled by config.
+        // App will now use CocoaPods version of integration_test plugin.
+        await SwiftPackageManagerUtils.disableSwiftPackageManager(flutterBin, workingDirectoryPath);
+        await SwiftPackageManagerUtils.cleanApp(flutterBin, appDirectoryPath);
+        await SwiftPackageManagerUtils.buildApp(
+          flutterBin,
+          appDirectoryPath,
+          options: <String>[platformName, '--debug', '-v'],
+          expectedLines: SwiftPackageManagerUtils.expectedLines(
+            platform: platformName,
+            appDirectoryPath: appDirectoryPath,
+            cocoaPodsPlugin: integrationTestPlugin,
+          ),
+          unexpectedLines: SwiftPackageManagerUtils.unexpectedLines(
+            platform: platformName,
+            appDirectoryPath: appDirectoryPath,
+            cocoaPodsPlugin: integrationTestPlugin,
+          ),
+        );
+
+        // Build app again but with Swift Package Manager disabled by pubspec.
+        // App will still use CocoaPods version of integration_test plugin.
+        await SwiftPackageManagerUtils.enableSwiftPackageManager(flutterBin, workingDirectoryPath);
+        await SwiftPackageManagerUtils.cleanApp(flutterBin, appDirectoryPath);
+        SwiftPackageManagerUtils.disableSwiftPackageManagerByPubspec(
+          appDirectoryPath: appDirectoryPath,
+        );
+        await SwiftPackageManagerUtils.buildApp(
+          flutterBin,
+          appDirectoryPath,
+          options: <String>[platformName, '--debug', '-v'],
+          expectedLines: SwiftPackageManagerUtils.expectedLines(
+            platform: platformName,
+            appDirectoryPath: appDirectoryPath,
+            cocoaPodsPlugin: integrationTestPlugin,
+          ),
+          unexpectedLines: SwiftPackageManagerUtils.unexpectedLines(
+            platform: platformName,
+            appDirectoryPath: appDirectoryPath,
+            cocoaPodsPlugin: integrationTestPlugin,
+          ),
+        );
+      },
+      skip: !platform.isMacOS, // [intended] Swift Package Manager only works on macos.
+    );
 
     test('Build $platformName-framework with non-module app uses CocoaPods', () async {
       final Directory workingDirectory = fileSystem.systemTempDirectory.createTempSync(
@@ -327,34 +313,30 @@ void main() {
       await SwiftPackageManagerUtils.buildApp(
         flutterBin,
         appDirectoryPath,
-        options: <String>[platformName, '--config-only', '-v'],
-      );
-
-      expect(
-        fileSystem.directory(appDirectoryPath).childDirectory(platformName).childFile('Podfile'),
-        isNot(exists),
-      );
-      expect(
-        fileSystem
-            .directory(appDirectoryPath)
-            .childDirectory(platformName)
-            .childDirectory('Flutter')
-            .childDirectory('ephemeral')
-            .childDirectory('Packages')
-            .childDirectory('FlutterGeneratedPluginSwiftPackage'),
-        exists,
-      );
-
-      // Create and build framework using the CocoaPods version of
-      // integration_test even though Swift Package Manager is enabled.
-      await SwiftPackageManagerUtils.buildApp(
-        flutterBin,
-        appDirectoryPath,
-        options: <String>['$platformName-framework', '--no-debug', '--no-profile', '-v'],
-        expectedLines: <String>[
-          'Swift Package Manager does not yet support this command. CocoaPods will be used instead.',
+        options: <String>[
+          '$platformName-framework',
+          '--no-debug',
+          '--no-profile',
+          '--no-codesign',
+          '-v',
         ],
       );
+
+      // Verify the generated Swift Package Manager manifest file has no dependencies.
+      final File generatedManifestFile = fileSystem
+          .directory(appDirectoryPath)
+          .childDirectory(platformName)
+          .childDirectory('Flutter')
+          .childDirectory('ephemeral')
+          .childDirectory('Packages')
+          .childDirectory('FlutterGeneratedPluginSwiftPackage')
+          .childFile('Package.swift');
+
+      expect(generatedManifestFile, exists);
+
+      final String generatedManifest = generatedManifestFile.readAsStringSync();
+      const expected = 'dependencies: [\n        \n    ],\n';
+      expect(generatedManifest, contains(expected));
 
       expect(
         fileSystem
@@ -409,10 +391,11 @@ void main() {
           options: <String>[platformName, '--debug', '-v', if (noCodesign) '--no-codesign'],
           expectedLines: <Pattern>[
             r'SchemeAction Run\ Prepare\ Flutter\ Framework\ Script',
+            '-dXcodeBuildScript=prepare',
             '$unpackTarget: Starting due to',
-            '-dPreBuildAction=PrepareFramework $unpackTarget',
+            '-dXcodeBuildScript=build',
           ],
-          unexpectedLines: <String>[],
+          unexpectedLines: <String>['Skipping target: $unpackTarget'],
         );
 
         await SwiftPackageManagerUtils.buildApp(
@@ -431,96 +414,222 @@ void main() {
     );
   }
 
-  test('Build ios-framework with module app uses CocoaPods', () async {
-    final Directory workingDirectory = fileSystem.systemTempDirectory.createTempSync(
-      'swift_package_manager_build_framework_module.',
-    );
-    final String workingDirectoryPath = workingDirectory.path;
+  test(
+    'Build ios-framework with ephemeral module uses CocoaPods and converts to SwiftPM',
+    () async {
+      final Directory workingDirectory = fileSystem.systemTempDirectory.createTempSync(
+        'swift_package_manager_build_framework_module.',
+      );
+      final String workingDirectoryPath = workingDirectory.path;
 
-    addTearDown(() async {
-      await SwiftPackageManagerUtils.disableSwiftPackageManager(flutterBin, workingDirectoryPath);
-      ErrorHandlingFileSystem.deleteIfExists(workingDirectory, recursive: true);
-    });
+      addTearDown(() async {
+        await SwiftPackageManagerUtils.disableSwiftPackageManager(flutterBin, workingDirectoryPath);
+        ErrorHandlingFileSystem.deleteIfExists(workingDirectory, recursive: true);
+      });
 
-    // Create and build module and framework using the CocoaPods version of
-    // integration_test even though Swift Package Manager is enabled.
-    await SwiftPackageManagerUtils.enableSwiftPackageManager(flutterBin, workingDirectoryPath);
+      // Create and build module and framework using the CocoaPods version of
+      // integration_test even though Swift Package Manager is enabled.
+      await SwiftPackageManagerUtils.enableSwiftPackageManager(flutterBin, workingDirectoryPath);
 
-    final String appDirectoryPath = await SwiftPackageManagerUtils.createApp(
-      flutterBin,
-      workingDirectoryPath,
-      platform: 'ios',
-      usesSwiftPackageManager: true,
-      options: <String>['--template=module'],
-    );
-    final SwiftPackageManagerPlugin integrationTestPlugin =
-        SwiftPackageManagerUtils.integrationTestPlugin('ios');
-    SwiftPackageManagerUtils.addDependency(
-      appDirectoryPath: appDirectoryPath,
-      plugin: integrationTestPlugin,
-    );
+      final String appDirectoryPath = await SwiftPackageManagerUtils.createApp(
+        flutterBin,
+        workingDirectoryPath,
+        platform: 'ios',
+        usesSwiftPackageManager: true,
+        options: <String>['--template=module'],
+      );
+      final Directory appDirectory = fileSystem.directory(appDirectoryPath);
 
-    await SwiftPackageManagerUtils.buildApp(
-      flutterBin,
-      appDirectoryPath,
-      options: <String>['ios', '--config-only', '-v'],
-    );
+      SwiftPackageManagerUtils.convertToLegacyEphemeralModule(appDirectoryPath: appDirectoryPath);
 
-    expect(
-      fileSystem.directory(appDirectoryPath).childDirectory('.ios').childFile('Podfile'),
-      exists,
-    );
-    expect(
-      fileSystem
-          .directory(appDirectoryPath)
+      final SwiftPackageManagerPlugin integrationTestPlugin =
+          SwiftPackageManagerUtils.integrationTestPlugin('ios');
+      SwiftPackageManagerUtils.addDependency(
+        appDirectoryPath: appDirectoryPath,
+        plugin: integrationTestPlugin,
+      );
+
+      const expectedEphemeralModuleWarning =
+          'Swift Package Manager does not support ephemeral modules. Please convert to use a standard '
+          'iOS project. Migrating to a standard project will make it incompatible with legacy '
+          'CocoaPods integration\n'
+          'To convert this project to use a standard iOS project:\n'
+          '1. In pubspec.yaml, set "iosEphemeral: false" under "flutter: module:"\n'
+          '(or remove the "module" section entirely if not targeting Android):\n'
+          '2. Run "flutter create ." in the project root.\n'
+          "3. If you've already integrated your Flutter module into your iOS app, you must also "
+          'migrate to SwiftPM integration:\n'
+          'https://docs.flutter.dev/add-to-app/ios/project-setup#migrate-legacy-integration';
+      await SwiftPackageManagerUtils.buildApp(
+        flutterBin,
+        appDirectoryPath,
+        options: <String>['ios', '--config-only', '-v'],
+        expectedLines: expectedEphemeralModuleWarning.split('\n'),
+      );
+
+      expect(appDirectory.childDirectory('ios'), isNot(exists));
+      expect(appDirectory.childDirectory('.ios').childFile('Podfile'), exists);
+      expect(
+        appDirectory
+            .childDirectory('.ios')
+            .childDirectory('Flutter')
+            .childDirectory('ephemeral')
+            .childDirectory('Packages')
+            .childDirectory('FlutterGeneratedPluginSwiftPackage'),
+        isNot(exists),
+      );
+      final File ephemeralPbxprojFile = appDirectory
           .childDirectory('.ios')
+          .childDirectory('Runner.xcodeproj')
+          .childFile('project.pbxproj');
+      expect(ephemeralPbxprojFile, exists);
+      expect(
+        ephemeralPbxprojFile.readAsStringSync(),
+        isNot(contains('FlutterGeneratedPluginSwiftPackage')),
+      );
+      final File ephemeralXcschemeFile = appDirectory
+          .childDirectory('.ios')
+          .childDirectory('Runner.xcodeproj')
+          .childDirectory('xcshareddata')
+          .childDirectory('xcschemes')
+          .childFile('Runner.xcscheme');
+      expect(ephemeralXcschemeFile, exists);
+      expect(
+        ephemeralXcschemeFile.readAsStringSync(),
+        isNot(contains('Run Prepare Flutter Framework Script')),
+      );
+
+      const unsupportedCommandWarning =
+          'Swift Package Manager does not support this command. CocoaPods will be used instead. '
+          'Please migrate to "flutter build swift-package --platform ios" instead.\n'
+          'For more information, see: https://docs.flutter.dev/add-to-app/ios/project-setup\n';
+      await SwiftPackageManagerUtils.buildApp(
+        flutterBin,
+        appDirectoryPath,
+        options: <String>['ios-framework', '--no-debug', '--no-profile', '--no-codesign', '-v'],
+        unexpectedLines: <String>[
+          'Adding Swift Package Manager integration...',
+          unsupportedCommandWarning,
+        ],
+      );
+
+      expect(
+        appDirectory
+            .childDirectory('build')
+            .childDirectory('ios')
+            .childDirectory('framework')
+            .childDirectory('Release')
+            .childDirectory('${integrationTestPlugin.pluginName}.xcframework'),
+        exists,
+      );
+    },
+    skip: !platform.isMacOS, // [intended] Swift Package Manager only works on macos.
+  );
+
+  test(
+    'Ephemeral module converted to standard iOS app builds with Swift Package Manager',
+    () async {
+      final Directory workingDirectory = fileSystem.systemTempDirectory.createTempSync(
+        'swift_package_manager_converted_module.',
+      );
+      final String workingDirectoryPath = workingDirectory.path;
+
+      addTearDown(() async {
+        await SwiftPackageManagerUtils.disableSwiftPackageManager(flutterBin, workingDirectoryPath);
+        ErrorHandlingFileSystem.deleteIfExists(workingDirectory, recursive: true);
+      });
+
+      await SwiftPackageManagerUtils.enableSwiftPackageManager(flutterBin, workingDirectoryPath);
+
+      final String appDirectoryPath = await SwiftPackageManagerUtils.createApp(
+        flutterBin,
+        workingDirectoryPath,
+        platform: 'ios',
+        usesSwiftPackageManager: true,
+        options: <String>['--template=module'],
+      );
+      final Directory appDirectory = fileSystem.directory(appDirectoryPath);
+      final File pubspec = appDirectory.childFile('pubspec.yaml');
+
+      SwiftPackageManagerUtils.convertToLegacyEphemeralModule(appDirectoryPath: appDirectoryPath);
+
+      final SwiftPackageManagerPlugin integrationTestPlugin =
+          SwiftPackageManagerUtils.integrationTestPlugin('ios');
+      SwiftPackageManagerUtils.addDependency(
+        appDirectoryPath: appDirectoryPath,
+        plugin: integrationTestPlugin,
+      );
+
+      // Generate the legacy ephemeral .ios/ project with CocoaPods.
+      await SwiftPackageManagerUtils.buildApp(
+        flutterBin,
+        appDirectoryPath,
+        options: <String>['ios', '--config-only', '-v'],
+      );
+      expect(appDirectory.childDirectory('.ios'), exists);
+      expect(appDirectory.childDirectory('ios'), isNot(exists));
+
+      // Convert the ephemeral module to a standard iOS app.
+      pubspec.writeAsStringSync(
+        '${pubspec.readAsStringSync().trimRight()}\n    iosEphemeral: false\n',
+      );
+      final ProcessResult createResult = await processManager.run(<String>[
+        flutterBin,
+        ...getLocalEngineArguments(),
+        'create',
+        '.',
+      ], workingDirectory: appDirectoryPath);
+      expect(
+        createResult.exitCode,
+        0,
+        reason:
+            'Failed to convert ephemeral module with "flutter create .":\n'
+            'stdout:\n${createResult.stdout}\n'
+            'stderr:\n${createResult.stderr}\n',
+      );
+
+      expect(appDirectory.childDirectory('.ios'), isNot(exists));
+      expect(appDirectory.childDirectory('ios'), exists);
+
+      // Build the converted app with Swift Package Manager.
+      await SwiftPackageManagerUtils.buildApp(
+        flutterBin,
+        appDirectoryPath,
+        options: <String>['ios', '--debug', '--no-codesign', '-v'],
+        expectedLines: SwiftPackageManagerUtils.expectedLines(
+          platform: 'ios',
+          appDirectoryPath: appDirectoryPath,
+          swiftPackageMangerEnabled: true,
+          swiftPackagePlugin: integrationTestPlugin,
+        ),
+        unexpectedLines: <String>[
+          ...SwiftPackageManagerUtils.unexpectedLines(
+            platform: 'ios',
+            appDirectoryPath: appDirectoryPath,
+            swiftPackageMangerEnabled: true,
+            swiftPackagePlugin: integrationTestPlugin,
+          ),
+          'Swift Package Manager does not support ephemeral modules.',
+        ],
+      );
+
+      final File generatedManifestFile = appDirectory
+          .childDirectory('ios')
           .childDirectory('Flutter')
           .childDirectory('ephemeral')
           .childDirectory('Packages')
-          .childDirectory('FlutterGeneratedPluginSwiftPackage'),
-      isNot(exists),
-    );
-    final File pbxprojFile = fileSystem
-        .directory(appDirectoryPath)
-        .childDirectory('.ios')
-        .childDirectory('Runner.xcodeproj')
-        .childFile('project.pbxproj');
-    expect(pbxprojFile, exists);
-    expect(pbxprojFile.readAsStringSync(), isNot(contains('FlutterGeneratedPluginSwiftPackage')));
-    final File xcschemeFile = fileSystem
-        .directory(appDirectoryPath)
-        .childDirectory('.ios')
-        .childDirectory('Runner.xcodeproj')
-        .childDirectory('xcshareddata')
-        .childDirectory('xcschemes')
-        .childFile('Runner.xcscheme');
-    expect(xcschemeFile, exists);
-    expect(
-      xcschemeFile.readAsStringSync(),
-      isNot(contains('Run Prepare Flutter Framework Script')),
-    );
+          .childDirectory('FlutterGeneratedPluginSwiftPackage')
+          .childFile('Package.swift');
+      expect(generatedManifestFile, exists);
+      expect(generatedManifestFile.readAsStringSync(), contains('integration_test'));
+      expect(appDirectory.childDirectory('ios').childFile('Podfile'), isNot(exists));
 
-    await SwiftPackageManagerUtils.buildApp(
-      flutterBin,
-      appDirectoryPath,
-      options: <String>['ios-framework', '--no-debug', '--no-profile', '-v'],
-      unexpectedLines: <String>[
-        'Adding Swift Package Manager integration...',
-        'Swift Package Manager does not yet support this command. CocoaPods will be used instead.',
-      ],
-    );
-
-    expect(
-      fileSystem
-          .directory(appDirectoryPath)
-          .childDirectory('build')
-          .childDirectory('ios')
-          .childDirectory('framework')
-          .childDirectory('Release')
-          .childDirectory('${integrationTestPlugin.pluginName}.xcframework'),
-      exists,
-    );
-  }, skip: !platform.isMacOS); // [intended] Swift Package Manager only works on macos.
+      final Directory buildDir = appDirectory.childDirectory('build').childDirectory('ios');
+      expect(buildDir.childDirectory('iphoneos').childDirectory('Runner.app'), exists);
+      validateFrameworkConfiguration(buildDir, 'Debug', 'ios');
+    },
+    skip: !platform.isMacOS, // [intended] Swift Package Manager only works on macos.
+  );
 
   test('Build ios-framework with non module app uses CocoaPods', () async {
     final Directory workingDirectory = fileSystem.systemTempDirectory.createTempSync(
@@ -556,9 +665,13 @@ void main() {
     await SwiftPackageManagerUtils.buildApp(
       flutterBin,
       appDirectoryPath,
-      options: <String>['ios-framework', '--xcframework', '--no-debug', '--no-profile', '-v'],
-      expectedLines: <String>[
-        'Swift Package Manager does not yet support this command. CocoaPods will be used instead.',
+      options: <String>[
+        'ios-framework',
+        '--xcframework',
+        '--no-debug',
+        '--no-profile',
+        '--no-codesign',
+        '-v',
       ],
       unexpectedLines: <String>['Adding Swift Package Manager integration...'],
     );
@@ -787,7 +900,8 @@ void main() {
     String generatedManifest = generatedManifestFile.readAsStringSync();
     const generatedSwiftDependency = '''
     dependencies: [
-        .package(name: "integration_test", path: "../.packages/integration_test")
+        .package(name: "integration_test", path: "../.packages/integration_test"),
+        .package(name: "FlutterFramework", path: "../.packages/FlutterFramework")
     ],
 ''';
 
@@ -809,8 +923,11 @@ void main() {
     expect(generatedManifestFile, exists);
 
     generatedManifest = generatedManifestFile.readAsStringSync();
-    const emptyDependencies = 'dependencies: [\n        \n    ],\n';
-
+    const emptyDependencies = '''
+    dependencies: [
+        .package(name: "FlutterFramework", path: "../.packages/FlutterFramework")
+    ],
+''';
     expect(generatedManifest, isNot(contains(generatedSwiftDependency)));
     expect(generatedManifest, contains(emptyDependencies));
   }, skip: !platform.isMacOS); // [intended] Swift Package Manager only works on macos.
@@ -883,7 +1000,8 @@ void main() {
     String generatedManifest = generatedManifestFile.readAsStringSync();
     const generatedSwiftDependency = '''
     dependencies: [
-        .package(name: "integration_test", path: "../.packages/integration_test")
+        .package(name: "integration_test", path: "../.packages/integration_test"),
+        .package(name: "FlutterFramework", path: "../.packages/FlutterFramework")
     ],
 ''';
 
@@ -916,4 +1034,107 @@ void main() {
     expect(generatedManifest, contains(emptyDependencies));
     expect(cocoaPodsPluginFramework, exists);
   }, skip: !platform.isMacOS); // [intended] Swift Package Manager only works on macos.
+
+  test('Build fails with guided error when plugin target is outside the package root', () async {
+    final Directory workingDirectory = fileSystem.systemTempDirectory.createTempSync(
+      'swift_package_manager_target_outside_package_root.',
+    );
+    final String workingDirectoryPath = workingDirectory.path;
+
+    addTearDown(() async {
+      await SwiftPackageManagerUtils.disableSwiftPackageManager(flutterBin, workingDirectoryPath);
+      ErrorHandlingFileSystem.deleteIfExists(workingDirectory, recursive: true);
+    });
+
+    await SwiftPackageManagerUtils.enableSwiftPackageManager(flutterBin, workingDirectoryPath);
+
+    final String appDirectoryPath = await SwiftPackageManagerUtils.createApp(
+      flutterBin,
+      workingDirectoryPath,
+      platform: 'ios',
+      usesSwiftPackageManager: true,
+      options: <String>['--platforms=ios'],
+    );
+
+    // Create a plugin whose Package.swift target uses `path: "../Classes"`.
+    final SwiftPackageManagerPlugin plugin = await SwiftPackageManagerUtils.createPlugin(
+      flutterBin,
+      workingDirectoryPath,
+      platform: 'ios',
+      usesSwiftPackageManager: true,
+    );
+    // SwiftPM validates that a target's path is inside the package root before checking that the
+    // path exists, so only the manifest needs to change.
+    // See https://github.com/flutter/flutter/issues/184021.
+    final File manifest = fileSystem
+        .directory(plugin.pluginPath)
+        .childDirectory('ios')
+        .childDirectory(plugin.pluginName)
+        .childFile('Package.swift');
+    final String manifestContent = manifest.readAsStringSync();
+    final String updatedManifestContent = manifestContent.replaceFirst(
+      '            resources: [',
+      '            path: "../Classes",\n            resources: [',
+    );
+    expect(updatedManifestContent, isNot(manifestContent));
+    manifest.writeAsStringSync(updatedManifestContent);
+
+    SwiftPackageManagerUtils.addDependency(appDirectoryPath: appDirectoryPath, plugin: plugin);
+
+    await SwiftPackageManagerUtils.buildApp(
+      flutterBin,
+      appDirectoryPath,
+      options: <String>['ios', '--config-only', '-v'],
+      expectFailure: true,
+      expectedLines: <Pattern>[
+        "target '${plugin.pluginName}' in package '${plugin.pluginName}' is outside the package root",
+        'Flutter plugin "${plugin.pluginName}" has an incorrectly configured Package.swift file:',
+        'target "${plugin.pluginName}" uses a path outside of the package root.',
+      ],
+    );
+  }, skip: !platform.isMacOS); // [intended] Swift Package Manager only works on macos.
+}
+
+void validateFrameworkConfiguration(Directory buildDir, String configuration, String platformName) {
+  final File frameworkInfoPlist;
+  final Directory dsym;
+  if (platformName == 'macos') {
+    frameworkInfoPlist = buildDir
+        .childDirectory('Build')
+        .childDirectory('Products')
+        .childDirectory(configuration)
+        .childDirectory('macos_default_app.app')
+        .childDirectory('Contents')
+        .childDirectory('Frameworks')
+        .childDirectory('FlutterMacOS.framework')
+        .childDirectory('Resources')
+        .childFile('Info.plist');
+
+    dsym = buildDir
+        .childDirectory('Build')
+        .childDirectory('Products')
+        .childDirectory(configuration)
+        .childDirectory('FlutterMacOS.framework.dSYM');
+  } else {
+    frameworkInfoPlist = buildDir
+        .childDirectory('$configuration-iphoneos')
+        .childDirectory('Runner.app')
+        .childDirectory('Frameworks')
+        .childDirectory('Flutter.framework')
+        .childFile('Info.plist');
+    dsym = buildDir
+        .childDirectory('$configuration-iphoneos')
+        .childDirectory('Flutter.framework.dSYM');
+  }
+  expect(frameworkInfoPlist, exists);
+  expect(
+    frameworkInfoPlist.readAsStringSync().replaceAll(' ', '').replaceAll('\t', ''),
+    contains('''
+<key>BuildMode</key>
+<string>${configuration.toLowerCase()}</string>
+'''),
+  );
+  if (configuration == 'Release') {
+    expect(dsym, exists);
+  }
 }

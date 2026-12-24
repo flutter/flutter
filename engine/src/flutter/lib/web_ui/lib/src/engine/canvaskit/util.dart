@@ -2,29 +2,15 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:ui/ui.dart' as ui;
 
-import '../vector_math.dart';
 import 'canvaskit_api.dart';
-import 'path.dart';
-
-/// An error related to the CanvasKit rendering backend.
-class CanvasKitError extends Error {
-  CanvasKitError(this.message);
-
-  /// Describes this error.
-  final String message;
-
-  @override
-  String toString() => 'CanvasKitError: $message';
-}
 
 /// Creates a new color array.
 Float32List makeFreshSkColor(ui.Color color) {
-  final Float32List result = Float32List(4);
+  final result = Float32List(4);
   result[0] = color.red / 255.0;
   result[1] = color.green / 255.0;
   result[2] = color.blue / 255.0;
@@ -73,82 +59,10 @@ const double ckShadowLightXOffset = 0;
 const double ckShadowLightYOffset = -450;
 const double ckShadowLightHeight = 600;
 const double ckShadowLightRadius = 800;
-const double ckShadowLightXTangent = ckShadowLightXOffset / ckShadowLightHeight;
-const double ckShadowLightYTangent = ckShadowLightYOffset / ckShadowLightHeight;
-
-/// Computes the smallest rectangle that contains the shadow.
-// Most of this logic is borrowed from SkDrawShadowInfo.cpp in Skia.
-// TODO(yjbanov): switch to SkDrawShadowMetrics::GetLocalBounds when available
-//                See:
-//                  - https://bugs.chromium.org/p/skia/issues/detail?id=11146
-//                  - https://github.com/flutter/flutter/issues/73492
-ui.Rect computeSkShadowBounds(
-  CkPath path,
-  double elevation,
-  double devicePixelRatio,
-  Matrix4 matrix,
-) {
-  ui.Rect pathBounds = path.getBounds();
-
-  if (elevation == 0) {
-    return pathBounds;
-  }
-
-  // For visual correctness the shadow offset and blur does not change with
-  // parent transforms. Therefore, in general case we have to first transform
-  // the shape bounds to device coordinates, then compute the shadow bounds,
-  // then transform the bounds back to local coordinates. However, if the
-  // transform is an identity or translation (a common case), we can skip this
-  // step. With directional lighting translation does not affect the size or
-  // shape of the shadow. Skipping this step saves us two transformRects and
-  // one matrix inverse.
-  final bool isComplex = !matrix.isIdentityOrTranslation();
-  if (isComplex) {
-    pathBounds = matrix.transformRect(pathBounds);
-  }
-
-  double left = pathBounds.left;
-  double top = pathBounds.top;
-  double right = pathBounds.right;
-  double bottom = pathBounds.bottom;
-
-  final double ambientBlur = ambientBlurRadius(elevation);
-  final double spotBlur = ckShadowLightRadius * elevation;
-  final double spotOffsetX = -elevation * ckShadowLightXTangent;
-  final double spotOffsetY = -elevation * ckShadowLightYTangent;
-
-  // The extra +1/-1 are to cover possible floating point errors.
-  left = left - 1 + (spotOffsetX - ambientBlur - spotBlur) * devicePixelRatio;
-  top = top - 1 + (spotOffsetY - ambientBlur - spotBlur) * devicePixelRatio;
-  right = right + 1 + (spotOffsetX + ambientBlur + spotBlur) * devicePixelRatio;
-  bottom = bottom + 1 + (spotOffsetY + ambientBlur + spotBlur) * devicePixelRatio;
-
-  final ui.Rect shadowBounds = ui.Rect.fromLTRB(left, top, right, bottom);
-
-  if (isComplex) {
-    final Matrix4 inverse = Matrix4.zero();
-    // The inverse only makes sense if the determinat is non-zero.
-    if (inverse.copyInverse(matrix) != 0.0) {
-      return inverse.transformRect(shadowBounds);
-    } else {
-      return shadowBounds;
-    }
-  } else {
-    return shadowBounds;
-  }
-}
-
-const double kAmbientHeightFactor = 1.0 / 128.0;
-const double kAmbientGeomFactor = 64.0;
-const double kMaxAmbientRadius = 300 * kAmbientHeightFactor * kAmbientGeomFactor;
-
-double ambientBlurRadius(double height) {
-  return math.min(height * kAmbientHeightFactor * kAmbientGeomFactor, kMaxAmbientRadius);
-}
 
 void drawSkShadow(
   SkCanvas skCanvas,
-  CkPath path,
+  SkPath path,
   ui.Color color,
   double elevation,
   bool transparentOccluder,
@@ -162,7 +76,7 @@ void drawSkShadow(
   final ui.Color inAmbient = color.withAlpha((color.alpha * ckShadowAmbientAlpha).round());
   final ui.Color inSpot = color.withAlpha((color.alpha * ckShadowSpotAlpha).round());
 
-  final SkTonalColors inTonalColors = SkTonalColors(
+  final inTonalColors = SkTonalColors(
     ambient: makeFreshSkColor(inAmbient),
     spot: makeFreshSkColor(inSpot),
   );
@@ -170,7 +84,7 @@ void drawSkShadow(
   final SkTonalColors tonalColors = canvasKit.computeTonalColors(inTonalColors);
 
   skCanvas.drawShadow(
-    path.skiaObject,
+    path,
     Float32List(3)..[2] = devicePixelRatio * elevation,
     Float32List(3)
       ..[0] = 0
@@ -181,4 +95,26 @@ void drawSkShadow(
     tonalColors.spot,
     flags.toDouble(),
   );
+}
+
+/// Rethrows [error] unchanged if it is a Dart [Error] or [Exception]; otherwise
+/// wraps it in a [StateError] prefixed with [messagePrefix], preserving
+/// [stackTrace].
+///
+/// CanvasKit may throw bare JavaScript values (such as strings or raw JS
+/// objects) that are not Dart errors. Wrapping them prevents bare JS values
+/// from escaping `dart:ui` or CanvasKit surface operations.
+Never rethrowOrWrapJsError(Object error, StackTrace stackTrace, String messagePrefix) {
+  if (error is Error || error is Exception) {
+    Error.throwWithStackTrace(error, stackTrace);
+  }
+  Error.throwWithStackTrace(StateError('$messagePrefix: ${_describeJsError(error)}'), stackTrace);
+}
+
+String _describeJsError(Object error) {
+  try {
+    return error.toString();
+  } catch (_) {
+    return '<unprintable JavaScript error>';
+  }
 }

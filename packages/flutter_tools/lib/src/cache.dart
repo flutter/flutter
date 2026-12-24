@@ -8,6 +8,8 @@
 library;
 
 import 'dart:async';
+import 'dart:ffi' show Abi;
+import 'dart:math' show max;
 
 import 'package:crypto/crypto.dart';
 import 'package:file/memory.dart';
@@ -24,13 +26,15 @@ import 'base/io.dart'
         HttpClientResponse,
         HttpHeaders,
         HttpStatus,
-        SocketException;
+        SocketException,
+        Stdio;
 import 'base/logger.dart';
 import 'base/net.dart';
 import 'base/os.dart' show OperatingSystemUtils;
 import 'base/platform.dart';
 import 'base/terminal.dart';
 import 'base/user_messages.dart';
+import 'base/utils.dart' show getElapsedAsSeconds, getSizeAsPlatformMB;
 import 'convert.dart';
 import 'features.dart';
 
@@ -143,23 +147,27 @@ class DevelopmentArtifact {
 /// For more details on specific URLs used to download artifacts, see
 /// [storageBaseUrl] and [cipdBaseUrl].
 class Cache {
-  /// [rootOverride] is configurable for testing.
+  /// [_rootOverride] is configurable for testing.
   /// [artifacts] is configurable for testing.
+  /// [artifactUpdater] is configurable for testing.
   Cache({
-    @protected Directory? rootOverride,
-    @protected List<ArtifactSet>? artifacts,
-    required Logger logger,
     required FileSystem fileSystem,
+    required this._isLocalEngineBuilder,
+    required Logger logger,
+    required this._osUtils,
     required Platform platform,
-    required OperatingSystemUtils osUtils,
-  }) : _rootOverride = rootOverride,
+    @protected List<ArtifactSet>? artifacts,
+    @visibleForTesting ArtifactUpdater? artifactUpdater,
+    this._flutterRoot,
+    @protected this._rootOverride,
+    this._stdio,
+  }) : _fileSystem = fileSystem,
        _logger = logger,
-       _fileSystem = fileSystem,
        _platform = platform,
-       _osUtils = osUtils,
+       _artifacts = artifacts ?? <ArtifactSet>[],
+       _artifactUpdaterOverride = artifactUpdater,
        _net = Net(logger: logger, platform: platform),
-       _fsUtils = FileSystemUtils(fileSystem: fileSystem, platform: platform),
-       _artifacts = artifacts ?? <ArtifactSet>[];
+       _fsUtils = FileSystemUtils(fileSystem: fileSystem, platform: platform);
 
   /// Create a [Cache] for testing.
   ///
@@ -169,10 +177,15 @@ class Cache {
   factory Cache.test({
     Directory? rootOverride,
     List<ArtifactSet>? artifacts,
+    ArtifactUpdater? artifactUpdater,
+    String? flutterRoot,
+    bool Function()? isLocalEngineBuilder,
     Logger? logger,
     FileSystem? fileSystem,
     Platform? platform,
+    Stdio? stdio,
     required ProcessManager processManager,
+    Abi? currentAbi,
   }) {
     if (rootOverride?.fileSystem != null &&
         fileSystem != null &&
@@ -189,28 +202,39 @@ class Cache {
     return Cache(
       rootOverride: rootOverride ?? fileSystem.currentDirectory,
       artifacts: artifacts ?? <ArtifactSet>[],
+      artifactUpdater: artifactUpdater,
+      flutterRoot: flutterRoot,
+      isLocalEngineBuilder: isLocalEngineBuilder ?? _defaultIsLocalEngine,
       logger: logger,
       fileSystem: fileSystem,
       platform: platform,
+      stdio: stdio,
       osUtils: OperatingSystemUtils(
         fileSystem: fileSystem,
         logger: logger,
         platform: platform,
         processManager: processManager,
+        currentAbi: currentAbi,
       ),
     );
   }
+
+  static bool _defaultIsLocalEngine() => false;
 
   final Logger _logger;
   final Platform _platform;
   final FileSystem _fileSystem;
   final OperatingSystemUtils _osUtils;
+  OperatingSystemUtils get osUtils => _osUtils;
   final Directory? _rootOverride;
   final List<ArtifactSet> _artifacts;
+  final bool Function() _isLocalEngineBuilder;
+  final Stdio? _stdio;
   final Net _net;
   final FileSystemUtils _fsUtils;
 
-  late final ArtifactUpdater _artifactUpdater = _createUpdater();
+  final ArtifactUpdater? _artifactUpdaterOverride;
+  late final ArtifactUpdater _artifactUpdater = _artifactUpdaterOverride ?? _createUpdater();
 
   @visibleForTesting
   @protected
@@ -228,6 +252,7 @@ class Cache {
       platform: _platform,
       httpClient: HttpClient(),
       allowedBaseUrls: <String>[storageBaseUrl, realmlessStorageBaseUrl, cipdBaseUrl],
+      stdio: _stdio,
     );
   }
 
@@ -236,9 +261,25 @@ class Cache {
     'chrome-infra-packages.appspot.com',
   ];
 
-  // Initialized by FlutterCommandRunner on startup.
-  // Explore making this field lazy to catch non-initialized access.
-  static String? flutterRoot;
+  /// The root directory of the Flutter SDK checkout.
+  String get flutterRoot {
+    if (_flutterRoot != null) {
+      return _flutterRoot!;
+    }
+    if (_rootOverride != null) {
+      return _rootOverride.path;
+    }
+    return _flutterRoot = defaultFlutterRoot(
+      platform: _platform,
+      fileSystem: _fileSystem,
+      userMessages: UserMessages(),
+    );
+  }
+
+  @visibleForTesting
+  set flutterRoot(String? value) => _flutterRoot = value;
+
+  String? _flutterRoot;
 
   /// Determine the absolute and normalized path for the root of the current
   /// Flutter checkout.
@@ -280,9 +321,8 @@ class Cache {
       final String Function(String) dirname = fileSystem.path.dirname;
 
       if (platform.script.scheme == 'package') {
-        final String packageConfigPath = Uri.parse(
-          platform.packageConfig!,
-        ).toFilePath(windows: platform.isWindows);
+        final String packageConfigPath = Uri.parse(platform.packageConfig!)
+            .toFilePath(windows: platform.isWindows);
         return normalize(dirname(dirname(dirname(dirname(packageConfigPath)))));
       }
 
@@ -305,17 +345,17 @@ class Cache {
 
   // Whether to cache artifacts for all platforms. Defaults to only caching
   // artifacts for the current platform.
-  var includeAllPlatforms = false;
+  bool includeAllPlatforms = false;
 
   // Names of artifacts which should be cached even if they would normally
   // be filtered out for the current platform.
   Set<String>? platformOverrideArtifacts;
 
   // Whether to cache the unsigned mac binaries. Defaults to caching the signed binaries.
-  var useUnsignedMacBinaries = false;
+  bool useUnsignedMacBinaries = false;
 
   // Whether the warning printed when a custom artifact URL is used is fatal.
-  var fatalStorageWarning = true;
+  bool fatalStorageWarning = true;
 
   static RandomAccessFile? _lock;
   static var _lockEnabled = true;
@@ -357,7 +397,7 @@ class Cache {
     }
     assert(_lock == null);
     final File lockFile = _fileSystem.file(
-      _fileSystem.path.join(flutterRoot!, 'bin', 'cache', 'lockfile'),
+      _fileSystem.path.join(flutterRoot, 'bin', 'cache', 'lockfile'),
     );
     try {
       _lock = lockFile.openSync(mode: FileMode.write);
@@ -418,39 +458,49 @@ class Cache {
     }
   }
 
-  String get devToolsVersion {
-    if (_devToolsVersion == null) {
-      const devToolsDirPath = 'dart-sdk/bin/resources/devtools';
-      final Directory devToolsDir = getCacheDir(devToolsDirPath, shouldCreate: false);
-      if (!devToolsDir.existsSync()) {
-        throw Exception('Could not find directory at ${devToolsDir.path}');
-      }
-      final versionFilePath = '${devToolsDir.path}/version.json';
-      final File versionFile = _fileSystem.file(versionFilePath);
-      if (!versionFile.existsSync()) {
-        throw Exception('Could not find file at $versionFilePath');
-      }
-      final dynamic data = jsonDecode(versionFile.readAsStringSync());
-      if (data is! Map<String, Object?>) {
-        throw Exception(
-          "Expected object of type 'Map<String, Object?>' but got one of type '${data.runtimeType}'",
-        );
-      }
-      final Object? version = data['version'];
-      if (version == null) {
-        throw Exception('Could not parse DevTools version from $version');
-      }
-      if (version is! String) {
-        throw Exception(
-          "Could not parse DevTools version. Expected object of type 'String', but got one of type '${version.runtimeType}'",
-        );
-      }
-      return _devToolsVersion = version;
-    }
-    return _devToolsVersion!;
-  }
+  /// The version of DevTools currently bundled in the Dart SDK cache.
+  ///
+  /// Throws a [ToolExit] with recovery instructions if `version.json` is
+  /// missing or malformed.
+  String get devToolsVersion => _devToolsVersion ??= _readDevToolsVersion();
 
   String? _devToolsVersion;
+
+  String _readDevToolsVersion() {
+    const devToolsDirPath = 'dart-sdk/bin/resources/devtools';
+    final File versionFile = getCacheDir(
+      devToolsDirPath,
+      shouldCreate: false,
+    ).childFile('version.json');
+    if (versionFile.existsSync()) {
+      try {
+        if (jsonDecode(versionFile.readAsStringSync()) case {'version': final String version}) {
+          return version;
+        }
+      } on FormatException catch (e) {
+        _logger.printTrace('Failed to parse DevTools version file: $e');
+      }
+    }
+
+    throwDartSdkCacheCorruptionToolExit(
+      cacheDir: getRoot(),
+      message: 'Could not read the DevTools version from ${versionFile.path}.',
+    );
+  }
+
+  /// Throws a [ToolExit] with recovery instructions for a missing, incomplete,
+  /// or corrupted Dart SDK cache in [cacheDir].
+  static Never throwDartSdkCacheCorruptionToolExit({
+    required Directory cacheDir,
+    required String message,
+  }) {
+    throwToolExit(
+      '''
+$message
+The Dart SDK cache appears to be incomplete or corrupted (often caused by antivirus software quarantining files).
+Please delete ${cacheDir.path} and re-run your command to re-download the Dart SDK. If this issue persists, add your Flutter SDK directory to your antivirus exclusions.''',
+    );
+  }
 
   /// The current version of Dart used to build Flutter and run the tool.
   String get dartSdkVersion {
@@ -602,12 +652,12 @@ class Cache {
   /// Return the top-level directory in the cache; this is `bin/cache`.
   Directory getRoot() {
     return _fileSystem.directory(
-      _fileSystem.path.join(_rootOverride?.path ?? flutterRoot!, 'bin', 'cache'),
+      _fileSystem.path.join(_rootOverride?.path ?? flutterRoot, 'bin', 'cache'),
     );
   }
 
   String getHostPlatformArchName() {
-    return _osUtils.hostPlatform.platformName;
+    return _osUtils.hostPlatform.cpuArchName;
   }
 
   /// Return a directory in the cache dir. For `pkg`, this will return `bin/cache/pkg`.
@@ -627,10 +677,10 @@ class Cache {
   Directory getDownloadDir() => getCacheDir('downloads');
 
   /// Return the top-level mutable directory in the cache; this is `bin/cache/artifacts`.
-  Directory getCacheArtifacts() => getCacheDir('artifacts');
+  Directory getCacheArtifacts() => getCacheDir('artifacts', shouldCreate: false);
 
   /// Location of LICENSE file.
-  File getLicenseFile() => _fileSystem.file(_fileSystem.path.join(flutterRoot!, 'LICENSE'));
+  File getLicenseFile() => _fileSystem.file(_fileSystem.path.join(flutterRoot, 'LICENSE'));
 
   /// Get a named directory from with the cache's artifact directory; for example,
   /// `material_fonts` would return `bin/cache/artifacts/material_fonts`.
@@ -669,7 +719,7 @@ class Cache {
   String? getVersionFor(String artifactName) {
     final File versionFile = _fileSystem.file(
       _fileSystem.path.join(
-        _rootOverride?.path ?? flutterRoot!,
+        _rootOverride?.path ?? flutterRoot,
         'bin',
         'internal',
         '$artifactName.version',
@@ -683,7 +733,7 @@ class Cache {
   String? getRealmFor(String artifactName) {
     final File realmFile = _fileSystem.file(
       _fileSystem.path.join(
-        _rootOverride?.path ?? flutterRoot!,
+        _rootOverride?.path ?? flutterRoot,
         'bin',
         'cache',
         '$artifactName.realm',
@@ -744,32 +794,99 @@ class Cache {
     return true;
   }
 
-  /// Update the cache to contain all `requiredArtifacts`.
-  Future<void> updateAll(Set<DevelopmentArtifact> requiredArtifacts, {bool offline = false}) async {
-    if (!_lockEnabled) {
-      return;
-    }
+  /// Returns the list of artifacts that need updating from [requiredArtifacts].
+  ///
+  /// When [force] is `true`, it will update the artifact even if it's already up to date. For
+  /// example, "flutter build swift-package --remote" may force re-download the artifacts if
+  /// the initial download's [EngineCachedArtifact.onBinaryArchiveExtracted] failed.
+  Future<List<ArtifactSet>> _collectArtifactsToUpdate(
+    Set<DevelopmentArtifact> requiredArtifacts, {
+    bool force = false,
+  }) async {
+    final artifactsToUpdate = <ArtifactSet>[];
+    final bool isLocalEngine = _isLocalEngineBuilder();
+
     for (final ArtifactSet artifact in _artifacts) {
       if (!requiredArtifacts.contains(artifact.developmentArtifact)) {
         _logger.printTrace('Artifact $artifact is not required, skipping update.');
         continue;
       }
-      if (await artifact.isUpToDate(_fileSystem)) {
+      if (isLocalEngine && (artifact is EngineCachedArtifact || artifact.name == 'engine_stamp')) {
+        _logger.printTrace(
+          'Artifact $artifact is an engine artifact or stamp and local engine is provided, skipping update.',
+        );
         continue;
       }
-      try {
-        await artifact.update(_artifactUpdater, _logger, _fileSystem, _osUtils, offline: offline);
-      } on SocketException catch (e) {
-        if (_hostsBlockedInChina.contains(e.address?.host)) {
-          _logger.printError(
-            'Failed to retrieve Flutter tool dependencies: ${e.message}.\n'
-            "If you're in China, please see this page: "
-            'https://flutter.dev/to/china-setup',
-            emphasis: true,
-          );
-        }
-        rethrow;
+      if (!force && await artifact.isUpToDate(_fileSystem)) {
+        continue;
       }
+      artifactsToUpdate.add(artifact);
+    }
+    return artifactsToUpdate;
+  }
+
+  /// Update the cache to contain all `requiredArtifacts`.
+  ///
+  /// When [force] is `true`, it will update the artifact even if it's already up to date. For
+  /// example, "flutter build swift-package --remote" may force re-download the artifacts if
+  /// the initial download's [EngineCachedArtifact.onBinaryArchiveExtracted] failed.
+  Future<void> updateAll(
+    Set<DevelopmentArtifact> requiredArtifacts, {
+    bool offline = false,
+    bool force = false,
+  }) async {
+    if (!_lockEnabled) {
+      return;
+    }
+
+    final List<ArtifactSet> artifactsToUpdate = await _collectArtifactsToUpdate(
+      requiredArtifacts,
+      force: force,
+    );
+
+    if (artifactsToUpdate.isEmpty) {
+      return;
+    }
+
+    // Download artifacts and display progress
+    final int total = artifactsToUpdate
+        .where((ArtifactSet artifact) => artifact.downloadCount > 0)
+        .length;
+    var current = 0;
+    try {
+      for (final artifact in artifactsToUpdate) {
+        if (artifact.downloadCount > 0) {
+          current += 1;
+
+          // Set progress context for the artifact updater
+          _artifactUpdater.setProgressContext(
+            artifactIndex: current,
+            artifactTotal: total,
+            downloadTotal: artifact.downloadCount,
+          );
+
+          // For artifacts containing multiple downloads, print the artifact name
+          if (artifact.downloadCount > 1) {
+            _logger.printStatus('[$current/$total] ${artifact.displayName}');
+          }
+        }
+
+        try {
+          await artifact.update(_artifactUpdater, _logger, _fileSystem, _osUtils, offline: offline);
+        } on SocketException catch (e) {
+          if (_hostsBlockedInChina.contains(e.address?.host)) {
+            _logger.printError(
+              'Failed to retrieve Flutter tool dependencies: ${e.message}.\n'
+              "If you're in China, please see this page: "
+              'https://flutter.dev/to/china-setup',
+              emphasis: true,
+            );
+          }
+          rethrow;
+        }
+      }
+    } finally {
+      _artifactUpdater.resetProgressContext();
     }
   }
 
@@ -828,10 +945,20 @@ abstract class ArtifactSet {
   /// The canonical name of the artifact.
   String get name;
 
+  /// A prettier display name.
+  ///
+  /// Defaults to the canonical name.
+  String get displayName => name;
+
   /// The name of the stamp file.
   ///
   /// Defaults to the same as the artifact name.
   String get stampName => name;
+
+  /// The number of individual downloads this artifact will perform.
+  ///
+  /// Defaults to 0.
+  int get downloadCount => 0;
 }
 
 /// An artifact set managed by the cache.
@@ -843,6 +970,12 @@ abstract class CachedArtifact extends ArtifactSet {
 
   @override
   final String name;
+
+  /// The number of individual downloads this artifact will perform.
+  ///
+  /// Defaults to 1 for cached artifacts.
+  @override
+  int get downloadCount => 1;
 
   @override
   String get stampName => name;
@@ -879,6 +1012,10 @@ abstract class CachedArtifact extends ArtifactSet {
   }) async {
     if (!location.existsSync()) {
       try {
+        // Ensure bin/cache/artifacts exists with 755 permissions before creating location.
+        if (fileSystem.path.isWithin(cache.getCacheArtifacts().path, location.path)) {
+          cache.getCacheDir('artifacts');
+        }
         location.createSync(recursive: true);
       } on FileSystemException catch (err) {
         logger.printError(err.toString());
@@ -888,17 +1025,18 @@ abstract class CachedArtifact extends ArtifactSet {
         );
       }
     }
+    final String? version = this.version;
+    if (version == null) {
+      logger.printWarning(
+        'No known version for the artifact name "$name". '
+        'Flutter can continue, but the artifact may be re-downloaded on '
+        'subsequent invocations until the problem is resolved.',
+      );
+      return;
+    }
     await updateInner(artifactUpdater, fileSystem, operatingSystemUtils);
     try {
-      if (version == null) {
-        logger.printWarning(
-          'No known version for the artifact name "$name". '
-          'Flutter can continue, but the artifact may be re-downloaded on '
-          'subsequent invocations until the problem is resolved.',
-        );
-      } else {
-        cache.setStampFor(stampName, version!);
-      }
+      cache.setStampFor(stampName, version);
     } on FileSystemException catch (err) {
       logger.printWarning(
         'The new artifact "$name" was downloaded, but Flutter failed to update '
@@ -930,8 +1068,22 @@ abstract class EngineCachedArtifact extends CachedArtifact {
   @override
   String? get version => cache.engineRevision;
 
+  @override
+  int get downloadCount => getPackageDirs().length + getBinaryDirs().length;
+
   /// Return a list of (directory path, download URL path) tuples.
   List<List<String>> getBinaryDirs();
+
+  /// Called after the zip archive downloaded from [url] has been extracted to [location].
+  ///
+  /// [archive] is the downloaded zip archive, which is deleted at some point after this returns.
+  /// Subclasses may override this to record additional information about the archive.
+  @protected
+  Future<void> onBinaryArchiveExtracted({
+    required Uri url,
+    required File archive,
+    required Directory location,
+  }) async {}
 
   /// A list of cache directory paths to which the LICENSE file should be copied.
   List<String> getLicenseDirs();
@@ -941,7 +1093,7 @@ abstract class EngineCachedArtifact extends CachedArtifact {
 
   @override
   bool isUpToDateInner(FileSystem fileSystem) {
-    final Directory pkgDir = cache.getCacheDir('pkg');
+    final Directory pkgDir = cache.getCacheDir('pkg', shouldCreate: false);
     for (final String pkgName in getPackageDirs()) {
       final String pkgPath = fileSystem.path.join(pkgDir.path, pkgName);
       if (!fileSystem.directory(pkgPath).existsSync()) {
@@ -975,11 +1127,7 @@ abstract class EngineCachedArtifact extends CachedArtifact {
 
     final Directory pkgDir = cache.getCacheDir('pkg');
     for (final String pkgName in getPackageDirs()) {
-      await artifactUpdater.downloadZipArchive(
-        'Downloading package $pkgName...',
-        Uri.parse('$url$pkgName.zip'),
-        pkgDir,
-      );
+      await artifactUpdater.downloadZipArchive(pkgName, Uri.parse('$url$pkgName.zip'), pkgDir);
     }
 
     for (final List<String> toolsDir in getBinaryDirs()) {
@@ -987,12 +1135,12 @@ abstract class EngineCachedArtifact extends CachedArtifact {
       final String urlPath = toolsDir[1];
       final Directory dir = fileSystem.directory(fileSystem.path.join(location.path, cacheDir));
 
-      // Avoid printing things like 'Downloading linux-x64 tools...' multiple times.
       final String friendlyName = urlPath.replaceAll('/artifacts.zip', '').replaceAll('.zip', '');
       await artifactUpdater.downloadZipArchive(
-        'Downloading $friendlyName tools...',
+        friendlyName,
         Uri.parse(url + urlPath),
         dir,
+        onExtracted: onBinaryArchiveExtracted,
       );
 
       _makeFilesExecutable(dir, operatingSystemUtils);
@@ -1051,24 +1199,26 @@ abstract class EngineCachedArtifact extends CachedArtifact {
   }
 }
 
+/// Callback invoked after [ArtifactUpdater] extracts a downloaded archive.
+typedef ArchiveExtractedCallback = Future<void> Function({
+  required Uri url,
+  required File archive,
+  required Directory location,
+});
+
 /// An API for downloading and un-archiving artifacts, such as engine binaries or
 /// additional source code.
 class ArtifactUpdater {
   ArtifactUpdater({
-    required OperatingSystemUtils operatingSystemUtils,
-    required Logger logger,
-    required FileSystem fileSystem,
-    required Directory tempStorage,
-    required HttpClient httpClient,
-    required Platform platform,
-    required List<String> allowedBaseUrls,
-  }) : _operatingSystemUtils = operatingSystemUtils,
-       _httpClient = httpClient,
-       _logger = logger,
-       _fileSystem = fileSystem,
-       _tempStorage = tempStorage,
-       _platform = platform,
-       _allowedBaseUrls = allowedBaseUrls;
+    required this._operatingSystemUtils,
+    required this._logger,
+    required this._fileSystem,
+    required this._tempStorage,
+    required this._httpClient,
+    required this._platform,
+    required this._allowedBaseUrls,
+    this._stdio,
+  });
 
   /// The number of times the artifact updater will repeat the artifact download loop.
   static const _kRetryCount = 2;
@@ -1087,12 +1237,52 @@ class ArtifactUpdater {
   /// non-compliant URL is made.
   final List<String> _allowedBaseUrls;
 
+  final Stdio? _stdio;
+
   /// Keep track of the files we've downloaded for this execution so we
   /// can delete them after completion. We don't delete them right after
   /// extraction in case [ArtifactSet.update] is interrupted, so we can
   /// restart without starting from scratch.
   @visibleForTesting
   final downloadedFiles = <File>[];
+
+  // Progress tracking state for download output formatting.
+  int _artifactIndex = 0;
+  int _artifactTotal = 0;
+  int _downloadIndex = 0;
+  int _downloadTotal = 0;
+
+  /// Sets the progress context for artifact downloads.
+  ///
+  /// This is called before each artifact update to enable progress output.
+  /// The [downloadIndex] can be used to set the current download index
+  /// within an artifact (1-based).
+  void setProgressContext({
+    required int artifactIndex,
+    required int artifactTotal,
+    required int downloadTotal,
+    int downloadIndex = 0,
+  }) {
+    _artifactIndex = artifactIndex;
+    _artifactTotal = artifactTotal;
+    _downloadIndex = downloadIndex;
+    _downloadTotal = downloadTotal;
+  }
+
+  void resetProgressContext() {
+    _artifactIndex = 0;
+    _artifactTotal = 0;
+    _downloadIndex = 0;
+    _downloadTotal = 0;
+  }
+
+  /// Creates the appropriate display for the current terminal capabilities.
+  _DownloadDisplay _createDisplay(String statusMessage) {
+    if (_stdio != null && _logger.supportsColor) {
+      return _ProgressBarDisplay(stdio: _stdio, statusMessage: statusMessage);
+    }
+    return _SpinnerDisplay(logger: _logger, statusMessage: statusMessage);
+  }
 
   /// These filenames, should they exist after extracting an archive, should be deleted.
   static const _denylistedBasenames = <String>{
@@ -1112,47 +1302,82 @@ class ArtifactUpdater {
   }
 
   /// Download a zip archive from the given [url] and unzip it to [location].
-  Future<void> downloadZipArchive(String message, Uri url, Directory location) {
-    return _downloadArchive(message, url, location, _operatingSystemUtils.unzip);
+  ///
+  /// If provided, [onExtracted] is called with the download [url], the downloaded zip archive,
+  /// and the extraction [location] after it has been successfully extracted.
+  Future<void> downloadZipArchive(
+    String artifactName,
+    Uri url,
+    Directory location, {
+    ArchiveExtractedCallback? onExtracted,
+  }) {
+    return _downloadArchive(
+      artifactName,
+      url,
+      location,
+      _operatingSystemUtils.unzip,
+      onExtracted: onExtracted,
+    );
   }
 
   /// Download a gzipped tarball from the given [url] and unpack it to [location].
-  Future<void> downloadZippedTarball(String message, Uri url, Directory location) {
-    return _downloadArchive(message, url, location, _operatingSystemUtils.unpack);
+  Future<void> downloadZippedTarball(String artifactName, Uri url, Directory location) {
+    return _downloadArchive(artifactName, url, location, _operatingSystemUtils.unpack);
   }
 
   /// Download a file from the given [url] and copy it to [location].
-  Future<void> downloadFile(String message, Uri url, Directory location) {
-    return _downloadArchive(message, url, location, (File file, Directory dir) {
+  Future<void> downloadFile(String artifactName, Uri url, Directory location) {
+    return _downloadArchive(artifactName, url, location, (File file, Directory dir) {
       file.copySync(dir.childFile(file.basename).path);
     });
   }
 
+  /// Formats a download message with progress context.
+  @visibleForTesting
+  String formatProgressMessage(String artifactName) {
+    final int displayIndex = _downloadIndex + 1;
+    if (_downloadTotal == 1) {
+      return '[$_artifactIndex/$_artifactTotal] $artifactName';
+    } else {
+      final prefix = displayIndex == _downloadTotal ? '└─' : '├─';
+      return '  $prefix [$displayIndex/$_downloadTotal] $artifactName';
+    }
+  }
+
   /// Download an archive from the given [url] and unzip it to [location].
+  ///
+  /// If provided, [onExtracted] is called with the download [url], the downloaded archive, and
+  /// the extraction [location] after it has been successfully extracted.
   Future<void> _downloadArchive(
-    String message,
+    String artifactName,
     Uri url,
     Directory location,
-    void Function(File, Directory) extractor,
-  ) async {
+    void Function(File, Directory) extractor, {
+    ArchiveExtractedCallback? onExtracted,
+  }) async {
     final String downloadPath = flattenNameSubdirs(url, _fileSystem);
     final File tempFile = _createDownloadFile(downloadPath);
-    Status status;
     int retries = _kRetryCount;
+    final String formattedMessage = formatProgressMessage(artifactName);
+    _downloadIndex++;
 
     while (retries > 0) {
-      status = _logger.startProgress(message);
+      final _DownloadDisplay display = _createDisplay(formattedMessage);
+      display.start();
+
       try {
         _ensureExists(tempFile.parent);
         if (tempFile.existsSync()) {
           tempFile.deleteSync();
         }
-        await _download(url, tempFile, status);
+        await _download(url, tempFile, display);
 
         if (!tempFile.existsSync()) {
           throw Exception('Did not find downloaded file ${tempFile.path}');
         }
+        display.finish();
       } on Exception catch (err) {
+        display.cancel();
         _logger.printTrace(err.toString());
         retries -= 1;
         if (retries == 0) {
@@ -1162,6 +1387,7 @@ class ArtifactUpdater {
         }
         continue;
       } on ArgumentError catch (error) {
+        display.cancel();
         final String? overrideUrl = _platform.environment[kFlutterStorageBaseUrl];
         if (overrideUrl != null && url.toString().contains(overrideUrl)) {
           _logger.printError(error.toString());
@@ -1176,8 +1402,6 @@ class ArtifactUpdater {
         // This error should not be hit if there was not a storage URL override, allow the
         // tool to crash.
         rethrow;
-      } finally {
-        status.stop();
       }
 
       /// Unzipping multiple file into a directory will not remove old files
@@ -1217,6 +1441,9 @@ class ArtifactUpdater {
         continue;
       }
       _removeDenylistedFiles(location);
+      if (onExtracted != null) {
+        await onExtracted(url: url, archive: tempFile, location: location);
+      }
       return;
     }
   }
@@ -1229,7 +1456,7 @@ class ArtifactUpdater {
   ///
   /// See also:
   ///   * https://cloud.google.com/storage/docs/xml-api/reference-headers#xgooghash
-  Future<void> _download(Uri url, File file, Status status) async {
+  Future<void> _download(Uri url, File file, _DownloadDisplay display) async {
     final bool isAllowedUrl = _allowedBaseUrls.any(
       (String baseUrl) => url.toString().startsWith(baseUrl),
     );
@@ -1243,12 +1470,12 @@ class ArtifactUpdater {
 
     // In production, issue a warning but allow the download to proceed.
     if (!isAllowedUrl) {
-      status.pause();
+      display.pause();
       _logger.printWarning(
         'Downloading an artifact that may not be reachable in some environments (e.g. firewalled environments): $url\n'
         'This should not have happened. This is likely a Flutter SDK bug. Please file an issue at https://github.com/flutter/flutter/issues/new?template=01_activation.yml',
       );
-      status.resume();
+      display.resume();
     }
 
     final HttpClientRequest request = await _httpClient.getUrl(url);
@@ -1265,12 +1492,20 @@ class ArtifactUpdater {
       digests = StreamController<Digest>();
       inputSink = md5.startChunkedConversion(digests);
     }
+    final int contentLength = response.contentLength;
     final RandomAccessFile randomAccessFile = file.openSync(mode: FileMode.writeOnly);
-    await response.forEach((List<int> chunk) {
-      inputSink?.add(chunk);
-      randomAccessFile.writeFromSync(chunk);
-    });
-    randomAccessFile.closeSync();
+    try {
+      await response.forEach((List<int> chunk) {
+        inputSink?.add(chunk);
+        randomAccessFile.writeFromSync(chunk);
+        display.onChunk(chunk.length, contentLength);
+      });
+    } finally {
+      // Always release the handle, even if the connection drops mid-download.
+      // On Windows an open handle prevents the file from being deleted before
+      // the download is retried.
+      randomAccessFile.closeSync();
+    }
     if (inputSink != null) {
       inputSink.close();
       final Digest digest = await digests.stream.last;
@@ -1398,3 +1633,260 @@ final _flattenNameSubstitutions = <int, List<int>>{
   r'|'.codeUnitAt(0): '@pip@'.codeUnits,
   r'?'.codeUnitAt(0): '@ques@'.codeUnits,
 };
+
+/// Abstraction for displaying download progress.
+///
+/// Two implementations exist:
+/// - [_ProgressBarDisplay]: ANSI progress bar for terminals with color support.
+/// - [_SpinnerDisplay]: Spinner-based display via [Logger.startProgress].
+abstract class _DownloadDisplay {
+  /// Called when the download begins.
+  void start();
+
+  /// Called when a chunk of data is received.
+  void onChunk(int chunkSize, int contentLength);
+
+  /// Called when the download completes successfully.
+  void finish();
+
+  /// Called when the download is cancelled or fails.
+  void cancel();
+
+  /// Pauses the display (e.g. when another status message needs the terminal).
+  void pause();
+
+  /// Resumes the display after a pause.
+  void resume();
+}
+
+/// Displays an ANSI progress bar with speed, ETA, and percentage.
+class _ProgressBarDisplay extends _DownloadDisplay {
+  _ProgressBarDisplay({required this._stdio, required this.statusMessage});
+
+  static const int _maxTerminalWidth = 80;
+  static const int _progressUpdateIntervalMs = 100;
+
+  final Stdio _stdio;
+  final String statusMessage;
+  final DownloadProgress _progress = DownloadProgress();
+  final Stopwatch _stopwatch = Stopwatch();
+  int _lastUpdateMs = 0;
+
+  int get _terminalWidth =>
+      (_stdio.terminalColumns ?? _maxTerminalWidth).clamp(0, _maxTerminalWidth);
+
+  @override
+  void start() {
+    _stopwatch.start();
+    _stdio.stdoutWrite('$statusMessage\n');
+  }
+
+  @override
+  void onChunk(int chunkSize, int contentLength) {
+    if (_progress.totalBytes < 0) {
+      _progress.totalBytes = contentLength;
+    }
+    _progress.addBytesReceived(chunkSize);
+    final int currentMs = _stopwatch.elapsedMilliseconds;
+    if (currentMs >= _lastUpdateMs + _progressUpdateIntervalMs) {
+      _lastUpdateMs = currentMs;
+      final String line = _progress.formatProgressLine(
+        elapsed: _stopwatch.elapsed,
+        terminalWidth: _terminalWidth,
+      );
+      _stdio.stdoutWrite('${AnsiTerminal.clearAndReturnCode}$line');
+    }
+  }
+
+  void _stopAndClear() {
+    _stopwatch.stop();
+    _stdio.stdoutWrite(
+      '${AnsiTerminal.clearAndReturnCode}'
+      '${AnsiTerminal.cursorUpLineCode}'
+      '${AnsiTerminal.clearAndReturnCode}',
+    );
+  }
+
+  @override
+  void finish() {
+    _stopAndClear();
+    final String summary = _progress.formatCompletionSummary(_stopwatch.elapsed);
+    final int padding = _terminalWidth - statusMessage.length - summary.length;
+    final line = '$statusMessage${' ' * max(1, padding)}$summary';
+    _stdio.stdoutWrite('$line\n');
+  }
+
+  @override
+  void cancel() {
+    _stopAndClear();
+  }
+
+  @override
+  void pause() {}
+
+  @override
+  void resume() {}
+}
+
+/// Displays a spinner via [Logger.startProgress].
+class _SpinnerDisplay extends _DownloadDisplay {
+  _SpinnerDisplay({required this._logger, required this._statusMessage});
+
+  final Logger _logger;
+  final String _statusMessage;
+  Status? _status;
+
+  @override
+  void start() {
+    _status = _logger.startProgress(_statusMessage);
+  }
+
+  @override
+  void onChunk(int chunkSize, int contentLength) {}
+
+  @override
+  void finish() {
+    _status?.stop();
+  }
+
+  @override
+  void cancel() {
+    _status?.stop();
+  }
+
+  @override
+  void pause() {
+    _status?.pause();
+  }
+
+  @override
+  void resume() {
+    _status?.resume();
+  }
+}
+
+/// Tracks download progress and provides formatted display strings.
+@visibleForTesting
+class DownloadProgress {
+  /// Total expected bytes, or -1 if unknown.
+  int totalBytes = -1;
+
+  int _bytesReceived = 0;
+  int get bytesReceived => _bytesReceived;
+
+  void addBytesReceived(int bytes) {
+    _bytesReceived += bytes;
+  }
+
+  bool get hasKnownSize => totalBytes > 0;
+
+  double get fractionReceived => hasKnownSize ? (_bytesReceived / totalBytes).clamp(0.0, 1.0) : 0.0;
+
+  int get percentReceived => (fractionReceived * 100).round();
+
+  /// Download speed in bytes per second.
+  double speedBytesPerSecond(Duration elapsed) {
+    if (elapsed.inMilliseconds == 0) {
+      return 0;
+    }
+    return _bytesReceived * 1000 / elapsed.inMilliseconds;
+  }
+
+  /// Estimated time remaining.
+  Duration? timeRemaining(Duration elapsed) {
+    final double speed = speedBytesPerSecond(elapsed);
+    if (!hasKnownSize || speed == 0) {
+      return null;
+    }
+    final int totalRemainingBytes = totalBytes - _bytesReceived;
+    return Duration(milliseconds: (totalRemainingBytes * 1000 / speed).round());
+  }
+
+  static const _subBlocks = ['▏', '▎', '▍', '▌', '▋', '▊', '▉'];
+
+  /// Renders a progress bar with sub-character precision.
+  ///
+  /// Uses 1/8-block characters for a smooth fill edge.
+  String renderProgressBar(int width) {
+    if (!hasKnownSize || width <= 0) {
+      return '';
+    }
+    final int totalEighths = (fractionReceived * width * 8).round();
+    final int fullBlocks = totalEighths ~/ 8;
+    final int remainder = totalEighths % 8;
+    final int emptyBlocks = width - fullBlocks - 1;
+    final String filled = '█' * fullBlocks;
+    final String partial = remainder > 0 ? _subBlocks[remainder - 1] : ' ';
+    final String empty = ' ' * emptyBlocks;
+    return '$filled$partial$empty';
+  }
+
+  /// Formats download speed as a human-readable string.
+  String formatSpeed(Duration elapsed) {
+    return '${getSizeAsPlatformMB(speedBytesPerSecond(elapsed).round())}/s';
+  }
+
+  /// Formats bytes received and total.
+  String formatBytes() {
+    if (hasKnownSize) {
+      return '${getSizeAsPlatformMB(_bytesReceived)}'
+          '/${getSizeAsPlatformMB(totalBytes)}';
+    }
+    return getSizeAsPlatformMB(_bytesReceived);
+  }
+
+  /// Formats estimated time remaining.
+  String formatRemaining(Duration elapsed) {
+    final Duration? rem = timeRemaining(elapsed);
+    if (rem == null) {
+      return '';
+    }
+    return 'ETA ${getElapsedAsSeconds(rem)}';
+  }
+
+  /// Formats the full progress line for terminal display.
+  String formatProgressLine({required Duration elapsed, required int terminalWidth}) {
+    final String indent = ' ' * 5;
+    final percentReceivedStr = hasKnownSize ? '${percentReceived.toString().padLeft(3)}%' : '';
+    final String bytesStr = formatBytes();
+    final String speedStr = formatSpeed(elapsed);
+    final String etaStr = formatRemaining(elapsed);
+
+    final parts = <String>[percentReceivedStr, bytesStr, speedStr, etaStr];
+    final String info = parts.where((String s) => s.isNotEmpty).join('  ');
+
+    // The progress bar is 28 characters wide and terminated on either side by
+    // thin vertical lines which take up another 2 characters. 28 characters was
+    // chosen empirically to make the progress bar take up enough space to look
+    // good while leaving enough space for the detailed info under "normal"
+    // conditions (artifact size <1GB, download speed >1MB/s).
+    const barInner = 28;
+    const int barTotal = barInner + 2; // ▕ + bar + ▏
+    final String line;
+
+    // Only show the progress bar if we have enough room to show it along with
+    // the info, otherwise just show the info right-aligned.
+    if (hasKnownSize && terminalWidth >= indent.length + barTotal + info.length) {
+      final String bar = renderProgressBar(barInner);
+      final int padding = terminalWidth - indent.length - barTotal - info.length;
+      line = '$indent▕$bar▏${' ' * padding}$info';
+    } else {
+      final int padding = terminalWidth - indent.length - info.length;
+      final unclipped = '$indent${' ' * max(0, padding)}$info';
+      line = unclipped.length <= terminalWidth ? unclipped : unclipped.substring(0, terminalWidth);
+    }
+    return line;
+  }
+
+  /// Formats the completion summary like `(21.1MB in 5.0s)`.
+  String formatCompletionSummary(Duration elapsed) {
+    final String size = getSizeAsPlatformMB(_bytesReceived);
+    final String time = getElapsedAsSeconds(elapsed);
+    return '($size in $time)';
+  }
+}
+
+/// Provides access to [Cache].
+abstract interface class CacheProvider {
+  Cache get cache;
+}

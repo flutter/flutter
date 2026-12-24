@@ -8,6 +8,7 @@ import 'dart:typed_data';
 import 'package:meta/meta.dart';
 
 import '../application_package.dart';
+import '../artifacts.dart';
 import '../base/dds.dart';
 import '../base/file_system.dart';
 import '../base/io.dart';
@@ -42,20 +43,16 @@ T _cast<T>(Object? object) {
 class ProxiedDevices extends PollingDeviceDiscovery {
   ProxiedDevices(
     this.connection, {
-    bool deltaFileTransfer = true,
-    bool enableDdsProxy = false,
-    required Logger logger,
-    FileTransfer fileTransfer = const FileTransfer(),
-  }) : _deltaFileTransfer = deltaFileTransfer,
-       _enableDdsProxy = enableDdsProxy,
-       _logger = logger,
-       _fileTransfer = fileTransfer,
-       super('Proxied devices');
+    this._deltaFileTransfer = true,
+    this._enableDdsProxy = false,
+    required this.logger,
+    this._fileTransfer = const FileTransfer(),
+  }) : super('Proxied devices');
 
   /// [DaemonConnection] used to communicate with the daemon.
   final DaemonConnection connection;
 
-  final Logger _logger;
+  final Logger logger;
 
   final bool _deltaFileTransfer;
 
@@ -76,7 +73,11 @@ class ProxiedDevices extends PollingDeviceDiscovery {
       _filterDevices(_devices ?? await discoverDevices(), filter);
 
   @override
-  Future<List<Device>> discoverDevices({Duration? timeout, DeviceDiscoveryFilter? filter}) async {
+  Future<List<Device>> discoverDevices({
+    Duration? timeout,
+    DeviceDiscoveryFilter? filter,
+    bool forWirelessDiscovery = false,
+  }) async {
     final List<Map<String, Object?>> discoveredDevices = _cast<List<dynamic>>(
       await connection.sendRequest('device.discoverDevices'),
     ).cast<Map<String, Object?>>();
@@ -96,7 +97,8 @@ class ProxiedDevices extends PollingDeviceDiscovery {
   }
 
   @override
-  Future<List<Device>> pollingGetDevices({Duration? timeout}) => discoverDevices(timeout: timeout);
+  Future<List<Device>> pollingGetDevices({Duration? timeout, bool forWirelessDiscovery = false}) =>
+      discoverDevices(timeout: timeout, forWirelessDiscovery: forWirelessDiscovery);
 
   @override
   List<String> get wellKnownIds => const <String>[];
@@ -108,6 +110,10 @@ class ProxiedDevices extends PollingDeviceDiscovery {
     final DeviceConnectionInterface? connectionInterface = connectionInterfaceName != null
         ? getDeviceConnectionInterfaceForName(connectionInterfaceName)
         : null;
+    // Casting to `String?` to be backward compatible with old daemon version
+    // which is not sending the cpuArch. It can be changed to `String` when we
+    // no longer need the backward compatibility.
+    final String? cpuArch = _cast<String?>(device['cpuArch']);
     return ProxiedDevice(
       connection,
       _cast<String>(device['id']),
@@ -115,7 +121,8 @@ class ProxiedDevices extends PollingDeviceDiscovery {
       enableDdsProxy: _enableDdsProxy,
       category: Category.fromString(_cast<String>(device['category'])),
       platformType: PlatformType.fromString(_cast<String>(device['platformType'])),
-      targetPlatform: getTargetPlatformForName(_cast<String>(device['platform'])),
+      targetPlatform: TargetPlatform.fromName(_cast<String>(device['platform'])),
+      cpuArch: cpuArch != null ? CpuArch.fromName(cpuArch) : CpuArch.unknown,
       ephemeral: _cast<bool>(device['ephemeral']),
       isConnected: _cast<bool?>(device['isConnected']) ?? true,
       connectionInterface: connectionInterface ?? DeviceConnectionInterface.attached,
@@ -127,9 +134,8 @@ class ProxiedDevices extends PollingDeviceDiscovery {
       supportsHotRestart: _cast<bool>(capabilities['hotRestart']),
       supportsFlutterExit: _cast<bool>(capabilities['flutterExit']),
       supportsScreenshot: _cast<bool>(capabilities['screenshot']),
-      supportsFastStart: _cast<bool>(capabilities['fastStart']),
       supportsHardwareRendering: _cast<bool>(capabilities['hardwareRendering']),
-      logger: _logger,
+      logger: logger,
       fileTransfer: _fileTransfer,
     );
   }
@@ -144,7 +150,7 @@ class ProxiedDevices extends PollingDeviceDiscovery {
     } on String catch (e) {
       // Daemon actually does throw string types.
       if (e.contains('command not understood')) {
-        _logger.printTrace(
+        logger.printTrace(
           'The daemon is on an older version that does not support `device.getDiagnostics`.',
         );
         // Silently ignore.
@@ -168,36 +174,28 @@ class ProxiedDevice extends Device {
   ProxiedDevice(
     this.connection,
     String id, {
-    bool deltaFileTransfer = true,
-    bool enableDdsProxy = false,
-    required Category? category,
-    required PlatformType? platformType,
-    required TargetPlatform targetPlatform,
-    required bool ephemeral,
+    this._deltaFileTransfer = true,
+    this._enableDdsProxy = false,
+    required super.category,
+    required super.platformType,
+    required this._targetPlatform,
+    required this._cpuArch,
+    required super.ephemeral,
     required this.isConnected,
     required this.connectionInterface,
     required this.name,
-    required bool isLocalEmulator,
-    required String? emulatorId,
-    required String sdkNameAndVersion,
+    required this._isLocalEmulator,
+    required this._emulatorId,
+    required this._sdkNameAndVersion,
     required this.supportsHotReload,
     required this.supportsHotRestart,
     required this.supportsFlutterExit,
     required this.supportsScreenshot,
-    required this.supportsFastStart,
-    required bool supportsHardwareRendering,
+    required this._supportsHardwareRendering,
     required super.logger,
-    FileTransfer fileTransfer = const FileTransfer(),
-  }) : _deltaFileTransfer = deltaFileTransfer,
-       _enableDdsProxy = enableDdsProxy,
-       _isLocalEmulator = isLocalEmulator,
-       _emulatorId = emulatorId,
-       _sdkNameAndVersion = sdkNameAndVersion,
-       _supportsHardwareRendering = supportsHardwareRendering,
-       _targetPlatform = targetPlatform,
-       _logger = logger,
-       _fileTransfer = fileTransfer,
-       super(id, category: category, platformType: platformType, ephemeral: ephemeral);
+    this._fileTransfer = const FileTransfer(),
+  }) : _logger = logger,
+       super(id);
 
   /// [DaemonConnection] used to communicate with the daemon.
   final DaemonConnection connection;
@@ -266,6 +264,11 @@ class ProxiedDevice extends Device {
   @override
   Future<TargetPlatform> get targetPlatform async => _targetPlatform;
   TargetPlatform get targetPlatformSync => _targetPlatform;
+
+  final CpuArch _cpuArch;
+  @override
+  Future<CpuArch> get cpuArch async => _cpuArch;
+  CpuArch get cpuArchSync => _cpuArch;
 
   final String _sdkNameAndVersion;
   @override
@@ -388,9 +391,6 @@ class ProxiedDevice extends Device {
   final bool supportsScreenshot;
 
   @override
-  final bool supportsFastStart;
-
-  @override
   Future<bool> stopApp(covariant PrebuiltApplicationPackage? app, {String? userIdentifier}) async {
     return _cast<bool>(
       await connection.sendRequest('device.stopApp', <String, Object?>{
@@ -482,7 +482,7 @@ class ProxiedDevice extends Device {
 
     final String id = _cast<String>(
       await connection.sendRequest('device.uploadApplicationPackage', <String, Object>{
-        'targetPlatform': getNameForTargetPlatform(_targetPlatform),
+        'targetPlatform': _targetPlatform.getName(),
         'applicationBinary': fileName,
       }),
     );
@@ -534,9 +534,9 @@ class _ProxiedLogReader extends DeviceLogReader {
   }
 
   @override
-  void dispose() {
+  Future<void> dispose() async {
     if (_id != null) {
-      connection.sendRequest('device.logReader.stop', <String, Object?>{'id': _id});
+      await connection.sendRequest('device.logReader.stop', <String, Object?>{'id': _id});
     }
   }
 
@@ -586,8 +586,11 @@ class _ProxiedForwardedPort extends ForwardedPort {
   }
 }
 
-typedef CreateSocketServer =
-    Future<ServerSocket> Function(Logger logger, int? hostPort, bool? ipv6);
+typedef CreateSocketServer = Future<ServerSocket> Function(
+  Logger logger,
+  int? hostPort,
+  bool? ipv6,
+);
 
 /// A [DevicePortForwarder] for a proxied device.
 ///
@@ -600,12 +603,10 @@ typedef CreateSocketServer =
 class ProxiedPortForwarder extends DevicePortForwarder {
   ProxiedPortForwarder(
     this.connection, {
-    String? deviceId,
-    required Logger logger,
-    @visibleForTesting CreateSocketServer createSocketServer = _defaultCreateServerSocket,
-  }) : _logger = logger,
-       _deviceId = deviceId,
-       _createSocketServer = createSocketServer;
+    this._deviceId,
+    required this._logger,
+    @visibleForTesting this._createSocketServer = _defaultCreateServerSocket,
+  });
 
   final String? _deviceId;
 
@@ -691,25 +692,30 @@ class ProxiedPortForwarder extends DevicePortForwarder {
             },
           ),
         );
-        debounceDataStream(socket).listen((Uint8List data) {
-          unawaited(
-            connection
-                .sendRequest('proxy.write', <String, Object>{'id': id}, data)
-                .then(
-                  (Object? obj) => obj,
-                  onError: (Object error, StackTrace stackTrace) {
-                    // Log the error, but proceed normally. Network failure should not
-                    // crash the tool. If this is critical, the place where the connection
-                    // is being used would crash.
-                    _logger.printWarning('Write to remote proxy error: $error');
-                    _logger.printTrace(
-                      'Write to remote proxy error: $error, stack trace: $stackTrace',
-                    );
-                    return null;
-                  },
-                ),
-          );
-        });
+        debounceDataStream(socket).listen(
+          (Uint8List data) {
+            unawaited(
+              connection
+                  .sendRequest('proxy.write', <String, Object>{'id': id}, data)
+                  .then(
+                    (Object? obj) => obj,
+                    onError: (Object error, StackTrace stackTrace) {
+                      // Log the error, but proceed normally. Network failure should not
+                      // crash the tool. If this is critical, the place where the connection
+                      // is being used would crash.
+                      _logger.printWarning('Write to remote proxy error: $error');
+                      _logger.printTrace(
+                        'Write to remote proxy error: $error, stack trace: $stackTrace',
+                      );
+                      return null;
+                    },
+                  ),
+            );
+          },
+          onError: (Object error, StackTrace stackTrace) {
+            _logger.printTrace('Socket error: $error\n$stackTrace');
+          },
+        );
         _connectedSockets.add(socket);
 
         unawaited(
@@ -805,18 +811,16 @@ class ProxiedDartDevelopmentService
   ProxiedDartDevelopmentService(
     this.connection,
     this.deviceId, {
-    required Logger logger,
-    required ProxiedPortForwarder proxiedPortForwarder,
-    required ProxiedPortForwarder devicePortForwarder,
+    required this.logger,
+    required this._proxiedPortForwarder,
+    required this._devicePortForwarder,
     @visibleForTesting DartDevelopmentService? localDds,
-  }) : _logger = logger,
-       _proxiedPortForwarder = proxiedPortForwarder,
-       _devicePortForwarder = devicePortForwarder,
-       _localDds = localDds ?? DartDevelopmentService(logger: logger);
+  }) : _localDds = localDds ?? DartDevelopmentService(logger: logger);
 
   final String deviceId;
 
-  final Logger _logger;
+  @override
+  final Logger logger;
 
   /// [DaemonConnection] used to communicate with the daemon.
   final DaemonConnection connection;
@@ -834,6 +838,14 @@ class ProxiedDartDevelopmentService
   Uri? _localUri;
 
   @override
+  Uri? get devToolsUri => _ddsStartedLocally ? _localDds.devToolsUri : _remoteDevToolsUri;
+  Uri? _remoteDevToolsUri;
+
+  @override
+  Uri? get dtdUri => _ddsStartedLocally ? _localDds.dtdUri : _remoteDtdUri;
+  Uri? _remoteDtdUri;
+
+  @override
   Future<void> get done => _completer.future;
   final _completer = Completer<void>();
 
@@ -844,6 +856,8 @@ class ProxiedDartDevelopmentService
   @override
   Future<void> startDartDevelopmentService(
     Uri vmServiceUri, {
+    required Artifacts artifacts,
+    String? appName,
     FlutterDevice? device,
     int? ddsPort,
     bool? ipv6,
@@ -864,6 +878,8 @@ class ProxiedDartDevelopmentService
       _ddsStartedLocally = true;
       await _localDds.startDartDevelopmentService(
         vmServiceUri,
+        artifacts: artifacts,
+        appName: appName,
         ddsPort: ddsPort,
         ipv6: ipv6,
         disableServiceAuthCodes: disableServiceAuthCodes,
@@ -872,11 +888,12 @@ class ProxiedDartDevelopmentService
         google3WorkspaceRoot: google3WorkspaceRoot,
         devToolsServerAddress: devToolsServerAddress,
       );
+      unawaited(_localDds.invokeServiceExtensions(device));
       unawaited(_localDds.done.then(_completer.complete));
     }
 
     if (remoteVMServicePort == null) {
-      _logger.printTrace('VM service port is not a forwarded port. Start DDS locally.');
+      logger.printTrace('VM service port is not a forwarded port. Start DDS locally.');
       await startLocalDds();
       return;
     }
@@ -902,10 +919,21 @@ class ProxiedDartDevelopmentService
         'deviceId': deviceId,
         'vmServiceUri': remoteVMServiceUri.toString(),
         'disableServiceAuthCodes': disableServiceAuthCodes,
+        'enableDevTools': enableDevTools,
+        if (devToolsServerAddress != null)
+          'devToolsServerAddress': devToolsServerAddress.toString(),
       });
 
       if (response is Map<String, Object?>) {
         remoteUriStr = response['ddsUri'] as String?;
+        final devToolsUriStr = response['devToolsUri'] as String?;
+        if (devToolsUriStr != null) {
+          _remoteDevToolsUri = Uri.parse(devToolsUriStr);
+        }
+        final dtdUriStr = response['dtdUri'] as String?;
+        if (dtdUriStr != null) {
+          _remoteDtdUri = Uri.parse(dtdUriStr);
+        }
       } else {
         // For backwards compatibility in google3.
         // TODO(bkonyi): remove once a newer version of the flutter_tool is rolled out.
@@ -920,12 +948,12 @@ class ProxiedDartDevelopmentService
     }
 
     if (remoteUriStr == null) {
-      _logger.printTrace('Remote daemon cannot start DDS. Start a local DDS instead.');
+      logger.printTrace('Remote daemon cannot start DDS. Start a local DDS instead.');
       await startLocalDds();
       return;
     }
 
-    _logger.printTrace('Remote DDS started on $remoteUriStr.');
+    logger.printTrace('Remote DDS started on $remoteUriStr.');
 
     // Forward the port.
     final Uri remoteUri = Uri.parse(remoteUriStr);
@@ -936,8 +964,8 @@ class ProxiedDartDevelopmentService
     );
 
     _localUri = remoteUri.replace(port: localPort);
-    _logger.printTrace('Local port forwarded DDS on $_localUri.');
-    _logger.sendEvent('device.proxied_dds_forwarded', <String, String>{
+    logger.printTrace('Local port forwarded DDS on $_localUri.');
+    logger.sendEvent('device.proxied_dds_forwarded', <String, String>{
       'deviceId': deviceId,
       'remoteUri': remoteUri.toString(),
       'localUri': _localUri!.toString(),
@@ -947,7 +975,7 @@ class ProxiedDartDevelopmentService
   @override
   Future<void> shutdown() async {
     if (_ddsStartedLocally) {
-      _localDds.shutdown();
+      await _localDds.shutdown();
       _ddsStartedLocally = false;
     } else {
       await connection.sendRequest('device.shutdownDartDevelopmentService', <String, Object?>{

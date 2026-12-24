@@ -14,7 +14,6 @@ import 'ink_decoration.dart';
 import 'ink_well.dart';
 import 'material.dart';
 import 'material_localizations.dart';
-import 'material_state.dart';
 import 'navigation_bar.dart';
 import 'navigation_drawer_theme.dart';
 import 'text_theme.dart';
@@ -158,7 +157,7 @@ class NavigationDrawer extends StatelessWidget {
         .toList()
         .length;
 
-    int destinationIndex = 0;
+    var destinationIndex = 0;
     Widget wrapChild(Widget child, int index) => _SelectableAnimatedBuilder(
       duration: const Duration(milliseconds: 500),
       isSelected: index == selectedIndex,
@@ -176,7 +175,7 @@ class NavigationDrawer extends StatelessWidget {
       },
     );
 
-    final List<Widget> wrappedChildren = <Widget>[
+    final wrappedChildren = <Widget>[
       for (final Widget child in children)
         if (child is! NavigationDrawerDestination) child else wrapChild(child, destinationIndex++),
     ];
@@ -192,7 +191,12 @@ class NavigationDrawer extends StatelessWidget {
         child: Column(
           children: <Widget>[
             ?header,
-            Expanded(child: ListView(children: wrappedChildren)),
+            Expanded(
+              child: Material(
+                type: MaterialType.transparency,
+                child: ListView(children: wrappedChildren),
+              ),
+            ),
             ?footer,
           ],
         ),
@@ -257,16 +261,15 @@ class NavigationDrawerDestination extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const Set<MaterialState> selectedState = <MaterialState>{MaterialState.selected};
-    const Set<MaterialState> unselectedState = <MaterialState>{};
-    const Set<MaterialState> disabledState = <MaterialState>{MaterialState.disabled};
+    const selectedState = <WidgetState>{WidgetState.selected};
+    const unselectedState = <WidgetState>{};
+    const disabledState = <WidgetState>{WidgetState.disabled};
 
     final NavigationDrawerThemeData navigationDrawerTheme = NavigationDrawerTheme.of(context);
     final NavigationDrawerThemeData defaults = _NavigationDrawerDefaultsM3(context);
 
-    final Animation<double> animation = _NavigationDrawerDestinationInfo.of(
-      context,
-    ).selectedAnimation;
+    final Animation<double> animation = _NavigationDrawerDestinationInfo.of(context)
+        .selectedAnimation;
 
     return _NavigationDestinationBuilder(
       buildIcon: (BuildContext context) {
@@ -368,7 +371,7 @@ class _NavigationDestinationBuilder extends StatelessWidget {
     final NavigationDrawerThemeData navigationDrawerTheme = NavigationDrawerTheme.of(context);
     final NavigationDrawerThemeData defaults = _NavigationDrawerDefaultsM3(context);
 
-    final InkWell inkWell = InkWell(
+    final inkWell = InkWell(
       highlightColor: Colors.transparent,
       onTap: enabled ? info.onTap : null,
       customBorder:
@@ -717,6 +720,8 @@ class _SelectableAnimatedBuilderState extends State<_SelectableAnimatedBuilder>
 // "END GENERATED" comments are generated from data in the Material
 // Design token database by the script:
 //   dev/tools/gen_defaults/bin/gen_defaults.dart.
+// This script has been removed; Material defaults generation has moved to
+// the material_ui package in flutter/packages.
 
 // dart format off
 class _NavigationDrawerDefaultsM3 extends NavigationDrawerThemeData {

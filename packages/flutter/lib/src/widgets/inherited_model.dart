@@ -157,7 +157,7 @@ abstract class InheritedModel<T> extends InheritedWidget {
     results.add(model);
 
     assert(model.widget is T);
-    final T modelWidget = model.widget as T;
+    final modelWidget = model.widget as T;
     if (modelWidget.isSupportedAspect(aspect)) {
       return;
     }
@@ -196,15 +196,15 @@ abstract class InheritedModel<T> extends InheritedWidget {
 
     // Create a dependency on all of the type T ancestor models up until
     // a model is found for which isSupportedAspect(aspect) is true.
-    final List<InheritedElement> models = <InheritedElement>[];
+    final models = <InheritedElement>[];
     _findModels<T>(context, aspect, models);
     if (models.isEmpty) {
       return null;
     }
 
     final InheritedElement lastModel = models.last;
-    for (final InheritedElement model in models) {
-      final T value = context.dependOnInheritedElement(model, aspect: aspect) as T;
+    for (final model in models) {
+      final value = context.dependOnInheritedElement(model, aspect: aspect) as T;
       if (model == lastModel) {
         return value;
       }
@@ -222,22 +222,34 @@ class InheritedModelElement<T> extends InheritedElement {
 
   @override
   void updateDependencies(Element dependent, Object? aspect) {
-    final Set<T>? dependencies = getDependencies(dependent) as Set<T>?;
+    // Typed as Set<Object?>? rather than Set<T>? to avoid a parameterized
+    // `as Set<T>?` cast on lookup and a duplicate `aspect as T` cast at the
+    // `dependencies.add(aspect)` call site below (since the underlying
+    // `HashSet<T>.add` already performs the covariant parameter check for `T`).
+    final dependencies = getDependencies(dependent) as Set<Object?>?;
+    // An empty set (stored as `const <Never>{}` when `aspect == null`) marks an
+    // unconditional dependency on all aspects, so subsequent aspect additions
+    // return early here and never mutate `const <Never>{}`.
     if (dependencies != null && dependencies.isEmpty) {
       return;
     }
 
     if (aspect == null) {
-      setDependencies(dependent, HashSet<T>());
+      setDependencies(dependent, const <Never>{});
+      return;
+    }
+
+    assert(aspect is T);
+    if (dependencies == null) {
+      setDependencies(dependent, HashSet<T>()..add(aspect as T));
     } else {
-      assert(aspect is T);
-      setDependencies(dependent, (dependencies ?? HashSet<T>())..add(aspect as T));
+      dependencies.add(aspect);
     }
   }
 
   @override
   void notifyDependent(InheritedModel<T> oldWidget, Element dependent) {
-    final Set<T>? dependencies = getDependencies(dependent) as Set<T>?;
+    final dependencies = getDependencies(dependent) as Set<T>?;
     if (dependencies == null) {
       return;
     }

@@ -2,8 +2,8 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void verify(WidgetTester tester, List<Offset> answerKey) {
@@ -15,6 +15,8 @@ void verify(WidgetTester tester, List<Offset> answerKey) {
 }
 
 void main() {
+  const green = Color(0xff00ff00);
+
   testWidgets('Basic Wrap test (LTR)', (WidgetTester tester) async {
     await tester.pumpWidget(
       const Wrap(
@@ -807,7 +809,7 @@ void main() {
   });
 
   testWidgets('Hit test children in wrap', (WidgetTester tester) async {
-    final List<String> log = <String>[];
+    final log = <String>[];
 
     await tester.pumpWidget(
       Wrap(
@@ -976,7 +978,7 @@ void main() {
         child: Center(
           child: IntrinsicHeight(
             child: ColoredBox(
-              color: Colors.green,
+              color: green,
               child: Wrap(
                 children: <Widget>[
                   Text('Start', style: TextStyle(height: 1.0, fontSize: 16)),
@@ -1004,7 +1006,7 @@ void main() {
         child: Center(
           child: IntrinsicWidth(
             child: ColoredBox(
-              color: Colors.green,
+              color: green,
               child: Wrap(
                 direction: Axis.vertical,
                 children: <Widget>[
@@ -1038,5 +1040,82 @@ void main() {
       equals(const Size(800.0, 600.0)),
     );
     verify(tester, <Offset>[const Offset(700.0, 0.0)]);
+  });
+
+  testWidgets('Wrap does not crash at zero area', (WidgetTester tester) async {
+    tester.view.physicalSize = Size.zero;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      const Directionality(
+        textDirection: TextDirection.ltr,
+        child: Center(child: Wrap(children: <Widget>[Placeholder()])),
+      ),
+    );
+    expect(tester.getSize(find.byType(Wrap)), Size.zero);
+  });
+
+  testWidgets('Wrap clips the semantics rect of an overflowing child', (WidgetTester tester) async {
+    Widget buildWrap(Clip clipBehavior) {
+      return Directionality(
+        textDirection: TextDirection.ltr,
+        child: Align(
+          alignment: Alignment.topLeft,
+          child: SizedBox(
+            width: 100,
+            height: 100,
+            child: Wrap(
+              clipBehavior: clipBehavior,
+              children: <Widget>[
+                const SizedBox(width: 100, height: 50),
+                Semantics(
+                  label: 'target',
+                  container: true,
+                  child: const SizedBox(width: 100, height: 100),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
+    // Only the top half of the target is inside the clip.
+    await tester.pumpWidget(buildWrap(Clip.hardEdge));
+    expect(
+      tester.getSemantics(find.bySemanticsLabel('target')).rect,
+      const Rect.fromLTRB(0, 0, 100, 50),
+    );
+
+    // Without clipping, the whole target is visible.
+    await tester.pumpWidget(buildWrap(Clip.none));
+    expect(
+      tester.getSemantics(find.bySemanticsLabel('target')).rect,
+      const Rect.fromLTRB(0, 0, 100, 100),
+    );
+  });
+
+  testWidgets('Wrap does not report a paint clip when its child does not overflow', (
+    WidgetTester tester,
+  ) async {
+    const childKey = Key('child');
+    await tester.pumpWidget(
+      const Directionality(
+        textDirection: TextDirection.ltr,
+        child: Align(
+          alignment: Alignment.topLeft,
+          child: SizedBox(
+            width: 100,
+            height: 100,
+            child: Wrap(
+              clipBehavior: Clip.hardEdge,
+              children: <Widget>[SizedBox(key: childKey, width: 100, height: 100)],
+            ),
+          ),
+        ),
+      ),
+    );
+    final RenderWrap renderObject = tester.renderObject<RenderWrap>(find.byType(Wrap));
+    final RenderObject child = tester.renderObject(find.byKey(childKey));
+    expect(renderObject.describeApproximatePaintClip(child), isNull);
   });
 }

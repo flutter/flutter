@@ -9,29 +9,39 @@ import 'package:meta/meta.dart';
 import 'package:process/process.dart';
 import 'package:stream_channel/stream_channel.dart';
 
+import '../artifacts.dart';
+import '../base/config.dart';
 import '../base/dds.dart';
-import '../base/file_system.dart';
 import '../base/io.dart';
 import '../base/logger.dart';
 import '../base/platform.dart';
-import '../convert.dart';
+import '../base/process.dart';
+import '../base/utils.dart';
 import '../device.dart';
-import '../globals.dart' as globals;
 import '../native_assets.dart';
 import '../project.dart';
 import '../resident_runner.dart';
+import '../version.dart';
 import '../vmservice.dart';
 import 'font_config_manager.dart';
 import 'test_device.dart';
+
+/// Dependencies required by [FlutterTesterTestDevice].
+abstract interface class FlutterTesterTestDeviceContext
+    implements
+        ArtifactsProvider,
+        ConfigProvider,
+        FlutterVersionProvider,
+        LoggerProvider,
+        NativeAssetsBuilderProvider,
+        PlatformProvider,
+        ProcessManagerProvider {}
 
 /// Implementation of [TestDevice] with the Flutter Tester over a [Process].
 class FlutterTesterTestDevice extends TestDevice {
   FlutterTesterTestDevice({
     required this.id,
-    required this.platform,
-    required this.fileSystem,
-    required this.processManager,
-    required this.logger,
+    required this._context,
     required this.flutterTesterBinPath,
     required this.debuggingOptions,
     required this.enableVmService,
@@ -42,7 +52,6 @@ class FlutterTesterTestDevice extends TestDevice {
     required this.icudtlPath,
     required this.compileExpression,
     required this.fontConfigManager,
-    required this.nativeAssetsBuilder,
   }) : assert(!debuggingOptions.startPaused || enableVmService),
        _gotProcessVmServiceUri = enableVmService
            ? Completer<Uri?>()
@@ -50,10 +59,7 @@ class FlutterTesterTestDevice extends TestDevice {
 
   /// Used for logging to identify the test that is currently being executed.
   final int id;
-  final Platform platform;
-  final FileSystem fileSystem;
-  final ProcessManager processManager;
-  final Logger logger;
+  final FlutterTesterTestDeviceContext _context;
   final String flutterTesterBinPath;
   final DebuggingOptions debuggingOptions;
   final bool enableVmService;
@@ -64,9 +70,8 @@ class FlutterTesterTestDevice extends TestDevice {
   final String? icudtlPath;
   final CompileExpression? compileExpression;
   final FontConfigManager fontConfigManager;
-  final TestCompilerNativeAssetsBuilder? nativeAssetsBuilder;
 
-  late final _ddsLauncher = DartDevelopmentService(logger: logger);
+  late final _ddsLauncher = DartDevelopmentService(logger: _context.logger);
   final Completer<Uri?> _gotProcessVmServiceUri;
   final _exitCode = Completer<int>();
 
@@ -83,6 +88,15 @@ class FlutterTesterTestDevice extends TestDevice {
     assert(!_exitCode.isCompleted);
     assert(_process == null);
     assert(_server == null);
+
+    final FlutterTesterTestDeviceContext(
+      :Artifacts artifacts,
+      :Config config,
+      :Logger logger,
+      :TestCompilerNativeAssetsBuilder? nativeAssetsBuilder,
+      :Platform platform,
+      :ProcessManager processManager,
+    ) = _context;
 
     // Prepare our WebSocket server to talk to the engine subprocess.
     // Let the server choose an unused port.
@@ -103,6 +117,7 @@ class FlutterTesterTestDevice extends TestDevice {
         '--vm-service-port=${debuggingOptions.enableDds ? 0 : debuggingOptions.hostVmServicePort}',
         if (debuggingOptions.startPaused) '--start-paused',
         if (debuggingOptions.disableServiceAuthCodes) '--disable-service-auth-codes',
+        if (debuggingOptions.disableServiceOriginCheck) '--disable-service-origin-check',
       ] else
         '--disable-vm-service',
       if (host!.type == InternetAddressType.IPv6) '--ipv6',
@@ -141,7 +156,7 @@ class FlutterTesterTestDevice extends TestDevice {
       'UNIT_TEST_ASSETS': ?testAssetDirectory,
       if (platform.isWindows && nativeAssetsBuilder != null && flutterProject != null)
         'PATH':
-            '${nativeAssetsBuilder!.windowsBuildDirectory(flutterProject!)};${platform.environment['PATH']}',
+            '${nativeAssetsBuilder.windowsBuildDirectory(flutterProject!, config: config)};${platform.environment['PATH']}',
     };
 
     logger.printTrace(
@@ -173,14 +188,20 @@ class FlutterTesterTestDevice extends TestDevice {
         );
 
         Uri? forwardingUri;
+        Uri? devToolsUri;
 
         if (debuggingOptions.enableDds) {
           logger.printTrace('test $id: Starting Dart Development Service');
           await _ddsLauncher.startDartDevelopmentServiceFromDebuggingOptions(
             detectedUri,
+            artifacts: artifacts,
+            appName:
+                'Kind: Flutter - Device: flutter tester - '
+                'Package: ${flutterProject?.manifest.appName ?? 'unknown'}',
             debuggingOptions: debuggingOptions,
           );
           forwardingUri = _ddsLauncher.uri;
+          devToolsUri = _ddsLauncher.devToolsUri;
           logger.printTrace(
             'test $id: Dart Development Service started at $forwardingUri, forwarding to VM service at $detectedUri.',
           );
@@ -189,19 +210,26 @@ class FlutterTesterTestDevice extends TestDevice {
         }
 
         logger.printTrace('Connecting to service protocol: $forwardingUri');
-        await connectToVmServiceImpl(
+        final FlutterVmService vmService = await connectToVmServiceImpl(
           forwardingUri!,
           compileExpression: compileExpression,
           logger: logger,
         );
         logger.printTrace('test $id: Successfully connected to service protocol: $forwardingUri');
-        if (debuggingOptions.startPaused && !machine!) {
-          logger.printStatus('The Dart VM service is listening on $forwardingUri');
-          await _startDevTools(forwardingUri, _ddsLauncher);
-          logger.printStatus('');
-          logger.printStatus(
-            'The test process has been started. Set any relevant breakpoints and then resume the test in the debugger.',
-          );
+        if (debuggingOptions.startPaused) {
+          await vmService.waitForUIIsolatePaused();
+          if (!machine!) {
+            logger.printStatus('The Dart VM service is listening on $forwardingUri');
+            if (devToolsUri != null) {
+              logger.printStatus(
+                'The Flutter DevTools debugger and profiler is available at: $devToolsUri',
+              );
+            }
+            logger.printStatus('');
+            logger.printStatus(
+              'The test process has been started. Set any relevant breakpoints and then resume the test in the debugger.',
+            );
+          }
         }
         _gotProcessVmServiceUri.complete(forwardingUri);
       },
@@ -217,6 +245,7 @@ class FlutterTesterTestDevice extends TestDevice {
 
   @override
   Future<void> kill() async {
+    final Logger logger = _context.logger;
     logger.printTrace('test $id: Terminating flutter_tester process');
     _process?.kill(io.ProcessSignal.sigkill);
 
@@ -233,7 +262,7 @@ class FlutterTesterTestDevice extends TestDevice {
     final int exitCode = await _exitCode.future;
 
     // On Windows, the [exitCode] and the terminating signal have no correlation.
-    if (platform.isWindows) {
+    if (_context.platform.isWindows) {
       return;
     }
 
@@ -253,27 +282,12 @@ class FlutterTesterTestDevice extends TestDevice {
     CompileExpression? compileExpression,
     required Logger logger,
   }) {
-    return connectToVmService(httpUri, compileExpression: compileExpression, logger: logger);
-  }
-
-  // TODO(bkonyi): remove when ready to serve DevTools from DDS.
-  Future<void> _startDevTools(Uri forwardingUri, DartDevelopmentService? dds) async {
-    _devToolsLauncher = DevtoolsLauncher.instance;
-    logger.printTrace('test $id: Serving DevTools...');
-    final DevToolsServerAddress? devToolsServerAddress = await _devToolsLauncher?.serve();
-
-    if (devToolsServerAddress == null) {
-      logger.printTrace('test $id: Failed to start DevTools');
-      return;
-    }
-    await _devToolsLauncher?.ready;
-    logger.printTrace('test $id: DevTools is being served at ${devToolsServerAddress.uri}');
-
-    final Uri devToolsUri = devToolsServerAddress.uri!.replace(
-      // Use query instead of queryParameters to avoid unnecessary encoding.
-      query: 'uri=$forwardingUri',
+    return connectToVmService(
+      httpUri,
+      compileExpression: compileExpression,
+      flutterVersion: _context.flutterVersion,
+      logger: logger,
     );
-    logger.printStatus('The Flutter DevTools debugger and profiler is available at: $devToolsUri');
   }
 
   /// Binds an [HttpServer] serving from `host` on `port`.
@@ -309,15 +323,15 @@ class FlutterTesterTestDevice extends TestDevice {
     required Process process,
     required Future<void> Function(Uri uri) reportVmServiceUri,
   }) {
+    final Logger logger = _context.logger;
     for (final stream in <Stream<List<int>>>[process.stderr, process.stdout]) {
       stream
-          .transform<String>(utf8.decoder)
-          .transform<String>(const LineSplitter())
+          .transform(utf8LineDecoder)
           .listen(
             (String line) async {
               logger.printTrace('test $id: Shell: $line');
 
-              final Match? match = globals.kVMServiceMessageRegExp.firstMatch(line);
+              final Match? match = kVMServiceMessageRegExp.firstMatch(line);
               if (match != null) {
                 try {
                   final Uri uri = Uri.parse(match[1]!);

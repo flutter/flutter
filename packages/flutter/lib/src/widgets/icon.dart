@@ -304,7 +304,7 @@ class Icon extends StatelessWidget {
       iconColor = null;
     }
 
-    final TextStyle fontStyle = TextStyle(
+    final fontStyle = TextStyle(
       fontVariations: <FontVariation>[
         if (iconFill != null) FontVariation('FILL', iconFill),
         if (iconWeight != null) FontVariation('wght', iconWeight),
@@ -319,8 +319,7 @@ class Icon extends StatelessWidget {
       package: icon.fontPackage,
       fontFamilyFallback: icon.fontFamilyFallback,
       shadows: iconShadows,
-      height:
-          1.0, // Makes sure the font's body is vertically centered within the iconSize x iconSize square.
+      height: 1.0, // Makes sure the font's body is vertically centered within the iconSize x iconSize square.
       leadingDistribution: TextLeadingDistribution.even,
       foreground: foreground,
     );

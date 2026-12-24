@@ -17,12 +17,8 @@ import 'dart:js_interop_unsafe';
 import 'dart:typed_data';
 
 import 'package:meta/meta.dart';
+import 'package:ui/src/engine.dart';
 import 'package:ui/ui.dart' as ui;
-
-import '../browser_detection.dart';
-import '../configuration.dart';
-import '../dom.dart';
-import 'renderer.dart';
 
 /// Entrypoint into the CanvasKit API.
 late CanvasKit canvasKit;
@@ -99,19 +95,20 @@ extension type CanvasKit(JSObject _) implements JSObject {
     Uint16List? indices,
   ) => _MakeVertices(mode, positions.toJS, textureCoordinates?.toJS, colors?.toJS, indices?.toJS);
 
-  external BidiNamespace get Bidi;
-
-  external CodeUnitsNamespace get CodeUnits;
+  @JS('Bidi')
+  external BidiNamespace? get _Bidi;
+  BidiNamespace get Bidi {
+    if (_Bidi == null) {
+      throw StateError('The downloaded CanvasKit version does not support WebParagraph');
+    }
+    return _Bidi!;
+  }
 
   external SkParagraphBuilderNamespace get ParagraphBuilder;
   external SkParagraphStyle ParagraphStyle(SkParagraphStyleProperties properties);
   external SkTextStyle TextStyle(SkTextStyleProperties properties);
   external SkSurface MakeWebGLCanvasSurface(DomHTMLCanvasElement canvas);
   external SkSurface MakeSurface(double width, double height);
-
-  @JS('getDataBytes')
-  external JSUint8Array _getDataBytes(SkData skData);
-  Uint8List getDataBytes(SkData skData) => _getDataBytes(skData).toDart;
 
   // Text decoration enum is embedded in the CanvasKit object itself.
   external double get NoDecoration;
@@ -135,6 +132,9 @@ extension type CanvasKit(JSObject _) implements JSObject {
     DomOffscreenCanvas canvas,
     SkWebGLContextOptions options,
   );
+
+  /// Deletes the Emscripten WebGL context registered for [glContext].
+  external void deleteContext(double glContext);
   external SkGrContext? MakeGrContext(double glContext);
   external SkSurface? MakeOnScreenGLSurface(
     SkGrContext grContext,
@@ -147,10 +147,10 @@ extension type CanvasKit(JSObject _) implements JSObject {
 
   external SkSurface? MakeRenderTarget(SkGrContext grContext, int width, int height);
 
-  external SkSurface MakeSWCanvasSurface(DomHTMLCanvasElement canvas);
+  external SkSurface? MakeSWCanvasSurface(DomHTMLCanvasElement canvas);
 
   @JS('MakeSWCanvasSurface')
-  external SkSurface MakeOffscreenSWCanvasSurface(DomOffscreenCanvas canvas);
+  external SkSurface? MakeOffscreenSWCanvasSurface(DomOffscreenCanvas canvas);
 
   /// Creates an image from decoded pixels represented as a list of bytes.
   ///
@@ -160,8 +160,8 @@ extension type CanvasKit(JSObject _) implements JSObject {
   /// parameters specified in [SkImageInfo] passed [SkImage.readPixels] must
   /// match [info].
   @JS('MakeImage')
-  external SkImage? _MakeImage(SkImageInfo info, JSUint8Array pixels, double bytesPerRow);
-  SkImage? MakeImage(SkImageInfo info, Uint8List pixels, double bytesPerRow) =>
+  external SkImage? _MakeImage(SkImageInfo info, JSUint8Array pixels, int bytesPerRow);
+  SkImage? MakeImage(SkImageInfo info, Uint8List pixels, int bytesPerRow) =>
       _MakeImage(info, pixels.toJS, bytesPerRow);
 
   @JS('MakeLazyImageFromTextureSource')
@@ -174,11 +174,23 @@ extension type CanvasKit(JSObject _) implements JSObject {
     bool srcIsPremultiplied,
   );
 
-  SkImage? MakeLazyImageFromTextureSourceWithInfo(Object src, SkPartialImageInfo info) =>
-      _MakeLazyImageFromTextureSource2(src.toJSAnyShallow, info);
+  SkImage? MakeLazyImageFromTextureSourceWithInfo(Object src, SkPartialImageInfo info) {
+    assert(
+      !CanvasKitRenderer.instance.isSoftware,
+      'Cannot use `MakeLazyImageFromTextureSourceWithInfo` in CPU-only mode.',
+    );
+    return _MakeLazyImageFromTextureSource2(src.toJSAnyShallow, info);
+  }
 
-  SkImage? MakeLazyImageFromImageBitmap(DomImageBitmap imageBitmap, bool hasPremultipliedAlpha) =>
-      _MakeLazyImageFromTextureSource3(imageBitmap, 0, hasPremultipliedAlpha);
+  SkImage? MakeLazyImageFromImageBitmap(DomImageBitmap imageBitmap, bool hasPremultipliedAlpha) {
+    assert(
+      !CanvasKitRenderer.instance.isSoftware,
+      'Cannot use `MakeLazyImageFromImageBitmap` in CPU-only mode.',
+    );
+    return _MakeLazyImageFromTextureSource3(imageBitmap, 0, hasPremultipliedAlpha);
+  }
+
+  external SkImage? MakeImageFromCanvasImageSource(JSAny src);
 }
 
 extension type CanvasKitModule(JSObject _) implements JSObject {
@@ -214,13 +226,20 @@ extension type SkSurface(JSObject _) implements JSObject {
   external double width();
   external double height();
   external void dispose();
-  external SkImage makeImageSnapshot();
+
+  /// Returns `null` if Skia fails to create the snapshot.
+  external SkImage? makeImageSnapshot();
 }
 
-extension type SkGrContext(JSObject _) implements JSObject {
+extension type SkGrContext(JSObject _) implements SkDeletable {
   external void setResourceCacheLimitBytes(double limit);
   external void releaseResourcesAndAbandonContext();
-  external void delete();
+}
+
+/// A value of a CanvasKit enum, such as `CanvasKit.BlendMode.SrcOver`.
+extension type SkEnumValue(JSObject _) implements JSObject {
+  /// The numeric value of the C++ enum constant.
+  external double get value;
 }
 
 extension type SkFontSlantEnum(JSObject _) implements JSObject {
@@ -229,9 +248,7 @@ extension type SkFontSlantEnum(JSObject _) implements JSObject {
 }
 
 @JS('window.flutterCanvasKit.FontSlant')
-extension type SkFontSlant(JSObject _) implements JSObject {
-  external double get value;
-}
+extension type SkFontSlant(JSObject _) implements SkEnumValue {}
 
 final List<SkFontSlant> _skFontSlants = <SkFontSlant>[
   canvasKit.FontSlant.Upright,
@@ -254,9 +271,7 @@ extension type SkFontWeightEnum(JSObject _) implements JSObject {
   external SkFontWeight get ExtraBlack;
 }
 
-extension type SkFontWeight(JSObject _) implements JSObject {
-  external double get value;
-}
+extension type SkFontWeight(JSObject _) implements SkEnumValue {}
 
 final List<SkFontWeight> _skFontWeights = <SkFontWeight>[
   canvasKit.FontWeight.Thin,
@@ -279,27 +294,14 @@ extension type SkAffinityEnum(JSObject _) implements JSObject {
   external SkAffinity get Downstream;
 }
 
-extension type SkAffinity(JSObject _) implements JSObject {
-  external double get value;
-}
-
-final List<SkAffinity> _skAffinitys = <SkAffinity>[
-  canvasKit.Affinity.Upstream,
-  canvasKit.Affinity.Downstream,
-];
-
-SkAffinity toSkAffinity(ui.TextAffinity affinity) {
-  return _skAffinitys[affinity.index];
-}
+extension type SkAffinity(JSObject _) implements SkEnumValue {}
 
 extension type SkTextDirectionEnum(JSObject _) implements JSObject {
   external SkTextDirection get RTL;
   external SkTextDirection get LTR;
 }
 
-extension type SkTextDirection(JSObject _) implements JSObject {
-  external double get value;
-}
+extension type SkTextDirection(JSObject _) implements SkEnumValue {}
 
 // Flutter enumerates text directions as RTL, LTR, while CanvasKit
 // enumerates them LTR, RTL.
@@ -321,9 +323,7 @@ extension type SkTextAlignEnum(JSObject _) implements JSObject {
   external SkTextAlign get End;
 }
 
-extension type SkTextAlign(JSObject _) implements JSObject {
-  external double get value;
-}
+extension type SkTextAlign(JSObject _) implements SkEnumValue {}
 
 final List<SkTextAlign> _skTextAligns = <SkTextAlign>[
   canvasKit.TextAlign.Left,
@@ -345,9 +345,7 @@ extension type SkTextHeightBehaviorEnum(JSObject _) implements JSObject {
   external SkTextHeightBehavior get DisableAll;
 }
 
-extension type SkTextHeightBehavior(JSObject _) implements JSObject {
-  external double get value;
-}
+extension type SkTextHeightBehavior(JSObject _) implements SkEnumValue {}
 
 final List<SkTextHeightBehavior> _skTextHeightBehaviors = <SkTextHeightBehavior>[
   canvasKit.TextHeightBehavior.All,
@@ -372,9 +370,7 @@ extension type SkRectHeightStyleEnum(JSObject _) implements JSObject {
   external SkRectHeightStyle get Strut;
 }
 
-extension type SkRectHeightStyle(JSObject _) implements JSObject {
-  external double get value;
-}
+extension type SkRectHeightStyle(JSObject _) implements SkEnumValue {}
 
 final List<SkRectHeightStyle> _skRectHeightStyles = <SkRectHeightStyle>[
   canvasKit.RectHeightStyle.Tight,
@@ -394,9 +390,7 @@ extension type SkRectWidthStyleEnum(JSObject _) implements JSObject {
   external SkRectWidthStyle get Max;
 }
 
-extension type SkRectWidthStyle(JSObject _) implements JSObject {
-  external double get value;
-}
+extension type SkRectWidthStyle(JSObject _) implements SkEnumValue {}
 
 final List<SkRectWidthStyle> _skRectWidthStyles = <SkRectWidthStyle>[
   canvasKit.RectWidthStyle.Tight,
@@ -414,9 +408,7 @@ extension type SkVertexModeEnum(JSObject _) implements JSObject {
   external SkVertexMode get TriangleFan;
 }
 
-extension type SkVertexMode(JSObject _) implements JSObject {
-  external double get value;
-}
+extension type SkVertexMode(JSObject _) implements SkEnumValue {}
 
 final List<SkVertexMode> _skVertexModes = <SkVertexMode>[
   canvasKit.VertexMode.Triangles,
@@ -434,9 +426,7 @@ extension type SkPointModeEnum(JSObject _) implements JSObject {
   external SkPointMode get Polygon;
 }
 
-extension type SkPointMode(JSObject _) implements JSObject {
-  external double get value;
-}
+extension type SkPointMode(JSObject _) implements SkEnumValue {}
 
 final List<SkPointMode> _skPointModes = <SkPointMode>[
   canvasKit.PointMode.Points,
@@ -453,9 +443,7 @@ extension type SkClipOpEnum(JSObject _) implements JSObject {
   external SkClipOp get Intersect;
 }
 
-extension type SkClipOp(JSObject _) implements JSObject {
-  external double get value;
-}
+extension type SkClipOp(JSObject _) implements SkEnumValue {}
 
 final List<SkClipOp> _skClipOps = <SkClipOp>[
   canvasKit.ClipOp.Difference,
@@ -471,9 +459,7 @@ extension type SkFillTypeEnum(JSObject _) implements JSObject {
   external SkFillType get EvenOdd;
 }
 
-extension type SkFillType(JSObject _) implements JSObject {
-  external double get value;
-}
+extension type SkFillType(JSObject _) implements SkEnumValue {}
 
 final List<SkFillType> _skFillTypes = <SkFillType>[
   canvasKit.FillType.Winding,
@@ -484,6 +470,16 @@ SkFillType toSkFillType(ui.PathFillType fillType) {
   return _skFillTypes[fillType.index];
 }
 
+ui.PathFillType fromSkFillType(SkFillType fillType) {
+  if (fillType == canvasKit.FillType.Winding) {
+    return ui.PathFillType.nonZero;
+  }
+  if (fillType == canvasKit.FillType.EvenOdd) {
+    return ui.PathFillType.evenOdd;
+  }
+  throw UnimplementedError('Unsupported SkFillType: $fillType');
+}
+
 extension type SkPathOpEnum(JSObject _) implements JSObject {
   external SkPathOp get Difference;
   external SkPathOp get Intersect;
@@ -492,9 +488,7 @@ extension type SkPathOpEnum(JSObject _) implements JSObject {
   external SkPathOp get ReverseDifference;
 }
 
-extension type SkPathOp(JSObject _) implements JSObject {
-  external double get value;
-}
+extension type SkPathOp(JSObject _) implements SkEnumValue {}
 
 final List<SkPathOp> _skPathOps = <SkPathOp>[
   canvasKit.PathOp.Difference,
@@ -515,9 +509,7 @@ extension type SkBlurStyleEnum(JSObject _) implements JSObject {
   external SkBlurStyle get Inner;
 }
 
-extension type SkBlurStyle(JSObject _) implements JSObject {
-  external double get value;
-}
+extension type SkBlurStyle(JSObject _) implements SkEnumValue {}
 
 final List<SkBlurStyle> _skBlurStyles = <SkBlurStyle>[
   canvasKit.BlurStyle.Normal,
@@ -536,9 +528,7 @@ extension type SkStrokeCapEnum(JSObject _) implements JSObject {
   external SkStrokeCap get Square;
 }
 
-extension type SkStrokeCap(JSObject _) implements JSObject {
-  external double get value;
-}
+extension type SkStrokeCap(JSObject _) implements SkEnumValue {}
 
 final List<SkStrokeCap> _skStrokeCaps = <SkStrokeCap>[
   canvasKit.StrokeCap.Butt,
@@ -555,9 +545,7 @@ extension type SkPaintStyleEnum(JSObject _) implements JSObject {
   external SkPaintStyle get Fill;
 }
 
-extension type SkPaintStyle(JSObject _) implements JSObject {
-  external double get value;
-}
+extension type SkPaintStyle(JSObject _) implements SkEnumValue {}
 
 final List<SkPaintStyle> _skPaintStyles = <SkPaintStyle>[
   canvasKit.PaintStyle.Fill,
@@ -600,9 +588,7 @@ extension type SkBlendModeEnum(JSObject _) implements JSObject {
   external SkBlendMode get Luminosity;
 }
 
-extension type SkBlendMode(JSObject _) implements JSObject {
-  external double get value;
-}
+extension type SkBlendMode(JSObject _) implements SkEnumValue {}
 
 final List<SkBlendMode> _skBlendModes = <SkBlendMode>[
   canvasKit.BlendMode.Clear,
@@ -646,9 +632,7 @@ extension type SkStrokeJoinEnum(JSObject _) implements JSObject {
   external SkStrokeJoin get Bevel;
 }
 
-extension type SkStrokeJoin(JSObject _) implements JSObject {
-  external double get value;
-}
+extension type SkStrokeJoin(JSObject _) implements SkEnumValue {}
 
 final List<SkStrokeJoin> _skStrokeJoins = <SkStrokeJoin>[
   canvasKit.StrokeJoin.Miter,
@@ -667,9 +651,7 @@ extension type SkTileModeEnum(JSObject _) implements JSObject {
   external SkTileMode get Decal;
 }
 
-extension type SkTileMode(JSObject _) implements JSObject {
-  external double get value;
-}
+extension type SkTileMode(JSObject _) implements SkEnumValue {}
 
 final List<SkTileMode> _skTileModes = <SkTileMode>[
   canvasKit.TileMode.Clamp,
@@ -687,9 +669,7 @@ extension type SkFilterModeEnum(JSObject _) implements JSObject {
   external SkFilterMode get Linear;
 }
 
-extension type SkFilterMode(JSObject _) implements JSObject {
-  external double get value;
-}
+extension type SkFilterMode(JSObject _) implements SkEnumValue {}
 
 SkFilterMode toSkFilterMode(ui.FilterQuality filterQuality) {
   return filterQuality == ui.FilterQuality.none
@@ -703,9 +683,7 @@ extension type SkMipmapModeEnum(JSObject _) implements JSObject {
   external SkMipmapMode get Linear;
 }
 
-extension type SkMipmapMode(JSObject _) implements JSObject {
-  external double get value;
-}
+extension type SkMipmapMode(JSObject _) implements SkEnumValue {}
 
 SkMipmapMode toSkMipmapMode(ui.FilterQuality filterQuality) {
   return filterQuality == ui.FilterQuality.medium
@@ -719,9 +697,7 @@ extension type SkAlphaTypeEnum(JSObject _) implements JSObject {
   external SkAlphaType get Unpremul;
 }
 
-extension type SkAlphaType(JSObject _) implements JSObject {
-  external double get value;
-}
+extension type SkAlphaType(JSObject _) implements SkEnumValue {}
 
 extension type SkColorTypeEnum(JSObject _) implements JSObject {
   external SkColorType get Alpha_8;
@@ -737,11 +713,9 @@ extension type SkColorTypeEnum(JSObject _) implements JSObject {
   external SkColorType get RGBA_F32;
 }
 
-extension type SkColorType(JSObject _) implements JSObject {
-  external double get value;
-}
+extension type SkColorType(JSObject _) implements SkEnumValue {}
 
-extension type SkAnimatedImage(JSObject _) implements JSObject {
+extension type SkAnimatedImage(JSObject _) implements SkDeletable {
   external double getFrameCount();
 
   external double getRepetitionCount();
@@ -757,18 +731,9 @@ extension type SkAnimatedImage(JSObject _) implements JSObject {
   external double width();
 
   external double height();
-
-  /// Deletes the C++ object.
-  ///
-  /// This object is no longer usable after calling this method.
-  external void delete();
-
-  external bool isDeleted();
 }
 
-extension type SkImage(JSObject _) implements JSObject {
-  external void delete();
-
+extension type SkImage(JSObject _) implements SkDeletable {
   external double width();
 
   external double height();
@@ -815,8 +780,6 @@ extension type SkImage(JSObject _) implements JSObject {
   Uint8List? encodeToBytes() => _encodeToBytes()?.toDart;
 
   external bool isAliasOf(SkImage other);
-
-  external bool isDeleted();
 }
 
 extension type SkShaderNamespace(JSObject _) implements JSObject {
@@ -936,9 +899,7 @@ extension type SkShaderNamespace(JSObject _) implements JSObject {
   );
 }
 
-extension type SkShader(JSObject _) implements JSObject {
-  external void delete();
-}
+extension type SkShader(JSObject _) implements SkDeletable {}
 
 extension type SkMaskFilterNamespace(JSObject _) implements JSObject {
   // Creates a blur MaskFilter.
@@ -952,7 +913,7 @@ extension type SkMaskFilterNamespace(JSObject _) implements JSObject {
 //
 //     external SkPaint SkPaint();
 @JS('window.flutterCanvasKit.Paint')
-extension type SkPaint._(JSObject _) implements JSObject {
+extension type SkPaint._(JSObject _) implements SkDeletable {
   external SkPaint();
 
   external void setBlendMode(SkBlendMode blendMode);
@@ -968,7 +929,6 @@ extension type SkPaint._(JSObject _) implements JSObject {
   external void setColorFilter(SkColorFilter? colorFilter);
   external void setStrokeMiter(double miterLimit);
   external void setImageFilter(SkImageFilter? imageFilter);
-  external void delete();
 }
 
 extension type CkFilterOptions(JSObject _) implements JSObject {}
@@ -1001,9 +961,7 @@ CkFilterOptions toSkFilterOptions(ui.FilterQuality filterQuality) {
   return _filterOptions[filterQuality]!;
 }
 
-extension type SkMaskFilter(JSObject _) implements JSObject {
-  external void delete();
-}
+extension type SkMaskFilter(JSObject _) implements SkDeletable {}
 
 extension type SkColorFilterNamespace(JSObject _) implements JSObject {
   @JS('MakeBlend')
@@ -1024,12 +982,10 @@ extension type SkColorFilterNamespace(JSObject _) implements JSObject {
   external SkColorFilter MakeCompose(SkColorFilter? outer, SkColorFilter inner);
 }
 
-extension type SkColorFilter(JSObject _) implements JSObject {
-  external void delete();
-}
+extension type SkColorFilter(JSObject _) implements SkDeletable {}
 
 extension type SkImageFilterNamespace(JSObject _) implements JSObject {
-  external SkImageFilter MakeBlur(
+  external SkImageFilter? MakeBlur(
     double sigmaX,
     double sigmaY,
     SkTileMode tileMode,
@@ -1037,45 +993,41 @@ extension type SkImageFilterNamespace(JSObject _) implements JSObject {
   );
 
   @JS('MakeMatrixTransform')
-  external SkImageFilter _MakeMatrixTransform(
+  external SkImageFilter? _MakeMatrixTransform(
     JSFloat32Array matrix, // 3x3 matrix
     CkFilterOptions filterOptions,
     void input, // we don't use this yet
   );
-  SkImageFilter MakeMatrixTransform(
+  SkImageFilter? MakeMatrixTransform(
     Float32List matrix, // 3x3 matrix
     CkFilterOptions filterOptions,
     void input, // we don't use this yet
   ) => _MakeMatrixTransform(matrix.toJS, filterOptions, input);
 
-  external SkImageFilter MakeColorFilter(
+  external SkImageFilter? MakeColorFilter(
     SkColorFilter colorFilter,
     void input, // we don't use this yet
   );
 
-  external SkImageFilter MakeCompose(SkImageFilter outer, SkImageFilter inner);
+  external SkImageFilter? MakeCompose(SkImageFilter? outer, SkImageFilter? inner);
 
-  external SkImageFilter MakeDilate(
+  external SkImageFilter? MakeDilate(
     double radiusX,
     double radiusY,
     void input, // we don't use this yet
   );
 
-  external SkImageFilter MakeErode(
+  external SkImageFilter? MakeErode(
     double radiusX,
     double radiusY,
     void input, // we don't use this yet
   );
 }
 
-extension type SkImageFilter(JSObject _) implements JSObject {
-  external void delete();
-
-  external bool isDeleted();
-
+extension type SkImageFilter(JSObject _) implements SkDeletable {
   @JS('getOutputBounds')
-  external JSInt32Array _getOutputBounds(JSFloat32Array bounds);
-  Int32List getOutputBounds(Float32List bounds) => _getOutputBounds(bounds.toJS).toDart;
+  external JSInt32Array? _getOutputBounds(JSFloat32Array bounds);
+  Int32List? getOutputBounds(Float32List bounds) => _getOutputBounds(bounds.toJS)?.toDart;
 }
 
 extension type SkPathNamespace(JSObject _) implements JSObject {
@@ -1092,9 +1044,9 @@ extension type SkPathNamespace(JSObject _) implements JSObject {
 /// column major order) to an SkM44 which is a 4x4 matrix represented
 /// as a [Float32List] in row major order.
 Float32List toSkM44FromFloat32(Float32List matrix4) {
-  final Float32List skM44 = Float32List(16);
-  for (int r = 0; r < 4; r++) {
-    for (int c = 0; c < 4; c++) {
+  final skM44 = Float32List(16);
+  for (var r = 0; r < 4; r++) {
+    for (var c = 0; c < 4; c++) {
       skM44[c * 4 + r] = matrix4[r * 4 + c];
     }
   }
@@ -1111,8 +1063,8 @@ const List<int> _skMatrixIndexToMatrix4Index = <int>[
 /// Converts a 4x4 Flutter matrix (represented as a [Float32List]) to an
 /// SkMatrix, which is a 3x3 transform matrix.
 Float32List toSkMatrixFromFloat32(Float32List matrix4) {
-  final Float32List skMatrix = Float32List(9);
-  for (int i = 0; i < 9; ++i) {
+  final skMatrix = Float32List(9);
+  for (var i = 0; i < 9; ++i) {
     final int matrix4Index = _skMatrixIndexToMatrix4Index[i];
     if (matrix4Index < matrix4.length) {
       skMatrix[i] = matrix4[matrix4Index];
@@ -1126,8 +1078,8 @@ Float32List toSkMatrixFromFloat32(Float32List matrix4) {
 /// Converts a 4x4 Flutter matrix (represented as a [Float32List]) to an
 /// SkMatrix, which is a 3x3 transform matrix.
 Float32List toSkMatrixFromFloat64(Float64List matrix4) {
-  final Float32List skMatrix = Float32List(9);
-  for (int i = 0; i < 9; ++i) {
+  final skMatrix = Float32List(9);
+  for (var i = 0; i < 9; ++i) {
     final int matrix4Index = _skMatrixIndexToMatrix4Index[i];
     if (matrix4Index < matrix4.length) {
       skMatrix[i] = matrix4[matrix4Index];
@@ -1142,7 +1094,7 @@ Float32List toSkMatrixFromFloat64(Float64List matrix4) {
 ///
 /// The returned list can be passed to CanvasKit API that take points.
 Float32List toSkPoint(ui.Offset offset) {
-  final Float32List point = Float32List(2);
+  final point = Float32List(2);
   point[0] = offset.dx;
   point[1] = offset.dy;
   return point;
@@ -1162,8 +1114,8 @@ Float32List toSkColorStops(List<double>? colorStops) {
   }
 
   final int len = colorStops.length;
-  final Float32List skColorStops = Float32List(len);
-  for (int i = 0; i < len; i++) {
+  final skColorStops = Float32List(len);
+  for (var i = 0; i < len; i++) {
     skColorStops[i] = colorStops[i];
   }
   return skColorStops;
@@ -1292,9 +1244,32 @@ Float32List toSharedSkColor3(ui.Color color) {
 final SkFloat32List _sharedSkColor3 = mallocFloat32List(4);
 
 @JS('window.flutterCanvasKit.Path')
-extension type SkPath._(JSObject _) implements JSObject {
-  external SkPath();
-  external SkPath.from(SkPath other);
+extension type SkPath._(JSObject _) implements SkDeletable {
+  external SkFillType getFillType();
+  external void setFillType(SkFillType fillType);
+
+  @JS('getBounds')
+  external JSFloat32Array _getBounds();
+  Float32List getBounds() => _getBounds().toDart;
+
+  external bool contains(double x, double y);
+
+  external String toSVGString();
+  external bool isEmpty();
+  external SkPath copy();
+
+  /// Serializes the path into a list of commands.
+  ///
+  /// The list can be used to create a new [SkPath] using
+  /// [CanvasKit.Path.MakeFromCmds].
+  @JS('toCmds')
+  external JSAny _toCmds();
+  List<dynamic> toCmds() => _toCmds().toObjectShallow as List<dynamic>;
+}
+
+@JS('window.flutterCanvasKit.PathBuilder')
+extension type SkPathBuilder._(JSObject _) implements SkDeletable {
+  external SkPathBuilder([SkPath skPath]);
 
   external void setFillType(SkFillType fillType);
 
@@ -1322,9 +1297,9 @@ extension type SkPath._(JSObject _) implements JSObject {
     bool extendPath,
   );
 
-  @JS('addPoly')
-  external void _addPoly(JSFloat32Array points, bool close);
-  void addPoly(Float32List points, bool close) => _addPoly(points.toJS, close);
+  @JS('addPolygon')
+  external void _addPolygon(JSFloat32Array points, bool close);
+  void addPolygon(Float32List points, bool close) => _addPolygon(points.toJS, close);
 
   @JS('addRRect')
   external void _addRRect(JSFloat32Array rrect, bool counterClockWise);
@@ -1386,9 +1361,9 @@ extension type SkPath._(JSObject _) implements JSObject {
   external void rMoveTo(double x, double y);
   external void rQuadTo(double x1, double y1, double x2, double y2);
   external void reset();
-  external String toSVGString();
+
   external bool isEmpty();
-  external SkPath copy();
+
   external void transform(
     double scaleX,
     double skewX,
@@ -1401,26 +1376,17 @@ extension type SkPath._(JSObject _) implements JSObject {
     double pers2,
   );
 
-  /// Serializes the path into a list of commands.
-  ///
-  /// The list can be used to create a new [SkPath] using
-  /// [CanvasKit.Path.MakeFromCmds].
-  @JS('toCmds')
-  external JSAny _toCmds();
-  List<dynamic> toCmds() => _toCmds().toObjectShallow as List<dynamic>;
-
-  external void delete();
+  external SkPath snapshot();
 }
 
 @JS('window.flutterCanvasKit.ContourMeasureIter')
-extension type SkContourMeasureIter._(JSObject _) implements JSObject {
+extension type SkContourMeasureIter._(JSObject _) implements SkDeletable {
   external SkContourMeasureIter(SkPath path, bool forceClosed, double resScale);
 
   external SkContourMeasure? next();
-  external void delete();
 }
 
-extension type SkContourMeasure(JSObject _) implements JSObject {
+extension type SkContourMeasure(JSObject _) implements SkDeletable {
   external SkPath getSegment(double start, double end, bool startWithMoveTo);
 
   @JS('getPosTan')
@@ -1429,12 +1395,11 @@ extension type SkContourMeasure(JSObject _) implements JSObject {
 
   external bool isClosed();
   external double length();
-  external void delete();
 }
 
 // TODO(hterkelsen): Use a shared malloc'ed array for performance.
 Float32List toSkRect(ui.Rect rect) {
-  final Float32List skRect = Float32List(4);
+  final skRect = Float32List(4);
   skRect[0] = rect.left;
   skRect[1] = rect.top;
   skRect[2] = rect.right;
@@ -1457,7 +1422,7 @@ ui.Rect rectFromSkIRect(Int32List skIRect) {
 
 // TODO(hterkelsen): Use a shared malloc'ed array for performance.
 Float32List toSkRRect(ui.RRect rrect) {
-  final Float32List skRRect = Float32List(12);
+  final skRRect = Float32List(12);
   skRRect[0] = rrect.left;
   skRRect[1] = rrect.top;
   skRRect[2] = rrect.right;
@@ -1473,16 +1438,6 @@ Float32List toSkRRect(ui.RRect rrect) {
   return skRRect;
 }
 
-// TODO(hterkelsen): Use a shared malloc'ed array for performance.
-Float32List toOuterSkRect(ui.RRect rrect) {
-  final Float32List skRect = Float32List(4);
-  skRect[0] = rrect.left;
-  skRect[1] = rrect.top;
-  skRect[2] = rrect.right;
-  skRect[3] = rrect.bottom;
-  return skRect;
-}
-
 /// Encodes a list of offsets to CanvasKit-compatible point array.
 ///
 /// Uses `CanvasKit.Malloc` to allocate storage for the points in the WASM
@@ -1493,7 +1448,7 @@ SkFloat32List toMallocedSkPoints(List<ui.Offset> points) {
   final int len = points.length;
   final SkFloat32List skPoints = mallocFloat32List(len * 2);
   final Float32List list = skPoints.toTypedArray();
-  for (int i = 0; i < len; i++) {
+  for (var i = 0; i < len; i++) {
     list[2 * i] = points[i].dx;
     list[2 * i + 1] = points[i].dy;
   }
@@ -1503,35 +1458,25 @@ SkFloat32List toMallocedSkPoints(List<ui.Offset> points) {
 /// Converts a list of [ui.Offset] into a flat list of points.
 Float32List toFlatSkPoints(List<ui.Offset> points) {
   final int len = points.length;
-  final Float32List result = Float32List(len * 2);
-  for (int i = 0; i < len; i++) {
+  final result = Float32List(len * 2);
+  for (var i = 0; i < len; i++) {
     result[2 * i] = points[i].dx;
     result[2 * i + 1] = points[i].dy;
   }
   return result;
 }
 
-/// Converts a list of [ui.Color] into a flat list of ints.
-Uint32List toFlatColors(List<ui.Color> colors) {
-  final int len = colors.length;
-  final Uint32List result = Uint32List(len);
-  for (int i = 0; i < len; i++) {
-    result[i] = colors[i].value;
-  }
-  return result;
-}
-
 Uint16List toUint16List(List<int> ints) {
   final int len = ints.length;
-  final Uint16List result = Uint16List(len);
-  for (int i = 0; i < len; i++) {
+  final result = Uint16List(len);
+  for (var i = 0; i < len; i++) {
     result[i] = ints[i];
   }
   return result;
 }
 
 @JS('window.flutterCanvasKit.PictureRecorder')
-extension type SkPictureRecorder._(JSObject _) implements JSObject {
+extension type SkPictureRecorder._(JSObject _) implements SkDeletable {
   external SkPictureRecorder();
 
   @JS('beginRecording')
@@ -1539,7 +1484,6 @@ extension type SkPictureRecorder._(JSObject _) implements JSObject {
   SkCanvas beginRecording(Float32List bounds) => _beginRecording(bounds.toJS, true);
 
   external SkPicture finishRecordingAsPicture();
-  external void delete();
 }
 
 /// We do not use the `delete` method (which may be removed in the future anyway).
@@ -1595,6 +1539,7 @@ extension type SkCanvas(JSObject _) implements JSObject {
     SkPaint paint,
     SkBlendMode blendMode,
     JSUint32Array? colors,
+    CkFilterOptions sampling,
   );
   void drawAtlas(
     SkImage image,
@@ -1603,7 +1548,8 @@ extension type SkCanvas(JSObject _) implements JSObject {
     SkPaint paint,
     SkBlendMode blendMode,
     Uint32List? colors,
-  ) => _drawAtlas(image, rects.toJS, rstTransforms.toJS, paint, blendMode, colors?.toJS);
+    CkFilterOptions sampling,
+  ) => _drawAtlas(image, rects.toJS, rstTransforms.toJS, paint, blendMode, colors?.toJS, sampling);
 
   external void drawCircle(double x, double y, double radius, SkPaint paint);
   external void drawColorInt(double color, SkBlendMode blendMode);
@@ -1670,14 +1616,14 @@ extension type SkCanvas(JSObject _) implements JSObject {
   @JS('drawImageNine')
   external void _drawImageNine(
     SkImage image,
-    JSFloat32Array center,
+    JSInt32Array center,
     JSFloat32Array dst,
     SkFilterMode filterMode,
     SkPaint paint,
   );
   void drawImageNine(
     SkImage image,
-    Float32List center,
+    Int32List center,
     Float32List dst,
     SkFilterMode filterMode,
     SkPaint paint,
@@ -1777,9 +1723,7 @@ extension type SkCanvas(JSObject _) implements JSObject {
   external void drawParagraph(SkParagraph paragraph, double x, double y);
 }
 
-extension type SkPicture(JSObject _) implements JSObject {
-  external void delete();
-
+extension type SkPicture(JSObject _) implements SkDeletable {
   @JS('cullRect')
   external JSFloat32Array _cullRect();
 
@@ -1800,6 +1744,7 @@ extension type BidiIndex(JSObject _) implements JSObject {
 
 extension type BidiNamespace(JSObject _) implements JSObject {
   @JS('getBidiRegions')
+  // TODO(jlavrova): Use a JSInt32Array return type instead of `List<BidiIndex>`
   external JSArray<JSAny?> _getBidiRegions(String text, SkTextDirection dir);
   List<BidiRegion> getBidiRegions(String text, ui.TextDirection dir) =>
       _getBidiRegions(text, toSkTextDirection(dir)).toDart.cast<BidiRegion>();
@@ -1809,16 +1754,6 @@ extension type BidiNamespace(JSObject _) implements JSObject {
   external JSArray<JSAny?> _reorderVisual(JSUint8Array visuals);
   List<BidiIndex> reorderVisual(Uint8List visuals) =>
       _reorderVisual(visuals.toJS).toDart.cast<BidiIndex>();
-}
-
-extension type CodeUnitInfo(JSObject _) implements JSObject {
-  external int get flags;
-}
-
-extension type CodeUnitsNamespace(JSObject _) implements JSObject {
-  @JS('compute')
-  external JSArray<JSAny?> _compute(String text);
-  List<CodeUnitInfo> compute(String text) => _compute(text).toDart.cast<CodeUnitInfo>();
 }
 
 extension type SkParagraphBuilderNamespace(JSObject _) implements JSObject {
@@ -1835,7 +1770,9 @@ extension type SkParagraphBuilderNamespace(JSObject _) implements JSObject {
   }
 }
 
-extension type SkParagraphBuilder(JSObject _) implements JSObject {
+final bool _ckRequiresClientICU = canvasKit.ParagraphBuilder.RequiresClientICU();
+
+extension type SkParagraphBuilder(JSObject _) implements SkDeletable {
   external void addText(String text);
   external void pushStyle(SkTextStyle textStyle);
   external void pushPaintStyle(SkTextStyle textStyle, SkPaint foreground, SkPaint background);
@@ -1853,6 +1790,21 @@ extension type SkParagraphBuilder(JSObject _) implements JSObject {
   // SkParagraphBuilder.getText() returns a utf8 string, we need to decode it
   // into a utf16 string.
   String getText() => utf8.decode(getTextUtf8().codeUnits);
+
+  /// Injects required ICU data into the [SkParagraphBuilder] instance if needed.
+  ///
+  /// This only works in the CanvasKit Chromium variant that's compiled
+  /// without ICU data. In other variants, it's a no-op.
+  void injectClientICUIfNeeded() {
+    if (!_ckRequiresClientICU) {
+      return;
+    }
+
+    final SegmentationResult result = segmentText(getText());
+    setWordsUtf16(result.words);
+    setGraphemeBreaksUtf16(result.graphemes);
+    setLineBreaksUtf16(result.breaks);
+  }
 
   @JS('setWordsUtf8')
   external void _setWordsUtf8(JSUint32Array words);
@@ -1879,7 +1831,6 @@ extension type SkParagraphBuilder(JSObject _) implements JSObject {
   void setLineBreaksUtf16(Uint32List lineBreaks) => _setLineBreaksUtf16(lineBreaks.toJS);
 
   external SkParagraph build();
-  external void delete();
 }
 
 extension type SkParagraphStyle(JSObject _) implements JSObject {}
@@ -1896,6 +1847,8 @@ extension type SkParagraphStyleProperties._(JSObject _) implements JSObject {
   external set strutStyle(SkStrutStyleProperties? strutStyle);
   external set replaceTabCharacters(bool? bool);
   external set applyRoundingHack(bool applyRoundingHack);
+  external set renderSoftHyphens(bool renderSoftHyphens);
+  external set softHyphenString(String? softHyphenString);
 }
 
 extension type SkTextStyle(JSObject _) implements JSObject {}
@@ -1908,9 +1861,7 @@ extension type SkTextDecorationStyleEnum(JSObject _) implements JSObject {
   external SkTextDecorationStyle get Wavy;
 }
 
-extension type SkTextDecorationStyle(JSObject _) implements JSObject {
-  external double get value;
-}
+extension type SkTextDecorationStyle(JSObject _) implements SkEnumValue {}
 
 final List<SkTextDecorationStyle> _skTextDecorationStyles = <SkTextDecorationStyle>[
   canvasKit.DecorationStyle.Solid,
@@ -1929,9 +1880,7 @@ extension type SkTextBaselineEnum(JSObject _) implements JSObject {
   external SkTextBaseline get Ideographic;
 }
 
-extension type SkTextBaseline(JSObject _) implements JSObject {
-  external double get value;
-}
+extension type SkTextBaseline(JSObject _) implements SkEnumValue {}
 
 final List<SkTextBaseline> _skTextBaselines = <SkTextBaseline>[
   canvasKit.TextBaseline.Alphabetic,
@@ -1951,9 +1900,7 @@ extension type SkPlaceholderAlignmentEnum(JSObject _) implements JSObject {
   external SkPlaceholderAlignment get Middle;
 }
 
-extension type SkPlaceholderAlignment(JSObject _) implements JSObject {
-  external double get value;
-}
+extension type SkPlaceholderAlignment(JSObject _) implements SkEnumValue {}
 
 final List<SkPlaceholderAlignment> _skPlaceholderAlignments = <SkPlaceholderAlignment>[
   canvasKit.PlaceholderAlignment.Baseline,
@@ -2070,26 +2017,13 @@ extension type SkFontVariation._(JSObject _) implements JSObject {
   external set value(double? v);
 }
 
-extension type SkTypeface(JSObject _) implements JSObject {}
-
-@JS('window.flutterCanvasKit.Font')
-extension type SkFont._(JSObject _) implements JSObject {
-  external SkFont(SkTypeface typeface);
-
-  @JS('getGlyphIDs')
-  external JSUint16Array _getGlyphIDs(String text);
-  Uint16List getGlyphIDs(String text) => _getGlyphIDs(text).toDart;
-
-  @JS('getGlyphBounds')
-  external void _getGlyphBounds(JSAny glyphs, SkPaint? paint, JSUint8Array? output);
-  void getGlyphBounds(List<int> glyphs, SkPaint? paint, Uint8List? output) =>
-      _getGlyphBounds(glyphs.toJSAnyShallow, paint, output?.toJS);
+extension type SkTypeface(JSObject _) implements SkDeletable {
+  /// Returns the family name of the typeface.
+  external String getFamilyName();
 }
 
-extension type SkFontMgr(JSObject _) implements JSObject {
+extension type SkFontMgr(JSObject _) implements SkDeletable {
   external String? getFamilyName(double fontId);
-
-  external void delete();
 
   @JS('MakeTypefaceFromData')
   external SkTypeface? _MakeTypefaceFromData(JSUint8Array font);
@@ -2103,10 +2037,9 @@ extension type TypefaceFontProvider(JSObject _) implements SkFontMgr {
   void registerFont(Uint8List font, String family) => _registerFont(font.toJS, family);
 }
 
-extension type SkFontCollection(JSObject _) implements JSObject {
+extension type SkFontCollection(JSObject _) implements SkDeletable {
   external void enableFontFallback();
   external void setDefaultFontManager(TypefaceFontProvider? fontManager);
-  external void delete();
 }
 
 extension type SkLineMetrics(JSObject _) implements JSObject {
@@ -2136,16 +2069,13 @@ extension type SkGlyphClusterInfo(JSObject _) implements JSObject {
 
   ui.GlyphInfo get _glyphInfo {
     final List<JSNumber> list = _bounds.toDart.cast<JSNumber>();
-    final ui.Rect bounds = ui.Rect.fromLTRB(
+    final bounds = ui.Rect.fromLTRB(
       list[0].toDartDouble,
       list[1].toDartDouble,
       list[2].toDartDouble,
       list[3].toDartDouble,
     );
-    final ui.TextRange textRange = ui.TextRange(
-      start: _textRange.start.toInt(),
-      end: _textRange.end.toInt(),
-    );
+    final textRange = ui.TextRange(start: _textRange.start.toInt(), end: _textRange.end.toInt());
     return ui.GlyphInfo(bounds, textRange, ui.TextDirection.values[_direction.value.toInt()]);
   }
 }
@@ -2162,7 +2092,7 @@ extension type SkRectWithDirection(JSObject _) implements JSObject {
   external SkTextDirection dir;
 }
 
-extension type SkParagraph(JSObject _) implements JSObject {
+extension type SkParagraph(JSObject _) implements SkDeletable {
   external double getAlphabeticBaseline();
   external bool didExceedMaxLines();
   external double getHeight();
@@ -2210,9 +2140,15 @@ extension type SkParagraph(JSObject _) implements JSObject {
   ui.GlyphInfo? getClosestGlyphInfoAt(double x, double y) =>
       _getClosestGlyphInfoAtCoordinate(x, y)?._glyphInfo;
 
+  @JS('unresolvedCodepoints')
+  external JSArray<JSNumber> _getUnresolvedCodePoints();
+  List<int> getUnresolvedCodePoints() {
+    final List<JSNumber> jsNumbers = _getUnresolvedCodePoints().toDart;
+    return List<int>.generate(jsNumbers.length, (int i) => jsNumbers[i].toDartInt);
+  }
+
   external SkTextRange getWordBoundary(double position);
   external void layout(double width);
-  external void delete();
 }
 
 extension type SkTextPosition(JSObject _) implements JSObject {
@@ -2225,9 +2161,7 @@ extension type SkTextRange(JSObject _) implements JSObject {
   external double get end;
 }
 
-extension type SkVertices(JSObject _) implements JSObject {
-  external void delete();
-}
+extension type SkVertices(JSObject _) implements SkDeletable {}
 
 extension type SkTonalColors._(JSObject _) implements JSObject {
   factory SkTonalColors({required Float32List ambient, required Float32List spot}) =>
@@ -2284,19 +2218,7 @@ extension type JsConstructor(JSObject _) implements JSObject {
   /// the `new` keyword, or the ES6 class name.
   ///
   /// This is useful for debugging.
-  external bool get name;
-}
-
-extension type SkData(JSObject _) implements JSObject {
-  external double size();
-
-  external bool isEmpty();
-
-  @JS('bytes')
-  external JSUint8Array _bytes();
-  Uint8List bytes() => _bytes().toDart;
-
-  external void delete();
+  external String get name;
 }
 
 extension type SkImageInfo._(JSObject _) implements JSObject {
@@ -2346,44 +2268,55 @@ extension type SkPartialImageInfo._(JSObject _) implements JSObject {
 }
 
 @JS('window.flutterCanvasKit.RuntimeEffect')
-extension type SkRuntimeEffect(JSObject _) implements JSObject {
-  @JS('makeShader')
-  external SkShader? _makeShader(JSAny uniforms);
-  SkShader? makeShader(SkFloat32List uniforms) => _makeShader(uniforms.toJSAnyShallow);
+extension type SkRuntimeEffect(JSObject _) implements SkDeletable {
+  external SkShader? makeShader(JSFloat32Array uniforms);
 
   @JS('makeShaderWithChildren')
-  external SkShader? _makeShaderWithChildren(JSAny uniforms, JSAny children);
-  SkShader? makeShaderWithChildren(SkFloat32List uniforms, List<Object?> children) =>
-      _makeShaderWithChildren(uniforms.toJSAnyShallow, children.toJSAnyShallow);
+  external SkShader? _makeShaderWithChildren(JSFloat32Array uniforms, JSAny children);
+  SkShader? makeShaderWithChildren(JSFloat32Array uniforms, List<Object?> children) =>
+      _makeShaderWithChildren(uniforms, children.toJSAnyShallow);
 }
 
 @JS('window.flutterCanvasKit.RuntimeEffect.Make')
-external SkRuntimeEffect? _MakeRuntimeEffect(String program);
-SkRuntimeEffect? MakeRuntimeEffect(String program) => _MakeRuntimeEffect(program);
+external SkRuntimeEffect? _MakeRuntimeEffect(String program, [JSFunction? onError]);
+
+/// Compiles [program] into a runtime effect, or returns null if it does not
+/// compile.
+///
+/// If the compilation fails, [onError] is called with the compiler error.
+SkRuntimeEffect? MakeRuntimeEffect(String program, {void Function(String error)? onError}) {
+  if (onError == null) {
+    return _MakeRuntimeEffect(program);
+  }
+  return _MakeRuntimeEffect(program, ((JSString error) => onError(error.toDart)).toJS);
+}
 
 const String _kFullCanvasKitJsFileName = 'canvaskit.js';
 const String _kChromiumCanvasKitJsFileName = 'chromium/canvaskit.js';
-const String _kWebParagraphCanvasKitJsFileName = 'experimental_webparagraph/canvaskit.js';
+const String _kWebParagraphCanvasKitJsFileName = 'webparagraph/canvaskit.js';
 
 String get _canvasKitBaseUrl => configuration.canvasKitBaseUrl;
 
 @visibleForTesting
 List<String> getCanvasKitJsFileNames(CanvasKitVariant variant) {
-  return switch (variant) {
-    CanvasKitVariant.auto => <String>[
-      if (_enableCanvasKitChromiumInAutoMode) _kChromiumCanvasKitJsFileName,
-      _kFullCanvasKitJsFileName,
-    ],
-    CanvasKitVariant.full => <String>[_kFullCanvasKitJsFileName],
-    CanvasKitVariant.chromium => <String>[_kChromiumCanvasKitJsFileName],
-    CanvasKitVariant.experimentalWebParagraph => <String>[_kWebParagraphCanvasKitJsFileName],
-  };
+  if (isWebParagraphEnabled) {
+    return <String>[_kWebParagraphCanvasKitJsFileName];
+  }
+  return [
+    ...switch (variant) {
+      CanvasKitVariant.auto => <String>[
+        if (_enableCanvasKitChromiumInAutoMode) _kChromiumCanvasKitJsFileName,
+        _kFullCanvasKitJsFileName,
+      ],
+      CanvasKitVariant.full => <String>[_kFullCanvasKitJsFileName],
+      CanvasKitVariant.chromium => <String>[_kChromiumCanvasKitJsFileName],
+    },
+  ];
 }
 
 Iterable<String> get _canvasKitJsUrls {
-  return getCanvasKitJsFileNames(
-    configuration.canvasKitVariant,
-  ).map((String filename) => '$_canvasKitBaseUrl$filename');
+  return getCanvasKitJsFileNames(configuration.canvasKitVariant)
+      .map((String filename) => '$_canvasKitBaseUrl$filename');
 }
 
 @visibleForTesting
@@ -2392,11 +2325,11 @@ String canvasKitWasmModuleUrl(String file, String canvasKitBase) => canvasKitBas
 /// Download and initialize the CanvasKit module.
 ///
 /// Downloads the CanvasKit JavaScript, then calls `CanvasKitInit` to download
-/// and intialize the CanvasKit wasm.
+/// and initialize the CanvasKit wasm.
 Future<CanvasKit> downloadCanvasKit() async {
   final CanvasKitModule canvasKitModule = await _downloadOneOf(_canvasKitJsUrls);
 
-  final CanvasKit canvasKit =
+  final canvasKit =
       (await canvasKitModule
               .defaultExport(
                 CanvasKitInitOptions(locateFile: createLocateFileCallback(canvasKitWasmModuleUrl)),
@@ -2419,7 +2352,7 @@ Future<CanvasKit> downloadCanvasKit() async {
 ///
 /// If none of the URLs can be downloaded, throws an [Exception].
 Future<CanvasKitModule> _downloadOneOf(Iterable<String> urls) async {
-  for (final String url in urls) {
+  for (final url in urls) {
     try {
       return await _downloadCanvasKitJs(url);
     } catch (_) {

@@ -333,7 +333,8 @@ import java.util.List;
 
     FlutterEngineGroup group =
         engineGroup == null
-            ? new FlutterEngineGroup(host.getContext(), host.getFlutterShellArgs().toArray())
+            ? new FlutterEngineGroup(
+                host.getContext(), host.getFlutterEngineFlags().toArray(new String[0]))
             : engineGroup;
     flutterEngine =
         group.createAndRunEngine(
@@ -369,7 +370,6 @@ import java.util.List;
    * </ol>
    */
   @NonNull
-  @RequiresApi(API_LEVELS.API_24)
   View onCreateView(
       LayoutInflater inflater,
       @Nullable ViewGroup container,
@@ -521,10 +521,14 @@ import java.util.List;
   }
 
   private String maybeGetInitialRouteFromIntent(Intent intent) {
-    if (host.shouldHandleDeeplinking()) {
+    if (intent != null && host.shouldHandleDeeplinking()) {
       Uri data = intent.getData();
-      if (data != null) {
-        return data.toString();
+      if (data != null && host.getActivity() != null) {
+        if (IntentUtils.isIntentSelfSent(host.getActivity())) {
+          return data.toString();
+        } else if (IntentUtils.isIntentValidForDeeplinking(intent, host.getActivity())) {
+          return data.toString();
+        }
       }
     }
     return null;
@@ -571,6 +575,7 @@ import java.util.List;
   void onResume() {
     Log.v(TAG, "onResume()");
     ensureAlive();
+    flutterEngine.getRenderer().restoreSurfaceProducers();
     if (host.shouldDispatchAppLifecycleState() && flutterEngine != null) {
       flutterEngine.getLifecycleChannel().appIsResumed();
     }
@@ -667,7 +672,6 @@ import java.util.List;
    *
    * <p>This method removes this delegate's {@link FlutterView}'s {@link FlutterUiDisplayListener}.
    */
-  @RequiresApi(API_LEVELS.API_24)
   void onDestroyView() {
     Log.v(TAG, "onDestroyView()");
     ensureAlive();
@@ -1091,9 +1095,20 @@ import java.util.List;
     @NonNull
     Lifecycle getLifecycle();
 
-    /** Returns the {@link FlutterShellArgs} that should be used when initializing Flutter. */
+    /** Returns the engine arguments that should be used when initializing Flutter. */
     @NonNull
-    FlutterShellArgs getFlutterShellArgs();
+    List<String> getFlutterEngineFlags();
+
+    /**
+     * Returns the {@link FlutterShellArgs} that should be used when initializing Flutter.
+     *
+     * @deprecated Use {@link #getFlutterEngineFlags()} instead.
+     */
+    @NonNull
+    @Deprecated
+    default FlutterShellArgs getFlutterShellArgs() {
+      return new FlutterShellArgs(getFlutterEngineFlags());
+    }
 
     /**
      * Returns the ID of a statically cached {@link io.flutter.embedding.engine.FlutterEngine} to
@@ -1324,5 +1339,29 @@ import java.util.List;
     boolean attachToEngineAutomatically();
 
     boolean getBackCallbackState();
+  }
+
+  /** Checks if {@link #getFlutterShellArgs()} has been overridden by the host. */
+  static boolean isGetFlutterShellArgsOverridden(@NonNull Class<?> baseClass, @NonNull Host host) {
+    try {
+      Class<?> declaringClass =
+          host.getClass().getMethod("getFlutterShellArgs").getDeclaringClass();
+      if (declaringClass != baseClass) {
+        String className = declaringClass.getName();
+        if (className.contains("Mockito")
+            || className.contains("ByteBuddy")
+            || className.contains("$Proxy")
+            || declaringClass.isSynthetic()) {
+          return false;
+        }
+        Log.w(
+            baseClass.getSimpleName(),
+            "FlutterShellArgs is deprecated and will be removed in the next stable release. Migrate to getFlutterEngineFlags. See https://docs.flutter.dev/release/breaking-changes/restrict-android-engine-flags-release-mode for details.");
+        return true;
+      }
+      return false;
+    } catch (NoSuchMethodException | SecurityException e) {
+      return false;
+    }
   }
 }

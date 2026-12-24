@@ -66,6 +66,7 @@ class FakeResponse {
     this.statusCode = HttpStatus.ok,
     this.body = const <int>[],
     this.headers = const <String, List<String>>{},
+    this.bodyError,
   });
 
   static const empty = FakeResponse();
@@ -73,6 +74,10 @@ class FakeResponse {
   final int statusCode;
   final List<int> body;
   final Map<String, List<String>> headers;
+
+  /// If non-null, the response body stream emits this error after [body],
+  /// simulating a connection that drops while receiving data.
+  final Exception? bodyError;
 }
 
 /// A fake implementation of the HttpClient used for testing.
@@ -95,7 +100,7 @@ class FakeHttpClient implements HttpClient {
   final List<FakeRequest> _requests;
 
   @override
-  var autoUncompress = true;
+  bool autoUncompress = true;
 
   @override
   Duration? connectionTimeout;
@@ -276,22 +281,22 @@ class _FakeHttpClientRequest implements HttpClientRequest {
   final StackTrace _stackTrace;
 
   @override
-  var bufferOutput = true;
+  bool bufferOutput = true;
 
   @override
-  var contentLength = 0;
+  int contentLength = 0;
 
   @override
   late Encoding encoding;
 
   @override
-  var followRedirects = true;
+  bool followRedirects = true;
 
   @override
-  var maxRedirects = 5;
+  int maxRedirects = 5;
 
   @override
-  var persistentConnection = true;
+  bool persistentConnection = true;
 
   @override
   void abort([Object? exception, StackTrace? stackTrace]) {
@@ -416,8 +421,14 @@ class _FakeHttpClientResponse extends Stream<List<int>> implements HttpClientRes
     void Function()? onDone,
     bool? cancelOnError,
   }) {
-    final response = Stream<List<int>>.fromIterable(<List<int>>[_response.body]);
-    return response.listen(onData, onError: onError, onDone: onDone, cancelOnError: cancelOnError);
+    return _body().listen(onData, onError: onError, onDone: onDone, cancelOnError: cancelOnError);
+  }
+
+  Stream<List<int>> _body() async* {
+    yield _response.body;
+    if (_response.bodyError case final Exception error) {
+      throw error;
+    }
   }
 
   @override
@@ -461,7 +472,7 @@ class _FakeHttpHeaders implements HttpHeaders {
   }
 
   @override
-  var contentLength = -1;
+  int contentLength = -1;
 
   @override
   ContentType? contentType;

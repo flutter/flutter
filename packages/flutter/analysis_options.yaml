@@ -2,4 +2,11 @@ include: ../analysis_options.yaml
 
 analyzer:
   exclude:
-    - "test_fixes/**"
+    - test_fixes/**
+    - build/**
+    - android/**
+    - ios/**
+    - web/**
+    - windows/**
+    - macos/**
+    - linux/**

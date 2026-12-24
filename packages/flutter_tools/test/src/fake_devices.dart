@@ -4,6 +4,7 @@
 
 import 'dart:async';
 
+import 'package:flutter_tools/src/android/android_device.dart';
 import 'package:flutter_tools/src/application_package.dart';
 import 'package:flutter_tools/src/build_info.dart';
 import 'package:flutter_tools/src/device.dart';
@@ -14,7 +15,7 @@ import 'fakes.dart';
 
 /// A list of fake devices to test JSON serialization
 /// (`Device.toJson()` and `--machine` flag for `devices` command)
-var fakeDevices = <FakeDeviceJsonData>[
+List<FakeDeviceJsonData> fakeDevices = <FakeDeviceJsonData>[
   FakeDeviceJsonData(
     FakeDevice('ephemeral', 'ephemeral', type: PlatformType.android),
     <String, Object>{
@@ -22,13 +23,13 @@ var fakeDevices = <FakeDeviceJsonData>[
       'id': 'ephemeral',
       'isSupported': true,
       'targetPlatform': 'android-arm',
+      'cpuArch': 'armv7',
       'emulator': true,
       'sdk': 'Test SDK (1.2.3)',
       'capabilities': <String, Object>{
         'hotReload': true,
         'hotRestart': true,
         'screenshot': false,
-        'fastStart': false,
         'flutterExit': true,
         'hardwareRendering': true,
         'startPaused': true,
@@ -38,19 +39,20 @@ var fakeDevices = <FakeDeviceJsonData>[
   FakeDeviceJsonData(
     FakeDevice('webby', 'webby')
       ..targetPlatform = Future<TargetPlatform>.value(TargetPlatform.web_javascript)
+      ..cpuArch = Future<CpuArch>.value(CpuArch.unknown)
       ..sdkNameAndVersion = Future<String>.value('Web SDK (1.2.4)'),
     <String, Object>{
       'name': 'webby',
       'id': 'webby',
       'isSupported': true,
       'targetPlatform': 'web-javascript',
+      'cpuArch': 'unknown',
       'emulator': true,
       'sdk': 'Web SDK (1.2.4)',
       'capabilities': <String, Object>{
         'hotReload': true,
         'hotRestart': true,
         'screenshot': false,
-        'fastStart': false,
         'flutterExit': true,
         'hardwareRendering': true,
         'startPaused': true,
@@ -69,13 +71,13 @@ var fakeDevices = <FakeDeviceJsonData>[
       'id': 'wireless-android',
       'isSupported': true,
       'targetPlatform': 'android-arm',
+      'cpuArch': 'armv7',
       'emulator': true,
       'sdk': 'Test SDK (1.2.3)',
       'capabilities': <String, Object>{
         'hotReload': true,
         'hotRestart': true,
         'screenshot': false,
-        'fastStart': false,
         'flutterExit': true,
         'hardwareRendering': true,
         'startPaused': true,
@@ -90,19 +92,20 @@ var fakeDevices = <FakeDeviceJsonData>[
         connectionInterface: DeviceConnectionInterface.wireless,
       )
       ..targetPlatform = Future<TargetPlatform>.value(TargetPlatform.ios)
+      ..cpuArch = Future<CpuArch>.value(CpuArch.arm64)
       ..sdkNameAndVersion = Future<String>.value('iOS 16'),
     <String, Object>{
       'name': 'wireless ios',
       'id': 'wireless-ios',
       'isSupported': true,
       'targetPlatform': 'ios',
+      'cpuArch': 'arm64',
       'emulator': true,
       'sdk': 'iOS 16',
       'capabilities': <String, Object>{
         'hotReload': true,
         'hotRestart': true,
         'screenshot': false,
-        'fastStart': false,
         'flutterExit': true,
         'hardwareRendering': true,
         'startPaused': true,
@@ -116,26 +119,17 @@ class FakeDevice extends Device {
   FakeDevice(
     this.name,
     String id, {
-    bool ephemeral = true,
-    bool isSupported = true,
-    bool isSupportedForProject = true,
+    super.ephemeral = true,
+    this._isSupported = true,
+    this._isSupportedForProject = true,
     this.isConnected = true,
     this.connectionInterface = DeviceConnectionInterface.attached,
     PlatformType type = PlatformType.web,
     LaunchResult? launchResult,
     this.deviceLogReader,
-    bool supportsFlavors = false,
-  }) : _isSupported = isSupported,
-       _isSupportedForProject = isSupportedForProject,
-       _launchResult = launchResult ?? LaunchResult.succeeded(),
-       _supportsFlavors = supportsFlavors,
-       super(
-         id,
-         platformType: type,
-         category: Category.mobile,
-         ephemeral: ephemeral,
-         logger: FakeLogger(),
-       );
+    this._supportsFlavors = false,
+  }) : _launchResult = launchResult ?? LaunchResult.succeeded(),
+       super(id, platformType: type, category: Category.mobile, logger: FakeLogger());
 
   final bool _isSupported;
   final bool _isSupportedForProject;
@@ -171,7 +165,10 @@ class FakeDevice extends Device {
   Future<void> dispose() async {}
 
   @override
-  var targetPlatform = Future<TargetPlatform>.value(TargetPlatform.android_arm);
+  Future<TargetPlatform> targetPlatform = Future<TargetPlatform>.value(TargetPlatform.android_arm);
+
+  @override
+  Future<CpuArch> cpuArch = Future<CpuArch>.value(CpuArch.armv7);
 
   @override
   void noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
@@ -192,14 +189,39 @@ class FakeDevice extends Device {
   DeviceConnectionInterface connectionInterface;
 
   @override
-  var isLocalEmulator = Future<bool>.value(true);
+  Future<bool> isLocalEmulator = Future<bool>.value(true);
 
   @override
-  var sdkNameAndVersion = Future<String>.value('Test SDK (1.2.3)');
+  Future<String> sdkNameAndVersion = Future<String>.value('Test SDK (1.2.3)');
 
   @override
-  FutureOr<DeviceLogReader> getLogReader({ApplicationPackage? app, bool includePastLogs = false}) =>
-      deviceLogReader ?? FakeDeviceLogReader();
+  FutureOr<DeviceLogReader> getLogReader({ApplicationPackage? app, bool includePastLogs = false}) {
+    return deviceLogReader ?? FakeDeviceLogReader();
+  }
+}
+
+class FakeAndroidDevice extends FakeDevice implements AndroidDevice {
+  FakeAndroidDevice(
+    super.name,
+    super.id, {
+    super.type = PlatformType.android,
+    super.deviceLogReader,
+  });
+
+  bool? lastPassedAdbLogFiltering;
+
+  @override
+  FutureOr<DeviceLogReader> getLogReader({
+    ApplicationPackage? app,
+    bool includePastLogs = false,
+    bool adbLogFiltering = true,
+  }) {
+    lastPassedAdbLogFiltering = adbLogFiltering;
+    return deviceLogReader ?? FakeDeviceLogReader();
+  }
+
+  @override
+  Future<bool> supportsRuntimeMode(BuildMode buildMode) async => true;
 }
 
 /// Combines fake device with its canonical JSON representation.
@@ -219,7 +241,10 @@ class FakePollingDeviceDiscovery extends PollingDeviceDiscovery {
   final _onRemovedController = StreamController<Device>.broadcast();
 
   @override
-  Future<List<Device>> pollingGetDevices({Duration? timeout}) async {
+  Future<List<Device>> pollingGetDevices({
+    Duration? timeout,
+    bool forWirelessDiscovery = false,
+  }) async {
     lastPollingTimeout = timeout;
     return _devices;
   }
@@ -252,12 +277,20 @@ class FakePollingDeviceDiscovery extends PollingDeviceDiscovery {
     devices.forEach(addDevice);
   }
 
-  var discoverDevicesCalled = false;
+  bool discoverDevicesCalled = false;
 
   @override
-  Future<List<Device>> discoverDevices({Duration? timeout, DeviceDiscoveryFilter? filter}) {
+  Future<List<Device>> discoverDevices({
+    Duration? timeout,
+    DeviceDiscoveryFilter? filter,
+    bool forWirelessDiscovery = false,
+  }) {
     discoverDevicesCalled = true;
-    return super.discoverDevices(timeout: timeout);
+    return super.discoverDevices(
+      timeout: timeout,
+      filter: filter,
+      forWirelessDiscovery: forWirelessDiscovery,
+    );
   }
 
   @override
@@ -267,9 +300,9 @@ class FakePollingDeviceDiscovery extends PollingDeviceDiscovery {
   Stream<Device> get onRemoved => _onRemovedController.stream;
 
   @override
-  var wellKnownIds = <String>[];
+  List<String> wellKnownIds = <String>[];
 
-  var diagnostics = <String>[];
+  List<String> diagnostics = <String>[];
 
   @override
   Future<List<String>> getDiagnostics() => Future<List<String>>.value(diagnostics);
@@ -280,7 +313,7 @@ class FakeDeviceLogReader extends DeviceLogReader {
   @override
   String get name => 'FakeLogReader';
 
-  var disposed = false;
+  bool disposed = false;
 
   final _lineQueue = <String>[];
   late final _linesController = StreamController<String>.broadcast(onListen: _onListen);

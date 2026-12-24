@@ -23,12 +23,14 @@ void main() {
       device = FakeDevice(deviceId: 'fakeDeviceId');
     });
 
-    tearDown(() {});
+    tearDown(() {
+      FakeDevice.resetLog();
+    });
 
     group('cpu check', () {
       test('arm64', () async {
         FakeDevice.pretendArm64();
-        final AndroidDevice androidDevice = device as AndroidDevice;
+        final androidDevice = device as AndroidDevice;
         expect(await androidDevice.isArm64(), isTrue);
         expectLog(<CommandArgs>[
           cmd(
@@ -85,6 +87,30 @@ void main() {
             ],
           ),
           cmd(command: 'input', arguments: <String>['keyevent', '26']),
+        ]);
+      });
+    });
+
+    group('toggleFixedPerformanceMode', () {
+      test('enables fixed performance mode', () async {
+        FakeDevice.resetLog();
+        await device.toggleFixedPerformanceMode(true);
+        expectLog(<CommandArgs>[
+          cmd(
+            command: 'cmd',
+            arguments: <String>['power', 'set-fixed-performance-mode-enabled', 'true'],
+          ),
+        ]);
+      });
+
+      test('disables fixed performance mode', () async {
+        FakeDevice.resetLog();
+        await device.toggleFixedPerformanceMode(false);
+        expectLog(<CommandArgs>[
+          cmd(
+            command: 'cmd',
+            arguments: <String>['power', 'set-fixed-performance-mode-enabled', 'false'],
+          ),
         ]);
       });
     });
@@ -259,6 +285,22 @@ void main() {
             environment: <String, String>{FakeDevice.canFailKey: 'true'},
             arguments: <String>['-s', device.deviceId, 'logcat', '--clear'],
           ),
+          cmd(command: 'adb', arguments: <String>['-s', device.deviceId, 'logcat']),
+        ]);
+      });
+
+      test('getMemoryStats throws DeviceException if dumpsys meminfo fails to parse', () {
+        FakeDevice.output = 'Some garbage output';
+        expect(device.getMemoryStats('com.example'), throwsA(isA<DeviceException>()));
+      });
+
+      test('getMemoryStats returns memory stats if dumpsys meminfo parses successfully', () async {
+        FakeDevice.resetLog();
+        FakeDevice.output = 'TOTAL      12345';
+        final Map<String, dynamic> stats = await device.getMemoryStats('com.example');
+        expect(stats, <String, dynamic>{'total_kb': 12345});
+        expectLog(const <CommandArgs>[
+          CommandArgs(command: 'dumpsys', arguments: <String>['meminfo', 'com.example']),
         ]);
       });
     });
@@ -325,20 +367,38 @@ class FakeDevice extends AndroidDevice {
   }
 
   static void pretendAwake() {
+    // Emit an integer value in addition to the state string to ensure only
+    // the state string is matched.
+    //
+    // Regression testing for https://github.com/flutter/flutter/issues/174952.
     output = '''
+      mWakefulness=1
       mWakefulness=Awake
+
     ''';
   }
 
   static void pretendAwakeSamsung() {
+    // Emit an integer value in addition to the state string to ensure only
+    // the state string is matched.
+    //
+    // Regression testing for https://github.com/flutter/flutter/issues/174952.
     output = '''
+      getWakefulnessLocked()=1
       getWakefulnessLocked()=Awake
+
     ''';
   }
 
   static void pretendAsleep() {
+    // Emit an integer value in addition to the state string to ensure only
+    // the state string is matched.
+    //
+    // Regression testing for https://github.com/flutter/flutter/issues/174952.
     output = '''
+      mWakefulness=0
       mWakefulness=Asleep
+
     ''';
   }
 
@@ -379,6 +439,12 @@ class FakeDevice extends AndroidDevice {
   }
 
   @override
+  Future<Process> startLogcat() async {
+    commandLog.add(CommandArgs(command: 'adb', arguments: <String>['-s', deviceId, 'logcat']));
+    return _FakeProcess();
+  }
+
+  @override
   Future<void> shellExec(
     String command,
     List<String> arguments, {
@@ -404,7 +470,7 @@ class _MemoryIOSink implements IOSink {
 
   @override
   Future<void> addStream(Stream<List<int>> stream) {
-    final Completer<void> completer = Completer<void>();
+    final completer = Completer<void>();
     stream.listen(add).onDone(completer.complete);
     return completer.future;
   }
@@ -426,7 +492,7 @@ class _MemoryIOSink implements IOSink {
 
   @override
   void writeAll(Iterable<dynamic> objects, [String separator = '']) {
-    bool addSeparator = false;
+    var addSeparator = false;
     for (final dynamic object in objects) {
       if (addSeparator) {
         write(separator);
@@ -449,4 +515,31 @@ class _MemoryIOSink implements IOSink {
 
   @override
   Future<void> flush() async {}
+}
+
+class _FakeProcess implements Process {
+  final Completer<int> _exitCode = Completer<int>();
+
+  @override
+  Future<int> get exitCode => _exitCode.future;
+
+  @override
+  bool kill([ProcessSignal signal = ProcessSignal.sigterm]) {
+    if (!_exitCode.isCompleted) {
+      _exitCode.complete(-1);
+    }
+    return true;
+  }
+
+  @override
+  int get pid => 0;
+
+  @override
+  Stream<List<int>> get stderr => const Stream<List<int>>.empty();
+
+  @override
+  Stream<List<int>> get stdout => const Stream<List<int>>.empty();
+
+  @override
+  IOSink get stdin => throw UnimplementedError();
 }

@@ -10,282 +10,252 @@ import 'rendering_tester.dart';
 void main() {
   TestRenderingFlutterBinding.ensureInitialized();
 
-  test(
-    'RenderViewport calculates correct constraints, RenderSliverToBoxAdapter calculates correct geometry',
-    () {
-      final List<RenderSliver> children = List<RenderSliver>.generate(30, (int index) {
-        return RenderSliverToBoxAdapter(child: RenderSizedBox(const Size(400.0, 100.0)));
-      });
+  test('RenderViewport calculates correct constraints, RenderSliverToBoxAdapter calculates correct geometry', () {
+    final children = List<RenderSliver>.generate(30, (int index) {
+      return RenderSliverToBoxAdapter(child: RenderSizedBox(const Size(400.0, 100.0)));
+    });
 
-      // Viewport is 800x600, can show 6 children at a time.
+    // Viewport is 800x600, can show 6 children at a time.
 
-      final RenderViewport root = RenderViewport(
-        crossAxisDirection: AxisDirection.right,
-        offset: ViewportOffset.zero(),
-        cacheExtent: 250.0,
-        children: children,
-      );
-      layout(root);
+    final root = RenderViewport(
+      crossAxisDirection: AxisDirection.right,
+      offset: ViewportOffset.zero(),
+      cacheExtent: 250.0,
+      children: children,
+    );
+    layout(root);
 
-      RenderSliver firstVisible = children[0];
-      expectSliverConstraints(
-        sliver: firstVisible,
-        cacheOrigin: 0.0,
-        remainingPaintExtent: 600.0,
-        remainingCacheExtent: 600.0 + 250.0,
-        scrollOffset: 0.0,
-      );
-      expectSliverGeometry(
-        sliver: firstVisible,
-        paintExtent: 100.0,
-        cacheExtent: 100.0,
-        visible: true,
-      );
+    RenderSliver firstVisible = children[0];
+    expectSliverConstraints(
+      sliver: firstVisible,
+      cacheOrigin: 0.0,
+      remainingPaintExtent: 600.0,
+      remainingCacheExtent: 600.0 + 250.0,
+      scrollOffset: 0.0,
+    );
+    expectSliverGeometry(
+      sliver: firstVisible,
+      paintExtent: 100.0,
+      cacheExtent: 100.0,
+      visible: true,
+    );
 
-      RenderSliver lastVisible = children[5];
-      expectSliverConstraints(
-        sliver: lastVisible,
-        cacheOrigin: 0.0,
-        remainingPaintExtent: 100.0,
-        remainingCacheExtent: 350.0,
-        scrollOffset: 0.0,
-      );
-      expectSliverGeometry(
-        sliver: lastVisible,
-        paintExtent: 100.0,
-        cacheExtent: 100.0,
-        visible: true,
-      );
+    RenderSliver lastVisible = children[5];
+    expectSliverConstraints(
+      sliver: lastVisible,
+      cacheOrigin: 0.0,
+      remainingPaintExtent: 100.0,
+      remainingCacheExtent: 350.0,
+      scrollOffset: 0.0,
+    );
+    expectSliverGeometry(
+      sliver: lastVisible,
+      paintExtent: 100.0,
+      cacheExtent: 100.0,
+      visible: true,
+    );
 
-      RenderSliver firstInCache = children[6];
-      expectSliverConstraints(
-        sliver: firstInCache,
-        cacheOrigin: 0.0,
-        remainingPaintExtent: 0.0,
-        remainingCacheExtent: 250.0,
-        scrollOffset: 0.0,
-      );
-      expectSliverGeometry(
-        sliver: firstInCache,
-        paintExtent: 0.0,
-        cacheExtent: 100.0,
-        visible: false,
-      );
+    RenderSliver firstInCache = children[6];
+    expectSliverConstraints(
+      sliver: firstInCache,
+      cacheOrigin: 0.0,
+      remainingPaintExtent: 0.0,
+      remainingCacheExtent: 250.0,
+      scrollOffset: 0.0,
+    );
+    expectSliverGeometry(
+      sliver: firstInCache,
+      paintExtent: 0.0,
+      cacheExtent: 100.0,
+      visible: false,
+    );
 
-      RenderSliver lastInCache = children[8];
-      expectSliverConstraints(
-        sliver: lastInCache,
-        cacheOrigin: 0.0,
-        remainingPaintExtent: 0.0,
-        remainingCacheExtent: 50.0,
-        scrollOffset: 0.0,
-      );
-      expectSliverGeometry(
-        sliver: lastInCache,
-        paintExtent: 0.0,
-        cacheExtent: 50.0,
-        visible: false,
-      );
+    RenderSliver lastInCache = children[8];
+    expectSliverConstraints(
+      sliver: lastInCache,
+      cacheOrigin: 0.0,
+      remainingPaintExtent: 0.0,
+      remainingCacheExtent: 50.0,
+      scrollOffset: 0.0,
+    );
+    expectSliverGeometry(sliver: lastInCache, paintExtent: 0.0, cacheExtent: 50.0, visible: false);
 
-      RenderSliver outsideCache = children[9];
-      expectSliverConstraints(
-        sliver: outsideCache,
-        cacheOrigin: 0.0,
-        remainingPaintExtent: 0.0,
-        remainingCacheExtent: 0.0,
-        scrollOffset: 0.0,
-      );
-      expectSliverGeometry(
-        sliver: outsideCache,
-        paintExtent: 0.0,
-        cacheExtent: 0.0,
-        visible: false,
-      );
+    RenderSliver outsideCache = children[9];
+    expectSliverConstraints(
+      sliver: outsideCache,
+      cacheOrigin: 0.0,
+      remainingPaintExtent: 0.0,
+      remainingCacheExtent: 0.0,
+      scrollOffset: 0.0,
+    );
+    expectSliverGeometry(sliver: outsideCache, paintExtent: 0.0, cacheExtent: 0.0, visible: false);
 
-      // scroll down half a sliver
-      root.offset = ViewportOffset.fixed(50.0);
-      pumpFrame();
+    // scroll down half a sliver
+    root.offset = ViewportOffset.fixed(50.0);
+    pumpFrame();
 
-      firstVisible = children[0];
-      expectSliverConstraints(
-        sliver: firstVisible,
-        cacheOrigin: -50.0,
-        remainingPaintExtent: 600.0,
-        remainingCacheExtent: 50.0 + 600.0 + 250.0,
-        scrollOffset: 50.0,
-      );
-      expectSliverGeometry(
-        sliver: firstVisible,
-        paintExtent: 50.0,
-        cacheExtent: 100.0,
-        visible: true,
-      );
+    firstVisible = children[0];
+    expectSliverConstraints(
+      sliver: firstVisible,
+      cacheOrigin: -50.0,
+      remainingPaintExtent: 600.0,
+      remainingCacheExtent: 50.0 + 600.0 + 250.0,
+      scrollOffset: 50.0,
+    );
+    expectSliverGeometry(
+      sliver: firstVisible,
+      paintExtent: 50.0,
+      cacheExtent: 100.0,
+      visible: true,
+    );
 
-      lastVisible = children[6];
-      expectSliverConstraints(
-        sliver: lastVisible,
-        cacheOrigin: 0.0,
-        remainingPaintExtent: 50.0,
-        remainingCacheExtent: 300.0,
-        scrollOffset: 0.0,
-      );
-      expectSliverGeometry(
-        sliver: lastVisible,
-        paintExtent: 50.0,
-        cacheExtent: 100.0,
-        visible: true,
-      );
+    lastVisible = children[6];
+    expectSliverConstraints(
+      sliver: lastVisible,
+      cacheOrigin: 0.0,
+      remainingPaintExtent: 50.0,
+      remainingCacheExtent: 300.0,
+      scrollOffset: 0.0,
+    );
+    expectSliverGeometry(sliver: lastVisible, paintExtent: 50.0, cacheExtent: 100.0, visible: true);
 
-      firstInCache = children[7];
-      expectSliverConstraints(
-        sliver: firstInCache,
-        cacheOrigin: 0.0,
-        remainingPaintExtent: 0.0,
-        remainingCacheExtent: 200.0,
-        scrollOffset: 0.0,
-      );
-      expectSliverGeometry(
-        sliver: firstInCache,
-        paintExtent: 0.0,
-        cacheExtent: 100.0,
-        visible: false,
-      );
+    firstInCache = children[7];
+    expectSliverConstraints(
+      sliver: firstInCache,
+      cacheOrigin: 0.0,
+      remainingPaintExtent: 0.0,
+      remainingCacheExtent: 200.0,
+      scrollOffset: 0.0,
+    );
+    expectSliverGeometry(
+      sliver: firstInCache,
+      paintExtent: 0.0,
+      cacheExtent: 100.0,
+      visible: false,
+    );
 
-      lastInCache = children[8];
-      expectSliverConstraints(
-        sliver: lastInCache,
-        cacheOrigin: 0.0,
-        remainingPaintExtent: 0.0,
-        remainingCacheExtent: 100.0,
-        scrollOffset: 0.0,
-      );
-      expectSliverGeometry(
-        sliver: lastInCache,
-        paintExtent: 0.0,
-        cacheExtent: 100.0,
-        visible: false,
-      );
+    lastInCache = children[8];
+    expectSliverConstraints(
+      sliver: lastInCache,
+      cacheOrigin: 0.0,
+      remainingPaintExtent: 0.0,
+      remainingCacheExtent: 100.0,
+      scrollOffset: 0.0,
+    );
+    expectSliverGeometry(sliver: lastInCache, paintExtent: 0.0, cacheExtent: 100.0, visible: false);
 
-      outsideCache = children[9];
-      expectSliverConstraints(
-        sliver: outsideCache,
-        cacheOrigin: 0.0,
-        remainingPaintExtent: 0.0,
-        remainingCacheExtent: 0.0,
-        scrollOffset: 0.0,
-      );
-      expectSliverGeometry(
-        sliver: outsideCache,
-        paintExtent: 0.0,
-        cacheExtent: 0.0,
-        visible: false,
-      );
+    outsideCache = children[9];
+    expectSliverConstraints(
+      sliver: outsideCache,
+      cacheOrigin: 0.0,
+      remainingPaintExtent: 0.0,
+      remainingCacheExtent: 0.0,
+      scrollOffset: 0.0,
+    );
+    expectSliverGeometry(sliver: outsideCache, paintExtent: 0.0, cacheExtent: 0.0, visible: false);
 
-      // scroll down 1.5 slivers
-      root.offset = ViewportOffset.fixed(150.0);
-      pumpFrame();
+    // scroll down 1.5 slivers
+    root.offset = ViewportOffset.fixed(150.0);
+    pumpFrame();
 
-      RenderSliver firstInPreCache = children[0];
-      expectSliverConstraints(
-        sliver: firstInPreCache,
-        cacheOrigin: -150.0,
-        remainingPaintExtent: 600.0,
-        remainingCacheExtent: 150.0 + 600.0 + 250.0,
-        scrollOffset: 150.0,
-      );
-      expectSliverGeometry(
-        sliver: firstInPreCache,
-        paintExtent: 0.0,
-        cacheExtent: 100.0,
-        visible: false,
-      );
+    RenderSliver firstInPreCache = children[0];
+    expectSliverConstraints(
+      sliver: firstInPreCache,
+      cacheOrigin: -150.0,
+      remainingPaintExtent: 600.0,
+      remainingCacheExtent: 150.0 + 600.0 + 250.0,
+      scrollOffset: 150.0,
+    );
+    expectSliverGeometry(
+      sliver: firstInPreCache,
+      paintExtent: 0.0,
+      cacheExtent: 100.0,
+      visible: false,
+    );
 
-      firstVisible = children[1];
-      expectSliverConstraints(
-        sliver: firstVisible,
-        cacheOrigin: -50.0,
-        remainingPaintExtent: 600.0,
-        remainingCacheExtent: 50.0 + 600.0 + 250.0,
-        scrollOffset: 50.0,
-      );
-      expectSliverGeometry(
-        sliver: firstVisible,
-        paintExtent: 50.0,
-        cacheExtent: 100.0,
-        visible: true,
-      );
+    firstVisible = children[1];
+    expectSliverConstraints(
+      sliver: firstVisible,
+      cacheOrigin: -50.0,
+      remainingPaintExtent: 600.0,
+      remainingCacheExtent: 50.0 + 600.0 + 250.0,
+      scrollOffset: 50.0,
+    );
+    expectSliverGeometry(
+      sliver: firstVisible,
+      paintExtent: 50.0,
+      cacheExtent: 100.0,
+      visible: true,
+    );
 
-      // scroll down 10 slivers
-      root.offset = ViewportOffset.fixed(1000.0);
-      pumpFrame();
+    // scroll down 10 slivers
+    root.offset = ViewportOffset.fixed(1000.0);
+    pumpFrame();
 
-      final RenderSliver first = children[0];
-      expectSliverConstraints(
-        sliver: first,
-        cacheOrigin: -250.0,
-        remainingPaintExtent: 600.0,
-        remainingCacheExtent: 250.0 + 600.0 + 250.0,
-        scrollOffset: 1000.0,
-      );
-      expectSliverGeometry(sliver: first, paintExtent: 0.0, cacheExtent: 0.0, visible: false);
+    final RenderSliver first = children[0];
+    expectSliverConstraints(
+      sliver: first,
+      cacheOrigin: -250.0,
+      remainingPaintExtent: 600.0,
+      remainingCacheExtent: 250.0 + 600.0 + 250.0,
+      scrollOffset: 1000.0,
+    );
+    expectSliverGeometry(sliver: first, paintExtent: 0.0, cacheExtent: 0.0, visible: false);
 
-      firstInPreCache = children[7];
-      expectSliverConstraints(
-        sliver: firstInPreCache,
-        cacheOrigin: -250.0,
-        remainingPaintExtent: 600.0,
-        remainingCacheExtent: 250.0 + 600.0 + 250.0,
-        scrollOffset: 300.0,
-      );
-      expectSliverGeometry(
-        sliver: firstInPreCache,
-        paintExtent: 0.0,
-        cacheExtent: 50.0,
-        visible: false,
-      );
+    firstInPreCache = children[7];
+    expectSliverConstraints(
+      sliver: firstInPreCache,
+      cacheOrigin: -250.0,
+      remainingPaintExtent: 600.0,
+      remainingCacheExtent: 250.0 + 600.0 + 250.0,
+      scrollOffset: 300.0,
+    );
+    expectSliverGeometry(
+      sliver: firstInPreCache,
+      paintExtent: 0.0,
+      cacheExtent: 50.0,
+      visible: false,
+    );
 
-      final RenderSliver lastInPreCache = children[9];
-      expectSliverConstraints(
-        sliver: lastInPreCache,
-        cacheOrigin: -100.0,
-        remainingPaintExtent: 600.0,
-        remainingCacheExtent: 100.0 + 600.0 + 250.0,
-        scrollOffset: 100.0,
-      );
-      expectSliverGeometry(
-        sliver: lastInPreCache,
-        paintExtent: 0.0,
-        cacheExtent: 100.0,
-        visible: false,
-      );
+    final RenderSliver lastInPreCache = children[9];
+    expectSliverConstraints(
+      sliver: lastInPreCache,
+      cacheOrigin: -100.0,
+      remainingPaintExtent: 600.0,
+      remainingCacheExtent: 100.0 + 600.0 + 250.0,
+      scrollOffset: 100.0,
+    );
+    expectSliverGeometry(
+      sliver: lastInPreCache,
+      paintExtent: 0.0,
+      cacheExtent: 100.0,
+      visible: false,
+    );
 
-      firstVisible = children[10];
-      expectSliverConstraints(
-        sliver: firstVisible,
-        cacheOrigin: 0.0,
-        remainingPaintExtent: 600.0,
-        remainingCacheExtent: 600.0 + 250.0,
-        scrollOffset: 0.0,
-      );
-      expectSliverGeometry(
-        sliver: firstVisible,
-        paintExtent: 100.0,
-        cacheExtent: 100.0,
-        visible: true,
-      );
-    },
-  );
+    firstVisible = children[10];
+    expectSliverConstraints(
+      sliver: firstVisible,
+      cacheOrigin: 0.0,
+      remainingPaintExtent: 600.0,
+      remainingCacheExtent: 600.0 + 250.0,
+      scrollOffset: 0.0,
+    );
+    expectSliverGeometry(
+      sliver: firstVisible,
+      paintExtent: 100.0,
+      cacheExtent: 100.0,
+      visible: true,
+    );
+  });
 
   test('RenderSliverFixedExtentList calculates correct geometry', () {
     // Viewport is 800x600, can show 6 full children at a time
-    final List<RenderBox> children = List<RenderBox>.generate(30, (int index) {
+    final children = List<RenderBox>.generate(30, (int index) {
       return RenderSizedBox(const Size(400.0, 100.0));
     });
-    final TestRenderSliverBoxChildManager childManager = TestRenderSliverBoxChildManager(
-      children: children,
-    );
+    final childManager = TestRenderSliverBoxChildManager(children: children);
     RenderSliverFixedExtentList inner;
-    final RenderViewport root = RenderViewport(
+    final root = RenderViewport(
       crossAxisDirection: AxisDirection.right,
       offset: ViewportOffset.zero(),
       cacheExtent: 250.0,
@@ -354,14 +324,12 @@ void main() {
 
   test('RenderSliverList calculates correct geometry', () {
     // Viewport is 800x600, can show 6 full children at a time
-    final List<RenderBox> children = List<RenderBox>.generate(30, (int index) {
+    final children = List<RenderBox>.generate(30, (int index) {
       return RenderSizedBox(const Size(400.0, 100.0));
     });
-    final TestRenderSliverBoxChildManager childManager = TestRenderSliverBoxChildManager(
-      children: children,
-    );
+    final childManager = TestRenderSliverBoxChildManager(children: children);
     RenderSliverList inner;
-    final RenderViewport root = RenderViewport(
+    final root = RenderViewport(
       crossAxisDirection: AxisDirection.right,
       offset: ViewportOffset.zero(),
       cacheExtent: 250.0,
@@ -430,14 +398,12 @@ void main() {
 
   test('RenderSliverGrid calculates correct geometry', () {
     // Viewport is 800x600, each grid element is 400x100, giving us space for 12 visible children
-    final List<RenderBox> children = List<RenderBox>.generate(60, (int index) {
+    final children = List<RenderBox>.generate(60, (int index) {
       return RenderSizedBox(const Size(400.0, 100.0));
     });
-    final TestRenderSliverBoxChildManager childManager = TestRenderSliverBoxChildManager(
-      children: children,
-    );
+    final childManager = TestRenderSliverBoxChildManager(children: children);
     RenderSliverGrid inner;
-    final RenderViewport root = RenderViewport(
+    final root = RenderViewport(
       crossAxisDirection: AxisDirection.right,
       offset: ViewportOffset.zero(),
       cacheExtent: 250.0,
@@ -507,10 +473,10 @@ void main() {
   test('RenderSliverPadding calculates correct geometry', () {
     // Viewport is 800x600, each item is 100px high with 50px before and after = 200px
 
-    final List<RenderSliverToBoxAdapter> adapters = <RenderSliverToBoxAdapter>[];
-    final List<RenderSliverPadding> paddings = List<RenderSliverPadding>.generate(30, (int index) {
+    final adapters = <RenderSliverToBoxAdapter>[];
+    final paddings = List<RenderSliverPadding>.generate(30, (int index) {
       RenderSliverToBoxAdapter adapter;
-      final RenderSliverPadding padding = RenderSliverPadding(
+      final padding = RenderSliverPadding(
         padding: const EdgeInsets.symmetric(vertical: 50.0),
         child: adapter = RenderSliverToBoxAdapter(child: RenderSizedBox(const Size(400.0, 100.0))),
       );
@@ -518,7 +484,7 @@ void main() {
       return padding;
     });
 
-    final RenderViewport root = RenderViewport(
+    final root = RenderViewport(
       crossAxisDirection: AxisDirection.right,
       offset: ViewportOffset.zero(),
       cacheExtent: 250.0,
@@ -791,19 +757,19 @@ void main() {
       // Viewport is 800x600
       const double viewportHeight = 600;
       const double viewportWidth = 800;
-      const double cacheExtent = 250.0;
+      const cacheExtent = 250.0;
       const double beginningViewportCacheExtent = viewportHeight + cacheExtent;
       const double firstSliverHeight = 400;
-      const double sliverFillRemainingChildHeight = 100.0;
+      const sliverFillRemainingChildHeight = 100.0;
 
-      final List<RenderSliver> slivers = <RenderSliver>[
+      final slivers = <RenderSliver>[
         RenderSliverToBoxAdapter(child: RenderSizedBox(const Size(400.0, firstSliverHeight))),
         RenderSliverFillRemaining(
           child: RenderSizedBox(const Size(100.0, sliverFillRemainingChildHeight)),
         ),
       ];
 
-      final RenderViewport root = RenderViewport(
+      final root = RenderViewport(
         crossAxisDirection: AxisDirection.right,
         offset: ViewportOffset.zero(),
         cacheExtent: cacheExtent,
@@ -833,8 +799,7 @@ void main() {
       // remainingPaintExtent - whichever is smaller.
       // * The sliver has a cacheExtent of the child's minExtent/maxExtent or the
       // remainingCacheExtent - whichever is smaller.
-      final RenderSliverSingleBoxAdapter sliverFillRemaining =
-          slivers[1] as RenderSliverSingleBoxAdapter;
+      final sliverFillRemaining = slivers[1] as RenderSliverSingleBoxAdapter;
       const double extentOfChild = viewportHeight - firstSliverHeight;
       double remainingPaintExtent = viewportHeight - firstSliverHeight;
       double remainingCacheExtent = beginningViewportCacheExtent - firstSliverHeight;
@@ -894,19 +859,19 @@ void main() {
       // Viewport is 800x600
       const double viewportHeight = 600;
       const double viewportWidth = 800;
-      const double cacheExtent = 250.0;
+      const cacheExtent = 250.0;
       const double beginningViewportCacheExtent = viewportHeight + cacheExtent;
-      const double firstSliverHeight = beginningViewportCacheExtent;
-      const double sliverFillRemainingChildHeight = 100.0;
+      const firstSliverHeight = beginningViewportCacheExtent;
+      const sliverFillRemainingChildHeight = 100.0;
 
-      final List<RenderSliver> slivers = <RenderSliver>[
+      final slivers = <RenderSliver>[
         RenderSliverToBoxAdapter(child: RenderSizedBox(const Size(400.0, firstSliverHeight))),
         RenderSliverFillRemaining(
           child: RenderSizedBox(const Size(100.0, sliverFillRemainingChildHeight)),
         ),
       ];
 
-      final RenderViewport root = RenderViewport(
+      final root = RenderViewport(
         crossAxisDirection: AxisDirection.right,
         offset: ViewportOffset.zero(),
         cacheExtent: cacheExtent,
@@ -936,9 +901,8 @@ void main() {
       // remainingPaintExtent - whichever is smaller.
       // * The sliver has a cacheExtent of the child's minExtent/maxExtent or the
       // remainingCacheExtent - whichever is smaller.
-      final RenderSliverSingleBoxAdapter sliverFillRemaining =
-          slivers[1] as RenderSliverSingleBoxAdapter;
-      const double extentOfChild = sliverFillRemainingChildHeight;
+      final sliverFillRemaining = slivers[1] as RenderSliverSingleBoxAdapter;
+      const extentOfChild = sliverFillRemainingChildHeight;
       double remainingPaintExtent = 0;
       double remainingCacheExtent = 0;
       expectSliverConstraints(
@@ -1082,19 +1046,19 @@ void main() {
       // Viewport is 800x600
       const double viewportHeight = 600;
       const double viewportWidth = 800;
-      const double cacheExtent = 250.0;
+      const cacheExtent = 250.0;
       const double beginningViewportCacheExtent = viewportHeight + cacheExtent;
       const double firstSliverHeight = 400;
-      const double sliverFillRemainingChildHeight = 100.0;
+      const sliverFillRemainingChildHeight = 100.0;
 
-      final List<RenderSliver> slivers = <RenderSliver>[
+      final slivers = <RenderSliver>[
         RenderSliverToBoxAdapter(child: RenderSizedBox(const Size(400.0, firstSliverHeight))),
         RenderSliverFillRemainingAndOverscroll(
           child: RenderSizedBox(const Size(100.0, sliverFillRemainingChildHeight)),
         ),
       ];
 
-      final RenderViewport root = RenderViewport(
+      final root = RenderViewport(
         crossAxisDirection: AxisDirection.right,
         offset: ViewportOffset.zero(),
         cacheExtent: cacheExtent,
@@ -1126,8 +1090,7 @@ void main() {
       // remainingPaintExtent - whichever is smaller.
       // * The sliver has a cacheExtent of the child's minExtent or the
       // remainingCacheExtent - whichever is smaller.
-      final RenderSliverSingleBoxAdapter sliverFillRemaining =
-          slivers[1] as RenderSliverSingleBoxAdapter;
+      final sliverFillRemaining = slivers[1] as RenderSliverSingleBoxAdapter;
       const double minExtentOfChild = viewportHeight - firstSliverHeight;
       double maxExtentOfChild = viewportHeight - firstSliverHeight;
       double remainingPaintExtent = viewportHeight - firstSliverHeight;
@@ -1189,19 +1152,19 @@ void main() {
       // Viewport is 800x600
       const double viewportHeight = 600;
       const double viewportWidth = 800;
-      const double cacheExtent = 250.0;
+      const cacheExtent = 250.0;
       const double beginningViewportCacheExtent = viewportHeight + cacheExtent;
-      const double firstSliverHeight = beginningViewportCacheExtent;
-      const double sliverFillRemainingChildHeight = 100.0;
+      const firstSliverHeight = beginningViewportCacheExtent;
+      const sliverFillRemainingChildHeight = 100.0;
 
-      final List<RenderSliver> slivers = <RenderSliver>[
+      final slivers = <RenderSliver>[
         RenderSliverToBoxAdapter(child: RenderSizedBox(const Size(400.0, firstSliverHeight))),
         RenderSliverFillRemainingAndOverscroll(
           child: RenderSizedBox(const Size(100.0, sliverFillRemainingChildHeight)),
         ),
       ];
 
-      final RenderViewport root = RenderViewport(
+      final root = RenderViewport(
         crossAxisDirection: AxisDirection.right,
         offset: ViewportOffset.zero(),
         cacheExtent: cacheExtent,
@@ -1233,10 +1196,9 @@ void main() {
       // remainingPaintExtent - whichever is smaller.
       // * The sliver has a cacheExtent of the child's minExtent or the
       // remainingCacheExtent - whichever is smaller.
-      final RenderSliverSingleBoxAdapter sliverFillRemaining =
-          slivers[1] as RenderSliverSingleBoxAdapter;
-      const double minExtentOfChild = sliverFillRemainingChildHeight;
-      double maxExtentOfChild = sliverFillRemainingChildHeight;
+      final sliverFillRemaining = slivers[1] as RenderSliverSingleBoxAdapter;
+      const minExtentOfChild = sliverFillRemainingChildHeight;
+      var maxExtentOfChild = sliverFillRemainingChildHeight;
       double remainingPaintExtent = 0;
       double remainingCacheExtent = 0;
       expectSliverConstraints(
@@ -1385,19 +1347,19 @@ void main() {
       // Viewport is 800x600
       const double viewportHeight = 600;
       const double viewportWidth = 800;
-      const double cacheExtent = 250.0;
+      const cacheExtent = 250.0;
       const double beginningViewportCacheExtent = viewportHeight + cacheExtent;
       const double firstSliverHeight = 400;
-      const double sliverFillRemainingChildHeight = 100.0;
+      const sliverFillRemainingChildHeight = 100.0;
 
-      final List<RenderSliver> slivers = <RenderSliver>[
+      final slivers = <RenderSliver>[
         RenderSliverToBoxAdapter(child: RenderSizedBox(const Size(400.0, firstSliverHeight))),
         RenderSliverFillRemainingWithScrollable(
           child: RenderSizedBox(const Size(100.0, sliverFillRemainingChildHeight)),
         ),
       ];
 
-      final RenderViewport root = RenderViewport(
+      final root = RenderViewport(
         crossAxisDirection: AxisDirection.right,
         offset: ViewportOffset.zero(),
         cacheExtent: cacheExtent,
@@ -1429,12 +1391,11 @@ void main() {
       // remainingPaintExtent - whichever is smaller.
       // * The sliver has a cacheExtent of either the viewportMainAxisExtent or
       // the remainingCacheExtent - whichever is smaller.
-      final RenderSliverSingleBoxAdapter sliverFillRemaining =
-          slivers[1] as RenderSliverSingleBoxAdapter;
+      final sliverFillRemaining = slivers[1] as RenderSliverSingleBoxAdapter;
       double remainingPaintExtent = viewportHeight - firstSliverHeight;
       double remainingCacheExtent = beginningViewportCacheExtent - firstSliverHeight;
-      double minExtentOfChild = remainingPaintExtent;
-      double maxExtentOfChild = remainingPaintExtent;
+      var minExtentOfChild = remainingPaintExtent;
+      var maxExtentOfChild = remainingPaintExtent;
 
       expectSliverConstraints(
         sliver: sliverFillRemaining,
@@ -1520,19 +1481,19 @@ void main() {
       // Viewport is 800x600
       const double viewportHeight = 600;
       const double viewportWidth = 800;
-      const double cacheExtent = 250.0;
+      const cacheExtent = 250.0;
       const double beginningViewportCacheExtent = viewportHeight + cacheExtent;
-      const double firstSliverHeight = beginningViewportCacheExtent;
-      const double sliverFillRemainingChildHeight = 100.0;
+      const firstSliverHeight = beginningViewportCacheExtent;
+      const sliverFillRemainingChildHeight = 100.0;
 
-      final List<RenderSliver> slivers = <RenderSliver>[
+      final slivers = <RenderSliver>[
         RenderSliverToBoxAdapter(child: RenderSizedBox(const Size(400.0, firstSliverHeight))),
         RenderSliverFillRemainingWithScrollable(
           child: RenderSizedBox(const Size(100.0, sliverFillRemainingChildHeight)),
         ),
       ];
 
-      final RenderViewport root = RenderViewport(
+      final root = RenderViewport(
         crossAxisDirection: AxisDirection.right,
         offset: ViewportOffset.zero(),
         cacheExtent: cacheExtent,
@@ -1564,12 +1525,11 @@ void main() {
       // remainingPaintExtent - whichever is smaller.
       // * The sliver has a cacheExtent of either the viewportMainAxisExtent or
       // the remainingCacheExtent - whichever is smaller.
-      final RenderSliverSingleBoxAdapter sliverFillRemaining =
-          slivers[1] as RenderSliverSingleBoxAdapter;
+      final sliverFillRemaining = slivers[1] as RenderSliverSingleBoxAdapter;
       double remainingPaintExtent = 0;
       double remainingCacheExtent = 0;
-      double minExtentOfChild = remainingPaintExtent;
-      double maxExtentOfChild = remainingPaintExtent;
+      var minExtentOfChild = remainingPaintExtent;
+      var maxExtentOfChild = remainingPaintExtent;
       expectSliverConstraints(
         sliver: sliverFillRemaining,
         cacheOrigin: 0.0,
@@ -1802,8 +1762,7 @@ class TestRenderSliverBoxChildManager extends RenderSliverBoxChildManager {
   @override
   void didAdoptChild(RenderBox child) {
     assert(_currentlyUpdatingChildIndex != null);
-    final SliverMultiBoxAdaptorParentData childParentData =
-        child.parentData! as SliverMultiBoxAdaptorParentData;
+    final childParentData = child.parentData! as SliverMultiBoxAdaptorParentData;
     childParentData.index = _currentlyUpdatingChildIndex;
   }
 

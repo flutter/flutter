@@ -13,11 +13,10 @@ import '../convert.dart';
 
 class PlistParser {
   PlistParser({
-    required FileSystem fileSystem,
+    required this._fileSystem,
     required Logger logger,
     required ProcessManager processManager,
-  }) : _fileSystem = fileSystem,
-       _logger = logger,
+  }) : _logger = logger,
        _processUtils = ProcessUtils(logger: logger, processManager: processManager);
 
   final FileSystem _fileSystem;
@@ -103,6 +102,26 @@ class PlistParser {
     return true;
   }
 
+  bool insertKeyWithJson(String plistFilePath, {required String key, required String json}) {
+    if (!_fileSystem.isFileSync(_plutilExecutable)) {
+      throw const FileNotFoundException(_plutilExecutable);
+    }
+    try {
+      _processUtils.runSync([
+        _plutilExecutable,
+        '-insert',
+        key,
+        '-json',
+        json,
+        plistFilePath,
+      ], throwOnError: true);
+    } on ProcessException catch (error) {
+      _logger.printTrace('$error');
+      return false;
+    }
+    return true;
+  }
+
   /// Parses the plist file located at [plistFilePath] and returns the
   /// associated map of key/value property list pairs.
   ///
@@ -181,4 +200,9 @@ class PlistParser {
     final Map<String, dynamic> parsed = parseFile(plistFilePath);
     return parsed[key] as T?;
   }
+}
+
+/// Provides access to [PlistParser].
+abstract interface class PlistParserProvider {
+  PlistParser get plistParser;
 }

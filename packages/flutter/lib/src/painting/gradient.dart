@@ -53,7 +53,7 @@ _ColorsAndStops _interpolateColorsAndStops(
   assert(bColors.length >= 2);
   assert(aStops.length == aColors.length);
   assert(bStops.length == bColors.length);
-  final SplayTreeSet<double> stops = SplayTreeSet<double>()
+  final stops = SplayTreeSet<double>()
     ..addAll(aStops)
     ..addAll(bStops);
   final List<double> interpolatedStops = stops.toList(growable: false);
@@ -151,7 +151,7 @@ class GradientRotation extends GradientTransform {
 ///
 /// See also:
 ///
-///  * [Gradient](dart-ui/Gradient-class.html), the class in the [dart:ui] library.
+///  * [ui.Gradient], the class in the dart:[ui] library.
 ///
 @immutable
 abstract class Gradient {
@@ -237,6 +237,26 @@ abstract class Gradient {
 
   /// Returns a new [Gradient] with each color set to the given opacity.
   Gradient withOpacity(double opacity);
+
+  /// Returns a copy of this gradient with all of its [colors] replaced by the
+  /// given `color`.
+  ///
+  /// The geometry of the gradient (such as its [stops] and the
+  /// subclass-specific positioning) is preserved, so the result paints as a
+  /// uniform `color`. This is useful to represent a solid color as a gradient,
+  /// for example when interpolating between a color and a gradient with [lerp].
+  ///
+  /// Subclasses should override this method to preserve their own geometry. The
+  /// base implementation returns a [LinearGradient]; this is sufficient because
+  /// a gradient with uniform colors paints as a solid color regardless of its
+  /// geometry.
+  Gradient fromColor(Color color) {
+    return LinearGradient(
+      colors: List<Color>.filled(colors.length, color),
+      stops: stops,
+      transform: transform,
+    );
+  }
 
   /// Linearly interpolates from another [Gradient] to `this`.
   ///
@@ -452,6 +472,19 @@ class LinearGradient extends Gradient {
       colors: colors.map<Color>((Color color) => Color.lerp(null, color, factor)!).toList(),
       stops: stops,
       tileMode: tileMode,
+      transform: transform,
+    );
+  }
+
+  @override
+  LinearGradient fromColor(Color color) {
+    return LinearGradient(
+      begin: begin,
+      end: end,
+      colors: List<Color>.filled(colors.length, color),
+      stops: stops,
+      tileMode: tileMode,
+      transform: transform,
     );
   }
 
@@ -546,7 +579,7 @@ class LinearGradient extends Gradient {
 
   @override
   String toString() {
-    final List<String> description = <String>[
+    final description = <String>[
       'begin: $begin',
       'end: $end',
       'colors: $colors',
@@ -563,7 +596,7 @@ class LinearGradient extends Gradient {
     return LinearGradient(
       begin: begin,
       end: end,
-      colors: <Color>[for (final Color color in colors) color.withOpacity(opacity)],
+      colors: <Color>[for (final Color color in colors) color.withValues(alpha: opacity)],
       stops: stops,
       tileMode: tileMode,
       transform: transform,
@@ -745,6 +778,21 @@ class RadialGradient extends Gradient {
       tileMode: tileMode,
       focal: focal,
       focalRadius: focalRadius,
+      transform: transform,
+    );
+  }
+
+  @override
+  RadialGradient fromColor(Color color) {
+    return RadialGradient(
+      center: center,
+      radius: radius,
+      colors: List<Color>.filled(colors.length, color),
+      stops: stops,
+      tileMode: tileMode,
+      focal: focal,
+      focalRadius: focalRadius,
+      transform: transform,
     );
   }
 
@@ -845,7 +893,7 @@ class RadialGradient extends Gradient {
 
   @override
   String toString() {
-    final List<String> description = <String>[
+    final description = <String>[
       'center: $center',
       'radius: ${debugFormatDouble(radius)}',
       'colors: $colors',
@@ -1052,6 +1100,20 @@ class SweepGradient extends Gradient {
       colors: colors.map<Color>((Color color) => Color.lerp(null, color, factor)!).toList(),
       stops: stops,
       tileMode: tileMode,
+      transform: transform,
+    );
+  }
+
+  @override
+  SweepGradient fromColor(Color color) {
+    return SweepGradient(
+      center: center,
+      startAngle: startAngle,
+      endAngle: endAngle,
+      colors: List<Color>.filled(colors.length, color),
+      stops: stops,
+      tileMode: tileMode,
+      transform: transform,
     );
   }
 
@@ -1148,7 +1210,7 @@ class SweepGradient extends Gradient {
 
   @override
   String toString() {
-    final List<String> description = <String>[
+    final description = <String>[
       'center: $center',
       'startAngle: ${debugFormatDouble(startAngle)}',
       'endAngle: ${debugFormatDouble(endAngle)}',

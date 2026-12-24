@@ -3,14 +3,20 @@
 // found in the LICENSE file.
 
 #include "flutter/shell/platform/windows/host_window.h"
+#include "flutter/shell/platform/windows/host_window_dialog.h"
+#include "flutter/shell/platform/windows/host_window_popup.h"
+#include "flutter/shell/platform/windows/host_window_regular.h"
+#include "flutter/shell/platform/windows/host_window_satellite.h"
+#include "flutter/shell/platform/windows/host_window_tooltip.h"
 
 #include <dwmapi.h>
 
-#include "flutter/shell/platform/windows/display_monitor.h"
+#include "flutter/shell/platform/windows/display_manager.h"
 #include "flutter/shell/platform/windows/dpi_utils.h"
 #include "flutter/shell/platform/windows/flutter_window.h"
 #include "flutter/shell/platform/windows/flutter_windows_view_controller.h"
 #include "flutter/shell/platform/windows/rect_helper.h"
+#include "flutter/shell/platform/windows/wchar_util.h"
 #include "flutter/shell/platform/windows/window_manager.h"
 
 namespace {
@@ -25,35 +31,6 @@ flutter::Size ClampToVirtualScreen(flutter::Size size) {
 
   return flutter::Size(std::clamp(size.width(), 0.0, virtual_screen_width),
                        std::clamp(size.height(), 0.0, virtual_screen_height));
-}
-
-void EnableTransparentWindowBackground(HWND hwnd,
-                                       flutter::WindowsProcTable const& win32) {
-  enum ACCENT_STATE { ACCENT_DISABLED = 0 };
-
-  struct ACCENT_POLICY {
-    ACCENT_STATE AccentState;
-    DWORD AccentFlags;
-    DWORD GradientColor;
-    DWORD AnimationId;
-  };
-
-  // Set the accent policy to disable window composition.
-  ACCENT_POLICY accent = {ACCENT_DISABLED, 2, static_cast<DWORD>(0), 0};
-  flutter::WindowsProcTable::WINDOWCOMPOSITIONATTRIBDATA data = {
-      .Attrib =
-          flutter::WindowsProcTable::WINDOWCOMPOSITIONATTRIB::WCA_ACCENT_POLICY,
-      .pvData = &accent,
-      .cbData = sizeof(accent)};
-  win32.SetWindowCompositionAttribute(hwnd, &data);
-
-  // Extend the frame into the client area and set the window's system
-  // backdrop type for visual effects.
-  MARGINS const margins = {-1};
-  win32.DwmExtendFrameIntoClientArea(hwnd, &margins);
-  INT effect_value = 1;
-  win32.DwmSetWindowAttribute(hwnd, DWMWA_SYSTEMBACKDROP_TYPE, &effect_value,
-                              sizeof(BOOL));
 }
 
 // Retrieves the calling thread's last-error code message as a string,
@@ -87,61 +64,6 @@ std::string GetLastErrorAsString() {
   oss << "Format message failed with 0x" << std::hex << std::setfill('0')
       << std::setw(8) << GetLastError();
   return oss.str();
-}
-
-// Calculates the required window size, in physical coordinates, to
-// accommodate the given |client_size|, in logical coordinates, constrained by
-// optional |smallest| and |biggest|, for a window with the specified
-// |window_style| and |extended_window_style|. If |owner_hwnd| is not null, the
-// DPI of the display with the largest area of intersection with |owner_hwnd| is
-// used for the calculation; otherwise, the primary display's DPI is used. The
-// resulting size includes window borders, non-client areas, and drop shadows.
-// On error, returns std::nullopt and logs an error message.
-std::optional<flutter::Size> GetWindowSizeForClientSize(
-    flutter::WindowsProcTable const& win32,
-    flutter::Size const& client_size,
-    std::optional<flutter::Size> smallest,
-    std::optional<flutter::Size> biggest,
-    DWORD window_style,
-    DWORD extended_window_style,
-    HWND owner_hwnd) {
-  UINT const dpi = flutter::GetDpiForHWND(owner_hwnd);
-  double const scale_factor =
-      static_cast<double>(dpi) / USER_DEFAULT_SCREEN_DPI;
-  RECT rect = {
-      .right = static_cast<LONG>(client_size.width() * scale_factor),
-      .bottom = static_cast<LONG>(client_size.height() * scale_factor)};
-
-  if (!win32.AdjustWindowRectExForDpi(&rect, window_style, FALSE,
-                                      extended_window_style, dpi)) {
-    FML_LOG(ERROR) << "Failed to run AdjustWindowRectExForDpi: "
-                   << GetLastErrorAsString();
-    return std::nullopt;
-  }
-
-  double width = static_cast<double>(rect.right - rect.left);
-  double height = static_cast<double>(rect.bottom - rect.top);
-
-  // Apply size constraints
-  double const non_client_width = width - (client_size.width() * scale_factor);
-  double const non_client_height =
-      height - (client_size.height() * scale_factor);
-  if (smallest) {
-    flutter::Size min_physical_size = ClampToVirtualScreen(
-        flutter::Size(smallest->width() * scale_factor + non_client_width,
-                      smallest->height() * scale_factor + non_client_height));
-    width = std::max(width, min_physical_size.width());
-    height = std::max(height, min_physical_size.height());
-  }
-  if (biggest) {
-    flutter::Size max_physical_size = ClampToVirtualScreen(
-        flutter::Size(biggest->width() * scale_factor + non_client_width,
-                      biggest->height() * scale_factor + non_client_height));
-    width = std::min(width, max_physical_size.width());
-    height = std::min(height, max_physical_size.height());
-  }
-
-  return flutter::Size{width, height};
 }
 
 // Checks whether the window class of name |class_name| is registered for the
@@ -258,47 +180,92 @@ std::unique_ptr<HostWindow> HostWindow::CreateRegularWindow(
     FlutterWindowsEngine* engine,
     const WindowSizeRequest& preferred_size,
     const WindowConstraints& preferred_constraints,
-    LPCWSTR title) {
-  DWORD window_style = WS_OVERLAPPEDWINDOW;
-  DWORD extended_window_style = 0;
-  auto const box_constraints = FromWindowConstraints(preferred_constraints);
+    LPCWSTR title,
+    bool sized_to_content,
+    bool resizable) {
+  return std::unique_ptr<HostWindow>(
+      new HostWindowRegular(window_manager, engine, preferred_size,
+                            FromWindowConstraints(preferred_constraints), title,
+                            sized_to_content, resizable));
+}
 
-  // TODO(knopp): What about windows sized to content?
-  FML_CHECK(preferred_size.has_preferred_view_size);
+std::unique_ptr<HostWindow> HostWindow::CreateDialogWindow(
+    WindowManager* window_manager,
+    FlutterWindowsEngine* engine,
+    const WindowSizeRequest& preferred_size,
+    const WindowConstraints& preferred_constraints,
+    LPCWSTR title,
+    HWND parent,
+    bool sized_to_content,
+    bool resizable) {
+  return std::unique_ptr<HostWindow>(new HostWindowDialog(
+      window_manager, engine, preferred_size,
+      FromWindowConstraints(preferred_constraints), title,
+      parent ? parent : std::optional<HWND>(), sized_to_content, resizable));
+}
 
-  // Calculate the screen space window rectangle for the new window.
-  // Default positioning values (CW_USEDEFAULT) are used
-  // if the window has no owner.
-  Rect const initial_window_rect = [&]() -> Rect {
-    std::optional<Size> const window_size = GetWindowSizeForClientSize(
-        *engine->windows_proc_table(),
-        Size(preferred_size.preferred_view_width,
-             preferred_size.preferred_view_height),
-        box_constraints.smallest(), box_constraints.biggest(), window_style,
-        extended_window_style, nullptr);
-    return {{CW_USEDEFAULT, CW_USEDEFAULT},
-            window_size ? *window_size : Size{CW_USEDEFAULT, CW_USEDEFAULT}};
-  }();
+std::unique_ptr<HostWindow> HostWindow::CreateTooltipWindow(
+    WindowManager* window_manager,
+    FlutterWindowsEngine* engine,
+    const WindowConstraints& preferred_constraints,
+    GetWindowPositionCallback get_position_callback,
+    HWND parent) {
+  return std::unique_ptr<HostWindowTooltip>(new HostWindowTooltip(
+      window_manager, engine, FromWindowConstraints(preferred_constraints),
+      get_position_callback, parent));
+}
 
+std::unique_ptr<HostWindow> HostWindow::CreatePopupWindow(
+    WindowManager* window_manager,
+    FlutterWindowsEngine* engine,
+    const WindowConstraints& preferred_constraints,
+    GetWindowPositionCallback get_position_callback,
+    HWND parent) {
+  return std::unique_ptr<HostWindowPopup>(new HostWindowPopup(
+      window_manager, engine, FromWindowConstraints(preferred_constraints),
+      get_position_callback, parent));
+}
+
+std::unique_ptr<HostWindow> HostWindow::CreateSatelliteWindow(
+    WindowManager* window_manager,
+    FlutterWindowsEngine* engine,
+    const WindowSizeRequest& preferred_size,
+    const WindowConstraints& preferred_constraints,
+    GetWindowPositionCallback get_position_callback,
+    HWND parent,
+    LPCWSTR title,
+    bool sized_to_content,
+    bool resizable) {
+  return std::unique_ptr<HostWindowSatellite>(new HostWindowSatellite(
+      window_manager, engine, preferred_size,
+      FromWindowConstraints(preferred_constraints), get_position_callback,
+      parent, title, sized_to_content, resizable));
+}
+
+HostWindow::HostWindow(WindowManager* window_manager,
+                       FlutterWindowsEngine* engine)
+    : window_manager_(window_manager), engine_(engine) {}
+
+void HostWindow::InitializeFlutterView(
+    HostWindowInitializationParams const& params) {
   // Set up the view.
   auto view_window = std::make_unique<FlutterWindow>(
-      initial_window_rect.width(), initial_window_rect.height(),
-      engine->display_monitor(), engine->windows_proc_table());
+      params.initial_window_rect.width(), params.initial_window_rect.height(),
+      engine_->display_manager(), engine_->windows_proc_table());
 
   std::unique_ptr<FlutterWindowsView> view =
-      engine->CreateView(std::move(view_window));
-  if (view == nullptr) {
-    FML_LOG(ERROR) << "Failed to create view";
-    return nullptr;
-  }
+      engine_->CreateView(std::move(view_window), params.is_sized_to_content,
+                          params.box_constraints, /*allow_implicit_view=*/false,
+                          params.sizing_delegate);
+  FML_CHECK(view != nullptr);
 
-  std::unique_ptr<FlutterWindowsViewController> view_controller =
+  view_controller_ =
       std::make_unique<FlutterWindowsViewController>(nullptr, std::move(view));
-  FML_CHECK(engine->running());
+  FML_CHECK(engine_->running());
   // The Windows embedder listens to accessibility updates using the
   // view's HWND. The embedder's accessibility features may be stale if
   // the app was in headless mode.
-  engine->UpdateAccessibilityFeatures();
+  engine_->UpdateAccessibilityFeatures();
 
   // Register the window class.
   if (!IsClassRegistered(kWindowClassName)) {
@@ -316,68 +283,69 @@ std::unique_ptr<HostWindow> HostWindow::CreateRegularWindow(
     window_class.hCursor = LoadCursor(nullptr, IDC_ARROW);
     window_class.lpszClassName = kWindowClassName;
 
-    if (!RegisterClassEx(&window_class)) {
-      FML_LOG(ERROR) << "Cannot register window class " << kWindowClassName
-                     << ": " << GetLastErrorAsString();
-      return nullptr;
-    }
+    FML_CHECK(RegisterClassEx(&window_class));
   }
 
   // Create the native window.
-  HWND hwnd = CreateWindowEx(
-      extended_window_style, kWindowClassName, title, window_style,
-      initial_window_rect.left(), initial_window_rect.top(),
-      initial_window_rect.width(), initial_window_rect.height(), nullptr,
-      nullptr, GetModuleHandle(nullptr), engine->windows_proc_table().get());
-  if (!hwnd) {
-    FML_LOG(ERROR) << "Cannot create window: " << GetLastErrorAsString();
-    return nullptr;
-  }
+  window_handle_ = CreateWindowEx(
+      params.extended_window_style, kWindowClassName, params.title,
+      params.window_style, params.initial_window_rect.left(),
+      params.initial_window_rect.top(), params.initial_window_rect.width(),
+      params.initial_window_rect.height(),
+      params.owner_window ? *params.owner_window : nullptr, nullptr,
+      GetModuleHandle(nullptr), engine_->windows_proc_table().get());
+  FML_CHECK(window_handle_ != nullptr);
 
   // Adjust the window position so its origin aligns with the top-left corner
   // of the window frame, not the window rectangle (which includes the
   // drop-shadow). This adjustment must be done post-creation since the frame
   // rectangle is only available after the window has been created.
-  RECT frame_rect;
-  DwmGetWindowAttribute(hwnd, DWMWA_EXTENDED_FRAME_BOUNDS, &frame_rect,
-                        sizeof(frame_rect));
-  RECT window_rect;
-  GetWindowRect(hwnd, &window_rect);
-  LONG const left_dropshadow_width = frame_rect.left - window_rect.left;
-  LONG const top_dropshadow_height = window_rect.top - frame_rect.top;
-  SetWindowPos(hwnd, nullptr, window_rect.left - left_dropshadow_width,
-               window_rect.top - top_dropshadow_height, 0, 0,
-               SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+  AlignOriginWithFrame();
 
-  UpdateTheme(hwnd);
+  UpdateTheme(window_handle_);
 
-  SetChildContent(view_controller->view()->GetWindowHandle(), hwnd);
+  SetChildContent(view_controller_->view()->GetWindowHandle(), window_handle_);
 
-  // TODO(loicsharma): Hide the window until the first frame is rendered.
-  // Single window apps use the engine's next frame callback to show the
-  // window. This doesn't work for multi window apps as the engine cannot have
-  // multiple next frame callbacks. If multiple windows are created, only the
-  // last one will be shown.
-  ShowWindow(hwnd, SW_SHOWNORMAL);
-  return std::unique_ptr<HostWindow>(
-      new HostWindow(window_manager, engine, WindowArchetype::kRegular,
-                     std::move(view_controller), box_constraints, hwnd));
+  // Defer showing the window until the first frame is rendered so the user
+  // doesn't see a blank window. Each view has its own first-frame callback,
+  // so this works correctly for multi-window apps.
+  view_controller_->view()->SetFirstFrameCallback(
+      [this, weak_alive = std::weak_ptr<int>(alive_), hwnd = window_handle_,
+       cmd_show = params.nCmdShow]() {
+        if (weak_alive.expired() || !::IsWindow(hwnd)) {
+          return;
+        }
+        OnFirstFrame();
+        ShowWindow(hwnd, cmd_show);
+      });
+  archetype_ = params.archetype;
+  SetWindowLongPtr(window_handle_, GWLP_USERDATA,
+                   reinterpret_cast<LONG_PTR>(this));
 }
 
-HostWindow::HostWindow(
-    WindowManager* window_manager,
-    FlutterWindowsEngine* engine,
-    WindowArchetype archetype,
-    std::unique_ptr<FlutterWindowsViewController> view_controller,
-    const BoxConstraints& box_constraints,
-    HWND hwnd)
-    : window_manager_(window_manager),
-      engine_(engine),
-      archetype_(archetype),
-      view_controller_(std::move(view_controller)),
-      window_handle_(hwnd),
-      box_constraints_(box_constraints) {
-  SetWindowLongPtr(hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(this));
+void HostWindow::OnFirstFrame() {}
+
+void HostWindow::AlignOriginWithFrame() {
+  RECT frame_rect;
+  if (FAILED(DwmGetWindowAttribute(window_handle_, DWMWA_EXTENDED_FRAME_BOUNDS,
+                                   &frame_rect, sizeof(frame_rect)))) {
+    return;
+  }
+  RECT window_rect;
+  if (!GetWindowRect(window_handle_, &window_rect)) {
+    return;
+  }
+
+  LONG const left_dropshadow_width = frame_rect.left - window_rect.left;
+  LONG const top_dropshadow_height = window_rect.top - frame_rect.top;
+  if (left_dropshadow_width == 0 && top_dropshadow_height == 0) {
+    return;
+  }
+
+  SetWindowPos(window_handle_, nullptr,
+               window_rect.left - left_dropshadow_width,
+               window_rect.top - top_dropshadow_height, 0, 0,
+               SWP_NOSIZE | SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_NOACTIVATE);
 }
 
 HostWindow::~HostWindow() {
@@ -392,6 +360,17 @@ HostWindow::~HostWindow() {
 }
 
 HostWindow* HostWindow::GetThisFromHandle(HWND hwnd) {
+  wchar_t class_name[256];
+  if (!GetClassName(hwnd, class_name, sizeof(class_name) / sizeof(wchar_t))) {
+    FML_LOG(ERROR) << "Failed to get class name for window handle " << hwnd
+                   << ": " << GetLastErrorAsString();
+    return nullptr;
+  }
+  // Ignore window handles that do not match the expected class name.
+  if (wcscmp(class_name, kWindowClassName) != 0) {
+    return nullptr;
+  }
+
   return reinterpret_cast<HostWindow*>(GetWindowLongPtr(hwnd, GWLP_USERDATA));
 }
 
@@ -399,12 +378,40 @@ HWND HostWindow::GetWindowHandle() const {
   return window_handle_;
 }
 
-void HostWindow::FocusViewOf(HostWindow* window) {
+HWND HostWindow::GetFlutterViewWindowHandle() const {
+  return view_controller_->view()->GetWindowHandle();
+}
+
+void HostWindow::FocusRootViewOf(HostWindow* window) {
   auto child_content = window->view_controller_->view()->GetWindowHandle();
   if (window != nullptr && child_content != nullptr) {
     SetFocus(child_content);
   }
 };
+
+void HostWindow::HandleWindowActivation(HWND hwnd, WPARAM wparam) {
+  if (LOWORD(wparam) == WA_INACTIVE) {
+    // The window is being deactivated; leave focus untouched. Focusing this
+    // window's view would call SetFocus on its content, which reactivates the
+    // window (SetFocus activates the parent of the focused window) and pulls it
+    // back to the top of the z-order, taking activation from the window that is
+    // being activated.
+    return;
+  }
+
+  if (!IsWindowEnabled(hwnd)) {
+    // Prevent a disabled window (e.g. the owner of a modal dialog) from being
+    // activated using the task switcher by redirecting focus and activation to
+    // the first enabled descendant.
+    if (HostWindow* const enabled_descendant = FindFirstEnabledDescendant()) {
+      SetActiveWindow(enabled_descendant->GetWindowHandle());
+      FocusRootViewOf(this);
+    }
+    return;
+  }
+
+  FocusRootViewOf(this);
+}
 
 LRESULT HostWindow::WndProc(HWND hwnd,
                             UINT message,
@@ -415,7 +422,6 @@ LRESULT HostWindow::WndProc(HWND hwnd,
     auto* const windows_proc_table =
         static_cast<WindowsProcTable*>(create_struct->lpCreateParams);
     windows_proc_table->EnableNonClientDpiScaling(hwnd);
-    EnableTransparentWindowBackground(hwnd, *windows_proc_table);
   } else if (HostWindow* const window = GetThisFromHandle(hwnd)) {
     return window->HandleMessage(hwnd, message, wparam, lparam);
   }
@@ -434,6 +440,28 @@ LRESULT HostWindow::HandleMessage(HWND hwnd,
   }
 
   switch (message) {
+    case WM_DESTROY:
+      is_being_destroyed_ = true;
+      break;
+
+    case WM_NCLBUTTONDOWN: {
+      // Fix for 500ms hang after user clicks on the title bar, but before
+      // moving mouse. Reference:
+      // https://gamedev.net/forums/topic/672094-keeping-things-moving-during-win32-moveresize-events/5254386/
+      if (SendMessage(window_handle_, WM_NCHITTEST, wparam, lparam) ==
+          HTCAPTION) {
+        POINT cursorPos;
+        // Get the current cursor position and synthesize WM_MOUSEMOVE to
+        // unblock default window proc implementation for WM_NCLBUTTONDOWN at
+        // HTCAPTION.
+        GetCursorPos(&cursorPos);
+        ScreenToClient(window_handle_, &cursorPos);
+        PostMessage(window_handle_, WM_MOUSEMOVE, 0,
+                    MAKELPARAM(cursorPos.x, cursorPos.y));
+      }
+      break;
+    }
+
     case WM_DPICHANGED: {
       auto* const new_scaled_window_rect = reinterpret_cast<RECT*>(lparam);
       LONG const width =
@@ -492,12 +520,26 @@ LRESULT HostWindow::HandleMessage(HWND hwnd,
     }
 
     case WM_ACTIVATE:
-      FocusViewOf(this);
+      HandleWindowActivation(hwnd, wparam);
       return 0;
 
-    case WM_MOUSEACTIVATE:
-      FocusViewOf(this);
-      return MA_ACTIVATE;
+    case WM_WINDOWPOSCHANGED: {
+      // Satellites are anchored to this window's client area, which can move
+      // even if the window itself does not (e.g. when a DPI change resizes the
+      // title bar).
+      auto const* const window_pos = reinterpret_cast<WINDOWPOS*>(lparam);
+      UINT const kNoClientChange = SWP_NOMOVE | SWP_NOSIZE;
+      if (window_pos &&
+          ((window_pos->flags & kNoClientChange) != kNoClientChange ||
+           (window_pos->flags & SWP_FRAMECHANGED))) {
+        for (HostWindow* const owned : GetOwnedWindows()) {
+          if (owned->GetArchetype() == WindowArchetype::kSatellite) {
+            static_cast<HostWindowSatellite*>(owned)->OnParentMoved();
+          }
+        }
+      }
+      break;
+    }
 
     case WM_DWMCOLORIZATIONCOLORCHANGED:
       UpdateTheme(hwnd);
@@ -628,7 +670,7 @@ void HostWindow::SetFullscreen(
         MonitorFromWindow(window_handle_, MONITOR_DEFAULTTONEAREST);
     if (display_id) {
       if (auto const display =
-              engine_->display_monitor()->FindById(display_id.value())) {
+              engine_->display_manager()->FindById(display_id.value())) {
         monitor = reinterpret_cast<HMONITOR>(display->display_id);
       }
     }
@@ -759,4 +801,167 @@ ActualWindowSize HostWindow::GetWindowContentSize(HWND hwnd) {
       .height = rect.bottom / dpr,
   };
 }
+
+std::optional<Size> HostWindow::GetWindowSizeForClientSize(
+    WindowsProcTable const& win32,
+    Size const& client_size,
+    std::optional<Size> smallest,
+    std::optional<Size> biggest,
+    DWORD window_style,
+    DWORD extended_window_style,
+    std::optional<HWND> const& owner_hwnd) {
+  UINT const dpi = GetDpiForHWND(owner_hwnd ? *owner_hwnd : nullptr);
+  double const scale_factor =
+      static_cast<double>(dpi) / USER_DEFAULT_SCREEN_DPI;
+  RECT rect = {
+      .right = static_cast<LONG>(client_size.width() * scale_factor),
+      .bottom = static_cast<LONG>(client_size.height() * scale_factor)};
+
+  if (!win32.AdjustWindowRectExForDpi(&rect, window_style, FALSE,
+                                      extended_window_style, dpi)) {
+    FML_LOG(ERROR) << "Failed to run AdjustWindowRectExForDpi: "
+                   << GetLastErrorAsString();
+    return std::nullopt;
+  }
+
+  double width = static_cast<double>(rect.right - rect.left);
+  double height = static_cast<double>(rect.bottom - rect.top);
+
+  // Apply size constraints.
+  double const non_client_width = width - (client_size.width() * scale_factor);
+  double const non_client_height =
+      height - (client_size.height() * scale_factor);
+  if (smallest) {
+    flutter::Size min_physical_size = ClampToVirtualScreen(
+        flutter::Size(smallest->width() * scale_factor + non_client_width,
+                      smallest->height() * scale_factor + non_client_height));
+    width = std::max(width, min_physical_size.width());
+    height = std::max(height, min_physical_size.height());
+  }
+  if (biggest) {
+    flutter::Size max_physical_size = ClampToVirtualScreen(
+        flutter::Size(biggest->width() * scale_factor + non_client_width,
+                      biggest->height() * scale_factor + non_client_height));
+    width = std::min(width, max_physical_size.width());
+    height = std::min(height, max_physical_size.height());
+  }
+
+  return flutter::Size{width, height};
+}
+
+std::optional<Size> HostWindow::GetInitialWindowSize(
+    FlutterWindowsEngine* engine,
+    const WindowSizeRequest& preferred_size,
+    const BoxConstraints& constraints,
+    DWORD window_style,
+    DWORD extended_window_style,
+    std::optional<HWND> const& owner_window,
+    bool sized_to_content) {
+  double client_width;
+  double client_height;
+  if (sized_to_content) {
+    // Use the minimum constraint as the initial window size. The window will
+    // be resized to match the rendered content after the first frame.
+    client_width = std::max(1.0, constraints.smallest().width());
+    client_height = std::max(1.0, constraints.smallest().height());
+  } else {
+    client_width = preferred_size.preferred_view_width;
+    client_height = preferred_size.preferred_view_height;
+  }
+
+  return GetWindowSizeForClientSize(
+      *engine->windows_proc_table(), Size(client_width, client_height),
+      constraints.smallest(), constraints.biggest(), window_style,
+      extended_window_style, owner_window);
+}
+
+void HostWindow::EnableRecursively(bool enable) {
+  EnableWindow(window_handle_, enable);
+
+  for (HostWindow* const owned : GetOwnedWindows()) {
+    owned->EnableRecursively(enable);
+  }
+}
+
+HostWindow* HostWindow::FindFirstEnabledDescendant() const {
+  if (IsWindowEnabled(window_handle_)) {
+    return const_cast<HostWindow*>(this);
+  }
+
+  for (HostWindow* const owned : GetOwnedWindows()) {
+    if (HostWindow* const result = owned->FindFirstEnabledDescendant()) {
+      return result;
+    }
+  }
+
+  return nullptr;
+}
+
+std::vector<HostWindow*> HostWindow::GetOwnedWindows() const {
+  std::vector<HostWindow*> owned_windows;
+  struct EnumData {
+    HWND owner_window_handle;
+    std::vector<HostWindow*>* owned_windows;
+  } data{window_handle_, &owned_windows};
+
+  EnumWindows(
+      [](HWND hwnd, LPARAM lparam) -> BOOL {
+        auto* const data = reinterpret_cast<EnumData*>(lparam);
+        if (GetWindow(hwnd, GW_OWNER) == data->owner_window_handle) {
+          HostWindow* const window = GetThisFromHandle(hwnd);
+          if (window && !window->is_being_destroyed_) {
+            data->owned_windows->push_back(window);
+          }
+        }
+        return TRUE;
+      },
+      reinterpret_cast<LPARAM>(&data));
+
+  return owned_windows;
+}
+
+HostWindow* HostWindow::GetOwnerWindow() const {
+  if (HWND const owner_window_handle = GetWindow(GetWindowHandle(), GW_OWNER)) {
+    return GetThisFromHandle(owner_window_handle);
+  }
+  return nullptr;
+};
+
+void HostWindow::DisableRecursively() {
+  // Disable the window itself.
+  EnableWindow(window_handle_, false);
+
+  for (HostWindow* const owned : GetOwnedWindows()) {
+    owned->DisableRecursively();
+  }
+}
+
+void HostWindow::UpdateModalStateLayer() {
+  auto children = GetOwnedWindows();
+
+  if (children.empty()) {
+    // Leaf window in the active path, enable it.
+    EnableWindow(window_handle_, true);
+  } else {
+    // Non-leaf window in the active path, disable it and process children.
+    EnableWindow(window_handle_, false);
+
+    // On same level of window hierarchy the most recently created window
+    // will remain enabled.
+    auto latest_child = *std::max_element(
+        children.begin(), children.end(), [](HostWindow* a, HostWindow* b) {
+          return a->view_controller_->view()->view_id() <
+                 b->view_controller_->view()->view_id();
+        });
+
+    for (HostWindow* const child : children) {
+      if (child == latest_child) {
+        child->UpdateModalStateLayer();
+      } else {
+        child->DisableRecursively();
+      }
+    }
+  }
+}
+
 }  // namespace flutter

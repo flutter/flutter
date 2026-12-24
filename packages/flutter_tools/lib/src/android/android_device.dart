@@ -15,6 +15,7 @@ import '../base/io.dart';
 import '../base/logger.dart';
 import '../base/platform.dart';
 import '../base/process.dart';
+import '../base/utils.dart';
 import '../build_info.dart';
 import '../convert.dart';
 import '../device.dart';
@@ -25,6 +26,7 @@ import '../protocol_discovery.dart';
 import '../vmservice.dart';
 import 'android_builder.dart';
 import 'android_console.dart';
+import 'android_engine_cli_flags.dart';
 import 'android_sdk.dart';
 import 'application_package.dart';
 import 'gradle_utils.dart' as gradle_utils;
@@ -58,21 +60,19 @@ const kKnownHardware = <String, HardwareType>{
 class AndroidDevice extends Device {
   AndroidDevice(
     super.id, {
-    this.productID,
-    required this.modelID,
-    this.deviceCodeName,
+    required this._androidSdk,
+    required this._fileSystem,
     required super.logger,
+    required this.modelID,
+    required this._platform,
     required ProcessManager processManager,
-    required Platform platform,
-    required AndroidSdk androidSdk,
-    required FileSystem fileSystem,
-    AndroidConsoleSocketFactory androidConsoleSocketFactory = kAndroidConsoleSocketFactory,
+    this._androidBuilder,
+    this._androidConsoleSocketFactory = kAndroidConsoleSocketFactory,
+    this._applicationPackageFactory,
+    this.deviceCodeName,
+    this.productID,
   }) : _logger = logger,
        _processManager = processManager,
-       _androidSdk = androidSdk,
-       _platform = platform,
-       _fileSystem = fileSystem,
-       _androidConsoleSocketFactory = androidConsoleSocketFactory,
        _processUtils = ProcessUtils(logger: logger, processManager: processManager),
        super(category: Category.mobile, platformType: PlatformType.android, ephemeral: true);
 
@@ -82,7 +82,9 @@ class AndroidDevice extends Device {
   final Platform _platform;
   final FileSystem _fileSystem;
   final ProcessUtils _processUtils;
+  final AndroidBuilder? _androidBuilder;
   final AndroidConsoleSocketFactory _androidConsoleSocketFactory;
+  final ApplicationPackageFactory? _applicationPackageFactory;
 
   final String? productID;
   final String modelID;
@@ -191,6 +193,16 @@ class AndroidDevice extends Device {
 
   @override
   late final Future<TargetPlatform> targetPlatform = () async {
+    return switch (await cpuArch) {
+      .arm64 => TargetPlatform.android_arm64,
+      .armv7 => TargetPlatform.android_arm,
+      .x64 => TargetPlatform.android_x64,
+      _ => TargetPlatform.unsupported,
+    };
+  }();
+
+  @override
+  late final Future<CpuArch> cpuArch = () async {
     // http://developer.android.com/ndk/guides/abis.html (x86, armeabi-v7a, ...)
     final String? abi = await _getProperty('ro.product.cpu.abi');
     switch (abi) {
@@ -201,40 +213,25 @@ class AndroidDevice extends Device {
         // to assuming 64 bit.
         final String? abilist = await _getProperty('ro.product.cpu.abilist');
         if (abilist == null || abilist.contains('arm64-v8a')) {
-          return TargetPlatform.android_arm64;
+          return CpuArch.arm64;
         } else {
-          return TargetPlatform.android_arm;
+          return CpuArch.armv7;
         }
       case 'armeabi-v7a':
-        return TargetPlatform.android_arm;
+        return CpuArch.armv7;
       case 'x86_64':
-        return TargetPlatform.android_x64;
+        return CpuArch.x64;
       default:
-        return TargetPlatform.unsupported;
+        return CpuArch.unknown;
     }
   }();
 
   @override
   Future<bool> supportsRuntimeMode(BuildMode buildMode) async {
-    switch (await targetPlatform) {
-      case TargetPlatform.android_arm:
-      case TargetPlatform.android_arm64:
-      case TargetPlatform.android_x64:
-        return buildMode != BuildMode.jitRelease;
-      case TargetPlatform.android:
-      case TargetPlatform.darwin:
-      case TargetPlatform.fuchsia_arm64:
-      case TargetPlatform.fuchsia_x64:
-      case TargetPlatform.ios:
-      case TargetPlatform.linux_arm64:
-      case TargetPlatform.linux_x64:
-      case TargetPlatform.tester:
-      case TargetPlatform.web_javascript:
-      case TargetPlatform.windows_x64:
-      case TargetPlatform.windows_arm64:
-      case TargetPlatform.unsupported:
-        throw UnsupportedError('Invalid target platform for Android');
+    if ((await targetPlatform).os != .android) {
+      throw UnsupportedError('Invalid target platform for Android');
     }
+    return buildMode != BuildMode.jitRelease;
   }
 
   @override
@@ -496,6 +493,7 @@ class AndroidDevice extends Device {
           app.id,
         ]),
         throwOnError: true,
+        timeout: const Duration(seconds: 30),
       );
       uninstallOut = uninstallResult.stdout;
     } on Exception catch (error) {
@@ -536,51 +534,48 @@ class AndroidDevice extends Device {
     final TargetPlatform devicePlatform = await targetPlatform;
 
     var builtPackage = package;
-    AndroidArch androidArch;
-    switch (devicePlatform) {
-      case TargetPlatform.android_arm:
-        androidArch = AndroidArch.armeabi_v7a;
-      case TargetPlatform.android_arm64:
-        androidArch = AndroidArch.arm64_v8a;
-      case TargetPlatform.android_x64:
-        androidArch = AndroidArch.x86_64;
-      case TargetPlatform.android:
-      case TargetPlatform.darwin:
-      case TargetPlatform.fuchsia_arm64:
-      case TargetPlatform.fuchsia_x64:
-      case TargetPlatform.ios:
-      case TargetPlatform.linux_arm64:
-      case TargetPlatform.linux_x64:
-      case TargetPlatform.tester:
-      case TargetPlatform.web_javascript:
-      case TargetPlatform.windows_arm64:
-      case TargetPlatform.windows_x64:
-      case TargetPlatform.unsupported:
-        _logger.printError('Android platforms are only supported.');
+    final CpuArch cpuArch = await this.cpuArch;
+    switch (cpuArch) {
+      case .armv7:
+      case .arm64:
+      case .x64:
+        break;
+      default:
+        _logger.printError('Unsupported Android CPU architecture: $cpuArch');
         return LaunchResult.failed();
     }
 
     if (!prebuiltApplication ||
         _androidSdk.licensesAvailable && _androidSdk.latestVersion == null) {
       _logger.printTrace('Building APK');
-      final FlutterProject project = FlutterProject.current();
-      await androidBuilder!.buildApk(
+      final FlutterProject project = FlutterProject.current(_fileSystem, logger: _logger);
+
+      final releaseManifestEngineShellArgs = <String>[
+        if (debuggingOptions.buildInfo.mode == BuildMode.release) ...<String>[
+          ...debuggingOptions.getAndroidLaunchArguments(),
+          if (platformArgs[AndroidEngineCliFlags.traceStartup] as bool? ?? false)
+            '--${AndroidEngineCliFlags.traceStartup}',
+          if (route != null) '--${AndroidEngineCliFlags.route}=$route',
+        ],
+      ];
+
+      await _androidBuilder!.buildApk(
         project: project,
         target: mainPath ?? 'lib/main.dart',
         androidBuildInfo: AndroidBuildInfo(
           debuggingOptions.buildInfo,
-          targetArchs: <AndroidArch>[androidArch],
-          fastStart: debuggingOptions.fastStart,
+          targetArchs: <CpuArch>[cpuArch],
+          releaseManifestEngineShellArgs: releaseManifestEngineShellArgs.isEmpty
+              ? null
+              : releaseManifestEngineShellArgs,
         ),
       );
       // Package has been built, so we can get the updated application ID and
       // activity name from the .apk.
-      builtPackage =
-          await ApplicationPackageFactory.instance!.getPackageForPlatform(
-                devicePlatform,
-                buildInfo: debuggingOptions.buildInfo,
-              )
-              as AndroidApk?;
+      builtPackage = await _applicationPackageFactory!.getPackageForPlatform(
+        devicePlatform,
+        buildInfo: debuggingOptions.buildInfo,
+      ) as AndroidApk?;
     }
     // There was a failure parsing the android project information.
     if (builtPackage == null) {
@@ -594,7 +589,7 @@ class AndroidDevice extends Device {
       return LaunchResult.failed();
     }
 
-    final bool traceStartup = platformArgs['trace-startup'] as bool? ?? false;
+    final bool traceStartup = platformArgs[AndroidEngineCliFlags.traceStartup] as bool? ?? false;
     ProtocolDiscovery? vmServiceDiscovery;
 
     if (debuggingOptions.debuggingEnabled) {
@@ -602,7 +597,12 @@ class AndroidDevice extends Device {
         // Avoid using getLogReader, which returns a singleton instance, because the
         // VM Service discovery will dispose at the end. creating a new logger here allows
         // logs to be surfaced normally during `flutter drive`.
-        await AdbLogReader.createLogReader(this, _processManager, _logger),
+        await AdbLogReader.createLogReader(
+          this,
+          _processManager,
+          _logger,
+          adbLogFiltering: debuggingOptions.adbLogFiltering,
+        ),
         portForwarder: portForwarder,
         hostPort: debuggingOptions.hostVmServicePort,
         devicePort: debuggingOptions.deviceVmServicePort,
@@ -611,89 +611,27 @@ class AndroidDevice extends Device {
       );
     }
 
-    final String? traceAllowlist = debuggingOptions.traceAllowlist;
-    final String? traceSkiaAllowlist = debuggingOptions.traceSkiaAllowlist;
-    final String? traceToFile = debuggingOptions.traceToFile;
     final cmd = <String>[
       'shell', 'am', 'start',
       '-a', 'android.intent.action.MAIN',
       '-c', 'android.intent.category.LAUNCHER',
       '-f', '0x20000000', // FLAG_ACTIVITY_SINGLE_TOP
-      if (debuggingOptions.enableDartProfiling) ...<String>[
-        '--ez',
-        'enable-dart-profiling',
-        'true',
+      if (debuggingOptions.buildInfo.mode != BuildMode.release) ...<String>[
+        ...debuggingOptions.getAndroidLaunchArgumentsAsIntentExtras(),
+        if (traceStartup) ...<String>['--ez', AndroidEngineCliFlags.traceStartup, 'true'],
+        if (route != null) ...<String>['--es', AndroidEngineCliFlags.route, route],
       ],
-      if (debuggingOptions.profileStartup) ...<String>['--ez', 'profile-startup', 'true'],
-      if (traceStartup) ...<String>['--ez', 'trace-startup', 'true'],
-      if (route != null) ...<String>['--es', 'route', route],
-      if (debuggingOptions.enableSoftwareRendering) ...<String>[
-        '--ez',
-        'enable-software-rendering',
-        'true',
-      ],
-      if (debuggingOptions.skiaDeterministicRendering) ...<String>[
-        '--ez',
-        'skia-deterministic-rendering',
-        'true',
-      ],
-      if (debuggingOptions.traceSkia) ...<String>['--ez', 'trace-skia', 'true'],
-      if (traceAllowlist != null) ...<String>['--es', 'trace-allowlist', traceAllowlist],
-      if (traceSkiaAllowlist != null) ...<String>[
-        '--es',
-        'trace-skia-allowlist',
-        traceSkiaAllowlist,
-      ],
-      if (debuggingOptions.traceSystrace) ...<String>['--ez', 'trace-systrace', 'true'],
-      if (traceToFile != null) ...<String>['--es', 'trace-to-file', traceToFile],
-      if (debuggingOptions.endlessTraceBuffer) ...<String>['--ez', 'endless-trace-buffer', 'true'],
-      if (debuggingOptions.profileMicrotasks) ...<String>['--ez', 'profile-microtasks', 'true'],
-      if (debuggingOptions.purgePersistentCache) ...<String>[
-        '--ez',
-        'purge-persistent-cache',
-        'true',
-      ],
-      if (debuggingOptions.enableImpeller == ImpellerStatus.enabled) ...<String>[
-        '--ez',
-        'enable-impeller',
-        'true',
-      ],
-      if (debuggingOptions.enableImpeller == ImpellerStatus.disabled) ...<String>[
-        '--ez',
-        'enable-impeller',
-        'false',
-      ],
-      if (debuggingOptions.enableFlutterGpu) ...<String>['--ez', 'enable-flutter-gpu', 'true'],
-      if (debuggingOptions.enableVulkanValidation) ...<String>[
-        '--ez',
-        'enable-vulkan-validation',
-        'true',
-      ],
-      if (debuggingOptions.debuggingEnabled) ...<String>[
-        if (debuggingOptions.buildInfo.isDebug) ...<String>[
-          ...<String>['--ez', 'enable-checked-mode', 'true'],
-          ...<String>['--ez', 'verify-entry-points', 'true'],
-        ],
-        if (debuggingOptions.startPaused) ...<String>['--ez', 'start-paused', 'true'],
-        if (debuggingOptions.disableServiceAuthCodes) ...<String>[
-          '--ez',
-          'disable-service-auth-codes',
-          'true',
-        ],
-        if (debuggingOptions.dartFlags.isNotEmpty) ...<String>[
-          '--es',
-          'dart-flags',
-          debuggingOptions.dartFlags,
-        ],
-        if (debuggingOptions.useTestFonts) ...<String>['--ez', 'use-test-fonts', 'true'],
-        if (debuggingOptions.verboseSystemLogs) ...<String>['--ez', 'verbose-logging', 'true'],
-        if (userIdentifier != null) ...<String>['--user', userIdentifier],
+      if (debuggingOptions.debuggingEnabled && userIdentifier != null) ...<String>[
+        '--user',
+        userIdentifier,
       ],
       builtPackage.launchActivity,
     ];
     final String result = (await runAdbCheckedAsync(cmd)).stdout;
     // This invocation returns 0 even when it fails.
-    if (result.contains('Error: ')) {
+    if (result.contains(
+      RegExp(r'(Error:|Error type|Security\s?exception)', caseSensitive: false),
+    )) {
       _logger.printError(result.trim(), wrap: false);
       return LaunchResult.failed();
     }
@@ -734,9 +672,6 @@ class AndroidDevice extends Device {
   bool get supportsHotRestart => true;
 
   @override
-  bool get supportsFastStart => true;
-
-  @override
   Future<bool> stopApp(ApplicationPackage? app, {String? userIdentifier}) async {
     if (app == null) {
       return false;
@@ -748,11 +683,17 @@ class AndroidDevice extends Device {
       if (userIdentifier != null) ...<String>['--user', userIdentifier],
       app.id,
     ]);
-    return _processUtils
-        .stream(command)
-        .then<bool>(
-          (int exitCode) => exitCode == 0 || _allowHeapCorruptionOnWindows(exitCode, _platform),
-        );
+    try {
+      final RunResult result = await _processUtils.run(
+        command,
+        timeout: const Duration(seconds: 30),
+      );
+      final int exitCode = result.exitCode;
+      return exitCode == 0 || _allowHeapCorruptionOnWindows(exitCode, _platform);
+    } on Exception catch (error) {
+      _logger.printError('adb shell am force-stop failed: $error');
+      return false;
+    }
   }
 
   @override
@@ -788,6 +729,7 @@ class AndroidDevice extends Device {
   FutureOr<DeviceLogReader> getLogReader({
     ApplicationPackage? app,
     bool includePastLogs = false,
+    bool adbLogFiltering = true,
   }) async {
     // The Android log reader isn't app-specific. The `app` parameter isn't used.
     if (includePastLogs) {
@@ -796,9 +738,15 @@ class AndroidDevice extends Device {
         _processManager,
         _logger,
         includePastLogs: true,
+        adbLogFiltering: adbLogFiltering,
       );
     } else {
-      return _logReader ??= await AdbLogReader.createLogReader(this, _processManager, _logger);
+      return _logReader ??= await AdbLogReader.createLogReader(
+        this,
+        _processManager,
+        _logger,
+        adbLogFiltering: adbLogFiltering,
+      );
     }
   }
 
@@ -856,14 +804,7 @@ class AndroidDevice extends Device {
 
   @override
   Future<bool> isSupported() async {
-    final TargetPlatform platform = await targetPlatform;
-    return switch (platform) {
-      TargetPlatform.android ||
-      TargetPlatform.android_arm ||
-      TargetPlatform.android_arm64 ||
-      TargetPlatform.android_x64 => true,
-      _ => false,
-    };
+    return (await targetPlatform).os == .android;
   }
 
   @override
@@ -887,8 +828,7 @@ class AndroidDevice extends Device {
 
   @override
   Future<void> dispose() async {
-    _logReader?._stop();
-    _pastLogReader?._stop();
+    await Future.wait(<Future<void>>[?_logReader?.dispose(), ?_pastLogReader?.dispose()]);
   }
 }
 
@@ -904,56 +844,60 @@ Map<String, String> parseAdbDeviceProperties(String str) {
 /// Process the dumpsys info formatted in a table-like structure.
 ///
 /// Currently this only pulls information from the  "App Summary" subsection.
+/// Some devices also print an Rss(KB) column in this subsection, which is ignored.
 ///
 /// Example output:
 ///
 /// ```none
 /// Applications Memory Usage (in Kilobytes):
-/// Uptime: 441088659 Realtime: 521464097
+/// Uptime: 531675142 Realtime: 626068851
 ///
-/// ** MEMINFO in pid 16141 [io.flutter.demo.gallery] **
-///                    Pss  Private  Private  SwapPss     Heap     Heap     Heap
-///                  Total    Dirty    Clean    Dirty     Size    Alloc     Free
-///                 ------   ------   ------   ------   ------   ------   ------
-///   Native Heap     8648     8620        0       16    20480    12403     8076
-///   Dalvik Heap      547      424       40       18     2628     1092     1536
-///  Dalvik Other      464      464        0        0
-///         Stack      496      496        0        0
-///        Ashmem        2        0        0        0
-///       Gfx dev      212      204        0        0
-///     Other dev       48        0       48        0
-///      .so mmap    10770      708     9372       25
-///     .apk mmap      240        0        0        0
-///     .ttf mmap       35        0       32        0
-///     .dex mmap     2205        4     1172        0
-///     .oat mmap       64        0        0        0
-///     .art mmap     4228     3848       24        2
-///    Other mmap    20713        4    20704        0
-///     GL mtrack     2380     2380        0        0
-///       Unknown    43971    43968        0        1
-///         TOTAL    95085    61120    31392       62    23108    13495     9612
+/// ** MEMINFO in pid 24205 [com.example.official_demo] **
+///                    Pss  Private  Private  SwapPss      Rss     Heap     Heap     Heap
+///                  Total    Dirty    Clean    Dirty    Total     Size    Alloc     Free
+///                 ------   ------   ------   ------   ------   ------   ------   ------
+///   Native Heap    22669    22644        4       23    24300    35148    19447    12320
+///   Dalvik Heap     3038     1292       68       11     8300    27038     2462    24576
+///  Dalvik Other     1292     1272        0        0     2052
+///         Stack     1224     1224        0        0     1232
+///        Ashmem       20        0        0        0     1664
+///       Gfx dev      556      556        0        0      560
+///     Other dev       25        0       24        0      812
+///      .so mmap     4176      636       64        9    61020
+///     .jar mmap      988        0        0        0    49988
+///     .apk mmap    11417    11344        0        0    13248
+///     .ttf mmap    11085        0    10808        0    12684
+///     .dex mmap        9        0        0        0     1388
+///     .oat mmap      222        0        0        0    14880
+///     .art mmap     1121      480        8       58    16884
+///    Other mmap     4843        4     4828        0     5756
+///    EGL mtrack    60138    60138        0        0    60138
+///     GL mtrack      768      768        0        0      768
+///         Memfd        4        4        0        0        4
+///       Unknown     5596     5500       88        3     6488
+///         TOTAL   129295   105862    15892      104   282166    62186    21909    36896
 ///
 ///  App Summary
-///                        Pss(KB)
-///                         ------
-///            Java Heap:     4296
-///          Native Heap:     8620
-///                 Code:    11288
-///                Stack:      496
-///             Graphics:     2584
-///        Private Other:    65228
-///               System:     2573
+///                        Pss(KB)                        Rss(KB)
+///                         ------                         ------
+///            Java Heap:     1780                          25184
+///          Native Heap:    22644                          24300
+///                 Code:    22868                         153224
+///                Stack:     1224                           1232
+///             Graphics:    61462                          61466
+///        Private Other:    11776
+///               System:     7541
+///              Unknown:                                   16760
 ///
-///                TOTAL:    95085       TOTAL SWAP PSS:       62
+///            TOTAL PSS:   129295            TOTAL RSS:   282166       TOTAL SWAP PSS:      104
 ///
 ///  Objects
-///                Views:        9         ViewRootImpl:        1
-///          AppContexts:        3           Activities:        1
-///              Assets:        4        AssetManagers:        3
-///        Local Binders:       10        Proxy Binders:       18
-///        Parcel memory:        6         Parcel count:       24
-///     Death Recipients:        0      OpenSSL Sockets:        0
-///             WebViews:        0
+///                Views:        6         ViewRootImpl:        1
+///          AppContexts:        6           Activities:        1
+///               Assets:       33        AssetManagers:        0
+///        Local Binders:       31        Proxy Binders:       93
+///        Parcel memory:       11         Parcel count:       42
+///     Death Recipients:        2             WebViews:        0
 ///
 ///  SQL
 ///          MEMORY_USED:        0
@@ -981,7 +925,8 @@ AndroidMemoryInfo parseMeminfoDump(String input) {
       .forEach((String line) {
         final List<String> sections = line.trim().split(':');
         final String key = sections.first.trim();
-        final int value = int.tryParse(sections.last.trim()) ?? 0;
+        // Each row starts with its Pss value which may be followed by an Rss value that we ignore.
+        final int value = int.tryParse(sections.last.trim().split(' ').first) ?? 0;
         switch (key) {
           case AndroidMemoryInfo._kJavaHeapKey:
             androidMemoryInfo.javaHeap = value;
@@ -1017,16 +962,16 @@ class AndroidMemoryInfo extends MemoryInfo {
 
   // Realtime is time since the system was booted includes deep sleep. Clock
   // is monotonic, and ticks even when the CPU is in power saving modes.
-  var realTime = 0;
+  int realTime = 0;
 
   // Each measurement has KB as a unit.
-  var javaHeap = 0;
-  var nativeHeap = 0;
-  var code = 0;
-  var stack = 0;
-  var graphics = 0;
-  var privateOther = 0;
-  var system = 0;
+  int javaHeap = 0;
+  int nativeHeap = 0;
+  int code = 0;
+  int stack = 0;
+  int graphics = 0;
+  int privateOther = 0;
+  int system = 0;
 
   @override
   Map<String, Object> toJson() {
@@ -1047,10 +992,17 @@ class AndroidMemoryInfo extends MemoryInfo {
 
 /// A log reader that logs from `adb logcat`.
 class AdbLogReader extends DeviceLogReader {
-  AdbLogReader._(this._adbProcess, this.name, this._logger);
+  AdbLogReader._(this._adbProcess, this.name, this._logger, {this.adbLogFiltering = true});
 
   @visibleForTesting
-  factory AdbLogReader.test(Process adbProcess, String name, Logger logger) = AdbLogReader._;
+  factory AdbLogReader.test(
+    Process adbProcess,
+    String name,
+    Logger logger, {
+    bool adbLogFiltering = true,
+  }) {
+    return AdbLogReader._(adbProcess, name, logger, adbLogFiltering: adbLogFiltering);
+  }
 
   /// Create a new [AdbLogReader] from an [AndroidDevice] instance.
   static Future<AdbLogReader> createLogReader(
@@ -1058,6 +1010,7 @@ class AdbLogReader extends DeviceLogReader {
     ProcessManager processManager,
     Logger logger, {
     bool includePastLogs = false,
+    bool adbLogFiltering = true,
   }) async {
     // logcat -T is not supported on Android releases before Lollipop.
     const kLollipopVersionCode = 21;
@@ -1085,7 +1038,7 @@ class AdbLogReader extends DeviceLogReader {
       ]);
     }
     final Process process = await processManager.start(device.adbCommandForDevice(args));
-    return AdbLogReader._(process, device.displayName, logger);
+    return AdbLogReader._(process, device.displayName, logger, adbLogFiltering: adbLogFiltering);
   }
 
   int? _appPid;
@@ -1093,6 +1046,8 @@ class AdbLogReader extends DeviceLogReader {
   final Process _adbProcess;
 
   final Logger _logger;
+
+  final bool adbLogFiltering;
 
   @override
   final String name;
@@ -1107,7 +1062,7 @@ class AdbLogReader extends DeviceLogReader {
 
   @override
   Future<void> provideVmService(FlutterVmService connectedVmService) async {
-    final VM? vm = await connectedVmService.getVmGuarded();
+    final VM? vm = await connectedVmService.getVmGuarded(logger: _logger);
     if (vm == null) {
       _logger.printError(
         'An error occurred when setting up filtering for adb logs. '
@@ -1123,12 +1078,12 @@ class AdbLogReader extends DeviceLogReader {
     // see: https://github.com/flutter/flutter/pull/8864.
     const decoder = Utf8Decoder(reportErrors: false);
     _adbProcess.stdout
-        .transform<String>(decoder)
-        .transform<String>(const LineSplitter())
+        .transformWithCallSite(decoder)
+        .transform(const LineSplitter())
         .listen(_onLine);
     _adbProcess.stderr
-        .transform<String>(decoder)
-        .transform<String>(const LineSplitter())
+        .transformWithCallSite(decoder)
+        .transform(const LineSplitter())
         .listen(_onLine);
     unawaited(
       _adbProcess.exitCode.whenComplete(() {
@@ -1157,6 +1112,14 @@ class AdbLogReader extends DeviceLogReader {
     // Some versions of Android spew this out. It is inactionable to the end user
     // and causes no problems for the application.
     RegExp(r'^E/SurfaceSyncer\(\s*\d+\): Failed to find sync for id=\d+'),
+    // E/FrameEvents(26685): updateAcquireFence: Did not find frame.
+    // This is a HWUI bug that spams the console when using platform views like Google Maps.
+    // It is not an actual error and causes no problems for the application.
+    // See https://github.com/flutter/flutter/issues/104268
+    RegExp(r'^E/FrameEvents\(\s*\d+\): updateAcquireFence: Did not find frame\.$'),
+    // This warning is spammy on some devices and does not affect functionality.
+    // See https://github.com/flutter/flutter/issues/174783
+    RegExp(r'^W/MotionEvent-JNI\(\s*\d+\): android_view_MotionEvent_nativeGetPointerCount: -1$'),
     // See https://github.com/flutter/flutter/issues/160598
     RegExp(r'ViewPostIme pointer'),
     RegExp(r'mali.instrumentation.graph.work'),
@@ -1199,7 +1162,9 @@ class AdbLogReader extends DeviceLogReader {
     if (logMatch != null) {
       var acceptLine = false;
 
-      if (_fatalCrash) {
+      if (!adbLogFiltering) {
+        acceptLine = true;
+      } else if (_fatalCrash) {
         // While a fatal crash is going on, only accept lines from the crash
         // Otherwise the crash log in the console may get interrupted
 
@@ -1246,14 +1211,15 @@ class AdbLogReader extends DeviceLogReader {
     }
   }
 
-  void _stop() {
-    _linesController.close();
+  Future<void> _stop() async {
+    final Future<void> closed = _linesController.close();
     _adbProcess.kill();
+    await closed;
   }
 
   @override
-  void dispose() {
-    _stop();
+  Future<void> dispose() async {
+    await _stop();
   }
 }
 
@@ -1262,11 +1228,9 @@ class AndroidDevicePortForwarder extends DevicePortForwarder {
   AndroidDevicePortForwarder({
     required ProcessManager processManager,
     required Logger logger,
-    required String deviceId,
-    required String adbPath,
-  }) : _deviceId = deviceId,
-       _adbPath = adbPath,
-       _logger = logger,
+    required this._deviceId,
+    required this._adbPath,
+  }) : _logger = logger,
        _processUtils = ProcessUtils(logger: logger, processManager: processManager);
 
   final String _deviceId;

@@ -22,10 +22,6 @@
 // To aid in debugging, consider passing the `debug: true` argument
 // to the runFlutter function.
 
-// This file intentionally assumes the tests run in order.
-@Tags(<String>['no-shuffle'])
-library;
-
 import 'dart:io';
 
 import '../src/common.dart';
@@ -33,7 +29,7 @@ import 'test_utils.dart' show fileSystem;
 import 'transition_test_utils.dart';
 
 void main() {
-  testWithoutContext(
+  test(
     'flutter run writes and clears pidfile appropriately',
     () async {
       final String tempDirectory = fileSystem.systemTempDirectory
@@ -77,7 +73,7 @@ void main() {
     skip: Platform.isWindows,
   );
 
-  testWithoutContext('flutter run handle SIGUSR1/2 run', () async {
+  test('flutter run handle SIGUSR1/2 run', () async {
     final String tempDirectory = fileSystem.systemTempDirectory
         .createTempSync('flutter_overall_experience_test.')
         .resolveSymbolicLinksSync();
@@ -116,7 +112,7 @@ void main() {
           Multiple(
             <Pattern>[
               RegExp(
-                r'^Reloaded 0 libraries in [0-9]+ms \(compile: \d+ ms, reload: \d+ ms, reassemble: \d+ ms\)\.$',
+                r'^Reloaded 0 libraries in [\d,]+ms \(compile: [\d,]+ ms, reload: [\d,]+ ms, reassemble: [\d,]+ ms\)\.$',
               ),
               'called reassemble',
               'called paint',
@@ -136,8 +132,7 @@ void main() {
           ),
           Barrier('Application finished.'),
         ],
-        logging:
-            false, // we ignore leading log lines to avoid making this test sensitive to e.g. the help message text
+        logging: false, // we ignore leading log lines to avoid making this test sensitive to e.g. the help message text
       );
       // We check the output from the app (all starts with "called ...") and the output from the tool
       // (everything else) separately, because their relative timing isn't guaranteed. Their rough timing
@@ -174,7 +169,7 @@ void main() {
     }
   }, skip: Platform.isWindows); // [intended] Windows doesn't support sending signals.
 
-  testWithoutContext('flutter run can hot reload and hot restart, handle "p" key', () async {
+  test('flutter run can hot reload and hot restart, handle "p" key', () async {
     final String tempDirectory = fileSystem.systemTempDirectory
         .createTempSync('flutter_overall_experience_test.')
         .resolveSymbolicLinksSync();
@@ -231,8 +226,7 @@ void main() {
           ),
           Barrier('Application finished.'),
         ],
-        logging:
-            false, // we ignore leading log lines to avoid making this test sensitive to e.g. the help message text
+        logging: false, // we ignore leading log lines to avoid making this test sensitive to e.g. the help message text
       );
       // We check the output from the app (all starts with "called ...") and the output from the tool
       // (everything else) separately, because their relative timing isn't guaranteed. Their rough timing
@@ -281,7 +275,7 @@ void main() {
     }
   });
 
-  testWithoutContext('flutter error messages include a DevTools link', () async {
+  test('flutter error messages include a DevTools link', () async {
     final String testDirectory = fileSystem.path.join(
       flutterRoot,
       'dev',
@@ -308,7 +302,7 @@ void main() {
           ),
           Barrier('Performing hot reload...'.padRight(progressMessageWidth), logging: true),
           Barrier(
-            RegExp(r'^Reloaded 0 libraries in [0-9]+ms.'),
+            RegExp(r'^Reloaded 0 libraries in [\d,]+ms.'),
             handler: (String line) {
               return 'q';
             },
@@ -317,55 +311,75 @@ void main() {
         logging: false,
       );
       expect(result.exitCode, 0);
-      expect(result.stdout, <Object>[
-        startsWith('Performing hot reload...'),
-        '',
-        '══╡ EXCEPTION CAUGHT BY RENDERING LIBRARY ╞═════════════════════════════════════════════════════════',
-        'The following assertion was thrown during layout:',
-        'A RenderFlex overflowed by 69200 pixels on the right.',
-        '',
-        'The relevant error-causing widget was:',
-        matches(RegExp(r'^  Row.+/dev/integration_tests/ui/lib/overflow\.dart:32:18$')),
-        '',
-        'To inspect this widget in Flutter DevTools, visit:',
-        startsWith('http'),
-        '',
-        'The overflowing RenderFlex has an orientation of Axis.horizontal.',
-        'The edge of the RenderFlex that is overflowing has been marked in the rendering with a yellow and',
-        'black striped pattern. This is usually caused by the contents being too big for the RenderFlex.',
-        'Consider applying a flex factor (e.g. using an Expanded widget) to force the children of the',
-        'RenderFlex to fit within the available space instead of being sized to their natural size.',
-        'This is considered an error condition because it indicates that there is content that cannot be',
-        'seen. If the content is legitimately bigger than the available space, consider clipping it with a',
-        'ClipRect widget before putting it in the flex, or using a scrollable container rather than a Flex,',
-        'like a ListView.',
-        matches(RegExp(r'^The specific RenderFlex in question is: RenderFlex#..... OVERFLOWING:$')),
-        startsWith('  creator: Row ← Test ← '),
-        contains(' ← '),
-        endsWith(' ⋯'),
-        '  parentData: <none> (can use size)',
-        '  constraints: BoxConstraints(w=800.0, h=600.0)',
-        '  size: Size(800.0, 600.0)',
-        '  direction: horizontal',
-        '  mainAxisAlignment: start',
-        '  mainAxisSize: max',
-        '  crossAxisAlignment: center',
-        '  textDirection: ltr',
-        '  verticalDirection: down',
-        '  spacing: 0.0',
-        '◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤',
-        '════════════════════════════════════════════════════════════════════════════════════════════════════',
-        '',
-        startsWith('Reloaded 0 libraries in '),
-        '',
-        'Application finished.',
-      ]);
+
+      List<Object> expectedStdout({required bool wrapRow}) {
+        return <Object>[
+          startsWith('Performing hot reload...'),
+          '',
+          '══╡ EXCEPTION CAUGHT BY RENDERING LIBRARY ╞═════════════════════════════════════════════════════════',
+          'The following assertion was thrown during layout:',
+          'A RenderFlex overflowed by 69200 pixels on the right.',
+          '',
+          'The relevant error-causing widget was:',
+          if (wrapRow) ...[
+            '  Row',
+            matches(RegExp(r'^  Row:.+/dev/integration_tests/ui/lib/overflow\.dart:32:18$')),
+          ] else
+            matches(RegExp(r'^  Row Row:.+/dev/integration_tests/ui/lib/overflow\.dart:32:18$')),
+          '',
+          'To inspect this widget in Flutter DevTools, visit:',
+          startsWith('http'),
+          '',
+          'The overflowing RenderFlex has an orientation of Axis.horizontal.',
+          'The edge of the RenderFlex that is overflowing has been marked in the rendering with a yellow and',
+          'black striped pattern. This is usually caused by the contents being too big for the RenderFlex.',
+          'Consider applying a flex factor (e.g. using an Expanded widget) to force the children of the',
+          'RenderFlex to fit within the available space instead of being sized to their natural size.',
+          'This is considered an error condition because it indicates that there is content that cannot be',
+          'seen. If the content is legitimately bigger than the available space, consider clipping it with a',
+          'ClipRect widget before putting it in the flex, or using a scrollable container rather than a Flex,',
+          'like a ListView.',
+          matches(
+            RegExp(r'^The specific RenderFlex in question is: RenderFlex#..... OVERFLOWING:$'),
+          ),
+          startsWith('  creator: Row ← Test ← '),
+          contains(' ← '),
+          endsWith(' ⋯'),
+          '  parentData: <none> (can use size)',
+          '  constraints: BoxConstraints(w=800.0, h=600.0)',
+          '  size: Size(800.0, 600.0)',
+          '  direction: horizontal',
+          '  mainAxisAlignment: start',
+          '  mainAxisSize: max',
+          '  crossAxisAlignment: center',
+          '  textDirection: ltr',
+          '  verticalDirection: down',
+          '  spacing: 0.0',
+          '◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤',
+          '════════════════════════════════════════════════════════════════════════════════════════════════════',
+          '',
+          startsWith('Reloaded 0 libraries in '),
+          '',
+          'Application finished.',
+        ];
+      }
+
+      // Since diagnostics string builder sometimes wraps lines based on their length, it's
+      // possible for lines with file paths to wrap on some systems and not on others. This
+      // checks stdout against the expected output with and without wrapping the line specifying
+      // the location of the overflowing widget.
+      //
+      // See https://github.com/flutter/flutter/issues/174502.
+      expect(
+        result.stdout,
+        anyOf(equals(expectedStdout(wrapRow: true)), equals(expectedStdout(wrapRow: false))),
+      );
     } finally {
       tryToDelete(fileSystem.directory(tempDirectory));
     }
   });
 
-  testWithoutContext('flutter run help output', () async {
+  test('flutter run help output', () async {
     // This test enables all logging so that it checks the exact text of starting up an application.
     // The idea is to verify that we're not outputting spurious messages.
     // WHEN EDITING THIS TEST PLEASE CAREFULLY CONSIDER WHETHER THE NEW OUTPUT IS AN IMPROVEMENT.

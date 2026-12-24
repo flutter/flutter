@@ -50,7 +50,7 @@ List<Replacer> generateApiFilePatterns(
   bool isPublic,
   List<String> extraImports,
 ) {
-  final String libraryPrefix = isPublic ? '' : '_';
+  final libraryPrefix = isPublic ? '' : '_';
   return <Replacer>[
     AllReplacer(RegExp('library\\s+$libraryName;'), '''
 @JS()
@@ -60,7 +60,6 @@ import 'dart:async';
 import 'dart:collection';
 import 'dart:convert' hide Codec;
 import 'dart:developer' as developer;
-import 'dart:js_util' as js_util;
 import 'dart:js_interop';
 import 'dart:js_interop_unsafe';
 import 'dart:math' as math;
@@ -82,15 +81,16 @@ part '$libraryName/${match.group(1)}';
 }
 
 List<Replacer> generatePartsPatterns(String libraryName, bool isPublic) {
-  final String libraryPrefix = isPublic ? '' : '_';
+  final libraryPrefix = isPublic ? '' : '_';
   return <Replacer>[
     AllReplacer(RegExp('part\\s+of\\s+$libraryName;'), 'part of dart.$libraryPrefix$libraryName;'),
     // Remove library-level JS annotations.
     AllReplacer(RegExp(r'\n@JS(.*)\nlibrary .+;'), ''),
     // Remove library directives.
     AllReplacer(RegExp(r'\nlibrary .+;'), ''),
-    // Remove imports/exports from all part files.
-    AllReplacer(RegExp(r"\nimport '.+'\n\s*if \(dart\.library\..*\) '.*';"), ''),
+    // Remove imports/exports from all part files. Handles only `//` comments
+    // before the conditional import.
+    AllReplacer(RegExp(r"\nimport '.+'\n(\s*\/\/.*\n)?\s*if \(dart\.library\..*\) '.*';"), ''),
     AllReplacer(RegExp(r'\nimport\s*.*'), ''),
     AllReplacer(RegExp(r'\nexport\s*.*'), ''),
     AllReplacer(RegExp(r'\n@DefaultAsset(.*)'), ''),
@@ -109,11 +109,13 @@ final List<Replacer> stripMetaPatterns = <Replacer>[
 const Set<String> rootLibraryNames = <String>{'ui_web', 'engine', 'skwasm_stub', 'skwasm_impl'};
 
 final Map<Pattern, String> extraImportsMap = <Pattern, String>{
+  // `dart.library.ffi` is enabled in `dart2wasm_platform.dill` and `felt`
+  // (unlike user `dart2wasm` apps), while CFE conditional imports do not yet
+  // support `dart.tool.dart2wasm`.
   RegExp('skwasm_(stub|impl)'):
-      "import 'dart:_skwasm_impl' if (dart.library.html) 'dart:_skwasm_stub';",
+      "import 'dart:_skwasm_stub' if (dart.library.ffi) 'dart:_skwasm_impl';",
   'ui_web': "import 'dart:ui_web' as ui_web;",
   'engine': "import 'dart:_engine';",
-  'web_unicode': "import 'dart:_web_unicode';",
   'web_test_fonts': "import 'dart:_web_test_fonts';",
   'web_locale_keymap': "import 'dart:_web_locale_keymap' as locale_keymap;",
 };
@@ -122,18 +124,18 @@ final Map<Pattern, String> extraImportsMap = <Pattern, String>{
 // So far this only requires a replace of the library declarations.
 void main(List<String> arguments) {
   final ArgResults results = argParser.parse(arguments);
-  final Directory directory = Directory(results['output-dir'] as String);
-  final String inputDirectoryPath = results['input-dir'] as String;
-  final String? excludePattern = results['exclude-pattern'] as String?;
-  final String stampfilePath = results['stamp'] as String;
-  final String depfilePath = results['depfile'] as String;
-  final String buildDirPath = results['build-dir'] as String;
+  final directory = Directory(results['output-dir'] as String);
+  final inputDirectoryPath = results['input-dir'] as String;
+  final excludePattern = results['exclude-pattern'] as String?;
+  final stampfilePath = results['stamp'] as String;
+  final depfilePath = results['depfile'] as String;
+  final buildDirPath = results['build-dir'] as String;
 
   String Function(String source)? preprocessor;
   List<Replacer> replacementPatterns;
   String? libraryName;
 
-  final bool isPublic = results['public'] as bool;
+  final isPublic = results['public'] as bool;
 
   if (results['ui'] as bool) {
     replacementPatterns = uiPatterns;
@@ -146,10 +148,9 @@ void main(List<String> arguments) {
     replacementPatterns = generatePartsPatterns(libraryName, isPublic);
   }
 
-  final List<String> inputFiles = <String>[];
-  final List<FileSystemEntity> entries = Directory(
-    inputDirectoryPath,
-  ).listSync(recursive: true, followLinks: false);
+  final inputFiles = <String>[];
+  final List<FileSystemEntity> entries = Directory(inputDirectoryPath)
+      .listSync(recursive: true, followLinks: false);
   for (final File inputFile in entries.whereType<File>()) {
     if (excludePattern != null && inputFile.path.startsWith(excludePattern)) {
       continue;
@@ -171,7 +172,7 @@ void main(List<String> arguments) {
       throw Exception('library-name must be specified if api-file is specified');
     }
 
-    final String inputFilePath = results['api-file'] as String;
+    final inputFilePath = results['api-file'] as String;
     final String outputFilePath = path.join(directory.path, path.basename(inputFilePath));
 
     final List<String> extraImports = getExtraImportsForLibrary(libraryName);
@@ -190,7 +191,7 @@ void main(List<String> arguments) {
 }
 
 void writeDepfile(String depfilePath, String stampfilePath, List<String> inputFiles) {
-  final StringBuffer outBuf = StringBuffer();
+  final outBuf = StringBuffer();
   outBuf.write('$stampfilePath: ');
   outBuf.write(inputFiles.join(' '));
   File(depfilePath).writeAsStringSync(outBuf.toString());
@@ -202,7 +203,7 @@ List<String> getExtraImportsForLibrary(String libraryName) {
     return <String>[];
   }
 
-  final List<String> extraImports = <String>[];
+  final extraImports = <String>[];
   for (final MapEntry<Pattern, String> entry in extraImportsMap.entries) {
     // A library shouldn't import itself.
     if (entry.key.matchAsPrefix(libraryName) == null) {
@@ -211,6 +212,7 @@ List<String> getExtraImportsForLibrary(String libraryName) {
   }
   if (libraryName == 'skwasm_impl') {
     extraImports.add("import 'dart:_wasm';");
+    extraImports.add("import 'dart:_js_interop_wasm';");
   }
   return extraImports;
 }
@@ -221,8 +223,8 @@ void processFile(
   String Function(String source)? preprocessor,
   List<Replacer> replacementPatterns,
 ) {
-  final File inputFile = File(inputFilePath);
-  final File outputFile = File(outputFilePath)..createSync(recursive: true);
+  final inputFile = File(inputFilePath);
+  final outputFile = File(outputFilePath)..createSync(recursive: true);
   outputFile.writeAsStringSync(
     processSource(inputFile.readAsStringSync(), preprocessor, replacementPatterns),
   );
@@ -239,7 +241,7 @@ String processSource(
   for (final Replacer replacer in stripMetaPatterns) {
     source = replacer.perform(source);
   }
-  for (final Replacer replacer in replacementPatterns) {
+  for (final replacer in replacementPatterns) {
     source = replacer.perform(source);
   }
   return source;
@@ -251,10 +253,10 @@ String processSource(
 // and code comments. Imports are disallowed. Instead, the required imports are
 // added by this script during the rewrite.
 String validateApiFile(String apiFilePath, String apiFileCode, String libraryName) {
-  final List<String> expectedLines = <String>['library $libraryName;'];
+  final expectedLines = <String>['library $libraryName;'];
 
   final List<String> lines = apiFileCode.split('\n');
-  for (int i = 0; i < lines.length; i += 1) {
+  for (var i = 0; i < lines.length; i += 1) {
     final int lineNumber = i + 1;
     final String line = lines[i].trim();
 

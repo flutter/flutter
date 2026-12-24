@@ -215,7 +215,7 @@ abstract class TransitionRoute<T> extends OverlayRoute<T> implements PredictiveB
   /// false.
   @protected
   bool debugTransitionCompleted() {
-    bool disposed = false;
+    var disposed = false;
     assert(() {
       disposed = _transitionCompleter.isCompleted;
       return true;
@@ -243,7 +243,7 @@ abstract class TransitionRoute<T> extends OverlayRoute<T> implements PredictiveB
 
   /// Called to create the animation that exposes the current progress of
   /// the transition controlled by the animation controller created by
-  /// [createAnimationController()].
+  /// [createAnimationController].
   Animation<double> createAnimation() {
     assert(!debugTransitionCompleted(), 'Cannot reuse a $runtimeType after disposing it.');
     assert(_controller != null);
@@ -679,6 +679,32 @@ abstract interface class PredictiveBackRoute {
 }
 
 /// An entry in the history of a [LocalHistoryRoute].
+///
+/// A [LocalHistoryEntry] represents a "mini" navigation state within a route.
+/// It allows widgets or UI components to handle the back button or pop
+/// operations locally without affecting the main navigator stack.
+///
+/// It is typically used for widgets such as dialogs, bottom sheets, or
+/// inline expandable panels that can be dismissed independently
+/// of the surrounding route.
+///
+/// When a local history entry is removed (e.g., via the back button),
+/// the [onRemove] callback is called first. Only after all local history
+/// entries have been removed will the route itself be popped.
+///
+/// {@tool sample}
+/// This sample demonstrates how to use a [LocalHistoryEntry] to show a panel that can be
+/// dismissed with the back button.
+///
+/// ** See code in examples/api/lib/widgets/routes/local_history_entry.0.dart **
+/// {@end-tool}
+///
+/// See also:
+///
+/// * [LocalHistoryRoute], which manages a stack of local history entries.
+/// * [ModalRoute.addLocalHistoryEntry], which adds an entry to a route.
+/// * [showModalBottomSheet], which internally uses local history entries
+///   to handle back button behavior.
 class LocalHistoryEntry {
   /// Creates an entry in the history of a [LocalHistoryRoute].
   ///
@@ -859,7 +885,7 @@ mixin LocalHistoryRoute<T> on Route<T> {
     _localHistory ??= <LocalHistoryEntry>[];
     final bool wasEmpty = _localHistory!.isEmpty;
     _localHistory!.add(entry);
-    bool internalStateChanged = false;
+    var internalStateChanged = false;
     if (entry.impliesAppBarDismissal) {
       internalStateChanged = _entriesImpliesAppBarDismissal == 0;
       _entriesImpliesAppBarDismissal += 1;
@@ -876,7 +902,7 @@ mixin LocalHistoryRoute<T> on Route<T> {
   void removeLocalHistoryEntry(LocalHistoryEntry entry) {
     assert(entry._owner == this);
     assert(_localHistory!.contains(entry));
-    bool internalStateChanged = false;
+    var internalStateChanged = false;
     if (_localHistory!.remove(entry) && entry.impliesAppBarDismissal) {
       _entriesImpliesAppBarDismissal -= 1;
       internalStateChanged = _entriesImpliesAppBarDismissal == 0;
@@ -927,7 +953,7 @@ mixin LocalHistoryRoute<T> on Route<T> {
       assert(entry._owner == this);
       entry._owner = null;
       entry._notifyRemoved();
-      bool internalStateChanged = false;
+      var internalStateChanged = false;
       if (entry.impliesAppBarDismissal) {
         _entriesImpliesAppBarDismissal -= 1;
         internalStateChanged = _entriesImpliesAppBarDismissal == 0;
@@ -1072,10 +1098,7 @@ class _ModalScopeState<T> extends State<_ModalScope<T>> {
   @override
   void initState() {
     super.initState();
-    final List<Listenable> animations = <Listenable>[
-      if (widget.route.animation != null) widget.route.animation!,
-      if (widget.route.secondaryAnimation != null) widget.route.secondaryAnimation!,
-    ];
+    final animations = <Listenable>[?widget.route.animation, ?widget.route.secondaryAnimation];
     _listenable = Listenable.merge(animations);
   }
 
@@ -1395,7 +1418,7 @@ abstract class ModalRoute<T> extends TransitionRoute<T> with LocalHistoryRoute<T
   /// popping the route will not yield the same route, i.e. if the route's
   /// [willHandlePopInternally] property is false.
   ///
-  /// This function is typically used with [Navigator.popUntil()].
+  /// This function is typically used with [Navigator.popUntil].
   static RoutePredicate withName(String name) {
     return (Route<dynamic> route) {
       return !route.willHandlePopInternally && route is ModalRoute && route.settings.name == name;
@@ -1634,7 +1657,7 @@ abstract class ModalRoute<T> extends TransitionRoute<T> with LocalHistoryRoute<T
     }
 
     // Create a static proxy animation to suppress the original secondary transition.
-    final ProxyAnimation proxyAnimation = ProxyAnimation();
+    final proxyAnimation = ProxyAnimation();
 
     final Widget proxiedOriginalTransitions = buildTransitions(
       context,
@@ -1982,7 +2005,7 @@ abstract class ModalRoute<T> extends TransitionRoute<T> with LocalHistoryRoute<T
   Future<RoutePopDisposition> willPop() async {
     final _ModalScopeState<T>? scope = _scopeKey.currentState;
     assert(scope != null);
-    for (final WillPopCallback callback in List<WillPopCallback>.of(_willPopCallbacks)) {
+    for (final callback in List<WillPopCallback>.of(_willPopCallbacks)) {
       if (!await callback()) {
         return RoutePopDisposition.doNotPop;
       }
@@ -2112,7 +2135,7 @@ abstract class ModalRoute<T> extends TransitionRoute<T> with LocalHistoryRoute<T
     if (!isCurrent) {
       return;
     }
-    final NavigationNotification notification = NavigationNotification(
+    final notification = NavigationNotification(
       // canPop indicates that the originator of the Notification can handle a
       // pop. In the case of PopScope, it handles pops when canPop is
       // false. Hence the seemingly backward logic here.
@@ -2250,7 +2273,7 @@ abstract class ModalRoute<T> extends TransitionRoute<T> with LocalHistoryRoute<T
   Widget _buildModalBarrier(BuildContext context) {
     Widget barrier = buildModalBarrier();
     if (filter != null) {
-      barrier = BackdropFilter(filter: filter!, child: barrier);
+      barrier = BackdropFilter(filter: filter, child: barrier);
     }
     barrier = IgnorePointer(
       ignoring: !animation!
@@ -2276,10 +2299,10 @@ abstract class ModalRoute<T> extends TransitionRoute<T> with LocalHistoryRoute<T
     Widget barrier;
     if (barrierColor != null && barrierColor!.alpha != 0 && !offstage) {
       // changedInternalState is called if barrierColor or offstage updates
-      assert(barrierColor != barrierColor!.withOpacity(0.0));
+      assert(barrierColor != barrierColor!.withValues(alpha: 0.0));
       final Animation<Color?> color = animation!.drive(
         ColorTween(
-          begin: barrierColor!.withOpacity(0.0),
+          begin: barrierColor!.withValues(alpha: 0.0),
           end: barrierColor, // changedInternalState is called if barrierColor updates
         ).chain(
           CurveTween(curve: barrierCurve),
@@ -2410,6 +2433,26 @@ abstract class PopupRoute<T> extends ModalRoute<T> {
 class RouteObserver<R extends Route<dynamic>> extends NavigatorObserver {
   final Map<R, Set<RouteAware>> _listeners = <R, Set<RouteAware>>{};
 
+  /// Doubly-linked list of active routes of type [R] on the observed [Navigator].
+  ///
+  /// Uses [Expando] so [RouteObserver] neither retains [Route] instances after
+  /// they are disposed nor invokes getters on mocked [Route] objects in tests.
+  final Expando<R> _routeAbove = Expando<R>();
+  final Expando<R> _routeBelow = Expando<R>();
+
+  void _unlinkRoute(R route) {
+    final R? below = _routeBelow[route];
+    final R? above = _routeAbove[route];
+    if (below != null) {
+      _routeAbove[below] = above;
+    }
+    if (above != null) {
+      _routeBelow[above] = below;
+    }
+    _routeBelow[route] = null;
+    _routeAbove[route] = null;
+  }
+
   /// Whether this observer is managing changes for the specified route.
   ///
   /// If asserts are disabled, this method will throw an exception.
@@ -2425,6 +2468,11 @@ class RouteObserver<R extends Route<dynamic>> extends NavigatorObserver {
 
   /// Subscribe [routeAware] to be informed about changes to [route].
   ///
+  /// Subscribing immediately calls [RouteAware.didPush] on [routeAware]. If
+  /// another route of type [R] is already on top of [route], it also calls
+  /// [RouteAware.didPushNext]. If [routeAware] is already subscribed to
+  /// [route], this method does nothing.
+  ///
   /// Going forward, [routeAware] will be informed about qualifying changes
   /// to [route], e.g. when [route] is covered by another route or when [route]
   /// is popped off the [Navigator] stack.
@@ -2432,6 +2480,9 @@ class RouteObserver<R extends Route<dynamic>> extends NavigatorObserver {
     final Set<RouteAware> subscribers = _listeners.putIfAbsent(route, () => <RouteAware>{});
     if (subscribers.add(routeAware)) {
       routeAware.didPush();
+      if (_routeAbove[route] != null) {
+        routeAware.didPushNext();
+      }
     }
   }
 
@@ -2441,7 +2492,7 @@ class RouteObserver<R extends Route<dynamic>> extends NavigatorObserver {
   /// subscribed to multiple types, this will unregister it (once) from each type.
   void unsubscribe(RouteAware routeAware) {
     final List<R> routes = _listeners.keys.toList();
-    for (final R route in routes) {
+    for (final route in routes) {
       final Set<RouteAware>? subscribers = _listeners[route];
       if (subscribers != null) {
         subscribers.remove(routeAware);
@@ -2454,6 +2505,9 @@ class RouteObserver<R extends Route<dynamic>> extends NavigatorObserver {
 
   @override
   void didPop(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    if (route is R) {
+      _unlinkRoute(route);
+    }
     if (route is R && previousRoute is R) {
       final List<RouteAware>? previousSubscribers = _listeners[previousRoute]?.toList();
 
@@ -2476,6 +2530,13 @@ class RouteObserver<R extends Route<dynamic>> extends NavigatorObserver {
   @override
   void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) {
     if (route is R && previousRoute is R) {
+      final R? above = _routeAbove[previousRoute];
+      _routeAbove[previousRoute] = route;
+      _routeBelow[route] = previousRoute;
+      _routeAbove[route] = above;
+      if (above != null) {
+        _routeBelow[above] = route;
+      }
       final Set<RouteAware>? previousSubscribers = _listeners[previousRoute];
 
       if (previousSubscribers != null) {
@@ -2483,6 +2544,33 @@ class RouteObserver<R extends Route<dynamic>> extends NavigatorObserver {
           routeAware.didPushNext();
         }
       }
+    }
+  }
+
+  @override
+  void didRemove(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    if (route is R) {
+      _unlinkRoute(route);
+    }
+  }
+
+  @override
+  void didReplace({Route<dynamic>? newRoute, Route<dynamic>? oldRoute}) {
+    if (oldRoute is R && newRoute is R) {
+      final R? below = _routeBelow[oldRoute];
+      final R? above = _routeAbove[oldRoute];
+      _routeBelow[newRoute] = below;
+      _routeAbove[newRoute] = above;
+      if (below != null) {
+        _routeAbove[below] = newRoute;
+      }
+      if (above != null) {
+        _routeBelow[above] = newRoute;
+      }
+      _routeBelow[oldRoute] = null;
+      _routeAbove[oldRoute] = null;
+    } else if (oldRoute is R) {
+      _unlinkRoute(oldRoute);
     }
   }
 }
@@ -2502,8 +2590,24 @@ abstract mixin class RouteAware {
   /// Called when the current route has been popped off.
   void didPop() {}
 
-  /// Called when a new route has been pushed, and the current route is no
-  /// longer visible.
+  /// Called when a new route has been pushed on top of this route, temporarily
+  /// obscuring it.
+  ///
+  /// This method is called synchronously during the push operation, before the
+  /// transition animation completes. The current route may still be partially
+  /// visible as it animates out. To perform actions after the route is fully
+  /// obscured, consider using [ModalRoute.secondaryAnimation] to listen for
+  /// animation completion, for example:
+  ///
+  /// {@tool snippet}
+  /// ```dart
+  /// ModalRoute.of(context)?.secondaryAnimation?.addStatusListener((AnimationStatus status) {
+  ///   if (status == AnimationStatus.completed) {
+  ///     // This route is now fully obscured by the new route.
+  ///   }
+  /// });
+  /// ```
+  /// {@end-tool}
   void didPushNext() {}
 }
 
@@ -2554,24 +2658,20 @@ abstract mixin class RouteAware {
 class RawDialogRoute<T> extends PopupRoute<T> {
   /// A general dialog route which allows for customization of the dialog popup.
   RawDialogRoute({
-    required RoutePageBuilder pageBuilder,
-    bool barrierDismissible = true,
-    Color? barrierColor = const Color(0x80000000),
-    String? barrierLabel,
-    Duration transitionDuration = const Duration(milliseconds: 200),
-    RouteTransitionsBuilder? transitionBuilder,
+    required this._pageBuilder,
+    this._barrierDismissible = true,
+    this._barrierColor = const Color(0x80000000),
+    this._barrierLabel,
+    this._transitionDuration = const Duration(milliseconds: 200),
+    this._transitionBuilder,
+    this.barrierBuilder,
     super.settings,
     super.requestFocus,
     this.anchorPoint,
     super.traversalEdgeBehavior,
     super.directionalTraversalEdgeBehavior,
     this.fullscreenDialog = false,
-  }) : _pageBuilder = pageBuilder,
-       _barrierDismissible = barrierDismissible,
-       _barrierLabel = barrierLabel,
-       _barrierColor = barrierColor,
-       _transitionDuration = transitionDuration,
-       _transitionBuilder = transitionBuilder;
+  });
 
   final RoutePageBuilder _pageBuilder;
 
@@ -2592,6 +2692,11 @@ class RawDialogRoute<T> extends PopupRoute<T> {
   final Duration _transitionDuration;
 
   final RouteTransitionsBuilder? _transitionBuilder;
+
+  /// The [barrierBuilder] argument is used to define how the route's modal
+  /// barrier is built. If not null, this builder is used to wrap or replace
+  /// the default [ModalBarrier].
+  final RouteBarrierBuilder? barrierBuilder;
 
   /// {@macro flutter.widgets.DisplayFeatureSubScreen.anchorPoint}
   final Offset? anchorPoint;
@@ -2635,6 +2740,26 @@ class RawDialogRoute<T> extends PopupRoute<T> {
       return FadeTransition(opacity: animation, child: child);
     }
     return _transitionBuilder(context, animation, secondaryAnimation, child);
+  }
+
+  @override
+  Widget buildModalBarrier() {
+    final Widget barrier = super.buildModalBarrier();
+    if (barrierBuilder != null) {
+      return Builder(
+        builder: (BuildContext context) => barrierBuilder!(
+          context,
+          RouteBarrierDetails(
+            animation: animation!,
+            barrierColor: barrierColor,
+            barrierLabel: barrierLabel,
+            barrierDismissible: barrierDismissible,
+          ),
+          barrier,
+        ),
+      );
+    }
+    return barrier;
   }
 }
 
@@ -2681,6 +2806,10 @@ class RawDialogRoute<T> extends PopupRoute<T> {
 /// and leaves off the screen. By default, the transition is a linear fade of
 /// the page's contents.
 ///
+/// The `barrierBuilder` argument is used to define how the route's modal
+/// barrier is built. If not null, this builder is used to wrap or replace
+/// the default [ModalBarrier].
+///
 /// The `routeSettings` will be used in the construction of the dialog's route.
 /// See [RouteSettings] for more details.
 ///
@@ -2717,6 +2846,7 @@ class RawDialogRoute<T> extends PopupRoute<T> {
 ///    [DisplayFeature]s can split the screen into sub-screens.
 ///  * [showDialog], which displays a Material-style dialog.
 ///  * [showCupertinoDialog], which displays an iOS-style dialog.
+@awaitNotRequired
 Future<T?> showGeneralDialog<T extends Object?>({
   required BuildContext context,
   required RoutePageBuilder pageBuilder,
@@ -2725,6 +2855,7 @@ Future<T?> showGeneralDialog<T extends Object?>({
   Color barrierColor = const Color(0x80000000),
   Duration transitionDuration = const Duration(milliseconds: 200),
   RouteTransitionsBuilder? transitionBuilder,
+  RouteBarrierBuilder? barrierBuilder,
   bool useRootNavigator = true,
   bool fullscreenDialog = false,
   RouteSettings? routeSettings,
@@ -2740,6 +2871,7 @@ Future<T?> showGeneralDialog<T extends Object?>({
       barrierColor: barrierColor,
       transitionDuration: transitionDuration,
       transitionBuilder: transitionBuilder,
+      barrierBuilder: barrierBuilder,
       settings: routeSettings,
       anchorPoint: anchorPoint,
       requestFocus: requestFocus,
@@ -2752,24 +2884,85 @@ Future<T?> showGeneralDialog<T extends Object?>({
 /// Used in [PageRouteBuilder] and [showGeneralDialog].
 ///
 /// See [ModalRoute.buildPage] for complete definition of the parameters.
-typedef RoutePageBuilder =
-    Widget Function(
-      BuildContext context,
-      Animation<double> animation,
-      Animation<double> secondaryAnimation,
-    );
+typedef RoutePageBuilder = Widget Function(
+  BuildContext context,
+  Animation<double> animation,
+  Animation<double> secondaryAnimation,
+);
 
 /// Signature for the function that builds a route's transitions.
 /// Used in [PageRouteBuilder] and [showGeneralDialog].
 ///
+/// The [animation] argument drives this route's transition when it is pushed
+/// onto or popped off the [Navigator]. The [secondaryAnimation] argument lets
+/// this route coordinate with the transition of the route above it: when a new
+/// route is pushed on top of this one, this route's [secondaryAnimation] runs
+/// from 0.0 to 1.0, and when that route is popped it runs from 1.0 to 0.0.
+///
+/// A route only receives a running [secondaryAnimation] when this route's
+/// [TransitionRoute.canTransitionTo] method and the next route's
+/// [TransitionRoute.canTransitionFrom] method both return true. Otherwise,
+/// [secondaryAnimation] remains [kAlwaysDismissedAnimation].
+///
 /// See [ModalRoute.buildTransitions] for complete definition of the parameters.
-typedef RouteTransitionsBuilder =
-    Widget Function(
-      BuildContext context,
-      Animation<double> animation,
-      Animation<double> secondaryAnimation,
-      Widget child,
-    );
+typedef RouteTransitionsBuilder = Widget Function(
+  BuildContext context,
+  Animation<double> animation,
+  Animation<double> secondaryAnimation,
+  Widget child,
+);
+
+/// Configuration details for a custom modal barrier.
+///
+/// Passed to a [RouteBarrierBuilder] by the routing framework to provide
+/// the ambient variables associated with the route's modal barrier.
+class RouteBarrierDetails {
+  /// Creates an object that contains the configuration for a modal barrier.
+  const RouteBarrierDetails({
+    required this.animation,
+    this.barrierColor,
+    this.barrierLabel,
+    required this.barrierDismissible,
+  });
+
+  /// An animation that drives the route's transition.
+  ///
+  /// Typically used to animate the barrier's opacity from 0.0 to 1.0 when the
+  /// route is pushed.
+  final Animation<double> animation;
+
+  /// The color to paint behind the route.
+  ///
+  /// If null, the barrier will be transparent.
+  final Color? barrierColor;
+
+  /// The semantic label used for the barrier.
+  ///
+  /// This is read out by accessibility tools (like TalkBack or VoiceOver)
+  /// when the barrier is focused to indicate what will happen when it is interacted with.
+  final String? barrierLabel;
+
+  /// Whether touching the barrier will pop the current route off the [Navigator].
+  ///
+  /// If true, the route will be dismissed when the barrier is tapped.
+  final bool barrierDismissible;
+}
+
+/// Signature for the function that builds a custom modal barrier for a route.
+///
+/// Used by [RawDialogRoute.barrierBuilder] and [showGeneralDialog] to wrap or
+/// replace the default modal barrier.
+///
+/// The `barrier` parameter is the default [ModalBarrier] (or [AnimatedModalBarrier])
+/// constructed by the framework. Custom builders should typically return a widget
+/// that wraps this `barrier` (for instance, with a [Padding] or a [BackdropFilter]),
+/// rather than replacing it entirely, to preserve the built-in semantics and
+/// gestures.
+typedef RouteBarrierBuilder = Widget Function(
+  BuildContext context,
+  RouteBarrierDetails details,
+  Widget barrier,
+);
 
 /// A callback type for informing that a navigation pop has been invoked,
 /// whether or not it was handled successfully.

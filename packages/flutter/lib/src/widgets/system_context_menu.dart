@@ -10,6 +10,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 
 import 'basic.dart';
+import 'context_menu_button_item.dart';
 import 'editable_text.dart';
 import 'framework.dart';
 import 'localizations.dart';
@@ -156,15 +157,40 @@ class SystemContextMenu extends StatefulWidget {
   ///  * [EditableTextState.contextMenuButtonItems], which provides the default
   ///    [ContextMenuButtonItem]s for the Flutter-rendered context menu.
   static List<IOSSystemContextMenuItem> getDefaultItems(EditableTextState editableTextState) {
-    return <IOSSystemContextMenuItem>[
-      if (editableTextState.copyEnabled) const IOSSystemContextMenuItemCopy(),
-      if (editableTextState.cutEnabled) const IOSSystemContextMenuItemCut(),
-      if (editableTextState.pasteEnabled) const IOSSystemContextMenuItemPaste(),
-      if (editableTextState.selectAllEnabled) const IOSSystemContextMenuItemSelectAll(),
-      if (editableTextState.lookUpEnabled) const IOSSystemContextMenuItemLookUp(),
-      if (editableTextState.searchWebEnabled) const IOSSystemContextMenuItemSearchWeb(),
-      if (editableTextState.liveTextInputEnabled) const IOSSystemContextMenuItemLiveText(),
-    ];
+    final items = <IOSSystemContextMenuItem>[];
+
+    // Use the generic Flutter-rendered context menu model as the single source of truth.
+    for (final ContextMenuButtonItem button in editableTextState.contextMenuButtonItems) {
+      switch (button.kind) {
+        case ContextMenuButtonKind.copy:
+          items.add(const IOSSystemContextMenuItemCopy());
+        case ContextMenuButtonKind.cut:
+          items.add(const IOSSystemContextMenuItemCut());
+        case ContextMenuButtonKind.paste:
+          items.add(const IOSSystemContextMenuItemPaste());
+        case ContextMenuButtonKind.selectAll:
+          items.add(const IOSSystemContextMenuItemSelectAll());
+        case ContextMenuButtonKind.lookUp:
+          items.add(const IOSSystemContextMenuItemLookUp());
+        case ContextMenuButtonKind.searchWeb:
+          items.add(const IOSSystemContextMenuItemSearchWeb());
+        case ContextMenuButtonKind.share:
+          items.add(const IOSSystemContextMenuItemShare());
+        case ContextMenuButtonKind.liveTextInput:
+          items.add(const IOSSystemContextMenuItemLiveText());
+        case ContextMenuButtonKind.delete:
+        // No native iOS system menu button for Delete — intentionally ignored.
+        case ContextMenuButtonKind.translate:
+        // Not mapped to a system menu item yet.
+        case ContextMenuButtonKind.custom:
+        // Custom items are provided explicitly via SystemContextMenu.items,
+        // not via defaults. Intentionally ignore in default mapping.
+        case _:
+        // Kinds added in the future are ignored until they're mapped here.
+      }
+    }
+
+    return items;
   }
 
   @override

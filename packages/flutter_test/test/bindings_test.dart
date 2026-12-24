@@ -2,22 +2,14 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-// TODO(gspencergoog): Remove this tag once this test's state leaks/test
-// dependencies have been fixed.
-// https://github.com/flutter/flutter/issues/85160
-// Fails with "flutter test --test-randomize-ordering-seed=20210721"
-@Tags(<String>['no-shuffle'])
-library;
-
 import 'dart:async';
-import 'dart:io';
 
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  final AutomatedTestWidgetsFlutterBinding binding = AutomatedTestWidgetsFlutterBinding();
+  final binding = AutomatedTestWidgetsFlutterBinding();
 
   group(TestViewConfiguration, () {
     test('is initialized with top-level window if one is not provided', () {
@@ -32,9 +24,7 @@ void main() {
     });
 
     test('sets the DPR to match the window', () {
-      final TestViewConfiguration configuration = TestViewConfiguration(
-        size: const Size(1280.0, 800.0),
-      );
+      final configuration = TestViewConfiguration(size: const Size(1280.0, 800.0));
       expect(configuration.devicePixelRatio, binding.window.devicePixelRatio);
     });
   });
@@ -46,36 +36,31 @@ void main() {
     });
   });
 
-  // The next three tests must run in order -- first using `test`, then `testWidgets`, then `test` again.
+  group('testTextInput', () {
+    setUp(() {
+      expect(binding.testTextInput, isNotNull);
+      expect(binding.testTextInput.isRegistered, isFalse);
+    });
+    tearDown(() {
+      expect(binding.testTextInput.isRegistered, isFalse);
+    });
 
-  int order = 0;
+    testWidgets('testWidgets registers testTextInput', (WidgetTester tester) async {
+      expect(tester.testTextInput.isRegistered, isTrue);
+    });
 
-  test('Initializes httpOverrides and testTextInput', () async {
-    assert(order == 0);
-    expect(binding.testTextInput, isNotNull);
-    expect(binding.testTextInput.isRegistered, isFalse);
-    expect(HttpOverrides.current, isNotNull);
-    order += 1;
-  });
-
-  testWidgets('Registers testTextInput', (WidgetTester tester) async {
-    assert(order == 1);
-    expect(tester.testTextInput.isRegistered, isTrue);
-    order += 1;
-  });
-
-  test('Unregisters testTextInput', () async {
-    assert(order == 2);
-    expect(binding.testTextInput.isRegistered, isFalse);
-    order += 1;
+    test('test does not register testTextInput', () async {
+      expect(binding.testTextInput.isRegistered, isFalse);
+    });
   });
 
   testWidgets('timeStamp should be accurate to microsecond precision', (WidgetTester tester) async {
     final WidgetsBinding widgetsBinding = WidgetsFlutterBinding.ensureInitialized();
 
-    await tester.pumpWidget(const CircularProgressIndicator());
+    await tester.pumpWidget(const SizedBox());
 
     final Duration timeStampBefore = widgetsBinding.currentSystemFrameTimeStamp;
+    tester.binding.scheduleFrame();
     await tester.pump(const Duration(microseconds: 12345));
     final Duration timeStampAfter = widgetsBinding.currentSystemFrameTimeStamp;
 
@@ -84,13 +69,13 @@ void main() {
 
   group('elapseBlocking', () {
     testWidgets('timer is not called', (WidgetTester tester) async {
-      bool timerCalled = false;
+      var timerCalled = false;
       Timer.run(() => timerCalled = true);
 
       binding.elapseBlocking(const Duration(seconds: 1));
 
       expect(timerCalled, false);
-      binding.idle();
+      await binding.idle();
     });
 
     testWidgets('can use to simulate slow build', (WidgetTester tester) async {
@@ -99,7 +84,7 @@ void main() {
       await tester.pumpWidget(
         Builder(
           builder: (_) {
-            bool timerCalled = false;
+            var timerCalled = false;
             Timer.run(() => timerCalled = true);
 
             binding.elapseBlocking(const Duration(seconds: 1));
@@ -116,15 +101,16 @@ void main() {
       );
 
       expect(binding.clock.now(), beforeTime.add(const Duration(seconds: 1)));
-      binding.idle();
+      await binding.idle();
     });
   });
 
   testWidgets('Assets in the tester can be loaded without turning event loop', (
     WidgetTester tester,
   ) async {
-    bool responded = false;
+    var responded = false;
     // The particular asset does not matter, as long as it exists.
+    // ignore: unawaited_futures
     rootBundle.load('AssetManifest.bin').then((ByteData data) {
       responded = true;
     });

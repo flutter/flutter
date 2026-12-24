@@ -128,7 +128,7 @@ class InkRipple extends InteractiveInkFeature {
     required super.referenceBox,
     required Offset position,
     required Color color,
-    required TextDirection textDirection,
+    required this._textDirection,
     bool containedInkWell = false,
     RectCallback? rectCallback,
     BorderRadius? borderRadius,
@@ -137,7 +137,6 @@ class InkRipple extends InteractiveInkFeature {
     super.onRemoved,
   }) : _position = position,
        _borderRadius = borderRadius ?? BorderRadius.zero,
-       _textDirection = textDirection,
        _targetRadius =
            radius ?? _getTargetRadius(referenceBox, containedInkWell, rectCallback, position),
        _clipCallback = _getClipCallback(referenceBox, containedInkWell, rectCallback),
@@ -235,7 +234,7 @@ class InkRipple extends InteractiveInkFeature {
   @override
   void paintFeature(Canvas canvas, Matrix4 transform) {
     final int alpha = _fadeInController.isAnimating ? _fadeIn.value : _fadeOut.value;
-    final Paint paint = Paint()..color = color.withAlpha(alpha);
+    final paint = Paint()..color = color.withAlpha(alpha);
     final Rect? rect = _clipCallback?.call();
     // Splash moves to the center of the reference box.
     final Offset center = Offset.lerp(

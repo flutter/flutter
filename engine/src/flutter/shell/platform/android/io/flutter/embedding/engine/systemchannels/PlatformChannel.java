@@ -29,21 +29,25 @@ public class PlatformChannel {
 
   @NonNull public final MethodChannel channel;
   @Nullable private PlatformMessageHandler platformMessageHandler;
+  // This state belongs to the FlutterEngine, so retain it while Activities attach and detach.
+  @Nullable private Boolean frameworkHandlesBack;
 
   @NonNull @VisibleForTesting
   final MethodChannel.MethodCallHandler parsingMethodCallHandler =
       new MethodChannel.MethodCallHandler() {
         @Override
         public void onMethodCall(@NonNull MethodCall call, @NonNull MethodChannel.Result result) {
-          if (platformMessageHandler == null) {
+          String method = call.method;
+          Object arguments = call.arguments;
+          Log.v(TAG, "Received '" + method + "' message.");
+
+          if (platformMessageHandler == null
+              && !method.equals("SystemNavigator.setFrameworkHandlesBack")) {
             // If no explicit PlatformMessageHandler has been registered then we don't
             // need to forward this call to an API. Return.
             return;
           }
 
-          String method = call.method;
-          Object arguments = call.arguments;
-          Log.v(TAG, "Received '" + method + "' message.");
           try {
             switch (method) {
               case "SystemSound.play":
@@ -137,12 +141,12 @@ public class PlatformChannel {
                 }
                 break;
               case "SystemNavigator.setFrameworkHandlesBack":
-                {
-                  boolean frameworkHandlesBack = (boolean) arguments;
+                frameworkHandlesBack = (boolean) arguments;
+                if (platformMessageHandler != null) {
                   platformMessageHandler.setFrameworkHandlesBack(frameworkHandlesBack);
-                  result.success(null);
-                  break;
                 }
+                result.success(null);
+                break;
               case "SystemNavigator.pop":
                 platformMessageHandler.popSystemNavigator();
                 result.success(null);
@@ -221,6 +225,9 @@ public class PlatformChannel {
    */
   public void setPlatformMessageHandler(@Nullable PlatformMessageHandler platformMessageHandler) {
     this.platformMessageHandler = platformMessageHandler;
+    if (platformMessageHandler != null && frameworkHandlesBack != null) {
+      platformMessageHandler.setFrameworkHandlesBack(frameworkHandlesBack);
+    }
   }
 
   /** Informs Flutter of a change in the SystemUI overlays. */
@@ -481,7 +488,7 @@ public class PlatformChannel {
      * application.
      *
      * <p>{@link SystemUiMode#IMMERSIVE} refers to a fullscreen experience that restores system bars
-     * upon swiping from the edge of the viewport. This swipe gesture is not recived by the
+     * upon swiping from the edge of the viewport. This swipe gesture is not received by the
      * application.
      *
      * <p>{@link SystemUiMode#IMMERSIVE_STICKY} refers to a fullscreen experience that restores
@@ -592,7 +599,10 @@ public class PlatformChannel {
     LIGHT_IMPACT("HapticFeedbackType.lightImpact"),
     MEDIUM_IMPACT("HapticFeedbackType.mediumImpact"),
     HEAVY_IMPACT("HapticFeedbackType.heavyImpact"),
-    SELECTION_CLICK("HapticFeedbackType.selectionClick");
+    SELECTION_CLICK("HapticFeedbackType.selectionClick"),
+    SUCCESS_NOTIFICATION("HapticFeedbackType.successNotification"),
+    WARNING_NOTIFICATION("HapticFeedbackType.warningNotification"),
+    ERROR_NOTIFICATION("HapticFeedbackType.errorNotification");
 
     @NonNull
     static HapticFeedbackType fromValue(@Nullable String encodedName) throws NoSuchFieldException {
@@ -672,7 +682,7 @@ public class PlatformChannel {
     EDGE_TO_EDGE("SystemUiMode.edgeToEdge");
 
     /**
-     * Returns the SystemUiMode for the provied encoded value. @throws NoSuchFieldException if any
+     * Returns the SystemUiMode for the provided encoded value. @throws NoSuchFieldException if any
      * of the given encoded overlay names are invalid.
      */
     @NonNull
@@ -687,7 +697,7 @@ public class PlatformChannel {
 
     @NonNull private String encodedName;
 
-    /** Returens the encoded {@link SystemUiMode} */
+    /** Returns the encoded {@link SystemUiMode} */
     SystemUiMode(@NonNull String encodedName) {
       this.encodedName = encodedName;
     }

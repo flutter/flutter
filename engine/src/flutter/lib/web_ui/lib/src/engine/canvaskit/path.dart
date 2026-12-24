@@ -5,49 +5,70 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
 
+import 'package:ui/src/engine.dart';
 import 'package:ui/ui.dart' as ui;
 
-import '../lazy_path.dart';
-import '../vector_math.dart';
-import 'canvaskit_api.dart';
-import 'native_memory.dart';
-import 'path_metrics.dart';
+/// A [BackendPath] implementation backed by CanvasKit's [SkPath].
+class CkPath implements BackendPath {
+  CkPath(this.skiaObject);
 
-/// An implementation of [ui.Path] which is backed by an `SkPath`.
-///
-/// The `SkPath` is required for `CkCanvas` methods which take a path.
-class CkPath implements DisposablePath {
-  factory CkPath() {
-    final SkPath skPath = SkPath();
-    skPath.setFillType(toSkFillType(ui.PathFillType.nonZero));
-    return CkPath._(skPath, ui.PathFillType.nonZero);
+  final SkPath skiaObject;
+
+  ui.PathFillType get fillType => fromSkFillType(skiaObject.getFillType());
+  bool contains(ui.Offset point) => skiaObject.contains(point.dx, point.dy);
+
+  @override
+  ui.Rect getBounds() => fromSkRect(skiaObject.getBounds());
+
+  // In order to properly clip platform views with paths, we need to be able to get a
+  // string representation of them.
+  @override
+  String toSvgString() => skiaObject.toSVGString();
+
+  bool get isEmpty => skiaObject.isEmpty();
+
+  @override
+  BackendPathMetricIterator computeMetrics({bool forceClosed = false}) {
+    // The [isEmpty] case is special-cased to avoid booting the WASM machinery just to find out
+    // there are no contours.
+    return isEmpty ? const CkPathMetricIteratorEmpty() : CkContourMeasureIter(this, forceClosed);
   }
-
-  factory CkPath.from(CkPath other) {
-    final SkPath skPath = other.skiaObject.copy();
-    skPath.setFillType(toSkFillType(other._fillType));
-    return CkPath._(skPath, other._fillType);
-  }
-
-  factory CkPath.fromSkPath(SkPath skPath, ui.PathFillType fillType) {
-    skPath.setFillType(toSkFillType(fillType));
-    return CkPath._(skPath, fillType);
-  }
-
-  CkPath._(SkPath nativeObject, this._fillType) {
-    _ref = UniqueRef<SkPath>(this, nativeObject, 'Path');
-  }
-
-  late final UniqueRef<SkPath> _ref;
-
-  SkPath get skiaObject => _ref.nativeObject;
-
-  ui.PathFillType _fillType;
 
   @override
   void dispose() {
-    _ref.dispose();
+    skiaObject.delete();
   }
+}
+
+/// A PathBuilder backed by CanvasKit's [SkPathBuilder].
+class CkPathBuilder implements BackendPathBuilder {
+  factory CkPathBuilder() {
+    final skPathBuilder = SkPathBuilder();
+    skPathBuilder.setFillType(toSkFillType(ui.PathFillType.nonZero));
+    return CkPathBuilder._(skPathBuilder, ui.PathFillType.nonZero);
+  }
+
+  factory CkPathBuilder.fromSkPath(SkPath skPath, ui.PathFillType fillType) {
+    final skPathBuilder = SkPathBuilder(skPath);
+    skPathBuilder.setFillType(toSkFillType(fillType));
+    return CkPathBuilder._(skPathBuilder, fillType);
+  }
+
+  CkPathBuilder._(this._skiaPathBuilder, this._fillType);
+
+  final SkPathBuilder _skiaPathBuilder;
+
+  @override
+  CkPath build() {
+    return CkPath(_skiaPathBuilder.snapshot());
+  }
+
+  @override
+  void dispose() {
+    _skiaPathBuilder.delete();
+  }
+
+  ui.PathFillType _fillType;
 
   @override
   ui.PathFillType get fillType => _fillType;
@@ -58,22 +79,22 @@ class CkPath implements DisposablePath {
       return;
     }
     _fillType = newFillType;
-    skiaObject.setFillType(toSkFillType(newFillType));
+    _skiaPathBuilder.setFillType(toSkFillType(newFillType));
   }
 
   @override
   void addArc(ui.Rect oval, double startAngle, double sweepAngle) {
     const double toDegrees = 180.0 / math.pi;
-    skiaObject.addArc(toSkRect(oval), startAngle * toDegrees, sweepAngle * toDegrees);
+    _skiaPathBuilder.addArc(toSkRect(oval), startAngle * toDegrees, sweepAngle * toDegrees);
   }
 
   @override
   void addOval(ui.Rect oval) {
-    skiaObject.addOval(toSkRect(oval), false, 1);
+    _skiaPathBuilder.addOval(toSkRect(oval), false, 1);
   }
 
   @override
-  void addPath(ui.Path path, ui.Offset offset, {Float64List? matrix4}) {
+  void addPath(BackendPath path, ui.Offset offset, {Float64List? matrix4}) {
     List<double> skMatrix;
     if (matrix4 == null) {
       skMatrix = toSkMatrixFromFloat32(
@@ -84,9 +105,8 @@ class CkPath implements DisposablePath {
       skMatrix[2] += offset.dx;
       skMatrix[5] += offset.dy;
     }
-    final CkPath otherPath = path as CkPath;
-    skiaObject.addPath(
-      otherPath.skiaObject,
+    _skiaPathBuilder.addPath(
+      (path as CkPath).skiaObject,
       skMatrix[0],
       skMatrix[1],
       skMatrix[2],
@@ -103,30 +123,30 @@ class CkPath implements DisposablePath {
   @override
   void addPolygon(List<ui.Offset> points, bool close) {
     final SkFloat32List encodedPoints = toMallocedSkPoints(points);
-    skiaObject.addPoly(encodedPoints.toTypedArray(), close);
+    _skiaPathBuilder.addPolygon(encodedPoints.toTypedArray(), close);
     free(encodedPoints);
   }
 
   @override
   void addRRect(ui.RRect rrect) {
-    skiaObject.addRRect(toSkRRect(rrect), false);
+    _skiaPathBuilder.addRRect(toSkRRect(rrect), false);
   }
 
   @override
   void addRSuperellipse(ui.RSuperellipse rsuperellipse) {
     final (ui.Path path, ui.Offset offset) = rsuperellipse.toPathOffset();
-    addPath((path as LazyPath).builtPath, offset);
+    addPath((path as EnginePath).backendPath, offset);
   }
 
   @override
   void addRect(ui.Rect rect) {
-    skiaObject.addRect(toSkRect(rect));
+    _skiaPathBuilder.addRect(toSkRect(rect));
   }
 
   @override
   void arcTo(ui.Rect rect, double startAngle, double sweepAngle, bool forceMoveTo) {
     const double toDegrees = 180.0 / math.pi;
-    skiaObject.arcToOval(
+    _skiaPathBuilder.arcToOval(
       toSkRect(rect),
       startAngle * toDegrees,
       sweepAngle * toDegrees,
@@ -142,7 +162,7 @@ class CkPath implements DisposablePath {
     bool largeArc = false,
     bool clockwise = true,
   }) {
-    skiaObject.arcToRotated(
+    _skiaPathBuilder.arcToRotated(
       radius.x,
       radius.y,
       rotation,
@@ -155,31 +175,26 @@ class CkPath implements DisposablePath {
 
   @override
   void close() {
-    skiaObject.close();
-  }
-
-  @override
-  CkPathMetrics computeMetrics({bool forceClosed = false}) {
-    return CkPathMetrics(this, forceClosed);
+    _skiaPathBuilder.close();
   }
 
   @override
   void conicTo(double x1, double y1, double x2, double y2, double w) {
-    skiaObject.conicTo(x1, y1, x2, y2, w);
+    _skiaPathBuilder.conicTo(x1, y1, x2, y2, w);
   }
 
   @override
   bool contains(ui.Offset point) {
-    return skiaObject.contains(point.dx, point.dy);
+    return _skiaPathBuilder.contains(point.dx, point.dy);
   }
 
   @override
   void cubicTo(double x1, double y1, double x2, double y2, double x3, double y3) {
-    skiaObject.cubicTo(x1, y1, x2, y2, x3, y3);
+    _skiaPathBuilder.cubicTo(x1, y1, x2, y2, x3, y3);
   }
 
   @override
-  void extendWithPath(ui.Path path, ui.Offset offset, {Float64List? matrix4}) {
+  void extendWithPath(BackendPath path, ui.Offset offset, {Float64List? matrix4}) {
     List<double> skMatrix;
     if (matrix4 == null) {
       skMatrix = toSkMatrixFromFloat32(
@@ -190,9 +205,8 @@ class CkPath implements DisposablePath {
       skMatrix[2] += offset.dx;
       skMatrix[5] += offset.dy;
     }
-    final CkPath otherPath = path as CkPath;
-    skiaObject.addPath(
-      otherPath.skiaObject,
+    _skiaPathBuilder.addPath(
+      (path as CkPath).skiaObject,
       skMatrix[0],
       skMatrix[1],
       skMatrix[2],
@@ -207,21 +221,21 @@ class CkPath implements DisposablePath {
   }
 
   @override
-  ui.Rect getBounds() => fromSkRect(skiaObject.getBounds());
+  ui.Rect getBounds() => fromSkRect(_skiaPathBuilder.getBounds());
 
   @override
   void lineTo(double x, double y) {
-    skiaObject.lineTo(x, y);
+    _skiaPathBuilder.lineTo(x, y);
   }
 
   @override
   void moveTo(double x, double y) {
-    skiaObject.moveTo(x, y);
+    _skiaPathBuilder.moveTo(x, y);
   }
 
   @override
   void quadraticBezierTo(double x1, double y1, double x2, double y2) {
-    skiaObject.quadTo(x1, y1, x2, y2);
+    _skiaPathBuilder.quadTo(x1, y1, x2, y2);
   }
 
   @override
@@ -232,7 +246,7 @@ class CkPath implements DisposablePath {
     bool largeArc = false,
     bool clockwise = true,
   }) {
-    skiaObject.rArcTo(
+    _skiaPathBuilder.rArcTo(
       radius.x,
       radius.y,
       rotation,
@@ -245,82 +259,80 @@ class CkPath implements DisposablePath {
 
   @override
   void relativeConicTo(double x1, double y1, double x2, double y2, double w) {
-    skiaObject.rConicTo(x1, y1, x2, y2, w);
+    _skiaPathBuilder.rConicTo(x1, y1, x2, y2, w);
   }
 
   @override
   void relativeCubicTo(double x1, double y1, double x2, double y2, double x3, double y3) {
-    skiaObject.rCubicTo(x1, y1, x2, y2, x3, y3);
+    _skiaPathBuilder.rCubicTo(x1, y1, x2, y2, x3, y3);
   }
 
   @override
   void relativeLineTo(double dx, double dy) {
-    skiaObject.rLineTo(dx, dy);
+    _skiaPathBuilder.rLineTo(dx, dy);
   }
 
   @override
   void relativeMoveTo(double dx, double dy) {
-    skiaObject.rMoveTo(dx, dy);
+    _skiaPathBuilder.rMoveTo(dx, dy);
   }
 
   @override
   void relativeQuadraticBezierTo(double x1, double y1, double x2, double y2) {
-    skiaObject.rQuadTo(x1, y1, x2, y2);
+    _skiaPathBuilder.rQuadTo(x1, y1, x2, y2);
   }
 
   @override
   void reset() {
     // Only reset the local field. Skia will reset its internal state via
-    // SkPath.reset() below.
+    // SkPathBuilder.reset() below.
     _fillType = ui.PathFillType.nonZero;
-    skiaObject.reset();
+    _skiaPathBuilder.reset();
   }
 
   @override
-  CkPath shift(ui.Offset offset) {
-    // `SkPath.transform` mutates the existing path, so create a copy and call
-    // `transform` on the copy.
-    final SkPath shiftedPath = skiaObject.copy();
-    shiftedPath.transform(1.0, 0.0, offset.dx, 0.0, 1.0, offset.dy, 0.0, 0.0, 1.0);
-    return CkPath.fromSkPath(shiftedPath, _fillType);
+  void shiftInPlace(ui.Offset offset) {
+    _skiaPathBuilder.transform(1.0, 0.0, offset.dx, 0.0, 1.0, offset.dy, 0.0, 0.0, 1.0);
   }
 
-  static CkPath combine(ui.PathOperation operation, ui.Path uiPath1, ui.Path uiPath2) {
-    final CkPath path1 = uiPath1 as CkPath;
-    final CkPath path2 = uiPath2 as CkPath;
-    final SkPath newPath = canvasKit.Path.MakeFromOp(
+  static CkPathBuilder combine(ui.PathOperation operation, CkPath path1, CkPath path2) {
+    final SkPath combinedSkPath = canvasKit.Path.MakeFromOp(
       path1.skiaObject,
       path2.skiaObject,
       toSkPathOp(operation),
     );
-    return CkPath.fromSkPath(newPath, path1._fillType);
+
+    // Path operations may change the fill rule needed to represent the result.
+    final combined = CkPathBuilder.fromSkPath(
+      combinedSkPath,
+      fromSkFillType(combinedSkPath.getFillType()),
+    );
+    combinedSkPath.delete();
+    return combined;
   }
 
   @override
-  ui.Path transform(Float64List matrix4) {
-    final SkPath newPath = skiaObject.copy();
+  void transformInPlace(Float64List matrix4) {
     final Float32List m = toSkMatrixFromFloat64(matrix4);
-    newPath.transform(m[0], m[1], m[2], m[3], m[4], m[5], m[6], m[7], m[8]);
-    return CkPath.fromSkPath(newPath, _fillType);
+    _skiaPathBuilder.transform(m[0], m[1], m[2], m[3], m[4], m[5], m[6], m[7], m[8]);
   }
 
-  @override
-  String toSvgString() {
-    return skiaObject.toSVGString();
-  }
-
-  /// Return `true` if this path contains no segments.
+  /// Return `true` if this path builder contains no segments.
   bool get isEmpty {
-    return skiaObject.isEmpty();
+    return _skiaPathBuilder.isEmpty();
   }
 }
 
-class CkPathConstructors implements DisposablePathConstructors {
+class CkPathConstructors implements BackendPathConstructors {
   @override
-  CkPath createNew() => CkPath();
+  CkPathBuilder createNew() => CkPathBuilder();
 
   @override
-  CkPath combinePaths(ui.PathOperation operation, DisposablePath path1, DisposablePath path2) {
-    return CkPath.combine(operation, path1 as CkPath, path2 as CkPath);
+  BackendPathBuilder fromPath(BackendPath path) =>
+      CkPathBuilder.fromSkPath((path as CkPath).skiaObject, path.fillType);
+
+  @override
+  CkPathBuilder combinePaths(ui.PathOperation operation, BackendPath path1, BackendPath path2) {
+    return CkPathBuilder.combine(operation, path1 as CkPath, path2 as CkPath);
   }
 }

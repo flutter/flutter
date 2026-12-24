@@ -2,7 +2,9 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+import 'package:args/args.dart';
 import 'package:engine_build_configs/engine_build_configs.dart';
+import 'package:meta/meta.dart';
 
 import '../build_plan.dart';
 import '../build_utils.dart';
@@ -36,11 +38,40 @@ Runs a test target
 et test //flutter/fml/...             # Run all test targets in `//flutter/fml` and its subdirectories.
 et test //flutter/fml:all             # Run all test targets in `//flutter/fml`.
 et test //flutter/fml:fml_benchmarks  # Run a single test target in `//flutter/fml`.
+
+Arguments after `--` are passed to every test executable that is run:
+et test //flutter/impeller:impeller_unittests -- --gtest_filter="EntityTest.*"
 ''';
+
+  /// Splits the positional arguments of [results] into target patterns and
+  /// arguments to forward to each test executable.
+  ///
+  /// Everything after the first `--` is forwarded to the test executables;
+  /// everything before it is treated as a target pattern.
+  @visibleForTesting
+  static ({List<String> patterns, List<String> testArgs}) splitPatternsAndTestArgs(
+    ArgResults results,
+  ) {
+    final List<String> rest = results.rest;
+    final int separator = results.arguments.indexOf('--');
+    if (separator == -1) {
+      return (patterns: rest, testArgs: const <String>[]);
+    }
+    // The arg parser stops parsing at `--` and appends every argument after it,
+    // verbatim, to the end of `rest`.
+    final int testArgCount = results.arguments.length - separator - 1;
+    final int split = rest.length - testArgCount;
+    return (patterns: rest.sublist(0, split), testArgs: rest.sublist(split));
+  }
 
   @override
   Future<int> run() async {
     final plan = BuildPlan.fromArgResults(argResults!, environment, builds: builds);
+    final (:List<String> patterns, :List<String> testArgs) = splitPatternsAndTestArgs(argResults!);
+    final List<TargetPattern>? targetPatterns = parseTargetPatterns(environment, patterns);
+    if (targetPatterns == null) {
+      return 1;
+    }
 
     if (!await ensureBuildDir(environment, plan.build, enableRbe: plan.useRbe)) {
       return 1;
@@ -51,9 +82,8 @@ et test //flutter/fml:fml_benchmarks  # Run a single test target in `//flutter/f
 
     // Figure out what targets the user wants to build.
     final buildTargets = <BuildTarget>{};
-    for (final pattern in argResults!.rest) {
-      final target = TargetPattern.parse(pattern);
-      final found = await gn.desc('out/${plan.build.ninja.config}', target);
+    for (final TargetPattern target in targetPatterns) {
+      final List<BuildTarget> found = await gn.desc('out/${plan.build.ninja.config}', target);
       buildTargets.addAll(found);
     }
 
@@ -63,7 +93,7 @@ et test //flutter/fml:fml_benchmarks  # Run a single test target in `//flutter/f
     }
 
     // Make sure there is at least one test target.
-    final testTargets = buildTargets
+    final List<ExecutableBuildTarget> testTargets = buildTargets
         .whereType<ExecutableBuildTarget>()
         .where((ExecutableBuildTarget t) => t.testOnly)
         .toList();
@@ -73,7 +103,7 @@ et test //flutter/fml:fml_benchmarks  # Run a single test target in `//flutter/f
       return 1;
     }
 
-    final buildExitCode = await runBuild(
+    final int buildExitCode = await runBuild(
       environment,
       plan.build,
       concurrency: plan.concurrency ?? 0,
@@ -84,10 +114,13 @@ et test //flutter/fml:fml_benchmarks  # Run a single test target in `//flutter/f
     if (buildExitCode != 0) {
       return buildExitCode;
     }
-    final workerPool = WorkerPool(environment, ProcessTaskProgressReporter(environment));
+    final workerPool = WorkerPool(
+      environment,
+      ProcessTaskProgressReporter(environment, showFailureOutput: true),
+    );
     final tasks = <ProcessTask>{};
     for (final target in testTargets) {
-      final commandLine = <String>[target.executable];
+      final commandLine = <String>[target.executable, ...testArgs];
       tasks.add(
         ProcessTask(target.label.toString(), environment, environment.engine.srcDir, commandLine),
       );

@@ -32,7 +32,11 @@ abstract class BorderRadiusGeometry {
   // irrelevant in this case.
   const factory BorderRadiusGeometry.all(Radius radius) = BorderRadius.all;
 
-  /// Creates a [BorderRadius] where all radii are [Radius.circular(radius)].
+  /// Creates a [BorderRadius] where all radii are [Radius.circular] with the given
+  /// radius.
+  ///
+  /// Consider using the `const` [BorderRadiusGeometry.all] constructor
+  /// for better performance.
   // The radius applies equally on all sides, so BorderRadiusDirectional is
   // irrelevant in this case.
   factory BorderRadiusGeometry.circular(double radius) = BorderRadius.circular;
@@ -201,9 +205,9 @@ abstract class BorderRadiusGeometry {
     if (identical(a, b)) {
       return a;
     }
-    a ??= BorderRadius.zero;
-    b ??= BorderRadius.zero;
-    return a.add((b.subtract(a)) * t);
+    final BorderRadiusGeometry firstBorderRadius = a ?? BorderRadius.zero;
+    final BorderRadiusGeometry secondBorderRadius = b ?? BorderRadius.zero;
+    return firstBorderRadius.add((secondBorderRadius.subtract(firstBorderRadius)) * t);
   }
 
   /// Convert this instance into a [BorderRadius], so that the radii are
@@ -230,9 +234,9 @@ abstract class BorderRadiusGeometry {
       }
     } else {
       // visuals aren't the same and at least one isn't zero
-      final StringBuffer result = StringBuffer();
+      final result = StringBuffer();
       result.write('BorderRadius.only(');
-      bool comma = false;
+      var comma = false;
       if (_topLeft != Radius.zero) {
         result.write('topLeft: $_topLeft');
         comma = true;
@@ -270,9 +274,9 @@ abstract class BorderRadiusGeometry {
       }
     } else {
       // logicals aren't the same and at least one isn't zero
-      final StringBuffer result = StringBuffer();
+      final result = StringBuffer();
       result.write('BorderRadiusDirectional.only(');
-      bool comma = false;
+      var comma = false;
       if (_topStart != Radius.zero) {
         result.write('topStart: $_topStart');
         comma = true;
@@ -352,7 +356,10 @@ class BorderRadius extends BorderRadiusGeometry {
   const BorderRadius.all(Radius radius)
     : this.only(topLeft: radius, topRight: radius, bottomLeft: radius, bottomRight: radius);
 
-  /// Creates a border radius where all radii are [Radius.circular(radius)].
+  /// Creates a border radius where all radii are [Radius.circular] with the given
+  /// radius.
+  ///
+  /// Consider using the `const` [BorderRadius.all] constructor for better performance.
   BorderRadius.circular(double radius) : this.all(Radius.circular(radius));
 
   /// Creates a vertically symmetric border radius where the top and bottom
@@ -600,7 +607,11 @@ class BorderRadiusDirectional extends BorderRadiusGeometry {
   const BorderRadiusDirectional.all(Radius radius)
     : this.only(topStart: radius, topEnd: radius, bottomStart: radius, bottomEnd: radius);
 
-  /// Creates a border radius where all radii are [Radius.circular(radius)].
+  /// Creates a border radius where all radii are [Radius.circular] with the given
+  /// radius.
+  ///
+  /// Consider using the `const` [BorderRadiusDirectional.all] constructor
+  /// for better performance.
   BorderRadiusDirectional.circular(double radius) : this.all(Radius.circular(radius));
 
   /// Creates a vertically symmetric border radius where the top and bottom

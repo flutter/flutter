@@ -77,14 +77,14 @@ abstract class RenderSliverFixedExtentBoxAdaptor extends RenderSliverMultiBoxAda
       itemExtent = this.itemExtent!;
       return itemExtent * index;
     } else {
-      double offset = 0.0;
+      var offset = 0.0;
       double? itemExtent;
-      for (int i = 0; i < index; i++) {
+      for (var i = 0; i < index; i++) {
         final int? childCount = childManager.estimatedChildCount;
         if (childCount != null && i > childCount - 1) {
           break;
         }
-        itemExtent = itemExtentBuilder!(i, _currentLayoutDimensions);
+        itemExtent = itemExtentOf(i);
         if (itemExtent == null) {
           break;
         }
@@ -123,7 +123,7 @@ abstract class RenderSliverFixedExtentBoxAdaptor extends RenderSliverMultiBoxAda
       }
       return 0;
     } else {
-      return _getChildIndexForScrollOffset(scrollOffset, itemExtentBuilder!);
+      return _getChildIndexForScrollOffset(scrollOffset);
     }
   }
 
@@ -156,7 +156,7 @@ abstract class RenderSliverFixedExtentBoxAdaptor extends RenderSliverMultiBoxAda
       }
       return 0;
     } else {
-      return _getChildIndexForScrollOffset(scrollOffset, itemExtentBuilder!);
+      return _getChildIndexForScrollOffset(scrollOffset);
     }
   }
 
@@ -225,10 +225,10 @@ abstract class RenderSliverFixedExtentBoxAdaptor extends RenderSliverMultiBoxAda
       itemExtent = this.itemExtent!;
       return childManager.childCount * itemExtent;
     } else {
-      double offset = 0.0;
+      var offset = 0.0;
       double? itemExtent;
-      for (int i = 0; i < childManager.childCount; i++) {
-        itemExtent = itemExtentBuilder!(i, _currentLayoutDimensions);
+      for (var i = 0; i < childManager.childCount; i++) {
+        itemExtent = itemExtentOf(i);
         if (itemExtent == null) {
           break;
         }
@@ -238,19 +238,19 @@ abstract class RenderSliverFixedExtentBoxAdaptor extends RenderSliverMultiBoxAda
     }
   }
 
-  int _getChildIndexForScrollOffset(double scrollOffset, ItemExtentBuilder callback) {
+  int _getChildIndexForScrollOffset(double scrollOffset) {
     if (scrollOffset == 0.0) {
       return 0;
     }
-    double position = 0.0;
-    int index = 0;
+    var position = 0.0;
+    var index = 0;
     double? itemExtent;
     while (position < scrollOffset) {
       final int? childCount = childManager.estimatedChildCount;
       if (childCount != null && index > childCount - 1) {
         break;
       }
-      itemExtent = callback(index, _currentLayoutDimensions);
+      itemExtent = itemExtentOf(index);
       if (itemExtent == null) {
         break;
       }
@@ -260,17 +260,79 @@ abstract class RenderSliverFixedExtentBoxAdaptor extends RenderSliverMultiBoxAda
     return index - 1;
   }
 
-  BoxConstraints _getChildConstraints(int index) {
-    double extent;
+  /// Returns the extent of the child at the given [index].
+  ///
+  /// This is used to determine the dimensions of the child when laying it out.
+  ///
+  /// Returns null if [index] is negative or past the end of the list. Only valid
+  /// during layout (uses [layoutDimensions]). Subclasses may override to memoize.
+  @visibleForTesting
+  @protected
+  double? itemExtentOf(int index) {
+    if (index < 0) {
+      return null;
+    }
+    final int? childCount = childManager.estimatedChildCount;
+    if (childCount != null && index >= childCount) {
+      return null;
+    }
     if (itemExtentBuilder == null) {
-      extent = itemExtent!;
-    } else {
-      extent = itemExtentBuilder!(index, _currentLayoutDimensions)!;
+      return itemExtent;
+    }
+    return itemExtentBuilder!(index, layoutDimensions);
+  }
+
+  BoxConstraints? _getChildConstraints(int index) {
+    final double? extent = itemExtentOf(index);
+    if (extent == null) {
+      return null;
     }
     return constraints.asBoxConstraints(minExtent: extent, maxExtent: extent);
   }
 
-  late SliverLayoutDimensions _currentLayoutDimensions;
+  /// The layout dimensions for the sliver.
+  ///
+  /// If the sliver has not been laid out yet, this returns a
+  /// [SliverLayoutDimensions] based on the current [constraints].
+  SliverLayoutDimensions get layoutDimensions {
+    return _currentLayoutDimensions ??
+        SliverLayoutDimensions(
+          scrollOffset: constraints.scrollOffset,
+          precedingScrollExtent: constraints.precedingScrollExtent,
+          viewportMainAxisExtent: constraints.viewportMainAxisExtent,
+          crossAxisExtent: constraints.crossAxisExtent,
+        );
+  }
+
+  SliverLayoutDimensions? _currentLayoutDimensions;
+
+  @override
+  void debugAssertDoesMeetConstraints() {
+    super.debugAssertDoesMeetConstraints();
+    assert(() {
+      if (itemExtentBuilder == null && geometry!.scrollExtent.isFinite) {
+        final double itemExtent = this.itemExtent!;
+        final double scrollExtent = geometry!.scrollExtent;
+        final double count = scrollExtent / itemExtent;
+        final double diff = (count.roundToDouble() - count).abs();
+        if (diff * itemExtent > precisionErrorTolerance && diff > precisionErrorTolerance) {
+          throw FlutterError.fromParts(<DiagnosticsNode>[
+            ErrorSummary(
+              'RenderSliverFixedExtentBoxAdaptor.computeMaxScrollOffset() returned a value that is not an even multiple of its itemExtent.',
+            ),
+            ErrorDescription(
+              'The itemExtent was $itemExtent, but the scrollExtent was $scrollExtent.',
+            ),
+            ErrorDescription(
+              'The difference was $diff, which is greater than precisionErrorTolerance ($precisionErrorTolerance).',
+            ),
+            describeForError('The render object in question was'),
+          ]);
+        }
+      }
+      return true;
+    }());
+  }
 
   @override
   void performLayout() {
@@ -333,7 +395,13 @@ abstract class RenderSliverFixedExtentBoxAdaptor extends RenderSliverMultiBoxAda
     RenderBox? trailingChildWithLayout;
 
     for (int index = indexOf(firstChild!) - 1; index >= firstIndex; --index) {
-      final RenderBox? child = insertAndLayoutLeadingChild(_getChildConstraints(index));
+      final BoxConstraints? childConstraints = _getChildConstraints(index);
+      if (childConstraints == null) {
+        childManager.setDidUnderflow(true);
+      }
+      final RenderBox? child = childConstraints == null
+          ? null
+          : insertAndLayoutLeadingChild(childConstraints);
       if (child == null) {
         // Items before the previously first child are no longer present.
         // Reset the scroll offset to offset all items prior and up to the
@@ -343,17 +411,20 @@ abstract class RenderSliverFixedExtentBoxAdaptor extends RenderSliverMultiBoxAda
         );
         return;
       }
-      final SliverMultiBoxAdaptorParentData childParentData =
-          child.parentData! as SliverMultiBoxAdaptorParentData;
+      final childParentData = child.parentData! as SliverMultiBoxAdaptorParentData;
       childParentData.layoutOffset = indexToLayoutOffset(deprecatedExtraItemExtent, index);
       assert(childParentData.index == index);
       trailingChildWithLayout ??= child;
     }
 
     if (trailingChildWithLayout == null) {
-      firstChild!.layout(_getChildConstraints(indexOf(firstChild!)));
-      final SliverMultiBoxAdaptorParentData childParentData =
-          firstChild!.parentData! as SliverMultiBoxAdaptorParentData;
+      final BoxConstraints? childConstraints = _getChildConstraints(indexOf(firstChild!));
+      assert(
+        childConstraints != null,
+        'The itemExtentBuilder must not return null for valid items being laid out.',
+      );
+      firstChild!.layout(childConstraints!);
+      final childParentData = firstChild!.parentData! as SliverMultiBoxAdaptorParentData;
       childParentData.layoutOffset = indexToLayoutOffset(deprecatedExtraItemExtent, firstIndex);
       trailingChildWithLayout = firstChild;
     }
@@ -364,20 +435,30 @@ abstract class RenderSliverFixedExtentBoxAdaptor extends RenderSliverMultiBoxAda
       targetLastIndex == null || index <= targetLastIndex;
       ++index
     ) {
+      final BoxConstraints? childConstraints = _getChildConstraints(index);
+      if (childConstraints == null) {
+        // We have run out of children.
+        childManager.setDidUnderflow(true);
+        final int trailingGarbage = calculateTrailingGarbage(lastIndex: index - 1);
+        if (trailingGarbage > 0) {
+          collectGarbage(0, trailingGarbage);
+        }
+        estimatedMaxScrollOffset = indexToLayoutOffset(deprecatedExtraItemExtent, index);
+        break;
+      }
       RenderBox? child = childAfter(trailingChildWithLayout!);
       if (child == null || indexOf(child) != index) {
-        child = insertAndLayoutChild(_getChildConstraints(index), after: trailingChildWithLayout);
+        child = insertAndLayoutChild(childConstraints, after: trailingChildWithLayout);
         if (child == null) {
           // We have run out of children.
           estimatedMaxScrollOffset = indexToLayoutOffset(deprecatedExtraItemExtent, index);
           break;
         }
       } else {
-        child.layout(_getChildConstraints(index));
+        child.layout(childConstraints);
       }
       trailingChildWithLayout = child;
-      final SliverMultiBoxAdaptorParentData childParentData =
-          child.parentData! as SliverMultiBoxAdaptorParentData;
+      final childParentData = child.parentData! as SliverMultiBoxAdaptorParentData;
       assert(childParentData.index == index);
       childParentData.layoutOffset = indexToLayoutOffset(
         deprecatedExtraItemExtent,
@@ -471,8 +552,7 @@ abstract class RenderSliverFixedExtentBoxAdaptor extends RenderSliverMultiBoxAda
 class RenderSliverFixedExtentList extends RenderSliverFixedExtentBoxAdaptor {
   /// Creates a sliver that contains multiple box children that have a given
   /// extent in the main axis.
-  RenderSliverFixedExtentList({required super.childManager, required double itemExtent})
-    : _itemExtent = itemExtent;
+  RenderSliverFixedExtentList({required super.childManager, required this._itemExtent});
 
   @override
   double get itemExtent => _itemExtent;
@@ -491,10 +571,71 @@ class RenderSliverFixedExtentList extends RenderSliverFixedExtentBoxAdaptor {
 class RenderSliverVariedExtentList extends RenderSliverFixedExtentBoxAdaptor {
   /// Creates a sliver that contains multiple box children that have a explicit
   /// extent in the main axis.
-  RenderSliverVariedExtentList({
-    required super.childManager,
-    required ItemExtentBuilder itemExtentBuilder,
-  }) : _itemExtentBuilder = itemExtentBuilder;
+  RenderSliverVariedExtentList({required super.childManager, required this._itemExtentBuilder});
+
+  final List<double> _itemExtentCache = <double>[];
+  final List<double> _itemOffsetCache = <double>[0.0];
+  int? _endIndex;
+
+  /// Clears the cached item extents.
+  ///
+  /// This is called at the beginning of each layout pass.
+  void _clearItemExtentCache() {
+    _itemExtentCache.clear();
+    _itemOffsetCache.clear();
+    _itemOffsetCache.add(0.0);
+    _endIndex = null;
+  }
+
+  double? _getOrCreateItemOffset(int index) {
+    if (index <= 0) {
+      return 0.0;
+    }
+    if (index < _itemOffsetCache.length) {
+      return _itemOffsetCache[index];
+    }
+    final int? childCount = childManager.estimatedChildCount;
+    if (childCount != null && index > childCount) {
+      return null;
+    }
+    if (_endIndex != null && index > _endIndex!) {
+      return null;
+    }
+    final SliverLayoutDimensions dimensions = layoutDimensions;
+    for (int i = _itemExtentCache.length; i < index; i++) {
+      if (childCount != null && i >= childCount) {
+        _endIndex = i;
+        return null;
+      }
+      final double? extent = itemExtentBuilder(i, dimensions);
+      if (extent == null) {
+        _endIndex = i;
+        return null;
+      }
+      _itemExtentCache.add(extent);
+      _itemOffsetCache.add(_itemOffsetCache[i] + extent);
+    }
+    return _itemOffsetCache[index];
+  }
+
+  @override
+  double? itemExtentOf(int index) {
+    if (index < 0) {
+      return null;
+    }
+    final int? childCount = childManager.estimatedChildCount;
+    if (childCount != null && index >= childCount) {
+      return null;
+    }
+    if (index < _itemExtentCache.length) {
+      return _itemExtentCache[index];
+    }
+    final double? offset = _getOrCreateItemOffset(index + 1);
+    if (offset == null) {
+      return null;
+    }
+    return _itemExtentCache[index];
+  }
 
   @override
   ItemExtentBuilder get itemExtentBuilder => _itemExtentBuilder;
@@ -509,4 +650,111 @@ class RenderSliverVariedExtentList extends RenderSliverFixedExtentBoxAdaptor {
 
   @override
   double? get itemExtent => null;
+
+  @override
+  void performLayout() {
+    _clearItemExtentCache();
+    super.performLayout();
+  }
+
+  @override
+  double indexToLayoutOffset(
+    @Deprecated(
+      'The itemExtent is already available within the scope of this function. '
+      'This feature was deprecated after v3.20.0-7.0.pre.',
+    )
+    double itemExtent,
+    int index,
+  ) {
+    if (index <= 0) {
+      return 0.0;
+    }
+    final int? childCount = childManager.estimatedChildCount;
+    var clampedIndex = index;
+    if (childCount != null && clampedIndex > childCount) {
+      clampedIndex = childCount;
+    }
+    return _getOrCreateItemOffset(clampedIndex) ?? _itemOffsetCache.last;
+  }
+
+  @override
+  double computeMaxScrollOffset(
+    SliverConstraints constraints,
+    @Deprecated(
+      'The itemExtent is already available within the scope of this function. '
+      'This feature was deprecated after v3.20.0-7.0.pre.',
+    )
+    double itemExtent,
+  ) {
+    return _getOrCreateItemOffset(childManager.childCount) ?? _itemOffsetCache.last;
+  }
+
+  @override
+  int getMinChildIndexForScrollOffset(
+    double scrollOffset,
+    @Deprecated(
+      'The itemExtent is already available within the scope of this function. '
+      'This feature was deprecated after v3.20.0-7.0.pre.',
+    )
+    double itemExtent,
+  ) {
+    return _findChildIndexForScrollOffset(scrollOffset, findMax: false);
+  }
+
+  @override
+  int getMaxChildIndexForScrollOffset(
+    double scrollOffset,
+    @Deprecated(
+      'The itemExtent is already available within the scope of this function. '
+      'This feature was deprecated after v3.20.0-7.0.pre.',
+    )
+    double itemExtent,
+  ) {
+    return _findChildIndexForScrollOffset(scrollOffset, findMax: true);
+  }
+
+  int _findChildIndexForScrollOffset(double scrollOffset, {required bool findMax}) {
+    if (scrollOffset <= 0.0) {
+      return 0;
+    }
+    _ensureItemOffsetsFor(scrollOffset, findMax: findMax);
+
+    var low = 0;
+    int high = _itemOffsetCache.length - 1;
+    int result = _itemOffsetCache.length - 1;
+    while (low <= high) {
+      final int mid = (low + high) ~/ 2;
+      double itemOffset = _itemOffsetCache[mid];
+      if ((itemOffset - scrollOffset).abs() < precisionErrorTolerance) {
+        itemOffset = scrollOffset;
+      }
+      final bool isPastScrollOffset = findMax
+          ? itemOffset >= scrollOffset
+          : itemOffset > scrollOffset;
+      if (isPastScrollOffset) {
+        result = mid;
+        high = mid - 1;
+      } else {
+        low = mid + 1;
+      }
+    }
+    return math.max(0, result - 1);
+  }
+
+  void _ensureItemOffsetsFor(double scrollOffset, {required bool findMax}) {
+    int index = _itemOffsetCache.length - 1;
+    final int? childCount = childManager.estimatedChildCount;
+    while (findMax
+        ? _itemOffsetCache[index] <= scrollOffset - precisionErrorTolerance
+        : _itemOffsetCache[index] < scrollOffset + precisionErrorTolerance) {
+      if (childCount != null && index >= childCount) {
+        break;
+      }
+      final double? nextOffset = _getOrCreateItemOffset(index + 1);
+      if (nextOffset == null) {
+        break;
+      }
+      index++;
+    }
+  }
 }

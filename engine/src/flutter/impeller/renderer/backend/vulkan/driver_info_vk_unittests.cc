@@ -155,6 +155,7 @@ TEST(DriverInfoVKTest, CanGenerateMipMaps) {
 TEST(DriverInfoVKTest, DriverParsingMali) {
   EXPECT_EQ(GetMaliVersion("Mali-G51-MORE STUFF"), MaliGPU::kG51);
   EXPECT_EQ(GetMaliVersion("Mali-G51"), MaliGPU::kG51);
+  EXPECT_EQ(GetMaliVersion("Mali-G72 MP3"), MaliGPU::kG72);
   EXPECT_EQ(GetMaliVersion("Mali-111111"), MaliGPU::kUnknown);
 }
 
@@ -164,34 +165,41 @@ TEST(DriverInfoVKTest, DriverParsingAdreno) {
 }
 
 TEST(DriverInfoVKTest, DisabledDevices) {
-  EXPECT_FALSE(IsBadVersionTest("Adreno (TM) 620"));
-  EXPECT_FALSE(IsBadVersionTest("Adreno (TM) 610"));
-  EXPECT_FALSE(IsBadVersionTest("Adreno (TM) 530"));
-  EXPECT_FALSE(IsBadVersionTest("Adreno (TM) 512"));
-  EXPECT_FALSE(IsBadVersionTest("Adreno (TM) 509"));
-  EXPECT_FALSE(IsBadVersionTest("Adreno (TM) 508"));
-  EXPECT_FALSE(IsBadVersionTest("Adreno (TM) 506"));
-  EXPECT_FALSE(IsBadVersionTest("Adreno (TM) 505"));
-  EXPECT_FALSE(IsBadVersionTest("Adreno (TM) 504"));
-  EXPECT_FALSE(IsBadVersionTest("Adreno (TM) 630"));
-  EXPECT_FALSE(IsBadVersionTest("Adreno (TM) 640"));
-  EXPECT_FALSE(IsBadVersionTest("Adreno (TM) 650"));
+  EXPECT_TRUE(IsBadVersionTest("Adreno (TM) 504"));
+  EXPECT_TRUE(IsBadVersionTest("Adreno (TM) 505"));
+  EXPECT_TRUE(IsBadVersionTest("Adreno (TM) 506"));
+  EXPECT_TRUE(IsBadVersionTest("Adreno (TM) 508"));
+  EXPECT_TRUE(IsBadVersionTest("Adreno (TM) 509"));
+  EXPECT_TRUE(IsBadVersionTest("Adreno (TM) 512"));
+  EXPECT_TRUE(IsBadVersionTest("Adreno (TM) 530"));
+  EXPECT_TRUE(IsBadVersionTest("Adreno (TM) 610"));
+  EXPECT_TRUE(IsBadVersionTest("Adreno (TM) 620"));
+  EXPECT_TRUE(IsBadVersionTest("Adreno (TM) 630"));
+  EXPECT_TRUE(IsBadVersionTest("Adreno (TM) 640"));
+  EXPECT_TRUE(IsBadVersionTest("Adreno (TM) 650"));
+}
+
+TEST(DriverInfoVKTest, DisabledDevicesMali) {
+  EXPECT_TRUE(IsBadVersionTest("Mali-G72", /*qc=*/false));
+  EXPECT_TRUE(IsBadVersionTest("Mali-G72 MP3", /*qc=*/false));
 }
 
 TEST(DriverInfoVKTest, EnabledDevicesMali) {
   EXPECT_FALSE(IsBadVersionTest("Mali-G52", /*qc=*/false));
+  EXPECT_FALSE(IsBadVersionTest("Mali-G52 MC2", /*qc=*/false));
   EXPECT_FALSE(IsBadVersionTest("Mali-G54-MORE STUFF", /*qc=*/false));
+  EXPECT_FALSE(IsBadVersionTest("Mali-G68", /*qc=*/false));
 }
 
 TEST(DriverInfoVKTest, EnabledDevicesAdreno) {
-  EXPECT_FALSE(IsBadVersionTest("Adreno (TM) 750"));
-  EXPECT_FALSE(IsBadVersionTest("Adreno (TM) 740"));
-  EXPECT_FALSE(IsBadVersionTest("Adreno (TM) 732"));
-  EXPECT_FALSE(IsBadVersionTest("Adreno (TM) 730"));
-  EXPECT_FALSE(IsBadVersionTest("Adreno (TM) 725"));
-  EXPECT_FALSE(IsBadVersionTest("Adreno (TM) 720"));
-  EXPECT_FALSE(IsBadVersionTest("Adreno (TM) 710"));
   EXPECT_FALSE(IsBadVersionTest("Adreno (TM) 702"));
+  EXPECT_FALSE(IsBadVersionTest("Adreno (TM) 710"));
+  EXPECT_FALSE(IsBadVersionTest("Adreno (TM) 720"));
+  EXPECT_FALSE(IsBadVersionTest("Adreno (TM) 725"));
+  EXPECT_FALSE(IsBadVersionTest("Adreno (TM) 730"));
+  EXPECT_FALSE(IsBadVersionTest("Adreno (TM) 732"));
+  EXPECT_FALSE(IsBadVersionTest("Adreno (TM) 740"));
+  EXPECT_FALSE(IsBadVersionTest("Adreno (TM) 750"));
 }
 
 bool CanUseFramebufferFetch(std::string_view driver_name, bool qc = true) {
@@ -299,7 +307,7 @@ TEST(DriverInfoVKTest, PowerVRBSeries) {
               })
           .Build();
 
-  EXPECT_FALSE(context->GetDriverInfo()->IsKnownBadDriver());
+  EXPECT_TRUE(context->GetDriverInfo()->IsKnownBadDriver());
   EXPECT_EQ(context->GetDriverInfo()->GetPowerVRGPUInfo(),
             std::optional<PowerVRGPU>(PowerVRGPU::kBXM));
 }

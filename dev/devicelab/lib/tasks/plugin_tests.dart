@@ -17,7 +17,7 @@ import '../framework/utils.dart';
 /// Combines several TaskFunctions with trivial success value into one.
 TaskFunction combine(List<TaskFunction> tasks) {
   return () async {
-    for (final TaskFunction task in tasks) {
+    for (final task in tasks) {
       final TaskResult result = await task();
       if (result.failed) {
         return result;
@@ -36,9 +36,9 @@ class PluginTest {
     this.pluginCreateEnvironment,
     this.appCreateEnvironment,
     this.dartOnlyPlugin = false,
-    this.sharedDarwinSource = false,
     this.template = 'plugin',
     this.cocoapodsTransitiveFlutterDependency = false,
+    this.testPlugin = true,
   });
 
   final String buildTarget;
@@ -46,16 +46,18 @@ class PluginTest {
   final Map<String, String>? pluginCreateEnvironment;
   final Map<String, String>? appCreateEnvironment;
   final bool dartOnlyPlugin;
-  final bool sharedDarwinSource;
   final String template;
   final bool cocoapodsTransitiveFlutterDependency;
+
+  /// Whether to test the plugin itself before building the app that uses it.
+  final bool testPlugin;
 
   Future<TaskResult> call() async {
     final Directory tempDir = Directory.systemTemp.createTempSync('flutter_devicelab_plugin_test.');
     // FFI plugins do not have support for `flutter test`.
     // `flutter test` does not do a native build.
     // Supporting `flutter test` would require invoking a native build.
-    final bool runFlutterTest = template != 'plugin_ffi';
+    final runFlutterTest = template != 'plugin_ffi';
     try {
       section('Create plugin');
       final _FlutterProject plugin = await _FlutterProject.create(
@@ -69,21 +71,20 @@ class PluginTest {
       if (dartOnlyPlugin) {
         await plugin.convertDefaultPluginToDartPlugin();
       }
-      if (sharedDarwinSource) {
-        await plugin.convertDefaultPluginToSharedDarwinPlugin();
-      }
-      section('Test plugin');
-      if (runFlutterTest) {
-        await plugin.runFlutterTest();
-        if (!dartOnlyPlugin) {
-          await plugin.example.runNativeTests(buildTarget);
-          if (buildTarget == 'ios') {
-            bool runResult = false;
-            await testWithNewIOSSimulator('TestPluginExample', (String deviceId) async {
-              runResult = await plugin.example.runApp(options: <String>['-d', deviceId]);
-            });
-            if (!runResult) {
-              return TaskResult.failure('flutter run either failed or had an engine error.');
+      if (testPlugin) {
+        section('Test plugin');
+        if (runFlutterTest) {
+          await plugin.runFlutterTest();
+          if (!dartOnlyPlugin) {
+            await plugin.example.runNativeTests(buildTarget);
+            if (buildTarget == 'ios') {
+              var runResult = false;
+              await testWithNewIOSSimulator('TestPluginExample', (String deviceId) async {
+                runResult = await plugin.example.runApp(options: <String>['-d', deviceId]);
+              });
+              if (!runResult) {
+                return TaskResult.failure('flutter run either failed or had an engine error.');
+              }
             }
           }
         }
@@ -141,16 +142,15 @@ class PluginTest {
   ) async {
     // The tool requires that a directory that looks like an engine build
     // actually exists when passing --local-engine, so create a fake skeleton.
-    final Directory buildDir = Directory(path.join(fakeEngineSourcePath, 'out', 'foo'));
+    final buildDir = Directory(path.join(fakeEngineSourcePath, 'out', 'foo'));
     buildDir.createSync(recursive: true);
     // Currently this test is only implemented for macOS; it can be extended to
     // others as needed.
     if (buildTarget == 'macos') {
       // When using a local engine, podhelper.rb will search for a "macos-"
       // directory within the FlutterMacOS.xcframework, so create a dummy one.
-      Directory(
-        path.join(buildDir.path, 'FlutterMacOS.xcframework/macos-arm64_x86_64'),
-      ).createSync(recursive: true);
+      Directory(path.join(buildDir.path, 'FlutterMacOS.xcframework/macos-arm64_x86_64'))
+          .createSync(recursive: true);
 
       // Clean before regenerating the config to ensure that the pod steps run.
       await inDirectory(Directory(app.rootPath), () async {
@@ -193,7 +193,7 @@ class _FlutterProject {
   Future<void> addPlugin(String plugin, {String? pluginPath}) async {
     final File pubspec = pubspecFile;
     String content = await pubspec.readAsString();
-    final String dependency = pluginPath != null ? '$plugin:\n    path: $pluginPath' : '$plugin:';
+    final dependency = pluginPath != null ? '$plugin:\n    path: $pluginPath' : '$plugin:';
     content = content.replaceFirst('\ndependencies:\n', '\ndependencies:\n  $dependency\n');
     await pubspec.writeAsString(content, flush: true);
   }
@@ -201,7 +201,7 @@ class _FlutterProject {
   /// Converts a plugin created from the standard template to a Dart-only
   /// plugin.
   Future<void> convertDefaultPluginToDartPlugin() async {
-    final String dartPluginClass = 'DartClassFor$name';
+    final dartPluginClass = 'DartClassFor$name';
     // Convert the metadata.
     final File pubspec = pubspecFile;
     String content = await pubspec.readAsString();
@@ -212,7 +212,7 @@ class _FlutterProject {
     await pubspec.writeAsString(content, flush: true);
 
     // Add the Dart registration hook that the build will generate a call to.
-    final File dartCode = File(path.join(rootPath, 'lib', '$name.dart'));
+    final dartCode = File(path.join(rootPath, 'lib', '$name.dart'));
     content = await dartCode.readAsString();
     content =
         '''
@@ -225,99 +225,13 @@ class $dartPluginClass {
     await dartCode.writeAsString(content, flush: true);
 
     // Remove any native plugin code.
-    const List<String> platforms = <String>['android', 'ios', 'linux', 'macos', 'windows'];
-    for (final String platform in platforms) {
-      final Directory platformDir = Directory(path.join(rootPath, platform));
+    const platforms = <String>['android', 'ios', 'linux', 'macos', 'windows'];
+    for (final platform in platforms) {
+      final platformDir = Directory(path.join(rootPath, platform));
       if (platformDir.existsSync()) {
         await platformDir.delete(recursive: true);
       }
     }
-  }
-
-  /// Converts an iOS/macOS plugin created from the standard template to a shared
-  /// darwin directory plugin.
-  Future<void> convertDefaultPluginToSharedDarwinPlugin() async {
-    // Convert the metadata.
-    final File pubspec = pubspecFile;
-    String pubspecContent = await pubspec.readAsString();
-    const String originalIOSKey = '\n      ios:\n';
-    const String originalMacOSKey = '\n      macos:\n';
-    if (!pubspecContent.contains(originalIOSKey) || !pubspecContent.contains(originalMacOSKey)) {
-      print(pubspecContent);
-      throw TaskResult.failure('Missing expected darwin platform plugin keys');
-    }
-    pubspecContent = pubspecContent.replaceAll(
-      originalIOSKey,
-      '$originalIOSKey        sharedDarwinSource: true\n',
-    );
-    pubspecContent = pubspecContent.replaceAll(
-      originalMacOSKey,
-      '$originalMacOSKey        sharedDarwinSource: true\n',
-    );
-    await pubspec.writeAsString(pubspecContent, flush: true);
-
-    // Copy ios to darwin, and delete macos.
-    final Directory iosDir = Directory(path.join(rootPath, 'ios'));
-    final Directory darwinDir = Directory(path.join(rootPath, 'darwin'));
-    recursiveCopy(iosDir, darwinDir);
-
-    await iosDir.delete(recursive: true);
-    await Directory(path.join(rootPath, 'macos')).delete(recursive: true);
-
-    final File podspec = File(path.join(darwinDir.path, '$name.podspec'));
-    String podspecContent = await podspec.readAsString();
-    if (!podspecContent.contains('s.platform =')) {
-      print(podspecContent);
-      throw TaskResult.failure('Missing expected podspec platform');
-    }
-
-    // Remove "s.platform = :ios" to work on all platforms, including macOS.
-    podspecContent = podspecContent.replaceFirst(RegExp(r'.*s\.platform.*'), '');
-    podspecContent = podspecContent.replaceFirst(
-      "s.dependency 'Flutter'",
-      "s.ios.dependency 'Flutter'\ns.osx.dependency 'FlutterMacOS'",
-    );
-
-    await podspec.writeAsString(podspecContent, flush: true);
-
-    // Make PlugintestPlugin.swift compile on iOS and macOS with target conditionals.
-    // If SwiftPM is disabled, the file will be in `darwin/Classes/`.
-    // Otherwise, the file will be in `darwin/<plugin>/Sources/<plugin>/`.
-    final String pluginClass = '${name[0].toUpperCase()}${name.substring(1)}Plugin';
-    print('pluginClass: $pluginClass');
-    File pluginRegister = File(path.join(darwinDir.path, 'Classes', '$pluginClass.swift'));
-    if (!pluginRegister.existsSync()) {
-      pluginRegister = File(path.join(darwinDir.path, name, 'Sources', name, '$pluginClass.swift'));
-    }
-    final String pluginRegisterContent =
-        '''
-#if os(macOS)
-import FlutterMacOS
-#elseif os(iOS)
-import Flutter
-#endif
-
-public class $pluginClass: NSObject, FlutterPlugin {
-  public static func register(with registrar: FlutterPluginRegistrar) {
-#if os(macOS)
-    let channel = FlutterMethodChannel(name: "$name", binaryMessenger: registrar.messenger)
-#elseif os(iOS)
-    let channel = FlutterMethodChannel(name: "$name", binaryMessenger: registrar.messenger())
-#endif
-    let instance = $pluginClass()
-    registrar.addMethodCallDelegate(instance, channel: channel)
-  }
-
-  public func handle(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
-#if os(macOS)
-    result("macOS " + ProcessInfo.processInfo.operatingSystemVersionString)
-#elseif os(iOS)
-    result("iOS " + UIDevice.current.systemVersion)
-#endif
-  }
-}
-''';
-    await pluginRegister.writeAsString(pluginRegisterContent, flush: true);
   }
 
   Future<void> runFlutterTest() async {
@@ -328,8 +242,16 @@ public class $pluginClass: NSObject, FlutterPlugin {
 
   Future<void> runNativeTests(String buildTarget) async {
     // Native unit tests rely on building the app first to generate necessary
-    // build files.
-    await build(buildTarget, validateNativeBuildProject: false, buildMode: 'debug');
+    // build files. xcodebuild and Gradle compile the app themselves, so only
+    // generate the project configuration. Linux and Windows run a test binary
+    // from the build directory and need the full build.
+    final bool needsFullBuild = buildTarget == 'linux' || buildTarget == 'windows';
+    await build(
+      buildTarget,
+      validateNativeBuildProject: false,
+      configOnly: !needsFullBuild,
+      buildMode: 'debug',
+    );
 
     switch (buildTarget) {
       case 'apk':
@@ -390,7 +312,7 @@ public class $pluginClass: NSObject, FlutterPlugin {
           throw TaskResult.failure('Platform unit tests failed');
         }
       case 'windows':
-        final String arch = Abi.current() == Abi.windowsX64 ? 'x64' : 'arm64';
+        final arch = Abi.current() == Abi.windowsX64 ? 'x64' : 'arm64';
         if (await exec(
               path.join(
                 rootPath,
@@ -420,15 +342,6 @@ public class $pluginClass: NSObject, FlutterPlugin {
     Map<String, String>? environment,
   }) async {
     final bool isDarwin = target == 'ios' || target == 'macos';
-    if (template != 'plugin' && isDarwin) {
-      // ios-language option is only supported for plugins. Remove the -i flag and the next parameter, "swift" or
-      // "objc". This isn't proper arg parsing (for example doesn't handle -i=objc, but good enough for these tests
-      // since they blow up if -i is passed incorrectly.
-      final int indexOfIOSLanguage = options.indexOf('-i');
-      if (indexOfIOSLanguage != -1) {
-        options.removeRange(indexOfIOSLanguage, indexOfIOSLanguage + 2);
-      }
-    }
     await inDirectory(directory, () async {
       await flutter(
         'create',
@@ -436,14 +349,14 @@ public class $pluginClass: NSObject, FlutterPlugin {
           '--template=$template',
           '--org',
           'io.flutter.devicelab',
-          ...options,
+          if (template == 'app' && isDarwin) '--platforms=$target' else ...options,
           name,
         ],
         environment: environment,
       );
     });
 
-    final _FlutterProject project = _FlutterProject(directory, name);
+    final project = _FlutterProject(directory, name);
     if (template == 'plugin' && isDarwin) {
       project._reduceDarwinPluginMinimumVersion(name, target);
     }
@@ -455,7 +368,7 @@ public class $pluginClass: NSObject, FlutterPlugin {
   Future<void> addCocoapodsTransitiveFlutterDependency() async {
     final String iosDirectoryPath = path.join(rootPath, 'ios');
 
-    final File nativePod = File(path.join(iosDirectoryPath, 'NativePod', 'NativePod.podspec'));
+    final nativePod = File(path.join(iosDirectoryPath, 'NativePod', 'NativePod.podspec'));
     nativePod.createSync(recursive: true);
     nativePod.writeAsStringSync('''
 Pod::Spec.new do |s|
@@ -468,10 +381,12 @@ Pod::Spec.new do |s|
   s.source           = { :path => '.' }
   s.source_files = "Classes", "Classes/**/*.{h,m}"
   s.dependency 'plugintest'
+  s.ios.deployment_target = '15.0'
+  s.osx.deployment_target = '12.0'
 end
 ''');
 
-    final File nativePodClass = File(
+    final nativePodClass = File(
       path.join(iosDirectoryPath, 'NativePod', 'Classes', 'NativePodTest.m'),
     );
     nativePodClass.createSync(recursive: true);
@@ -487,7 +402,7 @@ end
 @end
 ''');
 
-    final File podfileFile = File(path.join(iosDirectoryPath, 'Podfile'));
+    final podfileFile = File(path.join(iosDirectoryPath, 'Podfile'));
     final List<String> podfileContents = podfileFile.readAsLinesSync();
     final int index = podfileContents.indexWhere(
       (String line) => line.contains('flutter_install_all_ios_pods'),
@@ -499,14 +414,25 @@ end
   // Make the platform version artificially low to test that the "deployment
   // version too low" warning is never emitted.
   void _reduceDarwinPluginMinimumVersion(String plugin, String target) {
-    final File podspec = File(path.join(rootPath, target, '$plugin.podspec'));
+    var podspec = File(path.join(rootPath, target, '$plugin.podspec'));
+    if (!podspec.existsSync()) {
+      // Fallback to darwin directory for shared darwin plugins
+      podspec = File(path.join(rootPath, 'darwin', '$plugin.podspec'));
+    }
     if (!podspec.existsSync()) {
       throw TaskResult.failure('podspec file missing at ${podspec.path}');
     }
-    final String versionString = target == 'ios'
-        ? "s.platform = :ios, '13.0'"
-        : "s.platform = :osx, '10.11'";
     String podspecContent = podspec.readAsStringSync();
+    final bool isMultiPlatform = podspecContent.contains('s.osx.deployment_target');
+    final String versionString;
+    if (isMultiPlatform) {
+      versionString = target == 'ios'
+          ? "s.ios.deployment_target = '15.0'"
+          : "s.osx.deployment_target = '12.0'";
+    } else {
+      versionString = target == 'ios' ? "s.platform = :ios, '15.0'" : "s.platform = :osx, '12.0'";
+    }
+
     if (!podspecContent.contains(versionString)) {
       throw TaskResult.failure(
         'Update this test to match plugin minimum $target deployment version',
@@ -514,20 +440,18 @@ end
     }
     // Add transitive dependency on AppAuth 1.6 targeting iOS 8 and macOS 10.9, which no longer builds in Xcode
     // to test the version is forced higher and builds.
-    const String iosContent = '''
-s.platform = :ios, '10.0'
-s.dependency 'AppAuth', '1.6.0'
-''';
+    final String replacementContent;
+    if (isMultiPlatform) {
+      replacementContent = target == 'ios'
+          ? "s.ios.deployment_target = '10.0'\n  s.dependency 'AppAuth', '1.6.0'"
+          : "s.osx.deployment_target = '10.8'\n  s.dependency 'AppAuth', '1.6.0'";
+    } else {
+      replacementContent = target == 'ios'
+          ? "s.platform = :ios, '10.0'\ns.dependency 'AppAuth', '1.6.0'"
+          : "s.platform = :osx, '10.8'\ns.dependency 'AppAuth', '1.6.0'";
+    }
 
-    const String macosContent = '''
-s.platform = :osx, '10.8'
-s.dependency 'AppAuth', '1.6.0'
-''';
-
-    podspecContent = podspecContent.replaceFirst(
-      versionString,
-      target == 'ios' ? iosContent : macosContent,
-    );
+    podspecContent = podspecContent.replaceFirst(versionString, replacementContent);
     podspec.writeAsStringSync(podspecContent, flush: true);
   }
 
@@ -576,7 +500,7 @@ s.dependency 'AppAuth', '1.6.0'
         }
 
         if (validateNativeBuildProject) {
-          final File generatedSwiftManifest = File(
+          final generatedSwiftManifest = File(
             path.join(
               rootPath,
               target,
@@ -590,7 +514,7 @@ s.dependency 'AppAuth', '1.6.0'
           final bool swiftPackageManagerEnabled = generatedSwiftManifest.existsSync();
 
           if (!swiftPackageManagerEnabled) {
-            final File podsProject = File(
+            final podsProject = File(
               path.join(rootPath, target, 'Pods', 'Pods.xcodeproj', 'project.pbxproj'),
             );
             if (!podsProject.existsSync()) {
@@ -635,7 +559,7 @@ s.dependency 'AppAuth', '1.6.0'
             }
 
             if (localEngine != null) {
-              final RegExp localEngineSearchPath = RegExp(
+              final localEngineSearchPath = RegExp(
                 'FRAMEWORK_SEARCH_PATHS\\s*=[^;]*${localEngine.path}',
               );
               if (!localEngineSearchPath.hasMatch(podsProjectContent)) {
@@ -667,10 +591,10 @@ s.dependency 'AppAuth', '1.6.0'
   Future<bool> runApp({required List<String> options}) async {
     return inDirectory(Directory(rootPath), () async {
       final Process process = await startFlutter('run', options: options);
-      final Completer<void> stdoutDone = Completer<void>();
-      final Completer<void> stderrDone = Completer<void>();
+      final stdoutDone = Completer<void>();
+      final stderrDone = Completer<void>();
 
-      bool engineError = false;
+      var engineError = false;
 
       void onStdout(String line) {
         print('stdout: $line');

@@ -7,9 +7,27 @@
 
 #include <vector>
 
+#import <Metal/Metal.h>
+
 #include "flutter/shell/platform/common/engine_switches.h"
+#import "flutter/shell/platform/darwin/common/framework/Headers/FlutterMacros.h"
+
+FLUTTER_ASSERT_ARC
 
 static NSString* const kICUBundlePath = @"icudtl.dat";
+
+static BOOL DoesHardwareSupportWideGamut() {
+  static BOOL result = NO;
+  static dispatch_once_t once_token = 0;
+  dispatch_once(&once_token, ^{
+    id<MTLDevice> device = MTLCreateSystemDefaultDevice();
+    // Wide gamut on macOS requires Apple3+ GPU family (Apple Silicon M1+).
+    // This uses 10-bit BGRA format (same as iOS) for consistency.
+    // Intel Macs (Mac1/Mac2 family) do not support wide gamut.
+    result = [device supportsFamily:MTLGPUFamilyApple3];
+  });
+  return result;
+}
 static NSString* const kAppBundleIdentifier = @"io.flutter.flutter.app";
 
 #pragma mark - Private interface declaration.
@@ -65,7 +83,11 @@ static NSString* const kAppBundleIdentifier = @"io.flutter.flutter.app";
   if (enableImpeller != nil) {
     return enableImpeller.boolValue;
   }
-  return NO;
+  return YES;
+}
+
+- (BOOL)enableWideGamut {
+  return self.enableImpeller && DoesHardwareSupportWideGamut();
 }
 
 - (BOOL)enableFlutterGPU {
@@ -75,6 +97,10 @@ static NSString* const kAppBundleIdentifier = @"io.flutter.flutter.app";
     return enableFlutterGPU.boolValue;
   }
   return NO;
+}
+
+- (BOOL)enableSDFs {
+  return YES;
 }
 
 - (NSString*)assetsPath {

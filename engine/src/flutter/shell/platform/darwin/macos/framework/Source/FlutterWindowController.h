@@ -16,19 +16,57 @@
 
 @property(nonatomic, weak) FlutterEngine* engine;
 
-@end
-
-@interface FlutterWindowController (Testing)
-
 - (void)closeAllWindows;
 
+- (void)fixMoveRunLoopModeIfNeeded;
+
 @end
 
-struct FlutterWindowSizing {
-  bool has_size;
+struct FlutterWindowRect {
+  double left;
+  double top;
   double width;
   double height;
-  bool has_constraints;
+
+  static FlutterWindowRect fromNSRect(const NSRect& rect) {
+    return {
+        rect.origin.x,
+        rect.origin.y,
+        rect.size.width,
+        rect.size.height,
+    };
+  }
+
+  NSRect toNSRect() const { return NSMakeRect(left, top, width, height); }
+};
+
+struct FlutterWindowSize {
+  double width;
+  double height;
+
+  static FlutterWindowSize fromNSSize(const NSSize& size) {
+    return {
+        size.width,
+        size.height,
+    };
+  }
+
+  NSSize toNSSize() const { return NSMakeSize(width, height); }
+};
+
+struct FlutterWindowOffset {
+  double x;
+  double y;
+
+  static FlutterWindowOffset fromNSPoint(const NSPoint& point) {
+    return {
+        point.x,
+        point.y,
+    };
+  }
+};
+
+struct FlutterWindowConstraints {
   double min_width;
   double min_height;
   double max_width;
@@ -36,14 +74,20 @@ struct FlutterWindowSizing {
 };
 
 struct FlutterWindowCreationRequest {
-  FlutterWindowSizing contentSize;
-  void (*on_close)();
-  void (*on_size_change)();
-};
-
-struct FlutterWindowSize {
-  double width;
-  double height;
+  bool has_size;
+  struct FlutterWindowSize size;
+  bool has_constraints;
+  struct FlutterWindowConstraints constraints;
+  bool resizable;
+  int64_t parent_view_id;
+  void (*on_should_close)();
+  void (*on_will_close)();
+  void (*notify_listeners)();
+  // For sized to content windows with positioner returns the desired window position for given
+  // configuration. All coordinates are in logical space.
+  FlutterWindowRect* (*on_get_window_position)(const FlutterWindowSize& child_size,
+                                               const FlutterWindowRect& parent_rect,
+                                               const FlutterWindowRect& output_rect);
 };
 
 extern "C" {
@@ -52,6 +96,26 @@ extern "C" {
 
 FLUTTER_DARWIN_EXPORT
 int64_t InternalFlutter_WindowController_CreateRegularWindow(
+    int64_t engine_id,
+    const FlutterWindowCreationRequest* request);
+
+FLUTTER_DARWIN_EXPORT
+int64_t InternalFlutter_WindowController_CreateSatelliteWindow(
+    int64_t engine_id,
+    const FlutterWindowCreationRequest* request);
+
+FLUTTER_DARWIN_EXPORT
+int64_t InternalFlutter_WindowController_CreateDialogWindow(
+    int64_t engine_id,
+    const FlutterWindowCreationRequest* request);
+
+FLUTTER_DARWIN_EXPORT
+int64_t InternalFlutter_WindowController_CreateTooltipWindow(
+    int64_t engine_id,
+    const FlutterWindowCreationRequest* request);
+
+FLUTTER_DARWIN_EXPORT
+int64_t InternalFlutter_WindowController_CreatePopupWindow(
     int64_t engine_id,
     const FlutterWindowCreationRequest* request);
 
@@ -65,7 +129,11 @@ FLUTTER_DARWIN_EXPORT
 FlutterWindowSize InternalFlutter_Window_GetContentSize(void* window);
 
 FLUTTER_DARWIN_EXPORT
-void InternalFlutter_Window_SetContentSize(void* window, const FlutterWindowSizing* size);
+void InternalFlutter_Window_SetContentSize(void* window, const FlutterWindowSize* size);
+
+FLUTTER_DARWIN_EXPORT
+void InternalFlutter_Window_SetConstraints(void* window,
+                                           const FlutterWindowConstraints* constraints);
 
 FLUTTER_DARWIN_EXPORT
 void InternalFlutter_Window_SetTitle(void* window, const char* title);
@@ -93,6 +161,27 @@ bool InternalFlutter_Window_IsFullScreen(void* window);
 
 FLUTTER_DARWIN_EXPORT
 void InternalFlutter_Window_Activate(void* window);
+
+FLUTTER_DARWIN_EXPORT
+char* InternalFlutter_Window_GetTitle(void* window);
+
+FLUTTER_DARWIN_EXPORT
+bool InternalFlutter_Window_IsActivated(void* window);
+
+FLUTTER_DARWIN_EXPORT
+void InternalFlutter_Window_UpdatePosition(void* window);
+
+FLUTTER_DARWIN_EXPORT
+void InternalFlutter_Window_Reparent(int64_t engineId, void* window, int64_t newParentId);
+
+FLUTTER_DARWIN_EXPORT
+void* InternalFlutter_Window_GetParent(void* window);
+
+FLUTTER_DARWIN_EXPORT
+FlutterWindowRect InternalFlutter_Window_FrameRectAsAnchorRect(void* window);
+
+FLUTTER_DARWIN_EXPORT
+FlutterWindowOffset InternalFlutter_Window_GetOffsetInParent(void* window);
 
 // NOLINTEND(google-objc-function-naming)
 }

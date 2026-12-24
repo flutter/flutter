@@ -490,7 +490,7 @@ class SegmentedButtonState<T> extends State<SegmentedButton<T>> {
     if (validChange) {
       final bool toggle =
           widget.multiSelectionEnabled || (widget.emptySelectionAllowed && onlySelectedSegment);
-      final Set<T> pressedSegment = <T>{segmentValue};
+      final pressedSegment = <T>{segmentValue};
       late final Set<T> updatedSelection;
       if (toggle) {
         updatedSelection = widget.selected.contains(segmentValue)
@@ -511,7 +511,7 @@ class SegmentedButtonState<T> extends State<SegmentedButton<T>> {
     final SegmentedButtonThemeData theme = SegmentedButtonTheme.of(context);
     final SegmentedButtonThemeData defaults = _SegmentedButtonDefaultsM3(context);
     final TextDirection textDirection = Directionality.of(context);
-    const Set<MaterialState> disabledState = <MaterialState>{MaterialState.disabled};
+    const disabledState = <WidgetState>{WidgetState.disabled};
 
     P? effectiveValue<P>(P? Function(ButtonStyle? style) getProperty) {
       late final P? widgetValue = getProperty(widget.style);
@@ -522,7 +522,7 @@ class SegmentedButtonState<T> extends State<SegmentedButton<T>> {
 
     P? resolve<P>(
       WidgetStateProperty<P>? Function(ButtonStyle? style) getProperty, [
-      Set<MaterialState>? states,
+      Set<WidgetState>? states,
     ]) {
       return effectiveValue((ButtonStyle? style) => getProperty(style)?.resolve(states ?? _states));
     }
@@ -550,9 +550,8 @@ class SegmentedButtonState<T> extends State<SegmentedButton<T>> {
     }
 
     final ButtonStyle segmentStyle = segmentStyleFor(widget.style);
-    final ButtonStyle segmentThemeStyle = segmentStyleFor(
-      theme.style,
-    ).merge(segmentStyleFor(defaults.style));
+    final ButtonStyle segmentThemeStyle = segmentStyleFor(theme.style)
+        .merge(segmentStyleFor(defaults.style));
     final Widget? selectedIcon = widget.showSelectedIcon
         ? widget.selectedIcon ?? theme.selectedIcon ?? defaults.selectedIcon
         : null;
@@ -571,15 +570,15 @@ class SegmentedButtonState<T> extends State<SegmentedButton<T>> {
       );
       controller.update(WidgetState.selected, segmentSelected);
 
-      Widget content = label;
-      ButtonStyle effectiveSegmentStyle = segmentStyle;
+      var content = label;
+      var effectiveSegmentStyle = segmentStyle;
       if (icon != null) {
         // This logic is needed to get the exact same rendering as using TextButton.icon.
         // It is duplicated from _TextButtonWithIcon and _TextButtonWithIconChild.
         // TODO(bleroux): remove once https://github.com/flutter/flutter/issues/173944 is fixed.
         final bool useMaterial3 = Theme.of(context).useMaterial3;
         final double defaultFontSize =
-            segmentStyle.textStyle?.resolve(const <MaterialState>{})?.fontSize ?? 14.0;
+            segmentStyle.textStyle?.resolve(const <WidgetState>{})?.fontSize ?? 14.0;
         final double effectiveTextScale =
             MediaQuery.textScalerOf(context).scale(defaultFontSize) / 14.0;
         final EdgeInsetsGeometry scaledPadding = ButtonStyleButton.scaledPadding(
@@ -631,7 +630,7 @@ class SegmentedButtonState<T> extends State<SegmentedButton<T>> {
 
       return MergeSemantics(
         child: Semantics(
-          checked: segmentSelected,
+          selected: segmentSelected,
           inMutuallyExclusiveGroup: widget.multiSelectionEnabled ? null : true,
           child: buttonWithTooltip,
         ),
@@ -667,7 +666,7 @@ class SegmentedButtonState<T> extends State<SegmentedButton<T>> {
     final List<Widget> buttons = widget.segments.map(buttonFor).toList();
 
     final Offset densityAdjustment = resolvedVisualDensity.baseSizeAdjustment;
-    const double textButtonMinHeight = 40.0;
+    const textButtonMinHeight = 40.0;
 
     final double adjustButtonMinHeight = textButtonMinHeight + densityAdjustment.dy;
     final double effectiveVerticalPadding = resolvedPadding.vertical + densityAdjustment.dy * 2;
@@ -719,7 +718,6 @@ class SegmentedButtonState<T> extends State<SegmentedButton<T>> {
 
 class _SegmentedButtonRenderWidget<T> extends MultiChildRenderObjectWidget {
   const _SegmentedButtonRenderWidget({
-    super.key,
     required this.segments,
     required this.enabledBorder,
     required this.disabledBorder,
@@ -773,20 +771,14 @@ class _RenderSegmentedButton<T> extends RenderBox
         ContainerRenderObjectMixin<RenderBox, ContainerBoxParentData<RenderBox>>,
         RenderBoxContainerDefaultsMixin<RenderBox, ContainerBoxParentData<RenderBox>> {
   _RenderSegmentedButton({
-    required List<ButtonSegment<T>> segments,
-    required OutlinedBorder enabledBorder,
-    required OutlinedBorder disabledBorder,
-    required TextDirection textDirection,
-    required double tapTargetVerticalPadding,
-    required bool isExpanded,
-    required Axis direction,
-  }) : _segments = segments,
-       _enabledBorder = enabledBorder,
-       _disabledBorder = disabledBorder,
-       _textDirection = textDirection,
-       _direction = direction,
-       _tapTargetVerticalPadding = tapTargetVerticalPadding,
-       _isExpanded = isExpanded;
+    required this._segments,
+    required this._enabledBorder,
+    required this._disabledBorder,
+    required this._textDirection,
+    required this._tapTargetVerticalPadding,
+    required this._isExpanded,
+    required this._direction,
+  });
 
   List<ButtonSegment<T>> get segments => _segments;
   List<ButtonSegment<T>> _segments;
@@ -861,10 +853,9 @@ class _RenderSegmentedButton<T> extends RenderBox
   @override
   double computeMinIntrinsicWidth(double height) {
     RenderBox? child = firstChild;
-    double minWidth = 0.0;
+    var minWidth = 0.0;
     while (child != null) {
-      final _SegmentedButtonContainerBoxParentData childParentData =
-          child.parentData! as _SegmentedButtonContainerBoxParentData;
+      final childParentData = child.parentData! as _SegmentedButtonContainerBoxParentData;
       final double childWidth = child.getMinIntrinsicWidth(height);
       minWidth = math.max(minWidth, childWidth);
       child = childParentData.nextSibling;
@@ -875,10 +866,9 @@ class _RenderSegmentedButton<T> extends RenderBox
   @override
   double computeMaxIntrinsicWidth(double height) {
     RenderBox? child = firstChild;
-    double maxWidth = 0.0;
+    var maxWidth = 0.0;
     while (child != null) {
-      final _SegmentedButtonContainerBoxParentData childParentData =
-          child.parentData! as _SegmentedButtonContainerBoxParentData;
+      final childParentData = child.parentData! as _SegmentedButtonContainerBoxParentData;
       final double childWidth = child.getMaxIntrinsicWidth(height);
       maxWidth = math.max(maxWidth, childWidth);
       child = childParentData.nextSibling;
@@ -889,10 +879,9 @@ class _RenderSegmentedButton<T> extends RenderBox
   @override
   double computeMinIntrinsicHeight(double width) {
     RenderBox? child = firstChild;
-    double minHeight = 0.0;
+    var minHeight = 0.0;
     while (child != null) {
-      final _SegmentedButtonContainerBoxParentData childParentData =
-          child.parentData! as _SegmentedButtonContainerBoxParentData;
+      final childParentData = child.parentData! as _SegmentedButtonContainerBoxParentData;
       final double childHeight = child.getMinIntrinsicHeight(width);
       minHeight = math.max(minHeight, childHeight);
       child = childParentData.nextSibling;
@@ -903,10 +892,9 @@ class _RenderSegmentedButton<T> extends RenderBox
   @override
   double computeMaxIntrinsicHeight(double width) {
     RenderBox? child = firstChild;
-    double maxHeight = 0.0;
+    var maxHeight = 0.0;
     while (child != null) {
-      final _SegmentedButtonContainerBoxParentData childParentData =
-          child.parentData! as _SegmentedButtonContainerBoxParentData;
+      final childParentData = child.parentData! as _SegmentedButtonContainerBoxParentData;
       final double childHeight = child.getMaxIntrinsicHeight(width);
       maxHeight = math.max(maxHeight, childHeight);
       child = childParentData.nextSibling;
@@ -927,15 +915,14 @@ class _RenderSegmentedButton<T> extends RenderBox
   }
 
   void _layoutRects(_NextChild nextChild, RenderBox? leftChild, RenderBox? rightChild) {
-    RenderBox? child = leftChild;
-    double start = 0.0;
+    var child = leftChild;
+    var start = 0.0;
     while (child != null) {
-      final _SegmentedButtonContainerBoxParentData childParentData =
-          child.parentData! as _SegmentedButtonContainerBoxParentData;
+      final childParentData = child.parentData! as _SegmentedButtonContainerBoxParentData;
       late final RRect rChildRect;
       if (direction == Axis.vertical) {
         childParentData.offset = Offset(0.0, start);
-        final Rect childRect = Rect.fromLTWH(
+        final childRect = Rect.fromLTWH(
           0.0,
           childParentData.offset.dy,
           child.size.width,
@@ -945,7 +932,7 @@ class _RenderSegmentedButton<T> extends RenderBox
         start += child.size.height;
       } else {
         childParentData.offset = Offset(start, 0.0);
-        final Rect childRect = Rect.fromLTWH(start, 0.0, child.size.width, child.size.height);
+        final childRect = Rect.fromLTWH(start, 0.0, child.size.width, child.size.height);
         rChildRect = RRect.fromRectAndCorners(childRect);
         start += child.size.width;
       }
@@ -1003,7 +990,18 @@ class _RenderSegmentedButton<T> extends RenderBox
       maxWidth = math.max(maxWidth, boxWidth);
       child = childAfter(child);
     }
-    return Size(maxWidth, childHeight);
+
+    var childSize = Size(maxWidth, childHeight);
+
+    // When the parent provides a tight width constraint in the vertical
+    // direction, use that width for layout so the visual size and the
+    // interactive area match. This preserves the intrinsic (shrink-wrap)
+    // sizing behavior when the width is unconstrained.
+    if (constraints.hasTightWidth && childSize.width < constraints.maxWidth) {
+      childSize = Size(constraints.maxWidth, childSize.height);
+    }
+
+    return childSize;
   }
 
   Size _computeOverallSizeFromChildSize(Size childSize) {
@@ -1022,7 +1020,7 @@ class _RenderSegmentedButton<T> extends RenderBox
   @override
   double? computeDryBaseline(covariant BoxConstraints constraints, TextBaseline baseline) {
     final Size childSize = _calculateChildSize(constraints);
-    final BoxConstraints childConstraints = BoxConstraints.tight(childSize);
+    final childConstraints = BoxConstraints.tight(childSize);
 
     BaselineOffset baselineOffset = BaselineOffset.noBaseline;
     for (RenderBox? child = firstChild; child != null; child = childAfter(child)) {
@@ -1038,7 +1036,7 @@ class _RenderSegmentedButton<T> extends RenderBox
     final BoxConstraints constraints = this.constraints;
     final Size childSize = _calculateChildSize(constraints);
 
-    final BoxConstraints childConstraints = BoxConstraints.tightFor(
+    final childConstraints = BoxConstraints.tightFor(
       width: childSize.width,
       height: childSize.height,
     );
@@ -1070,13 +1068,12 @@ class _RenderSegmentedButton<T> extends RenderBox
     );
     RenderBox? child = firstChild;
     RenderBox? previousChild;
-    int index = 0;
+    var index = 0;
     Path? enabledClipPath;
     Path? disabledClipPath;
 
     while (child != null) {
-      final _SegmentedButtonContainerBoxParentData childParentData =
-          child.parentData! as _SegmentedButtonContainerBoxParentData;
+      final childParentData = child.parentData! as _SegmentedButtonContainerBoxParentData;
       final Rect childRect = childParentData.surroundingRect!.outerRect.shift(offset);
 
       context.canvas
@@ -1103,7 +1100,7 @@ class _RenderSegmentedButton<T> extends RenderBox
           segmentRight = child == lastChild ? borderRect.right + borderOutset : childRect.right;
           dividerPos = segmentLeft;
       }
-      final Rect segmentClipRect = Rect.fromLTRB(
+      final segmentClipRect = Rect.fromLTRB(
         segmentLeft,
         borderRect.top - borderOutset,
         segmentRight,
@@ -1123,12 +1120,12 @@ class _RenderSegmentedButton<T> extends RenderBox
             ? enabledBorder.side.copyWith(strokeAlign: 0.0)
             : disabledBorder.side.copyWith(strokeAlign: 0.0);
         if (direction == Axis.horizontal) {
-          final Offset top = Offset(dividerPos, borderRect.top);
-          final Offset bottom = Offset(dividerPos, borderRect.bottom);
+          final top = Offset(dividerPos, borderRect.top);
+          final bottom = Offset(dividerPos, borderRect.bottom);
           context.canvas.drawLine(top, bottom, divider.toPaint());
         } else if (direction == Axis.vertical) {
-          final Offset start = Offset(borderRect.left, childRect.top);
-          final Offset end = Offset(borderRect.right, childRect.top);
+          final start = Offset(borderRect.left, childRect.top);
+          final end = Offset(borderRect.right, childRect.top);
           context.canvas
             ..save()
             ..clipPath(borderClipPath);
@@ -1168,8 +1165,7 @@ class _RenderSegmentedButton<T> extends RenderBox
   bool hitTestChildren(BoxHitTestResult result, {required Offset position}) {
     RenderBox? child = lastChild;
     while (child != null) {
-      final _SegmentedButtonContainerBoxParentData childParentData =
-          child.parentData! as _SegmentedButtonContainerBoxParentData;
+      final childParentData = child.parentData! as _SegmentedButtonContainerBoxParentData;
       if (childParentData.surroundingRect!.contains(position)) {
         return result.addWithPaintOffset(
           offset: childParentData.offset,
@@ -1192,6 +1188,8 @@ class _RenderSegmentedButton<T> extends RenderBox
 // "END GENERATED" comments are generated from data in the Material
 // Design token database by the script:
 //   dev/tools/gen_defaults/bin/gen_defaults.dart.
+// This script has been removed; Material defaults generation has moved to
+// the material_ui package in flutter/packages.
 
 // dart format off
 class _SegmentedButtonDefaultsM3 extends SegmentedButtonThemeData {

@@ -3,8 +3,10 @@
 // found in the LICENSE file.
 
 #include "display_list/dl_sampling_options.h"
+#include "display_list/dl_tile_mode.h"
 #include "display_list/dl_types.h"
 #include "display_list/effects/dl_color_filter.h"
+#include "display_list/effects/dl_color_source.h"
 #include "display_list/effects/image_filters/dl_matrix_image_filter.h"
 #include "display_list/geometry/dl_geometry_types.h"
 #include "flutter/impeller/display_list/aiks_unittests.h"
@@ -33,11 +35,13 @@ RSTransform MakeTranslation(Scalar tx, Scalar ty) {
 
 std::tuple<std::vector<DlRect>,       //
            std::vector<RSTransform>,  //
-           sk_sp<DlImageImpeller>> CreateTestData(const AiksTest* test) {
+           sk_sp<DlImageImpeller>>
+CreateTestData(const AiksTest* test) {
   // Draws the image as four squares stiched together.
   auto atlas =
       DlImageImpeller::Make(test->CreateTextureForFixture("bay_bridge.jpg"));
-  auto size = atlas->impeller_texture()->GetSize();
+  ContentContext content_context(test->GetContext(), nullptr);
+  auto size = atlas->GetImpellerTexture(content_context)->GetSize();
   // Divide image into four quadrants.
   Scalar half_width = size.width / 2;
   Scalar half_height = size.height / 2;
@@ -116,9 +120,46 @@ TEST_P(AiksTest, DrawAtlasWithOpacity) {
   ASSERT_TRUE(OpenPlaygroundHere(builder.Build()));
 }
 
+// Regression test for https://github.com/flutter/flutter/issues/195816.
+//
+// The display list doesn't reset the shader for ops that don't use one, such
+// as drawAtlas. So after a draw with an image shader, a later drawAtlas's
+// paint still carries that image color source, and its color filter used to
+// be dropped.
+//
+// Expected result: bay_bridge.jpg, reassembled from its four quadrants, with
+// only its green channel showing. Normal colors mean the color filter was
+// dropped.
+TEST_P(AiksTest, DrawAtlasColorFilterAppliesAfterImageShaderDraw) {
+  DisplayListBuilder builder;
+  auto [texture_coordinates, transforms, atlas] = CreateTestData(this);
+
+  builder.Scale(GetContentScale().x, GetContentScale().y);
+
+  // An image shader draw, which leaves an image color source in the display
+  // list's paint state. The atlas below covers it, so it isn't visible.
+  DlPaint shader_paint;
+  shader_paint.setColorSource(
+      DlColorSource::MakeImage(atlas, DlTileMode::kClamp, DlTileMode::kClamp));
+  builder.DrawRect(DlRect::MakeXYWH(0, 0, 10, 10), shader_paint);
+
+  // The whole image, drawn as four atlas quadrants, with a color filter that
+  // modulates it by green so only the green channel is left.
+  DlPaint paint;
+  paint.setColorFilter(
+      DlColorFilter::MakeBlend(DlColor::kGreen(), DlBlendMode::kModulate));
+  builder.DrawAtlas(atlas, transforms.data(), texture_coordinates.data(),
+                    /*colors=*/nullptr, 4, DlBlendMode::kSrcOver,
+                    DlImageSampling::kNearestNeighbor, /*cullRect=*/nullptr,
+                    &paint);
+
+  ASSERT_TRUE(OpenPlaygroundHere(builder.Build()));
+}
+
 TEST_P(AiksTest, DrawAtlasNoColorFullSize) {
   auto atlas = DlImageImpeller::Make(CreateTextureForFixture("bay_bridge.jpg"));
-  auto size = atlas->impeller_texture()->GetSize();
+  ContentContext content_context(GetContext(), nullptr);
+  auto size = atlas->GetImpellerTexture(content_context)->GetSize();
   std::vector<DlRect> texture_coordinates = {
       DlRect::MakeLTRB(0, 0, size.width, size.height)};
   std::vector<RSTransform> transforms = {MakeTranslation(0, 0)};
@@ -163,6 +204,12 @@ TEST_P(AiksTest, DrawAtlasWithColorAdvancedAndTransform) {
 }
 
 TEST_P(AiksTest, DrawAtlasPlusWideGamut) {
+  // Must be called before any methods that use the context to ensure that
+  // this test is always run with wide gamut support.
+  if (!EnsureContextSupportsWideGamut()) {
+    GTEST_SKIP() << "This backend doesn't yet support wide gamut.";
+  }
+
   DisplayListBuilder builder;
   EXPECT_EQ(GetContext()->GetCapabilities()->GetDefaultColorFormat(),
             PixelFormat::kB10G10R10A10XR);
@@ -182,16 +229,16 @@ TEST_P(AiksTest, DrawAtlasPlusWideGamut) {
 TEST_P(AiksTest, DlAtlasGeometryNoBlendRenamed) {
   auto [texture_coordinates, transforms, atlas] = CreateTestData(this);
 
-  DlAtlasGeometry geom(atlas->impeller_texture(), transforms.data(),
+  ContentContext context(GetContext(), nullptr);
+  DlAtlasGeometry geom(atlas->GetImpellerTexture(context), transforms.data(),
                        texture_coordinates.data(), nullptr, transforms.size(),
                        BlendMode::kSrcOver, {}, std::nullopt);
 
   EXPECT_FALSE(geom.ShouldUseBlend());
   EXPECT_FALSE(geom.ShouldSkip());
 
-  ContentContext context(GetContext(), nullptr);
   auto vertex_buffer =
-      geom.CreateSimpleVertexBuffer(context.GetTransientsBuffer());
+      geom.CreateSimpleVertexBuffer(context.GetTransientsDataBuffer());
 
   EXPECT_EQ(vertex_buffer.index_type, IndexType::kNone);
   EXPECT_EQ(vertex_buffer.vertex_count, texture_coordinates.size() * 6);
@@ -205,16 +252,17 @@ TEST_P(AiksTest, DlAtlasGeometryBlend) {
   for (auto i = 0u; i < texture_coordinates.size(); i++) {
     colors.push_back(DlColor::ARGB(0.5, 1, 1, 1));
   }
-  DlAtlasGeometry geom(
-      atlas->impeller_texture(), transforms.data(), texture_coordinates.data(),
-      colors.data(), transforms.size(), BlendMode::kSrcOver, {}, std::nullopt);
+  ContentContext context(GetContext(), nullptr);
+  DlAtlasGeometry geom(atlas->GetImpellerTexture(context), transforms.data(),
+                       texture_coordinates.data(), colors.data(),
+                       transforms.size(), BlendMode::kSrcOver, {},
+                       std::nullopt);
 
   EXPECT_TRUE(geom.ShouldUseBlend());
   EXPECT_FALSE(geom.ShouldSkip());
 
-  ContentContext context(GetContext(), nullptr);
   auto vertex_buffer =
-      geom.CreateBlendVertexBuffer(context.GetTransientsBuffer());
+      geom.CreateBlendVertexBuffer(context.GetTransientsDataBuffer());
 
   EXPECT_EQ(vertex_buffer.index_type, IndexType::kNone);
   EXPECT_EQ(vertex_buffer.vertex_count, texture_coordinates.size() * 6);
@@ -228,7 +276,8 @@ TEST_P(AiksTest, DlAtlasGeometryColorButNoBlend) {
   for (auto i = 0u; i < texture_coordinates.size(); i++) {
     colors.push_back(DlColor::ARGB(0.5, 1, 1, 1));
   }
-  DlAtlasGeometry geom(atlas->impeller_texture(), transforms.data(),
+  ContentContext context(GetContext(), nullptr);
+  DlAtlasGeometry geom(atlas->GetImpellerTexture(context), transforms.data(),
                        texture_coordinates.data(), colors.data(),
                        transforms.size(), BlendMode::kSrc, {}, std::nullopt);
 
@@ -245,7 +294,8 @@ TEST_P(AiksTest, DlAtlasGeometrySkip) {
   for (auto i = 0u; i < texture_coordinates.size(); i++) {
     colors.push_back(DlColor::ARGB(0.5, 1, 1, 1));
   }
-  DlAtlasGeometry geom(atlas->impeller_texture(), transforms.data(),
+  ContentContext context(GetContext(), nullptr);
+  DlAtlasGeometry geom(atlas->GetImpellerTexture(context), transforms.data(),
                        texture_coordinates.data(), colors.data(),
                        transforms.size(), BlendMode::kClear, {}, std::nullopt);
   EXPECT_TRUE(geom.ShouldSkip());

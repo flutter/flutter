@@ -8,15 +8,14 @@ import static io.flutter.Build.API_LEVELS;
 
 import android.annotation.SuppressLint;
 import android.content.Context;
+import android.content.pm.ApplicationInfo;
+import android.content.pm.PackageManager;
 import android.content.res.AssetManager;
 import android.graphics.Bitmap;
-import android.graphics.ColorSpace;
-import android.graphics.ImageDecoder;
 import android.graphics.SurfaceTexture;
 import android.os.Build;
 import android.os.Looper;
 import android.util.DisplayMetrics;
-import android.util.Size;
 import android.util.TypedValue;
 import android.view.Surface;
 import android.view.SurfaceControl;
@@ -31,19 +30,22 @@ import io.flutter.Log;
 import io.flutter.embedding.engine.FlutterEngine.EngineLifecycleListener;
 import io.flutter.embedding.engine.dart.PlatformMessageHandler;
 import io.flutter.embedding.engine.deferredcomponents.DeferredComponentManager;
+import io.flutter.embedding.engine.image.FlutterImageDecoder;
 import io.flutter.embedding.engine.mutatorsstack.FlutterMutatorsStack;
 import io.flutter.embedding.engine.renderer.FlutterUiDisplayListener;
+import io.flutter.embedding.engine.renderer.FlutterUiResizeListener;
 import io.flutter.embedding.engine.renderer.SurfaceTextureWrapper;
 import io.flutter.embedding.engine.systemchannels.SettingsChannel;
 import io.flutter.plugin.common.StandardMessageCodec;
 import io.flutter.plugin.localization.LocalizationPlugin;
 import io.flutter.plugin.platform.PlatformViewsController;
 import io.flutter.plugin.platform.PlatformViewsController2;
+import io.flutter.util.NativeLibraryPaths;
 import io.flutter.util.Preconditions;
 import io.flutter.view.AccessibilityBridge;
 import io.flutter.view.FlutterCallbackInformation;
 import io.flutter.view.TextureRegistry;
-import java.io.IOException;
+import java.io.File;
 import java.lang.ref.WeakReference;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
@@ -138,17 +140,200 @@ public class FlutterJNI {
   /**
    * Loads the libflutter.so C++ library.
    *
+   * <p>Tries {@link System#loadLibrary} first on all API levels. On failure, if {@code context} is
+   * non-null, attempts direct {@link System#load} from the current {@link ApplicationInfo} paths
+   * before falling back to ReLinker below API 37 (or rethrowing the original error on API 37+, or
+   * when {@code context} is null).
+   *
    * <p>This must be called before any other native methods, and can be overridden by tests to avoid
    * loading native libraries.
    *
    * <p>This method should only be called once across all FlutterJNI instances.
+   *
+   * @param context An application {@link Context} used for fallback library lookup, or {@code null}
+   *     to skip fallbacks and rethrow on {@link System#loadLibrary} failure.
    */
-  public void loadLibrary(Context context) {
+  public void loadLibrary(@Nullable Context context) {
     if (FlutterJNI.loadLibraryCalled) {
       Log.w(TAG, "FlutterJNI.loadLibrary called more than once");
     }
-    ReLinker.log(msg -> Log.d(TAG, msg)).loadLibrary(context, "flutter");
+    try {
+      // ReLinker also starts with System.loadLibrary, so trying it up front keeps the happy path
+      // unchanged below API 37.
+      loadFlutterLibraryWithSystemLinker();
+    } catch (UnsatisfiedLinkError systemLinkerError) {
+      if (context == null) {
+        throw systemLinkerError;
+      }
+      // After an INSTALL_DONT_KILL_APP split install, once the previous install directory is
+      // removed, the class loader can retain a stale open zip reference and pass the deleted path
+      // to dlopen. Try loading libflutter.so directly from the current read-only nativeLibraryDir
+      // and APK paths reported by PackageManager before falling back to ReLinker, avoiding writable
+      // disk extraction and staying compatible with Android 17 safer dynamic code loading.
+      // Unlike FlutterLoader, this skips a longVersionCode skew check because manual
+      // version-changing --dont-kill updates are only possible on Android 7-9 or unpatched
+      // 10-12L (Android 13+ and the CVE-2022-20005 patch clear the flag on full updates).
+      if (DirectLibraryLoader.tryLoad(context, systemLinkerError, this)) {
+        FlutterJNI.loadLibraryCalled = true;
+        return;
+      }
+      // ReLinker's fallback path works around older loader bugs by copying the library out of
+      // the APK and modifying its file permissions. That is incompatible with the safer dynamic
+      // code loading requirements introduced in Android 17 (API 37), which require libraries
+      // loaded via System.load() to be read-only. On API 37+, ReLinker is skipped and the
+      // original error is rethrown if direct read-only loading fails. See
+      // https://github.com/flutter/flutter/issues/184861.
+      if (Build.VERSION.SDK_INT >= API_LEVELS.API_37) {
+        throw systemLinkerError;
+      }
+      loadFlutterLibraryWithReLinker(context);
+    }
     FlutterJNI.loadLibraryCalled = true;
+  }
+
+  // Kept in a nested class so FlutterJNI's class-level @Keep annotation does not prevent R8 from
+  // shrinking or obfuscating these fallback helpers.
+  private static final class DirectLibraryLoader {
+    private static final String LIBRARY_FILE_NAME = "libflutter.so";
+
+    private DirectLibraryLoader() {}
+
+    /**
+     * Attempts to load {@code libflutter.so} directly from this package's {@link ApplicationInfo}
+     * paths instead of the class loader's search list.
+     *
+     * <p>Tries {@code nativeLibraryDir/libflutter.so} first, then {@link
+     * NativeLibraryPaths#getApkLibraryPaths} for the ABIs returned by {@link
+     * FlutterJNI#getDeviceAbisForProcessBitness}, so attempts are at most {@code 1 + (ABIs *
+     * APKs)}. Stops at the first path that loads and returns {@code true}; returns {@code false} if
+     * no {@link ApplicationInfo} or candidate paths are available, or every attempt throws {@link
+     * UnsatisfiedLinkError}.
+     *
+     * <p>If all attempts fail, logs a summary (preferring the first error that is not a plain
+     * missing-library error so real load failures on the ABI split are not masked by later {@code
+     * base.apk} or other-split misses) and attaches that error to {@code systemLinkerError} via
+     * {@link Throwable#addSuppressed(Throwable)}.
+     */
+    static boolean tryLoad(
+        @NonNull Context context,
+        @NonNull UnsatisfiedLinkError systemLinkerError,
+        @NonNull FlutterJNI flutterJNI) {
+      ApplicationInfo appInfo = queryApplicationInfoFromPackageManager(context);
+      if (appInfo == null) {
+        return false;
+      }
+      List<String> candidatePaths = collectCandidateLibraryPaths(appInfo, flutterJNI);
+      if (candidatePaths.isEmpty()) {
+        return false;
+      }
+      UnsatisfiedLinkError reportedError = null;
+      String reportedPath = null;
+      boolean hasSpecificError = false;
+      for (String libraryPath : candidatePaths) {
+        try {
+          flutterJNI.loadFlutterLibraryFromPath(libraryPath);
+          return true;
+        } catch (UnsatisfiedLinkError e) {
+          if (!hasSpecificError) {
+            reportedError = e;
+            reportedPath = libraryPath;
+            hasSpecificError = !isPlainNotFoundError(e);
+          }
+          Log.d(TAG, "Could not load libflutter.so from " + libraryPath + ": " + e.getMessage());
+        }
+      }
+      String label =
+          hasSpecificError ? "first specific error (" + reportedPath + ")" : "last error";
+      Log.w(
+          TAG,
+          "Could not load libflutter.so from "
+              + candidatePaths.size()
+              + " ApplicationInfo path(s); "
+              + label
+              + ": "
+              + reportedError.getMessage());
+      if (reportedError != systemLinkerError) {
+        systemLinkerError.addSuppressed(reportedError);
+      }
+      return false;
+    }
+
+    @NonNull
+    private static List<String> collectCandidateLibraryPaths(
+        @NonNull ApplicationInfo appInfo, @NonNull FlutterJNI flutterJNI) {
+      List<String> candidates = new ArrayList<>();
+      if (appInfo.nativeLibraryDir != null && !appInfo.nativeLibraryDir.isEmpty()) {
+        candidates.add(new File(appInfo.nativeLibraryDir, LIBRARY_FILE_NAME).getPath());
+      }
+      candidates.addAll(
+          NativeLibraryPaths.getApkLibraryPaths(
+              appInfo, LIBRARY_FILE_NAME, flutterJNI.getDeviceAbisForProcessBitness()));
+      return candidates;
+    }
+
+    // Bionic formats missing DT_NEEDED dependencies as 'library "X" not found: needed by Y'.
+    // Treat those as specific errors rather than plain missing-library probes.
+    private static boolean isPlainNotFoundError(@NonNull UnsatisfiedLinkError error) {
+      String message = error.getMessage();
+      return message != null && message.contains("not found") && !message.contains("needed by");
+    }
+
+    /**
+     * Queries {@link PackageManager} for this package's current {@link ApplicationInfo} to avoid a
+     * potentially stale cached copy from {@link Context#getApplicationInfo()} after a split
+     * install. Falls back to {@link Context#getApplicationInfo()} if {@link PackageManager} is
+     * null, the package name is null or empty, or the query fails or returns null; may return null
+     * if {@link Context#getApplicationInfo()} does.
+     */
+    @Nullable
+    @SuppressWarnings("deprecation")
+    private static ApplicationInfo queryApplicationInfoFromPackageManager(
+        @NonNull Context context) {
+      ApplicationInfo appInfo = null;
+      try {
+        PackageManager packageManager = context.getPackageManager();
+        String packageName = context.getPackageName();
+        if (packageManager != null && packageName != null && !packageName.isEmpty()) {
+          // Use getApplicationInfo rather than getPackageInfo(...).applicationInfo so AOSP runs
+          // maybeAdjustApplicationInfo for multiArch secondary-ABI processes (matching
+          // FlutterLoader).
+          appInfo =
+              Build.VERSION.SDK_INT >= API_LEVELS.API_33
+                  ? packageManager.getApplicationInfo(
+                      packageName, PackageManager.ApplicationInfoFlags.of(0))
+                  : packageManager.getApplicationInfo(packageName, 0);
+        }
+      } catch (PackageManager.NameNotFoundException | RuntimeException e) {
+        Log.w(
+            TAG,
+            "Could not query PackageManager for ApplicationInfo during libflutter.so fallback",
+            e);
+      }
+      return appInfo != null ? appInfo : context.getApplicationInfo();
+    }
+  }
+
+  @NonNull
+  @VisibleForTesting
+  String[] getDeviceAbisForProcessBitness() {
+    return NativeLibraryPaths.getDeviceAbisForProcessBitness();
+  }
+
+  // Only called with read-only paths derived from this package's ApplicationInfo.
+  @SuppressLint("UnsafeDynamicallyLoadedCode")
+  @VisibleForTesting
+  void loadFlutterLibraryFromPath(@NonNull String libraryPath) {
+    System.load(libraryPath);
+  }
+
+  @VisibleForTesting
+  void loadFlutterLibraryWithReLinker(@NonNull Context context) {
+    ReLinker.log(msg -> Log.d(TAG, msg)).loadLibrary(context, "flutter");
+  }
+
+  @VisibleForTesting
+  void loadFlutterLibraryWithSystemLinker() {
+    System.loadLibrary("flutter");
   }
 
   private static boolean loadLibraryCalled = false;
@@ -379,9 +564,11 @@ public class FlutterJNI {
   @Nullable private PlatformMessageHandler platformMessageHandler;
   @Nullable private LocalizationPlugin localizationPlugin;
   @Nullable private PlatformViewsController platformViewsController;
-  @Nullable private PlatformViewsController2 platformViewsController2;
+  @Nullable private volatile PlatformViewsController2 platformViewsController2;
 
   @Nullable private DeferredComponentManager deferredComponentManager;
+
+  @Nullable private SettingsChannel settingsChannel;
 
   @NonNull
   private final Set<EngineLifecycleListener> engineLifecycleListeners = new CopyOnWriteArraySet<>();
@@ -389,6 +576,9 @@ public class FlutterJNI {
   @NonNull
   private final Set<FlutterUiDisplayListener> flutterUiDisplayListeners =
       new CopyOnWriteArraySet<>();
+
+  @NonNull
+  private final Set<FlutterUiResizeListener> flutterUiResizeListeners = new CopyOnWriteArraySet<>();
 
   @NonNull private final Looper mainLooper; // cached to avoid synchronization on repeat access.
 
@@ -531,10 +721,29 @@ public class FlutterJNI {
    * Removes a {@link FlutterUiDisplayListener} that was added with {@link
    * #addIsDisplayingFlutterUiListener(FlutterUiDisplayListener)}.
    */
-  @UiThread
   public void removeIsDisplayingFlutterUiListener(@NonNull FlutterUiDisplayListener listener) {
     ensureRunningOnMainThread();
     flutterUiDisplayListeners.remove(listener);
+  }
+
+  /**
+   * Adds a {@link FlutterUiResizeListener}, which receives a callback when Flutter's engine
+   * notifies {@code FlutterJNI} that Flutter is has resized the surface based on the content size.
+   */
+  @UiThread
+  public void addResizingFlutterUiListener(@NonNull FlutterUiResizeListener listener) {
+    ensureRunningOnMainThread();
+    flutterUiResizeListeners.add(listener);
+  }
+
+  /**
+   * Removes a {@link FlutterUiResizeListener} that was added with {@link
+   * #addResizingFlutterUiListener(FlutterUiResizeListener)}.
+   */
+  @UiThread
+  public void removeResizingFlutterUiListener(@NonNull FlutterUiResizeListener listener) {
+    ensureRunningOnMainThread();
+    flutterUiResizeListeners.remove(listener);
   }
 
   public static native void nativeImageHeaderCallback(
@@ -552,26 +761,11 @@ public class FlutterJNI {
   @Nullable
   public static Bitmap decodeImage(@NonNull ByteBuffer buffer, long imageGeneratorAddress) {
     if (Build.VERSION.SDK_INT >= API_LEVELS.API_28) {
-      ImageDecoder.Source source = ImageDecoder.createSource(buffer);
-      try {
-        return ImageDecoder.decodeBitmap(
-            source,
-            (decoder, info, src) -> {
-              // i.e. ARGB_8888
-              decoder.setTargetColorSpace(ColorSpace.get(ColorSpace.Named.SRGB));
-              // TODO(bdero): Switch to ALLOCATOR_HARDWARE for devices that have
-              // `AndroidBitmap_getHardwareBuffer` (API 30+) available once Skia supports
-              // `SkImage::MakeFromAHardwareBuffer` via dynamic lookups:
-              // https://skia-review.googlesource.com/c/skia/+/428960
-              decoder.setAllocator(ImageDecoder.ALLOCATOR_SOFTWARE);
-
-              Size size = info.getSize();
-              nativeImageHeaderCallback(imageGeneratorAddress, size.getWidth(), size.getHeight());
-            });
-      } catch (IOException e) {
-        Log.e(TAG, "Failed to decode image", e);
-        return null;
-      }
+      return FlutterImageDecoder.decodeImage(
+          buffer,
+          (width, height) -> {
+            nativeImageHeaderCallback(imageGeneratorAddress, width, height);
+          });
     }
     return null;
   }
@@ -691,9 +885,18 @@ public class FlutterJNI {
       int physicalTouchSlop,
       int[] displayFeaturesBounds,
       int[] displayFeaturesType,
-      int[] displayFeaturesState) {
+      int[] displayFeaturesState,
+      int minWidth,
+      int maxWidth,
+      int minHeight,
+      int maxHeight,
+      int physicalDisplayCornerRadiusTopLeft,
+      int physicalDisplayCornerRadiusTopRight,
+      int physicalDisplayCornerRadiusBottomRight,
+      int physicalDisplayCornerRadiusBottomLeft) {
     ensureRunningOnMainThread();
     ensureAttachedToNative();
+    Log.d(TAG, "Sending viewport metrics to the engine.");
     nativeSetViewportMetrics(
         nativeShellHolderId,
         devicePixelRatio,
@@ -714,7 +917,15 @@ public class FlutterJNI {
         physicalTouchSlop,
         displayFeaturesBounds,
         displayFeaturesType,
-        displayFeaturesState);
+        displayFeaturesState,
+        minWidth,
+        maxWidth,
+        minHeight,
+        maxHeight,
+        physicalDisplayCornerRadiusTopLeft,
+        physicalDisplayCornerRadiusTopRight,
+        physicalDisplayCornerRadiusBottomRight,
+        physicalDisplayCornerRadiusBottomLeft);
   }
 
   private native void nativeSetViewportMetrics(
@@ -737,7 +948,15 @@ public class FlutterJNI {
       int physicalTouchSlop,
       int[] displayFeaturesBounds,
       int[] displayFeaturesType,
-      int[] displayFeaturesState);
+      int[] displayFeaturesState,
+      int physicalWidthMin,
+      int physicalWidthMax,
+      int physicalHeightMin,
+      int physicalHeightMax,
+      int physicalDisplayCornerRadiusTopLeft,
+      int physicalDisplayCornerRadiusTopRight,
+      int physicalDisplayCornerRadiusBottomRight,
+      int physicalDisplayCornerRadiusBottomLeft);
 
   // ----- End Render Surface Support -----
 
@@ -800,6 +1019,34 @@ public class FlutterJNI {
     ensureRunningOnMainThread();
     if (accessibilityDelegate != null) {
       accessibilityDelegate.updateSemantics(buffer, strings, stringAttributeArgs);
+    }
+  }
+
+  /** Invoked by native to set application locale in Android. */
+  @SuppressWarnings("unused")
+  @UiThread
+  private void setApplicationLocale(@NonNull String locale) {
+    ensureRunningOnMainThread();
+    if (accessibilityDelegate != null) {
+      accessibilityDelegate.setLocale(locale);
+    }
+  }
+
+  /**
+   * Invoked by native to notify framework started or stopped compiling accessibility tree.
+   *
+   * <p>The embedding needs to be prepare to receive accessibility tree updates when true, and clean
+   * up when false.
+   *
+   * @param enabled True if the framework is compiling the accessibility tree.
+   */
+  @UiThread
+  public void setSemanticsTreeEnabled(boolean enabled) {
+    ensureRunningOnMainThread();
+    if (accessibilityDelegate != null) {
+      if (!enabled) {
+        accessibilityDelegate.resetSemantics();
+      }
     }
   }
 
@@ -1267,18 +1514,52 @@ public class FlutterJNI {
     }
     platformViewsController.destroyOverlaySurfaces();
   }
+
+  @SuppressWarnings("unused")
+  @UiThread
+  public void maybeResizeSurfaceView(int width, int height) {
+    for (FlutterUiResizeListener listener : flutterUiResizeListeners) {
+      listener.resizeEngineView(width, height);
+    }
+  }
   // ----- End Engine Lifecycle Support ----
 
   // ----- New Platform Views ----------
 
+  // Called from the raster thread for AHB swapchain presentation. The returned transaction is not
+  // yet visible to the platform thread; the caller must pass it to publishTransaction once it has
+  // finished writing into it.
   @SuppressWarnings("unused")
   @SuppressLint("NewApi")
-  @UiThread
-  public SurfaceControl.Transaction createTransaction() {
+  public SurfaceControl.Transaction createUnpublishedTransaction() {
     if (platformViewsController2 == null) {
       throw new RuntimeException("");
     }
-    return platformViewsController2.createTransaction();
+    return platformViewsController2.createUnpublishedTransaction();
+  }
+
+  // Called from the raster thread once it is done writing into a transaction returned by
+  // createUnpublishedTransaction. If this throws, the native caller logs the exception and applies
+  // the transaction itself rather than dropping it.
+  @SuppressWarnings("unused")
+  @SuppressLint("NewApi")
+  public void publishTransaction(SurfaceControl.Transaction tx) {
+    if (platformViewsController2 == null) {
+      throw new IllegalStateException(
+          "publishTransaction called without a PlatformViewsController2");
+    }
+    platformViewsController2.publishTransaction(tx);
+  }
+
+  // Called from the raster thread after the frame's surface submissions have published their
+  // transactions and before the corresponding platform-thread task is posted.
+  @SuppressWarnings("unused")
+  @SuppressLint("NewApi")
+  public void sealFrameTransactions() {
+    if (platformViewsController2 == null) {
+      throw new RuntimeException("");
+    }
+    platformViewsController2.sealFrameTransactions();
   }
 
   @SuppressWarnings("unused")
@@ -1294,16 +1575,6 @@ public class FlutterJNI {
   @SuppressWarnings("unused")
   @SuppressLint("NewApi")
   @UiThread
-  public void applyTransactions() {
-    if (platformViewsController2 == null) {
-      throw new RuntimeException("");
-    }
-    platformViewsController2.applyTransactions();
-  }
-
-  @SuppressWarnings("unused")
-  @SuppressLint("NewApi")
-  @UiThread
   public void endFrame2() {
     if (platformViewsController2 == null) {
       throw new RuntimeException("");
@@ -1311,15 +1582,16 @@ public class FlutterJNI {
     platformViewsController2.onEndFrame();
   }
 
+  // Called from the raster thread (or any thread) to allocate the HCPP overlay SurfaceControl at
+  // the requested buffer size in physical pixels.
   @SuppressWarnings("unused")
   @SuppressLint("NewApi")
-  @UiThread
-  public FlutterOverlaySurface createOverlaySurface2() {
+  public FlutterOverlaySurface createOverlaySurface2(int width, int height) {
     if (platformViewsController2 == null) {
       throw new RuntimeException(
           "platformViewsController must be set before attempting to position an overlay surface");
     }
-    return platformViewsController2.createOverlaySurface();
+    return platformViewsController2.createOverlaySurface(width, height);
   }
 
   @SuppressWarnings("unused")
@@ -1377,6 +1649,18 @@ public class FlutterJNI {
         viewId, x, y, width, height, viewWidth, viewHeight, mutatorsStack);
   }
 
+  @UiThread
+  @SuppressWarnings("unused")
+  @SuppressLint("NewApi")
+  public void hidePlatformView2(int viewId) {
+    ensureRunningOnMainThread();
+    if (platformViewsController2 == null) {
+      throw new RuntimeException(
+          "platformViewsController must be set before attempting to hide a platform view");
+    }
+    platformViewsController2.hidePlatformView(viewId);
+  }
+
   // ----- Start Localization Support ----
 
   /** Sets the localization plugin that is used in various localization methods. */
@@ -1428,17 +1712,27 @@ public class FlutterJNI {
   // ----- End Localization Support ----
   @Nullable
   public float getScaledFontSize(float fontSize, int configurationId) {
-    final DisplayMetrics metrics = SettingsChannel.getPastDisplayMetrics(configurationId);
+    final DisplayMetrics metrics =
+        this.settingsChannel == null
+            ? null
+            : this.settingsChannel.getPastDisplayMetrics(configurationId);
     if (metrics == null) {
       Log.e(
           TAG,
           "getScaledFontSize called with configurationId "
-              + String.valueOf(configurationId)
+              + configurationId
               + ", which can't be found.");
       return -1f;
     }
     return TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, fontSize, metrics)
         / metrics.density;
+  }
+
+  // ----- Start Settings Channel Support ----
+  @UiThread
+  public void setSettingsChannel(@Nullable SettingsChannel settingsChannel) {
+    ensureRunningOnMainThread();
+    this.settingsChannel = settingsChannel;
   }
 
   // ----- Start Deferred Components Support ----
@@ -1631,6 +1925,20 @@ public class FlutterJNI {
         @NonNull ByteBuffer buffer,
         @NonNull String[] strings,
         @NonNull ByteBuffer[] stringAttributeArgs);
+
+    /**
+     * Sets the locale for the assistive technologies.
+     *
+     * <p>Must be called on the main thread
+     */
+    void setLocale(@NonNull String locale);
+
+    /**
+     * Invoked by native to notify embedder to reset accessibility tree.
+     *
+     * <p>The embedding needs to be prepare to clean up previously stored caches.
+     */
+    void resetSemantics();
   }
 
   public interface AsyncWaitForVsyncDelegate {

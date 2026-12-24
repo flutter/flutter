@@ -5,7 +5,6 @@
 import 'dart:async';
 
 import 'package:meta/meta.dart';
-import 'package:process/process.dart';
 
 import '../base/error_handling_io.dart';
 import '../base/file_system.dart';
@@ -13,11 +12,16 @@ import '../base/io.dart';
 import '../base/logger.dart';
 import '../base/process.dart';
 import '../base/template.dart';
+import '../base/utils.dart';
+import '../base/version.dart';
+import '../build_info.dart';
+import '../context/tool_context.dart';
 import '../convert.dart';
 import '../device.dart';
 import '../macos/xcode.dart';
 import '../project.dart';
 import 'application_package.dart';
+import 'device_support.dart';
 import 'lldb.dart';
 import 'xcode_debug.dart';
 
@@ -32,23 +36,28 @@ import 'xcode_debug.dart';
 /// - [launchAppWithXcodeDebugger]: Uses Xcode automation to install, launch, and debug the app.
 class IOSCoreDeviceLauncher {
   IOSCoreDeviceLauncher({
-    required IOSCoreDeviceControl coreDeviceControl,
-    required Logger logger,
-    required XcodeDebug xcodeDebug,
-    required FileSystem fileSystem,
-    required ProcessUtils processUtils,
+    required this._coreDeviceControl,
+    required Version? deviceVersion,
+    required this._toolContext,
+    required Xcode xcode,
+    required this._xcodeDebug,
     @visibleForTesting LLDB? lldb,
-  }) : _coreDeviceControl = coreDeviceControl,
-       _logger = logger,
-       _xcodeDebug = xcodeDebug,
-       _fileSystem = fileSystem,
-       _lldb = lldb ?? LLDB(logger: logger, processUtils: processUtils);
+  }) {
+    final ToolContext(:Logger logger, :ProcessUtils processUtils) = _toolContext;
+    _lldb =
+        lldb ??
+        LLDB(
+          logger: logger,
+          processUtils: processUtils,
+          xcode: xcode,
+          deviceVersion: deviceVersion,
+        );
+  }
 
   final IOSCoreDeviceControl _coreDeviceControl;
-  final Logger _logger;
+  final ToolContext _toolContext;
   final XcodeDebug _xcodeDebug;
-  final FileSystem _fileSystem;
-  final LLDB _lldb;
+  late final LLDB _lldb;
 
   /// Contains a stream that devicectl sends logs to.
   final coreDeviceLogForwarder = IOSCoreDeviceLogForwarder();
@@ -91,9 +100,12 @@ class IOSCoreDeviceLauncher {
   /// Requires Xcode 16+.
   Future<bool> launchAppWithLLDBDebugger({
     required String deviceId,
+    required IOSDeviceSupport deviceSupport,
     required String bundlePath,
     required String bundleId,
     required List<String> launchArguments,
+    required ShutdownHooks shutdownHooks,
+    required BuildMode mode,
   }) async {
     // Install app to device
     final (bool installStatus, IOSCoreDeviceInstallResult? installResult) = await _coreDeviceControl
@@ -110,6 +122,7 @@ class IOSCoreDeviceLauncher {
       bundleId: bundleId,
       launchArguments: launchArguments,
       startStopped: true,
+      shutdownHooks: shutdownHooks,
     );
 
     if (!launchResult) {
@@ -117,12 +130,18 @@ class IOSCoreDeviceLauncher {
     }
 
     // Find the process that was launched using the installationURL.
+    // Filter out app extension processes (.appex) to avoid attaching the
+    // debugger to a widget extension or other extension instead of the
+    // main app process.
+    // See https://github.com/flutter/flutter/issues/183263.
     final List<IOSCoreDeviceRunningProcess> processes = await _coreDeviceControl
         .getRunningProcesses(deviceId: deviceId);
     final IOSCoreDeviceRunningProcess? launchedProcess = processes
         .where(
           (IOSCoreDeviceRunningProcess process) =>
-              process.executable != null && process.executable!.contains(installationURL),
+              process.executable != null &&
+              process.executable!.contains(installationURL) &&
+              !process.executable!.contains('.appex'),
         )
         .firstOrNull;
 
@@ -131,11 +150,22 @@ class IOSCoreDeviceLauncher {
       return false;
     }
 
+    // Kill LLDB and devicectl if the CLI shuts down so they do not hang in the background.
+    shutdownHooks.addShutdownHook(() async {
+      try {
+        await stopApp(deviceId: deviceId, processId: processId);
+      } on Exception {
+        // ignore any failures
+      }
+    });
+
     // Start LLDB and attach to the device process.
     final bool attachStatus = await _lldb.attachAndStart(
       deviceId: deviceId,
       appProcessId: processId,
       lldbLogForwarder: lldbLogForwarder,
+      mode: mode,
+      deviceSupport: deviceSupport,
     );
 
     // If it fails to attach with lldb, kill the launched process so it doesn't stay hanging.
@@ -144,6 +174,33 @@ class IOSCoreDeviceLauncher {
       return false;
     }
     return attachStatus;
+  }
+
+  /// Install and launch the app on the device with `devicectl` ([_coreDeviceControl])
+  /// and stream logs, but do not attach an LLDB debugger.
+  Future<bool> launchAppAndStreamLogsWithoutDebugger({
+    required String deviceId,
+    required String bundlePath,
+    required String bundleId,
+    required List<String> launchArguments,
+    required ShutdownHooks shutdownHooks,
+  }) async {
+    final (bool installStatus, _) = await _coreDeviceControl.installApp(
+      deviceId: deviceId,
+      bundlePath: bundlePath,
+    );
+    if (!installStatus) {
+      return false;
+    }
+
+    // Since we are not attaching a debugger, startStopped should be false.
+    return _coreDeviceControl.launchAppAndStreamLogs(
+      coreDeviceLogForwarder: coreDeviceLogForwarder,
+      deviceId: deviceId,
+      bundleId: bundleId,
+      launchArguments: launchArguments,
+      shutdownHooks: shutdownHooks,
+    );
   }
 
   /// Install and launch the app on the device through Xcode using Mac Automation ([_xcodeDebug]).
@@ -156,25 +213,26 @@ class IOSCoreDeviceLauncher {
     String? mainPath,
     @visibleForTesting Duration? discoveryTimeout,
   }) async {
+    final ToolContext(:FileSystem fs, :Logger logger) = _toolContext;
     XcodeDebugProject? debugProject;
 
     if (package is PrebuiltIOSApp) {
       debugProject = await _xcodeDebug.createXcodeProjectWithCustomBundle(
         package.deviceBundlePath,
         templateRenderer: templateRenderer,
-        verboseLogging: _logger.isVerbose,
+        verboseLogging: logger.isVerbose,
       );
     } else if (package is BuildableIOSApp) {
       final IosProject project = package.project;
-      final Directory bundle = _fileSystem.directory(package.deviceBundlePath);
+      final Directory bundle = fs.directory(package.deviceBundlePath);
       final Directory? xcodeWorkspace = project.xcodeWorkspace;
       if (xcodeWorkspace == null) {
-        _logger.printTrace('Unable to get Xcode workspace.');
+        logger.printTrace('Unable to get Xcode workspace.');
         return false;
       }
       final String? scheme = await project.schemeForBuildInfo(
         debuggingOptions.buildInfo,
-        logger: _logger,
+        logger: logger,
       );
       if (scheme == null) {
         return false;
@@ -188,6 +246,7 @@ class IOSCoreDeviceLauncher {
         project: project.parent,
         buildInfo: debuggingOptions.buildInfo,
         configurationBuildDir: bundle.parent.absolute.path,
+        toolContext: _toolContext,
       );
 
       debugProject = XcodeDebugProject(
@@ -196,12 +255,12 @@ class IOSCoreDeviceLauncher {
         xcodeWorkspace: xcodeWorkspace,
         hostAppProjectName: project.hostAppProjectName,
         expectedConfigurationBuildDir: bundle.parent.absolute.path,
-        verboseLogging: _logger.isVerbose,
+        verboseLogging: logger.isVerbose,
       );
     } else {
       // This should not happen. Currently, only PrebuiltIOSApp and
       // BuildableIOSApp extend from IOSApp.
-      _logger.printTrace('IOSApp type ${package.runtimeType} is not recognized.');
+      logger.printTrace('IOSApp type ${package.runtimeType} is not recognized.');
       return false;
     }
 
@@ -289,20 +348,10 @@ class IOSCoreDeviceLogForwarder {
 /// `devicectl` (CoreDevice Device Control) is an Xcode CLI tool used for
 /// interacting with CoreDevices.
 class IOSCoreDeviceControl {
-  IOSCoreDeviceControl({
-    required Logger logger,
-    required ProcessManager processManager,
-    required Xcode xcode,
-    required FileSystem fileSystem,
-  }) : _logger = logger,
-       _processUtils = ProcessUtils(logger: logger, processManager: processManager),
-       _xcode = xcode,
-       _fileSystem = fileSystem;
+  IOSCoreDeviceControl({required this._toolContext, required this._xcode});
 
-  final Logger _logger;
-  final ProcessUtils _processUtils;
+  final ToolContext _toolContext;
   final Xcode _xcode;
-  final FileSystem _fileSystem;
 
   /// When the `--timeout` flag is used with `devicectl`, it must be at
   /// least 5 seconds. If lower than 5 seconds, `devicectl` will error and not
@@ -311,10 +360,27 @@ class IOSCoreDeviceControl {
 
   /// A list of log patterns to ignore.
   static final _ignorePatterns = <Pattern>[
-    RegExp(r'\[PreviewsAgentExecutorLibrary\].*'),
-    RegExp(r'\[UIKit App Config\].*'),
-    RegExp(r'\[UIFocus\].*'),
+    // Ignore process logs that don't contain Flutter or user logs.
+    // Example:
+    //   * Ignore logs with prefix in brackets that doesn't match FML:
+    //     2025-09-16 12:15:47.939171-0500 Runner[1230:133819] [UIKit App Config] ...
+    //   * Ignore logs with timestamp/process prefix:
+    //     2025-09-16 12:15:47.939171-0500 Runner[1230:133819] CoreText note: ...
+    //   * Don't ignore FML logs:
+    //     2025-09-16 12:05:54.162621-0500 Runner[1215:129795] [FATAL:flutter/runtime/service_protocol.cc(121)] ...
+    //   * Don't ignore logs with no timestamp/process prefix:
+    //     A log with no prefix (NSLog, print in Swift, and FlutterLogger)
+    //   * Don't ignore flutter logs:
+    //     2025-09-16 12:50:07.953318-0500 Runner[1279:149305] flutter: ...
+    RegExp(
+      r'^\S* \S* \S*\[[0-9:]*] ((?!(\[INFO|\[WARNING|\[ERROR|\[IMPORTANT|\[FATAL):))(?!(flutter:))(?!(\[UIKit App Config\] `UIScene` lifecycle))(?!.*UIScene life\s?cycle).*',
+    ),
+    // Ignore iOS execution mode and potential error. This is not meaningful to the developer.
+    // Example:
+    //   * Dart execution mode: JIT
+    //   * Dart execution mode: simulator
     RegExp(r'Dart execution mode: .*'),
+    'Failed to execute code (error: EXC_BAD_ACCESS, debugger assist: not detected)',
   ];
 
   /// Executes `devicectl` command to get list of devices. The command will
@@ -322,23 +388,24 @@ class IOSCoreDeviceControl {
   /// the command will be stopped as a failure.
   Future<List<Object?>> _listCoreDevices({
     Duration timeout = const Duration(seconds: _minimumTimeoutInSeconds),
+    Completer<void>? cancelCompleter,
   }) async {
+    final ToolContext(:FileSystem fs, :Logger logger, :ProcessUtils processUtils) = _toolContext;
     if (!_xcode.isDevicectlInstalled) {
-      _logger.printError('devicectl is not installed.');
-      return <Object?>[];
+      logger.printTrace('devicectl is not installed.');
+      return const <Object?>[];
     }
 
-    // Default to minimum timeout if needed to prevent error.
     var validTimeout = timeout;
     if (timeout.inSeconds < _minimumTimeoutInSeconds) {
-      _logger.printError(
+      logger.printWarning(
         'Timeout of ${timeout.inSeconds} seconds is below the minimum timeout value '
         'for devicectl. Changing the timeout to the minimum value of $_minimumTimeoutInSeconds.',
       );
       validTimeout = const Duration(seconds: _minimumTimeoutInSeconds);
     }
 
-    final Directory tempDirectory = _fileSystem.systemTempDirectory.createTempSync('core_devices.');
+    final Directory tempDirectory = fs.systemTempDirectory.createTempSync('core_devices.');
     final File output = tempDirectory.childFile('core_device_list.json');
     output.createSync();
 
@@ -353,67 +420,95 @@ class IOSCoreDeviceControl {
       output.path,
     ];
 
+    Process? process;
     try {
-      final RunResult result = await _processUtils.run(command, throwOnError: true);
+      process = await processUtils.start(command);
+
+      final Future<void> cancelFuture = cancelCompleter?.future ?? Completer<void>().future;
+      final Future<dynamic> firstCompleted = Future.any<dynamic>(<Future<dynamic>>[
+        process.exitCode,
+        cancelFuture,
+      ]);
+      await firstCompleted;
+
+      if (cancelCompleter?.isCompleted ?? false) {
+        process.kill();
+        return const <Object?>[];
+      }
+
+      final int exitCode = await process.exitCode;
+      final String stdout = await utf8.decodeStream(process.stdout);
+      final String stderr = await utf8.decodeStream(process.stderr);
+
       var isToolPossiblyShutdown = false;
-      if (_fileSystem is ErrorHandlingFileSystem) {
-        final FileSystem delegate = _fileSystem.fileSystem;
+      if (fs is ErrorHandlingFileSystem) {
+        final FileSystem delegate = fs.fileSystem;
         if (delegate is LocalFileSystem) {
           isToolPossiblyShutdown = delegate.disposed;
         }
       }
 
-      // It's possible that the tool is in the process of shutting down, which
-      // could result in the temp directory being deleted after the shutdown hooks run
-      // before we check if `output` exists. If this happens, we shouldn't crash
-      // but just carry on as if no devices were found as the tool will exit on
-      // its own.
-      //
-      // See https://github.com/flutter/flutter/issues/141892 for details.
-      if (!isToolPossiblyShutdown && !output.existsSync()) {
-        _logger.printError('After running the command ${command.join(' ')} the file');
-        _logger.printError('${output.path} was expected to exist, but it did not.');
-        _logger.printError('The process exited with code ${result.exitCode} and');
-        _logger.printError('Stdout:\n\n${result.stdout.trim()}\n');
-        _logger.printError('Stderr:\n\n${result.stderr.trim()}');
-        throw StateError('Expected the file ${output.path} to exist but it did not');
-      } else if (isToolPossiblyShutdown) {
-        return <Object?>[];
+      if (isToolPossiblyShutdown) {
+        return const <Object?>[];
       }
-      final String stringOutput = output.readAsStringSync();
-      _logger.printTrace(stringOutput);
 
-      try {
-        final Object? decodeResult = (json.decode(stringOutput) as Map<String, Object?>)['result'];
-        if (decodeResult is Map<String, Object?>) {
-          final Object? decodeDevices = decodeResult['devices'];
-          if (decodeDevices is List<Object?>) {
-            return decodeDevices;
-          }
-        }
-        _logger.printError('devicectl returned unexpected JSON response: $stringOutput');
-        return <Object?>[];
-      } on FormatException {
-        // We failed to parse the devicectl output, or it returned junk.
-        _logger.printError('devicectl returned non-JSON response: $stringOutput');
-        return <Object?>[];
+      if (exitCode != 0) {
+        logger.printTrace('devicectl exited with a non-zero exit code: $exitCode');
+        logger.printTrace('devicectl stdout:\n$stdout');
+        logger.printTrace('devicectl stderr:\n$stderr');
+        return const <Object?>[];
       }
-    } on ProcessException catch (err) {
-      _logger.printError('Error executing devicectl: $err');
-      return <Object?>[];
+
+      if (!output.existsSync()) {
+        logger.printTrace('After running the command ${command.join(' ')} the file');
+        logger.printTrace('${output.path} was expected to exist, but it did not.');
+        logger.printTrace('The process exited with code $exitCode and');
+        logger.printTrace('Stdout:\n\n${stdout.trim()}\n');
+        logger.printTrace('Stderr:\n\n${stderr.trim()}');
+        throw StateError('Expected the file ${output.path} to exist but it did not');
+      }
+
+      final String stringOutput = output.readAsStringSync();
+      logger.printTrace(stringOutput);
+
+      final Object? decodeResult = (json.decode(stringOutput) as Map<String, Object?>)['result'];
+      if (decodeResult is Map<String, Object?>) {
+        final Object? decodeDevices = decodeResult['devices'];
+        if (decodeDevices is List<Object?>) {
+          return decodeDevices;
+        }
+      }
+      logger.printTrace('devicectl returned unexpected JSON response: $stringOutput');
+      return const <Object?>[];
+    } on ProcessException catch (e) {
+      logger.printTrace('Error executing devicectl: $e');
+      return const <Object?>[];
+    } on FileSystemException catch (e) {
+      logger.printTrace('Error reading devicectl output: $e');
+      return const <Object?>[];
+    } on FormatException {
+      logger.printTrace('devicectl returned non-JSON response.');
+      return const <Object?>[];
     } finally {
+      process?.kill();
       ErrorHandlingFileSystem.deleteIfExists(tempDirectory, recursive: true);
     }
   }
 
   Future<List<IOSCoreDevice>> getCoreDevices({
     Duration timeout = const Duration(seconds: _minimumTimeoutInSeconds),
+    Completer<void>? cancelCompleter,
   }) async {
-    final List<Object?> devicesSection = await _listCoreDevices(timeout: timeout);
+    final List<Object?> coreDeviceObjects = await _listCoreDevices(
+      timeout: timeout,
+      cancelCompleter: cancelCompleter,
+    );
+
+    final Logger logger = _toolContext.logger;
     return <IOSCoreDevice>[
-      for (final Object? deviceObject in devicesSection)
+      for (final Object? deviceObject in coreDeviceObjects)
         if (deviceObject is Map<String, Object?>)
-          IOSCoreDevice.fromBetaJson(deviceObject, logger: _logger),
+          IOSCoreDevice.fromBetaJson(deviceObject, logger: logger),
     ];
   }
 
@@ -421,12 +516,13 @@ class IOSCoreDeviceControl {
   /// If [bundleId] is provided, it will only return apps matching the bundle
   /// identifier exactly.
   Future<List<Object?>> _listInstalledApps({required String deviceId, String? bundleId}) async {
+    final ToolContext(:FileSystem fs, :Logger logger, :ProcessUtils processUtils) = _toolContext;
     if (!_xcode.isDevicectlInstalled) {
-      _logger.printError('devicectl is not installed.');
+      logger.printError('devicectl is not installed.');
       return <Object?>[];
     }
 
-    final Directory tempDirectory = _fileSystem.systemTempDirectory.createTempSync('core_devices.');
+    final Directory tempDirectory = fs.systemTempDirectory.createTempSync('core_devices.');
     final File output = tempDirectory.childFile('core_device_app_list.json');
     output.createSync();
 
@@ -445,7 +541,7 @@ class IOSCoreDeviceControl {
     ];
 
     try {
-      await _processUtils.run(command, throwOnError: true);
+      await processUtils.run(command, throwOnError: true);
 
       final String stringOutput = output.readAsStringSync();
 
@@ -457,18 +553,18 @@ class IOSCoreDeviceControl {
             return decodeApps;
           }
         }
-        _logger.printError('devicectl returned unexpected JSON response: $stringOutput');
+        logger.printError('devicectl returned unexpected JSON response: $stringOutput');
         return <Object?>[];
       } on FormatException {
         // We failed to parse the devicectl output, or it returned junk.
-        _logger.printError('devicectl returned non-JSON response: $stringOutput');
+        logger.printError('devicectl returned non-JSON response: $stringOutput');
         return <Object?>[];
       }
     } on ProcessException catch (err) {
-      _logger.printError('Error executing devicectl: $err');
+      logger.printError('Error executing devicectl: $err');
       return <Object?>[];
     } finally {
-      tempDirectory.deleteSync(recursive: true);
+      ErrorHandlingFileSystem.deleteIfExists(tempDirectory, recursive: true);
     }
   }
 
@@ -499,12 +595,13 @@ class IOSCoreDeviceControl {
     required String deviceId,
     required String bundlePath,
   }) async {
+    final ToolContext(:FileSystem fs, :Logger logger, :ProcessUtils processUtils) = _toolContext;
     if (!_xcode.isDevicectlInstalled) {
-      _logger.printTrace('devicectl is not installed.');
+      logger.printTrace('devicectl is not installed.');
       return (false, null);
     }
 
-    final Directory tempDirectory = _fileSystem.systemTempDirectory.createTempSync('core_devices.');
+    final Directory tempDirectory = fs.systemTempDirectory.createTempSync('core_devices.');
     final File output = tempDirectory.childFile('install_results.json');
     output.createSync();
 
@@ -522,7 +619,7 @@ class IOSCoreDeviceControl {
     ];
 
     try {
-      await _processUtils.run(command, throwOnError: true);
+      await processUtils.run(command, throwOnError: true);
       final String stringOutput = output.readAsStringSync();
 
       try {
@@ -534,30 +631,31 @@ class IOSCoreDeviceControl {
             return (success, result);
           }
         }
-        _logger.printTrace('devicectl returned unexpected JSON response: $stringOutput');
+        logger.printTrace('devicectl returned unexpected JSON response: $stringOutput');
         return (false, null);
       } on FormatException {
         // We failed to parse the devicectl output, or it returned junk.
-        _logger.printTrace('devicectl returned non-JSON response: $stringOutput');
+        logger.printTrace('devicectl returned non-JSON response: $stringOutput');
         return (false, null);
       }
     } on ProcessException catch (err) {
-      _logger.printTrace('Error executing devicectl: $err');
+      logger.printTrace('Error executing devicectl: $err');
       return (false, null);
     } finally {
-      tempDirectory.deleteSync(recursive: true);
+      ErrorHandlingFileSystem.deleteIfExists(tempDirectory, recursive: true);
     }
   }
 
   /// Uninstalls the app from the device. Will succeed even if the app is not
   /// currently installed on the device.
   Future<bool> uninstallApp({required String deviceId, required String bundleId}) async {
+    final ToolContext(:FileSystem fs, :Logger logger, :ProcessUtils processUtils) = _toolContext;
     if (!_xcode.isDevicectlInstalled) {
-      _logger.printError('devicectl is not installed.');
+      logger.printError('devicectl is not installed.');
       return false;
     }
 
-    final Directory tempDirectory = _fileSystem.systemTempDirectory.createTempSync('core_devices.');
+    final Directory tempDirectory = fs.systemTempDirectory.createTempSync('core_devices.');
     final File output = tempDirectory.childFile('uninstall_results.json');
     output.createSync();
 
@@ -575,7 +673,7 @@ class IOSCoreDeviceControl {
     ];
 
     try {
-      await _processUtils.run(command, throwOnError: true);
+      await processUtils.run(command, throwOnError: true);
       final String stringOutput = output.readAsStringSync();
 
       try {
@@ -583,18 +681,18 @@ class IOSCoreDeviceControl {
         if (decodeResult is Map<String, Object?> && decodeResult['outcome'] == 'success') {
           return true;
         }
-        _logger.printError('devicectl returned unexpected JSON response: $stringOutput');
+        logger.printError('devicectl returned unexpected JSON response: $stringOutput');
         return false;
       } on FormatException {
         // We failed to parse the devicectl output, or it returned junk.
-        _logger.printError('devicectl returned non-JSON response: $stringOutput');
+        logger.printError('devicectl returned non-JSON response: $stringOutput');
         return false;
       }
     } on ProcessException catch (err) {
-      _logger.printError('Error executing devicectl: $err');
+      logger.printError('Error executing devicectl: $err');
       return false;
     } finally {
-      tempDirectory.deleteSync(recursive: true);
+      ErrorHandlingFileSystem.deleteIfExists(tempDirectory, recursive: true);
     }
   }
 
@@ -605,6 +703,9 @@ class IOSCoreDeviceControl {
   ///
   /// If [attachToConsole] is true, attaches the application to the console and waits for the app
   /// to terminate.
+  ///
+  /// If [interactiveMode] is true, runs the process in interactive mode (via script) to convince
+  /// devicectl it has a terminal attached in order to redirect stdout.
   List<String> _launchAppCommand({
     required String deviceId,
     required String bundleId,
@@ -612,8 +713,10 @@ class IOSCoreDeviceControl {
     bool startStopped = false,
     bool attachToConsole = false,
     File? outputFile,
+    bool interactiveMode = false,
   }) {
     return <String>[
+      if (interactiveMode) ...<String>['script', '-t', '0', '/dev/null'],
       ..._xcode.xcrunCommand(),
       'devicectl',
       'device',
@@ -621,6 +724,7 @@ class IOSCoreDeviceControl {
       'launch',
       '--device',
       deviceId,
+      '--terminate-existing',
       if (startStopped) '--start-stopped',
       if (attachToConsole) ...<String>[
         '--console',
@@ -645,12 +749,13 @@ class IOSCoreDeviceControl {
     List<String> launchArguments = const <String>[],
     bool startStopped = false,
   }) async {
+    final ToolContext(:FileSystem fs, :Logger logger, :ProcessUtils processUtils) = _toolContext;
     if (!_xcode.isDevicectlInstalled) {
-      _logger.printTrace('devicectl is not installed.');
+      logger.printTrace('devicectl is not installed.');
       return null;
     }
 
-    final Directory tempDirectory = _fileSystem.systemTempDirectory.createTempSync('core_devices.');
+    final Directory tempDirectory = fs.systemTempDirectory.createTempSync('core_devices.');
     final File output = tempDirectory.childFile('launch_results.json')..createSync();
 
     final List<String> command = _launchAppCommand(
@@ -662,7 +767,7 @@ class IOSCoreDeviceControl {
     );
 
     try {
-      await _processUtils.run(command, throwOnError: true);
+      await processUtils.run(command, throwOnError: true);
       final String stringOutput = output.readAsStringSync();
 
       try {
@@ -670,20 +775,20 @@ class IOSCoreDeviceControl {
           json.decode(stringOutput) as Map<String, Object?>,
         );
         if (result.outcome == null) {
-          _logger.printTrace('devicectl returned unexpected JSON response: $stringOutput');
+          logger.printTrace('devicectl returned unexpected JSON response: $stringOutput');
           return null;
         }
         return result;
       } on FormatException {
         // We failed to parse the devicectl output, or it returned junk.
-        _logger.printTrace('devicectl returned non-JSON response: $stringOutput');
+        logger.printTrace('devicectl returned non-JSON response: $stringOutput');
         return null;
       }
     } on ProcessException catch (err) {
-      _logger.printTrace('Error executing devicectl: $err');
+      logger.printTrace('Error executing devicectl: $err');
       return null;
     } finally {
-      tempDirectory.deleteSync(recursive: true);
+      ErrorHandlingFileSystem.deleteIfExists(tempDirectory, recursive: true);
     }
   }
 
@@ -695,15 +800,17 @@ class IOSCoreDeviceControl {
     required IOSCoreDeviceLogForwarder coreDeviceLogForwarder,
     required String deviceId,
     required String bundleId,
+    required ShutdownHooks shutdownHooks,
     List<String> launchArguments = const <String>[],
     bool startStopped = false,
   }) async {
+    final ToolContext(:Logger logger, :ProcessUtils processUtils) = _toolContext;
     if (!_xcode.isDevicectlInstalled) {
-      _logger.printTrace('devicectl is not installed.');
+      logger.printTrace('devicectl is not installed.');
       return false;
     }
     if (coreDeviceLogForwarder.isRunning) {
-      _logger.printTrace(
+      logger.printTrace(
         'A launch process is already running. It must be stopped before starting a new one.',
       );
       return false;
@@ -716,20 +823,23 @@ class IOSCoreDeviceControl {
       launchArguments: launchArguments,
       startStopped: startStopped,
       attachToConsole: true,
+      interactiveMode: true,
     );
 
     try {
-      final Process launchProcess = await _processUtils.start(command);
+      final Process launchProcess = await processUtils.start(command);
       coreDeviceLogForwarder.launchProcess = launchProcess;
 
       final StreamSubscription<String> stdoutSubscription = launchProcess.stdout
-          .transform<String>(utf8.decoder)
-          .transform<String>(const LineSplitter())
+          .transform(utf8LineDecoder)
           .listen((String line) {
+            if (line.trim().isEmpty) {
+              return;
+            }
             if (launchCompleter.isCompleted && !_ignoreLog(line)) {
               coreDeviceLogForwarder.addLog(line);
             } else {
-              _logger.printTrace(line);
+              logger.printTrace(line);
             }
 
             if (line.contains('Waiting for the application to terminate')) {
@@ -738,20 +848,22 @@ class IOSCoreDeviceControl {
           });
 
       final StreamSubscription<String> stderrSubscription = launchProcess.stderr
-          .transform<String>(utf8.decoder)
-          .transform<String>(const LineSplitter())
+          .transform(utf8LineDecoder)
           .listen((String line) {
+            if (line.trim().isEmpty) {
+              return;
+            }
             if (launchCompleter.isCompleted && !_ignoreLog(line)) {
               coreDeviceLogForwarder.addLog(line);
             } else {
-              _logger.printTrace(line);
+              logger.printTrace(line);
             }
           });
 
       unawaited(
         launchProcess.exitCode
             .then((int status) async {
-              _logger.printTrace('lldb exited with code $status');
+              logger.printTrace('devicectl exited with code $status');
               await stdoutSubscription.cancel();
               await stderrSubscription.cancel();
             })
@@ -762,9 +874,14 @@ class IOSCoreDeviceControl {
               }
             }),
       );
-      return launchCompleter.future;
+
+      // devicectl is running in an interactive shell.
+      // Signal script child jobs to exit and exit the shell.
+      // See https://linux.die.net/Bash-Beginners-Guide/sect_12_01.html#sect_12_01_01_02.
+      shutdownHooks.addShutdownHook(() => launchProcess.kill());
+      return await launchCompleter.future;
     } on ProcessException catch (err) {
-      _logger.printTrace('Error executing devicectl: $err');
+      logger.printTrace('Error executing devicectl: $err');
       return false;
     }
   }
@@ -775,12 +892,13 @@ class IOSCoreDeviceControl {
 
   /// Terminate the [processId] on the device using `devicectl`.
   Future<bool> terminateProcess({required String deviceId, required int processId}) async {
+    final ToolContext(:FileSystem fs, :Logger logger, :ProcessUtils processUtils) = _toolContext;
     if (!_xcode.isDevicectlInstalled) {
-      _logger.printTrace('devicectl is not installed.');
+      logger.printTrace('devicectl is not installed.');
       return false;
     }
 
-    final Directory tempDirectory = _fileSystem.systemTempDirectory.createTempSync('core_devices.');
+    final Directory tempDirectory = fs.systemTempDirectory.createTempSync('core_devices.');
     final File output = tempDirectory.childFile('terminate_results.json');
     output.createSync();
 
@@ -800,7 +918,7 @@ class IOSCoreDeviceControl {
     ];
 
     try {
-      await _processUtils.run(command, throwOnError: true);
+      await processUtils.run(command, throwOnError: true);
       final String stringOutput = output.readAsStringSync();
 
       try {
@@ -808,31 +926,32 @@ class IOSCoreDeviceControl {
         if (decodeResult is Map<String, Object?> && decodeResult['outcome'] == 'success') {
           return true;
         }
-        _logger.printTrace('devicectl returned unexpected JSON response: $stringOutput');
+        logger.printTrace('devicectl returned unexpected JSON response: $stringOutput');
         return false;
       } on FormatException {
         // We failed to parse the devicectl output, or it returned junk.
-        _logger.printTrace('devicectl returned non-JSON response: $stringOutput');
+        logger.printTrace('devicectl returned non-JSON response: $stringOutput');
         return false;
       } on TypeError {
-        _logger.printTrace('devicectl returned unexpected JSON response: $stringOutput');
+        logger.printTrace('devicectl returned unexpected JSON response: $stringOutput');
         return false;
       }
     } on ProcessException catch (err) {
-      _logger.printTrace('Error executing devicectl: $err');
+      logger.printTrace('Error executing devicectl: $err');
       return false;
     } finally {
-      tempDirectory.deleteSync(recursive: true);
+      ErrorHandlingFileSystem.deleteIfExists(tempDirectory, recursive: true);
     }
   }
 
   Future<List<Object?>> _listRunningProcesses({required String deviceId}) async {
+    final ToolContext(:FileSystem fs, :Logger logger, :ProcessUtils processUtils) = _toolContext;
     if (!_xcode.isDevicectlInstalled) {
-      _logger.printTrace('devicectl is not installed.');
+      logger.printTrace('devicectl is not installed.');
       return <Object?>[];
     }
 
-    final Directory tempDirectory = _fileSystem.systemTempDirectory.createTempSync('core_devices.');
+    final Directory tempDirectory = fs.systemTempDirectory.createTempSync('core_devices.');
     final File output = tempDirectory.childFile('core_device_process_list.json')..createSync();
 
     final command = <String>[
@@ -848,7 +967,7 @@ class IOSCoreDeviceControl {
     ];
 
     try {
-      await _processUtils.run(command, throwOnError: true);
+      await processUtils.run(command, throwOnError: true);
 
       final String stringOutput = output.readAsStringSync();
 
@@ -858,21 +977,21 @@ class IOSCoreDeviceControl {
         }) {
           return decodedProcesses;
         }
-        _logger.printTrace('devicectl returned unexpected JSON response: $stringOutput');
+        logger.printTrace('devicectl returned unexpected JSON response: $stringOutput');
         return <Object?>[];
       } on FormatException {
         // We failed to parse the devicectl output, or it returned junk.
-        _logger.printTrace('devicectl returned non-JSON response: $stringOutput');
+        logger.printTrace('devicectl returned non-JSON response: $stringOutput');
         return <Object?>[];
       }
     } on ProcessException catch (err) {
-      _logger.printTrace('Error executing devicectl: $err');
+      logger.printTrace('Error executing devicectl: $err');
       return <Object?>[];
     } on FileSystemException catch (err) {
-      _logger.printTrace('Error reading output file: $err');
+      logger.printTrace('Error reading output file: $err');
       return <Object?>[];
     } finally {
-      tempDirectory.deleteSync(recursive: true);
+      ErrorHandlingFileSystem.deleteIfExists(tempDirectory, recursive: true);
     }
   }
 
@@ -883,6 +1002,57 @@ class IOSCoreDeviceControl {
         if (processObject is Map<String, Object?>)
           IOSCoreDeviceRunningProcess.fromJson(processObject),
     ];
+  }
+
+  /// Captures a screenshot from the device and saves it to the destination.
+  ///
+  /// Returns true if successfully able to take screenshot.
+  Future<bool> takeScreenshot({required String deviceId, required String destination}) async {
+    final ToolContext(:FileSystem fs, :Logger logger, :ProcessUtils processUtils) = _toolContext;
+    if (!_xcode.isDevicectlInstalled) {
+      logger.printError('devicectl is not installed.');
+      return false;
+    }
+
+    final Directory tempDirectory = fs.systemTempDirectory.createTempSync('core_devices.');
+    final File output = tempDirectory.childFile('screenshot_results.json');
+    output.createSync();
+
+    final command = <String>[
+      ..._xcode.xcrunCommand(),
+      'devicectl',
+      'device',
+      'capture',
+      'screenshot',
+      '--device',
+      deviceId,
+      '--destination',
+      destination,
+      '--json-output',
+      output.path,
+    ];
+
+    try {
+      await processUtils.run(command, throwOnError: true);
+      final String stringOutput = output.readAsStringSync();
+
+      try {
+        final Object? decoded = json.decode(stringOutput);
+        if (decoded is Map<String, Object?>) {
+          final Object? decodeResult = decoded['info'];
+          if (decodeResult is Map<String, Object?> && decodeResult['outcome'] == 'success') {
+            return true;
+          }
+        }
+        logger.printError('devicectl returned unexpected JSON response: $stringOutput');
+        return false;
+      } on FormatException {
+        logger.printError('devicectl returned non-JSON response: $stringOutput');
+        return false;
+      }
+    } finally {
+      ErrorHandlingFileSystem.deleteIfExists(tempDirectory, recursive: true);
+    }
   }
 }
 

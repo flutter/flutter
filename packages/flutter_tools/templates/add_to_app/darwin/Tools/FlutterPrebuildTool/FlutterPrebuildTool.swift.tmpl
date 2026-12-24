@@ -1,0 +1,62 @@
+// Generated file. Do not edit.
+
+import FlutterToolHelper
+import Foundation
+
+/// Executable tool that is expected to be called from a Xcode scheme pre-action.
+///
+/// This tool parses the target Flutter build mode from the build environment and updates the
+/// `FlutterPluginRegistrant` symlink within the `FlutterNativeIntegration` package to match,
+/// ensuring the correct build mode is used for Flutter artifacts during the build.
+///
+/// If the project uses a remote Flutter framework and the symlink does not match the target build
+/// mode, this tool exits with an error and instructions to switch build modes manually.
+@main
+struct FlutterPrebuildTool {
+  static func main() {
+    let env = ProcessInfo.processInfo.environment
+    do {
+      let fileManager = FileManager.default
+      let mode = try FlutterToolHelper.parseFlutterBuildMode(env: env)
+      let targetPlatform = try FlutterToolHelper.targetPlatform(env: env)
+
+      let packagePath = try FlutterToolHelper.findOrExit(
+        env: env,
+        key: "FLUTTER_NATIVE_INTEGRATION_PACKAGE_PATH"
+      )
+
+      if FlutterToolHelper.useRemoteFlutterFramework {
+        try FlutterToolHelper.verifySymlink(
+          targetBuildMode: mode,
+          integrationPackagePath: packagePath,
+          fileManager: fileManager
+        )
+      } else {
+        try FlutterToolHelper.validateBuildMode(
+          targetBuildMode: mode,
+          targetPlatform: targetPlatform,
+          integrationPackagePath: packagePath,
+          env: env,
+          fileManager: fileManager
+        )
+        try FlutterToolHelper.updateSymlink(
+          targetBuildMode: mode,
+          integrationPackagePath: packagePath,
+          fileManager: fileManager
+        )
+      }
+    } catch XcodeErrorAndExit.error(let errorMessages) {
+      for line in errorMessages {
+        FlutterToolHelper.xcodeError(message: line)
+      }
+      exit(EXIT_FAILURE)
+    } catch {
+      FlutterToolHelper.xcodeError(
+        message: "Failed to run FlutterAssembleTool: \(error.localizedDescription)"
+      )
+      exit(EXIT_FAILURE)
+    }
+  }
+}
+
+extension FileManager: FlutterToolsFileManager {}

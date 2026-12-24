@@ -25,7 +25,6 @@ import 'package:flutter/widgets.dart';
 
 import 'button_style_button.dart';
 import 'ink_well.dart';
-import 'material_state.dart';
 import 'theme_data.dart';
 
 // Examples can assume:
@@ -36,8 +35,11 @@ import 'theme_data.dart';
 ///
 /// The [states] parameter is the button's current pressed/hovered/etc state. The [child] is
 /// typically a descendant of the returned widget.
-typedef ButtonLayerBuilder =
-    Widget Function(BuildContext context, Set<MaterialState> states, Widget? child);
+typedef ButtonLayerBuilder = Widget Function(
+  BuildContext context,
+  Set<WidgetState> states,
+  Widget? child,
+);
 
 /// The visual properties that most buttons have in common.
 ///
@@ -65,7 +67,7 @@ typedef ButtonLayerBuilder =
 ///     backgroundColor: WidgetStateProperty.resolveWith<Color?>(
 ///       (Set<WidgetState> states) {
 ///         if (states.contains(WidgetState.pressed)) {
-///           return Theme.of(context).colorScheme.primary.withOpacity(0.5);
+///           return Theme.of(context).colorScheme.primary.withValues(alpha: 0.5);
 ///         }
 ///         return null; // Use the component's default.
 ///       },
@@ -522,7 +524,7 @@ class ButtonStyle with Diagnosticable {
 
   @override
   int get hashCode {
-    final List<Object?> values = <Object?>[
+    final values = <Object?>[
       textStyle,
       backgroundColor,
       foregroundColor,

@@ -31,7 +31,8 @@ import 'text_scaler.dart';
 import 'text_span.dart';
 import 'text_style.dart';
 
-export 'dart:ui' show LineMetrics;
+export 'dart:ui' show Hyphens, LineMetrics;
+
 export 'package:flutter/services.dart' show TextRange, TextSelection;
 
 /// The default font size if none is specified.
@@ -97,9 +98,9 @@ class PlaceholderDimensions {
   /// See also:
   ///
   ///  * [baseline], the baseline to align to when using
-  ///    [dart:ui.PlaceholderAlignment.baseline],
-  ///    [dart:ui.PlaceholderAlignment.aboveBaseline],
-  ///    or [dart:ui.PlaceholderAlignment.belowBaseline].
+  ///    [ui.PlaceholderAlignment.baseline],
+  ///    [ui.PlaceholderAlignment.aboveBaseline],
+  ///    or [ui.PlaceholderAlignment.belowBaseline].
   ///  * [baselineOffset], the distance of the alphabetic baseline from the upper
   ///    edge of the placeholder.
   final ui.PlaceholderAlignment alignment;
@@ -521,8 +522,38 @@ class _TextPainterLayoutCacheWithOffset {
       _cachedInlinePlaceholderBoxes ??= paragraph.getBoxesForPlaceholders();
   List<TextBox>? _cachedInlinePlaceholderBoxes;
 
-  List<ui.LineMetrics> get lineMetrics => _cachedLineMetrics ??= paragraph.computeLineMetrics();
+  List<ui.LineMetrics> get _rawLineMetrics =>
+      _cachedRawLineMetrics ??= paragraph.computeLineMetrics();
+  List<ui.LineMetrics>? _cachedRawLineMetrics;
+
+  /// The line metrics of the laid out paragraph, in the TextPainter's
+  /// coordinate space (in other words, translated by [paintOffset]).
+  ///
+  /// The identity of the returned list only changes when the text layout or the
+  /// paint offset changes, so callers may use `identical` to check whether the
+  /// text layout has been invalidated since the last access.
+  List<ui.LineMetrics> get lineMetrics {
+    final Offset offset = paintOffset;
+    final List<ui.LineMetrics>? cachedMetrics = _cachedLineMetrics;
+    if (cachedMetrics != null && offset == _cachedLineMetricsPaintOffset) {
+      return cachedMetrics;
+    }
+    final List<ui.LineMetrics> shiftedMetrics;
+    if (!offset.dx.isFinite || !offset.dy.isFinite) {
+      shiftedMetrics = const <ui.LineMetrics>[];
+    } else if (offset == Offset.zero) {
+      shiftedMetrics = _rawLineMetrics;
+    } else {
+      shiftedMetrics = _rawLineMetrics
+          .map((ui.LineMetrics metrics) => TextPainter._shiftLineMetrics(metrics, offset))
+          .toList(growable: false);
+    }
+    _cachedLineMetricsPaintOffset = offset;
+    return _cachedLineMetrics = shiftedMetrics;
+  }
+
   List<ui.LineMetrics>? _cachedLineMetrics;
+  Offset? _cachedLineMetricsPaintOffset;
 
   // Used to determine whether the caret metrics cache should be invalidated.
   int? _previousCaretPositionKey;
@@ -590,13 +621,13 @@ class TextPainter {
   /// Creates a text painter that paints the given text.
   ///
   /// The `text` and `textDirection` arguments are optional but [text] and
-  /// [textDirection] must be non-null before calling [layout].
+  /// [_textDirection] must be non-null before calling [layout].
   ///
   /// The [maxLines] property, if non-null, must be greater than zero.
   TextPainter({
     InlineSpan? text,
-    TextAlign textAlign = TextAlign.start,
-    TextDirection? textDirection,
+    this._textAlign = TextAlign.start,
+    this._textDirection,
     @Deprecated(
       'Use textScaler instead. '
       'Use of textScaleFactor was deprecated in preparation for the upcoming nonlinear text scaling support. '
@@ -605,11 +636,12 @@ class TextPainter {
     double textScaleFactor = 1.0,
     TextScaler textScaler = const _UnspecifiedTextScaler(),
     int? maxLines,
-    String? ellipsis,
-    Locale? locale,
-    StrutStyle? strutStyle,
-    TextWidthBasis textWidthBasis = TextWidthBasis.parent,
-    TextHeightBehavior? textHeightBehavior,
+    this._ellipsis,
+    this._locale,
+    this._strutStyle,
+    this._textWidthBasis = TextWidthBasis.parent,
+    this._textHeightBehavior,
+    this._hyphens = Hyphens.manual,
   }) : assert(text == null || text.debugAssertIsValid()),
        assert(maxLines == null || maxLines > 0),
        assert(
@@ -617,17 +649,10 @@ class TextPainter {
          'Use textScaler instead.',
        ),
        _text = text,
-       _textAlign = textAlign,
-       _textDirection = textDirection,
        _textScaler = textScaler == const _UnspecifiedTextScaler()
            ? TextScaler.linear(textScaleFactor)
            : textScaler,
-       _maxLines = maxLines,
-       _ellipsis = ellipsis,
-       _locale = locale,
-       _strutStyle = strutStyle,
-       _textWidthBasis = textWidthBasis,
-       _textHeightBehavior = textHeightBehavior {
+       _maxLines = maxLines {
     assert(debugMaybeDispatchCreated('painting', 'TextPainter', this));
   }
 
@@ -656,6 +681,7 @@ class TextPainter {
     StrutStyle? strutStyle,
     TextWidthBasis textWidthBasis = TextWidthBasis.parent,
     TextHeightBehavior? textHeightBehavior,
+    Hyphens hyphens = Hyphens.manual,
     double minWidth = 0.0,
     double maxWidth = double.infinity,
   }) {
@@ -663,7 +689,7 @@ class TextPainter {
       textScaleFactor == 1.0 || identical(textScaler, TextScaler.noScaling),
       'Use textScaler instead.',
     );
-    final TextPainter painter = TextPainter(
+    final painter = TextPainter(
       text: text,
       textAlign: textAlign,
       textDirection: textDirection,
@@ -676,6 +702,7 @@ class TextPainter {
       strutStyle: strutStyle,
       textWidthBasis: textWidthBasis,
       textHeightBehavior: textHeightBehavior,
+      hyphens: hyphens,
     )..layout(minWidth: minWidth, maxWidth: maxWidth);
 
     try {
@@ -710,6 +737,7 @@ class TextPainter {
     StrutStyle? strutStyle,
     TextWidthBasis textWidthBasis = TextWidthBasis.parent,
     TextHeightBehavior? textHeightBehavior,
+    Hyphens hyphens = Hyphens.manual,
     double minWidth = 0.0,
     double maxWidth = double.infinity,
   }) {
@@ -717,7 +745,7 @@ class TextPainter {
       textScaleFactor == 1.0 || identical(textScaler, TextScaler.noScaling),
       'Use textScaler instead.',
     );
-    final TextPainter painter = TextPainter(
+    final painter = TextPainter(
       text: text,
       textAlign: textAlign,
       textDirection: textDirection,
@@ -730,6 +758,7 @@ class TextPainter {
       strutStyle: strutStyle,
       textWidthBasis: textWidthBasis,
       textHeightBehavior: textHeightBehavior,
+      hyphens: hyphens,
     )..layout(minWidth: minWidth, maxWidth: maxWidth);
 
     try {
@@ -1031,6 +1060,23 @@ class TextPainter {
     markNeedsLayout();
   }
 
+  /// {@template flutter.painting.textPainter.hyphens}
+  /// The behavior of soft hyphens (U+00AD) at a line break.
+  ///
+  /// Defaults to [Hyphens.manual], which renders a hyphen glyph at a line break
+  /// that falls on a soft hyphen. [Hyphens.hidden] suppresses the glyph; the line
+  /// still breaks at U+00AD regardless.
+  /// {@endtemplate}
+  Hyphens get hyphens => _hyphens;
+  Hyphens _hyphens;
+  set hyphens(Hyphens value) {
+    if (_hyphens == value) {
+      return;
+    }
+    _hyphens = value;
+    markNeedsLayout();
+  }
+
   /// An ordered list of [TextBox]es that bound the positions of the placeholders
   /// in the paragraph.
   ///
@@ -1066,7 +1112,7 @@ class TextPainter {
       return;
     }
     assert(() {
-      int placeholderCount = 0;
+      var placeholderCount = 0;
       text!.visitChildren((InlineSpan span) {
         if (span is PlaceholderSpan) {
           placeholderCount += 1;
@@ -1093,6 +1139,7 @@ class TextPainter {
       textScaler: textScaler,
       maxLines: _maxLines,
       textHeightBehavior: _textHeightBehavior,
+      hyphens: _hyphens,
       ellipsis: _ellipsis,
       locale: _locale,
       strutStyle: _strutStyle,
@@ -1101,7 +1148,7 @@ class TextPainter {
 
   ui.Paragraph? _layoutTemplate;
   ui.Paragraph _createLayoutTemplate() {
-    final ui.ParagraphBuilder builder = ui.ParagraphBuilder(
+    final builder = ui.ParagraphBuilder(
       _createParagraphStyle(TextAlign.left),
     ); // direction doesn't matter, text is just a space
     final ui.TextStyle? textStyle = text?.style?.getTextStyle(textScaler: textScaler);
@@ -1199,7 +1246,7 @@ class TextPainter {
   // Creates a ui.Paragraph using the current configurations in this class and
   // assign it to _paragraph.
   ui.Paragraph _createParagraph(InlineSpan text) {
-    final ui.ParagraphBuilder builder = ui.ParagraphBuilder(_createParagraphStyle());
+    final builder = ui.ParagraphBuilder(_createParagraphStyle());
     text.build(builder, textScaler: textScaler, dimensions: _placeholderDimensions);
     assert(() {
       _debugMarkNeedsLayoutCallStack = null;
@@ -1263,7 +1310,7 @@ class TextPainter {
     //    called.
     final ui.Paragraph paragraph = (cachedLayout?.paragraph ?? _createParagraph(text))
       ..layout(ui.ParagraphConstraints(width: layoutMaxWidth));
-    final _TextLayout layout = _TextLayout._(paragraph, textDirection, this);
+    final layout = _TextLayout._(paragraph, textDirection, this);
     final double contentWidth = layout._contentWidthFor(minWidth, maxWidth, textWidthBasis);
 
     final _TextPainterLayoutCacheWithOffset newLayoutCache;
@@ -1363,14 +1410,14 @@ class TextPainter {
     _TextPainterLayoutCacheWithOffset layout,
     Offset offset,
   ) {
-    final Paint paint = Paint()
+    final paint = Paint()
       ..style = PaintingStyle.stroke
       ..strokeWidth = 1.0
       ..color = const Color(0xFF00FFFF);
     final List<TextBox> textBoxes = getBoxesForSelection(
       TextSelection(baseOffset: 0, extentOffset: plainText.length),
     );
-    for (final TextBox textBox in textBoxes) {
+    for (final textBox in textBoxes) {
       canvas.drawRect(textBox.toRect().shift(offset), paint);
     }
     return true;
@@ -1482,7 +1529,7 @@ class TextPainter {
   // The condition is derived from
   // https://github.com/google/skia/blob/0086a17e0d4cc676cf88cae671ba5ee967eb7241/modules/skparagraph/src/TextLine.cpp#L1244-L1246
   // which is set here:
-  // https://github.com/flutter/engine/blob/a821b8790c9fd0e095013cd5bd1f20273bc1ee47/third_party/txt/src/skia/paragraph_builder_skia.cc#L134
+  // https://github.com/flutter/flutter/blob/230240c56880f2c19bf92d2c32203b064054f173/engine/src/flutter/txt/src/skia/paragraph_builder_skia.cc#L129
   bool get _strutDisabled => switch (strutStyle) {
     null || StrutStyle.disabled => true,
     StrutStyle(:final double? fontSize) => fontSize == 0.0,
@@ -1500,10 +1547,18 @@ class TextPainter {
         return heightFromCaretMetrics;
       }
     }
-    final TextBox textBox = _getOrCreateLayoutTemplate()
-        .getBoxesForRange(0, 1, boxHeightStyle: ui.BoxHeightStyle.strut)
-        .single;
-    return textBox.toRect().height;
+    final List<TextBox> boxes = _getOrCreateLayoutTemplate().getBoxesForRange(
+      0,
+      1,
+      boxHeightStyle: .strut,
+    );
+    // The list may be empty under degenerate layout configurations (e.g., when
+    // the TextStyle.height is non-zero and TextStyle.fontSize or textScaler is
+    // 0.0). In such cases, we fall back to preferredLineHeight.
+    if (boxes.isEmpty) {
+      return preferredLineHeight;
+    }
+    return boxes.single.toRect().height;
   }
 
   bool _isNewlineAtOffset(int offset) =>
@@ -1570,10 +1625,7 @@ class TextPainter {
     }
 
     final (int offset, bool anchorToLeadingEdge) = switch (position) {
-      TextPosition(offset: 0) => (
-        0,
-        true,
-      ), // As a special case, always anchor to the leading edge of the first grapheme regardless of the affinity.
+      TextPosition(offset: 0) => (0, true), // As a special case, always anchor to the leading edge of the first grapheme regardless of the affinity.
       TextPosition(:final int offset, affinity: TextAffinity.downstream) => (offset, true),
       TextPosition(:final int offset, affinity: TextAffinity.upstream)
           when _isNewlineAtOffset(offset - 1) =>
@@ -1783,20 +1835,13 @@ class TextPainter {
   /// widgets to a particular line.
   ///
   /// Valid only after [layout] has been called.
+  ///
+  /// The returned list is cached, and this method returns the same instance as
+  /// long as the text layout has not changed.
   List<ui.LineMetrics> computeLineMetrics() {
     assert(_debugAssertTextLayoutIsValid);
     assert(!_debugNeedsRelayout);
-    final _TextPainterLayoutCacheWithOffset layout = _layoutCache!;
-    final Offset offset = layout.paintOffset;
-    if (!offset.dx.isFinite || !offset.dy.isFinite) {
-      return const <ui.LineMetrics>[];
-    }
-    final List<ui.LineMetrics> rawMetrics = layout.lineMetrics;
-    return offset == Offset.zero
-        ? rawMetrics
-        : rawMetrics
-              .map((ui.LineMetrics metrics) => _shiftLineMetrics(metrics, offset))
-              .toList(growable: false);
+    return _layoutCache!.lineMetrics;
   }
 
   bool _disposed = false;

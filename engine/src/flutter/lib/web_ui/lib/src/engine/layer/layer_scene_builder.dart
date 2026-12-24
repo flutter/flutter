@@ -4,13 +4,11 @@
 
 import 'dart:typed_data';
 
+import 'package:ui/src/engine.dart';
 import 'package:ui/ui.dart' as ui;
 
-import '../lazy_path.dart';
-import '../vector_math.dart';
-import 'layer.dart';
-import 'layer_painting.dart';
-import 'layer_tree.dart';
+// Warn about performance overlay on Web only once per page load.
+bool _webPerfOverlayWarned = false;
 
 class LayerScene implements ui.Scene {
   LayerScene(RootLayer rootLayer) : layerTree = LayerTree(rootLayer);
@@ -18,33 +16,55 @@ class LayerScene implements ui.Scene {
   final LayerTree layerTree;
 
   @override
-  void dispose() {}
+  void dispose() {
+    layerTree.rootLayer.dispose();
+  }
 
   @override
-  Future<ui.Image> toImage(int width, int height) {
+  Future<ui.Image> toImage(int width, int height) async {
     final ui.Picture picture = layerTree.flatten(ui.Size(width.toDouble(), height.toDouble()));
-    return picture.toImage(width, height);
+    try {
+      return await picture.toImage(width, height);
+    } finally {
+      // The flattened picture is an implementation detail of this method and
+      // is never exposed to the caller, so it must be disposed here.
+      picture.dispose();
+    }
   }
 
   @override
   ui.Image toImageSync(int width, int height) {
     final ui.Picture picture = layerTree.flatten(ui.Size(width.toDouble(), height.toDouble()));
-    return picture.toImageSync(width, height);
+    try {
+      return picture.toImageSync(width, height);
+    } finally {
+      // The flattened picture is an implementation detail of this method and
+      // is never exposed to the caller, so it must be disposed here.
+      picture.dispose();
+    }
   }
 }
 
 class LayerSceneBuilder implements ui.SceneBuilder {
   LayerSceneBuilder() : rootLayer = RootLayer() {
-    currentLayer = rootLayer;
+    _layerStack.add(rootLayer);
   }
 
   final RootLayer rootLayer;
-  late ContainerLayer currentLayer;
+  final List<ContainerLayer> _layerStack = <ContainerLayer>[];
+
+  ContainerLayer get currentLayer => _layerStack.last;
 
   @override
   void addPerformanceOverlay(int enabledOptions, ui.Rect bounds) {
-    // We don't plan to implement this on the web.
-    throw UnimplementedError();
+    // Not implemented on Web. Avoid crashing; warn once to guide developers.
+    if (!_webPerfOverlayWarned) {
+      _webPerfOverlayWarned = true;
+      printWarning(
+        'showPerformanceOverlay is not supported on Flutter Web. '
+        'See: https://docs.flutter.dev/perf/web-performance',
+      );
+    }
   }
 
   @override
@@ -54,7 +74,14 @@ class LayerSceneBuilder implements ui.SceneBuilder {
     bool isComplexHint = false,
     bool willChangeHint = false,
   }) {
-    currentLayer.add(PictureLayer(picture as LayerPicture, offset, isComplexHint, willChangeHint));
+    final enginePicture = picture as EnginePicture;
+    if (enginePicture.isDisposed) {
+      return;
+    }
+    // Add a clone of the picture to the layer tree so that the original picture
+    // can be disposed.
+    final EnginePicture clonedPicture = enginePicture.clone();
+    currentLayer.add(PictureLayer(clonedPicture, offset, isComplexHint, willChangeHint));
   }
 
   @override
@@ -86,16 +113,15 @@ class LayerSceneBuilder implements ui.SceneBuilder {
 
   @override
   LayerScene build() {
+    // TODO(hterkelsen): dispose this SceneBuilder after `build` is called.
     return LayerScene(rootLayer);
   }
 
   @override
   void pop() {
-    if (currentLayer == rootLayer) {
-      // Don't pop the root layer. It must always be there.
-      return;
+    if (_layerStack.length > 1) {
+      _layerStack.removeLast();
     }
-    currentLayer = currentLayer.parent!;
   }
 
   @override
@@ -114,7 +140,7 @@ class LayerSceneBuilder implements ui.SceneBuilder {
     ui.Clip clipBehavior = ui.Clip.antiAlias,
     ui.EngineLayer? oldLayer,
   }) {
-    return pushLayer<ClipPathEngineLayer>(ClipPathEngineLayer(path as LazyPath, clipBehavior));
+    return pushLayer<ClipPathEngineLayer>(ClipPathEngineLayer(path as EnginePath, clipBehavior));
   }
 
   @override
@@ -160,9 +186,7 @@ class LayerSceneBuilder implements ui.SceneBuilder {
     ui.ImageFilterEngineLayer? oldLayer,
     ui.Offset offset = ui.Offset.zero,
   }) {
-    return pushLayer<ImageFilterEngineLayer>(
-      ImageFilterEngineLayer(filter as LayerImageFilter, offset),
-    );
+    return pushLayer<ImageFilterEngineLayer>(ImageFilterEngineLayer(filter, offset));
   }
 
   @override
@@ -194,13 +218,13 @@ class LayerSceneBuilder implements ui.SceneBuilder {
 
   @override
   TransformEngineLayer pushTransform(Float64List matrix4, {ui.EngineLayer? oldLayer}) {
-    final Matrix4 matrix = Matrix4.fromFloat32List(toMatrix32(matrix4));
+    final matrix = Matrix4.fromFloat32List(toMatrix32(matrix4));
     return pushLayer<TransformEngineLayer>(TransformEngineLayer(matrix));
   }
 
   T pushLayer<T extends ContainerLayer>(T layer) {
     currentLayer.add(layer);
-    currentLayer = layer;
+    _layerStack.add(layer);
     return layer;
   }
 

@@ -2,11 +2,19 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+#import <OCMock/OCMock.h>
 #import <XCTest/XCTest.h>
 
+#import "flutter/shell/platform/darwin/ios/framework/Headers/FlutterEngine.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterView.h"
+#import "flutter/shell/platform/darwin/ios/framework/Source/FlutterViewEngineDelegate.h"
+#include "flutter/shell/platform/darwin/ios/framework/Source/overlay_layer_pool.h"
 
 FLUTTER_ASSERT_ARC
+
+@interface FlutterView (Testing)
+- (BOOL)isWideGamutSupported;
+@end
 
 @interface FakeDelegate : NSObject <FlutterViewEngineDelegate>
 @property(nonatomic) BOOL callbackCalled;
@@ -62,6 +70,96 @@ FLUTTER_ASSERT_ARC
   [view layoutSubviews];
   XCTAssertEqual(view.layer.contentsScale, screen.scale);
   XCTAssertEqual(view.layer.rasterizationScale, screen.scale);
+}
+
+// Helper: add FlutterView to a real UIWindow so that layoutSubviews can access screen.
+- (FlutterView*)createViewInWindowWithWideGamut:(BOOL)enableWideGamut {
+  FakeDelegate* delegate = [[FakeDelegate alloc] init];
+  FlutterView* view = [[FlutterView alloc] initWithDelegate:delegate
+                                                     opaque:NO
+                                            enableWideGamut:enableWideGamut];
+  // Add to a real window so layoutSubviews has access to screen. The host app uses the UIScene
+  // life cycle, so the window only has a screen once it is attached to the connected scene.
+  UIWindowScene* windowScene =
+      (UIWindowScene*)UIApplication.sharedApplication.connectedScenes.anyObject;
+  XCTAssertNotNil(windowScene, @"The host app must have a connected scene for test");
+  UIWindow* window = [[UIWindow alloc] initWithWindowScene:windowScene];
+  window.frame = CGRectMake(0, 0, 100, 100);
+  [window addSubview:view];
+  view.frame = window.bounds;
+  [view layoutSubviews];
+  return view;
+}
+
+- (void)testWideGamutViewSetsBGRA10XRPixelFormat {
+  FlutterView* view = [self createViewInWindowWithWideGamut:YES];
+  // On a wide gamut capable device, the pixel format should be BGRA10_XR.
+  // On non-wide-gamut devices, it falls back to BGRA8Unorm.
+  if ([view isWideGamutSupported]) {
+    XCTAssertEqual(view.pixelFormat, MTLPixelFormatBGRA10_XR);
+  } else {
+    XCTAssertEqual(view.pixelFormat, MTLPixelFormatBGRA8Unorm);
+  }
+}
+
+- (void)testStandardGamutViewKeepsBGRA8Unorm {
+  FlutterView* view = [self createViewInWindowWithWideGamut:NO];
+  XCTAssertEqual(view.pixelFormat, MTLPixelFormatBGRA8Unorm);
+}
+
+- (void)testWideGamutViewSetsExtendedSRGBColorSpace {
+  FlutterView* view = [self createViewInWindowWithWideGamut:YES];
+  if ([view isWideGamutSupported]) {
+    CAMetalLayer* layer = (CAMetalLayer*)view.layer;
+    CGColorSpaceRef colorSpace = layer.colorspace;
+    XCTAssertNotNil((__bridge id)colorSpace);
+    CGColorSpaceRef extendedSRGB = CGColorSpaceCreateWithName(kCGColorSpaceExtendedSRGB);
+    XCTAssertTrue(CFEqual(colorSpace, extendedSRGB));
+    CGColorSpaceRelease(extendedSRGB);
+  }
+}
+
+- (void)testStandardGamutViewDoesNotSetExtendedColorSpace {
+  FlutterView* view = [self createViewInWindowWithWideGamut:NO];
+  CAMetalLayer* layer = (CAMetalLayer*)view.layer;
+  // Default CAMetalLayer colorspace is nil (device default sRGB).
+  XCTAssertNil((__bridge id)layer.colorspace);
+}
+
+#pragma mark - Overlay layer Wide Gamut Tests
+
+- (void)testOverlayLayerWideGamutSetsBGRA10XR {
+  CALayer* overlayLayer = flutter::CreateOverlayCALayer(2.0, MTLPixelFormatBGRA10_XR);
+  CAMetalLayer* layer = (CAMetalLayer*)overlayLayer;
+  XCTAssertEqual(layer.pixelFormat, MTLPixelFormatBGRA10_XR);
+}
+
+- (void)testOverlayLayerWideGamutSetsExtendedSRGBColorSpace {
+  CALayer* overlayLayer = flutter::CreateOverlayCALayer(2.0, MTLPixelFormatBGRA10_XR);
+  CAMetalLayer* layer = (CAMetalLayer*)overlayLayer;
+  CGColorSpaceRef colorSpace = layer.colorspace;
+  XCTAssertNotNil((__bridge id)colorSpace);
+  CGColorSpaceRef extendedSRGB = CGColorSpaceCreateWithName(kCGColorSpaceExtendedSRGB);
+  XCTAssertTrue(CFEqual(colorSpace, extendedSRGB));
+  CGColorSpaceRelease(extendedSRGB);
+}
+
+- (void)testOverlayLayerStandardGamutKeepsBGRA8Unorm {
+  CALayer* overlayLayer = flutter::CreateOverlayCALayer(2.0, MTLPixelFormatBGRA8Unorm);
+  CAMetalLayer* layer = (CAMetalLayer*)overlayLayer;
+  XCTAssertEqual(layer.pixelFormat, MTLPixelFormatBGRA8Unorm);
+}
+
+- (void)testOverlayLayerStandardGamutDoesNotSetExtendedColorSpace {
+  CALayer* overlayLayer = flutter::CreateOverlayCALayer(2.0, MTLPixelFormatBGRA8Unorm);
+  CAMetalLayer* layer = (CAMetalLayer*)overlayLayer;
+  XCTAssertNil((__bridge id)layer.colorspace);
+}
+
+- (void)testOverlayLayerContentsScaleIsSet {
+  CALayer* overlayLayer = flutter::CreateOverlayCALayer(3.0, MTLPixelFormatBGRA10_XR);
+  XCTAssertEqual(overlayLayer.contentsScale, 3.0);
+  XCTAssertEqual(overlayLayer.rasterizationScale, 3.0);
 }
 
 @end

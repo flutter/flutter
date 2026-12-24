@@ -167,6 +167,16 @@ void KeyboardKeyEmbedderHandler::KeyboardHookImpl(
   uint64_t last_logical_record =
       had_record ? last_logical_record_iter->second : 0;
 
+  const bool is_event_down = action == WM_KEYDOWN || action == WM_SYSKEYDOWN;
+
+  if (is_event_down && key == VK_PROCESSKEY && had_record && !was_down) {
+    // A native modal loop can leave a key recorded as pressed. Release that
+    // stale state before filtering the IME's fresh key-down.
+    SendSynthesizeUpEvent(physical_key, last_logical_record);
+    callback(true);
+    return;
+  }
+
   // The logical key for the current "tap sequence".
   //
   // Key events are formed in tap sequences: down, repeats, up. The logical key
@@ -182,8 +192,6 @@ void KeyboardKeyEmbedderHandler::KeyboardHookImpl(
     callback(true);
     return;
   }
-
-  const bool is_event_down = action == WM_KEYDOWN || action == WM_SYSKEYDOWN;
 
   bool event_key_can_be_repeat = true;
   UpdateLastSeenCriticalKey(key, physical_key, sequence_logical_key);
@@ -225,22 +233,24 @@ void KeyboardKeyEmbedderHandler::KeyboardHookImpl(
   uint64_t result_logical_key;
 
   if (is_event_down) {
+    if (had_record && !was_down) {
+      // Windows delivered a new down event without a matching up event. This
+      // happens if the window lost focus before it could receive the key up.
+      // Synthesize an up event so the framework releases the key before
+      // processing the incoming down.
+      SendSynthesizeUpEvent(physical_key, last_logical_record);
+      last_logical_record_iter = pressingRecords_.find(physical_key);
+      had_record = last_logical_record_iter != pressingRecords_.end();
+      last_logical_record = had_record ? last_logical_record_iter->second : 0;
+    }
+
     if (had_record) {
-      if (was_down) {
-        // A normal repeated key.
-        type = kFlutterKeyEventTypeRepeat;
-        FML_DCHECK(had_record);
-        ConvertUtf32ToUtf8_(character_bytes, character);
-        eventual_logical_record = last_logical_record;
-        result_logical_key = last_logical_record;
-      } else {
-        // A non-repeated key has been pressed that has the exact physical key
-        // as a currently pressed one, usually indicating multiple keyboards are
-        // pressing keys with the same physical key, or the up event was lost
-        // during a loss of focus. The down event is ignored.
-        callback(true);
-        return;
-      }
+      // A normal repeated key.
+      type = kFlutterKeyEventTypeRepeat;
+      FML_DCHECK(had_record);
+      ConvertUtf32ToUtf8_(character_bytes, character);
+      eventual_logical_record = last_logical_record;
+      result_logical_key = last_logical_record;
     } else {
       // A normal down event (whether the system event is a repeat or not).
       type = kFlutterKeyEventTypeDown;

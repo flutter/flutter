@@ -34,7 +34,7 @@ class SizeChangerState extends State<SizeChanger> {
 
 void main() {
   testWidgets('Applying parent data inside a LayoutBuilder', (WidgetTester tester) async {
-    int frame = 1;
+    var frame = 1;
     await tester.pumpWidget(
       SizeChanger(
         // when this is triggered, the child LayoutBuilder will build again
@@ -43,8 +43,7 @@ void main() {
             return Column(
               children: <Widget>[
                 Expanded(
-                  flex:
-                      frame, // this is different after the next pump, so that the parentData has to be applied again
+                  flex: frame, // this is different after the next pump, so that the parentData has to be applied again
                   child: Container(height: 100.0),
                 ),
               ],

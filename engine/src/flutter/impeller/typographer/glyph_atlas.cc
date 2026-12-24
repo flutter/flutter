@@ -75,6 +75,14 @@ void GlyphAtlas::SetAtlasGeneration(size_t generation) {
   generation_ = generation;
 }
 
+void GlyphAtlas::RemovePlaceholderGlyphs() {
+  for (auto& [scaled_font, font_glyph_atlas] : font_atlas_map_) {
+    absl::erase_if(font_glyph_atlas.positions_, [](const auto& entry) {
+      return entry.second.is_placeholder;
+    });
+  }
+}
+
 void GlyphAtlas::AddTypefaceGlyphPositionAndBounds(const FontGlyphPair& pair,
                                                    Rect position,
                                                    Rect bounds) {
@@ -98,6 +106,15 @@ FontGlyphAtlas* GlyphAtlas::GetOrCreateFontGlyphAtlas(
   auto [iter, inserted] =
       font_atlas_map_.try_emplace(scaled_font, FontGlyphAtlas());
   return &iter->second;
+}
+
+const FontGlyphAtlas* GlyphAtlas::GetFontGlyphAtlas(
+    const ScaledFont& scaled_font) const {
+  const auto& found = font_atlas_map_.find(scaled_font);
+  if (found == font_atlas_map_.end()) {
+    return nullptr;
+  }
+  return &found->second;
 }
 
 size_t GlyphAtlas::GetGlyphCount() const {

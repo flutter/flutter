@@ -24,7 +24,7 @@ class TestServiceExtensionsBinding extends BindingBase
         RendererBinding,
         WidgetsBinding,
         TestDefaultBinaryMessengerBinding {
-  final Map<String, ServiceExtensionCallback> extensions = <String, ServiceExtensionCallback>{};
+  final Map<String, ServiceExtensionCallback> extensions = {};
 
   final Map<String, List<Map<String, dynamic>>> eventsDispatched =
       <String, List<Map<String, dynamic>>>{};
@@ -49,9 +49,8 @@ class TestServiceExtensionsBinding extends BindingBase
   }
 
   Iterable<Map<String, dynamic>> getServiceExtensionStateChangedEvents(String extensionName) {
-    return getEventsDispatched(
-      'Flutter.ServiceExtensionStateChanged',
-    ).where((Map<String, dynamic> event) => event['extension'] == extensionName);
+    return getEventsDispatched('Flutter.ServiceExtensionStateChanged')
+        .where((Map<String, dynamic> event) => event['extension'] == extensionName);
   }
 
   Future<Map<String, dynamic>> testExtension(String name, Map<String, String> arguments) {
@@ -95,7 +94,7 @@ class TestServiceExtensionsBinding extends BindingBase
   }
 
   Future<void> flushMicrotasks() {
-    final Completer<void> completer = Completer<void>();
+    final completer = Completer<void>();
     Timer.run(completer.complete);
     return completer.future;
   }
@@ -104,10 +103,12 @@ class TestServiceExtensionsBinding extends BindingBase
 late TestServiceExtensionsBinding binding;
 
 Future<Map<String, dynamic>> hasReassemble(Future<Map<String, dynamic>> pendingResult) async {
-  bool completed = false;
-  pendingResult.whenComplete(() {
-    completed = true;
-  });
+  var completed = false;
+  unawaited(
+    pendingResult.whenComplete(() {
+      completed = true;
+    }),
+  );
   expect(binding.frameScheduled, isFalse);
   await binding.flushMicrotasks();
   expect(binding.frameScheduled, isTrue);
@@ -121,14 +122,14 @@ Future<Map<String, dynamic>> hasReassemble(Future<Map<String, dynamic>> pendingR
 }
 
 void main() {
-  final Set<String> testedExtensions =
+  final testedExtensions =
       <String>{}; // Add the name of an extension to this set in the test where it is tested.
-  final List<String?> console = <String?>[];
+  final console = <String?>[];
   late PipelineOwner owner;
 
   setUpAll(() async {
     binding = TestServiceExtensionsBinding();
-    final RenderView view = RenderView(view: binding.platformDispatcher.views.single);
+    final view = RenderView(view: binding.platformDispatcher.views.single);
     owner = PipelineOwner(onSemanticsUpdate: (ui.SemanticsUpdate _) {})..rootNode = view;
     binding.rootPipelineOwner.adoptChild(owner);
     binding.addRenderView(view);
@@ -183,7 +184,7 @@ void main() {
   tearDownAll(() async {
     // See widget_inspector_test.dart for tests of the ext.flutter.inspector
     // service extensions included in this count.
-    int widgetInspectorExtensionCount = 29;
+    var widgetInspectorExtensionCount = 29;
     if (WidgetInspectorService.instance.isWidgetCreationTracked()) {
       // Some inspector extensions are only exposed if widget creation locations
       // are tracked.
@@ -194,20 +195,36 @@ void main() {
       hasLength(widgetInspectorExtensionCount),
     );
 
+    // See accessibility_inspector_test.dart for tests of the ext.flutter.accessibility
+    // service extensions included in this count.
+    const accessibilityExtensionCount = 4;
+    expect(
+      binding.extensions.keys.where((String name) => name.startsWith('accessibility.')),
+      hasLength(accessibilityExtensionCount),
+    );
+
     // The following service extensions are disabled in web:
     // 1. exit
     // 2. showPerformanceOverlay
-    const int disabledExtensions = kIsWeb ? 2 : 0;
+    const disabledExtensions = kIsWeb ? 2 : 0;
 
     // The expected number of registered service extensions in the Flutter
     // framework, excluding any that are for the widget inspector (see
     // widget_inspector_test.dart for tests of the ext.flutter.inspector service
-    // extensions). Any test counted here must be tested in this file!
-    const int serviceExtensionCount = 30;
+    // extensions) or accessibility inspector (see accessibility_inspector_test.dart).
+    // Any test counted here must be tested in this file!
+    const serviceExtensionCount = 33;
+
+    // The tests are in the widgets/accessibility_evaluations_service_extension_test.dart
+    // They can't be moved here because they need to run in a WidgetTester environment.
+    testedExtensions.add(WidgetsServiceExtensions.accessibilityEvaluations.name);
 
     expect(
       binding.extensions.length,
-      serviceExtensionCount + widgetInspectorExtensionCount - disabledExtensions,
+      serviceExtensionCount +
+          widgetInspectorExtensionCount +
+          accessibilityExtensionCount -
+          disabledExtensions,
     );
     expect(testedExtensions, hasLength(serviceExtensionCount));
 
@@ -408,9 +425,11 @@ void main() {
       <String, String>{'enabled': 'true'},
     );
     completed = false;
-    pendingResult.whenComplete(() {
-      completed = true;
-    });
+    unawaited(
+      pendingResult.whenComplete(() {
+        completed = true;
+      }),
+    );
     await binding.flushMicrotasks();
     expect(binding.frameScheduled, isTrue);
     expect(completed, isTrue);
@@ -479,9 +498,11 @@ void main() {
       <String, String>{'enabled': 'true'},
     );
     completed = false;
-    pendingResult.whenComplete(() {
-      completed = true;
-    });
+    unawaited(
+      pendingResult.whenComplete(() {
+        completed = true;
+      }),
+    );
     await binding.flushMicrotasks();
     expect(binding.frameScheduled, isTrue);
     expect(completed, isTrue);
@@ -541,9 +562,11 @@ void main() {
       <String, String>{'enabled': 'true'},
     );
     completed = false;
-    pendingResult.whenComplete(() {
-      completed = true;
-    });
+    unawaited(
+      pendingResult.whenComplete(() {
+        completed = true;
+      }),
+    );
     await binding.flushMicrotasks();
     expect(binding.frameScheduled, isTrue);
     expect(completed, isTrue);
@@ -1013,9 +1036,11 @@ void main() {
       <String, String>{'enabled': 'true'},
     );
     completed = false;
-    pendingResult.whenComplete(() {
-      completed = true;
-    });
+    unawaited(
+      pendingResult.whenComplete(() {
+        completed = true;
+      }),
+    );
     await binding.flushMicrotasks();
     expect(completed, true);
     expect(binding.frameScheduled, isFalse);
@@ -1034,9 +1059,11 @@ void main() {
       <String, String>{'enabled': 'false'},
     );
     completed = false;
-    pendingResult.whenComplete(() {
-      completed = true;
-    });
+    unawaited(
+      pendingResult.whenComplete(() {
+        completed = true;
+      }),
+    );
     await binding.flushMicrotasks();
     expect(completed, isTrue);
     expect(binding.frameScheduled, isTrue);
@@ -1077,9 +1104,11 @@ void main() {
       <String, String>{'enabled': 'true'},
     );
     completed = false;
-    pendingResult.whenComplete(() {
-      completed = true;
-    });
+    unawaited(
+      pendingResult.whenComplete(() {
+        completed = true;
+      }),
+    );
     await binding.flushMicrotasks();
     expect(binding.frameScheduled, isTrue);
     expect(completed, isTrue);
@@ -1138,9 +1167,11 @@ void main() {
       <String, String>{'enabled': 'true'},
     );
     completed = false;
-    pendingResult.whenComplete(() {
-      completed = true;
-    });
+    unawaited(
+      pendingResult.whenComplete(() {
+        completed = true;
+      }),
+    );
     await binding.flushMicrotasks();
     expect(binding.frameScheduled, isTrue);
     expect(completed, isTrue);
@@ -1199,9 +1230,11 @@ void main() {
       <String, String>{'enabled': 'true'},
     );
     completed = false;
-    pendingResult.whenComplete(() {
-      completed = true;
-    });
+    unawaited(
+      pendingResult.whenComplete(() {
+        completed = true;
+      }),
+    );
     await binding.flushMicrotasks();
     expect(binding.frameScheduled, isTrue);
     expect(completed, isTrue);
@@ -1252,9 +1285,11 @@ void main() {
       FoundationServiceExtensions.reassemble.name,
       <String, String>{},
     );
-    pendingResult.whenComplete(() {
-      completed = true;
-    });
+    unawaited(
+      pendingResult.whenComplete(() {
+        completed = true;
+      }),
+    );
     await binding.flushMicrotasks();
     expect(binding.frameScheduled, isTrue);
     expect(completed, false);
@@ -1319,6 +1354,71 @@ void main() {
     expect(binding.frameScheduled, isFalse);
 
     testedExtensions.add(WidgetsServiceExtensions.showPerformanceOverlay.name);
+  });
+
+  test('Service extensions - showSemanticsDebugger', () async {
+    final Iterable<Map<String, dynamic>> extensionChangedEvents = binding
+        .getServiceExtensionStateChangedEvents('ext.flutter.showSemanticsDebugger');
+    var notifications = 0;
+    void onChanged() => notifications += 1;
+    binding.debugShowSemanticsDebuggerOverrideNotifier.addListener(onChanged);
+    addTearDown(() => binding.debugShowSemanticsDebuggerOverrideNotifier.removeListener(onChanged));
+    final int reassembledBefore = binding.reassembled;
+    Map<String, dynamic> extensionChangedEvent;
+    Map<String, dynamic> result;
+
+    expect(binding.frameScheduled, isFalse);
+    expect(binding.debugShowSemanticsDebuggerOverride, false);
+    result = await binding.testExtension(
+      WidgetsServiceExtensions.showSemanticsDebugger.name,
+      <String, String>{},
+    );
+    expect(result, <String, String>{'enabled': 'false'});
+    expect(binding.debugShowSemanticsDebuggerOverride, false);
+    expect(notifications, 0);
+    expect(extensionChangedEvents, isEmpty);
+    result = await binding.testExtension(
+      WidgetsServiceExtensions.showSemanticsDebugger.name,
+      <String, String>{'enabled': 'true'},
+    );
+    expect(result, <String, String>{'enabled': 'true'});
+    expect(binding.debugShowSemanticsDebuggerOverride, true);
+    expect(notifications, 1);
+    expect(extensionChangedEvents.length, 1);
+    extensionChangedEvent = extensionChangedEvents.last;
+    expect(extensionChangedEvent['extension'], 'ext.flutter.showSemanticsDebugger');
+    expect(extensionChangedEvent['value'], 'true');
+    result = await binding.testExtension(
+      WidgetsServiceExtensions.showSemanticsDebugger.name,
+      <String, String>{},
+    );
+    expect(result, <String, String>{'enabled': 'true'});
+    expect(binding.debugShowSemanticsDebuggerOverride, true);
+    expect(notifications, 1);
+    expect(extensionChangedEvents.length, 1);
+    result = await binding.testExtension(
+      WidgetsServiceExtensions.showSemanticsDebugger.name,
+      <String, String>{'enabled': 'false'},
+    );
+    expect(result, <String, String>{'enabled': 'false'});
+    expect(binding.debugShowSemanticsDebuggerOverride, false);
+    expect(notifications, 2);
+    expect(extensionChangedEvents.length, 2);
+    extensionChangedEvent = extensionChangedEvents.last;
+    expect(extensionChangedEvent['extension'], 'ext.flutter.showSemanticsDebugger');
+    expect(extensionChangedEvent['value'], 'false');
+    result = await binding.testExtension(
+      WidgetsServiceExtensions.showSemanticsDebugger.name,
+      <String, String>{},
+    );
+    expect(result, <String, String>{'enabled': 'false'});
+    expect(binding.debugShowSemanticsDebuggerOverride, false);
+    expect(notifications, 2);
+    expect(extensionChangedEvents.length, 2);
+    expect(binding.reassembled, reassembledBefore);
+    expect(binding.frameScheduled, isFalse);
+
+    testedExtensions.add(WidgetsServiceExtensions.showSemanticsDebugger.name);
   });
 
   test('Service extensions - timeDilation', () async {
@@ -1391,11 +1491,239 @@ void main() {
       FoundationServiceExtensions.brightnessOverride.name,
       <String, String>{},
     );
-    final String brightnessValue = result['value'] as String;
+    final brightnessValue = result['value'] as String;
 
     expect(brightnessValue, 'Brightness.light');
 
     testedExtensions.add(FoundationServiceExtensions.brightnessOverride.name);
+  });
+
+  test('Service extensions - viewMetricsOverride', () async {
+    final int viewId = binding.platformDispatcher.views.single.viewId;
+    // Every test in this file starts with no frame scheduled, and changing an
+    // override schedules one. Tear-downs run last-registered-first, so this
+    // runs after the registry is cleared, which can schedule another, and runs
+    // even when an expectation below fails.
+    addTearDown(() async {
+      if (binding.frameScheduled) {
+        await binding.doFrame();
+      }
+    });
+    addTearDown(debugClearViewMetricsOverrides);
+    // Every client listening for extension state changes has to learn about an
+    // override, not just the one that asked for it.
+    final Iterable<Map<String, dynamic>> extensionChangedEvents = binding
+        .getServiceExtensionStateChangedEvents(
+          'ext.flutter.${FoundationServiceExtensions.viewMetricsOverride.name}',
+        );
+    // The service extension machinery encodes the reply and the event as JSON
+    // before a client sees them, so the assertions below are on that form.
+    Object? encoded(Object? value) => json.decode(json.encode(value));
+    Future<Object?> call(Map<String, String> parameters) async {
+      return encoded(
+        await binding.testExtension(
+          FoundationServiceExtensions.viewMetricsOverride.name,
+          parameters,
+        ),
+      );
+    }
+
+    Object? lastEventValue() => encoded(extensionChangedEvents.last['value']);
+
+    const firstOverride = <String, Object?>{'devicePixelRatio': 3.5, 'boldText': true};
+    const firstOverrideJson = '{"boldText": true, "devicePixelRatio": 3.5}';
+    const secondOverride = <String, Object?>{
+      'textScaling': <Object?>[
+        <Object?>[1.0, 2.0],
+      ],
+    };
+    final firstOverrideReply = <String, Object?>{
+      'overrides': <String, Object?>{'$viewId': firstOverride},
+    };
+
+    // Reading with no override installed, with and without a viewId.
+    expect(await call(<String, String>{'viewId': '$viewId'}), <String, Object?>{
+      'overrides': <String, Object?>{},
+    });
+    expect(await call(<String, String>{}), <String, Object?>{'overrides': <String, Object?>{}});
+    expect(extensionChangedEvents, isEmpty);
+
+    // Installing an override. The reply and the event both carry the whole
+    // registry, whatever the call was.
+    expect(
+      await call(<String, String>{'viewId': '$viewId', 'overrides': firstOverrideJson}),
+      firstOverrideReply,
+    );
+    expect(
+      debugViewMetricsOverrides[viewId],
+      const DebugViewMetricsOverride(devicePixelRatio: 3.5, boldText: true),
+    );
+    expect(extensionChangedEvents.length, 1);
+    expect(lastEventValue(), <String, Object?>{'$viewId': firstOverride});
+
+    // Installing the same override again changes nothing, and says nothing.
+    expect(
+      await call(<String, String>{'viewId': '$viewId', 'overrides': firstOverrideJson}),
+      firstOverrideReply,
+    );
+    expect(extensionChangedEvents.length, 1);
+
+    // A second view's override: the event reports the whole registry, so that a
+    // client that missed the earlier ones is not left with half of it.
+    await call(<String, String>{
+      'viewId': '${viewId + 1}',
+      'overrides': '{"textScaling": [[1, 2]]}',
+    });
+    expect(extensionChangedEvents.length, 2);
+    expect(lastEventValue(), <String, Object?>{
+      '$viewId': firstOverride,
+      '${viewId + 1}': secondOverride,
+    });
+
+    // A parameterless read returns the whole registry.
+    expect(await call(<String, String>{}), <String, Object?>{
+      'overrides': <String, Object?>{'$viewId': firstOverride, '${viewId + 1}': secondOverride},
+    });
+    expect(extensionChangedEvents.length, 2);
+
+    await call(<String, String>{'viewId': '${viewId + 1}', 'overrides': '{}'});
+    expect(extensionChangedEvents.length, 3);
+
+    // Reading it back.
+    expect(await call(<String, String>{'viewId': '$viewId'}), firstOverrideReply);
+    expect(extensionChangedEvents.length, 3);
+
+    // Setting partial padding and systemGestureInsets works and defaults omitted edges to 0.
+    expect(
+      await call(<String, String>{
+        'viewId': '$viewId',
+        'overrides': '{"padding": {"top": 48}, "systemGestureInsets": {"left": 20, "right": 20}}',
+      }),
+      <String, Object?>{
+        'overrides': <String, Object?>{
+          '$viewId': <String, Object?>{
+            'padding': <String, Object?>{'left': 0.0, 'top': 48.0, 'right': 0.0, 'bottom': 0.0},
+            'systemGestureInsets': <String, Object?>{
+              'left': 20.0,
+              'top': 0.0,
+              'right': 20.0,
+              'bottom': 0.0,
+            },
+          },
+        },
+      },
+    );
+    expect(
+      debugViewMetricsOverrides[viewId],
+      const DebugViewMetricsOverride(
+        padding: FakeViewPadding(top: 48),
+        systemGestureInsets: FakeViewPadding(left: 20, right: 20),
+      ),
+    );
+    expect(extensionChangedEvents.length, 4);
+
+    // Restore for subsequent checks.
+    await call(<String, String>{'viewId': '$viewId', 'overrides': firstOverrideJson});
+    expect(extensionChangedEvents.length, 5);
+
+    // A malformed payload is rejected and leaves the installed override alone.
+    await expectLater(
+      call(<String, String>{'viewId': '$viewId', 'overrides': '{"devicePixelRatio": 0}'}),
+      throwsA(isA<FormatException>()),
+    );
+    expect(
+      debugViewMetricsOverrides[viewId],
+      const DebugViewMetricsOverride(devicePixelRatio: 3.5, boldText: true),
+    );
+
+    // An unparsable viewId is rejected.
+    await expectLater(
+      call(<String, String>{'viewId': 'not-a-number'}),
+      throwsA(isA<FormatException>()),
+    );
+
+    // A negative viewId is rejected.
+    await expectLater(call(<String, String>{'viewId': '-1'}), throwsA(isA<FormatException>()));
+
+    // A missing viewId is rejected when overrides is provided.
+    await expectLater(call(<String, String>{'overrides': '{}'}), throwsA(isA<FormatException>()));
+
+    // An overrides parameter that is not a JSON object, including null, is
+    // rejected and leaves the installed override alone.
+    for (final overrides in <String>['123', 'null']) {
+      await expectLater(
+        call(<String, String>{'viewId': '$viewId', 'overrides': overrides}),
+        throwsA(isA<FormatException>()),
+      );
+    }
+    expect(
+      debugViewMetricsOverrides[viewId],
+      const DebugViewMetricsOverride(devicePixelRatio: 3.5, boldText: true),
+    );
+
+    // Parameters the extension does not use, such as the isolateId that every
+    // service extension call carries, are ignored.
+    expect(
+      await call(<String, String>{'viewId': '$viewId', 'isolateId': 'isolates/123'}),
+      firstOverrideReply,
+    );
+
+    // Only a clearAll of 'true' clears.
+    expect(
+      await call(<String, String>{'viewId': '$viewId', 'clearAll': 'false'}),
+      firstOverrideReply,
+    );
+    expect(extensionChangedEvents.length, 5);
+
+    // Setting overrides to an empty object removes the entry.
+    expect(await call(<String, String>{'viewId': '$viewId', 'overrides': '{}'}), <String, Object?>{
+      'overrides': <String, Object?>{},
+    });
+    expect(debugViewMetricsOverrides, isEmpty);
+    expect(extensionChangedEvents.length, 6);
+    expect(lastEventValue(), <String, Object?>{});
+
+    // Re-installing for the clearAll test below.
+    await call(<String, String>{'viewId': '$viewId', 'overrides': firstOverrideJson});
+    expect(extensionChangedEvents.length, 7);
+
+    // Clearing everything ignores the other parameters.
+    expect(
+      await call(<String, String>{
+        'clearAll': 'true',
+        'viewId': '$viewId',
+        'overrides': '{"boldText": true}',
+      }),
+      <String, Object?>{'overrides': <String, Object?>{}},
+    );
+    expect(debugViewMetricsOverrides, isEmpty);
+    expect(extensionChangedEvents.length, 8);
+    expect(lastEventValue(), <String, Object?>{});
+
+    // Clearing again removes nothing, and says nothing.
+    await call(<String, String>{'clearAll': 'true'});
+    expect(extensionChangedEvents.length, 8);
+
+    // The extension is the way tooling installs overrides, so the whole path
+    // — handler, registry, replay, binding — is exercised once end to end. This
+    // is part of this test, not a test of its own, because the tests in this
+    // file share the binding and run in a random order: the event counts above
+    // assume that no other test has used this extension.
+    final observer = _MetricsObserver();
+    binding.addObserver(observer);
+    addTearDown(() => binding.removeObserver(observer));
+    final double realRatio = binding.platformDispatcher.implicitView!.devicePixelRatio;
+
+    await call(<String, String>{'viewId': '$viewId', 'overrides': '{"devicePixelRatio": 3.5}'});
+    expect(observer.metricsChanged, 1);
+    expect(binding.platformDispatcher.implicitView!.devicePixelRatio, 3.5);
+
+    await call(<String, String>{'clearAll': 'true'});
+    expect(observer.metricsChanged, 2);
+    expect(binding.platformDispatcher.implicitView!.devicePixelRatio, realRatio);
+    expect(extensionChangedEvents.length, 10);
+
+    testedExtensions.add(FoundationServiceExtensions.viewMetricsOverride.name);
   });
 
   test('Service extensions - activeDevToolsServerAddress', () async {
@@ -1404,7 +1732,7 @@ void main() {
       FoundationServiceExtensions.activeDevToolsServerAddress.name,
       <String, String>{},
     );
-    String serverAddress = result['value'] as String;
+    var serverAddress = result['value'] as String;
     expect(serverAddress, '');
     result = await binding.testExtension(
       FoundationServiceExtensions.activeDevToolsServerAddress.name,
@@ -1428,7 +1756,7 @@ void main() {
       FoundationServiceExtensions.connectedVmServiceUri.name,
       <String, String>{},
     );
-    String serverAddress = result['value'] as String;
+    var serverAddress = result['value'] as String;
     expect(serverAddress, '');
     result = await binding.testExtension(
       FoundationServiceExtensions.connectedVmServiceUri.name,
@@ -1445,4 +1773,11 @@ void main() {
 
     testedExtensions.add(FoundationServiceExtensions.connectedVmServiceUri.name);
   });
+}
+
+class _MetricsObserver with WidgetsBindingObserver {
+  int metricsChanged = 0;
+
+  @override
+  void didChangeMetrics() => metricsChanged += 1;
 }

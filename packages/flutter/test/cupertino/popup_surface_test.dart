@@ -9,6 +9,7 @@ library;
 
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 class _FilterTest extends StatelessWidget {
@@ -265,42 +266,40 @@ void main() {
   });
 
   // Regression test for https://github.com/flutter/flutter/issues/154887.
-  testWidgets(
-    "Applying a FadeTransition to the CupertinoPopupSurface doesn't cause transparency",
-    (WidgetTester tester) async {
-      final AnimationController controller = AnimationController(
-        duration: const Duration(milliseconds: 100),
-        vsync: const TestVSync(),
-      );
-      addTearDown(controller.dispose);
-      controller.forward();
+  testWidgets("Applying a FadeTransition to the CupertinoPopupSurface doesn't cause transparency", (
+    WidgetTester tester,
+  ) async {
+    final controller = AnimationController(
+      duration: const Duration(milliseconds: 100),
+      vsync: const TestVSync(),
+    );
+    addTearDown(controller.dispose);
+    controller.forward();
 
-      await tester.pumpWidget(
-        _FilterTest(
-          FadeTransition(
-            opacity: controller,
-            child: const CupertinoPopupSurface(child: SizedBox()),
-          ),
+    await tester.pumpWidget(
+      _FilterTest(
+        FadeTransition(
+          opacity: controller,
+          child: const CupertinoPopupSurface(child: SizedBox()),
         ),
-      );
+      ),
+    );
 
-      await tester.pump(const Duration(milliseconds: 50));
+    await tester.pump(const Duration(milliseconds: 50));
 
-      // Golden should display a CupertinoPopupSurface with no transparency
-      // directly underneath the surface. A small amount of transparency should be
-      // present on the upper-left corner of the screen.
-      //
-      // If transparency (gray and white grid) is present underneath the surface,
-      // the blendmode is being incorrectly applied.
-      await expectLater(
-        find.byType(CupertinoApp),
-        matchesGoldenFile('cupertinoPopupSurface.blendmode-fix.0.png'),
-      );
+    // Golden should display a CupertinoPopupSurface with no transparency
+    // directly underneath the surface. A small amount of transparency should be
+    // present on the upper-left corner of the screen.
+    //
+    // If transparency (gray and white grid) is present underneath the surface,
+    // the blendmode is being incorrectly applied.
+    await expectLater(
+      find.byType(CupertinoApp),
+      matchesGoldenFile('cupertinoPopupSurface.blendmode-fix.0.png'),
+    );
 
-      await tester.pumpAndSettle();
-    },
-    variant: TargetPlatformVariant.only(TargetPlatform.iOS),
-  );
+    await tester.pumpAndSettle();
+  }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 
   // Golden displays a CupertinoPopupSurface with all enabled features.
   //
@@ -337,5 +336,28 @@ void main() {
       find.byType(CupertinoApp),
       matchesGoldenFile('cupertinoPopupSurface.composition.png'),
     );
+  });
+
+  // Regression test for https://github.com/flutter/flutter/issues/182066.
+  testWidgets('CupertinoPopupSurface uses unbounded blur', (WidgetTester tester) async {
+    void expectContainsUnboundedBlur() {
+      var foundBlur = false;
+      for (final Layer layer in tester.layers) {
+        if (layer is BackdropFilterLayer) {
+          if (layer.toString().contains('blur')) {
+            expect(layer.toString(), isNot(contains('bounds: ')));
+            foundBlur = true;
+          }
+        }
+      }
+      expect(foundBlur, isTrue);
+    }
+
+    await tester.pumpWidget(
+      const CupertinoApp(
+        home: Center(child: CupertinoPopupSurface(child: Text('X'))),
+      ),
+    );
+    expectContainsUnboundedBlur();
   });
 }

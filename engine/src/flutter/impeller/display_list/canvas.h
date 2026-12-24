@@ -20,6 +20,7 @@
 #include "impeller/entity/contents/clip_contents.h"
 #include "impeller/entity/contents/solid_rrect_like_blur_contents.h"
 #include "impeller/entity/contents/text_contents.h"
+#include "impeller/entity/contents/uber_sdf_parameters.h"
 #include "impeller/entity/entity.h"
 #include "impeller/entity/entity_pass_clip_stack.h"
 #include "impeller/entity/geometry/geometry.h"
@@ -34,6 +35,8 @@
 #include "impeller/geometry/vector.h"
 #include "impeller/renderer/snapshot.h"
 #include "impeller/typographer/text_frame.h"
+#include "third_party/abseil-cpp/absl/status/status.h"
+#include "third_party/abseil-cpp/absl/status/statusor.h"
 
 namespace impeller {
 
@@ -45,6 +48,9 @@ struct BackdropData {
   // multiple backdrops that share an identical filter.
   std::optional<Snapshot> shared_filter_snapshot;
   std::shared_ptr<flutter::DlImageFilter> last_backdrop;
+  // The union of the coverage bounding boxes for all backdrop filters
+  // that share this backdrop_id.
+  Rect coverage_union;
 };
 
 struct CanvasStackEntry {
@@ -96,52 +102,43 @@ enum class ContentBoundsPromise {
   kMayClipContents,
 };
 
-struct LazyRenderingConfig {
-  std::unique_ptr<EntityPassTarget> entity_pass_target;
-  std::unique_ptr<InlinePassContext> inline_pass_context;
+class LazyRenderingConfig {
+ public:
+  LazyRenderingConfig(ContentContext& renderer,
+                      std::unique_ptr<EntityPassTarget> p_entity_pass_target);
+
+  LazyRenderingConfig(LazyRenderingConfig&&) = default;
 
   /// Whether or not the clear color texture can still be updated.
-  bool IsApplyingClearColor() const { return !inline_pass_context->IsActive(); }
+  bool IsApplyingClearColor() const;
 
-  LazyRenderingConfig(ContentContext& renderer,
-                      std::unique_ptr<EntityPassTarget> p_entity_pass_target)
-      : entity_pass_target(std::move(p_entity_pass_target)) {
-    inline_pass_context =
-        std::make_unique<InlinePassContext>(renderer, *entity_pass_target);
-  }
+  EntityPassTarget* GetEntityPassTarget() const;
 
-  LazyRenderingConfig(ContentContext& renderer,
-                      std::unique_ptr<EntityPassTarget> entity_pass_target,
-                      std::unique_ptr<InlinePassContext> inline_pass_context)
-      : entity_pass_target(std::move(entity_pass_target)),
-        inline_pass_context(std::move(inline_pass_context)) {}
+  InlinePassContext* GetInlinePassContext() const;
+
+ private:
+  std::unique_ptr<EntityPassTarget> entity_pass_target_;
+  std::unique_ptr<InlinePassContext> inline_pass_context_;
 };
 
 class Canvas {
  public:
   static constexpr uint32_t kMaxDepth = 1 << 24;
 
-  using BackdropFilterProc = std::function<std::shared_ptr<FilterContents>(
-      FilterInput::Ref,
-      const Matrix& effect_transform,
-      Entity::RenderingMode rendering_mode)>;
+  static absl::StatusOr<Canvas> Create(
+      ContentContext& renderer,
+      const RenderTarget& render_target,
+      bool is_onscreen,
+      bool requires_readback,
+      std::optional<Rect> cull_rect = std::nullopt);
 
-  Canvas(ContentContext& renderer,
-         const RenderTarget& render_target,
-         bool is_onscreen,
-         bool requires_readback);
+  static absl::StatusOr<Canvas> Create(ContentContext& renderer,
+                                       const RenderTarget& render_target,
+                                       bool is_onscreen,
+                                       bool requires_readback,
+                                       IRect32 cull_rect);
 
-  explicit Canvas(ContentContext& renderer,
-                  const RenderTarget& render_target,
-                  bool is_onscreen,
-                  bool requires_readback,
-                  Rect cull_rect);
-
-  explicit Canvas(ContentContext& renderer,
-                  const RenderTarget& render_target,
-                  bool is_onscreen,
-                  bool requires_readback,
-                  IRect32 cull_rect);
+  Canvas(Canvas&&) = default;
 
   ~Canvas() = default;
 
@@ -149,6 +146,10 @@ class Canvas {
   ///        within the same layer
   void SetBackdropData(std::unordered_map<int64_t, BackdropData> backdrop_data,
                        size_t backdrop_count);
+
+  const std::unordered_map<int64_t, BackdropData>& GetBackdropData() const {
+    return backdrop_data_;
+  }
 
   /// @brief Return the culling bounds of the current render target, or nullopt
   ///        if there is no coverage.
@@ -245,6 +246,18 @@ class Canvas {
                      Point position,
                      const Paint& paint);
 
+  /// @brief Get the path that DrawTextFrame renders `text_frame` with instead
+  ///        of the glyph atlas.
+  ///
+  /// Text that is too large under `transform` is rendered as a path when one
+  /// is available. Such text doesn't need to be added to the glyph atlas.
+  ///
+  /// @return The path, or `std::nullopt` if `text_frame` is rendered with the
+  ///         glyph atlas.
+  static std::optional<flutter::DlPath> GetTextFramePath(
+      const TextFrame& text_frame,
+      const Matrix& transform);
+
   void DrawVertices(const std::shared_ptr<VerticesGeometry>& vertices,
                     BlendMode blend_mode,
                     const Paint& paint);
@@ -270,6 +283,11 @@ class Canvas {
   // Visible for testing.
   bool RequiresReadback() const { return requires_readback_; }
 
+  // Visible for testing.
+  Scalar GetDistributedOpacity() const {
+    return transform_stack_.back().distributed_opacity;
+  }
+
   // Whether the current device has the capabilities to blit an offscreen
   // texture into the onscreen.
   //
@@ -284,32 +302,23 @@ class Canvas {
   /// are generated.
   bool EnsureFinalMipmapGeneration() const;
 
+  /// Returns true if the paint is compatible with SDF rendering.
+  ///
+  static bool IsCompatibleWithSDFRendering(const Paint& paint,
+                                           const Matrix& transform = Matrix());
+
  private:
-  class RRectLikeBlurShape {
+  class BlurShape {
    public:
-    virtual ~RRectLikeBlurShape() = default;
-    virtual std::shared_ptr<SolidRRectLikeBlurContents> BuildBlurContent() = 0;
-    virtual Geometry& BuildGeometry(Rect rect, Scalar radius) = 0;
+    virtual ~BlurShape() = default;
+    virtual Rect GetBounds() const = 0;
+    virtual std::shared_ptr<SolidBlurContents> BuildBlurContent(
+        Sigma sigma) = 0;
+    virtual const Geometry& BuildDrawGeometry() = 0;
   };
-
-  class RRectBlurShape : public RRectLikeBlurShape {
-   public:
-    std::shared_ptr<SolidRRectLikeBlurContents> BuildBlurContent() override;
-    Geometry& BuildGeometry(Rect rect, Scalar radius) override;
-
-   private:
-    std::optional<RoundRectGeometry> geom_;  // optional stack allocation
-  };
-
-  class RSuperellipseBlurShape : public RRectLikeBlurShape {
-   public:
-    std::shared_ptr<SolidRRectLikeBlurContents> BuildBlurContent() override;
-    Geometry& BuildGeometry(Rect rect, Scalar radius) override;
-
-   private:
-    std::optional<RoundSuperellipseGeometry>
-        geom_;  // optional stack allocation
-  };
+  class RRectBlurShape;
+  class RSuperellipseBlurShape;
+  class PathBlurShape;
 
   ContentContext& renderer_;
   RenderTarget render_target_;
@@ -346,6 +355,11 @@ class Canvas {
 
   uint64_t current_depth_ = 0u;
 
+  Canvas(ContentContext& renderer,
+         const RenderTarget& render_target,
+         bool is_onscreen,
+         bool requires_readback);
+
   Point GetGlobalPassPosition() const;
 
   // clip depth of the previous save or 0.
@@ -358,25 +372,39 @@ class Canvas {
   /// @brief Skip all rendering/clipping entities until next restore.
   void SkipUntilMatchingRestore(size_t total_content_depth);
 
-  void SetupRenderPass();
+  absl::Status SetupRenderPass();
 
-  /// @brief  Ends the current render pass, saving the result as a texture, and
-  ///         thenrestart it with the backdrop cleared to the previous contents.
+  /// @brief  Ends the current render pass, obtains its color texture (resolving
+  ///         MSAA if active), and starts a new render pass initialized with the
+  ///         previous backdrop contents and active clips.
   ///
   /// The returned texture is used as the input for backdrop filters and
   /// emulated advanced blends. Returns nullptr if there was a validation
   /// failure.
+  ///
+  /// Starting a new render pass clears the depth and stencil buffers. When the
+  /// new pass uses a different color attachment (the MSAA path or switching to
+  /// the root target), this method draws the previous backdrop texture into the
+  /// new pass (`TextureContents` with `BlendMode::kSrc`); when reusing the same
+  /// non-MSAA target, the pass reloads color directly via `LoadAction::kLoad`
+  /// and skips the draw. In both cases, it replays active clips for the current
+  /// subpass from [clip_coverage_stack_] whose `clip_depth` exceeds the current
+  /// depth, restoring both scissor rects and depth-buffer clip geometry.
   ///
   /// [should_remove_texture] defaults to false. If true, the render target
   /// texture is removed from the entity pass target. This allows the texture to
   /// be cached by the canvas dispatcher for usage in the backdrop filter reuse
   /// mechanism.
   ///
-  /// [should_use_onscreen] defaults to false. If true, the results are flipped
-  /// to the onscreen render target. This will set requires_readback_ to false.
-  /// This action is only safe to perform when there are no more backdrop
-  /// filters or advanced blends, or no more backdrop filters and the device
-  /// supports framebuffer fetch.
+  /// [should_use_onscreen] defaults to false. If true, the new render pass
+  /// targets the original root render target (which may be onscreen or an
+  /// offscreen snapshot) and sets requires_readback_ to false. Only set by the
+  /// backdrop-filter path on the root pass when `backdrop_count_ == 0` and the
+  /// device supports framebuffer fetch.
+  ///
+  /// [post_depth_increment] defaults to false. If true, clip replay compares
+  /// against `current_depth_ - 1` because the blended entity's depth is already
+  /// assigned (even when reused), so replay must include clips at that depth.
   std::shared_ptr<Texture> FlipBackdrop(Point global_pass_position,
                                         bool should_remove_texture = false,
                                         bool should_use_onscreen = false,
@@ -390,25 +418,56 @@ class Canvas {
 
   void Reset();
 
-  void AddRenderEntityWithFiltersToCurrentPass(Entity& entity,
-                                               const Geometry* geometry,
-                                               const Paint& paint,
-                                               bool reuse_depth = false);
+  void AddRenderEntityWithFiltersToCurrentPass(
+      Entity& entity,
+      const Geometry* geometry,
+      const Paint& paint,
+      bool reuse_depth = false,
+      std::shared_ptr<Contents> override_contents = nullptr);
+
+  /// @brief  Adds a rendering entity using the UberSDF pipeline
+  ///         to the current render pass.
+  ///
+  /// @param  paint            The paint style to apply.
+  /// @param  params           The SDF parameters for the shape.
+  /// @param  reuse_depth       Whether to reuse the current depth value or
+  ///                          allocate a new depth layer.
+  /// @param  shape_transform  An optional transform applied to the shape
+  ///                          relative to the current canvas transform.
+  void AddRenderSDFEntityToCurrentPass(
+      const Paint& paint,
+      UberSDFParameters params,
+      bool reuse_depth = false,
+      const std::optional<Matrix>& shape_transform = std::nullopt);
 
   void AddRenderEntityToCurrentPass(Entity& entity, bool reuse_depth = false);
 
-  bool AttemptDrawBlurredRRect(const Rect& rect,
-                               Size corner_radii,
-                               const Paint& paint);
+  /// Returns true if this operation is consistent with a DrawShadow-like
+  /// operation.
+  static bool IsShadowBlurDrawOperation(const Paint& paint);
 
-  bool AttemptDrawBlurredRSuperellipse(const Rect& rect,
-                                       Size corner_radii,
+  bool AttemptDrawLineSDF(const Point& p0,
+                          const Point& p1,
+                          const Paint& paint,
+                          bool reuse_depth);
+
+  bool AttemptDrawAntialiasedCircle(const Point& center,
+                                    Scalar radius,
+                                    const Paint& paint);
+
+  /// Returns the radius common to both width and height of all corners,
+  /// or -1 if the radii are not uniform.
+  static Scalar GetCommonRRectLikeRadius(const RoundingRadii& radii);
+
+  bool AttemptDrawBlurredPathSource(const PathSource& source,
+                                    const Paint& paint);
+
+  bool AttemptDrawBlurredRRect(const RoundRect& round_rect, const Paint& paint);
+
+  bool AttemptDrawBlurredRSuperellipse(const RoundSuperellipse& rse,
                                        const Paint& paint);
 
-  bool AttemptDrawBlurredRRectLike(const Rect& rect,
-                                   Size corner_radii,
-                                   const Paint& paint,
-                                   RRectLikeBlurShape& shape);
+  bool AttemptDrawBlur(BlurShape& shape, const Paint& paint);
 
   /// For simple DrawImageRect calls, optimize any draws with a color filter
   /// into the corresponding atlas draw.
@@ -432,6 +491,8 @@ class Canvas {
   Canvas(const Canvas&) = delete;
 
   Canvas& operator=(const Canvas&) = delete;
+
+  Canvas& operator=(Canvas&&) = delete;
 };
 
 }  // namespace impeller

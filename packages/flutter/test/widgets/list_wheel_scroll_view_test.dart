@@ -8,10 +8,11 @@
 library;
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../image_data.dart';
 import '../rendering/rendering_tester.dart' show TestCallbackPainter, TestClipPaintingContext;
 
 void main() {
@@ -33,7 +34,7 @@ void main() {
     expect(renderObject.clipBehavior, equals(Clip.hardEdge));
 
     // 2nd, check that the painting context has received the default clip behavior.
-    final TestClipPaintingContext context = TestClipPaintingContext();
+    final context = TestClipPaintingContext();
     renderObject.paint(context, Offset.zero);
     expect(context.clipBehavior, equals(Clip.hardEdge));
 
@@ -84,9 +85,9 @@ void main() {
     });
 
     testWidgets('FixedExtentScrollController onAttach, onDetach', (WidgetTester tester) async {
-      int attach = 0;
-      int detach = 0;
-      final FixedExtentScrollController controller = FixedExtentScrollController(
+      var attach = 0;
+      var detach = 0;
+      final controller = FixedExtentScrollController(
         onAttach: (_) {
           attach++;
         },
@@ -120,7 +121,7 @@ void main() {
 
     // Regression test for https://github.com/flutter/flutter/issues/162972
     testWidgets('FixedExtentScrollController keepScrollOffset', (WidgetTester tester) async {
-      final PageStorageBucket bucket = PageStorageBucket();
+      final bucket = PageStorageBucket();
 
       Widget buildFrame(ScrollController controller) {
         return Directionality(
@@ -142,7 +143,7 @@ void main() {
         );
       }
 
-      FixedExtentScrollController controller = FixedExtentScrollController(initialItem: 2);
+      var controller = FixedExtentScrollController(initialItem: 2);
       addTearDown(controller.dispose);
       await tester.pumpWidget(buildFrame(controller));
       expect(controller.selectedItem, 2);
@@ -184,9 +185,7 @@ void main() {
 
     // Regression test for https://github.com/flutter/flutter/issues/162972
     test('FixedExtentScrollController debugLabel', () {
-      final FixedExtentScrollController controller = FixedExtentScrollController(
-        debugLabel: 'MyCustomWidget',
-      );
+      final controller = FixedExtentScrollController(debugLabel: 'MyCustomWidget');
       expect(controller.debugLabel, 'MyCustomWidget');
       expect(controller.toString(), contains('MyCustomWidget'));
     });
@@ -237,7 +236,7 @@ void main() {
 
   group('infinite scrolling', () {
     testWidgets('infinite looping list', (WidgetTester tester) async {
-      final FixedExtentScrollController controller = FixedExtentScrollController();
+      final controller = FixedExtentScrollController();
       addTearDown(controller.dispose);
 
       await tester.pumpWidget(
@@ -279,7 +278,7 @@ void main() {
     });
 
     testWidgets('infinite child builder', (WidgetTester tester) async {
-      final FixedExtentScrollController controller = FixedExtentScrollController();
+      final controller = FixedExtentScrollController();
       addTearDown(controller.dispose);
 
       await tester.pumpWidget(
@@ -317,9 +316,9 @@ void main() {
 
     testWidgets('child builder with lower and upper limits', (WidgetTester tester) async {
       // Adjust the content dimensions at the end of `RenderListWheelViewport.performLayout()`
-      final List<int> paintedChildren = <int>[];
+      final paintedChildren = <int>[];
 
-      final FixedExtentScrollController controller = FixedExtentScrollController(initialItem: -10);
+      final controller = FixedExtentScrollController(initialItem: -10);
       addTearDown(controller.dispose);
 
       await tester.pumpWidget(
@@ -367,49 +366,47 @@ void main() {
   });
 
   group('layout', () {
-    testWidgets(
-      'Flings with high velocity should not break the children lower and upper limits',
-      (WidgetTester tester) async {
-        // Regression test for https://github.com/flutter/flutter/issues/112526
-        final FixedExtentScrollController controller = FixedExtentScrollController();
-        addTearDown(controller.dispose);
+    testWidgets('Flings with high velocity should not break the children lower and upper limits', (
+      WidgetTester tester,
+    ) async {
+      // Regression test for https://github.com/flutter/flutter/issues/112526
+      final controller = FixedExtentScrollController();
+      addTearDown(controller.dispose);
 
-        Widget buildFrame() {
-          return Directionality(
-            textDirection: TextDirection.ltr,
-            child: ListWheelScrollView.useDelegate(
-              physics: const FixedExtentScrollPhysics(),
-              controller: controller,
-              itemExtent: 400.0,
-              onSelectedItemChanged: (_) {},
-              childDelegate: ListWheelChildBuilderDelegate(
-                builder: (BuildContext context, int index) {
-                  if (index < 0 || index > 5) {
-                    return null;
-                  }
-                  return SizedBox(width: 400.0, height: 400.0, child: Text(index.toString()));
-                },
-              ),
+      Widget buildFrame() {
+        return Directionality(
+          textDirection: TextDirection.ltr,
+          child: ListWheelScrollView.useDelegate(
+            physics: const FixedExtentScrollPhysics(),
+            controller: controller,
+            itemExtent: 400.0,
+            onSelectedItemChanged: (_) {},
+            childDelegate: ListWheelChildBuilderDelegate(
+              builder: (BuildContext context, int index) {
+                if (index < 0 || index > 5) {
+                  return null;
+                }
+                return SizedBox(width: 400.0, height: 400.0, child: Text(index.toString()));
+              },
             ),
-          );
-        }
+          ),
+        );
+      }
 
-        await tester.pumpWidget(buildFrame());
-        expect(tester.renderObject(find.text('0')).attached, true);
-        expect(tester.renderObject(find.text('1')).attached, true);
-        expect(find.text('2'), findsNothing);
-        expect(controller.selectedItem, 0);
+      await tester.pumpWidget(buildFrame());
+      expect(tester.renderObject(find.text('0')).attached, true);
+      expect(tester.renderObject(find.text('1')).attached, true);
+      expect(find.text('2'), findsNothing);
+      expect(controller.selectedItem, 0);
 
-        // Flings with high velocity and stop at the child boundary.
-        await tester.fling(find.byType(ListWheelScrollView), const Offset(0.0, 40000.0), 8000.0);
-        expect(controller.selectedItem, 0);
-      },
-      variant: TargetPlatformVariant(TargetPlatform.values.toSet()),
-    );
+      // Flings with high velocity and stop at the child boundary.
+      await tester.fling(find.byType(ListWheelScrollView), const Offset(0.0, 40000.0), 8000.0);
+      expect(controller.selectedItem, 0);
+    }, variant: TargetPlatformVariant(TargetPlatform.values.toSet()));
 
     // Regression test for https://github.com/flutter/flutter/issues/90953
     testWidgets('ListWheelScrollView childDelegate update test 2', (WidgetTester tester) async {
-      final FixedExtentScrollController controller = FixedExtentScrollController(initialItem: 2);
+      final controller = FixedExtentScrollController(initialItem: 2);
       addTearDown(controller.dispose);
 
       Widget buildFrame(int childCount) {
@@ -469,7 +466,7 @@ void main() {
 
     // Regression test for https://github.com/flutter/flutter/issues/58144
     testWidgets('ListWheelScrollView childDelegate update test', (WidgetTester tester) async {
-      final FixedExtentScrollController controller = FixedExtentScrollController();
+      final controller = FixedExtentScrollController();
       addTearDown(controller.dispose);
 
       Widget buildFrame(int childCount) {
@@ -554,8 +551,8 @@ void main() {
     });
 
     testWidgets('builder is never called twice for same index', (WidgetTester tester) async {
-      final Set<int> builtChildren = <int>{};
-      final FixedExtentScrollController controller = FixedExtentScrollController();
+      final builtChildren = <int>{};
+      final controller = FixedExtentScrollController();
       addTearDown(controller.dispose);
 
       await tester.pumpWidget(
@@ -589,7 +586,7 @@ void main() {
     testWidgets('only visible children are maintained as children of the rendered viewport', (
       WidgetTester tester,
     ) async {
-      final FixedExtentScrollController controller = FixedExtentScrollController();
+      final controller = FixedExtentScrollController();
       addTearDown(controller.dispose);
 
       await tester.pumpWidget(
@@ -606,7 +603,7 @@ void main() {
         ),
       );
 
-      final RenderListWheelViewport viewport =
+      final viewport =
           tester.renderObject(find.byType(ListWheelViewport)) as RenderListWheelViewport;
 
       // Item 0 is in the middle. There are 3 children visible after it, so the
@@ -627,7 +624,7 @@ void main() {
     });
 
     testWidgets('a tighter squeeze lays out more children', (WidgetTester tester) async {
-      final FixedExtentScrollController controller = FixedExtentScrollController(initialItem: 10);
+      final controller = FixedExtentScrollController(initialItem: 10);
       addTearDown(controller.dispose);
 
       await tester.pumpWidget(
@@ -644,7 +641,7 @@ void main() {
         ),
       );
 
-      final RenderListWheelViewport viewport =
+      final viewport =
           tester.renderObject(find.byType(ListWheelViewport)) as RenderListWheelViewport;
 
       // The screen is vertically 600px. Since the middle item is centered,
@@ -710,9 +707,9 @@ void main() {
 
   group('pre-transform viewport', () {
     testWidgets('ListWheelScrollView starts and ends from the middle', (WidgetTester tester) async {
-      final ScrollController controller = ScrollController();
+      final controller = ScrollController();
       addTearDown(controller.dispose);
-      final List<int> paintedChildren = <int>[];
+      final paintedChildren = <int>[];
 
       await tester.pumpWidget(
         Directionality(
@@ -757,9 +754,9 @@ void main() {
     testWidgets('A child gets painted as soon as its first pixel is in the viewport', (
       WidgetTester tester,
     ) async {
-      final ScrollController controller = ScrollController(initialScrollOffset: 50.0);
+      final controller = ScrollController(initialScrollOffset: 50.0);
       addTearDown(controller.dispose);
-      final List<int> paintedChildren = <int>[];
+      final paintedChildren = <int>[];
 
       await tester.pumpWidget(
         Directionality(
@@ -796,9 +793,9 @@ void main() {
     testWidgets('A child is no longer painted after its last pixel leaves the viewport', (
       WidgetTester tester,
     ) async {
-      final ScrollController controller = ScrollController(initialScrollOffset: 250.0);
+      final controller = ScrollController(initialScrollOffset: 250.0);
       addTearDown(controller.dispose);
-      final List<int> paintedChildren = <int>[];
+      final paintedChildren = <int>[];
 
       await tester.pumpWidget(
         Directionality(
@@ -877,7 +874,7 @@ void main() {
         ),
       );
 
-      final RenderListWheelViewport viewport =
+      final viewport =
           tester.renderObject(find.byType(ListWheelViewport)) as RenderListWheelViewport;
       expect(
         viewport,
@@ -905,7 +902,7 @@ void main() {
     });
 
     testWidgets('Curve the wheel to the left', (WidgetTester tester) async {
-      final ScrollController controller = ScrollController(initialScrollOffset: 300.0);
+      final controller = ScrollController(initialScrollOffset: 300.0);
       addTearDown(controller.dispose);
 
       await tester.pumpWidget(
@@ -934,7 +931,7 @@ void main() {
     testWidgets('Scrolling, diameterRatio, perspective all changes matrix', (
       WidgetTester tester,
     ) async {
-      final ScrollController controller = ScrollController(initialScrollOffset: 200.0);
+      final controller = ScrollController(initialScrollOffset: 200.0);
       addTearDown(controller.dispose);
 
       await tester.pumpWidget(
@@ -948,7 +945,7 @@ void main() {
         ),
       );
 
-      final RenderListWheelViewport viewport =
+      final viewport =
           tester.renderObject(find.byType(ListWheelViewport)) as RenderListWheelViewport;
       expect(
         viewport,
@@ -1087,7 +1084,7 @@ void main() {
     });
 
     testWidgets('offAxisFraction, magnification changes matrix', (WidgetTester tester) async {
-      final ScrollController controller = ScrollController(initialScrollOffset: 200.0);
+      final controller = ScrollController(initialScrollOffset: 200.0);
       addTearDown(controller.dispose);
 
       await tester.pumpWidget(
@@ -1102,7 +1099,7 @@ void main() {
         ),
       );
 
-      final RenderListWheelViewport viewport =
+      final viewport =
           tester.renderObject(find.byType(ListWheelViewport)) as RenderListWheelViewport;
       expect(
         viewport,
@@ -1172,7 +1169,7 @@ void main() {
 
   group('scroll notifications', () {
     testWidgets('no onSelectedItemChanged callback on first build', (WidgetTester tester) async {
-      bool itemChangeCalled = false;
+      var itemChangeCalled = false;
       void onItemChange(int _) {
         itemChangeCalled = true;
       }
@@ -1194,7 +1191,7 @@ void main() {
     testWidgets('onSelectedItemChanged when a new item is closest to center', (
       WidgetTester tester,
     ) async {
-      final List<int> selectedItems = <int>[];
+      final selectedItems = <int>[];
 
       await tester.pumpWidget(
         Directionality(
@@ -1235,7 +1232,7 @@ void main() {
     testWidgets('onSelectedItemChanged with new change reporting behavior', (
       WidgetTester tester,
     ) async {
-      final List<int> selectedItems = <int>[];
+      final selectedItems = <int>[];
 
       await tester.pumpWidget(
         Directionality(
@@ -1279,7 +1276,7 @@ void main() {
     });
 
     testWidgets('onSelectedItemChanged reports only in valid range', (WidgetTester tester) async {
-      final List<int> selectedItems = <int>[];
+      final selectedItems = <int>[];
 
       await tester.pumpWidget(
         Directionality(
@@ -1302,7 +1299,7 @@ void main() {
       // First move back past the beginning.
       await scrollGesture.moveBy(const Offset(0.0, 70.0));
 
-      for (double verticalOffset = 0.0; verticalOffset > -2000.0; verticalOffset -= 10.0) {
+      for (var verticalOffset = 0.0; verticalOffset > -2000.0; verticalOffset -= 10.0) {
         // Then gradually move down by a total vertical extent much higher than
         // the scrollable extent.
         await scrollGesture.moveTo(Offset(0.0, verticalOffset));
@@ -1317,9 +1314,9 @@ void main() {
 
   group('scroll controller', () {
     testWidgets('initialItem', (WidgetTester tester) async {
-      final FixedExtentScrollController controller = FixedExtentScrollController(initialItem: 10);
+      final controller = FixedExtentScrollController(initialItem: 10);
       addTearDown(controller.dispose);
-      final List<int> paintedChildren = <int>[];
+      final paintedChildren = <int>[];
 
       await tester.pumpWidget(
         Directionality(
@@ -1346,9 +1343,9 @@ void main() {
     });
 
     testWidgets('controller jump', (WidgetTester tester) async {
-      final FixedExtentScrollController controller = FixedExtentScrollController(initialItem: 10);
+      final controller = FixedExtentScrollController(initialItem: 10);
       addTearDown(controller.dispose);
-      final List<int> paintedChildren = <int>[];
+      final paintedChildren = <int>[];
 
       await tester.pumpWidget(
         Directionality(
@@ -1381,9 +1378,9 @@ void main() {
     });
 
     testWidgets('controller animateToItem', (WidgetTester tester) async {
-      final FixedExtentScrollController controller = FixedExtentScrollController(initialItem: 10);
+      final controller = FixedExtentScrollController(initialItem: 10);
       addTearDown(controller.dispose);
-      final List<int> paintedChildren = <int>[];
+      final paintedChildren = <int>[];
 
       await tester.pumpWidget(
         Directionality(
@@ -1417,8 +1414,8 @@ void main() {
     });
 
     testWidgets('onSelectedItemChanged and controller are in sync', (WidgetTester tester) async {
-      final List<int> selectedItems = <int>[];
-      final FixedExtentScrollController controller = FixedExtentScrollController(initialItem: 10);
+      final selectedItems = <int>[];
+      final controller = FixedExtentScrollController(initialItem: 10);
       addTearDown(controller.dispose);
 
       await tester.pumpWidget(
@@ -1471,7 +1468,7 @@ void main() {
       await tester.drag(find.byType(ListWheelScrollView), const Offset(0.0, -500.0));
       await tester.pump();
 
-      final FixedExtentScrollController controller1 = FixedExtentScrollController(initialItem: 30);
+      final controller1 = FixedExtentScrollController(initialItem: 30);
       addTearDown(controller1.dispose);
 
       // Attaching first controller.
@@ -1496,7 +1493,7 @@ void main() {
       expect(controller1.selectedItem, 50);
       expect(controller1.position.pixels, 5000.0);
 
-      final FixedExtentScrollController controller2 = FixedExtentScrollController(initialItem: 33);
+      final controller2 = FixedExtentScrollController(initialItem: 33);
       addTearDown(controller2.dispose);
 
       // Attaching the second controller.
@@ -1542,7 +1539,7 @@ void main() {
     });
 
     testWidgets('controller can be reused', (WidgetTester tester) async {
-      final FixedExtentScrollController controller = FixedExtentScrollController(initialItem: 3);
+      final controller = FixedExtentScrollController(initialItem: 3);
       addTearDown(controller.dispose);
 
       await tester.pumpWidget(
@@ -1595,9 +1592,9 @@ void main() {
     testWidgets('fling velocities too low snaps back to the same item', (
       WidgetTester tester,
     ) async {
-      final FixedExtentScrollController controller = FixedExtentScrollController(initialItem: 40);
+      final controller = FixedExtentScrollController(initialItem: 40);
       addTearDown(controller.dispose);
-      final List<double> scrolledPositions = <double>[];
+      final scrolledPositions = <double>[];
 
       await tester.pumpWidget(
         Directionality(
@@ -1644,9 +1641,9 @@ void main() {
     testWidgets(
       'high fling velocities lands exactly on items',
       (WidgetTester tester) async {
-        final FixedExtentScrollController controller = FixedExtentScrollController(initialItem: 40);
+        final controller = FixedExtentScrollController(initialItem: 40);
         addTearDown(controller.dispose);
-        final List<double> scrolledPositions = <double>[];
+        final scrolledPositions = <double>[];
 
         await tester.pumpWidget(
           Directionality(
@@ -1707,8 +1704,8 @@ void main() {
 
   testWidgets('ListWheelScrollView getOffsetToReveal', (WidgetTester tester) async {
     List<Widget> outerChildren;
-    final List<Widget> innerChildren = List<Widget>.generate(10, (int index) => Container());
-    final ScrollController controller = ScrollController(initialScrollOffset: 300.0);
+    final innerChildren = List<Widget>.generate(10, (int index) => Container());
+    final controller = ScrollController(initialScrollOffset: 300.0);
     addTearDown(controller.dispose);
 
     await tester.pumpWidget(
@@ -1723,9 +1720,8 @@ void main() {
               itemExtent: 100.0,
               children: outerChildren = List<Widget>.generate(10, (int i) {
                 return Center(
-                  child: innerChildren[i] = SizedBox(
-                    height: 50.0,
-                    width: 50.0,
+                  child: innerChildren[i] = SizedBox.square(
+                    dimension: 50.0,
                     child: Text('Item $i'),
                   ),
                 );
@@ -1794,7 +1790,7 @@ void main() {
   });
 
   testWidgets('will not assert on getOffsetToReveal Axis', (WidgetTester tester) async {
-    final ScrollController controller = ScrollController(initialScrollOffset: 300.0);
+    final controller = ScrollController(initialScrollOffset: 300.0);
     addTearDown(controller.dispose);
 
     await tester.pumpWidget(
@@ -1825,8 +1821,8 @@ void main() {
 
   testWidgets('ListWheelScrollView showOnScreen', (WidgetTester tester) async {
     List<Widget> outerChildren;
-    final List<Widget> innerChildren = List<Widget>.generate(10, (int index) => Container());
-    final ScrollController controller = ScrollController(initialScrollOffset: 300.0);
+    final innerChildren = List<Widget>.generate(10, (int index) => Container());
+    final controller = ScrollController(initialScrollOffset: 300.0);
     addTearDown(controller.dispose);
 
     await tester.pumpWidget(
@@ -1841,9 +1837,8 @@ void main() {
               itemExtent: 100.0,
               children: outerChildren = List<Widget>.generate(10, (int i) {
                 return Center(
-                  child: innerChildren[i] = SizedBox(
-                    height: 50.0,
-                    width: 50.0,
+                  child: innerChildren[i] = SizedBox.square(
+                    dimension: 50.0,
                     child: Text('Item $i'),
                   ),
                 );
@@ -1882,11 +1877,11 @@ void main() {
 
   group('gestures', () {
     testWidgets('ListWheelScrollView allows taps for on its children', (WidgetTester tester) async {
-      final FixedExtentScrollController controller = FixedExtentScrollController(initialItem: 10);
+      final controller = FixedExtentScrollController(initialItem: 10);
       addTearDown(controller.dispose);
-      final List<int> children = List<int>.generate(100, (int index) => index);
-      final List<int> paintedChildren = <int>[];
-      final Set<int> tappedChildren = <int>{};
+      final children = List<int>.generate(100, (int index) => index);
+      final paintedChildren = <int>[];
+      final tappedChildren = <int>{};
 
       await tester.pumpWidget(
         Directionality(
@@ -1901,9 +1896,8 @@ void main() {
                     onTap: () {
                       tappedChildren.add(index);
                     },
-                    child: SizedBox(
-                      width: 100,
-                      height: 100,
+                    child: SizedBox.square(
+                      dimension: 100.0,
                       child: CustomPaint(
                         painter: TestCallbackPainter(
                           onPaint: () {
@@ -1922,7 +1916,7 @@ void main() {
       // Screen is 600px tall. Item 10 is in the center and each item is 100px tall.
       expect(paintedChildren, <int>[7, 8, 9, 10, 11, 12, 13]);
 
-      for (final int child in paintedChildren) {
+      for (final child in paintedChildren) {
         await tester.tap(find.byKey(ValueKey<int>(child)));
       }
       expect(tappedChildren, paintedChildren);
@@ -1931,7 +1925,7 @@ void main() {
     testWidgets('ListWheelScrollView allows for horizontal drags on its children', (
       WidgetTester tester,
     ) async {
-      final PageController pageController = PageController();
+      final pageController = PageController();
       addTearDown(pageController.dispose);
 
       await tester.pumpWidget(
@@ -1964,11 +1958,11 @@ void main() {
       (WidgetTester tester) async {
         // Regression test for https://github.com/flutter/flutter/issues/126491
 
-        final FixedExtentScrollController controller = FixedExtentScrollController();
+        final controller = FixedExtentScrollController();
         addTearDown(controller.dispose);
-        final List<int> children = List<int>.generate(100, (int index) => index);
-        final List<int> paintedChildren = <int>[];
-        final Set<int> tappedChildren = <int>{};
+        final children = List<int>.generate(100, (int index) => index);
+        final paintedChildren = <int>[];
+        final tappedChildren = <int>{};
 
         await tester.pumpWidget(
           Directionality(
@@ -1990,9 +1984,8 @@ void main() {
                             onTap: () {
                               tappedChildren.add(index);
                             },
-                            child: SizedBox(
-                              width: 55,
-                              height: 55,
+                            child: SizedBox.square(
+                              dimension: 55,
                               child: CustomPaint(
                                 painter: TestCallbackPainter(
                                   onPaint: () {
@@ -2041,14 +2034,83 @@ void main() {
     expect(tester.layers.whereType<OpacityLayer>(), hasLength(1));
   });
 
-  // This is a regression test for https://github.com/flutter/flutter/issues/140780.
+  testWidgets('ListWheelScrollView reuses its opacity layer when it repaints', (
+    WidgetTester tester,
+  ) async {
+    final controller = FixedExtentScrollController();
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      ListWheelScrollView(
+        controller: controller,
+        overAndUnderCenterOpacity: 0.5,
+        itemExtent: 20.0,
+        children: <Widget>[for (int i = 0; i < 20; i++) Container()],
+      ),
+    );
+    final OpacityLayer layer = tester.layers.whereType<OpacityLayer>().single;
+
+    controller.jumpTo(50.0);
+    await tester.pump();
+
+    expect(tester.layers.whereType<OpacityLayer>().single, same(layer));
+    expect(layer.debugDisposed, isFalse);
+  });
+
   testWidgets(
-    'ListWheelScrollView in an AnimatedContainer with zero height does not throw an error',
+    'ListWheelScrollView releases its opacity layer when overAndUnderCenterOpacity becomes 1',
+    (WidgetTester tester) async {
+      Widget buildWheel(double opacity) {
+        return ListWheelScrollView(
+          overAndUnderCenterOpacity: opacity,
+          itemExtent: 20.0,
+          children: <Widget>[for (int i = 0; i < 20; i++) Container()],
+        );
+      }
+
+      await tester.pumpWidget(buildWheel(0.5));
+      final OpacityLayer layer = tester.layers.whereType<OpacityLayer>().single;
+
+      await tester.pumpWidget(buildWheel(1.0));
+
+      expect(tester.layers.whereType<OpacityLayer>(), isEmpty);
+      expect(layer.debugDisposed, isTrue);
+    },
+  );
+
+  testWidgets('ListWheelScrollView releases its layers when it has no children', (
+    WidgetTester tester,
+  ) async {
+    Widget buildWheel(int childCount) {
+      return ListWheelScrollView(
+        overAndUnderCenterOpacity: 0.5,
+        itemExtent: 2000.0, // Huge extent to trigger the clip.
+        children: <Widget>[for (int i = 0; i < childCount; i++) const SizedBox.expand()],
+      );
+    }
+
+    await tester.pumpWidget(buildWheel(3));
+    final RenderListWheelViewport viewport = tester.renderObject(find.byType(ListWheelViewport));
+    final clipLayer = viewport.debugLayer!.firstChild! as ClipRectLayer;
+    final OpacityLayer opacityLayer = tester.layers.whereType<OpacityLayer>().single;
+    expect(opacityLayer.parent, same(clipLayer));
+
+    await tester.pumpWidget(buildWheel(0));
+
+    expect(viewport.debugLayer!.firstChild, isNull);
+    expect(clipLayer.debugDisposed, isTrue);
+    expect(opacityLayer.debugDisposed, isTrue);
+  });
+
+  // This is a regression test for https://github.com/flutter/flutter/issues/140780.
+  // and https://github.com/flutter/flutter/issues/6537.
+  testWidgets(
+    'ListWheelScrollView in an AnimatedContainer with zero width and height does not throw an error',
     (WidgetTester tester) async {
       await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: AnimatedContainer(
+        TestWidgetsApp(
+          home: Align(
+            child: AnimatedContainer(
+              width: 0,
               height: 0,
               duration: Duration.zero,
               child: ListWheelScrollView(
@@ -2061,6 +2123,104 @@ void main() {
       );
 
       expect(tester.takeException(), isNull);
+      expect(tester.getSize(find.byType(ListWheelScrollView)), Size.zero);
+      expect(tester.getSize(find.byType(ListWheelViewport)), Size.zero);
     },
   );
+
+  testWidgets('fling snaps to an item when accessible navigation is enabled', (
+    WidgetTester tester,
+  ) async {
+    // Accessible navigation must not alter the ballistic simulation that
+    // settles the wheel on a multiple of the item extent after a fling.
+    final controller = FixedExtentScrollController();
+    addTearDown(controller.dispose);
+
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: MediaQuery(
+          data: const MediaQueryData(accessibleNavigation: true),
+          child: ListWheelScrollView(
+            controller: controller,
+            itemExtent: 50.0,
+            physics: const FixedExtentScrollPhysics(),
+            children: List<Widget>.generate(10, (int index) => Text('Item $index')),
+          ),
+        ),
+      ),
+    );
+
+    expect(controller.selectedItem, 0);
+
+    await tester.fling(find.byType(ListWheelScrollView), const Offset(0.0, -80.0), 500.0);
+    await tester.pumpAndSettle();
+
+    // The wheel settles on a multiple of the item extent (up to the tolerance
+    // of the settling simulation), not at an arbitrary offset.
+    final double nearestItemOffset = (controller.offset / 50.0).roundToDouble() * 50.0;
+    expect(controller.offset, moreOrLessEquals(nearestItemOffset, epsilon: 1.0));
+    expect(controller.selectedItem, greaterThan(0));
+  });
+
+  // Regression test for https://github.com/flutter/flutter/issues/125997.
+  testWidgets('ListWheelScrollView can resolve images during its first layout', (
+    WidgetTester tester,
+  ) async {
+    addTearDown(imageCache.clear);
+    addTearDown(imageCache.clearLiveImages);
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: ListWheelScrollView.useDelegate(
+          itemExtent: 100.0,
+          // A null childCount makes the viewport apply content dimensions after
+          // it builds the children.
+          childDelegate: ListWheelChildBuilderDelegate(
+            builder: (BuildContext context, int index) =>
+                Image.memory(Uint8List.fromList(kTransparentImage)),
+          ),
+        ),
+      ),
+    );
+    expect(tester.takeException(), isNull);
+    expect(find.byType(Image), findsWidgets);
+    expect(imageCache.liveImageCount, greaterThan(0));
+  });
+
+  // Regression test for https://github.com/flutter/flutter/issues/125997.
+  for (final initialItem in <int>[7, -3]) {
+    testWidgets(
+      'Looping ListWheelScrollView can read selectedItem during its first layout (initialItem: $initialItem)',
+      (WidgetTester tester) async {
+        final controller = FixedExtentScrollController(initialItem: initialItem);
+        addTearDown(controller.dispose);
+        final selectedItems = <int>[];
+        await tester.pumpWidget(
+          Directionality(
+            textDirection: TextDirection.ltr,
+            child: ListWheelScrollView.useDelegate(
+              controller: controller,
+              itemExtent: 100.0,
+              childDelegate: ListWheelChildLoopingListDelegate(
+                children: List<Widget>.generate(
+                  10,
+                  (int index) => LayoutBuilder(
+                    builder: (BuildContext context, BoxConstraints constraints) {
+                      selectedItems.add(controller.selectedItem);
+                      return const SizedBox.shrink();
+                    },
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        expect(tester.takeException(), isNull);
+        expect(selectedItems, isNotEmpty);
+        expect(selectedItems, everyElement(initialItem));
+        expect(controller.selectedItem, initialItem);
+      },
+    );
+  }
 }

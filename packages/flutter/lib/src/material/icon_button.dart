@@ -401,7 +401,7 @@ class IconButton extends StatelessWidget {
   ///
   /// ```dart
   /// IconButton(
-  ///   focusColor: Colors.orange.withOpacity(0.3),
+  ///   focusColor: Colors.orange.withValues(alpha: 0.3),
   ///   icon: const Icon(Icons.sunny),
   ///   onPressed: () {
   ///     // ...
@@ -421,7 +421,7 @@ class IconButton extends StatelessWidget {
   ///
   /// ```dart
   /// IconButton(
-  ///   hoverColor: Colors.orange.withOpacity(0.3),
+  ///   hoverColor: Colors.orange.withValues(alpha: 0.3),
   ///   icon: const Icon(Icons.ac_unit),
   ///   onPressed: () {
   ///     // ...
@@ -474,7 +474,7 @@ class IconButton extends StatelessWidget {
   ///
   /// ```dart
   /// IconButton(
-  ///   highlightColor: Colors.orange.withOpacity(0.3),
+  ///   highlightColor: Colors.orange.withValues(alpha: 0.3),
   ///   icon: const Icon(Icons.question_mark),
   ///   onPressed: () {
   ///     // ...
@@ -506,9 +506,8 @@ class IconButton extends StatelessWidget {
 
   /// {@macro flutter.material.RawMaterialButton.mouseCursor}
   ///
-  /// If set to null, will default to
-  /// - [SystemMouseCursors.basic], if [onPressed] is null
-  /// - [SystemMouseCursors.click], otherwise
+  /// If set to null, will default to [SystemMouseCursors.basic] if [onPressed]
+  /// is null, otherwise [WidgetStateMouseCursor.adaptiveClickable].
   final MouseCursor? mouseCursor;
 
   /// {@macro flutter.widgets.Focus.focusNode}
@@ -745,7 +744,9 @@ class IconButton extends StatelessWidget {
       if (style != null) {
         adjustedStyle = style!.merge(adjustedStyle);
       }
-
+      if (adjustedStyle.iconColor == null) {
+        adjustedStyle = adjustedStyle.copyWith(iconColor: adjustedStyle.foregroundColor);
+      }
       Widget effectiveIcon = icon;
       if ((isSelected ?? false) && selectedIcon != null) {
         effectiveIcon = selectedIcon!;
@@ -791,9 +792,8 @@ class IconButton extends StatelessWidget {
       constraints: adjustedConstraints,
       child: Padding(
         padding: effectivePadding,
-        child: SizedBox(
-          height: effectiveIconSize,
-          width: effectiveIconSize,
+        child: SizedBox.square(
+          dimension: effectiveIconSize,
           child: Align(
             alignment: effectiveAlignment,
             child: IconTheme.merge(
@@ -813,7 +813,8 @@ class IconButton extends StatelessWidget {
       onHover: onHover,
       onLongPress: onPressed != null ? onLongPress : null,
       mouseCursor:
-          mouseCursor ?? (onPressed == null ? SystemMouseCursors.basic : SystemMouseCursors.click),
+          mouseCursor ??
+          (onPressed != null ? WidgetStateMouseCursor.adaptiveClickable : SystemMouseCursors.basic),
       enableFeedback: effectiveEnableFeedback,
       focusColor: focusColor ?? theme.focusColor,
       hoverColor: hoverColor ?? theme.hoverColor,
@@ -904,7 +905,7 @@ class _SelectableIconButtonState extends State<_SelectableIconButton> {
       _internalStatesController = MaterialStatesController();
     }
 
-    statesController.update(MaterialState.selected, _isSelected);
+    statesController.update(WidgetState.selected, _isSelected);
   }
 
   @override
@@ -920,7 +921,7 @@ class _SelectableIconButtonState extends State<_SelectableIconButton> {
     }
 
     if (widget.isSelected != oldWidget.isSelected) {
-      statesController.update(MaterialState.selected, _isSelected);
+      statesController.update(WidgetState.selected, _isSelected);
     }
   }
 
@@ -929,12 +930,12 @@ class _SelectableIconButtonState extends State<_SelectableIconButton> {
       _internalStatesController = MaterialStatesController();
     }
 
-    statesController.update(MaterialState.selected, _isSelected);
+    statesController.update(WidgetState.selected, _isSelected);
   }
 
   @override
   Widget build(BuildContext context) {
-    final bool toggleable = widget.isSelected != null;
+    final toggleable = widget.isSelected != null;
 
     return _IconButtonM3(
       statesController: statesController,
@@ -1004,9 +1005,7 @@ class _IconButtonM3 extends ButtonStyleButton {
   /// * `iconSize` - 24
   /// * `side` - null
   /// * `shape` - StadiumBorder()
-  /// * `mouseCursor`
-  ///   * disabled - SystemMouseCursors.basic
-  ///   * others - SystemMouseCursors.click
+  /// * `mouseCursor` - WidgetStateMouseCursor.adaptiveClickable
   /// * `visualDensity` - VisualDensity.standard
   /// * `tapTargetSize` - theme.materialTapTargetSize
   /// * `animationDuration` - kThemeChangeDuration
@@ -1030,7 +1029,7 @@ class _IconButtonM3 extends ButtonStyleButton {
   @override
   ButtonStyle? themeStyleOf(BuildContext context) {
     final IconThemeData iconTheme = IconTheme.of(context);
-    final bool isDefaultSize = iconTheme.size == const IconThemeData.fallback().size;
+    final isDefaultSize = iconTheme.size == const IconThemeData.fallback().size;
     final bool isDefaultColor = identical(iconTheme.color, switch (Theme.brightnessOf(context)) {
       Brightness.light => kDefaultIconDarkColor,
       Brightness.dark => kDefaultIconLightColor,
@@ -1051,6 +1050,8 @@ class _IconButtonM3 extends ButtonStyleButton {
 // "END GENERATED" comments are generated from data in the Material
 // Design token database by the script:
 //   dev/tools/gen_defaults/bin/gen_defaults.dart.
+// This script has been removed; Material defaults generation has moved to
+// the material_ui package in flutter/packages.
 
 // dart format off
 class _IconButtonDefaultsM3 extends ButtonStyle {
@@ -1147,13 +1148,7 @@ class _IconButtonDefaultsM3 extends ButtonStyle {
     const MaterialStatePropertyAll<OutlinedBorder>(StadiumBorder());
 
   @override
-  WidgetStateProperty<MouseCursor?>? get mouseCursor =>
-    WidgetStateProperty.resolveWith((Set<WidgetState> states) {
-      if (states.contains(WidgetState.disabled)) {
-        return SystemMouseCursors.basic;
-      }
-      return SystemMouseCursors.click;
-    });
+  WidgetStateProperty<MouseCursor?>? get mouseCursor => WidgetStateMouseCursor.adaptiveClickable;
 
   @override
   VisualDensity? get visualDensity => VisualDensity.standard;
@@ -1174,6 +1169,8 @@ class _IconButtonDefaultsM3 extends ButtonStyle {
 // "END GENERATED" comments are generated from data in the Material
 // Design token database by the script:
 //   dev/tools/gen_defaults/bin/gen_defaults.dart.
+// This script has been removed; Material defaults generation has moved to
+// the material_ui package in flutter/packages.
 
 // dart format off
 class _FilledIconButtonDefaultsM3 extends ButtonStyle {
@@ -1295,13 +1292,7 @@ class _FilledIconButtonDefaultsM3 extends ButtonStyle {
     const MaterialStatePropertyAll<OutlinedBorder>(StadiumBorder());
 
   @override
-  WidgetStateProperty<MouseCursor?>? get mouseCursor =>
-    WidgetStateProperty.resolveWith((Set<WidgetState> states) {
-      if (states.contains(WidgetState.disabled)) {
-        return SystemMouseCursors.basic;
-      }
-      return SystemMouseCursors.click;
-    });
+  WidgetStateProperty<MouseCursor?>? get mouseCursor => WidgetStateMouseCursor.adaptiveClickable;
 
   @override
   VisualDensity? get visualDensity => VisualDensity.standard;
@@ -1322,6 +1313,8 @@ class _FilledIconButtonDefaultsM3 extends ButtonStyle {
 // "END GENERATED" comments are generated from data in the Material
 // Design token database by the script:
 //   dev/tools/gen_defaults/bin/gen_defaults.dart.
+// This script has been removed; Material defaults generation has moved to
+// the material_ui package in flutter/packages.
 
 // dart format off
 class _FilledTonalIconButtonDefaultsM3 extends ButtonStyle {
@@ -1443,13 +1436,7 @@ class _FilledTonalIconButtonDefaultsM3 extends ButtonStyle {
     const MaterialStatePropertyAll<OutlinedBorder>(StadiumBorder());
 
   @override
-  WidgetStateProperty<MouseCursor?>? get mouseCursor =>
-    WidgetStateProperty.resolveWith((Set<WidgetState> states) {
-      if (states.contains(WidgetState.disabled)) {
-        return SystemMouseCursors.basic;
-      }
-      return SystemMouseCursors.click;
-    });
+  WidgetStateProperty<MouseCursor?>? get mouseCursor => WidgetStateMouseCursor.adaptiveClickable;
 
   @override
   VisualDensity? get visualDensity => VisualDensity.standard;
@@ -1470,6 +1457,8 @@ class _FilledTonalIconButtonDefaultsM3 extends ButtonStyle {
 // "END GENERATED" comments are generated from data in the Material
 // Design token database by the script:
 //   dev/tools/gen_defaults/bin/gen_defaults.dart.
+// This script has been removed; Material defaults generation has moved to
+// the material_ui package in flutter/packages.
 
 // dart format off
 class _OutlinedIconButtonDefaultsM3 extends ButtonStyle {
@@ -1586,13 +1575,7 @@ class _OutlinedIconButtonDefaultsM3 extends ButtonStyle {
     const MaterialStatePropertyAll<OutlinedBorder>(StadiumBorder());
 
   @override
-  WidgetStateProperty<MouseCursor?>? get mouseCursor =>
-    WidgetStateProperty.resolveWith((Set<WidgetState> states) {
-      if (states.contains(WidgetState.disabled)) {
-        return SystemMouseCursors.basic;
-      }
-      return SystemMouseCursors.click;
-    });
+  WidgetStateProperty<MouseCursor?>? get mouseCursor => WidgetStateMouseCursor.adaptiveClickable;
 
   @override
   VisualDensity? get visualDensity => VisualDensity.standard;

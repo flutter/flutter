@@ -341,7 +341,7 @@ void PlatformHandler::GetHasStrings(
 }
 
 void PlatformHandler::SetPlainText(
-    const std::string& text,
+    std::string_view text,
     std::unique_ptr<MethodResult<rapidjson::Document>> result) {
   std::unique_ptr<ScopedClipboardInterface> clipboard =
       scoped_clipboard_provider_();
@@ -353,7 +353,11 @@ void PlatformHandler::SetPlainText(
     result->Error(kClipboardError, "Unable to open clipboard", error_code);
     return;
   }
-  int set_result = clipboard->SetString(fml::Utf8ToWideString(text));
+  std::wstring clipboard_text = fml::Utf8ToWideString(text);
+  // Windows clipboard strings are null-terminated, so an embedded null
+  // character causes other applications to paste only the text before it.
+  std::replace(clipboard_text.begin(), clipboard_text.end(), L'\0', L'\uFFFD');
+  int set_result = clipboard->SetString(clipboard_text);
   if (set_result != kErrorSuccess) {
     rapidjson::Document error_code;
     error_code.SetInt(set_result);
@@ -388,14 +392,14 @@ void PlatformHandler::SystemExitApplication(
   result_doc.SetObject();
   if (exit_type == AppExitType::required) {
     QuitApplication(std::nullopt, std::nullopt, std::nullopt, exit_code);
-    result_doc.GetObjectW().AddMember(kExitResponseKey, kExitResponseExit,
-                                      result_doc.GetAllocator());
+    result_doc.GetObj().AddMember(kExitResponseKey, kExitResponseExit,
+                                  result_doc.GetAllocator());
     result->Success(result_doc);
   } else {
     RequestAppExit(std::nullopt, std::nullopt, std::nullopt, exit_type,
                    exit_code);
-    result_doc.GetObjectW().AddMember(kExitResponseKey, kExitResponseCancel,
-                                      result_doc.GetAllocator());
+    result_doc.GetObj().AddMember(kExitResponseKey, kExitResponseCancel,
+                                  result_doc.GetAllocator());
     result->Success(result_doc);
   }
 }
@@ -418,7 +422,7 @@ void PlatformHandler::RequestAppExit(std::optional<HWND> hwnd,
       nullptr, nullptr);
   auto args = std::make_unique<rapidjson::Document>();
   args->SetObject();
-  args->GetObjectW().AddMember(
+  args->GetObj().AddMember(
       kExitTypeKey, std::string(kExitTypeNames[static_cast<int>(exit_type)]),
       args->GetAllocator());
   channel_->InvokeMethod(kRequestAppExitMethod, std::move(args),
@@ -504,7 +508,9 @@ void PlatformHandler::HandleMethodCall(
       result->Error(kClipboardError, kUnknownClipboardFormatMessage);
       return;
     }
-    SetPlainText(itr->value.GetString(), std::move(result));
+    SetPlainText(
+        std::string_view(itr->value.GetString(), itr->value.GetStringLength()),
+        std::move(result));
   } else if (method.compare(kPlaySoundMethod) == 0) {
     // Only one string argument is expected.
     const rapidjson::Value& sound_type = method_call.arguments()[0];

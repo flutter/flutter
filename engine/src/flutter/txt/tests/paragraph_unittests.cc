@@ -19,6 +19,7 @@
 namespace flutter {
 namespace testing {
 
+[[maybe_unused]]
 static const std::string kEmojiFontFile =
 #if FML_OS_MACOSX
     "Apple Color Emoji.ttc";
@@ -26,6 +27,7 @@ static const std::string kEmojiFontFile =
     "NotoColorEmoji.ttf";
 #endif
 
+[[maybe_unused]]
 static const std::string kEmojiFontName =
 #if FML_OS_MACOSX
     "Apple Color Emoji";
@@ -95,9 +97,9 @@ class PainterTestBase : public CanvasTestBase<T> {
  protected:
   txt::TextStyle makeDecoratedStyle(txt::TextDecorationStyle style) {
     auto t_style = txt::TextStyle();
-    t_style.color = SK_ColorBLACK;                // default
-    t_style.font_weight = txt::FontWeight::w400;  // normal
-    t_style.font_size = 14;                       // default
+    t_style.color = SK_ColorBLACK;  // default
+    t_style.font_weight = txt::FontWeight::normal;
+    t_style.font_size = 14;  // default
     t_style.decoration = txt::TextDecoration::kUnderline;
     t_style.decoration_style = style;
     t_style.decoration_color = SK_ColorBLACK;
@@ -107,18 +109,18 @@ class PainterTestBase : public CanvasTestBase<T> {
 
   txt::TextStyle makeEmoji() {
     auto t_style = txt::TextStyle();
-    t_style.color = SK_ColorBLACK;                // default
-    t_style.font_weight = txt::FontWeight::w400;  // normal
-    t_style.font_size = 14;                       // default
+    t_style.color = SK_ColorBLACK;  // default
+    t_style.font_weight = txt::FontWeight::normal;
+    t_style.font_size = 14;  // default
     t_style.font_families.push_back(kEmojiFontName);
     return t_style;
   }
 
   txt::TextStyle makeStyle() {
     auto t_style = txt::TextStyle();
-    t_style.color = SK_ColorBLACK;                // default
-    t_style.font_weight = txt::FontWeight::w400;  // normal
-    t_style.font_size = 14;                       // default
+    t_style.color = SK_ColorBLACK;  // default
+    t_style.font_weight = txt::FontWeight::normal;
+    t_style.font_size = 14;  // default
     t_style.font_families.push_back("ahem");
     return t_style;
   }
@@ -152,6 +154,14 @@ class PainterTestBase : public CanvasTestBase<T> {
     return builder.Build();
   }
 
+  txt::ParagraphBuilderSkia makeParagraphBuilder(
+      txt::TextDirection direction = txt::TextDirection::ltr) const {
+    auto p_style = txt::ParagraphStyle();
+    p_style.text_direction = direction;
+    auto f_collection = makeFontCollection();
+    return txt::ParagraphBuilderSkia(p_style, f_collection, impeller_);
+  }
+
  private:
   std::shared_ptr<txt::FontCollection> makeFontCollection() const {
     auto f_collection = std::make_shared<txt::FontCollection>();
@@ -171,12 +181,6 @@ class PainterTestBase : public CanvasTestBase<T> {
     auto manager = sk_make_sp<txt::AssetFontManager>(std::move(font_provider));
     f_collection->SetAssetFontManager(manager);
     return f_collection;
-  }
-
-  txt::ParagraphBuilderSkia makeParagraphBuilder() const {
-    auto p_style = txt::ParagraphStyle();
-    auto f_collection = makeFontCollection();
-    return txt::ParagraphBuilderSkia(p_style, f_collection, impeller_);
   }
 
   bool impeller_ = false;
@@ -329,6 +333,66 @@ TEST_F(PainterTest, DrawTextBlobNoImpeller) {
   EXPECT_EQ(recorder.blobCount(), 1);
 }
 #endif  // IMPELLER_SUPPORTS_RENDERING
+
+// Adjacent spans with equal background paints share one paint ID and one
+// background rect in LTR and RTL; distinct backgrounds keep separate rects.
+TEST_F(PainterTest, CoalescesAdjacentSameBackgroundSpans) {
+  PretendImpellerIsEnabled(false);
+
+  for (auto direction : {txt::TextDirection::ltr, txt::TextDirection::rtl}) {
+    const bool is_rtl = direction == txt::TextDirection::rtl;
+    auto pb_skia = makeParagraphBuilder(direction);
+
+    auto style_a = makeStyle();
+    style_a.color = SK_ColorRED;
+    style_a.background = DlPaint(DlColor::kYellow());
+    pb_skia.PushStyle(style_a);
+    pb_skia.AddText(is_rtl ? u"\u05D0\u05D1" : u"Hello ");
+    pb_skia.Pop();
+
+    auto style_b = makeStyle();
+    style_b.color = SK_ColorBLUE;
+    style_b.background = DlPaint(DlColor::kYellow());
+    pb_skia.PushStyle(style_b);
+    pb_skia.AddText(is_rtl ? u"\u05D2\u05D3" : u"world");
+    pb_skia.Pop();
+
+    auto builder = DisplayListBuilder();
+    auto paragraph = pb_skia.Build();
+    paragraph->Layout(10000);
+    paragraph->Paint(&builder, 0, 0);
+
+    auto recorder = DlOpRecorder();
+    builder.Build()->Dispatch(recorder);
+
+    EXPECT_EQ(recorder.rectCount(), 1);
+    EXPECT_EQ(recorder.blobCount(), 2);
+  }
+
+  auto pb_distinct = makeParagraphBuilder();
+  auto yellow_style = makeStyle();
+  yellow_style.background = DlPaint(DlColor::kYellow());
+  pb_distinct.PushStyle(yellow_style);
+  pb_distinct.AddText(u"Hello ");
+  pb_distinct.Pop();
+
+  auto cyan_style = makeStyle();
+  cyan_style.background = DlPaint(DlColor::kCyan());
+  pb_distinct.PushStyle(cyan_style);
+  pb_distinct.AddText(u"world");
+  pb_distinct.Pop();
+
+  auto distinct_builder = DisplayListBuilder();
+  auto distinct_paragraph = pb_distinct.Build();
+  distinct_paragraph->Layout(10000);
+  distinct_paragraph->Paint(&distinct_builder, 0, 0);
+
+  auto distinct_recorder = DlOpRecorder();
+  distinct_builder.Build()->Dispatch(distinct_recorder);
+
+  EXPECT_EQ(distinct_recorder.rectCount(), 2);
+  EXPECT_EQ(distinct_recorder.blobCount(), 1);
+}
 
 }  // namespace testing
 }  // namespace flutter

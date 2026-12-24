@@ -50,7 +50,7 @@ final class BuilderConfig extends BuildConfigBase {
   /// [path] should be the file system path to the file that the JSON data comes
   /// from. [map] must be the JSON data returned by e.g. `JsonDecoder.convert`.
   factory BuilderConfig.fromJson({required String path, required Map<String, Object?> map}) {
-    final List<String> errors = <String>[];
+    final errors = <String>[];
 
     // Parse the "builds" field.
     final List<Build>? builds = objListOfJson<Build>(map, 'builds', errors, Build.fromJson);
@@ -122,21 +122,21 @@ final class BuilderConfig extends BuildConfigBase {
 
   @override
   List<String> check(String path) {
-    final List<String> errors = <String>[];
+    final errors = <String>[];
     errors.addAll(super.check(path));
-    for (int i = 0; i < builds.length; i++) {
+    for (var i = 0; i < builds.length; i++) {
       final Build build = builds[i];
       errors.addAll(build.check('$path/builds[$i]'));
     }
-    for (int i = 0; i < tests.length; i++) {
+    for (var i = 0; i < tests.length; i++) {
       final GlobalTest test = tests[i];
       errors.addAll(test.check('$path/tests[$i]'));
     }
-    for (int i = 0; i < generators.length; i++) {
+    for (var i = 0; i < generators.length; i++) {
       final TestTask task = generators[i];
       errors.addAll(task.check('$path/generators/tasks[$i]'));
     }
-    for (int i = 0; i < archives.length; i++) {
+    for (var i = 0; i < archives.length; i++) {
       final GlobalArchive archive = archives[i];
       errors.addAll(archive.check('$path/archives[$i]'));
     }
@@ -166,11 +166,15 @@ final class BuilderConfig extends BuildConfigBase {
 ///   }, (optional)
 ///   "archives": [],
 ///   "drone_dimensions": [""],
-///   "gclient_variables": {}
+///   "gclient_variables": {},
+///   "postsubmit_overrides": { (optional)
+///     "drone_dimensions": [""],
+///     "gn": [""]
+///   }
 /// }
 final class Build extends BuildConfigBase {
   factory Build.fromJson(Map<String, Object?> map) {
-    final List<String> errors = <String>[];
+    final errors = <String>[];
     final String? name = stringOfJson(map, 'name', errors);
     final String? description = stringOfJson(map, 'description', errors);
     final List<String>? gn = stringListOfJson(map, 'gn', errors);
@@ -182,6 +186,9 @@ final class Build extends BuildConfigBase {
       BuildArchive.fromJson,
     );
     final List<String>? droneDimensions = stringListOfJson(map, 'drone_dimensions', errors);
+    if (droneDimensions != null) {
+      _validateDroneDimensions(droneDimensions, errors);
+    }
 
     final BuildNinja? ninja;
     if (map['ninja'] == null) {
@@ -222,6 +229,20 @@ final class Build extends BuildConfigBase {
       appendTypeError(map, 'gclient_variables', 'map', errors);
     }
 
+    final PostsubmitOverrides? postsubmitOverrides;
+    if (map['postsubmit_overrides'] == null) {
+      postsubmitOverrides = PostsubmitOverrides.empty();
+    } else if (map['postsubmit_overrides'] is! Map<String, Object?>) {
+      postsubmitOverrides = null;
+    } else {
+      postsubmitOverrides = PostsubmitOverrides.fromJson(
+        map['postsubmit_overrides']! as Map<String, Object?>,
+      );
+    }
+    if (postsubmitOverrides == null) {
+      appendTypeError(map, 'postsubmit_overrides', 'map', errors);
+    }
+
     if (name == null ||
         description == null ||
         gn == null ||
@@ -230,7 +251,9 @@ final class Build extends BuildConfigBase {
         tests == null ||
         generators == null ||
         droneDimensions == null ||
-        gclientVariables == null) {
+        gclientVariables == null ||
+        postsubmitOverrides == null ||
+        errors.isNotEmpty) {
       return Build._invalid(errors);
     }
     return Build._(
@@ -243,6 +266,7 @@ final class Build extends BuildConfigBase {
       archives,
       droneDimensions,
       gclientVariables,
+      postsubmitOverrides,
     );
   }
 
@@ -256,6 +280,7 @@ final class Build extends BuildConfigBase {
     this.archives,
     this.droneDimensions,
     this.gclientVariables,
+    this.postsubmitOverrides,
   ) : super(null);
 
   Build._invalid(super.errors)
@@ -267,7 +292,8 @@ final class Build extends BuildConfigBase {
       generators = <BuildTask>[],
       archives = <BuildArchive>[],
       droneDimensions = <String>[],
-      gclientVariables = <String, Object?>{};
+      gclientVariables = <String, Object?>{},
+      postsubmitOverrides = PostsubmitOverrides.empty();
 
   /// The name of the build which may also be used to reference it as a
   /// depdendency of a global test.
@@ -300,24 +326,28 @@ final class Build extends BuildConfigBase {
   /// .gclient file before `gclient sync` is run.
   final Map<String, Object?> gclientVariables;
 
+  /// Optional overrides applied to this build in postsubmit (`prod`) runs.
+  final PostsubmitOverrides postsubmitOverrides;
+
   /// Returns true if platform is capable of executing this build and false
   /// otherwise.
   bool canRunOn(Platform platform) => _canRunOn(droneDimensions, platform);
 
   @override
   List<String> check(String path) {
-    final List<String> errors = <String>[];
+    final errors = <String>[];
     errors.addAll(super.check(path));
     errors.addAll(ninja.check('$path/ninja'));
-    for (int i = 0; i < tests.length; i++) {
+    errors.addAll(postsubmitOverrides.check('$path/postsubmit_overrides'));
+    for (var i = 0; i < tests.length; i++) {
       final BuildTest test = tests[i];
       errors.addAll(test.check('$path/tests[$i]'));
     }
-    for (int i = 0; i < generators.length; i++) {
+    for (var i = 0; i < generators.length; i++) {
       final BuildTask task = generators[i];
       errors.addAll(task.check('$path/generators/tasks[$i]'));
     }
-    for (int i = 0; i < archives.length; i++) {
+    for (var i = 0; i < archives.length; i++) {
       final BuildArchive archive = archives[i];
       errors.addAll(archive.check('$path/archives[$i]'));
     }
@@ -332,7 +362,7 @@ final class Build extends BuildConfigBase {
 /// },
 final class BuildNinja extends BuildConfigBase {
   factory BuildNinja.fromJson(Map<String, Object?> map) {
-    final List<String> errors = <String>[];
+    final errors = <String>[];
     final String? config = stringOfJson(map, 'config', errors);
     final List<String>? targets = stringListOfJson(map, 'targets', errors);
     if (config == null || targets == null) {
@@ -357,6 +387,45 @@ final class BuildNinja extends BuildConfigBase {
   final List<String> targets;
 }
 
+/// "builds" -> "postsubmit_overrides" contains an optional map with fields like:
+/// {
+///   "drone_dimensions": [""],
+///   "gn": [""]
+/// }
+final class PostsubmitOverrides extends BuildConfigBase {
+  factory PostsubmitOverrides.fromJson(Map<String, Object?> map) {
+    final errors = <String>[];
+    for (final String key in map.keys) {
+      if (!_supportedKeys.contains(key)) {
+        errors.add('Unsupported field "$key" in postsubmit_overrides.');
+      }
+    }
+    final List<String>? gn = stringListOfJson(map, 'gn', errors);
+    final List<String>? droneDimensions = stringListOfJson(map, 'drone_dimensions', errors);
+    if (droneDimensions != null) {
+      _validateDroneDimensions(droneDimensions, errors);
+    }
+    if (gn == null || droneDimensions == null || errors.isNotEmpty) {
+      return PostsubmitOverrides._invalid(errors);
+    }
+    return PostsubmitOverrides._(gn, droneDimensions);
+  }
+
+  PostsubmitOverrides._(this.gn, this.droneDimensions) : super(null);
+
+  PostsubmitOverrides._invalid(super.errors) : gn = <String>[], droneDimensions = <String>[];
+
+  PostsubmitOverrides.empty() : gn = <String>[], droneDimensions = <String>[], super(null);
+
+  static const Set<String> _supportedKeys = <String>{'gn', 'drone_dimensions'};
+
+  /// Override parameters to pass to `flutter/tools/gn` in postsubmit builds.
+  final List<String> gn;
+
+  /// Override `key=value[@expiration_secs]` strings for postsubmit drones.
+  final List<String> droneDimensions;
+}
+
 /// "builds" -> "tests" contains a list of maps with fields like:
 /// {
 ///  "language": "",
@@ -367,7 +436,7 @@ final class BuildNinja extends BuildConfigBase {
 /// }
 final class BuildTest extends BuildConfigBase {
   factory BuildTest.fromJson(Map<String, Object?> map) {
-    final List<String> errors = <String>[];
+    final errors = <String>[];
     final String? name = stringOfJson(map, 'name', errors);
     final String? language = stringOfJson(map, 'language', errors);
     final String? script = stringOfJson(map, 'script', errors);
@@ -430,7 +499,7 @@ final class BuildTest extends BuildConfigBase {
 /// run in sequence by appending the same parameter list to each one.
 final class BuildTask extends BuildConfigBase {
   factory BuildTask.fromJson(Map<String, Object?> map) {
-    final List<String> errors = <String>[];
+    final errors = <String>[];
     final String? name = stringOfJson(map, 'name', errors);
     final String? language = stringOfJson(map, 'language', errors);
     final List<String>? scripts = stringListOfJson(map, 'scripts', errors);
@@ -475,7 +544,7 @@ final class BuildTask extends BuildConfigBase {
 /// }
 final class BuildArchive extends BuildConfigBase {
   factory BuildArchive.fromJson(Map<String, Object?> map) {
-    final List<String> errors = <String>[];
+    final errors = <String>[];
     final String? name = stringOfJson(map, 'name', errors);
     final String? type = stringOfJson(map, 'type', errors);
     final String? basePath = stringOfJson(map, 'base_path', errors);
@@ -522,10 +591,13 @@ final class BuildArchive extends BuildConfigBase {
 /// }
 final class GlobalTest extends BuildConfigBase {
   factory GlobalTest.fromJson(Map<String, Object?> map) {
-    final List<String> errors = <String>[];
+    final errors = <String>[];
     final String? name = stringOfJson(map, 'name', errors);
     final String? recipe = stringOfJson(map, 'recipe', errors);
     final List<String>? droneDimensions = stringListOfJson(map, 'drone_dimensions', errors);
+    if (droneDimensions != null) {
+      _validateDroneDimensions(droneDimensions, errors);
+    }
     final List<String>? dependencies = stringListOfJson(map, 'dependencies', errors);
     final List<TestDependency>? testDependencies = objListOfJson(
       map,
@@ -539,7 +611,8 @@ final class GlobalTest extends BuildConfigBase {
         droneDimensions == null ||
         dependencies == null ||
         testDependencies == null ||
-        tasks == null) {
+        tasks == null ||
+        errors.isNotEmpty) {
       return GlobalTest._invalid(errors);
     }
     return GlobalTest._(name, recipe, droneDimensions, dependencies, testDependencies, tasks);
@@ -587,13 +660,13 @@ final class GlobalTest extends BuildConfigBase {
 
   @override
   List<String> check(String path) {
-    final List<String> errors = <String>[];
+    final errors = <String>[];
     errors.addAll(super.check(path));
-    for (int i = 0; i < testDependencies.length; i++) {
+    for (var i = 0; i < testDependencies.length; i++) {
       final TestDependency testDependency = testDependencies[i];
       errors.addAll(testDependency.check('$path/test_dependencies[$i]'));
     }
-    for (int i = 0; i < tasks.length; i++) {
+    for (var i = 0; i < tasks.length; i++) {
       final TestTask task = tasks[i];
       errors.addAll(task.check('$path/tasks[$i]'));
     }
@@ -608,7 +681,7 @@ final class GlobalTest extends BuildConfigBase {
 /// }
 final class TestDependency extends BuildConfigBase {
   factory TestDependency.fromJson(Map<String, Object?> map) {
-    final List<String> errors = <String>[];
+    final errors = <String>[];
     final String? dependency = stringOfJson(map, 'dependency', errors);
     final String? version = stringOfJson(map, 'version', errors);
     if (dependency == null || version == null) {
@@ -638,7 +711,7 @@ final class TestDependency extends BuildConfigBase {
 /// }
 final class TestTask extends BuildConfigBase {
   factory TestTask.fromJson(Map<String, Object?> map) {
-    final List<String> errors = <String>[];
+    final errors = <String>[];
     final String? name = stringOfJson(map, 'name', errors);
     final String? language = stringOfJson(map, 'language', errors);
     final String? script = stringOfJson(map, 'script', errors);
@@ -690,7 +763,7 @@ final class TestTask extends BuildConfigBase {
 /// },
 final class GlobalArchive extends BuildConfigBase {
   factory GlobalArchive.fromJson(Map<String, Object?> map) {
-    final List<String> errors = <String>[];
+    final errors = <String>[];
     final String? source = stringOfJson(map, 'source', errors);
     final String? destination = stringOfJson(map, 'destination', errors);
     final String? realm = stringOfJson(map, 'realm', errors);
@@ -717,8 +790,9 @@ final class GlobalArchive extends BuildConfigBase {
 
 bool _canRunOn(List<String> droneDimensions, Platform platform) {
   String? os;
-  for (final String dimension in droneDimensions) {
-    os ??= switch (dimension.split('=')) {
+  for (final dimension in droneDimensions) {
+    final String baseDimension = dimension.split('@').first;
+    os ??= switch (baseDimension.split('=')) {
       ['os', 'Linux'] => Platform.linux,
       ['os', final String win] when win.startsWith('Windows') => Platform.windows,
       ['os', final String mac] when mac.startsWith('Mac') => Platform.macOS,
@@ -726,6 +800,59 @@ bool _canRunOn(List<String> droneDimensions, Platform platform) {
     };
   }
   return os == platform.operatingSystem;
+}
+
+/// Swarming's `MaxCombinatorialAlternatives` limit (`swarming/server/model/filters.go`).
+const int _maxSwarmingCombinatorialAlternatives = 8;
+
+final RegExp _droneDimensionPattern = RegExp(
+  r'^(?<key>[^\s=@|]+)=(?<value>[^\s=@|]+(?:\|[^\s=@|]+)*)(?:@(?<expiration>\d+))?$',
+);
+
+void _validateDroneDimensions(List<String> droneDimensions, List<String> errors) {
+  var combinations = 1;
+  var combinationsExceeded = false;
+  final seenConstraints = <String>{};
+
+  for (final dimension in droneDimensions) {
+    final RegExpMatch? match = _droneDimensionPattern.firstMatch(dimension);
+    final String? expStr = match?.namedGroup('expiration');
+    final int? exp = expStr == null ? null : int.tryParse(expStr);
+    if (match == null || (expStr != null && (exp == null || exp <= 0 || exp % 60 != 0))) {
+      errors.add(
+        'Malformed drone_dimension "$dimension": valid strings are '
+        'key=value[@expiration_secs] (where expiration seconds is a positive multiple of 60).',
+      );
+      continue;
+    }
+
+    final String key = match.namedGroup('key')!;
+    final List<String> alternatives = match.namedGroup('value')!.split('|');
+    final uniqueAlternatives = <String>{...alternatives};
+    if (uniqueAlternatives.length != alternatives.length) {
+      errors.add('Malformed drone_dimension "$dimension": key "$key" has repeated values.');
+      continue;
+    }
+
+    final sorted = <String>[...uniqueAlternatives]..sort();
+    final canonicalConstraint = '$key=${sorted.join('|')}';
+    if (!seenConstraints.add(canonicalConstraint)) {
+      errors.add('Duplicate drone_dimension constraint "$dimension".');
+      continue;
+    }
+
+    if (combinations > _maxSwarmingCombinatorialAlternatives ~/ alternatives.length) {
+      combinationsExceeded = true;
+    }
+    combinations *= alternatives.length;
+  }
+
+  if (combinationsExceeded) {
+    errors.add(
+      'Too many Swarming dimension OR combinations ($combinations, max is '
+      '$_maxSwarmingCombinatorialAlternatives): reduce usage of "|" across drone_dimensions.',
+    );
+  }
 }
 
 void appendTypeError(
@@ -760,7 +887,7 @@ List<T>? objListOfJson<T>(
     appendTypeError(map, field, 'list', errors);
     return null;
   }
-  for (final Object? obj in map[field]! as List<Object?>) {
+  for (final obj in map[field]! as List<Object?>) {
     if (obj is! Map<String, Object?>) {
       appendTypeError(map, field, 'map', errors);
       return null;
@@ -777,7 +904,7 @@ List<String>? stringListOfJson(Map<String, Object?> map, String field, List<Stri
     appendTypeError(map, field, 'list', errors);
     return null;
   }
-  for (final Object? obj in map[field]! as List<Object?>) {
+  for (final obj in map[field]! as List<Object?>) {
     if (obj is! String) {
       appendTypeError(map, field, element: obj, 'string', errors);
       return null;

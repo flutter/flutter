@@ -45,6 +45,8 @@ namespace flutter {
 
 void NativeAssetsManager::RegisterNativeAssets(const uint8_t* manifest,
                                                size_t manifest_size) {
+  // Note that this format is also expected by build tools for Apple
+  // platforms in packages/flutter_tools/bin/xcode_backend.dart.
   parsed_mapping_.clear();
 
   rapidjson::Document document;
@@ -114,6 +116,12 @@ std::vector<std::string> NativeAssetsManager::LookupNativeAsset(
     return std::vector<std::string>();
   }
   return parsed_mapping_[as_string];
+}
+
+bool NativeAssetsManager::ContainsNativeAsset(std::string_view asset_id) const {
+  // Cpp17 does not support unordered_map lookup with std::string_view on a
+  // std::string key.
+  return parsed_mapping_.find(std::string(asset_id)) != parsed_mapping_.end();
 }
 
 std::string NativeAssetsManager::AvailableNativeAssets() {

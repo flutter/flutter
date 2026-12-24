@@ -13,8 +13,8 @@ import 'states.dart';
 void main() {
   // Regression test for https://github.com/flutter/flutter/issues/100451
   testWidgets('GridView.builder respects findChildIndexCallback', (WidgetTester tester) async {
-    bool finderCalled = false;
-    int itemCount = 7;
+    var finderCalled = false;
+    var itemCount = 7;
     late StateSetter stateSetter;
 
     await tester.pumpWidget(
@@ -56,7 +56,7 @@ void main() {
   });
 
   testWidgets('GridView.count control test', (WidgetTester tester) async {
-    final List<String> log = <String>[];
+    final log = <String>[];
 
     await tester.pumpWidget(
       Directionality(
@@ -79,7 +79,7 @@ void main() {
 
     expect(tester.getSize(find.text('Arkansas')), equals(const Size(200.0, 200.0)));
 
-    for (int i = 0; i < 8; ++i) {
+    for (var i = 0; i < 8; ++i) {
       await tester.tap(find.text(kStates[i]));
       expect(log, equals(<String>[kStates[i]]));
       log.clear();
@@ -91,11 +91,11 @@ void main() {
     await tester.drag(find.text('Arkansas'), const Offset(0.0, -200.0));
     await tester.pump();
 
-    for (int i = 0; i < 4; ++i) {
+    for (var i = 0; i < 4; ++i) {
       expect(find.text(kStates[i]), findsNothing);
     }
 
-    for (int i = 4; i < 12; ++i) {
+    for (var i = 4; i < 12; ++i) {
       await tester.tap(find.text(kStates[i]));
       expect(log, equals(<String>[kStates[i]]));
       log.clear();
@@ -126,7 +126,7 @@ void main() {
   });
 
   testWidgets('GridView.extent control test', (WidgetTester tester) async {
-    final List<String> log = <String>[];
+    final log = <String>[];
 
     await tester.pumpWidget(
       Directionality(
@@ -149,7 +149,7 @@ void main() {
 
     expect(tester.getSize(find.text('Arkansas')), equals(const Size(200.0, 200.0)));
 
-    for (int i = 0; i < 8; ++i) {
+    for (var i = 0; i < 8; ++i) {
       await tester.tap(find.text(kStates[i]));
       expect(log, equals(<String>[kStates[i]]));
       log.clear();
@@ -170,7 +170,7 @@ void main() {
   });
 
   testWidgets('GridView large scroll jump', (WidgetTester tester) async {
-    final List<int> log = <int>[];
+    final log = <int>[];
 
     await tester.pumpWidget(
       Directionality(
@@ -200,14 +200,16 @@ void main() {
         3, 4, 5, // col 1
         6, 7, 8, // col 2
         9, 10, 11, // col 3 (in cached area)
+        12, 13, 14, // col 4 (in cached area)
+        15, 16, 17, // col 5 (in cached area)
       ]),
     );
     log.clear();
 
-    for (int i = 0; i < 9; i++) {
+    for (var i = 0; i < 9; i++) {
       expect(find.text('$i'), findsOneWidget);
     }
-    for (int i = 9; i < 80; i++) {
+    for (var i = 9; i < 80; i++) {
       expect(find.text('$i'), findsNothing);
     }
 
@@ -221,23 +223,26 @@ void main() {
     expect(
       log,
       equals(<int>[
+        24, 25, 26, // col 8 (in cached area)
+        27, 28, 29, // col 9 (in cached area)
         30, 31, 32, // col 10 (in cached area)
         33, 34, 35, // col 11
         36, 37, 38, // col 12
         39, 40, 41, // col 13
         42, 43, 44, // col 14
         45, 46, 47, // col 15 (in cached area)
+        48, 49, 50, // col 16 (in cached area)
       ]),
     );
     log.clear();
 
-    for (int i = 0; i < 33; i++) {
+    for (var i = 0; i < 33; i++) {
       expect(find.text('$i'), findsNothing);
     }
-    for (int i = 33; i < 45; i++) {
+    for (var i = 33; i < 45; i++) {
       expect(find.text('$i'), findsOneWidget);
     }
-    for (int i = 45; i < 80; i++) {
+    for (var i = 45; i < 80; i++) {
       expect(find.text('$i'), findsNothing);
     }
 
@@ -249,29 +254,30 @@ void main() {
     expect(
       log,
       equals(<int>[
-        6, 7, 8, // col2 (in cached area)
-        9, 10, 11, // col 3
-        12, 13, 14, // col 4
-        15, 16, 17, // col 5
-        18, 19, 20, // col 6
-        21, 22, 23, // col 7 (in cached area)
+        23, 22, 21, // (in cached area)
+        20, 19, 18,
+        17, 16, 15,
+        14, 13, 12,
+        11, 10, 9,
+        8, 7, 6, // (in cached area)
+        5, 4, 3, // (in cached area)
       ]),
     );
     log.clear();
 
-    for (int i = 0; i < 9; i++) {
+    for (var i = 0; i < 9; i++) {
       expect(find.text('$i'), findsNothing);
     }
-    for (int i = 9; i < 21; i++) {
+    for (var i = 9; i < 21; i++) {
       expect(find.text('$i'), findsOneWidget);
     }
-    for (int i = 21; i < 80; i++) {
+    for (var i = 21; i < 80; i++) {
       expect(find.text('$i'), findsNothing);
     }
   });
 
   testWidgets('GridView - change crossAxisCount', (WidgetTester tester) async {
-    final List<int> log = <int>[];
+    final log = <int>[];
 
     await tester.pumpWidget(
       Directionality(
@@ -300,12 +306,13 @@ void main() {
         8, 9, 10, 11, // row 2
         12, 13, 14, 15, // row 3 (in cached area)
         16, 17, 18, 19, // row 4 (in cached area)
+        20, 21, 22, 23, // row 5 (in cached area)
       ]),
     );
-    for (int i = 0; i < 12; i++) {
+    for (var i = 0; i < 12; i++) {
       expect(find.text('$i'), findsOneWidget);
     }
-    for (int i = 12; i < 40; i++) {
+    for (var i = 12; i < 40; i++) {
       expect(find.text('$i'), findsNothing);
     }
     log.clear();
@@ -335,6 +342,7 @@ void main() {
         8, 9, 10, 11, // row 2
         12, 13, 14, 15, // row 3 (in cached area)
         16, 17, 18, 19, // row 4 (in cached area)
+        20, 21, 22, 23, // row 5 (in cached area)
       ]),
     );
     log.clear();
@@ -346,11 +354,10 @@ void main() {
   testWidgets('SliverGridRegularTileLayout - can handle close to zero mainAxisStride', (
     WidgetTester tester,
   ) async {
-    const SliverGridDelegateWithMaxCrossAxisExtent delegate =
-        SliverGridDelegateWithMaxCrossAxisExtent(
-          childAspectRatio: 1e300,
-          maxCrossAxisExtent: 500.0,
-        );
+    const delegate = SliverGridDelegateWithMaxCrossAxisExtent(
+      childAspectRatio: 1e300,
+      maxCrossAxisExtent: 500.0,
+    );
     final SliverGridLayout layout = delegate.getLayout(
       const SliverConstraints(
         axisDirection: AxisDirection.down,
@@ -371,7 +378,7 @@ void main() {
   });
 
   testWidgets('GridView - change maxChildCrossAxisExtent', (WidgetTester tester) async {
-    final List<int> log = <int>[];
+    final log = <int>[];
 
     await tester.pumpWidget(
       Directionality(
@@ -400,12 +407,13 @@ void main() {
         8, 9, 10, 11, // row 2
         12, 13, 14, 15, // row 3 (in cached area)
         16, 17, 18, 19, // row 4 (in cached area)
+        20, 21, 22, 23, // row 5 (in cached area)
       ]),
     );
-    for (int i = 0; i < 12; i++) {
+    for (var i = 0; i < 12; i++) {
       expect(find.text('$i'), findsOneWidget);
     }
-    for (int i = 12; i < 40; i++) {
+    for (var i = 12; i < 40; i++) {
       expect(find.text('$i'), findsNothing);
     }
     log.clear();
@@ -435,6 +443,7 @@ void main() {
         8, 9, 10, 11, // row 2
         12, 13, 14, 15, // row 3 (in cached area)
         16, 17, 18, 19, // row 4 (in cached area)
+        20, 21, 22, 23, // row 5 (in cached area)
       ]),
     );
     log.clear();
@@ -444,9 +453,9 @@ void main() {
   });
 
   testWidgets('One-line GridView paints', (WidgetTester tester) async {
-    const Color green = Color(0xFF00FF00);
+    const green = Color(0xFF00FF00);
 
-    final Container container = Container(decoration: const BoxDecoration(color: green));
+    final container = Container(decoration: const BoxDecoration(color: green));
 
     await tester.pumpWidget(
       Directionality(
@@ -498,8 +507,69 @@ void main() {
       ),
     );
 
+    expect(tester.getSize(find.byType(GridView)), Size.zero);
     expect(find.text('0'), findsNothing);
     expect(find.text('1'), findsNothing);
+  });
+
+  // Regression test for https://github.com/flutter/flutter/issues/130069
+  testWidgets('SliverGridDelegateWithMaxCrossAxisExtent lays out with zero cross axis extent', (
+    WidgetTester tester,
+  ) async {
+    var width = 0.0;
+    late StateSetter setWidth;
+
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: StatefulBuilder(
+          builder: (BuildContext context, StateSetter setState) {
+            setWidth = setState;
+            return Center(
+              child: SizedBox(
+                width: width,
+                height: 100.0,
+                child: GridView.extent(
+                  maxCrossAxisExtent: 200.0,
+                  children: const <Widget>[Text('0'), Text('1'), Text('2'), Text('3')],
+                ),
+              ),
+            );
+          },
+        ),
+      ),
+    );
+    expect(tester.getSize(find.byType(GridView)), const Size(0.0, 100.0));
+    expect(find.text('0'), findsNothing);
+
+    setWidth(() {
+      width = 800.0;
+    });
+    await tester.pump();
+    expect(tester.getSize(find.byType(GridView)), const Size(800.0, 100.0));
+    expect(tester.getSize(find.text('0')), const Size(200.0, 200.0));
+    expect(tester.getTopLeft(find.text('3')), const Offset(600.0, 250.0));
+
+    const delegate = SliverGridDelegateWithMaxCrossAxisExtent(maxCrossAxisExtent: 200.0);
+    expect(
+      () => delegate.getLayout(
+        const SliverConstraints(
+          axisDirection: AxisDirection.down,
+          growthDirection: GrowthDirection.forward,
+          userScrollDirection: ScrollDirection.idle,
+          scrollOffset: 0.0,
+          precedingScrollExtent: 0.0,
+          overlap: 0.0,
+          remainingPaintExtent: 100.0,
+          crossAxisExtent: -1.0,
+          crossAxisDirection: AxisDirection.right,
+          viewportMainAxisExtent: 100.0,
+          remainingCacheExtent: 100.0,
+          cacheOrigin: 0.0,
+        ),
+      ),
+      throwsAssertionError,
+    );
   });
 
   testWidgets('GridView in unbounded context', (WidgetTester tester) async {
@@ -609,7 +679,7 @@ void main() {
   });
 
   testWidgets('GridView does not cache itemBuilder calls', (WidgetTester tester) async {
-    final Map<int, int> counters = <int, int>{};
+    final counters = <int, int>{};
 
     await tester.pumpWidget(
       Directionality(
@@ -659,7 +729,7 @@ void main() {
     expect(renderObject.clipBehavior, equals(Clip.hardEdge));
 
     // The context will get Clip.none because there is no actual visual overflow.
-    final TestClipPaintingContext context = TestClipPaintingContext();
+    final context = TestClipPaintingContext();
     renderObject.paint(context, Offset.zero);
     expect(context.clipBehavior, equals(Clip.none));
     context.dispose();
@@ -695,7 +765,7 @@ void main() {
     expect(renderObject.clipBehavior, equals(Clip.hardEdge));
 
     // 2nd, check that the painting context has received the default clip behavior.
-    final TestClipPaintingContext context = TestClipPaintingContext();
+    final context = TestClipPaintingContext();
     renderObject.paint(context, Offset.zero);
     expect(context.clipBehavior, equals(Clip.hardEdge));
 
@@ -796,11 +866,59 @@ void main() {
     expect(renderObject.clipBehavior, equals(Clip.antiAlias));
   });
 
+  testWidgets('GridView.count respects mainAxisExtent', (WidgetTester tester) async {
+    const crossAxisCount = 4;
+    const mainAxisExtent = 100.0;
+
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: GridView.count(
+          crossAxisCount: crossAxisCount,
+          mainAxisExtent: mainAxisExtent,
+          children: List<Widget>.generate(20, (int i) {
+            return Builder(
+              builder: (BuildContext context) {
+                return Text('$i');
+              },
+            );
+          }),
+        ),
+      ),
+    );
+
+    expect(tester.getSize(find.text('4')), equals(const Size(200.0, mainAxisExtent)));
+  });
+
+  testWidgets('GridView.extent respects mainAxisExtent', (WidgetTester tester) async {
+    const maxCrossAxisExtent = 200.0;
+    const mainAxisExtent = 100.0;
+
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: GridView.extent(
+          maxCrossAxisExtent: maxCrossAxisExtent,
+          mainAxisExtent: mainAxisExtent,
+          children: List<Widget>.generate(20, (int i) {
+            return Builder(
+              builder: (BuildContext context) {
+                return Text('$i');
+              },
+            );
+          }),
+        ),
+      ),
+    );
+
+    expect(tester.getSize(find.text('4')), equals(const Size(200.0, mainAxisExtent)));
+  });
+
   testWidgets('SliverGridDelegateWithFixedCrossAxisCount mainAxisExtent works as expected', (
     WidgetTester tester,
   ) async {
-    const int crossAxisCount = 4;
-    const double mainAxisExtent = 100.0;
+    const crossAxisCount = 4;
+    const mainAxisExtent = 100.0;
 
     await tester.pumpWidget(
       Directionality(
@@ -827,8 +945,8 @@ void main() {
   testWidgets('SliverGridDelegateWithMaxCrossAxisExtent mainAxisExtent works as expected', (
     WidgetTester tester,
   ) async {
-    const double maxCrossAxisExtent = 200.0;
-    const double mainAxisExtent = 100.0;
+    const maxCrossAxisExtent = 200.0;
+    const mainAxisExtent = 100.0;
 
     await tester.pumpWidget(
       Directionality(
@@ -871,7 +989,7 @@ void main() {
     WidgetTester tester,
   ) async {
     // Regression test for https://github.com/flutter/flutter/issues/130685
-    final ScrollController controller = ScrollController();
+    final controller = ScrollController();
     addTearDown(controller.dispose);
     await tester.pumpWidget(
       Directionality(

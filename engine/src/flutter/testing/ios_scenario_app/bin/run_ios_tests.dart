@@ -18,15 +18,28 @@ void main(List<String> args) async {
     return;
   }
 
-  final engine = Engine.tryFindWithin();
+  // Search from this script's own location rather than the current directory,
+  // so the script can be run from anywhere.
+  final Engine? engine = Engine.tryFindWithin(path.dirname(path.fromUri(io.Platform.script)));
   if (engine == null) {
     io.stderr.writeln('Must be run from within the engine repository.');
     io.exitCode = 1;
     return;
   }
 
-  if (args.length > 1 || args.contains('-h') || args.contains('--help')) {
-    io.stderr.writeln('Usage: run_ios_tests.dart [ios_engine_variant]');
+  // Parse the command-line arguments.
+  final ArgResults results;
+  try {
+    results = _args.parse(args);
+  } on FormatException catch (e) {
+    io.stderr.writeln(e.message);
+    io.stderr.writeln('Usage: run_ios_tests.dart [options] [ios_engine_variant]');
+    io.stderr.writeln(_args.usage);
+    io.exitCode = 1;
+    return;
+  }
+  if (results.rest.length > 1 || results.flag('help')) {
+    io.stderr.writeln('Usage: run_ios_tests.dart [options] [ios_engine_variant]');
     io.stderr.writeln(_args.usage);
     io.exitCode = 1;
     return;
@@ -35,8 +48,6 @@ void main(List<String> args) async {
   // Collect cleanup tasks to run when the script terminates.
   final cleanup = <FutureOr<void> Function()>{};
 
-  // Parse the command-line arguments.
-  final results = _args.parse(args);
   final String iosEngineVariant;
   if (results.rest case [final variant]) {
     iosEngineVariant = variant;
@@ -54,30 +65,33 @@ void main(List<String> args) async {
 
   // Run the actual script.
   final completer = Completer<void>();
-  runZonedGuarded(
-    () async {
-      await _run(
-        cleanup,
-        engine,
-        iosEngineVariant: iosEngineVariant,
-        deviceName: results.option('device-name')!,
-        deviceIdentifier: results.option('device-identifier')!,
-        osRuntime: results.option('os-runtime')!,
-        osVersion: results.option('os-version')!,
-        dumpXcresultOnFailure: dumpXcresultOnFailurePath,
-      );
-      completer.complete();
-    },
-    (e, s) {
-      if (e is _ToolFailure) {
-        io.stderr.writeln(e);
-        io.exitCode = 1;
-      } else {
-        io.stderr.writeln('Uncaught exception: $e\n$s');
-        io.exitCode = 255;
-      }
-      completer.complete();
-    },
+  unawaited(
+    runZonedGuarded(
+      () async {
+        await _run(
+          cleanup,
+          engine,
+          iosEngineVariant: iosEngineVariant,
+          deviceName: results.option('device-name')!,
+          deviceIdentifier: results.option('device-identifier')!,
+          osRuntime: results.option('os-runtime')!,
+          osVersion: results.option('os-version')!,
+          dumpXcresultOnFailure: dumpXcresultOnFailurePath,
+          enableEmbedderApi: results.flag('enable-embedder-api'),
+        );
+        completer.complete();
+      },
+      (e, s) {
+        if (e is _ToolFailure) {
+          io.stderr.writeln(e);
+          io.exitCode = 1;
+        } else {
+          io.stderr.writeln('Uncaught exception: $e\n$s');
+          io.exitCode = 255;
+        }
+        completer.complete();
+      },
+    ),
   );
 
   // We can't await the result of runZonedGuarded becauase async errors in futures never cross different errorZone boundaries.
@@ -111,6 +125,7 @@ Future<void> _run(
   required String osRuntime,
   required String osVersion,
   required String? dumpXcresultOnFailure,
+  required bool enableEmbedderApi,
 }) async {
   // Terminate early on SIGINT.
   late final StreamSubscription<void> sigint;
@@ -123,26 +138,28 @@ Future<void> _run(
   _deleteAnyExistingDevices(deviceName: deviceName);
   _createDevice(deviceName: deviceName, deviceIdentifier: deviceIdentifier, osRuntime: osRuntime);
 
-  final (scenarioPath, resultBundle) = _buildResultBundlePath(
+  final (String scenarioPath, io.Directory resultBundle) = _buildResultBundlePath(
     engine: engine,
     iosEngineVariant: iosEngineVariant,
   );
 
   cleanup.add(() => _deleteIfPresent(resultBundle));
 
-  final process = await _runTests(
+  final io.Process process = await _runTests(
     outScenariosPath: scenarioPath,
     resultBundlePath: resultBundle.path,
     osVersion: osVersion,
     deviceName: deviceName,
     iosEngineVariant: iosEngineVariant,
+    // The ScenariosWithEmbedderAPI scheme passes --enable-embedder-api to the test runners.
+    scheme: enableEmbedderApi ? 'ScenariosWithEmbedderAPI' : 'Scenarios',
   );
   cleanup.add(process.kill);
 
   // Create a temporary directory, if needed.
   var storePath = dumpXcresultOnFailure;
   if (storePath == null) {
-    final dumpDir = io.Directory.systemTemp.createTempSync();
+    final io.Directory dumpDir = io.Directory.systemTemp.createTempSync();
     storePath = dumpDir.path;
     cleanup.add(() => dumpDir.delete(recursive: true));
   }
@@ -173,6 +190,11 @@ final class _ToolFailure implements Exception {
 
 final _args = ArgParser()
   ..addFlag('help', abbr: 'h', help: 'Prints usage information.', negatable: false)
+  ..addFlag(
+    'enable-embedder-api',
+    help: 'Runs the tests with the iOS embedder API enabled.',
+    negatable: false,
+  )
   ..addOption(
     'device-name',
     help: 'The name of the iOS simulator device to use.',
@@ -186,12 +208,12 @@ final _args = ArgParser()
   ..addOption(
     'os-runtime',
     help: 'The OS runtime of the iOS simulator device to use.',
-    defaultsTo: 'com.apple.CoreSimulator.SimRuntime.iOS-18-2',
+    defaultsTo: 'com.apple.CoreSimulator.SimRuntime.iOS-27-2',
   )
   ..addOption(
     'os-version',
     help: 'The OS version of the iOS simulator device to use.',
-    defaultsTo: '18.2',
+    defaultsTo: '27.2',
   )
   ..addOption(
     'dump-xcresult-on-failure',
@@ -204,7 +226,7 @@ final _args = ArgParser()
 
 void _ensureSimulatorsRotateAutomaticallyForPlatformViewRotationTest() {
   // Can also be set via Simulator Device > Rotate Device Automatically.
-  final result = io.Process.runSync('defaults', const [
+  final io.ProcessResult result = io.Process.runSync('defaults', const [
     'write',
     'com.apple.iphonesimulator',
     'RotateWindowWhenSignaledByGuest',
@@ -219,7 +241,7 @@ void _deleteAnyExistingDevices({required String deviceName}) {
   io.stderr.writeln('Deleting any existing simulator devices named $deviceName...');
 
   bool deleteSimulator() {
-    final result = io.Process.runSync('xcrun', ['simctl', 'delete', deviceName]);
+    final io.ProcessResult result = io.Process.runSync('xcrun', ['simctl', 'delete', deviceName]);
     if (result.exitCode == 0) {
       io.stderr.writeln('Deleted $deviceName');
       return true;
@@ -237,7 +259,7 @@ void _createDevice({
   required String osRuntime,
 }) {
   io.stderr.writeln('Creating $deviceName $deviceIdentifier $osRuntime...');
-  final result = io.Process.runSync('xcrun', [
+  final io.ProcessResult result = io.Process.runSync('xcrun', [
     'simctl',
     'create',
     deviceName,
@@ -254,12 +276,12 @@ void _createDevice({
   required Engine engine,
   required String iosEngineVariant,
 }) {
-  final scenarioPath = path.normalize(
+  final String scenarioPath = path.normalize(
     path.join(engine.outDir.path, iosEngineVariant, 'ios_scenario_app', 'Scenarios'),
   );
 
   // Create a temporary directory to store the test results.
-  final result = io.Directory(scenarioPath).createTempSync('ios_scenario_xcresult');
+  final io.Directory result = io.Directory(scenarioPath).createTempSync('ios_scenario_xcresult');
   return (scenarioPath, result);
 }
 
@@ -270,6 +292,7 @@ Future<io.Process> _runTests({
   required String osVersion,
   required String deviceName,
   required String iosEngineVariant,
+  required String scheme,
   List<String> xcodeBuildExtraArgs = const [],
 }) async {
   return io.Process.start('xcodebuild', [
@@ -278,7 +301,7 @@ Future<io.Process> _runTests({
     '-sdk',
     'iphonesimulator',
     '-scheme',
-    'Scenarios',
+    scheme,
     '-resultBundlePath',
     path.join(resultBundlePath, 'ios_scenario.xcresult'),
     '-destination',
@@ -296,8 +319,13 @@ String _zipAndStoreFailedTestResults({
   required io.Directory resultBundle,
   required String storePath,
 }) {
-  final outputPath = path.join(storePath, '${iosEngineVariant.replaceAll('/', '_')}.zip');
-  final result = io.Process.runSync('zip', ['-q', '-r', outputPath, resultBundle.path]);
+  final String outputPath = path.join(storePath, '${iosEngineVariant.replaceAll('/', '_')}.zip');
+  final io.ProcessResult result = io.Process.runSync('zip', [
+    '-q',
+    '-r',
+    outputPath,
+    resultBundle.path,
+  ]);
   if (result.exitCode != 0) {
     throw Exception(
       'Failed to zip the test results (exit code = ${result.exitCode}).\n\n'

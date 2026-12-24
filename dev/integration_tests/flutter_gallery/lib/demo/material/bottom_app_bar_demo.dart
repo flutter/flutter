@@ -94,7 +94,7 @@ class _BottomAppBarDemoState extends State<BottomAppBarDemo> {
       );
 
   static void _showSnackbar() {
-    const String text =
+    const text =
         "When the Scaffold's floating action button location changes, "
         'the floating action button animates to its new position. '
         'The BottomAppBar adapts its shape appropriately.';
@@ -373,9 +373,8 @@ class _DemoBottomAppBar extends StatelessWidget {
           IconButton(
             icon: const Icon(Icons.search, semanticLabel: 'show search action'),
             onPressed: () {
-              ScaffoldMessenger.of(
-                context,
-              ).showSnackBar(const SnackBar(content: Text('This is a dummy search action.')));
+              ScaffoldMessenger.of(context)
+                  .showSnackBar(const SnackBar(content: Text('This is a dummy search action.')));
             },
           ),
           IconButton(
@@ -384,9 +383,8 @@ class _DemoBottomAppBar extends StatelessWidget {
               semanticLabel: 'Show menu actions',
             ),
             onPressed: () {
-              ScaffoldMessenger.of(
-                context,
-              ).showSnackBar(const SnackBar(content: Text('This is a dummy menu action.')));
+              ScaffoldMessenger.of(context)
+                  .showSnackBar(const SnackBar(content: Text('This is a dummy menu action.')));
             },
           ),
         ],
@@ -427,9 +425,8 @@ class _DiamondFab extends StatelessWidget {
       elevation: 6.0,
       child: InkWell(
         onTap: onPressed,
-        child: SizedBox(
-          width: 56.0,
-          height: 56.0,
+        child: SizedBox.square(
+          dimension: 56.0,
           child: IconTheme.merge(
             data: IconThemeData(color: Theme.of(context).colorScheme.secondary),
             child: child!,

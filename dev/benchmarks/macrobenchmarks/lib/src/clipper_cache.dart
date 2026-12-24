@@ -4,7 +4,9 @@
 
 import 'dart:async';
 import 'dart:ui';
+
 import 'package:flutter/material.dart';
+
 import 'picture_cache.dart';
 
 class ClipperCachePage extends StatefulWidget {
@@ -72,7 +74,7 @@ class _ClipperCachePageState extends State<ClipperCachePage> with TickerProvider
   }
 
   Widget _makeChild(int itemIndex, bool complex) {
-    final BoxDecoration decoration = BoxDecoration(
+    final decoration = BoxDecoration(
       color: Colors.white70,
       boxShadow: const <BoxShadow>[BoxShadow(blurRadius: 5.0)],
       borderRadius: BorderRadius.circular(5.0),

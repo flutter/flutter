@@ -13,11 +13,15 @@ const _swiftPackageTemplate = '''
 // swift-tools-version: {{swiftToolsVersion}}
 // The swift-tools-version declares the minimum version of Swift required to build this package.
 //
-//  Generated file. Do not edit.
+// Generated file. Do not edit.
 //
 
 import PackageDescription
 
+{{#hasSwiftCodeBefore}}
+{{swiftCodeBefore}}
+
+{{/hasSwiftCodeBefore}}
 let package = Package(
     name: "{{packageName}}",
     {{#platforms}}
@@ -39,7 +43,7 @@ let package = Package(
 
 const _swiftPackageSourceTemplate = '''
 //
-//  Generated file. Do not edit.
+// Generated file. Do not edit.
 //
 ''';
 
@@ -55,20 +59,15 @@ const _doubleIndent = '$_singleIndent$_singleIndent';
 /// for more information about Swift Packages and Package.swift.
 class SwiftPackage {
   SwiftPackage({
-    required File manifest,
-    required String name,
-    required List<SwiftPackageSupportedPlatform> platforms,
-    required List<SwiftPackageProduct> products,
-    required List<SwiftPackagePackageDependency> dependencies,
-    required List<SwiftPackageTarget> targets,
-    required TemplateRenderer templateRenderer,
-  }) : _manifest = manifest,
-       _name = name,
-       _platforms = platforms,
-       _products = products,
-       _dependencies = dependencies,
-       _targets = targets,
-       _templateRenderer = templateRenderer;
+    required this._manifest,
+    required this._name,
+    required this._platforms,
+    required this._products,
+    required this._dependencies,
+    required this._targets,
+    required this._templateRenderer,
+    this._swiftCodeBeforePackageDefinition,
+  });
 
   /// [File] for Package.swift.
   final File _manifest;
@@ -90,9 +89,13 @@ class SwiftPackage {
 
   final TemplateRenderer _templateRenderer;
 
+  final String? _swiftCodeBeforePackageDefinition;
+
   /// Context for the [_swiftPackageTemplate] template.
   Map<String, Object> get _templateContext => <String, Object>{
     'swiftToolsVersion': minimumSwiftToolchainVersion,
+    'hasSwiftCodeBefore': _swiftCodeBeforePackageDefinition != null,
+    'swiftCodeBefore': _swiftCodeBeforePackageDefinition ?? '',
     'packageName': _name,
     // Supported platforms can't be empty, so only include if not null.
     'platforms': _formatPlatforms() ?? false,
@@ -102,21 +105,28 @@ class SwiftPackage {
   };
 
   /// Create a Package.swift using settings from [_templateContext].
-  void createSwiftPackage() {
-    // Swift Packages require at least one source file per non-binary target,
-    // whether it be in Swift or Objective C. If the target does not have any
-    // files yet, create an empty Swift file.
+  ///
+  /// When [generateEmptySources] is true (the default), it creates an empty Swift source file since
+  /// Swift packages require at least one source file per non-binary target.
+  void createSwiftPackage({bool generateEmptySources = true}) {
     for (final SwiftPackageTarget target in _targets) {
-      if (target.targetType == SwiftPackageTargetType.binaryTarget) {
+      if (target.targetType != SwiftPackageTargetType.target) {
         continue;
       }
       final Directory targetDirectory = _manifest.parent
           .childDirectory('Sources')
           .childDirectory(target.name);
-      if (!targetDirectory.existsSync() || targetDirectory.listSync().isEmpty) {
+      if (generateEmptySources) {
         final File requiredSwiftFile = targetDirectory.childFile('${target.name}.swift');
-        requiredSwiftFile.createSync(recursive: true);
-        requiredSwiftFile.writeAsStringSync(_swiftPackageSourceTemplate);
+        // Skip creating placeholder sources if sources already exist in the
+        // target directory to avoid unnecessary file writes during build.
+        final bool hasSources =
+            requiredSwiftFile.existsSync() ||
+            (targetDirectory.existsSync() && targetDirectory.listSync().isNotEmpty);
+        if (!hasSources) {
+          requiredSwiftFile.createSync(recursive: true);
+          requiredSwiftFile.writeAsStringSync(_swiftPackageSourceTemplate);
+        }
       }
     }
 
@@ -124,8 +134,24 @@ class SwiftPackage {
       _swiftPackageTemplate,
       _templateContext,
     );
-    _manifest.createSync(recursive: true);
-    _manifest.writeAsStringSync(renderedTemplate);
+
+    // Skip writing Package.swift if the existing file content is identical to
+    // renderedTemplate. Preserving file modification time (mtime) prevents
+    // Xcode and Swift Package Manager from invalidating caches and re-resolving
+    // dependencies during parallel builds.
+    var shouldWrite = true;
+    try {
+      if (_manifest.existsSync() && _manifest.readAsStringSync() == renderedTemplate) {
+        shouldWrite = false;
+      }
+    } on FileSystemException {
+      // If reading fails, write it anyway.
+    }
+
+    if (shouldWrite) {
+      _manifest.createSync(recursive: true);
+      _manifest.writeAsStringSync(renderedTemplate);
+    }
   }
 
   String? _formatPlatforms() {
@@ -170,14 +196,14 @@ class SwiftPackage {
 }
 
 enum SwiftPackagePlatform {
-  ios(name: '.iOS'),
-  macos(name: '.macOS'),
-  tvos(name: '.tvOS'),
-  watchos(name: '.watchOS');
+  ios(displayName: '.iOS'),
+  macos(displayName: '.macOS'),
+  tvos(displayName: '.tvOS'),
+  watchos(displayName: '.watchOS');
 
-  const SwiftPackagePlatform({required this.name});
+  const SwiftPackagePlatform({required this.displayName});
 
-  final String name;
+  final String displayName;
 }
 
 /// A platform that the Swift package supports.
@@ -192,10 +218,28 @@ class SwiftPackageSupportedPlatform {
 
   String format() {
     // platforms: [
-    //     .macOS("10.15"),
-    //     .iOS("13.0"),
+    //     .macOS("12.0"),
+    //     .iOS("15.0"),
     // ],
-    return '${platform.name}("$version")';
+    return '${platform.displayName}("$version")';
+  }
+
+  static SwiftPackageSupportedPlatform? fromJson(Map<String, Object?> json) {
+    if (json case {
+      'platformName': final String platformName,
+      'version': final String versionString,
+    }) {
+      final Version? parsedVersion = Version.parse(versionString);
+      if (parsedVersion != null) {
+        switch (platformName) {
+          case 'ios':
+            return SwiftPackageSupportedPlatform(platform: .ios, version: parsedVersion);
+          case 'macos':
+            return SwiftPackageSupportedPlatform(platform: .macos, version: parsedVersion);
+        }
+      }
+    }
+    return null;
   }
 }
 
@@ -212,17 +256,41 @@ enum SwiftPackageLibraryType {
   final String name;
 }
 
+/// Types of package products.
+///
+/// Representation of Product from
+/// https://developer.apple.com/documentation/packagedescription/product.
+enum SwiftPackageProductType {
+  library(name: '.library'),
+  executable(name: '.executable'),
+  plugin(name: '.plugin');
+
+  const SwiftPackageProductType({required this.name});
+
+  final String name;
+}
+
 /// An externally visible build artifact that's available to clients of the
 /// package.
 ///
 /// Representation of Product from
 /// https://developer.apple.com/documentation/packagedescription/product.
 class SwiftPackageProduct {
-  SwiftPackageProduct({required this.name, required this.targets, this.libraryType});
+  SwiftPackageProduct.library({required this.name, required this.targets, this.libraryType})
+    : productType = SwiftPackageProductType.library;
+
+  SwiftPackageProduct.plugin({required this.name, required this.targets})
+    : productType = SwiftPackageProductType.plugin,
+      libraryType = null;
+
+  SwiftPackageProduct.executable({required this.name, required this.targets})
+    : productType = SwiftPackageProductType.executable,
+      libraryType = null;
 
   final String name;
   final SwiftPackageLibraryType? libraryType;
   final List<String> targets;
+  final SwiftPackageProductType productType;
 
   String format() {
     // products: [
@@ -238,7 +306,7 @@ class SwiftPackageProduct {
     if (libraryType != null) {
       libraryTypeString = ', type: ${libraryType!.name}';
     }
-    return '.library(name: "$name"$libraryTypeString$targetsString)';
+    return '${productType.name}(name: "$name"$libraryTypeString$targetsString)';
   }
 }
 
@@ -256,7 +324,8 @@ class SwiftPackagePackageDependency {
     // dependencies: [
     //     .package(name: "image_picker_ios", path: "/path/to/packages/image_picker/image_picker_ios/ios/image_picker_ios"),
     // ],
-    return '.package(name: "$name", path: "$path")';
+    final String posixPath = path.replaceAll(r'\', '/');
+    return '.package(name: "$name", path: "$posixPath")';
   }
 }
 
@@ -266,11 +335,42 @@ class SwiftPackagePackageDependency {
 /// more information.
 enum SwiftPackageTargetType {
   target(name: '.target'),
-  binaryTarget(name: '.binaryTarget');
+  binaryTarget(name: '.binaryTarget'),
+  remoteBinaryTarget(name: '.binaryTarget'),
+  plugin(name: '.plugin'),
+  executableTarget(name: '.executableTarget'),
+  testTarget(name: '.testTarget');
 
   const SwiftPackageTargetType({required this.name});
 
   final String name;
+}
+
+/// A command capability for a plugin target.
+///
+/// Representation of Target.PluginCapability.command from
+/// https://developer.apple.com/documentation/packagedescription/target/plugincapability-swift.enum/command(intent:permissions:)
+class SwiftPackageCommandCapability {
+  SwiftPackageCommandCapability({required this.verb, required this.description});
+
+  final String verb;
+  final String description;
+
+  String format() {
+    // capability: .command(
+    //     intent: .custom(verb: "switch-to-debug", description: "Updates package to use the debug mode"),
+    //     permissions: [
+    //         .writeToPackageDirectory(reason: "Updates package to use the debug mode"),
+    //     ]
+    // ),
+    return '''
+capability: .command(
+${_singleIndent * 4}intent: .custom(verb: "$verb", description: "$description"),
+${_singleIndent * 4}permissions: [
+${_singleIndent * 5}.writeToPackageDirectory(reason: "$description"),
+${_singleIndent * 4}]
+${_singleIndent * 3})''';
+  }
 }
 
 /// A building block of a Swift Package that contains a set of source files
@@ -279,19 +379,59 @@ enum SwiftPackageTargetType {
 /// Representation of Target from
 /// https://developer.apple.com/documentation/packagedescription/target.
 class SwiftPackageTarget {
-  SwiftPackageTarget.defaultTarget({required this.name, this.dependencies})
-    : path = null,
-      targetType = SwiftPackageTargetType.target;
+  SwiftPackageTarget.defaultTarget({required this.name, this.dependencies, this.path})
+    : targetType = SwiftPackageTargetType.target,
+      commandCapability = null,
+      url = null,
+      checksum = null;
 
   SwiftPackageTarget.binaryTarget({required this.name, required String relativePath})
     : path = relativePath,
       dependencies = null,
-      targetType = SwiftPackageTargetType.binaryTarget;
+      targetType = SwiftPackageTargetType.binaryTarget,
+      commandCapability = null,
+      url = null,
+      checksum = null;
+
+  SwiftPackageTarget.remoteBinaryTarget({
+    required this.name,
+    required String zipUrl,
+    required String zipChecksum,
+  }) : path = null,
+       url = zipUrl,
+       checksum = zipChecksum,
+       dependencies = null,
+       targetType = SwiftPackageTargetType.remoteBinaryTarget,
+       commandCapability = null;
+
+  SwiftPackageTarget.executableTarget({required this.name, this.dependencies, this.path})
+    : targetType = SwiftPackageTargetType.executableTarget,
+      commandCapability = null,
+      url = null,
+      checksum = null;
+
+  SwiftPackageTarget.pluginTarget({
+    required this.name,
+    this.path,
+    this.dependencies,
+    required this.commandCapability,
+  }) : targetType = SwiftPackageTargetType.plugin,
+       url = null,
+       checksum = null;
+
+  SwiftPackageTarget.testTarget({required this.name, this.dependencies, this.path})
+    : targetType = SwiftPackageTargetType.testTarget,
+      commandCapability = null,
+      url = null,
+      checksum = null;
 
   final String name;
   final String? path;
   final List<SwiftPackageTargetDependency>? dependencies;
   final SwiftPackageTargetType targetType;
+  final SwiftPackageCommandCapability? commandCapability;
+  final String? url;
+  final String? checksum;
 
   String format() {
     // targets: [
@@ -315,9 +455,8 @@ class SwiftPackageTarget {
     final nameString = 'name: "$name"';
     targetDetails.add(nameString);
 
-    if (path != null) {
-      final pathString = 'path: "$path"';
-      targetDetails.add(pathString);
+    if (commandCapability != null) {
+      targetDetails.add(commandCapability!.format());
     }
 
     if (dependencies != null && dependencies!.isNotEmpty) {
@@ -330,6 +469,21 @@ dependencies: [
 ${targetDependencies.join(",\n")}
 $targetDetailsIndent]''';
       targetDetails.add(dependenciesString);
+    }
+
+    if (path != null) {
+      final pathString = 'path: "$path"';
+      targetDetails.add(pathString);
+    }
+
+    if (url != null) {
+      final urlString = 'url: "$url"';
+      targetDetails.add(urlString);
+    }
+
+    if (checksum != null) {
+      final checksumString = 'checksum: "$checksum"';
+      targetDetails.add(checksumString);
     }
 
     return '''

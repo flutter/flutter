@@ -50,6 +50,12 @@ mixin FlutterFeatureFlagsIsEnabled implements FeatureFlags {
   bool get isNativeAssetsEnabled => isEnabled(nativeAssets);
 
   @override
+  bool get isDartDataAssetsEnabled => isEnabled(dartDataAssets);
+
+  @override
+  bool get isRecordUseEnabled => isEnabled(recordUse);
+
+  @override
   bool get isSwiftPackageManagerEnabled => isEnabled(swiftPackageManager);
 
   @override
@@ -60,15 +66,29 @@ mixin FlutterFeatureFlagsIsEnabled implements FeatureFlags {
 
   @override
   bool get isLLDBDebuggingEnabled => isEnabled(lldbDebugging);
+
+  @override
+  bool get isUISceneMigrationEnabled => isEnabled(uiSceneMigration);
+
+  @override
+  bool get isRiscv64SupportEnabled => isEnabled(riscv64);
+
+  @override
+  bool get isMacOSArm64OnlyEnabled => isEnabled(macOSArm64Only);
+
+  @override
+  bool get isHcppEnabled => isEnabled(hcpp);
+
+  @override
+  bool get isToolExtensionsEnabled => isEnabled(toolExtensionsFeature);
 }
 
 interface class FlutterFeatureFlags extends FeatureFlags with FlutterFeatureFlagsIsEnabled {
   FlutterFeatureFlags({
-    required FlutterVersion flutterVersion,
-    required FlutterFeaturesConfig featuresConfig,
+    required this._flutterVersion,
+    required this._featuresConfig,
     required this.platform,
-  }) : _flutterVersion = flutterVersion,
-       _featuresConfig = featuresConfig;
+  });
 
   final FlutterVersion _flutterVersion;
   final FlutterFeaturesConfig _featuresConfig;
@@ -76,6 +96,29 @@ interface class FlutterFeatureFlags extends FeatureFlags with FlutterFeatureFlag
   @override
   @protected
   final Platform platform;
+
+  /// Returns a [FlutterFeatureFlags] that evaluates channel settings against
+  /// [flutterVersion] while preserving the same configuration and platform.
+  FlutterFeatureFlags withFlutterVersion(FlutterVersion flutterVersion) {
+    return FlutterFeatureFlags(
+      flutterVersion: flutterVersion,
+      featuresConfig: _featuresConfig,
+      platform: platform,
+    );
+  }
+
+  @override
+  bool? explicitSetting(Feature feature) {
+    final String currentChannel = _flutterVersion.channel;
+    final FeatureChannelSetting featureSetting = feature.getSettingForChannel(currentChannel);
+
+    // If unavailable, then no setting can configure this feature.
+    if (!featureSetting.available) {
+      return null;
+    }
+
+    return _featuresConfig.isEnabled(feature);
+  }
 
   @override
   bool isEnabled(Feature feature) {
@@ -87,7 +130,7 @@ interface class FlutterFeatureFlags extends FeatureFlags with FlutterFeatureFlag
       return false;
     }
 
-    // Otherwise, read it from environment variable > project manifest > global config
-    return _featuresConfig.isEnabled(feature) ?? featureSetting.enabledByDefault;
+    // Otherwise, read it from project manifest > global config > environment variable.
+    return explicitSetting(feature) ?? featureSetting.enabledByDefault;
   }
 }

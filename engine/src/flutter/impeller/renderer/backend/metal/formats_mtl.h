@@ -35,6 +35,10 @@ constexpr PixelFormat FromMTLPixelFormat(MTLPixelFormat format) {
       return PixelFormat::kR32G32B32A32Float;
     case MTLPixelFormatRGBA16Float:
       return PixelFormat::kR16G16B16A16Float;
+    case MTLPixelFormatR16Float:
+      return PixelFormat::kR16Float;
+    case MTLPixelFormatRG16Float:
+      return PixelFormat::kR16G16Float;
     case MTLPixelFormatStencil8:
       return PixelFormat::kS8UInt;
 #if !FML_OS_IOS
@@ -73,6 +77,27 @@ MTLPixelFormat SafeMTLPixelFormatBGR10_XR();
 /// Returns PixelFormat::kUnknown if MTLPixelFormatBGR10_XR isn't supported.
 MTLPixelFormat SafeMTLPixelFormatBGRA10_XR();
 
+/// Safe accessors for the block-compressed formats. Each returns
+/// MTLPixelFormatInvalid on platforms or OS versions where the format is not
+/// available (BC is macOS only; ETC2 and ASTC require macOS 11.0+).
+MTLPixelFormat SafeMTLPixelFormatBC1_RGBA();
+MTLPixelFormat SafeMTLPixelFormatBC1_RGBA_sRGB();
+MTLPixelFormat SafeMTLPixelFormatBC3_RGBA();
+MTLPixelFormat SafeMTLPixelFormatBC3_RGBA_sRGB();
+MTLPixelFormat SafeMTLPixelFormatBC5_RGUnorm();
+MTLPixelFormat SafeMTLPixelFormatBC7_RGBAUnorm();
+MTLPixelFormat SafeMTLPixelFormatBC7_RGBAUnorm_sRGB();
+MTLPixelFormat SafeMTLPixelFormatETC2_RGB8();
+MTLPixelFormat SafeMTLPixelFormatETC2_RGB8_sRGB();
+MTLPixelFormat SafeMTLPixelFormatEAC_RGBA8();
+MTLPixelFormat SafeMTLPixelFormatEAC_RGBA8_sRGB();
+MTLPixelFormat SafeMTLPixelFormatASTC_4x4_LDR();
+MTLPixelFormat SafeMTLPixelFormatASTC_4x4_sRGB();
+MTLPixelFormat SafeMTLPixelFormatASTC_8x8_LDR();
+MTLPixelFormat SafeMTLPixelFormatASTC_8x8_sRGB();
+MTLPixelFormat SafeMTLPixelFormatASTC_4x4_HDR();
+MTLPixelFormat SafeMTLPixelFormatASTC_8x8_HDR();
+
 constexpr MTLPixelFormat ToMTLPixelFormat(PixelFormat format) {
   switch (format) {
     case PixelFormat::kUnknown:
@@ -107,6 +132,46 @@ constexpr MTLPixelFormat ToMTLPixelFormat(PixelFormat format) {
       return SafeMTLPixelFormatBGR10_XR();
     case PixelFormat::kB10G10R10A10XR:
       return SafeMTLPixelFormatBGRA10_XR();
+    case PixelFormat::kR32Float:
+      return MTLPixelFormatR32Float;
+    case PixelFormat::kR16Float:
+      return MTLPixelFormatR16Float;
+    case PixelFormat::kR16G16Float:
+      return MTLPixelFormatRG16Float;
+    case PixelFormat::kBC1RGBAUNormInt:
+      return SafeMTLPixelFormatBC1_RGBA();
+    case PixelFormat::kBC1RGBAUNormIntSRGB:
+      return SafeMTLPixelFormatBC1_RGBA_sRGB();
+    case PixelFormat::kBC3RGBAUNormInt:
+      return SafeMTLPixelFormatBC3_RGBA();
+    case PixelFormat::kBC3RGBAUNormIntSRGB:
+      return SafeMTLPixelFormatBC3_RGBA_sRGB();
+    case PixelFormat::kBC5RGUNormInt:
+      return SafeMTLPixelFormatBC5_RGUnorm();
+    case PixelFormat::kBC7RGBAUNormInt:
+      return SafeMTLPixelFormatBC7_RGBAUnorm();
+    case PixelFormat::kBC7RGBAUNormIntSRGB:
+      return SafeMTLPixelFormatBC7_RGBAUnorm_sRGB();
+    case PixelFormat::kETC2RGB8UNormInt:
+      return SafeMTLPixelFormatETC2_RGB8();
+    case PixelFormat::kETC2RGB8UNormIntSRGB:
+      return SafeMTLPixelFormatETC2_RGB8_sRGB();
+    case PixelFormat::kETC2RGBA8UNormInt:
+      return SafeMTLPixelFormatEAC_RGBA8();
+    case PixelFormat::kETC2RGBA8UNormIntSRGB:
+      return SafeMTLPixelFormatEAC_RGBA8_sRGB();
+    case PixelFormat::kASTC4x4LDR:
+      return SafeMTLPixelFormatASTC_4x4_LDR();
+    case PixelFormat::kASTC4x4LDRSRGB:
+      return SafeMTLPixelFormatASTC_4x4_sRGB();
+    case PixelFormat::kASTC8x8LDR:
+      return SafeMTLPixelFormatASTC_8x8_LDR();
+    case PixelFormat::kASTC8x8LDRSRGB:
+      return SafeMTLPixelFormatASTC_8x8_sRGB();
+    case PixelFormat::kASTC4x4HDR:
+      return SafeMTLPixelFormatASTC_4x4_HDR();
+    case PixelFormat::kASTC8x8HDR:
+      return SafeMTLPixelFormatASTC_8x8_HDR();
   }
   return MTLPixelFormatInvalid;
 };
@@ -383,6 +448,8 @@ constexpr MTLTextureType ToMTLTextureType(TextureType type) {
       return MTLTextureType2DMultisample;
     case TextureType::kTextureCube:
       return MTLTextureTypeCube;
+    case TextureType::kTexture2DArray:
+      return MTLTextureType2DArray;
     case TextureType::kTextureExternalOES:
       VALIDATION_LOG
           << "kTextureExternalOES can not be used with the Metal backend.";

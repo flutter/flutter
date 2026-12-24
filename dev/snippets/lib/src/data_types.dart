@@ -70,9 +70,8 @@ class SkeletonInjection {
 /// A base class to represent a block of any kind of sample code, marked by
 /// "{@tool (snippet|sample|dartdoc) ...}...{@end-tool}".
 abstract class CodeSample {
-  CodeSample(this.args, this.input, {required this.index, required SourceLine lineProto})
+  CodeSample(this.args, this.input, {required this.index, required this._lineProto})
     : assert(args.isNotEmpty),
-      _lineProto = lineProto,
       sourceFile = null;
 
   CodeSample.fromFile(
@@ -80,9 +79,8 @@ abstract class CodeSample {
     this.input,
     this.sourceFile, {
     required this.index,
-    required SourceLine lineProto,
-  }) : assert(args.isNotEmpty),
-       _lineProto = lineProto;
+    required this._lineProto,
+  }) : assert(args.isNotEmpty);
 
   final File? sourceFile;
   final List<String> args;
@@ -93,8 +91,8 @@ abstract class CodeSample {
     if (sourceFile != null && _sourceFileContents == null) {
       // Strip lines until the first non-comment line. This gets rid of the
       // copyright and comment directing the reader to the original source file.
-      final List<String> stripped = <String>[];
-      bool doneStrippingHeaders = false;
+      final stripped = <String>[];
+      var doneStrippingHeaders = false;
       try {
         for (final String line in sourceFile!.readAsLinesSync()) {
           if (!doneStrippingHeaders && RegExp(r'^\s*(\/\/.*)?$').hasMatch(line)) {
@@ -111,7 +109,7 @@ abstract class CodeSample {
         );
       }
       // Remove any section markers
-      final RegExp sectionMarkerRegExp = RegExp(
+      final sectionMarkerRegExp = RegExp(
         r'(\/\/\*\*+\n)?\/\/\* [▼▲]+.*$(\n\/\/\*\*+)?\n\n?',
         multiLine: true,
       );
@@ -133,7 +131,7 @@ abstract class CodeSample {
   SourceLine get start => input.isEmpty ? _lineProto : input.first;
 
   String get template {
-    final ArgParser parser = ArgParser();
+    final parser = ArgParser();
     parser.addOption('template', defaultsTo: '');
     final ArgResults parsedArgs = parser.parse(args);
     return parsedArgs['template']! as String;
@@ -141,7 +139,7 @@ abstract class CodeSample {
 
   @override
   String toString() {
-    final StringBuffer buf = StringBuffer('${args.join(' ')}:\n');
+    final buf = StringBuffer('${args.join(' ')}:\n');
     for (final SourceLine line in input) {
       buf.writeln('${(line.line == -1 ? '??' : line.line).toString().padLeft(4)}: ${line.text} ');
     }
@@ -157,9 +155,9 @@ abstract class CodeSample {
 /// Snippets are code that is not meant to be run as a complete application, but
 /// rather as a code usage example.
 class SnippetSample extends CodeSample {
-  SnippetSample(List<SourceLine> input, {required int index, required SourceLine lineProto})
+  SnippetSample(List<SourceLine> input, {required super.index, required super.lineProto})
     : assumptions = <SourceLine>[],
-      super(<String>['snippet'], input, index: index, lineProto: lineProto);
+      super(<String>['snippet'], input);
 
   factory SnippetSample.combine(
     List<SnippetSample> sections, {
@@ -173,9 +171,9 @@ class SnippetSample extends CodeSample {
   }
 
   factory SnippetSample.fromStrings(SourceLine firstLine, List<String> code, {required int index}) {
-    final List<SourceLine> codeLines = <SourceLine>[];
+    final codeLines = <SourceLine>[];
     int startPos = firstLine.startChar;
-    for (int i = 0; i < code.length; ++i) {
+    for (var i = 0; i < code.length; ++i) {
       codeLines.add(
         firstLine.copyWith(text: code[i], line: firstLine.line + i, startChar: startPos),
       );
@@ -357,14 +355,11 @@ class SourceElement {
     this.startLine = -1,
     this.samples = const <CodeSample>[],
     this.override = false,
-    String commentString = '',
-    String commentStringWithoutTools = '',
-    String commentStringWithoutCode = '',
-    List<String> commentLines = const <String>[],
-  }) : _commentString = commentString,
-       _commentStringWithoutTools = commentStringWithoutTools,
-       _commentStringWithoutCode = commentStringWithoutCode,
-       _commentLines = commentLines;
+    this._commentString = '',
+    this._commentStringWithoutTools = '',
+    this._commentStringWithoutCode = '',
+    this._commentLines = const <String>[],
+  });
 
   final String _commentString;
   final String _commentStringWithoutTools;
@@ -468,12 +463,12 @@ class SourceElement {
   bool get hasSeeAlso => commentStringWithoutTools.contains('See also:');
 
   int get referenceCount {
-    final RegExp regex = RegExp(r'\[[. \w]*\](?!\(.*\))');
+    final regex = RegExp(r'\[[. \w]*\](?!\(.*\))');
     return regex.allMatches(commentStringWithoutCode).length;
   }
 
   int get linkCount {
-    final RegExp regex = RegExp(r'\[[. \w]*\]\(.*\)');
+    final regex = RegExp(r'\[[. \w]*\]\(.*\)');
     return regex.allMatches(commentStringWithoutCode).length;
   }
 

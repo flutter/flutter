@@ -4,6 +4,8 @@
 
 /// @docImport 'package:flutter/material.dart';
 /// @docImport 'package:flutter/rendering.dart';
+///
+/// @docImport 'debug.dart';
 library;
 
 import 'dart:async';
@@ -26,6 +28,12 @@ import 'framework.dart';
 /// Can be used to debug focus issues: each time the focus changes, the focus
 /// tree will be printed and requests for focus and other focus operations will
 /// be logged.
+///
+/// This has no effect in release builds.
+///
+/// See also:
+///
+/// * [debugPaintFocusBoxes], which draws boxes around focus nodes.
 bool debugFocusChanges = false;
 
 // When using _focusDebug, always call it like so:
@@ -52,7 +60,7 @@ bool _focusDebug(String Function() messageFunc, [Iterable<Object> Function()? de
   debugPrint('FOCUS: ${messageFunc()}');
   final Iterable<Object> details = detailsFunc?.call() ?? const <Object>[];
   if (details.isNotEmpty) {
-    for (final Object detail in details) {
+    for (final detail in details) {
       debugPrint('    $detail');
     }
   }
@@ -88,8 +96,8 @@ enum KeyEventResult {
 /// handlers without preventing the platform to handle; otherwise the node is
 /// ignored.
 KeyEventResult combineKeyEventResults(Iterable<KeyEventResult> results) {
-  bool hasSkipRemainingHandlers = false;
-  for (final KeyEventResult result in results) {
+  var hasSkipRemainingHandlers = false;
+  for (final result in results) {
     switch (result) {
       case KeyEventResult.handled:
         return KeyEventResult.handled;
@@ -460,14 +468,11 @@ class FocusNode with DiagnosticableTreeMixin, ChangeNotifier {
     )
     this.onKey,
     this.onKeyEvent,
-    bool skipTraversal = false,
-    bool canRequestFocus = true,
-    bool descendantsAreFocusable = true,
-    bool descendantsAreTraversable = true,
-  }) : _skipTraversal = skipTraversal,
-       _canRequestFocus = canRequestFocus,
-       _descendantsAreFocusable = descendantsAreFocusable,
-       _descendantsAreTraversable = descendantsAreTraversable {
+    this._skipTraversal = false,
+    this._canRequestFocus = true,
+    this._descendantsAreFocusable = true,
+    this._descendantsAreTraversable = true,
+  }) {
     // Set it via the setter so that it does nothing on release builds.
     this.debugLabel = debugLabel;
 
@@ -706,7 +711,7 @@ class FocusNode with DiagnosticableTreeMixin, ChangeNotifier {
   /// depth-first order.
   Iterable<FocusNode> get descendants {
     if (_descendants == null) {
-      final List<FocusNode> result = <FocusNode>[];
+      final result = <FocusNode>[];
       for (final FocusNode child in _children) {
         result.addAll(child.descendants);
         result.add(child);
@@ -732,7 +737,7 @@ class FocusNode with DiagnosticableTreeMixin, ChangeNotifier {
   /// [FocusScopeNode] ([FocusManager.rootScope]).
   Iterable<FocusNode> get ancestors {
     if (_ancestors == null) {
-      final List<FocusNode> result = <FocusNode>[];
+      final result = <FocusNode>[];
       FocusNode? parent = _parent;
       while (parent != null) {
         result.add(parent);
@@ -1214,7 +1219,7 @@ class FocusNode with DiagnosticableTreeMixin, ChangeNotifier {
   /// track of previously focused children in that scope, so that if the focused
   /// child in that scope is removed, the previous focus returns.
   void _setAsFocusedChildForScope() {
-    FocusNode scopeFocus = this;
+    var scopeFocus = this;
     for (final FocusScopeNode ancestor in ancestors.whereType<FocusScopeNode>()) {
       assert(scopeFocus != ancestor, 'Somehow made a loop by setting focusedChild to its scope.');
       assert(
@@ -1299,7 +1304,7 @@ class FocusNode with DiagnosticableTreeMixin, ChangeNotifier {
 
   @override
   List<DiagnosticsNode> debugDescribeChildren() {
-    int count = 1;
+    var count = 1;
     return _children.map<DiagnosticsNode>((FocusNode child) {
       return child.toDiagnosticsNode(name: 'Child ${count++}');
     }).toList();
@@ -1308,7 +1313,7 @@ class FocusNode with DiagnosticableTreeMixin, ChangeNotifier {
   @override
   String toStringShort() {
     final bool hasDebugLabel = debugLabel != null && debugLabel!.isNotEmpty;
-    final String extraData =
+    final extraData =
         '${hasDebugLabel ? debugLabel : ''}'
         '${hasFocus && hasDebugLabel ? ' ' : ''}'
         '${hasFocus && !hasPrimaryFocus ? '[IN FOCUS PATH]' : ''}'
@@ -1575,6 +1580,33 @@ enum FocusHighlightStrategy {
   alwaysTraditional,
 }
 
+/// An enum to describe how [FocusManager] responds to [AppLifecycleState]
+/// changes with respect to preserving and restoring the primary focus node.
+///
+/// See also:
+///
+///  * [FocusManager.lifecyclePolicy], which accepts a value of this type.
+enum FocusLifecyclePolicy {
+  /// The behavior is platform-dependent. On desktop and web platforms, where
+  /// [AppLifecycleState] changes reliably reflect the app moving to and from
+  /// the foreground, the behavior matches [FocusLifecyclePolicy.suspendAndRestore].
+  /// On Android and iOS, the behavior matches [FocusLifecyclePolicy.keepFocused]
+  /// due to known issues with keyboard and autofill interactions on those platforms.
+  ///
+  /// This is the default.
+  automatic,
+
+  /// When the app is sent to the background, primary focus is reset to the root
+  /// focus node. When the app returns to the foreground, primary focus is
+  /// restored to the original node that had it before the app was
+  /// backgrounded.
+  suspendAndRestore,
+
+  /// The node with primary focus retains primary focus across the backgrounding
+  /// and foregrounding of the app.
+  keepFocused,
+}
+
 // By extending the WidgetsBindingObserver class,
 // we can add a listener object to FocusManager as a private member.
 class _AppLifecycleListener extends WidgetsBindingObserver {
@@ -1648,10 +1680,7 @@ class FocusManager with DiagnosticableTreeMixin, ChangeNotifier {
     if (kFlutterMemoryAllocationsEnabled) {
       ChangeNotifier.maybeDispatchObjectCreation(this);
     }
-    if (_respondToLifecycleChange) {
-      _appLifecycleListener = _AppLifecycleListener(_appLifecycleChange);
-      WidgetsBinding.instance.addObserver(_appLifecycleListener!);
-    }
+    _updateLifecycleListener();
     rootScope._manager = this;
   }
 
@@ -1729,6 +1758,36 @@ class FocusManager with DiagnosticableTreeMixin, ChangeNotifier {
       return;
     }
     _highlightManager.strategy = value;
+  }
+
+  /// Sets the strategy by which [FocusManager] responds to [AppLifecycleState]
+  /// changes with respect to preserving and restoring the primary focus node.
+  ///
+  /// This property can be changed at any time and takes effect immediately.
+  /// It is typically set once during app initialization:
+  ///
+  /// {@tool snippet}
+  /// ```dart
+  /// void main() {
+  ///   WidgetsFlutterBinding.ensureInitialized();
+  ///   WidgetsBinding.instance.focusManager.lifecyclePolicy = .keepFocused;
+  /// }
+  /// ```
+  /// {@end-tool}
+  ///
+  /// Defaults to [FocusLifecyclePolicy.automatic].
+  ///
+  /// See also:
+  ///
+  ///  * [FocusLifecyclePolicy], which describes each policy value.
+  FocusLifecyclePolicy get lifecyclePolicy => _lifecyclePolicy;
+  FocusLifecyclePolicy _lifecyclePolicy = .automatic;
+  set lifecyclePolicy(FocusLifecyclePolicy value) {
+    if (_lifecyclePolicy == value) {
+      return;
+    }
+    _lifecyclePolicy = value;
+    _updateLifecycleListener();
   }
 
   /// Indicates the current interaction mode for focus highlights.
@@ -1857,15 +1916,44 @@ class FocusManager with DiagnosticableTreeMixin, ChangeNotifier {
   // Will be restored as the primary focus once app is resumed.
   FocusNode? _suspendedNode;
 
+  // Registers or unregisters _appLifecycleListener based on the current
+  // _lifecyclePolicy and platform.
+  void _updateLifecycleListener() {
+    final bool shouldListen = switch (_lifecyclePolicy) {
+      .automatic => _respondToLifecycleChange,
+      .suspendAndRestore => true,
+      .keepFocused => false,
+    };
+    if (shouldListen && _appLifecycleListener == null) {
+      _appLifecycleListener = _AppLifecycleListener(_appLifecycleChange);
+      WidgetsBinding.instance.addObserver(_appLifecycleListener!);
+    } else if (!shouldListen && _appLifecycleListener != null) {
+      WidgetsBinding.instance.removeObserver(_appLifecycleListener!);
+      _appLifecycleListener = null;
+      // Discard any node that was suspended before the policy changed, since
+      // we will no longer be restoring it.
+      _suspendedNode = null;
+    }
+    assert(shouldListen == (_appLifecycleListener != null));
+  }
+
   void _appLifecycleChange(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       if (_primaryFocus != rootScope) {
         assert(_focusDebug(() => 'focus changed while app was paused, ignoring $_suspendedNode'));
         _suspendedNode = null;
       } else if (_suspendedNode != null) {
-        assert(_focusDebug(() => 'requesting focus for $_suspendedNode'));
-        _suspendedNode!.requestFocus();
-        _suspendedNode = null;
+        // Only restore the focus that was suspended when the app went inactive
+        // if nothing else has requested focus in the meantime. For example,
+        // activating a different window will cause its view to request focus.
+        if (_markedForFocus == null) {
+          assert(_focusDebug(() => 'requesting focus for $_suspendedNode'));
+          _suspendedNode!.requestFocus();
+          _suspendedNode = null;
+        } else {
+          assert(_haveScheduledUpdate);
+          _suspendedNode = null;
+        }
       }
     } else if (_primaryFocus != rootScope) {
       assert(_focusDebug(() => 'suspending $_primaryFocus'));
@@ -1957,11 +2045,25 @@ class FocusManager with DiagnosticableTreeMixin, ChangeNotifier {
     _haveScheduledUpdate = false;
     final FocusNode? previousFocus = _primaryFocus;
 
+    final FocusNode? marked = _markedForFocus;
+    if (marked != null && !marked.canRequestFocus) {
+      assert(_focusDebug(() => 'Marked node $marked can no longer request focus, unfocusing it.'));
+      // The node was marked for focus but became unfocusable before this
+      // update. Treat it as if it had received focus and then been disabled,
+      // matching FocusAttachment.detach(), so the scope's focus history is
+      // cleaned up and focus lands on a node that can still take it.
+      marked.unfocus(disposition: UnfocusDisposition.previouslyFocusedChild);
+      // A node with no enclosing scope has nowhere to move focus to, so
+      // unfocus() leaves the marker alone.
+      if (_markedForFocus == marked) {
+        _markedForFocus = null;
+      }
+    }
+
     for (final _Autofocus autofocus in _pendingAutofocuses) {
       autofocus.applyIfValid(this);
     }
     _pendingAutofocuses.clear();
-
     if (_primaryFocus == null && _markedForFocus == null) {
       // If we don't have any current focus, and nobody has asked to focus yet,
       // then revert to the root scope.
@@ -2023,10 +2125,7 @@ class FocusManager with DiagnosticableTreeMixin, ChangeNotifier {
   /// supported.
   @visibleForTesting
   void listenToApplicationLifecycleChangesIfSupported() {
-    if (_appLifecycleListener == null && _respondToLifecycleChange) {
-      _appLifecycleListener = _AppLifecycleListener(_appLifecycleChange);
-      WidgetsBinding.instance.addObserver(_appLifecycleListener!);
-    }
+    _updateLifecycleListener();
   }
 
   @override
@@ -2045,7 +2144,14 @@ class FocusManager with DiagnosticableTreeMixin, ChangeNotifier {
     properties.add(
       DiagnosticsProperty<FocusNode>('nextFocus', _markedForFocus, defaultValue: null),
     );
-    final Element? element = primaryFocus?.context as Element?;
+    properties.add(
+      EnumProperty<FocusLifecyclePolicy>(
+        'lifecyclePolicy',
+        lifecyclePolicy,
+        defaultValue: FocusLifecyclePolicy.automatic,
+      ),
+    );
+    final element = primaryFocus?.context as Element?;
     if (element != null) {
       properties.add(
         DiagnosticsProperty<String>('primaryFocusCreator', element.debugGetCreatorChain(20)),
@@ -2141,9 +2247,8 @@ class _HighlightModeManager {
     if (_listeners.isEmpty) {
       return;
     }
-    final List<ValueChanged<FocusHighlightMode>> localListeners =
-        List<ValueChanged<FocusHighlightMode>>.of(_listeners);
-    for (final ValueChanged<FocusHighlightMode> listener in localListeners) {
+    final localListeners = List<ValueChanged<FocusHighlightMode>>.of(_listeners);
+    for (final listener in localListeners) {
       try {
         if (_listeners.contains(listener)) {
           listener(highlightMode);
@@ -2188,13 +2293,38 @@ class _HighlightModeManager {
     }
   }
 
+  static const int _kAndroidSoftKeyboardFlag = 0x00000002; // KeyEvent.FLAG_SOFT_KEYBOARD
+  static const int _kAndroidVirtualKeyboardDeviceId = -1; // KeyCharacterMap.VIRTUAL_KEYBOARD
+
+  bool _isKeyMessageFromAndroidIME(KeyMessage message) {
+    final RawKeyEvent? rawEvent = message.rawEvent;
+    if (rawEvent == null) {
+      return false;
+    }
+    final RawKeyEventData data = rawEvent.data;
+    if (data is! RawKeyEventDataAndroid) {
+      return false;
+    }
+    return (data.flags & _kAndroidSoftKeyboardFlag) != 0 ||
+        data.deviceId == _kAndroidVirtualKeyboardDeviceId;
+  }
+
   bool handleKeyMessage(KeyMessage message) {
+    // Update highlightMode first, since things responding to the keys might
+    // look at the highlight mode, and it should be accurate.
     // ignore: use_if_null_to_convert_nulls_to_bools
     if (_lastInteractionRequiresTraditionalHighlights != false) {
-      // Update highlightMode first, since things responding to the keys might
-      // look at the highlight mode, and it should be accurate.
-      _lastInteractionRequiresTraditionalHighlights = false;
-      updateMode();
+      // Android sends raw key events for "Backspace" key events from virtual
+      // keyboards. These shouldn't switch the highlight mode to traditional.
+      // See: https://github.com/flutter/flutter/issues/180746
+      // TODO(team-text-input): Remove this virtual keyboard check when we
+      // migrate to HardwareKeyboard:
+      // https://github.com/flutter/flutter/issues/136419
+      final bool isFromVirtualKeyboard = _isKeyMessageFromAndroidIME(message);
+      if (!isFromVirtualKeyboard) {
+        _lastInteractionRequiresTraditionalHighlights = false;
+        updateMode();
+      }
     }
 
     assert(_focusDebug(() => 'Received key event $message'));
@@ -2203,11 +2333,11 @@ class _HighlightModeManager {
       return false;
     }
 
-    bool handled = false;
+    var handled = false;
     // Check to see if any of the early handlers handle the key. If so, then
     // return early.
     if (_earlyKeyEventHandlers.isNotEmpty) {
-      final List<KeyEventResult> results = <KeyEventResult>[
+      final results = <KeyEventResult>[
         // Make a copy to prevent problems if the list is modified during iteration.
         for (final OnKeyEventCallback callback in _earlyKeyEventHandlers.toList())
           for (final KeyEvent event in message.events) callback(event),
@@ -2235,11 +2365,11 @@ class _HighlightModeManager {
     // Walk the current focus from the leaf to the root, calling each node's
     // onKeyEvent on the way up, and if one responds that they handled it or
     // want to stop propagation, stop.
-    for (final FocusNode node in <FocusNode>[
+    for (final node in <FocusNode>[
       FocusManager.instance.primaryFocus!,
       ...FocusManager.instance.primaryFocus!.ancestors,
     ]) {
-      final List<KeyEventResult> results = <KeyEventResult>[
+      final results = <KeyEventResult>[
         if (node.onKeyEvent != null)
           for (final KeyEvent event in message.events) node.onKeyEvent!(node, event),
         if (node.onKey != null && message.rawEvent != null) node.onKey!(node, message.rawEvent!),
@@ -2263,7 +2393,7 @@ class _HighlightModeManager {
 
     // Check to see if any late key event handlers want to handle the event.
     if (!handled && _lateKeyEventHandlers.isNotEmpty) {
-      final List<KeyEventResult> results = <KeyEventResult>[
+      final results = <KeyEventResult>[
         // Make a copy to prevent problems if the list is modified during iteration.
         for (final OnKeyEventCallback callback in _lateKeyEventHandlers.toList())
           for (final KeyEvent event in message.events) callback(event),

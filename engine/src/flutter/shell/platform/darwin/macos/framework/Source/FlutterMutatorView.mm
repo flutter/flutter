@@ -10,7 +10,10 @@
 #include "flutter/fml/logging.h"
 #include "flutter/shell/platform/embedder/embedder.h"
 
+#import "flutter/shell/platform/darwin/common/framework/Headers/FlutterMacros.h"
 #import "flutter/shell/platform/darwin/macos/framework/Source/NSView+ClipsToBounds.h"
+
+FLUTTER_ASSERT_ARC
 
 namespace flutter {
 PlatformViewLayer::PlatformViewLayer(const FlutterLayer* layer) {

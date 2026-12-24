@@ -2,6 +2,8 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+/// @docImport 'dart:ui' as ui;
+///
 /// @docImport 'package:flutter/material.dart';
 ///
 /// @docImport 'app.dart';
@@ -47,6 +49,8 @@ export 'package:flutter/painting.dart'
 // Examples can assume:
 // late Widget image;
 // late ImageProvider _image;
+// late bool isPaused;
+// late AssetImage myAnimatedGif;
 
 /// Creates an [ImageConfiguration] based on the given [BuildContext] (and
 /// optionally size).
@@ -123,7 +127,7 @@ Future<void> precacheImage(
   ImageErrorListener? onError,
 }) {
   final ImageConfiguration config = createLocalImageConfiguration(context, size: size);
-  final Completer<void> completer = Completer<void>();
+  final completer = Completer<void>();
   final ImageStream stream = provider.resolve(config);
   ImageStreamListener? listener;
   listener = ImageStreamListener(
@@ -192,8 +196,12 @@ Future<void> precacheImage(
 ///
 ///  * [Image.frameBuilder], which makes use of this signature in the [Image]
 ///    widget.
-typedef ImageFrameBuilder =
-    Widget Function(BuildContext context, Widget child, int? frame, bool wasSynchronouslyLoaded);
+typedef ImageFrameBuilder = Widget Function(
+  BuildContext context,
+  Widget child,
+  int? frame,
+  bool wasSynchronouslyLoaded,
+);
 
 /// Signature used by [Image.loadingBuilder] to build a representation of the
 /// image's loading progress.
@@ -226,13 +234,19 @@ typedef ImageFrameBuilder =
 ///    widget.
 ///  * [ImageChunkListener], a lower-level signature for listening to raw
 ///    [ImageChunkEvent]s.
-typedef ImageLoadingBuilder =
-    Widget Function(BuildContext context, Widget child, ImageChunkEvent? loadingProgress);
+typedef ImageLoadingBuilder = Widget Function(
+  BuildContext context,
+  Widget child,
+  ImageChunkEvent? loadingProgress,
+);
 
 /// Signature used by [Image.errorBuilder] to create a replacement widget to
 /// render instead of the image.
-typedef ImageErrorWidgetBuilder =
-    Widget Function(BuildContext context, Object error, StackTrace? stackTrace);
+typedef ImageErrorWidgetBuilder = Widget Function(
+  BuildContext context,
+  Object error,
+  StackTrace? stackTrace,
+);
 
 /// A widget that displays an image.
 ///
@@ -282,6 +296,23 @@ typedef ImageErrorWidgetBuilder =
 /// ```
 /// {@end-tool}
 ///
+/// Multiframe images, such as animated GIFs, are paused when [TickerMode] is
+/// disabled just like any other animation. They also paused when animations are
+/// disabled via [MediaQueryData.disableAnimations], such as for accessibility
+/// purposes. If the animation is paused when the image first loads, the first
+/// frame will be displayed and then animation will stop.
+///
+/// {@tool snippet}
+//// An example of pausing a multiframe image using [TickerMode].
+///
+/// ```dart
+/// TickerMode(
+///   enabled: !isPaused,
+///   child: Image(image: myAnimatedGif),
+/// ),
+/// ```
+/// {@end-tool}
+///
 /// ## Memory usage
 ///
 /// The image is stored in memory in uncompressed form (so that it can be
@@ -304,7 +335,7 @@ typedef ImageErrorWidgetBuilder =
 ///
 /// ## Custom image providers
 ///
-/// {@tool dartpad}
+/// {@tool sample}
 /// In this example, a variant of [NetworkImage] is created that passes all the
 /// [ImageConfiguration] information (locale, platform, size, etc) to the server
 /// using query arguments in the image URL.
@@ -318,7 +349,7 @@ typedef ImageErrorWidgetBuilder =
 ///  * [Ink.image], which is the preferred way to show an image in a
 ///    material application (especially if the image is in a [Material] and will
 ///    have an [InkWell] on top of it).
-///  * [Image](dart-ui/Image-class.html), the class in the [dart:ui] library.
+///  * [ui.Image], the class in the dart:[ui] library.
 ///  * Cookbook: [Display images from the internet](https://docs.flutter.dev/cookbook/images/network-image)
 ///  * Cookbook: [Fade in images with a placeholder](https://docs.flutter.dev/cookbook/images/fading-in-images)
 class Image extends StatefulWidget {
@@ -326,10 +357,6 @@ class Image extends StatefulWidget {
   ///
   /// To show an image from the network or from an asset bundle, consider using
   /// [Image.network] and [Image.asset] respectively.
-  ///
-  /// The `scale` argument specifies the linear scale factor for drawing this
-  /// image at its intended size and applies to both the width and the height.
-  /// {@macro flutter.painting.imageInfo.scale}
   ///
   /// Either the [width] and [height] arguments should be specified, or the
   /// widget should be placed in a context that sets tight layout constraints.
@@ -389,6 +416,11 @@ class Image extends StatefulWidget {
   /// will be rendered to the constraints of the layout or [width] and [height]
   /// regardless of these parameters. These parameters are primarily intended
   /// to reduce the memory usage of [ImageCache].
+  ///
+  /// If [useLogicalCacheSize] is true, [cacheWidth] and [cacheHeight] are
+  /// interpreted as logical pixels instead of physical pixels. Set this to
+  /// true when [cacheWidth] and [cacheHeight] describe the image's on-screen
+  /// size in logical pixels.
   ///
   /// In the case where the network image is on the Web platform, the [cacheWidth]
   /// and [cacheHeight] parameters are ignored as the web engine delegates
@@ -452,6 +484,7 @@ class Image extends StatefulWidget {
     Map<String, String>? headers,
     int? cacheWidth,
     int? cacheHeight,
+    bool useLogicalCacheSize = false,
     WebHtmlElementStrategy webHtmlElementStrategy = WebHtmlElementStrategy.never,
   }) : image = ResizeImage.resizeIfNeeded(
          cacheWidth,
@@ -462,6 +495,7 @@ class Image extends StatefulWidget {
            headers: headers,
            webHtmlElementStrategy: webHtmlElementStrategy,
          ),
+         useLogicalSize: useLogicalCacheSize,
        ),
        assert(cacheWidth == null || cacheWidth > 0),
        assert(cacheHeight == null || cacheHeight > 0);
@@ -489,6 +523,11 @@ class Image extends StatefulWidget {
   /// will be rendered to the constraints of the layout or [width] and [height]
   /// regardless of these parameters. These parameters are primarily intended
   /// to reduce the memory usage of [ImageCache].
+  ///
+  /// If [useLogicalCacheSize] is true, [cacheWidth] and [cacheHeight] are
+  /// interpreted as logical pixels instead of physical pixels. Set this to
+  /// true when [cacheWidth] and [cacheHeight] describe the image's on-screen
+  /// size in logical pixels.
   ///
   /// Loading an image from a file creates an in memory copy of the file,
   /// which is retained in the [ImageCache]. The underlying file is not
@@ -521,13 +560,19 @@ class Image extends StatefulWidget {
     this.filterQuality = FilterQuality.medium,
     int? cacheWidth,
     int? cacheHeight,
+    bool useLogicalCacheSize = false,
   }) : // FileImage is not supported on Flutter Web therefore neither this method.
        assert(
          !kIsWeb,
          'Image.file is not supported on Flutter Web. '
          'Consider using either Image.asset or Image.network instead.',
        ),
-       image = ResizeImage.resizeIfNeeded(cacheWidth, cacheHeight, FileImage(file, scale: scale)),
+       image = ResizeImage.resizeIfNeeded(
+         cacheWidth,
+         cacheHeight,
+         FileImage(file, scale: scale),
+         useLogicalSize: useLogicalCacheSize,
+       ),
        loadingBuilder = null,
        assert(cacheWidth == null || cacheWidth > 0),
        assert(cacheHeight == null || cacheHeight > 0);
@@ -569,6 +614,11 @@ class Image extends StatefulWidget {
   /// will be rendered to the constraints of the layout or [width] and [height]
   /// regardless of these parameters. These parameters are primarily intended
   /// to reduce the memory usage of [ImageCache].
+  ///
+  /// If [useLogicalCacheSize] is true, [cacheWidth] and [cacheHeight] are
+  /// interpreted as logical pixels instead of physical pixels. Set this to
+  /// true when [cacheWidth] and [cacheHeight] describe the image's on-screen
+  /// size in logical pixels.
   ///
   /// Either the [width] and [height] arguments should be specified, or the
   /// widget should be placed in a context that sets tight layout constraints.
@@ -684,12 +734,14 @@ class Image extends StatefulWidget {
     this.filterQuality = FilterQuality.medium,
     int? cacheWidth,
     int? cacheHeight,
+    bool useLogicalCacheSize = false,
   }) : image = ResizeImage.resizeIfNeeded(
          cacheWidth,
          cacheHeight,
          scale != null
              ? ExactAssetImage(name, bundle: bundle, scale: scale, package: package)
              : AssetImage(name, bundle: bundle, package: package),
+         useLogicalSize: useLogicalCacheSize,
        ),
        loadingBuilder = null,
        assert(cacheWidth == null || cacheWidth > 0),
@@ -706,7 +758,7 @@ class Image extends StatefulWidget {
   /// {@macro flutter.painting.imageInfo.scale}
   ///
   /// This only accepts compressed image formats (e.g. PNG). Uncompressed
-  /// formats like rawRgba (the default format of [dart:ui.Image.toByteData])
+  /// formats like rawRgba (the default format of [ui.Image.toByteData])
   /// will lead to exceptions.
   ///
   /// Either the [width] and [height] arguments should be specified, or the
@@ -723,6 +775,11 @@ class Image extends StatefulWidget {
   /// will be rendered to the constraints of the layout or [width] and [height]
   /// regardless of these parameters. These parameters are primarily intended
   /// to reduce the memory usage of [ImageCache].
+  ///
+  /// If [useLogicalCacheSize] is true, [cacheWidth] and [cacheHeight] are
+  /// interpreted as logical pixels instead of physical pixels. Set this to
+  /// true when [cacheWidth] and [cacheHeight] describe the image's on-screen
+  /// size in logical pixels.
   Image.memory(
     Uint8List bytes, {
     super.key,
@@ -746,10 +803,12 @@ class Image extends StatefulWidget {
     this.filterQuality = FilterQuality.medium,
     int? cacheWidth,
     int? cacheHeight,
+    bool useLogicalCacheSize = false,
   }) : image = ResizeImage.resizeIfNeeded(
          cacheWidth,
          cacheHeight,
          MemoryImage(bytes, scale: scale),
+         useLogicalSize: useLogicalCacheSize,
        ),
        loadingBuilder = null,
        assert(cacheWidth == null || cacheWidth > 0),
@@ -869,8 +928,9 @@ class Image extends StatefulWidget {
   /// the exception by providing a replacement widget, or rethrow the exception.
   ///
   /// {@tool dartpad}
-  /// The following sample uses [errorBuilder] to show a '😢' in place of the
-  /// image that fails to load, and prints the error to the console.
+  /// The following sample uses [errorBuilder] to show 'Image
+  /// failed to load' in place of the image that fails to load, and prints
+  /// the error to the console.
   ///
   /// ** See code in examples/api/lib/widgets/image/image.error_builder.0.dart **
   /// {@end-tool}
@@ -1098,7 +1158,35 @@ class _ImageState extends State<Image> with WidgetsBindingObserver {
   late DisposableBuildContext<State<Image>> _scrollAwareContext;
   Object? _lastException;
   StackTrace? _lastStack;
-  ImageStreamCompleterHandle? _completerHandle;
+
+  /// Keeps [_imageStream]'s [ImageStreamCompleter] alive while this state has
+  /// temporarily stopped listening to it.
+  ///
+  /// Managed exclusively by [_listenToStream] and [_stopListeningToStream].
+  ///
+  /// One should not change this directly.
+  ImageStreamCompleterHandle? _keepAliveHandle;
+
+  /// True when animations are disabled and the image should not update, such as
+  /// when [TickerMode] is disabled or [MediaQueryData.disableAnimations] is
+  /// true.
+  bool _isPaused = false;
+
+  /// The [TickerMode] values that decide [_isPaused].
+  ///
+  /// This is listened to instead of depending on [TickerMode], so that a
+  /// change does not rebuild the image.
+  ValueListenable<TickerModeData>? _tickerModeNotifier;
+
+  /// The [MediaQueryData.disableAnimations] value that decides [_isPaused].
+  bool _disableAnimations = false;
+
+  /// Whether this state should currently be listening to [_imageStream].
+  ///
+  /// When [_isPaused] is true, the stream is still listened to until the first
+  /// frame loads ([_frameNumber] is non-null) so the image can display its
+  /// initial frame before pausing.
+  bool get _shouldListenToStream => !_isPaused || _frameNumber == null;
 
   @override
   void initState() {
@@ -1108,11 +1196,18 @@ class _ImageState extends State<Image> with WidgetsBindingObserver {
   }
 
   @override
+  void deactivate() {
+    _tickerModeNotifier?.removeListener(_updatePaused);
+    _tickerModeNotifier = null;
+    super.deactivate();
+  }
+
+  @override
   void dispose() {
     assert(_imageStream != null);
     WidgetsBinding.instance.removeObserver(this);
+    assert(_tickerModeNotifier == null);
     _stopListeningToStream();
-    _completerHandle?.dispose();
     _scrollAwareContext.dispose();
     _replaceImage(info: null);
     super.dispose();
@@ -1122,14 +1217,32 @@ class _ImageState extends State<Image> with WidgetsBindingObserver {
   void didChangeDependencies() {
     _updateInvertColors();
     _resolveImage();
+    _disableAnimations = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    // _ImageState always has inherited dependencies (MediaQuery and
+    // createLocalImageConfiguration), so Element.activate calls
+    // didChangeDependencies after reparenting; no activate override is needed.
+    _updateTickerModeNotifier();
+    _updatePaused();
+    super.didChangeDependencies();
+  }
 
-    if (TickerMode.of(context)) {
+  void _updateTickerModeNotifier() {
+    final ValueListenable<TickerModeData> newNotifier = TickerMode.getValuesNotifier(context);
+    if (newNotifier == _tickerModeNotifier) {
+      return;
+    }
+    _tickerModeNotifier?.removeListener(_updatePaused);
+    newNotifier.addListener(_updatePaused);
+    _tickerModeNotifier = newNotifier;
+  }
+
+  void _updatePaused() {
+    _isPaused = !_tickerModeNotifier!.value.enabled || _disableAnimations;
+    if (_shouldListenToStream) {
       _listenToStream();
     } else {
       _stopListeningToStream(keepStreamAlive: true);
     }
-
-    super.didChangeDependencies();
   }
 
   @override
@@ -1143,6 +1256,9 @@ class _ImageState extends State<Image> with WidgetsBindingObserver {
     }
     if (widget.image != oldWidget.image) {
       _resolveImage();
+      if (_shouldListenToStream) {
+        _listenToStream();
+      }
     }
   }
 
@@ -1157,6 +1273,9 @@ class _ImageState extends State<Image> with WidgetsBindingObserver {
   @override
   void reassemble() {
     _resolveImage(); // in case the image cache was flushed
+    if (_shouldListenToStream) {
+      _listenToStream();
+    }
     super.reassemble();
   }
 
@@ -1167,7 +1286,7 @@ class _ImageState extends State<Image> with WidgetsBindingObserver {
   }
 
   void _resolveImage() {
-    final ScrollAwareImageProvider provider = ScrollAwareImageProvider<Object>(
+    final provider = ScrollAwareImageProvider<Object>(
       context: _scrollAwareContext,
       imageProvider: widget.image,
     );
@@ -1205,12 +1324,31 @@ class _ImageState extends State<Image> with WidgetsBindingObserver {
                 }());
               }
             : null,
+        // Only suppress error reporting when errorBuilder is provided.
+        reportErrors: widget.errorBuilder == null,
       );
     }
     return _imageStreamListener!;
   }
 
   void _handleImageFrame(ImageInfo imageInfo, bool synchronousCall) {
+    final ImageInfo? currentImageInfo = _imageInfo;
+    if (synchronousCall &&
+        _frameNumber != null &&
+        currentImageInfo != null &&
+        _lastException == null &&
+        _loadingProgress == null &&
+        imageInfo.isCloneOf(currentImageInfo)) {
+      // The stream sends a clone of the current frame synchronously whenever
+      // a listener is added. When we already show that frame, drop the clone
+      // so that the frame number and wasSynchronouslyLoaded stay unchanged.
+      imageInfo.dispose();
+      // Keep the stream paused if a listener was added while paused.
+      if (_isPaused) {
+        _stopListeningToStream(keepStreamAlive: true);
+      }
+      return;
+    }
     setState(() {
       _replaceImage(info: imageInfo);
       _loadingProgress = null;
@@ -1219,6 +1357,9 @@ class _ImageState extends State<Image> with WidgetsBindingObserver {
       _frameNumber = _frameNumber == null ? 0 : _frameNumber! + 1;
       _wasSynchronouslyLoaded = _wasSynchronouslyLoaded | synchronousCall;
     });
+    if (_isPaused) {
+      _stopListeningToStream(keepStreamAlive: true);
+    }
   }
 
   void _handleImageChunk(ImageChunkEvent event) {
@@ -1232,10 +1373,12 @@ class _ImageState extends State<Image> with WidgetsBindingObserver {
 
   void _replaceImage({required ImageInfo? info}) {
     final ImageInfo? oldImageInfo = _imageInfo;
-    SchedulerBinding.instance.addPostFrameCallback(
-      (_) => oldImageInfo?.dispose(),
-      debugLabel: 'Image.disposeOldInfo',
-    );
+    if (oldImageInfo != null) {
+      SchedulerBinding.instance.addPostFrameCallback(
+        (Duration duration) => oldImageInfo.dispose(),
+        debugLabel: 'Image.disposeOldInfo',
+      );
+    }
     _imageInfo = info;
   }
 
@@ -1247,9 +1390,8 @@ class _ImageState extends State<Image> with WidgetsBindingObserver {
       return;
     }
 
-    if (_isListeningToStream) {
-      _imageStream!.removeListener(_getListener());
-    }
+    final bool wasListening = _isListeningToStream;
+    _stopListeningToStream();
 
     if (!widget.gaplessPlayback) {
       setState(() {
@@ -1264,8 +1406,8 @@ class _ImageState extends State<Image> with WidgetsBindingObserver {
     });
 
     _imageStream = newStream;
-    if (_isListeningToStream) {
-      _imageStream!.addListener(_getListener());
+    if (wasListening) {
+      _listenToStream();
     }
   }
 
@@ -1274,27 +1416,44 @@ class _ImageState extends State<Image> with WidgetsBindingObserver {
       return;
     }
 
-    _imageStream!.addListener(_getListener());
-    _completerHandle?.dispose();
-    _completerHandle = null;
-
+    // Detach the previous keep-alive handle before adding the listener so a
+    // synchronous _handleImageFrame -> _stopListeningToStream(keepStreamAlive: true)
+    // can acquire and retain a handle for the current stream, while keeping the
+    // old handle alive across addListener so the stream is not disposed first.
+    final ImageStreamCompleterHandle? oldHandle = _keepAliveHandle;
+    _keepAliveHandle = null;
     _isListeningToStream = true;
+    try {
+      _imageStream!.addListener(_getListener());
+    } finally {
+      oldHandle?.dispose();
+    }
   }
 
   /// Stops listening to the image stream, if this state object has attached a
   /// listener.
   ///
-  /// If the listener from this state is the last listener on the stream, the
-  /// stream will be disposed. To keep the stream alive, set `keepStreamAlive`
-  /// to true, which create [ImageStreamCompleterHandle] to keep the completer
-  /// alive and is compatible with the [TickerMode] being off.
+  /// When `keepStreamAlive` is false (the default), any existing
+  /// [_keepAliveHandle] is also disposed, fully detaching this state from
+  /// [_imageStream] (which allows the stream to be disposed if no other
+  /// listeners or handles remain).
+  ///
+  /// When `keepStreamAlive` is true, an [ImageStreamCompleterHandle] is
+  /// acquired in [_keepAliveHandle] before removing the listener to keep the
+  /// completer alive across pauses such as [TickerMode] being off.
   void _stopListeningToStream({bool keepStreamAlive = false}) {
+    if (!keepStreamAlive) {
+      _keepAliveHandle?.dispose();
+      _keepAliveHandle = null;
+    }
+
     if (!_isListeningToStream) {
       return;
     }
 
-    if (keepStreamAlive && _completerHandle == null && _imageStream?.completer != null) {
-      _completerHandle = _imageStream!.completer!.keepAlive();
+    assert(_keepAliveHandle == null);
+    if (keepStreamAlive && _imageStream?.completer != null) {
+      _keepAliveHandle = _imageStream!.completer!.keepAlive();
     }
 
     // It's almost time to remove the last listener, which triggers the

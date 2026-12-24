@@ -19,7 +19,15 @@ import 'common.dart';
 import 'environment.dart';
 import 'package_lock.dart';
 
-const String kBlankPageUrl = 'about:blank';
+/// Flags passed to Chrome to disable GCM (Google Cloud Messaging) and MCS
+/// (Mobile Connection Server) background network registration calls and
+/// prevent deprecation error logs.
+const kGcmDisabledFlags = <String>[
+  '--disable-features=GCM',
+  '--gcm-checkin-url=http://127.0.0.1',
+  '--gcm-registration-url=http://127.0.0.1',
+  '--gcm-mcs-endpoint=127.0.0.1:0',
+];
 
 /// Provides an environment for desktop Chrome.
 class ChromeEnvironment implements BrowserEnvironment {
@@ -73,8 +81,8 @@ class Chrome extends Browser {
     required bool useDwarf,
     required List<String> flags,
   }) {
-    final Completer<Uri> remoteDebuggerCompleter = Completer<Uri>.sync();
-    final Completer<String> exceptionCompleter = Completer<String>();
+    final remoteDebuggerCompleter = Completer<Uri>.sync();
+    final exceptionCompleter = Completer<String>();
     return Chrome._(
       BrowserProcess(() async {
         // A good source of various Chrome CLI options:
@@ -87,11 +95,11 @@ class Chrome extends Browser {
         // --disable-gpu
         // --disallow-non-exact-resource-reuse
         // --disable-font-subpixel-positioning
-        final bool isChromeNoSandbox = Platform.environment['CHROME_NO_SANDBOX'] == 'true';
+        final isChromeNoSandbox = Platform.environment['CHROME_NO_SANDBOX'] == 'true';
         final String dir = await generateUserDirectory(installation, useDwarf);
-        final List<String> args = <String>[
+        final args = <String>[
           '--user-data-dir=$dir',
-          kBlankPageUrl,
+          url.toString(),
           if (!debug) '--headless',
           if (isChromeNoSandbox) '--no-sandbox',
           // When headless, this is the actual size of the viewport.
@@ -106,13 +114,21 @@ class Chrome extends Browser {
             // DWARF debugging requires a Chrome extension.
             '--disable-extensions',
           '--disable-popup-blocking',
+          '--disable-background-networking',
+          '--disable-sync',
+          '--disable-client-side-phishing-detection',
+          '--disable-notifications',
+          ...kGcmDisabledFlags,
           // Indicates that the browser is in "browse without sign-in" (Guest session) mode.
           '--bwsi',
           '--no-first-run',
           '--no-default-browser-check',
           '--disable-default-apps',
           '--disable-translate',
+          '--password-store=basic',
+          '--use-mock-keychain',
           '--remote-debugging-port=$kDevtoolsPort',
+          '--js-flags=--expose-gc',
 
           // SwiftShader support on ARM macs is disabled until they upgrade to a newer
           // version of LLVM, see https://issuetracker.google.com/issues/165000222. In
@@ -157,10 +173,10 @@ class Chrome extends Browser {
     // Using DWARF debugging info requires installation of a Chrome extension.
     // We can prompt for this, but in order to avoid prompting on every single
     // browser launch, we cache the user directory after it has been installed.
-    final Directory baselineUserDirectory = Directory(
+    final baselineUserDirectory = Directory(
       path.join(environment.webUiDartToolDir.path, 'chrome_user_data_base'),
     );
-    final Directory dwarfExtensionInstallDirectory = Directory(
+    final dwarfExtensionInstallDirectory = Directory(
       path.join(
         baselineUserDirectory.path,
         'Default',
@@ -180,6 +196,11 @@ class Chrome extends Browser {
       final Process addExtension = await Process.start(installation.executable, <String>[
         '--user-data-dir=${baselineUserDirectory.path}',
         'https://goo.gle/wasm-debugging-extension',
+        '--disable-background-networking',
+        '--disable-sync',
+        '--disable-client-side-phishing-detection',
+        '--disable-notifications',
+        ...kGcmDisabledFlags,
         '--bwsi',
         '--no-first-run',
         '--no-default-browser-check',
@@ -233,7 +254,7 @@ class Chrome extends Browser {
   // TODO(yjbanov): extends tests to Window, https://github.com/flutter/flutter/issues/65673
   @override
   Future<Image> captureScreenshot(math.Rectangle<num>? region) async {
-    final wip.ChromeConnection chromeConnection = wip.ChromeConnection('localhost', kDevtoolsPort);
+    final chromeConnection = wip.ChromeConnection('localhost', kDevtoolsPort);
     final wip.ChromeTab? chromeTab = await chromeConnection.getTab(
       (wip.ChromeTab chromeTab) => chromeTab.url.contains('localhost'),
     );
@@ -289,20 +310,31 @@ class Chrome extends Browser {
 ///     Inconsistency detected by ld.so: ../elf/dl-tls.c: 493: _dl_allocate_tls_init: Assertion `listp->slotinfo[cnt].gen <= GL(dl_tls_generation)' failed!
 const String _kGlibcError = 'Inconsistency detected by ld.so';
 
-Future<Process> _spawnChromiumProcess(
-  String executable,
-  List<String> args, {
-  String? workingDirectory,
-}) async {
+/// Filters out non-fatal D-Bus connection error messages emitted by Chromium.
+///
+/// Headless Linux Chrome attempts to query Linux D-Bus desktop services (such as
+/// system theme, desktop notifications, and keyrings) when `DBUS_SESSION_BUS_ADDRESS`
+/// is missing or disabled. Chromium logs non-fatal fallback notices to stderr via
+/// `LOG(ERROR)` in `dbus/bus.cc` (see
+/// https://chromium.googlesource.com/chromium/src/+/refs/heads/main/dbus/bus.cc#405)
+/// and `dbus/object_proxy.cc`.
+///
+/// We filter out these benign D-Bus lines to prevent stderr log noise in CI,
+/// following the industry standard pattern used by open source projects to filter
+/// E2E test logs (e.g. https://github.com/kitelev/exocortex/blob/4290cdade669034e5f71c892fb3e1908c5a2fe12/packages/obsidian-plugin/docker-entrypoint-e2e.sh#L48-L49).
+bool _isDbusError(String line) {
+  return line.contains('ERROR:dbus/bus.cc') ||
+      line.contains('ERROR:dbus/object_proxy.cc') ||
+      line.contains('Failed to connect to the bus') ||
+      line.contains('org.freedesktop.DBus');
+}
+
+Future<Process> _spawnChromiumProcess(String executable, List<String> args) async {
   // Keep attempting to launch the browser until one of:
   // - Chrome launched successfully, in which case we just return from the loop.
   // - The tool detected an unretriable Chrome error, in which case we throw ToolExit.
   while (true) {
-    final Process process = await Process.start(
-      executable,
-      args,
-      workingDirectory: workingDirectory,
-    );
+    final Process process = await Process.start(executable, args);
 
     process.stdout.transform(utf8.decoder).transform(const LineSplitter()).listen((String line) {
       print('[CHROME STDOUT]: $line');
@@ -310,10 +342,11 @@ Future<Process> _spawnChromiumProcess(
 
     // Wait until the DevTools are listening before trying to connect. This is
     // only required for flutter_test --platform=chrome and not flutter run.
-    bool hitGlibcBug = false;
+    var hitGlibcBug = false;
     await process.stderr
         .transform(utf8.decoder)
         .transform(const LineSplitter())
+        .where((String line) => !_isDbusError(line))
         .map((String line) {
           print('[CHROME STDERR]:$line');
           if (line.contains(_kGlibcError)) {
@@ -325,7 +358,7 @@ Future<Process> _spawnChromiumProcess(
           (String line) => line.startsWith('DevTools listening'),
           orElse: () {
             if (hitGlibcBug) {
-              const String message =
+              const message =
                   'Encountered glibc bug '
                   'https://sourceware.org/bugzilla/show_bug.cgi?id=19329. '
                   'Will try launching browser again.';
@@ -371,11 +404,10 @@ Future<Process> _spawnChromiumProcess(
 /// page.
 Future<Uri> getRemoteDebuggerUrl(Uri base) async {
   try {
-    final HttpClient client = HttpClient();
+    final client = HttpClient();
     final HttpClientRequest request = await client.getUrl(base.resolve('/json/list'));
     final HttpClientResponse response = await request.close();
-    final List<dynamic>? jsonObject =
-        await json.fuse(utf8).decoder.bind(response).single as List<dynamic>?;
+    final jsonObject = await json.fuse(utf8).decoder.bind(response).single as List<dynamic>?;
     return base.resolve(
       (jsonObject!.first as Map<dynamic, dynamic>)['devtoolsFrontendUrl'] as String,
     );
@@ -387,11 +419,15 @@ Future<Uri> getRemoteDebuggerUrl(Uri base) async {
 }
 
 Future<void> setupChromiumTab(Uri url, Completer<String> exceptionCompleter) async {
-  final wip.ChromeConnection chromeConnection = wip.ChromeConnection('localhost', kDevtoolsPort);
+  final chromeConnection = wip.ChromeConnection('localhost', kDevtoolsPort);
   final wip.ChromeTab? chromeTab = await chromeConnection.getTab(
-    (wip.ChromeTab chromeTab) => chromeTab.url == kBlankPageUrl,
+    (wip.ChromeTab chromeTab) => chromeTab.url == url.toString(),
+    retryFor: const Duration(seconds: 5),
   );
-  final wip.WipConnection wipConnection = await chromeTab!.connect();
+  if (chromeTab == null) {
+    throw Exception('Chrome failed to open a tab for $url');
+  }
+  final wip.WipConnection wipConnection = await chromeTab.connect();
 
   await wipConnection.runtime.enable();
 
@@ -402,8 +438,4 @@ Future<void> setupChromiumTab(Uri url, Completer<String> exceptionCompleter) asy
       exceptionCompleter.complete('$text: $description');
     }
   });
-
-  await wipConnection.page.enable();
-
-  await wipConnection.page.navigate(url.toString());
 }

@@ -2,6 +2,12 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+#include <atomic>
+#include <chrono>
+#include <optional>
+#include <string_view>
+#include <thread>
+
 #include "flutter/fml/synchronization/waitable_event.h"
 #include "flutter/testing/testing.h"  // IWYU pragma: keep
 #include "impeller/base/validation.h"
@@ -208,6 +214,59 @@ TEST(CapabilitiesVKTest, ContextInitializesWithNoStencilFormat) {
             PixelFormat::kD32FloatS8UInt);
 }
 
+// Regression test for https://github.com/flutter/flutter/issues/189107.
+// The core Vulkan 1.0 block-compression features (ETC2, ASTC LDR, BC) must be
+// explicitly requested in GetEnabledDeviceFeatures so the read-back in
+// SetPhysicalDevice reports real support. The mock device advertises all three
+// as supported, so a device that enables them correctly must report them here.
+TEST(CapabilitiesVKTest, ReportsBlockCompressedTextureSupport) {
+  const std::shared_ptr<ContextVK> context = MockVulkanContextBuilder().Build();
+  ASSERT_NE(context, nullptr);
+  const CapabilitiesVK* capabilities_vk =
+      reinterpret_cast<const CapabilitiesVK*>(context->GetCapabilities().get());
+  EXPECT_TRUE(capabilities_vk->SupportsTextureCompression(
+      CompressedTextureFamily::kETC2));
+  EXPECT_TRUE(capabilities_vk->SupportsTextureCompression(
+      CompressedTextureFamily::kASTC));
+  EXPECT_TRUE(capabilities_vk->SupportsTextureCompression(
+      CompressedTextureFamily::kBC));
+}
+
+// Vertex formats are gated on the device's per-format buffer features, since
+// not every format Impeller can describe is mandatory in Vulkan.
+TEST(CapabilitiesVKTest, ReportsVertexFormatSupport) {
+  const std::shared_ptr<ContextVK> context =
+      MockVulkanContextBuilder()
+          .SetPhysicalDeviceFormatPropertiesCallback(
+              [](VkPhysicalDevice physicalDevice, VkFormat format,
+                 VkFormatProperties* pFormatProperties) {
+                if (format == VK_FORMAT_R8G8B8A8_UNORM) {
+                  pFormatProperties->optimalTilingFeatures =
+                      static_cast<VkFormatFeatureFlags>(
+                          vk::FormatFeatureFlagBits::eColorAttachment);
+                  pFormatProperties->bufferFeatures =
+                      static_cast<VkFormatFeatureFlags>(
+                          vk::FormatFeatureFlagBits::eVertexBuffer);
+                } else if (format == VK_FORMAT_D24_UNORM_S8_UINT) {
+                  pFormatProperties->optimalTilingFeatures =
+                      static_cast<VkFormatFeatureFlags>(
+                          vk::FormatFeatureFlagBits::eDepthStencilAttachment);
+                }
+              })
+          .Build();
+  ASSERT_NE(context, nullptr);
+  const CapabilitiesVK* capabilities_vk =
+      reinterpret_cast<const CapabilitiesVK*>(context->GetCapabilities().get());
+
+  EXPECT_TRUE(
+      capabilities_vk->SupportsVertexFormat(VertexAttributeFormat::kUNorm8x4));
+  // The device does not advertise the byte-swizzled format.
+  EXPECT_FALSE(capabilities_vk->SupportsVertexFormat(
+      VertexAttributeFormat::kUNorm8x4BGRA));
+  EXPECT_FALSE(
+      capabilities_vk->SupportsVertexFormat(VertexAttributeFormat::kInvalid));
+}
+
 // Impeller's 2D renderer relies on hardware support for a combined
 // depth-stencil format (widely supported). So fail initialization if a suitable
 // one couldn't be found. That way we have an opportunity to fallback to
@@ -406,6 +465,158 @@ TEST(ContextVKTest, HashIsUniqueAcrossThreads) {
   thread2.join();
 
   EXPECT_NE(hash1, hash2);
+}
+
+namespace {
+
+constexpr std::string_view kAdreno630Name = "Adreno (TM) 630";
+constexpr uint32_t kQualcommVendorID = 0x5143;
+
+void SetAdreno630Properties(VkPhysicalDevice device,
+                            VkPhysicalDeviceProperties* prop) {
+  prop->vendorID = kQualcommVendorID;
+  kAdreno630Name.copy(prop->deviceName, kAdreno630Name.size());
+  prop->deviceName[kAdreno630Name.size()] = '\0';
+  prop->deviceType = VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU;
+}
+
+}  // namespace
+
+TEST(ContextVKTest, SelectDeviceExposesDriverInfoBeforeContextCreation) {
+  absl::StatusOr<ContextVK::DeviceSelection> selection =
+      MockVulkanContextBuilder()
+          .SetPhysicalPropertiesCallback(SetAdreno630Properties)
+          .SelectDevice();
+
+  ASSERT_TRUE(selection.ok());
+  EXPECT_EQ(selection->driver_info->GetVendor(), VendorVK::kQualcomm);
+  EXPECT_EQ(selection->driver_info->GetAdrenoGPUInfo(), AdrenoGPU::kAdreno630);
+  EXPECT_TRUE(selection->driver_info->IsKnownBadDriver());
+  // Dropping `selection` without calling CreateContext() tears down the Vulkan
+  // instance cleanly (verified by MockVulkanStatePtr's thread-exit leak check).
+}
+
+TEST(ContextVKTest, SelectDeviceCanFinishCreatingContext) {
+  absl::StatusOr<ContextVK::DeviceSelection> selection =
+      MockVulkanContextBuilder()
+          .SetPhysicalPropertiesCallback(SetAdreno630Properties)
+          .SelectDevice();
+
+  ASSERT_TRUE(selection.ok());
+  std::shared_ptr<ContextVK> context = selection->CreateContext();
+
+  ASSERT_NE(context, nullptr);
+  EXPECT_TRUE(context->IsValid());
+  // The same DriverInfoVK inspected on the selection is retained by the
+  // context.
+  EXPECT_EQ(context->GetDriverInfo()->GetAdrenoGPUInfo(),
+            AdrenoGPU::kAdreno630);
+  EXPECT_EQ(context->DescribeGpuModel(), std::string(kAdreno630Name));
+
+  // CreateContext() consumes the selection; calling it again returns nullptr.
+  EXPECT_EQ(selection->CreateContext(), nullptr);
+}
+
+TEST(ContextVKTest, CreateAcceptsKnownBadDriversByDefault) {
+  // ContextVK::Create does not reject known-bad drivers on its own; callers
+  // without a fallback rely on this.
+  std::shared_ptr<ContextVK> context =
+      MockVulkanContextBuilder()
+          .SetPhysicalPropertiesCallback(SetAdreno630Properties)
+          .Build();
+
+  ASSERT_NE(context, nullptr);
+  EXPECT_TRUE(context->IsValid());
+  EXPECT_TRUE(context->GetDriverInfo()->IsKnownBadDriver());
+}
+
+// vkDeviceWaitIdle requires external synchronization of every queue created
+// from the device, so queue submissions must not overlap with it.
+TEST(ContextVKTest, QueueSubmitWaitsForDeviceWaitIdle) {
+  std::atomic_bool block_wait_idle = false;
+  std::atomic_bool submitted = false;
+  fml::AutoResetWaitableEvent wait_idle_entered;
+  fml::ManualResetWaitableEvent release_wait_idle;
+  std::shared_ptr<ContextVK> context =
+      MockVulkanContextBuilder()
+          .SetDeviceWaitIdleCallback([&](VkDevice device) {
+            if (block_wait_idle.exchange(false)) {
+              wait_idle_entered.Signal();
+              release_wait_idle.Wait();
+            }
+            return VK_SUCCESS;
+          })
+          .SetQueueSubmitCallback([&](VkQueue queue, uint32_t submit_count,
+                                      const VkSubmitInfo* submits,
+                                      VkFence fence) {
+            submitted = true;
+            return VK_SUCCESS;
+          })
+          .Build();
+  ASSERT_TRUE(context && context->IsValid());
+  submitted = false;
+  block_wait_idle = true;
+
+  std::thread waiter(
+      [&] { [[maybe_unused]] auto result = context->WaitIdle(); });
+  wait_idle_entered.Wait();
+  std::thread submitter([&] {
+    [[maybe_unused]] auto result =
+        context->GetGraphicsQueue()->Submit(vk::Fence{});
+  });
+
+  // The submission must not reach the driver while vkDeviceWaitIdle is in
+  // progress. This can only fail (never flake) if the exclusion is missing.
+  std::this_thread::sleep_for(std::chrono::milliseconds(50));
+  EXPECT_FALSE(submitted);
+
+  release_wait_idle.Signal();
+  waiter.join();
+  submitter.join();
+  EXPECT_TRUE(submitted);
+}
+
+TEST(ContextVKTest, IdleWaiterWaitsForQueueSubmit) {
+  std::atomic_bool block_submit = false;
+  std::atomic_bool wait_idle_called = false;
+  fml::AutoResetWaitableEvent submit_entered;
+  fml::ManualResetWaitableEvent release_submit;
+  std::shared_ptr<ContextVK> context =
+      MockVulkanContextBuilder()
+          .SetDeviceWaitIdleCallback([&](VkDevice device) {
+            wait_idle_called = true;
+            return VK_SUCCESS;
+          })
+          .SetQueueSubmitCallback([&](VkQueue queue, uint32_t submit_count,
+                                      const VkSubmitInfo* submits,
+                                      VkFence fence) {
+            if (block_submit.exchange(false)) {
+              submit_entered.Signal();
+              release_submit.Wait();
+            }
+            return VK_SUCCESS;
+          })
+          .Build();
+  ASSERT_TRUE(context && context->IsValid());
+  block_submit = true;
+
+  std::thread submitter([&] {
+    [[maybe_unused]] auto result =
+        context->GetGraphicsQueue()->Submit(vk::Fence{});
+  });
+  submit_entered.Wait();
+  wait_idle_called = false;
+  std::thread waiter([&] { context->GetIdleWaiter()->WaitIdle(); });
+
+  // vkDeviceWaitIdle must not reach the driver while a submission is in
+  // progress. This can only fail (never flake) if the exclusion is missing.
+  std::this_thread::sleep_for(std::chrono::milliseconds(50));
+  EXPECT_FALSE(wait_idle_called);
+
+  release_submit.Signal();
+  submitter.join();
+  waiter.join();
+  EXPECT_TRUE(wait_idle_called);
 }
 
 }  // namespace testing

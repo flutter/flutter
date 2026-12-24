@@ -2,20 +2,28 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+/// @docImport 'package:flutter/material.dart';
+library;
+
+import 'dart:math' as math;
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'button_tester.dart';
 import 'clipboard_utils.dart';
+import 'editable_text_tester.dart';
 import 'keyboard_utils.dart';
 import 'process_text_utils.dart';
 import 'semantics_tester.dart';
+import 'test_page_tester.dart';
 
 Offset textOffsetToPosition(RenderParagraph paragraph, int offset) {
-  const Rect caret = Rect.fromLTWH(0.0, 0.0, 2.0, 20.0);
+  const caret = Rect.fromLTWH(0.0, 0.0, 2.0, 20.0);
   final Offset localOffset =
       paragraph.getOffsetForCaret(TextPosition(offset: offset), caret) +
       Offset(0.0, paragraph.preferredLineHeight);
@@ -26,9 +34,176 @@ Offset globalize(Offset point, RenderBox box) {
   return box.localToGlobal(point);
 }
 
+/// Text style matching MaterialApp's default [DefaultTextStyle].
+///
+/// This is needed for tests that depend on character widths for drag-based
+/// selection, because the drag distance must exceed the gesture recognizer's
+/// slop threshold.
+const TextStyle _materialDefaultTextStyle = TextStyle(
+  fontSize: 48.0,
+  fontFamily: 'monospace',
+  fontWeight: FontWeight.w900,
+);
+
+const double _kTestHandleSize = 22.0;
+
+/// Selection controls with non-zero handle size for tests that need handle
+/// dragging.
+///
+/// Does NOT mix in [TextSelectionHandleControls], so the toolbar goes through
+/// the deprecated [buildToolbar] path (matching how
+/// [materialTextSelectionControls] worked).
+class _TestDraggableSelectionControls extends TextSelectionControls {
+  @override
+  Widget buildHandle(
+    BuildContext context,
+    TextSelectionHandleType type,
+    double textLineHeight, [
+    VoidCallback? onTap,
+  ]) {
+    final Widget handle = SizedBox.square(
+      dimension: _kTestHandleSize,
+      child: CustomPaint(
+        painter: _TestHandlePainter(),
+        child: GestureDetector(onTap: onTap, behavior: HitTestBehavior.translucent),
+      ),
+    );
+    return switch (type) {
+      TextSelectionHandleType.left => Transform.rotate(angle: math.pi / 2.0, child: handle),
+      TextSelectionHandleType.right => handle,
+      TextSelectionHandleType.collapsed => Transform.rotate(angle: math.pi / 4.0, child: handle),
+    };
+  }
+
+  @override
+  Offset getHandleAnchor(TextSelectionHandleType type, double textLineHeight) {
+    return switch (type) {
+      TextSelectionHandleType.collapsed => const Offset(_kTestHandleSize / 2, -4),
+      TextSelectionHandleType.left => const Offset(_kTestHandleSize, 0),
+      TextSelectionHandleType.right => Offset.zero,
+    };
+  }
+
+  @override
+  Size getHandleSize(double textLineHeight) {
+    return const Size(_kTestHandleSize, _kTestHandleSize);
+  }
+
+  @Deprecated(
+    'Use contextMenuBuilder instead. '
+    'This feature was deprecated after v3.43.0-0.3.pre.',
+  )
+  @override
+  bool canSelectAll(TextSelectionDelegate delegate) {
+    final TextEditingValue value = delegate.textEditingValue;
+    return delegate.selectAllEnabled &&
+        value.text.isNotEmpty &&
+        !(value.selection.start == 0 && value.selection.end == value.text.length);
+  }
+
+  @Deprecated(
+    'Use contextMenuBuilder instead. '
+    'This feature was deprecated after v3.43.0-0.3.pre.',
+  )
+  @override
+  Widget buildToolbar(
+    BuildContext context,
+    Rect globalEditableRegion,
+    double textLineHeight,
+    Offset selectionMidpoint,
+    List<TextSelectionPoint> endpoints,
+    TextSelectionDelegate delegate,
+    ValueListenable<ClipboardStatus>? clipboardStatus,
+    Offset? lastSecondaryTapDownPosition,
+  ) => const SizedBox.shrink();
+}
+
+class _TestHandlePainter extends CustomPainter {
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.drawRect(Offset.zero & size, Paint()..color = const Color(0xFF000000));
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+}
+
+final TextSelectionControls _testDraggableSelectionControls = _TestDraggableSelectionControls();
+
+/// Like [_TestDraggableSelectionControls] but builds a toolbar with
+/// "Copy" and "Select all" buttons so tests can interact with them.
+class _TestDraggableSelectionControlsWithToolbar extends _TestDraggableSelectionControls {
+  @Deprecated(
+    'Use contextMenuBuilder instead. '
+    'This feature was deprecated after v3.43.0-0.3.pre.',
+  )
+  @override
+  Widget buildToolbar(
+    BuildContext context,
+    Rect globalEditableRegion,
+    double textLineHeight,
+    Offset selectionMidpoint,
+    List<TextSelectionPoint> endpoints,
+    TextSelectionDelegate delegate,
+    ValueListenable<ClipboardStatus>? clipboardStatus,
+    Offset? lastSecondaryTapDownPosition,
+  ) {
+    final items = <Widget>[];
+    if (canCopy(delegate)) {
+      items.add(GestureDetector(onTap: () => handleCopy(delegate), child: const Text('Copy')));
+    }
+    if (canSelectAll(delegate)) {
+      items.add(
+        GestureDetector(onTap: () => handleSelectAll(delegate), child: const Text('Select all')),
+      );
+    }
+    return Column(mainAxisSize: MainAxisSize.min, children: items);
+  }
+}
+
+final TextSelectionControls _testDraggableSelectionControlsWithToolbar =
+    _TestDraggableSelectionControlsWithToolbar();
+
+/// Like [_TestDraggableSelectionControls] but mixes in [TextSelectionHandleControls]
+/// so the toolbar goes through the [SelectableRegion.contextMenuBuilder] path.
+class _TestDraggableSelectionHandleControls extends _TestDraggableSelectionControls
+    with TextSelectionHandleControls {}
+
+final TextSelectionControls _testDraggableSelectionHandleControls =
+    _TestDraggableSelectionHandleControls();
+
+/// Collapsed [SelectableRegionContextMenuBuilder] used by tests that don't
+/// care about toolbar content — suppresses the default context menu.
+Widget _emptyContextMenu(BuildContext context, SelectableRegionState state) =>
+    const SizedBox.shrink();
+
+/// [SelectableRegion] with the defaults most tests in this file use:
+/// [_emptyContextMenu] and [testTextSelectionHandleControls]. Other params
+/// are exposed as overrides. Pass `contextMenuBuilder: null` to explicitly
+/// opt out of a context menu (matches raw [SelectableRegion] default).
+SelectableRegion _selectableRegion({
+  Key? key,
+  required Widget child,
+  FocusNode? focusNode,
+  ValueChanged<SelectedContent?>? onSelectionChanged,
+  SelectableRegionContextMenuBuilder? contextMenuBuilder = _emptyContextMenu,
+  TextSelectionControls? selectionControls,
+  TextMagnifierConfiguration magnifierConfiguration = TextMagnifierConfiguration.disabled,
+}) {
+  return SelectableRegion(
+    key: key,
+    contextMenuBuilder: contextMenuBuilder,
+    selectionControls: selectionControls ?? testTextSelectionHandleControls,
+    focusNode: focusNode,
+    onSelectionChanged: onSelectionChanged,
+    magnifierConfiguration: magnifierConfiguration,
+    child: child,
+  );
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  final MockClipboard mockClipboard = MockClipboard();
+  final mockClipboard = MockClipboard();
 
   setUp(() async {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
@@ -45,15 +220,21 @@ void main() {
     );
   });
 
+  Future<void> setAppLifecycleState(AppLifecycleState state) async {
+    final ByteData? message = const StringCodec().encodeMessage(state.toString());
+    await TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.handlePlatformMessage(
+      'flutter/lifecycle',
+      message,
+      (ByteData? data) {},
+    );
+  }
+
   group('SelectableRegion', () {
     testWidgets('mouse selection single click sends correct events', (WidgetTester tester) async {
-      final UniqueKey spy = UniqueKey();
+      final spy = UniqueKey();
       await tester.pumpWidget(
-        MaterialApp(
-          home: SelectableRegion(
-            selectionControls: materialTextSelectionControls,
-            child: SelectionSpy(key: spy),
-          ),
+        TestWidgetsApp(
+          home: _selectableRegion(child: SelectionSpy(key: spy)),
         ),
       );
       await tester.pumpAndSettle();
@@ -72,11 +253,10 @@ void main() {
       await gesture.moveTo(const Offset(200.0, 100.0));
       expect(renderSelectionSpy.events.length, 2);
       expect(renderSelectionSpy.events[0].type, SelectionEventType.startEdgeUpdate);
-      final SelectionEdgeUpdateEvent startEdge =
-          renderSelectionSpy.events[0] as SelectionEdgeUpdateEvent;
+      final startEdge = renderSelectionSpy.events[0] as SelectionEdgeUpdateEvent;
       expect(startEdge.globalPosition, const Offset(200.0, 200.0));
       expect(renderSelectionSpy.events[1].type, SelectionEventType.endEdgeUpdate);
-      SelectionEdgeUpdateEvent endEdge = renderSelectionSpy.events[1] as SelectionEdgeUpdateEvent;
+      var endEdge = renderSelectionSpy.events[1] as SelectionEdgeUpdateEvent;
       expect(endEdge.globalPosition, const Offset(200.0, 100.0));
       renderSelectionSpy.events.clear();
 
@@ -90,14 +270,11 @@ void main() {
     });
 
     testWidgets('mouse double click sends select-word event', (WidgetTester tester) async {
-      final UniqueKey spy = UniqueKey();
+      final spy = UniqueKey();
 
       await tester.pumpWidget(
-        MaterialApp(
-          home: SelectableRegion(
-            selectionControls: materialTextSelectionControls,
-            child: SelectionSpy(key: spy),
-          ),
+        TestWidgetsApp(
+          home: _selectableRegion(child: SelectionSpy(key: spy)),
         ),
       );
 
@@ -118,20 +295,16 @@ void main() {
       await gesture.up();
       expect(renderSelectionSpy.events.length, 1);
       expect(renderSelectionSpy.events[0], isA<SelectWordSelectionEvent>());
-      final SelectWordSelectionEvent selectionEvent =
-          renderSelectionSpy.events[0] as SelectWordSelectionEvent;
+      final selectionEvent = renderSelectionSpy.events[0] as SelectWordSelectionEvent;
       expect(selectionEvent.globalPosition, const Offset(200.0, 200.0));
     });
 
     testWidgets('touch double click sends select-word event', (WidgetTester tester) async {
-      final UniqueKey spy = UniqueKey();
+      final spy = UniqueKey();
 
       await tester.pumpWidget(
-        MaterialApp(
-          home: SelectableRegion(
-            selectionControls: materialTextSelectionControls,
-            child: SelectionSpy(key: spy),
-          ),
+        TestWidgetsApp(
+          home: _selectableRegion(child: SelectionSpy(key: spy)),
         ),
       );
 
@@ -149,30 +322,28 @@ void main() {
       await gesture.up();
       expect(renderSelectionSpy.events.length, 1);
       expect(renderSelectionSpy.events[0], isA<SelectWordSelectionEvent>());
-      final SelectWordSelectionEvent selectionEvent =
-          renderSelectionSpy.events[0] as SelectWordSelectionEvent;
+      final selectionEvent = renderSelectionSpy.events[0] as SelectWordSelectionEvent;
       expect(selectionEvent.globalPosition, const Offset(200.0, 200.0));
     });
 
     testWidgets('Does not crash when using Navigator pages', (WidgetTester tester) async {
       // Regression test for https://github.com/flutter/flutter/issues/119776
       await tester.pumpWidget(
-        MaterialApp(
+        TestWidgetsApp(
           home: Navigator(
             pages: <Page<void>>[
-              MaterialPage<void>(
+              TestPage<void>(
                 child: Column(
                   children: <Widget>[
                     const Text('How are you?'),
-                    SelectableRegion(
-                      selectionControls: materialTextSelectionControls,
+                    _selectableRegion(
                       child: const SelectAllWidget(child: SizedBox(width: 100, height: 100)),
                     ),
                     const Text('Fine, thank you.'),
                   ],
                 ),
               ),
-              const MaterialPage<void>(child: Scaffold(body: Text('Foreground Page'))),
+              const TestPage<void>(child: Text('Foreground Page')),
             ],
             onPopPage: (_, _) => false,
           ),
@@ -183,15 +354,14 @@ void main() {
     });
 
     testWidgets('can draw handles when they are at rect boundaries', (WidgetTester tester) async {
-      final UniqueKey spy = UniqueKey();
+      final spy = UniqueKey();
 
       await tester.pumpWidget(
-        MaterialApp(
+        TestWidgetsApp(
           home: Column(
             children: <Widget>[
               const Text('How are you?'),
-              SelectableRegion(
-                selectionControls: materialTextSelectionControls,
+              _selectableRegion(
                 child: SelectAllWidget(key: spy, child: const SizedBox(width: 100, height: 100)),
               ),
               const Text('Fine, thank you.'),
@@ -213,14 +383,11 @@ void main() {
     });
 
     testWidgets('touch does not accept drag', (WidgetTester tester) async {
-      final UniqueKey spy = UniqueKey();
+      final spy = UniqueKey();
 
       await tester.pumpWidget(
-        MaterialApp(
-          home: SelectableRegion(
-            selectionControls: materialTextSelectionControls,
-            child: SelectionSpy(key: spy),
-          ),
+        TestWidgetsApp(
+          home: _selectableRegion(child: SelectionSpy(key: spy)),
         ),
       );
 
@@ -237,23 +404,63 @@ void main() {
       );
     });
 
+    testWidgets(
+      'tapping outside the selectable region dismisses selection',
+      (WidgetTester tester) async {
+        const text = 'Hello world';
+        await tester.pumpWidget(
+          TestWidgetsApp(
+            home: Center(child: _selectableRegion(child: const Text(text))),
+          ),
+        );
+        // The selection only dismisses when unfocused if the app
+        // was currently active.
+        await setAppLifecycleState(AppLifecycleState.resumed);
+        await tester.pumpAndSettle();
+
+        final RenderParagraph paragraph = tester.renderObject<RenderParagraph>(
+          find.descendant(of: find.text(text), matching: find.byType(RichText)),
+        );
+
+        // Drag to select.
+        final Offset textTopLeft = tester.getTopLeft(find.text(text));
+        final Offset textBottomRight = tester.getBottomRight(find.text(text));
+        final TestGesture gesture = await tester.startGesture(
+          textTopLeft,
+          kind: PointerDeviceKind.mouse,
+        );
+        addTearDown(gesture.removePointer);
+        await gesture.moveTo(textBottomRight);
+        await gesture.up();
+        await tester.pump();
+
+        expect(paragraph.selections, isNotEmpty);
+
+        // Tap just outside the top-left corner of the selectable region
+        // to dismiss the selection.
+        final Rect selectableRegionRect = tester.getRect(find.byType(SelectableRegion));
+        await tester.tapAt(selectableRegionRect.topLeft - const Offset(10.0, 10.0));
+        await tester.pump();
+        expect(paragraph.selections, isEmpty);
+      },
+      // [intended] Tap outside to dismiss the selection is only supported on web.
+      skip: !kIsWeb,
+    );
+
     testWidgets('does not merge semantics node of the children', (WidgetTester tester) async {
-      final SemanticsTester semantics = SemanticsTester(tester);
+      final semantics = SemanticsTester(tester);
 
       await tester.pumpWidget(
-        MaterialApp(
-          home: SelectableRegion(
-            selectionControls: materialTextSelectionControls,
-            child: Scaffold(
-              body: Center(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: <Widget>[
-                    const Text('Line one'),
-                    const Text('Line two'),
-                    ElevatedButton(onPressed: () {}, child: const Text('Button')),
-                  ],
-                ),
+        TestWidgetsApp(
+          home: _selectableRegion(
+            child: Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  const Text('Line one'),
+                  const Text('Line two'),
+                  TestButton(onPressed: () {}, child: const Text('Button')),
+                ],
               ),
             ),
           ),
@@ -270,18 +477,21 @@ void main() {
                 children: <TestSemantics>[
                   TestSemantics(
                     children: <TestSemantics>[
+                      TestSemantics(label: 'Line one', textDirection: TextDirection.ltr),
+                      TestSemantics(label: 'Line two', textDirection: TextDirection.ltr),
                       TestSemantics(
-                        flags: <SemanticsFlag>[SemanticsFlag.scopesRoute],
+                        flags: <SemanticsFlag>[
+                          SemanticsFlag.isButton,
+                          SemanticsFlag.hasEnabledState,
+                          SemanticsFlag.isEnabled,
+                          SemanticsFlag.isFocusable,
+                        ],
+                        actions: <SemanticsAction>[SemanticsAction.tap, SemanticsAction.focus],
+                        label: 'button',
+                        textDirection: TextDirection.ltr,
                         children: <TestSemantics>[
-                          TestSemantics(label: 'Line one', textDirection: TextDirection.ltr),
-                          TestSemantics(label: 'Line two', textDirection: TextDirection.ltr),
                           TestSemantics(
-                            flags: <SemanticsFlag>[
-                              SemanticsFlag.isButton,
-                              SemanticsFlag.hasEnabledState,
-                              SemanticsFlag.isEnabled,
-                              SemanticsFlag.isFocusable,
-                            ],
+                            flags: <SemanticsFlag>[SemanticsFlag.isFocusable],
                             actions: <SemanticsAction>[SemanticsAction.tap, SemanticsAction.focus],
                             label: 'Button',
                             textDirection: TextDirection.ltr,
@@ -303,93 +513,78 @@ void main() {
       semantics.dispose();
     });
 
-    testWidgets(
-      'Horizontal PageView beats SelectionArea child touch drag gestures on iOS',
-      (WidgetTester tester) async {
-        final PageController pageController = PageController();
-        const String testValue = 'abc def ghi jkl mno pqr stu vwx yz';
-        addTearDown(pageController.dispose);
+    testWidgets('Horizontal PageView beats SelectionArea child touch drag gestures on iOS', (
+      WidgetTester tester,
+    ) async {
+      final pageController = PageController();
+      const testValue = 'abc def ghi jkl mno pqr stu vwx yz';
+      addTearDown(pageController.dispose);
 
-        await tester.pumpWidget(
-          MaterialApp(
-            home: PageView(
-              controller: pageController,
-              children: <Widget>[
-                Center(
-                  child: SelectableRegion(
-                    selectionControls: materialTextSelectionControls,
-                    child: const Text(testValue),
-                  ),
-                ),
-                const SizedBox(height: 200.0, child: Center(child: Text('Page 2'))),
-              ],
-            ),
+      await tester.pumpWidget(
+        TestWidgetsApp(
+          home: PageView(
+            controller: pageController,
+            children: <Widget>[
+              Center(child: _selectableRegion(child: const Text(testValue))),
+              const SizedBox(height: 200.0, child: Center(child: Text('Page 2'))),
+            ],
           ),
-        );
+        ),
+      );
 
-        final RenderParagraph paragraph = tester.renderObject<RenderParagraph>(
-          find.descendant(of: find.text(testValue), matching: find.byType(RichText)),
-        );
-        final Offset gPos = textOffsetToPosition(paragraph, testValue.indexOf('g'));
-        final Offset pPos = textOffsetToPosition(paragraph, testValue.indexOf('p'));
+      final RenderParagraph paragraph = tester.renderObject<RenderParagraph>(
+        find.descendant(of: find.text(testValue), matching: find.byType(RichText)),
+      );
+      final Offset gPos = textOffsetToPosition(paragraph, testValue.indexOf('g'));
+      final Offset pPos = textOffsetToPosition(paragraph, testValue.indexOf('p'));
 
-        // A double tap + drag should take precedence over parent drags.
-        final TestGesture gesture = await tester.startGesture(gPos);
-        addTearDown(gesture.removePointer);
-        await tester.pump();
-        await gesture.up();
-        await tester.pump();
-        await gesture.down(gPos);
-        await tester.pumpAndSettle();
-        await gesture.moveTo(pPos);
-        await tester.pump();
-        await gesture.up();
-        await tester.pumpAndSettle();
-        expect(paragraph.selections, isNotEmpty);
-        expect(
-          paragraph.selections[0],
-          TextSelection(
-            baseOffset: testValue.indexOf('g'),
-            extentOffset: testValue.indexOf('p') + 3,
-          ),
-        );
+      // A double tap + drag should take precedence over parent drags.
+      final TestGesture gesture = await tester.startGesture(gPos);
+      addTearDown(gesture.removePointer);
+      await tester.pump();
+      await gesture.up();
+      await tester.pump();
+      await gesture.down(gPos);
+      await tester.pumpAndSettle();
+      await gesture.moveTo(pPos);
+      await tester.pump();
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(paragraph.selections, isNotEmpty);
+      expect(
+        paragraph.selections[0],
+        TextSelection(baseOffset: testValue.indexOf('g'), extentOffset: testValue.indexOf('p') + 3),
+      );
 
-        expect(pageController.page, isNotNull);
-        expect(pageController.page, 0.0);
-        // A horizontal drag directly on the SelectableRegion should move the page
-        // view to the next page.
-        final Rect selectableTextRect = tester.getRect(find.byType(SelectableRegion));
-        await tester.dragFrom(
-          selectableTextRect.centerRight - const Offset(0.1, 0.0),
-          const Offset(-500.0, 0.0),
-        );
-        await tester.pumpAndSettle();
-        expect(pageController.page, isNotNull);
-        expect(pageController.page, 1.0);
-      },
-      variant: TargetPlatformVariant.only(TargetPlatform.iOS),
-    );
+      expect(pageController.page, isNotNull);
+      expect(pageController.page, 0.0);
+      // A horizontal drag directly on the SelectableRegion should move the page
+      // view to the next page.
+      final Rect selectableTextRect = tester.getRect(find.byType(SelectableRegion));
+      await tester.dragFrom(
+        selectableTextRect.centerRight - const Offset(0.1, 0.0),
+        const Offset(-500.0, 0.0),
+      );
+      await tester.pumpAndSettle();
+      expect(pageController.page, isNotNull);
+      expect(pageController.page, 1.0);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 
     testWidgets(
       'Vertical PageView beats SelectionArea child touch drag gestures',
       (WidgetTester tester) async {
         // Regression test for https://github.com/flutter/flutter/issues/150897.
-        final PageController pageController = PageController();
-        const String testValue = 'abc def ghi jkl mno pqr stu vwx yz';
+        final pageController = PageController();
+        const testValue = 'abc def ghi jkl mno pqr stu vwx yz';
         addTearDown(pageController.dispose);
 
         await tester.pumpWidget(
-          MaterialApp(
+          TestWidgetsApp(
             home: PageView(
               scrollDirection: Axis.vertical,
               controller: pageController,
               children: <Widget>[
-                Center(
-                  child: SelectableRegion(
-                    selectionControls: materialTextSelectionControls,
-                    child: const Text(testValue),
-                  ),
-                ),
+                Center(child: _selectableRegion(child: const Text(testValue))),
                 const SizedBox(height: 200.0, child: Center(child: Text('Page 2'))),
               ],
             ),
@@ -451,93 +646,80 @@ void main() {
       skip: kIsWeb,
     );
 
-    testWidgets(
-      'Vertical PageView beats SelectionArea child touch drag gestures on iOS',
-      (WidgetTester tester) async {
-        // Regression test for https://github.com/flutter/flutter/issues/150897.
-        final PageController pageController = PageController();
-        const String testValue = 'abc def ghi jkl mno pqr stu vwx yz';
-        addTearDown(pageController.dispose);
+    testWidgets('Vertical PageView beats SelectionArea child touch drag gestures on iOS', (
+      WidgetTester tester,
+    ) async {
+      // Regression test for https://github.com/flutter/flutter/issues/150897.
+      final pageController = PageController();
+      const testValue = 'abc def ghi jkl mno pqr stu vwx yz';
+      addTearDown(pageController.dispose);
 
-        await tester.pumpWidget(
-          MaterialApp(
-            home: PageView(
-              scrollDirection: Axis.vertical,
-              controller: pageController,
-              children: <Widget>[
-                Center(
-                  child: SelectableRegion(
-                    selectionControls: materialTextSelectionControls,
-                    child: const Text(testValue),
-                  ),
-                ),
-                const SizedBox(height: 200.0, child: Center(child: Text('Page 2'))),
-              ],
-            ),
+      await tester.pumpWidget(
+        TestWidgetsApp(
+          home: PageView(
+            scrollDirection: Axis.vertical,
+            controller: pageController,
+            children: <Widget>[
+              Center(child: _selectableRegion(child: const Text(testValue))),
+              const SizedBox(height: 200.0, child: Center(child: Text('Page 2'))),
+            ],
           ),
-        );
+        ),
+      );
 
-        final RenderParagraph paragraph = tester.renderObject<RenderParagraph>(
-          find.descendant(of: find.text(testValue), matching: find.byType(RichText)),
-        );
-        final Offset gPos = textOffsetToPosition(paragraph, testValue.indexOf('g'));
-        final Offset pPos = textOffsetToPosition(paragraph, testValue.indexOf('p'));
+      final RenderParagraph paragraph = tester.renderObject<RenderParagraph>(
+        find.descendant(of: find.text(testValue), matching: find.byType(RichText)),
+      );
+      final Offset gPos = textOffsetToPosition(paragraph, testValue.indexOf('g'));
+      final Offset pPos = textOffsetToPosition(paragraph, testValue.indexOf('p'));
 
-        // A double tap + drag should take precedence over parent drags.
-        final TestGesture gesture = await tester.startGesture(gPos);
-        addTearDown(gesture.removePointer);
-        await tester.pump();
-        await gesture.up();
-        await tester.pump();
-        await gesture.down(gPos);
-        await tester.pumpAndSettle();
-        await gesture.moveTo(pPos);
-        await tester.pump();
-        await gesture.up();
-        await tester.pumpAndSettle();
-        expect(paragraph.selections, isNotEmpty);
-        expect(
-          paragraph.selections[0],
-          TextSelection(
-            baseOffset: testValue.indexOf('g'),
-            extentOffset: testValue.indexOf('p') + 3,
-          ),
-        );
+      // A double tap + drag should take precedence over parent drags.
+      final TestGesture gesture = await tester.startGesture(gPos);
+      addTearDown(gesture.removePointer);
+      await tester.pump();
+      await gesture.up();
+      await tester.pump();
+      await gesture.down(gPos);
+      await tester.pumpAndSettle();
+      await gesture.moveTo(pPos);
+      await tester.pump();
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(paragraph.selections, isNotEmpty);
+      expect(
+        paragraph.selections[0],
+        TextSelection(baseOffset: testValue.indexOf('g'), extentOffset: testValue.indexOf('p') + 3),
+      );
 
-        expect(pageController.page, isNotNull);
-        expect(pageController.page, 0.0);
-        // A vertical drag directly on the SelectableRegion should move the page
-        // view to the next page.
-        final Rect selectableTextRect = tester.getRect(find.byType(SelectableRegion));
-        // Simulate a pan by drag vertically first.
-        await gesture.down(selectableTextRect.center);
-        await tester.pump();
-        await gesture.moveTo(selectableTextRect.center + const Offset(0.0, -200.0));
-        // Introduce horizontal movement.
-        await gesture.moveTo(selectableTextRect.center + const Offset(5.0, -300.0));
-        await gesture.moveTo(selectableTextRect.center + const Offset(-10.0, -400.0));
-        // Continue dragging vertically.
-        await gesture.moveTo(selectableTextRect.center + const Offset(0.0, -500.0));
-        await tester.pump();
-        await gesture.up();
-        await tester.pumpAndSettle();
-        expect(pageController.page, isNotNull);
-        expect(pageController.page, 1.0);
-      },
-      variant: TargetPlatformVariant.only(TargetPlatform.iOS),
-    );
+      expect(pageController.page, isNotNull);
+      expect(pageController.page, 0.0);
+      // A vertical drag directly on the SelectableRegion should move the page
+      // view to the next page.
+      final Rect selectableTextRect = tester.getRect(find.byType(SelectableRegion));
+      // Simulate a pan by drag vertically first.
+      await gesture.down(selectableTextRect.center);
+      await tester.pump();
+      await gesture.moveTo(selectableTextRect.center + const Offset(0.0, -200.0));
+      // Introduce horizontal movement.
+      await gesture.moveTo(selectableTextRect.center + const Offset(5.0, -300.0));
+      await gesture.moveTo(selectableTextRect.center + const Offset(-10.0, -400.0));
+      // Continue dragging vertically.
+      await gesture.moveTo(selectableTextRect.center + const Offset(0.0, -500.0));
+      await tester.pump();
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(pageController.page, isNotNull);
+      expect(pageController.page, 1.0);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 
     testWidgets('mouse single-click selection collapses the selection', (
       WidgetTester tester,
     ) async {
-      final UniqueKey spy = UniqueKey();
+      final spy = UniqueKey();
 
       await tester.pumpWidget(
-        MaterialApp(
-          home: SelectableRegion(
-            selectionControls: materialTextSelectionControls,
-            child: SelectionSpy(key: spy),
-          ),
+        TestWidgetsApp(
+          home: _selectableRegion(child: SelectionSpy(key: spy)),
         ),
       );
       await tester.pumpAndSettle();
@@ -567,14 +749,11 @@ void main() {
     });
 
     testWidgets('touch long press sends select-word event', (WidgetTester tester) async {
-      final UniqueKey spy = UniqueKey();
+      final spy = UniqueKey();
 
       await tester.pumpWidget(
-        MaterialApp(
-          home: SelectableRegion(
-            selectionControls: materialTextSelectionControls,
-            child: SelectionSpy(key: spy),
-          ),
+        TestWidgetsApp(
+          home: _selectableRegion(child: SelectionSpy(key: spy)),
         ),
       );
       await tester.pumpAndSettle();
@@ -589,20 +768,100 @@ void main() {
       await gesture.up();
       expect(renderSelectionSpy.events.length, 1);
       expect(renderSelectionSpy.events[0], isA<SelectWordSelectionEvent>());
-      final SelectWordSelectionEvent selectionEvent =
-          renderSelectionSpy.events[0] as SelectWordSelectionEvent;
+      final selectionEvent = renderSelectionSpy.events[0] as SelectWordSelectionEvent;
       expect(selectionEvent.globalPosition, const Offset(200.0, 200.0));
     });
 
+    testWidgets(
+      'ending a drag on a selection handle does not show the context menu on mobile web',
+      (WidgetTester tester) async {
+        const text = 'Hello world, how are you today?';
+        final toolbarKey = UniqueKey();
+        await tester.pumpWidget(
+          TestWidgetsApp(
+            textStyle: _materialDefaultTextStyle,
+            home: SelectableRegion(
+              selectionControls: _testDraggableSelectionHandleControls,
+              contextMenuBuilder:
+                  (BuildContext context, SelectableRegionState selectableRegionState) {
+                    return SizedBox(key: toolbarKey);
+                  },
+              child: const Text(text),
+            ),
+          ),
+        );
+
+        final RenderParagraph paragraph = tester.renderObject<RenderParagraph>(
+          find.descendant(of: find.text(text), matching: find.byType(RichText)),
+        );
+
+        // Long press to select 'world'.
+        await tester.longPressAt(textOffsetToPosition(paragraph, 7));
+        await tester.pumpAndSettle();
+
+        // Verify selection, handle visibility, and toolbar visibility.
+        expect(paragraph.selections, isNotEmpty);
+        expect(paragraph.selections.length, 1);
+        expect(paragraph.selections.first, const TextSelection(baseOffset: 6, extentOffset: 11));
+        final List<FadeTransition> transitions = find
+            .descendant(
+              of: find.byWidgetPredicate(
+                (Widget w) => '${w.runtimeType}' == '_SelectionHandleOverlay',
+              ),
+              matching: find.byType(FadeTransition),
+            )
+            .evaluate()
+            .map((Element e) => e.widget)
+            .cast<FadeTransition>()
+            .toList();
+        expect(transitions.length, 2);
+        expect(find.byKey(toolbarKey), findsNothing);
+
+        // Drag start handle.
+        List<TextBox> boxes = paragraph.getBoxesForSelection(paragraph.selections.first);
+        expect(boxes, hasLength(1));
+        Offset handlePos = globalize(boxes.first.toRect().bottomLeft, paragraph);
+        TestGesture gesture = await tester.startGesture(handlePos);
+        await gesture.moveTo(textOffsetToPosition(paragraph, 1));
+        await tester.pump();
+        await gesture.up();
+        await tester.pump();
+
+        // Verify selection and toolbar visibility.
+        expect(find.byKey(toolbarKey), findsNothing);
+        expect(paragraph.selections, isNotEmpty);
+        expect(paragraph.selections.length, 1);
+        expect(paragraph.selections.first, const TextSelection(baseOffset: 1, extentOffset: 11));
+
+        // Drag end handle.
+        boxes = paragraph.getBoxesForSelection(paragraph.selections.first);
+        expect(boxes, hasLength(1));
+        handlePos = globalize(boxes.first.toRect().bottomRight, paragraph);
+        gesture = await tester.startGesture(handlePos);
+        await gesture.moveTo(textOffsetToPosition(paragraph, 20));
+        await tester.pump();
+        await gesture.up();
+        await tester.pump();
+
+        // Verify selection and toolbar visibility.
+        expect(find.byKey(toolbarKey), findsNothing);
+        expect(paragraph.selections, isNotEmpty);
+        expect(paragraph.selections.length, 1);
+        expect(paragraph.selections.first, const TextSelection(baseOffset: 1, extentOffset: 20));
+      },
+      // Fuchsia is the only mobile platform where the browser context menu is
+      // enabled by default on web, so it is the only mobile platform where this
+      // scenario applies. See: https://github.com/flutter/flutter/pull/177122.
+      variant: TargetPlatformVariant.only(TargetPlatform.fuchsia),
+      skip: !kIsWeb, // [intended] This test verifies mobile web behavior.
+    );
+
     testWidgets('touch long press and drag sends correct events', (WidgetTester tester) async {
-      final UniqueKey spy = UniqueKey();
+      final spy = UniqueKey();
 
       await tester.pumpWidget(
-        MaterialApp(
-          home: SelectableRegion(
-            selectionControls: materialTextSelectionControls,
-            child: SelectionSpy(key: spy),
-          ),
+        TestWidgetsApp(
+          home: _selectableRegion(child: SelectionSpy(key: spy)),
         ),
       );
       await tester.pumpAndSettle();
@@ -616,8 +875,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 500));
       expect(renderSelectionSpy.events.length, 1);
       expect(renderSelectionSpy.events[0], isA<SelectWordSelectionEvent>());
-      final SelectWordSelectionEvent selectionEvent =
-          renderSelectionSpy.events[0] as SelectWordSelectionEvent;
+      final selectionEvent = renderSelectionSpy.events[0] as SelectWordSelectionEvent;
       expect(selectionEvent.globalPosition, const Offset(200.0, 200.0));
 
       renderSelectionSpy.events.clear();
@@ -625,8 +883,7 @@ void main() {
       await gesture.up();
       expect(renderSelectionSpy.events.length, 1);
       expect(renderSelectionSpy.events[0].type, SelectionEventType.endEdgeUpdate);
-      final SelectionEdgeUpdateEvent edgeEvent =
-          renderSelectionSpy.events[0] as SelectionEdgeUpdateEvent;
+      final edgeEvent = renderSelectionSpy.events[0] as SelectionEdgeUpdateEvent;
       expect(edgeEvent.globalPosition, const Offset(200.0, 50.0));
       expect(edgeEvent.granularity, TextGranularity.word);
     });
@@ -634,14 +891,11 @@ void main() {
     testWidgets('touch long press cancel does not send ClearSelectionEvent', (
       WidgetTester tester,
     ) async {
-      final UniqueKey spy = UniqueKey();
+      final spy = UniqueKey();
 
       await tester.pumpWidget(
-        MaterialApp(
-          home: SelectableRegion(
-            selectionControls: materialTextSelectionControls,
-            child: SelectionSpy(key: spy),
-          ),
+        TestWidgetsApp(
+          home: _selectableRegion(child: SelectionSpy(key: spy)),
         ),
       );
       await tester.pumpAndSettle();
@@ -666,19 +920,16 @@ void main() {
       WidgetTester tester,
     ) async {
       // Regression test for https://github.com/flutter/flutter/issues/128765
-      final UniqueKey spy = UniqueKey();
+      final spy = UniqueKey();
 
       await tester.pumpWidget(
-        MaterialApp(
+        TestWidgetsApp(
           home: SizedBox(
             height: 750,
             child: SingleChildScrollView(
               child: SizedBox(
                 height: 2000,
-                child: SelectableRegion(
-                  selectionControls: materialTextSelectionControls,
-                  child: SelectionSpy(key: spy),
-                ),
+                child: _selectableRegion(child: SelectionSpy(key: spy)),
               ),
             ),
           ),
@@ -707,14 +958,11 @@ void main() {
     });
 
     testWidgets('mouse long press does not send select-word event', (WidgetTester tester) async {
-      final UniqueKey spy = UniqueKey();
+      final spy = UniqueKey();
 
       await tester.pumpWidget(
-        MaterialApp(
-          home: SelectableRegion(
-            selectionControls: materialTextSelectionControls,
-            child: SelectionSpy(key: spy),
-          ),
+        TestWidgetsApp(
+          home: _selectableRegion(child: SelectionSpy(key: spy)),
         ),
       );
       await tester.pumpAndSettle();
@@ -737,21 +985,36 @@ void main() {
         isTrue,
       );
     });
+
+    testWidgets('SelectableRegion does not crash at zero area', (WidgetTester tester) async {
+      await tester.pumpWidget(
+        TestWidgetsApp(
+          home: Center(
+            child: SizedBox.shrink(
+              child: SelectableRegion(
+                selectionControls: _testDraggableSelectionControls,
+                child: const SelectionSpy(),
+              ),
+            ),
+          ),
+        ),
+      );
+      expect(tester.getSize(find.byType(SelectableRegion)), Size.zero);
+    });
   });
 
   testWidgets('Can extend StaticSelectionContainerDelegate', (WidgetTester tester) async {
     SelectedContent? content;
 
     // Inserts a new line between selected content of children selectables.
-    final ColumnSelectionContainerDelegate selectionDelegate = ColumnSelectionContainerDelegate();
+    final selectionDelegate = ColumnSelectionContainerDelegate();
 
     addTearDown(selectionDelegate.dispose);
 
     await tester.pumpWidget(
-      MaterialApp(
-        home: SelectableRegion(
+      TestWidgetsApp(
+        home: _selectableRegion(
           onSelectionChanged: (SelectedContent? selectedContent) => content = selectedContent,
-          selectionControls: materialTextSelectionControls,
           child: SelectionContainer(
             delegate: selectionDelegate,
             child: const Center(
@@ -786,142 +1049,133 @@ void main() {
     await tester.pump();
   });
 
-  testWidgets(
-    'dragging handle or selecting word triggers haptic feedback on Android',
-    (WidgetTester tester) async {
-      final List<MethodCall> log = <MethodCall>[];
-      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (
-        MethodCall methodCall,
-      ) async {
-        log.add(methodCall);
-        return null;
-      });
-      addTearDown(() {
-        tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-          SystemChannels.platform,
-          mockClipboard.handleMethodCall,
-        );
-      });
+  testWidgets('dragging handle or selecting word triggers haptic feedback on Android', (
+    WidgetTester tester,
+  ) async {
+    final log = <MethodCall>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (
+      MethodCall methodCall,
+    ) async {
+      log.add(methodCall);
+      return null;
+    });
+    addTearDown(() {
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        mockClipboard.handleMethodCall,
+      );
+    });
 
+    await tester.pumpWidget(
+      TestWidgetsApp(
+        textStyle: _materialDefaultTextStyle,
+        home: SelectableRegion(
+          selectionControls: _testDraggableSelectionControls,
+          child: const Text('How are you?'),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final RenderParagraph paragraph = tester.renderObject<RenderParagraph>(
+      find.descendant(of: find.text('How are you?'), matching: find.byType(RichText)),
+    );
+    final TestGesture gesture = await tester.startGesture(
+      textOffsetToPosition(paragraph, 6),
+    ); // at the 'r'
+    addTearDown(gesture.removePointer);
+    await tester.pump(const Duration(milliseconds: 500));
+    await gesture.up();
+    await tester.pump(const Duration(milliseconds: 500));
+    // `are` is selected.
+    expect(paragraph.selections[0], const TextSelection(baseOffset: 4, extentOffset: 7));
+    expect(
+      log.last,
+      isMethodCall('HapticFeedback.vibrate', arguments: 'HapticFeedbackType.selectionClick'),
+    );
+    log.clear();
+    final List<TextBox> boxes = paragraph.getBoxesForSelection(paragraph.selections[0]);
+    expect(boxes.length, 1);
+    final Offset handlePos = globalize(boxes[0].toRect().bottomRight, paragraph);
+    await gesture.down(handlePos);
+    final endPos = Offset(textOffsetToPosition(paragraph, 8).dx, handlePos.dy);
+
+    // Select 1 more character by dragging end handle to trigger feedback.
+    await gesture.moveTo(endPos);
+    expect(paragraph.selections[0], const TextSelection(baseOffset: 4, extentOffset: 8));
+    // Only Android vibrate when dragging the handle.
+    switch (defaultTargetPlatform) {
+      case TargetPlatform.android:
+        expect(
+          log.last,
+          isMethodCall('HapticFeedback.vibrate', arguments: 'HapticFeedbackType.selectionClick'),
+        );
+      case TargetPlatform.fuchsia:
+      case TargetPlatform.iOS:
+      case TargetPlatform.linux:
+      case TargetPlatform.macOS:
+      case TargetPlatform.windows:
+        expect(log, isEmpty);
+    }
+    await gesture.up();
+  }, variant: TargetPlatformVariant.all());
+
+  group('SelectionArea integration', () {
+    testWidgets('selection is not cleared when app loses focus on desktop', (
+      WidgetTester tester,
+    ) async {
+      final focusNode = FocusNode();
+      final GlobalKey selectableKey = GlobalKey();
+      addTearDown(focusNode.dispose);
       await tester.pumpWidget(
-        MaterialApp(
-          home: SelectableRegion(
-            selectionControls: materialTextSelectionControls,
-            child: const Text('How are you?'),
+        TestWidgetsApp(
+          home: _selectableRegion(
+            key: selectableKey,
+            focusNode: focusNode,
+            child: const Center(child: Text('How are you')),
           ),
         ),
       );
+      await setAppLifecycleState(AppLifecycleState.resumed);
       await tester.pumpAndSettle();
 
       final RenderParagraph paragraph = tester.renderObject<RenderParagraph>(
-        find.descendant(of: find.text('How are you?'), matching: find.byType(RichText)),
+        find.descendant(of: find.text('How are you'), matching: find.byType(RichText)),
       );
       final TestGesture gesture = await tester.startGesture(
-        textOffsetToPosition(paragraph, 6),
-      ); // at the 'r'
-      addTearDown(gesture.removePointer);
-      await tester.pump(const Duration(milliseconds: 500));
-      await gesture.up();
-      await tester.pump(const Duration(milliseconds: 500));
-      // `are` is selected.
-      expect(paragraph.selections[0], const TextSelection(baseOffset: 4, extentOffset: 7));
-      expect(
-        log.last,
-        isMethodCall('HapticFeedback.vibrate', arguments: 'HapticFeedbackType.selectionClick'),
+        textOffsetToPosition(paragraph, 2),
+        kind: PointerDeviceKind.mouse,
       );
-      log.clear();
-      final List<TextBox> boxes = paragraph.getBoxesForSelection(paragraph.selections[0]);
-      expect(boxes.length, 1);
-      final Offset handlePos = globalize(boxes[0].toRect().bottomRight, paragraph);
-      await gesture.down(handlePos);
-      final Offset endPos = Offset(textOffsetToPosition(paragraph, 8).dx, handlePos.dy);
-
-      // Select 1 more character by dragging end handle to trigger feedback.
-      await gesture.moveTo(endPos);
-      expect(paragraph.selections[0], const TextSelection(baseOffset: 4, extentOffset: 8));
-      // Only Android vibrate when dragging the handle.
-      switch (defaultTargetPlatform) {
-        case TargetPlatform.android:
-          expect(
-            log.last,
-            isMethodCall('HapticFeedback.vibrate', arguments: 'HapticFeedbackType.selectionClick'),
-          );
-        case TargetPlatform.fuchsia:
-        case TargetPlatform.iOS:
-        case TargetPlatform.linux:
-        case TargetPlatform.macOS:
-        case TargetPlatform.windows:
-          expect(log, isEmpty);
-      }
+      addTearDown(gesture.removePointer);
+      await tester.pump();
       await gesture.up();
-    },
-    variant: TargetPlatformVariant.all(),
-  );
+      await tester.pump();
 
-  group('SelectionArea integration', () {
-    testWidgets(
-      'selection is not cleared when app loses focus on desktop',
-      (WidgetTester tester) async {
-        Future<void> setAppLifecycleState(AppLifecycleState state) async {
-          final ByteData? message = const StringCodec().encodeMessage(state.toString());
-          await TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-              .handlePlatformMessage('flutter/lifecycle', message, (_) {});
-        }
+      await gesture.down(textOffsetToPosition(paragraph, 2));
+      await tester.pumpAndSettle();
+      expect(paragraph.selections[0], const TextSelection(baseOffset: 0, extentOffset: 3));
 
-        final FocusNode focusNode = FocusNode();
-        final GlobalKey selectableKey = GlobalKey();
-        addTearDown(focusNode.dispose);
-        await tester.pumpWidget(
-          MaterialApp(
-            home: SelectableRegion(
-              key: selectableKey,
-              focusNode: focusNode,
-              selectionControls: materialTextSelectionControls,
-              child: const Center(child: Text('How are you')),
-            ),
-          ),
-        );
-        await setAppLifecycleState(AppLifecycleState.resumed);
-        await tester.pumpAndSettle();
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(paragraph.selections[0], const TextSelection(baseOffset: 0, extentOffset: 3));
+      expect(focusNode.hasFocus, isTrue);
 
-        final RenderParagraph paragraph = tester.renderObject<RenderParagraph>(
-          find.descendant(of: find.text('How are you'), matching: find.byType(RichText)),
-        );
-        final TestGesture gesture = await tester.startGesture(
-          textOffsetToPosition(paragraph, 2),
-          kind: PointerDeviceKind.mouse,
-        );
-        addTearDown(gesture.removePointer);
-        await tester.pump();
-        await gesture.up();
-        await tester.pump();
-
-        await gesture.down(textOffsetToPosition(paragraph, 2));
-        await tester.pumpAndSettle();
-        expect(paragraph.selections[0], const TextSelection(baseOffset: 0, extentOffset: 3));
-
-        await gesture.up();
-        await tester.pumpAndSettle();
-        expect(paragraph.selections[0], const TextSelection(baseOffset: 0, extentOffset: 3));
-        expect(focusNode.hasFocus, isTrue);
-
-        // Setting the app lifecycle state to AppLifecycleState.inactive to simulate
-        // a lose of window focus.
-        await setAppLifecycleState(AppLifecycleState.inactive);
-        await tester.pumpAndSettle();
-        expect(focusNode.hasFocus, isFalse);
-        expect(paragraph.selections[0], const TextSelection(baseOffset: 0, extentOffset: 3));
-      },
-      variant: TargetPlatformVariant.desktop(),
-    );
+      // Setting the app lifecycle state to AppLifecycleState.inactive to simulate
+      // a lose of window focus.
+      await setAppLifecycleState(AppLifecycleState.inactive);
+      await tester.pumpAndSettle();
+      expect(focusNode.hasFocus, isFalse);
+      expect(paragraph.selections[0], const TextSelection(baseOffset: 0, extentOffset: 3));
+    }, variant: TargetPlatformVariant.desktop());
 
     testWidgets(
       'touch can select word-by-word on double tap drag on mobile platforms',
       (WidgetTester tester) async {
         await tester.pumpWidget(
-          MaterialApp(
+          TestWidgetsApp(
+            textStyle: _materialDefaultTextStyle,
             home: SelectableRegion(
-              selectionControls: materialTextSelectionControls,
+              selectionControls: _testDraggableSelectionControls,
               child: const Center(child: Text('How are you')),
             ),
           ),
@@ -994,9 +1248,8 @@ void main() {
       'touch can select multiple widgets on double tap drag on mobile platforms',
       (WidgetTester tester) async {
         await tester.pumpWidget(
-          MaterialApp(
-            home: SelectableRegion(
-              selectionControls: materialTextSelectionControls,
+          TestWidgetsApp(
+            home: _selectableRegion(
               child: const Column(
                 children: <Widget>[
                   Text('How are you?'),
@@ -1051,9 +1304,8 @@ void main() {
       'touch can select multiple widgets on double tap drag and return to origin word on mobile platforms',
       (WidgetTester tester) async {
         await tester.pumpWidget(
-          MaterialApp(
-            home: SelectableRegion(
-              selectionControls: materialTextSelectionControls,
+          TestWidgetsApp(
+            home: _selectableRegion(
               child: const Column(
                 children: <Widget>[
                   Text('How are you?'),
@@ -1120,9 +1372,8 @@ void main() {
       'touch can reverse selection across multiple widgets on double tap drag on mobile platforms',
       (WidgetTester tester) async {
         await tester.pumpWidget(
-          MaterialApp(
-            home: SelectableRegion(
-              selectionControls: materialTextSelectionControls,
+          TestWidgetsApp(
+            home: _selectableRegion(
               child: const Column(
                 children: <Widget>[
                   Text('How are you?'),
@@ -1175,7 +1426,7 @@ void main() {
     testWidgets(
       'touch cannot triple tap or triple tap drag on Android and iOS',
       (WidgetTester tester) async {
-        const String longText =
+        const longText =
             'Hello world this is some long piece of text '
             'that will represent a long paragraph, when triple clicking this block '
             'of text all of it will be selected.\n'
@@ -1183,11 +1434,8 @@ void main() {
             'of text all of it should be selected.';
 
         await tester.pumpWidget(
-          MaterialApp(
-            home: SelectableRegion(
-              selectionControls: materialTextSelectionControls,
-              child: const Center(child: Text(longText)),
-            ),
+          TestWidgetsApp(
+            home: _selectableRegion(child: const Center(child: Text(longText))),
           ),
         );
         final RenderParagraph paragraph = tester.renderObject<RenderParagraph>(
@@ -1298,11 +1546,8 @@ void main() {
       'touch cannot select word-by-word on double tap drag when on Android web',
       (WidgetTester tester) async {
         await tester.pumpWidget(
-          MaterialApp(
-            home: SelectableRegion(
-              selectionControls: materialTextSelectionControls,
-              child: const Center(child: Text('How are you')),
-            ),
+          TestWidgetsApp(
+            home: _selectableRegion(child: const Center(child: Text('How are you'))),
           ),
         );
         final RenderParagraph paragraph = tester.renderObject<RenderParagraph>(
@@ -1349,11 +1594,9 @@ void main() {
       'touch can double tap + drag on iOS web',
       (WidgetTester tester) async {
         await tester.pumpWidget(
-          MaterialApp(
-            home: SelectableRegion(
-              selectionControls: materialTextSelectionControls,
-              child: const Center(child: Text('How are you')),
-            ),
+          TestWidgetsApp(
+            textStyle: _materialDefaultTextStyle,
+            home: _selectableRegion(child: const Center(child: Text('How are you'))),
           ),
         );
         final RenderParagraph paragraph = tester.renderObject<RenderParagraph>(
@@ -1403,11 +1646,8 @@ void main() {
       'touch cannot double tap on iOS web',
       (WidgetTester tester) async {
         await tester.pumpWidget(
-          MaterialApp(
-            home: SelectableRegion(
-              selectionControls: materialTextSelectionControls,
-              child: const Center(child: Text('How are you')),
-            ),
+          TestWidgetsApp(
+            home: _selectableRegion(child: const Center(child: Text('How are you'))),
           ),
         );
         final RenderParagraph paragraph = tester.renderObject<RenderParagraph>(
@@ -1432,82 +1672,74 @@ void main() {
       skip: !kIsWeb, // [intended] This test verifies web behavior.
     );
 
-    testWidgets(
-      'RenderParagraph should invalidate cachedRect on window size change',
-      (WidgetTester tester) async {
-        // Regression test for https://github.com/flutter/flutter/issues/155143.
-        addTearDown(tester.view.reset);
-        const String testString = 'How are you doing today? Good, and you?';
+    testWidgets('RenderParagraph should invalidate cachedRect on window size change', (
+      WidgetTester tester,
+    ) async {
+      // Regression test for https://github.com/flutter/flutter/issues/155143.
+      addTearDown(tester.view.reset);
+      const testString = 'How are you doing today? Good, and you?';
 
-        await tester.pumpWidget(
-          MaterialApp(
-            home: SelectableRegion(
-              selectionControls: materialTextSelectionControls,
-              child: const Center(child: Text(testString)),
-            ),
-          ),
-        );
-        final RenderParagraph paragraph = tester.renderObject<RenderParagraph>(
-          find.descendant(of: find.textContaining('How are you'), matching: find.byType(RichText)),
-        );
-        final TestGesture gesture = await tester.startGesture(
-          textOffsetToPosition(paragraph, 2),
-          kind: PointerDeviceKind.mouse,
-        );
-        addTearDown(gesture.removePointer);
-        await tester.pump();
+      await tester.pumpWidget(
+        TestWidgetsApp(
+          home: _selectableRegion(child: const Center(child: Text(testString))),
+        ),
+      );
+      final RenderParagraph paragraph = tester.renderObject<RenderParagraph>(
+        find.descendant(of: find.textContaining('How are you'), matching: find.byType(RichText)),
+      );
+      final TestGesture gesture = await tester.startGesture(
+        textOffsetToPosition(paragraph, 2),
+        kind: PointerDeviceKind.mouse,
+      );
+      addTearDown(gesture.removePointer);
+      await tester.pump();
 
-        await gesture.moveTo(textOffsetToPosition(paragraph, testString.length));
-        await tester.pumpAndSettle();
-        expect(
-          paragraph.selections[0],
-          const TextSelection(baseOffset: 2, extentOffset: testString.length),
-        );
-        await gesture.up();
-        await tester.pumpAndSettle();
+      await gesture.moveTo(textOffsetToPosition(paragraph, testString.length));
+      await tester.pumpAndSettle();
+      expect(
+        paragraph.selections[0],
+        const TextSelection(baseOffset: 2, extentOffset: testString.length),
+      );
+      await gesture.up();
+      await tester.pumpAndSettle();
 
-        // Change the size of the window.
-        tester.view.physicalSize = const Size(800.0, 400.0);
-        await tester.pumpAndSettle();
+      // Change the size of the window.
+      tester.view.physicalSize = const Size(800.0, 400.0);
+      await tester.pumpAndSettle();
 
-        // Start a new drag.
-        await gesture.down(textOffsetToPosition(paragraph, 0));
-        await tester.pumpAndSettle();
-        await gesture.up();
-        await tester.pumpAndSettle(kDoubleTapTimeout);
-        expect(paragraph.selections.isEmpty, isFalse);
-        expect(paragraph.selections[0], const TextSelection.collapsed(offset: 0));
+      // Start a new drag.
+      await gesture.down(textOffsetToPosition(paragraph, 0));
+      await tester.pumpAndSettle();
+      await gesture.up();
+      await tester.pumpAndSettle(kDoubleTapTimeout);
+      expect(paragraph.selections.isEmpty, isFalse);
+      expect(paragraph.selections[0], const TextSelection.collapsed(offset: 0));
 
-        await gesture.down(textOffsetToPosition(paragraph, 2));
-        await tester.pumpAndSettle();
+      await gesture.down(textOffsetToPosition(paragraph, 2));
+      await tester.pumpAndSettle();
 
-        // Select to the end.
-        await gesture.moveTo(textOffsetToPosition(paragraph, testString.length));
-        await tester.pump();
-        expect(
-          paragraph.selections[0],
-          const TextSelection(baseOffset: 2, extentOffset: testString.length),
-        );
+      // Select to the end.
+      await gesture.moveTo(textOffsetToPosition(paragraph, testString.length));
+      await tester.pump();
+      expect(
+        paragraph.selections[0],
+        const TextSelection(baseOffset: 2, extentOffset: testString.length),
+      );
 
-        await gesture.up();
-        await tester.pumpAndSettle();
-      },
-      variant: TargetPlatformVariant.all(),
-    );
+      await gesture.up();
+      await tester.pumpAndSettle();
+    }, variant: TargetPlatformVariant.all());
 
     testWidgets('RenderParagraph should invalidate cached bounding boxes', (
       WidgetTester tester,
     ) async {
-      final UniqueKey outerText = UniqueKey();
+      final outerText = UniqueKey();
       addTearDown(tester.view.reset);
 
       await tester.pumpWidget(
-        MaterialApp(
-          home: SelectableRegion(
-            selectionControls: materialTextSelectionControls,
-            child: Scaffold(
-              body: Center(child: Text('How are you doing today? Good, and you?', key: outerText)),
-            ),
+        TestWidgetsApp(
+          home: _selectableRegion(
+            child: Center(child: Text('How are you doing today? Good, and you?', key: outerText)),
           ),
         ),
       );
@@ -1559,11 +1791,8 @@ void main() {
 
     testWidgets('mouse can select single text on desktop platforms', (WidgetTester tester) async {
       await tester.pumpWidget(
-        MaterialApp(
-          home: SelectableRegion(
-            selectionControls: materialTextSelectionControls,
-            child: const Center(child: Text('How are you')),
-          ),
+        TestWidgetsApp(
+          home: _selectableRegion(child: const Center(child: Text('How are you'))),
         ),
       );
       final RenderParagraph paragraph = tester.renderObject<RenderParagraph>(
@@ -1609,11 +1838,8 @@ void main() {
 
     testWidgets('mouse can select single text on mobile platforms', (WidgetTester tester) async {
       await tester.pumpWidget(
-        MaterialApp(
-          home: SelectableRegion(
-            selectionControls: materialTextSelectionControls,
-            child: const Center(child: Text('How are you')),
-          ),
+        TestWidgetsApp(
+          home: _selectableRegion(child: const Center(child: Text('How are you'))),
         ),
       );
       final RenderParagraph paragraph = tester.renderObject<RenderParagraph>(
@@ -1663,9 +1889,8 @@ void main() {
       SelectableRegionSelectionStatus? selectionStatus;
       final GlobalKey textKey = GlobalKey();
       await tester.pumpWidget(
-        MaterialApp(
-          home: SelectableRegion(
-            selectionControls: materialTextSelectionControls,
+        TestWidgetsApp(
+          home: _selectableRegion(
             child: Center(child: Text(key: textKey, 'How are you')),
           ),
         ),
@@ -1702,56 +1927,50 @@ void main() {
       expect(selectionStatus, SelectableRegionSelectionStatus.finalized);
     }, variant: TargetPlatformVariant.all());
 
-    testWidgets(
-      'touch drag does not finalize selection on mobile platforms',
-      (WidgetTester tester) async {
-        SelectableRegionSelectionStatus? selectionStatus;
-        final GlobalKey textKey = GlobalKey();
-        await tester.pumpWidget(
-          MaterialApp(
-            home: SelectableRegion(
-              selectionControls: materialTextSelectionControls,
-              child: Center(child: Text(key: textKey, 'How are you')),
-            ),
+    testWidgets('touch drag does not finalize selection on mobile platforms', (
+      WidgetTester tester,
+    ) async {
+      SelectableRegionSelectionStatus? selectionStatus;
+      final GlobalKey textKey = GlobalKey();
+      await tester.pumpWidget(
+        TestWidgetsApp(
+          home: _selectableRegion(
+            child: Center(child: Text(key: textKey, 'How are you')),
           ),
-        );
-        await tester.pumpAndSettle();
-        expect(textKey.currentContext, isNotNull);
-        final ValueListenable<SelectableRegionSelectionStatus>? selectionStatusNotifier =
-            SelectableRegionSelectionStatusScope.maybeOf(textKey.currentContext!);
-        void onSelectionStatusChange() {
-          selectionStatus = selectionStatusNotifier?.value;
-        }
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(textKey.currentContext, isNotNull);
+      final ValueListenable<SelectableRegionSelectionStatus>? selectionStatusNotifier =
+          SelectableRegionSelectionStatusScope.maybeOf(textKey.currentContext!);
+      void onSelectionStatusChange() {
+        selectionStatus = selectionStatusNotifier?.value;
+      }
 
-        selectionStatusNotifier?.addListener(onSelectionStatusChange);
-        addTearDown(() {
-          selectionStatusNotifier?.removeListener(onSelectionStatusChange);
-        });
-        final RenderParagraph paragraph = tester.renderObject<RenderParagraph>(
-          find.descendant(of: find.text('How are you'), matching: find.byType(RichText)),
-        );
-        final TestGesture gesture = await tester.startGesture(textOffsetToPosition(paragraph, 2));
-        addTearDown(gesture.removePointer);
-        await tester.pump();
+      selectionStatusNotifier?.addListener(onSelectionStatusChange);
+      addTearDown(() {
+        selectionStatusNotifier?.removeListener(onSelectionStatusChange);
+      });
+      final RenderParagraph paragraph = tester.renderObject<RenderParagraph>(
+        find.descendant(of: find.text('How are you'), matching: find.byType(RichText)),
+      );
+      final TestGesture gesture = await tester.startGesture(textOffsetToPosition(paragraph, 2));
+      addTearDown(gesture.removePointer);
+      await tester.pump();
 
-        await gesture.moveTo(textOffsetToPosition(paragraph, 4));
-        await tester.pump();
-        await gesture.up();
-        await tester.pump();
+      await gesture.moveTo(textOffsetToPosition(paragraph, 4));
+      await tester.pump();
+      await gesture.up();
+      await tester.pump();
 
-        expect(paragraph.selections.length, 0);
-        expect(selectionStatus, isNull);
-      },
-      variant: TargetPlatformVariant.mobile(),
-    );
+      expect(paragraph.selections.length, 0);
+      expect(selectionStatus, isNull);
+    }, variant: TargetPlatformVariant.mobile());
 
     testWidgets('mouse can select word-by-word on double click drag', (WidgetTester tester) async {
       await tester.pumpWidget(
-        MaterialApp(
-          home: SelectableRegion(
-            selectionControls: materialTextSelectionControls,
-            child: const Center(child: Text('How are you')),
-          ),
+        TestWidgetsApp(
+          home: _selectableRegion(child: const Center(child: Text('How are you'))),
         ),
       );
       final RenderParagraph paragraph = tester.renderObject<RenderParagraph>(
@@ -1821,9 +2040,8 @@ void main() {
       WidgetTester tester,
     ) async {
       await tester.pumpWidget(
-        MaterialApp(
-          home: SelectableRegion(
-            selectionControls: materialTextSelectionControls,
+        TestWidgetsApp(
+          home: _selectableRegion(
             child: const Column(
               children: <Widget>[
                 Text('How are you?'),
@@ -1877,9 +2095,8 @@ void main() {
       'mouse can select multiple widgets on double click drag and return to origin word',
       (WidgetTester tester) async {
         await tester.pumpWidget(
-          MaterialApp(
-            home: SelectableRegion(
-              selectionControls: materialTextSelectionControls,
+          TestWidgetsApp(
+            home: _selectableRegion(
               child: const Column(
                 children: <Widget>[
                   Text('How are you?'),
@@ -1946,9 +2163,8 @@ void main() {
       WidgetTester tester,
     ) async {
       await tester.pumpWidget(
-        MaterialApp(
-          home: SelectableRegion(
-            selectionControls: materialTextSelectionControls,
+        TestWidgetsApp(
+          home: _selectableRegion(
             child: const Column(
               children: <Widget>[
                 Text('How are you?'),
@@ -2000,7 +2216,7 @@ void main() {
     testWidgets('mouse can select paragraph-by-paragraph on triple click drag', (
       WidgetTester tester,
     ) async {
-      const String longText =
+      const longText =
           'Hello world this is some long piece of text '
           'that will represent a long paragraph, when triple clicking this block '
           'of text all of it will be selected.\n'
@@ -2008,11 +2224,8 @@ void main() {
           'of text all of it should be selected.';
 
       await tester.pumpWidget(
-        MaterialApp(
-          home: SelectableRegion(
-            selectionControls: materialTextSelectionControls,
-            child: const Center(child: Text(longText)),
-          ),
+        TestWidgetsApp(
+          home: _selectableRegion(child: const Center(child: Text(longText))),
         ),
       );
       final RenderParagraph paragraph = tester.renderObject<RenderParagraph>(
@@ -2084,9 +2297,8 @@ void main() {
       'mouse can select multiple widgets on triple click drag when selecting inside a WidgetSpan',
       (WidgetTester tester) async {
         await tester.pumpWidget(
-          MaterialApp(
-            home: SelectableRegion(
-              selectionControls: materialTextSelectionControls,
+          TestWidgetsApp(
+            home: _selectableRegion(
               child: const Text.rich(
                 WidgetSpan(
                   child: Column(
@@ -2157,9 +2369,8 @@ void main() {
       WidgetTester tester,
     ) async {
       await tester.pumpWidget(
-        MaterialApp(
-          home: SelectableRegion(
-            selectionControls: materialTextSelectionControls,
+        TestWidgetsApp(
+          home: _selectableRegion(
             child: const Column(
               children: <Widget>[
                 Text('How are you?\nThis is the first text widget.'),
@@ -2239,9 +2450,8 @@ void main() {
       'mouse can select multiple widgets on triple click drag and return to origin paragraph',
       (WidgetTester tester) async {
         await tester.pumpWidget(
-          MaterialApp(
-            home: SelectableRegion(
-              selectionControls: materialTextSelectionControls,
+          TestWidgetsApp(
+            home: _selectableRegion(
               child: const Column(
                 children: <Widget>[
                   Text('How are you?\nThis is the first text widget.'),
@@ -2332,9 +2542,8 @@ void main() {
       WidgetTester tester,
     ) async {
       await tester.pumpWidget(
-        MaterialApp(
-          home: SelectableRegion(
-            selectionControls: materialTextSelectionControls,
+        TestWidgetsApp(
+          home: _selectableRegion(
             child: const Column(
               children: <Widget>[
                 Text('How are you?\nThis is the first text widget.'),
@@ -2393,9 +2602,8 @@ void main() {
 
     testWidgets('mouse can select multiple widgets', (WidgetTester tester) async {
       await tester.pumpWidget(
-        MaterialApp(
-          home: SelectableRegion(
-            selectionControls: materialTextSelectionControls,
+        TestWidgetsApp(
+          home: _selectableRegion(
             child: const Column(
               children: <Widget>[
                 Text('How are you?'),
@@ -2439,128 +2647,125 @@ void main() {
       await gesture.up();
     });
 
-    testWidgets(
-      'mouse shift + click holds the selection start in place and moves the end',
-      (WidgetTester tester) async {
-        await tester.pumpWidget(
-          MaterialApp(
-            home: SelectableRegion(
-              selectionControls: materialTextSelectionControls,
-              child: const Column(
-                children: <Widget>[
-                  Text('How are you?'),
-                  Text('Good, and you?'),
-                  Text('Fine, thank you.'),
-                ],
-              ),
+    testWidgets('mouse shift + click holds the selection start in place and moves the end', (
+      WidgetTester tester,
+    ) async {
+      await tester.pumpWidget(
+        TestWidgetsApp(
+          textStyle: _materialDefaultTextStyle,
+          home: SelectableRegion(
+            selectionControls: _testDraggableSelectionControls,
+            child: const Column(
+              children: <Widget>[
+                Text('How are you?'),
+                Text('Good, and you?'),
+                Text('Fine, thank you.'),
+              ],
             ),
           ),
-        );
-        final RenderParagraph paragraph1 = tester.renderObject<RenderParagraph>(
-          find.descendant(of: find.text('How are you?'), matching: find.byType(RichText)),
-        );
-        final TestGesture gesture = await tester.startGesture(
-          textOffsetToPosition(paragraph1, 9),
-          kind: PointerDeviceKind.mouse,
-        );
-        addTearDown(gesture.removePointer);
-        await tester.pump();
-        await gesture.up();
-        await tester.pumpAndSettle();
-        expect(paragraph1.selections[0], const TextSelection.collapsed(offset: 9));
+        ),
+      );
+      final RenderParagraph paragraph1 = tester.renderObject<RenderParagraph>(
+        find.descendant(of: find.text('How are you?'), matching: find.byType(RichText)),
+      );
+      final TestGesture gesture = await tester.startGesture(
+        textOffsetToPosition(paragraph1, 9),
+        kind: PointerDeviceKind.mouse,
+      );
+      addTearDown(gesture.removePointer);
+      await tester.pump();
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(paragraph1.selections[0], const TextSelection.collapsed(offset: 9));
 
-        final RenderParagraph paragraph2 = tester.renderObject<RenderParagraph>(
-          find.descendant(of: find.text('Good, and you?'), matching: find.byType(RichText)),
-        );
-        await tester.sendKeyDownEvent(LogicalKeyboardKey.shift);
-        await gesture.down(textOffsetToPosition(paragraph2, 5));
-        await tester.pump();
-        await gesture.up();
-        await tester.pumpAndSettle();
-        expect(paragraph1.selections[0], const TextSelection(baseOffset: 9, extentOffset: 12));
-        expect(paragraph2.selections[0], const TextSelection(baseOffset: 0, extentOffset: 5));
+      final RenderParagraph paragraph2 = tester.renderObject<RenderParagraph>(
+        find.descendant(of: find.text('Good, and you?'), matching: find.byType(RichText)),
+      );
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.shift);
+      await gesture.down(textOffsetToPosition(paragraph2, 5));
+      await tester.pump();
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(paragraph1.selections[0], const TextSelection(baseOffset: 9, extentOffset: 12));
+      expect(paragraph2.selections[0], const TextSelection(baseOffset: 0, extentOffset: 5));
 
-        final RenderParagraph paragraph3 = tester.renderObject<RenderParagraph>(
-          find.descendant(of: find.text('Fine, thank you.'), matching: find.byType(RichText)),
-        );
-        await gesture.down(textOffsetToPosition(paragraph3, 13));
-        await tester.pump();
-        await gesture.up();
-        await tester.pumpAndSettle();
-        expect(paragraph1.selections[0], const TextSelection(baseOffset: 9, extentOffset: 12));
-        expect(paragraph2.selections[0], const TextSelection(baseOffset: 0, extentOffset: 14));
-        expect(paragraph3.selections[0], const TextSelection(baseOffset: 0, extentOffset: 13));
+      final RenderParagraph paragraph3 = tester.renderObject<RenderParagraph>(
+        find.descendant(of: find.text('Fine, thank you.'), matching: find.byType(RichText)),
+      );
+      await gesture.down(textOffsetToPosition(paragraph3, 13));
+      await tester.pump();
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(paragraph1.selections[0], const TextSelection(baseOffset: 9, extentOffset: 12));
+      expect(paragraph2.selections[0], const TextSelection(baseOffset: 0, extentOffset: 14));
+      expect(paragraph3.selections[0], const TextSelection(baseOffset: 0, extentOffset: 13));
 
-        await gesture.down(textOffsetToPosition(paragraph1, 4));
-        await tester.pump();
-        await gesture.up();
-        await tester.pumpAndSettle();
-        expect(paragraph1.selections[0], const TextSelection(baseOffset: 9, extentOffset: 4));
-        expect(paragraph2.selections.isEmpty, isTrue);
-        expect(paragraph3.selections.isEmpty, isTrue);
+      await gesture.down(textOffsetToPosition(paragraph1, 4));
+      await tester.pump();
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(paragraph1.selections[0], const TextSelection(baseOffset: 9, extentOffset: 4));
+      expect(paragraph2.selections.isEmpty, isTrue);
+      expect(paragraph3.selections.isEmpty, isTrue);
 
-        await gesture.down(textOffsetToPosition(paragraph1, 0));
-        await tester.pump();
-        await gesture.up();
-        await tester.pumpAndSettle();
-        expect(paragraph1.selections[0], const TextSelection(baseOffset: 9, extentOffset: 0));
-        expect(paragraph2.selections.isEmpty, isTrue);
-        expect(paragraph3.selections.isEmpty, isTrue);
-        await tester.sendKeyUpEvent(LogicalKeyboardKey.shift);
-      },
-      variant: TargetPlatformVariant.desktop(),
-    );
+      await gesture.down(textOffsetToPosition(paragraph1, 0));
+      await tester.pump();
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(paragraph1.selections[0], const TextSelection(baseOffset: 9, extentOffset: 0));
+      expect(paragraph2.selections.isEmpty, isTrue);
+      expect(paragraph3.selections.isEmpty, isTrue);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.shift);
+    }, variant: TargetPlatformVariant.desktop());
 
-    testWidgets(
-      'mouse shift + click collapses the selection when it has not been initialized',
-      (WidgetTester tester) async {
-        await tester.pumpWidget(
-          MaterialApp(
-            home: SelectableRegion(
-              selectionControls: materialTextSelectionControls,
-              child: const Column(
-                children: <Widget>[
-                  Text('How are you?'),
-                  Text('Good, and you?'),
-                  Text('Fine, thank you.'),
-                ],
-              ),
+    testWidgets('mouse shift + click collapses the selection when it has not been initialized', (
+      WidgetTester tester,
+    ) async {
+      await tester.pumpWidget(
+        TestWidgetsApp(
+          home: _selectableRegion(
+            child: const Column(
+              children: <Widget>[
+                Text('How are you?'),
+                Text('Good, and you?'),
+                Text('Fine, thank you.'),
+              ],
             ),
           ),
-        );
-        final RenderParagraph paragraph1 = tester.renderObject<RenderParagraph>(
-          find.descendant(of: find.text('How are you?'), matching: find.byType(RichText)),
-        );
-        final RenderParagraph paragraph2 = tester.renderObject<RenderParagraph>(
-          find.descendant(of: find.text('Good, and you?'), matching: find.byType(RichText)),
-        );
-        final RenderParagraph paragraph3 = tester.renderObject<RenderParagraph>(
-          find.descendant(of: find.text('Fine, thank you.'), matching: find.byType(RichText)),
-        );
-        await tester.sendKeyDownEvent(LogicalKeyboardKey.shift);
-        final TestGesture gesture = await tester.startGesture(
-          textOffsetToPosition(paragraph1, 9),
-          kind: PointerDeviceKind.mouse,
-        );
-        addTearDown(gesture.removePointer);
-        await tester.pump();
-        await gesture.up();
-        await tester.pumpAndSettle();
-        expect(paragraph1.selections[0], const TextSelection.collapsed(offset: 9));
-        expect(paragraph2.selections.isEmpty, isTrue);
-        expect(paragraph3.selections.isEmpty, isTrue);
-        await tester.sendKeyUpEvent(LogicalKeyboardKey.shift);
-      },
-      variant: TargetPlatformVariant.desktop(),
-    );
+        ),
+      );
+      final RenderParagraph paragraph1 = tester.renderObject<RenderParagraph>(
+        find.descendant(of: find.text('How are you?'), matching: find.byType(RichText)),
+      );
+      final RenderParagraph paragraph2 = tester.renderObject<RenderParagraph>(
+        find.descendant(of: find.text('Good, and you?'), matching: find.byType(RichText)),
+      );
+      final RenderParagraph paragraph3 = tester.renderObject<RenderParagraph>(
+        find.descendant(of: find.text('Fine, thank you.'), matching: find.byType(RichText)),
+      );
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.shift);
+      final TestGesture gesture = await tester.startGesture(
+        textOffsetToPosition(paragraph1, 9),
+        kind: PointerDeviceKind.mouse,
+      );
+      addTearDown(gesture.removePointer);
+      await tester.pump();
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(paragraph1.selections[0], const TextSelection.collapsed(offset: 9));
+      expect(paragraph2.selections.isEmpty, isTrue);
+      expect(paragraph3.selections.isEmpty, isTrue);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.shift);
+    }, variant: TargetPlatformVariant.desktop());
 
     testWidgets('collapsing selection should clear selection of all other selectables', (
       WidgetTester tester,
     ) async {
       await tester.pumpWidget(
-        MaterialApp(
+        TestWidgetsApp(
+          textStyle: _materialDefaultTextStyle,
           home: SelectableRegion(
-            selectionControls: materialTextSelectionControls,
+            selectionControls: _testDraggableSelectionControls,
             child: const Column(
               children: <Widget>[
                 Text('How are you?'),
@@ -2609,9 +2814,8 @@ void main() {
 
     testWidgets('mouse can work with disabled container', (WidgetTester tester) async {
       await tester.pumpWidget(
-        MaterialApp(
-          home: SelectableRegion(
-            selectionControls: materialTextSelectionControls,
+        TestWidgetsApp(
+          home: _selectableRegion(
             child: const Column(
               children: <Widget>[
                 Text('How are you?'),
@@ -2658,9 +2862,8 @@ void main() {
 
     testWidgets('mouse can reverse selection', (WidgetTester tester) async {
       await tester.pumpWidget(
-        MaterialApp(
-          home: SelectableRegion(
-            selectionControls: materialTextSelectionControls,
+        TestWidgetsApp(
+          home: _selectableRegion(
             child: const Column(
               children: <Widget>[
                 Text('How are you?'),
@@ -2709,13 +2912,13 @@ void main() {
         // This test verifies that all platforms wait until long press end to
         // show the context menu, and only Android waits until long press end to
         // show the selection handles.
-        final bool isPlatformAndroid = defaultTargetPlatform == TargetPlatform.android;
-        Set<ContextMenuButtonType> buttonTypes = <ContextMenuButtonType>{};
-        final UniqueKey toolbarKey = UniqueKey();
+        final isPlatformAndroid = defaultTargetPlatform == TargetPlatform.android;
+        var buttonTypes = <ContextMenuButtonType>{};
+        final toolbarKey = UniqueKey();
         await tester.pumpWidget(
-          MaterialApp(
+          TestWidgetsApp(
             home: SelectableRegion(
-              selectionControls: materialTextSelectionHandleControls,
+              selectionControls: testTextSelectionHandleControls,
               contextMenuBuilder:
                   (BuildContext context, SelectableRegionState selectableRegionState) {
                     buttonTypes = selectableRegionState.contextMenuButtonItems
@@ -2823,13 +3026,13 @@ void main() {
     testWidgets(
       'single tap on the previous selection toggles the toolbar on iOS',
       (WidgetTester tester) async {
-        Set<ContextMenuButtonType> buttonTypes = <ContextMenuButtonType>{};
-        final UniqueKey toolbarKey = UniqueKey();
+        var buttonTypes = <ContextMenuButtonType>{};
+        final toolbarKey = UniqueKey();
 
         await tester.pumpWidget(
-          MaterialApp(
+          TestWidgetsApp(
             home: SelectableRegion(
-              selectionControls: materialTextSelectionHandleControls,
+              selectionControls: testTextSelectionHandleControls,
               contextMenuBuilder:
                   (BuildContext context, SelectableRegionState selectableRegionState) {
                     buttonTypes = selectableRegionState.contextMenuButtonItems
@@ -2896,13 +3099,13 @@ void main() {
     testWidgets(
       'right-click mouse can select word at position on Apple platforms',
       (WidgetTester tester) async {
-        Set<ContextMenuButtonType> buttonTypes = <ContextMenuButtonType>{};
-        final UniqueKey toolbarKey = UniqueKey();
+        var buttonTypes = <ContextMenuButtonType>{};
+        final toolbarKey = UniqueKey();
 
         await tester.pumpWidget(
-          MaterialApp(
+          TestWidgetsApp(
             home: SelectableRegion(
-              selectionControls: materialTextSelectionHandleControls,
+              selectionControls: testTextSelectionHandleControls,
               contextMenuBuilder:
                   (BuildContext context, SelectableRegionState selectableRegionState) {
                     buttonTypes = selectableRegionState.contextMenuButtonItems
@@ -2984,13 +3187,13 @@ void main() {
       'right-click mouse on an active selection does not clear the selection in other selectables on Apple platforms',
       (WidgetTester tester) async {
         // Regression test for https://github.com/flutter/flutter/issues/150268.
-        Set<ContextMenuButtonType> buttonTypes = <ContextMenuButtonType>{};
-        final UniqueKey toolbarKey = UniqueKey();
+        var buttonTypes = <ContextMenuButtonType>{};
+        final toolbarKey = UniqueKey();
 
         await tester.pumpWidget(
-          MaterialApp(
+          TestWidgetsApp(
             home: SelectableRegion(
-              selectionControls: materialTextSelectionHandleControls,
+              selectionControls: testTextSelectionHandleControls,
               contextMenuBuilder:
                   (BuildContext context, SelectableRegionState selectableRegionState) {
                     buttonTypes = selectableRegionState.contextMenuButtonItems
@@ -3069,13 +3272,13 @@ void main() {
     testWidgets(
       'right-click mouse at the same position as previous right-click toggles the context menu on macOS',
       (WidgetTester tester) async {
-        Set<ContextMenuButtonType> buttonTypes = <ContextMenuButtonType>{};
-        final UniqueKey toolbarKey = UniqueKey();
+        var buttonTypes = <ContextMenuButtonType>{};
+        final toolbarKey = UniqueKey();
 
         await tester.pumpWidget(
-          MaterialApp(
+          TestWidgetsApp(
             home: SelectableRegion(
-              selectionControls: materialTextSelectionHandleControls,
+              selectionControls: testTextSelectionHandleControls,
               contextMenuBuilder:
                   (BuildContext context, SelectableRegionState selectableRegionState) {
                     buttonTypes = selectableRegionState.contextMenuButtonItems
@@ -3177,13 +3380,13 @@ void main() {
     testWidgets(
       'right-click mouse shows the context menu at position on Android, Fuchsia, and Windows',
       (WidgetTester tester) async {
-        Set<ContextMenuButtonType> buttonTypes = <ContextMenuButtonType>{};
-        final UniqueKey toolbarKey = UniqueKey();
+        var buttonTypes = <ContextMenuButtonType>{};
+        final toolbarKey = UniqueKey();
 
         await tester.pumpWidget(
-          MaterialApp(
+          TestWidgetsApp(
             home: SelectableRegion(
-              selectionControls: materialTextSelectionHandleControls,
+              selectionControls: testTextSelectionHandleControls,
               contextMenuBuilder:
                   (BuildContext context, SelectableRegionState selectableRegionState) {
                     buttonTypes = selectableRegionState.contextMenuButtonItems
@@ -3305,13 +3508,13 @@ void main() {
     testWidgets(
       'right-click mouse toggles the context menu on Linux',
       (WidgetTester tester) async {
-        Set<ContextMenuButtonType> buttonTypes = <ContextMenuButtonType>{};
-        final UniqueKey toolbarKey = UniqueKey();
+        var buttonTypes = <ContextMenuButtonType>{};
+        final toolbarKey = UniqueKey();
 
         await tester.pumpWidget(
-          MaterialApp(
+          TestWidgetsApp(
             home: SelectableRegion(
-              selectionControls: materialTextSelectionHandleControls,
+              selectionControls: testTextSelectionHandleControls,
               contextMenuBuilder:
                   (BuildContext context, SelectableRegionState selectableRegionState) {
                     buttonTypes = selectableRegionState.contextMenuButtonItems
@@ -3438,9 +3641,8 @@ void main() {
       'can copy a selection made with the mouse',
       (WidgetTester tester) async {
         await tester.pumpWidget(
-          MaterialApp(
-            home: SelectableRegion(
-              selectionControls: materialTextSelectionControls,
+          TestWidgetsApp(
+            home: _selectableRegion(
               child: const Column(
                 children: <Widget>[
                   Text('How are you?'),
@@ -3474,8 +3676,7 @@ void main() {
           const SingleActivator(LogicalKeyboardKey.keyC, control: true),
         );
 
-        final Map<String, dynamic> clipboardData =
-            mockClipboard.clipboardData as Map<String, dynamic>;
+        final clipboardData = mockClipboard.clipboardData as Map<String, dynamic>;
         expect(clipboardData['text'], 'w are you?Good, and you?Fine, ');
       },
       variant: const TargetPlatformVariant(<TargetPlatform>{
@@ -3489,28 +3690,23 @@ void main() {
     testWidgets(
       'does not override TextField keyboard shortcuts if the TextField is focused - non apple',
       (WidgetTester tester) async {
-        final TextEditingController controller = TextEditingController(
-          text: 'I am fine, thank you.',
-        );
+        final controller = TextEditingController(text: 'I am fine, thank you.');
         addTearDown(controller.dispose);
-        final FocusNode selectableRegionFocus = FocusNode();
+        final selectableRegionFocus = FocusNode();
         addTearDown(selectableRegionFocus.dispose);
-        final FocusNode textFieldFocus = FocusNode();
+        final textFieldFocus = FocusNode();
         addTearDown(textFieldFocus.dispose);
 
         await tester.pumpWidget(
-          MaterialApp(
-            home: Material(
-              child: SelectableRegion(
-                focusNode: selectableRegionFocus,
-                selectionControls: materialTextSelectionControls,
-                child: Column(
-                  children: <Widget>[
-                    const Text('How are you?'),
-                    const Text('Good, and you?'),
-                    TextField(controller: controller, focusNode: textFieldFocus),
-                  ],
-                ),
+          TestWidgetsApp(
+            home: _selectableRegion(
+              focusNode: selectableRegionFocus,
+              child: Column(
+                children: <Widget>[
+                  const Text('How are you?'),
+                  const Text('Good, and you?'),
+                  TestTextField(controller: controller, focusNode: textFieldFocus),
+                ],
               ),
             ),
           ),
@@ -3563,28 +3759,23 @@ void main() {
     testWidgets(
       'does not override TextField keyboard shortcuts if the TextField is focused - apple',
       (WidgetTester tester) async {
-        final TextEditingController controller = TextEditingController(
-          text: 'I am fine, thank you.',
-        );
+        final controller = TextEditingController(text: 'I am fine, thank you.');
         addTearDown(controller.dispose);
-        final FocusNode selectableRegionFocus = FocusNode();
+        final selectableRegionFocus = FocusNode();
         addTearDown(selectableRegionFocus.dispose);
-        final FocusNode textFieldFocus = FocusNode();
+        final textFieldFocus = FocusNode();
         addTearDown(textFieldFocus.dispose);
 
         await tester.pumpWidget(
-          MaterialApp(
-            home: Material(
-              child: SelectableRegion(
-                focusNode: selectableRegionFocus,
-                selectionControls: materialTextSelectionControls,
-                child: Column(
-                  children: <Widget>[
-                    const Text('How are you?'),
-                    const Text('Good, and you?'),
-                    TextField(controller: controller, focusNode: textFieldFocus),
-                  ],
-                ),
+          TestWidgetsApp(
+            home: _selectableRegion(
+              focusNode: selectableRegionFocus,
+              child: Column(
+                children: <Widget>[
+                  const Text('How are you?'),
+                  const Text('Good, and you?'),
+                  TestTextField(controller: controller, focusNode: textFieldFocus),
+                ],
               ),
             ),
           ),
@@ -3635,14 +3826,13 @@ void main() {
     testWidgets(
       'select all',
       (WidgetTester tester) async {
-        final FocusNode focusNode = FocusNode();
+        final focusNode = FocusNode();
         addTearDown(focusNode.dispose);
 
         await tester.pumpWidget(
-          MaterialApp(
-            home: SelectableRegion(
+          TestWidgetsApp(
+            home: _selectableRegion(
               focusNode: focusNode,
-              selectionControls: materialTextSelectionControls,
               child: const Column(
                 children: <Widget>[
                   Text('How are you?'),
@@ -3686,12 +3876,11 @@ void main() {
     testWidgets(
       'mouse selection can handle widget span',
       (WidgetTester tester) async {
-        final UniqueKey outerText = UniqueKey();
+        final outerText = UniqueKey();
 
         await tester.pumpWidget(
-          MaterialApp(
-            home: SelectableRegion(
-              selectionControls: materialTextSelectionControls,
+          TestWidgetsApp(
+            home: _selectableRegion(
               child: Center(
                 child: Text.rich(
                   const TextSpan(
@@ -3724,8 +3913,7 @@ void main() {
           tester,
           const SingleActivator(LogicalKeyboardKey.keyC, control: true),
         );
-        final Map<String, dynamic> clipboardData =
-            mockClipboard.clipboardData as Map<String, dynamic>;
+        final clipboardData = mockClipboard.clipboardData as Map<String, dynamic>;
         expect(clipboardData['text'], 'w are you?Good, and you?Fine');
       },
       variant: const TargetPlatformVariant(<TargetPlatform>{
@@ -3739,12 +3927,11 @@ void main() {
     testWidgets(
       'double click + drag mouse selection can handle widget span',
       (WidgetTester tester) async {
-        final UniqueKey outerText = UniqueKey();
+        final outerText = UniqueKey();
 
         await tester.pumpWidget(
-          MaterialApp(
-            home: SelectableRegion(
-              selectionControls: materialTextSelectionControls,
+          TestWidgetsApp(
+            home: _selectableRegion(
               child: Center(
                 child: Text.rich(
                   const TextSpan(
@@ -3782,8 +3969,7 @@ void main() {
           tester,
           const SingleActivator(LogicalKeyboardKey.keyC, control: true),
         );
-        final Map<String, dynamic> clipboardData =
-            mockClipboard.clipboardData as Map<String, dynamic>;
+        final clipboardData = mockClipboard.clipboardData as Map<String, dynamic>;
         expect(clipboardData['text'], 'How are you?Good, and you?Fine,');
       },
       variant: const TargetPlatformVariant(<TargetPlatform>{
@@ -3797,13 +3983,12 @@ void main() {
     testWidgets(
       'double click + drag mouse selection can handle widget span - multiline',
       (WidgetTester tester) async {
-        final UniqueKey outerText = UniqueKey();
-        final UniqueKey innerText = UniqueKey();
+        final outerText = UniqueKey();
+        final innerText = UniqueKey();
 
         await tester.pumpWidget(
-          MaterialApp(
-            home: SelectableRegion(
-              selectionControls: materialTextSelectionControls,
+          TestWidgetsApp(
+            home: _selectableRegion(
               child: Center(
                 child: Text.rich(
                   TextSpan(
@@ -3849,78 +4034,69 @@ void main() {
       }),
     );
 
-    testWidgets(
-      'select word event can select inline widget',
-      (WidgetTester tester) async {
-        final UniqueKey outerText = UniqueKey();
-        final UniqueKey innerText = UniqueKey();
+    testWidgets('select word event can select inline widget', (WidgetTester tester) async {
+      final outerText = UniqueKey();
+      final innerText = UniqueKey();
 
-        await tester.pumpWidget(
-          MaterialApp(
-            home: SelectableRegion(
-              selectionControls: materialTextSelectionControls,
-              child: Center(
-                child: Text.rich(
-                  TextSpan(
-                    children: <InlineSpan>[
-                      const TextSpan(text: 'How are\n you?'),
-                      WidgetSpan(child: Text('Good, and you?', key: innerText)),
-                      const TextSpan(text: 'Fine, thank you.'),
-                    ],
-                  ),
-                  key: outerText,
+      await tester.pumpWidget(
+        TestWidgetsApp(
+          home: _selectableRegion(
+            child: Center(
+              child: Text.rich(
+                TextSpan(
+                  children: <InlineSpan>[
+                    const TextSpan(text: 'How are\n you?'),
+                    WidgetSpan(child: Text('Good, and you?', key: innerText)),
+                    const TextSpan(text: 'Fine, thank you.'),
+                  ],
                 ),
+                key: outerText,
               ),
             ),
           ),
-        );
-        final RenderParagraph paragraph = tester.renderObject<RenderParagraph>(
-          find.descendant(of: find.byKey(outerText), matching: find.byType(RichText)).first,
-        );
-        final RenderParagraph innerParagraph = tester.renderObject<RenderParagraph>(
-          find.descendant(of: find.byKey(innerText), matching: find.byType(RichText)).first,
-        );
-        final TestGesture gesture = await tester.startGesture(
-          tester.getCenter(find.byKey(innerText)),
-          kind: PointerDeviceKind.mouse,
-          buttons: kSecondaryMouseButton,
-        );
-        addTearDown(gesture.removePointer);
-        await tester.pump();
-        await gesture.up();
-        await tester.pump();
+        ),
+      );
+      final RenderParagraph paragraph = tester.renderObject<RenderParagraph>(
+        find.descendant(of: find.byKey(outerText), matching: find.byType(RichText)).first,
+      );
+      final RenderParagraph innerParagraph = tester.renderObject<RenderParagraph>(
+        find.descendant(of: find.byKey(innerText), matching: find.byType(RichText)).first,
+      );
+      final TestGesture gesture = await tester.startGesture(
+        tester.getCenter(find.byKey(innerText)),
+        kind: PointerDeviceKind.mouse,
+        buttons: kSecondaryMouseButton,
+      );
+      addTearDown(gesture.removePointer);
+      await tester.pump();
+      await gesture.up();
+      await tester.pump();
 
-        // Should select "and".
-        expect(paragraph.selections.isEmpty, isTrue);
-        expect(innerParagraph.selections[0], const TextSelection(baseOffset: 6, extentOffset: 9));
-      },
-      variant: TargetPlatformVariant.only(TargetPlatform.macOS),
-    );
+      // Should select "and".
+      expect(paragraph.selections.isEmpty, isTrue);
+      expect(innerParagraph.selections[0], const TextSelection(baseOffset: 6, extentOffset: 9));
+    }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
 
     testWidgets(
       'select word event should not crash when its position is at an unselectable inline element',
       (WidgetTester tester) async {
-        final FocusNode focusNode = FocusNode();
-        final UniqueKey flutterLogo = UniqueKey();
+        final focusNode = FocusNode();
+        final flutterLogo = UniqueKey();
         addTearDown(focusNode.dispose);
 
         await tester.pumpWidget(
-          MaterialApp(
-            home: SelectableRegion(
-              selectionControls: materialTextSelectionControls,
-              child: Scaffold(
-                body: Center(
-                  child: Text.rich(
-                    TextSpan(
-                      children: <InlineSpan>[
-                        const TextSpan(
-                          text:
-                              'Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore et dolore magna aliqua.',
-                        ),
-                        WidgetSpan(child: FlutterLogo(key: flutterLogo)),
-                        const TextSpan(text: 'Hello, world.'),
-                      ],
-                    ),
+          TestWidgetsApp(
+            home: _selectableRegion(
+              child: Center(
+                child: Text.rich(
+                  TextSpan(
+                    children: <InlineSpan>[
+                      const TextSpan(
+                        text: 'Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore et dolore magna aliqua.',
+                      ),
+                      WidgetSpan(child: FlutterLogo(key: flutterLogo)),
+                      const TextSpan(text: 'Hello, world.'),
+                    ],
                   ),
                 ),
               ),
@@ -3950,27 +4126,23 @@ void main() {
       'can select word when a selectables rect is completely inside of another selectables rect',
       (WidgetTester tester) async {
         // Regression test for https://github.com/flutter/flutter/issues/127076.
-        final UniqueKey outerText = UniqueKey();
+        final outerText = UniqueKey();
 
         await tester.pumpWidget(
-          MaterialApp(
-            home: SelectableRegion(
-              selectionControls: materialTextSelectionControls,
-              child: Scaffold(
-                body: Center(
-                  child: Text.rich(
-                    const TextSpan(
-                      children: <InlineSpan>[
-                        TextSpan(
-                          text:
-                              'Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore et dolore magna aliqua.',
-                        ),
-                        WidgetSpan(child: Text('Some text in a WidgetSpan. ')),
-                        TextSpan(text: 'Hello, world.'),
-                      ],
-                    ),
-                    key: outerText,
+          TestWidgetsApp(
+            home: _selectableRegion(
+              child: Center(
+                child: Text.rich(
+                  const TextSpan(
+                    children: <InlineSpan>[
+                      TextSpan(
+                        text: 'Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore et dolore magna aliqua.',
+                      ),
+                      WidgetSpan(child: Text('Some text in a WidgetSpan. ')),
+                      TextSpan(text: 'Hello, world.'),
+                    ],
                   ),
+                  key: outerText,
                 ),
               ),
             ),
@@ -3996,64 +4168,57 @@ void main() {
       variant: TargetPlatformVariant.only(TargetPlatform.macOS),
     );
 
-    testWidgets(
-      'can select word when selectable is broken up by an unselectable WidgetSpan',
-      (WidgetTester tester) async {
-        final UniqueKey outerText = UniqueKey();
+    testWidgets('can select word when selectable is broken up by an unselectable WidgetSpan', (
+      WidgetTester tester,
+    ) async {
+      final outerText = UniqueKey();
 
-        await tester.pumpWidget(
-          MaterialApp(
-            home: SelectableRegion(
-              selectionControls: materialTextSelectionControls,
-              child: Scaffold(
-                body: Center(
-                  child: Text.rich(
-                    const TextSpan(
-                      children: <InlineSpan>[
-                        TextSpan(
-                          text:
-                              'Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore et dolore magna aliqua.',
-                        ),
-                        WidgetSpan(child: SizedBox.shrink()),
-                        TextSpan(text: 'Hello, world.'),
-                      ],
+      await tester.pumpWidget(
+        TestWidgetsApp(
+          home: _selectableRegion(
+            child: Center(
+              child: Text.rich(
+                const TextSpan(
+                  children: <InlineSpan>[
+                    TextSpan(
+                      text: 'Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore et dolore magna aliqua.',
                     ),
-                    key: outerText,
-                  ),
+                    WidgetSpan(child: SizedBox.shrink()),
+                    TextSpan(text: 'Hello, world.'),
+                  ],
                 ),
+                key: outerText,
               ),
             ),
           ),
-        );
-        final RenderParagraph paragraph = tester.renderObject<RenderParagraph>(
-          find.descendant(of: find.byKey(outerText), matching: find.byType(RichText)).first,
-        );
+        ),
+      );
+      final RenderParagraph paragraph = tester.renderObject<RenderParagraph>(
+        find.descendant(of: find.byKey(outerText), matching: find.byType(RichText)).first,
+      );
 
-        // Right click to select word at position.
-        final TestGesture gesture = await tester.startGesture(
-          textOffsetToPosition(paragraph, 125),
-          kind: PointerDeviceKind.mouse,
-          buttons: kSecondaryMouseButton,
-        );
-        addTearDown(gesture.removePointer);
-        await tester.pump();
-        await gesture.up();
-        await tester.pump();
-        // Should select "Hello".
-        expect(paragraph.selections[0], const TextSelection(baseOffset: 124, extentOffset: 129));
-      },
-      variant: TargetPlatformVariant.only(TargetPlatform.macOS),
-    );
+      // Right click to select word at position.
+      final TestGesture gesture = await tester.startGesture(
+        textOffsetToPosition(paragraph, 125),
+        kind: PointerDeviceKind.mouse,
+        buttons: kSecondaryMouseButton,
+      );
+      addTearDown(gesture.removePointer);
+      await tester.pump();
+      await gesture.up();
+      await tester.pump();
+      // Should select "Hello".
+      expect(paragraph.selections[0], const TextSelection(baseOffset: 124, extentOffset: 129));
+    }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
 
     testWidgets(
       'widget span is ignored if it does not contain text - non Apple',
       (WidgetTester tester) async {
-        final UniqueKey outerText = UniqueKey();
+        final outerText = UniqueKey();
 
         await tester.pumpWidget(
-          MaterialApp(
-            home: SelectableRegion(
-              selectionControls: materialTextSelectionControls,
+          TestWidgetsApp(
+            home: _selectableRegion(
               child: Center(
                 child: Text.rich(
                   const TextSpan(
@@ -4086,8 +4251,7 @@ void main() {
           tester,
           const SingleActivator(LogicalKeyboardKey.keyC, control: true),
         );
-        final Map<String, dynamic> clipboardData =
-            mockClipboard.clipboardData as Map<String, dynamic>;
+        final clipboardData = mockClipboard.clipboardData as Map<String, dynamic>;
         expect(clipboardData['text'], 'w are you?Fine');
       },
       variant: const TargetPlatformVariant(<TargetPlatform>{
@@ -4101,12 +4265,11 @@ void main() {
     testWidgets(
       'widget span is ignored if it does not contain text - Apple',
       (WidgetTester tester) async {
-        final UniqueKey outerText = UniqueKey();
+        final outerText = UniqueKey();
 
         await tester.pumpWidget(
-          MaterialApp(
-            home: SelectableRegion(
-              selectionControls: materialTextSelectionControls,
+          TestWidgetsApp(
+            home: _selectableRegion(
               child: Center(
                 child: Text.rich(
                   const TextSpan(
@@ -4139,8 +4302,7 @@ void main() {
           tester,
           const SingleActivator(LogicalKeyboardKey.keyC, meta: true),
         );
-        final Map<String, dynamic> clipboardData =
-            mockClipboard.clipboardData as Map<String, dynamic>;
+        final clipboardData = mockClipboard.clipboardData as Map<String, dynamic>;
         expect(clipboardData['text'], 'w are you?Fine');
       },
       variant: const TargetPlatformVariant(<TargetPlatform>{
@@ -4151,9 +4313,8 @@ void main() {
 
     testWidgets('mouse can select across bidi text', (WidgetTester tester) async {
       await tester.pumpWidget(
-        MaterialApp(
-          home: SelectableRegion(
-            selectionControls: materialTextSelectionControls,
+        TestWidgetsApp(
+          home: _selectableRegion(
             child: const Column(
               children: <Widget>[
                 Text('How are you?'),
@@ -4202,9 +4363,8 @@ void main() {
       WidgetTester tester,
     ) async {
       await tester.pumpWidget(
-        MaterialApp(
-          home: SelectableRegion(
-            selectionControls: materialTextSelectionControls,
+        TestWidgetsApp(
+          home: _selectableRegion(
             child: const Column(
               children: <Widget>[
                 Text('How are you?'),
@@ -4240,12 +4400,13 @@ void main() {
       // Regression test for https://github.com/flutter/flutter/issues/104620.
 
       await tester.pumpWidget(
-        MaterialApp(
+        TestWidgetsApp(
+          textStyle: _materialDefaultTextStyle,
           home: Column(
             children: <Widget>[
               const Text('How are you?'),
               SelectableRegion(
-                selectionControls: materialTextSelectionControls,
+                selectionControls: _testDraggableSelectionControls,
                 child: const Text('Good, and you?'),
               ),
               const Text('Fine, thank you.'),
@@ -4285,12 +4446,13 @@ void main() {
       // Regression test for https://github.com/flutter/flutter/issues/104620.
 
       await tester.pumpWidget(
-        MaterialApp(
+        TestWidgetsApp(
+          textStyle: _materialDefaultTextStyle,
           home: Column(
             children: <Widget>[
               const Text('How are you?'),
               SelectableRegion(
-                selectionControls: materialTextSelectionControls,
+                selectionControls: _testDraggableSelectionControls,
                 child: const Text('Good, and you?'),
               ),
               const Text('Fine, thank you.'),
@@ -4325,9 +4487,10 @@ void main() {
 
     testWidgets('can drag start selection handle', (WidgetTester tester) async {
       await tester.pumpWidget(
-        MaterialApp(
+        TestWidgetsApp(
+          textStyle: _materialDefaultTextStyle,
           home: SelectableRegion(
-            selectionControls: materialTextSelectionControls,
+            selectionControls: _testDraggableSelectionControls,
             child: const Column(
               children: <Widget>[
                 Text('How are you?'),
@@ -4380,9 +4543,10 @@ void main() {
       WidgetTester tester,
     ) async {
       await tester.pumpWidget(
-        MaterialApp(
+        TestWidgetsApp(
+          textStyle: _materialDefaultTextStyle,
           home: SelectableRegion(
-            selectionControls: materialTextSelectionControls,
+            selectionControls: _testDraggableSelectionControls,
             child: const Column(
               children: <Widget>[
                 Text('How are you?'),
@@ -4426,9 +4590,10 @@ void main() {
       WidgetTester tester,
     ) async {
       await tester.pumpWidget(
-        MaterialApp(
+        TestWidgetsApp(
+          textStyle: _materialDefaultTextStyle,
           home: SelectableRegion(
-            selectionControls: materialTextSelectionControls,
+            selectionControls: _testDraggableSelectionControls,
             child: const Column(
               children: <Widget>[
                 Text('How are you?'),
@@ -4470,9 +4635,10 @@ void main() {
 
     testWidgets('can select all from toolbar', (WidgetTester tester) async {
       await tester.pumpWidget(
-        MaterialApp(
+        TestWidgetsApp(
+          textStyle: _materialDefaultTextStyle,
           home: SelectableRegion(
-            selectionControls: materialTextSelectionControls,
+            selectionControls: _testDraggableSelectionControlsWithToolbar,
             child: const Column(
               children: <Widget>[
                 Text('How are you?'),
@@ -4513,9 +4679,10 @@ void main() {
 
     testWidgets('can copy from toolbar', (WidgetTester tester) async {
       await tester.pumpWidget(
-        MaterialApp(
+        TestWidgetsApp(
+          textStyle: _materialDefaultTextStyle,
           home: SelectableRegion(
-            selectionControls: materialTextSelectionControls,
+            selectionControls: _testDraggableSelectionControlsWithToolbar,
             child: const Column(
               children: <Widget>[
                 Text('How are you?'),
@@ -4554,93 +4721,88 @@ void main() {
       expect(paragraph2.selections.isEmpty, isTrue);
       expect(paragraph1.selections.isEmpty, isTrue);
 
-      final Map<String, dynamic> clipboardData =
-          mockClipboard.clipboardData as Map<String, dynamic>;
+      final clipboardData = mockClipboard.clipboardData as Map<String, dynamic>;
       expect(clipboardData['text'], 'thank');
     }, skip: kIsWeb); // [intended] Web uses its native context menu.
 
-    testWidgets(
-      'can use keyboard to granularly extend selection - character',
-      (WidgetTester tester) async {
-        await tester.pumpWidget(
-          MaterialApp(
-            home: SelectableRegion(
-              selectionControls: materialTextSelectionControls,
-              child: const Column(
-                children: <Widget>[
-                  Text('How are you?'),
-                  Text('Good, and you?'),
-                  Text('Fine, thank you.'),
-                ],
-              ),
+    testWidgets('can use keyboard to granularly extend selection - character', (
+      WidgetTester tester,
+    ) async {
+      await tester.pumpWidget(
+        TestWidgetsApp(
+          home: _selectableRegion(
+            child: const Column(
+              children: <Widget>[
+                Text('How are you?'),
+                Text('Good, and you?'),
+                Text('Fine, thank you.'),
+              ],
             ),
           ),
-        );
-        // Select from offset 2 of paragraph1 to offset 6 of paragraph1.
-        final RenderParagraph paragraph1 = tester.renderObject<RenderParagraph>(
-          find.descendant(of: find.text('How are you?'), matching: find.byType(RichText)),
-        );
-        final TestGesture gesture = await tester.startGesture(
-          textOffsetToPosition(paragraph1, 2),
-          kind: PointerDeviceKind.mouse,
-        );
-        addTearDown(gesture.removePointer);
-        await tester.pump();
-        await gesture.moveTo(textOffsetToPosition(paragraph1, 6));
-        await gesture.up();
-        await tester.pump();
+        ),
+      );
+      // Select from offset 2 of paragraph1 to offset 6 of paragraph1.
+      final RenderParagraph paragraph1 = tester.renderObject<RenderParagraph>(
+        find.descendant(of: find.text('How are you?'), matching: find.byType(RichText)),
+      );
+      final TestGesture gesture = await tester.startGesture(
+        textOffsetToPosition(paragraph1, 2),
+        kind: PointerDeviceKind.mouse,
+      );
+      addTearDown(gesture.removePointer);
+      await tester.pump();
+      await gesture.moveTo(textOffsetToPosition(paragraph1, 6));
+      await gesture.up();
+      await tester.pump();
 
-        // Ho[w ar]e you?
-        // Good, and you?
-        // Fine, thank you.
-        expect(paragraph1.selections.length, 1);
-        expect(paragraph1.selections[0].start, 2);
-        expect(paragraph1.selections[0].end, 6);
+      // Ho[w ar]e you?
+      // Good, and you?
+      // Fine, thank you.
+      expect(paragraph1.selections.length, 1);
+      expect(paragraph1.selections[0].start, 2);
+      expect(paragraph1.selections[0].end, 6);
 
+      await sendKeyCombination(
+        tester,
+        const SingleActivator(LogicalKeyboardKey.arrowRight, shift: true),
+      );
+      await tester.pump();
+      // Ho[w are] you?
+      // Good, and you?
+      // Fine, thank you.
+      expect(paragraph1.selections.length, 1);
+      expect(paragraph1.selections[0].start, 2);
+      expect(paragraph1.selections[0].end, 7);
+
+      for (var i = 0; i < 5; i += 1) {
         await sendKeyCombination(
           tester,
           const SingleActivator(LogicalKeyboardKey.arrowRight, shift: true),
         );
         await tester.pump();
-        // Ho[w are] you?
-        // Good, and you?
-        // Fine, thank you.
         expect(paragraph1.selections.length, 1);
         expect(paragraph1.selections[0].start, 2);
-        expect(paragraph1.selections[0].end, 7);
+        expect(paragraph1.selections[0].end, 8 + i);
+      }
 
-        for (int i = 0; i < 5; i += 1) {
-          await sendKeyCombination(
-            tester,
-            const SingleActivator(LogicalKeyboardKey.arrowRight, shift: true),
-          );
-          await tester.pump();
-          expect(paragraph1.selections.length, 1);
-          expect(paragraph1.selections[0].start, 2);
-          expect(paragraph1.selections[0].end, 8 + i);
-        }
-
-        for (int i = 0; i < 5; i += 1) {
-          await sendKeyCombination(
-            tester,
-            const SingleActivator(LogicalKeyboardKey.arrowLeft, shift: true),
-          );
-          await tester.pump();
-          expect(paragraph1.selections.length, 1);
-          expect(paragraph1.selections[0].start, 2);
-          expect(paragraph1.selections[0].end, 11 - i);
-        }
-      },
-      variant: TargetPlatformVariant.all(),
-    );
+      for (var i = 0; i < 5; i += 1) {
+        await sendKeyCombination(
+          tester,
+          const SingleActivator(LogicalKeyboardKey.arrowLeft, shift: true),
+        );
+        await tester.pump();
+        expect(paragraph1.selections.length, 1);
+        expect(paragraph1.selections[0].start, 2);
+        expect(paragraph1.selections[0].end, 11 - i);
+      }
+    }, variant: TargetPlatformVariant.all());
 
     testWidgets('can use keyboard to granularly extend selection - word', (
       WidgetTester tester,
     ) async {
       await tester.pumpWidget(
-        MaterialApp(
-          home: SelectableRegion(
-            selectionControls: materialTextSelectionControls,
+        TestWidgetsApp(
+          home: _selectableRegion(
             child: const Column(
               children: <Widget>[
                 Text('How are you?'),
@@ -4776,9 +4938,8 @@ void main() {
       WidgetTester tester,
     ) async {
       await tester.pumpWidget(
-        MaterialApp(
-          home: SelectableRegion(
-            selectionControls: materialTextSelectionControls,
+        TestWidgetsApp(
+          home: _selectableRegion(
             child: const Column(
               children: <Widget>[
                 Text('How are you?'),
@@ -4883,195 +5044,188 @@ void main() {
       expect(paragraph1.selections[0].end, 2);
     }, variant: TargetPlatformVariant.all());
 
-    testWidgets(
-      'should not throw range error when selecting previous paragraph',
-      (WidgetTester tester) async {
-        await tester.pumpWidget(
-          MaterialApp(
-            home: SelectableRegion(
-              selectionControls: materialTextSelectionControls,
-              child: const Column(
-                children: <Widget>[
-                  Text('How are you?'),
-                  Text('Good, and you?'),
-                  Text('Fine, thank you.'),
-                ],
-              ),
+    testWidgets('should not throw range error when selecting previous paragraph', (
+      WidgetTester tester,
+    ) async {
+      await tester.pumpWidget(
+        TestWidgetsApp(
+          home: _selectableRegion(
+            child: const Column(
+              children: <Widget>[
+                Text('How are you?'),
+                Text('Good, and you?'),
+                Text('Fine, thank you.'),
+              ],
             ),
           ),
-        );
-        // Select from offset 2 of paragraph3 to offset 6 of paragraph3.
-        final RenderParagraph paragraph3 = tester.renderObject<RenderParagraph>(
-          find.descendant(of: find.text('Fine, thank you.'), matching: find.byType(RichText)),
-        );
-        final TestGesture gesture = await tester.startGesture(
-          textOffsetToPosition(paragraph3, 2),
-          kind: PointerDeviceKind.mouse,
-        );
-        addTearDown(gesture.removePointer);
-        await tester.pump();
-        await gesture.moveTo(textOffsetToPosition(paragraph3, 6));
-        await gesture.up();
-        await tester.pump();
+        ),
+      );
+      // Select from offset 2 of paragraph3 to offset 6 of paragraph3.
+      final RenderParagraph paragraph3 = tester.renderObject<RenderParagraph>(
+        find.descendant(of: find.text('Fine, thank you.'), matching: find.byType(RichText)),
+      );
+      final TestGesture gesture = await tester.startGesture(
+        textOffsetToPosition(paragraph3, 2),
+        kind: PointerDeviceKind.mouse,
+      );
+      addTearDown(gesture.removePointer);
+      await tester.pump();
+      await gesture.moveTo(textOffsetToPosition(paragraph3, 6));
+      await gesture.up();
+      await tester.pump();
 
-        final bool alt;
-        final bool meta;
-        switch (defaultTargetPlatform) {
-          case TargetPlatform.android:
-          case TargetPlatform.fuchsia:
-          case TargetPlatform.linux:
-          case TargetPlatform.windows:
-            meta = false;
-            alt = true;
-          case TargetPlatform.iOS:
-          case TargetPlatform.macOS:
-            meta = true;
-            alt = false;
-        }
+      final bool alt;
+      final bool meta;
+      switch (defaultTargetPlatform) {
+        case TargetPlatform.android:
+        case TargetPlatform.fuchsia:
+        case TargetPlatform.linux:
+        case TargetPlatform.windows:
+          meta = false;
+          alt = true;
+        case TargetPlatform.iOS:
+        case TargetPlatform.macOS:
+          meta = true;
+          alt = false;
+      }
 
-        // How are you?
-        // Good, and you?
-        // Fi[ne, ]thank you.
-        expect(paragraph3.selections.length, 1);
-        expect(paragraph3.selections[0].start, 2);
-        expect(paragraph3.selections[0].end, 6);
+      // How are you?
+      // Good, and you?
+      // Fi[ne, ]thank you.
+      expect(paragraph3.selections.length, 1);
+      expect(paragraph3.selections[0].start, 2);
+      expect(paragraph3.selections[0].end, 6);
 
-        await sendKeyCombination(
-          tester,
-          SingleActivator(LogicalKeyboardKey.arrowLeft, shift: true, alt: alt, meta: meta),
-        );
-        await tester.pump();
-        // How are you?
-        // Good, and you?
-        // [Fine, ]thank you.
-        expect(paragraph3.selections.length, 1);
-        expect(paragraph3.selections[0].start, 0);
-        expect(paragraph3.selections[0].end, 6);
+      await sendKeyCombination(
+        tester,
+        SingleActivator(LogicalKeyboardKey.arrowLeft, shift: true, alt: alt, meta: meta),
+      );
+      await tester.pump();
+      // How are you?
+      // Good, and you?
+      // [Fine, ]thank you.
+      expect(paragraph3.selections.length, 1);
+      expect(paragraph3.selections[0].start, 0);
+      expect(paragraph3.selections[0].end, 6);
 
-        await sendKeyCombination(
-          tester,
-          const SingleActivator(LogicalKeyboardKey.arrowLeft, shift: true),
-        );
-        await tester.pump();
-        // How are you?
-        // Good, and you[?
-        // Fine, ]thank you.
-        final RenderParagraph paragraph2 = tester.renderObject<RenderParagraph>(
-          find.descendant(of: find.text('Good, and you?'), matching: find.byType(RichText)),
-        );
-        expect(paragraph3.selections.length, 1);
-        expect(paragraph3.selections[0].start, 0);
-        expect(paragraph3.selections[0].end, 6);
-        expect(paragraph2.selections.length, 1);
-        expect(paragraph2.selections[0].start, 13);
-        expect(paragraph2.selections[0].end, 14);
-      },
-      variant: TargetPlatformVariant.all(),
-    );
+      await sendKeyCombination(
+        tester,
+        const SingleActivator(LogicalKeyboardKey.arrowLeft, shift: true),
+      );
+      await tester.pump();
+      // How are you?
+      // Good, and you[?
+      // Fine, ]thank you.
+      final RenderParagraph paragraph2 = tester.renderObject<RenderParagraph>(
+        find.descendant(of: find.text('Good, and you?'), matching: find.byType(RichText)),
+      );
+      expect(paragraph3.selections.length, 1);
+      expect(paragraph3.selections[0].start, 0);
+      expect(paragraph3.selections[0].end, 6);
+      expect(paragraph2.selections.length, 1);
+      expect(paragraph2.selections[0].start, 13);
+      expect(paragraph2.selections[0].end, 14);
+    }, variant: TargetPlatformVariant.all());
 
-    testWidgets(
-      'can use keyboard to granularly extend selection - document',
-      (WidgetTester tester) async {
-        await tester.pumpWidget(
-          MaterialApp(
-            home: SelectableRegion(
-              selectionControls: materialTextSelectionControls,
-              child: const Column(
-                children: <Widget>[
-                  Text('How are you?'),
-                  Text('Good, and you?'),
-                  Text('Fine, thank you.'),
-                ],
-              ),
+    testWidgets('can use keyboard to granularly extend selection - document', (
+      WidgetTester tester,
+    ) async {
+      await tester.pumpWidget(
+        TestWidgetsApp(
+          home: _selectableRegion(
+            child: const Column(
+              children: <Widget>[
+                Text('How are you?'),
+                Text('Good, and you?'),
+                Text('Fine, thank you.'),
+              ],
             ),
           ),
-        );
-        // Select from offset 2 of paragraph1 to offset 6 of paragraph1.
-        final RenderParagraph paragraph1 = tester.renderObject<RenderParagraph>(
-          find.descendant(of: find.text('How are you?'), matching: find.byType(RichText)),
-        );
-        final TestGesture gesture = await tester.startGesture(
-          textOffsetToPosition(paragraph1, 2),
-          kind: PointerDeviceKind.mouse,
-        );
-        addTearDown(gesture.removePointer);
-        await tester.pump();
-        await gesture.moveTo(textOffsetToPosition(paragraph1, 6));
-        await gesture.up();
-        await tester.pump();
+        ),
+      );
+      // Select from offset 2 of paragraph1 to offset 6 of paragraph1.
+      final RenderParagraph paragraph1 = tester.renderObject<RenderParagraph>(
+        find.descendant(of: find.text('How are you?'), matching: find.byType(RichText)),
+      );
+      final TestGesture gesture = await tester.startGesture(
+        textOffsetToPosition(paragraph1, 2),
+        kind: PointerDeviceKind.mouse,
+      );
+      addTearDown(gesture.removePointer);
+      await tester.pump();
+      await gesture.moveTo(textOffsetToPosition(paragraph1, 6));
+      await gesture.up();
+      await tester.pump();
 
-        final bool alt;
-        final bool meta;
-        switch (defaultTargetPlatform) {
-          case TargetPlatform.android:
-          case TargetPlatform.fuchsia:
-          case TargetPlatform.linux:
-          case TargetPlatform.windows:
-            meta = false;
-            alt = true;
-          case TargetPlatform.iOS:
-          case TargetPlatform.macOS:
-            meta = true;
-            alt = false;
-        }
+      final bool alt;
+      final bool meta;
+      switch (defaultTargetPlatform) {
+        case TargetPlatform.android:
+        case TargetPlatform.fuchsia:
+        case TargetPlatform.linux:
+        case TargetPlatform.windows:
+          meta = false;
+          alt = true;
+        case TargetPlatform.iOS:
+        case TargetPlatform.macOS:
+          meta = true;
+          alt = false;
+      }
 
-        // Ho[w ar]e you?
-        // Good, and you?
-        // Fine, thank you.
-        expect(paragraph1.selections.length, 1);
-        expect(paragraph1.selections[0].start, 2);
-        expect(paragraph1.selections[0].end, 6);
+      // Ho[w ar]e you?
+      // Good, and you?
+      // Fine, thank you.
+      expect(paragraph1.selections.length, 1);
+      expect(paragraph1.selections[0].start, 2);
+      expect(paragraph1.selections[0].end, 6);
 
-        await sendKeyCombination(
-          tester,
-          SingleActivator(LogicalKeyboardKey.arrowDown, shift: true, meta: meta, alt: alt),
-        );
-        await tester.pump();
-        // Ho[w are you?
-        // Good, and you?
-        // Fine, thank you.]
-        final RenderParagraph paragraph2 = tester.renderObject<RenderParagraph>(
-          find.descendant(of: find.text('Good, and you?'), matching: find.byType(RichText)),
-        );
-        final RenderParagraph paragraph3 = tester.renderObject<RenderParagraph>(
-          find.descendant(of: find.text('Fine, thank you.'), matching: find.byType(RichText)),
-        );
-        expect(paragraph1.selections.length, 1);
-        expect(paragraph1.selections[0].start, 2);
-        expect(paragraph1.selections[0].end, 12);
-        expect(paragraph2.selections.length, 1);
-        expect(paragraph2.selections[0].start, 0);
-        expect(paragraph2.selections[0].end, 14);
-        expect(paragraph3.selections.length, 1);
-        expect(paragraph3.selections[0].start, 0);
-        expect(paragraph3.selections[0].end, 16);
+      await sendKeyCombination(
+        tester,
+        SingleActivator(LogicalKeyboardKey.arrowDown, shift: true, meta: meta, alt: alt),
+      );
+      await tester.pump();
+      // Ho[w are you?
+      // Good, and you?
+      // Fine, thank you.]
+      final RenderParagraph paragraph2 = tester.renderObject<RenderParagraph>(
+        find.descendant(of: find.text('Good, and you?'), matching: find.byType(RichText)),
+      );
+      final RenderParagraph paragraph3 = tester.renderObject<RenderParagraph>(
+        find.descendant(of: find.text('Fine, thank you.'), matching: find.byType(RichText)),
+      );
+      expect(paragraph1.selections.length, 1);
+      expect(paragraph1.selections[0].start, 2);
+      expect(paragraph1.selections[0].end, 12);
+      expect(paragraph2.selections.length, 1);
+      expect(paragraph2.selections[0].start, 0);
+      expect(paragraph2.selections[0].end, 14);
+      expect(paragraph3.selections.length, 1);
+      expect(paragraph3.selections[0].start, 0);
+      expect(paragraph3.selections[0].end, 16);
 
-        await sendKeyCombination(
-          tester,
-          SingleActivator(LogicalKeyboardKey.arrowUp, shift: true, meta: meta, alt: alt),
-        );
-        await tester.pump();
-        // [Ho]w are you?
-        // Good, and you?
-        // Fine, thank you.
-        expect(paragraph1.selections.length, 1);
-        expect(paragraph1.selections[0].start, 0);
-        expect(paragraph1.selections[0].end, 2);
-        expect(paragraph2.selections.length, 1);
-        expect(paragraph2.selections[0].start, 0);
-        expect(paragraph2.selections[0].end, 0);
-        expect(paragraph3.selections.length, 1);
-        expect(paragraph3.selections[0].start, 0);
-        expect(paragraph3.selections[0].end, 0);
-      },
-      variant: TargetPlatformVariant.all(),
-    );
+      await sendKeyCombination(
+        tester,
+        SingleActivator(LogicalKeyboardKey.arrowUp, shift: true, meta: meta, alt: alt),
+      );
+      await tester.pump();
+      // [Ho]w are you?
+      // Good, and you?
+      // Fine, thank you.
+      expect(paragraph1.selections.length, 1);
+      expect(paragraph1.selections[0].start, 0);
+      expect(paragraph1.selections[0].end, 2);
+      expect(paragraph2.selections.length, 1);
+      expect(paragraph2.selections[0].start, 0);
+      expect(paragraph2.selections[0].end, 0);
+      expect(paragraph3.selections.length, 1);
+      expect(paragraph3.selections[0].start, 0);
+      expect(paragraph3.selections[0].end, 0);
+    }, variant: TargetPlatformVariant.all());
 
     testWidgets('can use keyboard to directionally extend selection', (WidgetTester tester) async {
       await tester.pumpWidget(
-        MaterialApp(
-          home: SelectableRegion(
-            selectionControls: materialTextSelectionControls,
+        TestWidgetsApp(
+          home: _selectableRegion(
             child: const Column(
               children: <Widget>[
                 Text('How are you?'),
@@ -5192,10 +5346,11 @@ void main() {
       testWidgets('Can drag handles to show, unshow, and update magnifier', (
         WidgetTester tester,
       ) async {
-        const String text = 'Monkeys and rabbits in my soup';
+        const text = 'Monkeys and rabbits in my soup';
 
         await tester.pumpWidget(
-          MaterialApp(
+          TestWidgetsApp(
+            textStyle: _materialDefaultTextStyle,
             home: SelectableRegion(
               magnifierConfiguration: TextMagnifierConfiguration(
                 magnifierBuilder:
@@ -5208,7 +5363,7 @@ void main() {
                       return fakeMagnifier;
                     },
               ),
-              selectionControls: materialTextSelectionControls,
+              selectionControls: _testDraggableSelectionControls,
               child: const Text(text),
             ),
           ),
@@ -5262,9 +5417,10 @@ void main() {
       addTearDown(tester.view.reset);
 
       await tester.pumpWidget(
-        MaterialApp(
+        TestWidgetsApp(
+          textStyle: _materialDefaultTextStyle,
           home: SelectableRegion(
-            selectionControls: materialTextSelectionControls,
+            selectionControls: _testDraggableSelectionControlsWithToolbar,
             child: const Text('How are you?'),
           ),
         ),
@@ -5309,38 +5465,119 @@ void main() {
     skip: kIsWeb, // [intended] Web uses its native context menu.
   );
 
-  // Regression test for https://github.com/flutter/flutter/issues/121053.
   testWidgets(
-    'Ensure SelectionArea does not affect the layout of its children',
+    'can hide context menu with DismissIntent',
     (WidgetTester tester) async {
+      final toolbarKey = UniqueKey();
       await tester.pumpWidget(
-        const MaterialApp(
-          home: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: <Widget>[
-              SelectionArea(child: Text('row 1')),
-              Text('row 2'),
-            ],
+        TestWidgetsApp(
+          home: SelectableRegion(
+            selectionControls: testTextSelectionHandleControls,
+            contextMenuBuilder:
+                (BuildContext context, SelectableRegionState selectableRegionState) {
+                  return SizedBox.shrink(key: toolbarKey);
+                },
+            child: const Text('How are you?'),
           ),
         ),
       );
       await tester.pumpAndSettle();
-      final double xOffset1 = tester.getTopLeft(find.text('row 1')).dx;
-      final double xOffset2 = tester.getTopLeft(find.text('row 2')).dx;
-      expect(xOffset1, xOffset2);
+
+      final RenderParagraph paragraph = tester.renderObject<RenderParagraph>(
+        find.descendant(of: find.text('How are you?'), matching: find.byType(RichText)),
+      );
+      final TestGesture gesture = await tester.startGesture(
+        textOffsetToPosition(paragraph, 6),
+      ); // at the 'r'
+      addTearDown(gesture.removePointer);
+      await tester.pump(const Duration(milliseconds: 500));
+      // `are` is selected.
+      expect(paragraph.selections[0], const TextSelection(baseOffset: 4, extentOffset: 7));
+      await tester.pumpAndSettle();
+
+      await gesture.up();
+      await tester.pumpAndSettle();
+      // Context menu has appeared.
+      expect(find.byKey(toolbarKey), findsOneWidget);
+
+      // Hide the context menu using the DismissIntent.
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pump();
+      expect(find.byKey(toolbarKey), findsNothing);
     },
-    variant: TargetPlatformVariant.all(),
+    skip: kIsWeb, // [intended] Web uses its native context menu.
   );
+
+  // Regression test for https://github.com/flutter/flutter/issues/121053.
+  testWidgets('Ensure SelectableRegion does not affect the layout of its children', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(
+      TestWidgetsApp(
+        home: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            SelectableRegion(
+              contextMenuBuilder: _emptyContextMenu,
+              selectionControls: emptyTextSelectionControls,
+              child: const Text('row 1'),
+            ),
+            const Text('row 2'),
+          ],
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final double xOffset1 = tester.getTopLeft(find.text('row 1')).dx;
+    final double xOffset2 = tester.getTopLeft(find.text('row 2')).dx;
+    final Size size1 = tester.getSize(find.text('row 1'));
+    final Size size2 = tester.getSize(find.text('row 2'));
+    expect(xOffset1, xOffset2);
+    expect(size1, size2);
+  }, variant: TargetPlatformVariant.all());
+
+  // Regression test for https://github.com/flutter/flutter/issues/171632.
+  testWidgets('SelectableRegion preserves constraints from parent rather than loosening them', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(
+      TestWidgetsApp(
+        home: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minWidth: 300.0, minHeight: 400.0),
+            child: SelectableRegion(
+              contextMenuBuilder: _emptyContextMenu,
+              selectionControls: emptyTextSelectionControls,
+              child: Container(
+                key: const Key('container'),
+                constraints: const BoxConstraints(maxWidth: 200.0, maxHeight: 200.0),
+                child: const Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: <Widget>[Text('Row 1')],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // Because min constraints win, the container size should be forced to 300x400.
+    final Size containerSize = tester.getSize(find.byKey(const Key('container')));
+    expect(containerSize.width, 300.0);
+    expect(containerSize.height, 400.0);
+  }, variant: TargetPlatformVariant.all());
 
   testWidgets(
     'the selection behavior when clicking `Copy` item in mobile platforms',
     (WidgetTester tester) async {
-      List<ContextMenuButtonItem> buttonItems = <ContextMenuButtonItem>[];
+      var buttonItems = <ContextMenuButtonItem>[];
 
       await tester.pumpWidget(
-        MaterialApp(
+        TestWidgetsApp(
           home: SelectableRegion(
-            selectionControls: materialTextSelectionHandleControls,
+            selectionControls: testTextSelectionHandleControls,
             contextMenuBuilder:
                 (BuildContext context, SelectableRegionState selectableRegionState) {
                   buttonItems = selectableRegionState.contextMenuButtonItems;
@@ -5393,12 +5630,12 @@ void main() {
   testWidgets(
     'the handles do not disappear when clicking `Select all` item in mobile platforms',
     (WidgetTester tester) async {
-      List<ContextMenuButtonItem> buttonItems = <ContextMenuButtonItem>[];
+      var buttonItems = <ContextMenuButtonItem>[];
 
       await tester.pumpWidget(
-        MaterialApp(
+        TestWidgetsApp(
           home: SelectableRegion(
-            selectionControls: materialTextSelectionHandleControls,
+            selectionControls: testTextSelectionHandleControls,
             contextMenuBuilder:
                 (BuildContext context, SelectableRegionState selectableRegionState) {
                   buttonItems = selectableRegionState.contextMenuButtonItems;
@@ -5461,12 +5698,12 @@ void main() {
   testWidgets(
     'Selection behavior when clicking the `Share` button on Android',
     (WidgetTester tester) async {
-      List<ContextMenuButtonItem> buttonItems = <ContextMenuButtonItem>[];
+      var buttonItems = <ContextMenuButtonItem>[];
 
       await tester.pumpWidget(
-        MaterialApp(
+        TestWidgetsApp(
           home: SelectableRegion(
-            selectionControls: materialTextSelectionHandleControls,
+            selectionControls: testTextSelectionHandleControls,
             contextMenuBuilder:
                 (BuildContext context, SelectableRegionState selectableRegionState) {
                   buttonItems = selectableRegionState.contextMenuButtonItems;
@@ -5524,16 +5761,17 @@ void main() {
   testWidgets(
     'builds the correct button items',
     (WidgetTester tester) async {
-      List<ContextMenuButtonItem> buttonItems = <ContextMenuButtonItem>[];
+      var buttonItems = <ContextMenuButtonItem>[];
+      final toolbarKey = UniqueKey();
 
       await tester.pumpWidget(
-        MaterialApp(
+        TestWidgetsApp(
           home: SelectableRegion(
-            selectionControls: materialTextSelectionHandleControls,
+            selectionControls: testTextSelectionHandleControls,
             contextMenuBuilder:
                 (BuildContext context, SelectableRegionState selectableRegionState) {
                   buttonItems = selectableRegionState.contextMenuButtonItems;
-                  return const SizedBox.shrink();
+                  return SizedBox.shrink(key: toolbarKey);
                 },
             child: const Text('How are you?'),
           ),
@@ -5541,7 +5779,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.byType(AdaptiveTextSelectionToolbar), findsNothing);
+      expect(find.byKey(toolbarKey), findsNothing);
 
       final RenderParagraph paragraph = tester.renderObject<RenderParagraph>(
         find.descendant(of: find.text('How are you?'), matching: find.byType(RichText)),
@@ -5580,9 +5818,8 @@ void main() {
 
   testWidgets('can clear selection through SelectableRegionState', (WidgetTester tester) async {
     await tester.pumpWidget(
-      MaterialApp(
-        home: SelectableRegion(
-          selectionControls: materialTextSelectionControls,
+      TestWidgetsApp(
+        home: _selectableRegion(
           child: const Column(
             children: <Widget>[
               Text('How are you?'),
@@ -5645,7 +5882,7 @@ void main() {
   testWidgets(
     'Text processing actions are added to the toolbar',
     (WidgetTester tester) async {
-      final MockProcessTextHandler mockProcessTextHandler = MockProcessTextHandler();
+      final mockProcessTextHandler = MockProcessTextHandler();
       TestWidgetsFlutterBinding.ensureInitialized().defaultBinaryMessenger.setMockMethodCallHandler(
         SystemChannels.processText,
         mockProcessTextHandler.handleMethodCall,
@@ -5657,12 +5894,12 @@ void main() {
         ),
       );
 
-      Set<String?> buttonLabels = <String?>{};
+      var buttonLabels = <String?>{};
 
       await tester.pumpWidget(
-        MaterialApp(
+        TestWidgetsApp(
           home: SelectableRegion(
-            selectionControls: materialTextSelectionHandleControls,
+            selectionControls: testTextSelectionHandleControls,
             contextMenuBuilder:
                 (BuildContext context, SelectableRegionState selectableRegionState) {
                   buttonLabels = selectableRegionState.contextMenuButtonItems
@@ -5691,7 +5928,7 @@ void main() {
       await tester.pumpAndSettle();
 
       // The text processing actions are available on Android only.
-      final bool areTextActionsSupported = defaultTargetPlatform == TargetPlatform.android;
+      final areTextActionsSupported = defaultTargetPlatform == TargetPlatform.android;
       expect(buttonLabels.contains(fakeAction1Label), areTextActionsSupported);
       expect(buttonLabels.contains(fakeAction2Label), areTextActionsSupported);
     },
@@ -5702,14 +5939,13 @@ void main() {
   testWidgets('SelectionListener onSelectionChanged is accurate with WidgetSpans', (
     WidgetTester tester,
   ) async {
-    final List<String> dataModel = <String>['Hello world, ', 'how are you today.'];
-    final SelectionListenerNotifier selectionNotifier = SelectionListenerNotifier();
+    final dataModel = <String>['Hello world, ', 'how are you today.'];
+    final selectionNotifier = SelectionListenerNotifier();
     addTearDown(selectionNotifier.dispose);
 
     await tester.pumpWidget(
-      MaterialApp(
-        home: SelectableRegion(
-          selectionControls: materialTextSelectionControls,
+      TestWidgetsApp(
+        home: _selectableRegion(
           child: SelectionListener(
             selectionNotifier: selectionNotifier,
             child: Column(
@@ -5822,15 +6058,14 @@ void main() {
   });
 
   testWidgets('onSelectionChanged SelectedContentRange is accurate', (WidgetTester tester) async {
-    final List<String> dataModel = <String>['How are you?', 'Good, and you?', 'Fine, thank you.'];
-    final SelectionListenerNotifier selectionNotifier = SelectionListenerNotifier();
+    final dataModel = <String>['How are you?', 'Good, and you?', 'Fine, thank you.'];
+    final selectionNotifier = SelectionListenerNotifier();
     SelectedContentRange? selectedRange;
     addTearDown(selectionNotifier.dispose);
 
     await tester.pumpWidget(
-      MaterialApp(
-        home: SelectableRegion(
-          selectionControls: materialTextSelectionControls,
+      TestWidgetsApp(
+        home: _selectableRegion(
           child: SelectionListener(
             selectionNotifier: selectionNotifier,
             child: Column(
@@ -5948,10 +6183,11 @@ void main() {
     SelectedContent? content;
 
     await tester.pumpWidget(
-      MaterialApp(
+      TestWidgetsApp(
+        textStyle: _materialDefaultTextStyle,
         home: SelectableRegion(
           onSelectionChanged: (SelectedContent? selectedContent) => content = selectedContent,
-          selectionControls: materialTextSelectionControls,
+          selectionControls: _testDraggableSelectionControls,
           child: const Center(child: Text('How are you')),
         ),
       ),
@@ -6063,8 +6299,8 @@ void main() {
     expect(boxes.length, 1);
     final Offset startHandlePos = globalize(boxes[0].toRect().bottomLeft, paragraph);
     final Offset endHandlePos = globalize(boxes[0].toRect().bottomRight, paragraph);
-    final Offset startPos = Offset(textOffsetToPosition(paragraph, 4).dx, startHandlePos.dy);
-    final Offset endPos = Offset(textOffsetToPosition(paragraph, 6).dx, endHandlePos.dy);
+    final startPos = Offset(textOffsetToPosition(paragraph, 4).dx, startHandlePos.dy);
+    final endPos = Offset(textOffsetToPosition(paragraph, 6).dx, endHandlePos.dy);
 
     // Start handle.
     await touchGesture.down(startHandlePos);
@@ -6091,10 +6327,9 @@ void main() {
     SelectedContent? content;
 
     await tester.pumpWidget(
-      MaterialApp(
-        home: SelectableRegion(
+      TestWidgetsApp(
+        home: _selectableRegion(
           onSelectionChanged: (SelectedContent? selectedContent) => content = selectedContent,
-          selectionControls: materialTextSelectionControls,
           child: const Column(
             children: <Widget>[
               Text('How are you?'),
@@ -6145,7 +6380,7 @@ void main() {
     expect(content, isNotNull);
     expect(content!.plainText, 'w are');
 
-    for (int i = 0; i < 5; i += 1) {
+    for (var i = 0; i < 5; i += 1) {
       await sendKeyCombination(
         tester,
         const SingleActivator(LogicalKeyboardKey.arrowRight, shift: true),
@@ -6159,7 +6394,7 @@ void main() {
     expect(content, isNotNull);
     expect(content!.plainText, 'w are you?');
 
-    for (int i = 0; i < 5; i += 1) {
+    for (var i = 0; i < 5; i += 1) {
       await sendKeyCombination(
         tester,
         const SingleActivator(LogicalKeyboardKey.arrowLeft, shift: true),
@@ -6288,10 +6523,10 @@ void main() {
       'web can show flutter context menu when the browser context menu is disabled',
       (WidgetTester tester) async {
         await tester.pumpWidget(
-          MaterialApp(
+          TestWidgetsApp(
             home: SelectableRegion(
               onSelectionChanged: (SelectedContent? selectedContent) {},
-              selectionControls: materialTextSelectionControls,
+              selectionControls: _testDraggableSelectionControlsWithToolbar,
               child: const Center(child: Text('How are you')),
             ),
           ),
@@ -6313,34 +6548,81 @@ void main() {
       },
       skip: !kIsWeb, // [intended] This test verifies web behavior.
     );
+
+    testWidgets(
+      'uses contextMenuBuilder by default on Android and iOS web',
+      (WidgetTester tester) async {
+        final contextMenu = UniqueKey();
+
+        await tester.pumpWidget(
+          TestWidgetsApp(
+            home: SelectableRegion(
+              selectionControls: testTextSelectionHandleControls,
+              contextMenuBuilder:
+                  (BuildContext context, SelectableRegionState selectableRegionState) {
+                    return SizedBox.shrink(key: contextMenu);
+                  },
+              child: const Text('How are you?'),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.byKey(contextMenu), findsNothing);
+
+        // Show the toolbar by longpressing.
+        final RenderParagraph paragraph1 = tester.renderObject<RenderParagraph>(
+          find.descendant(of: find.text('How are you?'), matching: find.byType(RichText)),
+        );
+        final TestGesture gesture = await tester.startGesture(
+          textOffsetToPosition(paragraph1, 6),
+        ); // at the 'r'
+        addTearDown(gesture.removePointer);
+        await tester.pump(const Duration(milliseconds: 500));
+        // `are` is selected.
+        expect(paragraph1.selections[0], const TextSelection(baseOffset: 4, extentOffset: 7));
+
+        await gesture.up();
+        await tester.pumpAndSettle();
+
+        expect(find.byKey(contextMenu), findsOneWidget);
+      },
+      // TODO(Renzo-Olivares): Remove this test when the web context menu
+      // for Android and iOS is re-enabled.
+      // See: https://github.com/flutter/flutter/issues/177123.
+      // [intended] Android and iOS use the flutter rendered menu on the web.
+      skip:
+          !kIsWeb ||
+          !<TargetPlatform>{
+            TargetPlatform.android,
+            TargetPlatform.iOS,
+          }.contains(defaultTargetPlatform),
+    );
   });
 
   testWidgets('Multiple selectables on a single line should be in screen order', (
     WidgetTester tester,
   ) async {
     // Regression test for https://github.com/flutter/flutter/issues/127942.
-    final UniqueKey outerText = UniqueKey();
-    const TextStyle textStyle = TextStyle(fontSize: 10);
+    final outerText = UniqueKey();
+    const textStyle = TextStyle(fontSize: 10);
 
     await tester.pumpWidget(
-      MaterialApp(
-        home: SelectableRegion(
-          selectionControls: materialTextSelectionControls,
-          child: Scaffold(
-            body: Center(
-              child: Text.rich(
-                const TextSpan(
-                  children: <InlineSpan>[
-                    TextSpan(text: 'Hello my name is ', style: textStyle),
-                    WidgetSpan(
-                      child: Text('Dash', style: textStyle),
-                      alignment: PlaceholderAlignment.middle,
-                    ),
-                    TextSpan(text: '.', style: textStyle),
-                  ],
-                ),
-                key: outerText,
+      TestWidgetsApp(
+        home: _selectableRegion(
+          child: Center(
+            child: Text.rich(
+              const TextSpan(
+                children: <InlineSpan>[
+                  TextSpan(text: 'Hello my name is ', style: textStyle),
+                  WidgetSpan(
+                    child: Text('Dash', style: textStyle),
+                    alignment: PlaceholderAlignment.middle,
+                  ),
+                  TextSpan(text: '.', style: textStyle),
+                ],
               ),
+              key: outerText,
             ),
           ),
         ),
@@ -6363,8 +6645,337 @@ void main() {
     // keyboard copy.
     await sendKeyCombination(tester, const SingleActivator(LogicalKeyboardKey.keyC, control: true));
 
-    final Map<String, dynamic> clipboardData = mockClipboard.clipboardData as Map<String, dynamic>;
+    final clipboardData = mockClipboard.clipboardData as Map<String, dynamic>;
     expect(clipboardData['text'], 'Hello my name is Dash.');
+  });
+
+  // Regression test for https://github.com/flutter/flutter/issues/174246
+  testWidgets('SelectableRegion applies correct mouse cursors in its empty region', (
+    WidgetTester tester,
+  ) async {
+    final GlobalKey innerRegion = GlobalKey();
+    await tester.pumpWidget(
+      TestWidgetsApp(
+        // Region 1 (fullscreen)
+        home: MouseRegion(
+          cursor: SystemMouseCursors.grab,
+          child: Center(
+            child: Container(
+              decoration: BoxDecoration(border: Border.all()),
+              // Region 2 (SelectableRegion)
+              child: SelectableRegion(
+                contextMenuBuilder: _emptyContextMenu,
+                selectionControls: emptyTextSelectionControls,
+                child: Padding(
+                  padding: const EdgeInsets.all(40),
+                  // Region 3 (inner MouseRegion)
+                  child: MouseRegion(
+                    key: innerRegion,
+                    cursor: SystemMouseCursors.forbidden,
+                    onHover: (_) {},
+                    child: Container(color: const Color(0xFFAA9933), width: 200, height: 50),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    await tester.pump();
+
+    // On web, ensure that the HtmlElementView is initialized.
+    if (kIsWeb) {
+      expect(
+        find.byWidgetPredicate(
+          (Widget widget) => widget.toString().contains('_PlatformViewPlaceHolder'),
+        ),
+        findsNothing,
+      );
+    }
+
+    const region1 = Offset(10, 10);
+    final Offset region2 = tester.getTopLeft(find.byKey(innerRegion)) - const Offset(3, 3);
+    final Offset region3 = tester.getCenter(find.byKey(innerRegion));
+
+    final TestGesture gesture = await tester.startGesture(region1, kind: PointerDeviceKind.mouse);
+    addTearDown(gesture.removePointer);
+    expect(
+      RendererBinding.instance.mouseTracker.debugDeviceActiveCursor(1),
+      SystemMouseCursors.grab,
+    );
+
+    await gesture.moveTo(region2);
+    expect(
+      RendererBinding.instance.mouseTracker.debugDeviceActiveCursor(1),
+      SystemMouseCursors.grab,
+    );
+
+    await gesture.moveTo(region3);
+    expect(
+      RendererBinding.instance.mouseTracker.debugDeviceActiveCursor(1),
+      SystemMouseCursors.forbidden,
+    );
+
+    await gesture.moveTo(region2);
+    expect(
+      RendererBinding.instance.mouseTracker.debugDeviceActiveCursor(1),
+      SystemMouseCursors.grab,
+    );
+  });
+
+  testWidgets('selects all text including trailing newline using mouse drag', (
+    WidgetTester tester,
+  ) async {
+    // Regression test for https://github.com/flutter/flutter/issues/154253.
+    const text = 'Hello world\n';
+    await tester.pumpWidget(
+      TestWidgetsApp(
+        home: SelectableRegion(
+          contextMenuBuilder: _emptyContextMenu,
+          selectionControls: emptyTextSelectionControls,
+          child: const Text(
+            text,
+            style: TextStyle(
+              // This is needed to reproduce the issue. This causes the
+              // line height to differ from the character height.
+              height: 1.4,
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final RenderParagraph paragraph = tester.renderObject<RenderParagraph>(
+      find.descendant(of: find.text(text), matching: find.byType(RichText)),
+    );
+    final TestGesture gesture = await tester.startGesture(
+      tester.getTopLeft(find.text(text)),
+      kind: PointerDeviceKind.mouse,
+    );
+    addTearDown(gesture.removePointer);
+    await tester.pump();
+    await gesture.moveTo(tester.getBottomRight(find.text(text)));
+    await tester.pump();
+    await gesture.up();
+    await tester.pumpAndSettle();
+    expect(paragraph.selections, isNotEmpty);
+    expect(paragraph.selections.first, const TextSelection(baseOffset: 0, extentOffset: 12));
+  });
+
+  // Regression test for https://github.com/flutter/flutter/issues/168765
+  testWidgets(
+    'context menu overlay entry is built after selection handles',
+    (WidgetTester tester) async {
+      final buildOrder = <String>[];
+      final selectionControls = _TextSelectionControlsSpy(
+        onBuildHandle: () => buildOrder.add('handle'),
+      );
+
+      await tester.pumpWidget(
+        TestWidgetsApp(
+          home: SelectableRegion(
+            selectionControls: selectionControls,
+            contextMenuBuilder:
+                (BuildContext context, SelectableRegionState selectableRegionState) {
+                  buildOrder.add('contextMenu');
+                  return const SizedBox.shrink();
+                },
+            child: const Text('How are you?'),
+          ),
+        ),
+      );
+
+      final RenderParagraph paragraph = tester.renderObject<RenderParagraph>(
+        find.descendant(of: find.text('How are you?'), matching: find.byType(RichText)),
+      );
+
+      // Long press to trigger selection handles and context menu.
+      final TestGesture gesture = await tester.startGesture(textOffsetToPosition(paragraph, 2));
+      addTearDown(gesture.removePointer);
+      await tester.pump(const Duration(milliseconds: 500));
+      await gesture.up();
+      await tester.pumpAndSettle();
+
+      // Verify that the context menu was built after the selection handles,
+      // which means the context menu overlay entry is on top and receives
+      // hit tests first.
+      expect(buildOrder, <String>['handle', 'handle', 'contextMenu']);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
+    skip: kIsWeb, // [intended] Web uses its native context menu.
+  );
+
+  testWidgets('selects backwards across multiple Text widgets and WidgetSpans via mouse drag', (
+    WidgetTester tester,
+  ) async {
+    // Regression test for https://github.com/flutter/flutter/issues/166462.
+    await tester.pumpWidget(
+      TestWidgetsApp(
+        home: SelectableRegion(
+          selectionControls: emptyTextSelectionControls,
+          child: Column(
+            children: List<Widget>.generate(5, (int index) {
+              return Text.rich(
+                TextSpan(
+                  children: <InlineSpan>[
+                    WidgetSpan(child: Text('${index + 1}. ')),
+                    TextSpan(text: 'Item ${index + 1}'),
+                  ],
+                ),
+                key: ValueKey<int>(index),
+              );
+            }),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // Start at the bottom right of the last item.
+    final Offset dragStart = tester.getBottomRight(find.byKey(const ValueKey<int>(4)));
+    // End at the top left of the first item.
+    final Offset dragEnd = tester.getTopLeft(find.byKey(const ValueKey<int>(0)));
+
+    final TestGesture gesture = await tester.startGesture(dragStart, kind: PointerDeviceKind.mouse);
+    addTearDown(gesture.removePointer);
+    await tester.pump();
+
+    // Drag backwards up to the top left.
+    await gesture.moveTo(dragEnd);
+    await tester.pump();
+    await gesture.up();
+    await tester.pumpAndSettle();
+
+    for (var i = 0; i < 5; i += 1) {
+      final Iterable<RenderParagraph> paragraphs = tester.renderObjectList<RenderParagraph>(
+        find.descendant(of: find.byKey(ValueKey<int>(i)), matching: find.byType(RichText)),
+      );
+
+      // The inner widget (WidgetSpan) contains the index text.
+      final RenderParagraph innerParagraph = paragraphs.firstWhere(
+        (RenderParagraph p) => p.text.toPlainText().contains('${i + 1}. '),
+      );
+
+      // The outer widget contains the placeholder character and the item text.
+      final RenderParagraph outerParagraph = paragraphs.firstWhere(
+        (RenderParagraph p) => p.text.toPlainText().contains('Item ${i + 1}'),
+      );
+
+      // Check the WidgetSpan's inner text first.
+      expect(innerParagraph.selections, isNotEmpty);
+      expect(innerParagraph.selections.first.start, 0);
+      expect(innerParagraph.selections.first.end, innerParagraph.text.toPlainText().length);
+
+      // Then check the outer text.
+      expect(outerParagraph.selections, isNotEmpty);
+      expect(outerParagraph.selections.first.start, 1);
+      expect(outerParagraph.selections.first.end, outerParagraph.text.toPlainText().length);
+    }
+  }, variant: TargetPlatformVariant.all());
+
+  testWidgets('triple-click-drag backwards involving WidgetSpans', (WidgetTester tester) async {
+    await tester.pumpWidget(
+      TestWidgetsApp(
+        home: SelectableRegion(
+          selectionControls: testTextSelectionHandleControls,
+          child: ListView(
+            children: const <Widget>[
+              Text.rich(
+                TextSpan(
+                  children: <InlineSpan>[
+                    WidgetSpan(child: Text('Text A.')),
+                    TextSpan(text: '\n'),
+                    WidgetSpan(child: Text('Text B.')),
+                    TextSpan(text: '\n'),
+                    WidgetSpan(child: Text('Text C.')),
+                  ],
+                ),
+                key: Key('rich1'),
+              ),
+              Text.rich(
+                TextSpan(
+                  children: <InlineSpan>[
+                    WidgetSpan(child: Text('Text D.')),
+                    TextSpan(text: '\n'),
+                    WidgetSpan(child: Text('Text E.')),
+                    TextSpan(text: '\n'),
+                    WidgetSpan(child: Text('Text F.')),
+                  ],
+                ),
+                key: Key('rich2'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final RenderParagraph paragraphE = tester.renderObject<RenderParagraph>(
+      find.descendant(of: find.text('Text E.'), matching: find.byType(RichText)),
+    );
+    final RenderParagraph paragraphB = tester.renderObject<RenderParagraph>(
+      find.descendant(of: find.text('Text B.'), matching: find.byType(RichText)),
+    );
+
+    // Triple-click on Text E.
+    final TestGesture gesture = await tester.startGesture(
+      textOffsetToPosition(paragraphE, 2),
+      kind: PointerDeviceKind.mouse,
+    );
+    addTearDown(gesture.removePointer);
+    await tester.pump();
+    await gesture.up();
+    await tester.pump();
+
+    await gesture.down(textOffsetToPosition(paragraphE, 2));
+    await tester.pump();
+    await gesture.up();
+    await tester.pump();
+
+    await gesture.down(textOffsetToPosition(paragraphE, 2));
+    await tester.pumpAndSettle();
+
+    // Text E should be selected after triple-click.
+    expect(paragraphE.selections.isNotEmpty, isTrue);
+    expect(paragraphE.selections[0], const TextSelection(baseOffset: 0, extentOffset: 7));
+
+    // Drag backward to Text B.
+    await gesture.moveTo(textOffsetToPosition(paragraphB, 3));
+    await tester.pumpAndSettle();
+
+    final RenderParagraph paragraphC = tester.renderObject<RenderParagraph>(
+      find.descendant(of: find.text('Text C.'), matching: find.byType(RichText)),
+    );
+    final RenderParagraph paragraphD = tester.renderObject<RenderParagraph>(
+      find.descendant(of: find.text('Text D.'), matching: find.byType(RichText)),
+    );
+
+    final RenderParagraph outerParagraph1 = tester.renderObject<RenderParagraph>(
+      find.descendant(of: find.byKey(const Key('rich1')), matching: find.byType(RichText)).first,
+    );
+    final RenderParagraph outerParagraph2 = tester.renderObject<RenderParagraph>(
+      find.descendant(of: find.byKey(const Key('rich2')), matching: find.byType(RichText)).first,
+    );
+    await gesture.up();
+    await tester.pumpAndSettle();
+
+    // When dragging backward from Text E to Text B, all paragraphs between
+    // B and E should be fully selected in reverse.
+    expect(paragraphB.selections, isNotEmpty);
+    expect(paragraphC.selections, isNotEmpty);
+    expect(paragraphD.selections, isNotEmpty);
+    expect(paragraphE.selections, isNotEmpty);
+    expect(outerParagraph1.selections, isNotEmpty);
+    expect(outerParagraph2.selections, isNotEmpty);
+    expect(paragraphB.selections[0], const TextSelection(baseOffset: 7, extentOffset: 0));
+    expect(paragraphC.selections[0], const TextSelection(baseOffset: 7, extentOffset: 0));
+    expect(paragraphD.selections[0], const TextSelection(baseOffset: 7, extentOffset: 0));
+    expect(paragraphE.selections[0], const TextSelection(baseOffset: 7, extentOffset: 0));
+    expect(outerParagraph1.selections[0], const TextSelection(baseOffset: 4, extentOffset: 3));
+    expect(outerParagraph2.selections[0], const TextSelection(baseOffset: 2, extentOffset: 1));
   });
 }
 
@@ -6373,7 +6984,7 @@ class ColumnSelectionContainerDelegate extends StaticSelectionContainerDelegate 
   /// contents with a new line.
   @override
   SelectedContent? getSelectedContent() {
-    final List<SelectedContent> selections = <SelectedContent>[
+    final selections = <SelectedContent>[
       for (final Selectable selectable in selectables)
         if (selectable.getSelectedContent() case final SelectedContent data) data,
     ];
@@ -6554,5 +7165,32 @@ class RenderSelectAll extends RenderProxyBox with Selectable, SelectionRegistran
   void pushHandleLayers(LayerLink? startHandle, LayerLink? endHandle) {
     this.startHandle = startHandle;
     this.endHandle = endHandle;
+  }
+}
+
+/// A [TextSelectionControls] spy with [TextSelectionHandleControls] mixin that
+/// exposes an [onBuildHandle] callback, used to verify overlay insertion order.
+class _TextSelectionControlsSpy extends TextSelectionControls with TextSelectionHandleControls {
+  _TextSelectionControlsSpy({this.onBuildHandle});
+
+  final VoidCallback? onBuildHandle;
+
+  @override
+  Size getHandleSize(double textLineHeight) => const Size(20.0, 30.0);
+
+  @override
+  Widget buildHandle(
+    BuildContext context,
+    TextSelectionHandleType type,
+    double textLineHeight, [
+    VoidCallback? onTap,
+  ]) {
+    onBuildHandle?.call();
+    return const SizedBox(width: 20.0, height: 30.0);
+  }
+
+  @override
+  Offset getHandleAnchor(TextSelectionHandleType type, double textLineHeight) {
+    return Offset.zero;
   }
 }

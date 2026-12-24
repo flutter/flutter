@@ -29,13 +29,12 @@ class _DrawVerticesPageState extends State<DrawVerticesPage> with SingleTickerPr
   @override
   void initState() {
     super.initState();
-    loadImage('packages/flutter_gallery_assets/food/butternut_squash_soup.png').then((
-      ui.Image pending,
-    ) {
-      setState(() {
-        image = pending;
-      });
-    });
+    loadImage('packages/flutter_gallery_assets/food/butternut_squash_soup.png')
+        .then((ui.Image pending) {
+          setState(() {
+            image = pending;
+          });
+        });
     controller = AnimationController(vsync: this, duration: const Duration(hours: 1));
     controller.addListener(() {
       setState(() {
@@ -73,7 +72,7 @@ class VerticesPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     canvas.translate(0, tick);
-    final ui.Vertices vertices = ui.Vertices(
+    final vertices = ui.Vertices(
       VertexMode.triangles,
       const <Offset>[
         Offset.zero,

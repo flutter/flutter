@@ -2,32 +2,59 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+import 'package:process/process.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 
 import '../artifacts.dart';
 import '../base/analyze_size.dart';
 import '../base/common.dart';
+import '../base/config.dart';
 import '../base/file_system.dart';
 import '../base/logger.dart';
+import '../base/os.dart';
+import '../base/platform.dart';
+import '../base/process.dart';
 import '../base/project_migrator.dart';
 import '../base/terminal.dart';
+import '../base/user_messages.dart';
 import '../base/utils.dart';
 import '../build_info.dart';
 import '../cache.dart';
 import '../cmake.dart';
 import '../cmake_project.dart';
 import '../convert.dart';
+import '../features.dart';
 import '../flutter_plugins.dart';
-import '../globals.dart' as globals;
 import '../migrations/cmake_custom_command_migration.dart';
 import '../migrations/cmake_native_assets_migration.dart';
+import '../reporting/analytics_provider.dart';
+
+/// Dependencies required by [buildLinux].
+abstract interface class BuildLinuxContext
+    implements
+        AnalyticsProvider,
+        ArtifactsProvider,
+        CacheProvider,
+        ConfigProvider,
+        FeatureFlagsProvider,
+        FileSystemProvider,
+        FileSystemUtilsProvider,
+        LoggerProvider,
+        OperatingSystemUtilsProvider,
+        PlatformProvider,
+        ProcessManagerProvider,
+        ProcessUtilsProvider,
+        TerminalProvider,
+        UserMessagesProvider {}
 
 // Matches the following error and warning patterns:
 // - <file path>:<line>:<column>: (fatal) error: <error...>
 // - <file path>:<line>:<column>: warning: <warning...>
 // - clang: error: <link error...>
 // - Error: <tool error...>
+// - [ERROR] <Flutter tool backend error...>
 final errorMatcher = RegExp(
+  '${RegExp.escape(PrefixedErrorLogger.prefix)}|'
   r'(?:(?:.*:\d+:\d+|clang):\s)?(fatal\s)?(?:error|warning):\s.*',
   caseSensitive: false,
 );
@@ -36,14 +63,26 @@ final errorMatcher = RegExp(
 Future<void> buildLinux(
   LinuxProject linuxProject,
   BuildInfo buildInfo, {
+  required BuildLinuxContext context,
+  required TargetPlatform targetPlatform,
   String? target,
   SizeAnalyzer? sizeAnalyzer,
   bool needCrossBuild = false,
-  required TargetPlatform targetPlatform,
   String targetSysroot = '/',
-  required Logger logger,
   bool configOnly = false,
 }) async {
+  final BuildLinuxContext(
+    :Artifacts artifacts,
+    :Cache cache,
+    :Config config,
+    :FeatureFlags featureFlags,
+    :FileSystem fs,
+    :FileSystemUtils fileSystemUtils,
+    :Logger logger,
+    :OperatingSystemUtils os,
+    :Platform platform,
+    :Terminal terminal,
+  ) = context;
   target ??= 'lib/main.dart';
   if (!linuxProject.cmakeFile.existsSync()) {
     throwToolExit(
@@ -65,25 +104,31 @@ Future<void> buildLinux(
   // step.
   final Map<String, String> environmentConfig = buildInfo.toEnvironmentConfig();
   environmentConfig['FLUTTER_TARGET'] = target;
-  final LocalEngineInfo? localEngineInfo = globals.artifacts?.localEngineInfo;
+  final LocalEngineInfo? localEngineInfo = artifacts.localEngineInfo;
   if (localEngineInfo != null) {
     final String targetOutPath = localEngineInfo.targetOutPath;
     // $ENGINE/src/out/foo_bar_baz -> $ENGINE/src
-    environmentConfig['FLUTTER_ENGINE'] = globals.fs.path.dirname(
-      globals.fs.path.dirname(targetOutPath),
-    );
+    environmentConfig['FLUTTER_ENGINE'] = fs.path.dirname(fs.path.dirname(targetOutPath));
     environmentConfig['LOCAL_ENGINE'] = localEngineInfo.localTargetName;
     environmentConfig['LOCAL_ENGINE_HOST'] = localEngineInfo.localHostName;
   }
-  writeGeneratedCmakeConfig(Cache.flutterRoot!, linuxProject, buildInfo, environmentConfig, logger);
+  writeGeneratedCmakeConfig(cache.flutterRoot, linuxProject, buildInfo, environmentConfig, logger);
 
-  createPluginSymlinks(linuxProject.parent);
+  createPluginSymlinks(linuxProject.parent, featureFlags: featureFlags, os: os, platform: platform);
 
   final Status status = logger.startProgress('Building Linux application...');
   final String buildModeName = buildInfo.mode.cliName;
-  final Directory platformBuildDirectory = globals.fs
+  final String linuxBuildDirectory = getLinuxBuildDirectory(
+    targetPlatform,
+    config: config,
+    fileSystem: fs,
+    operatingSystemUtils: os,
+    platform: platform,
+    flavor: buildInfo.flavor,
+  );
+  final Directory platformBuildDirectory = fs
       .directory(linuxProject.parent.directory.path)
-      .childDirectory(getLinuxBuildDirectory(targetPlatform));
+      .childDirectory(linuxBuildDirectory);
   final Directory buildDirectory = platformBuildDirectory.childDirectory(buildModeName);
   try {
     await _runCmake(
@@ -93,46 +138,48 @@ Future<void> buildLinux(
       needCrossBuild,
       targetPlatform,
       targetSysroot,
+      context: context,
     );
     if (configOnly) {
       return;
     }
-    await _runBuild(buildDirectory);
+    await _runBuild(buildDirectory, context: context);
   } finally {
     status.cancel();
   }
 
   final String? binaryName = getCmakeExecutableName(linuxProject);
-  final File binaryFile = buildDirectory.childDirectory('bundle').childFile('$binaryName');
+  if (binaryName == null) {
+    throwToolExit('Unable to find BINARY_NAME in ${linuxProject.cmakeFile.path}');
+  }
+  final File binaryFile = buildDirectory.childDirectory('bundle').childFile(binaryName);
   final FileSystemEntity buildOutput = binaryFile.existsSync() ? binaryFile : binaryFile.parent;
   // We don't print a size because the output directory can contain
   // optional files not needed by the user and because the binary is not
   // self-contained.
-  globals.printStatus(
-    '${globals.terminal.successMark} '
-    'Built ${globals.fs.path.relative(buildOutput.path)}',
+  logger.printStatus(
+    '${terminal.successMark} '
+    'Built ${fs.path.relative(buildOutput.path)}',
     color: TerminalColor.green,
   );
 
   if (buildInfo.codeSizeDirectory != null && sizeAnalyzer != null) {
-    final String arch = getNameForTargetPlatform(targetPlatform);
-    final File codeSizeFile = globals.fs
+    final String arch = targetPlatform.getName();
+    final File codeSizeFile = fs
         .directory(buildInfo.codeSizeDirectory)
         .childFile('snapshot.$arch.json');
-    final File precompilerTrace = globals.fs
+    final File precompilerTrace = fs
         .directory(buildInfo.codeSizeDirectory)
         .childFile('trace.$arch.json');
     final Map<String, Object?> output = await sizeAnalyzer.analyzeAotSnapshot(
       aotSnapshot: codeSizeFile,
       // This analysis is only supported for release builds.
-      outputDirectory: globals.fs.directory(
-        globals.fs.path.join(getLinuxBuildDirectory(targetPlatform), 'release', 'bundle'),
-      ),
+      outputDirectory: fs.directory(fs.path.join(linuxBuildDirectory, 'release', 'bundle')),
       precompilerTrace: precompilerTrace,
       type: 'linux',
     );
-    final File outputFile = globals.fsUtils.getUniqueFile(
-      globals.fs.directory(globals.fsUtils.homeDirPath).childDirectory('.flutter-devtools'),
+    final File outputFile = fileSystemUtils.getUniqueFile(
+      fs.directory(fileSystemUtils.homeDirPath).childDirectory('.flutter-devtools'),
       'linux-code-size-analysis',
       'json',
     )..writeAsStringSync(jsonEncode(output));
@@ -154,8 +201,15 @@ Future<void> _runCmake(
   Directory buildDir,
   bool needCrossBuild,
   TargetPlatform targetPlatform,
-  String targetSysroot,
-) async {
+  String targetSysroot, {
+  required BuildLinuxContext context,
+}) async {
+  final BuildLinuxContext(
+    :Analytics analytics,
+    :ProcessManager processManager,
+    :ProcessUtils processUtils,
+    :UserMessages userMessages,
+  ) = context;
   final sw = Stopwatch()..start();
 
   await buildDir.create(recursive: true);
@@ -163,22 +217,27 @@ Future<void> _runCmake(
   final String buildFlag = sentenceCase(buildModeName);
   final bool needCrossBuildOptionsForArm64 =
       needCrossBuild && targetPlatform == TargetPlatform.linux_arm64;
+  final bool needCrossBuildOptionsForRiscv64 =
+      needCrossBuild && targetPlatform == TargetPlatform.linux_riscv64;
   int result;
-  if (!globals.processManager.canRun('cmake')) {
-    throwToolExit(globals.userMessages.cmakeMissing);
+  if (!processManager.canRun('cmake')) {
+    throwToolExit(userMessages.cmakeMissing);
   }
-  result = await globals.processUtils.stream(
+  result = await processUtils.stream(
     <String>[
       'cmake',
       '-G',
       'Ninja',
       '-DCMAKE_BUILD_TYPE=$buildFlag',
-      '-DFLUTTER_TARGET_PLATFORM=${getNameForTargetPlatform(targetPlatform)}',
+      '-DFLUTTER_TARGET_PLATFORM=${targetPlatform.getName()}',
       // Support cross-building for arm64 targets on x64 hosts.
       // (Cross-building for x64 on arm64 hosts isn't supported now.)
       if (needCrossBuild) '-DFLUTTER_TARGET_PLATFORM_SYSROOT=$targetSysroot',
       if (needCrossBuildOptionsForArm64) '-DCMAKE_C_COMPILER_TARGET=aarch64-linux-gnu',
       if (needCrossBuildOptionsForArm64) '-DCMAKE_CXX_COMPILER_TARGET=aarch64-linux-gnu',
+      // Support cross-building for riscv64 targets on x64 hosts.
+      if (needCrossBuildOptionsForRiscv64) '-DCMAKE_C_COMPILER_TARGET=riscv64-linux-gnu',
+      if (needCrossBuildOptionsForRiscv64) '-DCMAKE_CXX_COMPILER_TARGET=riscv64-linux-gnu',
       sourceDir.path,
     ],
     workingDirectory: buildDir.path,
@@ -189,7 +248,7 @@ Future<void> _runCmake(
     throwToolExit('Unable to generate build files');
   }
   final Duration elapsedDuration = sw.elapsed;
-  globals.analytics.send(
+  analytics.send(
     Event.timing(
       workflow: 'build',
       variableName: 'cmake-linux',
@@ -198,16 +257,18 @@ Future<void> _runCmake(
   );
 }
 
-Future<void> _runBuild(Directory buildDir) async {
+Future<void> _runBuild(Directory buildDir, {required BuildLinuxContext context}) async {
+  final BuildLinuxContext(:Analytics analytics, :Logger logger, :ProcessUtils processUtils) =
+      context;
   final sw = Stopwatch()..start();
 
   int result;
   try {
-    result = await globals.processUtils.stream(
+    result = await processUtils.stream(
       <String>['ninja', '-C', buildDir.path, 'install'],
       environment: <String, String>{
-        if (globals.logger.isVerbose) 'VERBOSE_SCRIPT_LOGGING': 'true',
-        if (!globals.logger.isVerbose) 'PREFIXED_ERROR_LOGGING': 'true',
+        if (logger.isVerbose) 'VERBOSE_SCRIPT_LOGGING': 'true',
+        if (!logger.isVerbose) 'PREFIXED_ERROR_LOGGING': 'true',
       },
       trace: true,
       stdoutErrorMatcher: errorMatcher,
@@ -219,7 +280,7 @@ Future<void> _runBuild(Directory buildDir) async {
     throwToolExit('Build process failed');
   }
   final Duration elapsedDuration = sw.elapsed;
-  globals.analytics.send(
+  analytics.send(
     Event.timing(
       workflow: 'build',
       variableName: 'linux-ninja',

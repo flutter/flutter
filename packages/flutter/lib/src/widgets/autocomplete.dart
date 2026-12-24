@@ -17,6 +17,7 @@ import 'basic.dart';
 import 'constants.dart';
 import 'editable_text.dart';
 import 'focus_manager.dart';
+import 'focus_scope.dart';
 import 'framework.dart';
 import 'inherited_notifier.dart';
 import 'localizations.dart';
@@ -24,6 +25,7 @@ import 'media_query.dart';
 import 'overlay.dart';
 import 'shortcuts.dart';
 import 'tap_region.dart';
+import 'view.dart';
 
 // Examples can assume:
 // late BuildContext context;
@@ -35,8 +37,9 @@ import 'tap_region.dart';
 /// See also:
 ///
 ///   * [RawAutocomplete.optionsBuilder], which is of this type.
-typedef AutocompleteOptionsBuilder<T extends Object> =
-    FutureOr<Iterable<T>> Function(TextEditingValue textEditingValue);
+typedef AutocompleteOptionsBuilder<T extends Object> = FutureOr<Iterable<T>> Function(
+  TextEditingValue textEditingValue,
+);
 
 /// The type of the callback used by the [RawAutocomplete] widget to indicate
 /// that the user has selected an option.
@@ -58,12 +61,11 @@ typedef AutocompleteOnSelected<T extends Object> = void Function(T option);
 /// See also:
 ///
 ///   * [RawAutocomplete.optionsViewBuilder], which is of this type.
-typedef AutocompleteOptionsViewBuilder<T extends Object> =
-    Widget Function(
-      BuildContext context,
-      AutocompleteOnSelected<T> onSelected,
-      Iterable<T> options,
-    );
+typedef AutocompleteOptionsViewBuilder<T extends Object> = Widget Function(
+  BuildContext context,
+  AutocompleteOnSelected<T> onSelected,
+  Iterable<T> options,
+);
 
 /// The type of the Autocomplete callback which returns the widget that
 /// contains the input [TextField] or [TextFormField].
@@ -71,13 +73,12 @@ typedef AutocompleteOptionsViewBuilder<T extends Object> =
 /// See also:
 ///
 ///   * [RawAutocomplete.fieldViewBuilder], which is of this type.
-typedef AutocompleteFieldViewBuilder =
-    Widget Function(
-      BuildContext context,
-      TextEditingController textEditingController,
-      FocusNode focusNode,
-      VoidCallback onFieldSubmitted,
-    );
+typedef AutocompleteFieldViewBuilder = Widget Function(
+  BuildContext context,
+  TextEditingController textEditingController,
+  FocusNode focusNode,
+  VoidCallback onFieldSubmitted,
+);
 
 /// The type of the [RawAutocomplete] callback that converts an option value to
 /// a string which can be displayed in the widget's options menu.
@@ -108,6 +109,16 @@ enum OptionsViewOpenDirection {
   /// The top edge of the options view will align with the bottom edge
   /// of the text field built by [RawAutocomplete.fieldViewBuilder].
   down,
+
+  /// Open in the direction with the most available space within the overlay.
+  ///
+  /// The available space is calculated as the distance from the field's top
+  /// edge to the overlay's top edge (for upward opening) or from the field's
+  /// bottom edge to the overlay's bottom edge (for downward opening).
+  ///
+  /// If both directions have the same available space, the options view opens
+  /// downward.
+  mostSpace,
 }
 
 // TODO(justinmc): Mention AutocompleteCupertino when it is implemented.
@@ -118,6 +129,11 @@ enum OptionsViewOpenDirection {
 /// The user's text input is received in a field built with the
 /// [fieldViewBuilder] parameter. The options to be displayed are determined
 /// using [optionsBuilder] and rendered with [optionsViewBuilder].
+///
+/// The options view opens when the field gains focus or when the field's text
+/// changes, as long as [optionsBuilder] returns at least one option. The options
+/// view closes when the user selects an option, when there are no matching
+/// options, or when the field loses focus.
 /// {@endtemplate}
 ///
 /// This is a core framework widget with very basic UI.
@@ -204,12 +220,22 @@ class RawAutocomplete<T extends Object> extends StatefulWidget {
   /// FocusNode and TextEditingController can be passed both to that text field
   /// and to RawAutocomplete.
   ///
-  /// {@tool dartpad}
+  /// <callout-box>
+  ///
   /// This examples shows how to create an autocomplete widget with the text
   /// field in the AppBar and the results in the main body of the app.
   ///
-  /// ** See code in examples/api/lib/widgets/autocomplete/raw_autocomplete.focus_node.0.dart **
-  /// {@end-tool}
+  // TODO(framework): Replace the following block with a @dartpad directive
+  // when it's supported. https://github.com/dart-lang/dartdoc/issues/4123
+  /// <small>
+  ///
+  /// To see it in action, copy and run this code snippet on [DartPad](https://dartpad.dev/).
+  ///
+  /// </small>
+  ///
+  /// {@example /examples/api/lib/widgets/autocomplete/raw_autocomplete.focus_node.0.dart#body}
+  ///
+  /// </callout-box>
   /// {@endtemplate}
   ///
   /// If this parameter is not null, then [textEditingController] must also be
@@ -236,7 +262,7 @@ class RawAutocomplete<T extends Object> extends StatefulWidget {
   final AutocompleteOptionsViewBuilder<T> optionsViewBuilder;
 
   /// {@template flutter.widgets.RawAutocomplete.optionsViewOpenDirection}
-  /// The direction in which to open the options-view overlay.
+  /// Determines the direction in which to open the options view.
   ///
   /// Defaults to [OptionsViewOpenDirection.down].
   /// {@endtemplate}
@@ -294,7 +320,7 @@ class RawAutocomplete<T extends Object> extends StatefulWidget {
   ///  * [focusNode] and [textEditingController], which contain a code example
   ///    showing how to create a separate field outside of fieldViewBuilder.
   static void onFieldSubmitted<T extends Object>(GlobalKey key) {
-    final _RawAutocompleteState<T> rawAutocomplete = key.currentState! as _RawAutocompleteState<T>;
+    final rawAutocomplete = key.currentState! as _RawAutocompleteState<T>;
     rawAutocomplete._onFieldSubmitted();
   }
 
@@ -319,6 +345,14 @@ class _RawAutocompleteState<T extends Object> extends State<RawAutocomplete<T>> 
   // up/down keys.
   static const int _pageSize = 4;
 
+  /// Whether the field currently has focus.
+  ///
+  /// This is used to determine whether the focus state has changed.
+  late bool _hasFocus;
+
+  /// Whether an option is currently being selected.
+  bool _selecting = false;
+
   TextEditingController? _internalTextEditingController;
   TextEditingController get _textEditingController {
     return widget.textEditingController ??
@@ -327,8 +361,7 @@ class _RawAutocompleteState<T extends Object> extends State<RawAutocomplete<T>> 
 
   FocusNode? _internalFocusNode;
   FocusNode get _focusNode {
-    return widget.focusNode ??
-        (_internalFocusNode ??= FocusNode()..addListener(_updateOptionsViewVisibility));
+    return widget.focusNode ?? (_internalFocusNode ??= FocusNode()..addListener(_onFocusChange));
   }
 
   late final Map<Type, CallbackAction<Intent>> _actionMap = <Type, CallbackAction<Intent>>{
@@ -396,12 +429,25 @@ class _RawAutocompleteState<T extends Object> extends State<RawAutocomplete<T>> 
     },
   };
 
-  bool get _canShowOptionsView => _focusNode.hasFocus && _selection == null && _options.isNotEmpty;
+  /// The options view is considered eligible to show only while the field has
+  /// focus and there is at least one option to display.
+  bool get _canShowOptionsView => _focusNode.hasFocus && _options.isNotEmpty;
 
+  void _onFocusChange() {
+    if (_focusNode.hasFocus != _hasFocus) {
+      _hasFocus = _focusNode.hasFocus;
+      // Gaining focus can open the options view (if there are options). Losing
+      // focus always closes it.
+      _updateOptionsViewVisibility();
+    }
+  }
+
+  /// Shows the options view when the field is focused and there is at least one
+  /// option to display; otherwise hides the options view.
   void _updateOptionsViewVisibility() {
     if (_canShowOptionsView) {
       _optionsViewController.show();
-    } else {
+    } else if (_optionsViewController.isShowing) {
       _optionsViewController.hide();
     }
   }
@@ -414,7 +460,20 @@ class _RawAutocompleteState<T extends Object> extends State<RawAutocomplete<T>> 
     final String optionsHint = resultsAvailable
         ? localizations.searchResultsFound
         : localizations.noResultsFound;
-    SemanticsService.announce(optionsHint, localizations.textDirection);
+    SemanticsService.sendAnnouncement(
+      View.of(context),
+      optionsHint,
+      localizations.textDirection,
+    ).catchError((Object exception, StackTrace stack) {
+      FlutterError.reportError(
+        FlutterErrorDetails(
+          exception: exception,
+          stack: stack,
+          library: 'widgets library',
+          context: ErrorDescription('while sending semantics announcement'),
+        ),
+      );
+    });
   }
 
   // Assigning an ID to every call of _onChangedField is necessary to avoid a
@@ -423,10 +482,15 @@ class _RawAutocompleteState<T extends Object> extends State<RawAutocomplete<T>> 
   int _onChangedCallId = 0;
   // Called when _textEditingController changes.
   Future<void> _onChangedField() async {
+    // During a selection, changes to the field text should not trigger
+    // options update.
+    if (_selecting) {
+      return;
+    }
     final TextEditingValue value = _textEditingController.value;
 
     // Makes sure that options change only when content of the field changes.
-    bool shouldUpdateOptions = false;
+    var shouldUpdateOptions = false;
     if (value.text != _lastFieldText) {
       shouldUpdateOptions = true;
       _onChangedCallId += 1;
@@ -434,6 +498,10 @@ class _RawAutocompleteState<T extends Object> extends State<RawAutocomplete<T>> 
     _lastFieldText = value.text;
     final int callId = _onChangedCallId;
     final Iterable<T> options = await widget.optionsBuilder(value);
+
+    if (!mounted) {
+      return;
+    }
 
     // Makes sure that previous call results do not replace new ones.
     if (callId != _onChangedCallId || !shouldUpdateOptions) {
@@ -464,14 +532,19 @@ class _RawAutocompleteState<T extends Object> extends State<RawAutocomplete<T>> 
     if (nextSelection == _selection) {
       return;
     }
+    _selecting = true;
     _selection = nextSelection;
     final String selectionString = widget.displayStringForOption(nextSelection);
     _textEditingController.value = TextEditingValue(
       selection: TextSelection.collapsed(offset: selectionString.length),
       text: selectionString,
     );
+    _lastFieldText = selectionString;
     widget.onSelected?.call(nextSelection);
-    _updateOptionsViewVisibility();
+    if (_optionsViewController.isShowing) {
+      _optionsViewController.hide(); // Close the options view after a selection is made.
+    }
+    _selecting = false;
   }
 
   void _updateHighlight(int nextIndex) {
@@ -535,28 +608,38 @@ class _RawAutocompleteState<T extends Object> extends State<RawAutocomplete<T>> 
     final Size fieldSize = layoutInfo.childSize;
     final Matrix4 invertTransform = layoutInfo.childPaintTransform.clone()..invert();
 
+    final EdgeInsets mediaQueryPadding = MediaQuery.paddingOf(context);
+    final EdgeInsets viewInsets = MediaQuery.viewInsetsOf(context);
+
+    final Rect overlayRect = mediaQueryPadding.deflateRect(
+      viewInsets.deflateRect(Offset.zero & layoutInfo.overlaySize),
+    );
+
     // This may not work well if the paint transform has rotation in it.
     // MatrixUtils.transformRect returns the bounding rect of the rotated overlay
     // rect.
-    final Rect overlayRectInField = MatrixUtils.transformRect(
-      invertTransform,
-      Offset.zero & layoutInfo.overlaySize,
-    );
+    final Rect overlayRectInField = MatrixUtils.transformRect(invertTransform, overlayRect);
 
-    final double optionsViewMaxHeight = switch (widget.optionsViewOpenDirection) {
-      OptionsViewOpenDirection.up => -overlayRectInField.top,
-      OptionsViewOpenDirection.down => overlayRectInField.bottom - fieldSize.height,
+    final double spaceAbove = -overlayRectInField.top;
+    final double spaceBelow = overlayRectInField.bottom - fieldSize.height;
+    final bool opensUp = switch (widget.optionsViewOpenDirection) {
+      OptionsViewOpenDirection.up => true,
+      OptionsViewOpenDirection.down => false,
+      OptionsViewOpenDirection.mostSpace => spaceAbove > spaceBelow,
     };
 
-    final Size optionsViewBoundingBox = Size(
+    final double optionsViewMaxHeight = opensUp
+        ? -overlayRectInField.top
+        : overlayRectInField.bottom - fieldSize.height;
+
+    final optionsViewBoundingBox = Size(
       fieldSize.width,
       math.max(optionsViewMaxHeight, _kMinUsableHeight),
     );
 
-    final double originY = switch (widget.optionsViewOpenDirection) {
-      OptionsViewOpenDirection.up => overlayRectInField.top,
-      OptionsViewOpenDirection.down => overlayRectInField.bottom - optionsViewBoundingBox.height,
-    };
+    final double originY = opensUp
+        ? overlayRectInField.top
+        : overlayRectInField.bottom - optionsViewBoundingBox.height;
 
     final Matrix4 transform = layoutInfo.childPaintTransform.clone()
       ..translateByDouble(0.0, originY, 0, 1);
@@ -570,14 +653,18 @@ class _RawAutocompleteState<T extends Object> extends State<RawAutocomplete<T>> 
         child: ConstrainedBox(
           constraints: BoxConstraints.tight(optionsViewBoundingBox),
           child: Align(
-            alignment: switch (widget.optionsViewOpenDirection) {
-              OptionsViewOpenDirection.up => AlignmentDirectional.bottomStart,
-              OptionsViewOpenDirection.down => AlignmentDirectional.topStart,
-            },
+            alignment: opensUp ? AlignmentDirectional.bottomStart : AlignmentDirectional.topStart,
             child: TextFieldTapRegion(
               child: AutocompleteHighlightedOption(
                 highlightIndexNotifier: _highlightedOptionIndex,
-                child: child,
+                // Exclude the options overlay from the ambient focus
+                // traversal tree. Autocomplete options are navigated by
+                // arrow keys (via the widget's own shortcuts) and selected
+                // via Enter or tap, so they don't participate in TAB
+                // traversal. Without this, TAB from the field would
+                // detour into focusable items in the options overlay
+                // instead of advancing to the next form field.
+                child: ExcludeFocus(child: child),
               ),
             ),
           ),
@@ -593,7 +680,8 @@ class _RawAutocompleteState<T extends Object> extends State<RawAutocomplete<T>> 
         widget.textEditingController ??
         (_internalTextEditingController = TextEditingController.fromValue(widget.initialValue));
     initialController.addListener(_onChangedField);
-    widget.focusNode?.addListener(_updateOptionsViewVisibility);
+    _hasFocus = _focusNode.hasFocus;
+    widget.focusNode?.addListener(_onFocusChange);
   }
 
   @override
@@ -608,12 +696,17 @@ class _RawAutocompleteState<T extends Object> extends State<RawAutocomplete<T>> 
       widget.textEditingController?.addListener(_onChangedField);
     }
     if (!identical(oldWidget.focusNode, widget.focusNode)) {
-      oldWidget.focusNode?.removeListener(_updateOptionsViewVisibility);
+      oldWidget.focusNode?.removeListener(_onFocusChange);
       if (oldWidget.focusNode == null) {
         _internalFocusNode?.dispose();
         _internalFocusNode = null;
       }
-      widget.focusNode?.addListener(_updateOptionsViewVisibility);
+      widget.focusNode?.addListener(_onFocusChange);
+      // The new node's focus state may not match the old node's. Update
+      // _hasFocus, but not the options view visibility, because this method
+      // runs during the build phase, when OverlayPortalController can't show
+      // or hide.
+      _hasFocus = _focusNode.hasFocus;
     }
   }
 
@@ -621,7 +714,7 @@ class _RawAutocompleteState<T extends Object> extends State<RawAutocomplete<T>> 
   void dispose() {
     widget.textEditingController?.removeListener(_onChangedField);
     _internalTextEditingController?.dispose();
-    widget.focusNode?.removeListener(_updateOptionsViewVisibility);
+    widget.focusNode?.removeListener(_onFocusChange);
     _internalFocusNode?.dispose();
     _highlightedOptionIndex.dispose();
     super.dispose();

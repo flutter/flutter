@@ -31,7 +31,8 @@ import 'value_listenable_builder.dart';
 /// [Tween.end] of the old [tween], if that animation completed) to [Tween.end]
 /// of the new [tween].
 ///
-/// The animation is further customized by providing a [curve] and [duration].
+/// The animation is further customized by providing a [curve], [duration], and
+/// [animationBehavior].
 ///
 /// The current value of the animation along with the [child] is passed to
 /// the [builder] callback, which is expected to build a [Widget] based on the
@@ -91,7 +92,8 @@ import 'value_listenable_builder.dart';
 /// Those [ImplicitlyAnimatedWidget]s (including this [TweenAnimationBuilder])
 /// all manage an internal [AnimationController] to drive the animation. If you
 /// want more control over the animation than just setting a target value,
-/// [duration], and [curve], have a look at (subclasses of) [AnimatedWidget]s.
+/// [duration], [curve], and [animationBehavior], have a look at (subclasses
+/// of) [AnimatedWidget]s.
 /// For those, you have to manually manage an [AnimationController] giving you
 /// full control over the animation. An example of an [AnimatedWidget] is the
 /// [AnimatedBuilder], which can be used similarly to this
@@ -116,6 +118,7 @@ class TweenAnimationBuilder<T extends Object?> extends ImplicitlyAnimatedWidget 
     super.curve,
     required this.builder,
     super.onEnd,
+    super.animationBehavior,
     this.child,
   });
 
@@ -197,14 +200,12 @@ class _TweenAnimationBuilderState<T extends Object?>
       widget.tween.end != null,
       'Tween provided to TweenAnimationBuilder must have non-null Tween.end value.',
     );
-    _currentTween =
-        visitor(_currentTween, widget.tween.end, (dynamic value) {
-              assert(false);
-              throw StateError(
-                'Constructor will never be called because null is never provided as current tween.',
-              );
-            })
-            as Tween<T>?;
+    _currentTween = visitor(_currentTween, widget.tween.end, (dynamic value) {
+      assert(false);
+      throw StateError(
+        'Constructor will never be called because null is never provided as current tween.',
+      );
+    }) as Tween<T>?;
   }
 
   @override

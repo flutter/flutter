@@ -10,6 +10,7 @@
 #include <utility>
 
 #include "impeller/base/thread.h"
+#include "impeller/renderer/backend/vulkan/device_holder_vk.h"
 #include "impeller/renderer/backend/vulkan/vk.h"  // IWYU pragma: keep.
 #include "vulkan/vulkan_handles.hpp"
 
@@ -39,10 +40,12 @@ class CommandPoolVK final {
   /// @param[in]  recycler  The context that will be notified on destruction.
   CommandPoolVK(vk::UniqueCommandPool pool,
                 std::vector<vk::UniqueCommandBuffer>&& buffers,
-                std::weak_ptr<ContextVK>& context)
+                std::weak_ptr<ContextVK> context,
+                std::weak_ptr<DeviceHolderVK> device_holder)
       : pool_(std::move(pool)),
         unused_command_buffers_(std::move(buffers)),
-        context_(context) {}
+        context_(std::move(context)),
+        device_holder_(std::move(device_holder)) {}
 
   /// @brief      Creates and returns a new |vk::CommandBuffer|.
   ///
@@ -58,10 +61,12 @@ class CommandPoolVK final {
   /// @see        |GarbageCollectBuffersIfAble|
   void CollectCommandBuffer(vk::UniqueCommandBuffer&& buffer);
 
+ private:
+  friend CommandPoolRecyclerVK;
+
   /// @brief      Delete all Vulkan objects in this command pool.
   void Destroy();
 
- private:
   CommandPoolVK(const CommandPoolVK&) = delete;
 
   CommandPoolVK& operator=(const CommandPoolVK&) = delete;
@@ -69,7 +74,8 @@ class CommandPoolVK final {
   Mutex pool_mutex_;
   vk::UniqueCommandPool pool_ IPLR_GUARDED_BY(pool_mutex_);
   std::vector<vk::UniqueCommandBuffer> unused_command_buffers_;
-  std::weak_ptr<ContextVK>& context_;
+  std::weak_ptr<ContextVK> context_;
+  std::weak_ptr<DeviceHolderVK> device_holder_;
 
   // Used to retain a reference on these until the pool is reset.
   std::vector<vk::UniqueCommandBuffer> collected_buffers_
@@ -104,10 +110,19 @@ class CommandPoolRecyclerVK final
     : public std::enable_shared_from_this<CommandPoolRecyclerVK> {
  public:
   /// A unique command pool and zero or more recycled command buffers.
+  ///
+  /// The buffers were allocated from the pool and have to be freed first.
+  /// Destruction does that (members are destroyed in reverse order), but move
+  /// assignment does not, so instances must not be move-assigned over each
+  /// other, as vector::erase would.
   struct RecycledData {
     vk::UniqueCommandPool pool;
     std::vector<vk::UniqueCommandBuffer> buffers;
   };
+
+  /// The most command pools kept for reuse. Without a limit, the pools of a
+  /// burst of work would stay cached for the lifetime of the context.
+  static constexpr size_t kMaxRecycledPools = 8u;
 
   /// @brief      Clean up resources held by all per-thread command pools
   ///             associated with the context.
@@ -124,6 +139,9 @@ class CommandPoolRecyclerVK final
   std::shared_ptr<CommandPoolVK> Get();
 
   /// @brief      Returns a command pool to be reset on a background thread.
+  ///
+  ///             If |kMaxRecycledPools| pools are already cached, the pool and
+  ///             its buffers are destroyed instead.
   ///
   /// @param[in]  pool The pool to recycle.
   /// @param[in]  should_trim whether to trim command pool memory before

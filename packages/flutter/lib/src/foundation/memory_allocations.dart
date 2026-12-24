@@ -4,6 +4,8 @@
 
 import 'dart:ui' as ui;
 
+import 'package:listen/listen.dart';
+
 import 'assertions.dart';
 import 'constants.dart';
 import 'diagnostics.dart';
@@ -114,7 +116,16 @@ typedef MemoryAllocations = FlutterMemoryAllocations;
 /// The class is optimized for massive event flow and small number of
 /// added or removed listeners.
 class FlutterMemoryAllocations {
-  FlutterMemoryAllocations._();
+  FlutterMemoryAllocations._() {
+    if (kFlutterMemoryAllocationsEnabled) {
+      Listenable.debugMaybeDispatchCreated = (String className, Object object) {
+        dispatchObjectCreated(library: 'foundation', className: className, object: object);
+      };
+      Listenable.debugMaybeDispatchDisposed = (Object object) {
+        dispatchObjectDisposed(object: object);
+      };
+    }
+  }
 
   /// The shared instance of [FlutterMemoryAllocations].
   ///
@@ -172,7 +183,7 @@ class FlutterMemoryAllocations {
       // If there are active dispatch loops, listeners.remove
       // should not be invoked, as it will
       // break the dispatch loops correctness.
-      for (int i = 0; i < listeners.length; i++) {
+      for (var i = 0; i < listeners.length; i++) {
         if (listeners[i] == listener) {
           listeners[i] = null;
           _listenersContainNulls = true;
@@ -238,11 +249,11 @@ class FlutterMemoryAllocations {
 
     _activeDispatchLoops++;
     final int end = listeners.length;
-    for (int i = 0; i < end; i++) {
+    for (var i = 0; i < end; i++) {
       try {
         listeners[i]?.call(event);
       } catch (exception, stack) {
-        final String type = event.object.runtimeType.toString();
+        final type = event.object.runtimeType.toString();
         FlutterError.reportError(
           FlutterErrorDetails(
             exception: exception,

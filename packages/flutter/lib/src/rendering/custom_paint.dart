@@ -150,7 +150,7 @@ abstract class CustomPainter extends Listenable {
   /// Creates a custom painter.
   ///
   /// The painter will repaint whenever `repaint` notifies its listeners.
-  const CustomPainter({Listenable? repaint}) : _repaint = repaint;
+  const CustomPainter({this._repaint});
 
   final Listenable? _repaint;
 
@@ -382,16 +382,13 @@ class CustomPainterSemantics {
 class RenderCustomPaint extends RenderProxyBox {
   /// Creates a render object that delegates its painting.
   RenderCustomPaint({
-    CustomPainter? painter,
-    CustomPainter? foregroundPainter,
-    Size preferredSize = Size.zero,
+    this._painter,
+    this._foregroundPainter,
+    this._preferredSize = Size.zero,
     this.isComplex = false,
     this.willChange = false,
     RenderBox? child,
-  }) : _painter = painter,
-       _foregroundPainter = foregroundPainter,
-       _preferredSize = preferredSize,
-       super(child);
+  }) : super(child);
 
   /// The background custom paint delegate.
   ///
@@ -696,19 +693,17 @@ class RenderCustomPaint extends RenderProxyBox {
       return true;
     }());
 
-    final List<CustomPainterSemantics> backgroundSemantics = _backgroundSemanticsBuilder != null
-        ? _backgroundSemanticsBuilder!(size)
-        : const <CustomPainterSemantics>[];
+    final List<CustomPainterSemantics> backgroundSemantics =
+        _backgroundSemanticsBuilder?.call(size) ?? const <CustomPainterSemantics>[];
     _backgroundSemanticsNodes = _updateSemanticsChildren(
-      _backgroundSemanticsNodes,
+      _backgroundSemanticsNodes ?? const <SemanticsNode>[],
       backgroundSemantics,
     );
 
-    final List<CustomPainterSemantics> foregroundSemantics = _foregroundSemanticsBuilder != null
-        ? _foregroundSemanticsBuilder!(size)
-        : const <CustomPainterSemantics>[];
+    final List<CustomPainterSemantics> foregroundSemantics =
+        _foregroundSemanticsBuilder?.call(size) ?? const <CustomPainterSemantics>[];
     _foregroundSemanticsNodes = _updateSemanticsChildren(
-      _foregroundSemanticsNodes,
+      _foregroundSemanticsNodes ?? const <SemanticsNode>[],
       foregroundSemantics,
     );
 
@@ -716,7 +711,7 @@ class RenderCustomPaint extends RenderProxyBox {
         _backgroundSemanticsNodes != null && _backgroundSemanticsNodes!.isNotEmpty;
     final bool hasForegroundSemantics =
         _foregroundSemanticsNodes != null && _foregroundSemanticsNodes!.isNotEmpty;
-    final List<SemanticsNode> finalChildren = <SemanticsNode>[
+    final finalChildren = <SemanticsNode>[
       if (hasBackgroundSemantics) ..._backgroundSemanticsNodes!,
       ...children,
       if (hasForegroundSemantics) ..._foregroundSemanticsNodes!,
@@ -754,16 +749,13 @@ class RenderCustomPaint extends RenderProxyBox {
   /// concept of a "forgotten" node in semantics, deactivated nodes, or global
   /// keys.
   static List<SemanticsNode> _updateSemanticsChildren(
-    List<SemanticsNode>? oldSemantics,
-    List<CustomPainterSemantics>? newChildSemantics,
+    List<SemanticsNode> oldSemantics,
+    List<CustomPainterSemantics> newChildSemantics,
   ) {
-    oldSemantics = oldSemantics ?? const <SemanticsNode>[];
-    newChildSemantics = newChildSemantics ?? const <CustomPainterSemantics>[];
-
     assert(() {
       final Map<Key, int> keys = HashMap<Key, int>();
-      final List<DiagnosticsNode> information = <DiagnosticsNode>[];
-      for (int i = 0; i < newChildSemantics!.length; i += 1) {
+      final information = <DiagnosticsNode>[];
+      for (var i = 0; i < newChildSemantics.length; i += 1) {
         final CustomPainterSemantics child = newChildSemantics[i];
         if (child.key != null) {
           if (keys.containsKey(child.key)) {
@@ -781,15 +773,12 @@ class RenderCustomPaint extends RenderProxyBox {
       return true;
     }());
 
-    int newChildrenTop = 0;
-    int oldChildrenTop = 0;
+    var newChildrenTop = 0;
+    var oldChildrenTop = 0;
     int newChildrenBottom = newChildSemantics.length - 1;
     int oldChildrenBottom = oldSemantics.length - 1;
 
-    final List<SemanticsNode?> newChildren = List<SemanticsNode?>.filled(
-      newChildSemantics.length,
-      null,
-    );
+    final newChildren = List<SemanticsNode?>.filled(newChildSemantics.length, null);
 
     // Update the top of the list.
     while ((oldChildrenTop <= oldChildrenBottom) && (newChildrenTop <= newChildrenBottom)) {
@@ -876,7 +865,7 @@ class RenderCustomPaint extends RenderProxyBox {
     }
 
     assert(() {
-      for (final SemanticsNode? node in newChildren) {
+      for (final node in newChildren) {
         assert(node != null);
       }
       return true;
@@ -909,7 +898,7 @@ class RenderCustomPaint extends RenderProxyBox {
     final SemanticsNode newChild = oldChild ?? SemanticsNode(key: newSemantics.key);
 
     final SemanticsProperties properties = newSemantics.properties;
-    final SemanticsConfiguration config = SemanticsConfiguration();
+    final config = SemanticsConfiguration();
     if (properties.role != null) {
       config.role = properties.role!;
     }
@@ -954,6 +943,9 @@ class RenderCustomPaint extends RenderProxyBox {
     }
     if (properties.focused != null) {
       config.isFocused = properties.focused;
+    }
+    if (properties.accessibilityFocusBlockType != null) {
+      config.accessibilityFocusBlockType = properties.accessibilityFocusBlockType!;
     }
     if (properties.enabled != null) {
       config.isEnabled = properties.enabled;
@@ -1018,6 +1010,12 @@ class RenderCustomPaint extends RenderProxyBox {
     if (properties.identifier != null) {
       config.identifier = properties.identifier!;
     }
+    if (properties.traversalParentIdentifier != null) {
+      config.traversalParentIdentifier = properties.traversalParentIdentifier;
+    }
+    if (properties.traversalChildIdentifier != null) {
+      config.traversalChildIdentifier = properties.traversalChildIdentifier;
+    }
     if (properties.tooltip != null) {
       config.tooltip = properties.tooltip!;
     }
@@ -1039,8 +1037,17 @@ class RenderCustomPaint extends RenderProxyBox {
     if (config.validationResult != properties.validationResult) {
       config.validationResult = properties.validationResult;
     }
+    if (properties.hitTestBehavior != null) {
+      config.hitTestBehavior = properties.hitTestBehavior!;
+    }
     if (properties.inputType != null) {
       config.inputType = properties.inputType!;
+    }
+    if (properties.minValue != null) {
+      config.minValue = properties.minValue;
+    }
+    if (properties.maxValue != null) {
+      config.maxValue = properties.maxValue;
     }
     if (properties.onTap != null) {
       config.onTap = properties.onTap;
@@ -1104,6 +1111,12 @@ class RenderCustomPaint extends RenderProxyBox {
     }
     if (properties.onDismiss != null) {
       config.onDismiss = properties.onDismiss;
+    }
+    if (properties.onExpand != null) {
+      config.onExpand = properties.onExpand;
+    }
+    if (properties.onCollapse != null) {
+      config.onCollapse = properties.onCollapse;
     }
 
     newChild.updateWith(

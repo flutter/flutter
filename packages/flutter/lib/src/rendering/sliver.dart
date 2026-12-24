@@ -510,8 +510,8 @@ class SliverConstraints extends Constraints {
     InformationCollector? informationCollector,
   }) {
     assert(() {
-      bool hasErrors = false;
-      final StringBuffer errorMessage = StringBuffer('\n');
+      var hasErrors = false;
+      final errorMessage = StringBuffer('\n');
       void verify(bool check, String message) {
         if (check) {
           return;
@@ -527,7 +527,7 @@ class SliverConstraints extends Constraints {
         bool mustBeNegative = false,
       }) {
         if (property.isNaN) {
-          String additional = '.';
+          var additional = '.';
           if (mustBePositive) {
             additional = ', expected greater than or equal to zero.';
           } else if (mustBeNegative) {
@@ -615,7 +615,7 @@ class SliverConstraints extends Constraints {
 
   @override
   String toString() {
-    final List<String> properties = <String>[
+    final properties = <String>[
       '$axisDirection',
       '$growthDirection',
       '$userScrollDirection',
@@ -951,12 +951,11 @@ class SliverGeometry with Diagnosticable {
 ///
 ///  * [RenderSliver.hitTest], which documents more details around hit testing
 ///    [RenderSliver]s.
-typedef SliverHitTest =
-    bool Function(
-      SliverHitTestResult result, {
-      required double mainAxisPosition,
-      required double crossAxisPosition,
-    });
+typedef SliverHitTest = bool Function(
+  SliverHitTestResult result, {
+  required double mainAxisPosition,
+  required double crossAxisPosition,
+});
 
 /// The result of performing a hit test on [RenderSliver]s.
 ///
@@ -1064,7 +1063,7 @@ class SliverHitTestEntry extends HitTestEntry<RenderSliver> {
 
   @override
   String toString() =>
-      '${target.runtimeType}@(mainAxis: $mainAxisPosition, crossAxis: $crossAxisPosition)';
+      '${describeIdentity(target)}@(mainAxis: $mainAxisPosition, crossAxis: $crossAxisPosition)';
 }
 
 /// Parent data structure used by parents of slivers that position their
@@ -1119,7 +1118,9 @@ class SliverPhysicalParentData extends ParentData {
   /// If null or zero, the child is inflexible and determines its own size in the cross axis.
   /// If non-zero, the amount of space the child can occupy in the cross axis is
   /// determined by dividing the free space (after placing the inflexible children)
-  /// according to the flex factors of the flexible children.
+  /// according to the flex factors of the flexible children. If the inflexible
+  /// children consume all of the available cross axis space, flexible children
+  /// receive zero extent.
   ///
   /// This value is only used by the [SliverCrossAxisGroup] widget to determine
   /// how to allocate its [SliverConstraints.crossAxisExtent] to its children.
@@ -1380,7 +1381,7 @@ abstract class RenderSliver extends RenderObject {
         );
       }
 
-      final List<DiagnosticsNode> information = <DiagnosticsNode>[
+      final information = <DiagnosticsNode>[
         ErrorSummary('RenderSliver geometry setter called incorrectly.'),
         violation,
         ?hint,
@@ -1735,6 +1736,59 @@ abstract class RenderSliver extends RenderObject {
     }
   }
 
+  /// Returns the [Rect] that covers the total paint extent of the sliver.
+  ///
+  /// [Rect] is expressed in the [RenderSliver]'s local coordinate system, which
+  /// is axis-aligned with the [PaintingContext]'s canvas. The coordinate
+  /// system's origin (0,0) corresponds to the `offset` argument passed to the
+  /// [paint] method.
+  @protected
+  Rect getMaxPaintRect() {
+    final SliverGeometry? sliverGeometry = geometry;
+    if (sliverGeometry == null || sliverGeometry == SliverGeometry.zero) {
+      return Rect.zero;
+    }
+
+    double maxPaintExtent = sliverGeometry.maxPaintExtent;
+    if (maxPaintExtent.isInfinite) {
+      maxPaintExtent =
+          constraints.scrollOffset + sliverGeometry.cacheExtent + constraints.cacheOrigin;
+    }
+    final double paintExtent = sliverGeometry.paintExtent;
+    // To ensure the computed [Rect] remains visible when pinned, the leading offset is capped
+    // at the sliver's `scrollExtent - maxScrollObstructionExtent`.
+    final double leadingOffset = clampDouble(
+      constraints.scrollOffset,
+      0.0,
+      sliverGeometry.scrollExtent - sliverGeometry.maxScrollObstructionExtent,
+    );
+    final double crossAxisExtent = sliverGeometry.crossAxisExtent ?? constraints.crossAxisExtent;
+
+    final Rect rect = switch (constraints.axis) {
+      Axis.horizontal => Rect.fromLTWH(-leadingOffset, 0.0, maxPaintExtent, crossAxisExtent),
+      Axis.vertical => Rect.fromLTWH(0.0, -leadingOffset, crossAxisExtent, maxPaintExtent),
+    };
+
+    return switch (applyGrowthDirectionToAxisDirection(
+      constraints.axisDirection,
+      constraints.growthDirection,
+    )) {
+      AxisDirection.right || AxisDirection.down => rect,
+      AxisDirection.left => Rect.fromLTRB(
+        paintExtent - rect.right,
+        rect.top,
+        paintExtent - rect.left,
+        rect.bottom,
+      ),
+      AxisDirection.up => Rect.fromLTRB(
+        rect.left,
+        paintExtent - rect.bottom,
+        rect.right,
+        paintExtent - rect.top,
+      ),
+    };
+  }
+
   void _debugDrawArrow(
     Canvas canvas,
     Paint paint,
@@ -1748,29 +1802,23 @@ abstract class RenderSliver extends RenderObject {
       }
       assert(p0.dx == p1.dx || p0.dy == p1.dy); // must be axis-aligned
       final double d = (p1 - p0).distance * 0.2;
-      final Offset temp;
-      double dx1, dx2, dy1, dy2;
-      switch (direction) {
-        case GrowthDirection.forward:
-          dx1 = dx2 = dy1 = dy2 = d;
-        case GrowthDirection.reverse:
-          temp = p0;
-          p0 = p1;
-          p1 = temp;
-          dx1 = dx2 = dy1 = dy2 = -d;
-      }
-      if (p0.dx == p1.dx) {
-        dx2 = -dx2;
-      } else {
-        dy2 = -dy2;
-      }
+
+      final (Offset start, Offset end, double headOffset) = switch (direction) {
+        GrowthDirection.forward => (p0, p1, d),
+        GrowthDirection.reverse => (p1, p0, -d),
+      };
+
+      final (double dx2, double dy2) = start.dx == end.dx
+          ? (-headOffset, headOffset)
+          : (headOffset, -headOffset);
+
       canvas.drawPath(
         Path()
-          ..moveTo(p0.dx, p0.dy)
-          ..lineTo(p1.dx, p1.dy)
-          ..moveTo(p1.dx - dx1, p1.dy - dy1)
-          ..lineTo(p1.dx, p1.dy)
-          ..lineTo(p1.dx - dx2, p1.dy - dy2),
+          ..moveTo(start.dx, start.dy)
+          ..lineTo(end.dx, end.dy)
+          ..moveTo(end.dx - headOffset, end.dy - headOffset)
+          ..lineTo(end.dx, end.dy)
+          ..lineTo(end.dx - dx2, end.dy - dy2),
         paint,
       );
       return true;
@@ -1782,7 +1830,7 @@ abstract class RenderSliver extends RenderObject {
     assert(() {
       if (debugPaintSizeEnabled) {
         final double strokeWidth = math.min(4.0, geometry!.paintExtent / 30.0);
-        final Paint paint = Paint()
+        final paint = Paint()
           ..color = const Color(0xFF33CC33)
           ..strokeWidth = strokeWidth
           ..style = PaintingStyle.stroke
@@ -1962,7 +2010,7 @@ abstract class RenderSliverSingleBoxAdapter extends RenderSliver
     SliverConstraints constraints,
     SliverGeometry geometry,
   ) {
-    final SliverPhysicalParentData childParentData = child.parentData! as SliverPhysicalParentData;
+    final childParentData = child.parentData! as SliverPhysicalParentData;
     childParentData.paintOffset = switch (applyGrowthDirectionToAxisDirection(
       constraints.axisDirection,
       constraints.growthDirection,
@@ -2006,15 +2054,14 @@ abstract class RenderSliverSingleBoxAdapter extends RenderSliver
   @override
   void applyPaintTransform(RenderObject child, Matrix4 transform) {
     assert(child == this.child);
-    final SliverPhysicalParentData childParentData = child.parentData! as SliverPhysicalParentData;
+    final childParentData = child.parentData! as SliverPhysicalParentData;
     childParentData.applyPaintTransform(transform);
   }
 
   @override
   void paint(PaintingContext context, Offset offset) {
     if (child != null && geometry!.visible) {
-      final SliverPhysicalParentData childParentData =
-          child!.parentData! as SliverPhysicalParentData;
+      final childParentData = child!.parentData! as SliverPhysicalParentData;
       context.paintChild(child!, offset + childParentData.paintOffset);
     }
   }

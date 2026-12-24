@@ -67,10 +67,10 @@ source_set("fml") {
     "process.h",
     "raster_thread_merger.cc",
     "raster_thread_merger.h",
+    "safe_math.cc",
+    "safe_math.h",
     "shared_thread_merger.cc",
     "shared_thread_merger.h",
-    "status.h",
-    "status_or.h",
     "synchronization/atomic_object.h",
     "synchronization/count_down_latch.cc",
     "synchronization/count_down_latch.h",
@@ -83,6 +83,8 @@ source_set("fml") {
     "task_queue_id.h",
     "task_runner.cc",
     "task_runner.h",
+    "task_runner_util.cc",
+    "task_runner_util.h",
     "task_source.cc",
     "task_source.h",
     "thread.cc",
@@ -111,7 +113,7 @@ source_set("fml") {
     ":string_conversion",
   ]
 
-  deps = []
+  deps = [ "//third_party/abseil-cpp/absl/numeric:int128" ]
   if (target_os != "wasm") {
     deps += [ "//flutter/third_party/icu" ]
 
@@ -123,7 +125,7 @@ source_set("fml") {
 
   if (enable_backtrace) {
     # This abseil dependency is only used by backtrace.cc.
-    deps += [ "//flutter/third_party/abseil-cpp/absl/debugging:symbolize" ]
+    deps += [ "//third_party/abseil-cpp/absl/debugging:symbolize" ]
   }
 
   if (target_os != "wasm") {
@@ -202,10 +204,6 @@ source_set("fml") {
 
   if (is_fuchsia) {
     sources += [
-      "platform/fuchsia/log_interest_listener.cc",
-      "platform/fuchsia/log_interest_listener.h",
-      "platform/fuchsia/log_state.cc",
-      "platform/fuchsia/log_state.h",
       "platform/fuchsia/message_loop_fuchsia.cc",
       "platform/fuchsia/message_loop_fuchsia.h",
       "platform/fuchsia/paths_fuchsia.cc",
@@ -214,12 +212,13 @@ source_set("fml") {
     ]
 
     public_deps += [
-      "${fuchsia_sdk}/fidl/fuchsia.diagnostics:fuchsia.diagnostics_cpp",
+      "${fuchsia_sdk}/fidl/fuchsia.diagnostics.types:fuchsia.diagnostics.types_cpp",
       "${fuchsia_sdk}/fidl/fuchsia.logger:fuchsia.logger_cpp",
       "${fuchsia_sdk}/pkg/async-cpp",
       "${fuchsia_sdk}/pkg/async-loop-cpp",
       "${fuchsia_sdk}/pkg/async-loop-default",
       "${fuchsia_sdk}/pkg/component_incoming_cpp",
+      "${fuchsia_sdk}/pkg/syslog_cpp",
       "${fuchsia_sdk}/pkg/syslog_structured_backend",
       "${fuchsia_sdk}/pkg/trace",
       "${fuchsia_sdk}/pkg/trace-engine",
@@ -350,11 +349,13 @@ if (enable_unittests) {
       "message_loop_unittests.cc",
       "paths_unittests.cc",
       "raster_thread_merger_unittests.cc",
+      "safe_math_unittests.cc",
       "string_conversion_unittests.cc",
       "synchronization/count_down_latch_unittests.cc",
       "synchronization/semaphore_unittest.cc",
       "synchronization/sync_switch_unittest.cc",
       "synchronization/waitable_event_unittest.cc",
+      "task_runner_util_unittests.cc",
       "task_source_unittests.cc",
       "thread_unittests.cc",
       "time/chrono_timestamp_provider.cc",
@@ -372,10 +373,6 @@ if (enable_unittests) {
         "platform/darwin/cf_utils_unittests.mm",
         "platform/darwin/string_range_sanitization_unittests.mm",
       ]
-    }
-
-    if (is_fuchsia) {
-      sources += [ "platform/fuchsia/log_interest_listener_unittests.cc" ]
     }
 
     if (is_win) {

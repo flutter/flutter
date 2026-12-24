@@ -2,7 +2,10 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+import 'dart:js_interop';
+
 import 'package:ui/ui.dart' as ui;
+import 'package:ui/ui_web/src/ui_web.dart' as ui_web;
 
 import '../dom.dart';
 import '../platform_dispatcher.dart';
@@ -10,7 +13,7 @@ import '../text_editing/input_type.dart';
 import '../text_editing/text_editing.dart';
 import 'semantics.dart';
 
-/// Text editing used by accesibility mode.
+/// Text editing used by accessibility mode.
 ///
 /// [SemanticsTextEditingStrategy] assumes the caller will own the creation,
 /// insertion and disposal of the DOM element. Due to this
@@ -47,6 +50,13 @@ class SemanticsTextEditingStrategy extends DefaultTextEditingStrategy {
   /// Current input configuration supplied by the "flutter/textinput" channel.
   InputConfiguration? inputConfig;
 
+  /// Whether an autofill form has been woken up for the active field.
+  ///
+  /// Tracked locally because the base strategy's `_appendedToForm` is private
+  /// to its library, and [SemanticsTextEditingStrategy] fully overrides
+  /// [disable] (it never calls `super.disable()`).
+  bool _formIsActive = false;
+
   /// The semantics implementation does not operate on DOM nodes, but only
   /// remembers the config and callbacks. This is because the DOM nodes are
   /// supplied in the semantics update and enabled by [activate].
@@ -64,41 +74,66 @@ class SemanticsTextEditingStrategy extends DefaultTextEditingStrategy {
   /// Attaches the DOM element owned by [textField] to the text editing
   /// strategy.
   ///
-  /// This method must be called after [enable] to name sure that [inputConfig],
-  /// [onChange], and [onAction] are not null.
+  /// Does nothing while no text input connection is open, that is before
+  /// [enable] or after [disable]. A field can stay focused in the semantics
+  /// tree after the framework closes its connection, for example after
+  /// `TextInput.hide`, and [SemanticTextField.update] calls this on every
+  /// semantics update while the field has focus.
   void activate(SemanticTextField textField) {
-    assert(
-      inputConfig != null && onChange != null && onAction != null,
-      '"enable" should be called before "enableFromSemantics" and initialize input configuration',
-    );
+    final InputConfiguration? inputConfig = this.inputConfig;
+    final OnChangeCallback? onChange = this.onChange;
+    final OnActionCallback? onAction = this.onAction;
+    if (inputConfig == null || onChange == null || onAction == null) {
+      return;
+    }
 
     if (activeTextField == textField) {
       // The specified field is already active. Skip.
       return;
     } else if (activeTextField != null) {
-      // Another text field is currently active. Deactivate it before switching.
-      disable();
+      // Another text field is currently active. Detach it before switching.
+      deactivate(activeTextField!);
     }
 
     activeTextField = textField;
     domElement = textField.editableElement;
+    // Enable before syncing the style.
+    // [DefaultTextEditingStrategy.updateElementStyle] only writes to the element
+    // once editing is enabled, so syncing first drops the style silently.
+    super.enable(inputConfig, onChange: onChange, onAction: onAction);
     _syncStyle();
-    super.enable(inputConfig!, onChange: onChange!, onAction: onAction!);
   }
 
   /// Detaches the DOM element owned by [textField] from this text editing
   /// strategy.
   ///
   /// Typically at this point the element loses focus (blurs) and stops being
-  /// used for editing.
+  /// used for editing. This only ends the element's part in editing. The text
+  /// input connection, and the state it owns such as the editing state and the
+  /// style, stays until [disable], so a replacement element for the same field
+  /// is restored by [activate]. The framework does not resend that state while
+  /// its connection is open, for example when the focused field's semantics
+  /// node leaves the tree for one update and comes back with a new element.
+  /// See https://github.com/flutter/flutter/issues/194636.
   void deactivate(SemanticTextField textField) {
     if (activeTextField == textField) {
-      disable();
+      _detachElement();
     }
   }
 
+  /// Ends the text input connection, detaching the active element if any and
+  /// dropping the state the connection owns.
   @override
   void disable() {
+    _detachElement();
+    lastEditingState = null;
+    _queuedStyle = null;
+    inputConfig = null;
+    onChange = null;
+    onAction = null;
+  }
+
+  void _detachElement() {
     // We don't want to remove the DOM element because the caller is responsible
     // for that. However we still want to stop editing, cleanup the handlers.
     if (!isEnabled) {
@@ -109,15 +144,32 @@ class SemanticsTextEditingStrategy extends DefaultTextEditingStrategy {
     style = null;
     geometry = null;
 
-    for (int i = 0; i < subscriptions.length; i++) {
+    for (var i = 0; i < subscriptions.length; i++) {
       subscriptions[i].cancel();
     }
     subscriptions.clear();
-    lastEditingState = null;
+    removeCompositionEventHandlers(activeDomElement);
+
+    // The focused field is linked to the autofill form by the `form`
+    // attribute. On blur, detach it and leave a synthetic placeholder holding
+    // its value, then keep the form dormant in the DOM so the autofill context
+    // can still be submitted (credential save via
+    // `TextInput.finishAutofillContext`) and the group stays complete when
+    // another field is focused.
+    if (_formIsActive && inputConfiguration.autofillGroup != null) {
+      final EngineAutofillForm group = inputConfiguration.autofillGroup!;
+      if (inputConfiguration.autofill != null) {
+        group.demoteFocusedToSynthetic(activeDomElement, inputConfiguration.autofill!);
+      }
+      if (group.formElement != null) {
+        group.goDormant();
+      }
+      _formIsActive = false;
+    }
+
     EnginePlatformDispatcher.instance.viewManager.safeBlur(activeDomElement);
     domElement = null;
     activeTextField = null;
-    _queuedStyle = null;
   }
 
   @override
@@ -136,6 +188,7 @@ class SemanticsTextEditingStrategy extends DefaultTextEditingStrategy {
     subscriptions.add(
       DomSubscription(domDocument, 'selectionchange', createDomEventListener(handleChange)),
     );
+    addCompositionEventHandlers(activeDomElement);
     preventDefaultForMouseEvents();
   }
 
@@ -146,8 +199,25 @@ class SemanticsTextEditingStrategy extends DefaultTextEditingStrategy {
     OnActionCallback? onAction,
   }) {
     isEnabled = true;
-    inputConfiguration = inputConfig;
-    applyConfiguration(inputConfig);
+    final EngineAutofillForm? autofillGroup = inputConfig.autofillGroup;
+    inputConfiguration = autofillGroup == null
+        ? inputConfig
+        : inputConfig.copyWith(
+            autofillGroup: autofillGroup.copyWith(associateFocusedElementByAttribute: true),
+          );
+    applyConfiguration(inputConfiguration);
+
+    // Build the autofill form here, before [addEventHandlers] runs (it runs
+    // later in the same [enable] call). [addEventHandlers] subscribes to the
+    // `input` events of the synthetic group fields, so those fields must exist
+    // by then or non-focused fields would never propagate autofilled values.
+    //
+    // Note [placeElement]/[placeForm] are never reached via the normal
+    // placement path in semantics mode ([initializeElementPlacement] is a
+    // no-op), so the form must be set up explicitly here.
+    if (hasAutofillGroup) {
+      placeForm();
+    }
   }
 
   @override
@@ -165,7 +235,27 @@ class SemanticsTextEditingStrategy extends DefaultTextEditingStrategy {
   }
 
   @override
-  void placeForm() {}
+  void placeForm() {
+    // Safari autofills grouped credential fields by heuristic without needing a
+    // form. The attribute-linked form regresses that: a non-focused field's real
+    // input is left outside the form and stops being filled
+    // (flutter/flutter#180652). Skip the form on Safari and let its native
+    // heuristic fill the whole group. `_formIsActive` stays false, so [disable]
+    // skips the demote/dormant cleanup too.
+    //
+    // Other WebKit browsers (Chrome, Firefox on iOS) do not fill by heuristic
+    // and need the form path, so they are not skipped here.
+    if (ui_web.browser.isSafari) {
+      return;
+    }
+
+    // The focused element is the real semantics-owned `<input>`. It must not be
+    // moved into the form (that regressed a11y tab traversal, see
+    // flutter/flutter#180652). Link it to the form via the `form` attribute
+    // instead. See [EngineAutofillForm.wakeUp].
+    inputConfiguration.autofillGroup!.wakeUp(activeDomElement, inputConfiguration.autofill!);
+    _formIsActive = true;
+  }
 
   @override
   void updateElementPlacement(EditableTextGeometry textGeometry) {
@@ -208,7 +298,7 @@ class SemanticTextField extends SemanticRole {
   }
 
   @override
-  bool get acceptsPointerEvents => true;
+  SemanticPointerEvents inferPointerEvents() => SemanticPointerEvents.all;
 
   /// The element used for editing, e.g. `<input>`, `<textarea>`, which is
   /// different from the host [element].
@@ -230,7 +320,7 @@ class SemanticTextField extends SemanticRole {
   }
 
   DomHTMLTextAreaElement _createMultiLineField() {
-    final textArea = createMultilineTextArea();
+    final DomHTMLTextAreaElement textArea = createMultilineTextArea();
 
     if (semanticsObject.flags.isObscured) {
       // -webkit-text-security is not standard, but it's the best we can do.
@@ -277,6 +367,12 @@ class SemanticTextField extends SemanticRole {
       ..left = '0'
       ..width = '${semanticsObject.rect!.width}px'
       ..height = '${semanticsObject.rect!.height}px';
+
+    // No framework style has arrived yet, so the element falls back to the
+    // browser default, which is under the threshold. Seed the floor so a focus
+    // landing before the first style cannot zoom the page.
+    applyIosMinimumFontSize(editableElement, null);
+
     append(editableElement);
 
     editableElement.addEventListener(
@@ -301,6 +397,9 @@ class SemanticTextField extends SemanticRole {
     editableElement.addEventListener(
       'blur',
       createDomEventListener((DomEvent event) {
+        if (semanticsObject.owner.phase != SemanticsUpdatePhase.idle && semanticsObject.hasFocus) {
+          return;
+        }
         SemanticsTextEditingStrategy._instance?.deactivate(this);
       }),
     );
@@ -337,29 +436,121 @@ class SemanticTextField extends SemanticRole {
     } else {
       editableElement.removeAttribute('aria-required');
     }
+
+    // Apply hint as aria-description on the editable element so screen readers
+    // announce it along with the input field. This enables form validation
+    // errors to be announced when the error text is passed via the hint property.
+    _updateHintDescription();
+
     _updateInputType();
+
+    _updateValue();
+  }
+
+  /// Copies the framework's value into [editableElement] while this field is
+  /// not being edited.
+  ///
+  /// Without this, a field that has never been focused, such as a disabled
+  /// field, exposes an empty value to assistive technologies.
+  ///
+  /// While this field is the active editing element, the text editing strategy
+  /// owns the element's value and selection, so they are left alone. Obscured
+  /// fields are skipped because their semantics value is masked, and fields
+  /// owned by an autofill group are skipped because the group manages their
+  /// value.
+  void _updateValue() {
+    if (!semanticsObject.isValueDirty) {
+      return;
+    }
+    if (SemanticsTextEditingStrategy._instance?.activeTextField == this) {
+      return;
+    }
+    if (semanticsObject.flags.isObscured || _isAutofillOwned) {
+      return;
+    }
+    final String value = semanticsObject.value ?? '';
+    if (editableElement.isA<DomHTMLInputElement>()) {
+      final input = editableElement as DomHTMLInputElement;
+      if (input.value != value) {
+        input.value = value;
+      }
+    } else if (editableElement.isA<DomHTMLTextAreaElement>()) {
+      final textArea = editableElement as DomHTMLTextAreaElement;
+      if (textArea.value != value) {
+        textArea.value = value;
+      }
+    }
+  }
+
+  void _updateHintDescription() {
+    final String? hint = semanticsObject.hint;
+    if (hint != null && hint.trim().isNotEmpty) {
+      editableElement.setAttribute('aria-description', hint);
+    } else {
+      editableElement.removeAttribute('aria-description');
+    }
   }
 
   void _updateEnabledState() {
     (editableElement as DomElementWithDisabledProperty).disabled = !semanticsObject.isEnabled;
   }
 
+  /// Whether an autofill group owns the autofill-related attributes of this
+  /// field.
+  ///
+  /// When the field participates in an autofill group, [AutofillInfo.applyToDomElement]
+  /// sets the element's `name` (and `id`/`autocomplete`) to the autofill hint.
+  /// A plain semantic input never has a `name`, so a non-empty `name` is a
+  /// reliable, order-independent signal that [_updateInputType] must not
+  /// overwrite `autocomplete`, otherwise grouped autofill silently breaks on
+  /// the next semantics update (flutter/flutter#180652).
+  bool get _isAutofillOwned => editableElement.getAttribute('name')?.isNotEmpty ?? false;
+
   void _updateInputType() {
     if (semanticsObject.flags.isMultiline) {
       // text area can't be annotated with input type
       return;
     }
-    final DomHTMLInputElement input = editableElement as DomHTMLInputElement;
+    final input = editableElement as DomHTMLInputElement;
     if (semanticsObject.flags.isObscured) {
       input.type = 'password';
     } else {
-      input.type = switch (semanticsObject.inputType) {
-        ui.SemanticsInputType.search => 'search',
-        ui.SemanticsInputType.email => 'email',
-        ui.SemanticsInputType.url => 'url',
-        ui.SemanticsInputType.phone => 'tel',
-        _ => 'text',
-      };
+      // While this field is the active editor, [SemanticsTextEditingStrategy]
+      // owns `inputmode` and `autocapitalize` via [applyConfiguration] (e.g.
+      // `numeric`, `decimal`, or `none`, which `SemanticsInputType` does not
+      // distinguish, and `TextCapitalization`). Do not strip or overwrite them
+      // during a semantics update.
+      final isActiveEditor = SemanticsTextEditingStrategy._instance?.activeTextField == this;
+      if (!isActiveEditor) {
+        input.removeAttribute('inputmode');
+        input.removeAttribute('autocapitalize');
+      }
+      if (!_isAutofillOwned) {
+        input.autocomplete = 'off';
+      }
+      input.type = 'text';
+
+      switch (semanticsObject.inputType) {
+        case ui.SemanticsInputType.search:
+          input.type = 'search';
+        case ui.SemanticsInputType.url:
+          input.type = 'url';
+        case ui.SemanticsInputType.phone:
+          input.type = 'tel';
+        case ui.SemanticsInputType.email:
+          // For email inputs, prefer type="text" with inputmode="email" so that
+          // browsers keep selection APIs enabled while still providing email
+          // keyboards and hints. This avoids InvalidStateError and enables
+          // proper selection/cursor operations.
+          if (!isActiveEditor) {
+            input.setAttribute('inputmode', 'email');
+            input.setAttribute('autocapitalize', 'none');
+          }
+          if (!_isAutofillOwned) {
+            input.autocomplete = 'email';
+          }
+        default:
+      }
     }
   }
 

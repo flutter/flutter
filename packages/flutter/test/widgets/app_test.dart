@@ -3,9 +3,12 @@
 // found in the LICENSE file.
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+import 'test_page_tester.dart';
 
 class TestIntent extends Intent {
   const TestIntent();
@@ -44,14 +47,12 @@ void main() {
       WidgetsApp(
         key: key,
         builder: (BuildContext context, Widget? child) {
-          return Material(
-            child: Checkbox(
-              value: checked,
-              autofocus: true,
-              onChanged: (bool? value) {
-                checked = value;
-              },
-            ),
+          return _BasicCheckbox(
+            value: checked,
+            autofocus: true,
+            onChanged: (bool? value) {
+              checked = value;
+            },
           );
         },
         color: const Color(0xFF123456),
@@ -65,7 +66,7 @@ void main() {
   });
 
   testWidgets('WidgetsApp can override default key bindings', (WidgetTester tester) async {
-    final TestAction action = TestAction();
+    final action = TestAction();
     bool? checked = false;
     final GlobalKey key = GlobalKey();
     await tester.pumpWidget(
@@ -76,14 +77,12 @@ void main() {
           SingleActivator(LogicalKeyboardKey.space): TestIntent(),
         },
         builder: (BuildContext context, Widget? child) {
-          return Material(
-            child: Checkbox(
-              value: checked,
-              autofocus: true,
-              onChanged: (bool? value) {
-                checked = value;
-              },
-            ),
+          return _BasicCheckbox(
+            value: checked,
+            autofocus: true,
+            onChanged: (bool? value) {
+              checked = value;
+            },
           );
         },
         color: const Color(0xFF123456),
@@ -105,14 +104,12 @@ void main() {
     await tester.pumpWidget(
       WidgetsApp(
         builder: (BuildContext context, Widget? child) {
-          return Material(
-            child: Checkbox(
-              value: checked,
-              autofocus: true,
-              onChanged: (bool? value) {
-                checked = value;
-              },
-            ),
+          return _BasicCheckbox(
+            value: checked,
+            autofocus: true,
+            onChanged: (bool? value) {
+              checked = value;
+            },
           );
         },
         color: const Color(0xFF123456),
@@ -185,11 +182,11 @@ void main() {
     }
 
     testWidgets('push unknown route when onUnknownRoute is null', (WidgetTester tester) async {
-      final GlobalKey<NavigatorState> key = GlobalKey<NavigatorState>();
-      expectFlutterError(
+      final key = GlobalKey<NavigatorState>();
+      await expectFlutterError(
         key: key,
         tester: tester,
-        widget: MaterialApp(navigatorKey: key, home: Container(), onGenerateRoute: (_) => null),
+        widget: TestWidgetsApp(navigatorKey: key, home: Container(), onGenerateRoute: (_) => null),
         errorMessage:
             'FlutterError\n'
             '   Could not find a generator for route RouteSettings("/path", null)\n'
@@ -209,11 +206,11 @@ void main() {
     });
 
     testWidgets('push unknown route when onUnknownRoute returns null', (WidgetTester tester) async {
-      final GlobalKey<NavigatorState> key = GlobalKey<NavigatorState>();
-      expectFlutterError(
+      final key = GlobalKey<NavigatorState>();
+      await expectFlutterError(
         key: key,
         tester: tester,
-        widget: MaterialApp(
+        widget: TestWidgetsApp(
           navigatorKey: key,
           home: Container(),
           onGenerateRoute: (_) => null,
@@ -231,7 +228,7 @@ void main() {
   });
 
   testWidgets('WidgetsApp can customize initial routes', (WidgetTester tester) async {
-    final GlobalKey<NavigatorState> navigatorKey = GlobalKey<NavigatorState>();
+    final navigatorKey = GlobalKey<NavigatorState>();
     await tester.pumpWidget(
       WidgetsApp(
         navigatorKey: navigatorKey,
@@ -287,11 +284,11 @@ void main() {
   });
 
   testWidgets('WidgetsApp.router works', (WidgetTester tester) async {
-    final PlatformRouteInformationProvider provider = PlatformRouteInformationProvider(
+    final provider = PlatformRouteInformationProvider(
       initialRouteInformation: RouteInformation(uri: Uri.parse('initial')),
     );
     addTearDown(provider.dispose);
-    final SimpleNavigatorRouterDelegate delegate = SimpleNavigatorRouterDelegate(
+    final delegate = SimpleNavigatorRouterDelegate(
       builder: (BuildContext context, RouteInformation information) {
         return Text(information.uri.toString());
       },
@@ -325,7 +322,7 @@ void main() {
   testWidgets('WidgetsApp.router route information parser is optional', (
     WidgetTester tester,
   ) async {
-    final SimpleNavigatorRouterDelegate delegate = SimpleNavigatorRouterDelegate(
+    final delegate = SimpleNavigatorRouterDelegate(
       builder: (BuildContext context, RouteInformation information) {
         return Text(information.uri.toString());
       },
@@ -355,7 +352,7 @@ void main() {
   testWidgets(
     'WidgetsApp.router throw if route information provider is provided but no route information parser',
     (WidgetTester tester) async {
-      final SimpleNavigatorRouterDelegate delegate = SimpleNavigatorRouterDelegate(
+      final delegate = SimpleNavigatorRouterDelegate(
         builder: (BuildContext context, RouteInformation information) {
           return Text(information.uri.toString());
         },
@@ -366,7 +363,7 @@ void main() {
       );
       addTearDown(delegate.dispose);
       delegate.routeInformation = RouteInformation(uri: Uri.parse('initial'));
-      final PlatformRouteInformationProvider provider = PlatformRouteInformationProvider(
+      final provider = PlatformRouteInformationProvider(
         initialRouteInformation: RouteInformation(uri: Uri.parse('initial')),
       );
       addTearDown(provider.dispose);
@@ -385,7 +382,7 @@ void main() {
   testWidgets(
     'WidgetsApp.router throw if route configuration is provided along with other delegate',
     (WidgetTester tester) async {
-      final SimpleNavigatorRouterDelegate delegate = SimpleNavigatorRouterDelegate(
+      final delegate = SimpleNavigatorRouterDelegate(
         builder: (BuildContext context, RouteInformation information) {
           return Text(information.uri.toString());
         },
@@ -396,9 +393,7 @@ void main() {
       );
       addTearDown(delegate.dispose);
       delegate.routeInformation = RouteInformation(uri: Uri.parse('initial'));
-      final RouterConfig<RouteInformation> routerConfig = RouterConfig<RouteInformation>(
-        routerDelegate: delegate,
-      );
+      final routerConfig = RouterConfig<RouteInformation>(routerDelegate: delegate);
       await expectLater(() async {
         await tester.pumpWidget(
           WidgetsApp.router(
@@ -412,7 +407,7 @@ void main() {
   );
 
   testWidgets('WidgetsApp.router router config works', (WidgetTester tester) async {
-    final SimpleNavigatorRouterDelegate delegate = SimpleNavigatorRouterDelegate(
+    final delegate = SimpleNavigatorRouterDelegate(
       builder: (BuildContext context, RouteInformation information) {
         return Text(information.uri.toString());
       },
@@ -422,20 +417,25 @@ void main() {
       },
     );
     addTearDown(delegate.dispose);
-    final PlatformRouteInformationProvider provider = PlatformRouteInformationProvider(
+    final provider = PlatformRouteInformationProvider(
       initialRouteInformation: RouteInformation(uri: Uri.parse('initial')),
     );
     addTearDown(provider.dispose);
-    final RouterConfig<RouteInformation> routerConfig = RouterConfig<RouteInformation>(
+    final backButtonDispatcher = RootBackButtonDispatcher();
+    final routerConfig = RouterConfig<RouteInformation>(
       routeInformationProvider: provider,
       routeInformationParser: SimpleRouteInformationParser(),
       routerDelegate: delegate,
-      backButtonDispatcher: RootBackButtonDispatcher(),
+      backButtonDispatcher: backButtonDispatcher,
     );
     await tester.pumpWidget(
       WidgetsApp.router(routerConfig: routerConfig, color: const Color(0xFF123456)),
     );
     expect(find.text('initial'), findsOneWidget);
+    expect(
+      tester.widget<Router<Object>>(find.byType(Router<Object>)).backButtonDispatcher,
+      same(backButtonDispatcher),
+    );
 
     // Simulate android back button intent.
     final ByteData message = const JSONMethodCodec().encodeMethodCall(const MethodCall('popRoute'));
@@ -448,8 +448,342 @@ void main() {
     expect(find.text('popped'), findsOneWidget);
   });
 
+  for (final provideRouteInformation in <bool>[false, true]) {
+    testWidgets('WidgetsApp.router router config handles back without an explicit dispatcher '
+        '(route information: $provideRouteInformation)', (WidgetTester tester) async {
+      // Regression test for https://github.com/flutter/flutter/issues/166733.
+      var systemPopCount = 0;
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (
+        MethodCall call,
+      ) async {
+        if (call.method == 'SystemNavigator.pop') {
+          systemPopCount += 1;
+        }
+        return null;
+      });
+      final navigatorKey = GlobalKey<NavigatorState>();
+      var showInitialPage = true;
+      late final _TestRouterDelegate delegate;
+      delegate = _TestRouterDelegate(
+        builder: (BuildContext context, RouteInformation? information) => Navigator(
+          key: navigatorKey,
+          pages: <Page<void>>[
+            const TestPage<void>(child: Text('popped')),
+            if (showInitialPage)
+              TestPage<void>(
+                key: const ValueKey<String>('initial'),
+                child: Text(information?.uri.toString() ?? 'initial'),
+              ),
+          ],
+          onDidRemovePage: (Page<Object?> page) {
+            showInitialPage = false;
+            delegate.notifyListeners();
+          },
+        ),
+        onPopRoute: () => navigatorKey.currentState!.maybePop(),
+      );
+      addTearDown(delegate.dispose);
+      final PlatformRouteInformationProvider? provider = provideRouteInformation
+          ? PlatformRouteInformationProvider(
+              initialRouteInformation: RouteInformation(uri: Uri.parse('initial')),
+            )
+          : null;
+      if (provider != null) {
+        addTearDown(provider.dispose);
+      }
+
+      Widget buildApp() {
+        return WidgetsApp.router(
+          routerConfig: RouterConfig<RouteInformation>(
+            routerDelegate: delegate,
+            routeInformationProvider: provider,
+            routeInformationParser: provideRouteInformation ? SimpleRouteInformationParser() : null,
+          ),
+          color: const Color(0xFF123456),
+        );
+      }
+
+      await tester.pumpWidget(buildApp());
+      final BackButtonDispatcher? defaultDispatcher = tester
+          .widget<Router<Object>>(find.byType(Router<Object>))
+          .backButtonDispatcher;
+      expect(defaultDispatcher, isA<RootBackButtonDispatcher>());
+      await tester.pumpWidget(buildApp());
+      expect(
+        tester.widget<Router<Object>>(find.byType(Router<Object>)).backButtonDispatcher,
+        same(defaultDispatcher),
+      );
+      expect(find.text('initial'), findsOneWidget);
+
+      final ByteData message = const JSONMethodCodec().encodeMethodCall(
+        const MethodCall('popRoute'),
+      );
+      await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+        'flutter/navigation',
+        message,
+        (_) {},
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('popped'), findsOneWidget);
+      expect(find.text('initial'), findsNothing);
+      expect(systemPopCount, 0);
+
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(systemPopCount, 1);
+    });
+  }
+
+  testWidgets('WidgetsApp.router router config preserves the default dispatcher when switching', (
+    WidgetTester tester,
+  ) async {
+    final delegate = SimpleNavigatorRouterDelegate(
+      builder: (BuildContext context, RouteInformation information) {
+        return Text(information.uri.toString());
+      },
+      onPopPage: (Route<void> route, void result, SimpleNavigatorRouterDelegate delegate) {
+        delegate.routeInformation = RouteInformation(uri: Uri.parse('popped'));
+        return route.didPop(result);
+      },
+    );
+    addTearDown(delegate.dispose);
+    delegate.routeInformation = RouteInformation(uri: Uri.parse('initial'));
+
+    await tester.pumpWidget(
+      WidgetsApp.router(routerDelegate: delegate, color: const Color(0xFF123456)),
+    );
+    final BackButtonDispatcher? dispatcher = tester
+        .widget<Router<Object>>(find.byType(Router<Object>))
+        .backButtonDispatcher;
+    expect(dispatcher, isA<RootBackButtonDispatcher>());
+
+    await tester.pumpWidget(
+      WidgetsApp.router(
+        routerConfig: RouterConfig<RouteInformation>(routerDelegate: delegate),
+        color: const Color(0xFF123456),
+      ),
+    );
+    expect(
+      tester.widget<Router<Object>>(find.byType(Router<Object>)).backButtonDispatcher,
+      same(dispatcher),
+    );
+
+    final ByteData message = const JSONMethodCodec().encodeMethodCall(const MethodCall('popRoute'));
+    await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+      'flutter/navigation',
+      message,
+      (_) {},
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('popped'), findsOneWidget);
+  });
+
+  testWidgets('WidgetsApp.router router config updates explicit and default dispatchers', (
+    WidgetTester tester,
+  ) async {
+    var popCount = 0;
+    final delegate = SimpleNavigatorRouterDelegate(
+      builder: (BuildContext context, RouteInformation information) {
+        return Text(information.uri.toString());
+      },
+      onPopPage: (Route<void> route, void result, SimpleNavigatorRouterDelegate delegate) {
+        popCount += 1;
+        delegate.routeInformation = RouteInformation(uri: Uri.parse('popped-$popCount'));
+        return route.didPop(result);
+      },
+    );
+    addTearDown(delegate.dispose);
+    delegate.routeInformation = RouteInformation(uri: Uri.parse('initial'));
+    final explicitDispatcher = RootBackButtonDispatcher();
+
+    Future<void> pumpApp(BackButtonDispatcher? dispatcher) {
+      return tester.pumpWidget(
+        WidgetsApp.router(
+          routerConfig: RouterConfig<RouteInformation>(
+            routerDelegate: delegate,
+            backButtonDispatcher: dispatcher,
+          ),
+          color: const Color(0xFF123456),
+        ),
+      );
+    }
+
+    Future<void> popRoute(int expectedCount) async {
+      final ByteData message = const JSONMethodCodec().encodeMethodCall(
+        const MethodCall('popRoute'),
+      );
+      await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+        'flutter/navigation',
+        message,
+        (_) {},
+      );
+      await tester.pumpAndSettle();
+      expect(popCount, expectedCount);
+      expect(find.text('popped-$expectedCount'), findsOneWidget);
+    }
+
+    await pumpApp(explicitDispatcher);
+    final State<StatefulWidget> appState = tester.state(find.byType(WidgetsApp));
+    final State<StatefulWidget> routerState = tester.state(find.byType(Router<Object>));
+    expect(explicitDispatcher.hasCallbacks, isTrue);
+    await popRoute(1);
+
+    // Exercise didUpdateWidget without having created a default in initState.
+    await pumpApp(null);
+    expect(tester.state(find.byType(WidgetsApp)), same(appState));
+    expect(tester.state(find.byType(Router<Object>)), same(routerState));
+    final BackButtonDispatcher defaultDispatcher = tester
+        .widget<Router<Object>>(find.byType(Router<Object>))
+        .backButtonDispatcher!;
+    expect(defaultDispatcher, isA<RootBackButtonDispatcher>());
+    expect(defaultDispatcher, isNot(same(explicitDispatcher)));
+    expect(defaultDispatcher.hasCallbacks, isTrue);
+    expect(explicitDispatcher.hasCallbacks, isFalse);
+    await popRoute(2);
+
+    await pumpApp(explicitDispatcher);
+    expect(tester.state(find.byType(WidgetsApp)), same(appState));
+    expect(tester.state(find.byType(Router<Object>)), same(routerState));
+    expect(
+      tester.widget<Router<Object>>(find.byType(Router<Object>)).backButtonDispatcher,
+      same(explicitDispatcher),
+    );
+    expect(defaultDispatcher.hasCallbacks, isFalse);
+    expect(explicitDispatcher.hasCallbacks, isTrue);
+    await popRoute(3);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    expect(defaultDispatcher.hasCallbacks, isFalse);
+    expect(explicitDispatcher.hasCallbacks, isFalse);
+  });
+
+  for (final changeCallback in <bool>[false, true]) {
+    testWidgets('WidgetsApp.router swaps dispatchers with a BackButtonListener '
+        '(change callback: $changeCallback)', (WidgetTester tester) async {
+      final calls = <String>[];
+      Future<bool> record(String name) {
+        calls.add(name);
+        return SynchronousFuture<bool>(false);
+      }
+
+      ValueGetter<Future<bool>> callback = () => record('listener');
+      final delegate = _TestRouterDelegate(
+        builder: (BuildContext context, RouteInformation? information) {
+          return BackButtonListener(onBackButtonPressed: callback, child: const SizedBox.shrink());
+        },
+        onPopRoute: () => record('router'),
+      );
+      addTearDown(delegate.dispose);
+      final explicitDispatcher = RootBackButtonDispatcher();
+      final configDispatcher = RootBackButtonDispatcher();
+      BackButtonDispatcher? previousDispatcher;
+      Future<BackButtonDispatcher> switchTo(
+        String name, {
+        BackButtonDispatcher? dispatcher,
+        bool useConfig = true,
+      }) async {
+        if (changeCallback) {
+          callback = () => record(name);
+        }
+        await tester.pumpWidget(
+          useConfig
+              ? WidgetsApp.router(
+                  routerConfig: RouterConfig<RouteInformation>(
+                    routerDelegate: delegate,
+                    backButtonDispatcher: dispatcher,
+                  ),
+                  color: const Color(0xFF123456),
+                )
+              : WidgetsApp.router(
+                  routerDelegate: delegate,
+                  backButtonDispatcher: dispatcher,
+                  color: const Color(0xFF123456),
+                ),
+        );
+        final BackButtonDispatcher current = tester
+            .widget<Router<Object>>(find.byType(Router<Object>))
+            .backButtonDispatcher!;
+        if (dispatcher != null) {
+          expect(current, same(dispatcher));
+        }
+        expect(previousDispatcher?.hasCallbacks, isNot(true));
+        previousDispatcher = current;
+        await tester.binding.handlePopRoute();
+        await tester.pump();
+        expect(calls, <String>[if (changeCallback) name else 'listener', 'router']);
+        calls.clear();
+        return current;
+      }
+
+      final BackButtonDispatcher firstDefault = await switchTo('default');
+      final State<StatefulWidget> listenerState = tester.state(find.byType(BackButtonListener));
+      await switchTo('delegates', dispatcher: explicitDispatcher, useConfig: false);
+      await switchTo('config', dispatcher: configDispatcher);
+      expect(await switchTo('default after config'), isNot(same(firstDefault)));
+      await switchTo('config again', dispatcher: configDispatcher);
+      await switchTo('delegates again', dispatcher: explicitDispatcher, useConfig: false);
+      await switchTo('default after delegates');
+      expect(tester.state(find.byType(BackButtonListener)), same(listenerState));
+      await tester.pumpWidget(const SizedBox.shrink());
+      expect(previousDispatcher!.hasCallbacks, isFalse);
+    });
+  }
+
+  testWidgets('WidgetsApp.router unregisters dispatchers with a nested BackButtonListener', (
+    WidgetTester tester,
+  ) async {
+    final calls = <String>[];
+    Future<bool> record(String name) {
+      calls.add(name);
+      return SynchronousFuture<bool>(false);
+    }
+
+    Future<bool> listenerCallback() => record('listener');
+    final innerDelegate = _TestRouterDelegate(
+      builder: (BuildContext context, RouteInformation? information) =>
+          BackButtonListener(onBackButtonPressed: listenerCallback, child: const SizedBox.shrink()),
+      onPopRoute: () => record('inner'),
+    );
+    final outerDelegate = _TestRouterDelegate(
+      builder: (BuildContext context, RouteInformation? information) => Router<RouteInformation>(
+        routerDelegate: innerDelegate,
+        backButtonDispatcher: Router.of(context).backButtonDispatcher!
+            .createChildBackButtonDispatcher(),
+      ),
+      onPopRoute: () => record('outer'),
+    );
+    addTearDown(innerDelegate.dispose);
+    addTearDown(outerDelegate.dispose);
+    Future<RootBackButtonDispatcher> pumpApp([RootBackButtonDispatcher? dispatcher]) async {
+      await tester.pumpWidget(
+        WidgetsApp.router(
+          routerConfig: RouterConfig<RouteInformation>(
+            routerDelegate: outerDelegate,
+            backButtonDispatcher: dispatcher,
+          ),
+          color: const Color(0xFF123456),
+        ),
+      );
+      await tester.binding.handlePopRoute();
+      await tester.pump();
+      expect(calls, <String>['listener', 'inner', 'outer']);
+      calls.clear();
+      return tester.widget<Router<Object>>(find.byType(Router<Object>)).backButtonDispatcher!
+          as RootBackButtonDispatcher;
+    }
+
+    final RootBackButtonDispatcher defaultDispatcher = await pumpApp();
+    final explicitDispatcher = RootBackButtonDispatcher();
+    await pumpApp(explicitDispatcher);
+    expect(defaultDispatcher.hasCallbacks, isFalse);
+    expect(tester.binding.removeObserver(defaultDispatcher), isFalse);
+    await tester.pumpWidget(const SizedBox.shrink());
+    expect(explicitDispatcher.hasCallbacks, isFalse);
+    expect(tester.binding.removeObserver(explicitDispatcher), isFalse);
+  });
+
   testWidgets('WidgetsApp.router has correct default', (WidgetTester tester) async {
-    final SimpleNavigatorRouterDelegate delegate = SimpleNavigatorRouterDelegate(
+    final delegate = SimpleNavigatorRouterDelegate(
       builder: (BuildContext context, RouteInformation information) {
         return Text(information.uri.toString());
       },
@@ -465,6 +799,235 @@ void main() {
       ),
     );
     expect(find.text('/'), findsOneWidget);
+  });
+
+  testWidgets('WidgetsApp.router wraps routing in FocusScope', (WidgetTester tester) async {
+    final delegate = SimpleNavigatorRouterDelegate(
+      builder: (BuildContext context, RouteInformation information) {
+        return Text(information.uri.toString());
+      },
+      onPopPage: (Route<Object?> route, Object? result, SimpleNavigatorRouterDelegate delegate) =>
+          true,
+    );
+    addTearDown(delegate.dispose);
+    await tester.pumpWidget(
+      WidgetsApp.router(
+        routeInformationParser: SimpleRouteInformationParser(),
+        routerDelegate: delegate,
+        color: const Color(0xFF123456),
+      ),
+    );
+
+    final Finder focusScopeFinder = find.byWidgetPredicate(
+      (Widget widget) => widget is FocusScope && widget.debugLabel == 'Navigator Scope',
+    );
+    expect(focusScopeFinder, findsOneWidget);
+
+    final FocusScope focusScope = tester.widget(focusScopeFinder);
+    expect(focusScope.autofocus, isTrue);
+    expect(focusScope.child, isA<Router<Object>>());
+    expect(
+      delegate.navigatorKey.currentState!.focusNode.enclosingScope?.debugLabel,
+      'Navigator Scope',
+    );
+  });
+
+  testWidgets('WidgetsApp.router with routerConfig wraps routing in FocusScope', (
+    WidgetTester tester,
+  ) async {
+    final delegate = SimpleNavigatorRouterDelegate(
+      builder: (BuildContext context, RouteInformation information) {
+        return Text(information.uri.toString());
+      },
+      onPopPage: (Route<Object?> route, Object? result, SimpleNavigatorRouterDelegate delegate) =>
+          true,
+    );
+    addTearDown(delegate.dispose);
+    delegate.routeInformation = RouteInformation(uri: Uri.parse('initial'));
+    final routerConfig = RouterConfig<RouteInformation>(routerDelegate: delegate);
+    await tester.pumpWidget(
+      WidgetsApp.router(routerConfig: routerConfig, color: const Color(0xFF123456)),
+    );
+
+    final Finder focusScopeFinder = find.byWidgetPredicate(
+      (Widget widget) => widget is FocusScope && widget.debugLabel == 'Navigator Scope',
+    );
+    expect(focusScopeFinder, findsOneWidget);
+
+    final FocusScope focusScope = tester.widget(focusScopeFinder);
+    expect(focusScope.autofocus, isTrue);
+    expect(focusScope.child, isA<Router<Object>>());
+    expect(
+      delegate.navigatorKey.currentState!.focusNode.enclosingScope?.debugLabel,
+      'Navigator Scope',
+    );
+  });
+
+  testWidgets('WidgetsApp wraps navigator in FocusScope', (WidgetTester tester) async {
+    final navigatorKey = GlobalKey<NavigatorState>();
+    await tester.pumpWidget(
+      WidgetsApp(
+        navigatorKey: navigatorKey,
+        color: const Color(0xFF123456),
+        pageRouteBuilder: <T>(RouteSettings settings, WidgetBuilder builder) {
+          return PageRouteBuilder<T>(
+            settings: settings,
+            pageBuilder: (BuildContext context, Animation<double> _, Animation<double> _) =>
+                builder(context),
+          );
+        },
+        home: const Placeholder(),
+      ),
+    );
+
+    final Finder focusScopeFinder = find.byWidgetPredicate(
+      (Widget widget) => widget is FocusScope && widget.debugLabel == 'Navigator Scope',
+    );
+    expect(focusScopeFinder, findsOneWidget);
+
+    final FocusScope focusScope = tester.widget(focusScopeFinder);
+    expect(focusScope.autofocus, isTrue);
+    expect(focusScope.child, isA<Navigator>());
+    expect(navigatorKey.currentState!.focusNode.enclosingScope?.debugLabel, 'Navigator Scope');
+  });
+
+  testWidgets('WidgetsApp.router passes FocusScope as child to builder', (
+    WidgetTester tester,
+  ) async {
+    final delegate = SimpleNavigatorRouterDelegate(
+      builder: (BuildContext context, RouteInformation information) {
+        return Text(information.uri.toString());
+      },
+      onPopPage: (Route<Object?> route, Object? result, SimpleNavigatorRouterDelegate delegate) =>
+          true,
+    );
+    addTearDown(delegate.dispose);
+    Widget? capturedChild;
+    await tester.pumpWidget(
+      WidgetsApp.router(
+        routeInformationParser: SimpleRouteInformationParser(),
+        routerDelegate: delegate,
+        builder: (BuildContext context, Widget? child) {
+          capturedChild = child;
+          return child!;
+        },
+        color: const Color(0xFF123456),
+      ),
+    );
+
+    expect(capturedChild, isA<FocusScope>());
+    final focusScope = capturedChild! as FocusScope;
+    expect(focusScope.debugLabel, 'Navigator Scope');
+    expect(focusScope.child, isA<Router<Object>>());
+  });
+
+  testWidgets('WidgetsApp.router produces expected semantics tree structure', (
+    WidgetTester tester,
+  ) async {
+    final delegate = SimpleNavigatorRouterDelegate(
+      builder: (BuildContext context, RouteInformation information) {
+        return const Text('route content', textDirection: TextDirection.ltr);
+      },
+      onPopPage: (Route<Object?> route, Object? result, SimpleNavigatorRouterDelegate delegate) =>
+          true,
+    );
+    addTearDown(delegate.dispose);
+
+    await tester.pumpWidget(
+      WidgetsApp.router(
+        routeInformationParser: SimpleRouteInformationParser(),
+        routerDelegate: delegate,
+        color: const Color(0xFF123456),
+      ),
+    );
+
+    final Finder focusScopeFinder = find.byWidgetPredicate(
+      (Widget widget) => widget is FocusScope && widget.debugLabel == 'Navigator Scope',
+    );
+    final SemanticsNode focusScopeNode = tester.semantics.find(focusScopeFinder);
+    final SemanticsNode routeContentNode = tester.semantics.find(find.text('route content'));
+    final SemanticsNode routeScopeNode = routeContentNode.parent!;
+
+    // FocusScope's explicitChildNodes prevents WidgetsApp's Directionality from
+    // merging with the route's semantics node, ensuring the route remains an
+    // explicit child node even when it is the sole entry in the Navigator.
+    expect(routeScopeNode, isNot(same(focusScopeNode)));
+    expect(routeScopeNode.parent, same(focusScopeNode));
+
+    // Inserting an overlay entry (such as Autocomplete options or a dialog) does
+    // not reparent the route's semantics node.
+    final entry = OverlayEntry(
+      builder: (BuildContext context) =>
+          const Text('overlay content', textDirection: TextDirection.ltr),
+    );
+    addTearDown(
+      () => entry
+        ..remove()
+        ..dispose(),
+    );
+    delegate.navigatorKey.currentState!.overlay!.insert(entry);
+    await tester.pump();
+
+    expect(tester.semantics.find(find.text('route content')).parent, same(routeScopeNode));
+    expect(routeScopeNode.parent, same(focusScopeNode));
+    expect(tester.semantics.find(find.text('overlay content')).parent, same(focusScopeNode));
+  });
+
+  testWidgets('WidgetsApp.router with routerConfig produces expected semantics tree structure', (
+    WidgetTester tester,
+  ) async {
+    final delegate = SimpleNavigatorRouterDelegate(
+      builder: (BuildContext context, RouteInformation information) {
+        return const Text('route content', textDirection: TextDirection.ltr);
+      },
+      onPopPage: (Route<Object?> route, Object? result, SimpleNavigatorRouterDelegate delegate) =>
+          true,
+    );
+    addTearDown(delegate.dispose);
+    delegate.routeInformation = RouteInformation(uri: Uri.parse('initial'));
+    final routerConfig = RouterConfig<RouteInformation>(routerDelegate: delegate);
+
+    await tester.pumpWidget(
+      WidgetsApp.router(routerConfig: routerConfig, color: const Color(0xFF123456)),
+    );
+
+    final Finder focusScopeFinder = find.byWidgetPredicate(
+      (Widget widget) => widget is FocusScope && widget.debugLabel == 'Navigator Scope',
+    );
+    final SemanticsNode focusScopeNode = tester.semantics.find(focusScopeFinder);
+    final SemanticsNode routeContentNode = tester.semantics.find(find.text('route content'));
+    final SemanticsNode routeScopeNode = routeContentNode.parent!;
+
+    expect(routeScopeNode, isNot(same(focusScopeNode)));
+    expect(routeScopeNode.parent, same(focusScopeNode));
+  });
+
+  testWidgets('WidgetsApp with navigator produces expected semantics tree structure', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(
+      WidgetsApp(
+        color: const Color(0xFF123456),
+        pageRouteBuilder: <T>(RouteSettings settings, WidgetBuilder builder) {
+          return PageRouteBuilder<T>(
+            settings: settings,
+            pageBuilder: (BuildContext context, Animation<double> _, Animation<double> _) =>
+                builder(context),
+          );
+        },
+        home: const Text('route content', textDirection: TextDirection.ltr),
+      ),
+    );
+
+    final Finder focusScopeFinder = find.byWidgetPredicate(
+      (Widget widget) => widget is FocusScope && widget.debugLabel == 'Navigator Scope',
+    );
+    final SemanticsNode focusScopeNode = tester.semantics.find(focusScopeFinder);
+    final SemanticsNode routeContentNode = tester.semantics.find(find.text('route content'));
+    final SemanticsNode routeScopeNode = routeContentNode.parent!;
+
+    expect(routeScopeNode, isNot(same(focusScopeNode)));
+    expect(routeScopeNode.parent, same(focusScopeNode));
   });
 
   testWidgets('WidgetsApp has correct default ScrollBehavior', (WidgetTester tester) async {
@@ -557,8 +1120,8 @@ void main() {
     late final List<Locale>? localesArg;
     late final Iterable<Locale> supportedLocalesArg;
     await tester.pumpWidget(
-      MaterialApp(
-        // This uses a MaterialApp because it introduces some actual localizations.
+      TestWidgetsApp(
+        localizationsDelegates: const <LocalizationsDelegate<Object?>>[TestLocalizationsDelegate()],
         localeListResolutionCallback: (List<Locale>? locales, Iterable<Locale> supportedLocales) {
           localesArg = locales;
           supportedLocalesArg = supportedLocales;
@@ -582,7 +1145,7 @@ void main() {
   });
 
   testWidgets("WidgetsApp doesn't have dependency on MediaQuery", (WidgetTester tester) async {
-    int routeBuildCount = 0;
+    var routeBuildCount = 0;
 
     final Widget widget = WidgetsApp(
       color: const Color.fromARGB(255, 255, 255, 255),
@@ -618,13 +1181,13 @@ void main() {
   testWidgets(
     'WidgetsApp provides meta based shortcuts for iOS and macOS',
     (WidgetTester tester) async {
-      final FocusNode focusNode = FocusNode();
+      final focusNode = FocusNode();
       addTearDown(focusNode.dispose);
 
-      final SelectAllSpy selectAllSpy = SelectAllSpy();
-      final CopySpy copySpy = CopySpy();
-      final PasteSpy pasteSpy = PasteSpy();
-      final Map<Type, Action<Intent>> actions = <Type, Action<Intent>>{
+      final selectAllSpy = SelectAllSpy();
+      final copySpy = CopySpy();
+      final pasteSpy = PasteSpy();
+      final actions = <Type, Action<Intent>>{
         // Copy Paste
         SelectAllTextIntent: selectAllSpy,
         CopySelectionTextIntent: copySpy,
@@ -696,7 +1259,7 @@ void main() {
       );
     }
 
-    final List<bool> frameworkHandlesBacks = <bool>[];
+    final frameworkHandlesBacks = <bool>[];
     setUp(() async {
       frameworkHandlesBacks.clear();
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
@@ -780,12 +1343,28 @@ void main() {
       variant: const TargetPlatformVariant(<TargetPlatform>{TargetPlatform.android}),
     );
   });
+
+  testWidgets('WidgetsApp does not crash at zero area', (WidgetTester tester) async {
+    await tester.pumpWidget(
+      Center(
+        child: SizedBox.shrink(
+          child: WidgetsApp(builder: (_, _) => const Text('X'), color: const Color(0xFFAABBCC)),
+        ),
+      ),
+    );
+    expect(tester.getSize(find.byType(WidgetsApp)), Size.zero);
+  });
 }
 
-typedef SimpleRouterDelegateBuilder =
-    Widget Function(BuildContext context, RouteInformation information);
-typedef SimpleNavigatorRouterDelegatePopPage<T> =
-    bool Function(Route<T> route, T result, SimpleNavigatorRouterDelegate delegate);
+typedef SimpleRouterDelegateBuilder = Widget Function(
+  BuildContext context,
+  RouteInformation information,
+);
+typedef SimpleNavigatorRouterDelegatePopPage<T> = bool Function(
+  Route<T> route,
+  T result,
+  SimpleNavigatorRouterDelegate delegate,
+);
 
 class SelectAllSpy extends Action<SelectAllTextIntent> {
   bool invoked = false;
@@ -825,6 +1404,26 @@ class SimpleRouteInformationParser extends RouteInformationParser<RouteInformati
   }
 }
 
+class _TestRouterDelegate extends RouterDelegate<RouteInformation> with ChangeNotifier {
+  _TestRouterDelegate({required this.builder, required this.onPopRoute});
+
+  final Widget Function(BuildContext context, RouteInformation? information) builder;
+  final ValueGetter<Future<bool>> onPopRoute;
+  RouteInformation? _routeInformation;
+
+  @override
+  Future<void> setNewRoutePath(RouteInformation configuration) {
+    _routeInformation = configuration;
+    return SynchronousFuture<void>(null);
+  }
+
+  @override
+  Future<bool> popRoute() => onPopRoute();
+
+  @override
+  Widget build(BuildContext context) => builder(context, _routeInformation);
+}
+
 class SimpleNavigatorRouterDelegate extends RouterDelegate<RouteInformation>
     with PopNavigatorRouterDelegateMixin<RouteInformation>, ChangeNotifier {
   SimpleNavigatorRouterDelegate({required this.builder, required this.onPopPage});
@@ -860,12 +1459,55 @@ class SimpleNavigatorRouterDelegate extends RouterDelegate<RouteInformation>
       pages: <Page<void>>[
         // We need at least two pages for the pop to propagate through.
         // Otherwise, the navigator will bubble the pop to the system navigator.
-        const MaterialPage<void>(child: Text('base')),
-        MaterialPage<void>(
+        const TestPage<void>(child: Text('base')),
+        TestPage<void>(
           key: ValueKey<String>(routeInformation.uri.toString()),
           child: builder(context, routeInformation),
         ),
       ],
+    );
+  }
+}
+
+class TestLocalizationsDelegate extends LocalizationsDelegate<Object> {
+  const TestLocalizationsDelegate();
+
+  @override
+  bool isSupported(Locale locale) => locale.languageCode == 'en';
+
+  @override
+  Future<Object> load(Locale locale) {
+    return SynchronousFuture<Object>(const Object());
+  }
+
+  @override
+  bool shouldReload(TestLocalizationsDelegate old) => false;
+}
+
+class _BasicCheckbox extends StatefulWidget {
+  const _BasicCheckbox({required this.value, required this.onChanged, this.autofocus = false});
+
+  final bool? value;
+  final ValueChanged<bool?>? onChanged;
+  final bool autofocus;
+
+  @override
+  State<_BasicCheckbox> createState() => _BasicCheckboxState();
+}
+
+class _BasicCheckboxState extends State<_BasicCheckbox> {
+  @override
+  Widget build(BuildContext context) {
+    return Actions(
+      actions: <Type, Action<Intent>>{
+        ActivateIntent: CallbackAction<ActivateIntent>(
+          onInvoke: (_) {
+            widget.onChanged?.call(!(widget.value ?? false));
+            return null;
+          },
+        ),
+      },
+      child: Focus(autofocus: widget.autofocus, child: const SizedBox()),
     );
   }
 }

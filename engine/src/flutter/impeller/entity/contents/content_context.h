@@ -11,8 +11,8 @@
 #include <unordered_map>
 #include <utility>
 
+#include "flutter/display_list/image/dl_image.h"
 #include "flutter/fml/logging.h"
-#include "flutter/fml/status_or.h"
 #include "impeller/base/validation.h"
 #include "impeller/core/formats.h"
 #include "impeller/core/host_buffer.h"
@@ -25,6 +25,7 @@
 #include "impeller/renderer/render_target.h"
 #include "impeller/typographer/lazy_glyph_atlas.h"
 #include "impeller/typographer/typographer_context.h"
+#include "third_party/abseil-cpp/absl/status/statusor.h"
 
 namespace impeller {
 /// Pipeline state configuration.
@@ -39,8 +40,7 @@ namespace impeller {
 /// but they shouldn't require e.g. 10s of thousands.
 struct ContentContextOptions {
   enum class StencilMode : uint8_t {
-    /// Turn the stencil test off. Used when drawing without stencil-then-cover
-    /// or overdraw prevention.
+    /// Turn the stencil test off. Used when drawing without stencil-then-cover.
     kIgnore,
 
     // Operations used for stencil-then-cover.
@@ -53,6 +53,11 @@ struct ContentContextOptions {
     ///
     /// The stencil ref should always be 0 on commands using this mode.
     kStencilEvenOddFill,
+    /// Draw a stencil which always increments once for everything in the vertex
+    /// coverage regardless of triangle overlap.
+    ///
+    /// The stencil ref should always be 0 on commands using this mode.
+    kStencilIncrementAll,
     /// Used for draw calls which fill in the stenciled area. Intended to be
     /// used after `kStencilNonZeroFill` or `kStencilEvenOddFill` is used to set
     /// up the stencil buffer. Also cleans up the stencil buffer by resetting
@@ -68,26 +73,6 @@ struct ContentContextOptions {
     ///
     /// The stencil ref should always be 0 on commands using this mode.
     kCoverCompareInverted,
-
-    // Operations used for the "overdraw prevention" mechanism. This is used for
-    // drawing strokes.
-
-    /// For each fragment, increment the stencil value if it's currently zero.
-    /// Discard fragments when the value is non-zero. This prevents
-    /// self-overlapping strokes from drawing over themselves.
-    ///
-    /// Note that this is done for rendering correctness, not performance. If a
-    /// stroke is drawn with a backdrop-reliant blend and self-intersects, then
-    /// the intersected geometry will render incorrectly when overdrawn because
-    /// we don't adjust the geometry prevent self-intersection.
-    ///
-    /// The stencil ref should always be 0 on commands using this mode.
-    kOverdrawPreventionIncrement,
-    /// Reset the stencil to a new maximum value specified by the ref (currently
-    /// always 0).
-    ///
-    /// The stencil ref should always be 0 on commands using this mode.
-    kOverdrawPreventionRestore,
   };
 
   SampleCount sample_count = SampleCount::kCount1;
@@ -144,6 +129,26 @@ class ContentContext {
 
   ~ContentContext();
 
+  //----------------------------------------------------------------------------
+  /// @brief      Requests the default pipelines that every `ContentContext`
+  ///             creates, without creating a `ContentContext`.
+  ///
+  ///             The pipelines are requested asynchronously from the pipeline
+  ///             library of `context`, which keeps them for the life of the
+  ///             context. `ContentContext`s created with `context` afterwards
+  ///             find them there, compiled or in flight, instead of compiling
+  ///             them again. This lets embedders start compiling pipelines as
+  ///             soon as a context is available, before there is a surface to
+  ///             render to.
+  ///
+  ///             This must be called on the thread that the `ContentContext`s
+  ///             for `context` are used on, since some pipeline libraries
+  ///             (OpenGL ES) are not thread-safe.
+  ///
+  /// @param[in]  context  The context whose pipeline library to warm.
+  ///
+  static void WarmDefaultPipelines(const Context& context);
+
   bool IsValid() const;
 
   Tessellator& GetTessellator() const;
@@ -164,19 +169,15 @@ class ContentContext {
   PipelineRef GetBlendSaturationPipeline(ContentContextOptions opts) const;
   PipelineRef GetBlendScreenPipeline(ContentContextOptions opts) const;
   PipelineRef GetBlendSoftLightPipeline(ContentContextOptions opts) const;
-  PipelineRef GetBorderMaskBlurPipeline(ContentContextOptions opts) const;
-  PipelineRef GetClearBlendPipeline(ContentContextOptions opts) const;
+  PipelineRef GetCirclePipeline(ContentContextOptions opts) const;
   PipelineRef GetClipPipeline(ContentContextOptions opts) const;
   PipelineRef GetColorMatrixColorFilterPipeline(ContentContextOptions opts) const;
   PipelineRef GetConicalGradientFillPipeline(ContentContextOptions opts, ConicalKind kind) const;
   PipelineRef GetConicalGradientSSBOFillPipeline(ContentContextOptions opts, ConicalKind kind) const;
   PipelineRef GetConicalGradientUniformFillPipeline(ContentContextOptions opts, ConicalKind kind) const;
-  PipelineRef GetDestinationATopBlendPipeline(ContentContextOptions opts) const;
-  PipelineRef GetDestinationBlendPipeline(ContentContextOptions opts) const;
-  PipelineRef GetDestinationInBlendPipeline(ContentContextOptions opts) const;
-  PipelineRef GetDestinationOutBlendPipeline(ContentContextOptions opts) const;
-  PipelineRef GetDestinationOverBlendPipeline(ContentContextOptions opts) const;
   PipelineRef GetDownsamplePipeline(ContentContextOptions opts) const;
+  PipelineRef GetDrawShadowVerticesPipeline(ContentContextOptions opts) const;
+  PipelineRef GetDownsampleBoundedPipeline(ContentContextOptions opts) const;
   PipelineRef GetDrawVerticesUberPipeline(BlendMode blend_mode, ContentContextOptions opts) const;
   PipelineRef GetFastGradientPipeline(ContentContextOptions opts) const;
   PipelineRef GetFramebufferBlendColorBurnPipeline(ContentContextOptions opts) const;
@@ -196,27 +197,18 @@ class ContentContext {
   PipelineRef GetFramebufferBlendSoftLightPipeline(ContentContextOptions opts) const;
   PipelineRef GetGaussianBlurPipeline(ContentContextOptions opts) const;
   PipelineRef GetGlyphAtlasPipeline(ContentContextOptions opts) const;
-  PipelineRef GetLinePipeline(ContentContextOptions opts) const;
   PipelineRef GetLinearGradientFillPipeline(ContentContextOptions opts) const;
   PipelineRef GetLinearGradientSSBOFillPipeline(ContentContextOptions opts) const;
   PipelineRef GetLinearGradientUniformFillPipeline(ContentContextOptions opts) const;
   PipelineRef GetLinearToSrgbFilterPipeline(ContentContextOptions opts) const;
-  PipelineRef GetModulateBlendPipeline(ContentContextOptions opts) const;
   PipelineRef GetMorphologyFilterPipeline(ContentContextOptions opts) const;
-  PipelineRef GetPlusBlendPipeline(ContentContextOptions opts) const;
-  PipelineRef GetPorterDuffPipeline(BlendMode mode, ContentContextOptions opts) const;
+  PipelineRef GetPorterDuffBlendPipeline(ContentContextOptions opts) const;
   PipelineRef GetRadialGradientFillPipeline(ContentContextOptions opts) const;
   PipelineRef GetRadialGradientSSBOFillPipeline(ContentContextOptions opts) const;
   PipelineRef GetRadialGradientUniformFillPipeline(ContentContextOptions opts) const;
   PipelineRef GetRRectBlurPipeline(ContentContextOptions opts) const;
   PipelineRef GetRSuperellipseBlurPipeline(ContentContextOptions opts) const;
-  PipelineRef GetScreenBlendPipeline(ContentContextOptions opts) const;
   PipelineRef GetSolidFillPipeline(ContentContextOptions opts) const;
-  PipelineRef GetSourceATopBlendPipeline(ContentContextOptions opts) const;
-  PipelineRef GetSourceBlendPipeline(ContentContextOptions opts) const;
-  PipelineRef GetSourceInBlendPipeline(ContentContextOptions opts) const;
-  PipelineRef GetSourceOutBlendPipeline(ContentContextOptions opts) const;
-  PipelineRef GetSourceOverBlendPipeline(ContentContextOptions opts) const;
   PipelineRef GetSrgbToLinearFilterPipeline(ContentContextOptions opts) const;
   PipelineRef GetSweepGradientFillPipeline(ContentContextOptions opts) const;
   PipelineRef GetSweepGradientSSBOFillPipeline( ContentContextOptions opts) const;
@@ -224,12 +216,16 @@ class ContentContext {
   PipelineRef GetTexturePipeline(ContentContextOptions opts) const;
   PipelineRef GetTextureStrictSrcPipeline(ContentContextOptions opts) const;
   PipelineRef GetTiledTexturePipeline(ContentContextOptions opts) const;
-  PipelineRef GetXorBlendPipeline(ContentContextOptions opts) const;
   PipelineRef GetYUVToRGBFilterPipeline(ContentContextOptions opts) const;
+  PipelineRef GetUberSDFPipeline(ContentContextOptions opts) const;
+  PipelineRef GetUberSDFSSBOPipeline(ContentContextOptions opts) const;
+  PipelineRef GetComplexRSEPipeline(ContentContextOptions opts) const;
 #ifdef IMPELLER_ENABLE_OPENGLES
-  PipelineRef GetDownsampleTextureGlesPipeline(ContentContextOptions opts) const;
+#if !defined(FML_OS_EMSCRIPTEN)
   PipelineRef GetTiledTextureExternalPipeline(ContentContextOptions opts) const;
   PipelineRef GetTiledTextureUvExternalPipeline(ContentContextOptions opts) const;
+#endif
+  PipelineRef GetDownsampleTextureGlesPipeline(ContentContextOptions opts) const;
 #endif  // IMPELLER_ENABLE_OPENGLES
   // clang-format on
 
@@ -241,12 +237,30 @@ class ContentContext {
 
   const Capabilities& GetDeviceCapabilities() const;
 
+  /// @brief  The pixel format of the color attachment of offscreen render
+  ///         targets, such as those of save layers, filters, and snapshots.
+  ///
+  ///         This is the format set by `SetOffscreenColorFormat`, or the
+  ///         default color format of the capabilities if none has been set.
+  PixelFormat GetOffscreenColorFormat() const;
+
+  /// @brief  Sets the pixel format of the color attachment of offscreen render
+  ///         targets created from now on.
+  ///
+  ///         Except on OpenGL ES, `RenderToTarget` sets this to the format of
+  ///         the render target it draws to, so that the offscreen render
+  ///         targets it creates match that render target.
+  ///
+  ///         Like the rest of this class, this must only be called on the
+  ///         thread that renders with it.
+  void SetOffscreenColorFormat(PixelFormat format);
+
   using SubpassCallback =
       std::function<bool(const ContentContext&, RenderPass&)>;
 
   /// @brief  Creates a new texture of size `texture_size` and calls
   ///         `subpass_callback` with a `RenderPass` for drawing to the texture.
-  fml::StatusOr<RenderTarget> MakeSubpass(
+  absl::StatusOr<RenderTarget> MakeSubpass(
       std::string_view label,
       ISize texture_size,
       const std::shared_ptr<CommandBuffer>& command_buffer,
@@ -256,7 +270,7 @@ class ContentContext {
       int32_t mip_count = 1) const;
 
   /// Makes a subpass that will render to `subpass_target`.
-  fml::StatusOr<RenderTarget> MakeSubpass(
+  absl::StatusOr<RenderTarget> MakeSubpass(
       std::string_view label,
       const RenderTarget& subpass_target,
       const std::shared_ptr<CommandBuffer>& command_buffer,
@@ -290,18 +304,59 @@ class ContentContext {
   void ClearCachedRuntimeEffectPipeline(
       const std::string& unique_entrypoint_name) const;
 
-  /// @brief Retrieve the currnent host buffer for transient storage.
+  /// @brief Enable or disable texture caching.
+  void SetTextureCachingEnabled(bool enabled);
+
+  /// @brief Get a cached texture for the given image.
+  std::shared_ptr<Texture> GetCachedTexture(
+      const flutter::DlImage* image) const;
+
+  /// @brief Set a cached texture for the given image.
+  void SetCachedTexture(const flutter::DlImage* image,
+                        const std::shared_ptr<Texture>& texture) const;
+
+  /// @brief Remove a cached texture for the given image.
+  void RemoveCachedTexture(const flutter::DlImage* image) const;
+
+  /// @brief Clear all cached textures.
+  void ClearCachedTextures() const;
+
+  /// @brief Clear all cached render targets from the render target cache.
+  void ClearRenderTargetCache() const;
+
+  /// @brief Retrieve the current host buffer for transient storage of indexes
+  ///        used for indexed draws.
+  ///
+  /// This may or may not return the same value as `GetTransientsDataBuffer`
+  /// depending on the backend.
   ///
   /// This is only safe to use from the raster threads. Other threads should
   /// allocate their own device buffers.
-  HostBuffer& GetTransientsBuffer() const { return *host_buffer_; }
+  HostBuffer& GetTransientsIndexesBuffer() const {
+    return *indexes_host_buffer_;
+  }
+
+  /// @brief Retrieve the current host buffer for transient storage of other
+  ///        non-index data.
+  ///
+  /// This is only safe to use from the raster threads. Other threads should
+  /// allocate their own device buffers.
+  HostBuffer& GetTransientsDataBuffer() const { return *data_host_buffer_; }
+
+  /// @brief Resets the transients buffers held onto by the content context.
+  void ResetTransientsBuffers();
 
   TextShadowCache& GetTextShadowCache() const { return *text_shadow_cache_; }
 
  protected:
   // Visible for testing.
-  void SetTransientsBuffer(std::shared_ptr<HostBuffer> host_buffer) {
-    host_buffer_ = std::move(host_buffer);
+  void SetTransientsIndexesBuffer(std::shared_ptr<HostBuffer> host_buffer) {
+    indexes_host_buffer_ = std::move(host_buffer);
+  }
+
+  // Visible for testing.
+  void SetTransientsDataBuffer(std::shared_ptr<HostBuffer> host_buffer) {
+    data_host_buffer_ = std::move(host_buffer);
   }
 
  private:
@@ -345,12 +400,28 @@ class ContentContext {
   struct Pipelines;
   std::unique_ptr<Pipelines> pipelines_;
 
+  /// Requests the default variant of every pipeline from the pipeline library
+  /// of `context`.
+  ///
+  /// @return     The pipelines holding the default variants, or nullptr if a
+  ///             default pipeline descriptor could not be created.
+  static std::unique_ptr<Pipelines> CreateDefaultPipelines(
+      const Context& context);
+
   bool is_valid_ = false;
   std::shared_ptr<Tessellator> tessellator_;
   std::shared_ptr<RenderTargetAllocator> render_target_cache_;
-  std::shared_ptr<HostBuffer> host_buffer_;
+  std::shared_ptr<HostBuffer> data_host_buffer_;
+  std::shared_ptr<HostBuffer> indexes_host_buffer_;
   std::shared_ptr<Texture> empty_texture_;
   std::unique_ptr<TextShadowCache> text_shadow_cache_;
+
+  /// See `GetOffscreenColorFormat`.
+  std::optional<PixelFormat> offscreen_color_format_;
+
+  bool is_texture_caching_enabled_ = false;
+  mutable std::unordered_map<const flutter::DlImage*, std::shared_ptr<Texture>>
+      texture_cache_;
 
   ContentContext(const ContentContext&) = delete;
 

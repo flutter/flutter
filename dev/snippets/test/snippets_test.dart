@@ -37,7 +37,7 @@ class FakeFlutterInformation extends FlutterInformation {
 
 void main() {
   group('Generator', () {
-    late MemoryFileSystem memoryFileSystem = MemoryFileSystem();
+    late var memoryFileSystem = MemoryFileSystem();
     late FlutterRepoSnippetConfiguration configuration;
     late SnippetGenerator generator;
     late Directory tmpDir;
@@ -93,11 +93,11 @@ On several lines.
 ''');
       final String examplePath = path.join(
         configuration.flutterRoot.path,
-        'examples/api/widgets/foo/foo_example.0.dart',
+        'packages/flutter/examples/api/widgets/foo/foo_example.0.dart',
       );
-      memoryFileSystem.file(examplePath)
-        ..create(recursive: true)
-        ..writeAsStringSync('''
+      final File exampleFile = memoryFileSystem.file(examplePath);
+      await exampleFile.create(recursive: true);
+      exampleFile.writeAsStringSync('''
 // Copyright
 
 // Flutter code sample for [MyElement].
@@ -108,9 +108,9 @@ void main() {
       final File outputFile = memoryFileSystem.file(
         path.join(tmpDir.absolute.path, 'snippet_out.txt'),
       );
-      final SnippetDartdocParser sampleParser = SnippetDartdocParser(memoryFileSystem);
-      const String sourcePath = 'packages/flutter/lib/src/widgets/foo.dart';
-      const int sourceLine = 222;
+      final sampleParser = SnippetDartdocParser(memoryFileSystem);
+      const sourcePath = 'packages/flutter/lib/src/widgets/foo.dart';
+      const sourceLine = 222;
       final SourceElement element = sampleParser.parseFromDartdocToolFile(
         inputFile,
         element: 'MyElement',
@@ -158,9 +158,9 @@ void main() {
 ```
 ''');
 
-      final SnippetDartdocParser sampleParser = SnippetDartdocParser(memoryFileSystem);
-      const String sourcePath = 'packages/flutter/lib/src/widgets/foo.dart';
-      const int sourceLine = 222;
+      final sampleParser = SnippetDartdocParser(memoryFileSystem);
+      const sourcePath = 'packages/flutter/lib/src/widgets/foo.dart';
+      const sourceLine = 222;
       final SourceElement element = sampleParser.parseFromDartdocToolFile(
         inputFile,
         element: 'MyElement',
@@ -199,11 +199,11 @@ On several lines.
 ''');
       final String examplePath = path.join(
         configuration.flutterRoot.path,
-        'examples/api/widgets/foo/foo_example.0.dart',
+        'packages/flutter/examples/api/widgets/foo/foo_example.0.dart',
       );
-      memoryFileSystem.file(examplePath)
-        ..create(recursive: true)
-        ..writeAsStringSync('''
+      final File exampleFile = memoryFileSystem.file(examplePath);
+      await exampleFile.create(recursive: true);
+      exampleFile.writeAsStringSync('''
 // Copyright
 
 // Flutter code sample for [MyElement].
@@ -212,9 +212,9 @@ void main() {
   runApp(MaterialApp(title: 'foo'));
 }\n''');
 
-      final SnippetDartdocParser sampleParser = SnippetDartdocParser(memoryFileSystem);
-      const String sourcePath = 'packages/flutter/lib/src/widgets/foo.dart';
-      const int sourceLine = 222;
+      final sampleParser = SnippetDartdocParser(memoryFileSystem);
+      const sourcePath = 'packages/flutter/lib/src/widgets/foo.dart';
+      const sourceLine = 222;
       final SourceElement element = sampleParser.parseFromDartdocToolFile(
         inputFile,
         element: 'MyElement',
@@ -260,9 +260,9 @@ void main() {
         path.join(tmpDir.absolute.path, 'snippet_out.json'),
       );
 
-      final SnippetDartdocParser sampleParser = SnippetDartdocParser(memoryFileSystem);
-      const String sourcePath = 'packages/flutter/lib/src/widgets/foo.dart';
-      const int sourceLine = 222;
+      final sampleParser = SnippetDartdocParser(memoryFileSystem);
+      const sourcePath = 'packages/flutter/lib/src/widgets/foo.dart';
+      const sourceLine = 222;
       final SourceElement element = sampleParser.parseFromDartdocToolFile(
         inputFile,
         element: 'MyElement',
@@ -274,8 +274,7 @@ void main() {
       element.samples.first.metadata.addAll(<String, Object>{'channel': 'stable'});
       generator.generateCode(element.samples.first, output: outputFile);
       expect(expectedMetadataFile.existsSync(), isTrue);
-      final Map<String, dynamic> json =
-          jsonDecode(expectedMetadataFile.readAsStringSync()) as Map<String, dynamic>;
+      final json = jsonDecode(expectedMetadataFile.readAsStringSync()) as Map<String, dynamic>;
       expect(json['id'], equals('MyElement.0'));
       expect(json['channel'], equals('stable'));
       expect(json['file'], equals('snippet_out.dart'));
@@ -285,7 +284,7 @@ void main() {
   });
 
   group('snippets command line argument test', () {
-    late MemoryFileSystem memoryFileSystem = MemoryFileSystem();
+    late var memoryFileSystem = MemoryFileSystem();
     late Directory tmpDir;
     late Directory flutterRoot;
     late FakeProcessManager fakeProcessManager;
@@ -299,7 +298,7 @@ void main() {
     });
 
     test('command line arguments are parsed and passed to generator', () {
-      final FakePlatform platform = FakePlatform(
+      final platform = FakePlatform(
         environment: <String, String>{
           'PACKAGE_NAME': 'dart:ui',
           'LIBRARY_NAME': 'library',
@@ -320,15 +319,15 @@ void main() {
       }''',
         },
       );
-      final FlutterInformation flutterInformation = FlutterInformation(
+      final flutterInformation = FlutterInformation(
         filesystem: memoryFileSystem,
         processManager: fakeProcessManager,
         platform: platform,
       );
       FlutterInformation.instance = flutterInformation;
-      MockSnippetGenerator mockSnippetGenerator = MockSnippetGenerator();
+      final mockSnippetGenerator = MockSnippetGenerator();
       snippets_main.snippetGenerator = mockSnippetGenerator;
-      String errorMessage = '';
+      var errorMessage = '';
       errorExit = (String message) {
         errorMessage = message;
       };
@@ -370,16 +369,6 @@ void main() {
       expect(errorMessage, equals(''));
       errorMessage = '';
 
-      mockSnippetGenerator = MockSnippetGenerator();
-      snippets_main.snippetGenerator = mockSnippetGenerator;
-      snippets_main.main(<String>[
-        '--input=${input.absolute.path}',
-        '--type=snippet',
-        '--no-format-output',
-      ]);
-      expect(mockSnippetGenerator.formatOutput, equals(false));
-      errorMessage = '';
-
       input.deleteSync();
       snippets_main.main(<String>['--input=${input.absolute.path}']);
       expect(errorMessage, equals('The input file ${input.absolute.path} does not exist.'));
@@ -393,8 +382,6 @@ class MockSnippetGenerator extends SnippetGenerator {
   File? output;
   String? copyright;
   String? description;
-  late bool formatOutput;
-  late bool addSectionMarkers;
   late bool includeAssumptions;
 
   @override
@@ -403,16 +390,12 @@ class MockSnippetGenerator extends SnippetGenerator {
     File? output,
     String? copyright,
     String? description,
-    bool formatOutput = true,
-    bool addSectionMarkers = false,
     bool includeAssumptions = false,
   }) {
     this.sample = sample;
     this.output = output;
     this.copyright = copyright;
     this.description = description;
-    this.formatOutput = formatOutput;
-    this.addSectionMarkers = addSectionMarkers;
     this.includeAssumptions = includeAssumptions;
 
     return '';

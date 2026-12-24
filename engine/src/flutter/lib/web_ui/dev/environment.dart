@@ -19,30 +19,22 @@ Environment? _environment;
 /// Contains various environment variables, such as common file paths and command-line options.
 class Environment {
   factory Environment() {
-    final bool isMacosArm = ffi.Abi.current() == ffi.Abi.macosArm64;
-    final io.File dartExecutable = io.File(io.Platform.resolvedExecutable);
-    final io.File self = io.File.fromUri(io.Platform.script);
+    final isMacosArm = ffi.Abi.current() == ffi.Abi.macosArm64;
+    final dartExecutable = io.File(io.Platform.resolvedExecutable);
+    final self = io.File.fromUri(io.Platform.script);
 
     final io.Directory engineSrcDir = self.parent.parent.parent.parent.parent;
     final io.Directory flutterRootDir = engineSrcDir.parent.parent;
-    final io.Directory engineToolsDir = io.Directory(
-      pathlib.join(engineSrcDir.path, 'flutter', 'tools'),
-    );
-    final io.Directory outDir = io.Directory(pathlib.join(engineSrcDir.path, 'out'));
-    final io.Directory wasmReleaseOutDir = io.Directory(pathlib.join(outDir.path, 'wasm_release'));
-    final io.Directory wasmProfileOutDir = io.Directory(pathlib.join(outDir.path, 'wasm_profile'));
-    final io.Directory wasmDebugUnoptOutDir = io.Directory(
-      pathlib.join(outDir.path, 'wasm_debug_unopt'),
-    );
-    final io.Directory hostDebugUnoptDir = io.Directory(
-      pathlib.join(outDir.path, 'host_debug_unopt'),
-    );
+    final engineToolsDir = io.Directory(pathlib.join(engineSrcDir.path, 'flutter', 'tools'));
+    final outDir = io.Directory(pathlib.join(engineSrcDir.path, 'out'));
+    final wasmReleaseOutDir = io.Directory(pathlib.join(outDir.path, 'wasm_release'));
+    final wasmProfileOutDir = io.Directory(pathlib.join(outDir.path, 'wasm_profile'));
+    final wasmDebugUnoptOutDir = io.Directory(pathlib.join(outDir.path, 'wasm_debug_unopt'));
+    final hostDebugUnoptDir = io.Directory(pathlib.join(outDir.path, 'host_debug_unopt'));
     final io.Directory dartSdkDir = dartExecutable.parent.parent;
-    final io.Directory webUiRootDir = io.Directory(
-      pathlib.join(engineSrcDir.path, 'flutter', 'lib', 'web_ui'),
-    );
+    final webUiRootDir = io.Directory(pathlib.join(engineSrcDir.path, 'flutter', 'lib', 'web_ui'));
 
-    for (final io.Directory expectedDirectory in <io.Directory>[engineSrcDir, webUiRootDir]) {
+    for (final expectedDirectory in <io.Directory>[engineSrcDir, webUiRootDir]) {
       if (!expectedDirectory.existsSync()) {
         throw ToolExit('$expectedDirectory does not exist.');
       }
@@ -90,6 +82,9 @@ class Environment {
 
   /// Path to the engine's "src" directory.
   final io.Directory engineSrcDir;
+
+  /// Path to the root flutter directory (which itself contains `engine/src/flutter`).
+  final io.Directory flutterRootDir;
 
   /// Path to the engine's "tools" directory.
   final io.Directory engineToolsDir;
@@ -140,11 +135,10 @@ class Environment {
     'dart2wasm.dart',
   );
 
-  /// Path to the root flutter directory (which itself contains `engine/src/flutter`).
-  final io.Directory flutterRootDir;
-
   /// Path to where github.com/flutter/engine is checked out inside the engine workspace.
   io.Directory get flutterDirectory => io.Directory(pathlib.join(engineSrcDir.path, 'flutter'));
+
+  /// Path to the engine's "web_sdk" directory.
   io.Directory get webSdkRootDir => io.Directory(pathlib.join(flutterDirectory.path, 'web_sdk'));
 
   /// Path to the "web_engine_tester" package.
@@ -156,6 +150,7 @@ class Environment {
   /// This is where compiled test output goes.
   io.Directory get webUiBuildDir => io.Directory(pathlib.join(outDir.path, 'web_tests'));
 
+  /// Path to artifacts generated for web tests.
   io.Directory get webTestsArtifactsDir =>
       io.Directory(pathlib.join(webUiBuildDir.path, 'artifacts'));
 
@@ -165,7 +160,7 @@ class Environment {
   /// Path to the ".dart_tool" directory living under `engine/src/flutter`.
   ///
   /// This is a designated area for tool downloads which can be used by
-  /// multiple platforms. For exampe: Flutter repo for e2e tests.
+  /// multiple platforms. For example: Flutter repo for e2e tests.
   io.Directory get engineDartToolDir =>
       io.Directory(pathlib.join(engineSrcDir.path, 'flutter', '.dart_tool'));
 
@@ -187,4 +182,8 @@ class Environment {
   /// bucket by LUCI.
   io.Directory get webUiTestResultsDirectory =>
       io.Directory(pathlib.join(webUiDartToolDir.path, 'test_results'));
+
+  /// Path to the directory for caching web goldens baselines and comparison failures.
+  io.Directory get webUiGoldensCacheDirectory =>
+      io.Directory(pathlib.join(webUiDartToolDir.path, 'web_goldens_cache'));
 }

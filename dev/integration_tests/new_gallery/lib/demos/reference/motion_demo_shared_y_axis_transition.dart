@@ -3,8 +3,10 @@
 // found in the LICENSE file.
 
 import 'dart:math';
+
 import 'package:animations/animations.dart';
 import 'package:flutter/material.dart';
+
 import '../../gallery_localizations.dart';
 
 // BEGIN sharedYAxisTransitionDemo
@@ -112,18 +114,19 @@ class _SharedYAxisTransitionDemoState extends State<SharedYAxisTransitionDemo>
           Expanded(
             child: PageTransitionSwitcher(
               reverse: _isAlphabetical,
-              transitionBuilder: (
-                Widget child,
-                Animation<double> animation,
-                Animation<double> secondaryAnimation,
-              ) {
-                return SharedAxisTransition(
-                  animation: animation,
-                  secondaryAnimation: secondaryAnimation,
-                  transitionType: SharedAxisTransitionType.vertical,
-                  child: child,
-                );
-              },
+              transitionBuilder:
+                  (
+                    Widget child,
+                    Animation<double> animation,
+                    Animation<double> secondaryAnimation,
+                  ) {
+                    return SharedAxisTransition(
+                      animation: animation,
+                      secondaryAnimation: secondaryAnimation,
+                      transitionType: SharedAxisTransitionType.vertical,
+                      child: child,
+                    );
+                  },
               child: _isAlphabetical ? _alphabeticalList : _recentList,
             ),
           ),
@@ -139,7 +142,7 @@ class _AlbumTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final Random randomNumberGenerator = Random();
+    final randomNumberGenerator = Random();
     final GalleryLocalizations localizations = GalleryLocalizations.of(context)!;
 
     return Column(

@@ -49,7 +49,7 @@ abstract final class ElevationOverlay {
     }
 
     // Walk the opacity list and find the closest match(es) for the elevation.
-    int index = 0;
+    var index = 0;
     while (elevation >= _surfaceTintElevationOpacities[index].elevation) {
       // If we found it exactly or walked off the end of the list just return it.
       if (elevation == _surfaceTintElevationOpacities[index].elevation ||
@@ -162,6 +162,8 @@ class _ElevationOpacity {
 // "END GENERATED" comments are generated from data in the Material
 // Design token database by the script:
 //   dev/tools/gen_defaults/bin/gen_defaults.dart.
+// This script has been removed; Material defaults generation has moved to
+// the material_ui package in flutter/packages.
 
 // dart format off
 // Surface tint opacities based on elevations according to the

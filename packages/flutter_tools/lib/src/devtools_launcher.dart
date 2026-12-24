@@ -12,21 +12,20 @@ import 'base/bot_detector.dart';
 import 'base/common.dart';
 import 'base/io.dart' as io;
 import 'base/logger.dart';
-import 'convert.dart';
+import 'base/utils.dart';
 import 'resident_runner.dart';
+
+export 'resident_runner.dart' show DevtoolsLauncherProvider;
 
 /// An implementation of the devtools launcher that uses `dart devtools` to
 /// start a DevTools server instance.
 class DevtoolsServerLauncher extends DevtoolsLauncher {
   DevtoolsServerLauncher({
-    required ProcessManager processManager,
-    required Logger logger,
-    required BotDetector botDetector,
-    required Artifacts artifacts,
-  }) : _processManager = processManager,
-       _logger = logger,
-       _botDetector = botDetector,
-       _artifacts = artifacts;
+    required this._processManager,
+    required this._logger,
+    required this._botDetector,
+    required this._artifacts,
+  });
 
   final ProcessManager _processManager;
   final Artifacts _artifacts;
@@ -66,9 +65,7 @@ class DevtoolsServerLauncher extends DevtoolsLauncher {
       _processStartCompleter.complete();
 
       final devToolsCompleter = Completer<Uri>();
-      _devToolsProcess!.stdout.transform(utf8.decoder).transform(const LineSplitter()).listen((
-        String line,
-      ) {
+      _devToolsProcess!.stdout.transform(utf8LineDecoder).listen((String line) {
         final Match? dtdMatch = _serveDtdPattern.firstMatch(line);
         if (dtdMatch != null) {
           final String uri = dtdMatch[1]!;
@@ -80,12 +77,9 @@ class DevtoolsServerLauncher extends DevtoolsLauncher {
           devToolsCompleter.complete(Uri.parse(url));
         }
       });
-      _devToolsProcess!.stderr
-          .transform(utf8.decoder)
-          .transform(const LineSplitter())
-          .listen(_logger.printError);
+      _devToolsProcess!.stderr.transform(utf8LineDecoder).listen(_logger.printError);
 
-      final bool runningOnBot = await _botDetector.isRunningOnBot;
+      final bool runningOnBot = _botDetector.isRunningOnBot;
       devToolsProcessExit = _devToolsProcess!.exitCode.then((int exitCode) {
         if (!_devToolsProcessKilled && runningOnBot) {
           throwToolExit('DevTools process failed: exitCode=$exitCode');

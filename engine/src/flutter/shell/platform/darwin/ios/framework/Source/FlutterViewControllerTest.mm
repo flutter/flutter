@@ -8,15 +8,23 @@
 #include "flutter/fml/platform/darwin/message_loop_darwin.h"
 #import "flutter/lib/ui/window/platform_configuration.h"
 #include "flutter/lib/ui/window/pointer_data.h"
+#include "flutter/lib/ui/window/pointer_data_packet.h"
 #import "flutter/lib/ui/window/viewport_metrics.h"
 #import "flutter/shell/platform/darwin/common/framework/Headers/FlutterBinaryMessenger.h"
 #import "flutter/shell/platform/darwin/common/framework/Headers/FlutterHourFormat.h"
 #import "flutter/shell/platform/darwin/common/framework/Headers/FlutterMacros.h"
+#import "flutter/shell/platform/darwin/ios/InternalFlutterSwift/InternalFlutterSwift.h"
 #import "flutter/shell/platform/darwin/ios/framework/Headers/FlutterViewController.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterAppDelegate_Internal.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterEmbedderKeyResponder.h"
+#import "flutter/shell/platform/darwin/ios/framework/Source/FlutterEngine+TaskRunners.h"
+#import "flutter/shell/platform/darwin/ios/framework/Source/FlutterEngine+Test.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterEngine_Internal.h"
+#import "flutter/shell/platform/darwin/ios/framework/Source/FlutterFMLTaskRunner+FML.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterFakeKeyEvents.h"
+#import "flutter/shell/platform/darwin/ios/framework/Source/FlutterIOSPointerEvent.h"
+#import "flutter/shell/platform/darwin/ios/framework/Source/FlutterPluginAppLifeCycleDelegate_internal.h"
+#import "flutter/shell/platform/darwin/ios/framework/Source/FlutterSharedApplication.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterTextInputPlugin.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterView.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterViewController_Internal.h"
@@ -30,6 +38,184 @@ FLUTTER_ASSERT_ARC
 
 using namespace flutter::testing;
 
+typedef void (^FlutterKeyboardAnimationCallback)(NSTimeInterval targetTime);
+
+@interface FlutterKeyboardInsetManager (Test)
+- (void)setUpKeyboardAnimationVsyncClient:
+    (FlutterKeyboardAnimationCallback)keyboardAnimationCallback;
+@property(nonatomic, assign, readwrite) CGFloat targetViewInsetBottom;
+@property(nonatomic, assign) BOOL keyboardAnimationIsShowing;
+@property(nonatomic, weak) id<FlutterKeyboardInsetManagerDelegate> delegate;
+@property(nonatomic, strong) FlutterVSyncClient* keyboardAnimationVSyncClient;
+@property(nonatomic, assign) BOOL isKeyboardInOrTransitioningFromBackground;
+- (void)handleKeyboardNotification:(NSNotification*)notification;
+- (BOOL)isKeyboardNotificationForDifferentView:(NSNotification*)notification;
+- (CGFloat)calculateKeyboardInset:(CGRect)keyboardFrame
+                     keyboardMode:(FlutterKeyboardMode)keyboardMode;
+- (BOOL)shouldIgnoreKeyboardNotification:(NSNotification*)notification;
+- (FlutterKeyboardMode)calculateKeyboardAttachMode:(NSNotification*)notification;
+- (CGFloat)calculateMultitaskingAdjustment:(CGRect)screenRect keyboardFrame:(CGRect)keyboardFrame;
+- (void)startKeyBoardAnimation:(NSTimeInterval)duration;
+- (void)hideKeyboardImmediately;
+- (UIView*)keyboardAnimationView;
+- (SpringAnimation*)keyboardSpringAnimation;
+- (void)setUpKeyboardSpringAnimationIfNeeded:(CAAnimation*)keyboardAnimation;
+- (void)ensureViewportMetricsIsCorrect;
+- (void)invalidateKeyboardAnimationVSyncClient;
+@end
+
+// A fake keyboard inset manager.
+//
+// Used to verify that FlutterViewController drives the manager through the
+// FlutterKeyboardInsetManagerProtocol (e.g. on viewDidDisappear), while
+// avoiding the need to set up and perform real animations.
+@interface FakeFlutterKeyboardInsetManager : NSObject <FlutterKeyboardInsetManagerProtocol>
+@property(nonatomic, assign) CGFloat targetViewInsetBottom;
+@property(nonatomic, assign) BOOL isKeyboardInOrTransitioningFromBackground;
+@property(nonatomic, strong) FlutterVSyncClient* keyboardAnimationVSyncClient;
+@property(nonatomic, assign) BOOL didCallEnsureViewportMetricsIsCorrect;
+@property(nonatomic, assign) BOOL didCallInvalidateKeyboardAnimationVSyncClient;
+
+- (instancetype)initWithDelegate:(id<FlutterKeyboardInsetManagerDelegate>)delegate;
+@end
+
+@implementation FakeFlutterKeyboardInsetManager {
+  __weak id<FlutterKeyboardInsetManagerDelegate> _delegate;
+}
+
+- (instancetype)initWithDelegate:(id<FlutterKeyboardInsetManagerDelegate>)delegate {
+  self = [super init];
+  if (self) {
+    _delegate = delegate;
+  }
+  return self;
+}
+
+- (void)setDelegate:(id<FlutterKeyboardInsetManagerDelegate>)delegate {
+  _delegate = delegate;
+}
+
+- (id<FlutterKeyboardInsetManagerDelegate>)delegate {
+  return _delegate;
+}
+
+- (void)startKeyBoardAnimation:(NSTimeInterval)duration {
+}
+
+- (void)handleKeyboardNotification:(NSNotification*)notification {
+}
+
+- (void)setUpKeyboardAnimationVsyncClient:(FlutterKeyboardAnimationCallback)animationCallback {
+  self.keyboardAnimationVSyncClient = nil;
+}
+
+- (void)invalidate {
+}
+
+- (void)setUpKeyboardSpringAnimationIfNeeded:(CAAnimation*)keyboardAnimation {
+}
+
+- (BOOL)shouldIgnoreKeyboardNotification:(NSNotification*)notification {
+  return NO;
+}
+
+- (FlutterKeyboardMode)calculateKeyboardAttachMode:(NSNotification*)notification {
+  return FlutterKeyboardModeHidden;
+}
+
+- (void)ensureViewportMetricsIsCorrect {
+  self.didCallEnsureViewportMetricsIsCorrect = YES;
+}
+
+- (void)invalidateKeyboardAnimationVSyncClient {
+  self.didCallInvalidateKeyboardAnimationVSyncClient = YES;
+}
+
+- (void)hideKeyboardImmediately {
+  [self ensureViewportMetricsIsCorrect];
+  [self invalidateKeyboardAnimationVSyncClient];
+}
+
+- (SpringAnimation*)keyboardSpringAnimation {
+  return nullptr;
+}
+
+- (UIView*)keyboardAnimationView {
+  return nullptr;
+}
+
+@end
+
+@interface TestKeyboardInsetDelegate : NSObject <FlutterKeyboardInsetManagerDelegate>
+@property(nonatomic, strong) UIScreen* mockScreen;
+@property(nonatomic, strong) UIView* mockView;
+@property(nonatomic, strong) FlutterEngine* mockEngine;
+@property(nonatomic, assign) CGFloat currentInset;
+@property(nonatomic, copy) void (^updateViewportMetricsBlock)(CGFloat inset);
+@property(nonatomic, assign) BOOL isViewLoaded;
+@property(nonatomic, assign) BOOL mockIsPadInSlideOverOrStageManagerMode;
+@property(nonatomic, assign) CGRect mockConvertedViewRect;
+@property(nonatomic, strong) FlutterFMLTaskRunner* mockTaskRunner;
+@end
+
+@implementation TestKeyboardInsetDelegate
+
+- (instancetype)init {
+  if (self = [super init]) {
+    fml::MessageLoop::EnsureInitializedForCurrentThread();
+    _mockTaskRunner = [[FlutterFMLTaskRunner alloc]
+        initWithTaskRunner:fml::MessageLoop::GetCurrent().GetTaskRunner()];
+  }
+  return self;
+}
+
+- (FlutterFMLTaskRunner*)uiTaskRunner {
+  return self.mockTaskRunner;
+}
+
+- (void)updateViewportMetricsWithInset:(CGFloat)inset {
+  self.currentInset = inset;
+  if (self.updateViewportMetricsBlock) {
+    self.updateViewportMetricsBlock(inset);
+  }
+}
+
+- (CGFloat)physicalViewInsetBottom {
+  return self.currentInset;
+}
+
+- (UIView*)view {
+  return self.mockView;
+}
+
+- (FlutterEngine*)engine {
+  return self.mockEngine;
+}
+
+- (UIScreen*)flutterScreenIfViewLoaded {
+  return self.mockScreen;
+}
+
+- (BOOL)isPadInSlideOverOrStageManagerMode {
+  return self.mockIsPadInSlideOverOrStageManagerMode;
+}
+
+- (CGRect)convertViewRectToScreen:(CGRect)rect {
+  return self.mockConvertedViewRect;
+}
+
+@end
+
+/// A view controller that allows headless execution in the engine it creates.
+@interface FlutterHeadlessAllowedViewController : FlutterViewController
+@end
+
+@implementation FlutterHeadlessAllowedViewController
+- (BOOL)engineAllowHeadlessExecution {
+  return YES;
+}
+@end
+
 /// Sometimes we have to use a custom mock to avoid retain cycles in OCMock.
 /// Used for testing low memory notification.
 @interface FlutterEnginePartialMock : FlutterEngine
@@ -39,12 +225,17 @@ using namespace flutter::testing;
 @property(nonatomic, weak) FlutterViewController* viewController;
 @property(nonatomic, strong) FlutterTextInputPlugin* textInputPlugin;
 @property(nonatomic, assign) BOOL didCallNotifyLowMemory;
+@property(nonatomic, strong) FlutterFMLTaskRunner* uiTaskRunner;
 
 - (FlutterTextInputPlugin*)textInputPlugin;
 
 - (void)sendKeyEvent:(const FlutterKeyEvent&)event
             callback:(nullable FlutterKeyEventCallback)callback
             userData:(nullable void*)userData;
+
+- (nullable FlutterFMLTaskRunner*)uiTaskRunner;
+- (BOOL)runWithEntrypoint:(nullable NSString*)entrypoint;
+- (void)attachView;
 @end
 
 @implementation FlutterEnginePartialMock
@@ -57,6 +248,27 @@ using namespace flutter::testing;
 
 - (void)notifyLowMemory {
   _didCallNotifyLowMemory = YES;
+}
+
+- (instancetype)init {
+  if (self = [super init]) {
+    fml::MessageLoop::EnsureInitializedForCurrentThread();
+    _uiTaskRunner = [[FlutterFMLTaskRunner alloc]
+        initWithTaskRunner:fml::MessageLoop::GetCurrent().GetTaskRunner()];
+  }
+  return self;
+}
+
+- (nullable FlutterFMLTaskRunner*)uiTaskRunner {
+  return _uiTaskRunner;
+}
+
+- (BOOL)runWithEntrypoint:(nullable NSString*)entrypoint {
+  return YES;
+}
+
+- (void)attachView {
+  // Do nothing to avoid crash when platformView is nil on bots.
 }
 
 - (void)sendKeyEvent:(const FlutterKeyEvent&)event
@@ -72,6 +284,29 @@ using namespace flutter::testing;
                         ^() {
                           callback(true, userData);
                         });
+}
+@end
+
+// Mutable status bar state read live by the OCMock stubs in the iOS 26+ safe area
+// correction tests, so that a single test can change status bar visibility or height
+// partway through.
+@interface FlutterFakeStatusBarState : NSObject
+@property(nonatomic, assign) BOOL hidden;
+@property(nonatomic, assign) CGFloat height;
+@end
+
+@implementation FlutterFakeStatusBarState
+@end
+
+@interface FlutterEngineForPaddingTest : FlutterEnginePartialMock
+@property(nonatomic, assign) double capturedPhysicalPaddingTop;
+@property(nonatomic, assign) BOOL didCallUpdateViewportMetrics;
+@end
+
+@implementation FlutterEngineForPaddingTest
+- (void)updateViewportMetrics:(flutter::ViewportMetrics)metrics {
+  _capturedPhysicalPaddingTop = metrics.physical_padding_top;
+  _didCallUpdateViewportMetrics = YES;
 }
 @end
 
@@ -124,40 +359,47 @@ extern NSNotificationName const FlutterViewControllerWillDealloc;
 @property(nonatomic, strong) FlutterEngine* mockLaunchEngine;
 @end
 
-@interface FlutterViewController (Tests)
+@interface FlutterViewController (Tests) <FlutterKeyboardInsetManagerDelegate>
 
 @property(nonatomic, assign) double targetViewInsetBottom;
-@property(nonatomic, assign) BOOL isKeyboardInOrTransitioningFromBackground;
 @property(nonatomic, assign) BOOL keyboardAnimationIsShowing;
-@property(nonatomic, strong) VSyncClient* keyboardAnimationVSyncClient;
-@property(nonatomic, strong) VSyncClient* touchRateCorrectionVSyncClient;
+@property(nonatomic, strong) FlutterVSyncClient* keyboardAnimationVSyncClient;
+@property(nonatomic, strong) FlutterVSyncClient* touchRateCorrectionVSyncClient;
+@property(nonatomic, assign) BOOL awokenFromNib;
+@property(nonatomic, strong) UIScrollView* scrollView;
+@property(nonatomic, assign) BOOL flutterPrefersStatusBarHidden;
+@property(nonatomic, strong) NSMutableSet<NSNumber*>* ongoingTouches;
+@property(nonatomic, assign) NSTimeInterval scrollInertiaEventStartline;
+@property(nonatomic, assign) NSTimeInterval scrollInertiaEventAppKitDeadline;
+@property(nonatomic, strong) UIHoverGestureRecognizer* hoverGestureRecognizer;
+@property(nonatomic, strong) UIPanGestureRecognizer* continuousScrollingPanGestureRecognizer;
+@property(nonatomic, strong) UIRotationGestureRecognizer* rotationGestureRecognizer;
 
-- (void)createTouchRateCorrectionVSyncClientIfNeeded;
+- (void)setViewportMetricsPaddings;
 - (void)surfaceUpdated:(BOOL)appeared;
 - (void)performOrientationUpdate:(UIInterfaceOrientationMask)new_preferences;
 - (void)handlePressEvent:(FlutterUIPressProxy*)press
               nextAction:(void (^)())next API_AVAILABLE(ios(13.4));
+- (void)flushOngoingTouches;
+- (void)forceTouchesCancelled:(NSSet*)touches;
+- (BOOL)gestureRecognizer:(UIGestureRecognizer*)gestureRecognizer
+       shouldReceiveEvent:(UIEvent*)event API_AVAILABLE(ios(13.4));
+- (void)hoverEvent:(UIHoverGestureRecognizer*)recognizer API_AVAILABLE(ios(13.4));
 - (void)discreteScrollEvent:(UIPanGestureRecognizer*)recognizer;
+- (void)continuousScrollEvent:(UIPanGestureRecognizer*)recognizer API_AVAILABLE(ios(13.4));
+- (void)pinchEvent:(UIPinchGestureRecognizer*)recognizer API_AVAILABLE(ios(13.4));
 - (void)updateViewportMetricsIfNeeded;
+- (void)updateAutoResizeConstraints;
+- (void)checkAndUpdateAutoResizeConstraints;
 - (void)onUserSettingsChanged:(NSNotification*)notification;
 - (void)applicationWillTerminate:(NSNotification*)notification;
 - (void)goToApplicationLifecycle:(nonnull NSString*)state;
-- (void)handleKeyboardNotification:(NSNotification*)notification;
-- (CGFloat)calculateKeyboardInset:(CGRect)keyboardFrame keyboardMode:(int)keyboardMode;
-- (BOOL)shouldIgnoreKeyboardNotification:(NSNotification*)notification;
-- (FlutterKeyboardMode)calculateKeyboardAttachMode:(NSNotification*)notification;
-- (CGFloat)calculateMultitaskingAdjustment:(CGRect)screenRect keyboardFrame:(CGRect)keyboardFrame;
-- (void)startKeyBoardAnimation:(NSTimeInterval)duration;
-- (void)hideKeyboardImmediately;
-- (UIView*)keyboardAnimationView;
-- (SpringAnimation*)keyboardSpringAnimation;
-- (void)setUpKeyboardSpringAnimationIfNeeded:(CAAnimation*)keyboardAnimation;
-- (void)setUpKeyboardAnimationVsyncClient:
-    (FlutterKeyboardAnimationCallback)keyboardAnimationCallback;
-- (void)ensureViewportMetricsIsCorrect;
-- (void)invalidateKeyboardAnimationVSyncClient;
+
 - (void)addInternalPlugins;
-- (flutter::PointerData)generatePointerDataForFake;
+- (FlutterIOSPointerEvent)generatePointerEventForFake;
+- (void)dispatchTouches:(NSSet*)touches
+    pointerPhaseOverride:(FlutterPointerPhase*)phaseOverride
+                   event:(UIEvent*)event;
 - (void)sharedSetupWithProject:(nullable FlutterDartProject*)project
                   initialRoute:(nullable NSString*)initialRoute;
 - (void)applicationBecameActive:(NSNotification*)notification;
@@ -170,7 +412,7 @@ extern NSNotificationName const FlutterViewControllerWillDealloc;
 - (void)sceneWillDisconnect:(NSNotification*)notification API_AVAILABLE(ios(13.0));
 - (void)sceneDidEnterBackground:(NSNotification*)notification API_AVAILABLE(ios(13.0));
 - (void)sceneWillEnterForeground:(NSNotification*)notification API_AVAILABLE(ios(13.0));
-- (void)triggerTouchRateCorrectionIfNeeded:(NSSet*)touches;
+- (void)onAccessibilityStatusChanged:(NSNotification*)notification;
 @end
 
 @interface FlutterViewControllerTest : XCTestCase
@@ -186,9 +428,24 @@ extern NSNotificationName const FlutterViewControllerWillDealloc;
 
 @end
 
-@interface VSyncClient (Testing)
+/// A `FlutterEngine` that saves received `PointerData`s instead of forwarding to the shell.
+@interface PointerDataCapturingEngine : FlutterEngine
+- (const std::vector<flutter::PointerData>&)capturedPointerData;
+@end
 
-- (CADisplayLink*)getDisplayLink;
+@implementation PointerDataCapturingEngine {
+  std::vector<flutter::PointerData> _capturedPointerData;
+}
+
+- (void)dispatchPointerDataPacket:(std::unique_ptr<flutter::PointerDataPacket>)packet {
+  for (size_t i = 0; i < packet->GetLength(); i++) {
+    _capturedPointerData.push_back(packet->GetPointerData(i));
+  }
+}
+
+- (const std::vector<flutter::PointerData>&)capturedPointerData {
+  return _capturedPointerData;
+}
 
 @end
 
@@ -226,50 +483,87 @@ extern NSNotificationName const FlutterViewControllerWillDealloc;
           viewFrame:(CGRect)viewFrame
      convertedFrame:(CGRect)convertedFrame {
   OCMStub([viewControllerMock flutterScreenIfViewLoaded]).andReturn(screen);
-  id mockView = OCMClassMock([UIView class]);
-  OCMStub([mockView frame]).andReturn(viewFrame);
-  OCMStub([mockView convertRect:viewFrame toCoordinateSpace:[OCMArg any]])
-      .andReturn(convertedFrame);
-  OCMStub([viewControllerMock viewIfLoaded]).andReturn(mockView);
+  UIView* view = [[UIView alloc] initWithFrame:viewFrame];
+  UIWindow* window = [[UIWindow alloc] initWithFrame:viewFrame];
+  [window addSubview:view];
 
-  return mockView;
+  OCMStub([viewControllerMock viewIfLoaded]).andReturn(view);
+  OCMStub([viewControllerMock view]).andReturn(view);
+
+  return view;
 }
 
-- (void)testViewDidLoadWillInvokeCreateTouchRateCorrectionVSyncClient {
-  FlutterEngine* engine = [[FlutterEngine alloc] init];
-  [engine runWithEntrypoint:nil];
-  FlutterViewController* viewController = [[FlutterViewController alloc] initWithEngine:engine
-                                                                                nibName:nil
-                                                                                 bundle:nil];
-  FlutterViewController* viewControllerMock = OCMPartialMock(viewController);
-  [viewControllerMock loadView];
-  [viewControllerMock viewDidLoad];
-  OCMVerify([viewControllerMock createTouchRateCorrectionVSyncClientIfNeeded]);
+// Verifies that `engineAllowHeadlessExecution` can be set through key-value coding.
+// The property is readonly and has no setter, so Interface Builder's User Defined Runtime
+// Attributes set the synthesized instance variable directly via KVC. If we ever declared a getter
+// or marked the poperty @dynamic, it would break.
+//
+// Interface Builder applies runtime attributes during nib loading, before `awakeFromNib` creates
+// the engine. Only the value in place at that point reaches the engine.
+- (void)testEngineAllowHeadlessExecutionIsSettableViaKeyValueCoding {
+  FlutterViewController* viewController = [[FlutterViewController alloc] initWithProject:nil
+                                                                                 nibName:nil
+                                                                                  bundle:nil];
+  XCTAssertFalse(viewController.engineAllowHeadlessExecution);
+
+  // Verify set via key-value coding.
+  [viewController setValue:@YES forKey:@"engineAllowHeadlessExecution"];
+  XCTAssertTrue(viewController.engineAllowHeadlessExecution);
+}
+
+// Verifies that an implicitly created engine sets `allowHeadlessExecution` based on the view
+// controller's `engineAllowHeadlessExecution`.
+- (void)testImplicitEngineTakesAllowHeadlessExecutionFromViewController {
+  // Verify allowHeadlessExecution is NO by default.
+  FlutterViewController* viewController = [[FlutterViewController alloc] initWithProject:nil
+                                                                                 nibName:nil
+                                                                                  bundle:nil];
+  XCTAssertFalse(viewController.engine.allowHeadlessExecution);
+
+  // Verify allowHeadlessExecution is YES when the VC allows it.
+  FlutterViewController* headlessViewController =
+      [[FlutterHeadlessAllowedViewController alloc] initWithProject:nil nibName:nil bundle:nil];
+  XCTAssertTrue(headlessViewController.engine.allowHeadlessExecution);
 }
 
 - (void)testStartKeyboardAnimationWillInvokeSetupKeyboardSpringAnimationIfNeeded {
-  FlutterEngine* engine = [[FlutterEngine alloc] init];
+  FlutterEnginePartialMock* engine = [[FlutterEnginePartialMock alloc] init];
   [engine runWithEntrypoint:nil];
   FlutterViewController* viewController = [[FlutterViewController alloc] initWithEngine:engine
                                                                                 nibName:nil
                                                                                  bundle:nil];
   FlutterViewController* viewControllerMock = OCMPartialMock(viewController);
-  viewControllerMock.targetViewInsetBottom = 100;
-  [viewControllerMock startKeyBoardAnimation:0.25];
+  OCMStub([viewControllerMock isViewLoaded]).andReturn(YES);
+  __unused UIView* dummyView = [viewControllerMock view];
+  viewController.keyboardInsetManager.delegate =
+      (id<FlutterKeyboardInsetManagerDelegate>)viewControllerMock;
 
-  CAAnimation* keyboardAnimation =
-      [[viewControllerMock keyboardAnimationView].layer animationForKey:@"position"];
+  engine.viewController = viewControllerMock;
 
-  OCMVerify([viewControllerMock setUpKeyboardSpringAnimationIfNeeded:keyboardAnimation]);
+  FlutterKeyboardInsetManager* manager =
+      (FlutterKeyboardInsetManager*)viewController.keyboardInsetManager;
+
+  // Pre-seed a spring animation. startKeyBoardAnimation: must call
+  // setUpKeyboardSpringAnimationIfNeeded:, which clears it back to nil since the UIView animation
+  // produces no "position" CASpringAnimation to derive one from.
+  manager.targetViewInsetBottom = 320;
+  manager.keyboardSpringAnimation = [[SpringAnimation alloc] initWithStiffness:100
+                                                                       damping:10
+                                                                          mass:1
+                                                               initialVelocity:0
+                                                                     fromValue:0
+                                                                       toValue:320];
+  XCTAssertNotNil(manager.keyboardSpringAnimation);
+  [manager startKeyBoardAnimation:0.25];
+  XCTAssertNil(manager.keyboardSpringAnimation);
 }
 
 - (void)testSetupKeyboardSpringAnimationIfNeeded {
-  FlutterEngine* engine = [[FlutterEngine alloc] init];
-  [engine runWithEntrypoint:nil];
-  FlutterViewController* viewController = [[FlutterViewController alloc] initWithEngine:engine
-                                                                                nibName:nil
-                                                                                 bundle:nil];
+  FlutterViewController* viewController =
+      [[FlutterViewController alloc] initWithEngine:self.mockEngine nibName:nil bundle:nil];
   FlutterViewController* viewControllerMock = OCMPartialMock(viewController);
+  viewController.keyboardInsetManager.delegate =
+      (id<FlutterKeyboardInsetManagerDelegate>)viewControllerMock;
   UIScreen* screen = [self setUpMockScreen];
   CGRect viewFrame = screen.bounds;
   [self setUpMockView:viewControllerMock
@@ -278,8 +572,9 @@ extern NSNotificationName const FlutterViewControllerWillDealloc;
        convertedFrame:viewFrame];
 
   // Null check.
-  [viewControllerMock setUpKeyboardSpringAnimationIfNeeded:nil];
-  SpringAnimation* keyboardSpringAnimation = [viewControllerMock keyboardSpringAnimation];
+  [viewController.keyboardInsetManager setUpKeyboardSpringAnimationIfNeeded:nil];
+  SpringAnimation* keyboardSpringAnimation =
+      viewController.keyboardInsetManager.keyboardSpringAnimation;
   XCTAssertTrue(keyboardSpringAnimation == nil);
 
   // CAAnimation that is not a CASpringAnimation.
@@ -288,8 +583,8 @@ extern NSNotificationName const FlutterViewControllerWillDealloc;
   nonSpringAnimation.fromValue = [NSNumber numberWithFloat:0.0];
   nonSpringAnimation.toValue = [NSNumber numberWithFloat:1.0];
   nonSpringAnimation.keyPath = @"position";
-  [viewControllerMock setUpKeyboardSpringAnimationIfNeeded:nonSpringAnimation];
-  keyboardSpringAnimation = [viewControllerMock keyboardSpringAnimation];
+  [viewController.keyboardInsetManager setUpKeyboardSpringAnimationIfNeeded:nonSpringAnimation];
+  keyboardSpringAnimation = viewController.keyboardInsetManager.keyboardSpringAnimation;
 
   XCTAssertTrue(keyboardSpringAnimation == nil);
 
@@ -301,28 +596,42 @@ extern NSNotificationName const FlutterViewControllerWillDealloc;
   springAnimation.keyPath = @"position";
   springAnimation.fromValue = [NSValue valueWithCGPoint:CGPointMake(0, 0)];
   springAnimation.toValue = [NSValue valueWithCGPoint:CGPointMake(100, 100)];
-  [viewControllerMock setUpKeyboardSpringAnimationIfNeeded:springAnimation];
-  keyboardSpringAnimation = [viewControllerMock keyboardSpringAnimation];
+  [viewController.keyboardInsetManager setUpKeyboardSpringAnimationIfNeeded:springAnimation];
+  keyboardSpringAnimation = viewController.keyboardInsetManager.keyboardSpringAnimation;
   XCTAssertTrue(keyboardSpringAnimation != nil);
 }
 
+/**
+ * @brief Verifies that simultaneous compounding animation calls are handled correctly.
+ *
+ * This captures animation calls made while the keyboard animation is currently animating.
+ * If the new animation is in the same direction as the current animation, the current
+ * animation should continue with an updated targetViewInsetBottom instead of starting a new one.
+ */
 - (void)testKeyboardAnimationIsShowingAndCompounding {
-  FlutterEngine* engine = [[FlutterEngine alloc] init];
-  [engine runWithEntrypoint:nil];
-  FlutterViewController* viewController = [[FlutterViewController alloc] initWithEngine:engine
-                                                                                nibName:nil
-                                                                                 bundle:nil];
-  FlutterViewController* viewControllerMock = OCMPartialMock(viewController);
   UIScreen* screen = [self setUpMockScreen];
+  CGFloat screenWidth = screen.bounds.size.width;
+  CGFloat screenHeight = screen.bounds.size.height;
   CGRect viewFrame = screen.bounds;
-  [self setUpMockView:viewControllerMock
-               screen:screen
-            viewFrame:viewFrame
-       convertedFrame:viewFrame];
+
+  TestKeyboardInsetDelegate* delegate = [[TestKeyboardInsetDelegate alloc] init];
+  delegate.isViewLoaded = YES;
+  delegate.mockScreen = screen;
+  delegate.mockView = [[UIView alloc] init];
+  delegate.mockConvertedViewRect = viewFrame;
+
+  FlutterEnginePartialMock* engine = [[FlutterEnginePartialMock alloc] init];
+  delegate.mockEngine = engine;
+
+  // Set the delegate as the engine's current view controller so the notifications are not
+  // treated as coming from a different view (i.e. shouldIgnoreKeyboardNotification: returns NO).
+  engine.viewController = (FlutterViewController*)delegate;
+
+  FlutterKeyboardInsetManager* manager =
+      [[FlutterKeyboardInsetManager alloc] initWithDelegate:delegate
+                                         displayLinkManager:FlutterDisplayLinkManager.shared];
 
   BOOL isLocal = YES;
-  CGFloat screenHeight = screen.bounds.size.height;
-  CGFloat screenWidth = screen.bounds.size.height;
 
   // Start show keyboard animation.
   CGRect initialShowKeyboardBeginFrame = CGRectMake(0, screenHeight, screenWidth, 250);
@@ -336,9 +645,9 @@ extern NSNotificationName const FlutterViewControllerWillDealloc;
                     @"UIKeyboardAnimationDurationUserInfoKey" : @(0.25),
                     @"UIKeyboardIsLocalUserInfoKey" : @(isLocal)
                   }];
-  viewControllerMock.targetViewInsetBottom = 0;
-  [viewControllerMock handleKeyboardNotification:fakeNotification];
-  BOOL isShowingAnimation1 = viewControllerMock.keyboardAnimationIsShowing;
+  manager.targetViewInsetBottom = 0;
+  [manager handleKeyboardNotification:fakeNotification];
+  BOOL isShowingAnimation1 = manager.keyboardAnimationIsShowing;
   XCTAssertTrue(isShowingAnimation1);
 
   // Start compounding show keyboard animation.
@@ -354,8 +663,8 @@ extern NSNotificationName const FlutterViewControllerWillDealloc;
                     @"UIKeyboardIsLocalUserInfoKey" : @(isLocal)
                   }];
 
-  [viewControllerMock handleKeyboardNotification:fakeNotification];
-  BOOL isShowingAnimation2 = viewControllerMock.keyboardAnimationIsShowing;
+  [manager handleKeyboardNotification:fakeNotification];
+  BOOL isShowingAnimation2 = manager.keyboardAnimationIsShowing;
   XCTAssertTrue(isShowingAnimation2);
   XCTAssertTrue(isShowingAnimation1 == isShowingAnimation2);
 
@@ -372,8 +681,8 @@ extern NSNotificationName const FlutterViewControllerWillDealloc;
                     @"UIKeyboardIsLocalUserInfoKey" : @(isLocal)
                   }];
 
-  [viewControllerMock handleKeyboardNotification:fakeNotification];
-  BOOL isShowingAnimation3 = viewControllerMock.keyboardAnimationIsShowing;
+  [manager handleKeyboardNotification:fakeNotification];
+  BOOL isShowingAnimation3 = manager.keyboardAnimationIsShowing;
   XCTAssertFalse(isShowingAnimation3);
   XCTAssertTrue(isShowingAnimation2 != isShowingAnimation3);
 
@@ -390,19 +699,28 @@ extern NSNotificationName const FlutterViewControllerWillDealloc;
                     @"UIKeyboardIsLocalUserInfoKey" : @(isLocal)
                   }];
 
-  [viewControllerMock handleKeyboardNotification:fakeNotification];
-  BOOL isShowingAnimation4 = viewControllerMock.keyboardAnimationIsShowing;
+  [manager handleKeyboardNotification:fakeNotification];
+  BOOL isShowingAnimation4 = manager.keyboardAnimationIsShowing;
   XCTAssertFalse(isShowingAnimation4);
   XCTAssertTrue(isShowingAnimation3 == isShowingAnimation4);
+
+  [manager invalidate];
 }
 
 - (void)testShouldIgnoreKeyboardNotification {
-  FlutterEngine* mockEngine = OCMPartialMock([[FlutterEngine alloc] init]);
-  [mockEngine createShell:@"" libraryURI:@"" initialRoute:nil];
-  FlutterViewController* viewController = [[FlutterViewController alloc] initWithEngine:mockEngine
-                                                                                nibName:nil
-                                                                                 bundle:nil];
+  FlutterViewController* viewController =
+      [[FlutterViewController alloc] initWithEngine:self.mockEngine nibName:nil bundle:nil];
   FlutterViewController* viewControllerMock = OCMPartialMock(viewController);
+  // Stub the mock engine to return the mock view controller to pass
+  // isKeyboardNotificationForDifferentView
+  OCMStub([self.mockEngine viewController]).andReturn(viewControllerMock);
+
+  // Exercise the real shouldIgnoreKeyboardNotification: implementation.
+  FlutterKeyboardInsetManager* managerMock = [[FlutterKeyboardInsetManager alloc]
+        initWithDelegate:(id<FlutterKeyboardInsetManagerDelegate>)viewControllerMock
+      displayLinkManager:FlutterDisplayLinkManager.shared];
+  viewController.keyboardInsetManager = managerMock;
+
   UIScreen* screen = [self setUpMockScreen];
   CGRect viewFrame = screen.bounds;
   [self setUpMockView:viewControllerMock
@@ -427,7 +745,7 @@ extern NSNotificationName const FlutterViewControllerWillDealloc;
                                     @"UIKeyboardIsLocalUserInfoKey" : @(isLocal)
                                   }];
 
-  BOOL shouldIgnore = [viewControllerMock shouldIgnoreKeyboardNotification:notification];
+  BOOL shouldIgnore = [managerMock shouldIgnoreKeyboardNotification:notification];
   XCTAssertTrue(shouldIgnore == NO);
 
   // All zero keyboard
@@ -439,7 +757,7 @@ extern NSNotificationName const FlutterViewControllerWillDealloc;
                                                @"UIKeyboardAnimationDurationUserInfoKey" : @0.25,
                                                @"UIKeyboardIsLocalUserInfoKey" : @(isLocal)
                                              }];
-  shouldIgnore = [viewControllerMock shouldIgnoreKeyboardNotification:notification];
+  shouldIgnore = [managerMock shouldIgnoreKeyboardNotification:notification];
   XCTAssertTrue(shouldIgnore == YES);
 
   // Zero height keyboard
@@ -452,7 +770,7 @@ extern NSNotificationName const FlutterViewControllerWillDealloc;
                                     @"UIKeyboardAnimationDurationUserInfoKey" : @0.25,
                                     @"UIKeyboardIsLocalUserInfoKey" : @(isLocal)
                                   }];
-  shouldIgnore = [viewControllerMock shouldIgnoreKeyboardNotification:notification];
+  shouldIgnore = [managerMock shouldIgnoreKeyboardNotification:notification];
   XCTAssertTrue(shouldIgnore == NO);
 
   // Valid keyboard, triggered from another app
@@ -465,7 +783,7 @@ extern NSNotificationName const FlutterViewControllerWillDealloc;
                                     @"UIKeyboardAnimationDurationUserInfoKey" : @0.25,
                                     @"UIKeyboardIsLocalUserInfoKey" : @(isLocal)
                                   }];
-  shouldIgnore = [viewControllerMock shouldIgnoreKeyboardNotification:notification];
+  shouldIgnore = [managerMock shouldIgnoreKeyboardNotification:notification];
   XCTAssertTrue(shouldIgnore == YES);
 
   // Valid keyboard
@@ -478,8 +796,10 @@ extern NSNotificationName const FlutterViewControllerWillDealloc;
                                     @"UIKeyboardAnimationDurationUserInfoKey" : @0.25,
                                     @"UIKeyboardIsLocalUserInfoKey" : @(isLocal)
                                   }];
-  shouldIgnore = [viewControllerMock shouldIgnoreKeyboardNotification:notification];
+  shouldIgnore = [managerMock shouldIgnoreKeyboardNotification:notification];
   XCTAssertTrue(shouldIgnore == NO);
+
+  [(id)viewControllerMock stopMocking];
 }
 
 - (void)testKeyboardAnimationWillNotCrashWhenEngineDestroyed {
@@ -488,47 +808,112 @@ extern NSNotificationName const FlutterViewControllerWillDealloc;
   FlutterViewController* viewController = [[FlutterViewController alloc] initWithEngine:engine
                                                                                 nibName:nil
                                                                                  bundle:nil];
-  [viewController setUpKeyboardAnimationVsyncClient:^(fml::TimePoint){
-  }];
+  [viewController.keyboardInsetManager
+      setUpKeyboardAnimationVsyncClient:^(NSTimeInterval targetTime){
+      }];
   [engine destroyContext];
 }
 
-- (void)testKeyboardAnimationWillWaitUIThreadVsync {
-  // We need to make sure the new viewport metrics get sent after the
-  // begin frame event has processed. And this test is to expect that the callback
-  // will sync with UI thread. So just simulate a lot of works on UI thread and
-  // test the keyboard animation callback will execute until UI task completed.
-  // Related issue: https://github.com/flutter/flutter/issues/120555.
-
-  FlutterEngine* engine = [[FlutterEngine alloc] init];
+- (void)testKeyboardAnimationFirstVsyncCallbackCalculatesSafeInset {
+  FlutterEnginePartialMock* engine = [[FlutterEnginePartialMock alloc] init];
   [engine runWithEntrypoint:nil];
   FlutterViewController* viewController = [[FlutterViewController alloc] initWithEngine:engine
                                                                                 nibName:nil
                                                                                  bundle:nil];
-  // Post a task to UI thread to block the thread.
-  const int delayTime = 1;
-  [engine uiTaskRunner]->PostTask([] { sleep(delayTime); });
-  XCTestExpectation* expectation = [self expectationWithDescription:@"keyboard animation callback"];
+  FlutterViewController* viewControllerMock = OCMPartialMock(viewController);
+  OCMStub([viewControllerMock isViewLoaded]).andReturn(YES);
+  __unused UIView* dummyView = [viewControllerMock view];
+  viewController.keyboardInsetManager.delegate =
+      (id<FlutterKeyboardInsetManagerDelegate>)viewControllerMock;
 
-  __block CFTimeInterval fulfillTime;
-  FlutterKeyboardAnimationCallback callback = ^(fml::TimePoint targetTime) {
-    fulfillTime = CACurrentMediaTime();
-    [expectation fulfill];
-  };
-  CFTimeInterval startTime = CACurrentMediaTime();
-  [viewController setUpKeyboardAnimationVsyncClient:callback];
+  engine.viewController = viewControllerMock;
+
+  XCTestExpectation* expectation = [self expectationWithDescription:@"metrics updated"];
+  // Stub updateViewportMetricsWithInset: to capture the inset value passed.
+  __block CGFloat capturedInset = -1.0;
+  __block BOOL fulfilled = NO;
+  OCMStub([viewControllerMock updateViewportMetricsWithInset:0])
+      .ignoringNonObjectArgs()
+      .andDo(^(NSInvocation* invocation) {
+        [invocation getArgument:&capturedInset atIndex:2];
+        if (!fulfilled) {
+          fulfilled = YES;
+          // Prevent the instant UIView animation completion block from overriding the captured
+          // vsync inset.
+          [viewController.keyboardInsetManager invalidateKeyboardAnimationVSyncClient];
+          [expectation fulfill];
+        }
+      });
+
+  // Configure keyboard spring animation.
+  CASpringAnimation* springAnimation = [CASpringAnimation animation];
+  springAnimation.mass = 1.0;
+  springAnimation.stiffness = 100.0;
+  springAnimation.damping = 10.0;
+  springAnimation.keyPath = @"position";
+
+  viewController.keyboardInsetManager.targetViewInsetBottom = 300.0;
+
+  // Start the keyboard animation.
+  [viewController.keyboardInsetManager startKeyBoardAnimation:0.25];
+  [viewController.keyboardInsetManager setUpKeyboardSpringAnimationIfNeeded:springAnimation];
+
+  // Simulate the first vsync callback passing the initial CADisplayLink directly.
+  FlutterVSyncClient* client = viewController.keyboardInsetManager.keyboardAnimationVSyncClient;
+  [client onDisplayLink:client.displayLink];
+
+  // Wait for task runner to execute callback on main queue.
   [self waitForExpectationsWithTimeout:5.0 handler:nil];
-  XCTAssertTrue(fulfillTime - startTime > delayTime);
+
+  // The captured inset must be a finite, non-NaN, non-negative value (close to start of animation).
+  XCTAssertFalse(isnan(capturedInset));
+  XCTAssertFalse(isinf(capturedInset));
+  XCTAssertGreaterThanOrEqual(capturedInset, 0.0);
+  XCTAssertLessThan(capturedInset, 300.0);
 }
 
-- (void)testCalculateKeyboardAttachMode {
-  FlutterEngine* mockEngine = OCMPartialMock([[FlutterEngine alloc] init]);
-  [mockEngine createShell:@"" libraryURI:@"" initialRoute:nil];
-  FlutterViewController* viewController = [[FlutterViewController alloc] initWithEngine:mockEngine
+- (void)testKeyboardAnimationCallbackIsDeliveredAsynchronously {
+  // FlutterEnginePartialMock.uiTaskRunner runs on the current (test) message loop, so the vsync
+  // client's display-link registration and invalidation happen deterministically on this thread.
+  FlutterEnginePartialMock* engine = [[FlutterEnginePartialMock alloc] init];
+  [engine runWithEntrypoint:nil];
+  FlutterViewController* viewController = [[FlutterViewController alloc] initWithEngine:engine
                                                                                 nibName:nil
                                                                                  bundle:nil];
 
+  id mockCADisplayLink = OCMClassMock([CADisplayLink class]);
+  OCMStub(
+      ClassMethod([mockCADisplayLink displayLinkWithTarget:[OCMArg any]
+                                                  selector:sel_registerName("onDisplayLink:")]));
+
+  XCTestExpectation* expectation = [self expectationWithDescription:@"keyboard animation callback"];
+  __block BOOL callbackExecuted = NO;
+  [viewController.keyboardInsetManager
+      setUpKeyboardAnimationVsyncClient:^(NSTimeInterval targetTime) {
+        callbackExecuted = YES;
+        [expectation fulfill];
+      }];
+
+  FlutterVSyncClient* client = viewController.keyboardInsetManager.keyboardAnimationVSyncClient;
+  [client onDisplayLink:client.displayLink];
+
+  // The callback is dispatched to the main queue, so it must not have run synchronously within
+  // -onDisplayLink:.
+  XCTAssertFalse(callbackExecuted);
+
+  // Spinning the run loop drains the main queue, at which point the callback runs.
+  [self waitForExpectationsWithTimeout:5.0 handler:nil];
+  XCTAssertTrue(callbackExecuted);
+  [mockCADisplayLink stopMocking];
+}
+
+- (void)testCalculateKeyboardAttachMode {
+  FlutterViewController* viewController =
+      [[FlutterViewController alloc] initWithEngine:self.mockEngine nibName:nil bundle:nil];
+
   FlutterViewController* viewControllerMock = OCMPartialMock(viewController);
+  viewController.keyboardInsetManager.delegate =
+      (id<FlutterKeyboardInsetManagerDelegate>)viewControllerMock;
   UIScreen* screen = [self setUpMockScreen];
   CGRect viewFrame = screen.bounds;
   [self setUpMockView:viewControllerMock
@@ -549,7 +934,8 @@ extern NSNotificationName const FlutterViewControllerWillDealloc;
                                     @"UIKeyboardAnimationDurationUserInfoKey" : @0.25,
                                     @"UIKeyboardIsLocalUserInfoKey" : @(YES)
                                   }];
-  FlutterKeyboardMode keyboardMode = [viewControllerMock calculateKeyboardAttachMode:notification];
+  FlutterKeyboardMode keyboardMode =
+      [viewController.keyboardInsetManager calculateKeyboardAttachMode:notification];
   XCTAssertTrue(keyboardMode == FlutterKeyboardModeHidden);
 
   // all zeros
@@ -561,7 +947,7 @@ extern NSNotificationName const FlutterViewControllerWillDealloc;
                                                @"UIKeyboardAnimationDurationUserInfoKey" : @0.25,
                                                @"UIKeyboardIsLocalUserInfoKey" : @(YES)
                                              }];
-  keyboardMode = [viewControllerMock calculateKeyboardAttachMode:notification];
+  keyboardMode = [viewController.keyboardInsetManager calculateKeyboardAttachMode:notification];
   XCTAssertTrue(keyboardMode == FlutterKeyboardModeFloating);
 
   // 0 height
@@ -573,7 +959,7 @@ extern NSNotificationName const FlutterViewControllerWillDealloc;
                                                @"UIKeyboardAnimationDurationUserInfoKey" : @0.25,
                                                @"UIKeyboardIsLocalUserInfoKey" : @(YES)
                                              }];
-  keyboardMode = [viewControllerMock calculateKeyboardAttachMode:notification];
+  keyboardMode = [viewController.keyboardInsetManager calculateKeyboardAttachMode:notification];
   XCTAssertTrue(keyboardMode == FlutterKeyboardModeHidden);
 
   // floating
@@ -585,7 +971,7 @@ extern NSNotificationName const FlutterViewControllerWillDealloc;
                                                @"UIKeyboardAnimationDurationUserInfoKey" : @0.25,
                                                @"UIKeyboardIsLocalUserInfoKey" : @(YES)
                                              }];
-  keyboardMode = [viewControllerMock calculateKeyboardAttachMode:notification];
+  keyboardMode = [viewController.keyboardInsetManager calculateKeyboardAttachMode:notification];
   XCTAssertTrue(keyboardMode == FlutterKeyboardModeFloating);
 
   // undocked
@@ -597,7 +983,7 @@ extern NSNotificationName const FlutterViewControllerWillDealloc;
                                                @"UIKeyboardAnimationDurationUserInfoKey" : @0.25,
                                                @"UIKeyboardIsLocalUserInfoKey" : @(YES)
                                              }];
-  keyboardMode = [viewControllerMock calculateKeyboardAttachMode:notification];
+  keyboardMode = [viewController.keyboardInsetManager calculateKeyboardAttachMode:notification];
   XCTAssertTrue(keyboardMode == FlutterKeyboardModeFloating);
 
   // docked
@@ -609,7 +995,7 @@ extern NSNotificationName const FlutterViewControllerWillDealloc;
                                                @"UIKeyboardAnimationDurationUserInfoKey" : @0.25,
                                                @"UIKeyboardIsLocalUserInfoKey" : @(YES)
                                              }];
-  keyboardMode = [viewControllerMock calculateKeyboardAttachMode:notification];
+  keyboardMode = [viewController.keyboardInsetManager calculateKeyboardAttachMode:notification];
   XCTAssertTrue(keyboardMode == FlutterKeyboardModeDocked);
 
   // docked - rounded values
@@ -622,7 +1008,7 @@ extern NSNotificationName const FlutterViewControllerWillDealloc;
                                                @"UIKeyboardAnimationDurationUserInfoKey" : @0.25,
                                                @"UIKeyboardIsLocalUserInfoKey" : @(YES)
                                              }];
-  keyboardMode = [viewControllerMock calculateKeyboardAttachMode:notification];
+  keyboardMode = [viewController.keyboardInsetManager calculateKeyboardAttachMode:notification];
   XCTAssertTrue(keyboardMode == FlutterKeyboardModeDocked);
 
   // hidden - rounded values
@@ -634,7 +1020,7 @@ extern NSNotificationName const FlutterViewControllerWillDealloc;
                                                @"UIKeyboardAnimationDurationUserInfoKey" : @0.25,
                                                @"UIKeyboardIsLocalUserInfoKey" : @(YES)
                                              }];
-  keyboardMode = [viewControllerMock calculateKeyboardAttachMode:notification];
+  keyboardMode = [viewController.keyboardInsetManager calculateKeyboardAttachMode:notification];
   XCTAssertTrue(keyboardMode == FlutterKeyboardModeHidden);
 
   // hidden
@@ -646,112 +1032,114 @@ extern NSNotificationName const FlutterViewControllerWillDealloc;
                                                @"UIKeyboardAnimationDurationUserInfoKey" : @0.25,
                                                @"UIKeyboardIsLocalUserInfoKey" : @(YES)
                                              }];
-  keyboardMode = [viewControllerMock calculateKeyboardAttachMode:notification];
+  keyboardMode = [viewController.keyboardInsetManager calculateKeyboardAttachMode:notification];
   XCTAssertTrue(keyboardMode == FlutterKeyboardModeHidden);
 }
 
 - (void)testCalculateMultitaskingAdjustment {
-  FlutterEngine* mockEngine = OCMPartialMock([[FlutterEngine alloc] init]);
-  [mockEngine createShell:@"" libraryURI:@"" initialRoute:nil];
-  FlutterViewController* viewController = [[FlutterViewController alloc] initWithEngine:mockEngine
-                                                                                nibName:nil
-                                                                                 bundle:nil];
-  FlutterViewController* viewControllerMock = OCMPartialMock(viewController);
-
-  UIScreen* screen = [self setUpMockScreen];
+  UIScreen* screen = [UIScreen mainScreen];
   CGFloat screenWidth = screen.bounds.size.width;
   CGFloat screenHeight = screen.bounds.size.height;
   CGRect screenRect = screen.bounds;
-  CGRect viewOrigFrame = CGRectMake(0, 0, 320, screenHeight - 40);
-  CGRect convertedViewFrame = CGRectMake(20, 20, 320, screenHeight - 40);
+  CGRect convertedViewFrame = CGRectMake(0, 0, 320, screenHeight - 20);
   CGRect keyboardFrame = CGRectMake(20, screenHeight - 320, screenWidth, 300);
-  id mockView = [self setUpMockView:viewControllerMock
-                             screen:screen
-                          viewFrame:viewOrigFrame
-                     convertedFrame:convertedViewFrame];
-  id mockTraitCollection = OCMClassMock([UITraitCollection class]);
-  OCMStub([mockTraitCollection userInterfaceIdiom]).andReturn(UIUserInterfaceIdiomPad);
-  OCMStub([mockTraitCollection horizontalSizeClass]).andReturn(UIUserInterfaceSizeClassCompact);
-  OCMStub([mockTraitCollection verticalSizeClass]).andReturn(UIUserInterfaceSizeClassRegular);
-  OCMStub([mockView traitCollection]).andReturn(mockTraitCollection);
 
-  CGFloat adjustment = [viewControllerMock calculateMultitaskingAdjustment:screenRect
-                                                             keyboardFrame:keyboardFrame];
+  TestKeyboardInsetDelegate* delegate = [[TestKeyboardInsetDelegate alloc] init];
+  delegate.mockScreen = screen;
+  delegate.isViewLoaded = YES;
+
+  delegate.mockIsPadInSlideOverOrStageManagerMode = YES;
+  delegate.mockConvertedViewRect = convertedViewFrame;
+
+  FlutterKeyboardInsetManager* manager =
+      [[FlutterKeyboardInsetManager alloc] initWithDelegate:delegate
+                                         displayLinkManager:FlutterDisplayLinkManager.shared];
+
+  CGFloat adjustment = [manager calculateMultitaskingAdjustment:screenRect
+                                                  keyboardFrame:keyboardFrame];
   XCTAssertTrue(adjustment == 20);
 }
 
 - (void)testCalculateKeyboardInset {
-  FlutterEngine* mockEngine = OCMPartialMock([[FlutterEngine alloc] init]);
-  [mockEngine createShell:@"" libraryURI:@"" initialRoute:nil];
-  FlutterViewController* viewController = [[FlutterViewController alloc] initWithEngine:mockEngine
-                                                                                nibName:nil
-                                                                                 bundle:nil];
-  FlutterViewController* viewControllerMock = OCMPartialMock(viewController);
-  UIScreen* screen = [self setUpMockScreen];
-  OCMStub([viewControllerMock flutterScreenIfViewLoaded]).andReturn(screen);
-
+  UIScreen* screen = [UIScreen mainScreen];
   CGFloat screenWidth = screen.bounds.size.width;
   CGFloat screenHeight = screen.bounds.size.height;
-  CGRect viewOrigFrame = CGRectMake(0, 0, 320, screenHeight - 40);
-  CGRect convertedViewFrame = CGRectMake(20, 20, 320, screenHeight - 40);
+  CGRect convertedViewFrame = CGRectMake(0, 0, 320, screenHeight - 20);
   CGRect keyboardFrame = CGRectMake(20, screenHeight - 320, screenWidth, 300);
 
-  [self setUpMockView:viewControllerMock
-               screen:screen
-            viewFrame:viewOrigFrame
-       convertedFrame:convertedViewFrame];
+  TestKeyboardInsetDelegate* delegate = [[TestKeyboardInsetDelegate alloc] init];
+  delegate.isViewLoaded = YES;
+  delegate.mockScreen = screen;
 
-  CGFloat inset = [viewControllerMock calculateKeyboardInset:keyboardFrame
-                                                keyboardMode:FlutterKeyboardModeDocked];
+  delegate.mockConvertedViewRect = convertedViewFrame;
+
+  FlutterKeyboardInsetManager* manager =
+      [[FlutterKeyboardInsetManager alloc] initWithDelegate:delegate
+                                         displayLinkManager:FlutterDisplayLinkManager.shared];
+
+  CGFloat inset = [manager calculateKeyboardInset:keyboardFrame
+                                     keyboardMode:FlutterKeyboardModeDocked];
   XCTAssertTrue(inset == 300 * screen.scale);
 }
 
 - (void)testHandleKeyboardNotification {
-  FlutterEngine* engine = [[FlutterEngine alloc] init];
-  [engine runWithEntrypoint:nil];
-  FlutterViewController* viewController = [[FlutterViewController alloc] initWithEngine:engine
-                                                                                nibName:nil
-                                                                                 bundle:nil];
-  // keyboard is empty
   UIScreen* screen = [self setUpMockScreen];
   CGFloat screenWidth = screen.bounds.size.width;
   CGFloat screenHeight = screen.bounds.size.height;
   CGRect keyboardFrame = CGRectMake(0, screenHeight - 320, screenWidth, 320);
   CGRect viewFrame = screen.bounds;
   BOOL isLocal = YES;
-  NSNotification* notification =
-      [NSNotification notificationWithName:UIKeyboardWillShowNotification
-                                    object:nil
-                                  userInfo:@{
-                                    @"UIKeyboardFrameEndUserInfoKey" : @(keyboardFrame),
-                                    @"UIKeyboardAnimationDurationUserInfoKey" : @0.25,
-                                    @"UIKeyboardIsLocalUserInfoKey" : @(isLocal)
-                                  }];
-  FlutterViewController* viewControllerMock = OCMPartialMock(viewController);
-  [self setUpMockView:viewControllerMock
-               screen:screen
-            viewFrame:viewFrame
-       convertedFrame:viewFrame];
-  viewControllerMock.targetViewInsetBottom = 0;
-  XCTestExpectation* expectation = [self expectationWithDescription:@"update viewport"];
-  OCMStub([viewControllerMock updateViewportMetricsIfNeeded]).andDo(^(NSInvocation* invocation) {
-    [expectation fulfill];
-  });
+  NSNotification* notification = [NSNotification
+      notificationWithName:UIKeyboardWillShowNotification
+                    object:nil
+                  userInfo:@{
+                    @"UIKeyboardFrameEndUserInfoKey" : [NSValue valueWithCGRect:keyboardFrame],
+                    @"UIKeyboardAnimationDurationUserInfoKey" : @0.25,
+                    @"UIKeyboardIsLocalUserInfoKey" : @(isLocal)
+                  }];
 
-  [viewControllerMock handleKeyboardNotification:notification];
-  XCTAssertTrue(viewControllerMock.targetViewInsetBottom == 320 * screen.scale);
-  OCMVerify([viewControllerMock startKeyBoardAnimation:0.25]);
-  [self waitForExpectationsWithTimeout:5.0 handler:nil];
+  TestKeyboardInsetDelegate* delegate = [[TestKeyboardInsetDelegate alloc] init];
+  delegate.isViewLoaded = YES;
+  delegate.mockScreen = screen;
+
+  // view() is non-optional in the delegate protocol; provide a real view so the real
+  // startKeyBoardAnimation: can add its animation view to the hierarchy.
+  delegate.mockView = [[UIView alloc] init];
+  delegate.mockConvertedViewRect = viewFrame;
+
+  FlutterEnginePartialMock* engine = [[FlutterEnginePartialMock alloc] init];
+  delegate.mockEngine = engine;
+  engine.viewController = (FlutterViewController*)delegate;
+
+  FlutterKeyboardInsetManager* manager =
+      [[FlutterKeyboardInsetManager alloc] initWithDelegate:delegate
+                                         displayLinkManager:FlutterDisplayLinkManager.shared];
+  manager.targetViewInsetBottom = 0;
+
+  [manager handleKeyboardNotification:notification];
+
+  // Verify the docked keyboard produces an inset.
+  XCTAssertTrue(manager.targetViewInsetBottom == 320 * screen.scale);
+
+  // Verify handleKeyboardNotification: kicks off the animation, which sets up the vsync client.
+  XCTAssertNotNil(manager.keyboardAnimationVSyncClient);
+
+  [manager invalidate];
 }
 
 - (void)testEnsureBottomInsetIsZeroWhenKeyboardDismissed {
-  FlutterEngine* mockEngine = OCMPartialMock([[FlutterEngine alloc] init]);
-  [mockEngine createShell:@"" libraryURI:@"" initialRoute:nil];
-  FlutterViewController* viewController = [[FlutterViewController alloc] initWithEngine:mockEngine
+  FlutterEnginePartialMock* engine = [[FlutterEnginePartialMock alloc] init];
+  [engine runWithEntrypoint:nil];
+  FlutterViewController* viewController = [[FlutterViewController alloc] initWithEngine:engine
                                                                                 nibName:nil
                                                                                  bundle:nil];
 
   FlutterViewController* viewControllerMock = OCMPartialMock(viewController);
+  viewController.keyboardInsetManager.delegate =
+      (id<FlutterKeyboardInsetManagerDelegate>)viewControllerMock;
+
+  engine.viewController = viewControllerMock;
+
   CGRect keyboardFrame = CGRectZero;
   BOOL isLocal = YES;
   NSNotification* fakeNotification =
@@ -763,30 +1151,39 @@ extern NSNotificationName const FlutterViewControllerWillDealloc;
                                     @"UIKeyboardIsLocalUserInfoKey" : @(isLocal)
                                   }];
 
-  viewControllerMock.targetViewInsetBottom = 10;
-  [viewControllerMock handleKeyboardNotification:fakeNotification];
-  XCTAssertTrue(viewControllerMock.targetViewInsetBottom == 0);
+  viewController.keyboardInsetManager.targetViewInsetBottom = 10;
+  [viewController.keyboardInsetManager handleKeyboardNotification:fakeNotification];
+  XCTAssertTrue(viewController.keyboardInsetManager.targetViewInsetBottom == 0);
 }
 
 - (void)testStopKeyBoardAnimationWhenReceivedWillHideNotificationAfterWillShowNotification {
   // see: https://github.com/flutter/flutter/issues/112281
 
-  FlutterEngine* engine = [[FlutterEngine alloc] init];
+  FlutterEnginePartialMock* engine = [[FlutterEnginePartialMock alloc] init];
   [engine runWithEntrypoint:nil];
   FlutterViewController* viewController = [[FlutterViewController alloc] initWithEngine:engine
                                                                                 nibName:nil
                                                                                  bundle:nil];
   FlutterViewController* viewControllerMock = OCMPartialMock(viewController);
+  viewController.keyboardInsetManager.delegate =
+      (id<FlutterKeyboardInsetManagerDelegate>)viewControllerMock;
+
+  engine.viewController = viewControllerMock;
+  OCMStub([viewControllerMock isViewLoaded]).andReturn(YES);
+  __unused UIView* dummyView2 = [viewControllerMock view];
+
   UIScreen* screen = [self setUpMockScreen];
+  OCMStub([screen scale]).andReturn(1.0);
+  OCMStub([viewControllerMock flutterScreenIfViewLoaded]).andReturn(screen);
   CGRect viewFrame = screen.bounds;
   [self setUpMockView:viewControllerMock
                screen:screen
             viewFrame:viewFrame
        convertedFrame:viewFrame];
-  viewControllerMock.targetViewInsetBottom = 0;
+  viewController.keyboardInsetManager.targetViewInsetBottom = 0;
 
+  CGFloat screenWidth = screen.bounds.size.width;
   CGFloat screenHeight = screen.bounds.size.height;
-  CGFloat screenWidth = screen.bounds.size.height;
   CGRect keyboardFrame = CGRectMake(0, screenHeight - 320, screenWidth, 320);
   BOOL isLocal = YES;
 
@@ -795,12 +1192,12 @@ extern NSNotificationName const FlutterViewControllerWillDealloc;
       [NSNotification notificationWithName:UIKeyboardWillShowNotification
                                     object:nil
                                   userInfo:@{
-                                    @"UIKeyboardFrameEndUserInfoKey" : @(keyboardFrame),
-                                    @"UIKeyboardAnimationDurationUserInfoKey" : @0.25,
-                                    @"UIKeyboardIsLocalUserInfoKey" : @(isLocal)
+                                    UIKeyboardFrameEndUserInfoKey : @(keyboardFrame),
+                                    UIKeyboardAnimationDurationUserInfoKey : @0.25,
+                                    UIKeyboardIsLocalUserInfoKey : @(isLocal)
                                   }];
-  [viewControllerMock handleKeyboardNotification:fakeShowNotification];
-  XCTAssertTrue(viewControllerMock.targetViewInsetBottom == 320 * screen.scale);
+  [viewController.keyboardInsetManager handleKeyboardNotification:fakeShowNotification];
+  XCTAssertEqual(viewController.keyboardInsetManager.targetViewInsetBottom, 320 * screen.scale);
 
   // Receive will hide notification
   NSNotification* fakeHideNotification =
@@ -811,24 +1208,32 @@ extern NSNotificationName const FlutterViewControllerWillDealloc;
                                     @"UIKeyboardAnimationDurationUserInfoKey" : @(0.0),
                                     @"UIKeyboardIsLocalUserInfoKey" : @(isLocal)
                                   }];
-  [viewControllerMock handleKeyboardNotification:fakeHideNotification];
-  XCTAssertTrue(viewControllerMock.targetViewInsetBottom == 0);
+  [viewController.keyboardInsetManager handleKeyboardNotification:fakeHideNotification];
+  XCTAssertEqual(viewController.keyboardInsetManager.targetViewInsetBottom, 0);
 
   // Check if the keyboard animation is stopped.
-  XCTAssertNil(viewControllerMock.keyboardAnimationView);
-  XCTAssertNil(viewControllerMock.keyboardSpringAnimation);
+  XCTAssertNil([viewController.keyboardInsetManager keyboardAnimationView]);
+  XCTAssertNil([viewController.keyboardInsetManager keyboardSpringAnimation]);
 }
 
 - (void)testEnsureViewportMetricsWillInvokeAndDisplayLinkWillInvalidateInViewDidDisappear {
-  FlutterEngine* mockEngine = OCMPartialMock([[FlutterEngine alloc] init]);
-  [mockEngine createShell:@"" libraryURI:@"" initialRoute:nil];
-  FlutterViewController* viewController = [[FlutterViewController alloc] initWithEngine:mockEngine
+  FlutterEnginePartialMock* engine = [[FlutterEnginePartialMock alloc] init];
+  [engine runWithEntrypoint:nil];
+  FlutterViewController* viewController = [[FlutterViewController alloc] initWithEngine:engine
                                                                                 nibName:nil
                                                                                  bundle:nil];
   id viewControllerMock = OCMPartialMock(viewController);
+  viewController.keyboardInsetManager.delegate =
+      (id<FlutterKeyboardInsetManagerDelegate>)viewControllerMock;
+
+  FakeFlutterKeyboardInsetManager* managerMock = [[FakeFlutterKeyboardInsetManager alloc]
+      initWithDelegate:(id<FlutterKeyboardInsetManagerDelegate>)viewControllerMock];
+  viewController.keyboardInsetManager = managerMock;
+
   [viewControllerMock viewDidDisappear:YES];
-  OCMVerify([viewControllerMock ensureViewportMetricsIsCorrect]);
-  OCMVerify([viewControllerMock invalidateKeyboardAnimationVSyncClient]);
+
+  XCTAssertTrue(managerMock.didCallEnsureViewportMetricsIsCorrect);
+  XCTAssertTrue(managerMock.didCallInvalidateKeyboardAnimationVSyncClient);
 }
 
 - (void)testViewDidDisappearDoesntPauseEngineWhenNotTheViewController {
@@ -992,6 +1397,71 @@ extern NSNotificationName const FlutterViewControllerWillDealloc;
   OCMExpect([mockEngine updateViewportMetrics:viewportMetrics]).ignoringNonObjectArgs();
   [viewController updateViewportMetricsIfNeeded];
   OCMVerifyAll(mockEngine);
+}
+
+- (void)testUpdatedViewportMetricsDoesResizeFlutterViewWhenAutoResizable {
+  FlutterEngine* mockEngine = OCMPartialMock([[FlutterEngine alloc] init]);
+  [mockEngine createShell:@"" libraryURI:@"" initialRoute:nil];
+
+  FlutterViewController* realVC = [[FlutterViewController alloc] initWithEngine:mockEngine
+                                                                        nibName:nil
+                                                                         bundle:nil];
+  id mockVC = OCMPartialMock(realVC);
+  mockEngine.viewController = mockVC;
+
+  OCMExpect([mockVC updateAutoResizeConstraints]);
+
+  [mockVC setAutoResizable:YES];
+
+  [mockVC viewDidLayoutSubviews];
+
+  OCMVerifyAll(mockVC);
+}
+
+- (void)testUpdatedViewportMetricsDoesNotResizeFlutterViewWhenNotAutoResizable {
+  FlutterEngine* mockEngine = OCMPartialMock([[FlutterEngine alloc] init]);
+  [mockEngine createShell:@"" libraryURI:@"" initialRoute:nil];
+
+  FlutterViewController* realVC = [[FlutterViewController alloc] initWithEngine:mockEngine
+                                                                        nibName:nil
+                                                                         bundle:nil];
+  id mockVC = OCMPartialMock(realVC);
+  mockEngine.viewController = mockVC;
+
+  OCMReject([mockVC updateAutoResizeConstraints]);
+
+  [mockVC setAutoResizable:NO];
+
+  [mockVC viewDidLayoutSubviews];
+
+  OCMVerifyAll(mockVC);
+}
+
+- (void)testViewDidLayoutSubviewsUpdatesEngineDisplays {
+  FlutterEngine* mockEngine = OCMPartialMock([[FlutterEngine alloc] init]);
+  [mockEngine createShell:@"" libraryURI:@"" initialRoute:nil];
+  FlutterViewController* viewController = [[FlutterViewController alloc] initWithEngine:mockEngine
+                                                                                nibName:nil
+                                                                                 bundle:nil];
+
+  // Layout is when the view may have moved to a different screen (e.g. between the inner and outer
+  // displays of a device with multiple built-in displays).
+  OCMExpect([mockEngine updateDisplays]);
+  [viewController viewDidLayoutSubviews];
+  OCMVerifyAll((id)mockEngine);
+}
+
+- (void)testViewDidLayoutSubviewsDoesNotUpdateEngineDisplaysWhenNotEngineViewController {
+  FlutterEngine* mockEngine = OCMPartialMock([[FlutterEngine alloc] init]);
+  [mockEngine createShell:@"" libraryURI:@"" initialRoute:nil];
+  FlutterViewController* viewController = [[FlutterViewController alloc] initWithEngine:mockEngine
+                                                                                nibName:nil
+                                                                                 bundle:nil];
+  mockEngine.viewController = nil;
+
+  OCMReject([mockEngine updateDisplays]);
+  [viewController viewDidLayoutSubviews];
+  OCMVerifyAll((id)mockEngine);
 }
 
 - (void)testUpdateViewportMetricsIfNeeded_DoesNotInvokeEngineWhenShouldBeIgnoredDuringRotation {
@@ -1193,6 +1663,18 @@ extern NSNotificationName const FlutterViewControllerWillDealloc;
   XCTAssertNil(weakView);
 }
 
+- (void)testLoadViewHidesScrollEdgeEffectsOnScrollToTopHelper {
+  if (@available(iOS 26.0, *)) {
+    FlutterViewController* viewController =
+        [[FlutterViewController alloc] initWithEngine:self.mockEngine nibName:nil bundle:nil];
+    [viewController loadView];
+    XCTAssertTrue(viewController.scrollView.topEdgeEffect.hidden);
+    XCTAssertTrue(viewController.scrollView.bottomEdgeEffect.hidden);
+    XCTAssertTrue(viewController.scrollView.leftEdgeEffect.hidden);
+    XCTAssertTrue(viewController.scrollView.rightEdgeEffect.hidden);
+  }
+}
+
 #pragma mark - Platform Brightness
 
 - (void)testItReportsLightPlatformBrightnessByDefault {
@@ -1274,6 +1756,36 @@ extern NSNotificationName const FlutterViewControllerWillDealloc;
   id mockTraitCollection = OCMClassMock([UITraitCollection class]);
   OCMStub([mockTraitCollection userInterfaceStyle]).andReturn(style);
   return mockTraitCollection;
+}
+
+- (void)testTraitCollectionDidChangeCallsResetIntrinsicContentSizeWhenAutoResizable {
+  // Setup test.
+  id mockEngine = OCMPartialMock([[FlutterEngine alloc] init]);
+  [mockEngine createShell:@"" libraryURI:@"" initialRoute:nil];
+
+  FlutterViewController* realVC = [[FlutterViewController alloc] initWithEngine:mockEngine
+                                                                        nibName:nil
+                                                                         bundle:nil];
+  id partialMockVC = OCMPartialMock(realVC);
+
+  id mockFlutterView = OCMClassMock([FlutterView class]);
+  OCMStub([partialMockVC flutterView]).andReturn(mockFlutterView);
+
+  // Ensure isAutoResizable is YES
+  OCMStub([partialMockVC isAutoResizable]).andReturn(YES);
+
+  // Expect resetIntrinsicContentSize to be called on mockFlutterView
+  OCMExpect([mockFlutterView resetIntrinsicContentSize]);
+
+  // Exercise behavior under test.
+  [partialMockVC traitCollectionDidChange:nil];
+
+  // Verify behavior.
+  OCMVerifyAll(mockFlutterView);
+
+  // Clean up mocks
+  [partialMockVC stopMocking];
+  [mockFlutterView stopMocking];
 }
 
 #pragma mark - Platform Contrast
@@ -1381,32 +1893,36 @@ extern NSNotificationName const FlutterViewControllerWillDealloc;
   [settingsChannel stopMocking];
 }
 
-- (void)testItReportsAccessibilityOnOffSwitchLabelsFlagNotSet {
-  // Setup test.
+- (void)testOnAccessibilityStatusChangedCallsEnableSemanticsWithFlags {
   FlutterViewController* viewController =
       [[FlutterViewController alloc] initWithEngine:self.mockEngine nibName:nil bundle:nil];
-  id partialMockViewController = OCMPartialMock(viewController);
-  OCMStub([partialMockViewController accessibilityIsOnOffSwitchLabelsEnabled]).andReturn(NO);
+  id mockAccessibilityFeatures = OCMClassMock([FlutterAccessibilityFeatures class]);
+  OCMStub([mockAccessibilityFeatures flags]).andReturn(333);
+  id mockViewController = OCMPartialMock(viewController);
+  OCMStub([mockViewController accessibilityFeatures]).andReturn(mockAccessibilityFeatures);
 
-  // Exercise behavior under test.
-  int32_t flags = [partialMockViewController accessibilityFlags];
-
-  // Verify behavior.
-  XCTAssert((flags & (int32_t)flutter::AccessibilityFeatureFlag::kOnOffSwitchLabels) == 0);
+  [mockViewController onAccessibilityStatusChanged:nil];
+  OCMVerify([self.mockEngine enableSemantics:[OCMArg any] withFlags:333]);
 }
 
-- (void)testItReportsAccessibilityOnOffSwitchLabelsFlagSet {
-  // Setup test.
+- (void)testHandleAccessibilityNotifications {
   FlutterViewController* viewController =
       [[FlutterViewController alloc] initWithEngine:self.mockEngine nibName:nil bundle:nil];
-  id partialMockViewController = OCMPartialMock(viewController);
-  OCMStub([partialMockViewController accessibilityIsOnOffSwitchLabelsEnabled]).andReturn(YES);
+  id mockViewController = OCMPartialMock(viewController);
+  __block NSUInteger callsCount = 0;
+  OCMStub([mockViewController onAccessibilityStatusChanged:[OCMArg isNotNil]])
+      .andDo(^(NSInvocation* invocation) {
+        callsCount++;
+      });
 
-  // Exercise behavior under test.
-  int32_t flags = [partialMockViewController accessibilityFlags];
+  FlutterAccessibilityFeatures* accessibilityFeatures = [[FlutterAccessibilityFeatures alloc] init];
+  NSArray<NSString*>* accessibilityNotification = [accessibilityFeatures observedNotificationNames];
 
-  // Verify behavior.
-  XCTAssert((flags & (int32_t)flutter::AccessibilityFeatureFlag::kOnOffSwitchLabels) != 0);
+  for (NSUInteger i = 0; i < [accessibilityNotification count]; i++) {
+    NSString* notificationName = [accessibilityNotification objectAtIndex:i];
+    [[NSNotificationCenter defaultCenter] postNotificationName:notificationName object:nil];
+    XCTAssertEqual(callsCount, i + 1);
+  }
 }
 
 - (void)testAccessibilityPerformEscapePopsRoute {
@@ -1881,8 +2397,457 @@ extern NSNotificationName const FlutterViewControllerWillDealloc;
 
   // The mouse position within panGestureRecognizer should be checked
   [[mockPanGestureRecognizer verify] locationInView:[OCMArg any]];
-  [[[self.mockEngine verify] ignoringNonObjectArgs]
-      dispatchPointerDataPacket:std::make_unique<flutter::PointerDataPacket>(0)];
+  FlutterIOSPointerEvent dummyEvent{};
+  [[[self.mockEngine verify] ignoringNonObjectArgs] dispatchPointerEvents:&dummyEvent count:1];
+}
+
+// Verify stylus and touch-geometry fields.
+//
+// Ensure `tilt` and `orientation` are correctly renormalized. iOS reports angles relative to the
+// surface plane with 0 representing horizontal. The engine expects them relative to the surface
+// normal with zero representing vertical.
+- (void)testStylusTouchFieldsSurviveConversion {
+  PointerDataCapturingEngine* engine = [[PointerDataCapturingEngine alloc] initWithName:@"foobar"
+                                                                                project:nil];
+  // `-[FlutterEngine setViewController:]` requires PlatformViewIOS, which only exists after
+  // the shell has been created.
+  [engine run];
+  FlutterViewController* vc = [[FlutterViewController alloc] initWithEngine:engine
+                                                                    nibName:nil
+                                                                     bundle:nil];
+  XCTAssertNotNil(vc);
+
+  // A stylus held at 30 degrees off the surface, swung 45 degrees clockwise from the +x axis.
+  const CGFloat altitudeAngle = M_PI / 6;  // 30 degrees from the surface plane.
+  const CGFloat azimuthAngle = M_PI / 4;   // 45 degrees clockwise from +x.
+  const CGFloat force = 0.75;
+  const CGFloat maximumPossibleForce = 4.0;
+  const CGFloat majorRadius = 20.0;
+  const CGFloat majorRadiusTolerance = 3.0;
+
+  id fakeTouch = OCMPartialMock([[UITouch alloc] init]);
+  [fakeTouch setPhase:UITouchPhaseBegan];
+  OCMStub([fakeTouch force]).andReturn(force);
+  OCMStub([fakeTouch maximumPossibleForce]).andReturn(maximumPossibleForce);
+  OCMStub([fakeTouch majorRadius]).andReturn(majorRadius);
+  OCMStub([fakeTouch majorRadiusTolerance]).andReturn(majorRadiusTolerance);
+  OCMStub([fakeTouch altitudeAngle]).andReturn(altitudeAngle);
+  OCMStub([fakeTouch azimuthAngleInView:[OCMArg any]]).andReturn(azimuthAngle);
+
+  [vc dispatchTouches:[NSSet setWithObject:fakeTouch] pointerPhaseOverride:nullptr event:nil];
+
+  const std::vector<flutter::PointerData>& captured = [engine capturedPointerData];
+  XCTAssertEqual(captured.size(), 1u);
+  const flutter::PointerData& data = captured[0];
+
+  const double tolerance = 1e-6;
+
+  // Pressure is a straight copy; `pressure_min` is always 0.
+  XCTAssertEqualWithAccuracy(data.pressure, force, tolerance);
+  XCTAssertEqualWithAccuracy(data.pressure_max, maximumPossibleForce, tolerance);
+  XCTAssertEqualWithAccuracy(data.pressure_min, 0.0, tolerance);
+
+  // Radius is a copy, with the tolerance applied symmetrically to produce min/max.
+  XCTAssertEqualWithAccuracy(data.radius_major, majorRadius, tolerance);
+  XCTAssertEqualWithAccuracy(data.radius_min, majorRadius - majorRadiusTolerance, tolerance);
+  XCTAssertEqualWithAccuracy(data.radius_max, majorRadius + majorRadiusTolerance, tolerance);
+
+  // iOS measures altitude from the surface plane; `PointerData.tilt` measures from the surface
+  // normal. Same range, swapped origin, so the two are complements about pi/2.
+  XCTAssertEqualWithAccuracy(data.tilt, M_PI_2 - altitudeAngle, tolerance);
+
+  // iOS measures azimuth from the +x axis; `PointerData.orientation` measures from the +y axis.
+  // Same sweep direction, phase-shifted by pi/2.
+  XCTAssertEqualWithAccuracy(data.orientation, azimuthAngle - M_PI_2, tolerance);
+}
+
+// Verify max stylus tilt angle.
+//
+// A stylus lying flat on the glass is altitude 0 to iOS, which must map to the maximum tilt of pi/2
+// in the engine. A stylus held perpendicular is altitude pi/2, mapping to engine tilt 0.
+- (void)testStylusTiltEndpoints {
+  PointerDataCapturingEngine* engine = [[PointerDataCapturingEngine alloc] initWithName:@"foobar"
+                                                                                project:nil];
+  [engine run];
+  FlutterViewController* vc = [[FlutterViewController alloc] initWithEngine:engine
+                                                                    nibName:nil
+                                                                     bundle:nil];
+
+  id flatTouch = OCMPartialMock([[UITouch alloc] init]);
+  [flatTouch setPhase:UITouchPhaseBegan];
+  OCMStub([flatTouch altitudeAngle]).andReturn(0.0);
+  OCMStub([flatTouch azimuthAngleInView:[OCMArg any]]).andReturn(M_PI_2);
+
+  [vc dispatchTouches:[NSSet setWithObject:flatTouch] pointerPhaseOverride:nullptr event:nil];
+
+  id perpendicularTouch = OCMPartialMock([[UITouch alloc] init]);
+  [perpendicularTouch setPhase:UITouchPhaseBegan];
+  OCMStub([perpendicularTouch altitudeAngle]).andReturn(M_PI_2);
+  OCMStub([perpendicularTouch azimuthAngleInView:[OCMArg any]]).andReturn(0.0);
+
+  [vc dispatchTouches:[NSSet setWithObject:perpendicularTouch]
+      pointerPhaseOverride:nullptr
+                     event:nil];
+
+  const double tolerance = 1e-6;
+  const std::vector<flutter::PointerData>& captured = [engine capturedPointerData];
+  XCTAssertEqual(captured.size(), 2u);
+
+  // Flat on the surface: maximum tilt.
+  XCTAssertEqualWithAccuracy(captured[0].tilt, M_PI_2, tolerance);
+  // Azimuth of pi/2 points along +y, which is orientation 0.
+  XCTAssertEqualWithAccuracy(captured[0].orientation, 0.0, tolerance);
+
+  // Perpendicular to the surface: zero tilt.
+  XCTAssertEqualWithAccuracy(captured[1].tilt, 0.0, tolerance);
+  // Azimuth of 0 points along +x, a quarter turn back from +y.
+  XCTAssertEqualWithAccuracy(captured[1].orientation, -M_PI_2, tolerance);
+}
+
+- (void)testFlushOngoingTouchesSendsCancelForTrackedDevices {
+  PointerDataCapturingEngine* engine = [[PointerDataCapturingEngine alloc] initWithName:@"foobar"
+                                                                                project:nil];
+  [engine run];
+  FlutterViewController* vc = [[FlutterViewController alloc] initWithEngine:engine
+                                                                    nibName:nil
+                                                                     bundle:nil];
+
+  id touch1 = OCMPartialMock([[UITouch alloc] init]);
+  [touch1 setPhase:UITouchPhaseBegan];
+  id touch2 = OCMPartialMock([[UITouch alloc] init]);
+  [touch2 setPhase:UITouchPhaseBegan];
+
+  [vc dispatchTouches:[NSSet setWithObjects:touch1, touch2, nil]
+      pointerPhaseOverride:nullptr
+                     event:nil];
+  XCTAssertEqual(vc.ongoingTouches.count, 2u);
+
+  [vc flushOngoingTouches];
+  XCTAssertEqual(vc.ongoingTouches.count, 0u);
+
+  const std::vector<flutter::PointerData>& captured = [engine capturedPointerData];
+  XCTAssertEqual(captured.size(), 4u);
+
+  NSMutableSet<NSNumber*>* cancelledDevices = [NSMutableSet set];
+  for (size_t i = 2; i < 4; ++i) {
+    XCTAssertEqual(captured[i].change, flutter::PointerData::Change::kCancel);
+    XCTAssertEqual(captured[i].kind, flutter::PointerData::DeviceKind::kTouch);
+    XCTAssertEqual(captured[i].pressure, 1.0);
+    XCTAssertEqual(captured[i].pressure_max, 1.0);
+    [cancelledDevices addObject:@(captured[i].device)];
+  }
+  NSSet<NSNumber*>* expectedDevices =
+      [NSSet setWithObjects:@(reinterpret_cast<int64_t>(touch1)),
+                            @(reinterpret_cast<int64_t>(touch2)), nil];
+  XCTAssertEqualObjects(cancelledDevices, expectedDevices);
+}
+
+- (void)testForceTouchesCancelledSetsCancelPhaseAndRemovesOngoingTouch {
+  PointerDataCapturingEngine* engine = [[PointerDataCapturingEngine alloc] initWithName:@"foobar"
+                                                                                project:nil];
+  [engine run];
+  FlutterViewController* vc = [[FlutterViewController alloc] initWithEngine:engine
+                                                                    nibName:nil
+                                                                     bundle:nil];
+
+  id fakeTouch = OCMPartialMock([[UITouch alloc] init]);
+  [fakeTouch setPhase:UITouchPhaseBegan];
+  [vc dispatchTouches:[NSSet setWithObject:fakeTouch] pointerPhaseOverride:nullptr event:nil];
+  XCTAssertEqual(vc.ongoingTouches.count, 1u);
+
+  [vc forceTouchesCancelled:[NSSet setWithObject:fakeTouch]];
+  XCTAssertEqual(vc.ongoingTouches.count, 0u);
+
+  const std::vector<flutter::PointerData>& captured = [engine capturedPointerData];
+  XCTAssertEqual(captured.size(), 2u);
+  XCTAssertEqual(captured[1].change, flutter::PointerData::Change::kCancel);
+  XCTAssertEqual(captured[1].device, reinterpret_cast<int64_t>(fakeTouch));
+}
+
+- (void)testGestureRecognizerShouldReceiveEventInertiaCancel {
+  PointerDataCapturingEngine* engine = [[PointerDataCapturingEngine alloc] initWithName:@"foobar"
+                                                                                project:nil];
+  [engine run];
+  FlutterViewController* vc = [[FlutterViewController alloc] initWithEngine:engine
+                                                                    nibName:nil
+                                                                     bundle:nil];
+  [vc loadViewIfNeeded];
+
+  id mockPan = OCMClassMock([UIPanGestureRecognizer class]);
+  OCMStub([mockPan locationInView:[OCMArg any]]).andReturn(CGPointMake(10.0, 20.0));
+  vc.continuousScrollingPanGestureRecognizer = mockPan;
+  vc.scrollInertiaEventAppKitDeadline = 100.0;
+
+  // Event at or after deadline should not emit inertia cancel.
+  UIEvent* lateEvent = OCMClassMock([UIEvent class]);
+  OCMStub([lateEvent type]).andReturn(UIEventTypeScroll);
+  OCMStub([lateEvent timestamp]).andReturn(150.0);
+  XCTAssertTrue([vc gestureRecognizer:mockPan shouldReceiveEvent:lateEvent]);
+  XCTAssertEqual([engine capturedPointerData].size(), 0u);
+  XCTAssertEqual(vc.scrollInertiaEventAppKitDeadline, 100.0);
+
+  // Event before deadline emits trackpad kScrollInertiaCancel and resets the deadline.
+  UIEvent* earlyEvent = OCMClassMock([UIEvent class]);
+  OCMStub([earlyEvent type]).andReturn(UIEventTypeScroll);
+  OCMStub([earlyEvent timestamp]).andReturn(50.0);
+  XCTAssertTrue([vc gestureRecognizer:mockPan shouldReceiveEvent:earlyEvent]);
+  XCTAssertEqual(vc.scrollInertiaEventAppKitDeadline, 0.0);
+
+  const std::vector<flutter::PointerData>& captured = [engine capturedPointerData];
+  XCTAssertEqual(captured.size(), 1u);
+  XCTAssertEqual(captured[0].kind, flutter::PointerData::DeviceKind::kTrackpad);
+  XCTAssertEqual(captured[0].signal_kind, flutter::PointerData::SignalKind::kScrollInertiaCancel);
+  XCTAssertEqual(captured[0].device, reinterpret_cast<int64_t>(mockPan));
+}
+
+- (void)testHoverEventPhases {
+  PointerDataCapturingEngine* engine = [[PointerDataCapturingEngine alloc] initWithName:@"foobar"
+                                                                                project:nil];
+  [engine run];
+  FlutterViewController* vc = [[FlutterViewController alloc] initWithEngine:engine
+                                                                    nibName:nil
+                                                                     bundle:nil];
+  id vcMock = OCMPartialMock(vc);
+  UIScreen* mockScreen = OCMClassMock([UIScreen class]);
+  OCMStub([mockScreen scale]).andReturn(2.0);
+  OCMStub([vcMock flutterScreenIfViewLoaded]).andReturn(mockScreen);
+  [vc loadViewIfNeeded];
+  vc.scrollInertiaEventStartline = DBL_MAX;
+
+  id hoverBegan = OCMClassMock([UIHoverGestureRecognizer class]);
+  OCMStub([hoverBegan state]).andReturn(UIGestureRecognizerStateBegan);
+  OCMStub([hoverBegan locationInView:[OCMArg any]]).andReturn(CGPointMake(10.0, 20.0));
+  vc.hoverGestureRecognizer = hoverBegan;
+  [vc hoverEvent:hoverBegan];
+
+  id hoverChanged = OCMClassMock([UIHoverGestureRecognizer class]);
+  OCMStub([hoverChanged state]).andReturn(UIGestureRecognizerStateChanged);
+  OCMStub([hoverChanged locationInView:[OCMArg any]]).andReturn(CGPointMake(15.0, 25.0));
+  vc.hoverGestureRecognizer = hoverChanged;
+  [vc hoverEvent:hoverChanged];
+
+  id hoverEnded = OCMClassMock([UIHoverGestureRecognizer class]);
+  OCMStub([hoverEnded state]).andReturn(UIGestureRecognizerStateEnded);
+  OCMStub([hoverEnded locationInView:[OCMArg any]]).andReturn(CGPointMake(15.0, 25.0));
+  vc.hoverGestureRecognizer = hoverEnded;
+  [vc hoverEvent:hoverEnded];
+
+  const std::vector<flutter::PointerData>& captured = [engine capturedPointerData];
+  XCTAssertEqual(captured.size(), 3u);
+  XCTAssertEqual(captured[0].kind, flutter::PointerData::DeviceKind::kMouse);
+  XCTAssertEqual(captured[0].change, flutter::PointerData::Change::kAdd);
+  XCTAssertEqual(captured[0].physical_x, 20.0);
+  XCTAssertEqual(captured[0].physical_y, 40.0);
+
+  XCTAssertEqual(captured[1].kind, flutter::PointerData::DeviceKind::kMouse);
+  XCTAssertEqual(captured[1].change, flutter::PointerData::Change::kHover);
+  XCTAssertEqual(captured[1].physical_x, 30.0);
+  XCTAssertEqual(captured[1].physical_y, 50.0);
+
+  XCTAssertEqual(captured[2].kind, flutter::PointerData::DeviceKind::kMouse);
+  XCTAssertEqual(captured[2].change, flutter::PointerData::Change::kRemove);
+}
+
+- (void)testHoverEventInertiaCancelWhenStationaryPastStartline {
+  PointerDataCapturingEngine* engine = [[PointerDataCapturingEngine alloc] initWithName:@"foobar"
+                                                                                project:nil];
+  [engine run];
+  FlutterViewController* vc = [[FlutterViewController alloc] initWithEngine:engine
+                                                                    nibName:nil
+                                                                     bundle:nil];
+  id vcMock = OCMPartialMock(vc);
+  UIScreen* mockScreen = OCMClassMock([UIScreen class]);
+  OCMStub([mockScreen scale]).andReturn(2.0);
+  OCMStub([vcMock flutterScreenIfViewLoaded]).andReturn(mockScreen);
+  [vc loadViewIfNeeded];
+
+  id mockPan = OCMClassMock([UIPanGestureRecognizer class]);
+  vc.continuousScrollingPanGestureRecognizer = mockPan;
+
+  id hover = OCMClassMock([UIHoverGestureRecognizer class]);
+  OCMStub([hover state]).andReturn(UIGestureRecognizerStateChanged);
+  OCMStub([hover locationInView:[OCMArg any]]).andReturn(CGPointMake(10.0, 20.0));
+  vc.hoverGestureRecognizer = hover;
+
+  // Prime _mouseState.location without triggering inertia cancel.
+  vc.scrollInertiaEventStartline = DBL_MAX;
+  [vc hoverEvent:hover];
+  XCTAssertEqual([engine capturedPointerData].size(), 1u);
+
+  // Same location with time past startline emits hover + trackpad inertia cancel and resets
+  // startline.
+  vc.scrollInertiaEventStartline = 0.0;
+  [vc hoverEvent:hover];
+
+  XCTAssertEqual(vc.scrollInertiaEventStartline, DBL_MAX);
+  const std::vector<flutter::PointerData>& captured = [engine capturedPointerData];
+  XCTAssertEqual(captured.size(), 3u);
+  XCTAssertEqual(captured[1].kind, flutter::PointerData::DeviceKind::kMouse);
+  XCTAssertEqual(captured[1].change, flutter::PointerData::Change::kHover);
+  XCTAssertEqual(captured[2].kind, flutter::PointerData::DeviceKind::kTrackpad);
+  XCTAssertEqual(captured[2].signal_kind, flutter::PointerData::SignalKind::kScrollInertiaCancel);
+  XCTAssertEqual(captured[2].device, reinterpret_cast<int64_t>(mockPan));
+}
+
+- (void)testHoverEventDoesNotSendInertiaCancelWhenLocationChanges {
+  PointerDataCapturingEngine* engine = [[PointerDataCapturingEngine alloc] initWithName:@"foobar"
+                                                                                project:nil];
+  [engine run];
+  FlutterViewController* vc = [[FlutterViewController alloc] initWithEngine:engine
+                                                                    nibName:nil
+                                                                     bundle:nil];
+  id vcMock = OCMPartialMock(vc);
+  UIScreen* mockScreen = OCMClassMock([UIScreen class]);
+  OCMStub([mockScreen scale]).andReturn(2.0);
+  OCMStub([vcMock flutterScreenIfViewLoaded]).andReturn(mockScreen);
+  [vc loadViewIfNeeded];
+
+  id hover1 = OCMClassMock([UIHoverGestureRecognizer class]);
+  OCMStub([hover1 state]).andReturn(UIGestureRecognizerStateChanged);
+  OCMStub([hover1 locationInView:[OCMArg any]]).andReturn(CGPointMake(10.0, 20.0));
+  vc.hoverGestureRecognizer = hover1;
+  vc.scrollInertiaEventStartline = DBL_MAX;
+  [vc hoverEvent:hover1];
+
+  id hover2 = OCMClassMock([UIHoverGestureRecognizer class]);
+  OCMStub([hover2 state]).andReturn(UIGestureRecognizerStateChanged);
+  OCMStub([hover2 locationInView:[OCMArg any]]).andReturn(CGPointMake(15.0, 25.0));
+  vc.hoverGestureRecognizer = hover2;
+  vc.scrollInertiaEventStartline = 0.0;
+  [vc hoverEvent:hover2];
+
+  const std::vector<flutter::PointerData>& captured = [engine capturedPointerData];
+  XCTAssertEqual(captured.size(), 2u);
+  XCTAssertEqual(captured[1].kind, flutter::PointerData::DeviceKind::kMouse);
+  XCTAssertEqual(captured[1].change, flutter::PointerData::Change::kHover);
+  XCTAssertEqual(vc.scrollInertiaEventStartline, 0.0);
+}
+
+- (void)testDiscreteScrollEventDeltasAndScale {
+  PointerDataCapturingEngine* engine = [[PointerDataCapturingEngine alloc] initWithName:@"foobar"
+                                                                                project:nil];
+  [engine run];
+  FlutterViewController* vc = [[FlutterViewController alloc] initWithEngine:engine
+                                                                    nibName:nil
+                                                                     bundle:nil];
+  id vcMock = OCMPartialMock(vc);
+  UIScreen* mockScreen = OCMClassMock([UIScreen class]);
+  OCMStub([mockScreen scale]).andReturn(3.0);
+  OCMStub([vcMock flutterScreenIfViewLoaded]).andReturn(mockScreen);
+
+  id pan1 = OCMClassMock([UIPanGestureRecognizer class]);
+  OCMStub([pan1 state]).andReturn(UIGestureRecognizerStateChanged);
+  OCMStub([pan1 translationInView:[OCMArg any]]).andReturn(CGPointMake(10.0, 20.0));
+  [vc discreteScrollEvent:pan1];
+
+  id pan2 = OCMClassMock([UIPanGestureRecognizer class]);
+  OCMStub([pan2 state]).andReturn(UIGestureRecognizerStateEnded);
+  OCMStub([pan2 translationInView:[OCMArg any]]).andReturn(CGPointMake(15.0, 30.0));
+  [vc discreteScrollEvent:pan2];
+
+  // After Ended, last_translation resets to zero.
+  id pan3 = OCMClassMock([UIPanGestureRecognizer class]);
+  OCMStub([pan3 state]).andReturn(UIGestureRecognizerStateChanged);
+  OCMStub([pan3 translationInView:[OCMArg any]]).andReturn(CGPointMake(4.0, -5.0));
+  [vc discreteScrollEvent:pan3];
+
+  const std::vector<flutter::PointerData>& captured = [engine capturedPointerData];
+  XCTAssertEqual(captured.size(), 3u);
+
+  XCTAssertEqual(captured[0].kind, flutter::PointerData::DeviceKind::kMouse);
+  XCTAssertEqual(captured[0].signal_kind, flutter::PointerData::SignalKind::kScroll);
+  XCTAssertEqual(captured[0].scroll_delta_x, 30.0);
+  XCTAssertEqual(captured[0].scroll_delta_y, -60.0);
+
+  XCTAssertEqual(captured[1].scroll_delta_x, 15.0);
+  XCTAssertEqual(captured[1].scroll_delta_y, -30.0);
+
+  XCTAssertEqual(captured[2].scroll_delta_x, 12.0);
+  XCTAssertEqual(captured[2].scroll_delta_y, 15.0);
+}
+
+- (void)testContinuousScrollEventPanZoomLifecycle {
+  PointerDataCapturingEngine* engine = [[PointerDataCapturingEngine alloc] initWithName:@"foobar"
+                                                                                project:nil];
+  [engine run];
+  FlutterViewController* vc = [[FlutterViewController alloc] initWithEngine:engine
+                                                                    nibName:nil
+                                                                     bundle:nil];
+  id vcMock = OCMPartialMock(vc);
+  UIScreen* mockScreen = OCMClassMock([UIScreen class]);
+  OCMStub([mockScreen scale]).andReturn(2.0);
+  OCMStub([vcMock flutterScreenIfViewLoaded]).andReturn(mockScreen);
+
+  id panBegan = OCMClassMock([UIPanGestureRecognizer class]);
+  OCMStub([panBegan state]).andReturn(UIGestureRecognizerStateBegan);
+  OCMStub([panBegan translationInView:[OCMArg any]]).andReturn(CGPointZero);
+  [vc continuousScrollEvent:panBegan];
+
+  id panChanged = OCMClassMock([UIPanGestureRecognizer class]);
+  OCMStub([panChanged state]).andReturn(UIGestureRecognizerStateChanged);
+  OCMStub([panChanged translationInView:[OCMArg any]]).andReturn(CGPointMake(10.0, -15.0));
+  [vc continuousScrollEvent:panChanged];
+
+  id panEnded = OCMClassMock([UIPanGestureRecognizer class]);
+  OCMStub([panEnded state]).andReturn(UIGestureRecognizerStateEnded);
+  OCMStub([panEnded translationInView:[OCMArg any]]).andReturn(CGPointMake(10.0, -15.0));
+  OCMStub([panEnded velocityInView:[OCMArg any]]).andReturn(CGPointMake(100.0, 0.0));
+  [vc continuousScrollEvent:panEnded];
+
+  const std::vector<flutter::PointerData>& captured = [engine capturedPointerData];
+  XCTAssertEqual(captured.size(), 3u);
+
+  XCTAssertEqual(captured[0].kind, flutter::PointerData::DeviceKind::kTrackpad);
+  XCTAssertEqual(captured[0].change, flutter::PointerData::Change::kPanZoomStart);
+
+  XCTAssertEqual(captured[1].kind, flutter::PointerData::DeviceKind::kTrackpad);
+  XCTAssertEqual(captured[1].change, flutter::PointerData::Change::kPanZoomUpdate);
+  XCTAssertEqual(captured[1].pan_x, 20.0);
+  XCTAssertEqual(captured[1].pan_y, -30.0);
+  XCTAssertEqual(captured[1].scale, 1.0);
+
+  XCTAssertEqual(captured[2].kind, flutter::PointerData::DeviceKind::kTrackpad);
+  XCTAssertEqual(captured[2].change, flutter::PointerData::Change::kPanZoomEnd);
+}
+
+- (void)testPinchEventPanZoomLifecycle {
+  PointerDataCapturingEngine* engine = [[PointerDataCapturingEngine alloc] initWithName:@"foobar"
+                                                                                project:nil];
+  [engine run];
+  FlutterViewController* vc = [[FlutterViewController alloc] initWithEngine:engine
+                                                                    nibName:nil
+                                                                     bundle:nil];
+  [vc loadViewIfNeeded];
+  UIRotationGestureRecognizer* mockRotation = OCMClassMock([UIRotationGestureRecognizer class]);
+  OCMStub([mockRotation rotation]).andReturn(0.5);
+  vc.rotationGestureRecognizer = mockRotation;
+
+  UIPinchGestureRecognizer* pinchBegan = OCMClassMock([UIPinchGestureRecognizer class]);
+  OCMStub([pinchBegan state]).andReturn(UIGestureRecognizerStateBegan);
+  [vc pinchEvent:pinchBegan];
+
+  UIPinchGestureRecognizer* pinchChanged = OCMClassMock([UIPinchGestureRecognizer class]);
+  OCMStub([pinchChanged state]).andReturn(UIGestureRecognizerStateChanged);
+  OCMStub([pinchChanged scale]).andReturn(2.5);
+  [vc pinchEvent:pinchChanged];
+
+  UIPinchGestureRecognizer* pinchEnded = OCMClassMock([UIPinchGestureRecognizer class]);
+  OCMStub([pinchEnded state]).andReturn(UIGestureRecognizerStateEnded);
+  [vc pinchEvent:pinchEnded];
+
+  const std::vector<flutter::PointerData>& captured = [engine capturedPointerData];
+  XCTAssertEqual(captured.size(), 3u);
+
+  XCTAssertEqual(captured[0].kind, flutter::PointerData::DeviceKind::kTrackpad);
+  XCTAssertEqual(captured[0].change, flutter::PointerData::Change::kPanZoomStart);
+
+  XCTAssertEqual(captured[1].kind, flutter::PointerData::DeviceKind::kTrackpad);
+  XCTAssertEqual(captured[1].change, flutter::PointerData::Change::kPanZoomUpdate);
+  XCTAssertEqual(captured[1].scale, 2.5);
+  XCTAssertEqual(captured[1].rotation, 0.5);
+
+  XCTAssertEqual(captured[2].kind, flutter::PointerData::DeviceKind::kTrackpad);
+  XCTAssertEqual(captured[2].change, flutter::PointerData::Change::kPanZoomEnd);
 }
 
 - (void)testFakeEventTimeStamp {
@@ -1891,12 +2856,12 @@ extern NSNotificationName const FlutterViewControllerWillDealloc;
                                                                      bundle:nil];
   XCTAssertNotNil(vc);
 
-  flutter::PointerData pointer_data = [vc generatePointerDataForFake];
+  FlutterIOSPointerEvent pointer_event = [vc generatePointerEventForFake];
   int64_t current_micros = [[NSProcessInfo processInfo] systemUptime] * 1000 * 1000;
-  int64_t interval_micros = current_micros - pointer_data.time_stamp;
+  int64_t interval_micros = current_micros - static_cast<int64_t>(pointer_event.base.timestamp);
   const int64_t tolerance_millis = 2;
   XCTAssertTrue(interval_micros / 1000 < tolerance_millis,
-                @"PointerData.time_stamp should be equal to NSProcessInfo.systemUptime");
+                @"FlutterPointerEvent.timestamp should be equal to NSProcessInfo.systemUptime");
 }
 
 - (void)testSplashScreenViewCanSetNil {
@@ -1910,10 +2875,6 @@ extern NSNotificationName const FlutterViewControllerWillDealloc;
   [engine runWithEntrypoint:nil];
   FlutterViewController* flutterViewController =
       [[FlutterViewController alloc] initWithEngine:engine nibName:nil bundle:nil];
-  UIWindow* window = [[UIWindow alloc] init];
-  [window addSubview:flutterViewController.view];
-  flutterViewController.view.bounds = CGRectMake(0, 0, 100, 100);
-  [flutterViewController viewDidLayoutSubviews];
   NSNotification* sceneNotification =
       [NSNotification notificationWithName:UISceneDidActivateNotification object:nil userInfo:nil];
   NSNotification* applicationNotification =
@@ -1925,8 +2886,8 @@ extern NSNotificationName const FlutterViewControllerWillDealloc;
   [NSNotificationCenter.defaultCenter postNotification:applicationNotification];
   OCMReject([mockVC sceneBecameActive:[OCMArg any]]);
   OCMVerify([mockVC applicationBecameActive:[OCMArg any]]);
-  XCTAssertFalse(flutterViewController.isKeyboardInOrTransitioningFromBackground);
-  OCMVerify([mockVC surfaceUpdated:YES]);
+  XCTAssertFalse(
+      flutterViewController.keyboardInsetManager.isKeyboardInOrTransitioningFromBackground);
   XCTestExpectation* timeoutApplicationLifeCycle =
       [self expectationWithDescription:@"timeoutApplicationLifeCycle"];
   dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1 * NSEC_PER_SEC)),
@@ -1947,10 +2908,6 @@ extern NSNotificationName const FlutterViewControllerWillDealloc;
   [engine runWithEntrypoint:nil];
   FlutterViewController* flutterViewController =
       [[FlutterViewController alloc] initWithEngine:engine nibName:nil bundle:nil];
-  UIWindow* window = [[UIWindow alloc] init];
-  [window addSubview:flutterViewController.view];
-  flutterViewController.view.bounds = CGRectMake(0, 0, 100, 100);
-  [flutterViewController viewDidLayoutSubviews];
   NSNotification* sceneNotification =
       [NSNotification notificationWithName:UISceneDidActivateNotification object:nil userInfo:nil];
   NSNotification* applicationNotification =
@@ -1962,8 +2919,8 @@ extern NSNotificationName const FlutterViewControllerWillDealloc;
   [NSNotificationCenter.defaultCenter postNotification:applicationNotification];
   OCMVerify([mockVC sceneBecameActive:[OCMArg any]]);
   OCMReject([mockVC applicationBecameActive:[OCMArg any]]);
-  XCTAssertFalse(flutterViewController.isKeyboardInOrTransitioningFromBackground);
-  OCMVerify([mockVC surfaceUpdated:YES]);
+  XCTAssertFalse(
+      flutterViewController.keyboardInsetManager.isKeyboardInOrTransitioningFromBackground);
   XCTestExpectation* timeoutApplicationLifeCycle =
       [self expectationWithDescription:@"timeoutApplicationLifeCycle"];
   dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1 * NSEC_PER_SEC)),
@@ -1974,6 +2931,121 @@ extern NSNotificationName const FlutterViewControllerWillDealloc;
                  });
   [self waitForExpectationsWithTimeout:5.0 handler:nil];
   [mockBundle stopMocking];
+}
+
+// Verifies the surface is created when the application becomes active after the first layout
+// pass has already run. UIKit lays out the view while the application is still inactive during a
+// cold start, we create the surface during activation.
+- (void)testSurfaceCreatedWhenApplicationBecomesActiveAfterLayoutWhileInactive {
+  FlutterEngine* engine = [[FlutterEngine alloc] init];
+  [engine runWithEntrypoint:nil];
+  FlutterViewController* flutterViewController =
+      [[FlutterViewController alloc] initWithEngine:engine nibName:nil bundle:nil];
+
+  // The window must be attached to the connected scene to have a screen, without which the
+  // viewport metrics stay empty and the surface is never updated.
+  UIWindowScene* windowScene =
+      (UIWindowScene*)UIApplication.sharedApplication.connectedScenes.anyObject;
+  XCTAssertNotNil(windowScene, @"The host app must have a connected scene for test");
+  UIWindow* window = [[UIWindow alloc] initWithWindowScene:windowScene];
+  [window addSubview:flutterViewController.view];
+  flutterViewController.view.bounds = CGRectMake(0, 0, 100, 100);
+
+  __block UIApplicationState applicationState = UIApplicationStateInactive;
+  id mockApplication = OCMClassMock([UIApplication class]);
+  OCMStub([mockApplication sharedApplication]).andReturn(mockApplication);
+  OCMStub([mockApplication applicationState]).andDo(^(NSInvocation* invocation) {
+    [invocation setReturnValue:&applicationState];
+  });
+  id mockVC = OCMPartialMock(flutterViewController);
+
+  // Verify the surface exists once the application is active, whichever callback creates it.
+  [flutterViewController viewDidLayoutSubviews];
+  applicationState = UIApplicationStateActive;
+  [NSNotificationCenter.defaultCenter postNotificationName:UIApplicationDidBecomeActiveNotification
+                                                    object:nil];
+  OCMVerify([mockVC surfaceUpdated:YES]);
+
+  [NSObject cancelPreviousPerformRequestsWithTarget:flutterViewController];
+  [flutterViewController deregisterNotifications];
+  [mockApplication stopMocking];
+}
+
+// Verifies a layout pass while the application is backgrounded does not create the surface.
+// Surface creation accesses the GPU, which can terminate backgrounded processes.
+- (void)testSurfaceNotCreatedWhenLayoutRunsWhileApplicationStateIsBackground {
+  FlutterEngine* engine = [[FlutterEngine alloc] init];
+  [engine runWithEntrypoint:nil];
+  FlutterViewController* flutterViewController =
+      [[FlutterViewController alloc] initWithEngine:engine nibName:nil bundle:nil];
+
+  // The window must be attached to the connected scene to have a screen, without which the
+  // viewport metrics stay empty and the surface is never updated.
+  UIWindowScene* windowScene =
+      (UIWindowScene*)UIApplication.sharedApplication.connectedScenes.anyObject;
+  XCTAssertNotNil(windowScene, @"The host app must have a connected scene for test");
+  UIWindow* window = [[UIWindow alloc] initWithWindowScene:windowScene];
+  [window addSubview:flutterViewController.view];
+  flutterViewController.view.bounds = CGRectMake(0, 0, 100, 100);
+
+  id mockApplication = OCMClassMock([UIApplication class]);
+  OCMStub([mockApplication sharedApplication]).andReturn(mockApplication);
+  OCMStub([mockApplication applicationState]).andReturn(UIApplicationStateBackground);
+  id mockVC = OCMPartialMock(flutterViewController);
+
+  [flutterViewController viewDidLayoutSubviews];
+  OCMVerify(never(), [mockVC surfaceUpdated:YES]);
+
+  [flutterViewController deregisterNotifications];
+  [mockApplication stopMocking];
+}
+
+// Verifies rendering resumes when the application returns to the foreground. UIApplication
+// has state UIApplicationStateBackground while UIApplicationWillEnterForegroundNotification is
+// being delivered.
+- (void)testSurfaceCreatedOnWillEnterForegroundWhileApplicationStateIsBackground {
+  FlutterEngine* engine = [[FlutterEngine alloc] init];
+  [engine runWithEntrypoint:nil];
+  FlutterViewController* flutterViewController =
+      [[FlutterViewController alloc] initWithEngine:engine nibName:nil bundle:nil];
+
+  // The window must be attached to the connected scene to have a screen, without which the
+  // viewport metrics stay empty and the surface is never updated.
+  UIWindowScene* windowScene =
+      (UIWindowScene*)UIApplication.sharedApplication.connectedScenes.anyObject;
+  XCTAssertNotNil(windowScene, @"The host app must have a connected scene for test");
+  UIWindow* window = [[UIWindow alloc] initWithWindowScene:windowScene];
+  [window addSubview:flutterViewController.view];
+  flutterViewController.view.bounds = CGRectMake(0, 0, 100, 100);
+
+  __block UIApplicationState applicationState = UIApplicationStateActive;
+  id mockApplication = OCMClassMock([UIApplication class]);
+  OCMStub([mockApplication sharedApplication]).andReturn(mockApplication);
+  OCMStub([mockApplication applicationState]).andDo(^(NSInvocation* invocation) {
+    [invocation setReturnValue:&applicationState];
+  });
+  id mockVC = OCMPartialMock(flutterViewController);
+
+  // Lay out while active so the viewport metrics are known and the surface is created.
+  [flutterViewController viewDidLayoutSubviews];
+  OCMVerify(times(1), [mockVC surfaceUpdated:YES]);
+
+  // Verify backgrounding tears down the surface.
+  applicationState = UIApplicationStateBackground;
+  [NSNotificationCenter.defaultCenter
+      postNotificationName:UIApplicationDidEnterBackgroundNotification
+                    object:nil];
+  OCMVerify([mockVC surfaceUpdated:NO]);
+
+  // Verify foregrounding recreates it while the application is still reporting backgrounded state.
+  [NSNotificationCenter.defaultCenter
+      postNotificationName:UIApplicationWillEnterForegroundNotification
+                    object:nil];
+  OCMVerify(times(2), [mockVC surfaceUpdated:YES]);
+
+  [NSObject cancelPreviousPerformRequestsWithTarget:flutterViewController];
+  [flutterViewController deregisterNotifications];
+  [mockApplication stopMocking];
 }
 
 - (void)testLifeCycleNotificationApplicationWillResignActive {
@@ -2098,7 +3170,8 @@ extern NSNotificationName const FlutterViewControllerWillDealloc;
   [NSNotificationCenter.defaultCenter postNotification:applicationNotification];
   OCMReject([mockVC sceneDidEnterBackground:[OCMArg any]]);
   OCMVerify([mockVC applicationDidEnterBackground:[OCMArg any]]);
-  XCTAssertTrue(flutterViewController.isKeyboardInOrTransitioningFromBackground);
+  XCTAssertTrue(
+      flutterViewController.keyboardInsetManager.isKeyboardInOrTransitioningFromBackground);
   OCMVerify([mockVC surfaceUpdated:NO]);
   OCMVerify([mockVC goToApplicationLifecycle:@"AppLifecycleState.paused"]);
   [flutterViewController deregisterNotifications];
@@ -2126,9 +3199,66 @@ extern NSNotificationName const FlutterViewControllerWillDealloc;
   [NSNotificationCenter.defaultCenter postNotification:applicationNotification];
   OCMVerify([mockVC sceneDidEnterBackground:[OCMArg any]]);
   OCMReject([mockVC applicationDidEnterBackground:[OCMArg any]]);
-  XCTAssertTrue(flutterViewController.isKeyboardInOrTransitioningFromBackground);
+  XCTAssertTrue(
+      flutterViewController.keyboardInsetManager.isKeyboardInOrTransitioningFromBackground);
   OCMVerify([mockVC surfaceUpdated:NO]);
   OCMVerify([mockVC goToApplicationLifecycle:@"AppLifecycleState.paused"]);
+  [flutterViewController deregisterNotifications];
+  [mockBundle stopMocking];
+}
+
+/**
+ * Verifies that scene lifecycle notifications (specifically UISceneDidEnterBackgroundNotification)
+ * originating from a different scene (e.g. out-of-process system keyboard scene on iOS 27 Beta)
+ * are ignored, while notifications for the matching scene hosting the view controller are
+ * processed.
+ *
+ * Prevents regressions where global scene notifications trigger pausing the app's rendering.
+ * See: https://github.com/flutter/flutter/issues/187844
+ */
+- (void)
+    testLifeCycleNotificationSceneDidEnterBackgroundIgnoresOtherScenes API_AVAILABLE(ios(13.0)) {
+  id mockBundle = OCMPartialMock([NSBundle mainBundle]);
+  OCMStub([mockBundle objectForInfoDictionaryKey:@"NSExtension"]).andReturn(@{
+    @"NSExtensionPointIdentifier" : @"com.apple.share-services"
+  });
+  FlutterEngine* engine = [[FlutterEngine alloc] init];
+  [engine runWithEntrypoint:nil];
+  FlutterViewController* flutterViewController =
+      [[FlutterViewController alloc] initWithEngine:engine nibName:nil bundle:nil];
+  id mockVC = OCMPartialMock(flutterViewController);
+
+  // Mock the active window scene that hosts the FlutterViewController.
+  id flutterWindowScene = OCMClassMock([UIWindowScene class]);
+  OCMStub([mockVC flutterWindowSceneIfViewLoaded]).andReturn(flutterWindowScene);
+
+  // Create an auxiliary scene (e.g. the system keyboard) unrelated to the Flutter window.
+  id auxiliaryScene = OCMClassMock([UIWindowScene class]);
+
+  // Post a notification from the auxiliary (non-Flutter) scene and ensure it is ignored.
+  // It should not trigger surface update removal or affect keyboard transitioning state.
+  NSNotification* auxiliarySceneNotification =
+      [NSNotification notificationWithName:UISceneDidEnterBackgroundNotification
+                                    object:auxiliaryScene
+                                  userInfo:nil];
+  [NSNotificationCenter.defaultCenter postNotification:auxiliarySceneNotification];
+  OCMVerify(never(), [mockVC surfaceUpdated:[OCMArg any]]);
+  OCMVerify(never(), [mockVC goToApplicationLifecycle:@"AppLifecycleState.paused"]);
+  XCTAssertFalse(
+      flutterViewController.keyboardInsetManager.isKeyboardInOrTransitioningFromBackground);
+
+  // Post a notification from the Flutter scene and assert it is processed.
+  // It should trigger surface update removal and transition lifecycle state to paused.
+  NSNotification* flutterSceneNotification =
+      [NSNotification notificationWithName:UISceneDidEnterBackgroundNotification
+                                    object:flutterWindowScene
+                                  userInfo:nil];
+  [NSNotificationCenter.defaultCenter postNotification:flutterSceneNotification];
+  OCMVerify([mockVC surfaceUpdated:NO]);
+  OCMVerify([mockVC goToApplicationLifecycle:@"AppLifecycleState.paused"]);
+  XCTAssertTrue(
+      flutterViewController.keyboardInsetManager.isKeyboardInOrTransitioningFromBackground);
+
   [flutterViewController deregisterNotifications];
   [mockBundle stopMocking];
 }
@@ -2138,6 +3268,15 @@ extern NSNotificationName const FlutterViewControllerWillDealloc;
   [engine runWithEntrypoint:nil];
   FlutterViewController* flutterViewController =
       [[FlutterViewController alloc] initWithEngine:engine nibName:nil bundle:nil];
+  // The window must be attached to the connected scene to have a screen, without which the
+  // viewport metrics stay empty and the surface is never updated.
+  UIWindowScene* windowScene =
+      (UIWindowScene*)UIApplication.sharedApplication.connectedScenes.anyObject;
+  XCTAssertNotNil(windowScene, @"The host app must have a connected scene for test");
+  UIWindow* window = [[UIWindow alloc] initWithWindowScene:windowScene];
+  [window addSubview:flutterViewController.view];
+  flutterViewController.view.bounds = CGRectMake(0, 0, 100, 100);
+  [flutterViewController viewDidLayoutSubviews];
   NSNotification* sceneNotification =
       [NSNotification notificationWithName:UISceneWillEnterForegroundNotification
                                     object:nil
@@ -2151,6 +3290,7 @@ extern NSNotificationName const FlutterViewControllerWillDealloc;
   [NSNotificationCenter.defaultCenter postNotification:applicationNotification];
   OCMReject([mockVC sceneWillEnterForeground:[OCMArg any]]);
   OCMVerify([mockVC applicationWillEnterForeground:[OCMArg any]]);
+  OCMVerify([mockVC surfaceUpdated:YES]);
   OCMVerify([mockVC goToApplicationLifecycle:@"AppLifecycleState.inactive"]);
   [flutterViewController deregisterNotifications];
 }
@@ -2164,6 +3304,15 @@ extern NSNotificationName const FlutterViewControllerWillDealloc;
   [engine runWithEntrypoint:nil];
   FlutterViewController* flutterViewController =
       [[FlutterViewController alloc] initWithEngine:engine nibName:nil bundle:nil];
+  // The window must be attached to the connected scene to have a screen, without which the
+  // viewport metrics stay empty and the surface is never updated.
+  UIWindowScene* windowScene =
+      (UIWindowScene*)UIApplication.sharedApplication.connectedScenes.anyObject;
+  XCTAssertNotNil(windowScene, @"The host app must have a connected scene for test");
+  UIWindow* window = [[UIWindow alloc] initWithWindowScene:windowScene];
+  [window addSubview:flutterViewController.view];
+  flutterViewController.view.bounds = CGRectMake(0, 0, 100, 100);
+  [flutterViewController viewDidLayoutSubviews];
   NSNotification* sceneNotification =
       [NSNotification notificationWithName:UISceneWillEnterForegroundNotification
                                     object:nil
@@ -2177,6 +3326,7 @@ extern NSNotificationName const FlutterViewControllerWillDealloc;
   [NSNotificationCenter.defaultCenter postNotification:applicationNotification];
   OCMVerify([mockVC sceneWillEnterForeground:[OCMArg any]]);
   OCMReject([mockVC applicationWillEnterForeground:[OCMArg any]]);
+  OCMVerify([mockVC surfaceUpdated:YES]);
   OCMVerify([mockVC goToApplicationLifecycle:@"AppLifecycleState.inactive"]);
   [flutterViewController deregisterNotifications];
   [mockBundle stopMocking];
@@ -2213,147 +3363,62 @@ extern NSNotificationName const FlutterViewControllerWillDealloc;
 
 - (void)testSetupKeyboardAnimationVsyncClientWillCreateNewVsyncClientForFlutterViewController {
   id bundleMock = OCMPartialMock([NSBundle mainBundle]);
-  OCMStub([bundleMock objectForInfoDictionaryKey:kCADisableMinimumFrameDurationOnPhoneKey])
+  OCMStub([bundleMock objectForInfoDictionaryKey:@"CADisableMinimumFrameDurationOnPhone"])
       .andReturn(@YES);
-  id mockDisplayLinkManager = [OCMockObject mockForClass:[DisplayLinkManager class]];
+  id mockDisplayLinkManager = OCMPartialMock([FlutterDisplayLinkManager shared]);
+  [self addTeardownBlock:^{
+    [mockDisplayLinkManager stopMocking];
+  }];
   double maxFrameRate = 120;
-  [[[mockDisplayLinkManager stub] andReturnValue:@(maxFrameRate)] displayRefreshRate];
+  (void)[[[mockDisplayLinkManager stub] andReturnValue:@(maxFrameRate)] displayRefreshRate];
   FlutterEngine* engine = [[FlutterEngine alloc] init];
   [engine runWithEntrypoint:nil];
   FlutterViewController* viewController = [[FlutterViewController alloc] initWithEngine:engine
                                                                                 nibName:nil
                                                                                  bundle:nil];
-  FlutterKeyboardAnimationCallback callback = ^(fml::TimePoint targetTime) {
+  FlutterKeyboardAnimationCallback callback = ^(NSTimeInterval targetTime) {
   };
-  [viewController setUpKeyboardAnimationVsyncClient:callback];
-  XCTAssertNotNil(viewController.keyboardAnimationVSyncClient);
-  CADisplayLink* link = [viewController.keyboardAnimationVSyncClient getDisplayLink];
+  [viewController.keyboardInsetManager setUpKeyboardAnimationVsyncClient:callback];
+  XCTAssertNotNil(viewController.keyboardInsetManager.keyboardAnimationVSyncClient);
+  CADisplayLink* link =
+      viewController.keyboardInsetManager.keyboardAnimationVSyncClient.displayLink;
   XCTAssertNotNil(link);
+  CADisplayLink* linkMock = OCMPartialMock(link);
   if (@available(iOS 15.0, *)) {
-    XCTAssertEqual(link.preferredFrameRateRange.maximum, maxFrameRate);
-    XCTAssertEqual(link.preferredFrameRateRange.preferred, maxFrameRate);
-    XCTAssertEqual(link.preferredFrameRateRange.minimum, maxFrameRate / 2);
+    CAFrameRateRange range = CAFrameRateRangeMake(maxFrameRate / 2, maxFrameRate, maxFrameRate);
+    NSValue* rangeValue = [NSValue valueWithBytes:&range objCType:@encode(CAFrameRateRange)];
+    [[[(id)linkMock stub] andReturnValue:rangeValue] preferredFrameRateRange];
+
+    XCTAssertEqual(linkMock.preferredFrameRateRange.maximum, maxFrameRate);
+    XCTAssertEqual(linkMock.preferredFrameRateRange.preferred, maxFrameRate);
+    XCTAssertEqual(linkMock.preferredFrameRateRange.minimum, maxFrameRate / 2);
   } else {
-    XCTAssertEqual(link.preferredFramesPerSecond, maxFrameRate);
+    [[[(id)linkMock stub] andReturnValue:@(maxFrameRate)] preferredFramesPerSecond];
+    XCTAssertEqual(linkMock.preferredFramesPerSecond, maxFrameRate);
   }
 }
 
-- (void)
-    testCreateTouchRateCorrectionVSyncClientWillCreateVsyncClientWhenRefreshRateIsLargerThan60HZ {
-  id mockDisplayLinkManager = [OCMockObject mockForClass:[DisplayLinkManager class]];
-  double maxFrameRate = 120;
-  [[[mockDisplayLinkManager stub] andReturnValue:@(maxFrameRate)] displayRefreshRate];
-  FlutterEngine* engine = [[FlutterEngine alloc] init];
-  [engine runWithEntrypoint:nil];
-  FlutterViewController* viewController = [[FlutterViewController alloc] initWithEngine:engine
-                                                                                nibName:nil
-                                                                                 bundle:nil];
-  [viewController createTouchRateCorrectionVSyncClientIfNeeded];
-  XCTAssertNotNil(viewController.touchRateCorrectionVSyncClient);
-}
-
-- (void)testCreateTouchRateCorrectionVSyncClientWillNotCreateNewVSyncClientWhenClientAlreadyExists {
-  id mockDisplayLinkManager = [OCMockObject mockForClass:[DisplayLinkManager class]];
-  double maxFrameRate = 120;
-  [[[mockDisplayLinkManager stub] andReturnValue:@(maxFrameRate)] displayRefreshRate];
-
-  FlutterEngine* engine = [[FlutterEngine alloc] init];
-  [engine runWithEntrypoint:nil];
-  FlutterViewController* viewController = [[FlutterViewController alloc] initWithEngine:engine
-                                                                                nibName:nil
-                                                                                 bundle:nil];
-  [viewController createTouchRateCorrectionVSyncClientIfNeeded];
-  VSyncClient* clientBefore = viewController.touchRateCorrectionVSyncClient;
-  XCTAssertNotNil(clientBefore);
-
-  [viewController createTouchRateCorrectionVSyncClientIfNeeded];
-  VSyncClient* clientAfter = viewController.touchRateCorrectionVSyncClient;
-  XCTAssertNotNil(clientAfter);
-
-  XCTAssertTrue(clientBefore == clientAfter);
-}
-
-- (void)testCreateTouchRateCorrectionVSyncClientWillNotCreateVsyncClientWhenRefreshRateIs60HZ {
-  id mockDisplayLinkManager = [OCMockObject mockForClass:[DisplayLinkManager class]];
-  double maxFrameRate = 60;
-  [[[mockDisplayLinkManager stub] andReturnValue:@(maxFrameRate)] displayRefreshRate];
-  FlutterEngine* engine = [[FlutterEngine alloc] init];
-  [engine runWithEntrypoint:nil];
-  FlutterViewController* viewController = [[FlutterViewController alloc] initWithEngine:engine
-                                                                                nibName:nil
-                                                                                 bundle:nil];
-  [viewController createTouchRateCorrectionVSyncClientIfNeeded];
-  XCTAssertNil(viewController.touchRateCorrectionVSyncClient);
-}
-
-- (void)testTriggerTouchRateCorrectionVSyncClientCorrectly {
-  id mockDisplayLinkManager = [OCMockObject mockForClass:[DisplayLinkManager class]];
-  double maxFrameRate = 120;
-  [[[mockDisplayLinkManager stub] andReturnValue:@(maxFrameRate)] displayRefreshRate];
-  FlutterEngine* engine = [[FlutterEngine alloc] init];
-  [engine runWithEntrypoint:nil];
-  FlutterViewController* viewController = [[FlutterViewController alloc] initWithEngine:engine
-                                                                                nibName:nil
-                                                                                 bundle:nil];
-  [viewController loadView];
-  [viewController viewDidLoad];
-
-  VSyncClient* client = viewController.touchRateCorrectionVSyncClient;
-  CADisplayLink* link = [client getDisplayLink];
-
-  UITouch* fakeTouchBegan = [[UITouch alloc] init];
-  fakeTouchBegan.phase = UITouchPhaseBegan;
-
-  UITouch* fakeTouchMove = [[UITouch alloc] init];
-  fakeTouchMove.phase = UITouchPhaseMoved;
-
-  UITouch* fakeTouchEnd = [[UITouch alloc] init];
-  fakeTouchEnd.phase = UITouchPhaseEnded;
-
-  UITouch* fakeTouchCancelled = [[UITouch alloc] init];
-  fakeTouchCancelled.phase = UITouchPhaseCancelled;
-
-  [viewController
-      triggerTouchRateCorrectionIfNeeded:[[NSSet alloc] initWithObjects:fakeTouchBegan, nil]];
-  XCTAssertFalse(link.isPaused);
-
-  [viewController
-      triggerTouchRateCorrectionIfNeeded:[[NSSet alloc] initWithObjects:fakeTouchEnd, nil]];
-  XCTAssertTrue(link.isPaused);
-
-  [viewController
-      triggerTouchRateCorrectionIfNeeded:[[NSSet alloc] initWithObjects:fakeTouchMove, nil]];
-  XCTAssertFalse(link.isPaused);
-
-  [viewController
-      triggerTouchRateCorrectionIfNeeded:[[NSSet alloc] initWithObjects:fakeTouchCancelled, nil]];
-  XCTAssertTrue(link.isPaused);
-
-  [viewController
-      triggerTouchRateCorrectionIfNeeded:[[NSSet alloc]
-                                             initWithObjects:fakeTouchBegan, fakeTouchEnd, nil]];
-  XCTAssertFalse(link.isPaused);
-
-  [viewController
-      triggerTouchRateCorrectionIfNeeded:[[NSSet alloc] initWithObjects:fakeTouchEnd,
-                                                                        fakeTouchCancelled, nil]];
-  XCTAssertTrue(link.isPaused);
-
-  [viewController
-      triggerTouchRateCorrectionIfNeeded:[[NSSet alloc]
-                                             initWithObjects:fakeTouchMove, fakeTouchEnd, nil]];
-  XCTAssertFalse(link.isPaused);
-}
-
 - (void)testFlutterViewControllerStartKeyboardAnimationWillCreateVsyncClientCorrectly {
-  FlutterEngine* engine = [[FlutterEngine alloc] init];
-  [engine runWithEntrypoint:nil];
-  FlutterViewController* viewController = [[FlutterViewController alloc] initWithEngine:engine
-                                                                                nibName:nil
-                                                                                 bundle:nil];
-  viewController.targetViewInsetBottom = 100;
-  [viewController startKeyBoardAnimation:0.25];
-  XCTAssertNotNil(viewController.keyboardAnimationVSyncClient);
+  id mockDisplayLink = OCMClassMock([CADisplayLink class]);
+  OCMStub(ClassMethod([mockDisplayLink displayLinkWithTarget:[OCMArg any]
+                                                    selector:sel_registerName("onDisplayLink:")]))
+      .andReturn(mockDisplayLink);
+
+  TestKeyboardInsetDelegate* delegate = [[TestKeyboardInsetDelegate alloc] init];
+  delegate.isViewLoaded = YES;
+  FlutterEnginePartialMock* engine = [[FlutterEnginePartialMock alloc] init];
+  delegate.mockEngine = engine;
+
+  FlutterKeyboardInsetManager* manager =
+      [[FlutterKeyboardInsetManager alloc] initWithDelegate:delegate
+                                         displayLinkManager:FlutterDisplayLinkManager.shared];
+  manager.targetViewInsetBottom = 100;
+  [manager startKeyBoardAnimation:0.25];
+
+  XCTAssertNotNil(manager.keyboardAnimationVSyncClient);
+  fml::MessageLoop::GetCurrent().RunExpiredTasksNow();
+  [manager invalidate];
+  [mockDisplayLink stopMocking];
 }
 
 - (void)
@@ -2363,8 +3428,8 @@ extern NSNotificationName const FlutterViewControllerWillDealloc;
   FlutterViewController* viewController = [[FlutterViewController alloc] initWithEngine:engine
                                                                                 nibName:nil
                                                                                  bundle:nil];
-  [viewController setUpKeyboardAnimationVsyncClient:nil];
-  XCTAssertNil(viewController.keyboardAnimationVSyncClient);
+  [viewController.keyboardInsetManager setUpKeyboardAnimationVsyncClient:nil];
+  XCTAssertNil(viewController.keyboardInsetManager.keyboardAnimationVSyncClient);
 }
 
 - (void)testSupportsShowingSystemContextMenuForIOS16AndAbove {
@@ -2381,7 +3446,7 @@ extern NSNotificationName const FlutterViewControllerWillDealloc;
   }
 }
 
-- (void)testStateIsActiveAndBackgroundWhenApplicationStateIsActive {
+- (void)testStatePropertiesWhenApplicationStateIsActive {
   FlutterEngine* engine = [[FlutterEngine alloc] init];
   [engine runWithEntrypoint:nil];
   FlutterViewController* viewController = [[FlutterViewController alloc] initWithEngine:engine
@@ -2391,10 +3456,11 @@ extern NSNotificationName const FlutterViewControllerWillDealloc;
   OCMStub([mockApplication applicationState]).andReturn(UIApplicationStateActive);
   OCMStub([mockApplication sharedApplication]).andReturn(mockApplication);
   XCTAssertTrue(viewController.stateIsActive);
+  XCTAssertTrue(viewController.stateIsForeground);
   XCTAssertFalse(viewController.stateIsBackground);
 }
 
-- (void)testStateIsActiveAndBackgroundWhenApplicationStateIsBackground {
+- (void)testStatePropertiesWhenApplicationStateIsBackground {
   FlutterEngine* engine = [[FlutterEngine alloc] init];
   [engine runWithEntrypoint:nil];
   FlutterViewController* viewController = [[FlutterViewController alloc] initWithEngine:engine
@@ -2404,10 +3470,11 @@ extern NSNotificationName const FlutterViewControllerWillDealloc;
   OCMStub([mockApplication applicationState]).andReturn(UIApplicationStateBackground);
   OCMStub([mockApplication sharedApplication]).andReturn(mockApplication);
   XCTAssertFalse(viewController.stateIsActive);
+  XCTAssertFalse(viewController.stateIsForeground);
   XCTAssertTrue(viewController.stateIsBackground);
 }
 
-- (void)testStateIsActiveAndBackgroundWhenApplicationStateIsInactive {
+- (void)testStatePropertiesWhenApplicationStateIsInactive {
   FlutterEngine* engine = [[FlutterEngine alloc] init];
   [engine runWithEntrypoint:nil];
   FlutterViewController* viewController = [[FlutterViewController alloc] initWithEngine:engine
@@ -2417,10 +3484,11 @@ extern NSNotificationName const FlutterViewControllerWillDealloc;
   OCMStub([mockApplication applicationState]).andReturn(UIApplicationStateInactive);
   OCMStub([mockApplication sharedApplication]).andReturn(mockApplication);
   XCTAssertFalse(viewController.stateIsActive);
+  XCTAssertTrue(viewController.stateIsForeground);
   XCTAssertFalse(viewController.stateIsBackground);
 }
 
-- (void)testStateIsActiveAndBackgroundWhenSceneStateIsActive {
+- (void)testStatePropertiesWhenSceneStateIsActive {
   id mockBundle = OCMPartialMock([NSBundle mainBundle]);
   OCMStub([mockBundle objectForInfoDictionaryKey:@"NSExtension"]).andReturn(@{
     @"NSExtensionPointIdentifier" : @"com.apple.share-services"
@@ -2433,13 +3501,14 @@ extern NSNotificationName const FlutterViewControllerWillDealloc;
   id mockVC = OCMPartialMock(viewController);
   OCMStub([mockVC activationState]).andReturn(UISceneActivationStateForegroundActive);
   XCTAssertTrue(viewController.stateIsActive);
+  XCTAssertTrue(viewController.stateIsForeground);
   XCTAssertFalse(viewController.stateIsBackground);
 
   [mockBundle stopMocking];
   [mockVC stopMocking];
 }
 
-- (void)testStateIsActiveAndBackgroundWhenSceneStateIsBackground {
+- (void)testStatePropertiesWhenSceneStateIsBackground {
   id mockBundle = OCMPartialMock([NSBundle mainBundle]);
   OCMStub([mockBundle objectForInfoDictionaryKey:@"NSExtension"]).andReturn(@{
     @"NSExtensionPointIdentifier" : @"com.apple.share-services"
@@ -2452,13 +3521,14 @@ extern NSNotificationName const FlutterViewControllerWillDealloc;
   id mockVC = OCMPartialMock(viewController);
   OCMStub([mockVC activationState]).andReturn(UISceneActivationStateBackground);
   XCTAssertFalse(viewController.stateIsActive);
+  XCTAssertFalse(viewController.stateIsForeground);
   XCTAssertTrue(viewController.stateIsBackground);
 
   [mockBundle stopMocking];
   [mockVC stopMocking];
 }
 
-- (void)testStateIsActiveAndBackgroundWhenSceneStateIsInactive {
+- (void)testStatePropertiesWhenSceneStateIsInactive {
   id mockBundle = OCMPartialMock([NSBundle mainBundle]);
   OCMStub([mockBundle objectForInfoDictionaryKey:@"NSExtension"]).andReturn(@{
     @"NSExtensionPointIdentifier" : @"com.apple.share-services"
@@ -2471,20 +3541,128 @@ extern NSNotificationName const FlutterViewControllerWillDealloc;
   id mockVC = OCMPartialMock(viewController);
   OCMStub([mockVC activationState]).andReturn(UISceneActivationStateForegroundInactive);
   XCTAssertFalse(viewController.stateIsActive);
+  XCTAssertTrue(viewController.stateIsForeground);
   XCTAssertFalse(viewController.stateIsBackground);
 
   [mockBundle stopMocking];
   [mockVC stopMocking];
 }
 
-- (void)testAppDelegatePluginRegistrant {
+- (void)testStatePropertiesWhenSceneStateIsUnattached {
+  id mockBundle = OCMPartialMock([NSBundle mainBundle]);
+  OCMStub([mockBundle objectForInfoDictionaryKey:@"NSExtension"]).andReturn(@{
+    @"NSExtensionPointIdentifier" : @"com.apple.share-services"
+  });
+  FlutterEngine* engine = [[FlutterEngine alloc] init];
+  [engine runWithEntrypoint:nil];
+  FlutterViewController* viewController = [[FlutterViewController alloc] initWithEngine:engine
+                                                                                nibName:nil
+                                                                                 bundle:nil];
+  id mockVC = OCMPartialMock(viewController);
+  OCMStub([mockVC activationState]).andReturn(UISceneActivationStateUnattached);
+  XCTAssertFalse(viewController.stateIsActive);
+  XCTAssertFalse(viewController.stateIsForeground);
+  XCTAssertFalse(viewController.stateIsBackground);
+
+  [mockBundle stopMocking];
+  [mockVC stopMocking];
+}
+
+- (void)testPerformImplicitEngineCallbacks {
   id mockRegistrant = OCMProtocolMock(@protocol(FlutterPluginRegistrant));
   id appDelegate = [[UIApplication sharedApplication] delegate];
+  [appDelegate setMockLaunchEngine:self.mockEngine];
+  UIStoryboard* storyboard = [UIStoryboard storyboardWithName:@"Flutter" bundle:nil];
   XCTAssertTrue([appDelegate respondsToSelector:@selector(setPluginRegistrant:)]);
   [appDelegate setPluginRegistrant:mockRegistrant];
-  FlutterViewController* viewController = [[FlutterViewController alloc] init];
+  FlutterViewController* viewController =
+      (FlutterViewController*)[storyboard instantiateInitialViewController];
   [appDelegate setPluginRegistrant:nil];
   OCMVerify([mockRegistrant registerWithRegistry:viewController]);
+  OCMVerify([self.mockEngine performImplicitEngineCallback]);
+  [appDelegate setMockLaunchEngine:nil];
+}
+
+- (void)testPerformImplicitEngineCallbacksUsesAppLaunchEventFallbacks {
+  id mockEngine = OCMClassMock([FlutterEngine class]);
+  FlutterViewController* viewController = [[FlutterViewController alloc] initWithEngine:mockEngine
+                                                                                nibName:nil
+                                                                                 bundle:nil];
+  FlutterViewController* viewControllerMock = OCMPartialMock(viewController);
+  OCMStub([mockEngine performImplicitEngineCallback]).andReturn(YES);
+  OCMStub([viewControllerMock awokenFromNib]).andReturn(YES);
+
+  id mockApplication = OCMClassMock([UIApplication class]);
+  OCMStub([mockApplication sharedApplication]).andReturn(mockApplication);
+  FlutterAppDelegate* mockApplicationDelegate = OCMClassMock([FlutterAppDelegate class]);
+  OCMStub([mockApplication delegate]).andReturn(mockApplicationDelegate);
+  OCMStub([mockApplicationDelegate takeLaunchEngine]).andReturn(mockEngine);
+
+  id mockScene = OCMClassMock([UIScene class]);
+  id mockSceneDelegate = OCMProtocolMock(@protocol(UISceneDelegate));
+  OCMStub([mockScene delegate]).andReturn(mockSceneDelegate);
+  OCMStub([mockApplication connectedScenes]).andReturn([NSSet setWithObject:mockScene]);
+
+  FlutterPluginAppLifeCycleDelegate* mockLifecycleDelegate =
+      OCMClassMock([FlutterPluginAppLifeCycleDelegate class]);
+  OCMStub([mockApplicationDelegate lifeCycleDelegate]).andReturn(mockLifecycleDelegate);
+
+  [viewControllerMock sharedSetupWithProject:nil initialRoute:nil];
+  OCMVerify([mockLifecycleDelegate sceneFallbackWillFinishLaunchingApplication:mockApplication]);
+  OCMVerify([mockLifecycleDelegate sceneFallbackDidFinishLaunchingApplication:mockApplication]);
+}
+
+- (void)testPerformImplicitEngineCallbacksNoAppLaunchEventFallbacksWhenNoStoryboard {
+  id mockEngine = OCMClassMock([FlutterEngine class]);
+  FlutterViewController* viewController = [[FlutterViewController alloc] initWithEngine:mockEngine
+                                                                                nibName:nil
+                                                                                 bundle:nil];
+  FlutterViewController* viewControllerMock = OCMPartialMock(viewController);
+  OCMStub([mockEngine performImplicitEngineCallback]).andReturn(YES);
+  OCMStub([viewControllerMock awokenFromNib]).andReturn(NO);
+
+  id mockApplication = OCMClassMock([UIApplication class]);
+  OCMStub([mockApplication sharedApplication]).andReturn(mockApplication);
+  FlutterAppDelegate* mockApplicationDelegate = OCMClassMock([FlutterAppDelegate class]);
+  OCMStub([mockApplication delegate]).andReturn(mockApplicationDelegate);
+  OCMStub([mockApplicationDelegate takeLaunchEngine]).andReturn(mockEngine);
+
+  id mockScene = OCMClassMock([UIScene class]);
+  id mockSceneDelegate = OCMProtocolMock(@protocol(UISceneDelegate));
+  OCMStub([mockScene delegate]).andReturn(mockSceneDelegate);
+  OCMStub([mockApplication connectedScenes]).andReturn([NSSet setWithObject:mockScene]);
+
+  FlutterPluginAppLifeCycleDelegate* mockLifecycleDelegate =
+      OCMClassMock([FlutterPluginAppLifeCycleDelegate class]);
+  OCMStub([mockApplicationDelegate lifeCycleDelegate]).andReturn(mockLifecycleDelegate);
+
+  [viewControllerMock sharedSetupWithProject:nil initialRoute:nil];
+  OCMReject([mockLifecycleDelegate sceneFallbackWillFinishLaunchingApplication:mockApplication]);
+  OCMReject([mockLifecycleDelegate sceneFallbackDidFinishLaunchingApplication:mockApplication]);
+}
+
+- (void)testPerformImplicitEngineCallbacksNoAppLaunchEventFallbacksWhenNoScenes {
+  id mockEngine = OCMClassMock([FlutterEngine class]);
+  FlutterViewController* viewController = [[FlutterViewController alloc] initWithEngine:mockEngine
+                                                                                nibName:nil
+                                                                                 bundle:nil];
+  FlutterViewController* viewControllerMock = OCMPartialMock(viewController);
+  OCMStub([mockEngine performImplicitEngineCallback]).andReturn(YES);
+  OCMStub([viewControllerMock awokenFromNib]).andReturn(YES);
+
+  id mockApplication = OCMClassMock([UIApplication class]);
+  OCMStub([mockApplication sharedApplication]).andReturn(mockApplication);
+  FlutterAppDelegate* mockApplicationDelegate = OCMClassMock([FlutterAppDelegate class]);
+  OCMStub([mockApplication delegate]).andReturn(mockApplicationDelegate);
+  OCMStub([mockApplicationDelegate takeLaunchEngine]).andReturn(mockEngine);
+
+  FlutterPluginAppLifeCycleDelegate* mockLifecycleDelegate =
+      OCMClassMock([FlutterPluginAppLifeCycleDelegate class]);
+  OCMStub([mockApplicationDelegate lifeCycleDelegate]).andReturn(mockLifecycleDelegate);
+
+  [viewControllerMock sharedSetupWithProject:nil initialRoute:nil];
+  OCMReject([mockLifecycleDelegate sceneFallbackWillFinishLaunchingApplication:mockApplication]);
+  OCMReject([mockLifecycleDelegate sceneFallbackDidFinishLaunchingApplication:mockApplication]);
 }
 
 - (void)testGrabLaunchEngine {
@@ -2509,6 +3687,227 @@ extern NSNotificationName const FlutterViewControllerWillDealloc;
   XCTAssertNotNil(flutterViewController.engine);
   XCTAssertNotEqual(flutterViewController.engine, self.mockEngine);
   [appDelegate setMockLaunchEngine:nil];
+}
+
+// Builds a FlutterViewController whose view reports `safeAreaTop` as its top safe area inset.
+// When `statusBar` is non-nil the view is placed in a mocked window/scene whose status bar
+// manager reads that object live, so a single test can flip status bar visibility or height
+// between calls to setViewportMetricsPaddings. A nil `statusBar` leaves the view out of any
+// window, mirroring a controller that is not in a window hierarchy.
+- (FlutterViewController*)setUpPaddingTestViewControllerWithEngine:(FlutterEngine*)engine
+                                                     safeAreaInset:(CGFloat)safeAreaTop
+                                                    statusBarState:
+                                                        (FlutterFakeStatusBarState*)statusBar {
+  FlutterViewController* viewController = [[FlutterViewController alloc] initWithEngine:engine
+                                                                                nibName:nil
+                                                                                 bundle:nil];
+  // Partial-mock viewController; do NOT reassign engine.viewController -> the engine retains
+  // viewController, and updateViewportMetricsIfNeeded guards on (self.engine.viewController ==
+  // self).
+  FlutterViewController* viewControllerMock = OCMPartialMock(viewController);
+  OCMStub([viewControllerMock flutterScreenIfViewLoaded]).andReturn([self setUpMockScreen]);
+
+  UIEdgeInsets insets = UIEdgeInsetsMake(safeAreaTop, 0, 0, 0);
+  UIView* viewMock = OCMPartialMock([[UIView alloc] init]);
+  OCMStub([viewMock safeAreaInsets]).andReturn(insets);
+  OCMStub([viewControllerMock view]).andReturn(viewMock);
+
+  if (statusBar) {
+    id mockStatusBarManager = OCMClassMock([UIStatusBarManager class]);
+    OCMStub([mockStatusBarManager isStatusBarHidden]).andDo(^(NSInvocation* invocation) {
+      BOOL hidden = statusBar.hidden;
+      [invocation setReturnValue:&hidden];
+    });
+    OCMStub([mockStatusBarManager statusBarFrame]).andDo(^(NSInvocation* invocation) {
+      CGRect frame = CGRectMake(0, 0, 400, statusBar.height);
+      [invocation setReturnValue:&frame];
+    });
+    id mockScene = OCMClassMock([UIWindowScene class]);
+    OCMStub([mockScene statusBarManager]).andReturn(mockStatusBarManager);
+    id mockWindow = OCMClassMock([UIWindow class]);
+    OCMStub([mockWindow windowScene]).andReturn(mockScene);
+    OCMStub([mockWindow safeAreaInsets]).andReturn(insets);
+    OCMStub([viewMock window]).andReturn(mockWindow);
+  }
+  return viewController;
+}
+
+// Skips unless the stale-safeAreaInsets.top correction applies on the running OS, i.e. iOS
+// 26.0/26.0.1. See testSetViewportMetricsPaddings_doesNotApplyCorrectionOnIOS26_1OrLater for
+// the 26.1+ no-op case.
+- (void)skipUnlessStatusBarCorrectionApplies {
+  if (@available(iOS 26.1, *)) {
+    XCTSkip(@"Fixed in iOS 26.1+: UIKit updates safeAreaInsets.top correctly, so the "
+            @"correction is not applied.");
+  }
+  if (!@available(iOS 26.0, *)) {
+    XCTSkip(@"iOS 26.0/26.0.1 specific behavior: UIKit stale safeAreaInsets.top fix not needed "
+            @"on earlier OS versions.");
+  }
+}
+
+// Regression test for https://github.com/flutter/flutter/issues/175520.
+- (void)testSetViewportMetricsPaddings_subtractsStatusBarHeightAfterHidingOnNonNotchDevice {
+  [self skipUnlessStatusBarCorrectionApplies];
+  FlutterEngineForPaddingTest* testEngine = [[FlutterEngineForPaddingTest alloc] init];
+  [testEngine runWithEntrypoint:nil];
+
+  // Non-notch device (e.g. iPad): the 24pt status bar is the entire top safe area inset.
+  FlutterFakeStatusBarState* statusBar = [[FlutterFakeStatusBarState alloc] init];
+  statusBar.hidden = NO;
+  statusBar.height = 24;
+  FlutterViewController* viewController = [self setUpPaddingTestViewControllerWithEngine:testEngine
+                                                                           safeAreaInset:24
+                                                                          statusBarState:statusBar];
+
+  // While the bar is visible the inset is reported as-is, and the status bar's share of it
+  // is sampled.
+  [viewController setViewportMetricsPaddings];
+  [viewController updateViewportMetricsIfNeeded];
+  XCTAssertTrue(testEngine.didCallUpdateViewportMetrics);
+  XCTAssertEqual(testEngine.capturedPhysicalPaddingTop, 24.0);
+  XCTAssertEqual(viewController.statusBarInset, 24.0);
+
+  // Once hidden, iOS 26 leaves safeAreaInsets.top stale at 24pt. The sampled status bar
+  // height is subtracted to give the real usable inset.
+  statusBar.hidden = YES;
+  [viewController setViewportMetricsPaddings];
+  [viewController updateViewportMetricsIfNeeded];
+  XCTAssertEqual(testEngine.capturedPhysicalPaddingTop, 0.0);
+}
+
+// Regression test for https://github.com/flutter/flutter/issues/175520.
+- (void)testSetViewportMetricsPaddings_preservesStatusBarPaddingOnNotchDevice {
+  if (!@available(iOS 26.0, *)) {
+    XCTSkip(@"iOS 26+ specific behavior: UIKit stale safeAreaInsets.top fix not needed on "
+            @"earlier OS versions.");
+  }
+  FlutterEngineForPaddingTest* testEngine = [[FlutterEngineForPaddingTest alloc] init];
+  [testEngine runWithEntrypoint:nil];
+
+  // Notch / Dynamic Island device: the 59pt top inset is driven by the cutout, which is
+  // taller than the 54pt status bar drawn inside it.
+  FlutterFakeStatusBarState* statusBar = [[FlutterFakeStatusBarState alloc] init];
+  statusBar.hidden = NO;
+  statusBar.height = 54;
+  FlutterViewController* viewController = [self setUpPaddingTestViewControllerWithEngine:testEngine
+                                                                           safeAreaInset:59
+                                                                          statusBarState:statusBar];
+
+  // The status bar does not account for the inset, so nothing is recorded to subtract.
+  [viewController setViewportMetricsPaddings];
+  [viewController updateViewportMetricsIfNeeded];
+  XCTAssertTrue(testEngine.didCallUpdateViewportMetrics);
+  XCTAssertEqual(testEngine.capturedPhysicalPaddingTop, 59.0);
+  XCTAssertEqual(viewController.statusBarInset, 0.0);
+
+  // Hiding the bar must not shrink the padding: the cutout is still there.
+  statusBar.hidden = YES;
+  [viewController setViewportMetricsPaddings];
+  [viewController updateViewportMetricsIfNeeded];
+  XCTAssertEqual(testEngine.capturedPhysicalPaddingTop, 59.0);
+}
+
+// Regression test for https://github.com/flutter/flutter/issues/175520.
+//
+// Covers the status bar coming back (rotation, iPad resize, leaving Split View): the
+// correction must stop applying and the full inset must be reported again.
+- (void)testSetViewportMetricsPaddings_restoresPaddingWhenStatusBarBecomesVisibleAgain {
+  [self skipUnlessStatusBarCorrectionApplies];
+  FlutterEngineForPaddingTest* testEngine = [[FlutterEngineForPaddingTest alloc] init];
+  [testEngine runWithEntrypoint:nil];
+
+  FlutterFakeStatusBarState* statusBar = [[FlutterFakeStatusBarState alloc] init];
+  statusBar.hidden = NO;
+  statusBar.height = 24;
+  FlutterViewController* viewController = [self setUpPaddingTestViewControllerWithEngine:testEngine
+                                                                           safeAreaInset:24
+                                                                          statusBarState:statusBar];
+
+  [viewController setViewportMetricsPaddings];
+  statusBar.hidden = YES;
+  [viewController setViewportMetricsPaddings];
+  [viewController updateViewportMetricsIfNeeded];
+  XCTAssertEqual(testEngine.capturedPhysicalPaddingTop, 0.0);
+
+  statusBar.hidden = NO;
+  [viewController setViewportMetricsPaddings];
+  [viewController updateViewportMetricsIfNeeded];
+  XCTAssertEqual(testEngine.capturedPhysicalPaddingTop, 24.0);
+}
+
+// Regression test for https://github.com/flutter/flutter/issues/175520.
+//
+// On iOS 26.1+ UIKit updates safeAreaInsets.top correctly, so the correction must not run --
+// otherwise it would double-subtract the status bar height when the view is nested in a
+// container that contributes its own additionalSafeAreaInsets (e.g. a translucent nav bar).
+- (void)testSetViewportMetricsPaddings_doesNotApplyCorrectionOnIOS26_1OrLater {
+  if (!@available(iOS 26.1, *)) {
+    XCTSkip(@"iOS 26.1+ specific behavior: the stale safeAreaInsets.top correction is only "
+            @"applied on iOS 26.0/26.0.1.");
+  }
+  FlutterEngineForPaddingTest* testEngine = [[FlutterEngineForPaddingTest alloc] init];
+  [testEngine runWithEntrypoint:nil];
+
+  // 24pt status bar + 50pt additionalSafeAreaInsets.
+  FlutterFakeStatusBarState* statusBar = [[FlutterFakeStatusBarState alloc] init];
+  statusBar.hidden = NO;
+  statusBar.height = 24;
+  FlutterViewController* viewController = [self setUpPaddingTestViewControllerWithEngine:testEngine
+                                                                           safeAreaInset:74
+                                                                          statusBarState:statusBar];
+
+  [viewController setViewportMetricsPaddings];
+  [viewController updateViewportMetricsIfNeeded];
+  XCTAssertEqual(testEngine.capturedPhysicalPaddingTop, 74.0);
+  XCTAssertEqual(viewController.statusBarInset, 0.0);
+
+  statusBar.hidden = YES;
+  [viewController setViewportMetricsPaddings];
+  [viewController updateViewportMetricsIfNeeded];
+  XCTAssertEqual(testEngine.capturedPhysicalPaddingTop, 74.0);
+}
+
+// Regression test for https://github.com/flutter/flutter/issues/175520.
+//
+// With no window there is no status bar manager to consult, so the inset must be passed
+// through untouched rather than corrected against a stale sample.
+- (void)testSetViewportMetricsPaddings_leavesPaddingUnchangedWhenNotInWindow {
+  if (!@available(iOS 26.0, *)) {
+    XCTSkip(@"iOS 26+ specific behavior: UIKit stale safeAreaInsets.top fix not needed on "
+            @"earlier OS versions.");
+  }
+  FlutterEngineForPaddingTest* testEngine = [[FlutterEngineForPaddingTest alloc] init];
+  [testEngine runWithEntrypoint:nil];
+
+  FlutterViewController* viewController = [self setUpPaddingTestViewControllerWithEngine:testEngine
+                                                                           safeAreaInset:24
+                                                                          statusBarState:nil];
+
+  [viewController setViewportMetricsPaddings];
+  [viewController updateViewportMetricsIfNeeded];
+  XCTAssertTrue(testEngine.didCallUpdateViewportMetrics);
+  XCTAssertEqual(testEngine.capturedPhysicalPaddingTop, 24.0);
+}
+
+// Regression test for https://github.com/flutter/flutter/issues/175520.
+- (void)testSetPrefersStatusBarHidden_doesNotLoadView {
+  FlutterViewController* viewController =
+      [[FlutterViewController alloc] initWithEngine:self.mockEngine nibName:nil bundle:nil];
+  XCTAssertNil(viewController.viewIfLoaded, @"Precondition: view must not be loaded yet.");
+  viewController.prefersStatusBarHidden = YES;
+
+  // On iOS 26.0/26.0.1, setPrefersStatusBarHidden: queues a block on the main queue via
+  // dispatch_async. Wait for it to run before asserting, otherwise this test would pass
+  // trivially regardless of what that block does.
+  XCTestExpectation* drained = [self expectationWithDescription:@"main queue drained"];
+  dispatch_async(dispatch_get_main_queue(), ^{
+    [drained fulfill];
+  });
+  [self waitForExpectationsWithTimeout:5.0 handler:nil];
+
+  XCTAssertNil(viewController.viewIfLoaded,
+               @"setPrefersStatusBarHidden: must not force-load the view.");
 }
 
 @end

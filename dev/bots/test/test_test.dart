@@ -43,14 +43,14 @@ void main() {
     });
 
     test('passes for valid version strings', () async {
-      const List<String> valid_versions = <String>[
+      const valid_versions = <String>[
         '1.2.3',
         '12.34.56',
         '1.2.3.pre.1',
         '1.2.3-4.5.pre',
         '1.2.3-5.0.pre.12',
       ];
-      for (final String version in valid_versions) {
+      for (final version in valid_versions) {
         final fs.File file = fileSystem.file('version');
         file.writeAsStringSync(jsonEncode(<String, String>{'flutterVersion': version}));
 
@@ -63,7 +63,7 @@ void main() {
     });
 
     test('fails for invalid version strings', () async {
-      const List<String> invalid_versions = <String>[
+      const invalid_versions = <String>[
         '1.2.3.4',
         '1.2.3.',
         '1.2.pre.1',
@@ -72,7 +72,7 @@ void main() {
         '  1.2.3',
         '1.2.3-hotfix.1',
       ];
-      for (final String version in invalid_versions) {
+      for (final version in invalid_versions) {
         final fs.File file = fileSystem.file('version');
         file.writeAsStringSync(jsonEncode(<String, String>{'flutterVersion': version}));
 
@@ -92,11 +92,11 @@ void main() {
   });
 
   group('flutter/packages version', () {
-    final MemoryFileSystem memoryFileSystem = MemoryFileSystem();
+    final memoryFileSystem = MemoryFileSystem();
     final fs.File packagesVersionFile = memoryFileSystem.file(
       path.join('bin', 'internal', 'flutter_packages.version'),
     );
-    const String kSampleHash = '592b5b27431689336fa4c721a099eedf787aeb56';
+    const kSampleHash = '592b5b27431689336fa4c721a099eedf787aeb56';
     setUpAll(() {
       packagesVersionFile.createSync(recursive: true);
     });
@@ -164,6 +164,62 @@ void main() {
       expect(result.stdout, contains('Invalid subshard name'));
     });
 
+    test('exits with code 1 when SUBSHARD index is less than 1', () async {
+      final ProcessResult result = await runScript(<String, String>{
+        'SHARD': kTestHarnessShardName,
+        'SUBSHARD': '0_3',
+      });
+      expectExitCode(result, 1);
+      expect(result.stdout, contains('Invalid subshard name'));
+    });
+
+    for (final shard in <String>[
+      'tool_integration_tests',
+      'tool_tests_commands',
+      'web_tool_tests',
+    ]) {
+      test('$shard subshards by weight', () async {
+        final ProcessResult result = await runScript(
+          <String, String>{'SHARD': shard, 'SUBSHARD': '2_3'},
+          <String>['--dry-run'],
+        );
+        expectExitCode(result, 0);
+        expect(
+          result.stdout,
+          contains(RegExp(r'Selecting subshard 2 of 3 \(\d+ of \d+ tests, estimated weight \d+\)')),
+        );
+      });
+    }
+
+    for (final (String subshard, bool runsApps) in <(String, bool)>[
+      ('1_15', true),
+      ('2_15', false),
+      ('10_15', false),
+    ]) {
+      test('tool_integration_tests $subshard app tests', () async {
+        final ProcessResult result = await runScript(
+          <String, String>{'SHARD': 'tool_integration_tests', 'SUBSHARD': subshard},
+          <String>['--dry-run'],
+        );
+        expectExitCode(result, 0);
+        expect(result.stdout, runsApps ? contains('link_hook') : isNot(contains('link_hook')));
+      });
+    }
+
+    test('tool_tests general includes flutter_tools subpackage tests', () async {
+      final ProcessResult result = await runScript(
+        <String, String>{'SHARD': 'tool_tests', 'SUBSHARD': 'general'},
+        <String>['--dry-run'],
+      );
+      expectExitCode(result, 0);
+      expect(result.stdout, contains(path.join('test', 'general.shard')));
+      expect(result.stdout, contains(path.join('packages', 'flutter_tools_core', 'test')));
+      expect(
+        result.stdout,
+        contains(path.join('packages', 'flutter_tools_extension_linux_prototype', 'test')),
+      );
+    });
+
     test('exits with code 255 when invalid SUBSHARD name', () async {
       final ProcessResult result = await runScript(<String, String>{
         'SHARD': kTestHarnessShardName,
@@ -190,7 +246,7 @@ void main() {
       }
 
       final List<int> tests = makeTests(testCount);
-      final List<List<int>> subshards = List<List<int>>.generate(subshardCount, (int index) {
+      final subshards = List<List<int>>.generate(subshardCount, (int index) {
         final int subShardIndex = index + 1;
         final (int start, int end) = selectTestsForSubShard(
           testCount: tests.length,
@@ -201,7 +257,7 @@ void main() {
       });
 
       final List<int> testedTests = subshards.flattened.toList();
-      final Set<int> deduped = Set<int>.from(subshards.flattened);
+      final deduped = Set<int>.from(subshards.flattened);
       expect(
         testedTests,
         hasLength(deduped.length),
@@ -214,7 +270,7 @@ void main() {
       );
 
       final int minimumTestsPerShard = (testCount / subshardCount).floor();
-      for (int i = 0; i < subshards.length; i++) {
+      for (var i = 0; i < subshards.length; i++) {
         final int extraTestsInThisShard = subshards[i].length - minimumTestsPerShard;
         expect(
           extraTestsInThisShard,
@@ -236,5 +292,74 @@ void main() {
     testSubsharding(9, 3);
     testSubsharding(25, 8);
     testSubsharding(30, 15);
+  });
+
+  group('partitionByWeight', () {
+    int identity(int w) => w;
+
+    test('assigns every item to exactly one bucket and preserves order', () {
+      final weights = <int>[5, 1, 9, 3, 10, 7, 2, 8, 4, 6];
+      final List<List<int>> buckets = partitionByWeight<int>(weights, 3, identity);
+      expect(buckets, hasLength(3));
+      expect(buckets.flattened, unorderedEquals(weights));
+      for (final bucket in buckets) {
+        // Items keep their relative order from the input list.
+        final List<int> positions = bucket.map(weights.indexOf).toList();
+        expect(positions, orderedEquals(positions.toList()..sort()));
+      }
+    });
+
+    test('balances by weight, not by count', () {
+      // One heavy item and many light ones. By count this would be 4/4; by
+      // weight the heavy item should sit alone.
+      final weights = <int>[100, 1, 1, 1, 1, 1, 1, 1];
+      final List<List<int>> buckets = partitionByWeight<int>(weights, 2, identity);
+      expect(buckets.map((List<int> b) => b.sum), unorderedEquals(<int>[100, 7]));
+    });
+
+    test('no bucket exceeds the ideal by more than the heaviest item', () {
+      final weights = List<int>.generate(97, (int i) => (i * 37) % 61 + 1);
+      for (final bucketCount in <int>[1, 2, 5, 7, 10]) {
+        final List<List<int>> buckets = partitionByWeight<int>(weights, bucketCount, identity);
+        final double ideal = weights.sum / bucketCount;
+        final int heaviest = weights.max;
+        for (final bucket in buckets) {
+          expect(
+            bucket.sum,
+            lessThanOrEqualTo(ideal + heaviest),
+            reason: 'bucketCount=$bucketCount',
+          );
+        }
+      }
+    });
+
+    test('is deterministic', () {
+      final weights = <int>[3, 3, 3, 3, 3, 3, 1, 1, 1];
+      final List<List<int>> first = partitionByWeight<int>(weights, 4, identity);
+      final List<List<int>> second = partitionByWeight<int>(weights, 4, identity);
+      expect(first, equals(second));
+    });
+
+    test('spreads equal weights, including zero, by count', () {
+      for (final w in <int>[0, 5]) {
+        final List<List<int>> buckets = partitionByWeight<int>(
+          List<int>.filled(10, w),
+          3,
+          identity,
+        );
+        expect(
+          buckets.map((List<int> b) => b.length),
+          unorderedEquals(<int>[4, 3, 3]),
+          reason: 'w=$w',
+        );
+      }
+    });
+
+    test('handles more buckets than items', () {
+      final List<List<int>> buckets = partitionByWeight<int>(<int>[2, 1], 4, identity);
+      expect(buckets, hasLength(4));
+      expect(buckets.where((List<int> b) => b.isEmpty), hasLength(2));
+      expect(buckets.flattened, unorderedEquals(<int>[2, 1]));
+    });
   });
 }

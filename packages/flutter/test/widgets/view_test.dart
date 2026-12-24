@@ -4,15 +4,16 @@
 
 import 'dart:ui';
 
-import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
-import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:leak_tracker_flutter_testing/leak_tracker_flutter_testing.dart';
 
 import 'multi_view_testing.dart';
 
 void main() {
+  const green = Color(0xff00ff00);
+
   testWidgets('Widgets running with runApp can find View', (WidgetTester tester) async {
     FlutterView? viewOf;
     FlutterView? viewMaybeOf;
@@ -110,7 +111,7 @@ void main() {
     expect(outsideParent, tester.binding.rootPipelineOwner);
     expect(insideParent, equals(tester.renderObject(find.byType(SizedBox)).owner));
 
-    final List<PipelineOwner> pipelineOwners = <PipelineOwner>[];
+    final pipelineOwners = <PipelineOwner>[];
     tester.binding.rootPipelineOwner.visitChildren((PipelineOwner child) {
       pipelineOwners.add(child);
     });
@@ -170,7 +171,7 @@ void main() {
       return find.byWidgetPredicate((Widget w) => w is SpyRenderWidget && w.label == label);
     }
 
-    final List<String> log = <String>[];
+    final log = <String>[];
     await tester.pumpWidget(
       SpyRenderWidget(
         label: 1,
@@ -197,7 +198,7 @@ void main() {
       ViewAnchor(
         view: View(
           view: FakeView(tester.view),
-          child: const ColoredBox(color: Colors.green),
+          child: const ColoredBox(color: green),
         ),
         child: const SizedBox(),
       ),
@@ -207,7 +208,7 @@ void main() {
         (Element e) => e.runtimeType.toString() == '_MultiChildComponentElement',
       ),
     );
-    final List<Element> children = <Element>[];
+    final children = <Element>[];
     viewAnchorElement.visitChildren((Element element) {
       children.add(element);
     });
@@ -237,7 +238,7 @@ void main() {
         (Element e) => e.runtimeType.toString() == '_MultiChildComponentElement',
       ),
     );
-    final List<Element> children = <Element>[];
+    final children = <Element>[];
     viewAnchorElement.visitChildren((Element element) {
       children.add(element);
     });
@@ -311,7 +312,7 @@ void main() {
             return ViewAnchor(
               view: View(
                 view: FakeView(tester.view),
-                child: const ColoredBox(color: Colors.green),
+                child: const ColoredBox(color: green),
               ),
               child: const SizedBox(),
             );
@@ -411,7 +412,7 @@ void main() {
             return View(key: viewKey, view: FakeView(tester.view), child: const SizedBox());
           },
         ),
-        child: const ColoredBox(color: Colors.green),
+        child: const ColoredBox(color: green),
       ),
     );
 
@@ -420,7 +421,7 @@ void main() {
     final RenderView rawView = tester.renderObject<RenderView>(find.byKey(viewKey));
     expect(RendererBinding.instance.renderViews, contains(rawView));
 
-    final List<PipelineOwner> children = <PipelineOwner>[];
+    final children = <PipelineOwner>[];
     parentPipelineOwner.visitChildren((PipelineOwner child) {
       children.add(child);
     });
@@ -428,7 +429,7 @@ void main() {
     expect(children, contains(rawViewOwner));
 
     // Remove that View from the tree.
-    await tester.pumpWidget(const ViewAnchor(child: ColoredBox(color: Colors.green)));
+    await tester.pumpWidget(const ViewAnchor(child: ColoredBox(color: green)));
 
     expect(rawView.owner, isNull);
     expect(RendererBinding.instance.renderViews, isNot(contains(rawView)));
@@ -442,7 +443,7 @@ void main() {
   testWidgets('RenderView does not use size of child if constraints are tight', (
     WidgetTester tester,
   ) async {
-    const Size physicalSize = Size(300, 600);
+    const physicalSize = Size(300, 600);
     final Size logicalSize = physicalSize / tester.view.devicePixelRatio;
     tester.view.physicalConstraints = ViewConstraints.tight(physicalSize);
     await tester.pumpWidget(const Placeholder());
@@ -460,7 +461,7 @@ void main() {
   testWidgets('RenderView sizes itself to child if constraints allow it (unconstrained)', (
     WidgetTester tester,
   ) async {
-    const Size size = Size(300, 600);
+    const size = Size(300, 600);
     tester.view.physicalConstraints = const ViewConstraints(); // unconstrained
     await tester.pumpWidget(SizedBox.fromSize(size: size));
 
@@ -477,9 +478,9 @@ void main() {
   testWidgets('RenderView sizes itself to child if constraints allow it (constrained)', (
     WidgetTester tester,
   ) async {
-    const Size size = Size(30, 60);
-    const ViewConstraints viewConstraints = ViewConstraints(maxWidth: 333, maxHeight: 666);
-    final BoxConstraints boxConstraints = BoxConstraints.fromViewConstraints(
+    const size = Size(30, 60);
+    const viewConstraints = ViewConstraints(maxWidth: 333, maxHeight: 666);
+    final boxConstraints = BoxConstraints.fromViewConstraints(
       viewConstraints / tester.view.devicePixelRatio,
     );
     tester.view.physicalConstraints = viewConstraints;
@@ -498,8 +499,8 @@ void main() {
   testWidgets('RenderView respects constraints when child wants to be bigger than allowed', (
     WidgetTester tester,
   ) async {
-    const Size size = Size(3000, 6000);
-    const ViewConstraints viewConstraints = ViewConstraints(maxWidth: 300, maxHeight: 600);
+    const size = Size(3000, 6000);
+    const viewConstraints = ViewConstraints(maxWidth: 300, maxHeight: 600);
     tester.view.physicalConstraints = viewConstraints;
     await tester.pumpWidget(SizedBox.fromSize(size: size));
 
@@ -526,13 +527,13 @@ void main() {
       ),
     );
 
-    final ViewFocusEvent unfocusEvent = ViewFocusEvent(
+    final unfocusEvent = ViewFocusEvent(
       viewId: view.viewId,
       state: ViewFocusState.unfocused,
       direction: ViewFocusDirection.forward,
     );
 
-    final ViewFocusEvent focusEvent = ViewFocusEvent(
+    final focusEvent = ViewFocusEvent(
       viewId: view.viewId,
       state: ViewFocusState.focused,
       direction: ViewFocusDirection.backward,
@@ -544,23 +545,133 @@ void main() {
     expect(focusNode.hasPrimaryFocus, isTrue);
     expect(FocusManager.instance.rootScope.hasPrimaryFocus, isFalse);
 
-    ServicesBinding.instance.platformDispatcher.onViewFocusChange?.call(unfocusEvent);
+    tester.platformDispatcher.notifyViewFocusChanged(unfocusEvent);
     await tester.pump();
 
     expect(focusNode.hasPrimaryFocus, isFalse);
     expect(FocusManager.instance.rootScope.hasPrimaryFocus, isTrue);
 
-    ServicesBinding.instance.platformDispatcher.onViewFocusChange?.call(focusEvent);
+    tester.platformDispatcher.notifyViewFocusChanged(focusEvent);
     await tester.pump();
 
     expect(focusNode.hasPrimaryFocus, isTrue);
     expect(FocusManager.instance.rootScope.hasPrimaryFocus, isFalse);
   });
 
+  // A screen reader can move focus straight to a control instead of tabbing
+  // into the view. On web that arrives as a SemanticsAction.focus for the
+  // control, followed by a focus event for the view with an undefined
+  // direction, and the already focused control must survive it.
+  // See https://github.com/flutter/flutter/issues/168458
+  testWidgets('ViewFocusEvent with an undefined direction keeps the focused child', (
+    WidgetTester tester,
+  ) async {
+    final nodeA = FocusNode(debugLabel: 'a');
+    addTearDown(nodeA.dispose);
+    final nodeB = FocusNode(debugLabel: 'b');
+    addTearDown(nodeB.dispose);
+
+    late FlutterView view;
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: Column(
+          children: <Widget>[
+            Focus(focusNode: nodeA, child: const Text('a')),
+            Focus(focusNode: nodeB, child: const Text('b')),
+            Builder(
+              builder: (BuildContext context) {
+                view = View.of(context);
+                return const SizedBox.shrink();
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+
+    // Focus leaves the view entirely, which parks the focus on the root scope.
+    tester.platformDispatcher.notifyViewFocusChanged(
+      ViewFocusEvent(
+        viewId: view.viewId,
+        state: ViewFocusState.unfocused,
+        direction: ViewFocusDirection.undefined,
+      ),
+    );
+    await tester.pump();
+
+    expect(FocusManager.instance.rootScope.hasPrimaryFocus, isTrue);
+
+    // The screen reader picks the second control. Both the semantics driven
+    // focus request and the view focus event land in the same frame.
+    nodeB.requestFocus();
+    tester.platformDispatcher.notifyViewFocusChanged(
+      ViewFocusEvent(
+        viewId: view.viewId,
+        state: ViewFocusState.focused,
+        direction: ViewFocusDirection.undefined,
+      ),
+    );
+    await tester.pump();
+
+    expect(nodeB.hasPrimaryFocus, isTrue);
+    expect(nodeA.hasPrimaryFocus, isFalse);
+  });
+
+  testWidgets('ViewFocusEvent with a forward direction moves focus to the first child', (
+    WidgetTester tester,
+  ) async {
+    final nodeA = FocusNode(debugLabel: 'a');
+    addTearDown(nodeA.dispose);
+    final nodeB = FocusNode(debugLabel: 'b');
+    addTearDown(nodeB.dispose);
+
+    late FlutterView view;
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: Column(
+          children: <Widget>[
+            Focus(focusNode: nodeA, child: const Text('a')),
+            Focus(focusNode: nodeB, child: const Text('b')),
+            Builder(
+              builder: (BuildContext context) {
+                view = View.of(context);
+                return const SizedBox.shrink();
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+
+    tester.platformDispatcher.notifyViewFocusChanged(
+      ViewFocusEvent(
+        viewId: view.viewId,
+        state: ViewFocusState.unfocused,
+        direction: ViewFocusDirection.undefined,
+      ),
+    );
+    await tester.pump();
+
+    nodeB.requestFocus();
+    tester.platformDispatcher.notifyViewFocusChanged(
+      ViewFocusEvent(
+        viewId: view.viewId,
+        state: ViewFocusState.focused,
+        direction: ViewFocusDirection.forward,
+      ),
+    );
+    await tester.pump();
+
+    expect(nodeA.hasPrimaryFocus, isTrue);
+    expect(nodeB.hasPrimaryFocus, isFalse);
+  });
+
   testWidgets(
     'View notifies engine that a view should have focus when a widget focus change occurs.',
     (WidgetTester tester) async {
-      final FocusNode nodeA = FocusNode(debugLabel: 'a');
+      final nodeA = FocusNode(debugLabel: 'a');
       addTearDown(nodeA.dispose);
 
       FlutterView? view;
@@ -580,7 +691,7 @@ void main() {
           ),
         ),
       );
-      int notifyCount = 0;
+      var notifyCount = 0;
       void handleFocusChange() {
         notifyCount++;
       }
@@ -605,7 +716,7 @@ void main() {
   testWidgets('Switching focus between views yields the correct events.', (
     WidgetTester tester,
   ) async {
-    final FocusNode nodeA = FocusNode(debugLabel: 'a');
+    final nodeA = FocusNode(debugLabel: 'a');
     addTearDown(nodeA.dispose);
 
     FlutterView? view;
@@ -625,7 +736,7 @@ void main() {
         ),
       ),
     );
-    int notifyCount = 0;
+    var notifyCount = 0;
     void handleFocusChange() {
       notifyCount++;
     }
@@ -648,7 +759,7 @@ void main() {
     tester.binding.platformDispatcher.resetFocusedViewTestValues();
 
     // Unfocus all views.
-    tester.binding.platformDispatcher.onViewFocusChange?.call(
+    tester.platformDispatcher.notifyViewFocusChanged(
       ViewFocusEvent(
         viewId: view!.viewId,
         state: ViewFocusState.unfocused,
@@ -663,7 +774,7 @@ void main() {
     tester.binding.platformDispatcher.resetFocusedViewTestValues();
 
     // Focus another view.
-    tester.binding.platformDispatcher.onViewFocusChange?.call(
+    tester.platformDispatcher.notifyViewFocusChanged(
       const ViewFocusEvent(
         viewId: 100,
         state: ViewFocusState.focused,
@@ -693,6 +804,96 @@ void main() {
     notifyCount = 0;
     tester.binding.platformDispatcher.resetFocusedViewTestValues();
   });
+
+  testWidgets('A view does not request focus when a nested child view is focused', (
+    WidgetTester tester,
+  ) async {
+    // Regression test for https://github.com/flutter/flutter/issues/187436.
+    // The child view's focus scope is nested under the surrounding view's scope
+    // (e.g. a child window rendered through a ViewAnchor). Focusing a node in
+    // the child view must not make the surrounding view request native focus,
+    // which on Win32 would pull the surrounding window back to the front.
+    final childNode = FocusNode(debugLabel: 'child');
+    addTearDown(childNode.dispose);
+
+    final childFlutterView = FakeView(tester.view);
+
+    FlutterView? parentView;
+    await tester.pumpWidget(
+      Builder(
+        builder: (BuildContext context) {
+          parentView = View.of(context);
+          return ViewAnchor(
+            view: View(
+              view: childFlutterView,
+              child: Focus(focusNode: childNode, child: const SizedBox()),
+            ),
+            child: const SizedBox(),
+          );
+        },
+      ),
+    );
+    tester.binding.platformDispatcher.resetFocusedViewTestValues();
+
+    childNode.requestFocus();
+    await tester.pump();
+
+    expect(childNode.hasPrimaryFocus, isTrue);
+    final List<ViewFocusEvent> events = tester.binding.platformDispatcher.testFocusEvents;
+    // Only the child view is asked to take focus; the surrounding view must not
+    // request focus.
+    expect(
+      events.map((ViewFocusEvent event) => event.viewId),
+      everyElement(equals(childFlutterView.viewId)),
+    );
+    expect(events.map((ViewFocusEvent event) => event.viewId), isNot(contains(parentView!.viewId)));
+    tester.binding.platformDispatcher.resetFocusedViewTestValues();
+  });
+
+  testWidgets(
+    'Moving focus from a nested child view to the parent view requests focus for the parent view',
+    (WidgetTester tester) async {
+      final parentNode = FocusNode(debugLabel: 'parent');
+      final childNode = FocusNode(debugLabel: 'child');
+      addTearDown(parentNode.dispose);
+      addTearDown(childNode.dispose);
+
+      final childFlutterView = FakeView(tester.view);
+      final FlutterView parentFlutterView = tester.view;
+
+      await tester.pumpWidget(
+        ViewAnchor(
+          view: View(
+            view: childFlutterView,
+            child: Focus(focusNode: childNode, child: const SizedBox()),
+          ),
+          child: Focus(focusNode: parentNode, child: const SizedBox()),
+        ),
+      );
+
+      // Focus a node in the nested child view first.
+      childNode.requestFocus();
+      await tester.pump();
+      expect(childNode.hasPrimaryFocus, isTrue);
+      tester.binding.platformDispatcher.resetFocusedViewTestValues();
+
+      // Move focus to a node in the parent view: the parent view must be asked to
+      // take focus.
+      parentNode.requestFocus();
+      await tester.pump();
+      expect(parentNode.hasPrimaryFocus, isTrue);
+      final List<ViewFocusEvent> events = tester.binding.platformDispatcher.testFocusEvents;
+      expect(
+        events.map((ViewFocusEvent event) => event.viewId),
+        contains(parentFlutterView.viewId),
+      );
+      expect(
+        events.map((ViewFocusEvent event) => event.viewId),
+        isNot(contains(childFlutterView.viewId)),
+      );
+      tester.binding.platformDispatcher.resetFocusedViewTestValues();
+    },
+  );
 }
 
 class SpyRenderWidget extends SizedBox {

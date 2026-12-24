@@ -33,6 +33,34 @@ const int maximumRuns = 30;
 /// succeed, fail and be retried independently of others.
 typedef TaskFunction = Future<TaskResult> Function();
 
+/// Runs every benchmark in [benchmarks] and merges their results with
+/// [TaskResult.merge]. Each still gets a fresh `flutter drive`. Fails if any
+/// benchmark failed.
+TaskFunction runBenchmarks(Map<String, TaskFunction> benchmarks) {
+  return () async {
+    final results = <String, TaskResult>{};
+    final failures = <String>[];
+    for (final MapEntry<String, TaskFunction>(key: name, value: benchmark) in benchmarks.entries) {
+      section('Running benchmark "$name"');
+      try {
+        final TaskResult result = await benchmark();
+        if (result.failed) {
+          failures.add('$name: ${result.message}');
+        } else {
+          results[name] = result;
+        }
+      } catch (error, stackTrace) {
+        print(stackTrace);
+        failures.add('$name: $error');
+      }
+    }
+    if (failures.isNotEmpty) {
+      return TaskResult.failure(failures.join('\n'));
+    }
+    return TaskResult.merge(results);
+  };
+}
+
 bool _isTaskRegistered = false;
 
 /// Registers a [task] to run, returns the result when it is complete.
@@ -59,7 +87,7 @@ Future<TaskResult> task(TaskFunction task, {ProcessManager? processManager}) asy
     print('${rec.level.name}: ${rec.time}: ${rec.message}');
   });
 
-  final _TaskRunner runner = _TaskRunner(task, processManager);
+  final runner = _TaskRunner(task, processManager);
   runner.keepVmAliveUntilTaskRunRequested();
   return runner.whenDone;
 }
@@ -72,10 +100,10 @@ class _TaskRunner {
       final Duration? taskTimeout = parameters.containsKey('timeoutInMinutes')
           ? Duration(minutes: int.parse(parameters['timeoutInMinutes']!))
           : null;
-      final bool runFlutterConfig =
+      final runFlutterConfig =
           parameters['runFlutterConfig'] !=
           'false'; // used by tests to avoid changing the configuration
-      final bool runProcessCleanup = parameters['runProcessCleanup'] != 'false';
+      final runProcessCleanup = parameters['runProcessCleanup'] != 'false';
       final String? localEngine = parameters['localEngine'];
       final String? localEngineHost = parameters['localEngineHost'];
       final TaskResult result = await run(
@@ -85,7 +113,7 @@ class _TaskRunner {
         localEngine: localEngine,
         localEngineHost: localEngineHost,
       );
-      const Duration taskResultReceivedTimeout = Duration(seconds: 30);
+      const taskResultReceivedTimeout = Duration(seconds: 30);
       _taskResultReceivedTimeout = Timer(taskResultReceivedTimeout, () {
         logger.severe(
           'Task runner did not acknowledge task results in $taskResultReceivedTimeout.',
@@ -144,7 +172,7 @@ class _TaskRunner {
     try {
       _taskStarted = true;
       print('Running task with a timeout of $taskTimeout.');
-      final String exe = Platform.isWindows ? '.exe' : '';
+      final exe = Platform.isWindows ? '.exe' : '';
       late Set<RunningProcessInfo> beforeRunningDartInstances;
       if (runProcessCleanup) {
         section('Checking running Dart$exe processes');
@@ -156,7 +184,7 @@ class _TaskRunner {
           processManager: processManager,
         );
         beforeRunningDartInstances.forEach(print);
-        for (final RunningProcessInfo info in allProcesses) {
+        for (final info in allProcesses) {
           if (info.commandLine.contains('iproxy')) {
             print('[LEAK]: ${info.commandLine} ${info.creationDate} ${info.pid} ');
           }
@@ -191,9 +219,8 @@ class _TaskRunner {
       IOSink? sink;
       try {
         if (device != null && device.canStreamLogs && hostAgent.dumpDirectory != null) {
-          sink = File(
-            path.join(hostAgent.dumpDirectory!.path, '${device.deviceId}.log'),
-          ).openWrite();
+          sink = File(path.join(hostAgent.dumpDirectory!.path, '${device.deviceId}.log'))
+              .openWrite();
           await device.startLoggingToSink(sink);
         }
 
@@ -216,7 +243,7 @@ class _TaskRunner {
           processName: 'dart$exe',
           processManager: processManager,
         );
-        for (final RunningProcessInfo info in afterRunningDartInstances) {
+        for (final info in afterRunningDartInstances) {
           if (!beforeRunningDartInstances.contains(info)) {
             print('$info was leaked by this test.');
             if (result is TaskResultCheckProcesses) {
@@ -285,7 +312,7 @@ class _TaskRunner {
     _keepAlivePort = RawReceivePort();
 
     // Timeout if nothing bothers to connect and ask us to run the task.
-    const Duration taskStartTimeout = Duration(seconds: 60);
+    const taskStartTimeout = Duration(seconds: 60);
     _startTaskTimeout = Timer(taskStartTimeout, () {
       if (!_taskStarted) {
         logger.severe('Task did not start in $taskStartTimeout.');
@@ -303,13 +330,13 @@ class _TaskRunner {
   }
 
   Future<TaskResult> _performTask() {
-    final Completer<TaskResult> completer = Completer<TaskResult>();
+    final completer = Completer<TaskResult>();
     Chain.capture(
       () async {
         completer.complete(await task());
       },
       onError: (dynamic taskError, Chain taskErrorStack) {
-        final String message = 'Task failed: $taskError';
+        final message = 'Task failed: $taskError';
         stderr
           ..writeln(message)
           ..writeln('\nStack trace:')

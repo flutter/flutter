@@ -4,7 +4,6 @@
 
 import 'dart:ui' as ui;
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/painting.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -26,197 +25,101 @@ void main() {
   test('maintains cache size', () async {
     imageCache.maximumSize = 3;
 
-    final TestImageInfo a =
-        await extractOneFrame(
-              TestImageProvider(
-                1,
-                1,
-                image: await createTestImage(),
-              ).resolve(ImageConfiguration.empty),
-            )
-            as TestImageInfo;
+    final a = await extractOneFrame(
+      TestImageProvider(1, 1, image: await createTestImage()).resolve(ImageConfiguration.empty),
+    ) as TestImageInfo;
     expect(a.value, equals(1));
-    final TestImageInfo b =
-        await extractOneFrame(
-              TestImageProvider(
-                1,
-                2,
-                image: await createTestImage(),
-              ).resolve(ImageConfiguration.empty),
-            )
-            as TestImageInfo;
+    final b = await extractOneFrame(
+      TestImageProvider(1, 2, image: await createTestImage()).resolve(ImageConfiguration.empty),
+    ) as TestImageInfo;
     expect(b.value, equals(1));
-    final TestImageInfo c =
-        await extractOneFrame(
-              TestImageProvider(
-                1,
-                3,
-                image: await createTestImage(),
-              ).resolve(ImageConfiguration.empty),
-            )
-            as TestImageInfo;
+    final c = await extractOneFrame(
+      TestImageProvider(1, 3, image: await createTestImage()).resolve(ImageConfiguration.empty),
+    ) as TestImageInfo;
     expect(c.value, equals(1));
-    final TestImageInfo d =
-        await extractOneFrame(
-              TestImageProvider(
-                1,
-                4,
-                image: await createTestImage(),
-              ).resolve(ImageConfiguration.empty),
-            )
-            as TestImageInfo;
+    final d = await extractOneFrame(
+      TestImageProvider(1, 4, image: await createTestImage()).resolve(ImageConfiguration.empty),
+    ) as TestImageInfo;
     expect(d.value, equals(1));
-    final TestImageInfo e =
-        await extractOneFrame(
-              TestImageProvider(
-                1,
-                5,
-                image: await createTestImage(),
-              ).resolve(ImageConfiguration.empty),
-            )
-            as TestImageInfo;
+    final e = await extractOneFrame(
+      TestImageProvider(1, 5, image: await createTestImage()).resolve(ImageConfiguration.empty),
+    ) as TestImageInfo;
     expect(e.value, equals(1));
-    final TestImageInfo f =
-        await extractOneFrame(
-              TestImageProvider(
-                1,
-                6,
-                image: await createTestImage(),
-              ).resolve(ImageConfiguration.empty),
-            )
-            as TestImageInfo;
+    final f = await extractOneFrame(
+      TestImageProvider(1, 6, image: await createTestImage()).resolve(ImageConfiguration.empty),
+    ) as TestImageInfo;
     expect(f.value, equals(1));
 
     expect(f, equals(a));
 
     // cache still only has one entry in it: 1(1)
 
-    final TestImageInfo g =
-        await extractOneFrame(
-              TestImageProvider(
-                2,
-                7,
-                image: await createTestImage(),
-              ).resolve(ImageConfiguration.empty),
-            )
-            as TestImageInfo;
+    final g = await extractOneFrame(
+      TestImageProvider(2, 7, image: await createTestImage()).resolve(ImageConfiguration.empty),
+    ) as TestImageInfo;
     expect(g.value, equals(7));
 
     // cache has two entries in it: 1(1), 2(7)
 
-    final TestImageInfo h =
-        await extractOneFrame(
-              TestImageProvider(
-                1,
-                8,
-                image: await createTestImage(),
-              ).resolve(ImageConfiguration.empty),
-            )
-            as TestImageInfo;
+    final h = await extractOneFrame(
+      TestImageProvider(1, 8, image: await createTestImage()).resolve(ImageConfiguration.empty),
+    ) as TestImageInfo;
     expect(h.value, equals(1));
 
     // cache still has two entries in it: 2(7), 1(1)
 
-    final TestImageInfo i =
-        await extractOneFrame(
-              TestImageProvider(
-                3,
-                9,
-                image: await createTestImage(),
-              ).resolve(ImageConfiguration.empty),
-            )
-            as TestImageInfo;
+    final i = await extractOneFrame(
+      TestImageProvider(3, 9, image: await createTestImage()).resolve(ImageConfiguration.empty),
+    ) as TestImageInfo;
     expect(i.value, equals(9));
 
     // cache has three entries in it: 2(7), 1(1), 3(9)
 
-    final TestImageInfo j =
-        await extractOneFrame(
-              TestImageProvider(
-                1,
-                10,
-                image: await createTestImage(),
-              ).resolve(ImageConfiguration.empty),
-            )
-            as TestImageInfo;
+    final j = await extractOneFrame(
+      TestImageProvider(1, 10, image: await createTestImage()).resolve(ImageConfiguration.empty),
+    ) as TestImageInfo;
     expect(j.value, equals(1));
 
     // cache still has three entries in it: 2(7), 3(9), 1(1)
 
-    final TestImageInfo k =
-        await extractOneFrame(
-              TestImageProvider(
-                4,
-                11,
-                image: await createTestImage(),
-              ).resolve(ImageConfiguration.empty),
-            )
-            as TestImageInfo;
+    final k = await extractOneFrame(
+      TestImageProvider(4, 11, image: await createTestImage()).resolve(ImageConfiguration.empty),
+    ) as TestImageInfo;
     expect(k.value, equals(11));
 
     // cache has three entries: 3(9), 1(1), 4(11)
 
-    final TestImageInfo l =
-        await extractOneFrame(
-              TestImageProvider(
-                1,
-                12,
-                image: await createTestImage(),
-              ).resolve(ImageConfiguration.empty),
-            )
-            as TestImageInfo;
+    final l = await extractOneFrame(
+      TestImageProvider(1, 12, image: await createTestImage()).resolve(ImageConfiguration.empty),
+    ) as TestImageInfo;
     expect(l.value, equals(1));
 
     // cache has three entries: 3(9), 4(11), 1(1)
 
-    final TestImageInfo m =
-        await extractOneFrame(
-              TestImageProvider(
-                2,
-                13,
-                image: await createTestImage(),
-              ).resolve(ImageConfiguration.empty),
-            )
-            as TestImageInfo;
+    final m = await extractOneFrame(
+      TestImageProvider(2, 13, image: await createTestImage()).resolve(ImageConfiguration.empty),
+    ) as TestImageInfo;
     expect(m.value, equals(13));
 
     // cache has three entries: 4(11), 1(1), 2(13)
 
-    final TestImageInfo n =
-        await extractOneFrame(
-              TestImageProvider(
-                3,
-                14,
-                image: await createTestImage(),
-              ).resolve(ImageConfiguration.empty),
-            )
-            as TestImageInfo;
+    final n = await extractOneFrame(
+      TestImageProvider(3, 14, image: await createTestImage()).resolve(ImageConfiguration.empty),
+    ) as TestImageInfo;
     expect(n.value, equals(14));
 
     // cache has three entries: 1(1), 2(13), 3(14)
 
-    final TestImageInfo o =
-        await extractOneFrame(
-              TestImageProvider(
-                4,
-                15,
-                image: await createTestImage(),
-              ).resolve(ImageConfiguration.empty),
-            )
-            as TestImageInfo;
+    final o = await extractOneFrame(
+      TestImageProvider(4, 15, image: await createTestImage()).resolve(ImageConfiguration.empty),
+    ) as TestImageInfo;
     expect(o.value, equals(15));
 
     // cache has three entries: 2(13), 3(14), 4(15)
 
-    final TestImageInfo p =
-        await extractOneFrame(
-              TestImageProvider(
-                1,
-                16,
-                image: await createTestImage(),
-              ).resolve(ImageConfiguration.empty),
-            )
-            as TestImageInfo;
+    final p = await extractOneFrame(
+      TestImageProvider(1, 16, image: await createTestImage()).resolve(ImageConfiguration.empty),
+    ) as TestImageInfo;
     expect(p.value, equals(16));
 
     // cache has three entries: 3(14), 4(15), 1(16)
@@ -287,13 +190,13 @@ void main() {
       );
     }
 
-    final ErrorImageProvider errorImage = ErrorImageProvider();
+    final errorImage = ErrorImageProvider();
     expect(
       () =>
           imageCache.putIfAbsent(errorImage, () => errorImage.loadBuffer(errorImage, basicDecoder)),
       throwsA(isA<Error>()),
     );
-    bool caughtError = false;
+    var caughtError = false;
     final ImageStreamCompleter? result = imageCache.putIfAbsent(
       errorImage,
       () => errorImage.loadBuffer(errorImage, basicDecoder),
@@ -308,15 +211,15 @@ void main() {
   test('already pending image is returned when it is put into the cache again', () async {
     final ui.Image testImage = await createTestImage(width: 8, height: 8);
 
-    final TestImageStreamCompleter completer1 = TestImageStreamCompleter();
-    final TestImageStreamCompleter completer2 = TestImageStreamCompleter();
+    final completer1 = TestImageStreamCompleter();
+    final completer2 = TestImageStreamCompleter();
 
-    final TestImageStreamCompleter resultingCompleter1 =
+    final resultingCompleter1 =
         imageCache.putIfAbsent(testImage, () {
               return completer1;
             })!
             as TestImageStreamCompleter;
-    final TestImageStreamCompleter resultingCompleter2 =
+    final resultingCompleter2 =
         imageCache.putIfAbsent(testImage, () {
               return completer2;
             })!
@@ -329,17 +232,17 @@ void main() {
   test('pending image is removed when cache is cleared', () async {
     final ui.Image testImage = await createTestImage(width: 8, height: 8);
 
-    final TestImageStreamCompleter completer1 = TestImageStreamCompleter();
-    final TestImageStreamCompleter completer2 = TestImageStreamCompleter();
+    final completer1 = TestImageStreamCompleter();
+    final completer2 = TestImageStreamCompleter();
 
-    final TestImageStreamCompleter resultingCompleter1 =
+    final resultingCompleter1 =
         imageCache.putIfAbsent(testImage, () {
               return completer1;
             })!
             as TestImageStreamCompleter;
 
     // Make the image seem live.
-    final ImageStreamListener listener = ImageStreamListener((_, _) {});
+    final listener = ImageStreamListener((_, _) {});
     completer1.addListener(listener);
 
     expect(imageCache.statusForKey(testImage).pending, true);
@@ -351,7 +254,7 @@ void main() {
     expect(imageCache.statusForKey(testImage).pending, false);
     expect(imageCache.statusForKey(testImage).live, false);
 
-    final TestImageStreamCompleter resultingCompleter2 =
+    final resultingCompleter2 =
         imageCache.putIfAbsent(testImage, () {
               return completer2;
             })!
@@ -364,10 +267,10 @@ void main() {
   test('pending image is removed when image is evicted', () async {
     final ui.Image testImage = await createTestImage(width: 8, height: 8);
 
-    final TestImageStreamCompleter completer1 = TestImageStreamCompleter();
-    final TestImageStreamCompleter completer2 = TestImageStreamCompleter();
+    final completer1 = TestImageStreamCompleter();
+    final completer2 = TestImageStreamCompleter();
 
-    final TestImageStreamCompleter resultingCompleter1 =
+    final resultingCompleter1 =
         imageCache.putIfAbsent(testImage, () {
               return completer1;
             })!
@@ -375,7 +278,7 @@ void main() {
 
     imageCache.evict(testImage);
 
-    final TestImageStreamCompleter resultingCompleter2 =
+    final resultingCompleter2 =
         imageCache.putIfAbsent(testImage, () {
               return completer2;
             })!
@@ -408,9 +311,9 @@ void main() {
   test('containsKey - pending', () async {
     final ui.Image testImage = await createTestImage(width: 8, height: 8);
 
-    final TestImageStreamCompleter completer1 = TestImageStreamCompleter();
+    final completer1 = TestImageStreamCompleter();
 
-    final TestImageStreamCompleter resultingCompleter1 =
+    final resultingCompleter1 =
         imageCache.putIfAbsent(testImage, () {
               return completer1;
             })!
@@ -423,9 +326,9 @@ void main() {
   test('containsKey - completed', () async {
     final ui.Image testImage = await createTestImage(width: 8, height: 8);
 
-    final TestImageStreamCompleter completer1 = TestImageStreamCompleter();
+    final completer1 = TestImageStreamCompleter();
 
-    final TestImageStreamCompleter resultingCompleter1 =
+    final resultingCompleter1 =
         imageCache.putIfAbsent(testImage, () {
               return completer1;
             })!
@@ -443,13 +346,12 @@ void main() {
     final ui.Image testImage = await createTestImage(width: 8, height: 8);
     final ui.Image testImage2 = await createTestImage(width: 10, height: 10);
 
-    final TestImageStreamCompleter completer1 = TestImageStreamCompleter()..testSetImage(testImage);
-    final TestImageStreamCompleter completer2 = TestImageStreamCompleter()
-      ..testSetImage(testImage2);
+    final completer1 = TestImageStreamCompleter()..testSetImage(testImage);
+    final completer2 = TestImageStreamCompleter()..testSetImage(testImage2);
 
     completer1.addListener(ImageStreamListener((ImageInfo info, bool syncCall) {}));
 
-    final TestImageStreamCompleter resultingCompleter1 =
+    final resultingCompleter1 =
         imageCache.putIfAbsent(testImage, () {
               return completer1;
             })!
@@ -459,7 +361,7 @@ void main() {
     expect(imageCache.statusForKey(testImage).keepAlive, true);
     expect(imageCache.statusForKey(testImage).live, true);
     expect(imageCache.statusForKey(testImage2).untracked, true);
-    final TestImageStreamCompleter resultingCompleter2 =
+    final resultingCompleter2 =
         imageCache.putIfAbsent(testImage2, () {
               return completer2;
             })!
@@ -516,9 +418,8 @@ void main() {
     final ui.Image testImage1 = await createTestImage(width: 8, height: 8);
     final ui.Image testImage2 = await createTestImage(width: 10, height: 10);
 
-    final TestImageStreamCompleter completer1 = TestImageStreamCompleter();
-    final TestImageStreamCompleter completer2 = TestImageStreamCompleter()
-      ..testSetImage(testImage2);
+    final completer1 = TestImageStreamCompleter();
+    final completer2 = TestImageStreamCompleter()..testSetImage(testImage2);
 
     imageCache.putIfAbsent(testImage1, () => completer1);
     expect(imageCache.statusForKey(testImage1).pending, true);
@@ -540,7 +441,7 @@ void main() {
   test('Evicting a pending image clears the live image by default', () async {
     final ui.Image testImage = await createTestImage(width: 8, height: 8);
 
-    final TestImageStreamCompleter completer1 = TestImageStreamCompleter();
+    final completer1 = TestImageStreamCompleter();
 
     imageCache.putIfAbsent(testImage, () => completer1);
     expect(imageCache.statusForKey(testImage).pending, true);
@@ -551,49 +452,43 @@ void main() {
     expect(imageCache.statusForKey(testImage).untracked, true);
   });
 
-  test(
-    'Evicting a pending image does clear the live image when includeLive is false and only cache listening',
-    () async {
-      final ui.Image testImage = await createTestImage(width: 8, height: 8);
+  test('Evicting a pending image does clear the live image when includeLive is false and only cache listening', () async {
+    final ui.Image testImage = await createTestImage(width: 8, height: 8);
 
-      final TestImageStreamCompleter completer1 = TestImageStreamCompleter();
+    final completer1 = TestImageStreamCompleter();
 
-      imageCache.putIfAbsent(testImage, () => completer1);
-      expect(imageCache.statusForKey(testImage).pending, true);
-      expect(imageCache.statusForKey(testImage).live, true);
-      expect(imageCache.statusForKey(testImage).keepAlive, false);
+    imageCache.putIfAbsent(testImage, () => completer1);
+    expect(imageCache.statusForKey(testImage).pending, true);
+    expect(imageCache.statusForKey(testImage).live, true);
+    expect(imageCache.statusForKey(testImage).keepAlive, false);
 
-      imageCache.evict(testImage, includeLive: false);
-      expect(imageCache.statusForKey(testImage).pending, false);
-      expect(imageCache.statusForKey(testImage).live, false);
-      expect(imageCache.statusForKey(testImage).keepAlive, false);
-    },
-  );
+    imageCache.evict(testImage, includeLive: false);
+    expect(imageCache.statusForKey(testImage).pending, false);
+    expect(imageCache.statusForKey(testImage).live, false);
+    expect(imageCache.statusForKey(testImage).keepAlive, false);
+  });
 
-  test(
-    'Evicting a pending image does clear the live image when includeLive is false and some other listener',
-    () async {
-      final ui.Image testImage = await createTestImage(width: 8, height: 8);
+  test('Evicting a pending image does clear the live image when includeLive is false and some other listener', () async {
+    final ui.Image testImage = await createTestImage(width: 8, height: 8);
 
-      final TestImageStreamCompleter completer1 = TestImageStreamCompleter();
+    final completer1 = TestImageStreamCompleter();
 
-      imageCache.putIfAbsent(testImage, () => completer1);
-      expect(imageCache.statusForKey(testImage).pending, true);
-      expect(imageCache.statusForKey(testImage).live, true);
-      expect(imageCache.statusForKey(testImage).keepAlive, false);
+    imageCache.putIfAbsent(testImage, () => completer1);
+    expect(imageCache.statusForKey(testImage).pending, true);
+    expect(imageCache.statusForKey(testImage).live, true);
+    expect(imageCache.statusForKey(testImage).keepAlive, false);
 
-      completer1.addListener(ImageStreamListener((_, _) {}));
-      imageCache.evict(testImage, includeLive: false);
-      expect(imageCache.statusForKey(testImage).pending, false);
-      expect(imageCache.statusForKey(testImage).live, true);
-      expect(imageCache.statusForKey(testImage).keepAlive, false);
-    },
-  );
+    completer1.addListener(ImageStreamListener((_, _) {}));
+    imageCache.evict(testImage, includeLive: false);
+    expect(imageCache.statusForKey(testImage).pending, false);
+    expect(imageCache.statusForKey(testImage).live, true);
+    expect(imageCache.statusForKey(testImage).keepAlive, false);
+  });
 
   test('Evicting a completed image does clear the live image by default', () async {
     final ui.Image testImage = await createTestImage(width: 8, height: 8);
 
-    final TestImageStreamCompleter completer1 = TestImageStreamCompleter()
+    final completer1 = TestImageStreamCompleter()
       ..testSetImage(testImage)
       ..addListener(ImageStreamListener((ImageInfo info, bool syncCall) {}));
 
@@ -611,7 +506,7 @@ void main() {
     () async {
       final ui.Image testImage = await createTestImage(width: 8, height: 8);
 
-      final TestImageStreamCompleter completer1 = TestImageStreamCompleter()
+      final completer1 = TestImageStreamCompleter()
         ..testSetImage(testImage)
         ..addListener(ImageStreamListener((ImageInfo info, bool syncCall) {}));
 
@@ -630,13 +525,13 @@ void main() {
   test('Clearing liveImages removes callbacks', () async {
     final ui.Image testImage = await createTestImage(width: 8, height: 8);
 
-    final ImageStreamListener listener = ImageStreamListener((ImageInfo info, bool syncCall) {});
+    final listener = ImageStreamListener((ImageInfo info, bool syncCall) {});
 
-    final TestImageStreamCompleter completer1 = TestImageStreamCompleter()
+    final completer1 = TestImageStreamCompleter()
       ..testSetImage(testImage)
       ..addListener(listener);
 
-    final TestImageStreamCompleter completer2 = TestImageStreamCompleter()
+    final completer2 = TestImageStreamCompleter()
       ..testSetImage(testImage)
       ..addListener(listener);
 
@@ -674,9 +569,9 @@ void main() {
     final ui.Image testImage = await createTestImage(width: 8, height: 8);
     const int testImageSize = 8 * 8 * 4;
 
-    final ImageStreamListener listener = ImageStreamListener((ImageInfo info, bool syncCall) {});
+    final listener = ImageStreamListener((ImageInfo info, bool syncCall) {});
 
-    final TestImageStreamCompleter completer1 = TestImageStreamCompleter()..addListener(listener);
+    final completer1 = TestImageStreamCompleter()..addListener(listener);
 
     imageCache.putIfAbsent(testImage, () => completer1);
     expect(imageCache.statusForKey(testImage).pending, true);
@@ -707,16 +602,16 @@ void main() {
   });
 
   test('Image is obtained and disposed of properly for cache', () async {
-    const int key = 1;
+    const key = 1;
     final ui.Image testImage = await createTestImage(width: 8, height: 8, cache: false);
     expect(testImage.debugGetOpenHandleStackTraces()!.length, 1);
 
     late ImageInfo imageInfo;
-    final ImageStreamListener listener = ImageStreamListener((ImageInfo info, bool syncCall) {
+    final listener = ImageStreamListener((ImageInfo info, bool syncCall) {
       imageInfo = info;
     });
 
-    final TestImageStreamCompleter completer = TestImageStreamCompleter();
+    final completer = TestImageStreamCompleter();
 
     completer.addListener(listener);
     imageCache.putIfAbsent(key, () => completer);
@@ -749,21 +644,21 @@ void main() {
 
     imageInfo.dispose();
     expect(testImage.debugGetOpenHandleStackTraces()!.length, 0);
-  }, skip: kIsWeb); // https://github.com/flutter/flutter/issues/87442
+  });
 
   test(
     'Image is obtained and disposed of properly for cache when listener is still active',
     () async {
-      const int key = 1;
+      const key = 1;
       final ui.Image testImage = await createTestImage(width: 8, height: 8, cache: false);
       expect(testImage.debugGetOpenHandleStackTraces()!.length, 1);
 
       late ImageInfo imageInfo;
-      final ImageStreamListener listener = ImageStreamListener((ImageInfo info, bool syncCall) {
+      final listener = ImageStreamListener((ImageInfo info, bool syncCall) {
         imageInfo = info;
       });
 
-      final TestImageStreamCompleter completer = TestImageStreamCompleter();
+      final completer = TestImageStreamCompleter();
 
       completer.addListener(listener);
       imageCache.putIfAbsent(key, () => completer);
@@ -791,13 +686,12 @@ void main() {
       imageInfo.dispose();
       expect(testImage.debugGetOpenHandleStackTraces()!.length, 0);
     },
-    skip: kIsWeb, // https://github.com/flutter/flutter/issues/87442
   );
 
   test('clear does not leave pending images stuck', () async {
     final ui.Image testImage = await createTestImage(width: 8, height: 8);
 
-    final TestImageStreamCompleter completer1 = TestImageStreamCompleter();
+    final completer1 = TestImageStreamCompleter();
 
     imageCache.putIfAbsent(testImage, () {
       return completer1;

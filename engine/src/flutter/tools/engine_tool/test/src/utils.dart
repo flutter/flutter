@@ -8,6 +8,7 @@ import 'dart:io' as io;
 import 'package:engine_repo_tools/engine_repo_tools.dart';
 import 'package:engine_tool/src/environment.dart';
 import 'package:engine_tool/src/logger.dart';
+import 'package:logging/logging.dart' as log show Level;
 import 'package:path/path.dart' as path;
 import 'package:platform/platform.dart';
 import 'package:process_fakes/process_fakes.dart';
@@ -59,9 +60,10 @@ class TestEnvironment {
     bool verbose = false,
     DateTime Function() now = DateTime.now,
     this.cannedProcesses = const <CannedProcess>[],
+    log.Level logLevel = Logger.statusLevel,
   }) {
     testLogs = <LogRecord>[];
-    logger ??= Logger.test(testLogs.add);
+    logger ??= Logger.test(testLogs.add, level: logLevel);
     environment = Environment(
       abi: abi,
       engine: engine,
@@ -109,28 +111,29 @@ class TestEnvironment {
     List<CannedProcess> cannedProcesses = const <CannedProcess>[],
     bool verbose = false,
     DateTime Function() now = DateTime.now,
+    log.Level logLevel = Logger.statusLevel,
   }) {
     final io.Directory rootDir = io.Directory.systemTemp.createTempSync('et');
-    final TestEngine engine = TestEngine.createTemp(rootDir: rootDir);
+    final engine = TestEngine.createTemp(rootDir: rootDir);
     if (withRbe) {
-      io.Directory(
-        path.join(engine.srcDir.path, 'flutter', 'build', 'rbe'),
-      ).createSync(recursive: true);
+      io.Directory(path.join(engine.srcDir.path, 'flutter', 'build', 'rbe'))
+          .createSync(recursive: true);
     }
     // When GN runs, always try to create out/host_debug.
-    final CannedProcess cannedGn = CannedProcess((List<String> command) {
+    final cannedGn = CannedProcess((List<String> command) {
       if (command[0].endsWith('/gn') && !command.contains('desc')) {
         io.Directory(path.join(engine.outDir.path, 'host_debug')).createSync(recursive: true);
         return true;
       }
       return false;
     });
-    final TestEnvironment testEnvironment = TestEnvironment(
+    final testEnvironment = TestEnvironment(
       engine,
       abi: abi,
       cannedProcesses: cannedProcesses + <CannedProcess>[cannedGn],
       verbose: verbose,
       now: now,
+      logLevel: logLevel,
     );
     return testEnvironment;
   }
@@ -187,7 +190,7 @@ String _pathSeparatorForAbi(ffi.Abi abi) {
 }
 
 FakeProcess _getCannedResult(List<String> command, List<CannedProcess> cannedProcesses) {
-  for (final CannedProcess cp in cannedProcesses) {
+  for (final cp in cannedProcesses) {
     final bool matched = cp.commandMatcher(command);
     if (matched) {
       return cp.fakeProcess;
@@ -200,7 +203,7 @@ io.ProcessResult _getCannedProcessResult(
   List<String> command,
   List<CannedProcess> cannedProcesses,
 ) {
-  for (final CannedProcess cp in cannedProcesses) {
+  for (final cp in cannedProcesses) {
     final bool matched = cp.commandMatcher(command);
     if (matched) {
       return cp.processResult;

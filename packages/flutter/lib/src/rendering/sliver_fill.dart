@@ -13,6 +13,7 @@ import 'box.dart';
 import 'object.dart';
 import 'sliver.dart';
 import 'sliver_fixed_extent_list.dart';
+import 'sliver_multi_box_adaptor.dart';
 
 /// A sliver that contains multiple box children that each fill the viewport.
 ///
@@ -32,9 +33,12 @@ import 'sliver_fixed_extent_list.dart';
 class RenderSliverFillViewport extends RenderSliverFixedExtentBoxAdaptor {
   /// Creates a sliver that contains multiple box children that each fill the
   /// viewport.
-  RenderSliverFillViewport({required super.childManager, double viewportFraction = 1.0})
-    : assert(viewportFraction > 0.0),
-      _viewportFraction = viewportFraction;
+  RenderSliverFillViewport({
+    required super.childManager,
+    double viewportFraction = 1.0,
+    this._allowImplicitScrolling = true,
+  }) : assert(viewportFraction > 0.0),
+       _viewportFraction = viewportFraction;
 
   @override
   double get itemExtent => constraints.viewportMainAxisExtent * viewportFraction;
@@ -52,6 +56,43 @@ class RenderSliverFillViewport extends RenderSliverFixedExtentBoxAdaptor {
     }
     _viewportFraction = value;
     markNeedsLayout();
+  }
+
+  /// {@macro flutter.widgets.PageView.allowImplicitScrolling}
+  ///
+  /// This is typically used by assistive technologies, such as screen readers.
+  bool get allowImplicitScrolling => _allowImplicitScrolling;
+  bool _allowImplicitScrolling;
+  set allowImplicitScrolling(bool value) {
+    if (_allowImplicitScrolling == value) {
+      return;
+    }
+    _allowImplicitScrolling = value;
+    markNeedsSemanticsUpdate();
+  }
+
+  @override
+  void visitChildrenForSemantics(RenderObjectVisitor visitor) {
+    if (allowImplicitScrolling) {
+      super.visitChildrenForSemantics(visitor);
+      return;
+    }
+
+    final double visibleStart = constraints.scrollOffset;
+    final double visibleEnd = visibleStart + constraints.viewportMainAxisExtent;
+
+    RenderBox? child = firstChild;
+    while (child != null) {
+      final double childStart =
+          (child.parentData! as SliverMultiBoxAdaptorParentData).layoutOffset!;
+      if (childStart >= visibleEnd) {
+        break;
+      }
+      if (childStart + itemExtent > visibleStart) {
+        visitor(child);
+      }
+      child = childAfter(child);
+    }
   }
 }
 
@@ -92,7 +133,7 @@ class RenderSliverFillRemainingWithScrollable extends RenderSliverSingleBoxAdapt
       to: constraints.viewportMainAxisExtent,
     );
     if (child != null) {
-      double maxExtent = extent;
+      var maxExtent = extent;
 
       // If sliver has no extent, but is within viewport's cacheExtent, use the
       // sliver's cacheExtent as the maxExtent so that it does not get dropped
@@ -225,7 +266,16 @@ class RenderSliverFillRemainingAndOverscroll extends RenderSliverSingleBoxAdapte
     double extent = constraints.viewportMainAxisExtent - constraints.precedingScrollExtent;
     // The maxExtent includes any overscrolled area. Can be < 0 if we have
     // overscroll in the opposite direction, away from the end of the list.
-    double maxExtent = constraints.remainingPaintExtent - math.min(constraints.overlap, 0.0);
+    //
+    // When overscrolling past this sliver, the viewport clamps
+    // remainingPaintExtent to the viewport extent and delivers the
+    // overscrolled distance as this sliver's scrollOffset, so the
+    // scrollOffset term is needed for the stretched child to still reach the
+    // viewport's trailing edge.
+    double maxExtent =
+        constraints.remainingPaintExtent -
+        math.min(constraints.overlap, 0.0) +
+        constraints.scrollOffset;
 
     if (child != null) {
       final double childExtent = switch (constraints.axis) {
@@ -241,7 +291,10 @@ class RenderSliverFillRemainingAndOverscroll extends RenderSliverSingleBoxAdapte
       // size or overscrolling at the top of the scrollable (rather than at the
       // end where this sliver is).
       maxExtent = math.max(extent, maxExtent);
-      child!.layout(constraints.asBoxConstraints(minExtent: extent, maxExtent: maxExtent));
+      child!.layout(
+        constraints.asBoxConstraints(minExtent: extent, maxExtent: maxExtent),
+        parentUsesSize: true,
+      );
     }
 
     assert(
@@ -266,6 +319,41 @@ class RenderSliverFillRemainingAndOverscroll extends RenderSliverSingleBoxAdapte
     );
     if (child != null) {
       setChildParentData(child!, constraints, geometry!);
+    }
+  }
+
+  @override
+  void setChildParentData(
+    RenderObject child,
+    SliverConstraints constraints,
+    SliverGeometry geometry,
+  ) {
+    super.setChildParentData(child, constraints, geometry);
+    if (child is! RenderBox || !child.hasSize) {
+      return;
+    }
+    // A child stretched into the overscroll area is larger than the
+    // scrollExtent, so for reversed axis directions it must be anchored by its
+    // actual size to keep its leading edge glued to the viewport's edge.
+    final childParentData = child.parentData! as SliverPhysicalParentData;
+    final Size childSize = child.size;
+    switch (applyGrowthDirectionToAxisDirection(
+      constraints.axisDirection,
+      constraints.growthDirection,
+    )) {
+      case AxisDirection.up:
+        childParentData.paintOffset = Offset(
+          0.0,
+          geometry.paintExtent + constraints.scrollOffset - childSize.height,
+        );
+      case AxisDirection.left:
+        childParentData.paintOffset = Offset(
+          geometry.paintExtent + constraints.scrollOffset - childSize.width,
+          0.0,
+        );
+      case AxisDirection.right:
+      case AxisDirection.down:
+        break;
     }
   }
 }

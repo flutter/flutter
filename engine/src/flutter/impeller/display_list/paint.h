@@ -7,12 +7,14 @@
 
 #include <memory>
 
+#include "display_list/dl_paint.h"
 #include "display_list/effects/dl_color_filter.h"
 #include "display_list/effects/dl_color_sources.h"
 #include "display_list/effects/dl_image_filter.h"
 #include "impeller/display_list/color_filter.h"
 #include "impeller/display_list/image_filter.h"
 #include "impeller/entity/contents/color_source_contents.h"
+#include "impeller/entity/contents/content_context.h"
 #include "impeller/entity/contents/contents.h"
 #include "impeller/entity/contents/filters/color_filter_contents.h"
 #include "impeller/entity/contents/filters/filter_contents.h"
@@ -21,6 +23,7 @@
 #include "impeller/entity/geometry/geometry.h"
 #include "impeller/geometry/color.h"
 #include "impeller/geometry/stroke_parameters.h"
+#include "impeller/renderer/context.h"
 
 namespace impeller {
 
@@ -29,10 +32,6 @@ struct Paint {
       FilterInput::Ref,
       const Matrix& effect_transform,
       Entity::RenderingMode rendering_mode)>;
-  using MaskFilterProc = std::function<std::shared_ptr<FilterContents>(
-      FilterInput::Ref,
-      bool is_solid_color,
-      const Matrix& effect_transform)>;
   using ColorSourceProc = std::function<std::shared_ptr<ColorSourceContents>()>;
 
   /// @brief Whether or not a save layer with the provided paint can perform the
@@ -57,19 +56,20 @@ struct Paint {
     bool respect_ctm = true;
 
     std::shared_ptr<FilterContents> CreateMaskBlur(
-        std::shared_ptr<ColorSourceContents> color_source_contents,
-        const flutter::DlColorFilter* color_filter,
-        bool invert_colors,
-        FillRectGeometry* rect_geom) const;
-
-    std::shared_ptr<FilterContents> CreateMaskBlur(
         std::shared_ptr<TextureContents> texture_contents,
         FillRectGeometry* rect_geom) const;
 
     std::shared_ptr<FilterContents> CreateMaskBlur(
         const FilterInput::Ref& input,
-        bool is_solid_color,
         const Matrix& ctm) const;
+
+    std::shared_ptr<Contents> CreateMaskBlur(
+        const Paint& paint,
+        ContentContext& renderer,
+        const Geometry* geometry,
+        std::shared_ptr<ColorSourceContents> contents,
+        bool needs_color_filter,
+        FillRectGeometry* out_geom) const;
   };
 
   Color color = Color::Black();
@@ -81,15 +81,24 @@ struct Paint {
   Style style = Style::kFill;
   BlendMode blend_mode = BlendMode::kSrcOver;
   bool invert_colors = false;
+  bool anti_alias = flutter::DlPaint::kDefaultAntiAlias;
 
   std::optional<MaskBlurDescriptor> mask_blur_descriptor;
+
+  /// @brief   Return an optional StrokeParameters if this Paint is a stroked
+  ///          Paint, otherwise return a nullopt.
+  /// @return  An optional set of StrokeParameters
+  std::optional<StrokeParameters> GetStroke() const {
+    return (style == Style::kStroke) ? std::optional(stroke) : std::nullopt;
+  }
 
   /// @brief      Wrap this paint's configured filters to the given contents.
   /// @param[in]  input           The contents to wrap with paint's filters.
   /// @return     The filter-wrapped contents. If there are no filters that need
   ///             to be wrapped for the current paint configuration, the
   ///             original contents is returned.
-  std::shared_ptr<Contents> WithFilters(std::shared_ptr<Contents> input) const;
+  std::shared_ptr<Contents> WithFilters(ContentContext& renderer,
+                                        std::shared_ptr<Contents> input) const;
 
   /// @brief      Wrap this paint's configured filters to the given contents of
   ///             subpass target.
@@ -100,19 +109,32 @@ struct Paint {
   ///             to be wrapped for the current paint configuration, the
   ///             original contents is returned.
   std::shared_ptr<Contents> WithFiltersForSubpassTarget(
+      ContentContext& renderer,
       std::shared_ptr<Contents> input,
       const Matrix& effect_transform = Matrix()) const;
 
   /// @brief   Whether this paint has a color filter that can apply opacity
   bool HasColorFilter() const;
 
-  std::shared_ptr<ColorSourceContents> CreateContents() const;
-
-  std::shared_ptr<Contents> WithMaskBlur(std::shared_ptr<Contents> input,
-                                         bool is_solid_color,
-                                         const Matrix& ctm) const;
+  /// @brief      Create a `ColorSourceContents` representing this paint's
+  ///             shader/colors.
+  /// @param[in]  renderer            The content context renderer.
+  /// @param[in]  geometry            The geometry the color source is drawn
+  ///                                 onto.
+  /// @param[in]  geometry_transform  An optional transform representing a
+  ///                                 layout/positioning transform applied to
+  ///                                 the geometry. If provided, this is used to
+  ///                                 adjust the color source's effect transform
+  ///                                 to align it with the geometry's coordinate
+  ///                                 space.
+  /// @return     The generated color source contents.
+  std::shared_ptr<ColorSourceContents> CreateContents(
+      ContentContext& renderer,
+      const Geometry* geometry,
+      const std::optional<Matrix>& geometry_transform = std::nullopt) const;
 
   std::shared_ptr<FilterContents> WithImageFilter(
+      ContentContext& renderer,
       const FilterInput::Variant& input,
       const Matrix& effect_transform,
       Entity::RenderingMode rendering_mode) const;

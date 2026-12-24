@@ -2,20 +2,15 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-// TODO(gspencergoog): Remove this tag once this test's state leaks/test
-// dependencies have been fixed.
-// https://github.com/flutter/flutter/issues/85160
-// Fails with "flutter test --test-randomize-ordering-seed=20230313"
-@Tags(<String>['no-shuffle'])
-library;
-
 import 'dart:ui' as ui;
 
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 const Duration _kScrollbarFadeDuration = Duration(milliseconds: 300);
@@ -68,6 +63,100 @@ class NoScrollbarBehavior extends MaterialScrollBehavior {
 }
 
 void main() {
+  testWidgets('MaterialScrollBehavior flings on different platforms', (WidgetTester tester) async {
+    double getScrollOffset(WidgetTester tester, {bool last = true}) {
+      Finder viewportFinder = find.byType(Viewport);
+      if (last) {
+        viewportFinder = viewportFinder.last;
+      }
+      final RenderViewport viewport = tester.renderObject(viewportFinder);
+      return viewport.offset.pixels;
+    }
+
+    void resetScrollOffset(WidgetTester tester) {
+      final RenderViewport viewport = tester.renderObject(find.byType(Viewport));
+      final position = viewport.offset as ScrollPosition;
+      position.jumpTo(0.0);
+    }
+
+    Future<void> pumpTest(
+      WidgetTester tester,
+      TargetPlatform? platform, {
+      bool scrollable = true,
+      bool reverse = false,
+      Set<LogicalKeyboardKey>? axisModifier,
+      Axis scrollDirection = Axis.vertical,
+      ScrollController? controller,
+      bool enableMouseDrag = true,
+    }) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          scrollBehavior: const NoScrollbarBehavior().copyWith(
+            dragDevices: enableMouseDrag
+                ? <ui.PointerDeviceKind>{...ui.PointerDeviceKind.values}
+                : null,
+            pointerAxisModifiers: axisModifier,
+          ),
+          theme: ThemeData(platform: platform),
+          home: CustomScrollView(
+            controller: controller,
+            reverse: reverse,
+            scrollDirection: scrollDirection,
+            physics: scrollable ? null : const NeverScrollableScrollPhysics(),
+            slivers: <Widget>[
+              SliverToBoxAdapter(
+                child: SizedBox(
+                  height: scrollDirection == Axis.vertical ? 2000.0 : null,
+                  width: scrollDirection == Axis.horizontal ? 2000.0 : null,
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+      await tester.pump(const Duration(seconds: 5)); // to let the theme animate
+    }
+
+    const dragOffset = 200.0;
+
+    await pumpTest(tester, TargetPlatform.android);
+    await tester.fling(find.byType(Scrollable), const Offset(0.0, -dragOffset), 1000.0);
+    expect(getScrollOffset(tester), dragOffset);
+    await tester.pump(); // trigger fling
+    expect(getScrollOffset(tester), dragOffset);
+    await tester.pump(const Duration(seconds: 5));
+    final double androidResult = getScrollOffset(tester);
+
+    resetScrollOffset(tester);
+
+    await pumpTest(tester, TargetPlatform.iOS);
+    await tester.fling(find.byType(Scrollable), const Offset(0.0, -dragOffset), 1000.0);
+    // Scroll starts ease into the scroll on iOS.
+    expect(getScrollOffset(tester), moreOrLessEquals(197.16666666666669));
+    await tester.pump(); // trigger fling
+    expect(getScrollOffset(tester), moreOrLessEquals(197.16666666666669));
+    await tester.pump(const Duration(seconds: 5));
+    final double iOSResult = getScrollOffset(tester);
+
+    resetScrollOffset(tester);
+
+    await pumpTest(tester, TargetPlatform.macOS);
+    await tester.fling(find.byType(Scrollable), const Offset(0.0, -dragOffset), 1000.0);
+    // Scroll starts ease into the scroll on iOS.
+    expect(getScrollOffset(tester), moreOrLessEquals(197.16666666666669));
+    await tester.pump(); // trigger fling
+    expect(getScrollOffset(tester), moreOrLessEquals(197.16666666666669));
+    await tester.pump(const Duration(seconds: 5));
+    final double macOSResult = getScrollOffset(tester);
+
+    // Android is slipperier than MacOS, so the scroll offset should be greater.
+    expect(androidResult, greaterThan(macOSResult));
+    // iOS is slipperier than Android, so the scroll offset should be greater.
+    expect(iOSResult, greaterThan(androidResult));
+    // iOS is slipperier than MacOS, so the scroll offset should be greater.
+    expect(iOSResult, greaterThan(macOSResult));
+  });
+
   testWidgets("Scrollbar doesn't show when tapping list", (WidgetTester tester) async {
     await tester.pumpWidget(
       _buildBoilerplate(
@@ -130,7 +219,7 @@ void main() {
     final CustomPaint custom = tester.widget(
       find.descendant(of: find.byType(Scrollbar), matching: find.byType(CustomPaint)).first,
     );
-    final ScrollbarPainter? scrollPainter = custom.foregroundPainter as ScrollbarPainter?;
+    final scrollPainter = custom.foregroundPainter as ScrollbarPainter?;
     // Dragging makes the scrollbar first appear.
     await tester.drag(find.text('0'), const Offset(0.0, -10.0));
     await tester.pump(const Duration(milliseconds: 200));
@@ -146,7 +235,7 @@ void main() {
     );
     scrollPainter!.update(metrics, AxisDirection.down);
 
-    final TestCanvas canvas = TestCanvas();
+    final canvas = TestCanvas();
     scrollPainter.paint(canvas, const Size(10.0, 100.0));
 
     // Scrollbar is not supposed to draw anything if there isn't enough content.
@@ -169,7 +258,7 @@ void main() {
       }
 
       await tester.pumpWidget(viewWithScroll());
-      final AssertionError exception = tester.takeException() as AssertionError;
+      final exception = tester.takeException() as AssertionError;
       expect(exception, isAssertionError);
     },
   );
@@ -177,7 +266,7 @@ void main() {
   testWidgets(
     'When thumbVisibility is true, must pass a controller that is attached to a scroll view or find PrimaryScrollController',
     (WidgetTester tester) async {
-      final ScrollController controller = ScrollController();
+      final controller = ScrollController();
       Widget viewWithScroll() {
         return _buildBoilerplate(
           child: Theme(
@@ -192,7 +281,7 @@ void main() {
       }
 
       await tester.pumpWidget(viewWithScroll());
-      final AssertionError exception = tester.takeException() as AssertionError;
+      final exception = tester.takeException() as AssertionError;
       expect(exception, isAssertionError);
 
       controller.dispose();
@@ -202,7 +291,7 @@ void main() {
   testWidgets('On first render with thumbVisibility: true, the thumb shows', (
     WidgetTester tester,
   ) async {
-    final ScrollController controller = ScrollController();
+    final controller = ScrollController();
     Widget viewWithScroll() {
       return _buildBoilerplate(
         child: Theme(
@@ -229,7 +318,7 @@ void main() {
   testWidgets(
     'On first render with thumbVisibility: true, the thumb shows with PrimaryScrollController',
     (WidgetTester tester) async {
-      final ScrollController controller = ScrollController();
+      final controller = ScrollController();
       Widget viewWithScroll() {
         return _buildBoilerplate(
           child: Theme(
@@ -276,7 +365,7 @@ void main() {
       }
 
       await tester.pumpWidget(viewWithScroll());
-      final AssertionError exception = tester.takeException() as AssertionError;
+      final exception = tester.takeException() as AssertionError;
       expect(exception, isAssertionError);
     },
   );
@@ -284,7 +373,7 @@ void main() {
   testWidgets(
     'When thumbVisibility is true, must pass a controller that is attached to a scroll view or find PrimaryScrollController',
     (WidgetTester tester) async {
-      final ScrollController controller = ScrollController();
+      final controller = ScrollController();
       Widget viewWithScroll() {
         return _buildBoilerplate(
           child: Theme(
@@ -299,7 +388,7 @@ void main() {
       }
 
       await tester.pumpWidget(viewWithScroll());
-      final AssertionError exception = tester.takeException() as AssertionError;
+      final exception = tester.takeException() as AssertionError;
       expect(exception, isAssertionError);
 
       controller.dispose();
@@ -309,7 +398,7 @@ void main() {
   testWidgets('On first render with thumbVisibility: true, the thumb shows', (
     WidgetTester tester,
   ) async {
-    final ScrollController controller = ScrollController();
+    final controller = ScrollController();
     Widget viewWithScroll() {
       return _buildBoilerplate(
         child: Theme(
@@ -336,7 +425,7 @@ void main() {
   testWidgets(
     'On first render with thumbVisibility: true, the thumb shows with PrimaryScrollController',
     (WidgetTester tester) async {
-      final ScrollController controller = ScrollController();
+      final controller = ScrollController();
       Widget viewWithScroll() {
         return _buildBoilerplate(
           child: Theme(
@@ -370,7 +459,7 @@ void main() {
   testWidgets('On first render with thumbVisibility: false, the thumb is hidden', (
     WidgetTester tester,
   ) async {
-    final ScrollController controller = ScrollController();
+    final controller = ScrollController();
     Widget viewWithScroll() {
       return _buildBoilerplate(
         child: Theme(
@@ -397,8 +486,8 @@ void main() {
   testWidgets(
     'With thumbVisibility: true, fling a scroll. While it is still scrolling, set thumbVisibility: false. The thumb should not fade out until the scrolling stops.',
     (WidgetTester tester) async {
-      final ScrollController controller = ScrollController();
-      bool thumbVisibility = true;
+      final controller = ScrollController();
+      var thumbVisibility = true;
       Widget viewWithScroll() {
         return _buildBoilerplate(
           child: StatefulBuilder(
@@ -446,8 +535,8 @@ void main() {
   testWidgets(
     'With thumbVisibility: false, set thumbVisibility: true. The thumb should be always shown directly',
     (WidgetTester tester) async {
-      final ScrollController controller = ScrollController();
-      bool thumbVisibility = false;
+      final controller = ScrollController();
+      var thumbVisibility = false;
       Widget viewWithScroll() {
         return _buildBoilerplate(
           child: StatefulBuilder(
@@ -494,8 +583,8 @@ void main() {
   testWidgets(
     'With thumbVisibility: false, fling a scroll. While it is still scrolling, set thumbVisibility: true. The thumb should not fade even after the scrolling stops',
     (WidgetTester tester) async {
-      final ScrollController controller = ScrollController();
-      bool thumbVisibility = false;
+      final controller = ScrollController();
+      var thumbVisibility = false;
       Widget viewWithScroll() {
         return _buildBoilerplate(
           child: StatefulBuilder(
@@ -549,8 +638,8 @@ void main() {
   testWidgets(
     'Toggling thumbVisibility while not scrolling fades the thumb in/out. This works even when you have never scrolled at all yet',
     (WidgetTester tester) async {
-      final ScrollController controller = ScrollController();
-      bool thumbVisibility = true;
+      final controller = ScrollController();
+      var thumbVisibility = true;
       Widget viewWithScroll() {
         return _buildBoilerplate(
           child: StatefulBuilder(
@@ -595,7 +684,7 @@ void main() {
   );
 
   testWidgets('Scrollbar respects thickness and radius', (WidgetTester tester) async {
-    final ScrollController controller = ScrollController();
+    final controller = ScrollController();
     Widget viewWithScroll({Radius? radius}) {
       return _buildBoilerplate(
         child: Theme(
@@ -616,7 +705,7 @@ void main() {
     // Scroll a bit to cause the scrollbar thumb to be shown;
     // undo the scroll to put the thumb back at the top.
     await tester.pumpWidget(viewWithScroll());
-    const double scrollAmount = 10.0;
+    const scrollAmount = 10.0;
     final TestGesture scrollGesture = await tester.startGesture(
       tester.getCenter(find.byType(SingleChildScrollView)),
     );
@@ -658,7 +747,7 @@ void main() {
   });
 
   testWidgets('Tapping the track area pages the Scroll View', (WidgetTester tester) async {
-    final ScrollController scrollController = ScrollController();
+    final scrollController = ScrollController();
     await tester.pumpWidget(
       Directionality(
         textDirection: TextDirection.ltr,
@@ -798,7 +887,7 @@ void main() {
   });
 
   testWidgets('Scrollbar thumb can be dragged', (WidgetTester tester) async {
-    final ScrollController scrollController = ScrollController();
+    final scrollController = ScrollController();
     await tester.pumpWidget(
       MaterialApp(
         theme: ThemeData(useMaterial3: false),
@@ -829,7 +918,7 @@ void main() {
     );
 
     // Drag the thumb down to scroll down.
-    const double scrollAmount = 10.0;
+    const scrollAmount = 10.0;
     final TestGesture dragScrollbarGesture = await tester.startGesture(const Offset(797.0, 45.0));
     await tester.pumpAndSettle();
 
@@ -925,85 +1014,75 @@ void main() {
     }),
   );
 
-  testWidgets(
-    'Hover animation is not triggered by tap gestures',
-    (WidgetTester tester) async {
-      await tester.pumpWidget(
-        MaterialApp(
-          theme: ThemeData(
-            useMaterial3: false,
-            scrollbarTheme: ScrollbarThemeData(
-              thumbVisibility: WidgetStateProperty.all(true),
-              trackVisibility: WidgetStateProperty.resolveWith((Set<MaterialState> states) {
-                if (states.contains(MaterialState.hovered)) {
-                  return true;
-                }
-                return false;
-              }),
+  testWidgets('Hover animation is not triggered by tap gestures', (WidgetTester tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: ThemeData(
+          useMaterial3: false,
+          scrollbarTheme: ScrollbarThemeData(
+            thumbVisibility: WidgetStateProperty.all(true),
+            trackVisibility: WidgetStateProperty.resolveWith(
+              (Set<WidgetState> states) => states.contains(WidgetState.hovered),
             ),
           ),
-          home: const SingleChildScrollView(child: SizedBox(width: 4000.0, height: 4000.0)),
         ),
-      );
-      await tester.pumpAndSettle();
-      expect(
-        find.byType(Scrollbar),
-        paints..rrect(
+        home: const SingleChildScrollView(child: SizedBox(width: 4000.0, height: 4000.0)),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      find.byType(Scrollbar),
+      paints..rrect(
+        rrect: RRect.fromRectAndRadius(
+          getStartingThumbRect(isAndroid: false),
+          _kDefaultThumbRadius,
+        ),
+        color: _kDefaultIdleThumbColor,
+      ),
+    );
+    await tester.tapAt(const Offset(794.0, 5.0));
+    await tester.pumpAndSettle();
+
+    // Tapping triggers a hover enter event. In this case, the Scrollbar should
+    // be unchanged since it ignores hover events that aren't from a mouse.
+    expect(
+      find.byType(Scrollbar),
+      paints..rrect(
+        rrect: RRect.fromRectAndRadius(
+          getStartingThumbRect(isAndroid: false),
+          _kDefaultThumbRadius,
+        ),
+        color: _kDefaultIdleThumbColor,
+      ),
+    );
+
+    // Now trigger hover with a mouse.
+    final TestGesture gesture = await tester.createGesture(kind: ui.PointerDeviceKind.mouse);
+    await gesture.addPointer();
+    await gesture.moveTo(const Offset(794.0, 5.0));
+    await tester.pump();
+
+    expect(
+      find.byType(Scrollbar),
+      paints
+        ..rect(rect: const Rect.fromLTRB(784.0, 0.0, 800.0, 600.0), color: const Color(0x08000000))
+        ..line(
+          p1: const Offset(784.0, 0.0),
+          p2: const Offset(784.0, 600.0),
+          strokeWidth: 1.0,
+          color: _kDefaultIdleThumbColor,
+        )
+        ..rrect(
           rrect: RRect.fromRectAndRadius(
-            getStartingThumbRect(isAndroid: false),
+            // Scrollbar thumb is larger
+            const Rect.fromLTRB(786.0, 0.0, 798.0, 90.0),
             _kDefaultThumbRadius,
           ),
-          color: _kDefaultIdleThumbColor,
+          // Hover color
+          color: const Color(0x80000000),
         ),
-      );
-      await tester.tapAt(const Offset(794.0, 5.0));
-      await tester.pumpAndSettle();
-
-      // Tapping triggers a hover enter event. In this case, the Scrollbar should
-      // be unchanged since it ignores hover events that aren't from a mouse.
-      expect(
-        find.byType(Scrollbar),
-        paints..rrect(
-          rrect: RRect.fromRectAndRadius(
-            getStartingThumbRect(isAndroid: false),
-            _kDefaultThumbRadius,
-          ),
-          color: _kDefaultIdleThumbColor,
-        ),
-      );
-
-      // Now trigger hover with a mouse.
-      final TestGesture gesture = await tester.createGesture(kind: ui.PointerDeviceKind.mouse);
-      await gesture.addPointer();
-      await gesture.moveTo(const Offset(794.0, 5.0));
-      await tester.pump();
-
-      expect(
-        find.byType(Scrollbar),
-        paints
-          ..rect(
-            rect: const Rect.fromLTRB(784.0, 0.0, 800.0, 600.0),
-            color: const Color(0x08000000),
-          )
-          ..line(
-            p1: const Offset(784.0, 0.0),
-            p2: const Offset(784.0, 600.0),
-            strokeWidth: 1.0,
-            color: _kDefaultIdleThumbColor,
-          )
-          ..rrect(
-            rrect: RRect.fromRectAndRadius(
-              // Scrollbar thumb is larger
-              const Rect.fromLTRB(786.0, 0.0, 798.0, 90.0),
-              _kDefaultThumbRadius,
-            ),
-            // Hover color
-            color: const Color(0x80000000),
-          ),
-      );
-    },
-    variant: const TargetPlatformVariant(<TargetPlatform>{TargetPlatform.linux}),
-  );
+    );
+  }, variant: const TargetPlatformVariant(<TargetPlatform>{TargetPlatform.linux}));
 
   testWidgets(
     'ScrollbarThemeData.thickness replaces hoverThickness',
@@ -1013,12 +1092,12 @@ void main() {
           theme: ThemeData(
             useMaterial3: false,
             scrollbarTheme: ScrollbarThemeData(
-              thumbVisibility: WidgetStateProperty.resolveWith((Set<MaterialState> states) => true),
-              trackVisibility: WidgetStateProperty.resolveWith((Set<MaterialState> states) {
-                return states.contains(MaterialState.hovered);
+              thumbVisibility: WidgetStateProperty.resolveWith((Set<WidgetState> states) => true),
+              trackVisibility: WidgetStateProperty.resolveWith((Set<WidgetState> states) {
+                return states.contains(WidgetState.hovered);
               }),
-              thickness: WidgetStateProperty.resolveWith((Set<MaterialState> states) {
-                if (states.contains(MaterialState.hovered)) {
+              thickness: WidgetStateProperty.resolveWith((Set<WidgetState> states) {
+                if (states.contains(WidgetState.hovered)) {
                   return 40.0;
                 }
                 // Default thickness
@@ -1086,12 +1165,9 @@ void main() {
             useMaterial3: false,
             scrollbarTheme: ScrollbarThemeData(
               thumbVisibility: WidgetStateProperty.all(true),
-              trackVisibility: WidgetStateProperty.resolveWith((Set<MaterialState> states) {
-                if (states.contains(MaterialState.hovered)) {
-                  return true;
-                }
-                return false;
-              }),
+              trackVisibility: WidgetStateProperty.resolveWith(
+                (Set<WidgetState> states) => states.contains(WidgetState.hovered),
+              ),
             ),
           ),
           home: const SingleChildScrollView(child: SizedBox(width: 4000.0, height: 4000.0)),
@@ -1154,12 +1230,9 @@ void main() {
             useMaterial3: false,
             scrollbarTheme: ScrollbarThemeData(
               thumbVisibility: WidgetStateProperty.all(true),
-              trackVisibility: WidgetStateProperty.resolveWith((Set<MaterialState> states) {
-                if (states.contains(MaterialState.hovered)) {
-                  return true;
-                }
-                return false;
-              }),
+              trackVisibility: WidgetStateProperty.resolveWith(
+                (Set<WidgetState> states) => states.contains(WidgetState.hovered),
+              ),
             ),
           ),
           home: const SingleChildScrollView(child: SizedBox(width: 4000.0, height: 4000.0)),
@@ -1246,53 +1319,54 @@ void main() {
     await tester.pumpAndSettle();
   });
 
-  testWidgets(
-    'Scrollbar passes controller to CupertinoScrollbar',
-    (WidgetTester tester) async {
-      final ScrollController controller = ScrollController();
-      Widget viewWithScroll(TargetPlatform? platform) {
-        return _buildBoilerplate(
-          child: Theme(
-            data: ThemeData(platform: platform),
-            child: Scrollbar(
+  testWidgets('Scrollbar passes controller to CupertinoScrollbar', (WidgetTester tester) async {
+    final controller = ScrollController();
+    Widget viewWithScroll(TargetPlatform? platform) {
+      return _buildBoilerplate(
+        child: Theme(
+          data: ThemeData(platform: platform),
+          child: Scrollbar(
+            controller: controller,
+            child: SingleChildScrollView(
               controller: controller,
-              child: SingleChildScrollView(
-                controller: controller,
-                child: const SizedBox(width: 4000.0, height: 4000.0),
-              ),
+              child: const SizedBox(width: 4000.0, height: 4000.0),
             ),
           ),
-        );
-      }
-
-      await tester.pumpWidget(viewWithScroll(debugDefaultTargetPlatformOverride));
-      final TestGesture gesture = await tester.startGesture(
-        tester.getCenter(find.byType(SingleChildScrollView)),
+        ),
       );
-      await gesture.moveBy(const Offset(0.0, -10.0));
-      await tester.drag(find.byType(SingleChildScrollView), const Offset(0.0, -10.0));
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 200));
-      expect(find.byType(CupertinoScrollbar), paints..rrect());
-      final CupertinoScrollbar scrollbar = tester.widget<CupertinoScrollbar>(
-        find.byType(CupertinoScrollbar),
-      );
-      expect(scrollbar.controller, isNotNull);
+    }
 
-      controller.dispose();
-    },
-    variant: const TargetPlatformVariant(<TargetPlatform>{TargetPlatform.iOS}),
-  );
+    await tester.pumpWidget(viewWithScroll(debugDefaultTargetPlatformOverride));
+    final TestGesture gesture = await tester.startGesture(
+      tester.getCenter(find.byType(SingleChildScrollView)),
+    );
+    await gesture.moveBy(const Offset(0.0, -10.0));
+    await tester.drag(find.byType(SingleChildScrollView), const Offset(0.0, -10.0));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(find.byType(CupertinoScrollbar), paints..rrect());
+    final CupertinoScrollbar scrollbar = tester.widget<CupertinoScrollbar>(
+      find.byType(CupertinoScrollbar),
+    );
+    expect(scrollbar.controller, isNotNull);
 
-  testWidgets(
-    "Scrollbar doesn't show when scroll the inner scrollable widget",
-    (WidgetTester tester) async {
-      final GlobalKey key1 = GlobalKey();
-      final GlobalKey key2 = GlobalKey();
-      final GlobalKey outerKey = GlobalKey();
-      final GlobalKey innerKey = GlobalKey();
-      await tester.pumpWidget(
-        Directionality(
+    controller.dispose();
+  }, variant: const TargetPlatformVariant(<TargetPlatform>{TargetPlatform.iOS}));
+
+  testWidgets("Scrollbar doesn't show when scroll the inner scrollable widget", (
+    WidgetTester tester,
+  ) async {
+    final GlobalKey key1 = GlobalKey();
+    final GlobalKey key2 = GlobalKey();
+    final GlobalKey outerKey = GlobalKey();
+    final GlobalKey innerKey = GlobalKey();
+
+    final theme = ThemeData.light();
+
+    await tester.pumpWidget(
+      Theme(
+        data: theme,
+        child: Directionality(
           textDirection: TextDirection.ltr,
           child: MediaQuery(
             data: const MediaQueryData(),
@@ -1330,101 +1404,106 @@ void main() {
             ),
           ),
         ),
-      );
+      ),
+    );
 
-      // Drag the inner scrollable widget.
-      await tester.drag(find.byKey(innerKey), const Offset(0.0, -25.0));
-      await tester.pump();
-      // Scrollbar fully showing.
-      await tester.pump(const Duration(milliseconds: 500));
+    // Drag the inner scrollable widget.
+    await tester.drag(find.byKey(innerKey), const Offset(0.0, -25.0));
+    await tester.pump();
+    // Scrollbar fully showing.
+    await tester.pump(const Duration(milliseconds: 500));
 
-      expect(
-        tester.renderObject(find.byKey(key2)),
-        paintsExactlyCountTimes(#drawRect, 2), // Each bar will call [drawRect] twice.
-      );
+    switch (theme.platform) {
+      case TargetPlatform.android:
+        // On android, draws two rectangles for the track and thumb.
+        expect(tester.renderObject(find.byKey(key2)), paintsExactlyCountTimes(#drawRect, 2));
+        expect(tester.renderObject(find.byKey(key2)), paintsExactlyCountTimes(#drawRRect, 0));
+        expect(tester.renderObject(find.byKey(key1)), paintsExactlyCountTimes(#drawRect, 2));
+        expect(tester.renderObject(find.byKey(key1)), paintsExactlyCountTimes(#drawRRect, 0));
+      case TargetPlatform.iOS:
+      case TargetPlatform.fuchsia:
+      case TargetPlatform.linux:
+      case TargetPlatform.macOS:
+      case TargetPlatform.windows:
+        // Draws a rectangle for the track and a rounded rectangle for the thumb.
+        expect(tester.renderObject(find.byKey(key2)), paintsExactlyCountTimes(#drawRect, 1));
+        expect(tester.renderObject(find.byKey(key2)), paintsExactlyCountTimes(#drawRRect, 1));
+        expect(tester.renderObject(find.byKey(key1)), paintsExactlyCountTimes(#drawRect, 1));
+        expect(tester.renderObject(find.byKey(key1)), paintsExactlyCountTimes(#drawRRect, 1));
+    }
+  }, variant: TargetPlatformVariant.all());
 
-      expect(tester.renderObject(find.byKey(key1)), paintsExactlyCountTimes(#drawRect, 2));
-    },
-    variant: TargetPlatformVariant.all(),
-  );
-
-  testWidgets(
-    'Scrollbar dragging can be disabled',
-    (WidgetTester tester) async {
-      final ScrollController scrollController = ScrollController();
-      await tester.pumpWidget(
-        MaterialApp(
-          theme: ThemeData(useMaterial3: false),
-          home: PrimaryScrollController(
+  testWidgets('Scrollbar dragging can be disabled', (WidgetTester tester) async {
+    final scrollController = ScrollController();
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: ThemeData(useMaterial3: false),
+        home: PrimaryScrollController(
+          controller: scrollController,
+          child: Scrollbar(
+            interactive: false,
+            thumbVisibility: true,
             controller: scrollController,
-            child: Scrollbar(
-              interactive: false,
-              thumbVisibility: true,
-              controller: scrollController,
-              child: const SingleChildScrollView(child: SizedBox(width: 4000.0, height: 4000.0)),
-            ),
+            child: const SingleChildScrollView(child: SizedBox(width: 4000.0, height: 4000.0)),
           ),
         ),
-      );
-      await tester.pumpAndSettle();
-      expect(scrollController.offset, 0.0);
-      expect(
-        find.byType(Scrollbar),
-        paints
-          ..rect(rect: const Rect.fromLTRB(788.0, 0.0, 800.0, 600.0), color: Colors.transparent)
-          ..line(
-            p1: const Offset(788.0, 0.0),
-            p2: const Offset(788.0, 600.0),
-            strokeWidth: 1.0,
-            color: Colors.transparent,
-          )
-          ..rrect(
-            rrect: RRect.fromRectAndRadius(
-              getStartingThumbRect(isAndroid: false),
-              _kDefaultThumbRadius,
-            ),
-            color: _kDefaultIdleThumbColor,
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(scrollController.offset, 0.0);
+    expect(
+      find.byType(Scrollbar),
+      paints
+        ..rect(rect: const Rect.fromLTRB(788.0, 0.0, 800.0, 600.0), color: Colors.transparent)
+        ..line(
+          p1: const Offset(788.0, 0.0),
+          p2: const Offset(788.0, 600.0),
+          strokeWidth: 1.0,
+          color: Colors.transparent,
+        )
+        ..rrect(
+          rrect: RRect.fromRectAndRadius(
+            getStartingThumbRect(isAndroid: false),
+            _kDefaultThumbRadius,
           ),
-      );
+          color: _kDefaultIdleThumbColor,
+        ),
+    );
 
-      // Try to drag the thumb down.
-      const double scrollAmount = 10.0;
-      final TestGesture dragScrollbarThumbGesture = await tester.startGesture(
-        const Offset(797.0, 45.0),
-      );
-      await tester.pumpAndSettle();
-      await dragScrollbarThumbGesture.moveBy(const Offset(0.0, scrollAmount));
-      await tester.pumpAndSettle();
-      await dragScrollbarThumbGesture.up();
-      await tester.pumpAndSettle();
-      // Dragging on the thumb does not change the offset.
-      expect(scrollController.offset, 0.0);
+    // Try to drag the thumb down.
+    const scrollAmount = 10.0;
+    final TestGesture dragScrollbarThumbGesture = await tester.startGesture(
+      const Offset(797.0, 45.0),
+    );
+    await tester.pumpAndSettle();
+    await dragScrollbarThumbGesture.moveBy(const Offset(0.0, scrollAmount));
+    await tester.pumpAndSettle();
+    await dragScrollbarThumbGesture.up();
+    await tester.pumpAndSettle();
+    // Dragging on the thumb does not change the offset.
+    expect(scrollController.offset, 0.0);
 
-      // Drag in the track area to validate pass through to scrollable.
-      final TestGesture dragPassThroughTrack = await tester.startGesture(
-        const Offset(797.0, 250.0),
-      );
-      await dragPassThroughTrack.moveBy(const Offset(0.0, -scrollAmount));
-      await tester.pumpAndSettle();
-      await dragPassThroughTrack.up();
-      await tester.pumpAndSettle();
-      // The scroll view received the drag.
-      expect(scrollController.offset, scrollAmount);
+    // Drag in the track area to validate pass through to scrollable.
+    final TestGesture dragPassThroughTrack = await tester.startGesture(const Offset(797.0, 250.0));
+    await dragPassThroughTrack.moveBy(const Offset(0.0, -scrollAmount));
+    await tester.pumpAndSettle();
+    await dragPassThroughTrack.up();
+    await tester.pumpAndSettle();
+    // The scroll view received the drag.
+    expect(scrollController.offset, scrollAmount);
 
-      // Tap on the track to validate the scroll view will not page.
-      await tester.tapAt(const Offset(797.0, 200.0));
-      await tester.pumpAndSettle();
-      // The offset should not have changed.
-      expect(scrollController.offset, scrollAmount);
+    // Tap on the track to validate the scroll view will not page.
+    await tester.tapAt(const Offset(797.0, 200.0));
+    await tester.pumpAndSettle();
+    // The offset should not have changed.
+    expect(scrollController.offset, scrollAmount);
 
-      scrollController.dispose();
-    },
-    variant: const TargetPlatformVariant(<TargetPlatform>{TargetPlatform.fuchsia}),
-  );
+    scrollController.dispose();
+  }, variant: const TargetPlatformVariant(<TargetPlatform>{TargetPlatform.fuchsia}));
 
   testWidgets('Scrollbar dragging is disabled by default on Android', (WidgetTester tester) async {
-    int tapCount = 0;
-    final ScrollController scrollController = ScrollController();
+    var tapCount = 0;
+    final scrollController = ScrollController();
     await tester.pumpWidget(
       MaterialApp(
         home: PrimaryScrollController(
@@ -1462,7 +1541,7 @@ void main() {
     );
 
     // Try to drag the thumb down.
-    const double scrollAmount = 50.0;
+    const scrollAmount = 50.0;
     await tester.dragFrom(
       const Offset(797.0, 45.0),
       const Offset(0.0, scrollAmount),
@@ -1510,7 +1589,7 @@ void main() {
     WidgetTester tester,
   ) async {
     // Regression test for https://github.com/flutter/flutter/issues/70105
-    final ScrollController scrollController = ScrollController();
+    final scrollController = ScrollController();
     await tester.pumpWidget(
       MaterialApp(
         theme: ThemeData(useMaterial3: false),
@@ -1541,7 +1620,7 @@ void main() {
     );
 
     // Drag the thumb down to scroll down.
-    const double scrollAmount = 10.0;
+    const scrollAmount = 10.0;
     final TestGesture dragScrollbarGesture = await tester.startGesture(const Offset(797.0, 45.0));
     await tester.pumpAndSettle();
 
@@ -1583,7 +1662,7 @@ void main() {
     );
 
     // Execute a pointer scroll while dragging (drag gesture has not come up yet)
-    final TestPointer pointer = TestPointer(1, ui.PointerDeviceKind.mouse);
+    final pointer = TestPointer(1, ui.PointerDeviceKind.mouse);
     pointer.hover(const Offset(798.0, 15.0));
     await tester.sendEventToBinding(pointer.scroll(const Offset(0.0, 20.0)));
     await tester.pumpAndSettle();
@@ -1693,7 +1772,7 @@ void main() {
       await tester.drag(find.text('Test').first, const Offset(-100.0, 0.0));
       await tester.pump();
 
-      FlutterError error = tester.takeException() as FlutterError;
+      var error = tester.takeException() as FlutterError;
       expect(
         error.message,
         '''
@@ -1705,7 +1784,7 @@ More than one ScrollView may have tried to use the PrimaryScrollController of th
       );
 
       // Asserts when using the ScrollController provided by the user.
-      final ScrollController scrollController = ScrollController();
+      final scrollController = ScrollController();
       await tester.pumpWidget(
         buildApp(id: 'Provided ScrollController', scrollController: scrollController),
       );
@@ -1726,7 +1805,7 @@ The provided ScrollController cannot be shared by multiple ScrollView widgets.''
   );
 
   testWidgets('Scrollbar scrollOrientation works correctly', (WidgetTester tester) async {
-    final ScrollController scrollController = ScrollController();
+    final scrollController = ScrollController();
 
     Widget buildScrollWithOrientation(ScrollbarOrientation orientation) {
       return _buildBoilerplate(
@@ -1763,5 +1842,16 @@ The provided ScrollController cannot be shared by multiple ScrollView widgets.''
     );
 
     scrollController.dispose();
+  });
+
+  testWidgets('Scrollbar does not crash at zero area', (WidgetTester tester) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Center(
+          child: SizedBox.shrink(child: Scrollbar(child: SingleChildScrollView())),
+        ),
+      ),
+    );
+    expect(tester.getSize(find.byType(Scrollbar)), Size.zero);
   });
 }

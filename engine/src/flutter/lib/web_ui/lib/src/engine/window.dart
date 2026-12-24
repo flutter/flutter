@@ -3,6 +3,7 @@
 // found in the LICENSE file.
 
 import 'dart:async';
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:meta/meta.dart';
@@ -68,8 +69,9 @@ class EngineFlutterView implements ui.FlutterView {
     // The embeddingStrategy will take care of cleaning up the rootElement on
     // hot restart.
     embeddingStrategy.attachViewRoot(dom.rootElement);
+    _addAccessibilityPlaceholder();
     pointerBinding = PointerBinding(this);
-    _resizeSubscription = onResize.listen(_didResize);
+    _resizeSubscription = onResize.listen(_handleBrowserResize);
     _globalHtmlAttributes.applyAttributes(
       viewId: viewId,
       rendererTag: renderer.rendererTag,
@@ -99,6 +101,23 @@ class EngineFlutterView implements ui.FlutterView {
   /// Whether this [EngineFlutterView] has been disposed or not.
   bool isDisposed = false;
 
+  /// Whether this view asked for a placeholder to enable accessibility.
+  ///
+  /// False when semantics was already enabled at the time the view was
+  /// created, as there is nothing left to enable.
+  bool _hasAccessibilityPlaceholder = false;
+
+  void _addAccessibilityPlaceholder() {
+    final EngineSemantics engineSemantics = EngineSemantics.instance;
+    if (engineSemantics.semanticsEnabled) {
+      return;
+    }
+    // Where the placeholder ends up is decided by the semantics helper, which
+    // puts it inside the view on mobile and on the page on desktop.
+    engineSemantics.semanticsHelper.addPlaceholderForView(dom.rootElement);
+    _hasAccessibilityPlaceholder = true;
+  }
+
   /// Disposes of the [EngineFlutterView] instance and undoes all of its DOM
   /// tree and any event listeners.
   @mustCallSuper
@@ -110,6 +129,10 @@ class EngineFlutterView implements ui.FlutterView {
     _resizeSubscription.cancel();
     dimensionsProvider.close();
     pointerBinding.dispose();
+    if (_hasAccessibilityPlaceholder) {
+      EngineSemantics.instance.semanticsHelper.removePlaceholderForView(dom.rootElement);
+      _hasAccessibilityPlaceholder = false;
+    }
     dom.rootElement.remove();
     // TODO(harryterkelsen): What should we do about this in multi-view?
     renderer.clearFragmentProgramCache();
@@ -120,15 +143,25 @@ class EngineFlutterView implements ui.FlutterView {
   void render(ui.Scene scene, {ui.Size? size}) {
     assert(!isDisposed, 'Trying to render a disposed EngineFlutterView.');
     if (size != null) {
-      resize(size);
+      handleFrameworkResize(size);
     }
-    platformDispatcher.render(scene, this);
+    platformDispatcher.render(scene, this, size);
   }
 
   @override
   void updateSemantics(ui.SemanticsUpdate update) {
     assert(!isDisposed, 'Trying to update semantics on a disposed EngineFlutterView.');
     semantics.updateSemantics(update);
+  }
+
+  /// Sets the locale for this view.
+  ///
+  /// This method is typically called by the Flutter framework after it has
+  /// resolved the application's locale. It configures the view to reflect
+  /// the given locale, which is important for accessibility and for the
+  /// browser.
+  void setLocale(ui.Locale locale) {
+    embeddingStrategy.setLocale(locale);
   }
 
   late final GlobalHtmlAttributes _globalHtmlAttributes = GlobalHtmlAttributes(
@@ -198,15 +231,29 @@ class EngineFlutterView implements ui.FlutterView {
   /// hiding `overflow`). Flutter does not attempt to interpret the styles of
   /// `hostElement` to compute its `physicalConstraints`, only its current size.
   @visibleForTesting
-  void resize(ui.Size newPhysicalSize) {
+  void handleFrameworkResize(ui.Size newPhysicalSize) {
+    // TODO(mdebbar): This resizing is only needed for the multiview mode. Should we make it a no-op
+    //                in the full page mode to avoid doing unnecessary work?
+
     // The browser uses CSS, and CSS operates in logical sizes.
     final ui.Size logicalSize = newPhysicalSize / devicePixelRatio;
     dom.rootElement.style
       ..width = '${logicalSize.width}px'
       ..height = '${logicalSize.height}px';
 
-    // Force an update of the physicalSize so it's ready for the renderer.
-    _physicalSize = _computePhysicalSize();
+    // When the keyboard is active on mobile, we explicitly do not update
+    // `_physicalSize`. This is because `_handleBrowserResize` (the method
+    // that handles browser-initiated resizes) has special logic to
+    // keep `_physicalSize` stale (large) and instead rely on `viewInsets`
+    // to shrink the visible area. If `_handleFrameworkResize` were to update `_physicalSize`
+    // to the smaller visible size, it would break the `viewInsets` logic
+    // on subsequent calculations.
+    if (!_shouldPreservePhysicalSizeOnResize) {
+      // Re-measure the host element now that `<flutter-view>` has been resized,
+      // so `physicalSize` doesn't return a stale cached value. This may differ
+      // from `newPhysicalSize` when the host element is constrained by CSS.
+      _physicalSize = _computePhysicalSize();
+    }
   }
 
   /// Lazily populated and cleared at the end of the frame.
@@ -229,9 +276,11 @@ class EngineFlutterView implements ui.FlutterView {
     return physicalSizeOverride ?? dimensionsProvider.computePhysicalSize();
   }
 
-  /// Forces the view to recompute its physical size. Useful for tests.
+  /// Forces the view to recompute its physical size and safe area. Useful for
+  /// tests.
   void debugForceResize() {
     _physicalSize = _computePhysicalSize();
+    _viewPadding = dimensionsProvider.computeSafeAreaInsets();
   }
 
   @override
@@ -239,19 +288,34 @@ class EngineFlutterView implements ui.FlutterView {
   ViewPadding _viewInsets = ui.ViewPadding.zero as ViewPadding;
 
   @override
-  ViewPadding get viewPadding => _viewConfiguration.viewPadding;
+  ViewPadding get viewPadding => _viewPadding ??= dimensionsProvider.computeSafeAreaInsets();
 
+  /// Lazily populated, and recomputed every time the view is resized (which
+  /// includes device rotations).
+  ///
+  /// A resize is the only trigger, so a change to the safe area that leaves the
+  /// size of the viewport alone isn't picked up. On iOS that happens while the
+  /// status bar is taller than usual, e.g. during a call.
+  ViewPadding? _viewPadding;
+
+  // The web platform has no notion of system gesture areas: `env()` describes
+  // the parts of the viewport obstructed by the device, not the parts of it
+  // that the system reserves for its own gestures, and browsers don't expose
+  // the latter. So this stays zero.
   @override
   ViewPadding get systemGestureInsets => _viewConfiguration.systemGestureInsets;
 
   @override
-  ViewPadding get padding => _viewConfiguration.padding;
+  ViewPadding get padding => viewPadding.minus(viewInsets);
 
   @override
   ui.GestureSettings get gestureSettings => _viewConfiguration.gestureSettings;
 
   @override
   List<ui.DisplayFeature> get displayFeatures => _viewConfiguration.displayFeatures;
+
+  @override
+  ui.DisplayCornerRadii? get displayCornerRadii => _viewConfiguration.displayCornerRadii;
 
   @override
   EngineFlutterDisplay get display => EngineFlutterDisplay.instance;
@@ -264,7 +328,14 @@ class EngineFlutterView implements ui.FlutterView {
 
   Stream<ui.Size?> get onResize => dimensionsProvider.onResize;
 
-  /// Called immediately after the view has been resized.
+  /// Whether to preserve the physical size of the view when the browser window
+  /// resizes.
+  ///
+  /// This is used to prevent the view from resizing when the on-screen keyboard
+  /// appears on mobile devices.
+  bool get _shouldPreservePhysicalSizeOnResize => isMobile && textEditing.isEditing;
+
+  /// Called immediately after the view has been resized by the browser.
   ///
   /// When there is a text editing going on in mobile devices, do not change
   /// the physicalSize, change the [window.viewInsets]. See:
@@ -273,18 +344,35 @@ class EngineFlutterView implements ui.FlutterView {
   ///
   /// Note: always check for rotations for a mobile device. Update the physical
   /// size if the change is caused by a rotation.
-  void _didResize(ui.Size? newSize) {
+  ///
+  /// When `_shouldPreservePhysicalSizeOnResize` is true (i.e., keyboard is active
+  /// on mobile), `_physicalSize` is deliberately kept stale (representing the
+  /// full screen size) while `viewInsets` are updated to reflect the keyboard's
+  /// presence. This allows the framework to correctly shrink its content using
+  /// `resizeToAvoidBottomInset`. When the keyboard is dismissed, `_physicalSize`
+  /// is updated to the actual new physical size of the window.
+  ///
+  /// The keyboard can only make the viewport shorter than the full screen size,
+  /// so a viewport that is taller than the preserved `_physicalSize` means the
+  /// preserved size isn't the full screen size. This happens when
+  /// `_physicalSize` was measured while the keyboard was already up, e.g. for
+  /// an input inside an iframe, which Flutter's text editing doesn't know
+  /// about. In that case `_physicalSize` is updated even though the text
+  /// editing is still active.
+  void _handleBrowserResize(ui.Size? _) {
     StyleManager.scaleSemanticsHost(dom.semanticsHost, devicePixelRatio);
     final ui.Size newPhysicalSize = _computePhysicalSize();
     final bool isEditingOnMobile =
-        isMobile && !_isRotation(newPhysicalSize) && textEditing.isEditing;
-    if (isEditingOnMobile) {
-      _computeOnScreenKeyboardInsets(true);
-    } else {
+        _shouldPreservePhysicalSizeOnResize && !_isRotation(newPhysicalSize);
+    if (!isEditingOnMobile || newPhysicalSize.height > physicalSize.height) {
       _physicalSize = newPhysicalSize;
-      // When physical size changes this value has to be recalculated.
-      _computeOnScreenKeyboardInsets(false);
+      // The safe area moves with the size of the view, e.g. when the device is
+      // rotated, so it has to be recalculated too.
+      _viewPadding = dimensionsProvider.computeSafeAreaInsets();
     }
+    // The insets are relative to the physical size, so they have to be
+    // recalculated on every resize, whether the physical size changed or not.
+    _computeOnScreenKeyboardInsets(isEditingOnMobile);
     platformDispatcher.invokeOnMetricsChanged();
   }
 
@@ -328,6 +416,13 @@ class EngineFlutterView implements ui.FlutterView {
       _physicalSize!.height,
       isEditingOnMobile,
     );
+
+    // Ensure that viewInsets are never negative. If it's not caught here, it will be caught later
+    // in the framework, and will be hard to debug since the root cause is here.
+    assert(
+      _viewInsets.isNonNegative,
+      'ViewInsets cannot be negative. This is usually caused by an incorrect physicalSize calculation when the keyboard is being dismissed.',
+    );
   }
 }
 
@@ -335,8 +430,8 @@ final class _EngineFlutterViewImpl extends EngineFlutterView {
   _EngineFlutterViewImpl(
     EnginePlatformDispatcher platformDispatcher,
     DomElement hostElement, {
-    JsViewConstraints? viewConstraints,
-  }) : super._(_nextViewId++, platformDispatcher, hostElement, viewConstraints: viewConstraints);
+    super.viewConstraints,
+  }) : super._(_nextViewId++, platformDispatcher, hostElement);
 }
 
 /// The Web implementation of [ui.SingletonFlutterWindow].
@@ -601,10 +696,10 @@ final class EngineFlutterWindow extends EngineFlutterView implements ui.Singleto
 
   Future<bool> _waitInTheLine(_HandleMessageCallBack callback) async {
     final Future<void> currentPosition = _endOfTheLine;
-    final Completer<void> completer = Completer<void>();
+    final completer = Completer<void>();
     _endOfTheLine = completer.future;
     await currentPosition;
-    bool result = false;
+    var result = false;
     try {
       result = await callback();
     } finally {
@@ -616,7 +711,7 @@ final class EngineFlutterWindow extends EngineFlutterView implements ui.Singleto
   Future<bool> handleNavigationMessage(ByteData? data) async {
     return _waitInTheLine(() async {
       final MethodCall decoded = const JSONMethodCodec().decodeMethodCall(data);
-      final Map<String, dynamic>? arguments = decoded.arguments as Map<String, dynamic>?;
+      final arguments = decoded.arguments as Map<String, dynamic>?;
       switch (decoded.method) {
         case 'selectMultiEntryHistory':
           await _useMultiEntryBrowserHistory();
@@ -631,14 +726,17 @@ final class EngineFlutterWindow extends EngineFlutterView implements ui.Singleto
           final String path;
           if (uriString != null) {
             final Uri uri = Uri.parse(uriString);
-            // Need to remove scheme and authority.
-            path = Uri.decodeComponent(
-              Uri(
-                path: uri.path.isEmpty ? '/' : uri.path,
-                queryParameters: uri.queryParametersAll.isEmpty ? null : uri.queryParametersAll,
-                fragment: uri.fragment.isEmpty ? null : uri.fragment,
-              ).toString(),
-            );
+            // Need to remove scheme and authority while preserving the
+            // percent-encoding of the path, query, and fragment exactly as
+            // reported by the framework. Decoding the URL here would make the
+            // browser's address bar diverge from the route the app is on
+            // (e.g. `/a%2Fb` would turn into `/a/b`), so a refresh or a
+            // shared link would no longer round-trip to the same route.
+            // See https://github.com/flutter/flutter/issues/180373.
+            path =
+                '${uri.path.isEmpty ? '/' : uri.path}'
+                '${uri.hasQuery ? '?${uri.query}' : ''}'
+                '${uri.hasFragment ? '#${uri.fragment}' : ''}';
           } else {
             path = arguments.tryString('location')!;
           }
@@ -697,6 +795,24 @@ class ViewPadding implements ui.ViewPadding {
   final double right;
   @override
   final double bottom;
+
+  /// Returns true if all padding values are non-negative.
+  bool get isNonNegative => left >= 0.0 && top >= 0.0 && right >= 0.0 && bottom >= 0.0;
+
+  /// Returns what is left of this padding after subtracting [insets] from it,
+  /// clamped so that no side ever becomes negative.
+  ///
+  /// This is the relationship that [ui.FlutterView.padding] has with
+  /// [ui.FlutterView.viewPadding] and [ui.FlutterView.viewInsets] on the other
+  /// platforms: an area that is already obstructed by system UI, such as the
+  /// on-screen keyboard, is no longer reported as safe area padding, because
+  /// the app is avoiding it anyway.
+  ViewPadding minus(ViewPadding insets) => ViewPadding(
+    left: math.max(0.0, left - insets.left),
+    top: math.max(0.0, top - insets.top),
+    right: math.max(0.0, right - insets.right),
+    bottom: math.max(0.0, bottom - insets.bottom),
+  );
 }
 
 class ViewConstraints implements ui.ViewConstraints {

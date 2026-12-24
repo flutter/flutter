@@ -43,6 +43,9 @@ typedef KeyDataCallback = bool Function(KeyData data);
 /// Signature for [PlatformDispatcher.onSemanticsActionEvent].
 typedef SemanticsActionEventCallback = void Function(SemanticsActionEvent action);
 
+/// Signature for [PlatformDispatcher.onHitTest].
+typedef HitTestCallback = HitTestResponse Function(HitTestRequest request);
+
 /// Signature for responses to platform messages.
 ///
 /// Used as a parameter to [PlatformDispatcher.sendPlatformMessage] and
@@ -56,8 +59,11 @@ typedef PlatformMessageResponseCallback = void Function(ByteData? data);
   'Migrate to ChannelBuffers.setListener instead. '
   'This feature was deprecated after v3.11.0-20.0.pre.',
 )
-typedef PlatformMessageCallback =
-    void Function(String name, ByteData? data, PlatformMessageResponseCallback? callback);
+typedef PlatformMessageCallback = void Function(
+  String name,
+  ByteData? data,
+  PlatformMessageResponseCallback? callback,
+);
 
 // Signature for _setNeedsReportTimings.
 typedef _SetNeedsReportTimingsFunc = void Function(bool value);
@@ -74,6 +80,9 @@ typedef ErrorCallback = bool Function(Object exception, StackTrace stackTrace);
 
 // A gesture setting value that indicates it has not been set by the engine.
 const double _kUnsetGestureSetting = -1.0;
+
+// A display corner radius value that indicates it has not been set by the engine.
+const double _kUnsetDisplayCornerRadius = -1.0;
 
 // A message channel to receive KeyData from the platform.
 //
@@ -317,7 +326,7 @@ class PlatformDispatcher {
   // Updates the available displays.
   void _updateDisplays(List<Display> displays) {
     _displays.clear();
-    for (final Display display in displays) {
+    for (final display in displays) {
       _displays[display.id] = display;
     }
     _invoke(onMetricsChanged, _onMetricsChangedZone);
@@ -481,8 +490,8 @@ class PlatformDispatcher {
     const int kBytesPerPointerData = _kPointerDataFieldCount * kStride;
     final int length = packet.lengthInBytes ~/ kBytesPerPointerData;
     assert(length * kBytesPerPointerData == packet.lengthInBytes);
-    final List<PointerData> data = <PointerData>[];
-    for (int i = 0; i < length; ++i) {
+    final data = <PointerData>[];
+    for (var i = 0; i < length; ++i) {
       int offset = i * _kPointerDataFieldCount;
       data.add(
         PointerData(
@@ -536,7 +545,7 @@ class PlatformDispatcher {
         _invoke1<KeyData>(
           (KeyData keyData) {
             final bool handled = onKeyData(keyData);
-            final Uint8List response = Uint8List(1);
+            final response = Uint8List(1);
             response[0] = handled ? 1 : 0;
             callback(response.buffer.asByteData());
           },
@@ -573,7 +582,7 @@ class PlatformDispatcher {
   static KeyData _unpackKeyData(ByteData packet) {
     const int kStride = Int64List.bytesPerElement;
 
-    int offset = 0;
+    var offset = 0;
     final int charDataSize = packet.getUint64(kStride * offset++, _kFakeHostEndian);
     final String? character = charDataSize == 0
         ? null
@@ -581,7 +590,7 @@ class PlatformDispatcher {
             packet.buffer.asUint8List(kStride * (offset + _kKeyDataFieldCount), charDataSize),
           );
 
-    final KeyData keyData = KeyData(
+    final keyData = KeyData(
       timeStamp: Duration(microseconds: packet.getUint64(kStride * offset++, _kFakeHostEndian)),
       type: KeyEventType.values[packet.getInt64(kStride * offset++, _kFakeHostEndian)],
       physical: packet.getUint64(kStride * offset++, _kFakeHostEndian),
@@ -632,11 +641,26 @@ class PlatformDispatcher {
   @Native<Void Function(Bool)>(symbol: 'PlatformConfigurationNativeApi::SetNeedsReportTimings')
   external static void __nativeSetNeedsReportTimings(bool value);
 
+  /// Resets the engine's internal caches.
+  ///
+  /// This is primarily intended for test harnesses to ensure test isolation
+  /// and prevent cached offscreen render targets or other transient engine
+  /// state from leaking across consecutive tests.
+  ///
+  /// Production applications should not invoke this method directly. Doing so
+  /// can cause unnecessary texture reallocation churn and frame hitches.
+  /// Production applications should instead rely on platform low-memory
+  /// notifications, which automatically purge caches under memory pressure.
+  void resetInternalState() => _resetInternalState();
+
+  @Native<Void Function()>(symbol: 'PlatformConfigurationNativeApi::ResetInternalState')
+  external static void _resetInternalState();
+
   // Called from the engine, via hooks.dart
   void _reportTimings(List<int> timings) {
     assert(timings.length % FrameTiming._dataLength == 0);
-    final List<FrameTiming> frameTimings = <FrameTiming>[];
-    for (int i = 0; i < timings.length; i += FrameTiming._dataLength) {
+    final frameTimings = <FrameTiming>[];
+    for (var i = 0; i < timings.length; i += FrameTiming._dataLength) {
       frameTimings.add(FrameTiming._(timings.sublist(i, i + FrameTiming._dataLength)));
     }
     _invoke1(onReportTimings, _onReportTimingsZone, frameTimings);
@@ -715,6 +739,26 @@ class PlatformDispatcher {
 
   @Native<Void Function(Int64)>(symbol: 'PlatformConfigurationNativeApi::RegisterBackgroundIsolate')
   external static void __registerBackgroundIsolate(int rootIsolateId);
+
+  /// Informs the engine whether the framework is generating a semantics tree.
+  ///
+  /// Only framework knows when semantics tree should be generated. It uses this
+  /// method to notify the engine whether the framework will generate a semantics tree.
+  ///
+  /// In the case where platforms want to enable semantics, e.g. when
+  /// assistive technologies are enabled, it notifies framework through
+  /// [onSemanticsEnabledChanged].
+  ///
+  /// After this has been set to true, platforms are expected to prepare for accepting
+  /// semantics update sent via [FlutterView.updateSemantics]. When this is set to false, platforms
+  /// may dispose any resources associated with processing semantics as no further
+  /// semantics updates will be sent via [FlutterView.updateSemantics].
+  ///
+  /// One must call this method with true before sending update through [updateSemantics].
+  void setSemanticsTreeEnabled(bool enabled) => _setSemanticsTreeEnabled(enabled);
+
+  @Native<Void Function(Bool)>(symbol: 'PlatformConfigurationNativeApi::SetSemanticsTreeEnabled')
+  external static void _setSemanticsTreeEnabled(bool update);
 
   /// Deprecated. Migrate to [ChannelBuffers.setListener] instead.
   ///
@@ -909,7 +953,7 @@ class PlatformDispatcher {
 
   // Called from the engine, via hooks.dart
   void _updateAccessibilityFeatures(int values) {
-    final AccessibilityFeatures newFeatures = AccessibilityFeatures._(values);
+    final newFeatures = AccessibilityFeatures._(values);
     final _PlatformConfiguration previousConfiguration = _configuration;
     if (newFeatures == previousConfiguration.accessibilityFeatures) {
       return;
@@ -956,6 +1000,15 @@ class PlatformDispatcher {
   /// list has not been set or is empty.
   Locale get locale => locales.isEmpty ? const Locale.fromSubtags() : locales.first;
 
+  /// Sets the locale for the application in engine.
+  ///
+  /// This is typically called by framework to set the locale based on which
+  /// locale the Flutter app actually uses.
+  void setApplicationLocale(Locale locale) => _setApplicationLocale(locale.toLanguageTag());
+
+  @Native<Void Function(Handle)>(symbol: 'PlatformConfigurationNativeApi::SetApplicationLocale')
+  external static void _setApplicationLocale(String locale);
+
   /// The full system-reported supported locales of the device.
   ///
   /// This establishes the language and formatting conventions that application
@@ -982,8 +1035,8 @@ class PlatformDispatcher {
   /// This method returns synchronously and is a direct call to
   /// platform specific APIs without invoking method channels.
   Locale? computePlatformResolvedLocale(List<Locale> supportedLocales) {
-    final List<String?> supportedLocalesData = <String?>[];
-    for (final Locale locale in supportedLocales) {
+    final supportedLocalesData = <String?>[];
+    for (final locale in supportedLocales) {
       supportedLocalesData.add(locale.languageCode);
       supportedLocalesData.add(locale.countryCode);
       supportedLocalesData.add(locale.scriptCode);
@@ -1028,12 +1081,12 @@ class PlatformDispatcher {
 
   // Called from the engine, via hooks.dart
   void _updateLocales(List<String> locales) {
-    const int stringsPerLocale = 4;
+    const stringsPerLocale = 4;
     final int numLocales = locales.length ~/ stringsPerLocale;
     final _PlatformConfiguration previousConfiguration = _configuration;
-    final List<Locale> newLocales = <Locale>[];
-    bool localesDiffer = numLocales != previousConfiguration.locales.length;
-    for (int localeIndex = 0; localeIndex < numLocales; localeIndex++) {
+    final newLocales = <Locale>[];
+    var localesDiffer = numLocales != previousConfiguration.locales.length;
+    for (var localeIndex = 0; localeIndex < numLocales; localeIndex++) {
       final String countryCode = locales[localeIndex * stringsPerLocale + 1];
       final String scriptCode = locales[localeIndex * stringsPerLocale + 2];
 
@@ -1089,8 +1142,64 @@ class PlatformDispatcher {
   /// The setting indicating whether time should always be shown in the 24-hour
   /// format.
   ///
+  /// The [onAlwaysUse24HourFormatChanged] callback is called whenever this
+  /// value changes.
+  ///
   /// This option is used by [showTimePicker].
   bool get alwaysUse24HourFormat => _configuration.alwaysUse24HourFormat;
+
+  /// The system-suggested height of the text, as a multiple of the font size.
+  ///
+  /// This value takes precedence over any text height specified at the
+  /// application level. For example, at framework level, in the [TextStyle]
+  /// for [Text], [SelectableText], and [EditableText] widgets, this value
+  /// overrides the existing value of [TextStyle.height] and [StrutStyle.height].
+  ///
+  /// Returns null when no override has been set by the system.
+  ///
+  /// If this value changes, [onMetricsChanged] will be called.
+  double? get lineHeightScaleFactorOverride => _configuration.lineHeightScaleFactorOverride;
+
+  /// The system-suggested amount of additional space (in logical pixels)
+  /// to add between each letter.
+  ///
+  /// A negative value can be used to bring the letters closer.
+  ///
+  /// This value takes precedence over any text letter spacing specified at the
+  /// application level. For example, at framework level, in the [TextStyle]
+  /// for [Text], [SelectableText], and [EditableText] widgets, this value
+  /// overrides the existing value of [TextStyle.letterSpacing].
+  ///
+  /// Returns null when no override has been set by the system.
+  ///
+  /// If this value changes, [onMetricsChanged] will be called.
+  double? get letterSpacingOverride => _configuration.letterSpacingOverride;
+
+  /// The system-suggested amount of additional space (in logical pixels)
+  /// to add between each sequence of white-space (i.e. between each word).
+  ///
+  /// A negative value can be used to bring the words closer.
+  ///
+  /// This value takes precedence over any text word spacing specified at the
+  /// application level. For example, at framework level, in the [TextStyle]
+  /// for [Text], [SelectableText], and [EditableText] widgets, this value
+  /// overrides the existing value of [TextStyle.wordSpacing].
+  ///
+  /// Returns null when no override has been set by the system.
+  ///
+  /// If this value changes, [onMetricsChanged] will be called.
+  double? get wordSpacingOverride => _configuration.wordSpacingOverride;
+
+  /// The system-suggested amount of additional space (in logical pixels)
+  /// to add following each paragraph in text.
+  ///
+  /// This value takes precedence over any text paragraph spacing specified at
+  /// the application level.
+  ///
+  /// Returns null when no override has been set by the system.
+  ///
+  /// If this value changes, [onMetricsChanged] will be called.
+  double? get paragraphSpacingOverride => _configuration.paragraphSpacingOverride;
 
   /// The system-reported text scale.
   ///
@@ -1191,24 +1300,40 @@ class PlatformDispatcher {
     _onSystemFontFamilyChangedZone = Zone.current;
   }
 
+  /// A callback that is invoked whenever [alwaysUse24HourFormat] changes value.
+  ///
+  /// The framework invokes this callback in the same zone in which the callback
+  /// was set.
+  ///
+  /// See also:
+  ///
+  ///  * [WidgetsBindingObserver], for a mechanism at the widgets layer to
+  ///    observe when this callback is invoked.
+  VoidCallback? get onAlwaysUse24HourFormatChanged => _onAlwaysUse24HourFormatChanged;
+  VoidCallback? _onAlwaysUse24HourFormatChanged;
+  Zone _onAlwaysUse24HourFormatChangedZone = Zone.root;
+  set onAlwaysUse24HourFormatChanged(VoidCallback? callback) {
+    _onAlwaysUse24HourFormatChanged = callback;
+    _onAlwaysUse24HourFormatChangedZone = Zone.current;
+  }
+
   // Called from the engine, via hooks.dart
   void _updateUserSettingsData(String jsonData) {
-    final Map<String, Object?> data = json.decode(jsonData) as Map<String, Object?>;
+    final data = json.decode(jsonData) as Map<String, Object?>;
     if (data.isEmpty) {
       return;
     }
 
     final double textScaleFactor = (data['textScaleFactor']! as num).toDouble();
-    final bool alwaysUse24HourFormat = data['alwaysUse24HourFormat']! as bool;
-    final bool? nativeSpellCheckServiceDefined = data['nativeSpellCheckServiceDefined'] as bool?;
+    final alwaysUse24HourFormat = data['alwaysUse24HourFormat']! as bool;
+    final nativeSpellCheckServiceDefined = data['nativeSpellCheckServiceDefined'] as bool?;
     if (nativeSpellCheckServiceDefined != null) {
       _nativeSpellCheckServiceDefined = nativeSpellCheckServiceDefined;
     } else {
       _nativeSpellCheckServiceDefined = false;
     }
 
-    final bool? supportsShowingSystemContextMenu =
-        data['supportsShowingSystemContextMenu'] as bool?;
+    final supportsShowingSystemContextMenu = data['supportsShowingSystemContextMenu'] as bool?;
     if (supportsShowingSystemContextMenu != null) {
       _supportsShowingSystemContextMenu = supportsShowingSystemContextMenu;
     } else {
@@ -1216,7 +1341,7 @@ class PlatformDispatcher {
     }
 
     // This field is optional.
-    final bool? brieflyShowPassword = data['brieflyShowPassword'] as bool?;
+    final brieflyShowPassword = data['brieflyShowPassword'] as bool?;
     if (brieflyShowPassword != null) {
       _brieflyShowPassword = brieflyShowPassword;
     }
@@ -1225,15 +1350,15 @@ class PlatformDispatcher {
       'light' => Brightness.light,
       final Object? value => throw StateError('$value is not a valid platformBrightness.'),
     };
-    final String? systemFontFamily = data['systemFontFamily'] as String?;
-    final int? configurationId = data['configurationId'] as int?;
+    final systemFontFamily = data['systemFontFamily'] as String?;
+    final configurationId = data['configurationId'] as int?;
     final _PlatformConfiguration previousConfiguration = _configuration;
-    final bool platformBrightnessChanged =
+    final platformBrightnessChanged =
         previousConfiguration.platformBrightness != platformBrightness;
-    final bool textScaleFactorChanged = previousConfiguration.textScaleFactor != textScaleFactor;
-    final bool alwaysUse24HourFormatChanged =
+    final textScaleFactorChanged = previousConfiguration.textScaleFactor != textScaleFactor;
+    final alwaysUse24HourFormatChanged =
         previousConfiguration.alwaysUse24HourFormat != alwaysUse24HourFormat;
-    final bool systemFontFamilyChanged = previousConfiguration.systemFontFamily != systemFontFamily;
+    final systemFontFamilyChanged = previousConfiguration.systemFontFamily != systemFontFamily;
     if (!platformBrightnessChanged &&
         !textScaleFactorChanged &&
         !alwaysUse24HourFormatChanged &&
@@ -1258,6 +1383,9 @@ class PlatformDispatcher {
     }
     if (systemFontFamilyChanged) {
       _invoke(onSystemFontFamilyChanged, _onSystemFontFamilyChangedZone);
+    }
+    if (alwaysUse24HourFormatChanged) {
+      _invoke(onAlwaysUse24HourFormatChanged, _onAlwaysUse24HourFormatChangedZone);
     }
   }
 
@@ -1307,6 +1435,18 @@ class PlatformDispatcher {
     _onSemanticsActionEventZone = Zone.current;
   }
 
+  /// A callback invoked when the platform wants to hit test a [FlutterView].
+  ///
+  /// For example, this is used by iOS to determine if a gesture hits a
+  /// [UIKitView].
+  HitTestCallback? get onHitTest => _onHitTest;
+  HitTestCallback? _onHitTest;
+  Zone _onHitTestZone = Zone.root;
+  set onHitTest(HitTestCallback? callback) {
+    _onHitTest = callback;
+    _onHitTestZone = Zone.current;
+  }
+
   // Called from the engine via hooks.dart.
   void _updateFrameData(int frameNumber) {
     final FrameData previous = _frameData;
@@ -1342,6 +1482,15 @@ class PlatformDispatcher {
         arguments: args,
       ),
     );
+  }
+
+  HitTestResponse _hitTest(HitTestRequest request) {
+    return _invoke1WithReturn<HitTestRequest, HitTestResponse>(
+          onHitTest,
+          _onHitTestZone,
+          request,
+        ) ??
+        HitTestResponse.empty;
   }
 
   ErrorCallback? _onError;
@@ -1436,7 +1585,7 @@ class PlatformDispatcher {
   /// [onTextScaleFactorChanged] callback can be used to monitor such changes.
   ///
   /// Instead of directly calling this method, applications should typically use
-  /// [MediaQuery.textScalerOf] to retrive the scaled font size in a widget tree,
+  /// [MediaQuery.textScalerOf] to retrieve the scaled font size in a widget tree,
   /// so text in the app resizes properly when the text scaling preference
   /// changes.
   double scaleFontSize(double unscaledFontSize) {
@@ -1782,6 +1931,10 @@ class _PlatformConfiguration {
     this.defaultRouteName,
     this.systemFontFamily,
     this.configurationId,
+    this.lineHeightScaleFactorOverride,
+    this.letterSpacingOverride,
+    this.wordSpacingOverride,
+    this.paragraphSpacingOverride,
   });
 
   _PlatformConfiguration copyWith({
@@ -1805,6 +1958,10 @@ class _PlatformConfiguration {
       defaultRouteName: defaultRouteName ?? this.defaultRouteName,
       systemFontFamily: systemFontFamily ?? this.systemFontFamily,
       configurationId: configurationId ?? this.configurationId,
+      lineHeightScaleFactorOverride: lineHeightScaleFactorOverride,
+      letterSpacingOverride: letterSpacingOverride,
+      wordSpacingOverride: wordSpacingOverride,
+      paragraphSpacingOverride: paragraphSpacingOverride,
     );
   }
 
@@ -1852,6 +2009,25 @@ class _PlatformConfiguration {
   /// configuration updates from the embedder yet. The _getScaledFontSize
   /// function should not be called in either case.
   final int? configurationId;
+
+  /// The system-reported height of the text, as a multiple of the font size.
+  final double? lineHeightScaleFactorOverride;
+
+  /// The system-reported amount of additional space (in logical pixels)
+  /// to add between each letter.
+  ///
+  /// A negative value can be used to bring the letters closer.
+  final double? letterSpacingOverride;
+
+  /// The system-reported amount of additional space (in logical pixels)
+  /// to add between each sequence of white-space (i.e. between each word).
+  ///
+  /// A negative value can be used to bring the words closer.
+  final double? wordSpacingOverride;
+
+  /// The system-reported amount of additional space (in logical pixels)
+  /// to add between each paragraph in text.
+  final double? paragraphSpacingOverride;
 }
 
 /// An immutable view configuration.
@@ -1866,11 +2042,16 @@ class _ViewConfiguration {
     this.gestureSettings = const GestureSettings(),
     this.displayFeatures = const <DisplayFeature>[],
     this.displayId = 0,
+    this.viewConstraints = const ViewConstraints(maxWidth: 0, maxHeight: 0),
+    this.displayCornerRadii,
   });
 
   /// The identifier for a display for this view, in
   /// [PlatformDispatcher._displays].
   final int displayId;
+
+  /// The sizing constraints for this view in physical pixels.
+  final ViewConstraints viewConstraints;
 
   /// The pixel density of the output surface.
   final double devicePixelRatio;
@@ -1880,7 +2061,10 @@ class _ViewConfiguration {
 
   /// The number of physical pixels on each side of the display rectangle into
   /// which the view can render, but over which the operating system will likely
-  /// place system UI, such as the keyboard, that fully obscures any content.
+  /// place system UI, such as the keyboard.
+  ///
+  /// The system UI may be translucent or have rounded corners, so content
+  /// rendered behind it can remain visible.
   ///
   /// The relationship between this [viewInsets], [viewPadding], and [padding]
   /// are described in more detail in the documentation for [FlutterView].
@@ -1943,6 +2127,12 @@ class _ViewConfiguration {
   /// [DisplayFeatureType.fold] also have a [DisplayFeature.state] which can be
   /// used to determine the posture the device is in.
   final List<DisplayFeature> displayFeatures;
+
+  /// The radii of the display corners in physical pixels.
+  ///
+  /// This is currently populated only on Android API 31+. On earlier Android
+  /// versions, iOS, and other platforms, this value is `null`.
+  final DisplayCornerRadii? displayCornerRadii;
 
   @override
   String toString() {
@@ -2522,6 +2712,10 @@ class ViewConstraints {
 /// the shape of the display, for example [DisplayFeatureState.postureFlat] or
 /// [DisplayFeatureState.postureHalfOpened]. For [DisplayFeatureType.cutout],
 /// the state is not used and has the [DisplayFeatureState.unknown] value.
+///
+/// See also:
+///
+///  * [MediaQuery.displayFeaturesOf], to get the display features in a widget tree.
 class DisplayFeature {
   // TODO(matanlurey): have original authors document; see https://github.com/flutter/flutter/issues/151917.
   // ignore: public_member_api_docs
@@ -2635,6 +2829,63 @@ enum DisplayFeatureState {
   /// There is a non-flat angle between parts of the flexible screen or between
   /// physical screen panels such that the screens start to face each other.
   postureHalfOpened,
+}
+
+/// A set of radii for the four corners of the display.
+///
+/// This class represents the curvature of the display corners. The radii values
+/// are defined in physical pixels.
+///
+/// If a corner is square (not rounded), the radius is 0.0.
+///
+/// This is currently populated only on Android API 31+.
+class DisplayCornerRadii {
+  /// Creates a [DisplayCornerRadii].
+  const DisplayCornerRadii({
+    required this.topLeft,
+    required this.topRight,
+    required this.bottomRight,
+    required this.bottomLeft,
+  }) : assert(topLeft >= 0),
+       assert(topRight >= 0),
+       assert(bottomRight >= 0),
+       assert(bottomLeft >= 0);
+
+  /// The radius of the top-left corner of the display, in physical pixels.
+  final double topLeft;
+
+  /// The radius of the top-right corner of the display, in physical pixels.
+  final double topRight;
+
+  /// The radius of the bottom-right corner of the display, in physical pixels.
+  final double bottomRight;
+
+  /// The radius of the bottom-left corner of the display, in physical pixels.
+  final double bottomLeft;
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) {
+      return true;
+    }
+    if (other.runtimeType != runtimeType) {
+      return false;
+    }
+    return other is DisplayCornerRadii &&
+        topLeft == other.topLeft &&
+        topRight == other.topRight &&
+        bottomRight == other.bottomRight &&
+        bottomLeft == other.bottomLeft;
+  }
+
+  @override
+  int get hashCode => Object.hash(topLeft, topRight, bottomRight, bottomLeft);
+
+  @override
+  String toString() {
+    return 'DisplayCornerRadii(topLeft: $topLeft, topRight: $topRight, '
+        'bottomRight: $bottomRight, bottomLeft: $bottomLeft)';
+  }
 }
 
 /// An identifier used to select a user's language and formatting preferences.
@@ -2924,7 +3175,7 @@ class Locale {
   String toLanguageTag() => _rawToString('-');
 
   String _rawToString(String separator) {
-    final StringBuffer out = StringBuffer(languageCode);
+    final out = StringBuffer(languageCode);
     if (scriptCode != null && scriptCode!.isNotEmpty) {
       out.write('$separator$scriptCode');
     }
@@ -3076,4 +3327,45 @@ enum ViewFocusDirection {
   ///
   /// This is typically result of the user pressing shift + tab.
   backward,
+}
+
+/// A request to evaluate the content of a view at a specific position.
+///
+/// See also:
+///
+/// * [PlatformDispatcher.onHitTest], the callback that the platform
+///   invokes to hit test a view at a specific position.
+/// * [HitTestResponse], the result of a hit test request.
+class HitTestRequest {
+  /// Creates a hit test request.
+  const HitTestRequest({required this.view, required this.offset});
+
+  /// The view that should be hit tested.
+  final FlutterView view;
+
+  /// The position in the [view] that should be hit tested.
+  final Offset offset;
+}
+
+/// The results of hit testing a view at a specific position.
+///
+/// See also:
+///
+/// * [PlatformDispatcher.onHitTest], the callback that the platform
+///   invokes to hit test a view at a specific position.
+/// * [HitTestRequest], the request to hit test a view at a specific position.
+class HitTestResponse {
+  /// Creates a hit test response.
+  const HitTestResponse({required this.hasPlatformView});
+
+  /// A response with no hit entries.
+  static const HitTestResponse empty = HitTestResponse(hasPlatformView: false);
+
+  /// Whether the hit test result contains a platform view.
+  ///
+  /// See also:
+  ///
+  /// * [NativeHitTestTarget], the Flutter framework mixin that represents a hit test target
+  ///   backed by a platform view.
+  final bool hasPlatformView;
 }

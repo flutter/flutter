@@ -7,6 +7,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart' show timeDilation;
 import 'package:flutter/services.dart' show SystemUiOverlayStyle;
+
 import '../constants.dart';
 
 enum CustomTextDirection { localeBased, ltr, rtl }
@@ -37,12 +38,11 @@ class GalleryOptions {
     required this.themeMode,
     required double? textScaleFactor,
     required this.customTextDirection,
-    required Locale? locale,
+    required this._locale,
     required this.timeDilation,
     required this.platform,
     required this.isTestMode,
-  }) : _textScaleFactor = textScaleFactor ?? 1.0,
-       _locale = locale;
+  }) : _textScaleFactor = textScaleFactor ?? 1.0;
 
   final ThemeMode themeMode;
   final double _textScaleFactor;
@@ -143,15 +143,21 @@ class GalleryOptions {
     isTestMode,
   );
 
+  static GalleryOptions? maybeOf(BuildContext context) {
+    final _ModelBindingScope? scope = context
+        .dependOnInheritedWidgetOfExactType<_ModelBindingScope>();
+    return scope?.modelBindingState.currentModel;
+  }
+
   static GalleryOptions of(BuildContext context) {
-    final _ModelBindingScope scope =
-        context.dependOnInheritedWidgetOfExactType<_ModelBindingScope>()!;
+    final _ModelBindingScope scope = context
+        .dependOnInheritedWidgetOfExactType<_ModelBindingScope>()!;
     return scope.modelBindingState.currentModel;
   }
 
   static void update(BuildContext context, GalleryOptions newModel) {
-    final _ModelBindingScope scope =
-        context.dependOnInheritedWidgetOfExactType<_ModelBindingScope>()!;
+    final _ModelBindingScope scope = context
+        .dependOnInheritedWidgetOfExactType<_ModelBindingScope>()!;
     scope.modelBindingState.updateModel(newModel);
   }
 }

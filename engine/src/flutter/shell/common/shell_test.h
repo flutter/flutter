@@ -163,6 +163,14 @@ class ShellTest : public FixtureTest {
 
   static void TurnOffGPU(Shell* shell, bool value);
 
+  static bool ShouldDiscardLayerTree(Shell* shell,
+                                     int64_t view_id,
+                                     const flutter::LayerTree& tree);
+
+  static rapidjson::Value MakePipelineUsageJson(
+      const impeller::PipelineLibrary& pipeline_library,
+      rapidjson::Document::AllocatorType& allocator);
+
  private:
   ThreadHost thread_host_;
 

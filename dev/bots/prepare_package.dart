@@ -23,7 +23,7 @@ const FileSystem fs = LocalFileSystem();
 /// Archives contain the executables and customizations for the platform that
 /// they are created on.
 Future<void> main(List<String> rawArguments) async {
-  final ArgParser argParser = ArgParser();
+  final argParser = ArgParser();
   argParser.addOption(
     'temp_dir',
     help:
@@ -59,6 +59,13 @@ Future<void> main(List<String> rawArguments) async {
         'successful creation of the archive. Will publish under this '
         'directory: $baseUrl$releaseFolder',
   );
+  argParser.addOption(
+    'target_arch',
+    allowed: TargetArch.values.map<String>((TargetArch arch) => arch.name),
+    help:
+        'The target architecture of the package to create. '
+        'Defaults to the architecture of the host machine running the script.',
+  );
   argParser.addFlag('force', abbr: 'f', help: 'Overwrite a previously uploaded package.');
   argParser.addFlag(
     'dry_run',
@@ -83,7 +90,7 @@ Future<void> main(List<String> rawArguments) async {
   if (!parsedArguments.wasParsed('revision')) {
     errorExit('Invalid argument: --revision must be specified.');
   }
-  final String revision = parsedArguments['revision'] as String;
+  final revision = parsedArguments['revision'] as String;
   if (revision.length != 40) {
     errorExit('Invalid argument: --revision must be the entire hash, not just a prefix.');
   }
@@ -92,9 +99,9 @@ Future<void> main(List<String> rawArguments) async {
     errorExit('Invalid argument: --branch must be specified.');
   }
 
-  final String? tempDirArg = parsedArguments['temp_dir'] as String?;
+  final tempDirArg = parsedArguments['temp_dir'] as String?;
   final Directory tempDir;
-  bool removeTempDir = false;
+  var removeTempDir = false;
   if (tempDirArg == null || tempDirArg.isEmpty) {
     tempDir = fs.systemTempDirectory.createTempSync('flutter_package.');
     removeTempDir = true;
@@ -115,23 +122,28 @@ Future<void> main(List<String> rawArguments) async {
     }
   }
 
-  final bool publish = parsedArguments['publish'] as bool;
-  final bool dryRun = parsedArguments['dry_run'] as bool;
+  final publish = parsedArguments['publish'] as bool;
+  final dryRun = parsedArguments['dry_run'] as bool;
+  final targetArchName = parsedArguments['target_arch'] as String?;
+  final TargetArch? targetArch = targetArchName == null
+      ? null
+      : TargetArch.values.byName(targetArchName);
   final Branch branch = Branch.values.byName(parsedArguments['branch'] as String);
-  final ArchiveCreator creator = ArchiveCreator(
+  final creator = ArchiveCreator(
     tempDir,
     outputDir,
     revision,
     branch,
     fs: fs,
     strict: publish && !dryRun,
+    targetArch: targetArch,
   );
-  int exitCode = 0;
+  var exitCode = 0;
   late String message;
   try {
     final Map<String, String> version = await creator.initializeRepo();
     final File outputFile = await creator.createArchive();
-    final ArchivePublisher publisher = ArchivePublisher(
+    final publisher = ArchivePublisher(
       tempDir,
       revision,
       branch,
@@ -140,9 +152,10 @@ Future<void> main(List<String> rawArguments) async {
       dryRun,
       fs: fs,
     );
-    await publisher.generateLocalMetadata();
     if (parsedArguments['publish'] as bool) {
       await publisher.publishArchive(parsedArguments['force'] as bool);
+    } else {
+      await publisher.generateLocalMetadata();
     }
   } on PreparePackageException catch (e) {
     exitCode = e.exitCode;

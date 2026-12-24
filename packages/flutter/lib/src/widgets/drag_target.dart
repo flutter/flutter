@@ -48,8 +48,11 @@ typedef DragTargetAcceptWithDetails<T> = void Function(DragTargetDetails<T> deta
 /// not be accepted by the [DragTarget].
 ///
 /// Used by [DragTarget.builder].
-typedef DragTargetBuilder<T> =
-    Widget Function(BuildContext context, List<T?> candidateData, List<dynamic> rejectedData);
+typedef DragTargetBuilder<T> = Widget Function(
+  BuildContext context,
+  List<T?> candidateData,
+  List<dynamic> rejectedData,
+);
 
 /// Signature for when a [Draggable] is dragged across the screen.
 ///
@@ -91,8 +94,11 @@ typedef DragTargetMove<T> = void Function(DragTargetDetails<T> details);
 ///
 ///  * [pointerDragAnchorStrategy], which displays the feedback anchored at the
 ///    position of the touch that started the drag.
-typedef DragAnchorStrategy =
-    Offset Function(Draggable<Object> draggable, BuildContext context, Offset position);
+typedef DragAnchorStrategy = Offset Function(
+  Draggable<Object> draggable,
+  BuildContext context,
+  Offset position,
+);
 
 /// Display the feedback anchored at the position of the original child.
 ///
@@ -106,7 +112,7 @@ typedef DragAnchorStrategy =
 ///  * [DragAnchorStrategy], the typedef that this function implements.
 ///  * [Draggable.dragAnchorStrategy], for which this is a built-in value.
 Offset childDragAnchorStrategy(Draggable<Object> draggable, BuildContext context, Offset position) {
-  final RenderBox renderObject = context.findRenderObject()! as RenderBox;
+  final renderObject = context.findRenderObject()! as RenderBox;
   return renderObject.globalToLocal(position);
 }
 
@@ -508,7 +514,7 @@ class _DraggableState<T extends Object> extends State<Draggable<T>> {
     setState(() {
       _activeCount += 1;
     });
-    final _DragAvatar<T> avatar = _DragAvatar<T>(
+    final avatar = _DragAvatar<T>(
       overlayState: Overlay.of(context, debugRequiredFor: widget, rootOverlay: widget.rootOverlay),
       data: widget.data,
       axis: widget.axis,
@@ -892,23 +898,23 @@ class _DragAvatar<T extends Object> extends Drag {
   void updateDrag(Offset globalPosition) {
     _lastOffset = globalPosition - dragStartPoint;
     if (overlayState.mounted) {
-      final RenderBox box = overlayState.context.findRenderObject()! as RenderBox;
+      final box = overlayState.context.findRenderObject()! as RenderBox;
       final Offset overlaySpaceOffset = box.globalToLocal(globalPosition);
       _overlayOffset = overlaySpaceOffset - dragStartPoint;
 
       _entry!.markNeedsBuild();
     }
 
-    final HitTestResult result = HitTestResult();
+    final result = HitTestResult();
     WidgetsBinding.instance.hitTestInView(result, globalPosition + feedbackOffset, viewId);
 
     final List<_DragTargetState<Object>> targets = _getDragTargets(result.path).toList();
 
-    bool listsMatch = false;
+    var listsMatch = false;
     if (targets.length >= _enteredTargets.length && _enteredTargets.isNotEmpty) {
       listsMatch = true;
       final Iterator<_DragTargetState<Object>> iterator = targets.iterator;
-      for (int i = 0; i < _enteredTargets.length; i += 1) {
+      for (var i = 0; i < _enteredTargets.length; i += 1) {
         iterator.moveNext();
         if (iterator.current != _enteredTargets[i]) {
           listsMatch = false;
@@ -918,7 +924,15 @@ class _DragAvatar<T extends Object> extends Drag {
     }
 
     // If everything's the same, report moves, and bail early.
-    if (listsMatch) {
+    //
+    // The prefix match in `listsMatch` is only sufficient to bail when a target
+    // has already accepted the drag (`_activeTarget != null`), because deeper
+    // targets below the active one are correctly ignored. When nothing has
+    // accepted yet, `_enteredTargets` holds every hit target, so a longer
+    // `targets` list means a new (lower) target has appeared under the pointer
+    // and must be given a chance to be entered. Requiring an exact-length match
+    // in that case avoids missing it.
+    if (listsMatch && (_activeTarget != null || targets.length == _enteredTargets.length)) {
       for (final _DragTargetState<Object> target in _enteredTargets) {
         target.didMove(this);
       }
@@ -959,14 +973,14 @@ class _DragAvatar<T extends Object> extends Drag {
   }
 
   void _leaveAllEntered() {
-    for (int i = 0; i < _enteredTargets.length; i += 1) {
+    for (var i = 0; i < _enteredTargets.length; i += 1) {
       _enteredTargets[i].didLeave(this);
     }
     _enteredTargets.clear();
   }
 
   void finishDrag(_DragEndKind endKind, [Velocity? velocity]) {
-    bool wasAccepted = false;
+    var wasAccepted = false;
     if (endKind == _DragEndKind.dropped && _activeTarget != null) {
       _activeTarget!.didDrop(this);
       wasAccepted = true;

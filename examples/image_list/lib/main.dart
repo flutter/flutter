@@ -5,8 +5,9 @@
 import 'dart:async';
 import 'dart:io';
 import 'dart:math';
-import 'package:flutter/material.dart';
+
 import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// An example that sets up local http server for serving single
 /// image, creates single flutter widget with five copies of requested
@@ -90,7 +91,7 @@ class MyHttpOverrides extends HttpOverrides {
 Future<void> main() async {
   HttpOverrides.global = MyHttpOverrides();
 
-  final SecurityContext serverContext = SecurityContext()
+  final serverContext = SecurityContext()
     ..useCertificateChainBytes(certificate.codeUnits)
     ..usePrivateKeyBytes(privateKey.codeUnits);
 
@@ -102,7 +103,7 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final ByteData byteData = await rootBundle.load('images/coast.jpg');
   httpServer.listen((HttpRequest request) async {
-    const int chunk_size = 2048;
+    const chunk_size = 2048;
     int offset = byteData.offsetInBytes;
     while (offset < byteData.lengthInBytes) {
       final int length = min(byteData.lengthInBytes - offset, chunk_size);
@@ -112,7 +113,7 @@ Future<void> main() async {
       // Let other isolates and microtasks to run.
       await Future<void>.delayed(Duration.zero);
     }
-    request.response.close();
+    await request.response.close();
   });
 
   runApp(MyApp(port));
@@ -148,13 +149,32 @@ class MyHomePage extends StatefulWidget {
 class _MyHomePageState extends State<MyHomePage> with TickerProviderStateMixin {
   int _counter = 0;
 
+  late final List<AnimationController> _controllers;
+
+  @override
+  void initState() {
+    super.initState();
+    _controllers = <AnimationController>[
+      for (int i = 0; i < images; i++)
+        AnimationController(duration: const Duration(milliseconds: 3600), vsync: this)..repeat(),
+    ];
+  }
+
+  @override
+  void dispose() {
+    for (final AnimationController controller in _controllers) {
+      controller.dispose();
+    }
+    super.dispose();
+  }
+
   void _incrementCounter() {
     setState(() {
       _counter++;
     });
   }
 
-  Widget createImage(final int index, final Completer<bool> completer) {
+  Widget createImage(int index, Completer<bool> completer) {
     return Image.network(
       'https://localhost:${widget.port}/${_counter * images + index}',
       frameBuilder: (BuildContext context, Widget child, int? frame, bool wasSynchronouslyLoaded) {
@@ -168,17 +188,11 @@ class _MyHomePageState extends State<MyHomePage> with TickerProviderStateMixin {
 
   @override
   Widget build(BuildContext context) {
-    final List<AnimationController> controllers = <AnimationController>[
-      for (int i = 0; i < images; i++)
-        AnimationController(duration: const Duration(milliseconds: 3600), vsync: this)..repeat(),
-    ];
-    final List<Completer<bool>> completers = <Completer<bool>>[
-      for (int i = 0; i < images; i++) Completer<bool>(),
-    ];
+    final completers = <Completer<bool>>[for (int i = 0; i < images; i++) Completer<bool>()];
     final List<Future<bool>> futures = completers
         .map((Completer<bool> completer) => completer.future)
         .toList();
-    final DateTime started = DateTime.now();
+    final started = DateTime.now();
     Future.wait(futures).then((_) {
       debugPrint(
         '===image_list=== all loaded in ${DateTime.now().difference(started).inMilliseconds}ms.',
@@ -190,7 +204,7 @@ class _MyHomePageState extends State<MyHomePage> with TickerProviderStateMixin {
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: <Widget>[
-            Row(children: createImageList(images, completers, controllers)),
+            Row(children: createImageList(images, completers, _controllers)),
             const Text('You have pushed the button this many times:'),
             Text('$_counter', style: Theme.of(context).textTheme.headlineMedium),
           ],
@@ -209,8 +223,8 @@ class _MyHomePageState extends State<MyHomePage> with TickerProviderStateMixin {
     List<Completer<bool>> completers,
     List<AnimationController> controllers,
   ) {
-    final List<Widget> list = <Widget>[];
-    for (int i = 0; i < count; i++) {
+    final list = <Widget>[];
+    for (var i = 0; i < count; i++) {
       list.add(
         Flexible(
           fit: FlexFit.tight,

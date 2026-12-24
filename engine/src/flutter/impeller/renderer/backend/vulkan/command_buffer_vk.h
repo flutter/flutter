@@ -5,15 +5,14 @@
 #ifndef FLUTTER_IMPELLER_RENDERER_BACKEND_VULKAN_COMMAND_BUFFER_VK_H_
 #define FLUTTER_IMPELLER_RENDERER_BACKEND_VULKAN_COMMAND_BUFFER_VK_H_
 
-#include "fml/status_or.h"
 #include "impeller/base/backend_cast.h"
 #include "impeller/renderer/backend/vulkan/command_queue_vk.h"
 #include "impeller/renderer/backend/vulkan/descriptor_pool_vk.h"
-#include "impeller/renderer/backend/vulkan/device_holder_vk.h"
 #include "impeller/renderer/backend/vulkan/texture_source_vk.h"
 #include "impeller/renderer/backend/vulkan/tracked_objects_vk.h"
 #include "impeller/renderer/backend/vulkan/vk.h"
 #include "impeller/renderer/command_buffer.h"
+#include "third_party/abseil-cpp/absl/status/statusor.h"
 
 namespace impeller {
 
@@ -71,8 +70,16 @@ class CommandBufferVK final
   /// @brief End recording of the current command buffer.
   bool EndCommandBuffer() const;
 
+  /// @brief Returns true if this command buffer's [GPUProbe] is tracing a
+  /// frame.
+  bool HasGPUProbeIndex() const;
+
+  /// @brief Transfers ownership of this command buffer's [GPUProbe] to the
+  ///        caller.
+  std::unique_ptr<GPUProbe> ReleaseGPUProbe();
+
   /// @brief Allocate a new descriptor set for the given [layout].
-  fml::StatusOr<vk::DescriptorSet> AllocateDescriptorSets(
+  absl::StatusOr<vk::DescriptorSet> AllocateDescriptorSets(
       const vk::DescriptorSetLayout& layout,
       PipelineKey pipeline_key,
       const ContextVK& context);
@@ -84,11 +91,9 @@ class CommandBufferVK final
   friend class ContextVK;
   friend class CommandQueueVK;
 
-  std::weak_ptr<const DeviceHolderVK> device_holder_;
   std::shared_ptr<TrackedObjectsVK> tracked_objects_;
 
   CommandBufferVK(std::weak_ptr<const Context> context,
-                  std::weak_ptr<const DeviceHolderVK> device_holder,
                   std::shared_ptr<TrackedObjectsVK> tracked_objects);
 
   // |CommandBuffer|
@@ -98,8 +103,7 @@ class CommandBufferVK final
   bool IsValid() const override;
 
   // |CommandBuffer|
-  bool OnSubmitCommands(bool block_on_schedule,
-                        CompletionCallback callback) override;
+  bool OnSubmitCommands(CompletionCallback callback) override;
 
   // |CommandBuffer|
   void OnWaitUntilCompleted() override;

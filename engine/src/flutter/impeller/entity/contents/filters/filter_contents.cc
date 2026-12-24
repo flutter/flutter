@@ -15,7 +15,6 @@
 #include "flutter/fml/logging.h"
 #include "impeller/core/formats.h"
 #include "impeller/entity/contents/content_context.h"
-#include "impeller/entity/contents/filters/border_mask_blur_filter_contents.h"
 #include "impeller/entity/contents/filters/gaussian_blur_filter_contents.h"
 #include "impeller/entity/contents/filters/inputs/filter_input.h"
 #include "impeller/entity/contents/filters/local_matrix_filter_contents.h"
@@ -39,24 +38,14 @@ std::shared_ptr<FilterContents> FilterContents::MakeGaussianBlur(
     Sigma sigma_x,
     Sigma sigma_y,
     Entity::TileMode tile_mode,
+    std::optional<Rect> bounds,
     FilterContents::BlurStyle mask_blur_style,
     const Geometry* mask_geometry) {
   auto blur = std::make_shared<GaussianBlurFilterContents>(
-      sigma_x.sigma, sigma_y.sigma, tile_mode, mask_blur_style, mask_geometry);
+      sigma_x.sigma, sigma_y.sigma, tile_mode, bounds, mask_blur_style,
+      mask_geometry);
   blur->SetInputs({input});
   return blur;
-}
-
-std::shared_ptr<FilterContents> FilterContents::MakeBorderMaskBlur(
-    FilterInput::Ref input,
-    Sigma sigma_x,
-    Sigma sigma_y,
-    BlurStyle blur_style) {
-  auto filter = std::make_shared<BorderMaskBlurFilterContents>();
-  filter->SetInputs({std::move(input)});
-  filter->SetSigma(sigma_x, sigma_y);
-  filter->SetBlurStyle(blur_style);
-  return filter;
 }
 
 std::shared_ptr<FilterContents> FilterContents::MakeDirectionalMorphology(
@@ -141,6 +130,15 @@ void FilterContents::SetEffectTransform(const Matrix& effect_transform) {
 
   for (auto& input : inputs_) {
     input->SetEffectTransform(effect_transform);
+  }
+}
+
+void FilterContents::SetLocalToPassTransform(
+    const Matrix& local_to_pass_transform) {
+  local_to_pass_transform_ = local_to_pass_transform;
+
+  for (auto& input : inputs_) {
+    input->SetLocalToPassTransform(local_to_pass_transform);
   }
 }
 
@@ -253,25 +251,19 @@ std::optional<Entity> FilterContents::GetEntity(
 std::optional<Snapshot> FilterContents::RenderToSnapshot(
     const ContentContext& renderer,
     const Entity& entity,
-    std::optional<Rect> coverage_limit,
-    const std::optional<SamplerDescriptor>& sampler_descriptor,
-    bool msaa_enabled,
-    int32_t mip_count,
-    std::string_view label) const {
+    const SnapshotOptions& options) const {
   // Resolve the render instruction (entity) from the filter and render it to a
   // snapshot.
   if (std::optional<Entity> result =
-          GetEntity(renderer, entity, coverage_limit);
+          GetEntity(renderer, entity, options.coverage_limit);
       result.has_value()) {
     return result->GetContents()->RenderToSnapshot(
-        renderer,        // renderer
-        result.value(),  // entity
-        coverage_limit,  // coverage_limit
-        std::nullopt,    // sampler_descriptor
-        true,            // msaa_enabled
-        /*mip_count=*/mip_count,
-        label  // label
-    );
+        renderer, result.value(),
+        {.coverage_limit = options.coverage_limit,
+         .sampler_descriptor = std::nullopt,
+         .msaa_enabled = true,
+         .mip_count = options.mip_count,
+         .label = options.label});
   }
 
   return std::nullopt;

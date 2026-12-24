@@ -5,6 +5,7 @@
 #ifndef FLUTTER_IMPELLER_DISPLAY_LIST_DL_DISPATCHER_H_
 #define FLUTTER_IMPELLER_DISPLAY_LIST_DL_DISPATCHER_H_
 
+#include <map>
 #include <memory>
 
 #include "flutter/display_list/dl_op_receiver.h"
@@ -17,8 +18,13 @@
 #include "impeller/display_list/paint.h"
 #include "impeller/entity/contents/content_context.h"
 #include "impeller/geometry/rect.h"
+#include "third_party/abseil-cpp/absl/status/statusor.h"
+
+#include "flutter/display_list/image/dl_image.h"
 
 namespace impeller {
+
+#include "impeller/core/texture.h"
 
 using DlScalar = flutter::DlScalar;
 using DlPoint = flutter::DlPoint;
@@ -28,8 +34,41 @@ using DlRoundRect = flutter::DlRoundRect;
 using DlRoundSuperellipse = flutter::DlRoundSuperellipse;
 using DlPath = flutter::DlPath;
 
+//////////////////////////////////////////////////////////////////////////
+/// Important implementation note.
+///
+/// The Impeller DisplayList Dispatcher implementation is divided into
+/// two parts and conducted in two passes.
+///
+/// The first pass is conducted using the FirstPassDispatcher which
+/// examines the rendering ops for important conditions needed by the
+/// rendering pass and computes some needed information for them.
+///
+/// The second pass is conducted using CanvasDlDispatcher to perform the
+/// actual rendering using a Canvas and data provided by the first pass.
+///
+/// @important It is important to note that the 2 passes perform slightly
+/// different DisplayList culling and may process different subsets of the
+/// frame's operations.
+/// See https://github.com/flutter/flutter/issues/182639
+///
+/// Given the above issue any data precomputed by the first pass should
+/// be presented in a way that doesn't assume a 1:1 correlation of the
+/// rendering operations in both passes (perhaps provide it in a map
+/// instead of a vector). While we have not yet observed and cases where
+/// an operation is missed during the first pass but still processed in
+/// the rendering pass, it would be wise to include a backup plan in
+/// the canvas dispatcher for when the data was not forwarded.
+//////////////////////////////////////////////////////////////////////////
+
+/// Base (virtual) dispatcher utility class to implement most DlOpReceiver
+/// operations for other specific classes.
 class DlDispatcherBase : public flutter::DlOpReceiver {
  public:
+  explicit DlDispatcherBase() {}
+
+  virtual ~DlDispatcherBase() = default;
+
   // |flutter::DlOpReceiver|
   void setAntiAlias(bool aa) override;
 
@@ -251,6 +290,10 @@ class DlDispatcherBase : public flutter::DlOpReceiver {
 
   virtual Canvas& GetCanvas() = 0;
 
+  virtual ContentContext& GetContentContext() const = 0;
+
+  std::shared_ptr<Texture> GetTexture(const sk_sp<flutter::DlImage>& image);
+
  protected:
   Paint paint_;
   Matrix initial_matrix_;
@@ -260,14 +303,21 @@ class DlDispatcherBase : public flutter::DlOpReceiver {
                                  const Paint& paint);
 };
 
+/// Specific non-virtual dispatcher utility class that uses DlDispatcherBase
+/// to implement most operations but provides additional implementation of
+/// operations that are specific to the rendering pass of the Impeller
+/// 2-pass rendering procedure.
 class CanvasDlDispatcher : public DlDispatcherBase {
  public:
-  CanvasDlDispatcher(ContentContext& renderer,
-                     RenderTarget& render_target,
-                     bool is_onscreen,
-                     bool has_root_backdrop_filter,
-                     flutter::DlBlendMode max_root_blend_mode,
-                     IRect32 cull_rect);
+  static absl::StatusOr<CanvasDlDispatcher> Create(
+      ContentContext& renderer,
+      const RenderTarget& render_target,
+      bool is_onscreen,
+      bool has_root_backdrop_filter,
+      flutter::DlBlendMode max_root_blend_mode,
+      IRect32 cull_rect);
+
+  CanvasDlDispatcher(CanvasDlDispatcher&&) = default;
 
   ~CanvasDlDispatcher() = default;
 
@@ -300,16 +350,19 @@ class CanvasDlDispatcher : public DlDispatcherBase {
                     flutter::DlBlendMode dl_mode) override;
 
  private:
+  CanvasDlDispatcher(ContentContext& renderer, Canvas canvas);
+
   Canvas canvas_;
-  const ContentContext& renderer_;
+  ContentContext& renderer_;
 
   Canvas& GetCanvas() override;
+  ContentContext& GetContentContext() const override;
 };
 
-/// Performs a first pass over the display list to collect infomation.
-/// Collects things like text frames and backdrop filters.
+/// Performs a first pass over the display list to collect information
+/// that will be useful in a second pass by the CanvasDlDispatcher.
+/// This class collects things like text frames and backdrop filters.
 class FirstPassDispatcher : public flutter::IgnoreAttributeDispatchHelper,
-                            public flutter::IgnoreClipDispatchHelper,
                             public flutter::IgnoreDrawDispatchHelper {
  public:
   FirstPassDispatcher(const ContentContext& renderer,
@@ -326,6 +379,31 @@ class FirstPassDispatcher : public flutter::IgnoreAttributeDispatchHelper,
                  std::optional<int64_t> backdrop_id) override;
 
   void restore() override;
+
+  // |flutter::DlOpReceiver|
+  void clipRect(const DlRect& rect,
+                flutter::DlClipOp clip_op,
+                bool is_aa) override;
+
+  // |flutter::DlOpReceiver|
+  void clipOval(const DlRect& bounds,
+                flutter::DlClipOp clip_op,
+                bool is_aa) override;
+
+  // |flutter::DlOpReceiver|
+  void clipRoundRect(const DlRoundRect& rrect,
+                     flutter::DlClipOp clip_op,
+                     bool is_aa) override;
+
+  // |flutter::DlOpReceiver|
+  void clipPath(const DlPath& path,
+                flutter::DlClipOp clip_op,
+                bool is_aa) override;
+
+  // |flutter::DlOpReceiver|
+  void clipRoundSuperellipse(const DlRoundSuperellipse& rse,
+                             flutter::DlClipOp clip_op,
+                             bool is_aa) override;
 
   void translate(DlScalar tx, DlScalar ty) override;
 
@@ -401,16 +479,30 @@ class FirstPassDispatcher : public flutter::IgnoreAttributeDispatchHelper,
 std::shared_ptr<Texture> DisplayListToTexture(
     const sk_sp<flutter::DisplayList>& display_list,
     ISize size,
+    ContentContext& context,
+    bool reset_host_buffer = true,
+    bool generate_mips = false,
+    std::optional<PixelFormat> target_pixel_format = std::nullopt);
+
+/// Render the provided display list to a texture with the given size.
+std::shared_ptr<Texture> DisplayListToTexture(
+    const sk_sp<flutter::DisplayList>& display_list,
+    ISize size,
     AiksContext& context,
     bool reset_host_buffer = true,
-    bool generate_mips = false);
+    bool generate_mips = false,
+    std::optional<PixelFormat> target_pixel_format = std::nullopt);
 
 /// @brief Render the provided display list to the render target.
 ///
 /// If [is_onscreen] is true, then the onscreen command buffer will be
 /// submitted via Context::SubmitOnscreen.
+///
+/// Except on OpenGL ES, this sets the offscreen color format of [context] to
+/// the format of [render_target]. See
+/// `ContentContext::SetOffscreenColorFormat`.
 bool RenderToTarget(ContentContext& context,
-                    RenderTarget render_target,
+                    const RenderTarget& render_target,
                     const sk_sp<flutter::DisplayList>& display_list,
                     Rect cull_rect,
                     bool reset_host_buffer,

@@ -2,48 +2,53 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+import 'package:meta/meta.dart';
+import 'package:unified_analytics/unified_analytics.dart';
 import 'package:xml/xml.dart';
 
+import '../base/async_guard.dart';
 import '../base/common.dart';
+import '../base/config.dart';
 import '../base/error_handling_io.dart';
 import '../base/file_system.dart';
 import '../base/logger.dart';
 import '../base/project_migrator.dart';
 import '../build_info.dart';
+import '../context/tool_context.dart';
 import '../convert.dart';
 import '../darwin/darwin.dart';
 import '../ios/plist_parser.dart';
 import '../ios/xcodeproj.dart';
 import '../macos/swift_package_manager.dart';
+import '../plugins.dart';
 import '../project.dart';
+import '../reporting/crash_reporting.dart';
 
 /// Swift Package Manager integration requires changes to the Xcode project's
 /// project.pbxproj and xcscheme. This class handles making those changes.
 class SwiftPackageManagerIntegrationMigration extends ProjectMigrator {
   SwiftPackageManagerIntegrationMigration(
     XcodeBasedProject project,
-    FlutterDarwinPlatform platform,
-    BuildInfo buildInfo, {
-    required XcodeProjectInterpreter xcodeProjectInterpreter,
-    required Logger logger,
-    required FileSystem fileSystem,
-    required PlistParser plistParser,
+    this._platform,
+    this._buildInfo, {
+    required this._analytics,
+    required this._plistParser,
+    required this._toolContext,
+    required this._xcodeProjectInterpreter,
+    this._crashReportSenderFactory,
   }) : _xcodeProject = project,
-       _platform = platform,
-       _buildInfo = buildInfo,
        _xcodeProjectInfoFile = project.xcodeProjectInfoFile,
-       _xcodeProjectInterpreter = xcodeProjectInterpreter,
-       _fileSystem = fileSystem,
-       _plistParser = plistParser,
-       super(logger);
+       super(_toolContext.logger);
 
   final XcodeBasedProject _xcodeProject;
   final FlutterDarwinPlatform _platform;
-  final BuildInfo? _buildInfo;
-  final XcodeProjectInterpreter _xcodeProjectInterpreter;
-  final FileSystem _fileSystem;
-  final File _xcodeProjectInfoFile;
+  final BuildInfo _buildInfo;
+  final Analytics _analytics;
+  final CrashReportSender Function()? _crashReportSenderFactory;
   final PlistParser _plistParser;
+  final ToolContext _toolContext;
+  final XcodeProjectInterpreter _xcodeProjectInterpreter;
+  final File _xcodeProjectInfoFile;
 
   /// New identifier for FlutterGeneratedPluginSwiftPackage PBXBuildFile.
   static const _flutterPluginsSwiftPackageBuildFileIdentifier = '78A318202AECB46A00862997';
@@ -53,6 +58,12 @@ class SwiftPackageManagerIntegrationMigration extends ProjectMigrator {
 
   /// New identifier for FlutterGeneratedPluginSwiftPackage XCSwiftPackageProductDependency.
   static const _flutterPluginsSwiftPackageProductDependencyIdentifier = '78A3181F2AECB46A00862997';
+
+  /// New identifier for FlutterFramework PBXFileReference.
+  static const _flutterFrameworkLocalOverrideFileIdentifier = '784666492D4C4C64000A1A5F';
+
+  /// New identifier for a plugin in an example app PBXFileReference.
+  static const _flutterPluginLocalOverrideFileIdenitifier = '78DABEA22ED26510000E7860';
 
   /// New identifier for FlutterGeneratedPluginSwiftPackage PBXFileReference.
   static const _flutterPluginsSwiftPackageFileIdentifer = '78E0A7A72DC9AD7400C4905E';
@@ -82,7 +93,7 @@ class SwiftPackageManagerIntegrationMigration extends ProjectMigrator {
   static const _macosProjectIdentifier = '33CC10E52044A3C60003C045';
 
   File get backupProjectSettings =>
-      _fileSystem.directory(_xcodeProjectInfoFile.parent).childFile('project.pbxproj.backup');
+      _toolContext.fs.directory(_xcodeProjectInfoFile.parent).childFile('project.pbxproj.backup');
 
   String get _runnerFrameworksBuildPhaseIdentifier {
     return _platform == FlutterDarwinPlatform.ios
@@ -116,6 +127,16 @@ class SwiftPackageManagerIntegrationMigration extends ProjectMigrator {
     return _platform == FlutterDarwinPlatform.ios ? 'Flutter/ephemeral' : 'ephemeral';
   }
 
+  /// If the app being migrated is an example app for a plugin, this will return
+  /// information about the plugin to be used to create a local package override within
+  /// the example app.
+  ///
+  /// If the app is not an example app or the plugin cannot be found, this will return null.
+  late final ({String name, String path})? _examplePlugin;
+
+  String _flutterVersionString() =>
+      _toolContext.flutterVersion.getVersionString(redactUnknownBranches: true);
+
   void restoreFromBackup(SchemeInfo? schemeInfo) {
     if (backupProjectSettings.existsSync()) {
       logger.printTrace('Restoring project settings from backup file...');
@@ -148,20 +169,32 @@ class SwiftPackageManagerIntegrationMigration extends ProjectMigrator {
       return;
     }
 
+    final ToolContext(:Config config, :FileSystem fs) = _toolContext;
+
     Status? migrationStatus;
     SchemeInfo? schemeInfo;
+    var optionalOnly = false;
     try {
       if (!_xcodeProjectInfoFile.existsSync()) {
-        throw Exception('Xcode project not found.');
+        throw SwiftPackageManagerMigrationException('Xcode project not found.');
       }
+
+      _examplePlugin = await _loadPluginFromExampleProject(
+        xcodeProject: _xcodeProject,
+        fileSystem: fs,
+        logger: logger,
+        platform: _platform,
+      );
 
       schemeInfo = await _getSchemeFile();
 
       // Check for specific strings in the xcscheme and pbxproj to see if the
       // project has been already migrated, whether automatically or manually.
       final bool isSchemeMigrated = _isSchemeMigrated(schemeInfo);
-      final bool isPbxprojMigrated = _quickCheckIsPbxprojMigrated(_xcodeProjectInfoFile);
-      if (isSchemeMigrated && isPbxprojMigrated) {
+      final bool isPbxprojMigrated = _xcodeProject.flutterPluginSwiftPackageInProjectSettings;
+      final bool isOptionalFilesMigrated = _areOptionalFilesMigrated(_xcodeProjectInfoFile);
+      optionalOnly = isPbxprojMigrated && isSchemeMigrated && !isOptionalFilesMigrated;
+      if (isSchemeMigrated && isPbxprojMigrated && isOptionalFilesMigrated) {
         return;
       }
 
@@ -172,10 +205,15 @@ class SwiftPackageManagerIntegrationMigration extends ProjectMigrator {
       } else {
         _migrateScheme(schemeInfo);
       }
-      if (isPbxprojMigrated) {
-        logger.printTrace('${_xcodeProjectInfoFile.basename} already migrated. Skipping...');
-      } else {
+
+      if (!isPbxprojMigrated) {
         _migratePbxproj();
+      } else if (!isOptionalFilesMigrated) {
+        // _migratePbxproj also migrates the optional files, so only migrate the optional
+        // specifically if _migratePbxproj is not called.
+        _migrateOptionalPbxproj();
+      } else {
+        logger.printTrace('${_xcodeProjectInfoFile.basename} already migrated. Skipping...');
       }
 
       logger.printTrace('Validating project settings...');
@@ -186,33 +224,91 @@ class SwiftPackageManagerIntegrationMigration extends ProjectMigrator {
       // If pbxproj was not already migrated, verify settings were set correctly.
       if (!isPbxprojMigrated) {
         if (!_isPbxprojMigratedCorrectly(updatedInfo, logErrorIfNotMigrated: true)) {
-          throw Exception('Settings were not updated correctly.');
+          throw SwiftPackageManagerMigrationException('Settings were not updated correctly.');
+        }
+      } else if (!isOptionalFilesMigrated) {
+        if (!_areOptionalFilesMigratedCorrectly(updatedInfo, logErrorIfNotMigrated: true)) {
+          throw SwiftPackageManagerMigrationException('Settings were not updated correctly.');
         }
       }
 
       // Get the project info to make sure it compiles with xcodebuild
-      await _xcodeProjectInterpreter.getInfo(_xcodeProject.hostAppRoot.path);
+      try {
+        await _xcodeProjectInterpreter.getInfo(
+          _xcodeProject,
+          buildDirectory: fs.directory(_platform.buildDirectory(config: config, fileSystem: fs)),
+        );
+      } on Exception catch (e, stackTrace) {
+        // Send error to crash reporter.
+        if (_crashReportSenderFactory case final crashReportSenderFactory?) {
+          try {
+            await asyncGuard(() async {
+              await crashReportSenderFactory().sendReport(
+                error: e,
+                stackTrace: stackTrace,
+                getFlutterVersion: _flutterVersionString,
+                command: 'swiftpm-migration',
+                typeId: 'XcodeBuildError',
+              );
+            });
+          } on Exception {
+            // Fail silently if it fails to send crash report
+          }
+        }
+
+        final message = e.toString();
+        if (message.contains('Could not resolve package dependencies')) {
+          throw SwiftPackageManagerMigrationException(
+            message,
+            analyticsMessage: 'Xcode could not resolve package dependencies.',
+          );
+        } else {
+          throw SwiftPackageManagerMigrationException(
+            message,
+            analyticsMessage: 'Xcode failed for unknown reason.',
+          );
+        }
+      }
+      _analytics.send(
+        Event.appleUsageEvent(
+          workflow: 'swiftpm-migration-success',
+          parameter: optionalOnly ? 'optional' : 'full',
+        ),
+      );
     } on Exception catch (e) {
       restoreFromBackup(schemeInfo);
-      throwToolExit(
-        'An error occurred when adding Swift Package Manager integration:\n'
-        '  $e\n\n'
-        'Swift Package Manager is currently an experimental feature, please file a bug at\n'
-        '  https://github.com/flutter/flutter/issues/new?template=01_activation.yml \n'
-        'Consider including a copy of the following files in your bug report:\n'
-        '  ${_platform.name}/Runner.xcodeproj/project.pbxproj\n'
-        '  ${_platform.name}/Runner.xcodeproj/xcshareddata/xcschemes/Runner.xcscheme '
-        '(or the scheme for the flavor used)\n\n'
-        'To add Swift Package Manager integration manually, please use the following instructions:\n'
-        'https://docs.flutter.dev/to/add-swift-package-manager-manually\n\n'
-        'Alternatively, to avoid this failure, disable Flutter Swift Package Manager integration for the project\n'
-        'by adding the following in the project\'s pubspec.yaml under the "flutter" section:\n'
-        '  config:\n'
-        '    enable-swift-package-manager: false\n'
-        'Or disable Flutter Swift Package Manager integration globally with the\n'
-        'following command:\n'
-        '  "flutter config --no-enable-swift-package-manager"\n',
-      );
+      if (e is SwiftPackageManagerMigrationException) {
+        _analytics.send(
+          Event.appleUsageEvent(
+            workflow: 'swiftpm-migration-failure',
+            parameter: optionalOnly ? 'optional' : 'full',
+            result: e.analyticsMessage ?? e.userMessage,
+          ),
+        );
+      }
+      if (optionalOnly) {
+        // This part of the migration is optional. We'll log this for debugging sake but don't
+        // really expect the user to see it.
+        logger.printTrace(
+          "An error occurred when adding the plugin's Swift package to the Xcode project: \n"
+          '  $e\n\n'
+          'See instructions to add manually: https://docs.flutter.dev/packages-and-plugins/swift-package-manager/for-plugin-authors',
+        );
+      } else {
+        throwToolExit(
+          'An error occurred when adding Swift Package Manager integration:\n'
+          '  $e\n\n'
+          'To help the Flutter team improve this process, please file a bug at\n'
+          '  https://github.com/flutter/flutter/issues/new?template=01_activation.yml \n'
+          'Consider including a copy of the following files in your bug report:\n'
+          '  ${_platform.name}/Runner.xcodeproj/project.pbxproj\n'
+          '  ${_platform.name}/Runner.xcodeproj/xcshareddata/xcschemes/Runner.xcscheme '
+          '(or the scheme for the flavor used)\n\n'
+          'To add Swift Package Manager integration manually, please use the following instructions:\n'
+          'https://docs.flutter.dev/to/add-swift-package-manager-manually\n\n'
+          '$kDisableSwiftPMInstructions',
+        );
+      }
     } finally {
       ErrorHandlingFileSystem.deleteIfExists(backupProjectSettings);
       if (schemeInfo?.backupSchemeFile != null) {
@@ -225,10 +321,7 @@ class SwiftPackageManagerIntegrationMigration extends ProjectMigrator {
   Future<SchemeInfo> _getSchemeFile() async {
     final XcodeProjectInfo? projectInfo = await _xcodeProject.projectInfo();
     if (projectInfo == null) {
-      throw Exception('Unable to get Xcode project info.');
-    }
-    if (_xcodeProject.xcodeWorkspace == null) {
-      throw Exception('Xcode workspace not found.');
+      throw SwiftPackageManagerMigrationException('Unable to get Xcode project info.');
     }
     final String? scheme = projectInfo.schemeFor(_buildInfo);
     if (scheme == null) {
@@ -237,7 +330,9 @@ class SwiftPackageManagerIntegrationMigration extends ProjectMigrator {
 
     final File schemeFile = _xcodeProject.xcodeProjectSchemeFile(scheme: scheme);
     if (!schemeFile.existsSync()) {
-      throw Exception('Unable to get scheme file for $scheme.');
+      throw SwiftPackageManagerMigrationException.sanitized(
+        (sanitize) => 'Unable to get scheme file for ${sanitize(scheme, .name)}.',
+      );
     }
 
     final String schemeContent = schemeFile.readAsStringSync();
@@ -245,7 +340,8 @@ class SwiftPackageManagerIntegrationMigration extends ProjectMigrator {
   }
 
   bool _isSchemeMigrated(SchemeInfo schemeInfo) {
-    if (schemeInfo.schemeContent.contains('Run Prepare Flutter Framework Script')) {
+    if (schemeInfo.schemeContent.contains('xcode_backend.sh') ||
+        schemeInfo.schemeContent.contains('macos_assemble.sh')) {
       return true;
     }
     return false;
@@ -267,44 +363,69 @@ class SwiftPackageManagerIntegrationMigration extends ProjectMigrator {
     //     BlueprintName = "Runner"
     //     ReferencedContainer = "container:Runner.xcodeproj">
     // </BuildableReference>
-    final List<String> schemeLines = LineSplitter.split(schemeContent).toList();
-    final int index = schemeLines.indexWhere(
-      (String line) => line.contains('BlueprintIdentifier = "$_runnerNativeTargetIdentifier"'),
-    );
-    if (index == -1 || index + 3 >= schemeLines.length) {
-      throw Exception(
-        'Failed to parse ${schemeFile.basename}: Could not find BuildableReference '
-        'for ${_xcodeProject.hostAppProjectName}.',
+    final XmlDocument document;
+    try {
+      document = XmlDocument.parse(schemeContent);
+    } on XmlException catch (exception) {
+      throw SwiftPackageManagerMigrationException.sanitized(
+        (sanitize) =>
+            'Failed to parse ${sanitize(schemeFile.basename, .basename)}: Invalid xml${sanitize(': $exception', .error)}',
       );
     }
 
-    final String buildableName = schemeLines[index + 1].trim();
-    if (!buildableName.contains('BuildableName')) {
-      throw Exception('Failed to parse ${schemeFile.basename}: Could not find BuildableName.');
+    final Iterable<XmlElement> buildableReferences = document.findAllElements('BuildableReference');
+    XmlElement? targetReference;
+    for (final ref in buildableReferences) {
+      if (ref.getAttribute('BlueprintIdentifier') == _runnerNativeTargetIdentifier) {
+        targetReference = ref;
+        break;
+      }
     }
-
-    final String blueprintName = schemeLines[index + 2].trim();
-    if (!blueprintName.contains('BlueprintName')) {
-      throw Exception('Failed to parse ${schemeFile.basename}: Could not find BlueprintName.');
-    }
-
-    final String referencedContainer = schemeLines[index + 3].trim();
-    if (!referencedContainer.contains('ReferencedContainer')) {
-      throw Exception(
-        'Failed to parse ${schemeFile.basename}: Could not find ReferencedContainer.',
+    if (targetReference == null) {
+      throw SwiftPackageManagerMigrationException.sanitized(
+        (sanitize) =>
+            'Failed to parse ${sanitize(schemeFile.basename, .basename)}: Could not find BuildableReference '
+            'for ${sanitize(_xcodeProject.hostAppProjectName, .name)}.',
       );
     }
+
+    final String? buildableNameAttr = targetReference.getAttribute('BuildableName');
+    if (buildableNameAttr == null) {
+      throw SwiftPackageManagerMigrationException.sanitized(
+        (sanitize) =>
+            'Failed to parse ${sanitize(schemeFile.basename, .basename)}: Could not find BuildableName.',
+      );
+    }
+    final buildableName = 'BuildableName = "$buildableNameAttr"';
+
+    final String? blueprintNameAttr = targetReference.getAttribute('BlueprintName');
+    if (blueprintNameAttr == null) {
+      throw SwiftPackageManagerMigrationException.sanitized(
+        (sanitize) =>
+            'Failed to parse ${sanitize(schemeFile.basename, .basename)}: Could not find BlueprintName.',
+      );
+    }
+    final blueprintName = 'BlueprintName = "$blueprintNameAttr"';
+
+    final String? referencedContainerAttr = targetReference.getAttribute('ReferencedContainer');
+    if (referencedContainerAttr == null) {
+      throw SwiftPackageManagerMigrationException.sanitized(
+        (sanitize) =>
+            'Failed to parse ${sanitize(schemeFile.basename, .basename)}: Could not find ReferencedContainer.',
+      );
+    }
+    final referencedContainer = 'ReferencedContainer = "$referencedContainerAttr"';
 
     schemeInfo.backupSchemeFile = schemeFile.parent.childFile('${schemeFile.basename}.backup');
     schemeFile.copySync(schemeInfo.backupSchemeFile!.path);
 
+    final List<String> schemeLines = LineSplitter.split(schemeContent).toList();
+
     final String scriptText;
     if (_platform == FlutterDarwinPlatform.ios) {
-      scriptText =
-          r'scriptText = "/bin/sh &quot;$FLUTTER_ROOT/packages/flutter_tools/bin/xcode_backend.sh&quot; prepare&#10;">';
+      scriptText = r'scriptText = "/bin/sh &quot;$FLUTTER_ROOT/packages/flutter_tools/bin/xcode_backend.sh&quot; prepare&#10;">';
     } else {
-      scriptText =
-          r'scriptText = "&quot;$FLUTTER_ROOT&quot;/packages/flutter_tools/bin/macos_assemble.sh prepare&#10;">';
+      scriptText = r'scriptText = "&quot;$FLUTTER_ROOT&quot;/packages/flutter_tools/bin/macos_assemble.sh prepare&#10;">';
     }
 
     var newContent =
@@ -320,7 +441,7 @@ class SwiftPackageManagerIntegrationMigration extends ProjectMigrator {
                      BlueprintIdentifier = "$_runnerNativeTargetIdentifier"
                      $buildableName
                      $blueprintName
-                     $referencedContainer
+                     $referencedContainer>
                   </BuildableReference>
                </EnvironmentBuildable>
             </ActionContent>
@@ -345,7 +466,10 @@ $newContent
             .firstOrNull;
 
         if (buildAction == null) {
-          throw Exception('Failed to parse ${schemeFile.basename}: Could not find BuildAction.');
+          throw SwiftPackageManagerMigrationException.sanitized(
+            (sanitize) =>
+                'Failed to parse ${sanitize(schemeFile.basename, .basename)}: Could not find BuildAction.',
+          );
         }
       }
       newScheme = schemeContent.replaceFirst(buildAction, '$newContent$buildAction');
@@ -355,8 +479,9 @@ $newContent
     try {
       XmlDocument.parse(newScheme);
     } on XmlException catch (exception) {
-      throw Exception(
-        'Failed to parse ${schemeFile.basename}: Invalid xml: $newScheme\n$exception',
+      throw SwiftPackageManagerMigrationException.sanitized(
+        (sanitize) =>
+            'Failed to parse ${sanitize(schemeFile.basename, .basename)} after updating: Invalid xml${sanitize(': $newScheme\n$exception', .error)}',
       );
     }
   }
@@ -366,32 +491,99 @@ $newContent
   ParsedProjectInfo _parsePbxproj() {
     final String? results = _plistParser.plistJsonContent(_xcodeProjectInfoFile.path);
     if (results == null) {
-      throw Exception('Failed to parse project settings.');
+      throw SwiftPackageManagerMigrationException('Failed to parse project settings.');
     }
 
     try {
       final decodeResult = json.decode(results) as Object;
       if (decodeResult is! Map<String, Object?>) {
-        throw Exception('project.pbxproj returned unexpected JSON response: $results');
+        throw SwiftPackageManagerMigrationException(
+          'project.pbxproj returned unexpected JSON response: $results',
+          analyticsMessage: 'project.pbxproj returned unexpected JSON response',
+        );
       }
       return ParsedProjectInfo.fromJson(decodeResult);
     } on FormatException {
-      throw Exception('project.pbxproj returned non-JSON response: $results');
+      throw SwiftPackageManagerMigrationException(
+        'project.pbxproj returned non-JSON response: $results',
+        analyticsMessage: 'project.pbxproj returned non-JSON response',
+      );
     }
   }
 
-  /// Check if the project has had migrations performed already.
-  bool _quickCheckIsPbxprojMigrated(File xcodeProjectInfoFile) {
-    // Initial migration added the `FlutterGeneratedPluginSwiftPackage` and other settings to the pbxproj file.
-    final bool initialMigrationComplete = _xcodeProject.flutterPluginSwiftPackageInProjectSettings;
+  /// Returns true if optional PBXFileReferences (FlutterGeneratedPluginSwiftPackage for all apps,
+  /// plugin Swift package and FlutterFramework for plugin example app only) are already migrated.
+  bool _areOptionalFilesMigrated(File xcodeProjectInfoFile) {
+    final String fileContents = xcodeProjectInfoFile.readAsStringSync();
+    final bool flutterGeneratedPackageAsFileReference = fileContents.contains(
+      '$_flutterPluginsSwiftPackageFileIdentifer /* $kFlutterGeneratedPluginSwiftPackageName */ = {isa = PBXFileReference',
+    );
 
-    // Secondary migration added the `FlutterGeneratedPluginSwiftPackage` as a root package (via PBXFileReference)
-    final bool rootFlutterGeneratedPluginSwiftPackageMigrationComplete = xcodeProjectInfoFile
-        .readAsStringSync()
-        .contains(
-          '$_flutterPluginsSwiftPackageFileIdentifer /* $kFlutterGeneratedPluginSwiftPackageName */ = {isa = PBXFileReference',
-        );
-    return initialMigrationComplete && rootFlutterGeneratedPluginSwiftPackageMigrationComplete;
+    var pluginExampleAppMigrated = true;
+    if (_examplePlugin != null) {
+      final bool pluginPackageAsFileReference = fileContents.contains(
+        '$_flutterPluginLocalOverrideFileIdenitifier /* ${_examplePlugin.name} */ = {isa = PBXFileReference',
+      );
+      final bool flutterFrameworkMigrated = fileContents.contains(
+        '$_flutterFrameworkLocalOverrideFileIdentifier /* $kFlutterGeneratedFrameworkSwiftPackageTargetName */ = {isa = PBXFileReference',
+      );
+      pluginExampleAppMigrated = pluginPackageAsFileReference && flutterFrameworkMigrated;
+    }
+
+    return flutterGeneratedPackageAsFileReference && pluginExampleAppMigrated;
+  }
+
+  bool _areOptionalFilesMigratedCorrectly(
+    ParsedProjectInfo projectInfo, {
+    bool logErrorIfNotMigrated = false,
+  }) {
+    // Validate FlutterGeneratedPluginSwiftPackage is added
+    final bool packageFileReferenceMigrated = _isFileReferenceMigrated(
+      projectInfo,
+      logErrorIfNotMigrated: logErrorIfNotMigrated,
+      identifer: _flutterPluginsSwiftPackageFileIdentifer,
+      name: kFlutterGeneratedPluginSwiftPackageName,
+    );
+    final bool packageGroupMigrated = _isGroupMigrated(
+      projectInfo,
+      logErrorIfNotMigrated: logErrorIfNotMigrated,
+      fileReferenceIdentifier: _flutterPluginsSwiftPackageFileIdentifer,
+    );
+
+    // Validate plugin is added (for example app only)
+    var pluginExampleAppMigrated = true;
+    if (_examplePlugin != null) {
+      final bool localPluginFileReferenceMigrated = _isFileReferenceMigrated(
+        projectInfo,
+        logErrorIfNotMigrated: logErrorIfNotMigrated,
+        identifer: _flutterPluginLocalOverrideFileIdenitifier,
+        name: _examplePlugin.name,
+      );
+      final bool localPluginGroupMigrated = _isGroupMigrated(
+        projectInfo,
+        logErrorIfNotMigrated: logErrorIfNotMigrated,
+        fileReferenceIdentifier: _flutterPluginLocalOverrideFileIdenitifier,
+      );
+      // Validate FlutterFramework is added to example app
+      final bool frameworkFileReferenceMigrated = _isFileReferenceMigrated(
+        projectInfo,
+        logErrorIfNotMigrated: logErrorIfNotMigrated,
+        identifer: _flutterFrameworkLocalOverrideFileIdentifier,
+        name: kFlutterGeneratedFrameworkSwiftPackageTargetName,
+      );
+      final bool frameworkPackageGroupMigrated = _isGroupMigrated(
+        projectInfo,
+        logErrorIfNotMigrated: logErrorIfNotMigrated,
+        fileReferenceIdentifier: _flutterFrameworkLocalOverrideFileIdentifier,
+      );
+      pluginExampleAppMigrated =
+          localPluginFileReferenceMigrated &&
+          localPluginGroupMigrated &&
+          frameworkFileReferenceMigrated &&
+          frameworkPackageGroupMigrated;
+    }
+
+    return packageFileReferenceMigrated && packageGroupMigrated && pluginExampleAppMigrated;
   }
 
   /// Checks if all sections have been migrated. If [logErrorIfNotMigrated] is
@@ -400,24 +592,14 @@ $newContent
     ParsedProjectInfo projectInfo, {
     bool logErrorIfNotMigrated = false,
   }) {
+    // Validate FlutterGeneratedPluginSwiftPackage is added
     final bool buildFilesMigrated = _isBuildFilesMigrated(
       projectInfo,
       logErrorIfNotMigrated: logErrorIfNotMigrated,
     );
-    final bool packageFileReferenceMigrated = _isFileReferenceMigrated(
-      projectInfo,
-      logErrorIfNotMigrated: logErrorIfNotMigrated,
-      identifer: _flutterPluginsSwiftPackageFileIdentifer,
-      name: kFlutterGeneratedPluginSwiftPackageName,
-    );
     final bool frameworksBuildPhaseMigrated = _isFrameworksBuildPhaseMigrated(
       projectInfo,
       logErrorIfNotMigrated: logErrorIfNotMigrated,
-    );
-    final bool groupPluginPackageMigrated = _isGroupMigrated(
-      projectInfo,
-      logErrorIfNotMigrated: logErrorIfNotMigrated,
-      fileReferenceIdentifier: _flutterPluginsSwiftPackageFileIdentifer,
     );
     final bool nativeTargetsMigrated = _isNativeTargetMigrated(
       projectInfo,
@@ -435,44 +617,55 @@ $newContent
       projectInfo,
       logErrorIfNotMigrated: logErrorIfNotMigrated,
     );
+    final bool optionalMigrated = _areOptionalFilesMigratedCorrectly(
+      projectInfo,
+      logErrorIfNotMigrated: logErrorIfNotMigrated,
+    );
+
     return buildFilesMigrated &&
-        packageFileReferenceMigrated &&
         frameworksBuildPhaseMigrated &&
-        groupPluginPackageMigrated &&
         nativeTargetsMigrated &&
         projectObjectMigrated &&
         localSwiftPackageMigrated &&
-        swiftPackageMigrated;
+        swiftPackageMigrated &&
+        optionalMigrated;
+  }
+
+  void _migrateOptionalPbxproj() {
+    final String originalProjectContents = _xcodeProjectInfoFile.readAsStringSync();
+
+    _ensureOptionalIdentifiersNotUsed(originalProjectContents);
+
+    // Parse project.pbxproj into JSON
+    final ParsedProjectInfo parsedInfo = _parsePbxproj();
+    List<String> lines = LineSplitter.split(originalProjectContents).toList();
+    lines = _migrationOptionalFilesAndGroups(lines, parsedInfo);
+    _updateProjectSettings(lines, originalProjectContents);
   }
 
   void _migratePbxproj() {
     final String originalProjectContents = _xcodeProjectInfoFile.readAsStringSync();
 
     _ensureNewIdentifiersNotUsed(originalProjectContents);
+    _ensureOptionalIdentifiersNotUsed(originalProjectContents);
 
     // Parse project.pbxproj into JSON
     final ParsedProjectInfo parsedInfo = _parsePbxproj();
-
     List<String> lines = LineSplitter.split(originalProjectContents).toList();
+
+    // Add FlutterGeneratedPluginSwiftPackage as a dependency and local package override
     lines = _migrateBuildFile(lines, parsedInfo);
-    lines = _migrateFileReference(
-      lines,
-      parsedInfo,
-      _flutterPluginsSwiftPackageFileIdentifer,
-      kFlutterGeneratedPluginSwiftPackageName,
-    );
     lines = _migrateFrameworksBuildPhase(lines, parsedInfo);
-    lines = _migrateGroup(
-      lines,
-      parsedInfo,
-      _flutterPluginsSwiftPackageFileIdentifer,
-      kFlutterGeneratedPluginSwiftPackageName,
-    );
     lines = _migrateNativeTarget(lines, parsedInfo);
     lines = _migrateProjectObject(lines, parsedInfo);
     lines = _migrateLocalPackageProductDependencies(lines, parsedInfo);
     lines = _migratePackageProductDependencies(lines, parsedInfo);
+    lines = _migrationOptionalFilesAndGroups(lines, parsedInfo);
 
+    _updateProjectSettings(lines, originalProjectContents);
+  }
+
+  void _updateProjectSettings(List<String> lines, String originalProjectContents) {
     final newProjectContents = '${lines.join('\n')}\n';
 
     if (originalProjectContents != newProjectContents) {
@@ -487,27 +680,53 @@ $newContent
           '$_flutterPluginsSwiftPackageBuildFileIdentifier /* $kFlutterGeneratedPluginSwiftPackageName in Frameworks */',
         ) &&
         originalProjectContents.contains(_flutterPluginsSwiftPackageBuildFileIdentifier)) {
-      throw Exception('Duplicate id found for PBXBuildFile.');
+      throw SwiftPackageManagerMigrationException('Duplicate id found for PBXBuildFile.');
     }
     if (!originalProjectContents.contains(
           '$_flutterPluginsSwiftPackageProductDependencyIdentifier /* $kFlutterGeneratedPluginSwiftPackageName */',
         ) &&
         originalProjectContents.contains(_flutterPluginsSwiftPackageProductDependencyIdentifier)) {
-      throw Exception('Duplicate id found for XCSwiftPackageProductDependency.');
+      throw SwiftPackageManagerMigrationException(
+        'Duplicate id found for XCSwiftPackageProductDependency.',
+      );
     }
     if (!originalProjectContents.contains(
           '$_localFlutterPluginsSwiftPackageReferenceIdentifier /* XCLocalSwiftPackageReference',
         ) &&
         originalProjectContents.contains(_localFlutterPluginsSwiftPackageReferenceIdentifier)) {
-      throw Exception('Duplicate id found for XCLocalSwiftPackageReference.');
+      throw SwiftPackageManagerMigrationException(
+        'Duplicate id found for XCLocalSwiftPackageReference.',
+      );
     }
+  }
+
+  void _ensureOptionalIdentifiersNotUsed(String originalProjectContents) {
     if (!originalProjectContents.contains(
           '$_flutterPluginsSwiftPackageFileIdentifer /* $kFlutterGeneratedPluginSwiftPackageName */',
         ) &&
         originalProjectContents.contains(_flutterPluginsSwiftPackageFileIdentifer)) {
-      throw Exception(
+      throw SwiftPackageManagerMigrationException(
         'Duplicate id found for $kFlutterGeneratedPluginSwiftPackageName PBXFileReference.',
       );
+    }
+    if (_examplePlugin != null) {
+      if (!originalProjectContents.contains(
+            '$_flutterPluginLocalOverrideFileIdenitifier /* ${_examplePlugin.name} */',
+          ) &&
+          originalProjectContents.contains(_flutterPluginLocalOverrideFileIdenitifier)) {
+        throw SwiftPackageManagerMigrationException(
+          'Duplicate id found for ${_examplePlugin.name} PBXFileReference.',
+          analyticsMessage: 'Duplicate id found for plugin PBXFileReference.',
+        );
+      }
+      if (!originalProjectContents.contains(
+            '$_flutterFrameworkLocalOverrideFileIdentifier /* $kFlutterGeneratedFrameworkSwiftPackageTargetName */',
+          ) &&
+          originalProjectContents.contains(_flutterFrameworkLocalOverrideFileIdentifier)) {
+        throw SwiftPackageManagerMigrationException(
+          'Duplicate id found for $kFlutterGeneratedFrameworkSwiftPackageTargetName PBXFileReference.',
+        );
+      }
     }
   }
 
@@ -551,17 +770,18 @@ $newContent
 
   List<String> _migrateFileReference(
     List<String> lines,
-    ParsedProjectInfo projectInfo,
-    String identifier,
-    String name,
-  ) {
+    ParsedProjectInfo projectInfo, {
+    required String identifier,
+    required String name,
+    required String path,
+  }) {
     if (_isFileReferenceMigrated(projectInfo, identifer: identifier, name: name)) {
-      logger.printTrace('PBXFileReference already migrated. Skipping...');
+      logger.printTrace('PBXFileReference for $identifier already migrated. Skipping...');
       return lines;
     }
 
     final newContent =
-        '		$identifier /* $name */ = {isa = PBXFileReference; lastKnownFileType = wrapper; name = $name; path = $_relativeEphemeralPath/Packages/$name; sourceTree = "<group>"; };';
+        '		$identifier /* $name */ = {isa = PBXFileReference; lastKnownFileType = wrapper; name = $name; path = $path; sourceTree = "<group>"; };';
 
     final (int _, int endSectionIndex) = _sectionRange('PBXFileReference', lines);
 
@@ -607,8 +827,9 @@ $newContent
     );
     if (runnerFrameworksPhaseStartIndex == -1 ||
         runnerFrameworksPhaseStartIndex > endSectionIndex) {
-      throw Exception(
-        'Unable to find PBXFrameworksBuildPhase for ${_xcodeProject.hostAppProjectName} target.',
+      throw SwiftPackageManagerMigrationException.sanitized(
+        (sanitize) =>
+            'Unable to find PBXFrameworksBuildPhase for ${sanitize(_xcodeProject.hostAppProjectName, .name)} target.',
       );
     }
 
@@ -623,8 +844,9 @@ $newContent
         .toList()
         .firstOrNull;
     if (runnerFrameworksPhase == null) {
-      throw Exception(
-        'Unable to find parsed PBXFrameworksBuildPhase for ${_xcodeProject.hostAppProjectName} target.',
+      throw SwiftPackageManagerMigrationException.sanitized(
+        (sanitize) =>
+            'Unable to find parsed PBXFrameworksBuildPhase for ${sanitize(_xcodeProject.hostAppProjectName, .name)} target.',
       );
     }
 
@@ -643,8 +865,9 @@ $newContent
         runnerFrameworksPhaseStartIndex,
       );
       if (startFilesIndex == -1 || startFilesIndex > endSectionIndex) {
-        throw Exception(
-          'Unable to files for PBXFrameworksBuildPhase ${_xcodeProject.hostAppProjectName} target.',
+        throw SwiftPackageManagerMigrationException.sanitized(
+          (sanitize) =>
+              'Unable to find files for PBXFrameworksBuildPhase for ${sanitize(_xcodeProject.hostAppProjectName, .name)} target.',
         );
       }
       const newContent =
@@ -689,8 +912,9 @@ $newContent
         .where((ParsedNativeTarget target) => target.identifier == _runnerNativeTargetIdentifier)
         .firstOrNull;
     if (runnerNativeTarget == null) {
-      throw Exception(
-        'Unable to find parsed PBXNativeTarget for ${_xcodeProject.hostAppProjectName} target.',
+      throw SwiftPackageManagerMigrationException.sanitized(
+        (sanitize) =>
+            'Unable to find parsed PBXNativeTarget for ${sanitize(_xcodeProject.hostAppProjectName, .name)} target.',
       );
     }
     final String subsectionLineStart = runnerNativeTarget.name != null
@@ -701,8 +925,9 @@ $newContent
       startSectionIndex,
     );
     if (runnerNativeTargetStartIndex == -1 || runnerNativeTargetStartIndex > endSectionIndex) {
-      throw Exception(
-        'Unable to find PBXNativeTarget for ${_xcodeProject.hostAppProjectName} target.',
+      throw SwiftPackageManagerMigrationException.sanitized(
+        (sanitize) =>
+            'Unable to find PBXNativeTarget for ${sanitize(_xcodeProject.hostAppProjectName, .name)} target.',
       );
     }
 
@@ -722,8 +947,9 @@ $newContent
       );
       if (packageProductDependenciesIndex == -1 ||
           packageProductDependenciesIndex > endSectionIndex) {
-        throw Exception(
-          'Unable to find packageProductDependencies for ${_xcodeProject.hostAppProjectName} PBXNativeTarget.',
+        throw SwiftPackageManagerMigrationException.sanitized(
+          (sanitize) =>
+              'Unable to find packageProductDependencies for ${sanitize(_xcodeProject.hostAppProjectName, .name)} PBXNativeTarget.',
         );
       }
       const newContent =
@@ -760,7 +986,7 @@ $newContent
     String fileReferenceName,
   ) {
     if (_isGroupMigrated(projectInfo, fileReferenceIdentifier: fileReferenceIdentifier)) {
-      logger.printTrace('PBXGroup already migrated. Skipping...');
+      logger.printTrace('PBXGroup for $fileReferenceIdentifier already migrated. Skipping...');
       return lines;
     }
 
@@ -772,7 +998,7 @@ $newContent
       startSectionIndex,
     );
     if (flutterGroupStartIndex == -1 || flutterGroupStartIndex > endSectionIndex) {
-      throw Exception('Unable to find Flutter PBXGroup.');
+      throw SwiftPackageManagerMigrationException('Unable to find Flutter PBXGroup.');
     }
 
     // Get the Flutter Group from the parsed project info.
@@ -781,26 +1007,22 @@ $newContent
         .toList()
         .firstOrNull;
     if (parsedGroup == null) {
-      throw Exception('Unable to find parsed Flutter PBXGroup.');
+      throw SwiftPackageManagerMigrationException('Unable to find parsed Flutter PBXGroup.');
     }
 
-    if (parsedGroup.children == null) {
-      // If children is null, the children field is missing and must be added.
-      final newContent =
-          '''
-			children = (
-				$fileReferenceIdentifier /* $fileReferenceName */,
-			);''';
-      lines.insert(flutterGroupStartIndex + 1, newContent);
+    // Find the children field within the Flutter PBXGroup.
+    final int startChildrenIndex = lines.indexWhere(
+      (String line) => line.trim().contains('children = ('),
+      flutterGroupStartIndex,
+    );
+    if (startChildrenIndex == -1 || startChildrenIndex > endSectionIndex) {
+      final newContent = [
+        '			children = (',
+        '				$fileReferenceIdentifier /* $fileReferenceName */,',
+        '			);',
+      ];
+      lines.insertAll(flutterGroupStartIndex + 1, newContent);
     } else {
-      // Find the children field within the Flutter PBXGroup.
-      final int startChildrenIndex = lines.indexWhere(
-        (String line) => line.trim().contains('children = ('),
-        flutterGroupStartIndex,
-      );
-      if (startChildrenIndex == -1 || startChildrenIndex > endSectionIndex) {
-        throw Exception('Unable to children for Flutter PBXGroup.');
-      }
       final newContent = '				$fileReferenceIdentifier /* $fileReferenceName */,';
       lines.insert(startChildrenIndex + 1, newContent);
     }
@@ -843,7 +1065,10 @@ $newContent
       startSectionIndex,
     );
     if (projectStartIndex == -1 || projectStartIndex > endSectionIndex) {
-      throw Exception('Unable to find PBXProject for ${_xcodeProject.hostAppProjectName}.');
+      throw SwiftPackageManagerMigrationException.sanitized(
+        (sanitize) =>
+            'Unable to find PBXProject for ${sanitize(_xcodeProject.hostAppProjectName, .name)}.',
+      );
     }
 
     // Get the Runner project from the parsed project info.
@@ -852,7 +1077,10 @@ $newContent
         .toList()
         .firstOrNull;
     if (projectObject == null) {
-      throw Exception('Unable to find parsed PBXProject for ${_xcodeProject.hostAppProjectName}.');
+      throw SwiftPackageManagerMigrationException.sanitized(
+        (sanitize) =>
+            'Unable to find parsed PBXProject for ${sanitize(_xcodeProject.hostAppProjectName, .name)}.',
+      );
     }
 
     if (projectObject.packageReferences == null) {
@@ -870,8 +1098,9 @@ $newContent
         projectStartIndex,
       );
       if (packageReferencesIndex == -1 || packageReferencesIndex > endSectionIndex) {
-        throw Exception(
-          'Unable to find packageReferences for ${_xcodeProject.hostAppProjectName} PBXProject.',
+        throw SwiftPackageManagerMigrationException.sanitized(
+          (sanitize) =>
+              'Unable to find packageReferences for ${sanitize(_xcodeProject.hostAppProjectName, .name)} PBXProject.',
         );
       }
       const newContent =
@@ -924,7 +1153,7 @@ $newContent
 
       final int index = lines.lastIndexWhere((String line) => line.trim().startsWith('/* End'));
       if (index == -1) {
-        throw Exception('Unable to find any sections.');
+        throw SwiftPackageManagerMigrationException('Unable to find any sections.');
       }
       lines.insertAll(index + 1, newContent);
 
@@ -986,7 +1215,7 @@ $newContent
 
       final int index = lines.lastIndexWhere((String line) => line.trim().startsWith('/* End'));
       if (index == -1) {
-        throw Exception('Unable to find any sections.');
+        throw SwiftPackageManagerMigrationException('Unable to find any sections.');
       }
       lines.insertAll(index + 1, newContent);
 
@@ -1005,19 +1234,134 @@ $newContent
     return lines;
   }
 
+  List<String> _migrationOptionalFilesAndGroups(List<String> lines, ParsedProjectInfo projectInfo) {
+    // Add FlutterGeneratedPluginSwiftPackage as a file reference
+    lines = _migrateFileReference(
+      lines,
+      projectInfo,
+      identifier: _flutterPluginsSwiftPackageFileIdentifer,
+      name: kFlutterGeneratedPluginSwiftPackageName,
+      path: _xcodeProject.flutterPluginSwiftPackageDirectory.path.replaceAll(
+        _xcodeProject.ephemeralDirectory.path,
+        _relativeEphemeralPath,
+      ),
+    );
+    lines = _migrateGroup(
+      lines,
+      projectInfo,
+      _flutterPluginsSwiftPackageFileIdentifer,
+      kFlutterGeneratedPluginSwiftPackageName,
+    );
+
+    // Add the plugin Swift package and FlutterFramework as a local package overrides (for example
+    // app only). The plugin Swift package is added as a PBXFileReference so that Xcode live issues
+    // work properly (see https://github.com/flutter/flutter/issues/179032). The FlutterFramework
+    // is also needed since it's referred to by relative path and adding the plugin as a local
+    // package override changes the relative path.
+    if (_examplePlugin != null) {
+      lines = _migrateFileReference(
+        lines,
+        projectInfo,
+        identifier: _flutterFrameworkLocalOverrideFileIdentifier,
+        name: kFlutterGeneratedFrameworkSwiftPackageTargetName,
+        path: _xcodeProject.flutterFrameworkSwiftPackageDirectory.path.replaceAll(
+          _xcodeProject.ephemeralDirectory.path,
+          _relativeEphemeralPath,
+        ),
+      );
+      lines = _migrateGroup(
+        lines,
+        projectInfo,
+        _flutterFrameworkLocalOverrideFileIdentifier,
+        kFlutterGeneratedFrameworkSwiftPackageTargetName,
+      );
+      lines = _migrateFileReference(
+        lines,
+        projectInfo,
+        identifier: _flutterPluginLocalOverrideFileIdenitifier,
+        name: _examplePlugin.name,
+        path: _examplePlugin.path,
+      );
+      lines = _migrateGroup(
+        lines,
+        projectInfo,
+        _flutterPluginLocalOverrideFileIdenitifier,
+        _examplePlugin.name,
+      );
+    }
+    return lines;
+  }
+
   (int, int) _sectionRange(String sectionName, List<String> lines, {bool throwIfMissing = true}) {
     final int startSectionIndex = lines.indexOf('/* Begin $sectionName section */');
     if (throwIfMissing && startSectionIndex == -1) {
-      throw Exception('Unable to find beginning of $sectionName section.');
+      throw SwiftPackageManagerMigrationException(
+        'Unable to find beginning of $sectionName section.',
+      );
     }
     final int endSectionIndex = lines.indexOf('/* End $sectionName section */');
     if (throwIfMissing && endSectionIndex == -1) {
-      throw Exception('Unable to find end of $sectionName section.');
+      throw SwiftPackageManagerMigrationException('Unable to find end of $sectionName section.');
     }
     if (throwIfMissing && startSectionIndex > endSectionIndex) {
-      throw Exception('Found the end of $sectionName section before the beginning.');
+      throw SwiftPackageManagerMigrationException(
+        'Found the end of $sectionName section before the beginning.',
+      );
     }
     return (startSectionIndex, endSectionIndex);
+  }
+
+  /// If the [xcodeProject] is within a plugin's example app, return the plugin's name and its
+  /// path relative to ios/macos directory the [xcodeProject] is in.
+  ///
+  /// If the [xcodeProject] is not within an example app or the plugin can't be found, return null.
+  Future<({String name, String path})?> _loadPluginFromExampleProject({
+    required XcodeBasedProject xcodeProject,
+    required FileSystem fileSystem,
+    required Logger logger,
+    required FlutterDarwinPlatform platform,
+  }) async {
+    try {
+      final FlutterProject flutterProject = xcodeProject.parent;
+      if (flutterProject.directory.path.endsWith('example') &&
+          flutterProject.directory.parent.childFile('pubspec.yaml').existsSync()) {
+        final FlutterProject parentProject = FlutterProject.fromDirectory(
+          flutterProject.directory.parent,
+          logger: logger,
+        );
+        if (parentProject.isPlugin && parentProject.hasExampleApp) {
+          final String pluginName = parentProject.manifest.appName;
+          final List<Plugin> plugins = await xcodeProject.getPlugins();
+          final String? absolutePath = plugins
+              .where((plugin) => plugin.name == pluginName)
+              .firstOrNull
+              ?.pluginSwiftPackagePath(fileSystem, platform.name);
+          if (absolutePath == null) {
+            return null;
+          }
+          final String relativePath;
+          switch (platform) {
+            case FlutterDarwinPlatform.ios:
+              relativePath = fileSystem.path.relative(
+                absolutePath,
+                from: xcodeProject.hostAppRoot.path,
+              );
+            case FlutterDarwinPlatform.macos:
+              // The path is relative to the "Flutter" [managedDirectory] on macOS because the
+              // Flutter `PBXGroup` in macOS pbxproj files uses `path` instead of `name`.
+              relativePath = fileSystem.path.relative(
+                absolutePath,
+                from: xcodeProject.managedDirectory.path,
+              );
+          }
+          return (name: pluginName, path: relativePath);
+        }
+      }
+    } on Exception catch (e) {
+      logger.printTrace('Failed to load project: $e');
+      return null;
+    }
+    return null;
   }
 }
 
@@ -1178,4 +1522,70 @@ class ParsedProject {
   final Map<String, Object?> data;
   final String identifier;
   final List<String>? packageReferences;
+}
+
+/// Exception thrown when the Swift Package Manager integration migration fails.
+@visibleForTesting
+class SwiftPackageManagerMigrationException implements Exception {
+  SwiftPackageManagerMigrationException(this.userMessage, {this.analyticsMessage});
+
+  /// Creates a [SwiftPackageManagerMigrationException] where both [userMessage]
+  /// and [analyticsMessage] are built by [builder].
+  ///
+  /// The [userMessage] is created by evaluating [builder] without sanitization.
+  /// The [analyticsMessage] is created by evaluating [builder] with [sanitizer]
+  /// to anonymize user-specific identifiers and strip sensitive error details
+  /// for analytics reporting.
+  factory SwiftPackageManagerMigrationException.sanitized(
+    String Function(String Function(String, SanitizeType type) sanitize) builder, {
+    String Function(String, SanitizeType type) sanitizer = _defaultSanitizer,
+  }) {
+    return SwiftPackageManagerMigrationException(
+      builder((value, type) => value),
+      analyticsMessage: builder(sanitizer),
+    );
+  }
+
+  /// Default sanitizer used to redact names, file basenames, or error details
+  /// for analytics reporting.
+  static String _defaultSanitizer(String name, SanitizeType type) {
+    switch (type) {
+      case SanitizeType.name:
+        return name == 'Runner' ? 'Runner' : 'custom';
+      case SanitizeType.basename:
+        if (name.startsWith('Runner.')) {
+          return name;
+        }
+        final List<String> parts = name.split('.');
+        if (parts.length >= 2) {
+          return 'custom.${parts.last}';
+        }
+        return 'custom';
+      case SanitizeType.error:
+        return '';
+    }
+  }
+
+  /// The message to display to the user.
+  final String userMessage;
+
+  /// An optional sanitized message for analytics reporting.
+  final String? analyticsMessage;
+
+  @override
+  String toString() => userMessage;
+}
+
+/// The type of data to sanitize for analytics reporting in
+/// [SwiftPackageManagerMigrationException].
+@visibleForTesting
+enum SanitizeType {
+  /// A target or scheme name.
+  name,
+
+  /// A file basename (e.g. `Runner.xcscheme`).
+  basename,
+
+  /// An error message or stack trace.
+  error,
 }

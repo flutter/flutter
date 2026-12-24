@@ -5,11 +5,11 @@
 #import "flutter/shell/platform/darwin/ios/framework/Headers/FlutterAppDelegate.h"
 
 #import "flutter/shell/platform/darwin/common/InternalFlutterSwiftCommon/InternalFlutterSwiftCommon.h"
+#import "flutter/shell/platform/darwin/ios/InternalFlutterSwift/InternalFlutterSwift.h"
 #import "flutter/shell/platform/darwin/ios/framework/Headers/FlutterPluginAppLifeCycleDelegate.h"
 #import "flutter/shell/platform/darwin/ios/framework/Headers/FlutterViewController.h"
-#import "flutter/shell/platform/darwin/ios/framework/Source/FlutterAppDelegate_Test.h"
+#import "flutter/shell/platform/darwin/ios/framework/Source/FlutterAppDelegate+Test.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterEngine_Internal.h"
-#import "flutter/shell/platform/darwin/ios/framework/Source/FlutterLaunchEngine.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterPluginAppLifeCycleDelegate_internal.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterSharedApplication.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterViewController_Internal.h"
@@ -19,7 +19,6 @@ FLUTTER_ASSERT_ARC
 static NSString* const kUIBackgroundMode = @"UIBackgroundModes";
 static NSString* const kRemoteNotificationCapabitiliy = @"remote-notification";
 static NSString* const kBackgroundFetchCapatibility = @"fetch";
-static NSString* const kRestorationStateAppModificationKey = @"mod-date";
 
 @interface FlutterAppDelegate () {
   __weak NSObject<FlutterPluginRegistrant>* _weakRegistrant;
@@ -142,13 +141,6 @@ static NSString* const kRestorationStateAppModificationKey = @"mod-date";
   }
 }
 
-- (BOOL)isFlutterDeepLinkingEnabled {
-  NSNumber* isDeepLinkingEnabled =
-      [[NSBundle mainBundle] objectForInfoDictionaryKey:@"FlutterDeepLinkingEnabled"];
-  // if not set, return YES
-  return isDeepLinkingEnabled ? [isDeepLinkingEnabled boolValue] : YES;
-}
-
 // This method is called when opening an URL with custom schemes.
 - (BOOL)application:(UIApplication*)application
             openURL:(NSURL*)url
@@ -157,33 +149,26 @@ static NSString* const kRestorationStateAppModificationKey = @"mod-date";
     return YES;
   }
 
-  // Relaying to the system here will case an infinite loop, so we don't do it here.
-  return [self handleOpenURL:url options:options relayToSystemIfUnhandled:NO];
+  return [self handleOpenURL:url options:options];
 }
 
 // Helper function for opening an URL, either with a custom scheme or a http/https scheme.
 - (BOOL)handleOpenURL:(NSURL*)url
-                     options:(NSDictionary<UIApplicationOpenURLOptionsKey, id>*)options
-    relayToSystemIfUnhandled:(BOOL)throwBack {
+              options:(NSDictionary<UIApplicationOpenURLOptionsKey, id>*)options {
   UIApplication* flutterApplication = FlutterSharedApplication.application;
   if (flutterApplication == nil) {
     return NO;
   }
-  if (![self isFlutterDeepLinkingEnabled]) {
+  if (!FlutterSharedApplication.isFlutterDeepLinkingEnabled) {
     return NO;
   }
 
   FlutterViewController* flutterViewController = [self rootFlutterViewController];
   if (flutterViewController) {
-    [flutterViewController sendDeepLinkToFramework:url
-                                 completionHandler:^(BOOL success) {
-                                   if (!success && throwBack) {
-                                     // throw it back to iOS
-                                     [flutterApplication openURL:url
-                                                         options:@{}
-                                               completionHandler:nil];
-                                   }
-                                 }];
+    [flutterViewController.engine sendDeepLinkToFramework:url
+                                        completionHandler:^(BOOL success){
+                                            // no-op.
+                                        }];
   } else {
     [FlutterLogger logError:@"Attempting to open an URL without a Flutter RootViewController."];
     return NO;
@@ -232,7 +217,7 @@ static NSString* const kRestorationStateAppModificationKey = @"mod-date";
     return YES;
   }
 
-  return [self handleOpenURL:userActivity.webpageURL options:@{} relayToSystemIfUnhandled:YES];
+  return [self handleOpenURL:userActivity.webpageURL options:@{}];
 }
 
 #pragma mark - FlutterPluginRegistry methods. All delegating to the rootViewController
@@ -262,7 +247,7 @@ static NSString* const kRestorationStateAppModificationKey = @"mod-date";
   if (flutterRootViewController) {
     return [[flutterRootViewController pluginRegistry] registrarForPlugin:pluginKey];
   }
-  return [self.launchEngine.engine registrarForPlugin:pluginKey];
+  return [[self.launchEngine acquireEngine] registrarForPlugin:pluginKey];
 }
 
 - (BOOL)hasPlugin:(NSString*)pluginKey {
@@ -270,7 +255,7 @@ static NSString* const kRestorationStateAppModificationKey = @"mod-date";
   if (flutterRootViewController) {
     return [[flutterRootViewController pluginRegistry] hasPlugin:pluginKey];
   }
-  return [self.launchEngine.engine hasPlugin:pluginKey];
+  return [[self.launchEngine acquireEngine] hasPlugin:pluginKey];
 }
 
 - (NSObject*)valuePublishedByPlugin:(NSString*)pluginKey {
@@ -278,7 +263,7 @@ static NSString* const kRestorationStateAppModificationKey = @"mod-date";
   if (flutterRootViewController) {
     return [[flutterRootViewController pluginRegistry] valuePublishedByPlugin:pluginKey];
   }
-  return [self.launchEngine.engine valuePublishedByPlugin:pluginKey];
+  return [[self.launchEngine acquireEngine] valuePublishedByPlugin:pluginKey];
 }
 
 #pragma mark - Selectors handling
@@ -340,34 +325,26 @@ static NSString* const kRestorationStateAppModificationKey = @"mod-date";
 #pragma mark - State Restoration
 
 - (BOOL)application:(UIApplication*)application shouldSaveApplicationState:(NSCoder*)coder {
-  [coder encodeInt64:self.lastAppModificationTime forKey:kRestorationStateAppModificationKey];
+  [coder encodeInt64:FlutterSharedApplication.lastAppModificationTime
+              forKey:kRestorationStateAppModificationKey];
   return YES;
 }
 
 - (BOOL)application:(UIApplication*)application shouldRestoreApplicationState:(NSCoder*)coder {
   int64_t stateDate = [coder decodeInt64ForKey:kRestorationStateAppModificationKey];
-  return self.lastAppModificationTime == stateDate;
+  return FlutterSharedApplication.lastAppModificationTime == stateDate;
 }
 
 - (BOOL)application:(UIApplication*)application shouldSaveSecureApplicationState:(NSCoder*)coder {
-  [coder encodeInt64:self.lastAppModificationTime forKey:kRestorationStateAppModificationKey];
+  [coder encodeInt64:FlutterSharedApplication.lastAppModificationTime
+              forKey:kRestorationStateAppModificationKey];
   return YES;
 }
 
 - (BOOL)application:(UIApplication*)application
     shouldRestoreSecureApplicationState:(NSCoder*)coder {
   int64_t stateDate = [coder decodeInt64ForKey:kRestorationStateAppModificationKey];
-  return self.lastAppModificationTime == stateDate;
-}
-
-- (int64_t)lastAppModificationTime {
-  NSDate* fileDate;
-  NSError* error = nil;
-  [[[NSBundle mainBundle] executableURL] getResourceValue:&fileDate
-                                                   forKey:NSURLContentModificationDateKey
-                                                    error:&error];
-  NSAssert(error == nil, @"Cannot obtain modification date of main bundle: %@", error);
-  return [fileDate timeIntervalSince1970];
+  return FlutterSharedApplication.lastAppModificationTime == stateDate;
 }
 
 @end

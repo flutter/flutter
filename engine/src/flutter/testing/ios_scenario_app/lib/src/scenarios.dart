@@ -11,6 +11,7 @@ import 'darwin_system_font.dart';
 import 'get_bitmap_scenario.dart';
 import 'initial_route_reply.dart';
 import 'locale_initialization.dart';
+import 'platform_channel_echo.dart';
 import 'platform_view.dart';
 import 'poppable_screen.dart';
 import 'scenario.dart';
@@ -60,6 +61,10 @@ Map<String, _ScenarioFactory> _scenarios = <String, _ScenarioFactory>{
       PlatformViewClipRRectScenario(view, id: _viewId++),
   'platform_view_cliprrect_multiple_clips': (FlutterView view) =>
       PlatformViewClipRRectMultipleClipsScenario(view, id: _viewId++),
+  'platform_view_clip_rsuperellipse': (FlutterView view) =>
+      PlatformViewClipRSuperellipseScenario(view, id: _viewId++),
+  'platform_view_clip_rsuperellipse_multiple_clips': (FlutterView view) =>
+      PlatformViewClipRSuperellipseMultipleClipsScenario(view, id: _viewId++),
   'platform_view_large_cliprrect': (FlutterView view) =>
       PlatformViewLargeClipRRectScenario(view, id: _viewId++),
   'platform_view_large_cliprrect_multiple_clips': (FlutterView view) =>
@@ -113,6 +118,12 @@ Map<String, _ScenarioFactory> _scenarios = <String, _ScenarioFactory>{
         foregroundId: _viewId++,
         backgroundId: _viewId++,
       ),
+  'platform_view_under_flutter_ui': (FlutterView view) =>
+      PlatformViewUnderFlutterUIScenario(view, id: _viewId++),
+  'platform_view_under_flutter_ui_reject_after_touches_ended': (FlutterView view) =>
+      PlatformViewUnderFlutterUIScenario(view, id: _viewId++, rejectUntilTouchesEnded: true),
+  'platform_view_under_flutter_ui_share_sheet': (FlutterView view) =>
+      PlatformViewUnderFlutterUIScenario(view, id: _viewId++, presentShareSheet: true),
   'platform_view_scrolling_under_widget': (FlutterView view) => PlatformViewScrollingUnderWidget(
     view,
     firstPlatformViewId: _viewId++,
@@ -141,7 +152,8 @@ Map<String, _ScenarioFactory> _scenarios = <String, _ScenarioFactory>{
       TwoPlatformViewClipPath(view, firstId: _viewId++, secondId: _viewId++),
   'two_platform_view_clip_path_multiple_clips': (FlutterView view) =>
       TwoPlatformViewClipPathMultipleClips(view, firstId: _viewId++, secondId: _viewId++),
-  'tap_status_bar': (FlutterView view) => TouchesScenario(view),
+  'tap_status_bar': (FlutterView view) =>
+      EchoPlatformChannelScenario(view, channel: 'flutter/status_bar'),
   'initial_route_reply': (FlutterView view) => InitialRouteReply(view),
   'platform_view_with_continuous_texture': (FlutterView view) =>
       PlatformViewWithContinuousTexture(view, id: _viewId++),
@@ -161,7 +173,7 @@ Scenario? _currentScenarioInstance;
 /// Loads an scenario.
 /// The map must contain a `name` entry, which equals to the name of the scenario.
 void loadScenario(Map<String, dynamic> scenario, FlutterView view) {
-  final String scenarioName = scenario['name'] as String;
+  final scenarioName = scenario['name'] as String;
   assert(_scenarios[scenarioName] != null);
   _currentScenarioParams = scenario;
 

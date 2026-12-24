@@ -55,7 +55,7 @@ distributionBase=GRADLE_USER_HOME
 distributionPath=wrapper/dists
 zipStoreBase=GRADLE_USER_HOME
 zipStorePath=wrapper/dists
-distributionUrl=https\://services.gradle.org/distributions/gradle-GRADLE_REPLACE_ME-all.zip
+distributionUrl=https\://services.gradle.org/distributions/gradle-GRADLE_REPLACE_ME-bin.zip
 
 ''';
 
@@ -98,7 +98,7 @@ Future<TaskResult> buildFlutterApkWithSpecifiedDependencyVersions({
   required Directory tempDir,
   required LocalFileSystem localFileSystem,
 }) async {
-  for (final VersionTuple versions in versionTuples) {
+  for (final versions in versionTuples) {
     final Directory innerTempDir = tempDir.createTempSync(versions.gradleVersion);
     try {
       // Create a new flutter project.
@@ -109,7 +109,7 @@ Future<TaskResult> buildFlutterApkWithSpecifiedDependencyVersions({
         workingDirectory: innerTempDir.path,
       );
 
-      final String appPath = '${innerTempDir.absolute.path}/dependency_checker_app';
+      final appPath = '${innerTempDir.absolute.path}/dependency_checker_app';
 
       final File appGradleBuild = getAndroidBuildFile(
         localFileSystem.path.join(appPath, 'android', 'app'),

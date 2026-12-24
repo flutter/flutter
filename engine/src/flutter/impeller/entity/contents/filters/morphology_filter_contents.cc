@@ -74,7 +74,7 @@ std::optional<Entity> DirectionalMorphologyFilterContents::RenderFilter(
 
   ContentContext::SubpassCallback callback = [&](const ContentContext& renderer,
                                                  RenderPass& pass) {
-    auto& host_buffer = renderer.GetTransientsBuffer();
+    auto& data_host_buffer = renderer.GetTransientsDataBuffer();
 
     std::array<VS::PerVertexData, 4> vertices = {
         VS::PerVertexData{Point(0, 0), input_uvs[0]},
@@ -85,8 +85,6 @@ std::optional<Entity> DirectionalMorphologyFilterContents::RenderFilter(
 
     VS::FrameInfo frame_info;
     frame_info.mvp = Matrix::MakeOrthographic(ISize(1, 1));
-    frame_info.texture_sampler_y_coord_scale =
-        input_snapshot->texture->GetYCoordScale();
 
     auto transform = entity.GetTransform() * effect_transform.Basis();
     auto transformed_radius =
@@ -115,7 +113,7 @@ std::optional<Entity> DirectionalMorphologyFilterContents::RenderFilter(
     options.primitive_type = PrimitiveType::kTriangleStrip;
     options.blend_mode = BlendMode::kSrc;
     pass.SetPipeline(renderer.GetMorphologyFilterPipeline(options));
-    pass.SetVertexBuffer(CreateVertexBuffer(vertices, host_buffer));
+    pass.SetVertexBuffer(CreateVertexBuffer(vertices, data_host_buffer));
 
     auto sampler_descriptor = input_snapshot->sampler_descriptor;
     if (renderer.GetDeviceCapabilities().SupportsDecalSamplerAddressMode()) {
@@ -127,8 +125,8 @@ std::optional<Entity> DirectionalMorphologyFilterContents::RenderFilter(
         pass, input_snapshot->texture,
         renderer.GetContext()->GetSamplerLibrary()->GetSampler(
             sampler_descriptor));
-    VS::BindFrameInfo(pass, host_buffer.EmplaceUniform(frame_info));
-    FS::BindFragInfo(pass, host_buffer.EmplaceUniform(frag_info));
+    VS::BindFrameInfo(pass, data_host_buffer.EmplaceUniform(frame_info));
+    FS::BindFragInfo(pass, data_host_buffer.EmplaceUniform(frag_info));
 
     return pass.Draw().ok();
   };
@@ -138,9 +136,9 @@ std::optional<Entity> DirectionalMorphologyFilterContents::RenderFilter(
     return std::nullopt;
   }
 
-  fml::StatusOr<RenderTarget> render_target =
+  absl::StatusOr<RenderTarget> render_target =
       renderer.MakeSubpass("Directional Morphology Filter",  //
-                           ISize(coverage.GetSize()),        //
+                           ISize::Ceil(coverage.GetSize()),  //
                            command_buffer,                   //
                            callback,                         //
                            /*msaa_enabled=*/false,           //
@@ -206,12 +204,8 @@ DirectionalMorphologyFilterContents::GetFilterSourceCoverage(
     const Rect& output_limit) const {
   auto transformed_vector =
       effect_transform.TransformDirection(direction_ * radius_.radius).Abs();
-  switch (morph_type_) {
-    case FilterContents::MorphType::kDilate:
-      return output_limit.Expand(-transformed_vector);
-    case FilterContents::MorphType::kErode:
-      return output_limit.Expand(transformed_vector);
-  }
+  // Dilation and erosion both sample neighboring source pixels.
+  return output_limit.Expand(transformed_vector);
 }
 
 }  // namespace impeller

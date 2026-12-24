@@ -21,7 +21,7 @@
 #include "flutter/shell/platform/windows/accessibility_bridge_windows.h"
 #include "flutter/shell/platform/windows/compositor_opengl.h"
 #include "flutter/shell/platform/windows/compositor_software.h"
-#include "flutter/shell/platform/windows/display_monitor.h"
+#include "flutter/shell/platform/windows/display_manager.h"
 #include "flutter/shell/platform/windows/flutter_windows_view.h"
 #include "flutter/shell/platform/windows/keyboard_key_channel_handler.h"
 #include "flutter/shell/platform/windows/system_utils.h"
@@ -194,14 +194,38 @@ FlutterWindowsEngine::FlutterWindowsEngine(
 
   // Check for impeller support.
   auto& switches = project_->GetSwitches();
-  enable_impeller_ = std::find(switches.begin(), switches.end(),
-                               "--enable-impeller=true") != switches.end();
+  bool enable_impeller = true;
+  if (project_->impeller_switch() == FlutterImpellerSwitch::Enabled) {
+    enable_impeller = true;
+  } else if (project_->impeller_switch() == FlutterImpellerSwitch::Disabled) {
+    enable_impeller = false;
+  }
+  for (const auto& env_switch : switches) {
+    if (env_switch == "--enable-impeller" ||
+        env_switch == "--enable-impeller=true") {
+      enable_impeller = true;
+    } else if (env_switch == "--enable-impeller=false") {
+      enable_impeller = false;
+    }
+  }
+  enable_impeller_ = enable_impeller;
 
+  const std::optional<egl::D3DFeatureLevel> max_d3d_feature_level =
+      project_->max_d3d_feature_level();
+  if (max_d3d_feature_level.has_value()) {
+    FML_LOG(WARNING) << "Capping ANGLE's D3D11 feature level to "
+                     << max_d3d_feature_level->major << "_"
+                     << max_d3d_feature_level->minor << ".";
+  }
+
+  // Only Impeller knows how to render into a top-left origin default
+  // framebuffer. The Skia path still expects OpenGL's bottom-left origin.
   egl_manager_ = egl::Manager::Create(
-      static_cast<egl::GpuPreference>(project_->gpu_preference()));
+      static_cast<egl::GpuPreference>(project_->gpu_preference()),
+      /*allow_inverted_surface=*/enable_impeller_, max_d3d_feature_level);
   window_proc_delegate_manager_ = std::make_unique<WindowProcDelegateManager>();
 
-  display_monitor_ = std::make_shared<DisplayMonitor>(this);
+  display_manager_ = std::make_shared<DisplayManagerWin32>(this);
 
   window_proc_delegate_manager_->RegisterTopLevelWindowProcDelegate(
       [](HWND hwnd, UINT msg, WPARAM wpar, LPARAM lpar, void* user_data,
@@ -210,8 +234,8 @@ FlutterWindowsEngine::FlutterWindowsEngine(
         FlutterWindowsEngine* that =
             static_cast<FlutterWindowsEngine*>(user_data);
 
-        BASE_DCHECK(that->display_monitor_);
-        if (that->display_monitor_->HandleWindowMessage(hwnd, msg, wpar, lpar,
+        BASE_DCHECK(that->display_manager_);
+        if (that->display_manager_->HandleWindowMessage(hwnd, msg, wpar, lpar,
                                                         result)) {
           return true;
         }
@@ -274,8 +298,8 @@ bool FlutterWindowsEngine::Run(std::string_view entrypoint) {
     FML_LOG(ERROR) << "Missing or unresolvable paths to assets.";
     return false;
   }
-  std::string assets_path_string = project_->assets_path().u8string();
-  std::string icu_path_string = project_->icu_path().u8string();
+  std::string assets_path_string = fml::PathToUtf8(project_->assets_path());
+  std::string icu_path_string = fml::PathToUtf8(project_->icu_path());
   if (embedder_api_.RunsAOTCompiledDartCode()) {
     aot_data_ = project_->LoadAotData(embedder_api_);
     if (!aot_data_) {
@@ -290,6 +314,46 @@ bool FlutterWindowsEngine::Run(std::string_view entrypoint) {
   std::string executable_name = GetExecutableName();
   std::vector<const char*> argv = {executable_name.c_str()};
   std::vector<std::string> switches = project_->GetSwitches();
+  if (enable_impeller_) {
+    if (std::find(switches.begin(), switches.end(),
+                  "--impeller-use-sdfs=true") == switches.end() &&
+        std::find(switches.begin(), switches.end(),
+                  "--impeller-use-sdfs=false") == switches.end()) {
+      switches.push_back("--impeller-use-sdfs=true");
+    }
+    if (std::find(switches.begin(), switches.end(), "--enable-impeller") ==
+            switches.end() &&
+        std::find(switches.begin(), switches.end(), "--enable-impeller=true") ==
+            switches.end()) {
+      // Impeller was enabled programmatically, so forward the switch to the
+      // engine.
+      switches.push_back("--enable-impeller");
+    }
+    if (egl_manager_ && egl_manager_->surface_origin_is_top_left()) {
+      // ANGLE gave us a window surface with an inverted Y axis, so the default
+      // framebuffer is top-down. Tell Impeller so that it stores backing store
+      // contents in the same orientation and the presenting blit stays a
+      // straight copy.
+      switches.push_back("--impeller-top-left-default-framebuffer-origin");
+    }
+  } else if (project_->impeller_switch() == FlutterImpellerSwitch::Disabled) {
+    if (std::find(switches.begin(), switches.end(),
+                  "--enable-impeller=false") == switches.end()) {
+      // Impeller was disabled programmatically, so forward the switch to the
+      // engine.
+      switches.push_back("--enable-impeller=false");
+    }
+  }
+  if (project_->enable_flutter_gpu()) {
+    if (std::find(switches.begin(), switches.end(), "--enable-flutter-gpu") ==
+            switches.end() &&
+        std::find(switches.begin(), switches.end(),
+                  "--enable-flutter-gpu=true") == switches.end()) {
+      // Flutter GPU was enabled programmatically, so forward the switch to
+      // the engine.
+      switches.push_back("--enable-flutter-gpu");
+    }
+  }
   std::transform(
       switches.begin(), switches.end(), std::back_inserter(argv),
       [](const std::string& arg) -> const char* { return arg.c_str(); });
@@ -497,7 +561,7 @@ bool FlutterWindowsEngine::Run(std::string_view entrypoint) {
     return false;
   }
 
-  display_monitor_->UpdateDisplays();
+  display_manager_->UpdateDisplays();
 
   SendSystemLocales();
 
@@ -524,10 +588,19 @@ bool FlutterWindowsEngine::Stop() {
 }
 
 std::unique_ptr<FlutterWindowsView> FlutterWindowsEngine::CreateView(
-    std::unique_ptr<WindowBindingHandler> window) {
+    std::unique_ptr<WindowBindingHandler> window,
+    bool is_sized_to_content,
+    const BoxConstraints& box_constraints,
+    bool allow_implicit_view,
+    FlutterWindowsViewSizingDelegate* sizing_delegate) {
+  if (!allow_implicit_view && next_view_id_ == kImplicitViewId) {
+    ++next_view_id_;
+  }
+
   auto view_id = next_view_id_;
   auto view = std::make_unique<FlutterWindowsView>(
-      view_id, this, std::move(window), windows_proc_table_);
+      view_id, this, std::move(window), is_sized_to_content, box_constraints,
+      sizing_delegate, windows_proc_table_);
 
   view->CreateRenderSurface();
   view->UpdateSemanticsEnabled(semantics_enabled_);
@@ -653,6 +726,13 @@ void FlutterWindowsEngine::RemoveView(FlutterViewId view_id) {
     std::unique_lock write_lock(views_mutex_);
 
     FML_DCHECK(views_.find(view_id) != views_.end());
+
+    // Reset text input state if the removed view is the active text input
+    // view, to prevent stale view references.
+    if (text_input_plugin_) {
+      text_input_plugin_->OnViewRemoved(view_id);
+    }
+
     views_.erase(view_id);
   }
 }
@@ -998,6 +1078,7 @@ void FlutterWindowsEngine::UpdateSemanticsEnabled(bool enabled) {
 void FlutterWindowsEngine::OnPreEngineRestart() {
   // Reset the keyboard's state on hot restart.
   InitializeKeyboard();
+  window_manager_->OnPreEngineRestart();
 }
 
 std::string FlutterWindowsEngine::GetExecutableName() const {
@@ -1052,8 +1133,8 @@ void FlutterWindowsEngine::OnQuit(std::optional<HWND> hwnd,
 }
 
 void FlutterWindowsEngine::OnDwmCompositionChanged() {
-  if (display_monitor_) {
-    display_monitor_->UpdateDisplays();
+  if (display_manager_) {
+    display_manager_->UpdateDisplays();
   }
 
   std::shared_lock read_lock(views_mutex_);
@@ -1130,11 +1211,11 @@ bool FlutterWindowsEngine::HandleDisplayMonitorMessage(HWND hwnd,
                                                        WPARAM wparam,
                                                        LPARAM lparam,
                                                        LRESULT* result) {
-  if (!display_monitor_) {
+  if (!display_manager_) {
     return false;
   }
 
-  return display_monitor_->HandleWindowMessage(hwnd, message, wparam, lparam,
+  return display_manager_->HandleWindowMessage(hwnd, message, wparam, lparam,
                                                result);
 }
 

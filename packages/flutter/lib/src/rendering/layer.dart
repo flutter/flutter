@@ -174,7 +174,7 @@ abstract class Layer with DiagnosticableTreeMixin {
     if (_callbacks.isEmpty) {
       return;
     }
-    for (final VoidCallback callback in List<VoidCallback>.of(_callbacks.values)) {
+    for (final callback in List<VoidCallback>.of(_callbacks.values)) {
       callback();
     }
   }
@@ -658,7 +658,7 @@ abstract class Layer with DiagnosticableTreeMixin {
   ///    at the given position.
   ///  * [AnnotatedRegionLayer], for placing values in the layer tree.
   S? find<S extends Object>(Offset localPosition) {
-    final AnnotationResult<S> result = AnnotationResult<S>();
+    final result = AnnotationResult<S>();
     findAnnotations<S>(result, localPosition, onlyFirst: true);
     return result.entries.isEmpty ? null : result.entries.first.annotation;
   }
@@ -684,7 +684,7 @@ abstract class Layer with DiagnosticableTreeMixin {
   ///    given position.
   ///  * [AnnotatedRegionLayer], for placing values in the layer tree.
   AnnotationResult<S> findAllAnnotations<S extends Object>(Offset localPosition) {
-    final AnnotationResult<S> result = AnnotationResult<S>();
+    final result = AnnotationResult<S>();
     findAnnotations<S>(result, localPosition, onlyFirst: false);
     return result;
   }
@@ -1031,8 +1031,7 @@ class PlatformViewLayer extends Layer {
 /// Performance overlay layers are always leaves in the layer tree.
 class PerformanceOverlayLayer extends Layer {
   /// Creates a layer that displays a performance overlay.
-  PerformanceOverlayLayer({required Rect overlayRect, required this.optionsMask})
-    : _overlayRect = overlayRect;
+  PerformanceOverlayLayer({required this._overlayRect, required this.optionsMask});
 
   /// The rectangle in this layer's coordinate system that the overlay should occupy.
   ///
@@ -1415,7 +1414,7 @@ class ContainerLayer extends Layer {
     if (firstChild == null) {
       return <Layer>[];
     }
-    final List<Layer> children = <Layer>[];
+    final children = <Layer>[];
     Layer? child = firstChild;
     while (child != null) {
       children.add(child);
@@ -1429,12 +1428,12 @@ class ContainerLayer extends Layer {
 
   @override
   List<DiagnosticsNode> debugDescribeChildren() {
-    final List<DiagnosticsNode> children = <DiagnosticsNode>[];
+    final children = <DiagnosticsNode>[];
     if (firstChild == null) {
       return children;
     }
     Layer? child = firstChild;
-    int count = 1;
+    var count = 1;
     while (true) {
       children.add(child!.toDiagnosticsNode(name: 'child $count'));
       if (child == lastChild) {
@@ -1459,9 +1458,9 @@ class ContainerLayer extends Layer {
 class OffsetLayer extends ContainerLayer {
   /// Creates an offset layer.
   ///
-  /// By default, [offset] is zero. It must be non-null before the compositing
+  /// By default, [_offset] is zero. It must be non-null before the compositing
   /// phase of the pipeline.
-  OffsetLayer({Offset offset = Offset.zero}) : _offset = offset;
+  OffsetLayer({this._offset = Offset.zero});
 
   /// Offset from parent in the parent's coordinate system.
   ///
@@ -1517,8 +1516,8 @@ class OffsetLayer extends ContainerLayer {
   }
 
   ui.Scene _createSceneForImage(Rect bounds, {double pixelRatio = 1.0}) {
-    final ui.SceneBuilder builder = ui.SceneBuilder();
-    final Matrix4 transform = Matrix4.diagonal3Values(pixelRatio, pixelRatio, 1);
+    final builder = ui.SceneBuilder();
+    final transform = Matrix4.diagonal3Values(pixelRatio, pixelRatio, 1);
     transform.translateByDouble(-(bounds.left + offset.dx), -(bounds.top + offset.dy), 0, 1);
     builder.pushTransform(transform.storage);
     return buildScene(builder);
@@ -1532,7 +1531,7 @@ class OffsetLayer extends ContainerLayer {
   ///
   /// The [pixelRatio] describes the scale between the logical pixels and the
   /// size of the output image. It is independent of the
-  /// [dart:ui.FlutterView.devicePixelRatio] for the device, so specifying 1.0
+  /// [ui.FlutterView.devicePixelRatio] for the device, so specifying 1.0
   /// (the default) will give you a 1:1 mapping between logical pixels and the
   /// output pixels in the image.
   ///
@@ -1542,7 +1541,7 @@ class OffsetLayer extends ContainerLayer {
   /// See also:
   ///
   ///  * [RenderRepaintBoundary.toImage] for a similar API at the render object level.
-  ///  * [dart:ui.Scene.toImage] for more information about the image returned.
+  ///  * [ui.Scene.toImage] for more information about the image returned.
   Future<ui.Image> toImage(Rect bounds, {double pixelRatio = 1.0}) async {
     final ui.Scene scene = _createSceneForImage(bounds, pixelRatio: pixelRatio);
 
@@ -1566,7 +1565,7 @@ class OffsetLayer extends ContainerLayer {
   ///
   /// The [pixelRatio] describes the scale between the logical pixels and the
   /// size of the output image. It is independent of the
-  /// [dart:ui.FlutterView.devicePixelRatio] for the device, so specifying 1.0
+  /// [ui.FlutterView.devicePixelRatio] for the device, so specifying 1.0
   /// (the default) will give you a 1:1 mapping between logical pixels and the
   /// output pixels in the image.
   ///
@@ -1576,7 +1575,7 @@ class OffsetLayer extends ContainerLayer {
   /// See also:
   ///
   ///  * [RenderRepaintBoundary.toImage] for a similar API at the render object level.
-  ///  * [dart:ui.Scene.toImage] for more information about the image returned.
+  ///  * [ui.Scene.toImage] for more information about the image returned.
   ui.Image toImageSync(Rect bounds, {double pixelRatio = 1.0}) {
     final ui.Scene scene = _createSceneForImage(bounds, pixelRatio: pixelRatio);
 
@@ -1601,13 +1600,12 @@ class OffsetLayer extends ContainerLayer {
 class ClipRectLayer extends ContainerLayer {
   /// Creates a layer with a rectangular clip.
   ///
-  /// The [clipRect] argument must not be null before the compositing phase of
+  /// The [_clipRect] argument must not be null before the compositing phase of
   /// the pipeline.
   ///
   /// The [clipBehavior] argument must not be [Clip.none].
-  ClipRectLayer({Rect? clipRect, Clip clipBehavior = Clip.hardEdge})
-    : _clipRect = clipRect,
-      _clipBehavior = clipBehavior,
+  ClipRectLayer({this._clipRect, Clip clipBehavior = Clip.hardEdge})
+    : _clipBehavior = clipBehavior,
       assert(clipBehavior != Clip.none);
 
   /// The rectangle to clip in the parent's coordinate system.
@@ -1658,7 +1656,7 @@ class ClipRectLayer extends ContainerLayer {
   @override
   void addToScene(ui.SceneBuilder builder) {
     assert(clipRect != null);
-    bool enabled = true;
+    var enabled = true;
     assert(() {
       enabled = !debugDisableClipLayers;
       return true;
@@ -1694,11 +1692,10 @@ class ClipRectLayer extends ContainerLayer {
 class ClipRRectLayer extends ContainerLayer {
   /// Creates a layer with a rounded-rectangular clip.
   ///
-  /// The [clipRRect] and [clipBehavior] properties must be non-null before the
+  /// The [_clipRRect] and [clipBehavior] properties must be non-null before the
   /// compositing phase of the pipeline.
-  ClipRRectLayer({RRect? clipRRect, Clip clipBehavior = Clip.antiAlias})
-    : _clipRRect = clipRRect,
-      _clipBehavior = clipBehavior,
+  ClipRRectLayer({this._clipRRect, Clip clipBehavior = Clip.antiAlias})
+    : _clipBehavior = clipBehavior,
       assert(clipBehavior != Clip.none);
 
   /// The rounded-rect to clip in the parent's coordinate system.
@@ -1745,7 +1742,7 @@ class ClipRRectLayer extends ContainerLayer {
   @override
   void addToScene(ui.SceneBuilder builder) {
     assert(clipRRect != null);
-    bool enabled = true;
+    var enabled = true;
     assert(() {
       enabled = !debugDisableClipLayers;
       return true;
@@ -1784,11 +1781,10 @@ class ClipRRectLayer extends ContainerLayer {
 class ClipRSuperellipseLayer extends ContainerLayer {
   /// Creates a layer with a rounded-rectangular clip.
   ///
-  /// The [clipRSuperellipse] and [clipBehavior] properties must be non-null before the
+  /// The [_clipRSuperellipse] and [clipBehavior] properties must be non-null before the
   /// compositing phase of the pipeline.
-  ClipRSuperellipseLayer({RSuperellipse? clipRSuperellipse, Clip clipBehavior = Clip.antiAlias})
-    : _clipRSuperellipse = clipRSuperellipse,
-      _clipBehavior = clipBehavior,
+  ClipRSuperellipseLayer({this._clipRSuperellipse, Clip clipBehavior = Clip.antiAlias})
+    : _clipBehavior = clipBehavior,
       assert(clipBehavior != Clip.none);
 
   /// The rounded-rect to clip in the parent's coordinate system.
@@ -1835,7 +1831,7 @@ class ClipRSuperellipseLayer extends ContainerLayer {
   @override
   void addToScene(ui.SceneBuilder builder) {
     assert(clipRSuperellipse != null);
-    bool enabled = true;
+    var enabled = true;
     assert(() {
       enabled = !debugDisableClipLayers;
       return true;
@@ -1871,11 +1867,10 @@ class ClipRSuperellipseLayer extends ContainerLayer {
 class ClipPathLayer extends ContainerLayer {
   /// Creates a layer with a path-based clip.
   ///
-  /// The [clipPath] and [clipBehavior] properties must be non-null before the
+  /// The [_clipPath] and [clipBehavior] properties must be non-null before the
   /// compositing phase of the pipeline.
-  ClipPathLayer({Path? clipPath, Clip clipBehavior = Clip.antiAlias})
-    : _clipPath = clipPath,
-      _clipBehavior = clipBehavior,
+  ClipPathLayer({this._clipPath, Clip clipBehavior = Clip.antiAlias})
+    : _clipBehavior = clipBehavior,
       assert(clipBehavior != Clip.none);
 
   /// The path to clip in the parent's coordinate system.
@@ -1922,7 +1917,7 @@ class ClipPathLayer extends ContainerLayer {
   @override
   void addToScene(ui.SceneBuilder builder) {
     assert(clipPath != null);
-    bool enabled = true;
+    var enabled = true;
     assert(() {
       enabled = !debugDisableClipLayers;
       return true;
@@ -1953,9 +1948,9 @@ class ClipPathLayer extends ContainerLayer {
 class ColorFilterLayer extends ContainerLayer {
   /// Creates a layer that applies a [ColorFilter] to its children.
   ///
-  /// The [colorFilter] property must be non-null before the compositing phase
+  /// The [_colorFilter] property must be non-null before the compositing phase
   /// of the pipeline.
-  ColorFilterLayer({ColorFilter? colorFilter}) : _colorFilter = colorFilter;
+  ColorFilterLayer({this._colorFilter});
 
   /// The color filter to apply to children.
   ///
@@ -1993,9 +1988,9 @@ class ColorFilterLayer extends ContainerLayer {
 class ImageFilterLayer extends OffsetLayer {
   /// Creates a layer that applies an [ui.ImageFilter] to its children.
   ///
-  /// The [imageFilter] property must be non-null before the compositing phase
+  /// The [_imageFilter] property must be non-null before the compositing phase
   /// of the pipeline.
-  ImageFilterLayer({ui.ImageFilter? imageFilter, super.offset}) : _imageFilter = imageFilter;
+  ImageFilterLayer({this._imageFilter, super.offset});
 
   /// The image filter to apply to children.
   ///
@@ -2038,9 +2033,9 @@ class ImageFilterLayer extends OffsetLayer {
 class TransformLayer extends OffsetLayer {
   /// Creates a transform layer.
   ///
-  /// The [transform] and [offset] properties must be non-null before the
+  /// The [_transform] and [offset] properties must be non-null before the
   /// compositing phase of the pipeline.
-  TransformLayer({Matrix4? transform, super.offset}) : _transform = transform;
+  TransformLayer({this._transform, super.offset});
 
   /// The matrix to apply.
   ///
@@ -2138,9 +2133,9 @@ class TransformLayer extends OffsetLayer {
 class OpacityLayer extends OffsetLayer {
   /// Creates an opacity layer.
   ///
-  /// The [alpha] property must be non-null before the compositing phase of
+  /// The [_alpha] property must be non-null before the compositing phase of
   /// the pipeline.
-  OpacityLayer({int? alpha, super.offset}) : _alpha = alpha;
+  OpacityLayer({this._alpha, super.offset});
 
   /// The amount to multiply into the alpha channel.
   ///
@@ -2167,7 +2162,7 @@ class OpacityLayer extends OffsetLayer {
     assert(alpha != null);
 
     // Don't add this layer if there's no child.
-    bool enabled = firstChild != null;
+    var enabled = firstChild != null;
     if (!enabled) {
       // Ensure the engineLayer is disposed.
       engineLayer = null;
@@ -2218,12 +2213,9 @@ class OpacityLayer extends OffsetLayer {
 class ShaderMaskLayer extends ContainerLayer {
   /// Creates a shader mask layer.
   ///
-  /// The [shader], [maskRect], and [blendMode] properties must be non-null
+  /// The [_shader], [_maskRect], and [_blendMode] properties must be non-null
   /// before the compositing phase of the pipeline.
-  ShaderMaskLayer({Shader? shader, Rect? maskRect, BlendMode? blendMode})
-    : _shader = shader,
-      _maskRect = maskRect,
-      _blendMode = blendMode;
+  ShaderMaskLayer({this._shader, this._maskRect, this._blendMode});
 
   /// The shader to apply to the children.
   ///
@@ -2325,13 +2317,11 @@ final class BackdropKey {
 class BackdropFilterLayer extends ContainerLayer {
   /// Creates a backdrop filter layer.
   ///
-  /// The [filter] property must be non-null before the compositing phase of the
+  /// The [_filter] property must be non-null before the compositing phase of the
   /// pipeline.
   ///
-  /// The [blendMode] property defaults to [BlendMode.srcOver].
-  BackdropFilterLayer({ui.ImageFilter? filter, BlendMode blendMode = BlendMode.srcOver})
-    : _filter = filter,
-      _blendMode = blendMode;
+  /// The [_blendMode] property defaults to [BlendMode.srcOver].
+  BackdropFilterLayer({this._filter, this._blendMode = BlendMode.srcOver});
 
   /// The filter to apply to the existing contents of the scene.
   ///
@@ -2486,14 +2476,12 @@ class LayerLink {
 class LeaderLayer extends ContainerLayer {
   /// Creates a leader layer.
   ///
-  /// The [link] property must not have been provided to any other [LeaderLayer]
+  /// The [_link] property must not have been provided to any other [LeaderLayer]
   /// layers that are [attached] to the layer tree at the same time.
   ///
-  /// The [offset] property must be non-null before the compositing phase of the
+  /// The [_offset] property must be non-null before the compositing phase of the
   /// pipeline.
-  LeaderLayer({required LayerLink link, Offset offset = Offset.zero})
-    : _link = link,
-      _offset = offset;
+  LeaderLayer({required this._link, this._offset = Offset.zero});
 
   /// The object with which this layer should register.
   ///
@@ -2674,7 +2662,7 @@ class FollowerLayer extends ContainerLayer {
     if (_invertedTransform == null) {
       return null;
     }
-    final Vector4 vector = Vector4(localPosition.dx, localPosition.dy, 0.0, 1.0);
+    final vector = Vector4(localPosition.dx, localPosition.dy, 0.0, 1.0);
     final Vector4 result = _invertedTransform!.transform(vector);
     return Offset(result[0] - linkedOffset!.dx, result[1] - linkedOffset!.dy);
   }
@@ -2708,7 +2696,7 @@ class FollowerLayer extends ContainerLayer {
     if (_lastTransform == null) {
       return null;
     }
-    final Matrix4 result = Matrix4.translationValues(-_lastOffset!.dx, -_lastOffset!.dy, 0.0);
+    final result = Matrix4.translationValues(-_lastOffset!.dx, -_lastOffset!.dy, 0.0);
     result.multiply(_lastTransform!);
     return result;
   }
@@ -2721,7 +2709,7 @@ class FollowerLayer extends ContainerLayer {
   /// null.
   static Matrix4 _collectTransformForLayerChain(List<ContainerLayer?> layers) {
     // Initialize our result matrix.
-    final Matrix4 result = Matrix4.identity();
+    final result = Matrix4.identity();
     // Apply each layer to the matrix in turn, starting from the last layer,
     // and providing the previous layer as the child.
     for (int index = layers.length - 1; index > 0; index -= 1) {
@@ -2809,10 +2797,10 @@ class FollowerLayer extends ContainerLayer {
     );
 
     // Stores [leader, ..., commonAncestor] after calling _pathsToCommonAncestor.
-    final List<ContainerLayer> forwardLayers = <ContainerLayer>[leader];
+    final forwardLayers = <ContainerLayer>[leader];
     // Stores [this (follower), ..., commonAncestor] after calling
     // _pathsToCommonAncestor.
-    final List<ContainerLayer> inverseLayers = <ContainerLayer>[this];
+    final inverseLayers = <ContainerLayer>[this];
 
     final Layer? ancestor = _pathsToCommonAncestor(leader, this, forwardLayers, inverseLayers);
     assert(ancestor != null, 'LeaderLayer and FollowerLayer do not have a common ancestor.');
@@ -2874,7 +2862,7 @@ class FollowerLayer extends ContainerLayer {
       builder.pop();
     } else {
       _lastOffset = null;
-      final Matrix4 matrix = Matrix4.translationValues(unlinkedOffset!.dx, unlinkedOffset!.dy, .0);
+      final matrix = Matrix4.translationValues(unlinkedOffset!.dx, unlinkedOffset!.dy, .0);
       engineLayer = builder.pushTransform(
         matrix.storage,
         oldLayer: _engineLayer as ui.TransformEngineLayer?,
@@ -3012,7 +3000,7 @@ class AnnotatedRegionLayer<T extends Object> extends ContainerLayer {
     if (T == S) {
       isAbsorbed = isAbsorbed || opaque;
       final Object untypedValue = value;
-      final S typedValue = untypedValue as S;
+      final typedValue = untypedValue as S;
       result.add(AnnotationEntry<S>(annotation: typedValue, localPosition: localPosition - offset));
     }
     return isAbsorbed;

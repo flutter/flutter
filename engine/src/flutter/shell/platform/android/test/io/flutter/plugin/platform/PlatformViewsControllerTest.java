@@ -4,11 +4,10 @@
 
 package io.flutter.plugin.platform;
 
-import static android.os.Looper.getMainLooper;
 import static org.junit.Assert.*;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
-import static org.robolectric.Shadows.shadowOf;
+import static org.robolectric.shadows.ShadowLooper.shadowMainLooper;
 
 import android.app.Presentation;
 import android.content.Context;
@@ -60,6 +59,7 @@ import org.junit.Ignore;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 import org.robolectric.annotation.Config;
 import org.robolectric.annotation.Implementation;
 import org.robolectric.annotation.Implements;
@@ -83,7 +83,7 @@ public class PlatformViewsControllerTest {
 
     @Override
     public void dispose() {
-      // We have been removed from the view hierarhy before the call to dispose.
+      // We have been removed from the view hierarchy before the call to dispose.
       assertNull(view.getParent());
       disposeCalls++;
     }
@@ -108,7 +108,7 @@ public class PlatformViewsControllerTest {
   @Config(
       shadows = {ShadowFlutterJNI.class, ShadowPlatformTaskQueue.class},
       minSdk = 35)
-  public void itRemovesPlatformViewBeforeDiposeIsCalled() {
+  public void itRemovesPlatformViewBeforeDisposeIsCalled() {
     PlatformViewsController platformViewsController = new PlatformViewsController();
     FlutterJNI jni = new FlutterJNI();
     platformViewsController.setFlutterJNI(jni);
@@ -154,7 +154,7 @@ public class PlatformViewsControllerTest {
       shadows = {ShadowFlutterJNI.class, ShadowPlatformTaskQueue.class},
       minSdk = 29,
       maxSdk = 34)
-  public void itPassesSurfaceLifecyleResetInBackgroundLeqApi34() {
+  public void itPassesSurfaceLifecycleResetInBackgroundLeqApi34() {
     PlatformViewsController platformViewsController = new PlatformViewsController();
     FlutterJNI jni = new FlutterJNI();
     platformViewsController.setFlutterJNI(jni);
@@ -190,6 +190,43 @@ public class PlatformViewsControllerTest {
     platformViewsController.configureForTextureLayerComposition(pView, request);
     verify(platformViewsController.textureRegistry, times(1))
         .createSurfaceProducer(TextureRegistry.SurfaceLifecycle.resetInBackground);
+  }
+
+  @Test
+  @Config(
+      shadows = {ShadowFlutterJNI.class, ShadowPlatformTaskQueue.class},
+      sdk = 29)
+  public void itUsesPlatformViewSurfaceProducerOfFlutterRenderer() {
+    PlatformViewsController platformViewsController = new PlatformViewsController();
+    FlutterJNI jni = new FlutterJNI();
+    platformViewsController.setFlutterJNI(jni);
+    attach(jni, platformViewsController);
+    FlutterRenderer renderer = spy(new FlutterRenderer(jni));
+    doReturn(mock(TextureRegistry.SurfaceProducer.class))
+        .when(renderer)
+        .createPlatformViewSurfaceProducer(any());
+    platformViewsController.textureRegistry = renderer;
+
+    PlatformViewRegistry registry = platformViewsController.getRegistry();
+    registry.registerViewFactory(
+        CountingPlatformView.VIEW_TYPE_ID,
+        new PlatformViewFactory(StandardMessageCodec.INSTANCE) {
+          @Override
+          public PlatformView create(Context context, int viewId, Object args) {
+            return new CountingPlatformView(context);
+          }
+        });
+
+    final PlatformViewCreationRequest request =
+        new PlatformViewCreationRequest(
+            0, CountingPlatformView.VIEW_TYPE_ID, 0, 0, 128, 128, View.LAYOUT_DIRECTION_LTR, null);
+    PlatformView pView = platformViewsController.createPlatformView(request, true);
+    platformViewsController.configureForTextureLayerComposition(pView, request);
+
+    // Platform views must not get the HardwareBuffer defect fallback meant for plugins.
+    verify(renderer, times(1))
+        .createPlatformViewSurfaceProducer(TextureRegistry.SurfaceLifecycle.resetInBackground);
+    verify(renderer, never()).createSurfaceProducer(any());
   }
 
   @Test
@@ -256,8 +293,8 @@ public class PlatformViewsControllerTest {
 
     fakeVdController1.resize(10, 10, null);
 
-    assertEquals(fakeVdController1.presentation != presentation, true);
-    assertEquals(presentation.isShowing(), false);
+    assertNotSame(fakeVdController1.presentation, presentation);
+    assertFalse(presentation.isShowing());
   }
 
   @Test
@@ -407,8 +444,8 @@ public class PlatformViewsControllerTest {
             frameWorkTouch,
             false // usingVirtualDisplays
             );
-    assertEquals(resolvedEvent.getAction(), original.getAction());
-    assertNotEquals(resolvedEvent.getAction(), frameWorkTouch.action);
+    assertEquals(frameWorkTouch.action, resolvedEvent.getAction());
+    assertNotEquals(original.getAction(), resolvedEvent.getAction());
   }
 
   private MotionEvent makePlatformViewTouchAndInvokeToMotionEvent(
@@ -488,6 +525,371 @@ public class PlatformViewsControllerTest {
     assertEquals(resolvedVdEvent.getEventTime(), resolvedNonVdEvent.getEventTime());
     assertEquals(resolvedVdEvent.getX(), resolvedNonVdEvent.getX(), 0.001f);
     assertEquals(resolvedVdEvent.getY(), resolvedNonVdEvent.getY(), 0.001f);
+  }
+
+  @Test
+  public void toMotionEvent_handlesPointerCountMatch() {
+    // This test verifies that when pointer counts match between original and framework events,
+    // the original event is reused (preserving verifiable input flag).
+    MotionEventTracker motionEventTracker = MotionEventTracker.getInstance();
+    PlatformViewsController platformViewsController = new PlatformViewsController();
+
+    // Original event at position (100, 100) with 1 pointer
+    MotionEvent original =
+        MotionEvent.obtain(
+            10, // downTime
+            10, // eventTime
+            MotionEvent.ACTION_DOWN,
+            100, // x
+            100, // y
+            0 // metaState
+            );
+
+    MotionEventTracker.MotionEventId motionEventId = motionEventTracker.track(original);
+
+    // Framework event with same pointer count (1)
+    List<List<Integer>> pointerProperties =
+        Arrays.asList(Arrays.asList(original.getPointerId(0), original.getToolType(0)));
+    List<List<Double>> pointerCoords =
+        Arrays.asList(
+            Arrays.asList(
+                (double) original.getOrientation(),
+                (double) original.getPressure(),
+                (double) original.getSize(),
+                (double) original.getToolMajor(),
+                (double) original.getToolMinor(),
+                (double) original.getTouchMajor(),
+                (double) original.getTouchMinor(),
+                110.0, // x - slightly offset
+                110.0 // y - slightly offset
+                ));
+
+    PlatformViewTouch touch =
+        new PlatformViewTouch(
+            0, // viewId
+            original.getDownTime(),
+            original.getEventTime(),
+            original.getAction(),
+            1, // pointerCount - matches original
+            pointerProperties,
+            pointerCoords,
+            original.getMetaState(),
+            original.getButtonState(),
+            original.getXPrecision(),
+            original.getYPrecision(),
+            original.getDeviceId(),
+            original.getEdgeFlags(),
+            original.getSource(),
+            original.getFlags(),
+            motionEventId.getId());
+
+    MotionEvent resolvedEvent =
+        platformViewsController.toMotionEvent(
+            1, // density
+            touch,
+            false // usingVirtualDisplays
+            );
+
+    // Verify the resolved event uses the offset coordinates
+    assertEquals(110.0f, resolvedEvent.getX(), 0.001f);
+    assertEquals(110.0f, resolvedEvent.getY(), 0.001f);
+
+    // Verify other properties are preserved
+    assertEquals(original.getDownTime(), resolvedEvent.getDownTime());
+    assertEquals(original.getEventTime(), resolvedEvent.getEventTime());
+    assertEquals(original.getAction(), resolvedEvent.getAction());
+  }
+
+  @Test
+  public void toMotionEvent_handlesPointerCountMismatch() {
+    // This test verifies the fix for issue #169486 - gestures blocked after zoom.
+    // When the original event has more pointers than the framework event (e.g., due to
+    // filtering by gesture recognizers), we must reconstruct the event with the correct
+    // pointer count.
+    MotionEventTracker motionEventTracker = MotionEventTracker.getInstance();
+    PlatformViewsController platformViewsController = new PlatformViewsController();
+
+    // Original multi-touch event with 2 pointers (e.g., zoom gesture)
+    MotionEvent.PointerProperties[] properties = new MotionEvent.PointerProperties[2];
+    properties[0] = new MotionEvent.PointerProperties();
+    properties[0].id = 0;
+    properties[0].toolType = MotionEvent.TOOL_TYPE_FINGER;
+    properties[1] = new MotionEvent.PointerProperties();
+    properties[1].id = 1;
+    properties[1].toolType = MotionEvent.TOOL_TYPE_FINGER;
+
+    MotionEvent.PointerCoords[] coords = new MotionEvent.PointerCoords[2];
+    coords[0] = new MotionEvent.PointerCoords();
+    coords[0].x = 100;
+    coords[0].y = 100;
+    coords[1] = new MotionEvent.PointerCoords();
+    coords[1].x = 200;
+    coords[1].y = 200;
+
+    MotionEvent original =
+        MotionEvent.obtain(
+            10, // downTime
+            10, // eventTime
+            MotionEvent.ACTION_MOVE,
+            2, // pointerCount
+            properties,
+            coords,
+            0, // metaState
+            0, // buttonState
+            1.0f, // xPrecision
+            1.0f, // yPrecision
+            0, // deviceId
+            0, // edgeFlags
+            0, // source
+            0 // flags
+            );
+
+    MotionEventTracker.MotionEventId motionEventId = motionEventTracker.track(original);
+
+    // Framework filtered event with only 1 pointer (filtered by SingleTouchContainer or similar)
+    List<List<Integer>> frameworkPointerProperties =
+        Arrays.asList(Arrays.asList(0, MotionEvent.TOOL_TYPE_FINGER));
+
+    List<List<Double>> frameworkPointerCoords =
+        Arrays.asList(Arrays.asList(0.0, 1.0, 1.0, 0.0, 0.0, 0.0, 0.0, 100.0, 100.0));
+
+    PlatformViewTouch touch =
+        new PlatformViewTouch(
+            0, // viewId
+            original.getDownTime(),
+            original.getEventTime(),
+            original.getAction(),
+            1, // pointerCount - mismatch! (original has 2)
+            frameworkPointerProperties,
+            frameworkPointerCoords,
+            original.getMetaState(),
+            original.getButtonState(),
+            original.getXPrecision(),
+            original.getYPrecision(),
+            original.getDeviceId(),
+            original.getEdgeFlags(),
+            original.getSource(),
+            original.getFlags(),
+            motionEventId.getId());
+
+    MotionEvent resolvedEvent =
+        platformViewsController.toMotionEvent(
+            1, // density
+            touch,
+            false // usingVirtualDisplays
+            );
+
+    // Verify that the resolved event uses the framework's pointer count
+    assertEquals(1, resolvedEvent.getPointerCount());
+
+    // Verify coordinates from framework are used
+    assertEquals(100.0f, resolvedEvent.getX(0), 0.001f);
+    assertEquals(100.0f, resolvedEvent.getY(0), 0.001f);
+
+    // Verify other properties are preserved from the original event
+    assertEquals(original.getDownTime(), resolvedEvent.getDownTime());
+    assertEquals(original.getEventTime(), resolvedEvent.getEventTime());
+    assertEquals(original.getAction(), resolvedEvent.getAction());
+    assertEquals(original.getMetaState(), resolvedEvent.getMetaState());
+  }
+
+  @Test
+  public void toMotionEvent_multiTouchWithPointerCountMismatch() {
+    // Test that verifies multi-pointer framework events are handled correctly
+    // even when the original event has a different pointer count.
+    MotionEventTracker motionEventTracker = MotionEventTracker.getInstance();
+    PlatformViewsController platformViewsController = new PlatformViewsController();
+
+    // Original event with 3 pointers
+    MotionEvent.PointerProperties[] properties = new MotionEvent.PointerProperties[3];
+    properties[0] = new MotionEvent.PointerProperties();
+    properties[0].id = 0;
+    properties[0].toolType = MotionEvent.TOOL_TYPE_FINGER;
+    properties[1] = new MotionEvent.PointerProperties();
+    properties[1].id = 1;
+    properties[1].toolType = MotionEvent.TOOL_TYPE_FINGER;
+    properties[2] = new MotionEvent.PointerProperties();
+    properties[2].id = 2;
+    properties[2].toolType = MotionEvent.TOOL_TYPE_FINGER;
+
+    MotionEvent.PointerCoords[] coords = new MotionEvent.PointerCoords[3];
+    coords[0] = new MotionEvent.PointerCoords();
+    coords[0].x = 100;
+    coords[0].y = 100;
+    coords[1] = new MotionEvent.PointerCoords();
+    coords[1].x = 200;
+    coords[1].y = 200;
+    coords[2] = new MotionEvent.PointerCoords();
+    coords[2].x = 300;
+    coords[2].y = 300;
+
+    MotionEvent original =
+        MotionEvent.obtain(
+            10, // downTime
+            10, // eventTime
+            MotionEvent.ACTION_MOVE,
+            3, // pointerCount
+            properties,
+            coords,
+            0, // metaState
+            0, // buttonState
+            1.0f, // xPrecision
+            1.0f, // yPrecision
+            0, // deviceId
+            0, // edgeFlags
+            0, // source
+            0 // flags
+            );
+
+    MotionEventTracker.MotionEventId motionEventId = motionEventTracker.track(original);
+
+    // Framework filtered to 2 pointers
+    List<List<Integer>> frameworkPointerProperties =
+        Arrays.asList(
+            Arrays.asList(0, MotionEvent.TOOL_TYPE_FINGER),
+            Arrays.asList(1, MotionEvent.TOOL_TYPE_FINGER));
+
+    List<List<Double>> frameworkPointerCoords =
+        Arrays.asList(
+            Arrays.asList(0.0, 1.0, 1.0, 0.0, 0.0, 0.0, 0.0, 50.0, 50.0), // pointer 0
+            Arrays.asList(0.0, 1.0, 1.0, 0.0, 0.0, 0.0, 0.0, 100.0, 100.0) // pointer 1
+            );
+
+    PlatformViewTouch touch =
+        new PlatformViewTouch(
+            0, // viewId
+            original.getDownTime(),
+            original.getEventTime(),
+            original.getAction(),
+            2, // pointerCount - mismatch! (original has 3)
+            frameworkPointerProperties,
+            frameworkPointerCoords,
+            original.getMetaState(),
+            original.getButtonState(),
+            original.getXPrecision(),
+            original.getYPrecision(),
+            original.getDeviceId(),
+            original.getEdgeFlags(),
+            original.getSource(),
+            original.getFlags(),
+            motionEventId.getId());
+
+    MotionEvent resolvedEvent =
+        platformViewsController.toMotionEvent(
+            1, // density
+            touch,
+            false // usingVirtualDisplays
+            );
+
+    // Verify both pointers use framework's pointer count and coordinates
+    assertEquals(2, resolvedEvent.getPointerCount());
+    assertEquals(50.0f, resolvedEvent.getX(0), 0.001f);
+    assertEquals(50.0f, resolvedEvent.getY(0), 0.001f);
+    assertEquals(100.0f, resolvedEvent.getX(1), 0.001f);
+    assertEquals(100.0f, resolvedEvent.getY(1), 0.001f);
+  }
+
+  @Test
+  public void toMotionEvent_handlesActionMismatch() {
+    // This test verifies the fix for action mismatch after PR #178015.
+    // When framework sends different action than original (e.g., ACTION_MOVE instead of
+    // ACTION_POINTER_UP during multi-touch), we must reconstruct the event.
+    MotionEventTracker motionEventTracker = MotionEventTracker.getInstance();
+    PlatformViewsController platformViewsController = new PlatformViewsController();
+
+    // Original multi-touch event with ACTION_POINTER_UP (action code 6)
+    // This happens when second finger lifts during zoom gesture
+    MotionEvent.PointerProperties[] properties = new MotionEvent.PointerProperties[2];
+    properties[0] = new MotionEvent.PointerProperties();
+    properties[0].id = 0;
+    properties[0].toolType = MotionEvent.TOOL_TYPE_FINGER;
+    properties[1] = new MotionEvent.PointerProperties();
+    properties[1].id = 1;
+    properties[1].toolType = MotionEvent.TOOL_TYPE_FINGER;
+
+    MotionEvent.PointerCoords[] coords = new MotionEvent.PointerCoords[2];
+    coords[0] = new MotionEvent.PointerCoords();
+    coords[0].x = 100;
+    coords[0].y = 100;
+    coords[1] = new MotionEvent.PointerCoords();
+    coords[1].x = 200;
+    coords[1].y = 200;
+
+    MotionEvent original =
+        MotionEvent.obtain(
+            10, // downTime
+            10, // eventTime
+            MotionEvent.ACTION_POINTER_UP, // action = 6
+            2, // pointerCount
+            properties,
+            coords,
+            0, // metaState
+            0, // buttonState
+            1.0f, // xPrecision
+            1.0f, // yPrecision
+            0, // deviceId
+            0, // edgeFlags
+            0, // source
+            0 // flags
+            );
+
+    MotionEventTracker.MotionEventId motionEventId = motionEventTracker.track(original);
+
+    // After PR #178015, framework sends ACTION_MOVE (2) instead of ACTION_POINTER_UP (6)
+    // Pointer count matches (2), but action is different
+    List<List<Integer>> frameworkPointerProperties =
+        Arrays.asList(
+            Arrays.asList(0, MotionEvent.TOOL_TYPE_FINGER),
+            Arrays.asList(1, MotionEvent.TOOL_TYPE_FINGER));
+
+    List<List<Double>> frameworkPointerCoords =
+        Arrays.asList(
+            Arrays.asList(0.0, 1.0, 1.0, 0.0, 0.0, 0.0, 0.0, 100.0, 100.0),
+            Arrays.asList(0.0, 1.0, 1.0, 0.0, 0.0, 0.0, 0.0, 200.0, 200.0));
+
+    PlatformViewTouch touch =
+        new PlatformViewTouch(
+            0, // viewId
+            original.getDownTime(),
+            original.getEventTime(),
+            MotionEvent.ACTION_MOVE, // Framework sends ACTION_MOVE (2)
+            2, // pointerCount - matches original!
+            frameworkPointerProperties,
+            frameworkPointerCoords,
+            original.getMetaState(),
+            original.getButtonState(),
+            original.getXPrecision(),
+            original.getYPrecision(),
+            original.getDeviceId(),
+            original.getEdgeFlags(),
+            original.getSource(),
+            original.getFlags(),
+            motionEventId.getId());
+
+    MotionEvent resolvedEvent =
+        platformViewsController.toMotionEvent(
+            1, // density
+            touch,
+            false // usingVirtualDisplays
+            );
+
+    // Verify that resolved event uses framework's action (ACTION_MOVE)
+    // not original (ACTION_POINTER_UP)
+    assertEquals(MotionEvent.ACTION_MOVE, resolvedEvent.getAction());
+    assertNotEquals(original.getAction(), resolvedEvent.getAction());
+
+    // Verify pointer count matches
+    assertEquals(2, resolvedEvent.getPointerCount());
+
+    // Verify coordinates are correct
+    assertEquals(100.0f, resolvedEvent.getX(0), 0.001f);
+    assertEquals(100.0f, resolvedEvent.getY(0), 0.001f);
+    assertEquals(200.0f, resolvedEvent.getX(1), 0.001f);
+    assertEquals(200.0f, resolvedEvent.getY(1), 0.001f);
+
+    // Verify other properties preserved
+    assertEquals(original.getDownTime(), resolvedEvent.getDownTime());
+    assertEquals(original.getEventTime(), resolvedEvent.getEventTime());
   }
 
   @Test
@@ -600,8 +1002,6 @@ public class PlatformViewsControllerTest {
   @Config(shadows = {ShadowFlutterJNI.class, ShadowPlatformTaskQueue.class})
   public void createPlatformViewMessage_setsAndroidViewLayoutDirection() {
     PlatformViewsController platformViewsController = new PlatformViewsController();
-    PlatformViewsControllerDelegator platformViewsControllerDelegator =
-        new PlatformViewsControllerDelegator(platformViewsController, null);
     platformViewsController.setSoftwareRendering(true);
 
     int platformViewId = 0;
@@ -655,8 +1055,8 @@ public class PlatformViewsControllerTest {
     verify(androidView, times(2)).setLayoutParams(layoutParamsCaptor.capture());
 
     List<FrameLayout.LayoutParams> capturedLayoutParams = layoutParamsCaptor.getAllValues();
-    assertEquals(capturedLayoutParams.get(0).width, 1);
-    assertEquals(capturedLayoutParams.get(0).height, 1);
+    assertEquals(1, capturedLayoutParams.get(0).width);
+    assertEquals(1, capturedLayoutParams.get(0).height);
   }
 
   @Test
@@ -708,7 +1108,7 @@ public class PlatformViewsControllerTest {
     // Simulate create call from the framework.
     createPlatformView(
         jni, platformViewsController, platformViewId, "testType", /* hybrid=*/ false);
-    assertEquals(ShadowFlutterJNI.getResponses().size(), 1);
+    assertEquals(1, ShadowFlutterJNI.getResponses().size());
 
     assertFalse(platformViewsController.initializePlatformViewIfNeeded(platformViewId));
   }
@@ -733,7 +1133,7 @@ public class PlatformViewsControllerTest {
 
     // Simulate create call from the framework.
     createPlatformView(jni, platformViewsController, platformViewId, "testType", /* hybrid=*/ true);
-    assertEquals(ShadowFlutterJNI.getResponses().size(), 1);
+    assertEquals(1, ShadowFlutterJNI.getResponses().size());
 
     assertFalse(platformViewsController.initializePlatformViewIfNeeded(platformViewId));
   }
@@ -827,13 +1227,11 @@ public class PlatformViewsControllerTest {
     // Simulate create call from the framework.
     createPlatformView(
         jni, platformViewsController, platformViewId, "testType", /* hybrid=*/ false);
-    assertEquals(ShadowFlutterJNI.getResponses().size(), 1);
+    assertEquals(1, ShadowFlutterJNI.getResponses().size());
 
     assertThrows(
         IllegalStateException.class,
-        () -> {
-          platformViewsController.initializePlatformViewIfNeeded(platformViewId);
-        });
+        () -> platformViewsController.initializePlatformViewIfNeeded(platformViewId));
   }
 
   @Test
@@ -859,13 +1257,11 @@ public class PlatformViewsControllerTest {
 
     // Simulate create call from the framework.
     createPlatformView(jni, platformViewsController, platformViewId, "testType", /* hybrid=*/ true);
-    assertEquals(ShadowFlutterJNI.getResponses().size(), 1);
+    assertEquals(1, ShadowFlutterJNI.getResponses().size());
 
     assertThrows(
         IllegalStateException.class,
-        () -> {
-          platformViewsController.initializePlatformViewIfNeeded(platformViewId);
-        });
+        () -> platformViewsController.initializePlatformViewIfNeeded(platformViewId));
   }
 
   @Test
@@ -892,7 +1288,7 @@ public class PlatformViewsControllerTest {
 
     // Simulate create call from the framework.
     createPlatformView(jni, platformViewsController, platformViewId, "testType", /* hybrid=*/ true);
-    assertEquals(ShadowFlutterJNI.getResponses().size(), 1);
+    assertEquals(1, ShadowFlutterJNI.getResponses().size());
 
     // Simulate set direction call from the framework.
     setLayoutDirection(jni, platformViewsController, platformViewId, 1);
@@ -901,7 +1297,7 @@ public class PlatformViewsControllerTest {
     // The limit value of reply message will be equal to 2 if the layout direction is set
     // successfully, otherwise it will be much more than 2 due to the reply message contains
     // an error message wrapped with exception detail information.
-    assertEquals(ShadowFlutterJNI.getResponses().get(0).limit(), 2);
+    assertEquals(2, ShadowFlutterJNI.getResponses().get(0).limit());
   }
 
   @Test
@@ -938,8 +1334,90 @@ public class PlatformViewsControllerTest {
         ArgumentCaptor.forClass(FrameLayout.LayoutParams.class);
     verify(androidView, times(1)).setLayoutParams(layoutParamsCaptor.capture());
 
-    assertEquals(layoutParamsCaptor.getValue().width, 10);
-    assertEquals(layoutParamsCaptor.getValue().height, 20);
+    assertEquals(10, layoutParamsCaptor.getValue().width);
+    assertEquals(20, layoutParamsCaptor.getValue().height);
+  }
+
+  // Regression test for https://github.com/flutter/flutter/issues/189834.
+  //
+  // The buffer size reported back to the framework is used to size the texture the platform view
+  // is drawn into. Rounding it to a whole logical pixel makes the texture up to half a logical
+  // pixel narrower than the widget, leaving a line of Flutter content visible along the right and
+  // bottom edges.
+  @Test
+  @Config(
+      qualifiers = "420dpi",
+      shadows = {ShadowFlutterJNI.class, ShadowPlatformTaskQueue.class})
+  public void resizeAndroidView_reportsFractionalBufferSize() {
+    // 420dpi is a display density of 2.625, which does not evenly divide a 1080px wide screen.
+    final double density = 2.625;
+    PlatformViewsController platformViewsController = new PlatformViewsController();
+
+    int platformViewId = 0;
+    PlatformViewFactory viewFactory = mock(PlatformViewFactory.class);
+    PlatformView platformView = mock(PlatformView.class);
+    final View androidView = mock(View.class);
+    when(platformView.getView()).thenReturn(androidView);
+    when(viewFactory.create(any(), eq(platformViewId), any())).thenReturn(platformView);
+    platformViewsController.getRegistry().registerViewFactory("testType", viewFactory);
+
+    FlutterJNI jni = new FlutterJNI();
+    platformViewsController.setFlutterJNI(jni);
+    attach(jni, platformViewsController);
+
+    createPlatformView(
+        jni, platformViewsController, platformViewId, "testType", /* hybrid=*/ false);
+
+    reset(androidView);
+    when(androidView.getLayoutParams()).thenReturn(new FrameLayout.LayoutParams(0, 0));
+
+    // A platform view that exactly covers a 1080x1080 region of the screen.
+    final double logicalSize = 1080 / density;
+    resize(jni, platformViewsController, platformViewId, logicalSize, logicalSize);
+
+    // The render target is 1080 physical pixels, so the buffer is exactly logicalSize logical
+    // pixels. Before this was reported as a double it came back as 411 rather than 411.42857.
+    final Map<String, Object> bufferSize = lastResponse();
+    assertEquals(logicalSize, (double) bufferSize.get("width"), 1e-9);
+    assertEquals(logicalSize, (double) bufferSize.get("height"), 1e-9);
+  }
+
+  // The render target is only ever grown, never shrunk, so that a smooth keyboard animation does
+  // not resize the texture on every frame. That means the buffer can be larger than the view, and
+  // the framework needs to be told the real size: it sizes the texture with it and clips the
+  // texture to the widget, rather than scaling the buffer down onto the widget.
+  @Test
+  @Config(shadows = {ShadowFlutterJNI.class, ShadowPlatformTaskQueue.class})
+  public void resizeAndroidView_reportsUnshrunkBufferSize() {
+    PlatformViewsController platformViewsController = new PlatformViewsController();
+
+    int platformViewId = 0;
+    PlatformViewFactory viewFactory = mock(PlatformViewFactory.class);
+    PlatformView platformView = mock(PlatformView.class);
+    final View androidView = mock(View.class);
+    when(platformView.getView()).thenReturn(androidView);
+    when(viewFactory.create(any(), eq(platformViewId), any())).thenReturn(platformView);
+    platformViewsController.getRegistry().registerViewFactory("testType", viewFactory);
+
+    FlutterJNI jni = new FlutterJNI();
+    platformViewsController.setFlutterJNI(jni);
+    attach(jni, platformViewsController);
+
+    createPlatformView(
+        jni, platformViewsController, platformViewId, "testType", /* hybrid=*/ false);
+
+    reset(androidView);
+    when(androidView.getLayoutParams()).thenReturn(new FrameLayout.LayoutParams(0, 0));
+
+    // Grow the view, which grows the render target to match.
+    resize(jni, platformViewsController, platformViewId, 400.0, 400.0);
+    assertEquals(400.0, (double) lastResponse().get("width"), 1e-9);
+
+    // Shrinking the view leaves the render target alone, so the reported buffer stays at 400.
+    resize(jni, platformViewsController, platformViewId, 200.0, 200.0);
+    final Map<String, Object> bufferSize = lastResponse();
+    assertEquals(400.0, (double) bufferSize.get("width"), 1e-9);
+    assertEquals(400.0, (double) bufferSize.get("height"), 1e-9);
   }
 
   @Test
@@ -1078,7 +1556,7 @@ public class PlatformViewsControllerTest {
     platformViewsController.onBeginFrame();
     platformViewsController.onEndFrame();
 
-    shadowOf(getMainLooper()).idle();
+    shadowMainLooper().idle();
     verify(overlayImageView, times(1)).detachFromRenderer();
   }
 
@@ -1151,7 +1629,7 @@ public class PlatformViewsControllerTest {
     // Simulate create call from the framework.
     createPlatformView(jni, platformViewsController, platformViewId, "testType", /* hybrid=*/ true);
     assertTrue(platformViewsController.initializePlatformViewIfNeeded(platformViewId));
-    assertEquals(flutterView.getChildCount(), 2);
+    assertEquals(2, flutterView.getChildCount());
 
     // Simulate first frame from the framework.
     jni.onFirstFrame();
@@ -1160,7 +1638,7 @@ public class PlatformViewsControllerTest {
 
     // Simulate dispose call from the framework.
     disposePlatformView(jni, platformViewsController, platformViewId);
-    assertEquals(flutterView.getChildCount(), 1);
+    assertEquals(1, flutterView.getChildCount());
   }
 
   @Test
@@ -1379,7 +1857,7 @@ public class PlatformViewsControllerTest {
         /* viewHeight=*/ 10,
         /* mutatorsStack=*/ new FlutterMutatorsStack());
 
-    assertEquals(flutterView.getChildCount(), 3);
+    assertEquals(3, flutterView.getChildCount());
 
     final View view = flutterView.getChildAt(1);
     assertTrue(view instanceof FlutterImageView);
@@ -1429,11 +1907,61 @@ public class PlatformViewsControllerTest {
         /* viewHeight=*/ 10,
         /* mutatorsStack=*/ new FlutterMutatorsStack());
 
-    assertEquals(flutterView.getChildCount(), 2);
-    assertTrue(!(flutterView.getChildAt(0) instanceof PlatformOverlayView));
+    assertEquals(2, flutterView.getChildCount());
+    assertFalse(flutterView.getChildAt(0) instanceof PlatformOverlayView);
     assertTrue(flutterView.getChildAt(1) instanceof FlutterMutatorView);
 
     // Simulate dispose call from the framework.
+    disposePlatformView(jni, platformViewsController, platformViewId);
+  }
+
+  @Test
+  @Config(shadows = {ShadowFlutterJNI.class, ShadowPlatformTaskQueue.class})
+  public void onDisplayPlatformView_doesNotApplyOpacity() {
+    final PlatformViewsController platformViewsController = new PlatformViewsController();
+    final int platformViewId = 0;
+
+    final PlatformViewFactory viewFactory = mock(PlatformViewFactory.class);
+    final PlatformView platformView = mock(PlatformView.class);
+    final View androidView = mock(View.class);
+    when(platformView.getView()).thenReturn(androidView);
+    when(viewFactory.create(any(), eq(platformViewId), any())).thenReturn(platformView);
+    platformViewsController.getRegistry().registerViewFactory("testType", viewFactory);
+
+    final FlutterJNI jni = new FlutterJNI();
+    jni.attachToNative();
+    platformViewsController.setFlutterJNI(jni);
+    attach(jni, platformViewsController);
+
+    createPlatformView(jni, platformViewsController, platformViewId, "testType", /* hybrid=*/ true);
+
+    // Non-opaque alpha value; Classic Hybrid Composition must leave parent alpha at 1.0f so
+    // SurfaceView hole-punching is not promoted into an offscreen layer.
+    final float translucentOpacity = 0.3f;
+    // Arbitrary non-zero layout size for displaying the platform view.
+    final int viewSize = 10;
+    final FlutterMutatorsStack mutatorsStack = new FlutterMutatorsStack();
+    mutatorsStack.pushOpacity(translucentOpacity);
+
+    platformViewsController.onBeginFrame();
+    platformViewsController.onDisplayPlatformView(
+        platformViewId,
+        /* x=*/ 0,
+        /* y=*/ 0,
+        /* width=*/ viewSize,
+        /* height=*/ viewSize,
+        /* viewWidth=*/ viewSize,
+        /* viewHeight=*/ viewSize,
+        mutatorsStack);
+
+    final FlutterMutatorView parentView =
+        platformViewsController.getPlatformViewParent(platformViewId);
+    assertNotNull(parentView);
+    assertEquals(View.VISIBLE, parentView.getVisibility());
+    // Exact float match against default opaque alpha (1.0f).
+    assertEquals(1.0f, parentView.getAlpha(), 0.0f);
+    assertEquals(View.LAYER_TYPE_NONE, parentView.getLayerType());
+
     disposePlatformView(jni, platformViewsController, platformViewId);
   }
 
@@ -1507,18 +2035,18 @@ public class PlatformViewsControllerTest {
     platformViewsController.onDisplayOverlaySurface(platformViewId, 0, 0, 10, 10);
 
     // This will contain three views: Background ImageView、PlatformView、Overlay ImageView
-    assertEquals(flutterView.getChildCount(), 3);
+    assertEquals(3, flutterView.getChildCount());
 
     FlutterImageView imageView = flutterView.getCurrentImageSurface();
 
     // Make sure the ImageView is inside the current FlutterView.
-    assertTrue(imageView != null);
+    assertNotNull(imageView);
     assertTrue(flutterView.indexOfChild(imageView) != -1);
 
     // Make sure the overlayView is inside the current FlutterView
     assertTrue(platformViewsController.getOverlayLayerViews().size() != 0);
     PlatformOverlayView overlayView = platformViewsController.getOverlayLayerViews().get(0);
-    assertTrue(overlayView != null);
+    assertNotNull(overlayView);
     assertTrue(flutterView.indexOfChild(overlayView) != -1);
 
     // Simulate in a new frame, there's no PlatformView, which is called
@@ -1530,19 +2058,264 @@ public class PlatformViewsControllerTest {
     // Invoke all registered `FlutterUiDisplayListener` callback
     jni.onFirstFrame();
 
-    assertEquals(null, flutterView.getCurrentImageSurface());
+    assertNull(flutterView.getCurrentImageSurface());
 
     // Make sure the background ImageVIew is not in the FlutterView
-    assertTrue(flutterView.indexOfChild(imageView) == -1);
+    assertEquals(-1, flutterView.indexOfChild(imageView));
 
     // Make sure the overlay ImageVIew is not in the FlutterView
-    assertTrue(flutterView.indexOfChild(overlayView) == -1);
+    assertEquals(-1, flutterView.indexOfChild(overlayView));
+  }
+
+  @Test
+  @Config(shadows = {ShadowFlutterJNI.class, ShadowPlatformTaskQueue.class})
+  public void onRejectGesture_informsMutatorViewFlutterWonGesture_forHybridComposition() {
+    final PlatformViewsController platformViewsController = new PlatformViewsController();
+    final int platformViewId = 0;
+
+    final PlatformViewFactory viewFactory = mock(PlatformViewFactory.class);
+    final PlatformView platformView = mock(PlatformView.class);
+    final View androidView = mock(View.class);
+    when(platformView.getView()).thenReturn(androidView);
+    when(viewFactory.create(any(), eq(platformViewId), any())).thenReturn(platformView);
+    platformViewsController.getRegistry().registerViewFactory("testType", viewFactory);
+
+    final FlutterJNI jni = new FlutterJNI();
+    jni.attachToNative();
+    platformViewsController.setFlutterJNI(jni);
+    attach(jni, platformViewsController);
+
+    createPlatformView(jni, platformViewsController, platformViewId, "testType", /* hybrid=*/ true);
+    assertTrue(platformViewsController.initializePlatformViewIfNeeded(platformViewId));
+
+    final FlutterMutatorView parent = platformViewsController.getPlatformViewParent(platformViewId);
+    assertNotNull(parent);
+    assertFalse(parent.getFlutterWonGesture());
+
+    // Without active gesture, rejectGesture has no effect.
+    final Map<String, Object> idleArgs = new HashMap<>();
+    idleArgs.put("id", platformViewId);
+    idleArgs.put("gestureId", 100L);
+    jni.handlePlatformMessage(
+        "flutter/platform_views",
+        encodeMethodCall(new MethodCall("rejectGesture", idleArgs)),
+        /*replyId=*/ 0,
+        /*messageData=*/ 0);
+    assertFalse(parent.getFlutterWonGesture());
+
+    // Start active gesture with downTime 100.
+    final MotionEvent downEvent =
+        MotionEvent.obtain(100, 100, MotionEvent.ACTION_DOWN, 0.0f, 0.0f, 0);
+    final MotionEventTracker.MotionEventId eventId =
+        MotionEventTracker.getInstance().track(downEvent);
+    parent.onTouchEvent(downEvent);
+
+    // Mismatched gestureId does not set flutterWonGesture.
+    final Map<String, Object> mismatchArgs = new HashMap<>();
+    mismatchArgs.put("id", platformViewId);
+    mismatchArgs.put("gestureId", 99999L);
+    jni.handlePlatformMessage(
+        "flutter/platform_views",
+        encodeMethodCall(new MethodCall("rejectGesture", mismatchArgs)),
+        /*replyId=*/ 0,
+        /*messageData=*/ 0);
+    assertFalse(parent.getFlutterWonGesture());
+
+    // Send rejectGesture via channel with matching gestureId.
+    final Map<String, Object> args = new HashMap<>();
+    args.put("id", platformViewId);
+    args.put("gestureId", eventId.getId());
+    final MethodCall rejectCall = new MethodCall("rejectGesture", args);
+    jni.handlePlatformMessage(
+        "flutter/platform_views", encodeMethodCall(rejectCall), /*replyId=*/ 0, /*messageData=*/ 0);
+
+    assertTrue(parent.getFlutterWonGesture());
+
+    // Subsequent ACTION_MOVE triggers unbuffered dispatch and consumes flutterWonGesture.
+    final MotionEvent moveEvent =
+        MotionEvent.obtain(100, 101, MotionEvent.ACTION_MOVE, 0.0f, 0.0f, 0);
+    parent.onTouchEvent(moveEvent);
+    assertFalse(parent.getFlutterWonGesture());
+  }
+
+  @Test
+  @Config(shadows = {ShadowFlutterJNI.class, ShadowPlatformTaskQueue.class})
+  public void onRejectGesture_informsViewWrapperFlutterWonGesture_forTextureLayer() {
+    final PlatformViewsController platformViewsController = new PlatformViewsController();
+    final int platformViewId = 0;
+
+    final PlatformViewFactory viewFactory = mock(PlatformViewFactory.class);
+    final PlatformView platformView = mock(PlatformView.class);
+    final View androidView = mock(View.class);
+    when(platformView.getView()).thenReturn(androidView);
+    when(viewFactory.create(any(), eq(platformViewId), any())).thenReturn(platformView);
+    platformViewsController.getRegistry().registerViewFactory("testType", viewFactory);
+
+    final FlutterJNI jni = new FlutterJNI();
+    jni.attachToNative();
+    platformViewsController.setFlutterJNI(jni);
+    attach(jni, platformViewsController);
+
+    createPlatformView(
+        jni, platformViewsController, platformViewId, "testType", /* hybrid=*/ false);
+
+    final PlatformViewWrapper wrapper = platformViewsController.getViewWrapper(platformViewId);
+    assertNotNull(wrapper);
+    assertFalse(wrapper.getFlutterWonGesture());
+
+    // Without active gesture, rejectGesture has no effect.
+    final Map<String, Object> idleArgs = new HashMap<>();
+    idleArgs.put("id", platformViewId);
+    idleArgs.put("gestureId", 100L);
+    jni.handlePlatformMessage(
+        "flutter/platform_views",
+        encodeMethodCall(new MethodCall("rejectGesture", idleArgs)),
+        /*replyId=*/ 0,
+        /*messageData=*/ 0);
+    assertFalse(wrapper.getFlutterWonGesture());
+
+    // Start active gesture with downTime 100.
+    final MotionEvent downEvent =
+        MotionEvent.obtain(100, 100, MotionEvent.ACTION_DOWN, 0.0f, 0.0f, 0);
+    final MotionEventTracker.MotionEventId eventId =
+        MotionEventTracker.getInstance().track(downEvent);
+    wrapper.onTouchEvent(downEvent);
+
+    // Mismatched gestureId does not set flutterWonGesture.
+    final Map<String, Object> mismatchArgs = new HashMap<>();
+    mismatchArgs.put("id", platformViewId);
+    mismatchArgs.put("gestureId", 99999L);
+    jni.handlePlatformMessage(
+        "flutter/platform_views",
+        encodeMethodCall(new MethodCall("rejectGesture", mismatchArgs)),
+        /*replyId=*/ 0,
+        /*messageData=*/ 0);
+    assertFalse(wrapper.getFlutterWonGesture());
+
+    // Send rejectGesture via channel with matching gestureId.
+    final Map<String, Object> args = new HashMap<>();
+    args.put("id", platformViewId);
+    args.put("gestureId", eventId.getId());
+    final MethodCall rejectCall = new MethodCall("rejectGesture", args);
+    jni.handlePlatformMessage(
+        "flutter/platform_views", encodeMethodCall(rejectCall), /*replyId=*/ 0, /*messageData=*/ 0);
+
+    assertTrue(wrapper.getFlutterWonGesture());
+
+    // Subsequent ACTION_MOVE triggers unbuffered dispatch and consumes flutterWonGesture.
+    final MotionEvent moveEvent =
+        MotionEvent.obtain(100, 101, MotionEvent.ACTION_MOVE, 0.0f, 0.0f, 0);
+    wrapper.onTouchEvent(moveEvent);
+    assertFalse(wrapper.getFlutterWonGesture());
+  }
+
+  @Test
+  @Config(shadows = {ShadowFlutterJNI.class, ShadowPlatformTaskQueue.class})
+  public void offset_updatesViewWrapperOffsetWithoutRequestingLayout() {
+    final PlatformViewsController platformViewsController = new PlatformViewsController();
+    final int platformViewId = 0;
+
+    final PlatformViewFactory viewFactory = mock(PlatformViewFactory.class);
+    final PlatformView platformView = mock(PlatformView.class);
+    final View androidView = new View(ApplicationProvider.getApplicationContext());
+    when(platformView.getView()).thenReturn(androidView);
+    when(viewFactory.create(any(), eq(platformViewId), any())).thenReturn(platformView);
+    platformViewsController.getRegistry().registerViewFactory("testType", viewFactory);
+
+    final FlutterJNI jni = new FlutterJNI();
+    jni.attachToNative();
+    platformViewsController.setFlutterJNI(jni);
+    attach(jni, platformViewsController);
+
+    createPlatformView(
+        jni, platformViewsController, platformViewId, "testType", /* hybrid=*/ false);
+
+    final PlatformViewWrapper wrapper = platformViewsController.getViewWrapper(platformViewId);
+    assertNotNull(wrapper);
+    final View parent = (View) wrapper.getParent();
+    parent.measure(
+        View.MeasureSpec.makeMeasureSpec(100, View.MeasureSpec.EXACTLY),
+        View.MeasureSpec.makeMeasureSpec(100, View.MeasureSpec.EXACTLY));
+    parent.layout(0, 0, 100, 100);
+    assertFalse(wrapper.isLayoutRequested());
+
+    final Map<String, Object> offsetArgs = new HashMap<>();
+    offsetArgs.put("id", platformViewId);
+    offsetArgs.put("top", 20.0);
+    offsetArgs.put("left", 10.0);
+    jni.handlePlatformMessage(
+        "flutter/platform_views",
+        encodeMethodCall(new MethodCall("offset", offsetArgs)),
+        /*replyId=*/ 0,
+        /*messageData=*/ 0);
+
+    assertFalse(wrapper.isLayoutRequested());
+    assertEquals(10, wrapper.getLeft());
+    assertEquals(20, wrapper.getTop());
+  }
+
+  @Test
+  @Config(shadows = {ShadowFlutterJNI.class, ShadowPlatformTaskQueue.class})
+  public void configureForTextureLayerComposition_resizesRenderTargetBeforeGettingSurface() {
+    FlutterRenderer.debugDisableSurfaceClear = false;
+    final PlatformViewsController platformViewsController = new PlatformViewsController();
+    final FlutterJNI jni = new FlutterJNI();
+    platformViewsController.setFlutterJNI(jni);
+    attach(jni, platformViewsController);
+
+    final Surface surface = mock(Surface.class);
+    final android.graphics.Canvas canvas = mock(android.graphics.Canvas.class);
+    when(surface.lockHardwareCanvas()).thenReturn(canvas);
+    final TextureRegistry.SurfaceProducer surfaceProducer =
+        mock(TextureRegistry.SurfaceProducer.class);
+    when(surfaceProducer.getSurface()).thenReturn(surface);
+    when(platformViewsController.textureRegistry.createSurfaceProducer(any()))
+        .thenReturn(surfaceProducer);
+
+    final PlatformViewRegistry registry = platformViewsController.getRegistry();
+    registry.registerViewFactory(
+        CountingPlatformView.VIEW_TYPE_ID,
+        new PlatformViewFactory(StandardMessageCodec.INSTANCE) {
+          @Override
+          public PlatformView create(Context context, int viewId, Object args) {
+            return new CountingPlatformView(context);
+          }
+        });
+
+    final int viewId = 0;
+    final PlatformViewCreationRequest request =
+        new PlatformViewCreationRequest(
+            viewId,
+            CountingPlatformView.VIEW_TYPE_ID,
+            0,
+            0,
+            128,
+            256,
+            View.LAYOUT_DIRECTION_LTR,
+            null);
+    final PlatformView pView = platformViewsController.createPlatformView(request, true);
+    platformViewsController.configureForTextureLayerComposition(pView, request);
+
+    final InOrder inOrder = inOrder(surfaceProducer, surface);
+    inOrder.verify(surfaceProducer).setSize(128, 256);
+    inOrder.verify(surfaceProducer).getSurface();
+    inOrder.verify(surface).lockHardwareCanvas();
+    inOrder.verify(surface).unlockCanvasAndPost(canvas);
+    verify(surfaceProducer, times(1)).setSize(128, 256);
   }
 
   private static ByteBuffer encodeMethodCall(MethodCall call) {
     final ByteBuffer buffer = StandardMethodCodec.INSTANCE.encodeMethodCall(call);
     buffer.rewind();
     return buffer;
+  }
+
+  /** Decodes the reply to the most recent platform message, which all use a reply id of 0. */
+  @SuppressWarnings("unchecked")
+  private static Map<String, Object> lastResponse() {
+    final ByteBuffer response = ShadowFlutterJNI.getResponses().get(0);
+    response.position(0);
+    return (Map<String, Object>) StandardMethodCodec.INSTANCE.decodeEnvelope(response);
   }
 
   private static void createPlatformView(
@@ -1709,6 +2482,9 @@ public class PlatformViewsControllerTest {
               @Override
               public SurfaceProducer createSurfaceProducer(SurfaceLifecycle lifecycle) {
                 return new SurfaceProducer() {
+                  private int width = 0;
+                  private int height = 0;
+
                   @Override
                   public void setCallback(SurfaceProducer.Callback cb) {}
 
@@ -1722,16 +2498,19 @@ public class PlatformViewsControllerTest {
 
                   @Override
                   public int getWidth() {
-                    return 0;
+                    return width;
                   }
 
                   @Override
                   public int getHeight() {
-                    return 0;
+                    return height;
                   }
 
                   @Override
-                  public void setSize(int width, int height) {}
+                  public void setSize(int width, int height) {
+                    this.width = width;
+                    this.height = height;
+                  }
 
                   @Override
                   public Surface getSurface() {

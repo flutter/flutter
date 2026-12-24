@@ -158,9 +158,8 @@ class _CompressedNode extends _TrieNode {
 
       // Is this a (null, trieNode) pair?
       if (identical(keyOrNull, null)) {
-        final _TrieNode newNode = _unsafeCast<_TrieNode>(
-          valueOrNode,
-        ).put(bitIndex + _TrieNode.hashBitsPerLevel, key, keyHash, value);
+        final _TrieNode newNode = _unsafeCast<_TrieNode>(valueOrNode)
+            .put(bitIndex + _TrieNode.hashBitsPerLevel, key, keyHash, value);
         if (newNode == valueOrNode) {
           return this;
         }
@@ -192,7 +191,7 @@ class _CompressedNode extends _TrieNode {
       );
     } else {
       // Adding new key/value mapping.
-      final int occupiedCount = _bitCount(occupiedIndices);
+      final int occupiedCount = occupiedIndices.oneBitCount;
       if (occupiedCount >= 16) {
         // Too many occupied: inflate compressed node into full node and
         // update descendant at the corresponding index.
@@ -209,7 +208,7 @@ class _CompressedNode extends _TrieNode {
         final int prefixLength = 2 * index;
         final int totalLength = 2 * occupiedCount;
         final List<Object?> newKeyValuePairs = _makeArray(totalLength + 2);
-        for (int srcIndex = 0; srcIndex < prefixLength; srcIndex++) {
+        for (var srcIndex = 0; srcIndex < prefixLength; srcIndex++) {
           newKeyValuePairs[srcIndex] = keyValuePairs[srcIndex];
         }
         newKeyValuePairs[prefixLength] = key;
@@ -248,8 +247,8 @@ class _CompressedNode extends _TrieNode {
   /// Convert this node into an equivalent [_FullNode].
   _FullNode _inflate(int bitIndex) {
     final List<Object?> nodes = _makeArray(_FullNode.numElements);
-    int srcIndex = 0;
-    for (int dstIndex = 0; dstIndex < _FullNode.numElements; dstIndex++) {
+    var srcIndex = 0;
+    for (var dstIndex = 0; dstIndex < _FullNode.numElements; dstIndex++) {
       if (((occupiedIndices >>> dstIndex) & 1) != 0) {
         final Object? keyOrNull = keyValuePairs[srcIndex];
         if (keyOrNull == null) {
@@ -272,7 +271,7 @@ class _CompressedNode extends _TrieNode {
   @pragma('vm:prefer-inline')
   @pragma('wasm:prefer-inline')
   int _compressedIndex(int bit) {
-    return _bitCount(occupiedIndices & (bit - 1));
+    return (occupiedIndices & (bit - 1)).oneBitCount;
   }
 
   static _TrieNode _resolveCollision(
@@ -283,7 +282,7 @@ class _CompressedNode extends _TrieNode {
     int keyHash,
     Object? value,
   ) {
-    final int existingKeyHash = existingKey.hashCode;
+    final existingKeyHash = existingKey.hashCode;
     // Check if this is a full hash collision and use _HashCollisionNode
     // in this case.
     return (existingKeyHash == keyHash)
@@ -330,7 +329,7 @@ class _HashCollisionNode extends _TrieNode {
       }
       final int length = keyValuePairs.length;
       final List<Object?> newArray = _makeArray(length + 2);
-      for (int i = 0; i < length; i++) {
+      for (var i = 0; i < length; i++) {
         newArray[i] = keyValuePairs[i];
       }
       newArray[length] = key;
@@ -351,29 +350,13 @@ class _HashCollisionNode extends _TrieNode {
 
   int _indexOf(Object key) {
     final int length = keyValuePairs.length;
-    for (int i = 0; i < length; i += 2) {
+    for (var i = 0; i < length; i += 2) {
       if (key == keyValuePairs[i]) {
         return i;
       }
     }
     return -1;
   }
-}
-
-/// Returns number of bits set in a 32bit integer.
-///
-/// dart2js safe because we work with 32bit integers.
-@pragma('dart2js:tryInline')
-@pragma('vm:prefer-inline')
-@pragma('wasm:prefer-inline')
-int _bitCount(int n) {
-  assert((n & 0xFFFFFFFF) == n);
-  n = n - ((n >> 1) & 0x55555555);
-  n = (n & 0x33333333) + ((n >>> 2) & 0x33333333);
-  n = (n + (n >> 4)) & 0x0F0F0F0F;
-  n = n + (n >> 8);
-  n = n + (n >> 16);
-  return n & 0x0000003F;
 }
 
 /// Create a copy of the given array.
@@ -385,7 +368,7 @@ int _bitCount(int n) {
 @pragma('wasm:prefer-inline')
 List<Object?> _copy(List<Object?> array) {
   final List<Object?> clone = _makeArray(array.length);
-  for (int j = 0; j < array.length; j++) {
+  for (var j = 0; j < array.length; j++) {
     clone[j] = array[j];
   }
   return clone;

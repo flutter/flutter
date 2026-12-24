@@ -9,14 +9,12 @@ import 'package:package_config/package_config.dart';
 import 'package:standard_message_codec/standard_message_codec.dart';
 
 import 'base/common.dart';
-import 'base/context.dart';
 import 'base/deferred_component.dart';
 import 'base/file_system.dart';
 import 'base/logger.dart';
 import 'base/platform.dart';
 import 'base/utils.dart';
 import 'build_info.dart';
-import 'cache.dart';
 import 'convert.dart';
 import 'dart/package_map.dart';
 import 'devfs.dart';
@@ -24,6 +22,84 @@ import 'flutter_manifest.dart';
 import 'license_collector.dart';
 import 'package_graph.dart';
 import 'project.dart';
+
+class FlutterHookResult {
+  const FlutterHookResult({
+    required this.buildStart,
+    required this.buildEnd,
+    required this.dataAssets,
+    required this.dependencies,
+  });
+
+  FlutterHookResult.empty()
+    : this(
+        buildStart: DateTime.fromMillisecondsSinceEpoch(0),
+        buildEnd: DateTime.fromMillisecondsSinceEpoch(0),
+        dataAssets: <HookAsset>[],
+        dependencies: <Uri>[],
+      );
+
+  final List<HookAsset> dataAssets;
+
+  /// The timestamp at which we start a build - so the timestamp of the inputs.
+  final DateTime buildStart;
+
+  /// The timestamp at which we finish a build - so the timestamp of the
+  /// outputs.
+  final DateTime buildEnd;
+
+  /// The dependencies of the build are used to check if the build needs to be
+  /// rerun.
+  final List<Uri> dependencies;
+
+  /// Whether caller may need to re-run the Dart build.
+  bool hasAnyModifiedFiles(FileSystem fileSystem) =>
+      _wasAnyFileModifiedSince(fileSystem, buildStart, dependencies);
+
+  /// Whether the files produced by the build are up-to-date.
+  ///
+  /// NOTICE: The build itself may be up-to-date but the output may not be (as
+  /// the output may be existing on disc and not be produced by the build
+  /// itself - in which case we may not need to re-build if the file changes,
+  /// but we may need to make a new asset bundle with the modified file).
+  bool isOutputDirty(FileSystem fileSystem) => _wasAnyFileModifiedSince(
+    fileSystem,
+    buildEnd,
+    dataAssets.map((HookAsset e) => e.file).toList(),
+  );
+
+  static bool _wasAnyFileModifiedSince(FileSystem fileSystem, DateTime since, List<Uri> uris) {
+    for (final uri in uris) {
+      final FileStat stat = fileSystem.statSync(fileSystem.path.fromUri(uri));
+      if (stat.type == FileSystemEntityType.notFound || stat.modified.isAfter(since)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  @override
+  String toString() {
+    return dataAssets.toString();
+  }
+}
+
+/// A convenience class to wrap native assets
+///
+/// When translating from a `DartHooksResult` to a [FlutterHookResult], where we
+/// need to have different classes to not import `isolated/` stuff.
+class HookAsset {
+  HookAsset({required this.file, required this.name, required this.package});
+
+  final Uri file;
+  final String name;
+  final String package;
+
+  @override
+  String toString() {
+    return 'HookAsset(file: $file, name: $name, package: $package)';
+  }
+}
 
 const defaultManifestPath = 'pubspec.yaml';
 
@@ -50,21 +126,18 @@ const kMaterialFonts = <Map<String, Object>>[
   },
 ];
 
-const kMaterialShaders = <String>['shaders/ink_sparkle.frag'];
-
 /// Injected factory class for spawning [AssetBundle] instances.
 abstract class AssetBundleFactory {
-  /// The singleton instance, pulled from the [AppContext].
-  static AssetBundleFactory get instance => context.get<AssetBundleFactory>()!;
-
   static AssetBundleFactory defaultInstance({
-    required Logger logger,
     required FileSystem fileSystem,
+    required String flutterRoot,
+    required Logger logger,
     required Platform platform,
     bool splitDeferredAssets = false,
   }) => _ManifestAssetBundleFactory(
-    logger: logger,
     fileSystem: fileSystem,
+    flutterRoot: flutterRoot,
+    logger: logger,
     platform: platform,
     splitDeferredAssets: splitDeferredAssets,
   );
@@ -113,10 +186,11 @@ abstract class AssetBundle {
 
   /// Returns 0 for success; non-zero for failure.
   Future<int> build({
+    FlutterHookResult? flutterHookResult,
     String manifestPath = defaultManifestPath,
     required String packageConfigPath,
     bool deferredComponentsEnabled = false,
-    TargetPlatform? targetPlatform,
+    required TargetPlatform targetPlatform,
     String? flavor,
     bool includeAssetsFromDevDependencies = false,
   });
@@ -124,18 +198,17 @@ abstract class AssetBundle {
 
 class _ManifestAssetBundleFactory implements AssetBundleFactory {
   _ManifestAssetBundleFactory({
-    required Logger logger,
-    required FileSystem fileSystem,
-    required Platform platform,
-    bool splitDeferredAssets = false,
-  }) : _logger = logger,
-       _fileSystem = fileSystem,
-       _platform = platform,
-       _splitDeferredAssets = splitDeferredAssets;
+    required this._fileSystem,
+    required this._flutterRoot,
+    required this._logger,
+    required this._platform,
+    this._splitDeferredAssets = false,
+  });
 
   final Logger _logger;
   final FileSystem _fileSystem;
   final Platform _platform;
+  final String _flutterRoot;
   final bool _splitDeferredAssets;
 
   @override
@@ -143,7 +216,7 @@ class _ManifestAssetBundleFactory implements AssetBundleFactory {
     logger: _logger,
     fileSystem: _fileSystem,
     platform: _platform,
-    flutterRoot: Cache.flutterRoot!,
+    flutterRoot: _flutterRoot,
     splitDeferredAssets: _splitDeferredAssets,
   );
 }
@@ -153,17 +226,14 @@ class ManifestAssetBundle implements AssetBundle {
   /// Constructs an [ManifestAssetBundle] that gathers the set of assets from the
   /// pubspec.yaml manifest.
   ManifestAssetBundle({
-    required Logger logger,
+    required this._logger,
     required FileSystem fileSystem,
-    required Platform platform,
-    required String flutterRoot,
-    bool splitDeferredAssets = false,
-  }) : _logger = logger,
-       _fileSystem = fileSystem,
-       _platform = platform,
-       _flutterRoot = flutterRoot,
-       _splitDeferredAssets = splitDeferredAssets,
-       _licenseCollector = LicenseCollector(fileSystem: fileSystem);
+    required this._platform,
+    required this._flutterRoot,
+    this._splitDeferredAssets = false,
+  }) : _fileSystem = fileSystem,
+       _licenseCollector = LicenseCollector(fileSystem: fileSystem),
+       _lastHookResult = FlutterHookResult.empty();
 
   final Logger _logger;
   final FileSystem _fileSystem;
@@ -188,6 +258,8 @@ class ManifestAssetBundle implements AssetBundle {
 
   DateTime? _lastBuildTimestamp;
 
+  FlutterHookResult _lastHookResult;
+
   // We assume the main asset is designed for a device pixel ratio of 1.0.
   static const _kAssetManifestBinFilename = 'AssetManifest.bin';
   static const _kAssetManifestBinJsonFilename = 'AssetManifest.bin.json';
@@ -206,13 +278,19 @@ class ManifestAssetBundle implements AssetBundle {
 
   @override
   bool needsBuild({String manifestPath = defaultManifestPath}) {
-    final DateTime? lastBuildTimestamp = _lastBuildTimestamp;
-    if (lastBuildTimestamp == null) {
+    if (!wasBuiltOnce() ||
+        // We need to re-run the Dart build.
+        _lastHookResult.hasAnyModifiedFiles(_fileSystem) ||
+        // We don't have to re-run the Dart build, but some files the Dart build
+        // wants us to bundle have changed contents.
+        _lastHookResult.isOutputDirty(_fileSystem)) {
       return true;
     }
+    final DateTime lastBuildTimestamp = _lastBuildTimestamp!;
 
     final FileStat manifestStat = _fileSystem.file(manifestPath).statSync();
-    if (manifestStat.type == FileSystemEntityType.notFound) {
+    if (manifestStat.type == FileSystemEntityType.notFound ||
+        manifestStat.modified.isAfter(lastBuildTimestamp)) {
       return true;
     }
 
@@ -221,29 +299,33 @@ class ManifestAssetBundle implements AssetBundle {
         return true; // directory was deleted.
       }
       for (final File file in directory.listSync().whereType<File>()) {
-        final DateTime dateTime = file.statSync().modified;
-        if (dateTime.isAfter(lastBuildTimestamp)) {
+        final DateTime lastModified = file.statSync().modified;
+        if (lastModified.isAfter(lastBuildTimestamp)) {
           return true;
         }
       }
     }
 
-    return manifestStat.modified.isAfter(lastBuildTimestamp);
+    return false;
   }
 
   @override
   Future<int> build({
+    FlutterHookResult? flutterHookResult,
     String manifestPath = defaultManifestPath,
     FlutterProject? flutterProject,
     required String packageConfigPath,
     bool deferredComponentsEnabled = false,
-    TargetPlatform? targetPlatform,
+    required TargetPlatform targetPlatform,
     String? flavor,
     bool includeAssetsFromDevDependencies = false,
   }) async {
     if (flutterProject == null) {
       try {
-        flutterProject = FlutterProject.fromDirectory(_fileSystem.file(manifestPath).parent);
+        flutterProject = FlutterProject.fromDirectory(
+          _fileSystem.file(manifestPath).parent,
+          logger: _logger,
+        );
       } on Exception catch (e) {
         _logger.printStatus('Error detected in pubspec.yaml:', emphasis: true);
         _logger.printError('$e');
@@ -256,7 +338,8 @@ class ManifestAssetBundle implements AssetBundle {
     // hang on hot reload, as the incremental dill files will never be copied to the
     // device.
     _lastBuildTimestamp = DateTime.now();
-    if (flutterManifest.isEmpty) {
+    _lastHookResult = flutterHookResult ?? FlutterHookResult.empty();
+    if (flutterManifest.isEmpty && (flutterHookResult?.dataAssets.isEmpty ?? true)) {
       final ByteData emptyAssetManifest = const StandardMessageCodec().encodeMessage(
         <dynamic, dynamic>{},
       )!;
@@ -312,6 +395,7 @@ class ManifestAssetBundle implements AssetBundle {
           assetBasePath,
           wildcardDirectories,
           flutterProject.directory,
+          targetPlatform: targetPlatform,
           flavor: flavor,
         );
     if (!_splitDeferredAssets || !deferredComponentsEnabled) {
@@ -333,10 +417,9 @@ class ManifestAssetBundle implements AssetBundle {
     // dependencies.
     // To avoid bundling assets from dev_dependencies and other pub workspace
     // packages, we compute the set of transitive dependencies.
-    final List<Dependency> transitiveDependencies = computeTransitiveDependencies(
-      flutterProject,
-      packageConfig,
-    );
+    final List<Dependency> transitiveDependencies = flutterManifest.isEmpty
+        ? <Dependency>[]
+        : computeTransitiveDependencies(flutterProject, packageConfig);
     final additionalLicenseFiles = <String, List<File>>{};
     for (final dependency in transitiveDependencies) {
       if (!includeAssetsFromDevDependencies && dependency.isExclusiveDevDependency) {
@@ -369,12 +452,39 @@ class ManifestAssetBundle implements AssetBundle {
           continue;
         }
         // Collect any additional licenses from each package.
+        final isAppItself = packageFlutterManifest.appName == flutterManifest.appName;
         final licenseFiles = <File>[];
-        for (final String relativeLicensePath in packageFlutterManifest.additionalLicenses) {
-          final String absoluteLicensePath = _fileSystem.path.fromUri(
-            package.root.resolve(relativeLicensePath),
-          );
-          licenseFiles.add(_fileSystem.file(absoluteLicensePath).absolute);
+        // Most packages declare no additional licenses, so skip all of the work
+        // below (including canonicalization) when there is nothing to collect.
+        if (packageFlutterManifest.additionalLicenses.isNotEmpty) {
+          // The package root is constant for this package, so canonicalize it
+          // once instead of per license path. The app itself is exempt from the
+          // containment check, in which case this stays null.
+          final String? packageRoot = isAppItself
+              ? null
+              : _fileSystem.path.canonicalize(_fileSystem.path.fromUri(package.root));
+          for (final String relativeLicensePath in packageFlutterManifest.additionalLicenses) {
+            final String absoluteLicensePath = _fileSystem.path.fromUri(
+              package.root.resolve(relativeLicensePath),
+            );
+            // A dependency must not declare a license path that escapes its own
+            // package directory (e.g. '../secret'). Otherwise the build would read
+            // an arbitrary file outside the package and bundle its contents into
+            // the app's NOTICES. This mirrors the containment check applied to
+            // dependency-declared asset paths in `_ensureAssetPathIsValid`.
+            if (packageRoot != null) {
+              final String resolvedLicense = _fileSystem.path.canonicalize(absoluteLicensePath);
+              if (packageRoot != resolvedLicense &&
+                  !_fileSystem.path.isWithin(packageRoot, resolvedLicense)) {
+                throwToolExit(
+                  'Package "${packageFlutterManifest.appName}" specified a license path '
+                  '"$relativeLicensePath" that escapes its package directory. License paths '
+                  'declared by a package must stay within that package.',
+                );
+              }
+            }
+            licenseFiles.add(_fileSystem.file(absoluteLicensePath).absolute);
+          }
         }
         additionalLicenseFiles[packageFlutterManifest.appName] = licenseFiles;
 
@@ -418,9 +528,29 @@ class ManifestAssetBundle implements AssetBundle {
         );
       }
     }
+    for (final HookAsset dataAsset in flutterHookResult?.dataAssets ?? <HookAsset>[]) {
+      final Package package = packageConfig[dataAsset.package]!;
+      final Uri fileUri = dataAsset.file;
+
+      final String filePath = _fileSystem.path.fromUri(fileUri);
+
+      final asset = _Asset(
+        baseDir: _fileSystem.path.dirname(filePath),
+        relativeUri: Uri(path: _fileSystem.path.basename(filePath)),
+        entryUri: Uri.parse(_fileSystem.path.join('packages', dataAsset.package, dataAsset.name)),
+        package: package,
+      );
+      if (assetVariants.containsKey(asset)) {
+        _logger.printError(
+          'Conflicting assets: The asset "$asset" was declared in the pubspec and the hook.',
+        );
+        return 1;
+      }
+      assetVariants[asset] = <_Asset>[asset];
+    }
 
     // Save the contents of each image, image variant, and font
-    // asset in entries.
+    // asset in [entries].
     for (final _Asset asset in assetVariants.keys) {
       final File assetFile = asset.lookupAssetFile(_fileSystem);
       final List<_Asset> variants = assetVariants[asset]!;
@@ -495,14 +625,14 @@ class ManifestAssetBundle implements AssetBundle {
         }
       }
     }
-    final materialAssets = <_Asset>[
+    final materialAndFrameworkAssets = <_Asset>[
       if (flutterManifest.usesMaterialDesign) ..._getMaterialFonts(),
       // For all platforms, include the shaders unconditionally. They are
       // small, and whether they're used is determined only by the app source
       // code and not by the Flutter manifest.
-      ..._getMaterialShaders(),
+      ..._getFrameworkShaders(),
     ];
-    for (final asset in materialAssets) {
+    for (final asset in materialAndFrameworkAssets) {
       final File assetFile = asset.lookupAssetFile(_fileSystem);
       assert(assetFile.existsSync(), 'Missing ${assetFile.path}');
       entries[asset.entryUri.path] ??= AssetBundleEntry(
@@ -563,7 +693,7 @@ class ManifestAssetBundle implements AssetBundle {
   }
 
   @override
-  var additionalDependencies = <File>[];
+  List<File> additionalDependencies = <File>[];
   void _setIfChanged(String key, DevFSContent content, AssetKind assetKind) {
     final DevFSContent? oldContent = entries[key]?.content;
     // In the case that the content is unchanged, we want to avoid an overwrite
@@ -606,7 +736,7 @@ class ManifestAssetBundle implements AssetBundle {
     }
   }
 
-  void _setLicenseIfChanged(String combinedLicenses, TargetPlatform? targetPlatform) {
+  void _setLicenseIfChanged(String combinedLicenses, TargetPlatform targetPlatform) {
     // On the web, don't compress the NOTICES file since the client doesn't have
     // dart:io to decompress it. So use the standard _setIfChanged to check if
     // the strings still match.
@@ -672,8 +802,10 @@ class ManifestAssetBundle implements AssetBundle {
     return result;
   }
 
-  List<_Asset> _getMaterialShaders() {
-    final String shaderPath = _fileSystem.path.join(
+  List<_Asset> _getFrameworkShaders() {
+    final result = <_Asset>[];
+
+    final String materialShaderPath = _fileSystem.path.join(
       _flutterRoot,
       'packages',
       'flutter',
@@ -682,21 +814,35 @@ class ManifestAssetBundle implements AssetBundle {
       'material',
       'shaders',
     );
-    // This file will exist in a real invocation unless the git checkout is
-    // corrupted somehow, but unit tests generally don't create this file
-    // in their mock file systems. Leaving it out in those cases is harmless.
-    if (!_fileSystem.directory(shaderPath).existsSync()) {
-      return <_Asset>[];
-    }
-
-    final result = <_Asset>[];
-    for (final String shader in kMaterialShaders) {
-      final Uri entryUri = _fileSystem.path.toUri(shader);
+    if (_fileSystem.directory(materialShaderPath).existsSync()) {
+      // TODO(chunhtai): remove ink_sparkle.frag sideloading.
+      // https://github.com/flutter/flutter/issues/188545.
       result.add(
         _Asset(
-          baseDir: shaderPath,
-          relativeUri: Uri(path: entryUri.pathSegments.last),
-          entryUri: entryUri,
+          baseDir: materialShaderPath,
+          relativeUri: Uri(path: 'ink_sparkle.frag'),
+          entryUri: _fileSystem.path.toUri('shaders/ink_sparkle.frag'),
+          package: null,
+          kind: AssetKind.shader,
+        ),
+      );
+    }
+
+    final String widgetsShaderPath = _fileSystem.path.join(
+      _flutterRoot,
+      'packages',
+      'flutter',
+      'lib',
+      'src',
+      'widgets',
+      'shaders',
+    );
+    if (_fileSystem.directory(widgetsShaderPath).existsSync()) {
+      result.add(
+        _Asset(
+          baseDir: widgetsShaderPath,
+          relativeUri: Uri(path: 'stretch_effect.frag'),
+          entryUri: _fileSystem.path.toUri('shaders/stretch_effect.frag'),
           package: null,
           kind: AssetKind.shader,
         ),
@@ -728,6 +874,7 @@ class ManifestAssetBundle implements AssetBundle {
     String assetBasePath,
     List<Uri> wildcardDirectories,
     Directory projectDirectory, {
+    required TargetPlatform targetPlatform,
     String? flavor,
   }) {
     final List<DeferredComponent>? components = flutterManifest.deferredComponents;
@@ -749,6 +896,7 @@ class ManifestAssetBundle implements AssetBundle {
             componentAssets,
             assetsEntry.uri,
             flavors: assetsEntry.flavors,
+            platforms: assetsEntry.platforms,
             transformers: assetsEntry.transformers,
           );
         } else {
@@ -760,13 +908,15 @@ class ManifestAssetBundle implements AssetBundle {
             componentAssets,
             assetsEntry.uri,
             flavors: assetsEntry.flavors,
+            platforms: assetsEntry.platforms,
             transformers: assetsEntry.transformers,
           );
         }
       }
 
       componentAssets.removeWhere(
-        (_Asset asset, List<_Asset> variants) => !asset.matchesFlavor(flavor),
+        (_Asset asset, List<_Asset> variants) =>
+            !asset.matchesFlavor(flavor) || !asset.matchesPlatform(targetPlatform),
       );
       deferredComponentsAssetVariants[component.name] = componentAssets;
     }
@@ -908,7 +1058,7 @@ class ManifestAssetBundle implements AssetBundle {
     FlutterManifest flutterManifest,
     List<Uri> wildcardDirectories,
     String assetBase,
-    TargetPlatform? targetPlatform, {
+    TargetPlatform targetPlatform, {
     String? packageName,
     Package? attributedPackage,
     required String? flavor,
@@ -929,6 +1079,7 @@ class ManifestAssetBundle implements AssetBundle {
           packageName: packageName,
           attributedPackage: attributedPackage,
           flavors: assetsEntry.flavors,
+          platforms: assetsEntry.platforms,
           transformers: assetsEntry.transformers,
         );
       } else {
@@ -942,9 +1093,48 @@ class ManifestAssetBundle implements AssetBundle {
           packageName: packageName,
           attributedPackage: attributedPackage,
           flavors: assetsEntry.flavors,
+          platforms: assetsEntry.platforms,
           transformers: assetsEntry.transformers,
         );
       }
+    }
+
+    for (final AssetsEntry shaderEntry in flutterManifest.shaders) {
+      final Uri shaderUri = shaderEntry.uri;
+      for (final AssetsEntry assetEntry in flutterManifest.assets) {
+        final String assetPath = assetEntry.uri.path;
+        final String shaderPath = shaderUri.path;
+        if (assetPath == shaderPath) {
+          _logger.printError(
+            'Error: Shader "$shaderPath" is also defined as an asset. Shaders '
+            'should only be defined in the "shaders" section of the '
+            'pubspec.yaml, not in the "assets" section.',
+          );
+          return null;
+        }
+        if (assetPath.endsWith('/') && shaderPath.startsWith(assetPath)) {
+          _logger.printError(
+            'Error: Shader "$shaderPath" is included in the asset directory '
+            '"$assetPath". Shaders should only be defined in the "shaders" '
+            'section of the pubspec.yaml, not in the "assets" section.',
+          );
+          return null;
+        }
+      }
+      _parseAssetFromFile(
+        packageConfig,
+        flutterManifest,
+        assetBase,
+        cache,
+        result,
+        shaderUri,
+        packageName: packageName,
+        attributedPackage: attributedPackage,
+        assetKind: AssetKind.shader,
+        flavors: shaderEntry.flavors,
+        platforms: shaderEntry.platforms,
+        transformers: shaderEntry.transformers,
+      );
     }
 
     result.removeWhere((_Asset asset, List<_Asset> variants) {
@@ -956,24 +1146,17 @@ class ManifestAssetBundle implements AssetBundle {
         );
         return true;
       }
+      if (!asset.matchesPlatform(targetPlatform)) {
+        _logger.printTrace(
+          'Skipping assets entry "${asset.entryUri.path}" since '
+          'its configured platform(s) did not match the target platform.\n'
+          'Configured platforms: ${asset.platforms.join(', ')}\n'
+          'Target platform: ${targetPlatform.osName}\n',
+        );
+        return true;
+      }
       return false;
     });
-
-    for (final Uri shaderUri in flutterManifest.shaders) {
-      _parseAssetFromFile(
-        packageConfig,
-        flutterManifest,
-        assetBase,
-        cache,
-        result,
-        shaderUri,
-        packageName: packageName,
-        attributedPackage: attributedPackage,
-        assetKind: AssetKind.shader,
-        flavors: <String>{},
-        transformers: <AssetTransformerEntry>[],
-      );
-    }
 
     // Add assets referenced in the fonts section of the manifest.
     for (final Font font in flutterManifest.fonts) {
@@ -986,6 +1169,7 @@ class ManifestAssetBundle implements AssetBundle {
           attributedPackage,
           assetKind: AssetKind.font,
           flavors: <String>{},
+          platforms: <String>{},
           transformers: <AssetTransformerEntry>[],
         );
         final File baseAssetFile = baseAsset.lookupAssetFile(_fileSystem);
@@ -1012,14 +1196,47 @@ class ManifestAssetBundle implements AssetBundle {
     String? packageName,
     Package? attributedPackage,
     required Set<String> flavors,
+    required Set<String> platforms,
     required List<AssetTransformerEntry> transformers,
   }) {
     final String directoryPath;
-    _ensureAssetPathIsValid(assetsBaseDir: assetBase, assetUri: assetUri);
-    directoryPath = _fileSystem.path.join(
+    _ensureAssetPathIsValid(assetsBaseDir: assetBase, assetUri: assetUri, packageName: packageName);
+
+    final String localDirectoryPath = _fileSystem.path.join(
       assetBase,
       assetUri.toFilePath(windows: _platform.isWindows),
     );
+
+    final bool isPackageAsset =
+        assetUri.pathSegments.length >= 2 &&
+        assetUri.pathSegments[1].isNotEmpty &&
+        assetUri.pathSegments.first == 'packages' &&
+        !_fileSystem.directory(localDirectoryPath).existsSync();
+
+    String? packageLibPath;
+    String? resolvedPackageName;
+
+    if (isPackageAsset) {
+      final _Asset? packageAsset = _resolvePackageAsset(
+        assetUri,
+        packageConfig,
+        attributedPackage,
+        flavors: flavors,
+        platforms: platforms,
+        transformers: transformers,
+      );
+      if (packageAsset == null) {
+        return;
+      }
+      directoryPath = _fileSystem.path.join(
+        packageAsset.baseDir,
+        packageAsset.relativeUri.toFilePath(windows: _platform.isWindows),
+      );
+      packageLibPath = packageAsset.baseDir;
+      resolvedPackageName = assetUri.pathSegments[1];
+    } else {
+      directoryPath = localDirectoryPath;
+    }
 
     if (!_fileSystem.directory(directoryPath).existsSync()) {
       _logger.printError('Error: unable to find directory entry in pubspec.yaml: $directoryPath');
@@ -1030,8 +1247,15 @@ class ManifestAssetBundle implements AssetBundle {
 
     final Iterable<File> files = entities.whereType<File>();
     for (final file in files) {
-      final String relativePath = _fileSystem.path.relative(file.path, from: assetBase);
-      final uri = Uri.file(relativePath, windows: _platform.isWindows);
+      final Uri uri;
+      if (isPackageAsset) {
+        final String relativePathToLib = _fileSystem.path.relative(file.path, from: packageLibPath);
+        final List<String> parts = _fileSystem.path.split(relativePathToLib);
+        uri = Uri(pathSegments: <String>['packages', resolvedPackageName!, ...parts]);
+      } else {
+        final String relativePath = _fileSystem.path.relative(file.path, from: assetBase);
+        uri = Uri.file(relativePath, windows: _platform.isWindows);
+      }
 
       _parseAssetFromFile(
         packageConfig,
@@ -1044,6 +1268,7 @@ class ManifestAssetBundle implements AssetBundle {
         attributedPackage: attributedPackage,
         originUri: assetUri,
         flavors: flavors,
+        platforms: platforms,
         transformers: transformers,
       );
     }
@@ -1061,6 +1286,7 @@ class ManifestAssetBundle implements AssetBundle {
     Package? attributedPackage,
     AssetKind assetKind = AssetKind.regular,
     required Set<String> flavors,
+    required Set<String> platforms,
     required List<AssetTransformerEntry> transformers,
   }) {
     final _Asset asset = _resolveAsset(
@@ -1072,6 +1298,7 @@ class ManifestAssetBundle implements AssetBundle {
       assetKind: assetKind,
       originUri: originUri,
       flavors: flavors,
+      platforms: platforms,
       transformers: transformers,
     );
 
@@ -1095,6 +1322,7 @@ class ManifestAssetBundle implements AssetBundle {
             package: attributedPackage,
             kind: assetKind,
             flavors: flavors,
+            platforms: platforms,
             transformers: transformers,
           ),
         );
@@ -1175,7 +1403,11 @@ class ManifestAssetBundle implements AssetBundle {
     throwToolExit(errorMessage.toString());
   }
 
-  void _ensureAssetPathIsValid({required String assetsBaseDir, required Uri assetUri}) {
+  void _ensureAssetPathIsValid({
+    required String assetsBaseDir,
+    required Uri assetUri,
+    String? packageName,
+  }) {
     if (!assetUri.isScheme('file') && assetUri.scheme.isNotEmpty) {
       throwToolExit(
         'Asset path "$assetUri" has scheme "${assetUri.scheme}" and is not a valid file or '
@@ -1194,6 +1426,24 @@ class ManifestAssetBundle implements AssetBundle {
         'in the pubspec.yaml to use a relative path.',
       );
     }
+    // An asset declared by a dependency must stay within that package's own directory. A relative
+    // path that escapes the package (e.g. '../secret') would otherwise make the build read and
+    // bundle files from outside the package on the build machine, which the consuming app never
+    // declared. (The absolute-path check above is preserved for all assets.)
+    if (packageName != null) {
+      final String assetPath = assetUri.toFilePath(windows: _platform.isWindows);
+      final String base = _fileSystem.path.canonicalize(assetsBaseDir);
+      final String resolved = _fileSystem.path.canonicalize(
+        _fileSystem.path.join(assetsBaseDir, assetPath),
+      );
+      if (base != resolved && !_fileSystem.path.isWithin(base, resolved)) {
+        throwToolExit(
+          'Asset path "$assetPath" of package '
+          '"$packageName" resolves to a location outside the package directory. Package asset '
+          'paths must stay within the package.',
+        );
+      }
+    }
   }
 
   _Asset _resolveAsset(
@@ -1205,9 +1455,14 @@ class ManifestAssetBundle implements AssetBundle {
     Uri? originUri,
     AssetKind assetKind = AssetKind.regular,
     required Set<String> flavors,
+    required Set<String> platforms,
     required List<AssetTransformerEntry> transformers,
   }) {
-    _ensureAssetPathIsValid(assetsBaseDir: assetsBaseDir, assetUri: assetUri);
+    _ensureAssetPathIsValid(
+      assetsBaseDir: assetsBaseDir,
+      assetUri: assetUri,
+      packageName: packageName,
+    );
     if (assetUri.pathSegments.first == 'packages' &&
         !_fileSystem.isFileSync(
           _fileSystem.path.join(assetsBaseDir, _fileSystem.path.fromUri(assetUri)),
@@ -1221,6 +1476,7 @@ class ManifestAssetBundle implements AssetBundle {
         assetKind: assetKind,
         originUri: originUri,
         flavors: flavors,
+        platforms: platforms,
         transformers: transformers,
       );
       if (packageAsset != null) {
@@ -1240,6 +1496,7 @@ class ManifestAssetBundle implements AssetBundle {
       originUri: originUri,
       kind: assetKind,
       flavors: flavors,
+      platforms: platforms,
       transformers: transformers,
     );
   }
@@ -1251,6 +1508,7 @@ class ManifestAssetBundle implements AssetBundle {
     AssetKind assetKind = AssetKind.regular,
     Uri? originUri,
     Set<String>? flavors,
+    Set<String>? platforms,
     List<AssetTransformerEntry>? transformers,
   }) {
     assert(assetUri.pathSegments.first == 'packages');
@@ -1267,6 +1525,7 @@ class ManifestAssetBundle implements AssetBundle {
           kind: assetKind,
           originUri: originUri,
           flavors: flavors,
+          platforms: platforms,
           transformers: transformers,
         );
       }
@@ -1290,9 +1549,11 @@ class _Asset {
     required this.package,
     this.kind = AssetKind.regular,
     Set<String>? flavors,
+    Set<String>? platforms,
     List<AssetTransformerEntry>? transformers,
   }) : originUri = originUri ?? entryUri,
        flavors = flavors ?? const <String>{},
+       platforms = platforms ?? const <String>{},
        transformers = transformers ?? const <AssetTransformerEntry>[];
 
   final String baseDir;
@@ -1313,6 +1574,8 @@ class _Asset {
   final AssetKind kind;
 
   final Set<String> flavors;
+
+  final Set<String> platforms;
 
   final List<AssetTransformerEntry> transformers;
 
@@ -1342,11 +1605,20 @@ class _Asset {
     return flavors.contains(flavor);
   }
 
+  bool matchesPlatform(TargetPlatform targetPlatform) {
+    if (platforms.isEmpty || targetPlatform == TargetPlatform.tester) {
+      return true;
+    }
+
+    return platforms.contains(targetPlatform.osName);
+  }
+
   bool hasEquivalentFlavorsWith(_Asset other) {
-    final Set<String> assetFlavors = flavors.toSet();
-    final Set<String> otherFlavors = other.flavors.toSet();
-    return assetFlavors.length == otherFlavors.length &&
-        assetFlavors.every((String e) => otherFlavors.contains(e));
+    return setEquals(flavors, other.flavors);
+  }
+
+  bool hasEquivalentPlatformsWith(_Asset other) {
+    return setEquals(platforms, other.platforms);
   }
 
   @override
@@ -1365,11 +1637,13 @@ class _Asset {
         other.relativeUri == relativeUri &&
         other.entryUri == entryUri &&
         other.kind == kind &&
-        hasEquivalentFlavorsWith(other);
+        hasEquivalentFlavorsWith(other) &&
+        hasEquivalentPlatformsWith(other);
   }
 
   @override
-  int get hashCode => Object.hashAll(<Object>[baseDir, relativeUri, entryUri, kind, ...flavors]);
+  int get hashCode =>
+      Object.hashAll(<Object>[baseDir, relativeUri, entryUri, kind, ...flavors, ...platforms]);
 }
 
 // Given an assets directory like this:
@@ -1430,4 +1704,9 @@ class _AssetDirectoryCache {
           .map((File file) => file.path),
     ];
   }
+}
+
+/// Provides access to [AssetBundleFactory].
+abstract interface class AssetBundleFactoryProvider {
+  AssetBundleFactory get assetBundleFactory;
 }

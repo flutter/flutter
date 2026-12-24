@@ -15,6 +15,7 @@ if (is_win) {
 }
 
 import("//build/config/c++/c++.gni")
+import("//build/config/compiler/compiler.gni")
 import("//build/config/profiler.gni")
 import("//build/config/sanitizers/sanitizers.gni")
 import("//build/toolchain/ccache.gni")
@@ -98,6 +99,8 @@ config("compiler") {
       "/guard:cf",  # Enable control flow guard security checks.
     ]
   } else {
+    cflags_c += [ "-std=c11" ]
+
     # Common GCC compiler flags setup.
     # --------------------------------
     cflags += [ "-fno-strict-aliasing" ]  # See http://crbug.com/32204
@@ -116,6 +119,7 @@ config("compiler") {
     } else if (!is_ios && !is_wasm && !is_qnx) {
       cflags += [
         "-fstack-protector",
+
         # 8 is the default, but make this explicit here so that we don't have to
         # go hunting for the flag name if we ever want a value that is
         # different from the default.
@@ -140,6 +144,11 @@ config("compiler") {
     if (is_asan) {
       cflags += [ "-fsanitize=address" ]
       ldflags += [ "-fsanitize=address" ]
+
+      # ASan is deliberately not added to swiftflags.
+      # The Swift frontend emits an ASan version-mismatch guard
+      # (__asan_version_mismatch_check_apple_clang_*) that the engine's clang
+      # ASan runtime doesn't provide, so instrumenting Swift fails to link.
     }
     if (is_hwasan && is_android && current_cpu == "arm64") {
       cflags += [ "-fsanitize=hwaddress" ]
@@ -152,6 +161,7 @@ config("compiler") {
     if (is_tsan) {
       cflags += [ "-fsanitize=thread" ]
       ldflags += [ "-fsanitize=thread" ]
+      swiftflags += [ "-sanitize=thread" ]
     }
     if (is_msan) {
       cflags += [ "-fsanitize=memory" ]
@@ -160,6 +170,10 @@ config("compiler") {
     if (is_ubsan) {
       cflags += [ "-fsanitize=undefined" ]
       ldflags += [ "-fsanitize=undefined" ]
+
+      # UBSan is deliberately not added to swiftflags. The Swift compiler
+      # accepts -sanitize=undefined but emits no UBSan instrumentation for Swift
+      # code.
     }
 
     if (use_custom_libcxx) {
@@ -211,8 +225,6 @@ config("compiler") {
     # Without this, the constructors and destructors of a C++ object inside
     # an Objective C struct won't be called, which is very bad.
     cflags_objcc += [ "-fobjc-call-cxx-cdtors" ]
-
-    cflags_c += [ "-std=c99" ]
 
     ldflags += common_mac_flags
   } else if (is_posix) {
@@ -300,7 +312,8 @@ config("compiler") {
     if (wasm_use_workers) {
       cflags += [ "-sWASM_WORKERS=1" ]
       ldflags += [ "-sWASM_WORKERS=1" ]
-    } if (wasm_shared_memory) {
+    }
+    if (wasm_shared_memory) {
       cflags += [ "-sSHARED_MEMORY=1" ]
       ldflags += [ "-sSHARED_MEMORY=1" ]
     }
@@ -356,9 +369,7 @@ config("compiler") {
   # Linux/Android common flags setup.
   # ---------------------------------
   if (is_linux || is_android || is_qnx) {
-    cflags += [
-      "-fPIC",
-    ]
+    cflags += [ "-fPIC" ]
 
     if (!is_qnx) {
       cflags += [
@@ -382,7 +393,7 @@ config("compiler") {
     if (target_cpu == "arm64") {
       qnx_arch_flags += [
         "-V",
-        "gcc_ntoaarch64le"
+        "gcc_ntoaarch64le",
       ]
     } else {
       assert(false, "Unknown QNX architecture")
@@ -401,6 +412,9 @@ config("compiler") {
       cflags += [ "--target=aarch64-linux-gnu" ]
       ldflags += [ "--target=aarch64-linux-gnu" ]
       cflags += [ "-DBORINGSSL_CLANG_SUPPORTS_DOT_ARCH" ]
+    } else if (current_cpu == "riscv64") {
+      cflags += [ "--target=riscv64-linux-gnu" ]
+      ldflags += [ "--target=riscv64-linux-gnu" ]
     }
   }
 
@@ -435,9 +449,9 @@ config("compiler") {
     # to say that it does. Define them here instead.
     defines += [ "HAVE_SYS_UIO_H" ]
 
-    # When Android requires new flags consider also editing the flags in
-    # the following locations.
-    # Framework plugin_ffi template: packages/flutter_tools/templates/plugin_ffi/src.tmpl/CMakeLists.txt.tmpl
+    # When Android requires new flags consider also editing the flags in the
+    # following locations. Framework plugin_ffi template:
+    # packages/flutter_tools/templates/plugin_ffi/src.tmpl/CMakeLists.txt.tmpl
     # Example PR: https://github.com/flutter/flutter/pull/155508
     # Dart Lang JNI package: pkgs/jni/src/CMakeLists.txt
     # Example PR: https://github.com/dart-lang/native/pull/1615
@@ -474,20 +488,60 @@ config("compiler") {
   # Fuchsia-specific flags setup.
   # -----------------------------
   if (is_fuchsia) {
-    configs = ["//flutter/tools/fuchsia/gn-sdk/src/config:compiler"]
+    configs = [ "//flutter/tools/fuchsia/gn-sdk/src/config:compiler" ]
   }
 
-  asmflags = cflags
+  # Assign compiler flags to asmflags for non-MASM assemblers. Windows x86/x64
+  # uses ml.exe/ml64.exe, which rejects C/C++ compiler flags such as /GS, /FS,
+  # /guard:cf, -m64, and -fcolor-diagnostics (warning A4018).
+  if (!is_win || current_cpu == "arm64") {
+    asmflags = cflags
+  }
+}
+
+# C++ modules (available and enabled by default in C++20 and above) are
+# prohibited by the style guide.
+config("cxx_disable_modules") {
+  disable_modules_flags = [
+    "-fno-modules",
+
+    # Some Clang versions do not disable ObjC modules (as tested by
+    # __has_feature(objc_modules)) when just -fno-modules is present.
+    "-Xclang",
+    "-fno-cxx-modules",
+  ]
+  cflags_c = disable_modules_flags
+  cflags_cc = disable_modules_flags
+  cflags_objc = disable_modules_flags
+  cflags_objcc = disable_modules_flags
 }
 
 config("cxx_version_default") {
   if (is_win) {
-    cc_std = [ "/std:c++17" ]
+    cc_std = [ "/std:c++20" ]
   } else {
-    cc_std = [ "-std=c++17" ]
+    cc_std = [ "-std=c++20" ]
   }
+
+  configs = [ ":cxx_disable_modules" ]
+
   cflags_cc = cc_std
   cflags_objcc = cc_std
+
+  # The following corrections are only in place for targets that have opted into
+  # the default version. These targets have not had to opportunity to upgrade to
+  # a newer version. Targets that have explicitly opted into the newer version
+  # must fix the errors they run into.
+
+  if (is_clang) {
+    extra_warning_flags_cc = [
+      # TODO(174665): Third-party dependency (Angle) needs to patched to work
+      # around this.
+      "-Wno-deprecated-this-capture",
+    ]
+    cflags_cc += extra_warning_flags_cc
+    cflags_objcc += extra_warning_flags_cc
+  }
 }
 
 config("cxx_version_11") {
@@ -528,6 +582,8 @@ config("cxx_version_20") {
   }
   cflags_cc = cc_std
   cflags_objcc = cc_std
+
+  configs = [ ":cxx_disable_modules" ]
 }
 
 config("compiler_arm_fpu") {
@@ -575,8 +631,10 @@ config("runtime_library") {
     # Add libcxx[abi]/include via cflags_cc, cflags_objcc to apply to
     # C++/Obj-C++ only. Adding them via include_dirs is problematic for Swift,
     # whose core libraries expect the Apple SDK C++ headers, module.modulemap.
-    _libcxx_include = rebase_path("//flutter/third_party/libcxx/include", root_build_dir)
-    _libcxxabi_include = rebase_path("//flutter/third_party/libcxxabi/include", root_build_dir)
+    _libcxx_include =
+        rebase_path("//flutter/third_party/libcxx/include", root_build_dir)
+    _libcxxabi_include =
+        rebase_path("//flutter/third_party/libcxxabi/include", root_build_dir)
     cflags_cc += [
       "-nostdinc++",
       "-I" + _libcxx_include,
@@ -588,9 +646,18 @@ config("runtime_library") {
       "-I" + _libcxxabi_include,
     ]
 
-    # Unwind seemes to be in these libraries in Linux.
-    if (!is_linux) {
-      ldflags += [ "-nostdlib++" ]
+    ldflags += [ "-nostdlib++" ]
+
+    if (is_linux) {
+      # Our custom libcxx doesn't include the unwinder, which is included in
+      # libc++.a. Link the libunwind directly.
+      #
+      # Keep libunwind's symbols out of the dynamic symbol table of shared
+      # libraries we link it into.
+      ldflags += [
+        "--unwindlib=libunwind",
+        "-Wl,--exclude-libs,libunwind.a",
+      ]
     }
   }
 
@@ -604,9 +671,7 @@ config("runtime_library") {
 
     ldflags += [ "-nostdlib" ]
 
-    ldflags += [
-      "-Wl,--warn-shared-textrel",
-    ]
+    ldflags += [ "-Wl,--warn-shared-textrel" ]
 
     libs += [
       "c",
@@ -614,7 +679,7 @@ config("runtime_library") {
       "m",
     ]
 
-    lib_dirs += [ "${android_toolchain_root}/lib/clang/18/lib/linux/" ]
+    lib_dirs += [ "${android_toolchain_root}/lib/clang/19/lib/linux/" ]
     current_android_cpu = current_cpu
     if (current_cpu == "arm64") {
       current_android_cpu = "aarch64"
@@ -639,7 +704,7 @@ config("runtime_library") {
 
   # Fuchsia standard library setup.
   if (is_fuchsia) {
-    configs = ["//flutter/tools/fuchsia/gn-sdk/src/config:runtime_library"]
+    configs = [ "//flutter/tools/fuchsia/gn-sdk/src/config:runtime_library" ]
   }
 }
 
@@ -653,6 +718,7 @@ default_warning_flags_cc = []
 if (is_qnx) {
   default_warning_flags_cc += [ "-fpermissive" ]
 }
+
 if (is_win) {
   default_warning_flags += [
     # Permanent.
@@ -968,6 +1034,7 @@ config("optimize") {
     cflags = [ "/O1" ] + common_optimize_on_cflags + [ "/Oi" ]
   } else if (is_ios) {
     cflags = [ "-Os" ] + common_optimize_on_cflags  # Favor size over speed.
+    swiftflags = [ "-Osize" ]
   } else if (is_android || is_fuchsia) {
     cflags = [ "-Oz" ] + common_optimize_on_cflags  # Favor size over speed.
   } else if (is_wasm) {
@@ -977,16 +1044,44 @@ config("optimize") {
       cflags = [ "-O3" ]
     }
   } else {
-    cflags = [ "-O2" ] + common_optimize_on_cflags
+    if (optimize_for_size) {
+      cflags = [ "-Os" ] + common_optimize_on_cflags
+      swiftflags = [ "-Osize" ]
+    } else {
+      cflags = [ "-O2" ] + common_optimize_on_cflags
+      swiftflags = [ "-O" ]
+    }
   }
 
   lto_flags = []
-  if (enable_lto && (is_ios || is_mac || is_android || is_fuchsia || is_wasm)) {
-    lto_flags += [ "-flto" ]
+  if (enable_lto &&
+      (is_linux || is_ios || is_mac || is_android || is_fuchsia || is_wasm)) {
+    if (use_thin_lto) {
+      lto_flags += [ "-flto=thin" ]
+    } else {
+      lto_flags += [ "-flto" ]
+    }
   }
 
   ldflags = common_optimize_on_ldflags + lto_flags
   cflags += lto_flags
+
+  # Windows LTO flags live in the separate "win_thin_lto" config below so that
+  # individual targets can opt out of LTO.
+}
+
+# ThinLTO for Windows. This is a default config for optimized Windows builds
+# (see //build/config/BUILDCONFIG.gn). It is kept separate from "optimize" so
+# that targets can remove it to opt out of LTO.
+#
+# On Windows only ThinLTO is supported. clang-cl emits LLVM bitcode objects
+# and lld-link (see //build/toolchain/win) performs the ThinLTO backend
+# automatically when it sees bitcode inputs, so no LTO specific linker flag is
+# needed.
+config("win_thin_lto") {
+  if (is_win && enable_lto && use_thin_lto) {
+    cflags = [ "-flto=thin" ]
+  }
 }
 
 # Turn off optimizations.
@@ -1013,12 +1108,11 @@ config("no_optimize") {
     # On WASM we don't want to fully deoptimize the debug build because the
     # compiled binary will have some functions with too many local variables
     # and Chrome will reject it.
-    cflags = [
-      "-O1",
-    ]
+    cflags = [ "-O1" ]
     ldflags = common_optimize_on_ldflags
   } else {
     cflags = [ "-O0" ]
+    swiftflags = [ "-Onone" ]
   }
 }
 
@@ -1063,6 +1157,7 @@ config("symbols") {
     }
   } else {
     cflags = [ "-g2" ]
+    asmflags = [ "-g" ]
     if (is_apple) {
       swiftflags = [ "-g" ]
     }
@@ -1075,12 +1170,14 @@ config("minimal_symbols") {
     ldflags = [ "/DEBUG" ]
   } else {
     cflags = [ "-g1" ]
+    asmflags = [ "-g" ]
   }
 }
 
 config("no_symbols") {
   if (!is_win) {
     cflags = [ "-g0" ]
+    asmflags = [ "-g0" ]
   }
 }
 
@@ -1112,6 +1209,7 @@ config("prevent_unsafe_narrowing") {
       "-Wshorten-64-to-32",
       "-Wimplicit-int-conversion",
       "-Wsign-compare",
+
       # Avoid bugs of the form `if (size_t i = size; i >= 0; --i)` while
       # fixing types to be sign-correct.
       "-Wtautological-unsigned-zero-compare",

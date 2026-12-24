@@ -2,12 +2,12 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   testWidgets('ListView can handle shrinking top elements', (WidgetTester tester) async {
-    final ScrollController controller = ScrollController();
+    final controller = ScrollController();
     addTearDown(controller.dispose);
 
     await tester.pumpWidget(
@@ -70,7 +70,7 @@ void main() {
   testWidgets('ListView can handle shrinking top elements with cache extent', (
     WidgetTester tester,
   ) async {
-    final ScrollController controller = ScrollController();
+    final controller = ScrollController();
     addTearDown(controller.dispose);
 
     await tester.pumpWidget(
@@ -115,11 +115,11 @@ void main() {
     expect(controller.offset, equals(1000.0));
     expect(tester.getTopLeft(find.text('4')).dy, equals(200.0));
 
-    controller.jumpTo(300.0);
+    controller.jumpTo(550.0);
     await tester.pump();
 
-    expect(controller.offset, equals(250.0));
-    expect(tester.getTopLeft(find.text('2')).dy, equals(-50.0));
+    expect(controller.offset, equals(480.0));
+    expect(tester.getTopLeft(find.text('2')).dy, equals(-280.0));
 
     controller.jumpTo(50.0);
     await tester.pump();
@@ -129,7 +129,7 @@ void main() {
   });
 
   testWidgets('ListView can handle inserts at 0', (WidgetTester tester) async {
-    final ScrollController controller = ScrollController();
+    final controller = ScrollController();
     addTearDown(controller.dispose);
 
     await tester.pumpWidget(

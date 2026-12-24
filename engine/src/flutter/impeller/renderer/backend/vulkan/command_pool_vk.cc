@@ -74,6 +74,18 @@ CommandPoolVK::~CommandPoolVK() {
     return;
   }
 
+  std::shared_ptr<DeviceHolderVK> device_holder = device_holder_.lock();
+  if (!device_holder) {
+    pool_.release();
+    for (auto& buffer : collected_buffers_) {
+      buffer.release();
+    }
+    for (auto& buffer : unused_command_buffers_) {
+      buffer.release();
+    }
+    return;
+  }
+
   auto const context = context_.lock();
   if (!context) {
     return;
@@ -138,6 +150,7 @@ void CommandPoolVK::CollectCommandBuffer(vk::UniqueCommandBuffer&& buffer) {
 }
 
 void CommandPoolVK::Destroy() {
+  FML_DCHECK(device_holder_.lock());
   Lock lock(pool_mutex_);
   pool_.reset();
 
@@ -211,7 +224,8 @@ std::shared_ptr<CommandPoolVK> CommandPoolRecyclerVK::Get() {
   }
 
   auto const resource = std::make_shared<CommandPoolVK>(
-      std::move(data->pool), std::move(data->buffers), context_);
+      std::move(data->pool), std::move(data->buffers), context_,
+      strong_context->GetDeviceHolder());
   pool_map.emplace(context_hash_, resource);
 
   {
@@ -272,18 +286,30 @@ void CommandPoolRecyclerVK::Reclaim(
     return;
   }
   auto device = strong_context->GetDevice();
+  vk::CommandPoolResetFlags flags;
   if (should_trim) {
     buffers.clear();
-    device.resetCommandPool(pool.get(),
-                            vk::CommandPoolResetFlagBits::eReleaseResources);
-  } else {
-    device.resetCommandPool(pool.get(), {});
+    flags = vk::CommandPoolResetFlagBits::eReleaseResources;
+  }
+  const auto result = device.resetCommandPool(pool.get(), flags);
+  if (result != vk::Result::eSuccess) {
+    VALIDATION_LOG << "Could not reset command pool: " << vk::to_string(result);
   }
 
-  // Move the pool to the recycled list.
-  Lock recycled_lock(recycled_mutex_);
-  recycled_.push_back(
-      RecycledData{.pool = std::move(pool), .buffers = std::move(buffers)});
+  // Move the pool to the recycled list, unless the list is full.
+  {
+    Lock recycled_lock(recycled_mutex_);
+    if (recycled_.size() < kMaxRecycledPools) {
+      recycled_.push_back(
+          RecycledData{.pool = std::move(pool), .buffers = std::move(buffers)});
+      return;
+    }
+  }
+
+  // Otherwise destroy it. The buffers were allocated from the pool, so they
+  // are freed first.
+  buffers.clear();
+  pool.reset();
 }
 
 void CommandPoolRecyclerVK::Dispose() {

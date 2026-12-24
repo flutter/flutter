@@ -17,8 +17,10 @@ part of dart.ui;
   'Migrate to ChannelCallback instead. '
   'This feature was deprecated after v3.11.0-20.0.pre.',
 )
-typedef DrainChannelCallback =
-    Future<void> Function(ByteData? data, PlatformMessageResponseCallback callback);
+typedef DrainChannelCallback = Future<void> Function(
+  ByteData? data,
+  PlatformMessageResponseCallback callback,
+);
 
 /// Signature for [ChannelBuffers.setListener]'s `callback` argument.
 ///
@@ -158,7 +160,7 @@ class _Channel {
   /// true, then returns true. The caller is responsible for showing
   /// the warning message in that case.
   bool _dropOverflowMessages(int lengthLimit) {
-    bool result = false;
+    var result = false;
     while (_queue.length > lengthLimit) {
       final _StoredMessage message = _queue.removeFirst();
       message.invoke(null); // send empty reply to the plugin side
@@ -184,7 +186,7 @@ class _Channel {
   /// use the zone that was current when the callback was
   /// registered.
   void setListener(ChannelCallback callback) {
-    final bool needDrain = _channelCallbackRecord == null;
+    final needDrain = _channelCallbackRecord == null;
     _channelCallbackRecord = _ChannelCallbackRecord(callback);
     if (needDrain && !_draining) {
       _drain();
@@ -421,7 +423,7 @@ class ChannelBuffers {
   )
   Future<void> drain(String name, DrainChannelCallback callback) async {
     final _Channel? channel = _channels[name];
-    while (channel != null && !channel._queue.isEmpty) {
+    while (channel != null && channel._queue.isNotEmpty) {
       final _StoredMessage message = channel.pop();
       await callback(message.data, message.invoke);
     }
@@ -478,7 +480,7 @@ class ChannelBuffers {
         // lengths greater than 253 have more elaborate encoding
         throw Exception('Unrecognized message sent to $kControlChannelName (method name too long)');
       }
-      int index = 2; // where we are in reading the bytes
+      var index = 2; // where we are in reading the bytes
       final String methodName = utf8.decode(bytes.sublist(index, index + methodNameLength));
       index += methodNameLength;
       switch (methodName) {

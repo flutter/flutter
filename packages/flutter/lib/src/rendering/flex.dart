@@ -233,34 +233,26 @@ enum MainAxisAlignment {
   ) {
     assert(itemCount >= 0);
     return switch (this) {
-      MainAxisAlignment.start => flipped ? (freeSpace, spacing) : (0.0, spacing),
+      start => flipped ? (freeSpace, spacing) : (0.0, spacing),
 
-      MainAxisAlignment.end => MainAxisAlignment.start._distributeSpace(
-        freeSpace,
-        itemCount,
-        !flipped,
-        spacing,
-      ),
-      MainAxisAlignment.spaceBetween when itemCount < 2 => MainAxisAlignment.start._distributeSpace(
+      end => start._distributeSpace(freeSpace, itemCount, !flipped, spacing),
+      spaceBetween when itemCount < 2 => start._distributeSpace(
         freeSpace,
         itemCount,
         flipped,
         spacing,
       ),
-      MainAxisAlignment.spaceAround when itemCount == 0 => MainAxisAlignment.start._distributeSpace(
+      spaceAround when itemCount == 0 => start._distributeSpace(
         freeSpace,
         itemCount,
         flipped,
         spacing,
       ),
 
-      MainAxisAlignment.center => (freeSpace / 2.0, spacing),
-      MainAxisAlignment.spaceBetween => (0.0, freeSpace / (itemCount - 1) + spacing),
-      MainAxisAlignment.spaceAround => (freeSpace / itemCount / 2, freeSpace / itemCount + spacing),
-      MainAxisAlignment.spaceEvenly => (
-        freeSpace / (itemCount + 1),
-        freeSpace / (itemCount + 1) + spacing,
-      ),
+      center => (freeSpace / 2.0, spacing),
+      spaceBetween => (0.0, freeSpace / (itemCount - 1) + spacing),
+      spaceAround => (freeSpace / itemCount / 2, freeSpace / itemCount + spacing),
+      spaceEvenly => (freeSpace / (itemCount + 1), freeSpace / (itemCount + 1) + spacing),
     };
   }
 }
@@ -351,13 +343,10 @@ enum CrossAxisAlignment {
   double _getChildCrossAxisOffset(double freeSpace, bool flipped) {
     // This method should not be used to position baseline-aligned children.
     return switch (this) {
-      CrossAxisAlignment.stretch || CrossAxisAlignment.baseline => 0.0,
-      CrossAxisAlignment.start => flipped ? freeSpace : 0.0,
-      CrossAxisAlignment.center => freeSpace / 2,
-      CrossAxisAlignment.end => CrossAxisAlignment.start._getChildCrossAxisOffset(
-        freeSpace,
-        !flipped,
-      ),
+      stretch || baseline => 0.0,
+      start => flipped ? freeSpace : 0.0,
+      center => freeSpace / 2,
+      end => start._getChildCrossAxisOffset(freeSpace, !flipped),
     };
   }
 }
@@ -420,24 +409,16 @@ class RenderFlex extends RenderBox
   /// start of the main axis and the center of the cross axis.
   RenderFlex({
     List<RenderBox>? children,
-    Axis direction = Axis.horizontal,
-    MainAxisSize mainAxisSize = MainAxisSize.max,
-    MainAxisAlignment mainAxisAlignment = MainAxisAlignment.start,
-    CrossAxisAlignment crossAxisAlignment = CrossAxisAlignment.center,
-    TextDirection? textDirection,
-    VerticalDirection verticalDirection = VerticalDirection.down,
-    TextBaseline? textBaseline,
-    Clip clipBehavior = Clip.none,
+    this._direction = Axis.horizontal,
+    this._mainAxisSize = MainAxisSize.max,
+    this._mainAxisAlignment = MainAxisAlignment.start,
+    this._crossAxisAlignment = CrossAxisAlignment.center,
+    this._textDirection,
+    this._verticalDirection = VerticalDirection.down,
+    this._textBaseline,
+    this._clipBehavior = Clip.none,
     double spacing = 0.0,
-  }) : _direction = direction,
-       _mainAxisAlignment = mainAxisAlignment,
-       _mainAxisSize = mainAxisSize,
-       _crossAxisAlignment = crossAxisAlignment,
-       _textDirection = textDirection,
-       _verticalDirection = verticalDirection,
-       _textBaseline = textBaseline,
-       _clipBehavior = clipBehavior,
-       _spacing = spacing,
+  }) : _spacing = spacing,
        assert(spacing >= 0.0) {
     addAll(children);
   }
@@ -717,9 +698,9 @@ class RenderFlex extends RenderBox
       // INTRINSIC MAIN SIZE
       // Intrinsic main size is the smallest size the flex container can take
       // while maintaining the min/max-content contributions of its flex items.
-      double totalFlex = 0.0;
+      var totalFlex = 0.0;
       double inflexibleSpace = spacing * (childCount - 1);
-      double maxFlexFractionSoFar = 0.0;
+      var maxFlexFractionSoFar = 0.0;
       for (RenderBox? child = firstChild; child != null; child = childAfter(child)) {
         final int flex = _getFlex(child);
         totalFlex += flex;
@@ -812,12 +793,12 @@ class RenderFlex extends RenderBox
   }
 
   static int _getFlex(RenderBox child) {
-    final FlexParentData childParentData = child.parentData! as FlexParentData;
+    final childParentData = child.parentData! as FlexParentData;
     return childParentData.flex ?? 0;
   }
 
   static FlexFit _getFit(RenderBox child) {
-    final FlexParentData childParentData = child.parentData! as FlexParentData;
+    final childParentData = child.parentData! as FlexParentData;
     return childParentData.fit ?? FlexFit.tight;
   }
 
@@ -944,6 +925,22 @@ class RenderFlex extends RenderBox
       return sizes.baselineOffset;
     }
 
+    // For non-baseline-aligned, match the logic of computeDistanceToActualBaseline exactly
+    return switch (_direction) {
+      Axis.horizontal => _computeDryDistanceToHighestBaseline(constraints, baseline, sizes),
+      Axis.vertical => _computeDryDistanceToFirstBaseline(constraints, baseline, sizes),
+    };
+  }
+
+  // Dry layout equivalent of defaultComputeDistanceToHighestActualBaseline
+  double? _computeDryDistanceToHighestBaseline(
+    BoxConstraints constraints,
+    TextBaseline baseline,
+    _LayoutSizes sizes,
+  ) {
+    // Simulate the exact logic from defaultComputeDistanceToHighestActualBaseline
+    // The key insight: the actual method uses childParentData.offset.dy, so we need to simulate that
+
     final BoxConstraints nonFlexConstraints = _constraintsForNonFlexChild(constraints);
     BoxConstraints constraintsForChild(RenderBox child) {
       final double? spacePerFlex = sizes.spacePerFlex;
@@ -953,51 +950,111 @@ class RenderFlex extends RenderBox
           : nonFlexConstraints;
     }
 
-    BaselineOffset baselineOffset = BaselineOffset.noBaseline;
-    switch (direction) {
-      case Axis.vertical:
-        final double freeSpace = math.max(0.0, sizes.mainAxisFreeSpace);
-        final bool flipMainAxis = _flipMainAxis;
-        final (double leadingSpaceY, double spaceBetween) = mainAxisAlignment._distributeSpace(
-          freeSpace,
-          childCount,
-          flipMainAxis,
-          spacing,
-        );
-        double y = flipMainAxis
-            ? leadingSpaceY +
-                  (childCount - 1) * spaceBetween +
-                  (sizes.axisSize.mainAxisExtent - sizes.mainAxisFreeSpace)
-            : leadingSpaceY;
-        final double directionUnit = flipMainAxis ? -1.0 : 1.0;
-        for (
-          RenderBox? child = firstChild;
-          baselineOffset == BaselineOffset.noBaseline && child != null;
-          child = childAfter(child)
-        ) {
-          final BoxConstraints childConstraints = constraintsForChild(child);
+    // Simulate the layout positioning logic from performLayout
+    final bool flipMainAxis = _flipMainAxis;
+    final bool flipCrossAxis = _flipCrossAxis;
+    final (RenderBox? Function(RenderBox) nextChild, RenderBox? topLeftChild) = flipMainAxis
+        ? (childBefore, lastChild)
+        : (childAfter, firstChild);
+    final double? baselineOffset = _isBaselineAligned && textBaseline != null
+        ? sizes.baselineOffset
+        : null;
+
+    BaselineOffset minBaseline = BaselineOffset.noBaseline;
+
+    for (var child = topLeftChild; child != null; child = nextChild(child)) {
+      final BoxConstraints childConstraints = constraintsForChild(child);
+      final double? childBaseline = child.getDryBaseline(childConstraints, baseline);
+      if (childBaseline != null) {
+        // Calculate cross-axis position to match performLayout exactly
+        final double? childBaselineOffset = _isBaselineAligned && textBaseline != null
+            ? child.getDryBaseline(childConstraints, textBaseline!)
+            : null;
+        final bool baselineAlign = baselineOffset != null && childBaselineOffset != null;
+
+        final double childCrossPosition;
+        if (baselineAlign) {
+          childCrossPosition = baselineOffset - childBaselineOffset;
+        } else if (crossAxisAlignment == CrossAxisAlignment.baseline &&
+            direction == Axis.horizontal) {
+          // Baseline mode with a child that lacks a baseline: align to the top (dy = 0),
+          // regardless of verticalDirection. Ignore flipCrossAxis here to match performLayout.
           final Size childSize = child.getDryLayout(childConstraints);
-          final double? childBaselineOffset = child.getDryBaseline(childConstraints, baseline);
-          final double additionalY = flipMainAxis ? -childSize.height : 0.0;
-          baselineOffset = BaselineOffset(childBaselineOffset) + y + additionalY;
-          y += directionUnit * (spaceBetween + childSize.height);
-        }
-      case Axis.horizontal:
-        final bool flipCrossAxis = _flipCrossAxis;
-        for (RenderBox? child = firstChild; child != null; child = childAfter(child)) {
-          final BoxConstraints childConstraints = constraintsForChild(child);
-          final BaselineOffset distance = BaselineOffset(
-            child.getDryBaseline(childConstraints, baseline),
+          childCrossPosition = CrossAxisAlignment.start._getChildCrossAxisOffset(
+            sizes.axisSize.crossAxisExtent - _getCrossSize(childSize),
+            false,
           );
-          final double freeCrossAxisSpace =
-              sizes.axisSize.crossAxisExtent - child.getDryLayout(childConstraints).height;
-          final BaselineOffset childBaseline =
-              distance +
-              crossAxisAlignment._getChildCrossAxisOffset(freeCrossAxisSpace, flipCrossAxis);
-          baselineOffset = baselineOffset.minOf(childBaseline);
+        } else {
+          // Non-baseline: respect configured crossAxisAlignment.
+          final Size childSize = child.getDryLayout(childConstraints);
+          childCrossPosition = crossAxisAlignment._getChildCrossAxisOffset(
+            sizes.axisSize.crossAxisExtent - _getCrossSize(childSize),
+            flipCrossAxis,
+          );
         }
+
+        // For horizontal flex: offset.dy = childCrossPosition
+        // This simulates childParentData.offset.dy from the actual method
+        final BaselineOffset candidate = BaselineOffset(childBaseline) + childCrossPosition;
+        minBaseline = minBaseline.minOf(candidate);
+      }
+
+      // Main-axis advancement is irrelevant for highest-baseline computation.
     }
-    return baselineOffset.offset;
+
+    return minBaseline.offset;
+  }
+
+  // Dry layout equivalent of defaultComputeDistanceToFirstActualBaseline
+  double? _computeDryDistanceToFirstBaseline(
+    BoxConstraints constraints,
+    TextBaseline baseline,
+    _LayoutSizes sizes,
+  ) {
+    // We must mimic defaultComputeDistanceToFirstActualBaseline which walks children
+    // in child-list order (not painting order) but uses actual offsets.
+    final BoxConstraints nonFlexConstraints = _constraintsForNonFlexChild(constraints);
+    BoxConstraints constraintsForChild(RenderBox child) {
+      final double? spacePerFlex = sizes.spacePerFlex;
+      final int flex;
+      return spacePerFlex != null && (flex = _getFlex(child)) > 0
+          ? _constraintsForFlexChild(child, constraints, flex * spacePerFlex)
+          : nonFlexConstraints;
+    }
+
+    // First, compute each child's main-axis position in painting order.
+    final double remainingSpace = math.max(0.0, sizes.mainAxisFreeSpace);
+    final bool flipMainAxis = _flipMainAxis;
+    final (double leadingSpace, double betweenSpace) = mainAxisAlignment._distributeSpace(
+      remainingSpace,
+      childCount,
+      flipMainAxis,
+      spacing,
+    );
+
+    final mainPositions = <RenderBox, double>{};
+    final (RenderBox? Function(RenderBox) nextChildPaintOrder, RenderBox? startChild) = flipMainAxis
+        ? (childBefore, lastChild)
+        : (childAfter, firstChild);
+    var pos = leadingSpace;
+    for (var child = startChild; child != null; child = nextChildPaintOrder(child)) {
+      mainPositions[child] = pos;
+      final BoxConstraints cc = constraintsForChild(child);
+      final Size cs = child.getDryLayout(cc);
+      pos += _getMainSize(cs) + betweenSpace;
+    }
+
+    // Then, find the first child with a baseline in child-list order and return its baseline + position.
+    for (RenderBox? child = firstChild; child != null; child = childAfter(child)) {
+      final BoxConstraints cc = constraintsForChild(child);
+      final double? childBaseline = child.getDryBaseline(cc, baseline);
+      if (childBaseline != null) {
+        final double? position = mainPositions[child];
+        // If somehow missing (no children), fall back to leadingSpace.
+        return childBaseline + (position ?? leadingSpace);
+      }
+    }
+    return null;
   }
 
   @override
@@ -1037,11 +1094,11 @@ class RenderFlex extends RenderBox
       while (child != null) {
         final int flex = _getFlex(child);
         if (flex > 0) {
-          final String identity = _direction == Axis.horizontal ? 'row' : 'column';
-          final String axis = _direction == Axis.horizontal ? 'horizontal' : 'vertical';
-          final String dimension = _direction == Axis.horizontal ? 'width' : 'height';
+          final identity = _direction == Axis.horizontal ? 'row' : 'column';
+          final axis = _direction == Axis.horizontal ? 'horizontal' : 'vertical';
+          final dimension = _direction == Axis.horizontal ? 'width' : 'height';
           DiagnosticsNode error, message;
-          final List<DiagnosticsNode> addendum = <DiagnosticsNode>[];
+          final addendum = <DiagnosticsNode>[];
           if (!canFlex && (mainAxisSize == MainAxisSize.max || _getFit(child) == FlexFit.tight)) {
             error = ErrorSummary(
               'RenderFlex children have non-zero flex but incoming $dimension constraints are unbounded.',
@@ -1146,18 +1203,18 @@ class RenderFlex extends RenderBox
         : null;
 
     // The first pass lays out non-flex children and computes total flex.
-    int totalFlex = 0;
+    var totalFlex = 0;
     RenderBox? firstFlexChild;
     _AscentDescent accumulatedAscentDescent = _AscentDescent.none;
     // Initially, accumulatedSize is the sum of the spaces between children in the main axis.
-    _AxisSize accumulatedSize = _AxisSize._(Size(spacing * (childCount - 1), 0.0));
+    var accumulatedSize = _AxisSize._(Size(spacing * (childCount - 1), 0.0));
     for (RenderBox? child = firstChild; child != null; child = childAfter(child)) {
       final int flex;
       if (canFlex && (flex = _getFlex(child)) > 0) {
         totalFlex += flex;
         firstFlexChild ??= child;
       } else {
-        final _AxisSize childSize = _AxisSize.fromSize(
+        final childSize = _AxisSize.fromSize(
           size: layoutChild(child, nonFlexChildConstraints),
           direction: direction,
         );
@@ -1181,11 +1238,7 @@ class RenderFlex extends RenderBox
     // The second pass distributes free space to flexible children.
     final double flexSpace = math.max(0.0, maxMainSize - accumulatedSize.mainAxisExtent);
     final double spacePerFlex = flexSpace / totalFlex;
-    for (
-      RenderBox? child = firstFlexChild;
-      child != null && totalFlex > 0;
-      child = childAfter(child)
-    ) {
+    for (var child = firstFlexChild; child != null && totalFlex > 0; child = childAfter(child)) {
       final int flex = _getFlex(child);
       if (flex == 0) {
         continue;
@@ -1199,7 +1252,7 @@ class RenderFlex extends RenderBox
         constraints,
         maxChildExtent,
       );
-      final _AxisSize childSize = _AxisSize.fromSize(
+      final childSize = _AxisSize.fromSize(
         size: layoutChild(child, childConstraints),
         direction: direction,
       );
@@ -1284,20 +1337,33 @@ class RenderFlex extends RenderBox
 
     // Position all children in visual order: starting from the top-left child and
     // work towards the child that's farthest away from the origin.
-    double childMainPosition = leadingSpace;
-    for (RenderBox? child = topLeftChild; child != null; child = nextChild(child)) {
+    var childMainPosition = leadingSpace;
+    for (var child = topLeftChild; child != null; child = nextChild(child)) {
       final double? childBaselineOffset;
       final bool baselineAlign =
           baselineOffset != null &&
           (childBaselineOffset = child.getDistanceToBaseline(textBaseline!, onlyReal: true)) !=
               null;
-      final double childCrossPosition = baselineAlign
-          ? baselineOffset - childBaselineOffset!
-          : crossAxisAlignment._getChildCrossAxisOffset(
-              crossAxisExtent - _getCrossSize(child.size),
-              flipCrossAxis,
-            );
-      final FlexParentData childParentData = child.parentData! as FlexParentData;
+      final double childCrossPosition;
+      if (baselineAlign) {
+        childCrossPosition = baselineOffset - childBaselineOffset!;
+      } else if (crossAxisAlignment == CrossAxisAlignment.baseline &&
+          direction == Axis.horizontal) {
+        // In a baseline-aligned horizontal flex, a child without a baseline is aligned to the
+        // top of the cross axis (dy = 0), regardless of verticalDirection or crossAxisAlignment.
+        // That is, we intentionally ignore flipCrossAxis here.
+        childCrossPosition = CrossAxisAlignment.start._getChildCrossAxisOffset(
+          crossAxisExtent - _getCrossSize(child.size),
+          false,
+        );
+      } else {
+        // Non-baseline alignment respects the configured crossAxisAlignment.
+        childCrossPosition = crossAxisAlignment._getChildCrossAxisOffset(
+          crossAxisExtent - _getCrossSize(child.size),
+          flipCrossAxis,
+        );
+      }
+      final childParentData = child.parentData! as FlexParentData;
       childParentData.offset = switch (direction) {
         Axis.horizontal => Offset(childMainPosition, childCrossPosition),
         Axis.vertical => Offset(childCrossPosition, childMainPosition),
@@ -1333,7 +1399,7 @@ class RenderFlex extends RenderBox
     );
 
     assert(() {
-      final List<DiagnosticsNode> debugOverflowHints = <DiagnosticsNode>[
+      final debugOverflowHints = <DiagnosticsNode>[
         ErrorDescription('The overflowing $runtimeType has an orientation of $_direction.'),
         ErrorDescription(
           'The edge of the $runtimeType that is overflowing has been marked '

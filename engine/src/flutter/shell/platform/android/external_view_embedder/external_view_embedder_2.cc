@@ -3,14 +3,37 @@
 // found in the LICENSE file.
 
 #include "flutter/shell/platform/android/external_view_embedder/external_view_embedder_2.h"
+
+#include <cmath>
+
 #include "display_list/dl_color.h"
 #include "flow/view_slicer.h"
+#include "flutter/fml/logging.h"
 #include "flutter/fml/synchronization/waitable_event.h"
 #include "flutter/fml/trace_event.h"
 #include "fml/make_copyable.h"
-#include "fml/synchronization/count_down_latch.h"
 
 namespace flutter {
+
+namespace {
+
+// Converts a size in logical pixels to the whole number of physical pixels the
+// platform view should be laid out at.
+//
+// Android view geometry is integral, so this conversion is lossy no matter
+// what, but it must *round* rather than truncate. `size_points * dpr` is
+// computed in double precision from a float `size_points`, so a platform view
+// that exactly covers the screen lands a hair under the physical size (e.g.
+// 1079.99996 for a 1080px wide screen at a device pixel ratio of 2.625).
+// Truncating that drops a pixel off the right and bottom edges, and the Flutter
+// content behind the platform view shows through as a thin line.
+//
+// See https://github.com/flutter/flutter/issues/189834.
+int32_t ToPhysicalPixels(DlScalar size_points, double device_pixel_ratio) {
+  return static_cast<int32_t>(std::round(size_points * device_pixel_ratio));
+}
+
+}  // namespace
 
 AndroidExternalViewEmbedder2::AndroidExternalViewEmbedder2(
     const AndroidContext& android_context,
@@ -72,9 +95,21 @@ void AndroidExternalViewEmbedder2::SubmitFlutterView(
 
   if (!FrameHasPlatformLayers()) {
     frame->Submit();
-    // If the previous frame had platform views, hide the overlay surface.
-    HideOverlayLayerIfNeeded();
-    jni_facade_->applyTransaction();
+    jni_facade_->sealFrameTransactions();
+    // This task must not use `this`: the embedder may be destroyed before the
+    // platform thread gets to run it.
+    task_runners_.GetPlatformTaskRunner()->PostTask(fml::MakeCopyable(
+        [jni_facade = jni_facade_, overlay_layer_state = overlay_layer_state_,
+         views_visible_last_frame = views_visible_last_frame_]() {
+          HideOverlayLayerIfNeeded(jni_facade.get(), overlay_layer_state.get());
+          for (int64_t view_id : views_visible_last_frame) {
+            jni_facade->hidePlatformView2(view_id);
+          }
+
+          jni_facade->swapTransaction();
+          jni_facade->onEndFrame2();
+        }));
+    views_visible_last_frame_.clear();
     return;
   }
 
@@ -90,84 +125,87 @@ void AndroidExternalViewEmbedder2::SubmitFlutterView(
                  view_rects           //
       );
 
-  // If there is no overlay Surface, initialize one on the platform thread. This
-  // will only be done once per application launch, as the singular overlay
-  // surface is never released.
-  if (!surface_pool_->HasLayers()) {
-    std::shared_ptr<fml::CountDownLatch> latch =
-        std::make_shared<fml::CountDownLatch>(1u);
-    task_runners_.GetPlatformTaskRunner()->PostTask(
-        fml::MakeCopyable([&, latch]() {
-          surface_pool_->GetLayer(context, android_context_, jni_facade_,
-                                  surface_factory_);
-          latch->CountDown();
-        }));
-    latch->Wait();
-  }
   surface_pool_->ResetLayers();
 
-  // Create Overlay frame. If overlay surface creation failed,
-  // all this work must be skipped.
+  // Create the overlay frame on the raster thread when an overlay slice is
+  // present. The backing SurfaceControl is reparented to the root surface on
+  // the platform thread when the frame's transactions are committed.
+  std::shared_ptr<OverlayLayer> overlay_layer;
   std::unique_ptr<SurfaceFrame> overlay_frame;
-  if (surface_pool_->HasLayers()) {
-    for (size_t i = 0; i < composition_order_.size(); i++) {
-      int64_t view_id = composition_order_[i];
-      std::unordered_map<int64_t, DlRect>::const_iterator overlay =
-          overlay_layers.find(view_id);
+  for (size_t i = 0; i < composition_order_.size(); i++) {
+    int64_t view_id = composition_order_[i];
+    std::unordered_map<int64_t, DlRect>::const_iterator overlay =
+        overlay_layers.find(view_id);
 
-      if (overlay == overlay_layers.end()) {
-        continue;
-      }
-      if (overlay_frame == nullptr) {
-        std::shared_ptr<OverlayLayer> layer = surface_pool_->GetLayer(
-            context, android_context_, jni_facade_, surface_factory_);
-        overlay_frame = layer->surface->AcquireFrame(frame_size_);
-        overlay_frame->Canvas()->Clear(flutter::DlColor::kTransparent());
-      }
-
-      DlCanvas* overlay_canvas = overlay_frame->Canvas();
-      int restore_count = overlay_canvas->GetSaveCount();
-      overlay_canvas->Save();
-      overlay_canvas->ClipRect(overlay->second);
-
-      // For all following platform views that would cover this overlay,
-      // emulate the effect by adding a difference clip. This makes the
-      // overlays appear as if they are under the platform view, when in
-      // reality there is only a single layer.
-      for (size_t j = i + 1; j < composition_order_.size(); j++) {
-        DlRect view_rect = GetViewRect(composition_order_[j], view_params_);
-        overlay_canvas->ClipRect(view_rect, DlClipOp::kDifference);
-      }
-
-      slices_[view_id]->render_into(overlay_canvas);
-      overlay_canvas->RestoreToCount(restore_count);
+    if (overlay == overlay_layers.end()) {
+      continue;
     }
+    if (overlay_frame == nullptr) {
+      overlay_layer = surface_pool_->GetLayer(context, android_context_,
+                                              jni_facade_, surface_factory_);
+      if (overlay_layer == nullptr || overlay_layer->surface == nullptr) {
+        FML_LOG(WARNING)
+            << "Failed to acquire overlay layer; dropping overlay content for "
+               "this frame.";
+        break;
+      }
+      overlay_frame = overlay_layer->surface->AcquireFrame(frame_size_);
+      if (overlay_frame == nullptr) {
+        FML_DLOG(WARNING)
+            << "Failed to acquire overlay frame; dropping overlay content for "
+               "this frame.";
+        break;
+      }
+      overlay_frame->Canvas()->Clear(flutter::DlColor::kTransparent());
+    }
+
+    DlCanvas* overlay_canvas = overlay_frame->Canvas();
+    int restore_count = overlay_canvas->GetSaveCount();
+    overlay_canvas->Save();
+    overlay_canvas->ClipRect(overlay->second);
+
+    // For all following platform views that would cover this overlay,
+    // emulate the effect by adding a difference clip. This makes the
+    // overlays appear as if they are under the platform view, when in
+    // reality there is only a single layer.
+    for (size_t j = i + 1; j < composition_order_.size(); j++) {
+      DlRect view_rect = GetViewRect(composition_order_[j], view_params_);
+      overlay_canvas->ClipRect(view_rect, DlClipOp::kDifference);
+    }
+
+    slices_[view_id]->render_into(overlay_canvas);
+    overlay_canvas->RestoreToCount(restore_count);
   }
-  bool overlay_layer_has_content_this_frame_;
+  const bool overlay_layer_has_content_this_frame = (overlay_frame != nullptr);
   if (overlay_frame != nullptr) {
     overlay_frame->set_submit_info({.frame_boundary = false});
     overlay_frame->Submit();
-    overlay_layer_has_content_this_frame_ = true;
-  } else {
-    overlay_layer_has_content_this_frame_ = false;
   }
-  frame->Submit();
 
+  frame->Submit();
+  // Every path that posts a platform task calling swapTransaction() must call
+  // sealFrameTransactions() once to keep the per-frame queue paired 1:1.
+  jni_facade_->sealFrameTransactions();
+  // This task must not use `this`: the embedder may be destroyed before the
+  // platform thread gets to run it.
   task_runners_.GetPlatformTaskRunner()->PostTask(fml::MakeCopyable(
-      [&, composition_order = composition_order_, view_params = view_params_,
+      [composition_order = composition_order_, view_params = view_params_,
        jni_facade = jni_facade_, device_pixel_ratio = device_pixel_ratio_,
        slices = std::move(slices_),
-       overlay_layer_has_content_this_frame_]() -> void {
-        jni_facade->swapTransaction();
-
-        if (overlay_layer_has_content_this_frame_) {
-          ShowOverlayLayerIfNeeded();
+       views_visible_last_frame = views_visible_last_frame_,
+       overlay_layer_state = overlay_layer_state_,
+       overlay_layer_has_content_this_frame]() mutable -> void {
+        if (overlay_layer_has_content_this_frame) {
+          ShowOverlayLayerIfNeeded(jni_facade.get(), overlay_layer_state.get());
         } else {
-          HideOverlayLayerIfNeeded();
+          HideOverlayLayerIfNeeded(jni_facade.get(), overlay_layer_state.get());
         }
 
         for (int64_t view_id : composition_order) {
-          DlRect view_rect = GetViewRect(view_id, view_params);
+          // Round, rather than truncate, the bounds onto the pixel grid. See
+          // `ToPhysicalPixels` for why.
+          const DlIRect view_rect =
+              DlIRect::Round(GetViewRect(view_id, view_params));
           const EmbeddedViewParams& params = view_params.at(view_id);
           jni_facade->onDisplayPlatformView2(
               view_id,                //
@@ -175,13 +213,25 @@ void AndroidExternalViewEmbedder2::SubmitFlutterView(
               view_rect.GetY(),       //
               view_rect.GetWidth(),   //
               view_rect.GetHeight(),  //
-              params.sizePoints().width * device_pixel_ratio,
-              params.sizePoints().height * device_pixel_ratio,
+              ToPhysicalPixels(params.sizePoints().width, device_pixel_ratio),
+              ToPhysicalPixels(params.sizePoints().height, device_pixel_ratio),
               params.mutatorsStack()  //
           );
+          // Remove from views visible last frame, so we can hide the rest.
+          views_visible_last_frame.erase(view_id);
         }
-        jni_facade_->onEndFrame2();
+        // Hide views that were visible last frame, but not in this frame.
+        for (int64_t view_id : views_visible_last_frame) {
+          jni_facade->hidePlatformView2(view_id);
+        }
+
+        jni_facade->swapTransaction();
+        jni_facade->onEndFrame2();
       }));
+
+  views_visible_last_frame_.clear();
+  views_visible_last_frame_.insert(composition_order_.begin(),
+                                   composition_order_.end());
 }
 
 // |ExternalViewEmbedder|
@@ -216,10 +266,16 @@ void AndroidExternalViewEmbedder2::PrepareFlutterView(
     double device_pixel_ratio) {
   Reset();
 
-  // The surface size changed. Therefore, destroy existing surfaces as
-  // the existing surfaces in the pool can't be recycled.
+  // The singular overlay surface is persistent, so it is resized in place by
+  // |SurfacePool::GetLayer| rather than destroyed and recreated here.
   if (frame_size_ != frame_size) {
-    DestroySurfaces();
+    // This should not block to prevent deadlocks with
+    // setViewportMetrics.
+    task_runners_.GetPlatformTaskRunner()->PostTask(fml::MakeCopyable(
+        [jni_facade = jni_facade_, frame_size = frame_size]() {
+          jni_facade->MaybeResizeSurfaceView(frame_size.width,
+                                             frame_size.height);
+        }));
   }
   surface_pool_->SetFrameSize(frame_size);
 
@@ -249,30 +305,36 @@ void AndroidExternalViewEmbedder2::Teardown() {
 
 // |ExternalViewEmbedder|
 void AndroidExternalViewEmbedder2::DestroySurfaces() {
-  if (!surface_pool_->HasLayers()) {
+  if (!surface_pool_->HasLayers() && !surface_pool_->HasJavaOverlay()) {
     return;
   }
   fml::AutoResetWaitableEvent latch;
-  fml::TaskRunner::RunNowOrPostTask(task_runners_.GetPlatformTaskRunner(),
-                                    [&]() {
-                                      surface_pool_->DestroyLayers(jni_facade_);
-                                      latch.Signal();
-                                    });
+  fml::TaskRunner::RunNowOrPostTask(
+      task_runners_.GetPlatformTaskRunner(), [&]() {
+        surface_pool_->DestroyLayers(jni_facade_);
+        *overlay_layer_state_ = OverlayLayerState::kDestroyed;
+        latch.Signal();
+      });
   latch.Wait();
-  overlay_layer_is_shown_ = false;
+  overlay_layer_state_ =
+      std::make_shared<OverlayLayerState>(OverlayLayerState::kHidden);
 }
 
-void AndroidExternalViewEmbedder2::ShowOverlayLayerIfNeeded() {
-  if (!overlay_layer_is_shown_) {
-    jni_facade_->showOverlaySurface2();
-    overlay_layer_is_shown_ = true;
+void AndroidExternalViewEmbedder2::ShowOverlayLayerIfNeeded(
+    PlatformViewAndroidJNI* jni_facade,
+    OverlayLayerState* state) {
+  if (*state == OverlayLayerState::kHidden) {
+    jni_facade->showOverlaySurface2();
+    *state = OverlayLayerState::kShown;
   }
 }
 
-void AndroidExternalViewEmbedder2::HideOverlayLayerIfNeeded() {
-  if (overlay_layer_is_shown_) {
-    jni_facade_->hideOverlaySurface2();
-    overlay_layer_is_shown_ = false;
+void AndroidExternalViewEmbedder2::HideOverlayLayerIfNeeded(
+    PlatformViewAndroidJNI* jni_facade,
+    OverlayLayerState* state) {
+  if (*state == OverlayLayerState::kShown) {
+    jni_facade->hideOverlaySurface2();
+    *state = OverlayLayerState::kHidden;
   }
 }
 

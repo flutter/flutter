@@ -11,18 +11,12 @@
 
 #import "flutter/shell/platform/darwin/common/InternalFlutterSwiftCommon/InternalFlutterSwiftCommon.h"
 #import "flutter/shell/platform/darwin/common/framework/Headers/FlutterMacros.h"
+#import "flutter/shell/platform/darwin/ios/InternalFlutterSwift/InternalFlutterSwift.h"
 
 FLUTTER_ASSERT_ARC
 
-@interface DisplayLinkManager : NSObject
-@property(class, nonatomic, readonly) BOOL maxRefreshRateEnabledOnIPhone;
-+ (double)displayRefreshRate;
-@end
-
 @class FlutterTexture;
 @class FlutterDrawable;
-
-extern CFTimeInterval display_link_target;
 
 @interface FlutterMetalLayer () {
   id<MTLDevice> _preferredDevice;
@@ -30,28 +24,12 @@ extern CFTimeInterval display_link_target;
 
   NSUInteger _nextDrawableId;
 
+  // Access to these variables must be synchronized.
   NSMutableSet<FlutterTexture*>* _availableTextures;
   NSUInteger _totalTextures;
-
   FlutterTexture* _front;
-
-  // There must be a CADisplayLink scheduled *on main thread* otherwise
-  // core animation only updates layers 60 times a second.
-  CADisplayLink* _displayLink;
-  NSUInteger _displayLinkPauseCountdown;
-
-  // Used to track whether the content was set during this display link.
-  // When unlocking phone the layer (main thread) display link and raster thread
-  // display link get out of sync for several seconds. Even worse, layer display
-  // link does not seem to reflect actual vsync. Forcing the layer link
-  // to max rate (instead range) temporarily seems to fix the issue.
-  BOOL _didSetContentsDuringThisDisplayLinkPeriod;
-
-  // Whether layer displayLink is forced to max rate.
-  BOOL _displayLinkForcedMaxRate;
 }
 
-- (void)onDisplayLink:(CADisplayLink*)link;
 - (void)presentTexture:(FlutterTexture*)texture;
 - (void)returnTexture:(FlutterTexture*)texture;
 
@@ -157,26 +135,6 @@ extern CFTimeInterval display_link_target;
 
 @end
 
-@interface FlutterMetalLayerDisplayLinkProxy : NSObject {
-  __weak FlutterMetalLayer* _layer;
-}
-
-@end
-
-@implementation FlutterMetalLayerDisplayLinkProxy
-- (instancetype)initWithLayer:(FlutterMetalLayer*)layer {
-  if (self = [super init]) {
-    _layer = layer;
-  }
-  return self;
-}
-
-- (void)onDisplayLink:(CADisplayLink*)link {
-  [_layer onDisplayLink:link];
-}
-
-@end
-
 @implementation FlutterMetalLayer
 
 - (instancetype)init {
@@ -186,11 +144,6 @@ extern CFTimeInterval display_link_target;
     self.pixelFormat = MTLPixelFormatBGRA8Unorm;
     _availableTextures = [[NSMutableSet alloc] init];
 
-    FlutterMetalLayerDisplayLinkProxy* proxy =
-        [[FlutterMetalLayerDisplayLinkProxy alloc] initWithLayer:self];
-    _displayLink = [CADisplayLink displayLinkWithTarget:proxy selector:@selector(onDisplayLink:)];
-    [self setMaxRefreshRate:DisplayLinkManager.displayRefreshRate forceMax:NO];
-    [_displayLink addToRunLoop:[NSRunLoop currentRunLoop] forMode:NSRunLoopCommonModes];
     [[NSNotificationCenter defaultCenter] addObserver:self
                                              selector:@selector(didEnterBackground:)
                                                  name:UIApplicationDidEnterBackgroundNotification
@@ -200,40 +153,7 @@ extern CFTimeInterval display_link_target;
 }
 
 - (void)dealloc {
-  [_displayLink invalidate];
   [[NSNotificationCenter defaultCenter] removeObserver:self];
-}
-
-- (void)setMaxRefreshRate:(double)refreshRate forceMax:(BOOL)forceMax {
-  // This is copied from vsync_waiter_ios.mm. The vsync waiter has display link scheduled on UI
-  // thread which does not trigger actual core animation frame. As a workaround FlutterMetalLayer
-  // has it's own displaylink scheduled on main thread, which is used to trigger core animation
-  // frame allowing for 120hz updates.
-  if (!DisplayLinkManager.maxRefreshRateEnabledOnIPhone) {
-    return;
-  }
-  double maxFrameRate = fmax(refreshRate, 60);
-  double minFrameRate = fmax(maxFrameRate / 2, 60);
-  if (@available(iOS 15.0, *)) {
-    _displayLink.preferredFrameRateRange =
-        CAFrameRateRangeMake(forceMax ? maxFrameRate : minFrameRate, maxFrameRate, maxFrameRate);
-  } else {
-    _displayLink.preferredFramesPerSecond = maxFrameRate;
-  }
-}
-
-- (void)onDisplayLink:(CADisplayLink*)link {
-  _didSetContentsDuringThisDisplayLinkPeriod = NO;
-  // Do not pause immediately, this seems to prevent 120hz while touching.
-  if (_displayLinkPauseCountdown == 3) {
-    _displayLink.paused = YES;
-    if (_displayLinkForcedMaxRate) {
-      [self setMaxRefreshRate:DisplayLinkManager.displayRefreshRate forceMax:NO];
-      _displayLinkForcedMaxRate = NO;
-    }
-  } else {
-    ++_displayLinkPauseCountdown;
-  }
 }
 
 - (BOOL)isKindOfClass:(Class)aClass {
@@ -248,20 +168,25 @@ extern CFTimeInterval display_link_target;
 }
 
 - (void)setDrawableSize:(CGSize)drawableSize {
-  [_availableTextures removeAllObjects];
-  _front = nil;
-  _totalTextures = 0;
-  _drawableSize = drawableSize;
+  @synchronized(self) {
+    [_availableTextures removeAllObjects];
+    _front = nil;
+    _totalTextures = 0;
+    _drawableSize = drawableSize;
+  }
 }
 
 - (void)didEnterBackground:(id)notification {
-  [_availableTextures removeAllObjects];
-  _totalTextures = _front != nil ? 1 : 0;
-  _displayLink.paused = YES;
+  @synchronized(self) {
+    [_availableTextures removeAllObjects];
+    _totalTextures = _front != nil ? 1 : 0;
+  }
 }
 
 - (CGSize)drawableSize {
-  return _drawableSize;
+  @synchronized(self) {
+    return _drawableSize;
+  }
 }
 
 - (IOSurface*)createIOSurface {
@@ -398,6 +323,14 @@ extern CFTimeInterval display_link_target;
 }
 
 - (void)presentOnMainThread:(FlutterTexture*)texture {
+  if (texture.texture.width != _drawableSize.width ||
+      texture.texture.height != _drawableSize.height) {
+    // This texture was created with an old size, but the view has since been
+    // resized. Do not present this stale frame to avoid distortion. The texture
+    // will be correctly recycled on the next frame.
+    return;
+  }
+
   // This is needed otherwise frame gets skipped on touch begin / end. Go figure.
   // Might also be placebo
   [self setNeedsDisplay];
@@ -406,18 +339,14 @@ extern CFTimeInterval display_link_target;
   [CATransaction setDisableActions:YES];
   self.contents = texture.surface;
   [CATransaction commit];
-  _displayLink.paused = NO;
-  _displayLinkPauseCountdown = 0;
-  if (!_didSetContentsDuringThisDisplayLinkPeriod) {
-    _didSetContentsDuringThisDisplayLinkPeriod = YES;
-  } else if (!_displayLinkForcedMaxRate) {
-    _displayLinkForcedMaxRate = YES;
-    [self setMaxRefreshRate:DisplayLinkManager.displayRefreshRate forceMax:YES];
-  }
 }
 
 - (void)presentTexture:(FlutterTexture*)texture {
   @synchronized(self) {
+    if (texture.texture.width != _drawableSize.width ||
+        texture.texture.height != _drawableSize.height) {
+      return;
+    }
     if (_front != nil) {
       [_availableTextures addObject:_front];
     }
@@ -435,8 +364,14 @@ extern CFTimeInterval display_link_target;
 }
 
 - (void)returnTexture:(FlutterTexture*)texture {
+  if (texture == nil) {
+    return;
+  }
   @synchronized(self) {
-    [_availableTextures addObject:texture];
+    if (texture.texture.width == _drawableSize.width &&
+        texture.texture.height == _drawableSize.height) {
+      [_availableTextures addObject:texture];
+    }
   }
 }
 

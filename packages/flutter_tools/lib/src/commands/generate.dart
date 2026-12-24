@@ -2,13 +2,13 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-import '../globals.dart' as globals;
 import '../runner/flutter_command.dart';
 
-class GenerateCommand extends FlutterCommand {
-  GenerateCommand() {
-    usesTargetOption();
+class GenerateCommand extends FlutterCommand<FlutterCommandContext> {
+  GenerateCommand({required super.context}) {
+    CommonOptions.target.addTo(argParser);
   }
+
   @override
   String get description => 'run code generators.';
 
@@ -20,8 +20,8 @@ class GenerateCommand extends FlutterCommand {
 
   @override
   Future<FlutterCommandResult> runCommand() async {
-    globals.printError(
-      '"flutter generate" is deprecated, use "dart pub run build_runner" instead. '
+    context.logger.printError(
+      '"flutter generate" is deprecated, use "dart run build_runner" instead. '
       'The following dependencies must be added to dev_dependencies in pubspec.yaml:\n'
       'build_runner: ^1.10.0\n'
       'including all dependencies under the "builders" key',

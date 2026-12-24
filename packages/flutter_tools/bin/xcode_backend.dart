@@ -17,6 +17,29 @@ void main(List<String> arguments) {
   ).run();
 }
 
+enum XcodeBuildCommand {
+  build('build', true),
+  prepare('prepare', true),
+  thin('thin'),
+  embed('embed', true),
+  embedAndThin('embed_and_thin', true),
+  buildAddToApp('build-add-to-app'),
+  testVmServiceBonjourService('test_vm_service_bonjour_service');
+
+  const XcodeBuildCommand(this.command, [this.requiresGeneratedXcconfigImport = false]);
+  final String command;
+  final bool requiresGeneratedXcconfigImport;
+
+  static XcodeBuildCommand? tryParse(String command) {
+    for (final XcodeBuildCommand value in values) {
+      if (value.command == command) {
+        return value;
+      }
+    }
+    return null;
+  }
+}
+
 /// Container for script arguments and environment variables.
 ///
 /// All interactions with the platform are broken into individual methods that
@@ -43,42 +66,71 @@ class Context {
       exit(-1);
     }
 
-    final String subCommand = validateCommand(arguments[0]);
+    final XcodeBuildCommand subCommand = validateCommand(arguments[0]);
     final String? platformName = arguments.length < 2 ? null : arguments[1];
     final TargetPlatform platform = parsePlatform(platformName);
+    if (subCommand.requiresGeneratedXcconfigImport) {
+      validateGeneratedBuildSettings(platform);
+    }
     switch (subCommand) {
-      case 'build':
-        buildApp(platform);
-      case 'prepare':
-        prepare(platform);
-      case 'thin':
+      case XcodeBuildCommand.build:
+        buildApp(platform, 'build');
+      case XcodeBuildCommand.prepare:
+        unpackFor(platform, 'prepare');
+      case XcodeBuildCommand.buildAddToApp:
+        buildForNativeApp(platform);
+      case XcodeBuildCommand.thin:
         // No-op, thinning is handled during the bundle asset assemble build target.
         break;
-      case 'embed':
-      case 'embed_and_thin':
+      case XcodeBuildCommand.embed:
+      case XcodeBuildCommand.embedAndThin:
         // Thinning is handled during the bundle asset assemble build target, so just embed.
         embedFlutterFrameworks(platform);
-      case 'test_vm_service_bonjour_service':
+      case XcodeBuildCommand.testVmServiceBonjourService:
         // Exposed for integration testing only.
         addVmServiceBonjourService();
     }
   }
 
+  /// If any of these are missing from the environment, the Xcode project's
+  /// build configurations are not correctly including the generated xcconfig,
+  /// and the build would otherwise continue in a broken state (no app version,
+  /// dropped dart-defines, wrong target, etc).
+  static const List<String> requiredGeneratedBuildSettings = <String>[
+    'FLUTTER_ROOT',
+    'FLUTTER_BUILD_DIR',
+    'FLUTTER_BUILD_NAME',
+    'FLUTTER_BUILD_NUMBER',
+  ];
+
+  void validateGeneratedBuildSettings(TargetPlatform platform) {
+    final bool hasMissingSettings = requiredGeneratedBuildSettings.any(
+      (String setting) => environment[setting] == null,
+    );
+    if (!hasMissingSettings) {
+      return;
+    }
+    final includeDirective = platform == TargetPlatform.macos
+        ? '#include "ephemeral/Flutter-Generated.xcconfig"'
+        : '#include "Generated.xcconfig"';
+    echoXcodeError(
+      'Missing Flutter build settings. Run "flutter build ${platform.name} --config-only" '
+      'to regenerate the Flutter xcconfig files, and verify the build configuration for '
+      'the current scheme includes $includeDirective.',
+    );
+    exitApp(-1);
+  }
+
   /// Validates the command argument matches one of the possible commands.
   /// Returns null if not.
-  String validateCommand(String command) {
-    switch (command) {
-      case 'build':
-      case 'prepare':
-      case 'thin':
-      case 'embed':
-      case 'embed_and_thin':
-      case 'test_vm_service_bonjour_service':
-        return command;
-      default:
-        echoXcodeError(incompatibleErrorMessage);
-        exit(-1);
+  XcodeBuildCommand validateCommand(String command) {
+    final XcodeBuildCommand? parsedCommand = XcodeBuildCommand.tryParse(command);
+    if (parsedCommand == null) {
+      echoXcodeError(incompatibleErrorMessage);
+      exit(-1);
     }
+
+    return parsedCommand;
   }
 
   /// Converts the [platformName] argument to a [TargetPlatform]. If there is
@@ -222,6 +274,10 @@ class Context {
     // Use FLUTTER_BUILD_MODE if it's set, otherwise use the Xcode build configuration name
     // This means that if someone wants to use an Xcode build config other than Debug/Profile/Release,
     // they _must_ set FLUTTER_BUILD_MODE so we know what type of artifact to build.
+
+    // NOTE: If you modify this function, you should likely also update the equivalent implementation in
+    // packages/flutter_tools/templates/add_to_app/darwin/Tools/FlutterToolHelper/FlutterToolHelper.swift.tmpl
+
     final String? buildMode = (environment['FLUTTER_BUILD_MODE'] ?? environment['CONFIGURATION'])
         ?.toLowerCase();
 
@@ -269,6 +325,14 @@ class Context {
     ]);
   }
 
+  /// Call `flutter assemble` from a build script in a native app (add-to-app).
+  /// After building the App.framework, embed it and the Flutter framework into the app.
+  /// This does a combination of the `build` and `embed_and_thin` commands in a single build script.
+  void buildForNativeApp(TargetPlatform platform) {
+    buildApp(platform, 'build-add-to-app');
+    embedFlutterFrameworks(platform);
+  }
+
   /// Embeds the App.framework, Flutter/FlutterMacOS.framework, and any native
   /// asset frameworks into the app.
   ///
@@ -283,19 +347,22 @@ class Context {
     final xcodeFrameworksDir =
         '${environment['TARGET_BUILD_DIR']}/${environment['FRAMEWORKS_FOLDER_PATH']}';
     runSync('mkdir', <String>['-p', '--', xcodeFrameworksDir]);
-    runRsync('${environment['BUILT_PRODUCTS_DIR']}/App.framework', xcodeFrameworksDir);
 
     final String? expandedCodeSignIdentity = environment['EXPANDED_CODE_SIGN_IDENTITY'];
-
     final bool codesign =
         platform == TargetPlatform.macos &&
         expandedCodeSignIdentity != null &&
         expandedCodeSignIdentity.isNotEmpty &&
         environment['CODE_SIGNING_REQUIRED'] != 'NO';
 
+    _embedAppFramework(xcodeFrameworksDir, codesign ? expandedCodeSignIdentity : null);
+    _embedVmServiceFramework(xcodeFrameworksDir, codesign ? expandedCodeSignIdentity : null);
+
     // Embed the actual Flutter.framework that the Flutter app expects to run against,
-    // which could be a local build or an arch/type specific build.
+    // which could be a local build or an arch/type-specific build.
     switch (platform) {
+      // NOTE: If you modify the rsync logic here, you should likely also update the equivalent implementation in
+      // packages/flutter_tools/templates/add_to_app/darwin/Tools/FlutterToolHelper/FlutterAssembleToolHelper.swift.tmpl
       case TargetPlatform.ios:
         runRsync('${environment['BUILT_PRODUCTS_DIR']}/Flutter.framework', '$xcodeFrameworksDir/');
       case TargetPlatform.macos:
@@ -306,7 +373,6 @@ class Context {
         );
 
         if (codesign) {
-          _codesignFramework(expandedCodeSignIdentity, '$xcodeFrameworksDir/App.framework/App');
           _codesignFramework(
             expandedCodeSignIdentity,
             '$xcodeFrameworksDir/FlutterMacOS.framework/FlutterMacOS',
@@ -326,22 +392,57 @@ class Context {
     }
   }
 
+  void _embedAppFramework(String xcodeFrameworksDir, String? expandedCodeSignIdentity) {
+    runRsync('${environment['BUILT_PRODUCTS_DIR']}/App.framework', xcodeFrameworksDir);
+    if (expandedCodeSignIdentity != null) {
+      _codesignFramework(expandedCodeSignIdentity, '$xcodeFrameworksDir/App.framework/App');
+    }
+  }
+
+  static const _kVmServiceFrameworkName = 'VMService.framework';
+  static const _kVmServiceExecutableName = 'VMService';
+
+  /// Embeds VMService.framework from BUILT_PRODUCTS_DIR into the Xcode Frameworks
+  /// directory when present in profile mode, or removes any stale copy in other modes.
+  void _embedVmServiceFramework(String xcodeFrameworksDir, String? expandedCodeSignIdentity) {
+    if (parseFlutterBuildMode() != 'profile') {
+      final Directory embeddedVmServiceFramework = directoryFromPath(
+        '$xcodeFrameworksDir/$_kVmServiceFrameworkName',
+      );
+      if (embeddedVmServiceFramework.existsSync()) {
+        embeddedVmServiceFramework.deleteSync(recursive: true);
+      }
+      return;
+    }
+    final String? builtProductsDir = environment['BUILT_PRODUCTS_DIR'];
+    if (builtProductsDir == null) {
+      return;
+    }
+    final vmServiceFrameworkPath = '$builtProductsDir/$_kVmServiceFrameworkName';
+    if (!directoryFromPath(vmServiceFrameworkPath).existsSync()) {
+      return;
+    }
+    runRsync(vmServiceFrameworkPath, xcodeFrameworksDir);
+    if (expandedCodeSignIdentity != null) {
+      _codesignFramework(
+        expandedCodeSignIdentity,
+        '$xcodeFrameworksDir/$_kVmServiceFrameworkName/$_kVmServiceExecutableName',
+      );
+    }
+  }
+
   void _embedNativeAssets(
     TargetPlatform platform, {
     required String xcodeFrameworksDir,
     required bool codesign,
     String? expandedCodeSignIdentity,
   }) {
-    // Copy the native assets.
-    final String sourceRoot = environment['SOURCE_ROOT'] ?? '';
-    var projectPath = '$sourceRoot/..';
-    if (environment['FLUTTER_APPLICATION_PATH'] != null) {
-      projectPath = environment['FLUTTER_APPLICATION_PATH']!;
-    }
-    final String flutterBuildDir = environment['FLUTTER_BUILD_DIR']!;
-    final nativeAssetsPath = '$projectPath/$flutterBuildDir/native_assets/${platform.name}/';
-    final bool verbose = (environment['VERBOSE_SCRIPT_LOGGING'] ?? '').isNotEmpty;
+    // Copy native assets referenced in the native_assets.json file for the
+    // current build.
+    final String builtProductsDir = environment['BUILT_PRODUCTS_DIR']!;
+    final nativeAssetsPath = '$builtProductsDir/native_assets/';
     final Directory nativeAssetsDir = directoryFromPath(nativeAssetsPath);
+    final bool verbose = (environment['VERBOSE_SCRIPT_LOGGING'] ?? '').isNotEmpty;
     if (!nativeAssetsDir.existsSync()) {
       if (verbose) {
         print("♦ No native assets to bundle. $nativeAssetsPath doesn't exist.");
@@ -349,35 +450,42 @@ class Context {
       return;
     }
 
+    final Iterable<String> frameworks = nativeAssetsDir
+        .listSync()
+        .whereType<Directory>()
+        .where((Directory d) => !d.path.endsWith('.dSYM'))
+        .map(_parseFrameworkNameFromDirectory)
+        .whereType<String>();
+
     if (verbose) {
-      print('♦ Copying native assets from $nativeAssetsPath.');
+      print('♦ Copying native assets ${frameworks.join(', ')} from $nativeAssetsPath.');
     }
-    for (final FileSystemEntity entity in nativeAssetsDir.listSync()) {
-      if (entity is Directory) {
-        final String? frameworkName = parseFrameworkNameFromDirectory(entity);
-        if (frameworkName != null) {
-          runRsync(
-            extraArgs: <String>[
-              '--filter',
-              '- native_assets.yaml',
-              '--filter',
-              '- native_assets.json',
-            ],
-            entity.path,
-            xcodeFrameworksDir,
-          );
-          if (codesign && expandedCodeSignIdentity != null) {
-            _codesignFramework(
-              expandedCodeSignIdentity,
-              '$xcodeFrameworksDir/$frameworkName.framework/$frameworkName',
-            );
-          }
-        }
+
+    for (final framework in frameworks) {
+      final Directory frameworkDirectory = directoryFromPath(
+        '$nativeAssetsPath$framework.framework',
+      );
+
+      runRsync(frameworkDirectory.path, xcodeFrameworksDir);
+      if (codesign && expandedCodeSignIdentity != null) {
+        _codesignFramework(
+          expandedCodeSignIdentity,
+          '$xcodeFrameworksDir/$framework.framework/$framework',
+        );
+      }
+
+      final Directory dsymDirectory = directoryFromPath(
+        '$nativeAssetsPath$framework.framework.dSYM',
+      );
+      if (dsymDirectory.existsSync()) {
+        runRsync(dsymDirectory.path, '${environment['BUILT_PRODUCTS_DIR']}/');
       }
     }
   }
 
   void _codesignFramework(String expandedCodeSignIdentity, String frameworkPath) {
+    // NOTE: If you modify this function, you should likely also update the equivalent implementation in
+    // packages/flutter_tools/templates/add_to_app/darwin/Tools/FlutterToolHelper/FlutterAssembleToolHelper.swift.tmpl
     runSync('codesign', <String>[
       '--force',
       '--verbose',
@@ -386,28 +494,6 @@ class Context {
       '--',
       frameworkPath,
     ]);
-  }
-
-  /// Parse the [dir]'s path to get the framework name. For example,
-  /// `/path/to/framework_name.framework/` would parse to `framework_name`.
-  ///
-  /// Returns null if [dir] is not a `.framework`.
-  static String? parseFrameworkNameFromDirectory(Directory dir) {
-    final List<String> pathSegments = dir.uri.pathSegments;
-    if (pathSegments.isEmpty) {
-      return null;
-    }
-    final String basename;
-    if (pathSegments.last.isEmpty && pathSegments.length > 1) {
-      basename = pathSegments[pathSegments.length - 2];
-    } else {
-      basename = pathSegments.last;
-    }
-    final int extensionIndex = basename.indexOf('.framework');
-    if (extensionIndex == -1) {
-      return null;
-    }
-    return basename.substring(0, extensionIndex);
   }
 
   /// Add the vmService publisher Bonjour service to the produced app bundle Info.plist.
@@ -493,7 +579,7 @@ class Context {
   }
 
   /// Calls `flutter assemble [buildMode]_unpack_[platform]` (e.g. `debug_unpack_ios`, `debug_unpack_macos`)
-  void prepare(TargetPlatform platform) {
+  void unpackFor(TargetPlatform platform, String command) {
     // The "prepare" command runs in a pre-action script, which also runs when
     // using the Xcode/xcodebuild clean command. Skip if cleaning.
     if (environment['ACTION'] == 'clean') {
@@ -504,9 +590,8 @@ class Context {
     final String projectPath = environment['FLUTTER_APPLICATION_PATH'] ?? '$sourceRoot/..';
 
     final String buildMode = parseFlutterBuildMode();
-
     final List<String> flutterArgs = _generateFlutterArgsForAssemble(
-      command: 'prepare',
+      command: command,
       buildMode: buildMode,
       sourceRoot: sourceRoot,
       platform: platform,
@@ -533,17 +618,15 @@ class Context {
 
   /// Calls `flutter assemble [buildMode]_[platform]_bundle_flutter_assets`
   /// (e.g. `debug_ios_bundle_flutter_assets`, `debug_macos_bundle_flutter_assets`)
-  void buildApp(TargetPlatform platform) {
+  void buildApp(TargetPlatform platform, String command) {
     final bool verbose = (environment['VERBOSE_SCRIPT_LOGGING'] ?? '').isNotEmpty;
     final String sourceRoot = environment['SOURCE_ROOT'] ?? '';
     final String projectPath = environment['FLUTTER_APPLICATION_PATH'] ?? '$sourceRoot/..';
 
     final String buildMode = parseFlutterBuildMode();
 
-    _validateBuildMode(platform, buildMode);
-
     final List<String> flutterArgs = _generateFlutterArgsForAssemble(
-      command: 'build',
+      command: command,
       buildMode: buildMode,
       sourceRoot: sourceRoot,
       platform: platform,
@@ -568,53 +651,6 @@ class Context {
     streamOutput(' └─Compiling, linking and signing...');
 
     echo('Project $projectPath built and packaged successfully.');
-  }
-
-  /// Validate that the build mode targeted matches the build mode set by the
-  /// Flutter CLI.
-  /// If it doesn't match, print a warning unless the Xcode action is `install`,
-  /// which means the app is being archived for distribution. In that case, print
-  /// an error and fail the build.
-  ///
-  /// The targeted build mode might not match the one set by Flutter CLI when it
-  /// is changed and ran directly through Xcode.
-  ///
-  /// Flutter may change settings or files depending on the build mode. For
-  /// example, dev dependencies are excluded from release builds and requires
-  /// the Flutter CLI to update certain files.
-  void _validateBuildMode(TargetPlatform platform, String currentBuildMode) {
-    final String? buildModeCLILastUsed = environment['FLUTTER_CLI_BUILD_MODE'];
-
-    // Also fail the build if ACTION=install, which indicates the app is being
-    // built for distribution.
-    final String? action = environment['ACTION'];
-    final fatal = action == 'install';
-
-    if (buildModeCLILastUsed == null) {
-      final message =
-          'Your Flutter build settings are outdated. Please run '
-          '"flutter build ${platform.name} --config-only --$currentBuildMode" in your Flutter '
-          'project and try again.\n';
-      if (fatal) {
-        echoXcodeError(message);
-        exitApp(-1);
-      } else {
-        echoXcodeWarning(message);
-        return;
-      }
-    }
-    if (currentBuildMode != buildModeCLILastUsed) {
-      final message =
-          'Your Flutter project is currently configured for $buildModeCLILastUsed mode. '
-          'Please run `flutter build ${platform.name} --config-only --$currentBuildMode` '
-          'in your Flutter project to update your settings.\n';
-      if (fatal) {
-        echoXcodeError(message);
-        exitApp(-1);
-      } else {
-        echoXcodeWarning(message);
-      }
-    }
   }
 
   List<String> _generateFlutterArgsForAssemble({
@@ -709,15 +745,32 @@ class Context {
       '--DartDefines=${environment['DART_DEFINES'] ?? ''}',
       '--ExtraFrontEndOptions=${environment['EXTRA_FRONT_END_OPTIONS'] ?? ''}',
       '-dSrcRoot=${environment['SRCROOT'] ?? ''}',
+      '-dXcodeBuildScript=$command',
     ]);
 
     if (platform == TargetPlatform.ios) {
       flutterArgs.add('-dTargetDeviceOSVersion=${environment['TARGET_DEVICE_OS_VERSION'] ?? ''}');
+      final String? deploymentTarget = environment['IPHONEOS_DEPLOYMENT_TARGET'];
+      if (deploymentTarget != null && deploymentTarget.isNotEmpty) {
+        flutterArgs.add('-dIosDeploymentTarget=$deploymentTarget');
+      }
       final String? expandedCodeSignIdentity = environment['EXPANDED_CODE_SIGN_IDENTITY'];
       if (expandedCodeSignIdentity != null &&
           expandedCodeSignIdentity.isNotEmpty &&
           environment['CODE_SIGNING_REQUIRED'] != 'NO') {
         flutterArgs.add('-dCodesignIdentity=$expandedCodeSignIdentity');
+      }
+    }
+    if (platform == TargetPlatform.macos) {
+      // This script runs in the Flutter Assemble aggregate target, whose
+      // MACOSX_DEPLOYMENT_TARGET can differ from the app target's. Prefer the
+      // app target's value written by the Flutter tool.
+      final String? appDeploymentTarget = environment['FLUTTER_MACOS_DEPLOYMENT_TARGET'];
+      final String? deploymentTarget = appDeploymentTarget != null && appDeploymentTarget.isNotEmpty
+          ? appDeploymentTarget
+          : environment['MACOSX_DEPLOYMENT_TARGET'];
+      if (deploymentTarget != null && deploymentTarget.isNotEmpty) {
+        flutterArgs.add('-dMacOSDeploymentTarget=$deploymentTarget');
       }
     }
     if (platform == TargetPlatform.macos && command == 'build') {
@@ -728,14 +781,6 @@ class Context {
         '--build-inputs=$buildInputsPath',
         '--build-outputs=$buildOutputsPath',
       ]);
-    }
-
-    if (command == 'prepare') {
-      // Use the PreBuildAction define flag to force the tool to use a different
-      // filecache file for the "prepare" command. This will make the environment
-      // buildPrefix for the "prepare" command unique from the "build" command.
-      // This will improve caching since the "build" command has more target dependencies.
-      flutterArgs.add('-dPreBuildAction=PrepareFramework');
     }
 
     if (environment['PERFORMANCE_MEASUREMENT_FILE'] != null &&
@@ -754,10 +799,22 @@ class Context {
   }
 }
 
-enum TargetPlatform {
-  ios('ios'),
-  macos('macos');
+enum TargetPlatform { ios, macos }
 
-  const TargetPlatform(this.name);
-  final String name;
+String? _parseFrameworkNameFromDirectory(Directory dir) {
+  final List<String> pathSegments = dir.uri.pathSegments;
+  if (pathSegments.isEmpty) {
+    return null;
+  }
+  final String basename;
+  if (pathSegments.last.isEmpty && pathSegments.length > 1) {
+    basename = pathSegments[pathSegments.length - 2];
+  } else {
+    basename = pathSegments.last;
+  }
+  final int extensionIndex = basename.indexOf('.framework');
+  if (extensionIndex == -1) {
+    return null;
+  }
+  return basename.substring(0, extensionIndex);
 }

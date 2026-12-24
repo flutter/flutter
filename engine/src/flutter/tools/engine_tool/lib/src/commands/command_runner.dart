@@ -32,7 +32,7 @@ final class ToolCommandRunner extends CommandRunner<int> {
             'for more information see https://flutter.dev/to/et.',
         usageLineLength: _usageLineLength,
       ) {
-    final List<Command<int>> commands = <Command<int>>[
+    final commands = <Command<int>>[
       CleanupCommand(environment: environment, usageLineLength: _usageLineLength),
       FetchCommand(environment: environment, usageLineLength: _usageLineLength),
       FormatCommand(environment: environment, usageLineLength: _usageLineLength),
@@ -77,7 +77,9 @@ final class ToolCommandRunner extends CommandRunner<int> {
     try {
       return await runCommand(parse(args)) ?? 0;
     } on FormatException catch (e, s) {
-      environment.logger.error('$e\n$s');
+      // Stack traces are noise for malformed user input; show them only when
+      // debugging the tool itself.
+      environment.logger.error(environment.verbose ? '$e\n$s' : '$e');
       return 1;
     } on UsageException catch (e) {
       environment.logger.error(e);

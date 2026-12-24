@@ -16,6 +16,11 @@ impeller_shaders("entity_shaders") {
   shaders = [
     "shaders/blending/advanced_blend.vert",
     "shaders/blending/advanced_blend.frag",
+    "shaders/circle.frag",
+    "shaders/circle.vert",
+    "shaders/complex_rse.frag",
+    "shaders/uber_sdf.frag",
+    "shaders/uber_sdf.vert",
     "shaders/clip.frag",
     "shaders/clip.vert",
     "shaders/glyph_atlas.frag",
@@ -35,12 +40,12 @@ impeller_shaders("entity_shaders") {
     "shaders/gradients/radial_gradient_uniform_fill.frag",
     "shaders/gradients/sweep_gradient_fill.frag",
     "shaders/gradients/sweep_gradient_uniform_fill.frag",
-    "shaders/line.frag",
-    "shaders/line.vert",
     "shaders/rrect_blur.frag",
     "shaders/rrect_like_blur.vert",
     "shaders/rsuperellipse_blur.frag",
     "shaders/runtime_effect.vert",
+    "shaders/shadow_vertices.frag",
+    "shaders/shadow_vertices.vert",
     "shaders/solid_fill.frag",
     "shaders/solid_fill.vert",
     "shaders/texture_fill.frag",
@@ -51,7 +56,6 @@ impeller_shaders("entity_shaders") {
     "shaders/texture_fill_strict_src.frag",
     "shaders/blending/porter_duff_blend.frag",
     "shaders/blending/porter_duff_blend.vert",
-    "shaders/filters/border_mask_blur.frag",
     "shaders/filters/color_matrix_color_filter.frag",
     "shaders/filters/filter_position.vert",
     "shaders/filters/filter_position_uv.vert",
@@ -65,6 +69,7 @@ impeller_shaders("entity_shaders") {
     "shaders/gradients/fast_gradient.vert",
     "shaders/gradients/fast_gradient.frag",
     "shaders/texture_downsample.frag",
+    "shaders/texture_downsample_bounded.frag",
     "shaders/texture_downsample_gles.frag",
   ]
 }
@@ -72,7 +77,8 @@ impeller_shaders("entity_shaders") {
 impeller_shaders("modern_entity_shaders") {
   name = "modern"
 
-  if (impeller_enable_opengles) {
+  # Wasm only builds GLES3, which has a hard coded language version.
+  if (impeller_enable_opengles && !is_wasm) {
     gles_language_version = 460
   }
 
@@ -85,6 +91,7 @@ impeller_shaders("modern_entity_shaders") {
     "shaders/gradients/linear_gradient_ssbo_fill.frag",
     "shaders/gradients/radial_gradient_ssbo_fill.frag",
     "shaders/gradients/sweep_gradient_ssbo_fill.frag",
+    "shaders/uber_sdf_ssbo.frag",
   ]
 }
 
@@ -92,8 +99,9 @@ impeller_shaders("framebuffer_blend_entity_shaders") {
   name = "framebuffer_blend"
   require_framebuffer_fetch = true
 
-  # malioc does not support analyzing shaders that use the framebuffer fetch extension on some GPUs.
-  analyze = false
+  if (impeller_enable_vulkan) {
+    vulkan_language_version = 130
+  }
 
   if (is_mac && !is_ios) {
     # Note: this needs to correspond to the Apple7 Support family
@@ -113,10 +121,14 @@ impeller_component("entity") {
     "contents/anonymous_contents.h",
     "contents/atlas_contents.cc",
     "contents/atlas_contents.h",
+    "contents/circle_contents.cc",
+    "contents/circle_contents.h",
     "contents/clip_contents.cc",
     "contents/clip_contents.h",
     "contents/color_source_contents.cc",
     "contents/color_source_contents.h",
+    "contents/complex_rse_contents.cc",
+    "contents/complex_rse_contents.h",
     "contents/conical_gradient_contents.cc",
     "contents/conical_gradient_contents.h",
     "contents/content_context.cc",
@@ -125,8 +137,6 @@ impeller_component("entity") {
     "contents/contents.h",
     "contents/filters/blend_filter_contents.cc",
     "contents/filters/blend_filter_contents.h",
-    "contents/filters/border_mask_blur_filter_contents.cc",
-    "contents/filters/border_mask_blur_filter_contents.h",
     "contents/filters/color_filter_contents.cc",
     "contents/filters/color_filter_contents.h",
     "contents/filters/color_matrix_filter_contents.cc",
@@ -163,15 +173,17 @@ impeller_component("entity") {
     "contents/framebuffer_blend_contents.h",
     "contents/gradient_generator.cc",
     "contents/gradient_generator.h",
-    "contents/line_contents.cc",
-    "contents/line_contents.h",
     "contents/linear_gradient_contents.cc",
     "contents/linear_gradient_contents.h",
+    "contents/pipeline_variant_recording.cc",
+    "contents/pipeline_variant_recording.h",
     "contents/pipelines.h",
     "contents/radial_gradient_contents.cc",
     "contents/radial_gradient_contents.h",
     "contents/runtime_effect_contents.cc",
     "contents/runtime_effect_contents.h",
+    "contents/shadow_vertices_contents.cc",
+    "contents/shadow_vertices_contents.h",
     "contents/solid_color_contents.cc",
     "contents/solid_color_contents.h",
     "contents/solid_rrect_blur_contents.cc",
@@ -190,6 +202,10 @@ impeller_component("entity") {
     "contents/texture_contents.h",
     "contents/tiled_texture_contents.cc",
     "contents/tiled_texture_contents.h",
+    "contents/uber_sdf_contents.cc",
+    "contents/uber_sdf_contents.h",
+    "contents/uber_sdf_parameters.cc",
+    "contents/uber_sdf_parameters.h",
     "contents/vertices_contents.cc",
     "contents/vertices_contents.h",
     "draw_order_resolver.cc",
@@ -222,10 +238,14 @@ impeller_component("entity") {
     "geometry/round_rect_geometry.h",
     "geometry/round_superellipse_geometry.cc",
     "geometry/round_superellipse_geometry.h",
+    "geometry/shadow_path_geometry.cc",
+    "geometry/shadow_path_geometry.h",
     "geometry/stroke_path_geometry.cc",
     "geometry/stroke_path_geometry.h",
     "geometry/superellipse_geometry.cc",
     "geometry/superellipse_geometry.h",
+    "geometry/uber_sdf_geometry.cc",
+    "geometry/uber_sdf_geometry.h",
     "geometry/vertices_geometry.cc",
     "geometry/vertices_geometry.h",
     "inline_pass_context.cc",
@@ -243,7 +263,8 @@ impeller_component("entity") {
     "../renderer",
     "../typographer",
     "//flutter/display_list",
-    "//flutter/third_party/abseil-cpp/absl/container:flat_hash_map",
+    "//third_party/abseil-cpp/absl/container:flat_hash_map",
+    "//third_party/abseil-cpp/absl/hash",
   ]
 
   deps = [ "//flutter/fml" ]
@@ -266,20 +287,25 @@ impeller_component("entity_unittests") {
 
   sources = [
     "clip_stack_unittests.cc",
+    "contents/content_context_unittests.cc",
     "contents/filters/blend_filter_contents_unittests.cc",
     "contents/filters/gaussian_blur_filter_contents_unittests.cc",
     "contents/filters/inputs/filter_input_unittests.cc",
     "contents/filters/matrix_filter_contents_unittests.cc",
+    "contents/filters/morphology_filter_contents_unittests.cc",
     "contents/host_buffer_unittests.cc",
-    "contents/line_contents_unittests.cc",
+    "contents/pipeline_variant_recording_unittests.cc",
     "contents/text_contents_unittests.cc",
     "contents/tiled_texture_contents_unittests.cc",
+    "contents/uber_sdf_contents_unittests.cc",
+    "contents/uber_sdf_parameters_unittests.cc",
     "draw_order_resolver_unittests.cc",
     "entity_pass_target_unittests.cc",
     "entity_playground.cc",
     "entity_playground.h",
     "entity_unittests.cc",
     "geometry/geometry_unittests.cc",
+    "geometry/shadow_path_geometry_unittests.cc",
     "render_target_cache_unittests.cc",
     "save_layer_utils_unittests.cc",
   ]
@@ -290,7 +316,9 @@ impeller_component("entity_unittests") {
     "../geometry:geometry_asserts",
     "../playground:playground_test",
     "//flutter/display_list/testing:display_list_testing",
+    "//flutter/impeller/renderer/testing:mocks",
     "//flutter/impeller/typographer/backends/skia:typographer_skia_backend",
+    "//flutter/testing:testing_lib",
     "//flutter/txt",
   ]
 }

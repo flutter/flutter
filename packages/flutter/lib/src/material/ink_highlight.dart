@@ -45,20 +45,15 @@ class InkHighlight extends InteractiveInkFeature {
     required super.controller,
     required super.referenceBox,
     required super.color,
-    required TextDirection textDirection,
-    BoxShape shape = BoxShape.rectangle,
-    double? radius,
+    required this._textDirection,
+    this._shape = BoxShape.rectangle,
+    this._radius,
     BorderRadius? borderRadius,
     super.customBorder,
-    RectCallback? rectCallback,
+    this._rectCallback,
     super.onRemoved,
     Duration fadeDuration = _kDefaultHighlightFadeDuration,
-  }) : _shape = shape,
-       _radius = radius,
-       _borderRadius = borderRadius ?? BorderRadius.zero,
-
-       _textDirection = textDirection,
-       _rectCallback = rectCallback {
+  }) : _borderRadius = borderRadius ?? BorderRadius.zero {
     _alphaController = AnimationController(duration: fadeDuration, vsync: controller.vsync)
       ..addListener(controller.markNeedsPaint)
       ..addStatusListener(_handleAlphaStatusChanged)
@@ -115,7 +110,7 @@ class InkHighlight extends InteractiveInkFeature {
         canvas.drawCircle(rect.center, _radius ?? Material.defaultSplashRadius, paint);
       case BoxShape.rectangle:
         if (_borderRadius != BorderRadius.zero) {
-          final RRect clipRRect = RRect.fromRectAndCorners(
+          final clipRRect = RRect.fromRectAndCorners(
             rect,
             topLeft: _borderRadius.topLeft,
             topRight: _borderRadius.topRight,
@@ -132,7 +127,7 @@ class InkHighlight extends InteractiveInkFeature {
 
   @override
   void paintFeature(Canvas canvas, Matrix4 transform) {
-    final Paint paint = Paint()..color = color.withAlpha(_alpha.value);
+    final paint = Paint()..color = color.withAlpha(_alpha.value);
     final Offset? originOffset = MatrixUtils.getAsTranslation(transform);
     final Rect rect = _rectCallback != null ? _rectCallback() : Offset.zero & referenceBox.size;
     if (originOffset == null) {

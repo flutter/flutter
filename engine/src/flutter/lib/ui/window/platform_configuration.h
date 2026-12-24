@@ -14,7 +14,9 @@
 #include "flutter/assets/asset_manager.h"
 #include "flutter/fml/time/time_point.h"
 #include "flutter/lib/ui/semantics/semantics_update.h"
+#include "flutter/lib/ui/window/hit_test_response.h"
 #include "flutter/lib/ui/window/platform_message_response.h"
+#include "flutter/lib/ui/window/point_data.h"
 #include "flutter/lib/ui/window/pointer_data_packet.h"
 #include "flutter/lib/ui/window/view_focus.h"
 #include "flutter/lib/ui/window/viewport_metrics.h"
@@ -49,6 +51,9 @@ enum class AccessibilityFeatureFlag : int32_t {
   kHighContrast = 1 << 5,
   kOnOffSwitchLabels = 1 << 6,
   kNoAnnounce = 1 << 7,
+  kNoAutoPlayAnimatedImages = 1 << 8,
+  kNoAutoPlayVideos = 1 << 9,
+  kDeterministicCursor = 1 << 10,
 };
 
 //--------------------------------------------------------------------------
@@ -97,6 +102,20 @@ class PlatformConfigurationClient {
   /// @param[in] update The updated semantic tree to apply.
   ///
   virtual void UpdateSemantics(int64_t viewId, SemanticsUpdate* update) = 0;
+
+  //--------------------------------------------------------------------------
+  /// @brief      Framework sets the application locale
+  ///
+  /// @param[in] locale The application locale in BCP 47 format.
+  ///
+  virtual void SetApplicationLocale(std::string locale) = 0;
+
+  //--------------------------------------------------------------------------
+  /// @brief      Notifies whether Framework starts generating semantics tree.
+  ///
+  /// @param[in] enabled True if Framework starts generating semantics tree.
+  ///
+  virtual void SetSemanticsTreeEnabled(bool enabled) = 0;
 
   //--------------------------------------------------------------------------
   /// @brief      When the Flutter application has a message to send to the
@@ -169,6 +188,18 @@ class PlatformConfigurationClient {
   /// and send back to Dart.
   ///
   virtual void SetNeedsReportTimings(bool value) = 0;
+
+  //--------------------------------------------------------------------------
+  /// @brief      Resets the engine's internal caches.
+  ///
+  ///             This is primarily intended for test harnesses to ensure test
+  ///             isolation and prevent cached offscreen render targets or other
+  ///             transient engine state from leaking across consecutive tests.
+  ///
+  ///             Production applications should not invoke this method
+  ///             directly. Doing so can cause unnecessary texture
+  ///             reallocation churn and frame hitches.
+  virtual void ResetInternalState() = 0;
 
   //--------------------------------------------------------------------------
   /// @brief      The embedder can specify data that the isolate can request
@@ -448,6 +479,17 @@ class PlatformConfiguration final {
   void DispatchPointerDataPacket(const PointerDataPacket& packet);
 
   //----------------------------------------------------------------------------
+  /// @brief      Requests to perform framework hit test from the engine.
+  ///
+  /// @param[in]  view_id The identifier of the flutter view that
+  ///                     should be hit tested.
+  /// @param[in]  offset  The position in the view that should be hit tested.
+  ///
+  /// @return     The hit test response.
+  ///
+  HitTestResponse HitTest(int64_t view_id, const flutter::PointData offset);
+
+  //----------------------------------------------------------------------------
   /// @brief      Notifies the framework that the embedder encountered an
   ///             accessibility related action on the specified node. This call
   ///             originates on the platform view and has been forwarded to the
@@ -570,6 +612,7 @@ class PlatformConfiguration final {
   tonic::DartPersistentValue update_accessibility_features_;
   tonic::DartPersistentValue dispatch_platform_message_;
   tonic::DartPersistentValue dispatch_pointer_data_packet_;
+  tonic::DartPersistentValue hit_test_;
   tonic::DartPersistentValue dispatch_semantics_action_;
   tonic::DartPersistentValue begin_frame_;
   tonic::DartPersistentValue draw_frame_;
@@ -626,7 +669,13 @@ class PlatformConfigurationNativeApi {
 
   static void UpdateSemantics(int64_t viewId, SemanticsUpdate* update);
 
+  static void SetApplicationLocale(std::string locale);
+
+  static void SetSemanticsTreeEnabled(bool enabled);
+
   static void SetNeedsReportTimings(bool value);
+
+  static void ResetInternalState();
 
   static Dart_Handle GetPersistentIsolateData();
 

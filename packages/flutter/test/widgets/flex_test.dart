@@ -15,17 +15,16 @@ void main() {
     return Directionality(
       textDirection: TextDirection.ltr,
       child: Center(
-        child: SizedBox(
-          width: 300.0,
-          height: 300.0,
+        child: SizedBox.square(
+          dimension: 300.0,
           child: Flex(
             direction: direction,
             mainAxisAlignment: mainAxisAlignment,
             spacing: spacing,
             children: const <Widget>[
-              SizedBox(width: 50.0, height: 50.0),
-              SizedBox(width: 50.0, height: 50.0),
-              SizedBox(width: 50.0, height: 50.0),
+              SizedBox.square(dimension: 50.0),
+              SizedBox.square(dimension: 50.0),
+              SizedBox.square(dimension: 50.0),
             ],
           ),
         ),
@@ -34,7 +33,7 @@ void main() {
   }
 
   testWidgets('Can hit test flex children of stacks', (WidgetTester tester) async {
-    bool didReceiveTap = false;
+    var didReceiveTap = false;
     await tester.pumpWidget(
       Directionality(
         textDirection: TextDirection.ltr,
@@ -81,6 +80,36 @@ void main() {
 
     final RenderBox box = tester.renderObject(find.byType(SizedBox));
     expect(box.size.width, 100.0);
+  });
+
+  testWidgets('Flexible does not crash at zero area', (WidgetTester tester) async {
+    tester.view.physicalSize = Size.zero;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      const Directionality(
+        textDirection: TextDirection.ltr,
+        child: Center(
+          child: Row(children: <Widget>[Flexible(child: Placeholder())]),
+        ),
+      ),
+    );
+    expect(tester.getSize(find.byType(Flexible)), Size.zero);
+    expect(tester.getSize(find.byType(Row)), Size.zero);
+  });
+
+  testWidgets('Expanded does not crash at zero area', (WidgetTester tester) async {
+    tester.view.physicalSize = Size.zero;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      const Directionality(
+        textDirection: TextDirection.ltr,
+        child: Center(
+          child: Row(children: <Widget>[Expanded(child: Placeholder())]),
+        ),
+      ),
+    );
+    expect(tester.getSize(find.byType(Expanded)), Size.zero);
+    expect(tester.getSize(find.byType(Row)), Size.zero);
   });
 
   testWidgets("Doesn't overflow because of floating point accumulated error", (
@@ -145,7 +174,7 @@ void main() {
       phase: EnginePhase.layout,
     );
     debugCheckIntrinsicSizes = true;
-    final String message = tester.takeException().toString();
+    final message = tester.takeException().toString();
     expect(message, contains('\nSee also:'));
   });
 
@@ -347,5 +376,19 @@ void main() {
     );
     // 50.0 * 3 (children) + 100.0 * 2 (spacing) = 350.0 > 300.0 (constraints)
     expect(tester.takeException(), isAssertionError);
+  });
+
+  testWidgets('Flex does not crash at zero area', (WidgetTester tester) async {
+    tester.view.physicalSize = Size.zero;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      const Directionality(
+        textDirection: TextDirection.ltr,
+        child: Center(
+          child: Flex(direction: Axis.horizontal, children: <Widget>[Placeholder()]),
+        ),
+      ),
+    );
+    expect(tester.getSize(find.byType(Flex)), Size.zero);
   });
 }

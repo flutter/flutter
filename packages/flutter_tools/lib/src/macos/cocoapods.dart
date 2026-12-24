@@ -2,6 +2,8 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+import 'dart:ffi' show Abi;
+
 import 'package:file/file.dart';
 import 'package:process/process.dart';
 import 'package:unified_analytics/unified_analytics.dart';
@@ -18,10 +20,13 @@ import '../base/project_migrator.dart';
 import '../base/version.dart';
 import '../build_info.dart';
 import '../cache.dart';
+import '../context/tool_context.dart';
 import '../ios/xcodeproj.dart';
 import '../migrations/cocoapods_script_symlink.dart';
 import '../migrations/cocoapods_toolchain_directory_migration.dart';
+import '../plugins.dart';
 import '../project.dart';
+import 'swift_package_manager.dart';
 
 const noCocoaPodsConsequence = '''
   CocoaPods is a package manager for iOS or macOS platform code.
@@ -93,24 +98,50 @@ const cocoaPodsRecommendedVersion = Version.withText(1, 16, 2, '1.16.2');
 ///   * https://flutter.dev/to/macos-ios-setup - instructions for
 ///     installing iOS/macOS dependencies.
 class CocoaPods {
-  CocoaPods({
-    required FileSystem fileSystem,
-    required ProcessManager processManager,
+  factory CocoaPods({
+    required Analytics analytics,
+    required ToolContext toolContext,
     required XcodeProjectInterpreter xcodeProjectInterpreter,
+    Abi? currentAbi,
+  }) {
+    final ToolContext(
+      :Cache cache,
+      :FileSystem fs,
+      :Logger logger,
+      :Platform platform,
+      :ProcessManager processManager,
+    ) = toolContext;
+    return CocoaPods._(
+      analytics: analytics,
+      cache: cache,
+      currentAbi: currentAbi,
+      fileSystem: fs,
+      logger: logger,
+      platform: platform,
+      processManager: processManager,
+      xcodeProjectInterpreter: xcodeProjectInterpreter,
+    );
+  }
+
+  CocoaPods._({
+    required this._analytics,
+    required this._cache,
+    required FileSystem fileSystem,
     required Logger logger,
     required Platform platform,
-    required Analytics analytics,
+    required ProcessManager processManager,
+    required this._xcodeProjectInterpreter,
+    Abi? currentAbi,
   }) : _fileSystem = fileSystem,
-       _processManager = processManager,
-       _xcodeProjectInterpreter = xcodeProjectInterpreter,
        _logger = logger,
-       _analytics = analytics,
+       _processManager = processManager,
        _processUtils = ProcessUtils(processManager: processManager, logger: logger),
        _operatingSystemUtils = OperatingSystemUtils(
          fileSystem: fileSystem,
          logger: logger,
          platform: platform,
          processManager: processManager,
+         currentAbi: currentAbi,
        );
 
   final FileSystem _fileSystem;
@@ -120,6 +151,7 @@ class CocoaPods {
   final XcodeProjectInterpreter _xcodeProjectInterpreter;
   final Logger _logger;
   final Analytics _analytics;
+  final Cache _cache;
 
   Future<String?>? _versionText;
 
@@ -266,7 +298,7 @@ class CocoaPods {
     final podfileTemplateName = (xcodeProject is MacOSProject) ? 'Podfile-macos' : 'Podfile-ios';
     return _fileSystem.file(
       _fileSystem.path.join(
-        Cache.flutterRoot!,
+        _cache.flutterRoot,
         'packages',
         'flutter_tools',
         'templates',
@@ -324,6 +356,16 @@ class CocoaPods {
       return true;
     }
 
+    return podLockFilesOutdated(xcodeProject);
+  }
+
+  /// Return true if the pod lock files are outdated.
+  ///
+  /// This is true if:
+  ///  - Podfile.lock doesn't exist or is older than Podfile
+  ///  - Pods/Manifest.lock doesn't exist
+  ///  - Podfile.lock doesn't match Pods/Manifest.lock
+  static bool podLockFilesOutdated(XcodeBasedProject xcodeProject) {
     final File podfileFile = xcodeProject.podfile;
     final File podfileLockFile = xcodeProject.podfileLock;
     final File manifestLockFile = xcodeProject.podManifestLock;
@@ -362,7 +404,7 @@ class CocoaPods {
 
     if (result.exitCode != 0) {
       invalidatePodInstallOutput(xcodeProject);
-      _diagnosePodInstallFailure(result, xcodeProject);
+      await _diagnosePodInstallFailure(result, xcodeProject);
       throwToolExit('Error running pod install');
     } else if (xcodeProject.podfileLock.existsSync()) {
       // Even if the Podfile.lock didn't change, update its modified date to now
@@ -374,10 +416,18 @@ class CocoaPods {
     }
   }
 
-  void _diagnosePodInstallFailure(ProcessResult result, XcodeBasedProject xcodeProject) {
+  Future<void> _diagnosePodInstallFailure(
+    ProcessResult result,
+    XcodeBasedProject xcodeProject,
+  ) async {
     final Object? stdout = result.stdout;
     final Object? stderr = result.stderr;
     if (stdout is! String || stderr is! String) {
+      return;
+    }
+    final String? conflict = await _pluginDependencyManagerConflictError(stdout, xcodeProject);
+    if (conflict != null) {
+      _logger.printError(conflict, emphasis: true);
       return;
     }
     if (stdout.contains('out-of-date source repos')) {
@@ -486,6 +536,54 @@ class CocoaPods {
     }
   }
 
+  /// Returns a guided error message when a CocoaPod plugin has a dependency on a SwiftPM plugin
+  /// and SwiftPM is enabled. Otherwise returns `null`.
+  Future<String?> _pluginDependencyManagerConflictError(
+    String stdout,
+    XcodeBasedProject xcodeProject,
+  ) async {
+    if (!xcodeProject.usesSwiftPackageManager) {
+      return null;
+    }
+    final pattern = RegExp(
+      r'Unable to find a specification for `([^`]*)` depended upon by `([^`]*)`',
+    );
+    // Example: Unable to find a specification for `plugin_a` depended upon by `plugin_b`
+    final Iterable<RegExpMatch> matches = pattern.allMatches(stdout);
+    if (matches.isEmpty) {
+      return null;
+    }
+    final List<Plugin> plugins = await xcodeProject.getPlugins();
+    for (final match in matches) {
+      final String? missingPlugin = match.group(1);
+      final String? requiringPlugin = match.group(2);
+      if (missingPlugin != null && requiringPlugin != null) {
+        final bool missingPluginSupportsSwiftPM = plugins.any(
+          (plugin) =>
+              plugin.name == missingPlugin &&
+              plugin.supportSwiftPackageManagerForPlatform(
+                _fileSystem,
+                xcodeProject.pluginConfigKey,
+              ),
+        );
+        if (missingPluginSupportsSwiftPM) {
+          _analytics.send(
+            Event.appleUsageEvent(
+              workflow: 'cocoapod-swiftpm-interdependency-failure',
+              parameter: requiringPlugin,
+              result: missingPlugin,
+            ),
+          );
+          return 'Error: A dependency conflict has occurred because $requiringPlugin uses CocoaPods while '
+              '$missingPlugin uses Swift Package Manager. Please contact the $requiringPlugin '
+              'maintainers to request Swift Package Manager adoption.\n\n'
+              '$kDisableSwiftPMInstructions';
+        }
+      }
+    }
+    return null;
+  }
+
   ({String failingPod, String sourcePlugin, String podPluginSubdir})?
   _parseMinDeploymentFailureInfo(String podInstallOutput) {
     final sourceLine = RegExp(r'\(from `.*\.symlinks/plugins/([^/]+)/([^/]+)`\)');
@@ -579,4 +677,9 @@ class CocoaPods {
       }
     }
   }
+}
+
+/// Provides access to [CocoaPods].
+abstract interface class CocoaPodsProvider {
+  CocoaPods get cocoaPods;
 }

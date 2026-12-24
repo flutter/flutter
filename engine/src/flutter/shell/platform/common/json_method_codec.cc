@@ -43,7 +43,7 @@ JsonMethodCodec::DecodeMethodCallInternal(const uint8_t* message,
                                           size_t message_size) const {
   std::unique_ptr<rapidjson::Document> json_message =
       JsonMessageCodec::GetInstance().DecodeMessage(message, message_size);
-  if (!json_message) {
+  if (!json_message || !json_message->IsObject()) {
     return nullptr;
   }
 
@@ -139,8 +139,15 @@ bool JsonMethodCodec::DecodeAndProcessResponseEnvelopeInternal(
       return true;
     }
     case 3: {
-      std::string code = (*json_response)[0].GetString();
-      std::string message = (*json_response)[1].GetString();
+      const rapidjson::Value& code_value = (*json_response)[0];
+      const rapidjson::Value& message_value = (*json_response)[1];
+      if (!code_value.IsString() ||
+          !(message_value.IsString() || message_value.IsNull())) {
+        return false;
+      }
+      std::string code = code_value.GetString();
+      std::string message =
+          message_value.IsNull() ? "" : message_value.GetString();
       std::unique_ptr<rapidjson::Document> details =
           ExtractElement(json_response.get(), &((*json_response)[2]));
       if (details->IsNull()) {

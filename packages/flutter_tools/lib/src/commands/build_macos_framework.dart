@@ -3,12 +3,14 @@
 // found in the LICENSE file.
 
 import 'package:meta/meta.dart';
+import 'package:process/process.dart';
 
 import '../artifacts.dart';
 import '../base/common.dart';
+import '../base/config.dart';
 import '../base/file_system.dart';
-import '../base/io.dart';
 import '../base/logger.dart';
+import '../base/platform.dart';
 import '../base/process.dart';
 import '../build_info.dart';
 import '../build_system/build_system.dart';
@@ -16,12 +18,15 @@ import '../build_system/targets/macos.dart';
 import '../cache.dart';
 import '../darwin/darwin.dart';
 import '../flutter_plugins.dart';
-import '../globals.dart' as globals;
+import '../ios/plist_parser.dart';
 import '../ios/xcodeproj.dart';
 import '../macos/cocoapod_utils.dart';
-import '../runner/flutter_command.dart' show DevelopmentArtifact, FlutterCommandResult;
+import '../macos/xcode.dart';
+import '../project.dart';
+import '../runner/flutter_command.dart';
 import '../version.dart';
 import 'build_ios_framework.dart';
+import 'darwin_add_to_app.dart';
 
 /// Produces a .framework for integration into a host macOS app. The .framework
 /// contains the Flutter engine and framework code as well as plugins. It can
@@ -29,12 +34,9 @@ import 'build_ios_framework.dart';
 /// managers.
 class BuildMacOSFrameworkCommand extends BuildFrameworkCommand {
   BuildMacOSFrameworkCommand({
-    super.flutterVersion,
-    required super.buildSystem,
+    required super.codesign,
+    required super.context,
     required super.verboseHelp,
-    required super.logger,
-    super.cache,
-    super.platform,
   });
 
   @override
@@ -55,10 +57,27 @@ class BuildMacOSFrameworkCommand extends BuildFrameworkCommand {
   bool get regeneratePlatformSpecificToolingDuringVerify => false;
 
   @override
+  bool get deprecated => true;
+
+  @override
+  String get deprecationWarning {
+    return '${context.logger.terminal.warningMark} The "flutter build macos-framework" command is '
+        'deprecated and has been replaced by "flutter build swift-package --platform macos". '
+        'For more information, see: https://docs.flutter.dev/add-to-app/macos/project-setup\n';
+  }
+
+  @override
   Future<FlutterCommandResult> runCommand() async {
+    final BuildFrameworkCommandContext(
+      :Config config,
+      :FileSystem fs,
+      :Logger logger,
+      :ProcessManager processManager,
+    ) = context;
+
     final String outputArgument =
-        stringArg('output') ??
-        globals.fs.path.join(globals.fs.currentDirectory.path, 'build', 'macos', 'framework');
+        getValue(BuildFrameworkCommand.output) ??
+        fs.path.join(fs.currentDirectory.path, getBuildDirectory(config, fs), 'macos', 'framework');
 
     if (outputArgument.isEmpty) {
       throwToolExit('--output is required.');
@@ -68,13 +87,20 @@ class BuildMacOSFrameworkCommand extends BuildFrameworkCommand {
       throwToolExit('Project does not support macOS');
     }
 
-    final Directory outputDirectory = globals.fs.directory(
-      globals.fs.path.absolute(globals.fs.path.normalize(outputArgument)),
+    final Directory outputDirectory = fs.directory(
+      fs.path.absolute(fs.path.normalize(outputArgument)),
     );
 
     final List<BuildInfo> buildInfos = await getBuildInfos();
+
+    final String? codesignIdentity = await getCodesignIdentity(
+      buildInfo: buildInfos.first,
+      outputDirectory: outputDirectory,
+      xcodeProject: project.macos,
+    );
+
     for (final buildInfo in buildInfos) {
-      globals.printStatus('Building macOS frameworks in ${buildInfo.mode.cliName} mode...');
+      logger.printStatus('Building macOS frameworks in ${buildInfo.mode.cliName} mode...');
       // Create the build-mode specific metadata.
       //
       // This normally would be done in the verifyAndRun step of FlutterCommand, but special "meta"
@@ -94,50 +120,62 @@ class BuildMacOSFrameworkCommand extends BuildFrameworkCommand {
         modeDirectory.deleteSync(recursive: true);
       }
 
-      if (boolArg('cocoapods')) {
-        produceFlutterPodspec(buildInfo.mode, modeDirectory, force: boolArg('force'));
+      if (getValue(BuildFrameworkCommand.cocoapods)) {
+        produceFlutterPodspec(
+          buildInfo.mode,
+          modeDirectory,
+          force: getValue(BuildFrameworkCommand.force),
+        );
       } else {
-        await _produceFlutterFramework(buildInfo, modeDirectory);
+        await _produceFlutterFramework(buildInfo, modeDirectory, codesignIdentity);
       }
 
       final Directory buildOutput = modeDirectory.childDirectory('macos');
 
       // Build aot, create App.framework. Make XCFrameworks.
-      await _produceAppFramework(buildInfo, modeDirectory, buildOutput);
+      await _produceAppFramework(buildInfo, modeDirectory, buildOutput, codesignIdentity);
 
       // Build and copy plugins.
-      await processPodsIfNeeded(
-        project.macos,
-        getMacOSBuildDirectory(),
-        buildInfo.mode,
-        forceCocoaPodsOnly: true,
-      );
-      if (boolArg('plugins') && hasPlugins(project)) {
-        await _producePlugins(xcodeBuildConfiguration, buildOutput, modeDirectory);
+      if (getValue(BuildFrameworkCommand.plugins)) {
+        await processPodsIfNeeded(
+          project.macos,
+          getMacOSBuildDirectory(config: config, fileSystem: fs),
+          buildInfo.mode,
+          cocoaPods: context.cocoaPods,
+          featureFlags: context.featureFlags,
+          templateRenderer: context.templateRenderer,
+          toolContext: context.toolContext,
+          forceCocoaPodsOnly: true,
+        );
+        if (hasPlugins(project)) {
+          await _producePlugins(
+            xcodeBuildConfiguration,
+            buildOutput,
+            modeDirectory,
+            buildInfo.mode,
+            codesignIdentity,
+          );
+        }
       }
 
-      globals.logger.printStatus(' └─Moving to ${globals.fs.path.relative(modeDirectory.path)}');
+      logger.printStatus(' └─Moving to ${fs.path.relative(modeDirectory.path)}');
 
-      // Copy the native assets.
-      final Directory nativeAssetsDirectory = globals.fs
-          .directory(getBuildDirectory())
-          .childDirectory('native_assets/macos/');
-      if (await nativeAssetsDirectory.exists()) {
-        final ProcessResult rsyncResult = await globals.processManager.run(<Object>[
-          'rsync',
-          '-av',
-          '--filter',
-          '- .DS_Store',
-          '--filter',
-          '- native_assets.yaml',
-          '--filter',
-          '- native_assets.json',
-          nativeAssetsDirectory.path,
-          modeDirectory.path,
-        ]);
-        if (rsyncResult.exitCode != 0) {
-          throwToolExit('Failed to copy native assets:\n${rsyncResult.stderr}');
-        }
+      // Package native assets.
+      final Iterable<String> frameworkNames = BuildFrameworkCommand.findCodeAssetFrameworkNames(
+        buildOutput,
+      );
+      for (final frameworkName in frameworkNames) {
+        final Directory frameworkDirectory = buildOutput
+            .childDirectory('native_assets')
+            .childDirectory(frameworkName);
+        await BuildFrameworkCommand.produceXCFramework(
+          <Directory>[frameworkDirectory],
+          frameworkName.replaceAll('.framework', ''),
+          modeDirectory,
+          processManager,
+          codesignIdentity,
+          buildInfo.mode,
+        );
       }
 
       // Delete the intermediaries since they would have been copied into our
@@ -147,7 +185,7 @@ class BuildMacOSFrameworkCommand extends BuildFrameworkCommand {
       }
     }
 
-    globals.printStatus('Frameworks written to ${outputDirectory.path}.');
+    logger.printStatus('Frameworks written to ${outputDirectory.path}.');
 
     if (hasPlugins(project)) {
       // Apps do not generate a FlutterPluginRegistrant.framework. Users will need
@@ -156,8 +194,16 @@ class BuildMacOSFrameworkCommand extends BuildFrameworkCommand {
       pluginRegistrantImplementation.copySync(
         outputDirectory.childFile(pluginRegistrantImplementation.basename).path,
       );
-      globals.printStatus(
-        '\nCopy ${globals.fs.path.basename(pluginRegistrantImplementation.path)} into your project.',
+      logger.printStatus(
+        '\nCopy ${fs.path.basename(pluginRegistrantImplementation.path)} into your project.',
+      );
+    }
+
+    if (buildInfos.any((BuildInfo info) => info.isProfile)) {
+      logger.printWarning(
+        'Profile mode is not supported by "flutter build macos-framework". '
+        'Please migrate to "flutter build swift-package --platform macos" to use profile mode.\n'
+        'For more information, see: https://docs.flutter.dev/add-to-app/macos/project-setup',
       );
     }
 
@@ -168,7 +214,7 @@ class BuildMacOSFrameworkCommand extends BuildFrameworkCommand {
   /// vendored framework caching.
   @visibleForTesting
   void produceFlutterPodspec(BuildMode mode, Directory modeDirectory, {bool force = false}) {
-    final Status status = globals.logger.startProgress(' ├─Creating FlutterMacOS.podspec...');
+    final Status status = logger.startProgress(' ├─Creating FlutterMacOS.podspec...');
     try {
       final GitTagVersion gitTagVersion = flutterVersion.gitTagVersion;
       if (!force &&
@@ -214,7 +260,7 @@ LICENSE
   s.author                = { 'Flutter Dev Team' => 'flutter-dev@googlegroups.com' }
   s.source                = { :http => '${cache.storageBaseUrl}/flutter_infra_release/flutter/${cache.engineRevision}/$artifactsMode/$frameworkName.zip' }
   s.documentation_url     = 'https://docs.flutter.dev'
-  s.osx.deployment_target = '10.15'
+  s.osx.deployment_target = '12.0'
   s.vendored_frameworks   = '$frameworkName'
   s.prepare_command       = 'unzip $frameworkName -d $frameworkName'
 end
@@ -232,33 +278,49 @@ end
     BuildInfo buildInfo,
     Directory outputBuildDirectory,
     Directory macosBuildOutput,
+    String? codesignIdentity,
   ) async {
-    final Status status = globals.logger.startProgress(' ├─Building App.xcframework...');
+    final BuildFrameworkCommandContext(
+      :Artifacts artifacts,
+      :Cache cache,
+      :FileSystem fs,
+      :Logger logger,
+      :Platform platform,
+      :ProcessManager processManager,
+      :FlutterProjectFactory projectFactory,
+      :Xcode xcode,
+    ) = context;
+
+    final Status status = logger.startProgress(' ├─Building App.xcframework...');
     try {
       final environment = Environment(
-        projectDir: globals.fs.currentDirectory,
+        projectDir: fs.currentDirectory,
         packageConfigPath: packageConfigPath(),
         outputDir: macosBuildOutput,
         buildDir: project.dartTool.childDirectory('flutter_build'),
-        cacheDir: globals.cache.getRoot(),
-        flutterRootDir: globals.fs.directory(Cache.flutterRoot),
+        cacheDir: cache.getRoot(),
+        flutterRootDir: fs.directory(cache.flutterRoot),
         defines: <String, String>{
           kTargetFile: targetFile,
-          kTargetPlatform: getNameForTargetPlatform(TargetPlatform.darwin),
-          kDarwinArchs: defaultMacOSArchsForEnvironment(
-            globals.artifacts!,
-          ).map((DarwinArch e) => e.name).join(' '),
+          kTargetPlatform: TargetPlatform.darwin.getName(),
+          kDarwinArchs: defaultMacOSArchsForEnvironment(artifacts)
+              .map((CpuArch e) => e.darwinArchName)
+              .join(' '),
+          kSdkRoot: await xcode.sdkLocation(XcodeSdk.MacOSX),
           ...buildInfo.toBuildSystemEnvironment(),
         },
-        artifacts: globals.artifacts!,
-        fileSystem: globals.fs,
-        logger: globals.logger,
-        processManager: globals.processManager,
-        platform: globals.platform,
-        analytics: globals.analytics,
-        engineVersion: globals.artifacts!.usesLocalArtifacts
-            ? null
-            : globals.flutterVersion.engineRevision,
+        artifacts: artifacts,
+        fileSystem: fs,
+        logger: logger,
+        processManager: processManager,
+        platform: platform,
+        analytics: analytics,
+        androidSdkBuilder: null,
+        featureFlags: context.featureFlags,
+        projectFactory: projectFactory,
+        visualStudio: null,
+        xcode: xcode,
+        engineVersion: artifacts.usesLocalArtifacts ? null : flutterVersion.engineRevision,
         generateDartPluginRegistry: true,
       );
       Target target;
@@ -274,7 +336,7 @@ end
       final BuildResult result = await buildSystem.build(target, environment);
       if (!result.success) {
         for (final ExceptionMeasurement measurement in result.exceptions.values) {
-          globals.printError(measurement.exception.toString());
+          logger.printError(measurement.exception.toString());
         }
         throwToolExit('The App.xcframework build failed.');
       }
@@ -287,30 +349,49 @@ end
       <Directory>[appFramework],
       'App',
       outputBuildDirectory,
-      globals.processManager,
+      processManager,
+      codesignIdentity,
+      buildInfo.mode,
     );
     appFramework.deleteSync(recursive: true);
   }
 
-  Future<void> _produceFlutterFramework(BuildInfo buildInfo, Directory modeDirectory) async {
-    final Status status = globals.logger.startProgress(' ├─Copying FlutterMacOS.xcframework...');
-    final String engineCacheFlutterFrameworkDirectory = globals.artifacts!.getArtifactPath(
+  Future<void> _produceFlutterFramework(
+    BuildInfo buildInfo,
+    Directory modeDirectory,
+    String? codesignIdentity,
+  ) async {
+    final BuildFrameworkCommandContext(
+      :Artifacts artifacts,
+      :FileSystem fs,
+      :Logger logger,
+      :ProcessManager processManager,
+    ) = context;
+
+    final Status status = logger.startProgress(' ├─Copying FlutterMacOS.xcframework...');
+    final String engineCacheFlutterFrameworkDirectory = artifacts.getArtifactPath(
       Artifact.flutterMacOSXcframework,
       platform: TargetPlatform.darwin,
       mode: buildInfo.mode,
     );
-    final String flutterFrameworkFileName = globals.fs.path.basename(
-      engineCacheFlutterFrameworkDirectory,
-    );
+    final String flutterFrameworkFileName = fs.path.basename(engineCacheFlutterFrameworkDirectory);
     final Directory flutterFrameworkCopy = modeDirectory.childDirectory(flutterFrameworkFileName);
 
     try {
       // Copy xcframework engine cache framework to mode directory.
       copyDirectory(
-        globals.fs.directory(engineCacheFlutterFrameworkDirectory),
+        fs.directory(engineCacheFlutterFrameworkDirectory),
         flutterFrameworkCopy,
         followLinks: false,
       );
+      if (codesignIdentity != null) {
+        await DarwinAddToAppCodesigning.codesignFlutterXCFramework(
+          codesignIdentity: codesignIdentity,
+          xcframework: flutterFrameworkCopy,
+          processManager: processManager,
+          buildMode: buildInfo.mode,
+        );
+      }
     } finally {
       status.stop();
     }
@@ -320,11 +401,22 @@ end
     String xcodeBuildConfiguration,
     Directory buildOutput,
     Directory modeDirectory,
+    BuildMode mode,
+    String? codesignIdentity,
   ) async {
-    final Status status = globals.logger.startProgress(' ├─Building plugins...');
+    final BuildFrameworkCommandContext(
+      :FileSystem fs,
+      :Logger logger,
+      :PlistParser plistParser,
+      :ProcessManager processManager,
+      :ProcessUtils processUtils,
+      :Xcode xcode,
+    ) = context;
+
+    final Status status = logger.startProgress(' ├─Building plugins...');
     try {
       final pluginsBuildCommand = <String>[
-        ...globals.xcode!.xcrunCommand(),
+        ...xcode.xcrunCommand(),
         'xcodebuild',
         '-alltargets',
         '-sdk',
@@ -334,10 +426,10 @@ end
         'SYMROOT=${buildOutput.path}',
         'ONLY_ACTIVE_ARCH=NO', // No device targeted, so build all valid architectures.
         'BUILD_LIBRARY_FOR_DISTRIBUTION=YES',
-        if (boolArg('static')) 'MACH_O_TYPE=staticlib',
+        if (getValue(BuildFrameworkCommand.staticFrameworks)) 'MACH_O_TYPE=staticlib',
       ];
 
-      final RunResult buildPluginsResult = await globals.processUtils.run(
+      final RunResult buildPluginsResult = await processUtils.run(
         pluginsBuildCommand,
         workingDirectory: project.macos.hostAppRoot.childDirectory('Pods').path,
       );
@@ -354,19 +446,24 @@ end
       for (final builtProduct in products) {
         for (final FileSystemEntity podProduct in builtProduct.listSync(followLinks: false)) {
           final String podFrameworkName = podProduct.basename;
-          if (globals.fs.path.extension(podFrameworkName) != '.framework') {
+          if (fs.path.extension(podFrameworkName) != '.framework') {
             continue;
           }
-          final String binaryName = globals.fs.path.basenameWithoutExtension(podFrameworkName);
+          final String binaryName = fs.path.basenameWithoutExtension(podFrameworkName);
 
           await BuildFrameworkCommand.produceXCFramework(
             <Directory>[podProduct as Directory],
             binaryName,
             modeDirectory,
-            globals.processManager,
+            processManager,
+            codesignIdentity,
+            mode,
           );
         }
       }
+
+      // Copy vendored frameworks from CocoaPods plugins.
+      await copyVendoredFrameworks(modeDirectory, project.macos.hostAppRoot, plistParser);
     } finally {
       status.stop();
     }

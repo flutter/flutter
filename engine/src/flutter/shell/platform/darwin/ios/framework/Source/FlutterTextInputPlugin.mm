@@ -80,6 +80,7 @@ static NSString* const kAutofillEditingValue = @"editingValue";
 static NSString* const kAutofillHints = @"hints";
 
 static NSString* const kAutocorrectionType = @"autocorrect";
+static NSString* const kEnableInlinePrediction = @"enableInlinePrediction";
 
 #pragma mark - Static Functions
 
@@ -807,6 +808,8 @@ static BOOL IsSelectionRectBoundaryCloserToPoint(CGPoint point,
 @property(nonatomic, strong) NSArray<NSDictionary*>* editMenuItems;
 
 - (void)setEditableTransform:(NSArray*)matrix;
+- (BOOL)becomeFirstResponderFromFramework;
+- (BOOL)resignFirstResponderFromFramework;
 @end
 
 @implementation FlutterTextInputView {
@@ -824,6 +827,12 @@ static BOOL IsSelectionRectBoundaryCloserToPoint(CGPoint point,
   bool _isFloatingCursorActive;
   CGPoint _floatingCursorOffset;
   bool _enableInteractiveSelection;
+  BOOL _isResigningFirstResponderFromFramework;
+  // A non-framework resign arms a one-shot notification for this exact view. The responder API
+  // does not reveal which object, if any, takes focus next, so a handoff to a native input can arm
+  // it too. Framework responder calls and client updates cancel it before UIKit can restore stale
+  // input state.
+  BOOL _shouldNotifyFrameworkOnFirstResponderRestore;
   UITextInteraction* _textInteraction API_AVAILABLE(ios(13.0));
 }
 
@@ -863,6 +872,9 @@ static BOOL IsSelectionRectBoundaryCloserToPoint(CGPoint point,
     _smartQuotesType = UITextSmartQuotesTypeYes;
     _smartDashesType = UITextSmartDashesTypeYes;
     _selectionRects = [[NSArray alloc] init];
+    if (@available(iOS 17.0, *)) {
+      _inlinePredictionType = UITextInlinePredictionTypeNo;
+    }
 
     if (@available(iOS 14.0, *)) {
       UIScribbleInteraction* interaction = [[UIScribbleInteraction alloc] initWithDelegate:self];
@@ -891,6 +903,11 @@ static BOOL IsSelectionRectBoundaryCloserToPoint(CGPoint point,
 - (void)handleShareAction {
   [self.textInputDelegate flutterTextInputView:self
                              shareSelectedText:[self textInRange:_selectedTextRange]];
+}
+
+- (void)handleTranslateAction {
+  [self.textInputDelegate flutterTextInputView:self
+                         translateSelectedText:[self textInRange:_selectedTextRange]];
 }
 
 // DFS algorithm to search a UICommand from the menu tree.
@@ -1003,6 +1020,13 @@ static BOOL IsSelectionRectBoundaryCloserToPoint(CGPoint point,
                                    selector:@selector(captureTextFromCamera:)
                               suggestedMenu:suggestedMenu];
       }
+    } else if ([type isEqualToString:@"translate"]) {
+      if (@available(iOS 17.4, *)) {
+        [self addAdditionalBasicCommandToItems:items
+                                          type:type
+                                      selector:@selector(handleTranslateAction)
+                                   encodedItem:encodedItem];
+      }
     } else if ([type isEqualToString:@"custom"]) {
       NSString* callbackId = encodedItem[@"id"];
       NSString* title = encodedItem[@"title"];
@@ -1100,6 +1124,16 @@ static BOOL IsSelectionRectBoundaryCloserToPoint(CGPoint point,
   // The input field needs to be visible for the system autofill
   // to find it.
   self.isVisibleToAutofill = autofill || _secureTextEntry;
+
+  if (@available(iOS 17.0, *)) {
+    // iOS 17+ inline prediction. Only enabled when explicitly set to true;
+    // all other values (nil, NSNull, false) disable it.
+    id enableInlinePrediction = configuration[kEnableInlinePrediction];
+    BOOL enabled = enableInlinePrediction != nil && enableInlinePrediction != [NSNull null] &&
+                   [enableInlinePrediction boolValue];
+    self.inlinePredictionType =
+        enabled ? UITextInlinePredictionTypeYes : UITextInlinePredictionTypeNo;
+  }
 }
 
 - (UITextContentType)textContentType {
@@ -1154,6 +1188,7 @@ static BOOL IsSelectionRectBoundaryCloserToPoint(CGPoint point,
 }
 
 - (void)setTextInputClient:(int)client {
+  _shouldNotifyFrameworkOnFirstResponderRestore = NO;
   _textInputClient = client;
   _hasPlaceholder = NO;
 }
@@ -1322,14 +1357,61 @@ static BOOL IsSelectionRectBoundaryCloserToPoint(CGPoint point,
   return _textInputClient != 0;
 }
 
-- (BOOL)resignFirstResponder {
-  BOOL success = [super resignFirstResponder];
-  if (success) {
-    if (!_preventCursorDismissWhenResignFirstResponder) {
-      [self.textInputDelegate flutterTextInputView:self
-          didResignFirstResponderWithTextInputClient:_textInputClient];
-    }
+- (BOOL)becomeFirstResponder {
+  BOOL wasFirstResponder = self.isFirstResponder;
+  BOOL success = [super becomeFirstResponder];
+  if (success && !wasFirstResponder && self.isFirstResponder &&
+      _shouldNotifyFrameworkOnFirstResponderRestore) {
+    _shouldNotifyFrameworkOnFirstResponderRestore = NO;
+    int client = _textInputClient;
+    __weak FlutterTextInputView* weakSelf = self;
+    FlutterResult handleResult = ^(id result) {
+      [weakSelf handleFirstResponderRestoreResult:result client:client];
+    };
+    // Existing framework client and FocusNode guards decide whether to accept the restored focus.
+    [self.textInputDelegate flutterTextInputView:self
+        didRestoreFirstResponderWithTextInputClient:client
+                                             result:handleResult];
   }
+  return success;
+}
+
+- (void)handleFirstResponderRestoreResult:(id)result client:(int)client {
+  if ([result isKindOfClass:[NSNumber class]] && [result boolValue]) {
+    return;
+  }
+  // The framework declined the restored focus or failed to answer. Don't leave the keyboard up
+  // without a framework client behind it, unless the view has been given another client since the
+  // restore was reported.
+  if (client == _textInputClient && self.isFirstResponder) {
+    [self resignFirstResponderFromFramework];
+  }
+}
+
+- (BOOL)resignFirstResponder {
+  BOOL wasFirstResponder = self.isFirstResponder;
+  BOOL success = [super resignFirstResponder];
+  if (success && !_preventCursorDismissWhenResignFirstResponder) {
+    if (wasFirstResponder) {
+      _shouldNotifyFrameworkOnFirstResponderRestore =
+          !_isResigningFirstResponderFromFramework && _textInputClient != 0;
+    }
+    [self.textInputDelegate flutterTextInputView:self
+        didResignFirstResponderWithTextInputClient:_textInputClient];
+  }
+  return success;
+}
+
+- (BOOL)becomeFirstResponderFromFramework {
+  _shouldNotifyFrameworkOnFirstResponderRestore = NO;
+  return [self becomeFirstResponder];
+}
+
+- (BOOL)resignFirstResponderFromFramework {
+  _shouldNotifyFrameworkOnFirstResponderRestore = NO;
+  _isResigningFirstResponderFromFramework = YES;
+  BOOL success = [self resignFirstResponder];
+  _isResigningFirstResponderFromFramework = NO;
   return success;
 }
 
@@ -1593,6 +1675,14 @@ static BOOL IsSelectionRectBoundaryCloserToPoint(CGPoint point,
   } else {
     [self updateEditingState];
   }
+}
+
+// iOS 17+ inline predictive text uses setAttributedMarkedText:selectedRange:.
+// Forward to the existing setMarkedText implementation by extracting the plain string.
+- (void)setAttributedMarkedText:(NSAttributedString*)attributedString
+                  selectedRange:(NSRange)selectedRange API_AVAILABLE(ios(17.0)) {
+  NSString* markedText = attributedString ? [attributedString string] : @"";
+  [self setMarkedText:markedText selectedRange:selectedRange];
 }
 
 - (void)unmarkText {
@@ -2287,6 +2377,23 @@ static BOOL IsSelectionRectBoundaryCloserToPoint(CGPoint point,
   return self.text.length > 0;
 }
 
+// Workaround for https://github.com/flutter/flutter/issues/176872.
+// On affected iOS versions, UIKit can commit the SMS code as marked text
+// before delivering the full code through AutoFill. UIKit calls setText:
+// for that delivery when available. Its insertText: fallback appends a
+// second copy when the candidate has already been committed.
+// TODO(super-lz): https://github.com/flutter/flutter/issues/197843
+// Duplicate SMS AutoFill reproduced on iOS 27.2 RC (24B115) but did not
+// reproduce on iOS 27.3 beta 1 (24C5037i) without this workaround.
+// Revisit removal once Flutter drops support for affected iOS versions.
+// Before removing this method, verify that SMS AutoFill fills the code
+// exactly once on a device running the minimum supported iOS version.
+- (void)setText:(nullable NSString*)text {
+  UITextRange* document = [self textRangeFromPosition:self.beginningOfDocument
+                                           toPosition:self.endOfDocument];
+  [self replaceRange:document withText:text ?: @""];
+}
+
 - (void)insertText:(NSString*)text {
   if (self.temporarilyDeletedComposedCharacter.length > 0 && text.length == 1 && !text.UTF8String &&
       [text characterAtIndex:0] == [self.temporarilyDeletedComposedCharacter characterAtIndex:0]) {
@@ -2297,12 +2404,16 @@ static BOOL IsSelectionRectBoundaryCloserToPoint(CGPoint point,
     self.temporarilyDeletedComposedCharacter = nil;
   }
 
+  // insertText finalizes composing text and should replace the whole marked
+  // range, not just the last reported selection within it. See
+  // https://github.com/flutter/flutter/issues/59541#issuecomment-4617810595.
+  UITextRange* replacedRange = self.markedTextRange ?: _selectedTextRange;
+
   NSMutableArray<FlutterTextSelectionRect*>* copiedRects =
       [[NSMutableArray alloc] initWithCapacity:[_selectionRects count]];
-  NSAssert([_selectedTextRange.start isKindOfClass:[FlutterTextPosition class]],
-           @"Expected a FlutterTextPosition for position (got %@).",
-           [_selectedTextRange.start class]);
-  NSUInteger insertPosition = ((FlutterTextPosition*)_selectedTextRange.start).index;
+  NSAssert([replacedRange.start isKindOfClass:[FlutterTextPosition class]],
+           @"Expected a FlutterTextPosition for position (got %@).", [replacedRange.start class]);
+  NSUInteger insertPosition = ((FlutterTextPosition*)replacedRange.start).index;
   for (NSUInteger i = 0; i < [_selectionRects count]; i++) {
     NSUInteger rectPosition = _selectionRects[i].position;
     if (rectPosition == insertPosition) {
@@ -2327,7 +2438,7 @@ static BOOL IsSelectionRectBoundaryCloserToPoint(CGPoint point,
   [self resetScribbleInteractionStatusIfEnding];
   self.selectionRects = copiedRects;
   _selectionAffinity = kTextAffinityDownstream;
-  [self replaceRange:_selectedTextRange withText:text];
+  [self replaceRange:replacedRange withText:text];
 }
 
 - (UITextPlaceholder*)insertTextPlaceholderWithSize:(CGSize)size API_AVAILABLE(ios(13.0)) {
@@ -2497,6 +2608,15 @@ static BOOL IsSelectionRectBoundaryCloserToPoint(CGPoint point,
 // The current password-autofillable input fields that have yet to be saved.
 @property(nonatomic, readonly)
     NSMutableDictionary<NSString*, FlutterTextInputView*>* autofillContext;
+// Whether the client disconnected while an autofill context was active.
+// The removeFromSuperview call is delayed until triggerAutofillSave
+// to avoid prematurely ending the autofill session.
+@property(nonatomic, readonly) BOOL pendingAutofillRemoval;
+// Whether the client disconnected without sending a hideText message.
+// This can indicate that the focus is being switched to a different
+// text field and to prevent flickering the removeFromSuperview
+// call should be delayed until hideTextInput.
+@property(nonatomic, readonly) BOOL pendingInputViewRemoval;
 @property(nonatomic, retain) FlutterTextInputView* activeView;
 @property(nonatomic, retain) FlutterTextInputViewAccessibilityHider* inputHider;
 @property(nonatomic, readonly, weak) id<FlutterViewResponder> viewResponder;
@@ -2511,6 +2631,8 @@ static BOOL IsSelectionRectBoundaryCloserToPoint(CGPoint point,
 
 @implementation FlutterTextInputPlugin {
   NSTimer* _enableFlutterTextInputViewAccessibilityTimer;
+  BOOL _pendingInputViewRemoval;
+  BOOL _pendingAutofillRemoval;
 }
 
 - (instancetype)initWithDelegate:(id<FlutterTextInputDelegate>)textInputDelegate {
@@ -2539,7 +2661,7 @@ static BOOL IsSelectionRectBoundaryCloserToPoint(CGPoint point,
 }
 
 - (void)dealloc {
-  [self hideTextInput];
+  [self reset];
 }
 
 - (void)removeEnableFlutterTextInputViewAccessibilityTimer {
@@ -2554,6 +2676,8 @@ static BOOL IsSelectionRectBoundaryCloserToPoint(CGPoint point,
 }
 
 - (void)reset {
+  [_autofillContext removeAllObjects];
+  [self clearTextInputClient];
   [self hideTextInput];
 }
 
@@ -2818,23 +2942,7 @@ static BOOL IsSelectionRectBoundaryCloserToPoint(CGPoint point,
 - (void)showTextInput {
   _activeView.viewResponder = _viewResponder;
   [self addToInputParentViewIfNeeded:_activeView];
-  // Adds a delay to prevent the text view from receiving accessibility
-  // focus in case it is activated during semantics updates.
-  //
-  // One common case is when the app navigates to a page with an auto
-  // focused text field. The text field will activate the FlutterTextInputView
-  // with a semantics update sent to the engine. The voiceover will focus
-  // the newly attached active view while performing accessibility update.
-  // This results in accessibility focus stuck at the FlutterTextInputView.
-  if (!_enableFlutterTextInputViewAccessibilityTimer) {
-    _enableFlutterTextInputViewAccessibilityTimer =
-        [NSTimer scheduledTimerWithTimeInterval:kUITextInputAccessibilityEnablingDelaySeconds
-                                         target:[FlutterTimerProxy proxyWithTarget:self]
-                                       selector:@selector(enableActiveViewAccessibility)
-                                       userInfo:nil
-                                        repeats:NO];
-  }
-  [_activeView becomeFirstResponder];
+  [_activeView becomeFirstResponderFromFramework];
 }
 
 - (void)enableActiveViewAccessibility {
@@ -2845,15 +2953,21 @@ static BOOL IsSelectionRectBoundaryCloserToPoint(CGPoint point,
 }
 
 - (void)hideTextInput {
-  [self removeEnableFlutterTextInputViewAccessibilityTimer];
-  _activeView.accessibilityEnabled = NO;
-  [_activeView resignFirstResponder];
-  [_activeView removeFromSuperview];
-  [_inputHider removeFromSuperview];
+  [_activeView resignFirstResponderFromFramework];
+
+  // Remove the input view from the view hierarchy after resigning first responder.
+  // This flag is set by clearTextInputClient when autofillContext is empty.
+  // Removing after resignFirstResponder (not during clearTextInputClient) prevents
+  // keyboard flicker when switching between text fields.
+  if (_pendingInputViewRemoval) {
+    [_activeView removeFromSuperview];
+    [_inputHider removeFromSuperview];
+    _pendingInputViewRemoval = NO;
+  }
 }
 
 - (void)triggerAutofillSave:(BOOL)saveEntries {
-  [_activeView resignFirstResponder];
+  [_activeView resignFirstResponderFromFramework];
 
   if (saveEntries) {
     // Make all the input fields in the autofill context visible,
@@ -2866,6 +2980,15 @@ static BOOL IsSelectionRectBoundaryCloserToPoint(CGPoint point,
   }
 
   [self cleanUpViewHierarchy:YES clearText:!saveEntries delayRemoval:NO];
+
+  // Trigger removal of input hider if needed.
+  if (_pendingAutofillRemoval) {
+    [_activeView removeFromSuperview];
+    [_inputHider removeFromSuperview];
+    _pendingAutofillRemoval = NO;
+    _pendingInputViewRemoval = NO;
+  }
+
   [self addToInputParentViewIfNeeded:_activeView];
 }
 
@@ -2881,6 +3004,11 @@ static BOOL IsSelectionRectBoundaryCloserToPoint(CGPoint point,
 
 - (void)setTextInputClient:(int)client withConfiguration:(NSDictionary*)configuration {
   [self resetAllClientIds];
+
+  // Reset pending removal flags set by the previous clearTextInputClient call.
+  _pendingAutofillRemoval = NO;
+  _pendingInputViewRemoval = NO;
+
   // Hide all input views from autofill, only make those in the new configuration visible
   // to autofill.
   [self changeInputViewsAutofillVisibility:NO];
@@ -2917,6 +3045,23 @@ static BOOL IsSelectionRectBoundaryCloserToPoint(CGPoint point,
   // text fields immediately (which seems to make the keyboard flicker).
   // See: https://github.com/flutter/flutter/issues/64628.
   [self cleanUpViewHierarchy:NO clearText:YES delayRemoval:YES];
+
+  // Adds a delay to prevent the text view from receiving accessibility
+  // focus in case it is activated during semantics updates.
+  //
+  // One common case is when the app navigates to a page with an auto
+  // focused text field. The text field will activate the FlutterTextInputView
+  // with a semantics update sent to the engine. The voiceover will focus
+  // the newly attached active view while performing accessibility update.
+  // This results in accessibility focus stuck at the FlutterTextInputView.
+  if (!_enableFlutterTextInputViewAccessibilityTimer) {
+    _enableFlutterTextInputViewAccessibilityTimer =
+        [NSTimer scheduledTimerWithTimeInterval:kUITextInputAccessibilityEnablingDelaySeconds
+                                         target:[FlutterTimerProxy proxyWithTarget:self]
+                                       selector:@selector(enableActiveViewAccessibility)
+                                       userInfo:nil
+                                        repeats:NO];
+  }
 }
 
 // Creates and shows an input field that is not password related and has no autofill
@@ -3099,6 +3244,34 @@ static BOOL IsSelectionRectBoundaryCloserToPoint(CGPoint point,
 - (void)clearTextInputClient {
   [_activeView setTextInputClient:0];
   _activeView.frame = CGRectZero;
+
+  [self removeEnableFlutterTextInputViewAccessibilityTimer];
+  _activeView.accessibilityEnabled = NO;
+
+  // Schedule the removal of the input view and input hider.
+  // The removal is deferred to avoid keyboard flicker when switching between
+  // text fields, where clearTextInputClient is called before the next
+  // setTextInputClient.
+  // See: https://github.com/flutter/flutter/issues/180842
+  if (_autofillContext.count == 0) {
+    _pendingAutofillRemoval = NO;
+    if (_activeView.isFirstResponder) {
+      // Still first responder: defer removal to hideTextInput,
+      // right after resignFirstResponder dismisses the keyboard.
+      _pendingInputViewRemoval = YES;
+    } else {
+      // Already resigned (hideTextInput was called first):
+      // safe to remove immediately since the keyboard is already dismissed.
+      [_activeView removeFromSuperview];
+      [_inputHider removeFromSuperview];
+      _pendingInputViewRemoval = NO;
+    }
+  } else {
+    // Autofill context exists: removal will be performed in triggerAutofillSave,
+    // which is called by finishAutofillContext to save autofill entries.
+    _pendingAutofillRemoval = YES;
+    _pendingInputViewRemoval = NO;
+  }
 }
 
 - (void)updateConfig:(NSDictionary*)dictionary {

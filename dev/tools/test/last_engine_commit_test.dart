@@ -12,6 +12,8 @@ import 'package:file/local.dart';
 import 'package:platform/platform.dart';
 import 'package:test/test.dart';
 
+import 'temp_git_repo_utils.dart';
+
 //////////////////////////////////////////////////////////////////////
 //                                                                  //
 //  ✨ THINKING OF MOVING/REFACTORING THIS FILE? READ ME FIRST! ✨  //
@@ -36,9 +38,7 @@ void main() {
   }();
 
   const FileSystem localFs = LocalFileSystem();
-  final _FlutterRootUnderTest flutterRoot = _FlutterRootUnderTest.findWithin(
-    forcePowershell: usePowershellOnPosix,
-  );
+  final flutterRoot = _FlutterRootUnderTest.findWithin(forcePowershell: usePowershellOnPosix);
 
   late Directory tmpDir;
   late _FlutterRootUnderTest testRoot;
@@ -101,12 +101,12 @@ void main() {
       forcePowershell: usePowershellOnPosix,
     );
 
-    environment = <String, String>{};
+    environment = <String, String>{...kDisableGitAutoMaintenanceEnvironment};
 
     if (const LocalPlatform().isWindows || usePowershellOnPosix) {
       // Copy a minimal set of environment variables needed to run the update_engine_version script in PowerShell.
-      const List<String> powerShellVariables = <String>['SYSTEMROOT', 'PATH', 'PATHEXT'];
-      for (final String key in powerShellVariables) {
+      const powerShellVariables = <String>['SYSTEMROOT', 'PATH', 'PATHEXT'];
+      for (final key in powerShellVariables) {
         final String? value = io.Platform.environment[key];
         if (value != null) {
           environment[key] = value;
@@ -122,8 +122,8 @@ void main() {
     initGitRepoWithBlankInitialCommit();
   });
 
-  tearDown(() {
-    tmpDir.deleteSync(recursive: true);
+  tearDown(() async {
+    await deleteTempDirectory(tmpDir);
   });
 
   /// Runs `bin/internal/last_engine_commit.{sh|ps1}` and returns the stdout.
@@ -154,7 +154,7 @@ void main() {
 
   void writeCommit(Iterable<String> files) {
     commitCount++;
-    for (final String relativePath in files) {
+    for (final relativePath in files) {
       localFs.file(localFs.path.join(testRoot.root.path, relativePath))
         ..createSync(recursive: true)
         ..writeAsStringSync('$commitCount');

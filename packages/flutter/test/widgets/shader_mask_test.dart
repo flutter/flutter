@@ -33,12 +33,11 @@ void main() {
     }
 
     final Widget widget = Align(
-      child: SizedBox(
-        width: 400.0,
-        height: 400.0,
+      child: SizedBox.square(
+        dimension: 400.0,
         child: ShaderMask(
           shaderCallback: recordShaderBounds,
-          child: const SizedBox(width: 100.0, height: 100.0),
+          child: const SizedBox.square(dimension: 100.0),
         ),
       ),
     );
@@ -98,5 +97,24 @@ void main() {
       find.byType(RepaintBoundary),
       matchesGoldenFile('shader_mask.bounds.matches_top_left.png'),
     );
+  });
+
+  testWidgets('ShaderMask does not crash at zero area', (WidgetTester tester) async {
+    tester.view.physicalSize = Size.zero;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: Center(
+          child: ShaderMask(
+            shaderCallback: (Rect bounds) =>
+                const RadialGradient(colors: <Color>[Color(0x00000000), Color(0x00001111)])
+                    .createShader(bounds),
+            child: const Text('X'),
+          ),
+        ),
+      ),
+    );
+    expect(tester.getSize(find.byType(ShaderMask)), Size.zero);
   });
 }

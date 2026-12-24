@@ -2,6 +2,7 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+import 'dart:async';
 import 'dart:ui';
 
 import 'package:flutter/services.dart';
@@ -88,7 +89,7 @@ void main() {
   });
 
   testWidgets('listens to AppLifecycleState', (WidgetTester tester) async {
-    final List<AppLifecycleState> states = <AppLifecycleState>[tester.binding.lifecycleState!];
+    final states = <AppLifecycleState>[tester.binding.lifecycleState!];
     void stateChange(AppLifecycleState state) {
       states.add(state);
     }
@@ -121,7 +122,7 @@ void main() {
   });
 
   testWidgets('Triggers correct state transition callbacks', (WidgetTester tester) async {
-    final List<String> transitions = <String>[];
+    final transitions = <String>[];
     listener = TestAppLifecycleListener(
       binding: WidgetsBinding.instance,
       onDetach: () => transitions.add('detach'),
@@ -189,7 +190,7 @@ void main() {
   });
 
   testWidgets('Receives exit requests', (WidgetTester tester) async {
-    bool exitRequested = false;
+    var exitRequested = false;
     Future<AppExitResponse> handleExitRequested() async {
       exitRequested = true;
       return AppExitResponse.cancel;
@@ -201,6 +202,39 @@ void main() {
     );
     await sendAppExitRequest();
     expect(exitRequested, isTrue);
+  });
+
+  testWidgets('Does not notify listeners disposed while handling an exit request', (
+    WidgetTester tester,
+  ) async {
+    final firstRequestStarted = Completer<void>();
+    final finishFirstRequest = Completer<void>();
+    var disposedListenerCalled = false;
+    final firstListener = TestAppLifecycleListener(
+      binding: WidgetsBinding.instance,
+      onExitRequested: () async {
+        firstRequestStarted.complete();
+        await finishFirstRequest.future;
+        return AppExitResponse.exit;
+      },
+    );
+    addTearDown(firstListener.dispose);
+    listener = TestAppLifecycleListener(
+      binding: WidgetsBinding.instance,
+      onExitRequested: () async {
+        disposedListenerCalled = true;
+        return AppExitResponse.exit;
+      },
+    );
+
+    final Future<void> exitRequest = sendAppExitRequest();
+    await firstRequestStarted.future;
+    listener!.dispose();
+    listener = null;
+    finishFirstRequest.complete();
+    await exitRequest;
+
+    expect(disposedListenerCalled, isFalse);
   });
 
   test('AppLifecycleListener dispatches memory events', () async {

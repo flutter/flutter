@@ -5,32 +5,7 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-class TestRoute<T> extends PageRoute<T> {
-  TestRoute({required this.child, super.settings});
-
-  final Widget child;
-
-  @override
-  Duration get transitionDuration => const Duration(milliseconds: 150);
-
-  @override
-  Color? get barrierColor => null;
-
-  @override
-  String? get barrierLabel => null;
-
-  @override
-  bool get maintainState => false;
-
-  @override
-  Widget buildPage(
-    BuildContext context,
-    Animation<double> animation,
-    Animation<double> secondaryAnimation,
-  ) {
-    return child;
-  }
-}
+import 'route_tester.dart';
 
 Future<void> pumpApp(WidgetTester tester) async {
   await tester.pumpWidget(
@@ -49,7 +24,10 @@ void main() {
     expect(find.byType(WidgetsApp), findsOneWidget);
     expect(find.byType(Navigator), findsOneWidget);
     expect(find.byType(PerformanceOverlay), findsNothing);
+    expect(find.byType(SemanticsDebugger), findsNothing);
     expect(find.byType(CheckedModeBanner), findsOneWidget);
+    // Support for the semantics debugger override adds no Stack.
+    expect(find.byType(Stack), findsNothing);
   });
 
   testWidgets('showPerformanceOverlayOverride true', (WidgetTester tester) async {
@@ -61,7 +39,7 @@ void main() {
     expect(find.byType(PerformanceOverlay), findsOneWidget);
     expect(find.byType(CheckedModeBanner), findsOneWidget);
     WidgetsApp.showPerformanceOverlayOverride = false;
-  }, skip: isBrowser); // TODO(yjbanov): https://github.com/flutter/flutter/issues/52258
+  });
 
   testWidgets('showPerformanceOverlayOverride false', (WidgetTester tester) async {
     WidgetsApp.showPerformanceOverlayOverride = true;
@@ -71,6 +49,29 @@ void main() {
     expect(find.byType(WidgetsApp), findsOneWidget);
     expect(find.byType(Navigator), findsOneWidget);
     expect(find.byType(PerformanceOverlay), findsNothing);
+    expect(find.byType(CheckedModeBanner), findsOneWidget);
+  });
+
+  testWidgets('debugShowSemanticsDebuggerOverride true', (WidgetTester tester) async {
+    expect(WidgetsBinding.instance.debugShowSemanticsDebuggerOverride, false);
+    WidgetsBinding.instance.debugShowSemanticsDebuggerOverride = true;
+    await pumpApp(tester);
+    expect(find.byType(WidgetsApp), findsOneWidget);
+    expect(find.byType(Navigator), findsOneWidget);
+    expect(find.byType(SemanticsDebugger), findsOneWidget);
+    expect(find.byType(CheckedModeBanner), findsOneWidget);
+    expect(find.byType(Stack), findsNothing);
+    WidgetsBinding.instance.debugShowSemanticsDebuggerOverride = false;
+  });
+
+  testWidgets('debugShowSemanticsDebuggerOverride false', (WidgetTester tester) async {
+    WidgetsBinding.instance.debugShowSemanticsDebuggerOverride = true;
+    expect(WidgetsBinding.instance.debugShowSemanticsDebuggerOverride, true);
+    WidgetsBinding.instance.debugShowSemanticsDebuggerOverride = false;
+    await pumpApp(tester);
+    expect(find.byType(WidgetsApp), findsOneWidget);
+    expect(find.byType(Navigator), findsOneWidget);
+    expect(find.byType(SemanticsDebugger), findsNothing);
     expect(find.byType(CheckedModeBanner), findsOneWidget);
   });
 

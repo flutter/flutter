@@ -7,7 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   testWidgets('Directionality', (WidgetTester tester) async {
-    final List<TextDirection> log = <TextDirection>[];
+    final log = <TextDirection>[];
     final Widget inner = Builder(
       builder: (BuildContext context) {
         log.add(Directionality.of(context));
@@ -27,7 +27,7 @@ void main() {
   });
 
   testWidgets('Directionality default', (WidgetTester tester) async {
-    bool good = false;
+    var good = false;
     await tester.pumpWidget(
       Builder(
         builder: (BuildContext context) {
@@ -79,5 +79,20 @@ void main() {
       ),
     );
     expect(Directionality.of(hasDirectionality.currentContext!), TextDirection.rtl);
+  });
+
+  testWidgets('Directionality does not crash at zero area', (WidgetTester tester) async {
+    tester.view.physicalSize = Size.zero;
+    addTearDown(tester.view.reset);
+    const key = Key('Directionality');
+    await tester.pumpWidget(
+      const Directionality(
+        textDirection: TextDirection.ltr,
+        child: Center(
+          child: Directionality(key: key, textDirection: TextDirection.rtl, child: Placeholder()),
+        ),
+      ),
+    );
+    expect(tester.getSize(find.byKey(key)), Size.zero);
   });
 }

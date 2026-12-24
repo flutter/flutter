@@ -4,11 +4,111 @@
 
 #include "flutter/shell/platform/android/android_surface_gl_impeller.h"
 
+#if defined(__ANDROID__)
+#include <sys/system_properties.h>
+#endif
+
+#include "flutter/common/graphics/gl_context_switch.h"
 #include "flutter/fml/logging.h"
+#include "flutter/impeller/renderer/backend/gles/context_gles.h"
+#include "flutter/impeller/renderer/backend/gles/description_gles.h"
 #include "flutter/impeller/toolkit/egl/surface.h"
 #include "flutter/shell/gpu/gpu_surface_gl_impeller.h"
 
 namespace flutter {
+
+namespace {
+
+// The driver crash has only been observed on Android 10 (API 29) and below.
+bool IsAffectedSdkVersion(int sdk_version) {
+  return sdk_version > 0 && sdk_version <= 29;
+}
+
+bool IsKnownBadMediaTekPlatform(std::string_view platform) {
+  return platform.starts_with("mt6762") || platform.starts_with("mt6765") ||
+         platform.starts_with("MT6762") || platform.starts_with("MT6765");
+}
+
+#if defined(__ANDROID__)
+std::string GetSystemProperty(const char* name) {
+  char value[PROP_VALUE_MAX];
+  int length = __system_property_get(name, value);
+  return length > 0 ? std::string(value, length) : std::string();
+}
+#endif  // defined(__ANDROID__)
+
+bool ShouldClearContextBetweenFramesOnThisDevice(
+    const std::shared_ptr<impeller::Context>& context) {
+#if defined(__ANDROID__)
+  const int sdk_version =
+      atoi(GetSystemProperty("ro.build.version.sdk").c_str());
+  // Quick out for the common case so newer devices skip the other lookups.
+  if (!IsAffectedSdkVersion(sdk_version)) {
+    return false;
+  }
+  const std::string gl_renderer = GetGLRendererString(context);
+  const std::string board_platform = GetSystemProperty("ro.board.platform");
+  const std::string mediatek_platform =
+      GetSystemProperty("ro.vendor.mediatek.platform");
+  return ShouldClearContextBetweenFrames({
+      .sdk_version = sdk_version,
+      .gl_renderer = gl_renderer,
+      .board_platform = board_platform,
+      .mediatek_platform = mediatek_platform,
+  });
+#else
+  return false;
+#endif  // defined(__ANDROID__)
+}
+
+}  // namespace
+
+bool ShouldClearContextBetweenFrames(
+    const ClearContextBetweenFramesInputs& inputs) {
+  if (!IsAffectedSdkVersion(inputs.sdk_version)) {
+    return false;
+  }
+  return inputs.gl_renderer.starts_with("PowerVR Rogue GE8") ||
+         IsKnownBadMediaTekPlatform(inputs.board_platform) ||
+         IsKnownBadMediaTekPlatform(inputs.mediatek_platform);
+}
+
+std::string GetGLRendererString(
+    const std::shared_ptr<impeller::Context>& context) {
+  if (!context ||
+      context->GetBackendType() != impeller::Context::BackendType::kOpenGLES) {
+    return {};
+  }
+  const impeller::DescriptionGLES* description =
+      impeller::ContextGLES::Cast(*context)
+          .GetReactor()
+          ->GetProcTable()
+          .GetDescription();
+  return description ? description->GetRenderer() : std::string();
+}
+
+namespace {
+
+class AndroidSwitchableGLContextImpeller : public SwitchableGLContext {
+ public:
+  explicit AndroidSwitchableGLContextImpeller(
+      const std::shared_ptr<AndroidContextGLImpeller>& android_context)
+      : android_context_(android_context) {}
+
+  bool SetCurrent() override { return true; }
+
+  bool RemoveCurrent() override {
+    if (auto context = android_context_.lock()) {
+      return context->OnscreenContextClearCurrent();
+    }
+    return false;
+  }
+
+ private:
+  std::weak_ptr<AndroidContextGLImpeller> android_context_;
+};
+
+}  // namespace
 
 AndroidSurfaceGLImpeller::AndroidSurfaceGLImpeller(
     const std::shared_ptr<AndroidContextGLImpeller>& android_context)
@@ -111,7 +211,20 @@ AndroidSurfaceGLImpeller::GetImpellerContext() {
 // |GPUSurfaceGLDelegate|
 std::unique_ptr<GLContextResult>
 AndroidSurfaceGLImpeller::GLContextMakeCurrent() {
-  return std::make_unique<GLContextDefaultResult>(OnGLContextMakeCurrent());
+  bool success = OnGLContextMakeCurrent();
+  if (!success) {
+    return std::make_unique<GLContextDefaultResult>(false);
+  }
+  if (!should_clear_context_between_frames_.has_value()) {
+    should_clear_context_between_frames_ =
+        ShouldClearContextBetweenFramesOnThisDevice(
+            android_context_->GetImpellerContext());
+  }
+  if (should_clear_context_between_frames_.value()) {
+    return std::make_unique<GLContextSwitch>(
+        std::make_unique<AndroidSwitchableGLContextImpeller>(android_context_));
+  }
+  return std::make_unique<GLContextDefaultResult>(true);
 }
 
 bool AndroidSurfaceGLImpeller::OnGLContextMakeCurrent() {

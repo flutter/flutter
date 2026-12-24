@@ -5,10 +5,12 @@
 /// @docImport 'dart:ui';
 ///
 /// @docImport 'package:flutter/widgets.dart';
+/// @docImport 'package:flutter/widgets.dart' as widgets;
 ///
 /// @docImport 'box.dart';
 /// @docImport 'paragraph.dart';
 /// @docImport 'proxy_box.dart';
+/// @docImport 'sliver.dart';
 /// @docImport 'view.dart';
 /// @docImport 'viewport.dart';
 library;
@@ -71,6 +73,10 @@ class ParentData {
 ///
 /// Used by many of the methods of [PaintingContext].
 typedef PaintingContextCallback = void Function(PaintingContext context, Offset offset);
+
+/// Signature for transforming the given [Rect] to a different [Rect] with a
+/// [Matrix4] transform.
+typedef _TransformRect = Rect Function(Matrix4 transform, Rect rect);
 
 /// A place to paint.
 ///
@@ -135,7 +141,7 @@ class PaintingContext extends ClipContext {
       );
       return true;
     }());
-    OffsetLayer? childLayer = child._layerHandle.layer as OffsetLayer?;
+    var childLayer = child._layerHandle.layer as OffsetLayer?;
     if (childLayer == null) {
       assert(debugAlsoPaintedParent);
       assert(child._layerHandle.layer == null);
@@ -197,7 +203,7 @@ class PaintingContext extends ClipContext {
     assert(!child._needsPaint);
     assert(child._layerHandle.layer != null);
 
-    final OffsetLayer childLayer = child._layerHandle.layer! as OffsetLayer;
+    final childLayer = child._layerHandle.layer! as OffsetLayer;
     Offset? debugOldOffset;
     assert(() {
       debugOldOffset = childLayer.offset;
@@ -282,7 +288,7 @@ class PaintingContext extends ClipContext {
       }());
     }
     assert(child._layerHandle.layer is OffsetLayer);
-    final OffsetLayer childOffsetLayer = child._layerHandle.layer! as OffsetLayer;
+    final childOffsetLayer = child._layerHandle.layer! as OffsetLayer;
     childOffsetLayer.offset = offset;
     appendLayer(childOffsetLayer);
   }
@@ -304,7 +310,7 @@ class PaintingContext extends ClipContext {
   }
 
   bool get _isRecording {
-    final bool hasCanvas = _canvas != null;
+    final hasCanvas = _canvas != null;
     assert(() {
       if (hasCanvas) {
         assert(_currentLayer != null);
@@ -394,14 +400,14 @@ class PaintingContext extends ClipContext {
     }
     assert(() {
       if (debugRepaintRainbowEnabled) {
-        final Paint paint = Paint()
+        final paint = Paint()
           ..style = PaintingStyle.stroke
           ..strokeWidth = 6.0
           ..color = debugCurrentRepaintColor.toColor();
         canvas.drawRect(estimatedBounds.deflate(3.0), paint);
       }
       if (debugPaintLayerBordersEnabled) {
-        final Paint paint = Paint()
+        final paint = Paint()
           ..style = PaintingStyle.stroke
           ..strokeWidth = 1.0
           ..color = const Color(0xFFFF9800);
@@ -788,7 +794,7 @@ class PaintingContext extends ClipContext {
     PaintingContextCallback painter, {
     TransformLayer? oldLayer,
   }) {
-    final Matrix4 effectiveTransform = Matrix4.translationValues(offset.dx, offset.dy, 0.0)
+    final effectiveTransform = Matrix4.translationValues(offset.dx, offset.dy, 0.0)
       ..multiply(transform)
       ..translateByDouble(-offset.dx, -offset.dy, 0, 1);
     if (needsCompositing) {
@@ -1157,7 +1163,7 @@ base class PipelineOwner with DiagnosticableTreeMixin {
         final List<RenderObject> dirtyNodes = _nodesNeedingLayout;
         _nodesNeedingLayout = <RenderObject>[];
         dirtyNodes.sort((RenderObject a, RenderObject b) => a.depth - b.depth);
-        for (int i = 0; i < dirtyNodes.length; i++) {
+        for (var i = 0; i < dirtyNodes.length; i++) {
           if (_shouldMergeDirtyNodes) {
             _shouldMergeDirtyNodes = false;
             if (_nodesNeedingLayout.isNotEmpty) {
@@ -1312,8 +1318,7 @@ base class PipelineOwner with DiagnosticableTreeMixin {
       _nodesNeedingPaint = <RenderObject>[];
 
       // Sort the dirty nodes in reverse order (deepest first).
-      for (final RenderObject node
-          in dirtyNodes..sort((RenderObject a, RenderObject b) => b.depth - a.depth)) {
+      for (final node in dirtyNodes..sort((RenderObject a, RenderObject b) => b.depth - a.depth)) {
         assert(node._layerHandle.layer != null);
         if ((node._needsPaint || node._needsCompositedLayerUpdate) && node.owner == this) {
           if (node._layerHandle.layer!.attached) {
@@ -1414,7 +1419,23 @@ base class PipelineOwner with DiagnosticableTreeMixin {
   }
 
   bool _debugDoingSemantics = false;
-  final Set<RenderObject> _nodesNeedingSemantics = <RenderObject>{};
+
+  /// Nodes that need semantics update.
+  ///
+  /// When a [_RenderObjectSemantics.markNeedsUpdate] is called, the [_RenderObjectSemantics]'s
+  /// closest semantics boundary ancestor is added to this set.
+  ///
+  /// All nodes in this set are guaranteed to be semantics boundaries.
+  final Set<RenderObject> _nodesNeedingSemanticsUpdate = <RenderObject>{};
+
+  /// Nodes that need semantics geometry update.
+  ///
+  /// Nodes are added when their [_RenderObjectSemantics.markNeedsUpdate]s are called.
+  ///
+  /// This is used to track nodes that need their semantics geometry updated.
+  /// Compare to [_nodesNeedingSemanticsUpdate], which tracks semantics boundaries of dirty nodes,
+  /// this set only tracks the dirty nodes that need their semantics geometry updated directly.
+  final Set<RenderObject> _nodesNeedingSemanticsGeometryUpdate = <RenderObject>{};
 
   /// Update the semantics for render objects marked as needing a semantics
   /// update.
@@ -1428,7 +1449,7 @@ base class PipelineOwner with DiagnosticableTreeMixin {
   ///
   /// See [RendererBinding] for an example of how this function is used.
   // See [_RenderObjectSemantics]'s documentation for detailed explanations on
-  // what this method does
+  // what this method does.
   void flushSemantics() {
     if (_semanticsOwner == null) {
       return;
@@ -1442,29 +1463,29 @@ base class PipelineOwner with DiagnosticableTreeMixin {
       return true;
     }());
     try {
-      // This has to be top-to-down order since the geometries of a child and its
-      // subtree depends on ancestors' transforms and clips. If it updates child
-      // first, it may use dirty geometry in parent's semantics node to
-      // calculate the geometries in the subtree.
+      // This has to be a top-down order to be more performant. Otherwise, a parent
+      // change can invalidate the whole subtree.
       final List<RenderObject> nodesToProcess =
-          _nodesNeedingSemantics
+          _nodesNeedingSemanticsUpdate
               .where((RenderObject object) => !object._needsLayout && object.owner == this)
               .toList()
             ..sort((RenderObject a, RenderObject b) => a.depth - b.depth);
-      _nodesNeedingSemantics.clear();
+      _nodesNeedingSemanticsUpdate.clear();
       if (!kReleaseMode) {
         FlutterTimeline.startSync('Semantics.updateChildren');
       }
-      for (final RenderObject node in nodesToProcess) {
+      final RenderObject? rootNode = this.rootNode;
+      for (final node in nodesToProcess) {
         if (node._semantics.parentDataDirty) {
           // This node is either blocked by a sibling
           // (via SemanticsConfiguration.isBlockingSemanticsOfPreviouslyPaintedNodes)
           // or is hidden by parent through visitChildrenForSemantics. Otherwise,
           // the parent node would have updated this node's parent data and it
-          // the not be dirty.
+          // would not be dirty.
           //
-          // Updating the parent data now may create a gap of render object with
-          // dirty parent data when this branch later rejoin the rendering tree.
+          // We MUST NOT update the parent data now since it may create a gap of
+          // render objects with dirty parent data when this branch later rejoins
+          // the rendering tree.
           continue;
         }
         node._semantics.updateChildren();
@@ -1476,7 +1497,7 @@ base class PipelineOwner with DiagnosticableTreeMixin {
       assert(() {
         assert(nodesToProcess.isEmpty || rootNode != null);
         if (rootNode != null) {
-          _RenderObjectSemantics.debugCheckForParentData(rootNode!);
+          _RenderObjectSemantics.debugCheckForParentData(rootNode);
         }
         return true;
       }());
@@ -1484,13 +1505,79 @@ base class PipelineOwner with DiagnosticableTreeMixin {
       if (!kReleaseMode) {
         FlutterTimeline.startSync('Semantics.ensureGeometry');
       }
-      for (final RenderObject node in nodesToProcess) {
-        if (node._semantics.parentDataDirty) {
-          // same as above.
+      // It is possible the updateChildren above caused some nodes to be added
+      // to _nodesNeedingSemanticsGeometryUpdate. Therefore, we need to
+      // process them here.
+      final nodesToProcessGeometry = <RenderObject>[];
+      for (final RenderObject object in _nodesNeedingSemanticsGeometryUpdate) {
+        if (object._needsLayout || object.owner != this) {
+          // A node that still needs layout marks itself again after its next
+          // layout; a node that left this owner no longer needs the update.
           continue;
         }
-        node._semantics.ensureGeometry();
+        if (object._semantics.parentDataDirty) {
+          // Not part of the semantics tree right now (e.g. blocked by
+          // BlockSemantics), but the node may still move. Defer the update
+          // until _didUpdateParentData reconnects the node, without retaining
+          // or retrying it in this owner's work queue on every frame.
+          object._semantics._geometryUpdateDeferred = true;
+          continue;
+        }
+        nodesToProcessGeometry.add(object);
       }
+      _nodesNeedingSemanticsGeometryUpdate.clear();
+
+      // For every node in this list, needs to clear geometry immediate _RenderObjectSemantics
+      // that forms semantics node in the subtree.
+      //
+      // Case 1, this node forms semantics node, then clear the geometry of this node if it is
+      // a relayout boundary. Otherwise, the parent should handle clearing the geometry.
+      //
+      // Case 2, this node does not form semantics node, then clear immediate children's
+      // geometry if they form semantics node because this node's transform and clip may affect
+      // the geometry of the children.
+      for (final node in nodesToProcessGeometry) {
+        if (node._semantics.shouldFormSemanticsNode && node._semantics.geometryDirty) {
+          // This node is already dirty, skip it.
+          continue;
+        }
+
+        if (node._semantics.shouldFormSemanticsNode && (node._isRelayoutBoundary ?? false)) {
+          // If this node is a relayout boundary, it can change size without parent relayout.
+          // In this case, we still need to clear its geometry.
+          node._semantics.geometry = null;
+          continue;
+        }
+
+        node._semantics._clearImmediateChildrenGeometry();
+      }
+
+      // Used to invalidate the [_RenderObjectSemantics.firstAncestorNodeWithCleanGeometry] cache.
+      //
+      // Multiple items in [nodesToProcessGeometry] often share the same first
+      // ancestor, making redundant searches expensive. Passing this token allows
+      // nodes to reuse cached ancestor lookups.
+      //
+      // See [_RenderObjectSemantics.computeAncestorInfo] for details.
+      final treeShapeToken = Object();
+
+      final nodeToEnsureGeometry = <_RenderObjectSemantics>{};
+      for (final node in nodesToProcessGeometry) {
+        // We need a node that has clean geometry to start from.
+        node._semantics.computeAncestorInfo(treeShapeToken);
+        if (node._semantics.firstAncestorNodeWithCleanGeometry != null) {
+          nodeToEnsureGeometry.add(node._semantics.firstAncestorNodeWithCleanGeometry!);
+        }
+      }
+
+      for (final _RenderObjectSemantics node
+          in nodeToEnsureGeometry.toList()..sort(
+            (_RenderObjectSemantics a, _RenderObjectSemantics b) =>
+                a.renderObject.depth - b.renderObject.depth,
+          )) {
+        node.ensureGeometry();
+      }
+
       if (!kReleaseMode) {
         FlutterTimeline.finishSync();
       }
@@ -1499,12 +1586,51 @@ base class PipelineOwner with DiagnosticableTreeMixin {
         FlutterTimeline.startSync('Semantics.ensureSemanticsNode');
       }
       for (final RenderObject node in nodesToProcess.reversed) {
-        if (node._semantics.parentDataDirty) {
-          // same as above.
-          continue;
+        node._semantics.computeAncestorInfo(treeShapeToken);
+        final targets = <_RenderObjectSemantics>[];
+        if (node._semantics.geometryDirty) {
+          if (node._semantics.firstAncestorNodeWithCleanGeometry != null) {
+            targets.add(node._semantics.firstAncestorNodeWithCleanGeometry!);
+          }
+        } else {
+          // When this node is a semantics boundary and a layout boundary and its
+          // geometry becomes invisible after the ensureGeometry call above,
+          // the parent of this node will have to update its semantics subtree to remove
+          // this node from its children.
+          if (!node._semantics.geometry!.isVisible && !node._semantics.isRoot) {
+            final _RenderObjectSemantics? parentInSemanticsTree =
+                node._semantics.parentInSemanticsTree;
+            if (parentInSemanticsTree != null) {
+              // This is the parent itself when its geometry is clean. The cache
+              // may be left over from an earlier flush, so compute it first.
+              parentInSemanticsTree.computeAncestorInfo(treeShapeToken);
+              final _RenderObjectSemantics? firstAncestorNodeWithCleanGeometry =
+                  parentInSemanticsTree.firstAncestorNodeWithCleanGeometry;
+              // firstAncestorNodeWithCleanGeometry can be null if this is a blocked branch.
+              if (firstAncestorNodeWithCleanGeometry != null) {
+                targets.add(firstAncestorNodeWithCleanGeometry);
+              }
+            }
+          }
+          targets.add(node._semantics);
         }
-        node._semantics.ensureSemanticsNode();
+
+        for (final target in targets) {
+          if (target.parentDataDirty) {
+            // This node can't be updated since it is not in the tree.
+            continue;
+          }
+          target.ensureSemanticsNode();
+        }
       }
+
+      assert(() {
+        if (rootNode != null) {
+          _RenderObjectSemantics.debugCheckForBuilds(rootNode._semantics);
+        }
+        return true;
+      }());
+
       if (!kReleaseMode) {
         FlutterTimeline.finishSync();
       }
@@ -1514,8 +1640,12 @@ base class PipelineOwner with DiagnosticableTreeMixin {
         child.flushSemantics();
       }
       assert(
-        _nodesNeedingSemantics.isEmpty,
+        _nodesNeedingSemanticsUpdate.isEmpty,
         'Child PipelineOwners must not dirty nodes in their parent.',
+      );
+      assert(
+        _nodesNeedingSemanticsGeometryUpdate.isEmpty,
+        "Child PipelineOwners must not dirty nodes' geometry in their parent.",
       );
     } finally {
       assert(() {
@@ -1674,7 +1804,7 @@ base class PipelineOwner with DiagnosticableTreeMixin {
     _nodesNeedingLayout.clear();
     _nodesNeedingCompositingBitsUpdate.clear();
     _nodesNeedingPaint.clear();
-    _nodesNeedingSemantics.clear();
+    _nodesNeedingSemanticsUpdate.clear();
   }
 }
 
@@ -2012,15 +2142,6 @@ abstract class RenderObject with DiagnosticableTreeMixin implements HitTestTarge
   RenderObject? get parent => _parent;
   RenderObject? _parent;
 
-  /// The semantics parent of this render object in the semantics tree.
-  ///
-  /// This is typically the same as [parent].
-  ///
-  /// [OverlayPortal] overrides this field to change how it forms its
-  /// semantics sub-tree.
-  @visibleForOverriding
-  RenderObject? get semanticsParent => _parent;
-
   /// Called by subclasses when they decide a render object is a child.
   ///
   /// Only for use by subclasses when changing their child lists. Calling this
@@ -2030,7 +2151,7 @@ abstract class RenderObject with DiagnosticableTreeMixin implements HitTestTarge
   void adoptChild(RenderObject child) {
     assert(child._parent == null);
     assert(() {
-      RenderObject node = this;
+      var node = this;
       while (node.parent != null) {
         node = node.parent!;
       }
@@ -2044,7 +2165,7 @@ abstract class RenderObject with DiagnosticableTreeMixin implements HitTestTarge
     markNeedsSemanticsUpdate();
     child._parent = this;
     if (attached) {
-      child.attach(_owner!);
+      child.attach(owner!);
     }
     redepthChild(child);
   }
@@ -2165,6 +2286,32 @@ abstract class RenderObject with DiagnosticableTreeMixin implements HitTestTarge
 
   bool _debugMutationsLocked = false;
 
+  // Returns the closest ancestor that determines whether this RenderObject is
+  // currently allowed to mutate, and a boolean indicating whether this
+  // RenderObject is allowed to mutate.
+  //
+  // This method must only be called during layout, as mutations are always
+  // allowed before layout. A null return value indicates another render subtree
+  // is actively performing layout and, in the process, illegally mutating this
+  // RenderObject's subtree.
+  (RenderObject, bool)? get _debugClosestMutationRoot {
+    return switch (this) {
+      // This subtree is being mutated in a layout callback.
+      RenderObject(_doingThisLayoutWithCallback: true) => (this, true),
+      // A different part of the render tree is doing a layout callback,
+      // and this subtree is being reparented there, due to global key
+      // reparenting.
+      RenderObject(
+        owner: PipelineOwner(_debugAllowMutationsToDirtySubtrees: true),
+        _needsLayout: true,
+      ) =>
+        (this, true),
+      // This is the node currently doing layout.
+      RenderObject(_debugMutationsLocked: true) => (this, false),
+      RenderObject() => debugLayoutParent?._debugClosestMutationRoot,
+    };
+  }
+
   /// Whether tree mutations are currently permitted.
   ///
   /// This is only useful during layout. One should also not mutate the tree at
@@ -2173,7 +2320,7 @@ abstract class RenderObject with DiagnosticableTreeMixin implements HitTestTarge
   ///
   /// Only valid when asserts are enabled. This will throw in release builds.
   bool get _debugCanPerformMutations {
-    late bool result;
+    late bool isMutationAllowed;
     assert(() {
       if (_debugDisposed) {
         throw FlutterError.fromParts(<DiagnosticsNode>[
@@ -2191,40 +2338,22 @@ abstract class RenderObject with DiagnosticableTreeMixin implements HitTestTarge
       // check will be performed when they re-attach. This assert is only useful
       // during layout.
       if (owner == null || !owner.debugDoingLayout) {
-        result = true;
+        isMutationAllowed = true;
         return true;
       }
 
-      RenderObject? activeLayoutRoot = this;
-      while (activeLayoutRoot != null) {
-        final bool mutationsToDirtySubtreesAllowed =
-            activeLayoutRoot.owner?._debugAllowMutationsToDirtySubtrees ?? false;
-        final bool doingLayoutWithCallback = activeLayoutRoot._doingThisLayoutWithCallback;
-        // Mutations on this subtree is allowed when:
-        // - the "activeLayoutRoot" subtree is being mutated in a layout callback.
-        // - a different part of the render tree is doing a layout callback,
-        //   and this subtree is being reparented to that subtree, as a result
-        //   of global key reparenting.
-        if (doingLayoutWithCallback ||
-            mutationsToDirtySubtreesAllowed && activeLayoutRoot._needsLayout) {
-          result = true;
-          return true;
-        }
-
-        if (!activeLayoutRoot._debugMutationsLocked) {
-          activeLayoutRoot = activeLayoutRoot.debugLayoutParent;
-        } else {
-          // activeLayoutRoot found.
-          break;
-        }
+      final RenderObject? activeLayoutRoot;
+      // If there is no mutation root, this subtree is likely being mutated by a different subtree
+      // which is not allowed.
+      (activeLayoutRoot, isMutationAllowed) = _debugClosestMutationRoot ?? (null, false);
+      if (isMutationAllowed) {
+        return true;
       }
-
       final RenderObject debugActiveLayout = RenderObject.debugActiveLayout!;
-      final String culpritMethodName = debugActiveLayout.debugDoingThisLayout
+      final culpritMethodName = debugActiveLayout.debugDoingThisLayout
           ? 'performLayout'
           : 'performResize';
-      final String culpritFullMethodName = '${debugActiveLayout.runtimeType}.$culpritMethodName';
-      result = false;
+      final culpritFullMethodName = '${debugActiveLayout.runtimeType}.$culpritMethodName';
 
       if (activeLayoutRoot == null) {
         throw FlutterError.fromParts(<DiagnosticsNode>[
@@ -2260,11 +2389,9 @@ abstract class RenderObject with DiagnosticableTreeMixin implements HitTestTarge
         ]);
       }
 
-      final ErrorSummary summary = ErrorSummary(
-        'A $runtimeType was mutated in $culpritFullMethodName.',
-      );
-      final bool isMutatedByAncestor = activeLayoutRoot == debugActiveLayout;
-      final String description = isMutatedByAncestor
+      final summary = ErrorSummary('A $runtimeType was mutated in $culpritFullMethodName.');
+      final isMutatedByAncestor = activeLayoutRoot == debugActiveLayout;
+      final description = isMutatedByAncestor
           ? 'A RenderObject must not mutate its descendants in its $culpritMethodName method.'
           : 'A RenderObject must not mutate another RenderObject from a different render subtree '
                 'in its $culpritMethodName method.';
@@ -2294,7 +2421,7 @@ abstract class RenderObject with DiagnosticableTreeMixin implements HitTestTarge
         ),
       ]);
     }());
-    return result;
+    return isMutationAllowed;
   }
 
   /// The [RenderObject] that's expected to call [layout] on this [RenderObject]
@@ -2328,10 +2455,9 @@ abstract class RenderObject with DiagnosticableTreeMixin implements HitTestTarge
 
   /// Whether the render tree this render object belongs to is attached to a [PipelineOwner].
   ///
-  /// This becomes true during the call to [attach].
-  ///
-  /// This becomes false during the call to [detach].
-  bool get attached => _owner != null;
+  /// This becomes true during the call to [attach], and becomes false during the call to [detach].
+  @nonVirtual
+  bool get attached => owner != null;
 
   /// Mark this render object as attached to the given owner.
   ///
@@ -2364,7 +2490,8 @@ abstract class RenderObject with DiagnosticableTreeMixin implements HitTestTarge
       _needsPaint = false;
       markNeedsPaint();
     }
-    if (_semantics.configProvider.effective.isSemanticBoundary &&
+    if (owner._semanticsOwner != null &&
+        _semantics.configProvider.effective.isSemanticBoundary &&
         (_semantics.parentDataDirty || !_semantics.built)) {
       markNeedsSemanticsUpdate();
     }
@@ -2390,16 +2517,14 @@ abstract class RenderObject with DiagnosticableTreeMixin implements HitTestTarge
   /// This is only set in debug mode. In general, render objects should not need
   /// to condition their runtime behavior on whether they are dirty or not,
   /// since they should only be marked dirty immediately prior to being laid
-  /// out and painted. In release builds, this throws.
+  /// out and painted. Always returns false in non-debug builds.
   ///
   /// It is intended to be used by tests and asserts.
   bool get debugNeedsLayout {
-    late bool result;
-    assert(() {
-      result = _needsLayout;
-      return true;
-    }());
-    return result;
+    if (!kDebugMode) {
+      return false;
+    }
+    return _needsLayout;
   }
 
   bool _needsLayout = true;
@@ -2435,6 +2560,16 @@ abstract class RenderObject with DiagnosticableTreeMixin implements HitTestTarge
   bool? _isRelayoutBoundary;
 
   /// Whether [invokeLayoutCallback] for this render object is currently running.
+  ///
+  /// Layout callbacks are a special part of this render object's layout phase:
+  /// they are allowed to mutate child lists and dirty render subtrees while the
+  /// callback is executing. This flag lets debug-only assertions distinguish
+  /// that special callback phase from the regular [performLayout] body.
+  ///
+  /// This does not imply that a widget rebuild is currently in progress. A
+  /// layout callback can trigger rebuild work by mutating the render or element
+  /// tree, but this flag only describes the synchronous callback passed to
+  /// [invokeLayoutCallback].
   bool get debugDoingThisLayoutWithCallback => _doingThisLayoutWithCallback;
   bool _doingThisLayoutWithCallback = false;
 
@@ -2678,7 +2813,7 @@ abstract class RenderObject with DiagnosticableTreeMixin implements HitTestTarge
           final List<String> stack = StackTrace.current.toString().split('\n');
           int? targetFrame;
           final Pattern layoutFramePattern = RegExp(r'^#[0-9]+ +Render(?:Object|Box).layout \(');
-          for (int i = 0; i < stack.length; i += 1) {
+          for (var i = 0; i < stack.length; i += 1) {
             if (layoutFramePattern.matchAsPrefix(stack[i]) != null) {
               targetFrame = i + 1;
             } else if (targetFrame != null) {
@@ -3132,7 +3267,7 @@ abstract class RenderObject with DiagnosticableTreeMixin implements HitTestTarge
   /// This is only set in debug mode. In general, render objects should not need
   /// to condition their runtime behavior on whether they are dirty or not,
   /// since they should only be marked dirty immediately prior to being laid
-  /// out and painted. (In release builds, this throws.)
+  /// out and painted. Always returns false in non-debug builds.
   ///
   /// It is intended to be used by tests and asserts.
   ///
@@ -3142,12 +3277,10 @@ abstract class RenderObject with DiagnosticableTreeMixin implements HitTestTarge
   /// [markNeedsPaint] method is implicitly called by the framework after a
   /// render object is laid out, prior to the paint phase.
   bool get debugNeedsPaint {
-    late bool result;
-    assert(() {
-      result = _needsPaint;
-      return true;
-    }());
-    return result;
+    if (!kDebugMode) {
+      return false;
+    }
+    return _needsPaint;
   }
 
   bool _needsPaint = true;
@@ -3157,16 +3290,14 @@ abstract class RenderObject with DiagnosticableTreeMixin implements HitTestTarge
   /// This is only set in debug mode. In general, render objects should not need
   /// to condition their runtime behavior on whether they are dirty or not,
   /// since they should only be marked dirty immediately prior to being laid
-  /// out and painted. (In release builds, this throws.)
+  /// out and painted. Always returns false in non-debug builds.
   ///
   /// It is intended to be used by tests and asserts.
   bool get debugNeedsCompositedLayerUpdate {
-    late bool result;
-    assert(() {
-      result = _needsCompositedLayerUpdate;
-      return true;
-    }());
-    return result;
+    if (!kDebugMode) {
+      return false;
+    }
+    return _needsCompositedLayerUpdate;
   }
 
   bool _needsCompositedLayerUpdate = false;
@@ -3379,7 +3510,7 @@ abstract class RenderObject with DiagnosticableTreeMixin implements HitTestTarge
       if (_needsCompositingBitsUpdate) {
         final RenderObject? parent = this.parent;
         if (parent != null) {
-          bool visitedByParent = false;
+          var visitedByParent = false;
           parent.visitChildren((RenderObject child) {
             if (child == this) {
               visitedByParent = true;
@@ -3551,7 +3682,7 @@ abstract class RenderObject with DiagnosticableTreeMixin implements HitTestTarge
     // common ancestor.
     List<RenderObject>? toPath;
 
-    RenderObject from = this;
+    var from = this;
     RenderObject to = target ?? owner!.rootNode!;
 
     while (!identical(from, to)) {
@@ -3582,7 +3713,7 @@ abstract class RenderObject with DiagnosticableTreeMixin implements HitTestTarge
       assert(fromPath.length > 1);
       fromTransform = Matrix4.identity();
       final int lastIndex = target == null ? fromPath.length - 2 : fromPath.length - 1;
-      for (int index = lastIndex; index > 0; index -= 1) {
+      for (var index = lastIndex; index > 0; index -= 1) {
         fromPath[index].applyPaintTransform(fromPath[index - 1], fromTransform);
       }
     }
@@ -3591,7 +3722,7 @@ abstract class RenderObject with DiagnosticableTreeMixin implements HitTestTarge
     }
 
     assert(toPath.length > 1);
-    final Matrix4 toTransform = Matrix4.identity();
+    final toTransform = Matrix4.identity();
     for (int index = toPath.length - 1; index > 0; index -= 1) {
       toPath[index].applyPaintTransform(toPath[index - 1], toTransform);
     }
@@ -3660,7 +3791,8 @@ abstract class RenderObject with DiagnosticableTreeMixin implements HitTestTarge
     assert(!owner!._debugDoingSemantics);
     assert(_semantics.parentDataDirty || !_semantics.built);
     assert(owner!._semanticsOwner != null);
-    owner!._nodesNeedingSemantics.add(this);
+    owner!._nodesNeedingSemanticsUpdate.add(this);
+    owner!._nodesNeedingSemanticsGeometryUpdate.add(this);
     owner!.requestVisualUpdate();
   }
 
@@ -3815,7 +3947,6 @@ abstract class RenderObject with DiagnosticableTreeMixin implements HitTestTarge
     SemanticsConfiguration config,
     Iterable<SemanticsNode> children,
   ) {
-    assert(node == _semantics.cachedSemanticsNode);
     // TODO(a14n): remove the following cast by updating type of parameter in either updateWith or assembleSemanticsNode
     node.updateWith(config: config, childrenInInversePaintOrder: children as List<SemanticsNode>);
   }
@@ -3855,7 +3986,7 @@ abstract class RenderObject with DiagnosticableTreeMixin implements HitTestTarge
         return header;
       }
 
-      int count = 0;
+      var count = 0;
       for (
         RenderObject? node = this;
         node != null && !(node._isRelayoutBoundary ?? false);
@@ -4245,7 +4376,7 @@ mixin ContainerRenderObjectMixin<
 >
     on RenderObject {
   bool _debugUltimatePreviousSiblingOf(ChildType child, {ChildType? equals}) {
-    ParentDataType childParentData = child.parentData! as ParentDataType;
+    var childParentData = child.parentData! as ParentDataType;
     while (childParentData.previousSibling != null) {
       assert(childParentData.previousSibling != child);
       child = childParentData.previousSibling!;
@@ -4255,7 +4386,7 @@ mixin ContainerRenderObjectMixin<
   }
 
   bool _debugUltimateNextSiblingOf(ChildType child, {ChildType? equals}) {
-    ParentDataType childParentData = child.parentData! as ParentDataType;
+    var childParentData = child.parentData! as ParentDataType;
     while (childParentData.nextSibling != null) {
       assert(childParentData.nextSibling != child);
       child = childParentData.nextSibling!;
@@ -4312,7 +4443,7 @@ mixin ContainerRenderObjectMixin<
   ChildType? _firstChild;
   ChildType? _lastChild;
   void _insertIntoChildList(ChildType child, {ChildType? after}) {
-    final ParentDataType childParentData = child.parentData! as ParentDataType;
+    final childParentData = child.parentData! as ParentDataType;
     assert(childParentData.nextSibling == null);
     assert(childParentData.previousSibling == null);
     _childCount += 1;
@@ -4321,7 +4452,7 @@ mixin ContainerRenderObjectMixin<
       // insert at the start (_firstChild)
       childParentData.nextSibling = _firstChild;
       if (_firstChild != null) {
-        final ParentDataType firstChildParentData = _firstChild!.parentData! as ParentDataType;
+        final firstChildParentData = _firstChild!.parentData! as ParentDataType;
         firstChildParentData.previousSibling = child;
       }
       _firstChild = child;
@@ -4331,7 +4462,7 @@ mixin ContainerRenderObjectMixin<
       assert(_lastChild != null);
       assert(_debugUltimatePreviousSiblingOf(after, equals: _firstChild));
       assert(_debugUltimateNextSiblingOf(after, equals: _lastChild));
-      final ParentDataType afterParentData = after.parentData! as ParentDataType;
+      final afterParentData = after.parentData! as ParentDataType;
       if (afterParentData.nextSibling == null) {
         // insert at the end (_lastChild); we'll end up with two or more children
         assert(after == _lastChild);
@@ -4344,9 +4475,9 @@ mixin ContainerRenderObjectMixin<
         childParentData.nextSibling = afterParentData.nextSibling;
         childParentData.previousSibling = after;
         // set up links from siblings to child
-        final ParentDataType childPreviousSiblingParentData =
+        final childPreviousSiblingParentData =
             childParentData.previousSibling!.parentData! as ParentDataType;
-        final ParentDataType childNextSiblingParentData =
+        final childNextSiblingParentData =
             childParentData.nextSibling!.parentData! as ParentDataType;
         childPreviousSiblingParentData.nextSibling = child;
         childNextSiblingParentData.previousSibling = child;
@@ -4389,7 +4520,7 @@ mixin ContainerRenderObjectMixin<
   }
 
   void _removeFromChildList(ChildType child) {
-    final ParentDataType childParentData = child.parentData! as ParentDataType;
+    final childParentData = child.parentData! as ParentDataType;
     assert(_debugUltimatePreviousSiblingOf(child, equals: _firstChild));
     assert(_debugUltimateNextSiblingOf(child, equals: _lastChild));
     assert(_childCount >= 0);
@@ -4397,7 +4528,7 @@ mixin ContainerRenderObjectMixin<
       assert(_firstChild == child);
       _firstChild = childParentData.nextSibling;
     } else {
-      final ParentDataType childPreviousSiblingParentData =
+      final childPreviousSiblingParentData =
           childParentData.previousSibling!.parentData! as ParentDataType;
       childPreviousSiblingParentData.nextSibling = childParentData.nextSibling;
     }
@@ -4405,8 +4536,7 @@ mixin ContainerRenderObjectMixin<
       assert(_lastChild == child);
       _lastChild = childParentData.previousSibling;
     } else {
-      final ParentDataType childNextSiblingParentData =
-          childParentData.nextSibling!.parentData! as ParentDataType;
+      final childNextSiblingParentData = childParentData.nextSibling!.parentData! as ParentDataType;
       childNextSiblingParentData.previousSibling = childParentData.previousSibling;
     }
     childParentData.previousSibling = null;
@@ -4428,7 +4558,7 @@ mixin ContainerRenderObjectMixin<
   void removeAll() {
     ChildType? child = _firstChild;
     while (child != null) {
-      final ParentDataType childParentData = child.parentData! as ParentDataType;
+      final childParentData = child.parentData! as ParentDataType;
       final ChildType? next = childParentData.nextSibling;
       childParentData.previousSibling = null;
       childParentData.nextSibling = null;
@@ -4450,7 +4580,7 @@ mixin ContainerRenderObjectMixin<
     assert(after != this);
     assert(child != after);
     assert(child.parent == this);
-    final ParentDataType childParentData = child.parentData! as ParentDataType;
+    final childParentData = child.parentData! as ParentDataType;
     if (childParentData.previousSibling == after) {
       return;
     }
@@ -4465,7 +4595,7 @@ mixin ContainerRenderObjectMixin<
     ChildType? child = _firstChild;
     while (child != null) {
       child.attach(owner);
-      final ParentDataType childParentData = child.parentData! as ParentDataType;
+      final childParentData = child.parentData! as ParentDataType;
       child = childParentData.nextSibling;
     }
   }
@@ -4476,7 +4606,7 @@ mixin ContainerRenderObjectMixin<
     ChildType? child = _firstChild;
     while (child != null) {
       child.detach();
-      final ParentDataType childParentData = child.parentData! as ParentDataType;
+      final childParentData = child.parentData! as ParentDataType;
       child = childParentData.nextSibling;
     }
   }
@@ -4486,7 +4616,7 @@ mixin ContainerRenderObjectMixin<
     ChildType? child = _firstChild;
     while (child != null) {
       redepthChild(child);
-      final ParentDataType childParentData = child.parentData! as ParentDataType;
+      final childParentData = child.parentData! as ParentDataType;
       child = childParentData.nextSibling;
     }
   }
@@ -4496,7 +4626,7 @@ mixin ContainerRenderObjectMixin<
     ChildType? child = _firstChild;
     while (child != null) {
       visitor(child);
-      final ParentDataType childParentData = child.parentData! as ParentDataType;
+      final childParentData = child.parentData! as ParentDataType;
       child = childParentData.nextSibling;
     }
   }
@@ -4510,30 +4640,30 @@ mixin ContainerRenderObjectMixin<
   /// The previous child before the given child in the child list.
   ChildType? childBefore(ChildType child) {
     assert(child.parent == this);
-    final ParentDataType childParentData = child.parentData! as ParentDataType;
+    final childParentData = child.parentData! as ParentDataType;
     return childParentData.previousSibling;
   }
 
   /// The next child after the given child in the child list.
   ChildType? childAfter(ChildType child) {
     assert(child.parent == this);
-    final ParentDataType childParentData = child.parentData! as ParentDataType;
+    final childParentData = child.parentData! as ParentDataType;
     return childParentData.nextSibling;
   }
 
   @override
   List<DiagnosticsNode> debugDescribeChildren() {
-    final List<DiagnosticsNode> children = <DiagnosticsNode>[];
+    final children = <DiagnosticsNode>[];
     if (firstChild != null) {
       ChildType child = firstChild!;
-      int count = 1;
+      var count = 1;
       while (true) {
         children.add(child.toDiagnosticsNode(name: 'child $count'));
         if (child == lastChild) {
           break;
         }
         count += 1;
-        final ParentDataType childParentData = child.parentData! as ParentDataType;
+        final childParentData = child.parentData! as ParentDataType;
         child = childParentData.nextSibling!;
       }
     }
@@ -4568,15 +4698,16 @@ mixin RelayoutWhenSystemFontsChangeMixin on RenderObject {
 
   bool _hasPendingSystemFontsDidChangeCallBack = false;
   void _scheduleSystemFontsUpdate() {
-    assert(
-      SchedulerBinding.instance.schedulerPhase == SchedulerPhase.idle,
-      '${objectRuntimeType(this, "RelayoutWhenSystemFontsChangeMixin")}._scheduleSystemFontsUpdate() '
-      'called during ${SchedulerBinding.instance.schedulerPhase}.',
-    );
     if (_hasPendingSystemFontsDidChangeCallBack) {
       return;
     }
     _hasPendingSystemFontsDidChangeCallBack = true;
+
+    // The system fonts notification can arrive during any scheduler phase
+    // (e.g. midFrameMicrotasks on web when fonts load asynchronously).
+    // scheduleFrameCallback is safe to call during any phase; if called
+    // mid-frame, the callback runs in the next frame's transient callback
+    // phase since handleBeginFrame snapshots and replaces _transientCallbacks.
     SchedulerBinding.instance.scheduleFrameCallback((Duration timeStamp) {
       assert(_hasPendingSystemFontsDidChangeCallBack);
       _hasPendingSystemFontsDidChangeCallBack = false;
@@ -4794,10 +4925,12 @@ mixin SemanticsAnnotationsMixin on RenderObject {
   @override
   void describeSemanticsConfiguration(SemanticsConfiguration config) {
     super.describeSemanticsConfiguration(config);
-    config.isSemanticBoundary = container;
+    config.isSemanticBoundary = container || (_properties.identifier != null);
     config.explicitChildNodes = explicitChildNodes;
     config.isBlockingUserActions = blockUserActions;
-    config.localeForSubtree = localeForSubtree;
+    if (localeForSubtree != null) {
+      config.localeForSubtree = localeForSubtree;
+    }
     assert(
       ((_properties.scopesRoute ?? false) && explicitChildNodes) ||
           !(_properties.scopesRoute ?? false),
@@ -4859,6 +4992,9 @@ mixin SemanticsAnnotationsMixin on RenderObject {
     if (_properties.focused != null) {
       config.isFocused = _properties.focused;
     }
+    if (_properties.accessibilityFocusBlockType != null) {
+      config.accessibilityFocusBlockType = _properties.accessibilityFocusBlockType!;
+    }
     if (_properties.inMutuallyExclusiveGroup != null) {
       config.isInMutuallyExclusiveGroup = _properties.inMutuallyExclusiveGroup!;
     }
@@ -4879,6 +5015,12 @@ mixin SemanticsAnnotationsMixin on RenderObject {
     }
     if (_properties.identifier != null) {
       config.identifier = _properties.identifier!;
+    }
+    if (_properties.traversalParentIdentifier != null) {
+      config.traversalParentIdentifier = _properties.traversalParentIdentifier;
+    }
+    if (_properties.traversalChildIdentifier != null) {
+      config.traversalChildIdentifier = _properties.traversalChildIdentifier;
     }
     if (_attributedLabel != null) {
       config.attributedLabel = _attributedLabel!;
@@ -4935,8 +5077,18 @@ mixin SemanticsAnnotationsMixin on RenderObject {
       config.validationResult = _properties.validationResult;
     }
 
+    if (_properties.hitTestBehavior != null) {
+      config.hitTestBehavior = _properties.hitTestBehavior!;
+    }
+
     if (_properties.inputType != null) {
       config.inputType = _properties.inputType!;
+    }
+    if (_properties.minValue != null) {
+      config.minValue = _properties.minValue;
+    }
+    if (_properties.maxValue != null) {
+      config.maxValue = _properties.maxValue;
     }
 
     // Registering _perform* as action handlers instead of the user provided
@@ -5004,6 +5156,12 @@ mixin SemanticsAnnotationsMixin on RenderObject {
     }
     if (_properties.onFocus != null) {
       config.onFocus = _performFocus;
+    }
+    if (_properties.onExpand != null) {
+      config.onExpand = _performExpand;
+    }
+    if (_properties.onCollapse != null) {
+      config.onCollapse = _performCollapse;
     }
     if (_properties.customSemanticsActions != null) {
       config.customSemanticsActions = _properties.customSemanticsActions!;
@@ -5093,6 +5251,14 @@ mixin SemanticsAnnotationsMixin on RenderObject {
   void _performFocus() {
     _properties.onFocus?.call();
   }
+
+  void _performExpand() {
+    _properties.onExpand?.call();
+  }
+
+  void _performCollapse() {
+    _properties.onCollapse?.call();
+  }
 }
 
 /// Properties of _RenderObjectSemantics that are imposed from parent.
@@ -5104,6 +5270,7 @@ final class _SemanticsParentData {
     required this.explicitChildNodes,
     required this.tagsForChildren,
     required this.localeForChildren,
+    required this.accessibilityFocusBlockType,
   });
 
   /// Whether [SemanticsNode]s created from this render object semantics subtree
@@ -5118,6 +5285,15 @@ final class _SemanticsParentData {
   /// This is imposed by render objects of parent [IgnorePointer]s or
   /// [AbsorbPointer]s.
   final bool blocksUserActions;
+
+  /// The **Accessibility Focus Block Type** controls how accessibility focus is blocked.
+  ///
+  /// * **none**: Accessibility focus is **not blocked**.
+  /// * **blockSubtree**: Blocks accessibility focus for the entire subtree.
+  /// * **blockNode**: Blocks accessibility focus for the **current node only**.
+  ///
+  /// Only `blockSubtree` from a parent will be propagated down.
+  final AccessibilityFocusBlockType? accessibilityFocusBlockType;
 
   /// Any immediate render object semantics that
   /// [_RenderObjectSemantics.contributesToSemanticsTree] should forms a node
@@ -5139,6 +5315,7 @@ final class _SemanticsParentData {
         other.blocksUserActions == blocksUserActions &&
         other.explicitChildNodes == explicitChildNodes &&
         other.localeForChildren == localeForChildren &&
+        other.accessibilityFocusBlockType == accessibilityFocusBlockType &&
         setEquals<SemanticsTag>(other.tagsForChildren, tagsForChildren);
   }
 
@@ -5149,6 +5326,7 @@ final class _SemanticsParentData {
       blocksUserActions,
       explicitChildNodes,
       localeForChildren,
+      accessibilityFocusBlockType,
       Object.hashAllUnordered(tagsForChildren ?? const <SemanticsTag>{}),
     );
   }
@@ -5325,22 +5503,22 @@ typedef _MergeUpAndSiblingMergeGroups = (
 ///
 /// Merge all fragments from [mergeUp] and decide which [_RenderObjectSemantics]
 /// should form a node, i.e. [shouldFormSemanticsNode] is true. Stores the
-/// [_RenderObjectSemantics] that should form a node into [_children].
+/// [_RenderObjectSemantics] that should form a node into [_childrenInSemanticsTree].
 ///
-/// At this point, walking the [_children] forms a tree
+/// At this point, walking the [_childrenInSemanticsTree] forms a tree
 /// that exactly resemble the resulting semantics node tree.
 ///
 /// ### Phase 3
 ///
-/// Walks the [_children] and calculate their
+/// Walks the [_childrenInSemanticsTree] and calculate their
 /// [_SemanticsGeometry] based on renderObject relationship.
 ///
 /// ### Phase 4
 ///
-/// Walks the [_children] and produce semantics node for
+/// Walks the [_childrenInSemanticsTree] and produce semantics node for
 /// each [_RenderObjectSemantics] plus the sibling nodes.
 ///
-/// Phase 2, 3, 4 each depends on previous step to finished updating the the
+/// Phase 2, 3, 4 each depends on previous step to finished updating the
 /// entire _RenderObjectSemantics tree. All three of them require separate tree
 /// walk.
 class _RenderObjectSemantics extends _SemanticsFragment with DiagnosticableTreeMixin {
@@ -5361,6 +5539,10 @@ class _RenderObjectSemantics extends _SemanticsFragment with DiagnosticableTreeM
   // form nodes if the parent has explicitChildNode = true.
   bool _containsIncompleteFragment = false;
 
+  // Whether the semantics information in [cachedSemanticsNode] is up-to-date.
+  //
+  // When this flag is false, the cached semantics node must not be presented to
+  // the platform a11y system until it's updated or removed from the tree.
   bool built = false;
 
   /// The cached node created directly by this Object.
@@ -5391,7 +5573,7 @@ class _RenderObjectSemantics extends _SemanticsFragment with DiagnosticableTreeM
 
   /// A list to store immediate child [_RenderObjectSemantics]s that will form
   /// semantics nodes.
-  final List<_RenderObjectSemantics> _children = <_RenderObjectSemantics>[];
+  final List<_RenderObjectSemantics> _childrenInSemanticsTree = <_RenderObjectSemantics>[];
 
   /// Merge groups that will form additional sibling nodes.
   final List<List<_SemanticsFragment>> siblingMergeGroups = <List<_SemanticsFragment>>[];
@@ -5401,16 +5583,95 @@ class _RenderObjectSemantics extends _SemanticsFragment with DiagnosticableTreeM
   _SemanticsParentData? parentData;
   _SemanticsGeometry? geometry;
 
+  /// Whether a geometry update was deferred because [parentDataDirty] was true.
+  ///
+  /// [_didUpdateParentData] requeues the update when parent data is restored.
+  /// This also applies to render objects that transform or clip their children
+  /// without forming semantics nodes themselves.
+  bool _geometryUpdateDeferred = false;
+
   final _SemanticsConfigurationProvider configProvider;
 
   @override
   _RenderObjectSemantics get owner => this;
+
+  _RenderObjectSemantics? parentInSemanticsTree;
+
+  // Parent in render object order.
+  _RenderObjectSemantics? get parent => renderObject.parent?._semantics;
 
   bool get parentDataDirty {
     if (isRoot) {
       return false;
     }
     return parentData == null;
+  }
+
+  bool get geometryDirty {
+    if (isRoot) {
+      return false;
+    }
+    return geometry == null;
+  }
+
+  /// Validates the [firstAncestorNodeWithCleanGeometry] cache.
+  ///
+  /// Updated by [computeAncestorInfo] during [PipelineOwner.flushSemantics] to
+  /// prevent redundant ancestor lookups within a single flush cycle.
+  Object _currentTreeShapeToken = const Object();
+
+  /// The nearest semantics-forming ancestor node with clean geometry.
+  ///
+  /// Cached by [computeAncestorInfo] during [PipelineOwner.flushSemantics].
+  _RenderObjectSemantics? firstAncestorNodeWithCleanGeometry;
+
+  /// Finds and caches the nearest semantics-forming ancestor with up-to-date geometry.
+  ///
+  /// The [treeShapeToken] parameter prevents redundant calculation by verifying
+  /// whether the tree shape changed since the previous lookup.
+  ///
+  /// This method requires all dirty nodes in [PipelineOwner._nodesNeedingSemanticsUpdate]
+  /// to have completed their [updateChildren] calls.
+  ///
+  /// See phase 2 in the [_RenderObjectSemantics] documentation.
+  void computeAncestorInfo(Object treeShapeToken) {
+    if (treeShapeToken == _currentTreeShapeToken) {
+      return;
+    }
+    _currentTreeShapeToken = treeShapeToken;
+    if (isRoot) {
+      firstAncestorNodeWithCleanGeometry = this;
+      return;
+    }
+    firstAncestorNodeWithCleanGeometry = null;
+    if (parentDataDirty) {
+      return;
+    }
+    _RenderObjectSemantics? next;
+    if (shouldFormSemanticsNode) {
+      if (!geometryDirty) {
+        firstAncestorNodeWithCleanGeometry = this;
+      }
+      next = parentInSemanticsTree;
+    } else {
+      next = this;
+      while (!next!.parentDataDirty && !next.shouldFormSemanticsNode) {
+        next = next.parent;
+        // The next should be at least at or below the root node. Since
+        // root node's parentData is always not dirty and form semantics
+        // node, the loop will terminate at or before the root node.
+        assert(next != null);
+      }
+    }
+
+    if (next == null) {
+      return;
+    }
+
+    if (firstAncestorNodeWithCleanGeometry == null) {
+      next.computeAncestorInfo(treeShapeToken);
+      firstAncestorNodeWithCleanGeometry = next.firstAncestorNodeWithCleanGeometry;
+    }
   }
 
   /// If this forms a semantics node, all of the properties in config are
@@ -5426,7 +5687,12 @@ class _RenderObjectSemantics extends _SemanticsFragment with DiagnosticableTreeM
         isRoot;
   }
 
-  bool get isRoot => renderObject.semanticsParent == null;
+  bool get isRoot => parent == null;
+
+  bool get _needsMergingSiblingNodesIntoSelf {
+    return configProvider.effective.isMergingSemanticsOfDescendants &&
+        _producedSiblingNodesAndOwners.isNotEmpty;
+  }
 
   bool get shouldFormSemanticsNode {
     if (configProvider.effective.isSemanticBoundary) {
@@ -5454,6 +5720,11 @@ class _RenderObjectSemantics extends _SemanticsFragment with DiagnosticableTreeM
     }
 
     debugCheckParentDataNotDirty(root._semantics);
+  }
+
+  static void debugCheckForBuilds(_RenderObjectSemantics node) {
+    assert(node.built);
+    node._childrenInSemanticsTree.forEach(debugCheckForBuilds);
   }
 
   /// Whether this render object semantics will block other render object
@@ -5485,7 +5756,7 @@ class _RenderObjectSemantics extends _SemanticsFragment with DiagnosticableTreeM
     return _blocksPreviousSibling!;
   }
 
-  bool shouldDrop(SemanticsNode node) => node.isInvisible;
+  static bool shouldDrop(SemanticsNode node) => node.isInvisible;
 
   void markNeedsBuild() {
     built = false;
@@ -5508,9 +5779,9 @@ class _RenderObjectSemantics extends _SemanticsFragment with DiagnosticableTreeM
 
   /// Updates the [parentData] for the [_RenderObjectSemantics]s in the
   /// rendering subtree and forms a [_RenderObjectSemantics] tree where children
-  /// are stored in [_children].
+  /// are stored in [_childrenInSemanticsTree].
   ///
-  /// This method does the the phase 1 and 2 of the four phases documented on
+  /// This method does the phase 1 and 2 of the four phases documented on
   /// [_RenderObjectSemantics].
   ///
   /// Gather all the merge up _RenderObjectSemantics(s) by walking the rendering
@@ -5524,7 +5795,7 @@ class _RenderObjectSemantics extends _SemanticsFragment with DiagnosticableTreeM
   /// Merge all fragments from [mergeUp] and decide which [_RenderObjectSemantics]
   /// should form a node. i.e. [shouldFormSemanticsNode] is true. Stores the
   /// [_RenderObjectSemantics] that should form a node with elevation adjustments
-  /// into [_children].
+  /// into [_childrenInSemanticsTree].
   void updateChildren() {
     assert(parentData != null || isRoot, 'parent data can only be null for root rendering object');
     configProvider.reset();
@@ -5540,17 +5811,25 @@ class _RenderObjectSemantics extends _SemanticsFragment with DiagnosticableTreeM
     final bool blocksUserAction =
         (parentData?.blocksUserActions ?? false) || configProvider.effective.isBlockingUserActions;
 
+    AccessibilityFocusBlockType accessibilityFocusBlockType;
+    if (parentData?.accessibilityFocusBlockType == AccessibilityFocusBlockType.blockSubtree) {
+      accessibilityFocusBlockType = AccessibilityFocusBlockType.blockSubtree;
+    } else {
+      accessibilityFocusBlockType = configProvider.effective.accessibilityFocusBlockType;
+    }
+
     // localeForSubtree from the config overrides parentData's inherited locale.
     final Locale? localeForChildren =
         configProvider.effective.localeForSubtree ?? parentData?.localeForChildren;
 
     siblingMergeGroups.clear();
     mergeUp.clear();
-    final _SemanticsParentData childParentData = _SemanticsParentData(
+    final childParentData = _SemanticsParentData(
       mergeIntoParent:
           (parentData?.mergeIntoParent ?? false) ||
           configProvider.effective.isMergingSemanticsOfDescendants,
       blocksUserActions: blocksUserAction,
+      accessibilityFocusBlockType: accessibilityFocusBlockType,
       localeForChildren: localeForChildren,
       explicitChildNodes: explicitChildNodesForChildren,
       tagsForChildren: tagsForChildren,
@@ -5563,53 +5842,108 @@ class _RenderObjectSemantics extends _SemanticsFragment with DiagnosticableTreeM
     siblingMergeGroups.addAll(result.$2);
 
     // Construct tree for nodes that will form semantics nodes.
-    _children.clear();
-    if (contributesToSemanticsTree) {
-      _marksConflictsInMergeGroup(mergeUp, isMergeUp: true);
-      siblingMergeGroups.forEach(_marksConflictsInMergeGroup);
+    final Set<_RenderObjectSemantics> oldChildren = _childrenInSemanticsTree.toSet();
+    _childrenInSemanticsTree.clear();
+    if (!contributesToSemanticsTree) {
+      return;
+    }
+    _marksConflictsInMergeGroup(mergeUp, isMergeUp: true);
+    siblingMergeGroups.forEach(_marksConflictsInMergeGroup);
 
-      final Iterable<SemanticsConfiguration> mergeUpConfigs = mergeUp
-          .map<SemanticsConfiguration?>((_SemanticsFragment fragment) => fragment.configToMergeUp)
-          .whereType<SemanticsConfiguration>();
-      configProvider.absorbAll(mergeUpConfigs);
-      // merge up fragments below this object will not be visible to parent
-      // because they are either absorbed or will form a semantics node.
-      mergeUp.clear();
-      mergeUp.add(this);
-      for (final _RenderObjectSemantics childSemantics
-          in result.$1.whereType<_RenderObjectSemantics>()) {
-        assert(childSemantics.contributesToSemanticsTree);
-        if (childSemantics.shouldFormSemanticsNode) {
-          _children.add(childSemantics);
-        } else {
-          _children.addAll(childSemantics._children);
-          siblingMergeGroups.addAll(childSemantics.siblingMergeGroups);
+    final Iterable<SemanticsConfiguration> mergeUpConfigs = mergeUp
+        .map<SemanticsConfiguration?>((_SemanticsFragment fragment) => fragment.configToMergeUp)
+        .whereType<SemanticsConfiguration>();
+    configProvider.absorbAll(mergeUpConfigs);
+    // merge up fragments below this object will not be visible to parent
+    // because they are either absorbed or will form a semantics node.
+    mergeUp.clear();
+    mergeUp.add(this);
+    for (final _RenderObjectSemantics childSemantics
+        in result.$1.whereType<_RenderObjectSemantics>()) {
+      assert(childSemantics.contributesToSemanticsTree);
+      if (childSemantics.shouldFormSemanticsNode) {
+        for (final _RenderObjectSemantics child in childSemantics._childrenInSemanticsTree) {
+          child.parentInSemanticsTree = childSemantics;
         }
+        // In general geometry is only dirty during the first build or markNeedsLayout.
+        // In both cases, the renderobject will be added to the list of nodes needing
+        // geometry update.
+        //
+        // This specific case can happen if a parent somwhere above this node decided to
+        // conditionally include this node.
+        //
+        // For example, render object A->B->C, where A is the root and all of them
+        // creates semantics nodes.
+        //
+        // Frame 1: B and C both mark layout dirty, and B suddenly decide not to
+        // inlcude C in the semantics tree.
+        //
+        // In this case, C's geometry will remain dirty because it is considered as
+        // blocked.
+        //
+        // Frame 2: B is marked dirty again and decide C should be included
+        // in the semantics tree. We will run into this situation where C's geometry
+        // is dirty but it is not in the _nodesNeedingSemanticsGeometryUpdate.
+        //
+        // _didUpdateParentData also requeues deferred geometry updates for
+        // render objects that do not form semantics nodes, whose transforms
+        // or clips may affect their children's geometry.
+        if (childSemantics.geometryDirty) {
+          renderObject.owner!._nodesNeedingSemanticsGeometryUpdate.add(childSemantics.renderObject);
+        }
+        _childrenInSemanticsTree.add(childSemantics);
+      } else {
+        _childrenInSemanticsTree.addAll(childSemantics._childrenInSemanticsTree);
+        siblingMergeGroups.addAll(childSemantics.siblingMergeGroups);
       }
+    }
+    // If this node is the root, then all of its children are in the semantics tree.
+    // Otherwise, we won't know if this node shouldFormSemanticsNode until the parent
+    // of this node determines it.
+    if (isRoot || configProvider.effective.isSemanticBoundary) {
+      for (final _RenderObjectSemantics child in _childrenInSemanticsTree) {
+        child.parentInSemanticsTree = this;
+      }
+    }
+    oldChildren.removeAll(_childrenInSemanticsTree);
+    for (final removedChild in oldChildren) {
+      if (removedChild.parentInSemanticsTree == this) {
+        removedChild.parentInSemanticsTree = null;
+      }
+    }
 
-      final Set<SemanticsTag>? tags = parentData?.tagsForChildren;
-      if (tags != null) {
-        assert(tags.isNotEmpty);
-        configProvider.updateConfig((SemanticsConfiguration config) {
-          tags.forEach(config.addTagForChildren);
-        });
-      }
+    final Set<SemanticsTag>? tags = parentData?.tagsForChildren;
+    if (tags != null) {
+      assert(tags.isNotEmpty);
+      configProvider.updateConfig((SemanticsConfiguration config) {
+        tags.forEach(config.addTagForChildren);
+      });
+    }
+    if (accessibilityFocusBlockType != configProvider.effective.accessibilityFocusBlockType) {
+      configProvider.updateConfig((SemanticsConfiguration config) {
+        config.accessibilityFocusBlockType = accessibilityFocusBlockType;
+      });
+    }
 
-      if (blocksUserAction != configProvider.effective.isBlockingUserActions) {
-        configProvider.updateConfig((SemanticsConfiguration config) {
-          config.isBlockingUserActions = blocksUserAction;
-        });
-      }
-      if (localeForChildren != configProvider.effective.locale) {
-        configProvider.updateConfig((SemanticsConfiguration config) {
-          config.locale = localeForChildren;
-        });
-      }
+    if (blocksUserAction != configProvider.effective.isBlockingUserActions) {
+      configProvider.updateConfig((SemanticsConfiguration config) {
+        config.isBlockingUserActions = blocksUserAction;
+      });
+    }
+    if (localeForChildren != configProvider.effective.locale) {
+      configProvider.updateConfig((SemanticsConfiguration config) {
+        config.locale = localeForChildren;
+      });
+    }
+    if (accessibilityFocusBlockType != AccessibilityFocusBlockType.none) {
+      configProvider.updateConfig((SemanticsConfiguration config) {
+        config.isFocused = null;
+      });
     }
   }
 
   List<_RenderObjectSemantics> _getNonBlockedChildren() {
-    final List<_RenderObjectSemantics> result = <_RenderObjectSemantics>[];
+    final result = <_RenderObjectSemantics>[];
     renderObject.visitChildrenForSemantics((RenderObject renderChild) {
       if (renderChild._semantics.isBlockingPreviousSibling) {
         result.clear();
@@ -5640,15 +5974,14 @@ class _RenderObjectSemantics extends _SemanticsFragment with DiagnosticableTreeM
   _MergeUpAndSiblingMergeGroups _collectChildMergeUpAndSiblingGroup(
     _SemanticsParentData childParentData,
   ) {
-    final List<_SemanticsFragment> mergeUp = <_SemanticsFragment>[];
-    final List<List<_SemanticsFragment>> siblingMergeGroups = <List<_SemanticsFragment>>[];
+    final mergeUp = <_SemanticsFragment>[];
+    final siblingMergeGroups = <List<_SemanticsFragment>>[];
 
-    final List<SemanticsConfiguration> childConfigurations = <SemanticsConfiguration>[];
+    final childConfigurations = <SemanticsConfiguration>[];
     final ChildSemanticsConfigurationsDelegate? childConfigurationsDelegate =
         configProvider.effective.childConfigurationsDelegate;
-    final bool hasChildConfigurationsDelegate = childConfigurationsDelegate != null;
-    final Map<SemanticsConfiguration, _SemanticsFragment> configToFragment =
-        <SemanticsConfiguration, _SemanticsFragment>{};
+    final hasChildConfigurationsDelegate = childConfigurationsDelegate != null;
+    final configToFragment = <SemanticsConfiguration, _SemanticsFragment>{};
 
     // It is possible the childConfigurationsDelegate may produce incomplete
     // fragments. In this case, this render object semantics need to absorb all
@@ -5671,6 +6004,7 @@ class _RenderObjectSemantics extends _SemanticsFragment with DiagnosticableTreeM
       effectiveChildParentData = _SemanticsParentData(
         mergeIntoParent: childParentData.mergeIntoParent,
         blocksUserActions: childParentData.blocksUserActions,
+        accessibilityFocusBlockType: childParentData.accessibilityFocusBlockType,
         explicitChildNodes: false,
         tagsForChildren: childParentData.tagsForChildren,
         localeForChildren: childParentData.localeForChildren,
@@ -5753,10 +6087,17 @@ class _RenderObjectSemantics extends _SemanticsFragment with DiagnosticableTreeM
     if (parentData == newParentData) {
       return;
     }
+    final bool wasParentDataDirty = parentDataDirty;
     // Parent data changes may result in node formation changes.
-    geometry = null;
     markNeedsBuild();
     parentData = newParentData;
+    if (wasParentDataDirty) {
+      geometry = null;
+      if (_geometryUpdateDeferred) {
+        _geometryUpdateDeferred = false;
+        renderObject.owner!._nodesNeedingSemanticsGeometryUpdate.add(renderObject);
+      }
+    }
     updateChildren();
   }
 
@@ -5767,30 +6108,33 @@ class _RenderObjectSemantics extends _SemanticsFragment with DiagnosticableTreeM
     _hasSiblingConflict = conflict;
   }
 
-  /// Updates the [geometry] for this [_RenderObjectSemantics]s and its subtree
-  /// in [_children].
+  /// Updates the [geometry] for this [_RenderObjectSemantics]s and the dirty
+  /// children's subtree in [_childrenInSemanticsTree].
   ///
-  /// This method does the the phase 3 of the four phases documented on
+  /// This method does the phase 3 of the four phases documented on
   /// [_RenderObjectSemantics].
   ///
   /// This method is short-circuited if the subtree geometry won't
   /// be affect after the update. (e.g. the size doesn't change, or new clip
   /// rect doesn't clip the content).
   void ensureGeometry() {
+    assert(!geometryDirty);
     if (isRoot) {
       if (geometry?.rect != renderObject.semanticBounds) {
         markNeedsBuild();
       }
       geometry = _SemanticsGeometry.root(renderObject.semanticBounds);
     }
-    assert(geometry != null);
-    _updateChildGeometry();
+    _updateChildGeometry(onlyDirtyChildren: true);
   }
 
-  void _updateChildGeometry() {
+  void _updateChildGeometry({bool onlyDirtyChildren = false}) {
     assert(geometry != null);
     final _SemanticsGeometry parentGeometry = geometry!;
-    for (final _RenderObjectSemantics child in _children) {
+    for (final _RenderObjectSemantics child in _childrenInSemanticsTree) {
+      if (onlyDirtyChildren && !child.geometryDirty) {
+        continue;
+      }
       final _SemanticsGeometry childGeometry = _SemanticsGeometry.computeChildGeometry(
         parentPaintClipRect: parentGeometry.paintClipRect,
         parentSemanticsClipRect: parentGeometry.semanticsClipRect,
@@ -5800,15 +6144,10 @@ class _RenderObjectSemantics extends _SemanticsFragment with DiagnosticableTreeM
       );
       child._updateGeometry(newGeometry: childGeometry);
     }
-    for (final _RenderObjectSemantics explicitSiblingChild
-        in siblingMergeGroups
-            .expand<_SemanticsFragment>((List<_SemanticsFragment> group) => group)
-            .whereType<_RenderObjectSemantics>()
-            .expand(
-              (_RenderObjectSemantics siblingChild) => siblingChild.shouldFormSemanticsNode
-                  ? <_RenderObjectSemantics>[siblingChild]
-                  : siblingChild._children,
-            )) {
+    for (final _RenderObjectSemantics explicitSiblingChild in _getExplicitSiblingChildren()) {
+      if (onlyDirtyChildren && !explicitSiblingChild.geometryDirty) {
+        continue;
+      }
       final _SemanticsGeometry childGeometry = _SemanticsGeometry.computeChildGeometry(
         parentPaintClipRect: parentGeometry.paintClipRect,
         parentSemanticsClipRect: parentGeometry.semanticsClipRect,
@@ -5820,27 +6159,79 @@ class _RenderObjectSemantics extends _SemanticsFragment with DiagnosticableTreeM
     }
   }
 
+  Iterable<_RenderObjectSemantics> _getExplicitSiblingChildren() {
+    return siblingMergeGroups
+        .expand<_SemanticsFragment>((List<_SemanticsFragment> group) => group)
+        .whereType<_RenderObjectSemantics>()
+        .expand(
+          (_RenderObjectSemantics siblingChild) => siblingChild.shouldFormSemanticsNode
+              ? <_RenderObjectSemantics>[siblingChild]
+              : siblingChild._childrenInSemanticsTree,
+        );
+  }
+
+  /// Clears the geometry of all immediate child semantics nodes, including any
+  /// explicit sibling children in sibling merge groups.
+  ///
+  /// This is called during [PipelineOwner.flushSemantics] when this render
+  /// object's geometry (such as size, transform, or clip) changes.
+  ///
+  /// Changes to a render object's geometry only affect the relative positions of
+  /// the immediate semantics-forming children directly beneath it. Descendants
+  /// further down the tree have geometries positioned relative to their
+  /// respective parent semantics node, so their geometries remain valid and do
+  /// not need to be cleared.
+  void _clearImmediateChildrenGeometry() {
+    if (!contributesToSemanticsTree) {
+      // This node merely presents its subtree in the mergeup, so we need to clear
+      // the geometry for all the semantics nodes in the mergeup.
+      for (final _RenderObjectSemantics child in mergeUp.whereType<_RenderObjectSemantics>()) {
+        if (child.shouldFormSemanticsNode) {
+          child.geometry = null;
+        } else {
+          // Even though this child does not form a semantics node, it still
+          // represents a group of render objects in the subtree, where a node that
+          // forms a semantics node is in its _childrenInSemanticsTree.
+          for (final _RenderObjectSemantics nodeInSubtree in child._childrenInSemanticsTree) {
+            assert(nodeInSubtree.shouldFormSemanticsNode);
+            nodeInSubtree.geometry = null;
+          }
+        }
+      }
+    } else {
+      // There won't be mergup for this node. So just clearing its _childrenInSemanticsTree
+      // geometry should be enough.
+      for (final _RenderObjectSemantics child in _childrenInSemanticsTree) {
+        child.geometry = null;
+      }
+    }
+    // Sibling merge groups may also contribute explicit semantics nodes.
+    for (final _RenderObjectSemantics child in _getExplicitSiblingChildren()) {
+      child.geometry = null;
+    }
+  }
+
   void _updateGeometry({required _SemanticsGeometry newGeometry}) {
     final _SemanticsGeometry? currentGeometry = geometry;
     geometry = newGeometry;
-    markNeedsBuild();
     if (currentGeometry != null) {
       final bool isSemanticsHidden =
           configProvider.original.isHidden ||
           (!(parentData?.mergeIntoParent ?? false) && newGeometry.hidden);
-      final bool sizeChanged = currentGeometry.rect.size != newGeometry.rect.size;
-      final bool visibilityChanged = configProvider.effective.isHidden != isSemanticsHidden;
+      final sizeChanged = currentGeometry.rect.size != newGeometry.rect.size;
+      final visibilityChanged = configProvider.effective.isHidden != isSemanticsHidden;
       if (!sizeChanged && !visibilityChanged) {
         return;
       }
     }
+    markNeedsBuild();
     _updateChildGeometry();
   }
 
   /// Ensures the semantics nodes from this render object semantics subtree are
   /// generated and up to date.
   ///
-  /// This method does the the phase 4 of the four phases documented on
+  /// This method does the phase 4 of the four phases documented on
   /// [_RenderObjectSemantics].
   ///
   /// This can only be called if the owning rendering object is a semantics
@@ -5848,7 +6239,7 @@ class _RenderObjectSemantics extends _SemanticsFragment with DiagnosticableTreeM
   /// information from both their parent and child rendering objects to update
   /// its cache, so it can't update by themselves.
   void ensureSemanticsNode() {
-    assert(configProvider.effective.isSemanticBoundary || isRoot);
+    assert(shouldFormSemanticsNode);
     if (!built) {
       _buildSemantics(usedSemanticsIds: <int>{});
     } else {
@@ -5883,8 +6274,6 @@ class _RenderObjectSemantics extends _SemanticsFragment with DiagnosticableTreeM
       }
     }
     if (!built) {
-      semanticsNodes.clear();
-      _producedSiblingNodesAndOwners.clear();
       _produceSemanticsNode(usedSemanticsIds: usedSemanticsIds);
     }
     assert(built);
@@ -5905,12 +6294,12 @@ class _RenderObjectSemantics extends _SemanticsFragment with DiagnosticableTreeM
   }
 
   /// Builds the semantics subtree under the [cachedSemanticsNode].
-  void _buildSemanticsSubtree({
-    required Set<int> usedSemanticsIds,
-    List<SemanticsNode>? semanticsNodes,
-  }) {
-    final List<SemanticsNode> children = <SemanticsNode>[];
-    for (final _RenderObjectSemantics child in _children) {
+  void _buildSemanticsSubtree({required Set<int> usedSemanticsIds}) {
+    final children = <SemanticsNode>[];
+    for (final _RenderObjectSemantics child in _childrenInSemanticsTree) {
+      if (child.parentDataDirty) {
+        continue;
+      }
       assert(child.shouldFormSemanticsNode);
       // Cached semantics node may be part of sibling merging group prior
       // to this update. In this case, the semantics node may continue to
@@ -5927,25 +6316,65 @@ class _RenderObjectSemantics extends _SemanticsFragment with DiagnosticableTreeM
 
     final SemanticsNode node = cachedSemanticsNode!;
     children.removeWhere(shouldDrop);
+    final bool isSemanticsHidden =
+        configProvider.original.isHidden ||
+        (!(parentData?.mergeIntoParent ?? false) && geometry!.hidden);
+    if (configProvider.effective.isHidden != isSemanticsHidden) {
+      configProvider.updateConfig((SemanticsConfiguration config) {
+        config.isHidden = isSemanticsHidden;
+      });
+    }
     if (configProvider.effective.isSemanticBoundary) {
-      renderObject.assembleSemanticsNode(node, configProvider.effective, children);
+      if (_needsMergingSiblingNodesIntoSelf) {
+        // This node needs to merge the sibling nodes in the sub tree.
+        //
+        // Create an inner node to hold the configuration and children, and the cachedSemanticsNode will
+        // hold the inner node and the sibling nodes so that all of them can be merged together.
+        final innerNode = SemanticsNode(showOnScreen: renderObject.showOnScreen);
+        renderObject.assembleSemanticsNode(innerNode, configProvider.effective, children);
+
+        final config = SemanticsConfiguration()
+          ..isSemanticBoundary = true
+          ..isMergingSemanticsOfDescendants = true;
+
+        node.updateWith(
+          config: config,
+          childrenInInversePaintOrder: <SemanticsNode>[
+            innerNode,
+            ..._producedSiblingNodesAndOwners.keys,
+          ],
+        );
+      } else {
+        renderObject.assembleSemanticsNode(node, configProvider.effective, children);
+      }
     } else {
+      assert(!configProvider.effective.isMergingSemanticsOfDescendants);
       node.updateWith(config: configProvider.effective, childrenInInversePaintOrder: children);
     }
   }
 
   void _produceSemanticsNode({required Set<int> usedSemanticsIds}) {
     assert(!built);
-    built = true;
+    semanticsNodes.clear();
+    _producedSiblingNodesAndOwners.clear();
+
     final SemanticsNode node = cachedSemanticsNode ??= _createSemanticsNode();
-    semanticsNodes.add(node);
     node
       ..isMergedIntoParent = (parentData?.mergeIntoParent ?? false)
       ..tags = parentData?.tagsForChildren;
     _updateSemanticsNodeGeometry();
 
     _mergeSiblingGroup(usedSemanticsIds);
-    _buildSemanticsSubtree(semanticsNodes: semanticsNodes, usedSemanticsIds: usedSemanticsIds);
+    _buildSemanticsSubtree(usedSemanticsIds: usedSemanticsIds);
+
+    // At this point, the cachedSemanticsNode should be latest semantics node
+    // representing this render object and _producedSiblingNodesAndOwners contains the latest
+    // sibling nodes.
+    semanticsNodes.add(node);
+    if (!_needsMergingSiblingNodesIntoSelf) {
+      semanticsNodes.addAll(_producedSiblingNodesAndOwners.keys);
+    }
+    built = true;
   }
 
   SemanticsNode _createSemanticsNode() {
@@ -5962,15 +6391,15 @@ class _RenderObjectSemantics extends _SemanticsFragment with DiagnosticableTreeM
     for (final List<_SemanticsFragment> group in siblingMergeGroups) {
       SemanticsConfiguration? configuration;
       SemanticsNode? node;
-      final List<_RenderObjectSemantics> explicitChildren = <_RenderObjectSemantics>[];
-      for (final _SemanticsFragment fragment in group) {
+      final explicitChildren = <_RenderObjectSemantics>[];
+      for (final fragment in group) {
         if (fragment is _RenderObjectSemantics) {
           if (fragment.shouldFormSemanticsNode) {
             explicitChildren.add(fragment);
             assert(fragment.configToMergeUp == null);
             continue;
           }
-          explicitChildren.addAll(fragment._children);
+          explicitChildren.addAll(fragment._childrenInSemanticsTree);
         }
         if (fragment.configToMergeUp != null) {
           fragment.mergesToSibling = true;
@@ -5979,8 +6408,8 @@ class _RenderObjectSemantics extends _SemanticsFragment with DiagnosticableTreeM
           configuration.absorb(fragment.configToMergeUp!);
         }
       }
-      final List<SemanticsNode> childrenNodes = <SemanticsNode>[];
-      for (final _RenderObjectSemantics explicitChild in explicitChildren) {
+      final childrenNodes = <SemanticsNode>[];
+      for (final explicitChild in explicitChildren) {
         explicitChild._buildSemantics(usedSemanticsIds: usedSemanticsIds);
         childrenNodes.addAll(explicitChild.semanticsNodes);
       }
@@ -5990,7 +6419,7 @@ class _RenderObjectSemantics extends _SemanticsFragment with DiagnosticableTreeM
           node = SemanticsNode(showOnScreen: renderObject.showOnScreen);
         }
         usedSemanticsIds.add(node.id);
-        for (final _SemanticsFragment fragment in group) {
+        for (final fragment in group) {
           if (fragment.configToMergeUp != null) {
             fragment.owner.built = true;
             fragment.owner.cachedSemanticsNode = node;
@@ -5998,7 +6427,6 @@ class _RenderObjectSemantics extends _SemanticsFragment with DiagnosticableTreeM
         }
         node.updateWith(config: configuration, childrenInInversePaintOrder: childrenNodes);
         _producedSiblingNodesAndOwners[node] = group;
-        semanticsNodes.add(node);
 
         final Set<SemanticsTag> tags = group
             .map<Set<SemanticsTag>?>(
@@ -6023,32 +6451,23 @@ class _RenderObjectSemantics extends _SemanticsFragment with DiagnosticableTreeM
             node.tags!.addAll(tags);
           }
         }
-        node.isMergedIntoParent = parentData?.mergeIntoParent ?? false;
+        node.isMergedIntoParent =
+            configProvider.effective.isMergingSemanticsOfDescendants ||
+            (parentData?.mergeIntoParent ?? false);
       }
     }
     _updateSiblingNodesGeometries();
   }
 
   /// Updates the semantics geometry of the cached semantics node.
-  ///
-  /// Returns true if geometry changes that may result in children's geometries
-  /// change as well.
   void _updateSemanticsNodeGeometry() {
     final SemanticsNode node = cachedSemanticsNode!;
     final _SemanticsGeometry nodeGeometry = geometry!;
-    final bool isSemanticsHidden =
-        configProvider.original.isHidden ||
-        (!(parentData?.mergeIntoParent ?? false) && nodeGeometry.hidden);
     node
       ..rect = nodeGeometry.rect
       ..transform = nodeGeometry.transform
       ..parentSemanticsClipRect = nodeGeometry.semanticsClipRect
       ..parentPaintClipRect = nodeGeometry.paintClipRect;
-    if (configProvider.effective.isHidden != isSemanticsHidden) {
-      configProvider.updateConfig((SemanticsConfiguration config) {
-        config.isHidden = isSemanticsHidden;
-      });
-    }
   }
 
   void _updateSiblingNodesGeometries() {
@@ -6107,6 +6526,7 @@ class _RenderObjectSemantics extends _SemanticsFragment with DiagnosticableTreeM
 
   /// The [renderObject]'s semantics information has changed.
   void markNeedsUpdate() {
+    renderObject.owner!._nodesNeedingSemanticsGeometryUpdate.add(renderObject);
     final SemanticsNode? producedSemanticsNode = cachedSemanticsNode;
     // Dirty the semantics tree starting at `this` until we have reached a
     // RenderObject that is a semantics boundary. All semantics past this
@@ -6118,7 +6538,7 @@ class _RenderObjectSemantics extends _SemanticsFragment with DiagnosticableTreeM
     configProvider.clear();
     _containsIncompleteFragment = false;
 
-    bool mayProduceSiblingNodes = configProvider.effective.childConfigurationsDelegate != null;
+    var mayProduceSiblingNodes = configProvider.effective.childConfigurationsDelegate != null;
     bool isEffectiveSemanticsBoundary =
         configProvider.effective.isSemanticBoundary && wasSemanticsBoundary;
     RenderObject node = renderObject;
@@ -6127,12 +6547,10 @@ class _RenderObjectSemantics extends _SemanticsFragment with DiagnosticableTreeM
     // node, thus marking this semantics boundary dirty is not enough, it needs
     // to find the first parent semantics boundary that does not have any
     // possible sibling node.
-    while (node.semanticsParent != null &&
-        (mayProduceSiblingNodes || !isEffectiveSemanticsBoundary)) {
+    while (node.parent != null && (mayProduceSiblingNodes || !isEffectiveSemanticsBoundary)) {
       if (node != renderObject && node._semantics.parentDataDirty && !mayProduceSiblingNodes) {
         break;
       }
-      node._semantics.geometry = null;
       node._semantics.parentData = null;
       node._semantics._blocksPreviousSibling = null;
       // Since this node is a semantics boundary, the produced sibling nodes will
@@ -6144,7 +6562,7 @@ class _RenderObjectSemantics extends _SemanticsFragment with DiagnosticableTreeM
       mayProduceSiblingNodes |=
           node._semantics.configProvider.effective.childConfigurationsDelegate != null;
 
-      node = node.semanticsParent!;
+      node = node.parent!;
       // If node._semantics.built is false, this branch is currently blocked.
       // In that case, it should continue dirty upward until it reach a
       // unblocked semantics boundary because blocked branch will not rebuild
@@ -6159,22 +6577,20 @@ class _RenderObjectSemantics extends _SemanticsFragment with DiagnosticableTreeM
           node._semantics.configProvider.effective.isSemanticBoundary && node._semantics.built;
     }
     if (node != renderObject && producedSemanticsNode != null && node._semantics.parentDataDirty) {
-      // If `this` node has already been added to [owner._nodesNeedingSemantics]
+      // If `this` node has already been added to [owner._nodesNeedingSemanticsUpdate]
       // remove it as it is no longer guaranteed that its semantics
       // node will continue to be in the tree. If it still is in the tree, the
-      // ancestor `node` added to [owner._nodesNeedingSemantics] at the end of
+      // ancestor `node` added to [owner._nodesNeedingSemanticsUpdate] at the end of
       // this block will ensure that the semantics of `this` node actually gets
       // updated.
       // (See semantics_10_test.dart for an example why this is required).
-      renderObject.owner!._nodesNeedingSemantics.remove(renderObject);
+      renderObject.owner!._nodesNeedingSemanticsUpdate.remove(renderObject);
     }
-    if (!node._semantics.parentDataDirty) {
+
+    if (!node._semantics.parentDataDirty || node._semantics.isRoot) {
       if (renderObject.owner != null) {
-        assert(
-          node._semantics.configProvider.effective.isSemanticBoundary ||
-              node.semanticsParent == null,
-        );
-        if (renderObject.owner!._nodesNeedingSemantics.add(node)) {
+        assert(node._semantics.configProvider.effective.isSemanticBoundary || node.parent == null);
+        if (renderObject.owner!._nodesNeedingSemanticsUpdate.add(node)) {
           renderObject.owner!.requestVisualUpdate();
         }
       }
@@ -6182,9 +6598,13 @@ class _RenderObjectSemantics extends _SemanticsFragment with DiagnosticableTreeM
   }
 
   void _marksConflictsInMergeGroup(List<_SemanticsFragment> mergeGroup, {bool isMergeUp = false}) {
-    final Set<_SemanticsFragment> hasSiblingConflict = <_SemanticsFragment>{};
-    for (int i = 0; i < mergeGroup.length; i += 1) {
+    final wasConflicting = <_RenderObjectSemantics>{};
+    final hasSiblingConflict = <_SemanticsFragment>{};
+    for (var i = 0; i < mergeGroup.length; i += 1) {
       final _SemanticsFragment fragment = mergeGroup[i];
+      if (fragment is _RenderObjectSemantics && fragment._hasSiblingConflict) {
+        wasConflicting.add(fragment);
+      }
       // Remove old value
       fragment.markSiblingConfigurationConflict(false);
       if (fragment.configToMergeUp == null) {
@@ -6193,8 +6613,8 @@ class _RenderObjectSemantics extends _SemanticsFragment with DiagnosticableTreeM
       if (isMergeUp && !configProvider.original.isCompatibleWith(fragment.configToMergeUp)) {
         hasSiblingConflict.add(fragment);
       }
-      final int siblingLength = i;
-      for (int j = 0; j < siblingLength; j += 1) {
+      final siblingLength = i;
+      for (var j = 0; j < siblingLength; j += 1) {
         final _SemanticsFragment siblingFragment = mergeGroup[j];
         if (!fragment.configToMergeUp!.isCompatibleWith(siblingFragment.configToMergeUp)) {
           hasSiblingConflict.add(fragment);
@@ -6202,8 +6622,18 @@ class _RenderObjectSemantics extends _SemanticsFragment with DiagnosticableTreeM
         }
       }
     }
-    for (final _SemanticsFragment fragment in hasSiblingConflict) {
+    // A sibling conflict feeds shouldFormSemanticsNode, so gaining or losing one
+    // changes whether the fragment produces a semantics node of its own. What it
+    // has cached is stale until it is rebuilt.
+    for (final fragment in hasSiblingConflict) {
       fragment.markSiblingConfigurationConflict(true);
+      if (fragment is _RenderObjectSemantics && !wasConflicting.remove(fragment)) {
+        fragment.markNeedsBuild();
+      }
+    }
+    // Whatever is left in wasConflicting stopped conflicting in this pass.
+    for (final fragment in wasConflicting) {
+      fragment.markNeedsBuild();
     }
   }
 
@@ -6213,18 +6643,19 @@ class _RenderObjectSemantics extends _SemanticsFragment with DiagnosticableTreeM
     cachedSemanticsNode = null;
     parentData = null;
     geometry = null;
+    _geometryUpdateDeferred = false;
     _blocksPreviousSibling = null;
     _containsIncompleteFragment = false;
     mergeUp.clear();
     siblingMergeGroups.clear();
-    _children.clear();
+    _childrenInSemanticsTree.clear();
     semanticsNodes.clear();
     configProvider.clear();
   }
 
   @override
   List<DiagnosticsNode> debugDescribeChildren() {
-    return _getNonBlockedChildren()
+    return _childrenInSemanticsTree
         .map<DiagnosticsNode>((_RenderObjectSemantics child) => child.toDiagnosticsNode())
         .toList();
   }
@@ -6234,9 +6665,8 @@ class _RenderObjectSemantics extends _SemanticsFragment with DiagnosticableTreeM
   void debugFillProperties(DiagnosticPropertiesBuilder properties) {
     super.debugFillProperties(properties);
     properties.add(StringProperty('owner', describeIdentity(renderObject)));
-    properties.add(
-      FlagProperty('noParentData', value: parentData == null, ifTrue: 'NO PARENT DATA'),
-    );
+    properties.add(FlagProperty('noParentData', value: parentDataDirty, ifTrue: 'NO PARENT DATA'));
+    properties.add(FlagProperty('geometry', value: geometryDirty, ifTrue: 'NO GEOMETRY'));
     properties.add(
       FlagProperty(
         'semanticsBlock',
@@ -6244,11 +6674,11 @@ class _RenderObjectSemantics extends _SemanticsFragment with DiagnosticableTreeM
         ifTrue: 'BLOCK PREVIOUS',
       ),
     );
-    if (contributesToSemanticsTree) {
+    if (!parentDataDirty && contributesToSemanticsTree) {
       final String semanticsNodeStatus;
       if (built) {
         semanticsNodeStatus = 'formed ${cachedSemanticsNode?.id}';
-      } else if (!built && shouldFormSemanticsNode) {
+      } else if (shouldFormSemanticsNode) {
         semanticsNodeStatus = 'needs build';
       } else {
         semanticsNodeStatus = 'no semantics node';
@@ -6273,20 +6703,22 @@ class _RenderObjectSemantics extends _SemanticsFragment with DiagnosticableTreeM
 
 /// Dumps the render object semantics tree.
 void debugDumpRenderObjectSemanticsTree() {
-  debugPrint(_debugCollectRenderObjectSemanticsTrees());
-}
-
-String _debugCollectRenderObjectSemanticsTrees() {
   if (RendererBinding.instance.renderViews.isEmpty) {
-    return 'No render tree root was added to the binding.';
+    debugPrint('No render tree root was added to the binding.');
+    return;
   }
-  return <String>[
-    for (final RenderObject renderView in RendererBinding.instance.renderViews)
-      renderView._semantics.toStringDeep(),
-  ].join('\n\n');
+
+  debugPrint(
+    <String>[
+      for (final RenderObject renderView in RendererBinding.instance.renderViews)
+        _debugCollectRenderObjectSemanticsTrees(renderView),
+    ].join('\n\n'),
+  );
 }
 
-typedef _SemanticsGeometryClips = (Rect? paintClipRect, Rect? semanticsClipRect);
+String _debugCollectRenderObjectSemanticsTrees(RenderObject root) {
+  return root._semantics.toStringDeep();
+}
 
 /// Helper class that keeps track of the geometry of a [SemanticsNode].
 ///
@@ -6325,6 +6757,8 @@ final class _SemanticsGeometry {
   /// Value for [SemanticsNode.rect].
   final Rect rect;
 
+  bool get isVisible => !rect.isEmpty && !transform.isZero();
+
   /// Whether the semantics node is completely clipped from ui, i.e. by
   /// paintClipRect, but is still present in semantics tree.
   final bool hidden;
@@ -6336,103 +6770,76 @@ final class _SemanticsGeometry {
     required _RenderObjectSemantics parent,
     required _RenderObjectSemantics child,
   }) {
-    final Matrix4 transform = parentTransform?.clone() ?? Matrix4.identity();
-    Matrix4? parentToCommonAncestorTransform;
     RenderObject childRenderObject = child.renderObject;
-    RenderObject parentRenderObject = parent.renderObject;
+    final RenderObject parentRenderObject = parent.renderObject;
 
-    final List<RenderObject> childToCommonAncestor = <RenderObject>[childRenderObject];
+    final childToCommonAncestor = <RenderObject>[childRenderObject];
 
-    // Find the common ancestor.
-    while (!identical(childRenderObject, parentRenderObject)) {
-      final int fromDepth = childRenderObject.depth;
-      final int toDepth = parentRenderObject.depth;
-
-      if (fromDepth >= toDepth) {
-        assert(
-          childRenderObject.parent != null,
-          '$parent and $child are not in the same render tree.',
-        );
-        childRenderObject = childRenderObject.parent!;
-        childToCommonAncestor.add(childRenderObject);
-      }
-      if (fromDepth <= toDepth) {
-        assert(
-          parentRenderObject.parent != null,
-          '$parent and $child are not in the same render tree.',
-        );
-        final RenderObject toParent = parentRenderObject.parent!;
-        toParent.applyPaintTransform(
-          parentRenderObject,
-          parentToCommonAncestorTransform ??= Matrix4.identity(),
-        );
-        parentRenderObject = toParent;
-      }
+    // Find the path from childRenderObject to parentRenderObject.
+    // Currently the framework assumes that parentRenderObject is an ancestor of
+    // childRenderObject.
+    while (childRenderObject.depth > parentRenderObject.depth) {
+      assert(
+        childRenderObject.parent != null,
+        'The render object of $parent is not an ancestor of the render object of $child.',
+      );
+      childRenderObject = childRenderObject.parent!;
+      childToCommonAncestor.add(childRenderObject);
     }
-
-    // Calculate transform.
     assert(childToCommonAncestor.length >= 2);
-    for (int i = childToCommonAncestor.length - 1; i > 0; i -= 1) {
-      childToCommonAncestor[i].applyPaintTransform(childToCommonAncestor[i - 1], transform);
-    }
+    assert(identical(childRenderObject, parentRenderObject));
 
-    if (parentToCommonAncestorTransform != null) {
-      if (parentToCommonAncestorTransform.invert() != 0) {
-        transform.multiply(parentToCommonAncestorTransform);
-      } else {
-        transform.setZero();
-      }
-    }
+    // Calculate clips and transform.
 
-    // Calculate clips.
     Rect? paintClipRect;
     Rect? semanticsClipRect;
-    if (childToCommonAncestor.last == parent.renderObject) {
-      // This is most common case, i.e. parent is the common ancestor.
-      paintClipRect = parentPaintClipRect;
-      semanticsClipRect = parentSemanticsClipRect;
-      assert(parentToCommonAncestorTransform == null);
-      for (int i = childToCommonAncestor.length - 1; i > 0; i -= 1) {
-        (paintClipRect, semanticsClipRect) = _computeClipRect(
-          childToCommonAncestor[i],
-          childToCommonAncestor[i - 1],
-          semanticsClipRect,
-          paintClipRect,
-        );
-      }
-    } else {
-      // Otherwise we have to find the closest ancestor RenderObject that
-      // has up-to-date semantics geometry and compute the clip rects from there.
-      //
-      // Currently it can only happen when the subtree contains an OverlayPortal.
-      final List<RenderObject> clipPath = <RenderObject>[child.renderObject];
+    final transform = Matrix4.identity();
+    // Traverse from `parent`'s render object to `child`'s.
+    for (int i = childToCommonAncestor.length - 1; i > 0; i -= 1) {
+      final RenderObject nodeParent = childToCommonAncestor[i];
+      final RenderObject node = childToCommonAncestor[i - 1];
 
-      RenderObject? ancestor = child.renderObject.parent;
-      while (ancestor != null && ancestor._semantics.cachedSemanticsNode == null) {
-        clipPath.add(ancestor);
-        ancestor = ancestor.parent;
-      }
-      final SemanticsNode? ancestorNode = ancestor?._semantics.cachedSemanticsNode;
-      paintClipRect = ancestorNode?.parentPaintClipRect;
-      semanticsClipRect = ancestorNode?.parentSemanticsClipRect;
-      if (ancestor != null) {
-        RenderObject parent = ancestor;
-        for (int i = clipPath.length - 1; i >= 0; i -= 1) {
-          (paintClipRect, semanticsClipRect) = _computeClipRect(
-            parent,
-            clipPath[i],
-            semanticsClipRect,
-            paintClipRect,
-          );
-          parent = clipPath[i];
-        }
-      }
+      final Rect? localPaintClipInParent = _transformRect(
+        nodeParent.describeApproximatePaintClip(node),
+        transform, // paint transform of nodeParent in relation to parent
+        MatrixUtils.transformRect,
+      );
+      final Rect? localSemanticsClipInParent = _transformRect(
+        nodeParent.describeSemanticsClip(node),
+        transform, // paint transform of nodeParent in relation to parent
+        MatrixUtils.transformRect,
+      );
+      paintClipRect = _intersectRects(paintClipRect, localPaintClipInParent);
+      semanticsClipRect =
+          localSemanticsClipInParent ??
+          semanticsClipRect?.intersect(localPaintClipInParent ?? semanticsClipRect);
+      nodeParent.applyPaintTransform(node, transform);
+    }
+
+    // Apply the parent paint / semantics clipping.
+    semanticsClipRect =
+        semanticsClipRect ?? _intersectRects(paintClipRect, parentSemanticsClipRect);
+    paintClipRect = _intersectRects(paintClipRect, parentPaintClipRect);
+
+    if (paintClipRect != null || semanticsClipRect != null) {
+      final Matrix4 inverted = transform.clone();
+      final hasInverse = inverted.invert() != 0.0;
+      semanticsClipRect = hasInverse
+          ? _transformRect(semanticsClipRect, inverted, MatrixUtils.transformRect)
+          : null;
+      paintClipRect = hasInverse
+          ? _transformRect(paintClipRect, inverted, MatrixUtils.transformRect)
+          : null;
+    }
+
+    if (parentTransform != null) {
+      MatrixUtils.multiplyInPlace(parentTransform, transform);
     }
 
     Rect rect =
         semanticsClipRect?.intersect(child.renderObject.semanticBounds) ??
         child.renderObject.semanticBounds;
-    bool isRectHidden = false;
+    var isRectHidden = false;
     if (paintClipRect != null) {
       final Rect paintRect = paintClipRect.intersect(rect);
       isRectHidden = paintRect.isEmpty && !rect.isEmpty;
@@ -6451,54 +6858,18 @@ final class _SemanticsGeometry {
   }
 
   /// From parent to child coordinate system.
-  static Rect? _transformRect(Rect? rect, Matrix4 transform) {
+  static Rect? _transformRect(
+    Rect? rect,
+    Matrix4 transform, [
+    _TransformRect apply = MatrixUtils.inverseTransformRect,
+  ]) {
     if (rect == null) {
       return null;
     }
     if (rect.isEmpty || transform.isZero()) {
       return Rect.zero;
     }
-    return MatrixUtils.inverseTransformRect(transform, rect);
-  }
-
-  // A matrix used to store transient transform data.
-  //
-  // Reusing this matrix avoids allocating a new matrix every time a temporary
-  // matrix is needed.
-  //
-  // This instance should never be returned to the caller. Otherwise, the data
-  // stored in it will be overwritten unpredictably by subsequent reuses.
-  static final Matrix4 _temporaryTransformHolder = Matrix4.zero();
-
-  // Computes the semantics and painting clip rects for the given child and
-  // assigns the rects to _semanticsClipRect and _paintClipRect respectively.
-  //
-  // The caller must guarantee that child.parent == parent. The resulting rects
-  // are in `child`'s coordinate system.
-  static _SemanticsGeometryClips _computeClipRect(
-    RenderObject parent,
-    RenderObject child,
-    Rect? parentSemanticsClipRect,
-    Rect? parentPaintClipRect,
-  ) {
-    assert(identical(child.parent, parent));
-    final Rect? additionalPaintClip = parent.describeApproximatePaintClip(child);
-    if (parentPaintClipRect == null && additionalPaintClip == null) {
-      return (null, null);
-    }
-    // Computes the paint transform from child to parent. The _transformRect
-    // method will compute the inverse.
-    _temporaryTransformHolder.setIdentity(); // clears data from previous call(s)
-    parent.applyPaintTransform(child, _temporaryTransformHolder);
-
-    final Rect paintClipRect = _transformRect(
-      _intersectRects(additionalPaintClip, parentPaintClipRect),
-      _temporaryTransformHolder,
-    )!;
-    final Rect? semanticsClip =
-        parent.describeSemanticsClip(child) ??
-        _intersectRects(parentSemanticsClipRect, additionalPaintClip);
-    return (paintClipRect, _transformRect(semanticsClip, _temporaryTransformHolder));
+    return apply(transform, rect);
   }
 
   static Rect? _intersectRects(Rect? a, Rect? b) {

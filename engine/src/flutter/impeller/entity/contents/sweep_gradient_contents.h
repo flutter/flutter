@@ -17,9 +17,11 @@ namespace impeller {
 
 class SweepGradientContents final : public ColorSourceContents {
  public:
-  SweepGradientContents();
+  explicit SweepGradientContents(const Geometry* geometry);
 
   ~SweepGradientContents() override;
+
+  const Geometry* GetGeometry() const override;
 
   // |Contents|
   bool IsOpaque(const Matrix& transform) const override;
@@ -58,12 +60,13 @@ class SweepGradientContents final : public ColorSourceContents {
                      const Entity& entity,
                      RenderPass& pass) const;
 
+  const Geometry* geometry_ = nullptr;
   Point center_;
-  Scalar bias_;
-  Scalar scale_;
+  Scalar bias_ = 0.0f;
+  Scalar scale_ = 0.0f;
   std::vector<Color> colors_;
   std::vector<Scalar> stops_;
-  Entity::TileMode tile_mode_;
+  Entity::TileMode tile_mode_ = Entity::TileMode::kClamp;
   Color decal_border_color_ = Color::BlackTransparent();
 
   SweepGradientContents(const SweepGradientContents&) = delete;

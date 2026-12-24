@@ -223,7 +223,7 @@ typedef ProfilePaintCallback = void Function(RenderObject renderObject);
 /// See also:
 ///
 ///  * [debugProfilePaintsEnabled], which does something similar but adds
-///    [dart:developer.Timeline] events instead of invoking a callback.
+///    [Timeline] events instead of invoking a callback.
 ///  * [debugOnRebuildDirtyWidget], which does something similar for widgets
 ///    being built.
 ///  * [WidgetInspectorService], which uses the [debugOnProfilePaint]
@@ -270,11 +270,11 @@ bool debugDisablePhysicalShapeLayers = false;
 bool debugDisableOpacityLayers = false;
 
 void _debugDrawDoubleRect(Canvas canvas, Rect outerRect, Rect innerRect, Color color) {
-  final Path path = Path()
+  final path = Path()
     ..fillType = PathFillType.evenOdd
     ..addRect(outerRect)
     ..addRect(innerRect);
-  final Paint paint = Paint()..color = color;
+  final paint = Paint()..color = color;
   canvas.drawPath(path, paint);
 }
 
@@ -307,7 +307,7 @@ void debugPaintPadding(
         const Color(0xFF0090FF),
       );
     } else {
-      final Paint paint = Paint()..color = const Color(0x90909090);
+      final paint = Paint()..color = const Color(0x90909090);
       canvas.drawRect(outerRect, paint);
     }
     return true;

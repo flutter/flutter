@@ -11,6 +11,7 @@ import 'package:test/bootstrap/browser.dart';
 import 'package:test/test.dart';
 import 'package:ui/src/engine.dart';
 import 'package:ui/ui.dart' as ui;
+import 'package:ui/ui_web/src/ui_web.dart' as ui_web;
 
 import '../common/matchers.dart';
 import '../common/test_initialization.dart';
@@ -25,7 +26,7 @@ void main() {
   internalBootstrapBrowserTest(() => testMain);
 }
 
-Future<void> testMain() async {
+void testMain() {
   setUpImplicitView();
 
   test('onTextScaleFactorChanged preserves the zone', () {
@@ -165,7 +166,7 @@ Future<void> testMain() async {
   });
 
   test('invokeOnKeyData returns normally when onKeyData is null', () {
-    const ui.KeyData keyData = ui.KeyData(
+    const keyData = ui.KeyData(
       timeStamp: Duration(milliseconds: 1),
       type: ui.KeyEventType.repeat,
       physical: kPhysicalKeyA,
@@ -196,7 +197,7 @@ Future<void> testMain() async {
       expect(myWindow.onKeyData, same(onKeyData));
     });
 
-    const ui.KeyData keyData = ui.KeyData(
+    const keyData = ui.KeyData(
       timeStamp: Duration(milliseconds: 1),
       type: ui.KeyEventType.repeat,
       physical: kPhysicalKeyA,
@@ -270,7 +271,7 @@ Future<void> testMain() async {
     expect(eventLog, [ui.SemanticsAction.focus]);
     eventLog.clear();
 
-    bool tapCalled = false;
+    var tapCalled = false;
     EnginePlatformDispatcher.instance.onBeginFrame = (_) {
       // Inside onBeginFrame: should be delayed
       EnginePlatformDispatcher.instance.invokeOnSemanticsAction(
@@ -282,7 +283,7 @@ Future<void> testMain() async {
       tapCalled = true;
     };
 
-    bool increaseCalled = false;
+    var increaseCalled = false;
     EnginePlatformDispatcher.instance.onDrawFrame = () {
       // Inside onDrawFrame: should be delayed
       EnginePlatformDispatcher.instance.invokeOnSemanticsAction(
@@ -335,7 +336,7 @@ Future<void> testMain() async {
   });
 
   test('onAccessibilityFeaturesChanged is called when semantics is enabled', () {
-    bool a11yChangeInvoked = false;
+    var a11yChangeInvoked = false;
     myWindow.onAccessibilityFeaturesChanged = () {
       a11yChangeInvoked = true;
     };
@@ -367,11 +368,11 @@ Future<void> testMain() async {
   });
 
   test('sendPlatformMessage preserves the zone', () async {
-    final Completer<void> completer = Completer<void>();
+    final completer = Completer<void>();
     final Zone innerZone = Zone.current.fork();
 
     innerZone.runGuarded(() {
-      final ByteData inputData = ByteData(4);
+      final inputData = ByteData(4);
       inputData.setUint32(0, 42);
       myWindow.sendPlatformMessage('flutter/debug-echo', inputData, (ByteData? outputData) {
         expect(Zone.current, innerZone);
@@ -383,9 +384,9 @@ Future<void> testMain() async {
   });
 
   test('sendPlatformMessage responds even when channel is unknown', () async {
-    bool responded = false;
+    var responded = false;
 
-    final ByteData inputData = ByteData(4);
+    final inputData = ByteData(4);
     inputData.setUint32(0, 42);
     myWindow.sendPlatformMessage('flutter/__unknown__channel__', null, (ByteData? outputData) {
       responded = true;
@@ -415,7 +416,7 @@ Future<void> testMain() async {
 
   // Emulates the framework sending a request for screen orientation lock.
   Future<bool> sendSetPreferredOrientations(List<dynamic> orientations) {
-    final Completer<bool> completer = Completer<bool>();
+    final completer = Completer<bool>();
     final ByteData? inputData = const JSONMethodCodec().encodeMethodCall(
       MethodCall('SystemChrome.setPreferredOrientations', orientations),
     );
@@ -432,9 +433,9 @@ Future<void> testMain() async {
   test('sets preferred screen orientation', () async {
     final DomScreen? original = domWindow.screen;
 
-    final List<String> lockCalls = <String>[];
-    int unlockCount = 0;
-    bool simulateError = false;
+    final lockCalls = <String>[];
+    var unlockCount = 0;
+    var simulateError = false;
 
     // The `orientation` property cannot be overridden, so this test overrides the entire `screen`.
     domWindow['screen'] = <String, Object?>{
@@ -520,56 +521,76 @@ Future<void> testMain() async {
     domWindow['screen'] = original;
   });
 
-  test(
-    'SingletonFlutterWindow implements locale, locales, and locale change notifications',
-    () async {
-      // This will count how many times we notified about locale changes.
-      int localeChangedCount = 0;
-      myWindow.onLocaleChanged = () {
-        localeChangedCount += 1;
-      };
+  test('SingletonFlutterWindow implements locale, locales, and locale change notifications', () {
+    // This will count how many times we notified about locale changes.
+    var localeChangedCount = 0;
+    myWindow.onLocaleChanged = () {
+      localeChangedCount += 1;
+    };
 
-      // We populate the initial list of locales automatically (only test that we
-      // got some locales; some contributors may be in different locales, so we
-      // can't test the exact contents).
-      expect(myWindow.locale, isA<ui.Locale>());
-      expect(myWindow.locales, isNotEmpty);
+    // We populate the initial list of locales automatically (only test that we
+    // got some locales; some contributors may be in different locales, so we
+    // can't test the exact contents).
+    expect(myWindow.locale, isA<ui.Locale>());
+    expect(myWindow.locales, isNotEmpty);
 
-      // Trigger a change notification (reset locales because the notification
-      // doesn't actually change the list of languages; the test only observes
-      // that the list is populated again).
-      EnginePlatformDispatcher.instance.debugResetLocales();
-      expect(myWindow.locales, isEmpty);
-      expect(myWindow.locale, equals(const ui.Locale.fromSubtags()));
-      expect(localeChangedCount, 0);
-      domWindow.dispatchEvent(createDomEvent('Event', 'languagechange'));
-      expect(myWindow.locales, isNotEmpty);
-      expect(localeChangedCount, 1);
-    },
-  );
+    // Trigger a change notification (reset locales because the notification
+    // doesn't actually change the list of languages; the test only observes
+    // that the list is populated again).
+    EnginePlatformDispatcher.instance.debugResetLocales();
+    expect(myWindow.locales, isEmpty);
+    expect(myWindow.locale, equals(const ui.Locale.fromSubtags()));
+    expect(localeChangedCount, 0);
+    domWindow.dispatchEvent(createDomEvent('Event', 'languagechange'));
+    expect(myWindow.locales, isNotEmpty);
+    expect(localeChangedCount, 1);
+  });
 
-  test('dispatches browser event on flutter/service_worker channel', () async {
-    final Completer<void> completer = Completer<void>();
-    domWindow.addEventListener(
-      'flutter-first-frame',
-      createDomEventListener((DomEvent e) => completer.complete()),
+  test('dispatches browser event asynchronously on flutter/service_worker channel', () async {
+    // Each dispatcher tracks its own first frame, and only the first one. The
+    // singleton's is already over by now, because previous tests pump frames on
+    // it, so this test brings its own dispatcher, like 'registration' below, to
+    // make the frame it pumps really the first one.
+    final ownDispatcher = EnginePlatformDispatcher();
+    addTearDown(ownDispatcher.dispose);
+
+    var eventCount = 0;
+    final DomEventListener listener = createDomEventListener((DomEvent e) => eventCount++);
+    domWindow.addEventListener('flutter-first-frame', listener);
+    addTearDown(() => domWindow.removeEventListener('flutter-first-frame', listener));
+
+    // The event is dispatched from an animation frame callback, so an animation
+    // frame is long enough to observe one that was sent.
+    Future<void> awaitAnimationFrame() {
+      final completer = Completer<void>();
+      domWindow.requestAnimationFrame((_) => Timer.run(completer.complete));
+      return completer.future;
+    }
+
+    ownDispatcher.sendPlatformMessage(
+      'flutter/service_worker',
+      ByteData(0),
+      (ByteData? outputData) {},
     );
-    final Zone innerZone = Zone.current.fork();
 
-    innerZone.runGuarded(() {
-      myWindow.sendPlatformMessage(
-        'flutter/service_worker',
-        ByteData(0),
-        (ByteData? outputData) {},
-      );
-    });
+    // The event waits for the first frame to be on screen, which hasn't happened
+    // yet.
+    await awaitAnimationFrame();
+    expect(eventCount, 0);
 
-    await expectLater(completer.future, completes);
+    // This frame renders no scene, but a first frame that rendered nothing is
+    // still a first frame, so ending it releases the event with nothing left to
+    // wait for. Ending the frame resolves what the dispatch is waiting on
+    // synchronously, so the dispatch is queued from a microtask, which runs
+    // before the animation frame below.
+    ownDispatcher.invokeOnDrawFrame();
+    await awaitAnimationFrame();
+    expect(eventCount, 1);
   });
 
   test('sets global html attributes', () {
     final DomElement host = createDomHTMLDivElement();
-    final EngineFlutterView view = EngineFlutterView(dispatcher, host);
+    final view = EngineFlutterView(dispatcher, host);
 
     expect(host.getAttribute('flt-renderer'), 'canvaskit');
     expect(host.getAttribute('flt-build-mode'), 'debug');
@@ -588,16 +609,19 @@ Future<void> testMain() async {
     // The existing viewport meta tag should've been removed.
     expect(existingMeta.isConnected, isFalse);
     // And a new one should've been added.
-    final DomHTMLMetaElement? newMeta =
-        domDocument.head!.querySelector('meta[name="viewport"]') as DomHTMLMetaElement?;
+    final newMeta = domDocument.head!.querySelector('meta[name="viewport"]') as DomHTMLMetaElement?;
     expect(newMeta, isNotNull);
     newMeta!;
     expect(newMeta.getAttribute('flt-viewport'), isNotNull);
     expect(newMeta.name, 'viewport');
     expect(newMeta.content, contains('width=device-width'));
     expect(newMeta.content, contains('initial-scale=1.0'));
-    expect(newMeta.content, contains('maximum-scale=1.0'));
-    expect(newMeta.content, contains('user-scalable=no'));
+    // WCAG 2 compliance checks
+    expect(newMeta.content, contains('maximum-scale=5.0'));
+    expect(
+      newMeta.content,
+      allOf(isNot(contains('maximum-scale=1.0')), isNot(contains('user-scalable=no'))),
+    );
     implicitView.dispose();
   });
 
@@ -609,9 +633,9 @@ Future<void> testMain() async {
     expect(implicit1.viewId, kImplicitViewId);
     expect(implicit2.viewId, kImplicitViewId);
 
-    final EngineFlutterView view1 = EngineFlutterView(dispatcher, host);
-    final EngineFlutterView view2 = EngineFlutterView(dispatcher, host);
-    final EngineFlutterView view3 = EngineFlutterView(dispatcher, host);
+    final view1 = EngineFlutterView(dispatcher, host);
+    final view2 = EngineFlutterView(dispatcher, host);
+    final view3 = EngineFlutterView(dispatcher, host);
 
     expect(view1.viewId, isNot(kImplicitViewId));
     expect(view2.viewId, isNot(kImplicitViewId));
@@ -630,11 +654,11 @@ Future<void> testMain() async {
 
   test('registration', () {
     final DomHTMLDivElement host = createDomHTMLDivElement();
-    final EnginePlatformDispatcher dispatcher = EnginePlatformDispatcher();
+    final dispatcher = EnginePlatformDispatcher();
     expect(dispatcher.viewManager.views, isEmpty);
 
     // Creating the view shouldn't register it.
-    final EngineFlutterView view = EngineFlutterView(dispatcher, host);
+    final view = EngineFlutterView(dispatcher, host);
     expect(dispatcher.viewManager.views, isEmpty);
     dispatcher.viewManager.registerView(view);
     expect(dispatcher.viewManager.views, <EngineFlutterView>[view]);
@@ -648,7 +672,7 @@ Future<void> testMain() async {
 
   test('dispose', () {
     final DomHTMLDivElement host = createDomHTMLDivElement();
-    final EngineFlutterView view = EngineFlutterView(EnginePlatformDispatcher.instance, host);
+    final view = EngineFlutterView(EnginePlatformDispatcher.instance, host);
 
     // First, let's make sure the view's root element was inserted into the
     // host, and the dimensions provider is active.
@@ -742,7 +766,7 @@ Future<void> testMain() async {
         ..height = 'auto';
 
       // Resize the host to 20x20 (physical pixels).
-      view.resize(const ui.Size.square(50));
+      view.handleFrameworkResize(const ui.Size.square(50));
 
       // The view's physicalSize should be updated too.
       expect(view.physicalSize, const ui.Size(50.0, 50.0));
@@ -759,7 +783,7 @@ Future<void> testMain() async {
   });
 
   group('physicalConstraints', () {
-    const double dpr = 2.5;
+    const dpr = 2.5;
     late DomHTMLDivElement host;
     late EngineFlutterView view;
 
@@ -776,7 +800,7 @@ Future<void> testMain() async {
       EngineFlutterDisplay.instance.debugOverrideDevicePixelRatio(null);
     });
 
-    test('JsViewConstraints are passed and used to compute physicalConstraints', () async {
+    test('JsViewConstraints are passed and used to compute physicalConstraints', () {
       view = EngineFlutterView(
         EnginePlatformDispatcher.instance,
         host,
@@ -800,4 +824,327 @@ Future<void> testMain() async {
       );
     });
   });
+
+  group('accessibility placeholder', () {
+    late DomHTMLDivElement host;
+
+    setUp(() {
+      // A view only gets a placeholder while semantics is off, so make sure
+      // no earlier test left it enabled.
+      EngineSemantics.instance.semanticsEnabled = false;
+      host = createDomHTMLDivElement()
+        ..style.width = '640px'
+        ..style.height = '480px';
+      domDocument.body!.append(host);
+    });
+
+    tearDown(() {
+      host.remove();
+      EngineSemantics.instance.semanticsEnabled = false;
+    });
+
+    // These tests are about the contract `EngineFlutterView` owns: it tells the
+    // semantics helper when a view appears and disappears. Where the
+    // placeholder actually lands differs by form factor and is covered in
+    // `semantics_helper_test.dart`.
+    //
+    // A recorder is swapped in *after* the implicit view has registered, so
+    // each test sees only the calls made by the view it creates. Asserting on
+    // global placeholder counts instead would be ambiguous: on desktop all
+    // views share one placeholder, so the count does not move.
+    // See https://github.com/flutter/flutter/issues/152838
+    late _RecordingSemanticsEnabler recorder;
+
+    void useRecordingEnabler() {
+      final SemanticsHelper helper = EngineSemantics.instance.semanticsHelper;
+      final SemanticsEnabler original = helper.semanticsEnabler;
+      recorder = _RecordingSemanticsEnabler();
+      helper.semanticsEnabler = recorder;
+      // Put the real enabler back before the implicit view is disposed, so it
+      // can still clean up the placeholder it registered.
+      addTearDown(() => helper.semanticsEnabler = original);
+    }
+
+    test('is registered when a view is created', () {
+      useRecordingEnabler();
+
+      final view = EngineFlutterView(EnginePlatformDispatcher.instance, host);
+      addTearDown(view.dispose);
+
+      expect(recorder.added, <DomElement>[view.dom.rootElement]);
+      expect(recorder.removed, isEmpty);
+    });
+
+    test('is deregistered when the view is disposed', () {
+      useRecordingEnabler();
+
+      final view = EngineFlutterView(EnginePlatformDispatcher.instance, host);
+      view.dispose();
+
+      // A placeholder left behind by a disposed view would be detached, and
+      // its 0x0 bounding box would make the mobile activation check read a tap
+      // at the page origin as a hit on its center.
+      expect(recorder.removed, <DomElement>[view.dom.rootElement]);
+    });
+
+    test('is not registered when semantics is already enabled', () {
+      EngineSemantics.instance.semanticsEnabled = true;
+      useRecordingEnabler();
+
+      final view = EngineFlutterView(EnginePlatformDispatcher.instance, host);
+      addTearDown(view.dispose);
+
+      expect(recorder.added, isEmpty);
+    });
+
+    test('every placeholder goes away when semantics turns on', () {
+      final DomHTMLDivElement secondHost = createDomHTMLDivElement();
+      domDocument.body!.append(secondHost);
+      addTearDown(() => secondHost.remove());
+
+      final firstView = EngineFlutterView(EnginePlatformDispatcher.instance, host);
+      addTearDown(firstView.dispose);
+      final secondView = EngineFlutterView(EnginePlatformDispatcher.instance, secondHost);
+      addTearDown(secondView.dispose);
+
+      // The real enablers, and the real activation path a semantics update
+      // takes.
+      EngineSemantics.instance.didReceiveSemanticsUpdate();
+
+      expect(EngineSemantics.instance.semanticsEnabled, isTrue);
+      expect(EngineSemantics.instance.semanticsHelper.semanticsEnabler.placeholders, isEmpty);
+      expect(domDocument.querySelector('flt-semantics-placeholder'), isNull);
+    });
+  });
+
+  group('keyboard resize behavior', () {
+    setUp(() {
+      // Simulate keyboard being up.
+      textEditing.isEditing = true;
+      ui_web.browser.debugOperatingSystemOverride = ui_web.OperatingSystem.android;
+    });
+
+    tearDown(() {
+      textEditing.isEditing = false;
+      ui_web.browser.debugOperatingSystemOverride = null;
+    });
+
+    // Makes the view measure `size` as the size of the viewport (or its actual
+    // size, for null), and has the browser tell the view about the resize.
+    Future<void> resizeViewport(ui.Size? size) async {
+      myWindow.debugPhysicalSizeOverride = size;
+      final Future<void> resized = myWindow.onResize.first;
+      (domWindow.visualViewport ?? domWindow).dispatchEvent(createDomEvent('Event', 'resize'));
+      await resized;
+    }
+
+    test('physicalSize remains unchanged when keyboard is up', () {
+      final ui.Size initialPhysicalSize = myWindow.physicalSize;
+
+      // Pick a smaller size.
+      final ui.Size newSize = initialPhysicalSize ~/ 2;
+      myWindow.handleFrameworkResize(newSize);
+
+      // View's `physicalSize` should remain unchanged.
+      expect(myWindow.physicalSize, initialPhysicalSize);
+    });
+
+    test('physicalSize remains unchanged when the viewport gets shorter', () async {
+      final ui.Size fullSize = myWindow.physicalSize;
+
+      // The keyboard comes up and covers half of the viewport.
+      await resizeViewport(ui.Size(fullSize.width, fullSize.height / 2));
+
+      expect(myWindow.physicalSize, fullSize);
+    });
+
+    test('physicalSize is updated when the viewport gets taller than the preserved size', () async {
+      final ui.Size fullSize = myWindow.physicalSize;
+
+      // The keyboard was already up when the text editing started, e.g. for an
+      // input inside an iframe, so the view only has the size of what the
+      // keyboard left visible.
+      final keyboardReducedSize = ui.Size(fullSize.width, fullSize.height / 2);
+      myWindow.debugPhysicalSizeOverride = keyboardReducedSize;
+      myWindow.debugForceResize();
+      expect(myWindow.physicalSize, keyboardReducedSize);
+
+      // The keyboard is dismissed, which gives the viewport its full size back.
+      await resizeViewport(null);
+
+      expect(myWindow.physicalSize, fullSize);
+      expect(myWindow.viewInsets.bottom, 0);
+    });
+
+    test('physicalSize is updated when the device is rotated', () async {
+      final double shortSide = myWindow.physicalSize.height;
+      final portraitSize = ui.Size(shortSide, shortSide * 2);
+      myWindow.debugPhysicalSizeOverride = portraitSize;
+      myWindow.debugForceResize();
+      expect(myWindow.physicalSize, portraitSize);
+
+      // The rotation makes the viewport shorter, like the keyboard does, but it
+      // changes its width too.
+      final landscapeSize = ui.Size(shortSide * 2, shortSide);
+      await resizeViewport(landscapeSize);
+
+      expect(myWindow.physicalSize, landscapeSize);
+    });
+  });
+
+  group('viewPadding', () {
+    const dpr = 2.5;
+    // The insets a notched phone reports in portrait.
+    const double logicalTopInset = 44;
+    const double logicalBottomInset = 34;
+    late DomElement viewportMeta;
+    late String originalViewportContent;
+
+    setUp(() {
+      EngineFlutterDisplay.instance.debugOverrideDevicePixelRatio(dpr);
+
+      // Opt the page into a full-bleed layout, the way an app does by declaring
+      // `viewport-fit=cover` in its `index.html`.
+      viewportMeta = domDocument.querySelector('meta[name="viewport"][flt-viewport]')!;
+      originalViewportContent = viewportMeta.getAttribute('content')!;
+      viewportMeta.setAttribute('content', '$originalViewportContent, viewport-fit=cover');
+
+      // A desktop test browser reports no safe area of its own, so put the
+      // values of a notched phone in the probe that the engine measures.
+      final provider = myWindow.dimensionsProvider as FullPageDimensionsProvider;
+      provider.safeAreaProbe.style
+        ..setProperty('padding-top', '${logicalTopInset}px', 'important')
+        ..setProperty('padding-bottom', '${logicalBottomInset}px', 'important');
+    });
+
+    tearDown(() {
+      viewportMeta.setAttribute('content', originalViewportContent);
+      EngineFlutterDisplay.instance.debugOverrideDevicePixelRatio(null);
+    });
+
+    test('reports the safe area of the device in the full page mode', () {
+      myWindow.debugForceResize();
+
+      expect(myWindow.viewPadding.top, logicalTopInset * dpr);
+      expect(myWindow.viewPadding.bottom, logicalBottomInset * dpr);
+      // Nothing else is covering the safe area, so `padding` matches it.
+      expect(myWindow.padding.top, logicalTopInset * dpr);
+      expect(myWindow.padding.bottom, logicalBottomInset * dpr);
+    });
+
+    test('is refreshed by a real browser resize, not just `debugForceResize`', () async {
+      // `_handleBrowserResize` is the only production path that refreshes the
+      // cached padding, so it is exercised here through an actual resize event
+      // rather than through the debug seam.
+      myWindow.debugForceResize();
+      expect(myWindow.viewPadding.bottom, logicalBottomInset * dpr);
+
+      // Simulate a rotation that takes the home indicator out of play.
+      final provider = myWindow.dimensionsProvider as FullPageDimensionsProvider;
+      provider.safeAreaProbe.style.setProperty('padding-bottom', '0px', 'important');
+
+      final Future<void> resized = myWindow.onResize.first;
+      (domWindow.visualViewport ?? domWindow).dispatchEvent(createDomEvent('Event', 'resize'));
+      await resized;
+
+      expect(myWindow.viewPadding.bottom, 0);
+    });
+
+    test('is zero when the app did not opt into a full-bleed layout', () {
+      viewportMeta.setAttribute('content', originalViewportContent);
+
+      myWindow.debugForceResize();
+
+      expect(myWindow.viewPadding.top, 0);
+      expect(myWindow.viewPadding.bottom, 0);
+      expect(myWindow.padding.bottom, 0);
+    });
+
+    test('is zero for a view embedded in a custom element', () {
+      final DomHTMLDivElement host = createDomHTMLDivElement();
+      domDocument.body!.append(host);
+      final view = EngineFlutterView(EnginePlatformDispatcher.instance, host);
+      addTearDown(() {
+        view.dispose();
+        host.remove();
+      });
+
+      expect(view.viewPadding.bottom, 0);
+      expect(view.padding.bottom, 0);
+    });
+  });
+
+  group('ViewPadding.minus', () {
+    const padding = ViewPadding(left: 10, top: 20, right: 30, bottom: 40);
+
+    test('leaves the padding alone when nothing is covering the view', () {
+      final ViewPadding result = padding.minus(
+        const ViewPadding(left: 0, top: 0, right: 0, bottom: 0),
+      );
+
+      expect(result.left, 10);
+      expect(result.top, 20);
+      expect(result.right, 30);
+      expect(result.bottom, 40);
+    });
+
+    test('subtracts an inset that partially covers the safe area', () {
+      // A keyboard that is shorter than the bottom safe area.
+      final ViewPadding result = padding.minus(
+        const ViewPadding(left: 0, top: 0, right: 0, bottom: 15),
+      );
+
+      expect(result.bottom, 25);
+    });
+
+    test('clamps to zero for an inset that fully covers the safe area', () {
+      // A keyboard that is taller than the bottom safe area.
+      final ViewPadding result = padding.minus(
+        const ViewPadding(left: 0, top: 0, right: 0, bottom: 400),
+      );
+
+      expect(result.bottom, 0, reason: 'Padding should never go negative.');
+      expect(result.top, 20, reason: 'The other sides should be untouched.');
+    });
+  });
+}
+
+/// Records the view lifecycle calls that [EngineFlutterView] makes, without
+/// creating or placing any DOM.
+class _RecordingSemanticsEnabler implements SemanticsEnabler {
+  final List<DomElement> added = <DomElement>[];
+  final List<DomElement> removed = <DomElement>[];
+
+  @override
+  void addPlaceholderForView(DomElement viewRoot) => added.add(viewRoot);
+
+  @override
+  void removePlaceholderForView(DomElement viewRoot) => removed.add(viewRoot);
+
+  @override
+  List<DomElement> get placeholders => <DomElement>[];
+
+  @override
+  DomElement? placeholderHostFor(DomElement viewRoot) => throw UnimplementedError();
+
+  @override
+  void removeAllPlaceholders() {}
+
+  @override
+  void retirePlaceholders() {}
+
+  @override
+  bool get isWaitingToEnableSemantics => false;
+
+  @override
+  bool shouldEnableSemantics(DomEvent event) => true;
+
+  @override
+  bool tryEnableSemantics(DomEvent event) => true;
+
+  @override
+  void updatePlaceholderLabel(String message) {}
+
+  @override
+  void dispose() {}
 }

@@ -60,8 +60,10 @@ typedef RouteFactory = Route<dynamic>? Function(RouteSettings settings);
 /// Creates a series of one or more routes.
 ///
 /// Used by [Navigator.onGenerateInitialRoutes].
-typedef RouteListFactory =
-    List<Route<dynamic>> Function(NavigatorState navigator, String initialRoute);
+typedef RouteListFactory = List<Route<dynamic>> Function(
+  NavigatorState navigator,
+  String initialRoute,
+);
 
 /// Creates a [Route] that is to be added to a [Navigator].
 ///
@@ -165,12 +167,11 @@ abstract class Route<T> extends _RoutePlaceholder {
   /// used instead.
   ///
   /// {@template flutter.widgets.navigator.Route.requestFocus}
-  /// If [requestFocus] is not provided, the value of [Navigator.requestFocus] is
+  /// If `requestFocus` is not provided, the value of [Navigator.requestFocus] is
   /// used instead.
   /// {@endtemplate}
-  Route({RouteSettings? settings, bool? requestFocus})
-    : _settings = settings ?? const RouteSettings(),
-      _requestFocus = requestFocus {
+  Route({RouteSettings? settings, this._requestFocus})
+    : _settings = settings ?? const RouteSettings() {
     assert(debugMaybeDispatchCreated('widgets', 'Route<T>', this));
   }
 
@@ -183,6 +184,9 @@ abstract class Route<T> extends _RoutePlaceholder {
   /// The navigator that the route is in, if any.
   NavigatorState? get navigator => _navigator;
   NavigatorState? _navigator;
+
+  bool get _installed => _navigator != null;
+  bool _isInstalledIn(NavigatorState state) => _navigator == state;
 
   /// The settings for this route.
   ///
@@ -220,7 +224,7 @@ abstract class Route<T> extends _RoutePlaceholder {
   void _updateSettings(RouteSettings newSettings) {
     if (_settings != newSettings) {
       _settings = newSettings;
-      if (_navigator != null) {
+      if (_installed) {
         changedInternalState();
       }
     }
@@ -378,7 +382,7 @@ abstract class Route<T> extends _RoutePlaceholder {
   ///  * [Page.canPop], a way for [Page] to affect this property.
   RoutePopDisposition get popDisposition {
     if (_isPageBased) {
-      final Page<Object?> page = settings as Page<Object?>;
+      final page = settings as Page<Object?>;
       if (!page.canPop) {
         return RoutePopDisposition.doNotPop;
       }
@@ -407,7 +411,7 @@ abstract class Route<T> extends _RoutePlaceholder {
   @mustCallSuper
   void onPopInvokedWithResult(bool didPop, T? result) {
     if (_isPageBased) {
-      final Page<T> page = settings as Page<T>;
+      final page = settings as Page<T>;
       page.onPopInvoked(didPop, result);
     }
   }
@@ -579,7 +583,7 @@ abstract class Route<T> extends _RoutePlaceholder {
   ///
   /// If this is true, then [isActive] is also true.
   bool get isCurrent {
-    if (_navigator == null) {
+    if (!_installed) {
       return false;
     }
     final _RouteEntry? currentRouteEntry = _navigator!._lastRouteEntryWhereOrNull(
@@ -596,7 +600,7 @@ abstract class Route<T> extends _RoutePlaceholder {
   /// If [isFirst] and [isCurrent] are both true then this is the only route on
   /// the navigator (and [isActive] will also be true).
   bool get isFirst {
-    if (_navigator == null) {
+    if (!_installed) {
       return false;
     }
     final _RouteEntry? currentRouteEntry = _navigator!._firstRouteEntryWhereOrNull(
@@ -611,7 +615,7 @@ abstract class Route<T> extends _RoutePlaceholder {
   /// Whether there is at least one active route underneath this route.
   @protected
   bool get hasActiveRouteBelow {
-    if (_navigator == null) {
+    if (!_installed) {
       return false;
     }
     for (final _RouteEntry entry in _navigator!._history) {
@@ -637,6 +641,28 @@ abstract class Route<T> extends _RoutePlaceholder {
   bool get isActive {
     return _navigator?._firstRouteEntryWhereOrNull(_RouteEntry.isRoutePredicate(this))?.isPresent ??
         false;
+  }
+
+  /// Asserts that the given [result] is of a type that can be consumed by this route.
+  ///
+  /// This is used by [Navigator] to provide a clear error message when a route is popped with a mismatched result type.
+  bool _debugCheckCanConsumeResult(Object? result, {required String methodName}) {
+    if (result is! T?) {
+      throw FlutterError.fromParts(<DiagnosticsNode>[
+        ErrorSummary(
+          'A request was made to pop a route with a result of type ${result.runtimeType}, but the route expected a value of type $T.',
+        ),
+        ErrorDescription(
+          'This usually happens when the type provided to Navigator.$methodName() '
+          'is not a subtype of the type expected by the Route (e.g. DialogRoute<Null>), '
+          'or when a generic type is explicitly provided to a route creation method '
+          '(such as showRawDialog<T>()) but the popped value does not match this type.',
+        ),
+        DiagnosticsProperty<Route<Object?>>('The route was', this),
+        DiagnosticsProperty<Object?>('The provided result was', result),
+      ]);
+    }
+    return true;
   }
 }
 
@@ -1053,7 +1079,7 @@ abstract class TransitionDelegate<T> {
       final Set<RouteTransitionRecord> exitingPageRoutes = locationToExitingPageRoute.values
           .toSet();
       // Firstly, verifies all exiting routes have been marked.
-      for (final RouteTransitionRecord exitingPageRoute in exitingPageRoutes) {
+      for (final exitingPageRoute in exitingPageRoutes) {
         assert(!exitingPageRoute.isWaitingForExitingDecision);
         if (pageRouteToPagelessRoutes.containsKey(exitingPageRoute)) {
           for (final RouteTransitionRecord pagelessRoute
@@ -1064,7 +1090,7 @@ abstract class TransitionDelegate<T> {
       }
       // Secondly, verifies the order of results matches the newPageRouteHistory
       // and contains all the exiting routes.
-      int indexOfNextRouteInNewHistory = 0;
+      var indexOfNextRouteInNewHistory = 0;
 
       for (final _RouteEntry routeEntry in resultsToVerify.cast<_RouteEntry>()) {
         assert(!routeEntry.isWaitingForEnteringDecision && !routeEntry.isWaitingForExitingDecision);
@@ -1186,7 +1212,7 @@ class DefaultTransitionDelegate<T> extends TransitionDelegate<T> {
     required Map<RouteTransitionRecord?, RouteTransitionRecord> locationToExitingPageRoute,
     required Map<RouteTransitionRecord?, List<RouteTransitionRecord>> pageRouteToPagelessRoutes,
   }) {
-    final List<RouteTransitionRecord> results = <RouteTransitionRecord>[];
+    final results = <RouteTransitionRecord>[];
     // This method will handle the exiting route and its corresponding pageless
     // route at this location. It will also recursively check if there is any
     // other exiting routes above it and handle them accordingly.
@@ -1207,7 +1233,7 @@ class DefaultTransitionDelegate<T> extends TransitionDelegate<T> {
         if (hasPagelessRoute) {
           final List<RouteTransitionRecord> pagelessRoutes =
               pageRouteToPagelessRoutes[exitingPageRoute]!;
-          for (final RouteTransitionRecord pagelessRoute in pagelessRoutes) {
+          for (final pagelessRoute in pagelessRoutes) {
             // It is possible that a pageless route that belongs to an exiting
             // page-based route does not require exiting decision. This can
             // happen if the page list is updated right after a Navigator.pop.
@@ -1230,8 +1256,8 @@ class DefaultTransitionDelegate<T> extends TransitionDelegate<T> {
     // Handles exiting route in the beginning of list.
     handleExitingRoute(null, newPageRouteHistory.isEmpty);
 
-    for (final RouteTransitionRecord pageRoute in newPageRouteHistory) {
-      final bool isLastIteration = newPageRouteHistory.last == pageRoute;
+    for (final pageRoute in newPageRouteHistory) {
+      final isLastIteration = newPageRouteHistory.last == pageRoute;
       if (pageRoute.isWaitingForEnteringDecision) {
         if (!locationToExitingPageRoute.containsKey(pageRoute) && isLastIteration) {
           pageRoute.markForPush();
@@ -1298,7 +1324,7 @@ const TraversalEdgeBehavior kDefaultRouteDirectionalTraversalEdgeBehavior =
 /// such as Android, the system UI will provide a back button (outside the
 /// bounds of your application) that will allow the user to navigate back
 /// to earlier routes in your application's stack. On platforms that don't
-/// have this build-in navigation mechanism, the use of an [AppBar] (typically
+/// have this built-in navigation mechanism, the use of an [AppBar] (typically
 /// used in the [Scaffold.appBar] property) can automatically add a back
 /// button for user navigation.
 ///
@@ -1737,7 +1763,7 @@ class Navigator extends StatefulWidget {
   ///
   /// See also:
   ///
-  ///  * [dart:ui.PlatformDispatcher.defaultRouteName], which reflects the route that the
+  ///  * [ui.PlatformDispatcher.defaultRouteName], which reflects the route that the
   ///    application was started with.
   static const String defaultRouteName = '/';
 
@@ -1896,6 +1922,7 @@ class Navigator extends StatefulWidget {
   ///
   ///  * [restorablePushNamed], which pushes a route that can be restored
   ///    during state restoration.
+  @awaitNotRequired
   @optionalTypeArgs
   static Future<T?> pushNamed<T extends Object?>(
     BuildContext context,
@@ -2013,15 +2040,15 @@ class Navigator extends StatefulWidget {
   ///  * [restorablePushReplacementNamed], which pushes a replacement route that
   ///    can be restored during state restoration.
   @optionalTypeArgs
+  @awaitNotRequired
   static Future<T?> pushReplacementNamed<T extends Object?, TO extends Object?>(
     BuildContext context,
     String routeName, {
     TO? result,
     Object? arguments,
   }) {
-    return Navigator.of(
-      context,
-    ).pushReplacementNamed<T, TO>(routeName, arguments: arguments, result: result);
+    return Navigator.of(context)
+        .pushReplacementNamed<T, TO>(routeName, arguments: arguments, result: result);
   }
 
   /// Replace the current route of the navigator that most tightly encloses the
@@ -2057,9 +2084,8 @@ class Navigator extends StatefulWidget {
     TO? result,
     Object? arguments,
   }) {
-    return Navigator.of(
-      context,
-    ).restorablePushReplacementNamed<T, TO>(routeName, arguments: arguments, result: result);
+    return Navigator.of(context)
+        .restorablePushReplacementNamed<T, TO>(routeName, arguments: arguments, result: result);
   }
 
   /// Pop the current route off the navigator that most tightly encloses the
@@ -2109,15 +2135,15 @@ class Navigator extends StatefulWidget {
   ///  * [restorablePopAndPushNamed], which pushes a new route that can be
   ///    restored during state restoration.
   @optionalTypeArgs
+  @awaitNotRequired
   static Future<T?> popAndPushNamed<T extends Object?, TO extends Object?>(
     BuildContext context,
     String routeName, {
     TO? result,
     Object? arguments,
   }) {
-    return Navigator.of(
-      context,
-    ).popAndPushNamed<T, TO>(routeName, arguments: arguments, result: result);
+    return Navigator.of(context)
+        .popAndPushNamed<T, TO>(routeName, arguments: arguments, result: result);
   }
 
   /// Pop the current route off the navigator that most tightly encloses the
@@ -2152,9 +2178,8 @@ class Navigator extends StatefulWidget {
     TO? result,
     Object? arguments,
   }) {
-    return Navigator.of(
-      context,
-    ).restorablePopAndPushNamed<T, TO>(routeName, arguments: arguments, result: result);
+    return Navigator.of(context)
+        .restorablePopAndPushNamed<T, TO>(routeName, arguments: arguments, result: result);
   }
 
   /// Push the route with the given name onto the navigator that most tightly
@@ -2216,15 +2241,15 @@ class Navigator extends StatefulWidget {
   ///  * [restorablePushNamedAndRemoveUntil], which pushes a new route that can
   ///    be restored during state restoration.
   @optionalTypeArgs
+  @awaitNotRequired
   static Future<T?> pushNamedAndRemoveUntil<T extends Object?>(
     BuildContext context,
     String newRouteName,
     RoutePredicate predicate, {
     Object? arguments,
   }) {
-    return Navigator.of(
-      context,
-    ).pushNamedAndRemoveUntil<T>(newRouteName, predicate, arguments: arguments);
+    return Navigator.of(context)
+        .pushNamedAndRemoveUntil<T>(newRouteName, predicate, arguments: arguments);
   }
 
   /// Push the route with the given name onto the navigator that most tightly
@@ -2260,9 +2285,8 @@ class Navigator extends StatefulWidget {
     RoutePredicate predicate, {
     Object? arguments,
   }) {
-    return Navigator.of(
-      context,
-    ).restorablePushNamedAndRemoveUntil<T>(newRouteName, predicate, arguments: arguments);
+    return Navigator.of(context)
+        .restorablePushNamedAndRemoveUntil<T>(newRouteName, predicate, arguments: arguments);
   }
 
   /// Push the given route onto the navigator that most tightly encloses the
@@ -2303,6 +2327,7 @@ class Navigator extends StatefulWidget {
   ///  * [restorablePush], which pushes a route that can be restored during
   ///    state restoration.
   @optionalTypeArgs
+  @awaitNotRequired
   static Future<T?> push<T extends Object?>(BuildContext context, Route<T> route) {
     return Navigator.of(context).push(route);
   }
@@ -2394,6 +2419,7 @@ class Navigator extends StatefulWidget {
   ///  * [restorablePushReplacement], which pushes a replacement route that can
   ///    be restored during state restoration.
   @optionalTypeArgs
+  @awaitNotRequired
   static Future<T?> pushReplacement<T extends Object?, TO extends Object?>(
     BuildContext context,
     Route<T> newRoute, {
@@ -2430,9 +2456,8 @@ class Navigator extends StatefulWidget {
     TO? result,
     Object? arguments,
   }) {
-    return Navigator.of(
-      context,
-    ).restorablePushReplacement<T, TO>(routeBuilder, result: result, arguments: arguments);
+    return Navigator.of(context)
+        .restorablePushReplacement<T, TO>(routeBuilder, result: result, arguments: arguments);
   }
 
   /// Push the given route onto the navigator that most tightly encloses the
@@ -2489,6 +2514,7 @@ class Navigator extends StatefulWidget {
   ///  * [restorablePushAndRemoveUntil], which pushes a route that can be
   ///    restored during state restoration.
   @optionalTypeArgs
+  @awaitNotRequired
   static Future<T?> pushAndRemoveUntil<T extends Object?>(
     BuildContext context,
     Route<T> newRoute,
@@ -2525,9 +2551,8 @@ class Navigator extends StatefulWidget {
     RoutePredicate predicate, {
     Object? arguments,
   }) {
-    return Navigator.of(
-      context,
-    ).restorablePushAndRemoveUntil<T>(newRouteBuilder, predicate, arguments: arguments);
+    return Navigator.of(context)
+        .restorablePushAndRemoveUntil<T>(newRouteBuilder, predicate, arguments: arguments);
   }
 
   /// Replaces a route on the navigator that most tightly encloses the given
@@ -2720,6 +2745,7 @@ class Navigator extends StatefulWidget {
   ///  * [ModalRoute], which provides a `scopedWillPopCallback` that can be used
   ///    to define the route's `willPop` method.
   @optionalTypeArgs
+  @awaitNotRequired
   static Future<bool> maybePop<T extends Object?>(BuildContext context, [T? result]) {
     return Navigator.of(context).maybePop<T>(result);
   }
@@ -2801,6 +2827,22 @@ class Navigator extends StatefulWidget {
   /// {@end-tool}
   static void popUntil(BuildContext context, RoutePredicate predicate) {
     Navigator.of(context).popUntil(predicate);
+  }
+
+  /// Calls [pop] repeatedly on the navigator that most tightly encloses the
+  /// given context until the predicate returns true, returning the [result] to
+  /// the last popped route.
+  ///
+  /// The `T` type argument is the type of the return value of the last popped route.
+  ///
+  /// {@macro flutter.widgets.navigator.popUntil}
+  @optionalTypeArgs
+  static void popUntilWithResult<T extends Object?>(
+    BuildContext context,
+    RoutePredicate predicate,
+    T? result,
+  ) {
+    Navigator.of(context).popUntilWithResult<T>(predicate, result);
   }
 
   /// Immediately remove `route` from the navigator that most tightly encloses
@@ -2969,7 +3011,7 @@ class Navigator extends StatefulWidget {
     NavigatorState navigator,
     String initialRouteName,
   ) {
-    final List<Route<dynamic>?> result = <Route<dynamic>?>[];
+    final result = <Route<dynamic>?>[];
     if (initialRouteName.startsWith('/') && initialRouteName.length > 1) {
       initialRouteName = initialRouteName.substring(1); // strip leading '/'
       assert(Navigator.defaultRouteName == '/');
@@ -2979,22 +3021,18 @@ class Navigator extends StatefulWidget {
         return true;
       }());
       result.add(
-        navigator._routeNamed<dynamic>(
-          Navigator.defaultRouteName,
-          arguments: null,
-          allowNull: true,
-        ),
+        navigator._routeNamed(Navigator.defaultRouteName, arguments: null, allowNull: true),
       );
       final List<String> routeParts = initialRouteName.split('/');
       if (initialRouteName.isNotEmpty) {
-        String routeName = '';
-        for (final String part in routeParts) {
+        var routeName = '';
+        for (final part in routeParts) {
           routeName += '/$part';
           assert(() {
             debugRouteNames!.add(routeName);
             return true;
           }());
-          result.add(navigator._routeNamed<dynamic>(routeName, arguments: null, allowNull: true));
+          result.add(navigator._routeNamed(routeName, arguments: null, allowNull: true));
         }
       }
       if (result.last == null) {
@@ -3010,7 +3048,7 @@ class Navigator extends StatefulWidget {
           );
           return true;
         }());
-        for (final Route<dynamic>? route in result) {
+        for (final route in result) {
           route?.dispose();
         }
         result.clear();
@@ -3018,9 +3056,7 @@ class Navigator extends StatefulWidget {
     } else if (initialRouteName != Navigator.defaultRouteName) {
       // If initialRouteName wasn't '/', then we try to get it with allowNull:true, so that if that fails,
       // we fall back to '/' (without allowNull:true, see below).
-      result.add(
-        navigator._routeNamed<dynamic>(initialRouteName, arguments: null, allowNull: true),
-      );
+      result.add(navigator._routeNamed(initialRouteName, arguments: null, allowNull: true));
     }
     // Null route might be a result of gap in initialRouteName
     //
@@ -3030,7 +3066,7 @@ class Navigator extends StatefulWidget {
     // result = ['A', 'A/B/C'].
     result.removeWhere((Route<dynamic>? route) => route == null);
     if (result.isEmpty) {
-      result.add(navigator._routeNamed<dynamic>(Navigator.defaultRouteName, arguments: null));
+      result.add(navigator._routeNamed(Navigator.defaultRouteName, arguments: null));
     }
     return result.cast<Route<dynamic>>();
   }
@@ -3163,13 +3199,17 @@ class _RouteEntry extends RouteTransitionRecord {
   _RoutePlaceholder? lastAnnouncedNextRoute = notAnnounced; // last argument to Route.didChangeNext
   int? lastFocusNode; // The last focused semantic node for the route entry.
 
+  // Whether this route is removed without using a Navigator.pages api.
+  // For example, Navigator.pop or Navigator.pushReplacement.
+  bool imperativeRemoval = false;
+
   /// Restoration ID to be used for the encapsulating route when restoration is
   /// enabled for it or null if restoration cannot be enabled for it.
   String? get restorationId {
     // User-provided restoration ids of Pages are prefixed with 'p+'. Generated
     // ids for pageless routes are prefixed with 'r+' to avoid clashes.
     if (pageBased) {
-      final Page<Object?> page = route.settings as Page<Object?>;
+      final page = route.settings as Page<Object?>;
       return page.restorationId != null ? 'p+${page.restorationId}' : null;
     }
     if (restorationInformation != null) {
@@ -3185,7 +3225,7 @@ class _RouteEntry extends RouteTransitionRecord {
     if (!pageBased) {
       return false;
     }
-    final Page<dynamic> routePage = route.settings as Page<dynamic>;
+    final routePage = route.settings as Page<dynamic>;
     return page.canUpdate(routePage);
   }
 
@@ -3209,7 +3249,7 @@ class _RouteEntry extends RouteTransitionRecord {
     );
     assert(navigator._debugLocked);
     assert(
-      route._navigator == null,
+      !route._installed,
       'The pushed route has already been used. When pushing a route, a new '
       'Route object must be provided.',
     );
@@ -3246,6 +3286,10 @@ class _RouteEntry extends RouteTransitionRecord {
 
     if (previousState == _RouteLifecycle.replace || previousState == _RouteLifecycle.pushReplace) {
       navigator._observedRouteAdditions.add(_NavigatorReplaceObservation(route, previousPresent));
+      if (previousPresent != null && previousPresent._isPageBased) {
+        final page = previousPresent.settings as Page<Object?>;
+        navigator.widget.onDidRemovePage?.call(page);
+      }
     } else {
       assert(previousState == _RouteLifecycle.push);
       navigator._observedRouteAdditions.add(_NavigatorPushObservation(route, previousPresent));
@@ -3257,25 +3301,36 @@ class _RouteEntry extends RouteTransitionRecord {
     lastAnnouncedPoppedNextRoute = WeakReference<Route<dynamic>>(poppedRoute);
     if (lastFocusNode != null) {
       // Move focus back to the last focused node.
-      poppedRoute._disposeCompleter.future.then((dynamic result) async {
-        switch (defaultTargetPlatform) {
-          case TargetPlatform.android:
-            // In the Android platform, we have to wait for the system refocus to complete before
-            // sending the refocus message. Otherwise, the refocus message will be ignored.
-            // TODO(hangyujin): update this logic if Android provide a better way to do so.
-            final int? reFocusNode = lastFocusNode;
-            await Future<void>.delayed(_kAndroidRefocusingDelayDuration);
-            SystemChannels.accessibility.send(
-              const FocusSemanticEvent().toMap(nodeId: reFocusNode),
+      poppedRoute._disposeCompleter.future
+          .then((dynamic result) async {
+            switch (defaultTargetPlatform) {
+              case TargetPlatform.android:
+                // In the Android platform, we have to wait for the system refocus to complete before
+                // sending the refocus message. Otherwise, the refocus message will be ignored.
+                // TODO(hangyujin): update this logic if Android provide a better way to do so.
+                final int? reFocusNode = lastFocusNode;
+                await Future<void>.delayed(_kAndroidRefocusingDelayDuration);
+                await SystemChannels.accessibility.send(
+                  const FocusSemanticEvent().toMap(nodeId: reFocusNode),
+                );
+              case TargetPlatform.iOS:
+                await SystemChannels.accessibility.send(
+                  const FocusSemanticEvent().toMap(nodeId: lastFocusNode),
+                );
+              case _:
+                break;
+            }
+          })
+          .catchError((Object error, StackTrace stackTrace) {
+            FlutterError.reportError(
+              FlutterErrorDetails(
+                exception: error,
+                stack: stackTrace,
+                library: 'widgets library',
+                context: ErrorDescription('while restoring focus in the navigator'),
+              ),
             );
-          case TargetPlatform.iOS:
-            SystemChannels.accessibility.send(
-              const FocusSemanticEvent().toMap(nodeId: lastFocusNode),
-            );
-          case _:
-            break;
-        }
-      });
+          });
     }
   }
 
@@ -3288,7 +3343,7 @@ class _RouteEntry extends RouteTransitionRecord {
   /// refuses to be popped.
   bool handlePop({required NavigatorState navigator, required Route<dynamic>? previousPresent}) {
     assert(navigator._debugLocked);
-    assert(route._navigator == navigator);
+    assert(route._isInstalledIn(navigator));
     currentState = _RouteLifecycle.popping;
     if (route._popCompleter.isCompleted) {
       // This is a page-based route popped through the Navigator.pop. The
@@ -3302,8 +3357,8 @@ class _RouteEntry extends RouteTransitionRecord {
       return false;
     }
     route.onPopInvokedWithResult(true, pendingResult);
-    if (pageBased) {
-      final Page<Object?> page = route.settings as Page<Object?>;
+    if (pageBased && imperativeRemoval) {
+      final page = route.settings as Page<Object?>;
       navigator.widget.onDidRemovePage?.call(page);
     }
     pendingResult = null;
@@ -3322,15 +3377,21 @@ class _RouteEntry extends RouteTransitionRecord {
     required Route<dynamic>? previousPresent,
   }) {
     assert(navigator._debugLocked);
-    assert(route._navigator == navigator);
-    currentState = _RouteLifecycle.removing;
+    if (route._isInstalledIn(navigator)) {
+      currentState = _RouteLifecycle.removing;
+    } else {
+      // This route is still waiting to be added while a top-most push or pop
+      // animation is still on-going. In this case, this route can be disposed
+      // directly since nothing has been initialized yet.
+      currentState = _RouteLifecycle.dispose;
+    }
     if (_reportRemovalToObserver) {
       navigator._observedRouteDeletions.add(_NavigatorRemoveObservation(route, previousPresent));
     }
   }
 
   void didAdd({required NavigatorState navigator, required bool isNewFirst}) {
-    assert(route._navigator == null);
+    assert(!route._installed);
     route._navigator = navigator;
     route.install();
     assert(route.overlayEntries.isNotEmpty);
@@ -3343,21 +3404,17 @@ class _RouteEntry extends RouteTransitionRecord {
 
   Object? pendingResult;
 
-  void pop<T>(T? result) {
+  void pop<T>(T? result, {required bool imperativeRemoval}) {
     assert(isPresent);
     pendingResult = result;
     currentState = _RouteLifecycle.pop;
+    this.imperativeRemoval = imperativeRemoval;
   }
 
   bool _reportRemovalToObserver = true;
 
   // Route completes with `result` and is removed.
-  void complete<T>(T result, {bool isReplaced = false}) {
-    assert(
-      !pageBased || isWaitingForExitingDecision,
-      'A page-based route cannot be completed using imperative api, provide a '
-      'new list without the corresponding Page to Navigator.pages instead. ',
-    );
+  void complete<T>(T result, {required bool isReplaced, required bool imperativeRemoval}) {
     if (currentState.index >= _RouteLifecycle.remove.index) {
       return;
     }
@@ -3365,6 +3422,7 @@ class _RouteEntry extends RouteTransitionRecord {
     _reportRemovalToObserver = !isReplaced;
     pendingResult = result;
     currentState = _RouteLifecycle.complete;
+    this.imperativeRemoval = imperativeRemoval;
   }
 
   void finalize() {
@@ -3413,7 +3471,7 @@ class _RouteEntry extends RouteTransitionRecord {
     assert(mounted > 0);
     final NavigatorState navigator = route._navigator!;
     navigator._entryWaitingForSubTreeDisposal.add(this);
-    for (final OverlayEntry entry in mountedEntries) {
+    for (final entry in mountedEntries) {
       late VoidCallback listener;
       listener = () {
         assert(mounted > 0);
@@ -3433,7 +3491,7 @@ class _RouteEntry extends RouteTransitionRecord {
             if (!navigator._entryWaitingForSubTreeDisposal.remove(this)) {
               // This route must have been destroyed as a result of navigator
               // force dispose.
-              assert(route._navigator == null && !navigator.mounted);
+              assert(!route._installed && !navigator.mounted);
               return;
             }
             assert(currentState == _RouteLifecycle.disposing);
@@ -3520,7 +3578,7 @@ class _RouteEntry extends RouteTransitionRecord {
       'made or it does not require an explicit decision on how to transition out.',
     );
     // Remove state that prevents a pop, e.g. LocalHistoryEntry[s].
-    int attempt = 0;
+    var attempt = 0;
     while (route.willHandlePopInternally) {
       assert(() {
         attempt += 1;
@@ -3529,7 +3587,7 @@ class _RouteEntry extends RouteTransitionRecord {
       final bool popResult = route.didPop(result);
       assert(!popResult);
     }
-    pop<dynamic>(result);
+    pop<dynamic>(result, imperativeRemoval: false);
     _isWaitingForExitingDecision = false;
   }
 
@@ -3541,7 +3599,7 @@ class _RouteEntry extends RouteTransitionRecord {
       'been made or it does not require an explicit decision on how to transition '
       'out.',
     );
-    complete<dynamic>(result);
+    complete<dynamic>(result, isReplaced: false, imperativeRemoval: false);
     _isWaitingForExitingDecision = false;
   }
 
@@ -3700,22 +3758,10 @@ class NavigatorState extends State<Navigator> with TickerProviderStateMixin, Res
   bool get _usingPagesAPI => widget.pages != const <Page<dynamic>>[];
 
   void _handleHistoryChanged() {
-    final bool navigatorCanPop = canPop();
-    final bool routeBlocksPop;
-    if (!navigatorCanPop) {
-      final _RouteEntry? lastEntry = _lastRouteEntryWhereOrNull(_RouteEntry.isPresentPredicate);
-      routeBlocksPop =
-          lastEntry != null && lastEntry.route.popDisposition == RoutePopDisposition.doNotPop;
-    } else {
-      routeBlocksPop = false;
-    }
-    final NavigationNotification notification = NavigationNotification(
-      canHandlePop: navigatorCanPop || routeBlocksPop,
-    );
     // Avoid dispatching a notification in the middle of a build.
     switch (SchedulerBinding.instance.schedulerPhase) {
       case SchedulerPhase.postFrameCallbacks:
-        notification.dispatch(context);
+        NavigationNotification(canHandlePop: _getNavigatorCanHandlePop()).dispatch(context);
       case SchedulerPhase.idle:
       case SchedulerPhase.midFrameMicrotasks:
       case SchedulerPhase.persistentCallbacks:
@@ -3724,9 +3770,17 @@ class NavigatorState extends State<Navigator> with TickerProviderStateMixin, Res
           if (!mounted) {
             return;
           }
-          notification.dispatch(context);
+          NavigationNotification(canHandlePop: _getNavigatorCanHandlePop()).dispatch(context);
         }, debugLabel: 'Navigator.dispatchNotification');
     }
+  }
+
+  bool _getNavigatorCanHandlePop() {
+    if (canPop()) {
+      return true;
+    }
+    final _RouteEntry? lastEntry = _lastRouteEntryWhereOrNull(_RouteEntry.isPresentPredicate);
+    return lastEntry != null && lastEntry.route.popDisposition == RoutePopDisposition.doNotPop;
   }
 
   bool _debugCheckPageApiParameters() {
@@ -3772,7 +3826,7 @@ class NavigatorState extends State<Navigator> with TickerProviderStateMixin, Res
 
     // We have to manually extract the inherited widget in initState because
     // the current context is not fully initialized.
-    final HeroControllerScope? heroControllerScope =
+    final heroControllerScope =
         context.getElementForInheritedWidgetOfExactType<HeroControllerScope>()?.widget
             as HeroControllerScope?;
     _updateHeroController(heroControllerScope?.controller);
@@ -3810,7 +3864,7 @@ class NavigatorState extends State<Navigator> with TickerProviderStateMixin, Res
     // Populate the new history from restoration data.
     _history.addAll(_serializableHistory.restoreEntriesForPage(null, this));
     for (final Page<dynamic> page in widget.pages) {
-      final _RouteEntry entry = _RouteEntry(
+      final entry = _RouteEntry(
         page.createRoute(context),
         pageBased: true,
         initialState: _RouteLifecycle.add,
@@ -3932,7 +3986,7 @@ class NavigatorState extends State<Navigator> with TickerProviderStateMixin, Res
             ServicesBinding.instance.addPostFrameCallback((Duration timestamp) {
               // We only check if this navigator still owns the hero controller.
               if (_heroControllerFromScope == newHeroController) {
-                final bool hasHeroControllerOwnerShip = _heroControllerFromScope!.navigator == this;
+                final hasHeroControllerOwnerShip = _heroControllerFromScope!.navigator == this;
                 if (!hasHeroControllerOwnerShip ||
                     previousOwner._heroControllerFromScope == newHeroController) {
                   final NavigatorState otherOwner = hasHeroControllerOwnerShip
@@ -4022,7 +4076,7 @@ class NavigatorState extends State<Navigator> with TickerProviderStateMixin, Res
 
   void _debugCheckDuplicatedPageKeys() {
     assert(() {
-      final Set<Key> keyReservation = <Key>{};
+      final keyReservation = <Key>{};
       for (final Page<dynamic> page in widget.pages) {
         final LocalKey? key = page.key;
         if (key != null) {
@@ -4135,15 +4189,14 @@ class NavigatorState extends State<Navigator> with TickerProviderStateMixin, Res
     //    transition in or off the screens.
     // 7. Fill pageless routes back into the new history.
 
-    bool needsExplicitDecision = false;
-    int newPagesBottom = 0;
-    int oldEntriesBottom = 0;
+    var needsExplicitDecision = false;
+    var newPagesBottom = 0;
+    var oldEntriesBottom = 0;
     int newPagesTop = widget.pages.length - 1;
     int oldEntriesTop = _history.length - 1;
 
-    final List<_RouteEntry> newHistory = <_RouteEntry>[];
-    final Map<_RouteEntry?, List<_RouteEntry>> pageRouteToPagelessRoutes =
-        <_RouteEntry?, List<_RouteEntry>>{};
+    final newHistory = <_RouteEntry>[];
+    final pageRouteToPagelessRoutes = <_RouteEntry?, List<_RouteEntry>>{};
 
     // Updates the bottom of the list.
     _RouteEntry? previousOldPageRouteEntry;
@@ -4175,7 +4228,7 @@ class NavigatorState extends State<Navigator> with TickerProviderStateMixin, Res
       oldEntriesBottom += 1;
     }
 
-    final List<_RouteEntry> unattachedPagelessRoutes = <_RouteEntry>[];
+    final unattachedPagelessRoutes = <_RouteEntry>[];
     // Scans the top of the list until we found a page-based route that cannot be
     // updated.
     while ((oldEntriesBottom <= oldEntriesTop) && (newPagesBottom <= newPagesTop)) {
@@ -4208,11 +4261,11 @@ class NavigatorState extends State<Navigator> with TickerProviderStateMixin, Res
     oldEntriesTop += unattachedPagelessRoutes.length;
 
     // Scans middle of the old entries and records the page key to old entry map.
-    int oldEntriesBottomToScan = oldEntriesBottom;
-    final Map<LocalKey, _RouteEntry> pageKeyToOldEntry = <LocalKey, _RouteEntry>{};
+    var oldEntriesBottomToScan = oldEntriesBottom;
+    final pageKeyToOldEntry = <LocalKey, _RouteEntry>{};
     // This set contains entries that are transitioning out but are still in
     // the route stack.
-    final Set<_RouteEntry> phantomEntries = <_RouteEntry>{};
+    final phantomEntries = <_RouteEntry>{};
     while (oldEntriesBottomToScan <= oldEntriesTop) {
       final _RouteEntry oldEntry = _history[oldEntriesBottomToScan];
       oldEntriesBottomToScan += 1;
@@ -4223,7 +4276,7 @@ class NavigatorState extends State<Navigator> with TickerProviderStateMixin, Res
         continue;
       }
 
-      final Page<dynamic> page = oldEntry.route.settings as Page<dynamic>;
+      final page = oldEntry.route.settings as Page<dynamic>;
       if (page.key == null) {
         continue;
       }
@@ -4246,7 +4299,7 @@ class NavigatorState extends State<Navigator> with TickerProviderStateMixin, Res
         // There is no matching key in the old history, we need to create a new
         // route and wait for the transition delegate to decide how to add
         // it into the history.
-        final _RouteEntry newEntry = _RouteEntry(
+        final newEntry = _RouteEntry(
           nextPage.createRoute(context),
           pageBased: true,
           initialState: _RouteLifecycle.staging,
@@ -4268,8 +4321,7 @@ class NavigatorState extends State<Navigator> with TickerProviderStateMixin, Res
     }
 
     // Any remaining old routes that do not have a match will need to be removed.
-    final Map<RouteTransitionRecord?, RouteTransitionRecord> locationToExitingPageRoute =
-        <RouteTransitionRecord?, RouteTransitionRecord>{};
+    final locationToExitingPageRoute = <RouteTransitionRecord?, RouteTransitionRecord>{};
     while (oldEntriesBottom <= oldEntriesTop) {
       final _RouteEntry potentialEntryToRemove = _history[oldEntriesBottom];
       oldEntriesBottom += 1;
@@ -4288,8 +4340,7 @@ class NavigatorState extends State<Navigator> with TickerProviderStateMixin, Res
         continue;
       }
 
-      final Page<dynamic> potentialPageToRemove =
-          potentialEntryToRemove.route.settings as Page<dynamic>;
+      final potentialPageToRemove = potentialEntryToRemove.route.settings as Page<dynamic>;
       // Marks for transition delegate to remove if this old page does not have
       // a key, was not taken during updating the middle of new page, or is
       // already transitioning out.
@@ -4361,7 +4412,7 @@ class NavigatorState extends State<Navigator> with TickerProviderStateMixin, Res
     if (pageRouteToPagelessRoutes.containsKey(null)) {
       _history.addAll(pageRouteToPagelessRoutes[null]!);
     }
-    for (final _RouteEntry result in results) {
+    for (final result in results) {
       _history.add(result);
       if (pageRouteToPagelessRoutes.containsKey(result)) {
         _history.addAll(pageRouteToPagelessRoutes[result]!);
@@ -4395,12 +4446,11 @@ class NavigatorState extends State<Navigator> with TickerProviderStateMixin, Res
     _RouteEntry? next;
     _RouteEntry? entry = _history[index];
     _RouteEntry? previous = index > 0 ? _history[index - 1] : null;
-    bool canRemoveOrAdd =
-        false; // Whether there is a fully opaque route on top to silently remove or add route underneath.
+    var canRemoveOrAdd = false; // Whether there is a fully opaque route on top to silently remove or add route underneath.
     Route<dynamic>?
     poppedRoute; // The route that should trigger didPopNext on the top active route.
-    bool seenTopActiveRoute = false; // Whether we've seen the route that would get didPopNext.
-    final List<_RouteEntry> toBeDisposed = <_RouteEntry>[];
+    var seenTopActiveRoute = false; // Whether we've seen the route that would get didPopNext.
+    final toBeDisposed = <_RouteEntry>[];
     while (index >= 0) {
       switch (entry!.currentState) {
         case _RouteLifecycle.add:
@@ -4481,9 +4531,12 @@ class NavigatorState extends State<Navigator> with TickerProviderStateMixin, Res
           assert(entry.currentState == _RouteLifecycle.remove);
           continue;
         case _RouteLifecycle.remove:
-          if (!seenTopActiveRoute) {
+          // Routes that are not yet added (_installed == false) will exit as if
+          // they have never been on the navigator. They shouldn't announce
+          // their presence.
+          if (!seenTopActiveRoute && entry.route._installed) {
             if (poppedRoute != null) {
-              entry.route.didPopNext(poppedRoute);
+              entry.handleDidPopNext(poppedRoute);
             }
             poppedRoute = null;
           }
@@ -4491,15 +4544,12 @@ class NavigatorState extends State<Navigator> with TickerProviderStateMixin, Res
             navigator: this,
             previousPresent: _getRouteBefore(index, _RouteEntry.willBePresentPredicate)?.route,
           );
-          assert(entry.currentState == _RouteLifecycle.removing);
+          assert(entry.currentState.index >= _RouteLifecycle.removing.index);
           continue;
         case _RouteLifecycle.removing:
           if (!canRemoveOrAdd && next != null) {
             // We aren't allowed to remove this route yet.
             break;
-          }
-          if (entry.pageBased) {
-            widget.onDidRemovePage?.call(entry.route.settings as Page<Object?>);
           }
           entry.currentState = _RouteLifecycle.dispose;
           continue;
@@ -4542,7 +4592,7 @@ class NavigatorState extends State<Navigator> with TickerProviderStateMixin, Res
 
     // Lastly, removes the overlay entries of all marked entries and disposes
     // them.
-    for (final _RouteEntry entry in toBeDisposed) {
+    for (final entry in toBeDisposed) {
       _disposeRouteEntry(entry, graceful: true);
     }
     if (rearrangeOverlay) {
@@ -4621,7 +4671,7 @@ class NavigatorState extends State<Navigator> with TickerProviderStateMixin, Res
     return index < _history.length ? _history[index] : null;
   }
 
-  Route<T?>? _routeNamed<T>(String name, {required Object? arguments, bool allowNull = false}) {
+  Route<Object?>? _routeNamed(String name, {required Object? arguments, bool allowNull = false}) {
     assert(!_debugLocked);
     if (allowNull && widget.onGenerateRoute == null) {
       return null;
@@ -4639,8 +4689,8 @@ class NavigatorState extends State<Navigator> with TickerProviderStateMixin, Res
       }
       return true;
     }());
-    final RouteSettings settings = RouteSettings(name: name, arguments: arguments);
-    Route<T?>? route = widget.onGenerateRoute!(settings) as Route<T?>?;
+    final settings = RouteSettings(name: name, arguments: arguments);
+    Route<Object?>? route = widget.onGenerateRoute!(settings);
     if (route == null && !allowNull) {
       assert(() {
         if (widget.onUnknownRoute == null) {
@@ -4661,7 +4711,7 @@ class NavigatorState extends State<Navigator> with TickerProviderStateMixin, Res
         }
         return true;
       }());
-      route = widget.onUnknownRoute!(settings) as Route<T?>?;
+      route = widget.onUnknownRoute!(settings);
       assert(() {
         if (route == null) {
           throw FlutterError.fromParts(<DiagnosticsNode>[
@@ -4706,9 +4756,11 @@ class NavigatorState extends State<Navigator> with TickerProviderStateMixin, Res
   ///
   ///  * [restorablePushNamed], which pushes a route that can be restored
   ///    during state restoration.
+  @awaitNotRequired
   @optionalTypeArgs
   Future<T?> pushNamed<T extends Object?>(String routeName, {Object? arguments}) {
-    return push<T?>(_routeNamed<T>(routeName, arguments: arguments)!);
+    final Route<Object?> route = _routeNamed(routeName, arguments: arguments)!;
+    return push<Object?>(route).then((Object? result) => result as T?);
   }
 
   /// Push a named route onto the navigator.
@@ -4771,16 +4823,17 @@ class NavigatorState extends State<Navigator> with TickerProviderStateMixin, Res
   ///
   ///  * [restorablePushReplacementNamed], which pushes a replacement route that
   ///  can be restored during state restoration.
+  @awaitNotRequired
   @optionalTypeArgs
   Future<T?> pushReplacementNamed<T extends Object?, TO extends Object?>(
     String routeName, {
     TO? result,
     Object? arguments,
   }) {
-    return pushReplacement<T?, TO>(
-      _routeNamed<T>(routeName, arguments: arguments)!,
+    return pushReplacement<Object?, Object?>(
+      _routeNamed(routeName, arguments: arguments)!,
       result: result,
-    );
+    ).then((Object? value) => value as T?);
   }
 
   /// Replace the current route of the navigator by pushing the route named
@@ -4848,6 +4901,7 @@ class NavigatorState extends State<Navigator> with TickerProviderStateMixin, Res
   ///
   ///  * [restorablePopAndPushNamed], which pushes a new route that can be
   ///    restored during state restoration.
+  @awaitNotRequired
   @optionalTypeArgs
   Future<T?> popAndPushNamed<T extends Object?, TO extends Object?>(
     String routeName, {
@@ -4913,13 +4967,17 @@ class NavigatorState extends State<Navigator> with TickerProviderStateMixin, Res
   ///
   ///  * [restorablePushNamedAndRemoveUntil], which pushes a new route that can
   ///    be restored during state restoration.
+  @awaitNotRequired
   @optionalTypeArgs
   Future<T?> pushNamedAndRemoveUntil<T extends Object?>(
     String newRouteName,
     RoutePredicate predicate, {
     Object? arguments,
   }) {
-    return pushAndRemoveUntil<T?>(_routeNamed<T>(newRouteName, arguments: arguments)!, predicate);
+    return pushAndRemoveUntil<Object?>(
+      _routeNamed(newRouteName, arguments: arguments)!,
+      predicate,
+    ).then((Object? result) => result as T?);
   }
 
   /// Push the route with the given name onto the navigator, and then remove all
@@ -4987,6 +5045,7 @@ class NavigatorState extends State<Navigator> with TickerProviderStateMixin, Res
   ///
   ///  * [restorablePush], which pushes a route that can be restored during
   ///    state restoration.
+  @awaitNotRequired
   @optionalTypeArgs
   Future<T?> push<T extends Object?>(Route<T> route) {
     _pushEntry(_RouteEntry(route, pageBased: false, initialState: _RouteLifecycle.push));
@@ -4994,7 +5053,7 @@ class NavigatorState extends State<Navigator> with TickerProviderStateMixin, Res
   }
 
   bool _debugIsStaticCallback(Function callback) {
-    bool result = false;
+    var result = false;
     assert(() {
       // TODO(goderbauer): remove the kIsWeb check when https://github.com/flutter/flutter/issues/33615 is resolved.
       result = kIsWeb || ui.PluginUtilities.getCallbackHandle(callback) != null;
@@ -5046,7 +5105,7 @@ class NavigatorState extends State<Navigator> with TickerProviderStateMixin, Res
       _debugLocked = true;
       return true;
     }());
-    assert(entry.route._navigator == null);
+    assert(!entry.route._installed);
     assert(entry.currentState == _RouteLifecycle.push);
     _history.add(entry);
     _flushHistoryUpdates();
@@ -5077,7 +5136,7 @@ class NavigatorState extends State<Navigator> with TickerProviderStateMixin, Res
         routeJsonable['description'] = description;
 
         final RouteSettings settings = route.settings;
-        final Map<String, dynamic> settingsJsonable = <String, dynamic>{'name': settings.name};
+        final settingsJsonable = <String, dynamic>{'name': settings.name};
         if (settings.arguments != null) {
           settingsJsonable['arguments'] = jsonEncode(
             settings.arguments,
@@ -5119,12 +5178,13 @@ class NavigatorState extends State<Navigator> with TickerProviderStateMixin, Res
   ///
   ///  * [restorablePushReplacement], which pushes a replacement route that can
   ///    be restored during state restoration.
+  @awaitNotRequired
   @optionalTypeArgs
   Future<T?> pushReplacement<T extends Object?, TO extends Object?>(
     Route<T> newRoute, {
     TO? result,
   }) {
-    assert(newRoute._navigator == null);
+    assert(!newRoute._installed);
     _pushReplacementEntry(
       _RouteEntry(newRoute, pageBased: false, initialState: _RouteLifecycle.pushReplace),
       result,
@@ -5178,14 +5238,16 @@ class NavigatorState extends State<Navigator> with TickerProviderStateMixin, Res
       _debugLocked = true;
       return true;
     }());
-    assert(entry.route._navigator == null);
+    assert(!entry.route._installed);
     assert(_history.isNotEmpty);
     assert(
       _history.any(_RouteEntry.isPresentPredicate),
       'Navigator has no active routes to replace.',
     );
     assert(entry.currentState == _RouteLifecycle.pushReplace);
-    _history.lastWhere(_RouteEntry.isPresentPredicate).complete(result, isReplaced: true);
+    _history
+        .lastWhere(_RouteEntry.isPresentPredicate)
+        .complete(result, isReplaced: true, imperativeRemoval: true);
     _history.add(entry);
     _flushHistoryUpdates();
     assert(() {
@@ -5221,9 +5283,10 @@ class NavigatorState extends State<Navigator> with TickerProviderStateMixin, Res
   ///
   ///  * [restorablePushAndRemoveUntil], which pushes a route that can be
   ///    restored during state restoration.
+  @awaitNotRequired
   @optionalTypeArgs
   Future<T?> pushAndRemoveUntil<T extends Object?>(Route<T> newRoute, RoutePredicate predicate) {
-    assert(newRoute._navigator == null);
+    assert(!newRoute._installed);
     assert(newRoute.overlayEntries.isEmpty);
     _pushEntryAndRemoveUntil(
       _RouteEntry(newRoute, pageBased: false, initialState: _RouteLifecycle.push),
@@ -5277,14 +5340,14 @@ class NavigatorState extends State<Navigator> with TickerProviderStateMixin, Res
       _debugLocked = true;
       return true;
     }());
-    assert(entry.route._navigator == null);
+    assert(!entry.route._installed);
     assert(entry.route.overlayEntries.isEmpty);
     assert(entry.currentState == _RouteLifecycle.push);
     int index = _history.length - 1;
     _history.add(entry);
     while (index >= 0 && !predicate(_history[index].route)) {
       if (_history[index].isPresent) {
-        _history[index].complete(null);
+        _history[index].complete(null, isReplaced: false, imperativeRemoval: true);
       }
       index -= 1;
     }
@@ -5310,7 +5373,7 @@ class NavigatorState extends State<Navigator> with TickerProviderStateMixin, Res
   @optionalTypeArgs
   void replace<T extends Object?>({required Route<dynamic> oldRoute, required Route<T> newRoute}) {
     assert(!_debugLocked);
-    assert(oldRoute._navigator == this);
+    assert(oldRoute._isInstalledIn(this));
     _replaceEntry(
       _RouteEntry(newRoute, pageBased: false, initialState: _RouteLifecycle.replace),
       oldRoute,
@@ -5332,7 +5395,7 @@ class NavigatorState extends State<Navigator> with TickerProviderStateMixin, Res
     required RestorableRouteBuilder<T> newRouteBuilder,
     Object? arguments,
   }) {
-    assert(oldRoute._navigator == this);
+    assert(oldRoute._isInstalledIn(this));
     assert(
       _debugIsStaticCallback(newRouteBuilder),
       'The provided routeBuilder must be a static function.',
@@ -5360,7 +5423,7 @@ class NavigatorState extends State<Navigator> with TickerProviderStateMixin, Res
       return true;
     }());
     assert(entry.currentState == _RouteLifecycle.replace);
-    assert(entry.route._navigator == null);
+    assert(!entry.route._installed);
     final int index = _history.indexWhere(_RouteEntry.isRoutePredicate(oldRoute));
     assert(index >= 0, 'This Navigator does not contain the specified oldRoute.');
     assert(
@@ -5369,7 +5432,7 @@ class NavigatorState extends State<Navigator> with TickerProviderStateMixin, Res
     );
     final bool wasCurrent = oldRoute.isCurrent;
     _history.insert(index + 1, entry);
-    _history[index].complete(null, isReplaced: true);
+    _history[index].complete(null, isReplaced: true, imperativeRemoval: true);
     _flushHistoryUpdates();
     assert(() {
       _debugLocked = false;
@@ -5396,8 +5459,8 @@ class NavigatorState extends State<Navigator> with TickerProviderStateMixin, Res
     required Route<dynamic> anchorRoute,
     required Route<T> newRoute,
   }) {
-    assert(newRoute._navigator == null);
-    assert(anchorRoute._navigator == this);
+    assert(!newRoute._installed);
+    assert(anchorRoute._isInstalledIn(this));
     _replaceEntryBelow(
       _RouteEntry(newRoute, pageBased: false, initialState: _RouteLifecycle.replace),
       anchorRoute,
@@ -5420,7 +5483,7 @@ class NavigatorState extends State<Navigator> with TickerProviderStateMixin, Res
     required RestorableRouteBuilder<T> newRouteBuilder,
     Object? arguments,
   }) {
-    assert(anchorRoute._navigator == this);
+    assert(anchorRoute._isInstalledIn(this));
     assert(
       _debugIsStaticCallback(newRouteBuilder),
       'The provided routeBuilder must be a static function.',
@@ -5459,7 +5522,7 @@ class NavigatorState extends State<Navigator> with TickerProviderStateMixin, Res
     }
     assert(index >= 0, 'There are no routes below the specified anchorRoute.');
     _history.insert(index + 1, entry);
-    _history[index].complete(null, isReplaced: true);
+    _history[index].complete(null, isReplaced: true, imperativeRemoval: true);
     _flushHistoryUpdates();
     assert(() {
       _debugLocked = false;
@@ -5505,13 +5568,14 @@ class NavigatorState extends State<Navigator> with TickerProviderStateMixin, Res
   ///  * [ModalRoute], which provides a `scopedOnPopCallback` that can be used
   ///    to define the route's `willPop` method.
   @optionalTypeArgs
+  @awaitNotRequired
   Future<bool> maybePop<T extends Object?>([T? result]) async {
     final _RouteEntry? lastEntry = _lastRouteEntryWhereOrNull(_RouteEntry.isPresentPredicate);
     if (lastEntry == null) {
       return false;
     }
-    assert(lastEntry.route._navigator == this);
-
+    assert(lastEntry.route._isInstalledIn(this));
+    assert(lastEntry.route._debugCheckCanConsumeResult(result, methodName: 'maybePop'));
     // TODO(justinmc): When the deprecated willPop method is removed, delete
     // this code and use only popDisposition, below.
     if (await lastEntry.route.willPop() == RoutePopDisposition.doNotPop) {
@@ -5568,6 +5632,10 @@ class NavigatorState extends State<Navigator> with TickerProviderStateMixin, Res
   void pop<T extends Object?>([T? result]) {
     assert(!_debugLocked);
     assert(() {
+      final _RouteEntry? entry = _lastRouteEntryWhereOrNull(_RouteEntry.isPresentPredicate);
+      return entry?.route._debugCheckCanConsumeResult(result, methodName: 'pop') ?? true;
+    }());
+    assert(() {
       _debugLocked = true;
       return true;
     }());
@@ -5582,7 +5650,7 @@ class NavigatorState extends State<Navigator> with TickerProviderStateMixin, Res
         entry.route.onPopInvokedWithResult(true, result);
       }
     } else {
-      entry.pop<T>(result);
+      entry.pop<T>(result, imperativeRemoval: true);
       assert(entry.currentState == _RouteLifecycle.pop);
     }
     if (entry.currentState == _RouteLifecycle.pop) {
@@ -5621,6 +5689,33 @@ class NavigatorState extends State<Navigator> with TickerProviderStateMixin, Res
     }
   }
 
+  /// Calls [pop] repeatedly until the predicate returns true, returning the
+  /// [result] to the last popped route.
+  ///
+  /// {@macro flutter.widgets.navigator.popUntil}
+  @optionalTypeArgs
+  void popUntilWithResult<T extends Object?>(RoutePredicate predicate, T? result) {
+    _RouteEntry? candidate = _lastRouteEntryWhereOrNull(_RouteEntry.isPresentPredicate);
+
+    while (candidate != null) {
+      if (predicate(candidate.route)) {
+        return;
+      }
+      // Check what would be next if we pop this route.
+      final _RouteEntry? next = _lastRouteEntryWhereOrNull(
+        (_RouteEntry e) => _RouteEntry.isPresentPredicate(e) && e != candidate,
+      );
+
+      if (next != null && !candidate.route.willHandlePopInternally && predicate(next.route)) {
+        pop<T>(result);
+      } else {
+        pop();
+      }
+
+      candidate = _lastRouteEntryWhereOrNull(_RouteEntry.isPresentPredicate);
+    }
+  }
+
   /// Immediately remove `route` from the navigator, and [Route.dispose] it.
   ///
   /// {@macro flutter.widgets.navigator.removeRoute}
@@ -5631,10 +5726,10 @@ class NavigatorState extends State<Navigator> with TickerProviderStateMixin, Res
       _debugLocked = true;
       return true;
     }());
-    assert(route._navigator == this);
+    assert(route._isInstalledIn(this));
     final bool wasCurrent = route.isCurrent;
     final _RouteEntry entry = _history.firstWhere(_RouteEntry.isRoutePredicate(route));
-    entry.complete(result);
+    entry.complete(result, isReplaced: false, imperativeRemoval: true);
     _flushHistoryUpdates(rearrangeOverlay: false);
     assert(() {
       _debugLocked = false;
@@ -5656,7 +5751,7 @@ class NavigatorState extends State<Navigator> with TickerProviderStateMixin, Res
       _debugLocked = true;
       return true;
     }());
-    assert(anchorRoute._navigator == this);
+    assert(anchorRoute._isInstalledIn(this));
     final int anchorIndex = _history.indexWhere(_RouteEntry.isRoutePredicate(anchorRoute));
     assert(anchorIndex >= 0, 'This Navigator does not contain the specified anchorRoute.');
     assert(
@@ -5671,7 +5766,7 @@ class NavigatorState extends State<Navigator> with TickerProviderStateMixin, Res
       index -= 1;
     }
     assert(index >= 0, 'There are no routes below the specified anchorRoute.');
-    _history[index].complete(result);
+    _history[index].complete(result, isReplaced: false, imperativeRemoval: true);
     _flushHistoryUpdates(rearrangeOverlay: false);
     assert(() {
       _debugLocked = false;
@@ -5852,14 +5947,12 @@ class NavigatorState extends State<Navigator> with TickerProviderStateMixin, Res
         onNotification: (NavigationNotification notification) {
           // If the state of this Navigator does not change whether or not the
           // whole framework can pop, propagate the Notification as-is.
-          if (notification.canHandlePop || !canPop()) {
+          if (notification.canHandlePop || !_getNavigatorCanHandlePop()) {
             return false;
           }
           // Otherwise, dispatch a new Notification with the correct canPop and
           // stop the propagation of the old Notification.
-          const NavigationNotification nextNotification = NavigationNotification(
-            canHandlePop: true,
-          );
+          const nextNotification = NavigationNotification(canHandlePop: true);
           nextNotification.dispatch(context);
           return true;
         },
@@ -5911,7 +6004,7 @@ abstract class _RestorationInformation {
   }) = _AnonymousRestorationInformation;
 
   factory _RestorationInformation.fromSerializableData(Object data) {
-    final List<Object?> casted = data as List<Object?>;
+    final casted = data as List<Object?>;
     assert(casted.isNotEmpty);
     final _RouteRestorationType type = _RouteRestorationType.values[casted[0]! as int];
     switch (type) {
@@ -5981,8 +6074,7 @@ class _NamedRestorationInformation extends _RestorationInformation {
 
   @override
   Route<dynamic> createRoute(NavigatorState navigator) {
-    final Route<dynamic> route = navigator._routeNamed<dynamic>(name, arguments: arguments)!;
-    return route;
+    return navigator._routeNamed(name, arguments: arguments)!;
   }
 }
 
@@ -6037,18 +6129,18 @@ class _HistoryProperty extends RestorableProperty<Map<String?, List<Object>>?> {
 
   void update(_History history) {
     assert(isRegistered);
-    final bool wasUninitialized = _pageToPagelessRoutes == null;
-    bool needsSerialization = wasUninitialized;
+    final wasUninitialized = _pageToPagelessRoutes == null;
+    var needsSerialization = wasUninitialized;
     _pageToPagelessRoutes ??= <String, List<Object>>{};
     _RouteEntry? currentPage;
-    List<Object> newRoutesForCurrentPage = <Object>[];
+    var newRoutesForCurrentPage = <Object>[];
     List<Object> oldRoutesForCurrentPage = _pageToPagelessRoutes![null] ?? const <Object>[];
-    bool restorationEnabled = true;
+    var restorationEnabled = true;
 
-    final Map<String?, List<Object>> newMap = <String?, List<Object>>{};
+    final newMap = <String?, List<Object>>{};
     final Set<String?> removedPages = _pageToPagelessRoutes!.keys.toSet();
 
-    for (final _RouteEntry entry in history) {
+    for (final entry in history) {
       if (!entry.isPresentForRestoration) {
         entry.restorationEnabled = false;
         continue;
@@ -6149,7 +6241,7 @@ class _HistoryProperty extends RestorableProperty<Map<String?, List<Object>>?> {
   List<_RouteEntry> restoreEntriesForPage(_RouteEntry? page, NavigatorState navigator) {
     assert(isRegistered);
     assert(page == null || page.pageBased);
-    final List<_RouteEntry> result = <_RouteEntry>[];
+    final result = <_RouteEntry>[];
     if (_pageToPagelessRoutes == null || (page != null && page.restorationId == null)) {
       return result;
     }
@@ -6172,7 +6264,7 @@ class _HistoryProperty extends RestorableProperty<Map<String?, List<Object>>?> {
 
   @override
   Map<String?, List<Object>>? fromPrimitives(Object? data) {
-    final Map<dynamic, dynamic> casted = data! as Map<dynamic, dynamic>;
+    final casted = data! as Map<dynamic, dynamic>;
     return casted.map<String?, List<Object>>(
       (dynamic key, dynamic value) => MapEntry<String?, List<Object>>(
         key as String?,

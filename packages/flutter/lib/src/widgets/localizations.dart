@@ -6,6 +6,7 @@
 /// @docImport 'package:flutter_localizations/flutter_localizations.dart';
 ///
 /// @docImport 'app.dart';
+/// @docImport 'editable_text.dart';
 /// @docImport 'reorderable_list.dart';
 library;
 
@@ -51,21 +52,21 @@ Future<Map<Type, dynamic>> _loadAll(
   Locale locale,
   Iterable<LocalizationsDelegate<dynamic>> allDelegates,
 ) {
-  final Map<Type, dynamic> output = <Type, dynamic>{};
+  final output = <Type, dynamic>{};
   List<_Pending>? pendingList;
 
   // Only load the first delegate for each delegate type that supports
   // locale.languageCode.
-  final Set<Type> types = <Type>{};
-  final List<LocalizationsDelegate<dynamic>> delegates = <LocalizationsDelegate<dynamic>>[];
-  for (final LocalizationsDelegate<dynamic> delegate in allDelegates) {
+  final types = <Type>{};
+  final delegates = <LocalizationsDelegate<dynamic>>[];
+  for (final delegate in allDelegates) {
     if (!types.contains(delegate.type) && delegate.isSupported(locale)) {
       types.add(delegate.type);
       delegates.add(delegate);
     }
   }
 
-  for (final LocalizationsDelegate<dynamic> delegate in delegates) {
+  for (final delegate in delegates) {
     final Future<dynamic> inputValue = delegate.load(locale);
     dynamic completedValue;
     final Future<dynamic> futureValue = inputValue.then<dynamic>((dynamic value) {
@@ -88,17 +89,16 @@ Future<Map<Type, dynamic>> _loadAll(
   }
 
   // Some of delegate.load() values were asynchronous futures. Wait for them.
-  return Future.wait<dynamic>(
-    pendingList.map<Future<dynamic>>((_Pending p) => p.futureValue),
-  ).then<Map<Type, dynamic>>((List<dynamic> values) {
-    assert(values.length == pendingList!.length);
-    for (int i = 0; i < values.length; i += 1) {
-      final Type type = pendingList![i].delegate.type;
-      assert(!output.containsKey(type));
-      output[type] = values[i];
-    }
-    return output;
-  });
+  return Future.wait<dynamic>(pendingList.map<Future<dynamic>>((_Pending p) => p.futureValue))
+      .then<Map<Type, dynamic>>((List<dynamic> values) {
+        assert(values.length == pendingList!.length);
+        for (var i = 0; i < values.length; i += 1) {
+          final Type type = pendingList![i].delegate.type;
+          assert(!output.containsKey(type));
+          output[type] = values[i];
+        }
+        return output;
+      });
 }
 
 /// A factory for a set of localized resources of type `T`, to be loaded by a
@@ -223,6 +223,9 @@ abstract class WidgetsLocalizations {
   /// Label for "share" edit buttons and menu items.
   String get shareButtonLabel;
 
+  /// The accessibility hint for an unselected radio button.
+  String get radioButtonUnselectedLabel;
+
   /// The `WidgetsLocalizations` from the closest [Localizations] instance
   /// that encloses the given context.
   ///
@@ -320,6 +323,8 @@ class DefaultWidgetsLocalizations implements WidgetsLocalizations {
   String get shareButtonLabel => 'Share';
 
   @override
+  String get radioButtonUnselectedLabel => 'Not selected';
+  @override
   TextDirection get textDirection => TextDirection.ltr;
 
   /// Creates an object that provides US English resource values for the
@@ -345,18 +350,20 @@ class _LocalizationsScope extends InheritedWidget {
   const _LocalizationsScope({
     super.key,
     required this.locale,
+    required this.isDefaultLocale,
     required this.localizationsState,
     required this.typeToResources,
     required super.child,
   });
 
   final Locale locale;
+  final bool isDefaultLocale;
   final _LocalizationsState localizationsState;
   final Map<Type, dynamic> typeToResources;
 
   @override
   bool updateShouldNotify(_LocalizationsScope old) {
-    return typeToResources != old.typeToResources;
+    return typeToResources != old.typeToResources || isDefaultLocale != old.isDefaultLocale;
   }
 }
 
@@ -368,7 +375,7 @@ class _LocalizationsScope extends InheritedWidget {
 /// {@tool snippet}
 ///
 /// This following class is defined in terms of the
-/// [Dart `intl` package](https://github.com/dart-lang/intl). Using the `intl`
+/// [Dart `intl` package](https://github.com/dart-lang/i18n/tree/main/pkgs/intl). Using the `intl`
 /// package isn't required.
 ///
 /// ```dart
@@ -463,7 +470,7 @@ class _LocalizationsScope extends InheritedWidget {
 ///
 /// This class is effectively an [InheritedWidget]. If it's rebuilt with
 /// a new `locale` or a different list of delegates or any of its
-/// delegates' [LocalizationsDelegate.shouldReload()] methods returns true,
+/// delegates' [LocalizationsDelegate.shouldReload] methods returns true,
 /// then widgets that have created a dependency by calling
 /// `Localizations.of(context)` will be rebuilt after the resources
 /// for the new locale have been loaded.
@@ -479,6 +486,7 @@ class Localizations extends StatefulWidget {
     required this.delegates,
     this.child,
     this.isApplicationLevel = false,
+    this.isDefaultLocale = false,
   }) : assert(
          delegates.any(
            (LocalizationsDelegate<dynamic> delegate) =>
@@ -510,6 +518,10 @@ class Localizations extends StatefulWidget {
   /// The `locale` and `delegates` parameters default to the [Localizations.locale]
   /// and [Localizations.delegates] values from the nearest [Localizations] ancestor.
   ///
+  /// If `locale` is null, [isDefaultLocale] is also inherited from the nearest
+  /// [Localizations] ancestor. Otherwise [isDefaultLocale] is false, since the
+  /// locale was chosen explicitly.
+  ///
   /// To override the [Localizations.locale] or [Localizations.delegates] for an
   /// entire app, specify [WidgetsApp.locale] or [WidgetsApp.localizationsDelegates]
   /// (or specify the same parameters for [MaterialApp]).
@@ -530,6 +542,7 @@ class Localizations extends StatefulWidget {
       key: key,
       locale: locale ?? Localizations.localeOf(context),
       delegates: mergedDelegates,
+      isDefaultLocale: locale == null && Localizations.isDefaultLocaleOf(context),
       child: child,
     );
   }
@@ -549,6 +562,51 @@ class Localizations extends StatefulWidget {
   /// Whether this is the main localizations widget that represents the app's
   /// locale.
   final bool isApplicationLevel;
+
+  /// Whether [locale] is a default that the app did not choose, rather than a
+  /// locale the app selected for its content.
+  ///
+  /// For example, [WidgetsApp] sets this to true when the app doesn't
+  /// configure its locales (no [WidgetsApp.locale], no locale resolution
+  /// callbacks, and the default [WidgetsApp.supportedLocales]). In that case
+  /// [locale] is always `en_US`, regardless of the user's preferred locales.
+  ///
+  /// Text widgets such as [RichText] and [EditableText] don't pass a default
+  /// locale to the text engine. The platform's default locale is used for
+  /// font fallback and shaping instead, so that, for example, Han characters
+  /// render with the glyphs the user expects.
+  ///
+  /// Defaults to false.
+  ///
+  /// See also:
+  ///
+  ///  * [isDefaultLocaleOf], which reads this value from a [BuildContext].
+  final bool isDefaultLocale;
+
+  /// Whether the locale of the nearest [Localizations] ancestor of `context`
+  /// is a default that the app did not choose.
+  ///
+  /// Widgets that render text without [RichText] or [EditableText], such as
+  /// custom render objects that use [TextPainter], can use this to pick
+  /// the locale to give to the text engine:
+  ///
+  /// ```dart
+  /// final Locale? textLocale = Localizations.isDefaultLocaleOf(context)
+  ///     ? null
+  ///     : Localizations.maybeLocaleOf(context);
+  /// ```
+  ///
+  /// Returns false if there is no [Localizations] ancestor.
+  ///
+  /// See also:
+  ///
+  ///  * [Localizations.isDefaultLocale], which describes when the locale is a
+  ///    default.
+  static bool isDefaultLocaleOf(BuildContext context) {
+    final _LocalizationsScope? scope = context
+        .dependOnInheritedWidgetOfExactType<_LocalizationsScope>();
+    return scope?.isDefaultLocale ?? false;
+  }
 
   /// The locale of the Localizations widget for the widget tree that
   /// corresponds to [BuildContext] `context`.
@@ -625,6 +683,9 @@ class Localizations extends StatefulWidget {
     super.debugFillProperties(properties);
     properties.add(DiagnosticsProperty<Locale>('locale', locale));
     properties.add(IterableProperty<LocalizationsDelegate<dynamic>>('delegates', delegates));
+    properties.add(
+      FlagProperty('isDefaultLocale', value: isDefaultLocale, ifTrue: 'default locale'),
+    );
   }
 }
 
@@ -634,6 +695,16 @@ class _LocalizationsState extends State<Localizations> {
 
   Locale? get locale => _locale;
   Locale? _locale;
+  set locale(Locale? locale) {
+    assert(locale != null);
+    if (_locale == locale) {
+      return;
+    }
+    if (widget.isApplicationLevel) {
+      WidgetsBinding.instance.platformDispatcher.setApplicationLocale(locale!);
+    }
+    _locale = locale;
+  }
 
   @override
   void initState() {
@@ -647,7 +718,7 @@ class _LocalizationsState extends State<Localizations> {
     }
     final List<LocalizationsDelegate<dynamic>> delegates = widget.delegates.toList();
     final List<LocalizationsDelegate<dynamic>> oldDelegates = old.delegates.toList();
-    for (int i = 0; i < delegates.length; i += 1) {
+    for (var i = 0; i < delegates.length; i += 1) {
       final LocalizationsDelegate<dynamic> delegate = delegates[i];
       final LocalizationsDelegate<dynamic> oldDelegate = oldDelegates[i];
       if (delegate.runtimeType != oldDelegate.runtimeType || delegate.shouldReload(oldDelegate)) {
@@ -668,7 +739,7 @@ class _LocalizationsState extends State<Localizations> {
   void load(Locale locale) {
     final Iterable<LocalizationsDelegate<dynamic>> delegates = widget.delegates;
     if (delegates.isEmpty) {
-      _locale = locale;
+      this.locale = locale;
       return;
     }
 
@@ -681,7 +752,7 @@ class _LocalizationsState extends State<Localizations> {
     if (typeToResources != null) {
       // All of the delegates' resources loaded synchronously.
       _typeToResources = typeToResources!;
-      _locale = locale;
+      this.locale = locale;
     } else {
       // - Don't rebuild the dependent widgets until the resources for the new locale
       // have finished loading. Until then the old locale will continue to be used.
@@ -692,7 +763,7 @@ class _LocalizationsState extends State<Localizations> {
         if (mounted) {
           setState(() {
             _typeToResources = value;
-            _locale = locale;
+            this.locale = locale;
           });
         }
         RendererBinding.instance.allowFirstFrame();
@@ -701,13 +772,12 @@ class _LocalizationsState extends State<Localizations> {
   }
 
   T resourcesFor<T>(Type type) {
-    final T resources = _typeToResources[type] as T;
+    final resources = _typeToResources[type] as T;
     return resources;
   }
 
   TextDirection get _textDirection {
-    final WidgetsLocalizations resources =
-        _typeToResources[WidgetsLocalizations] as WidgetsLocalizations;
+    final resources = _typeToResources[WidgetsLocalizations] as WidgetsLocalizations;
     return resources.textDirection;
   }
 
@@ -727,6 +797,7 @@ class _LocalizationsState extends State<Localizations> {
       child: _LocalizationsScope(
         key: _localizedResourcesScopeKey,
         locale: _locale!,
+        isDefaultLocale: widget.isDefaultLocale,
         localizationsState: this,
         typeToResources: _typeToResources,
         child: Directionality(textDirection: _textDirection, child: widget.child!),
@@ -743,13 +814,13 @@ class LocalizationsResolver extends ChangeNotifier with WidgetsBindingObserver {
   /// Creates a [LocalizationsResolver] that determines the best-fit locale from the set of
   /// [supportedLocales].
   ///
-  /// If provided, locale resolution will attempt to use [locale] as the current locale rather
+  /// If provided, locale resolution will attempt to use [_locale] as the current locale rather
   /// than the system locale.
   ///
-  /// Locale resolution behavior can be overridden by providing [localeListResolutionCallback]
-  /// or [localeResolutionCallback].
+  /// Locale resolution behavior can be overridden by providing [_localeListResolutionCallback]
+  /// or [_localeResolutionCallback].
   ///
-  /// The delegates set via [localizationsDelegates] collectively define all of the localized
+  /// The delegates set via [_localizationsDelegates] collectively define all of the localized
   /// resources for a [Localizations] widget.
   ///
   /// See also:
@@ -761,15 +832,11 @@ class LocalizationsResolver extends ChangeNotifier with WidgetsBindingObserver {
   ///    [Localizations] widget.
   LocalizationsResolver({
     required Iterable<Locale> supportedLocales,
-    Locale? locale,
-    LocaleListResolutionCallback? localeListResolutionCallback,
-    LocaleResolutionCallback? localeResolutionCallback,
-    Iterable<LocalizationsDelegate<Object?>>? localizationsDelegates,
-  }) : _locale = locale,
-       _localeListResolutionCallback = localeListResolutionCallback,
-       _localeResolutionCallback = localeResolutionCallback,
-       _localizationsDelegates = localizationsDelegates,
-       _supportedLocales = supportedLocales {
+    this._locale,
+    this._localeListResolutionCallback,
+    this._localeResolutionCallback,
+    this._localizationsDelegates,
+  }) : _supportedLocales = supportedLocales {
     _resolvedLocale = _resolveLocales(
       WidgetsBinding.instance.platformDispatcher.locales,
       supportedLocales,
@@ -796,7 +863,10 @@ class LocalizationsResolver extends ChangeNotifier with WidgetsBindingObserver {
     _localeListResolutionCallback = localeListResolutionCallback;
     _localeResolutionCallback = localeResolutionCallback;
     _localizationsDelegates = localizationsDelegates;
-    _supportedLocales = supportedLocales;
+    if (_supportedLocales != supportedLocales) {
+      _supportedLocales = supportedLocales;
+      _updateResolvedLocale(WidgetsBinding.instance.platformDispatcher.locales);
+    }
   }
 
   /// The currently resolved [Locale] based on the current platform locale and
@@ -855,7 +925,17 @@ class LocalizationsResolver extends ChangeNotifier with WidgetsBindingObserver {
 
   @override
   void didChangeLocales(List<Locale>? locales) {
-    final Locale newLocale = _resolveLocales(locales, supportedLocales);
+    _updateResolvedLocale(locales);
+  }
+
+  /// Recompute the resolved locale based on [preferredLocales] and
+  /// [supportedLocales], update the resolved locale, and notify listeners
+  /// only if the resolved locale changed.
+  ///
+  /// This method is called from both [update] (when locale resolution
+  /// parameters change) and [didChangeLocales] (when system locales change).
+  void _updateResolvedLocale(List<Locale>? preferredLocales) {
+    final Locale newLocale = _resolveLocales(preferredLocales, supportedLocales);
     if (newLocale != _resolvedLocale) {
       _resolvedLocale = newLocale;
       notifyListeners();

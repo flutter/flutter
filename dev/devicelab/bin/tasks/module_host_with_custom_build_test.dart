@@ -31,7 +31,7 @@ Future<void> main() async {
     await flutter('precache', options: <String>['--android', '--no-ios']);
 
     final Directory tempDir = Directory.systemTemp.createTempSync('flutter_module_test.');
-    final Directory projectDir = Directory(path.join(tempDir.path, 'hello'));
+    final projectDir = Directory(path.join(tempDir.path, 'hello'));
     try {
       await inDirectory(tempDir, () async {
         await flutter(
@@ -48,9 +48,7 @@ Future<void> main() async {
 
       section('Add to existing Android app');
 
-      final Directory hostAppDir = Directory(
-        path.join(tempDir.path, 'hello_host_app_with_custom_build'),
-      );
+      final hostAppDir = Directory(path.join(tempDir.path, 'hello_host_app_with_custom_build'));
       mkdir(hostAppDir);
       recursiveCopy(
         Directory(
@@ -272,6 +270,57 @@ Future<void> main() async {
         'lib/armeabi-v7a/libapp.so',
         'lib/armeabi-v7a/libflutter.so',
       ], await getFilesInApk(demoProdApk));
+
+      await clean();
+
+      section('Run app:assembleDemoQa with android.newDsl=true');
+
+      // The fixture's gradle.properties sets android.newDsl=false. With
+      // android.newDsl=true, AGP has no `libraryVariants` or `applicationVariants`.
+      final String demoQaOutput = await inDirectory(hostAppDir, () async {
+        return eval(
+          gradlewExecutable,
+          <String>[
+            'app:assembleDemoQa',
+            '-Pandroid.newDsl=true',
+            '-Pflutter.hostAppProjectName=app',
+          ],
+          environment: <String, String>{'JAVA_HOME': javaHome},
+        );
+      });
+
+      if (!demoQaOutput.contains(
+        "The Gradle property 'flutter.hostAppProjectName' has no effect.",
+      )) {
+        return TaskResult.failure(
+          'Expected a warning that flutter.hostAppProjectName has no effect',
+        );
+      }
+
+      final String demoQaApk = path.join(
+        hostAppDir.path,
+        'app',
+        'build',
+        'outputs',
+        'apk',
+        'demo',
+        'qa',
+        'app-demo-qa.apk',
+      );
+
+      if (!exists(File(demoQaApk))) {
+        return TaskResult.failure('Failed to build app-demo-qa.apk');
+      }
+
+      section('Verify AOT ELF in app-demo-qa.apk');
+
+      final Iterable<String> demoQaFiles = await getFilesInApk(demoQaApk);
+      checkCollectionContains<String>(<String>[
+        ...flutterAssets,
+        'lib/arm64-v8a/libapp.so',
+        'lib/armeabi-v7a/libapp.so',
+      ], demoQaFiles);
+      checkCollectionDoesNotContain<String>(debugAssets, demoQaFiles);
 
       return TaskResult.success(null);
     } on TaskResult catch (taskResult) {

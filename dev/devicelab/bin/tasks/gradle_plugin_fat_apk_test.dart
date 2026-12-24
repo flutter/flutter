@@ -133,8 +133,8 @@ Future<void> main() async {
 
         // When the platform-target isn't specified, we generate the snapshots
         // for arm and arm64.
-        final List<String> targetPlatforms = <String>['arm64-v8a', 'armeabi-v7a'];
-        for (final String targetPlatform in targetPlatforms) {
+        final targetPlatforms = <String>['arm64-v8a', 'armeabi-v7a'];
+        for (final targetPlatform in targetPlatforms) {
           final String androidArmSnapshotPath = path.join(
             project.rootPath,
             'build',
@@ -154,15 +154,12 @@ Future<void> main() async {
         section('AGP cxx build artifacts');
 
         final String defaultPath = path.join(project.rootPath, 'android', 'app', '.cxx');
-
         final String modifiedPath = path.join(project.rootPath, 'build', '.cxx');
         if (Directory(defaultPath).existsSync()) {
           throw TaskResult.failure('Producing unexpected build artifacts in $defaultPath');
         }
-        if (!Directory(modifiedPath).existsSync()) {
-          throw TaskResult.failure(
-            'Not producing external native build output directory in $modifiedPath',
-          );
+        if (Directory(modifiedPath).existsSync()) {
+          throw TaskResult.failure('Producing unexpected build artifacts in $modifiedPath');
         }
       });
 

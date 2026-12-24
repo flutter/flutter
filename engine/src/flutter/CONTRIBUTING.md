@@ -156,7 +156,17 @@ Some cases where an explicit type should be considered:
 Follows the [Google Java Style Guide][java_style] and is automatically formatted
 with `google-java-format`.
 
+### Swift
+
+Follows the [Google Swift Style Guide][swift_style].
+Swift auto-formatting is still [a work in progress][swift_format_issue];
+consider manually formatting Swift source code using `swift format` in the meantime.
+
 ### Objective-C
+
+> [!NOTE]
+> We are migrating Objective-C code to [Swift](#swift) where possible. Consider
+> using Swift when feasible, especially when adding self-contained features.
 
 Follows the [Google Objective-C Style Guide][objc_style], including for
 Objective-C++ and is automatically formatted with `clang-format`.
@@ -186,8 +196,10 @@ Automatically formatted with `gn format`.
 [code_of_conduct]: https://github.com/flutter/flutter/blob/master/CODE_OF_CONDUCT.md
 [contrib_guide]: https://github.com/flutter/flutter/blob/master/CONTRIBUTING.md
 [engine_dev_setup]: docs/contributing/Setting-up-the-Engine-development-environment.md
-[flutter_style]: https://github.com/flutter/flutter/wiki/Style-guide-for-Flutter-repo
+[flutter_style]: https://github.com/flutter/flutter/blob/main/docs/contributing/Style-guide-for-Flutter-repo.md
 [objc_style]: https://google.github.io/styleguide/objcguide.html
+[swift_style]: https://google.github.io/swift
+[swift_format_issue]: https://github.com/flutter/flutter/issues/172799
 [java_style]: https://google.github.io/styleguide/javaguide.html
 [google_python_style]: https://google.github.io/styleguide/pyguide.html
 
@@ -216,11 +228,13 @@ in postsubmit.
 ### Skia Gold
 
 The Flutter engine uses [Skia Gold][skia_gold] for image comparison tests which
-fail if the image is different from an accepted baseline image.
+compare rendered output against accepted baseline images.
 
-[skia_gold]: https://flutter-engine-gold.skia.org/
+[skia_gold]: https://flutter-gold.skia.org/
 
-Any untriaged failures will block presubmit and postsubmit tests.
+Any untriaged image changes hold the `flutter-gold` check pending in presubmit
+(see [Writing a golden file test](../../../docs/contributing/testing/Writing-a-golden-file-test-for-package-flutter.md))
+and fail postsubmit tests.
 
 ### Example run_tests.py invocation
 
@@ -270,8 +284,8 @@ $ ./run_tests.py --variant=host_debug_unopt_arm64 --type=engine
 | txt_unittests                            | engine(linux)       |                                                                 |
 | ui_unittests                             | engine              |                                                                 |
 
-[tree_hygiene_wiki]: https://github.com/flutter/flutter/wiki/Tree-hygiene#tests
-[testing_the_engine_wiki]: https://github.com/flutter/flutter/wiki/Testing-the-engine
+[tree_hygiene_wiki]: https://github.com/flutter/flutter/blob/main/docs/contributing/Tree-hygiene.md#tests
+[testing_the_engine_wiki]: https://github.com/flutter/flutter/blob/main/docs/engine/testing/Testing-the-engine.md
 
 ## Fuchsia Contributions from Googlers
 

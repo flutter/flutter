@@ -18,7 +18,7 @@ abstract class Vertices {
     List<Offset>? textureCoordinates,
     List<int>? indices,
   }) {
-    return engine.renderer.createVertices(
+    return engine.EngineVertices(
       mode,
       positions,
       textureCoordinates: textureCoordinates,
@@ -33,7 +33,7 @@ abstract class Vertices {
     Float32List? textureCoordinates,
     Uint16List? indices,
   }) {
-    return engine.renderer.createVerticesRaw(
+    return engine.EngineVertices.raw(
       mode,
       positions,
       textureCoordinates: textureCoordinates,
@@ -47,14 +47,14 @@ abstract class Vertices {
 }
 
 abstract class PictureRecorder {
-  factory PictureRecorder() => engine.renderer.createPictureRecorder();
+  factory PictureRecorder() => engine.EnginePictureRecorder();
   bool get isRecording;
   Picture endRecording();
 }
 
 abstract class Canvas {
   factory Canvas(PictureRecorder recorder, [Rect? cullRect]) =>
-      engine.renderer.createCanvas(recorder, cullRect);
+      engine.EngineCanvas.fromRecorder(recorder, cullRect);
   void save();
   void saveLayer(Rect? bounds, Paint paint);
   void restore();
@@ -119,13 +119,18 @@ abstract class Picture {
   static PictureEventCallback? onCreate;
   static PictureEventCallback? onDispose;
   Future<Image> toImage(int width, int height);
-  Image toImageSync(int width, int height);
+  Image toImageSync(
+    int width,
+    int height, {
+    TargetPixelFormat targetFormat = TargetPixelFormat.dontCare,
+  });
   void dispose();
   bool get debugDisposed;
   int get approximateBytesUsed;
 }
 
 enum PathFillType { nonZero, evenOdd }
+
 // Must be kept in sync with SkPathOp
 
 enum PathOperation { difference, intersect, union, xor, reverseDifference }

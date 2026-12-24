@@ -4,6 +4,7 @@
 
 #include "accessibility_bridge.h"
 
+#include <algorithm>
 #include <functional>
 #include <utility>
 
@@ -58,11 +59,13 @@ void AccessibilityBridge::CommitUpdates() {
   std::optional<ui::AXTreeUpdate> remove_reparented =
       CreateRemoveReparentedNodesUpdate();
   if (remove_reparented.has_value()) {
-    tree_->Unserialize(remove_reparented.value());
-
-    std::string error = tree_->error();
-    if (!error.empty()) {
-      FML_LOG(ERROR) << "Failed to update ui::AXTree, error: " << error;
+    if (!tree_->Unserialize(remove_reparented.value())) {
+      FML_LOG(ERROR) << "Failed to update ui::AXTree, error: "
+                     << tree_->error();
+      // Drop the rejected update. Pending nodes left behind would make every
+      // later update fail as well.
+      pending_semantics_node_updates_.clear();
+      pending_semantics_custom_action_updates_.clear();
       assert(false);
       return;
     }
@@ -105,13 +108,13 @@ void AccessibilityBridge::CommitUpdates() {
     update.root_id = results.back().front().id;
   }
 
-  tree_->Unserialize(update);
+  // ui::AXTree never resets error(), so only the return value is per update.
+  bool success = tree_->Unserialize(update);
   pending_semantics_node_updates_.clear();
   pending_semantics_custom_action_updates_.clear();
 
-  std::string error = tree_->error();
-  if (!error.empty()) {
-    FML_LOG(ERROR) << "Failed to update ui::AXTree, error: " << error;
+  if (!success) {
+    FML_LOG(ERROR) << "Failed to update ui::AXTree, error: " << tree_->error();
     return;
   }
   // Handles accessibility events as the result of the semantics update.
@@ -244,9 +247,10 @@ AccessibilityBridge::CreateRemoveReparentedNodesUpdate() {
       ui::AXNodeData* parent = &updates[parent_id];
       auto iter = std::find(parent->child_ids.begin(), parent->child_ids.end(),
                             child_id);
-
-      assert(iter != parent->child_ids.end());
-      parent->child_ids.erase(iter);
+      FML_DCHECK(iter != parent->child_ids.end());
+      if (iter != parent->child_ids.end()) {
+        parent->child_ids.erase(iter);
+      }
     }
   }
 
@@ -259,8 +263,22 @@ AccessibilityBridge::CreateRemoveReparentedNodesUpdate() {
       .nodes = std::vector<ui::AXNodeData>(),
   };
 
-  for (std::pair<int32_t, ui::AXNodeData> data : updates) {
-    update.nodes.push_back(std::move(data.second));
+  // A node removed from its parent takes its whole subtree with it, and
+  // ui::AXTree rejects an update to a node that an earlier entry already
+  // removed. Update the deepest parents first.
+  std::vector<std::pair<int, ui::AXNodeData>> nodes_by_depth;
+  for (auto& [parent_id, data] : updates) {
+    int depth = 0;
+    for (ui::AXNode* node = tree_->GetFromId(parent_id)->parent(); node;
+         node = node->parent()) {
+      depth++;
+    }
+    nodes_by_depth.emplace_back(depth, std::move(data));
+  }
+  std::sort(nodes_by_depth.begin(), nodes_by_depth.end(),
+            [](const auto& a, const auto& b) { return a.first > b.first; });
+  for (auto& entry : nodes_by_depth) {
+    update.nodes.push_back(std::move(entry.second));
   }
 
   return update;
@@ -291,6 +309,7 @@ void AccessibilityBridge::ConvertFlutterUpdate(const SemanticsNode& node,
   SetIntAttributesFromFlutterUpdate(node_data, node);
   SetIntListAttributesFromFlutterUpdate(node_data, node);
   SetStringListAttributesFromFlutterUpdate(node_data, node);
+  SetIdentifierFromFlutterUpdate(node_data, node);
   SetNameFromFlutterUpdate(node_data, node);
   SetValueFromFlutterUpdate(node_data, node);
   SetTooltipFromFlutterUpdate(node_data, node);
@@ -311,13 +330,12 @@ void AccessibilityBridge::ConvertFlutterUpdate(const SemanticsNode& node,
 
 void AccessibilityBridge::SetRoleFromFlutterUpdate(ui::AXNodeData& node_data,
                                                    const SemanticsNode& node) {
-  const FlutterSemanticsFlags* flags = node.flags;
-  FML_DCHECK(flags) << "SemanticsNode::flags must not be null";
+  const FlutterSemanticsFlags* flags = &node.flags;
   if (flags->is_button) {
     node_data.role = ax::mojom::Role::kButton;
     return;
   }
-  if (flags->is_text_field && !flags->is_read_only) {
+  if (flags->is_text_field) {
     node_data.role = ax::mojom::Role::kTextField;
     return;
   }
@@ -362,7 +380,7 @@ void AccessibilityBridge::SetRoleFromFlutterUpdate(ui::AXNodeData& node_data,
 
 void AccessibilityBridge::SetStateFromFlutterUpdate(ui::AXNodeData& node_data,
                                                     const SemanticsNode& node) {
-  const FlutterSemanticsFlags* flags = node.flags;
+  const FlutterSemanticsFlags* flags = &node.flags;
   FlutterSemanticsAction actions = node.actions;
   if (flags->is_expanded == FlutterTristate::kFlutterTristateTrue) {
     node_data.AddState(ax::mojom::State::kExpanded);
@@ -371,6 +389,11 @@ void AccessibilityBridge::SetStateFromFlutterUpdate(ui::AXNodeData& node_data,
   }
   if (flags->is_text_field && !flags->is_read_only) {
     node_data.AddState(ax::mojom::State::kEditable);
+  }
+  if (flags->is_enabled == FlutterTristate::kFlutterTristateFalse) {
+    node_data.SetRestriction(ax::mojom::Restriction::kDisabled);
+  } else if (flags->is_read_only) {
+    node_data.SetRestriction(ax::mojom::Restriction::kReadOnly);
   }
   if (node_data.role == ax::mojom::Role::kStaticText &&
       (actions & kHasScrollingAction) == 0 && node.value.empty() &&
@@ -432,7 +455,7 @@ void AccessibilityBridge::SetBooleanAttributesFromFlutterUpdate(
     ui::AXNodeData& node_data,
     const SemanticsNode& node) {
   FlutterSemanticsAction actions = node.actions;
-  const FlutterSemanticsFlags* flags = node.flags;
+  const FlutterSemanticsFlags* flags = &node.flags;
   node_data.AddBoolAttribute(ax::mojom::BoolAttribute::kScrollable,
                              actions & kHasScrollingAction);
   node_data.AddBoolAttribute(
@@ -441,8 +464,9 @@ void AccessibilityBridge::SetBooleanAttributesFromFlutterUpdate(
   // TODO(chunhtai): figure out if there is a node that does not clip overflow.
   node_data.AddBoolAttribute(ax::mojom::BoolAttribute::kClipsChildren,
                              !node.children_in_traversal_order.empty());
-  node_data.AddBoolAttribute(ax::mojom::BoolAttribute::kSelected,
-                             flags->is_selected);
+  node_data.AddBoolAttribute(
+      ax::mojom::BoolAttribute::kSelected,
+      flags->is_selected == FlutterTristate::kFlutterTristateTrue);
   node_data.AddBoolAttribute(ax::mojom::BoolAttribute::kEditableRoot,
                              flags->is_text_field && !flags->is_read_only);
   // Mark nodes as line breaking so that screen readers don't
@@ -456,7 +480,7 @@ void AccessibilityBridge::SetBooleanAttributesFromFlutterUpdate(
 void AccessibilityBridge::SetIntAttributesFromFlutterUpdate(
     ui::AXNodeData& node_data,
     const SemanticsNode& node) {
-  const FlutterSemanticsFlags* flags = node.flags;
+  const FlutterSemanticsFlags* flags = &node.flags;
   node_data.AddIntAttribute(ax::mojom::IntAttribute::kTextDirection,
                             node.text_direction);
 
@@ -523,6 +547,13 @@ void AccessibilityBridge::SetStringListAttributesFromFlutterUpdate(
   }
 }
 
+void AccessibilityBridge::SetIdentifierFromFlutterUpdate(
+    ui::AXNodeData& node_data,
+    const SemanticsNode& node) {
+  node_data.AddStringAttribute(ax::mojom::StringAttribute::kIdentifier,
+                               node.identifier);
+}
+
 void AccessibilityBridge::SetNameFromFlutterUpdate(ui::AXNodeData& node_data,
                                                    const SemanticsNode& node) {
   node_data.SetName(node.label);
@@ -541,7 +572,7 @@ void AccessibilityBridge::SetTooltipFromFlutterUpdate(
 
 void AccessibilityBridge::SetTreeData(const SemanticsNode& node,
                                       ui::AXTreeUpdate& tree_update) {
-  const FlutterSemanticsFlags* flags = node.flags;
+  const FlutterSemanticsFlags* flags = &node.flags;
   // Set selection of the focused node if:
   // 1. this text field has a valid selection
   // 2. this text field doesn't have a valid selection but had selection stored
@@ -582,8 +613,9 @@ AccessibilityBridge::FromFlutterSemanticsNode(
   FML_DCHECK(flutter_node.flags2)
       << "FlutterSemanticsNode2::flags2 must not be null";
 
-  result.flags = flutter_node.flags2;
+  result.flags = *flutter_node.flags2;
   result.actions = flutter_node.actions;
+  result.heading_level = flutter_node.heading_level;
   result.text_selection_base = flutter_node.text_selection_base;
   result.text_selection_extent = flutter_node.text_selection_extent;
   result.scroll_child_count = flutter_node.scroll_child_count;
@@ -622,6 +654,9 @@ AccessibilityBridge::FromFlutterSemanticsNode(
         flutter_node.custom_accessibility_actions,
         flutter_node.custom_accessibility_actions +
             flutter_node.custom_accessibility_actions_count);
+  }
+  if (flutter_node.identifier) {
+    result.identifier = std::string(flutter_node.identifier);
   }
   return result;
 }

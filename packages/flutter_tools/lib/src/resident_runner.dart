@@ -3,224 +3,212 @@
 // found in the LICENSE file.
 
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:meta/meta.dart';
 import 'package:package_config/package_config.dart';
+import 'package:process/process.dart';
+import 'package:unified_analytics/unified_analytics.dart';
 import 'package:vm_service/vm_service.dart' as vm_service;
 
+import 'android/android_device.dart';
 import 'application_package.dart';
 import 'artifacts.dart';
 import 'asset.dart';
 import 'base/command_help.dart';
 import 'base/common.dart';
-import 'base/context.dart';
+import 'base/config.dart';
 import 'base/dds.dart';
 import 'base/file_system.dart';
 import 'base/io.dart' as io;
 import 'base/logger.dart';
+import 'base/os.dart';
 import 'base/platform.dart';
+import 'base/process.dart';
 import 'base/signals.dart';
 import 'base/terminal.dart';
+import 'base/time.dart';
 import 'base/utils.dart';
+import 'base/version.dart';
 import 'build_info.dart';
 import 'build_system/build_system.dart';
+import 'build_system/build_targets.dart';
 import 'build_system/tools/shader_compiler.dart';
 import 'bundle.dart';
 import 'cache.dart';
 import 'compile.dart';
-import 'convert.dart';
 import 'devfs.dart';
 import 'device.dart';
-import 'globals.dart' as globals;
+import 'experimental/extension_device_manager.dart';
+import 'features.dart' show FeatureFlags;
+import 'hook_runner.dart' show FlutterHookRunner;
 import 'ios/application_package.dart';
 import 'ios/devices.dart';
+import 'macos/xcode.dart';
 import 'project.dart';
-import 'resident_devtools_handler.dart';
 import 'run_cold.dart';
 import 'run_hot.dart';
+import 'version.dart';
 import 'vmservice.dart';
-import 'web/chrome.dart';
+import 'web/compile.dart';
+import 'windows/visual_studio.dart';
+
+const kNoClientConnectedMessage = 'Recompile complete. No client connected.';
+
+/// Dependencies required by [FlutterDevice].
+abstract interface class FlutterDeviceContext
+    implements
+        DevFSContext,
+        FlutterProjectFactoryProvider,
+        FlutterVersionProvider,
+        PlatformProvider,
+        ShutdownHooksProvider {}
+
+/// Dependencies required by [Device.createFlutterDevice] and web-backed
+/// [FlutterDevice] implementations.
+abstract interface class FlutterDeviceFactoryContext
+    implements FlutterDeviceContext, WebDevFSContext {}
+
+/// Dependencies required by [ResidentRunner].
+abstract interface class ResidentRunnerContext
+    implements
+        ApplicationPackageFactoryProvider,
+        AssetBundleFactoryProvider,
+        OperatingSystemUtilsProvider,
+        OutputPreferencesProvider,
+        SystemClockProvider,
+        VisualStudioProvider,
+        WebCompileContext,
+        XcodeProvider {}
 
 class FlutterDevice {
   FlutterDevice(
     this.device, {
     required this.buildInfo,
-    TargetModel targetModel = TargetModel.flutter,
-    this.targetPlatform,
-    ResidentCompiler? generator,
-    this.userIdentifier,
+    required this.context,
     required this.developmentShaderCompiler,
-  }) : generator =
-           generator ??
-           ResidentCompiler(
-             globals.artifacts!.getArtifactPath(
-               Artifact.flutterPatchedSdkPath,
-               platform: targetPlatform,
-               mode: buildInfo.mode,
-             ),
-             buildMode: buildInfo.mode,
-             trackWidgetCreation: buildInfo.trackWidgetCreation,
-             fileSystemRoots: buildInfo.fileSystemRoots,
-             fileSystemScheme: buildInfo.fileSystemScheme,
-             targetModel: targetModel,
-             dartDefines: buildInfo.dartDefines,
-             packagesPath: buildInfo.packageConfigPath,
-             frontendServerStarterPath: buildInfo.frontendServerStarterPath,
-             extraFrontEndOptions: buildInfo.extraFrontEndOptions,
-             artifacts: globals.artifacts!,
-             processManager: globals.processManager,
-             logger: globals.logger,
-             platform: globals.platform,
-             fileSystem: globals.fs,
-             shutdownHooks: globals.shutdownHooks,
-           );
+    required this.generator,
+    required this.targetPlatform,
+    @visibleForTesting this.logFlushDelay = const Duration(milliseconds: 500),
+    this.userIdentifier,
+    @visibleForTesting this._vmServiceConnector = connectToVmService,
+  });
 
-  /// Create a [FlutterDevice] with optional code generation enabled.
-  static Future<FlutterDevice> create(
+  static const _kDevFsDestroyTimeout = Duration(milliseconds: 250);
+
+  final Duration logFlushDelay;
+
+  /// Creates the [DevelopmentShaderCompiler] and optional [ResidentCompiler]
+  /// for [device] and [buildInfo].
+  static Future<
+    ({
+      DevelopmentShaderCompiler developmentShaderCompiler,
+      ResidentCompiler? generator,
+      TargetPlatform targetPlatform,
+    })
+  >
+  createCompilers(
     Device device, {
-    required String? target,
     required BuildInfo buildInfo,
-    required Platform platform,
-    TargetModel targetModel = TargetModel.flutter,
-    List<String>? experimentalFlags,
-    String? userIdentifier,
+    required FlutterDeviceContext context,
+    bool createGenerator = true,
+    ResidentCompilerFactory residentCompilerFactory = const ResidentCompilerFactory(),
+    TargetModel? targetModelOverride,
   }) async {
+    final FlutterDeviceContext(
+      :Artifacts artifacts,
+      :Config config,
+      :FileSystem fs,
+      :Logger logger,
+      :Platform platform,
+      :ProcessManager processManager,
+      :ShutdownHooks shutdownHooks,
+    ) = context;
+
     final TargetPlatform targetPlatform = await device.targetPlatform;
-    if (device.platformType == PlatformType.fuchsia) {
-      targetModel = TargetModel.flutterRunner;
-    }
-    final shaderCompiler = DevelopmentShaderCompiler(
+    final developmentShaderCompiler = DevelopmentShaderCompiler(
       shaderCompiler: ShaderCompiler(
-        artifacts: globals.artifacts!,
-        logger: globals.logger,
-        processManager: globals.processManager,
-        fileSystem: globals.fs,
+        artifacts: artifacts,
+        logger: logger,
+        processManager: processManager,
+        fileSystem: fs,
+        platform: platform,
       ),
-      fileSystem: globals.fs,
+      fileSystem: fs,
+      logger: logger,
     );
-
-    final ResidentCompiler generator;
-
-    // For both web and non-web platforms we initialize dill to/from
-    // a shared location for faster bootstrapping. If the compiler fails
-    // due to a kernel target or version mismatch, no error is reported
-    // and the compiler starts up as normal. Unexpected errors will print
-    // a warning message and dump some debug information which can be
-    // used to file a bug, but the compiler will still start up correctly.
-    if (targetPlatform == TargetPlatform.web_javascript) {
-      // TODO(zanderso): consistently provide these flags across platforms.
-      const platformDillName = 'ddc_outline.dill';
-
-      final String platformDillPath = globals.fs.path.join(
-        globals.artifacts!.getHostArtifact(HostArtifact.webPlatformKernelFolder).path,
-        platformDillName,
-      );
-      final extraFrontEndOptions = <String>[
-        ...buildInfo.extraFrontEndOptions,
-        if (buildInfo.webEnableHotReload)
-        // These flags are only valid to be passed when compiling with DDC.
-        ...<String>['--dartdevc-canary', '--dartdevc-module-format=ddc'],
-      ];
-
-      generator = ResidentCompiler(
-        globals.artifacts!.getHostArtifact(HostArtifact.flutterWebSdk).path,
-        buildMode: buildInfo.mode,
-        trackWidgetCreation: buildInfo.trackWidgetCreation,
-        fileSystemRoots: buildInfo.fileSystemRoots,
-        // Override the filesystem scheme so that the frontend_server can find
-        // the generated entrypoint code.
-        fileSystemScheme: 'org-dartlang-app',
-        initializeFromDill:
-            buildInfo.initializeFromDill ??
-            getDefaultCachedKernelPath(
-              trackWidgetCreation: buildInfo.trackWidgetCreation,
-              dartDefines: buildInfo.dartDefines,
-              extraFrontEndOptions: buildInfo.extraFrontEndOptions,
-            ),
-        assumeInitializeFromDillUpToDate: buildInfo.assumeInitializeFromDillUpToDate,
-        targetModel: TargetModel.dartdevc,
-        frontendServerStarterPath: buildInfo.frontendServerStarterPath,
-        extraFrontEndOptions: extraFrontEndOptions,
-        platformDill: globals.fs.file(platformDillPath).absolute.uri.toString(),
-        dartDefines: buildInfo.dartDefines,
-        librariesSpec: globals.fs
-            .file(globals.artifacts!.getHostArtifact(HostArtifact.flutterWebLibrariesJson))
-            .uri
-            .toString(),
-        packagesPath: buildInfo.packageConfigPath,
-        artifacts: globals.artifacts!,
-        processManager: globals.processManager,
-        logger: globals.logger,
-        fileSystem: globals.fs,
-        platform: platform,
-        shutdownHooks: globals.shutdownHooks,
-      );
-    } else {
-      List<String> extraFrontEndOptions = buildInfo.extraFrontEndOptions;
-      extraFrontEndOptions = <String>[
-        '--enable-experiment=alternative-invalidation-strategy',
-        ...extraFrontEndOptions,
-      ];
-      generator = ResidentCompiler(
-        globals.artifacts!.getArtifactPath(
-          Artifact.flutterPatchedSdkPath,
-          platform: targetPlatform,
-          mode: buildInfo.mode,
-        ),
-        buildMode: buildInfo.mode,
-        trackWidgetCreation: buildInfo.trackWidgetCreation,
-        fileSystemRoots: buildInfo.fileSystemRoots,
-        fileSystemScheme: buildInfo.fileSystemScheme,
-        targetModel: targetModel,
-        dartDefines: buildInfo.dartDefines,
-        frontendServerStarterPath: buildInfo.frontendServerStarterPath,
-        extraFrontEndOptions: extraFrontEndOptions,
-        initializeFromDill:
-            buildInfo.initializeFromDill ??
-            getDefaultCachedKernelPath(
-              trackWidgetCreation: buildInfo.trackWidgetCreation,
-              dartDefines: buildInfo.dartDefines,
-              extraFrontEndOptions: extraFrontEndOptions,
-            ),
-        assumeInitializeFromDillUpToDate: buildInfo.assumeInitializeFromDillUpToDate,
-        packagesPath: buildInfo.packageConfigPath,
-        artifacts: globals.artifacts!,
-        processManager: globals.processManager,
-        logger: globals.logger,
-        platform: platform,
-        fileSystem: globals.fs,
-        shutdownHooks: globals.shutdownHooks,
-      );
-    }
-
-    return FlutterDevice(
-      device,
-      targetModel: targetModel,
-      targetPlatform: targetPlatform,
+    final ResidentCompiler? generator = createGenerator
+        ? residentCompilerFactory.create(
+            artifacts: artifacts,
+            processManager: processManager,
+            logger: logger,
+            fileSystem: fs,
+            platform: platform,
+            shutdownHooks: shutdownHooks,
+            config: config,
+            targetPlatform: targetPlatform,
+            buildInfo: buildInfo,
+            targetModelOverride: targetModelOverride,
+          )
+        : null;
+    return (
+      developmentShaderCompiler: developmentShaderCompiler,
       generator: generator,
-      buildInfo: buildInfo,
-      userIdentifier: userIdentifier,
-      developmentShaderCompiler: shaderCompiler,
+      targetPlatform: targetPlatform,
     );
   }
 
-  final TargetPlatform? targetPlatform;
+  /// Creates a standard [FlutterDevice] backed by the default [ResidentCompiler]
+  /// and [DevelopmentShaderCompiler].
+  static Future<FlutterDevice> createDefault(
+    Device device, {
+    required BuildInfo buildInfo,
+    required FlutterDeviceContext context,
+    ResidentCompilerFactory residentCompilerFactory = const ResidentCompilerFactory(),
+    TargetModel? targetModelOverride,
+    String? userIdentifier,
+  }) async {
+    final (
+      :DevelopmentShaderCompiler developmentShaderCompiler,
+      :ResidentCompiler? generator,
+      :TargetPlatform targetPlatform,
+    ) = await createCompilers(
+      device,
+      buildInfo: buildInfo,
+      context: context,
+      residentCompilerFactory: residentCompilerFactory,
+      targetModelOverride: targetModelOverride,
+    );
+    return FlutterDevice(
+      device,
+      buildInfo: buildInfo,
+      context: context,
+      developmentShaderCompiler: developmentShaderCompiler,
+      generator: generator,
+      targetPlatform: targetPlatform,
+      userIdentifier: userIdentifier,
+    );
+  }
+
+  final TargetPlatform targetPlatform;
   final Device? device;
   final ResidentCompiler? generator;
   final BuildInfo buildInfo;
+  @protected
+  final FlutterDeviceContext context;
   final String? userIdentifier;
   final DevelopmentShaderCompiler developmentShaderCompiler;
+  final VMServiceConnector _vmServiceConnector;
 
   DevFSWriter? devFSWriter;
-  Stream<Uri?>? vmServiceUris;
+  Future<Uri>? vmServiceUri;
   FlutterVmService? vmService;
   DevFS? devFS;
   ApplicationPackage? package;
   StreamSubscription<String>? _loggingSubscription;
-  bool? _isListeningForVmServiceUri;
 
-  /// Whether the stream [vmServiceUris] is still open.
-  bool get isWaitingForVmService => _isListeningForVmServiceUri ?? false;
+  /// Whether this device is waiting for a VM Service URI.
+  bool get isWaitingForVmService => vmService == null && vmServiceUri != null;
 
   /// If the [reloadSources] parameter is not null the 'reloadSources' service
   /// will be registered.
@@ -232,181 +220,164 @@ class FlutterDevice {
   /// This ensures that the reload process follows the normal orchestration of
   /// the Flutter Tools and not just the VM internal service.
   Future<void> connect({
+    required Uri vmServiceUri,
     ReloadSources? reloadSources,
     Restart? restart,
     CompileExpression? compileExpression,
     PrintStructuredErrorLogMethod? printStructuredErrorLogMethod,
     required DebuggingOptions debuggingOptions,
-    int? hostVmServicePort,
-  }) {
-    final completer = Completer<void>();
-    late StreamSubscription<void> subscription;
-    var isWaitingForVm = false;
-
-    subscription = vmServiceUris!.listen(
-      (Uri? vmServiceUri) async {
-        // FYI, this message is used as a sentinel in tests.
-        globals.printTrace('Connecting to service protocol: $vmServiceUri');
-        isWaitingForVm = true;
-        var existingDds = false;
-        FlutterVmService? service;
-        if (debuggingOptions.enableDds) {
-          void handleError(Exception e, StackTrace st) {
-            globals.printTrace('Fail to connect to service protocol: $vmServiceUri: $e');
-            if (!completer.isCompleted) {
-              completer.completeError('failed to connect to $vmServiceUri $e', st);
-            }
-          }
-
-          const kMaxAttempts = 3;
-          for (var attempts = 1; attempts <= kMaxAttempts; ++attempts) {
-            void handleVmServiceCheckException(Exception e) {
-              globals.printTrace('Fail to connect to service protocol: $vmServiceUri: $e');
-              if (!completer.isCompleted && !_isListeningForVmServiceUri!) {
-                completer.completeError('failed to connect to $vmServiceUri $e');
-              }
-            }
-
-            // First check if the VM service is actually listening on vmServiceUri as
-            // this may not be the case when scraping logcat for URIs. If this URI is
-            // from an old application instance, we shouldn't try and start DDS.
-            try {
-              service = await connectToVmService(vmServiceUri!, logger: globals.logger);
-              await service.dispose();
-            } on vm_service.RPCError catch (e, st) {
-              if (!e.isConnectionDisposedException) {
-                handleVmServiceCheckException(e);
-                return;
-              }
-              // It's possible (but unlikely) that two DDS instances can try and start at the same
-              // time (e.g., a "flutter run" is initiated while an existing "flutter attach" is
-              // waiting for a target to attach to). This can lead to the initial VM service connection
-              // failing for one of the processes when the VM service disconnects it after the other
-              // instance successfully invoked the "_yieldControlToDDS" RPC.
-              //
-              // To handle this, we retry connecting to the VM service, which should successfully
-              // be redirected to the DDS instance.
-              //
-              // See https://github.com/flutter/flutter/issues/169265 for details.
-              if (attempts == kMaxAttempts) {
-                globals.printTrace(
-                  'Failed to make initial connection to VM Service (attempt $attempts of $kMaxAttempts).',
-                );
-                handleError(e, st);
-                return;
-              }
-              // Exponential backoff.
-              final int backoffPeriod = (1 << (attempts - 1)) * 100;
-              globals.printTrace(
-                'Failed to make initial connection to VM Service (attempt $attempts of $kMaxAttempts). '
-                'Retrying in ${backoffPeriod}ms...',
-              );
-              await Future<void>.delayed(Duration(milliseconds: backoffPeriod));
-            } on Exception catch (e) {
-              handleVmServiceCheckException(e);
-              return;
-            }
-          }
-
-          for (var attempts = 1; attempts <= kMaxAttempts; ++attempts) {
-            // This try block is meant to catch errors that occur during DDS startup
-            // (e.g., failure to bind to a port, failure to connect to the VM service,
-            // attaching to a VM service with existing clients, etc.).
-            try {
-              await device!.dds.startDartDevelopmentServiceFromDebuggingOptions(
-                vmServiceUri!,
-                debuggingOptions: debuggingOptions,
-              );
-              break;
-            } on DartDevelopmentServiceException catch (e, st) {
-              if (e.errorCode == DartDevelopmentServiceException.existingDdsInstanceError) {
-                existingDds = true;
-                break;
-              }
-              // It's possible (but unlikely) that two DDS instances can try and start at the same
-              // time (e.g., a "flutter run" is initiated while an existing "flutter attach" is
-              // waiting for a target to attach to). This leads to DDS failing to initialize for
-              // one of the processes when the VM service disconnects it after the other instance
-              // successfully invoked the "_yieldControlToDDS" RPC.
-              //
-              // To handle this, we retry to start DDS after a short delay, which should result in
-              // an existingDdsInstanceError if the failure to start was due to a startup race.
-              //
-              // See https://github.com/flutter/flutter/issues/169265 for details.
-              if (attempts == kMaxAttempts) {
-                globals.printTrace('Failed to start DDS (attempt $attempts of $kMaxAttempts).');
-                handleError(e, st);
-                return;
-              }
-              // Exponential backoff.
-              final int backoffPeriod = (1 << (attempts - 1)) * 100;
-              globals.printTrace(
-                'Failed to start DDS (attempt $attempts of $kMaxAttempts). '
-                'Retrying in ${backoffPeriod}ms...',
-              );
-              await Future<void>.delayed(Duration(milliseconds: backoffPeriod));
-            } on ToolExit {
-              rethrow;
-            } on Exception catch (e, st) {
-              handleError(e, st);
-              return;
-            }
-          }
-        }
-        // This second try block handles cases where the VM service connection goes down
-        // before flutter_tools connects to DDS. The DDS `done` future completes when DDS
-        // shuts down, including after an error. If `done` completes before `connectToVmService`,
-        // something went wrong that caused DDS to shutdown early.
+  }) async {
+    final FlutterDeviceContext(
+      :Artifacts artifacts,
+      :FlutterVersion flutterVersion,
+      :FileSystem fs,
+      :Logger logger,
+      :FlutterProjectFactory projectFactory,
+    ) = context;
+    this.vmServiceUri ??= Future<Uri>.value(vmServiceUri);
+    // FYI, this message is used as a sentinel in tests.
+    logger.printTrace('Connecting to service protocol: $vmServiceUri');
+    var existingDds = false;
+    FlutterVmService? service;
+    if (debuggingOptions.enableDds) {
+      const kMaxAttempts = 3;
+      for (var attempts = 1; attempts <= kMaxAttempts; ++attempts) {
+        // First check if the VM service is actually listening on vmServiceUri as
+        // this may not be the case when scraping logcat for URIs. If this URI is
+        // from an old application instance, we shouldn't try and start DDS.
         try {
-          service =
-              await Future.any<dynamic>(<Future<dynamic>>[
-                    connectToVmService(
-                      debuggingOptions.enableDds
-                          ? (device!.dds.uri ?? vmServiceUri!)
-                          : vmServiceUri!,
-                      reloadSources: reloadSources,
-                      restart: restart,
-                      compileExpression: compileExpression,
-                      flutterProject: FlutterProject.current(),
-                      printStructuredErrorLogMethod: printStructuredErrorLogMethod,
-                      device: device,
-                      logger: globals.logger,
-                    ),
-                    if (!existingDds)
-                      device!.dds.done.whenComplete(
-                        () => throw Exception('DDS shut down too early'),
-                      ),
-                  ])
-                  as FlutterVmService?;
-        } on Exception catch (exception) {
-          globals.printTrace('Fail to connect to service protocol: $vmServiceUri: $exception');
-          if (!completer.isCompleted && !_isListeningForVmServiceUri!) {
-            completer.completeError('failed to connect to $vmServiceUri $exception');
+          service = await _vmServiceConnector(vmServiceUri, logger: logger);
+          await service.dispose();
+          break;
+        } on vm_service.RPCError catch (e) {
+          if (!e.isConnectionDisposedException) {
+            logger.printTrace('Fail to connect to service protocol: $vmServiceUri: $e');
+            rethrow;
           }
-          return;
+          // It's possible (but unlikely) that two DDS instances can try and start at the same
+          // time (e.g., a "flutter run" is initiated while an existing "flutter attach" is
+          // waiting for a target to attach to). This can lead to the initial VM service connection
+          // failing for one of the processes when the VM service disconnects it after the other
+          // instance successfully invoked the "_yieldControlToDDS" RPC.
+          //
+          // To handle this, we retry connecting to the VM service, which should successfully
+          // be redirected to the DDS instance.
+          //
+          // See https://github.com/flutter/flutter/issues/169265 for details.
+          if (attempts == kMaxAttempts) {
+            logger.printTrace(
+              'Failed to make initial connection to VM Service (attempt $attempts of $kMaxAttempts).',
+            );
+            logger.printTrace('Fail to connect to service protocol: $vmServiceUri: $e');
+            throw Exception('failed to connect to $vmServiceUri $e');
+          }
+          // Exponential backoff.
+          final int backoffPeriod = (1 << (attempts - 1)) * 100;
+          logger.printTrace(
+            'Failed to make initial connection to VM Service (attempt $attempts of $kMaxAttempts). '
+            'Retrying in ${backoffPeriod}ms...',
+          );
+          await Future<void>.delayed(Duration(milliseconds: backoffPeriod));
+        } on Exception catch (e) {
+          logger.printTrace('Fail to connect to service protocol: $vmServiceUri: $e');
+          rethrow;
         }
-        if (completer.isCompleted) {
-          return;
-        }
-        globals.printTrace('Successfully connected to service protocol: $vmServiceUri');
+      }
 
-        vmService = service;
-        await (await device!.getLogReader(app: package)).provideVmService(vmService!);
-        completer.complete();
-        await subscription.cancel();
-      },
-      onError: (dynamic error) {
-        globals.printTrace('Fail to handle VM Service URI: $error');
-      },
-      onDone: () {
-        _isListeningForVmServiceUri = false;
-        if (!completer.isCompleted && !isWaitingForVm) {
-          completer.completeError(Exception('connection to device ended too early'));
+      for (var attempts = 1; attempts <= kMaxAttempts; ++attempts) {
+        // This try block is meant to catch errors that occur during DDS startup
+        // (e.g., failure to bind to a port, failure to connect to the VM service,
+        // attaching to a VM service with existing clients, etc.).
+        try {
+          await device!.dds.startDartDevelopmentServiceFromDebuggingOptions(
+            vmServiceUri,
+            artifacts: artifacts,
+            debuggingOptions: debuggingOptions,
+            appName:
+                'Kind: Flutter - Device: ${device!.displayName} - '
+                'Package: ${projectFactory.fromDirectory(fs.currentDirectory).manifest.appName}',
+          );
+          break;
+        } on DartDevelopmentServiceException catch (e) {
+          if (e.errorCode == DartDevelopmentServiceException.existingDdsInstanceError) {
+            existingDds = true;
+            break;
+          }
+          // It's possible (but unlikely) that two DDS instances can try and start at the same
+          // time (e.g., a "flutter run" is initiated while an existing "flutter attach" is
+          // waiting for a target to attach to). This leads to DDS failing to initialize for
+          // one of the processes when the VM service disconnects it after the other instance
+          // successfully invoked the "_yieldControlToDDS" RPC.
+          //
+          // To handle this, we retry to start DDS after a short delay, which should result in
+          // an existingDdsInstanceError if the failure to start was due to a startup race.
+          //
+          // See https://github.com/flutter/flutter/issues/169265 for details.
+          if (attempts == kMaxAttempts) {
+            logger.printTrace('Failed to start DDS (attempt $attempts of $kMaxAttempts).');
+            logger.printTrace('Fail to connect to service protocol: $vmServiceUri: $e');
+            throw Exception('failed to connect to $vmServiceUri $e');
+          }
+          // Exponential backoff.
+          final int backoffPeriod = (1 << (attempts - 1)) * 100;
+          logger.printTrace(
+            'Failed to start DDS (attempt $attempts of $kMaxAttempts). '
+            'Retrying in ${backoffPeriod}ms...',
+          );
+          await Future<void>.delayed(Duration(milliseconds: backoffPeriod));
+        } on ToolExit {
+          rethrow;
+        } on Exception catch (e) {
+          logger.printTrace('Fail to connect to service protocol: $vmServiceUri: $e');
+          throw Exception('failed to connect to $vmServiceUri $e');
         }
-      },
-    );
-    _isListeningForVmServiceUri = true;
-    return completer.future;
+      }
+    }
+    // This second try block handles cases where the VM service connection goes down
+    // before flutter_tools connects to DDS. The DDS `done` future completes when DDS
+    // shuts down, including after an error. If `done` completes before `connectToVmService`,
+    // something went wrong that caused DDS to shutdown early.
+    try {
+      service = await Future.any<dynamic>(<Future<dynamic>>[
+        _vmServiceConnector(
+          debuggingOptions.enableDds ? (device!.dds.uri ?? vmServiceUri) : vmServiceUri,
+          reloadSources: reloadSources,
+          restart: restart,
+          compileExpression: compileExpression,
+          flutterProject: projectFactory.fromDirectory(fs.currentDirectory),
+          flutterVersion: flutterVersion,
+          printStructuredErrorLogMethod: printStructuredErrorLogMethod,
+          device: device,
+          logger: logger,
+        ),
+        if (!existingDds)
+          device!.dds.done.whenComplete(() => throw Exception('DDS shut down too early')),
+      ]) as FlutterVmService?;
+    } on Exception catch (exception) {
+      logger.printTrace('Fail to connect to service protocol: $vmServiceUri: $exception');
+      rethrow;
+    }
+    logger.printTrace('Successfully connected to service protocol: $vmServiceUri');
+
+    vmService = service;
+    if (debuggingOptions.enableDds && !existingDds) {
+      // Don't await this as service extensions won't return if the target
+      // isolate is paused on start.
+      unawaited(device!.dds.invokeServiceExtensions(this));
+    }
+    if ((existingDds || !debuggingOptions.enableDds) &&
+        debuggingOptions.devToolsServerAddress != null) {
+      // Don't await this as service extensions won't return if the target
+      // isolate is paused on start.
+      unawaited(
+        device!.dds.maybeCallDevToolsUriServiceExtension(
+          device: this,
+          uri: debuggingOptions.devToolsServerAddress,
+        ),
+      );
+    }
+
+    await (await device!.getLogReader(app: package)).provideVmService(vmService!);
   }
 
   Future<void> exitApps({
@@ -420,21 +391,12 @@ class FlutterDevice {
 
   Future<Uri?> setupDevFS(String fsName, Directory rootDirectory) {
     // One devFS per device. Shared by all running instances.
-    devFS = DevFS(
-      vmService!,
-      fsName,
-      rootDirectory,
-      osUtils: globals.os,
-      fileSystem: globals.fs,
-      logger: globals.logger,
-      processManager: globals.processManager,
-      artifacts: globals.artifacts!,
-      buildMode: buildInfo.mode,
-    );
+    devFS = DevFS(vmService!, fsName, rootDirectory, buildMode: buildInfo.mode, context: context);
     return devFS!.create();
   }
 
   Future<void> startEchoingDeviceLog(DebuggingOptions debuggingOptions) async {
+    final Logger logger = context.logger;
     if (_loggingSubscription != null) {
       return;
     }
@@ -443,14 +405,24 @@ class FlutterDevice {
       logStream = (device! as IOSDevice)
           .getLogReader(app: package as IOSApp?, usingCISystem: debuggingOptions.usingCISystem)
           .logLines;
+    } else if (device is AndroidDevice) {
+      logStream = (await (device! as AndroidDevice).getLogReader(
+        app: package,
+        adbLogFiltering: debuggingOptions.adbLogFiltering,
+      )).logLines;
     } else {
       logStream = (await device!.getLogReader(app: package)).logLines;
     }
-    _loggingSubscription = logStream.listen((String line) {
-      if (!line.contains(globals.kVMServiceMessageRegExp)) {
-        globals.printStatus(line, wrap: false);
-      }
-    });
+    _loggingSubscription = logStream.listen(
+      (String line) {
+        if (!line.contains(kVMServiceMessageRegExp)) {
+          logger.printStatus(line, wrap: false);
+        }
+      },
+      onError: (Object error, StackTrace stackTrace) {
+        logger.printTrace('Error on device log stream: $error\n$stackTrace');
+      },
+    );
   }
 
   Future<void> stopEchoingDeviceLog() async {
@@ -462,28 +434,43 @@ class FlutterDevice {
   }
 
   Future<int> runHot({required HotRunner hotRunner, String? route}) async {
+    final FlutterDeviceContext(
+      :FileSystem fs,
+      :Logger logger,
+      :FlutterProjectFactory projectFactory,
+    ) = context;
     final prebuiltMode = hotRunner.applicationBinary != null;
     final String modeName = hotRunner.debuggingOptions.buildInfo.mode.friendlyName;
-    globals.printStatus(
-      'Launching ${getDisplayPath(hotRunner.mainPath, globals.fs)} '
+    logger.printStatus(
+      'Launching ${getDisplayPath(hotRunner.mainPath, fs)} '
       'on ${device!.displayName} in $modeName mode...',
     );
 
-    final TargetPlatform targetPlatform = await device!.targetPlatform;
-    package = await ApplicationPackageFactory.instance!.getPackageForPlatform(
-      targetPlatform,
+    package = await hotRunner.applicationPackageFactory.getPackageForDevice(
+      device!,
       buildInfo: hotRunner.debuggingOptions.buildInfo,
       applicationBinary: hotRunner.applicationBinary,
     );
     final ApplicationPackage? applicationPackage = package;
 
     if (applicationPackage == null) {
+      if (device case final ExtensionBackedDevice extensionDevice) {
+        logger.printError(
+          'No application found for ${await extensionDevice.targetPlatformDisplayName}.',
+        );
+        return 1;
+      }
+      final TargetPlatform targetPlatform = await device!.targetPlatform;
       var message = 'No application found for $targetPlatform.';
-      final String? hint = await getMissingPackageHintForPlatform(targetPlatform);
+      final String? hint = await getMissingPackageHintForPlatform(
+        targetPlatform,
+        fileSystem: fs,
+        projectFactory: projectFactory,
+      );
       if (hint != null) {
         message += '\n$hint';
       }
-      globals.printError(message);
+      logger.printError(message);
       return 1;
     }
     devFSWriter = device!.createDevFSWriter(applicationPackage, userIdentifier);
@@ -506,34 +493,47 @@ class FlutterDevice {
     final LaunchResult result = await futureResult;
 
     if (!result.started) {
-      globals.printError('Error launching application on ${device!.displayName}.');
+      logger.printError('Error launching application on ${device!.displayName}.');
       await stopEchoingDeviceLog();
       return 2;
     }
     if (result.hasVmService) {
-      vmServiceUris = Stream<Uri?>.value(result.vmServiceUri).asBroadcastStream();
-    } else {
-      vmServiceUris = const Stream<Uri>.empty().asBroadcastStream();
+      vmServiceUri = Future<Uri>.value(result.vmServiceUri!);
     }
     return 0;
   }
 
   Future<int> runCold({required ColdRunner coldRunner, String? route}) async {
-    final TargetPlatform targetPlatform = await device!.targetPlatform;
-    package = await ApplicationPackageFactory.instance!.getPackageForPlatform(
-      targetPlatform,
+    final FlutterDeviceContext(
+      :FileSystem fs,
+      :Logger logger,
+      :FlutterProjectFactory projectFactory,
+    ) = context;
+    package = await coldRunner.applicationPackageFactory.getPackageForDevice(
+      device!,
       buildInfo: coldRunner.debuggingOptions.buildInfo,
       applicationBinary: coldRunner.applicationBinary,
     );
     final ApplicationPackage? applicationPackage = package;
 
     if (applicationPackage == null) {
+      if (device case final ExtensionBackedDevice extensionDevice) {
+        logger.printError(
+          'No application found for ${await extensionDevice.targetPlatformDisplayName}.',
+        );
+        return 1;
+      }
+      final TargetPlatform targetPlatform = await device!.targetPlatform;
       var message = 'No application found for $targetPlatform.';
-      final String? hint = await getMissingPackageHintForPlatform(targetPlatform);
+      final String? hint = await getMissingPackageHintForPlatform(
+        targetPlatform,
+        fileSystem: fs,
+        projectFactory: projectFactory,
+      );
       if (hint != null) {
         message += '\n$hint';
       }
-      globals.printError(message);
+      logger.printError(message);
       return 1;
     }
 
@@ -541,8 +541,8 @@ class FlutterDevice {
 
     final String modeName = coldRunner.debuggingOptions.buildInfo.mode.friendlyName;
     final prebuiltMode = coldRunner.applicationBinary != null;
-    globals.printStatus(
-      'Launching ${getDisplayPath(coldRunner.mainPath, globals.fs)} '
+    logger.printStatus(
+      'Launching ${getDisplayPath(coldRunner.mainPath, fs)} '
       'on ${device!.displayName} in $modeName mode...',
     );
 
@@ -562,14 +562,12 @@ class FlutterDevice {
     );
 
     if (!result.started) {
-      globals.printError('Error running application on ${device!.displayName}.');
+      logger.printError('Error running application on ${device!.displayName}.');
       await stopEchoingDeviceLog();
       return 2;
     }
     if (result.hasVmService) {
-      vmServiceUris = Stream<Uri?>.value(result.vmServiceUri).asBroadcastStream();
-    } else {
-      vmServiceUris = const Stream<Uri>.empty().asBroadcastStream();
+      vmServiceUri = Future<Uri>.value(result.vmServiceUri!);
     }
     return 0;
   }
@@ -586,7 +584,12 @@ class FlutterDevice {
     required List<Uri> invalidatedFiles,
     required PackageConfig packageConfig,
   }) async {
-    final Status devFSStatus = globals.logger.startProgress(
+    final FlutterDeviceContext(
+      :FileSystem fs,
+      :Logger logger,
+      :FlutterProjectFactory projectFactory,
+    ) = context;
+    final Status devFSStatus = logger.startProgress(
       'Syncing files to device ${device!.displayName}...',
       progressId: 'devFS.update',
     );
@@ -607,14 +610,16 @@ class FlutterDevice {
         packageConfig: packageConfig,
         devFSWriter: devFSWriter,
         shaderCompiler: developmentShaderCompiler,
-        dartPluginRegistrant: FlutterProject.current().dartPluginRegistrant,
+        dartPluginRegistrant: projectFactory
+            .fromDirectory(fs.currentDirectory)
+            .dartPluginRegistrant,
       );
     } on DevFSException {
       devFSStatus.cancel();
       return UpdateFSReport();
     }
     devFSStatus.stop();
-    globals.printTrace('Synced ${getSizeAsPlatformMB(report.syncedBytes)}.');
+    logger.printTrace('Synced ${getSizeAsPlatformMB(report.syncedBytes)}.');
     return report;
   }
 
@@ -624,6 +629,192 @@ class FlutterDevice {
     } else {
       await generator?.reject();
     }
+  }
+
+  Future<void> handleHotRestart() async {
+    await device?.dds.handleHotRestart(this);
+  }
+
+  /// Whether this device establishes its VM Service connection asynchronously
+  /// after [runHot] completes rather than returning a synchronous VM Service URI.
+  bool get defersServiceProtocolConnection => false;
+
+  /// Prepares any device-owned resources (such as a custom DevFS) before
+  /// [HotRunner] runs source generators and the initial DevFS update.
+  Future<void> prepareHotLaunch({required HotRunner hotRunner}) async {}
+
+  /// Begins listening for and attaching a deferred debug connection after
+  /// [runHot] has launched the application.
+  void attachDeferredConnection({
+    required HotRunner hotRunner,
+    required void Function(DebugConnectionInfo) onConnected,
+    required void Function() onDisconnected,
+    ReloadSources? reloadSources,
+  }) {}
+
+  /// Translates device-specific startup or debug-connection exceptions into a
+  /// [ToolExit], or rethrows [error] with [stackTrace] when unhandled.
+  Never handleConnectionException(Exception error, StackTrace stackTrace) {
+    Error.throwWithStackTrace(error, stackTrace);
+  }
+
+  /// Whether [HotRunner] should invoke [reloadDeviceSources] even when
+  /// [ProjectFileInvalidator] reports zero invalidated Dart source files.
+  bool get alwaysReloadSources => false;
+
+  /// The `Event.timing` `variableName` recorded on a successful hot restart.
+  String get hotRestartTimingVariableName => 'restart';
+
+  /// Whether this device supports restarting the application under a runner
+  /// configured with [hotMode].
+  ///
+  /// Defaults to requiring [hotMode], a debug build, [supportsDebugRuntime],
+  /// and [Device.supportsHotRestart]. Subclasses (such as web) may override
+  /// this to allow full rebuild-and-reload restarts when [hotMode] is `false`.
+  bool supportsRestart({required bool hotMode}) =>
+      hotMode && buildInfo.isDebug && supportsDebugRuntime && (device?.supportsHotRestart ?? false);
+
+  /// Performs a device-specific restart when non-null (`true` if an active
+  /// client was restarted, `false` if no client was connected), or returns
+  /// `null` to use [HotRunner]'s standard VM isolate restart flow.
+  ///
+  /// Subclasses that return `true` from [supportsRestart] when `hotMode` is
+  /// `false` must return a non-null result when called by [ColdRunner].
+  Future<bool?> performRestart({required ResidentRunner runner}) async => null;
+
+  /// Reloads sources for all active isolates on this device, or returns `null`
+  /// when recompilation succeeded while no client is connected.
+  Future<List<Future<vm_service.ReloadReport>>?> reloadDeviceSources(
+    String entryPath, {
+    bool? pause = false,
+  }) async {
+    final deviceEntryUri = '${devFS!.baseUri!.resolve(entryPath)}';
+    final vm_service.VM vm = await vmService!.service.getVM();
+    return <Future<vm_service.ReloadReport>>[
+      for (final vm_service.IsolateRef isolateRef in vm.isolates!)
+        vmService!.service.reloadSources(isolateRef.id!, pause: pause, rootLibUri: deviceEntryUri),
+    ];
+  }
+
+  /// Whether this device supports the Flutter performance overlay.
+  bool get supportsPerformanceOverlay => true;
+
+  /// Whether this device supports capturing screenshots through the VM Service
+  /// when native device screenshots are unavailable.
+  bool get supportsVmServiceScreenshot => false;
+
+  /// Captures a PNG screenshot over the VM Service, or returns `null` when
+  /// unavailable or when the RPC fails.
+  Future<Uint8List?> takeVmServiceScreenshot() async => null;
+
+  /// Whether this device supports VM debug and profile runtime capabilities
+  /// (false for static compilation targets such as WebAssembly).
+  bool get supportsDebugRuntime => true;
+
+  /// Whether this device exposes the VM Service protocol in profile mode.
+  bool get supportsProfileServiceProtocol => true;
+
+  /// Whether this device uses the shared Dart plugin registry during source
+  /// generation.
+  bool get usesSharedDartPluginRegistry => true;
+
+  /// Whether this device supports reloading shaders and shader bundles during
+  /// hot reload.
+  bool get supportsShaderReload => true;
+
+  /// Whether this device's VM Service supports querying an isolate's pause
+  /// event via `getIsolatePauseEvent`.
+  bool get supportsIsolatePauseEventLookup => true;
+
+  /// Whether this device should run under [HotRunner] instead of [ColdRunner]
+  /// given whether hot reload was requested via [hotMode].
+  bool usesHotRunner({required bool hotMode}) => hotMode;
+
+  /// Launches DevTools in a browser for this device, returning whether the
+  /// launch is supported and succeeded.
+  bool launchDevToolsInBrowser() => device!.dds.launchDevToolsInBrowser(this);
+
+  /// Returns the extra front-end compiler options used to compute the cached
+  /// initial dill path for [buildInfo].
+  List<String> extraFrontEndOptionsForCache(BuildInfo buildInfo) => buildInfo.extraFrontEndOptions;
+
+  /// Invokes the Flutter service extension [method] with [params] on the first
+  /// available Flutter view for this device.
+  Future<void> invokeExtensionRpcOnFirstView(
+    String method, {
+    required Map<String, Object?> params,
+  }) async {
+    final List<FlutterView> views = await vmService!.getFlutterViews();
+    if (views.isEmpty) {
+      return;
+    }
+    await vmService!.invokeFlutterExtensionRpcRaw(
+      method,
+      args: params,
+      isolateId: views.first.uiIsolate!.id,
+    );
+  }
+
+  /// Configures the asset directory path on this device's VM Service before
+  /// dirty assets are evicted and reloaded.
+  Future<void> confirmAssetDirectory(List<FlutterView> views) async {
+    final DevFS? currentDevFS = devFS;
+    if (currentDevFS == null || currentDevFS.hasSetAssetDirectory) {
+      return;
+    }
+    final FlutterDeviceContext(:Config config, :FileSystem fs, :Logger logger, :Platform platform) =
+        context;
+    final Uri deviceAssetsDirectoryUri = currentDevFS.baseUri!.resolveUri(
+      fs.path.toUri(getAssetBuildDirectory(config, fs)),
+    );
+    final List<FlutterView> activeViews = views
+        .where((FlutterView view) => view.uiIsolate != null)
+        .toList();
+    await Future.wait<void>(
+      activeViews.map<Future<void>>(
+        (FlutterView view) => vmService!.setAssetDirectory(
+          assetsDirectory: deviceAssetsDirectoryUri,
+          uiIsolateId: view.uiIsolate!.id,
+          viewId: view.id,
+          windows:
+              (targetPlatform == TargetPlatform.tester && platform.isWindows) ||
+              targetPlatform.os == .windows,
+        ),
+      ),
+    );
+    for (final view in activeViews) {
+      logger.printTrace('Set asset directory in $view.');
+    }
+    currentDevFS.hasSetAssetDirectory = true;
+  }
+
+  /// Destroys and clears [devFS], timing out and tracing any errors so exit
+  /// paths cannot hang on a disconnected device.
+  Future<void> destroyDevFS() async {
+    final DevFS? currentDevFS = devFS;
+    devFS = null;
+    if (currentDevFS == null) {
+      return;
+    }
+    // Cleanup the devFS, but don't wait indefinitely.
+    // We ignore any errors, because it's not clear what we would do anyway.
+    await currentDevFS
+        .destroy()
+        .timeout(_kDevFsDestroyTimeout)
+        .then<void>(
+          (Object? _) {},
+          onError: (Object? error, StackTrace stackTrace) {
+            context.logger.printTrace('Ignored error while cleaning up DevFS: $error\n$stackTrace');
+          },
+        );
+  }
+
+  /// Releases resources owned by this [FlutterDevice], including its [devFS]
+  /// and underlying [device].
+  @mustCallSuper
+  Future<void> dispose() async {
+    await destroyDevFS();
+    await device?.dispose();
   }
 }
 
@@ -663,8 +854,11 @@ abstract class ResidentHandlers {
   /// Whether an application can be detached without being stopped.
   bool get supportsDetach;
 
-  // TODO(bkonyi): remove when ready to serve DevTools from DDS.
-  ResidentDevtoolsHandler? get residentDevtoolsHandler;
+  /// Whether a hot reload should be treated as a hot restart.
+  ///
+  /// This is used by platforms like web where hot reload must always perform
+  /// a full restart instead of updating code in-place.
+  bool get reloadIsRestart;
 
   @protected
   Logger get logger;
@@ -692,107 +886,76 @@ abstract class ResidentHandlers {
   }
 
   /// Dump the application's current widget tree to the terminal.
-  Future<bool> debugDumpApp() async {
-    if (!supportsServiceProtocol) {
-      return false;
-    }
-    for (final FlutterDevice? device in flutterDevices) {
-      final List<FlutterView> views = await device!.vmService!.getFlutterViews();
-      for (final view in views) {
-        final String data = await device.vmService!.flutterDebugDumpApp(
-          isolateId: view.uiIsolate!.id!,
-        );
-        logger.printStatus(data);
-      }
-    }
-    return true;
-  }
+  Future<bool> debugDumpApp() => _debugDumpTree(
+    (FlutterVmService vmService, String isolateId) =>
+        vmService.flutterDebugDumpApp(isolateId: isolateId),
+  );
 
   /// Dump the application's current render tree to the terminal.
-  Future<bool> debugDumpRenderTree() async {
-    if (!supportsServiceProtocol) {
-      return false;
-    }
-    for (final FlutterDevice? device in flutterDevices) {
-      final List<FlutterView> views = await device!.vmService!.getFlutterViews();
-      for (final view in views) {
-        final String data = await device.vmService!.flutterDebugDumpRenderTree(
-          isolateId: view.uiIsolate!.id!,
-        );
-        logger.printStatus(data);
-      }
-    }
-    return true;
-  }
+  Future<bool> debugDumpRenderTree() => _debugDumpTree(
+    (FlutterVmService vmService, String isolateId) =>
+        vmService.flutterDebugDumpRenderTree(isolateId: isolateId),
+  );
 
   /// Dump the application's current layer tree to the terminal.
   Future<bool> debugDumpLayerTree() async {
-    if (!supportsServiceProtocol || !isRunningDebug) {
+    if (!isRunningDebug) {
       return false;
     }
-    for (final FlutterDevice? device in flutterDevices) {
-      final List<FlutterView> views = await device!.vmService!.getFlutterViews();
-      for (final view in views) {
-        final String data = await device.vmService!.flutterDebugDumpLayerTree(
-          isolateId: view.uiIsolate!.id!,
-        );
-        logger.printStatus(data);
-      }
-    }
-    return true;
+    return _debugDumpTree(
+      (FlutterVmService vmService, String isolateId) =>
+          vmService.flutterDebugDumpLayerTree(isolateId: isolateId),
+    );
   }
 
+  /// Dump the application's current focus tree to the terminal.
   Future<bool> debugDumpFocusTree() async {
-    if (!supportsServiceProtocol || !isRunningDebug) {
+    if (!isRunningDebug) {
       return false;
     }
-    for (final FlutterDevice? device in flutterDevices) {
-      final List<FlutterView> views = await device!.vmService!.getFlutterViews();
-      for (final view in views) {
-        final String data = await device.vmService!.flutterDebugDumpFocusTree(
-          isolateId: view.uiIsolate!.id!,
-        );
-        logger.printStatus(data);
-      }
-    }
-    return true;
+    return _debugDumpTree(
+      (FlutterVmService vmService, String isolateId) =>
+          vmService.flutterDebugDumpFocusTree(isolateId: isolateId),
+    );
   }
 
   /// Dump the application's current semantics tree to the terminal.
   ///
   /// If semantics are not enabled, nothing is returned.
-  Future<bool> debugDumpSemanticsTreeInTraversalOrder() async {
-    if (!supportsServiceProtocol) {
-      return false;
-    }
-    for (final FlutterDevice? device in flutterDevices) {
-      final List<FlutterView> views = await device!.vmService!.getFlutterViews();
-      for (final view in views) {
-        final String data = await device.vmService!.flutterDebugDumpSemanticsTreeInTraversalOrder(
-          isolateId: view.uiIsolate!.id!,
-        );
-        logger.printStatus(data);
-      }
-    }
-    return true;
-  }
+  Future<bool> debugDumpSemanticsTreeInTraversalOrder() => _debugDumpTree(
+    (FlutterVmService vmService, String isolateId) =>
+        vmService.flutterDebugDumpSemanticsTreeInTraversalOrder(isolateId: isolateId),
+  );
 
   /// Dump the application's current semantics tree to the terminal.
   ///
   /// If semantics are not enabled, nothing is returned.
-  Future<bool> debugDumpSemanticsTreeInInverseHitTestOrder() async {
+  Future<bool> debugDumpSemanticsTreeInInverseHitTestOrder() => _debugDumpTree(
+    (FlutterVmService vmService, String isolateId) =>
+        vmService.flutterDebugDumpSemanticsTreeInInverseHitTestOrder(isolateId: isolateId),
+  );
+
+  /// Returns whether at least one Flutter view was dumped.
+  Future<bool> _debugDumpTree(
+    Future<String> Function(FlutterVmService vmService, String isolateId) dumpCall,
+  ) async {
     if (!supportsServiceProtocol) {
       return false;
     }
+    var dumped = false;
     for (final FlutterDevice? device in flutterDevices) {
-      final List<FlutterView> views = await device!.vmService!.getFlutterViews();
-      for (final view in views) {
-        final String data = await device.vmService!
-            .flutterDebugDumpSemanticsTreeInInverseHitTestOrder(isolateId: view.uiIsolate!.id!);
-        logger.printStatus(data);
+      if (device?.vmService case final vmService?) {
+        final List<FlutterView> views = await vmService.getFlutterViews();
+        for (final view in views) {
+          if (view.uiIsolate?.id case final isolateId?) {
+            final String data = await dumpCall(vmService, isolateId);
+            logger.printStatus(data);
+            dumped = true;
+          }
+        }
       }
     }
-    return true;
+    return dumped;
   }
 
   /// Toggle the "paint size" debugging feature.
@@ -811,13 +974,13 @@ abstract class ResidentHandlers {
 
   /// Toggle the performance overlay.
   ///
-  /// This is not supported in web mode.
+  /// Devices where [FlutterDevice.supportsPerformanceOverlay] is false are skipped.
   Future<bool> debugTogglePerformanceOverlayOverride() async {
     if (!supportsServiceProtocol) {
       return false;
     }
     for (final FlutterDevice? device in flutterDevices) {
-      if (device!.targetPlatform == TargetPlatform.web_javascript) {
+      if (!device!.supportsPerformanceOverlay) {
         continue;
       }
       final List<FlutterView> views = await device.vmService!.getFlutterViews();
@@ -903,8 +1066,13 @@ abstract class ResidentHandlers {
     if (!supportsServiceProtocol || !isRunningDebug) {
       return false;
     }
-    final List<FlutterView> views = await flutterDevices.first!.vmService!.getFlutterViews();
-    final String from = await flutterDevices.first!.vmService!.flutterPlatformOverride(
+    final FlutterVmService? vmService = flutterDevices.firstOrNull?.vmService;
+    if (vmService == null) {
+      logger.printStatus('Platform toggle is not supported for this device.', emphasis: true);
+      return false;
+    }
+    final List<FlutterView> views = await vmService.getFlutterViews();
+    final String from = await vmService.flutterPlatformOverride(
       isolateId: views.first.uiIsolate!.id!,
     );
     final String to = nextPlatform(from);
@@ -935,7 +1103,8 @@ abstract class ResidentHandlers {
   /// if an error occurs after the data has already been received, such as
   /// from restoring the debug banner.
   Future<void> screenshot(FlutterDevice device) async {
-    if (!device.device!.supportsScreenshot && !supportsServiceProtocol) {
+    if (!device.device!.supportsScreenshot &&
+        !(supportsServiceProtocol && device.supportsVmServiceScreenshot)) {
       return;
     }
     final Status status = logger.startProgress(
@@ -948,7 +1117,14 @@ abstract class ResidentHandlers {
       if (device.device!.supportsScreenshot) {
         result = await _toggleDebugBanner(device, () => device.device!.takeScreenshot(outputFile));
       } else {
-        result = await _takeVmServiceScreenshot(device, outputFile);
+        assert(supportsServiceProtocol);
+        result = await _toggleDebugBanner(device, () async {
+          final Uint8List? bytes = await device.takeVmServiceScreenshot();
+          if (bytes == null) {
+            throw Exception('Failed to take screenshot');
+          }
+          outputFile.writeAsBytesSync(bytes);
+        });
       }
       if (!result) {
         return;
@@ -962,24 +1138,6 @@ abstract class ResidentHandlers {
       status.cancel();
       logger.printError('Error taking screenshot: $error');
     }
-  }
-
-  Future<bool> _takeVmServiceScreenshot(FlutterDevice device, File outputFile) async {
-    if (device.targetPlatform != TargetPlatform.web_javascript) {
-      return false;
-    }
-    assert(supportsServiceProtocol);
-
-    return _toggleDebugBanner(device, () async {
-      final vm_service.Response? response = await device.vmService!.callMethodWrapper(
-        'ext.dwds.screenshot',
-      );
-      if (response == null) {
-        throw Exception('Failed to take screenshot');
-      }
-      final data = response.json!['data'] as String;
-      outputFile.writeAsBytesSync(base64.decode(data));
-    });
   }
 
   Future<bool> _toggleDebugBanner(FlutterDevice device, Future<void> Function() cb) async {
@@ -1034,55 +1192,70 @@ abstract class ResidentHandlers {
 abstract class ResidentRunner extends ResidentHandlers {
   ResidentRunner(
     this.flutterDevices, {
-    required this.target,
+    required this.context,
     required this.debuggingOptions,
+    required this.target,
+    this.dartBuilder,
+    String? dillOutputPath,
+    this.hotMode = true,
+    this.machine = false,
     String? projectRootPath,
     this.stayResident = true,
-    this.hotMode = true,
-    String? dillOutputPath,
-    this.machine = false,
-    ResidentDevtoolsHandlerFactory devtoolsHandler = createDefaultHandler,
-    CommandHelp? commandHelp,
-  }) : mainPath = globals.fs.file(target).absolute.path,
+  }) : mainPath = context.fs.file(target).absolute.path,
        packagesFilePath = debuggingOptions.buildInfo.packageConfigPath,
-       projectRootPath = projectRootPath ?? globals.fs.currentDirectory.path,
+       projectRootPath = projectRootPath ?? context.fs.currentDirectory.path,
        _dillOutputPath = dillOutputPath,
        artifactDirectory = dillOutputPath == null
-           ? globals.fs.systemTempDirectory.createTempSync('flutter_tool.')
-           : globals.fs.file(dillOutputPath).parent,
-       assetBundle = AssetBundleFactory.instance.createBundle(),
-       commandHelp =
-           commandHelp ??
-           CommandHelp(
-             logger: globals.logger,
-             terminal: globals.terminal,
-             platform: globals.platform,
-             outputPreferences: globals.outputPreferences,
-           ) {
+           ? context.fs.systemTempDirectory.createTempSync('flutter_tool.')
+           : context.fs.file(dillOutputPath).parent,
+       assetBundle = context.assetBundleFactory.createBundle(),
+       commandHelp = CommandHelp(
+         logger: context.logger,
+         terminal: context.terminal,
+         platform: context.platform,
+         outputPreferences: context.outputPreferences,
+       ) {
     if (!artifactDirectory.existsSync()) {
       artifactDirectory.createSync(recursive: true);
     }
-    // TODO(bkonyi): remove when ready to serve DevTools from DDS.
-    _residentDevtoolsHandler = devtoolsHandler(
-      DevtoolsLauncher.instance,
-      this,
-      globals.logger,
-      ChromiumLauncher(
-        fileSystem: globals.fs,
-        platform: globals.platform,
-        processManager: globals.processManager,
-        operatingSystemUtils: globals.os,
-        browserFinder: findChromeExecutable,
-        logger: globals.logger,
-      ),
-    );
   }
 
-  @override
-  Logger get logger => globals.logger;
+  /// The injected dependencies used by this runner.
+  @protected
+  final ResidentRunnerContext context;
 
   @override
-  FileSystem get fileSystem => globals.fs;
+  Logger get logger => context.logger;
+
+  @override
+  FileSystem get fileSystem => context.fs;
+
+  @protected
+  Platform get platform => context.platform;
+  @protected
+  Terminal get terminal => context.terminal;
+  @protected
+  OutputPreferences get outputPreferences => context.outputPreferences;
+  @protected
+  Artifacts get artifacts => context.artifacts;
+  @protected
+  Config get config => context.config;
+  @protected
+  Cache get cache => context.cache;
+  @protected
+  FlutterVersion get flutterVersion => context.flutterVersion;
+  @protected
+  ProcessManager get processManager => context.processManager;
+  @protected
+  OperatingSystemUtils get osUtils => context.os;
+  Analytics get analytics => context.analytics;
+  ApplicationPackageFactory get applicationPackageFactory => context.applicationPackageFactory;
+  BuildTargets get buildTargets => context.buildTargets;
+  BuildSystem get buildSystem => context.buildSystem;
+  FeatureFlags get featureFlags => context.featureFlags;
+  WebCompileContext get webCompileContext => context;
+  @protected
+  Xcode get xcode => context.xcode;
 
   @override
   final List<FlutterDevice> flutterDevices;
@@ -1104,20 +1277,46 @@ abstract class ResidentRunner extends ResidentHandlers {
   final CommandHelp commandHelp;
   final bool machine;
 
-  // TODO(bkonyi): remove when ready to serve DevTools from DDS.
-  @override
-  ResidentDevtoolsHandler? get residentDevtoolsHandler => _residentDevtoolsHandler;
-  ResidentDevtoolsHandler? _residentDevtoolsHandler;
-
   var _exited = false;
+  var _detached = false;
   var _finished = Completer<int>();
   BuildResult? _lastBuild;
-  Environment? _environment;
+
+  late final _environment = Environment(
+    artifacts: artifacts,
+    logger: logger,
+    cacheDir: cache.getRoot(),
+    engineVersion: flutterVersion.engineRevision,
+    fileSystem: fileSystem,
+    flutterRootDir: fileSystem.directory(cache.flutterRoot),
+    outputDir: fileSystem.directory(getBuildDirectory(config, fileSystem)),
+    processManager: processManager,
+    platform: platform,
+    analytics: analytics,
+    androidSdkBuilder: null,
+    featureFlags: featureFlags,
+    projectFactory: context.projectFactory,
+    visualStudio: context.visualStudio,
+    xcode: xcode,
+    projectDir: fileSystem.directory(projectRootPath),
+    packageConfigPath: debuggingOptions.buildInfo.packageConfigPath,
+    generateDartPluginRegistry: generateDartPluginRegistry,
+    defines: <String, String>{
+      // Needed for Dart plugin registry generation.
+      kTargetFile: mainPath,
+      kBuildMode: debuggingOptions.buildInfo.mode.cliName,
+    },
+  );
+
+  Environment get environment => _environment;
+
+  /// Can dispatch [FlutterHookRunner.runHooks] to get new assets from the hooks.
+  final FlutterHookRunner? dartBuilder;
 
   @override
   bool hotMode;
 
-  /// Returns true if every device is streaming vmService URIs.
+  /// Returns true if every device is waiting on a VM Service URI.
   bool get isWaitingForVmService {
     return flutterDevices.every((FlutterDevice? device) {
       return device!.isWaitingForVmService;
@@ -1125,7 +1324,7 @@ abstract class ResidentRunner extends ResidentHandlers {
   }
 
   String get dillOutputPath =>
-      _dillOutputPath ?? globals.fs.path.join(artifactDirectory.path, 'app.dill');
+      _dillOutputPath ?? fileSystem.path.join(artifactDirectory.path, 'app.dill');
   String getReloadPath({bool resetCompiler = false, required bool swap}) {
     if (!resetCompiler) {
       return 'main.dart.incremental.dill';
@@ -1141,27 +1340,35 @@ abstract class ResidentRunner extends ResidentHandlers {
   /// - [attach] is used to explicitly connect to an already running app.
   @protected
   @visibleForTesting
-  var stopAppDuringCleanup = true;
+  bool stopAppDuringCleanup = true;
 
   bool get debuggingEnabled => debuggingOptions.debuggingEnabled;
 
   @override
-  bool get isRunningDebug => !debuggingOptions.webUseWasm && debuggingOptions.buildInfo.isDebug;
+  bool get isRunningDebug =>
+      debuggingOptions.buildInfo.isDebug &&
+      flutterDevices.every((FlutterDevice device) => device.supportsDebugRuntime);
 
   @override
-  bool get isRunningProfile => !debuggingOptions.webUseWasm && debuggingOptions.buildInfo.isProfile;
+  bool get isRunningProfile =>
+      debuggingOptions.buildInfo.isProfile &&
+      flutterDevices.every((FlutterDevice device) => device.supportsDebugRuntime);
 
   @override
   bool get isRunningRelease => debuggingOptions.buildInfo.isRelease;
 
   @override
-  bool get supportsServiceProtocol => isRunningDebug || isRunningProfile;
+  bool get supportsServiceProtocol =>
+      isRunningDebug ||
+      (isRunningProfile &&
+          flutterDevices.any((FlutterDevice device) => device.supportsProfileServiceProtocol));
 
   bool get trackWidgetCreation => debuggingOptions.buildInfo.trackWidgetCreation;
 
-  /// True if the shared Dart plugin registry (which is different than the one
-  /// used for web) should be generated during source generation.
-  bool get generateDartPluginRegistry => true;
+  /// True if the shared Dart plugin registry should be generated during source
+  /// generation.
+  bool get generateDartPluginRegistry =>
+      flutterDevices.any((FlutterDevice device) => device.usesSharedDartPluginRegistry);
 
   // Returns the Uri of the first connected device for mobile,
   // and only connected device for web.
@@ -1174,24 +1381,21 @@ abstract class ResidentRunner extends ResidentHandlers {
   bool get exited => _exited;
 
   @override
-  bool get supportsRestart {
-    return isRunningDebug &&
-        flutterDevices.every((FlutterDevice? device) {
-          return device!.device!.supportsHotRestart;
-        });
-  }
+  bool get supportsRestart =>
+      flutterDevices.every((FlutterDevice? device) => device!.supportsRestart(hotMode: hotMode));
 
   @override
   bool get canHotReload => hotMode;
 
   /// Whether the hot reload support is implemented as hot restart.
+  @override
   bool get reloadIsRestart => false;
 
   /// Start the app and keep the process running during its lifetime.
   ///
   /// Returns the exit code that we should use for the flutter tool process; 0
   /// for success, 1 for user error (e.g. bad arguments), 2 for other failures.
-  Future<int?> run({
+  Future<int> run({
     Completer<DebugConnectionInfo>? connectionInfoCompleter,
     Completer<void>? appStartedCompleter,
     String? route,
@@ -1201,7 +1405,7 @@ abstract class ResidentRunner extends ResidentHandlers {
   ///
   /// [needsFullRestart] defaults to `true`, and controls if the frontend server should
   /// compile a full dill. This should be set to `false` if this is called in [ResidentRunner.run], since that method already performs an initial compilation.
-  Future<int?> attach({
+  Future<int> attach({
     Completer<DebugConnectionInfo>? connectionInfoCompleter,
     Completer<void>? appStartedCompleter,
     bool needsFullRestart = true,
@@ -1209,57 +1413,36 @@ abstract class ResidentRunner extends ResidentHandlers {
 
   @override
   Future<void> runSourceGenerators() async {
-    _environment ??= Environment(
-      artifacts: globals.artifacts!,
-      logger: globals.logger,
-      cacheDir: globals.cache.getRoot(),
-      engineVersion: globals.flutterVersion.engineRevision,
-      fileSystem: globals.fs,
-      flutterRootDir: globals.fs.directory(Cache.flutterRoot),
-      outputDir: globals.fs.directory(getBuildDirectory()),
-      processManager: globals.processManager,
-      platform: globals.platform,
-      analytics: globals.analytics,
-      projectDir: globals.fs.currentDirectory,
-      packageConfigPath: debuggingOptions.buildInfo.packageConfigPath,
-      generateDartPluginRegistry: generateDartPluginRegistry,
-      defines: <String, String>{
-        // Needed for Dart plugin registry generation.
-        kTargetFile: mainPath,
-      },
-    );
-
     final compositeTarget = CompositeTarget(<Target>[
-      globals.buildTargets.generateLocalizationsTarget,
-      globals.buildTargets.dartPluginRegistrantTarget,
+      buildTargets.generateLocalizationsTarget,
+      buildTargets.dartPluginRegistrantTarget,
     ]);
 
-    _lastBuild = await globals.buildSystem.buildIncremental(
-      compositeTarget,
-      _environment!,
-      _lastBuild,
-    );
+    _lastBuild = await buildSystem.buildIncremental(compositeTarget, _environment, _lastBuild);
     if (!_lastBuild!.success) {
       for (final ExceptionMeasurement exceptionMeasurement in _lastBuild!.exceptions.values) {
-        globals.printError(
+        logger.printError(
           exceptionMeasurement.exception.toString(),
-          stackTrace: globals.logger.isVerbose ? exceptionMeasurement.stackTrace : null,
+          stackTrace: logger.isVerbose ? exceptionMeasurement.stackTrace : null,
         );
       }
     }
-    globals.printTrace('complete');
+    logger.printTrace('complete');
   }
 
   @protected
   void writeVmServiceFile() {
     if (debuggingOptions.vmserviceOutFile != null) {
       try {
-        final address = flutterDevices.first.vmService!.wsAddress.toString();
-        final File vmserviceOutFile = globals.fs.file(debuggingOptions.vmserviceOutFile);
+        final address = flutterDevices.first.vmService?.wsAddress.toString();
+        if (address == null) {
+          return;
+        }
+        final File vmserviceOutFile = fileSystem.file(debuggingOptions.vmserviceOutFile);
         vmserviceOutFile.createSync(recursive: true);
         vmserviceOutFile.writeAsStringSync(address);
       } on FileSystemException {
-        globals.printError(
+        logger.printError(
           'Failed to write vmservice-out-file at ${debuggingOptions.vmserviceOutFile}',
         );
       }
@@ -1268,22 +1451,22 @@ abstract class ResidentRunner extends ResidentHandlers {
 
   @override
   Future<void> exit() async {
+    if (_exited || _detached) {
+      return;
+    }
     _exited = true;
-    // TODO(bkonyi): remove when ready to serve DevTools from DDS.
-    await residentDevtoolsHandler!.shutdown();
     await stopEchoingDeviceLog();
     await preExit();
     await exitApp(); // calls appFinished
-    shutdownDartDevelopmentService();
+    await shutdownDartDevelopmentService();
   }
 
   @override
   @mustCallSuper
   Future<void> detach() async {
+    _detached = true;
     stopAppDuringCleanup = false;
 
-    // TODO(bkonyi): remove when ready to serve DevTools from DDS.
-    await residentDevtoolsHandler!.shutdown();
     await stopEchoingDeviceLog();
     await preExit();
     appFinished();
@@ -1295,9 +1478,22 @@ abstract class ResidentRunner extends ResidentHandlers {
     );
   }
 
-  void shutdownDartDevelopmentService() {
-    for (final FlutterDevice device in flutterDevices) {
-      device.device?.dds.shutdown();
+  Future<void> shutdownDartDevelopmentService() async {
+    try {
+      await Future.wait<void>(
+        flutterDevices.map<Future<void>>((FlutterDevice device) async {
+          final DartDevelopmentService? dds = device.device?.dds;
+          if (dds != null) {
+            try {
+              await dds.shutdown();
+            } on Object catch (error) {
+              logger.printTrace('Warning: Failed to shut down DDS for device: $error');
+            }
+          }
+        }),
+      ).timeout(const Duration(seconds: 10));
+    } on TimeoutException {
+      logger.printTrace('Warning: shutdownDartDevelopmentService timed out.');
     }
   }
 
@@ -1306,15 +1502,25 @@ abstract class ResidentRunner extends ResidentHandlers {
     if (_dillOutputPath != null) {
       return;
     }
-    globals.printTrace('Caching compiled dill');
-    final File outputDill = globals.fs.file(dillOutputPath);
+    logger.printTrace('Caching compiled dill');
+    final ResidentRunnerContext(:Config config, :FileSystem fs) = context;
+    final File outputDill = fs.file(dillOutputPath);
     if (outputDill.existsSync()) {
+      final FlutterDevice? firstDevice = flutterDevices.firstOrNull;
+      final TargetModel targetModel = TargetModel.fromTargetPlatform(firstDevice?.targetPlatform);
+      final BuildInfo buildInfo = debuggingOptions.buildInfo;
       final String copyPath = getDefaultCachedKernelPath(
         trackWidgetCreation: trackWidgetCreation,
-        dartDefines: debuggingOptions.buildInfo.dartDefines,
-        extraFrontEndOptions: debuggingOptions.buildInfo.extraFrontEndOptions,
+        dartDefines: buildInfo.dartDefines,
+        // Must match the options the resident compiler uses to compute the
+        // path it initializes from.
+        extraFrontEndOptions:
+            firstDevice?.extraFrontEndOptionsForCache(buildInfo) ?? buildInfo.extraFrontEndOptions,
+        config: config,
+        fileSystem: fs,
+        targetModel: targetModel,
       );
-      globals.fs.file(copyPath).parent.createSync(recursive: true);
+      fs.file(copyPath).parent.createSync(recursive: true);
       outputDill.copySync(copyPath);
     }
   }
@@ -1332,15 +1538,15 @@ abstract class ResidentRunner extends ResidentHandlers {
         if (errorsSinceReload == 0) {
           // We print a blank line around the first error, to more clearly emphasize it
           // in the output. (Other errors don't get this.)
-          globals.printStatus('');
+          logger.printStatus('');
         }
-        globals.printStatus('${json['renderedErrorText']}');
+        logger.printStatus('${json['renderedErrorText']}');
         if (errorsSinceReload == 0) {
-          globals.printStatus('');
+          logger.printStatus('');
         }
       } else {
-        globals.printError(
-          'Received an invalid ${globals.logger.terminal.bolden("Flutter.Error")} message from app: $json',
+        logger.printError(
+          'Received an invalid ${logger.terminal.bolden("Flutter.Error")} message from app: $json',
         );
       }
     }
@@ -1363,14 +1569,27 @@ abstract class ResidentRunner extends ResidentHandlers {
     _finished = Completer<int>();
     // Listen for service protocol connection to close.
     for (final FlutterDevice? device in flutterDevices) {
-      await device!.connect(
-        debuggingOptions: debuggingOptions,
-        reloadSources: reloadSources,
-        restart: restart,
-        compileExpression: compileExpression,
-        hostVmServicePort: debuggingOptions.hostVmServicePort,
-        printStructuredErrorLogMethod: printStructuredErrorLog,
-      );
+      if (device == null) {
+        continue;
+      }
+      try {
+        if (device.vmServiceUri == null) {
+          throw Exception('VM Service URI info not available.');
+        }
+        final Uri vmServiceUri = await device.vmServiceUri!;
+        await device.connect(
+          vmServiceUri: vmServiceUri,
+          debuggingOptions: debuggingOptions,
+          reloadSources: reloadSources,
+          restart: restart,
+          compileExpression: compileExpression,
+          printStructuredErrorLogMethod: printStructuredErrorLog,
+        );
+      } catch (error) {
+        // Allow time for buffered/async log messages (e.g. engine crash logs) to arrive and flush.
+        await Future<void>.delayed(device.logFlushDelay);
+        rethrow;
+      }
       await device.vmService!.getFlutterViews();
 
       // This hooks up callbacks for when the connection stops in the future.
@@ -1379,21 +1598,22 @@ abstract class ResidentRunner extends ResidentHandlers {
       unawaited(
         device.vmService!.service.onDone
             .then<void>(_serviceProtocolDone, onError: _serviceProtocolError)
-            .whenComplete(_serviceDisconnected),
+            .whenComplete(onServiceDisconnected),
       );
     }
   }
 
   Future<void> _serviceProtocolDone(dynamic object) async {
-    globals.printTrace('Service protocol connection closed.');
+    logger.printTrace('Service protocol connection closed.');
   }
 
   Future<void> _serviceProtocolError(Object error, StackTrace stack) {
-    globals.printTrace('Service protocol connection closed with an error: $error\n$stack');
+    logger.printTrace('Service protocol connection closed with an error: $error\n$stack');
     return Future<void>.error(error, stack);
   }
 
-  void _serviceDisconnected() {
+  @protected
+  void onServiceDisconnected() {
     if (_exited) {
       // User requested the application exit.
       return;
@@ -1401,7 +1621,31 @@ abstract class ResidentRunner extends ResidentHandlers {
     if (_finished.isCompleted) {
       return;
     }
-    globals.printStatus('Lost connection to device.');
+    logger.printStatus('Lost connection to device.');
+
+    if (debuggingOptions.buildInfo.isProfile) {
+      final List<FlutterDevice> iosDevices = flutterDevices
+          .where((FlutterDevice device) => device.device is IOSDevice)
+          .toList();
+      if (iosDevices.isNotEmpty) {
+        final bool iosProfileDebugger;
+        if (debuggingOptions.iosProfileDebugger case final bool override) {
+          iosProfileDebugger = override;
+        } else {
+          final Version? xcodeVersion = xcode.currentVersion;
+          iosProfileDebugger = xcodeVersion == null || xcodeVersion.major < 26;
+        }
+        if (!iosProfileDebugger) {
+          for (final _ in iosDevices) {
+            logger.printStatus(
+              'If the application crashed, you can attach a debugger to get a more complete '
+              'stack trace by running again with the "--ios-profile-debugger" flag.',
+            );
+          }
+        }
+      }
+    }
+
     _finished.complete(0);
   }
 
@@ -1410,7 +1654,7 @@ abstract class ResidentRunner extends ResidentHandlers {
     if (_finished.isCompleted) {
       return;
     }
-    globals.printStatus('Application finished.');
+    logger.printStatus('Application finished.');
     _finished.complete(0);
   }
 
@@ -1435,7 +1679,11 @@ abstract class ResidentRunner extends ResidentHandlers {
     }
   }
 
-  Future<void> exitApp() async {
+  late final Future<void> _exitAppFuture = _exitApp();
+
+  Future<void> exitApp() => _exitAppFuture;
+
+  Future<void> _exitApp() async {
     final futures = <Future<void>>[
       for (final FlutterDevice? device in flutterDevices) device!.exitApps(),
     ];
@@ -1446,42 +1694,45 @@ abstract class ResidentRunner extends ResidentHandlers {
   bool get reportedDebuggers => _reportedDebuggers;
   var _reportedDebuggers = false;
 
-  void printDebuggerList({bool includeVmService = true, bool includeDevtools = true}) {
-    // TODO(bkonyi): update this logic when ready to serve DevTools from DDS.
-    final DevToolsServerAddress? devToolsServerAddress =
-        residentDevtoolsHandler!.activeDevToolsServer;
-    if (!residentDevtoolsHandler!.readyToAnnounce) {
-      includeDevtools = false;
-    }
-    assert(!includeDevtools || devToolsServerAddress != null);
+  /// Prints connection information for various services and tools.
+  ///
+  /// [connectionInfo] should be provided if the [DartDevelopmentService] for
+  /// the target device if not set (e.g., web targets).
+  void printDebuggerList({DebugConnectionInfo? connectionInfo}) {
     for (final FlutterDevice? device in flutterDevices) {
       if (device!.vmService == null) {
         continue;
       }
-      if (includeVmService) {
-        // Caution: This log line is parsed by device lab tests.
-        logger.printStatus(
-          'A Dart VM Service on ${device.device!.displayName} '
-          'is available at: ${device.vmService!.httpAddress}',
-        );
+      // Caution: This log line is parsed by device lab tests.
+      logger.printStatus(
+        'A Dart VM Service on ${device.device!.name} is available at: '
+        '${device.vmService!.httpAddress}',
+      );
+      // DWDS hosts its own DDS, so the instance associated with the device won't actually be
+      // active for web targets. Use the connectionInfo to get the DTD URI instead.
+      // See https://github.com/flutter/flutter/issues/182052
+      final Uri? dtdUri = connectionInfo?.dtdUri ?? device.device!.dds.dtdUri;
+      if (debuggingOptions.printDtd && dtdUri != null) {
+        logger.printStatus('The Dart Tooling Daemon is available at: $dtdUri');
       }
-      if (includeDevtools) {
-        if (_residentDevtoolsHandler!.printDtdUri) {
-          final Uri? dtdUri = residentDevtoolsHandler!.dtdUri;
-          if (dtdUri != null) {
-            logger.printStatus('The Dart Tooling Daemon is available at: $dtdUri\n');
+      final Uri? devToolsUri = device.device!.devToolsUri;
+      if (devToolsUri != null) {
+        /// Convert a [URI] with query parameters into a display format instead
+        /// of the default URI encoding.
+        String urlToDisplayString(Uri uri) {
+          final base = StringBuffer(uri.withoutQueryParameters().toString());
+          if (uri.hasQuery) {
+            base.write(
+              '?${uri.queryParameters.keys.map((String key) => '$key=${uri.queryParameters[key]}').join('&')}',
+            );
           }
+          return base.toString();
         }
-        final Uri? uri = devToolsServerAddress!.uri?.replace(
-          queryParameters: <String, dynamic>{'uri': '${device.vmService!.httpAddress}'},
+
+        logger.printStatus(
+          'The Flutter DevTools debugger and profiler '
+          'on ${device.device!.name} is available at: ${urlToDisplayString(devToolsUri)}',
         );
-        if (uri != null) {
-          logger.printStatus(
-            'The Flutter DevTools debugger and profiler '
-            'on ${device.device!.displayName} '
-            'is available at: ${urlToDisplayString(uri)}',
-          );
-        }
       }
     }
     _reportedDebuggers = true;
@@ -1514,12 +1765,12 @@ abstract class ResidentRunner extends ResidentHandlers {
   }
 
   void printHelpDetails() {
-    commandHelp.v.print();
     if (flutterDevices.any((FlutterDevice? d) => d!.device!.supportsScreenshot)) {
       commandHelp.s.print();
     }
     if (supportsServiceProtocol) {
       if (isRunningDebug) {
+        commandHelp.v.print();
         commandHelp.w.print();
         commandHelp.t.print();
         commandHelp.L.print();
@@ -1532,6 +1783,7 @@ abstract class ResidentRunner extends ResidentHandlers {
         commandHelp.o.print();
         commandHelp.b.print();
       } else {
+        commandHelp.v.print();
         commandHelp.S.print();
         commandHelp.U.print();
       }
@@ -1542,6 +1794,74 @@ abstract class ResidentRunner extends ResidentHandlers {
         commandHelp.g.print();
       }
     }
+  }
+
+  @internal
+  Future<void> evictDirtyAssets() async {
+    final futures = <Future<void>>[];
+    for (final FlutterDevice device in flutterDevices) {
+      final DevFS? devFS = device.devFS;
+      if (devFS == null) {
+        continue;
+      }
+      if (devFS.assetPathsToEvict.isEmpty && devFS.shaderPathsToEvict.isEmpty) {
+        continue;
+      }
+      final FlutterVmService? vmService = device.vmService;
+      if (vmService == null) {
+        continue;
+      }
+      final List<FlutterView> views = await vmService.getFlutterViews();
+
+      final FlutterView? firstViewWithIsolate = views
+          .where((FlutterView v) => v.uiIsolate != null)
+          .firstOrNull;
+      final vm_service.IsolateRef? firstUiIsolate = firstViewWithIsolate?.uiIsolate;
+      if (firstUiIsolate == null) {
+        continue;
+      }
+
+      // 1. Delegate platform-specific asset directory setup to the device.
+      await device.confirmAssetDirectory(views);
+
+      // 2. Perform font manifest reloading if it was updated.
+      if (devFS.didUpdateFontManifest) {
+        futures.add(
+          vmService.reloadAssetFonts(
+            isolateId: firstUiIsolate.id!,
+            viewId: firstViewWithIsolate!.id,
+          ),
+        );
+      }
+
+      // 3. Perform the standard, cross-platform eviction calls.
+      final bool supportsShaderReload = device.supportsShaderReload;
+      for (final String assetPath in devFS.assetPathsToEvict) {
+        // Flutter GPU shader bundles reload the compiled ShaderLibrary in place
+        // via the `ext.ui.gpu.reinitializeShaderLibrary` extension. It is
+        // registered lazily on the first `ShaderLibrary.fromAsset` and the engine
+        // no-ops if nothing is registered at the asset key, so dispatch is gated
+        // only by the `.shaderbundle` suffix. Devices without shader reload
+        // support fall back to generic asset eviction.
+        if (supportsShaderReload && assetPath.endsWith('.shaderbundle')) {
+          futures.add(
+            vmService.flutterReinitializeShaderLibrary(assetPath, isolateId: firstUiIsolate.id!),
+          );
+        } else {
+          futures.add(vmService.flutterEvictAsset(assetPath, isolateId: firstUiIsolate.id!));
+        }
+      }
+      if (supportsShaderReload) {
+        for (final String assetPath in devFS.shaderPathsToEvict) {
+          futures.add(vmService.flutterEvictShader(assetPath, isolateId: firstUiIsolate.id!));
+        }
+      }
+
+      devFS.assetPathsToEvict.clear();
+      devFS.shaderPathsToEvict.clear();
+      devFS.didUpdateFontManifest = false;
+    }
+    await Future.wait<void>(futures);
   }
 
   @override
@@ -1556,6 +1876,7 @@ class OperationResult {
     this.code,
     this.message, {
     this.fatal = false,
+    this.noClientsConnected = false,
     this.updateFSReport,
     this.extraTimings = const <OperationResultExtraTiming>[],
   });
@@ -1571,6 +1892,9 @@ class OperationResult {
 
   /// Whether this error should cause the runner to exit.
   final bool fatal;
+
+  /// Whether recompilation succeeded while no client was connected.
+  final bool noClientsConnected;
 
   final UpdateFSReport? updateFSReport;
 
@@ -1589,28 +1913,21 @@ class OperationResultExtraTiming {
   final int timeInMs;
 }
 
-Future<String?> getMissingPackageHintForPlatform(TargetPlatform platform) async {
-  switch (platform) {
-    case TargetPlatform.android_arm:
-    case TargetPlatform.android_arm64:
-    case TargetPlatform.android_x64:
-      final FlutterProject project = FlutterProject.current();
-      final String manifestPath = globals.fs.path.relative(project.android.appManifestFile.path);
+Future<String?> getMissingPackageHintForPlatform(
+  TargetPlatform platform, {
+  required FileSystem fileSystem,
+  required FlutterProjectFactory projectFactory,
+}) async {
+  switch (platform.os) {
+    case .android:
+      final FlutterProject project = projectFactory.fromDirectory(fileSystem.currentDirectory);
+      final String manifestPath = fileSystem.path.relative(project.android.appManifestFile.path);
       return 'Is your project missing an $manifestPath?\nConsider running "flutter create ." to create one.';
-    case TargetPlatform.ios:
+    case .ios:
       return 'Is your project missing an ios/Runner/Info.plist?\nConsider running "flutter create ." to create one.';
-    case TargetPlatform.android:
-    case TargetPlatform.darwin:
-    case TargetPlatform.fuchsia_arm64:
-    case TargetPlatform.fuchsia_x64:
-    case TargetPlatform.linux_arm64:
-    case TargetPlatform.linux_x64:
-    case TargetPlatform.tester:
-    case TargetPlatform.web_javascript:
-    case TargetPlatform.windows_x64:
-    case TargetPlatform.windows_arm64:
+    case .macos || .fuchsia || .linux || .tester || .web || .windows:
       return null;
-    case TargetPlatform.unsupported:
+    case .unsupported:
       TargetPlatform.throwUnsupportedTarget();
   }
 }
@@ -1619,18 +1936,13 @@ Future<String?> getMissingPackageHintForPlatform(TargetPlatform platform) async 
 class TerminalHandler {
   TerminalHandler(
     this.residentRunner, {
-    required Logger logger,
-    required Terminal terminal,
-    required Signals signals,
-    required io.ProcessInfo processInfo,
-    required bool reportReady,
-    String? pidFile,
-  }) : _logger = logger,
-       _terminal = terminal,
-       _signals = signals,
-       _processInfo = processInfo,
-       _reportReady = reportReady,
-       _pidFile = pidFile;
+    required this._logger,
+    required this._terminal,
+    required this._signals,
+    required this._processInfo,
+    required this._reportReady,
+    this._pidFile,
+  });
 
   final Logger _logger;
   final Terminal _terminal;
@@ -1650,6 +1962,72 @@ class TerminalHandler {
   /// This is only a buffer logger in unit tests
   @visibleForTesting
   BufferLogger get logger => _logger as BufferLogger;
+
+  /// Maps non-Latin keyboard layout characters to their Latin equivalents
+  /// based on physical key positions.
+  ///
+  /// This allows users with non-Latin keyboard layouts to use terminal commands
+  /// without switching layouts. The mappings are based on the physical position
+  /// of keys on the keyboard, not their linguistic equivalents.
+  ///
+  /// Currently supports:
+  /// - Cyrillic (Russian ЙЦУКЕН layout) → QWERTY Latin
+  ///
+  /// Contributors can add mappings for additional layouts (Arabic, Hebrew,
+  /// Greek, etc.) by adding entries to this map.
+  ///
+  /// Related issues: #27021, #100456, #116658
+  @visibleForTesting
+  static const keyboardLayoutMappings = <String, String>{
+    // Cyrillic (Russian ЙЦУКЕН) layout → QWERTY Latin
+    // Maps based on physical key positions for terminal commands
+    //
+    // WARNING: Some Cyrillic characters look visually identical to Latin characters
+    // but they are different Unicode code points! For example:
+    // - 'р' (U+0440, Cyrillic) maps to 'h', NOT 'p' (it looks like Latin 'p' but isn't)
+    // - 'с' (U+0441, Cyrillic) maps to 'c' (happens to look the same as Latin 'c')
+    // - 'а' (U+0430, Cyrillic) maps to 'f', NOT 'a' (it looks like Latin 'a' but isn't)
+    'к': 'r', 'К': 'R', // hot reload / hot restart
+    'й': 'q', 'Й': 'Q', // quit
+    'ц': 'w', 'Ц': 'W', // dump widget tree
+    'р': 'h', 'Р': 'H', // help
+    'ы': 's', 'Ы': 'S', // screenshot / semantics
+    'в': 'd', 'В': 'D', // detach
+    'а': 'f', 'А': 'F', // dump focus tree
+    'ф': 'a', 'Ф': 'A', // toggle profile widget builds
+    'п': 'g', 'П': 'G', // run source generators
+    'ш': 'i', 'Ш': 'I', // widget inspector / invert images
+    'д': 'l', 'Д': 'L', // dump layer tree
+    'щ': 'o', 'Щ': 'O', // toggle platform
+    'з': 'p', 'З': 'P', // debug paint / performance overlay
+    'т': 'n', 'Т': 'N', // (reserved for future use)
+    'е': 't', 'Е': 'T', // dump render tree
+    'г': 'u', 'Г': 'U', // dump semantics (inverse hit test)
+    'м': 'v', 'М': 'V', // open DevTools
+    'с': 'c', 'С': 'C', // clear screen
+    'и': 'b', 'И': 'B', // toggle brightness
+    // Contributors can add mappings for other non-Latin layouts as needed.
+    // Examples: Arabic, Hebrew, Greek keyboard layout mappings.
+  };
+
+  /// Maps a keyboard character to its Latin equivalent if a mapping exists.
+  ///
+  /// This method checks if the input character exists in [keyboardLayoutMappings]
+  /// and returns the corresponding Latin character. If no mapping is found,
+  /// it returns the original character unchanged.
+  ///
+  /// This enables users with non-Latin keyboard layouts (e.g., Cyrillic, Arabic)
+  /// to use terminal commands without switching their keyboard layout.
+  ///
+  /// Examples:
+  /// ```dart
+  /// _mapKeyToLatin('к') // returns 'r' (hot reload)
+  /// _mapKeyToLatin('r') // returns 'r' (no mapping needed)
+  /// _mapKeyToLatin('й') // returns 'q' (quit)
+  /// ```
+  static String _mapKeyToLatin(String key) {
+    return keyboardLayoutMappings[key] ?? key;
+  }
 
   void setupTerminal() {
     if (!_logger.quiet) {
@@ -1702,8 +2080,18 @@ class TerminalHandler {
   }
 
   /// Returns `true` if the input has been handled by this function.
+  ///
+  /// Supports both Latin and non-Latin keyboard layouts to allow developers
+  /// to use terminal commands without switching layouts. Currently supports:
+  /// - QWERTY (Latin, default)
+  /// - ЙЦУКЕН (Cyrillic)
+  ///
+  /// This can be extended to support other layouts (AZERTY, QWERTZ, etc.) by
+  /// adding entries to [keyboardLayoutMappings].
   Future<bool> _commonTerminalInputHandler(String character) async {
     _logger.printStatus(''); // the key the user tapped might be on this line
+    // Map non-Latin characters to Latin equivalents based on physical key position
+    character = _mapKeyToLatin(character);
     switch (character) {
       case 'a':
         return residentRunner.debugToggleProfileWidgetBuilds();
@@ -1746,7 +2134,10 @@ class TerminalHandler {
         await residentRunner.exit();
         return true;
       case 'r':
-        if (!residentRunner.canHotReload) {
+        // Allow hot reload if enabled. Also allow it if reloadIsRestart is true
+        // (e.g., cold web modes), since in that case the reload will be
+        // converted to a restart internally.
+        if (!(residentRunner.canHotReload || residentRunner.reloadIsRestart)) {
           return false;
         }
         final OperationResult result = await residentRunner.restart();
@@ -1759,7 +2150,7 @@ class TerminalHandler {
         return true;
       case 'R':
         // If hot restart is not supported for all devices, ignore the command.
-        if (!residentRunner.supportsRestart || !residentRunner.hotMode) {
+        if (!residentRunner.supportsRestart) {
           return false;
         }
         final OperationResult result = await residentRunner.restart(fullRestart: true);
@@ -1784,8 +2175,12 @@ class TerminalHandler {
         return residentRunner.debugDumpSemanticsTreeInInverseHitTestOrder();
       case 'v':
       case 'V':
-        return residentRunner.residentDevtoolsHandler!.launchDevToolsInBrowser(
-          flutterDevices: residentRunner.flutterDevices,
+        if (residentRunner.flutterDevices.isEmpty) {
+          return residentRunner.isRunningDebug;
+        }
+        return residentRunner.flutterDevices.fold<bool>(
+          true,
+          (bool s, FlutterDevice? device) => s && device!.launchDevToolsInBrowser(),
         );
       case 'w':
       case 'W':
@@ -1845,11 +2240,14 @@ class TerminalHandler {
 }
 
 class DebugConnectionInfo {
-  DebugConnectionInfo({this.httpUri, this.wsUri, this.baseUri});
+  DebugConnectionInfo({this.httpUri, this.wsUri, this.baseUri, this.dtdUri, this.devToolsUri});
 
   final Uri? httpUri;
   final Uri? wsUri;
   final String? baseUri;
+
+  final Uri? dtdUri;
+  final Uri? devToolsUri;
 }
 
 /// Returns the next platform value for the switcher.
@@ -1875,8 +2273,6 @@ String nextPlatform(String currentPlatform) {
 
 /// A launcher for the devtools debugger and analysis tool.
 abstract class DevtoolsLauncher {
-  static DevtoolsLauncher? get instance => context.get<DevtoolsLauncher>();
-
   /// Serve Dart DevTools and return the host and port they are available on.
   ///
   /// This method must return a future that is guaranteed not to fail, because it
@@ -1961,4 +2357,9 @@ class DevToolsServerAddress {
   Uri? get uri {
     return Uri(scheme: 'http', host: host, port: port);
   }
+}
+
+/// Provides access to [DevtoolsLauncher].
+abstract interface class DevtoolsLauncherProvider {
+  DevtoolsLauncher get devtoolsLauncher;
 }

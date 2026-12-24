@@ -9,20 +9,20 @@
 #include <memory>
 #include <optional>
 
-#include "flutter/third_party/abseil-cpp/absl/container/flat_hash_map.h"
 #include "impeller/core/texture.h"
 #include "impeller/geometry/rect.h"
 #include "impeller/typographer/font_glyph_pair.h"
 #include "impeller/typographer/rectangle_packer.h"
+#include "third_party/abseil-cpp/absl/container/flat_hash_map.h"
 
 namespace impeller {
 
 class FontGlyphAtlas;
 
 struct FrameBounds {
-  /// The bounds of the glyph within the glyph atlas.
+  /// The bounds of the glyph within the glyph atlas texture.
   Rect atlas_bounds;
-  /// The local glyph bounds.
+  /// The glyph bounds within the local coordinate system.
   Rect glyph_bounds;
   /// Whether [atlas_bounds] are still a placeholder and have
   /// not yet been computed.
@@ -137,11 +137,26 @@ class GlyphAtlas {
   /// @param[in]  font  The font
   /// @param[in]  scale The scale
   ///
+  /// @return     A pointer to a FontGlyphAtlas, which may be an empty atlas
+  ///             if the font and scale are not yet available in the atlas.
+  ///             The pointer is only valid for the lifetime of the GlyphAtlas.
+  ///
+  FontGlyphAtlas* GetOrCreateFontGlyphAtlas(const ScaledFont& scaled_font);
+
+  //----------------------------------------------------------------------------
+  /// @brief      Obtain an interface for querying the location of glyphs in the
+  ///             atlas for the given font and scale if such a font atlas
+  ///             already exists.  This provides a more efficient way to look
+  ///             up an existing run of glyphs in the same font.
+  ///
+  /// @param[in]  font  The font
+  /// @param[in]  scale The scale
+  ///
   /// @return     A pointer to a FontGlyphAtlas, or nullptr if the font and
   ///             scale are not available in the atlas.  The pointer is only
   ///             valid for the lifetime of the GlyphAtlas.
   ///
-  FontGlyphAtlas* GetOrCreateFontGlyphAtlas(const ScaledFont& scaled_font);
+  const FontGlyphAtlas* GetFontGlyphAtlas(const ScaledFont& scaled_font) const;
 
   //----------------------------------------------------------------------------
   /// @brief      Retrieve the generation id for this glyph atlas.
@@ -154,6 +169,14 @@ class GlyphAtlas {
   //----------------------------------------------------------------------------
   /// @brief      Update the atlas generation.
   void SetAtlasGeneration(size_t value);
+
+  //----------------------------------------------------------------------------
+  /// @brief      Remove all glyphs that are still placeholders, i.e. glyphs
+  ///             that were collected for the atlas but never placed in it.
+  ///
+  ///             This allows those glyphs to be added again on a later frame
+  ///             after the atlas failed to be updated.
+  void RemovePlaceholderGlyphs();
 
  private:
   const Type type_;
@@ -207,7 +230,7 @@ class GlyphAtlasContext {
   /// @brief      Update the context with a newly constructed glyph atlas.
   void UpdateGlyphAtlas(std::shared_ptr<GlyphAtlas> atlas,
                         ISize size,
-                        int64_t height_adjustment_);
+                        int64_t height_adjustment);
 
   void UpdateRectPacker(std::shared_ptr<RectanglePacker> rect_packer);
 
@@ -215,7 +238,7 @@ class GlyphAtlasContext {
   std::shared_ptr<GlyphAtlas> atlas_;
   ISize atlas_size_;
   std::shared_ptr<RectanglePacker> rect_packer_;
-  int64_t height_adjustment_;
+  int64_t height_adjustment_ = 0;
 
   GlyphAtlasContext(const GlyphAtlasContext&) = delete;
 

@@ -17,6 +17,9 @@ import 'gen_l10n_types.dart';
 import 'localizations_utils.dart';
 import 'message_parser.dart';
 
+const _kMaterialUiPackage = 'material_ui';
+const _kCupertinoUiPackage = 'cupertino_ui';
+
 /// Run the localizations generation script with the configuration [options].
 Future<LocalizationsGenerator> generateLocalizations({
   required Directory projectDir,
@@ -74,6 +77,7 @@ Future<LocalizationsGenerator> generateLocalizations({
             suppressWarnings: options.suppressWarnings,
             useRelaxedSyntax: options.relaxSyntax,
             useNamedParameters: options.useNamedParameters,
+            useExplicitPluralValues: options.useExplicitPluralValues,
           )
           ..loadResources()
           ..writeOutputFiles(isFromYaml: true, useCRLF: useCRLF);
@@ -93,11 +97,11 @@ Future<LocalizationsGenerator> generateLocalizations({
     final command = <String>[dartBinary, 'format', ...formatFileList];
     final ProcessResult result = await processManager.run(command);
     if (result.exitCode != 0) {
-      throw ProcessException(dartBinary, command, '''
+      throwToolExit('''
 `dart format` failed with exit code ${result.exitCode}
 
 stdout:\n${result.stdout}\n
-stderr:\n${result.stderr}''', result.exitCode);
+stderr:\n${result.stderr}''');
     }
   }
 
@@ -132,11 +136,6 @@ List<String> generateMethodParameters(
 }
 
 // Similar to above, but is used for passing arguments into helper functions.
-List<String> generateMethodArguments(Message message) {
-  return message.templatePlaceholders.values
-      .map((Placeholder placeholder) => placeholder.name)
-      .toList();
-}
 
 String generateDateFormattingLogic(Message message, LocaleInfo locale) {
   if (message.templatePlaceholders.isEmpty) {
@@ -246,7 +245,7 @@ String generateNumberFormattingLogic(Message message, LocaleInfo locale) {
 }
 
 /// List of possible cases for plurals defined the ICU messageFormat syntax.
-var pluralCases = <String, String>{
+Map<String, String> pluralCases = <String, String>{
   '0': 'zero',
   '1': 'one',
   '2': 'two',
@@ -350,9 +349,8 @@ String _generateLookupByScriptCode(
             _addSpaces(
               localesWithScriptCodes
                   .map((LocaleInfo locale) {
-                    return generateSwitchClauseTemplate(
-                      locale,
-                    ).replaceAll('@(case)', locale.scriptCode!);
+                    return generateSwitchClauseTemplate(locale)
+                        .replaceAll('@(case)', locale.scriptCode!);
                   })
                   .join('\n'),
               spaces: 8,
@@ -394,9 +392,8 @@ String _generateLookupByCountryCode(
             _addSpaces(
               localesWithCountryCodes
                   .map((LocaleInfo locale) {
-                    return generateSwitchClauseTemplate(
-                      locale,
-                    ).replaceAll('@(case)', locale.countryCode!);
+                    return generateSwitchClauseTemplate(locale)
+                        .replaceAll('@(case)', locale.countryCode!);
                   })
                   .join('\n'),
               spaces: 4,
@@ -526,7 +523,7 @@ class LocalizationsGenerator {
     String? headerFile,
     bool useDeferredLoading = false,
     String? inputsAndOutputsListPath,
-    String? projectPathString,
+    required String projectPathString,
     bool areResourceAttributesRequired = false,
     String? untranslatedMessagesFile,
     bool usesNullableGetter = true,
@@ -535,8 +532,9 @@ class LocalizationsGenerator {
     bool suppressWarnings = false,
     bool useRelaxedSyntax = false,
     bool useNamedParameters = false,
+    bool useExplicitPluralValues = false,
   }) {
-    final Directory? projectDirectory = projectDirFromPath(fileSystem, projectPathString);
+    final Directory projectDirectory = projectDirFromPath(fileSystem, projectPathString);
     final Directory inputDirectory = inputDirectoryFromPath(
       fileSystem,
       inputPathString,
@@ -561,6 +559,7 @@ class LocalizationsGenerator {
       useDeferredLoading: useDeferredLoading,
       untranslatedMessagesFile: _untranslatedMessagesFileFromPath(
         fileSystem,
+        projectDirectory,
         untranslatedMessagesFile,
       ),
       inputsAndOutputsListFile: _inputsAndOutputsListFileFromPath(
@@ -573,6 +572,7 @@ class LocalizationsGenerator {
       suppressWarnings: suppressWarnings,
       useRelaxedSyntax: useRelaxedSyntax,
       useNamedParameters: useNamedParameters,
+      useExplicitPluralValues: useExplicitPluralValues,
     );
   }
 
@@ -590,7 +590,7 @@ class LocalizationsGenerator {
     this.header = '',
     this.useDeferredLoading = false,
     required this.inputsAndOutputsListFile,
-    this.projectDirectory,
+    required this.projectDirectory,
     this.areResourceAttributesRequired = false,
     this.untranslatedMessagesFile,
     this.usesNullableGetter = true,
@@ -599,6 +599,7 @@ class LocalizationsGenerator {
     this.suppressWarnings = false,
     this.useRelaxedSyntax = false,
     this.useNamedParameters = false,
+    this.useExplicitPluralValues = false,
   });
 
   final FileSystem _fs;
@@ -627,7 +628,7 @@ class LocalizationsGenerator {
   final Directory inputDirectory;
 
   /// The Flutter project's root directory.
-  final Directory? projectDirectory;
+  final Directory projectDirectory;
 
   /// The directory to generate the project's localizations files in.
   ///
@@ -665,14 +666,14 @@ class LocalizationsGenerator {
   final List<LocaleInfo> preferredSupportedLocales;
 
   // Whether we want to use escaping for ICU messages.
-  var useEscaping = false;
+  bool useEscaping = false;
 
   /// Whether any errors were caught. This is set after encountering any errors
   /// from calling [_generateMethod].
-  var hadErrors = false;
+  bool hadErrors = false;
 
   /// Whether to use relaxed syntax.
-  var useRelaxedSyntax = false;
+  bool useRelaxedSyntax = false;
 
   /// The list of all arb path strings in [inputDirectory].
   List<String> get arbPathStrings {
@@ -747,6 +748,14 @@ class LocalizationsGenerator {
   /// ```
   final bool useNamedParameters;
 
+  /// Whether explicit plural values such as `=1` match only that exact value.
+  ///
+  /// If this is true, an explicit `=N` plural case is compared against the
+  /// count before the plural category (`zero`, `one`, `two`, `few`, `many`,
+  /// `other`) is resolved, and any non-negative integer is allowed for `N`.
+  /// Otherwise `=0`, `=1` and `=2` are treated as `zero`, `one` and `two`.
+  final bool useExplicitPluralValues;
+
   static bool _isNotReadable(FileStat fileStat) {
     final String rawStatString = fileStat.modeString();
     // Removes potential prepended permission bits, such as '(suid)' and '(guid)'.
@@ -762,11 +771,7 @@ class LocalizationsGenerator {
   }
 
   @visibleForTesting
-  static Directory? projectDirFromPath(FileSystem fileSystem, String? projectPathString) {
-    if (projectPathString == null) {
-      return null;
-    }
-
+  static Directory projectDirFromPath(FileSystem fileSystem, String projectPathString) {
     final Directory directory = fileSystem.directory(projectPathString);
     if (!directory.existsSync()) {
       throw L10nException(
@@ -783,12 +788,10 @@ class LocalizationsGenerator {
   static Directory inputDirectoryFromPath(
     FileSystem fileSystem,
     String inputPathString,
-    Directory? projectDirectory,
+    Directory projectDirectory,
   ) {
     final Directory inputDirectory = fileSystem.directory(
-      projectDirectory != null
-          ? _getAbsoluteProjectPath(inputPathString, projectDirectory)
-          : inputPathString,
+      _getAbsoluteProjectPath(inputPathString, projectDirectory),
     );
 
     if (!inputDirectory.existsSync()) {
@@ -812,13 +815,9 @@ class LocalizationsGenerator {
   static Directory _outputDirectoryFromPath(
     FileSystem fileSystem,
     String outputPathString,
-    Directory? projectDirectory,
+    Directory projectDirectory,
   ) {
-    return fileSystem.directory(
-      projectDirectory != null
-          ? _getAbsoluteProjectPath(outputPathString, projectDirectory)
-          : outputPathString,
-    );
+    return fileSystem.directory(_getAbsoluteProjectPath(outputPathString, projectDirectory));
   }
 
   /// Sets the reference [File] for [templateArbFile].
@@ -914,6 +913,7 @@ class LocalizationsGenerator {
 
   static File? _untranslatedMessagesFileFromPath(
     FileSystem fileSystem,
+    Directory projectDirectory,
     String? untranslatedMessagesFileString,
   ) {
     if (untranslatedMessagesFileString == null || untranslatedMessagesFileString.isEmpty) {
@@ -923,7 +923,7 @@ class LocalizationsGenerator {
       r'\',
       fileSystem.path.separator,
     );
-    return fileSystem.file(untranslatedMessagesFileString);
+    return projectDirectory.childFile(untranslatedMessagesFileString);
   }
 
   static File? _inputsAndOutputsListFileFromPath(
@@ -959,7 +959,7 @@ class LocalizationsGenerator {
     if (name[0].contains(RegExp(r'\d'))) {
       return false;
     }
-    return true;
+    return !isDartReservedWord(name);
   }
 
   void _addToFileList(List<String> fileList, String path) {
@@ -978,8 +978,9 @@ class LocalizationsGenerator {
         throw L10nException(
           'Invalid ARB resource name "$resourceId" in $templateArbFile.\n'
           'Resources names must be valid Dart method names: they have to be '
-          'camel case, cannot start with a number or underscore, and cannot '
-          'contain non-alphanumeric characters.',
+          'camel case, cannot start with a number or underscore, cannot '
+          'contain non-alphanumeric characters, and cannot be a Dart '
+          'reserved word.',
         );
       }
     }
@@ -1036,7 +1037,7 @@ class LocalizationsGenerator {
     String className,
     String fileName,
     String header,
-    final LocaleInfo locale,
+    LocaleInfo locale,
   ) {
     final Iterable<String> methods = _allMessages.map((Message message) {
       var localeWithFallback = locale;
@@ -1064,24 +1065,57 @@ class LocalizationsGenerator {
 
   String _generateSubclass(String className, AppResourceBundle bundle) {
     final LocaleInfo locale = bundle.locale;
-    final baseClassName = '$className${LocaleInfo.fromString(locale.languageCode).camelCase()}';
+    final languageLocale = LocaleInfo.fromString(locale.languageCode);
+    var parentLocale = languageLocale;
+    if (locale.scriptCode != null && locale.countryCode != null) {
+      parentLocale = _allBundles
+          .localesForLanguage(locale.languageCode)
+          .firstWhere(
+            (LocaleInfo candidate) =>
+                candidate.scriptCode == locale.scriptCode && candidate.countryCode == null,
+            orElse: () => languageLocale,
+          );
+    }
+    final baseClassName = '$className${parentLocale.camelCase()}';
 
-    _allMessages.where((Message message) => message.messages[locale] == null).forEach((
-      Message message,
-    ) {
-      _addUnimplementedMessage(locale, message.resourceId);
-    });
+    // Only mark a message as unimplemented/untranslated if it is missing from
+    // every locale in the subclass's inheritance chain.
+    _allMessages
+        .where((Message message) {
+          return message.messages[locale] == null &&
+              message.messages[parentLocale] == null &&
+              message.messages[languageLocale] == null;
+        })
+        .forEach((Message message) {
+          _addUnimplementedMessage(locale, message.resourceId);
+        });
 
     final Iterable<String> methods = _allMessages
         .where((Message message) => message.parsedMessages[locale] != null)
         .map((Message message) => _generateMethod(message, locale));
 
+    final bool hasRegionalSubclass =
+        locale.scriptCode != null &&
+        locale.countryCode == null &&
+        _allBundles.localesForLanguage(locale.languageCode).any((LocaleInfo candidate) {
+          return candidate.scriptCode == locale.scriptCode && candidate.countryCode != null;
+        });
+    final parentConstructor = parentLocale == languageLocale ? 'super' : 'super._withLocale';
+    final subclassName = '$className${locale.camelCase()}';
+    // Preserve the public zero-argument constructor while allowing a regional
+    // subclass to initialize the locale name through its script parent.
+    final classMembers = <String>[
+      if (hasRegionalSubclass) '  $subclassName._withLocale(String locale): super(locale);',
+      ...methods,
+    ];
+
     return subclassTemplate
+        .replaceFirst("super('@(localeName)')", "$parentConstructor('@(localeName)')")
         .replaceAll('@(language)', describeLocale(locale.toString()))
         .replaceAll('@(baseLanguageClassName)', baseClassName)
-        .replaceAll('@(class)', '$className${locale.camelCase()}')
+        .replaceAll('@(class)', subclassName)
         .replaceAll('@(localeName)', locale.toString())
-        .replaceAll('@(methods)', methods.join('\n\n'));
+        .replaceAll('@(methods)', classMembers.join('\n\n'));
   }
 
   // Generate the AppLocalizations class, its LocalizationsDelegate subclass,
@@ -1196,6 +1230,28 @@ class LocalizationsGenerator {
       fileName: fileName,
     );
 
+    final FlutterManifest? flutterManifest = FlutterManifest.createFromPath(
+      projectDirectory.childFile('pubspec.yaml').path,
+      fileSystem: _fs,
+      logger: logger,
+    );
+    final Set<String> dependencies = flutterManifest?.dependencies ?? const <String>{};
+    final String localizationsPackageImport;
+    final String defaultLocalizationsDelegates;
+    if (dependencies.contains(_kMaterialUiPackage)) {
+      localizationsPackageImport =
+          "import 'package:material_ui/material_ui.dart' show GlobalMaterialLocalizations;";
+      defaultLocalizationsDelegates = 'GlobalMaterialLocalizations.delegates';
+    } else if (dependencies.contains(_kCupertinoUiPackage)) {
+      localizationsPackageImport =
+          "import 'package:cupertino_ui/cupertino_ui.dart' show GlobalCupertinoLocalizations;";
+      defaultLocalizationsDelegates = 'GlobalCupertinoLocalizations.delegates';
+    } else {
+      localizationsPackageImport =
+          "import 'package:flutter_localizations/flutter_localizations.dart';";
+      defaultLocalizationsDelegates = 'GlobalMaterialLocalizations.delegates';
+    }
+
     return fileTemplate
         .replaceAll('@(header)', header.isEmpty ? '' : '$header\n')
         .replaceAll('@(class)', className)
@@ -1217,6 +1273,8 @@ class LocalizationsGenerator {
           '@(requiresFoundationImport)',
           useDeferredLoading ? '' : "import 'package:flutter/foundation.dart';",
         )
+        .replaceAll('@(localizationsPackageImport)', localizationsPackageImport)
+        .replaceAll('@(defaultLocalizationsDelegates)', defaultLocalizationsDelegates)
         .replaceAll('@(canBeNullable)', usesNullableGetter ? '?' : '')
         .replaceAll('@(needsNullCheck)', usesNullableGetter ? '' : '!')
         // Removes all trailing whitespace from the generated file.
@@ -1279,6 +1337,8 @@ class LocalizationsGenerator {
 
           case ST.pluralExpr:
             final pluralLogicArgs = <String, String>{};
+            // Explicit values in reverse source order, keyed by their integer value.
+            final explicitPluralArgs = <int, String>{};
             // Recall that pluralExpr are of the form
             // pluralExpr := "{" ID "," "plural" "," pluralParts "}"
             assert(node.children[1].type == ST.identifier);
@@ -1290,7 +1350,8 @@ class LocalizationsGenerator {
             for (final Node pluralPart in pluralParts.children.reversed) {
               String pluralCase;
               Node pluralMessage;
-              if (pluralPart.children[0].value == '=') {
+              final isExplicitValue = pluralPart.children[0].value == '=';
+              if (isExplicitValue) {
                 assert(pluralPart.children[1].type == ST.number);
                 assert(pluralPart.children[3].type == ST.message);
                 pluralCase = pluralPart.children[1].value!;
@@ -1304,7 +1365,23 @@ class LocalizationsGenerator {
                 pluralCase = pluralPart.children[0].value!;
                 pluralMessage = pluralPart.children[2];
               }
-              if (!pluralLogicArgs.containsKey(pluralCases[pluralCase])) {
+              final int? explicitValue = useExplicitPluralValues && isExplicitValue
+                  ? int.tryParse(pluralCase)
+                  : null;
+              if (useExplicitPluralValues && isExplicitValue && explicitValue == null) {
+                throw L10nParserException(
+                  '''
+The plural case "=$pluralCase" is too large to be represented as an integer.''',
+                  _inputFileNames[locale]!,
+                  message.resourceId,
+                  translationForMessage,
+                  pluralPart.positionInMessage,
+                );
+              }
+              if (explicitValue != null && !explicitPluralArgs.containsKey(explicitValue)) {
+                explicitPluralArgs[explicitValue] = generateVariables(pluralMessage);
+              } else if (explicitValue == null &&
+                  !pluralLogicArgs.containsKey(pluralCases[pluralCase])) {
                 final String pluralPartExpression = generateVariables(pluralMessage);
                 final String? transformedPluralCase = pluralCases[pluralCase];
                 // A valid plural case is one of "=0", "=1", "=2", "zero", "one", "two", "few", "many", or "other".
@@ -1333,7 +1410,19 @@ The plural cases must be one of "=0", "=1", "=2", "zero", "one", "two", "few", "
               pluralVariableTemplate
                   .replaceAll('@(varName)', tempVarName)
                   .replaceAll('@(count)', identifier.value!)
-                  .replaceAll('@(pluralLogicArgs)', pluralLogicArgs.values.join('\n')),
+                  .replaceAll('@(pluralLogicArgs)', pluralLogicArgs.values.join('\n'))
+                  // Must run last and only once, so message text is never rewritten.
+                  .replaceFirst(
+                    '@(explicitPluralCases)',
+                    explicitPluralArgs.entries
+                        .toList()
+                        .reversed
+                        .map(
+                          (MapEntry<int, String> entry) =>
+                              '${identifier.value!} == ${entry.key}\n        ? ${entry.value}\n        : ',
+                        )
+                        .join(),
+                  ),
             );
             return '\$$tempVarName';
 

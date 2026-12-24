@@ -3,7 +3,6 @@
 // found in the LICENSE file.
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:leak_tracker_flutter_testing/leak_tracker_flutter_testing.dart';
@@ -24,7 +23,7 @@ void main() {
 
   testWidgets('OverflowEntries context contains Overlay', (WidgetTester tester) async {
     final GlobalKey overlayKey = GlobalKey();
-    bool didBuild = false;
+    var didBuild = false;
     late final OverlayEntry overlayEntry1;
     addTearDown(
       () => overlayEntry1
@@ -206,9 +205,16 @@ void main() {
     );
   });
 
+  test('of method calls getElementForInheritedWidgetOfExactType', () async {
+    final context = FakeBuildContext();
+    expect(context.called, isFalse);
+    expect(Overlay.maybeOf(context), isNull);
+    expect(context.called, isTrue);
+  });
+
   testWidgets('insert top', (WidgetTester tester) async {
     final GlobalKey overlayKey = GlobalKey();
-    final List<String> buildOrder = <String>[];
+    final buildOrder = <String>[];
     late final OverlayEntry baseEntry;
     addTearDown(
       () => baseEntry
@@ -236,7 +242,7 @@ void main() {
     expect(buildOrder, <String>['Base']);
 
     buildOrder.clear();
-    final OverlayState overlay = overlayKey.currentState! as OverlayState;
+    final overlay = overlayKey.currentState! as OverlayState;
     late final OverlayEntry newEntry;
     addTearDown(
       () => newEntry
@@ -264,7 +270,7 @@ void main() {
         ..remove()
         ..dispose(),
     );
-    final List<String> buildOrder = <String>[];
+    final buildOrder = <String>[];
 
     await tester.pumpWidget(
       Directionality(
@@ -286,7 +292,7 @@ void main() {
     expect(buildOrder, <String>['Base']);
 
     buildOrder.clear();
-    final OverlayState overlay = overlayKey.currentState! as OverlayState;
+    final overlay = overlayKey.currentState! as OverlayState;
     late final OverlayEntry newEntry;
     addTearDown(
       () => newEntry
@@ -321,7 +327,7 @@ void main() {
         ..remove()
         ..dispose(),
     );
-    final List<String> buildOrder = <String>[];
+    final buildOrder = <String>[];
 
     await tester.pumpWidget(
       Directionality(
@@ -349,7 +355,7 @@ void main() {
     expect(buildOrder, <String>['Base', 'Top']);
 
     buildOrder.clear();
-    final OverlayState overlay = overlayKey.currentState! as OverlayState;
+    final overlay = overlayKey.currentState! as OverlayState;
     late final OverlayEntry newEntry;
     addTearDown(
       () => newEntry
@@ -372,7 +378,7 @@ void main() {
 
   testWidgets('insertAll top', (WidgetTester tester) async {
     final GlobalKey overlayKey = GlobalKey();
-    final List<String> buildOrder = <String>[];
+    final buildOrder = <String>[];
     late final OverlayEntry baseEntry;
     addTearDown(
       () => baseEntry
@@ -399,7 +405,7 @@ void main() {
 
     expect(buildOrder, <String>['Base']);
 
-    final List<OverlayEntry> entries = <OverlayEntry>[
+    final entries = <OverlayEntry>[
       OverlayEntry(
         builder: (BuildContext context) {
           buildOrder.add('New1');
@@ -414,7 +420,7 @@ void main() {
       ),
     ];
     addTearDown(() {
-      for (final OverlayEntry entry in entries) {
+      for (final entry in entries) {
         entry
           ..remove()
           ..dispose();
@@ -422,7 +428,7 @@ void main() {
     });
 
     buildOrder.clear();
-    final OverlayState overlay = overlayKey.currentState! as OverlayState;
+    final overlay = overlayKey.currentState! as OverlayState;
     overlay.insertAll(entries);
     await tester.pump();
 
@@ -437,7 +443,7 @@ void main() {
         ..remove()
         ..dispose(),
     );
-    final List<String> buildOrder = <String>[];
+    final buildOrder = <String>[];
 
     await tester.pumpWidget(
       Directionality(
@@ -458,7 +464,7 @@ void main() {
 
     expect(buildOrder, <String>['Base']);
 
-    final List<OverlayEntry> entries = <OverlayEntry>[
+    final entries = <OverlayEntry>[
       OverlayEntry(
         builder: (BuildContext context) {
           buildOrder.add('New1');
@@ -473,7 +479,7 @@ void main() {
       ),
     ];
     addTearDown(() {
-      for (final OverlayEntry entry in entries) {
+      for (final entry in entries) {
         entry
           ..remove()
           ..dispose();
@@ -481,7 +487,7 @@ void main() {
     });
 
     buildOrder.clear();
-    final OverlayState overlay = overlayKey.currentState! as OverlayState;
+    final overlay = overlayKey.currentState! as OverlayState;
     overlay.insertAll(entries, below: baseEntry);
     await tester.pump();
 
@@ -490,7 +496,7 @@ void main() {
 
   testWidgets('insertAll above', (WidgetTester tester) async {
     final GlobalKey overlayKey = GlobalKey();
-    final List<String> buildOrder = <String>[];
+    final buildOrder = <String>[];
     late final OverlayEntry baseEntry;
     addTearDown(
       () => baseEntry
@@ -529,7 +535,7 @@ void main() {
 
     expect(buildOrder, <String>['Base', 'Top']);
 
-    final List<OverlayEntry> entries = <OverlayEntry>[
+    final entries = <OverlayEntry>[
       OverlayEntry(
         builder: (BuildContext context) {
           buildOrder.add('New1');
@@ -544,7 +550,7 @@ void main() {
       ),
     ];
     addTearDown(() {
-      for (final OverlayEntry entry in entries) {
+      for (final entry in entries) {
         entry
           ..remove()
           ..dispose();
@@ -552,7 +558,7 @@ void main() {
     });
 
     buildOrder.clear();
-    final OverlayState overlay = overlayKey.currentState! as OverlayState;
+    final overlay = overlayKey.currentState! as OverlayState;
     overlay.insertAll(entries, above: baseEntry);
     await tester.pump();
 
@@ -561,8 +567,8 @@ void main() {
 
   testWidgets('rearrange', (WidgetTester tester) async {
     final GlobalKey overlayKey = GlobalKey();
-    final List<int> buildOrder = <int>[];
-    final List<OverlayEntry> initialEntries = <OverlayEntry>[
+    final buildOrder = <int>[];
+    final initialEntries = <OverlayEntry>[
       OverlayEntry(
         builder: (BuildContext context) {
           buildOrder.add(0);
@@ -589,7 +595,7 @@ void main() {
       ),
     ];
     addTearDown(() {
-      for (final OverlayEntry entry in initialEntries) {
+      for (final entry in initialEntries) {
         entry
           ..remove()
           ..dispose();
@@ -611,7 +617,7 @@ void main() {
         ..remove()
         ..dispose(),
     );
-    final List<OverlayEntry> rearranged = <OverlayEntry>[
+    final rearranged = <OverlayEntry>[
       initialEntries[3],
       newEntry = OverlayEntry(
         builder: (BuildContext context) {
@@ -625,7 +631,7 @@ void main() {
     ];
 
     buildOrder.clear();
-    final OverlayState overlay = overlayKey.currentState! as OverlayState;
+    final overlay = overlayKey.currentState! as OverlayState;
     overlay.rearrange(rearranged);
     await tester.pump();
 
@@ -634,9 +640,9 @@ void main() {
 
   testWidgets('rearrange above', (WidgetTester tester) async {
     final GlobalKey overlayKey = GlobalKey();
-    final List<int> buildOrder = <int>[];
+    final buildOrder = <int>[];
 
-    final List<OverlayEntry> initialEntries = <OverlayEntry>[
+    final initialEntries = <OverlayEntry>[
       OverlayEntry(
         builder: (BuildContext context) {
           buildOrder.add(0);
@@ -663,7 +669,7 @@ void main() {
       ),
     ];
     addTearDown(() {
-      for (final OverlayEntry entry in initialEntries) {
+      for (final entry in initialEntries) {
         entry
           ..remove()
           ..dispose();
@@ -685,7 +691,7 @@ void main() {
         ..remove()
         ..dispose(),
     );
-    final List<OverlayEntry> rearranged = <OverlayEntry>[
+    final rearranged = <OverlayEntry>[
       initialEntries[3],
       newEntry = OverlayEntry(
         builder: (BuildContext context) {
@@ -699,7 +705,7 @@ void main() {
     ];
 
     buildOrder.clear();
-    final OverlayState overlay = overlayKey.currentState! as OverlayState;
+    final overlay = overlayKey.currentState! as OverlayState;
     overlay.rearrange(rearranged, above: initialEntries[2]);
     await tester.pump();
 
@@ -708,8 +714,8 @@ void main() {
 
   testWidgets('rearrange below', (WidgetTester tester) async {
     final GlobalKey overlayKey = GlobalKey();
-    final List<int> buildOrder = <int>[];
-    final List<OverlayEntry> initialEntries = <OverlayEntry>[
+    final buildOrder = <int>[];
+    final initialEntries = <OverlayEntry>[
       OverlayEntry(
         builder: (BuildContext context) {
           buildOrder.add(0);
@@ -736,7 +742,7 @@ void main() {
       ),
     ];
     addTearDown(() {
-      for (final OverlayEntry entry in initialEntries) {
+      for (final entry in initialEntries) {
         entry
           ..remove()
           ..dispose();
@@ -758,7 +764,7 @@ void main() {
         ..remove()
         ..dispose(),
     );
-    final List<OverlayEntry> rearranged = <OverlayEntry>[
+    final rearranged = <OverlayEntry>[
       initialEntries[3],
       newEntry = OverlayEntry(
         builder: (BuildContext context) {
@@ -772,7 +778,7 @@ void main() {
     ];
 
     buildOrder.clear();
-    final OverlayState overlay = overlayKey.currentState! as OverlayState;
+    final overlay = overlayKey.currentState! as OverlayState;
     overlay.rearrange(rearranged, below: initialEntries[2]);
     await tester.pump();
 
@@ -797,7 +803,7 @@ void main() {
       ),
     );
 
-    final OverlayState overlay = overlayKey.currentState! as OverlayState;
+    final overlay = overlayKey.currentState! as OverlayState;
 
     try {
       overlay.insert(
@@ -877,8 +883,7 @@ void main() {
                 error.diagnostics[2].toStringDeep(),
                 equalsIgnoringHashCodes(
                   'The most common way to add an Overlay to an application is to\n'
-                  'include a MaterialApp, CupertinoApp or Navigator widget in the\n'
-                  'runApp() call.\n',
+                  'include a WidgetsApp or Navigator widget in the runApp() call.\n',
                 ),
               );
               expect(error.diagnostics[3], isA<DiagnosticsProperty<Widget>>());
@@ -892,8 +897,7 @@ void main() {
                   '   Container widgets require an Overlay widget ancestor for correct\n'
                   '   operation.\n'
                   '   The most common way to add an Overlay to an application is to\n'
-                  '   include a MaterialApp, CupertinoApp or Navigator widget in the\n'
-                  '   runApp() call.\n'
+                  '   include a WidgetsApp or Navigator widget in the runApp() call.\n'
                   '   The specific widget that failed to find an overlay was:\n'
                   '     Container\n'
                   '   The context from which that widget was searching for an overlay\n'
@@ -961,10 +965,10 @@ void main() {
   testWidgets(
     'OverlayEntry.opaque can be changed when OverlayEntry is not part of an Overlay (yet)',
     (WidgetTester tester) async {
-      final GlobalKey<OverlayState> overlayKey = GlobalKey<OverlayState>();
+      final overlayKey = GlobalKey<OverlayState>();
       final Key root = UniqueKey();
       final Key top = UniqueKey();
-      final OverlayEntry rootEntry = OverlayEntry(
+      final rootEntry = OverlayEntry(
         builder: (BuildContext context) {
           return Container(key: root);
         },
@@ -984,7 +988,7 @@ void main() {
 
       expect(find.byKey(root), findsOneWidget);
 
-      final OverlayEntry newEntry = OverlayEntry(
+      final newEntry = OverlayEntry(
         builder: (BuildContext context) {
           return Container(key: top);
         },
@@ -1010,7 +1014,7 @@ void main() {
   testWidgets('OverlayEntries do not rebuild when opaqueness changes', (WidgetTester tester) async {
     // Regression test for https://github.com/flutter/flutter/issues/45797.
 
-    final GlobalKey<OverlayState> overlayKey = GlobalKey<OverlayState>();
+    final overlayKey = GlobalKey<OverlayState>();
     final Key bottom = UniqueKey();
     final Key middle = UniqueKey();
     final Key top = UniqueKey();
@@ -1018,7 +1022,7 @@ void main() {
     final Widget middleWidget = StatefulTestWidget(key: middle);
     final Widget topWidget = StatefulTestWidget(key: top);
 
-    final OverlayEntry bottomEntry = OverlayEntry(
+    final bottomEntry = OverlayEntry(
       maintainState: true,
       builder: (BuildContext context) {
         return bottomWidget;
@@ -1029,7 +1033,7 @@ void main() {
         ..remove()
         ..dispose(),
     );
-    final OverlayEntry middleEntry = OverlayEntry(
+    final middleEntry = OverlayEntry(
       maintainState: true,
       builder: (BuildContext context) {
         return middleWidget;
@@ -1040,7 +1044,7 @@ void main() {
         ..remove()
         ..dispose(),
     );
-    final OverlayEntry topEntry = OverlayEntry(
+    final topEntry = OverlayEntry(
       maintainState: true,
       builder: (BuildContext context) {
         return topWidget;
@@ -1085,7 +1089,7 @@ void main() {
   ) async {
     // Regression test for https://github.com/flutter/flutter/issues/45797.
 
-    final GlobalKey<OverlayState> overlayKey = GlobalKey<OverlayState>();
+    final overlayKey = GlobalKey<OverlayState>();
     final Key bottom = UniqueKey();
     final Key middle = UniqueKey();
     final Key top = UniqueKey();
@@ -1093,7 +1097,7 @@ void main() {
     final Widget middleWidget = StatefulTestWidget(key: middle);
     final Widget topWidget = StatefulTestWidget(key: top);
 
-    final OverlayEntry bottomEntry = OverlayEntry(
+    final bottomEntry = OverlayEntry(
       maintainState: true,
       builder: (BuildContext context) {
         return bottomWidget;
@@ -1104,7 +1108,7 @@ void main() {
         ..remove()
         ..dispose(),
     );
-    final OverlayEntry middleEntry = OverlayEntry(
+    final middleEntry = OverlayEntry(
       opaque: true,
       maintainState: true,
       builder: (BuildContext context) {
@@ -1116,7 +1120,7 @@ void main() {
         ..remove()
         ..dispose(),
     );
-    final OverlayEntry topEntry = OverlayEntry(
+    final topEntry = OverlayEntry(
       maintainState: true,
       builder: (BuildContext context) {
         return topWidget;
@@ -1155,8 +1159,8 @@ void main() {
   testWidgets('entries below opaque entries are ignored for hit testing', (
     WidgetTester tester,
   ) async {
-    final GlobalKey<OverlayState> overlayKey = GlobalKey<OverlayState>();
-    int bottomTapCount = 0;
+    final overlayKey = GlobalKey<OverlayState>();
+    var bottomTapCount = 0;
     late final OverlayEntry baseEntry;
     addTearDown(
       () => baseEntry
@@ -1218,7 +1222,7 @@ void main() {
     ); // gesture detector is translucent; no hit is registered between it and the render view
     expect(bottomTapCount, 1);
 
-    int topTapCount = 0;
+    var topTapCount = 0;
     late final OverlayEntry newEntry2;
     addTearDown(
       () => newEntry2
@@ -1250,8 +1254,8 @@ void main() {
   });
 
   testWidgets('Semantics of entries below opaque entries are ignored', (WidgetTester tester) async {
-    final SemanticsTester semantics = SemanticsTester(tester);
-    final GlobalKey<OverlayState> overlayKey = GlobalKey<OverlayState>();
+    final semantics = SemanticsTester(tester);
+    final overlayKey = GlobalKey<OverlayState>();
     late final OverlayEntry bottomEntry;
     addTearDown(
       () => bottomEntry
@@ -1355,7 +1359,7 @@ void main() {
       );
 
       expect((renderObject as dynamic).clipBehavior, clip);
-      bool visited = false;
+      var visited = false;
       renderObject.visitChildren((RenderObject child) {
         visited = true;
         switch (clip) {
@@ -1410,7 +1414,7 @@ void main() {
       const Directionality(textDirection: TextDirection.ltr, child: Overlay()),
     );
     final OverlayState overlay = tester.state(find.byType(Overlay));
-    final OverlayEntry entry = OverlayEntry(builder: (BuildContext context) => const SizedBox());
+    final entry = OverlayEntry(builder: (BuildContext context) => const SizedBox());
     addTearDown(
       () => entry
         ..remove()
@@ -1485,9 +1489,9 @@ void main() {
 
     testWidgets('mounted state can be listened', (WidgetTester tester) async {
       await tester.pumpWidget(emptyOverlay);
-      final OverlayState overlay = overlayKey.currentState! as OverlayState;
-      final List<bool> mountedLog = <bool>[];
-      final OverlayEntry entry = OverlayEntry(builder: (BuildContext context) => Container());
+      final overlay = overlayKey.currentState! as OverlayState;
+      final mountedLog = <bool>[];
+      final entry = OverlayEntry(builder: (BuildContext context) => Container());
       addTearDown(entry.dispose);
 
       entry.addListener(() {
@@ -1517,8 +1521,8 @@ void main() {
 
     testWidgets('throw if disposed before removal', (WidgetTester tester) async {
       await tester.pumpWidget(emptyOverlay);
-      final OverlayState overlay = overlayKey.currentState! as OverlayState;
-      final OverlayEntry entry = OverlayEntry(builder: (BuildContext context) => Container());
+      final overlay = overlayKey.currentState! as OverlayState;
+      final entry = OverlayEntry(builder: (BuildContext context) => Container());
       addTearDown(
         () => entry
           ..remove()
@@ -1537,7 +1541,7 @@ void main() {
     });
 
     test('dispose works', () {
-      final OverlayEntry entry = OverlayEntry(builder: (BuildContext context) => Container());
+      final entry = OverlayEntry(builder: (BuildContext context) => Container());
 
       entry.dispose();
       expect(() => entry.addListener(() {}), throwsAssertionError);
@@ -1545,9 +1549,9 @@ void main() {
 
     testWidgets('delayed dispose', (WidgetTester tester) async {
       await tester.pumpWidget(emptyOverlay);
-      final OverlayState overlay = overlayKey.currentState! as OverlayState;
-      final List<bool> mountedLog = <bool>[];
-      final OverlayEntry entry = OverlayEntry(builder: (BuildContext context) => Container());
+      final overlay = overlayKey.currentState! as OverlayState;
+      final mountedLog = <bool>[];
+      final entry = OverlayEntry(builder: (BuildContext context) => Container());
       entry.addListener(() {
         mountedLog.add(entry.mounted);
       });
@@ -1566,6 +1570,29 @@ void main() {
       expect(tester.takeException(), isNull);
 
       expect(() => entry.addListener(() {}), throwsAssertionError);
+    });
+
+    testWidgets('asserts when remove is called twice', (WidgetTester tester) async {
+      await tester.pumpWidget(emptyOverlay);
+      final overlay = overlayKey.currentState! as OverlayState;
+      final entry = OverlayEntry(builder: (BuildContext context) => Container());
+      addTearDown(entry.dispose);
+
+      overlay.insert(entry);
+
+      expect(
+        () {
+          entry.remove();
+          entry.remove();
+        },
+        throwsA(
+          isA<AssertionError>().having(
+            (AssertionError e) => e.message,
+            'message',
+            'An OverlayEntry should be removed only once.',
+          ),
+        ),
+      );
     });
   });
 
@@ -1635,7 +1662,7 @@ void main() {
       );
       final Object? exception = tester.takeException();
       expect(exception, isFlutterError);
-      final FlutterError error = exception! as FlutterError;
+      final error = exception! as FlutterError;
 
       expect(
         error.toStringDeep(),
@@ -1646,8 +1673,7 @@ void main() {
         '   Some widgets require an Overlay widget ancestor for correct\n'
         '   operation.\n'
         '   The most common way to add an Overlay to an application is to\n'
-        '   include a MaterialApp, CupertinoApp or Navigator widget in the\n'
-        '   runApp() call.\n'
+        '   include a WidgetsApp or Navigator widget in the runApp() call.\n'
         '   The context from which that widget was searching for an overlay\n'
         '   was:\n'
         '     Builder\n',
@@ -1685,7 +1711,7 @@ void main() {
       );
       final Object? exception = tester.takeException();
       expect(exception, isFlutterError);
-      final FlutterError error = exception! as FlutterError;
+      final error = exception! as FlutterError;
 
       expect(
         error.toStringDeep(),
@@ -1699,7 +1725,7 @@ void main() {
           '   An overlay lets widgets float on top of other widget children.\n'
           '   To introduce an Overlay widget, you can either directly include\n'
           '   one, or use a widget that contains an Overlay itself, such as a\n'
-          '   Navigator, WidgetApp, MaterialApp, or CupertinoApp.\n'
+          '   Navigator or WidgetsApp.\n'
           '   The specific widget that could not find a Overlay ancestor was:\n'
           '     Builder\n'
           '   The ancestors of this widget were:\n'
@@ -1751,7 +1777,7 @@ void main() {
   testWidgets('Overlay is sized by child in an unconstrained environment', (
     WidgetTester tester,
   ) async {
-    final OverlayEntry initialEntry = OverlayEntry(
+    final initialEntry = OverlayEntry(
       opaque: true,
       canSizeOverlay: true,
       builder: (BuildContext context) {
@@ -1775,7 +1801,7 @@ void main() {
 
     final OverlayState overlay = tester.state<OverlayState>(find.byType(Overlay));
 
-    final OverlayEntry nonSizingEntry = OverlayEntry(
+    final nonSizingEntry = OverlayEntry(
       builder: (BuildContext context) {
         return const SizedBox(width: 600, height: 600, child: Center(child: Text('Hello')));
       },
@@ -1787,7 +1813,7 @@ void main() {
     expect(tester.getSize(find.byType(Overlay)), const Size(123, 456));
     expect(find.text('Hello'), findsOneWidget);
 
-    final OverlayEntry sizingEntry = OverlayEntry(
+    final sizingEntry = OverlayEntry(
       canSizeOverlay: true,
       builder: (BuildContext context) {
         return const SizedBox(width: 222, height: 111, child: Center(child: Text('World')));
@@ -1815,7 +1841,7 @@ void main() {
   });
 
   testWidgets('Overlay throws if unconstrained and has no child', (WidgetTester tester) async {
-    final List<FlutterErrorDetails> errors = <FlutterErrorDetails>[];
+    final errors = <FlutterErrorDetails>[];
     final FlutterExceptionHandler? oldHandler = FlutterError.onError;
     FlutterError.onError = errors.add;
 
@@ -1836,11 +1862,11 @@ void main() {
   testWidgets('Overlay throws if unconstrained and only positioned child', (
     WidgetTester tester,
   ) async {
-    final List<FlutterErrorDetails> errors = <FlutterErrorDetails>[];
+    final errors = <FlutterErrorDetails>[];
     final FlutterExceptionHandler? oldHandler = FlutterError.onError;
     FlutterError.onError = errors.add;
 
-    final OverlayEntry entry = OverlayEntry(
+    final entry = OverlayEntry(
       canSizeOverlay: true,
       builder: (BuildContext context) {
         return const Positioned(top: 100, child: SizedBox(width: 600, height: 600));
@@ -1869,11 +1895,11 @@ void main() {
   testWidgets('Overlay throws if unconstrained and no canSizeOverlay child', (
     WidgetTester tester,
   ) async {
-    final List<FlutterErrorDetails> errors = <FlutterErrorDetails>[];
+    final errors = <FlutterErrorDetails>[];
     final FlutterExceptionHandler? oldHandler = FlutterError.onError;
     FlutterError.onError = errors.add;
 
-    final OverlayEntry entry = OverlayEntry(
+    final entry = OverlayEntry(
       builder: (BuildContext context) {
         return const SizedBox(width: 600, height: 600);
       },
@@ -1895,6 +1921,54 @@ void main() {
     expect(
       errors.first.toString().replaceAll('\n', ' '),
       contains('Overlay was given infinite constraints and cannot be sized by a suitable child.'),
+    );
+  });
+
+  testWidgets(
+    'Overlay.wrap with alwaysSizeToContent is sized by child in loose constraint environment',
+    (WidgetTester tester) async {
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: UnconstrainedBox(
+            child: ConstrainedBox(
+              constraints: BoxConstraints.loose(const Size(800, 600)),
+              child: Overlay.wrap(
+                alwaysSizeToContent: true,
+                child: const SizedBox(width: 123, height: 456),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      expect(tester.getSize(find.byType(Overlay)), const Size(123, 456));
+    },
+  );
+
+  testWidgets('Overlay with alwaysSizeToContent throws without sizing child', (
+    WidgetTester tester,
+  ) async {
+    final errors = <FlutterErrorDetails>[];
+    final FlutterExceptionHandler? oldHandler = FlutterError.onError;
+    FlutterError.onError = errors.add;
+
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: UnconstrainedBox(
+          child: ConstrainedBox(
+            constraints: BoxConstraints.loose(const Size(800, 600)),
+            child: const Overlay(alwaysSizeToContent: true),
+          ),
+        ),
+      ),
+    );
+    FlutterError.onError = oldHandler;
+
+    expect(
+      errors.first.toString().replaceAll('\n', ' '),
+      contains('Overlay was asked to size itself to content but does not have a suitable child.'),
     );
   });
 
@@ -1937,6 +2011,30 @@ void main() {
     expect(outsideView, isNull);
     expect(insideView, isNull);
   });
+
+  testWidgets('Overlay does not crash at zero area', (WidgetTester tester) async {
+    final overlayEntry1 = OverlayEntry(builder: (_) => const Text('X'));
+    final overlayEntry2 = OverlayEntry(builder: (_) => const Text('Y'));
+    addTearDown(
+      () => overlayEntry1
+        ..remove()
+        ..dispose(),
+    );
+    addTearDown(
+      () => overlayEntry2
+        ..remove()
+        ..dispose(),
+    );
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: Center(
+          child: SizedBox.shrink(child: Overlay(initialEntries: [overlayEntry1, overlayEntry2])),
+        ),
+      ),
+    );
+    expect(tester.getSize(find.byType(Overlay)), Size.zero);
+  });
 }
 
 class StatefulTestWidget extends StatefulWidget {
@@ -1954,6 +2052,106 @@ class StatefulTestState extends State<StatefulTestWidget> {
     rebuildCount += 1;
     return Container();
   }
+}
+
+class FakeBuildContext extends BuildContext {
+  bool called = false;
+
+  @override
+  bool get debugDoingBuild => throw UnimplementedError();
+
+  @override
+  InheritedWidget dependOnInheritedElement(InheritedElement ancestor, {Object? aspect}) {
+    throw UnimplementedError();
+  }
+
+  @override
+  T? dependOnInheritedWidgetOfExactType<T extends InheritedWidget>({Object? aspect}) {
+    throw UnimplementedError();
+  }
+
+  @override
+  DiagnosticsNode describeElement(
+    String name, {
+    DiagnosticsTreeStyle style = DiagnosticsTreeStyle.errorProperty,
+  }) {
+    throw UnimplementedError();
+  }
+
+  @override
+  List<DiagnosticsNode> describeMissingAncestor({required Type expectedAncestorType}) {
+    throw UnimplementedError();
+  }
+
+  @override
+  DiagnosticsNode describeOwnershipChain(String name) {
+    throw UnimplementedError();
+  }
+
+  @override
+  DiagnosticsNode describeWidget(
+    String name, {
+    DiagnosticsTreeStyle style = DiagnosticsTreeStyle.errorProperty,
+  }) {
+    throw UnimplementedError();
+  }
+
+  @override
+  void dispatchNotification(Notification notification) {}
+
+  @override
+  T? findAncestorRenderObjectOfType<T extends RenderObject>() {
+    throw UnimplementedError();
+  }
+
+  @override
+  T? findAncestorStateOfType<T extends State<StatefulWidget>>() {
+    throw UnimplementedError();
+  }
+
+  @override
+  T? findAncestorWidgetOfExactType<T extends Widget>() {
+    throw UnimplementedError();
+  }
+
+  @override
+  RenderObject? findRenderObject() {
+    throw UnimplementedError();
+  }
+
+  @override
+  T? findRootAncestorStateOfType<T extends State<StatefulWidget>>() {
+    throw UnimplementedError();
+  }
+
+  @override
+  InheritedElement? getElementForInheritedWidgetOfExactType<T extends InheritedWidget>() {
+    called = true;
+    return null;
+  }
+
+  @override
+  T? getInheritedWidgetOfExactType<T extends InheritedWidget>() {
+    throw UnimplementedError();
+  }
+
+  @override
+  bool get mounted => throw UnimplementedError();
+
+  @override
+  BuildOwner? get owner => throw UnimplementedError();
+
+  @override
+  Size? get size => throw UnimplementedError();
+
+  @override
+  void visitAncestorElements(ConditionalElementVisitor visitor) {}
+
+  @override
+  void visitChildElements(ElementVisitor visitor) {}
+
+  @override
+  Widget get widget => throw UnimplementedError();
 }
 
 /// This helper makes leak tracker forgiving the entry is not disposed.

@@ -10,7 +10,7 @@ import 'package:meta/meta.dart';
 import '../convert.dart';
 import 'common.dart';
 import 'io.dart';
-import 'terminal.dart' show OutputPreferences, Terminal, TerminalColor;
+import 'terminal.dart' show AnsiTerminal, OutputPreferences, Terminal, TerminalColor;
 import 'utils.dart';
 
 const kDefaultStatusPadding = 59;
@@ -33,8 +33,11 @@ abstract class Logger {
   /// Whether or not this logger should print [printTrace] messages.
   bool get isVerbose => false;
 
+  /// Whether this logger is used for machine readable output.
+  bool get isMachine => false;
+
   /// If true, silences the logger output.
-  var quiet = false;
+  bool quiet = false;
 
   /// If true, this logger supports ANSI sequences and animations are enabled.
   bool get supportsColor;
@@ -44,16 +47,16 @@ abstract class Logger {
 
   /// If true, then [printError] has been called at least once for this logger
   /// since the last time it was set to false.
-  var hadErrorOutput = false;
+  bool hadErrorOutput = false;
 
   /// If true, then [printWarning] has been called at least once with its
   /// "fatal" argument true for this logger
   /// since the last time it was reset to false.
-  var hadWarningOutput = false;
+  bool hadWarningOutput = false;
 
   /// Causes [checkForFatalLogs] to call [throwToolExit] when it is called if
   /// [hadWarningOutput] is true.
-  var fatalWarnings = false;
+  bool fatalWarnings = false;
 
   /// Returns the terminal attached to this logger.
   Terminal get terminal;
@@ -268,6 +271,9 @@ class DelegatingLogger implements Logger {
   bool get isVerbose => _delegate.isVerbose;
 
   @override
+  bool get isMachine => _delegate.isMachine;
+
+  @override
   bool get hadErrorOutput => _delegate.hadErrorOutput;
 
   @override
@@ -405,7 +411,6 @@ class DelegatingLogger implements Logger {
 /// the first delegate with the matching type.
 ///
 /// Throws a [StateError] if no matching delegate is found.
-@override
 T asLogger<T extends Logger>(Logger logger) {
   final original = logger;
   while (true) {
@@ -422,12 +427,10 @@ T asLogger<T extends Logger>(Logger logger) {
 class StdoutLogger extends Logger {
   StdoutLogger({
     required this.terminal,
-    required Stdio stdio,
-    required OutputPreferences outputPreferences,
-    StopwatchFactory stopwatchFactory = const StopwatchFactory(),
-  }) : _stdio = stdio,
-       _outputPreferences = outputPreferences,
-       _stopwatchFactory = stopwatchFactory;
+    required this._stdio,
+    required this._outputPreferences,
+    this._stopwatchFactory = const StopwatchFactory(),
+  });
 
   @override
   final Terminal terminal;
@@ -742,22 +745,19 @@ class WindowsStdoutLogger extends StdoutLogger {
 class BufferLogger extends Logger {
   BufferLogger({
     required this.terminal,
-    required OutputPreferences outputPreferences,
-    StopwatchFactory stopwatchFactory = const StopwatchFactory(),
-    bool verbose = false,
-  }) : _outputPreferences = outputPreferences,
-       _stopwatchFactory = stopwatchFactory,
-       _verbose = verbose;
+    required this._outputPreferences,
+    this._stopwatchFactory = const StopwatchFactory(),
+    this._verbose = false,
+  });
 
   /// Create a [BufferLogger] with test preferences.
   BufferLogger.test({
     Terminal? terminal,
     OutputPreferences? outputPreferences,
-    bool verbose = false,
+    this._verbose = false,
   }) : terminal = terminal ?? Terminal.test(),
        _outputPreferences = outputPreferences ?? OutputPreferences.test(),
-       _stopwatchFactory = const StopwatchFactory(),
-       _verbose = verbose;
+       _stopwatchFactory = const StopwatchFactory();
 
   @override
   final OutputPreferences _outputPreferences;
@@ -977,7 +977,7 @@ class VerboseLogger extends DelegatingLogger {
     bool? wrap,
     bool fatal = true,
   }) {
-    hadWarningOutput = true;
+    hadWarningOutput = hadWarningOutput || fatal;
     _emit(
       _LogType.warning,
       wrapText(
@@ -988,6 +988,7 @@ class VerboseLogger extends DelegatingLogger {
         columnWidth: _outputPreferences.wrapColumn,
       ),
       stackTrace,
+      fatal,
     );
   }
 
@@ -1056,7 +1057,7 @@ class VerboseLogger extends DelegatingLogger {
     )..start();
   }
 
-  void _emit(_LogType type, String message, [StackTrace? stackTrace]) {
+  void _emit(_LogType type, String message, [StackTrace? stackTrace, bool fatal = true]) {
     if (message.trim().isEmpty) {
       return;
     }
@@ -1086,7 +1087,7 @@ class VerboseLogger extends DelegatingLogger {
           super.printError(indent + stackTrace.toString().replaceAll('\n', '\n$indent'));
         }
       case _LogType.warning:
-        super.printWarning(prefix + terminal.bolden(indentMessage));
+        super.printWarning(prefix + terminal.bolden(indentMessage), fatal: fatal);
       case _LogType.status:
         super.printStatus(prefix + terminal.bolden(indentMessage));
       case _LogType.trace:
@@ -1104,6 +1105,10 @@ class VerboseLogger extends DelegatingLogger {
 class PrefixedErrorLogger extends DelegatingLogger {
   PrefixedErrorLogger(super.parent);
 
+  /// Not in the `error:` form, which MSBuild reports as a build error even
+  /// when the command succeeds.
+  static const prefix = '[ERROR] ';
+
   @override
   void printError(
     String message, {
@@ -1115,12 +1120,17 @@ class PrefixedErrorLogger extends DelegatingLogger {
     bool? wrap,
   }) {
     hadErrorOutput = true;
+    if (stackTrace != null) {
+      message = '$message\n$stackTrace';
+    }
     if (message.trim().isNotEmpty) {
-      message = 'ERROR: $message';
+      message = message
+          .split('\n')
+          .map((String line) => line.trim().isEmpty ? line : '$prefix$line')
+          .join('\n');
     }
     super.printError(
       message,
-      stackTrace: stackTrace,
       emphasis: emphasis,
       color: color,
       indent: indent,
@@ -1151,10 +1161,7 @@ typedef SlowWarningCallback = String Function();
 /// Generally, consider `logger.startProgress` instead of directly creating
 /// a [Status] or one of its subclasses.
 abstract class Status {
-  Status({VoidCallback? onFinish, required Stopwatch stopwatch, Duration? timeout})
-    : _timeout = timeout,
-      _onFinish = onFinish,
-      _stopwatch = stopwatch;
+  Status({this._onFinish, required this._stopwatch, this._timeout});
 
   final VoidCallback? _onFinish;
   final Duration? _timeout;
@@ -1214,19 +1221,17 @@ const _kTimePadding = 8; // should fit "99,999ms"
 
 /// A version of [Status] that just outputs a summary.
 class SummaryStatus extends Status {
-  /// Writes [message] to [stdio].
+  /// Writes [_message] to [_stdio].
   ///
   /// On [cancel] or [stop], will call [onFinish].
   /// On [stop], will additionally print out summary information.
   SummaryStatus({
-    String message = '',
+    this._message = '',
     required super.stopwatch,
-    int padding = kDefaultStatusPadding,
+    this._padding = kDefaultStatusPadding,
     super.onFinish,
-    required Stdio stdio,
-  }) : _padding = padding,
-       _message = message,
-       _stdio = stdio;
+    required this._stdio,
+  });
 
   final String _message;
   final int _padding;
@@ -1284,15 +1289,12 @@ class AnonymousSpinnerStatus extends Status {
   AnonymousSpinnerStatus({
     super.onFinish,
     required super.stopwatch,
-    required Stdio stdio,
+    required this._stdio,
     required Terminal terminal,
-    SlowWarningCallback? slowWarningCallback,
-    TerminalColor? warningColor,
+    this._slowWarningCallback,
+    this._warningColor,
     super.timeout,
-  }) : _warningColor = warningColor,
-       _slowWarningCallback = slowWarningCallback,
-       _stdio = stdio,
-       _terminal = terminal,
+  }) : _terminal = terminal,
        _animation = _selectAnimation(terminal);
 
   final Stdio _stdio;
@@ -1405,7 +1407,7 @@ class AnonymousSpinnerStatus extends Status {
     assert(_timer != null);
     assert(_timer!.isActive);
     if (_terminal.supportsColor) {
-      _writeToStdOut('\r\x1B[K'); // go to start of line and clear line
+      _writeToStdOut(AnsiTerminal.clearAndReturnCode);
     } else {
       _clear(_currentLineLength);
     }
@@ -1435,7 +1437,7 @@ class AnonymousSpinnerStatus extends Status {
 
 /// An animated version of [Status].
 class SpinnerStatus extends AnonymousSpinnerStatus {
-  /// Writes [message] to [stdio] with padding, then starts an
+  /// Writes [_message] to [stdio] with padding, then starts an
   /// indeterminate progress indicator animation.
   ///
   /// On [cancel] or [stop], will call [onFinish].
@@ -1443,14 +1445,13 @@ class SpinnerStatus extends AnonymousSpinnerStatus {
   ///
   /// Call [pause] before outputting any text while this is running.
   SpinnerStatus({
-    required String message,
-    int padding = kDefaultStatusPadding,
+    required this._message,
+    this._padding = kDefaultStatusPadding,
     super.onFinish,
     required super.stopwatch,
     required super.stdio,
     required super.terminal,
-  }) : _padding = padding,
-       _message = message;
+  });
 
   final String _message;
   final int _padding;
@@ -1501,4 +1502,9 @@ class SpinnerStatus extends AnonymousSpinnerStatus {
     assert(_totalMessageLength > 0);
     _writeToStdOut('\n');
   }
+}
+
+/// Provides access to [Logger].
+abstract interface class LoggerProvider {
+  Logger get logger;
 }

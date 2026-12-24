@@ -122,8 +122,8 @@ class MultiChildLayoutParentData extends ContainerBoxParentData<RenderBox> {
 abstract class MultiChildLayoutDelegate {
   /// Creates a layout delegate.
   ///
-  /// The layout will update whenever [relayout] notifies its listeners.
-  MultiChildLayoutDelegate({Listenable? relayout}) : _relayout = relayout;
+  /// The layout will update whenever [_relayout] notifies its listeners.
+  MultiChildLayoutDelegate({this._relayout});
 
   final Listenable? _relayout;
 
@@ -198,14 +198,12 @@ abstract class MultiChildLayoutDelegate {
       }
       return true;
     }());
-    final MultiChildLayoutParentData childParentData =
-        child!.parentData! as MultiChildLayoutParentData;
+    final childParentData = child!.parentData! as MultiChildLayoutParentData;
     childParentData.offset = offset;
   }
 
   DiagnosticsNode _debugDescribeChild(RenderBox child) {
-    final MultiChildLayoutParentData childParentData =
-        child.parentData! as MultiChildLayoutParentData;
+    final childParentData = child.parentData! as MultiChildLayoutParentData;
     return DiagnosticsProperty<RenderBox>('${childParentData.id}', child);
   }
 
@@ -224,10 +222,9 @@ abstract class MultiChildLayoutDelegate {
 
     try {
       _idToChild = <Object, RenderBox>{};
-      RenderBox? child = firstChild;
+      var child = firstChild;
       while (child != null) {
-        final MultiChildLayoutParentData childParentData =
-            child.parentData! as MultiChildLayoutParentData;
+        final childParentData = child.parentData! as MultiChildLayoutParentData;
         assert(() {
           if (childParentData.id == null) {
             throw FlutterError.fromParts(<DiagnosticsNode>[
@@ -318,10 +315,7 @@ class RenderCustomMultiChildLayoutBox extends RenderBox
         ContainerRenderObjectMixin<RenderBox, MultiChildLayoutParentData>,
         RenderBoxContainerDefaultsMixin<RenderBox, MultiChildLayoutParentData> {
   /// Creates a render object that customizes the layout of multiple children.
-  RenderCustomMultiChildLayoutBox({
-    List<RenderBox>? children,
-    required MultiChildLayoutDelegate delegate,
-  }) : _delegate = delegate {
+  RenderCustomMultiChildLayoutBox({List<RenderBox>? children, required this._delegate}) {
     addAll(children);
   }
 

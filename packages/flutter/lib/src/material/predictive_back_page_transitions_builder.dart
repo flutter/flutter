@@ -2,6 +2,8 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+/// @docImport 'package:flutter/cupertino.dart';
+///
 /// @docImport 'page.dart';
 library;
 
@@ -27,7 +29,7 @@ import 'page_transitions_theme.dart';
 /// See also:
 ///
 ///  * [PredictiveBackFullscreenPageTransitionsBuilder], which is another
-///    variant of Android's predictive back page transitition.
+///    variant of Android's predictive back page transition.
 ///  * [FadeForwardsPageTransitionsBuilder], which defines the default page transition
 ///    that's similar to the one provided in Android 16.
 ///  * [ZoomPageTransitionsBuilder], which defines the default page transition
@@ -44,7 +46,14 @@ import 'page_transitions_theme.dart';
 class PredictiveBackPageTransitionsBuilder extends PageTransitionsBuilder {
   /// Creates an instance of a [PageTransitionsBuilder] that matches Android U's
   /// predictive back transition.
-  const PredictiveBackPageTransitionsBuilder();
+  const PredictiveBackPageTransitionsBuilder({this.fallbackColor});
+
+  /// The color of the scrim (background) when the predictive back transition is
+  /// not supported.
+  ///
+  /// If not provided, the background color of a default
+  /// [FadeForwardsPageTransitionsBuilder] will be used.
+  final Color? fallbackColor;
 
   @override
   Duration get transitionDuration =>
@@ -83,13 +92,8 @@ class PredictiveBackPageTransitionsBuilder extends PageTransitionsBuilder {
               );
             }
 
-            return const FadeForwardsPageTransitionsBuilder().buildTransitions(
-              route,
-              context,
-              animation,
-              secondaryAnimation,
-              child,
-            );
+            return FadeForwardsPageTransitionsBuilder(backgroundColor: fallbackColor)
+                .buildTransitions(route, context, animation, secondaryAnimation, child);
           },
     );
   }
@@ -100,7 +104,7 @@ class PredictiveBackPageTransitionsBuilder extends PageTransitionsBuilder {
 ///
 /// Predictive back is only supported on Android U and above, and if this
 /// [PageTransitionsBuilder] is used by any other platform, it will fall back to
-/// [FadeForwardsPageTransitionsBuilder].
+/// [ZoomPageTransitionsBuilder].
 ///
 /// When used on Android U and above, animates along with the back gesture to
 /// reveal the destination route. Can be canceled by dragging back towards the
@@ -125,7 +129,14 @@ class PredictiveBackPageTransitionsBuilder extends PageTransitionsBuilder {
 class PredictiveBackFullscreenPageTransitionsBuilder extends PageTransitionsBuilder {
   /// Creates an instance of a [PageTransitionsBuilder] that matches Android U's
   /// full screen predictive back transition.
-  const PredictiveBackFullscreenPageTransitionsBuilder();
+  const PredictiveBackFullscreenPageTransitionsBuilder({this.fallbackColor});
+
+  /// The color of the scrim (background) when the predictive back transition is
+  /// not supported.
+  ///
+  /// If not provided, the background color of a default
+  /// [ZoomPageTransitionsBuilder] will be used.
+  final Color? fallbackColor;
 
   @override
   Widget buildTransitions<T>(
@@ -157,25 +168,19 @@ class PredictiveBackFullscreenPageTransitionsBuilder extends PageTransitionsBuil
               );
             }
 
-            return const ZoomPageTransitionsBuilder().buildTransitions(
-              route,
-              context,
-              animation,
-              secondaryAnimation,
-              child,
-            );
+            return ZoomPageTransitionsBuilder(backgroundColor: fallbackColor)
+                .buildTransitions(route, context, animation, secondaryAnimation, child);
           },
     );
   }
 }
 
-typedef _PredictiveBackGestureDetectorWidgetBuilder =
-    Widget Function(
-      BuildContext context,
-      _PredictiveBackPhase phase,
-      PredictiveBackEvent? startBackEvent,
-      PredictiveBackEvent? currentBackEvent,
-    );
+typedef _PredictiveBackGestureDetectorWidgetBuilder = Widget Function(
+  BuildContext context,
+  _PredictiveBackPhase phase,
+  PredictiveBackEvent? startBackEvent,
+  PredictiveBackEvent? currentBackEvent,
+);
 
 /// The phases of a predictive back gesture.
 enum _PredictiveBackPhase {
@@ -358,14 +363,15 @@ class _PredictiveBackSharedElementPageTransitionState
     curve: _kCurve,
   );
 
-  // Ideally this would match the curvature of the physical Android device being
-  // used, but that is not yet supported. Instead, this value is a best guess at
-  // a value that looks reasonable on most devices.
+  // A fallback corner radius used when the display corner radii are
+  // unavailable (e.g., on Android API levels below 31, iOS, and other
+  // platforms). This is a best-guess value that looks reasonable on most
+  // devices.
   // See https://github.com/flutter/flutter/issues/97349.
   static const double _kDeviceBorderRadius = 32.0;
 
-  // Since we don't know the device border radius, this provides a smooth
-  // transition between the default radius and the actual radius.
+  // Provides a smooth transition between the default radius and the
+  // _kDeviceBorderRadius, when the display corner radii are unavailable.
   final Tween<double> _borderRadiusTween = Tween<double>(begin: 0.0, end: _kDeviceBorderRadius);
 
   // The route fades out after commit.
@@ -521,7 +527,9 @@ class _PredictiveBackSharedElementPageTransitionState
             child: Opacity(
               opacity: _opacityTween.evaluate(_commitAnimation),
               child: ClipRRect(
-                borderRadius: BorderRadius.circular(_borderRadiusTween.evaluate(_bounceAnimation)),
+                borderRadius:
+                    MediaQuery.displayCornerRadiiOf(context) ??
+                    BorderRadius.circular(_borderRadiusTween.evaluate(_bounceAnimation)),
                 child: child,
               ),
             ),
@@ -594,32 +602,34 @@ class _PredictiveBackFullscreenPageTransitionState
   ]);
 
   final ConstantTween<double> _secondaryScaleTweenCurrent = ConstantTween<double>(_kScaleStart);
-  final TweenSequence<double> _secondaryTweenScale =
-      TweenSequence<double>(<TweenSequenceItem<double>>[
-        TweenSequenceItem<double>(
-          tween: Tween<double>(begin: _kScaleCommit, end: _kScaleStart),
-          weight: _kWeightPreCommit,
-        ),
-        TweenSequenceItem<double>(
-          tween: Tween<double>(begin: _kScaleStart, end: _kScaleStart),
-          weight: _kWeightPostCommit,
-        ),
-      ]);
+  final TweenSequence<double> _secondaryTweenScale = TweenSequence<double>(
+    <TweenSequenceItem<double>>[
+      TweenSequenceItem<double>(
+        tween: Tween<double>(begin: _kScaleCommit, end: _kScaleStart),
+        weight: _kWeightPreCommit,
+      ),
+      TweenSequenceItem<double>(
+        tween: Tween<double>(begin: _kScaleStart, end: _kScaleStart),
+        weight: _kWeightPostCommit,
+      ),
+    ],
+  );
 
   final ConstantTween<double> _secondaryOpacityTweenCurrent = ConstantTween<double>(
     _kOpacityFullyOpened,
   );
-  final TweenSequence<double> _secondaryOpacityTween =
-      TweenSequence<double>(<TweenSequenceItem<double>>[
-        TweenSequenceItem<double>(
-          tween: Tween<double>(begin: _kOpacityFullyOpened, end: _kOpacityStartTransition),
-          weight: _kWeightPreCommit,
-        ),
-        TweenSequenceItem<double>(
-          tween: Tween<double>(begin: _kOpacityFullyOpened, end: _kOpacityFullyOpened),
-          weight: _kWeightPostCommit,
-        ),
-      ]);
+  final TweenSequence<double> _secondaryOpacityTween = TweenSequence<double>(
+    <TweenSequenceItem<double>>[
+      TweenSequenceItem<double>(
+        tween: Tween<double>(begin: _kOpacityFullyOpened, end: _kOpacityStartTransition),
+        weight: _kWeightPreCommit,
+      ),
+      TweenSequenceItem<double>(
+        tween: Tween<double>(begin: _kOpacityFullyOpened, end: _kOpacityFullyOpened),
+        weight: _kWeightPostCommit,
+      ),
+    ],
+  );
 
   late Animatable<Offset> _primaryPositionTween;
   late Animatable<Offset> _secondaryPositionTween;
@@ -698,9 +708,13 @@ class _PredictiveBackFullscreenPageTransitionState
         animation: widget.animation,
         builder: _primaryAnimatedBuilder,
         child: ClipRRect(
-          borderRadius: BorderRadius.circular(
-            _PredictiveBackSharedElementPageTransitionState._kDeviceBorderRadius,
-          ),
+          borderRadius:
+              MediaQuery.displayCornerRadiiOf(context) ??
+              const BorderRadius.all(
+                Radius.circular(
+                  _PredictiveBackSharedElementPageTransitionState._kDeviceBorderRadius,
+                ),
+              ),
           child: widget.child,
         ),
       ),

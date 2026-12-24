@@ -17,12 +17,13 @@ import 'dart:io'
         SocketDirection,
         SocketException;
 import 'dart:math' as math;
+
 import 'package:file/local.dart';
 import 'package:path/path.dart' as path;
 
 import '../browser.dart';
 import '../run_command.dart';
-import '../service_worker_test.dart';
+import '../tool_subsharding.dart';
 import '../utils.dart';
 
 typedef ShardRunner = Future<void> Function();
@@ -40,52 +41,25 @@ class WebTestsSuite {
   ///
   ///  * Test code cannot be compiled because it uses Dart VM-specific
   ///    functionality. In this case `skip` doesn't help because the code cannot
-  ///    reach the point where it can even run the skipping logic.
+  ///    reach the point where it can even run the skipping logic. Note that
+  ///    `@TestOn('!chrome')` doesn't help either: `flutter test --platform=chrome`
+  ///    compiles all test files into a single entrypoint before the test
+  ///    runner gets a chance to evaluate the annotation.
   ///  * Migrations. It is OK to put tests here that need to be temporarily
   ///    disabled in certain modes because of some migration or initial bringup.
-  ///
-  /// The key in the map is whether it's for `wasm` mode or not. The value
-  /// is the list of tests known to fail for that mode.
   //
   // TODO(yjbanov): we're getting rid of this as part of https://github.com/flutter/flutter/projects/60
-  static const Map<bool, List<String>> kWebTestFileKnownFailures = <bool, List<String>>{
-    // useWasm: false
-    false: <String>[
-      // These tests are not compilable on the web due to dependencies on
-      // VM-specific functionality.
-      'test/services/message_codecs_vm_test.dart',
-      'test/examples/sector_layout_test.dart',
+  static const List<String> kWebTestFileKnownFailures = <String>[
+    // These tests are not compilable on the web due to dependencies on
+    // VM-specific functionality.
+    'test/services/message_codecs_vm_test.dart',
+    'test/examples/sector_layout_test.dart',
 
-      // These tests are broken and need to be fixed.
-      // TODO(yjbanov): https://github.com/flutter/flutter/issues/71604
-      'test/material/text_field_test.dart',
-      'test/widgets/performance_overlay_test.dart',
-      'test/widgets/html_element_view_test.dart',
-      'test/cupertino/scaffold_test.dart',
-      'test/rendering/platform_view_test.dart',
-    ],
-    // useWasm: true
-    true: <String>[
-      // These tests are not compilable on the web due to dependencies on
-      // VM-specific functionality.
-      'test/services/message_codecs_vm_test.dart',
-      'test/examples/sector_layout_test.dart',
-
-      // These tests are broken and need to be fixed.
-      // TODO(jacksongardner): https://github.com/flutter/flutter/issues/71604
-      'test/material/text_field_test.dart',
-      'test/widgets/performance_overlay_test.dart',
-    ],
-  };
-
-  /// The number of jobs that run Web tests in parallel.
-  ///
-  /// This used to use the `WEB_SHARD_COUNT` environment variable, but that
-  /// was never re-added in the migration to LUCI, so instead the count is
-  /// hardcoded below.
-  ///
-  /// The last shard also runs the Web plugin tests.
-  int get webShardCount => 8;
+    // This test has a few failing cases on the web that need `skip`s, but the
+    // file is under the Material code freeze and can't be modified here.
+    // TODO(mdebbar): https://github.com/flutter/flutter/issues/188444
+    'test/material/text_field_test.dart',
+  ];
 
   static const List<String> _kAllBuildModes = <String>['debug', 'profile', 'release'];
 
@@ -98,7 +72,7 @@ class WebTestsSuite {
     // the Web framework which content-hash to download.
     final String engineVersion = File(engineVersionFile).readAsStringSync().trim();
     final String engineRealm = File(engineRealmFile).readAsStringSync().trim();
-    final List<ShardRunner> tests = <ShardRunner>[
+    final tests = <ShardRunner>[
       for (final String buildMode in _kAllBuildModes) ...<ShardRunner>[
         () => _runFlutterDriverWebTest(
           testAppDirectory: path.join('packages', 'integration_test', 'example'),
@@ -186,6 +160,20 @@ class WebTestsSuite {
         useWasm: false,
       ),
 
+      () => _runWebE2eTest('deferred_loading_integration', buildMode: 'release', useWasm: false),
+      () => _runWebE2eTest('deferred_loading_integration', buildMode: 'release', useWasm: true),
+
+      () => _runWebE2eTest(
+        'webdriver_pointer_actions_integration',
+        buildMode: 'profile',
+        useWasm: false,
+      ),
+      () => _runWebE2eTest(
+        'webdriver_pointer_actions_integration',
+        buildMode: 'profile',
+        useWasm: true,
+      ),
+
       () => _runWebTreeshakeTest(),
 
       () => _runFlutterDriverWebTest(
@@ -197,48 +185,6 @@ class WebTestsSuite {
       () => _runGalleryE2eWebTest('debug'),
       () => _runGalleryE2eWebTest('profile'),
       () => _runGalleryE2eWebTest('release'),
-      () =>
-          runWebServiceWorkerTest(headless: true, testType: ServiceWorkerTestType.withoutFlutterJs),
-      () => runWebServiceWorkerTest(headless: true, testType: ServiceWorkerTestType.withFlutterJs),
-      () => runWebServiceWorkerTest(
-        headless: true,
-        testType: ServiceWorkerTestType.withFlutterJsShort,
-      ),
-      () => runWebServiceWorkerTest(
-        headless: true,
-        testType: ServiceWorkerTestType.withFlutterJsEntrypointLoadedEvent,
-      ),
-      () => runWebServiceWorkerTest(
-        headless: true,
-        testType: ServiceWorkerTestType.withFlutterJsTrustedTypesOn,
-      ),
-      () => runWebServiceWorkerTest(
-        headless: true,
-        testType: ServiceWorkerTestType.withFlutterJsNonceOn,
-      ),
-      () => runWebServiceWorkerTestWithCachingResources(
-        headless: true,
-        testType: ServiceWorkerTestType.withoutFlutterJs,
-      ),
-      () => runWebServiceWorkerTestWithCachingResources(
-        headless: true,
-        testType: ServiceWorkerTestType.withFlutterJs,
-      ),
-      () => runWebServiceWorkerTestWithCachingResources(
-        headless: true,
-        testType: ServiceWorkerTestType.withFlutterJsShort,
-      ),
-      () => runWebServiceWorkerTestWithCachingResources(
-        headless: true,
-        testType: ServiceWorkerTestType.withFlutterJsEntrypointLoadedEvent,
-      ),
-      () => runWebServiceWorkerTestWithCachingResources(
-        headless: true,
-        testType: ServiceWorkerTestType.withFlutterJsTrustedTypesOn,
-      ),
-      () => runWebServiceWorkerTestWithGeneratedEntrypoint(headless: true),
-      () => runWebServiceWorkerTestWithBlockedServiceWorkers(headless: true),
-      () => runWebServiceWorkerTestWithCustomServiceWorkerVersion(headless: true),
       () => _runWebStackTraceTest('profile', 'lib/stack_trace.dart'),
       () => _runWebStackTraceTest('release', 'lib/stack_trace.dart'),
       () => _runWebStackTraceTest('profile', 'lib/framework_stack_trace.dart'),
@@ -394,14 +340,14 @@ class WebTestsSuite {
       environment: <String, String>{'FLUTTER_WEB': 'true'},
     );
 
-    final File mainDartJs = File(path.join(testAppDirectory, 'build', 'web', 'main.dart.js'));
+    final mainDartJs = File(path.join(testAppDirectory, 'build', 'web', 'main.dart.js'));
     final String javaScript = mainDartJs.readAsStringSync();
 
     // Check that we're not looking at minified JS. Otherwise this test would result in false positive.
-    expect(javaScript.contains('RootElement'), true);
+    _expect(javaScript.contains('RootElement'), true);
 
-    const String word = 'debugFillProperties';
-    int count = 0;
+    const word = 'debugFillProperties';
+    var count = 0;
     int pos = javaScript.indexOf(word);
     final int contentLength = javaScript.length;
     while (pos != -1) {
@@ -415,13 +361,13 @@ class WebTestsSuite {
 
     // The following are classes from `timeline.dart` that should be treeshaken
     // off unless the app (typically a benchmark) uses methods that need them.
-    expect(javaScript.contains('AggregatedTimedBlock'), false);
-    expect(javaScript.contains('AggregatedTimings'), false);
-    expect(javaScript.contains('_BlockBuffer'), false);
-    expect(javaScript.contains('_StringListChain'), false);
-    expect(javaScript.contains('_Float64ListChain'), false);
+    _expect(javaScript.contains('AggregatedTimedBlock'), false);
+    _expect(javaScript.contains('AggregatedTimings'), false);
+    _expect(javaScript.contains('_BlockBuffer'), false);
+    _expect(javaScript.contains('_StringListChain'), false);
+    _expect(javaScript.contains('_Float64ListChain'), false);
 
-    const int kMaxExpectedDebugFillProperties = 11;
+    const kMaxExpectedDebugFillProperties = 11;
     if (count > kMaxExpectedDebugFillProperties) {
       throw Exception(
         'Too many occurrences of "$word" in compiled JavaScript.\n'
@@ -481,14 +427,7 @@ class WebTestsSuite {
     );
 
     // Run the app.
-    final int serverPort = await findAvailablePortAndPossiblyCauseFlakyTests();
-    final int browserDebugPort = await findAvailablePortAndPossiblyCauseFlakyTests();
-    final String result = await evalTestAppInChrome(
-      appUrl: 'http://localhost:$serverPort/index.html',
-      appDirectory: appBuildDirectory,
-      serverPort: serverPort,
-      browserDebugPort: browserDebugPort,
-    );
+    final String result = await evalTestAppInChrome(appDirectory: appBuildDirectory);
 
     if (!result.contains('--- TEST SUCCEEDED ---')) {
       foundError(<String>[result, '${red}Web stack trace integration test failed.$reset']);
@@ -503,8 +442,8 @@ class WebTestsSuite {
     List<String> additionalArguments = const <String>[],
   }) async {
     final String testAppDirectory = path.join(flutterRoot, 'dev', 'integration_tests', 'web');
-    bool success = false;
-    final Map<String, String> environment = <String, String>{'FLUTTER_WEB': 'true'};
+    var success = false;
+    final environment = <String, String>{'FLUTTER_WEB': 'true'};
     adjustEnvironmentToEnableFlutterAsserts(environment);
     final CommandResult result = await runCommand(
       flutter,
@@ -515,6 +454,7 @@ class WebTestsSuite {
         '-d',
         'chrome',
         '--web-run-headless',
+        '--no-web-resources-cdn',
         '--dart-define=FLUTTER_WEB_USE_SKIA=false',
         ...additionalArguments,
         '-t',
@@ -522,7 +462,7 @@ class WebTestsSuite {
       ],
       outputMode: OutputMode.capture,
       outputListener: (String line, Process process) {
-        bool shutdownFlutterTool = false;
+        var shutdownFlutterTool = false;
         if (line.contains('--- TEST SUCCEEDED ---')) {
           success = true;
           shutdownFlutterTool = true;
@@ -574,14 +514,7 @@ class WebTestsSuite {
     );
 
     // Run the app.
-    final int serverPort = await findAvailablePortAndPossiblyCauseFlakyTests();
-    final int browserDebugPort = await findAvailablePortAndPossiblyCauseFlakyTests();
-    final String result = await evalTestAppInChrome(
-      appUrl: 'http://localhost:$serverPort/index.html',
-      appDirectory: appBuildDirectory,
-      serverPort: serverPort,
-      browserDebugPort: browserDebugPort,
-    );
+    final String result = await evalTestAppInChrome(appDirectory: appBuildDirectory);
 
     if (!result.contains('--- TEST SUCCEEDED ---')) {
       foundError(<String>[result, '${red}Web release mode test failed.$reset']);
@@ -589,14 +522,8 @@ class WebTestsSuite {
   }
 
   Future<void> _runWebUnitTests({required bool useWasm}) async {
-    final Map<String, ShardRunner> subshards = <String, ShardRunner>{};
-
-    final Directory flutterPackageDirectory = Directory(
-      path.join(flutterRoot, 'packages', 'flutter'),
-    );
-    final Directory flutterPackageTestDirectory = Directory(
-      path.join(flutterPackageDirectory.path, 'test'),
-    );
+    final flutterPackageDirectory = Directory(path.join(flutterRoot, 'packages', 'flutter'));
+    final flutterPackageTestDirectory = Directory(path.join(flutterPackageDirectory.path, 'test'));
 
     final List<String> allTests =
         flutterPackageTestDirectory
@@ -613,7 +540,7 @@ class WebTestsSuite {
             )
             .where(
               (String filePath) =>
-                  !kWebTestFileKnownFailures[useWasm]!.contains(path.split(filePath).join('/')),
+                  !kWebTestFileKnownFailures.contains(path.split(filePath).join('/')),
             )
             .toList()
           // Finally we shuffle the list because we want the average cost per file to be uniformly
@@ -622,43 +549,43 @@ class WebTestsSuite {
           // We use a constant seed for repeatability.
           ..shuffle(math.Random(0));
 
-    assert(webShardCount >= 1);
-    final int testsPerShard = (allTests.length / webShardCount).ceil();
-    assert(testsPerShard * webShardCount >= allTests.length);
+    final String? subshardName = Platform.environment[kSubshardKey];
+    var isLastShard = true;
+    var testsToRun = allTests;
 
-    // This for loop computes all but the last shard.
-    for (int index = 0; index < webShardCount - 1; index += 1) {
-      subshards['$index'] = () => _runFlutterWebTest(
-        flutterPackageDirectory.path,
-        allTests.sublist(index * testsPerShard, (index + 1) * testsPerShard),
-        useWasm,
-      );
+    if (subshardName != null) {
+      final Pattern indexTotalPattern = RegExp(r'^(\d+)_(\d+)$');
+      final Match? match = indexTotalPattern.matchAsPrefix(subshardName);
+
+      if (match == null) {
+        foundError(<String>[
+          '${red}Invalid subshard name "$subshardName". Expected format "[int]_[int]" (e.g. "1_8").',
+        ]);
+        throw Exception('Invalid subshard name: $subshardName');
+      }
+
+      final int index = int.parse(match.group(1)!);
+      final int total = int.parse(match.group(2)!);
+      isLastShard = index == total;
+      testsToRun = selectIndexOfTotalSubshard<String>(allTests);
     }
 
-    // The last shard also runs the flutter_web_plugins tests.
-    //
-    // We make sure the last shard ends in _last so it's easier to catch mismatches
-    // between `.ci.yaml` and `test.dart`.
-    subshards['${webShardCount - 1}_last'] = () async {
-      await _runFlutterWebTest(
-        flutterPackageDirectory.path,
-        allTests.sublist((webShardCount - 1) * testsPerShard, allTests.length),
-        useWasm,
-      );
+    await _runFlutterWebTest(flutterPackageDirectory.path, testsToRun, useWasm);
+
+    // The last shard also runs the flutter_web_plugins and flutter_driver tests.
+    if (isLastShard) {
       await _runFlutterWebTest(path.join(flutterRoot, 'packages', 'flutter_web_plugins'), <String>[
         'test',
       ], useWasm);
       await _runFlutterWebTest(path.join(flutterRoot, 'packages', 'flutter_driver'), <String>[
         path.join('test', 'src', 'web_tests', 'web_extension_test.dart'),
       ], useWasm);
-    };
-
-    await selectSubshard(subshards);
+    }
   }
 
   Future<void> _runFlutterWebTest(String workingDirectory, List<String> tests, bool useWasm) async {
-    const LocalFileSystem fileSystem = LocalFileSystem();
-    final String suffix = DateTime.now().microsecondsSinceEpoch.toString();
+    const fileSystem = LocalFileSystem();
+    final suffix = DateTime.now().microsecondsSinceEpoch.toString();
     final File metricFile = fileSystem.systemTempDirectory.childFile('metrics_$suffix.json');
     await runCommand(
       flutter,
@@ -680,6 +607,13 @@ class WebTestsSuite {
     // TODO(godofredoc): Ensure metricFile is parsed and aggregated before deleting.
     // https://github.com/flutter/flutter/issues/146003
     if (!dryRun) {
+      // Parse the test results and report the individual test cases to LUCI
+      // ResultDB (no-op off LUCI) so web test shards populate the "Test Results"
+      // tab.
+      if (metricFile.existsSync()) {
+        final test = TestFileReporterResults.fromFile(metricFile);
+        await reportTestResultsToResultDb(test, workingDirectory: workingDirectory);
+      }
       metricFile.deleteSync();
     }
   }
@@ -727,17 +661,22 @@ class WebTestsSuite {
       }
     }
 
-    final HttpClient client = HttpClient();
+    final client = HttpClient();
     final Uri chromeDriverUrl = Uri.parse('http://localhost:4444/status');
     final HttpClientRequest request = await client.getUrl(chromeDriverUrl);
     final HttpClientResponse response = await request.close();
     final String responseString = await response.transform(utf8.decoder).join();
-    final Map<String, dynamic> webDriverStatus =
-        json.decode(responseString) as Map<String, dynamic>;
+    final webDriverStatus = json.decode(responseString) as Map<String, dynamic>;
     client.close();
-    final bool webDriverReady = (webDriverStatus['value'] as Map<String, dynamic>)['ready'] as bool;
+    final webDriverReady = (webDriverStatus['value'] as Map<String, dynamic>)['ready'] as bool;
     if (!webDriverReady) {
       throw Exception('WebDriver not available.');
     }
+  }
+}
+
+void _expect(Object? actual, Object? expected) {
+  if (actual != expected) {
+    foundError(<String>['Expected: $expected', '  Actual: $actual', StackTrace.current.toString()]);
   }
 }

@@ -39,17 +39,16 @@ const String kTestEntrypointRouteName = 'testEntrypoint';
 
 @pragma('vm:entry-point')
 void testEntrypoint() {
-  IsolateNameServer.lookupPortByName(
-    kTestEntrypointRouteName,
-  )!.send(PlatformDispatcher.instance.defaultRouteName);
+  IsolateNameServer.lookupPortByName(kTestEntrypointRouteName)!
+      .send(PlatformDispatcher.instance.defaultRouteName);
 }
 
 void main() {
-  const bool kReleaseMode = bool.fromEnvironment('dart.vm.product');
-  const bool kProfileMode = bool.fromEnvironment('dart.vm.profile');
+  const kReleaseMode = bool.fromEnvironment('dart.vm.product');
+  const kProfileMode = bool.fromEnvironment('dart.vm.profile');
 
   test('Spawn a different entrypoint with a special route name', () async {
-    final ReceivePort port = ReceivePort();
+    final port = ReceivePort();
     spawn(port: port.sendPort, entrypoint: 'testEntrypoint', route: kTestEntrypointRouteName);
     expect(await port.first, kTestEntrypointRouteName);
     port.close();

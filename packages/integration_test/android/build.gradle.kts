@@ -12,7 +12,7 @@ buildscript {
     }
 
     dependencies {
-        classpath("com.android.tools.build:gradle:8.2.1")
+        classpath("com.android.tools.build:gradle:9.3.1")
     }
 }
 
@@ -37,8 +37,8 @@ android {
     ndkVersion = flutter.ndkVersion
 
     compileOptions {
-        sourceCompatibility = JavaVersion.VERSION_11
-        targetCompatibility = JavaVersion.VERSION_11
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
     }
 
     defaultConfig {
@@ -51,11 +51,13 @@ android {
         // TODO(egarciad): These dependencies should not be added to release builds.
         // https://github.com/flutter/flutter/issues/56591
         testImplementation("junit:junit:4.13.2")
-        testImplementation("org.mockito:mockito-core:5.8.0")
+        // Mockito bundles Byte Buddy, which must support the JDK running the
+        // tests (Java 25 requires Byte Buddy >= 1.17.5).
+        testImplementation("org.mockito:mockito-core:5.20.0")
 
-        api("androidx.test:runner:1.2+")
-        api("androidx.test:rules:1.2+")
-        api("androidx.test.espresso:espresso-core:3.2+")
+        api("androidx.test:runner:1.3.0")
+        api("androidx.test:rules:1.2.0")
+        api("androidx.test.espresso:espresso-core:3.3.0")
 
         implementation("com.google.guava:guava:28.1-android")
     }

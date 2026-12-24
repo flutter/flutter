@@ -9,7 +9,7 @@ flutter/flutter repository. It is based on the more comprehensive official
 - Code should follow the guidance and principles described in
   [the Flutter contribution guide](https://github.com/flutter/flutter/blob/main/CONTRIBUTING.md).
 - Code should be tested and follow the guidance described in the [writing effective tests guide](https://github.com/flutter/flutter/blob/main/docs/contributing/testing/Writing-Effective-Tests.md) and the [running and writing tests guide](https://github.com/flutter/flutter/blob/main/docs/contributing/testing/Running-and-writing-tests.md).
-- Changes to the [engine/ directory](https://github.com/flutter/flutter/tree/main/engine) should additionally have appropriate tests as described in [the engine test guidance](https://github.com/flutter/flutter/blob/main/engine/src/flutter/docs/testing/Testing-the-engine.md).
+- Changes to the [engine/ directory](https://github.com/flutter/flutter/tree/main/engine) should additionally have appropriate tests as described in [the engine test guidance](https://github.com/flutter/flutter/blob/main/docs/engine/testing/Testing-the-engine.md).
 - PR descriptions should include the Pre-launch Checklist from
   [the PR template](https://github.com/flutter/flutter/blob/main/.github/PULL_REQUEST_TEMPLATE.md),
   with all of the steps completed.
@@ -20,9 +20,18 @@ flutter/flutter repository. It is based on the more comprehensive official
   [Effective Dart: Style](https://dart.dev/effective-dart/style)
   should only be followed when it does not conflict with the former.
 
+
 ## Review Agent Guidelines
 
 - Only review changes to the `master` branch. Other changes have already been reviewed (and are being cherrypicked).
+- **Check for potential regressions**: Look for changes that might break existing functionality or introduce unexpected behavior in related areas.
+- **Verify test validity**: Confirm that new or modified tests effectively catch the issue being fixed and would fail if the fix were reverted.
+- **Search for counter-examples**: Identify scenarios or edge cases that the proposed code does not handle. If a counter-example is found, propose a test case to demonstrate the gap.
+- **Suggest simplification and refactoring**: Assess whether the code can be made simpler or refactored to enhance readability and maintainability.
+
+### What Not to Report
+
+- **Do not report syntax errors**: Leave the detection of syntax errors to the analyzer. The review agent should focus on higher-level concerns such as logic, design, and maintainability rather than issues that automated tooling already catches.
 
 ## General Philosophy
 
@@ -44,8 +53,8 @@ flutter/flutter repository. It is based on the more comprehensive official
 - Shaders are formatted using `clang-format`.
 - Kotlin code is formatted using `ktformat`, linted with `ktlint`, and should follow the [Android Kotlin Style Guide](https://developer.android.com/kotlin/style-guide).
 - Java code is formatted using `google-java-format` and should follow the [Google Java Style Guide](https://google.github.io/styleguide/javaguide.html).
-- Objective-C is formatted using `clang-format`, linted with `clang-tidy`, and should follow the [Google Objective-C Style Guide](https://google.github.io/styleguide/objcguide.html).
-- Swift is formatted and linted using `swift-format` and should follow the [Google Swift Style Guide](https://google.github.io/swift).
+- Objective-C is formatted using `clang-format`, linted with `clang-tidy`, and should follow the [Google Objective-C Style Guide](https://google.github.io/styleguide/objcguide.html). We are migrating Objective-C code to Swift where possible; for new, self-contained iOS/macOS features, suggest considering Swift when feasible (avoid suggesting rewrites for localized edits to existing Objective-C/Objective-C++ code).
+- Swift should follow the [Google Swift Style Guide](https://google.github.io/swift) and can be formatted using `swift format`.
 - GN code is formatted using `gn format` and should follow the [GN Style Guide](https://gn.googlesource.com/gn/+/main/docs/style_guide.md).
 
 ## Documentation
@@ -76,9 +85,10 @@ When providing a summary, the review agent must adhere to the following principl
 For more detailed guidance, refer to the following documents:
 
 - [Style guide for the Flutter repository](https://github.com/flutter/flutter/blob/main/docs/contributing/Style-guide-for-Flutter-repo.md)
+- [Flutter engine style guide](https://github.com/flutter/flutter/blob/main/engine/src/flutter/CONTRIBUTING.md#style)
 - [Effective Dart: Style](https://dart.dev/effective-dart/style)
 - [Tree Hygiene](https://github.com/flutter/flutter/blob/main/docs/contributing/Tree-hygiene.md)
 - [The Flutter contribution guide](https://github.com/flutter/flutter/blob/main/CONTRIBUTING.md)
 - [Writing effective tests guide](https://github.com/flutter/flutter/blob/main/docs/contributing/testing/Writing-Effective-Tests.md)
 - [Running and writing tests guide](https://github.com/flutter/flutter/blob/main/docs/contributing/testing/Running-and-writing-tests.md)
-- [Engine testing guide](https://github.com/flutter/flutter/blob/main/engine/src/flutter/docs/testing/Testing-the-engine.md)
+- [Engine testing guide](https://github.com/flutter/flutter/blob/main/docs/engine/testing/Testing-the-engine.md)

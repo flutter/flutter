@@ -29,16 +29,10 @@ external TypefaceHandle typefaceCreate(SkDataHandle fontData);
 @Native<Void Function(TypefaceHandle)>(symbol: 'typeface_dispose', isLeaf: true)
 external void typefaceDispose(TypefaceHandle handle);
 
-@Native<Int Function(Pointer<TypefaceHandle>, Int, Pointer<Int32>, Int)>(
-  symbol: 'typefaces_filterCoveredCodePoints',
-  isLeaf: true,
-)
-external int typefacesFilterCoveredCodePoints(
-  Pointer<TypefaceHandle> typefaces,
-  int typefaceCount,
-  Pointer<Int32> codepoints,
-  int codePointCount,
-);
+/// Returns the family name embedded in the font. The caller owns the returned
+/// string and must free it with `skStringFree`.
+@Native<SkStringHandle Function(TypefaceHandle)>(symbol: 'typeface_getFamilyName', isLeaf: true)
+external SkStringHandle typefaceGetFamilyName(TypefaceHandle handle);
 
 @Native<Void Function(FontCollectionHandle, TypefaceHandle, SkStringHandle)>(
   symbol: 'fontCollection_registerTypeface',

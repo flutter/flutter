@@ -10,7 +10,6 @@ import 'package:flutter_tools/src/build_system/tools/shader_compiler.dart';
 import 'package:flutter_tools/src/compile.dart';
 import 'package:flutter_tools/src/devfs.dart';
 import 'package:flutter_tools/src/device.dart';
-import 'package:flutter_tools/src/project.dart';
 import 'package:flutter_tools/src/resident_runner.dart';
 import 'package:flutter_tools/src/run_hot.dart';
 import 'package:flutter_tools/src/vmservice.dart';
@@ -18,12 +17,14 @@ import 'package:package_config/package_config.dart';
 import 'package:test/fake.dart';
 import 'package:vm_service/vm_service.dart' as vm_service;
 
+import 'resident_runner_helpers.dart' show TestFlutterDeviceContext;
+
 class FakeDevFs extends Fake implements DevFS {
   @override
   Future<void> destroy() async {}
 
   @override
-  var sources = <Uri>[];
+  List<Uri> sources = <Uri>[];
 
   @override
   DateTime? lastCompiled;
@@ -32,22 +33,21 @@ class FakeDevFs extends Fake implements DevFS {
   PackageConfig? lastPackageConfig;
 
   @override
-  var assetPathsToEvict = <String>{};
+  Set<String> assetPathsToEvict = <String>{};
 
   @override
-  var shaderPathsToEvict = <String>{};
+  Set<String> shaderPathsToEvict = <String>{};
 
   @override
   Uri? baseUri;
 }
 
 class FakeDevice extends Fake implements Device {
-  FakeDevice({TargetPlatform targetPlatform = TargetPlatform.tester})
-    : _targetPlatform = targetPlatform;
+  FakeDevice({this._targetPlatform = TargetPlatform.tester});
 
   final TargetPlatform _targetPlatform;
 
-  var disposed = false;
+  bool disposed = false;
 
   @override
   final DartDevelopmentService dds = FakeDartDevelopmentService();
@@ -56,13 +56,13 @@ class FakeDevice extends Fake implements Device {
   Future<bool> isSupported() async => true;
 
   @override
-  var supportsHotReload = true;
+  bool supportsHotReload = true;
 
   @override
-  var supportsHotRestart = true;
+  bool supportsHotRestart = true;
 
   @override
-  var supportsFlutterExit = true;
+  bool supportsFlutterExit = true;
 
   @override
   Future<TargetPlatform> get targetPlatform async => _targetPlatform;
@@ -82,16 +82,25 @@ class FakeDevice extends Fake implements Device {
   }
 
   @override
+  Uri? get devToolsUri => null;
+
+  @override
   Future<void> dispose() async {
     disposed = true;
   }
 }
 
 class FakeDartDevelopmentService extends Fake implements DartDevelopmentService {
-  var wasShutdown = false;
+  bool wasShutdown = false;
 
   @override
-  void shutdown() {
+  Uri? get dtdUri => null;
+
+  @override
+  Uri? get devToolsUri => null;
+
+  @override
+  Future<void> shutdown() async {
     wasShutdown = true;
   }
 }
@@ -99,7 +108,7 @@ class FakeDartDevelopmentService extends Fake implements DartDevelopmentService 
 class FakeFlutterDevice extends Fake implements FlutterDevice {
   FakeFlutterDevice(this.device);
 
-  var stoppedEchoingDeviceLog = false;
+  bool stoppedEchoingDeviceLog = false;
   late Future<UpdateFSReport> Function() updateDevFSReportCallback;
 
   @override
@@ -135,7 +144,56 @@ class FakeFlutterDevice extends Fake implements FlutterDevice {
   }) => updateDevFSReportCallback();
 
   @override
-  TargetPlatform? get targetPlatform => device._targetPlatform;
+  Future<void> handleHotRestart() async {}
+
+  @override
+  bool get defersServiceProtocolConnection => false;
+
+  @override
+  bool get alwaysReloadSources => false;
+
+  @override
+  String get hotRestartTimingVariableName => 'restart';
+
+  @override
+  bool get supportsDebugRuntime => true;
+
+  @override
+  bool get supportsProfileServiceProtocol => true;
+
+  @override
+  bool get usesSharedDartPluginRegistry => true;
+
+  @override
+  bool get supportsShaderReload => true;
+
+  @override
+  bool get supportsIsolatePauseEventLookup => true;
+
+  bool canRestart = true;
+
+  @override
+  bool supportsRestart({required bool hotMode}) => hotMode && canRestart;
+
+  @override
+  Future<bool?> performRestart({required ResidentRunner runner}) async => null;
+
+  @override
+  Future<void> confirmAssetDirectory(List<FlutterView> views) async {}
+
+  @override
+  Future<void> destroyDevFS() async {
+    await devFS?.destroy();
+    devFS = null;
+  }
+
+  @override
+  Future<void> dispose() async {
+    await device.dispose();
+  }
+
+  @override
+  TargetPlatform get targetPlatform => device._targetPlatform;
 }
 
 class TestFlutterDevice extends FlutterDevice {
@@ -143,27 +201,29 @@ class TestFlutterDevice extends FlutterDevice {
     required Device device,
     required this.exception,
     required ResidentCompiler generator,
+    Future<Uri>? vmServiceUri,
   }) : super(
          device,
+         context: TestFlutterDeviceContext(),
+         targetPlatform: .unsupported,
          buildInfo: BuildInfo.debug,
          generator: generator,
          developmentShaderCompiler: const FakeShaderCompiler(),
-       );
+       ) {
+    this.vmServiceUri = vmServiceUri;
+  }
 
   /// The exception to throw when the connect method is called.
   final Exception exception;
 
   @override
   Future<void> connect({
+    required Uri vmServiceUri,
     ReloadSources? reloadSources,
     Restart? restart,
     CompileExpression? compileExpression,
-    FlutterProject? flutterProject,
     PrintStructuredErrorLogMethod? printStructuredErrorLogMethod,
     required DebuggingOptions debuggingOptions,
-    int? hostVmServicePort,
-    bool? ipv6 = false,
-    bool enableDevTools = false,
   }) async {
     throw exception;
   }
@@ -173,8 +233,8 @@ class TestHotRunnerConfig extends HotRunnerConfig {
   TestHotRunnerConfig({this.successfulHotRestartSetup, this.successfulHotReloadSetup});
   bool? successfulHotRestartSetup;
   bool? successfulHotReloadSetup;
-  var shutdownHookCalled = false;
-  var updateDevFSCompleteCalled = false;
+  bool shutdownHookCalled = false;
+  bool updateDevFSCompleteCalled = false;
 
   @override
   Future<bool?> setupHotRestart() async {
@@ -243,4 +303,7 @@ class FakeShaderCompiler implements DevelopmentShaderCompiler {
   Future<DevFSContent> recompileShader(DevFSContent inputShader) {
     throw UnimplementedError();
   }
+
+  @override
+  bool areDependenciesModified(DevFSContent shaderContent) => false;
 }

@@ -77,6 +77,8 @@ void PlatformConfiguration::DidCreateIsolate() {
   dispatch_pointer_data_packet_.Set(
       tonic::DartState::Current(),
       Dart_GetField(library, tonic::ToDart("_dispatchPointerDataPacket")));
+  hit_test_.Set(tonic::DartState::Current(),
+                Dart_GetField(library, tonic::ToDart("_hitTest")));
   dispatch_semantics_action_.Set(
       tonic::DartState::Current(),
       Dart_GetField(library, tonic::ToDart("_dispatchSemanticsAction")));
@@ -126,6 +128,16 @@ bool PlatformConfiguration::AddView(int64_t view_id,
           tonic::ToDart(view_metrics.physical_display_features_type),
           tonic::ToDart(view_metrics.physical_display_features_state),
           tonic::ToDart(view_metrics.display_id),
+          tonic::ToDart(view_metrics.physical_min_width_constraint),
+          tonic::ToDart(view_metrics.physical_max_width_constraint),
+          tonic::ToDart(view_metrics.physical_min_height_constraint),
+          tonic::ToDart(view_metrics.physical_max_height_constraint),
+          tonic::ToDart(view_metrics.physical_display_corner_radius_top_left),
+          tonic::ToDart(view_metrics.physical_display_corner_radius_top_right),
+          tonic::ToDart(
+              view_metrics.physical_display_corner_radius_bottom_right),
+          tonic::ToDart(
+              view_metrics.physical_display_corner_radius_bottom_left),
       }));
   return true;
 }
@@ -224,6 +236,16 @@ bool PlatformConfiguration::UpdateViewMetrics(
           tonic::ToDart(view_metrics.physical_display_features_type),
           tonic::ToDart(view_metrics.physical_display_features_state),
           tonic::ToDart(view_metrics.display_id),
+          tonic::ToDart(view_metrics.physical_min_width_constraint),
+          tonic::ToDart(view_metrics.physical_max_width_constraint),
+          tonic::ToDart(view_metrics.physical_min_height_constraint),
+          tonic::ToDart(view_metrics.physical_max_height_constraint),
+          tonic::ToDart(view_metrics.physical_display_corner_radius_top_left),
+          tonic::ToDart(view_metrics.physical_display_corner_radius_top_right),
+          tonic::ToDart(
+              view_metrics.physical_display_corner_radius_bottom_right),
+          tonic::ToDart(
+              view_metrics.physical_display_corner_radius_bottom_left),
       }));
   return true;
 }
@@ -380,6 +402,31 @@ void PlatformConfiguration::DispatchPointerDataPacket(
       tonic::DartInvoke(dispatch_pointer_data_packet_.Get(), {data_handle}));
 }
 
+HitTestResponse PlatformConfiguration::HitTest(
+    int64_t view_id,
+    const flutter::PointData offset) {
+  std::shared_ptr<tonic::DartState> dart_state = hit_test_.dart_state().lock();
+  if (!dart_state) {
+    return {.has_platform_view = false};
+  }
+  tonic::DartState::Scope scope(dart_state);
+
+  Dart_Handle dart_result = tonic::DartInvoke(
+      hit_test_.Get(), {tonic::ToDart(view_id), tonic::ToDart(offset.x),
+                        tonic::ToDart(offset.y)});
+  if (tonic::CheckAndHandleError(dart_result)) {
+    return {.has_platform_view = false};
+  }
+
+  Dart_Handle has_platform_view_handle =
+      Dart_GetField(dart_result, tonic::ToDart("hasPlatformView"));
+  if (tonic::CheckAndHandleError(has_platform_view_handle)) {
+    return {.has_platform_view = false};
+  }
+  return {.has_platform_view =
+              tonic::DartConverter<bool>::FromDart(has_platform_view_handle)};
+}
+
 void PlatformConfiguration::DispatchSemanticsAction(int64_t view_id,
                                                     int32_t node_id,
                                                     SemanticsAction action,
@@ -526,6 +573,14 @@ void PlatformConfigurationNativeApi::SetNeedsReportTimings(bool value) {
       ->SetNeedsReportTimings(value);
 }
 
+void PlatformConfigurationNativeApi::ResetInternalState() {
+  UIDartState::ThrowIfUIOperationsProhibited();
+  UIDartState::Current()
+      ->platform_configuration()
+      ->client()
+      ->ResetInternalState();
+}
+
 namespace {
 Dart_Handle HandlePlatformMessage(
     UIDartState* dart_state,
@@ -667,6 +722,22 @@ void PlatformConfigurationNativeApi::UpdateSemantics(int64_t view_id,
   UIDartState::ThrowIfUIOperationsProhibited();
   UIDartState::Current()->platform_configuration()->client()->UpdateSemantics(
       view_id, update);
+}
+
+void PlatformConfigurationNativeApi::SetApplicationLocale(std::string locale) {
+  UIDartState::ThrowIfUIOperationsProhibited();
+  UIDartState::Current()
+      ->platform_configuration()
+      ->client()
+      ->SetApplicationLocale(std::move(locale));
+}
+
+void PlatformConfigurationNativeApi::SetSemanticsTreeEnabled(bool enabled) {
+  UIDartState::ThrowIfUIOperationsProhibited();
+  UIDartState::Current()
+      ->platform_configuration()
+      ->client()
+      ->SetSemanticsTreeEnabled(enabled);
 }
 
 Dart_Handle PlatformConfigurationNativeApi::ComputePlatformResolvedLocale(

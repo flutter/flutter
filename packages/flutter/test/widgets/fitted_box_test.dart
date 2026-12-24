@@ -44,9 +44,8 @@ void main() {
 
     await tester.pumpWidget(
       Center(
-        child: SizedBox(
-          width: 200.0,
-          height: 200.0,
+        child: SizedBox.square(
+          dimension: 200.0,
           child: FittedBox(
             key: outside,
             child: SizedBox(key: inside, width: 100.0, height: 50.0),
@@ -75,9 +74,8 @@ void main() {
 
     await tester.pumpWidget(
       Center(
-        child: SizedBox(
-          width: 200.0,
-          height: 200.0,
+        child: SizedBox.square(
+          dimension: 200.0,
           child: FittedBox(
             key: outside,
             fit: BoxFit.cover,
@@ -125,9 +123,8 @@ void main() {
         Directionality(
           textDirection: TextDirection.rtl,
           child: Center(
-            child: SizedBox(
-              width: 100.0,
-              height: 100.0,
+            child: SizedBox.square(
+              dimension: 100.0,
               child: FittedBox(
                 key: outside,
                 fit: BoxFit.scaleDown,
@@ -163,9 +160,8 @@ void main() {
         Directionality(
           textDirection: TextDirection.ltr,
           child: Center(
-            child: SizedBox(
-              width: 100.0,
-              height: 100.0,
+            child: SizedBox.square(
+              dimension: 100.0,
               child: FittedBox(
                 key: outside,
                 fit: BoxFit.scaleDown,
@@ -201,9 +197,8 @@ void main() {
         Directionality(
           textDirection: TextDirection.ltr,
           child: Center(
-            child: SizedBox(
-              width: 100.0,
-              height: 100.0,
+            child: SizedBox.square(
+              dimension: 100.0,
               child: FittedBox(
                 key: outside,
                 fit: BoxFit.scaleDown,
@@ -239,9 +234,8 @@ void main() {
         Directionality(
           textDirection: TextDirection.ltr,
           child: Center(
-            child: SizedBox(
-              width: 100.0,
-              height: 100.0,
+            child: SizedBox.square(
+              dimension: 100.0,
               child: FittedBox(
                 key: outside,
                 fit: BoxFit.scaleDown,
@@ -277,9 +271,8 @@ void main() {
         Directionality(
           textDirection: TextDirection.ltr,
           child: Center(
-            child: SizedBox(
-              width: 100.0,
-              height: 100.0,
+            child: SizedBox.square(
+              dimension: 100.0,
               child: FittedBox(
                 key: outside,
                 fit: BoxFit.fill,
@@ -316,11 +309,7 @@ void main() {
           width: 100.0,
           height: 10.0,
           child: FittedBox(
-            child: SizedBox(
-              width: 50.0,
-              height: 50.0,
-              child: RepaintBoundary(child: Placeholder()),
-            ),
+            child: SizedBox.square(dimension: 50.0, child: RepaintBoundary(child: Placeholder())),
           ),
         ),
       ),
@@ -371,11 +360,11 @@ void main() {
   });
 
   testWidgets('FittedBox layers - none - clip', (WidgetTester tester) async {
-    final List<double> values = <double>[10.0, 50.0, 100.0];
-    for (final double a in values) {
-      for (final double b in values) {
-        for (final double c in values) {
-          for (final double d in values) {
+    final values = <double>[10.0, 50.0, 100.0];
+    for (final a in values) {
+      for (final b in values) {
+        for (final c in values) {
+          for (final d in values) {
             await tester.pumpWidget(
               Center(
                 child: SizedBox(
@@ -406,17 +395,15 @@ void main() {
 
   testWidgets('Big child into small fitted box - hit testing', (WidgetTester tester) async {
     final GlobalKey key1 = GlobalKey();
-    bool pointerDown = false;
+    var pointerDown = false;
     await tester.pumpWidget(
       Center(
-        child: SizedBox(
-          width: 100.0,
-          height: 100.0,
+        child: SizedBox.square(
+          dimension: 100.0,
           child: FittedBox(
             alignment: FractionalOffset.center,
-            child: SizedBox(
-              width: 1000.0,
-              height: 1000.0,
+            child: SizedBox.square(
+              dimension: 1000.0,
               child: Listener(
                 onPointerDown: (PointerDownEvent event) {
                   pointerDown = true;
@@ -550,9 +537,8 @@ void main() {
   testWidgets('FittedBox with zero size child does not throw', (WidgetTester tester) async {
     await tester.pumpWidget(
       const Center(
-        child: SizedBox(
-          height: 200.0,
-          width: 200.0,
+        child: SizedBox.square(
+          dimension: 200.0,
           child: FittedBox(fit: BoxFit.scaleDown, child: SizedBox.shrink()),
         ),
       ),
@@ -569,10 +555,150 @@ void main() {
     );
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('FittedBox does not crash at zero area', (WidgetTester tester) async {
+    tester.view.physicalSize = Size.zero;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      const Directionality(
+        textDirection: TextDirection.ltr,
+        child: Center(child: FittedBox(child: Placeholder())),
+      ),
+    );
+    expect(tester.getSize(find.byType(FittedBox)), Size.zero);
+  });
+
+  testWidgets('FittedBox clips the semantics rect of an overflowing child', (
+    WidgetTester tester,
+  ) async {
+    Widget buildFittedBox(Clip clipBehavior) {
+      return Directionality(
+        textDirection: TextDirection.ltr,
+        child: Align(
+          alignment: Alignment.topLeft,
+          child: SizedBox(
+            width: 100,
+            height: 100,
+            child: FittedBox(
+              fit: BoxFit.none,
+              alignment: Alignment.topLeft,
+              clipBehavior: clipBehavior,
+              child: Column(
+                children: <Widget>[
+                  const SizedBox(width: 100, height: 50),
+                  Semantics(
+                    label: 'target',
+                    container: true,
+                    child: const SizedBox(width: 100, height: 100),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    // Only the top half of the target is inside the clip.
+    await tester.pumpWidget(buildFittedBox(Clip.hardEdge));
+    expect(
+      tester.getSemantics(find.bySemanticsLabel('target')).rect,
+      const Rect.fromLTRB(0, 0, 100, 50),
+    );
+
+    // Without clipping, the whole target is visible.
+    await tester.pumpWidget(buildFittedBox(Clip.none));
+    expect(
+      tester.getSemantics(find.bySemanticsLabel('target')).rect,
+      const Rect.fromLTRB(0, 0, 100, 100),
+    );
+  });
+
+  testWidgets('FittedBox does not report a paint clip when its child does not overflow', (
+    WidgetTester tester,
+  ) async {
+    const childKey = Key('child');
+    await tester.pumpWidget(
+      const Directionality(
+        textDirection: TextDirection.ltr,
+        child: Align(
+          alignment: Alignment.topLeft,
+          child: SizedBox(
+            width: 100,
+            height: 100,
+            child: FittedBox(
+              fit: BoxFit.none,
+              clipBehavior: Clip.hardEdge,
+              child: SizedBox(key: childKey, width: 100, height: 100),
+            ),
+          ),
+        ),
+      ),
+    );
+    final RenderFittedBox renderObject = tester.renderObject<RenderFittedBox>(
+      find.byType(FittedBox),
+    );
+    final RenderObject child = tester.renderObject(find.byKey(childKey));
+    expect(renderObject.describeApproximatePaintClip(child), isNull);
+  });
+
+  testWidgets('FittedBox updates semantics when fit, alignment, or textDirection changes', (
+    WidgetTester tester,
+  ) async {
+    // Reuse the same child, so that only the FittedBox is updated.
+    final Widget child = Semantics(
+      label: 'target',
+      container: true,
+      child: const SizedBox(width: 200, height: 200),
+    );
+
+    Widget buildFittedBox({
+      required BoxFit fit,
+      AlignmentGeometry alignment = AlignmentDirectional.topStart,
+      TextDirection textDirection = TextDirection.ltr,
+    }) {
+      return Directionality(
+        textDirection: textDirection,
+        child: Align(
+          alignment: Alignment.topLeft,
+          child: SizedBox(
+            width: 100,
+            height: 100,
+            child: FittedBox(
+              fit: fit,
+              alignment: alignment,
+              clipBehavior: Clip.hardEdge,
+              child: child,
+            ),
+          ),
+        ),
+      );
+    }
+
+    Rect targetRect() => tester.getSemantics(find.bySemanticsLabel('target')).rect;
+
+    await tester.pumpWidget(buildFittedBox(fit: BoxFit.contain));
+    expect(targetRect(), const Rect.fromLTRB(0, 0, 200, 200));
+
+    await tester.pumpWidget(buildFittedBox(fit: BoxFit.none));
+    expect(targetRect(), const Rect.fromLTRB(0, 0, 100, 100));
+
+    await tester.pumpWidget(buildFittedBox(fit: BoxFit.none, textDirection: TextDirection.rtl));
+    expect(targetRect(), const Rect.fromLTRB(100, 0, 200, 100));
+
+    await tester.pumpWidget(
+      buildFittedBox(
+        fit: BoxFit.none,
+        alignment: Alignment.bottomLeft,
+        textDirection: TextDirection.rtl,
+      ),
+    );
+    expect(targetRect(), const Rect.fromLTRB(0, 100, 100, 200));
+  });
 }
 
 List<Type> getLayers() {
-  final List<Type> layers = <Type>[];
+  final layers = <Type>[];
   Layer? container = RendererBinding.instance.renderView.debugLayer;
   while (container is ContainerLayer) {
     layers.add(container.runtimeType);

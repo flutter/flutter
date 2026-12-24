@@ -17,21 +17,44 @@ class SnapshotControllerSkia : public SnapshotController {
   explicit SnapshotControllerSkia(const SnapshotController::Delegate& delegate)
       : SnapshotController(delegate) {}
 
-  void MakeRasterSnapshot(
-      sk_sp<DisplayList> display_list,
-      DlISize picture_size,
-      std::function<void(const sk_sp<DlImage>&)> callback) override;
+  void MakeSkiaSnapshot(sk_sp<DisplayList> display_list,
+                        DlISize picture_size,
+                        std::function<void(const sk_sp<SkImage>&)> callback,
+                        SnapshotPixelFormat pixel_format) override;
 
-  sk_sp<DlImage> MakeRasterSnapshotSync(sk_sp<DisplayList> display_list,
-                                        DlISize size) override;
+  sk_sp<SkImage> MakeSkiaSnapshotSync(
+      sk_sp<DisplayList> display_list,
+      DlISize size,
+      SnapshotPixelFormat pixel_format) override;
+
+  void MakeImpellerSnapshot(
+      SnapshotDelegate::SnapshotDisplayListProvider provider,
+      DlISize picture_size,
+      std::function<void(const std::shared_ptr<impeller::Texture>&)> callback,
+      SnapshotPixelFormat pixel_format) override;
+
+  std::shared_ptr<impeller::Texture> MakeImpellerSnapshotSync(
+      SnapshotDelegate::SnapshotDisplayListProvider provider,
+      DlISize size,
+      SnapshotPixelFormat pixel_format) override;
+
+  sk_sp<SkImage> MakeSkiaTextureImage(
+      sk_sp<SkImage> image,
+      SnapshotPixelFormat pixel_format) override;
+
+  std::shared_ptr<impeller::Texture> MakeImpellerTextureImage(
+      sk_sp<SkImage> image,
+      SnapshotPixelFormat pixel_format) override;
 
   virtual sk_sp<SkImage> ConvertToRasterImage(sk_sp<SkImage> image) override;
 
   void CacheRuntimeStage(
       const std::shared_ptr<impeller::RuntimeStage>& runtime_stage) override;
 
+  bool MakeRenderContextCurrent() override;
+
  private:
-  sk_sp<DlImage> DoMakeRasterSnapshot(
+  sk_sp<SkImage> DoMakeRasterSnapshot(
       DlISize size,
       std::function<void(SkCanvas*)> draw_callback);
 

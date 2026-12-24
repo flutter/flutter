@@ -7,8 +7,9 @@
 
 // In general, please prefer using full linked examples in API docs.
 //
-// For documentation on creating sample code, see ../../examples/api/README.md
-// See also our style guide's discussion on documentation and sample code:
+// For documentation on creating sample code, see
+// ../../packages/flutter/examples/api/README.md See also our style guide's
+// discussion on documentation and sample code:
 // https://github.com/flutter/flutter/blob/main/docs/contributing/Style-guide-for-Flutter-repo.md
 //
 // This tool is used to analyze smaller snippets of code in the API docs.
@@ -97,7 +98,7 @@ final String _flutter = path.join(
 );
 
 Future<void> main(List<String> arguments) async {
-  bool asserts = false;
+  var asserts = false;
   assert(() {
     asserts = true;
     return true;
@@ -112,7 +113,7 @@ Future<void> main(List<String> arguments) async {
   } on StdoutException {
     width = 80;
   }
-  final ArgParser argParser = ArgParser(usageLineLength: width);
+  final argParser = ArgParser(usageLineLength: width);
   argParser.addOption(
     'temp',
     valueHelp: 'path',
@@ -178,7 +179,7 @@ Future<void> main(List<String> arguments) async {
       if (entity is! Directory) {
         continue;
       }
-      final File pubspec = File(path.join(entity.path, _pubspecName));
+      final pubspec = File(path.join(entity.path, _pubspecName));
       if (!pubspec.existsSync()) {
         throw StateError("Unexpected package '${entity.path}' found in packages directory");
       }
@@ -308,8 +309,8 @@ class _SnippetCheckerException extends _ErrorBase implements Exception {
   @override
   String toString() {
     if (file != null || line != null) {
-      final String fileStr = file == null ? '' : '$file:';
-      final String lineStr = line == null ? '' : '$line:';
+      final fileStr = file == null ? '' : '$file:';
+      final lineStr = line == null ? '' : '$line:';
       return '$fileStr$lineStr $message';
     } else {
       return message;
@@ -394,10 +395,9 @@ class _SnippetChecker {
     this._flutterPackages, {
     String? tempDirectory,
     this.verbose = false,
-    Directory? dartUiLocation,
+    this._dartUiLocation,
   }) : _tempDirectory = _createTempDirectory(tempDirectory),
-       _keepTmp = tempDirectory != null,
-       _dartUiLocation = dartUiLocation;
+       _keepTmp = tempDirectory != null;
 
   /// The prefix of each comment line
   static const String _dartDocPrefix = '///';
@@ -476,7 +476,7 @@ class _SnippetChecker {
   final Directory _tempDirectory;
 
   Directory get _contentDirectory {
-    final Directory directory = Directory(path.join(_tempDirectory.path, 'packages'));
+    final directory = Directory(path.join(_tempDirectory.path, 'packages'));
     if (!directory.existsSync()) {
       directory.createSync();
     }
@@ -504,7 +504,9 @@ class _SnippetChecker {
   static const List<String> ignoresDirectives = <String>[
     '// ignore_for_file: directives_ordering',
     '// ignore_for_file: duplicate_ignore',
+    '// ignore_for_file: invalid_annotation_target',
     '// ignore_for_file: no_leading_underscores_for_local_identifiers',
+    '// ignore_for_file: override_on_non_overriding_member',
     '// ignore_for_file: prefer_final_locals',
     '// ignore_for_file: unnecessary_import',
     '// ignore_for_file: unreachable_from_main',
@@ -541,20 +543,20 @@ class _SnippetChecker {
 
   List<_Line>? _headersWithImports;
 
-  /// Checks all the snippets in the Dart files in [_flutterPackage] for errors.
+  /// Checks all the snippets in the Dart files in [_flutterPackages] for errors.
   /// Returns true if any errors are found, false otherwise.
   Future<bool> checkSnippets() async {
-    final Map<String, _SnippetFile> snippets = <String, _SnippetFile>{};
+    final snippets = <String, _SnippetFile>{};
     if (_dartUiLocation != null && !_dartUiLocation.existsSync()) {
       stderr.writeln('Unable to analyze engine dart snippets at ${_dartUiLocation.path}.');
     }
-    final List<File> filesToAnalyze = <File>[
+    final filesToAnalyze = <File>[
       for (final Directory flutterPackage in _flutterPackages)
         ..._listDartFiles(flutterPackage, recursive: true),
       if (_dartUiLocation != null && _dartUiLocation.existsSync())
         ..._listDartFiles(_dartUiLocation, recursive: true),
     ];
-    final Set<Object> errors = <Object>{};
+    final errors = <Object>{};
     errors.addAll(await _extractSnippets(filesToAnalyze, snippetMap: snippets));
     errors.addAll(_analyze(snippets));
     (errors.toList()..sort()).map(_stringify).forEach(stderr.writeln);
@@ -565,7 +567,7 @@ class _SnippetChecker {
 
   static Directory _createTempDirectory(String? tempArg) {
     if (tempArg != null) {
-      final Directory tempDirectory = Directory(
+      final tempDirectory = Directory(
         path.join(Directory.systemTemp.absolute.path, path.basename(tempArg)),
       );
       if (path.basename(tempArg) != tempArg) {
@@ -616,24 +618,23 @@ class _SnippetChecker {
     List<File> files, {
     required Map<String, _SnippetFile> snippetMap,
   }) async {
-    final List<Object> errors = <Object>[];
+    final errors = <Object>[];
     _SnippetFile? lastExample;
-    for (final File file in files) {
+    for (final file in files) {
       try {
         final String relativeFilePath = path.relative(file.path, from: _flutterRoot);
         final List<String> fileLines = file.readAsLinesSync();
-        final List<_Line> ignorePreambleLinesOnly = <_Line>[];
-        final List<_Line> preambleLines = <_Line>[];
-        final List<_Line> customImports = <_Line>[];
-        bool inExamplesCanAssumePreamble =
-            false; // Whether or not we're in the file-wide preamble section ("Examples can assume").
-        bool inToolSection = false; // Whether or not we're in a code snippet
-        bool inDartSection = false; // Whether or not we're in a '```dart' segment.
-        bool inOtherBlock = false; // Whether we're in some other '```' segment.
-        int lineNumber = 0;
-        final List<String> block = <String>[];
+        final ignorePreambleLinesOnly = <_Line>[];
+        final preambleLines = <_Line>[];
+        final customImports = <_Line>[];
+        var inExamplesCanAssumePreamble = false; // Whether or not we're in the file-wide preamble section ("Examples can assume").
+        var inToolSection = false; // Whether or not we're in a code snippet
+        var inDartSection = false; // Whether or not we're in a '```dart' segment.
+        var inOtherBlock = false; // Whether we're in some other '```' segment.
+        var lineNumber = 0;
+        final block = <String>[];
         late _Line startLine;
-        for (final String line in fileLines) {
+        for (final line in fileLines) {
           lineNumber += 1;
           final String trimmedLine = line.trim();
           if (inExamplesCanAssumePreamble) {
@@ -647,7 +648,7 @@ class _SnippetChecker {
                 line: lineNumber,
               );
             } else {
-              final _Line newLine = _Line(line: lineNumber, indent: 3, code: line.substring(3));
+              final newLine = _Line(line: lineNumber, indent: 3, code: line.substring(3));
               if (newLine.code.startsWith('import ')) {
                 customImports.add(newLine);
               } else {
@@ -790,19 +791,18 @@ class _SnippetChecker {
         '${startingLine.asLocation(filename, 0)}: Empty ```dart block in snippet code.',
       );
     }
-    bool hasEllipsis = false;
-    for (int index = 0; index < block.length; index += 1) {
+    var hasEllipsis = false;
+    for (var index = 0; index < block.length; index += 1) {
       final Match? match = _ellipsisRegExp.matchAsPrefix(block[index]);
       if (match != null) {
-        hasEllipsis =
-            true; // in case the "..." is implying some overridden members, add an ignore to silence relevant warnings
+        hasEllipsis = true; // in case the "..." is implying some overridden members, add an ignore to silence relevant warnings
         break;
       }
     }
-    bool hasStatefulWidgetComment = false;
-    bool importPreviousExample = false;
+    var hasStatefulWidgetComment = false;
+    var importPreviousExample = false;
     int index = startingLine.line;
-    for (final String line in block) {
+    for (final line in block) {
       if (line == '// (e.g. in a stateful widget)') {
         if (hasStatefulWidgetComment) {
           throw _SnippetCheckerException(
@@ -961,7 +961,7 @@ class _SnippetChecker {
         // ```
         //
         // This section removes the label.
-        for (int index = 0; index < block.length; index += 1) {
+        for (var index = 0; index < block.length; index += 1) {
           final Match? prefix = _namedArgumentRegExp.matchAsPrefix(block[index]);
           if (prefix != null) {
             block[index] = block[index].substring(prefix.group(0)!.length);
@@ -997,24 +997,22 @@ class _SnippetChecker {
   void _createConfigurationFiles() {
     final String targetWorkspacePubspecPath = path.join(_tempDirectory.path, _pubspecName);
     _copyPubspec(targetWorkspacePubspecPath, path.join(_flutterRoot, _pubspecName));
-    final File targetWorkspacePubspec = File(targetWorkspacePubspecPath);
+    final targetWorkspacePubspec = File(targetWorkspacePubspecPath);
     final String pubspec = targetWorkspacePubspec.readAsStringSync();
 
-    final YamlEditor yamlEditor = YamlEditor(pubspec);
+    final yamlEditor = YamlEditor(pubspec);
     yamlEditor.update(<String>['workspace'], <String>['packages']);
     targetWorkspacePubspec.writeAsStringSync(yamlEditor.toString());
 
     _copyPubspec(
       path.join(_contentDirectory.path, _pubspecName),
-      path.join(_flutterRoot, 'examples', 'api', _pubspecName),
+      path.join(_flutterRoot, 'packages', 'flutter', 'examples', 'api', _pubspecName),
     );
-    final File targetAnalysisOptions = File(
-      path.join(_contentDirectory.path, 'analysis_options.yaml'),
-    );
+    final targetAnalysisOptions = File(path.join(_contentDirectory.path, 'analysis_options.yaml'));
     if (!targetAnalysisOptions.existsSync()) {
-      // Use the same analysis_options.yaml configuration that's used for examples/api.
-      final File sourceAnalysisOptions = File(
-        path.join(_flutterRoot, 'examples', 'api', 'analysis_options.yaml'),
+      // Use the same analysis_options.yaml configuration that's used for packages/flutter/examples/api.
+      final sourceAnalysisOptions = File(
+        path.join(_flutterRoot, 'packages', 'flutter', 'examples', 'api', 'analysis_options.yaml'),
       );
       if (!sourceAnalysisOptions.existsSync()) {
         throw 'Cannot find analysis_options.yaml at ${sourceAnalysisOptions.path}, which is also used to analyze code snippets.';
@@ -1026,10 +1024,10 @@ class _SnippetChecker {
   }
 
   void _copyPubspec(String targetPath, String sourcePath) {
-    final File targetPubSpec = File(targetPath);
+    final targetPubSpec = File(targetPath);
     if (!targetPubSpec.existsSync()) {
-      // Copying pubspec.yaml from examples/api into temp directory.
-      final File sourcePubSpec = File(sourcePath);
+      // Copying pubspec.yaml from packages/flutter/examples/api into temp directory.
+      final sourcePubSpec = File(sourcePath);
       if (!sourcePubSpec.existsSync()) {
         throw 'Cannot find pubspec.yaml at ${sourcePubSpec.path}, which is also used to analyze code snippets.';
       }
@@ -1046,7 +1044,7 @@ class _SnippetChecker {
       snippetFile.filename,
       snippetFile.indexLine,
     );
-    final File outputFile = File(path.join(_contentDirectory.path, '$snippetFileId.dart'))
+    final outputFile = File(path.join(_contentDirectory.path, '$snippetFileId.dart'))
       ..createSync(recursive: true);
     final String contents = snippetFile.code
         .map<String>((_Line line) => line.code)
@@ -1060,10 +1058,10 @@ class _SnippetChecker {
   /// and parsing its output. Returns the errors, if any.
   List<Object> _analyze(Map<String, _SnippetFile> snippets) {
     final List<String> analyzerOutput = _runAnalyzer();
-    final List<Object> errors = <Object>[];
-    final String kBullet = Platform.isWindows ? ' - ' : ' • ';
+    final errors = <Object>[];
+    final kBullet = Platform.isWindows ? ' - ' : ' • ';
     // RegExp to match an error output line of the analyzer.
-    final RegExp errorPattern = RegExp(
+    final errorPattern = RegExp(
       '^ *(?<type>[a-z]+)'
       '$kBullet(?<description>.+)'
       '$kBullet(?<file>.+):(?<line>[0-9]+):(?<column>[0-9]+)'
@@ -1071,14 +1069,14 @@ class _SnippetChecker {
       caseSensitive: false,
     );
 
-    for (final String error in analyzerOutput) {
+    for (final error in analyzerOutput) {
       final RegExpMatch? match = errorPattern.firstMatch(error);
       if (match == null) {
         errors.add(_SnippetCheckerException('Could not parse analyzer output: $error'));
         continue;
       }
       final String message = match.namedGroup('description')!;
-      final File file = File(path.join(_contentDirectory.path, match.namedGroup('file')));
+      final file = File(path.join(_contentDirectory.path, match.namedGroup('file')));
       final List<String> fileContents = file.readAsLinesSync();
       final String lineString = match.namedGroup('line')!;
       final String columnString = match.namedGroup('column')!;
@@ -1133,7 +1131,7 @@ class _SnippetChecker {
       late final int actualLine;
       late final int actualColumn;
       late final String actualMessage;
-      int delta = 0;
+      var delta = 0;
       while (true) {
         // find the nearest non-generated line to the error
         if ((lineNumber - delta > 0) &&
@@ -1171,7 +1169,7 @@ class _SnippetChecker {
     return errors;
   }
 
-  /// Invokes the analyzer on the given [directory] and returns the stdout (with some lines filtered).
+  /// Invokes the analyzer on the given `directory` and returns the stdout (with some lines filtered).
   List<String> _runAnalyzer() {
     _createConfigurationFiles();
     // Run pub get to avoid output from getting dependencies in the analyzer
@@ -1255,7 +1253,7 @@ class _SnippetFile {
     String? prefix,
     String? postfix,
   }) {
-    final List<_Line> codeLines = <_Line>[
+    final codeLines = <_Line>[
       if (prefix != null) _Line.generated(code: prefix),
       for (int i = 0; i < code.length; i += 1)
         _Line(code: code[i], line: firstLine.line + i, indent: firstLine.indent),
@@ -1277,7 +1275,7 @@ Future<void> _runInteractive({
   required Directory? dartUiLocation,
 }) async {
   filePath = path.isAbsolute(filePath) ? filePath : path.join(path.current, filePath);
-  final File file = File(filePath);
+  final file = File(filePath);
   if (!file.existsSync()) {
     stderr.writeln('Specified file ${file.absolute.path} does not exist or is not a file.');
     exit(1);
@@ -1294,7 +1292,7 @@ Future<void> _runInteractive({
   print('Starting up in interactive mode on ${path.relative(filePath, from: _flutterRoot)} ...');
   print('Type "q" to quit, or "r" to force a reload.');
 
-  final _SnippetChecker checker = _SnippetChecker(flutterPackages, tempDirectory: tempDirectory)
+  final checker = _SnippetChecker(flutterPackages, tempDirectory: tempDirectory)
     .._createConfigurationFiles();
 
   ProcessSignal.sigint.watch().listen((_) {
@@ -1302,15 +1300,15 @@ Future<void> _runInteractive({
     exit(0);
   });
 
-  bool busy = false;
+  var busy = false;
   Future<void> rerun() async {
     assert(!busy);
     try {
       busy = true;
       print('\nAnalyzing...');
       checker.recreateTempDirectory();
-      final Map<String, _SnippetFile> snippets = <String, _SnippetFile>{};
-      final Set<Object> errors = <Object>{};
+      final snippets = <String, _SnippetFile>{};
+      final errors = <Object>{};
       errors.addAll(await checker._extractSnippets(<File>[file], snippetMap: snippets));
       errors.addAll(checker._analyze(snippets));
       stderr.writeln('\u001B[2J\u001B[H'); // Clears the old results from the terminal.
@@ -1335,7 +1333,7 @@ Future<void> _runInteractive({
         checker.cleanupTempDirectory();
         exit(0);
       case 'r' when !busy:
-        rerun();
+        await rerun();
     }
   });
   Watcher(file.absolute.path).events.listen((_) => rerun());

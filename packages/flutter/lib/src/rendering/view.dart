@@ -38,9 +38,7 @@ class ViewConfiguration {
 
   /// Creates a view configuration for the provided [ui.FlutterView].
   factory ViewConfiguration.fromView(ui.FlutterView view) {
-    final BoxConstraints physicalConstraints = BoxConstraints.fromViewConstraints(
-      view.physicalConstraints,
-    );
+    final physicalConstraints = BoxConstraints.fromViewConstraints(view.physicalConstraints);
     final double devicePixelRatio = view.devicePixelRatio;
     return ViewConfiguration(
       physicalConstraints: physicalConstraints,
@@ -143,8 +141,13 @@ class RenderView extends RenderObject with RenderObjectWithChildMixin<RenderBox>
   /// [RenderView] object from configuring it. Typically, the object is created
   /// by the [View] widget and configured by the [RendererBinding] when the
   /// [RenderView] is registered with it by the [View] widget.
+  ///
+  /// In debug mode, the `view` is normalized with
+  /// [debugViewWithMetricsOverrides], so that a view read straight from
+  /// `dart:ui` renders with the same [debugViewMetricsOverrides] entry as one
+  /// read from the binding.
   RenderView({RenderBox? child, ViewConfiguration? configuration, required ui.FlutterView view})
-    : _view = view {
+    : _view = kDebugMode ? debugViewWithMetricsOverrides(view) : view {
     if (configuration != null) {
       this.configuration = configuration;
     }
@@ -269,7 +272,7 @@ class RenderView extends RenderObject with RenderObjectWithChildMixin<RenderBox>
   TransformLayer _updateMatricesAndCreateNewRootLayer() {
     assert(hasConfiguration);
     _rootTransform = configuration.toMatrix();
-    final TransformLayer rootLayer = TransformLayer(transform: _rootTransform);
+    final rootLayer = TransformLayer(transform: _rootTransform);
     rootLayer.attach(this);
     assert(_rootTransform != null);
     return rootLayer;
@@ -323,7 +326,7 @@ class RenderView extends RenderObject with RenderObjectWithChildMixin<RenderBox>
     }
     assert(() {
       final List<DebugPaintCallback> localCallbacks = _debugPaintCallbacks.toList();
-      for (final DebugPaintCallback paintCallback in localCallbacks) {
+      for (final paintCallback in localCallbacks) {
         if (_debugPaintCallbacks.contains(paintCallback)) {
           paintCallback(context, offset, this);
         }
@@ -410,7 +413,7 @@ class RenderView extends RenderObject with RenderObjectWithChildMixin<RenderBox>
     //    ++++++++++++++++++++++++++ <- bounds.bottom
     final Rect bounds = paintBounds;
     // Center of the status bar
-    final Offset top = Offset(
+    final top = Offset(
       // Horizontal center of the screen
       bounds.center.dx,
       // The vertical center of the system status bar. The system status bar
@@ -418,7 +421,7 @@ class RenderView extends RenderObject with RenderObjectWithChildMixin<RenderBox>
       _view.padding.top / 2.0,
     );
     // Center of the navigation bar
-    final Offset bottom = Offset(
+    final bottom = Offset(
       // Horizontal center of the screen
       bounds.center.dx,
       // Vertical center of the system navigation bar. The system navigation bar
@@ -452,7 +455,7 @@ class RenderView extends RenderObject with RenderObjectWithChildMixin<RenderBox>
     // style and another widget on the bottom will create an annotated region to set the system
     // navigation bar style.
     if (upperOverlayStyle != null && lowerOverlayStyle != null) {
-      final SystemUiOverlayStyle overlayStyle = SystemUiOverlayStyle(
+      final overlayStyle = SystemUiOverlayStyle(
         statusBarBrightness: upperOverlayStyle.statusBarBrightness,
         statusBarIconBrightness: upperOverlayStyle.statusBarIconBrightness,
         statusBarColor: upperOverlayStyle.statusBarColor,
@@ -469,9 +472,9 @@ class RenderView extends RenderObject with RenderObjectWithChildMixin<RenderBox>
     // This is done for developer convenience as it allows setting both status bar style and
     // navigation bar style using only one annotated region layer (for instance the one
     // automatically created by an [AppBar]).
-    final bool isAndroid = defaultTargetPlatform == TargetPlatform.android;
+    final isAndroid = defaultTargetPlatform == TargetPlatform.android;
     final SystemUiOverlayStyle definedOverlayStyle = (upperOverlayStyle ?? lowerOverlayStyle)!;
-    final SystemUiOverlayStyle overlayStyle = SystemUiOverlayStyle(
+    final overlayStyle = SystemUiOverlayStyle(
       statusBarBrightness: definedOverlayStyle.statusBarBrightness,
       statusBarIconBrightness: definedOverlayStyle.statusBarIconBrightness,
       statusBarColor: definedOverlayStyle.statusBarColor,
@@ -576,5 +579,8 @@ class RenderView extends RenderObject with RenderObjectWithChildMixin<RenderBox>
 ///
 /// Used by [RenderView.debugAddPaintCallback] and
 /// [RenderView.debugRemovePaintCallback].
-typedef DebugPaintCallback =
-    void Function(PaintingContext context, Offset offset, RenderView renderView);
+typedef DebugPaintCallback = void Function(
+  PaintingContext context,
+  Offset offset,
+  RenderView renderView,
+);

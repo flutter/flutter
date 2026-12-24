@@ -2,8 +2,8 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-import 'dart:convert';
 import 'dart:ffi';
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:ui/src/engine.dart';
@@ -11,351 +11,301 @@ import 'package:ui/src/engine/skwasm/skwasm_impl.dart';
 import 'package:ui/ui.dart' as ui;
 
 // A shared interface for shaders for which you can acquire a native handle.
-abstract class SkwasmShader implements ui.Shader {
+abstract class SkwasmShader implements BackendShader {
   ShaderHandle get handle;
-
-  /// Whether the shader represents a gradient.
-  bool get isGradient;
 }
 
-// An implementation that handles the storage, disposal, and finalization of
-// a native shader handle.
-class SkwasmNativeShader extends SkwasmObjectWrapper<RawShader> implements SkwasmShader {
-  SkwasmNativeShader(ShaderHandle handle) : super(handle, _registry);
+class SkwasmGradient extends BackendGradient implements SkwasmShader {
+  SkwasmGradient.linear(
+    Float32List endPoints,
+    Uint32List colors,
+    Float32List? colorStops,
+    ui.TileMode tileMode,
+    Float32List? matrix4,
+  ) {
+    withStackScope((StackScope scope) {
+      final Pointer<Float> nativeEndPoints = scope.convertFloat32ListToNative(endPoints);
+      final RawColorArray nativeColors = scope.convertUint32ListToNative(colors);
+      final Pointer<Float> stops = colorStops != null
+          ? scope.convertFloat32ListToNative(colorStops)
+          : nullptr;
+      final Pointer<Float> matrix = matrix4 != null
+          ? scope.convertMatrix4toSkMatrix(matrix4)
+          : nullptr;
+      _handle = shaderCreateLinearGradient(
+        nativeEndPoints,
+        nativeColors,
+        stops,
+        colors.length,
+        tileMode.index,
+        matrix,
+      );
+    });
+  }
 
-  static final SkwasmFinalizationRegistry<RawShader> _registry =
-      SkwasmFinalizationRegistry<RawShader>((ShaderHandle handle) => shaderDispose(handle));
+  SkwasmGradient.radial(
+    double centerX,
+    double centerY,
+    double radius,
+    Uint32List colors,
+    Float32List? colorStops,
+    ui.TileMode tileMode,
+    Float32List? matrix4,
+  ) {
+    withStackScope((StackScope scope) {
+      final RawColorArray rawColors = scope.convertUint32ListToNative(colors);
+      final Pointer<Float> rawStops = colorStops != null
+          ? scope.convertFloat32ListToNative(colorStops)
+          : nullptr;
+      final Pointer<Float> matrix = matrix4 != null
+          ? scope.convertMatrix4toSkMatrix(matrix4)
+          : nullptr;
+      _handle = shaderCreateRadialGradient(
+        centerX,
+        centerY,
+        radius,
+        rawColors,
+        rawStops,
+        colors.length,
+        tileMode.index,
+        matrix,
+      );
+    });
+  }
+
+  SkwasmGradient.conical(
+    double startX,
+    double startY,
+    double startRadius,
+    double endX,
+    double endY,
+    double endRadius,
+    Uint32List colors,
+    Float32List? colorStops,
+    ui.TileMode tileMode,
+    Float32List? matrix4,
+  ) {
+    withStackScope((StackScope scope) {
+      final Pointer<Float> endPoints = scope.allocFloatArray(4);
+      endPoints[0] = startX;
+      endPoints[1] = startY;
+      endPoints[2] = endX;
+      endPoints[3] = endY;
+
+      final RawColorArray rawColors = scope.convertUint32ListToNative(colors);
+      final Pointer<Float> rawStops = colorStops != null
+          ? scope.convertFloat32ListToNative(colorStops)
+          : nullptr;
+      final Pointer<Float> matrix = matrix4 != null
+          ? scope.convertMatrix4toSkMatrix(matrix4)
+          : nullptr;
+      _handle = shaderCreateConicalGradient(
+        endPoints,
+        startRadius,
+        endRadius,
+        rawColors,
+        rawStops,
+        colors.length,
+        tileMode.index,
+        matrix,
+      );
+    });
+  }
+
+  SkwasmGradient.sweep(
+    double centerX,
+    double centerY,
+    Uint32List colors,
+    Float32List? colorStops,
+    ui.TileMode tileMode,
+    double startAngle,
+    double endAngle,
+    Float32List? matrix4,
+  ) {
+    withStackScope((StackScope scope) {
+      final RawColorArray rawColors = scope.convertUint32ListToNative(colors);
+      final Pointer<Float> rawStops = colorStops != null
+          ? scope.convertFloat32ListToNative(colorStops)
+          : nullptr;
+      final Pointer<Float> matrix = matrix4 != null
+          ? scope.convertMatrix4toSkMatrix(matrix4)
+          : nullptr;
+      _handle = shaderCreateSweepGradient(
+        centerX,
+        centerY,
+        rawColors,
+        rawStops,
+        colors.length,
+        tileMode.index,
+        ui.toDegrees(startAngle),
+        ui.toDegrees(endAngle),
+        matrix,
+      );
+    });
+  }
+
+  ShaderHandle? _handle;
 
   @override
-  bool get isGradient => false;
+  ShaderHandle get handle => _handle!;
+
+  @override
+  void dispose() {
+    if (_handle != null) {
+      shaderDispose(_handle!);
+      _handle = null;
+    }
+  }
+
+  @override
+  bool get debugDisposed => _handle == null;
 }
 
-class SkwasmGradient extends SkwasmNativeShader implements ui.Gradient {
-  factory SkwasmGradient.linear({
-    required ui.Offset from,
-    required ui.Offset to,
-    required List<ui.Color> colors,
-    List<double>? colorStops,
-    ui.TileMode tileMode = ui.TileMode.clamp,
-    Float32List? matrix4,
-  }) => withStackScope((StackScope scope) {
-    assert(() {
-      validateColorStops(colors, colorStops);
-      return true;
-    }());
-
-    final RawPointArray endPoints = scope.convertPointArrayToNative(<ui.Offset>[from, to]);
-    final RawColorArray nativeColors = scope.convertColorArrayToNative(colors);
-    final Pointer<Float> stops = colorStops != null
-        ? scope.convertDoublesToNative(colorStops)
-        : nullptr;
-    final Pointer<Float> matrix = matrix4 != null
-        ? scope.convertMatrix4toSkMatrix(matrix4)
-        : nullptr;
-    final ShaderHandle handle = shaderCreateLinearGradient(
-      endPoints,
-      nativeColors,
-      stops,
-      colors.length,
-      tileMode.index,
-      matrix,
-    );
-    return SkwasmGradient._(handle);
-  });
-
-  factory SkwasmGradient.radial({
-    required ui.Offset center,
-    required double radius,
-    required List<ui.Color> colors,
-    List<double>? colorStops,
-    ui.TileMode tileMode = ui.TileMode.clamp,
-    Float32List? matrix4,
-  }) => withStackScope((StackScope scope) {
-    assert(() {
-      validateColorStops(colors, colorStops);
-      return true;
-    }());
-
-    final RawColorArray rawColors = scope.convertColorArrayToNative(colors);
-    final Pointer<Float> rawStops = colorStops != null
-        ? scope.convertDoublesToNative(colorStops)
-        : nullptr;
-    final Pointer<Float> matrix = matrix4 != null
-        ? scope.convertMatrix4toSkMatrix(matrix4)
-        : nullptr;
-    final ShaderHandle handle = shaderCreateRadialGradient(
-      center.dx,
-      center.dy,
-      radius,
-      rawColors,
-      rawStops,
-      colors.length,
-      tileMode.index,
-      matrix,
-    );
-    return SkwasmGradient._(handle);
-  });
-
-  factory SkwasmGradient.conical({
-    required ui.Offset focal,
-    required double focalRadius,
-    required ui.Offset center,
-    required double centerRadius,
-    required List<ui.Color> colors,
-    List<double>? colorStops,
-    ui.TileMode tileMode = ui.TileMode.clamp,
-    Float32List? matrix4,
-  }) => withStackScope((StackScope scope) {
-    assert(() {
-      validateColorStops(colors, colorStops);
-      return true;
-    }());
-
-    final RawPointArray endPoints = scope.convertPointArrayToNative(<ui.Offset>[focal, center]);
-    final RawColorArray rawColors = scope.convertColorArrayToNative(colors);
-    final Pointer<Float> rawStops = colorStops != null
-        ? scope.convertDoublesToNative(colorStops)
-        : nullptr;
-    final Pointer<Float> matrix = matrix4 != null
-        ? scope.convertMatrix4toSkMatrix(matrix4)
-        : nullptr;
-    final ShaderHandle handle = shaderCreateConicalGradient(
-      endPoints,
-      focalRadius,
-      centerRadius,
-      rawColors,
-      rawStops,
-      colors.length,
-      tileMode.index,
-      matrix,
-    );
-    return SkwasmGradient._(handle);
-  });
-
-  factory SkwasmGradient.sweep({
-    required ui.Offset center,
-    required List<ui.Color> colors,
-    List<double>? colorStops,
-    ui.TileMode tileMode = ui.TileMode.clamp,
-    required double startAngle,
-    required double endAngle,
-    Float32List? matrix4,
-  }) => withStackScope((StackScope scope) {
-    assert(() {
-      validateColorStops(colors, colorStops);
-      return true;
-    }());
-
-    final RawColorArray rawColors = scope.convertColorArrayToNative(colors);
-    final Pointer<Float> rawStops = colorStops != null
-        ? scope.convertDoublesToNative(colorStops)
-        : nullptr;
-    final Pointer<Float> matrix = matrix4 != null
-        ? scope.convertMatrix4toSkMatrix(matrix4)
-        : nullptr;
-    final ShaderHandle handle = shaderCreateSweepGradient(
-      center.dx,
-      center.dy,
-      rawColors,
-      rawStops,
-      colors.length,
-      tileMode.index,
-      ui.toDegrees(startAngle),
-      ui.toDegrees(endAngle),
-      matrix,
-    );
-    return SkwasmGradient._(handle);
-  });
-
-  SkwasmGradient._(super.handle);
-
-  @override
-  bool get isGradient => true;
-
-  @override
-  String toString() => 'Gradient()';
-}
-
-class SkwasmImageShader extends SkwasmNativeShader implements ui.ImageShader {
-  SkwasmImageShader._(super.handle);
-
-  factory SkwasmImageShader.imageShader(
+class SkwasmImageShader extends BackendImageShader implements SkwasmShader {
+  SkwasmImageShader(
     SkwasmImage image,
     ui.TileMode tmx,
     ui.TileMode tmy,
     Float64List? matrix4,
-    ui.FilterQuality? filterQuality,
+    ui.FilterQuality filterQuality,
   ) {
-    if (matrix4 != null) {
-      return withStackScope((StackScope scope) {
-        final RawMatrix33 localMatrix = scope.convertMatrix4toSkMatrix(matrix4);
-        return SkwasmImageShader._(
-          shaderCreateFromImage(
-            image.handle,
-            tmx.index,
-            tmy.index,
-            (filterQuality ?? ui.FilterQuality.none).index,
-            localMatrix,
-          ),
-        );
-      });
-    } else {
-      return SkwasmImageShader._(
-        shaderCreateFromImage(
-          image.handle,
-          tmx.index,
-          tmy.index,
-          (filterQuality ?? ui.FilterQuality.none).index,
-          nullptr,
-        ),
+    withStackScope((StackScope scope) {
+      final RawMatrix33 matrix = matrix4 != null
+          ? scope.convertMatrix4toSkMatrix(matrix4)
+          : nullptr;
+      _handle = shaderCreateFromImage(
+        image.handle,
+        tmx.index,
+        tmy.index,
+        filterQuality.index,
+        matrix,
       );
-    }
-  }
-}
-
-class SkwasmFragmentProgram extends SkwasmObjectWrapper<RawRuntimeEffect>
-    implements ui.FragmentProgram {
-  SkwasmFragmentProgram._(
-    this.name,
-    RuntimeEffectHandle handle,
-    this.floatUniformCount,
-    this.childShaderCount,
-  ) : super(handle, _registry);
-
-  factory SkwasmFragmentProgram.fromBytes(String name, Uint8List bytes) {
-    final ShaderData shaderData = ShaderData.fromBytes(bytes);
-
-    // TODO(jacksongardner): Can we avoid this copy?
-    final List<int> sourceData = utf8.encode(shaderData.source);
-    final SkStringHandle sourceString = skStringAllocate(sourceData.length);
-    final Pointer<Int8> sourceBuffer = skStringGetData(sourceString);
-    int i = 0;
-    for (final int byte in sourceData) {
-      sourceBuffer[i] = byte;
-      i++;
-    }
-    final RuntimeEffectHandle handle = runtimeEffectCreate(sourceString);
-    skStringFree(sourceString);
-    return SkwasmFragmentProgram._(name, handle, shaderData.floatCount, shaderData.textureCount);
+    });
   }
 
-  static final SkwasmFinalizationRegistry<RawRuntimeEffect> _registry =
-      SkwasmFinalizationRegistry<RawRuntimeEffect>(
-        (RuntimeEffectHandle handle) => runtimeEffectDispose(handle),
-      );
-
-  final String name;
-  final int floatUniformCount;
-  final int childShaderCount;
+  ShaderHandle? _handle;
 
   @override
-  ui.FragmentShader fragmentShader() => SkwasmFragmentShader(this);
-
-  int get uniformSize => runtimeEffectGetUniformSize(handle);
-}
-
-class SkwasmShaderData extends SkwasmObjectWrapper<RawUniformData> {
-  SkwasmShaderData(int size) : super(uniformDataCreate(size), _registry);
-
-  static final SkwasmFinalizationRegistry<RawUniformData> _registry =
-      SkwasmFinalizationRegistry<RawUniformData>(
-        (UniformDataHandle handle) => uniformDataDispose(handle),
-      );
-
-  Pointer<Void> get pointer => uniformDataGetPointer(handle);
-}
-
-// This class does not inherit from SkwasmNativeShader, as its handle might
-// change over time if the uniforms or image shaders are changed. Instead this
-// wraps a SkwasmNativeShader that it creates and destroys on demand. It does
-// implement SkwasmShader though, in order to provide the handle for the
-// underlying shader object.
-class SkwasmFragmentShader implements SkwasmShader, ui.FragmentShader {
-  SkwasmFragmentShader(SkwasmFragmentProgram program)
-    : _program = program,
-      _uniformData = SkwasmShaderData(program.uniformSize),
-      _floatUniformCount = program.floatUniformCount,
-      _childShaders = List<SkwasmShader?>.filled(program.childShaderCount, null);
+  ShaderHandle get handle => _handle!;
 
   @override
-  ShaderHandle get handle {
-    if (_nativeShader == null) {
-      final ShaderHandle newHandle = withStackScope((StackScope s) {
-        Pointer<ShaderHandle> childShaders = nullptr;
-        if (_childShaders.isNotEmpty) {
-          childShaders = s.allocPointerArray(_childShaders.length).cast<ShaderHandle>();
-          for (int i = 0; i < _childShaders.length; i++) {
-            final SkwasmShader? child = _childShaders[i];
-            childShaders[i] = child != null ? child.handle : nullptr;
-          }
+  void dispose() {
+    if (_handle != null) {
+      shaderDispose(_handle!);
+      _handle = null;
+    }
+  }
+
+  @override
+  bool get debugDisposed => _handle == null;
+}
+
+/// A compiled Skwasm runtime effect backing a [ui.FragmentProgram].
+class SkwasmFragmentProgram implements BackendFragmentProgram {
+  SkwasmFragmentProgram._(this._handle);
+
+  /// Compiles [source], throwing an [Exception] like native `dart:ui` if it is
+  /// not valid SkSL.
+  factory SkwasmFragmentProgram.fromSource(String source) {
+    // Throw only after withStackScope returns, because it does not restore the
+    // stack if its callback throws.
+    final (RuntimeEffectHandle handle, String? errorText) = withStackScope((StackScope scope) {
+      final Pointer<SkStringHandle> errorOut = scope.allocPointerArray(1).cast<SkStringHandle>();
+      errorOut.value = nullptr;
+      final SkStringHandle sourceHandle = skStringFromDartString(source);
+      final RuntimeEffectHandle handle;
+      try {
+        handle = runtimeEffectCreate(sourceHandle, errorOut);
+      } finally {
+        skStringFree(sourceHandle);
+      }
+      final SkStringHandle errorHandle = errorOut.value;
+      String? errorText;
+      if (errorHandle != nullptr) {
+        try {
+          errorText = skStringToDartString(errorHandle);
+        } finally {
+          skStringFree(errorHandle);
         }
-        return shaderCreateRuntimeEffectShader(
-          _program.handle,
-          _uniformData.handle,
-          childShaders,
-          _childShaders.length,
-        );
-      });
-      _nativeShader = SkwasmNativeShader(newHandle);
+      }
+      return (handle, errorText);
+    });
+    if (handle == nullptr) {
+      throw Exception('Invalid SkSL:\n$source\nSkSL Error:\n${errorText ?? ''}');
     }
-    return _nativeShader!.handle;
+    return SkwasmFragmentProgram._(handle);
   }
+
+  RuntimeEffectHandle? _handle;
+
+  @override
+  BackendShader createShader(Float32List floats, List<BackendImageShader> samplers) {
+    final RuntimeEffectHandle handle = _handle!;
+    final int uniformByteSize = runtimeEffectGetUniformSize(handle);
+    // Each shader gets its own copy of the uniforms. The native shader retains
+    // the copy, so it is safe to release this handle once the shader exists,
+    // and later uniform changes cannot affect shaders already drawn.
+    final UniformDataHandle uniformData = uniformDataCreate(uniformByteSize);
+    try {
+      final Pointer<Float> uniformFloats = uniformDataGetPointer(uniformData).cast<Float>();
+      // Web Impeller reports a uniform size of 0, so never write past it.
+      final int floatCopyCount = math.min(floats.length, uniformByteSize ~/ 4);
+      for (var i = 0; i < floatCopyCount; i++) {
+        uniformFloats[i] = floats[i];
+      }
+      final ShaderHandle shaderHandle = samplers.isEmpty
+          ? shaderCreateRuntimeEffectShader(handle, uniformData, nullptr, 0)
+          : withStackScope((StackScope scope) {
+              final Pointer<ShaderHandle> childShaders = scope
+                  .allocPointerArray(samplers.length)
+                  .cast<ShaderHandle>();
+              for (var i = 0; i < samplers.length; i++) {
+                childShaders[i] = (samplers[i] as SkwasmShader).handle;
+              }
+              return shaderCreateRuntimeEffectShader(
+                handle,
+                uniformData,
+                childShaders,
+                samplers.length,
+              );
+            });
+      return SkwasmRuntimeEffectShader(shaderHandle);
+    } finally {
+      uniformDataDispose(uniformData);
+    }
+  }
+
+  @override
+  void dispose() {
+    final RuntimeEffectHandle? handle = _handle;
+    if (handle != null) {
+      runtimeEffectDispose(handle);
+      _handle = null;
+    }
+  }
+}
+
+/// An immutable Skwasm shader created from a [SkwasmFragmentProgram].
+class SkwasmRuntimeEffectShader implements SkwasmShader {
+  SkwasmRuntimeEffectShader(this._handle);
+
+  ShaderHandle? _handle;
 
   @override
   bool get isGradient => false;
 
-  SkwasmShader? _nativeShader;
-  final SkwasmFragmentProgram _program;
-  final SkwasmShaderData _uniformData;
-  bool _isDisposed = false;
-  final int _floatUniformCount;
-  final List<SkwasmShader?> _childShaders;
+  @override
+  ShaderHandle get handle => _handle!;
+
+  @override
+  bool get debugDisposed => _handle == null;
 
   @override
   void dispose() {
-    assert(!_isDisposed);
-    _nativeShader?.dispose();
-    _uniformData.dispose();
-    _isDisposed = true;
-  }
-
-  @override
-  bool get debugDisposed => _isDisposed;
-
-  @override
-  void setFloat(int index, double value) {
-    if (_nativeShader != null) {
-      // Invalidate the previous shader so that it is recreated with the new
-      // uniform data.
-      _nativeShader!.dispose();
-      _nativeShader = null;
+    final ShaderHandle? handle = _handle;
+    if (handle != null) {
+      shaderDispose(handle);
+      _handle = null;
     }
-    final Pointer<Float> dataPointer = _uniformData.pointer.cast<Float>();
-    dataPointer[index] = value;
-  }
-
-  @override
-  void setImageSampler(int index, ui.Image image) {
-    if (_nativeShader != null) {
-      // Invalidate the previous shader so that it is recreated with the new
-      // child shaders.
-      _nativeShader!.dispose();
-      _nativeShader = null;
-    }
-
-    final SkwasmImageShader shader = SkwasmImageShader.imageShader(
-      image as SkwasmImage,
-      ui.TileMode.clamp,
-      ui.TileMode.clamp,
-      null,
-      ui.FilterQuality.none,
-    );
-    final SkwasmShader? oldShader = _childShaders[index];
-    _childShaders[index] = shader;
-    oldShader?.dispose();
-
-    final Pointer<Float> dataPointer = _uniformData.pointer.cast<Float>();
-    dataPointer[_floatUniformCount + index * 2] = image.width.toDouble();
-    dataPointer[_floatUniformCount + index * 2 + 1] = image.height.toDouble();
   }
 }

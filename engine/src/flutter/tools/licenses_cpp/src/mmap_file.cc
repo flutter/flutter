@@ -8,13 +8,15 @@
 #include <sys/mman.h>
 #include <sys/stat.h>
 
+#include "third_party/abseil-cpp/absl/strings/str_cat.h"
+
 absl::StatusOr<MMapFile> MMapFile::Make(std::string_view path) {
   int fd = open(path.data(), O_RDONLY);
   if (fd < 0) {
     return absl::UnavailableError("can't open file");
   }
 
-  struct stat st;
+  struct stat st{};
   if (fstat(fd, &st) < 0) {
     close(fd);
     return absl::UnavailableError("can't stat file");

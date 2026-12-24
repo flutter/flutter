@@ -10,7 +10,9 @@ import 'package:pool/pool.dart';
 import 'package:process/process.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 
+import '../android/android_sdk.dart';
 import '../artifacts.dart';
+import '../base/config.dart';
 import '../base/error_handling_io.dart';
 import '../base/file_system.dart';
 import '../base/logger.dart';
@@ -19,6 +21,10 @@ import '../base/utils.dart';
 import '../build_info.dart';
 import '../cache.dart';
 import '../convert.dart';
+import '../features.dart';
+import '../macos/xcode.dart';
+import '../project.dart';
+import '../windows/visual_studio.dart';
 import 'depfile.dart';
 import 'exceptions.dart';
 import 'file_store.dart';
@@ -32,6 +38,14 @@ export 'source.dart';
 /// or not we'll run out of file descriptors when using async dart:io
 /// APIs.
 const kMaxOpenFiles = 64;
+
+/// The [Source] for the FlutterMacOS framework binary.
+const kFlutterMacOSFrameworkBinarySource = Source.pattern(
+  '{OUTPUT_DIR}/FlutterMacOS.framework/Versions/A/FlutterMacOS',
+);
+
+/// The [Source] for the Flutter framework binary.
+const kFlutterIOSFrameworkBinarySource = Source.pattern('{OUTPUT_DIR}/Flutter.framework/Flutter');
 
 /// Configuration for the build system itself.
 class BuildSystemConfig {
@@ -130,6 +144,9 @@ abstract class Target {
   /// The dependencies of this target.
   List<Target> get dependencies;
 
+  /// Resolves the dependencies of this target for the given [environment].
+  List<Target> resolveDependencies(Environment environment) => dependencies;
+
   /// The input [Source]s which are diffed to determine if a target should run.
   List<Source> get inputs;
 
@@ -165,7 +182,9 @@ abstract class Target {
       this,
       inputsFiles.sources,
       outputFiles.sources,
-      <Node>[for (final Target target in dependencies) target._toNode(environment)],
+      <Node>[
+        for (final Target target in resolveDependencies(environment)) target._toNode(environment),
+      ],
       buildKey,
       environment,
       inputsFiles.containsNewDepfile,
@@ -224,7 +243,9 @@ abstract class Target {
     final String? key = buildKey;
     return <String, Object>{
       'name': name,
-      'dependencies': <String>[for (final Target target in dependencies) target.name],
+      'dependencies': <String>[
+        for (final Target target in resolveDependencies(environment)) target.name,
+      ],
       'inputs': <String>[for (final File file in resolveInputs(environment).sources) file.path],
       'outputs': <String>[for (final File file in resolveOutputs(environment).sources) file.path],
       'buildKey': ?key,
@@ -297,7 +318,7 @@ class CompositeTarget extends Target {
 /// directory to write an output file.
 ///
 /// ```dart
-///   globals.fs.file('build/linux/out')
+///   environment.fileSystem.file('build/linux/out')
 ///     ..createSync()
 ///     ..writeAsStringSync('output data');
 /// ```
@@ -320,7 +341,7 @@ class CompositeTarget extends Target {
 ///        ..writeAsStringSync('non_debug');
 ///    }
 /// ```
-class Environment {
+class Environment implements AndroidSdkLocator {
   /// Create a new [Environment] object.
   ///
   /// [engineVersion] should be set to null for local engine builds.
@@ -336,8 +357,13 @@ class Environment {
     required ProcessManager processManager,
     required Platform platform,
     required Analytics analytics,
-    String? engineVersion,
+    required AndroidSdk? Function()? androidSdkBuilder,
+    required FeatureFlags featureFlags,
+    required FlutterProjectFactory projectFactory,
+    required VisualStudio? visualStudio,
+    required Xcode? xcode,
     required bool generateDartPluginRegistry,
+    String? engineVersion,
     Directory? buildDir,
     Map<String, String> defines = const <String, String>{},
     Map<String, String> inputs = const <String, String>{},
@@ -378,6 +404,11 @@ class Environment {
       processManager: processManager,
       platform: platform,
       analytics: analytics,
+      featureFlags: featureFlags,
+      projectFactory: projectFactory,
+      androidSdkBuilder: androidSdkBuilder,
+      visualStudio: visualStudio,
+      xcode: xcode,
       engineVersion: engineVersion,
       inputs: inputs,
       generateDartPluginRegistry: generateDartPluginRegistry,
@@ -390,23 +421,29 @@ class Environment {
   @visibleForTesting
   factory Environment.test(
     Directory testDirectory, {
-    Directory? projectDir,
-    String? packageConfigPath,
-    Directory? outputDir,
-    Directory? cacheDir,
-    Directory? flutterRootDir,
-    Directory? buildDir,
-    Map<String, String> defines = const <String, String>{},
-    Map<String, String> inputs = const <String, String>{},
-    String? engineVersion,
-    Platform? platform,
-    Analytics? analytics,
-    bool generateDartPluginRegistry = false,
+    required Artifacts artifacts,
+    required FeatureFlags featureFlags,
     required FileSystem fileSystem,
     required Logger logger,
-    required Artifacts artifacts,
     required ProcessManager processManager,
+    Analytics? analytics,
+    AndroidSdk? androidSdk,
+    Directory? buildDir,
+    Directory? cacheDir,
+    Map<String, String> defines = const <String, String>{},
+    String? engineVersion,
+    Directory? flutterRootDir,
+    bool generateDartPluginRegistry = false,
+    Map<String, String> inputs = const <String, String>{},
+    Directory? outputDir,
+    String? packageConfigPath,
+    Platform? platform,
+    Directory? projectDir,
+    FlutterProjectFactory? projectFactory,
+    VisualStudio? visualStudio,
+    Xcode? xcode,
   }) {
+    final Platform resolvedPlatform = platform ?? FakePlatform();
     return Environment(
       projectDir: projectDir ?? testDirectory,
       packageConfigPath: packageConfigPath ?? '.dart_tool/package_config.json',
@@ -420,8 +457,20 @@ class Environment {
       logger: logger,
       artifacts: artifacts,
       processManager: processManager,
-      platform: platform ?? FakePlatform(),
+      platform: resolvedPlatform,
       analytics: analytics ?? const NoOpAnalytics(),
+      featureFlags: featureFlags,
+      projectFactory:
+          projectFactory ??
+          FlutterProjectFactory(
+            config: Config.test(directory: projectDir ?? testDirectory, logger: logger),
+            fileSystem: fileSystem,
+            logger: logger,
+            xcode: xcode,
+          ),
+      androidSdkBuilder: androidSdk != null ? () => androidSdk : null,
+      visualStudio: visualStudio,
+      xcode: xcode,
       engineVersion: engineVersion,
       generateDartPluginRegistry: generateDartPluginRegistry,
     );
@@ -442,10 +491,50 @@ class Environment {
     required this.fileSystem,
     required this.artifacts,
     required this.analytics,
-    this.engineVersion,
+    required this.featureFlags,
+    required this._androidSdkBuilder,
+    required this.projectFactory,
+    required this.visualStudio,
+    required this.xcode,
     required this.inputs,
     required this.generateDartPluginRegistry,
+    this.engineVersion,
   });
+
+  static Directory _resolveDirectory(Directory directory) {
+    try {
+      return directory.fileSystem.directory(directory.resolveSymbolicLinksSync());
+    } on FileSystemException {
+      return directory.absolute;
+    }
+  }
+
+  Environment copyWith({FeatureFlags? featureFlags, Directory? outputDir}) {
+    return Environment._(
+      outputDir: outputDir ?? this.outputDir,
+      projectDir: projectDir,
+      packageConfigPath: packageConfigPath,
+      buildDir: buildDir,
+      rootBuildDir: rootBuildDir,
+      cacheDir: cacheDir,
+      defines: defines,
+      flutterRootDir: flutterRootDir,
+      fileSystem: fileSystem,
+      logger: logger,
+      artifacts: artifacts,
+      processManager: processManager,
+      platform: platform,
+      analytics: analytics,
+      featureFlags: featureFlags ?? this.featureFlags,
+      projectFactory: projectFactory,
+      androidSdkBuilder: _androidSdkBuilder,
+      visualStudio: visualStudio,
+      xcode: xcode,
+      engineVersion: engineVersion,
+      inputs: inputs,
+      generateDartPluginRegistry: generateDartPluginRegistry,
+    );
+  }
 
   /// The [Source] value which is substituted with the path to [projectDir].
   static const kProjectDirectory = '{PROJECT_DIR}';
@@ -535,6 +624,27 @@ class Environment {
 
   final Analytics analytics;
 
+  /// Feature flags active for this build environment.
+  final FeatureFlags featureFlags;
+
+  /// The factory used by build targets to instantiate [FlutterProject]s.
+  final FlutterProjectFactory projectFactory;
+
+  final AndroidSdk? Function()? _androidSdkBuilder;
+
+  /// The [AndroidSdk] used by Android build targets, lazily resolved on first
+  /// access.
+  @override
+  late final AndroidSdk? androidSdk = _androidSdkBuilder?.call();
+
+  /// The [VisualStudio] instance used by Windows build targets, or `null` for
+  /// non-Windows builds that do not run Windows targets.
+  final VisualStudio? visualStudio;
+
+  /// The [Xcode] instance used by Darwin build targets, or `null` for
+  /// non-Darwin builds that do not run Darwin targets.
+  final Xcode? xcode;
+
   /// The version of the current engine, or `null` if built with a local engine.
   final String? engineVersion;
 
@@ -544,6 +654,14 @@ class Environment {
   final bool generateDartPluginRegistry;
 
   late final depFileService = DepfileService(logger: logger, fileSystem: fileSystem);
+
+  /// Returns [projectDir] with symlinks and relative segments resolved,
+  /// falling back to [Directory.absolute] if [projectDir] does not yet exist.
+  Directory get resolvedProjectDir => _resolveDirectory(projectDir);
+
+  /// Returns [outputDir] with symlinks and relative segments resolved,
+  /// falling back to [Directory.absolute] if [outputDir] does not yet exist.
+  Directory get resolvedOutputDir => _resolveDirectory(outputDir);
 }
 
 /// The result information from the build system.
@@ -590,16 +708,31 @@ abstract class BuildSystem {
 
 class FlutterBuildSystem extends BuildSystem {
   const FlutterBuildSystem({
-    required FileSystem fileSystem,
-    required Platform platform,
-    required Logger logger,
-  }) : _fileSystem = fileSystem,
-       _platform = platform,
-       _logger = logger;
+    required this._fileSystem,
+    required this._platform,
+    required this._logger,
+  });
 
   final FileSystem _fileSystem;
   final Platform _platform;
   final Logger _logger;
+
+  /// Sources that should not be deleted when removed from output list.
+  static const _preservedOutputSources = <Source>[
+    // Xcode handles the Flutter framework output when using SwiftPM so it should not be deleted
+    // from the build.
+    kFlutterMacOSFrameworkBinarySource,
+    kFlutterIOSFrameworkBinarySource,
+  ];
+
+  @visibleForTesting
+  Set<String> convertSourcesToPaths(List<Source> sources, Environment environment) {
+    final collection = SourceVisitor(environment, false);
+    for (final source in sources) {
+      source.accept(collection);
+    }
+    return collection.sources.map((file) => file.path).toSet();
+  }
 
   @override
   Future<BuildResult> build(
@@ -615,7 +748,12 @@ class FlutterBuildSystem extends BuildSystem {
     final fileCache = FileStore(cacheFile: cacheFile, logger: _logger)..initialize();
 
     // Perform sanity checks on build.
-    checkCycles(target);
+    checkCycles(target, environment);
+
+    final Set<String> preservedOutputFilePaths = convertSourcesToPaths(
+      _preservedOutputSources,
+      environment,
+    );
 
     final Node node = target._toNode(environment);
     final buildInstance = _BuildInstance(
@@ -625,6 +763,7 @@ class FlutterBuildSystem extends BuildSystem {
       logger: _logger,
       fileSystem: _fileSystem,
       platform: _platform,
+      preservedOutputFilePaths: preservedOutputFilePaths,
     );
     var passed = true;
     try {
@@ -657,7 +796,12 @@ class FlutterBuildSystem extends BuildSystem {
         return isUnconditionalFile(path);
       });
     }
-    trackSharedBuildDirectory(environment, _fileSystem, buildInstance.outputFiles);
+    trackSharedBuildDirectory(
+      environment,
+      _fileSystem,
+      buildInstance.outputFiles,
+      preservedOutputFilePaths,
+    );
     environment.buildDir
         .childFile('outputs.json')
         .writeAsStringSync(json.encode(buildInstance.outputFiles.keys.toList()));
@@ -730,14 +874,14 @@ class FlutterBuildSystem extends BuildSystem {
   /// files, if these were not already covered by the built-in cleanup. This
   /// cleanup is only necessary when multiple different build configurations
   /// output to the same directory.
-  @visibleForTesting
   void trackSharedBuildDirectory(
     Environment environment,
     FileSystem fileSystem,
     Map<String, File> currentOutputs,
+    Set<String> preservedOutputFilePaths,
   ) {
-    if (environment.defines[kXcodePreAction] == 'PrepareFramework') {
-      // If the current build is the PrepareFramework Xcode pre-action, skip
+    if (environment.defines[kXcodeBuildScript] == kXcodeBuildScriptValuePrepare) {
+      // If the current build is the "prepare" Xcode pre-action, skip
       // updating the last build identifier and cleaning up the previous build
       // since this build is not a complete build.
       return;
@@ -771,12 +915,55 @@ class FlutterBuildSystem extends BuildSystem {
     }
     final List<String> lastOutputs = (json.decode(outputsFile.readAsStringSync()) as List<Object?>)
         .cast<String>();
-    for (final lastOutput in lastOutputs) {
-      if (!currentOutputs.containsKey(lastOutput)) {
-        final File lastOutputFile = fileSystem.file(lastOutput);
-        ErrorHandlingFileSystem.deleteIfExists(lastOutputFile);
-      }
+    _deleteStaleOutputs(
+      currentOutputs: currentOutputs,
+      environment: environment,
+      fileSystem: fileSystem,
+      preservedOutputFilePaths: preservedOutputFilePaths,
+      previousOutputs: lastOutputs,
+    );
+  }
+}
+
+/// Deletes stale output files from previous builds or build stages that are no
+/// longer part of the current build configuration or output graph.
+///
+/// Files located in the shared hooks runner output directory
+/// (`.dart_tool/hooks_runner/shared/`) and files in [preservedOutputFilePaths]
+/// are explicitly spared from deletion. Shared native asset hook outputs manage
+/// their own caching and invalidation lifecycles independently, so cleaning
+/// them up when switching to build configurations or stages that do not invoke
+/// native assets hooks would incorrectly cause subsequent hook-enabled builds
+/// to skip running hooks (due to valid metadata) while failing to locate the
+/// deleted output files.
+void _deleteStaleOutputs({
+  required Map<String, File> currentOutputs,
+  required Environment environment,
+  required FileSystem fileSystem,
+  required Set<String> preservedOutputFilePaths,
+  required Iterable<String> previousOutputs,
+}) {
+  final String sharedHooksPath = fileSystem.path.canonicalize(
+    fileSystem.path.join(
+      environment.resolvedProjectDir.path,
+      '.dart_tool',
+      'hooks_runner',
+      'shared',
+    ),
+  );
+  for (final previousOutput in previousOutputs) {
+    if (currentOutputs.containsKey(previousOutput)) {
+      continue;
     }
+    final File previousFile = fileSystem.file(previousOutput);
+    if (preservedOutputFilePaths.contains(previousFile.path) ||
+        fileSystem.path.isWithin(
+          sharedHooksPath,
+          fileSystem.path.canonicalize(previousFile.path),
+        )) {
+      continue;
+    }
+    ErrorHandlingFileSystem.deleteIfExists(previousFile);
   }
 }
 
@@ -788,6 +975,7 @@ class _BuildInstance {
     required this.buildSystemConfig,
     required this.logger,
     required this.fileSystem,
+    this.preservedOutputFilePaths = const <String>{},
     Platform? platform,
   }) : resourcePool = Pool(buildSystemConfig.resourcePoolSize ?? platform?.numberOfProcessors ?? 1);
 
@@ -800,6 +988,7 @@ class _BuildInstance {
   final FileStore fileCache;
   final inputFiles = <String, File>{};
   final outputFiles = <String, File>{};
+  final Set<String> preservedOutputFilePaths;
 
   // Timings collected during target invocation.
   final stepTimings = <String, PerformanceMeasurement>{};
@@ -889,13 +1078,13 @@ class _BuildInstance {
 
       // Delete outputs from previous stages that are no longer a part of the
       // build.
-      for (final String previousOutput in node.previousOutputs) {
-        if (outputFiles.containsKey(previousOutput)) {
-          continue;
-        }
-        final File previousFile = fileSystem.file(previousOutput);
-        ErrorHandlingFileSystem.deleteIfExists(previousFile);
-      }
+      _deleteStaleOutputs(
+        currentOutputs: outputFiles,
+        environment: environment,
+        fileSystem: fileSystem,
+        preservedOutputFilePaths: preservedOutputFilePaths,
+        previousOutputs: node.previousOutputs,
+      );
     } on Exception catch (exception, stackTrace) {
       node.target.clearStamp(environment);
       succeeded = false;
@@ -956,7 +1145,7 @@ class PerformanceMeasurement {
 /// Check if there are any dependency cycles in the target.
 ///
 /// Throws a [CycleException] if one is encountered.
-void checkCycles(Target initial) {
+void checkCycles(Target initial, Environment environment) {
   void checkInternal(Target target, Set<Target> visited, Set<Target> stack) {
     if (stack.contains(target)) {
       throw CycleException(stack..add(target));
@@ -966,33 +1155,13 @@ void checkCycles(Target initial) {
     }
     visited.add(target);
     stack.add(target);
-    for (final Target dependency in target.dependencies) {
+    for (final Target dependency in target.resolveDependencies(environment)) {
       checkInternal(dependency, visited, stack);
     }
     stack.remove(target);
   }
 
   checkInternal(initial, <Target>{}, <Target>{});
-}
-
-/// Verifies that all files exist and are in a subdirectory of [Environment.buildDir].
-void verifyOutputDirectories(List<File> outputs, Environment environment, Target target) {
-  final String buildDirectory = environment.buildDir.resolveSymbolicLinksSync();
-  final String projectDirectory = environment.projectDir.resolveSymbolicLinksSync();
-  final missingOutputs = <File>[];
-  for (final sourceFile in outputs) {
-    if (!sourceFile.existsSync()) {
-      missingOutputs.add(sourceFile);
-      continue;
-    }
-    final String path = sourceFile.path;
-    if (!path.startsWith(buildDirectory) && !path.startsWith(projectDirectory)) {
-      throw MisplacedOutputException(path, target.name);
-    }
-  }
-  if (missingOutputs.isNotEmpty) {
-    throw MissingOutputException(missingOutputs, target.name);
-  }
 }
 
 /// A node in the build graph.
@@ -1277,4 +1446,9 @@ enum InvalidatedReasonKind {
 
   /// The build key changed
   buildKeyChanged,
+}
+
+/// Provides access to [BuildSystem].
+abstract interface class BuildSystemProvider {
+  BuildSystem get buildSystem;
 }

@@ -16,7 +16,13 @@ import 'utils.dart';
 
 final String _scriptLocation = path.fromUri(Platform.script);
 final String _flutterRoot = path.dirname(path.dirname(path.dirname(_scriptLocation)));
-final String _exampleDirectoryPath = path.join(_flutterRoot, 'examples', 'api');
+final String _exampleDirectoryPath = path.join(
+  _flutterRoot,
+  'packages',
+  'flutter',
+  'examples',
+  'api',
+);
 final String _packageDirectoryPath = path.join(_flutterRoot, 'packages');
 final String _dartUIDirectoryPath = path.join(
   _flutterRoot,
@@ -35,7 +41,7 @@ final List<String> _knownUnlinkedExamples = <String>[
 ];
 
 void main(List<String> args) {
-  final ArgParser argParser = ArgParser();
+  final argParser = ArgParser();
   argParser.addFlag('help', negatable: false, help: 'Print help for this command.');
   argParser.addOption(
     'examples',
@@ -87,7 +93,7 @@ void main(List<String> args) {
   final Directory dartUIPath = filesystem.directory(parsedArgs['dart-ui']! as String);
   final Directory flutterRoot = filesystem.directory(parsedArgs['flutter-root']! as String);
 
-  final SampleChecker checker = SampleChecker(
+  final checker = SampleChecker(
     examples: examples,
     packages: packages,
     dartUIPath: dartUIPath,
@@ -128,6 +134,10 @@ class SampleChecker {
   final Directory flutterRoot;
   final FileSystem filesystem;
 
+  // The `exampleBase` is where the paths in "See code in" or "{@example}" are
+  // relative to.  Defaults to <flutter_root>/packages/flutter.
+  Directory get exampleBase => examples.parent.parent;
+
   bool checkCodeSamples() {
     filesystem.currentDirectory = flutterRoot;
 
@@ -135,14 +145,25 @@ class SampleChecker {
     final List<File> exampleFilenames = getExampleFilenames(examples);
 
     // Get a list of all the example link paths that appear in the source files.
-    final (Set<String> exampleLinks, Set<LinkInfo> malformedLinks) = getExampleLinks(packages);
+    final (
+      Set<String> exampleLinks,
+      Set<LinkInfo> legacyMalformedLinks,
+      Set<LinkInfo> standardMalformedLinks,
+    ) = getExampleLinks(
+      packages,
+    );
     // Also add in any that might be found in the dart:ui directory.
-    final (Set<String> uiExampleLinks, Set<LinkInfo> uiMalformedLinks) = getExampleLinks(
+    final (
+      Set<String> uiExampleLinks,
+      Set<LinkInfo> uiLegacyMalformedLinks,
+      Set<LinkInfo> uiStandardMalformedLinks,
+    ) = getExampleLinks(
       dartUIPath,
     );
 
     exampleLinks.addAll(uiExampleLinks);
-    malformedLinks.addAll(uiMalformedLinks);
+    legacyMalformedLinks.addAll(uiLegacyMalformedLinks);
+    standardMalformedLinks.addAll(uiStandardMalformedLinks);
 
     // Get a list of the filenames that were not found in the source files.
     final List<String> missingFilenames = checkForMissingLinks(exampleFilenames, exampleLinks);
@@ -155,39 +176,56 @@ class SampleChecker {
     // generate new examples.
     missingFilenames.removeWhere((String file) => _knownUnlinkedExamples.contains(file));
 
-    if (missingFilenames.isEmpty && missingTests.isEmpty && malformedLinks.isEmpty) {
+    if (missingFilenames.isEmpty &&
+        missingTests.isEmpty &&
+        legacyMalformedLinks.isEmpty &&
+        standardMalformedLinks.isEmpty) {
       return true;
     }
 
     if (missingTests.isNotEmpty) {
-      final StringBuffer buffer = StringBuffer('The following example test files are missing:\n');
-      for (final File name in missingTests) {
+      final buffer = StringBuffer('The following example test files are missing:\n');
+      for (final name in missingTests) {
         buffer.writeln('  ${getRelativePath(name)}');
       }
       foundError(buffer.toString().trimRight().split('\n'));
     }
 
     if (missingFilenames.isNotEmpty) {
-      final StringBuffer buffer = StringBuffer(
+      final buffer = StringBuffer(
         'The following examples are not linked from any source file API doc comments:\n',
       );
-      for (final String name in missingFilenames) {
+      for (final name in missingFilenames) {
         buffer.writeln('  $name');
       }
       buffer.write('Either link them to a source file API doc comment, or remove them.');
       foundError(buffer.toString().split('\n'));
     }
 
-    if (malformedLinks.isNotEmpty) {
-      final StringBuffer buffer = StringBuffer(
+    if (legacyMalformedLinks.isNotEmpty) {
+      final buffer = StringBuffer(
         'The following malformed links were found in API doc comments:\n',
       );
-      for (final LinkInfo link in malformedLinks) {
+      for (final link in legacyMalformedLinks) {
         buffer.writeln('  $link');
       }
       buffer.write(
         'Correct the formatting of these links so that they match the exact pattern:\n'
-        r"  r'\*\* See code in (?<path>.+) \*\*'",
+        r"  '\*\* See code in (?<path>.+) \*\*'",
+      );
+      foundError(buffer.toString().split('\n'));
+    }
+
+    if (standardMalformedLinks.isNotEmpty) {
+      final buffer = StringBuffer(
+        'The following malformed links were found in API doc comments:\n',
+      );
+      for (final link in standardMalformedLinks) {
+        buffer.writeln('  $link');
+      }
+      buffer.write(
+        'Correct the formatting of these links so that they match the exact pattern:\n'
+        "  '{@example /<path>}' or '{@example /<path>#<region>}'",
       );
       foundError(buffer.toString().split('\n'));
     }
@@ -223,42 +261,56 @@ class SampleChecker {
     return getFiles(directory.childDirectory('lib'), RegExp(r'\d+\.dart$'));
   }
 
-  (Set<String>, Set<LinkInfo>) getExampleLinks(Directory searchDirectory) {
+  (Set<String>, Set<LinkInfo>, Set<LinkInfo>) getExampleLinks(Directory searchDirectory) {
     final List<File> files = getFiles(searchDirectory, RegExp(r'\.dart$'));
-    final Set<String> searchStrings = <String>{};
-    final Set<LinkInfo> malformedStrings = <LinkInfo>{};
-    final RegExp validExampleRe = RegExp(r'\*\* See code in (?<path>.+) \*\*');
+    final searchStrings = <String>{};
+    final legacyMalformedStrings = <LinkInfo>{};
+    final standardMalformedStrings = <LinkInfo>{};
+    final legacyValidExampleRe = RegExp(r'\*\* See code in (?<path>.+) \*\*');
+    final standardValidExampleRe = RegExp(r'{@example /(?<path>[^#}]+)(?:#.+)?}');
     // Looks for some common broken versions of example links. This looks for
-    // something that is at minimum "///*seecode<something>*" to indicate that it
-    // looks like an example link. It should be narrowed if we start getting false
-    // positives.
-    final RegExp malformedLinkRe = RegExp(
+    // something that is at minimum "///*seecode<something>*" or
+    // "///{@example<something>}" to indicate that it looks like an example
+    // link. It should be narrowed if we start getting false positives.
+    final legacyMalformedLinkRe = RegExp(
       r'^(?<malformed>\s*///\s*\*\*?\s*[sS][eE][eE]\s*[Cc][Oo][Dd][Ee].+\*\*?)',
     );
-    for (final File file in files) {
+    final standardMalformedLinkRe = RegExp(r'^(?<malformed>\s*///\s*{@example.*)');
+    for (final file in files) {
       final String contents = file.readAsStringSync();
       final List<String> lines = contents.split('\n');
-      int count = 0;
-      for (final String line in lines) {
+      var count = 0;
+      for (final line in lines) {
         count += 1;
-        final RegExpMatch? validMatch = validExampleRe.firstMatch(line);
-        if (validMatch != null) {
-          searchStrings.add(validMatch.namedGroup('path')!);
+        final RegExpMatch? legacyValidMatch = legacyValidExampleRe.firstMatch(line);
+        final RegExpMatch? standardValidMatch = standardValidExampleRe.firstMatch(line);
+        if (legacyValidMatch != null) {
+          searchStrings.add(legacyValidMatch.namedGroup('path')!);
+        } else if (standardValidMatch != null) {
+          searchStrings.add(standardValidMatch.namedGroup('path')!);
         }
-        final RegExpMatch? malformedMatch = malformedLinkRe.firstMatch(line);
+        final RegExpMatch? legacyMalformedMatch = legacyMalformedLinkRe.firstMatch(line);
+        final RegExpMatch? standardMalformedMatch = standardMalformedLinkRe.firstMatch(line);
         // It's only malformed if it doesn't match the valid RegExp.
-        if (malformedMatch != null && validMatch == null) {
-          malformedStrings.add(LinkInfo(malformedMatch.namedGroup('malformed')!, file, count));
+        if (legacyMalformedMatch != null && legacyValidMatch == null) {
+          legacyMalformedStrings.add(
+            LinkInfo(legacyMalformedMatch.namedGroup('malformed')!, file, count),
+          );
+        }
+        if (standardMalformedMatch != null && standardValidMatch == null) {
+          standardMalformedStrings.add(
+            LinkInfo(standardMalformedMatch.namedGroup('malformed')!, file, count),
+          );
         }
       }
     }
-    return (searchStrings, malformedStrings);
+    return (searchStrings, legacyMalformedStrings, standardMalformedStrings);
   }
 
   List<String> checkForMissingLinks(List<File> exampleFilenames, Set<String> searchStrings) {
-    final List<String> missingFilenames = <String>[];
-    for (final File example in exampleFilenames) {
-      final String relativePath = getRelativePath(example);
+    final missingFilenames = <String>[];
+    for (final example in exampleFilenames) {
+      final String relativePath = getRelativePath(example, exampleBase);
       if (!searchStrings.contains(relativePath)) {
         missingFilenames.add(relativePath);
       }
@@ -278,8 +330,8 @@ class SampleChecker {
   }
 
   List<File> checkForMissingTests(List<File> exampleFilenames) {
-    final List<File> missingTests = <File>[];
-    for (final File example in exampleFilenames) {
+    final missingTests = <File>[];
+    for (final example in exampleFilenames) {
       final File testFile = filesystem.file(getTestNameForExample(example, examples));
       if (!testFile.existsSync()) {
         missingTests.add(testFile);

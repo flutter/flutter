@@ -24,13 +24,12 @@ std::optional<Snapshot> FilterContentsFilterInput::GetSnapshot(
     std::optional<Rect> coverage_limit,
     int32_t mip_count) const {
   if (!snapshot_.has_value()) {
-    snapshot_ = filter_->RenderToSnapshot(renderer,        // renderer
-                                          entity,          // entity
-                                          coverage_limit,  // coverage_limit
-                                          std::nullopt,    // sampler_descriptor
-                                          true,            // msaa_enabled
-                                          /*mip_count=*/mip_count,  //
-                                          label);                   // label
+    snapshot_ = filter_->RenderToSnapshot(renderer, entity,
+                                          {.coverage_limit = coverage_limit,
+                                           .sampler_descriptor = std::nullopt,
+                                           .msaa_enabled = true,
+                                           .mip_count = mip_count,
+                                           .label = label});
   }
   return snapshot_;
 }
@@ -57,6 +56,10 @@ Matrix FilterContentsFilterInput::GetTransform(const Entity& entity) const {
 
 void FilterContentsFilterInput::SetEffectTransform(const Matrix& matrix) {
   filter_->SetEffectTransform(matrix);
+}
+
+void FilterContentsFilterInput::SetLocalToPassTransform(const Matrix& matrix) {
+  filter_->SetLocalToPassTransform(matrix);
 }
 
 void FilterContentsFilterInput::SetRenderingMode(

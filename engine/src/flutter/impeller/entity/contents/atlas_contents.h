@@ -40,8 +40,8 @@ class AtlasGeometry {
 
   virtual bool ShouldInvertBlendMode() const { return true; }
 
-  /// @brief The source rect of the draw if a strict source rect should
-  ///        be applied, or nullopt.
+  /// @brief The source rect of the draw in texture coordinates if a strict
+  ///        source rect should be applied, or nullopt.
   ///
   /// See also `Canvas::AttemptColorFilterOptimization`
   virtual std::optional<Rect> GetStrictSrcRect() const { return std::nullopt; }
@@ -144,7 +144,7 @@ class ColorFilterAtlasContents final : public Contents {
   // The referenced geometry is also stack allocated and will be de-allocated
   // after the contents are.
   AtlasGeometry* geometry_ = nullptr;
-  ColorMatrix matrix_;
+  ColorMatrix matrix_{};
   Scalar alpha_ = 1.0;
 
   ColorFilterAtlasContents(const ColorFilterAtlasContents&) = delete;

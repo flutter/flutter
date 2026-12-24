@@ -81,7 +81,7 @@ abstract class GoldenFileComparator {
     if (version == null) {
       return key;
     }
-    final String keyString = key.toString();
+    final keyString = key.toString();
     final String extension = path.extension(keyString);
     return Uri.parse('${keyString.split(extension).join()}.$version$extension');
   }
@@ -120,7 +120,7 @@ final class NaiveLocalFileComparator extends GoldenFileComparator {
       return false;
     }
 
-    for (int i = 0; i < goldenBytes.length; i++) {
+    for (var i = 0; i < goldenBytes.length; i++) {
       if (goldenBytes[i] != imageBytes[i]) {
         return false;
       }
@@ -196,10 +196,10 @@ AsyncMatcher matchesGoldenFile(Object key, {int? version}) {
 
 /// The matcher created by [matchesGoldenFile].
 final class _MatchesGoldenFile extends AsyncMatcher {
-  /// Creates an instance of [MatchesGoldenFile].
+  /// Creates an instance of [_MatchesGoldenFile].
   const _MatchesGoldenFile(this.key, this.version);
 
-  /// Creates an instance of [MatchesGoldenFile] from a [String] path.
+  /// Creates an instance of [_MatchesGoldenFile] from a [String] path.
   _MatchesGoldenFile.forStringPath(String path, this.version) : key = Uri.parse(path);
 
   /// The [key] to the golden image.

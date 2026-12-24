@@ -88,6 +88,11 @@ typedef NS_ENUM(NSInteger, FlutterAppExitResponse) {
 @property(nonatomic, readonly) BOOL running;
 
 /**
+ * The project associated with this engine.
+ */
+@property(nonatomic, readonly, nonnull) FlutterDartProject* project;
+
+/**
  * Provides the renderer config needed to initialize the engine and also handles external
  * texture management.
  */
@@ -258,6 +263,11 @@ typedef NS_ENUM(NSInteger, FlutterAppExitResponse) {
 - (NSArray<NSScreen*>*)screens;
 
 /**
+ * The unique identifier for this engine.
+ */
+@property(nonatomic, readonly) int64_t engineIdentifier;
+
+/**
  * Returns engine for the identifier. The identifier must be valid for an engine
  * that is currently running, otherwise the behavior is undefined.
  *
@@ -268,6 +278,13 @@ typedef NS_ENUM(NSInteger, FlutterAppExitResponse) {
  */
 + (nullable FlutterEngine*)engineForIdentifier:(int64_t)identifier;
 
+/**
+ * Invoked right before the engine is restarted.
+ *
+ * This should reset states to as if the application has just started.  It
+ * usually indicates a hot restart (Shift-R in Flutter CLI.)
+ */
+- (void)engineCallbackOnPreEngineRestart;
 @end
 
 NS_ASSUME_NONNULL_END

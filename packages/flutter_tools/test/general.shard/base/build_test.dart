@@ -11,33 +11,16 @@ import 'package:flutter_tools/src/macos/xcode.dart';
 
 import '../../src/common.dart';
 import '../../src/fake_process_manager.dart';
-
-const kWhichSysctlCommand = FakeCommand(command: <String>['which', 'sysctl']);
-
-const kARMCheckCommand = FakeCommand(command: <String>['sysctl', 'hw.optional.arm64'], exitCode: 1);
-
-const kDefaultClang = <String>[
-  '-miphoneos-version-min=13.0',
-  '-isysroot',
-  'path/to/sdk',
-  '-dynamiclib',
-  '-Xlinker',
-  '-rpath',
-  '-Xlinker',
-  '@executable_path/Frameworks',
-  '-Xlinker',
-  '-rpath',
-  '-Xlinker',
-  '@loader_path/Frameworks',
-  '-fapplication-extension',
-  '-install_name',
-  '@rpath/App.framework/App',
-  '-o',
-  'build/foo/App.framework/App',
-  'build/foo/snapshot_assembly.o',
-];
+import '../../src/fakes.dart' show FakeToolContext;
 
 void main() {
+  const kWhichSysctlCommand = FakeCommand(command: <String>['which', 'sysctl']);
+
+  // x64 host.
+  const kx64CheckCommand = FakeCommand(
+    command: <String>['sysctl', 'hw.optional.arm64'],
+    exitCode: 1,
+  );
   group('GenSnapshot', () {
     late GenSnapshot genSnapshot;
     late Artifacts artifacts;
@@ -55,7 +38,7 @@ void main() {
       );
     });
 
-    testWithoutContext('android_x64', () async {
+    test('android_x64', () async {
       processManager.addCommand(
         FakeCommand(
           command: <String>[
@@ -76,7 +59,7 @@ void main() {
       expect(result, 0);
     });
 
-    testWithoutContext('iOS arm64', () async {
+    test('iOS arm64', () async {
       final String genSnapshotPath = artifacts.getArtifactPath(
         Artifact.genSnapshotArm64,
         platform: TargetPlatform.ios,
@@ -88,13 +71,13 @@ void main() {
 
       final int result = await genSnapshot.run(
         snapshotType: SnapshotType(TargetPlatform.ios, BuildMode.release),
-        darwinArch: DarwinArch.arm64,
+        cpuArch: CpuArch.arm64,
         additionalArgs: <String>['--additional_arg'],
       );
       expect(result, 0);
     });
 
-    testWithoutContext('--strip filters error output from gen_snapshot', () async {
+    test('--strip filters error output from gen_snapshot', () async {
       processManager.addCommand(
         FakeCommand(
           command: <String>[
@@ -136,20 +119,20 @@ void main() {
       snapshotter = AOTSnapshotter(
         fileSystem: fileSystem,
         logger: BufferLogger.test(),
-        xcode: Xcode.test(processManager: processManager),
+        xcode: Xcode.test(toolContext: FakeToolContext.macosHost(processManager: processManager)),
         artifacts: artifacts,
         processManager: processManager,
       );
     });
 
-    testWithoutContext('does not build iOS with debug build mode', () async {
+    test('does not build iOS with debug build mode', () async {
       final String outputPath = fileSystem.path.join('build', 'foo');
 
       expect(
         await snapshotter.build(
           platform: TargetPlatform.ios,
-          darwinArch: DarwinArch.arm64,
-          sdkRoot: 'path/to/sdk',
+          cpuArch: CpuArch.arm64,
+          sdkVersion: '27.0',
           buildMode: BuildMode.debug,
           mainPath: 'main.dill',
           outputPath: outputPath,
@@ -159,7 +142,7 @@ void main() {
       );
     });
 
-    testWithoutContext('does not build android-arm with debug build mode', () async {
+    test('does not build android-arm with debug build mode', () async {
       final String outputPath = fileSystem.path.join('build', 'foo');
 
       expect(
@@ -174,7 +157,7 @@ void main() {
       );
     });
 
-    testWithoutContext('does not build android-arm64 with debug build mode', () async {
+    test('does not build android-arm64 with debug build mode', () async {
       final String outputPath = fileSystem.path.join('build', 'foo');
 
       expect(
@@ -189,9 +172,44 @@ void main() {
       );
     });
 
-    testWithoutContext('builds iOS snapshot with dwarfStackTraces', () async {
+    test('throws if sdkVersion is missing for iOS', () async {
       final String outputPath = fileSystem.path.join('build', 'foo');
-      final String assembly = fileSystem.path.join(outputPath, 'snapshot_assembly.S');
+
+      await expectLater(
+        snapshotter.build(
+          platform: TargetPlatform.ios,
+          cpuArch: CpuArch.arm64,
+          buildMode: BuildMode.release,
+          mainPath: 'main.dill',
+          outputPath: outputPath,
+          dartObfuscation: false,
+          quiet: true,
+        ),
+        throwsArgumentError,
+      );
+      expect(processManager, hasNoRemainingExpectations);
+    });
+
+    test('throws if sdkVersion is missing for macOS', () async {
+      final String outputPath = fileSystem.path.join('build', 'foo');
+
+      await expectLater(
+        snapshotter.build(
+          platform: TargetPlatform.darwin,
+          cpuArch: CpuArch.arm64,
+          buildMode: BuildMode.release,
+          mainPath: 'main.dill',
+          outputPath: outputPath,
+          dartObfuscation: false,
+          quiet: true,
+        ),
+        throwsArgumentError,
+      );
+      expect(processManager, hasNoRemainingExpectations);
+    });
+
+    test('builds iOS snapshot with dwarfStackTraces', () async {
+      final String outputPath = fileSystem.path.join('build', 'foo');
       final String debugPath = fileSystem.path.join('foo', 'app.ios-arm64.symbols');
       final String genSnapshotPath = artifacts.getArtifactPath(
         Artifact.genSnapshotArm64,
@@ -203,8 +221,13 @@ void main() {
           command: <String>[
             genSnapshotPath,
             '--deterministic',
-            '--snapshot_kind=app-aot-assembly',
-            '--assembly=$assembly',
+            '--snapshot_kind=app-aot-macho-dylib',
+            '--macho=$outputPath/App.framework/App',
+            '--macho-object=$outputPath/app.o',
+            '--macho-min-os-version=15.0',
+            '--macho-sdk-version=27.0',
+            '--macho-rpath=@executable_path/Frameworks,@loader_path/Frameworks',
+            '--macho-install-name=@rpath/App.framework/App',
             '--dwarf-stack-traces',
             '--resolve-dwarf-paths',
             '--save-debugging-info=$debugPath',
@@ -212,40 +235,24 @@ void main() {
           ],
         ),
         kWhichSysctlCommand,
-        kARMCheckCommand,
-        const FakeCommand(
-          command: <String>[
-            'xcrun',
-            'cc',
-            '-arch',
-            'arm64',
-            '-miphoneos-version-min=13.0',
-            '-isysroot',
-            'path/to/sdk',
-            '-c',
-            'build/foo/snapshot_assembly.S',
-            '-o',
-            'build/foo/snapshot_assembly.o',
-          ],
-        ),
-        const FakeCommand(command: <String>['xcrun', 'clang', '-arch', 'arm64', ...kDefaultClang]),
-        const FakeCommand(
+        kx64CheckCommand,
+        FakeCommand(
           command: <String>[
             'xcrun',
             'dsymutil',
             '-o',
-            'build/foo/App.framework.dSYM',
-            'build/foo/App.framework/App',
+            '$outputPath/App.framework.dSYM',
+            '$outputPath/App.framework/App',
           ],
         ),
-        const FakeCommand(
+        FakeCommand(
           command: <String>[
             'xcrun',
             'strip',
             '-x',
-            'build/foo/App.framework/App',
+            '$outputPath/App.framework/App',
             '-o',
-            'build/foo/App.framework/App',
+            '$outputPath/App.framework/App',
           ],
         ),
       ]);
@@ -255,8 +262,8 @@ void main() {
         buildMode: BuildMode.profile,
         mainPath: 'main.dill',
         outputPath: outputPath,
-        darwinArch: DarwinArch.arm64,
-        sdkRoot: 'path/to/sdk',
+        cpuArch: CpuArch.arm64,
+        sdkVersion: '27.0',
         splitDebugInfo: 'foo',
         dartObfuscation: false,
       );
@@ -265,9 +272,8 @@ void main() {
       expect(processManager, hasNoRemainingExpectations);
     });
 
-    testWithoutContext('builds iOS snapshot with obfuscate', () async {
+    test('builds iOS snapshot with obfuscate', () async {
       final String outputPath = fileSystem.path.join('build', 'foo');
-      final String assembly = fileSystem.path.join(outputPath, 'snapshot_assembly.S');
       final String genSnapshotPath = artifacts.getArtifactPath(
         Artifact.genSnapshotArm64,
         platform: TargetPlatform.ios,
@@ -278,47 +284,36 @@ void main() {
           command: <String>[
             genSnapshotPath,
             '--deterministic',
-            '--snapshot_kind=app-aot-assembly',
-            '--assembly=$assembly',
+            '--snapshot_kind=app-aot-macho-dylib',
+            '--macho=$outputPath/App.framework/App',
+            '--macho-object=$outputPath/app.o',
+            '--macho-min-os-version=15.0',
+            '--macho-sdk-version=27.0',
+            '--macho-rpath=@executable_path/Frameworks,@loader_path/Frameworks',
+            '--macho-install-name=@rpath/App.framework/App',
             '--obfuscate',
             'main.dill',
           ],
         ),
         kWhichSysctlCommand,
-        kARMCheckCommand,
-        const FakeCommand(
-          command: <String>[
-            'xcrun',
-            'cc',
-            '-arch',
-            'arm64',
-            '-miphoneos-version-min=13.0',
-            '-isysroot',
-            'path/to/sdk',
-            '-c',
-            'build/foo/snapshot_assembly.S',
-            '-o',
-            'build/foo/snapshot_assembly.o',
-          ],
-        ),
-        const FakeCommand(command: <String>['xcrun', 'clang', '-arch', 'arm64', ...kDefaultClang]),
-        const FakeCommand(
+        kx64CheckCommand,
+        FakeCommand(
           command: <String>[
             'xcrun',
             'dsymutil',
             '-o',
-            'build/foo/App.framework.dSYM',
-            'build/foo/App.framework/App',
+            '$outputPath/App.framework.dSYM',
+            '$outputPath/App.framework/App',
           ],
         ),
-        const FakeCommand(
+        FakeCommand(
           command: <String>[
             'xcrun',
             'strip',
             '-x',
-            'build/foo/App.framework/App',
+            '$outputPath/App.framework/App',
             '-o',
-            'build/foo/App.framework/App',
+            '$outputPath/App.framework/App',
           ],
         ),
       ]);
@@ -328,8 +323,8 @@ void main() {
         buildMode: BuildMode.profile,
         mainPath: 'main.dill',
         outputPath: outputPath,
-        darwinArch: DarwinArch.arm64,
-        sdkRoot: 'path/to/sdk',
+        cpuArch: CpuArch.arm64,
+        sdkVersion: '27.0',
         dartObfuscation: true,
       );
 
@@ -337,7 +332,7 @@ void main() {
       expect(processManager, hasNoRemainingExpectations);
     });
 
-    testWithoutContext('builds iOS snapshot', () async {
+    test('builds iOS snapshot', () async {
       final String outputPath = fileSystem.path.join('build', 'foo');
       final String genSnapshotPath = artifacts.getArtifactPath(
         Artifact.genSnapshotArm64,
@@ -349,46 +344,35 @@ void main() {
           command: <String>[
             genSnapshotPath,
             '--deterministic',
-            '--snapshot_kind=app-aot-assembly',
-            '--assembly=${fileSystem.path.join(outputPath, 'snapshot_assembly.S')}',
+            '--snapshot_kind=app-aot-macho-dylib',
+            '--macho=$outputPath/App.framework/App',
+            '--macho-object=$outputPath/app.o',
+            '--macho-min-os-version=15.0',
+            '--macho-sdk-version=27.0',
+            '--macho-rpath=@executable_path/Frameworks,@loader_path/Frameworks',
+            '--macho-install-name=@rpath/App.framework/App',
             'main.dill',
           ],
         ),
         kWhichSysctlCommand,
-        kARMCheckCommand,
-        const FakeCommand(
-          command: <String>[
-            'xcrun',
-            'cc',
-            '-arch',
-            'arm64',
-            '-miphoneos-version-min=13.0',
-            '-isysroot',
-            'path/to/sdk',
-            '-c',
-            'build/foo/snapshot_assembly.S',
-            '-o',
-            'build/foo/snapshot_assembly.o',
-          ],
-        ),
-        const FakeCommand(command: <String>['xcrun', 'clang', '-arch', 'arm64', ...kDefaultClang]),
-        const FakeCommand(
+        kx64CheckCommand,
+        FakeCommand(
           command: <String>[
             'xcrun',
             'dsymutil',
             '-o',
-            'build/foo/App.framework.dSYM',
-            'build/foo/App.framework/App',
+            '$outputPath/App.framework.dSYM',
+            '$outputPath/App.framework/App',
           ],
         ),
-        const FakeCommand(
+        FakeCommand(
           command: <String>[
             'xcrun',
             'strip',
             '-x',
-            'build/foo/App.framework/App',
+            '$outputPath/App.framework/App',
             '-o',
-            'build/foo/App.framework/App',
+            '$outputPath/App.framework/App',
           ],
         ),
       ]);
@@ -398,8 +382,8 @@ void main() {
         buildMode: BuildMode.release,
         mainPath: 'main.dill',
         outputPath: outputPath,
-        darwinArch: DarwinArch.arm64,
-        sdkRoot: 'path/to/sdk',
+        cpuArch: CpuArch.arm64,
+        sdkVersion: '27.0',
         dartObfuscation: false,
       );
 
@@ -407,7 +391,7 @@ void main() {
       expect(processManager, hasNoRemainingExpectations);
     });
 
-    testWithoutContext('builds shared library for android-arm (32bit)', () async {
+    test('builds shared library for android-arm (32bit)', () async {
       final String outputPath = fileSystem.path.join('build', 'foo');
       processManager.addCommand(
         FakeCommand(
@@ -420,8 +404,6 @@ void main() {
             '--deterministic',
             '--snapshot_kind=app-aot-elf',
             '--elf=build/foo/app.so',
-            '--strip',
-            '--no-sim-use-hardfp',
             '--no-use-integer-division',
             'main.dill',
           ],
@@ -440,7 +422,7 @@ void main() {
       expect(processManager, hasNoRemainingExpectations);
     });
 
-    testWithoutContext('builds shared library for android-arm with dwarf stack traces', () async {
+    test('builds shared library for android-arm with dwarf stack traces', () async {
       final String outputPath = fileSystem.path.join('build', 'foo');
       final String debugPath = fileSystem.path.join('foo', 'app.android-arm.symbols');
       processManager.addCommand(
@@ -454,8 +436,6 @@ void main() {
             '--deterministic',
             '--snapshot_kind=app-aot-elf',
             '--elf=build/foo/app.so',
-            '--strip',
-            '--no-sim-use-hardfp',
             '--no-use-integer-division',
             '--dwarf-stack-traces',
             '--resolve-dwarf-paths',
@@ -478,7 +458,7 @@ void main() {
       expect(processManager, hasNoRemainingExpectations);
     });
 
-    testWithoutContext('builds shared library for android-arm with obfuscate', () async {
+    test('builds shared library for android-arm with obfuscate', () async {
       final String outputPath = fileSystem.path.join('build', 'foo');
       processManager.addCommand(
         FakeCommand(
@@ -491,8 +471,6 @@ void main() {
             '--deterministic',
             '--snapshot_kind=app-aot-elf',
             '--elf=build/foo/app.so',
-            '--strip',
-            '--no-sim-use-hardfp',
             '--no-use-integer-division',
             '--obfuscate',
             'main.dill',
@@ -512,7 +490,7 @@ void main() {
       expect(processManager, hasNoRemainingExpectations);
     });
 
-    testWithoutContext(
+    test(
       'builds shared library for android-arm without dwarf stack traces due to empty string',
       () async {
         final String outputPath = fileSystem.path.join('build', 'foo');
@@ -527,8 +505,6 @@ void main() {
               '--deterministic',
               '--snapshot_kind=app-aot-elf',
               '--elf=build/foo/app.so',
-              '--strip',
-              '--no-sim-use-hardfp',
               '--no-use-integer-division',
               'main.dill',
             ],
@@ -549,7 +525,7 @@ void main() {
       },
     );
 
-    testWithoutContext('builds shared library for android-arm64', () async {
+    test('builds shared library for android-arm64', () async {
       final String outputPath = fileSystem.path.join('build', 'foo');
       processManager.addCommand(
         FakeCommand(
@@ -562,7 +538,6 @@ void main() {
             '--deterministic',
             '--snapshot_kind=app-aot-elf',
             '--elf=build/foo/app.so',
-            '--strip',
             'main.dill',
           ],
         ),
@@ -580,7 +555,7 @@ void main() {
       expect(processManager, hasNoRemainingExpectations);
     });
 
-    testWithoutContext('--no-strip in extraGenSnapshotOptions suppresses --strip', () async {
+    test('--no-strip in extraGenSnapshotOptions suppresses --strip', () async {
       final String outputPath = fileSystem.path.join('build', 'foo');
       processManager.addCommand(
         FakeCommand(

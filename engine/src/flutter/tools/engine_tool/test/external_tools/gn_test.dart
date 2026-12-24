@@ -2,9 +2,12 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+import 'dart:io' as io;
+
 import 'package:engine_tool/src/gn.dart';
 import 'package:engine_tool/src/label.dart';
 import 'package:engine_tool/src/logger.dart';
+import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 
 import '../src/utils.dart';
@@ -39,6 +42,66 @@ void main() {
         ),
       ),
     );
+  });
+
+  group('gn.desc when no targets match', () {
+    late TestEnvironment testEnv;
+
+    setUp(() {
+      testEnv = TestEnvironment.withTestEngine(
+        cannedProcesses: [
+          CannedProcess(
+            (List<String> command) => command.contains('desc'),
+            exitCode: 1,
+            stdout: 'The input foo:bar matches no targets, configs or files.',
+          ),
+        ],
+      );
+      io.Directory(p.join(testEnv.environment.engine.flutterDir.path, 'fml'))
+          .createSync(recursive: true);
+    });
+
+    tearDown(() {
+      testEnv.cleanup();
+    });
+
+    Future<String> warningFor(String pattern) async {
+      final gn = Gn.fromEnvironment(testEnv.environment);
+      expect(await gn.desc('out/Release', TargetPattern.parse(pattern)), isEmpty);
+      final List<String> warnings = [
+        for (final r in testEnv.testLogs)
+          if (r.level == Logger.warningLevel) r.message.trim(),
+      ];
+      expect(warnings, hasLength(1));
+      return warnings.single;
+    }
+
+    test('suggests the //flutter/ prefix when that directory exists', () async {
+      expect(
+        await warningFor('//fml:fml_unittests'),
+        'No targets matched the pattern `//fml:fml_unittests`. '
+        'Did you mean `//flutter/fml:fml_unittests`?',
+      );
+    });
+
+    test('suggests the //flutter/ prefix for a recursive pattern', () async {
+      expect(
+        await warningFor('//fml/...'),
+        'No targets matched the pattern `//fml/...`. Did you mean `//flutter/fml/...`?',
+      );
+    });
+
+    test('suggests listing the package for an unknown target', () async {
+      expect(
+        await warningFor('//flutter/fml:nope'),
+        'No targets matched the pattern `//flutter/fml:nope`. '
+        'To list the targets in `//flutter/fml`, run `et query targets //flutter/fml:all`.',
+      );
+    });
+
+    test('does not suggest a prefix when the directory does not exist', () async {
+      expect(await warningFor('//nope/...'), 'No targets matched the pattern `//nope/...`.');
+    });
   });
 
   test('gn.desc handles unparseable stdout', () async {
@@ -90,11 +153,11 @@ void main() {
     addTearDown(testEnv.cleanup);
 
     final gn = Gn.fromEnvironment(testEnv.environment);
-    final targets = await gn.desc('out/Release', TargetPattern('//foo', 'bar'));
+    final List<BuildTarget> targets = await gn.desc('out/Release', TargetPattern('//foo', 'bar'));
     expect(targets, hasLength(3));
 
     // There should be exactly one binary test target and two library targets.
-    final testTarget = targets.whereType<ExecutableBuildTarget>().single;
+    final ExecutableBuildTarget testTarget = targets.whereType<ExecutableBuildTarget>().single;
     expect(
       testTarget,
       ExecutableBuildTarget(
@@ -104,7 +167,9 @@ void main() {
       ),
     );
 
-    final libraryTargets = targets.whereType<LibraryBuildTarget>().toList();
+    final List<LibraryBuildTarget> libraryTargets = targets
+        .whereType<LibraryBuildTarget>()
+        .toList();
     expect(libraryTargets, hasLength(2));
     expect(
       libraryTargets.contains(
@@ -140,10 +205,10 @@ void main() {
     addTearDown(testEnv.cleanup);
 
     final gn = Gn.fromEnvironment(testEnv.environment);
-    final targets = await gn.desc('out/Release', TargetPattern('//foo', 'bar'));
+    final List<BuildTarget> targets = await gn.desc('out/Release', TargetPattern('//foo', 'bar'));
     expect(targets, hasLength(1));
 
-    final groupTarget = targets.single;
+    final BuildTarget groupTarget = targets.single;
     expect(
       groupTarget,
       GroupBuildTarget(
@@ -177,10 +242,10 @@ void main() {
     addTearDown(testEnv.cleanup);
 
     final gn = Gn.fromEnvironment(testEnv.environment);
-    final targets = await gn.desc('out/Release', TargetPattern('//foo', 'bar'));
+    final List<BuildTarget> targets = await gn.desc('out/Release', TargetPattern('//foo', 'bar'));
     expect(targets, hasLength(1));
 
-    final testTarget = targets.single;
+    final BuildTarget testTarget = targets.single;
     expect(
       testTarget,
       ExecutableBuildTarget(
@@ -189,5 +254,125 @@ void main() {
         executable: 'out/host_debug/foo/bar/baz_test',
       ),
     );
+  });
+
+  test('parses a group in the root package', () async {
+    // Mirrors the `default` and `dist` groups in the top-level BUILD.gn, which
+    // previously crashed `et query targets`.
+    final testEnv = TestEnvironment.withTestEngine(
+      cannedProcesses: [
+        CannedProcess(
+          (List<String> command) => command.contains('desc'),
+          stdout: '''
+            {
+              "//:default": {
+                "deps": ["//flutter:flutter"],
+                "testonly": true,
+                "type": "group"
+              }
+            }
+          ''',
+        ),
+      ],
+    );
+    addTearDown(testEnv.cleanup);
+
+    final gn = Gn.fromEnvironment(testEnv.environment);
+    final List<BuildTarget> targets = await gn.desc('out/Release', TargetPattern('//...'));
+
+    expect(targets, [
+      GroupBuildTarget(
+        label: Label('//', 'default'),
+        testOnly: true,
+        deps: [Label('//flutter', 'flutter')],
+      ),
+    ]);
+  });
+
+  test('skips a target with an unparseable label instead of failing', () async {
+    final testEnv = TestEnvironment.withTestEngine(
+      cannedProcesses: [
+        CannedProcess(
+          (List<String> command) => command.contains('desc'),
+          stdout: '''
+            {
+              "//foo/bar:1_invalid": {
+                "deps": [],
+                "testonly": true,
+                "type": "group"
+              },
+              "//foo/bar:baz_group": {
+                "deps": [],
+                "testonly": true,
+                "type": "group"
+              }
+            }
+          ''',
+        ),
+      ],
+    );
+    addTearDown(testEnv.cleanup);
+
+    final gn = Gn.fromEnvironment(testEnv.environment);
+    final List<BuildTarget> targets = await gn.desc('out/Release', TargetPattern('//...'));
+
+    expect(targets, [
+      GroupBuildTarget(label: Label('//foo/bar', 'baz_group'), testOnly: true, deps: const []),
+    ]);
+    expect(
+      testEnv.testLogs.map((r) => r.message),
+      contains(contains('Skipping //foo/bar:1_invalid')),
+    );
+  });
+
+  group('unknown target types', () {
+    const descOutput = '''
+      {
+        "//foo/bar:baz_sources": {
+          "testonly": false,
+          "type": "source_set"
+        },
+        "//foo/bar:baz_group": {
+          "deps": [],
+          "testonly": true,
+          "type": "group"
+        }
+      }
+    ''';
+
+    test('are skipped without a warning by default', () async {
+      final testEnv = TestEnvironment.withTestEngine(
+        cannedProcesses: [
+          CannedProcess((List<String> command) => command.contains('desc'), stdout: descOutput),
+        ],
+      );
+      addTearDown(testEnv.cleanup);
+
+      final gn = Gn.fromEnvironment(testEnv.environment);
+      final List<BuildTarget> targets = await gn.desc('out/Release', TargetPattern('//...'));
+
+      expect(targets.map((t) => t.label), [Label('//foo/bar', 'baz_group')]);
+      expect(testEnv.testLogs, isEmpty);
+    });
+
+    test('are reported at the info (verbose) level', () async {
+      final testEnv = TestEnvironment.withTestEngine(
+        logLevel: Logger.infoLevel,
+        cannedProcesses: [
+          CannedProcess((List<String> command) => command.contains('desc'), stdout: descOutput),
+        ],
+      );
+      addTearDown(testEnv.cleanup);
+
+      final gn = Gn.fromEnvironment(testEnv.environment);
+      await gn.desc('out/Release', TargetPattern('//...'));
+
+      final List<LogRecord> unknown = testEnv.testLogs
+          .where((r) => r.message.contains('Unknown target type'))
+          .toList();
+      expect(unknown, hasLength(1));
+      expect(unknown.single.level, Logger.infoLevel);
+      expect(unknown.single.message, contains('//foo/bar:baz_sources: type=source_set'));
+    });
   });
 }

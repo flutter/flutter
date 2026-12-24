@@ -46,7 +46,7 @@ final class AndroidNativeDriver implements NativeDriver {
   }) async {
     final Adb adb = await Adb.create(adbPath: adbPath, target: target);
     tempDirectory ??= io.Directory.systemTemp.createTempSync('native_driver.');
-    final AndroidNativeDriver nativeDriver = AndroidNativeDriver.forTesting(
+    final nativeDriver = AndroidNativeDriver.forTesting(
       adb: adb,
       driver: driver,
       tempDirectory: tempDirectory,
@@ -83,6 +83,11 @@ final class AndroidNativeDriver implements NativeDriver {
     return result['emulator']! as bool;
   }
 
+  @override
+  Future<void> waitUntilFirstFrameDisplayed() async {
+    await _driver.sendCommand(NativeCommand.waitForFirstFrameDisplayed);
+  }
+
   /// Waits for 2 seconds before completing.
   ///
   /// There is no perfect way, outside of polling, to know when the device is
@@ -102,19 +107,19 @@ final class AndroidNativeDriver implements NativeDriver {
 
   @override
   Future<Duration> ping() async {
-    final Stopwatch stopwatch = Stopwatch()..start();
+    final stopwatch = Stopwatch()..start();
     await _driver.sendCommand(NativeCommand.ping);
     return stopwatch.elapsed;
   }
 
   @override
   Future<void> rotateToLandscape() async {
-    _driver.sendCommand(NativeCommand.rotateLandscape);
+    await _driver.sendCommand(NativeCommand.rotateLandscape);
   }
 
   @override
   Future<void> rotateResetDefault() async {
-    _driver.sendCommand(NativeCommand.rotateDefault);
+    await _driver.sendCommand(NativeCommand.rotateDefault);
   }
 
   /// Background the app by pressing the home button.

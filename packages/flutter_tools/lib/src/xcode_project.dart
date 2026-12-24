@@ -5,19 +5,32 @@
 /// @docImport 'ios/mac.dart';
 library;
 
+import 'dart:async';
+
+import 'package:process/process.dart';
+import 'package:yaml/yaml.dart' as yaml;
+
+import 'base/common.dart';
+import 'base/config.dart';
 import 'base/error_handling_io.dart';
 import 'base/file_system.dart';
+import 'base/io.dart';
 import 'base/logger.dart';
+import 'base/platform.dart';
+import 'base/process.dart';
 import 'base/template.dart';
+import 'base/terminal.dart';
 import 'base/utils.dart';
 import 'base/version.dart';
 import 'build_info.dart';
 import 'build_system/build_system.dart';
 import 'bundle.dart' as bundle;
+import 'cache.dart';
+import 'context/tool_context.dart';
 import 'convert.dart';
+import 'darwin/darwin.dart';
 import 'features.dart';
 import 'flutter_plugins.dart';
-import 'globals.dart' as globals;
 import 'ios/code_signing.dart';
 import 'ios/plist_parser.dart';
 import 'ios/xcode_build_settings.dart' as xcode;
@@ -25,6 +38,7 @@ import 'ios/xcodeproj.dart';
 import 'macos/swift_package_manager.dart';
 import 'macos/xcode.dart';
 import 'platform_plugins.dart';
+import 'plugins.dart';
 import 'project.dart';
 import 'template.dart';
 
@@ -32,7 +46,16 @@ import 'template.dart';
 ///
 /// This defines interfaces common to iOS and macOS projects.
 abstract class XcodeBasedProject extends FlutterProjectPlatform {
+  XcodeBasedProject({this._featureFlags, this._xcode, this._xcodeProjectInterpreter});
+
   static const _defaultHostAppName = 'Runner';
+
+  final FeatureFlags? _featureFlags;
+  final Xcode? _xcode;
+  final XcodeProjectInterpreter? _xcodeProjectInterpreter;
+
+  FileSystem get _fileSystem => parent.directory.fileSystem;
+  Logger get _logger => parent.manifest.logger;
 
   /// The Xcode workspace (.xcworkspace directory) of the host app.
   Directory? get xcodeWorkspace {
@@ -56,8 +79,8 @@ abstract class XcodeBasedProject extends FlutterProjectPlatform {
   Directory? _xcodeDirectoryWithExtension(String extension) {
     final List<FileSystemEntity> contents = hostAppRoot.listSync();
     for (final entity in contents) {
-      if (globals.fs.path.extension(entity.path) == extension &&
-          !globals.fs.path.basename(entity.path).startsWith('.')) {
+      if (hostAppRoot.fileSystem.path.extension(entity.path) == extension &&
+          !hostAppRoot.fileSystem.path.basename(entity.path).startsWith('.')) {
         return hostAppRoot.childDirectory(entity.basename);
       }
     }
@@ -68,6 +91,20 @@ abstract class XcodeBasedProject extends FlutterProjectPlatform {
   FlutterProject get parent;
 
   Directory get hostAppRoot;
+
+  FlutterDarwinPlatform get darwinPlatform;
+
+  /// Cached list of [Plugin]s for the [FlutterProject].
+  List<Plugin>? _plugins;
+
+  /// Returns the list of [Plugin]s for the [FlutterProject].
+  ///
+  /// On the first call, this will find plugins in the project.
+  /// On subsequent calls, this will return the cached list of plugins.
+  Future<List<Plugin>> getPlugins() async {
+    _plugins ??= await findPlugins(parent, logger: _logger);
+    return _plugins!;
+  }
 
   /// The default 'Info.plist' file of the host app. The developer can change this location in Xcode.
   File get defaultHostInfoPlist =>
@@ -111,6 +148,12 @@ abstract class XcodeBasedProject extends FlutterProjectPlatform {
   /// tooling (`flutter build`, etc) to convert into flags.
   File get generatedEnvironmentVariableExportScript;
 
+  /// This file contains the environment variables needed for Flutter tools.
+  /// It contains the same variables as [generatedEnvironmentVariableExportScript] but without the
+  /// 'export' commands. This file is used in SwiftPM Add to App.
+  File get generatedNativeIntegrationEnvironmentFile =>
+      ephemeralDirectory.childFile('flutter_native_integration.env');
+
   /// The CocoaPods 'Podfile'.
   File get podfile => hostAppRoot.childFile('Podfile');
 
@@ -153,6 +196,10 @@ abstract class XcodeBasedProject extends FlutterProjectPlatform {
   Directory get flutterPluginSwiftPackageDirectory =>
       flutterSwiftPackagesDirectory.childDirectory(kFlutterGeneratedPluginSwiftPackageName);
 
+  /// The Flutter generated directory for the Swift package handling the Flutter framework.
+  Directory get flutterFrameworkSwiftPackageDirectory => relativeSwiftPackagesDirectory
+      .childDirectory(kFlutterGeneratedFrameworkSwiftPackageTargetName);
+
   /// The Flutter generated Swift package manifest (Package.swift) for plugin
   /// dependencies.
   File get flutterPluginSwiftPackageManifest =>
@@ -165,43 +212,47 @@ abstract class XcodeBasedProject extends FlutterProjectPlatform {
         xcodeProjectInfoFile.readAsStringSync().contains(kFlutterGeneratedPluginSwiftPackageName);
   }
 
-  /// True if this project doesn't have Swift Package Manager disabled in the
-  /// pubspec, has either an iOS or macOS platform implementation, is not a
-  /// module project, Xcode is 15 or greater, and the Swift Package Manager
-  /// feature is enabled.
-  bool get usesSwiftPackageManager {
-    if (!featureFlags.isSwiftPackageManagerEnabled) {
-      return false;
-    }
+  /// Checks if FlutterFramework has been added to the project's build settings by checking the
+  /// contents of the pbxproj.
+  bool get flutterFrameworkSwiftPackageInProjectSettings {
+    return xcodeProjectInfoFile.existsSync() &&
+        xcodeProjectInfoFile.readAsStringSync().contains(
+          kFlutterGeneratedFrameworkSwiftPackageTargetName,
+        );
+  }
 
-    // TODO(loic-sharma): Support Swift Package Manager in add-to-app modules.
-    // https://github.com/flutter/flutter/issues/146957
-    if (parent.isModule) {
-      return false;
-    }
-
+  /// Return true if the project meets the following requirements:
+  ///   - Xcode project exists
+  ///   - Xcode version is greater or equal to 15
+  bool get compatibleWithSwiftPackageManager {
     if (!existsSync()) {
       return false;
     }
 
-    // Swift Package Manager requires Xcode 15 or greater.
-    final Xcode? xcode = globals.xcode;
-    final Version? xcodeVersion = xcode?.currentVersion;
-    if (xcodeVersion == null || xcodeVersion.major < 15) {
+    final Xcode? xcode = _xcode;
+    if (xcode == null || !xcode.isInstalled) {
       return false;
     }
 
     return true;
   }
 
+  /// Return true if the Swift Package Manager feature is enabled and the project is
+  /// [compatibleWithSwiftPackageManager].
+  bool get usesSwiftPackageManager =>
+      (_featureFlags?.isSwiftPackageManagerEnabled ?? false) && compatibleWithSwiftPackageManager;
+
   Future<XcodeProjectInfo?> projectInfo() async {
-    final XcodeProjectInterpreter? xcodeProjectInterpreter = globals.xcodeProjectInterpreter;
-    if (!xcodeProject.existsSync() ||
-        xcodeProjectInterpreter == null ||
-        !xcodeProjectInterpreter.isInstalled) {
+    final XcodeProjectInterpreter? interpreter = _xcodeProjectInterpreter;
+    if (!xcodeProject.existsSync() || interpreter == null || !interpreter.isInstalled) {
       return null;
     }
-    return _projectInfo ??= await xcodeProjectInterpreter.getInfo(hostAppRoot.path);
+    return _projectInfo ??= await interpreter.getInfo(
+      this,
+      buildDirectory: _fileSystem.directory(
+        _fileSystem.path.join(parent.buildDirectory.basename, darwinPlatform.name),
+      ),
+    );
   }
 
   XcodeProjectInfo? _projectInfo;
@@ -292,13 +343,13 @@ abstract class XcodeBasedProject extends FlutterProjectPlatform {
   Future<Map<String, String>?> _xcodeProjectBuildSettings(
     XcodeProjectBuildContext buildContext,
   ) async {
-    final XcodeProjectInterpreter? xcodeProjectInterpreter = globals.xcodeProjectInterpreter;
-    if (xcodeProjectInterpreter == null || !xcodeProjectInterpreter.isInstalled) {
+    final XcodeProjectInterpreter? interpreter = _xcodeProjectInterpreter;
+    if (interpreter == null || !interpreter.isInstalled) {
       return null;
     }
 
-    final Map<String, String> buildSettings = await xcodeProjectInterpreter.getBuildSettings(
-      xcodeProject.path,
+    final Map<String, String> buildSettings = await interpreter.getBuildSettings(
+      this,
       buildContext: buildContext,
     );
     if (buildSettings.isNotEmpty) {
@@ -343,6 +394,79 @@ abstract class XcodeBasedProject extends FlutterProjectPlatform {
     }
     return flavor;
   }
+
+  /// The process used to fetch Swift packages.
+  Process? _swiftPackageFetchProcess;
+
+  /// The stdout subscription for the Swift package fetch process.
+  StreamSubscription<String>? _swiftPackageFetchStdoutSubscription;
+
+  /// The stderr subscription for the Swift package fetch process.
+  StreamSubscription<String>? _swiftPackageFetchStderrSubscription;
+
+  /// Prefetches Swift packages for the Xcode project if the project has migrated to SwiftPM.
+  Future<void> prefetchSwiftPackages({
+    required List<String> xcodebuildProjectCommandArguments,
+    required ProcessUtils processUtils,
+    required Logger logger,
+  }) async {
+    // If the project has not migrated to SwiftPM, we don't need to prefetch Swift packages.
+    if (!usesSwiftPackageManager || !flutterPluginSwiftPackageInProjectSettings) {
+      return;
+    }
+
+    Status? status;
+    try {
+      final command = <String>[...xcodebuildProjectCommandArguments, '-resolvePackageDependencies'];
+      if (_swiftPackageFetchProcess != null) {
+        return;
+      }
+      final Process process = await processUtils.start(command, workingDirectory: hostAppRoot.path);
+      _swiftPackageFetchProcess = process;
+      var printFetchWarnings = false;
+      _swiftPackageFetchStdoutSubscription ??= process.stdout
+          .transform(utf8.decoder)
+          .transform(const LineSplitter())
+          .listen((String line) {
+            if (line.startsWith('Fetching')) {
+              status?.cancel();
+              if (!printFetchWarnings) {
+                logger.printStatus(
+                  'Xcode is fetching Swift Package Manager dependencies. This may take several minutes...',
+                );
+                printFetchWarnings = true;
+              }
+              status = logger.startProgress('  $line...');
+            }
+          });
+      final stderrBuffer = StringBuffer();
+      _swiftPackageFetchStderrSubscription ??= process.stderr
+          .transform<String>(const Utf8Decoder(reportErrors: false))
+          .listen(stderrBuffer.write);
+
+      final int exitCode = await process.exitCode.whenComplete(() async {
+        await _swiftPackageFetchStdoutSubscription?.cancel();
+        await _swiftPackageFetchStderrSubscription?.cancel();
+      });
+      if (exitCode != 0) {
+        final stderrString = stderrBuffer.toString();
+
+        final List<Plugin> plugins = await getPlugins();
+        final String? pluginError = SwiftPackageManager.parsePluginError(
+          stderrString,
+          pluginNames: plugins.map((p) => p.name),
+        );
+
+        if (pluginError != null) {
+          logger.printError(stderrString);
+          throwToolExit(pluginError);
+        }
+        throwToolExit('Xcode failed to resolve Swift Package Manager dependencies:\n$stderrString');
+      }
+    } finally {
+      status?.cancel();
+    }
+  }
 }
 
 /// Represents the iOS sub-project of a Flutter project.
@@ -350,13 +474,24 @@ abstract class XcodeBasedProject extends FlutterProjectPlatform {
 /// Instances will reflect the contents of the `ios/` sub-folder of
 /// Flutter applications and the `.ios/` sub-folder of Flutter module projects.
 class IosProject extends XcodeBasedProject {
-  IosProject.fromFlutter(this.parent);
+  IosProject.fromFlutter(
+    this.parent, {
+    super.featureFlags,
+    this._plistParser,
+    super.xcode,
+    super.xcodeProjectInterpreter,
+  });
 
   @override
   final FlutterProject parent;
 
+  final PlistParser? _plistParser;
+
   @override
   String get pluginConfigKey => IOSPlugin.kConfigKey;
+
+  @override
+  FlutterDarwinPlatform get darwinPlatform => FlutterDarwinPlatform.ios;
 
   // build setting keys
   static const kProductBundleIdKey = 'PRODUCT_BUNDLE_IDENTIFIER';
@@ -424,7 +559,7 @@ def __lldb_init_module(debugger: lldb.SBDebugger, _):
   /// This parent folder of `Runner.xcodeproj`.
   @override
   Directory get hostAppRoot {
-    if (!isModule || _editableDirectory.existsSync()) {
+    if (!isEphemeralModule || _editableDirectory.existsSync()) {
       return _editableDirectory;
     }
     return ephemeralModuleDirectory;
@@ -436,10 +571,38 @@ def __lldb_init_module(debugger: lldb.SBDebugger, _):
   ///
   /// This is the same as [hostAppRoot] except when the project is
   /// a Flutter module with an editable host app.
-  Directory get _flutterLibRoot => isModule ? ephemeralModuleDirectory : _editableDirectory;
+  Directory get _flutterLibRoot =>
+      isEphemeralModule ? ephemeralModuleDirectory : _editableDirectory;
 
-  /// True, if the parent Flutter project is a module project.
-  bool get isModule => parent.isModule;
+  @override
+  /// Return true if the Swift Package Manager feature is enabled, the project is
+  /// [compatibleWithSwiftPackageManager], and the project is not an ephemeral module.
+  bool get usesSwiftPackageManager {
+    if (isEphemeralModule) {
+      // Ephemeral modules have custom CocoaPod logic that make it difficult to integrate with SwiftPM.
+      // To use SwiftPM, they should convert to non-ephemeral modules.
+      return false;
+    }
+
+    return super.usesSwiftPackageManager;
+  }
+
+  /// Returns `true` if the project is a module (`flutter create --template module`) and does not
+  /// have `iosEphemeral` set to false in it's `pubspec.yaml`.
+  ///
+  /// Ephemeral modules use a generated `.ios` project (see [ephemeralModuleDirectory]) with files
+  /// specific to legacy Add-to-App CocoaPods integration
+  /// (see https://docs.flutter.dev/add-to-app/ios/project-setup-legacy). They are not compatible
+  /// with SwiftPM.
+  ///
+  /// Ephemeral modules can be converted to non-ephemeral projects by setting `iosEphemeral: false`
+  /// option in their `pubspec.yaml` and then running `flutter create .` within their project's
+  /// root directory.
+  ///
+  /// Non-ephemeral modules are compatible with SwiftPM as they use a standard `ios` project (see
+  /// [_editableDirectory]) like normal Flutter apps. They are not compatible with legacy
+  /// Add-to-App CocoaPods integration.
+  bool get isEphemeralModule => parent.isModule && parent.manifest.iosEphemeralModule != false;
 
   /// Whether the Flutter application has an iOS project.
   bool get exists => hostAppRoot.existsSync();
@@ -461,8 +624,12 @@ def __lldb_init_module(debugger: lldb.SBDebugger, _):
       _editableDirectory.childDirectory('Runner').childFile('AppDelegate.swift');
 
   /// The 'AppDelegate.m' file of the host app. This file might not exist if the app project uses Swift.
-  File get appDelegateObjc =>
+  File get appDelegateObjcImplementation =>
       _editableDirectory.childDirectory('Runner').childFile('AppDelegate.m');
+
+  /// The 'AppDelegate.h' file of the host app. This file might not exist if the app project uses Swift.
+  File get appDelegateObjcHeader =>
+      _editableDirectory.childDirectory('Runner').childFile('AppDelegate.h');
 
   File get infoPlist => _editableDirectory.childDirectory('Runner').childFile('Info.plist');
 
@@ -471,35 +638,209 @@ def __lldb_init_module(debugger: lldb.SBDebugger, _):
   /// True if the app project uses Swift.
   bool get isSwift => appDelegateSwift.existsSync();
 
-  /// Do all plugins support arm64 simulators to run natively on an ARM Mac?
-  Future<bool> pluginsSupportArmSimulator() async {
+  /// Returns true if all plugins and their dependencies support arm64.
+  ///
+  /// When using Xcode 26+, print a warning if a plugin or its dependencies does not support
+  /// arm64.
+  Future<bool> pluginsSupportArmSimulator({required bool printWarnings}) async {
+    final Version? xcodeVersion = _xcode?.currentVersion;
     final Directory podXcodeProject = hostAppRoot
         .childDirectory('Pods')
         .childDirectory('Pods.xcodeproj');
     if (!podXcodeProject.existsSync()) {
-      // No plugins.
       return true;
     }
 
-    final XcodeProjectInterpreter? xcodeProjectInterpreter = globals.xcodeProjectInterpreter;
+    final XcodeProjectInterpreter? xcodeProjectInterpreter = _xcodeProjectInterpreter;
     if (xcodeProjectInterpreter == null) {
       // Xcode isn't installed, don't try to check.
-      return false;
+      return true;
     }
     final String? buildSettings = await xcodeProjectInterpreter.pluginsBuildSettingsOutput(
       podXcodeProject,
     );
+    if (buildSettings == null || buildSettings.isEmpty) {
+      _logger.printTrace('Unable to get build settings for Pods.');
+      return true;
+    }
 
-    // See if any plugins or their dependencies exclude arm64 simulators
-    // as a valid architecture, usually because a binary is missing that slice.
-    // Example: EXCLUDED_ARCHS = arm64 i386
-    // NOT: EXCLUDED_ARCHS = i386
-    return buildSettings != null && !buildSettings.contains(RegExp('EXCLUDED_ARCHS.*arm64'));
+    // When using Xcode 26, print a warning if a target does not support arm.
+    if (xcodeVersion != null && xcodeVersion.major >= 26 && printWarnings) {
+      final List<({String target, String? plugin})> targetsExcludingArm =
+          await _targetsExcludingArm(buildSettings);
+      if (targetsExcludingArm.isNotEmpty) {
+        final String list = targetsExcludingArm
+            .map((target) {
+              var targetItem = '  - ${target.target}';
+              if (target.target == target.plugin) {
+                targetItem = '$targetItem (Flutter plugin)';
+              } else if (target.plugin != null) {
+                targetItem =
+                    '$targetItem (transitive dependency of Flutter plugin ${target.plugin})';
+              }
+              return targetItem;
+            })
+            .join('\n');
+        _logger.printWarning(
+          'The following target(s) do not support arm64 architecture, which is a requirement for '
+          'Apple Silicon iOS 26+ simulators:\n'
+          '$list\n\n'
+          'Please contact plugin maintainers to request arm64 support to continue to be able to '
+          'use the plugin on a simulator.',
+        );
+      }
+    }
+
+    return !buildSettings.contains(RegExp(r'EXCLUDED_ARCHS.*\barm64\b'));
+  }
+
+  /// Returns a list of targets and their associated plugin (if found) that exclude arm64 architecture.
+  Future<List<({String target, String? plugin})>> _targetsExcludingArm(String buildSettings) async {
+    final Map<String, List<String>> cocoapodsDependencyGraph = _cocoapodsDependencyGraph();
+    final pluginNames = <String>{
+      for (final Plugin plugin in await getPlugins())
+        if (plugin.platforms.containsKey(IOSPlugin.kConfigKey)) plugin.name,
+    };
+    final targetHeaderPattern = RegExp(
+      r'^Build settings for action build and target "?([^":\r\n]+)"?:\s*$',
+    );
+
+    final List<({String target, String? plugin})> foundTargets = [];
+    String? currentTarget;
+    for (final String eachLine in buildSettings.split('\n')) {
+      final String settingsLine = eachLine.trim();
+      final RegExpMatch? headerMatch = targetHeaderPattern.firstMatch(settingsLine);
+      if (headerMatch != null) {
+        currentTarget = headerMatch.group(1)!.trim();
+        continue;
+      }
+      if (currentTarget == null ||
+          !settingsLine.startsWith('EXCLUDED_ARCHS') ||
+          !settingsLine.contains('=')) {
+        continue;
+      }
+      final Iterable<String> tokens = settingsLine.split(' ');
+      if (!tokens.contains('arm64')) {
+        continue;
+      }
+
+      if (pluginNames.contains(currentTarget)) {
+        foundTargets.add((target: currentTarget, plugin: currentTarget));
+      } else {
+        // If it's not a plugin, it may be a transitive dependency of a plugin
+        final String? parentPlugin = _pluginUsingDependency(
+          targetName: currentTarget,
+          pluginNames: pluginNames.toList(),
+          cocoapodsDependencyGraph: cocoapodsDependencyGraph,
+        );
+        if (parentPlugin != null) {
+          foundTargets.add((target: currentTarget, plugin: parentPlugin));
+        } else if (currentTarget.startsWith('Pods-')) {
+          // Skip Pods- targets since they are not actual dependencies.
+          continue;
+        } else {
+          foundTargets.add((target: currentTarget, plugin: null));
+        }
+      }
+    }
+    return foundTargets;
+  }
+
+  /// Returns the plugin that uses the given target.
+  String? _pluginUsingDependency({
+    required String targetName,
+    required List<String> pluginNames,
+    required Map<String, List<String>> cocoapodsDependencyGraph,
+  }) {
+    final String? pluginName = _findPluginForDependency(
+      targetName,
+      cocoapodsDependencyGraph,
+      pluginNames,
+    );
+    if (pluginName != null) {
+      return pluginName;
+    }
+    if (targetName.contains('-')) {
+      // Resource bundle targets are prefixed with the name of the pod and then the name of the
+      // resource. Strip the resource name to get the pod name.
+      return _findPluginForDependency(
+        targetName.split('-').first,
+        cocoapodsDependencyGraph,
+        pluginNames,
+      );
+    } else {
+      // Sometimes the target name is a prefix of pod name.
+      // Example: target name "GoogleMLKit" and pod name "GoogleMLKit/Translate".
+      return _findPluginForDependency(
+        targetName,
+        cocoapodsDependencyGraph,
+        pluginNames,
+        searchByPrefix: true,
+      );
+    }
+  }
+
+  /// Returns a map of pods and their dependencies.
+  Map<String, List<String>> _cocoapodsDependencyGraph() {
+    final Map<String, List<String>> podDependencies = {};
+    try {
+      if (podfileLock.existsSync()) {
+        final String podfileLockString = podfileLock.readAsStringSync().split('\n\n').first;
+        final dynamic podsYaml = yaml.loadYaml(podfileLockString);
+        if (podsYaml is yaml.YamlMap) {
+          final dynamic podsList = podsYaml['PODS'];
+          if (podsList is List<dynamic>) {
+            // ignore: specify_nonobvious_local_variable_types
+            for (final dynamic pod in podsList) {
+              if (pod is yaml.YamlMap) {
+                final name = pod.keys.first as String;
+                final dynamic value = pod.value[name];
+                if (value is yaml.YamlList) {
+                  podDependencies[name.split(' ').first] = value
+                      .map((dep) => (dep as String).split(' ').first)
+                      .toList();
+                }
+              }
+            }
+          }
+        }
+      }
+    } on Exception catch (e) {
+      _logger.printTrace('Failed to parse podfile.lock: $e');
+    }
+
+    return podDependencies;
+  }
+
+  /// Recursively searches the pod dependency graph for a Flutter plugin that uses the given target.
+  String? _findPluginForDependency(
+    String targetName,
+    Map<String, List<String>> cocoapodTree,
+    List<String> pluginNames, {
+    bool searchByPrefix = false,
+  }) {
+    for (final MapEntry<String, List<String>> pod in cocoapodTree.entries) {
+      final String podName = pod.key;
+      final List<String> podDependencies = pod.value;
+      bool podHasTargetAsDependency;
+      if (searchByPrefix) {
+        podHasTargetAsDependency = podDependencies.any((dep) => dep.startsWith('$targetName/'));
+      } else {
+        podHasTargetAsDependency = podDependencies.contains(targetName);
+      }
+      if (podHasTargetAsDependency) {
+        if (pluginNames.contains(podName)) {
+          return podName;
+        }
+        return _findPluginForDependency(podName, cocoapodTree, pluginNames);
+      }
+    }
+    return null;
   }
 
   @override
   bool existsSync() {
-    return parent.isModule || _editableDirectory.existsSync();
+    return isEphemeralModule || _editableDirectory.existsSync();
   }
 
   /// Outputs universal link related project settings of the iOS sub-project into
@@ -569,7 +910,7 @@ def __lldb_init_module(debugger: lldb.SBDebugger, _):
     // Try parsing the default, first.
     if (defaultInfoPlist.existsSync()) {
       try {
-        fromPlist = globals.plistParser.getValueFromFile<String>(
+        fromPlist = _plistParser?.getValueFromFile<String>(
           defaultHostInfoPlist.path,
           PlistParser.kCFBundleIdentifierKey,
         );
@@ -629,8 +970,8 @@ def __lldb_init_module(debugger: lldb.SBDebugger, _):
       if (entitlementPath != null) {
         final File entitlement = hostAppRoot.childFile(entitlementPath);
         if (entitlement.existsSync()) {
-          final List<String>? domains = globals.plistParser
-              .getValueFromFile<List<Object>>(entitlement.path, PlistParser.kAssociatedDomainsKey)
+          final List<String>? domains = _plistParser
+              ?.getValueFromFile<List<Object>>(entitlement.path, PlistParser.kAssociatedDomainsKey)
               ?.cast<String>();
 
           if (domains != null) {
@@ -662,25 +1003,36 @@ def __lldb_init_module(debugger: lldb.SBDebugger, _):
     // https://flutter.dev/to/xcode-name-config
     // The only source of truth for the name is Xcode's interpretation of the build settings.
     String? productName;
-    if (globals.xcodeProjectInterpreter?.isInstalled ?? false) {
+    if (_xcodeProjectInterpreter?.isInstalled ?? false) {
       final Map<String, String>? xcodeBuildSettings = await buildSettingsForBuildInfo(buildInfo);
       if (xcodeBuildSettings != null) {
         productName = xcodeBuildSettings[kProductNameKey];
       }
     }
     if (productName == null) {
-      globals.printTrace('$kProductNameKey not present, defaulting to $hostAppProjectName');
+      _logger.printTrace('$kProductNameKey not present, defaulting to $hostAppProjectName');
     }
     return productName ?? XcodeBasedProject._defaultHostAppName;
   }
 
-  Future<void> ensureReadyForPlatformSpecificTooling() async {
-    await _regenerateModuleFromTemplateIfNeeded();
-    await _updateLLDBIfNeeded();
+  Future<void> ensureReadyForPlatformSpecificTooling({
+    required PlistParser plistParser,
+    required TemplateLocator templateLocator,
+    required TemplateRenderer templateRenderer,
+    required ToolContext toolContext,
+  }) async {
+    final Cache cache = toolContext.cache;
+    await _regenerateModuleFromTemplateIfNeeded(
+      plistParser: plistParser,
+      templateLocator: templateLocator,
+      templateRenderer: templateRenderer,
+      toolContext: toolContext,
+    );
+    await _updateLLDBIfNeeded(cache: cache, templateRenderer: templateRenderer);
     if (!_flutterLibRoot.existsSync()) {
       return;
     }
-    await _updateGeneratedXcodeConfigIfNeeded();
+    await _updateGeneratedXcodeConfigIfNeeded(toolContext: toolContext);
   }
 
   /// Check if one the [XcodeProjectInfo.targets] of the project is
@@ -701,7 +1053,7 @@ def __lldb_init_module(debugger: lldb.SBDebugger, _):
       // In older versions of Xcode, if the target was a watchOS companion app,
       // the Info.plist file of the target contained the key WKCompanionAppBundleIdentifier.
       if (infoFile.existsSync()) {
-        final String? fromPlist = globals.plistParser.getValueFromFile<String>(
+        final String? fromPlist = _plistParser?.getValueFromFile<String>(
           infoFile.path,
           'WKCompanionAppBundleIdentifier',
         );
@@ -744,13 +1096,13 @@ def __lldb_init_module(debugger: lldb.SBDebugger, _):
       projectInfo.reportFlavorNotFoundAndExit();
     }
     for (final String scheme in projectInfo.schemes) {
-      // the default scheme should not be a watch scheme, so skip it
+      // Flutter assumes single build target per scheme, so skip default scheme.
       if (scheme == defaultScheme) {
         continue;
       }
+
       final Map<String, String>? allBuildSettings = await buildSettingsForBuildInfo(
         buildInfo,
-        deviceId: deviceId,
         scheme: scheme,
         isWatch: true,
       );
@@ -770,25 +1122,29 @@ def __lldb_init_module(debugger: lldb.SBDebugger, _):
     return false;
   }
 
-  Future<void> _updateGeneratedXcodeConfigIfNeeded() async {
-    if (globals.cache.isOlderThanToolsStamp(generatedXcodePropertiesFile)) {
+  Future<void> _updateGeneratedXcodeConfigIfNeeded({required ToolContext toolContext}) async {
+    if (toolContext.cache.isOlderThanToolsStamp(generatedXcodePropertiesFile)) {
       await xcode.updateGeneratedXcodeProperties(
         project: parent,
         buildInfo: BuildInfo.dummy,
-        targetOverride: bundle.defaultMainPath,
+        targetOverride: bundle.defaultMainPath(parent.directory.fileSystem),
+        toolContext: toolContext,
       );
     }
   }
 
-  Future<void> _updateLLDBIfNeeded() async {
-    if (globals.cache.isOlderThanToolsStamp(lldbInitFile) ||
-        globals.cache.isOlderThanToolsStamp(lldbHelperPythonFile)) {
-      await _renderTemplateToFile(_lldbInitTemplate, null, lldbInitFile, globals.templateRenderer);
+  Future<void> _updateLLDBIfNeeded({
+    required Cache cache,
+    required TemplateRenderer templateRenderer,
+  }) async {
+    if (cache.isOlderThanToolsStamp(lldbInitFile) ||
+        cache.isOlderThanToolsStamp(lldbHelperPythonFile)) {
+      await _renderTemplateToFile(_lldbInitTemplate, null, lldbInitFile, templateRenderer);
       await _renderTemplateToFile(
         _lldbPythonHelperTemplate,
         null,
         lldbHelperPythonFile,
-        globals.templateRenderer,
+        templateRenderer,
       );
     }
   }
@@ -804,34 +1160,52 @@ def __lldb_init_module(debugger: lldb.SBDebugger, _):
     await file.writeAsString(renderedTemplate);
   }
 
-  Future<void> _regenerateModuleFromTemplateIfNeeded() async {
-    if (!isModule) {
+  Future<void> _regenerateModuleFromTemplateIfNeeded({
+    required PlistParser plistParser,
+    required TemplateLocator templateLocator,
+    required TemplateRenderer templateRenderer,
+    required ToolContext toolContext,
+  }) async {
+    if (!isEphemeralModule) {
       return;
     }
-    final bool pubspecChanged = globals.fsUtils.isOlderThanReference(
+    final ToolContext(:Cache cache, :FileSystemUtils fileSystemUtils) = toolContext;
+    final bool pubspecChanged = fileSystemUtils.isOlderThanReference(
       entity: ephemeralModuleDirectory,
       referenceFile: parent.pubspecFile,
     );
-    final bool toolingChanged = globals.cache.isOlderThanToolsStamp(ephemeralModuleDirectory);
+    final bool toolingChanged = cache.isOlderThanToolsStamp(ephemeralModuleDirectory);
     if (!pubspecChanged && !toolingChanged) {
       return;
     }
 
     ErrorHandlingFileSystem.deleteIfExists(ephemeralModuleDirectory, recursive: true);
     await _overwriteFromTemplate(
-      globals.fs.path.join('module', 'ios', 'library'),
+      _fileSystem.path.join('module', 'ios', 'library'),
       ephemeralModuleDirectory,
+      plistParser: plistParser,
+      templateLocator: templateLocator,
+      templateRenderer: templateRenderer,
+      toolContext: toolContext,
     );
     // Add ephemeral host app, if a editable host app does not already exist.
     if (!_editableDirectory.existsSync()) {
       await _overwriteFromTemplate(
-        globals.fs.path.join('module', 'ios', 'host_app_ephemeral'),
+        _fileSystem.path.join('module', 'ios', 'host_app_ephemeral'),
         ephemeralModuleDirectory,
+        plistParser: plistParser,
+        templateLocator: templateLocator,
+        templateRenderer: templateRenderer,
+        toolContext: toolContext,
       );
       if (hasPlugins(parent)) {
         await _overwriteFromTemplate(
-          globals.fs.path.join('module', 'ios', 'host_app_ephemeral_cocoapods'),
+          _fileSystem.path.join('module', 'ios', 'host_app_ephemeral_cocoapods'),
           ephemeralModuleDirectory,
+          plistParser: plistParser,
+          templateLocator: templateLocator,
+          templateRenderer: templateRenderer,
+          toolContext: toolContext,
         );
       }
     }
@@ -857,20 +1231,20 @@ def __lldb_init_module(debugger: lldb.SBDebugger, _):
   File get flutterPodspec => _flutterLibRoot.childDirectory('Flutter').childFile('Flutter.podspec');
 
   Directory get pluginRegistrantHost {
-    return isModule
+    return isEphemeralModule
         ? _flutterLibRoot.childDirectory('Flutter').childDirectory('FlutterPluginRegistrant')
         : hostAppRoot.childDirectory(XcodeBasedProject._defaultHostAppName);
   }
 
   File get pluginRegistrantHeader {
-    final Directory registryDirectory = isModule
+    final Directory registryDirectory = isEphemeralModule
         ? pluginRegistrantHost.childDirectory('Classes')
         : pluginRegistrantHost;
     return registryDirectory.childFile('GeneratedPluginRegistrant.h');
   }
 
   File get pluginRegistrantImplementation {
-    final Directory registryDirectory = isModule
+    final Directory registryDirectory = isEphemeralModule
         ? pluginRegistrantHost.childDirectory('Classes')
         : pluginRegistrantHost;
     return registryDirectory.childFile('GeneratedPluginRegistrant.m');
@@ -884,26 +1258,41 @@ def __lldb_init_module(debugger: lldb.SBDebugger, _):
     return ephemeralDirectory.childFile(_lldbPythonHelperTemplateName);
   }
 
-  Future<void> _overwriteFromTemplate(String path, Directory target) async {
+  Future<void> _overwriteFromTemplate(
+    String path,
+    Directory target, {
+    required PlistParser plistParser,
+    required TemplateLocator templateLocator,
+    required TemplateRenderer templateRenderer,
+    required ToolContext toolContext,
+  }) async {
+    final ToolContext(
+      :Config config,
+      :FileSystemUtils fileSystemUtils,
+      :Platform platform,
+      :ProcessManager processManager,
+      :AnsiTerminal terminal,
+    ) = toolContext;
     final Template template = await Template.fromName(
       path,
-      fileSystem: globals.fs,
+      fileSystem: _fileSystem,
       templateManifest: null,
-      logger: globals.logger,
-      templateRenderer: globals.templateRenderer,
+      logger: _logger,
+      templateLocator: templateLocator,
+      templateRenderer: templateRenderer,
     );
     final String iosBundleIdentifier =
         parent.manifest.iosBundleIdentifier ?? 'com.example.${parent.manifest.appName}';
 
     final String? iosDevelopmentTeam = await getCodeSigningIdentityDevelopmentTeam(
-      processManager: globals.processManager,
-      platform: globals.platform,
-      logger: globals.logger,
-      config: globals.config,
-      terminal: globals.terminal,
-      fileSystem: globals.fs,
-      fileSystemUtils: globals.fsUtils,
-      plistParser: globals.plistParser,
+      processManager: processManager,
+      platform: platform,
+      logger: _logger,
+      config: config,
+      terminal: terminal,
+      fileSystem: _fileSystem,
+      fileSystemUtils: fileSystemUtils,
+      plistParser: plistParser,
     );
 
     final String projectName = parent.manifest.appName;
@@ -924,13 +1313,21 @@ def __lldb_init_module(debugger: lldb.SBDebugger, _):
 
 /// The macOS sub project.
 class MacOSProject extends XcodeBasedProject {
-  MacOSProject.fromFlutter(this.parent);
+  MacOSProject.fromFlutter(
+    this.parent, {
+    super.featureFlags,
+    super.xcode,
+    super.xcodeProjectInterpreter,
+  });
 
   @override
   final FlutterProject parent;
 
   @override
   String get pluginConfigKey => MacOSPlugin.kConfigKey;
+
+  @override
+  FlutterDarwinPlatform get darwinPlatform => FlutterDarwinPlatform.macos;
 
   @override
   bool existsSync() => hostAppRoot.existsSync();
@@ -969,17 +1366,30 @@ class MacOSProject extends XcodeBasedProject {
   /// scheme's target.
   File get nameFile => ephemeralDirectory.childFile('.app_filename');
 
-  Future<void> ensureReadyForPlatformSpecificTooling() async {
+  Future<void> ensureReadyForPlatformSpecificTooling({required ToolContext toolContext}) async {
     // TODO(stuartmorgan): Add create-from-template logic here.
-    await _updateGeneratedXcodeConfigIfNeeded();
+    await _updateGeneratedXcodeConfigIfNeeded(toolContext: toolContext);
+    _ensureFileListsExist();
   }
 
-  Future<void> _updateGeneratedXcodeConfigIfNeeded() async {
-    if (globals.cache.isOlderThanToolsStamp(generatedXcodePropertiesFile)) {
+  /// Xcode refuses to build the Flutter Assemble target when these file lists
+  /// are missing, so create them before the project is opened in Xcode.
+  /// See https://github.com/flutter/flutter/issues/115804.
+  void _ensureFileListsExist() {
+    for (final fileList in <File>[inputFileList, outputFileList]) {
+      if (!fileList.existsSync()) {
+        fileList.createSync(recursive: true);
+      }
+    }
+  }
+
+  Future<void> _updateGeneratedXcodeConfigIfNeeded({required ToolContext toolContext}) async {
+    if (toolContext.cache.isOlderThanToolsStamp(generatedXcodePropertiesFile)) {
       await xcode.updateGeneratedXcodeProperties(
         project: parent,
         buildInfo: BuildInfo.dummy,
         useMacOSConfig: true,
+        toolContext: toolContext,
       );
     }
   }

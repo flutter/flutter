@@ -10,10 +10,9 @@ library;
 
 import 'dart:ui' show Brightness, Color, ColorSpace;
 
-import '../../foundation.dart';
-import '../widgets/basic.dart';
-import '../widgets/framework.dart';
-import '../widgets/media_query.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
+
 import 'interface_level.dart';
 import 'theme.dart';
 
@@ -1090,11 +1089,11 @@ class CupertinoDynamicColor with Diagnosticable implements Color {
   @override
   String toString({DiagnosticLevel minLevel = DiagnosticLevel.info}) {
     String toString(String name, Color color) {
-      final String marker = color == _effectiveColor ? '*' : '';
+      final marker = color == _effectiveColor ? '*' : '';
       return '$marker$name = $color$marker';
     }
 
-    final List<String> xs = <String>[
+    final xs = <String>[
       toString('color', color),
       if (_isPlatformBrightnessDependent) toString('darkColor', darkColor),
       if (_isHighContrastDependent) toString('highContrastColor', highContrastColor),

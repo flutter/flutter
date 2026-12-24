@@ -23,11 +23,9 @@ class VMServiceFlutterDriver extends FlutterDriver {
   VMServiceFlutterDriver.connectedTo(
     this._serviceClient,
     this._appIsolate, {
-    bool printCommunication = false,
-    bool logCommunicationToFile = true,
-  }) : _printCommunication = printCommunication,
-       _logCommunicationToFile = logCommunicationToFile,
-       _driverId = _nextDriverId++ {
+    this._printCommunication = false,
+    this._logCommunicationToFile = true,
+  }) : _driverId = _nextDriverId++ {
     _logFilePathName = p.join(testOutputsDirectory, 'flutter_driver_commands_$_driverId.log');
   }
 
@@ -133,7 +131,7 @@ class VMServiceFlutterDriver extends FlutterDriver {
           'event which is incorrect.',
     );
 
-    final VMServiceFlutterDriver driver = VMServiceFlutterDriver.connectedTo(
+    final driver = VMServiceFlutterDriver.connectedTo(
       client,
       isolate,
       printCommunication: printCommunication,
@@ -156,7 +154,7 @@ class VMServiceFlutterDriver extends FlutterDriver {
       }
 
       return client.resume(isolate.id!).catchError((Object e) {
-        const int vmMustBePausedCode = 101;
+        const vmMustBePausedCode = 101;
         if (e is vms.RPCError && e.code == vmMustBePausedCode) {
           // No biggie; something else must have resumed the isolate
           _log(
@@ -190,7 +188,7 @@ class VMServiceFlutterDriver extends FlutterDriver {
         return Completer<void>().future;
       });
 
-      final Completer<void> extensionAdded = Completer<void>();
+      final extensionAdded = Completer<void>();
       late StreamSubscription<vms.Event> isolateAddedSubscription;
 
       isolateAddedSubscription = client.onIsolateEvent.listen(
@@ -302,7 +300,7 @@ class VMServiceFlutterDriver extends FlutterDriver {
   ///
   /// If you used the [registerExtension] API to instrument your application,
   /// you can use this [vms.Isolate] to call these extension methods via
-  /// [vms.Isolate.invokeExtension].
+  /// [vms.VmService.callServiceExtension].
   final vms.Isolate _appIsolate;
 
   /// Whether to print communication between host and app to `stdout`.
@@ -407,10 +405,10 @@ class VMServiceFlutterDriver extends FlutterDriver {
         final vms.Timeline timeline = await _serviceClient.getVMTimeline();
         return Timeline.fromJson(timeline.json!);
       }
-      const int kSecondInMicros = 1000000;
+      const kSecondInMicros = 1000000;
       int currentStart = startTime;
       int currentEnd = startTime + kSecondInMicros; // 1 second of timeline
-      final List<Map<String, Object?>?> chunks = <Map<String, Object?>?>[];
+      final chunks = <Map<String, Object?>?>[];
       do {
         final vms.Timeline chunk = await _serviceClient.getVMTimeline(
           timeOriginMicros: currentStart,
@@ -435,7 +433,7 @@ class VMServiceFlutterDriver extends FlutterDriver {
 
   Future<bool> _isPrecompiledMode() async {
     final List<Map<String, dynamic>> flags = await getVmFlags();
-    for (final Map<String, dynamic> flag in flags) {
+    for (final flag in flags) {
       if (flag['name'] == 'precompiled_mode') {
         return flag['valueAsString'] == 'true';
       }
@@ -483,8 +481,7 @@ class VMServiceFlutterDriver extends FlutterDriver {
       await _warnIfSlow<vms.Success>(
         future: _serviceClient.clearVMTimeline(),
         timeout: timeout,
-        message:
-            'VM is taking an unusually long time to respond to being told to clear its timeline buffer...',
+        message: 'VM is taking an unusually long time to respond to being told to clear its timeline buffer...',
       );
     } catch (error, stackTrace) {
       throw DriverError('Failed to clear event timeline due to remote error', error, stackTrace);
@@ -520,7 +517,7 @@ void restoreVmServiceConnectFunction() {
 
 String _getWebSocketUrl(String url) {
   Uri uri = Uri.parse(url);
-  final List<String> pathSegments = <String>[
+  final pathSegments = <String>[
     // If there's an authentication code (default), we need to add it to our path.
     if (uri.pathSegments.isNotEmpty) uri.pathSegments.first,
     'ws',
@@ -535,18 +532,18 @@ String _getWebSocketUrl(String url) {
 /// the [vms.VmService].
 Future<vms.VmService> _waitAndConnect(String url, Map<String, dynamic>? headers) async {
   final String webSocketUrl = _getWebSocketUrl(url);
-  int attempts = 0;
+  var attempts = 0;
   WebSocket? socket;
   while (true) {
     try {
       socket = await WebSocket.connect(webSocketUrl, headers: headers);
-      final StreamController<dynamic> controller = StreamController<dynamic>();
-      final Completer<void> streamClosedCompleter = Completer<void>();
+      final controller = StreamController<dynamic>();
+      final streamClosedCompleter = Completer<void>();
       socket.listen(
         (dynamic data) => controller.add(data),
         onDone: () => streamClosedCompleter.complete(),
       );
-      final vms.VmService service = vms.VmService(
+      final service = vms.VmService(
         controller.stream,
         socket.add,
         disposeHandler: () => socket!.close(),
@@ -606,7 +603,8 @@ Future<T> _warnIfSlow<T>({
   required Duration timeout,
   required String message,
 }) async {
-  final Completer<void> completer = Completer<void>();
+  final completer = Completer<void>();
+  // ignore: unawaited_futures
   completer.future.timeout(
     timeout,
     onTimeout: () {
@@ -625,5 +623,7 @@ Future<T> _warnIfSlow<T>({
 }
 
 /// A function that connects to a Dart VM service given the `url` and `headers`.
-typedef VMServiceConnectFunction =
-    Future<vms.VmService> Function(String url, Map<String, dynamic>? headers);
+typedef VMServiceConnectFunction = Future<vms.VmService> Function(
+  String url,
+  Map<String, dynamic>? headers,
+);

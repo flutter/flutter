@@ -90,6 +90,14 @@ const int kPSHeightIndex = 9;
 const int kPSStrutStyleIndex = 10;
 const int kPSEllipsisIndex = 11;
 const int kPSLocaleIndex = 12;
+// render_soft_hyphens is the first field whose mask bit and encode slot differ:
+// it claims the next free mask bit (13), but stores its value in the next free
+// encode slot (7), since slots 7-12 are reused only as mask-bit positions.
+const int kPSRenderSoftHyphensIndex = 13;
+const int kPSRenderSoftHyphensEncodeIndex = 7;
+// Like ellipsis, soft_hyphen_string is passed separately and only claims a
+// mask bit.
+const int kPSSoftHyphenStringIndex = 14;
 
 const int kPSTextAlignMask = 1 << kPSTextAlignIndex;
 const int kPSTextDirectionMask = 1 << kPSTextDirectionIndex;
@@ -103,6 +111,8 @@ const int kPSTextHeightBehaviorMask = 1 << kPSTextHeightBehaviorIndex;
 const int kPSStrutStyleMask = 1 << kPSStrutStyleIndex;
 const int kPSEllipsisMask = 1 << kPSEllipsisIndex;
 const int kPSLocaleMask = 1 << kPSLocaleIndex;
+const int kPSRenderSoftHyphensMask = 1 << kPSRenderSoftHyphensIndex;
+const int kPSSoftHyphenStringMask = 1 << kPSSoftHyphenStringIndex;
 
 // TextShadows decoding
 
@@ -153,11 +163,12 @@ void ParagraphBuilder::Create(Dart_Handle wrapper,
                               double fontSize,
                               double height,
                               const std::u16string& ellipsis,
-                              const std::string& locale) {
+                              const std::string& locale,
+                              const std::u16string& softHyphenString) {
   UIDartState::ThrowIfUIOperationsProhibited();
   auto res = fml::MakeRefCounted<ParagraphBuilder>(
       encoded_handle, strutData, fontFamily, strutFontFamilies, fontSize,
-      height, ellipsis, locale);
+      height, ellipsis, locale, softHyphenString);
   res->AssociateWithDartWrapper(wrapper);
 }
 
@@ -176,29 +187,23 @@ void decodeStrut(Dart_Handle strut_data,
   }
   paragraph_style.strut_enabled = true;
 
-  const uint8_t* uint8_data = static_cast<const uint8_t*>(byte_data.data());
-  uint8_t mask = uint8_data[0];
+  const int32_t* int32_data = static_cast<const int32_t*>(byte_data.data());
+  int32_t mask = int32_data[0];
 
-  // Data is stored in order of increasing size, eg, 8 bit ints will be before
-  // any 32 bit ints. In addition, the order of decoding is the same order
-  // as it is encoded, and the order is used to maintain consistency.
-  size_t byte_count = 1;
+  size_t int32_count = 1;
   if (mask & kSFontWeightMask) {
-    paragraph_style.strut_font_weight =
-        static_cast<txt::FontWeight>(uint8_data[byte_count++]);
+    paragraph_style.strut_font_weight = int32_data[int32_count++];
   }
   if (mask & kSFontStyleMask) {
     paragraph_style.strut_font_style =
-        static_cast<txt::FontStyle>(uint8_data[byte_count++]);
+        static_cast<txt::FontStyle>(int32_data[int32_count++]);
   }
 
   paragraph_style.strut_half_leading = mask & kSLeadingDistributionMask;
 
   std::vector<float> float_data;
-  float_data.resize((byte_data.length_in_bytes() - byte_count) / 4);
-  memcpy(float_data.data(),
-         static_cast<const char*>(byte_data.data()) + byte_count,
-         byte_data.length_in_bytes() - byte_count);
+  float_data.resize((byte_data.length_in_bytes() / 4) - int32_count);
+  memcpy(float_data.data(), int32_data + int32_count, float_data.size() * 4);
   size_t float_count = 0;
   if (mask & kSFontSizeMask) {
     paragraph_style.strut_font_size = float_data[float_count++];
@@ -232,7 +237,8 @@ ParagraphBuilder::ParagraphBuilder(
     double fontSize,
     double height,
     const std::u16string& ellipsis,
-    const std::string& locale) {
+    const std::string& locale,
+    const std::u16string& softHyphenString) {
   int32_t mask = 0;
   txt::ParagraphStyle style;
   {
@@ -251,8 +257,7 @@ ParagraphBuilder::ParagraphBuilder(
     }
 
     if (mask & kPSFontWeightMask) {
-      style.font_weight =
-          static_cast<txt::FontWeight>(encoded[kPSFontWeightIndex]);
+      style.font_weight = encoded[kPSFontWeightIndex];
     }
 
     if (mask & kPSFontStyleMask) {
@@ -280,6 +285,12 @@ ParagraphBuilder::ParagraphBuilder(
     if (mask & kPSMaxLinesMask) {
       style.max_lines = encoded[kPSMaxLinesIndex];
     }
+
+    if (mask & kPSRenderSoftHyphensMask) {
+      // Hyphens.manual (0) renders the soft hyphen glyph; Hyphens.hidden (1)
+      // suppresses it.
+      style.render_soft_hyphens = encoded[kPSRenderSoftHyphensEncodeIndex] == 0;
+    }
   }
 
   if (mask & kPSStrutStyleMask) {
@@ -292,6 +303,10 @@ ParagraphBuilder::ParagraphBuilder(
 
   if (mask & kPSLocaleMask) {
     style.locale = locale;
+  }
+
+  if (mask & kPSSoftHyphenStringMask) {
+    style.soft_hyphen_string = softHyphenString;
   }
 
   FontCollection& font_collection = UIDartState::Current()
@@ -423,8 +438,7 @@ void ParagraphBuilder::pushStyle(const tonic::Int32List& encoded,
   if (mask & (kTSFontWeightMask | kTSFontStyleMask | kTSFontSizeMask |
               kTSLetterSpacingMask | kTSWordSpacingMask)) {
     if (mask & kTSFontWeightMask) {
-      style.font_weight =
-          static_cast<txt::FontWeight>(encoded[kTSFontWeightIndex]);
+      style.font_weight = encoded[kTSFontWeightIndex];
     }
 
     if (mask & kTSFontStyleMask) {

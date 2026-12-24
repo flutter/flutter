@@ -13,17 +13,17 @@ import 'dart:ui' as ui;
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../widgets/semantics_tester.dart';
+import 'list_tile_tester.dart';
 
 void main() {
   testWidgets('Switch can toggle on tap', (WidgetTester tester) async {
     final Key switchKey = UniqueKey();
-    bool value = false;
+    var value = false;
     await tester.pumpWidget(
       Directionality(
         textDirection: TextDirection.ltr,
@@ -52,7 +52,7 @@ void main() {
   });
 
   testWidgets('CupertinoSwitch can be toggled by keyboard shortcuts', (WidgetTester tester) async {
-    bool value = true;
+    var value = true;
     Widget buildApp({bool enabled = true}) {
       return CupertinoApp(
         home: CupertinoPageScaffold(
@@ -89,147 +89,141 @@ void main() {
     expect(value, isTrue);
   });
 
-  testWidgets(
-    'Switch emits light haptic vibration on tap',
-    (WidgetTester tester) async {
-      final Key switchKey = UniqueKey();
-      bool value = false;
+  testWidgets('Switch emits light haptic vibration on tap', (WidgetTester tester) async {
+    final Key switchKey = UniqueKey();
+    var value = false;
 
-      final List<MethodCall> log = <MethodCall>[];
+    final log = <MethodCall>[];
 
-      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (
-        MethodCall methodCall,
-      ) async {
-        log.add(methodCall);
-        return null;
-      });
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (
+      MethodCall methodCall,
+    ) async {
+      log.add(methodCall);
+      return null;
+    });
 
-      await tester.pumpWidget(
-        Directionality(
-          textDirection: TextDirection.ltr,
-          child: StatefulBuilder(
-            builder: (BuildContext context, StateSetter setState) {
-              return Center(
-                child: CupertinoSwitch(
-                  key: switchKey,
-                  value: value,
-                  dragStartBehavior: DragStartBehavior.down,
-                  onChanged: (bool newValue) {
-                    setState(() {
-                      value = newValue;
-                    });
-                  },
-                ),
-              );
-            },
-          ),
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: StatefulBuilder(
+          builder: (BuildContext context, StateSetter setState) {
+            return Center(
+              child: CupertinoSwitch(
+                key: switchKey,
+                value: value,
+                dragStartBehavior: DragStartBehavior.down,
+                onChanged: (bool newValue) {
+                  setState(() {
+                    value = newValue;
+                  });
+                },
+              ),
+            );
+          },
         ),
-      );
+      ),
+    );
 
-      await tester.tap(find.byKey(switchKey));
-      await tester.pump();
+    await tester.tap(find.byKey(switchKey));
+    await tester.pump();
 
-      expect(log, hasLength(1));
-      expect(
-        log.single,
-        isMethodCall('HapticFeedback.vibrate', arguments: 'HapticFeedbackType.lightImpact'),
-      );
-    },
-    variant: TargetPlatformVariant.only(TargetPlatform.iOS),
-  );
+    expect(log, hasLength(1));
+    expect(
+      log.single,
+      isMethodCall('HapticFeedback.vibrate', arguments: 'HapticFeedbackType.lightImpact'),
+    );
+  }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 
-  testWidgets(
-    'Using other widgets that rebuild the switch will not cause vibrations',
-    (WidgetTester tester) async {
-      final Key switchKey = UniqueKey();
-      final Key switchKey2 = UniqueKey();
-      bool value = false;
-      bool value2 = false;
-      final List<MethodCall> log = <MethodCall>[];
+  testWidgets('Using other widgets that rebuild the switch will not cause vibrations', (
+    WidgetTester tester,
+  ) async {
+    final Key switchKey = UniqueKey();
+    final Key switchKey2 = UniqueKey();
+    var value = false;
+    var value2 = false;
+    final log = <MethodCall>[];
 
-      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (
-        MethodCall methodCall,
-      ) async {
-        log.add(methodCall);
-        return null;
-      });
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (
+      MethodCall methodCall,
+    ) async {
+      log.add(methodCall);
+      return null;
+    });
 
-      await tester.pumpWidget(
-        Directionality(
-          textDirection: TextDirection.ltr,
-          child: StatefulBuilder(
-            builder: (BuildContext context, StateSetter setState) {
-              return Center(
-                child: Column(
-                  children: <Widget>[
-                    CupertinoSwitch(
-                      key: switchKey,
-                      value: value,
-                      onChanged: (bool newValue) {
-                        setState(() {
-                          value = newValue;
-                        });
-                      },
-                    ),
-                    CupertinoSwitch(
-                      key: switchKey2,
-                      value: value2,
-                      onChanged: (bool newValue) {
-                        setState(() {
-                          value2 = newValue;
-                        });
-                      },
-                    ),
-                  ],
-                ),
-              );
-            },
-          ),
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: StatefulBuilder(
+          builder: (BuildContext context, StateSetter setState) {
+            return Center(
+              child: Column(
+                children: <Widget>[
+                  CupertinoSwitch(
+                    key: switchKey,
+                    value: value,
+                    onChanged: (bool newValue) {
+                      setState(() {
+                        value = newValue;
+                      });
+                    },
+                  ),
+                  CupertinoSwitch(
+                    key: switchKey2,
+                    value: value2,
+                    onChanged: (bool newValue) {
+                      setState(() {
+                        value2 = newValue;
+                      });
+                    },
+                  ),
+                ],
+              ),
+            );
+          },
         ),
-      );
+      ),
+    );
 
-      await tester.tap(find.byKey(switchKey));
-      await tester.pump();
+    await tester.tap(find.byKey(switchKey));
+    await tester.pump();
 
-      expect(log, hasLength(1));
-      expect(
-        log[0],
-        isMethodCall('HapticFeedback.vibrate', arguments: 'HapticFeedbackType.lightImpact'),
-      );
+    expect(log, hasLength(1));
+    expect(
+      log[0],
+      isMethodCall('HapticFeedback.vibrate', arguments: 'HapticFeedbackType.lightImpact'),
+    );
 
-      await tester.tap(find.byKey(switchKey2));
-      await tester.pump();
+    await tester.tap(find.byKey(switchKey2));
+    await tester.pump();
 
-      expect(log, hasLength(2));
-      expect(
-        log[1],
-        isMethodCall('HapticFeedback.vibrate', arguments: 'HapticFeedbackType.lightImpact'),
-      );
+    expect(log, hasLength(2));
+    expect(
+      log[1],
+      isMethodCall('HapticFeedback.vibrate', arguments: 'HapticFeedbackType.lightImpact'),
+    );
 
-      await tester.tap(find.byKey(switchKey));
-      await tester.pump();
+    await tester.tap(find.byKey(switchKey));
+    await tester.pump();
 
-      expect(log, hasLength(3));
-      expect(
-        log[2],
-        isMethodCall('HapticFeedback.vibrate', arguments: 'HapticFeedbackType.lightImpact'),
-      );
+    expect(log, hasLength(3));
+    expect(
+      log[2],
+      isMethodCall('HapticFeedback.vibrate', arguments: 'HapticFeedbackType.lightImpact'),
+    );
 
-      await tester.tap(find.byKey(switchKey2));
-      await tester.pump();
+    await tester.tap(find.byKey(switchKey2));
+    await tester.pump();
 
-      expect(log, hasLength(4));
-      expect(
-        log[3],
-        isMethodCall('HapticFeedback.vibrate', arguments: 'HapticFeedbackType.lightImpact'),
-      );
-    },
-    variant: TargetPlatformVariant.only(TargetPlatform.iOS),
-  );
+    expect(log, hasLength(4));
+    expect(
+      log[3],
+      isMethodCall('HapticFeedback.vibrate', arguments: 'HapticFeedbackType.lightImpact'),
+    );
+  }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 
   testWidgets('Haptic vibration triggers on drag', (WidgetTester tester) async {
-    bool value = false;
-    final List<MethodCall> log = <MethodCall>[];
+    var value = false;
+    final log = <MethodCall>[];
 
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (
       MethodCall methodCall,
@@ -259,7 +253,7 @@ void main() {
       ),
     );
 
-    await tester.drag(find.byType(CupertinoSwitch), const Offset(30.0, 0.0));
+    await tester.drag(find.byType(CupertinoSwitch), const Offset(56.0, 0.0));
     expect(value, isTrue);
     await tester.pump();
 
@@ -270,66 +264,64 @@ void main() {
     );
   }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 
-  testWidgets(
-    'No haptic vibration triggers from a programmatic value change',
-    (WidgetTester tester) async {
-      final Key switchKey = UniqueKey();
-      bool value = false;
+  testWidgets('No haptic vibration triggers from a programmatic value change', (
+    WidgetTester tester,
+  ) async {
+    final Key switchKey = UniqueKey();
+    var value = false;
 
-      final List<MethodCall> log = <MethodCall>[];
-      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (
-        MethodCall methodCall,
-      ) async {
-        log.add(methodCall);
-        return null;
-      });
+    final log = <MethodCall>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (
+      MethodCall methodCall,
+    ) async {
+      log.add(methodCall);
+      return null;
+    });
 
-      await tester.pumpWidget(
-        Directionality(
-          textDirection: TextDirection.ltr,
-          child: StatefulBuilder(
-            builder: (BuildContext context, StateSetter setState) {
-              return Center(
-                child: Column(
-                  children: <Widget>[
-                    CupertinoButton(
-                      child: const Text('Button'),
-                      onPressed: () {
-                        setState(() {
-                          value = !value;
-                        });
-                      },
-                    ),
-                    CupertinoSwitch(
-                      key: switchKey,
-                      value: value,
-                      onChanged: (bool newValue) {
-                        setState(() {
-                          value = newValue;
-                        });
-                      },
-                    ),
-                  ],
-                ),
-              );
-            },
-          ),
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: StatefulBuilder(
+          builder: (BuildContext context, StateSetter setState) {
+            return Center(
+              child: Column(
+                children: <Widget>[
+                  CupertinoButton(
+                    child: const Text('Button'),
+                    onPressed: () {
+                      setState(() {
+                        value = !value;
+                      });
+                    },
+                  ),
+                  CupertinoSwitch(
+                    key: switchKey,
+                    value: value,
+                    onChanged: (bool newValue) {
+                      setState(() {
+                        value = newValue;
+                      });
+                    },
+                  ),
+                ],
+              ),
+            );
+          },
         ),
-      );
+      ),
+    );
 
-      expect(value, isFalse);
+    expect(value, isFalse);
 
-      await tester.tap(find.byType(CupertinoButton));
-      expect(value, isTrue);
-      await tester.pump();
+    await tester.tap(find.byType(CupertinoButton));
+    expect(value, isTrue);
+    await tester.pump();
 
-      expect(log, hasLength(0));
-    },
-    variant: TargetPlatformVariant.only(TargetPlatform.iOS),
-  );
+    expect(log, hasLength(0));
+  }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 
   testWidgets('Switch can drag (LTR)', (WidgetTester tester) async {
-    bool value = false;
+    var value = false;
 
     await tester.pumpWidget(
       Directionality(
@@ -353,27 +345,27 @@ void main() {
 
     expect(value, isFalse);
 
-    await tester.drag(find.byType(CupertinoSwitch), const Offset(-48.0, 0.0));
+    await tester.drag(find.byType(CupertinoSwitch), const Offset(-56.0, 0.0));
 
     expect(value, isFalse);
 
-    await tester.drag(find.byType(CupertinoSwitch), const Offset(48.0, 0.0));
+    await tester.drag(find.byType(CupertinoSwitch), const Offset(56.0, 0.0));
 
     expect(value, isTrue);
 
     await tester.pump();
-    await tester.drag(find.byType(CupertinoSwitch), const Offset(48.0, 0.0));
+    await tester.drag(find.byType(CupertinoSwitch), const Offset(56.0, 0.0));
 
     expect(value, isTrue);
 
     await tester.pump();
-    await tester.drag(find.byType(CupertinoSwitch), const Offset(-48.0, 0.0));
+    await tester.drag(find.byType(CupertinoSwitch), const Offset(-56.0, 0.0));
 
     expect(value, isFalse);
   });
 
   testWidgets('Switch can drag with dragStartBehavior', (WidgetTester tester) async {
-    bool value = false;
+    var value = false;
 
     await tester.pumpWidget(
       Directionality(
@@ -397,16 +389,16 @@ void main() {
     );
 
     expect(value, isFalse);
-    await tester.drag(find.byType(CupertinoSwitch), const Offset(-30.0, 0.0));
+    await tester.drag(find.byType(CupertinoSwitch), const Offset(-56.0, 0.0));
     expect(value, isFalse);
 
-    await tester.drag(find.byType(CupertinoSwitch), const Offset(30.0, 0.0));
+    await tester.drag(find.byType(CupertinoSwitch), const Offset(56.0, 0.0));
     expect(value, isTrue);
     await tester.pump();
-    await tester.drag(find.byType(CupertinoSwitch), const Offset(30.0, 0.0));
+    await tester.drag(find.byType(CupertinoSwitch), const Offset(56.0, 0.0));
     expect(value, isTrue);
     await tester.pump();
-    await tester.drag(find.byType(CupertinoSwitch), const Offset(-30.0, 0.0));
+    await tester.drag(find.byType(CupertinoSwitch), const Offset(-56.0, 0.0));
     expect(value, isFalse);
 
     await tester.pumpWidget(
@@ -436,7 +428,7 @@ void main() {
     // We have to execute the drag in two frames because the first update will
     // just set the start position.
     await gesture.moveBy(const Offset(20.0, 0.0));
-    await gesture.moveBy(const Offset(20.0, 0.0));
+    await gesture.moveBy(const Offset(36.0, 0.0));
     expect(value, isFalse);
     await gesture.up();
     expect(value, isTrue);
@@ -444,14 +436,14 @@ void main() {
 
     gesture = await tester.startGesture(switchRect.center);
     await gesture.moveBy(const Offset(20.0, 0.0));
-    await gesture.moveBy(const Offset(20.0, 0.0));
+    await gesture.moveBy(const Offset(36.0, 0.0));
     expect(value, isTrue);
     await gesture.up();
     await tester.pump();
 
     gesture = await tester.startGesture(switchRect.center);
     await gesture.moveBy(const Offset(-20.0, 0.0));
-    await gesture.moveBy(const Offset(-20.0, 0.0));
+    await gesture.moveBy(const Offset(-36.0, 0.0));
     expect(value, isTrue);
     await gesture.up();
     expect(value, isFalse);
@@ -459,7 +451,7 @@ void main() {
   });
 
   testWidgets('Switch can drag (RTL)', (WidgetTester tester) async {
-    bool value = false;
+    var value = false;
 
     await tester.pumpWidget(
       Directionality(
@@ -484,44 +476,44 @@ void main() {
 
     expect(value, isFalse);
 
-    await tester.drag(find.byType(CupertinoSwitch), const Offset(30.0, 0.0));
+    await tester.drag(find.byType(CupertinoSwitch), const Offset(56.0, 0.0));
 
     expect(value, isFalse);
 
-    await tester.drag(find.byType(CupertinoSwitch), const Offset(-30.0, 0.0));
+    await tester.drag(find.byType(CupertinoSwitch), const Offset(-56.0, 0.0));
 
     expect(value, isTrue);
 
     await tester.pump();
-    await tester.drag(find.byType(CupertinoSwitch), const Offset(-30.0, 0.0));
+    await tester.drag(find.byType(CupertinoSwitch), const Offset(-56.0, 0.0));
 
     expect(value, isTrue);
 
     await tester.pump();
-    await tester.drag(find.byType(CupertinoSwitch), const Offset(30.0, 0.0));
+    await tester.drag(find.byType(CupertinoSwitch), const Offset(56.0, 0.0));
 
     expect(value, isFalse);
   });
 
   testWidgets('can veto switch dragging result', (WidgetTester tester) async {
-    bool value = false;
+    var value = false;
 
     await tester.pumpWidget(
       Directionality(
         textDirection: TextDirection.ltr,
         child: StatefulBuilder(
           builder: (BuildContext context, StateSetter setState) {
-            return Material(
-              child: Center(
-                child: CupertinoSwitch(
-                  dragStartBehavior: DragStartBehavior.down,
-                  value: value,
-                  onChanged: (bool newValue) {
-                    setState(() {
-                      value = value || newValue;
-                    });
-                  },
-                ),
+            return Center(
+              child: CupertinoSwitch(
+                dragStartBehavior: DragStartBehavior.down,
+                value: value,
+                onChanged: (bool newValue) {
+                  setState(() {
+                    // Once the value is true, it remains true, meaning the
+                    // switch cannot be toggled off.
+                    value = value || newValue;
+                  });
+                },
               ),
             );
           },
@@ -533,48 +525,132 @@ void main() {
     TestGesture gesture = await tester.startGesture(
       tester.getRect(find.byType(CupertinoSwitch)).center,
     );
-    await gesture.moveBy(const Offset(kTouchSlop + 0.1, 0.0));
-    await tester.pump();
-    await gesture.moveBy(const Offset(-kTouchSlop + 5.1, 0.0));
+    await gesture.moveBy(const Offset(21.0, 0.0));
     await tester.pump();
     await gesture.up();
     await tester.pump();
     expect(value, isFalse);
-    final CurvedAnimation position =
+    final position =
         (tester.state(find.byType(CupertinoSwitch)) as dynamic).position as CurvedAnimation;
-    expect(position.value, lessThan(0.5));
-    await tester.pump();
+    expect(position.value, 0.0);
     await tester.pumpAndSettle();
     expect(value, isFalse);
-    expect(position.value, 0);
+    expect(position.value, 0.0);
 
     // Move past the middle.
     gesture = await tester.startGesture(tester.getRect(find.byType(CupertinoSwitch)).center);
-    await gesture.moveBy(const Offset(kTouchSlop + 0.1, 0.0));
+    await gesture.moveBy(const Offset(36.0, 0.0));
     await tester.pump();
     await gesture.up();
     await tester.pump();
     expect(value, isTrue);
-    expect(position.value, greaterThan(0.5));
+    expect(position.value, 0.0);
 
-    await tester.pump();
+    // Wait for the toggle animation to finish.
     await tester.pumpAndSettle();
     expect(value, isTrue);
     expect(position.value, 1.0);
 
     // Now move back to the left, the revert animation should play.
     gesture = await tester.startGesture(tester.getRect(find.byType(CupertinoSwitch)).center);
-    await gesture.moveBy(const Offset(-kTouchSlop - 0.1, 0.0));
+    await gesture.moveBy(const Offset(-36.0, 0.0));
     await tester.pump();
     await gesture.up();
     await tester.pump();
     expect(value, isTrue);
-    expect(position.value, lessThan(0.5));
+    expect(position.value, 1.0);
 
-    await tester.pump();
+    // Wait for the revert animation to finish.
     await tester.pumpAndSettle();
     expect(value, isTrue);
     expect(position.value, 1.0);
+  });
+
+  testWidgets('Switch thumb snaps to the side on drag', (WidgetTester tester) async {
+    var value = false;
+
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: StatefulBuilder(
+          builder: (BuildContext context, StateSetter setState) {
+            return Center(
+              child: CupertinoSwitch(
+                dragStartBehavior: DragStartBehavior.down,
+                value: value,
+                onChanged: (bool newValue) {
+                  setState(() => value = newValue);
+                },
+              ),
+            );
+          },
+        ),
+      ),
+    );
+
+    Future<void> dragBy(TestGesture gesture, Offset offset) async {
+      // The distance required for a gesture to be considered a drag.
+      const double dragActivationDistance = kTouchSlop + 0.1;
+      await gesture.moveBy(const Offset(dragActivationDistance, 0));
+      await gesture.moveBy(const Offset(-dragActivationDistance, 0));
+      await gesture.moveBy(offset);
+    }
+
+    final Rect switchRect = tester.getRect(find.byType(CupertinoSwitch));
+    final position =
+        (tester.state(find.byType(CupertinoSwitch)) as dynamic).position as CurvedAnimation;
+
+    // Move to the right, not past the middle.
+    TestGesture gesture = await tester.startGesture(switchRect.center);
+    await dragBy(gesture, const Offset(35, 0));
+    expect(position.value, 0);
+    expect(value, false);
+    await tester.pumpAndSettle();
+    expect(position.value, 0);
+    expect(value, false);
+    await gesture.up();
+    await tester.pumpAndSettle();
+    expect(position.value, 0);
+    expect(value, false);
+
+    // Move to the right, past the middle.
+    gesture = await tester.startGesture(switchRect.center);
+    await dragBy(gesture, const Offset(36, 0));
+    expect(position.value, 0);
+    expect(value, false);
+    await tester.pumpAndSettle();
+    expect(position.value, 1);
+    expect(value, false);
+    await gesture.up();
+    await tester.pumpAndSettle();
+    expect(position.value, 1);
+    expect(value, true);
+
+    // Move to the left, not past the middle.
+    gesture = await tester.startGesture(switchRect.center);
+    await dragBy(gesture, const Offset(-35, 0));
+    expect(position.value, 1);
+    expect(value, true);
+    await tester.pumpAndSettle();
+    expect(position.value, 1);
+    expect(value, true);
+    await gesture.up();
+    await tester.pumpAndSettle();
+    expect(position.value, 1);
+    expect(value, true);
+
+    // Move to the left, past the middle.
+    gesture = await tester.startGesture(switchRect.center);
+    await dragBy(gesture, const Offset(-36, 0));
+    expect(position.value, 1);
+    expect(value, true);
+    await tester.pumpAndSettle();
+    expect(position.value, 0);
+    expect(value, true);
+    await gesture.up();
+    await tester.pumpAndSettle();
+    expect(position.value, 0);
+    expect(value, false);
   });
 
   testWidgets('Switch is translucent when disabled', (WidgetTester tester) async {
@@ -596,7 +672,7 @@ void main() {
   });
 
   testWidgets('Switch is using track color when set', (WidgetTester tester) async {
-    const Color trackColor = Color(0xFF00FF00);
+    const trackColor = Color(0xFF00FF00);
 
     await tester.pumpWidget(
       const Directionality(
@@ -639,7 +715,7 @@ void main() {
   });
 
   testWidgets('Switch is using thumb color when set', (WidgetTester tester) async {
-    const Color thumbColor = Color(0xFF000000);
+    const thumbColor = Color(0xFF000000);
     await tester.pumpWidget(
       const Directionality(
         textDirection: TextDirection.ltr,
@@ -663,9 +739,9 @@ void main() {
   });
 
   testWidgets('Switch can set active/inactive thumb colors', (WidgetTester tester) async {
-    bool value = false;
-    const Color activeThumbColor = Color(0xff00000A);
-    const Color inactiveThumbColor = Color(0xff00000B);
+    var value = false;
+    const activeThumbColor = Color(0xff00000A);
+    const inactiveThumbColor = Color(0xff00000B);
 
     await tester.pumpWidget(
       CupertinoApp(
@@ -702,7 +778,7 @@ void main() {
         ..rrect()
         ..rrect(color: inactiveThumbColor),
     );
-    await tester.drag(find.byType(CupertinoSwitch), const Offset(-30.0, 0.0));
+    await tester.drag(find.byType(CupertinoSwitch), const Offset(-56.0, 0.0));
     await tester.pump();
     expect(
       find.byType(CupertinoSwitch),
@@ -799,7 +875,7 @@ void main() {
     WidgetTester tester,
   ) async {
     final Key switchKey = UniqueKey();
-    bool value = false;
+    var value = false;
     await tester.pumpWidget(
       Directionality(
         textDirection: TextDirection.ltr,
@@ -863,7 +939,7 @@ void main() {
     WidgetTester tester,
   ) async {
     final Key switchKey = UniqueKey();
-    bool value = false;
+    var value = false;
     await tester.pumpWidget(
       MediaQuery(
         data: const MediaQueryData(onOffSwitchLabels: true),
@@ -916,7 +992,7 @@ void main() {
     'Switch renders switch labels correctly before, during, and after being tapped in high contrast',
     (WidgetTester tester) async {
       final Key switchKey = UniqueKey();
-      bool value = false;
+      var value = false;
       await tester.pumpWidget(
         MediaQuery(
           data: const MediaQueryData(onOffSwitchLabels: true, highContrast: true),
@@ -970,7 +1046,7 @@ void main() {
     'Switch renders switch labels correctly before, during, and after being tapped with direction rtl',
     (WidgetTester tester) async {
       final Key switchKey = UniqueKey();
-      bool value = false;
+      var value = false;
       await tester.pumpWidget(
         MediaQuery(
           data: const MediaQueryData(onOffSwitchLabels: true),
@@ -1022,7 +1098,7 @@ void main() {
 
   testWidgets('Switch renders correctly in dark mode', (WidgetTester tester) async {
     final Key switchKey = UniqueKey();
-    bool value = false;
+    var value = false;
     await tester.pumpWidget(
       MediaQuery(
         data: const MediaQueryData(platformBrightness: Brightness.dark),
@@ -1061,10 +1137,10 @@ void main() {
 
   testWidgets('Switch can apply the ambient theme and be opted out', (WidgetTester tester) async {
     final Key switchKey = UniqueKey();
-    bool value = false;
+    var value = false;
     await tester.pumpWidget(
       CupertinoTheme(
-        data: const CupertinoThemeData(primaryColor: Colors.amber, applyThemeToAll: true),
+        data: const CupertinoThemeData(primaryColor: Color(0xFFFFC107), applyThemeToAll: true),
         child: Directionality(
           textDirection: TextDirection.ltr,
           child: StatefulBuilder(
@@ -1116,7 +1192,7 @@ void main() {
   testWidgets('Hovering over switch updates cursor to clickable on Web', (
     WidgetTester tester,
   ) async {
-    const bool value = false;
+    const value = false;
     // Disabled CupertinoSwitch does not update cursor on Web.
     await tester.pumpWidget(
       Directionality(
@@ -1181,8 +1257,8 @@ void main() {
   });
 
   testWidgets('Switch configures mouse cursor', (WidgetTester tester) async {
-    const bool value = false;
-    const Offset switchSize = Offset(51.0, 31.0);
+    const value = false;
+    const switchSize = Offset(51.0, 31.0);
     await tester.pumpWidget(
       Directionality(
         textDirection: TextDirection.ltr,
@@ -1223,11 +1299,11 @@ void main() {
   testWidgets('CupertinoSwitch is focusable and has correct focus color', (
     WidgetTester tester,
   ) async {
-    final FocusNode focusNode = FocusNode(debugLabel: 'CupertinoSwitch');
+    final focusNode = FocusNode(debugLabel: 'CupertinoSwitch');
     addTearDown(focusNode.dispose);
     tester.binding.focusManager.highlightStrategy = FocusHighlightStrategy.alwaysTraditional;
-    bool value = true;
-    const Color focusColor = Color(0xffff0000);
+    var value = true;
+    const focusColor = Color(0xffff0000);
 
     Widget buildApp({bool enabled = true}) {
       return Directionality(
@@ -1307,9 +1383,9 @@ void main() {
   });
 
   testWidgets('CupertinoSwitch.onFocusChange callback', (WidgetTester tester) async {
-    final FocusNode focusNode = FocusNode(debugLabel: 'CupertinoSwitch');
+    final focusNode = FocusNode(debugLabel: 'CupertinoSwitch');
     addTearDown(focusNode.dispose);
-    bool focused = false;
+    var focused = false;
     await tester.pumpWidget(
       Directionality(
         textDirection: TextDirection.ltr,
@@ -1339,30 +1415,28 @@ void main() {
 
   testWidgets('Switch has semantic events', (WidgetTester tester) async {
     dynamic semanticEvent;
-    bool value = false;
+    var value = false;
     tester.binding.defaultBinaryMessenger.setMockDecodedMessageHandler<dynamic>(
       SystemChannels.accessibility,
       (dynamic message) async {
         semanticEvent = message;
       },
     );
-    final SemanticsTester semanticsTester = SemanticsTester(tester);
+    final semanticsTester = SemanticsTester(tester);
 
     await tester.pumpWidget(
       Directionality(
         textDirection: TextDirection.ltr,
         child: StatefulBuilder(
           builder: (BuildContext context, StateSetter setState) {
-            return Material(
-              child: Center(
-                child: CupertinoSwitch(
-                  value: value,
-                  onChanged: (bool newValue) {
-                    setState(() {
-                      value = newValue;
-                    });
-                  },
-                ),
+            return Center(
+              child: CupertinoSwitch(
+                value: value,
+                onChanged: (bool newValue) {
+                  setState(() {
+                    value = newValue;
+                  });
+                },
               ),
             );
           },
@@ -1391,14 +1465,14 @@ void main() {
     WidgetTester tester,
   ) async {
     dynamic semanticEvent;
-    bool value = false;
+    var value = false;
     tester.binding.defaultBinaryMessenger.setMockDecodedMessageHandler<dynamic>(
       SystemChannels.accessibility,
       (dynamic message) async {
         semanticEvent = message;
       },
     );
-    final SemanticsTester semanticsTester = SemanticsTester(tester);
+    final semanticsTester = SemanticsTester(tester);
 
     await tester.pumpWidget(
       CupertinoApp(
@@ -1410,15 +1484,12 @@ void main() {
               });
             }
 
-            return Material(
-              child: MergeSemantics(
-                child: ListTile(
-                  title: const Text('test'),
-                  onTap: () {
-                    onChanged(!value);
-                  },
-                  trailing: CupertinoSwitch(value: value, onChanged: onChanged),
-                ),
+            return MergeSemantics(
+              child: TestListTile(
+                title: CupertinoSwitch(value: value, onChanged: onChanged),
+                onTap: () {
+                  onChanged(!value);
+                },
               ),
             );
           },
@@ -1444,10 +1515,10 @@ void main() {
   });
 
   testWidgets('Track outline color resolves in active/enabled states', (WidgetTester tester) async {
-    const Color activeEnabledTrackOutlineColor = Color(0xFF000001);
-    const Color activeDisabledTrackOutlineColor = Color(0xFF000002);
-    const Color inactiveEnabledTrackOutlineColor = Color(0xFF000003);
-    const Color inactiveDisabledTrackOutlineColor = Color(0xFF000004);
+    const activeEnabledTrackOutlineColor = Color(0xFF000001);
+    const activeDisabledTrackOutlineColor = Color(0xFF000002);
+    const inactiveEnabledTrackOutlineColor = Color(0xFF000003);
+    const inactiveDisabledTrackOutlineColor = Color(0xFF000004);
 
     Color getTrackOutlineColor(Set<WidgetState> states) {
       if (states.contains(WidgetState.disabled)) {
@@ -1528,10 +1599,10 @@ void main() {
   testWidgets('Switch track outline color resolves in hovered/focused states', (
     WidgetTester tester,
   ) async {
-    final FocusNode focusNode = FocusNode(debugLabel: 'Switch');
+    final focusNode = FocusNode(debugLabel: 'Switch');
     tester.binding.focusManager.highlightStrategy = FocusHighlightStrategy.alwaysTraditional;
-    const Color hoveredTrackOutlineColor = Color(0xFF000001);
-    const Color focusedTrackOutlineColor = Color(0xFF000002);
+    const hoveredTrackOutlineColor = Color(0xFF000001);
+    const focusedTrackOutlineColor = Color(0xFF000002);
 
     Color getTrackOutlineColor(Set<WidgetState> states) {
       if (states.contains(WidgetState.hovered)) {
@@ -1540,7 +1611,7 @@ void main() {
       if (states.contains(WidgetState.focused)) {
         return focusedTrackOutlineColor;
       }
-      return Colors.transparent;
+      return const Color(0x00000000);
     }
 
     final WidgetStateProperty<Color> trackOutlineColor = WidgetStateColor.resolveWith(
@@ -1550,15 +1621,13 @@ void main() {
     Widget buildSwitch() {
       return Directionality(
         textDirection: TextDirection.rtl,
-        child: Material(
-          child: Center(
-            child: CupertinoSwitch(
-              focusNode: focusNode,
-              autofocus: true,
-              value: true,
-              trackOutlineColor: trackOutlineColor,
-              onChanged: (_) {},
-            ),
+        child: Center(
+          child: CupertinoSwitch(
+            focusNode: focusNode,
+            autofocus: true,
+            value: true,
+            trackOutlineColor: trackOutlineColor,
+            onChanged: (_) {},
           ),
         ),
       );
@@ -1593,10 +1662,10 @@ void main() {
   });
 
   testWidgets('Track outline width resolves in active/enabled states', (WidgetTester tester) async {
-    const double activeEnabledTrackOutlineWidth = 1.0;
-    const double activeDisabledTrackOutlineWidth = 2.0;
-    const double inactiveEnabledTrackOutlineWidth = 3.0;
-    const double inactiveDisabledTrackOutlineWidth = 4.0;
+    const activeEnabledTrackOutlineWidth = 1.0;
+    const activeDisabledTrackOutlineWidth = 2.0;
+    const inactiveEnabledTrackOutlineWidth = 3.0;
+    const inactiveDisabledTrackOutlineWidth = 4.0;
 
     double getTrackOutlineWidth(Set<WidgetState> states) {
       if (states.contains(WidgetState.disabled)) {
@@ -1680,10 +1749,10 @@ void main() {
   testWidgets('Switch track outline width resolves in hovered/focused states', (
     WidgetTester tester,
   ) async {
-    final FocusNode focusNode = FocusNode(debugLabel: 'Switch');
+    final focusNode = FocusNode(debugLabel: 'Switch');
     tester.binding.focusManager.highlightStrategy = FocusHighlightStrategy.alwaysTraditional;
-    const double hoveredTrackOutlineWidth = 4.0;
-    const double focusedTrackOutlineWidth = 6.0;
+    const hoveredTrackOutlineWidth = 4.0;
+    const focusedTrackOutlineWidth = 6.0;
 
     double getTrackOutlineWidth(Set<WidgetState> states) {
       if (states.contains(WidgetState.hovered)) {
@@ -1703,17 +1772,15 @@ void main() {
     );
 
     Widget buildSwitch() {
-      return MaterialApp(
-        home: Material(
-          child: Center(
-            child: CupertinoSwitch(
-              focusNode: focusNode,
-              autofocus: true,
-              value: true,
-              trackOutlineWidth: trackOutlineWidth,
-              trackOutlineColor: trackOutlineColor,
-              onChanged: (_) {},
-            ),
+      return CupertinoApp(
+        home: Center(
+          child: CupertinoSwitch(
+            focusNode: focusNode,
+            autofocus: true,
+            value: true,
+            trackOutlineWidth: trackOutlineWidth,
+            trackOutlineColor: trackOutlineColor,
+            onChanged: (_) {},
           ),
         ),
       );
@@ -1780,7 +1847,7 @@ void main() {
 
     // The active icon shows when the switch is on.
     await tester.pumpWidget(
-      buildSwitch(enabled: true, active: true, activeIcon: const Icon(Icons.close)),
+      buildSwitch(enabled: true, active: true, activeIcon: const Icon(CupertinoIcons.clear)),
     );
     await tester.pumpAndSettle();
     expect(
@@ -1793,7 +1860,7 @@ void main() {
 
     // The inactive icon shows when the switch is off.
     await tester.pumpWidget(
-      buildSwitch(enabled: true, active: false, inactiveIcon: const Icon(Icons.close)),
+      buildSwitch(enabled: true, active: false, inactiveIcon: const Icon(CupertinoIcons.clear)),
     );
     await tester.pumpAndSettle();
     expect(
@@ -1807,7 +1874,7 @@ void main() {
 
     // The active icon doesn't show when the switch is off.
     await tester.pumpWidget(
-      buildSwitch(enabled: true, active: false, activeIcon: const Icon(Icons.check)),
+      buildSwitch(enabled: true, active: false, activeIcon: const Icon(CupertinoIcons.checkmark)),
     );
     await tester.pumpAndSettle();
     expect(
@@ -1820,7 +1887,7 @@ void main() {
 
     // The inactive icon doesn't show when the switch is on.
     await tester.pumpWidget(
-      buildSwitch(enabled: true, active: true, inactiveIcon: const Icon(Icons.check)),
+      buildSwitch(enabled: true, active: true, inactiveIcon: const Icon(CupertinoIcons.checkmark)),
     );
     await tester.pumpAndSettle();
     expect(
@@ -1852,13 +1919,13 @@ void main() {
 
     testWidgets('Thumb images show up when set', (WidgetTester tester) async {
       imageCache.clear();
-      final _TestImageProvider provider1 = _TestImageProvider();
-      final _TestImageProvider provider2 = _TestImageProvider();
+      final provider1 = _TestImageProvider();
+      final provider2 = _TestImageProvider();
 
       expect(provider1.loadCallCount, 0);
       expect(provider2.loadCallCount, 0);
 
-      bool value1 = true;
+      var value1 = true;
       await tester.pumpWidget(
         CupertinoApp(
           home: StatefulBuilder(
@@ -1893,7 +1960,7 @@ void main() {
     testWidgets('Does not crash when imageProvider completes after switch is disposed', (
       WidgetTester tester,
     ) async {
-      final DelayedImageProvider imageProvider = DelayedImageProvider(image);
+      final imageProvider = DelayedImageProvider(image);
 
       await tester.pumpWidget(
         CupertinoApp(
@@ -1922,8 +1989,8 @@ void main() {
     testWidgets('Does not crash when previous imageProvider completes after switch is disposed', (
       WidgetTester tester,
     ) async {
-      final DelayedImageProvider imageProvider1 = DelayedImageProvider(image);
-      final DelayedImageProvider imageProvider2 = DelayedImageProvider(image);
+      final imageProvider1 = DelayedImageProvider(image);
+      final imageProvider2 = DelayedImageProvider(image);
 
       Future<void> buildSwitch(ImageProvider imageProvider) {
         return tester.pumpWidget(
@@ -1960,7 +2027,7 @@ void main() {
     });
 
     testWidgets('Switch uses inactive track color when set', (WidgetTester tester) async {
-      const Color inactiveTrackColor = Color(0xFF00FF00);
+      const inactiveTrackColor = Color(0xFF00FF00);
 
       await tester.pumpWidget(
         const Directionality(
@@ -1985,7 +2052,7 @@ void main() {
     });
 
     testWidgets('Switch uses active track color when set', (WidgetTester tester) async {
-      const Color activeTrackColor = Color(0xFF00FF00);
+      const activeTrackColor = Color(0xFF00FF00);
 
       await tester.pumpWidget(
         const Directionality(
@@ -2008,6 +2075,17 @@ void main() {
       );
       expect(find.byType(CupertinoSwitch), paints..rrect(color: activeTrackColor));
     });
+  });
+
+  testWidgets('CupertinoSwitch does not crash at zero area', (WidgetTester tester) async {
+    await tester.pumpWidget(
+      CupertinoApp(
+        home: Center(
+          child: SizedBox.shrink(child: CupertinoSwitch(value: false, onChanged: (_) {})),
+        ),
+      ),
+    );
+    expect(tester.getSize(find.byType(CupertinoSwitch)), Size.zero);
   });
 }
 
@@ -2073,7 +2151,7 @@ class DelayedImageProvider extends ImageProvider<DelayedImageProvider> {
     return OneFrameImageStreamCompleter(_completer.future);
   }
 
-  Future<void> complete() async {
+  void complete() {
     _completer.complete(ImageInfo(image: image));
   }
 

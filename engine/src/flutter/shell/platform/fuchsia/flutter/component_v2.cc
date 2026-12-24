@@ -2,7 +2,7 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-#include "component_v2.h"
+#include "flutter/shell/platform/fuchsia/flutter/component_v2.h"
 
 #include <dlfcn.h>
 #include <fuchsia/mem/cpp/fidl.h>
@@ -25,7 +25,6 @@
 #include <regex>
 #include <sstream>
 
-#include "file_in_namespace_buffer.h"
 #include "flutter/fml/command_line.h"
 #include "flutter/fml/mapping.h"
 #include "flutter/fml/platform/fuchsia/task_observers.h"
@@ -33,11 +32,12 @@
 #include "flutter/fml/unique_fd.h"
 #include "flutter/runtime/dart_vm_lifecycle.h"
 #include "flutter/shell/common/switches.h"
-#include "runtime/dart/utils/files.h"
-#include "runtime/dart/utils/handle_exception.h"
-#include "runtime/dart/utils/mapped_resource.h"
-#include "runtime/dart/utils/tempfs.h"
-#include "runtime/dart/utils/vmo.h"
+#include "flutter/shell/platform/fuchsia/flutter/file_in_namespace_buffer.h"
+#include "flutter/shell/platform/fuchsia/runtime/dart/utils/files.h"
+#include "flutter/shell/platform/fuchsia/runtime/dart/utils/handle_exception.h"
+#include "flutter/shell/platform/fuchsia/runtime/dart/utils/mapped_resource.h"
+#include "flutter/shell/platform/fuchsia/runtime/dart/utils/tempfs.h"
+#include "flutter/shell/platform/fuchsia/runtime/dart/utils/vmo.h"
 
 namespace flutter_runner {
 namespace {
@@ -55,6 +55,9 @@ constexpr char kExposeDirsKey[] = "expose_dirs";
 constexpr char kTmpPath[] = "/tmp";
 constexpr char kServiceRootPath[] = "/svc";
 constexpr char kRunnerConfigPath[] = "/config/data/flutter_runner_config";
+#if !defined(DART_PRODUCT)
+constexpr char kVMServiceSnapshotPath[] = "/pkg/data/vmservice_snapshot.so";
+#endif  // !defined(DART_PRODUCT)
 
 std::string DebugLabelForUrl(const std::string& url) {
   auto found = url.rfind("/");
@@ -272,10 +275,10 @@ ComponentV2::ComponentV2(
       fidl::ClientEnd<fuchsia_io::Directory>(flutter_public_dir.TakeChannel()));
 
   // Request an event from the directory to ensure it is servicing requests.
-  directory_ptr_->Open3(".",
-                        fuchsia::io::Flags::PROTOCOL_NODE |
-                            fuchsia::io::Flags::FLAG_SEND_REPRESENTATION,
-                        {}, cloned_directory_ptr_.NewRequest().TakeChannel());
+  directory_ptr_->Open(".",
+                       fuchsia::io::Flags::PROTOCOL_NODE |
+                           fuchsia::io::Flags::FLAG_SEND_REPRESENTATION,
+                       {}, cloned_directory_ptr_.NewRequest().TakeChannel());
 
   // Collect our standard set of directories along with directories that are
   // included in the cml file to expose.
@@ -408,6 +411,38 @@ ComponentV2::ComponentV2(
                         true /* executable */);
       };
     }
+
+#if !defined(DART_PRODUCT)
+    // Load the runner's AOT VM service snapshot for the process-wide Dart VM.
+    std::shared_ptr<dart_utils::ElfSnapshot> vmservice_snapshot =
+        std::make_shared<dart_utils::ElfSnapshot>();
+    if (vmservice_snapshot->Load(nullptr, kVMServiceSnapshotPath)) {
+      const uint8_t* vmservice_data = vmservice_snapshot->IsolateData();
+      const uint8_t* vmservice_instructions =
+          vmservice_snapshot->IsolateInstrs();
+      if (vmservice_data != nullptr && vmservice_instructions != nullptr) {
+        auto hold_vmservice_snapshot = [vmservice_snapshot](const uint8_t* _,
+                                                            size_t __) {};
+        settings_.vmservice_snapshot_data = [hold_vmservice_snapshot,
+                                             vmservice_data]() {
+          return std::make_unique<fml::NonOwnedMapping>(
+              vmservice_data, 0, hold_vmservice_snapshot,
+              true /* dontneed_safe */);
+        };
+        settings_.vmservice_snapshot_instr = [hold_vmservice_snapshot,
+                                              vmservice_instructions]() {
+          return std::make_unique<fml::NonOwnedMapping>(
+              vmservice_instructions, 0, hold_vmservice_snapshot,
+              true /* dontneed_safe */);
+        };
+      } else {
+        FML_LOG(ERROR) << "VM service ELF snapshot missing AOT symbols.";
+      }
+    } else {
+      FML_LOG(ERROR) << "Failed to load VM service ELF snapshot from "
+                     << kVMServiceSnapshotPath << ".";
+    }
+#endif  // !defined(DART_PRODUCT)
   } else {
     settings_.vm_snapshot_data = []() {
       return MakeFileMapping("/pkg/data/vm_snapshot_data.bin",

@@ -5,16 +5,20 @@
 import 'dart:async';
 import 'dart:convert' show JsonEncoder, LineSplitter, json, utf8;
 import 'dart:io' as io;
-import 'dart:math' as math;
 
+import 'package:meta/meta.dart';
 import 'package:path/path.dart' as path;
 import 'package:webkit_inspection_protocol/webkit_inspection_protocol.dart';
 
-/// The number of samples used to extract metrics, such as noise, means,
-/// max/min values.
-///
-/// Keep this constant in sync with the same constant defined in `dev/benchmarks/macrobenchmarks/lib/src/web/recorder.dart`.
-const int _kMeasuredSampleCount = 10;
+/// Flags passed to Chrome to disable GCM (Google Cloud Messaging) and MCS
+/// (Mobile Connection Server) background network registration calls and
+/// prevent deprecation error logs.
+const kGcmDisabledFlags = <String>[
+  '--disable-features=GCM',
+  '--gcm-checkin-url=http://127.0.0.1',
+  '--gcm-registration-url=http://127.0.0.1',
+  '--gcm-mcs-endpoint=127.0.0.1:0',
+];
 
 /// Options passed to Chrome when launching it.
 class ChromeOptions {
@@ -26,6 +30,7 @@ class ChromeOptions {
     this.headless,
     this.debugPort,
     this.enableWasmGC = false,
+    this.enableExtendedTextMetrics = false,
     this.silent = false,
   });
 
@@ -59,6 +64,9 @@ class ChromeOptions {
   /// Whether to enable experimental WasmGC flags
   final bool enableWasmGC;
 
+  /// Whether to enable Blink's experimental `ExtendedTextMetrics` feature.
+  final bool enableExtendedTextMetrics;
+
   /// Disables Chrome stdio outputs.
   final bool silent;
 }
@@ -72,7 +80,7 @@ class Chrome {
     // If the Chrome process quits before it was asked to quit, notify the
     // error listener.
     _chromeProcess.exitCode.then((int exitCode) {
-      if (!_isStopped) {
+      if (!_isStopped && exitCode != 0) {
         _onError('Chrome process exited prematurely with exit code $exitCode');
       }
     });
@@ -82,7 +90,7 @@ class Chrome {
   ///
   /// The [onError] callback is called with an error message when the Chrome
   /// process encounters an error. In particular, [onError] is called when the
-  /// Chrome process exits prematurely, i.e. before [stop] is called.
+  /// Chrome process exits prematurely, i.e. before [stop] or [disconnect] is called.
   static Future<Chrome> launch(
     ChromeOptions options, {
     String? workingDirectory,
@@ -98,29 +106,10 @@ class Chrome {
       print('Launching Chrome...');
     }
 
-    final String jsFlags = options.enableWasmGC
-        ? <String>['--experimental-wasm-gc', '--experimental-wasm-type-reflection'].join(' ')
-        : '';
-    final bool withDebugging = options.debugPort != null;
-    final List<String> args = <String>[
-      if (options.userDataDirectory != null) '--user-data-dir=${options.userDataDirectory}',
-      if (options.url != null) options.url!,
-      if (io.Platform.environment['CHROME_NO_SANDBOX'] == 'true') '--no-sandbox',
-      if (options.headless ?? false) '--headless',
-      if (withDebugging) '--remote-debugging-port=${options.debugPort}',
-      '--window-size=${options.windowWidth},${options.windowHeight}',
-      '--disable-extensions',
-      '--disable-popup-blocking',
-      // Indicates that the browser is in "browse without sign-in" (Guest session) mode.
-      '--bwsi',
-      '--no-first-run',
-      '--no-default-browser-check',
-      '--disable-default-apps',
-      '--disable-translate',
-      if (jsFlags.isNotEmpty) '--js-flags=$jsFlags',
-    ];
+    final withDebugging = options.debugPort != null;
+    final List<String> args = buildChromeArgs(options);
 
-    final io.Process chromeProcess = await _spawnChromiumProcess(
+    final (:io.Process process, :int? remoteDebuggingPort) = await _spawnChromiumProcess(
       _findSystemChromeExecutable(),
       args,
       silent: options.silent,
@@ -129,24 +118,74 @@ class Chrome {
 
     WipConnection? debugConnection;
     if (withDebugging) {
-      debugConnection = await _connectToChromeDebugPort(options.debugPort!, options.url);
+      final int? port = options.debugPort == 0 ? remoteDebuggingPort : options.debugPort;
+      if (port == null || port == 0) {
+        process.kill();
+        throw StateError('Failed to determine Chrome remote debugging port.');
+      }
+      debugConnection = await _connectToChromeDebugPort(port, options.url);
     }
 
-    return Chrome._(chromeProcess, onError, debugConnection);
+    return Chrome._(process, onError, debugConnection);
+  }
+
+  /// Builds the Chrome command-line flags for [options].
+  @visibleForTesting
+  static List<String> buildChromeArgs(ChromeOptions options) {
+    final String jsFlags = options.enableWasmGC
+        ? <String>['--experimental-wasm-gc', '--experimental-wasm-type-reflection'].join(' ')
+        : '';
+    final withDebugging = options.debugPort != null;
+    return <String>[
+      if (options.userDataDirectory != null) '--user-data-dir=${options.userDataDirectory}',
+      ?options.url,
+      if (io.Platform.environment['CHROME_NO_SANDBOX'] == 'true') '--no-sandbox',
+      if (options.headless ?? false) ...<String>[
+        '--headless',
+        if (io.Platform.isLinux) ...<String>[
+          '--use-gl=angle',
+          '--use-angle=swiftshader',
+          '--enable-unsafe-swiftshader',
+          '--disable-gpu-sandbox',
+        ],
+      ],
+      if (withDebugging) '--remote-debugging-port=${options.debugPort}',
+      '--window-size=${options.windowWidth},${options.windowHeight}',
+      if (options.enableExtendedTextMetrics) '--enable-blink-features=ExtendedTextMetrics',
+      '--disable-extensions',
+      '--disable-popup-blocking',
+      '--disable-background-timer-throttling',
+      '--disable-renderer-backgrounding',
+      '--disable-background-networking',
+      '--disable-sync',
+      '--disable-client-side-phishing-detection',
+      '--disable-notifications',
+      ...kGcmDisabledFlags,
+      // Indicates that the browser is in "browse without sign-in" (Guest session) mode.
+      '--bwsi',
+      '--no-first-run',
+      '--no-default-browser-check',
+      '--disable-default-apps',
+      '--disable-translate',
+      '--password-store=basic',
+      '--disable-search-engine-choice-screen',
+      if (io.Platform.isMacOS) '--use-mock-keychain',
+      if (jsFlags.isNotEmpty) '--js-flags=$jsFlags',
+    ];
   }
 
   /// Connects to an existing Chrome process with the given [options].
   ///
   /// The [onError] callback is called with an error message when the Chrome
   /// process encounters an error. In particular, [onError] is called when the
-  /// Chrome process exits prematurely, i.e. before [stop] is called.
+  /// Chrome process exits prematurely, i.e. before [stop] or [disconnect] is called.
   static Future<Chrome> connect(
     io.Process chromeProcess,
     ChromeOptions options, {
     String? workingDirectory,
     required ChromeErrorCallback onError,
   }) async {
-    final bool withDebugging = options.debugPort != null;
+    final withDebugging = options.debugPort != null;
 
     WipConnection? debugConnection;
     if (withDebugging) {
@@ -218,7 +257,10 @@ class Chrome {
       //   provides tracing data from the GPU data
       //   disabled due to https://bugs.chromium.org/p/chromium/issues/detail?id=1068259
       // TODO(yjbanov): extract useful GPU data
-      'categories': 'blink,blink.user_timing',
+      'traceConfig': <String, dynamic>{
+        'includedCategories': <String>['blink', 'blink.user_timing'],
+        'enableThreadCpuTime': true,
+      },
       'transferMode': 'SendAsStream',
     });
   }
@@ -239,10 +281,40 @@ class Chrome {
     await _debugConnection?.page.reload(ignoreCache: ignoreCache);
   }
 
-  /// Stops the Chrome process.
-  void stop() {
+  /// Forces a full garbage collection (V8 + Oilpan) in the page.
+  ///
+  /// When the page reloads, the previous document is detached but stays
+  /// GC-reachable until the next major GC, together with ~2.5 GB of unlinked
+  /// `/dev/shm` segments it holds. Major GC cadence follows JS heap growth, not
+  /// shared-memory usage, so a few uncollected reloads (6 on the Linux bots,
+  /// where `/dev/shm` is a tmpfs capped at 50% of RAM) fill `/dev/shm` and
+  /// Chrome refuses response bodies with `net::ERR_INSUFFICIENT_RESOURCES`.
+  /// Collecting before each reload keeps at most one detached document alive.
+  ///
+  /// No-op when there is no debug connection.
+  Future<void> collectGarbage() async {
+    final WipConnection? debugConnection = _debugConnection;
+    if (debugConnection == null) {
+      return;
+    }
+    try {
+      await debugConnection
+          .sendCommand('HeapProfiler.collectGarbage')
+          .timeout(const Duration(seconds: 30));
+    } on Object catch (error) {
+      print('HeapProfiler.collectGarbage failed: $error');
+    }
+  }
+
+  /// Disconnects from the Chrome process without killing it.
+  void disconnect() {
     _isStopped = true;
     _tracingSubscription?.cancel();
+  }
+
+  /// Stops the Chrome process.
+  void stop() {
+    disconnect();
     _chromeProcess.kill();
   }
 }
@@ -267,7 +339,7 @@ String _findSystemChromeExecutable() {
   } else if (io.Platform.isMacOS) {
     return '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
   } else if (io.Platform.isWindows) {
-    const String kWindowsExecutable = r'Google\Chrome\Application\chrome.exe';
+    const kWindowsExecutable = r'Google\Chrome\Application\chrome.exe';
     final List<String> kWindowsPrefixes = <String?>[
       io.Platform.environment['LOCALAPPDATA'],
       io.Platform.environment['PROGRAMFILES'],
@@ -287,11 +359,16 @@ String _findSystemChromeExecutable() {
 Future<WipConnection> _connectToChromeDebugPort(int port, String? tabUrl) async {
   final Uri devtoolsUri = await _getRemoteDebuggerUrl(Uri.parse('http://localhost:$port'));
   print('Connecting to DevTools: $devtoolsUri');
-  final ChromeConnection chromeConnection = ChromeConnection('localhost', port);
-  final Iterable<ChromeTab> tabs = (await chromeConnection.getTabs()).where((ChromeTab tab) {
-    return tab.url.startsWith(tabUrl ?? 'http://localhost');
-  });
-  final ChromeTab tab = tabs.single;
+
+  final String url = tabUrl ?? 'http://localhost';
+  final chromeConnection = ChromeConnection('localhost', port);
+  final ChromeTab? tab = await chromeConnection.getTab(
+    (ChromeTab tab) => tab.url.startsWith(url),
+    retryFor: const Duration(seconds: 5),
+  );
+  if (tab == null) {
+    throw Exception('Chrome failed to open a tab for $url');
+  }
   final WipConnection debugConnection = await tab.connect();
   print('Connected to Chrome tab: ${tab.title} (${tab.url})');
   return debugConnection;
@@ -299,11 +376,10 @@ Future<WipConnection> _connectToChromeDebugPort(int port, String? tabUrl) async 
 
 /// Gets the Chrome debugger URL for the web page being benchmarked.
 Future<Uri> _getRemoteDebuggerUrl(Uri base) async {
-  final io.HttpClient client = io.HttpClient();
+  final client = io.HttpClient();
   final io.HttpClientRequest request = await client.getUrl(base.resolve('/json/list'));
   final io.HttpClientResponse response = await request.close();
-  final List<dynamic>? jsonObject =
-      await json.fuse(utf8).decoder.bind(response).single as List<dynamic>?;
+  final jsonObject = await json.fuse(utf8).decoder.bind(response).single as List<dynamic>?;
   if (jsonObject == null || jsonObject.isEmpty) {
     return base;
   }
@@ -349,10 +425,10 @@ class BlinkTraceSummary {
       events = events.where((BlinkTraceEvent element) => element.pid == tabPid).toList();
 
       // Extract frame data.
-      final List<BlinkFrame> frames = <BlinkFrame>[];
-      int skipCount = 0;
-      BlinkFrame frame = BlinkFrame();
-      for (final BlinkTraceEvent event in events) {
+      final frames = <BlinkFrame>[];
+      var skipCount = 0;
+      var frame = BlinkFrame();
+      for (final event in events) {
         if (event.isBeginFrame) {
           frame.beginFrame = event;
         } else if (event.isUpdateAllLifecyclePhases) {
@@ -390,7 +466,7 @@ class BlinkTraceSummary {
         ),
       );
     } catch (_) {
-      final io.File traceFile = io.File('./chrome-trace.json');
+      final traceFile = io.File('./chrome-trace.json');
       io.stderr.writeln(
         'Failed to interpret the Chrome trace contents. The trace was saved in ${traceFile.path}',
       );
@@ -441,21 +517,21 @@ class BlinkFrame {
   BlinkTraceEvent? endMeasuredFrame;
 }
 
-/// Takes a list of events that have non-null [BlinkTraceEvent.tdur] computes
-/// their average as a [Duration] value.
+/// Takes a non-empty list of [BlinkTraceEvent]s with a non-null
+/// [BlinkTraceEvent.tdur] or [BlinkTraceEvent.dur] and computes their average
+/// as a [Duration].
 Duration _computeAverageDuration(List<BlinkTraceEvent> events) {
-  // Compute the sum of "tdur" fields of the last _kMeasuredSampleCount events.
-  final double sum = events.skip(math.max(events.length - _kMeasuredSampleCount, 0)).fold(0.0, (
-    double previousValue,
-    BlinkTraceEvent event,
-  ) {
-    if (event.tdur == null) {
-      throw FormatException('Trace event lacks "tdur" field: $event');
+  if (events.isEmpty) {
+    throw const FormatException('Cannot compute average duration of an empty event list.');
+  }
+  final int sum = events.fold(0, (int previousValue, BlinkTraceEvent event) {
+    final int? duration = event.tdur ?? event.dur;
+    if (duration == null) {
+      throw FormatException('Trace event lacks "tdur" and "dur" fields: $event');
     }
-    return previousValue + event.tdur!;
+    return previousValue + duration;
   });
-  final int sampleCount = math.min(events.length, _kMeasuredSampleCount);
-  return Duration(microseconds: sum ~/ sampleCount);
+  return Duration(microseconds: sum ~/ events.length);
 }
 
 /// An event collected by the Blink tracer (in Chrome accessible using chrome://tracing).
@@ -496,7 +572,8 @@ class BlinkTraceEvent {
       tid = _readInt(json, 'tid'),
       ts = _readInt(json, 'ts'),
       tts = _readInt(json, 'tts'),
-      tdur = _readInt(json, 'tdur');
+      tdur = _readInt(json, 'tdur'),
+      dur = _readInt(json, 'dur');
 
   /// Event-specific data.
   final Map<String, dynamic> args;
@@ -524,6 +601,9 @@ class BlinkTraceEvent {
 
   /// Event duration in microseconds.
   final int? tdur;
+
+  /// Wall-clock event duration in microseconds.
+  final int? dur;
 
   /// A "begin frame" event contains all of the scripting time of an animation
   /// frame (JavaScript, WebAssembly), plus a negligible amount of internal
@@ -596,7 +676,7 @@ class BlinkTraceEvent {
 ///
 /// Returns null if the value is null.
 int? _readInt(Map<String, dynamic> json, String key) {
-  final num? jsonValue = json[key] as num?;
+  final jsonValue = json[key] as num?;
   return jsonValue?.toInt();
 }
 
@@ -612,7 +692,26 @@ int? _readInt(Map<String, dynamic> json, String key) {
 ///     Inconsistency detected by ld.so: ../elf/dl-tls.c: 493: _dl_allocate_tls_init: Assertion `listp->slotinfo[cnt].gen <= GL(dl_tls_generation)' failed!
 const String _kGlibcError = 'Inconsistency detected by ld.so';
 
-Future<io.Process> _spawnChromiumProcess(
+/// Filters out non-fatal D-Bus connection error messages emitted by Chromium.
+///
+/// Headless Linux Chrome attempts to query Linux D-Bus desktop services (such as
+/// system theme, desktop notifications, and keyrings) when `DBUS_SESSION_BUS_ADDRESS`
+/// is missing or disabled. Chromium logs non-fatal fallback notices to stderr via
+/// `LOG(ERROR)` in `dbus/bus.cc` (see
+/// https://chromium.googlesource.com/chromium/src/+/refs/heads/main/dbus/bus.cc#405)
+/// and `dbus/object_proxy.cc`.
+///
+/// We filter out these benign D-Bus lines to prevent stderr log noise in CI,
+/// following the industry standard pattern used by open source projects to filter
+/// E2E test logs (e.g. https://github.com/kitelev/exocortex/blob/4290cdade669034e5f71c892fb3e1908c5a2fe12/packages/obsidian-plugin/docker-entrypoint-e2e.sh#L48-L49).
+bool _isDbusError(String line) {
+  return line.contains('ERROR:dbus/bus.cc') ||
+      line.contains('ERROR:dbus/object_proxy.cc') ||
+      line.contains('Failed to connect to the bus') ||
+      line.contains('org.freedesktop.DBus');
+}
+
+Future<({io.Process process, int? remoteDebuggingPort})> _spawnChromiumProcess(
   String executable,
   List<String> args, {
   required bool silent,
@@ -636,10 +735,11 @@ Future<io.Process> _spawnChromiumProcess(
 
     // Wait until the DevTools are listening before trying to connect. This is
     // only required for flutter_test --platform=chrome and not flutter run.
-    bool hitGlibcBug = false;
-    await process.stderr
+    var hitGlibcBug = false;
+    final String devToolsLine = await process.stderr
         .transform(utf8.decoder)
         .transform(const LineSplitter())
+        .where((String line) => !_isDbusError(line))
         .map((String line) {
           if (!silent) {
             print('[CHROME STDERR]:$line');
@@ -668,8 +768,16 @@ Future<io.Process> _spawnChromiumProcess(
           },
         );
 
+    int? remoteDebuggingPort;
+    final RegExpMatch? devToolsMatch = RegExp(r'DevTools listening on (ws://[^\s]+)')
+        .firstMatch(devToolsLine);
+    if (devToolsMatch != null) {
+      final Uri uri = Uri.parse(devToolsMatch.group(1)!);
+      remoteDebuggingPort = uri.port;
+    }
+
     if (!hitGlibcBug) {
-      return process;
+      return (process: process, remoteDebuggingPort: remoteDebuggingPort);
     }
 
     // A precaution that avoids accumulating browser processes, in case the

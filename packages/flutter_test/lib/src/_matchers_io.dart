@@ -30,7 +30,7 @@ Future<ui.Image> captureImage(Element element) {
     renderObject = renderObject.parent!;
   }
   assert(!renderObject.debugNeedsPaint);
-  final OffsetLayer layer = renderObject.debugLayer! as OffsetLayer;
+  final layer = renderObject.debugLayer! as OffsetLayer;
   return layer.toImage(renderObject.paintBounds);
 }
 
@@ -82,8 +82,7 @@ class MatchesGoldenFile extends AsyncMatcher {
       }
     }
     Future<ui.Image?> imageFuture;
-    final bool
-    disposeImage; // set to true if the matcher created and owns the image and must therefore dispose it.
+    final bool disposeImage; // set to true if the matcher created and owns the image and must therefore dispose it.
     if (item is Future<ui.Image?>) {
       imageFuture = item;
       disposeImage = false;

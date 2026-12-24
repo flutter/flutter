@@ -2,12 +2,15 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+import 'dart:async';
+
 import '../convert.dart';
 import '../features.dart';
 import 'io.dart' as io;
 import 'logger.dart';
 import 'platform.dart';
 import 'process.dart';
+import 'utils.dart';
 
 enum TerminalColor { red, green, blue, cyan, yellow, magenta, grey }
 
@@ -16,15 +19,15 @@ enum TerminalColor { red, green, blue, cyan, yellow, magenta, grey }
 class OutputPreferences {
   OutputPreferences({bool? wrapText, int? wrapColumn, bool? showColor, io.Stdio? stdio})
     : _stdio = stdio,
-      wrapText = wrapText ?? stdio?.hasTerminal ?? false,
+      _wrapText = wrapText ?? stdio?.hasTerminal ?? false,
       _overrideWrapColumn = wrapColumn,
-      showColor = showColor ?? false;
+      _showColor = showColor ?? false;
 
   /// A version of this class for use in tests.
   OutputPreferences.test({
-    this.wrapText = false,
+    this._wrapText = false,
     int wrapColumn = kDefaultTerminalColumns,
-    this.showColor = false,
+    this._showColor = false,
   }) : _overrideWrapColumn = wrapColumn,
        _stdio = null;
 
@@ -38,7 +41,8 @@ class OutputPreferences {
   ///
   /// To determine if there's a terminal,
   /// [OutputPreferences] asks the context's stdio.
-  final bool wrapText;
+  bool get wrapText => _wrapText;
+  bool _wrapText;
 
   /// The terminal width used by the [wrapText] function if there is no terminal
   /// attached to [io.Stdio], --wrap is on, and --wrap-columns was not specified.
@@ -49,7 +53,7 @@ class OutputPreferences {
   /// will be wrapped. Ignored if [wrapText] is `false`.
   /// Defaults to the width of the output terminal, or to
   /// [kDefaultTerminalColumns] if not writing to a terminal.
-  final int? _overrideWrapColumn;
+  int? _overrideWrapColumn;
   int get wrapColumn {
     return _overrideWrapColumn ?? _stdio?.terminalColumns ?? kDefaultTerminalColumns;
   }
@@ -57,7 +61,21 @@ class OutputPreferences {
   /// Whether or not to output ANSI color codes when writing to the output
   /// terminal. Defaults to whatever [Platform.stdoutSupportsAnsi] says if
   /// writing to a terminal, and false otherwise.
-  final bool showColor;
+  bool get showColor => _showColor;
+  bool _showColor;
+
+  /// Updates output preferences from parsed command-line options.
+  void configure({bool? showColor, int? wrapColumn, bool? wrapText}) {
+    if (wrapText != null) {
+      _wrapText = wrapText;
+    }
+    if (wrapColumn != null) {
+      _overrideWrapColumn = wrapColumn;
+    }
+    if (showColor != null) {
+      _showColor = showColor;
+    }
+  }
 
   @override
   String toString() {
@@ -129,6 +147,11 @@ abstract class Terminal {
   /// Useful when the console is in [singleCharMode].
   Stream<String> get keystrokes;
 
+  /// Reads a full line from the console.
+  ///
+  /// Useful when the console is not in [singleCharMode].
+  Future<String> readLine();
+
   /// Prompts the user to input a character within a given list. Re-prompts if
   /// entered character is not in the list.
   ///
@@ -156,14 +179,12 @@ abstract class Terminal {
 
 class AnsiTerminal implements Terminal {
   AnsiTerminal({
-    required io.Stdio stdio,
-    required Platform platform,
+    required this._stdio,
+    required this._platform,
     DateTime? now, // Time used to determine preferredStyle. Defaults to 0001-01-01 00:00.
     bool defaultCliAnimationEnabled = true,
     ShutdownHooks? shutdownHooks,
-  }) : _stdio = stdio,
-       _platform = platform,
-       _now = now ?? DateTime(1),
+  }) : _now = now ?? DateTime(1),
        _isCliAnimationEnabled = defaultCliAnimationEnabled {
     shutdownHooks?.addShutdownHook(() {
       singleCharMode = false;
@@ -196,6 +217,10 @@ class AnsiTerminal implements Terminal {
 
   // Clear the entire line, cursor position does not change.
   static const clearEntireLineCode = '\u001b[2K';
+
+  // Move cursor to column 0 and erase from cursor to end of line (\x1B[K = \x1B[0K).
+  // Clears the entire current line regardless of cursor position.
+  static const clearAndReturnCode = '\r\x1B[K';
 
   static const _colorMap = <TerminalColor, String>{
     TerminalColor.red: red,
@@ -244,7 +269,7 @@ class AnsiTerminal implements Terminal {
   final _boldControls = RegExp('(${RegExp.escape(resetBold)}|${RegExp.escape(bold)})');
 
   @override
-  var usesTerminalUi = false;
+  bool usesTerminalUi = false;
 
   @override
   String get warningMark {
@@ -356,6 +381,19 @@ class AnsiTerminal implements Terminal {
         .asBroadcastStream();
   }
 
+  Stream<String>? _broadcastStdInLines;
+
+  @override
+  Future<String> readLine() {
+    return (_broadcastStdInLines ??= _stdio.stdin
+            .transform<String>(utf8AllowMalformedLineDecoder)
+            .asBroadcastStream(
+              onListen: (StreamSubscription<String> subscription) => subscription.resume(),
+              onCancel: (StreamSubscription<String> subscription) => subscription.pause(),
+            ))
+        .first;
+  }
+
   @override
   Future<String> promptForCharInput(
     List<String> acceptedCharacters, {
@@ -398,11 +436,84 @@ class AnsiTerminal implements Terminal {
   }
 }
 
+/// Default prompt string displayed when selecting from a numbered list of options.
+const defaultNumberedChoicePrompt = 'Please choose one (or "q" to quit)';
+
+/// Helpers on [Terminal] for selecting a 1-based numbered option or `'q'` to quit.
+extension TerminalNumberedChoicePrompt on Terminal {
+  /// Prints [options] as a 1-based numbered list and prompts the user to pick
+  /// one or `'q'` to quit.
+  ///
+  /// Returns the 0-based index into [options] for the chosen entry, or `null`
+  /// if the user quit. Uses single-character input when [options] has fewer
+  /// than `10` entries and line-buffered input otherwise.
+  Future<int?> promptForNumberedChoice({
+    required Logger logger,
+    required List<String> options,
+    void Function()? onInvalidInput,
+    String prompt = defaultNumberedChoicePrompt,
+  }) async {
+    assert(options.isNotEmpty, 'options must not be empty.');
+    for (final (int index, String option) in options.indexed) {
+      logger.printStatus('[${index + 1}]: $option');
+    }
+    final String choice;
+    if (options.length >= 10) {
+      choice = await readNumberedChoiceLine(
+        logger: logger,
+        onInvalidInput: onInvalidInput,
+        optionCount: options.length,
+        prompt: prompt,
+      );
+    } else {
+      usesTerminalUi = true;
+      choice = await promptForCharInput(
+        <String>[for (var i = 0; i < options.length; i++) '${i + 1}', 'q', 'Q'],
+        displayAcceptedCharacters: false,
+        logger: logger,
+        prompt: prompt,
+      );
+    }
+    return choice.toLowerCase() == 'q' ? null : int.parse(choice) - 1;
+  }
+
+  /// Reads a line-buffered 1-based choice from `1..optionCount` or `'q'` to quit.
+  ///
+  /// When [defaultChoiceIndex] is provided, an empty line returns its 1-based
+  /// choice string (`'${defaultChoiceIndex + 1}'`).
+  Future<String> readNumberedChoiceLine({
+    required Logger logger,
+    required int optionCount,
+    int? defaultChoiceIndex,
+    void Function()? onInvalidInput,
+    String prompt = defaultNumberedChoicePrompt,
+  }) async {
+    assert(optionCount > 0, 'optionCount must be positive.');
+    assert(
+      defaultChoiceIndex == null || (defaultChoiceIndex >= 0 && defaultChoiceIndex < optionCount),
+      'defaultChoiceIndex must be in range 0..${optionCount - 1}.',
+    );
+    while (true) {
+      logger.printStatus(prompt, emphasis: true, newline: false);
+      logger.printStatus(': ', emphasis: true, newline: false);
+      final String choice = (await readLine()).trim();
+      if (choice.isEmpty && defaultChoiceIndex != null) {
+        return '${defaultChoiceIndex + 1}';
+      }
+      final int? number = int.tryParse(choice);
+      if (choice.toLowerCase() == 'q' || (number != null && number >= 1 && number <= optionCount)) {
+        return choice;
+      }
+      onInvalidInput?.call();
+    }
+  }
+}
+
 class _TestTerminal implements Terminal {
   _TestTerminal({this.supportsColor = false, this.supportsEmoji = false});
 
   @override
-  var usesTerminalUi = false;
+  bool usesTerminalUi = false;
 
   @override
   String bolden(String message) => message;
@@ -415,6 +526,11 @@ class _TestTerminal implements Terminal {
 
   @override
   Stream<String> get keystrokes => const Stream<String>.empty();
+
+  @override
+  Future<String> readLine() {
+    throw UnsupportedError('readLine not supported in the test terminal.');
+  }
 
   @override
   Future<String> promptForCharInput(
@@ -459,4 +575,14 @@ class _TestTerminal implements Terminal {
 
   @override
   String get warningMark => '[!]';
+}
+
+/// Provides access to [AnsiTerminal].
+abstract interface class TerminalProvider {
+  AnsiTerminal get terminal;
+}
+
+/// Provides access to [OutputPreferences].
+abstract interface class OutputPreferencesProvider {
+  OutputPreferences get outputPreferences;
 }

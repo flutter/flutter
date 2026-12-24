@@ -7,13 +7,14 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+
 import '../widgets/clipboard_utils.dart';
-import '../widgets/editable_text_utils.dart';
-import '../widgets/live_text_utils.dart';
 import '../widgets/text_selection_toolbar_utils.dart';
+import 'editable_text_utils.dart';
+import 'live_text_utils.dart';
 
 void main() {
-  final MockClipboard mockClipboard = MockClipboard();
+  final mockClipboard = MockClipboard();
 
   setUp(() async {
     TestWidgetsFlutterBinding.ensureInitialized();
@@ -29,7 +30,7 @@ void main() {
   testWidgets(
     'Builds the right toolbar on each platform, including web, and shows buttonItems',
     (WidgetTester tester) async {
-      const String buttonText = 'Click me';
+      const buttonText = 'Click me';
 
       await tester.pumpWidget(
         MaterialApp(
@@ -100,8 +101,8 @@ void main() {
     'Can build from EditableTextState',
     (WidgetTester tester) async {
       final GlobalKey key = GlobalKey();
-      final TextEditingController controller = TextEditingController();
-      final FocusNode focusNode = FocusNode();
+      final controller = TextEditingController();
+      final focusNode = FocusNode();
       await tester.pumpWidget(
         MaterialApp(
           home: Scaffold(
@@ -270,6 +271,27 @@ void main() {
     variant: TargetPlatformVariant.all(),
   );
 
+  testWidgets(
+    'Builds empty toolbar when children and buttonItems are null',
+    (WidgetTester tester) async {
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Center(
+            child: AdaptiveTextSelectionToolbar(
+              anchors: TextSelectionToolbarAnchors(primaryAnchor: Offset.zero),
+              children: null,
+            ),
+          ),
+        ),
+      );
+
+      expect(tester.getSize(find.byType(AdaptiveTextSelectionToolbar)), Size.zero);
+      expect(tester.takeException(), isNull);
+    },
+    skip: isBrowser, // [intended] on web the browser handles the context menu.
+    variant: TargetPlatformVariant.all(),
+  );
+
   group('buttonItems', () {
     testWidgets(
       'getEditableTextButtonItems builds the correct button items per-platform',
@@ -278,9 +300,9 @@ void main() {
         // selection menu.
         await Clipboard.setData(const ClipboardData(text: 'Clipboard data'));
 
-        Set<ContextMenuButtonType> buttonTypes = <ContextMenuButtonType>{};
-        final TextEditingController controller = TextEditingController();
-        final FocusNode focusNode = FocusNode();
+        var buttonTypes = <ContextMenuButtonType>{};
+        final controller = TextEditingController();
+        final focusNode = FocusNode();
 
         await tester.pumpWidget(
           MaterialApp(
@@ -319,7 +341,7 @@ void main() {
         expect(buttonTypes, isNot(contains(ContextMenuButtonType.selectAll)));
 
         // With text but no selection.
-        const String text = 'lorem ipsum';
+        const text = 'lorem ipsum';
         controller.value = const TextEditingValue(
           text: text,
           selection: TextSelection.collapsed(offset: text.length),
@@ -369,61 +391,59 @@ void main() {
       skip: kIsWeb, // [intended]
     );
 
-    testWidgets(
-      'getAdaptiveButtons builds the correct button widgets per-platform',
-      (WidgetTester tester) async {
-        const String buttonText = 'Click me';
+    testWidgets('getAdaptiveButtons builds the correct button widgets per-platform', (
+      WidgetTester tester,
+    ) async {
+      const buttonText = 'Click me';
 
-        await tester.pumpWidget(
-          MaterialApp(
-            home: Scaffold(
-              body: Center(
-                child: Builder(
-                  builder: (BuildContext context) {
-                    final List<ContextMenuButtonItem> buttonItems = <ContextMenuButtonItem>[
-                      ContextMenuButtonItem(label: buttonText, onPressed: () {}),
-                    ];
-                    return ListView(
-                      children: AdaptiveTextSelectionToolbar.getAdaptiveButtons(
-                        context,
-                        buttonItems,
-                      ).toList(),
-                    );
-                  },
-                ),
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Center(
+              child: Builder(
+                builder: (BuildContext context) {
+                  final buttonItems = <ContextMenuButtonItem>[
+                    ContextMenuButtonItem(label: buttonText, onPressed: () {}),
+                  ];
+                  return ListView(
+                    children: AdaptiveTextSelectionToolbar.getAdaptiveButtons(
+                      context,
+                      buttonItems,
+                    ).toList(),
+                  );
+                },
               ),
             ),
           ),
-        );
+        ),
+      );
 
-        expect(find.text(buttonText), findsOneWidget);
+      expect(find.text(buttonText), findsOneWidget);
 
-        switch (defaultTargetPlatform) {
-          case TargetPlatform.fuchsia:
-          case TargetPlatform.android:
-            expect(find.byType(TextSelectionToolbarTextButton), findsOneWidget);
-            expect(find.byType(CupertinoTextSelectionToolbarButton), findsNothing);
-            expect(find.byType(DesktopTextSelectionToolbarButton), findsNothing);
-            expect(find.byType(CupertinoDesktopTextSelectionToolbarButton), findsNothing);
-          case TargetPlatform.iOS:
-            expect(find.byType(TextSelectionToolbarTextButton), findsNothing);
-            expect(find.byType(CupertinoTextSelectionToolbarButton), findsOneWidget);
-            expect(find.byType(DesktopTextSelectionToolbarButton), findsNothing);
-            expect(find.byType(CupertinoDesktopTextSelectionToolbarButton), findsNothing);
-          case TargetPlatform.macOS:
-            expect(find.byType(TextSelectionToolbarTextButton), findsNothing);
-            expect(find.byType(CupertinoTextSelectionToolbarButton), findsNothing);
-            expect(find.byType(DesktopTextSelectionToolbarButton), findsNothing);
-            expect(find.byType(CupertinoDesktopTextSelectionToolbarButton), findsOneWidget);
-          case TargetPlatform.linux:
-          case TargetPlatform.windows:
-            expect(find.byType(TextSelectionToolbarTextButton), findsNothing);
-            expect(find.byType(CupertinoTextSelectionToolbarButton), findsNothing);
-            expect(find.byType(DesktopTextSelectionToolbarButton), findsOneWidget);
-            expect(find.byType(CupertinoDesktopTextSelectionToolbarButton), findsNothing);
-        }
-      },
-      variant: TargetPlatformVariant.all(),
-    );
+      switch (defaultTargetPlatform) {
+        case TargetPlatform.fuchsia:
+        case TargetPlatform.android:
+          expect(find.byType(TextSelectionToolbarTextButton), findsOneWidget);
+          expect(find.byType(CupertinoTextSelectionToolbarButton), findsNothing);
+          expect(find.byType(DesktopTextSelectionToolbarButton), findsNothing);
+          expect(find.byType(CupertinoDesktopTextSelectionToolbarButton), findsNothing);
+        case TargetPlatform.iOS:
+          expect(find.byType(TextSelectionToolbarTextButton), findsNothing);
+          expect(find.byType(CupertinoTextSelectionToolbarButton), findsOneWidget);
+          expect(find.byType(DesktopTextSelectionToolbarButton), findsNothing);
+          expect(find.byType(CupertinoDesktopTextSelectionToolbarButton), findsNothing);
+        case TargetPlatform.macOS:
+          expect(find.byType(TextSelectionToolbarTextButton), findsNothing);
+          expect(find.byType(CupertinoTextSelectionToolbarButton), findsNothing);
+          expect(find.byType(DesktopTextSelectionToolbarButton), findsNothing);
+          expect(find.byType(CupertinoDesktopTextSelectionToolbarButton), findsOneWidget);
+        case TargetPlatform.linux:
+        case TargetPlatform.windows:
+          expect(find.byType(TextSelectionToolbarTextButton), findsNothing);
+          expect(find.byType(CupertinoTextSelectionToolbarButton), findsNothing);
+          expect(find.byType(DesktopTextSelectionToolbarButton), findsOneWidget);
+          expect(find.byType(CupertinoDesktopTextSelectionToolbarButton), findsNothing);
+      }
+    }, variant: TargetPlatformVariant.all());
   });
 }

@@ -2,8 +2,9 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-import 'dart:ui' as ui show BoxHeightStyle, BoxWidthStyle, Paragraph, TextBox;
+import 'dart:ui' as ui show BoxHeightStyle, BoxWidthStyle, ClipOp, Paragraph, TextBox;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
@@ -15,7 +16,7 @@ const String _kText =
     "I polished up that handle so carefullee\nThat now I am the Ruler of the Queen's Navee!";
 
 void _applyParentData(List<RenderBox> inlineRenderBoxes, InlineSpan span) {
-  int index = 0;
+  var index = 0;
   RenderBox? previousBox;
   span.visitChildren((InlineSpan span) {
     if (span is! WidgetSpan) {
@@ -96,13 +97,13 @@ void main() {
   TestRenderingFlutterBinding.ensureInitialized();
 
   test('getOffsetForCaret control test', () {
-    final RenderParagraph paragraph = RenderParagraph(
+    final paragraph = RenderParagraph(
       const TextSpan(text: _kText),
       textDirection: TextDirection.ltr,
     );
     layout(paragraph);
 
-    const Rect caret = Rect.fromLTWH(0.0, 0.0, 2.0, 20.0);
+    const caret = Rect.fromLTWH(0.0, 0.0, 2.0, 20.0);
 
     final Offset offset5 = paragraph.getOffsetForCaret(const TextPosition(offset: 5), caret);
     expect(offset5.dx, greaterThan(0.0));
@@ -115,7 +116,7 @@ void main() {
   });
 
   test('getFullHeightForCaret control test', () {
-    final RenderParagraph paragraph = RenderParagraph(
+    final paragraph = RenderParagraph(
       const TextSpan(text: _kText, style: TextStyle(fontSize: 10.0)),
       textDirection: TextDirection.ltr,
     );
@@ -126,7 +127,7 @@ void main() {
   });
 
   test('getPositionForOffset control test', () {
-    final RenderParagraph paragraph = RenderParagraph(
+    final paragraph = RenderParagraph(
       const TextSpan(text: _kText),
       textDirection: TextDirection.ltr,
     );
@@ -143,7 +144,7 @@ void main() {
   });
 
   test('getBoxesForSelection control test', () {
-    final RenderParagraph paragraph = RenderParagraph(
+    final paragraph = RenderParagraph(
       const TextSpan(text: _kText, style: TextStyle(fontSize: 10.0)),
       textDirection: TextDirection.ltr,
     );
@@ -162,7 +163,7 @@ void main() {
   }, skip: isBrowser); // https://github.com/flutter/flutter/issues/61016
 
   test('getBoxesForSelection test with multiple TextSpans and lines', () {
-    final RenderParagraph paragraph = RenderParagraph(
+    final paragraph = RenderParagraph(
       const TextSpan(
         text: 'First ',
         style: TextStyle(fontSize: 10.0),
@@ -207,7 +208,7 @@ void main() {
   });
 
   test('getBoxesForSelection test with boxHeightStyle and boxWidthStyle set to max', () {
-    final RenderParagraph paragraph = RenderParagraph(
+    final paragraph = RenderParagraph(
       const TextSpan(
         text: 'First ',
         style: TextStyle(fontFamily: 'FlutterTest', fontSize: 10.0),
@@ -249,7 +250,7 @@ void main() {
   });
 
   test('getWordBoundary control test', () {
-    final RenderParagraph paragraph = RenderParagraph(
+    final paragraph = RenderParagraph(
       const TextSpan(text: _kText),
       textDirection: TextDirection.ltr,
     );
@@ -266,7 +267,7 @@ void main() {
   });
 
   test('overflow test', () {
-    final RenderParagraph paragraph = RenderParagraph(
+    final paragraph = RenderParagraph(
       const TextSpan(
         text:
             'This\n' // 4 characters * 10px font size = 40px width on the first line
@@ -345,10 +346,9 @@ void main() {
   });
 
   test('maxLines', () {
-    final RenderParagraph paragraph = RenderParagraph(
+    final paragraph = RenderParagraph(
       const TextSpan(
-        text:
-            "How do you write like you're running out of time? Write day and night like you're running out of time?",
+        text: "How do you write like you're running out of time? Write day and night like you're running out of time?",
         // 0123456789 0123456789 012 345 0123456 012345 01234 012345678 012345678 0123 012 345 0123456 012345 01234
         // 0          1          2       3       4      5     6         7         8    9       10      11     12
         style: TextStyle(fontSize: 10.0),
@@ -375,7 +375,7 @@ void main() {
   }, skip: isBrowser); // https://github.com/flutter/flutter/issues/61018
 
   test('textAlign triggers TextPainter relayout in the paint method', () {
-    final RenderParagraph paragraph = RenderParagraph(
+    final paragraph = RenderParagraph(
       const TextSpan(text: 'A', style: TextStyle(fontSize: 10.0)),
       textDirection: TextDirection.ltr,
       textAlign: TextAlign.left,
@@ -396,6 +396,77 @@ void main() {
 
     paragraph.paint(MockPaintingContext(), Offset.zero);
     expect(getRectForA(), const Rect.fromLTWH(90, 0, 10, 10));
+  });
+
+  test('RenderParagraph hyphens control test', () {
+    final paragraph = RenderParagraph(
+      const TextSpan(text: 'Hello'),
+      textDirection: TextDirection.ltr,
+    );
+    expect(paragraph.hyphens, Hyphens.manual);
+    layout(paragraph);
+    pumpFrame(phase: EnginePhase.paint);
+    expect(paragraph.debugNeedsLayout, isFalse);
+
+    // Setting the same value is a no-op.
+    paragraph.hyphens = Hyphens.manual;
+    expect(paragraph.debugNeedsLayout, isFalse);
+
+    // A new value triggers relayout.
+    paragraph.hyphens = Hyphens.hidden;
+    expect(paragraph.hyphens, Hyphens.hidden);
+    expect(paragraph.debugNeedsLayout, isTrue);
+  });
+
+  test('RenderParagraph devicePixelRatio control test', () {
+    final paragraph = RenderParagraph(
+      const TextSpan(text: 'Hello'),
+      textDirection: TextDirection.ltr,
+    );
+    layout(paragraph);
+    pumpFrame(phase: EnginePhase.paint);
+
+    expect(paragraph.debugNeedsLayout, isFalse);
+    expect(paragraph.debugNeedsPaint, isFalse);
+    expect(paragraph.devicePixelRatio, 1.0);
+
+    paragraph.devicePixelRatio = 2.0;
+    expect(paragraph.devicePixelRatio, 2.0);
+    expect(paragraph.debugNeedsLayout, isFalse);
+    // On the web, changing devicePixelRatio triggers a repaint.
+    expect(paragraph.debugNeedsPaint, kIsWeb);
+
+    if (kIsWeb) {
+      pumpFrame(phase: EnginePhase.paint);
+      expect(paragraph.debugNeedsPaint, isFalse);
+      paragraph.devicePixelRatio = 2.0;
+      expect(paragraph.debugNeedsPaint, isFalse);
+    }
+  });
+
+  test('RenderParagraph devicePixelRatio constructor test', () {
+    final paragraph = RenderParagraph(
+      const TextSpan(text: 'Hello'),
+      textDirection: TextDirection.ltr,
+      devicePixelRatio: 2.0,
+    );
+    expect(paragraph.devicePixelRatio, 2.0);
+  });
+
+  test('RenderParagraph.debugFillProperties', () {
+    final paragraph = RenderParagraph(
+      const TextSpan(text: 'Hello'),
+      textDirection: TextDirection.ltr,
+      devicePixelRatio: 2.5,
+    );
+    final builder = DiagnosticPropertiesBuilder();
+    paragraph.debugFillProperties(builder);
+
+    final List<DiagnosticsNode> nodes = builder.properties;
+    expect(
+      nodes.any((DiagnosticsNode node) => node.name == 'devicePixelRatio' && node.value == 2.5),
+      isTrue,
+    );
   });
 
   group('didExceedMaxLines', () {
@@ -434,7 +505,7 @@ void main() {
   });
 
   test('changing color does not do layout', () {
-    final RenderParagraph paragraph = RenderParagraph(
+    final paragraph = RenderParagraph(
       const TextSpan(
         text: 'Hello',
         style: TextStyle(color: Color(0xFF000000)),
@@ -465,7 +536,7 @@ void main() {
   });
 
   test('nested TextSpans in paragraph handle linear textScaler correctly.', () {
-    const TextSpan testSpan = TextSpan(
+    const testSpan = TextSpan(
       text: 'a',
       style: TextStyle(fontSize: 10.0),
       children: <TextSpan>[
@@ -477,7 +548,7 @@ void main() {
         TextSpan(text: 'd'),
       ],
     );
-    final RenderParagraph paragraph = RenderParagraph(
+    final paragraph = RenderParagraph(
       testSpan,
       textDirection: TextDirection.ltr,
       textScaler: const TextScaler.linear(1.3),
@@ -488,7 +559,7 @@ void main() {
 
     final int length = testSpan.toPlainText().length;
     // Test the sizes of nested spans.
-    final List<ui.TextBox> boxes = <ui.TextBox>[
+    final boxes = <ui.TextBox>[
       for (int i = 0; i < length; ++i)
         ...paragraph.getBoxesForSelection(TextSelection(baseOffset: i, extentOffset: i + 1)),
     ];
@@ -505,7 +576,7 @@ void main() {
   });
 
   test('toStringDeep', () {
-    final RenderParagraph paragraph = RenderParagraph(
+    final paragraph = RenderParagraph(
       const TextSpan(text: _kText),
       textDirection: TextDirection.ltr,
       locale: const Locale('ja', 'JP'),
@@ -536,7 +607,7 @@ void main() {
   test('locale setter', () {
     // Regression test for https://github.com/flutter/flutter/issues/18175
 
-    final RenderParagraph paragraph = RenderParagraph(
+    final paragraph = RenderParagraph(
       const TextSpan(text: _kText),
       locale: const Locale('zh', 'HK'),
       textDirection: TextDirection.ltr,
@@ -548,7 +619,7 @@ void main() {
   });
 
   test('inline widgets test', () {
-    const TextSpan text = TextSpan(
+    const text = TextSpan(
       text: 'a',
       style: TextStyle(fontSize: 10.0),
       children: <InlineSpan>[
@@ -560,13 +631,13 @@ void main() {
     );
     // Fake the render boxes that correspond to the WidgetSpans. We use
     // RenderParagraph to reduce dependencies this test has.
-    final List<RenderBox> renderBoxes = <RenderBox>[
+    final renderBoxes = <RenderBox>[
       RenderParagraph(const TextSpan(text: 'b'), textDirection: TextDirection.ltr),
       RenderParagraph(const TextSpan(text: 'b'), textDirection: TextDirection.ltr),
       RenderParagraph(const TextSpan(text: 'b'), textDirection: TextDirection.ltr),
     ];
 
-    final RenderParagraph paragraph = RenderParagraph(
+    final paragraph = RenderParagraph(
       text,
       textDirection: TextDirection.ltr,
       children: renderBoxes,
@@ -587,7 +658,7 @@ void main() {
   });
 
   test('getBoxesForSelection with boxHeightStyle for inline widgets', () {
-    const TextSpan text = TextSpan(
+    const text = TextSpan(
       text: 'a',
       style: TextStyle(fontSize: 10.0),
       children: <InlineSpan>[
@@ -601,13 +672,13 @@ void main() {
     // RenderParagraph to reduce the dependencies this test has. The dimensions
     // of these get used in place of the widths and heights specified in the
     // SizedBoxes above: each comes out as (w,h) = (14,14).
-    final List<RenderBox> renderBoxes = <RenderBox>[
+    final renderBoxes = <RenderBox>[
       RenderParagraph(const TextSpan(text: 'b'), textDirection: TextDirection.ltr),
       RenderParagraph(const TextSpan(text: 'b'), textDirection: TextDirection.ltr),
       RenderParagraph(const TextSpan(text: 'b'), textDirection: TextDirection.ltr),
     ];
 
-    final RenderParagraph paragraph = RenderParagraph(
+    final paragraph = RenderParagraph(
       text,
       textDirection: TextDirection.ltr,
       children: renderBoxes,
@@ -629,7 +700,7 @@ void main() {
   });
 
   test('inline widgets multiline test', () {
-    const TextSpan text = TextSpan(
+    const text = TextSpan(
       text: 'a',
       style: TextStyle(fontSize: 10.0),
       children: <InlineSpan>[
@@ -645,7 +716,7 @@ void main() {
     );
     // Fake the render boxes that correspond to the WidgetSpans. We use
     // RenderParagraph to reduce dependencies this test has.
-    final List<RenderBox> renderBoxes = <RenderBox>[
+    final renderBoxes = <RenderBox>[
       RenderParagraph(const TextSpan(text: 'b'), textDirection: TextDirection.ltr),
       RenderParagraph(const TextSpan(text: 'b'), textDirection: TextDirection.ltr),
       RenderParagraph(const TextSpan(text: 'b'), textDirection: TextDirection.ltr),
@@ -655,7 +726,7 @@ void main() {
       RenderParagraph(const TextSpan(text: 'b'), textDirection: TextDirection.ltr),
     ];
 
-    final RenderParagraph paragraph = RenderParagraph(
+    final paragraph = RenderParagraph(
       text,
       textDirection: TextDirection.ltr,
       children: renderBoxes,
@@ -684,11 +755,11 @@ void main() {
   test('Does not include the semantics node of truncated rendering children', () {
     // Regression test for https://github.com/flutter/flutter/issues/88180
     const double screenWidth = 100;
-    const String sentence = 'truncated';
-    final List<RenderBox> renderBoxes = <RenderBox>[
+    const sentence = 'truncated';
+    final renderBoxes = <RenderBox>[
       RenderParagraph(const TextSpan(text: sentence), textDirection: TextDirection.ltr),
     ];
-    final RenderParagraph paragraph = RenderParagraph(
+    final paragraph = RenderParagraph(
       const TextSpan(
         text: 'a long line to be truncated.',
         children: <InlineSpan>[WidgetSpan(child: Text(sentence))],
@@ -699,12 +770,12 @@ void main() {
     );
     _applyParentData(renderBoxes, paragraph.text);
     layout(paragraph, constraints: const BoxConstraints(maxWidth: screenWidth));
-    final SemanticsNode result = SemanticsNode();
-    final SemanticsNode truncatedChild = SemanticsNode();
+    final result = SemanticsNode();
+    final truncatedChild = SemanticsNode();
     truncatedChild.tags = <SemanticsTag>{const PlaceholderSpanIndexSemanticsTag(0)};
-    paragraph.assembleSemanticsNode(result, SemanticsConfiguration(), <SemanticsNode>[
-      truncatedChild,
-    ]);
+    final config = SemanticsConfiguration();
+    paragraph.describeSemanticsConfiguration(config);
+    paragraph.assembleSemanticsNode(result, config, <SemanticsNode>[truncatedChild]);
     // It should only contain the semantics node of the TextSpan.
     expect(result.childrenCount, 1);
     result.visitChildren((SemanticsNode node) {
@@ -714,7 +785,7 @@ void main() {
   });
 
   test('Supports gesture recognizer semantics', () {
-    final RenderParagraph paragraph = RenderParagraph(
+    final paragraph = RenderParagraph(
       TextSpan(
         text: _kText,
         children: <InlineSpan>[
@@ -727,9 +798,11 @@ void main() {
     );
     layout(paragraph);
 
-    final SemanticsNode node = SemanticsNode();
-    paragraph.assembleSemanticsNode(node, SemanticsConfiguration(), <SemanticsNode>[]);
-    final List<SemanticsNode> children = <SemanticsNode>[];
+    final node = SemanticsNode();
+    final config = SemanticsConfiguration();
+    paragraph.describeSemanticsConfiguration(config);
+    paragraph.assembleSemanticsNode(node, config, <SemanticsNode>[]);
+    final children = <SemanticsNode>[];
     node.visitChildren((SemanticsNode child) {
       children.add(child);
       return true;
@@ -742,19 +815,21 @@ void main() {
   });
 
   test('Supports empty text span with spell out', () {
-    final RenderParagraph paragraph = RenderParagraph(
+    final paragraph = RenderParagraph(
       const TextSpan(text: '', spellOut: true),
       textDirection: TextDirection.rtl,
     );
     layout(paragraph);
-    final SemanticsNode node = SemanticsNode();
-    paragraph.assembleSemanticsNode(node, SemanticsConfiguration(), <SemanticsNode>[]);
+    final node = SemanticsNode();
+    final config = SemanticsConfiguration();
+    paragraph.describeSemanticsConfiguration(config);
+    paragraph.assembleSemanticsNode(node, config, <SemanticsNode>[]);
     expect(node.attributedLabel.string, '');
     expect(node.attributedLabel.attributes.length, 0);
   });
 
   test('Asserts on unsupported gesture recognizer', () {
-    final RenderParagraph paragraph = RenderParagraph(
+    final paragraph = RenderParagraph(
       TextSpan(
         text: _kText,
         children: <InlineSpan>[
@@ -765,9 +840,11 @@ void main() {
     );
     layout(paragraph);
 
-    bool failed = false;
+    var failed = false;
     try {
-      paragraph.assembleSemanticsNode(SemanticsNode(), SemanticsConfiguration(), <SemanticsNode>[]);
+      final config = SemanticsConfiguration();
+      paragraph.describeSemanticsConfiguration(config);
+      paragraph.assembleSemanticsNode(SemanticsNode(), config, <SemanticsNode>[]);
     } on AssertionError catch (e) {
       failed = true;
       expect(e.message, 'MultiTapGestureRecognizer is not supported.');
@@ -790,13 +867,15 @@ void main() {
     );
     layout(paragraph);
 
-    final SemanticsNode node = SemanticsNode();
-    paragraph.assembleSemanticsNode(node, SemanticsConfiguration(), <SemanticsNode>[]);
+    final node = SemanticsNode();
+    final config = SemanticsConfiguration();
+    paragraph.describeSemanticsConfiguration(config);
+    paragraph.assembleSemanticsNode(node, config, <SemanticsNode>[]);
     expect(node.childrenCount, 2);
   });
 
   test('assembleSemanticsNode handles empty WidgetSpans that do not yield selection boxes', () {
-    final TextSpan text = TextSpan(
+    final text = TextSpan(
       text: '',
       children: <InlineSpan>[
         TextSpan(text: 'A', recognizer: TapGestureRecognizer()..onTap = () {}),
@@ -804,7 +883,7 @@ void main() {
         TextSpan(text: 'C', recognizer: TapGestureRecognizer()..onTap = () {}),
       ],
     );
-    final List<RenderBox> renderBoxes = <RenderBox>[
+    final renderBoxes = <RenderBox>[
       RenderParagraph(const TextSpan(text: 'b'), textDirection: TextDirection.ltr),
     ];
     final RenderParagraph paragraph = RenderParagraphWithEmptyBoxListForWidgetSpan(
@@ -815,21 +894,23 @@ void main() {
     _applyParentData(renderBoxes, paragraph.text);
     layout(paragraph);
 
-    final SemanticsNode node = SemanticsNode();
-    paragraph.assembleSemanticsNode(node, SemanticsConfiguration(), <SemanticsNode>[]);
+    final node = SemanticsNode();
+    final config = SemanticsConfiguration();
+    paragraph.describeSemanticsConfiguration(config);
+    paragraph.assembleSemanticsNode(node, config, <SemanticsNode>[]);
     expect(node.childrenCount, 2);
   });
 
   test('Basic TextSpan Hit testing', () {
-    final TextSpan textSpanA = TextSpan(text: 'A' * 10);
-    const TextSpan textSpanBC = TextSpan(text: 'BC', style: TextStyle(letterSpacing: 26.0));
+    final textSpanA = TextSpan(text: 'A' * 10);
+    const textSpanBC = TextSpan(text: 'BC', style: TextStyle(letterSpacing: 26.0));
 
-    final TextSpan text = TextSpan(
+    final text = TextSpan(
       style: const TextStyle(fontSize: 10.0),
       children: <InlineSpan>[textSpanA, textSpanBC],
     );
 
-    final RenderParagraph paragraph = RenderParagraph(text, textDirection: TextDirection.ltr);
+    final paragraph = RenderParagraph(text, textDirection: TextDirection.ltr);
     layout(paragraph, constraints: const BoxConstraints.tightFor(width: 100.0));
 
     BoxHitTestResult result;
@@ -916,24 +997,22 @@ void main() {
   });
 
   test('TextSpan Hit testing with text justification', () {
-    const TextSpan textSpanA = TextSpan(text: 'A '); // The space is a word break.
-    const TextSpan textSpanB = TextSpan(
-      text: 'B\u200B',
-    ); // The zero-width space is used as a line break.
-    final TextSpan textSpanC = TextSpan(
+    const textSpanA = TextSpan(text: 'A '); // The space is a word break.
+    const textSpanB = TextSpan(text: 'B\u200B'); // The zero-width space is used as a line break.
+    final textSpanC = TextSpan(
       text: 'C' * 10,
     ); // The third span starts a new line since it's too long for the first line.
 
     // The text should look like:
     // A        B
     // CCCCCCCCCC
-    final TextSpan text = TextSpan(
+    final text = TextSpan(
       text: '',
       style: const TextStyle(fontSize: 10.0),
       children: <InlineSpan>[textSpanA, textSpanB, textSpanC],
     );
 
-    final RenderParagraph paragraph = RenderParagraph(
+    final paragraph = RenderParagraph(
       text,
       textDirection: TextDirection.ltr,
       textAlign: TextAlign.justify,
@@ -990,8 +1069,8 @@ void main() {
     }
 
     test('subscribe to SelectionRegistrar', () {
-      final TestSelectionRegistrar registrar = TestSelectionRegistrar();
-      final RenderParagraph paragraph = RenderParagraph(
+      final registrar = TestSelectionRegistrar();
+      final paragraph = RenderParagraph(
         const TextSpan(text: '1234567'),
         textDirection: TextDirection.ltr,
         registrar: registrar,
@@ -1003,16 +1082,16 @@ void main() {
     });
 
     test('paints selection highlight', () async {
-      final TestSelectionRegistrar registrar = TestSelectionRegistrar();
-      const Color selectionColor = Color(0xAF6694e8);
-      final RenderParagraph paragraph = RenderParagraph(
+      final registrar = TestSelectionRegistrar();
+      const selectionColor = Color(0xAF6694e8);
+      final paragraph = RenderParagraph(
         const TextSpan(text: '1234567'),
         textDirection: TextDirection.ltr,
         registrar: registrar,
         selectionColor: selectionColor,
       );
       layout(paragraph);
-      final MockPaintingContext paintingContext = MockPaintingContext();
+      final paintingContext = MockPaintingContext();
       paragraph.paint(paintingContext, Offset.zero);
       expect(paintingContext.canvas.drawnRect, isNull);
       expect(paintingContext.canvas.drawnRectPaint, isNull);
@@ -1033,18 +1112,56 @@ void main() {
       expect(paintingContext.canvas.drawnRectPaint!.color, isSameColorAs(selectionColor));
     });
 
+    // Regression test for https://github.com/flutter/flutter/issues/182776.
+    test('paints selection highlights outside fade layer and handles after text', () async {
+      final registrar = TestSelectionRegistrar();
+      const selectionColor = Color(0xAF6694e8);
+      final paragraph = RenderParagraph(
+        const TextSpan(text: 'a\na\na\na'),
+        textDirection: .ltr,
+        registrar: registrar,
+        selectionColor: selectionColor,
+        maxLines: 3,
+        overflow: .fade,
+      );
+      layout(paragraph, constraints: const BoxConstraints(maxWidth: 100.0));
+      expect(paragraph.debugHasOverflowShader, isTrue);
+
+      for (final Selectable selectable in registrar.selectables) {
+        selectable.dispatchSelectionEvent(const SelectAllSelectionEvent());
+        selectable.pushHandleLayers(LayerLink(), LayerLink());
+      }
+
+      final paintingContext = MockPaintingContext();
+      paragraph.paint(paintingContext, Offset.zero);
+
+      final List<String> operations = paintingContext.operations;
+      final int saveLayerIndex = operations.indexOf('saveLayer');
+      final int paragraphIndex = operations.indexOf('paragraph');
+      final int shaderRectIndex = operations.indexOf('shaderRect');
+      final int firstPushLayerIndex = operations.indexOf('pushLayer');
+
+      expect(saveLayerIndex, isNonNegative);
+      expect(paragraphIndex, greaterThan(saveLayerIndex));
+      expect(shaderRectIndex, greaterThan(paragraphIndex));
+      expect(firstPushLayerIndex, greaterThan(shaderRectIndex));
+      expect(operations.take(saveLayerIndex), contains('selectionRect'));
+      expect(operations.skip(saveLayerIndex), isNot(contains('selectionRect')));
+      expect(paintingContext.pushedLayers.whereType<LeaderLayer>(), hasLength(2));
+    });
+
     // Regression test for https://github.com/flutter/flutter/issues/126652.
     test('paints selection when tap at chinese character', () async {
-      final TestSelectionRegistrar registrar = TestSelectionRegistrar();
-      const Color selectionColor = Color(0xAF6694e8);
-      final RenderParagraph paragraph = RenderParagraph(
+      final registrar = TestSelectionRegistrar();
+      const selectionColor = Color(0xAF6694e8);
+      final paragraph = RenderParagraph(
         const TextSpan(text: '你好'),
         textDirection: TextDirection.ltr,
         registrar: registrar,
         selectionColor: selectionColor,
       );
       layout(paragraph);
-      final MockPaintingContext paintingContext = MockPaintingContext();
+      final paintingContext = MockPaintingContext();
       paragraph.paint(paintingContext, Offset.zero);
       expect(paintingContext.canvas.drawnRect, isNull);
       expect(paintingContext.canvas.drawnRectPaint, isNull);
@@ -1064,7 +1181,7 @@ void main() {
     });
 
     test('getPositionForOffset works', () async {
-      final RenderParagraph paragraph = RenderParagraph(
+      final paragraph = RenderParagraph(
         const TextSpan(text: '1234567'),
         textDirection: TextDirection.ltr,
       );
@@ -1076,11 +1193,11 @@ void main() {
     });
 
     test('can handle select all when contains widget span', () async {
-      final TestSelectionRegistrar registrar = TestSelectionRegistrar();
-      final List<RenderBox> renderBoxes = <RenderBox>[
+      final registrar = TestSelectionRegistrar();
+      final renderBoxes = <RenderBox>[
         RenderParagraph(const TextSpan(text: 'widget'), textDirection: TextDirection.ltr),
       ];
-      final RenderParagraph paragraph = RenderParagraph(
+      final paragraph = RenderParagraph(
         const TextSpan(
           children: <InlineSpan>[
             TextSpan(text: 'before the span'),
@@ -1111,9 +1228,9 @@ void main() {
     });
 
     test('can granularly extend selection - character', () async {
-      final TestSelectionRegistrar registrar = TestSelectionRegistrar();
-      final List<RenderBox> renderBoxes = <RenderBox>[];
-      final RenderParagraph paragraph = RenderParagraph(
+      final registrar = TestSelectionRegistrar();
+      final renderBoxes = <RenderBox>[];
+      final paragraph = RenderParagraph(
         const TextSpan(children: <InlineSpan>[TextSpan(text: 'how are you\nI am fine\nThank you')]),
         textDirection: TextDirection.ltr,
         registrar: registrar,
@@ -1154,9 +1271,9 @@ void main() {
     });
 
     test('can granularly extend selection - word', () async {
-      final TestSelectionRegistrar registrar = TestSelectionRegistrar();
-      final List<RenderBox> renderBoxes = <RenderBox>[];
-      final RenderParagraph paragraph = RenderParagraph(
+      final registrar = TestSelectionRegistrar();
+      final renderBoxes = <RenderBox>[];
+      final paragraph = RenderParagraph(
         const TextSpan(children: <InlineSpan>[TextSpan(text: 'how are you\nI am fine\nThank you')]),
         textDirection: TextDirection.ltr,
         registrar: registrar,
@@ -1208,9 +1325,9 @@ void main() {
     });
 
     test('can granularly extend selection - line', () async {
-      final TestSelectionRegistrar registrar = TestSelectionRegistrar();
-      final List<RenderBox> renderBoxes = <RenderBox>[];
-      final RenderParagraph paragraph = RenderParagraph(
+      final registrar = TestSelectionRegistrar();
+      final renderBoxes = <RenderBox>[];
+      final paragraph = RenderParagraph(
         const TextSpan(children: <InlineSpan>[TextSpan(text: 'how are you\nI am fine\nThank you')]),
         textDirection: TextDirection.ltr,
         registrar: registrar,
@@ -1251,9 +1368,9 @@ void main() {
     });
 
     test('can granularly extend selection - document', () async {
-      final TestSelectionRegistrar registrar = TestSelectionRegistrar();
-      final List<RenderBox> renderBoxes = <RenderBox>[];
-      final RenderParagraph paragraph = RenderParagraph(
+      final registrar = TestSelectionRegistrar();
+      final renderBoxes = <RenderBox>[];
+      final paragraph = RenderParagraph(
         const TextSpan(children: <InlineSpan>[TextSpan(text: 'how are you\nI am fine\nThank you')]),
         textDirection: TextDirection.ltr,
         registrar: registrar,
@@ -1302,9 +1419,9 @@ void main() {
     });
 
     test('can granularly extend selection when no active selection', () async {
-      final TestSelectionRegistrar registrar = TestSelectionRegistrar();
-      final List<RenderBox> renderBoxes = <RenderBox>[];
-      final RenderParagraph paragraph = RenderParagraph(
+      final registrar = TestSelectionRegistrar();
+      final renderBoxes = <RenderBox>[];
+      final paragraph = RenderParagraph(
         const TextSpan(children: <InlineSpan>[TextSpan(text: 'how are you\nI am fine\nThank you')]),
         textDirection: TextDirection.ltr,
         registrar: registrar,
@@ -1351,9 +1468,9 @@ void main() {
     });
 
     test('can directionally extend selection', () async {
-      final TestSelectionRegistrar registrar = TestSelectionRegistrar();
-      final List<RenderBox> renderBoxes = <RenderBox>[];
-      final RenderParagraph paragraph = RenderParagraph(
+      final registrar = TestSelectionRegistrar();
+      final renderBoxes = <RenderBox>[];
+      final paragraph = RenderParagraph(
         const TextSpan(children: <InlineSpan>[TextSpan(text: 'how are you\nI am fine\nThank you')]),
         textDirection: TextDirection.ltr,
         registrar: registrar,
@@ -1408,9 +1525,9 @@ void main() {
     });
 
     test('can directionally extend selection when no selection', () async {
-      final TestSelectionRegistrar registrar = TestSelectionRegistrar();
-      final List<RenderBox> renderBoxes = <RenderBox>[];
-      final RenderParagraph paragraph = RenderParagraph(
+      final registrar = TestSelectionRegistrar();
+      final renderBoxes = <RenderBox>[];
+      final paragraph = RenderParagraph(
         const TextSpan(children: <InlineSpan>[TextSpan(text: 'how are you\nI am fine\nThank you')]),
         textDirection: TextDirection.ltr,
         registrar: registrar,
@@ -1463,13 +1580,13 @@ void main() {
   });
 
   test('can just update the gesture recognizer', () async {
-    final TapGestureRecognizer recognizerBefore = TapGestureRecognizer()..onTap = () {};
-    final RenderParagraph paragraph = RenderParagraph(
+    final recognizerBefore = TapGestureRecognizer()..onTap = () {};
+    final paragraph = RenderParagraph(
       TextSpan(text: 'How are you \n', recognizer: recognizerBefore),
       textDirection: TextDirection.ltr,
     );
 
-    int semanticsUpdateCount = 0;
+    var semanticsUpdateCount = 0;
     final SemanticsHandle semanticsHandle = TestRenderingFlutterBinding.instance.ensureSemantics();
     TestRenderingFlutterBinding.instance.pipelineOwner.semanticsOwner!.addListener(() {
       ++semanticsUpdateCount;
@@ -1478,10 +1595,10 @@ void main() {
     layout(paragraph);
 
     expect((paragraph.text as TextSpan).recognizer, same(recognizerBefore));
-    final SemanticsNode nodeBefore = SemanticsNode();
+    final nodeBefore = SemanticsNode();
     paragraph.assembleSemanticsNode(nodeBefore, SemanticsConfiguration(), <SemanticsNode>[]);
     expect(semanticsUpdateCount, 0);
-    List<SemanticsNode> children = <SemanticsNode>[];
+    var children = <SemanticsNode>[];
     nodeBefore.visitChildren((SemanticsNode child) {
       children.add(child);
       return true;
@@ -1490,14 +1607,13 @@ void main() {
     expect(data.hasAction(SemanticsAction.longPress), false);
     expect(data.hasAction(SemanticsAction.tap), true);
 
-    final LongPressGestureRecognizer recognizerAfter = LongPressGestureRecognizer()
-      ..onLongPress = () {};
+    final recognizerAfter = LongPressGestureRecognizer()..onLongPress = () {};
     paragraph.text = TextSpan(text: 'How are you \n', recognizer: recognizerAfter);
 
     pumpFrame(phase: EnginePhase.flushSemantics);
 
     expect((paragraph.text as TextSpan).recognizer, same(recognizerAfter));
-    final SemanticsNode nodeAfter = SemanticsNode();
+    final nodeAfter = SemanticsNode();
     paragraph.assembleSemanticsNode(nodeAfter, SemanticsConfiguration(), <SemanticsNode>[]);
     expect(semanticsUpdateCount, 1);
     children = <SemanticsNode>[];
@@ -1511,39 +1627,150 @@ void main() {
 
     semanticsHandle.dispose();
   });
+
+  group('positionInlineChildren', () {
+    test('asserts when boxes length exceeds childCount', () {
+      final paragraph = RenderParagraph(
+        const TextSpan(text: 'How are you \n'),
+        textDirection: TextDirection.ltr,
+      );
+
+      // Manually add two child RenderBoxes
+      final children = List<RenderBox>.generate(
+        2,
+        (_) => RenderConstrainedBox(
+          additionalConstraints: const BoxConstraints.tightFor(width: 10, height: 10),
+        ),
+      );
+      children.forEach(paragraph.add);
+      // Now childCount == 2
+
+      // Create 3 TextBoxes (more than children)
+      final boxes = List<ui.TextBox>.generate(
+        3,
+        (i) => ui.TextBox.fromLTRBD(i * 10.0, 0.0, (i + 1) * 10.0, 10.0, TextDirection.ltr),
+      );
+
+      expect(
+        // ignore: invalid_use_of_protected_member
+        () => paragraph.positionInlineChildren(boxes),
+        throwsA(
+          isA<FlutterError>().having(
+            (FlutterError e) => e.message,
+            'message',
+            contains('Invalid number of boxes provided'),
+          ),
+        ),
+      );
+    });
+
+    test('does not assert when boxes length is less than or equal to childCount', () {
+      final paragraph = RenderParagraph(
+        const TextSpan(text: 'How are you \n'),
+        textDirection: TextDirection.ltr,
+      );
+
+      // Adding three children
+      final children = List<RenderBox>.generate(
+        3,
+        (_) => RenderConstrainedBox(
+          additionalConstraints: const BoxConstraints.tightFor(width: 10, height: 10),
+        ),
+      );
+      children.forEach(paragraph.add);
+      // childCount == 3
+
+      // Create 2 TextBoxes (less than the number of children)
+      final boxes = List<ui.TextBox>.generate(
+        2,
+        (i) => ui.TextBox.fromLTRBD(i * 10.0, 0.0, (i + 1) * 10.0, 10.0, TextDirection.ltr),
+      );
+
+      // We expect the function to not throw an exception
+      // ignore: invalid_use_of_protected_member
+      expect(() => paragraph.positionInlineChildren(boxes), returnsNormally);
+    });
+  });
 }
 
 class MockCanvas extends Fake implements Canvas {
+  MockCanvas(this.operations);
+
+  final List<String> operations;
   Rect? drawnRect;
   Paint? drawnRectPaint;
   List<Type> drawnItemTypes = <Type>[];
+
+  @override
+  void save() {
+    operations.add('save');
+  }
+
+  @override
+  void saveLayer(Rect? bounds, Paint paint) {
+    operations.add('saveLayer');
+  }
+
+  @override
+  void clipRect(Rect rect, {ui.ClipOp clipOp = ui.ClipOp.intersect, bool doAntiAlias = true}) {
+    operations.add('clipRect');
+  }
 
   @override
   void drawRect(Rect rect, Paint paint) {
     drawnRect = rect;
     drawnRectPaint = paint;
     drawnItemTypes.add(Rect);
+    operations.add(paint.shader == null ? 'selectionRect' : 'shaderRect');
   }
 
   @override
   void drawParagraph(ui.Paragraph paragraph, Offset offset) {
     drawnItemTypes.add(ui.Paragraph);
+    operations.add('paragraph');
+  }
+
+  @override
+  void restore() {
+    operations.add('restore');
+  }
+
+  @override
+  void translate(double dx, double dy) {
+    operations.add('translate');
   }
 
   void clear() {
     drawnRect = null;
     drawnRectPaint = null;
     drawnItemTypes.clear();
+    operations.clear();
   }
 }
 
 class MockPaintingContext extends Fake implements PaintingContext {
+  final List<String> operations = <String>[];
+
   @override
-  final MockCanvas canvas = MockCanvas();
+  late final MockCanvas canvas = MockCanvas(operations);
+
+  final List<ContainerLayer> pushedLayers = <ContainerLayer>[];
+
+  @override
+  void pushLayer(
+    ContainerLayer childLayer,
+    PaintingContextCallback painter,
+    Offset offset, {
+    Rect? childPaintBounds,
+  }) {
+    operations.add('pushLayer');
+    pushedLayers.add(childLayer);
+  }
 }
 
 class TestSelectionRegistrar extends SelectionRegistrar {
   final List<Selectable> selectables = <Selectable>[];
+
   @override
   void add(Selectable selectable) {
     selectables.add(selectable);

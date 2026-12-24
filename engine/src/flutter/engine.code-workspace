@@ -126,6 +126,8 @@
       "cfenv": "cpp",
       "execution": "cpp",
       "print": "cpp",
+      "source_location": "cpp",
+      "syncstream": "cpp",
       "unicode.h": "c"
     },
     "C_Cpp.default.includePath": [
@@ -135,6 +137,9 @@
     ],
     "dotnet.defaultSolution": "disable",
     "dart.showTodos": false,
+    "swift.sourcekit-lsp.supported-languages": [
+      "swift"
+    ],
     "testMate.cpp.test.advancedExecutables": [
       {
         "name": "impeller_unittests_arm64",

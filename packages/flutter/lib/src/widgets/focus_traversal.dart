@@ -6,6 +6,7 @@
 /// @docImport 'package:flutter/services.dart';
 ///
 /// @docImport 'app.dart';
+/// @docImport 'view.dart';
 library;
 
 import 'package:flutter/foundation.dart';
@@ -43,14 +44,13 @@ BuildContext? _getAncestor(BuildContext context, {int count = 1}) {
 
 /// Signature for the callback that's called when a traversal policy
 /// requests focus.
-typedef TraversalRequestFocusCallback =
-    void Function(
-      FocusNode node, {
-      ScrollPositionAlignmentPolicy? alignmentPolicy,
-      double? alignment,
-      Duration? duration,
-      Curve? curve,
-    });
+typedef TraversalRequestFocusCallback = void Function(
+  FocusNode node, {
+  ScrollPositionAlignmentPolicy? alignmentPolicy,
+  double? alignment,
+  Duration? duration,
+  Curve? curve,
+});
 
 // A class to temporarily hold information about FocusTraversalGroups when
 // sorting their contents.
@@ -439,7 +439,7 @@ abstract class FocusTraversalPolicy with Diagnosticable {
   }
 
   static Iterable<FocusNode> _getDescendantsWithoutExpandingScope(FocusNode node) {
-    final List<FocusNode> result = <FocusNode>[];
+    final result = <FocusNode>[];
     for (final FocusNode child in node.children) {
       result.add(child);
       if (child is! FocusScopeNode) {
@@ -456,8 +456,7 @@ abstract class FocusTraversalPolicy with Diagnosticable {
   ) {
     final FocusTraversalPolicy defaultPolicy =
         scopeGroupNode?.policy ?? ReadingOrderTraversalPolicy();
-    final Map<FocusNode?, _FocusTraversalGroupInfo> groups =
-        <FocusNode?, _FocusTraversalGroupInfo>{};
+    final groups = <FocusNode?, _FocusTraversalGroupInfo>{};
     for (final FocusNode node in _getDescendantsWithoutExpandingScope(scope)) {
       final _FocusTraversalGroupNode? groupNode = FocusTraversalGroup._getGroupNode(node);
       // Group nodes need to be added to their parent's node, or to the "null"
@@ -521,7 +520,7 @@ abstract class FocusTraversalPolicy with Diagnosticable {
 
     // Traverse the group tree, adding the children of members in the order they
     // appear in the member lists.
-    final List<FocusNode> sortedDescendants = <FocusNode>[];
+    final sortedDescendants = <FocusNode>[];
     void visitGroups(_FocusTraversalGroupInfo info) {
       for (final FocusNode node in info.members) {
         if (groups.containsKey(node)) {
@@ -671,7 +670,7 @@ abstract class FocusTraversalPolicy with Diagnosticable {
 
     final Iterable<FocusNode> maybeFlipped = forward ? sortedNodes : sortedNodes.reversed;
     FocusNode? previousNode;
-    for (final FocusNode node in maybeFlipped) {
+    for (final node in maybeFlipped) {
       if (previousNode == focusedChild) {
         return _requestTabTraversalFocus(
           node,
@@ -844,7 +843,7 @@ mixin DirectionalFocusTraversalPolicyMixin on FocusTraversalPolicy {
           eligibleNodes = eligibleNodes.toList().reversed;
         }
         // Find any nodes that intersect the band of the focused child.
-        final Rect band = Rect.fromLTRB(
+        final band = Rect.fromLTRB(
           focusedChild.rect.left,
           -double.infinity,
           focusedChild.rect.right,
@@ -900,7 +899,7 @@ mixin DirectionalFocusTraversalPolicyMixin on FocusTraversalPolicy {
           eligibleNodes = eligibleNodes.toList().reversed;
         }
         // Find any nodes that intersect the band of the focused child.
-        final Rect band = Rect.fromLTRB(
+        final band = Rect.fromLTRB(
           -double.infinity,
           focusedChild.rect.top,
           double.infinity,
@@ -1124,6 +1123,7 @@ mixin DirectionalFocusTraversalPolicyMixin on FocusTraversalPolicy {
     TraversalDirection direction,
     FocusScopeNode nearestScope,
     FocusNode focusedChild,
+    _FocusTraversalGroupNode? groupNode,
   ) {
     final _DirectionalPolicyData? policyData = _policyData[nearestScope];
     if (policyData != null &&
@@ -1155,7 +1155,7 @@ mixin DirectionalFocusTraversalPolicyMixin on FocusTraversalPolicy {
           case TraversalDirection.down:
             alignmentPolicy = ScrollPositionAlignmentPolicy.keepVisibleAtEnd;
         }
-        requestFocusCallback(lastNode, alignmentPolicy: alignmentPolicy);
+        _requestFocus(lastNode, alignmentPolicy: alignmentPolicy, groupNode);
         return true;
       }
 
@@ -1200,10 +1200,7 @@ mixin DirectionalFocusTraversalPolicyMixin on FocusTraversalPolicy {
     FocusNode focusedChild,
   ) {
     final _DirectionalPolicyData? policyData = _policyData[nearestScope];
-    final _DirectionalPolicyDataEntry newEntry = _DirectionalPolicyDataEntry(
-      node: focusedChild,
-      direction: direction,
-    );
+    final newEntry = _DirectionalPolicyDataEntry(node: focusedChild, direction: direction);
     if (policyData != null) {
       policyData.history.add(newEntry);
     } else {
@@ -1218,23 +1215,32 @@ mixin DirectionalFocusTraversalPolicyMixin on FocusTraversalPolicy {
     FocusNode node,
     FocusScopeNode nearestScope,
     TraversalDirection direction,
+    _FocusTraversalGroupNode? groupNode,
   ) {
     if (node is FocusScopeNode) {
       if (node.focusedChild != null) {
-        return _requestTraversalFocusInDirection(currentNode, node.focusedChild!, node, direction);
+        return _requestTraversalFocusInDirection(
+          currentNode,
+          node.focusedChild!,
+          node,
+          direction,
+          groupNode,
+        );
       }
       final FocusNode firstNode = findFirstFocusInDirection(node, direction) ?? currentNode;
       switch (direction) {
         case TraversalDirection.up:
         case TraversalDirection.left:
-          requestFocusCallback(
+          _requestFocus(
             firstNode,
+            groupNode,
             alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtStart,
           );
         case TraversalDirection.right:
         case TraversalDirection.down:
-          requestFocusCallback(
+          _requestFocus(
             firstNode,
+            groupNode,
             alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
           );
       }
@@ -1244,20 +1250,44 @@ mixin DirectionalFocusTraversalPolicyMixin on FocusTraversalPolicy {
     switch (direction) {
       case TraversalDirection.up:
       case TraversalDirection.left:
-        requestFocusCallback(
+        _requestFocus(
           node,
+          groupNode,
           alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtStart,
         );
       case TraversalDirection.right:
       case TraversalDirection.down:
-        requestFocusCallback(node, alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd);
+        _requestFocus(
+          node,
+          groupNode,
+          alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
+        );
     }
     return !nodeHadPrimaryFocus;
+  }
+
+  void _requestFocus(
+    FocusNode node,
+    _FocusTraversalGroupNode? groupNode, {
+    ScrollPositionAlignmentPolicy? alignmentPolicy,
+    double? alignment,
+    Duration? duration,
+    Curve? curve,
+  }) {
+    groupNode?.lastRequestedFocus = node;
+    requestFocusCallback(
+      node,
+      alignmentPolicy: alignmentPolicy,
+      alignment: alignment,
+      duration: duration,
+      curve: curve,
+    );
   }
 
   bool _onEdgeForDirection(
     FocusNode currentNode,
     FocusNode focusedChild,
+    _FocusTraversalGroupNode? groupNode,
     TraversalDirection direction, {
     FocusScopeNode? scope,
   }) {
@@ -1279,7 +1309,13 @@ mixin DirectionalFocusTraversalPolicyMixin on FocusTraversalPolicy {
             direction,
           );
           if (found == null) {
-            return _onEdgeForDirection(currentNode, focusedChild, direction, scope: nearestScope);
+            return _onEdgeForDirection(
+              currentNode,
+              focusedChild,
+              groupNode,
+              direction,
+              scope: nearestScope,
+            );
           }
         } else {
           found = _findNextFocusInDirection(
@@ -1300,7 +1336,13 @@ mixin DirectionalFocusTraversalPolicyMixin on FocusTraversalPolicy {
         return false;
     }
     if (found != null) {
-      return _requestTraversalFocusInDirection(currentNode, found, nearestScope, direction);
+      return _requestTraversalFocusInDirection(
+        currentNode,
+        found,
+        nearestScope,
+        direction,
+        groupNode,
+      );
     }
     return false;
   }
@@ -1325,6 +1367,7 @@ mixin DirectionalFocusTraversalPolicyMixin on FocusTraversalPolicy {
   @mustCallSuper
   @override
   bool inDirection(FocusNode currentNode, TraversalDirection direction) {
+    final _FocusTraversalGroupNode? groupNode = FocusTraversalGroup._getGroupNode(currentNode);
     final FocusScopeNode nearestScope = currentNode.nearestScope!;
     final FocusNode? focusedChild = nearestScope.focusedChild;
     if (focusedChild == null) {
@@ -1332,20 +1375,22 @@ mixin DirectionalFocusTraversalPolicyMixin on FocusTraversalPolicy {
       switch (direction) {
         case TraversalDirection.up:
         case TraversalDirection.left:
-          requestFocusCallback(
+          _requestFocus(
             firstFocus,
             alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtStart,
+            groupNode,
           );
         case TraversalDirection.right:
         case TraversalDirection.down:
-          requestFocusCallback(
+          _requestFocus(
             firstFocus,
             alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
+            groupNode,
           );
       }
       return true;
     }
-    if (_popPolicyDataIfNeeded(direction, nearestScope, focusedChild)) {
+    if (_popPolicyDataIfNeeded(direction, nearestScope, focusedChild, groupNode)) {
       return true;
     }
     final FocusNode? found = _findNextFocusInDirection(
@@ -1355,9 +1400,15 @@ mixin DirectionalFocusTraversalPolicyMixin on FocusTraversalPolicy {
     );
     if (found != null) {
       _pushPolicyData(direction, nearestScope, focusedChild);
-      return _requestTraversalFocusInDirection(currentNode, found, nearestScope, direction);
+      return _requestTraversalFocusInDirection(
+        currentNode,
+        found,
+        nearestScope,
+        direction,
+        groupNode,
+      );
     }
-    return _onEdgeForDirection(currentNode, focusedChild, direction);
+    return _onEdgeForDirection(currentNode, focusedChild, groupNode, direction);
   }
 }
 
@@ -1419,7 +1470,7 @@ class _ReadingOrderSortData with Diagnosticable {
       (_ReadingOrderSortData member) => member.directionalAncestors.toSet(),
     );
     Set<Directionality>? common;
-    for (final Set<Directionality> ancestorSet in allAncestors) {
+    for (final ancestorSet in allAncestors) {
       common ??= ancestorSet;
       common = common.intersection(ancestorSet);
     }
@@ -1453,14 +1504,13 @@ class _ReadingOrderSortData with Diagnosticable {
   /// furthest.
   Iterable<Directionality> get directionalAncestors {
     List<Directionality> getDirectionalityAncestors(BuildContext context) {
-      final List<Directionality> result = <Directionality>[];
+      final result = <Directionality>[];
       InheritedElement? directionalityElement = context
           .getElementForInheritedWidgetOfExactType<Directionality>();
       while (directionalityElement != null) {
         result.add(directionalityElement.widget as Directionality);
-        directionalityElement = _getAncestor(
-          directionalityElement,
-        )?.getElementForInheritedWidgetOfExactType<Directionality>();
+        directionalityElement = _getAncestor(directionalityElement)
+            ?.getElementForInheritedWidgetOfExactType<Directionality>();
       }
       return result;
     }
@@ -1580,12 +1630,12 @@ class ReadingOrderTraversalPolicy extends FocusTraversalPolicy
       return nodes;
     }
 
-    final List<_ReadingOrderSortData> data = <_ReadingOrderSortData>[
+    final data = <_ReadingOrderSortData>[
       for (final FocusNode node in nodes) _ReadingOrderSortData(node),
     ];
 
-    final List<FocusNode> sortedList = <FocusNode>[];
-    final List<_ReadingOrderSortData> unplaced = data;
+    final sortedList = <FocusNode>[];
+    final unplaced = data;
 
     // Pick the initial widget as the one that is at the beginning of the band
     // of the topmost, or the topmost, if there are no others in its band.
@@ -1612,10 +1662,10 @@ class ReadingOrderTraversalPolicy extends FocusTraversalPolicy
     Iterable<_ReadingOrderSortData> candidates,
   ) {
     TextDirection? currentDirection = candidates.first.directionality;
-    List<_ReadingOrderSortData> currentGroup = <_ReadingOrderSortData>[];
-    final List<_ReadingOrderDirectionalGroupData> result = <_ReadingOrderDirectionalGroupData>[];
+    var currentGroup = <_ReadingOrderSortData>[];
+    final result = <_ReadingOrderDirectionalGroupData>[];
     // Split candidates into runs of the same directionality.
-    for (final _ReadingOrderSortData candidate in candidates) {
+    for (final candidate in candidates) {
       if (candidate.directionality == currentDirection) {
         currentGroup.add(candidate);
         continue;
@@ -1628,7 +1678,7 @@ class ReadingOrderTraversalPolicy extends FocusTraversalPolicy
       result.add(_ReadingOrderDirectionalGroupData(currentGroup));
     }
     // Sort each group separately. Each group has the same directionality.
-    for (final _ReadingOrderDirectionalGroupData bandGroup in result) {
+    for (final bandGroup in result) {
       if (bandGroup.members.length == 1) {
         continue; // No need to sort one node.
       }
@@ -1651,7 +1701,7 @@ class ReadingOrderTraversalPolicy extends FocusTraversalPolicy
       _ReadingOrderSortData current,
       Iterable<_ReadingOrderSortData> candidates,
     ) {
-      final Rect band = Rect.fromLTRB(
+      final band = Rect.fromLTRB(
         double.negativeInfinity,
         current.rect.top,
         double.infinity,
@@ -1742,6 +1792,12 @@ abstract class FocusOrder with Diagnosticable implements Comparable<FocusOrder> 
   /// Abstract const constructor. This constructor enables subclasses to provide
   /// const constructors so that they can be used in const expressions.
   const FocusOrder();
+
+  /// Creates a [LexicalFocusOrder] that describes its order in lexical order.
+  const factory FocusOrder.lexical(String order) = LexicalFocusOrder;
+
+  /// Creates a [NumericFocusOrder] that describes its order numerically.
+  const factory FocusOrder.numeric(double order) = NumericFocusOrder;
 
   /// Compares this object to another [Comparable].
   ///
@@ -1910,9 +1966,9 @@ class OrderedTraversalPolicy extends FocusTraversalPolicy
       descendants,
       currentNode,
     );
-    final List<FocusNode> unordered = <FocusNode>[];
-    final List<_OrderedFocusInfo> ordered = <_OrderedFocusInfo>[];
-    for (final FocusNode node in sortedDescendants) {
+    final unordered = <FocusNode>[];
+    final ordered = <_OrderedFocusInfo>[];
+    for (final node in sortedDescendants) {
       final FocusOrder? order = FocusTraversalOrder.maybeOf(node.context!);
       if (order != null) {
         ordered.add(_OrderedFocusInfo(node: node, order: order));
@@ -2048,6 +2104,7 @@ class FocusTraversalGroup extends StatefulWidget {
     this.descendantsAreFocusable = true,
     this.descendantsAreTraversable = true,
     this.onFocusNodeCreated,
+    this.parentNode,
     required this.child,
   }) : policy = policy ?? ReadingOrderTraversalPolicy();
 
@@ -2081,6 +2138,19 @@ class FocusTraversalGroup extends StatefulWidget {
 
   /// Called when the [FocusNode] of this widget is created.
   final void Function(FocusNode)? onFocusNodeCreated;
+
+  /// The optional parent node to use when reparenting this group's [FocusNode].
+  ///
+  /// If null, the enclosing [FocusScope] is used as the parent, which mirrors
+  /// the widget tree and is typically what is desired.
+  ///
+  /// Setting this attaches the group (and the focus subtree below it) to the
+  /// given node instead of the enclosing [FocusScope], which is useful to keep
+  /// a subtree's focus independent from the surrounding focus tree (for
+  /// example, so each [View] forms its own focus root).
+  ///
+  /// Defaults to null.
+  final FocusNode? parentNode;
 
   /// Returns the [FocusTraversalPolicy] that applies to the nearest ancestor of
   /// the given [FocusNode].
@@ -2152,8 +2222,8 @@ class FocusTraversalGroup extends StatefulWidget {
           'FocusTraversalGroup.of() was called with a context that does not contain a '
           'Focus or FocusScope widget, or there was no FocusTraversalPolicy in effect.\n'
           'This can happen if there is not a FocusTraversalGroup that defines the policy, '
-          'or if the context comes from a widget that is above the WidgetsApp, MaterialApp, '
-          'or CupertinoApp widget (those widgets introduce an implicit default policy) \n'
+          'or if the context comes from a widget that is above the WidgetsApp '
+          'widget (which introduces an implicit default policy)\n'
           'The context used was:\n'
           '  $context',
         );
@@ -2196,8 +2266,11 @@ class FocusTraversalGroup extends StatefulWidget {
 }
 
 // A special focus node subclass that only FocusTraversalGroup uses so that it
-// can be used to cache the policy in the focus tree, and so that the traversal
-// code can find groups in the focus tree.
+// can be used to cache the following in the focus tree:
+//  - the focus traversal policy - this allows traversal code to find groups in
+//    the focus tree.
+//  - the last focused node - this allows the policy to be invalidated when a
+//    focus change was not triggered via a traversal request.
 class _FocusTraversalGroupNode extends FocusNode {
   _FocusTraversalGroupNode({super.debugLabel, required this.policy}) {
     if (kFlutterMemoryAllocationsEnabled) {
@@ -2206,6 +2279,8 @@ class _FocusTraversalGroupNode extends FocusNode {
   }
 
   FocusTraversalPolicy policy;
+
+  FocusNode? lastRequestedFocus;
 }
 
 class _FocusTraversalGroupState extends State<FocusTraversalGroup> {
@@ -2222,11 +2297,13 @@ class _FocusTraversalGroupState extends State<FocusTraversalGroup> {
   @override
   void initState() {
     super.initState();
+    FocusManager.instance.addListener(_handleFocusChanged);
     widget.onFocusNodeCreated?.call(focusNode);
   }
 
   @override
   void dispose() {
+    FocusManager.instance.removeListener(_handleFocusChanged);
     focusNode.dispose();
     super.dispose();
   }
@@ -2243,6 +2320,7 @@ class _FocusTraversalGroupState extends State<FocusTraversalGroup> {
   Widget build(BuildContext context) {
     return Focus(
       focusNode: focusNode,
+      parentNode: widget.parentNode,
       canRequestFocus: false,
       skipTraversal: true,
       includeSemantics: false,
@@ -2250,6 +2328,24 @@ class _FocusTraversalGroupState extends State<FocusTraversalGroup> {
       descendantsAreTraversable: widget.descendantsAreTraversable,
       child: widget.child,
     );
+  }
+
+  void _handleFocusChanged() {
+    final FocusNode? primaryFocus = FocusManager.instance.primaryFocus;
+    final FocusNode? lastRequestedFocus = focusNode.lastRequestedFocus;
+
+    if (lastRequestedFocus == null) {
+      return;
+    }
+
+    if (primaryFocus != lastRequestedFocus) {
+      FocusScopeNode? scope = primaryFocus?.nearestScope;
+      while (scope != null) {
+        widget.policy.invalidateScopeData(scope);
+        scope = scope.enclosingScope;
+      }
+      focusNode.lastRequestedFocus = null;
+    }
   }
 }
 

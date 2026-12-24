@@ -35,6 +35,11 @@ bool GoldenPlaygroundTest::OpenPlaygroundHere(
   return false;
 }
 
+bool GoldenPlaygroundTest::OpenPlaygroundHere(
+    const Playground::SinglePassCallback& callback) {
+  return false;
+}
+
 std::shared_ptr<Texture> GoldenPlaygroundTest::CreateTextureForFixture(
     const char* fixture_name,
     bool enable_mipmapping) const {
@@ -47,12 +52,16 @@ sk_sp<flutter::DlImage> GoldenPlaygroundTest::CreateDlImageForFixture(
   return nullptr;
 }
 
-RuntimeStage::Map GoldenPlaygroundTest::OpenAssetAsRuntimeStage(
+absl::StatusOr<RuntimeStage::Map> GoldenPlaygroundTest::OpenAssetAsRuntimeStage(
     const char* asset_name) const {
-  return {};
+  return absl::UnimplementedError("Not implemented.");
 }
 
 std::shared_ptr<Context> GoldenPlaygroundTest::GetContext() const {
+  return nullptr;
+}
+
+std::shared_ptr<Context> GoldenPlaygroundTest::MakeContext() const {
   return nullptr;
 }
 
@@ -70,16 +79,20 @@ ISize GoldenPlaygroundTest::GetWindowSize() const {
 
 void GoldenPlaygroundTest::SetWindowSize(ISize size) {}
 
-fml::Status GoldenPlaygroundTest::SetCapabilities(
+absl::Status GoldenPlaygroundTest::SetCapabilities(
     const std::shared_ptr<Capabilities>& capabilities) {
-  return fml::Status(
-      fml::StatusCode::kUnimplemented,
+  return absl::Status(
+      absl::StatusCode::kUnimplemented,
       "GoldenPlaygroundTest-Stub doesn't support SetCapabilities.");
 }
 
 std::unique_ptr<testing::Screenshot> GoldenPlaygroundTest::MakeScreenshot(
     const sk_sp<flutter::DisplayList>& list) {
   return nullptr;
+}
+
+RuntimeStageBackend GoldenPlaygroundTest::GetRuntimeStageBackend() const {
+  FML_UNREACHABLE();
 }
 
 }  // namespace impeller

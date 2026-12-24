@@ -2,15 +2,17 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+import 'semantics_tester.dart';
 
 void main() {
   testWidgets('SliverFillViewport control test', (WidgetTester tester) async {
-    final List<Widget> children = List<Widget>.generate(20, (int i) {
+    final children = List<Widget>.generate(20, (int i) {
       return ColoredBox(
-        color: Colors.green,
+        color: const Color(0xff00ff00),
         child: Text('$i', textDirection: TextDirection.ltr),
       );
     });
@@ -82,10 +84,10 @@ void main() {
         ' │   0.0, precedingScrollExtent: 0.0, remainingPaintExtent: 600.0,\n'
         ' │   crossAxisExtent: 800.0, crossAxisDirection:\n'
         ' │   AxisDirection.right, viewportMainAxisExtent: 600.0,\n'
-        ' │   remainingCacheExtent: 850.0, cacheOrigin: 0.0)\n'
+        ' │   remainingCacheExtent: 1080.0, cacheOrigin: 0.0)\n'
         ' │ geometry: SliverGeometry(scrollExtent: 12000.0, paintExtent:\n'
         ' │   600.0, maxPaintExtent: 12000.0, hasVisualOverflow: true,\n'
-        ' │   cacheExtent: 850.0)\n'
+        ' │   cacheExtent: 1080.0)\n'
         ' │\n'
         ' └─child: RenderSliverFillViewport#00000 relayoutBoundary=up2\n'
         '   │ needs compositing\n'
@@ -95,10 +97,10 @@ void main() {
         '   │   0.0, precedingScrollExtent: 0.0, remainingPaintExtent: 600.0,\n'
         '   │   crossAxisExtent: 800.0, crossAxisDirection:\n'
         '   │   AxisDirection.right, viewportMainAxisExtent: 600.0,\n'
-        '   │   remainingCacheExtent: 850.0, cacheOrigin: 0.0)\n'
+        '   │   remainingCacheExtent: 1080.0, cacheOrigin: 0.0)\n'
         '   │ geometry: SliverGeometry(scrollExtent: 12000.0, paintExtent:\n'
         '   │   600.0, maxPaintExtent: 12000.0, hasVisualOverflow: true,\n'
-        '   │   cacheExtent: 850.0)\n'
+        '   │   cacheExtent: 1080.0)\n'
         '   │ currently live children: 0 to 1\n'
         '   │\n'
         '   ├─child with index 0: RenderRepaintBoundary#00000\n'
@@ -127,6 +129,7 @@ void main() {
         '   │     │ softWrap: wrapping at box width\n'
         '   │     │ overflow: clip\n'
         '   │     │ maxLines: unlimited\n'
+        '   │     │ devicePixelRatio: 3.0\n'
         '   │     ╘═╦══ text ═══\n'
         '   │       ║ TextSpan:\n'
         '   │       ║   <all styles inherited>\n'
@@ -158,6 +161,7 @@ void main() {
         '         │ softWrap: wrapping at box width\n'
         '         │ overflow: clip\n'
         '         │ maxLines: unlimited\n'
+        '         │ devicePixelRatio: 3.0\n'
         '         ╘═╦══ text ═══\n'
         '           ║ TextSpan:\n'
         '           ║   <all styles inherited>\n'
@@ -168,7 +172,7 @@ void main() {
   });
 
   testWidgets('SliverFillViewport padding test', (WidgetTester tester) async {
-    final SliverChildListDelegate delegate = SliverChildListDelegate(
+    final delegate = SliverChildListDelegate(
       <Widget>[const Text('0')],
       addAutomaticKeepAlives: false,
       addSemanticIndexes: false,
@@ -203,5 +207,54 @@ void main() {
       find.byType(SliverFillViewport),
     );
     expect(boxWithoutPadding.geometry!.paintExtent, equals(300.0));
+  });
+
+  testWidgets('SliverFillViewport semantics respects allowImplicitScrolling', (
+    WidgetTester tester,
+  ) async {
+    final semantics = SemanticsTester(tester);
+
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: CustomScrollView(
+          slivers: <Widget>[
+            SliverFillViewport(
+              delegate: SliverChildListDelegate(
+                const <Widget>[Text('Page 1'), Text('Page 2')],
+                addAutomaticKeepAlives: false,
+                addSemanticIndexes: false,
+              ),
+              allowImplicitScrolling: false,
+            ),
+          ],
+        ),
+      ),
+    );
+
+    expect(semantics, includesNodeWith(label: 'Page 1'));
+    expect(semantics, isNot(includesNodeWith(label: 'Page 2')));
+
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: CustomScrollView(
+          slivers: <Widget>[
+            SliverFillViewport(
+              delegate: SliverChildListDelegate(
+                const <Widget>[Text('Page 1'), Text('Page 2')],
+                addAutomaticKeepAlives: false,
+                addSemanticIndexes: false,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    expect(semantics, includesNodeWith(label: 'Page 1'));
+    expect(semantics, includesNodeWith(label: 'Page 2'));
+
+    semantics.dispose();
   });
 }

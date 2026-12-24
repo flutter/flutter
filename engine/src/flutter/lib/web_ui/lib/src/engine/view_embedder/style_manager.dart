@@ -2,6 +2,8 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+import 'dart:js_interop';
+
 import 'package:meta/meta.dart';
 
 import '../browser_detection.dart';
@@ -50,6 +52,16 @@ class StyleManager {
     assert(semanticsHost.tagName.toLowerCase() == DomManager.semanticsHostTagName.toLowerCase());
     semanticsHost.style
       ..position = 'absolute'
+      // Anchor the host at the view origin. Without an explicit left/top, this
+      // position:absolute element falls back to its static position. On WebKit
+      // (all iOS browsers) that static position is flowed past the in-flow
+      // sibling hosts (flt-glass-pane, one viewport wide), offsetting every
+      // semantic element horizontally so taps on text fields land off the
+      // <input> and the keyboard never opens. Blink and Gecko resolve the same
+      // static position to 0, so this is a no-op there.
+      // See: https://github.com/flutter/flutter/issues/190483
+      ..left = '0'
+      ..top = '0'
       ..transformOrigin = '0 0 0';
     scaleSemanticsHost(semanticsHost, devicePixelRatio);
   }
@@ -107,7 +119,7 @@ void applyGlobalCssRulesToSheet(
     '}'
     // Hide outline when the flutter-view root element is focused.
     '$cssSelectorPrefix:focus {'
-    ' outline: none;'
+    ' outline: rgb(0, 0, 0) none 0px;'
     '}',
   );
 
@@ -165,19 +177,23 @@ void applyGlobalCssRulesToSheet(
         '  display: none;'
         '}',
       );
-    } on DomException catch (e) {
-      // Browsers that don't understand ::-ms-reveal throw a DOMException
-      // of type SyntaxError.
-      domWindow.console.warn(e);
-      // Add a fake rule if our code failed because we're under testing
-      assert(() {
-        styleElement.appendText(
-          '$cssSelectorPrefix input.fallback-for-fakey-browser-in-ci {'
-          '  display: none;'
-          '}',
-        );
-        return true;
-      }());
+    } catch (e) {
+      if (e.isA<DomException>()) {
+        // Browsers that don't understand ::-ms-reveal throw a DOMException
+        // of type SyntaxError.
+        domWindow.console.warn(e);
+        // Add a fake rule if our code failed because we're under testing
+        assert(() {
+          styleElement.appendText(
+            '$cssSelectorPrefix input.fallback-for-fakey-browser-in-ci {'
+            '  display: none;'
+            '}',
+          );
+          return true;
+        }());
+      } else {
+        rethrow;
+      }
     }
   }
 }

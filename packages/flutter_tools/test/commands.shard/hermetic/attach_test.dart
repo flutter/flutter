@@ -9,47 +9,82 @@ import 'package:file/memory.dart';
 import 'package:flutter_tools/src/android/android_device.dart';
 import 'package:flutter_tools/src/application_package.dart';
 import 'package:flutter_tools/src/artifacts.dart';
+import 'package:flutter_tools/src/asset.dart';
 import 'package:flutter_tools/src/base/common.dart';
 import 'package:flutter_tools/src/base/dds.dart';
 import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/io.dart';
 import 'package:flutter_tools/src/base/logger.dart';
+import 'package:flutter_tools/src/base/net.dart';
 import 'package:flutter_tools/src/base/platform.dart';
+import 'package:flutter_tools/src/base/process.dart';
 import 'package:flutter_tools/src/base/signals.dart';
 import 'package:flutter_tools/src/base/terminal.dart';
 import 'package:flutter_tools/src/build_info.dart';
+import 'package:flutter_tools/src/build_system/build_system.dart';
+import 'package:flutter_tools/src/build_system/build_targets.dart';
+import 'package:flutter_tools/src/build_system/tools/shader_compiler.dart';
 import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/commands/attach.dart';
 import 'package:flutter_tools/src/compile.dart';
+import 'package:flutter_tools/src/context/tool_context.dart';
+import 'package:flutter_tools/src/convert.dart';
 import 'package:flutter_tools/src/device.dart';
 import 'package:flutter_tools/src/device_port_forwarder.dart';
 import 'package:flutter_tools/src/device_vm_service_discovery_for_attach.dart';
+import 'package:flutter_tools/src/hook_runner.dart';
 import 'package:flutter_tools/src/ios/application_package.dart';
 import 'package:flutter_tools/src/ios/devices.dart';
 import 'package:flutter_tools/src/ios/simulators.dart';
+import 'package:flutter_tools/src/isolated/build_targets.dart';
 import 'package:flutter_tools/src/macos/macos_ipad_device.dart';
+import 'package:flutter_tools/src/macos/xcode.dart';
 import 'package:flutter_tools/src/mdns_discovery.dart';
 import 'package:flutter_tools/src/project.dart';
 import 'package:flutter_tools/src/resident_runner.dart';
 import 'package:flutter_tools/src/run_hot.dart';
+import 'package:flutter_tools/src/web/web_debug_config.dart';
+import 'package:flutter_tools/src/web/web_device.dart';
+import 'package:flutter_tools/src/windows/visual_studio.dart';
 import 'package:multicast_dns/multicast_dns.dart';
 import 'package:test/fake.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 import 'package:vm_service/vm_service.dart' as vm_service;
 
 import '../../src/common.dart';
-import '../../src/context.dart';
+import '../../src/contexts.dart';
 import '../../src/fake_devices.dart';
+import '../../src/fake_http_client.dart';
+import '../../src/fake_process_manager.dart' hide VoidCallback;
+import '../../src/fakes.dart';
+import '../../src/test_build_system.dart';
 import '../../src/test_flutter_command_runner.dart';
-
-class FakeStdio extends Fake implements Stdio {
-  @override
-  var stdinHasTerminal = false;
-}
 
 class FakeProcessInfo extends Fake implements ProcessInfo {
   @override
-  var maxRss = 0;
+  int maxRss = 0;
+}
+
+class _HangingHttpClient extends FakeHttpClient {
+  _HangingHttpClient() : super.list(const <FakeRequest>[]);
+
+  bool closedWithForce = false;
+
+  @override
+  Future<HttpClientRequest> getUrl(Uri url) async => _HangingHttpClientRequest();
+
+  @override
+  void close({bool force = false}) {
+    closedWithForce = force;
+  }
+}
+
+class _HangingHttpClientRequest extends Fake implements HttpClientRequest {
+  @override
+  bool followRedirects = true;
+
+  @override
+  Future<HttpClientResponse> close() => Completer<HttpClientResponse>().future;
 }
 
 void main() {
@@ -63,13 +98,46 @@ void main() {
     late TestDeviceManager testDeviceManager;
     late Artifacts artifacts;
     late Stdio stdio;
-    late Terminal terminal;
+    late AnsiTerminal terminal;
     late Signals signals;
     late Platform platform;
     late ProcessInfo processInfo;
+    late TestBuildSystem buildSystem;
+
+    FakeToolContext createToolContext({Logger? loggerOverride, ProcessManager? processManager}) =>
+        FakeToolContext(
+          artifacts: artifacts,
+          fs: testFileSystem,
+          logger: loggerOverride ?? logger,
+          platform: platform,
+          processInfo: processInfo,
+          processManager: processManager,
+          signals: signals,
+          stdio: stdio,
+          terminal: terminal,
+        );
+
+    _TestAttachCommandContext createAttachContext({
+      Logger? loggerOverride,
+      ProcessManager? processManager,
+    }) => _TestAttachCommandContext(
+      assetBundleFactory: _FakeAssetBundleFactory(),
+      buildSystem: buildSystem,
+      buildTargets: const BuildTargetsImpl(),
+      deviceManager: testDeviceManager,
+      devtoolsLauncher: FakeDevtoolsLauncher(),
+      toolContext: createToolContext(
+        loggerOverride: loggerOverride,
+        processManager: processManager,
+      ),
+    );
+
+    TestFlutterCommandRunner createCommandRunner(AttachCommand command) =>
+        createTestCommandRunner(command) as TestFlutterCommandRunner;
 
     setUp(() {
       Cache.disableLocking();
+      buildSystem = TestBuildSystem.all(BuildResult(success: true));
       logger = StreamLogger();
       platform = FakePlatform();
       testFileSystem = MemoryFileSystem.test();
@@ -102,75 +170,15 @@ void main() {
           ..dds = fakeDds;
       });
 
-      tearDown(() {
-        fakeLogReader.dispose();
+      tearDown(() async {
+        await fakeLogReader.dispose();
       });
 
-      testUsingContext(
-        'succeeds with iOS device with protocol discovery',
-        () async {
-          final device = FakeIOSDevice(
-            portForwarder: portForwarder,
-            majorSdkVersion: 12,
-            onGetLogReader: () {
-              fakeLogReader.addLine('Foo');
-              fakeLogReader.addLine(
-                'The Dart VM service is listening on http://127.0.0.1:$devicePort',
-              );
-              return fakeLogReader;
-            },
-          );
-          testDeviceManager.devices = <Device>[device];
-          final completer = Completer<void>();
-          final StreamSubscription<String> loggerSubscription = logger.stream.listen((
-            String message,
-          ) {
-            if (message == '[verbose] VM Service URL on device: http://127.0.0.1:$devicePort') {
-              // The "VM Service URL on device" message is output by the ProtocolDiscovery when it found the VM Service.
-              completer.complete();
-            }
-          });
-          final hotRunner = FakeHotRunner();
-          hotRunner.onAttach =
-              (
-                Completer<DebugConnectionInfo>? connectionInfoCompleter,
-                Completer<void>? appStartedCompleter,
-                bool enableDevTools,
-              ) async => 0;
-          hotRunner.exited = false;
-          hotRunner.isWaitingForVmService = false;
-          final hotRunnerFactory = FakeHotRunnerFactory()..hotRunner = hotRunner;
-
-          await createTestCommandRunner(
-            AttachCommand(
-              hotRunnerFactory: hotRunnerFactory,
-              stdio: stdio,
-              logger: logger,
-              terminal: terminal,
-              signals: signals,
-              platform: platform,
-              processInfo: processInfo,
-              fileSystem: testFileSystem,
-            ),
-          ).run(<String>['attach']);
-
-          await completer.future;
-
-          expect(portForwarder.forwardedPorts, <TypeMatcher<ForwardedPort>>[
-            isA<ForwardedPort>()
-                .having((ForwardedPort d) => d.devicePort, 'devicePort', devicePort)
-                .having((ForwardedPort d) => d.hostPort, 'hostPort', hostPort),
-          ]);
-
-          await fakeLogReader.dispose();
-          await loggerSubscription.cancel();
-        },
-        overrides: <Type, Generator>{
-          FileSystem: () => testFileSystem,
-          ProcessManager: () => FakeProcessManager.any(),
-          Logger: () => logger,
-          DeviceManager: () => testDeviceManager,
-          MDnsVmServiceDiscovery: () => MDnsVmServiceDiscovery(
+      test('succeeds with iOS device with protocol discovery', () async {
+        final device = FakeIOSDevice(
+          portForwarder: portForwarder,
+          majorSdkVersion: 12,
+          mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
             mdnsClient: FakeMDnsClient(<PtrResourceRecord>[], <String, List<SrvResourceRecord>>{}),
             preliminaryMDnsClient: FakeMDnsClient(
               <PtrResourceRecord>[],
@@ -178,74 +186,57 @@ void main() {
             ),
             logger: logger,
             analytics: const NoOpAnalytics(),
+            platform: FakePlatform(),
           ),
-        },
-      );
+          onGetLogReader: () {
+            fakeLogReader.addLine('Foo');
+            fakeLogReader.addLine(
+              'The Dart VM service is listening on http://127.0.0.1:$devicePort',
+            );
+            return fakeLogReader;
+          },
+        );
+        testDeviceManager.devices = <Device>[device];
+        final completer = Completer<void>();
+        final StreamSubscription<String> loggerSubscription = logger.stream.listen((
+          String message,
+        ) {
+          if (message == '[verbose] VM Service URL on device: http://127.0.0.1:$devicePort') {
+            // The "VM Service URL on device" message is output by the ProtocolDiscovery when it found the VM Service.
+            completer.complete();
+          }
+        });
+        final hotRunner = FakeHotRunner();
+        hotRunner.onAttach = (
+          Completer<DebugConnectionInfo>? connectionInfoCompleter,
+          Completer<void>? appStartedCompleter,
+          bool enableDevTools,
+        ) async => 0;
+        hotRunner.exited = false;
+        hotRunner.isWaitingForVmService = false;
+        final hotRunnerFactory = FakeHotRunnerFactory()..hotRunner = hotRunner;
 
-      testUsingContext(
-        'restores terminal to singleCharMode == false on command exit',
-        () async {
-          final device = FakeIOSDevice(
-            portForwarder: portForwarder,
-            majorSdkVersion: 12,
-            onGetLogReader: () {
-              fakeLogReader.addLine('Foo');
-              fakeLogReader.addLine(
-                'The Dart VM service is listening on http://127.0.0.1:$devicePort',
-              );
-              return fakeLogReader;
-            },
-          );
-          testDeviceManager.devices = <Device>[device];
-          final completer = Completer<void>();
-          final StreamSubscription<String> loggerSubscription = logger.stream.listen((
-            String message,
-          ) {
-            if (message == '[verbose] VM Service URL on device: http://127.0.0.1:$devicePort') {
-              // The "VM Service URL on device" message is output by the ProtocolDiscovery when it found the VM Service.
-              completer.complete();
-            }
-          });
-          final hotRunner = FakeHotRunner();
-          hotRunner.onAttach =
-              (
-                Completer<DebugConnectionInfo>? connectionInfoCompleter,
-                Completer<void>? appStartedCompleter,
-                bool enableDevTools,
-              ) async {
-                appStartedCompleter?.complete();
-                return 0;
-              };
-          hotRunner.exited = false;
-          hotRunner.isWaitingForVmService = false;
-          final hotRunnerFactory = FakeHotRunnerFactory()..hotRunner = hotRunner;
+        await createCommandRunner(
+          AttachCommand(context: createAttachContext(), hotRunnerFactory: hotRunnerFactory),
+        ).run(<String>['attach']);
 
-          await createTestCommandRunner(
-            AttachCommand(
-              hotRunnerFactory: hotRunnerFactory,
-              stdio: stdio,
-              logger: logger,
-              terminal: terminal,
-              signals: signals,
-              platform: platform,
-              processInfo: processInfo,
-              fileSystem: testFileSystem,
-            ),
-          ).run(<String>['attach']);
-          await completer.future;
-          await Future.wait<void>(<Future<void>>[
-            fakeLogReader.dispose(),
-            loggerSubscription.cancel(),
-          ]);
+        await completer.future;
 
-          expect(terminal.singleCharMode, isFalse);
-        },
-        overrides: <Type, Generator>{
-          FileSystem: () => testFileSystem,
-          ProcessManager: () => FakeProcessManager.any(),
-          Logger: () => logger,
-          DeviceManager: () => testDeviceManager,
-          MDnsVmServiceDiscovery: () => MDnsVmServiceDiscovery(
+        expect(portForwarder.forwardedPorts, <TypeMatcher<ForwardedPort>>[
+          isA<ForwardedPort>()
+              .having((ForwardedPort d) => d.devicePort, 'devicePort', devicePort)
+              .having((ForwardedPort d) => d.hostPort, 'hostPort', hostPort),
+        ]);
+
+        await fakeLogReader.dispose();
+        await loggerSubscription.cancel();
+      });
+
+      test('restores terminal to singleCharMode == false on command exit', () async {
+        final device = FakeIOSDevice(
+          portForwarder: portForwarder,
+          majorSdkVersion: 12,
+          mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
             mdnsClient: FakeMDnsClient(<PtrResourceRecord>[], <String, List<SrvResourceRecord>>{}),
             preliminaryMDnsClient: FakeMDnsClient(
               <PtrResourceRecord>[],
@@ -253,88 +244,60 @@ void main() {
             ),
             logger: logger,
             analytics: const NoOpAnalytics(),
+            platform: FakePlatform(),
           ),
-          Signals: () => FakeSignals(),
-        },
-      );
-
-      testUsingContext(
-        'local engine artifacts are passed to runner',
-        () async {
-          const localEngineSrc = '/path/to/local/engine/src';
-          const localEngineDir = 'host_debug_unopt';
-          testFileSystem
-              .directory('$localEngineSrc/out/$localEngineDir')
-              .createSync(recursive: true);
-          final device = FakeIOSDevice(
-            portForwarder: portForwarder,
-            majorSdkVersion: 12,
-            onGetLogReader: () {
-              fakeLogReader.addLine('Foo');
-              fakeLogReader.addLine(
-                'The Dart VM service is listening on http://127.0.0.1:$devicePort',
-              );
-              return fakeLogReader;
-            },
-          );
-          testDeviceManager.devices = <Device>[device];
-          final completer = Completer<void>();
-          final StreamSubscription<String> loggerSubscription = logger.stream.listen((
-            String message,
-          ) {
-            if (message == '[verbose] VM Service URL on device: http://127.0.0.1:$devicePort') {
-              // The "VM Service URL on device" message is output by the ProtocolDiscovery when it found the VM Service.
-              completer.complete();
-            }
-          });
-          final hotRunner = FakeHotRunner();
-          hotRunner.onAttach =
-              (
-                Completer<DebugConnectionInfo>? connectionInfoCompleter,
-                Completer<void>? appStartedCompleter,
-                bool enableDevTools,
-              ) async => 0;
-          hotRunner.exited = false;
-          hotRunner.isWaitingForVmService = false;
-          var passedArtifactTest = false;
-          final hotRunnerFactory = FakeHotRunnerFactory()
-            ..hotRunner = hotRunner
-            .._artifactTester = (Artifacts artifacts) {
-              expect(artifacts, isA<CachedLocalEngineArtifacts>());
-              // expecting this to be true ensures this test ran
-              passedArtifactTest = true;
+          onGetLogReader: () {
+            fakeLogReader.addLine('Foo');
+            fakeLogReader.addLine(
+              'The Dart VM service is listening on http://127.0.0.1:$devicePort',
+            );
+            return fakeLogReader;
+          },
+        );
+        testDeviceManager.devices = <Device>[device];
+        final completer = Completer<void>();
+        final StreamSubscription<String> loggerSubscription = logger.stream.listen((
+          String message,
+        ) {
+          if (message == '[verbose] VM Service URL on device: http://127.0.0.1:$devicePort') {
+            // The "VM Service URL on device" message is output by the ProtocolDiscovery when it found the VM Service.
+            completer.complete();
+          }
+        });
+        final hotRunner = FakeHotRunner();
+        hotRunner.onAttach =
+            (
+              Completer<DebugConnectionInfo>? connectionInfoCompleter,
+              Completer<void>? appStartedCompleter,
+              bool enableDevTools,
+            ) async {
+              appStartedCompleter?.complete();
+              return 0;
             };
+        hotRunner.exited = false;
+        hotRunner.isWaitingForVmService = false;
+        final hotRunnerFactory = FakeHotRunnerFactory()..hotRunner = hotRunner;
 
-          await createTestCommandRunner(
-            AttachCommand(
-              hotRunnerFactory: hotRunnerFactory,
-              stdio: stdio,
-              logger: logger,
-              terminal: terminal,
-              signals: signals,
-              platform: platform,
-              processInfo: processInfo,
-              fileSystem: testFileSystem,
-            ),
-          ).run(<String>[
-            'attach',
-            '--local-engine-src-path=$localEngineSrc',
-            '--local-engine=$localEngineDir',
-            '--local-engine-host=$localEngineDir',
-          ]);
-          await completer.future;
-          await Future.wait<void>(<Future<void>>[
-            fakeLogReader.dispose(),
-            loggerSubscription.cancel(),
-          ]);
-          expect(passedArtifactTest, isTrue);
-        },
-        overrides: <Type, Generator>{
-          Artifacts: () => artifacts,
-          DeviceManager: () => testDeviceManager,
-          FileSystem: () => testFileSystem,
-          Logger: () => logger,
-          MDnsVmServiceDiscovery: () => MDnsVmServiceDiscovery(
+        await createCommandRunner(
+          AttachCommand(context: createAttachContext(), hotRunnerFactory: hotRunnerFactory),
+        ).run(<String>['attach']);
+        await completer.future;
+        await Future.wait<void>(<Future<void>>[
+          fakeLogReader.dispose(),
+          loggerSubscription.cancel(),
+        ]);
+
+        expect(terminal.singleCharMode, isFalse);
+      });
+
+      test('local engine artifacts are passed to runner', () async {
+        const localEngineSrc = '/path/to/local/engine/src';
+        const localEngineDir = 'host_debug_unopt';
+        testFileSystem.directory('$localEngineSrc/out/$localEngineDir').createSync(recursive: true);
+        final device = FakeIOSDevice(
+          portForwarder: portForwarder,
+          majorSdkVersion: 12,
+          mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
             mdnsClient: FakeMDnsClient(<PtrResourceRecord>[], <String, List<SrvResourceRecord>>{}),
             preliminaryMDnsClient: FakeMDnsClient(
               <PtrResourceRecord>[],
@@ -342,70 +305,69 @@ void main() {
             ),
             logger: logger,
             analytics: const NoOpAnalytics(),
+            platform: FakePlatform(),
           ),
-          ProcessManager: () => FakeProcessManager.empty(),
-        },
-      );
+          onGetLogReader: () {
+            fakeLogReader.addLine('Foo');
+            fakeLogReader.addLine(
+              'The Dart VM service is listening on http://127.0.0.1:$devicePort',
+            );
+            return fakeLogReader;
+          },
+        );
+        testDeviceManager.devices = <Device>[device];
+        final completer = Completer<void>();
+        final StreamSubscription<String> loggerSubscription = logger.stream.listen((
+          String message,
+        ) {
+          if (message == '[verbose] VM Service URL on device: http://127.0.0.1:$devicePort') {
+            // The "VM Service URL on device" message is output by the ProtocolDiscovery when it found the VM Service.
+            completer.complete();
+          }
+        });
+        final hotRunner = FakeHotRunner();
+        hotRunner.onAttach = (
+          Completer<DebugConnectionInfo>? connectionInfoCompleter,
+          Completer<void>? appStartedCompleter,
+          bool enableDevTools,
+        ) async => 0;
+        hotRunner.exited = false;
+        hotRunner.isWaitingForVmService = false;
+        var passedArtifactTest = false;
+        final hotRunnerFactory = FakeHotRunnerFactory()
+          ..hotRunner = hotRunner
+          .._artifactTester = (Artifacts artifacts) {
+            expect(artifacts.usesLocalArtifacts, isTrue);
+            expect(artifacts.localEngineInfo?.localTargetName, localEngineDir);
+            expect(artifacts.localEngineInfo?.localHostName, localEngineDir);
+            // expecting this to be true ensures this test ran
+            passedArtifactTest = true;
+          };
 
-      testUsingContext(
-        'succeeds with iOS device with mDNS',
-        () async {
-          final device = FakeIOSDevice(
-            portForwarder: portForwarder,
-            majorSdkVersion: 16,
-            onGetLogReader: () {
-              fakeLogReader.addLine('Foo');
-              fakeLogReader.addLine(
-                'The Dart VM service is listening on http://127.0.0.1:$devicePort',
-              );
-              return fakeLogReader;
-            },
-          );
-          testDeviceManager.devices = <Device>[device];
-          final hotRunner = FakeHotRunner();
-          hotRunner.onAttach =
-              (
-                Completer<DebugConnectionInfo>? connectionInfoCompleter,
-                Completer<void>? appStartedCompleter,
-                bool enableDevTools,
-              ) async => 0;
-          hotRunner.exited = false;
-          hotRunner.isWaitingForVmService = false;
-          final hotRunnerFactory = FakeHotRunnerFactory()..hotRunner = hotRunner;
+        await createCommandRunner(
+          AttachCommand(
+            context: createAttachContext(processManager: FakeProcessManager.empty()),
+            hotRunnerFactory: hotRunnerFactory,
+          ),
+        ).run(<String>[
+          'attach',
+          '--local-engine-src-path=$localEngineSrc',
+          '--local-engine=$localEngineDir',
+          '--local-engine-host=$localEngineDir',
+        ]);
+        await completer.future;
+        await Future.wait<void>(<Future<void>>[
+          fakeLogReader.dispose(),
+          loggerSubscription.cancel(),
+        ]);
+        expect(passedArtifactTest, isTrue);
+      });
 
-          await createTestCommandRunner(
-            AttachCommand(
-              hotRunnerFactory: hotRunnerFactory,
-              stdio: stdio,
-              logger: logger,
-              terminal: terminal,
-              signals: signals,
-              platform: platform,
-              processInfo: processInfo,
-              fileSystem: testFileSystem,
-            ),
-          ).run(<String>['attach']);
-          await fakeLogReader.dispose();
-
-          // Listen to the URI before checking port forwarder. Port forwarding
-          // is done as a side effect when generating the uri.
-          final FlutterDevice flutterDevice = hotRunnerFactory.devices.first;
-          final Uri? vmServiceUri = await flutterDevice.vmServiceUris?.first;
-          expect(vmServiceUri.toString(), 'http://127.0.0.1:$hostPort/xyz/');
-
-          expect(portForwarder.forwardedPorts, <TypeMatcher<ForwardedPort>>[
-            isA<ForwardedPort>()
-                .having((ForwardedPort d) => d.devicePort, 'devicePort', devicePort)
-                .having((ForwardedPort d) => d.hostPort, 'hostPort', hostPort),
-          ]);
-          expect(hotRunnerFactory.devices, hasLength(1));
-        },
-        overrides: <Type, Generator>{
-          FileSystem: () => testFileSystem,
-          ProcessManager: () => FakeProcessManager.any(),
-          Logger: () => logger,
-          DeviceManager: () => testDeviceManager,
-          MDnsVmServiceDiscovery: () => MDnsVmServiceDiscovery(
+      test('succeeds with iOS device with mDNS', () async {
+        final device = FakeIOSDevice(
+          portForwarder: portForwarder,
+          majorSdkVersion: 16,
+          mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
             mdnsClient: FakeMDnsClient(<PtrResourceRecord>[], <String, List<SrvResourceRecord>>{}),
             preliminaryMDnsClient: FakeMDnsClient(
               <PtrResourceRecord>[PtrResourceRecord('foo', future, domainName: 'bar')],
@@ -429,59 +391,52 @@ void main() {
             ),
             logger: logger,
             analytics: const NoOpAnalytics(),
+            platform: FakePlatform(),
           ),
-        },
-      );
+          onGetLogReader: () {
+            fakeLogReader.addLine('Foo');
+            fakeLogReader.addLine(
+              'The Dart VM service is listening on http://127.0.0.1:$devicePort',
+            );
+            return fakeLogReader;
+          },
+        );
+        testDeviceManager.devices = <Device>[device];
+        final hotRunner = FakeHotRunner();
+        hotRunner.onAttach = (
+          Completer<DebugConnectionInfo>? connectionInfoCompleter,
+          Completer<void>? appStartedCompleter,
+          bool enableDevTools,
+        ) async => 0;
+        hotRunner.exited = false;
+        hotRunner.isWaitingForVmService = false;
+        final hotRunnerFactory = FakeHotRunnerFactory()..hotRunner = hotRunner;
 
-      testUsingContext(
-        'succeeds with iOS device with mDNS wireless device',
-        () async {
-          final device = FakeIOSDevice(
-            portForwarder: portForwarder,
-            majorSdkVersion: 16,
-            connectionInterface: DeviceConnectionInterface.wireless,
-          );
-          testDeviceManager.devices = <Device>[device];
-          final hotRunner = FakeHotRunner();
-          hotRunner.onAttach =
-              (
-                Completer<DebugConnectionInfo>? connectionInfoCompleter,
-                Completer<void>? appStartedCompleter,
-                bool enableDevTools,
-              ) async => 0;
-          hotRunner.exited = false;
-          hotRunner.isWaitingForVmService = false;
-          final hotRunnerFactory = FakeHotRunnerFactory()..hotRunner = hotRunner;
+        await createCommandRunner(
+          AttachCommand(context: createAttachContext(), hotRunnerFactory: hotRunnerFactory),
+        ).run(<String>['attach']);
+        await fakeLogReader.dispose();
 
-          await createTestCommandRunner(
-            AttachCommand(
-              hotRunnerFactory: hotRunnerFactory,
-              stdio: stdio,
-              logger: logger,
-              terminal: terminal,
-              signals: signals,
-              platform: platform,
-              processInfo: processInfo,
-              fileSystem: testFileSystem,
-            ),
-          ).run(<String>['attach']);
-          await fakeLogReader.dispose();
+        // Listen to the URI before checking port forwarder. Port forwarding
+        // is done as a side effect when generating the uri.
+        final FlutterDevice flutterDevice = hotRunnerFactory.devices.first;
+        final Uri? vmServiceUri = await flutterDevice.vmServiceUri;
+        expect(vmServiceUri.toString(), 'http://127.0.0.1:$hostPort/xyz/');
 
-          // Listen to the URI before checking port forwarder. Port forwarding
-          // is done as a side effect when generating the uri.
-          final FlutterDevice flutterDevice = hotRunnerFactory.devices.first;
-          final Uri? vmServiceUri = await flutterDevice.vmServiceUris?.first;
-          expect(vmServiceUri.toString(), 'http://111.111.111.111:123/xyz/');
+        expect(portForwarder.forwardedPorts, <TypeMatcher<ForwardedPort>>[
+          isA<ForwardedPort>()
+              .having((ForwardedPort d) => d.devicePort, 'devicePort', devicePort)
+              .having((ForwardedPort d) => d.hostPort, 'hostPort', hostPort),
+        ]);
+        expect(hotRunnerFactory.devices, hasLength(1));
+      });
 
-          expect(portForwarder.forwardedPorts, isEmpty);
-          expect(hotRunnerFactory.devices, hasLength(1));
-        },
-        overrides: <Type, Generator>{
-          FileSystem: () => testFileSystem,
-          ProcessManager: () => FakeProcessManager.any(),
-          Logger: () => logger,
-          DeviceManager: () => testDeviceManager,
-          MDnsVmServiceDiscovery: () => MDnsVmServiceDiscovery(
+      test('succeeds with iOS device with mDNS wireless device', () async {
+        final device = FakeIOSDevice(
+          portForwarder: portForwarder,
+          majorSdkVersion: 16,
+          connectionInterface: DeviceConnectionInterface.wireless,
+          mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
             mdnsClient: FakeMDnsClient(<PtrResourceRecord>[], <String, List<SrvResourceRecord>>{}),
             preliminaryMDnsClient: FakeMDnsClient(
               <PtrResourceRecord>[PtrResourceRecord('foo', future, domainName: 'srv-foo')],
@@ -514,59 +469,41 @@ void main() {
             ),
             logger: logger,
             analytics: const NoOpAnalytics(),
+            platform: FakePlatform(),
           ),
-        },
-      );
+        );
+        testDeviceManager.devices = <Device>[device];
+        final hotRunner = FakeHotRunner();
+        hotRunner.onAttach = (
+          Completer<DebugConnectionInfo>? connectionInfoCompleter,
+          Completer<void>? appStartedCompleter,
+          bool enableDevTools,
+        ) async => 0;
+        hotRunner.exited = false;
+        hotRunner.isWaitingForVmService = false;
+        final hotRunnerFactory = FakeHotRunnerFactory()..hotRunner = hotRunner;
 
-      testUsingContext(
-        'succeeds with iOS device with mDNS wireless device with debug-port',
-        () async {
-          final device = FakeIOSDevice(
-            portForwarder: portForwarder,
-            majorSdkVersion: 16,
-            connectionInterface: DeviceConnectionInterface.wireless,
-          );
-          testDeviceManager.devices = <Device>[device];
-          final hotRunner = FakeHotRunner();
-          hotRunner.onAttach =
-              (
-                Completer<DebugConnectionInfo>? connectionInfoCompleter,
-                Completer<void>? appStartedCompleter,
-                bool enableDevTools,
-              ) async => 0;
-          hotRunner.exited = false;
-          hotRunner.isWaitingForVmService = false;
-          final hotRunnerFactory = FakeHotRunnerFactory()..hotRunner = hotRunner;
+        await createCommandRunner(
+          AttachCommand(context: createAttachContext(), hotRunnerFactory: hotRunnerFactory),
+        ).run(<String>['attach']);
+        await fakeLogReader.dispose();
 
-          await createTestCommandRunner(
-            AttachCommand(
-              hotRunnerFactory: hotRunnerFactory,
-              stdio: stdio,
-              logger: logger,
-              terminal: terminal,
-              signals: signals,
-              platform: platform,
-              processInfo: processInfo,
-              fileSystem: testFileSystem,
-            ),
-          ).run(<String>['attach', '--debug-port', '123']);
-          await fakeLogReader.dispose();
+        // Listen to the URI before checking port forwarder. Port forwarding
+        // is done as a side effect when generating the uri.
+        final FlutterDevice flutterDevice = hotRunnerFactory.devices.first;
+        final Uri? vmServiceUri = await flutterDevice.vmServiceUri;
+        expect(vmServiceUri.toString(), 'http://111.111.111.111:123/xyz/');
 
-          // Listen to the URI before checking port forwarder. Port forwarding
-          // is done as a side effect when generating the uri.
-          final FlutterDevice flutterDevice = hotRunnerFactory.devices.first;
-          final Uri? vmServiceUri = await flutterDevice.vmServiceUris?.first;
-          expect(vmServiceUri.toString(), 'http://111.111.111.111:123/xyz/');
+        expect(portForwarder.forwardedPorts, isEmpty);
+        expect(hotRunnerFactory.devices, hasLength(1));
+      });
 
-          expect(portForwarder.forwardedPorts, isEmpty);
-          expect(hotRunnerFactory.devices, hasLength(1));
-        },
-        overrides: <Type, Generator>{
-          FileSystem: () => testFileSystem,
-          ProcessManager: () => FakeProcessManager.any(),
-          Logger: () => logger,
-          DeviceManager: () => testDeviceManager,
-          MDnsVmServiceDiscovery: () => MDnsVmServiceDiscovery(
+      test('succeeds with iOS device with mDNS wireless device with debug-port', () async {
+        final device = FakeIOSDevice(
+          portForwarder: portForwarder,
+          majorSdkVersion: 16,
+          connectionInterface: DeviceConnectionInterface.wireless,
+          mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
             mdnsClient: FakeMDnsClient(<PtrResourceRecord>[], <String, List<SrvResourceRecord>>{}),
             preliminaryMDnsClient: FakeMDnsClient(
               <PtrResourceRecord>[
@@ -612,59 +549,41 @@ void main() {
             ),
             logger: logger,
             analytics: const NoOpAnalytics(),
+            platform: FakePlatform(),
           ),
-        },
-      );
+        );
+        testDeviceManager.devices = <Device>[device];
+        final hotRunner = FakeHotRunner();
+        hotRunner.onAttach = (
+          Completer<DebugConnectionInfo>? connectionInfoCompleter,
+          Completer<void>? appStartedCompleter,
+          bool enableDevTools,
+        ) async => 0;
+        hotRunner.exited = false;
+        hotRunner.isWaitingForVmService = false;
+        final hotRunnerFactory = FakeHotRunnerFactory()..hotRunner = hotRunner;
 
-      testUsingContext(
-        'succeeds with iOS device with mDNS wireless device with debug-url',
-        () async {
-          final device = FakeIOSDevice(
-            portForwarder: portForwarder,
-            majorSdkVersion: 16,
-            connectionInterface: DeviceConnectionInterface.wireless,
-          );
-          testDeviceManager.devices = <Device>[device];
-          final hotRunner = FakeHotRunner();
-          hotRunner.onAttach =
-              (
-                Completer<DebugConnectionInfo>? connectionInfoCompleter,
-                Completer<void>? appStartedCompleter,
-                bool enableDevTools,
-              ) async => 0;
-          hotRunner.exited = false;
-          hotRunner.isWaitingForVmService = false;
-          final hotRunnerFactory = FakeHotRunnerFactory()..hotRunner = hotRunner;
+        await createCommandRunner(
+          AttachCommand(context: createAttachContext(), hotRunnerFactory: hotRunnerFactory),
+        ).run(<String>['attach', '--debug-port', '123']);
+        await fakeLogReader.dispose();
 
-          await createTestCommandRunner(
-            AttachCommand(
-              hotRunnerFactory: hotRunnerFactory,
-              stdio: stdio,
-              logger: logger,
-              terminal: terminal,
-              signals: signals,
-              platform: platform,
-              processInfo: processInfo,
-              fileSystem: testFileSystem,
-            ),
-          ).run(<String>['attach', '--debug-url', 'https://0.0.0.0:123']);
-          await fakeLogReader.dispose();
+        // Listen to the URI before checking port forwarder. Port forwarding
+        // is done as a side effect when generating the uri.
+        final FlutterDevice flutterDevice = hotRunnerFactory.devices.first;
+        final Uri? vmServiceUri = await flutterDevice.vmServiceUri;
+        expect(vmServiceUri.toString(), 'http://111.111.111.111:123/xyz/');
 
-          // Listen to the URI before checking port forwarder. Port forwarding
-          // is done as a side effect when generating the uri.
-          final FlutterDevice flutterDevice = hotRunnerFactory.devices.first;
-          final Uri? vmServiceUri = await flutterDevice.vmServiceUris?.first;
-          expect(vmServiceUri.toString(), 'http://111.111.111.111:123/xyz/');
+        expect(portForwarder.forwardedPorts, isEmpty);
+        expect(hotRunnerFactory.devices, hasLength(1));
+      });
 
-          expect(portForwarder.forwardedPorts, isEmpty);
-          expect(hotRunnerFactory.devices, hasLength(1));
-        },
-        overrides: <Type, Generator>{
-          FileSystem: () => testFileSystem,
-          ProcessManager: () => FakeProcessManager.any(),
-          Logger: () => logger,
-          DeviceManager: () => testDeviceManager,
-          MDnsVmServiceDiscovery: () => MDnsVmServiceDiscovery(
+      test('succeeds with iOS device with mDNS wireless device with debug-url', () async {
+        final device = FakeIOSDevice(
+          portForwarder: portForwarder,
+          majorSdkVersion: 16,
+          connectionInterface: DeviceConnectionInterface.wireless,
+          mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
             mdnsClient: FakeMDnsClient(<PtrResourceRecord>[], <String, List<SrvResourceRecord>>{}),
             preliminaryMDnsClient: FakeMDnsClient(
               <PtrResourceRecord>[
@@ -710,260 +629,156 @@ void main() {
             ),
             logger: logger,
             analytics: const NoOpAnalytics(),
+            platform: FakePlatform(),
           ),
-        },
-      );
+        );
+        testDeviceManager.devices = <Device>[device];
+        final hotRunner = FakeHotRunner();
+        hotRunner.onAttach = (
+          Completer<DebugConnectionInfo>? connectionInfoCompleter,
+          Completer<void>? appStartedCompleter,
+          bool enableDevTools,
+        ) async => 0;
+        hotRunner.exited = false;
+        hotRunner.isWaitingForVmService = false;
+        final hotRunnerFactory = FakeHotRunnerFactory()..hotRunner = hotRunner;
 
-      testUsingContext(
-        'finds VM Service port and forwards',
-        () async {
-          device.onGetLogReader = () {
-            fakeLogReader.addLine('Foo');
-            fakeLogReader.addLine(
-              'The Dart VM service is listening on http://127.0.0.1:$devicePort',
-            );
-            return fakeLogReader;
-          };
-          testDeviceManager.devices = <Device>[device];
-          final completer = Completer<void>();
-          final StreamSubscription<String> loggerSubscription = logger.stream.listen((
-            String message,
-          ) {
-            if (message == '[verbose] VM Service URL on device: http://127.0.0.1:$devicePort') {
-              // The "VM Service URL on device" message is output by the ProtocolDiscovery when it found the VM Service.
-              completer.complete();
-            }
-          });
-          final Future<void> task = createTestCommandRunner(
-            AttachCommand(
-              stdio: stdio,
-              logger: logger,
-              terminal: terminal,
-              signals: signals,
-              platform: platform,
-              processInfo: processInfo,
-              fileSystem: testFileSystem,
-            ),
-          ).run(<String>['attach']);
-          await completer.future;
+        await createCommandRunner(
+          AttachCommand(context: createAttachContext(), hotRunnerFactory: hotRunnerFactory),
+        ).run(<String>['attach', '--debug-url', 'https://0.0.0.0:123']);
+        await fakeLogReader.dispose();
 
-          expect(portForwarder.forwardedPorts, <TypeMatcher<ForwardedPort>>[
-            isA<ForwardedPort>()
-                .having((ForwardedPort d) => d.devicePort, 'devicePort', devicePort)
-                .having((ForwardedPort d) => d.hostPort, 'hostPort', hostPort),
-          ]);
+        // Listen to the URI before checking port forwarder. Port forwarding
+        // is done as a side effect when generating the uri.
+        final FlutterDevice flutterDevice = hotRunnerFactory.devices.first;
+        final Uri? vmServiceUri = await flutterDevice.vmServiceUri;
+        expect(vmServiceUri.toString(), 'http://111.111.111.111:123/xyz/');
 
-          await fakeLogReader.dispose();
-          await expectLoggerInterruptEndsTask(task, logger);
-          await loggerSubscription.cancel();
-        },
-        overrides: <Type, Generator>{
-          FileSystem: () => testFileSystem,
-          ProcessManager: () => FakeProcessManager.any(),
-          Logger: () => logger,
-          DeviceManager: () => testDeviceManager,
-        },
-      );
+        expect(portForwarder.forwardedPorts, isEmpty);
+        expect(hotRunnerFactory.devices, hasLength(1));
+      });
 
-      testUsingContext(
-        'Fails with tool exit on bad VmService uri',
-        () async {
-          device.onGetLogReader = () {
-            fakeLogReader.addLine('Foo');
-            fakeLogReader.addLine(
-              'The Dart VM service is listening on http://127.0.0.1:$devicePort',
-            );
-            fakeLogReader.dispose();
-            return fakeLogReader;
-          };
-          testDeviceManager.devices = <Device>[device];
-          expect(
-            () => createTestCommandRunner(
-              AttachCommand(
-                stdio: stdio,
-                logger: logger,
-                terminal: terminal,
-                signals: signals,
-                platform: platform,
-                processInfo: processInfo,
-                fileSystem: testFileSystem,
-              ),
-            ).run(<String>['attach']),
-            throwsToolExit(),
-          );
-        },
-        overrides: <Type, Generator>{
-          FileSystem: () => testFileSystem,
-          ProcessManager: () => FakeProcessManager.any(),
-          Logger: () => logger,
-          DeviceManager: () => testDeviceManager,
-        },
-      );
+      test('finds VM Service port and forwards', () async {
+        device.onGetLogReader = () {
+          fakeLogReader.addLine('Foo');
+          fakeLogReader.addLine('The Dart VM service is listening on http://127.0.0.1:$devicePort');
+          return fakeLogReader;
+        };
+        testDeviceManager.devices = <Device>[device];
+        final completer = Completer<void>();
+        final StreamSubscription<String> loggerSubscription = logger.stream.listen((
+          String message,
+        ) {
+          if (message == '[verbose] VM Service URL on device: http://127.0.0.1:$devicePort') {
+            // The "VM Service URL on device" message is output by the ProtocolDiscovery when it found the VM Service.
+            completer.complete();
+          }
+        });
+        final Future<void> task = createCommandRunner(AttachCommand(context: createAttachContext()))
+            .run(<String>['attach']);
+        await completer.future;
 
-      testUsingContext(
-        'accepts filesystem parameters',
-        () async {
-          device.onGetLogReader = () {
-            fakeLogReader.addLine('Foo');
-            fakeLogReader.addLine(
-              'The Dart VM service is listening on http://127.0.0.1:$devicePort',
-            );
-            return fakeLogReader;
-          };
-          testDeviceManager.devices = <Device>[device];
+        expect(portForwarder.forwardedPorts, <TypeMatcher<ForwardedPort>>[
+          isA<ForwardedPort>()
+              .having((ForwardedPort d) => d.devicePort, 'devicePort', devicePort)
+              .having((ForwardedPort d) => d.hostPort, 'hostPort', hostPort),
+        ]);
 
-          const filesystemScheme = 'foo';
-          const filesystemRoot = '/build-output/';
-          const projectRoot = '/build-output/project-root';
-          const outputDill = '/tmp/output.dill';
+        await fakeLogReader.dispose();
+        await expectLoggerInterruptEndsTask(task, logger);
+        await loggerSubscription.cancel();
+      });
 
-          final hotRunner = FakeHotRunner();
-          hotRunner.onAttach =
-              (
-                Completer<DebugConnectionInfo>? connectionInfoCompleter,
-                Completer<void>? appStartedCompleter,
-                bool enableDevTools,
-              ) async => 0;
-          hotRunner.exited = false;
-          hotRunner.isWaitingForVmService = false;
+      test('Fails with tool exit on bad VmService uri', () async {
+        device.onGetLogReader = () {
+          fakeLogReader.addLine('Foo');
+          fakeLogReader.addLine('The Dart VM service is listening on http://127.0.0.1:$devicePort');
+          fakeLogReader.dispose();
+          return fakeLogReader;
+        };
+        testDeviceManager.devices = <Device>[device];
+        expect(
+          () =>
+              createCommandRunner(AttachCommand(context: createAttachContext()))
+                  .run(<String>['attach']),
+          throwsToolExit(),
+        );
+      });
 
-          final hotRunnerFactory = FakeHotRunnerFactory()..hotRunner = hotRunner;
+      test('accepts filesystem parameters', () async {
+        device.onGetLogReader = () {
+          fakeLogReader.addLine('Foo');
+          fakeLogReader.addLine('The Dart VM service is listening on http://127.0.0.1:$devicePort');
+          return fakeLogReader;
+        };
+        testDeviceManager.devices = <Device>[device];
 
-          final command = AttachCommand(
-            hotRunnerFactory: hotRunnerFactory,
-            stdio: stdio,
-            logger: logger,
-            terminal: terminal,
-            signals: signals,
-            platform: platform,
-            processInfo: processInfo,
-            fileSystem: testFileSystem,
-          );
-          await createTestCommandRunner(command).run(<String>[
-            'attach',
-            '--filesystem-scheme',
-            filesystemScheme,
-            '--filesystem-root',
-            filesystemRoot,
-            '--project-root',
-            projectRoot,
-            '--output-dill',
-            outputDill,
-            '-v', // enables verbose logging
-          ]);
+        const filesystemScheme = 'foo';
+        const filesystemRoot = '/build-output/';
+        const projectRoot = '/build-output/project-root';
+        const outputDill = '/tmp/output.dill';
 
-          // Validate the attach call built a fake runner with the right
-          // project root and output dill.
-          expect(hotRunnerFactory.projectRootPath, projectRoot);
-          expect(hotRunnerFactory.dillOutputPath, outputDill);
-          expect(hotRunnerFactory.devices, hasLength(1));
+        final hotRunner = FakeHotRunner();
+        hotRunner.onAttach = (
+          Completer<DebugConnectionInfo>? connectionInfoCompleter,
+          Completer<void>? appStartedCompleter,
+          bool enableDevTools,
+        ) async => 0;
+        hotRunner.exited = false;
+        hotRunner.isWaitingForVmService = false;
 
-          // Validate that the attach call built a flutter device with the right
-          // output dill, filesystem scheme, and filesystem root.
-          final FlutterDevice flutterDevice = hotRunnerFactory.devices.first;
+        final hotRunnerFactory = FakeHotRunnerFactory()..hotRunner = hotRunner;
 
-          expect(flutterDevice.buildInfo.fileSystemScheme, filesystemScheme);
-          expect(flutterDevice.buildInfo.fileSystemRoots, const <String>[filesystemRoot]);
-        },
-        overrides: <Type, Generator>{
-          FileSystem: () => testFileSystem,
-          ProcessManager: () => FakeProcessManager.any(),
-          DeviceManager: () => testDeviceManager,
-        },
-      );
+        final command = AttachCommand(
+          context: createAttachContext(),
+          hotRunnerFactory: hotRunnerFactory,
+        );
+        await createCommandRunner(command).run(<String>[
+          'attach',
+          '--filesystem-scheme',
+          filesystemScheme,
+          '--filesystem-root',
+          filesystemRoot,
+          '--project-root',
+          projectRoot,
+          '--output-dill',
+          outputDill,
+          '-v', // enables verbose logging
+        ]);
 
-      testUsingContext(
-        'exits when ipv6 is specified and debug-port is not on non-iOS device',
-        () async {
-          testDeviceManager.devices = <Device>[device];
+        // Validate the attach call built a fake runner with the right
+        // project root and output dill.
+        expect(hotRunnerFactory.projectRootPath, projectRoot);
+        expect(hotRunnerFactory.dillOutputPath, outputDill);
+        expect(hotRunnerFactory.devices, hasLength(1));
 
-          final command = AttachCommand(
-            stdio: stdio,
-            logger: logger,
-            terminal: terminal,
-            signals: signals,
-            platform: platform,
-            processInfo: processInfo,
-            fileSystem: testFileSystem,
-          );
-          await expectLater(
-            createTestCommandRunner(command).run(<String>['attach', '--ipv6']),
-            throwsToolExit(
-              message:
-                  'When the --debug-port or --debug-url is unknown, this command determines '
-                  'the value of --ipv6 on its own.',
-            ),
-          );
-        },
-        overrides: <Type, Generator>{
-          FileSystem: () => testFileSystem,
-          ProcessManager: () => FakeProcessManager.any(),
-          DeviceManager: () => testDeviceManager,
-        },
-      );
+        // Validate that the attach call built a flutter device with the right
+        // output dill, filesystem scheme, and filesystem root.
+        final FlutterDevice flutterDevice = hotRunnerFactory.devices.first;
 
-      testUsingContext(
-        'succeeds when ipv6 is specified and debug-port is not on iOS device',
-        () async {
-          final device = FakeIOSDevice(
-            portForwarder: portForwarder,
-            majorSdkVersion: 12,
-            onGetLogReader: () {
-              fakeLogReader.addLine('Foo');
-              fakeLogReader.addLine('The Dart VM service is listening on http://[::1]:$devicePort');
-              return fakeLogReader;
-            },
-          );
-          testDeviceManager.devices = <Device>[device];
-          final completer = Completer<void>();
-          final StreamSubscription<String> loggerSubscription = logger.stream.listen((
-            String message,
-          ) {
-            if (message == '[verbose] VM Service URL on device: http://[::1]:$devicePort') {
-              // The "VM Service URL on device" message is output by the ProtocolDiscovery when it found the VM Service.
-              completer.complete();
-            }
-          });
-          final hotRunner = FakeHotRunner();
-          hotRunner.onAttach =
-              (
-                Completer<DebugConnectionInfo>? connectionInfoCompleter,
-                Completer<void>? appStartedCompleter,
-                bool enableDevTools,
-              ) async => 0;
-          hotRunner.exited = false;
-          hotRunner.isWaitingForVmService = false;
-          final hotRunnerFactory = FakeHotRunnerFactory()..hotRunner = hotRunner;
+        expect(flutterDevice.buildInfo.fileSystemScheme, filesystemScheme);
+        expect(flutterDevice.buildInfo.fileSystemRoots, const <String>[filesystemRoot]);
+      });
 
-          await createTestCommandRunner(
-            AttachCommand(
-              hotRunnerFactory: hotRunnerFactory,
-              stdio: stdio,
-              logger: logger,
-              terminal: terminal,
-              signals: signals,
-              platform: platform,
-              processInfo: processInfo,
-              fileSystem: testFileSystem,
-            ),
-          ).run(<String>['attach', '--ipv6']);
-          await completer.future;
+      test('exits when ipv6 is specified and debug-port is not on non-iOS device', () async {
+        testDeviceManager.devices = <Device>[device];
 
-          expect(portForwarder.forwardedPorts, <TypeMatcher<ForwardedPort>>[
-            isA<ForwardedPort>()
-                .having((ForwardedPort d) => d.devicePort, 'devicePort', devicePort)
-                .having((ForwardedPort d) => d.hostPort, 'hostPort', hostPort),
-          ]);
+        final command = AttachCommand(context: createAttachContext());
+        await expectLater(
+          createCommandRunner(command).run(<String>['attach', '--ipv6']),
+          throwsToolExit(
+            message:
+                'When the --debug-port or --debug-url is unknown, this command determines '
+                'the value of --ipv6 on its own.',
+          ),
+        );
+      });
 
-          await fakeLogReader.dispose();
-          await loggerSubscription.cancel();
-        },
-        overrides: <Type, Generator>{
-          FileSystem: () => testFileSystem,
-          ProcessManager: () => FakeProcessManager.any(),
-          Logger: () => logger,
-          DeviceManager: () => testDeviceManager,
-          MDnsVmServiceDiscovery: () => MDnsVmServiceDiscovery(
+      test('succeeds when ipv6 is specified and debug-port is not on iOS device', () async {
+        final device = FakeIOSDevice(
+          portForwarder: portForwarder,
+          majorSdkVersion: 12,
+          mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
             mdnsClient: FakeMDnsClient(<PtrResourceRecord>[], <String, List<SrvResourceRecord>>{}),
             preliminaryMDnsClient: FakeMDnsClient(
               <PtrResourceRecord>[],
@@ -971,46 +786,67 @@ void main() {
             ),
             logger: logger,
             analytics: const NoOpAnalytics(),
+            platform: FakePlatform(),
           ),
-        },
-      );
-
-      testUsingContext(
-        'exits when vm-service-port is specified and debug-port is not',
-        () async {
-          device.onGetLogReader = () {
+          onGetLogReader: () {
             fakeLogReader.addLine('Foo');
-            fakeLogReader.addLine(
-              'The Dart VM service is listening on http://127.0.0.1:$devicePort',
-            );
+            fakeLogReader.addLine('The Dart VM service is listening on http://[::1]:$devicePort');
             return fakeLogReader;
-          };
-          testDeviceManager.devices = <Device>[device];
+          },
+        );
+        testDeviceManager.devices = <Device>[device];
+        final completer = Completer<void>();
+        final StreamSubscription<String> loggerSubscription = logger.stream.listen((
+          String message,
+        ) {
+          if (message == '[verbose] VM Service URL on device: http://[::1]:$devicePort') {
+            // The "VM Service URL on device" message is output by the ProtocolDiscovery when it found the VM Service.
+            completer.complete();
+          }
+        });
+        final hotRunner = FakeHotRunner();
+        hotRunner.onAttach = (
+          Completer<DebugConnectionInfo>? connectionInfoCompleter,
+          Completer<void>? appStartedCompleter,
+          bool enableDevTools,
+        ) async => 0;
+        hotRunner.exited = false;
+        hotRunner.isWaitingForVmService = false;
+        final hotRunnerFactory = FakeHotRunnerFactory()..hotRunner = hotRunner;
 
-          final command = AttachCommand(
-            stdio: stdio,
-            logger: logger,
-            terminal: terminal,
-            signals: signals,
-            platform: platform,
-            processInfo: processInfo,
-            fileSystem: testFileSystem,
-          );
-          await expectLater(
-            createTestCommandRunner(command).run(<String>['attach', '--vm-service-port', '100']),
-            throwsToolExit(
-              message:
-                  'When the --debug-port or --debug-url is unknown, this command does not use '
-                  'the value of --vm-service-port.',
-            ),
-          );
-        },
-        overrides: <Type, Generator>{
-          FileSystem: () => testFileSystem,
-          ProcessManager: () => FakeProcessManager.any(),
-          DeviceManager: () => testDeviceManager,
-        },
-      );
+        await createCommandRunner(
+          AttachCommand(context: createAttachContext(), hotRunnerFactory: hotRunnerFactory),
+        ).run(<String>['attach', '--ipv6']);
+        await completer.future;
+
+        expect(portForwarder.forwardedPorts, <TypeMatcher<ForwardedPort>>[
+          isA<ForwardedPort>()
+              .having((ForwardedPort d) => d.devicePort, 'devicePort', devicePort)
+              .having((ForwardedPort d) => d.hostPort, 'hostPort', hostPort),
+        ]);
+
+        await fakeLogReader.dispose();
+        await loggerSubscription.cancel();
+      });
+
+      test('exits when vm-service-port is specified and debug-port is not', () async {
+        device.onGetLogReader = () {
+          fakeLogReader.addLine('Foo');
+          fakeLogReader.addLine('The Dart VM service is listening on http://127.0.0.1:$devicePort');
+          return fakeLogReader;
+        };
+        testDeviceManager.devices = <Device>[device];
+
+        final command = AttachCommand(context: createAttachContext());
+        await expectLater(
+          createCommandRunner(command).run(<String>['attach', '--vm-service-port', '100']),
+          throwsToolExit(
+            message:
+                'When the --debug-port or --debug-url is unknown, this command does not use '
+                'the value of --vm-service-port.',
+          ),
+        );
+      });
     });
 
     group('forwarding to given port', () {
@@ -1027,471 +863,506 @@ void main() {
           ..dds = fakeDds;
       });
 
-      testUsingContext(
-        'succeeds in ipv4 mode',
-        () async {
-          testDeviceManager.devices = <Device>[device];
+      test('succeeds in ipv4 mode', () async {
+        testDeviceManager.devices = <Device>[device];
 
-          final completer = Completer<void>();
-          final StreamSubscription<String> loggerSubscription = logger.stream.listen((
-            String message,
-          ) {
-            if (message == '[verbose] Connecting to service protocol: http://127.0.0.1:42/') {
-              // Wait until resident_runner.dart tries to connect.
-              // There's nothing to connect _to_, so that's as far as we care to go.
-              completer.complete();
-            }
-          });
-          final Future<void> task = createTestCommandRunner(
-            AttachCommand(
-              stdio: stdio,
-              logger: logger,
-              terminal: terminal,
-              signals: signals,
-              platform: platform,
-              processInfo: processInfo,
-              fileSystem: testFileSystem,
+        final completer = Completer<void>();
+        final StreamSubscription<String> loggerSubscription = logger.stream.listen((
+          String message,
+        ) {
+          if (message == '[verbose] Connecting to service protocol: http://127.0.0.1:42/') {
+            // Wait until resident_runner.dart tries to connect.
+            // There's nothing to connect _to_, so that's as far as we care to go.
+            completer.complete();
+          }
+        });
+        final Future<void> task = createCommandRunner(AttachCommand(context: createAttachContext()))
+            .run(<String>['attach', '--debug-port', '$devicePort']);
+        await completer.future;
+
+        expect(portForwarder.forwardedPorts, <TypeMatcher<ForwardedPort>>[
+          isA<ForwardedPort>()
+              .having((ForwardedPort d) => d.devicePort, 'devicePort', devicePort)
+              .having((ForwardedPort d) => d.hostPort, 'hostPort', hostPort),
+        ]);
+
+        await expectLoggerInterruptEndsTask(task, logger);
+        await loggerSubscription.cancel();
+      });
+
+      test('succeeds in ipv6 mode', () async {
+        testDeviceManager.devices = <Device>[device];
+
+        final completer = Completer<void>();
+        final StreamSubscription<String> loggerSubscription = logger.stream.listen((
+          String message,
+        ) {
+          if (message == '[verbose] Connecting to service protocol: http://[::1]:42/') {
+            // Wait until resident_runner.dart tries to connect.
+            // There's nothing to connect _to_, so that's as far as we care to go.
+            completer.complete();
+          }
+        });
+        final Future<void> task = createCommandRunner(AttachCommand(context: createAttachContext()))
+            .run(<String>['attach', '--debug-port', '$devicePort', '--ipv6']);
+        await completer.future;
+
+        expect(portForwarder.forwardedPorts, <TypeMatcher<ForwardedPort>>[
+          isA<ForwardedPort>()
+              .having((ForwardedPort d) => d.devicePort, 'devicePort', devicePort)
+              .having((ForwardedPort d) => d.hostPort, 'hostPort', hostPort),
+        ]);
+
+        await expectLoggerInterruptEndsTask(task, logger);
+        await loggerSubscription.cancel();
+      });
+
+      test('skips in ipv4 mode with a provided VM Service port', () async {
+        testDeviceManager.devices = <Device>[device];
+
+        final completer = Completer<void>();
+        final StreamSubscription<String> loggerSubscription = logger.stream.listen((
+          String message,
+        ) {
+          if (message == '[verbose] Connecting to service protocol: http://127.0.0.1:42/') {
+            // Wait until resident_runner.dart tries to connect.
+            // There's nothing to connect _to_, so that's as far as we care to go.
+            completer.complete();
+          }
+        });
+        final Future<void> task = createCommandRunner(AttachCommand(context: createAttachContext()))
+            .run(<String>[
+              'attach',
+              '--debug-port',
+              '$devicePort',
+              '--vm-service-port',
+              '$hostPort',
+              // Ensure DDS doesn't use hostPort by binding to a random port.
+              '--dds-port',
+              '0',
+            ]);
+        await completer.future;
+
+        expect(portForwarder.forwardedPorts, isEmpty);
+
+        await expectLoggerInterruptEndsTask(task, logger);
+        await loggerSubscription.cancel();
+      });
+
+      test('skips in ipv6 mode with a provided VM Service port', () async {
+        testDeviceManager.devices = <Device>[device];
+
+        final completer = Completer<void>();
+        final StreamSubscription<String> loggerSubscription = logger.stream.listen((
+          String message,
+        ) {
+          if (message == '[verbose] Connecting to service protocol: http://[::1]:42/') {
+            // Wait until resident_runner.dart tries to connect.
+            // There's nothing to connect _to_, so that's as far as we care to go.
+            completer.complete();
+          }
+        });
+        final Future<void> task = createCommandRunner(AttachCommand(context: createAttachContext()))
+            .run(<String>[
+              'attach',
+              '--debug-port',
+              '$devicePort',
+              '--vm-service-port',
+              '$hostPort',
+              '--ipv6',
+              // Ensure DDS doesn't use hostPort by binding to a random port.
+              '--dds-port',
+              '0',
+            ]);
+        await completer.future;
+
+        expect(portForwarder.forwardedPorts, isEmpty);
+
+        await expectLoggerInterruptEndsTask(task, logger);
+        await loggerSubscription.cancel();
+      });
+    });
+
+    group('probing host --debug-url', () {
+      const targetPort = 50261;
+      const forwardedHostPort = 42;
+      const authPath = '/xsSxFdf3-el=/';
+      final List<int> validVersionBody = utf8.encode(
+        '{"result":{"type":"Version","major":4,"minor":21}}',
+      );
+
+      late RecordingPortForwarder portForwarder;
+      late FakeAndroidDevice device;
+
+      setUp(() {
+        portForwarder = RecordingPortForwarder(defaultHostPort: forwardedHostPort);
+        device = FakeAndroidDevice(id: '1')
+          ..portForwarder = portForwarder
+          ..dds = FakeDartDevelopmentService();
+        testDeviceManager.devices = <Device>[device];
+      });
+
+      Future<Uri> runAttach(
+        List<String> args, {
+        required HttpClientFactory httpClientFactory,
+      }) async {
+        final hotRunner = FakeHotRunner()
+          ..exited = false
+          ..isWaitingForVmService = false
+          ..onAttach = (
+            Completer<DebugConnectionInfo>? connectionInfoCompleter,
+            Completer<void>? appStartedCompleter,
+            bool enableDevTools,
+          ) async => 0;
+        final hotRunnerFactory = FakeHotRunnerFactory()..hotRunner = hotRunner;
+        await createCommandRunner(
+          AttachCommand(
+            context: createAttachContext(),
+            hotRunnerFactory: hotRunnerFactory,
+            httpClientFactory: httpClientFactory,
+          ),
+        ).run(<String>['attach', ...args]);
+        return hotRunnerFactory.devices.single.vmServiceUri!;
+      }
+
+      final Uri defaultProbeUri = Uri.parse('http://127.0.0.1:$targetPort${authPath}getVersion');
+
+      HttpClient unexpectedHttpClient() => fail('unexpected host probe');
+
+      test('skips port forwarding when loopback VM Service responds on host', () async {
+        final cases = <(String, String)>[
+          ('http://127.0.0.1:$targetPort$authPath', 'http://127.0.0.1:$targetPort$authPath'),
+          ('http://127.0.0.1:$targetPort/xsSxFdf3-el=', 'http://127.0.0.1:$targetPort$authPath'),
+          ('ws://127.0.0.1:$targetPort${authPath}ws', 'http://127.0.0.1:$targetPort$authPath'),
+          ('ws://127.0.0.1:$targetPort/ws', 'http://127.0.0.1:$targetPort/'),
+          ('http://localhost:$targetPort$authPath', 'http://localhost:$targetPort$authPath'),
+          ('http://[::1]:$targetPort$authPath', 'http://[::1]:$targetPort$authPath'),
+        ];
+
+        for (final (String input, String expected) in cases) {
+          final httpClient = FakeHttpClient.list(<FakeRequest>[
+            FakeRequest(
+              Uri.parse('${expected}getVersion'),
+              response: FakeResponse(body: validVersionBody),
             ),
-          ).run(<String>['attach', '--debug-port', '$devicePort']);
-          await completer.future;
-
-          expect(portForwarder.forwardedPorts, <TypeMatcher<ForwardedPort>>[
-            isA<ForwardedPort>()
-                .having((ForwardedPort d) => d.devicePort, 'devicePort', devicePort)
-                .having((ForwardedPort d) => d.hostPort, 'hostPort', hostPort),
           ]);
 
-          await expectLoggerInterruptEndsTask(task, logger);
-          await loggerSubscription.cancel();
-        },
-        overrides: <Type, Generator>{
-          FileSystem: () => testFileSystem,
-          ProcessManager: () => FakeProcessManager.any(),
-          Logger: () => logger,
-          DeviceManager: () => testDeviceManager,
-        },
-      );
+          final Uri resolvedUri = await runAttach(<String>[
+            '--debug-url',
+            input,
+          ], httpClientFactory: () => httpClient);
 
-      testUsingContext(
-        'succeeds in ipv6 mode',
-        () async {
-          testDeviceManager.devices = <Device>[device];
+          expect(resolvedUri, Uri.parse(expected), reason: input);
+          expect(portForwarder.forwardedPorts, isEmpty, reason: input);
+        }
+      });
 
-          final completer = Completer<void>();
-          final StreamSubscription<String> loggerSubscription = logger.stream.listen((
-            String message,
-          ) {
-            if (message == '[verbose] Connecting to service protocol: http://[::1]:42/') {
-              // Wait until resident_runner.dart tries to connect.
-              // There's nothing to connect _to_, so that's as far as we care to go.
-              completer.complete();
-            }
-          });
-          final Future<void> task = createTestCommandRunner(
-            AttachCommand(
-              stdio: stdio,
-              logger: logger,
-              terminal: terminal,
-              signals: signals,
-              platform: platform,
-              processInfo: processInfo,
-              fileSystem: testFileSystem,
+      test('falls back to port forwarding when host probe fails', () async {
+        final cases = <(String, FakeRequest)>[
+          (
+            'SocketException',
+            FakeRequest(
+              defaultProbeUri,
+              responseError: const SocketException('Connection refused'),
             ),
-          ).run(<String>['attach', '--debug-port', '$devicePort', '--ipv6']);
-          await completer.future;
+          ),
+          (
+            'non-200 status',
+            FakeRequest(
+              defaultProbeUri,
+              response: const FakeResponse(statusCode: HttpStatus.forbidden),
+            ),
+          ),
+          (
+            'non-VM-Service JSON',
+            FakeRequest(defaultProbeUri, response: FakeResponse(body: utf8.encode('{"ok":true}'))),
+          ),
+          (
+            'invalid JSON',
+            FakeRequest(defaultProbeUri, response: FakeResponse(body: utf8.encode('<html>'))),
+          ),
+        ];
 
-          expect(portForwarder.forwardedPorts, <TypeMatcher<ForwardedPort>>[
-            isA<ForwardedPort>()
-                .having((ForwardedPort d) => d.devicePort, 'devicePort', devicePort)
-                .having((ForwardedPort d) => d.hostPort, 'hostPort', hostPort),
-          ]);
+        for (final (String reason, FakeRequest request) in cases) {
+          portForwarder.forwardedPorts.clear();
+          final httpClient = FakeHttpClient.list(<FakeRequest>[request]);
 
-          await expectLoggerInterruptEndsTask(task, logger);
-          await loggerSubscription.cancel();
-        },
-        overrides: <Type, Generator>{
-          FileSystem: () => testFileSystem,
-          ProcessManager: () => FakeProcessManager.any(),
-          Logger: () => logger,
-          DeviceManager: () => testDeviceManager,
-        },
-      );
+          final Uri resolvedUri = await runAttach(<String>[
+            '--debug-url',
+            'http://127.0.0.1:$targetPort$authPath',
+          ], httpClientFactory: () => httpClient);
 
-      testUsingContext(
-        'skips in ipv4 mode with a provided VM Service port',
-        () async {
-          testDeviceManager.devices = <Device>[device];
+          expect(
+            resolvedUri,
+            Uri.parse('http://127.0.0.1:$forwardedHostPort$authPath'),
+            reason: reason,
+          );
+          expect(portForwarder.forwardedPorts, hasLength(1), reason: reason);
+          expect(portForwarder.forwardedPorts.single.devicePort, targetPort, reason: reason);
+        }
+      });
 
-          final completer = Completer<void>();
-          final StreamSubscription<String> loggerSubscription = logger.stream.listen((
-            String message,
-          ) {
-            if (message == '[verbose] Connecting to service protocol: http://127.0.0.1:42/') {
-              // Wait until resident_runner.dart tries to connect.
-              // There's nothing to connect _to_, so that's as far as we care to go.
-              completer.complete();
-            }
-          });
-          final Future<void> task =
-              createTestCommandRunner(
-                AttachCommand(
-                  stdio: stdio,
-                  logger: logger,
-                  terminal: terminal,
-                  signals: signals,
-                  platform: platform,
-                  processInfo: processInfo,
-                  fileSystem: testFileSystem,
-                ),
-              ).run(<String>[
-                'attach',
-                '--debug-port',
-                '$devicePort',
-                '--vm-service-port',
-                '$hostPort',
-                // Ensure DDS doesn't use hostPort by binding to a random port.
-                '--dds-port',
-                '0',
-              ]);
-          await completer.future;
+      test('falls back to port forwarding when host probe times out', () {
+        FakeAsync().run((FakeAsync fakeAsync) {
+          final httpClient = _HangingHttpClient();
+          Uri? resolvedUri;
+          unawaited(
+            runAttach(<String>[
+              '--debug-url',
+              'http://127.0.0.1:$targetPort$authPath',
+            ], httpClientFactory: () => httpClient).then((Uri uri) {
+              resolvedUri = uri;
+            }),
+          );
 
+          fakeAsync.flushMicrotasks();
+          expect(resolvedUri, isNull);
           expect(portForwarder.forwardedPorts, isEmpty);
 
-          await expectLoggerInterruptEndsTask(task, logger);
-          await loggerSubscription.cancel();
-        },
-        overrides: <Type, Generator>{
-          FileSystem: () => testFileSystem,
-          ProcessManager: () => FakeProcessManager.any(),
-          Logger: () => logger,
-          DeviceManager: () => testDeviceManager,
-        },
-      );
+          fakeAsync.elapse(const Duration(milliseconds: 500));
 
-      testUsingContext(
-        'skips in ipv6 mode with a provided VM Service port',
-        () async {
-          testDeviceManager.devices = <Device>[device];
+          expect(httpClient.closedWithForce, isTrue);
+          expect(resolvedUri, Uri.parse('http://127.0.0.1:$forwardedHostPort$authPath'));
+          expect(portForwarder.forwardedPorts, hasLength(1));
+          expect(portForwarder.forwardedPorts.single.devicePort, targetPort);
+        });
+      });
 
-          final completer = Completer<void>();
-          final StreamSubscription<String> loggerSubscription = logger.stream.listen((
-            String message,
-          ) {
-            if (message == '[verbose] Connecting to service protocol: http://[::1]:42/') {
-              // Wait until resident_runner.dart tries to connect.
-              // There's nothing to connect _to_, so that's as far as we care to go.
-              completer.complete();
-            }
-          });
-          final Future<void> task =
-              createTestCommandRunner(
-                AttachCommand(
-                  stdio: stdio,
-                  logger: logger,
-                  terminal: terminal,
-                  signals: signals,
-                  platform: platform,
-                  processInfo: processInfo,
-                  fileSystem: testFileSystem,
-                ),
-              ).run(<String>[
-                'attach',
-                '--debug-port',
-                '$devicePort',
-                '--vm-service-port',
-                '$hostPort',
-                '--ipv6',
-                // Ensure DDS doesn't use hostPort by binding to a random port.
-                '--dds-port',
-                '0',
-              ]);
-          await completer.future;
+      test('does not probe non-loopback host', () async {
+        final Uri resolvedUri = await runAttach(<String>[
+          '--debug-url',
+          'http://192.168.1.2:$targetPort$authPath',
+        ], httpClientFactory: unexpectedHttpClient);
 
-          expect(portForwarder.forwardedPorts, isEmpty);
+        expect(resolvedUri, Uri.parse('http://192.168.1.2:$forwardedHostPort$authPath'));
+        expect(portForwarder.forwardedPorts, hasLength(1));
+      });
 
-          await expectLoggerInterruptEndsTask(task, logger);
-          await loggerSubscription.cancel();
-        },
-        overrides: <Type, Generator>{
-          FileSystem: () => testFileSystem,
-          ProcessManager: () => FakeProcessManager.any(),
-          Logger: () => logger,
-          DeviceManager: () => testDeviceManager,
-        },
+      test('does not probe when --host-vmservice-port is explicitly provided', () async {
+        final Uri resolvedUri = await runAttach(<String>[
+          '--debug-url',
+          'http://127.0.0.1:$targetPort$authPath',
+          '--host-vmservice-port',
+          '$forwardedHostPort',
+          '--dds-port',
+          '0',
+        ], httpClientFactory: unexpectedHttpClient);
+
+        expect(resolvedUri, Uri.parse('http://127.0.0.1:$forwardedHostPort$authPath'));
+        expect(portForwarder.forwardedPorts, isEmpty);
+      });
+
+      test('does not probe when device uses NoOpDevicePortForwarder', () async {
+        device.portForwarder = const NoOpDevicePortForwarder();
+        final Uri resolvedUri = await runAttach(<String>[
+          '--debug-url',
+          'http://127.0.0.1:$targetPort$authPath',
+        ], httpClientFactory: unexpectedHttpClient);
+
+        expect(resolvedUri, Uri.parse('http://127.0.0.1:$targetPort$authPath'));
+      });
+    });
+
+    test('exits when no device connected', () async {
+      final bufferLogger = BufferLogger.test();
+      final command = AttachCommand(context: createAttachContext(loggerOverride: bufferLogger));
+      await expectLater(createCommandRunner(command).run(<String>['attach']), throwsToolExit());
+      expect(bufferLogger.statusText, containsIgnoringWhitespace('No supported devices connected'));
+    });
+
+    test('fails when targeted device is not Android with --device-user', () async {
+      final device = FakeIOSDevice();
+      testDeviceManager.devices = <Device>[device];
+      expect(
+        createCommandRunner(AttachCommand(context: createAttachContext()))
+            .run(<String>['attach', '--device-user', '10']),
+        throwsToolExit(message: '--device-user is only supported for Android'),
       );
     });
 
-    testUsingContext(
-      'exits when no device connected',
-      () async {
-        final command = AttachCommand(
-          stdio: stdio,
-          logger: logger,
-          terminal: terminal,
-          signals: signals,
-          platform: platform,
-          processInfo: processInfo,
-          fileSystem: testFileSystem,
-        );
-        await expectLater(
-          createTestCommandRunner(command).run(<String>['attach']),
-          throwsToolExit(),
-        );
-        expect(testLogger.statusText, containsIgnoringWhitespace('No supported devices connected'));
-      },
-      overrides: <Type, Generator>{
-        FileSystem: () => testFileSystem,
-        ProcessManager: () => FakeProcessManager.any(),
-        DeviceManager: () => testDeviceManager,
-      },
-    );
+    test('exits when multiple devices connected', () async {
+      final bufferLogger = BufferLogger.test();
+      terminal = FakeTerminal(stdinHasTerminal: false);
+      final command = AttachCommand(context: createAttachContext(loggerOverride: bufferLogger));
+      testDeviceManager.devices = <Device>[
+        FakeAndroidDevice(id: 'xx1'),
+        FakeAndroidDevice(id: 'yy2'),
+      ];
+      await expectLater(createCommandRunner(command).run(<String>['attach']), throwsToolExit());
+      expect(bufferLogger.statusText, containsIgnoringWhitespace('More than one device'));
+      expect(bufferLogger.statusText, contains('xx1'));
+      expect(bufferLogger.statusText, contains('yy2'));
+      expect(MacOSDesignedForIPadDevices.allowDiscovery, isTrue);
+    });
 
-    testUsingContext(
-      'fails when targeted device is not Android with --device-user',
-      () async {
-        final device = FakeIOSDevice();
-        testDeviceManager.devices = <Device>[device];
-        expect(
-          createTestCommandRunner(
-            AttachCommand(
-              stdio: stdio,
-              logger: logger,
-              terminal: terminal,
-              signals: signals,
-              platform: platform,
-              processInfo: processInfo,
-              fileSystem: testFileSystem,
-            ),
-          ).run(<String>['attach', '--device-user', '10']),
-          throwsToolExit(message: '--device-user is only supported for Android'),
-        );
-      },
-      overrides: <Type, Generator>{
-        FileSystem: () => testFileSystem,
-        ProcessManager: () => FakeProcessManager.any(),
-        DeviceManager: () => testDeviceManager,
-      },
-    );
+    test('Catches service disappeared error', () async {
+      final device = FakeAndroidDevice(id: '1')
+        ..portForwarder = const NoOpDevicePortForwarder()
+        ..onGetLogReader = () => NoOpDeviceLogReader('test');
+      final hotRunner = FakeHotRunner();
+      final hotRunnerFactory = FakeHotRunnerFactory()..hotRunner = hotRunner;
+      hotRunner.onAttach =
+          (
+            Completer<DebugConnectionInfo>? connectionInfoCompleter,
+            Completer<void>? appStartedCompleter,
+            bool enableDevTools,
+          ) async {
+            await null;
+            throw vm_service.RPCError(
+              'flutter._listViews',
+              vm_service.RPCErrorKind.kServiceDisappeared.code,
+              '',
+            );
+          };
 
-    testUsingContext(
-      'exits when multiple devices connected',
-      () async {
-        final command = AttachCommand(
-          stdio: stdio,
-          logger: logger,
-          terminal: terminal,
-          signals: signals,
-          platform: platform,
-          processInfo: processInfo,
-          fileSystem: testFileSystem,
-        );
-        testDeviceManager.devices = <Device>[
-          FakeAndroidDevice(id: 'xx1'),
-          FakeAndroidDevice(id: 'yy2'),
-        ];
-        await expectLater(
-          createTestCommandRunner(command).run(<String>['attach']),
-          throwsToolExit(),
-        );
-        expect(testLogger.statusText, containsIgnoringWhitespace('More than one device'));
-        expect(testLogger.statusText, contains('xx1'));
-        expect(testLogger.statusText, contains('yy2'));
-        expect(MacOSDesignedForIPadDevices.allowDiscovery, isTrue);
-      },
-      overrides: <Type, Generator>{
-        FileSystem: () => testFileSystem,
-        ProcessManager: () => FakeProcessManager.any(),
-        DeviceManager: () => testDeviceManager,
-        AnsiTerminal: () => FakeTerminal(stdinHasTerminal: false),
-      },
-    );
+      testDeviceManager.devices = <Device>[device];
+      testFileSystem.file('lib/main.dart').createSync();
 
-    testUsingContext(
-      'Catches service disappeared error',
+      final command = AttachCommand(
+        context: createAttachContext(),
+        hotRunnerFactory: hotRunnerFactory,
+      );
+      await expectLater(
+        createCommandRunner(command).run(<String>['attach']),
+        throwsToolExit(message: 'Lost connection to device.'),
+      );
+    });
+
+    test('Catches "Service connection disposed" error by code', () async {
+      final device = FakeAndroidDevice(id: '1')
+        ..portForwarder = const NoOpDevicePortForwarder()
+        ..onGetLogReader = () => NoOpDeviceLogReader('test');
+      final hotRunner = FakeHotRunner();
+      final hotRunnerFactory = FakeHotRunnerFactory()..hotRunner = hotRunner;
+      hotRunner.onAttach =
+          (
+            Completer<DebugConnectionInfo>? connectionInfoCompleter,
+            Completer<void>? appStartedCompleter,
+            bool enableDevTools,
+          ) async {
+            await null;
+            throw vm_service.RPCError(
+              'flutter._listViews',
+              vm_service.RPCErrorKind.kConnectionDisposed.code,
+              'dummy text not matched',
+            );
+          };
+
+      testDeviceManager.devices = <Device>[device];
+      testFileSystem.file('lib/main.dart').createSync();
+
+      final command = AttachCommand(
+        context: createAttachContext(),
+        hotRunnerFactory: hotRunnerFactory,
+      );
+      await expectLater(
+        createCommandRunner(command).run(<String>['attach']),
+        throwsToolExit(message: 'Lost connection to device.'),
+      );
+    });
+
+    test('Catches "Service connection disposed" error by text', () async {
+      final device = FakeAndroidDevice(id: '1')
+        ..portForwarder = const NoOpDevicePortForwarder()
+        ..onGetLogReader = () => NoOpDeviceLogReader('test');
+      final hotRunner = FakeHotRunner();
+      final hotRunnerFactory = FakeHotRunnerFactory()..hotRunner = hotRunner;
+      hotRunner.onAttach =
+          (
+            Completer<DebugConnectionInfo>? connectionInfoCompleter,
+            Completer<void>? appStartedCompleter,
+            bool enableDevTools,
+          ) async {
+            await null;
+            throw vm_service.RPCError(
+              'flutter._listViews',
+              vm_service.RPCErrorKind.kServerError.code,
+              'Service connection disposed',
+            );
+          };
+
+      testDeviceManager.devices = <Device>[device];
+      testFileSystem.file('lib/main.dart').createSync();
+
+      final command = AttachCommand(
+        context: createAttachContext(),
+        hotRunnerFactory: hotRunnerFactory,
+      );
+      await expectLater(
+        createCommandRunner(command).run(<String>['attach']),
+        throwsToolExit(message: 'Lost connection to device.'),
+      );
+    });
+
+    test('Does not catch generic RPC error', () async {
+      final device = FakeAndroidDevice(id: '1')
+        ..portForwarder = const NoOpDevicePortForwarder()
+        ..onGetLogReader = () => NoOpDeviceLogReader('test');
+      final hotRunner = FakeHotRunner();
+      final hotRunnerFactory = FakeHotRunnerFactory()..hotRunner = hotRunner;
+
+      hotRunner.onAttach =
+          (
+            Completer<DebugConnectionInfo>? connectionInfoCompleter,
+            Completer<void>? appStartedCompleter,
+            bool enableDevTools,
+          ) async {
+            await null;
+            throw vm_service.RPCError(
+              'flutter._listViews',
+              vm_service.RPCErrorKind.kInvalidParams.code,
+              '',
+            );
+          };
+
+      testDeviceManager.devices = <Device>[device];
+      testFileSystem.file('lib/main.dart').createSync();
+
+      final command = AttachCommand(
+        context: createAttachContext(),
+        hotRunnerFactory: hotRunnerFactory,
+      );
+      await expectLater(
+        createCommandRunner(command).run(<String>['attach']),
+        throwsA(isA<vm_service.RPCError>()),
+      );
+    });
+
+    test(
+      'does not try to attach to a new target when the original application disappears',
       () async {
+        final fakeLogReader = FakeDeviceLogReader();
+        fakeLogReader.addLine('The Dart VM service is listening on http://127.0.0.1:1234');
         final device = FakeAndroidDevice(id: '1')
           ..portForwarder = const NoOpDevicePortForwarder()
-          ..onGetLogReader = () => NoOpDeviceLogReader('test');
+          ..onGetLogReader = () => fakeLogReader;
         final hotRunner = FakeHotRunner();
         final hotRunnerFactory = FakeHotRunnerFactory()..hotRunner = hotRunner;
+        var attachCount = 0;
         hotRunner.onAttach =
             (
               Completer<DebugConnectionInfo>? connectionInfoCompleter,
               Completer<void>? appStartedCompleter,
               bool enableDevTools,
             ) async {
-              await null;
-              throw vm_service.RPCError(
-                'flutter._listViews',
-                vm_service.RPCErrorKind.kServiceDisappeared.code,
-                '',
-              );
+              // Mimic awaiting the `vmServiceUri` future for the FlutterDevice we're
+              // trying to attach to.
+              await hotRunner.flutterDevices.first.vmServiceUri;
+              attachCount++;
+              return 0;
             };
 
         testDeviceManager.devices = <Device>[device];
         testFileSystem.file('lib/main.dart').createSync();
 
         final command = AttachCommand(
+          context: createAttachContext(),
           hotRunnerFactory: hotRunnerFactory,
-          stdio: stdio,
-          logger: logger,
-          terminal: terminal,
-          signals: signals,
-          platform: platform,
-          processInfo: processInfo,
-          fileSystem: testFileSystem,
         );
-        await expectLater(
-          createTestCommandRunner(command).run(<String>['attach']),
-          throwsToolExit(message: 'Lost connection to device.'),
-        );
-      },
-      overrides: <Type, Generator>{
-        FileSystem: () => testFileSystem,
-        ProcessManager: () => FakeProcessManager.any(),
-        DeviceManager: () => testDeviceManager,
-      },
-    );
+        await createCommandRunner(command).run(<String>['attach', '--verbose']);
 
-    testUsingContext(
-      'Catches "Service connection disposed" error by code',
-      () async {
-        final device = FakeAndroidDevice(id: '1')
-          ..portForwarder = const NoOpDevicePortForwarder()
-          ..onGetLogReader = () => NoOpDeviceLogReader('test');
-        final hotRunner = FakeHotRunner();
-        final hotRunnerFactory = FakeHotRunnerFactory()..hotRunner = hotRunner;
-        hotRunner.onAttach =
-            (
-              Completer<DebugConnectionInfo>? connectionInfoCompleter,
-              Completer<void>? appStartedCompleter,
-              bool enableDevTools,
-            ) async {
-              await null;
-              throw vm_service.RPCError(
-                'flutter._listViews',
-                vm_service.RPCErrorKind.kConnectionDisposed.code,
-                'dummy text not matched',
-              );
-            };
-
-        testDeviceManager.devices = <Device>[device];
-        testFileSystem.file('lib/main.dart').createSync();
-
-        final command = AttachCommand(
-          hotRunnerFactory: hotRunnerFactory,
-          stdio: stdio,
-          logger: logger,
-          terminal: terminal,
-          signals: signals,
-          platform: platform,
-          processInfo: processInfo,
-          fileSystem: testFileSystem,
-        );
-        await expectLater(
-          createTestCommandRunner(command).run(<String>['attach']),
-          throwsToolExit(message: 'Lost connection to device.'),
-        );
-      },
-      overrides: <Type, Generator>{
-        FileSystem: () => testFileSystem,
-        ProcessManager: () => FakeProcessManager.any(),
-        DeviceManager: () => testDeviceManager,
-      },
-    );
-
-    testUsingContext(
-      'Catches "Service connection disposed" error by text',
-      () async {
-        final device = FakeAndroidDevice(id: '1')
-          ..portForwarder = const NoOpDevicePortForwarder()
-          ..onGetLogReader = () => NoOpDeviceLogReader('test');
-        final hotRunner = FakeHotRunner();
-        final hotRunnerFactory = FakeHotRunnerFactory()..hotRunner = hotRunner;
-        hotRunner.onAttach =
-            (
-              Completer<DebugConnectionInfo>? connectionInfoCompleter,
-              Completer<void>? appStartedCompleter,
-              bool enableDevTools,
-            ) async {
-              await null;
-              throw vm_service.RPCError(
-                'flutter._listViews',
-                vm_service.RPCErrorKind.kServerError.code,
-                'Service connection disposed',
-              );
-            };
-
-        testDeviceManager.devices = <Device>[device];
-        testFileSystem.file('lib/main.dart').createSync();
-
-        final command = AttachCommand(
-          hotRunnerFactory: hotRunnerFactory,
-          stdio: stdio,
-          logger: logger,
-          terminal: terminal,
-          signals: signals,
-          platform: platform,
-          processInfo: processInfo,
-          fileSystem: testFileSystem,
-        );
-        await expectLater(
-          createTestCommandRunner(command).run(<String>['attach']),
-          throwsToolExit(message: 'Lost connection to device.'),
-        );
-      },
-      overrides: <Type, Generator>{
-        FileSystem: () => testFileSystem,
-        ProcessManager: () => FakeProcessManager.any(),
-        DeviceManager: () => testDeviceManager,
-      },
-    );
-
-    testUsingContext(
-      'Does not catch generic RPC error',
-      () async {
-        final device = FakeAndroidDevice(id: '1')
-          ..portForwarder = const NoOpDevicePortForwarder()
-          ..onGetLogReader = () => NoOpDeviceLogReader('test');
-        final hotRunner = FakeHotRunner();
-        final hotRunnerFactory = FakeHotRunnerFactory()..hotRunner = hotRunner;
-
-        hotRunner.onAttach =
-            (
-              Completer<DebugConnectionInfo>? connectionInfoCompleter,
-              Completer<void>? appStartedCompleter,
-              bool enableDevTools,
-            ) async {
-              await null;
-              throw vm_service.RPCError(
-                'flutter._listViews',
-                vm_service.RPCErrorKind.kInvalidParams.code,
-                '',
-              );
-            };
-
-        testDeviceManager.devices = <Device>[device];
-        testFileSystem.file('lib/main.dart').createSync();
-
-        final command = AttachCommand(
-          hotRunnerFactory: hotRunnerFactory,
-          stdio: stdio,
-          logger: logger,
-          terminal: terminal,
-          signals: signals,
-          platform: platform,
-          processInfo: processInfo,
-          fileSystem: testFileSystem,
-        );
-        await expectLater(
-          createTestCommandRunner(command).run(<String>['attach']),
-          throwsA(isA<vm_service.RPCError>()),
-        );
-      },
-      overrides: <Type, Generator>{
-        FileSystem: () => testFileSystem,
-        ProcessManager: () => FakeProcessManager.any(),
-        DeviceManager: () => testDeviceManager,
+        // Ensure `HotRunner.attach` was only called once.
+        expect(attachCount, 1);
       },
     );
 
@@ -1502,42 +1373,177 @@ void main() {
         logger = SlowWarningCallbackBufferLogger.test();
       });
 
-      testUsingContext(
-        'to find on iOS Simulator',
-        () async {
-          final device = FakeIOSSimulator();
-          testDeviceManager.devices = <Device>[device];
-          FakeAsync().run((FakeAsync fakeAsync) {
-            createTestCommandRunner(
-              AttachCommand(
-                stdio: stdio,
-                logger: logger,
-                terminal: terminal,
-                signals: signals,
-                platform: platform,
-                processInfo: processInfo,
-                fileSystem: testFileSystem,
-              ),
-            ).run(<String>['attach']);
+      test('to find on iOS Simulator', () async {
+        final device = FakeIOSSimulator();
+        testDeviceManager.devices = <Device>[device];
+        FakeAsync().run((FakeAsync fakeAsync) {
+          createCommandRunner(AttachCommand(context: createAttachContext(loggerOverride: logger)))
+              .run(<String>['attach']);
 
-            logger.expectedWarning =
-                'The Dart VM Service was not discovered after 30 seconds. '
-                'This may be due to limited mDNS support in the iOS Simulator.\n\n'
-                'Click "Allow" to the prompt on your device asking if you would like to find and connect devices on your local network. '
-                'If you selected "Don\'t Allow", you can turn it on in Settings > Your App Name > Local Network. '
-                "If you don't see your app in the Settings, uninstall the app and rerun to see the prompt again.\n\n"
-                'If you do not receive a prompt, either run "flutter attach" before starting the '
-                'app or use the Dart VM service URL from the Xcode console with '
-                '"flutter attach --debug-url=<URL>".\n';
-            fakeAsync.elapse(const Duration(seconds: 30));
-          });
-        },
-        overrides: <Type, Generator>{
-          FileSystem: () => testFileSystem,
-          ProcessManager: () => FakeProcessManager.any(),
-          Logger: () => logger,
-          DeviceManager: () => testDeviceManager,
-        },
+          logger.expectedWarning =
+              'The Dart VM Service was not discovered after 30 seconds. '
+              'This may be due to limited mDNS support in the iOS Simulator.\n\n'
+              'Click "Allow" to the prompt on your device asking if you would like to find and connect devices on your local network. '
+              'If you selected "Don\'t Allow", you can turn it on in Settings > Your App Name > Local Network. '
+              "If you don't see your app in the Settings, uninstall the app and rerun to see the prompt again.\n\n"
+              'If you do not receive a prompt, either run "flutter attach" before starting the '
+              'app or use the Dart VM service URL from the Xcode console with '
+              '"flutter attach --debug-url=<URL>".\n';
+          fakeAsync.elapse(const Duration(seconds: 30));
+        });
+      });
+    });
+
+    test('preserves expected hidden and visible options across verboseHelp modes', () {
+      final defaultCommand = AttachCommand(context: createAttachContext());
+
+      final visibleByDefault = <String>{
+        for (final entry in defaultCommand.argParser.options.entries)
+          if (!entry.value.hide) entry.key,
+      };
+      final hiddenByDefault = <String>{
+        for (final entry in defaultCommand.argParser.options.entries)
+          if (entry.value.hide) entry.key,
+      };
+
+      expect(
+        visibleByDefault,
+        unorderedEquals(<String>[
+          'help',
+          'debug',
+          'profile',
+          'target',
+          'device-vmservice-port',
+          'host-vmservice-port',
+          'dart-define',
+          'dart-define-from-file',
+          'device-user',
+          'device-timeout',
+          'device-connection',
+          'dds',
+          'dds-port',
+          'debug-url',
+          'app-id',
+          'pid-file',
+          'track-widget-creation',
+        ]),
+      );
+      expect(
+        hiddenByDefault,
+        unorderedEquals(<String>[
+          'vm-service-port',
+          'ipv6',
+          'output-dill',
+          'filesystem-root',
+          'filesystem-scheme',
+          'initialize-from-dill',
+          'assume-initialize-from-dill-up-to-date',
+          'native-assets-yaml-file',
+          'disable-dds',
+          'devtools',
+          'devtools-server-address',
+          'target-model',
+          'module',
+          'enable-experiment',
+          'debug-port',
+          'report-ready',
+          'project-root',
+          'machine',
+          'adb-log-filtering',
+        ]),
+      );
+
+      final verboseCommand = AttachCommand(context: createAttachContext(), verboseHelp: true);
+      final hiddenInVerboseMode = <String>{
+        for (final entry in verboseCommand.argParser.options.entries)
+          if (entry.value.hide) entry.key,
+      };
+      expect(hiddenInVerboseMode, isEmpty);
+    });
+
+    test(
+      'passes flutterProject and residentCompilerFactory to device.createFlutterDevice',
+      () async {
+        final device = _RecordingAndroidDevice(id: '1')
+          ..portForwarder = const NoOpDevicePortForwarder()
+          ..onGetLogReader = () => NoOpDeviceLogReader('test');
+        final hotRunner = FakeHotRunner()
+          ..exited = false
+          ..isWaitingForVmService = false
+          ..onAttach = (
+            Completer<DebugConnectionInfo>? connectionInfoCompleter,
+            Completer<void>? appStartedCompleter,
+            bool enableDevTools,
+          ) async => 0;
+        final hotRunnerFactory = FakeHotRunnerFactory()..hotRunner = hotRunner;
+        const customCompilerFactory = _CustomResidentCompilerFactory();
+
+        testDeviceManager.devices = <Device>[device];
+
+        final command = _TestAttachCommand(
+          context: createAttachContext(),
+          hotRunnerFactory: hotRunnerFactory,
+          residentCompilerFactory: customCompilerFactory,
+        );
+        await createCommandRunner(command).run(<String>['attach']);
+
+        expect(device.capturedFlutterProject?.directory.path, testFileSystem.currentDirectory.path);
+        expect(device.capturedResidentCompilerFactory, same(customCompilerFactory));
+      },
+    );
+
+    test('exits cleanly on web device without --debug-url instead of hanging', () async {
+      testFileSystem.directory('web').createSync();
+      final webDevice = WebServerDevice(
+        logger: logger,
+        webFlutterDeviceBuilder:
+            (
+              Device device, {
+              required BuildInfo buildInfo,
+              required FlutterDeviceFactoryContext context,
+              required DevelopmentShaderCompiler developmentShaderCompiler,
+              required FlutterProject flutterProject,
+              required ResidentCompiler? generator,
+              required TargetPlatform targetPlatform,
+              Map<String, Object?> platformArgs = const <String, Object?>{},
+              UrlTunneller? urlTunneller,
+              String? userIdentifier,
+              WebDebugConfig webConfig = const WebDebugConfig(),
+            }) => FlutterDevice(
+              device,
+              buildInfo: buildInfo,
+              context: context,
+              developmentShaderCompiler: developmentShaderCompiler,
+              generator: generator,
+              targetPlatform: targetPlatform,
+              userIdentifier: userIdentifier,
+            ),
+      );
+      addTearDown(webDevice.dispose);
+      final hotRunner = FakeHotRunner();
+      final hotRunnerFactory = FakeHotRunnerFactory()..hotRunner = hotRunner;
+      hotRunner.onAttach =
+          (
+            Completer<DebugConnectionInfo>? connectionInfoCompleter,
+            Completer<void>? appStartedCompleter,
+            bool enableDevTools,
+          ) async {
+            await hotRunner.flutterDevices.first.vmServiceUri;
+            return 0;
+          };
+
+      testDeviceManager.devices = <Device>[webDevice];
+
+      final command = AttachCommand(
+        context: createAttachContext(processManager: FakeProcessManager.any()),
+        hotRunnerFactory: hotRunnerFactory,
+      );
+
+      await expectLater(
+        () =>
+            createCommandRunner(command)
+                .run(<String>['attach', '-d', WebServerDevice.kWebServerDeviceId]),
+        throwsToolExit(message: 'Failed to find VM Service URL.'),
       );
     });
   });
@@ -1547,10 +1553,13 @@ class FakeHotRunner extends Fake implements HotRunner {
   late Future<int> Function(Completer<DebugConnectionInfo>?, Completer<void>?, bool) onAttach;
 
   @override
-  var exited = false;
+  List<FlutterDevice> flutterDevices = <FlutterDevice>[];
 
   @override
-  var isWaitingForVmService = true;
+  bool exited = false;
+
+  @override
+  bool isWaitingForVmService = true;
 
   @override
   Future<int> attach({
@@ -1563,10 +1572,10 @@ class FakeHotRunner extends Fake implements HotRunner {
   }
 
   @override
-  var supportsServiceProtocol = false;
+  bool supportsServiceProtocol = false;
 
   @override
-  var stayResident = true;
+  bool stayResident = true;
 
   @override
   void printHelp({required bool details, bool reloadIsRestart = false}) {}
@@ -1582,19 +1591,17 @@ class FakeHotRunnerFactory extends Fake implements HotRunnerFactory {
   @override
   HotRunner build(
     List<FlutterDevice> devices, {
-    required String target,
+    required ResidentRunnerContext context,
     required DebuggingOptions debuggingOptions,
-    bool benchmarkMode = false,
+    required String target,
     File? applicationBinary,
-    bool hostIsIde = false,
-    String? projectRootPath,
-    String? packagesFilePath,
+    bool benchmarkMode = false,
+    FlutterHookRunner? dartBuilder,
     String? dillOutputPath,
-    bool stayResident = true,
-    bool ipv6 = false,
-    FlutterProject? flutterProject,
-    Analytics? analytics,
+    bool hostIsIde = false,
     String? nativeAssetsYamlFile,
+    String? projectRootPath,
+    bool stayResident = true,
   }) {
     if (_artifactTester != null) {
       for (final device in devices) {
@@ -1604,6 +1611,9 @@ class FakeHotRunnerFactory extends Fake implements HotRunnerFactory {
     this.devices = devices;
     this.dillOutputPath = dillOutputPath;
     this.projectRootPath = projectRootPath;
+    hotRunner.flutterDevices
+      ..clear()
+      ..addAll(devices);
     return hotRunner;
   }
 }
@@ -1626,7 +1636,7 @@ class RecordingPortForwarder implements DevicePortForwarder {
   }
 
   @override
-  var forwardedPorts = <ForwardedPort>[];
+  List<ForwardedPort> forwardedPorts = <ForwardedPort>[];
 
   @override
   Future<void> unforward(ForwardedPort forwardedPort) async {
@@ -1785,6 +1795,8 @@ class FakeDartDevelopmentService extends Fake implements DartDevelopmentService 
   @override
   Future<void> startDartDevelopmentService(
     Uri vmServiceUri, {
+    Artifacts? artifacts,
+    String? appName = 'Fake App',
     int? ddsPort,
     FlutterDevice? device,
     bool? ipv6,
@@ -1799,7 +1811,7 @@ class FakeDartDevelopmentService extends Fake implements DartDevelopmentService 
   Uri get uri => Uri.parse('http://localhost:8181');
 }
 
-class FakeAndroidDevice extends Fake implements AndroidDevice {
+class FakeAndroidDevice extends Fake with DefaultCreateFlutterDevice implements AndroidDevice {
   FakeAndroidDevice({required this.id});
 
   @override
@@ -1850,7 +1862,11 @@ class FakeAndroidDevice extends Fake implements AndroidDevice {
   DeviceLogReader Function()? onGetLogReader;
 
   @override
-  FutureOr<DeviceLogReader> getLogReader({ApplicationPackage? app, bool includePastLogs = false}) {
+  FutureOr<DeviceLogReader> getLogReader({
+    ApplicationPackage? app,
+    bool includePastLogs = false,
+    bool adbLogFiltering = true,
+  }) {
     if (onGetLogReader == null) {
       throw UnimplementedError(
         'Called getLogReader but no onGetLogReader callback was supplied in the constructor to FakeAndroidDevice.',
@@ -1891,14 +1907,16 @@ class FakeAndroidDevice extends Fake implements AndroidDevice {
   }
 }
 
-class FakeIOSDevice extends Fake implements IOSDevice {
+class FakeIOSDevice extends Fake with DefaultCreateFlutterDevice implements IOSDevice {
   FakeIOSDevice({
-    DevicePortForwarder? portForwarder,
+    this._mdnsVmServiceDiscovery,
+    this._portForwarder,
     this.onGetLogReader,
     this.connectionInterface = DeviceConnectionInterface.attached,
     this.majorSdkVersion = 0,
-  }) : _portForwarder = portForwarder;
+  });
 
+  final MDnsVmServiceDiscovery? _mdnsVmServiceDiscovery;
   final DevicePortForwarder? _portForwarder;
   @override
   int majorSdkVersion;
@@ -1972,6 +1990,13 @@ class FakeIOSDevice extends Fake implements IOSDevice {
       appId: appId,
       deviceVmservicePort: filterDevicePort,
       hostVmservicePort: expectedHostPort,
+      mdnsVmServiceDiscovery:
+          _mdnsVmServiceDiscovery ??
+          MDnsVmServiceDiscovery(
+            analytics: const NoOpAnalytics(),
+            logger: logger,
+            platform: FakePlatform(),
+          ),
       usesIpv6: ipv6,
       useDeviceIPAsHost: isWirelesslyConnected,
     );
@@ -1994,7 +2019,7 @@ class FakeIOSDevice extends Fake implements IOSDevice {
   }
 }
 
-class FakeIOSSimulator extends Fake implements IOSSimulator {
+class FakeIOSSimulator extends Fake with DefaultCreateFlutterDevice implements IOSSimulator {
   @override
   final name = 'name';
 
@@ -2042,6 +2067,11 @@ class FakeIOSSimulator extends Fake implements IOSSimulator {
       appId: appId,
       deviceVmservicePort: filterDevicePort,
       hostVmservicePort: expectedHostPort,
+      mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
+        analytics: const NoOpAnalytics(),
+        logger: logger,
+        platform: FakePlatform(),
+      ),
       usesIpv6: ipv6,
       useDeviceIPAsHost: isWirelesslyConnected,
     );
@@ -2099,9 +2129,8 @@ class FakeMDnsClient extends Fake implements MDnsClient {
     if (T == IPAddressResourceRecord) {
       final String key = query.fullyQualifiedName;
       return Stream<IPAddressResourceRecord>.fromIterable(
-            ipResponse[key] ?? <IPAddressResourceRecord>[],
-          )
-          as Stream<T>;
+        ipResponse[key] ?? <IPAddressResourceRecord>[],
+      ) as Stream<T>;
     }
     throw UnsupportedError('Unsupported query type $T');
   }
@@ -2111,8 +2140,9 @@ class FakeMDnsClient extends Fake implements MDnsClient {
 }
 
 class TestDeviceManager extends DeviceManager {
-  TestDeviceManager({required super.logger});
-  var devices = <Device>[];
+  TestDeviceManager({required super.logger, FileSystem? fileSystem})
+    : super(fileSystem: fileSystem ?? MemoryFileSystem.test());
+  List<Device> devices = <Device>[];
 
   @override
   List<DeviceDiscovery> get deviceDiscoverers {
@@ -2129,10 +2159,10 @@ class FakeTerminal extends Fake implements AnsiTerminal {
   final bool stdinHasTerminal;
 
   @override
-  var usesTerminalUi = false;
+  bool usesTerminalUi = false;
 
   @override
-  var singleCharMode = false;
+  bool singleCharMode = false;
 
   @override
   Stream<String> get keystrokes => StreamController<String>().stream;
@@ -2153,5 +2183,114 @@ class SlowWarningCallbackBufferLogger extends BufferLogger {
     expect(slowWarningCallback, isNotNull);
     expect(slowWarningCallback!(), expectedWarning);
     return SilentStatus(stopwatch: Stopwatch(), onFinish: onFinish)..start();
+  }
+}
+
+class _TestAttachCommandContext extends TestTargetDevicesCommandContext
+    implements AttachCommandContext {
+  _TestAttachCommandContext({
+    required this.assetBundleFactory,
+    required this.buildSystem,
+    required this.buildTargets,
+    required super.deviceManager,
+    required this.devtoolsLauncher,
+    required ToolContext super.toolContext,
+  });
+
+  @override
+  late final ApplicationPackageFactory applicationPackageFactory = _FakeApplicationPackageFactory();
+
+  @override
+  Artifacts get artifacts => toolContext.artifacts;
+
+  @override
+  final AssetBundleFactory assetBundleFactory;
+
+  @override
+  final BuildSystem buildSystem;
+
+  @override
+  final BuildTargets buildTargets;
+
+  @override
+  final DevtoolsLauncher devtoolsLauncher;
+
+  @override
+  FlutterHookRunner? get flutterHookRunner => null;
+
+  @override
+  ProcessManager get processManager => toolContext.processManager;
+
+  @override
+  ShutdownHooks get shutdownHooks => toolContext.shutdownHooks;
+
+  @override
+  AnsiTerminal get terminal => toolContext.terminal;
+
+  @override
+  late final VisualStudio visualStudio = VisualStudio(toolContext: toolContext);
+
+  @override
+  late final Xcode xcode = FakeXcode();
+}
+
+class _FakeApplicationPackageFactory extends Fake implements ApplicationPackageFactory {}
+
+class _FakeAssetBundleFactory extends Fake implements AssetBundleFactory {
+  @override
+  AssetBundle createBundle() => AssetBundleFactory.defaultInstance(
+    fileSystem: MemoryFileSystem.test(),
+    flutterRoot: '',
+    logger: BufferLogger.test(),
+    platform: FakePlatform(),
+  ).createBundle();
+}
+
+class _CustomResidentCompilerFactory extends ResidentCompilerFactory {
+  const _CustomResidentCompilerFactory();
+}
+
+class _TestAttachCommand extends AttachCommand {
+  _TestAttachCommand({
+    required super.context,
+    required this.residentCompilerFactory,
+    super.hotRunnerFactory,
+  });
+
+  @override
+  final ResidentCompilerFactory residentCompilerFactory;
+}
+
+class _RecordingAndroidDevice extends FakeAndroidDevice {
+  _RecordingAndroidDevice({required super.id});
+
+  FlutterProject? capturedFlutterProject;
+  ResidentCompilerFactory? capturedResidentCompilerFactory;
+
+  @override
+  Future<FlutterDevice> createFlutterDevice({
+    required BuildInfo buildInfo,
+    required FlutterDeviceFactoryContext context,
+    required FlutterProject flutterProject,
+    DebuggingOptions? debuggingOptions,
+    Map<String, Object?> platformArgs = const <String, Object?>{},
+    ResidentCompilerFactory residentCompilerFactory = const ResidentCompilerFactory(),
+    TargetModel? targetModelOverride,
+    UrlTunneller? urlTunneller,
+    String? userIdentifier,
+  }) {
+    capturedFlutterProject = flutterProject;
+    capturedResidentCompilerFactory = residentCompilerFactory;
+    return super.createFlutterDevice(
+      buildInfo: buildInfo,
+      context: context,
+      debuggingOptions: debuggingOptions,
+      flutterProject: flutterProject,
+      platformArgs: platformArgs,
+      residentCompilerFactory: residentCompilerFactory,
+      targetModelOverride: targetModelOverride,
+      urlTunneller: urlTunneller,
+      userIdentifier: userIdentifier,
+    );
   }
 }

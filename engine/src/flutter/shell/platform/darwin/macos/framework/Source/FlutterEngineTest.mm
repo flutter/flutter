@@ -12,10 +12,13 @@
 #include <thread>
 #include <vector>
 
+#include "flutter/common/constants.h"
 #include "flutter/fml/synchronization/waitable_event.h"
 #include "flutter/lib/ui/window/platform_message.h"
 #include "flutter/shell/platform/common/accessibility_bridge.h"
+#import "flutter/shell/platform/darwin/common/InternalFlutterSwiftCommon/InternalFlutterSwiftCommon.h"
 #import "flutter/shell/platform/darwin/common/framework/Headers/FlutterChannels.h"
+#import "flutter/shell/platform/darwin/common/framework/Headers/FlutterMacros.h"
 #import "flutter/shell/platform/darwin/common/framework/Source/FlutterBinaryMessengerRelay.h"
 #import "flutter/shell/platform/darwin/common/test_utils_swift/test_utils_swift.h"
 #import "flutter/shell/platform/darwin/macos/InternalFlutterSwift/InternalFlutterSwift.h"
@@ -23,6 +26,7 @@
 #import "flutter/shell/platform/darwin/macos/framework/Headers/FlutterAppLifecycleDelegate.h"
 #import "flutter/shell/platform/darwin/macos/framework/Headers/FlutterPluginMacOS.h"
 #import "flutter/shell/platform/darwin/macos/framework/Source/FlutterCompositor.h"
+#import "flutter/shell/platform/darwin/macos/framework/Source/FlutterDartProject_Internal.h"
 #import "flutter/shell/platform/darwin/macos/framework/Source/FlutterEngineTestUtils.h"
 #import "flutter/shell/platform/darwin/macos/framework/Source/FlutterViewControllerTestUtils.h"
 #include "flutter/shell/platform/embedder/embedder.h"
@@ -32,7 +36,9 @@
 #include "flutter/testing/test_dart_native_resolver.h"
 #include "gtest/gtest.h"
 
-// CREATE_NATIVE_ENTRY and MOCK_ENGINE_PROC are leaky by design
+FLUTTER_ASSERT_ARC
+
+// CREATE_FFI_LAMBDA and MOCK_ENGINE_PROC are leaky by design
 // NOLINTBEGIN(clang-analyzer-core.StackAddressEscape)
 
 @interface FlutterEngine (Test)
@@ -152,12 +158,12 @@ TEST_F(FlutterEngineTest, HasNonNullExecutableName) {
 
   // Block until notified by the Dart test of the value of Platform.executable.
   BOOL signaled = NO;
-  AddNativeCallback("NotifyStringValue", CREATE_NATIVE_ENTRY([&](Dart_NativeArguments args) {
-                      const auto dart_string = tonic::DartConverter<std::string>::FromDart(
-                          Dart_GetNativeArgument(args, 0));
-                      EXPECT_EQ(executable_name, dart_string);
-                      signaled = YES;
-                    }));
+  AddFfiNativeCallback("NotifyStringValue", CREATE_FFI_LAMBDA([&](Dart_Handle value) {
+                         const auto dart_string =
+                             tonic::DartConverter<std::string>::FromDart(value);
+                         EXPECT_EQ(executable_name, dart_string);
+                         signaled = YES;
+                       }));
 
   // Launch the test entrypoint.
   EXPECT_TRUE([engine runWithEntrypoint:@"executableNameNotNull"]);
@@ -185,6 +191,14 @@ TEST_F(FlutterEngineTest, Switches) {
 }
 #endif  // !FLUTTER_RELEASE
 
+TEST_F(FlutterEngineTest, EnableSDFsAlwaysReturnsYes) {
+  NSString* fixtures = @(flutter::testing::GetFixturesPath());
+  FlutterDartProject* project = [[FlutterDartProject alloc]
+      initWithAssetsPath:fixtures
+             ICUDataPath:[fixtures stringByAppendingString:@"/icudtl.dat"]];
+  EXPECT_TRUE([project enableSDFs]);
+}
+
 TEST_F(FlutterEngineTest, MessengerSend) {
   FlutterEngine* engine = GetFlutterEngine();
   EXPECT_TRUE([engine runWithEntrypoint:@"main"]);
@@ -207,8 +221,7 @@ TEST_F(FlutterEngineTest, MessengerSend) {
 TEST_F(FlutterEngineTest, CanLogToStdout) {
   // Block until completion of print statement.
   BOOL signaled = NO;
-  AddNativeCallback("SignalNativeTest",
-                    CREATE_NATIVE_ENTRY([&](Dart_NativeArguments args) { signaled = YES; }));
+  AddFfiNativeCallback("SignalNativeTest", CREATE_FFI_LAMBDA([&]() { signaled = YES; }));
 
   // Replace stdout stream buffer with our own.
   FlutterStringOutputWriter* writer = [[FlutterStringOutputWriter alloc] init];
@@ -233,16 +246,16 @@ TEST_F(FlutterEngineTest, DISABLED_BackgroundIsBlack) {
 
   // Latch to ensure the entire layer tree has been generated and presented.
   BOOL signaled = NO;
-  AddNativeCallback("SignalNativeTest", CREATE_NATIVE_ENTRY([&](Dart_NativeArguments args) {
-                      CALayer* rootLayer = engine.viewController.flutterView.layer;
-                      EXPECT_TRUE(rootLayer.backgroundColor != nil);
-                      if (rootLayer.backgroundColor != nil) {
-                        NSColor* actualBackgroundColor =
-                            [NSColor colorWithCGColor:rootLayer.backgroundColor];
-                        EXPECT_EQ(actualBackgroundColor, [NSColor blackColor]);
-                      }
-                      signaled = YES;
-                    }));
+  AddFfiNativeCallback("SignalNativeTest", CREATE_FFI_LAMBDA([&]() {
+                         CALayer* rootLayer = engine.viewController.flutterView.layer;
+                         EXPECT_TRUE(rootLayer.backgroundColor != nil);
+                         if (rootLayer.backgroundColor != nil) {
+                           NSColor* actualBackgroundColor =
+                               [NSColor colorWithCGColor:rootLayer.backgroundColor];
+                           EXPECT_EQ(actualBackgroundColor, [NSColor blackColor]);
+                         }
+                         signaled = YES;
+                       }));
 
   // Launch the test entrypoint.
   EXPECT_TRUE([engine runWithEntrypoint:@"backgroundTest"]);
@@ -264,16 +277,16 @@ TEST_F(FlutterEngineTest, DISABLED_CanOverrideBackgroundColor) {
 
   // Latch to ensure the entire layer tree has been generated and presented.
   BOOL signaled = NO;
-  AddNativeCallback("SignalNativeTest", CREATE_NATIVE_ENTRY([&](Dart_NativeArguments args) {
-                      CALayer* rootLayer = engine.viewController.flutterView.layer;
-                      EXPECT_TRUE(rootLayer.backgroundColor != nil);
-                      if (rootLayer.backgroundColor != nil) {
-                        NSColor* actualBackgroundColor =
-                            [NSColor colorWithCGColor:rootLayer.backgroundColor];
-                        EXPECT_EQ(actualBackgroundColor, [NSColor whiteColor]);
-                      }
-                      signaled = YES;
-                    }));
+  AddFfiNativeCallback("SignalNativeTest", CREATE_FFI_LAMBDA([&]() {
+                         CALayer* rootLayer = engine.viewController.flutterView.layer;
+                         EXPECT_TRUE(rootLayer.backgroundColor != nil);
+                         if (rootLayer.backgroundColor != nil) {
+                           NSColor* actualBackgroundColor =
+                               [NSColor colorWithCGColor:rootLayer.backgroundColor];
+                           EXPECT_EQ(actualBackgroundColor, [NSColor whiteColor]);
+                         }
+                         signaled = YES;
+                       }));
 
   // Launch the test entrypoint.
   EXPECT_TRUE([engine runWithEntrypoint:@"backgroundTest"]);
@@ -338,6 +351,7 @@ TEST_F(FlutterEngineTest, CanToggleAccessibility) {
   int32_t children[] = {1};
   root.children_in_traversal_order = children;
   root.custom_accessibility_actions_count = 0;
+  root.identifier = "";
 
   FlutterSemanticsNode2 child1;
   child1.id = 1;
@@ -354,6 +368,7 @@ TEST_F(FlutterEngineTest, CanToggleAccessibility) {
   child1.tooltip = "";
   child1.child_count = 0;
   child1.custom_accessibility_actions_count = 0;
+  child1.identifier = "";
 
   FlutterSemanticsUpdate2 update;
   update.node_count = 2;
@@ -365,13 +380,11 @@ TEST_F(FlutterEngineTest, CanToggleAccessibility) {
   // Verify the accessibility tree is attached to the flutter view.
   EXPECT_EQ([engine.viewController.flutterView.accessibilityChildren count], 1u);
   NSAccessibilityElement* native_root = engine.viewController.flutterView.accessibilityChildren[0];
-  std::string root_label = [native_root.accessibilityLabel UTF8String];
-  EXPECT_TRUE(root_label == "root");
+  EXPECT_TRUE([native_root.accessibilityLabel isEqualToString:@"root"]);
   EXPECT_EQ(native_root.accessibilityRole, NSAccessibilityGroupRole);
   EXPECT_EQ([native_root.accessibilityChildren count], 1u);
   NSAccessibilityElement* native_child1 = native_root.accessibilityChildren[0];
-  std::string child1_value = [native_child1.accessibilityValue UTF8String];
-  EXPECT_TRUE(child1_value == "child 1");
+  EXPECT_TRUE([native_child1.accessibilityValue isEqualToString:@"child 1"]);
   EXPECT_EQ(native_child1.accessibilityRole, NSAccessibilityStaticTextRole);
   EXPECT_EQ([native_child1.accessibilityChildren count], 0u);
   // Disable the semantics.
@@ -501,8 +514,7 @@ TEST_F(FlutterEngineTest, ProducesAccessibilityTreeWhenAddingViews) {
 
 TEST_F(FlutterEngineTest, NativeCallbacks) {
   BOOL latch_called = NO;
-  AddNativeCallback("SignalNativeTest",
-                    CREATE_NATIVE_ENTRY([&](Dart_NativeArguments args) { latch_called = YES; }));
+  AddFfiNativeCallback("SignalNativeTest", CREATE_FFI_LAMBDA([&]() { latch_called = YES; }));
 
   FlutterEngine* engine = GetFlutterEngine();
   EXPECT_TRUE([engine runWithEntrypoint:@"nativeCallback"]);
@@ -623,7 +635,7 @@ TEST_F(FlutterEngineTest, DartEntrypointArguments) {
   engine.embedderAPI.Initialize = MOCK_ENGINE_PROC(
       Initialize, ([&called, &original_init](size_t version, const FlutterRendererConfig* config,
                                              const FlutterProjectArgs* args, void* user_data,
-                                             FLUTTER_API_SYMBOL(FlutterEngine) * engine_out) {
+                                             FLUTTER_API_SYMBOL(FlutterEngine)* engine_out) {
         called = true;
         EXPECT_EQ(args->dart_entrypoint_argc, 2);
         NSString* arg1 = [[NSString alloc] initWithCString:args->dart_entrypoint_argv[0]
@@ -744,6 +756,42 @@ TEST_F(FlutterEngineTest, PublishedValueReturnsLastPublished) {
   EXPECT_EQ([engine valuePublishedByPlugin:pluginName], secondValue);
 }
 
+TEST_F(FlutterEngineTest, RegistrarCanReadValuePublishedByAnotherPlugin) {
+  NSString* fixtures = @(flutter::testing::GetFixturesPath());
+  FlutterDartProject* project = [[FlutterDartProject alloc]
+      initWithAssetsPath:fixtures
+             ICUDataPath:[fixtures stringByAppendingPathComponent:@"icudtl.dat"]];
+  FlutterEngine* engine = [[FlutterEngine alloc] initWithName:@"test"
+                                                      project:project
+                                       allowHeadlessExecution:YES];
+  NSString* publisherPluginName = @"PublisherPlugin";
+  NSString* readerPluginName = @"ReaderPlugin";
+  id<FlutterPluginRegistrar> publisher = [engine registrarForPlugin:publisherPluginName];
+  id<FlutterPluginRegistrar> reader = [engine registrarForPlugin:readerPluginName];
+
+  NSString* publishedValue = @"A published value";
+  [publisher publish:publishedValue];
+
+  EXPECT_EQ([reader valuePublishedByPlugin:publisherPluginName], publishedValue);
+  EXPECT_EQ([reader valuePublishedByPlugin:@"NoSuchPlugin"], nil);
+  EXPECT_EQ([reader valuePublishedByPlugin:readerPluginName], [NSNull null]);
+}
+
+TEST_F(FlutterEngineTest, RegistrarForwardViewControllerLookUpToEngine) {
+  NSString* fixtures = @(flutter::testing::GetFixturesPath());
+  FlutterDartProject* project = [[FlutterDartProject alloc]
+      initWithAssetsPath:fixtures
+             ICUDataPath:[fixtures stringByAppendingString:@"/icudtl.dat"]];
+  FlutterEngine* engine = [[FlutterEngine alloc] initWithName:@"test" project:project];
+
+  FlutterViewController* viewController = [[FlutterViewController alloc] initWithEngine:engine
+                                                                                nibName:nil
+                                                                                 bundle:nil];
+  id<FlutterPluginRegistrar> registrar = [engine registrarForPlugin:@"MyPlugin"];
+
+  EXPECT_EQ([registrar viewController], viewController);
+}
+
 // If a channel overrides a previous channel with the same name, cleaning
 // the previous channel should not affect the new channel.
 //
@@ -805,6 +853,40 @@ TEST_F(FlutterEngineTest, MessengerCleanupConnectionWorks) {
 
   [engine.binaryMessenger sendOnChannel:@"test/send_message" message:channel_data];
   EXPECT_EQ(record, 21);
+
+  // Cleaning up an unregistration must not remove a subsequently registered handler.
+  FlutterBinaryMessengerConnection removedConnection =
+      [engine.binaryMessenger setMessageHandlerOnChannel:channel binaryMessageHandler:nil];
+  [channel2 setMethodCallHandler:^(FlutterMethodCall* call, FlutterResult result) {
+    record += 100;
+  }];
+  [engine.binaryMessenger cleanUpConnection:removedConnection];
+
+  [engine.binaryMessenger sendOnChannel:@"test/send_message" message:channel_data];
+  EXPECT_EQ(record, 121);
+}
+
+TEST_F(FlutterEngineTest, NilMessageHandlerUnregistersChannel) {
+  FlutterEngine* engine = GetFlutterEngine();
+  [engine.binaryMessenger setMessageHandlerOnChannel:@"foo"
+                                binaryMessageHandler:^(NSData* message, FlutterBinaryReply reply) {
+                                  ADD_FAILURE()
+                                      << "An unregistered handler must not receive messages";
+                                  reply(nil);
+                                }];
+  [engine.binaryMessenger setMessageHandlerOnChannel:@"foo" binaryMessageHandler:nil];
+
+  bool didReply = false;
+  AddFfiNativeCallback("NotifyPlatformMessageResponse",
+                       CREATE_FFI_LAMBDA([&](Dart_Handle response) {
+                         EXPECT_TRUE(Dart_IsNull(response));
+                         didReply = true;
+                       }));
+
+  ASSERT_TRUE([engine runWithEntrypoint:@"sendFooMessageAndNotifyResponse"]);
+  while (!didReply) {
+    CFRunLoopRunInMode(kCFRunLoopDefaultMode, 1, YES);
+  }
 }
 
 TEST_F(FlutterEngineTest, HasStringsWhenPasteboardEmpty) {
@@ -890,14 +972,13 @@ TEST_F(FlutterEngineTest, CanGetEngineForId) {
 
   BOOL signaled = NO;
   std::optional<int64_t> engineId;
-  AddNativeCallback("NotifyEngineId", CREATE_NATIVE_ENTRY([&](Dart_NativeArguments args) {
-                      const auto argument = Dart_GetNativeArgument(args, 0);
-                      if (!Dart_IsNull(argument)) {
-                        const auto id = tonic::DartConverter<int64_t>::FromDart(argument);
-                        engineId = id;
-                      }
-                      signaled = YES;
-                    }));
+  AddFfiNativeCallback("NotifyEngineId", CREATE_FFI_LAMBDA([&](Dart_Handle argument) {
+                         if (!Dart_IsNull(argument)) {
+                           const auto id = tonic::DartConverter<int64_t>::FromDart(argument);
+                           engineId = id;
+                         }
+                         signaled = YES;
+                       }));
 
   EXPECT_TRUE([engine runWithEntrypoint:@"testEngineId"]);
   while (!signaled) {
@@ -908,6 +989,9 @@ TEST_F(FlutterEngineTest, CanGetEngineForId) {
   if (!engineId.has_value()) {
     return;
   }
+  id<FlutterPluginRegistrar> registrar = [engine registrarForPlugin:@"MyPlugin"];
+  EXPECT_EQ(engine.engineIdentifier, *engineId);
+  EXPECT_EQ(registrar.engineIdentifier, *engineId);
   EXPECT_EQ(engine, [FlutterEngine engineForIdentifier:*engineId]);
   ShutDownEngine();
 }
@@ -1118,6 +1202,18 @@ TEST_F(FlutterEngineTest, IgnoresTerminationRequestIfNotFlutterAppDelegate) {
 
 TEST_F(FlutterEngineTest, HandleAccessibilityEvent) {
   __block BOOL announced = NO;
+  __block FlutterMessageHandler handler = nil;
+  id channelMock = OCMClassMock([FlutterBasicMessageChannel class]);
+  OCMStub([channelMock messageChannelWithName:@"flutter/accessibility"
+                              binaryMessenger:[OCMArg any]
+                                        codec:[OCMArg any]])
+      .andReturn(channelMock);
+  OCMStub([channelMock setMessageHandler:[OCMArg any]]).andDo(^(NSInvocation* invocation) {
+    __unsafe_unretained FlutterMessageHandler registeredHandler = nil;
+    [invocation getArgument:&registeredHandler atIndex:2];
+    handler = [registeredHandler copy];
+  });
+
   id engineMock = CreateMockFlutterEngine(nil);
 
   OCMStub([engineMock announceAccessibilityMessage:[OCMArg any]
@@ -1134,9 +1230,15 @@ TEST_F(FlutterEngineTest, HandleAccessibilityEvent) {
       @{@"type" : @"announce",
         @"data" : @{@"message" : @"error message"}};
 
-  [engineMock handleAccessibilityEvent:annotatedEvent];
+  ASSERT_NE(handler, nil);
+  __block int replyCount = 0;
+  handler(annotatedEvent, ^(id reply) {
+    EXPECT_EQ(reply, nil);
+    ++replyCount;
+  });
 
   EXPECT_TRUE(announced);
+  EXPECT_EQ(replyCount, 1);
 }
 
 TEST_F(FlutterEngineTest, HandleLifecycleStates) API_AVAILABLE(macos(10.9)) {
@@ -1173,6 +1275,16 @@ TEST_F(FlutterEngineTest, HandleLifecycleStates) API_AVAILABLE(macos(10.9)) {
         [invocation setReturnValue:&visibility];
       });
 
+  // handleWillBecomeActive derives visibility from the windows (not from the
+  // occlusion state, which can latch stale), so provide a window whose visibility
+  // we can toggle independently.
+  __block BOOL windowVisible = YES;
+  id mockWindow = OCMClassMock([NSWindow class]);
+  OCMStub([mockWindow isVisible]).andDo(^(NSInvocation* invocation) {
+    [invocation setReturnValue:&windowVisible];
+  });
+  OCMStub([mockApplication windows]).andReturn(@[ mockWindow ]);
+
   NSNotification* willBecomeActive =
       [[NSNotification alloc] initWithName:NSApplicationWillBecomeActiveNotification
                                     object:nil
@@ -1201,12 +1313,30 @@ TEST_F(FlutterEngineTest, HandleLifecycleStates) API_AVAILABLE(macos(10.9)) {
   [engineMock handleDidChangeOcclusionState:didChangeOcclusionState];
   EXPECT_EQ(sentState, flutter::AppLifecycleState::kHidden);
 
+  // Becoming active with an on-screen window resumes even though occlusionState still
+  // reads not-visible (the stale-latch case). Regression test for #155977.
+  [engineMock handleWillBecomeActive:willBecomeActive];
+  EXPECT_EQ(sentState, flutter::AppLifecycleState::kResumed);
+
+  // The app is now active and considered visible, so resigning active makes it
+  // inactive (not hidden) until a real occlusion notification hides it.
+  [engineMock handleWillResignActive:willResignActive];
+  EXPECT_EQ(sentState, flutter::AppLifecycleState::kInactive);
+
+  // Occlusion stays authoritative after a becomeActive resume: a genuine
+  // not-visible occlusion notification still hides the app.
+  visibility = 0;
+  [engineMock handleDidChangeOcclusionState:didChangeOcclusionState];
+  EXPECT_EQ(sentState, flutter::AppLifecycleState::kHidden);
+
+  // Becoming active while no window is visible (e.g. activated with all windows
+  // minimized, which does not deminiaturize) must not resume: visibility is
+  // derived from the windows, not from the activation itself.
+  windowVisible = NO;
   [engineMock handleWillBecomeActive:willBecomeActive];
   EXPECT_EQ(sentState, flutter::AppLifecycleState::kHidden);
 
-  [engineMock handleWillResignActive:willResignActive];
-  EXPECT_EQ(sentState, flutter::AppLifecycleState::kHidden);
-
+  [mockWindow stopMocking];
   [mockApplication stopMocking];
 }
 
@@ -1361,6 +1491,81 @@ TEST_F(FlutterEngineTest, ReportsHourFormat) {
   [mockHourFormat stopMocking];
   [engineMock stopMocking];
   [channelMock stopMocking];
+}
+
+TEST_F(FlutterEngineTest, PluginRegistrarViewForIdentifierSingleView) {
+  NSString* fixtures = @(flutter::testing::GetFixturesPath());
+  FlutterDartProject* project = [[FlutterDartProject alloc]
+      initWithAssetsPath:fixtures
+             ICUDataPath:[fixtures stringByAppendingString:@"/icudtl.dat"]];
+  FlutterEngine* engine = [[FlutterEngine alloc] initWithName:@"test"
+                                                      project:project
+                                       allowHeadlessExecution:YES];
+  id<FlutterPluginRegistrar> registrar = [engine registrarForPlugin:@"MyPlugin"];
+
+  // Headless engine has no views.
+  EXPECT_EQ([registrar viewForIdentifier:flutter::kFlutterImplicitViewId], nil);
+  EXPECT_EQ([registrar viewForIdentifier:123], nil);
+
+  FlutterViewController* viewController = [[FlutterViewController alloc] initWithEngine:engine
+                                                                                nibName:nil
+                                                                                 bundle:nil];
+  EXPECT_EQ(viewController.viewIdentifier, flutter::kFlutterImplicitViewId);
+  NSView* view = [registrar viewForIdentifier:viewController.viewIdentifier];
+  EXPECT_NE(view, nil);
+  EXPECT_EQ(view, viewController.flutterView);
+  EXPECT_EQ([registrar viewForIdentifier:123], nil);
+
+  engine.viewController = nil;
+  EXPECT_EQ([registrar viewForIdentifier:flutter::kFlutterImplicitViewId], nil);
+
+  [engine shutDownEngine];
+}
+
+TEST_F(FlutterEngineTest, PluginRegistrarViewForIdentifierMultiView) {
+  NSString* fixtures = @(flutter::testing::GetFixturesPath());
+  FlutterDartProject* project = [[FlutterDartProject alloc]
+      initWithAssetsPath:fixtures
+             ICUDataPath:[fixtures stringByAppendingString:@"/icudtl.dat"]];
+  FlutterEngine* engine = [[FlutterEngine alloc] initWithName:@"test"
+                                                      project:project
+                                       allowHeadlessExecution:YES];
+  [engine enableMultiView];
+  EXPECT_TRUE([engine runWithEntrypoint:@"main"]);
+  id<FlutterPluginRegistrar> registrar = [engine registrarForPlugin:@"MyPlugin"];
+
+  EXPECT_EQ([registrar viewForIdentifier:flutter::kFlutterImplicitViewId], nil);
+
+  @autoreleasepool {
+    FlutterViewController* viewController1 = [[FlutterViewController alloc] initWithEngine:engine
+                                                                                   nibName:nil
+                                                                                    bundle:nil];
+    FlutterViewIdentifier viewId1 = viewController1.viewIdentifier;
+    FlutterViewIdentifier viewId2 = 0;
+
+    @autoreleasepool {
+      FlutterViewController* viewController2 = [[FlutterViewController alloc] initWithEngine:engine
+                                                                                     nibName:nil
+                                                                                      bundle:nil];
+      viewId2 = viewController2.viewIdentifier;
+      EXPECT_NE(viewId1, viewId2);
+
+      NSView* view1 = [registrar viewForIdentifier:viewId1];
+      NSView* view2 = [registrar viewForIdentifier:viewId2];
+      EXPECT_NE(view1, nil);
+      EXPECT_NE(view2, nil);
+      EXPECT_NE(view1, view2);
+      EXPECT_EQ(view1, viewController1.flutterView);
+      EXPECT_EQ(view2, viewController2.flutterView);
+      EXPECT_EQ([registrar viewForIdentifier:999], nil);
+    }
+
+    // After viewController2 is deallocated, its view should no longer be found.
+    EXPECT_EQ([registrar viewForIdentifier:viewId2], nil);
+    EXPECT_EQ([registrar viewForIdentifier:viewId1], viewController1.flutterView);
+  }
+
+  [engine shutDownEngine];
 }
 
 }  // namespace flutter::testing

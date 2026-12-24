@@ -2,7 +2,7 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-#include "flatland_connection.h"
+#include "flutter/shell/platform/fuchsia/flutter/flatland_connection.h"
 
 #include <lib/async/cpp/task.h>
 #include <lib/async/default.h>
@@ -182,24 +182,6 @@ void FlatlandConnection::AwaitVsync(FireCallbackCallback callback) {
   // Throttle case.
   if (threadsafe_state_.present_credits_ == 0) {
     threadsafe_state_.pending_fire_callback_ = std::move(callback);
-    return;
-  }
-
-  // Regular case.
-  RunVsyncCallback(now, callback);
-}
-
-// This method is called from the UI thread.
-void FlatlandConnection::AwaitVsyncForSecondaryCallback(
-    FireCallbackCallback callback) {
-  TRACE_DURATION("flutter",
-                 "FlatlandConnection::AwaitVsyncForSecondaryCallback");
-
-  std::scoped_lock<std::mutex> lock(threadsafe_state_.mutex_);
-  const auto now = fml::TimePoint::Now();
-
-  // Initial case.
-  if (MaybeRunInitialVsyncCallback(now, callback)) {
     return;
   }
 

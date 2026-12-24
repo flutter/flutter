@@ -66,7 +66,7 @@ class InkSparkle extends InteractiveInkFeature {
   /// The [controller] argument is typically obtained via
   /// `Material.of(context)`.
   ///
-  /// [textDirection] is used by [customBorder] if it is non-null. This allows
+  /// [_textDirection] is used by [customBorder] if it is non-null. This allows
   /// the [customBorder]'s path to be properly defined if it was the path was
   /// expressed in terms of "start" and "end" instead of
   /// "left" and "right".
@@ -104,7 +104,7 @@ class InkSparkle extends InteractiveInkFeature {
     required super.referenceBox,
     required super.color,
     required Offset position,
-    required TextDirection textDirection,
+    required this._textDirection,
     bool containedInkWell = true,
     RectCallback? rectCallback,
     BorderRadius? borderRadius,
@@ -116,7 +116,6 @@ class InkSparkle extends InteractiveInkFeature {
        _color = color,
        _position = position,
        _borderRadius = borderRadius ?? BorderRadius.zero,
-       _textDirection = textDirection,
        _targetRadius =
            (radius ?? _getTargetRadius(referenceBox, containedInkWell, rectCallback, position)) *
            _targetRadiusMultiplier,
@@ -139,7 +138,7 @@ class InkSparkle extends InteractiveInkFeature {
 
     // Functionally equivalent to Android 12's SkSL:
     //`return mix(u_touch, u_resolution, saturate(in_radius_scale * 2.0))`
-    final Tween<Vector2> centerTween = Tween<Vector2>(
+    final centerTween = Tween<Vector2>(
       begin: Vector2.array(<double>[_position.dx, _position.dy]),
       end: Vector2.array(<double>[referenceBox.size.width / 2, referenceBox.size.height / 2]),
     );
@@ -264,7 +263,7 @@ class InkSparkle extends InteractiveInkFeature {
 
     _updateFragmentShader();
 
-    final Paint paint = Paint()..shader = _fragmentShader;
+    final paint = Paint()..shader = _fragmentShader;
     if (_clipCallback != null) {
       canvas.drawRect(_clipCallback(), paint);
     } else {
@@ -282,9 +281,9 @@ class InkSparkle extends InteractiveInkFeature {
   /// - https://cs.android.com/android/platform/superproject/+/main:frameworks/base/graphics/java/android/graphics/drawable/RippleDrawable.java
   /// - https://cs.android.com/android/platform/superproject/+/main:frameworks/base/graphics/java/android/graphics/drawable/RippleAnimationSession.java
   void _updateFragmentShader() {
-    const double turbulenceScale = 1.5;
+    const turbulenceScale = 1.5;
     final double turbulencePhase = _turbulenceSeed + _radiusScale.value;
-    final double noisePhase = turbulencePhase;
+    final noisePhase = turbulencePhase;
     final double rotation1 = turbulencePhase * _rotateRight + 1.7 * math.pi;
     final double rotation2 = turbulencePhase * _rotateLeft + 2.0 * math.pi;
     final double rotation3 = turbulencePhase * _rotateRight + 2.75 * math.pi;

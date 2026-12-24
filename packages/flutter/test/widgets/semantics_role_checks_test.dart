@@ -4,8 +4,12 @@
 
 import 'dart:ui';
 
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+import 'checkbox_tester.dart';
+import 'radio_group_tester.dart';
+import 'radio_tester.dart';
 
 void main() {
   group('tab', () {
@@ -18,7 +22,7 @@ void main() {
       );
       final Object? exception = tester.takeException();
       expect(exception, isFlutterError);
-      final FlutterError error = exception! as FlutterError;
+      final error = exception! as FlutterError;
       expect(error.message, 'A tab needs selected states');
     });
 
@@ -31,7 +35,7 @@ void main() {
       );
       final Object? exception = tester.takeException();
       expect(exception, isFlutterError);
-      final FlutterError error = exception! as FlutterError;
+      final error = exception! as FlutterError;
       expect(error.message, 'A tab must have a tap action');
     });
 
@@ -61,7 +65,7 @@ void main() {
       );
       final Object? exception = tester.takeException();
       expect(exception, isFlutterError);
-      final FlutterError error = exception! as FlutterError;
+      final error = exception! as FlutterError;
       expect(
         error.message,
         startsWith('Semantics node 1 has role ${SemanticsRole.listItem}, but its parent'),
@@ -96,7 +100,7 @@ void main() {
       );
       final Object? exception = tester.takeException();
       expect(exception, isFlutterError);
-      final FlutterError error = exception! as FlutterError;
+      final error = exception! as FlutterError;
       expect(error.message, 'a TabBar cannot be empty');
     });
 
@@ -113,7 +117,7 @@ void main() {
       );
       final Object? exception = tester.takeException();
       expect(exception, isFlutterError);
-      final FlutterError error = exception! as FlutterError;
+      final error = exception! as FlutterError;
       expect(error.message, 'Children of TabBar must have the tab role');
     });
 
@@ -183,7 +187,7 @@ void main() {
       );
       final Object? exception = tester.takeException();
       expect(exception, isFlutterError);
-      final FlutterError error = exception! as FlutterError;
+      final error = exception! as FlutterError;
       expect(error.message, 'Radio groups must not have multiple checked children');
     });
 
@@ -266,19 +270,20 @@ void main() {
     testWidgets('success case, radio group can have checkbox children', (
       WidgetTester tester,
     ) async {
+      final node0 = FocusNode();
+      addTearDown(node0.dispose);
+      final node1 = FocusNode();
+      addTearDown(node1.dispose);
       await tester.pumpWidget(
-        Material(
-          child: Material(
-            child: RadioGroup<int>(
-              groupValue: 0,
-              onChanged: (int? value) {},
-              child: Column(
-                children: <Widget>[
-                  Checkbox(value: false, onChanged: (bool? value) {}),
-                  const Radio<int>(value: 0),
-                  const Radio<int>(value: 1),
-                ],
-              ),
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: TestRadioGroup<int>(
+            child: Column(
+              children: <Widget>[
+                TestCheckbox(value: false, onChanged: (bool? value) {}),
+                const TestRadio<int>(value: 0),
+                const TestRadio<int>(value: 1),
+              ],
             ),
           ),
         ),
@@ -287,23 +292,22 @@ void main() {
     });
 
     testWidgets('success case, radio group can nest', (WidgetTester tester) async {
+      final stringNode = FocusNode();
+      addTearDown(stringNode.dispose);
+      final node0 = FocusNode();
+      addTearDown(node0.dispose);
+      final node1 = FocusNode();
+      addTearDown(node1.dispose);
       await tester.pumpWidget(
-        Material(
-          child: Material(
-            child: RadioGroup<int>(
-              groupValue: 0,
-              onChanged: (int? value) {},
-              child: Column(
-                children: <Widget>[
-                  RadioGroup<String>(
-                    groupValue: 'string',
-                    onChanged: (String? value) {},
-                    child: const Radio<String>(value: 'string'),
-                  ),
-                  const Radio<int>(value: 0),
-                  const Radio<int>(value: 1),
-                ],
-              ),
+        const Directionality(
+          textDirection: TextDirection.ltr,
+          child: TestRadioGroup<int>(
+            child: Column(
+              children: <Widget>[
+                TestRadioGroup<String>(child: TestRadio<String>(value: 'string')),
+                TestRadio<int>(value: 0),
+                TestRadio<int>(value: 1),
+              ],
             ),
           ),
         ),
@@ -325,7 +329,7 @@ void main() {
       );
       final Object? exception = tester.takeException();
       expect(exception, isFlutterError);
-      final FlutterError error = exception! as FlutterError;
+      final error = exception! as FlutterError;
       expect(error.message, 'a menu cannot be empty');
     });
 
@@ -362,7 +366,7 @@ void main() {
       );
       final Object? exception = tester.takeException();
       expect(exception, isFlutterError);
-      final FlutterError error = exception! as FlutterError;
+      final error = exception! as FlutterError;
       expect(error.message, 'a menu bar cannot be empty');
     });
 
@@ -399,7 +403,7 @@ void main() {
       );
       final Object? exception = tester.takeException();
       expect(exception, isFlutterError);
-      final FlutterError error = exception! as FlutterError;
+      final error = exception! as FlutterError;
       expect(error.message, 'A menu item must be a child of a menu or a menu bar');
     });
 
@@ -440,6 +444,124 @@ void main() {
     });
   });
 
+  group('listBox', () {
+    testWidgets('failure case, empty child', (WidgetTester tester) async {
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: Semantics(
+            role: SemanticsRole.listBox,
+            child: const ExcludeSemantics(child: Text('something')),
+          ),
+        ),
+      );
+      final Object? exception = tester.takeException();
+      expect(exception, isFlutterError);
+      final error = exception! as FlutterError;
+      expect(error.message, 'a listBox cannot be empty');
+    });
+
+    testWidgets('failure case, non option child', (WidgetTester tester) async {
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: Semantics(
+            role: SemanticsRole.listBox,
+            explicitChildNodes: true,
+            child: Semantics(child: const Text('some child')),
+          ),
+        ),
+      );
+      final Object? exception = tester.takeException();
+      expect(exception, isFlutterError);
+      final error = exception! as FlutterError;
+      expect(error.message, 'Children of listBox must have the option role');
+    });
+
+    testWidgets('failure case, non option child inside scrollable wrapper', (
+      WidgetTester tester,
+    ) async {
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: Semantics(
+            role: SemanticsRole.listBox,
+            explicitChildNodes: true,
+            child: ListView(
+              children: <Widget>[Semantics(container: true, child: const Text('some child'))],
+            ),
+          ),
+        ),
+      );
+      final Object? exception = tester.takeException();
+      expect(exception, isFlutterError);
+      final error = exception! as FlutterError;
+      expect(error.message, 'Children of listBox must have the option role');
+    });
+
+    testWidgets('Success case with ListView wrapper', (WidgetTester tester) async {
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: Semantics(
+            role: SemanticsRole.listBox,
+            explicitChildNodes: true,
+            child: ListView(
+              children: <Widget>[
+                Semantics(
+                  role: SemanticsRole.option,
+                  selected: true,
+                  onTap: () {},
+                  child: const Text('apple'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      expect(tester.takeException(), isNull);
+    });
+  });
+
+  group('option', () {
+    testWidgets('failure case, no listBox as its ancestor', (WidgetTester tester) async {
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: Semantics(
+            role: SemanticsRole.option,
+            selected: true,
+            onTap: () {},
+            child: const ExcludeSemantics(child: Text('apple')),
+          ),
+        ),
+      );
+      final Object? exception = tester.takeException();
+      expect(exception, isFlutterError);
+      final error = exception! as FlutterError;
+      expect(error.message, 'An option must be a descendant of a listBox');
+    });
+
+    testWidgets('Success case with listBox as an ancestor', (WidgetTester tester) async {
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: Semantics(
+            role: SemanticsRole.listBox,
+            explicitChildNodes: true,
+            child: Semantics(
+              role: SemanticsRole.option,
+              selected: true,
+              onTap: () {},
+              child: const Text('apple'),
+            ),
+          ),
+        ),
+      );
+      expect(tester.takeException(), isNull);
+    });
+  });
+
   group('menuItemCheckbox', () {
     testWidgets('failure case, no checked flag', (WidgetTester tester) async {
       await tester.pumpWidget(
@@ -453,7 +575,7 @@ void main() {
       );
       final Object? exception = tester.takeException();
       expect(exception, isFlutterError);
-      final FlutterError error = exception! as FlutterError;
+      final error = exception! as FlutterError;
       expect(error.message, 'a menu item checkbox must be checkable');
     });
 
@@ -470,7 +592,7 @@ void main() {
       );
       final Object? exception = tester.takeException();
       expect(exception, isFlutterError);
-      final FlutterError error = exception! as FlutterError;
+      final error = exception! as FlutterError;
       expect(error.message, 'A menu item checkbox must be a child of a menu or a menu bar');
     });
 
@@ -526,7 +648,7 @@ void main() {
       );
       final Object? exception = tester.takeException();
       expect(exception, isFlutterError);
-      final FlutterError error = exception! as FlutterError;
+      final error = exception! as FlutterError;
       expect(error.message, 'a menu item radio must be checkable');
     });
 
@@ -543,7 +665,7 @@ void main() {
       );
       final Object? exception = tester.takeException();
       expect(exception, isFlutterError);
-      final FlutterError error = exception! as FlutterError;
+      final error = exception! as FlutterError;
       expect(error.message, 'A menu item radio must be a child of a menu or a menu bar');
     });
 
@@ -600,7 +722,7 @@ void main() {
       );
       final Object? exception = tester.takeException();
       expect(exception, isFlutterError);
-      final FlutterError error = exception! as FlutterError;
+      final error = exception! as FlutterError;
       expect(
         error.message,
         startsWith('Node 1 has role SemanticsRole.alert but is also a live region.'),
@@ -620,7 +742,7 @@ void main() {
       );
       final Object? exception = tester.takeException();
       expect(exception, isFlutterError);
-      final FlutterError error = exception! as FlutterError;
+      final error = exception! as FlutterError;
       expect(
         error.message,
         startsWith('Node 1 has role SemanticsRole.status but is also a live region.'),
@@ -712,7 +834,7 @@ void main() {
       );
       final Object? exception = tester.takeException();
       expect(exception, isFlutterError);
-      final FlutterError error = exception! as FlutterError;
+      final error = exception! as FlutterError;
       expect(
         error.message,
         startsWith(
@@ -748,7 +870,7 @@ void main() {
       );
       final Object? exception = tester.takeException();
       expect(exception, isFlutterError);
-      final FlutterError error = exception! as FlutterError;
+      final error = exception! as FlutterError;
       expect(
         error.message,
         startsWith(
@@ -819,7 +941,7 @@ void main() {
       );
       final Object? exception = tester.takeException();
       expect(exception, isFlutterError);
-      final FlutterError error = exception! as FlutterError;
+      final error = exception! as FlutterError;
       expect(
         error.message,
         startsWith(
@@ -844,7 +966,7 @@ void main() {
       );
       final Object? exception = tester.takeException();
       expect(exception, isFlutterError);
-      final FlutterError error = exception! as FlutterError;
+      final error = exception! as FlutterError;
       expect(
         error.message,
         startsWith(
@@ -912,7 +1034,7 @@ void main() {
       );
       final Object? exception = tester.takeException();
       expect(exception, isFlutterError);
-      final FlutterError error = exception! as FlutterError;
+      final error = exception! as FlutterError;
       expect(
         error.message,
         startsWith(
@@ -937,7 +1059,7 @@ void main() {
       );
       final Object? exception = tester.takeException();
       expect(exception, isFlutterError);
-      final FlutterError error = exception! as FlutterError;
+      final error = exception! as FlutterError;
       expect(
         error.message,
         startsWith('The main landmark role should not contained within any other landmark roles.'),
@@ -1001,7 +1123,7 @@ void main() {
       );
       final Object? exception = tester.takeException();
       expect(exception, isFlutterError);
-      final FlutterError error = exception! as FlutterError;
+      final error = exception! as FlutterError;
       expect(
         error.message,
         startsWith(
@@ -1054,7 +1176,7 @@ void main() {
       );
       final Object? exception = tester.takeException();
       expect(exception, isFlutterError);
-      final FlutterError error = exception! as FlutterError;
+      final error = exception! as FlutterError;
       expect(
         error.message,
         startsWith(
@@ -1071,6 +1193,373 @@ void main() {
         ),
       );
       expect(tester.takeException(), isNull);
+    });
+  });
+
+  group('progressBar', () {
+    testWidgets('failure case, missing value, min, and max', (WidgetTester tester) async {
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: Semantics(role: SemanticsRole.progressBar, child: const SizedBox()),
+        ),
+      );
+      final Object? exception = tester.takeException();
+      expect(exception, isFlutterError);
+      final error = exception! as FlutterError;
+      expect(error.message, 'A progress bar must have a value, a minValue, a maxValue.');
+    });
+
+    testWidgets('failure case, has min and max but not value', (WidgetTester tester) async {
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: Semantics(
+            role: SemanticsRole.progressBar,
+            minValue: '0',
+            maxValue: '10',
+            child: const SizedBox(),
+          ),
+        ),
+      );
+      final Object? exception = tester.takeException();
+      expect(exception, isFlutterError);
+      final error = exception! as FlutterError;
+      expect(error.message, 'A progress bar must have a value, a minValue, a maxValue.');
+    });
+
+    testWidgets('failure case, has value but not min and max', (WidgetTester tester) async {
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: Semantics(role: SemanticsRole.progressBar, value: '5', child: const SizedBox()),
+        ),
+      );
+      final Object? exception = tester.takeException();
+      expect(exception, isFlutterError);
+      final error = exception! as FlutterError;
+      expect(error.message, 'A progress bar must have a value, a minValue, a maxValue.');
+    });
+
+    testWidgets('failure case, valid min and max but invalid value', (WidgetTester tester) async {
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: Semantics(
+            role: SemanticsRole.progressBar,
+            value: 'invalid',
+            minValue: '0',
+            maxValue: '10',
+            child: const SizedBox(),
+          ),
+        ),
+      );
+      final Object? exception = tester.takeException();
+      expect(exception, isFlutterError);
+      final error = exception! as FlutterError;
+      expect(
+        error.message,
+        'Progress bar value, minValue, and maxValue must be valid numbers. '
+        'value: "invalid", minValue: "0", maxValue: "10"',
+      );
+    });
+
+    testWidgets('failure case, min and max are percentages, invalid value', (
+      WidgetTester tester,
+    ) async {
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: Semantics(
+            role: SemanticsRole.progressBar,
+            value: 'invalid',
+            minValue: '0%',
+            maxValue: '100%',
+            child: const SizedBox(),
+          ),
+        ),
+      );
+      final Object? exception = tester.takeException();
+      expect(exception, isFlutterError);
+      final error = exception! as FlutterError;
+      expect(
+        error.message,
+        'Progress bar value, minValue, and maxValue must be valid numbers. '
+        'value: "invalid", minValue: "0%", maxValue: "100%"',
+      );
+    });
+
+    testWidgets('failure case, invalid numbers', (WidgetTester tester) async {
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: Semantics(
+            role: SemanticsRole.progressBar,
+            value: 'invalid',
+            minValue: 'invalid',
+            maxValue: 'invalid',
+            child: const SizedBox(),
+          ),
+        ),
+      );
+      final Object? exception = tester.takeException();
+      expect(exception, isFlutterError);
+      final error = exception! as FlutterError;
+      expect(
+        error.message,
+        'Progress bar value, minValue, and maxValue must be valid numbers. '
+        'value: "invalid", minValue: "invalid", maxValue: "invalid"',
+      );
+    });
+
+    testWidgets('failure case, min >= max', (WidgetTester tester) async {
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: Semantics(
+            role: SemanticsRole.progressBar,
+            value: '5',
+            minValue: '10',
+            maxValue: '0',
+            child: const SizedBox(),
+          ),
+        ),
+      );
+      final Object? exception = tester.takeException();
+      expect(exception, isFlutterError);
+      final error = exception! as FlutterError;
+      expect(error.message, 'Progress bar minValue (10) must be less than maxValue (0)');
+    });
+
+    testWidgets('failure case, value out of range (number)', (WidgetTester tester) async {
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: Semantics(
+            role: SemanticsRole.progressBar,
+            value: '20',
+            minValue: '0',
+            maxValue: '10',
+            child: const SizedBox(),
+          ),
+        ),
+      );
+      final Object? exception = tester.takeException();
+      expect(exception, isFlutterError);
+      final error = exception! as FlutterError;
+      expect(
+        error.message,
+        'Progress bar value (20) must be between minValue (0) and maxValue (10)',
+      );
+    });
+
+    testWidgets('failure case, value out of range (percentage)', (WidgetTester tester) async {
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: Semantics(
+            role: SemanticsRole.progressBar,
+            value: '150%',
+            minValue: '0',
+            maxValue: '10',
+            child: const SizedBox(),
+          ),
+        ),
+      );
+      final Object? exception = tester.takeException();
+      expect(exception, isFlutterError);
+      final error = exception! as FlutterError;
+      expect(error.message, 'Progress bar percentage value (150%) must be between 0% and 100%');
+    });
+
+    testWidgets('success case, value is a valid number', (WidgetTester tester) async {
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: Semantics(
+            role: SemanticsRole.progressBar,
+            value: '5',
+            minValue: '0',
+            maxValue: '10',
+            child: const SizedBox(),
+          ),
+        ),
+      );
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('success case, value is a valid percentage', (WidgetTester tester) async {
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: Semantics(
+            role: SemanticsRole.progressBar,
+            value: '50%',
+            minValue: '0',
+            maxValue: '10',
+            child: const SizedBox(),
+          ),
+        ),
+      );
+      expect(tester.takeException(), isNull);
+    });
+  });
+
+  group('slider', () {
+    testWidgets('failure case, missing value', (WidgetTester tester) async {
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: Semantics(role: SemanticsRole.slider, child: const SizedBox.square(dimension: 1)),
+        ),
+      );
+      final Object? exception = tester.takeException();
+      expect(exception, isFlutterError);
+      final error = exception! as FlutterError;
+      expect(error.message, 'A slider must have a value');
+    });
+
+    testWidgets('failure case, missing minValue', (WidgetTester tester) async {
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: Semantics(
+            role: SemanticsRole.slider,
+            value: '50',
+            child: const SizedBox.square(dimension: 1),
+          ),
+        ),
+      );
+      final Object? exception = tester.takeException();
+      expect(exception, isFlutterError);
+      final error = exception! as FlutterError;
+      expect(error.message, 'A slider must have a minValue');
+    });
+
+    testWidgets('failure case, missing maxValue', (WidgetTester tester) async {
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: Semantics(
+            role: SemanticsRole.slider,
+            value: '50',
+            minValue: '0',
+            child: const SizedBox.square(dimension: 1),
+          ),
+        ),
+      );
+      final Object? exception = tester.takeException();
+      expect(exception, isFlutterError);
+      final error = exception! as FlutterError;
+      expect(error.message, 'A slider must have a maxValue');
+    });
+
+    testWidgets('failure case, value out of range', (WidgetTester tester) async {
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: Semantics(
+            role: SemanticsRole.slider,
+            value: '150',
+            minValue: '0',
+            maxValue: '100',
+            child: const SizedBox.square(dimension: 1),
+          ),
+        ),
+      );
+      final Object? exception = tester.takeException();
+      expect(exception, isFlutterError);
+      final error = exception! as FlutterError;
+      expect(error.message, 'Slider value (150) must be between minValue (0) and maxValue (100)');
+    });
+
+    testWidgets('failure case, min > max', (WidgetTester tester) async {
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: Semantics(
+            role: SemanticsRole.slider,
+            value: '50',
+            minValue: '100',
+            maxValue: '0',
+            child: const SizedBox.square(dimension: 1),
+          ),
+        ),
+      );
+      final Object? exception = tester.takeException();
+      expect(exception, isFlutterError);
+      final error = exception! as FlutterError;
+      expect(error.message, 'Slider minValue (100) must be less than maxValue (0)');
+    });
+
+    testWidgets('failure case, invalid value', (WidgetTester tester) async {
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: Semantics(
+            role: SemanticsRole.slider,
+            value: 'not-a-number',
+            minValue: '0',
+            maxValue: '100',
+            child: const SizedBox.square(dimension: 1),
+          ),
+        ),
+      );
+      final Object? exception = tester.takeException();
+      expect(exception, isFlutterError);
+      final error = exception! as FlutterError;
+      expect(error.message, contains('must be valid numbers'));
+    });
+
+    testWidgets('success case', (WidgetTester tester) async {
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: Semantics(
+            role: SemanticsRole.slider,
+            value: '50',
+            minValue: '0',
+            maxValue: '100',
+            child: const SizedBox.square(dimension: 1),
+          ),
+        ),
+      );
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('success case with percentage format', (WidgetTester tester) async {
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: Semantics(
+            role: SemanticsRole.slider,
+            value: '50%',
+            minValue: '0',
+            maxValue: '100',
+            child: const SizedBox.square(dimension: 1),
+          ),
+        ),
+      );
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('failure case, percentage value out of range', (WidgetTester tester) async {
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: Semantics(
+            role: SemanticsRole.slider,
+            value: '150%',
+            minValue: '0',
+            maxValue: '100',
+            child: const SizedBox.square(dimension: 1),
+          ),
+        ),
+      );
+      final Object? exception = tester.takeException();
+      expect(exception, isFlutterError);
+      final error = exception! as FlutterError;
+      expect(error.message, 'Slider percentage value (150%) must be between 0% and 100%');
     });
   });
 }

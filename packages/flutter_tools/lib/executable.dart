@@ -2,16 +2,21 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+import 'package:process/process.dart';
+import 'package:unified_analytics/unified_analytics.dart' show AiAgent;
+
 import 'runner.dart' as runner;
-import 'src/base/context.dart';
 import 'src/base/io.dart';
 import 'src/base/logger.dart';
+import 'src/base/net.dart';
 import 'src/base/platform.dart';
-import 'src/base/template.dart';
+import 'src/base/process.dart';
+import 'src/base/signals.dart';
 import 'src/base/terminal.dart';
-import 'src/base/user_messages.dart';
-import 'src/build_system/build_targets.dart';
-import 'src/cache.dart';
+import 'src/base/time.dart';
+import 'src/build_info.dart';
+import 'src/build_system/targets/hook_runner_native.dart' show FlutterHookRunnerNative;
+import 'src/build_system/tools/shader_compiler.dart';
 import 'src/commands/analyze.dart';
 import 'src/commands/assemble.dart';
 import 'src/commands/attach.dart';
@@ -43,20 +48,59 @@ import 'src/commands/test.dart';
 import 'src/commands/update_packages.dart';
 import 'src/commands/upgrade.dart';
 import 'src/commands/widget_preview.dart';
-import 'src/devtools_launcher.dart';
+import 'src/compile.dart';
+import 'src/context/android_context.dart';
+import 'src/context/tool_context.dart';
+import 'src/context/tool_dependencies.dart';
+import 'src/device.dart';
 import 'src/features.dart';
-import 'src/globals.dart' as globals;
 // Files in `isolated` are intentionally excluded from google3 tooling.
 import 'src/isolated/build_targets.dart';
 import 'src/isolated/mustache_template.dart';
 import 'src/isolated/native_assets/test/native_assets.dart';
-import 'src/isolated/resident_web_runner.dart';
-import 'src/native_assets.dart';
-import 'src/pre_run_validator.dart';
+import 'src/isolated/web_flutter_device.dart';
+import 'src/project.dart';
 import 'src/project_validator.dart';
 import 'src/resident_runner.dart';
 import 'src/runner/flutter_command.dart';
-import 'src/web/web_runner.dart';
+import 'src/runner/flutter_command_runner.dart';
+import 'src/web/web_debug_config.dart';
+
+/// Dependencies required by [generateCommands].
+abstract interface class GenerateCommandsContext
+    implements
+        AnalyzeCommandContext,
+        AndroidContextProvider,
+        AssembleCommandContext,
+        AttachCommandContext,
+        BuildCommandContext,
+        ChannelCommandContext,
+        CleanCommandContext,
+        ConfigCommandContext,
+        CreateCommandContext,
+        CustomDevicesCommandContext,
+        DaemonCommandContext,
+        DevicesCommandContext,
+        DoctorCommandContext,
+        DowngradeCommandContext,
+        DriveCommandContext,
+        EmulatorsCommandContext,
+        GenerateLocalizationsCommandContext,
+        InstallCommandContext,
+        LogsCommandContext,
+        PackagesCommandContext,
+        RunCommandContext,
+        TestCommandContext,
+        UpdatePackagesCommandContext,
+        UpgradeCommandContext,
+        WidgetPreviewCommandContext {}
+
+/// Composition root wrapper exposing the tool and command contexts required by
+/// the `flutter` CLI entry point.
+class ExecutableToolDependencies extends ToolDependencies
+    implements GenerateCommandsContext, runner.RunToolContext {
+  ExecutableToolDependencies(super.other) : super.from();
+}
 
 /// Main entry point for commands.
 ///
@@ -75,209 +119,178 @@ Future<void> main(List<String> args) async {
     args[slashQuestionHelpIndex] = '-h';
   }
 
-  final bool doctor =
-      (args.isNotEmpty && args.first == 'doctor') ||
-      (args.length == 2 && verbose && args.last == 'doctor');
+  final String? commandName = FlutterCommandRunner.findCommandName(args);
+  final doctor = commandName == 'doctor';
   final bool help =
       args.contains('-h') ||
       args.contains('--help') ||
-      (args.isNotEmpty && args.first == 'help') ||
+      commandName == 'help' ||
       (args.length == 1 && verbose);
   final bool muteCommandLogging = (help || doctor) && !veryVerbose;
   final bool verboseHelp = help && verbose;
-  final bool daemon = args.contains('daemon');
+  final daemon = commandName == 'daemon';
+  final widgetPreviews = commandName == WidgetPreviewCommand.kWidgetPreview;
   final bool runMachine = args.contains('--machine');
+  const Platform platform = LocalPlatform();
+  final stdio = Stdio();
+  final ShutdownHooks shutdownHooks = LocalSignals.instance.shutdownHooks;
+  final terminal = AnsiTerminal(
+    stdio: stdio,
+    platform: platform,
+    now: const SystemClock().now(),
+    // So that we don't animate anything before calling applyFeatureFlags, default
+    // the animations to disabled in real apps.
+    defaultCliAnimationEnabled: false,
+    shutdownHooks: shutdownHooks,
+  );
+  // Match FlutterCommandRunner.runCommand: don't wrap output for AI coding
+  // agents, so early errors and subcommand help aren't wrapped either.
+  final outputPreferences = OutputPreferences(
+    wrapText: stdio.hasTerminal && AiAgent.detectAgentName(platform.environment) == null,
+    showColor: platform.stdoutSupportsAnsi,
+    stdio: stdio,
+  );
+  final Logger logger =
+      LoggerFactory(
+        outputPreferences: outputPreferences,
+        terminal: terminal,
+        stdio: stdio,
+      ).createLogger(
+        daemon: daemon,
+        machine: runMachine,
+        verbose: verbose && !muteCommandLogging,
+        prefixedErrors: prefixedErrors,
+        windows: platform.isWindows,
+        widgetPreviews: widgetPreviews,
+      );
 
-  // Cache.flutterRoot must be set early because other features use it (e.g.
-  // enginePath's initializer uses it). This can only work with the real
-  // instances of the platform or filesystem, so just use those.
-  Cache.flutterRoot = Cache.defaultFlutterRoot(
-    platform: const LocalPlatform(),
-    fileSystem: globals.localFileSystem,
-    userMessages: UserMessages(),
+  final toolDependencies = ExecutableToolDependencies(
+    await ToolDependencies.bootstrap(
+      buildTargets: const BuildTargetsImpl(),
+      enablePreRunValidator: true,
+      flutterHookRunner: FlutterHookRunnerNative(),
+      logger: logger,
+      nativeAssetsBuilder: const TestCompilerNativeAssetsBuilderImpl(),
+      outputPreferences: outputPreferences,
+      platform: platform,
+      shutdownHooks: shutdownHooks,
+      stdio: stdio,
+      templateRenderer: const MustacheTemplateRenderer(),
+      terminal: terminal,
+      // Web devices are not supported in google3 because WebFlutterDevice depends on dwds.
+      webFlutterDeviceBuilder:
+          (
+            Device device, {
+            required BuildInfo buildInfo,
+            required FlutterDeviceFactoryContext context,
+            required DevelopmentShaderCompiler developmentShaderCompiler,
+            required FlutterProject flutterProject,
+            required ResidentCompiler? generator,
+            required TargetPlatform targetPlatform,
+            Map<String, Object?> platformArgs = const <String, Object?>{},
+            UrlTunneller? urlTunneller,
+            String? userIdentifier,
+            WebDebugConfig webConfig = const WebDebugConfig(),
+          }) => WebFlutterDevice(
+            device,
+            buildInfo: buildInfo,
+            context: context,
+            developmentShaderCompiler: developmentShaderCompiler,
+            flutterProject: flutterProject,
+            generator: generator,
+            targetPlatform: targetPlatform,
+            templateRenderer: const MustacheTemplateRenderer(),
+            platformArgs: platformArgs,
+            urlTunneller: urlTunneller,
+            userIdentifier: userIdentifier,
+            webConfig: webConfig,
+          ),
+    ),
   );
 
   await runner.run(
     args,
-    () => generateCommands(verboseHelp: verboseHelp, verbose: verbose),
-    verbose: verbose,
+    () => generateCommands(context: toolDependencies, verboseHelp: verboseHelp, verbose: verbose),
     muteCommandLogging: muteCommandLogging,
+    context: toolDependencies,
+    verbose: verbose,
     verboseHelp: verboseHelp,
-    overrides: <Type, Generator>{
-      // The web runner is not supported in google3 because it depends
-      // on dwds.
-      WebRunnerFactory: () => DwdsWebRunnerFactory(),
-      // The mustache dependency is different in google3
-      TemplateRenderer: () => const MustacheTemplateRenderer(),
-      // The devtools launcher is not supported in google3 because it depends on
-      // devtools source code.
-      DevtoolsLauncher: () => DevtoolsServerLauncher(
-        processManager: globals.processManager,
-        artifacts: globals.artifacts!,
-        logger: globals.logger,
-        botDetector: globals.botDetector,
-      ),
-      BuildTargets: () => const BuildTargetsImpl(),
-      Logger: () {
-        final loggerFactory = LoggerFactory(
-          outputPreferences: globals.outputPreferences,
-          terminal: globals.terminal,
-          stdio: globals.stdio,
-        );
-        return loggerFactory.createLogger(
-          daemon: daemon,
-          machine: runMachine,
-          verbose: verbose && !muteCommandLogging,
-          prefixedErrors: prefixedErrors,
-          windows: globals.platform.isWindows,
-        );
-      },
-      AnsiTerminal: () {
-        return AnsiTerminal(
-          stdio: globals.stdio,
-          platform: globals.platform,
-          now: DateTime.now(),
-          // So that we don't animate anything before calling applyFeatureFlags, default
-          // the animations to disabled in real apps.
-          defaultCliAnimationEnabled: false,
-          shutdownHooks: globals.shutdownHooks,
-        );
-        // runner.run calls "terminal.applyFeatureFlags()"
-      },
-      PreRunValidator: () => PreRunValidator(fileSystem: globals.fs),
-      TestCompilerNativeAssetsBuilder: () => const TestCompilerNativeAssetsBuilderImpl(),
-    },
-    shutdownHooks: globals.shutdownHooks,
   );
 }
 
-List<FlutterCommand> generateCommands({required bool verboseHelp, required bool verbose}) =>
-    <FlutterCommand>[
-      AnalyzeCommand(
-        verboseHelp: verboseHelp,
-        fileSystem: globals.fs,
-        platform: globals.platform,
-        processManager: globals.processManager,
-        logger: globals.logger,
-        terminal: globals.terminal,
-        artifacts: globals.artifacts!,
-        // new ProjectValidators should be added here for the --suggestions to run
-        allProjectValidators: <ProjectValidator>[
-          GeneralInfoProjectValidator(),
-          VariableDumpMachineProjectValidator(
-            logger: globals.logger,
-            fileSystem: globals.fs,
-            platform: globals.platform,
-            git: globals.git,
-          ),
-        ],
-        suppressAnalytics: !globals.analytics.okToSend,
-      ),
-      AssembleCommand(verboseHelp: verboseHelp, buildSystem: globals.buildSystem),
-      AttachCommand(
-        verboseHelp: verboseHelp,
-        stdio: globals.stdio,
-        logger: globals.logger,
-        terminal: globals.terminal,
-        signals: globals.signals,
-        platform: globals.platform,
-        processInfo: globals.processInfo,
-        fileSystem: globals.fs,
-      ),
-      BuildCommand(
-        fileSystem: globals.fs,
-        buildSystem: globals.buildSystem,
-        osUtils: globals.os,
-        verboseHelp: verboseHelp,
-        androidSdk: globals.androidSdk,
-        logger: globals.logger,
-      ),
-      ChannelCommand(verboseHelp: verboseHelp),
-      CleanCommand(verbose: verbose),
-      ConfigCommand(verboseHelp: verboseHelp),
-      CustomDevicesCommand(
-        customDevicesConfig: globals.customDevicesConfig,
-        operatingSystemUtils: globals.os,
-        terminal: globals.terminal,
-        platform: globals.platform,
-        featureFlags: featureFlags,
-        processManager: globals.processManager,
-        fileSystem: globals.fs,
-        logger: globals.logger,
-      ),
-      CreateCommand(verboseHelp: verboseHelp),
-      DaemonCommand(hidden: !verboseHelp),
-      DebugAdapterCommand(verboseHelp: verboseHelp),
-      DevicesCommand(verboseHelp: verboseHelp),
-      DoctorCommand(verbose: verbose),
-      DowngradeCommand(verboseHelp: verboseHelp, logger: globals.logger),
-      DriveCommand(
-        verboseHelp: verboseHelp,
-        fileSystem: globals.fs,
-        logger: globals.logger,
-        platform: globals.platform,
-        terminal: globals.terminal,
-        outputPreferences: globals.outputPreferences,
-        signals: globals.signals,
-      ),
-      EmulatorsCommand(),
-      GenerateCommand(),
-      GenerateLocalizationsCommand(
-        fileSystem: globals.fs,
-        logger: globals.logger,
-        artifacts: globals.artifacts!,
-        processManager: globals.processManager,
-      ),
-      InstallCommand(verboseHelp: verboseHelp),
-      LogsCommand(sigint: ProcessSignal.sigint, sigterm: ProcessSignal.sigterm),
-      PackagesCommand(),
-      PrecacheCommand(
-        verboseHelp: verboseHelp,
-        cache: globals.cache,
-        logger: globals.logger,
-        platform: globals.platform,
-        featureFlags: featureFlags,
-      ),
-      RunCommand(verboseHelp: verboseHelp),
-      ScreenshotCommand(fs: globals.fs),
-      ShellCompletionCommand(),
-      TestCommand(
-        verboseHelp: verboseHelp,
-        verbose: verbose,
-        nativeAssetsBuilder: globals.nativeAssetsBuilder,
-      ),
-      WidgetPreviewCommand(
-        verboseHelp: verboseHelp,
-        logger: globals.logger,
-        fs: globals.fs,
-        projectFactory: globals.projectFactory,
-        cache: globals.cache,
-        platform: globals.platform,
-        shutdownHooks: globals.shutdownHooks,
-        os: globals.os,
-        processManager: globals.processManager,
-        artifacts: globals.artifacts!,
-      ),
-      UpgradeCommand(verboseHelp: verboseHelp),
-      SymbolizeCommand(stdio: globals.stdio, fileSystem: globals.fs),
-      // Development-only commands. These are always hidden,
-      IdeConfigCommand(),
-      UpdatePackagesCommand(verboseHelp: verboseHelp),
-    ];
+List<FlutterCommand> generateCommands({
+  required GenerateCommandsContext context,
+  required bool verbose,
+  required bool verboseHelp,
+}) {
+  final GenerateCommandsContext(
+    :FeatureFlags featureFlags,
+    :Logger logger,
+    :ProcessManager processManager,
+    :ToolContext toolContext,
+  ) = context;
+  return <FlutterCommand>[
+    AnalyzeCommand(
+      allProjectValidators: <ProjectValidator>[
+        GeneralInfoProjectValidator(
+          androidContext: context.androidContext,
+          logger: logger,
+          processManager: processManager,
+        ),
+        VariableDumpMachineProjectValidator(featureFlags: featureFlags, toolContext: toolContext),
+      ],
+      context: context,
+      suppressAnalytics: !context.analytics.okToSend,
+      verboseHelp: verboseHelp,
+    ),
+    AssembleCommand(context: context, verboseHelp: verboseHelp),
+    AttachCommand(context: context, verboseHelp: verboseHelp),
+    BuildCommand(context: context, verboseHelp: verboseHelp),
+    ChannelCommand(verboseHelp: verboseHelp, context: context),
+    CleanCommand(verbose: verbose, context: context),
+    ConfigCommand(verboseHelp: verboseHelp, context: context),
+    CustomDevicesCommand(context: context),
+    CreateCommand(context: context, verboseHelp: verboseHelp),
+    DaemonCommand(context: context, hidden: !verboseHelp),
+    DebugAdapterCommand(context: context, verboseHelp: verboseHelp),
+    DevicesCommand(context: context, verboseHelp: verboseHelp),
+    DoctorCommand(context: context, verbose: verbose),
+    DowngradeCommand(context: context, verboseHelp: verboseHelp),
+    DriveCommand(context: context, verboseHelp: verboseHelp),
+    EmulatorsCommand(context: context, verboseHelp: verboseHelp),
+    GenerateCommand(context: context),
+    GenerateLocalizationsCommand(context: context),
+    InstallCommand(context: context, verboseHelp: verboseHelp),
+    LogsCommand(context: context),
+    PackagesCommand(context: context, verboseHelp: verboseHelp),
+    PrecacheCommand(
+      context: context,
+      extensionArtifactManager: context.extensionArtifactManager,
+      verboseHelp: verboseHelp,
+    ),
+    RunCommand(context: context, verboseHelp: verboseHelp),
+    ScreenshotCommand(context: context),
+    ShellCompletionCommand(context: context),
+    TestCommand(context: context, verboseHelp: verboseHelp, verbose: verbose),
+    WidgetPreviewCommand(context: context, verboseHelp: verboseHelp),
+    UpgradeCommand(context: context, verboseHelp: verboseHelp),
+    SymbolizeCommand(context: context),
+    // Development-only commands. These are always hidden,
+    IdeConfigCommand(context: context),
+    UpdatePackagesCommand(context: context, verboseHelp: verboseHelp),
+  ];
+}
 
 /// An abstraction for instantiation of the correct logger type.
 ///
 /// Our logger class hierarchy and runtime requirements are overly complicated.
 class LoggerFactory {
   LoggerFactory({
-    required Terminal terminal,
-    required Stdio stdio,
-    required OutputPreferences outputPreferences,
-    StopwatchFactory stopwatchFactory = const StopwatchFactory(),
-  }) : _terminal = terminal,
-       _stdio = stdio,
-       _stopwatchFactory = stopwatchFactory,
-       _outputPreferences = outputPreferences;
+    required this._terminal,
+    required this._stdio,
+    required this._outputPreferences,
+    this._stopwatchFactory = const StopwatchFactory(),
+  });
 
   final Terminal _terminal;
   final Stdio _stdio;
@@ -291,6 +304,7 @@ class LoggerFactory {
     required bool machine,
     required bool daemon,
     required bool windows,
+    required bool widgetPreviews,
   }) {
     Logger logger;
     if (windows) {
@@ -313,6 +327,14 @@ class LoggerFactory {
     }
     if (prefixedErrors) {
       logger = PrefixedErrorLogger(logger);
+    }
+    if (widgetPreviews) {
+      return WidgetPreviewMachineAwareLogger(
+        logger,
+        machine: machine,
+        verbose: verbose,
+        stdio: _stdio,
+      );
     }
     if (daemon) {
       return NotifyingLogger(verbose: verbose, parent: logger);

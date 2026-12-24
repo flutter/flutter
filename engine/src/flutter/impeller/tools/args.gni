@@ -14,7 +14,7 @@ declare_args() {
 
   # Whether the OpenGLES backend is enabled.
   impeller_enable_opengles =
-      (is_linux || is_win || is_android || is_mac || is_qnx ||
+      (is_linux || is_win || is_android || is_mac || is_qnx || is_wasm ||
        enable_unittests) && target_os != "fuchsia"
 
   # Whether the Vulkan backend is enabled.
@@ -27,7 +27,7 @@ declare_args() {
 # be overridden by the user.
 
 declare_args() {
-  # Wether to build and include the validation layers.
+  # Whether to build and include the validation layers.
   impeller_enable_vulkan_validation_layers =
       impeller_enable_vulkan && flutter_runtime_mode == "debug" &&
       target_cpu == "arm64"

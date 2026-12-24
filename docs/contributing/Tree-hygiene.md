@@ -3,6 +3,7 @@
 - Regressions should be [reverted first](../infra/Landing-Changes-With-Autosubmit.md) and questions asked later. Bringing the tree to green is higher priority.
 - A breaking change is one that breaks the tests in the flutter/tests repo, and those need a migration guide.
 - Expect that a new patch will be reviewed within two weeks, unless it is fixing a P0 bug in which case it should be reviewed the same day. If it has not been reviewed in that timeframe, reach out on [Chat](Chat.md). Remember that reviewers are human beings with additional professional and personal responsibilities.
+- Contributors without write access are limited to **2 concurrent open pull requests** per repository (draft PRs are exempt). Focus on merging or closing existing PRs before opening new ones.
 
 ## Introduction
 
@@ -15,6 +16,8 @@ Across the document we use the word "tree" to mean "the health state of flutter/
 
 - On our [build dashboard](https://flutter-dashboard.appspot.com/)
 - On every PR (referred to as "Tree Status")
+  - A failing "tree-status" check on a PR indicates a problem with the main branch,
+    not the PR itself. The check will pass once tree maintainers resolve the issue; no action is needed within the PR.
 - In the [tree-status](https://discord.com/channels/608014603317936148/613398423093116959) Discord channel
 
 ## Overview
@@ -33,18 +36,16 @@ The general process for submitting code to a Flutter repository is as follows:
    we close the PR without landing it, so other people can take it over.
 
 3. Discuss your design on the issue. See [Design Documents](Design-Documents.md) for advice.
-   You may find it useful to create a Google Doc to
-   solicit feedback (use the template at [flutter.dev/go/template](https://flutter.dev/go/template)).
-   You may wish to e-mail the mailing list, or discuss the topic
-   on our [Chat](Chat.md) channels. The more buy-in you get from the rest of the
+   For larger architectural proposals or breaking changes, follow the [Flutter RFC process](https://github.com/flutter/rfc) (see [RFC 000.0002](https://github.com/flutter/rfc/blob/main/rfc/000.0002-flutter-rfc-review-process.md)).
+   You may wish to discuss the topic on our [Chat](Chat.md) channels. The more buy-in you get from the rest of the
    team (especially the relevant leads), the easier the rest of the process will be.
    You can put the label "proposal" on your issue to indicate that you have a design
    up for discussion in the issue.
 
 4. If the work you are doing affects our privacy surface, such as modifying how
    we collect analytics, crash logs, or the like, then please reach out to a Googler
-   to discuss your changes (you'll want to start a Google Doc to
-   solicit feedback, use the template at [flutter.dev/go/template](https://flutter.dev/go/template)),
+   to discuss your changes (you'll want to start an RFC or design doc to
+   solicit feedback, see [Design Documents](Design-Documents.md)),
    who will be happy to loop in one of our engineers who explicitly focus on privacy issues
    so that they're able to give feedback on the work you plan to do.
 
@@ -58,19 +59,30 @@ The general process for submitting code to a Flutter repository is as follows:
    `clang-format` before submission (use `buildtools/<OS>/clang/bin/clang-format
    --style=file -i`).
 
+   Put unrelated changes in separate PRs. If a PR is reverted (see step 10),
+   everything in it is reverted, so a refactor bundled with a bug fix is lost
+   when the bug fix turns out to be wrong, and vice versa. Smaller PRs are also
+   faster to review.
+
 6. Submit this branch as a PR to the relevant Flutter repository.
    _(See also: [Signing commits](./Signing-commits.md))_
 
-   All submissions to Google Open Source projects need to follow
-   [Google’s Contributor License Agreement (CLA)](https://cla.developers.google.com/),
-   in which contributors agree that their contribution is an original work of authorship.
-   This doesn’t prohibit the use of coding assistance tools, but what’s submitted does
-   need to be a contributor’s original creation.
+   To ensure maintainers can provide timely and high-quality feedback, contributors without write access are limited to **2 concurrent open pull requests** per public Flutter repository.
+   * **Draft PRs are exempt**: Work-in-progress draft PRs do not count toward your limit.
+   * **Focus on Quality**: Once you reach the limit, please focus on merging or closing your existing PRs before opening new ones.
 
-7. Get your code reviewed (see below). You should probably reach out to the relevant
-   expert(s) for the areas you touched and ask them to review your PR directly.
-   GitHub sometimes recommends specific reviewers; if you're not sure who to ask,
-   that's probably a good place to start.
+   All submissions to Google Open Source projects need to follow
+   [Google's Contributor License Agreement (CLA)](https://cla.developers.google.com/),
+   in which contributors agree that their contribution is an original work of authorship.
+   Pull requests with a failing CLA check are automatically moved to a draft state and
+   will not be routed for review until the CLA is signed, the `cla/google` check passes,
+   and the PR is marked **Ready for review**.
+   If you use coding assistance tools, see our
+   [AI contribution guidelines](../../CONTRIBUTING.ai.md).
+
+7. Get your code reviewed (see below). If you are a team member, request review
+   from the relevant expert(s) for the areas you touched. Otherwise, wait for
+   [reviewers to be assigned](#who).
 
 8. Make sure your PR passes all the pre-commit tests. Consider running some of the
    post-commit tests locally (see the
@@ -84,6 +96,13 @@ The general process for submitting code to a Flutter repository is as follows:
 
    **If the trees or dashboards are showing any regressions, only fixes
    that improve the situation are allowed to go in.**
+
+   Two pre-commit tests are special, as failures are not caused by the PR's code and cannot be fixed directly within the PR.
+   - The "tree-status" test is a status indicator for the stability of the main branch.
+     It will pass once the issues blocking the tree are resolved.
+   - The "Google Testing" tests run internally at Google and are not publicly accessible.
+     If these fail, a Google employee (for example, the PR reviewer) should be contacted
+     to check the internal tests and recommend a solution.
 
 9. Once everything is green and you have an LGTM from the owners of the code you are affecting (or someone to whom they
    have delegated), and an LGTM from any other contributor who left comments, add the "autosubmit" label if you're in the flutter-hackers github group. A bot will land the patch when it feels like it. If you're not in the flutter-hackers group a reviewer will add the label for you.
@@ -112,7 +131,7 @@ There is an automatic exception for PRs that:
 If a reviewer says a PR should have a test, then it needs a test regardless of the exemptions above.
 
 Feel free to update the bot's logic to catch more cases that should be
-automatically exempt ([in the cocoon repo](https://github.com/flutter/cocoon/blob/main/app_dart/lib/src/request_handlers/github/webhook_subscription.dart)).
+automatically exempt ([in the cocoon repo](https://github.com/flutter/cocoon/blob/main/app_dart/lib/src/service/pull_request_manager.dart)).
 
 > [!NOTE]
 > PRs adding data-driven fixes require tests that fall under the test_fixes
@@ -128,7 +147,7 @@ The following kinds of PRs are *not* automatically exempt and require an exempti
 * fixes to existing tests
 * cosmetic fixes to unpublished example apps.
 
-**In the repositories listed above, a bot will comment on your PR if you need an explicit exemption.**
+**In the repositories listed above, a bot will apply the `missing-tests` label and comment on your PR if you need an explicit exemption.** If subsequent pushes to the PR add tests (or no longer modify files requiring tests), the bot will automatically remove the `missing-tests` label.
 
 > [!IMPORTANT]
 > If the PR is in a repository that is not listed above, meaning is not
@@ -137,22 +156,33 @@ The following kinds of PRs are *not* automatically exempt and require an exempti
 
 ### Test Exemptions
 
-A `@test-exemption-reviewer` member on [Discord](Chat.md) can exempt a PR by
-commenting `test-exempt: <reason>`.
+Flutter tech leads are responsible for granting test exemptions for PRs that
+touch their area of the codebase by applying the `test-exempt` label. The
+`autosubmit` bot will prevent a PR from being merged if it has the
+`missing-tests` label without the `test-exempt` label.
 
-The reviewer of the PR (_not_ the test exemption reviewer) should first:
+The reviewer of the PR should first:
 
-1. ensure that the PR meets the criteria for exemption
+1. Ensure that the PR meets the criteria for a test exemption. _All_ reviewers
+   should feel empowered to ask for tests before escalating.
 1. LGTM the PR before requesting the exemption, _or_ clarify why an LGTM was
    not given.
+1. Escalate to the tech lead for the changed area to review and apply the
+   `test-exempt` label.
 
-Exemption reviewers are a **small volunteer group** - _all_ reviewers should
-feel empowered to ask for tests.
+Only tech leads (currently limited to Googlers) are permitted to add the
+`test-exempt` label. If you're not sure who the tech lead is for the changed area,
+reach out on the [Discord](./contributing/Chat.md) #hackers channel.
+
+For PRs that are authored or reviewed by a tech lead, that tech lead is responsible
+for ensuring that a second tech lead reviews the PR and approves the test exemption.
+
+See the [Test Exemption RFC](https://github.com/flutter/rfc/pull/26) for some background on the topic.
 
 ## Using git
 
 Assuming your environment has been configured according to the instructions in
-[Setting up the Engine development environment](../../engine/src/flutter/docs/contributing/Setting-up-the-Engine-development-environment.md),
+[Setting up the Engine development environment](../../docs/engine/contributing/Setting-up-the-Engine-development-environment.md),
 [Setting up the Framework development environment](Setting-up-the-Framework-development-environment.md), or
 [Setting up the Packages development environment](../ecosystem/contributing/Setting-up-the-Packages-development-environment.md),
 follow these steps to start working on a patch:
@@ -183,13 +213,11 @@ You can do this online, and it only takes a minute.
 ## Getting a code review
 
 Every PR must be code-reviewed before check-in, including things like
-rolling a dependency. Getting a review means that a regular Flutter
-contributor (someone with commit access; see [contributor access](Contributor-access.md) for details) has "approved" the PR in the
+rolling a dependency. Getting a review means that an active member of the [Flutter Contributor Ladder](https://github.com/flutter/contributors) (`flutter-hackers`; see [contributor access](Contributor-access.md) and the [code review workflow](https://github.com/flutter/contributors/blob/main/docs/CODE_REVIEW_WORKFLOW.md) for details) has "approved" the PR in the
 GitHub UI. We call this "getting an LGTM" ("looks good to me").
 
-If you are not yourself someone with commit access, then a second person
-with commit access must also review and approve your PR. This ensures that
-two people with commit access (trusted contributors) agree on every commit.
+* If you are a **Contributor**, **Reviewer**, or **Dasher Emeritus**, your PR requires **2 approvals** from ladder members (`flutter-hackers`): at least one binding approval from a **Committer** or **Maintainer** (someone with commit/write access), and the second approval from a **Reviewer** (or higher).
+* If you are a **Committer** or **Maintainer** (someone with commit/write access), your PR requires **1 approval** from a **Reviewer** (or higher).
 
 ### Why
 
@@ -236,18 +264,14 @@ Code should be reviewed by the owner (tech lead) of the area(s) of the codebase 
 or someone to whom they have delegated that authority.
 If anyone else leaves comments, please also wait for their approval (LGTM) before landing code.
 
-If nobody has reviewed your code after a week, then reach out on our [Chat](Chat.md) channels.
+If nobody has reviewed your code after two weeks, then reach out on our [Chat](Chat.md) channels.
 The `#hackers-new` channel is a good place to ask for help if you're a new contributor.
-
-_For PRs affecting the `material` and `cupertino` libraries, team members are expected to seek reviewers directly;
-they will not be assigned during PR triage._
 
 ### How
 
 Code review status is managed via GitHub's approval system. PRs should
-not be merged unless one or more contributors with commit access (at
-least one of which should be very familiar with the code in question)
-have approved the PR in the GitHub UI.
+not be merged unless the required [Contributor Ladder](https://github.com/flutter/contributors/blob/main/docs/CODE_REVIEW_WORKFLOW.md) approvals (including at least one binding approval from a Committer or Maintainer familiar with the code in question)
+have been granted on the PR in the GitHub UI.
 
 Reviewers should carefully read the code and make sure they understand
 it. A reviewer should check the code for both high level concerns,
@@ -286,7 +310,7 @@ In general, reviewers should favor approving a PR once it is in a state where it
 
 Reviewers should always feel free to leave comments expressing that something could be better, but if it's not very important, prefix it with something like "Shouldn't block this PR but: " to let the author know that it's just a point of polish that they could choose to ignore in the current PR (these should be documented in TODO comments with a tracking issue).
 
-If you are not a regular Flutter contributor (someone with commit access),
+If you are not on the [Flutter Contributor Ladder](Contributor-access.md) (`flutter-hackers`),
 we very much welcome your reviews on code contributions in the form of comments
 on the code, but please refrain from approving or LGTM'ing changes, as it
 confuses PR authors, who may think your approval is authoritative and merge
@@ -300,7 +324,9 @@ When commenting on a PR, keep in mind the following mantra:
 
 It's better to close a PR than to leave it in limbo.
 
-_See also: [How to review a Flutter PR](https://docs.google.com/presentation/d/1apKVLEAEqxINby49JhLWSLI-CMH0nxCcnrf90nW4cts/edit?usp=sharing) presentation_
+_See also:_
+* _[How to review a Flutter PR](https://docs.google.com/presentation/d/1apKVLEAEqxINby49JhLWSLI-CMH0nxCcnrf90nW4cts/edit?usp=sharing)_
+* _[AI guidelines for reviewers](../../CONTRIBUTING.ai.md#reviewer-guidelines)_
 
 ### What (to do when the patch is abandoned)
 
@@ -404,7 +430,7 @@ If you're working on a feature that requires changes in both the [framework](htt
 
 ## Handling breaking changes
 
-In general, we want to avoid making changes to Flutter, our plugins, or our packages, that force developers using Flutter to change their code in order to upgrade to new versions of Flutter. See [our compatibility policy](https://flutter.dev/docs/resources/compatibility).
+In general, we want to avoid making changes to Flutter, our plugins, or our packages, that force developers using Flutter to change their code in order to upgrade to new versions of Flutter. See [our compatibility policy](https://docs.flutter.dev/resources/compatibility).
 
 Sometimes, however, doing this is necessary for the greater good. We want our APIs to be
 intuitive; if being backwards-compatible requires making an API into something that we would
@@ -428,7 +454,7 @@ In cases where these tests pass but we can nonetheless imagine reasonable scenar
 
 ### 2. Evaluate the breaking change
 
-If your change counts as a breaking change, seriously consider whether it is truly necessary and beneficial. Consider writing a [design document](Design-Documents.md). Discuss it with your code reviewer. Raise it in [Chat](Chat.md).
+If your change counts as a breaking change, seriously consider whether it is truly necessary and beneficial. Per the [RFC Threshold](https://github.com/flutter/rfc/blob/main/rfc/000.0002-flutter-rfc-review-process.md#when-to-write-an-rfc-the-threshold), breaking changes require a full design doc (RFC) in the [flutter/rfc](https://github.com/flutter/rfc) repository before coding the change. The RFC is categorized under the primary subsystem being changed (e.g. `130` for widgets, `210` for graphics; see [RFC 000.0001](https://github.com/flutter/rfc/blob/main/rfc/000.0001-flutter-architecture-and-reference-taxonomy.md) for taxonomy). Also review our guidance in [Design Documents](Design-Documents.md), discuss it with your code reviewer, and raise it in [Chat](Chat.md).
 
 ### 3. Prepare your change.
 
@@ -444,7 +470,7 @@ Stage your change and the documentation for your change. Typically this will be 
 
 If possible, include flutter fixes to aid users in migration. Whether or not the change is supported by flutter fix should be included in the migration guide. To learn about authoring fixes, see [Data driven Fixes](Data-driven-Fixes.md).
 
-**Use our [breaking change migration guide template](https://github.com/flutter/website/blob/main/src/content/release/breaking-changes/template.md)** (follow all the instructions in the comments) to create the migration guide that describes the change. Do not land the migration guide at this time. You will need to update it before you land it in the last step.
+**Use our [breaking change migration guide template](https://github.com/flutter/website/blob/main/sites/docs/src/content/release/breaking-changes/template.md)** (follow all the instructions in the comments) to create the migration guide that describes the change. Do not land the migration guide at this time. You will need to update it before you land it in the last step.
 
 ### 4. Land your change.
 
@@ -458,7 +484,7 @@ During this process, each individual PR does not break any tests, so it should n
 Once everything has landed:
 
 * update your migration guide based on your experience migrating everyone,
-* update the timeline on the guide, and push it to [the flutter.dev Web site](https://flutter.dev/docs/release/breaking-changes) (don't forget to update the [index](https://github.com/flutter/website/blob/main/src/content/release/breaking-changes/index.md) of that directory as well),
+* update the timeline on the guide, and push it to [the flutter.dev Web site](https://docs.flutter.dev/release/breaking-changes) (don't forget to update the [index](https://github.com/flutter/website/blob/main/sites/docs/src/content/release/breaking-changes/index.md) of that directory as well),
 * e-mail a copy to [flutter-announce@](https://groups.google.com/g/flutter-announce),
 * notify the `#announcements` channel on our [Chat](Chat.md), and
 * add the [**c: API break** label](https://github.com/flutter/flutter/labels/c%3A%20API%20break) to the relevant issues, so they get listed in the upcoming Release notes.
@@ -467,13 +493,16 @@ Once everything has landed:
 
 Old APIs can be marked as deprecated as part of this process. Deprecation is not a way to avoid making a breaking change; you should consider deprecating an API to be equivalent to removing it, as some of our customers (and we ourselves) consider using a deprecated API to be anathema (triggering a build failure).
 
+To any users receiving a deprecation message, the steps to migrate off of the deprecated API should be crystal clear. Typically this means writing a migration guide and including a link to it in the deprecation message.
+
 The syntax for deprecations must match the following pattern:
 
 ```dart
 @Deprecated(
-  'Call prepareFrame followed by owner.requestVisualUpdate() instead. '
-  'This will enable an improvement to performance in a future version of Flutter. '
-  'This feature was deprecated after v2.9.0-0.1.pre.'
+  'Use textScaler instead. '
+  'Use of textScaleFactor was deprecated in preparation for the upcoming nonlinear text scaling support. '
+  'See the migration guide at https://docs.flutter.dev/release/breaking-changes/deprecate-textscalefactor. '
+  'This feature was deprecated after v3.12.0-2.0.pre.',
 )
 ```
 
@@ -483,13 +512,14 @@ In other words:
 @Deprecated(
   '[description of how to migrate] '
   '[brief motivation for why we are breaking the API] '
-  'This feature was deprecated after [beta version at time of deprecation].'
+  '[link to the migration guide] '
+  'This feature was deprecated after v[beta version at time of deprecation].'
 )
 ```
 
 Using this standard form ensures that we can write a script to detect all deprecated APIs and remove them. We have a test that verifies that this syntax is followed.
 
-To determine the latest beta version, see <https://flutter.dev/docs/development/tools/sdk/releases>.
+To determine the latest beta version, see <https://docs.flutter.dev/install/archive>.
 
 When adding a deprecation notice to the framework, a flutter fix should be included with your change. This helps users migrate to the new API as easily as possible. To learn more about authoring fixes, see [Data driven Fixes](Data-driven-Fixes.md). If a fix cannot be written for the new API, please file an issue in https://github.com/dart-lang/sdk and link to it in your change.
 

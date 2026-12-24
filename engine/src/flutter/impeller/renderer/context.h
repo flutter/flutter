@@ -14,9 +14,15 @@
 #include "impeller/base/thread_safety.h"
 #include "impeller/core/allocator.h"
 #include "impeller/core/formats.h"
+#include "impeller/core/gpu_submission_tracker.h"
 #include "impeller/renderer/capabilities.h"
 #include "impeller/renderer/command_queue.h"
+#include "impeller/renderer/completion_fence.h"
 #include "impeller/renderer/sampler_library.h"
+
+namespace flutter::testing {
+class DlSurfaceInstanceImpeller;
+}
 
 namespace impeller {
 
@@ -207,6 +213,14 @@ class Context {
     FML_CHECK(false && "not supported in this context");
   }
 
+  /// Tracks the scheduling receipt for an image upload submitted while GPU
+  /// access is enabled. Callers must invoke this before leaving the enabled
+  /// SyncSwitch handler that protects the submission.
+  ///
+  /// Threadsafe. Backends without a lifecycle scheduling barrier ignore it.
+  virtual void TrackPendingImageUpload(
+      const std::shared_ptr<CommandBufferSchedulingReceipt>&) {}
+
   /// Run backend specific additional setup and create common shader variants.
   ///
   /// This bootstrap is intended to improve the performance of several
@@ -221,6 +235,13 @@ class Context {
   /// executing a rendering operation.  This API can be called after the
   /// operation completes in order to clear the cache.
   virtual void DisposeThreadLocalCachedResources() {}
+
+  //----------------------------------------------------------------------------
+  /// @brief      Release transient render target attachments the backend keeps
+  ///             for reuse across frames. Called under memory pressure. Render
+  ///             targets in use keep theirs until they are done with them.
+  ///
+  virtual void ClearCachedTransients() {}
 
   /// @brief Enqueue command_buffer for submission by the end of the frame.
   ///
@@ -243,7 +264,26 @@ class Context {
 
   virtual bool AddTrackingFence(const std::shared_ptr<Texture>& texture) const;
 
+  //----------------------------------------------------------------------------
+  /// @brief      Creates a fence after the commands this context has issued
+  ///             on the calling thread, for backends whose command buffer
+  ///             completions fire before the GPU has finished the work.
+  ///
+  /// @return     The fence, or nullptr when completions already wait for the
+  ///             GPU or the backend has no fence to offer.
+  ///
+  virtual std::shared_ptr<CompletionFence> CreateCompletionFence() const;
+
   virtual std::shared_ptr<const IdleWaiter> GetIdleWaiter() const;
+
+  //----------------------------------------------------------------------------
+  /// @brief Returns the tracker recording GPU completion of command buffer
+  ///        submissions, or nullptr if the backend does not provide one.
+  ///
+  /// Used by per-frame transient allocators to avoid reusing memory the GPU
+  /// is still reading.
+  virtual std::shared_ptr<const GpuSubmissionTracker> GetSubmissionTracker()
+      const;
 
   //----------------------------------------------------------------------------
   /// Resets any thread local state that may interfere with embedders.
@@ -276,6 +316,31 @@ class Context {
   Context(const Context&) = delete;
 
   Context& operator=(const Context&) = delete;
+
+  /// @brief    Wait until all previously submitted command buffers are
+  ///           processed and displayed by the GPU.
+  ///
+  /// WARNING:  This method call is unnecessary for nearly all use cases
+  ///           since asynchronous workloads are the expected norm and calling
+  ///           this method can negatively affect application performance.
+  ///           Its only use is for cases like benchmarking where proper
+  ///           performance metrics can only be collected by including
+  ///           all background processing of the GPU.
+  ///
+  /// Outstanding unflushed command buffers are not committed, submitted,
+  /// or enqueued by this method and such buffers should have already been
+  /// flushed before this method is called. The method will only wait for
+  /// work to be done that has already been submitted to the GPU.
+  ///
+  /// @return   True if the queue was successfully processed, otherwise
+  ///           false if there was an error or if the backend does not
+  ///           support synchronous reporting of completion. Implementations
+  ///           intended entirely for testing might simply return false,
+  ///           but they would not be used for benchmarking or other
+  ///           situations where we might measure GPU performance.
+  virtual bool FinishQueue() = 0;
+
+  friend class flutter::testing::DlSurfaceInstanceImpeller;
 };
 
 }  // namespace impeller

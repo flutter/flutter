@@ -14,6 +14,14 @@
 #import "FlutterPluginMacOS.h"
 #import "FlutterTexture.h"
 
+/**
+ * A unique identifier for a view within which Flutter content is hosted.
+ *
+ * Identifiers are guaranteed to be unique for views owned by a given engine but
+ * may collide for views owned by different engines.
+ */
+typedef int64_t FlutterViewIdentifier;
+
 // TODO(stuartmorgan): Merge this file and FlutterPluginMacOS.h with the iOS FlutterPlugin.h,
 // sharing all but the platform-specific methods.
 
@@ -26,6 +34,13 @@
  */
 FLUTTER_DARWIN_EXPORT
 @protocol FlutterPluginRegistrar <NSObject>
+
+/**
+ * The unique identifier for the `FlutterEngine` associated with this registrar.
+ *
+ * This corresponds to `PlatformDispatcher.instance.engineId` in Dart.
+ */
+@property(nonatomic, readonly) int64_t engineIdentifier;
 
 /**
  * The binary messenger used for creating channels to communicate with the Flutter engine.
@@ -42,12 +57,34 @@ FLUTTER_DARWIN_EXPORT
  * The view displaying Flutter content.
  *
  * This property is provided for backwards compatibility for apps
- * that assume a single view. This will eventually be replaced by
- * a multi-view API variant.
+ * that assume a single view. Prefer `viewForIdentifier:` instead.
  *
- * This method may return |nil|, for instance in a headless environment.
+ * This method may return |nil|, for instance in a headless environment or when
+ * there is no implicit view.
  */
 @property(nullable, readonly) NSView* view;
+
+/**
+ * Returns the view displaying Flutter content for the given view identifier,
+ * or |nil| if no such view exists.
+ *
+ * @param viewIdentifier The unique identifier for the view.
+ * @return The `NSView` for the given identifier, or |nil| if the view does not exist.
+ */
+- (nullable NSView*)viewForIdentifier:(FlutterViewIdentifier)viewIdentifier;
+
+/**
+ * The `NSViewController` that hosts |view|.
+ *
+ * The plugin typically should not store a strong reference to this view
+ * controller.
+ *
+ * This property is provided for backwards compatibility for apps that assume
+ * a single view, and will eventually be replaced by the multi-view API variant.
+ *
+ * This property is |nil| when |view| is |nil|.
+ */
+@property(nullable, readonly) NSViewController* viewController;
 
 /**
  * Registers |delegate| to receive handleMethodCall:result: callbacks for the given |channel|.
@@ -87,6 +124,16 @@ FLUTTER_DARWIN_EXPORT
  * @param value The value to be published.
  */
 - (void)publish:(nonnull NSObject*)value;
+
+/**
+ * Returns a value published by the specified plugin.
+ *
+ * @param pluginKey The unique key identifying the plugin.
+ * @return An object published by the plugin, if any. Will be `NSNull` if
+ *   nothing has been published. Will be `nil` if the plugin has not been
+ *   registered.
+ */
+- (nullable NSObject*)valuePublishedByPlugin:(nonnull NSString*)pluginKey;
 
 /**
  * Returns the file name for the given asset.

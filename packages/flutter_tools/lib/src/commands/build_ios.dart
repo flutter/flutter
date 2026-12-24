@@ -5,50 +5,73 @@
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
+import 'package:flutter_tools_core/flutter_tools_core.dart' hide BuildMode;
 import 'package:meta/meta.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 
+import '../application_package.dart';
+import '../artifacts.dart';
 import '../base/analyze_size.dart';
+import '../base/bot_detector.dart';
 import '../base/common.dart';
 import '../base/error_handling_io.dart';
 import '../base/file_system.dart';
 import '../base/logger.dart';
+import '../base/os.dart';
+import '../base/platform.dart';
 import '../base/process.dart';
 import '../base/terminal.dart';
 import '../base/utils.dart';
 import '../base/version.dart';
 import '../build_info.dart';
+import '../build_system/build_system.dart';
+import '../context/apple_context.dart';
 import '../convert.dart';
 import '../darwin/darwin.dart';
 import '../doctor_validator.dart';
-import '../globals.dart' as globals;
 import '../ios/application_package.dart';
+import '../ios/code_signing.dart';
 import '../ios/mac.dart';
 import '../ios/plist_parser.dart';
+import '../ios/xcodeproj.dart';
+import '../macos/cocoapods.dart';
+import '../macos/xcode.dart';
 import '../runner/flutter_command.dart';
+import '../runner/flutter_command_runner.dart';
 import 'build.dart';
+
+/// Dependencies required by [BuildIOSCommand] and [BuildIOSArchiveCommand].
+abstract interface class BuildIOSCommandContext
+    implements
+        AppleContextProvider,
+        ApplicationPackageFactoryProvider,
+        ArtifactsProvider,
+        BotDetectorProvider,
+        BuildSystemProvider,
+        ProcessManagerProvider,
+        ProcessUtilsProvider,
+        PubAndToolingCommandContext,
+        TerminalProvider,
+        XcodeProjectInterpreterProvider,
+        XcodeProvider {}
 
 /// Builds an .app for an iOS app to be used for local testing on an iOS device
 /// or simulator. Can only be run on a macOS host.
 class BuildIOSCommand extends _BuildIOSSubCommand {
-  BuildIOSCommand({required super.logger, required bool verboseHelp})
-    : super(verboseHelp: verboseHelp) {
-    addPublishPort(verboseHelp: verboseHelp);
-    argParser
-      ..addFlag(
-        'config-only',
-        help:
-            'Update the project configuration without performing a build. '
-            'This can be used in CI/CD process that create an archive to avoid '
-            'performing duplicate work.',
-      )
-      ..addFlag(
-        'simulator',
-        help:
-            'Build for the iOS simulator instead of the device. This changes '
-            'the default build mode to debug if otherwise unspecified.',
-      );
+  BuildIOSCommand({required super.context, required super.verboseHelp}) {
+    argParser.addDescriptors(const <OptionDescriptor<Object?>>[
+      DebuggingOptionDescriptors.publishPort,
+      AppleBuildOptionsBundle.configOnly,
+      _simulator,
+    ], verboseHelp: verboseHelp);
   }
+
+  static const _simulator = FlagOptionDescriptor(
+    name: 'simulator',
+    help:
+        'Build for the iOS simulator instead of the device. This changes '
+        'the default build mode to debug if otherwise unspecified.',
+  );
 
   @override
   final name = 'ios';
@@ -61,14 +84,14 @@ class BuildIOSCommand extends _BuildIOSSubCommand {
 
   @override
   EnvironmentType get environmentType =>
-      boolArg('simulator') ? EnvironmentType.simulator : EnvironmentType.physical;
+      getValue(_simulator) ? EnvironmentType.simulator : EnvironmentType.physical;
 
   @override
-  bool get configOnly => boolArg('config-only');
+  bool get configOnly => getValue(AppleBuildOptionsBundle.configOnly);
 
   @override
   Directory _outputAppDirectory(String xcodeResultOutput) =>
-      globals.fs.directory(xcodeResultOutput).parent;
+      context.fs.directory(xcodeResultOutput).parent;
 }
 
 /// The key that uniquely identifies an image file in an image asset.
@@ -107,29 +130,31 @@ class _ImageAssetFileKey {
 ///
 /// Can only be run on a macOS host.
 class BuildIOSArchiveCommand extends _BuildIOSSubCommand {
-  BuildIOSArchiveCommand({required super.logger, required super.verboseHelp}) {
-    argParser.addOption(
-      'export-method',
-      defaultsTo: 'app-store',
-      allowed: <String>['app-store', 'ad-hoc', 'development', 'enterprise'],
-      help: 'Specify how the IPA will be distributed.',
-      allowedHelp: <String, String>{
-        'app-store': 'Upload to the App Store.',
-        'ad-hoc':
-            'Test on designated devices that do not need to be registered with the Apple developer account. '
-            'Requires a distribution certificate.',
-        'development':
-            'Test only on development devices registered with the Apple developer account.',
-        'enterprise': 'Distribute an app registered with the Apple Developer Enterprise Program.',
-      },
-    );
-    argParser.addOption(
-      'export-options-plist',
-      valueHelp: 'ExportOptions.plist',
-      help:
-          'Export an IPA with these options. See "xcodebuild -h" for available exportOptionsPlist keys.',
-    );
+  BuildIOSArchiveCommand({required super.context, required super.verboseHelp}) {
+    argParser.addDescriptors(const <OptionDescriptor<Object?>>[_exportMethod, _exportOptionsPlist]);
   }
+
+  static const _exportMethod = DefaultedStringOptionDescriptor(
+    name: 'export-method',
+    defaultsTo: 'app-store',
+    allowed: <String>['app-store', 'ad-hoc', 'development', 'enterprise'],
+    help: 'Specify how the IPA will be distributed.',
+    allowedHelp: <String, String>{
+      'app-store': 'Upload to the App Store.',
+      'ad-hoc':
+          'Test on designated devices that do not need to be registered with the Apple developer account. '
+          'Requires a distribution certificate.',
+      'development':
+          'Test only on development devices registered with the Apple developer account.',
+      'enterprise': 'Distribute an app registered with the Apple Developer Enterprise Program.',
+    },
+  );
+
+  static const _exportOptionsPlist = StringOptionDescriptor(
+    name: 'export-options-plist',
+    valueHelp: 'ExportOptions.plist',
+    help: 'Export an IPA with these options. See "xcodebuild -h" for available exportOptionsPlist keys.',
+  );
 
   @override
   final name = 'ipa';
@@ -149,26 +174,27 @@ class BuildIOSArchiveCommand extends _BuildIOSSubCommand {
   @override
   final configOnly = false;
 
-  String? get exportOptionsPlist => stringArg('export-options-plist');
+  String? get exportOptionsPlist => getValue(_exportOptionsPlist);
 
   @override
-  Directory _outputAppDirectory(String xcodeResultOutput) => globals.fs
+  Directory _outputAppDirectory(String xcodeResultOutput) => context.fs
       .directory(xcodeResultOutput)
       .childDirectory('Products')
       .childDirectory('Applications');
 
   @override
   Future<void> validateCommand() async {
+    final FileSystem fs = context.fs;
     final String? exportOptions = exportOptionsPlist;
     if (exportOptions != null) {
-      if (argResults?.wasParsed('export-method') ?? false) {
+      if (wasParsed(_exportMethod)) {
         throwToolExit(
           '"--export-options-plist" is not compatible with "--export-method". Either use "--export-options-plist" and '
           'a plist describing how the IPA should be exported by Xcode, or use "--export-method" to create a new plist.\n'
           'See "xcodebuild -h" for available exportOptionsPlist keys.',
         );
       }
-      final FileSystemEntityType type = globals.fs.typeSync(exportOptions);
+      final FileSystemEntityType type = fs.typeSync(exportOptions);
       if (type == FileSystemEntityType.notFound) {
         throwToolExit('"$exportOptions" property list does not exist.');
       } else if (type != FileSystemEntityType.file) {
@@ -185,7 +211,7 @@ class BuildIOSArchiveCommand extends _BuildIOSSubCommand {
     String contentsJsonDirName, {
     required bool requiresSize,
   }) {
-    final Directory contentsJsonDirectory = globals.fs.directory(contentsJsonDirName);
+    final Directory contentsJsonDirectory = context.fs.directory(contentsJsonDirName);
     if (!contentsJsonDirectory.existsSync()) {
       return <_ImageAssetFileKey, String>{};
     }
@@ -250,18 +276,15 @@ class BuildIOSArchiveCommand extends _BuildIOSSubCommand {
     required String templateImageDirName,
     required String projectImageDirName,
   }) {
+    final FileSystem fs = context.fs;
     return projectImageInfoMap.entries.any((MapEntry<_ImageAssetFileKey, String> entry) {
       final String projectFileName = entry.value;
       final String? templateFileName = templateImageInfoMap[entry.key];
       if (templateFileName == null) {
         return false;
       }
-      final File projectFile = globals.fs.file(
-        globals.fs.path.join(projectImageDirName, projectFileName),
-      );
-      final File templateFile = globals.fs.file(
-        globals.fs.path.join(templateImageDirName, templateFileName),
-      );
+      final File projectFile = fs.file(fs.path.join(projectImageDirName, projectFileName));
+      final File templateFile = fs.file(fs.path.join(templateImageDirName, templateFileName));
 
       return projectFile.existsSync() &&
           templateFile.existsSync() &&
@@ -275,10 +298,11 @@ class BuildIOSArchiveCommand extends _BuildIOSSubCommand {
     required Map<_ImageAssetFileKey, String> imageInfoMap,
     required String imageDirName,
   }) {
+    final FileSystem fs = context.fs;
     return imageInfoMap.entries
         .where((MapEntry<_ImageAssetFileKey, String> entry) {
           final String fileName = entry.value;
-          final File imageFile = globals.fs.file(globals.fs.path.join(imageDirName, fileName));
+          final File imageFile = fs.file(fs.path.join(imageDirName, fileName));
           if (!imageFile.existsSync()) {
             return false;
           }
@@ -389,8 +413,7 @@ class BuildIOSArchiveCommand extends _BuildIOSSubCommand {
       validationMessages.add(
         _createValidationMessage(
           isValid: false,
-          message:
-              'Launch image is set to the default placeholder icon. Replace with unique launch image.',
+          message: 'Launch image is set to the default placeholder icon. Replace with unique launch image.',
         ),
       );
     }
@@ -402,33 +425,32 @@ class BuildIOSArchiveCommand extends _BuildIOSSubCommand {
     final BuildableIOSApp app = await buildableIOSApp;
 
     final String plistPath = app.builtInfoPlistPathAfterArchive;
+    final BuildIOSCommandContext(:FileSystem fs, :Logger logger, :PlistParser plistParser) =
+        context;
 
-    if (!globals.fs.file(plistPath).existsSync()) {
-      globals.printError('Invalid iOS archive. Does not contain Info.plist.');
+    if (!fs.file(plistPath).existsSync()) {
+      logger.printError('Invalid iOS archive. Does not contain Info.plist.');
       return <ValidationMessage>[];
     }
 
     final xcodeProjectSettingsMap = <String, String?>{};
 
-    xcodeProjectSettingsMap['Version Number'] = globals.plistParser.getValueFromFile<String>(
+    xcodeProjectSettingsMap['Version Number'] = plistParser.getValueFromFile<String>(
       plistPath,
       PlistParser.kCFBundleShortVersionStringKey,
     );
-    xcodeProjectSettingsMap['Build Number'] = globals.plistParser.getValueFromFile<String>(
+    xcodeProjectSettingsMap['Build Number'] = plistParser.getValueFromFile<String>(
       plistPath,
       PlistParser.kCFBundleVersionKey,
     );
     xcodeProjectSettingsMap['Display Name'] =
-        globals.plistParser.getValueFromFile<String>(
-          plistPath,
-          PlistParser.kCFBundleDisplayNameKey,
-        ) ??
-        globals.plistParser.getValueFromFile<String>(plistPath, PlistParser.kCFBundleNameKey);
-    xcodeProjectSettingsMap['Deployment Target'] = globals.plistParser.getValueFromFile<String>(
+        plistParser.getValueFromFile<String>(plistPath, PlistParser.kCFBundleDisplayNameKey) ??
+        plistParser.getValueFromFile<String>(plistPath, PlistParser.kCFBundleNameKey);
+    xcodeProjectSettingsMap['Deployment Target'] = plistParser.getValueFromFile<String>(
       plistPath,
       PlistParser.kMinimumOSVersionKey,
     );
-    xcodeProjectSettingsMap['Bundle Identifier'] = globals.plistParser.getValueFromFile<String>(
+    xcodeProjectSettingsMap['Bundle Identifier'] = plistParser.getValueFromFile<String>(
       plistPath,
       PlistParser.kCFBundleIdentifierKey,
     );
@@ -472,6 +494,15 @@ class BuildIOSArchiveCommand extends _BuildIOSSubCommand {
 
   @override
   Future<FlutterCommandResult> runCommand() async {
+    final BuildIOSCommandContext(
+      :FileSystem fs,
+      :OperatingSystemUtils os,
+      :PlistParser plistParser,
+      :ProcessUtils processUtils,
+      :Terminal terminal,
+      :Xcode xcode,
+    ) = context;
+
     final BuildInfo buildInfo = await cachedBuildInfo;
     final FlutterCommandResult xcarchiveResult = await super.runCommand();
 
@@ -490,26 +521,26 @@ class BuildIOSArchiveCommand extends _BuildIOSSubCommand {
     );
 
     for (final ValidationResult result in validationResults.whereType<ValidationResult>()) {
-      globals.printStatus('\n${result.coloredLeadingBox} ${result.statusInfo}');
+      logger.printStatus('\n${result.coloredLeadingBox(terminal)} ${result.statusInfo}');
       for (final ValidationMessage message in result.messages) {
-        globals.printStatus(
-          '${message.coloredIndicator} ${message.message}',
+        logger.printStatus(
+          '${message.coloredIndicator(terminal)} ${message.message}',
           indent: result.leadingBox.length + 1,
         );
       }
     }
-    globals.printStatus(
+    logger.printStatus(
       '\nTo update the settings, please refer to https://flutter.dev/to/ios-deploy\n',
     );
 
     // xcarchive failed or not at expected location.
     if (xcarchiveResult.exitStatus != ExitStatus.success) {
-      globals.printStatus('Skipping IPA.');
+      logger.printStatus('Skipping IPA.');
       return xcarchiveResult;
     }
 
     if (!shouldCodesign) {
-      globals.printStatus('Codesigning disabled with --no-codesign, skipping IPA.');
+      logger.printStatus('Codesigning disabled with --no-codesign, skipping IPA.');
       return xcarchiveResult;
     }
 
@@ -518,26 +549,41 @@ class BuildIOSArchiveCommand extends _BuildIOSSubCommand {
     Status? status;
     RunResult? result;
     final String relativeOutputPath = app.ipaOutputPath;
-    final String absoluteOutputPath = globals.fs.path.absolute(relativeOutputPath);
-    final String absoluteArchivePath = globals.fs.path.absolute(app.archiveBundleOutputPath);
+    final String absoluteOutputPath = fs.path.absolute(relativeOutputPath);
+    final String absoluteArchivePath = fs.path.absolute(app.archiveBundleOutputPath);
     String? exportOptions = exportOptionsPlist;
     String? exportMethod = exportOptions != null
-        ? globals.plistParser.getValueFromFile<String?>(exportOptions, 'method')
+        ? plistParser.getValueFromFile<String?>(exportOptions, 'method')
         : null;
-    exportMethod ??= _getVersionAppropriateExportMethod(stringArg('export-method')!);
+    exportMethod ??= _getVersionAppropriateExportMethod(getValue(_exportMethod));
     final bool isAppStoreUpload =
         exportMethod == 'app-store' || exportMethod == 'app-store-connect';
     File? generatedExportPlist;
     try {
       final String exportMethodDisplayName = isAppStoreUpload ? 'App Store' : exportMethod;
-      status = globals.logger.startProgress('Building $exportMethodDisplayName IPA...');
+      status = logger.startProgress('Building $exportMethodDisplayName IPA...');
       if (exportOptions == null) {
-        generatedExportPlist = _createExportPlist(exportMethod);
+        final Map<String, String>? buildSettings = await app.project.buildSettingsForBuildInfo(
+          buildInfo,
+        );
+        // Create XcodeCodeSigningSettings for dependency injection into createExportPlist
+        final codeSigningSettings = XcodeCodeSigningSettings.fromContexts(
+          appleContext: context.appleContext,
+          toolContext: context.toolContext,
+        );
+        generatedExportPlist = await createExportPlist(
+          exportMethod: exportMethod,
+          app: app,
+          buildInfo: buildInfo,
+          buildSettings: buildSettings,
+          fileSystem: fs,
+          codeSigningSettings: codeSigningSettings,
+        );
         exportOptions = generatedExportPlist.path;
       }
 
-      result = await globals.processUtils.run(<String>[
-        ...globals.xcode!.xcrunCommand(),
+      result = await processUtils.run(<String>[
+        ...xcode.xcrunCommand(),
         'xcodebuild',
         '-exportArchive',
         if (shouldCodesign) ...<String>[
@@ -549,7 +595,7 @@ class BuildIOSArchiveCommand extends _BuildIOSSubCommand {
         '-exportPath',
         absoluteOutputPath,
         '-exportOptionsPlist',
-        globals.fs.path.absolute(exportOptions),
+        fs.path.absolute(exportOptions),
       ]);
     } finally {
       if (generatedExportPlist != null) {
@@ -566,19 +612,19 @@ class BuildIOSArchiveCommand extends _BuildIOSSubCommand {
       // Example:
       // error: exportArchive: exportOptionsPlist error for key 'method': expected one of {app-store, ad-hoc, enterprise, development, validation}, but found developmentasdasd
       // Error Domain=IDEFoundationErrorDomain Code=1 "exportOptionsPlist error for key 'method': expected one of {app-store, ad-hoc, enterprise, development, validation}, but found developmentasdasd" ...
-      LineSplitter.split(
-        result.stderr,
-      ).where((String line) => line.contains('error: ')).forEach(errorMessage.writeln);
+      LineSplitter.split(result.stderr)
+          .where((String line) => line.contains('error: '))
+          .forEach(errorMessage.writeln);
 
-      globals.printError('Encountered error while creating the IPA:');
-      globals.printError(errorMessage.toString());
+      logger.printError('Encountered error while creating the IPA:');
+      logger.printError(errorMessage.toString());
 
-      final FileSystemEntityType type = globals.fs.typeSync(absoluteArchivePath);
-      globals.printError('Try distributing the app in Xcode:');
+      final FileSystemEntityType type = fs.typeSync(absoluteArchivePath);
+      logger.printError('Try distributing the app in Xcode:');
       if (type == FileSystemEntityType.notFound) {
-        globals.printError('open ios/Runner.xcworkspace', indent: 2);
+        logger.printError('open ios/Runner.xcworkspace', indent: 2);
       } else {
-        globals.printError('open $absoluteArchivePath', indent: 2);
+        logger.printError('open $absoluteArchivePath', indent: 2);
       }
 
       // Even though the IPA step didn't succeed, the xcarchive did.
@@ -587,29 +633,29 @@ class BuildIOSArchiveCommand extends _BuildIOSSubCommand {
       return FlutterCommandResult.success();
     }
 
-    final Directory outputDirectory = globals.fs.directory(absoluteOutputPath);
-    final int? directorySize = globals.os.getDirectorySize(outputDirectory);
+    final Directory outputDirectory = fs.directory(absoluteOutputPath);
+    final int? directorySize = os.getDirectorySize(outputDirectory);
     final appSize = (buildInfo.mode == BuildMode.debug || directorySize == null)
         ? '' // Don't display the size when building a debug variant.
         : ' (${getSizeAsPlatformMB(directorySize)})';
 
-    globals.printStatus(
-      '${globals.terminal.successMark} '
-      'Built IPA to ${globals.fs.path.relative(outputDirectory.path)}$appSize',
+    logger.printStatus(
+      '${terminal.successMark} '
+      'Built IPA to ${fs.path.relative(outputDirectory.path)}$appSize',
       color: TerminalColor.green,
     );
 
     if (isAppStoreUpload) {
-      globals.printStatus('To upload to the App Store either:');
-      globals.printStatus(
+      logger.printStatus('To upload to the App Store either:');
+      logger.printStatus(
         '1. Drag and drop the "$relativeOutputPath/*.ipa" bundle into the Apple Transporter macOS app https://apps.apple.com/us/app/transporter/id1450874784',
         indent: 4,
       );
-      globals.printStatus(
+      logger.printStatus(
         '2. Run "xcrun altool --upload-app --type ios -f $relativeOutputPath/*.ipa --apiKey your_api_key --apiIssuer your_issuer_id".',
         indent: 4,
       );
-      globals.printStatus(
+      logger.printStatus(
         'See "man altool" for details about how to authenticate with the App Store Connect API key.',
         indent: 7,
       );
@@ -618,8 +664,88 @@ class BuildIOSArchiveCommand extends _BuildIOSSubCommand {
     return FlutterCommandResult.success();
   }
 
-  File _createExportPlist(String exportMethod) {
-    // Create the plist to be passed into xcodebuild -exportOptionsPlist.
+  /// Generates an ExportOptions.plist for use with `xcodebuild -exportArchive`.
+  ///
+  /// For manual signing configurations, generates an enhanced plist with complete signing
+  /// configuration. Otherwise, generates a simple plist with just the export method.
+  ///
+  /// **Enhancement conditions:**
+  /// - `CODE_SIGN_STYLE=Manual` is detected (manual provisioning profile signing)
+  /// - Build mode is Release or Profile (production builds only, skips Debug to avoid overhead)
+  /// - A provisioning profile can be located and parsed
+  ///
+  /// **Known limitations:**
+  /// - Currently only supports single-target apps (main app bundle ID only)
+  /// - TODO: Handle multi-target apps with extensions/widgets (requires multiple bundle IDs
+  ///   mapped to their respective provisioning profiles in the provisioningProfiles dict)
+  ///
+  /// **Fallback behavior:**
+  /// - For Automatic signing: Let Xcode handle the export options (simple plist)
+  /// - For Debug builds: Skip enhancement (not needed for App Store export)
+  /// - If profile lookup fails: Use simple plist and log trace message
+  /// - If required build settings missing: Use simple plist
+  ///
+  /// Returns an enhanced plist with `teamID`, `signingStyle`, and `provisioningProfiles`
+  /// mapping when conditions are met, otherwise returns a simple plist with just `method`.
+  Future<File> createExportPlist({
+    required String exportMethod,
+    required BuildableIOSApp app,
+    required BuildInfo buildInfo,
+    required Map<String, String>? buildSettings,
+    required FileSystem fileSystem,
+    XcodeCodeSigningSettings? codeSigningSettings,
+    FileSystemUtils? fileSystemUtils,
+  }) async {
+    final String? codeSignStyle = buildSettings?['CODE_SIGN_STYLE'];
+    final isManualSigning = codeSignStyle == 'Manual';
+
+    // Only enhance for manual signing in Release/Profile builds
+    // (skip for Debug to avoid overhead during development workflow)
+    if (isManualSigning &&
+        (buildInfo.mode == BuildMode.release || buildInfo.mode == BuildMode.profile)) {
+      final String? profileSpecifier = buildSettings?['PROVISIONING_PROFILE_SPECIFIER'];
+      final String? teamId = buildSettings?['DEVELOPMENT_TEAM'];
+      final String bundleId = buildSettings?['PRODUCT_BUNDLE_IDENTIFIER'] ?? app.id;
+
+      if (profileSpecifier != null && teamId != null) {
+        // Try to find and parse the provisioning profile
+        final String? profileUuid = await _findProvisioningProfileUuid(
+          profileSpecifier,
+          codeSigningSettings: codeSigningSettings,
+          fileSystem: fileSystem,
+          fileSystemUtils: fileSystemUtils ?? context.fileSystemUtils,
+        );
+
+        if (profileUuid != null) {
+          // Generate enhanced ExportOptions.plist for manual signing
+          logger.printTrace(
+            'Detected manual code signing. Generated ExportOptions.plist with '
+            'teamID, signingStyle=manual, and provisioningProfiles for $bundleId.',
+          );
+          return _createManualSigningExportPlist(
+            exportMethod: exportMethod,
+            teamId: teamId,
+            bundleId: bundleId,
+            profileUuid: profileUuid,
+            fileSystem: fileSystem,
+          );
+        }
+        // Note: If profile lookup fails, we fall back to simple plist.
+        // Trace-level logging is already emitted by _findProvisioningProfileUuid.
+        logger.printTrace(
+          'Manual signing detected but no matching provisioning profile UUID was found '
+          'for $bundleId. Falling back to default ExportOptions.plist. '
+          'If exportArchive fails with provisioning profile errors, consider supplying '
+          '--export-options-plist manually.',
+        );
+      }
+    }
+
+    // Fall back to simple plist (current behavior)
+    return _createSimpleExportPlist(exportMethod: exportMethod, fileSystem: fileSystem);
+  }
+
+  File _createSimpleExportPlist({required String exportMethod, required FileSystem fileSystem}) {
     final plistContents = StringBuffer('''
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -633,7 +759,7 @@ class BuildIOSArchiveCommand extends _BuildIOSSubCommand {
 </plist>
 ''');
 
-    final File tempPlist = globals.fs.systemTempDirectory
+    final File tempPlist = fileSystem.systemTempDirectory
         .createTempSync('flutter_build_ios.')
         .childFile('ExportOptions.plist');
     tempPlist.writeAsStringSync(plistContents.toString());
@@ -641,11 +767,131 @@ class BuildIOSArchiveCommand extends _BuildIOSSubCommand {
     return tempPlist;
   }
 
+  File _createManualSigningExportPlist({
+    required String exportMethod,
+    required String teamId,
+    required String bundleId,
+    required String profileUuid,
+    required FileSystem fileSystem,
+  }) {
+    // Note: uploadBitcode=false and stripSwiftSymbols=true are conservative defaults
+    // that work for most App Store distribution scenarios. These values are not currently
+    // configurable, but could be made configurable in a future enhancement if needed.
+    final plistContents = StringBuffer('''
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+    <dict>
+        <key>method</key>
+        <string>$exportMethod</string>
+        <key>teamID</key>
+        <string>$teamId</string>
+        <key>signingStyle</key>
+        <string>manual</string>
+        <key>provisioningProfiles</key>
+        <dict>
+            <key>$bundleId</key>
+            <string>$profileUuid</string>
+        </dict>
+        <key>uploadBitcode</key>
+        <false/>
+        <key>stripSwiftSymbols</key>
+        <true/>
+    </dict>
+</plist>
+''');
+
+    final File tempPlist = fileSystem.systemTempDirectory
+        .createTempSync('flutter_build_ios.')
+        .childFile('ExportOptions.plist');
+    tempPlist.writeAsStringSync(plistContents.toString());
+
+    return tempPlist;
+  }
+
+  /// Searches the provisioning profiles directory for a profile matching [profileSpecifier].
+  ///
+  /// The [profileSpecifier] can be either:
+  /// - A provisioning profile UUID (e.g., "12345678-1234-1234-1234-123456789012")
+  /// - A provisioning profile name (e.g., "MyApp Distribution")
+  ///
+  /// **Search strategy:**
+  /// - Iterates through all `.mobileprovision` files in the standard Xcode profiles directory
+  /// - Decodes each profile once to extract both UUID and name (performance optimization)
+  /// - Matches against both UUID and name to handle either specification format
+  /// - Returns the UUID of the first matching profile
+  ///
+  /// **Edge cases handled:**
+  /// - Home directory not available (CI/CD environments) - logs trace and returns null
+  /// - Provisioning profiles directory doesn't exist - logs trace and returns null
+  /// - Profile file parsing fails - logs trace and continues searching other profiles
+  /// - Multiple profiles with same name - returns first match (profile parse order dependent)
+  /// - Profile not found - logs trace with helpful context and returns null
+  ///
+  /// Returns the UUID of the matching profile, or null if not found or parsing fails.
+  Future<String?> _findProvisioningProfileUuid(
+    String profileSpecifier, {
+    XcodeCodeSigningSettings? codeSigningSettings,
+    required FileSystem fileSystem,
+    required FileSystemUtils fileSystemUtils,
+  }) async {
+    final Directory? profileDirectory = getProvisioningProfileDirectory(
+      fileSystemUtils: fileSystemUtils,
+      fileSystem: fileSystem,
+    );
+    if (profileDirectory == null) {
+      logger.printTrace(
+        'Manual signing: provisioning profile "$profileSpecifier" not found. '
+        'Home directory not available. Falling back to basic ExportOptions.plist.',
+      );
+      return null;
+    }
+
+    if (!profileDirectory.existsSync()) {
+      logger.printTrace(
+        'Manual signing: provisioning profile "$profileSpecifier" not found. '
+        'Provisioning Profiles directory does not exist at: ${profileDirectory.path}. '
+        'Falling back to basic ExportOptions.plist.',
+      );
+      return null;
+    }
+
+    // Use provided or create new XcodeCodeSigningSettings instance
+    final XcodeCodeSigningSettings settings =
+        codeSigningSettings ??
+        XcodeCodeSigningSettings.fromContexts(
+          appleContext: context.appleContext,
+          toolContext: context.toolContext,
+        );
+
+    // Search for profiles matching the specifier (could be name or UUID)
+    await for (final FileSystemEntity entity in profileDirectory.list()) {
+      if (entity is! File || fileSystem.path.extension(entity.path) != '.mobileprovision') {
+        continue;
+      }
+
+      // Decode profile once and extract both UUID and name
+      final ProvisioningProfile? profile = await settings.parseProvisioningProfile(entity);
+      if (profile != null) {
+        // Check if this profile matches the specifier (by UUID or name)
+        if (profile.uuid == profileSpecifier || profile.name == profileSpecifier) {
+          return profile.uuid;
+        }
+      }
+    }
+
+    logger.printTrace(
+      'Manual signing: provisioning profile "$profileSpecifier" not found in ${profileDirectory.path}. '
+      'Falling back to basic ExportOptions.plist.',
+    );
+    return null;
+  }
+
   // As of Xcode 15.4, the old export methods 'app-store', 'ad-hoc', and 'development'
   // are now deprecated. The new equivalents are 'app-store-connect', 'release-testing',
   // and 'debugging'.
   String _getVersionAppropriateExportMethod(String method) {
-    final Version? currVersion = globals.xcode!.currentVersion;
+    final Version? currVersion = context.xcode.currentVersion;
     if (currVersion != null) {
       if (currVersion >= Version(15, 4, 0)) {
         switch (method) {
@@ -663,29 +909,22 @@ class BuildIOSArchiveCommand extends _BuildIOSSubCommand {
   }
 }
 
-abstract class _BuildIOSSubCommand extends BuildSubCommand {
-  _BuildIOSSubCommand({required super.logger, required bool verboseHelp})
-    : super(verboseHelp: verboseHelp) {
-    addTreeShakeIconsFlag();
-    addSplitDebugInfoOption();
-    addBuildModeFlags(verboseHelp: verboseHelp);
-    usesTargetOption();
-    usesFlavorOption();
-    usesPubOption();
-    usesBuildNumberOption();
-    usesBuildNameOption();
-    addDartObfuscationOption();
-    usesDartDefineOption();
-    usesExtraDartFlagOptions(verboseHelp: verboseHelp);
-    addEnableExperimentation(hide: !verboseHelp);
-    addBuildPerformanceFile(hide: !verboseHelp);
-    usesAnalyzeSizeFlag();
-    argParser.addFlag(
-      'codesign',
-      defaultsTo: true,
-      help: 'Codesign the application bundle (only available on device builds).',
-    );
+abstract class _BuildIOSSubCommand extends BuildSubCommand<BuildIOSCommandContext> {
+  _BuildIOSSubCommand({required super.context, required super.verboseHelp}) {
+    registerOptionBundles(const <OptionBundle>[
+      CommonBuildOptionsBundle(),
+      BuildModeOptionsBundle(),
+      DartCompileOptionsBundle(),
+      AppleBuildOptionsBundle(),
+    ]);
+    argParser.addDescriptor(_codesign);
   }
+
+  static const _codesign = FlagOptionDescriptor(
+    name: 'codesign',
+    defaultsTo: true,
+    help: 'Codesign the application bundle (only available on device builds).',
+  );
 
   @override
   Future<Set<DevelopmentArtifact>> get requiredArtifacts async => const <DevelopmentArtifact>{
@@ -701,17 +940,15 @@ abstract class _BuildIOSSubCommand extends BuildSubCommand {
   EnvironmentType get environmentType;
   bool get configOnly;
 
-  bool get shouldCodesign => boolArg('codesign');
+  bool get shouldCodesign => getValue(_codesign);
 
   late final Future<BuildInfo> cachedBuildInfo = getBuildInfo();
 
   late final Future<BuildableIOSApp> buildableIOSApp = () async {
-    final app =
-        await applicationPackages?.getPackageForPlatform(
-              TargetPlatform.ios,
-              buildInfo: await cachedBuildInfo,
-            )
-            as BuildableIOSApp?;
+    final app = await context.applicationPackageFactory.getPackageForPlatform(
+      TargetPlatform.ios,
+      buildInfo: await cachedBuildInfo,
+    ) as BuildableIOSApp?;
 
     if (app == null) {
       throwToolExit('Application not configured for iOS');
@@ -722,10 +959,25 @@ abstract class _BuildIOSSubCommand extends BuildSubCommand {
   Directory _outputAppDirectory(String xcodeResultOutput);
 
   @override
-  bool get supported => globals.platform.isMacOS;
+  bool get supported => context.platform.isMacOS;
 
   @override
   Future<FlutterCommandResult> runCommand() async {
+    final BuildIOSCommandContext(
+      :Artifacts artifacts,
+      :CocoaPods cocoaPods,
+      fileSystemUtils: FileSystemUtils fsUtils,
+      :FileSystem fs,
+      :Logger logger,
+      :OperatingSystemUtils os,
+      :Platform platform,
+      :PlistParser plistParser,
+      :ProcessUtils processUtils,
+      :Terminal terminal,
+      :Xcode xcode,
+      :XcodeProjectInterpreter xcodeProjectInterpreter,
+    ) = context;
+
     defaultBuildMode = environmentType == EnvironmentType.simulator
         ? BuildMode.debug
         : BuildMode.release;
@@ -741,7 +993,7 @@ abstract class _BuildIOSSubCommand extends BuildSubCommand {
       throwToolExit('Cannot analyze code size without performing a full build.');
     }
     if (environmentType == EnvironmentType.physical && !shouldCodesign) {
-      globals.printStatus(
+      logger.printStatus(
         'Warning: Building for device with codesigning disabled. You will '
         'have to manually codesign before deploying to device.',
       );
@@ -750,35 +1002,50 @@ abstract class _BuildIOSSubCommand extends BuildSubCommand {
     final BuildableIOSApp app = await buildableIOSApp;
 
     final logTarget = environmentType == EnvironmentType.simulator ? 'simulator' : 'device';
-    final String typeName = globals.artifacts!.getEngineType(TargetPlatform.ios, buildInfo.mode);
-    globals.printStatus(switch (xcodeBuildAction) {
+    final String typeName = artifacts.getEngineType(TargetPlatform.ios, buildInfo.mode);
+    logger.printStatus(switch (xcodeBuildAction) {
       XcodeBuildAction.build => 'Building $app for $logTarget ($typeName)...',
       XcodeBuildAction.archive => 'Archiving $app...',
     });
+    final String? specifiedDeviceId =
+        globalResults?[FlutterGlobalOptions.kDeviceIdOption] as String? ??
+        platform.environment['FLUTTER_DEVICE_ID'];
     final XcodeBuildResult result = await buildXcodeProject(
+      analytics: analytics,
       app: app,
       buildInfo: buildInfo,
+      featureFlags: context.featureFlags,
+      plistParser: plistParser,
+      templateRenderer: context.templateRenderer,
+      toolContext: context.toolContext,
+      xcodeProjectInterpreter: xcodeProjectInterpreter,
       targetOverride: targetFile,
       environmentType: environmentType,
       codesign: shouldCodesign,
       configOnly: configOnly,
       buildAction: xcodeBuildAction,
-      deviceID: globals.deviceManager?.specifiedDeviceId,
+      deviceID: specifiedDeviceId,
       disablePortPublication:
           usingCISystem &&
           xcodeBuildAction == XcodeBuildAction.build &&
           await disablePortPublication,
+      verboseLogging:
+          logger.isVerbose || (globalResults?[FlutterGlobalOptions.kVerboseFlag] == true),
+      cocoaPods: cocoaPods,
+      xcode: xcode,
     );
     xcodeBuildResult = result;
 
     if (!result.success) {
       await diagnoseXcodeBuildFailure(
         result,
-        analytics: globals.analytics,
-        fileSystem: globals.fs,
-        logger: globals.logger,
+        analytics: analytics,
+        fileSystem: fs,
+        logger: logger,
         platform: FlutterDarwinPlatform.ios,
         project: app.project.parent,
+        processUtils: processUtils,
+        xcode: xcode,
       );
       final presentParticiple = xcodeBuildAction == XcodeBuildAction.build
           ? 'building'
@@ -788,17 +1055,17 @@ abstract class _BuildIOSSubCommand extends BuildSubCommand {
 
     if (buildInfo.codeSizeDirectory != null) {
       final sizeAnalyzer = SizeAnalyzer(
-        fileSystem: globals.fs,
-        logger: globals.logger,
+        fileSystem: fs,
+        logger: logger,
         analytics: analytics,
         appFilenamePattern: 'App',
       );
       // Only support 64bit iOS code size analysis.
-      final String arch = DarwinArch.arm64.name;
-      final File aotSnapshot = globals.fs
+      final String arch = CpuArch.arm64.darwinArchName;
+      final File aotSnapshot = fs
           .directory(buildInfo.codeSizeDirectory)
           .childFile('snapshot.$arch.json');
-      final File precompilerTrace = globals.fs
+      final File precompilerTrace = fs
           .directory(buildInfo.codeSizeDirectory)
           .childFile('trace.$arch.json');
 
@@ -813,8 +1080,8 @@ abstract class _BuildIOSSubCommand extends BuildSubCommand {
         appDirectory = outputAppDirectoryCandidate.listSync().whereType<Directory>().where((
           Directory directory,
         ) {
-          return globals.fs.path.extension(directory.path) == '.app';
-        }).first;
+          return fs.path.extension(directory.path) == '.app';
+        }).firstOrNull;
       }
       if (appDirectory == null) {
         throwToolExit(
@@ -827,32 +1094,32 @@ abstract class _BuildIOSSubCommand extends BuildSubCommand {
         outputDirectory: appDirectory,
         type: 'ios',
       );
-      final File outputFile = globals.fsUtils.getUniqueFile(
-        globals.fs.directory(globals.fsUtils.homeDirPath).childDirectory('.flutter-devtools'),
+      final File outputFile = fsUtils.getUniqueFile(
+        fs.directory(fsUtils.homeDirPath).childDirectory('.flutter-devtools'),
         'ios-code-size-analysis',
         'json',
       )..writeAsStringSync(jsonEncode(output));
       // This message is used as a sentinel in analyze_apk_size_test.dart
-      globals.printStatus(
+      logger.printStatus(
         'A summary of your iOS bundle analysis can be found at: ${outputFile.path}',
       );
 
-      globals.printStatus(
+      logger.printStatus(
         '\nTo analyze your app size in Dart DevTools, run the following command:\n'
         'dart devtools --appSizeBase=${outputFile.path}',
       );
     }
 
     if (result.output != null) {
-      final Directory outputDirectory = globals.fs.directory(result.output);
-      final int? directorySize = globals.os.getDirectorySize(outputDirectory);
+      final Directory outputDirectory = fs.directory(result.output);
+      final int? directorySize = os.getDirectorySize(outputDirectory);
       final appSize = (buildInfo.mode == BuildMode.debug || directorySize == null)
           ? '' // Don't display the size when building a debug variant.
           : ' (${getSizeAsPlatformMB(directorySize)})';
 
-      globals.printStatus(
-        '${globals.terminal.successMark} '
-        'Built ${globals.fs.path.relative(outputDirectory.path)}$appSize',
+      logger.printStatus(
+        '${terminal.successMark} '
+        'Built ${fs.path.relative(outputDirectory.path)}$appSize',
         color: TerminalColor.green,
       );
 
@@ -861,7 +1128,7 @@ abstract class _BuildIOSSubCommand extends BuildSubCommand {
       // flag set as "enabled" because the default is to enable Impeller on iOS.
       final BuildableIOSApp app = await buildableIOSApp;
       final String plistPath = app.project.infoPlist.path;
-      final bool? impellerEnabled = globals.plistParser.getValueFromFile<bool>(
+      final bool? impellerEnabled = plistParser.getValueFromFile<bool>(
         plistPath,
         PlistParser.kFLTEnableImpellerKey,
       );
@@ -869,7 +1136,7 @@ abstract class _BuildIOSSubCommand extends BuildSubCommand {
       final buildLabel = impellerEnabled == false
           ? 'plist-impeller-disabled'
           : 'plist-impeller-enabled';
-      globals.analytics.send(Event.flutterBuildInfo(label: buildLabel, buildType: 'ios'));
+      analytics.send(Event.flutterBuildInfo(label: buildLabel, buildType: 'ios'));
 
       return FlutterCommandResult.success();
     }

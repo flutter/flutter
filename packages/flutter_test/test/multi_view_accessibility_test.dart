@@ -4,12 +4,15 @@
 
 import 'dart:convert';
 
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'multi_view_testing.dart';
 
 void main() {
+  const kYellow = Color(0xFFFFEB3B);
+  const kYellowAccent = Color(0xFFFFFF00);
+
   testWidgets('Detects tap targets in all views', (WidgetTester tester) async {
     final SemanticsHandle handle = tester.ensureSemantics();
     await pumpViews(
@@ -66,25 +69,28 @@ void main() {
         Container(
           width: 200.0,
           height: 200.0,
-          color: Colors.yellow,
+          color: kYellow,
+          padding: const EdgeInsets.all(8.0),
           child: const Text(
             'this is a test',
-            style: TextStyle(fontSize: 14.0, color: Colors.yellowAccent),
+            style: TextStyle(fontSize: 14.0, color: kYellowAccent),
           ),
         ),
         Container(
           width: 200.0,
           height: 200.0,
-          color: Colors.yellow,
+          color: kYellow,
+          padding: const EdgeInsets.all(8.0),
           child: const Text(
             'this is a test',
-            style: TextStyle(fontSize: 25.0, color: Colors.yellowAccent),
+            style: TextStyle(fontSize: 25.0, color: kYellowAccent),
           ),
         ),
       ],
     );
     final Evaluation result = await textContrastGuideline.evaluate(tester);
     expect(result.passed, false);
+    expect('Expected contrast ratio'.allMatches(result.reason!).length, 2);
     expect(
       result.reason,
       contains('Expected contrast ratio of at least 4.5 but found 0.88 for a font size of 14.0.'),
@@ -98,7 +104,7 @@ void main() {
 }
 
 Future<void> pumpViews({required WidgetTester tester, required List<Widget> viewContents}) {
-  final List<Widget> views = <Widget>[
+  final views = <Widget>[
     for (int i = 0; i < viewContents.length; i++)
       View(
         view: FakeView(tester.view, viewId: i + 100),

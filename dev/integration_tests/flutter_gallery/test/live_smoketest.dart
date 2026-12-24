@@ -62,7 +62,7 @@ Future<void> main() async {
 
     print('Starting app...');
     runApp(const GalleryApp(testMode: true));
-    final _LiveWidgetController controller = _LiveWidgetController(WidgetsBinding.instance);
+    final controller = _LiveWidgetController(WidgetsBinding.instance);
     for (final GalleryDemoCategory category in kAllGalleryDemoCategories) {
       print('Tapping "${category.name}" section...');
       await controller.tap(find.text(category.name));
@@ -73,7 +73,7 @@ Future<void> main() async {
         if (_kSkippedDemoTitles.contains(demo.title)) {
           continue;
         }
-        for (int i = 0; i < 2; i += 1) {
+        for (var i = 0; i < 2; i += 1) {
           print('Tapping "${demo.title}"...');
           await controller.tap(demoItem); // Launch the demo
           controller.frameSync = !_kUnsynchronizedDemoTitles.contains(demo.title);
@@ -86,10 +86,10 @@ Future<void> main() async {
       await controller.tap(find.byTooltip('Back'));
     }
     print('Finished successfully!');
-    _kTestChannel.invokeMethod<void>('success');
+    await _kTestChannel.invokeMethod<void>('success');
   } catch (error, stack) {
     print('Caught error: $error\n$stack');
-    _kTestChannel.invokeMethod<void>('failure');
+    await _kTestChannel.invokeMethod<void>('failure');
   }
 }
 
@@ -109,7 +109,7 @@ class _LiveWidgetController extends LiveWidgetController {
   /// until there are no pending frames in the app under test.
   bool frameSync = true;
 
-  /// Waits until at the end of a frame the provided [condition] is [true].
+  /// Waits until at the end of a frame the provided [condition] is `true`.
   Future<void> _waitUntilFrame(bool Function() condition, [Completer<void>? completer]) {
     completer ??= Completer<void>();
     if (!condition()) {

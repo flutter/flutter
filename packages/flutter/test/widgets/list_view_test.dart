@@ -3,8 +3,8 @@
 // found in the LICENSE file.
 
 import 'package:collection/collection.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../rendering/rendering_tester.dart' show TestClipPaintingContext;
@@ -79,8 +79,8 @@ class _StatefulListViewState extends State<_StatefulListView> {
 void main() {
   // Regression test for https://github.com/flutter/flutter/issues/100451
   testWidgets('ListView.builder respects findChildIndexCallback', (WidgetTester tester) async {
-    bool finderCalled = false;
-    int itemCount = 7;
+    var finderCalled = false;
+    var itemCount = 7;
     late StateSetter stateSetter;
 
     await tester.pumpWidget(
@@ -112,9 +112,9 @@ void main() {
   });
 
   // Regression test for https://github.com/flutter/flutter/issues/100451
-  testWidgets('ListView.separator respects findChildIndexCallback', (WidgetTester tester) async {
-    bool finderCalled = false;
-    int itemCount = 7;
+  testWidgets('ListView.separated respects findChildIndexCallback', (WidgetTester tester) async {
+    var finderCalled = false;
+    var itemCount = 7;
     late StateSetter stateSetter;
 
     await tester.pumpWidget(
@@ -131,7 +131,7 @@ void main() {
                 finderCalled = true;
                 return null;
               },
-              separatorBuilder: (BuildContext _, int _) => const Divider(),
+              separatorBuilder: (BuildContext _, int _) => const SizedBox(),
             );
           },
         ),
@@ -162,7 +162,7 @@ void main() {
         child: ListView(
           itemExtent: 200.0,
           children: List<Widget>.generate(20, (int i) {
-            return ColoredBox(color: Colors.green, child: Text('$i'));
+            return ColoredBox(color: const Color(0xFF00FF00), child: Text('$i'));
           }),
         ),
       ),
@@ -200,7 +200,7 @@ void main() {
   });
 
   testWidgets('ListView large scroll jump', (WidgetTester tester) async {
-    final List<int> log = <int>[];
+    final log = <int>[];
 
     await tester.pumpWidget(
       Directionality(
@@ -219,7 +219,7 @@ void main() {
       ),
     );
 
-    expect(log, equals(<int>[0, 1, 2, 3, 4]));
+    expect(log, equals(<int>[0, 1, 2, 3, 4, 5]));
     log.clear();
 
     final ScrollableState state = tester.state(find.byType(Scrollable));
@@ -229,7 +229,7 @@ void main() {
     expect(log, isEmpty);
     await tester.pump();
 
-    expect(log, equals(<int>[8, 9, 10, 11, 12, 13, 14]));
+    expect(log, equals(<int>[7, 8, 9, 10, 11, 12, 13, 14, 15]));
     log.clear();
 
     position.jumpTo(975.0);
@@ -237,7 +237,7 @@ void main() {
     expect(log, isEmpty);
     await tester.pump();
 
-    expect(log, equals(<int>[7, 6, 5, 4, 3]));
+    expect(log, equals(<int>[6, 5, 4, 3, 2]));
     log.clear();
   });
 
@@ -453,7 +453,7 @@ void main() {
   });
 
   testWidgets('didFinishLayout has correct indices', (WidgetTester tester) async {
-    final TestSliverChildListDelegate delegate = TestSliverChildListDelegate(
+    final delegate = TestSliverChildListDelegate(
       List<Widget>.generate(20, (int i) {
         return Text('$i', textDirection: TextDirection.ltr);
       }),
@@ -466,7 +466,7 @@ void main() {
       ),
     );
 
-    expect(delegate.log, equals(<String>['didFinishLayout firstIndex=0 lastIndex=7']));
+    expect(delegate.log, equals(<String>['didFinishLayout firstIndex=0 lastIndex=9']));
     delegate.log.clear();
 
     await tester.pumpWidget(
@@ -476,7 +476,7 @@ void main() {
       ),
     );
 
-    expect(delegate.log, equals(<String>['didFinishLayout firstIndex=0 lastIndex=4']));
+    expect(delegate.log, equals(<String>['didFinishLayout firstIndex=0 lastIndex=5']));
     delegate.log.clear();
 
     await tester.drag(find.byType(ListView), const Offset(0.0, -600.0));
@@ -485,7 +485,7 @@ void main() {
 
     await tester.pump();
 
-    expect(delegate.log, equals(<String>['didFinishLayout firstIndex=1 lastIndex=6']));
+    expect(delegate.log, equals(<String>['didFinishLayout firstIndex=0 lastIndex=7']));
     delegate.log.clear();
   });
 
@@ -547,11 +547,11 @@ void main() {
   testWidgets(
     'ListView allows touch on children when reaching an edge and over-scrolling / settling',
     (WidgetTester tester) async {
-      bool tapped = false;
-      final ScrollController controller = ScrollController();
+      var tapped = false;
+      final controller = ScrollController();
       addTearDown(controller.dispose);
 
-      const Duration frame = Duration(milliseconds: 16);
+      const frame = Duration(milliseconds: 16);
 
       await tester.pumpWidget(
         Directionality(
@@ -579,7 +579,7 @@ void main() {
 
       await tester.fling(find.byType(ListView), const Offset(0.0, 80.0), 1000.0);
       // Pump a few frames to ensure the scrollable is in an over-scrolled state
-      for (int i = 0; i < 5; i++) {
+      for (var i = 0; i < 5; i++) {
         await tester.pump(frame);
       }
 
@@ -611,7 +611,7 @@ void main() {
       // Strong fling down, to over-scroll the list at the top
       await tester.fling(find.byType(ListView), const Offset(0.0, 500.0), 5000.0);
 
-      for (int i = 0; i < 5; i++) {
+      for (var i = 0; i < 5; i++) {
         await tester.pump(frame);
       }
 
@@ -640,11 +640,11 @@ void main() {
   testWidgets('ListView absorbs touch to stop scrolling when not at the edge', (
     WidgetTester tester,
   ) async {
-    bool tapped = false;
-    final ScrollController controller = ScrollController();
+    var tapped = false;
+    final controller = ScrollController();
     addTearDown(controller.dispose);
 
-    const Duration frame = Duration(milliseconds: 16);
+    const frame = Duration(milliseconds: 16);
 
     await tester.pumpWidget(
       Directionality(
@@ -706,11 +706,11 @@ void main() {
   testWidgets('Horizontal ListView, when over-scrolled at the end allows touches on children', (
     WidgetTester tester,
   ) async {
-    bool tapped = false;
-    final ScrollController controller = ScrollController();
+    var tapped = false;
+    final controller = ScrollController();
     addTearDown(controller.dispose);
 
-    const Duration frame = Duration(milliseconds: 16);
+    const frame = Duration(milliseconds: 16);
 
     await tester.pumpWidget(
       Directionality(
@@ -741,7 +741,7 @@ void main() {
     // Fling the list, it should start scrolling
     await tester.fling(find.byType(ListView), const Offset(-500.0, 0.0), 10000.0);
 
-    for (int i = 0; i < 5; i++) {
+    for (var i = 0; i < 5; i++) {
       await tester.pump(frame);
     }
 
@@ -856,7 +856,7 @@ void main() {
     WidgetTester tester,
   ) async {
     // Regression test for https://github.com/flutter/flutter/issues/43380.
-    final ScrollController controller = ScrollController();
+    final controller = ScrollController();
     addTearDown(controller.dispose);
 
     Widget buildListView({required Axis scrollDirection}) {
@@ -900,7 +900,7 @@ void main() {
     expect(renderObject.clipBehavior, equals(Clip.hardEdge));
 
     // 2nd, check that the painting context has received the default clip behavior.
-    final TestClipPaintingContext context = TestClipPaintingContext();
+    final context = TestClipPaintingContext();
     renderObject.paint(context, Offset.zero);
     expect(context.clipBehavior, equals(Clip.hardEdge));
 
@@ -961,7 +961,7 @@ void main() {
         child: ListView.separated(
           itemCount: 10,
           itemBuilder: (BuildContext _, int _) => Container(height: 2000.0),
-          separatorBuilder: (BuildContext _, int _) => const Divider(),
+          separatorBuilder: (BuildContext _, int _) => const SizedBox(),
           clipBehavior: Clip.antiAlias,
         ),
       ),
@@ -972,9 +972,9 @@ void main() {
 
   // Regression test for https://github.com/flutter/flutter/pull/138912
   testWidgets('itemExtentBuilder should respect item count', (WidgetTester tester) async {
-    final ScrollController controller = ScrollController();
+    final controller = ScrollController();
     addTearDown(controller.dispose);
-    final List<double> numbers = <double>[10, 20, 30, 40, 50];
+    final numbers = <double>[10, 20, 30, 40, 50];
     await tester.pumpWidget(
       Directionality(
         textDirection: TextDirection.ltr,
@@ -996,11 +996,76 @@ void main() {
     expect(find.text('Item 5'), findsNothing);
   });
 
+  testWidgets('itemExtentBuilder memoizes terminal index when itemCount is null', (
+    WidgetTester tester,
+  ) async {
+    final calledIndices = <int>[];
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: ListView.builder(
+          itemExtentBuilder: (int index, SliverLayoutDimensions dimensions) {
+            calledIndices.add(index);
+            if (index >= 5) {
+              return null;
+            }
+            return 50.0;
+          },
+          itemBuilder: (BuildContext context, int index) {
+            if (index >= 5) {
+              return null;
+            }
+            return SizedBox(height: 50.0, child: Text('Item $index'));
+          },
+        ),
+      ),
+    );
+
+    expect(find.text('Item 0'), findsOneWidget);
+    expect(find.text('Item 4'), findsOneWidget);
+    expect(find.text('Item 5'), findsNothing);
+
+    // Each evaluated index, including the terminal index 5, must be called at most once during layout.
+    expect(calledIndices.toSet().length, calledIndices.length);
+    expect(calledIndices.contains(5), isTrue);
+  });
+
+  testWidgets(
+    'ListView.builder with shrinkWrap and itemExtentBuilder inside SingleChildScrollView',
+    (WidgetTester tester) async {
+      final heights = <double>[40.0, 50.0, 60.0, 70.0, 80.0];
+      final calledIndices = <int>[];
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: SingleChildScrollView(
+            child: ListView.builder(
+              shrinkWrap: true,
+              itemCount: heights.length,
+              itemExtentBuilder: (int index, SliverLayoutDimensions dimensions) {
+                calledIndices.add(index);
+                return heights[index];
+              },
+              itemBuilder: (BuildContext context, int index) {
+                return SizedBox(height: heights[index], child: Text('Item $index'));
+              },
+            ),
+          ),
+        ),
+      );
+
+      expect(find.text('Item 0'), findsOneWidget);
+      expect(find.text('Item 4'), findsOneWidget);
+      expect(find.text('Item 5'), findsNothing);
+      expect(calledIndices, <int>[0, 1, 2, 3, 4]);
+    },
+  );
+
   // Regression test for https://github.com/flutter/flutter/pull/131393
   testWidgets('itemExtentBuilder test', (WidgetTester tester) async {
-    final ScrollController controller = ScrollController();
+    final controller = ScrollController();
     addTearDown(controller.dispose);
-    final List<int> buildLog = <int>[];
+    final buildLog = <int>[];
     late SliverLayoutDimensions sliverLayoutDimensions;
     await tester.pumpWidget(
       Directionality(
@@ -1032,9 +1097,9 @@ void main() {
       ),
     );
     // viewport(600.0) + cache extent after(250.0)
-    expect(buildLog.length, 9);
+    expect(buildLog.length, 11);
     expect(buildLog.min, 0);
-    expect(buildLog.max, 8);
+    expect(buildLog.max, 10);
 
     buildLog.clear();
 
@@ -1057,9 +1122,9 @@ void main() {
     );
     // Scrolling drastically only loading the visible and cached area items.
     // cache extent before(250.0) + viewport(600.0) + cache extent after(250.0)
-    expect(buildLog.length, 12);
-    expect(buildLog.min, 97);
-    expect(buildLog.max, 108);
+    expect(buildLog.length, 16);
+    expect(buildLog.min, 95);
+    expect(buildLog.max, 110);
 
     buildLog.clear();
     controller.jumpTo(5000.0);
@@ -1079,9 +1144,9 @@ void main() {
       ),
     );
     // cache extent before(250.0) + viewport(600.0) + cache extent after(250.0)
-    expect(buildLog.length, 12);
-    expect(buildLog.min, 47);
-    expect(buildLog.max, 58);
+    expect(buildLog.length, 16);
+    expect(buildLog.min, 45);
+    expect(buildLog.max, 60);
 
     buildLog.clear();
     controller.jumpTo(4700.0);
@@ -1102,8 +1167,8 @@ void main() {
     );
     // Only newly entered cached area items need to be loaded.
     expect(buildLog.length, 3);
-    expect(buildLog.min, 44);
-    expect(buildLog.max, 46);
+    expect(buildLog.min, 42);
+    expect(buildLog.max, 44);
 
     buildLog.clear();
     controller.jumpTo(5300.0);
@@ -1124,8 +1189,8 @@ void main() {
     );
     // Only newly entered cached area items need to be loaded.
     expect(buildLog.length, 6);
-    expect(buildLog.min, 56);
-    expect(buildLog.max, 61);
+    expect(buildLog.min, 58);
+    expect(buildLog.max, 63);
   });
 
   testWidgets('itemExtent, prototypeItem and itemExtentBuilder conflicts test', (
@@ -1174,4 +1239,52 @@ void main() {
       throwsAssertionError,
     );
   });
+
+  testWidgets('ListView does not crash at zero area', (WidgetTester tester) async {
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: Center(
+          child: SizedBox.shrink(child: ListView(children: const <Widget>[Placeholder()])),
+        ),
+      ),
+    );
+    expect(tester.getSize(find.byType(ListView)), Size.zero);
+  });
+
+  testWidgets(
+    'ListView.separated itemExtentBuilder works with different extents for items and separators',
+    (WidgetTester tester) async {
+      final controller = ScrollController();
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: ListView.separated(
+            controller: controller,
+            itemCount: 10,
+            itemExtentBuilder: (int index, SliverLayoutDimensions dimensions) {
+              return index.isEven ? 100.0 : 10.0; // 100 for items, 10 for separators
+            },
+            itemBuilder: (BuildContext context, int index) {
+              return SizedBox(height: 100.0, child: Text('Item $index'));
+            },
+            separatorBuilder: (BuildContext context, int index) {
+              return SizedBox(height: 10.0, child: Text('Separator $index'));
+            },
+          ),
+        ),
+      );
+
+      expect(find.text('Item 0'), findsOneWidget);
+      expect(find.text('Separator 0'), findsOneWidget);
+      expect(find.text('Item 5'), findsOneWidget);
+      expect(find.text('Item 6'), findsNothing);
+
+      controller.jumpTo(200.0);
+      await tester.pump();
+      expect(find.text('Item 0'), findsNothing);
+      expect(find.text('Item 1'), findsOneWidget);
+    },
+  );
 }

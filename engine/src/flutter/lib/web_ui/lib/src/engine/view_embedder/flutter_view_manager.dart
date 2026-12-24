@@ -2,6 +2,7 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 import 'dart:async';
+
 import 'package:ui/src/engine.dart';
 
 /// Encapsulates view objects, and their optional metadata indexed by `viewId`.
@@ -41,7 +42,7 @@ class FlutterViewManager {
   }
 
   EngineFlutterView createAndRegisterView(JsFlutterViewOptions jsViewOptions) {
-    final EngineFlutterView view = EngineFlutterView(
+    final view = EngineFlutterView(
       _dispatcher,
       jsViewOptions.hostElement,
       viewConstraints: jsViewOptions.viewConstraints,
@@ -101,7 +102,7 @@ class FlutterViewManager {
   }
 
   EngineFlutterView? findViewForElement(DomElement? element) {
-    const String viewRootSelector =
+    const viewRootSelector =
         '${DomManager.flutterViewTagName}[${GlobalHtmlAttributes.flutterViewIdAttributeName}]';
     final DomElement? viewRoot = element?.closest(viewRootSelector);
     if (viewRoot == null) {
@@ -125,8 +126,21 @@ class FlutterViewManager {
   ///
   /// This operation is asynchronous, but happens as soon as possible
   /// (see [Timer.run]).
+  ///
+  /// If [element] receives focus again before the transfer runs, the transfer
+  /// is skipped, so a text field that is refocused right after it was blurred
+  /// keeps the focus.
   Future<void> safeBlur(DomElement element) {
+    var refocused = false;
+    final DomEventListener focusListener = createDomEventListener((DomEvent _) {
+      refocused = true;
+    });
+    element.addEventListener('focus', focusListener);
     return Future<void>(() {
+      element.removeEventListener('focus', focusListener);
+      if (refocused) {
+        return;
+      }
       _transferFocusToViewRoot(element);
     });
   }

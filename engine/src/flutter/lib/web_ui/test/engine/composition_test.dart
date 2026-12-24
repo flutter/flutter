@@ -34,12 +34,11 @@ GloballyPositionedTextEditingStrategy _enableEditingStrategy({
   required bool deltaModel,
   void Function(EditingState?, TextEditingDeltaState?)? onChange,
 }) {
-  final HybridTextEditing owner = HybridTextEditing();
+  final owner = HybridTextEditing();
 
   owner.configuration = InputConfiguration(viewId: kImplicitViewId, enableDeltaModel: deltaModel);
 
-  final GloballyPositionedTextEditingStrategy editingStrategy =
-      GloballyPositionedTextEditingStrategy(owner);
+  final editingStrategy = GloballyPositionedTextEditingStrategy(owner);
 
   owner.debugTextEditingStrategyOverride = editingStrategy;
 
@@ -50,7 +49,7 @@ GloballyPositionedTextEditingStrategy _enableEditingStrategy({
 Future<void> testMain() async {
   setUpImplicitView();
 
-  const String fakeComposingText = 'ImComposingText';
+  const fakeComposingText = 'ImComposingText';
 
   group('$CompositionAwareMixin', () {
     late TextEditingStrategy editingStrategy;
@@ -65,8 +64,7 @@ Future<void> testMain() async {
 
     group('composition end', () {
       test('should reset composing text on handle composition end', () {
-        final _MockWithCompositionAwareMixin mockWithCompositionAwareMixin =
-            _MockWithCompositionAwareMixin();
+        final mockWithCompositionAwareMixin = _MockWithCompositionAwareMixin();
         mockWithCompositionAwareMixin.composingText = fakeComposingText;
         mockWithCompositionAwareMixin.addCompositionEventHandlers(_inputElement);
 
@@ -80,8 +78,7 @@ Future<void> testMain() async {
 
     group('composition start', () {
       test('should reset composing text on handle composition start', () {
-        final _MockWithCompositionAwareMixin mockWithCompositionAwareMixin =
-            _MockWithCompositionAwareMixin();
+        final mockWithCompositionAwareMixin = _MockWithCompositionAwareMixin();
         mockWithCompositionAwareMixin.composingText = fakeComposingText;
         mockWithCompositionAwareMixin.addCompositionEventHandlers(_inputElement);
 
@@ -95,9 +92,8 @@ Future<void> testMain() async {
 
     group('composition update', () {
       test('should set composing text to event composing text', () {
-        const String fakeEventText = 'IAmComposingThis';
-        final _MockWithCompositionAwareMixin mockWithCompositionAwareMixin =
-            _MockWithCompositionAwareMixin();
+        const fakeEventText = 'IAmComposingThis';
+        final mockWithCompositionAwareMixin = _MockWithCompositionAwareMixin();
         mockWithCompositionAwareMixin.composingText = fakeComposingText;
         mockWithCompositionAwareMixin.addCompositionEventHandlers(_inputElement);
 
@@ -114,70 +110,53 @@ Future<void> testMain() async {
 
     group('determine composition state', () {
       test('should return editing state if extentOffset is null', () {
-        final EditingState editingState = EditingState(
-          text: 'Test',
-          baseOffset: 0,
-          extentOffset: 0,
-        );
+        final editingState = EditingState(text: 'Test', baseOffset: 0, extentOffset: 0);
 
-        final _MockWithCompositionAwareMixin mockWithCompositionAwareMixin =
-            _MockWithCompositionAwareMixin();
+        final mockWithCompositionAwareMixin = _MockWithCompositionAwareMixin();
         mockWithCompositionAwareMixin.composingText = 'Test';
 
         expect(mockWithCompositionAwareMixin.determineCompositionState(editingState), editingState);
       });
 
       test('should return editing state if composingText is null', () {
-        final EditingState editingState = EditingState(
-          text: 'Test',
-          baseOffset: 0,
-          extentOffset: 4,
-        );
+        final editingState = EditingState(text: 'Test', baseOffset: 0, extentOffset: 4);
 
-        final _MockWithCompositionAwareMixin mockWithCompositionAwareMixin =
-            _MockWithCompositionAwareMixin();
+        final mockWithCompositionAwareMixin = _MockWithCompositionAwareMixin();
 
         expect(mockWithCompositionAwareMixin.determineCompositionState(editingState), editingState);
       });
 
       test('should return editing state if text is null', () {
-        final EditingState editingState = EditingState(text: '', baseOffset: 0, extentOffset: 0);
+        final editingState = EditingState(text: '', baseOffset: 0, extentOffset: 0);
 
-        final _MockWithCompositionAwareMixin mockWithCompositionAwareMixin =
-            _MockWithCompositionAwareMixin();
+        final mockWithCompositionAwareMixin = _MockWithCompositionAwareMixin();
         mockWithCompositionAwareMixin.composingText = 'Test';
 
         expect(mockWithCompositionAwareMixin.determineCompositionState(editingState), editingState);
       });
 
       test('should return editing state if extentOffset is smaller than composingText length', () {
-        const String composingText = 'composeMe';
+        const composingText = 'composeMe';
 
-        final EditingState editingState = EditingState(
-          text: 'Test',
-          baseOffset: 0,
-          extentOffset: 4,
-        );
+        final editingState = EditingState(text: 'Test', baseOffset: 0, extentOffset: 4);
 
-        final _MockWithCompositionAwareMixin mockWithCompositionAwareMixin =
-            _MockWithCompositionAwareMixin();
+        final mockWithCompositionAwareMixin = _MockWithCompositionAwareMixin();
         mockWithCompositionAwareMixin.composingText = composingText;
 
         expect(mockWithCompositionAwareMixin.determineCompositionState(editingState), editingState);
       });
 
       test('should return new composition state - compositing middle of text', () {
-        const int baseOffset = 7;
-        const String composingText = 'Test';
+        const baseOffset = 7;
+        const composingText = 'Test';
 
-        final EditingState editingState = EditingState(
+        final editingState = EditingState(
           text: 'Testing',
           baseOffset: baseOffset,
           extentOffset: baseOffset,
         );
 
-        final _MockWithCompositionAwareMixin mockWithCompositionAwareMixin =
-            _MockWithCompositionAwareMixin();
+        final mockWithCompositionAwareMixin = _MockWithCompositionAwareMixin();
         mockWithCompositionAwareMixin.composingText = composingText;
 
         const int expectedComposingBase = baseOffset - composingText.length;
@@ -192,15 +171,14 @@ Future<void> testMain() async {
       });
 
       test('should return new composition state - compositing from beginning of text', () {
-        const String composingText = '今日は';
+        const composingText = '今日は';
 
-        final EditingState editingState = EditingState(text: '今日は', baseOffset: 0, extentOffset: 3);
+        final editingState = EditingState(text: '今日は', baseOffset: 0, extentOffset: 3);
 
-        final _MockWithCompositionAwareMixin mockWithCompositionAwareMixin =
-            _MockWithCompositionAwareMixin();
+        final mockWithCompositionAwareMixin = _MockWithCompositionAwareMixin();
         mockWithCompositionAwareMixin.composingText = composingText;
 
-        const int expectedComposingBase = 0;
+        const expectedComposingBase = 0;
 
         expect(
           mockWithCompositionAwareMixin.determineCompositionState(editingState),
@@ -212,12 +190,11 @@ Future<void> testMain() async {
       });
 
       test('should retain composing base offset if composing text area is changed', () {
-        const String composingText = '今日は寒い日です';
+        const composingText = '今日は寒い日です';
 
-        EditingState editingState = EditingState(text: '今日は寒い日です', baseOffset: 0, extentOffset: 8);
+        var editingState = EditingState(text: '今日は寒い日です', baseOffset: 0, extentOffset: 8);
 
-        final _MockWithCompositionAwareMixin mockWithCompositionAwareMixin =
-            _MockWithCompositionAwareMixin();
+        final mockWithCompositionAwareMixin = _MockWithCompositionAwareMixin();
         mockWithCompositionAwareMixin.composingText = composingText;
 
         expect(
@@ -253,8 +230,8 @@ Future<void> testMain() async {
       editingStrategy.disable();
     });
 
-    test('should be [0, compostionStrLength] on new composition', () {
-      const String composingText = 'hi';
+    test('should be [0, compositionStrLength] on new composition', () {
+      const composingText = 'hi';
 
       _inputElement.dispatchEvent(
         createDomCompositionEvent(
@@ -283,50 +260,183 @@ Future<void> testMain() async {
       );
     });
 
-    test(
-      'should be [beforeComposingText - composingText, compostionStrLength] on composition in the middle of text',
-      () {
-        const String composingText = 'hi';
-        const String beforeComposingText = 'beforeComposingText';
-        const String afterComposingText = 'afterComposingText';
+    test('should be [beforeComposingText - composingText, compositionStrLength] on composition in the middle of text', () {
+      const composingText = 'hi';
+      const beforeComposingText = 'beforeComposingText';
+      const afterComposingText = 'afterComposingText';
 
-        // Type in the text box, then move cursor to the middle.
-        _inputElement.value = '$beforeComposingText$afterComposingText';
-        _inputElement.setSelectionRange(beforeComposingText.length, beforeComposingText.length);
+      // Type in the text box, then move cursor to the middle.
+      _inputElement.value = '$beforeComposingText$afterComposingText';
+      _inputElement.setSelectionRange(beforeComposingText.length, beforeComposingText.length);
 
-        _inputElement.dispatchEvent(
-          createDomCompositionEvent(
-            _MockWithCompositionAwareMixin._kCompositionUpdate,
-            <Object?, Object?>{'data': composingText},
-          ),
-        );
+      _inputElement.dispatchEvent(
+        createDomCompositionEvent(
+          _MockWithCompositionAwareMixin._kCompositionUpdate,
+          <Object?, Object?>{'data': composingText},
+        ),
+      );
 
-        // Flush editing state (since we did not compositionend).
-        _inputElement.dispatchEvent(createDomEvent('Event', 'input'));
+      // Flush editing state (since we did not compositionend).
+      _inputElement.dispatchEvent(createDomEvent('Event', 'input'));
 
-        expect(
-          editingStrategy.lastEditingState,
-          isA<EditingState>()
-              .having(
-                (EditingState editingState) => editingState.composingBaseOffset,
-                'composingBaseOffset',
-                beforeComposingText.length - composingText.length,
-              )
-              .having(
-                (EditingState editingState) => editingState.composingExtentOffset,
-                'composingExtentOffset',
-                beforeComposingText.length,
-              ),
-        );
-      },
-    );
+      expect(
+        editingStrategy.lastEditingState,
+        isA<EditingState>()
+            .having(
+              (EditingState editingState) => editingState.composingBaseOffset,
+              'composingBaseOffset',
+              beforeComposingText.length - composingText.length,
+            )
+            .having(
+              (EditingState editingState) => editingState.composingExtentOffset,
+              'composingExtentOffset',
+              beforeComposingText.length,
+            ),
+      );
+    });
+
+    // Regression test for https://github.com/flutter/flutter/issues/189056.
+    test('should be cleared when the framework removes the composing text', () {
+      _inputElement.value = 'AAA';
+      _inputElement.setSelectionRange(3, 3);
+
+      // Dead key `^` starts a composition.
+      _inputElement.dispatchEvent(
+        createDomCompositionEvent(
+          _MockWithCompositionAwareMixin._kCompositionUpdate,
+          <Object?, Object?>{'data': '^'},
+        ),
+      );
+      _inputElement.value = 'AAA^';
+      _inputElement.setSelectionRange(4, 4);
+      _inputElement.dispatchEvent(createDomEvent('Event', 'input'));
+
+      expect(editingStrategy.lastEditingState?.composingBaseOffset, 3);
+      expect(editingStrategy.lastEditingState?.composingExtentOffset, 4);
+
+      // An input formatter rejects `^`. Chrome drops the composition without
+      // firing compositionend.
+      editingStrategy.setEditingState(EditingState(text: 'AAA', baseOffset: 3, extentOffset: 3));
+      _inputElement.dispatchEvent(createDomEvent('Event', 'input'));
+
+      expect(
+        editingStrategy.lastEditingState,
+        EditingState(text: 'AAA', baseOffset: 3, extentOffset: 3),
+      );
+
+      // Typing afterwards must not mark the new character as composing.
+      _inputElement.value = 'AAAB';
+      _inputElement.setSelectionRange(4, 4);
+      _inputElement.dispatchEvent(createDomEvent('Event', 'input'));
+
+      expect(
+        editingStrategy.lastEditingState,
+        EditingState(text: 'AAAB', baseOffset: 4, extentOffset: 4),
+      );
+    });
+
+    test('should be cleared when the framework removes composing text mid-text', () {
+      _inputElement.value = 'AB';
+      _inputElement.setSelectionRange(1, 1);
+
+      _inputElement.dispatchEvent(
+        createDomCompositionEvent(
+          _MockWithCompositionAwareMixin._kCompositionUpdate,
+          <Object?, Object?>{'data': '^'},
+        ),
+      );
+      _inputElement.value = 'A^B';
+      _inputElement.setSelectionRange(2, 2);
+      _inputElement.dispatchEvent(createDomEvent('Event', 'input'));
+
+      expect(editingStrategy.lastEditingState?.composingBaseOffset, 1);
+      expect(editingStrategy.lastEditingState?.composingExtentOffset, 2);
+
+      // The stale range 1..2 still fits the new text, so it must not be
+      // reported as `B` composing.
+      editingStrategy.setEditingState(EditingState(text: 'AB', baseOffset: 1, extentOffset: 1));
+      _inputElement.dispatchEvent(createDomEvent('Event', 'input'));
+
+      expect(
+        editingStrategy.lastEditingState,
+        EditingState(text: 'AB', baseOffset: 1, extentOffset: 1),
+      );
+    });
+
+    test('should be kept when the framework sets the same text', () {
+      _inputElement.value = 'AAA';
+      _inputElement.setSelectionRange(3, 3);
+
+      _inputElement.dispatchEvent(
+        createDomCompositionEvent(
+          _MockWithCompositionAwareMixin._kCompositionUpdate,
+          <Object?, Object?>{'data': '^'},
+        ),
+      );
+      _inputElement.value = 'AAA^';
+      _inputElement.setSelectionRange(4, 4);
+      _inputElement.dispatchEvent(createDomEvent('Event', 'input'));
+
+      // Writing unchanged text does not end the composition in the browser.
+      editingStrategy.setEditingState(
+        EditingState(
+          text: 'AAA^',
+          baseOffset: 4,
+          extentOffset: 4,
+          composingBaseOffset: 3,
+          composingExtentOffset: 4,
+        ),
+      );
+      _inputElement.dispatchEvent(createDomEvent('Event', 'input'));
+
+      expect(editingStrategy.lastEditingState?.composingBaseOffset, 3);
+      expect(editingStrategy.lastEditingState?.composingExtentOffset, 4);
+    });
+
+    test('should not carry over to the next text field', () {
+      _inputElement.value = 'A';
+      _inputElement.setSelectionRange(1, 1);
+
+      // The first field is mid-composition when focus moves away.
+      _inputElement.dispatchEvent(
+        createDomCompositionEvent(
+          _MockWithCompositionAwareMixin._kCompositionUpdate,
+          <Object?, Object?>{'data': '^'},
+        ),
+      );
+      _inputElement.value = 'A^';
+      _inputElement.setSelectionRange(2, 2);
+      _inputElement.dispatchEvent(createDomEvent('Event', 'input'));
+
+      expect(editingStrategy.lastEditingState?.composingBaseOffset, 1);
+      expect(editingStrategy.lastEditingState?.composingExtentOffset, 2);
+
+      // The framework connects the second field: it sends its state while
+      // the strategy is disabled, then shows the keyboard.
+      editingStrategy.disable();
+      editingStrategy.setEditingState(EditingState(text: 'B', baseOffset: 1, extentOffset: 1));
+      editingStrategy.enable(
+        InputConfiguration(viewId: kImplicitViewId),
+        onChange: (_, _) {},
+        onAction: (_) {},
+      );
+
+      final input = editingStrategy.activeDomElement as DomHTMLInputElement;
+      input.value = 'BC';
+      input.setSelectionRange(2, 2);
+      input.dispatchEvent(createDomEvent('Event', 'input'));
+
+      expect(
+        editingStrategy.lastEditingState,
+        EditingState(text: 'BC', baseOffset: 2, extentOffset: 2),
+      );
+    });
   });
 
   group('Text Editing Delta Model', () {
     late GloballyPositionedTextEditingStrategy editingStrategy;
 
-    final StreamController<TextEditingDeltaState?> deltaStream =
-        StreamController<TextEditingDeltaState?>.broadcast();
+    final deltaStream = StreamController<TextEditingDeltaState?>.broadcast();
 
     setUp(() {
       editingStrategy = _enableEditingStrategy(
@@ -340,7 +450,7 @@ Future<void> testMain() async {
     });
 
     test('should have newly entered composing characters', () async {
-      const String newComposingText = 'n';
+      const newComposingText = 'n';
 
       editingStrategy.setEditingState(
         EditingState(text: newComposingText, baseOffset: 1, extentOffset: 1),
@@ -384,10 +494,10 @@ Future<void> testMain() async {
     test(
       'should emit changed composition',
       () async {
-        const String newComposingCharsInOrder = 'hiCompose';
+        const newComposingCharsInOrder = 'hiCompose';
 
         for (
-          int currCharIndex = 0;
+          var currCharIndex = 0;
           currCharIndex < newComposingCharsInOrder.length;
           currCharIndex++
         ) {

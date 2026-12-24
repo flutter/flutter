@@ -2,290 +2,179 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+import 'package:code_builder/code_builder.dart' as cb;
+import 'package:dart_style/dart_style.dart';
 import 'package:file/memory.dart';
 import 'package:file_testing/file_testing.dart';
 import 'package:flutter_tools/src/base/file_system.dart';
-import 'package:flutter_tools/src/base/logger.dart';
-import 'package:flutter_tools/src/base/platform.dart';
-import 'package:flutter_tools/src/base/signals.dart';
-import 'package:flutter_tools/src/cache.dart';
-import 'package:flutter_tools/src/dart/pub.dart';
-import 'package:flutter_tools/src/flutter_manifest.dart';
 import 'package:flutter_tools/src/project.dart';
-import 'package:flutter_tools/src/widget_preview/analytics.dart';
-import 'package:flutter_tools/src/widget_preview/dependency_graph.dart';
+import 'package:flutter_tools/src/widget_preview/dtd_types.dart';
 import 'package:flutter_tools/src/widget_preview/preview_code_generator.dart';
-import 'package:flutter_tools/src/widget_preview/preview_detector.dart';
-import 'package:process/process.dart';
+import 'package:pub_semver/pub_semver.dart';
 
 import '../../../src/common.dart';
-import '../../../src/context.dart';
-import '../../../src/fakes.dart';
-
-const kPubspec = '''
-name: foo_project
-environment:
-  sdk: ^3.7.0-0
-
-dependencies:
-  flutter:
-    sdk: flutter
-  flutter_localizations:
-    sdk: flutter
-  flutter_test:
-    sdk: flutter
-''';
-
-const kFooDart = '''
-import 'package:flutter/widgets.dart';
-import 'package:flutter/widget_previews.dart';
-
-@Preview()
-Widget preview() => Text('Foo');
-''';
-
-const kBarDart = '''
-import 'package:flutter/material.dart';
-import 'package:flutter/widgets.dart';
-import 'package:flutter/widget_previews.dart';
-
-import 'brightness.dart';
-import 'localizations.dart';
-import 'theme.dart';
-import 'wrapper.dart';
-
-@Preview()
-Widget barPreview1() => Text('Foo');
-
-@Preview(brightness: brightnessConstant)
-Widget barPreview2() => Text('Foo');
-
-@Preview(
-  name: 'Foo',
-  size: Size(123, 456),
-  textScaleFactor: 50,
-  wrapper: wrapper,
-  brightness: Brightness.dark,
-  theme: myThemeData,
-  localizations: myLocalizations,
-)
-WidgetBuilder barPreview3() => (BuildContext context) {
-  return Text('Foo');
-};
-''';
-
-const kBrightnessDart = '''
-import 'package:flutter/material.dart';
-
-const Brightness brightnessConstant = Brightness.dark;
-''';
-
-const kThemeDart = '''
-import 'package:flutter/widget_previews.dart';
-
-PreviewThemeData myThemeData() => PreviewThemeData();
-''';
-
-const kWrapperDart = '''
-import 'package:flutter/widgets.dart';
-
-Widget wrapper(Widget widget) {
-  return widget;
-}
-''';
-
-const kLocalizationsDart = '''
-import 'dart:ui';
-import 'package:flutter/widget_previews.dart';
-import 'package:flutter_localizations/flutter_localizations.dart';
-
-PreviewLocalizationsData myLocalizations() {
-  return PreviewLocalizationsData(
-    locale: Locale('en'),
-    localizationsDelegates: [
-      GlobalMaterialLocalizations.delegate,
-      GlobalWidgetsLocalizations.delegate,
-      GlobalCupertinoLocalizations.delegate,
-    ],
-    supportedLocales: [
-      Locale('en'), // English
-      Locale('es'), // Spanish
-    ],
-    localeListResolutionCallback: (List<Locale>? locales, Iterable<Locale> supportedLocales) => null,
-    localeResolutionCallback: (Locale? locale, Iterable<Locale> supportedLocales) => null,
-  );
-}''';
-
-const kErrorContainingLibrary = '''
-invalid-symbol;
-
-import 'package:flutter/widgets.dart';
-import 'package:flutter/widget_previews.dart';
-
-@Preview()
-Widget preview() => Text('Error in library');
-''';
-
-const kTransitiveErrorLibrary = '''
-import 'error.dart';
-
-import 'package:flutter/widgets.dart';
-import 'package:flutter/widget_previews.dart';
-
-@Preview()
-Widget preview() => Text('Error in dependency');
-''';
-
-// Note: this test isn't under the general.shard since tests under that directory
-// have a 2000ms time out and these tests write to the real file system and watch
-// directories for changes. This can be slow on heavily loaded machines and cause
-// flaky failures.
 
 void main() {
   group('$PreviewCodeGenerator', () {
     late PreviewCodeGenerator codeGenerator;
     late FlutterProject project;
-    late PreviewDetector previewDetector;
-    // We perform this initialization just so we can build the generated file path for test
-    // descriptions.
-    var fs = LocalFileSystem.test(signals: Signals.test());
+    var fs = MemoryFileSystem.test();
 
-    setUp(() async {
-      Cache.flutterRoot = getFlutterRoot();
-      // Note: we don't use a MemoryFileSystem since we don't have a way to
-      // provide it to package:analyzer APIs without writing a significant amount
-      // of wrapper logic.
-      fs = LocalFileSystem.test(signals: Signals.test());
-      final logger = BufferLogger.test();
-      FlutterManifest.empty(logger: logger);
-      final Directory projectDir = fs.systemTempDirectory.createTempSync('project')
-        ..childDirectory('lib/src').createSync(recursive: true)
-        ..childFile('pubspec.yaml').writeAsStringSync(kPubspec)
-        ..childFile('lib/foo.dart').writeAsStringSync(kFooDart)
-        ..childFile('lib/src/bar.dart').writeAsStringSync(kBarDart)
-        ..childFile('lib/src/brightness.dart').writeAsStringSync(kBrightnessDart)
-        ..childFile('lib/src/localizations.dart').writeAsStringSync(kLocalizationsDart)
-        ..childFile('lib/src/wrapper.dart').writeAsStringSync(kWrapperDart)
-        ..childFile('lib/src/theme.dart').writeAsStringSync(kThemeDart)
-        ..childFile('lib/src/error.dart').writeAsStringSync(kErrorContainingLibrary)
-        ..childFile('lib/src/transitive_error.dart').writeAsStringSync(kTransitiveErrorLibrary);
+    setUp(() {
+      fs = MemoryFileSystem.test();
+      final Directory projectDir = fs.currentDirectory.childDirectory('project')..createSync();
       project = FlutterProject.fromDirectoryTest(projectDir);
-      previewDetector = PreviewDetector(
-        platform: FakePlatform(),
-        previewAnalytics: WidgetPreviewAnalytics(
-          analytics: getInitializedFakeAnalyticsInstance(
-            // We don't care about anything written to the file system by analytics, so we're safe
-            // to use a different file system here.
-            fs: MemoryFileSystem.test(),
-            fakeFlutterVersion: FakeFlutterVersion(),
-          ),
+      codeGenerator = PreviewCodeGenerator(
+        widgetPreviewScaffoldProject: FlutterProject.fromDirectoryTest(
+          project.widgetPreviewScaffold,
         ),
-        projectRoot: projectDir,
         fs: fs,
-        logger: logger,
-        onChangeDetected: (_) {},
-        onPubspecChangeDetected: (String path) {},
       );
-      codeGenerator = PreviewCodeGenerator(widgetPreviewScaffoldProject: project, fs: fs);
-      final pub = Pub.test(
-        fileSystem: fs,
-        logger: logger,
-        processManager: const LocalProcessManager(),
-        platform: const LocalPlatform(),
-        botDetector: const FakeBotDetector(true),
-        stdio: FakeStdio(),
-      );
-      await pub.get(context: PubContext.flutterTests, project: project);
     });
 
-    tearDown(() async {
-      // There shouldn't be any state to clean up, but this doesn't hurt.
-      await previewDetector.dispose();
-      project.directory.deleteSync(recursive: true);
-    });
-
-    testUsingContext(
-      'correctly generates ${PreviewCodeGenerator.getGeneratedPreviewFilePath(fs)}',
+    test(
+      'correctly generates ${PreviewCodeGenerator.getGeneratedPreviewFilePath(fs)} for LSP updates',
       () async {
-        // Check that the generated preview file doesn't exist yet.
-        final File generatedPreviewFile = project.directory.childFile(
+        final File generatedPreviewFile = project.widgetPreviewScaffold.childFile(
           PreviewCodeGenerator.getGeneratedPreviewFilePath(fs),
         );
         expect(generatedPreviewFile, isNot(exists));
-        final PreviewDependencyGraph details = await previewDetector.initialize();
+        generatedPreviewFile.createSync(recursive: true);
 
-        // Populate the generated preview file.
-        codeGenerator.populatePreviewsInGeneratedPreviewScaffold(details);
-        expect(generatedPreviewFile, exists);
+        final update = FlutterWidgetPreviews(
+          namespaces: <String, String>{
+            'widget_preview.dart': '_i1',
+            'utils.dart': '_i2',
+            'package:foo_project/foo.dart': '_i3',
+            'package:flutter/src/widget_previews/widget_previews.dart': '_i4',
+            'package:foo_project/src/custom_previews.dart': '_i5',
+            'package:foo_project/src/error.dart': '_i6',
+            'package:foo_project/src/transitive_error.dart': '_i7',
+          },
+          previews: <FlutterWidgetPreviewDetails>[
+            FlutterWidgetPreviewDetails(
+              functionName: 'preview',
+              hasError: false,
+              dependencyHasErrors: false,
+              isBuilder: false,
+              isMultiPreview: false,
+              packageName: 'foo_project',
+              position: const Position(character: 1, line: 4),
+              previewAnnotation: 'const _i4.Preview()',
+              scriptUri: Uri.file('/user/flutter_project/lib/foo.dart'),
+              libraryUri: Uri.parse('package:foo_project/foo.dart'),
+            ),
+            FlutterWidgetPreviewDetails(
+              functionName: 'multiPreview',
+              hasError: false,
+              dependencyHasErrors: false,
+              isBuilder: false,
+              isMultiPreview: true,
+              packageName: 'foo_project',
+              position: const Position(character: 1, line: 10),
+              previewAnnotation: "const _i5.BrightnessPreview(name: 'Foo')",
+              scriptUri: Uri.file('/user/flutter_project/lib/src/custom_previews.dart'),
+              libraryUri: Uri.parse('package:foo_project/src/custom_previews.dart'),
+            ),
+            FlutterWidgetPreviewDetails(
+              functionName: 'errorPreview',
+              hasError: true,
+              dependencyHasErrors: false,
+              isBuilder: false,
+              isMultiPreview: false,
+              packageName: 'foo_project',
+              position: const Position(character: 1, line: 6),
+              previewAnnotation: 'const _i4.Preview()',
+              scriptUri: Uri.file('/user/flutter_project/lib/src/error.dart'),
+              libraryUri: Uri.parse('package:foo_project/src/error.dart'),
+            ),
+            FlutterWidgetPreviewDetails(
+              functionName: 'transitiveErrorPreview',
+              hasError: false,
+              dependencyHasErrors: true,
+              isBuilder: false,
+              isMultiPreview: false,
+              packageName: 'foo_project',
+              position: const Position(character: 1, line: 8),
+              previewAnnotation: 'const _i4.Preview()',
+              scriptUri: Uri.file('/user/flutter_project/lib/src/transitive_error.dart'),
+              libraryUri: Uri.parse('package:foo_project/src/transitive_error.dart'),
+            ),
+          ],
+          scriptUris: <Uri>[
+            Uri.file('/user/flutter_project/lib/foo.dart'),
+            Uri.file('/user/flutter_project/lib/src/custom_previews.dart'),
+            Uri.file('/user/flutter_project/lib/src/error.dart'),
+            Uri.file('/user/flutter_project/lib/src/transitive_error.dart'),
+          ],
+        );
 
-        // Check that the generated file contains:
-        // - An import of the widget preview library
-        // - Prefixed imports for 'foo.dart', 'src/bar.dart', 'wrapper.dart',
-        //   'brightness.dart', and 'theme.dart'
-        // - A top-level function 'List<WidgetPreview> previews()'
-        // - A returned list containing function calls to 'preview()' from 'foo.dart' and
-        //   'barPreview1()', 'barPreview2()', and 'barPreview3()' from 'src/bar.dart'
+        codeGenerator.populatePreviewsInGeneratedPreviewScaffold(update);
+
         const expectedGeneratedPreviewFileContents = '''
+// ignore_for_file: implementation_imports
 // ignore_for_file: no_leading_underscores_for_library_prefixes
+
 import 'widget_preview.dart' as _i1;
-import 'package:foo_project/foo.dart' as _i2;
-import 'package:foo_project/src/bar.dart' as _i3;
-import 'package:foo_project/src/brightness.dart' as _i4;
-import 'dart:ui' as _i5;
-import 'package:foo_project/src/theme.dart' as _i6;
-import 'package:foo_project/src/localizations.dart' as _i7;
-import 'package:foo_project/src/wrapper.dart' as _i8;
-import 'package:flutter/widgets.dart' as _i9;
-import 'package:flutter/material.dart' as _i10;
+import 'utils.dart' as _i2;
+import 'package:foo_project/foo.dart' as _i3;
+import 'package:flutter/src/widget_previews/widget_previews.dart' as _i4;
+import 'package:foo_project/src/custom_previews.dart' as _i5;
+import 'package:foo_project/src/error.dart' as _i6;
+import 'package:foo_project/src/transitive_error.dart' as _i7;
 
 List<_i1.WidgetPreview> previews() => [
-      _i1.WidgetPreview(
-        packageName: 'foo_project',
-        builder: () => _i2.preview(),
-      ),
-      _i1.WidgetPreview(
-        packageName: 'foo_project',
-        builder: () => _i3.barPreview1(),
-      ),
-      _i1.WidgetPreview(
-        packageName: 'foo_project',
-        brightness: _i4.brightnessConstant,
-        builder: () => _i3.barPreview2(),
-      ),
-      _i1.WidgetPreview(
-        packageName: 'foo_project',
-        name: 'Foo',
-        size: const _i5.Size(
-          123.0,
-          456.0,
-        ),
-        textScaleFactor: 50.0,
-        theme: _i6.myThemeData(),
-        brightness: _i5.Brightness.dark,
-        localizations: _i7.myLocalizations(),
-        builder: () => _i8.wrapper(_i9.Builder(builder: _i3.barPreview3())),
-      ),
-      _i1.WidgetPreview(
-          builder: () =>
-              _i10.Text('package:foo_project/src/error.dart has errors!')),
-      _i1.WidgetPreview(
-          builder: () => _i10.Text(
-              'Dependency of package:foo_project/src/transitive_error.dart has errors!')),
-    ];
+  _i2.buildWidgetPreview(
+    packageName: 'foo_project',
+    scriptUri: 'file:///user/flutter_project/lib/foo.dart',
+    line: 4,
+    column: 1,
+    previewFunction: () => _i3.preview(),
+    transformedPreview: const _i4.Preview().transform(),
+  ),
+  ..._i2.buildMultiWidgetPreview(
+    packageName: 'foo_project',
+    scriptUri: 'file:///user/flutter_project/lib/src/custom_previews.dart',
+    line: 10,
+    column: 1,
+    previewFunction: () => _i5.multiPreview(),
+    preview: const _i5.BrightnessPreview(name: 'Foo'),
+  ),
+  _i2.buildWidgetPreviewError(
+    packageName: 'foo_project',
+    scriptUri: 'file:///user/flutter_project/lib/src/error.dart',
+    line: 6,
+    column: 1,
+    packageUri: 'package:foo_project/src/error.dart',
+    functionName: 'errorPreview',
+    dependencyHasErrors: false,
+  ),
+  _i2.buildWidgetPreviewError(
+    packageName: 'foo_project',
+    scriptUri: 'file:///user/flutter_project/lib/src/transitive_error.dart',
+    line: 8,
+    column: 1,
+    packageUri: 'package:foo_project/src/transitive_error.dart',
+    functionName: 'transitiveErrorPreview',
+    dependencyHasErrors: true,
+  ),
+];
 ''';
         expect(generatedPreviewFile.readAsStringSync(), expectedGeneratedPreviewFileContents);
 
         // Regenerate the generated file with no previews.
         codeGenerator.populatePreviewsInGeneratedPreviewScaffold(
-          const <PreviewPath, LibraryPreviewNode>{},
+          const FlutterWidgetPreviews(
+            namespaces: <String, String>{},
+            previews: <FlutterWidgetPreviewDetails>[],
+            scriptUris: <Uri>[],
+          ),
         );
-        expect(generatedPreviewFile, exists);
 
-        // The generated file should only contain:
-        // - An import of the widget preview library
-        // - A top-level function 'List<WidgetPreview> previews()' that returns an empty list.
         const emptyGeneratedPreviewFileContents = '''
+// ignore_for_file: implementation_imports
 // ignore_for_file: no_leading_underscores_for_library_prefixes
+
 import 'widget_preview.dart' as _i1;
 
 List<_i1.WidgetPreview> previews() => [];
@@ -293,5 +182,143 @@ List<_i1.WidgetPreview> previews() => [];
         expect(generatedPreviewFile.readAsStringSync(), emptyGeneratedPreviewFileContents);
       },
     );
+
+    test('ignores previews with null packageName for LSP updates', () async {
+      final File generatedPreviewFile = project.widgetPreviewScaffold.childFile(
+        PreviewCodeGenerator.getGeneratedPreviewFilePath(fs),
+      );
+      generatedPreviewFile.createSync(recursive: true);
+
+      final update = FlutterWidgetPreviews(
+        namespaces: <String, String>{
+          'widget_preview.dart': '_i1',
+          'utils.dart': '_i2',
+          'package:foo_project/preview.dart': '_i3',
+          'preview.dart': '_i4',
+          'package:flutter/src/widget_previews/widget_previews.dart': '_i5',
+          'dart:ui': '_i6',
+        },
+        previews: <FlutterWidgetPreviewDetails>[
+          FlutterWidgetPreviewDetails(
+            functionName: 'validPreview',
+            hasError: false,
+            dependencyHasErrors: false,
+            isBuilder: false,
+            isMultiPreview: false,
+            packageName: 'foo_project',
+            position: const Position(character: 1, line: 4),
+            previewAnnotation: "const _i5.Preview(name: 'valid')",
+            scriptUri: Uri.file('/user/flutter_project/lib/preview.dart'),
+            libraryUri: Uri.parse('package:foo_project/preview.dart'),
+          ),
+          FlutterWidgetPreviewDetails(
+            functionName: 'rootPreview',
+            hasError: false,
+            dependencyHasErrors: false,
+            isBuilder: false,
+            isMultiPreview: false,
+            position: const Position(character: 1, line: 4),
+            previewAnnotation: "const _i5.Preview(name: 'root')",
+            scriptUri: Uri.file('/user/flutter_project/preview.dart'),
+            libraryUri: Uri.parse('preview.dart'),
+          ),
+        ],
+        scriptUris: <Uri>[
+          Uri.file('/user/flutter_project/lib/preview.dart'),
+          Uri.file('/user/flutter_project/preview.dart'),
+        ],
+      );
+
+      codeGenerator.populatePreviewsInGeneratedPreviewScaffold(update);
+
+      const expectedGeneratedPreviewFileContents = '''
+// ignore_for_file: implementation_imports
+// ignore_for_file: no_leading_underscores_for_library_prefixes
+
+import 'widget_preview.dart' as _i1;
+import 'utils.dart' as _i2;
+import 'package:foo_project/preview.dart' as _i3;
+import 'package:flutter/src/widget_previews/widget_previews.dart' as _i5;
+import 'dart:ui' as _i6;
+
+List<_i1.WidgetPreview> previews() => [
+  _i2.buildWidgetPreview(
+    packageName: 'foo_project',
+    scriptUri: 'file:///user/flutter_project/lib/preview.dart',
+    line: 4,
+    column: 1,
+    previewFunction: () => _i3.validPreview(),
+    transformedPreview: const _i5.Preview(name: 'valid').transform(),
+  ),
+];
+''';
+      expect(generatedPreviewFile.readAsStringSync(), expectedGeneratedPreviewFileContents);
+    });
+
+    test(
+      'correctly generates ${PreviewCodeGenerator.getGeneratedDtdConnectionInfoFilePath(fs)}',
+      () async {
+        final File generatedDtdConnectionInfoFile = project.widgetPreviewScaffold.childFile(
+          PreviewCodeGenerator.getGeneratedDtdConnectionInfoFilePath(fs),
+        );
+        expect(generatedDtdConnectionInfoFile, isNot(exists));
+        generatedDtdConnectionInfoFile.createSync(recursive: true);
+
+        final Uri dtdUri = Uri.parse('ws://localhost:1234');
+        codeGenerator.populateDtdConnectionInfo(
+          dtdUri: dtdUri,
+          widgetPreviewServiceName: 'widget-preview-service',
+          widgetPreviewScaffoldStreamName: 'widget-preview-stream',
+          projectRootPath: project.directory.absolute.path,
+        );
+
+        final String expectedDtdConnectionInfo = DartFormatter(languageVersion: Version.none)
+            .format('''
+// ignore_for_file: implementation_imports
+
+const String kWidgetPreviewDtdUri = '$dtdUri';
+const String kWidgetPreviewService = 'widget-preview-service';
+const String kWidgetPreviewScaffoldStream = 'widget-preview-stream';
+const String kProjectRootPath = r'${project.directory.absolute.path}';
+''');
+        expect(generatedDtdConnectionInfoFile.readAsStringSync(), expectedDtdConnectionInfo);
+      },
+    );
+  });
+
+  group('PreviewPrefixedAllocator', () {
+    test('filters out non-package/non-SDK imports and allocates non-colliding prefixes', () {
+      final allocator = PreviewPrefixedAllocator();
+      allocator.populateKnownImportPrefixes(<String, String>{
+        'widget_preview.dart': '_i1',
+        'utils.dart': '_i2',
+        'package:foo/foo.dart': '_i3',
+        'preview.dart': '_i4',
+        'package:flutter/widgets.dart': '_i5',
+        'dart:ui': '_i6',
+        'root.dart': '_i7',
+      });
+
+      expect(allocator.imports.map((cb.Directive d) => d.url).toList(), <String>[
+        'widget_preview.dart',
+        'utils.dart',
+        'package:foo/foo.dart',
+        'package:flutter/widgets.dart',
+        'dart:ui',
+      ]);
+
+      // Allocating a new reference must not collide with existing or skipped prefixes.
+      // Maximum prefix from the populate call was _i7, so the next allocated key must be >= _i8.
+      expect(allocator.allocate(cb.refer('Bar', 'package:bar/bar.dart')), '_i8.Bar');
+    });
+
+    test('throws StateError when prefixes have already been allocated', () {
+      final allocator = PreviewPrefixedAllocator();
+      allocator.allocate(cb.refer('Foo', 'package:foo/foo.dart'));
+      expect(
+        () => allocator.populateKnownImportPrefixes(<String, String>{'dart:ui': '_i1'}),
+        throwsStateError,
+      );
+    });
   });
 }

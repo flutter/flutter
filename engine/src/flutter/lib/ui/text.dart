@@ -27,6 +27,8 @@ enum FontStyle {
 
 /// The thickness of the glyphs used to draw the text.
 ///
+/// Values must be in the range 1..1000.
+///
 /// Fonts are typically weighted on a 9-point scale, which, for historical
 /// reasons, uses the names 100 to 900. In Flutter, these are named `w100` to
 /// `w900` and have the following conventional meanings:
@@ -53,42 +55,50 @@ enum FontStyle {
 /// with the name "Roboto" and the weight [FontWeight.w500].
 ///
 /// Some modern fonts allow the weight to be adjusted in arbitrary increments.
-/// See [FontVariation.weight] for details.
+/// When using these fonts, applications can specify [FontWeight] instances
+/// constructed using values other than the predefined values. For these fonts,
+/// [FontWeight] will set the value of the `wght` axis (producing the same
+/// results as explicitly setting that attribute using [FontVariation.weight]).
 class FontWeight {
-  const FontWeight._(this.index, this.value);
+  /// Creates a [FontWeight] object, which can be added to a [TextStyle] to
+  /// select the thickness of a font's glyphs.
+  const FontWeight(this.value)
+    : assert(value >= 1, 'Font weight must be between 1 and 1000'),
+      assert(value <= 1000, 'Font weight must be between 1 and 1000');
 
   /// The encoded integer value of this font weight.
-  final int index;
+  @Deprecated('Use value, which is more precise.')
+  int get index => (value ~/ 100 - 1).clamp(0, 8);
 
   /// The thickness value of this font weight.
   final int value;
 
   /// Thin, the least thick.
-  static const FontWeight w100 = FontWeight._(0, 100);
+  static const FontWeight w100 = FontWeight(100);
 
   /// Extra-light.
-  static const FontWeight w200 = FontWeight._(1, 200);
+  static const FontWeight w200 = FontWeight(200);
 
   /// Light.
-  static const FontWeight w300 = FontWeight._(2, 300);
+  static const FontWeight w300 = FontWeight(300);
 
   /// Normal / regular / plain.
-  static const FontWeight w400 = FontWeight._(3, 400);
+  static const FontWeight w400 = FontWeight(400);
 
   /// Medium.
-  static const FontWeight w500 = FontWeight._(4, 500);
+  static const FontWeight w500 = FontWeight(500);
 
   /// Semi-bold.
-  static const FontWeight w600 = FontWeight._(5, 600);
+  static const FontWeight w600 = FontWeight(600);
 
   /// Bold.
-  static const FontWeight w700 = FontWeight._(6, 700);
+  static const FontWeight w700 = FontWeight(700);
 
   /// Extra-bold.
-  static const FontWeight w800 = FontWeight._(7, 800);
+  static const FontWeight w800 = FontWeight(800);
 
   /// Black, the most thick.
-  static const FontWeight w900 = FontWeight._(8, 900);
+  static const FontWeight w900 = FontWeight(900);
 
   /// The default font weight.
   static const FontWeight normal = w400;
@@ -109,13 +119,18 @@ class FontWeight {
     w900,
   ];
 
+  @override
+  bool operator ==(Object other) {
+    if (other.runtimeType != runtimeType) {
+      return false;
+    }
+    return other is FontWeight && other.value == value;
+  }
+
+  @override
+  int get hashCode => value;
+
   /// Linearly interpolates between two font weights.
-  ///
-  /// Rather than using fractional weights, the interpolation rounds to the
-  /// nearest weight.
-  ///
-  /// For a smoother animation of font weight, consider using
-  /// [FontVariation.weight] if the font in question supports it.
   ///
   /// If both `a` and `b` are null, then this method will return null. Otherwise,
   /// any null values for `a` or `b` are interpreted as equivalent to [normal]
@@ -137,11 +152,16 @@ class FontWeight {
     if (a == null && b == null) {
       return null;
     }
-    return values[_lerpInt((a ?? normal).index, (b ?? normal).index, t).round().clamp(0, 8)];
+    return FontWeight(
+      _lerpInt((a ?? normal).value, (b ?? normal).value, t).round().clamp(100, 900),
+    );
   }
 
   @override
   String toString() {
+    if (value % 100 != 0) {
+      return 'FontWeight($value)';
+    }
     return const <int, String>{
       0: 'FontWeight.w100',
       1: 'FontWeight.w200',
@@ -963,7 +983,7 @@ class FontFeature {
 
   void _encode(ByteData byteData) {
     assert(feature.codeUnits.every((int c) => c >= 0x20 && c <= 0x7F));
-    for (int i = 0; i < 4; i++) {
+    for (var i = 0; i < 4; i++) {
       byteData.setUint8(i, feature.codeUnitAt(i));
     }
     byteData.setInt32(4, value, _kFakeHostEndian);
@@ -992,7 +1012,7 @@ class FontFeature {
 /// For example:
 ///
 /// ```dart
-/// const TextStyle(fontVariations: <ui.FontVariation>[ui.FontVariation('wght', 800.0)])
+/// const TextStyle(fontVariations: <ui.FontVariation>[ui.FontVariation('slnt', -5.0)])
 /// ```
 ///
 /// Font variations are distinct from font features, as exposed by the
@@ -1110,8 +1130,12 @@ class FontVariation {
 
   /// Variable font weight. (`wght`)
   ///
-  /// Varies the stroke thickness of the font, similar to [FontWeight] but on a
-  /// continuous axis.
+  /// Applications should avoid using this and should instead declare font
+  /// weight by specifying a [FontWeight], which will implicitly set this
+  /// attribute. However, if a value is provided for this attribute, then it
+  /// will override the [FontWeight].
+  ///
+  /// Varies the stroke thickness of the font.
   ///
   /// Values must be in the range 1..1000, and are to be interpreted in a manner
   /// consistent with the values of [FontWeight]. For instance, `400` is the
@@ -1154,7 +1178,7 @@ class FontVariation {
 
   void _encode(ByteData byteData) {
     assert(axis.codeUnits.every((int c) => c >= 0x20 && c <= 0x7F));
-    for (int i = 0; i < 4; i++) {
+    for (var i = 0; i < 4; i++) {
       byteData.setUint8(i, axis.codeUnitAt(i));
     }
     byteData.setFloat32(4, value, _kFakeHostEndian);
@@ -1303,29 +1327,54 @@ enum TextAlign {
   end,
 }
 
+/// The behavior of soft hyphens (U+00AD) at a line break.
+///
+/// This does not change where lines break, since Flutter always treats U+00AD
+/// as a line-break opportunity.
+enum Hyphens {
+  /// A hyphen glyph is rendered at the end of a line that breaks on a soft
+  /// hyphen (U+00AD). Soft hyphens elsewhere remain invisible.
+  manual,
+
+  /// No hyphen glyph is rendered for soft hyphens. The line still breaks at
+  /// U+00AD; only the glyph is suppressed.
+  hidden,
+}
+
 /// A horizontal line used for aligning text.
 enum TextBaseline {
   /// The horizontal line used to align the bottom of glyphs for alphabetic characters.
+  ///
+  /// This baseline is often used for alphabetical scripts like Latin, Greek,
+  /// Cyrillic, etc.
+  ///
+  /// Characters with descenders (like 'p', 'g', or 'y') extend below this line.
   alphabetic,
 
   /// The horizontal line used to align ideographic characters.
+  ///
+  /// This baseline is often used for scripts with uniform square heights,
+  /// like Chinese, Japanese, Korean, etc.
   ideographic,
 }
 
 /// A linear decoration to draw near the text.
-class TextDecoration {
+final class TextDecoration {
   const TextDecoration._(this._mask);
 
   /// Creates a decoration that paints the union of all the given decorations.
   factory TextDecoration.combine(List<TextDecoration> decorations) {
-    int mask = 0;
-    for (final TextDecoration decoration in decorations) {
+    var mask = 0;
+    for (final decoration in decorations) {
       mask |= decoration._mask;
     }
     return TextDecoration._(mask);
   }
 
   final int _mask;
+
+  /// The bit mask value that represents this decoration.
+  int get maskValue => _mask;
 
   /// Whether this decoration will paint at least as much decoration as the given decoration.
   bool contains(TextDecoration other) {
@@ -1357,7 +1406,7 @@ class TextDecoration {
     if (_mask == 0) {
       return 'TextDecoration.none';
     }
-    final List<String> values = <String>[];
+    final values = <String>[];
     if (_mask & underline._mask != 0) {
       values.add('underline');
     }
@@ -1545,7 +1594,7 @@ bool _listEquals<T>(List<T>? a, List<T>? b) {
   if (b == null || a.length != b.length) {
     return false;
   }
-  for (int index = 0; index < a.length; index += 1) {
+  for (var index = 0; index < a.length; index += 1) {
     if (a[index] != b[index]) {
       return false;
     }
@@ -1601,7 +1650,7 @@ Int32List _encodeTextStyle(
   List<FontFeature>? fontFeatures,
   List<FontVariation>? fontVariations,
 ) {
-  final Int32List result = Int32List(9);
+  final result = Int32List(9);
   // The 0th bit of result[0] is reserved for leadingDistribution.
 
   if (color != null) {
@@ -1622,7 +1671,7 @@ Int32List _encodeTextStyle(
   }
   if (fontWeight != null) {
     result[0] |= 1 << 5;
-    result[5] = fontWeight.index;
+    result[5] = fontWeight.value;
   }
   if (fontStyle != null) {
     result[0] |= 1 << 6;
@@ -1851,7 +1900,7 @@ class TextStyle {
   @override
   String toString() {
     final List<String>? fontFamilyFallback = _fontFamilyFallback;
-    final String heightText = _encoded[0] & 0x02000 == 0x02000
+    final heightText = _encoded[0] & 0x02000 == 0x02000
         ? (_height == kTextHeightNone ? 'kTextHeightNone' : '${_height}x')
         : 'unspecified';
     return 'TextStyle('
@@ -1861,7 +1910,7 @@ class TextStyle {
         'decorationStyle: ${_encoded[0] & 0x00010 == 0x00010 ? TextDecorationStyle.values[_encoded[4]] : "unspecified"}, '
         // The decorationThickness is not in encoded order in order to keep it near the other decoration properties.
         'decorationThickness: ${_encoded[0] & 0x00100 == 0x00100 ? _decorationThickness : "unspecified"}, '
-        'fontWeight: ${_encoded[0] & 0x00020 == 0x00020 ? FontWeight.values[_encoded[5]] : "unspecified"}, '
+        'fontWeight: ${_encoded[0] & 0x00020 == 0x00020 ? FontWeight(_encoded[5]) : "unspecified"}, '
         'fontStyle: ${_encoded[0] & 0x00040 == 0x00040 ? FontStyle.values[_encoded[6]] : "unspecified"}, '
         'textBaseline: ${_encoded[0] & 0x00080 == 0x00080 ? TextBaseline.values[_encoded[7]] : "unspecified"}, '
         'fontFamily: ${_encoded[0] & 0x00200 == 0x00200 && _fontFamily != '' ? _fontFamily : "unspecified"}, '
@@ -1902,6 +1951,8 @@ class TextStyle {
 //
 //  - Element 6: The encoded value of |textHeightBehavior|, except its leading
 //    distribution.
+//
+//  - Element 7: The enum index of the |hyphens|.
 Int32List _encodeParagraphStyle(
   TextAlign? textAlign,
   TextDirection? textDirection,
@@ -1915,8 +1966,10 @@ Int32List _encodeParagraphStyle(
   StrutStyle? strutStyle,
   String? ellipsis,
   Locale? locale,
+  Hyphens? hyphens,
+  String? hyphenCharacter,
 ) {
-  final Int32List result = Int32List(7); // also update paragraph_builder.cc
+  final result = Int32List(8); // also update paragraph_builder.cc
   if (textAlign != null) {
     result[0] |= 1 << 1;
     result[1] = textAlign.index;
@@ -1927,7 +1980,7 @@ Int32List _encodeParagraphStyle(
   }
   if (fontWeight != null) {
     result[0] |= 1 << 3;
-    result[3] = fontWeight.index;
+    result[3] = fontWeight.value;
   }
   if (fontStyle != null) {
     result[0] |= 1 << 4;
@@ -1965,6 +2018,14 @@ Int32List _encodeParagraphStyle(
   }
   if (locale != null) {
     result[0] |= 1 << 12;
+    // Passed separately to native.
+  }
+  if (hyphens != null) {
+    result[0] |= 1 << 13;
+    result[7] = hyphens.index;
+  }
+  if (hyphenCharacter != null) {
+    result[0] |= 1 << 14;
     // Passed separately to native.
   }
   return result;
@@ -2033,6 +2094,18 @@ class ParagraphStyle {
   ///   considered equivalent and turn off this behavior.
   ///
   /// * `locale`: The locale used to select region-specific glyphs.
+  ///
+  /// * `hyphens`: Whether to render a hyphen glyph for soft hyphens (U+00AD)
+  ///   that fall at a line break. Defaults to [Hyphens.manual].
+  ///
+  /// * `hyphenCharacter`: The string drawn at the end of a line that breaks
+  ///   at a soft hyphen (U+00AD). If null, a hyphen-minus ("-") is drawn. Line
+  ///   breaking leaves room for the string when it can, so a longer string can
+  ///   move a break earlier. The empty string draws nothing, but the line
+  ///   still breaks there. Has no effect when `hyphens` is [Hyphens.hidden].
+  ///   The string is shaped as a single run in the style of the text before
+  ///   it, so it should be short, typically one character, and supported by
+  ///   that text's font.
   ParagraphStyle({
     TextAlign? textAlign,
     TextDirection? textDirection,
@@ -2046,6 +2119,8 @@ class ParagraphStyle {
     StrutStyle? strutStyle,
     String? ellipsis,
     Locale? locale,
+    Hyphens? hyphens,
+    String? hyphenCharacter,
   }) : _encoded = _encodeParagraphStyle(
          textAlign,
          textDirection,
@@ -2059,6 +2134,8 @@ class ParagraphStyle {
          strutStyle,
          ellipsis,
          locale,
+         hyphens,
+         hyphenCharacter,
        ),
        _fontFamily = fontFamily,
        _fontSize = fontSize,
@@ -2066,6 +2143,7 @@ class ParagraphStyle {
        _strutStyle = strutStyle,
        _ellipsis = ellipsis,
        _locale = locale,
+       _hyphenCharacter = hyphenCharacter,
        _leadingDistribution =
            textHeightBehavior?.leadingDistribution ?? TextLeadingDistribution.proportional;
 
@@ -2076,6 +2154,7 @@ class ParagraphStyle {
   final StrutStyle? _strutStyle;
   final String? _ellipsis;
   final Locale? _locale;
+  final String? _hyphenCharacter;
   final TextLeadingDistribution _leadingDistribution;
 
   @override
@@ -2093,6 +2172,7 @@ class ParagraphStyle {
         other._strutStyle == _strutStyle &&
         other._ellipsis == _ellipsis &&
         other._locale == _locale &&
+        other._hyphenCharacter == _hyphenCharacter &&
         other._leadingDistribution == _leadingDistribution &&
         _listEquals<int>(other._encoded, _encoded);
   }
@@ -2105,6 +2185,7 @@ class ParagraphStyle {
     _height,
     _ellipsis,
     _locale,
+    _hyphenCharacter,
     _leadingDistribution,
   );
 
@@ -2113,7 +2194,7 @@ class ParagraphStyle {
     return 'ParagraphStyle('
         'textAlign: ${_encoded[0] & 0x002 == 0x002 ? TextAlign.values[_encoded[1]] : "unspecified"}, '
         'textDirection: ${_encoded[0] & 0x004 == 0x004 ? TextDirection.values[_encoded[2]] : "unspecified"}, '
-        'fontWeight: ${_encoded[0] & 0x008 == 0x008 ? FontWeight.values[_encoded[3]] : "unspecified"}, '
+        'fontWeight: ${_encoded[0] & 0x008 == 0x008 ? FontWeight(_encoded[3]) : "unspecified"}, '
         'fontStyle: ${_encoded[0] & 0x010 == 0x010 ? FontStyle.values[_encoded[4]] : "unspecified"}, '
         'maxLines: ${_encoded[0] & 0x020 == 0x020 ? _encoded[5] : "unspecified"}, '
         'textHeightBehavior: ${_encoded[0] & 0x040 == 0x040 ? TextHeightBehavior._fromEncoded(_encoded[6], _leadingDistribution).toString() : "unspecified"}, '
@@ -2122,7 +2203,9 @@ class ParagraphStyle {
         'height: ${_encoded[0] & 0x200 == 0x200 ? "${_height}x" : "unspecified"}, '
         'strutStyle: ${_encoded[0] & 0x400 == 0x400 ? _strutStyle : "unspecified"}, '
         'ellipsis: ${_encoded[0] & 0x800 == 0x800 ? '"$_ellipsis"' : "unspecified"}, '
-        'locale: ${_encoded[0] & 0x1000 == 0x1000 ? _locale : "unspecified"}'
+        'locale: ${_encoded[0] & 0x1000 == 0x1000 ? _locale : "unspecified"}, '
+        'hyphens: ${_encoded[0] & 0x2000 == 0x2000 ? Hyphens.values[_encoded[7]] : "unspecified"}, '
+        'hyphenCharacter: ${_encoded[0] & 0x4000 == 0x4000 ? '"$_hyphenCharacter"' : "unspecified"}'
         ')';
   }
 }
@@ -2161,18 +2244,18 @@ ByteData _encodeStrut(
     return ByteData(0);
   }
 
-  final ByteData data = ByteData(16); // Max size is 16 bytes
-  int bitmask = 0; // 8 bit mask
-  int byteCount = 1;
+  final data = ByteData(24); // Max size is 24 bytes
+  var bitmask = 0;
+  var byteCount = 4;
   if (fontWeight != null) {
     bitmask |= 1 << 0;
-    data.setInt8(byteCount, fontWeight.index);
-    byteCount += 1;
+    data.setInt32(byteCount, fontWeight.value, _kFakeHostEndian);
+    byteCount += 4;
   }
   if (fontStyle != null) {
     bitmask |= 1 << 1;
-    data.setInt8(byteCount, fontStyle.index);
-    byteCount += 1;
+    data.setInt32(byteCount, fontStyle.index, _kFakeHostEndian);
+    byteCount += 4;
   }
   if (fontFamily != null || (fontFamilyFallback != null && fontFamilyFallback.isNotEmpty)) {
     bitmask |= 1 << 2;
@@ -2200,10 +2283,10 @@ ByteData _encodeStrut(
     bitmask |= 1 << 7;
   }
 
-  data.setInt8(0, bitmask);
+  data.setInt32(0, bitmask, _kFakeHostEndian);
 
-  assert(byteCount <= 16);
-  assert(bitmask >> 8 == 0, 'strut bitmask overflow: $bitmask');
+  assert(byteCount <= 24);
+  assert(bitmask >> 32 == 0, 'strut bitmask overflow: $bitmask');
   return ByteData.view(data.buffer, 0, byteCount);
 }
 
@@ -3203,9 +3286,9 @@ base class _NativeParagraph extends NativeFieldWrapperClass1 implements Paragrap
 
   List<TextBox> _decodeTextBoxes(Float32List encoded) {
     final int count = encoded.length ~/ 5;
-    final List<TextBox> boxes = <TextBox>[];
-    int position = 0;
-    for (int index = 0; index < count; index += 1) {
+    final boxes = <TextBox>[];
+    var position = 0;
+    for (var index = 0; index < count; index += 1) {
       boxes.add(
         TextBox.fromLTRBD(
           encoded[position++],
@@ -3285,11 +3368,8 @@ base class _NativeParagraph extends NativeFieldWrapperClass1 implements Paragrap
 
   @override
   TextRange getLineBoundary(TextPosition position) {
-    final List<int> boundary = _getLineBoundary(position.offset);
-    final TextRange line = TextRange(start: boundary[0], end: boundary[1]);
-
-    final List<int> nextBoundary = _getLineBoundary(position.offset + 1);
-    final TextRange nextLine = TextRange(start: nextBoundary[0], end: nextBoundary[1]);
+    final TextRange line = _lineBoundaryAt(position.offset);
+    final TextRange nextLine = _lineBoundaryAt(position.offset + 1);
     // If there is no next line, because we're at the end of the field, return line.
     if (!nextLine.isValid) {
       return line;
@@ -3302,13 +3382,20 @@ base class _NativeParagraph extends NativeFieldWrapperClass1 implements Paragrap
         line != nextLine &&
         position.offset == line.end &&
         line.end == nextLine.start) {
-      return TextRange(start: nextBoundary[0], end: nextBoundary[1]);
+      return nextLine;
     }
     return line;
   }
 
-  @Native<Handle Function(Pointer<Void>, Uint32)>(symbol: 'Paragraph::getLineBoundary')
-  external List<int> _getLineBoundary(int offset);
+  TextRange _lineBoundaryAt(int offset) {
+    final int range = _getLineBoundary(offset);
+    return TextRange(start: range >> 32, end: range.toSigned(32));
+  }
+
+  /// Returns the line's signed UTF-16 start and end offsets in the high and
+  /// low 32 bits, respectively. Both offsets are -1 if no line contains [offset].
+  @Native<Int64 Function(Pointer<Void>, Uint32)>(symbol: 'Paragraph::getLineBoundary')
+  external int _getLineBoundary(int offset);
 
   // Redirecting the paint function in this way solves some dependency problems
   // in the C++ code. If we straighten out the C++ dependencies, we can remove
@@ -3320,8 +3407,8 @@ base class _NativeParagraph extends NativeFieldWrapperClass1 implements Paragrap
   List<LineMetrics> computeLineMetrics() {
     final Float64List encoded = _computeLineMetrics();
     final int count = encoded.length ~/ 9;
-    int position = 0;
-    final List<LineMetrics> metrics = <LineMetrics>[
+    var position = 0;
+    final metrics = <LineMetrics>[
       for (int index = 0; index < count; index += 1)
         LineMetrics(
           hardBreak: encoded[position++] != 0,
@@ -3532,9 +3619,9 @@ base class _NativeParagraphBuilder extends NativeFieldWrapperClass1 implements P
       final TextLeadingDistribution leadingDistribution =
           strutStyle._leadingDistribution ?? style._leadingDistribution;
       encodedStrutStyle = strutStyle._encoded;
-      int bitmask = encodedStrutStyle.getInt8(0);
+      int bitmask = encodedStrutStyle.getInt32(0, _kFakeHostEndian);
       bitmask |= (leadingDistribution.index) << 3;
-      encodedStrutStyle.setInt8(0, bitmask);
+      encodedStrutStyle.setInt32(0, bitmask, _kFakeHostEndian);
     } else {
       encodedStrutStyle = null;
     }
@@ -3547,12 +3634,13 @@ base class _NativeParagraphBuilder extends NativeFieldWrapperClass1 implements P
       style._height ?? 0,
       style._ellipsis ?? '',
       _encodeLocale(style._locale),
+      style._hyphenCharacter ?? '',
     );
   }
 
-  @Native<Void Function(Handle, Handle, Handle, Handle, Handle, Double, Double, Handle, Handle)>(
-    symbol: 'ParagraphBuilder::Create',
-  )
+  @Native<
+    Void Function(Handle, Handle, Handle, Handle, Handle, Double, Double, Handle, Handle, Handle)
+  >(symbol: 'ParagraphBuilder::Create')
   external void _constructor(
     Int32List encoded,
     ByteData? strutData,
@@ -3562,6 +3650,7 @@ base class _NativeParagraphBuilder extends NativeFieldWrapperClass1 implements P
     double height,
     String ellipsis,
     String locale,
+    String hyphenCharacter,
   );
 
   @override
@@ -3576,7 +3665,7 @@ base class _NativeParagraphBuilder extends NativeFieldWrapperClass1 implements P
 
   @override
   void pushStyle(TextStyle style) {
-    final List<String> fullFontFamilies = <String>[];
+    final fullFontFamilies = <String>[];
     fullFontFamilies.add(style._fontFamily);
     final List<String>? fontFamilyFallback = style._fontFamilyFallback;
     if (fontFamilyFallback != null) {
@@ -3597,7 +3686,7 @@ base class _NativeParagraphBuilder extends NativeFieldWrapperClass1 implements P
     final List<FontFeature>? fontFeatures = style._fontFeatures;
     if (fontFeatures != null) {
       encodedFontFeatures = ByteData(fontFeatures.length * FontFeature._kEncodedSize);
-      int byteOffset = 0;
+      var byteOffset = 0;
       for (final FontFeature feature in fontFeatures) {
         feature._encode(
           ByteData.view(encodedFontFeatures.buffer, byteOffset, FontFeature._kEncodedSize),
@@ -3610,7 +3699,7 @@ base class _NativeParagraphBuilder extends NativeFieldWrapperClass1 implements P
     final List<FontVariation>? fontVariations = style._fontVariations;
     if (fontVariations != null) {
       encodedFontVariations = ByteData(fontVariations.length * FontVariation._kEncodedSize);
-      int byteOffset = 0;
+      var byteOffset = 0;
       for (final FontVariation variation in fontVariations) {
         variation._encode(
           ByteData.view(encodedFontVariations.buffer, byteOffset, FontVariation._kEncodedSize),
@@ -3736,7 +3825,7 @@ base class _NativeParagraphBuilder extends NativeFieldWrapperClass1 implements P
 
   @override
   Paragraph build() {
-    final _NativeParagraph paragraph = _NativeParagraph._();
+    final paragraph = _NativeParagraph._();
     _build(paragraph);
     return paragraph;
   }
@@ -3766,7 +3855,7 @@ final ByteData _fontChangeMessage = utf8
     .asByteData();
 
 FutureOr<void> _sendFontChangeMessage() async {
-  const String kSystemChannelName = 'flutter/system';
+  const kSystemChannelName = 'flutter/system';
   if (PlatformDispatcher.instance.onPlatformMessage != null) {
     _invoke3<String, ByteData?, PlatformMessageResponseCallback>(
       PlatformDispatcher.instance.onPlatformMessage,

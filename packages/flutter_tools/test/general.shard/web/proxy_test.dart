@@ -3,10 +3,14 @@
 // found in the LICENSE file.
 
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io' show HttpClient, HttpClientResponse, HttpServer;
+
 import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/isolated/proxy_middleware.dart';
 import 'package:flutter_tools/src/web/devfs_proxy.dart';
 import 'package:shelf/shelf.dart';
+import 'package:shelf/shelf_io.dart' as shelf_io;
 import 'package:test/test.dart';
 import 'package:yaml/yaml.dart';
 
@@ -170,7 +174,7 @@ void main() {
         target: 'http://localhost:8080/users/',
         replacement: r'$1',
       );
-      final Uri targetUri = rule.getTargetUri();
+      final Uri targetUri = rule.targetUri;
       expect(targetUri.toString(), 'http://localhost:8080/users/');
       expect(targetUri.scheme, 'http');
       expect(targetUri.host, 'localhost');
@@ -283,7 +287,7 @@ void main() {
 
     test('getTargetUri returns correct Uri', () {
       final rule = PrefixProxyRule(prefix: '/api/users', target: 'http://localhost:8080');
-      final Uri targetUri = rule.getTargetUri();
+      final Uri targetUri = rule.targetUri;
       expect(targetUri.toString(), 'http://localhost:8080');
       expect(targetUri.scheme, 'http');
       expect(targetUri.host, 'localhost');
@@ -367,6 +371,21 @@ void main() {
     });
   });
 
+  group('getFinalTargetUri', () {
+    test('should add query parameters if original request does have one', () {
+      final rule = RegexProxyRule(pattern: RegExp(r'^/api'), target: 'http://mock-backend.com');
+      final originalRequest = Request('GET', Uri.parse('http://localhost:8000/api?foo=bar&a=b'));
+      final Uri target = rule.finalTargetUri(originalRequest.requestedUri);
+      expect('$target', 'http://mock-backend.com/api?foo=bar&a=b');
+    });
+    test('should not add empty query if original request does not have one', () {
+      final rule = RegexProxyRule(pattern: RegExp(r'^/api'), target: 'http://mock-backend.com');
+      final originalRequest = Request('GET', Uri.parse('http://localhost:8000/api'));
+      final Uri target = rule.finalTargetUri(originalRequest.requestedUri);
+      expect('$target', 'http://mock-backend.com/api');
+    });
+  });
+
   group('proxyMiddleware', () {
     test('should call inner handler if no rule matches', () async {
       final rules = <ProxyRule>[
@@ -387,6 +406,90 @@ void main() {
       expect(innerHandlerCalled, isTrue);
       expect(response.statusCode, 200);
       expect(await response.readAsString(), 'Inner Handler Response');
+    });
+
+    test(
+      'should forward 404 response from backend instead of falling back to inner handler',
+      () async {
+        HttpServer? mockServer;
+        try {
+          mockServer = await shelf_io.serve(
+            (Request request) => Response.notFound(
+              '{"error": "Not found"}',
+              headers: {'content-type': 'application/json'},
+            ),
+            'localhost',
+            0,
+          );
+          final int port = mockServer.port;
+
+          final rules = <ProxyRule>[
+            PrefixProxyRule(prefix: '/api/', target: 'http://localhost:$port/'),
+          ];
+
+          final Middleware middleware = proxyMiddleware(rules, logger);
+
+          var innerHandlerCalled = false;
+          FutureOr<Response> innerHandler(Request request) {
+            innerHandlerCalled = true;
+            return Response.ok('<!DOCTYPE html><html>index.html</html>');
+          }
+
+          final request = Request('GET', Uri.parse('http://localhost:8080/api/missing'));
+          final Response response = await middleware(innerHandler)(request);
+
+          expect(innerHandlerCalled, isFalse);
+          expect(response.statusCode, 404);
+          expect(await response.readAsString(), '{"error": "Not found"}');
+        } finally {
+          await mockServer?.close();
+        }
+      },
+    );
+
+    test('should stream the backend response instead of buffering it', () async {
+      final body = StreamController<List<int>>();
+      final client = HttpClient();
+      HttpServer? backendServer;
+      HttpServer? proxyServer;
+      try {
+        backendServer = await shelf_io.serve(
+          (Request request) =>
+              Response.ok(body.stream, context: <String, Object>{'shelf.io.buffer_output': false}),
+          'localhost',
+          0,
+        );
+        final rules = <ProxyRule>[
+          PrefixProxyRule(prefix: '/api/', target: 'http://localhost:${backendServer.port}/'),
+        ];
+        proxyServer = await shelf_io.serve(
+          proxyMiddleware(rules, logger)((Request request) => Response.notFound(null)),
+          'localhost',
+          0,
+        );
+
+        body.add(utf8.encode('first\n'));
+        final HttpClientResponse response = await (await client.getUrl(
+          Uri.parse('http://localhost:${proxyServer.port}/api/events'),
+        )).close();
+        final Stream<String> lines = utf8.decoder.bind(response).transform(const LineSplitter());
+        final received = <String>[];
+        await for (final line in lines) {
+          received.add(line);
+          // The backend only ends the response once the first line has made it
+          // through the proxy, so a buffering proxy never delivers it.
+          if (received.length == 1) {
+            body.add(utf8.encode('second\n'));
+            unawaited(body.close());
+          }
+        }
+
+        expect(received, <String>['first', 'second']);
+      } finally {
+        client.close(force: true);
+        await proxyServer?.close(force: true);
+        await backendServer?.close(force: true);
+      }
     });
   });
 }

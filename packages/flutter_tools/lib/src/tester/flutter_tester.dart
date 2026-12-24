@@ -8,21 +8,47 @@ import 'package:process/process.dart';
 
 import '../application_package.dart';
 import '../artifacts.dart';
+import '../base/config.dart';
 import '../base/file_system.dart';
 import '../base/io.dart';
 import '../base/logger.dart';
+import '../base/platform.dart';
+import '../base/process.dart';
 import '../build_info.dart';
+import '../build_system/build_system.dart';
+import '../build_system/build_targets.dart';
 import '../bundle.dart';
 import '../bundle_builder.dart';
+import '../context/tool_context.dart';
 import '../desktop_device.dart';
 import '../devfs.dart';
 import '../device.dart';
 import '../device_port_forwarder.dart';
-import '../globals.dart' as globals;
+import '../features.dart';
 import '../native_assets.dart';
 import '../project.dart';
 import '../protocol_discovery.dart';
+import '../reporting/analytics_provider.dart';
 import '../version.dart';
+
+/// Dependencies required by [FlutterTesterDevice] and [FlutterTesterDevices].
+abstract interface class FlutterTesterDeviceContext
+    implements
+        AnalyticsProvider,
+        ArtifactsProvider,
+        BuildSystemProvider,
+        BuildTargetsProvider,
+        ConfigProvider,
+        FeatureFlagsProvider,
+        FileSystemProvider,
+        FlutterProjectFactoryProvider,
+        FlutterVersionProvider,
+        LoggerProvider,
+        NativeAssetsBuilderProvider,
+        PlatformProvider,
+        ProcessManagerProvider,
+        // TODO(chingjun): Remove once BundleBuilder no longer requires ToolContext.
+        ToolContextProvider {}
 
 class FlutterTesterApp extends ApplicationPackage {
   factory FlutterTesterApp.fromCurrentDirectory(FileSystem fileSystem) {
@@ -43,28 +69,10 @@ class FlutterTesterApp extends ApplicationPackage {
 /// also be used as a regular device when `--show-test-device` is provided
 /// to the flutter command.
 class FlutterTesterDevice extends Device {
-  FlutterTesterDevice(
-    super.id, {
-    required ProcessManager processManager,
-    required FlutterVersion flutterVersion,
-    required super.logger,
-    required FileSystem fileSystem,
-    required Artifacts artifacts,
-    TestCompilerNativeAssetsBuilder? nativeAssetsBuilder,
-  }) : _processManager = processManager,
-       _flutterVersion = flutterVersion,
-       _logger = logger,
-       _fileSystem = fileSystem,
-       _artifacts = artifacts,
-       _nativeAssetsBuilder = nativeAssetsBuilder,
-       super(platformType: null, category: null, ephemeral: false);
+  FlutterTesterDevice(super.id, {required this._context})
+    : super(logger: _context.logger, platformType: null, category: null, ephemeral: false);
 
-  final ProcessManager _processManager;
-  final FlutterVersion _flutterVersion;
-  final Logger _logger;
-  final FileSystem _fileSystem;
-  final Artifacts _artifacts;
-  final TestCompilerNativeAssetsBuilder? _nativeAssetsBuilder;
+  final FlutterTesterDeviceContext _context;
 
   Process? _process;
   final DevicePortForwarder _portForwarder = const NoOpDevicePortForwarder();
@@ -82,10 +90,8 @@ class FlutterTesterDevice extends Device {
   DevicePortForwarder get portForwarder => _portForwarder;
 
   @override
-  Future<String> get sdkNameAndVersion async {
-    final FlutterVersion flutterVersion = _flutterVersion;
-    return 'Flutter ${flutterVersion.frameworkRevisionShort}';
-  }
+  Future<String> get sdkNameAndVersion async =>
+      'Flutter ${_context.flutterVersion.frameworkRevisionShort}';
 
   @override
   bool supportsRuntimeMode(BuildMode buildMode) => buildMode == BuildMode.debug;
@@ -95,6 +101,9 @@ class FlutterTesterDevice extends Device {
 
   @override
   Future<TargetPlatform> get targetPlatform async => TargetPlatform.tester;
+
+  @override
+  Future<CpuArch> get cpuArch async => CpuArch.unknown;
 
   @override
   void clearLogs() {}
@@ -128,23 +137,37 @@ class FlutterTesterDevice extends Device {
     bool prebuiltApplication = false,
     String? userIdentifier,
   }) async {
+    final FlutterTesterDeviceContext(
+      :Artifacts artifacts,
+      :Config config,
+      :FileSystem fs,
+      :FlutterProjectFactory projectFactory,
+      :Logger logger,
+      :TestCompilerNativeAssetsBuilder? nativeAssetsBuilder,
+      :Platform platform,
+      :ProcessManager processManager,
+    ) = _context;
     final BuildInfo buildInfo = debuggingOptions.buildInfo;
     if (!buildInfo.isDebug) {
-      _logger.printError('This device only supports debug mode.');
+      logger.printError('This device only supports debug mode.');
       return LaunchResult.failed();
     }
 
-    final Directory assetDirectory = _fileSystem.systemTempDirectory.createTempSync(
-      'flutter_tester.',
-    );
+    final Directory assetDirectory = fs.systemTempDirectory.createTempSync('flutter_tester.');
     final String applicationKernelFilePath = getKernelPathForTransformerOptions(
-      _fileSystem.path.join(assetDirectory.path, 'flutter-tester-app.dill'),
+      fs.path.join(assetDirectory.path, 'flutter-tester-app.dill'),
       trackWidgetCreation: buildInfo.trackWidgetCreation,
     );
 
     // Build assets and perform initial compilation.
-    final FlutterProject project = FlutterProject.current();
-    await BundleBuilder().build(
+    final FlutterProject project = projectFactory.fromDirectory(fs.currentDirectory);
+    await BundleBuilder(
+      analytics: _context.analytics,
+      buildSystem: _context.buildSystem,
+      buildTargets: _context.buildTargets,
+      featureFlags: _context.featureFlags,
+      toolContext: _context.toolContext,
+    ).build(
       project: project,
       buildInfo: buildInfo,
       mainPath: mainPath,
@@ -154,7 +177,7 @@ class FlutterTesterDevice extends Device {
     );
 
     final command = <String>[
-      _artifacts.getArtifactPath(Artifact.flutterTester),
+      artifacts.getArtifactPath(Artifact.flutterTester),
       '--run-forever',
       '--non-interactive',
       if (debuggingOptions.enableDartProfiling) '--enable-dart-profiling',
@@ -162,6 +185,7 @@ class FlutterTesterDevice extends Device {
       '--flutter-assets-dir=${assetDirectory.path}',
       if (debuggingOptions.startPaused) '--start-paused',
       if (debuggingOptions.disableServiceAuthCodes) '--disable-service-auth-codes',
+      if (debuggingOptions.disableServiceOriginCheck) '--disable-service-origin-check',
       if (debuggingOptions.hostVmServicePort != null)
         '--vm-service-port=${debuggingOptions.hostVmServicePort}',
       applicationKernelFilePath,
@@ -169,39 +193,39 @@ class FlutterTesterDevice extends Device {
 
     ProtocolDiscovery? vmServiceDiscovery;
     try {
-      _logger.printTrace(command.join(' '));
-      _process = await _processManager.start(
+      logger.printTrace(command.join(' '));
+      _process = await processManager.start(
         command,
         environment: <String, String>{
           'FLUTTER_TEST': 'true',
-          if (globals.platform.isWindows && _nativeAssetsBuilder != null)
+          if (platform.isWindows && nativeAssetsBuilder != null)
             'PATH':
-                '${_nativeAssetsBuilder.windowsBuildDirectory(project)};${globals.platform.environment['PATH']}',
+                '${nativeAssetsBuilder.windowsBuildDirectory(project, config: config)};${platform.environment['PATH']}',
         },
       );
       if (!debuggingOptions.debuggingEnabled) {
         return LaunchResult.succeeded();
       }
 
+      _logReader.listenToProcessOutput(_process!);
       vmServiceDiscovery = ProtocolDiscovery.vmService(
-        getLogReader(),
+        SingleLaunchLogReader(_logReader.logLines, _process!.exitCode),
         hostPort: debuggingOptions.hostVmServicePort,
         devicePort: debuggingOptions.deviceVmServicePort,
         ipv6: debuggingOptions.ipv6,
-        logger: _logger,
+        logger: logger,
       );
-      _logReader.initializeProcess(_process!);
 
       final Uri? vmServiceUri = await vmServiceDiscovery.uri;
       if (vmServiceUri != null) {
         return LaunchResult.succeeded(vmServiceUri: vmServiceUri);
       }
-      _logger.printError(
+      logger.printError(
         'Failed to launch $package: '
         'The log reader failed unexpectedly.',
       );
     } on Exception catch (error) {
-      _logger.printError('Failed to launch $package: $error');
+      logger.printError('Failed to launch $package: $error');
     } finally {
       await vmServiceDiscovery?.cancel();
     }
@@ -222,39 +246,23 @@ class FlutterTesterDevice extends Device {
   bool isSupportedForProject(FlutterProject flutterProject) => true;
 
   @override
-  DevFSWriter createDevFSWriter(ApplicationPackage? app, String? userIdentifier) {
-    return LocalDevFSWriter(fileSystem: _fileSystem);
-  }
+  DevFSWriter createDevFSWriter(ApplicationPackage? app, String? userIdentifier) =>
+      LocalDevFSWriter(fileSystem: _context.fs);
 
   @override
   Future<void> dispose() async {
-    _logReader.dispose();
-    await _portForwarder.dispose();
+    await Future.wait(<Future<void>>[_logReader.dispose(), _portForwarder.dispose()]);
   }
 }
 
 class FlutterTesterDevices extends PollingDeviceDiscovery {
-  FlutterTesterDevices({
-    required FileSystem fileSystem,
-    required Artifacts artifacts,
-    required ProcessManager processManager,
-    required Logger logger,
-    required FlutterVersion flutterVersion,
-    TestCompilerNativeAssetsBuilder? nativeAssetsBuilder,
-  }) : _testerDevice = FlutterTesterDevice(
-         kTesterDeviceId,
-         fileSystem: fileSystem,
-         artifacts: artifacts,
-         processManager: processManager,
-         logger: logger,
-         flutterVersion: flutterVersion,
-         nativeAssetsBuilder: nativeAssetsBuilder,
-       ),
-       super('Flutter tester');
+  FlutterTesterDevices({required FlutterTesterDeviceContext context})
+    : _testerDevice = FlutterTesterDevice(kTesterDeviceId, context: context),
+      super('Flutter tester');
 
   static const kTesterDeviceId = 'flutter-tester';
 
-  static var showFlutterTesterDevice = false;
+  static bool showFlutterTesterDevice = false;
 
   final FlutterTesterDevice _testerDevice;
 
@@ -265,7 +273,10 @@ class FlutterTesterDevices extends PollingDeviceDiscovery {
   bool get supportsPlatform => true;
 
   @override
-  Future<List<Device>> pollingGetDevices({Duration? timeout}) async {
+  Future<List<Device>> pollingGetDevices({
+    Duration? timeout,
+    bool forWirelessDiscovery = false,
+  }) async {
     return showFlutterTesterDevice ? <Device>[_testerDevice] : <Device>[];
   }
 

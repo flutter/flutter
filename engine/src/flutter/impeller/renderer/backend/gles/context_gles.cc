@@ -3,6 +3,7 @@
 // found in the LICENSE file.
 
 #include "impeller/renderer/backend/gles/context_gles.h"
+#include <algorithm>
 #include <memory>
 
 #include "impeller/base/config.h"
@@ -14,6 +15,7 @@
 #include "impeller/renderer/backend/gles/handle_gles.h"
 #include "impeller/renderer/backend/gles/render_pass_gles.h"
 #include "impeller/renderer/backend/gles/texture_gles.h"
+#include "impeller/renderer/backend/gles/unique_handle_gles.h"
 #include "impeller/renderer/command_queue.h"
 
 namespace impeller {
@@ -22,17 +24,22 @@ std::shared_ptr<ContextGLES> ContextGLES::Create(
     const Flags& flags,
     std::unique_ptr<ProcTableGLES> gl,
     const std::vector<std::shared_ptr<fml::Mapping>>& shader_libraries,
-    bool enable_gpu_tracing) {
-  return std::shared_ptr<ContextGLES>(new ContextGLES(
-      flags, std::move(gl), shader_libraries, enable_gpu_tracing));
+    bool enable_gpu_tracing,
+    std::shared_ptr<fml::BasicTaskRunner> io_task_runner) {
+  return std::shared_ptr<ContextGLES>(
+      new ContextGLES(flags, std::move(gl), shader_libraries,
+                      enable_gpu_tracing, std::move(io_task_runner)));
 }
 
 ContextGLES::ContextGLES(
     const Flags& flags,
     std::unique_ptr<ProcTableGLES> gl,
     const std::vector<std::shared_ptr<fml::Mapping>>& shader_libraries_mappings,
-    bool enable_gpu_tracing)
-    : Context(flags) {
+    bool enable_gpu_tracing,
+    std::shared_ptr<fml::BasicTaskRunner> io_task_runner)
+    : Context(flags),
+      top_left_default_framebuffer_origin_(
+          flags.top_left_default_framebuffer_origin) {
   reactor_ = std::make_shared<ReactorGLES>(std::move(gl));
   if (!reactor_->IsValid()) {
     VALIDATION_LOG << "Could not create valid reactor.";
@@ -52,8 +59,8 @@ ContextGLES::ContextGLES(
 
   // Create the pipeline library.
   {
-    pipeline_library_ =
-        std::shared_ptr<PipelineLibraryGLES>(new PipelineLibraryGLES(reactor_));
+    pipeline_library_ = std::shared_ptr<PipelineLibraryGLES>(
+        new PipelineLibraryGLES(reactor_, std::move(io_task_runner)));
   }
 
   // Create allocators.
@@ -121,6 +128,16 @@ std::shared_ptr<Allocator> ContextGLES::GetResourceAllocator() const {
   return resource_allocator_;
 }
 
+std::shared_ptr<const GpuSubmissionTracker> ContextGLES::GetSubmissionTracker()
+    const {
+  return submission_tracker_;
+}
+
+const std::shared_ptr<GpuSubmissionTracker>&
+ContextGLES::GetMutableSubmissionTracker() const {
+  return submission_tracker_;
+}
+
 // |Context|
 std::shared_ptr<ShaderLibrary> ContextGLES::GetShaderLibrary() const {
   return shader_library_;
@@ -174,6 +191,11 @@ bool ContextGLES::EnqueueCommandBuffer(
   return reactor_->React();
 }
 
+bool ContextGLES::FinishQueue() {
+  reactor_->GetProcTable().Finish();
+  return true;
+}
+
 // |Context|
 bool ContextGLES::AddTrackingFence(
     const std::shared_ptr<Texture>& texture) const {
@@ -183,6 +205,65 @@ bool ContextGLES::AddTrackingFence(
   HandleGLES fence = reactor_->CreateHandle(HandleType::kFence);
   TextureGLES::Cast(*texture).SetFence(fence);
   return true;
+}
+
+namespace {
+
+class CompletionFenceGLES final : public CompletionFence {
+ public:
+  CompletionFenceGLES(std::shared_ptr<ReactorGLES> reactor, HandleGLES fence)
+      : reactor_(std::move(reactor)), fence_(reactor_, fence) {}
+
+  // |CompletionFence|
+  bool Wait(std::chrono::nanoseconds timeout) override {
+    if (signaled_) {
+      return true;
+    }
+    // Without a context to wait with, or a sync object to wait on, the wait
+    // can never succeed.
+    std::optional<GLsync> sync;
+    if (reactor_->CanReactOnCurrentThread()) {
+      sync = reactor_->GetGLFence(fence_.Get());
+    }
+    if (!sync.has_value() || !sync.value()) {
+      signaled_ = true;
+      return true;
+    }
+    const GLenum result = reactor_->GetProcTable().ClientWaitSync(
+        sync.value(), GL_SYNC_FLUSH_COMMANDS_BIT,
+        static_cast<GLuint64>(std::max<int64_t>(timeout.count(), 0)));
+    // A failed wait counts as signaled, since it will never succeed.
+    signaled_ = result != GL_TIMEOUT_EXPIRED;
+    if (signaled_) {
+      fence_.Reset();
+    }
+    return signaled_;
+  }
+
+ private:
+  std::shared_ptr<ReactorGLES> reactor_;
+  UniqueHandleGLES fence_;
+  bool signaled_ = false;
+};
+
+}  // namespace
+
+// |Context|
+std::shared_ptr<CompletionFence> ContextGLES::CreateCompletionFence() const {
+  if (!reactor_ || !reactor_->CanReactOnCurrentThread()) {
+    return nullptr;
+  }
+  const ProcTableGLES& gl = reactor_->GetProcTable();
+  if (!gl.FenceSync.IsAvailable() || !gl.ClientWaitSync.IsAvailable()) {
+    return nullptr;
+  }
+  HandleGLES fence = reactor_->CreateHandle(HandleType::kFence);
+  if (fence.IsDead()) {
+    return nullptr;
+  }
+  // The fence is only reached once the commands before it are flushed.
+  gl.Flush();
+  return std::make_shared<CompletionFenceGLES>(reactor_, fence);
 }
 
 // |Context|

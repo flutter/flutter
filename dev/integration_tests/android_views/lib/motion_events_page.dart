@@ -2,6 +2,9 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+/// @docImport 'package:flutter_driver/flutter_driver.dart';
+library;
+
 import 'dart:async';
 import 'dart:io';
 
@@ -18,8 +21,8 @@ MethodChannel channel = const MethodChannel('android_views_integration');
 const String kEventsFileName = 'touchEvents';
 
 class MotionEventsPage extends PageWidget {
-  const MotionEventsPage({Key? key})
-    : super('Motion Event Tests', const ValueKey<String>('MotionEventsListTile'), key: key);
+  const MotionEventsPage({super.key})
+    : super('Motion Event Tests', const ValueKey<String>('MotionEventsListTile'));
 
   @override
   Widget build(BuildContext context) {
@@ -99,7 +102,7 @@ class MotionEventsBodyState extends State<MotionEventsBody> {
               child: ElevatedButton(
                 child: const Text('SAVE'),
                 onPressed: () {
-                  const StandardMessageCodec codec = StandardMessageCodec();
+                  const codec = StandardMessageCodec();
                   saveRecordedEvents(codec.encodeMessage(flutterViewEvents)!, context);
                 },
               ),
@@ -129,12 +132,12 @@ class MotionEventsBodyState extends State<MotionEventsBody> {
   }
 
   Future<String> playEventsFile() async {
-    const StandardMessageCodec codec = StandardMessageCodec();
+    const codec = StandardMessageCodec();
     try {
       final ByteData data = await rootBundle.load(
         'packages/assets_for_android_views/assets/touchEvents',
       );
-      final List<dynamic> unTypedRecordedEvents = codec.decodeMessage(data) as List<dynamic>;
+      final unTypedRecordedEvents = codec.decodeMessage(data) as List<dynamic>;
       final List<Map<String, dynamic>> recordedEvents = unTypedRecordedEvents
           .cast<Map<dynamic, dynamic>>()
           .map<Map<String, dynamic>>((Map<dynamic, dynamic> e) => e.cast<String, dynamic>())
@@ -153,8 +156,8 @@ class MotionEventsBodyState extends State<MotionEventsBody> {
         return 'Synthesized ${flutterViewEvents.length} events but the embedded view received ${embeddedViewEvents.length} events';
       }
 
-      final StringBuffer diff = StringBuffer();
-      for (int i = 0; i < flutterViewEvents.length; ++i) {
+      final diff = StringBuffer();
+      for (var i = 0; i < flutterViewEvents.length; ++i) {
         final String currentDiff = diffMotionEvents(flutterViewEvents[i], embeddedViewEvents[i]);
         if (currentDiff.isEmpty) {
           continue;
@@ -186,7 +189,7 @@ class MotionEventsBodyState extends State<MotionEventsBody> {
     try {
       final Directory? outDir = await getExternalStorageDirectory();
       // This test only runs on Android so we can assume path separator is '/'.
-      final File file = File('${outDir?.path}/$kEventsFileName');
+      final file = File('${outDir?.path}/$kEventsFileName');
       await file.writeAsBytes(data.buffer.asUint8List(0, data.lengthInBytes), flush: true);
       if (!context.mounted) {
         return;
@@ -201,9 +204,8 @@ class MotionEventsBodyState extends State<MotionEventsBody> {
   }
 
   void showMessage(BuildContext context, String message) {
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(SnackBar(content: Text(message), duration: const Duration(seconds: 3)));
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(message), duration: const Duration(seconds: 3)));
   }
 
   void onPlatformViewCreated(int id) {
@@ -213,11 +215,11 @@ class MotionEventsBodyState extends State<MotionEventsBody> {
   }
 
   void listenToFlutterViewEvents() {
-    channel.invokeMethod<void>('pipeFlutterViewEvents');
-    viewChannel?.invokeMethod<void>('pipeTouchEvents');
+    channel.invokeMethod<void>('pipeFlutterViewEvents'); // ignore: unawaited_futures
+    viewChannel?.invokeMethod<void>('pipeTouchEvents'); // ignore: unawaited_futures
     Timer(const Duration(seconds: 3), () {
-      channel.invokeMethod<void>('stopFlutterViewEvents');
-      viewChannel?.invokeMethod<void>('stopTouchEvents');
+      channel.invokeMethod<void>('stopFlutterViewEvents'); // ignore: unawaited_futures
+      viewChannel?.invokeMethod<void>('stopTouchEvents'); // ignore: unawaited_futures
     });
   }
 
@@ -232,7 +234,7 @@ class MotionEventsBodyState extends State<MotionEventsBody> {
   Future<dynamic> onMethodChannelCall(MethodCall call) {
     switch (call.method) {
       case 'onTouch':
-        final Map<dynamic, dynamic> map = call.arguments as Map<dynamic, dynamic>;
+        final map = call.arguments as Map<dynamic, dynamic>;
         flutterViewEvents.insert(0, map.cast<String, dynamic>());
         if (flutterViewEvents.length > kEventsBufferSize) {
           flutterViewEvents.removeLast();
@@ -245,7 +247,7 @@ class MotionEventsBodyState extends State<MotionEventsBody> {
   Future<dynamic> onViewMethodChannelCall(MethodCall call) {
     switch (call.method) {
       case 'onTouch':
-        final Map<dynamic, dynamic> map = call.arguments as Map<dynamic, dynamic>;
+        final map = call.arguments as Map<dynamic, dynamic>;
         embeddedViewEvents.insert(0, map.cast<String, dynamic>());
         if (embeddedViewEvents.length > kEventsBufferSize) {
           embeddedViewEvents.removeLast();
@@ -274,7 +276,7 @@ class TouchEventDiff extends StatelessWidget {
     Color color;
     final String diff = diffMotionEvents(originalEvent, synthesizedEvent);
     String msg;
-    final int action = synthesizedEvent['action'] as int;
+    final action = synthesizedEvent['action'] as int;
     final String actionName = getActionName(getActionMasked(action), action);
     if (diff.isEmpty) {
       color = Colors.green;
@@ -295,8 +297,8 @@ class TouchEventDiff extends StatelessWidget {
   }
 
   void prettyPrintEvent(Map<String, dynamic> event) {
-    final StringBuffer buffer = StringBuffer();
-    final int action = event['action'] as int;
+    final buffer = StringBuffer();
+    final action = event['action'] as int;
     final int maskedAction = getActionMasked(action);
     final String actionName = getActionName(maskedAction, action);
 
@@ -307,7 +309,7 @@ class TouchEventDiff extends StatelessWidget {
 
     final List<Map<dynamic, dynamic>> coords = (event['pointerCoords'] as List<dynamic>)
         .cast<Map<dynamic, dynamic>>();
-    for (int i = 0; i < coords.length; i++) {
+    for (var i = 0; i < coords.length; i++) {
       buffer.write(
         'p$i x: ${coords[i]['x']} y: ${coords[i]['y']}, pressure: ${coords[i]['pressure']} ',
       );

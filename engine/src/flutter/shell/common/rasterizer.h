@@ -7,6 +7,7 @@
 
 #include <future>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <unordered_map>
 
@@ -248,6 +249,12 @@ class Rasterizer final : public SnapshotDelegate,
   ///             is told to free GPU resources.
   ///
   void NotifyLowMemoryWarning() const;
+
+  //----------------------------------------------------------------------------
+  /// @brief      Clears any cached render targets and textures associated with
+  ///             the current surface.
+  ///
+  void ClearRenderTargetCache() const;
 
   //----------------------------------------------------------------------------
   /// @brief      Gets a weak pointer to the rasterizer. The rasterizer may only
@@ -578,7 +585,8 @@ class Rasterizer final : public SnapshotDelegate,
 
   //----------------------------------------------------------------------------
   /// @brief      Disables the thread merger if the external view embedder
-  ///             supports dynamic thread merging.
+  ///             supports dynamic thread merging, or ensures a merger created
+  ///             later by `Rasterizer::Setup` starts disabled.
   ///
   /// @attention  This method is thread-safe. When the thread merger is
   ///             disabled, the raster task queue will continue to run in the
@@ -644,21 +652,49 @@ class Rasterizer final : public SnapshotDelegate,
       const SkImageInfo& image_info) override;
 
   // |SnapshotDelegate|
-  void MakeRasterSnapshot(
-      sk_sp<DisplayList> display_list,
-      DlISize picture_size,
-      std::function<void(sk_sp<DlImage>)> callback) override;
+  void MakeSkiaSnapshot(sk_sp<DisplayList> display_list,
+                        DlISize picture_size,
+                        std::function<void(sk_sp<SkImage>)> callback,
+                        SnapshotPixelFormat pixel_format) override;
 
   // |SnapshotDelegate|
-  sk_sp<DlImage> MakeRasterSnapshotSync(sk_sp<DisplayList> display_list,
-                                        DlISize picture_size) override;
+  sk_sp<SkImage> MakeSkiaSnapshotSync(
+      sk_sp<DisplayList> display_list,
+      DlISize picture_size,
+      SnapshotPixelFormat pixel_format) override;
+
+  // |SnapshotDelegate|
+  void MakeImpellerSnapshot(
+      SnapshotDisplayListProvider provider,
+      DlISize picture_size,
+      std::function<void(std::shared_ptr<impeller::Texture>)> callback,
+      SnapshotPixelFormat pixel_format) override;
+
+  // |SnapshotDelegate|
+  std::shared_ptr<impeller::Texture> MakeImpellerSnapshotSync(
+      SnapshotDisplayListProvider provider,
+      DlISize picture_size,
+      SnapshotPixelFormat pixel_format) override;
 
   // |SnapshotDelegate|
   sk_sp<SkImage> ConvertToRasterImage(sk_sp<SkImage> image) override;
 
   // |SnapshotDelegate|
+  sk_sp<SkImage> MakeSkiaTextureImage(
+      sk_sp<SkImage> image,
+      SnapshotPixelFormat pixel_format) override;
+
+  // |SnapshotDelegate|
+  std::shared_ptr<impeller::Texture> MakeImpellerTextureImage(
+      sk_sp<SkImage> image,
+      SnapshotPixelFormat pixel_format) override;
+
+  // |SnapshotDelegate|
   void CacheRuntimeStage(
       const std::shared_ptr<impeller::RuntimeStage>& runtime_stage) override;
+
+  // |SnapshotDelegate|
+  bool MakeRenderContextCurrent() override;
 
   // |Stopwatch::Delegate|
   /// Time limit for a smooth frame.
@@ -686,7 +722,23 @@ class Rasterizer final : public SnapshotDelegate,
     if (surface_) {
       return surface_->GetAiksContext();
     }
-    if (auto context = impeller_context_->GetContext()) {
+    // There is no surface to get an AiksContext from, so construct a new one.
+    // On OpenGL ES, that requires a current context, so we can't construct one
+    // directly. Create a snapshot surface to make an offscreen context current,
+    // then return the snapshot surface's AiksContext. Only OpenGL ES provides a
+    // snapshot surface, so other backends skip this.
+    if (snapshot_surface_producer_) {
+      if (std::unique_ptr<Surface> snapshot_surface =
+              snapshot_surface_producer_->CreateSnapshotSurface()) {
+        return snapshot_surface->GetAiksContext();
+      }
+    }
+    // Other backends can construct an AiksContext directly. OpenGL ES can't
+    // since there is no guarantee a context is current.
+    std::shared_ptr<impeller::Context> context =
+        impeller_context_->GetContext();
+    if (context && context->GetBackendType() !=
+                       impeller::Context::BackendType::kOpenGLES) {
       return std::make_shared<impeller::AiksContext>(
           context, impeller::TypographerContextSkia::Make());
     }
@@ -766,7 +818,12 @@ class Rasterizer final : public SnapshotDelegate,
   fml::closure next_frame_callback_;
   bool user_override_resource_cache_bytes_ = false;
   std::optional<size_t> max_cache_bytes_;
+  // Guards cross-thread access to `raster_thread_merger_` and
+  // `thread_merger_disabled_` (raster-thread reads of `raster_thread_merger_`
+  // are unlocked since `Setup` on the raster thread is the sole writer).
+  std::mutex raster_thread_merger_mutex_;
   fml::RefPtr<fml::RasterThreadMerger> raster_thread_merger_;
+  bool thread_merger_disabled_ = false;
   std::shared_ptr<ExternalViewEmbedder> external_view_embedder_;
   std::unique_ptr<SnapshotController> snapshot_controller_;
 

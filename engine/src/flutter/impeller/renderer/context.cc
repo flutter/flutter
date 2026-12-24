@@ -43,12 +43,21 @@ std::shared_ptr<const IdleWaiter> Context::GetIdleWaiter() const {
   return nullptr;
 }
 
+std::shared_ptr<const GpuSubmissionTracker> Context::GetSubmissionTracker()
+    const {
+  return nullptr;
+}
+
 void Context::ResetThreadLocalState() const {
   // Nothing to do.
 }
 
 bool Context::AddTrackingFence(const std::shared_ptr<Texture>& texture) const {
   return false;
+}
+
+std::shared_ptr<CompletionFence> Context::CreateCompletionFence() const {
+  return nullptr;
 }
 
 bool Context::SubmitOnscreen(std::shared_ptr<CommandBuffer> cmd_buffer) {

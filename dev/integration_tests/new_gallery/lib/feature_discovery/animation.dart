@@ -2,6 +2,9 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+/// @docImport 'feature_discovery.dart';
+library;
+
 import 'package:flutter/material.dart';
 
 /// Animations class to compute animation values for overlay widgets.
@@ -120,7 +123,10 @@ class Animations {
         );
       case FeatureDiscoveryStatus.tap:
         return Tween<double>(begin: 1.0, end: 0).animate(
-          CurvedAnimation(parent: tapController, curve: const Interval(0, 0.4, curve: Curves.ease)),
+          CurvedAnimation(
+            parent: tapController,
+            curve: const Interval(0, 0.4, curve: Curves.ease),
+          ),
         );
       case FeatureDiscoveryStatus.dismiss:
         return Tween<double>(begin: 1.0, end: 0).animate(

@@ -5,18 +5,22 @@
 import 'dart:async';
 import 'dart:collection';
 
+import 'package:meta/meta.dart';
 import 'package:pub_semver/pub_semver.dart';
 import 'package:pubspec_parse/pubspec_parse.dart';
 import 'package:yaml/yaml.dart';
 import 'package:yaml_edit/yaml_edit.dart';
 
+import '../base/bot_detector.dart';
 import '../base/common.dart';
-import '../base/context.dart';
 import '../base/file_system.dart';
+import '../base/logger.dart';
 import '../base/net.dart';
+import '../base/platform.dart';
+import '../base/process.dart';
+import '../base/terminal.dart';
 import '../cache.dart';
 import '../dart/pub.dart';
-import '../globals.dart' as globals;
 import '../project.dart';
 import '../runner/flutter_command.dart';
 import '../update_packages_pins.dart';
@@ -28,8 +32,24 @@ import '../update_packages_pins.dart';
 
 const _pubspecName = 'pubspec.yaml';
 
-class UpdatePackagesCommand extends FlutterCommand {
-  UpdatePackagesCommand({required bool verboseHelp}) {
+typedef _ProjectDeps = ({FlutterProject project, ResolvedDependencies deps});
+
+/// Dependencies required by [UpdatePackagesCommand].
+abstract interface class UpdatePackagesCommandContext
+    implements
+        BotDetectorProvider,
+        FlutterCommandContext,
+        ProcessManagerProvider,
+        PubProvider,
+        TerminalProvider {}
+
+/// A command to update internal dependencies across Flutter packages.
+class UpdatePackagesCommand extends FlutterCommand<UpdatePackagesCommandContext> {
+  UpdatePackagesCommand({
+    required super.context,
+    required super.verboseHelp,
+    @visibleForTesting this._httpClientFactory,
+  }) {
     argParser
       ..addFlag(
         _keyForceUpgrade,
@@ -47,8 +67,7 @@ class UpdatePackagesCommand extends FlutterCommand {
       )
       ..addMultiOption(
         _keyCherryPick,
-        help:
-            'Attempt to update only the specified package. To be specified as [pub package name]:[pub package version],[pub package2 name]:[pub package2 version].',
+        help: 'Attempt to update only the specified package. To be specified as [pub package name]:[pub package version],[pub package2 name]:[pub package2 version].',
       )
       ..addFlag(
         _keyOffline,
@@ -70,6 +89,8 @@ class UpdatePackagesCommand extends FlutterCommand {
         hide: !verboseHelp,
       );
   }
+
+  final HttpClientFactory? _httpClientFactory;
 
   final _keyForceUpgrade = 'force-upgrade';
   final _keyUpdateHashes = 'update-hashes';
@@ -97,45 +118,49 @@ class UpdatePackagesCommand extends FlutterCommand {
   @override
   final hidden = true;
 
-  // Lazy-initialize the net utilities with values from the context.
-  late final _net = Net(
-    httpClientFactory: context.get<HttpClientFactory>(),
-    logger: globals.logger,
-    platform: globals.platform,
-  );
+  Pub get _pub => context.pub;
+
+  late final Net _net = _createNet();
+
+  Net _createNet() {
+    final UpdatePackagesCommandContext(:Logger logger, :Platform platform) = context;
+    return Net(httpClientFactory: _httpClientFactory, logger: logger, platform: platform);
+  }
 
   Future<void> _downloadCoverageData() async {
+    final UpdatePackagesCommandContext(:Cache cache, :FileSystem fs, :Platform platform) = context;
     final String urlBase =
-        globals.platform.environment[kFlutterStorageBaseUrl] ?? 'https://storage.googleapis.com';
+        platform.environment[kFlutterStorageBaseUrl] ?? 'https://storage.googleapis.com';
     final Uri coverageUri = Uri.parse('$urlBase/flutter_infra_release/flutter/coverage/lcov.info');
     final List<int>? data = await _net.fetchUrl(coverageUri, maxAttempts: 3);
     if (data == null) {
       throwToolExit('Failed to fetch coverage data from $coverageUri');
     }
-    final String coverageDir = globals.fs.path.join(
-      Cache.flutterRoot!,
-      'packages/flutter/coverage',
-    );
-    globals.fs.file(globals.fs.path.join(coverageDir, 'lcov.base.info'))
+    final String coverageDir = fs.path.join(cache.flutterRoot, 'packages/flutter/coverage');
+    fs.file(fs.path.join(coverageDir, 'lcov.base.info'))
       ..createSync(recursive: true)
       ..writeAsBytesSync(data, flush: true);
-    globals.fs.file(globals.fs.path.join(coverageDir, 'lcov.info'))
+    fs.file(fs.path.join(coverageDir, 'lcov.info'))
       ..createSync(recursive: true)
       ..writeAsBytesSync(data, flush: true);
   }
 
   @override
   Future<FlutterCommandResult> runCommand() async {
+    final UpdatePackagesCommandContext(
+      :Cache cache,
+      :FileSystem fs,
+      :Logger logger,
+      :FlutterProjectFactory projectFactory,
+    ) = context;
     // Add the root directory to the list of packages, to capture the workspace
     // `pubspec.yaml`.
-    final Directory rootDirectory = globals.fs.directory(
-      globals.fs.path.absolute(Cache.flutterRoot!),
-    );
+    final Directory rootDirectory = fs.directory(fs.path.absolute(cache.flutterRoot));
 
     final bool forceUpgrade = boolArg(_keyForceUpgrade);
     final bool updateHashes = boolArg(_keyUpdateHashes);
     final bool offline = boolArg(_keyOffline);
-    final List<CherryPick> cherryPicks = stringsArg(_keyCherryPick)
+    final List<PackageVersion> cherryPicks = stringsArg(_keyCherryPick)
         .map((String e) => e.split(':'))
         .map((List<String> e) => (package: e[0], version: e[1]))
         .toList();
@@ -163,56 +188,70 @@ class UpdatePackagesCommand extends FlutterCommand {
       // pubspec.yamls in the repo (including via transitive dependencies), and
       // find the latest version of each that can be used while keeping each
       // such package fixed at a single version across all the pubspec.yamls.
-      globals.printStatus('Upgrading packages...');
+      logger.printStatus('Upgrading packages...');
     }
-    final FlutterProject rootProject = FlutterProject.fromDirectory(rootDirectory);
-    final FlutterProject toolProject = FlutterProject.fromDirectory(
+    final FlutterProject rootProject = projectFactory.fromDirectory(rootDirectory);
+    final FlutterProject toolProject = projectFactory.fromDirectory(
       rootDirectory.childDirectory('packages').childDirectory('flutter_tools'),
     );
-    // This needs to be special cased, as it is below flutter_tools, so cannot
-    // be in the flutter pub workspace.
-    final FlutterProject widgetPreviewScaffoldProject = FlutterProject.fromDirectory(
-      rootProject.directory
-          .childDirectory('packages')
-          .childDirectory('flutter_tools')
-          .childDirectory('test')
-          .childDirectory('widget_preview_scaffold.shard')
-          .childDirectory('widget_preview_scaffold'),
-    );
+
+    // This package is intentionally not part of the workspace to test
+    // user-defines in its local pubspec.
+    final Directory hooksUserDefineIntegrationTestDirectory = rootDirectory
+        .childDirectory('dev')
+        .childDirectory('integration_tests')
+        .childDirectory('hook_user_defines');
+
     final packages = <Directory>[...runner!.getRepoPackages(), rootDirectory];
 
     if (!updateHashes) {
       _verifyPubspecs(packages);
     }
     if (forceUpgrade || cherryPicks.isNotEmpty) {
-      if (!excludeTools) {
-        final ResolvedDependencies toolDeps = await _upgrade(
-          forceUpgrade,
-          cherryPicks,
-          toolProject,
-          relaxToAny,
-        );
-        _updatePubspec(toolProject.directory, toolDeps);
-      }
-
-      final ResolvedDependencies deps = await _upgrade(
-        forceUpgrade,
-        cherryPicks,
-        rootProject,
-        relaxToAny,
-      );
+      final (project: _, :ResolvedDependencies deps) = (await _upgrade(
+        forceUpgrade: forceUpgrade,
+        cherryPicks: cherryPicks,
+        projects: [rootProject],
+        relaxToAny: relaxToAny,
+      )).single;
 
       for (final package in <Directory>[
         rootDirectory,
         rootDirectory.childDirectory('packages').childDirectory('flutter'),
         rootDirectory.childDirectory('packages').childDirectory('flutter_test'),
         rootDirectory.childDirectory('packages').childDirectory('flutter_localizations'),
-        widgetPreviewScaffoldProject.directory,
+        hooksUserDefineIntegrationTestDirectory,
       ]) {
         _updatePubspec(package, deps);
       }
+
+      if (!excludeTools) {
+        final List<_ProjectDeps> toolDeps = await _upgrade(
+          forceUpgrade: forceUpgrade,
+          cherryPicks: cherryPicks,
+          // Ensure that flutter_tools uses the same versions for packages that are also
+          // used by the Flutter SDK.
+          pinned: deps.toVersions(),
+          projects: <FlutterProject>[toolProject],
+          relaxToAny: relaxToAny,
+        );
+        for (final (:project, :deps) in toolDeps) {
+          _updatePubspec(project.directory, deps);
+          // When flutter_tools contains sub-packages in its workspace (under packages/),
+          // also update their pubspecs with the resolved dependencies so that shared
+          // package constraints (e.g. meta) remain in sync across the workspace.
+          final Directory subpackagesDir = project.directory.childDirectory('packages');
+          if (subpackagesDir.existsSync()) {
+            for (final FileSystemEntity entity in subpackagesDir.listSync()) {
+              if (entity is Directory && entity.childFile(_pubspecName).existsSync()) {
+                _updatePubspec(entity, deps);
+              }
+            }
+          }
+        }
+      }
     }
-    globals.printStatus('Running pub get only...');
+    logger.printStatus('Running pub get only...');
     if (updateHashes || forceUpgrade || cherryPicks.isNotEmpty) {
       _writeHashesToPubspecs(packages);
     }
@@ -220,74 +259,171 @@ class UpdatePackagesCommand extends FlutterCommand {
     _checkWithFlutterTools(rootDirectory);
     _checkPins(rootDirectory);
 
-    await _pubGet(rootProject, !forceUpgrade && cherryPicks.isEmpty && !updateHashes);
+    // Pub get for the workspace.
+    await _pubGet(
+      rootProject,
+      enforceLockfile: !forceUpgrade && cherryPicks.isEmpty && !updateHashes,
+    );
 
+    // Manually do a pub get for packages not part of the workspace.
     // See https://github.com/flutter/flutter/pull/170364.
-    await _pubGet(toolProject, false);
-    await _pubGet(widgetPreviewScaffoldProject, false);
+    await _pubGet(toolProject, enforceLockfile: false);
+    await _pubGet(
+      projectFactory.fromDirectory(hooksUserDefineIntegrationTestDirectory),
+      enforceLockfile: false,
+    );
 
     await _downloadCoverageData();
 
     return FlutterCommandResult.success();
   }
 
-  Future<void> _pubGet(FlutterProject project, bool enforceLockfile) async =>
-      pub.get(context: PubContext.pubGet, project: project, enforceLockfile: enforceLockfile);
+  Future<void> _pubGet(FlutterProject project, {required bool enforceLockfile}) async => _pub.get(
+    context: PubContext.pubGet,
+    project: project,
+    enforceLockfile: enforceLockfile,
+    offline: boolArg(_keyOffline),
+  );
 
-  Future<ResolvedDependencies> _upgrade(
-    bool forceUpgrade,
-    List<CherryPick> cherryPicks,
-    FlutterProject project,
-    bool relaxToAny,
-  ) async {
+  Future<List<_ProjectDeps>> _upgrade({
+    required bool forceUpgrade,
+    required List<PackageVersion> cherryPicks,
+    required bool relaxToAny,
+    required List<FlutterProject> projects,
+    List<PackageVersion>? pinned,
+  }) async {
+    final UpdatePackagesCommandContext(
+      :Cache cache,
+      :FileSystem fs,
+      :Logger logger,
+      :FlutterProjectFactory projectFactory,
+    ) = context;
     final Map<String, String> pinnedDeps;
     if (forceUpgrade) {
-      globals.printStatus('Upgrading packages versions...');
-      pinnedDeps = kManuallyPinnedDependencies;
+      logger.printStatus('Upgrading packages versions...');
+      pinnedDeps = {...kManuallyPinnedDependencies};
     } else if (cherryPicks.isNotEmpty) {
-      globals.printStatus('Pinning packages "$cherryPicks"...');
+      logger.printStatus('Pinning packages "$cherryPicks"...');
       pinnedDeps = <String, String>{
-        for (final CherryPick cherryPick in cherryPicks) cherryPick.package: cherryPick.version,
+        for (final PackageVersion cherryPick in cherryPicks) cherryPick.package: cherryPick.version,
       };
     } else {
       throw StateError('To get here, either forceUpgrade or cherry pick should be set.');
     }
 
-    final Directory tempDir = globals.fs.systemTempDirectory.createTempSync(
-      'flutter_upgrade_packages.',
-    );
-    final File tempPubspec = tempDir.childFile(_pubspecName)..createSync();
-    globals.printStatus('Writing to temp pubspec at $tempPubspec');
-    final String pubspecContents = project.pubspecFile.readAsStringSync();
-    final yamlEditor = YamlEditor(pubspecContents);
-    final ResolvedDependencies oldDeps = _fetchDeps(yamlEditor);
+    pinnedDeps.addAll({
+      for (final (:package, :version) in pinned ?? <PackageVersion>[]) package: version,
+    });
 
-    final workspacePath = <String>['workspace'];
-    if (yamlEditor.parseAt(workspacePath, orElse: () => wrapAsYamlNode(null)).value != null) {
-      yamlEditor.remove(workspacePath);
+    final Directory tempDir = fs.systemTempDirectory.createTempSync('flutter_upgrade_packages.');
+    final deps = <_ProjectDeps>[];
+    for (final project in projects) {
+      final Directory projectTempDir = tempDir.childDirectory(
+        fs.path.relative(project.directory.path, from: cache.flutterRoot),
+      );
+      final File tempPubspec = projectTempDir.childFile(project.pubspecFile.basename)
+        ..createSync(recursive: true);
+      logger.printStatus('Writing to temp pubspec at $tempPubspec');
+      final String pubspecContents = project.pubspecFile.readAsStringSync();
+      final yamlEditor = YamlEditor(pubspecContents);
+      final ResolvedDependencies oldDeps = _fetchDeps(yamlEditor);
+      final workspacePath = <String>['workspace'];
+      final YamlNode workspaceNode = yamlEditor.parseAt(
+        workspacePath,
+        orElse: () => wrapAsYamlNode(null),
+      );
+      final workspaceMembers = <String>{};
+      if (workspaceNode is YamlList) {
+        for (final Object? member in workspaceNode) {
+          if (member is String) {
+            String memberName = fs.path.basename(member);
+            final File memberPubspec = fs.file(
+              fs.path.join(project.directory.path, member, _pubspecName),
+            );
+            if (memberPubspec.existsSync()) {
+              try {
+                memberName = Pubspec.parse(memberPubspec.readAsStringSync()).name;
+              } on Exception {
+                // Fall back to basename if parsing fails.
+              }
+            }
+            workspaceMembers.add(memberName);
+          }
+        }
+        yamlEditor.remove(workspacePath);
+      }
+      final RelaxMode relaxMode = switch (cherryPicks.isNotEmpty) {
+        true => RelaxMode.strict,
+        false => relaxToAny ? RelaxMode.any : RelaxMode.caret,
+      };
+      _relaxDeps(yamlEditor, relaxMode, pinnedDeps);
+      _removePathAndWorkspaceDependencies(yamlEditor, project.directory, workspaceMembers);
+      tempPubspec.writeAsStringSync(yamlEditor.toString());
+      logger.printStatus('Upgrade in $projectTempDir (for project: ${project.manifest.appName})');
+      await _pub.interactively(
+        <String>['upgrade', '--tighten', '-C', projectTempDir.path],
+        context: PubContext.updatePackages,
+        project: projectFactory.fromDirectory(projectTempDir),
+        command: 'update',
+      );
+
+      final ResolvedDependencies newDeps = _fetchDeps(YamlEditor(tempPubspec.readAsStringSync()));
+
+      deps.add((
+        project: project,
+        deps: ResolvedDependencies.mergeDeps(oldDeps, newDeps, cherryPicks),
+      ));
     }
 
-    final RelaxMode relaxMode = switch (cherryPicks.isNotEmpty) {
-      true => RelaxMode.strict,
-      false => relaxToAny ? RelaxMode.any : RelaxMode.caret,
-    };
-    _relaxDeps(yamlEditor, relaxMode, pinnedDeps);
-
-    tempPubspec.writeAsStringSync(yamlEditor.toString());
-
-    globals.printStatus('Upgrade in $tempDir');
-    await pub.interactively(
-      <String>['upgrade', '--tighten', '-C', tempDir.path],
-      context: PubContext.updatePackages,
-      project: FlutterProject.fromDirectory(tempDir),
-      command: 'update',
-    );
-
-    final ResolvedDependencies newDeps = _fetchDeps(YamlEditor(tempPubspec.readAsStringSync()));
-
-    final ResolvedDependencies deps = ResolvedDependencies.mergeDeps(oldDeps, newDeps, cherryPicks);
     tempDir.deleteSync(recursive: true);
     return deps;
+  }
+
+  /// Removes local path dependencies and workspace member dependencies from the
+  /// temporary pubspec before running `pub upgrade --tighten`.
+  ///
+  /// `_upgrade` runs `dart pub upgrade` inside an isolated temporary directory
+  /// where only the project's root `pubspec.yaml` is written. Workspace members
+  /// and local subpackages (e.g. `flutter_tools_core`) do not exist in the
+  /// temporary directory. Removing them from the temporary pubspec prevents
+  /// version solving failures caused by missing local paths or attempting to
+  /// resolve unreleased workspace subpackages from pub.dev. The actual path
+  /// dependencies and workspace definitions in the repository are preserved and
+  /// not affected by this removal.
+  void _removePathAndWorkspaceDependencies(
+    YamlEditor yamlEditor,
+    Directory projectDirectory,
+    Set<String> workspaceMembers,
+  ) {
+    final Directory subpackagesDir = projectDirectory.childDirectory('packages');
+    for (final dependencyType in <String>[
+      'dependencies',
+      'dev_dependencies',
+      'dependency_overrides',
+    ]) {
+      final YamlNode node = yamlEditor.parseAt(<String>[
+        dependencyType,
+      ], orElse: () => wrapAsYamlNode(null));
+      if (node is! YamlMap) {
+        continue;
+      }
+      final toRemove = <String>[];
+      for (final MapEntry<Object?, Object?> dep in node.entries) {
+        final Object? value = dep.value;
+        final packageName = dep.key! as String;
+        final bool isPathDependency = value is Map && value.containsKey('path');
+        final bool isWorkspaceMember =
+            workspaceMembers.contains(packageName) ||
+            (subpackagesDir.existsSync() &&
+                subpackagesDir.childDirectory(packageName).childFile(_pubspecName).existsSync());
+        if (isPathDependency || (value == null && isWorkspaceMember)) {
+          toRemove.add(packageName);
+        }
+      }
+      for (final packageName in toRemove) {
+        yamlEditor.remove(<String>[dependencyType, packageName]);
+      }
+    }
   }
 
   void _relaxDeps(YamlEditor yamlEditor, RelaxMode relaxMode, Map<String, String> fixedDeps) {
@@ -342,9 +478,10 @@ class UpdatePackagesCommand extends FlutterCommand {
   }
 
   void _verifyPubspecs(List<Directory> packages) {
-    globals.printStatus('Verifying pubspecs...');
+    final Logger logger = context.logger;
+    logger.printStatus('Verifying pubspecs...');
     for (final directory in packages) {
-      globals.printTrace('Reading pubspec.yaml from ${directory.path}');
+      logger.printTrace('Reading pubspec.yaml from ${directory.path}');
       final String pubspecString = directory.childFile(_pubspecName).readAsStringSync();
       _checkHash(pubspecString, directory);
     }
@@ -412,9 +549,10 @@ class UpdatePackagesCommand extends FlutterCommand {
   }
 
   void _writeHashesToPubspecs(List<Directory> packages) {
-    globals.printStatus('Writing hashes to pubspecs...');
+    final Logger logger = context.logger;
+    logger.printStatus('Writing hashes to pubspecs...');
     for (final directory in packages) {
-      globals.printTrace('Reading pubspec.yaml from ${directory.path}');
+      logger.printTrace('Reading pubspec.yaml from ${directory.path}');
       final File pubspecFile = directory.childFile(_pubspecName);
       String pubspec = pubspecFile.readAsStringSync();
       final String actualChecksum = _computeChecksum(pubspec);
@@ -430,7 +568,7 @@ class UpdatePackagesCommand extends FlutterCommand {
       }
       pubspecFile.writeAsStringSync(pubspec);
     }
-    globals.printStatus('All pubspecs are now up to date.');
+    logger.printStatus('All pubspecs are now up to date.');
   }
 
   String _computeChecksum(String pubspecString) {
@@ -471,6 +609,17 @@ class ResolvedDependencies {
   static const _devDependencies = 'dev_dependencies';
   final Map<String, Map<String, String>> data;
 
+  List<PackageVersion> toVersions() {
+    final versions = <PackageVersion>[];
+    for (final dependencyType in <String>[_dependencies, _devDependencies]) {
+      data[dependencyType] ??= <String, String>{};
+      for (final MapEntry(key: package, value: version) in data[dependencyType]!.entries) {
+        versions.add((package: package, version: version));
+      }
+    }
+    return versions;
+  }
+
   void forEach({
     required YamlEditor yamlEditor,
     required void Function(
@@ -496,7 +645,7 @@ class ResolvedDependencies {
   static ResolvedDependencies mergeDeps(
     ResolvedDependencies oldDeps,
     ResolvedDependencies newDeps,
-    List<CherryPick> cherryPicks,
+    List<PackageVersion> cherryPicks,
   ) {
     final mergedDeps = ResolvedDependencies(<String, Map<String, String>>{...newDeps.data});
     for (final MapEntry<String, Map<String, String>> entry in mergedDeps.data.entries) {
@@ -507,8 +656,8 @@ class ResolvedDependencies {
         final String newVersion = dep.value;
         final String? oldVersion =
             cherryPicks
-                .where((CherryPick pick) => pick.package == packageName)
-                .map((CherryPick pick) => pick.version)
+                .where((PackageVersion pick) => pick.package == packageName)
+                .map((PackageVersion pick) => pick.version)
                 .firstOrNull ??
             oldData?[packageName];
         mergedDeps.data[dependencyType]![packageName] = oldVersion?.startsWith('^') ?? false
@@ -520,7 +669,7 @@ class ResolvedDependencies {
   }
 }
 
-typedef CherryPick = ({String package, String version});
+typedef PackageVersion = ({String package, String version});
 
 /// How much dependencies should be relaxed when fetching new versions.
 enum RelaxMode {

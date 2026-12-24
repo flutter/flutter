@@ -4,6 +4,7 @@
 
 #include "impeller/renderer/backend/gles/buffer_bindings_gles.h"
 
+#include <cstdint>
 #include <cstring>
 #include <vector>
 
@@ -46,19 +47,24 @@ bool BufferBindingsGLES::RegisterVertexStageInput(
       }
       VertexAttribPointer attrib;
       attrib.index = input.location;
-      // Component counts must be 1, 2, 3 or 4. Do that validation now.
-      if (input.vec_size < 1u || input.vec_size > 4u) {
+      // The component count, GL type, and normalization all come from the
+      // attribute format, which also rejects component counts outside 1 to 4.
+      std::optional<VertexAttribGLES> format =
+          ToVertexAttribGLES(input.GetVertexAttributeFormat(),
+                             gl.GetCapabilities()->GetVertexFormatSupport());
+      if (!format.has_value()) {
+        VALIDATION_LOG << "Vertex attribute '" << input.name
+                       << "' has a format this device cannot read.";
         return false;
       }
-      attrib.size = input.vec_size;
-      auto type = ToVertexAttribType(input.type);
-      if (!type.has_value()) {
-        return false;
-      }
-      attrib.type = type.value();
-      attrib.normalized = GL_FALSE;
+      attrib.size = format->size;
+      attrib.type = format->type;
+      attrib.normalized = format->normalized;
+      attrib.integer = format->integer;
       attrib.offset = input.offset;
       attrib.stride = layout.stride;
+      attrib.vertex_attrib_divisor =
+          layout.input_rate == VertexInputRate::kInstance ? 1u : 0u;
       vertex_attrib_arrays[layout_i].push_back(attrib);
     }
   }
@@ -127,9 +133,13 @@ bool BufferBindingsGLES::ReadUniformsBindingsV3(const ProcTableGLES& gl,
 
     GLuint block_index = gl.GetUniformBlockIndex(program, name.data());
     gl.UniformBlockBinding(program_handle_, block_index, i);
+    GLint block_data_size = 0;
+    gl.GetActiveUniformBlockiv(program, i, GL_UNIFORM_BLOCK_DATA_SIZE,
+                               &block_data_size);
 
     ubo_locations_[std::string{name.data(), static_cast<size_t>(length)}] =
-        std::make_pair(block_index, i);
+        UBOInfo{static_cast<GLint>(block_index), static_cast<GLuint>(i),
+                block_data_size};
   }
   use_ubo_ = true;
   return ReadUniformsBindingsV2(gl, program);
@@ -193,9 +203,26 @@ bool BufferBindingsGLES::ReadUniformsBindingsV2(const ProcTableGLES& gl,
 
 bool BufferBindingsGLES::BindVertexAttributes(const ProcTableGLES& gl,
                                               size_t binding,
-                                              size_t vertex_offset) {
+                                              size_t vertex_offset,
+                                              size_t instance) {
   if (binding >= vertex_attrib_arrays_.size()) {
     return false;
+  }
+
+  // For an emulated instanced draw (instance > 0), a binding whose attributes
+  // are all vertex-rate (divisor 0) does not change across instances, so the
+  // state bound for instance 0 still applies. Skip the redundant re-binding.
+  if (instance > 0u) {
+    bool has_instance_rate = false;
+    for (const auto& array : vertex_attrib_arrays_[binding]) {
+      if (array.vertex_attrib_divisor != 0u) {
+        has_instance_rate = true;
+        break;
+      }
+    }
+    if (!has_instance_rate) {
+      return true;
+    }
   }
 
   if (!gl.GetCapabilities()->IsES()) {
@@ -206,16 +233,67 @@ bool BufferBindingsGLES::BindVertexAttributes(const ProcTableGLES& gl,
 
   for (const auto& array : vertex_attrib_arrays_[binding]) {
     gl.EnableVertexAttribArray(array.index);
-    gl.VertexAttribPointer(array.index,       // index
-                           array.size,        // size (must be 1, 2, 3, or 4)
-                           array.type,        // type
-                           array.normalized,  // normalized
-                           array.stride,      // stride
-                           reinterpret_cast<const GLvoid*>(static_cast<GLsizei>(
-                               vertex_offset + array.offset))  // pointer
-    );
+    // For an emulated instanced draw, an instance-rate attribute is
+    // re-pointed at instance `instance`, since there is no hardware divisor
+    // to advance it. A non-instanced or hardware-instanced draw passes
+    // instance 0 and lets the divisor (if any) do the stepping.
+    size_t attribute_offset = vertex_offset + array.offset;
+    if (array.vertex_attrib_divisor != 0u) {
+      attribute_offset += instance * static_cast<size_t>(array.stride);
+    }
+    const auto* pointer = reinterpret_cast<const GLvoid*>(
+        static_cast<uintptr_t>(attribute_offset));
+    if (array.integer) {
+      // Integer inputs take the unconverted path. There is no normalization
+      // argument, since the value reaches the shader as-is.
+      gl.VertexAttribIPointer(array.index,   // index
+                              array.size,    // size
+                              array.type,    // type
+                              array.stride,  // stride
+                              pointer        // ptr
+      );
+    } else {
+      gl.VertexAttribPointer(array.index,       // index
+                             array.size,        // size
+                             array.type,        // type
+                             array.normalized,  // normalized
+                             array.stride,      // stride
+                             pointer            // ptr
+      );
+    }
+    // Set the instancing divisor when the driver supports it. It is core
+    // on ES 3.0+ and comes from GL_EXT_instanced_arrays on ES 2.0. When
+    // unavailable, only per-vertex (divisor 0) bindings are possible,
+    // which is the default. Setting it for every attribute (including
+    // divisor 0) also clears any stale divisor left by a prior pipeline,
+    // which matters on ES, where there is no vertex array object.
+    if (gl.VertexAttribDivisor.IsAvailable()) {
+      gl.VertexAttribDivisor(array.index, array.vertex_attrib_divisor);
+    } else if (gl.VertexAttribDivisorEXT.IsAvailable()) {
+      gl.VertexAttribDivisorEXT(array.index, array.vertex_attrib_divisor);
+    }
   }
 
+  return true;
+}
+
+bool SamplerStateCache::ConfigureBoundTexture(const SamplerGLES& sampler,
+                                              const TextureGLES& texture,
+                                              const ProcTableGLES& gl) {
+  if (texture.IsWrapped()) {
+    return sampler.ConfigureBoundTexture(texture, gl);
+  }
+  const uint64_t sampler_key =
+      SamplerDescriptor::ToKey(sampler.GetDescriptor());
+  const HandleGLES& handle = texture.GetHandle();
+  auto it = configured_samplers_.find(handle);
+  if (it != configured_samplers_.end() && it->second == sampler_key) {
+    return true;
+  }
+  if (!sampler.ConfigureBoundTexture(texture, gl)) {
+    return false;
+  }
+  configured_samplers_[handle] = sampler_key;
   return true;
 }
 
@@ -224,19 +302,21 @@ bool BufferBindingsGLES::BindUniformData(
     const std::vector<TextureAndSampler>& bound_textures,
     const std::vector<BufferResource>& bound_buffers,
     Range texture_range,
-    Range buffer_range) {
+    Range buffer_range,
+    SamplerStateCache* sampler_cache) {
   for (auto i = 0u; i < buffer_range.length; i++) {
     if (!BindUniformBuffer(gl, bound_buffers[buffer_range.offset + i])) {
       return false;
     }
   }
   std::optional<size_t> next_unit_index =
-      BindTextures(gl, bound_textures, texture_range, ShaderStage::kVertex);
+      BindTextures(gl, bound_textures, texture_range, ShaderStage::kVertex,
+                   /*unit_start_index=*/0, sampler_cache);
   if (!next_unit_index.has_value()) {
     return false;
   }
   if (!BindTextures(gl, bound_textures, texture_range, ShaderStage::kFragment,
-                    *next_unit_index)
+                    *next_unit_index, sampler_cache)
            .has_value()) {
     return false;
   }
@@ -294,9 +374,8 @@ const std::vector<GLint>& BufferBindingsGLES::ComputeUniformLocations(
       continue;
     }
 
-    size_t element_count = member.array_elements.value_or(1);
-    const std::string member_key =
-        CreateUniformMemberKey(metadata->name, member.name, element_count > 1);
+    const std::string member_key = CreateUniformMemberKey(
+        metadata->name, member.name, member.array_elements.has_value());
     const absl::flat_hash_map<std::string, GLint>::iterator computed_location =
         uniform_locations_.find(member_key);
     if (computed_location == uniform_locations_.end()) {
@@ -332,22 +411,31 @@ bool BufferBindingsGLES::BindUniformBufferV3(
     const BufferView& buffer,
     const ShaderMetadata* metadata,
     const DeviceBufferGLES& device_buffer_gles) {
-  absl::flat_hash_map<std::string, std::pair<GLint, GLuint>>::iterator it =
-      ubo_locations_.find(metadata->name);
+  auto it = ubo_locations_.find(metadata->name);
   if (it == ubo_locations_.end()) {
+    // This should only happen if we have GLESv3 but are using v2 shaders,
+    // as GLESv3 shaders compiled by impeller always have
+    // **named** uniform buffer blocks
     return BindUniformBufferV2(gl, buffer, metadata, device_buffer_gles);
   }
-  const auto& [block_index, binding_point] = it->second;
+  const auto& ubo_info = it->second;
   if (!device_buffer_gles.BindAndUploadDataIfNecessary(
           DeviceBufferGLES::BindingType::kUniformBuffer)) {
     return false;
   }
-  auto handle = device_buffer_gles.GetHandle();
+  auto handle = device_buffer_gles.GetUniformHandle();
   if (!handle.has_value()) {
     return false;
   }
-  gl.BindBufferRange(GL_UNIFORM_BUFFER, binding_point, handle.value(),
-                     buffer.GetRange().offset, buffer.GetRange().length);
+  size_t length = std::max<size_t>(buffer.GetRange().length,
+                                   static_cast<size_t>(ubo_info.data_size));
+  if (buffer.GetRange().offset + length >
+      device_buffer_gles.GetDeviceBufferDescriptor().size) {
+    VALIDATION_LOG << "Uniform buffer range exceeds device buffer size.";
+    return false;
+  }
+  gl.BindBufferRange(GL_UNIFORM_BUFFER, ubo_info.binding_point, handle.value(),
+                     buffer.GetRange().offset, length);
   return true;
 }
 
@@ -375,17 +463,7 @@ bool BufferBindingsGLES::BindUniformBufferV2(
       continue;
     }
 
-    // The reflector/runtime stage data is confused as to whether 0 means
-    // no elements or whether it is not an array. Specifically:
-    //   * The built-in generated header files use std::nullopt to mean not
-    //   an array. Setting the array_elements count to 1 generates incorrect
-    //   code that tries to create 1 length arrays.
-    //   * The runtime stage flatbuffer serializes the std::nullopt as 0,
-    //     and thus needs to treat array length of 0 as a scalar element.
     size_t element_count = member.array_elements.value_or(1);
-    if (element_count == 0) {
-      element_count = 1;
-    }
     size_t element_stride = member.byte_length / element_count;
     auto* buffer_data =
         reinterpret_cast<const GLfloat*>(buffer_ptr + member.offset);
@@ -393,60 +471,52 @@ bool BufferBindingsGLES::BindUniformBufferV2(
     // When binding uniform arrays, the elements must be contiguous. Copy
     // the uniforms to a temp buffer to eliminate any padding needed by the
     // other backends if the array elements have padding.
-    std::vector<uint8_t> array_element_buffer;
     if (element_count > 1 && element_stride != member.size) {
-      array_element_buffer.resize(member.size * element_count);
+      array_element_scratch_.resize(member.size * element_count);
       for (size_t element_i = 0; element_i < element_count; element_i++) {
-        std::memcpy(array_element_buffer.data() + element_i * member.size,
+        std::memcpy(array_element_scratch_.data() + element_i * member.size,
                     reinterpret_cast<const char*>(buffer_data) +
                         element_i * element_stride,
                     member.size);
       }
       buffer_data =
-          reinterpret_cast<const GLfloat*>(array_element_buffer.data());
+          reinterpret_cast<const GLfloat*>(array_element_scratch_.data());
     }
 
     if (member.type != ShaderType::kFloat) {
-      VALIDATION_LOG << "Could not bind uniform buffer data for key: "
-                     << member.name << " : " << static_cast<int>(member.type);
+      VALIDATION_LOG << "Unsupported uniform data type for key: " << member.name
+                     << ", has type " << static_cast<int>(member.type)
+                     << ". Only float uniforms are supported.";
       return false;
     }
 
-    switch (member.size) {
-      case sizeof(Matrix):
-        gl.UniformMatrix4fv(location,       // location
-                            element_count,  // count
-                            GL_FALSE,       // normalize
-                            buffer_data     // data
-        );
-        continue;
-      case sizeof(Vector4):
-        gl.Uniform4fv(location,       // location
-                      element_count,  // count
-                      buffer_data     // data
-        );
-        continue;
-      case sizeof(Vector3):
-        gl.Uniform3fv(location,       // location
-                      element_count,  // count
-                      buffer_data     // data
-        );
-        continue;
-      case sizeof(Vector2):
-        gl.Uniform2fv(location,       // location
-                      element_count,  // count
-                      buffer_data     // data
-        );
-        continue;
-      case sizeof(Scalar):
-        gl.Uniform1fv(location,       // location
-                      element_count,  // count
-                      buffer_data     // data
-        );
-        continue;
-      default:
-        VALIDATION_LOG << "Invalid member size binding: " << member.size;
-        return false;
+    if (!member.float_type.has_value()) {
+      VALIDATION_LOG << "Float uniform should have a float type.";
+      return false;
+    }
+
+    switch (member.float_type.value()) {
+      case ShaderFloatType::kFloat:
+        gl.Uniform1fv(location, element_count, buffer_data);
+        break;
+      case ShaderFloatType::kVec2:
+        gl.Uniform2fv(location, element_count, buffer_data);
+        break;
+      case ShaderFloatType::kVec3:
+        gl.Uniform3fv(location, element_count, buffer_data);
+        break;
+      case ShaderFloatType::kVec4:
+        gl.Uniform4fv(location, element_count, buffer_data);
+        break;
+      case ShaderFloatType::kMat2:
+        gl.UniformMatrix2fv(location, element_count, GL_FALSE, buffer_data);
+        break;
+      case ShaderFloatType::kMat3:
+        gl.UniformMatrix3fv(location, element_count, GL_FALSE, buffer_data);
+        break;
+      case ShaderFloatType::kMat4:
+        gl.UniformMatrix4fv(location, element_count, GL_FALSE, buffer_data);
+        break;
     }
   }
   return true;
@@ -457,8 +527,10 @@ std::optional<size_t> BufferBindingsGLES::BindTextures(
     const std::vector<TextureAndSampler>& bound_textures,
     Range texture_range,
     ShaderStage stage,
-    size_t unit_start_index) {
+    size_t unit_start_index,
+    SamplerStateCache* sampler_cache) {
   size_t active_index = unit_start_index;
+  size_t stage_texture_count = 0;
   for (auto i = 0u; i < texture_range.length; i++) {
     const TextureAndSampler& data = bound_textures[texture_range.offset + i];
     if (data.stage != stage) {
@@ -479,9 +551,19 @@ std::optional<size_t> BufferBindingsGLES::BindTextures(
     //--------------------------------------------------------------------------
     /// Set the active texture unit.
     ///
-    if (active_index >= gl.GetCapabilities()->GetMaxTextureUnits(stage)) {
+    /// Units are a combined resource; the per-stage limits cap only how many
+    /// samplers one stage references, not the unit indices they bind to.
+    ///
+    stage_texture_count++;
+    if (stage_texture_count > gl.GetCapabilities()->GetMaxTextureUnits(stage)) {
       VALIDATION_LOG << "Texture units specified exceed the capabilities for "
                         "this shader stage.";
+      return std::nullopt;
+    }
+    if (active_index >=
+        gl.GetCapabilities()->max_combined_texture_image_units) {
+      VALIDATION_LOG << "Texture units specified exceed the combined texture "
+                        "unit limit.";
       return std::nullopt;
     }
     gl.ActiveTexture(GL_TEXTURE0 + active_index);
@@ -489,7 +571,13 @@ std::optional<size_t> BufferBindingsGLES::BindTextures(
     //--------------------------------------------------------------------------
     /// Bind the texture.
     ///
-    if (!texture_gles.Bind()) {
+    // The `texture_gles` reference is bound `const` because it is reached
+    // via a const view into the bound texture list, but `Bind()` mutates
+    // GLES-specific lazy-init bookkeeping (`slice_mip_initialized_`,
+    // `fence_`). The mutation is implementation detail of the GLES backend
+    // and is invisible to the higher abstraction; the `const_cast` is
+    // confined to this one call site.
+    if (!const_cast<TextureGLES&>(texture_gles).Bind()) {
       return std::nullopt;
     }
 
@@ -498,7 +586,12 @@ std::optional<size_t> BufferBindingsGLES::BindTextures(
     /// bound texture using that sampler.
     ///
     const auto& sampler_gles = SamplerGLES::Cast(*data.sampler);
-    if (!sampler_gles.ConfigureBoundTexture(texture_gles, gl)) {
+    const bool configured =
+        sampler_cache != nullptr
+            ? sampler_cache->ConfigureBoundTexture(sampler_gles, texture_gles,
+                                                   gl)
+            : sampler_gles.ConfigureBoundTexture(texture_gles, gl);
+    if (!configured) {
       return std::nullopt;
     }
 

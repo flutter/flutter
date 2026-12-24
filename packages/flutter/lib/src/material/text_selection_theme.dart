@@ -17,14 +17,15 @@ import 'theme.dart';
 // Examples can assume:
 // late BuildContext context;
 
-/// Defines the visual properties needed for text selection in [TextField] and
+/// Defines the text selection visual properties for descendant [TextField] and
 /// [SelectableText] widgets.
 ///
-/// Used by [TextSelectionTheme] to control the visual properties of text
-/// selection in a widget subtree.
+/// Descendant widgets obtain the current [TextSelectionThemeData] object using
+/// [TextSelectionTheme.of]. Instances of [TextSelectionThemeData] can be customized
+/// with [TextSelectionThemeData.copyWith].
 ///
-/// Use [TextSelectionTheme.of] to access the closest ancestor
-/// [TextSelectionTheme] of the current [BuildContext].
+/// Typically a [TextSelectionThemeData] is specified as part of the overall [Theme]
+/// with [ThemeData.textSelectionTheme].
 ///
 /// See also:
 ///
@@ -144,10 +145,8 @@ class TextSelectionThemeData with Diagnosticable {
 class TextSelectionTheme extends InheritedTheme {
   /// Creates a text selection theme widget that specifies the text
   /// selection properties for all widgets below it in the widget tree.
-  const TextSelectionTheme({super.key, required this.data, required Widget child})
-    : _child = child,
-      // See `get child` override below.
-      super(child: const _NullWidget());
+  const TextSelectionTheme({super.key, required this.data, required this._child})
+    : super(child: const _NullWidget());
 
   /// The properties for descendant [TextField] and [SelectableText] widgets.
   final TextSelectionThemeData data;

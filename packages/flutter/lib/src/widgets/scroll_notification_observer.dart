@@ -29,8 +29,8 @@ typedef ScrollNotificationCallback = void Function(ScrollNotification notificati
 class _ScrollNotificationObserverScope extends InheritedWidget {
   const _ScrollNotificationObserverScope({
     required super.child,
-    required ScrollNotificationObserverState scrollNotificationObserverState,
-  }) : _scrollNotificationObserverState = scrollNotificationObserverState;
+    required this._scrollNotificationObserverState,
+  });
 
   final ScrollNotificationObserverState _scrollNotificationObserverState;
 
@@ -192,8 +192,8 @@ class ScrollNotificationObserverState extends State<ScrollNotificationObserver> 
       return;
     }
 
-    final List<_ListenerEntry> localListeners = List<_ListenerEntry>.of(_listeners!);
-    for (final _ListenerEntry entry in localListeners) {
+    final localListeners = List<_ListenerEntry>.of(_listeners!);
+    for (final entry in localListeners) {
       try {
         if (entry.list != null) {
           entry.listener(notification);

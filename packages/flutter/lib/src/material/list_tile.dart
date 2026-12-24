@@ -31,6 +31,7 @@ import 'icon_button_theme.dart';
 import 'ink_decoration.dart';
 import 'ink_well.dart';
 import 'list_tile_theme.dart';
+import 'material.dart';
 import 'material_state.dart';
 import 'text_theme.dart';
 import 'theme.dart';
@@ -714,22 +715,28 @@ class ListTile extends StatelessWidget {
   ///  * [Feedback] for providing platform-specific feedback to certain actions.
   final bool? enableFeedback;
 
+  /// {@template flutter.material.ListTile.horizontalTitleGap}
   /// The horizontal gap between the titles and the leading/trailing widgets.
   ///
   /// If null, then the value of [ListTileTheme.horizontalTitleGap] is used. If
   /// that is also null, then a default value of 16 is used.
+  /// {@endtemplate}
   final double? horizontalTitleGap;
 
+  /// {@template flutter.material.ListTile.minVerticalPadding}
   /// The minimum padding on the top and bottom of the title and subtitle widgets.
   ///
   /// If null, then the value of [ListTileTheme.minVerticalPadding] is used. If
   /// that is also null, then a default value of 4 is used.
+  /// {@endtemplate}
   final double? minVerticalPadding;
 
+  /// {@template flutter.material.ListTile.minLeadingWidth}
   /// The minimum width allocated for the [ListTile.leading] widget.
   ///
   /// If null, then the value of [ListTileTheme.minLeadingWidth] is used. If
   /// that is also null, then a default value of 40 is used.
+  /// {@endtemplate}
   final double? minLeadingWidth;
 
   /// {@template flutter.material.ListTile.minTileHeight}
@@ -801,17 +808,6 @@ class ListTile extends StatelessWidget {
     return dense ?? tileTheme.dense ?? theme.listTileTheme.dense ?? false;
   }
 
-  Color _tileBackgroundColor(
-    ThemeData theme,
-    ListTileThemeData tileTheme,
-    ListTileThemeData defaults,
-  ) {
-    final Color? color = selected
-        ? selectedTileColor ?? tileTheme.selectedTileColor ?? theme.listTileTheme.selectedTileColor
-        : tileColor ?? tileTheme.tileColor ?? theme.listTileTheme.tileColor;
-    return color ?? defaults.tileColor!;
-  }
-
   @override
   Widget build(BuildContext context) {
     assert(debugCheckHasMaterial(context));
@@ -823,9 +819,22 @@ class ListTile extends StatelessWidget {
     final ListTileThemeData defaults = theme.useMaterial3
         ? _LisTileDefaultsM3(context)
         : _LisTileDefaultsM2(context, listTileStyle);
-    final Set<MaterialState> states = <MaterialState>{
-      if (!enabled) MaterialState.disabled,
-      if (selected) MaterialState.selected,
+
+    final Color backgroundColor =
+        tileColor ?? tileTheme.tileColor ?? theme.listTileTheme.tileColor ?? defaults.tileColor!;
+    final Color selectedBackgroundColor =
+        selectedTileColor ??
+        tileTheme.selectedTileColor ??
+        theme.listTileTheme.selectedTileColor ??
+        defaults.tileColor!;
+    final effectiveTileColor = selected ? selectedBackgroundColor : backgroundColor;
+    final bool hasOpaqueBackground = backgroundColor.alpha > 0 || selectedBackgroundColor.alpha > 0;
+    if (onTap != null || onLongPress != null || hasOpaqueBackground) {
+      assert(_debugCheckBackgroundIsHidden(context));
+    }
+    final states = <WidgetState>{
+      if (!enabled) WidgetState.disabled,
+      if (selected) WidgetState.selected,
     };
 
     Color? resolveColor(
@@ -879,8 +888,8 @@ class ListTile extends StatelessWidget {
           defaults.textColor,
           theme.disabledColor,
         );
-    final IconThemeData iconThemeData = IconThemeData(color: effectiveIconColor);
-    final IconButtonThemeData iconButtonThemeData = IconButtonThemeData(
+    final iconThemeData = IconThemeData(color: effectiveIconColor);
+    final iconButtonThemeData = IconButtonThemeData(
       style:
           IconButtonTheme.of(context).style?.copyWith(
             foregroundColor: WidgetStatePropertyAll<Color?>(effectiveIconButtonColor),
@@ -894,7 +903,7 @@ class ListTile extends StatelessWidget {
           leadingAndTrailingTextStyle ??
           tileTheme.leadingAndTrailingTextStyle ??
           defaults.leadingAndTrailingTextStyle!;
-      final Color? leadingAndTrailingTextColor = effectiveColor;
+      final leadingAndTrailingTextColor = effectiveColor;
       leadingAndTrailingStyle = leadingAndTrailingStyle.copyWith(
         color: leadingAndTrailingTextColor,
       );
@@ -910,7 +919,7 @@ class ListTile extends StatelessWidget {
     }
 
     TextStyle titleStyle = titleTextStyle ?? tileTheme.titleTextStyle ?? defaults.titleTextStyle!;
-    final Color? titleColor = effectiveColor;
+    final titleColor = effectiveColor;
     titleStyle = titleStyle.copyWith(
       color: titleColor,
       fontSize: _isDenseLayout(theme, tileTheme) ? 13.0 : null,
@@ -926,7 +935,7 @@ class ListTile extends StatelessWidget {
     if (subtitle != null) {
       subtitleStyle =
           subtitleTextStyle ?? tileTheme.subtitleTextStyle ?? defaults.subtitleTextStyle!;
-      final Color? subtitleColor = effectiveColor;
+      final subtitleColor = effectiveColor;
       subtitleStyle = subtitleStyle.copyWith(
         color: subtitleColor,
         fontSize: _isDenseLayout(theme, tileTheme) ? 12.0 : null,
@@ -954,13 +963,13 @@ class ListTile extends StatelessWidget {
         defaults.contentPadding!.resolve(textDirection);
 
     // Show basic cursor when ListTile isn't enabled or gesture callbacks are null.
-    final Set<MaterialState> mouseStates = <MaterialState>{
-      if (!enabled || (onTap == null && onLongPress == null)) MaterialState.disabled,
+    final mouseStates = <WidgetState>{
+      if (!enabled || (onTap == null && onLongPress == null)) WidgetState.disabled,
     };
     final MouseCursor effectiveMouseCursor =
         WidgetStateProperty.resolveAs<MouseCursor?>(mouseCursor, mouseStates) ??
         tileTheme.mouseCursor?.resolve(mouseStates) ??
-        MaterialStateMouseCursor.clickable.resolve(mouseStates);
+        WidgetStateMouseCursor.clickable.resolve(mouseStates);
 
     final ListTileTitleAlignment effectiveTitleAlignment =
         titleAlignment ??
@@ -990,7 +999,7 @@ class ListTile extends StatelessWidget {
         child: Ink(
           decoration: ShapeDecoration(
             shape: shape ?? tileTheme.shape ?? const Border(),
-            color: _tileBackgroundColor(theme, tileTheme, defaults),
+            color: effectiveTileColor,
           ),
           child: SafeArea(
             top: false,
@@ -1134,6 +1143,62 @@ class ListTile extends StatelessWidget {
       ),
     );
   }
+
+  bool _debugCheckBackgroundIsHidden(BuildContext context) {
+    assert(() {
+      final Widget? intermediateWidget = _findIntermediateWidget(context);
+      if (intermediateWidget != null) {
+        FlutterError.reportError(
+          FlutterErrorDetails(
+            exception: FlutterError.fromParts(<DiagnosticsNode>[
+              ErrorSummary('ListTile background color or ink splashes may be invisible.'),
+              ErrorDescription(
+                'The ListTile is wrapped in a ${intermediateWidget.runtimeType} that has a background color. '
+                'Because ListTile paints its background and ink splashes on the nearest Material ancestor, '
+                'this ${intermediateWidget.runtimeType} will hide those effects.',
+              ),
+              ErrorHint(
+                'To fix this, wrap the ListTile in its own Material widget, '
+                'or remove the background color from the intermediate ${intermediateWidget.runtimeType}.',
+              ),
+            ]),
+            informationCollector: () => <DiagnosticsNode>[
+              DiagnosticsProperty<ListTile>('ListTile', this, expandableValue: true),
+              DiagnosticsProperty<Widget>(
+                '${intermediateWidget.runtimeType}',
+                intermediateWidget,
+                expandableValue: true,
+              ),
+            ],
+          ),
+        );
+      }
+      return true;
+    }());
+    return true;
+  }
+
+  Widget? _findIntermediateWidget(BuildContext context) {
+    Widget? intermediateWidget;
+    (context as Element).visitAncestorElements((Element ancestor) {
+      if (ancestor.widget is Material) {
+        return false;
+      }
+      final Widget widget = ancestor.widget;
+      final Color? color = switch (widget) {
+        ColoredBox(:final Color color) => color,
+        DecoratedBox(decoration: BoxDecoration(:final Color? color)) => color,
+        DecoratedBox(decoration: ShapeDecoration(:final Color? color)) => color,
+        _ => null,
+      };
+      if (color != null && color.a > 0) {
+        intermediateWidget = widget;
+        return false;
+      }
+      return true;
+    });
+    return intermediateWidget;
+  }
 }
 
 class _IndividualOverrides extends WidgetStateProperty<Color?> {
@@ -1150,14 +1215,14 @@ class _IndividualOverrides extends WidgetStateProperty<Color?> {
   final Color? disabledColor;
 
   @override
-  Color? resolve(Set<MaterialState> states) {
-    if (explicitColor is MaterialStateColor) {
+  Color? resolve(Set<WidgetState> states) {
+    if (explicitColor is WidgetStateColor) {
       return WidgetStateProperty.resolveAs<Color?>(explicitColor, states);
     }
-    if (states.contains(MaterialState.disabled)) {
+    if (states.contains(WidgetState.disabled)) {
       return disabledColor;
     }
-    if (states.contains(MaterialState.selected)) {
+    if (states.contains(WidgetState.selected)) {
       return selectedColor;
     }
     return enabledColor;
@@ -1252,28 +1317,18 @@ class _ListTile extends SlottedMultiChildRenderObjectWidget<_ListTileSlot, Rende
 class _RenderListTile extends RenderBox
     with SlottedContainerRenderObjectMixin<_ListTileSlot, RenderBox> {
   _RenderListTile({
-    required bool isDense,
-    required VisualDensity visualDensity,
-    required bool isThreeLine,
-    required TextDirection textDirection,
-    required TextBaseline titleBaselineType,
-    TextBaseline? subtitleBaselineType,
-    required double horizontalTitleGap,
-    required double minVerticalPadding,
-    required double minLeadingWidth,
-    double? minTileHeight,
-    required ListTileTitleAlignment titleAlignment,
-  }) : _isDense = isDense,
-       _visualDensity = visualDensity,
-       _isThreeLine = isThreeLine,
-       _textDirection = textDirection,
-       _titleBaselineType = titleBaselineType,
-       _subtitleBaselineType = subtitleBaselineType,
-       _horizontalTitleGap = horizontalTitleGap,
-       _minVerticalPadding = minVerticalPadding,
-       _minLeadingWidth = minLeadingWidth,
-       _minTileHeight = minTileHeight,
-       _titleAlignment = titleAlignment;
+    required this._isDense,
+    required this._visualDensity,
+    required this._isThreeLine,
+    required this._textDirection,
+    required this._titleBaselineType,
+    this._subtitleBaselineType,
+    required this._horizontalTitleGap,
+    required this._minVerticalPadding,
+    required this._minLeadingWidth,
+    this._minTileHeight,
+    required this._titleAlignment,
+  });
 
   RenderBox? get leading => childForSlot(_ListTileSlot.leading);
   RenderBox get title => childForSlot(_ListTileSlot.title)!;
@@ -1449,10 +1504,16 @@ class _RenderListTile extends RenderBox
 
   @override
   double computeMinIntrinsicHeight(double width) {
-    return math.max(
-      _targetTileHeight,
-      title.getMinIntrinsicHeight(width) + (subtitle?.getMinIntrinsicHeight(width) ?? 0.0),
-    );
+    final double titleMinHeight = title.getMinIntrinsicHeight(width);
+    final double? subtitleMinHeight = subtitle?.getMinIntrinsicHeight(width);
+
+    const topAndBottomPaddingMultiplier = 2;
+    final double contentHeight =
+        titleMinHeight +
+        (subtitleMinHeight ?? 0.0) +
+        topAndBottomPaddingMultiplier * _minVerticalPadding;
+
+    return math.max(_targetTileHeight, contentHeight);
   }
 
   @override
@@ -1462,7 +1523,7 @@ class _RenderListTile extends RenderBox
 
   @override
   double? computeDistanceToActualBaseline(TextBaseline baseline) {
-    final BoxParentData parentData = title.parentData! as BoxParentData;
+    final parentData = title.parentData! as BoxParentData;
     final BaselineOffset offset =
         BaselineOffset(title.getDistanceToActualBaseline(baseline)) + parentData.offset.dy;
     return offset.offset;
@@ -1478,7 +1539,7 @@ class _RenderListTile extends RenderBox
   );
 
   static void _positionBox(RenderBox box, Offset offset) {
-    final BoxParentData parentData = box.parentData! as BoxParentData;
+    final parentData = box.parentData! as BoxParentData;
     parentData.offset = offset;
   }
 
@@ -1667,7 +1728,7 @@ class _RenderListTile extends RenderBox
   void paint(PaintingContext context, Offset offset) {
     void doPaint(RenderBox? child) {
       if (child != null) {
-        final BoxParentData parentData = child.parentData! as BoxParentData;
+        final parentData = child.parentData! as BoxParentData;
         context.paintChild(child, parentData.offset + offset);
       }
     }
@@ -1684,7 +1745,7 @@ class _RenderListTile extends RenderBox
   @override
   bool hitTestChildren(BoxHitTestResult result, {required Offset position}) {
     for (final RenderBox child in children) {
-      final BoxParentData parentData = child.parentData! as BoxParentData;
+      final parentData = child.parentData! as BoxParentData;
       final bool isHit = result.addWithPaintOffset(
         offset: parentData.offset,
         position: position,
@@ -1750,6 +1811,8 @@ class _LisTileDefaultsM2 extends ListTileThemeData {
 // "END GENERATED" comments are generated from data in the Material
 // Design token database by the script:
 //   dev/tools/gen_defaults/bin/gen_defaults.dart.
+// This script has been removed; Material defaults generation has moved to
+// the material_ui package in flutter/packages.
 
 // dart format off
 class _LisTileDefaultsM3 extends ListTileThemeData {

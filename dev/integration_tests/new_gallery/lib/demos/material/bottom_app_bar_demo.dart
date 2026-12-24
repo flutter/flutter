@@ -4,6 +4,7 @@
 
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+
 import '../../gallery_localizations.dart';
 
 // BEGIN bottomAppBarDemo
@@ -116,18 +117,17 @@ class _BottomAppBarDemoState extends State<BottomAppBarDemo> with RestorationMix
           ),
         ],
       ),
-      floatingActionButton:
-          _showFab.value
-              ? Semantics(
-                container: true,
-                sortKey: const OrdinalSortKey(0),
-                child: FloatingActionButton(
-                  onPressed: () {},
-                  tooltip: localizations.buttonTextCreate,
-                  child: const Icon(Icons.add),
-                ),
-              )
-              : null,
+      floatingActionButton: _showFab.value
+          ? Semantics(
+              container: true,
+              sortKey: const OrdinalSortKey(0),
+              child: FloatingActionButton(
+                onPressed: () {},
+                tooltip: localizations.buttonTextCreate,
+                child: const Icon(Icons.add),
+              ),
+            )
+          : null,
       floatingActionButtonLocation: _fabLocations[_currentFabLocation.value],
       bottomNavigationBar: _DemoBottomAppBar(
         fabLocation: _fabLocations[_currentFabLocation.value],

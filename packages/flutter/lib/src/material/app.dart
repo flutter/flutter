@@ -63,7 +63,16 @@ enum ThemeMode {
   light,
 
   /// Always use the dark mode (if available) regardless of system preference.
-  dark,
+  dark;
+
+  /// Whether this theme mode follows the system setting.
+  bool get isSystem => this == ThemeMode.system;
+
+  /// Whether this theme mode forces light mode.
+  bool get isLight => this == ThemeMode.light;
+
+  /// Whether this theme mode forces dark mode.
+  bool get isDark => this == ThemeMode.dark;
 }
 
 /// An application that uses Material Design.
@@ -93,7 +102,7 @@ enum ThemeMode {
 /// If a [Navigator] is created, at least one of these options must handle the
 /// `/` route, since it is used when an invalid [initialRoute] is specified on
 /// startup (e.g. by another application launching this one with an intent on
-/// Android; see [dart:ui.PlatformDispatcher.defaultRouteName]).
+/// Android; see [ui.PlatformDispatcher.defaultRouteName]).
 ///
 /// This widget also configures the observer of the top-level [Navigator] (if
 /// any) to perform [Hero] animations.
@@ -403,7 +412,7 @@ class MaterialApp extends StatefulWidget {
   /// version of the user interface can also be specified. [themeMode] will
   /// control which theme will be used if a [darkTheme] is provided.
   ///
-  /// The default value of this property is the value of [ThemeData.light()].
+  /// The default value of this property is the value of [ThemeData.light].
   ///
   /// See also:
   ///
@@ -425,7 +434,7 @@ class MaterialApp extends StatefulWidget {
   /// This theme should have a [ThemeData.brightness] set to [Brightness.dark].
   ///
   /// Uses [theme] instead when null. Defaults to the value of
-  /// [ThemeData.light()] when both [darkTheme] and [theme] are null.
+  /// [ThemeData.light] when both [darkTheme] and [theme] are null.
   ///
   /// See also:
   ///
@@ -925,7 +934,7 @@ class _MaterialAppState extends State<MaterialApp> {
   // _MaterialLocalizationsDelegate.
   Iterable<LocalizationsDelegate<dynamic>> get _localizationsDelegates {
     return <LocalizationsDelegate<dynamic>>[
-      if (widget.localizationsDelegates != null) ...widget.localizationsDelegates!,
+      ...?widget.localizationsDelegates,
       DefaultMaterialLocalizations.delegate,
       DefaultCupertinoLocalizations.delegate,
     ];
@@ -1137,17 +1146,6 @@ class _MaterialAppState extends State<MaterialApp> {
   @override
   Widget build(BuildContext context) {
     Widget result = _buildWidgetApp(context);
-    result = Focus(
-      canRequestFocus: false,
-      onKeyEvent: (FocusNode node, KeyEvent event) {
-        if ((event is! KeyDownEvent && event is! KeyRepeatEvent) ||
-            event.logicalKey != LogicalKeyboardKey.escape) {
-          return KeyEventResult.ignored;
-        }
-        return Tooltip.dismissAllToolTips() ? KeyEventResult.handled : KeyEventResult.ignored;
-      },
-      child: result,
-    );
     assert(() {
       if (widget.debugShowMaterialGrid) {
         result = GridPaper(

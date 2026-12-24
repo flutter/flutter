@@ -4,6 +4,7 @@
 
 import 'dart:convert';
 import 'dart:io';
+
 import 'package:http/http.dart' as http;
 import 'package:meta/meta.dart' show immutable;
 import 'package:path/path.dart' as path;
@@ -81,7 +82,7 @@ Future<String> _tryCached(
   bool forceRefresh,
   AsyncGetter<String> ifNotExist,
 ) async {
-  final File cacheFile = File(cachePath);
+  final cacheFile = File(cachePath);
   if (!forceRefresh && cacheFile.existsSync()) {
     try {
       final String result = cacheFile.readAsStringSync();
@@ -101,7 +102,7 @@ Future<String> _tryCached(
   } catch (exception) {
     print('Error writing GitHub cache. Details: $exception');
   } finally {
-    sink?.close();
+    await sink?.close();
   }
   return result;
 }
@@ -158,7 +159,7 @@ _GitHubFile _jsonGetGithubFile(JsonContext<JsonArray> files, int index) {
 /// have been escaped or empty.
 String _parsePrintable(String rawString, int isDeadKey) {
   // Parse a char represented in unicode hex, such as \u001b.
-  final RegExp hexParser = RegExp(r'^\\u([0-9a-fA-F]+)$');
+  final hexParser = RegExp(r'^\\u([0-9a-fA-F]+)$');
 
   if (isDeadKey != 0) {
     return LayoutEntry.kDeadKey;
@@ -196,16 +197,16 @@ LayoutPlatform _platformFromGithubString(String origin) {
 
 /// Parses a single layout file.
 Layout _parseLayoutFromGithubFile(_GitHubFile file) {
-  final Map<String, LayoutEntry> entries = <String, LayoutEntry>{};
+  final entries = <String, LayoutEntry>{};
 
   // Parse a line that looks like the following, and get its key as well as
   // the content within the square bracket.
   //
   //    F19: [],
   //    KeyZ: ['y', 'Y', '', '', 0, 'VK_Y'],
-  final RegExp lineParser = RegExp(r'^[ \t]*(.+?): \[(.*)\],$');
+  final lineParser = RegExp(r'^[ \t]*(.+?): \[(.*)\],$');
   // Parse each child of the content within the square bracket.
-  final RegExp listParser = RegExp(r"^'(.*?)', '(.*?)', '(.*?)', '(.*?)', (\d)(?:, '(.+)')?$");
+  final listParser = RegExp(r"^'(.*?)', '(.*?)', '(.*?)', '(.*?)', (\d)(?:, '(.+)')?$");
   file.content.split('\n').forEach((String line) {
     final RegExpMatch? lineMatch = lineParser.firstMatch(line);
     if (lineMatch == null) {
@@ -242,7 +243,7 @@ Layout _parseLayoutFromGithubFile(_GitHubFile file) {
   }
 
   // Parse the file name, which looks like "en-belgian.win.ts".
-  final RegExp fileNameParser = RegExp(r'^([^.]+)\.([^.]+)\.ts$');
+  final fileNameParser = RegExp(r'^([^.]+)\.([^.]+)\.ts$');
   late final Layout layout;
   try {
     final RegExpMatch? match = fileNameParser.firstMatch(file.name);
@@ -321,7 +322,7 @@ Future<GithubResult> fetchFromGithub({
   // Layouts must be sorted to ensure that the output file has a fixed order.
   final List<Layout> layouts = files.map(_parseLayoutFromGithubFile).toList()..sort(_sortLayout);
 
-  final String url = 'https://github.com/microsoft/vscode/tree/$commitId/$_githubTargetFolder';
+  final url = 'https://github.com/microsoft/vscode/tree/$commitId/$_githubTargetFolder';
   return GithubResult(layouts, url);
 
   //

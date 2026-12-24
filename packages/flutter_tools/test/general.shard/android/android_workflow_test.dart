@@ -2,6 +2,8 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+import 'dart:async';
+
 import 'package:file/memory.dart';
 import 'package:flutter_tools/src/android/android_sdk.dart';
 import 'package:flutter_tools/src/android/android_workflow.dart';
@@ -13,11 +15,10 @@ import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/base/user_messages.dart';
 import 'package:flutter_tools/src/base/version.dart';
-import 'package:flutter_tools/src/doctor_validator.dart';
+import 'package:flutter_tools_core/flutter_tools_core.dart';
 import 'package:test/fake.dart';
 
 import '../../src/common.dart';
-import '../../src/context.dart';
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart';
 
@@ -37,20 +38,23 @@ void main() {
     stdio = FakeStdio();
   });
 
-  testWithoutContext('AndroidWorkflow handles a null AndroidSDK', () {
-    final androidWorkflow = AndroidWorkflow(featureFlags: TestFeatureFlags(), androidSdk: null);
+  test('AndroidWorkflow handles a null AndroidSDK', () {
+    final androidWorkflow = AndroidWorkflow(
+      featureFlags: TestFeatureFlags(),
+      androidSdkBuilder: () => null,
+    );
 
     expect(androidWorkflow.canLaunchDevices, false);
     expect(androidWorkflow.canListDevices, false);
     expect(androidWorkflow.canListEmulators, false);
   });
 
-  testWithoutContext('AndroidWorkflow handles a null adb', () {
+  test('AndroidWorkflow handles a null adb', () {
     final androidSdk = FakeAndroidSdk();
     androidSdk.adbPath = null;
     final androidWorkflow = AndroidWorkflow(
       featureFlags: TestFeatureFlags(),
-      androidSdk: androidSdk,
+      androidSdkBuilder: () => androidSdk,
     );
 
     expect(androidWorkflow.canLaunchDevices, false);
@@ -59,12 +63,12 @@ void main() {
   });
 
   // Android SDK is actually supported on Linux Arm64 hosts.
-  testWithoutContext('Support for Android SDK on Linux Arm Hosts', () {
+  test('Support for Android SDK on Linux Arm Hosts', () {
     final androidSdk = FakeAndroidSdk();
     androidSdk.adbPath = null;
     final androidWorkflow = AndroidWorkflow(
       featureFlags: TestFeatureFlags(),
-      androidSdk: androidSdk,
+      androidSdkBuilder: () => androidSdk,
     );
 
     expect(androidWorkflow.appliesToHostPlatform, isTrue);
@@ -73,12 +77,12 @@ void main() {
     expect(androidWorkflow.canListEmulators, isFalse);
   });
 
-  testWithoutContext('AndroidWorkflow is disabled if feature is disabled', () {
+  test('AndroidWorkflow is disabled if feature is disabled', () {
     final androidSdk = FakeAndroidSdk();
     androidSdk.adbPath = 'path/to/adb';
     final androidWorkflow = AndroidWorkflow(
       featureFlags: TestFeatureFlags(isAndroidEnabled: false),
-      androidSdk: androidSdk,
+      androidSdkBuilder: () => androidSdk,
     );
 
     expect(androidWorkflow.appliesToHostPlatform, false);
@@ -87,12 +91,12 @@ void main() {
     expect(androidWorkflow.canListEmulators, false);
   });
 
-  testWithoutContext('AndroidWorkflow cannot list emulators if emulatorPath is null', () {
+  test('AndroidWorkflow cannot list emulators if emulatorPath is null', () {
     final androidSdk = FakeAndroidSdk();
     androidSdk.adbPath = 'path/to/adb';
     final androidWorkflow = AndroidWorkflow(
       featureFlags: TestFeatureFlags(),
-      androidSdk: androidSdk,
+      androidSdkBuilder: () => androidSdk,
     );
 
     expect(androidWorkflow.appliesToHostPlatform, true);
@@ -101,13 +105,13 @@ void main() {
     expect(androidWorkflow.canListEmulators, false);
   });
 
-  testWithoutContext('AndroidWorkflow can list emulators', () {
+  test('AndroidWorkflow can list emulators', () {
     final androidSdk = FakeAndroidSdk();
     androidSdk.adbPath = 'path/to/adb';
     androidSdk.emulatorPath = 'path/to/emulator';
     final androidWorkflow = AndroidWorkflow(
       featureFlags: TestFeatureFlags(),
-      androidSdk: androidSdk,
+      androidSdkBuilder: () => androidSdk,
     );
 
     expect(androidWorkflow.appliesToHostPlatform, true);
@@ -116,73 +120,64 @@ void main() {
     expect(androidWorkflow.canListEmulators, true);
   });
 
-  testWithoutContext(
-    'licensesAccepted returns LicensesAccepted.unknown if cannot find sdkmanager',
-    () async {
-      sdk.sdkManagerPath = '/foo/bar/sdkmanager';
-      processManager.excludedExecutables.add('/foo/bar/sdkmanager');
-      final licenseValidator = AndroidLicenseValidator(
-        java: FakeJava(),
-        androidSdk: sdk,
-        processManager: processManager,
-        platform: FakePlatform(environment: <String, String>{'HOME': '/home/me'}),
-        stdio: stdio,
-        logger: BufferLogger.test(),
-        userMessages: UserMessages(),
-      );
-      final LicensesAccepted licenseStatus = await licenseValidator.licensesAccepted;
+  test('licensesAccepted returns LicensesAccepted.unknown if cannot find sdkmanager', () async {
+    sdk.sdkManagerPath = '/foo/bar/sdkmanager';
+    processManager.excludedExecutables.add('/foo/bar/sdkmanager');
+    final licenseValidator = AndroidLicenseValidator(
+      java: FakeJava(),
+      androidSdk: sdk,
+      processManager: processManager,
+      platform: FakePlatform(environment: <String, String>{'HOME': '/home/me'}),
+      stdio: stdio,
+      logger: BufferLogger.test(),
+      userMessages: UserMessages(),
+    );
+    final LicensesAccepted licenseStatus = await licenseValidator.licensesAccepted;
 
-      expect(licenseStatus, LicensesAccepted.unknown);
-    },
-  );
+    expect(licenseStatus, LicensesAccepted.unknown);
+  });
 
-  testWithoutContext(
-    'licensesAccepted returns LicensesAccepted.unknown if cannot run sdkmanager',
-    () async {
-      sdk.sdkManagerPath = '/foo/bar/sdkmanager';
-      processManager.excludedExecutables.add('/foo/bar/sdkmanager');
-      final licenseValidator = AndroidLicenseValidator(
-        java: FakeJava(),
-        androidSdk: sdk,
-        processManager: processManager,
-        platform: FakePlatform(environment: <String, String>{'HOME': '/home/me'}),
-        stdio: stdio,
-        logger: BufferLogger.test(),
-        userMessages: UserMessages(),
-      );
-      final LicensesAccepted licenseStatus = await licenseValidator.licensesAccepted;
+  test('licensesAccepted returns LicensesAccepted.unknown if cannot run sdkmanager', () async {
+    sdk.sdkManagerPath = '/foo/bar/sdkmanager';
+    processManager.excludedExecutables.add('/foo/bar/sdkmanager');
+    final licenseValidator = AndroidLicenseValidator(
+      java: FakeJava(),
+      androidSdk: sdk,
+      processManager: processManager,
+      platform: FakePlatform(environment: <String, String>{'HOME': '/home/me'}),
+      stdio: stdio,
+      logger: BufferLogger.test(),
+      userMessages: UserMessages(),
+    );
+    final LicensesAccepted licenseStatus = await licenseValidator.licensesAccepted;
 
-      expect(licenseStatus, LicensesAccepted.unknown);
-    },
-  );
+    expect(licenseStatus, LicensesAccepted.unknown);
+  });
 
-  testWithoutContext(
-    'licensesAccepted returns LicensesAccepted.unknown if cannot write to sdkmanager',
-    () async {
-      sdk.sdkManagerPath = '/foo/bar/sdkmanager';
-      processManager.addCommand(
-        FakeCommand(
-          command: <String>[sdk.sdkManagerPath!, '--licenses'],
-          stdin: IOSink(ClosedStdinController()),
-        ),
-      );
-      final licenseValidator = AndroidLicenseValidator(
-        java: FakeJava(),
-        androidSdk: sdk,
-        processManager: processManager,
-        platform: FakePlatform(environment: <String, String>{'HOME': '/home/me'}),
-        stdio: stdio,
-        logger: BufferLogger.test(),
-        userMessages: UserMessages(),
-      );
-      final LicensesAccepted licenseStatus = await licenseValidator.licensesAccepted;
+  test('licensesAccepted returns LicensesAccepted.unknown if cannot write to sdkmanager', () async {
+    sdk.sdkManagerPath = '/foo/bar/sdkmanager';
+    processManager.addCommand(
+      FakeCommand(
+        command: <String>[sdk.sdkManagerPath!, '--licenses'],
+        stdin: IOSink(ClosedStdinController()),
+      ),
+    );
+    final licenseValidator = AndroidLicenseValidator(
+      java: FakeJava(),
+      androidSdk: sdk,
+      processManager: processManager,
+      platform: FakePlatform(environment: <String, String>{'HOME': '/home/me'}),
+      stdio: stdio,
+      logger: BufferLogger.test(),
+      userMessages: UserMessages(),
+    );
+    final LicensesAccepted licenseStatus = await licenseValidator.licensesAccepted;
 
-      expect(licenseStatus, LicensesAccepted.unknown);
-      expect(processManager, hasNoRemainingExpectations);
-    },
-  );
+    expect(licenseStatus, LicensesAccepted.unknown);
+    expect(processManager, hasNoRemainingExpectations);
+  });
 
-  testWithoutContext('licensesAccepted handles garbage/no output', () async {
+  test('licensesAccepted handles garbage/no output', () async {
     sdk.sdkManagerPath = '/foo/bar/sdkmanager';
     processManager.addCommand(
       const FakeCommand(
@@ -204,7 +199,7 @@ void main() {
     expect(result, LicensesAccepted.unknown);
   });
 
-  testWithoutContext('licensesAccepted works for all licenses accepted', () async {
+  test('licensesAccepted works for all licenses accepted', () async {
     sdk.sdkManagerPath = '/foo/bar/sdkmanager';
     const output = '''
 [=======================================] 100% Computing updates...
@@ -228,7 +223,7 @@ All SDK package licenses accepted.
     expect(result, LicensesAccepted.all);
   });
 
-  testWithoutContext('licensesAccepted sets environment for finding java', () async {
+  test('licensesAccepted sets environment for finding java', () async {
     final Java java = FakeJava();
     sdk.sdkManagerPath = '/foo/bar/sdkmanager';
     processManager.addCommand(
@@ -255,7 +250,7 @@ All SDK package licenses accepted.
     expect(licenseStatus, LicensesAccepted.all);
   });
 
-  testWithoutContext('licensesAccepted works for some licenses accepted', () async {
+  test('licensesAccepted works for some licenses accepted', () async {
     sdk.sdkManagerPath = '/foo/bar/sdkmanager';
     const output = '''
 [=======================================] 100% Computing updates...
@@ -280,7 +275,7 @@ Review licenses that have not been accepted (y/N)?
     expect(result, LicensesAccepted.some);
   });
 
-  testWithoutContext('licensesAccepted works for no licenses accepted', () async {
+  test('licensesAccepted works for no licenses accepted', () async {
     sdk.sdkManagerPath = '/foo/bar/sdkmanager';
     const output = '''
 [=======================================] 100% Computing updates...
@@ -305,11 +300,111 @@ Review licenses that have not been accepted (y/N)?
     expect(result, LicensesAccepted.none);
   });
 
-  testWithoutContext('runLicenseManager succeeds for version >= 26', () async {
+  test('licensesAccepted falls back to the licenses directory when sdkmanager output is unparseable (new Android CLI, licenses present)', () async {
+    sdk.sdkManagerPath = '/foo/bar/sdkmanager';
+    sdk.licensesAvailable = true;
+    sdk.directory = fileSystem.directory('/sdk')..createSync(recursive: true);
+    fileSystem.directory('/sdk/licenses').createSync(recursive: true);
+    fileSystem
+        .file('/sdk/licenses/android-sdk-license')
+        .writeAsStringSync('24333f8a63b6825ea9c5514f83c2829b004d1fee\n');
+
+    // Real output from Android cmdline-tools 23.0's `sdkmanager --licenses`.
+    // See https://github.com/flutter/flutter/issues/191487.
+    const output = '''
+WARNING: The SDK Manager CLI tool (sdkmanager) is deprecated. Android CLI will be used instead.
+The 'android' binary can also be found in the cmdline-tools directory, and 'android sdk' is the replacement for 'sdkmanager'.
+To learn more about the Android CLI and how to use it, see the documentation (https://d.android.com/tools/agents/android-cli)
+Warning: The --licenses option is no longer needed.
+''';
+    processManager.addCommand(
+      const FakeCommand(command: <String>['/foo/bar/sdkmanager', '--licenses'], stdout: output),
+    );
+
+    final licenseValidator = AndroidLicenseValidator(
+      java: FakeJava(),
+      androidSdk: sdk,
+      processManager: processManager,
+      platform: FakePlatform(environment: <String, String>{'HOME': '/home/me'}),
+      stdio: stdio,
+      logger: BufferLogger.test(),
+      userMessages: UserMessages(),
+    );
+    final LicensesAccepted result = await licenseValidator.licensesAccepted;
+
+    expect(result, LicensesAccepted.all);
+  });
+
+  test('licensesAccepted falls back to none when sdkmanager output is unparseable and no licenses are present (new Android CLI, licenses missing)', () async {
+    sdk.sdkManagerPath = '/foo/bar/sdkmanager';
+    sdk.licensesAvailable = false;
+    sdk.directory = fileSystem.directory('/sdk')..createSync(recursive: true);
+
+    const output = '''
+WARNING: The SDK Manager CLI tool (sdkmanager) is deprecated. Android CLI will be used instead.
+The 'android' binary can also be found in the cmdline-tools directory, and 'android sdk' is the replacement for 'sdkmanager'.
+To learn more about the Android CLI and how to use it, see the documentation (https://d.android.com/tools/agents/android-cli)
+Warning: The --licenses option is no longer needed.
+''';
+    processManager.addCommand(
+      const FakeCommand(command: <String>['/foo/bar/sdkmanager', '--licenses'], stdout: output),
+    );
+
+    final licenseValidator = AndroidLicenseValidator(
+      java: FakeJava(),
+      androidSdk: sdk,
+      processManager: processManager,
+      platform: FakePlatform(environment: <String, String>{'HOME': '/home/me'}),
+      stdio: stdio,
+      logger: BufferLogger.test(),
+      userMessages: UserMessages(),
+    );
+    final LicensesAccepted result = await licenseValidator.licensesAccepted;
+
+    expect(result, LicensesAccepted.none);
+  });
+
+  test('licensesAccepted returns unknown when the licenses directory cannot be listed (new Android CLI)', () async {
+    sdk.sdkManagerPath = '/foo/bar/sdkmanager';
+    // `licensesAvailable` reports true, but the licenses directory does
+    // not actually exist on disk (e.g. a race where it was deleted
+    // between the check and use), so `listSync()` throws a
+    // FileSystemException rather than returning results.
+    sdk.licensesAvailable = true;
+    sdk.directory = fileSystem.directory('/sdk')..createSync(recursive: true);
+
+    const output = '''
+WARNING: The SDK Manager CLI tool (sdkmanager) is deprecated. Android CLI will be used instead.
+The 'android' binary can also be found in the cmdline-tools directory, and 'android sdk' is the replacement for 'sdkmanager'.
+To learn more about the Android CLI and how to use it, see the documentation (https://d.android.com/tools/agents/android-cli)
+Warning: The --licenses option is no longer needed.
+''';
+    processManager.addCommand(
+      const FakeCommand(command: <String>['/foo/bar/sdkmanager', '--licenses'], stdout: output),
+    );
+
+    final licenseValidator = AndroidLicenseValidator(
+      java: FakeJava(),
+      androidSdk: sdk,
+      processManager: processManager,
+      platform: FakePlatform(environment: <String, String>{'HOME': '/home/me'}),
+      stdio: stdio,
+      logger: BufferLogger.test(),
+      userMessages: UserMessages(),
+    );
+    final LicensesAccepted result = await licenseValidator.licensesAccepted;
+
+    expect(result, LicensesAccepted.unknown);
+  });
+
+  test('runLicenseManager succeeds for version >= 26', () async {
     sdk.sdkManagerPath = '/foo/bar/sdkmanager';
     sdk.sdkManagerVersion = '26.0.0';
     processManager.addCommand(
-      const FakeCommand(command: <String>['/foo/bar/sdkmanager', '--licenses']),
+      FakeCommand(
+        command: const <String>['/foo/bar/sdkmanager', '--licenses'],
+        stdin: IgnoringStdin(),
+      ),
     );
 
     final licenseValidator = AndroidLicenseValidator(
@@ -325,7 +420,7 @@ Review licenses that have not been accepted (y/N)?
     expect(await licenseValidator.runLicenseManager(), isTrue);
   });
 
-  testWithoutContext('runLicenseManager errors when sdkmanager is not found', () async {
+  test('runLicenseManager errors when sdkmanager is not found', () async {
     sdk.sdkManagerPath = '/foo/bar/sdkmanager';
     processManager.excludedExecutables.add('/foo/bar/sdkmanager');
 
@@ -342,7 +437,7 @@ Review licenses that have not been accepted (y/N)?
     expect(licenseValidator.runLicenseManager(), throwsToolExit());
   });
 
-  testWithoutContext('runLicenseManager handles broken pipe without ArgumentError', () async {
+  test('runLicenseManager handles broken pipe without ArgumentError', () async {
     sdk.sdkManagerPath = '/foo/bar/sdkmanager';
     const exceptionMessage = 'Write failed (OS Error: Broken pipe, errno = 32), port = 0';
     const exception = SocketException(exceptionMessage);
@@ -371,7 +466,7 @@ Review licenses that have not been accepted (y/N)?
     expect(processManager, hasNoRemainingExpectations);
   });
 
-  testWithoutContext('runLicenseManager errors when sdkmanager fails to run', () async {
+  test('runLicenseManager errors when sdkmanager fails to run', () async {
     sdk.sdkManagerPath = '/foo/bar/sdkmanager';
     processManager.excludedExecutables.add('/foo/bar/sdkmanager');
 
@@ -388,15 +483,16 @@ Review licenses that have not been accepted (y/N)?
     expect(licenseValidator.runLicenseManager(), throwsToolExit());
   });
 
-  testWithoutContext('runLicenseManager errors when sdkmanager exits non-zero', () async {
+  test('runLicenseManager errors when sdkmanager exits non-zero', () async {
     const sdkManagerPath = '/foo/bar/sdkmanager';
     sdk.sdkManagerPath = sdkManagerPath;
     final logger = BufferLogger.test();
     processManager.addCommand(
-      const FakeCommand(
-        command: <String>[sdkManagerPath, '--licenses'],
+      FakeCommand(
+        command: const <String>[sdkManagerPath, '--licenses'],
         exitCode: 1,
         stderr: 'sdkmanager crash',
+        stdin: IgnoringStdin(),
       ),
     );
 
@@ -423,7 +519,7 @@ Review licenses that have not been accepted (y/N)?
     expect(stdio.writtenToStderr, contains('sdkmanager crash'));
   });
 
-  testUsingContext('includes emulator version', () async {
+  test('includes emulator version', () async {
     sdk
       ..licensesAvailable = true
       ..platformToolsAvailable = false
@@ -443,6 +539,7 @@ Review licenses that have not been accepted (y/N)?
       platform: FakePlatform()..environment = <String, String>{'HOME': '/home/me'},
       userMessages: UserMessages(),
       processManager: processManager,
+      osUtils: FakeOperatingSystemUtils(),
     ).validate();
 
     expect(validationResult.type, ValidationType.partial);
@@ -452,7 +549,7 @@ Review licenses that have not been accepted (y/N)?
     expect(sdkMessage.message, 'Emulator version 35.2.10.0 (build_id 12414864) (CL:N/A)');
   });
 
-  testUsingContext('includes emulator version - no emulator path', () async {
+  test('includes emulator version - no emulator path', () async {
     sdk
       ..licensesAvailable = true
       ..platformToolsAvailable = false
@@ -466,6 +563,7 @@ Review licenses that have not been accepted (y/N)?
       platform: FakePlatform()..environment = <String, String>{'HOME': '/home/me'},
       userMessages: UserMessages(),
       processManager: processManager,
+      osUtils: FakeOperatingSystemUtils(),
     ).validate();
 
     expect(validationResult.type, ValidationType.partial);
@@ -475,7 +573,7 @@ Review licenses that have not been accepted (y/N)?
     expect(sdkMessage.message, 'Emulator version unknown');
   });
 
-  testUsingContext('detects license-only SDK installation with cmdline-tools', () async {
+  test('detects license-only SDK installation with cmdline-tools', () async {
     sdk
       ..licensesAvailable = true
       ..platformToolsAvailable = false
@@ -489,6 +587,7 @@ Review licenses that have not been accepted (y/N)?
       platform: FakePlatform()..environment = <String, String>{'HOME': '/home/me'},
       userMessages: UserMessages(),
       processManager: processManager,
+      osUtils: FakeOperatingSystemUtils(),
     ).validate();
 
     expect(validationResult.type, ValidationType.partial);
@@ -502,7 +601,7 @@ Review licenses that have not been accepted (y/N)?
     expect(licenseMessage.message, UserMessages().androidSdkLicenseOnly(kAndroidHome));
   });
 
-  testUsingContext('detects minimum required SDK and buildtools', () async {
+  test('detects minimum required SDK and buildtools', () async {
     final sdkVersion = FakeAndroidSdkVersion()
       ..sdkLevel = 28
       ..buildToolsVersion = Version(26, 0, 3);
@@ -530,6 +629,7 @@ Review licenses that have not been accepted (y/N)?
       platform: FakePlatform()..environment = <String, String>{'HOME': '/home/me'},
       userMessages: UserMessages(),
       processManager: processManager,
+      osUtils: FakeOperatingSystemUtils(),
     );
 
     // Invalid sdk and tools.
@@ -558,7 +658,7 @@ Review licenses that have not been accepted (y/N)?
     );
   });
 
-  testUsingContext('detects missing cmdline tools', () async {
+  test('detects missing cmdline tools', () async {
     sdk
       ..licensesAvailable = true
       ..platformToolsAvailable = true
@@ -573,6 +673,7 @@ Review licenses that have not been accepted (y/N)?
       platform: FakePlatform()..environment = <String, String>{'HOME': '/home/me'},
       userMessages: UserMessages(),
       processManager: processManager,
+      osUtils: FakeOperatingSystemUtils(),
     );
 
     final ValidationResult validationResult = await androidValidator.validate();
@@ -593,7 +694,8 @@ Review licenses that have not been accepted (y/N)?
     );
   });
 
-  testUsingContext('detects minimum required java version', () async {
+  // Warning test not available when minimum and error are aligned.
+  test('detects minimum required java version', () async {
     // Test with older version of JDK
     final Platform platform = FakePlatform()
       ..environment = <String, String>{
@@ -625,6 +727,7 @@ Review licenses that have not been accepted (y/N)?
       platform: platform,
       userMessages: UserMessages(),
       processManager: processManager,
+      osUtils: FakeOperatingSystemUtils(),
     ).validate();
     expect(validationResult.type, ValidationType.partial);
     expect(validationResult.messages.last.message, errorMessage);
@@ -636,7 +739,7 @@ Review licenses that have not been accepted (y/N)?
     );
   });
 
-  testWithoutContext('Mentions `flutter config --android-sdk if user has no AndroidSdk`', () async {
+  test('Mentions `flutter config --android-sdk if user has no AndroidSdk`', () async {
     final ValidationResult validationResult = await AndroidValidator(
       java: FakeJava(),
       androidSdk: null,
@@ -648,6 +751,7 @@ Review licenses that have not been accepted (y/N)?
         },
       userMessages: UserMessages(),
       processManager: processManager,
+      osUtils: FakeOperatingSystemUtils(),
     ).validate();
 
     expect(
@@ -658,48 +762,46 @@ Review licenses that have not been accepted (y/N)?
     );
   });
 
-  testWithoutContext(
-    'Asks user to upgrade Android Studio when it is too far behind the Android SDK',
-    () async {
-      const sdkManagerPath = '/foo/bar/sdkmanager';
-      sdk.sdkManagerPath = sdkManagerPath;
-      final logger = BufferLogger.test();
-      processManager.addCommand(
-        const FakeCommand(
-          command: <String>[sdkManagerPath, '--licenses'],
-          exitCode: 1,
-          stderr: '''
+  test('Asks user to upgrade Android Studio when it is too far behind the Android SDK', () async {
+    const sdkManagerPath = '/foo/bar/sdkmanager';
+    sdk.sdkManagerPath = sdkManagerPath;
+    final logger = BufferLogger.test();
+    processManager.addCommand(
+      FakeCommand(
+        command: const <String>[sdkManagerPath, '--licenses'],
+        exitCode: 1,
+        stderr: '''
 Error: LinkageError occurred while loading main class com.android.sdklib.tool.sdkmanager.SdkManagerCli
         java.lang.UnsupportedClassVersionError: com/android/sdklib/tool/sdkmanager/SdkManagerCli has been compiled by a more recent version of the Java Runtime (class file version 61.0), this version of the Java Runtime only recognizes class file versions up to 55.0
 Android sdkmanager tool was found, but failed to run
 ''',
+        stdin: IgnoringStdin(),
+      ),
+    );
+
+    final licenseValidator = AndroidLicenseValidator(
+      java: FakeJava(),
+      androidSdk: sdk,
+      processManager: processManager,
+      platform: FakePlatform(environment: <String, String>{'HOME': '/home/me'}),
+      stdio: stdio,
+      logger: logger,
+      userMessages: UserMessages(),
+    );
+
+    await expectLater(
+      licenseValidator.runLicenseManager(),
+      throwsToolExit(
+        message: RegExp(
+          '.*consider updating your installation of Android studio. Alternatively, you.*',
         ),
-      );
+      ),
+    );
+    expect(processManager, hasNoRemainingExpectations);
+    expect(stdio.stderr.getAndClear(), contains('UnsupportedClassVersionError'));
+  });
 
-      final licenseValidator = AndroidLicenseValidator(
-        java: FakeJava(),
-        androidSdk: sdk,
-        processManager: processManager,
-        platform: FakePlatform(environment: <String, String>{'HOME': '/home/me'}),
-        stdio: stdio,
-        logger: logger,
-        userMessages: UserMessages(),
-      );
-
-      await expectLater(
-        licenseValidator.runLicenseManager(),
-        throwsToolExit(
-          message: RegExp(
-            '.*consider updating your installation of Android studio. Alternatively, you.*',
-          ),
-        ),
-      );
-      expect(processManager, hasNoRemainingExpectations);
-      expect(stdio.stderr.getAndClear(), contains('UnsupportedClassVersionError'));
-    },
-  );
-
-  testUsingContext('Mentions that JDK is provided by latest Android Studio Installation', () async {
+  test('Mentions that JDK is provided by latest Android Studio Installation', () async {
     // Mock a pass through scenario to reach _checkJavaVersion()
     sdk
       ..licensesAvailable = true
@@ -716,6 +818,7 @@ Android sdkmanager tool was found, but failed to run
       platform: FakePlatform(),
       userMessages: UserMessages(),
       processManager: processManager,
+      osUtils: FakeOperatingSystemUtils(),
     ).validate();
 
     expect(
@@ -736,47 +839,45 @@ Android sdkmanager tool was found, but failed to run
     );
   });
 
-  testUsingContext(
-    "Mentions that JDK is provided by user's JAVA_HOME environment variable",
-    () async {
-      // Mock a pass through scenario to reach _checkJavaVersion()
-      sdk
-        ..licensesAvailable = true
-        ..platformToolsAvailable = true
-        ..cmdlineToolsAvailable = true
-        ..directory = fileSystem.directory('/foo/bar')
-        ..sdkManagerPath = '/foo/bar/sdkmanager'
-        ..emulatorPath = 'path/to/emulator';
+  test("Mentions that JDK is provided by user's JAVA_HOME environment variable", () async {
+    // Mock a pass through scenario to reach _checkJavaVersion()
+    sdk
+      ..licensesAvailable = true
+      ..platformToolsAvailable = true
+      ..cmdlineToolsAvailable = true
+      ..directory = fileSystem.directory('/foo/bar')
+      ..sdkManagerPath = '/foo/bar/sdkmanager'
+      ..emulatorPath = 'path/to/emulator';
 
-      final ValidationResult validationResult = await AndroidValidator(
-        java: FakeJava(javaSource: JavaSource.javaHome),
-        androidSdk: sdk,
-        logger: logger,
-        platform: FakePlatform(),
-        userMessages: UserMessages(),
-        processManager: processManager,
-      ).validate();
+    final ValidationResult validationResult = await AndroidValidator(
+      java: FakeJava(javaSource: JavaSource.javaHome),
+      androidSdk: sdk,
+      logger: logger,
+      platform: FakePlatform(),
+      userMessages: UserMessages(),
+      processManager: processManager,
+      osUtils: FakeOperatingSystemUtils(),
+    ).validate();
 
-      expect(
-        validationResult.messages.any(
-          (ValidationMessage message) => message.message.contains(
-            'This JDK is specified by the JAVA_HOME environment variable.',
-          ),
+    expect(
+      validationResult.messages.any(
+        (ValidationMessage message) => message.message.contains(
+          'This JDK is specified by the JAVA_HOME environment variable.',
         ),
-        true,
-      );
-      expect(
-        validationResult.messages.any(
-          (ValidationMessage message) => message.message.contains(
-            'To manually set the JDK path, use: `flutter config --jdk-dir="path/to/jdk"`',
-          ),
+      ),
+      true,
+    );
+    expect(
+      validationResult.messages.any(
+        (ValidationMessage message) => message.message.contains(
+          'To manually set the JDK path, use: `flutter config --jdk-dir="path/to/jdk"`',
         ),
-        true,
-      );
-    },
-  );
+      ),
+      true,
+    );
+  });
 
-  testUsingContext('Mentions that path to Java binary is obtained from PATH', () async {
+  test('Mentions that path to Java binary is obtained from PATH', () async {
     // Mock a pass through scenario to reach _checkJavaVersion()
     sdk
       ..licensesAvailable = true
@@ -793,6 +894,7 @@ Android sdkmanager tool was found, but failed to run
       platform: FakePlatform(),
       userMessages: UserMessages(),
       processManager: processManager,
+      osUtils: FakeOperatingSystemUtils(),
     ).validate();
 
     expect(
@@ -812,7 +914,7 @@ Android sdkmanager tool was found, but failed to run
     );
   });
 
-  testUsingContext('Mentions that JDK is provided by Flutter config', () async {
+  test('Mentions that JDK is provided by Flutter config', () async {
     // Mock a pass through scenario to reach _checkJavaVersion()
     sdk
       ..licensesAvailable = true
@@ -829,6 +931,7 @@ Android sdkmanager tool was found, but failed to run
       platform: FakePlatform(),
       userMessages: UserMessages(),
       processManager: processManager,
+      osUtils: FakeOperatingSystemUtils(),
     ).validate();
 
     expect(
@@ -847,6 +950,89 @@ Android sdkmanager tool was found, but failed to run
       true,
     );
   });
+
+  test('AndroidValidator warns when multiple adb binaries are found', () async {
+    sdk
+      ..licensesAvailable = true
+      ..platformToolsAvailable = true
+      ..cmdlineToolsAvailable = true
+      ..directory = fileSystem.directory('/foo/bar')
+      ..emulatorPath = 'path/to/emulator'
+      ..latestVersion = (FakeAndroidSdkVersion()
+        ..sdkLevel = gradle_utils.compileSdkVersionInt
+        ..buildToolsVersion = gradle_utils.minBuildToolsVersion)
+      ..adbPath = '/foo/bar/platform-tools/adb';
+
+    final File adb1 = fileSystem.file('/foo/bar/platform-tools/adb')..createSync(recursive: true);
+    final File adb2 = fileSystem.file('/usr/bin/adb')..createSync(recursive: true);
+
+    final osUtils = ConflictFakeOperatingSystemUtils(<File>[adb1, adb2]);
+
+    final ValidationResult validationResult = await AndroidValidator(
+      java: FakeJava(),
+      androidSdk: sdk,
+      logger: logger,
+      platform: FakePlatform(),
+      userMessages: UserMessages(),
+      processManager: processManager,
+      osUtils: osUtils,
+    ).validate();
+
+    expect(
+      validationResult.messages.any(
+        (ValidationMessage message) =>
+            message.type == ValidationMessageType.hint &&
+            message.message.contains('Multiple adb binaries found') &&
+            message.message.contains('/foo/bar/platform-tools/adb') &&
+            message.message.contains('/usr/bin/adb'),
+      ),
+      true,
+    );
+  });
+
+  test('AndroidValidator does not warn when only one adb binary is found', () async {
+    sdk
+      ..licensesAvailable = true
+      ..platformToolsAvailable = true
+      ..cmdlineToolsAvailable = true
+      ..directory = fileSystem.directory('/foo/bar')
+      ..emulatorPath = 'path/to/emulator'
+      ..latestVersion = (FakeAndroidSdkVersion()
+        ..sdkLevel = gradle_utils.compileSdkVersionInt
+        ..buildToolsVersion = gradle_utils.minBuildToolsVersion)
+      ..adbPath = '/foo/bar/platform-tools/adb';
+
+    final File adb1 = fileSystem.file('/foo/bar/platform-tools/adb')..createSync(recursive: true);
+
+    final osUtils = ConflictFakeOperatingSystemUtils(<File>[adb1]);
+
+    final ValidationResult validationResult = await AndroidValidator(
+      java: FakeJava(),
+      androidSdk: sdk,
+      logger: logger,
+      platform: FakePlatform(),
+      userMessages: UserMessages(),
+      processManager: processManager,
+      osUtils: osUtils,
+    ).validate();
+
+    expect(
+      validationResult.messages.any(
+        (ValidationMessage message) =>
+            message.type == ValidationMessageType.hint &&
+            message.message.contains('Multiple adb binaries found'),
+      ),
+      false,
+    );
+  });
+}
+
+class ConflictFakeOperatingSystemUtils extends FakeOperatingSystemUtils {
+  ConflictFakeOperatingSystemUtils(this.adbPaths);
+  final List<File> adbPaths;
+
+  @override
+  List<File> whichAll(String execName) => execName == 'adb' ? adbPaths : <File>[];
 }
 
 class FakeAndroidSdk extends Fake implements AndroidSdk {
@@ -860,13 +1046,13 @@ class FakeAndroidSdk extends Fake implements AndroidSdk {
   String? adbPath;
 
   @override
-  var licensesAvailable = false;
+  bool licensesAvailable = false;
 
   @override
-  var platformToolsAvailable = false;
+  bool platformToolsAvailable = false;
 
   @override
-  var cmdlineToolsAvailable = false;
+  bool cmdlineToolsAvailable = false;
 
   @override
   Directory directory = MemoryFileSystem.test().directory('/foo/bar');
@@ -883,10 +1069,10 @@ class FakeAndroidSdk extends Fake implements AndroidSdk {
 
 class FakeAndroidSdkVersion extends Fake implements AndroidSdkVersion {
   @override
-  var sdkLevel = 0;
+  int sdkLevel = 0;
 
   @override
-  var buildToolsVersion = Version(0, 0, 0);
+  Version buildToolsVersion = Version(0, 0, 0);
 
   @override
   String get buildToolsVersionName => '';
@@ -904,4 +1090,30 @@ class ThrowingStdin<T> extends Fake implements IOSink {
   Future<dynamic> addStream(Stream<List<int>> stream) {
     return Future<T>.error(exception);
   }
+
+  @override
+  Future<void> close() async {}
+}
+
+class IgnoringStdin extends Fake implements IOSink {
+  @override
+  Future<void> addStream(Stream<List<int>> stream) async {
+    final completer = Completer<void>();
+    stream.listen(
+      (_) {},
+      onDone: completer.complete,
+      onError: (Object _) => completer.complete(),
+      cancelOnError: true,
+    );
+    await completer.future;
+  }
+
+  @override
+  Future<void> close() async {}
+
+  @override
+  Future<void> flush() async {}
+
+  @override
+  Future<void> get done async {}
 }

@@ -11,6 +11,7 @@
 
 #include "flutter/fml/file.h"
 #include "fml/command_line.h"
+#include "impeller/compiler/shader_bundle.h"
 #include "impeller/compiler/types.h"
 #include "impeller/compiler/utilities.h"
 
@@ -25,12 +26,13 @@ static const std::map<std::string, TargetPlatform> kKnownPlatforms = {
     {"opengl-desktop", TargetPlatform::kOpenGLDesktop},
 };
 
-static const std::map<std::string, TargetPlatform> kKnownRuntimeStages = {
-    {"sksl", TargetPlatform::kSkSL},
-    {"runtime-stage-metal", TargetPlatform::kRuntimeStageMetal},
-    {"runtime-stage-gles", TargetPlatform::kRuntimeStageGLES},
-    {"runtime-stage-gles3", TargetPlatform::kRuntimeStageGLES3},
-    {"runtime-stage-vulkan", TargetPlatform::kRuntimeStageVulkan},
+static const std::vector<std::pair<std::string, TargetPlatform>>
+    kKnownRuntimeStages = {
+        {"sksl", TargetPlatform::kSkSL},
+        {"runtime-stage-metal", TargetPlatform::kRuntimeStageMetal},
+        {"runtime-stage-gles", TargetPlatform::kRuntimeStageGLES},
+        {"runtime-stage-gles3", TargetPlatform::kRuntimeStageGLES3},
+        {"runtime-stage-vulkan", TargetPlatform::kRuntimeStageVulkan},
 };
 
 static const std::map<std::string, SourceType> kKnownSourceTypes = {
@@ -55,13 +57,20 @@ void Switches::PrintHelp(std::ostream& stream) {
             "--input=<source_file> --sl=<sl_output_file> <optional arguments>"
          << std::endl
          << std::endl;
+  stream << "or, to emit a shader bundle:" << std::endl << std::endl;
+  stream << "./impellerc <Any number of platforms> "
+            "--shader-bundle=<bundle_spec> --sl=<bundle_output_file> "
+            "<optional arguments>"
+         << std::endl
+         << std::endl;
 
   stream << "Valid platforms are:" << std::endl << std::endl;
   stream << "One of [";
   for (const auto& platform : kKnownPlatforms) {
     stream << " --" << platform.first;
   }
-  stream << " ]" << std::endl << std::endl;
+  stream << " ], or any number of them for a shader bundle" << std::endl
+         << std::endl;
 
   stream << "Valid runtime stages are:" << std::endl << std::endl;
   stream << "At least one of [";
@@ -86,13 +95,18 @@ void Switches::PrintHelp(std::ostream& stream) {
             "ignored for glsl)"
          << std::endl;
   stream << optional_prefix
+         << "--entry-point-prefix=<entry_point_prefix> (default: empty)"
+         << std::endl;
+  stream << optional_prefix
          << "--iplr (causes --sl file to be emitted in "
             "iplr format)"
          << std::endl;
   stream << optional_prefix
          << "--shader-bundle=<bundle_spec> (causes --sl "
             "file to be "
-            "emitted in Flutter GPU's shader bundle format)"
+            "emitted in Flutter GPU's shader bundle format. Platform flags "
+            "select which backends the bundle contains, and may be combined. "
+            "Defaults to every backend when none are given)"
          << std::endl;
   stream << optional_prefix << "--reflection-json=<reflection_json_file>"
          << std::endl;
@@ -111,28 +125,28 @@ void Switches::PrintHelp(std::ostream& stream) {
             "targeting metal)"
          << std::endl;
   stream << optional_prefix << "--require-framebuffer-fetch" << std::endl;
+  stream << optional_prefix << "--minify (minify generated GLSL shader source)"
+         << std::endl;
+  stream << optional_prefix
+         << "--verbose (output full error messages in stderr. If not set, long "
+            "error messages are written to a file, and a truncated version is "
+            "output to stderr)"
+         << std::endl;
 }
 
 Switches::Switches() = default;
 
 Switches::~Switches() = default;
 
-static TargetPlatform TargetPlatformFromCommandLine(
+static std::vector<TargetPlatform> TargetPlatformsFromCommandLine(
     const fml::CommandLine& command_line) {
-  auto target = TargetPlatform::kUnknown;
+  std::vector<TargetPlatform> platforms;
   for (const auto& platform : kKnownPlatforms) {
     if (command_line.HasOption(platform.first)) {
-      // If the platform has already been determined, the caller may have
-      // specified multiple platforms. This is an error and only one must be
-      // selected.
-      if (target != TargetPlatform::kUnknown) {
-        return TargetPlatform::kUnknown;
-      }
-      target = platform.second;
-      // Keep going to detect duplicates.
+      platforms.push_back(platform.second);
     }
   }
-  return target;
+  return platforms;
 }
 
 static std::vector<TargetPlatform> RuntimeStagesFromCommandLine(
@@ -157,25 +171,32 @@ static SourceType SourceTypeFromCommandLine(
   return source_type_search->second;
 }
 
+// Get the value of a command line option as a filesystem path.  The option
+// value string must be encoded in UTF-8.
+static std::filesystem::path GetOptionAsPath(
+    const fml::CommandLine& command_line,
+    const char* arg) {
+  std::string value = command_line.GetOptionValueWithDefault(arg, "");
+  return std::filesystem::path(std::u8string(value.begin(), value.end()));
+}
+
 Switches::Switches(const fml::CommandLine& command_line)
     : working_directory(std::make_shared<fml::UniqueFD>(fml::OpenDirectory(
           Utf8FromPath(std::filesystem::current_path()).c_str(),
           false,  // create if necessary,
           fml::FilePermission::kRead))),
-      source_file_name(command_line.GetOptionValueWithDefault("input", "")),
+      source_file_name(GetOptionAsPath(command_line, "input")),
       input_type(SourceTypeFromCommandLine(command_line)),
-      sl_file_name(command_line.GetOptionValueWithDefault("sl", "")),
+      sl_file_name(GetOptionAsPath(command_line, "sl")),
       iplr(command_line.HasOption("iplr")),
       shader_bundle(
           command_line.GetOptionValueWithDefault("shader-bundle", "")),
-      spirv_file_name(command_line.GetOptionValueWithDefault("spirv", "")),
-      reflection_json_name(
-          command_line.GetOptionValueWithDefault("reflection-json", "")),
+      spirv_file_name(GetOptionAsPath(command_line, "spirv")),
+      reflection_json_name(GetOptionAsPath(command_line, "reflection-json")),
       reflection_header_name(
-          command_line.GetOptionValueWithDefault("reflection-header", "")),
-      reflection_cc_name(
-          command_line.GetOptionValueWithDefault("reflection-cc", "")),
-      depfile_path(command_line.GetOptionValueWithDefault("depfile", "")),
+          GetOptionAsPath(command_line, "reflection-header")),
+      reflection_cc_name(GetOptionAsPath(command_line, "reflection-cc")),
+      depfile_path(GetOptionAsPath(command_line, "depfile")),
       json_format(command_line.HasOption("json")),
       gles_language_version(
           stoi(command_line.GetOptionValueWithDefault("gles-language-version",
@@ -184,10 +205,14 @@ Switches::Switches(const fml::CommandLine& command_line)
           command_line.GetOptionValueWithDefault("metal-version", "1.2")),
       entry_point(
           command_line.GetOptionValueWithDefault("entry-point", "main")),
+      entry_point_prefix(
+          command_line.GetOptionValueWithDefault("entry-point-prefix", "")),
       use_half_textures(command_line.HasOption("use-half-textures")),
       require_framebuffer_fetch(
           command_line.HasOption("require-framebuffer-fetch")),
-      target_platform_(TargetPlatformFromCommandLine(command_line)),
+      minify(command_line.HasOption("minify")),
+      verbose(command_line.HasOption("verbose")),
+      target_platforms_(TargetPlatformsFromCommandLine(command_line)),
       runtime_stages_(RuntimeStagesFromCommandLine(command_line)) {
   auto language = ToLowerCase(
       command_line.GetOptionValueWithDefault("source-language", "glsl"));
@@ -220,7 +245,7 @@ Switches::Switches(const fml::CommandLine& command_line)
     }
 
     auto dir = std::make_shared<fml::UniqueFD>(fml::OpenDirectoryReadOnly(
-        *working_directory, include_dir_absolute.string().c_str()));
+        *working_directory, Utf8FromPath(include_dir_absolute).c_str()));
     if (!dir || !dir->is_valid()) {
       continue;
     }
@@ -245,17 +270,47 @@ bool Switches::AreValid(std::ostream& explain) const {
   const bool shader_bundle_mode = !shader_bundle.empty();
 
   bool valid = true;
-  if (target_platform_ == TargetPlatform::kUnknown && runtime_stages_.empty() &&
-      !shader_bundle_mode) {
-    explain << "Either a target platform was not specified, or no runtime "
-               "stages were specified."
-            << std::endl;
-    valid = false;
-  }
+  if (shader_bundle_mode) {
+    if (!runtime_stages_.empty()) {
+      explain << "Runtime stages cannot be compiled into a shader bundle. "
+                 "Select its backends with platform flags instead."
+              << std::endl;
+      valid = false;
+    }
 
-  if (source_language == SourceLanguage::kUnknown && !shader_bundle_mode) {
-    explain << "Invalid source language type." << std::endl;
-    valid = false;
+    if (iplr) {
+      explain << "--iplr and --shader-bundle flag cannot be specified at the "
+                 "same time"
+              << std::endl;
+      valid = false;
+    }
+  } else {
+    if (target_platforms_.size() > 1) {
+      explain << "Only one target platform may be specified unless "
+                 "--shader-bundle is set."
+              << std::endl;
+      valid = false;
+    } else if (target_platforms_.empty() && runtime_stages_.empty()) {
+      explain << "Either a target platform was not specified, or no runtime "
+                 "stages were specified."
+              << std::endl;
+      valid = false;
+    }
+
+    if (source_language == SourceLanguage::kUnknown) {
+      explain << "Invalid source language type." << std::endl;
+      valid = false;
+    }
+
+    if (source_file_name.empty()) {
+      explain << "Input file name was empty." << std::endl;
+      valid = false;
+    }
+
+    if (spirv_file_name.empty()) {
+      explain << "Spirv file name was empty." << std::endl;
+      valid = false;
+    }
   }
 
   if (!working_directory || !working_directory->is_valid()) {
@@ -265,25 +320,8 @@ bool Switches::AreValid(std::ostream& explain) const {
     valid = false;
   }
 
-  if (source_file_name.empty() && !shader_bundle_mode) {
-    explain << "Input file name was empty." << std::endl;
-    valid = false;
-  }
-
   if (sl_file_name.empty()) {
     explain << "Target shading language file name was empty." << std::endl;
-    valid = false;
-  }
-
-  if (spirv_file_name.empty() && !shader_bundle_mode) {
-    explain << "Spirv file name was empty." << std::endl;
-    valid = false;
-  }
-
-  if (iplr && shader_bundle_mode) {
-    explain << "--iplr and --shader-bundle flag cannot be specified at the "
-               "same time"
-            << std::endl;
     valid = false;
   }
 
@@ -291,25 +329,21 @@ bool Switches::AreValid(std::ostream& explain) const {
 }
 
 std::vector<TargetPlatform> Switches::PlatformsToCompile() const {
-  if (target_platform_ == TargetPlatform::kUnknown) {
+  if (target_platforms_.empty()) {
     return runtime_stages_;
   }
-  return {target_platform_};
+  return {target_platforms_.front()};
 }
 
-TargetPlatform Switches::SelectDefaultTargetPlatform() const {
-  if (target_platform_ == TargetPlatform::kUnknown &&
-      !runtime_stages_.empty()) {
-    return runtime_stages_.front();
+std::vector<TargetPlatform> Switches::PlatformsToBundle() const {
+  if (target_platforms_.empty()) {
+    return ShaderBundlePlatforms();
   }
-  return target_platform_;
+  return target_platforms_;
 }
 
-SourceOptions Switches::CreateSourceOptions(
-    std::optional<TargetPlatform> target_platform) const {
+SourceOptions Switches::CreateSourceOptions() const {
   SourceOptions options;
-  options.target_platform =
-      target_platform.value_or(SelectDefaultTargetPlatform());
   options.source_language = source_language;
   if (input_type == SourceType::kUnknown) {
     options.type = SourceTypeFromFileName(source_file_name);
@@ -320,13 +354,16 @@ SourceOptions Switches::CreateSourceOptions(
   options.file_name = source_file_name;
   options.include_dirs = include_directories;
   options.defines = defines;
-  options.entry_point_name = EntryPointFunctionNameFromSourceName(
-      source_file_name, options.type, options.source_language, entry_point);
+  options.entry_point_name =
+      entry_point_prefix +
+      EntryPointFunctionNameFromSourceName(
+          source_file_name, options.type, options.source_language, entry_point);
   options.json_format = json_format;
   options.gles_language_version = gles_language_version;
   options.metal_version = metal_version;
   options.use_half_textures = use_half_textures;
   options.require_framebuffer_fetch = require_framebuffer_fetch;
+  options.minify = minify;
   return options;
 }
 

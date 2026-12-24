@@ -11,9 +11,18 @@ import 'package:flutter_tools/src/macos/xcode.dart';
 
 import '../../src/common.dart';
 import '../../src/fake_process_manager.dart';
+import '../../src/fakes.dart';
 import 'xcresult_test_data.dart';
 
 void main() {
+  const kWhichSysctlCommand = FakeCommand(command: <String>['which', 'sysctl']);
+
+  // x64 host.
+  const kx64CheckCommand = FakeCommand(
+    command: <String>['sysctl', 'hw.optional.arm64'],
+    exitCode: 1,
+  );
+
   // Creates a FakeCommand for the xcresult get call to build the app
   // in the given configuration.
   FakeCommand setUpFakeXCResultCommand({
@@ -29,7 +38,7 @@ void main() {
     final List<String> command;
     if (useNewCommand) {
       command = <String>[
-        ...xcode.xcrunCommand(),
+        'xcrun',
         'xcresulttool',
         'get',
         'build-results',
@@ -40,7 +49,7 @@ void main() {
       ];
     } else {
       command = <String>[
-        ...xcode.xcrunCommand(),
+        'xcrun',
         'xcresulttool',
         'get',
         '--path',
@@ -59,13 +68,6 @@ void main() {
     );
   }
 
-  const kWhichSysctlCommand = FakeCommand(command: <String>['which', 'sysctl']);
-
-  const kx64CheckCommand = FakeCommand(
-    command: <String>['sysctl', 'hw.optional.arm64'],
-    exitCode: 1,
-  );
-
   XCResultGenerator setupGenerator({
     required String resultJson,
     int exitCode = 0,
@@ -75,18 +77,17 @@ void main() {
     // the logic for pre-Xcode 16 platforms.
     Version? xcodeVersion = const Version.withText(15, 0, 0, '15.0'),
   }) {
-    final fakeProcessManager = FakeProcessManager.list(<FakeCommand>[
-      kWhichSysctlCommand,
-      kx64CheckCommand,
-    ]);
+    final fakeProcessManager = FakeProcessManager.list(<FakeCommand>[]);
     final xcode = Xcode.test(
-      processManager: fakeProcessManager,
+      toolContext: FakeToolContext.macosHost(processManager: fakeProcessManager),
       xcodeProjectInterpreter: XcodeProjectInterpreter.test(
-        processManager: fakeProcessManager,
+        toolContext: FakeToolContext.macosHost(processManager: fakeProcessManager),
         version: xcodeVersion,
       ),
     );
     fakeProcessManager.addCommands(<FakeCommand>[
+      kWhichSysctlCommand,
+      kx64CheckCommand,
       setUpFakeXCResultCommand(
         stdout: resultJson,
         tempResultPath: _tempResultPath,
@@ -103,7 +104,7 @@ void main() {
     return XCResultGenerator(resultPath: _tempResultPath, xcode: xcode, processUtils: processUtils);
   }
 
-  testWithoutContext('correctly parses new format (Xcode 16+) JSON with issues', () async {
+  test('correctly parses new format (Xcode 16+) JSON with issues', () async {
     final XCResultGenerator generator = setupGenerator(
       resultJson: kNewFormatResultJsonWithIssues,
       xcodeVersion: Version(16, 0, 0),
@@ -129,7 +130,7 @@ void main() {
     expect(warning.location, '/Users/m/Projects/test_create/ios/Runner/AppDelegate.swift:15:20');
   });
 
-  testWithoutContext('correctly handles new format (Xcode 16+) with invalid sourceURL', () async {
+  test('correctly handles new format (Xcode 16+) with invalid sourceURL', () async {
     final XCResultGenerator generator = setupGenerator(
       resultJson: kNewFormatResultJsonWithInvalidUrl,
       xcodeVersion: Version(16, 0, 0),
@@ -142,7 +143,7 @@ void main() {
     expect(error.warnings.first, contains('failed to be parsed'));
   });
 
-  testWithoutContext('correctly parse sample result json when there are issues.', () async {
+  test('correctly parse sample result json when there are issues.', () async {
     final XCResultGenerator generator = setupGenerator(resultJson: kSampleResultJsonWithIssues);
     final XCResult result = await generator.generate();
     expect(result.issues.length, 2);
@@ -163,34 +164,31 @@ void main() {
     expect(result.parsingErrorMessage, isNull);
   });
 
-  testWithoutContext(
-    'correctly parse sample result json when there are issues but invalid url.',
-    () async {
-      final XCResultGenerator generator = setupGenerator(
-        resultJson: kSampleResultJsonWithIssuesAndInvalidUrl,
-      );
-      final XCResult result = await generator.generate();
-      expect(result.issues.length, 2);
-      expect(result.issues.first.type, XCResultIssueType.error);
-      expect(result.issues.first.subType, 'Semantic Issue');
-      expect(result.issues.first.message, "Use of undeclared identifier 'asdas'");
-      expect(result.issues.first.location, isNull);
-      expect(
-        result.issues.first.warnings.first,
-        '(XCResult) The `url` exists but it was failed to be parsed. url: 3:00',
-      );
-      expect(result.issues.last.type, XCResultIssueType.warning);
-      expect(result.issues.last.subType, 'Warning');
-      expect(
-        result.issues.last.message,
-        "The iOS deployment target 'IPHONEOS_DEPLOYMENT_TARGET' is set to 8.0, but the range of supported deployment target versions is 9.0 to 14.0.99.",
-      );
-      expect(result.parseSuccess, isTrue);
-      expect(result.parsingErrorMessage, isNull);
-    },
-  );
+  test('correctly parse sample result json when there are issues but invalid url.', () async {
+    final XCResultGenerator generator = setupGenerator(
+      resultJson: kSampleResultJsonWithIssuesAndInvalidUrl,
+    );
+    final XCResult result = await generator.generate();
+    expect(result.issues.length, 2);
+    expect(result.issues.first.type, XCResultIssueType.error);
+    expect(result.issues.first.subType, 'Semantic Issue');
+    expect(result.issues.first.message, "Use of undeclared identifier 'asdas'");
+    expect(result.issues.first.location, isNull);
+    expect(
+      result.issues.first.warnings.first,
+      '(XCResult) The `url` exists but it was failed to be parsed. url: 3:00',
+    );
+    expect(result.issues.last.type, XCResultIssueType.warning);
+    expect(result.issues.last.subType, 'Warning');
+    expect(
+      result.issues.last.message,
+      "The iOS deployment target 'IPHONEOS_DEPLOYMENT_TARGET' is set to 8.0, but the range of supported deployment target versions is 9.0 to 14.0.99.",
+    );
+    expect(result.parseSuccess, isTrue);
+    expect(result.parsingErrorMessage, isNull);
+  });
 
-  testWithoutContext('correctly parse sample result json and discard all warnings', () async {
+  test('correctly parse sample result json and discard all warnings', () async {
     final XCResultGenerator generator = setupGenerator(resultJson: kSampleResultJsonWithIssues);
     final discarder = XCResultIssueDiscarder(typeMatcher: XCResultIssueType.warning);
     final XCResult result = await generator.generate(
@@ -208,7 +206,7 @@ void main() {
     expect(result.parsingErrorMessage, isNull);
   });
 
-  testWithoutContext('correctly parse sample result json and discard base on subType', () async {
+  test('correctly parse sample result json and discard base on subType', () async {
     final XCResultGenerator generator = setupGenerator(resultJson: kSampleResultJsonWithIssues);
     final discarder = XCResultIssueDiscarder(subTypeMatcher: RegExp(r'^Warning$'));
     final XCResult result = await generator.generate(
@@ -226,7 +224,7 @@ void main() {
     expect(result.parsingErrorMessage, isNull);
   });
 
-  testWithoutContext('correctly parse sample result json and discard base on message', () async {
+  test('correctly parse sample result json and discard base on message', () async {
     final XCResultGenerator generator = setupGenerator(resultJson: kSampleResultJsonWithIssues);
     final discarder = XCResultIssueDiscarder(
       messageMatcher: RegExp(
@@ -248,7 +246,7 @@ void main() {
     expect(result.parsingErrorMessage, isNull);
   });
 
-  testWithoutContext('correctly parse sample result json and discard base on location', () async {
+  test('correctly parse sample result json and discard base on location', () async {
     final XCResultGenerator generator = setupGenerator(resultJson: kSampleResultJsonWithIssues);
     final discarder = XCResultIssueDiscarder(
       locationMatcher: RegExp(r'/Users/m/Projects/test_create/ios/Runner/AppDelegate.m'),
@@ -267,7 +265,7 @@ void main() {
     expect(result.parsingErrorMessage, isNull);
   });
 
-  testWithoutContext('correctly parse sample result json with multiple discarders.', () async {
+  test('correctly parse sample result json with multiple discarders.', () async {
     final XCResultGenerator generator = setupGenerator(resultJson: kSampleResultJsonWithIssues);
     final discardWarnings = XCResultIssueDiscarder(typeMatcher: XCResultIssueType.warning);
     final discardSemanticIssues = XCResultIssueDiscarder(
@@ -281,7 +279,7 @@ void main() {
     expect(result.parsingErrorMessage, isNull);
   });
 
-  testWithoutContext('correctly parse sample result json when no issues.', () async {
+  test('correctly parse sample result json when no issues.', () async {
     final XCResultGenerator generator = setupGenerator(resultJson: kSampleResultJsonNoIssues);
     final XCResult result = await generator.generate();
     expect(result.issues.length, 0);
@@ -289,7 +287,7 @@ void main() {
     expect(result.parsingErrorMessage, isNull);
   });
 
-  testWithoutContext('correctly parse sample result json with action issues.', () async {
+  test('correctly parse sample result json with action issues.', () async {
     final XCResultGenerator generator = setupGenerator(
       resultJson: kSampleResultJsonWithActionIssues,
     );
@@ -308,7 +306,7 @@ void main() {
     expect(result.parsingErrorMessage, isNull);
   });
 
-  testWithoutContext('correctly parse sample result on < Xcode 16.', () async {
+  test('correctly parse sample result on < Xcode 16.', () async {
     final XCResultGenerator generator = setupGenerator(
       resultJson: kSampleResultJsonNoIssues,
       xcodeVersion: Version(15, 0, 0),
@@ -319,24 +317,21 @@ void main() {
     expect(result.parsingErrorMessage, isNull);
   });
 
-  testWithoutContext(
-    'error: `xcresulttool get` process fail should return an `XCResult` with stderr as `parsingErrorMessage`.',
-    () async {
-      const fakeStderr = 'Fake: fail to parse result json.';
-      final XCResultGenerator generator = setupGenerator(
-        resultJson: '',
-        exitCode: 1,
-        stderr: fakeStderr,
-      );
+  test('error: `xcresulttool get` process fail should return an `XCResult` with stderr as `parsingErrorMessage`.', () async {
+    const fakeStderr = 'Fake: fail to parse result json.';
+    final XCResultGenerator generator = setupGenerator(
+      resultJson: '',
+      exitCode: 1,
+      stderr: fakeStderr,
+    );
 
-      final XCResult result = await generator.generate();
-      expect(result.issues.length, 0);
-      expect(result.parseSuccess, false);
-      expect(result.parsingErrorMessage, fakeStderr);
-    },
-  );
+    final XCResult result = await generator.generate();
+    expect(result.issues.length, 0);
+    expect(result.parseSuccess, false);
+    expect(result.parsingErrorMessage, fakeStderr);
+  });
 
-  testWithoutContext('error: `xcresulttool get` no stdout', () async {
+  test('error: `xcresulttool get` no stdout', () async {
     final XCResultGenerator generator = setupGenerator(resultJson: '');
 
     final XCResult result = await generator.generate();
@@ -345,7 +340,7 @@ void main() {
     expect(result.parsingErrorMessage, 'xcresult parser: Unrecognized top level json format.');
   });
 
-  testWithoutContext('error: wrong top level json format.', () async {
+  test('error: wrong top level json format.', () async {
     final XCResultGenerator generator = setupGenerator(resultJson: '[]');
 
     final XCResult result = await generator.generate();
@@ -354,7 +349,7 @@ void main() {
     expect(result.parsingErrorMessage, 'xcresult parser: Unrecognized top level json format.');
   });
 
-  testWithoutContext('error: fail to parse issue map', () async {
+  test('error: fail to parse issue map', () async {
     final XCResultGenerator generator = setupGenerator(resultJson: '{}');
 
     final XCResult result = await generator.generate();
@@ -363,7 +358,7 @@ void main() {
     expect(result.parsingErrorMessage, 'xcresult parser: Failed to parse the issues map.');
   });
 
-  testWithoutContext('error: invalid issue map', () async {
+  test('error: invalid issue map', () async {
     final XCResultGenerator generator = setupGenerator(
       resultJson: kSampleResultJsonInvalidIssuesMap,
     );

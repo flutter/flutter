@@ -81,11 +81,11 @@ states of completion:
   framework. The render-pass optimization and pass-rewriting framework also
   resides there. This allows authoring composable 2D rendering optimizations
   (like collapsing passes, or, eliding them completely).
-* **`//impeller/display_list`**: The replacement for `//impeller/aiks` to serve
-  in the integration of Impeller in `//flutter/flow`. This is pending graphics
-  package agnosticism in the Impeller interface. This sub-framework primarily
-  provides a custom implementation of the `flutter::DisplayListDispatcher` that
-  forwards Flutter rendering intent to Impeller.
+* **`//impeller/display_list`**: Impeller's execution layer for
+  `//flutter/display_list` used by `//flutter/flow`. Implements
+  `flutter::DlOpReceiver` (via `DlDispatcherBase`) to translate recorded display
+  lists into Impeller render passes, entities, and clip replays. See
+  [`display_list/README.md`](/engine/src/flutter/impeller/display_list/README.md).
 * **`//impeller/typographer`**: Contains a backend agnostic interface for
   rendering typefaces. While Impeller does **not** do any text layout or
   shaping, it does render shaped glyph runs. The application specifies these
@@ -171,6 +171,40 @@ flowchart TD
 Impeller is available under the `--enable-impeller` flag on iOS, Android, and
 macOS Desktop. This flag can be specified to `flutter run`.
 
+### Availability Matrix
+
+> [!NOTE]
+> This assumes availability in stable releases. The Embedder API statuses are tricky.
+
+| Releases | iOS | Android | Embedder API (Metal) | Embedder API (Vulkan) | Embedder API (OpenGL) | macOS | Windows | Linux | Web |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| **main** | ⭐ | ✅ | 🧪 | 🚧 | 🚧 | ✅ | ✅ | ✅ | 🚫 |
+| **3.47** | ⭐ | ✅ | 🧪 | 🚧 | 🚧 | ✅ | ✅ | ✅ | 🚫 |
+| **3.44** | ⭐ | ✅ | 🧪 | 🚧 | 🚧 | 🧪 | 🚧 | 🚧 | 🚫 |
+| **3.41** | ⭐ | ✅ | 🧪 | 🚧 | 🚧 | 🧪 | 🚧 | 🚧 | 🚫 |
+| **3.38** | ⭐ | ✅ | 🧪 | 🚧 | 🚧 | 🧪 | 🚧 | 🚧 | 🚫 |
+| **3.35** | ⭐ | ✅ | 🧪 | 🚧 | 🚧 | 🧪 | 🚧 | 🚧 | 🚫 |
+| **3.32** | ⭐ | ✅ | 🧪 | 🚧 | 🚧 | 🧪 | 🚧 | 🚧 | 🚫 |
+| **3.29** | ⭐ | ✅ | 🧪 | 🚧 | 🚧 | 🧪 | 🚧 | 🚧 | 🚫 |
+| **3.27** | ✅ | ✅ | 🧪 | 🚧 | 🚧 | 🧪 | 🚧 | 🚧 | 🚫 |
+| **3.24** | ✅ | 🧪 | 🧪 | 🚧 | 🚧 | 🧪 | 🚧 | 🚧 | 🚫 |
+| **3.22** | ✅ | 🧪 | 🧪 | 🚧 | 🚧 | 🧪 | 🚧 | 🚧 | 🚫 |
+| **3.19** | ✅ | 🧪 | 🧪 | 🚧 | 🚧 | 🧪 | 🚧 | 🚧 | 🚫 |
+| **3.16** | ✅ | 🧪 | 🧪 | 🚧 | 🚧 | 🧪 | 🚧 | 🚧 | 🚫 |
+| **3.13** | ✅ | 🚫 | 🧪 | 🚧 | 🚧 | 🧪 | 🚧 | 🚧 | 🚫 |
+| **3.10** | ✅ | 🚫 | 🚫 | 🚫 | 🚫 | 🚫 | 🚫 | 🚫 | 🚫 |
+| **3.70** | 🧪 | 🚫 | 🚫 | 🚫 | 🚫 | 🚫 | 🚫 | 🚫 | 🚫 |
+| **3.30** | 🧪 | 🚫 | 🚫 | 🚫 | 🚫 | 🚫 | 🚫 | 🚫 | 🚫 |
+| **3.00** | 🧪 | 🚫 | 🚫 | 🚫 | 🚫 | 🚫 | 🚫 | 🚫 | 🚫 |
+| **2.10** | 🚫 | 🚫 | 🚫 | 🚫 | 🚫 | 🚫 | 🚫 | 🚫 | 🚫 |
+
+#### Key
+- **⭐ Exclusive** — Only Impeller is available.
+- **✅ Default** — Impeller is the default option, Skia is available.
+- **🧪 Preview** — Can use Impeller with flags/manifest options. But, Skia is the default with no action.
+- **🚧 Experimental** — Skia is the default. Impeller may or may not work. The team is not actively working on this and doesn't recommend using it.
+- **🚫 Unavailable** — Only Skia is available.
+
 If the application needs to be launched with Impeller enabled without using the
 Flutter tool, follow the platform specific steps below.
 
@@ -210,15 +244,37 @@ to your `AndroidManifest.xml` file under the `<application>` tag:
     android:value="opengles" />
 ```
 
-### macOS Desktop
+### macOS
 
-Impeller is in preview on macOS Desktop.
+Impeller is the **default** on macOS.
 
-To your `Info.plist` file, add under the top-level `<dict>` tag:
+To explicitly opt out of using Impeller, add the following to your `Info.plist` file under the top-level `<dict>` tag:
 
 ```xml
   <key>FLTEnableImpeller</key>
-  <true/>
+  <false/>
+```
+
+### Linux
+
+Impeller is the **default** on Linux.
+
+To disable Impeller on Linux when deploying your app, add the following setup to
+your project in `linux/runner/my_application.cc`.
+
+```c
+fl_dart_project_set_enable_impeller(project, FALSE);
+```
+
+### Windows
+
+Impeller is the **default** on Windows.
+
+To disable Impeller on Windows when deploying your app, add the following setup to
+your project in `windows\runner\main.cpp`.
+
+```c++
+project.set_impeller_switch(flutter::ImpellerSwitch::Disabled);
 ```
 
 ### Custom Embedders
@@ -245,22 +301,23 @@ examples, are available](toolkit/interop/README.md).
 
 ## Documentation, References, and Additional Reading
 
-* [Frequently Asked Questions](docs/faq.md)
-* [Baby's First Triangle](docs/babys_first_triangle.md)
-* [Impellers Coordinate System](docs/coordinate_system.md)
-* [How to Setup Xcode for GPU Frame Captures with Metal.](docs/xcode_frame_capture.md)
-* [How to Setup RenderDoc Frame Captures with Vulkan.](docs/renderdoc_frame_capture.md)
-* [Learning to Read GPU Frame Captures](docs/read_frame_captures.md)
-* [How to Enable Metal Validation for Command Line Apps.](docs/metal_validation.md)
-* [How Impeller Works Around The Lack of Uniform Buffers in Open GL ES 2.0.](docs/ubo_gles2.md)
-* [Guidance for writing efficient shaders](docs/shader_optimization.md)
-* [How color blending works in Impeller](docs/blending.md)
-* [Enabling Vulkan Validation Layers on Android](docs/android_validation_layers.md)
-* [Important Benchmarks](docs/benchmarks.md)
-* [Threading in the Vulkan Backend](docs/vulkan_threading.md)
-* [iOS CPU Profiling](docs/ios_cpu_profile.md)
-* [OpenGL ES Development Setup on macOS](docs/opengles_development_setup.md)
-* [Android CPU Profiling](docs/android_cpu_profile.md)
-* [Android Rendering Backend Selection](docs/android.md)
-* [Using Impeller as a Standalone Rendering Library (with OpenGL ES)](docs/standalone_gles.md)
-* [Glossary](docs/glossary.md)
+* [Frequently Asked Questions](/docs/engine/impeller/docs/faq.md)
+* [Baby's First Triangle](/docs/engine/impeller/docs/babys_first_triangle.md)
+* [Impellers Coordinate System](/docs/engine/impeller/docs/coordinate_system.md)
+* [How to Setup Xcode for GPU Frame Captures with Metal.](/docs/engine/impeller/docs/xcode_frame_capture.md)
+* [How to Setup RenderDoc Frame Captures with Vulkan.](/docs/engine/impeller/docs/renderdoc_frame_capture.md)
+* [Learning to Read GPU Frame Captures](/docs/engine/impeller/docs/read_frame_captures.md)
+* [How to Enable Metal Validation for Command Line Apps.](/docs/engine/impeller/docs/metal_validation.md)
+* [How Impeller Works Around The Lack of Uniform Buffers in Open GL ES 2.0.](/docs/engine/impeller/docs/ubo_gles2.md)
+* [Guidance for writing efficient shaders](/docs/engine/impeller/docs/shader_optimization.md)
+* [How color blending works in Impeller](/docs/engine/impeller/docs/blending.md)
+* [Enabling Vulkan Validation Layers on Android](/docs/engine/impeller/docs/android_validation_layers.md)
+* [Important Benchmarks](/docs/engine/impeller/docs/benchmarks.md)
+* [Threading in the Vulkan Backend](/docs/engine/impeller/docs/vulkan_threading.md)
+* [iOS CPU Profiling](/docs/engine/impeller/docs/ios_cpu_profile.md)
+* [OpenGL ES Development Setup on macOS](/docs/engine/impeller/docs/opengles_development_setup.md)
+* [Android CPU Profiling](/docs/engine/impeller/docs/android_cpu_profile.md)
+* [Android Rendering Backend Selection](/docs/engine/impeller/docs/android.md)
+* [Using Impeller as a Standalone Rendering Library (with OpenGL ES)](/docs/engine/impeller/docs/standalone_gles.md)
+* [Impeller Availability Matrix](#availability-matrix)
+* [Glossary](/docs/engine/impeller/docs/glossary.md)
