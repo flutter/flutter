@@ -137,38 +137,8 @@ enum _MediaQueryAspect {
   /// Specifies the aspect corresponding to [MediaQueryData.displayCornerRadii].
   displayCornerRadii,
 
-  /// Specifies the aspect corresponding to [MediaQuery.verticalBarEdgeOf].
+  /// Specifies the aspect corresponding to [MediaQueryData.verticalBarEdge].
   verticalBarEdge,
-}
-
-/// The edge of the screen that the system prefers for its vertical bar,
-/// relative to the ambient [TextDirection].
-///
-/// Some devices can place the status bar and other system bars in a vertical
-/// bar along the left or right edge of the screen. For example, iPhone Duo
-/// (iOS 27.1 and later) puts the status bar in a vertical bar beside the
-/// camera.
-///
-/// See also:
-///
-///  * [MediaQuery.verticalBarEdgeOf], which reports this value.
-enum VerticalBarEdge {
-  /// The platform reports that it has no preferred edge for a vertical bar.
-  ///
-  /// This is reported on devices without a vertical bar, in orientations or
-  /// window sizes where the system does not use one, and when the app has opted
-  /// out of it.
-  none,
-
-  /// The vertical bar is on the leading edge: the left edge when the ambient
-  /// [TextDirection] is [TextDirection.ltr], and the right edge when it is
-  /// [TextDirection.rtl].
-  leading,
-
-  /// The vertical bar is on the trailing edge: the right edge when the ambient
-  /// [TextDirection] is [TextDirection.ltr], and the left edge when it is
-  /// [TextDirection.rtl].
-  trailing,
 }
 
 /// Information about a piece of media (e.g., a window).
@@ -276,9 +246,9 @@ class MediaQueryData {
     this.wordSpacingOverride,
     this.paragraphSpacingOverride,
     this.displayCornerRadii,
+    this.verticalBarEdge = ui.ViewVerticalBarEdge.none,
   }) : _textScaleFactor = textScaleFactor,
        _textScaler = textScaler,
-       _verticalBarEdge = null,
        assert(
          identical(textScaler, _kUnspecifiedTextScaler) || textScaleFactor == 1.0,
          'textScaleFactor is deprecated and cannot be specified when textScaler is specified.',
@@ -407,7 +377,7 @@ class MediaQueryData {
           platformData?.paragraphSpacingOverride ??
           view.platformDispatcher.paragraphSpacingOverride,
       displayCornerRadii = _displayCornerRadiiFromView(view),
-      _verticalBarEdge = view.verticalBarEdge;
+      verticalBarEdge = view.verticalBarEdge ?? ui.ViewVerticalBarEdge.none;
 
   // Used by the methods that copy this object.
   //
@@ -440,7 +410,7 @@ class MediaQueryData {
     required this.wordSpacingOverride,
     required this.paragraphSpacingOverride,
     required this.displayCornerRadii,
-    required this._verticalBarEdge,
+    required this.verticalBarEdge,
   }) : _textScaleFactor = 1.0; // _textScaler is the source of truth.
 
   static TextScaler _textScalerFromView(ui.FlutterView view, MediaQueryData? platformData) {
@@ -977,12 +947,30 @@ class MediaQueryData {
   ///    radii in physical pixels.
   final BorderRadius? displayCornerRadii;
 
-  // The physical edge of the view that the system prefers for its vertical
-  // bar, as reported by [ui.FlutterView.verticalBarEdge].
-  //
-  // This is private so that apps only see the edge resolved with the ambient
-  // [Directionality], through [MediaQuery.verticalBarEdgeOf].
-  final ui.ViewVerticalBarEdge? _verticalBarEdge;
+  /// The physical edge of the view that the system prefers for its vertical bar.
+  ///
+  /// Some devices can place the status bar and other system bars in a vertical
+  /// bar along the left or right edge of the screen. For example, iPhone Duo
+  /// (iOS 27.1 and later) puts the status bar in a vertical bar beside the
+  /// camera.
+  ///
+  /// This is the system's preference, not a description of what is drawn: the
+  /// edge can be reported while nothing occupies it, for example while the
+  /// status bar is hidden. Use [padding] to decide how much space to avoid on
+  /// each side.
+  ///
+  /// The value is a physical side and does not change with the ambient
+  /// [Directionality].
+  ///
+  /// This is [ui.ViewVerticalBarEdge.none] if the system has no preferred edge,
+  /// or if the platform does not report one. Currently, only iOS 27.1 and later
+  /// report it.
+  ///
+  /// See also:
+  ///
+  ///  * [ui.FlutterView.verticalBarEdge], which reports this value for a view,
+  ///    and is null if the platform does not report it.
+  final ui.ViewVerticalBarEdge verticalBarEdge;
 
   /// The orientation of the media (e.g., whether the device is in landscape or
   /// portrait mode).
@@ -1023,6 +1011,7 @@ class MediaQueryData {
     DeviceGestureSettings? gestureSettings,
     List<ui.DisplayFeature>? displayFeatures,
     bool? supportsShowingSystemContextMenu,
+    ui.ViewVerticalBarEdge? verticalBarEdge,
   }) {
     assert(textScaleFactor == null || textScaler == null);
     if (textScaleFactor != null) {
@@ -1056,7 +1045,7 @@ class MediaQueryData {
       wordSpacingOverride: wordSpacingOverride,
       paragraphSpacingOverride: paragraphSpacingOverride,
       displayCornerRadii: displayCornerRadii,
-      verticalBarEdge: _verticalBarEdge,
+      verticalBarEdge: verticalBarEdge ?? this.verticalBarEdge,
     );
   }
 
@@ -1105,7 +1094,7 @@ class MediaQueryData {
       wordSpacingOverride: wordSpacingOverride,
       paragraphSpacingOverride: paragraphSpacingOverride,
       displayCornerRadii: displayCornerRadii,
-      verticalBarEdge: _verticalBarEdge,
+      verticalBarEdge: verticalBarEdge,
     );
   }
 
@@ -1142,7 +1131,7 @@ class MediaQueryData {
       wordSpacingOverride: wordSpacingOverride,
       paragraphSpacingOverride: paragraphSpacingOverride,
       displayCornerRadii: displayCornerRadii,
-      verticalBarEdge: _verticalBarEdge,
+      verticalBarEdge: verticalBarEdge,
     );
   }
 
@@ -1348,7 +1337,7 @@ class MediaQueryData {
         other.wordSpacingOverride == wordSpacingOverride &&
         other.paragraphSpacingOverride == paragraphSpacingOverride &&
         other.displayCornerRadii == displayCornerRadii &&
-        other._verticalBarEdge == _verticalBarEdge;
+        other.verticalBarEdge == verticalBarEdge;
   }
 
   @override
@@ -1378,7 +1367,7 @@ class MediaQueryData {
       wordSpacingOverride,
       paragraphSpacingOverride,
       displayCornerRadii,
-      _verticalBarEdge,
+      verticalBarEdge,
     ),
   );
 
@@ -1410,7 +1399,7 @@ class MediaQueryData {
       'wordSpacingOverride: $wordSpacingOverride',
       'paragraphSpacingOverride: $paragraphSpacingOverride',
       'displayCornerRadii: $displayCornerRadii',
-      'verticalBarEdge: $_verticalBarEdge',
+      'verticalBarEdge: $verticalBarEdge',
     ];
     return '${objectRuntimeType(this, 'MediaQueryData')}(${properties.join(', ')})';
   }
@@ -2426,79 +2415,27 @@ class MediaQuery extends InheritedModel<_MediaQueryAspect> {
   static BorderRadius? maybeDisplayCornerRadiiOf(BuildContext context) =>
       _maybeOf(context, _MediaQueryAspect.displayCornerRadii)?.displayCornerRadii;
 
-  /// Returns the edge of the screen that the system prefers for its vertical
-  /// bar, relative to the ambient [Directionality], or throws an exception if
-  /// no [MediaQuery] or [Directionality] ancestor exists.
-  ///
-  /// Some devices can place the status bar and other system bars in a vertical
-  /// bar along the left or right edge of the screen. For example, iPhone Duo
-  /// (iOS 27.1 and later) puts the status bar in a vertical bar beside the
-  /// camera.
-  ///
-  /// The platform reports the edge as a physical side, and this method resolves
-  /// it with [Directionality.of]. For example, a bar on the left edge of the
-  /// screen is [VerticalBarEdge.leading] when the text direction is
-  /// [TextDirection.ltr], and [VerticalBarEdge.trailing] when it is
-  /// [TextDirection.rtl].
-  ///
-  /// This is the system's preference, not a description of what is drawn: the
-  /// edge can be reported while nothing occupies it, for example while the
-  /// status bar is hidden. Use [MediaQueryData.padding] to decide how much
-  /// space to avoid on each side.
-  ///
-  /// [VerticalBarEdge.none] means that the platform reported that there is no
-  /// preferred edge. Null means that the platform does not report this
-  /// information, or that the nearest [MediaQuery] was not created from a
-  /// view, for example with [MediaQueryData.new].
-  ///
-  /// This is currently reported only on iOS 27.1 and later. On earlier iOS
-  /// versions and other platforms, this method returns null.
+  /// Returns [MediaQueryData.verticalBarEdge] for the nearest [MediaQuery]
+  /// ancestor or throws an exception, if no such ancestor exists.
   ///
   /// Use of this method will cause the given [context] to rebuild any time that
-  /// the vertical bar edge of the ancestor [MediaQuery] or the ambient
-  /// [Directionality] changes.
+  /// the [MediaQueryData.verticalBarEdge] property of the ancestor [MediaQuery]
+  /// changes.
   ///
-  /// See also:
-  ///
-  ///  * [maybeVerticalBarEdgeOf], which returns null instead of throwing.
-  ///  * [ui.FlutterView.verticalBarEdge], which reports the physical edge for a
-  ///    view.
-  static VerticalBarEdge? verticalBarEdgeOf(BuildContext context) => _resolveVerticalBarEdge(
-    _of(context, _MediaQueryAspect.verticalBarEdge)._verticalBarEdge,
-    Directionality.of(context),
-  );
+  /// {@macro flutter.widgets.media_query.MediaQuery.dontUseOf}
+  static ui.ViewVerticalBarEdge verticalBarEdgeOf(BuildContext context) =>
+      _of(context, _MediaQueryAspect.verticalBarEdge).verticalBarEdge;
 
-  /// Returns the edge of the screen that the system prefers for its vertical
-  /// bar, relative to the ambient [Directionality], or null if no [MediaQuery]
-  /// or [Directionality] ancestor exists.
-  ///
-  /// See [verticalBarEdgeOf] for what the value means.
+  /// Returns [MediaQueryData.verticalBarEdge] for the nearest [MediaQuery]
+  /// ancestor or null, if no such ancestor exists.
   ///
   /// Use of this method will cause the given [context] to rebuild any time that
-  /// the vertical bar edge of the ancestor [MediaQuery] or the ambient
-  /// [Directionality] changes.
-  static VerticalBarEdge? maybeVerticalBarEdgeOf(BuildContext context) {
-    final MediaQueryData? data = _maybeOf(context, _MediaQueryAspect.verticalBarEdge);
-    final TextDirection? textDirection = Directionality.maybeOf(context);
-    if (data == null || textDirection == null) {
-      return null;
-    }
-    return _resolveVerticalBarEdge(data._verticalBarEdge, textDirection);
-  }
-
-  static VerticalBarEdge? _resolveVerticalBarEdge(
-    ui.ViewVerticalBarEdge? edge,
-    TextDirection textDirection,
-  ) {
-    return switch ((edge, textDirection)) {
-      (null, _) => null,
-      (ui.ViewVerticalBarEdge.none, _) => VerticalBarEdge.none,
-      (ui.ViewVerticalBarEdge.left, TextDirection.ltr) ||
-      (ui.ViewVerticalBarEdge.right, TextDirection.rtl) => VerticalBarEdge.leading,
-      (ui.ViewVerticalBarEdge.right, TextDirection.ltr) ||
-      (ui.ViewVerticalBarEdge.left, TextDirection.rtl) => VerticalBarEdge.trailing,
-    };
-  }
+  /// the [MediaQueryData.verticalBarEdge] property of the ancestor [MediaQuery]
+  /// changes.
+  ///
+  /// {@macro flutter.widgets.media_query.MediaQuery.dontUseMaybeOf}
+  static ui.ViewVerticalBarEdge? maybeVerticalBarEdgeOf(BuildContext context) =>
+      _maybeOf(context, _MediaQueryAspect.verticalBarEdge)?.verticalBarEdge;
 
   @override
   bool updateShouldNotify(MediaQuery oldWidget) => data != oldWidget.data;
@@ -2565,7 +2502,7 @@ class MediaQuery extends InheritedModel<_MediaQueryAspect> {
             _MediaQueryAspect.displayCornerRadii =>
               data.displayCornerRadii != oldWidget.data.displayCornerRadii,
             _MediaQueryAspect.verticalBarEdge =>
-              data._verticalBarEdge != oldWidget.data._verticalBarEdge,
+              data.verticalBarEdge != oldWidget.data.verticalBarEdge,
           },
     );
   }

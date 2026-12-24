@@ -350,9 +350,6 @@ class FlutterView {
   /// on each side.
   ///
   /// The value is a physical side and does not change with the text direction.
-  /// When using the Flutter framework, use [MediaQuery.verticalBarEdgeOf]
-  /// instead, which reports the edge as leading or trailing in the ambient
-  /// text direction.
   ///
   /// [ViewVerticalBarEdge.none] means that the platform reported that there is
   /// no preferred edge, while null means that the platform does not report

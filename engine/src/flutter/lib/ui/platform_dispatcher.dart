@@ -2909,8 +2909,6 @@ class DisplayCornerRadii {
 /// See also:
 ///
 ///  * [FlutterView.verticalBarEdge], which reports this value for a view.
-///  * [MediaQuery.verticalBarEdgeOf], which reports the edge as leading or
-///    trailing in the ambient text direction.
 enum ViewVerticalBarEdge {
   /// The platform reports that it has no preferred edge for a vertical bar in
   /// this view.
