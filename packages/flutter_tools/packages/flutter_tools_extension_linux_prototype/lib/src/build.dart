@@ -36,6 +36,8 @@ final class CustomLinuxBuildTarget extends BuildTarget {
         description: 'A custom Linux build target from prototype extension.',
         outputDir:
             '${BuiltInPlaceholders.outputDir}/$_kCustomLinuxOutputSubdir/${BuiltInPlaceholders.buildMode}',
+        shaderTargets: const <ExtensionShaderTarget>{.sksl},
+        targetOs: 'linux',
         targetPlatform: _kLinuxX64Platform,
       );
 

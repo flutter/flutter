@@ -5,6 +5,8 @@
 import 'dart:async';
 import 'dart:typed_data';
 
+import 'package:flutter_tools_core/flutter_tools_core.dart'
+    show ExtensionBuildTarget, ExtensionShaderTarget;
 import 'package:meta/meta.dart';
 import 'package:package_config/package_config.dart';
 import 'package:process/process.dart';
@@ -126,6 +128,16 @@ class FlutterDevice {
     ) = context;
 
     final TargetPlatform targetPlatform = await device.targetPlatform;
+    Set<ExtensionShaderTarget>? shaderTargets;
+    TargetPlatform? shaderTargetPlatformOverride;
+    if (device is ExtensionBackedDevice) {
+      if (await device.resolveBuildTarget() case final ExtensionBuildTarget buildTarget) {
+        shaderTargets = buildTarget.shaderTargets;
+        if (buildTarget.targetOs case final String targetOs) {
+          shaderTargetPlatformOverride = targetPlatformForExtensionOs(targetOs);
+        }
+      }
+    }
     final developmentShaderCompiler = DevelopmentShaderCompiler(
       shaderCompiler: ShaderCompiler(
         artifacts: artifacts,
@@ -136,6 +148,8 @@ class FlutterDevice {
       ),
       fileSystem: fs,
       logger: logger,
+      shaderTargets: shaderTargets,
+      targetPlatformOverride: shaderTargetPlatformOverride,
     );
     final ResidentCompiler? generator = createGenerator
         ? residentCompilerFactory.create(

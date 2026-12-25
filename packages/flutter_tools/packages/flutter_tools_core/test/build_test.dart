@@ -359,6 +359,106 @@ void main() {
       );
     });
 
+    test('ExtensionShaderTarget and ExtensionBuildTarget targetOs and shaderTargets', () {
+      expect(
+        ExtensionShaderTarget.values.map((ExtensionShaderTarget e) => e.name),
+        equals(const <String>['sksl', 'gles', 'gles3', 'vulkan', 'metal']),
+      );
+
+      final target = ExtensionBuildTarget(
+        description: 'Custom embedder target',
+        name: 'custom-embedder',
+        outputDir: '{OUTPUT_DIR}/embedder',
+        shaderTargets: const <ExtensionShaderTarget>{.sksl, .gles, .gles3, .vulkan, .metal},
+        targetOs: 'linux',
+        targetPlatform: 'custom-embedder-arm64',
+      );
+      final targetReorderedShaders = ExtensionBuildTarget(
+        description: 'Custom embedder target',
+        name: 'custom-embedder',
+        outputDir: '{OUTPUT_DIR}/embedder',
+        shaderTargets: const <ExtensionShaderTarget>{.metal, .vulkan, .gles3, .gles, .sksl},
+        targetOs: 'linux',
+        targetPlatform: 'custom-embedder-arm64',
+      );
+
+      final Map<String, Object?> map = target.toMap();
+      expect(map[ExtensionBuildTarget.targetOsKey], 'linux');
+      expect(
+        map[ExtensionBuildTarget.shaderTargetsKey],
+        equals(const <String>['sksl', 'gles', 'gles3', 'vulkan', 'metal']),
+      );
+
+      final parsed = ExtensionBuildTarget.fromJson(map);
+      expect(parsed, equals(target));
+      expect(parsed, equals(targetReorderedShaders));
+      expect(parsed.hashCode, equals(targetReorderedShaders.hashCode));
+      expect(parsed.targetOs, 'linux');
+      expect(
+        parsed.shaderTargets,
+        equals(const <ExtensionShaderTarget>{.sksl, .gles, .gles3, .vulkan, .metal}),
+      );
+      expect(parsed.toString(), contains('targetOs: linux'));
+      expect(parsed.toString(), contains('shaderTargets: {ExtensionShaderTarget.sksl'));
+
+      final defaultTarget = ExtensionBuildTarget(
+        description: 'Default target',
+        name: 'default-target',
+        outputDir: '{OUTPUT_DIR}/default',
+      );
+      expect(defaultTarget.targetOs, isNull);
+      expect(defaultTarget.shaderTargets, isNull);
+      expect(defaultTarget.toMap().containsKey(ExtensionBuildTarget.targetOsKey), isFalse);
+      expect(defaultTarget.toMap().containsKey(ExtensionBuildTarget.shaderTargetsKey), isFalse);
+      expect(defaultTarget, isNot(equals(target)));
+
+      expect(
+        () => ExtensionBuildTarget(
+          description: 'Empty targetOs',
+          name: 'empty-target-os',
+          outputDir: '{OUTPUT_DIR}/invalid',
+          targetOs: '',
+        ),
+        throwsA(isA<AssertionError>()),
+      );
+      expect(
+        () => ExtensionBuildTarget.fromJson(const <String, Object?>{
+          'description': 'Empty targetOs',
+          'name': 'empty-target-os',
+          'outputDir': '{OUTPUT_DIR}/invalid',
+          'targetOs': '',
+        }),
+        throwsFormatException,
+      );
+      expect(
+        () => ExtensionBuildTarget(
+          description: 'Empty shaderTargets',
+          name: 'empty-shaders',
+          outputDir: '{OUTPUT_DIR}/invalid',
+          shaderTargets: const <ExtensionShaderTarget>{},
+        ),
+        throwsA(isA<AssertionError>()),
+      );
+      expect(
+        () => ExtensionBuildTarget.fromJson(const <String, Object?>{
+          'description': 'Empty shaderTargets',
+          'name': 'empty-shaders',
+          'outputDir': '{OUTPUT_DIR}/invalid',
+          'shaderTargets': <Object?>[],
+        }),
+        throwsFormatException,
+      );
+      expect(
+        () => ExtensionBuildTarget.fromJson(const <String, Object?>{
+          'description': 'Invalid shaderTargets element',
+          'name': 'invalid-shaders',
+          'outputDir': '{OUTPUT_DIR}/invalid',
+          'shaderTargets': <Object?>['sksl', 'unknownShader'],
+        }),
+        throwsFormatException,
+      );
+    });
+
     test('equality and hashCode distinguish different targets and ignore artifact set order', () {
       final target1 = ExtensionBuildTarget(
         description: 'Target 1',

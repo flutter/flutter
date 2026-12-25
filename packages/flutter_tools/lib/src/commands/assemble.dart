@@ -225,7 +225,15 @@ class AssembleCommand extends FlutterCommand<AssembleCommandContext> {
       return super.requiredArtifacts;
     }
 
-    final targetPlatform = TargetPlatform.fromName(platform);
+    TargetPlatform targetPlatform;
+    try {
+      targetPlatform = TargetPlatform.fromName(platform);
+    } on Exception {
+      if (!context.featureFlags.isToolExtensionsEnabled) {
+        rethrow;
+      }
+      targetPlatform = TargetPlatform.unsupported;
+    }
     final DevelopmentArtifact? artifact = artifactFromTargetPlatform(
       targetPlatform,
       context.featureFlags,
@@ -450,6 +458,7 @@ class AssembleCommand extends FlutterCommand<AssembleCommandContext> {
       :Logger logger,
     ) = context;
     final List<Target> targets = await createTargets();
+    // TODO(bkonyi): Inject the active BuildTarget's kExtensionTargetOs and kExtensionShaderTargets via build.runAssemble instead of requiring explicit -d defines, https://github.com/flutter/flutter/issues/197914.
     final extensionDefines = <String, String>{};
     final Iterable<String> extensionTargetNames = targets.whereType<ExtensionTarget>().map(
       (ExtensionTarget target) => target.name,
