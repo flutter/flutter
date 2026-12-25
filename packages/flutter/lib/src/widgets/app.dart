@@ -1500,6 +1500,7 @@ class _WidgetsAppState extends State<WidgetsApp> with WidgetsBindingObserver {
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _defaultRouteInformationProvider?.dispose();
+    _navigatorScopeNode.dispose();
     _localizationsResolver.dispose();
     super.dispose();
   }
@@ -1569,6 +1570,11 @@ class _WidgetsAppState extends State<WidgetsApp> with WidgetsBindingObserver {
       widget.backButtonDispatcher ??
       _defaultBackButtonDispatcher!;
   RootBackButtonDispatcher? _defaultBackButtonDispatcher;
+
+  // The scope around the Navigator or Router. See [build].
+  final FocusScopeNode _navigatorScopeNode = FocusScopeNode(
+    debugLabel: kReleaseMode ? null : 'Navigator Scope',
+  );
 
   // NAVIGATOR
 
@@ -1765,7 +1771,16 @@ class _WidgetsAppState extends State<WidgetsApp> with WidgetsBindingObserver {
     }
 
     if (routing != null) {
-      routing = FocusScope(debugLabel: 'Navigator Scope', autofocus: true, child: routing);
+      // Lets Tab reach widgets that the builder places beside the Router.
+      _navigatorScopeNode.traversalEdgeBehavior = _usesNavigator
+          ? TraversalEdgeBehavior.closedLoop
+          : TraversalEdgeBehavior.parentScope;
+      routing = FocusScope(
+        node: _navigatorScopeNode,
+        debugLabel: 'Navigator Scope',
+        autofocus: true,
+        child: routing,
+      );
     }
 
     Widget result;
