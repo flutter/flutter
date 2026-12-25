@@ -129,6 +129,33 @@ void main() {
     redClippedPicture.dispose();
   });
 
+  test('An image with a BackdropFilter inside another one has all of its pixels', () async {
+    // Such a scene is drawn into a texture first, which is then copied into the image. This copy
+    // is depth tested, but its depth buffer wasn't cleared. So it lost pixels, depending on what
+    // was in that memory before. The first few images were fine.
+    final Picture whitePicture = _makePicture((Canvas canvas) {
+      canvas.drawPaint(Paint()..color = const Color(0xFFFFFFFF));
+    });
+
+    for (var i = 0; i < 12; i++) {
+      final sceneBuilder = SceneBuilder();
+      sceneBuilder.addPicture(Offset.zero, whitePicture);
+      sceneBuilder.pushClipRect(const Rect.fromLTRB(0, 50, 100, 100));
+      sceneBuilder.pushBackdropFilter(ImageFilter.blur(sigmaX: 4, sigmaY: 4));
+      sceneBuilder.pushBackdropFilter(ImageFilter.blur(sigmaX: 4, sigmaY: 4));
+      final Scene scene = sceneBuilder.build();
+      final Image image = await scene.toImage(100, 100);
+
+      final ByteData data = (await image.toByteData())!;
+      expect(data.buffer.asUint32List(), everyElement(0xFFFFFFFF), reason: 'image $i');
+
+      scene.dispose();
+      image.dispose();
+    }
+
+    whitePicture.dispose();
+  });
+
   test('BackdropFilter with ImageFilter.shader honors FilterQuality', () async {
     // Regression test for https://github.com/flutter/flutter/issues/188365.
     if (!impellerEnabled) {
