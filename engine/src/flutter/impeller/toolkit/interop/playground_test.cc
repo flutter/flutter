@@ -75,6 +75,9 @@ ScopedObject<Context> PlaygroundTest::CreateContext() const {
           ImpellerGetVersion(), gl_proc_address_callback,
           &playground_gl_proc_address_callback));
     }
+    case PlaygroundBackend::kD3D11:
+      // The interop toolkit does not support D3D11.
+      return nullptr;
     case PlaygroundBackend::kVulkan:
       ImpellerContextVulkanSettings settings = {};
       user_data_ = std::make_unique<UserData>();
