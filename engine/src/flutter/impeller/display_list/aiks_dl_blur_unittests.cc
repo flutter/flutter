@@ -1658,6 +1658,81 @@ TEST_P(AiksTest,
   ASSERT_TRUE(OpenPlaygroundHere(builder.Build()));
 }
 
+// Backdrop filters that share a backdrop but not the result, because they are
+// different, in save layers that don't begin where the backdrop does. The
+// blurred parts have to line up with the image around them.
+TEST_P(AiksTest, BackdropFiltersWithSingleBackdropIdDifferentLayersAndSigmas) {
+  auto image = DlImageImpeller::Make(CreateTextureForFixture("kalimba.jpg"));
+
+  DisplayListBuilder builder;
+  DlPaint paint;
+  builder.DrawImage(image, DlPoint(50.0, 50.0),
+                    DlImageSampling::kNearestNeighbor, &paint);
+
+  for (int i = 0; i < 6; i++) {
+    DlRoundRect rrect = DlRoundRect::MakeRectXY(
+        DlRect::MakeXYWH(50 + (i * 100), 250, 100, 100), 20, 20);
+    if (i != 0) {
+      DlPaint layer_paint;
+      layer_paint.setColor(DlColor::kWhite().withAlphaF(0.95));
+      builder.SaveLayer(rrect.GetBounds(), &layer_paint);
+    }
+    builder.Save();
+    builder.ClipRoundRect(rrect);
+    DlPaint save_paint;
+    save_paint.setBlendMode(DlBlendMode::kSrc);
+    auto backdrop_filter =
+        DlImageFilter::MakeBlur(2 + i, 2 + i, DlTileMode::kClamp);
+    builder.SaveLayer(std::nullopt, &save_paint, backdrop_filter.get(),
+                      /*backdrop_id=*/1);
+    builder.Restore();
+    builder.Restore();
+    if (i != 0) {
+      builder.Restore();
+    }
+  }
+
+  ASSERT_TRUE(OpenPlaygroundHere(builder.Build()));
+}
+
+// Backdrop filters that share a result, in a save layer that doesn't begin at
+// the origin. The blurred squares have to be inside of the outlines.
+TEST_P(AiksTest, BackdropGroupInSaveLayerWithOffset) {
+  DisplayListBuilder builder;
+  builder.DrawPaint(DlPaint().setColor(DlColor::kWhite()));
+  builder.Save();
+  builder.ClipRect(DlRect::MakeLTRB(100, 100, 600, 400));
+  DlPaint layer_paint;
+  layer_paint.setColor(DlColor::kWhite().withAlphaF(0.95));
+  builder.SaveLayer(DlRect::MakeLTRB(100, 100, 600, 400), &layer_paint);
+  builder.DrawPaint(DlPaint().setColor(DlColor::kLightGrey()));
+
+  DlPaint outline;
+  outline.setColor(DlColor::kGreen());
+  outline.setDrawStyle(DlDrawStyle::kStroke);
+  outline.setStrokeWidth(2);
+  for (int i = 0; i < 2; i++) {
+    builder.DrawRect(DlRect::MakeXYWH(200 + 200 * i, 200, 100, 100),
+                     DlPaint().setColor(DlColor::kBlue()));
+  }
+  for (int i = 0; i < 2; i++) {
+    builder.Save();
+    builder.ClipRect(DlRect::MakeXYWH(150 + 200 * i, 150, 190, 200));
+    DlPaint save_paint;
+    save_paint.setBlendMode(DlBlendMode::kSrc);
+    auto blur = DlImageFilter::MakeBlur(10, 10, DlTileMode::kClamp);
+    builder.SaveLayer(std::nullopt, &save_paint, blur.get(),
+                      /*backdrop_id=*/1);
+    builder.Restore();
+    builder.Restore();
+    builder.DrawRect(DlRect::MakeXYWH(200 + 200 * i, 200, 100, 100), outline);
+  }
+  builder.Restore();
+  builder.Restore();
+
+  ASSERT_TRUE(OpenPlaygroundHere(builder.Build()));
+}
+
 TEST_P(AiksTest, BackdropGroupUsesCoverageUnionSnapshot) {
   auto image = DlImageImpeller::Make(CreateTextureForFixture("kalimba.jpg"));
 

@@ -6,6 +6,7 @@ import("//flutter/build/dart/rules.gni")
 
 tests = [
   "assets_test.dart",
+  "backdrop_filter_test.dart",
   "canvas_test.dart",
   "channel_buffers_test.dart",
   "codec_test.dart",

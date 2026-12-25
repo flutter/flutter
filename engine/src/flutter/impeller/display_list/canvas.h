@@ -42,8 +42,17 @@ namespace impeller {
 
 struct BackdropData {
   size_t backdrop_count = 0;
+  // How many of these backdrop filters the canvas doesn't expect anymore, see
+  // `Canvas::backdrop_count_`.
+  size_t counted_down = 0;
   bool all_filters_equal = true;
   std::shared_ptr<Texture> texture_slot;
+  // The global position of the pass that `texture_slot` was read from. Backdrop
+  // filters in the passes inside of it can share it.
+  Point texture_position;
+  // How many passes there were when `texture_slot` was read, including the one
+  // that it was read from.
+  size_t texture_pass_count = 0;
   // A single snapshot of the backdrop filter that is used when there are
   // multiple backdrops that share an identical filter.
   std::optional<Snapshot> shared_filter_snapshot;
