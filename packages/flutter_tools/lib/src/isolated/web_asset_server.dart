@@ -39,6 +39,7 @@ import '../web/memory_fs.dart';
 import '../web/module_metadata.dart';
 import '../web/web_constants.dart';
 import '../web/web_debug_config.dart';
+import '../web/web_resources.dart';
 import '../web_template.dart';
 import 'proxy_middleware.dart';
 import 'release_asset_server.dart';
@@ -81,8 +82,11 @@ class WebAssetServer implements AssetReader {
     required this.useLocalCanvasKit,
     required this._context,
     this._baseHref,
+    this._flavor,
     this._webDefines = const <String, String>{},
-  }) : basePath = WebTemplate.baseHref(htmlTemplate(_context.fs, 'index.html', _kDefaultIndex));
+  }) : basePath = WebTemplate.baseHref(
+         htmlTemplate(_context.fs, 'index.html', _kDefaultIndex, flavor: _flavor),
+       );
 
   // Fallback to "application/octet-stream" on null which
   // makes no claims as to the structure of the data.
@@ -282,6 +286,7 @@ class WebAssetServer implements AssetReader {
       useLocalCanvasKit: useLocalCanvasKit,
       context: context,
       baseHref: webDevServerConfig.baseHref,
+      flavor: buildInfo.flavor,
       webDefines: webConfig.webDefines,
     );
     if (webDevServerConfig.baseHref case final String baseHref?) {
@@ -402,6 +407,7 @@ class WebAssetServer implements AssetReader {
 
   final Map<String, String> _webDefines;
   final String? _baseHref;
+  final String? _flavor;
   final HttpServer _httpServer;
   final _webMemoryFS = WebMemoryFS();
   final PackageConfig _packages;
@@ -540,15 +546,7 @@ class WebAssetServer implements AssetReader {
     }
 
     if (!file.existsSync()) {
-      final Uri? webPath = resolveRequestPathUnder(
-        fs.currentDirectory.childDirectory('web').uri,
-        requestPath,
-        fileSystem: fs,
-        windows: platform.isWindows,
-      );
-      if (webPath != null) {
-        file = fs.file(webPath);
-      }
+      file = _resolveWebResourceRequest(requestPath) ?? file;
     }
 
     if (!file.existsSync()) {
@@ -669,6 +667,7 @@ _flutter.buildConfig = ${jsonEncode(buildConfig)};
       _context.fs,
       'flutter_bootstrap.js',
       generateDefaultFlutterBootstrapScript(),
+      flavor: _flavor,
     );
     return bootstrapTemplate.withSubstitutions(
       baseHref: _baseHref ?? '/',
@@ -687,7 +686,12 @@ _flutter.buildConfig = ${jsonEncode(buildConfig)};
   }
 
   shelf.Response _serveIndexHtml() {
-    final WebTemplate indexHtml = getWebTemplate(_context.fs, 'index.html', _kDefaultIndex);
+    final WebTemplate indexHtml = getWebTemplate(
+      _context.fs,
+      'index.html',
+      _kDefaultIndex,
+      flavor: _flavor,
+    );
     return shelf.Response.ok(
       indexHtml.withSubstitutions(
         baseHref: _baseHref ?? '/',
@@ -702,6 +706,48 @@ _flutter.buildConfig = ${jsonEncode(buildConfig)};
       encoding: utf8,
       headers: <String, String>{HttpHeaders.contentTypeHeader: 'text/html'},
     );
+  }
+
+  /// Searches each web resource root using the resolved request path.
+  File? _resolveWebResourceRequest(String requestPath) {
+    final WebAssetServerContext(:FileSystem fs, :Platform platform) = _context;
+    final Directory webDirectory = fs.currentDirectory.childDirectory('web');
+    final List<Directory> searchRoots = getWebResourceSearchRoots(
+      webDirectory: webDirectory,
+      flavor: _flavor,
+    );
+    for (final root in searchRoots) {
+      final Uri? candidate = resolveRequestPathUnder(
+        root.uri,
+        requestPath,
+        fileSystem: fs,
+        windows: platform.isWindows,
+      );
+      if (candidate == null) {
+        continue;
+      }
+      final File candidateFile = fs.file(candidate);
+      if (_isReservedWebResource(webDirectory, root, candidateFile)) {
+        continue;
+      }
+      if (candidateFile.existsSync()) {
+        return candidateFile;
+      }
+    }
+    return null;
+  }
+
+  bool _isReservedWebResource(Directory webDirectory, Directory root, File file) {
+    final FileSystem fs = webDirectory.fileSystem;
+    // Only the shared root reserves flavors/. A flavor can provide its own public flavors/.
+    if (!fs.path.equals(root.path, webDirectory.path)) {
+      return false;
+    }
+
+    final String relativePath = fs.path.relative(file.path, from: webDirectory.path);
+    final String firstSegment = fs.path.split(relativePath).first;
+    final Directory topLevelDirectory = webDirectory.childDirectory(firstSegment);
+    return isWebFlavorsDirectory(webDirectory, topLevelDirectory);
   }
 
   /// File extensions that may legitimately be requested from the project and
