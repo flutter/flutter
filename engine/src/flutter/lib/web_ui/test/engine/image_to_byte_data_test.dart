@@ -48,6 +48,30 @@ Future<void> testMain() async {
       final ByteData bytes = (await testImage.toByteData(format: ImageByteFormat.rawStraightRgba))!;
       expect(bytes.buffer.asUint32List(), <int>[0xAA00FFFF, 0xAA00FFFF, 0xAA00FFFF, 0xAA00FFFF]);
     });
+
+    test('Picture.toImage().toByteData() returns every pixel in order', () async {
+      const width = 16;
+      const height = 8;
+      final recorder = PictureRecorder();
+      final canvas = Canvas(recorder, const Rect.fromLTWH(0, 0, 16, 8));
+      final expected = <int>[];
+      for (var y = 0; y < height; y++) {
+        for (var x = 0; x < width; x++) {
+          final red = x * 16;
+          final green = y * 32;
+          final blue = y * width + x;
+          canvas.drawRect(
+            Rect.fromLTWH(x.toDouble(), y.toDouble(), 1, 1),
+            Paint()..color = Color.fromARGB(255, red, green, blue),
+          );
+          expected.addAll(<int>[red, green, blue, 255]);
+        }
+      }
+      final Image testImage = await recorder.endRecording().toImage(width, height);
+
+      final ByteData bytes = (await testImage.toByteData())!;
+      expect(bytes.buffer.asUint8List(bytes.offsetInBytes, bytes.lengthInBytes), expected);
+    });
     // Firefox does not support WebGL in headless mode.
   }, skip: isFirefox);
 }
