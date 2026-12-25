@@ -121,13 +121,20 @@ class _SelectionContainerState extends State<SelectionContainer>
     }
   }
 
+  void _detachDelegate(SelectionContainerDelegate delegate) {
+    // Another container may have claimed this delegate earlier in the same frame.
+    if (identical(delegate._selectionContainerContext, context)) {
+      delegate._selectionContainerContext = null;
+    }
+    _listeners.forEach(delegate.removeListener);
+  }
+
   @override
   void didUpdateWidget(SelectionContainer oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.delegate != widget.delegate) {
       if (!oldWidget._disabled) {
-        oldWidget.delegate!._selectionContainerContext = null;
-        _listeners.forEach(oldWidget.delegate!.removeListener);
+        _detachDelegate(oldWidget.delegate!);
       }
       if (!widget._disabled) {
         widget.delegate!._selectionContainerContext = context;
@@ -220,8 +227,7 @@ class _SelectionContainerState extends State<SelectionContainer>
   @override
   void dispose() {
     if (!widget._disabled) {
-      widget.delegate!._selectionContainerContext = null;
-      _listeners.forEach(widget.delegate!.removeListener);
+      _detachDelegate(widget.delegate!);
     }
     super.dispose();
   }

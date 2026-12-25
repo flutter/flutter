@@ -2093,7 +2093,7 @@ class _DirectionallyExtendCaretSelectionAction<T extends DirectionalCaretMovemen
 /// [Selectable]s do not change or move around frequently.
 ///
 /// This delegate keeps track of the [Selectable]s that received start or end
-/// [SelectionEvent]s and the global locations of those events to accurately
+/// [SelectionEvent]s and the local positions of those events to accurately
 /// synthesize [SelectionEvent]s for children [Selectable]s when needed.
 ///
 /// When a new [SelectionEdgeUpdateEvent] is dispatched to a [Selectable], this
@@ -2118,11 +2118,11 @@ class StaticSelectionContainerDelegate extends MultiSelectableSelectionContainer
   /// The set of [Selectable]s that have received end events.
   final Set<Selectable> _hasReceivedEndEvent = <Selectable>{};
 
-  /// The global position of the last selection start edge update.
-  Offset? _lastStartEdgeUpdateGlobalPosition;
+  /// The local position of the last selection start edge update.
+  Offset? _lastStartEdgeUpdateLocalPosition;
 
-  /// The global position of the last selection end edge update.
-  Offset? _lastEndEdgeUpdateGlobalPosition;
+  /// The local position of the last selection end edge update.
+  Offset? _lastEndEdgeUpdateLocalPosition;
 
   /// Tracks whether a selection edge update event for a given [Selectable] was received.
   ///
@@ -2182,10 +2182,20 @@ class StaticSelectionContainerDelegate extends MultiSelectableSelectionContainer
     required Offset globalSelectionEdgeLocation,
     required bool forEnd,
   }) {
+    if (selectables.isEmpty) {
+      return;
+    }
+    // An ancestor can move the whole container between updates, for example
+    // when scrolling. Keep the edges in the container's coordinate system.
+    final Matrix4 transform = getTransformTo(null);
+    if (transform.invert() == 0.0) {
+      return;
+    }
+    final Offset localPosition = MatrixUtils.transformPoint(transform, globalSelectionEdgeLocation);
     if (forEnd) {
-      _lastEndEdgeUpdateGlobalPosition = globalSelectionEdgeLocation;
+      _lastEndEdgeUpdateLocalPosition = localPosition;
     } else {
-      _lastStartEdgeUpdateGlobalPosition = globalSelectionEdgeLocation;
+      _lastStartEdgeUpdateLocalPosition = localPosition;
     }
   }
 
@@ -2198,12 +2208,9 @@ class StaticSelectionContainerDelegate extends MultiSelectableSelectionContainer
       final Offset localStartEdge =
           start.value.startSelectionPoint!.localPosition +
           Offset(0, -start.value.startSelectionPoint!.lineHeight / 2);
-      updateLastSelectionEdgeLocation(
-        globalSelectionEdgeLocation: MatrixUtils.transformPoint(
-          start.getTransformTo(null),
-          localStartEdge,
-        ),
-        forEnd: false,
+      _lastStartEdgeUpdateLocalPosition = MatrixUtils.transformPoint(
+        getTransformFrom(start),
+        localStartEdge,
       );
     }
     if (currentSelectionEndIndex != -1 &&
@@ -2212,12 +2219,9 @@ class StaticSelectionContainerDelegate extends MultiSelectableSelectionContainer
       final Offset localEndEdge =
           end.value.endSelectionPoint!.localPosition +
           Offset(0, -end.value.endSelectionPoint!.lineHeight / 2);
-      updateLastSelectionEdgeLocation(
-        globalSelectionEdgeLocation: MatrixUtils.transformPoint(
-          end.getTransformTo(null),
-          localEndEdge,
-        ),
-        forEnd: true,
+      _lastEndEdgeUpdateLocalPosition = MatrixUtils.transformPoint(
+        getTransformFrom(end),
+        localEndEdge,
       );
     }
   }
@@ -2225,13 +2229,13 @@ class StaticSelectionContainerDelegate extends MultiSelectableSelectionContainer
   /// Clears the internal selection state.
   ///
   /// This indicates that no [Selectable] child under this delegate
-  /// has received start or end events, and resets any tracked global
+  /// has received start or end events, and resets any tracked local
   /// locations for start and end [SelectionEdgeUpdateEvent]s.
   @protected
   void clearInternalSelectionState() {
     selectables.forEach(clearInternalSelectionStateForSelectable);
-    _lastStartEdgeUpdateGlobalPosition = null;
-    _lastEndEdgeUpdateGlobalPosition = null;
+    _lastStartEdgeUpdateLocalPosition = null;
+    _lastEndEdgeUpdateLocalPosition = null;
   }
 
   /// Clears the internal selection state for a given [Selectable].
@@ -2319,6 +2323,10 @@ class StaticSelectionContainerDelegate extends MultiSelectableSelectionContainer
     return super.dispatchSelectionEventToChild(selectable, event);
   }
 
+  Offset _localToGlobal(Offset localPosition) {
+    return MatrixUtils.transformPoint(getTransformTo(null), localPosition);
+  }
+
   /// Ensures the `selectable` child has received the most up to date selection events.
   ///
   /// This method is called when:
@@ -2331,18 +2339,18 @@ class StaticSelectionContainerDelegate extends MultiSelectableSelectionContainer
   ///   to a [Selectable] child.
   @override
   void ensureChildUpdated(Selectable selectable) {
-    if (_lastEndEdgeUpdateGlobalPosition != null && _hasReceivedEndEvent.add(selectable)) {
+    if (_lastEndEdgeUpdateLocalPosition != null && _hasReceivedEndEvent.add(selectable)) {
       final synthesizedEvent = SelectionEdgeUpdateEvent.forEnd(
-        globalPosition: _lastEndEdgeUpdateGlobalPosition!,
+        globalPosition: _localToGlobal(_lastEndEdgeUpdateLocalPosition!),
       );
       if (currentSelectionEndIndex == -1) {
         handleSelectionEdgeUpdate(synthesizedEvent);
       }
       selectable.dispatchSelectionEvent(synthesizedEvent);
     }
-    if (_lastStartEdgeUpdateGlobalPosition != null && _hasReceivedStartEvent.add(selectable)) {
+    if (_lastStartEdgeUpdateLocalPosition != null && _hasReceivedStartEvent.add(selectable)) {
       final synthesizedEvent = SelectionEdgeUpdateEvent.forStart(
-        globalPosition: _lastStartEdgeUpdateGlobalPosition!,
+        globalPosition: _localToGlobal(_lastStartEdgeUpdateLocalPosition!),
       );
       if (currentSelectionStartIndex == -1) {
         handleSelectionEdgeUpdate(synthesizedEvent);
@@ -2353,15 +2361,21 @@ class StaticSelectionContainerDelegate extends MultiSelectableSelectionContainer
 
   @override
   void didChangeSelectables() {
-    if (_lastEndEdgeUpdateGlobalPosition != null) {
-      handleSelectionEdgeUpdate(
-        SelectionEdgeUpdateEvent.forEnd(globalPosition: _lastEndEdgeUpdateGlobalPosition!),
-      );
-    }
-    if (_lastStartEdgeUpdateGlobalPosition != null) {
-      handleSelectionEdgeUpdate(
-        SelectionEdgeUpdateEvent.forStart(globalPosition: _lastStartEdgeUpdateGlobalPosition!),
-      );
+    if (selectables.isNotEmpty) {
+      if (_lastEndEdgeUpdateLocalPosition != null) {
+        handleSelectionEdgeUpdate(
+          SelectionEdgeUpdateEvent.forEnd(
+            globalPosition: _localToGlobal(_lastEndEdgeUpdateLocalPosition!),
+          ),
+        );
+      }
+      if (_lastStartEdgeUpdateLocalPosition != null) {
+        handleSelectionEdgeUpdate(
+          SelectionEdgeUpdateEvent.forStart(
+            globalPosition: _localToGlobal(_lastStartEdgeUpdateLocalPosition!),
+          ),
+        );
+      }
     }
     final Set<Selectable> selectableSet = selectables.toSet();
     _hasReceivedEndEvent.removeWhere(
@@ -2780,6 +2794,19 @@ abstract class MultiSelectableSelectionContainerDelegate extends SelectionContai
   /// [currentSelectionEndIndex] changes. Otherwise, the handle may be painted
   /// in the wrong place.
   void _updateHandleLayersAndOwners() {
+    if (currentSelectionStartIndex == -1 || currentSelectionEndIndex == -1) {
+      // The last selectable may have unregistered after the container was detached.
+      if (_startHandleLayerOwner != null) {
+        _startHandleLayerOwner!.pushHandleLayers(null, null);
+        _startHandleLayerOwner = null;
+      }
+      if (_endHandleLayerOwner != null) {
+        _endHandleLayerOwner!.pushHandleLayers(null, null);
+        _endHandleLayerOwner = null;
+      }
+      return;
+    }
+
     LayerLink? effectiveStartHandle = _startHandleLayer;
     LayerLink? effectiveEndHandle = _endHandleLayer;
     if (effectiveStartHandle != null || effectiveEndHandle != null) {
@@ -2801,18 +2828,6 @@ abstract class MultiSelectableSelectionContainerDelegate extends SelectionContai
           !drawableArea.contains(value.endSelectionPoint!.localPosition);
       effectiveStartHandle = hideStartHandle ? null : _startHandleLayer;
       effectiveEndHandle = hideEndHandle ? null : _endHandleLayer;
-    }
-    if (currentSelectionStartIndex == -1 || currentSelectionEndIndex == -1) {
-      // No valid selection.
-      if (_startHandleLayerOwner != null) {
-        _startHandleLayerOwner!.pushHandleLayers(null, null);
-        _startHandleLayerOwner = null;
-      }
-      if (_endHandleLayerOwner != null) {
-        _endHandleLayerOwner!.pushHandleLayers(null, null);
-        _endHandleLayerOwner = null;
-      }
-      return;
     }
 
     if (selectables[currentSelectionStartIndex] != _startHandleLayerOwner) {
