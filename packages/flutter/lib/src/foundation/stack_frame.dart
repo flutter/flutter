@@ -7,7 +7,7 @@ import 'package:meta/meta.dart';
 import 'constants.dart';
 import 'object.dart';
 
-/// A object representation of a frame from a stack trace.
+/// An object representation of a frame from a stack trace.
 ///
 /// {@tool snippet}
 ///
