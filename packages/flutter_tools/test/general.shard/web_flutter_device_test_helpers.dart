@@ -397,6 +397,7 @@ class TestChromiumLauncher extends Fake implements ChromiumLauncher {
     bool headless = false,
     bool skipCheck = false,
     List<String> webBrowserFlags = const <String>[],
+    Future<void>? cancel,
   }) => currentCompleter.future;
 }
 

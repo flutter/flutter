@@ -1750,6 +1750,8 @@ resolution: workspace
           'disable-service-origin-check',
           'ipv6',
           'platform',
+          'headless',
+          'web-browser-flag',
           'enable-vmservice',
           'cross-origin-isolation',
           'disable-dds',
@@ -1762,6 +1764,51 @@ resolution: workspace
           if (entry.value.hide) entry.key,
       };
       expect(hiddenInVerboseMode, isEmpty);
+    });
+
+    test(
+      'plumbs --platform=firefox, --no-headless, and --web-browser-flag into execution spec',
+      () async {
+        final testRunner = FakeFlutterTestRunner(0);
+        final testCommand = TestCommand(context: createTestContext(), testRunner: testRunner);
+        final CommandRunner<void> commandRunner = createTestCommandRunner(testCommand);
+
+        await commandRunner.run(const <String>[
+          'test',
+          '--no-pub',
+          '--platform=firefox',
+          '--wasm',
+          '--no-headless',
+          '--web-browser-flag=-devtools',
+        ]);
+
+        expect(await testCommand.requiredArtifacts, <DevelopmentArtifact>[DevelopmentArtifact.web]);
+        expect(testRunner.lastExecutionSpec!.web, isTrue);
+        expect(testRunner.lastExecutionSpec!.webRuntime, Runtime.firefox);
+        expect(testRunner.lastExecutionSpec!.webHeadless, isFalse);
+        expect(testRunner.lastDebuggingOptionsValue.webConfig.renderer, WebRendererMode.skwasm);
+        expect(testRunner.lastDebuggingOptionsValue.webConfig.browserFlags, <String>['-devtools']);
+      },
+    );
+
+    test('preserves comma-containing --web-browser-flag values without splitting commas', () async {
+      final testRunner = FakeFlutterTestRunner(0);
+      final testCommand = TestCommand(context: createTestContext(), testRunner: testRunner);
+      final CommandRunner<void> commandRunner = createTestCommandRunner(testCommand);
+
+      await commandRunner.run(const <String>[
+        'test',
+        '--no-pub',
+        '--platform=chrome',
+        '--web-browser-flag=--window-size=1024,768',
+        '--web-browser-flag=--enable-features=A,B',
+      ]);
+
+      expect(testRunner.lastExecutionSpec!.webHeadless, isTrue);
+      expect(testRunner.lastDebuggingOptionsValue.webConfig.browserFlags, <String>[
+        '--window-size=1024,768',
+        '--enable-features=A,B',
+      ]);
     });
   });
 
