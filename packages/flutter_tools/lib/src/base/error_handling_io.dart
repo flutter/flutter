@@ -1449,6 +1449,17 @@ void _onProcessException({
   String? posixPermissionSuggestion,
 }) {
   final int errorCode = exception.errorCode;
+  // TODO(bkonyi): Remove once package:process rolls past
+  // https://github.com/dart-lang/tools/pull/3002.
+  // LocalProcessManager in package:process <= 5.0.6 wraps
+  // ProcessPackageExecutableNotFoundException in a plain
+  // ProcessPackageException with errorCode 0 and drops candidates.
+  if (exception is ProcessPackageException &&
+      errorCode == 0 &&
+      exception.message ==
+          'Found candidates, but lacked sufficient permissions to execute "${exception.executable}".') {
+    throwToolExit('$_kNoExecutableFound: $exception');
+  }
   if (platform.isWindows) {
     _handleWindowsException(exception, failureMessage, errorCode);
   } else if (platform.isLinux) {
