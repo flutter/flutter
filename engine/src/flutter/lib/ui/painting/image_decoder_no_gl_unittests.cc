@@ -6,6 +6,8 @@
 #include <memory>
 
 #include "flutter/fml/endianness.h"
+#include "flutter/lib/ui/painting/image_descriptor.h"
+#include "flutter/lib/ui/painting/image_generator.h"
 #include "impeller/renderer/capabilities.h"
 
 #if IMPELLER_SUPPORTS_RENDERING
@@ -15,6 +17,13 @@
 
 #include "include/core/SkColorType.h"
 #include "third_party/skia/include/codec/SkPngDecoder.h"
+#include "third_party/skia/include/core/SkBitmap.h"
+#include "third_party/skia/include/core/SkColor.h"
+#include "third_party/skia/include/core/SkColorSpace.h"
+#include "third_party/skia/include/core/SkData.h"
+#include "third_party/skia/include/core/SkImageGenerator.h"
+#include "third_party/skia/include/core/SkImageInfo.h"
+#include "third_party/skia/include/core/SkPixmap.h"
 
 namespace flutter {
 namespace testing {
@@ -55,6 +64,63 @@ bool IsPngWithPLTE(const uint8_t* bytes, size_t size) {
   }
 
   return false;
+}
+
+/// An SkImageGenerator that, like SkImageGeneratorWIC on Windows, can only
+/// decode into kBGRA_8888_SkColorType. Decoded images are filled with a solid
+/// color.
+class BGRAOnlySkImageGenerator : public SkImageGenerator {
+ public:
+  BGRAOnlySkImageGenerator(int width,
+                           int height,
+                           SkColor color,
+                           bool can_decode = true)
+      : SkImageGenerator(SkImageInfo::Make(width,
+                                           height,
+                                           kBGRA_8888_SkColorType,
+                                           kPremul_SkAlphaType,
+                                           SkColorSpace::MakeSRGB())),
+        color_(color),
+        can_decode_(can_decode) {}
+
+  int rejected_request_count() const { return rejected_request_count_; }
+
+ protected:
+  bool onGetPixels(const SkImageInfo& info,
+                   void* pixels,
+                   size_t row_bytes,
+                   const Options& options) override {
+    if (!can_decode_ || info.colorType() != kBGRA_8888_SkColorType) {
+      rejected_request_count_++;
+      return false;
+    }
+    return SkPixmap(info, pixels, row_bytes).erase(color_);
+  }
+
+ private:
+  const SkColor color_;
+  const bool can_decode_;
+  int rejected_request_count_ = 0;
+};
+
+// Distinct red and blue channels so that a missing BGRA->RGBA swizzle is
+// detected.
+constexpr SkColor kBGRAOnlyTestColor = SkColorSetARGB(0xFF, 0x11, 0x22, 0x33);
+
+void ExpectAllPixelsAreRGBATestColor(const uint8_t* bytes,
+                                     size_t row_bytes,
+                                     int width,
+                                     int height) {
+  for (int y = 0; y < height; ++y) {
+    const uint8_t* row = bytes + y * row_bytes;
+    for (int x = 0; x < width; ++x) {
+      const uint8_t* pixel = row + x * 4;
+      EXPECT_EQ(pixel[0], SkColorGetR(kBGRAOnlyTestColor)) << x << "," << y;
+      EXPECT_EQ(pixel[1], SkColorGetG(kBGRAOnlyTestColor)) << x << "," << y;
+      EXPECT_EQ(pixel[2], SkColorGetB(kBGRAOnlyTestColor)) << x << "," << y;
+      EXPECT_EQ(pixel[3], SkColorGetA(kBGRAOnlyTestColor)) << x << "," << y;
+    }
+  }
 }
 
 }  // namespace
@@ -595,6 +661,77 @@ TEST(ImageDecoderNoGLTest,
       1u);
   EXPECT_EQ(allocator->last_created_texture()->GetTextureDescriptor().mip_count,
             impeller::ISize(30, 30).MipCount());
+#endif  // IMPELLER_SUPPORTS_RENDERING
+}
+
+// Regression test for https://github.com/flutter/flutter/issues/197771.
+TEST(ImageDecoderNoGLTest,
+     BuiltinSkiaImageGeneratorConvertsFromNativeColorType) {
+  auto sk_generator =
+      std::make_unique<BGRAOnlySkImageGenerator>(4, 2, kBGRAOnlyTestColor);
+  BGRAOnlySkImageGenerator* sk_generator_ptr = sk_generator.get();
+  BuiltinSkiaImageGenerator generator(std::move(sk_generator));
+
+  SkBitmap bitmap;
+  ASSERT_TRUE(bitmap.tryAllocPixels(
+      generator.GetInfo().makeColorType(kRGBA_8888_SkColorType)));
+  ASSERT_TRUE(generator.GetPixels(bitmap.info(), bitmap.getPixels(),
+                                  bitmap.rowBytes()));
+
+  // The direct RGBA decode is rejected, then the BGRA fallback succeeds.
+  EXPECT_EQ(sk_generator_ptr->rejected_request_count(), 1);
+  ExpectAllPixelsAreRGBATestColor(
+      static_cast<const uint8_t*>(bitmap.getPixels()), bitmap.rowBytes(),
+      bitmap.width(), bitmap.height());
+}
+
+TEST(ImageDecoderNoGLTest,
+     BuiltinSkiaImageGeneratorFailsWhenNativeDecodeFails) {
+  auto sk_generator = std::make_unique<BGRAOnlySkImageGenerator>(
+      4, 2, kBGRAOnlyTestColor, /*can_decode=*/false);
+  BGRAOnlySkImageGenerator* sk_generator_ptr = sk_generator.get();
+  BuiltinSkiaImageGenerator generator(std::move(sk_generator));
+
+  SkBitmap bitmap;
+  ASSERT_TRUE(bitmap.tryAllocPixels(
+      generator.GetInfo().makeColorType(kRGBA_8888_SkColorType)));
+  EXPECT_FALSE(generator.GetPixels(bitmap.info(), bitmap.getPixels(),
+                                   bitmap.rowBytes()));
+  // One attempt with the requested color type and one with the native one.
+  EXPECT_EQ(sk_generator_ptr->rejected_request_count(), 2);
+}
+
+// Regression test for https://github.com/flutter/flutter/issues/197771.
+TEST(ImageDecoderNoGLTest, ImpellerDecodesGeneratorThatOnlySupportsBGRA) {
+#if !IMPELLER_SUPPORTS_RENDERING
+  GTEST_SKIP() << "Impeller only test.";
+#else
+  std::shared_ptr<ImageGenerator> generator =
+      BuiltinSkiaImageGenerator::MakeFromGenerator(
+          std::make_unique<BGRAOnlySkImageGenerator>(4, 2, kBGRAOnlyTestColor));
+  ASSERT_TRUE(generator);
+  auto descriptor = fml::MakeRefCounted<ImageDescriptor>(SkData::MakeEmpty(),
+                                                         std::move(generator));
+
+  std::shared_ptr<impeller::Capabilities> capabilities =
+      impeller::CapabilitiesBuilder()
+          .SetSupportsTextureToTextureBlits(true)
+          .Build();
+  std::shared_ptr<impeller::Allocator> allocator =
+      std::make_shared<impeller::TestImpellerAllocator>();
+  absl::StatusOr<ImageDecoderImpeller::DecompressResult> result =
+      ImageDecoderImpeller::DecompressTexture(
+          descriptor.get(), {.target_width = 4, .target_height = 2},
+          /*max_texture_size=*/{1000, 1000},
+          /*supports_wide_gamut=*/false, capabilities, allocator);
+
+  ASSERT_TRUE(result.ok()) << result.status().message();
+  ASSERT_EQ(result->image_info.format,
+            impeller::PixelFormat::kR8G8B8A8UNormInt);
+  ASSERT_EQ(result->image_info.size, impeller::ISize(4, 2));
+  ExpectAllPixelsAreRGBATestColor(result->device_buffer->OnGetContents(),
+                                  /*row_bytes=*/4 * 4, /*width=*/4,
+                                  /*height=*/2);
 #endif  // IMPELLER_SUPPORTS_RENDERING
 }
 
