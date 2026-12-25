@@ -350,24 +350,7 @@ public class KeyEmbedderResponder implements KeyboardManager.Responder {
 
     final KeyData output = new KeyData();
 
-    switch (event.getSource()) {
-      default:
-      case InputDevice.SOURCE_KEYBOARD:
-        output.deviceType = KeyData.DeviceType.kKeyboard;
-        break;
-      case InputDevice.SOURCE_DPAD:
-        output.deviceType = KeyData.DeviceType.kDirectionalPad;
-        break;
-      case InputDevice.SOURCE_GAMEPAD:
-        output.deviceType = KeyData.DeviceType.kGamepad;
-        break;
-      case InputDevice.SOURCE_JOYSTICK:
-        output.deviceType = KeyData.DeviceType.kJoystick;
-        break;
-      case InputDevice.SOURCE_HDMI:
-        output.deviceType = KeyData.DeviceType.kHdmi;
-        break;
-    }
+    output.deviceType = deviceTypeFromSource(event);
 
     output.timestamp = event.getEventTime();
     output.type = type;
@@ -381,6 +364,39 @@ public class KeyEmbedderResponder implements KeyboardManager.Responder {
       postSyncEvent.run();
     }
     return true;
+  }
+
+  /**
+   * Maps the source of a {@link KeyEvent} to the device type reported to the framework.
+   *
+   * <p>A key event's source is a bit mask rather than a single value, so it cannot be compared for
+   * equality. Android composes it from what the device's keyboard mapper supports: an Android TV
+   * remote reports {@code SOURCE_DPAD | SOURCE_KEYBOARD}, and a game controller reports {@code
+   * SOURCE_GAMEPAD | SOURCE_KEYBOARD}, with {@code SOURCE_DPAD} as well when the device maps {@code
+   * KEYCODE_DPAD_CENTER}. The wider union of everything the device supports, which {@code adb shell
+   * dumpsys input} prints, is {@link InputDevice#getSources} and is not what an event carries.
+   *
+   * <p>Because nearly every device that can send a key event also advertises {@code
+   * SOURCE_KEYBOARD}, the specific controls are tested in turn and keyboard is the unconditional
+   * fallback. A device that advertises both a gamepad and a directional pad is reported as a
+   * gamepad, the more specific description of the device, and one that advertises both HDMI and a
+   * directional pad is reported as a directional pad, since the control is what an application
+   * navigating a television interface acts on.
+   */
+  private static KeyData.DeviceType deviceTypeFromSource(@NonNull KeyEvent event) {
+    if (event.isFromSource(InputDevice.SOURCE_GAMEPAD)) {
+      return KeyData.DeviceType.kGamepad;
+    }
+    if (event.isFromSource(InputDevice.SOURCE_JOYSTICK)) {
+      return KeyData.DeviceType.kJoystick;
+    }
+    if (event.isFromSource(InputDevice.SOURCE_DPAD)) {
+      return KeyData.DeviceType.kDirectionalPad;
+    }
+    if (event.isFromSource(InputDevice.SOURCE_HDMI)) {
+      return KeyData.DeviceType.kHdmi;
+    }
+    return KeyData.DeviceType.kKeyboard;
   }
 
   private void synthesizeEvent(boolean isDown, Long logicalKey, Long physicalKey, long timestamp) {

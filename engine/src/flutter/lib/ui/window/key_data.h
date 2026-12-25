@@ -54,10 +54,11 @@ enum class KeyEventDeviceType : int64_t {
 // KeyData does not contain `character`, for variable-length data are stored in
 // a different way in KeyDataPacket.
 //
-// This structure is unpacked by hooks.dart.
+// This structure is unpacked by `_unpackKeyData` in
+// lib/ui/platform_dispatcher.dart.
 //
 // Changes to this struct must also be made to
-// io/flutter/embedding/android/KeyData.java.
+// io/flutter/embedding/android/KeyData.java and to `_unpackKeyData`.
 struct alignas(8) KeyData {
   // Timestamp in microseconds from an arbitrary and consistent start point
   uint64_t timestamp;

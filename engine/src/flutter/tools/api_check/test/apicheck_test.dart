@@ -123,6 +123,55 @@ void checkApiConsistency(String flutterRoot) {
     expect(javaEnumValues, uiFields);
   });
 
+  test('KeyEventDeviceType enums match', () {
+    // The index of a value in this enum is the value that goes on the `flutter/keydata` wire, so
+    // the five declarations have to stay in the same order. See `_unpackKeyData` in
+    // platform_dispatcher.dart and `KeyData.toBytes` in KeyData.java.
+    //
+    // Dart values: fooBar,
+    final List<String> uiValues = getDartEnumValues(
+      sourcePath: path.join(flutterRoot, 'lib', 'ui', 'key.dart'),
+      enumName: 'KeyEventDeviceType',
+    ).map(camelCaseToPascalCase).toList();
+    final List<String> webUiValues = getDartEnumValues(
+      sourcePath: path.join(flutterRoot, 'lib', 'web_ui', 'lib', 'key.dart'),
+      enumName: 'KeyEventDeviceType',
+    ).map(camelCaseToPascalCase).toList();
+    // C++ values: kFooBar,
+    final List<String> internalEnumValues = getCppEnumClassValues(
+      sourcePath: path.join(flutterRoot, 'lib', 'ui', 'window', 'key_data.h'),
+      enumName: 'KeyEventDeviceType',
+    );
+    // C values: kFlutterKeyEventDeviceTypeFooBar. These start at 1, so that a field the embedder
+    // did not fill in is distinguishable from a keyboard; this compares names in order, not
+    // values, so the offset is deliberately invisible here.
+    final List<String> embedderEnumValues = getCppEnumValues(
+      sourcePath: path.join(flutterRoot, 'shell', 'platform', 'embedder', 'embedder.h'),
+      enumName: 'FlutterKeyEventDeviceType',
+    );
+    // Java values: kFooBar(N),
+    final List<String> javaEnumValues = getJavaEnumValues(
+      sourcePath: path.join(
+        flutterRoot,
+        'shell',
+        'platform',
+        'android',
+        'io',
+        'flutter',
+        'embedding',
+        'android',
+        'KeyData.java',
+      ),
+      enumName: 'DeviceType',
+    ).map((String value) => value.substring(1)).toList();
+
+    expect(uiValues, isNotEmpty);
+    expect(webUiValues, uiValues);
+    expect(internalEnumValues, uiValues);
+    expect(embedderEnumValues, uiValues);
+    expect(javaEnumValues, uiValues);
+  });
+
   test('AppLifecycleState enums match', () async {
     // Dart values: _kFooBarIndex = 1 << N.
     final List<String> uiFields = await getDartClassFields(
