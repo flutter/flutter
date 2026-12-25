@@ -5,7 +5,8 @@ Use the Android agent for specialized tasks involving the Android-specific code 
 
 ## Agent Skills
 
-Skills in `.agents/skills` are managed by `npx skills`.
+- **Local Android-team skills** live in `skills/` (discovered via `config.yaml` and validated by `dev/tools/test/validate_skills_test.dart`).
+- **Managed third-party skills** in `.agents/skills` are installed by `npx skills`.
 
 To fetch the skills defined in `skills-lock.json`, run:
 
