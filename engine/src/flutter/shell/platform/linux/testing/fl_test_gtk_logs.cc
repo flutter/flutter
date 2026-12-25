@@ -19,8 +19,8 @@ struct LogEntry {
 };
 
 struct LogState {
+  std::once_flag init_once;
   std::mutex mutex;
-  bool gtk_initialized = false;
   GLogWriterFunc log_writer_cb = nullptr;
   GLogLevelFlags received_log_levels = static_cast<GLogLevelFlags>(0x0);
   std::vector<LogEntry> received_logs;
@@ -41,16 +41,18 @@ GLogWriterOutput log_writer(GLogLevelFlags log_level,
     std::lock_guard<std::mutex> lock(state.mutex);
     state.received_log_levels =
         static_cast<GLogLevelFlags>(log_level | state.received_log_levels);
-    for (gsize i = 0; i < n_fields; i++) {
-      if (g_strcmp0(fields[i].key, "MESSAGE") == 0 &&
-          fields[i].value != nullptr) {
-        const char* message = static_cast<const char*>(fields[i].value);
-        if (fields[i].length < 0) {
-          state.received_logs.push_back({log_level, std::string(message)});
-        } else {
-          state.received_logs.push_back(
-              {log_level,
-               std::string(message, static_cast<size_t>(fields[i].length))});
+    if (fields != nullptr) {
+      for (gsize i = 0; i < n_fields; i++) {
+        if (g_strcmp0(fields[i].key, "MESSAGE") == 0 &&
+            fields[i].value != nullptr) {
+          const char* message = static_cast<const char*>(fields[i].value);
+          if (fields[i].length < 0) {
+            state.received_logs.push_back({log_level, std::string(message)});
+          } else {
+            state.received_logs.push_back(
+                {log_level,
+                 std::string(message, static_cast<size_t>(fields[i].length))});
+          }
         }
       }
     }
@@ -71,28 +73,20 @@ GLogWriterOutput log_writer(GLogLevelFlags log_level,
 
 void fl_ensure_gtk_init(GLogWriterFunc writer) {
   LogState& state = get_log_state();
-  bool needs_init = false;
-  {
-    std::lock_guard<std::mutex> lock(state.mutex);
-    if (!state.gtk_initialized) {
-      needs_init = true;
-      state.gtk_initialized = true;
-    }
-  }
-  if (needs_init) {
+  std::call_once(state.init_once, []() {
     // Tests must not connect to a Wayland compositor; libwayland is replaced
     // with a mock (see mock_wayland.h) and GDK would be talking to that.
     gdk_set_allowed_backends("x11");
     gtk_init(0, nullptr);
     g_log_set_writer_func(log_writer, nullptr, nullptr);
-  }
+  });
   std::lock_guard<std::mutex> lock(state.mutex);
   state.received_log_levels = static_cast<GLogLevelFlags>(0x0);
   state.received_logs.clear();
   state.log_writer_cb = writer;
 }
 
-void fl_reset_received_gtk_log_levels() {
+void fl_reset_received_gtk_logs() {
   LogState& state = get_log_state();
   std::lock_guard<std::mutex> lock(state.mutex);
   state.received_log_levels = static_cast<GLogLevelFlags>(0x0);
