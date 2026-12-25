@@ -4,14 +4,17 @@
 
 #include <limits>
 #include <utility>
+#include <vector>
 
 #include "flutter/testing/testing.h"
 #include "gmock/gmock.h"
 #include "impeller/base/validation.h"
 #include "impeller/core/allocator.h"
+#include "impeller/core/device_buffer.h"
 #include "impeller/core/host_buffer.h"
 #include "impeller/core/idle_waiter.h"
 #include "impeller/entity/entity_playground.h"
+#include "impeller/renderer/testing/mocks.h"
 
 namespace impeller {
 namespace testing {
@@ -257,6 +260,80 @@ TEST_P(HostBufferTest, PendingEntriesAreReplacedNotReused) {
     buffer->Reset();
   }
   EXPECT_EQ(buffer->EmplaceUniform(0.0f).GetBuffer(), second_entry);
+}
+
+TEST(HostBufferOomTest, PendingEntryIsRetiredWhenReplacementFails) {
+  ScopedValidationDisable disable;
+  bool fail_allocations = false;
+  size_t allocation_attempts = 0u;
+  std::vector<std::weak_ptr<DeviceBuffer>> allocated_buffers;
+  auto allocator = std::make_shared<::testing::NiceMock<MockAllocator>>();
+  ON_CALL(*allocator, OnCreateBuffer(::testing::_))
+      .WillByDefault([&](const DeviceBufferDescriptor& desc)
+                         -> std::shared_ptr<DeviceBuffer> {
+        allocation_attempts++;
+        if (fail_allocations) {
+          return nullptr;
+        }
+        auto buffer =
+            std::make_shared<::testing::NiceMock<MockDeviceBuffer>>(desc);
+        auto contents = std::make_shared<std::vector<uint8_t>>(desc.size);
+        ON_CALL(*buffer, OnGetContents()).WillByDefault([contents]() {
+          return contents->data();
+        });
+        allocated_buffers.push_back(buffer);
+        return buffer;
+      });
+
+  auto tracker = std::make_shared<GpuSubmissionTracker>();
+  auto buffer = HostBuffer::Create(allocator, nullptr, 256, tracker);
+  ASSERT_EQ(allocated_buffers.size(), kHostBufferArenaSize);
+  auto in_flight = allocated_buffers[0];
+  constexpr uint8_t original = 0x12;
+  constexpr uint8_t replacement = 0x34;
+  auto submitted_view = buffer->Emplace(original);
+  ASSERT_TRUE(submitted_view);
+  ASSERT_EQ(submitted_view.GetBuffer(), in_flight.lock().get());
+  auto pending = tracker->RecordSubmission();
+
+  fail_allocations = true;
+  for (size_t i = 0; i < kHostBufferArenaSize; i++) {
+    buffer->Reset();
+  }
+  EXPECT_EQ(allocation_attempts, kHostBufferArenaSize);
+  EXPECT_EQ(buffer->GetStateForTest().total_buffer_count, 0u);
+
+  auto failed_view = buffer->Emplace(replacement);
+  EXPECT_FALSE(failed_view);
+  EXPECT_EQ(failed_view.GetRange(), Range(0u, 0u));
+  auto failed_callback_view =
+      buffer->Emplace(sizeof(replacement), 1u, [](uint8_t*) { ADD_FAILURE(); });
+  EXPECT_FALSE(failed_callback_view);
+  EXPECT_EQ(failed_callback_view.GetRange(), Range(0u, 0u));
+  EXPECT_EQ(buffer->GetStateForTest().total_buffer_count, 0u);
+  {
+    auto retired_buffer = in_flight.lock();
+    ASSERT_TRUE(retired_buffer);
+    EXPECT_EQ(retired_buffer->OnGetContents()[submitted_view.GetRange().offset],
+              original);
+  }
+
+  fail_allocations = false;
+  auto recovered_view = buffer->Emplace(replacement);
+  ASSERT_TRUE(recovered_view);
+  EXPECT_EQ(recovered_view.GetRange(), Range(0u, sizeof(replacement)));
+  {
+    auto retired_buffer = in_flight.lock();
+    ASSERT_TRUE(retired_buffer);
+    EXPECT_NE(recovered_view.GetBuffer(), retired_buffer.get());
+    EXPECT_EQ(retired_buffer->OnGetContents()[submitted_view.GetRange().offset],
+              original);
+  }
+
+  tracker->RecordCompletion(pending);
+  buffer->Reset();
+  EXPECT_TRUE(in_flight.expired());
+  EXPECT_TRUE(buffer->Emplace(replacement));
 }
 
 TEST_P(HostBufferTest, CompletedEntriesAreReusedWithoutTrackerChurn) {
