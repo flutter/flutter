@@ -811,6 +811,72 @@ void testMain() {
       }
     });
 
+    // Regression test for https://github.com/flutter/flutter/issues/199097.
+    test('Reports the text of an edit to a delta model client', () {
+      final config = InputConfiguration(viewId: kImplicitViewId, enableDeltaModel: true);
+      testTextEditing.acceptCommand(
+        TextInputSetClient(clientId: 123, configuration: config),
+        () {},
+      );
+      testTextEditing.acceptCommand(const TextInputShow(), () {});
+      testTextEditing.acceptCommand(
+        TextInputSetEditingState(
+          state: EditingState(text: 'Hello', baseOffset: 5, extentOffset: 5),
+        ),
+        () {},
+      );
+
+      final spy = PlatformMessagesSpy()..setUp();
+      try {
+        createTextFieldSemantics(
+          value: 'Hello',
+          isFocused: true,
+          textSelectionBase: 5,
+          textSelectionExtent: 5,
+        );
+        final input = strategy.domElement! as DomHTMLInputElement;
+
+        input.dispatchEvent(
+          createDomInputEvent('beforeinput', <Object?, Object?>{
+            'inputType': 'insertText',
+            'data': '!',
+          }),
+        );
+        EditingState(text: 'Hello!', baseOffset: 6, extentOffset: 6).applyToDomElement(input);
+        input.dispatchEvent(createDomEvent('Event', 'input'));
+
+        final List<PlatformMessage> deltaUpdates = spy.messages
+            .where(
+              (m) =>
+                  m.channel == 'flutter/textinput' &&
+                  m.methodName == 'TextInputClient.updateEditingStateWithDeltas',
+            )
+            .toList();
+        expect(deltaUpdates, hasLength(1));
+        expect(deltaUpdates.single.methodArguments, <dynamic>[
+          123, // Client ID
+          <String, dynamic>{
+            'deltas': <Map<String, dynamic>>[
+              <String, dynamic>{
+                'oldText': 'Hello',
+                'deltaText': '!',
+                'deltaStart': 5,
+                'deltaEnd': 5,
+                'selectionBase': 6,
+                'selectionExtent': 6,
+                'composingBase': -1,
+                'composingExtent': -1,
+              },
+            ],
+          },
+        ]);
+      } finally {
+        spy.tearDown();
+        testTextEditing.acceptCommand(const TextInputClearClient(), () {});
+      }
+      // TODO(Renzo-Olivares): https://github.com/flutter/flutter/issues/134271
+    }, skip: ui_web.browser.isSafari);
+
     test('Restores the style into a re-created field while the connection is open', () {
       testTextEditing.acceptCommand(
         TextInputSetClient(clientId: 123, configuration: singlelineConfig),
