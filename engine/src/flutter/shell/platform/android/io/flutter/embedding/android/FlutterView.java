@@ -149,6 +149,7 @@ public class FlutterView extends FrameLayout
   @Nullable private LocalizationPlugin localizationPlugin;
   @Nullable private KeyboardManager keyboardManager;
   @Nullable private AndroidTouchProcessor androidTouchProcessor;
+  @Nullable private FlutterEngine.EngineLifecycleListener engineLifecycleListener;
   @Nullable private AccessibilityBridge accessibilityBridge;
   @Nullable private TextServicesManager textServicesManager;
 
@@ -971,6 +972,14 @@ public class FlutterView extends FrameLayout
         || super.dispatchKeyEvent(event);
   }
 
+  @Override
+  public boolean dispatchTouchEvent(@NonNull MotionEvent event) {
+    if (isAttachedToFlutterEngine()) {
+      androidTouchProcessor.beforeDispatchTouchEvent(event);
+    }
+    return super.dispatchTouchEvent(event);
+  }
+
   /**
    * Invoked by Android when a user touch event occurs.
    *
@@ -1230,6 +1239,8 @@ public class FlutterView extends FrameLayout
     keyboardManager = new KeyboardManager(this);
     androidTouchProcessor =
         new AndroidTouchProcessor(this.flutterEngine.getRenderer(), /*trackMotionEvents=*/ false);
+    engineLifecycleListener = createEngineLifecycleListener(androidTouchProcessor);
+    this.flutterEngine.addEngineLifecycleListener(engineLifecycleListener);
 
     accessibilityBridge =
         new AccessibilityBridge(
@@ -1316,6 +1327,15 @@ public class FlutterView extends FrameLayout
 
     getContext().getContentResolver().unregisterContentObserver(systemSettingsObserver);
 
+    androidTouchProcessor.flushPendingHoverExits();
+    // The view may be detached by another listener while the engine notifies all of them, so this
+    // one can't be removed immediately.
+    final FlutterEngine detachedEngine = flutterEngine;
+    final FlutterEngine.EngineLifecycleListener detachedListener = engineLifecycleListener;
+    new Handler(Looper.getMainLooper())
+        .post(() -> detachedEngine.removeEngineLifecycleListener(detachedListener));
+    engineLifecycleListener = null;
+
     flutterEngine.getPlatformViewsController().detachFromView();
     flutterEngine.getPlatformViewsController2().detachFromView();
 
@@ -1362,6 +1382,20 @@ public class FlutterView extends FrameLayout
 
     previousRenderSurface = null;
     flutterEngine = null;
+  }
+
+  // This is static to not keep a reference to the view until the listener is removed.
+  private static FlutterEngine.EngineLifecycleListener createEngineLifecycleListener(
+      @NonNull AndroidTouchProcessor androidTouchProcessor) {
+    return new FlutterEngine.EngineLifecycleListener() {
+      @Override
+      public void onPreEngineRestart() {}
+
+      @Override
+      public void onEngineWillDestroy() {
+        androidTouchProcessor.onEngineWillDestroy();
+      }
+    };
   }
 
   private void releaseImageView() {

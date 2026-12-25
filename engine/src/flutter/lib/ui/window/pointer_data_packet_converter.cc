@@ -125,10 +125,11 @@ void PointerDataPacketConverter::ConvertPointerData(
         break;
       }
       case PointerData::Change::kRemove: {
-        // Drops the remove if the pointer was not added, which happens when
-        // its add or down was dropped because its position was not finite.
+        // Drops the remove if the pointer was not added. This happens when its
+        // add or down was dropped because its position was not finite, or on
+        // Android, when a pointer stops hovering that was not sent since the
+        // root isolate was started.
         auto iter = states_.find(pointer_data.device);
-        FML_DCHECK(iter != states_.end());
         if (iter == states_.end()) {
           break;
         }

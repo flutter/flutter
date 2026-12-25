@@ -624,6 +624,37 @@ TEST(PointerDataPacketConverterTest,
   ASSERT_EQ(result.size(), (size_t)0);
 }
 
+TEST(PointerDataPacketConverterTest, IgnoresRemoveOfUnknownPointer) {
+  TestDelegate delegate;
+  delegate.AddView(0);
+  PointerDataPacketConverter converter(delegate);
+  auto packet = std::make_unique<PointerDataPacket>(4);
+  PointerData data{};
+  // The pointer was never added.
+  CreateSimulatedPointerData(data, PointerData::Change::kRemove, 0, 3.0, 4.0,
+                             0);
+  packet->SetPointerData(0, data);
+  CreateSimulatedPointerData(data, PointerData::Change::kHover, 0, 3.0, 4.0, 0);
+  packet->SetPointerData(1, data);
+  CreateSimulatedPointerData(data, PointerData::Change::kRemove, 0, 3.0, 4.0,
+                             0);
+  packet->SetPointerData(2, data);
+  // The pointer is already removed.
+  CreateSimulatedPointerData(data, PointerData::Change::kRemove, 0, 3.0, 4.0,
+                             0);
+  packet->SetPointerData(3, data);
+  auto converted_packet = converter.Convert(*packet);
+
+  std::vector<PointerData> result;
+  UnpackPointerPacket(result, std::move(converted_packet));
+
+  ASSERT_EQ(result.size(), (size_t)2);
+  ASSERT_EQ(result[0].change, PointerData::Change::kAdd);
+  ASSERT_EQ(result[0].synthesized, 1);
+  ASSERT_EQ(result[1].change, PointerData::Change::kRemove);
+  ASSERT_EQ(result[1].synthesized, 0);
+}
+
 TEST(PointerDataPacketConverterTest, CanHandleThreeFingerGesture) {
   // Regression test https://github.com/flutter/flutter/issues/20517.
   TestDelegate delegate;
