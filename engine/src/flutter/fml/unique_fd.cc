@@ -11,6 +11,16 @@ namespace internal {
 
 #if FML_OS_WIN
 
+// Every UniqueFD's destructor uses the map below, and so do the destructors
+// of objects with static storage duration in other translation units that own
+// one (the process-wide PersistentCache's asset manager owns a directory
+// handle, for example). Static objects of different translation units are
+// constructed, and so destroyed, in the order of the link, which no code may
+// rely on: destroyed before such an owner, the map is used after its end.
+// Constructed in the library's initialization segment, the map and its mutex
+// outlive every ordinary static object of the module.
+#pragma init_seg(lib)
+
 namespace os_win {
 
 std::mutex UniqueFDTraits::file_map_mutex;

@@ -1,0 +1,46 @@
+# Copyright 2013 The Flutter Authors. All rights reserved.
+# Use of this source code is governed by a BSD-style license that can be
+# found in the LICENSE file.
+
+# The build rules (.bzl) the repository's BUILD files load, by subject; see
+# README.md here for the index. The rules' scripts and helper targets sit in
+# the subdirectories beside them.
+
+package(default_visibility = ["//visibility:public"])
+
+# The build's own tests: the unit tests of the rules -- Starlark's, and those
+# of the scripts the rules run -- and of the scripts the Bazel build's CI
+# steps run. None of them builds anything of the engine. `Linux linux_unopt`
+# runs the suite as a test step of ci/host_debug_unopt (`bazel_ci.py test
+# //build_defs:tests`; engine/src/flutter/build/bazel/ci.md).
+test_suite(
+    name = "tests",
+    tests = [
+        "//build_defs/cc:shared_library_test",
+        "//build_defs/cc:windows_resource_test",
+        "//build_defs/dart:dart_test_tags_test",
+        "//build_defs/dart:flutter_snapshot_test",
+        "//build_defs/dist:archive_checksum_test",
+        "//build_defs/dist:install_files_test",
+        "//build_defs/dist:install_test",
+        "//build_defs/dist:modes_test",
+        "//build_defs/dist:zip_bundle_test",
+        "//build_defs/gn:gn_build_test",
+        "//build_defs/impeller:xxd_test",
+        "//build_defs/java:maven_lock_test",
+        "//build_defs/java:test_manifest_test",
+        "//build_defs/repositories:link_tree_test",
+        "//build_defs/repositories:rbe_windows_test",
+        "//build_defs/testing:batch_launcher_test",
+        "//build_defs/testing:checkout_script_run_test",
+        "//engine/src/flutter/build/bazel:bazel_ci_test",
+        "//engine/src/flutter/build/bazel:windows_probe_test",
+        "//engine/src/flutter/build/bazel:windows_trial_test",
+        "//engine/src/flutter/build/bazel/dart_wrap/tests:android_from_windows_test",
+        "//engine/src/flutter/build/bazel/toolchains/tests:compile_flags_test",
+        "//engine/src/flutter/build/bazel/toolchains/tests:objc_library_test",
+        "//engine/src/flutter/build/bazel/toolchains/tests:windows_cpu_test",
+        "//engine/src/flutter/testing:gtest_parallel_run_test",
+        "//engine/src/flutter/tools/gn_to_bazel:compile_commands_test",
+    ],
+)

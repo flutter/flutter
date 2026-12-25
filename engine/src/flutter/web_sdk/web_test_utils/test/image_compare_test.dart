@@ -2,6 +2,7 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -394,6 +395,106 @@ void main() {
         cacheDirectory: tempDir,
       );
       expect(client.getImageBytesCalls, 2);
+    });
+
+    test(
+      'a record directory gets the screenshot and its parameters, and nothing is compared',
+      () async {
+        final Directory tempDir = _createTempTestDir();
+        final suiteGoldenDir = Directory(p.join(tempDir.path, 'suite_goldens'))
+          ..createSync(recursive: true);
+        final recordDir = Directory(p.join(tempDir.path, 'records', 'of', 'a', 'test'));
+        final Image screenshot = _createSolidImage(10, 12, black);
+        // A baseline the screenshot does not match.
+        final client = FakeSkiaGoldClient(
+          expectationToReturn: 'digest_mismatch',
+          imageBytesToReturn: encodePng(_createSolidImage(10, 12, white)),
+        );
+
+        final String result = await compareImage(
+          screenshot,
+          false,
+          'some/directory/recorded_test.png',
+          suiteGoldenDir,
+          client,
+          isCanvaskitTest: true,
+          verbose: false,
+          cacheDirectory: tempDir,
+          recordDirectory: recordDir,
+        );
+
+        expect(result, 'OK');
+        expect(client.getExpectationCalls, 0);
+        expect(client.getImageBytesCalls, 0);
+        expect(Directory(p.join(tempDir.path, 'failures')).existsSync(), isFalse);
+        final recorded = File(p.join(recordDir.path, 'recorded_test.png'));
+        expect(recorded.readAsBytesSync(), encodePng(screenshot));
+        expect(json.decode(File('${recorded.path}.json').readAsStringSync()), <String, Object>{
+          'name': 'recorded_test.png',
+          'screenshotSize': 120,
+          'differentPixelsRate': 0.1,
+          'pixelColorDelta': 21,
+        });
+      },
+    );
+
+    test("a record holds the comparison's own tolerance", () async {
+      final Directory tempDir = _createTempTestDir();
+      final suiteGoldenDir = Directory(p.join(tempDir.path, 'suite_goldens'))
+        ..createSync(recursive: true);
+      final recordDir = Directory(p.join(tempDir.path, 'records'));
+      final Image screenshot = _createSolidImage(4, 5, white);
+      final client = FakeSkiaGoldClient();
+
+      Future<Object?> recordOf(String name, {double? maxDiffRate, int? pixelColorDelta}) async {
+        final String result = await compareImage(
+          screenshot,
+          false,
+          name,
+          suiteGoldenDir,
+          client,
+          isCanvaskitTest: false,
+          verbose: false,
+          maxDiffRate: maxDiffRate,
+          pixelColorDeltaPerChannel: pixelColorDelta,
+          recordDirectory: recordDir,
+        );
+        expect(result, 'OK');
+        return json.decode(File(p.join(recordDir.path, '$name.json')).readAsStringSync());
+      }
+
+      expect(await recordOf('default.png'), <String, Object>{
+        'name': 'default.png',
+        'screenshotSize': 20,
+        'differentPixelsRate': 0.1,
+        'pixelColorDelta': 3,
+      });
+      expect(await recordOf('own.png', maxDiffRate: 0.25, pixelColorDelta: 2), <String, Object>{
+        'name': 'own.png',
+        'screenshotSize': 20,
+        'differentPixelsRate': 0.25,
+        'pixelColorDelta': 6,
+      });
+      expect(client.getExpectationCalls, 0);
+    });
+
+    test('without a Skia Gold client nothing is recorded', () async {
+      final Directory tempDir = _createTempTestDir();
+      final recordDir = Directory(p.join(tempDir.path, 'records'));
+
+      final String result = await compareImage(
+        _createSolidImage(4, 5, white),
+        false,
+        'no_client.png',
+        Directory(p.join(tempDir.path, 'suite_goldens')),
+        null,
+        isCanvaskitTest: true,
+        verbose: false,
+        recordDirectory: recordDir,
+      );
+
+      expect(result, 'OK');
+      expect(recordDir.existsSync(), isFalse);
     });
   });
 }

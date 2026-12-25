@@ -5,6 +5,7 @@
     ],
     "gclient_variables": {
         "download_android_deps": false,
+        "download_bazelisk": true,
         "use_rbe": true
     },
     "dependencies": [
@@ -29,6 +30,47 @@
     },
     "tests": [
         {
+            "name": "windows_bazel_probe",
+            "language": "python3",
+            "script": "flutter/build/bazel/windows_probe.py",
+            "parameters": [
+                "--variant",
+                "ci/host_debug_unopt"
+            ],
+            "max_attempts": 1,
+            "test_timeout_secs": 3300
+        },
+        {
+            "name": "windows_bazel_trial_android_profile_x64",
+            "language": "python3",
+            "script": "flutter/build/bazel/windows_trial.py",
+            "parameters": [
+                "--builder-file",
+                "flutter/ci/builders/windows_android_aot_engine.json",
+                "--build",
+                "ci\\android_profile_x64",
+                "--budget",
+                "1500"
+            ],
+            "max_attempts": 1,
+            "test_timeout_secs": 1800
+        },
+        {
+            "name": "windows_bazel_trial_android_profile",
+            "language": "python3",
+            "script": "flutter/build/bazel/windows_trial.py",
+            "parameters": [
+                "--builder-file",
+                "flutter/ci/builders/windows_android_aot_engine.json",
+                "--build",
+                "ci\\android_profile",
+                "--budget",
+                "1500"
+            ],
+            "max_attempts": 1,
+            "test_timeout_secs": 1800
+        },
+        {
             "language": "python3",
             "name": "test: Host Tests for host_debug_unopt",
             "script": "flutter/testing/run_tests.py",
@@ -44,6 +86,73 @@
             "name": "Tests of tools/gn",
             "language": "python3",
             "script": "flutter/tools/gn_test.py"
+        },
+        {
+            "name": "Bazel: the Windows port's tests and builds",
+            "language": "python3",
+            "script": "flutter/build/bazel/bazel_ci.py",
+            "parameters": [
+                "test",
+                "--rbe",
+                "--experimental_convenience_symlinks=ignore",
+                "-c",
+                "dbg",
+                "//engine/src/flutter/fml:fml_unittests",
+                "//engine/src/flutter/testing:testing_unittests",
+                "//engine/src/flutter/shell/geometry:geometry_unittests",
+                "//engine/src/flutter/assets:assets_unittests",
+                "//engine/src/flutter/display_list:display_list_unittests",
+                "//engine/src/flutter/display_list:display_list_rendertests",
+                "//engine/src/flutter/tools/font_subset:font_subset_test",
+                "//engine/src/flutter/tools/font_subset:font_subset",
+                "//engine/src/flutter/impeller/compiler:impellerc",
+                "//engine/src/flutter/impeller/tessellator:tessellator_shared",
+                "//engine/src/flutter/txt:txt_unittests_binary",
+                "//engine/src/flutter/build/bazel/dart_wrap/tests:dart_vm_smoke_test",
+                "//engine/src/flutter/shell/platform/common:common_cpp_core_unittests",
+                "//engine/src/flutter/lib/snapshot:snapshot",
+                "//engine/src/flutter/flow:flow_unittests",
+                "//engine/src/flutter/shell/platform/common/client_wrapper:client_wrapper_unittests",
+                "//engine/src/flutter/shell/platform/glfw/client_wrapper:client_wrapper_glfw_unittests",
+                "//engine/src/flutter/third_party/tonic/tests:tonic_unittests",
+                "//engine/src/flutter/runtime:no_dart_plugin_registrant_unittests",
+                "//engine/src/flutter/runtime:dart_plugin_registrant_unittests",
+                "//engine/src/flutter/lib/gpu:gpu_unittests",
+                "//engine/src/flutter/shell/platform/embedder:embedder_proctable_unittests",
+                "//engine/src/flutter/shell/platform/windows/client_wrapper:client_wrapper_windows_unittests",
+                "//engine/src/flutter/shell/gpu:gpu_surface_unittests",
+                "//engine/src/flutter/build/bazel/toolchains/tests:windows_response_file_test",
+                "//engine/src/flutter/build/bazel/gl_wrap/tests:gl_backends_smoke_test",
+                "//engine/src/flutter/build/bazel/gl_wrap/tests:swiftshader_static_smoke_test",
+                "//engine/src/flutter/build/bazel/toolchains/tests:windows_static_handle_test",
+                "//engine/src/flutter/runtime:runtime_unittests",
+                "//engine/src/flutter/lib/ui:ui_unittests",
+                "//engine/src/flutter/shell/platform/embedder:embedder_unittests",
+                "//engine/src/flutter/shell/platform/embedder:embedder_a11y_unittests",
+                "//engine/src/flutter/shell/platform/common:common_cpp_unittests",
+                "//engine/src/flutter/third_party/accessibility:accessibility_unittests",
+                "//engine/src/flutter/build/bazel/toolchains/tests:windows_lto_test",
+                "//engine/src/flutter/build/bazel/toolchains/tests:windows_snapshot_test",
+                "//engine/src/flutter/build/bazel/toolchains/tests:windows_snapshot_library_test",
+                "//engine/src/flutter/build/archives:windows_flutter",
+                "//engine/src/flutter/shell/platform/embedder:embedder-archive",
+                "//engine/src/flutter/tools/path_ops:path_ops",
+                "//engine/src/flutter/build/archives:artifacts",
+                "//engine/src/flutter/impeller/toolkit/interop:sdk",
+                "//engine/src/flutter/shell/platform/windows/client_wrapper:client_wrapper_archive",
+                "//engine/src/flutter/shell/testing:flutter_tester_opengles",
+                "//engine/src/flutter/build/archives:dart_sdk_archive"
+            ]
+        },
+        {
+            "name": "Tests of the Bazel rules and scripts",
+            "language": "python3",
+            "script": "flutter/build/bazel/bazel_ci.py",
+            "parameters": [
+                "test",
+                "--experimental_convenience_symlinks=ignore",
+                "//build_defs:tests"
+            ]
         }
     ]
 }

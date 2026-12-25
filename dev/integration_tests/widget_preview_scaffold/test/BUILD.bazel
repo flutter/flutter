@@ -1,0 +1,81 @@
+# Copyright 2013 The Flutter Authors. All rights reserved.
+# Use of this source code is governed by a BSD-style license that can be
+# found in the LICENSE file.
+
+# The widget preview scaffold's tests, as `flutter test` runs them (dev/bots'
+# tool_tests shard, subshard widget_preview_scaffold: runFlutterTest over
+# this project): widget tests of the scaffold's controls and rendering, the
+# check that the project still is what flutter_tools' template makes, and
+# the scaffold's client against the tool's side of the Dart Tooling Daemon.
+# All but one file (see `tests`).
+#
+#   bazel test //dev/integration_tests/widget_preview_scaffold/test:tests
+
+load("@bazel_skylib//rules:select_file.bzl", "select_file")
+load("//build_defs/dart:flutter_package_tests.bzl", "FRAMEWORK_SHADERS", "flutter_package_tests")
+
+package(default_visibility = ["//visibility:public"])
+
+flutter_package_tests(
+    name = "tests",
+    srcs = glob(
+        ["**/*.dart"],
+        exclude = ["**/*_test.dart"],
+    ) + [
+        # dtd_services_test imports the tool's test helpers by path
+        # (../../../../packages/flutter_tools/test/...).
+        "//packages/flutter_tools:test_helpers",
+    ],
+    data = [
+        # template_change_detection_smoke_test compares the project's files
+        # with the template's (the tool's templates/widget_preview_scaffold),
+        # both by paths from the project's directory.
+        "//dev/integration_tests/widget_preview_scaffold:project",
+        "//packages/flutter_tools:sources",
+    ],
+    # The tool is a dev dependency, and its helpers import its own.
+    dev_roots = [
+        "flutter_tools",
+        "widget_preview_scaffold",
+    ],
+    directory = "dev/integration_tests/widget_preview_scaffold",
+    package = "widget_preview_scaffold",
+    # The localizations the scaffold's own delegates build on, and the tool
+    # with its own packages beside it.
+    packages = {
+        "//packages/flutter_localizations:sources": "flutter_localizations",
+        "//packages/flutter_tools:sources": "flutter_tools",
+        "//packages/flutter_tools/packages/flutter_tools_core:sources": "flutter_tools_core",
+        "//packages/flutter_tools/packages/flutter_tools_extension:sources": "flutter_tools_extension",
+        "//packages/flutter_tools/packages/flutter_tools_extension_linux_prototype:sources": "flutter_tools_extension_linux_prototype",
+    },
+    # The framework's shaders and package:material_ui's own: the scaffold's
+    # buttons splash with the ink sparkle its pubspec declares for every
+    # bundle that depends on it, and the tool compiles it into them.
+    shaders = FRAMEWORK_SHADERS | {
+        ":material_ui_ink_sparkle": "packages/material_ui/shaders/ink_sparkle.frag",
+    },
+    tests = glob(
+        ["**/*_test.dart"],
+        exclude = [
+            # Taps the frame of its own file in a stack trace the scaffold
+            # draws, which links a frame whose URI is a file: or package:
+            # one. A test compiled here names its file
+            # org-dartlang-root:///dev/... (build_defs/dart/kernel.bzl), a
+            # frame the scaffold rightly leaves unlinked; the shard runs this
+            # file through `flutter test`, as it runs every file without a
+            # target.
+            "error_widget_test.dart",
+        ],
+    ),
+    # The web implementations of the plugins the scaffold names
+    # (url_launcher, webview_flutter), which no test reaches.
+    without = ["flutter_web_plugins"],
+)
+
+# package:material_ui's shader source, one file of the hosted package.
+select_file(
+    name = "material_ui_ink_sparkle",
+    srcs = "@pub//material_ui:sources",
+    subpath = "lib/shaders/ink_sparkle.frag",
+)

@@ -1,0 +1,27 @@
+# Copyright 2013 The Flutter Authors. All rights reserved.
+# Use of this source code is governed by a BSD-style license that can be
+# found in the LICENSE file.
+
+# The Android rules for flutter_tools' tests: build_tools.bzl (the engine's
+# Android artifacts in the SDK facsimile's shape -- gen_snapshot per CPU and
+# mode, the embedding as a Maven repository -- and the environment of a test
+# that runs `flutter build apk`: the SDK, the JDK, the Maven repository's
+# URL) with engine_maven.py, its layout script.
+
+load("@bazel_skylib//rules:common_settings.bzl", "string_flag")
+
+package(default_visibility = ["//visibility:public"])
+
+exports_files(["engine_maven.py"])
+
+# The Gradle home the tests that build for Android share: a directory, by
+# its absolute path, that the command line also makes writable in the
+# sandboxes. Empty, the default: each test has a Gradle home of its own,
+# empty when it starts. See build_tools.bzl.
+#
+#   bazel test --//build_defs/android:gradle_home=/a/directory \
+#       --sandbox_writable_path=/a/directory ...
+string_flag(
+    name = "gradle_home",
+    build_setting_default = "",
+)

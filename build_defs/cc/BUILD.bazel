@@ -1,0 +1,24 @@
+# Copyright 2013 The Flutter Authors. All rights reserved.
+# Use of this source code is governed by a BSD-style license that can be
+# found in the LICENSE file.
+
+# The C/C++ compile's rules: copts.bzl (what GN adds per target: FLUTTER_COPTS,
+# the local defines), sanitizers.bzl (the sanitizer attributes and the
+# launcher lines a test gets), and the Apple sources' rules -- objc_library.bzl
+# (flutter_objc_library, a GN target's .m/.mm files; its test runs on the
+# toolchains' Objective-C smoke library, where a Mac has one), swift_library.bzl
+# (flutter_swift_library, a source_set of .swift files through GN's
+# swiftc.py) and apple.bzl (what they and the toolchains agree on); and
+# complete_static_library.bzl, GN's complete_static_lib for what links one;
+# and shared_library.bzl, GN's shared_library() under the platform's name
+# for one, with its unit tests; and windows_resource.bzl, GN's `rc` tool for
+# a DLL's resource scripts, with its own.
+
+load(":shared_library_test.bzl", "shared_library_test_suite")
+load(":windows_resource_test.bzl", "windows_resource_test_suite")
+
+package(default_visibility = ["//visibility:public"])
+
+shared_library_test_suite(name = "shared_library_test")
+
+windows_resource_test_suite(name = "windows_resource_test")
