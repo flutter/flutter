@@ -475,8 +475,9 @@ class BoxConstraints extends Constraints {
 
   /// Linearly interpolate between two BoxConstraints.
   ///
-  /// If either is null, this function interpolates from a [BoxConstraints]
-  /// object whose fields are all set to 0.0.
+  /// If both `a` and `b` are null, this function returns null. Otherwise, if
+  /// either is null, this function interpolates from a [BoxConstraints] object
+  /// whose fields are all set to 0.0.
   ///
   /// The result is [normalize]d, so that a `t` value outside of the range 0.0
   /// to 1.0 (for example from an overshooting [Curve] such as

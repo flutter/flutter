@@ -457,7 +457,8 @@ class Alignment extends AlignmentGeometry {
 
   /// Linearly interpolate between two [Alignment]s.
   ///
-  /// If either is null, this function interpolates from [Alignment.center].
+  /// If both `a` and `b` are null, this function returns null. Otherwise, if
+  /// either is null, this function interpolates from [Alignment.center].
   ///
   /// {@macro dart.ui.shadow.lerp}
   static Alignment? lerp(Alignment? a, Alignment? b, double t) {
@@ -629,7 +630,9 @@ class AlignmentDirectional extends AlignmentGeometry {
 
   /// Linearly interpolate between two [AlignmentDirectional]s.
   ///
-  /// If either is null, this function interpolates from [AlignmentDirectional.center].
+  /// If both `a` and `b` are null, this function returns null. Otherwise, if
+  /// either is null, this function interpolates from
+  /// [AlignmentDirectional.center].
   ///
   /// {@macro dart.ui.shadow.lerp}
   static AlignmentDirectional? lerp(AlignmentDirectional? a, AlignmentDirectional? b, double t) {

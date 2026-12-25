@@ -228,7 +228,8 @@ class TableBorder {
 
   /// Linearly interpolate between two table borders.
   ///
-  /// If a border is null, it is treated as having only [BorderSide.none]
+  /// If both `a` and `b` are null, this function returns null. Otherwise, if
+  /// either border is null, it is treated as having only [BorderSide.none]
   /// borders.
   ///
   /// {@macro dart.ui.shadow.lerp}

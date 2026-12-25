@@ -506,8 +506,9 @@ class LinearGradient extends Gradient {
 
   /// Linearly interpolate between two [LinearGradient]s.
   ///
-  /// If either gradient is null, this function linearly interpolates from
-  /// a gradient that matches the other gradient in [begin], [end], [stops] and
+  /// If both `a` and `b` are null, this function returns null. Otherwise, if
+  /// either gradient is null, this function linearly interpolates from a
+  /// gradient that matches the other gradient in [begin], [end], [stops] and
   /// [tileMode] and with the same [colors] but transparent (using [scale]).
   ///
   /// If neither gradient is null, they must have the same number of [colors].
@@ -814,9 +815,10 @@ class RadialGradient extends Gradient {
 
   /// Linearly interpolate between two [RadialGradient]s.
   ///
-  /// If either gradient is null, this function linearly interpolates from
-  /// a gradient that matches the other gradient in [center], [radius], [stops] and
-  /// [tileMode] and with the same [colors] but transparent (using [scale]).
+  /// If both `a` and `b` are null, this function returns null. Otherwise, if
+  /// either gradient is null, this function linearly interpolates from a
+  /// gradient that matches the other gradient in [center], [radius], [stops]
+  /// and [tileMode] and with the same [colors] but transparent (using [scale]).
   ///
   /// If neither gradient is null, they must have the same number of [colors].
   ///
@@ -1135,8 +1137,9 @@ class SweepGradient extends Gradient {
 
   /// Linearly interpolate between two [SweepGradient]s.
   ///
-  /// If either gradient is null, then the non-null gradient is returned with
-  /// its color scaled in the same way as the [scale] function.
+  /// If both `a` and `b` are null, this function returns null. Otherwise, if
+  /// either gradient is null, then the non-null gradient is returned with its
+  /// color scaled in the same way as the [scale] function.
   ///
   /// If neither gradient is null, they must have the same number of [colors].
   ///

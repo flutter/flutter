@@ -134,6 +134,8 @@ abstract class Decoration with Diagnosticable {
   /// respectively to find a solution. If the two values can't directly be
   /// interpolated, then the interpolation is done via null (at `t == 0.5`).
   ///
+  /// If both `a` and `b` are null, this function returns null.
+  ///
   /// {@macro dart.ui.shadow.lerp}
   static Decoration? lerp(Decoration? a, Decoration? b, double t) {
     if (identical(a, b)) {

@@ -298,7 +298,8 @@ class Offset extends OffsetBase {
 
   /// Linearly interpolate between two offsets.
   ///
-  /// If either offset is null, this function interpolates from [Offset.zero].
+  /// If both `a` and `b` are null, this function returns null. Otherwise, if
+  /// either offset is null, this function interpolates from [Offset.zero].
   ///
   /// The `t` argument represents position on the timeline, with 0.0 meaning
   /// that the interpolation has not started, returning `a` (or something
@@ -572,7 +573,8 @@ class Size extends OffsetBase {
 
   /// Linearly interpolate between two sizes
   ///
-  /// If either size is null, this function interpolates from [Size.zero].
+  /// If both `a` and `b` are null, this function returns null. Otherwise, if
+  /// either size is null, this function interpolates from [Size.zero].
   ///
   /// The `t` argument represents position on the timeline, with 0.0 meaning
   /// that the interpolation has not started, returning `a` (or something
@@ -875,7 +877,8 @@ class Rect {
 
   /// Linearly interpolate between two rectangles.
   ///
-  /// If either rect is null, [Rect.zero] is used as a substitute.
+  /// If both `a` and `b` are null, this function returns null. Otherwise, if
+  /// either rect is null, [Rect.zero] is used as a substitute.
   ///
   /// The `t` argument represents position on the timeline, with 0.0 meaning
   /// that the interpolation has not started, returning `a` (or something
@@ -1040,7 +1043,8 @@ class Radius {
 
   /// Linearly interpolate between two radii.
   ///
-  /// If either is null, this function substitutes [Radius.zero] instead.
+  /// If both `a` and `b` are null, this function returns null. Otherwise, if
+  /// either is null, this function substitutes [Radius.zero] instead.
   ///
   /// The `t` argument represents position on the timeline, with 0.0 meaning
   /// that the interpolation has not started, returning `a` (or something
@@ -1776,7 +1780,8 @@ class RRect extends _RRectLike<RRect> {
 
   /// Linearly interpolate between two rounded rectangles.
   ///
-  /// If either is null, this function substitutes [RRect.zero] instead.
+  /// If both `a` and `b` are null, this function returns null. Otherwise, if
+  /// either is null, this function substitutes [RRect.zero] instead.
   ///
   /// The `t` argument represents position on the timeline, with 0.0 meaning
   /// that the interpolation has not started, returning `a` (or something
@@ -2019,7 +2024,8 @@ class RSuperellipse extends _RRectLike<RSuperellipse> {
 
   /// Linearly interpolate between two rounded superellipses.
   ///
-  /// If either is null, this function substitutes [RSuperellipse.zero] instead.
+  /// If both `a` and `b` are null, this function returns null. Otherwise, if
+  /// either is null, this function substitutes [RSuperellipse.zero] instead.
   ///
   /// The `t` argument represents position on the timeline, with 0.0 meaning
   /// that the interpolation has not started, returning `a` (or something

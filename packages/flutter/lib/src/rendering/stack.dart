@@ -158,7 +158,8 @@ class RelativeRect {
 
   /// Linearly interpolate between two RelativeRects.
   ///
-  /// If either rect is null, this function interpolates from [RelativeRect.fill].
+  /// If both `a` and `b` are null, this function returns null. Otherwise, if
+  /// either rect is null, this function interpolates from [RelativeRect.fill].
   ///
   /// {@macro dart.ui.shadow.lerp}
   static RelativeRect? lerp(RelativeRect? a, RelativeRect? b, double t) {
