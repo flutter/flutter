@@ -265,19 +265,12 @@ class PlatformViewsService {
   }) async {
     assert(creationParams == null || creationParamsCodec != null);
 
-    final String gestureBlockingPolicyValue = switch (gestureBlockingPolicy) {
-      UiKitViewGestureBlockingPolicy.eager => 'eager',
-      UiKitViewGestureBlockingPolicy.waitUntilTouchesEnded => 'waitUntilTouchesEnded',
-      UiKitViewGestureBlockingPolicy.fallbackToPluginDefault => 'fallbackToPluginDefault',
-      UiKitViewGestureBlockingPolicy.doNotBlockGesture => 'doNotBlockGesture',
-    };
-
     // TODO(amirh): pass layoutDirection once the system channel supports it.
     // https://github.com/flutter/flutter/issues/133682
     final args = <String, dynamic>{
       'id': id,
       'viewType': viewType,
-      'gestureBlockingPolicy': gestureBlockingPolicyValue,
+      'gestureBlockingPolicy': gestureBlockingPolicy.name,
     };
     if (creationParams != null) {
       final ByteData paramsByteData = creationParamsCodec!.encodeMessage(creationParams)!;
