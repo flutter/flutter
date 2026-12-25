@@ -9,6 +9,7 @@ import 'package:flutter/rendering.dart';
 
 import '../web.dart' as web;
 import 'basic.dart';
+import 'focus_scope.dart';
 import 'framework.dart';
 import 'platform_view.dart';
 import 'selection_container.dart';
@@ -153,7 +154,11 @@ class PlatformSelectableRegionContextMenu extends StatelessWidget {
     return Stack(
       fit: StackFit.passthrough,
       children: <Widget>[
-        const Positioned.fill(child: HtmlElementView(viewType: _viewType)),
+        // The view only receives right clicks, so it must not be a stop in
+        // focus traversal.
+        const Positioned.fill(
+          child: ExcludeFocus(child: HtmlElementView(viewType: _viewType)),
+        ),
         child,
       ],
     );
