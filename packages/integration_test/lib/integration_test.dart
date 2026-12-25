@@ -363,8 +363,8 @@ https://docs.flutter.dev/testing/integration-tests
   /// this method since the this is an expensive operation that affects the
   /// rendering of a Flutter app.
   ///
-  /// Once the screenshot is taken, call `revertFlutterImage()` to restore
-  /// the original Flutter surface.
+  /// The original Flutter surface is restored automatically when the test
+  /// finishes, so there is no need to revert it manually.
   Future<void> convertFlutterSurfaceToImage() async {
     await callbackManager.convertFlutterSurfaceToImage();
   }
