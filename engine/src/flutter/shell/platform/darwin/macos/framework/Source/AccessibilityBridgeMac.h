@@ -80,6 +80,15 @@ class AccessibilityBridgeMac : public AccessibilityBridge {
   bool HasPendingEvent(ui::AXEventGenerator::Event event) const;
 
   //---------------------------------------------------------------------------
+  /// @brief      Moves accessibility focus to the node that received keyboard
+  ///             focus, so that assistive technologies such as VoiceOver can
+  ///             follow keyboard focus.
+  /// @param[in]  ax_node           The node that received keyboard focus.
+  /// @return     Whether accessibility focus moved. Returns false if the node
+  ///             already had accessibility focus or no longer exists.
+  bool MoveAccessibilityFocusToNode(const ui::AXNode& ax_node);
+
+  //---------------------------------------------------------------------------
   /// @brief      Converts the give ui::AXEventGenerator::Event into
   ///             macOS native accessibility event[s]
   /// @param[in]  event_type        The original event type.
