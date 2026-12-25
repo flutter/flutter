@@ -37,7 +37,7 @@ import '../../src/test_build_system.dart';
 import '../../src/test_flutter_command_runner.dart';
 
 final class _RecordingExtensionBuildManager extends ExtensionBuildManager {
-  _RecordingExtensionBuildManager()
+  _RecordingExtensionBuildManager({this.buildResult = const ExtensionBuildResult()})
     : super(
         extensionManager: ExtensionManager(
           featureFlags: TestFeatureFlags(isToolExtensionsEnabled: true),
@@ -47,6 +47,7 @@ final class _RecordingExtensionBuildManager extends ExtensionBuildManager {
         logger: BufferLogger.test(),
       );
 
+  final ExtensionBuildResult buildResult;
   ExtensionBuildContext? lastBuildContext;
   String? lastTargetName;
 
@@ -57,7 +58,7 @@ final class _RecordingExtensionBuildManager extends ExtensionBuildManager {
   }) async {
     lastBuildContext = context;
     lastTargetName = targetName;
-    return const ExtensionBuildResult();
+    return buildResult;
   }
 }
 
@@ -1070,7 +1071,51 @@ void main() {
       expect(fs.directory('/out').existsSync(), isTrue);
     });
 
+    for (final (String description, Uri executableUri, String expectedPath)
+        in <(String, Uri, String)>[
+          (
+            'reports the project-relative built executable',
+            Uri.file('/build/custom/My App', windows: false),
+            'build/custom/My App',
+          ),
+          (
+            'preserves the server for a built executable on a network share',
+            Uri.parse('file://server/share/My%20App'),
+            'file://server/share/My%20App',
+          ),
+        ]) {
+      test('ExtensionBuildSubCommand $description', () async {
+        final logger = BufferLogger.test();
+        final subCommand = ExtensionBuildSubCommand(
+          target: ExtensionBuildTarget(
+            description: 'Custom hermetic build target.',
+            name: 'custom-hermetic-build',
+            outputDir: '${BuiltInPlaceholders.outputDir}/custom',
+          ),
+          context: TestBuildCommandContext(
+            cache: cache,
+            extensionBuildManager: _RecordingExtensionBuildManager(
+              buildResult: ExtensionBuildResult(executableUri: executableUri),
+            ),
+            fs: fs,
+            logger: logger,
+          ),
+          verboseHelp: false,
+        );
+
+        await createTestCommandRunner(
+          subCommand,
+          null,
+          FakeToolContext(cache: cache, fs: fs, logger: logger),
+          TestFeatureFlags(isToolExtensionsEnabled: true),
+        ).run(<String>['custom-hermetic-build', '--no-pub']);
+
+        expect(logger.statusText, contains('✓ Built $expectedPath\n'));
+      });
+    }
+
     test('ExtensionBuildSubCommand forwards absolute mainPath, manifest buildName/buildNumber, flutterRoot, outputDir, and resolvedArtifacts', () async {
+      final logger = BufferLogger.test();
       final fakeBuildManager = _RecordingExtensionBuildManager();
       final fakeArtifactManager = FakeExtensionArtifactManager(
         downloadedArtifacts: const <String, ResolvedExtensionArtifact>{
@@ -1090,7 +1135,7 @@ void main() {
             '${BuiltInPlaceholders.outputDir}/custom/${BuiltInPlaceholders.targetPlatform}/${BuiltInPlaceholders.buildMode}',
         targetPlatform: 'linux-x64',
       );
-      final toolContext = FakeToolContext(cache: cache, fs: fs, logger: BufferLogger.test());
+      final toolContext = FakeToolContext(cache: cache, fs: fs, logger: logger);
       final featureFlags = TestFeatureFlags(isToolExtensionsEnabled: true);
       final subCommand = ExtensionBuildSubCommand(
         target: target,
@@ -1099,7 +1144,7 @@ void main() {
           extensionArtifactManager: fakeArtifactManager,
           extensionBuildManager: fakeBuildManager,
           fs: fs,
-          logger: BufferLogger.test(),
+          logger: logger,
         ),
         verboseHelp: false,
       );
@@ -1110,6 +1155,7 @@ void main() {
         toolContext,
         featureFlags,
       ).run(<String>['custom-hermetic-build', '--no-pub']);
+      expect(logger.statusText, isNot(contains('✓ Built')));
       expect(fakeArtifactManager.ensureArtifactsDownloadedCalled, isTrue);
       expect(
         fakeArtifactManager.requestedArtifactNames,
