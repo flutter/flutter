@@ -64,6 +64,11 @@ static RuntimeShaderStage ToShaderStage(fb::Stage stage) {
 const char* RuntimeStage::kVulkanUBOName =
     "_RESERVED_IDENTIFIER_FIXUP_gl_DefaultUniformBlock";
 
+/// The input that `FlutterContentCoord()` and `FlutterContentSize()` read. It
+/// must match the name in:
+/// impeller/compiler/shader_lib/flutter/runtime_effect.glsl
+const char* RuntimeStage::kContentRectInputName = "_contentRect";
+
 absl::StatusOr<RuntimeStage> RuntimeStage::Create(
     const fb::RuntimeStage* runtime_stage,
     const std::shared_ptr<fml::Mapping>& payload) {
@@ -121,6 +126,15 @@ absl::StatusOr<RuntimeStage> RuntimeStage::Create(
       }
       desc.struct_float_count = i->struct_float_count();
       stage.uniforms_.push_back(std::move(desc));
+    }
+  }
+
+  if (const auto* inputs = runtime_stage->inputs()) {
+    for (const fb::StageInput* input : *inputs) {
+      if (input->name() &&
+          input->name()->string_view() == kContentRectInputName) {
+        stage.uses_content_rect_ = true;
+      }
     }
   }
 
@@ -250,6 +264,10 @@ const std::string& RuntimeStage::GetEntrypoint() const {
 
 RuntimeShaderStage RuntimeStage::GetShaderStage() const {
   return stage_;
+}
+
+bool RuntimeStage::UsesContentRect() const {
+  return uses_content_rect_;
 }
 
 bool RuntimeStage::IsDirty() const {

@@ -84,4 +84,6 @@ void FilterInput::SetLocalToPassTransform(const Matrix& matrix) {}
 
 void FilterInput::SetRenderingMode(Entity::RenderingMode rendering_mode) {}
 
+void FilterInput::SetContentRect(const Rect& content_rect) {}
+
 }  // namespace impeller

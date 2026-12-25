@@ -169,7 +169,8 @@ static std::shared_ptr<Contents> CreateContentsForSubpassTarget(
     ContentContext& renderer,
     const Paint& paint,
     const std::shared_ptr<Texture>& target,
-    const Matrix& effect_transform) {
+    const Matrix& effect_transform,
+    std::optional<Rect> content_rect) {
   auto contents = TextureContents::MakeRect(Rect::MakeSize(target->GetSize()));
   contents->SetTexture(target);
   contents->SetLabel("Subpass");
@@ -178,7 +179,33 @@ static std::shared_ptr<Contents> CreateContentsForSubpassTarget(
   contents->SetDeferApplyingOpacity(true);
 
   return paint.WithFiltersForSubpassTarget(renderer, std::move(contents),
-                                           effect_transform);
+                                           effect_transform, content_rect);
+}
+
+/// Computes the bounds of the full, unclipped content of a save layer relative
+/// to the origin of its subpass texture, for image filters that consume it.
+///
+/// Returns std::nullopt if the image filter does not use the content rect or
+/// if the content bounds are unknown.
+static std::optional<Rect> ComputeSaveLayerContentRect(
+    const Paint& paint,
+    const std::optional<Rect>& bounds,
+    const Matrix& transform,
+    const Rect& subpass_coverage) {
+  // Only runtime effect filters consume the content rect. When the runtime
+  // effect is wrapped in another filter (for example a compose filter) the
+  // input to the runtime effect isn't the subpass texture, so skip it.
+  if (!paint.image_filter || !paint.image_filter->asRuntimeEffectFilter() ||
+      !bounds.has_value() || bounds->IsMaximum()) {
+    return std::nullopt;
+  }
+  Rect content_coverage = bounds->TransformBounds(transform);
+  // Truncate the size the same way the subpass texture size is truncated so
+  // that the unclipped content size matches the texture size exactly when the
+  // content isn't clipped.
+  return Rect::MakeOriginSize(
+      content_coverage.GetOrigin() - subpass_coverage.GetOrigin(),
+      Size(ISize(content_coverage.GetSize())));
 }
 
 static const constexpr RenderTarget::AttachmentConfig kDefaultStencilConfig =
@@ -1988,9 +2015,11 @@ void Canvas::SaveLayer(const Paint& paint,
       input_texture = backdrop_data->texture_slot;
     }
 
+    const Rect backdrop_rect = Rect::MakeSize(input_texture->GetSize());
     backdrop_filter_contents =
         WrapInput(renderer_, backdrop_filter,
                   FilterInput::Make(std::move(input_texture)));
+    backdrop_filter_contents->SetContentRect(backdrop_rect);
     backdrop_filter_contents->SetEffectTransform(
         transform_stack_.back().transform.Basis());
     backdrop_filter_contents->SetLocalToPassTransform(
@@ -2060,8 +2089,13 @@ void Canvas::SaveLayer(const Paint& paint,
 
   render_passes_.push_back(
       LazyRenderingConfig(renderer_, std::move(*entity_pass_target)));
-  save_layer_state_.push_back(
-      SaveLayerState{paint_copy, adjusted_subpass_coverage});
+  save_layer_state_.push_back(SaveLayerState{
+      .paint = paint_copy,
+      .coverage = adjusted_subpass_coverage,
+      .content_rect = ComputeSaveLayerContentRect(
+          paint, bounds, transform_stack_.back().transform,
+          adjusted_subpass_coverage),
+  });
 
   CanvasStackEntry entry;
   entry.transform = transform_stack_.back().transform;
@@ -2141,7 +2175,8 @@ bool Canvas::Restore() {
         renderer_, save_layer_state.paint,                         //
         lazy_render_pass.GetInlinePassContext()->GetTexture(),     //
         Matrix::MakeTranslation(Vector3{-global_pass_position}) *  //
-            transform_stack_.back().transform                      //
+            transform_stack_.back().transform,                     //
+        save_layer_state.content_rect                              //
     );
 
     lazy_render_pass.GetInlinePassContext()->EndPass();

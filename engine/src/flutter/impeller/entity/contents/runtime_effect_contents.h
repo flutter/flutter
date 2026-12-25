@@ -31,6 +31,15 @@ class RuntimeEffectContents final : public ColorSourceContents {
 
   void SetTextureInputs(std::vector<TextureInput> texture_inputs);
 
+  /// @brief  Sets the bounds of the full, unclipped content, in the local
+  ///         coordinate space of the geometry.
+  ///
+  ///         This is used to compute `FlutterContentCoord()` and
+  ///         `FlutterContentSize()` in the fragment shader. When not set,
+  ///         `FlutterContentCoord()` is equal to `FlutterFragCoord()` and
+  ///         `FlutterContentSize()` is `vec2(0.0)`.
+  void SetContentRect(const Rect& content_rect);
+
   const Geometry* GetGeometry() const override;
 
   // |Contents|
@@ -72,6 +81,7 @@ class RuntimeEffectContents final : public ColorSourceContents {
   std::string scoped_fragment_name_;
   std::shared_ptr<std::vector<uint8_t>> uniform_data_;
   std::vector<TextureInput> texture_inputs_;
+  Rect content_rect_;
 };
 
 }  // namespace impeller
