@@ -967,9 +967,7 @@ mixin LocalHistoryRoute<T> on Route<T> {
   }
 
   @override
-  bool get willHandlePopInternally {
-    return _localHistory != null && _localHistory!.isNotEmpty;
-  }
+  bool get willHandlePopInternally => _localHistory?.isNotEmpty ?? false;
 }
 
 class _DismissModalAction extends DismissAction {
@@ -2234,9 +2232,7 @@ abstract class ModalRoute<T> extends TransitionRoute<T> with LocalHistoryRoute<T
   void changedExternalState() {
     super.changedExternalState();
     _modalBarrier.markNeedsBuild();
-    if (_scopeKey.currentState != null) {
-      _scopeKey.currentState!._forceRebuildPage();
-    }
+    _scopeKey.currentState?._forceRebuildPage();
   }
 
   /// Whether this route can be popped.

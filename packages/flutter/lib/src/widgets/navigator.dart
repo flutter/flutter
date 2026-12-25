@@ -2710,7 +2710,7 @@ class Navigator extends StatefulWidget {
   ///    returns false.
   static bool canPop(BuildContext context) {
     final NavigatorState? navigator = Navigator.maybeOf(context);
-    return navigator != null && navigator.canPop();
+    return navigator?.canPop() ?? false;
   }
 
   /// Consults the current route's [Route.popDisposition] getter or
