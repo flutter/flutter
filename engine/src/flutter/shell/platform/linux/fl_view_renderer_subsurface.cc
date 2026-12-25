@@ -79,9 +79,10 @@ struct _FlViewRendererSubsurface {
   // begin_synchronized_resize().
   gboolean synchronized;
 
-  // The frame clock being watched for the end of the synchronized resize, and
-  // the handler connected to it. NULL and zero when not synchronized.
+  // The frame clock being watched during the synchronized resize, and the
+  // handlers connected to it. NULL and zero when not synchronized.
   GdkFrameClock* frame_clock;
+  gulong paint_handler;
   gulong after_paint_handler;
 
   // ID of the map-event handler, targetting this widget's toplevel window.
@@ -101,6 +102,10 @@ static void wait_for_frame(FlViewRendererSubsurface* self,
                            size_t height) {
   gint64 expiry_time = g_get_monotonic_time() + kRenderTimeoutMicroseconds;
   while (true) {
+    if (self->subsurface == nullptr) {
+      break;
+    }
+
     if (self->presented_width == width && self->presented_height == height) {
       break;
     }
@@ -141,6 +146,8 @@ static uint32_t get_surface_id(struct wl_surface* surface) {
 // is shown now.
 static void end_synchronized_resize(FlViewRendererSubsurface* self) {
   if (self->frame_clock != nullptr) {
+    g_signal_handler_disconnect(self->frame_clock, self->paint_handler);
+    self->paint_handler = 0;
     g_signal_handler_disconnect(self->frame_clock, self->after_paint_handler);
     self->after_paint_handler = 0;
     g_clear_object(&self->frame_clock);
@@ -150,6 +157,24 @@ static void end_synchronized_resize(FlViewRendererSubsurface* self) {
     fl_subsurface_set_desync(self->subsurface);
   }
   self->synchronized = FALSE;
+}
+
+// Called before GTK commits the parent surface. Waits for the frame of the new
+// size, so it is applied in the same commit. Waiting runs engine tasks, which
+// can destroy the window, so this must not be done while GTK is allocating the
+// widget.
+static void paint_cb(FlViewRendererSubsurface* self) {
+  g_autoptr(FlViewRendererSubsurface) ref =
+      FL_VIEW_RENDERER_SUBSURFACE(g_object_ref(self));
+
+  GtkWidget* widget = GTK_WIDGET(self);
+  gint scale_factor = gtk_widget_get_scale_factor(widget);
+  size_t width = gtk_widget_get_allocated_width(widget) * scale_factor;
+  size_t height = gtk_widget_get_allocated_height(widget) * scale_factor;
+
+  g_mutex_lock(&self->frame_mutex);
+  wait_for_frame(self, width, height);
+  g_mutex_unlock(&self->frame_mutex);
 }
 
 // Called after GTK has painted and committed the parent surface, which also
@@ -184,6 +209,8 @@ static void begin_synchronized_resize(FlViewRendererSubsurface* self) {
   fl_subsurface_set_sync(self->subsurface);
   self->synchronized = TRUE;
   self->frame_clock = GDK_FRAME_CLOCK(g_object_ref(frame_clock));
+  self->paint_handler = g_signal_connect_swapped(frame_clock, "paint",
+                                                 G_CALLBACK(paint_cb), self);
   // GTK commits the parent surface from its own handler for this signal, so
   // connect after it to desynchronize once that commit has been made. GTK
   // skips the commit while the window is waiting for its initial configure
@@ -425,33 +452,6 @@ static void fl_view_renderer_subsurface_size_allocate(
   begin_synchronized_resize(self);
 }
 
-// Runs after the size_allocate default handler and, crucially, after FlView has
-// sent the new window metrics to the engine (connected with
-// g_signal_connect_after). By this point the engine is already producing a
-// frame of the new size, so block the GTK thread until that frame has been
-// presented to the subsurface. This keeps the subsurface in step with the
-// toplevel window while resizing.
-static void fl_view_renderer_subsurface_size_allocate_after(
-    GtkWidget* widget,
-    GdkRectangle* allocation,
-    gpointer user_data) {
-  FlViewRendererSubsurface* self = FL_VIEW_RENDERER_SUBSURFACE(widget);
-
-  // Nothing to synchronize against before the subsurface exists, or when
-  // Flutter controls the size (the frame drives the window size in that case).
-  if (self->subsurface == nullptr || self->sized_to_content) {
-    return;
-  }
-
-  gint scale_factor = gtk_widget_get_scale_factor(widget);
-  size_t width = allocation->width * scale_factor;
-  size_t height = allocation->height * scale_factor;
-
-  g_mutex_lock(&self->frame_mutex);
-  wait_for_frame(self, width, height);
-  g_mutex_unlock(&self->frame_mutex);
-}
-
 // Release the EGL context used to present frames. Only called from the raster
 // thread.
 static void release_egl(FlViewRendererSubsurface* self) {
@@ -677,13 +677,6 @@ static void fl_view_renderer_subsurface_class_init(
 
 static void fl_view_renderer_subsurface_init(FlViewRendererSubsurface* self) {
   g_mutex_init(&self->frame_mutex);
-
-  // Connected after the default handler so this runs once FlView has sent the
-  // new window metrics to the engine, allowing the frame of the new size to be
-  // waited for.
-  g_signal_connect_after(
-      self, "size-allocate",
-      G_CALLBACK(fl_view_renderer_subsurface_size_allocate_after), nullptr);
 }
 
 FlViewRendererSubsurface* fl_view_renderer_subsurface_new(
