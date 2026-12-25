@@ -4,6 +4,7 @@
 
 #define FML_USED_ON_EMBEDDER
 
+#include <limits>
 #include <string>
 #include <utility>
 #include <vector>
@@ -768,6 +769,81 @@ TEST_F(EmbedderTest, InvalidPlatformMessages) {
   auto result =
       FlutterEngineSendPlatformMessage(engine.get(), &platform_message);
   ASSERT_EQ(result, kInvalidArguments);
+}
+
+TEST_F(EmbedderTest, MarkExternalTextureFrameWithInfoRejectsInvalidArguments) {
+  auto& context = GetEmbedderContext<EmbedderTestContextSoftware>();
+  EmbedderConfigBuilder builder(context);
+  builder.SetSurface(DlISize(1, 1));
+  auto engine = builder.LaunchEngine();
+  ASSERT_TRUE(engine.is_valid());
+
+  FlutterExternalTextureFrameInfo info = {
+      .struct_size = sizeof(FlutterExternalTextureFrameInfo),
+      .size = {.width = 10, .height = 10},
+      .damage = {.struct_size = sizeof(FlutterDamage),
+                 .num_rects = 0,
+                 .damage = nullptr},
+  };
+  EXPECT_EQ(
+      FlutterEngineMarkExternalTextureFrameAvailableWithInfo(nullptr, 1, &info),
+      kInvalidArguments);
+  EXPECT_EQ(FlutterEngineMarkExternalTextureFrameAvailableWithInfo(engine.get(),
+                                                                   0, &info),
+            kInvalidArguments);
+  EXPECT_EQ(FlutterEngineMarkExternalTextureFrameAvailableWithInfo(engine.get(),
+                                                                   1, nullptr),
+            kInvalidArguments);
+
+  // Rectangles announced without the array holding them.
+  info.damage.num_rects = 1;
+  EXPECT_EQ(FlutterEngineMarkExternalTextureFrameAvailableWithInfo(engine.get(),
+                                                                   1, &info),
+            kInvalidArguments);
+
+  // A rectangle that is not finite.
+  FlutterRect damage_rect = {
+      .left = 0,
+      .top = 0,
+      .right = std::numeric_limits<double>::infinity(),
+      .bottom = 1,
+  };
+  info.damage.damage = &damage_rect;
+  EXPECT_EQ(FlutterEngineMarkExternalTextureFrameAvailableWithInfo(engine.get(),
+                                                                   1, &info),
+            kInvalidArguments);
+}
+
+TEST_F(EmbedderTest, MarkExternalTextureFrameWithInfoAcceptsFrames) {
+  auto& context = GetEmbedderContext<EmbedderTestContextSoftware>();
+  EmbedderConfigBuilder builder(context);
+  builder.SetSurface(DlISize(1, 1));
+  auto engine = builder.LaunchEngine();
+  ASSERT_TRUE(engine.is_valid());
+
+  FlutterRect damage_rect = {.left = 1, .top = 2, .right = 3, .bottom = 4};
+  FlutterExternalTextureFrameInfo info = {
+      .struct_size = sizeof(FlutterExternalTextureFrameInfo),
+      .size = {.width = 10, .height = 10},
+      .damage = {.struct_size = sizeof(FlutterDamage),
+                 .num_rects = 1,
+                 .damage = &damage_rect},
+  };
+  EXPECT_EQ(FlutterEngineMarkExternalTextureFrameAvailableWithInfo(engine.get(),
+                                                                   1, &info),
+            kSuccess);
+
+  // An empty size damages the whole frame.
+  info.size = {.width = 0, .height = 0};
+  EXPECT_EQ(FlutterEngineMarkExternalTextureFrameAvailableWithInfo(engine.get(),
+                                                                   1, &info),
+            kSuccess);
+
+  // A struct from an embedder built before |size| and |damage| existed.
+  info.struct_size = offsetof(FlutterExternalTextureFrameInfo, size);
+  EXPECT_EQ(FlutterEngineMarkExternalTextureFrameAvailableWithInfo(engine.get(),
+                                                                   1, &info),
+            kSuccess);
 }
 
 //------------------------------------------------------------------------------
