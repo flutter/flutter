@@ -8,7 +8,9 @@
 #include "flutter/display_list/image/dl_image.h"
 #include "flutter/display_list/image/dl_image_skia.h"
 
+#include "flutter/fml/message_loop.h"
 #include "flutter/fml/platform/darwin/cf_utils.h"
+#include "flutter/fml/time/time_delta.h"
 #include "impeller/base/validation.h"
 #include "impeller/display_list/aiks_context.h"
 #include "impeller/display_list/dl_image_impeller.h"
@@ -26,6 +28,15 @@
 #include "third_party/skia/include/ports/SkCFObject.h"
 
 FLUTTER_ASSERT_ARC
+
+namespace {
+
+// How long after a texture is destroyed to flush the texture cache again. Entries of a
+// CVMetalTextureCache age out after one second by default (see CVMetalTextureCache.h), and a flush
+// evicts only the entries that have aged out.
+constexpr fml::TimeDelta kTextureCacheFlushDelay = fml::TimeDelta::FromMilliseconds(1500);
+
+}  // namespace
 
 @implementation FlutterDarwinExternalTextureMetal {
   fml::CFRef<CVMetalTextureCacheRef> _textureCache;
@@ -55,6 +66,18 @@ FLUTTER_ASSERT_ARC
   CVPixelBufferRelease(_lastPixelBuffer);
   if (_textureCache) {
     CVMetalTextureCacheFlush(_textureCache, /* options (must be zero) */ 0);
+    // The cache keeps the IOSurface of each pixel buffer it has sampled until a flush finds the
+    // entry older than the cache's maximum texture age. This texture's last frames were sampled
+    // moments ago and survive the flush above, and the cache flushes itself only when it samples
+    // another pixel buffer. Flush again once they have aged out, so that their IOSurfaces do not
+    // stay mapped until another external texture is drawn or destroyed.
+    if (fml::MessageLoop::IsInitializedForCurrentThread()) {
+      fml::MessageLoop::GetCurrent().GetTaskRunner()->PostDelayedTask(
+          [cache = _textureCache]() {
+            CVMetalTextureCacheFlush(cache, /* options (must be zero) */ 0);
+          },
+          kTextureCacheFlushDelay);
+    }
   }
 }
 
