@@ -28,7 +28,6 @@ import 'scroll_physics.dart';
 import 'scroll_position.dart';
 import 'scroll_view.dart';
 import 'sliver_fill.dart';
-import 'ticker_provider.dart';
 import 'viewport.dart';
 
 /// Signature used by [NestedScrollView] for building its header.
@@ -248,28 +247,21 @@ class NestedScrollView extends StatefulWidget {
   /// [ScrollPhysics.createBallisticSimulation] allows this particular aspect of
   /// the physics to be overridden).
   ///
-  /// The outer view takes its default physics from [scrollBehavior], or from
-  /// the inherited [ScrollConfiguration] when no such behavior is provided.
-  /// If there is no ancestor [ScrollConfiguration], [ScrollConfiguration.of]
-  /// supplies a default [ScrollBehavior]. The default behavior uses
-  /// [BouncingScrollPhysics] on iOS and macOS and [ClampingScrollPhysics] on
-  /// other platforms. A non-null value overrides parts of these defaults and
-  /// delegates the rest. For example, [AlwaysScrollableScrollPhysics] uses
-  /// the scroll behavior's ballistic simulation. To use clamping ballistic
-  /// motion on every platform, explicitly provide [ClampingScrollPhysics].
+  /// The outer scroll view takes its default physics from [scrollBehavior]
+  /// or, if that is null, from [ScrollConfiguration.of]. A non-null [physics]
+  /// delegates anything it does not override to those defaults. For example,
+  /// [AlwaysScrollableScrollPhysics] uses the scroll behavior's ballistic
+  /// simulation, which defaults to bouncing on iOS and macOS.
   ///
-  /// The outer scroll position applies the provided
-  /// [ScrollPhysics.applyBoundaryConditions] before clamping the accepted
-  /// movement to its scroll extents. The provided physics also governs the
-  /// outer ballistic simulation and scrolling permissions.
+  /// The outer scroll view applies [ScrollPhysics.applyBoundaryConditions]
+  /// before clamping the accepted movement to its scroll extents.
   ///
   /// This property only applies to the outer scroll view, composed of the
-  /// slivers returned from [headerSliverBuilder]. The inner scroll view is
-  /// configured separately by the [body]. To use the same physics for both,
-  /// configure this property and the body's scroll view accordingly. A
-  /// shared ancestor [ScrollConfiguration] can configure the default physics
-  /// of both scroll views. Explicit settings on either scroll view, or a closer
-  /// [ScrollConfiguration] inside the body, can make their physics differ.
+  /// slivers returned from [headerSliverBuilder]. To use matching physics,
+  /// configure the scroll view in the [body] the same way or provide a shared
+  /// ancestor [ScrollConfiguration]. For example, to use clamping physics on
+  /// iOS, set [ClampingScrollPhysics] on both scroll views or supply it
+  /// through the shared [ScrollConfiguration].
   ///
   /// The [ScrollPhysics] also determine whether or not the [NestedScrollView]
   /// can accept input from the user to change the scroll offset. For example,
@@ -309,7 +301,6 @@ class NestedScrollView extends StatefulWidget {
   ///
   // See https://github.com/flutter/flutter/issues/79067
   /// Currently, [NestedScrollView] does not float the header during a fling.
-  /// A reverse fling scrolls the bodies to their starts before expanding it.
   final bool floatHeaderSlivers;
 
   /// {@macro flutter.material.Material.clipBehavior}
@@ -329,14 +320,7 @@ class NestedScrollView extends StatefulWidget {
   ///
   /// This property applies only to the outer scroll view. Its
   /// [ScrollBehavior.getScrollPhysics] supplies whatever [physics] does not
-  /// override, and all of the outer physics when [physics] is null. If
-  /// [scrollBehavior] is null, the outer view uses the behavior from
-  /// [ScrollConfiguration.of]. The outer position remains clamped to its
-  /// scroll extents regardless of which behavior supplies its physics.
-  ///
-  /// This behavior is not installed as a [ScrollConfiguration] for the [body].
-  /// To configure both scroll views, provide a shared ancestor
-  /// [ScrollConfiguration], or configure each scroll view separately.
+  /// override, and all of the outer physics when [physics] is null.
   ///
   /// The [ScrollBehavior] of the inherited [ScrollConfiguration] will be
   /// modified by default to not apply a [Scrollbar]. This is because the
@@ -536,13 +520,8 @@ class NestedScrollViewState extends State<NestedScrollView> {
   }
 }
 
-/// Clamps the header while delegating its motion and permissions to its parent.
-///
-/// [Scrollable] appends the scroll behavior's physics after any explicit
-/// [NestedScrollView.physics]. Clamping the boundary does not require
-/// clamping ballistic motion.
-/// The null-parent fallbacks below are defensive; they do not select the
-/// default physics of a normally built [NestedScrollView].
+// Clamp header movement at the scroll extents without overriding the fling
+// simulation supplied by the explicit physics or the scroll behavior.
 class _NestedScrollViewPhysics extends ScrollPhysics {
   const _NestedScrollViewPhysics({super.parent});
 
@@ -551,52 +530,16 @@ class _NestedScrollViewPhysics extends ScrollPhysics {
       _NestedScrollViewPhysics(parent: buildParent(ancestor));
 
   @override
-  double adjustPositionForNewDimensions({
-    required ScrollMetrics oldPosition,
-    required ScrollMetrics newPosition,
-    required bool isScrolling,
-    required double velocity,
-  }) {
-    // A fling can reach the old extent in the same frame that the header
-    // shrinks. Keep it in range even if its activity has already ended.
-    final double adjusted = super.adjustPositionForNewDimensions(
-      oldPosition: oldPosition,
-      newPosition: newPosition,
-      isScrolling: isScrolling,
-      velocity: velocity,
-    );
-    return clampDouble(adjusted, newPosition.minScrollExtent, newPosition.maxScrollExtent);
-  }
-
-  @override
   double applyBoundaryConditions(ScrollMetrics position, double value) {
     assert(() {
       if (value == position.pixels) {
-        throw FlutterError.fromParts(<DiagnosticsNode>[
-          ErrorSummary('$runtimeType.applyBoundaryConditions() was called redundantly.'),
-          ErrorDescription(
-            'The proposed new position, $value, is exactly equal to the current position of the '
-            'given ${position.runtimeType}, ${position.pixels}.\n'
-            'The applyBoundaryConditions method should only be called when the value is '
-            'going to actually change the pixels, otherwise it is redundant.',
-          ),
-          DiagnosticsProperty<ScrollPhysics>(
-            'The physics object in question was',
-            this,
-            style: DiagnosticsTreeStyle.errorProperty,
-          ),
-          DiagnosticsProperty<ScrollMetrics>(
-            'The position object in question was',
-            position,
-            style: DiagnosticsTreeStyle.errorProperty,
-          ),
-        ]);
+        throw FlutterError('$runtimeType.applyBoundaryConditions() was called redundantly.');
       }
       return true;
     }());
     final double parentOverscroll = super.applyBoundaryConditions(position, value);
     final double afterParent = value - parentOverscroll;
-    // An already out-of-range position may move back toward its extents.
+    // Allow an already out-of-range position to move back toward its extents.
     final double clamped = clampDouble(
       afterParent,
       math.min(position.minScrollExtent, position.pixels),
@@ -606,15 +549,10 @@ class _NestedScrollViewPhysics extends ScrollPhysics {
   }
 
   @override
-  Simulation? createBallisticSimulation(ScrollMetrics position, double velocity) =>
-      (parent ?? const ClampingScrollPhysics()).createBallisticSimulation(position, velocity);
+  bool get allowUserScrolling => parent?.allowUserScrolling ?? super.allowUserScrolling;
 
   @override
-  bool get allowUserScrolling => (parent ?? const ClampingScrollPhysics()).allowUserScrolling;
-
-  @override
-  bool get allowImplicitScrolling =>
-      (parent ?? const ClampingScrollPhysics()).allowImplicitScrolling;
+  bool get allowImplicitScrolling => parent?.allowImplicitScrolling ?? super.allowImplicitScrolling;
 }
 
 class _NestedScrollViewCustomScrollView extends CustomScrollView {
@@ -661,6 +599,52 @@ class _InheritedNestedScrollView extends InheritedWidget {
   bool updateShouldNotify(_InheritedNestedScrollView old) => state != old.state;
 }
 
+class _NestedScrollMetrics extends FixedScrollMetrics {
+  _NestedScrollMetrics({
+    required super.minScrollExtent,
+    required super.maxScrollExtent,
+    required super.pixels,
+    required super.viewportDimension,
+    required super.axisDirection,
+    required super.devicePixelRatio,
+    required this.minRange,
+    required this.maxRange,
+    required this.correctionOffset,
+  });
+
+  @override
+  _NestedScrollMetrics copyWith({
+    double? minScrollExtent,
+    double? maxScrollExtent,
+    double? pixels,
+    double? viewportDimension,
+    AxisDirection? axisDirection,
+    double? devicePixelRatio,
+    double? minRange,
+    double? maxRange,
+    double? correctionOffset,
+  }) {
+    return _NestedScrollMetrics(
+      minScrollExtent: minScrollExtent ?? (hasContentDimensions ? this.minScrollExtent : null),
+      maxScrollExtent: maxScrollExtent ?? (hasContentDimensions ? this.maxScrollExtent : null),
+      pixels: pixels ?? (hasPixels ? this.pixels : null),
+      viewportDimension:
+          viewportDimension ?? (hasViewportDimension ? this.viewportDimension : null),
+      axisDirection: axisDirection ?? this.axisDirection,
+      devicePixelRatio: devicePixelRatio ?? this.devicePixelRatio,
+      minRange: minRange ?? this.minRange,
+      maxRange: maxRange ?? this.maxRange,
+      correctionOffset: correctionOffset ?? this.correctionOffset,
+    );
+  }
+
+  final double minRange;
+
+  final double maxRange;
+
+  final double correctionOffset;
+}
+
 typedef _NestedScrollActivityGetter = ScrollActivity Function(_NestedScrollPosition position);
 
 class _NestedScrollCoordinator implements ScrollActivityDelegate, ScrollHoldController {
@@ -687,6 +671,11 @@ class _NestedScrollCoordinator implements ScrollActivityDelegate, ScrollHoldCont
 
   late _NestedScrollController _outerController;
   late _NestedScrollController _innerController;
+
+  bool get outOfRange {
+    return (_outerPosition?.outOfRange ?? false) ||
+        _innerPositions.any((_NestedScrollPosition position) => position.outOfRange);
+  }
 
   _NestedScrollPosition? get _outerPosition {
     if (!_outerController.hasClients) {
@@ -740,15 +729,6 @@ class _NestedScrollCoordinator implements ScrollActivityDelegate, ScrollHoldCont
     }
   }
 
-  // Activities finish independently; an idle header must not mark a moving
-  // body idle. The outer position can still be unattached during construction.
-  void updateUserScrollDirectionIfIdle() {
-    if (_outerPosition?.isScrollingNotifier.value == false &&
-        _innerPositions.every((position) => !position.isScrollingNotifier.value)) {
-      updateUserScrollDirection(ScrollDirection.idle);
-    }
-  }
-
   ScrollDragController? _currentDrag;
 
   void beginActivity(
@@ -760,7 +740,7 @@ class _NestedScrollCoordinator implements ScrollActivityDelegate, ScrollHoldCont
     for (final _NestedScrollPosition position in _innerPositions) {
       final ScrollActivity newInnerActivity = innerActivityGetter(position);
       position.beginActivity(newInnerActivity);
-      scrolling = scrolling || newInnerActivity.isScrolling;
+      scrolling = scrolling && newInnerActivity.isScrolling;
     }
     _currentDrag?.dispose();
     _currentDrag = null;
@@ -782,71 +762,158 @@ class _NestedScrollCoordinator implements ScrollActivityDelegate, ScrollHoldCont
   }
 
   @override
-  void goBallistic(double velocity, {_NestedBallisticGroup? previousGroup}) {
-    _outerPosition!.correctPixelsIfOutOfRange();
-    // A muted body cannot apply a ballistic trajectory to its offset. Take a
-    // new snapshot of eligible bodies whenever a fling starts or restarts.
-    final bodies = <_NestedScrollPosition>[
-      for (final _NestedScrollPosition position in _innerPositions)
-        if (position._tickersEnabled) position,
-    ];
-    _beginBallisticActivities(velocity, bodies, previousGroup);
-    // A muted body cannot spring back. End its drag activity before jumping,
-    // and leave its offset alone if layout is restarting the fling.
-    if (SchedulerBinding.instance.schedulerPhase != SchedulerPhase.persistentCallbacks) {
+  void goBallistic(double velocity) {
+    beginActivity(createOuterBallisticScrollActivity(velocity), (_NestedScrollPosition position) {
+      return createInnerBallisticScrollActivity(position, velocity);
+    });
+  }
+
+  ScrollActivity createOuterBallisticScrollActivity(double velocity) {
+    // This function creates a ballistic scroll for the outer scrollable.
+    //
+    // It assumes that the outer scrollable can't be overscrolled, and sets up a
+    // ballistic scroll over the combined space of the innerPositions and the
+    // outerPosition.
+
+    // First we must pick a representative inner position that we will care
+    // about. This is somewhat arbitrary. Ideally we'd pick the one that is "in
+    // the center" but there isn't currently a good way to do that so we
+    // arbitrarily pick the one that is the furthest away from the infinity we
+    // are heading towards.
+    _NestedScrollPosition? innerPosition;
+    if (velocity != 0.0) {
       for (final _NestedScrollPosition position in _innerPositions) {
-        if (position.hasContentDimensions && position.outOfRange && !bodies.contains(position)) {
-          position.localJumpTo(
-            clampDouble(position.pixels, position.minScrollExtent, position.maxScrollExtent),
-          );
+        if (innerPosition != null) {
+          if (velocity > 0.0) {
+            if (innerPosition.pixels < position.pixels) {
+              continue;
+            }
+          } else {
+            assert(velocity < 0.0);
+            if (innerPosition.pixels > position.pixels) {
+              continue;
+            }
+          }
         }
+        innerPosition = position;
       }
     }
-  }
 
-  void _beginBallisticActivities(
-    double velocity,
-    List<_NestedScrollPosition> bodies,
-    _NestedBallisticGroup? previousGroup,
-  ) {
-    if (bodies.isEmpty) {
-      beginActivity(
-        _outerPosition!.createBallisticScrollActivity(
-          _outerPosition!.physics.createBallisticSimulation(_outerPosition!, velocity),
-        ),
-        _createIdleScrollActivity,
+    if (innerPosition == null) {
+      // It's either just us or a velocity=0 situation.
+      return _outerPosition!.createBallisticScrollActivity(
+        _outerPosition!.physics.createBallisticSimulation(_outerPosition!, velocity),
+        mode: _NestedBallisticScrollActivityMode.independent,
       );
-      return;
     }
-    // On release without a fling, the header's own physics may still snap it
-    // into place. An overscrolled body first needs the coordinated recovery.
-    final Simulation? headerSettlement =
-        velocity == 0.0 && bodies.every((position) => !position.outOfRange)
-        ? _outerPosition!.physics.createBallisticSimulation(_outerPosition!, 0.0)
-        : null;
-    final group = _NestedBallisticGroup(
-      this,
-      _outerPosition!,
-      bodies,
-      velocity,
-      previousGroup: previousGroup,
-    );
-    beginActivity(
-      group.done(_outerPosition!)
-          ? _outerPosition!.createBallisticScrollActivity(headerSettlement)
-          : _NestedGroupedBallisticActivity(group, _outerPosition!),
-      (_NestedScrollPosition position) {
-        final _NestedCoordinatedSimulation? simulation = group._simulations[position];
-        return simulation == null ||
-                (group.done(position) && !simulation._needsInitialRecoveryUpdate)
-            ? _createIdleScrollActivity(position)
-            : _NestedGroupedBallisticActivity(group, position);
-      },
+
+    final _NestedScrollMetrics metrics = _getMetrics(innerPosition, velocity);
+
+    return _outerPosition!.createBallisticScrollActivity(
+      _outerPosition!.physics.createBallisticSimulation(metrics, velocity),
+      mode: _NestedBallisticScrollActivityMode.outer,
+      metrics: metrics,
     );
   }
 
-  // Controller targets for jumpTo and animateTo use this conversion
-  // independently of the coordinated ballistic trajectories.
+  @protected
+  ScrollActivity createInnerBallisticScrollActivity(
+    _NestedScrollPosition position,
+    double velocity,
+  ) {
+    return position.createBallisticScrollActivity(
+      position.physics.createBallisticSimulation(_getMetrics(position, velocity), velocity),
+      mode: _NestedBallisticScrollActivityMode.inner,
+    );
+  }
+
+  _NestedScrollMetrics _getMetrics(_NestedScrollPosition innerPosition, double velocity) {
+    double pixels, minRange, maxRange, correctionOffset;
+    var extra = 0.0;
+    if (innerPosition.pixels == innerPosition.minScrollExtent) {
+      // minRange/maxRange here always span the outer position's full range,
+      // so it can't degenerate the way it can in the `else` branch; see
+      // correctPixelsIfOutOfRange for why that branch needs the correction
+      // and this one doesn't.
+      pixels = clampDouble(
+        _outerPosition!.pixels,
+        _outerPosition!.minScrollExtent,
+        _outerPosition!.maxScrollExtent,
+      ); // TODO(ianh): gracefully handle out-of-range outer positions
+      minRange = _outerPosition!.minScrollExtent;
+      maxRange = _outerPosition!.maxScrollExtent;
+      assert(minRange <= maxRange);
+      correctionOffset = 0.0;
+    } else {
+      assert(innerPosition.pixels != innerPosition.minScrollExtent);
+      // The `extra` computations below assume the outer position is within
+      // its own range; see correctPixelsIfOutOfRange for why that can
+      // transiently be false, and why it must be corrected here.
+      _outerPosition!.correctPixelsIfOutOfRange();
+      if (innerPosition.pixels < innerPosition.minScrollExtent) {
+        pixels =
+            innerPosition.pixels - innerPosition.minScrollExtent + _outerPosition!.minScrollExtent;
+      } else {
+        assert(innerPosition.pixels > innerPosition.minScrollExtent);
+        pixels =
+            innerPosition.pixels - innerPosition.minScrollExtent + _outerPosition!.maxScrollExtent;
+      }
+      if ((velocity > 0.0) && (innerPosition.pixels > innerPosition.minScrollExtent)) {
+        // This handles going forward (fling up) and inner list is scrolled past
+        // zero. We want to grab the extra pixels immediately to shrink.
+        extra = _outerPosition!.maxScrollExtent - _outerPosition!.pixels;
+        assert(extra >= 0.0);
+        minRange = pixels;
+        maxRange = pixels + extra;
+        assert(minRange <= maxRange);
+        correctionOffset = _outerPosition!.pixels - pixels;
+      } else if ((velocity < 0.0) && (innerPosition.pixels < innerPosition.minScrollExtent)) {
+        // This handles going backward (fling down) and inner list is
+        // underscrolled. We want to grab the extra pixels immediately to grow.
+        extra = _outerPosition!.pixels - _outerPosition!.minScrollExtent;
+        assert(extra >= 0.0);
+        minRange = pixels - extra;
+        maxRange = pixels;
+        assert(minRange <= maxRange);
+        correctionOffset = _outerPosition!.pixels - pixels;
+      } else {
+        // This handles going forward (fling up) and inner list is
+        // underscrolled, OR, going backward (fling down) and inner list is
+        // scrolled past zero. We want to skip the pixels we don't need to grow
+        // or shrink over.
+        if (velocity > 0.0) {
+          // shrinking
+          extra = _outerPosition!.minScrollExtent - _outerPosition!.pixels;
+        } else if (velocity < 0.0) {
+          // growing
+          extra =
+              _outerPosition!.pixels -
+              (_outerPosition!.maxScrollExtent - _outerPosition!.minScrollExtent);
+        }
+        assert(extra <= 0.0);
+        minRange = _outerPosition!.minScrollExtent;
+        maxRange = _outerPosition!.maxScrollExtent + extra;
+        assert(minRange <= maxRange);
+        correctionOffset = 0.0;
+      }
+    }
+    return _NestedScrollMetrics(
+      minScrollExtent: _outerPosition!.minScrollExtent,
+      maxScrollExtent:
+          _outerPosition!.maxScrollExtent +
+          innerPosition.maxScrollExtent -
+          innerPosition.minScrollExtent +
+          extra,
+      pixels: pixels,
+      viewportDimension: _outerPosition!.viewportDimension,
+      axisDirection: _outerPosition!.axisDirection,
+      minRange: minRange,
+      maxRange: maxRange,
+      correctionOffset: correctionOffset,
+      devicePixelRatio: _outerPosition!.devicePixelRatio,
+    );
+  }
+
   double unnestOffset(double value, _NestedScrollPosition source) {
     if (source == _outerPosition) {
       return clampDouble(value, _outerPosition!.minScrollExtent, _outerPosition!.maxScrollExtent);
@@ -1154,10 +1221,10 @@ class _NestedScrollController extends ScrollController {
     (position as _NestedScrollPosition).setParent(null);
     position.removeListener(_scheduleUpdateShadow);
     super.detach(position);
-    _scheduleUpdateShadow(checkScrollDirection: position.isScrollingNotifier.value);
+    _scheduleUpdateShadow();
   }
 
-  void _scheduleUpdateShadow({bool checkScrollDirection = false}) {
+  void _scheduleUpdateShadow() {
     // We do this asynchronously for attach() so that the new position has had
     // time to be initialized, and we do it asynchronously for detach() and from
     // the position change notifications because those happen synchronously
@@ -1165,11 +1232,6 @@ class _NestedScrollController extends ScrollController {
     // result is usually animated, the lag incurred is no big deal.
     SchedulerBinding.instance.addPostFrameCallback((Duration timeStamp) {
       coordinator.updateShadow();
-      // A detached position may have been the last one scrolling, or it may
-      // have transferred its activity to a replacement in the same frame.
-      if (checkScrollDirection && coordinator._state.mounted) {
-        coordinator.updateUserScrollDirectionIfIdle();
-      }
     }, debugLabel: 'NestedScrollController.updateShadow');
   }
 
@@ -1190,7 +1252,7 @@ class _NestedScrollPosition extends ScrollPosition implements ScrollActivityDele
     super.oldPosition,
     super.debugLabel,
     required this.coordinator,
-  }) : _tickerMode = TickerMode.getValuesNotifier(context.storageContext) {
+  }) {
     if (!hasPixels) {
       correctPixels(initialPixels);
     }
@@ -1216,30 +1278,9 @@ class _NestedScrollPosition extends ScrollPosition implements ScrollActivityDele
   @override
   AxisDirection get axisDirection => context.axisDirection;
 
-  bool _isCurrentActivity(ScrollActivity candidate) => identical(activity, candidate);
-
   @override
   void absorb(ScrollPosition other) {
     super.absorb(other);
-    if (other is _NestedScrollPosition) {
-      // A position may already be idle while its partner still reads the shared
-      // simulation. Rebind through absorption, not only an active delegate.
-      final groups = <_NestedBallisticGroup>{};
-      final _NestedScrollPosition? outer = coordinator._outerPosition;
-      for (final position in <_NestedScrollPosition>[
-        this,
-        if (outer != null) outer,
-        ...coordinator._innerPositions,
-      ]) {
-        final ScrollActivity? current = position.activity;
-        if (current is _NestedGroupedBallisticActivity) {
-          groups.add(current.group);
-        }
-      }
-      for (final group in groups) {
-        group.replacePosition(other, this);
-      }
-    }
     activity!.updateDelegate(this);
   }
 
@@ -1352,11 +1393,6 @@ class _NestedScrollPosition extends ScrollPosition implements ScrollActivityDele
   @override
   ScrollDirection get userScrollDirection => coordinator.userScrollDirection;
 
-  // A removed scrollable can stay attached until the end of the frame. Read
-  // its current ticker mode without looking up an ancestor after deactivation.
-  final ValueListenable<TickerModeData> _tickerMode;
-  bool get _tickersEnabled => _tickerMode.value.enabled;
-
   DrivenScrollActivity createDrivenScrollActivity(double to, Duration duration, Curve curve) {
     return DrivenScrollActivity(
       this,
@@ -1378,7 +1414,7 @@ class _NestedScrollPosition extends ScrollPosition implements ScrollActivityDele
   @override
   void goIdle() {
     beginActivity(IdleScrollActivity(this));
-    coordinator.updateUserScrollDirectionIfIdle();
+    coordinator.updateUserScrollDirection(ScrollDirection.idle);
   }
 
   // This is called by activities when they finish their work and want to go
@@ -1389,14 +1425,48 @@ class _NestedScrollPosition extends ScrollPosition implements ScrollActivityDele
     if (velocity != 0.0 || outOfRange) {
       simulation = physics.createBallisticSimulation(this, velocity);
     }
-    beginActivity(createBallisticScrollActivity(simulation));
-    coordinator.updateUserScrollDirectionIfIdle();
+    beginActivity(
+      createBallisticScrollActivity(
+        simulation,
+        mode: _NestedBallisticScrollActivityMode.independent,
+      ),
+    );
   }
 
-  ScrollActivity createBallisticScrollActivity(Simulation? simulation) {
-    return simulation == null
-        ? IdleScrollActivity(this)
-        : BallisticScrollActivity(this, simulation, context.vsync, shouldIgnorePointer);
+  ScrollActivity createBallisticScrollActivity(
+    Simulation? simulation, {
+    required _NestedBallisticScrollActivityMode mode,
+    _NestedScrollMetrics? metrics,
+  }) {
+    if (simulation == null) {
+      return IdleScrollActivity(this);
+    }
+
+    switch (mode) {
+      case _NestedBallisticScrollActivityMode.outer:
+        assert(metrics != null);
+        if (metrics!.minRange == metrics.maxRange) {
+          return IdleScrollActivity(this);
+        }
+        return _NestedOuterBallisticScrollActivity(
+          coordinator,
+          this,
+          metrics,
+          simulation,
+          context.vsync,
+          shouldIgnorePointer,
+        );
+      case _NestedBallisticScrollActivityMode.inner:
+        return _NestedInnerBallisticScrollActivity(
+          coordinator,
+          this,
+          simulation,
+          context.vsync,
+          shouldIgnorePointer,
+        );
+      case _NestedBallisticScrollActivityMode.independent:
+        return BallisticScrollActivity(this, simulation, context.vsync, shouldIgnorePointer);
+    }
   }
 
   @override
@@ -1436,8 +1506,13 @@ class _NestedScrollPosition extends ScrollPosition implements ScrollActivityDele
   /// Corrects [pixels] back within `[minScrollExtent, maxScrollExtent]` if
   /// it is currently outside that range.
   ///
-  /// A ballistic activity can start before layout has had a chance to
-  /// correct the header offset, for example during state restoration.
+  /// A header sliver's extent (e.g. a [SliverAppBar]'s `expandedHeight`) can
+  /// change mid-fling, leaving this position transiently out of range for
+  /// one frame until the next layout catches up.
+  /// `RangeMaintainingScrollPhysics` intentionally skips its usual
+  /// correction while a ballistic activity is in flight, so nothing else
+  /// corrects it in that window. The coordinator calls this before computing
+  /// ballistic metrics so it never operates on a stale out-of-range value.
   void correctPixelsIfOutOfRange() {
     // Not haveDimensions: this can run before that bookkeeping flag is set,
     // e.g. via ScrollPosition.restoreOffset -> jumpTo -> goBallistic during
@@ -1477,1039 +1552,98 @@ class _NestedScrollPosition extends ScrollPosition implements ScrollActivityDele
   }
 }
 
-/// Coordinates the shared header without letting an early body pull it open.
-///
-/// Bodies recover their own overscroll before competing for the header. While
-/// waiting, each body advances on its own clock until it reaches an outer phase.
-/// The last arrival supplies the shared header's velocity. The other bodies
-/// that need the header retain their offsets while it moves. A body that no
-/// longer needs a header phase continues with its own physics and velocity.
-/// A group with no outer phases is independent from the start.
-///
-/// All position activities read the same cached frame state. Replacing a
-/// position transfers its simulation to the new delegate; detaching one removes
-/// it from the group without restarting the remaining activities' clocks.
-/// Each activity supplies its animation time through [_NestedGroupSimulation].
-/// Only a time newer than [_time] advances the group, so x, dx, and isDone reads
-/// by different positions at the same time observe the same handoff.
-///
-/// A dependent group either waits for the participating bodies or starts with a
-/// header leader. Only the leader advances the header. When it reaches the
-/// boundary, the waiting bodies resume from their retained offsets with the
-/// leader's arrival velocity. Bodies whose recovery has settled stay idle. A
-/// reverse fling keeps the header closed while a body that no longer needs
-/// the header remains scrolled. Such a body can finish recovering independently.
-/// Detaching all bodies switches to an outer-only simulation. Newly attached
-/// bodies do not join the group.
-class _NestedBallisticGroup {
-  _NestedBallisticGroup(
+enum _NestedBallisticScrollActivityMode { outer, inner, independent }
+
+class _NestedInnerBallisticScrollActivity extends BallisticScrollActivity {
+  _NestedInnerBallisticScrollActivity(
     this.coordinator,
-    this.outer,
-    List<_NestedScrollPosition> bodies,
-    double velocity, {
-    _NestedBallisticGroup? previousGroup,
-  }) : _reverse = velocity < 0.0 {
-    final bool holdBeforeOuter = _reverse || bodies.any((body) => body.outOfRange);
-    for (final body in bodies) {
-      // A group restart shares the header velocity only with bodies that
-      // still need its handoff. The others retain their motion or rest.
-      final _NestedCoordinatedSimulation? previous = previousGroup?._simulations[body];
-      final bool bodyOnly = previous?.outerFinished ?? false;
-      _simulations[body] = _NestedCoordinatedSimulation(
-        outer,
-        body,
-        bodyOnly ? previous!._velocity : velocity,
-        holdBeforeOuter: holdBeforeOuter,
-        bodyOnly: bodyOnly,
-        settled: bodyOnly && previous!._done && !body.outOfRange,
-      );
-    }
-    _independent = _simulations.values.every((simulation) => simulation.outerFinished);
-    _waiting = !_independent && holdBeforeOuter;
-    if (_waiting && _stoppedShort) {
-      _finishWithoutHeader();
-    } else if (!_waiting && !_independent) {
-      _leader = _participants.reduce((a, b) => a.innerStart <= b.innerStart ? a : b);
-      for (final _NestedCoordinatedSimulation simulation in _participants) {
-        if (simulation != _leader) {
-          // Only the leader may restart the header if its physics changes.
-          simulation._waitingForOuter = true;
-        }
-      }
-    }
-  }
+    _NestedScrollPosition position,
+    Simulation simulation,
+    TickerProvider vsync,
+    bool shouldIgnorePointer,
+  ) : super(position, simulation, vsync, shouldIgnorePointer);
 
   final _NestedScrollCoordinator coordinator;
-  _NestedScrollPosition outer;
-  final bool _reverse;
-  final _simulations = <_NestedScrollPosition, _NestedCoordinatedSimulation>{};
-  _NestedCoordinatedSimulation? _leader;
-  // Waiting ends when every participant has arrived and a leader is selected,
-  // or when the header can no longer move.
-  late bool _waiting;
-  // True when no trajectory needs a header phase, either at construction or
-  // after the shared fling ends. Bodies then advance independently.
-  late bool _independent;
-  double _time = 0.0;
-
-  void replacePosition(_NestedScrollPosition previous, _NestedScrollPosition replacement) {
-    if (identical(outer, previous)) {
-      outer = replacement;
-    }
-    final _NestedCoordinatedSimulation? simulation = _simulations.remove(previous);
-    if (simulation != null) {
-      _simulations[replacement] = simulation;
-    }
-    for (final _NestedCoordinatedSimulation simulation in _simulations.values) {
-      simulation.replacePosition(previous, replacement);
-    }
-    if (_leader?._independentOuter ?? false) {
-      _leader!.replacePosition(previous, replacement);
-    }
-    // New header physics can decline the fling. Release the parked bodies
-    // before layout can restart them with the leader's terminal body velocity.
-    _releaseBodies();
-  }
-
-  bool updateDimensions() {
-    if ((_leader?._independentOuter ?? false) && !_leader!.tryUpdateDimensions()) {
-      // A detached leader can still own the header. Restart only its outer-only
-      // segment so a resize does not transfer its velocity to settled bodies.
-      _leader!.outerMetrics = outer.copyWith();
-      _leader!._outerPixels = outer.pixels;
-      _leader!._pixels = outer.pixels;
-      _leader!._startSegment();
-    }
-    final failed = <_NestedScrollPosition>[
-      for (final entry in _simulations.entries)
-        if (!entry.value.tryUpdateDimensions()) entry.key,
-    ];
-    if (failed.isEmpty) {
-      return true;
-    }
-    if (_independent ||
-        (_leader?._independentOuter ?? false) ||
-        failed.every((position) => _simulations[position]!.outerFinished)) {
-      // These bodies no longer need a header handoff. Restart only the
-      // affected trajectories, each at its own velocity.
-      for (final position in failed) {
-        final _NestedCoordinatedSimulation previous = _simulations[position]!;
-        final replacement = _NestedCoordinatedSimulation(
-          outer,
-          position,
-          previous._velocity,
-          bodyOnly: true,
-          settled: previous._done && !position.outOfRange,
-          startTime: _time,
-        );
-        _simulations[position] = replacement;
-        if (identical(_leader, previous)) {
-          _leader = replacement;
-        }
-      }
-      return true;
-    }
-    if (!_waiting) {
-      return false;
-    }
-    // The waiting header reports zero velocity, but its bodies may still be
-    // moving. Restart each body from its own state instead of restarting the
-    // whole coordinator with the header's velocity.
-    _simulations.updateAll((position, previous) {
-      final bool inRange = !position.outOfRange;
-      final bool stoppedInRange = previous._done && inRange;
-      // A recovery spring can turn before layout brings the body back into
-      // range. Its return velocity must not drive the header the other way.
-      final bool oppositeDirection =
-          previous._velocity != 0.0 && (previous._velocity < 0.0) != _reverse;
-      final replacement = _NestedCoordinatedSimulation(
-        outer,
-        position,
-        previous._velocity,
-        holdBeforeOuter: true,
-        bodyOnly: inRange && (oppositeDirection || previous.outerFinished),
-        stoppedBeforeOuter: stoppedInRange && !previous.outerFinished,
-        settled: stoppedInRange && previous.outerFinished,
-        startTime: _time,
-      );
-      if (previous._waitingForOuter && replacement._waitingForOuter) {
-        replacement._bodyArrival = previous._bodyArrival;
-      }
-      return replacement;
-    });
-    return true;
-  }
-
-  double restartVelocity(_NestedScrollPosition position) {
-    if (_movingHeader) {
-      return _leader!._velocity;
-    }
-    if (position == outer) {
-      return velocity(position);
-    }
-    return _simulations[position]!._velocity;
-  }
-
-  void advance(double time) {
-    if (time <= _time) {
-      return;
-    }
-    _simulations.removeWhere((position, _) => !coordinator._innerPositions.contains(position));
-    if (_movingHeader && !_leader!._independentOuter && !_simulations.containsValue(_leader)) {
-      // Only an active header phase survives detachment. A recovering body's
-      // velocity belongs to its spring, even when it was the last body.
-      final _NestedCoordinatedSimulation? next = _participants.firstOrNull;
-      if (next == null) {
-        _leader!._detachBody();
-      } else {
-        final double velocity = _leader!._velocity;
-        _leader = next;
-        next._outerPixels = outer.pixels;
-        next._innerPixels = next.inner.pixels;
-        next._pixels = outer.pixels + (next.inner.pixels - next.inner.minScrollExtent);
-        next._resumeOuter(_time, velocity);
-      }
-    }
-    if (_independent) {
-      for (final _NestedCoordinatedSimulation simulation in _simulations.values) {
-        simulation._advance(time);
-      }
-    } else {
-      if (_waiting) {
-        for (final _NestedCoordinatedSimulation simulation in _simulations.values) {
-          simulation._advance(time);
-        }
-        final List<_NestedCoordinatedSimulation> participants = _participants.toList();
-        if (participants.isEmpty || _stoppedShort) {
-          _finishWithoutHeader();
-        } else if (participants.every((simulation) => simulation._waitingForOuter)) {
-          // Arrival time, rather than initial offset or frame callback order,
-          // determines which body's velocity starts the header. For equal
-          // times use the greater speed, independently of attachment order.
-          _leader = participants.reduce((a, b) {
-            final (time: double leftTime, velocity: double leftVelocity) = a._bodyArrival!;
-            final (time: double rightTime, velocity: double rightVelocity) = b._bodyArrival!;
-            return switch (leftTime.compareTo(rightTime)) {
-              > 0 => a,
-              < 0 => b,
-              _ => leftVelocity.abs() >= rightVelocity.abs() ? a : b,
-            };
-          });
-          final ({double time, double velocity}) arrival = _leader!._bodyArrival!;
-          // Detaching an unfinished body can release bodies that arrived in
-          // an earlier frame. Start now instead of replaying their wait time.
-          final double startTime = _simulations.values.fold<double>(
-            math.max(arrival.time, _time),
-            (time, simulation) => math.max(time, simulation._settledRecoveryTime ?? 0.0),
-          );
-          _leader!._resumeOuter(startTime, arrival.velocity);
-          _waiting = false;
-        }
-      }
-      if (!_waiting && !_independent) {
-        _leader!._advance(time);
-        _releaseBodies();
-        for (final _NestedCoordinatedSimulation simulation in _simulations.values) {
-          if (simulation != _leader && simulation.outerFinished) {
-            simulation._advance(time);
-          }
-        }
-      }
-    }
-    _time = time;
-  }
-
-  void _releaseBodies() {
-    final ({double time, double velocity})? arrival = _leader?._outerArrival;
-    if (!_movingHeader || arrival == null) {
-      return;
-    }
-    for (final _NestedCoordinatedSimulation simulation in _participants) {
-      simulation._resumeBody(arrival.time, arrival.velocity, _leader!._outerPixels);
-    }
-    _independent = true;
-  }
-
-  // Include bodies that stopped before their header phase: they must still
-  // prevent the header from opening while their content remains scrolled.
-  // A settled recovery has a terminal body phase and is not a participant.
-  Iterable<_NestedCoordinatedSimulation> get _participants => _simulations.values.where(
-    (simulation) => simulation._waitingForOuter || !simulation.outerFinished,
-  );
-
-  // A body past its start keeps the header closed even if its content shrank
-  // and it is still springing back to its new end.
-  bool get _blockedByScrolledBody =>
-      _reverse &&
-      _simulations.values.any(
-        (simulation) =>
-            simulation.outerFinished && simulation._innerPixels > simulation.inner.minScrollExtent,
-      );
-
-  bool get _stoppedShort =>
-      (_blockedByScrolledBody ||
-          _participants.any((simulation) => !simulation._waitingForOuter && simulation._done)) &&
-      _participants.every((simulation) => simulation._waitingForOuter || simulation._done);
-
-  void _finishWithoutHeader() {
-    // Detaching a blocking body later must not restart the idle participants.
-    for (final _NestedCoordinatedSimulation simulation in _participants) {
-      simulation._stopBody();
-    }
-    _waiting = false;
-    _independent = true;
-  }
-
-  // The leader controls completion while the shared header is moving.
-  bool get _movingHeader => !_independent && !_waiting;
-
-  double offset(_NestedScrollPosition position) {
-    if (position == outer) {
-      return _leader?.outerOffset ?? outer.pixels;
-    }
-    return _simulations[position]!.innerOffset;
-  }
-
-  double velocity(_NestedScrollPosition position) {
-    if (position == outer) {
-      return _waiting || _independent || _leader!.outerFinished ? 0.0 : _leader!._velocity;
-    }
-    final _NestedCoordinatedSimulation simulation = _simulations[position]!;
-    if ((_movingHeader && !simulation.outerFinished) ||
-        simulation._waitingForOuter ||
-        simulation._phases[simulation._phase].outer) {
-      return 0.0;
-    }
-    return simulation._done ? 0.0 : simulation._velocity;
-  }
-
-  bool done(_NestedScrollPosition position) {
-    if (position == outer) {
-      return _independent || (!_waiting && (_leader!._done || _leader!.outerFinished));
-    }
-    final _NestedCoordinatedSimulation simulation = _simulations[position]!;
-    if (_movingHeader && !simulation.outerFinished) {
-      return _leader!._done;
-    }
-    return !_waiting && simulation._done;
-  }
-}
-
-/// Exposes one position's view of a group's cached trajectory to its activity.
-///
-/// Reads advance the shared clock before selecting this position's offset,
-/// velocity, or completion state. This wrapper does not own a separate physics
-/// simulation, and its position reference follows activity delegate replacement.
-class _NestedGroupSimulation extends Simulation {
-  _NestedGroupSimulation(this.group, this.position);
-  final _NestedBallisticGroup group;
-  _NestedScrollPosition position;
-  @override
-  double x(double time) {
-    group.advance(time);
-    return group.offset(position);
-  }
 
   @override
-  double dx(double time) {
-    group.advance(time);
-    return group.velocity(position);
-  }
-
-  @override
-  bool isDone(double time) {
-    group.advance(time);
-    return group.done(position);
-  }
-}
-
-/// Drives one position while sharing motion and lifecycle with its group.
-///
-/// Position absorption updates the delegate and wrapper without resetting the
-/// animation clock. Dimension changes first try to preserve each trajectory.
-/// Independent or released bodies restart separately with their own velocities;
-/// during a shared header phase the coordinator can rebuild the whole group.
-class _NestedGroupedBallisticActivity extends BallisticScrollActivity {
-  _NestedGroupedBallisticActivity(_NestedBallisticGroup group, _NestedScrollPosition position)
-    : this._(group, position, _NestedGroupSimulation(group, position));
-
-  _NestedGroupedBallisticActivity._(this.group, _NestedScrollPosition position, this.simulation)
-    : super(position, simulation, position.vsync, position.shouldIgnorePointer);
-  final _NestedBallisticGroup group;
-  final _NestedGroupSimulation simulation;
-
-  @override
-  bool get shouldIgnorePointer =>
-      !(identical(simulation.position, group.outer) &&
-          group._simulations.values.any((simulation) => simulation._recovering)) &&
-      super.shouldIgnorePointer;
-
-  @override
-  bool applyMoveTo(double value) {
-    final _NestedScrollPosition position = simulation.position;
-    final bool applied = super.applyMoveTo(value);
-    if (!position._isCurrentActivity(this)) {
-      // An offset listener took over the position while applying the move.
-      return true;
-    }
-    position.context.setIgnorePointer(shouldIgnorePointer);
-    return applied;
-  }
-
-  @override
-  void updateDelegate(ScrollActivityDelegate value) {
-    super.updateDelegate(value);
-    simulation.position = value as _NestedScrollPosition;
-  }
+  _NestedScrollPosition get delegate => super.delegate as _NestedScrollPosition;
 
   @override
   void resetActivity() {
-    group.coordinator.goBallistic(group.restartVelocity(simulation.position), previousGroup: group);
+    delegate.beginActivity(coordinator.createInnerBallisticScrollActivity(delegate, velocity));
   }
 
   @override
   void applyNewDimensions() {
-    if (!group.updateDimensions()) {
-      resetActivity();
-    }
+    delegate.beginActivity(coordinator.createInnerBallisticScrollActivity(delegate, velocity));
+  }
+
+  @override
+  bool applyMoveTo(double value) {
+    return super.applyMoveTo(coordinator.nestOffset(value, delegate));
   }
 }
 
-/// One header or body stage in a coordinated ballistic trajectory.
-///
-/// A null [end] denotes a terminal phase. [bodyOuter] translates the body's
-/// bounds by the stationary header's offset; combining it with an [end] denotes
-/// recovery from an initial body overscroll.
-class _NestedPhase {
-  const _NestedPhase.header({required double this.end}) : outer = true, bodyOuter = null;
+class _NestedOuterBallisticScrollActivity extends BallisticScrollActivity {
+  _NestedOuterBallisticScrollActivity(
+    this.coordinator,
+    _NestedScrollPosition position,
+    this.metrics,
+    Simulation simulation,
+    TickerProvider vsync,
+    bool shouldIgnorePointer,
+  ) : assert(metrics.minRange != metrics.maxRange),
+      assert(metrics.maxRange > metrics.minRange),
+      super(position, simulation, vsync, shouldIgnorePointer);
 
-  const _NestedPhase.body({this.end, this.bodyOuter}) : outer = false;
+  final _NestedScrollCoordinator coordinator;
+  final _NestedScrollMetrics metrics;
 
-  // After this trajectory's body detaches, the header uses its own coordinates.
-  const _NestedPhase.outerOnly() : outer = true, end = null, bodyOuter = null;
+  @override
+  _NestedScrollPosition get delegate => super.delegate as _NestedScrollPosition;
 
-  final bool outer;
-  final double? end;
-  final double? bodyOuter;
+  @override
+  void resetActivity() {
+    delegate.beginActivity(coordinator.createOuterBallisticScrollActivity(velocity));
+  }
 
-  bool get isTerminal => end == null;
-  bool get isRecovery => !isTerminal && bodyOuter != null;
-}
+  @override
+  void applyNewDimensions() {
+    delegate.beginActivity(coordinator.createOuterBallisticScrollActivity(velocity));
+  }
 
-/// A trajectory whose active phase moves either the header or one body.
-///
-/// Physics sees a combined coordinate: outer + inner - inner.minScrollExtent.
-/// The component offsets are retained separately, since their sum cannot reveal
-/// an overscrolled body behind a partially collapsed header. Only the component
-/// owned by the current phase receives its displacement. Each phase uses its
-/// owner's configured physics; inheriting the same default does not merge the
-/// header and body into a single physics policy.
-///
-/// An initially out-of-range body first recovers using its own bounds translated
-/// into combined coordinates. At the recovery boundary, phases are selected
-/// again using the arrival velocity and the unchanged header position. Unlike
-/// a standalone list's spring, recovery intentionally transfers a velocity at
-/// or above the body's tolerance into a new phase. A sub-tolerance arrival
-/// settles at the body boundary without requesting a header phase. Forward
-/// motion collapses the header before moving even an already scrolled body;
-/// reverse motion drains the body before expanding the header. The final body
-/// phase uses its translated bounds to handle terminal overscroll.
-///
-/// Each phase records its owner and a combined-coordinate end, or null for a
-/// terminal phase. From an in-range start, positive velocity selects header then
-/// body; negative velocity selects body-to-start, header, then body. Already
-/// completed parts are omitted. At zero velocity this trajectory selects the
-/// terminal body phase. If all bodies are in range, the coordinator separately
-/// asks the outer physics to settle the header at zero velocity.
-/// An out-of-range start first selects recovery to the nearest body boundary,
-/// then rebuilds the list from that boundary's position and velocity. A
-/// bodyOuter value translates the body's bounds by the stationary header position.
-///
-/// Future-phase candidates avoid restarting a trajectory that the next physics
-/// would continue unchanged. They share the active segment's starting state and
-/// epoch, and remain eligible only while every sampled x and dx differs by at
-/// most precisionErrorTolerance and isDone agrees. At a boundary, the next
-/// retained candidate is adopted with the same epoch; otherwise a new segment
-/// starts from the boundary state. A rejected candidate cannot be revived by a
-/// later bounds update, and matching physics types alone never permit adoption.
-/// Each segment creates its active simulation and candidates for later phases.
-/// A boundary search creates two more simulations from the segment's starting
-/// state: one coarse forward scan and one fine forward scan of the bracket.
-/// Both advance monotonically. The fine bracket's time and velocity are linearly
-/// interpolated; the component offsets are placed exactly at the boundary.
-///
-/// The group advances each trajectory once per frame, with time relative to
-/// its epoch. Position absorption retains that clock: replacing the active
-/// owner restarts its segment at the current state; replacing an inactive owner
-/// discards only that owner's candidates. Dimension updates retain a trajectory
-/// only if it reproduces the current state. If the trajectory keeps driving the
-/// header after its body detaches, it switches to outer-only coordinates. Groups
-/// handle participant removal before advancing their trajectories.
-class _NestedCoordinatedSimulation {
-  _NestedCoordinatedSimulation(
-    this.outer,
-    this.inner,
-    double velocity, {
-    bool holdBeforeOuter = false,
-    bool bodyOnly = false,
-    bool stoppedBeforeOuter = false,
-    bool settled = false,
-    double startTime = 0.0,
-  }) : _time = startTime,
-       innerStart = inner.pixels,
-       combinedMax = math.max(
-         outer.maxScrollExtent,
-         outer.maxScrollExtent + (inner.maxScrollExtent - inner.minScrollExtent),
-       ),
-       outerMetrics = outer.copyWith(),
-       innerMetrics = inner.copyWith() {
-    _pixels = outer.pixels + inner.pixels - inner.minScrollExtent;
-    _outerPixels = outer.pixels;
-    _innerPixels = innerStart;
-    _velocity = velocity;
-    _holdBeforeOuter = holdBeforeOuter;
-    if (settled) {
-      _phases.add(_NestedPhase.body(bodyOuter: _outerPixels));
-      _done = true;
-      return;
-    }
-    if (stoppedBeforeOuter) {
-      // A dimension update must retain a stopped body's veto even when its
-      // zero velocity would otherwise select only a terminal body phase.
-      _phases.add(_NestedPhase.body(end: _outerPixels));
-      _phases.add(_NestedPhase.header(end: outer.minScrollExtent));
-      _startSegment();
-      _done = true;
-      return;
-    }
-    if (bodyOnly) {
-      _phases.add(_NestedPhase.body(bodyOuter: _outerPixels));
+  @override
+  bool applyMoveTo(double value) {
+    var done = false;
+    if (velocity > 0.0) {
+      if (value < metrics.minRange) {
+        return true;
+      }
+      if (value > metrics.maxRange) {
+        value = metrics.maxRange;
+        done = true;
+      }
+    } else if (velocity < 0.0) {
+      if (value > metrics.maxRange) {
+        return true;
+      }
+      if (value < metrics.minRange) {
+        value = metrics.minRange;
+        done = true;
+      }
     } else {
-      _buildPhases();
+      value = clampDouble(value, metrics.minRange, metrics.maxRange);
+      done = true;
     }
-    _startSegment();
-    if (velocity == 0.0 && _done && _recovering && _pixels == _phases[_phase].end) {
-      // A spring can start at its end within tolerance. The overscroll can
-      // also round away when translated into combined coordinates. Let the
-      // body's activity publish the exact edge even though motion is done.
-      final double edge = clampDouble(innerStart, inner.minScrollExtent, inner.maxScrollExtent);
-      if (_segment == null) {
-        // The combined metrics lost the overscroll. Ask the body's physics
-        // whether it would really settle at the edge in its own coordinates.
-        final Simulation? local = inner.physics.createBallisticSimulation(inner, 0.0);
-        if (local == null || !local.isDone(0.0) || local.x(0.0) != edge) {
-          return;
-        }
-      }
-      _innerPixels = edge;
-      _stopBody();
-    }
+    final bool result = super.applyMoveTo(value + metrics.correctionOffset);
+    assert(result); // since we tried to pass an in-range value, it shouldn't ever overflow
+    return !done;
   }
 
-  void _buildPhases() {
-    _phase = 0;
-    _phases.clear();
-    if (_innerPixels < inner.minScrollExtent || _innerPixels > inner.maxScrollExtent) {
-      _phases.add(
-        _NestedPhase.body(
-          end:
-              _outerPixels +
-              clampDouble(_innerPixels, inner.minScrollExtent, inner.maxScrollExtent) -
-              inner.minScrollExtent,
-          bodyOuter: _outerPixels,
-        ),
-      );
-      return;
-    }
-    double terminalOuter = _outerPixels;
-    if (_velocity > 0.0 && _outerPixels < outerMetrics.maxScrollExtent) {
-      terminalOuter = outerMetrics.maxScrollExtent;
-      // Build the boundary from the destination header and stationary body.
-      // Adding then subtracting the current header offset can round below the
-      // next body's minimum and turn a forward fling into overscroll recovery.
-      _phases.add(
-        _NestedPhase.header(end: terminalOuter + (_innerPixels - innerMetrics.minScrollExtent)),
-      );
-    } else if (_velocity < 0.0 && _outerPixels > outerMetrics.minScrollExtent) {
-      if (_innerPixels > innerMetrics.minScrollExtent) {
-        _phases.add(_NestedPhase.body(end: _outerPixels));
-      }
-      terminalOuter = outerMetrics.minScrollExtent;
-      _phases.add(_NestedPhase.header(end: terminalOuter));
-    }
-    _phases.add(_NestedPhase.body(bodyOuter: terminalOuter));
-    _waitForOuter();
+  @override
+  String toString() {
+    return '${objectRuntimeType(this, '_NestedOuterBallisticScrollActivity')}(${metrics.minRange} .. ${metrics.maxRange}; correcting by ${metrics.correctionOffset})';
   }
-
-  bool get _recovering => _phases[_phase].isRecovery;
-
-  bool get _needsInitialRecoveryUpdate =>
-      _settledRecoveryTime == 0.0 && _innerPixels != inner.pixels;
-
-  void _stopBody() {
-    if (_recovering) {
-      _settledRecoveryTime = _time;
-    }
-    _phases
-      ..clear()
-      ..add(_NestedPhase.body(bodyOuter: _outerPixels));
-    _phase = 0;
-    _velocity = 0.0;
-    _waitingForOuter = false;
-    _done = true;
-  }
-
-  void _waitForOuter() {
-    if (_holdBeforeOuter && _phases[_phase].outer) {
-      _waitingForOuter = true;
-      _bodyArrival = (time: _time, velocity: _velocity);
-    }
-  }
-
-  void _moveTo(double pixels) {
-    if (pixels == _pixels) {
-      return;
-    }
-    if (_independentOuter) {
-      _outerPixels = pixels;
-    } else if (_phases[_phase].outer) {
-      _outerPixels = pixels - (_innerPixels - innerMetrics.minScrollExtent);
-    } else {
-      _innerPixels = pixels - _outerPixels + innerMetrics.minScrollExtent;
-    }
-    _pixels = pixels;
-  }
-
-  // Set when this trajectory's body detaches and it continues driving only the
-  // outer position. Other attached bodies may already have settled.
-  bool _independentOuter = false;
-  _NestedScrollPosition outer;
-  _NestedScrollPosition inner;
-  ScrollMetrics outerMetrics;
-  final ScrollMetrics innerMetrics;
-  final double innerStart;
-  late double _outerPixels;
-  late double _innerPixels;
-  double combinedMax;
-  // Future physics candidates keep the active segment's epoch only while their
-  // sampled x, dx, and isDone agree with it. Otherwise the boundary starts a new
-  // simulation with the outgoing phase's position and velocity.
-  final _coherentSegments = <int, Simulation>{};
-  final _phases = <_NestedPhase>[];
-  var _phase = 0;
-  Simulation? _segment;
-  var _segmentEpoch = 0.0;
-  late double _segmentStartPixels;
-  late double _segmentStartVelocity;
-  double _time;
-  late double _pixels;
-  late double _velocity;
-  // A null or completed segment stops time advancement. Releasing a waiting
-  // body into its final phase clears this flag before starting that segment.
-  bool _done = false;
-  // Groups request a pause before the outer phase. Arrival freezes this
-  // trajectory until the group either resumes the header or releases the body.
-  bool _holdBeforeOuter = false;
-  // Arrival sets this flag and freezes _time. Only _resumeOuter and
-  // _resumeBody release a parked body.
-  bool _waitingForOuter = false;
-  ({double time, double velocity})? _bodyArrival;
-  ({double time, double velocity})? _outerArrival;
-  // Settled recoveries do not supply header velocity, but the header must not
-  // start before their boundary arrival, even when a frame spans both phases.
-  double? _settledRecoveryTime;
-
-  void _resumeOuter(double time, double velocity) {
-    // An immediate handoff can continue the matching header simulation.
-    // After a wait its clock no longer matches the group's.
-    final Simulation? continuing = time == _time ? _coherentSegments.remove(_phase) : null;
-    _time = time;
-    _velocity = velocity;
-    _waitingForOuter = false;
-    _holdBeforeOuter = false;
-    if (continuing != null) {
-      _segment = continuing;
-    } else {
-      _startSegment();
-    }
-  }
-
-  void _resumeBody(double time, double velocity, double outerPixels) {
-    _time = time;
-    _velocity = velocity;
-    _outerPixels = outerPixels;
-    _pixels = _outerPixels + _innerPixels - innerMetrics.minScrollExtent;
-    _phases
-      ..clear()
-      ..add(_NestedPhase.body(bodyOuter: _outerPixels));
-    _phase = 0;
-    _waitingForOuter = false;
-    _holdBeforeOuter = false;
-    _done = false;
-    _startSegment();
-  }
-
-  void replacePosition(_NestedScrollPosition previous, _NestedScrollPosition replacement) {
-    final bool replacedOuter;
-    if (identical(outer, previous)) {
-      outer = replacement;
-      replacedOuter = true;
-    } else if (identical(inner, previous)) {
-      inner = replacement;
-      replacedOuter = false;
-    } else {
-      return;
-    }
-    if (_phases[_phase].outer == replacedOuter) {
-      if (_done) {
-        return;
-      }
-      // Absorption keeps the activities' clocks. Start the new physics at the
-      // current shared time so replacement does not lose a frame of movement.
-      _startSegment();
-      return;
-    }
-    // A waiting position's new physics will be used at the next boundary.
-    // Keep the active segment, but discard candidates created by its old physics.
-    _coherentSegments.removeWhere((phase, _) => _phases[phase].outer == replacedOuter);
-  }
-
-  bool get outerFinished =>
-      !_independentOuter && !_recovering && !_phases.skip(_phase).any((phase) => phase.outer);
-
-  bool tryUpdateDimensions() {
-    if (outer.minScrollExtent != outerMetrics.minScrollExtent ||
-        outer.maxScrollExtent != outerMetrics.maxScrollExtent ||
-        outer.viewportDimension != outerMetrics.viewportDimension ||
-        (!_independentOuter && inner.minScrollExtent != innerMetrics.minScrollExtent)) {
-      return false;
-    }
-    if (_independentOuter) {
-      return true;
-    }
-    if ((inner.pixels - _innerPixels).abs() > precisionErrorTolerance) {
-      // Layout may correct a stationary body when its content shrinks. A
-      // matching combined trajectory would still restore the old body offset.
-      // Restart from the corrected position instead.
-      return false;
-    }
-    final double newMax = outer.maxScrollExtent + (inner.maxScrollExtent - inner.minScrollExtent);
-    if (newMax == combinedMax || (newMax - combinedMax).abs() <= precisionErrorTolerance) {
-      return true;
-    }
-    if (_recovering) {
-      // Rebuild the recovery boundary, or resume a fling if the body is now in range.
-      return false;
-    }
-    if (_done && outerFinished) {
-      // Header movement can resize a settled body's viewport. There is no live
-      // segment to reconstruct. Preserve its stop unless changed bounds require
-      // a new recovery, including for bodies retained across a group restart.
-      if (_innerPixels < inner.minScrollExtent || _innerPixels > inner.maxScrollExtent) {
-        return false;
-      }
-      combinedMax = newMax;
-      return true;
-    }
-    if (_waitingForOuter) {
-      // A parked body has no active segment to reconstruct. Its next segment
-      // can use the updated range unless the body now needs to recover.
-      if (inner.outOfRange) {
-        return false;
-      }
-      combinedMax = newMax;
-      return true;
-    }
-    // Re-evaluate from the segment's original state so a bounds-only layout
-    // update need not discard a simulation's elapsed-time-dependent behavior.
-    // Adopt the revised trajectory only if it still reaches the current state.
-    final double elapsed = _time - _segmentEpoch;
-    Simulation? revised(int phase) => _createSegment(
-      phase,
-      pixels: _segmentStartPixels,
-      velocity: _segmentStartVelocity,
-      maxScrollExtent: newMax,
-    );
-    final Simulation? candidate = revised(_phase);
-    if (candidate == null || !_matchesState(candidate, elapsed)) {
-      return false;
-    }
-    combinedMax = newMax;
-    _segment = candidate;
-    // Only retained candidates have shared the active trajectory's history.
-    // A bounds update must not make an already rejected candidate eligible.
-    for (final int phase in _coherentSegments.keys.toList()) {
-      final Simulation? replacement = revised(phase);
-      if (replacement != null && _matchesState(replacement, elapsed)) {
-        _coherentSegments[phase] = replacement;
-      } else {
-        _coherentSegments.remove(phase);
-      }
-    }
-    return true;
-  }
-
-  bool _matchesState(Simulation candidate, double elapsed) =>
-      (candidate.x(elapsed) - _pixels).abs() <= precisionErrorTolerance &&
-      (candidate.dx(elapsed) - _velocity).abs() <= precisionErrorTolerance &&
-      candidate.isDone(elapsed) == _done;
-
-  Simulation? _createSegment(
-    int phase, {
-    double? pixels,
-    double? velocity,
-    double? maxScrollExtent,
-  }) {
-    if (_independentOuter) {
-      return outer.physics.createBallisticSimulation(
-        outer.copyWith(pixels: pixels ?? _pixels),
-        velocity ?? _velocity,
-      );
-    }
-    final ScrollPhysics physics = _phases[phase].outer ? outer.physics : inner.physics;
-    final double? bodyOuter = _phases[phase].bodyOuter;
-    final double extent = maxScrollExtent ?? combinedMax;
-    return physics.createBallisticSimulation(
-      FixedScrollMetrics(
-        minScrollExtent: bodyOuter ?? outerMetrics.minScrollExtent,
-        // Add the body's range to its minimum so a zero range stays exact
-        // even when the header is at a fractional offset.
-        maxScrollExtent: bodyOuter == null
-            ? extent
-            : bodyOuter + (extent - outerMetrics.maxScrollExtent),
-        pixels: pixels ?? _pixels,
-        viewportDimension: outerMetrics.viewportDimension,
-        axisDirection: outerMetrics.axisDirection,
-        devicePixelRatio: outerMetrics.devicePixelRatio,
-      ),
-      velocity ?? _velocity,
-    );
-  }
-
-  void _startSegment() {
-    // Only the group's leader may start a parked body's header phase. This
-    // also applies during construction and position replacement.
-    if (_waitingForOuter) {
-      return;
-    }
-    _segmentEpoch = _time;
-    _segmentStartPixels = _pixels;
-    _segmentStartVelocity = _velocity;
-    _coherentSegments.clear();
-    _segment = _createSegment(_phase);
-    if (_segment == null && _phases[_phase].outer && !_independentOuter) {
-      // A stationary header need not prevent the body from moving or settling.
-      // Release this body's wait, and let a group's leader release its peers
-      // just as it would after completing a moving header phase.
-      _waitingForOuter = false;
-      _holdBeforeOuter = false;
-      _outerArrival = (time: _time, velocity: _velocity);
-      _phases
-        ..clear()
-        ..add(_NestedPhase.body(bodyOuter: _outerPixels));
-      _phase = 0;
-      _segment = _createSegment(_phase);
-    }
-    if (_segment == null) {
-      _done = true;
-      _velocity = 0.0;
-      return;
-    }
-    _moveTo(_segment!.x(0.0));
-    _velocity = _segment!.dx(0.0);
-    _done = _segment!.isDone(0.0);
-    for (int phase = _phase + 1; phase < _phases.length; phase += 1) {
-      final Simulation? candidate = _createSegment(
-        phase,
-        pixels: _segmentStartPixels,
-        velocity: _segmentStartVelocity,
-      );
-      if (candidate != null && _matchesState(candidate, 0.0)) {
-        _coherentSegments[phase] = candidate;
-      }
-    }
-  }
-
-  void _detachBody() {
-    assert(_phases[_phase].outer);
-    final double shift = outer.pixels - _pixels;
-    _independentOuter = true;
-    _pixels = outer.pixels;
-    _outerPixels = outer.pixels;
-    _phases
-      ..clear()
-      ..add(const _NestedPhase.outerOnly());
-    _phase = 0;
-    _coherentSegments.clear();
-    final Simulation? continuation = _createSegment(
-      _phase,
-      pixels: _segmentStartPixels + shift,
-      velocity: _segmentStartVelocity,
-    );
-    final double elapsed = _time - _segmentEpoch;
-    if (continuation != null && _matchesState(continuation, elapsed)) {
-      _segment = continuation;
-      _segmentStartPixels += shift;
-    } else {
-      _startSegment();
-    }
-  }
-
-  void _advance(double time) {
-    // Ballistic activities can read x, dx and isDone repeatedly for a frame.
-    // Never query the underlying (possibly stateful) simulation backwards.
-    if (time <= _time || _done || _waitingForOuter) {
-      return;
-    }
-    while (_time < time && !_done) {
-      final nextTime = time;
-      final double elapsed = nextTime - _segmentEpoch;
-      final double nextPixels = _segment!.x(elapsed);
-      final double nextVelocity = _segment!.dx(elapsed);
-      final bool nextDone = _segment!.isDone(elapsed);
-      _coherentSegments.removeWhere((int phase, Simulation candidate) {
-        final double candidatePixels = candidate.x(elapsed);
-        final double candidateVelocity = candidate.dx(elapsed);
-        return (candidatePixels - nextPixels).abs() > precisionErrorTolerance ||
-            (candidateVelocity - nextVelocity).abs() > precisionErrorTolerance ||
-            candidate.isDone(elapsed) != nextDone;
-      });
-      var restarted = false;
-      double? boundary = _phases[_phase].end;
-      while (boundary != null &&
-          (nextPixels - boundary) * (boundary - _segmentStartPixels).sign >= 0.0) {
-        final ({double time, double velocity}) state = _boundaryState(boundary, nextTime);
-        _moveTo(boundary);
-        if (_recovering) {
-          _innerPixels = clampDouble(_innerPixels, inner.minScrollExtent, inner.maxScrollExtent);
-          _pixels = _outerPixels + _innerPixels - inner.minScrollExtent;
-          _time = state.time;
-          _velocity = state.velocity;
-          if (_velocity.abs() < inner.physics.toleranceFor(inner).velocity) {
-            // ScrollSpringSimulation can snap to its end with a tiny residual
-            // velocity. It has settled, not arrived at a new fling phase.
-            _stopBody();
-            return;
-          }
-          _buildPhases();
-          if (_waitingForOuter) {
-            return;
-          }
-          _startSegment();
-          restarted = true;
-          break;
-        }
-        if (_phases[_phase].outer) {
-          _outerPixels = _phases[_phase + 1].bodyOuter!;
-          _outerArrival = state;
-        } else {
-          // A reverse body-to-header handoff reaches the exact minimum even
-          // when the last fraction of a pixel rounded away in combined space.
-          _innerPixels = innerMetrics.minScrollExtent;
-          _bodyArrival = state;
-          if (_holdBeforeOuter) {
-            _time = state.time;
-            _velocity = state.velocity;
-            _pixels = boundary;
-            _phase += 1;
-            _waitingForOuter = true;
-            return;
-          }
-        }
-        final Simulation? continuing = _coherentSegments.remove(_phase + 1);
-        if (continuing != null) {
-          // Continue the incoming trajectory only while its sampled position,
-          // velocity and completion agree. Its future behavior is authoritative;
-          // equivalence is not inferred from the physics type or configuration.
-          _phase += 1;
-          _segment = continuing;
-          boundary = _phases[_phase].end;
-        } else {
-          _time = state.time;
-          _velocity = state.velocity;
-          _pixels = boundary;
-          _phase += 1;
-          _startSegment();
-          restarted = true;
-          break;
-        }
-      }
-      if (!restarted) {
-        _time = nextTime;
-        _moveTo(nextPixels);
-        // A detached header can bounce beyond its extent. Snapping physics
-        // can also reverse direction and cross the opposite bound.
-        if (_phases[_phase].outer && (_outerPixels - outerOffset).abs() > precisionErrorTolerance) {
-          _outerPixels = outerOffset;
-          _pixels = _independentOuter
-              ? _outerPixels
-              : _outerPixels + (_innerPixels - innerMetrics.minScrollExtent);
-          _velocity = 0.0;
-          _done = true;
-          return;
-        }
-        _velocity = nextVelocity;
-        _done = _segment!.isDone(elapsed);
-      }
-    }
-  }
-
-  ({double time, double velocity}) _boundaryState(double boundary, double endTime) {
-    double low = _time - _segmentEpoch;
-    double high = endTime - _segmentEpoch;
-    final double direction = (boundary - _segmentStartPixels).sign;
-    Simulation probe() =>
-        _createSegment(_phase, pixels: _segmentStartPixels, velocity: _segmentStartVelocity)!;
-
-    // Bound both work and allocations even after a long frame. Reusing the live
-    // segment here would query times earlier than its latest frame sample.
-    const divisions = 128;
-    final Simulation coarse = probe();
-    final start = low;
-    final double width = high - low;
-    for (var step = 1; step <= divisions; step += 1) {
-      final double time = step == divisions ? high : start + width * step / divisions;
-      if ((coarse.x(time) - boundary) * direction >= 0.0) {
-        high = time;
-        break;
-      }
-      low = time;
-    }
-
-    final Simulation fine = probe();
-    var lowerTime = low;
-    double lowerPixels = fine.x(low);
-    double lowerVelocity = fine.dx(low);
-    if (high == low || (lowerPixels - boundary) * direction >= 0.0) {
-      return (time: _segmentEpoch + low, velocity: lowerVelocity);
-    }
-    for (var step = 1; step <= divisions; step += 1) {
-      final double time = step == divisions ? high : low + (high - low) * step / divisions;
-      final double pixels = fine.x(time);
-      final double velocity = fine.dx(time);
-      if ((pixels - boundary) * direction >= 0.0 || step == divisions) {
-        final double fraction = pixels == lowerPixels
-            ? 1.0
-            : clampDouble((boundary - lowerPixels) / (pixels - lowerPixels), 0.0, 1.0);
-        // The fine probe has reached the upper endpoint. Interpolate its saved
-        // samples instead of asking it for dx at an earlier, interpolated time.
-        return (
-          time: _segmentEpoch + lowerTime + (time - lowerTime) * fraction,
-          velocity: lowerVelocity + (velocity - lowerVelocity) * fraction,
-        );
-      }
-      lowerTime = time;
-      lowerPixels = pixels;
-      lowerVelocity = velocity;
-    }
-    throw StateError('The final boundary sample must return a result.');
-  }
-
-  double get outerOffset {
-    return clampDouble(_outerPixels, outerMetrics.minScrollExtent, outerMetrics.maxScrollExtent);
-  }
-
-  double get innerOffset => _innerPixels;
 }
 
 /// Handle to provide to a [SliverOverlapAbsorber], a [SliverOverlapInjector],
