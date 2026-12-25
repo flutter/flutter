@@ -16,6 +16,7 @@ import android.content.Intent;
 import android.content.res.AssetFileDescriptor;
 import android.net.Uri;
 import android.os.Build;
+import android.os.DeadSystemException;
 import android.view.HapticFeedbackConstants;
 import android.view.SoundEffectConstants;
 import android.view.View;
@@ -624,14 +625,25 @@ public class PlatformPlugin {
     }
   }
 
+  private static boolean isDeadSystemException(@Nullable Throwable throwable) {
+    Throwable cause = throwable;
+    while (cause != null) {
+      if (cause instanceof DeadSystemException) {
+        return true;
+      }
+      cause = cause.getCause();
+    }
+    return false;
+  }
+
   private CharSequence getClipboardData(PlatformChannel.ClipboardContentFormat format) {
     ClipboardManager clipboard =
         (ClipboardManager) activity.getSystemService(Context.CLIPBOARD_SERVICE);
 
-    if (!clipboard.hasPrimaryClip()) return null;
-
     CharSequence itemText = null;
     try {
+      if (!clipboard.hasPrimaryClip()) return null;
+
       ClipData clip = clipboard.getPrimaryClip();
       if (clip == null) return null;
       if (format == null || format == PlatformChannel.ClipboardContentFormat.PLAIN_TEXT) {
@@ -653,7 +665,7 @@ public class PlatformPlugin {
           // Will only try to extract text from URI if it has the content scheme.
           String uriScheme = itemUri.getScheme();
 
-          if (!uriScheme.equals("content")) {
+          if (!"content".equals(uriScheme)) {
             Log.w(
                 TAG,
                 "Clipboard item contains a Uri with scheme '" + uriScheme + "'that is unhandled.");
@@ -682,9 +694,18 @@ public class PlatformPlugin {
     } catch (FileNotFoundException e) {
       Log.w(TAG, "Clipboard text was unable to be received from content URI.");
       return null;
+    } catch (IllegalArgumentException e) {
+      Log.w(TAG, "Clipboard text was unable to be received from content URI.", e);
+      return null;
     } catch (IOException e) {
       Log.w(TAG, "Failed to close AssetFileDescriptor while trying to read text from URI.", e);
       return itemText;
+    } catch (RuntimeException e) {
+      if (isDeadSystemException(e)) {
+        Log.w(TAG, "Failed to get clipboard data because the Android system service died.", e);
+        return null;
+      }
+      throw e;
     }
 
     return null;
@@ -694,7 +715,22 @@ public class PlatformPlugin {
     ClipboardManager clipboard =
         (ClipboardManager) activity.getSystemService(Context.CLIPBOARD_SERVICE);
     ClipData clip = ClipData.newPlainText("text label?", text);
-    clipboard.setPrimaryClip(clip);
+    try {
+      clipboard.setPrimaryClip(clip);
+    } catch (SecurityException e) {
+      Log.w(
+          TAG,
+          "Attempted to set clipboard data that requires additional permission(s).\n"
+              + "See the exception details for which permission(s) are required, and consider adding them to your Android Manifest as described in:\n"
+              + "https://developer.android.com/guide/topics/permissions/overview",
+          e);
+    } catch (RuntimeException e) {
+      if (isDeadSystemException(e)) {
+        Log.w(TAG, "Failed to set clipboard data because the Android system service died.", e);
+        return;
+      }
+      throw e;
+    }
   }
 
   private boolean clipboardHasStrings() {
@@ -703,14 +739,30 @@ public class PlatformPlugin {
     // Android 12 introduces a toast message that appears when an app reads the clipboard. To avoid
     // unintended access, call the appropriate APIs to receive information about the current content
     // that's on the clipboard (rather than the actual content itself).
-    if (!clipboard.hasPrimaryClip()) {
+    try {
+      if (!clipboard.hasPrimaryClip()) {
+        return false;
+      }
+      ClipDescription description = clipboard.getPrimaryClipDescription();
+      if (description == null) {
+        return false;
+      }
+      return description.hasMimeType("text/*");
+    } catch (SecurityException e) {
+      Log.w(
+          TAG,
+          "Attempted to check clipboard data that requires additional permission(s).\n"
+              + "See the exception details for which permission(s) are required, and consider adding them to your Android Manifest as described in:\n"
+              + "https://developer.android.com/guide/topics/permissions/overview",
+          e);
       return false;
+    } catch (RuntimeException e) {
+      if (isDeadSystemException(e)) {
+        Log.w(TAG, "Failed to check clipboard data because the Android system service died.", e);
+        return false;
+      }
+      throw e;
     }
-    ClipDescription description = clipboard.getPrimaryClipDescription();
-    if (description == null) {
-      return false;
-    }
-    return description.hasMimeType("text/*");
   }
 
   private void share(@NonNull String text) {

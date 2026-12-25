@@ -11,6 +11,7 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 import static org.mockito.Mockito.any;
@@ -26,6 +27,7 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import android.annotation.TargetApi;
 import android.app.Activity;
 import android.content.ClipData;
 import android.content.ClipboardManager;
@@ -35,6 +37,8 @@ import android.content.Intent;
 import android.content.res.AssetFileDescriptor;
 import android.net.Uri;
 import android.os.Build;
+import android.os.DeadSystemException;
+import android.os.DeadSystemRuntimeException;
 import android.view.HapticFeedbackConstants;
 import android.view.View;
 import android.view.Window;
@@ -74,6 +78,16 @@ public class PlatformPluginTest {
     clipboardManager = spy(ctx.getSystemService(ClipboardManager.class));
     when(mockActivity.getSystemService(Context.CLIPBOARD_SERVICE)).thenReturn(clipboardManager);
     clipboardFormat = ClipboardContentFormat.PLAIN_TEXT;
+  }
+
+  private PlatformPlugin createPlatformPluginForClipboardTests(Activity mockActivity) {
+    View fakeDecorView = mock(View.class);
+    Window fakeWindow = mock(Window.class);
+    when(fakeWindow.getDecorView()).thenReturn(fakeDecorView);
+    when(mockActivity.getWindow()).thenReturn(fakeWindow);
+    PlatformPlugin platformPlugin = new PlatformPlugin(mockActivity, mockPlatformChannel);
+    setUpForTextClipboardTests(mockActivity);
+    return platformPlugin;
   }
 
   @Test
@@ -211,6 +225,126 @@ public class PlatformPluginTest {
 
     clipboardManager.setPrimaryClip(clip);
     assertNull(platformPlugin.mPlatformMessageHandler.getClipboardData(clipboardFormat));
+  }
+
+  @Test
+  public void platformPlugin_setClipboardDataHandlesSecurityException() {
+    PlatformPlugin platformPlugin = createPlatformPluginForClipboardTests(mock(Activity.class));
+    doThrow(new SecurityException("Permission Denial"))
+        .when(clipboardManager)
+        .setPrimaryClip(any(ClipData.class));
+
+    platformPlugin.mPlatformMessageHandler.setClipboardData("Text");
+    verify(clipboardManager).setPrimaryClip(any(ClipData.class));
+  }
+
+  @Test
+  public void platformPlugin_setClipboardDataHandlesDeadSystemException() {
+    PlatformPlugin platformPlugin = createPlatformPluginForClipboardTests(mock(Activity.class));
+    doThrow(new RuntimeException(new DeadSystemException()))
+        .when(clipboardManager)
+        .setPrimaryClip(any(ClipData.class));
+
+    platformPlugin.mPlatformMessageHandler.setClipboardData("Text");
+    verify(clipboardManager).setPrimaryClip(any(ClipData.class));
+  }
+
+  @Test
+  public void platformPlugin_getClipboardDataIsNullWhenSchemelessUriProvided() {
+    PlatformPlugin platformPlugin = createPlatformPluginForClipboardTests(mock(Activity.class));
+    ClipData.Item mockItem = mock(ClipData.Item.class);
+    Uri mockUri = mock(Uri.class);
+    when(mockItem.getText()).thenReturn(null);
+    when(mockItem.getUri()).thenReturn(mockUri);
+    when(mockUri.getScheme()).thenReturn(null);
+
+    ClipData clip = new ClipData("label", new String[0], mockItem);
+    clipboardManager.setPrimaryClip(clip);
+    assertNull(platformPlugin.mPlatformMessageHandler.getClipboardData(clipboardFormat));
+  }
+
+  @Test
+  public void
+      platformPlugin_getClipboardDataIsNullWhenContentProviderThrowsIllegalArgumentException()
+          throws IOException {
+    Activity mockActivity = mock(Activity.class);
+    PlatformPlugin platformPlugin = createPlatformPluginForClipboardTests(mockActivity);
+    ContentResolver contentResolver = mock(ContentResolver.class);
+    ClipData.Item mockItem = mock(ClipData.Item.class);
+    Uri mockUri = mock(Uri.class);
+
+    when(mockActivity.getContentResolver()).thenReturn(contentResolver);
+    when(mockUri.getScheme()).thenReturn("content");
+    when(mockItem.getText()).thenReturn(null);
+    when(mockItem.getUri()).thenReturn(mockUri);
+    when(contentResolver.openTypedAssetFileDescriptor(any(Uri.class), any(), any()))
+        .thenThrow(new IllegalArgumentException("Unknown URL"));
+
+    ClipData clip = new ClipData("label", new String[0], mockItem);
+    clipboardManager.setPrimaryClip(clip);
+    assertNull(platformPlugin.mPlatformMessageHandler.getClipboardData(clipboardFormat));
+  }
+
+  @Test
+  public void platformPlugin_getClipboardDataIsNullWhenHasPrimaryClipThrowsDeadSystemException() {
+    PlatformPlugin platformPlugin = createPlatformPluginForClipboardTests(mock(Activity.class));
+    doThrow(new RuntimeException(new DeadSystemException()))
+        .when(clipboardManager)
+        .hasPrimaryClip();
+
+    assertNull(platformPlugin.mPlatformMessageHandler.getClipboardData(clipboardFormat));
+  }
+
+  @Test
+  public void platformPlugin_getClipboardDataIsNullWhenGetPrimaryClipThrowsDeadSystemException() {
+    PlatformPlugin platformPlugin = createPlatformPluginForClipboardTests(mock(Activity.class));
+    clipboardManager.setPrimaryClip(ClipData.newPlainText("label", "Text"));
+    doThrow(new RuntimeException(new DeadSystemException()))
+        .when(clipboardManager)
+        .getPrimaryClip();
+
+    assertNull(platformPlugin.mPlatformMessageHandler.getClipboardData(clipboardFormat));
+  }
+
+  @Config(sdk = API_LEVELS.API_33)
+  @TargetApi(API_LEVELS.API_33)
+  @Test
+  public void platformPlugin_getClipboardDataIsNullWhenDeadSystemRuntimeExceptionThrown() {
+    PlatformPlugin platformPlugin = createPlatformPluginForClipboardTests(mock(Activity.class));
+    clipboardManager.setPrimaryClip(ClipData.newPlainText("label", "Text"));
+    doThrow(new DeadSystemRuntimeException()).when(clipboardManager).getPrimaryClip();
+
+    assertNull(platformPlugin.mPlatformMessageHandler.getClipboardData(clipboardFormat));
+  }
+
+  @Test
+  public void platformPlugin_getClipboardDataRethrowsUnrelatedRuntimeException() {
+    PlatformPlugin platformPlugin = createPlatformPluginForClipboardTests(mock(Activity.class));
+    clipboardManager.setPrimaryClip(ClipData.newPlainText("label", "Text"));
+    doThrow(new IllegalStateException("Unexpected error")).when(clipboardManager).getPrimaryClip();
+
+    assertThrows(
+        IllegalStateException.class,
+        () -> platformPlugin.mPlatformMessageHandler.getClipboardData(clipboardFormat));
+  }
+
+  @Test
+  public void platformPlugin_clipboardHasStringsReturnsFalseOnSecurityException() {
+    PlatformPlugin platformPlugin = createPlatformPluginForClipboardTests(mock(Activity.class));
+    doThrow(new SecurityException("Permission Denial")).when(clipboardManager).hasPrimaryClip();
+
+    assertFalse(platformPlugin.mPlatformMessageHandler.clipboardHasStrings());
+  }
+
+  @Test
+  public void platformPlugin_clipboardHasStringsReturnsFalseOnDeadSystemException() {
+    PlatformPlugin platformPlugin = createPlatformPluginForClipboardTests(mock(Activity.class));
+    clipboardManager.setPrimaryClip(ClipData.newPlainText("label", "Text"));
+    doThrow(new RuntimeException(new DeadSystemException()))
+        .when(clipboardManager)
+        .getPrimaryClipDescription();
+
+    assertFalse(platformPlugin.mPlatformMessageHandler.clipboardHasStrings());
   }
 
   @SuppressWarnings("deprecation")
