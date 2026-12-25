@@ -145,6 +145,7 @@ class ToolDependencies
         FlutterVersionProvider,
         GitProvider,
         GradleUtilsProvider,
+        IOSSimulatorUtilsContext,
         IOSSimulatorUtilsProvider,
         IOSWorkflowProvider,
         JavaLocatorProvider,
@@ -175,6 +176,7 @@ class ToolDependencies
         VisualStudioProvider,
         WebContextProvider,
         WindowsWorkflowProvider,
+        XCDeviceContext,
         XCDeviceProvider,
         XcodeProjectInterpreterProvider,
         XcodeProvider {
@@ -1162,18 +1164,7 @@ class ToolDependencies
             operatingSystemUtils: finalOS,
           ),
       iosSimulatorUtilsBuilder: () =>
-          iosSimulatorUtils ??
-          IOSSimulatorUtils(
-            analytics: finalAnalytics,
-            cocoaPods: toolDependencies.cocoaPods,
-            featureFlags: finalFeatureFlags,
-            mdnsVmServiceDiscovery: finalMDnsVmServiceDiscovery,
-            plistParser: toolDependencies.plistParser,
-            templateRenderer: templateRenderer,
-            toolContext: finalToolContext,
-            xcode: toolDependencies.xcode,
-            xcodeProjectInterpreter: toolDependencies.xcodeProjectInterpreter,
-          ),
+          iosSimulatorUtils ?? IOSSimulatorUtils(context: toolDependencies),
       iosWorkflowBuilder: () =>
           iosWorkflow ??
           IOSWorkflow(
@@ -1206,22 +1197,13 @@ class ToolDependencies
       xcdeviceBuilder: () =>
           xcdevice ??
           XCDevice(
-            analytics: finalAnalytics,
-            cocoaPods: toolDependencies.cocoaPods,
-            featureFlags: finalFeatureFlags,
+            context: toolDependencies,
             iproxy: IProxy(
               artifacts: finalArtifacts,
               logger: finalLogger,
               processManager: finalProcessManager,
               dyLdLibEntry: finalCache.dyLdLibEntry,
             ),
-            mdnsVmServiceDiscovery: finalMDnsVmServiceDiscovery,
-            plistParser: toolDependencies.plistParser,
-            templateLocator: finalTemplateLocator,
-            templateRenderer: templateRenderer,
-            toolContext: finalToolContext,
-            xcode: toolDependencies.xcode,
-            xcodeProjectInterpreter: toolDependencies.xcodeProjectInterpreter,
           ),
       xcodeBuilder: () =>
           xcode ??
