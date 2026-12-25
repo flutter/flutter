@@ -232,6 +232,18 @@ void main() {
         Node(ST.string, 9, value: "'s amazing!"),
       ]),
     );
+
+    // A pair of single quotes next to a quoted section is one quote.
+    final List<Node> tokens6 = Parser(
+      'escaping',
+      'app_en.arb',
+      "'''{name}'''",
+      useEscaping: true,
+    ).lexIntoTokens();
+    expect(
+      tokens6,
+      equals(<Node>[Node.string(0, "'"), Node.string(2, '{name}'), Node.string(10, "'")]),
+    );
   });
 
   test('lexer identifier names can be "select" or "plural"', () {
