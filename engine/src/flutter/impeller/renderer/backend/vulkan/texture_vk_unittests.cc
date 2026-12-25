@@ -58,6 +58,23 @@ std::shared_ptr<Texture> MakeTexture(const std::shared_ptr<ContextVK>& context,
 
 }  // namespace
 
+TEST(TextureVKTest, Texture3DUsesOnlyTheSampledView) {
+  auto context = MockVulkanContextBuilder().Build();
+  ASSERT_TRUE(context);
+  auto texture =
+      context->GetResourceAllocator()->CreateTexture(TextureDescriptor{
+          .storage_mode = StorageMode::kDevicePrivate,
+          .type = TextureType::kTexture3D,
+          .format = PixelFormat::kR8G8B8A8UNormInt,
+          .size = {2, 2},
+          .depth = 2,
+      });
+  ASSERT_TRUE(texture);
+  auto& texture_vk = TextureVK::Cast(*texture);
+  EXPECT_NE(texture_vk.GetSampledImageView(), vk::ImageView{});
+  EXPECT_EQ(texture_vk.GetRenderTargetView(), vk::ImageView{});
+}
+
 TEST(TextureVKTest, SampledViewDropsMipsGeneratedByABrokenDriver) {
   auto const context = MakeContext(SetAdrenoProperties);
   auto texture = MakeTexture(context, /*mip_count=*/4u);

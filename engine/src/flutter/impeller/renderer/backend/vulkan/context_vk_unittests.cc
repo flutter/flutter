@@ -232,6 +232,19 @@ TEST(CapabilitiesVKTest, ReportsBlockCompressedTextureSupport) {
       CompressedTextureFamily::kBC));
 }
 
+TEST(CapabilitiesVKTest, ReportsTexture3DLimit) {
+  const std::shared_ptr<ContextVK> context =
+      MockVulkanContextBuilder()
+          .SetPhysicalPropertiesCallback(
+              [](VkPhysicalDevice device, VkPhysicalDeviceProperties* props) {
+                props->limits.maxImageDimension3D = 512;
+              })
+          .Build();
+  ASSERT_NE(context, nullptr);
+  EXPECT_TRUE(context->GetCapabilities()->SupportsTexture3D());
+  EXPECT_EQ(context->GetCapabilities()->GetMaximumTexture3DSize(), 512u);
+}
+
 // Vertex formats are gated on the device's per-format buffer features, since
 // not every format Impeller can describe is mandatory in Vulkan.
 TEST(CapabilitiesVKTest, ReportsVertexFormatSupport) {
