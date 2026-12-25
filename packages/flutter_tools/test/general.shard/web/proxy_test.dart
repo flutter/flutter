@@ -267,7 +267,7 @@ void main() {
       expect(rule.replace('/api/users/123'), '/123');
     });
 
-    test('replace replaces first occurence', () {
+    test('replace replaces first occurrence', () {
       final rule = PrefixProxyRule(
         prefix: '/api/users',
         target: 'http://localhost:8080',

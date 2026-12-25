@@ -10,7 +10,7 @@ import 'dart:ffi' hide Size;
 
 void main() {}
 
-/// Mutiple tests use this to signal to the C++ side that they are ready for
+/// Multiple tests use this to signal to the C++ side that they are ready for
 /// validation.
 @pragma('vm:external-name', 'Finish')
 external void _finish();
