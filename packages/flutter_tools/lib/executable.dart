@@ -21,6 +21,7 @@ import 'src/commands/analyze.dart';
 import 'src/commands/assemble.dart';
 import 'src/commands/attach.dart';
 import 'src/commands/build.dart';
+import 'src/commands/capture.dart';
 import 'src/commands/channel.dart';
 import 'src/commands/clean.dart';
 import 'src/commands/config.dart';
@@ -243,9 +244,39 @@ List<FlutterCommand> generateCommands({
       suppressAnalytics: !context.analytics.okToSend,
       verboseHelp: verboseHelp,
     ),
-    AssembleCommand(context: context, verboseHelp: verboseHelp),
-    AttachCommand(context: context, verboseHelp: verboseHelp),
-    BuildCommand(context: context, verboseHelp: verboseHelp),
+    AssembleCommand(
+      androidContext: context.androidContext,
+      buildSystem: context.buildSystem,
+      extensionBuildManager: context.extensionBuildManager,
+      featureFlags: featureFlags,
+      context: context,
+      verboseHelp: verboseHelp,
+      xcode: context.appleContext.xcode,
+    ),
+    AttachCommand(
+      applicationPackages: context.applicationPackageFactory,
+      assetBundleFactory: context.assetBundleFactory,
+      buildSystem: context.buildSystem,
+      buildTargets: context.buildTargets,
+      devtoolsLauncher: context.devtoolsLauncher,
+      flutterHookRunner: context.flutterHookRunner,
+      context: context,
+      xcode: context.appleContext.xcode,
+      verboseHelp: verboseHelp,
+    ),
+    BuildCommand(
+      androidBuilder: context.androidBuilder,
+      androidContext: context.androidContext,
+      appleContext: context.appleContext,
+      buildSystem: context.buildSystem,
+      extensionBuildManager: context.extensionBuildManager,
+      featureFlags: featureFlags,
+      templateLocator: context.templateLocator,
+      templateRenderer: const MustacheTemplateRenderer(),
+      context: context,
+      verboseHelp: verboseHelp,
+    ),
+    CaptureCommand(context: context),
     ChannelCommand(verboseHelp: verboseHelp, context: context),
     CleanCommand(verbose: verbose, context: context),
     ConfigCommand(verboseHelp: verboseHelp, context: context),
