@@ -50,6 +50,23 @@ bool FlutterPlatformNodeDelegate::AccessibilityPerformAction(
           target, FlutterSemanticsAction::kFlutterSemanticsActionShowOnScreen,
           {});
       return true;
+    case ax::mojom::Action::kIncrement:
+      // Adjustable nodes (e.g. Slider) advertise kIncrement when the framework
+      // registered SemanticsAction.increase; forward it so a screen reader's
+      // increment (VoiceOver AXIncrement) reaches Dart.
+      if (!GetData().HasAction(ax::mojom::Action::kIncrement)) {
+        return false;
+      }
+      bridge_ptr->DispatchAccessibilityAction(
+          target, FlutterSemanticsAction::kFlutterSemanticsActionIncrease, {});
+      return true;
+    case ax::mojom::Action::kDecrement:
+      if (!GetData().HasAction(ax::mojom::Action::kDecrement)) {
+        return false;
+      }
+      bridge_ptr->DispatchAccessibilityAction(
+          target, FlutterSemanticsAction::kFlutterSemanticsActionDecrease, {});
+      return true;
     // TODO(chunhtai): support more actions.
     default:
       return false;
