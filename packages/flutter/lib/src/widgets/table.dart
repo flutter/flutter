@@ -30,7 +30,10 @@ export 'package:flutter/rendering.dart'
 
 /// A horizontal group of cells in a [Table].
 ///
-/// Every row in a table must have the same number of children.
+/// Every row in a table must cover the same number of columns. A cell
+/// occupies one column unless it is a [TableCell] with a [TableCell.columnSpan]
+/// greater than one, so without spanning cells every row must have the same
+/// number of children.
 ///
 /// The alignment of individual cells in a row can be controlled using a
 /// [TableCell].
@@ -145,14 +148,6 @@ class Table extends RenderObjectWidget {
        }()),
        assert(() {
          if (children.isNotEmpty) {
-           final int cellCount = children.first.children.length;
-           if (children.any((TableRow row) => row.children.length != cellCount)) {
-             throw FlutterError(
-               'Table contains irregular row lengths.\n'
-               'Every TableRow in a Table must have the same number of children, so that every cell is filled. '
-               'Otherwise, the table will contain holes.',
-             );
-           }
            if (children.any((TableRow row) => row.children.isEmpty)) {
              throw FlutterError(
                'One or more TableRow have no children.\n'
@@ -183,7 +178,8 @@ class Table extends RenderObjectWidget {
 
   /// The rows of the table.
   ///
-  /// Every row in a table must have the same number of children.
+  /// Every row in a table must cover the same number of columns; see
+  /// [TableRow.children] and [TableCell.columnSpan].
   final List<TableRow> children;
 
   /// How the horizontal extents of the columns of this table should be determined.
@@ -262,7 +258,6 @@ class Table extends RenderObjectWidget {
   @override
   void updateRenderObject(BuildContext context, RenderTable renderObject) {
     assert(debugCheckHasDirectionality(context));
-    assert(renderObject.columns == (children.isNotEmpty ? children[0].children.length : 0));
     assert(renderObject.rows == children.length);
     renderObject
       ..columnWidths = columnWidths
@@ -399,15 +394,10 @@ class _TableElement extends RenderObjectElement {
   }
 
   void _updateRenderObjectChildren() {
-    renderObject.setFlatChildren(
-      _children.isNotEmpty ? _children[0].children.length : 0,
-      _children.expand<RenderBox>((_TableElementRow row) {
-        return row.children.map<RenderBox>((Element child) {
-          final box = child.renderObject! as RenderBox;
-          return box;
-        });
-      }).toList(),
-    );
+    renderObject.setRaggedChildren(<List<RenderBox?>>[
+      for (final _TableElementRow row in _children)
+        <RenderBox?>[for (final Element child in row.children) child.renderObject! as RenderBox],
+    ]);
   }
 
   @override
@@ -438,10 +428,19 @@ class _TableElement extends RenderObjectElement {
 /// as the [child].
 class TableCell extends StatelessWidget {
   /// Creates a widget that controls how a child of a [Table] is aligned.
-  const TableCell({super.key, this.verticalAlignment, required this.child});
+  const TableCell({super.key, this.verticalAlignment, this.columnSpan = 1, required this.child})
+    : assert(columnSpan >= 1);
 
   /// How this cell is aligned vertically.
   final TableCellVerticalAlignment? verticalAlignment;
+
+  /// The number of adjacent columns this cell occupies, starting at the
+  /// column the cell is anchored in.
+  ///
+  /// Must be at least 1, the default. A [TableRow] containing spanning cells
+  /// holds fewer children than the table has columns: the spans of the cells
+  /// of every row of a [Table] must sum to the same number of columns.
+  final int columnSpan;
 
   /// The child of this cell.
   final Widget child;
@@ -450,21 +449,32 @@ class TableCell extends StatelessWidget {
   Widget build(BuildContext context) {
     return _TableCell(
       verticalAlignment: verticalAlignment,
+      columnSpan: columnSpan,
       child: Semantics(role: SemanticsRole.cell, child: child),
     );
   }
 }
 
 class _TableCell extends ParentDataWidget<TableCellParentData> {
-  const _TableCell({this.verticalAlignment, required super.child});
+  const _TableCell({this.verticalAlignment, this.columnSpan = 1, required super.child});
 
   final TableCellVerticalAlignment? verticalAlignment;
+
+  final int columnSpan;
 
   @override
   void applyParentData(RenderObject renderObject) {
     final parentData = renderObject.parentData! as TableCellParentData;
+    var needsLayout = false;
     if (parentData.verticalAlignment != verticalAlignment) {
       parentData.verticalAlignment = verticalAlignment;
+      needsLayout = true;
+    }
+    if (parentData.columnSpan != columnSpan) {
+      parentData.columnSpan = columnSpan;
+      needsLayout = true;
+    }
+    if (needsLayout) {
       renderObject.parent?.markNeedsLayout();
     }
   }
@@ -478,6 +488,7 @@ class _TableCell extends ParentDataWidget<TableCellParentData> {
     properties.add(
       EnumProperty<TableCellVerticalAlignment>('verticalAlignment', verticalAlignment),
     );
+    properties.add(IntProperty('columnSpan', columnSpan, defaultValue: 1));
   }
 }
 
