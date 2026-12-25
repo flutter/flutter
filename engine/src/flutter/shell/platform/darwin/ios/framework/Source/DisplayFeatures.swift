@@ -100,7 +100,7 @@ final class DisplayFeatureList: NSObject {
 
 @available(iOS 27.1, *)
 extension DisplayFeatureList.Region {
-  init(_ region: UIView.ReservedRegion) {
+  fileprivate init(_ region: UIView.ReservedRegion) {
     self.init(frame: region.frame, isActive: region.isActive)
   }
 }
