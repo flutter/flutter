@@ -22,6 +22,7 @@ class Entity;
 class Surface;
 class RenderPass;
 class FilterContents;
+class UberSDFContents;
 
 ContentContextOptions OptionsFromPass(const RenderPass& pass);
 
@@ -130,6 +131,12 @@ class Contents {
   ///
   virtual std::optional<Color> AsBackgroundColor(const Entity& entity,
                                                  ISize target_size) const;
+
+  //----------------------------------------------------------------------------
+  /// @brief Returns this contents if it can be batched into an instanced
+  ///        UberSDF draw (see `UberSDFInstanceBatch`), or nullptr otherwise.
+  ///
+  virtual const UberSDFContents* AsBatchableUberSDF() const;
 
   //----------------------------------------------------------------------------
   /// @brief      If possible, applies a color filter to this contents inputs on

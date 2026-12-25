@@ -35,6 +35,12 @@ class UberSDFGeometry final : public Geometry {
   // |Geometry|
   bool IsAxisAlignedRect() const override;
 
+  /// Returns the local-space bounds of the SDF described by `params`, expanded
+  /// to account for stroke width and AA under `transform`. The transform is
+  /// not applied to the returned rectangle.
+  static Rect ComputeExpandedBounds(const UberSDFParameters& params,
+                                    const Matrix& transform);
+
  private:
   UberSDFParameters params_;
 

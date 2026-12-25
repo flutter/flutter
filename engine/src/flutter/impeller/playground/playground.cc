@@ -187,6 +187,11 @@ bool Playground::InitializePipelineDescriptorForRendering(
   return true;
 }
 
+void Playground::EnsureContextUsesSDFInstancing() {
+  FML_CHECK(!context_) << "Must be called before a context is created.";
+  switches_.flags.use_sdf_instancing = true;
+}
+
 bool Playground::EnsureContextSupportsWideGamut() {
   FML_CHECK(!context_) << "Must be called before a context is created.";
   if (!PlatformSupportsWideGamutTests()) {

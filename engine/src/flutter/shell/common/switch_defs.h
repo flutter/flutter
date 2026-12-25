@@ -295,6 +295,10 @@ DEF_SWITCH(kImpellerLazyShaderMode,
 DEF_SWITCH(kImpellerUseSdFs,
            "impeller-use-sdfs",
            "Whether to use SDFs for rendering in Impeller.")
+DEF_SWITCH(kImpellerSdfInstancing,
+           "impeller-sdf-instancing",
+           "Whether to batch consecutive solid-color SDF draws into instanced "
+           "draws in Impeller. Requires --impeller-use-sdfs.")
 DEF_SWITCH(kImpellerTopLeftDefaultFramebufferOrigin,
            "impeller-top-left-default-framebuffer-origin",
            "Whether the origin of the default framebuffer (framebuffer 0) is "
