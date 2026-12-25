@@ -142,7 +142,7 @@ bool SetTextureLayout(const ContextVK& context,
     // submission. Release them only once the fence signals.
     auto status = context.GetFenceWaiter()->AddFence(
         std::move(fence), submit,
-        [command_buffer = std::move(command_buffer)]() mutable {
+        [command_buffer = std::move(command_buffer)](bool) mutable {
           command_buffer.reset();
         });
     if (!status.ok()) {
