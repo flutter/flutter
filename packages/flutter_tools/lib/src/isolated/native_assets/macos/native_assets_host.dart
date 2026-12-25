@@ -385,29 +385,31 @@ Map<Architecture?, List<String>> parseOtoolArchitectureSections(String output) {
     'arm64': Architecture.arm64,
     'x86_64': Architecture.x64,
   };
-  final architectureHeaderPattern = RegExp(r'^[^(]+( \(architecture (.+)\))?:$');
-  final Iterator<String> lines = output.trim().split('\n').iterator;
-  Architecture? currentArchitecture;
+  final architectureHeaderPattern = RegExp(r'^\S.*?(?: \(architecture ([^\s/()]+)\))?:$');
+  List<String>? currentSection;
   final architectureSections = <Architecture?, List<String>>{};
 
-  while (lines.moveNext()) {
-    final String line = lines.current;
+  for (final String line in output.trim().split('\n')) {
     final Match? architectureHeader = architectureHeaderPattern.firstMatch(line);
     if (architectureHeader != null) {
-      if (architectureSections.containsKey(null)) {
+      final String? architectureString = architectureHeader.group(1);
+      if (architectureSections.containsKey(null) ||
+          (architectureString == null && architectureSections.isNotEmpty)) {
         throwToolExit('Expected a single architecture section in otool output: $output');
       }
-      final String? architectureString = architectureHeader.group(2);
+      Architecture? architecture;
       if (architectureString != null) {
-        currentArchitecture = outputArchitectures[architectureString];
-        if (currentArchitecture == null) {
+        architecture = outputArchitectures[architectureString];
+        if (architecture == null) {
           throwToolExit('Unknown architecture in otool output: $architectureString');
         }
       }
-      architectureSections[currentArchitecture] = <String>[];
-      continue;
+      currentSection = <String>[];
+      architectureSections[architecture] = currentSection;
+    } else if (currentSection == null) {
+      throwToolExit('Expected a section header in otool output: $output');
     } else {
-      architectureSections[currentArchitecture]!.add(line.trim());
+      currentSection.add(line.trim());
     }
   }
 
