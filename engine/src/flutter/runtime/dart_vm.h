@@ -109,7 +109,8 @@ class DartVM {
   ///             Dart VM instance. This object manages native handlers for
   ///             engine vended service protocol methods.
   ///
-  /// @return     The service protocol for this Dart VM instance.
+  /// @return     The service protocol for this Dart VM instance, or nullptr in
+  ///             release builds.
   ///
   std::shared_ptr<ServiceProtocol> GetServiceProtocol() const;
 
@@ -165,8 +166,10 @@ class DartVM {
   std::shared_ptr<fml::ConcurrentMessageLoop> concurrent_message_loop_;
   SkiaConcurrentExecutor skia_concurrent_executor_;
   std::shared_ptr<const DartVMData> vm_data_;
-  const std::shared_ptr<IsolateNameServer> isolate_name_server_;
+#if !FLUTTER_RELEASE
   const std::shared_ptr<ServiceProtocol> service_protocol_;
+#endif  // !FLUTTER_RELEASE
+  const std::shared_ptr<IsolateNameServer> isolate_name_server_;
 
   friend class DartVMRef;
   friend class DartIsolate;

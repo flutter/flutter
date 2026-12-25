@@ -83,11 +83,15 @@ source_set("runtime") {
     "runtime_controller.h",
     "runtime_delegate.cc",
     "runtime_delegate.h",
-    "service_protocol.cc",
     "service_protocol.h",
     "skia_concurrent_executor.cc",
     "skia_concurrent_executor.h",
   ]
+
+  if (flutter_runtime_mode != "release" &&
+      flutter_runtime_mode != "jit_release") {
+    sources += [ "service_protocol.cc" ]
+  }
 
   if (is_ios && flutter_runtime_mode == "debug") {
     # These contain references to private APIs and this TU must only be compiled

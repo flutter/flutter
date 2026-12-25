@@ -23,7 +23,9 @@ static std::shared_ptr<DartVM>* gVMLeak;
 // locks so we just use one mutex for all.
 static std::mutex gVMDependentsMutex;
 static std::weak_ptr<const DartVMData> gVMData;
+#if !FLUTTER_RELEASE
 static std::weak_ptr<ServiceProtocol> gVMServiceProtocol;
+#endif  // !FLUTTER_RELEASE
 static std::weak_ptr<IsolateNameServer> gVMIsolateNameServer;
 
 DartVMRef::DartVMRef(std::shared_ptr<DartVM> vm) : vm_(std::move(vm)) {}
@@ -68,7 +70,9 @@ DartVMRef DartVMRef::Create(const Settings& settings,
   std::scoped_lock dependents_lock(gVMDependentsMutex);
 
   gVMData.reset();
+#if !FLUTTER_RELEASE
   gVMServiceProtocol.reset();
+#endif  // !FLUTTER_RELEASE
   gVMIsolateNameServer.reset();
   gVM.reset();
 
@@ -87,7 +91,9 @@ DartVMRef DartVMRef::Create(const Settings& settings,
   }
 
   gVMData = vm->GetVMData();
+#if !FLUTTER_RELEASE
   gVMServiceProtocol = vm->GetServiceProtocol();
+#endif  // !FLUTTER_RELEASE
   gVMIsolateNameServer = isolate_name_server;
   gVM = vm;
 
@@ -109,8 +115,12 @@ std::shared_ptr<const DartVMData> DartVMRef::GetVMData() {
 }
 
 std::shared_ptr<ServiceProtocol> DartVMRef::GetServiceProtocol() {
+#if !FLUTTER_RELEASE
   std::scoped_lock lock(gVMDependentsMutex);
   return gVMServiceProtocol.lock();
+#else   // !FLUTTER_RELEASE
+  return nullptr;
+#endif  // !FLUTTER_RELEASE
 }
 
 std::shared_ptr<IsolateNameServer> DartVMRef::GetIsolateNameServer() {

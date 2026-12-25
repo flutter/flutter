@@ -1109,6 +1109,7 @@ Dart_Isolate DartIsolate::DartCreateAndStartServiceIsolate(
     callback();
   }
 
+#if !FLUTTER_RELEASE
   if (auto service_protocol = DartVMRef::GetServiceProtocol()) {
     service_protocol->ToggleHooks(true);
   } else {
@@ -1116,6 +1117,7 @@ Dart_Isolate DartIsolate::DartCreateAndStartServiceIsolate(
         << "Could not acquire the service protocol handlers. This might be "
            "because the VM has already begun teardown on another thread.";
   }
+#endif  // !FLUTTER_RELEASE
 
   return service_isolate->isolate();
 }
