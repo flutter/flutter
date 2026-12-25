@@ -436,10 +436,18 @@ abstract class FakeProcessManager implements ProcessManager {
     );
   }
 
+  /// Optional override for [canRun], used by tests that need to record calls
+  /// or inject exceptions.
+  bool Function(dynamic executable, {String? workingDirectory})? onCanRun;
+
   /// Returns false if executable in [excludedExecutables].
   @override
-  bool canRun(dynamic executable, {String? workingDirectory}) =>
-      !excludedExecutables.contains(executable);
+  bool canRun(dynamic executable, {String? workingDirectory}) {
+    if (onCanRun != null) {
+      return onCanRun!(executable, workingDirectory: workingDirectory);
+    }
+    return !excludedExecutables.contains(executable);
+  }
 
   Set<String> excludedExecutables = <String>{};
 

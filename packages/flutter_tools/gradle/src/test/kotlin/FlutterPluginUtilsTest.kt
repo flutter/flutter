@@ -22,7 +22,9 @@ import com.flutter.gradle.plugins.PluginHandler
 import com.flutter.gradle.tasks.EnableHcppManifestTask
 import com.flutter.gradle.tasks.PrintTask
 import com.flutter.gradle.testing.setUpMockExternalNativeBuild
+import io.mockk.Runs
 import io.mockk.every
+import io.mockk.just
 import io.mockk.mockk
 import io.mockk.mockkObject
 import io.mockk.slot
@@ -45,12 +47,14 @@ import org.gradle.process.ExecResult
 import org.gradle.process.ExecSpec
 import org.jetbrains.kotlin.gradle.plugin.extraProperties
 import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.Assumptions.assumeFalse
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.assertThrows
 import org.junit.jupiter.api.io.TempDir
 import java.io.File
 import java.io.IOException
+import java.nio.file.Files
 import java.nio.file.Path
 import java.util.Properties
 import kotlin.test.Test
@@ -2094,6 +2098,7 @@ class FlutterPluginUtilsTest {
         val mockExecResult = mockk<ExecResult>()
         val mockExecOperations = mockk<ExecOperations>()
         val (mockAndroidExtension, mockCmake) = setUpMockExternalNativeBuild(project, ndkVersion = "29.0.13846066")
+        every { project.findProperty(FlutterPluginUtils.PROP_ANDROID_CLI_PATH) } returns null
         every { project.findProperty(FlutterPluginUtils.PROP_SDK_MANAGER_PATH) } returns "/sdkmanager"
         every { project.findProperty(FlutterPluginUtils.PROP_ANDROID_SDK_ROOT) } returns tempDir.toString()
         every { project.findProperty(FlutterPluginUtils.PROP_INSTALLED_NDK_VERSIONS) } returns ""
@@ -2101,6 +2106,7 @@ class FlutterPluginUtilsTest {
         every { project.gradle.startParameter.isOffline } returns false
         every { project.serviceOf<ExecOperations>() } returns mockExecOperations
         every { mockExecOperations.exec(capture(execActionSlot)) } answers {
+            execActionSlot.captured.execute(mockExecSpec)
             File(tempDir.toFile(), "ndk/29.0.13846066/source.properties").apply {
                 parentFile.mkdirs()
                 createNewFile()
@@ -2112,7 +2118,6 @@ class FlutterPluginUtilsTest {
 
         FlutterPluginUtils.forceNdkDownload(project, "/base/path")
         finalizeDslSlot.captured.invoke(Any())
-        execActionSlot.captured.execute(mockExecSpec)
 
         verify(exactly = 1) { mockExecOperations.exec(any<Action<ExecSpec>>()) }
         verify {
@@ -2142,6 +2147,7 @@ class FlutterPluginUtilsTest {
         val mockExecOperations = mockk<ExecOperations>()
         val sdkManagerPath = """C:\Android\sdk\cmdline-tools\latest\bin\sdkmanager.bat"""
         setUpMockExternalNativeBuild(project, ndkVersion = "29.0.13846066")
+        every { project.findProperty(FlutterPluginUtils.PROP_ANDROID_CLI_PATH) } returns null
         every { project.findProperty(FlutterPluginUtils.PROP_SDK_MANAGER_PATH) } returns sdkManagerPath
         every { project.findProperty(FlutterPluginUtils.PROP_ANDROID_SDK_ROOT) } returns tempDir.toString()
         every { project.findProperty(FlutterPluginUtils.PROP_INSTALLED_NDK_VERSIONS) } returns ""
@@ -2149,6 +2155,7 @@ class FlutterPluginUtilsTest {
         every { project.gradle.startParameter.isOffline } returns false
         every { project.serviceOf<ExecOperations>() } returns mockExecOperations
         every { mockExecOperations.exec(capture(execActionSlot)) } answers {
+            execActionSlot.captured.execute(mockExecSpec)
             File(tempDir.toFile(), "ndk/29.0.13846066/source.properties").apply {
                 parentFile.mkdirs()
                 createNewFile()
@@ -2160,7 +2167,6 @@ class FlutterPluginUtilsTest {
 
         FlutterPluginUtils.forceNdkDownload(project, "/base/path")
         finalizeDslSlot.captured.invoke(Any())
-        execActionSlot.captured.execute(mockExecSpec)
 
         // cmd.exe splits unquoted arguments at ';', so a batch file would
         // receive `ndk` and the version as two separate packages.
@@ -2182,6 +2188,7 @@ class FlutterPluginUtilsTest {
         val finalizeDslSlot = captureFinalizeDslAction(project)
         val mockExecOperations = mockk<ExecOperations>()
         val (mockAndroidExtension, mockCmake) = setUpMockExternalNativeBuild(project, ndkVersion = "29.0.13846066")
+        every { project.findProperty(FlutterPluginUtils.PROP_ANDROID_CLI_PATH) } returns null
         every { project.findProperty(FlutterPluginUtils.PROP_SDK_MANAGER_PATH) } returns "/sdkmanager"
         every { project.findProperty(FlutterPluginUtils.PROP_ANDROID_SDK_ROOT) } returns "/sdk/root"
         every { project.findProperty(FlutterPluginUtils.PROP_INSTALLED_NDK_VERSIONS) } returns "29.0.13846066"
@@ -2206,6 +2213,7 @@ class FlutterPluginUtilsTest {
         var cmakePath: File? = null
         val (mockAndroidExtension, mockCmake) = setUpMockExternalNativeBuild(project, ndkVersion = "29.0.13846066")
         every { mockCmake.path } answers { cmakePath }
+        every { project.findProperty(FlutterPluginUtils.PROP_ANDROID_CLI_PATH) } returns null
         every { project.findProperty(FlutterPluginUtils.PROP_SDK_MANAGER_PATH) } returns null
         every { project.findProperty(FlutterPluginUtils.PROP_ANDROID_SDK_ROOT) } returns "/sdk/root"
         every { project.findProperty(FlutterPluginUtils.PROP_INSTALLED_NDK_VERSIONS) } returns ""
@@ -2233,6 +2241,7 @@ class FlutterPluginUtilsTest {
         var configuredNdkVersion = "26.3.11579264"
         val (mockAndroidExtension, mockCmake) = setUpMockExternalNativeBuild(project, ndkVersion = null)
         every { mockAndroidExtension.ndkVersion } answers { configuredNdkVersion }
+        every { project.findProperty(FlutterPluginUtils.PROP_ANDROID_CLI_PATH) } returns null
         every { project.findProperty(FlutterPluginUtils.PROP_SDK_MANAGER_PATH) } returns "/sdkmanager"
         every { project.findProperty(FlutterPluginUtils.PROP_ANDROID_SDK_ROOT) } returns tempDir.toString()
         every {
@@ -2277,6 +2286,7 @@ class FlutterPluginUtilsTest {
         val project = mockk<Project>()
         val finalizeDslSlot = captureFinalizeDslAction(project)
         val (mockAndroidExtension, mockCmake) = setUpMockExternalNativeBuild(project, ndkVersion = "29.0.13846066")
+        every { project.findProperty(FlutterPluginUtils.PROP_ANDROID_CLI_PATH) } returns null
         every { project.findProperty(FlutterPluginUtils.PROP_SDK_MANAGER_PATH) } returns null
         every { project.findProperty(FlutterPluginUtils.PROP_ANDROID_SDK_ROOT) } returns "/sdk/root"
         every { project.findProperty(FlutterPluginUtils.PROP_INSTALLED_NDK_VERSIONS) } returns "29.0.13846066"
@@ -2299,6 +2309,7 @@ class FlutterPluginUtilsTest {
         val mockExecResult = mockk<ExecResult>()
         val mockExecOperations = mockk<ExecOperations>()
         val (mockAndroidExtension, mockCmake) = setUpMockExternalNativeBuild(project, ndkVersion = "29.0.13846066")
+        every { project.findProperty(FlutterPluginUtils.PROP_ANDROID_CLI_PATH) } returns null
         every { project.findProperty(FlutterPluginUtils.PROP_SDK_MANAGER_PATH) } returns "/sdkmanager"
         every { project.findProperty(FlutterPluginUtils.PROP_ANDROID_SDK_ROOT) } returns tempDir.toString()
         every { project.findProperty(FlutterPluginUtils.PROP_INSTALLED_NDK_VERSIONS) } returns ""
@@ -2339,6 +2350,7 @@ class FlutterPluginUtilsTest {
     fun `forceNdkDownload configures synthetic cmake fallback when AndroidComponentsExtension is missing`() {
         val project = mockk<Project>()
         val (_, mockCmake, _, cmakeArguments) = setUpMockExternalNativeBuild(project, ndkVersion = "29.0.13846066")
+        every { project.findProperty(FlutterPluginUtils.PROP_ANDROID_CLI_PATH) } returns null
         every { project.findProperty(FlutterPluginUtils.PROP_SDK_MANAGER_PATH) } returns "/sdkmanager"
         every { project.findProperty(FlutterPluginUtils.PROP_ANDROID_SDK_ROOT) } returns "/sdk/root"
         every { project.findProperty(FlutterPluginUtils.PROP_INSTALLED_NDK_VERSIONS) } returns ""
@@ -2363,6 +2375,7 @@ class FlutterPluginUtilsTest {
         val project = mockk<Project>()
         val finalizeDslSlot = captureFinalizeDslAction(project)
         val (_, mockCmake, _, cmakeArguments) = setUpMockExternalNativeBuild(project, ndkVersion = "29.0.13846066")
+        every { project.findProperty(FlutterPluginUtils.PROP_ANDROID_CLI_PATH) } returns null
         every { project.findProperty(FlutterPluginUtils.PROP_SDK_MANAGER_PATH) } returns null
         every { project.findProperty(FlutterPluginUtils.PROP_ANDROID_SDK_ROOT) } returns "/sdk/root"
         every { project.findProperty(FlutterPluginUtils.PROP_INSTALLED_NDK_VERSIONS) } returns ""
@@ -2388,6 +2401,7 @@ class FlutterPluginUtilsTest {
         val project = mockk<Project>()
         val finalizeDslSlot = captureFinalizeDslAction(project)
         val (_, mockCmake, _, cmakeArguments) = setUpMockExternalNativeBuild(project, ndkVersion = "29.0.13846066")
+        every { project.findProperty(FlutterPluginUtils.PROP_ANDROID_CLI_PATH) } returns null
         every { project.findProperty(FlutterPluginUtils.PROP_SDK_MANAGER_PATH) } returns "/sdkmanager"
         every { project.findProperty(FlutterPluginUtils.PROP_ANDROID_SDK_ROOT) } returns "/sdk/root"
         every { project.findProperty(FlutterPluginUtils.PROP_INSTALLED_NDK_VERSIONS) } returns ""
@@ -2406,6 +2420,415 @@ class FlutterPluginUtilsTest {
             listOf("-Wno-dev", "--no-warn-unused-cli", "-DCMAKE_BUILD_TYPE=Debug"),
             cmakeArguments
         )
+    }
+
+    @Test
+    fun `forceNdkDownload installs missing ndk with Android CLI when provided`(
+        @TempDir tempDir: Path
+    ) {
+        for (cliPath in listOf("/opt/android", """C:\My Tools\android.exe""")) {
+            val sdkDir = Files.createTempDirectory(tempDir, "sdk dir ").toFile()
+            val project = mockk<ProjectInternal>()
+            val finalizeDslSlot = captureFinalizeDslAction(project)
+            val execActionSlot = slot<Action<ExecSpec>>()
+            val mockExecSpec = mockk<ExecSpec>()
+            val mockExecResult = mockk<ExecResult>()
+            val mockExecOperations = mockk<ExecOperations>()
+            val (mockAndroidExtension, mockCmake) = setUpMockExternalNativeBuild(project, ndkVersion = "29.0.13846066")
+            // Use the literal property name here to guard against drift from gradle.dart.
+            every { project.findProperty("flutter.internal.androidCliPath") } returns cliPath
+            every { project.findProperty("flutter.androidSdkRoot") } returns sdkDir.path
+            every { project.findProperty("flutter.installedNdkVersions") } returns ""
+            every { project.gradle.startParameter.taskNames } returns emptyList()
+            every { project.gradle.startParameter.isOffline } returns false
+            every { project.serviceOf<ExecOperations>() } returns mockExecOperations
+            every { mockExecOperations.exec(capture(execActionSlot)) } answers {
+                execActionSlot.captured.execute(mockExecSpec)
+                File(sdkDir, "ndk/29.0.13846066/source.properties").apply {
+                    parentFile.mkdirs()
+                    createNewFile()
+                }
+                mockExecResult
+            }
+            every { mockExecResult.assertNormalExitValue() } returns mockExecResult
+            every { mockExecSpec.commandLine(any<List<String>>()) } returns mockExecSpec
+
+            FlutterPluginUtils.forceNdkDownload(project, "/base/path")
+            finalizeDslSlot.captured.invoke(Any())
+
+            verify(exactly = 1) { mockExecOperations.exec(any<Action<ExecSpec>>()) }
+            verify {
+                mockExecSpec.commandLine(
+                    listOf(
+                        cliPath,
+                        "--no-metrics",
+                        "--sdk=${sdkDir.path}",
+                        "sdk",
+                        "install",
+                        "ndk/29.0.13846066"
+                    )
+                )
+            }
+            verify(exactly = 0) { mockCmake.path = any() }
+            verify(exactly = 0) { mockCmake.buildStagingDirectory = any() }
+            verify(exactly = 0) { mockAndroidExtension.buildTypes }
+        }
+    }
+
+    @Test
+    fun `forceNdkDownload prefers Android CLI over sdkmanager when both are non-blank`(
+        @TempDir tempDir: Path
+    ) {
+        val project = mockk<ProjectInternal>()
+        val finalizeDslSlot = captureFinalizeDslAction(project)
+        val execActionSlot = slot<Action<ExecSpec>>()
+        val mockExecSpec = mockk<ExecSpec>()
+        val mockExecResult = mockk<ExecResult>()
+        val mockExecOperations = mockk<ExecOperations>()
+        setUpMockExternalNativeBuild(project, ndkVersion = "29.0.13846066")
+        every { project.findProperty(FlutterPluginUtils.PROP_ANDROID_CLI_PATH) } returns "/opt/android"
+        every { project.findProperty(FlutterPluginUtils.PROP_SDK_MANAGER_PATH) } returns "/sdkmanager"
+        every { project.findProperty(FlutterPluginUtils.PROP_ANDROID_SDK_ROOT) } returns tempDir.toString()
+        every { project.findProperty(FlutterPluginUtils.PROP_INSTALLED_NDK_VERSIONS) } returns ""
+        every { project.gradle.startParameter.taskNames } returns emptyList()
+        every { project.gradle.startParameter.isOffline } returns false
+        every { project.serviceOf<ExecOperations>() } returns mockExecOperations
+        every { mockExecOperations.exec(capture(execActionSlot)) } answers {
+            execActionSlot.captured.execute(mockExecSpec)
+            File(tempDir.toFile(), "ndk/29.0.13846066/source.properties").apply {
+                parentFile.mkdirs()
+                createNewFile()
+            }
+            mockExecResult
+        }
+        every { mockExecResult.assertNormalExitValue() } returns mockExecResult
+        every { mockExecSpec.commandLine(any<List<String>>()) } returns mockExecSpec
+
+        FlutterPluginUtils.forceNdkDownload(project, "/base/path")
+        finalizeDslSlot.captured.invoke(Any())
+
+        verify {
+            mockExecSpec.commandLine(
+                listOf(
+                    "/opt/android",
+                    "--no-metrics",
+                    "--sdk=$tempDir",
+                    "sdk",
+                    "install",
+                    "ndk/29.0.13846066"
+                )
+            )
+        }
+    }
+
+    @Test
+    fun `forceNdkDownload falls back to sdkmanager when Android CLI property is blank`(
+        @TempDir tempDir: Path
+    ) {
+        val project = mockk<ProjectInternal>()
+        val finalizeDslSlot = captureFinalizeDslAction(project)
+        val execActionSlot = slot<Action<ExecSpec>>()
+        val mockExecSpec = mockk<ExecSpec>()
+        val mockExecResult = mockk<ExecResult>()
+        val mockExecOperations = mockk<ExecOperations>()
+        setUpMockExternalNativeBuild(project, ndkVersion = "29.0.13846066")
+        every { project.findProperty(FlutterPluginUtils.PROP_ANDROID_CLI_PATH) } returns "   "
+        every { project.findProperty(FlutterPluginUtils.PROP_SDK_MANAGER_PATH) } returns "/sdkmanager"
+        every { project.findProperty(FlutterPluginUtils.PROP_ANDROID_SDK_ROOT) } returns tempDir.toString()
+        every { project.findProperty(FlutterPluginUtils.PROP_INSTALLED_NDK_VERSIONS) } returns ""
+        every { project.gradle.startParameter.taskNames } returns emptyList()
+        every { project.gradle.startParameter.isOffline } returns false
+        every { project.serviceOf<ExecOperations>() } returns mockExecOperations
+        every { mockExecOperations.exec(capture(execActionSlot)) } answers {
+            execActionSlot.captured.execute(mockExecSpec)
+            File(tempDir.toFile(), "ndk/29.0.13846066/source.properties").apply {
+                parentFile.mkdirs()
+                createNewFile()
+            }
+            mockExecResult
+        }
+        every { mockExecResult.assertNormalExitValue() } returns mockExecResult
+        every { mockExecSpec.commandLine(any<List<String>>()) } returns mockExecSpec
+
+        FlutterPluginUtils.forceNdkDownload(project, "/base/path")
+        finalizeDslSlot.captured.invoke(Any())
+
+        verify {
+            mockExecSpec.commandLine(
+                listOf(
+                    "/sdkmanager",
+                    "--sdk_root=$tempDir",
+                    "--install",
+                    "ndk;29.0.13846066"
+                )
+            )
+        }
+    }
+
+    @Test
+    fun `forceNdkDownload treats blank sdkmanager property as absent`() {
+        val project = mockk<Project>()
+        val finalizeDslSlot = captureFinalizeDslAction(project)
+        val (_, mockCmake, _, _) = setUpMockExternalNativeBuild(project, ndkVersion = "29.0.13846066")
+        every { project.findProperty(FlutterPluginUtils.PROP_ANDROID_CLI_PATH) } returns null
+        every { project.findProperty(FlutterPluginUtils.PROP_SDK_MANAGER_PATH) } returns "  "
+        every { project.findProperty(FlutterPluginUtils.PROP_ANDROID_SDK_ROOT) } returns "/sdk/root"
+        every { project.findProperty(FlutterPluginUtils.PROP_INSTALLED_NDK_VERSIONS) } returns ""
+        every { project.gradle.startParameter.taskNames } returns emptyList()
+        every { project.gradle.startParameter.isOffline } returns false
+
+        FlutterPluginUtils.forceNdkDownload(project, "/base/path")
+        finalizeDslSlot.captured.invoke(Any())
+
+        verify(exactly = 1) {
+            mockCmake.path = File("/base/path/packages/flutter_tools/gradle/src/main/scripts/CMakeLists.txt")
+        }
+    }
+
+    @Test
+    fun `forceNdkDownload ignores blank sdk root and does not invoke Android CLI`() {
+        for (blankRoot in listOf("", "   ")) {
+            val project = mockk<ProjectInternal>()
+            val mockExecOperations = mockk<ExecOperations>()
+            val (_, mockCmake, _, _) = setUpMockExternalNativeBuild(project, ndkVersion = "29.0.13846066")
+            every { project.findProperty(FlutterPluginUtils.PROP_ANDROID_CLI_PATH) } returns "/opt/android"
+            every { project.findProperty(FlutterPluginUtils.PROP_ANDROID_SDK_ROOT) } returns blankRoot
+            every { project.findProperty(FlutterPluginUtils.PROP_INSTALLED_NDK_VERSIONS) } returns ""
+            every { project.serviceOf<ExecOperations>() } returns mockExecOperations
+
+            FlutterPluginUtils.forceNdkDownload(project, "/base/path")
+
+            verify(exactly = 0) { mockExecOperations.exec(any<Action<ExecSpec>>()) }
+            verify(exactly = 1) {
+                mockCmake.path = File("/base/path/packages/flutter_tools/gradle/src/main/scripts/CMakeLists.txt")
+            }
+        }
+    }
+
+    @Test
+    fun `forceNdkDownload normalizes dot segments in sdk root for Android CLI`(
+        @TempDir tempDir: Path
+    ) {
+        val rawRoot = File(tempDir.toFile(), ".").path
+        val expectedRoot = tempDir.toFile().normalize().path
+        val project = mockk<ProjectInternal>()
+        val finalizeDslSlot = captureFinalizeDslAction(project)
+        val execActionSlot = slot<Action<ExecSpec>>()
+        val mockExecSpec = mockk<ExecSpec>()
+        val mockExecResult = mockk<ExecResult>()
+        val mockExecOperations = mockk<ExecOperations>()
+        setUpMockExternalNativeBuild(project, ndkVersion = "29.0.13846066")
+        every { project.findProperty(FlutterPluginUtils.PROP_ANDROID_CLI_PATH) } returns "/opt/android"
+        every { project.findProperty(FlutterPluginUtils.PROP_ANDROID_SDK_ROOT) } returns rawRoot
+        every { project.findProperty(FlutterPluginUtils.PROP_INSTALLED_NDK_VERSIONS) } returns ""
+        every { project.gradle.startParameter.taskNames } returns emptyList()
+        every { project.gradle.startParameter.isOffline } returns false
+        every { project.serviceOf<ExecOperations>() } returns mockExecOperations
+        every { mockExecOperations.exec(capture(execActionSlot)) } returns mockExecResult
+        every { mockExecResult.assertNormalExitValue() } returns mockExecResult
+        every { mockExecSpec.commandLine(any<List<String>>()) } returns mockExecSpec
+
+        FlutterPluginUtils.forceNdkDownload(project, "/base/path")
+        val error =
+            assertThrows<GradleException> {
+                finalizeDslSlot.captured.invoke(Any())
+            }
+        execActionSlot.captured.execute(mockExecSpec)
+
+        assertContains(error.message!!, "Android CLI did not install NDK 29.0.13846066 into $expectedRoot.")
+        verify {
+            mockExecSpec.commandLine(
+                listOf(
+                    "/opt/android",
+                    "--no-metrics",
+                    "--sdk=$expectedRoot",
+                    "sdk",
+                    "install",
+                    "ndk/29.0.13846066"
+                )
+            )
+        }
+    }
+
+    @Test
+    fun `forceNdkDownload falls back when Android CLI sdk root has unresolvable dotdot`(
+        @TempDir tempDir: Path
+    ) {
+        val unresolvableRoots = mutableListOf<String>()
+        val isWindows = System.getProperty("os.name").lowercase().contains("win")
+        if (!isWindows) {
+            unresolvableRoots.add(File(tempDir.toFile(), "missing/..").path)
+            val aliasDir = Files.createDirectories(tempDir.resolve("alias-broken"))
+            val brokenLink = Files.createSymbolicLink(aliasDir.resolve("broken"), tempDir.resolve("nope"))
+            unresolvableRoots.add(brokenLink.resolve("..").toString())
+        } else {
+            unresolvableRoots.add(File(tempDir.toFile(), "missing/sub/..").path)
+        }
+        for (rawRoot in unresolvableRoots) {
+            val project = mockk<ProjectInternal>()
+            val finalizeDslSlot = captureFinalizeDslAction(project)
+            val mockLogger = mockk<Logger>()
+            val mockExecOperations = mockk<ExecOperations>()
+            val (_, mockCmake, _, _) = setUpMockExternalNativeBuild(project, ndkVersion = "29.0.13846066")
+            every { project.findProperty(FlutterPluginUtils.PROP_ANDROID_CLI_PATH) } returns "/opt/android"
+            every { project.findProperty(FlutterPluginUtils.PROP_SDK_MANAGER_PATH) } returns "/sdkmanager"
+            every { project.findProperty(FlutterPluginUtils.PROP_ANDROID_SDK_ROOT) } returns rawRoot
+            every { project.findProperty(FlutterPluginUtils.PROP_INSTALLED_NDK_VERSIONS) } returns ""
+            every { project.logger } returns mockLogger
+            every { mockLogger.info(any<String>()) } just Runs
+            every { project.gradle.startParameter.taskNames } returns emptyList()
+            every { project.gradle.startParameter.isOffline } returns false
+            every { project.serviceOf<ExecOperations>() } returns mockExecOperations
+
+            FlutterPluginUtils.forceNdkDownload(project, "/base/path")
+            finalizeDslSlot.captured.invoke(Any())
+
+            verify(exactly = 0) { mockExecOperations.exec(any<Action<ExecSpec>>()) }
+            verify(exactly = 1) {
+                mockCmake.path = File("/base/path/packages/flutter_tools/gradle/src/main/scripts/CMakeLists.txt")
+            }
+        }
+    }
+
+    @Test
+    fun `forceNdkDownload resolves canonical path for existing symlink dotdot sdk root`(
+        @TempDir tempDir: Path
+    ) {
+        assumeFalse(System.getProperty("os.name").lowercase().contains("win"))
+        val realRoot = Files.createDirectories(tempDir.resolve("real"))
+        val realNested = Files.createDirectories(realRoot.resolve("nested"))
+        val aliasDir = Files.createDirectories(tempDir.resolve("alias"))
+        val symlink = Files.createSymbolicLink(aliasDir.resolve("link"), realNested)
+        val rawRoot = symlink.resolve("..").toString()
+        val expectedRoot = realRoot.toRealPath().toString()
+
+        val project = mockk<ProjectInternal>()
+        val finalizeDslSlot = captureFinalizeDslAction(project)
+        val execActionSlot = slot<Action<ExecSpec>>()
+        val mockExecSpec = mockk<ExecSpec>()
+        val mockExecResult = mockk<ExecResult>()
+        val mockExecOperations = mockk<ExecOperations>()
+        setUpMockExternalNativeBuild(project, ndkVersion = "29.0.13846066")
+        every { project.findProperty(FlutterPluginUtils.PROP_ANDROID_CLI_PATH) } returns "/opt/android"
+        every { project.findProperty(FlutterPluginUtils.PROP_ANDROID_SDK_ROOT) } returns rawRoot
+        every { project.findProperty(FlutterPluginUtils.PROP_INSTALLED_NDK_VERSIONS) } returns ""
+        every { project.gradle.startParameter.taskNames } returns emptyList()
+        every { project.gradle.startParameter.isOffline } returns false
+        every { project.serviceOf<ExecOperations>() } returns mockExecOperations
+        every { mockExecOperations.exec(capture(execActionSlot)) } answers {
+            execActionSlot.captured.execute(mockExecSpec)
+            File(expectedRoot, "ndk/29.0.13846066/source.properties").apply {
+                parentFile.mkdirs()
+                createNewFile()
+            }
+            mockExecResult
+        }
+        every { mockExecResult.assertNormalExitValue() } returns mockExecResult
+        every { mockExecSpec.commandLine(any<List<String>>()) } returns mockExecSpec
+
+        FlutterPluginUtils.forceNdkDownload(project, "/base/path")
+        finalizeDslSlot.captured.invoke(Any())
+
+        verify {
+            mockExecSpec.commandLine(
+                listOf(
+                    "/opt/android",
+                    "--no-metrics",
+                    "--sdk=$expectedRoot",
+                    "sdk",
+                    "install",
+                    "ndk/29.0.13846066"
+                )
+            )
+        }
+    }
+
+    @Test
+    fun `forceNdkDownload does not fall back to sdkmanager when Android CLI exits non-zero`(
+        @TempDir tempDir: Path
+    ) {
+        val project = mockk<ProjectInternal>()
+        val finalizeDslSlot = captureFinalizeDslAction(project)
+        val execActionSlot = slot<Action<ExecSpec>>()
+        val mockExecSpec = mockk<ExecSpec>()
+        val mockExecResult = mockk<ExecResult>()
+        val mockExecOperations = mockk<ExecOperations>()
+        val (_, mockCmake) = setUpMockExternalNativeBuild(project, ndkVersion = "29.0.13846066")
+        every { project.findProperty(FlutterPluginUtils.PROP_ANDROID_CLI_PATH) } returns "/opt/android"
+        every { project.findProperty(FlutterPluginUtils.PROP_SDK_MANAGER_PATH) } returns "/sdkmanager"
+        every { project.findProperty(FlutterPluginUtils.PROP_ANDROID_SDK_ROOT) } returns tempDir.toString()
+        every { project.findProperty(FlutterPluginUtils.PROP_INSTALLED_NDK_VERSIONS) } returns ""
+        every { project.gradle.startParameter.taskNames } returns emptyList()
+        every { project.gradle.startParameter.isOffline } returns false
+        every { project.serviceOf<ExecOperations>() } returns mockExecOperations
+        every { mockExecOperations.exec(capture(execActionSlot)) } returns mockExecResult
+        every { mockExecResult.assertNormalExitValue() } throws GradleException("exit 1")
+        every { mockExecSpec.commandLine(any<List<String>>()) } returns mockExecSpec
+
+        FlutterPluginUtils.forceNdkDownload(project, "/base/path")
+        val error =
+            assertThrows<GradleException> {
+                finalizeDslSlot.captured.invoke(Any())
+            }
+        assertEquals("exit 1", error.message)
+        execActionSlot.captured.execute(mockExecSpec)
+
+        verify(exactly = 1) { mockExecOperations.exec(any<Action<ExecSpec>>()) }
+        verify {
+            mockExecSpec.commandLine(
+                listOf(
+                    "/opt/android",
+                    "--no-metrics",
+                    "--sdk=$tempDir",
+                    "sdk",
+                    "install",
+                    "ndk/29.0.13846066"
+                )
+            )
+        }
+        verify(exactly = 0) { mockCmake.path = any() }
+    }
+
+    @Test
+    fun `forceNdkDownload respects offline and already-installed when Android CLI is provided`(
+        @TempDir tempDir: Path
+    ) {
+        // Use an unresolvable `..` root without stubbing `project.logger` to also
+        // verify SDK root resolution is deferred until NDK installation is needed.
+        val unresolvableRoot = File(tempDir.toFile(), "missing/sub/..").path
+
+        val installedProject = mockk<ProjectInternal>()
+        val installedSlot = captureFinalizeDslAction(installedProject)
+        val installedExecOperations = mockk<ExecOperations>()
+        val (_, installedCmake) = setUpMockExternalNativeBuild(installedProject, ndkVersion = "29.0.13846066")
+        every { installedProject.findProperty(FlutterPluginUtils.PROP_ANDROID_CLI_PATH) } returns "/opt/android"
+        every { installedProject.findProperty(FlutterPluginUtils.PROP_ANDROID_SDK_ROOT) } returns unresolvableRoot
+        every { installedProject.findProperty(FlutterPluginUtils.PROP_INSTALLED_NDK_VERSIONS) } returns "29.0.13846066"
+        every { installedProject.gradle.startParameter.taskNames } returns emptyList()
+        every { installedProject.serviceOf<ExecOperations>() } returns installedExecOperations
+
+        FlutterPluginUtils.forceNdkDownload(installedProject, "/base/path")
+        installedSlot.captured.invoke(Any())
+        verify(exactly = 0) { installedExecOperations.exec(any<Action<ExecSpec>>()) }
+        verify(exactly = 0) { installedCmake.path = any() }
+
+        val offlineProject = mockk<ProjectInternal>()
+        val offlineSlot = captureFinalizeDslAction(offlineProject)
+        val offlineExecOperations = mockk<ExecOperations>()
+        val (_, offlineCmake) = setUpMockExternalNativeBuild(offlineProject, ndkVersion = "29.0.13846066")
+        every { offlineProject.findProperty(FlutterPluginUtils.PROP_ANDROID_CLI_PATH) } returns "/opt/android"
+        every { offlineProject.findProperty(FlutterPluginUtils.PROP_ANDROID_SDK_ROOT) } returns unresolvableRoot
+        every { offlineProject.findProperty(FlutterPluginUtils.PROP_INSTALLED_NDK_VERSIONS) } returns ""
+        every { offlineProject.gradle.startParameter.taskNames } returns emptyList()
+        every { offlineProject.gradle.startParameter.isOffline } returns true
+        every { offlineProject.serviceOf<ExecOperations>() } returns offlineExecOperations
+
+        FlutterPluginUtils.forceNdkDownload(offlineProject, "/base/path")
+        offlineSlot.captured.invoke(Any())
+        verify(exactly = 0) { offlineExecOperations.exec(any<Action<ExecSpec>>()) }
+        verify(exactly = 1) {
+            offlineCmake.path = File("/base/path/packages/flutter_tools/gradle/src/main/scripts/CMakeLists.txt")
+        }
     }
 
     @Test
