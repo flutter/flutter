@@ -36,6 +36,7 @@ import 'package:flutter/painting.dart' show MatrixUtils, TransformProperty;
 import 'package:flutter/services.dart';
 import 'package:vector_math/vector_math_64.dart';
 
+import '_debug_semantics_update_validator.dart';
 import 'binding.dart' show SemanticsBinding;
 import 'semantics_event.dart';
 
@@ -2901,6 +2902,10 @@ class SemanticsNode with DiagnosticableTreeMixin {
   ///
   /// The root node is assigned an identifier of zero.
   SemanticsNode.root({this.key, this._showOnScreen, required SemanticsOwner owner}) : _id = 0 {
+    // The owner may still have the root of a render tree that it no longer
+    // manages. Detach it, since `attach` assigns a new id to a node whose id is
+    // in use, and the root must keep id 0.
+    owner.rootSemanticsNode?.detach();
     attach(owner);
   }
 
@@ -3407,11 +3412,17 @@ class SemanticsNode with DiagnosticableTreeMixin {
     }
     // If a traversal parent detaches while its traversal children remain
     // attached, mark their hit-test parents dirty so they drop the orphaned
-    // traversal children from childrenInHitTestOrder.
+    // traversal children from childrenInHitTestOrder. On web, the traversal
+    // children stay in the tree, so mark them dirty instead to clear the
+    // traversal parent that was sent to the engine.
     if (_traversalParentIdentifier case final Object identifier?) {
       if (owner!._traversalChildNodes[identifier] case final Set<SemanticsNode> childNodes?) {
         for (final childNode in childNodes) {
-          childNode.parent?._markDirty();
+          if (kIsWeb) {
+            childNode._markDirty();
+          } else {
+            childNode.parent?._markDirty();
+          }
         }
       }
     }
@@ -4255,7 +4266,11 @@ class SemanticsNode with DiagnosticableTreeMixin {
     return Int32List.fromList(children.reversed.map<int>((SemanticsNode node) => node.id).toList());
   }
 
-  void _addToUpdate(SemanticsUpdateBuilder builder, Set<int> customSemanticsActionIdsUpdate) {
+  void _addToUpdate(
+    SemanticsUpdateBuilder builder,
+    Set<int> customSemanticsActionIdsUpdate, {
+    List<DebugSemanticsNodeUpdate>? debugNodeUpdates,
+  }) {
     assert(_dirty);
     final SemanticsData data = getSemanticsData();
     assert(() {
@@ -4367,6 +4382,17 @@ class SemanticsNode with DiagnosticableTreeMixin {
       minValue: data.minValue ?? '',
       maxValue: data.maxValue ?? '',
     );
+    assert(() {
+      debugNodeUpdates?.add(
+        DebugSemanticsNodeUpdate(
+          id: id,
+          childrenInTraversalOrder: childrenInTraversalOrder,
+          childrenInHitTestOrder: childrenInHitTestOrder,
+          traversalParent: traversalParentId,
+        ),
+      );
+      return true;
+    }());
     _dirty = false;
   }
 
@@ -5082,6 +5108,10 @@ class SemanticsOwner extends ChangeNotifier {
   final Map<Object, SemanticsNode> _traversalParentNodes = <Object, SemanticsNode>{};
   final Map<Object, Set<SemanticsNode>> _traversalChildNodes = <Object, Set<SemanticsNode>>{};
 
+  /// Mirrors, in debug mode, the semantics tree that the engine has received
+  /// so far, and checks each new update against it.
+  DebugSemanticsUpdateValidator? _debugUpdateValidator;
+
   /// The root node of the semantics tree, if any.
   ///
   /// If the semantics tree is empty, returns null.
@@ -5098,6 +5128,7 @@ class SemanticsOwner extends ChangeNotifier {
     _detachedNodes.clear();
     _traversalChildNodes.clear();
     _traversalParentNodes.clear();
+    _debugUpdateValidator = null;
     super.dispose();
   }
 
@@ -5288,13 +5319,13 @@ class SemanticsOwner extends ChangeNotifier {
 
     visitedNodes.sort((SemanticsNode a, SemanticsNode b) => a.depth - b.depth);
     final SemanticsUpdateBuilder builder = SemanticsBinding.instance.createSemanticsUpdateBuilder();
+    List<DebugSemanticsNodeUpdate>? debugNodeUpdates;
+    assert(() {
+      debugNodeUpdates = <DebugSemanticsNodeUpdate>[];
+      return true;
+    }());
 
     for (final node in visitedNodes) {
-      // TODO(QuncCccccc): Add an assert that each non-root node has a
-      // non-dirty parent. This currently fails in view-related tests such as
-      // test/widgets/view_test.dart's "correctly switches between view
-      // configurations" when switching view configurations during semantics
-      // updates.
       assert(node.parent?._dirty != true); // could be null (no parent) or false (not dirty)
       // The _serialize() method marks the node as not dirty, and
       // recurses through the tree to do a deep serialization of all
@@ -5315,11 +5346,20 @@ class SemanticsOwner extends ChangeNotifier {
             _traversalParentNodes.remove(node.traversalParentIdentifier);
           }
         } else {
-          node._addToUpdate(builder, customSemanticsActionIds);
+          node._addToUpdate(builder, customSemanticsActionIds, debugNodeUpdates: debugNodeUpdates);
         }
       }
     }
     _dirtyNodes.clear();
+    assert(() {
+      final FlutterError? error = (_debugUpdateValidator ??= DebugSemanticsUpdateValidator(
+        this,
+      )).validate(debugNodeUpdates!);
+      if (error != null) {
+        throw error;
+      }
+      return true;
+    }());
     for (final actionId in customSemanticsActionIds) {
       final CustomSemanticsAction action = CustomSemanticsAction.getAction(actionId)!;
       builder.updateCustomAction(
