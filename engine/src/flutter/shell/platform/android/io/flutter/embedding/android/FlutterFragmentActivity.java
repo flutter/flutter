@@ -169,8 +169,7 @@ public class FlutterFragmentActivity extends FragmentActivity
       Intent intent =
           new Intent(context, activityClass)
               .putExtra(EXTRA_INITIAL_ROUTE, initialRoute)
-              .putExtra(EXTRA_BACKGROUND_MODE, backgroundMode)
-              .putExtra(EXTRA_DESTROY_ENGINE_WITH_ACTIVITY, true);
+              .putExtra(EXTRA_BACKGROUND_MODE, backgroundMode);
       if (dartEntrypointArgs != null) {
         intent.putExtra(EXTRA_DART_ENTRYPOINT_ARGS, new ArrayList(dartEntrypointArgs));
       }
@@ -363,8 +362,7 @@ public class FlutterFragmentActivity extends FragmentActivity
           .putExtra(EXTRA_DART_ENTRYPOINT, dartEntrypoint)
           .putExtra(EXTRA_INITIAL_ROUTE, initialRoute)
           .putExtra(EXTRA_CACHED_ENGINE_GROUP_ID, cachedEngineGroupId)
-          .putExtra(EXTRA_BACKGROUND_MODE, backgroundMode)
-          .putExtra(EXTRA_DESTROY_ENGINE_WITH_ACTIVITY, true);
+          .putExtra(EXTRA_BACKGROUND_MODE, backgroundMode);
     }
   }
 
@@ -477,6 +475,15 @@ public class FlutterFragmentActivity extends FragmentActivity
   FlutterFragment retrieveExistingFlutterFragmentIfPossible() {
     FragmentManager fragmentManager = getSupportFragmentManager();
     return (FlutterFragment) fragmentManager.findFragmentByTag(TAG_FLUTTER_FRAGMENT);
+  }
+
+  @Nullable
+  private FlutterFragment getAttachedFlutterFragment() {
+    return flutterFragment != null ? flutterFragment : retrieveExistingFlutterFragmentIfPossible();
+  }
+
+  /* package */ boolean isManagedFlutterFragment(@NonNull FlutterFragment fragment) {
+    return fragment == getAttachedFlutterFragment();
   }
 
   /**
@@ -678,11 +685,39 @@ public class FlutterFragmentActivity extends FragmentActivity
    *
    * <p>The default value is {@code true} in cases where {@code FlutterFragmentActivity} created its
    * own {@link io.flutter.embedding.engine.FlutterEngine}, and {@code false} in cases where a
-   * cached {@link io.flutter.embedding.engine.FlutterEngine} was provided.
+   * cached or custom {@link io.flutter.embedding.engine.FlutterEngine} was provided via {@link
+   * #withCachedEngine(String)} or {@link #provideFlutterEngine(Context)}.
+   *
+   * <p>Subclasses that return a newly constructed {@link io.flutter.embedding.engine.FlutterEngine}
+   * from {@link #provideFlutterEngine(Context)} and want it destroyed with this activity should
+   * override this method to return {@code true}. For host-provided engines, engine provenance is
+   * only known while the managed {@link FlutterFragment} is attached (after {@link
+   * FlutterFragment#onAttach(Context)} and before {@link FlutterFragment#onDetach()} releases its
+   * delegate).
    */
   public boolean shouldDestroyEngineWithHost() {
-    // TODO(camsim99): Migrate to IntentUtils.safeGetBooleanExtra()
-    return getIntent().getBooleanExtra(EXTRA_DESTROY_ENGINE_WITH_ACTIVITY, false);
+    FlutterFragment attachedFragment = getAttachedFlutterFragment();
+    if (attachedFragment != null) {
+      if (attachedFragment.getCachedEngineId() != null) {
+        Bundle args = attachedFragment.getArguments();
+        return args != null
+            && args.getBoolean(FlutterFragment.ARG_DESTROY_ENGINE_WITH_FRAGMENT, false);
+      }
+      if (attachedFragment.isFlutterEngineInjected()) {
+        // Host-provided engines (via provideFlutterEngine) outlive this Activity by default;
+        // subclasses can override shouldDestroyEngineWithHost() to return true.
+        return false;
+      }
+      // If this Activity's FlutterFragment created the FlutterEngine, destroy it by default.
+      return true;
+    }
+    if (getCachedEngineId() != null) {
+      Intent intent = getIntent();
+      // TODO(camsim99): Migrate to IntentUtils.safeGetBooleanExtra()
+      // Only destroy a cached engine if explicitly requested by app developer.
+      return intent != null && intent.getBooleanExtra(EXTRA_DESTROY_ENGINE_WITH_ACTIVITY, false);
+    }
+    return true;
   }
 
   /**
@@ -722,7 +757,13 @@ public class FlutterFragmentActivity extends FragmentActivity
     }
   }
 
-  /** Hook for subclasses to easily provide a custom {@code FlutterEngine}. */
+  /**
+   * Hook for subclasses to easily provide a custom {@code FlutterEngine}.
+   *
+   * <p>By default, a provided {@link FlutterEngine} is not destroyed when this {@code
+   * FlutterFragmentActivity} is destroyed; the provider is responsible for destroying it, or
+   * overriding {@link #shouldDestroyEngineWithHost()} to return {@code true}.
+   */
   @Nullable
   @Override
   public FlutterEngine provideFlutterEngine(@NonNull Context context) {
@@ -744,16 +785,11 @@ public class FlutterFragmentActivity extends FragmentActivity
    */
   @Override
   public void configureFlutterEngine(@NonNull FlutterEngine flutterEngine) {
-    FlutterFragment attachedFlutterFragment = flutterFragment;
-    if (attachedFlutterFragment == null) {
-      // During activity recreation, `FragmentManager` may restore and attach an existing
-      // `FlutterFragment` before `ensureFlutterFragmentCreated()` refreshes the
-      // `flutterFragment` field.
-      // Query by tag here so plugin auto-registration can still honor the injected-engine guard.
-      // Keep `flutterFragment` field ownership in `ensureFlutterFragmentCreated()`; this lookup
-      // only informs the guard.
-      attachedFlutterFragment = retrieveExistingFlutterFragmentIfPossible();
-    }
+    // During activity recreation, `FragmentManager` may restore and attach an existing
+    // `FlutterFragment` before `ensureFlutterFragmentCreated()` refreshes `flutterFragment`.
+    // Keep `flutterFragment` field ownership in `ensureFlutterFragmentCreated()`; this lookup only
+    // informs the guard.
+    FlutterFragment attachedFlutterFragment = getAttachedFlutterFragment();
     if (attachedFlutterFragment != null && attachedFlutterFragment.isFlutterEngineInjected()) {
       // If the FlutterEngine was explicitly built and injected into this FlutterActivity, the
       // builder should explicitly decide whether to automatically register plugins via the
@@ -933,7 +969,8 @@ public class FlutterFragmentActivity extends FragmentActivity
    */
   @Nullable
   protected String getCachedEngineId() {
-    if (getIntent().hasExtra(EXTRA_CACHED_ENGINE_ID)) {
+    Intent intent = getIntent();
+    if (intent != null && intent.hasExtra(EXTRA_CACHED_ENGINE_ID)) {
       return IntentUtils.safeGetStringExtra(this, EXTRA_CACHED_ENGINE_ID);
     }
     return null;

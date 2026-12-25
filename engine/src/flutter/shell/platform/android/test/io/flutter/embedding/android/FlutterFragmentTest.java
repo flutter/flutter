@@ -24,6 +24,7 @@ import static org.mockito.Mockito.when;
 import android.annotation.TargetApi;
 import android.content.Context;
 import android.os.Bundle;
+import android.os.Looper;
 import android.view.View;
 import androidx.activity.BackEventCompat;
 import androidx.activity.OnBackPressedCallback;
@@ -38,20 +39,49 @@ import io.flutter.embedding.engine.FlutterEngine;
 import io.flutter.embedding.engine.FlutterEngineCache;
 import io.flutter.embedding.engine.FlutterJNI;
 import io.flutter.embedding.engine.FlutterShellArgs;
+import io.flutter.embedding.engine.dart.PlatformMessageHandler;
 import io.flutter.embedding.engine.loader.FlutterLoader;
+import io.flutter.plugin.common.JSONMethodCodec;
+import io.flutter.plugin.common.MethodCall;
+import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
+import org.junit.After;
 import org.junit.Test;
 import org.junit.runner.RunWith;
+import org.mockito.ArgumentCaptor;
+import org.robolectric.Shadows;
 import org.robolectric.annotation.Config;
 import org.robolectric.shadows.ShadowLog;
 
 @RunWith(AndroidJUnit4.class)
 public class FlutterFragmentTest {
   private final Context ctx = ApplicationProvider.getApplicationContext();
+  private final List<FlutterEngine> enginesToDestroy = new ArrayList<>();
   boolean isDelegateAttached;
+
+  @After
+  public void tearDown() {
+    for (FlutterEngine engine : enginesToDestroy) {
+      if (FlutterEngine.engineForId(engine.getEngineId()) != null) {
+        engine.destroy();
+      }
+    }
+    enginesToDestroy.clear();
+    FlutterEngineCache.getInstance().clear();
+  }
+
+  private static void sendFrameworkHandlesBack(
+      PlatformMessageHandler messageHandler, boolean frameworkHandlesBack) {
+    ByteBuffer encoded =
+        JSONMethodCodec.INSTANCE.encodeMethodCall(
+            new MethodCall("SystemNavigator.setFrameworkHandlesBack", frameworkHandlesBack));
+    encoded.flip();
+    messageHandler.handleMessageFromDart("flutter/platform", encoded, 0, 0);
+    Shadows.shadowOf(Looper.getMainLooper()).idle();
+  }
 
   class TestDelegateFactory implements FlutterActivityAndFragmentDelegate.DelegateFactory {
     FlutterActivityAndFragmentDelegate delegate;
@@ -152,6 +182,24 @@ public class FlutterFragmentTest {
         FlutterFragment.withNewEngine().shouldDelayFirstAndroidViewDraw(true).build();
 
     assertNotNull(fragment.shouldDelayFirstAndroidViewDraw());
+  }
+
+  @Test
+  public void itDoesNotDestroyHostProvidedEngineByDefault() {
+    FlutterActivityAndFragmentDelegate hostProvidedDelegate =
+        mock(FlutterActivityAndFragmentDelegate.class);
+    when(hostProvidedDelegate.isFlutterEngineFromHost()).thenReturn(true);
+
+    FlutterFragment newEngineFragment = FlutterFragment.withNewEngine().build();
+    assertTrue(newEngineFragment.shouldDestroyEngineWithHost());
+    newEngineFragment.setDelegateFactory(new TestDelegateFactory(hostProvidedDelegate));
+    assertFalse(newEngineFragment.shouldDestroyEngineWithHost());
+
+    FlutterFragment groupFragment =
+        FlutterFragment.withNewEngineInGroup("my_cached_engine_group").build();
+    assertTrue(groupFragment.shouldDestroyEngineWithHost());
+    groupFragment.setDelegateFactory(new TestDelegateFactory(hostProvidedDelegate));
+    assertFalse(groupFragment.shouldDestroyEngineWithHost());
   }
 
   @Test
@@ -257,6 +305,31 @@ public class FlutterFragmentTest {
     verify(mockDelegate, times(1)).onDetach();
     verify(mockDelegate, never()).release();
     assertFalse(mockDelegate.isAttached());
+  }
+
+  @Test
+  @Config(sdk = {Build.API_LEVELS.API_32, Build.API_LEVELS.API_33, Build.API_LEVELS.API_34})
+  public void itDisablesBackCallbackOnDetachFromFlutterEngine() {
+    FlutterActivityAndFragmentDelegate mockDelegate =
+        mock(FlutterActivityAndFragmentDelegate.class);
+    isDelegateAttached = true;
+    when(mockDelegate.isAttached()).thenAnswer(invocation -> isDelegateAttached);
+    doAnswer(invocation -> isDelegateAttached = false).when(mockDelegate).onDetach();
+    TestDelegateFactory delegateFactory = new TestDelegateFactory(mockDelegate);
+
+    FlutterFragment fragment =
+        FlutterFragment.withCachedEngine("my_cached_engine")
+            .shouldAutomaticallyHandleOnBackPressed(true)
+            .build();
+    fragment.setDelegateFactory(delegateFactory);
+
+    fragment.setFrameworkHandlesBack(true);
+    assertTrue(fragment.onBackPressedCallback.isEnabled());
+    assertTrue(fragment.getBackCallbackState());
+
+    fragment.detachFromFlutterEngine();
+    assertFalse(fragment.onBackPressedCallback.isEnabled());
+    assertFalse(fragment.getBackCallbackState());
   }
 
   @Test
@@ -511,6 +584,174 @@ public class FlutterFragmentTest {
 
             verify(mockDelegate, never()).onBackPressed();
             assertFalse(callback.isEnabled());
+          });
+    }
+  }
+
+  @Test
+  @Config(sdk = {Build.API_LEVELS.API_32, Build.API_LEVELS.API_33, Build.API_LEVELS.API_34})
+  public void itDoesNotReEnableBackCallbackWhenEvictedDuringPopSystemNavigator() {
+    FlutterJNI flutterJNI = mock(FlutterJNI.class);
+    when(flutterJNI.isAttached()).thenReturn(true);
+    FlutterEngine flutterEngine =
+        new FlutterEngine(ctx, new FlutterLoader(), flutterJNI, null, false);
+    enginesToDestroy.add(flutterEngine);
+    ArgumentCaptor<PlatformMessageHandler> handlerCaptor =
+        ArgumentCaptor.forClass(PlatformMessageHandler.class);
+    verify(flutterJNI).setPlatformMessageHandler(handlerCaptor.capture());
+    PlatformMessageHandler messageHandler = handlerCaptor.getValue();
+    FlutterEngineCache.getInstance().put("my_cached_engine", flutterEngine);
+
+    FlutterFragment firstFragment =
+        FlutterFragment.withCachedEngine("my_cached_engine")
+            .shouldAutomaticallyHandleOnBackPressed(true)
+            .build();
+    FlutterFragment secondFragment =
+        FlutterFragment.withCachedEngine("my_cached_engine")
+            .shouldAutomaticallyHandleOnBackPressed(true)
+            .build();
+
+    try (ActivityScenario<FragmentActivity> scenario =
+        ActivityScenario.launch(FragmentActivity.class)) {
+      scenario.onActivity(
+          activity -> {
+            final AtomicBoolean fallbackCalled = new AtomicBoolean(false);
+            // Register fallback callback before adding firstFragment so OnBackPressedDispatcher
+            // invokes it when firstFragment temporarily disables its own callback.
+            activity
+                .getOnBackPressedDispatcher()
+                .addCallback(
+                    new OnBackPressedCallback(true) {
+                      @Override
+                      public void handleOnBackPressed() {
+                        fallbackCalled.set(true);
+                        // Synchronously attaching secondFragment to the same engine evicts
+                        // firstFragment during dispatch.
+                        activity
+                            .getSupportFragmentManager()
+                            .beginTransaction()
+                            .add(android.R.id.content, secondFragment)
+                            .commitNow();
+                      }
+                    });
+
+            activity
+                .getSupportFragmentManager()
+                .beginTransaction()
+                .add(android.R.id.content, firstFragment)
+                .commitNow();
+
+            sendFrameworkHandlesBack(messageHandler, true);
+            assertTrue(firstFragment.onBackPressedCallback.isEnabled());
+
+            assertTrue(firstFragment.popSystemNavigator());
+            assertTrue(fallbackCalled.get());
+            assertFalse(firstFragment.onBackPressedCallback.isEnabled());
+            assertTrue(secondFragment.onBackPressedCallback.isEnabled());
+          });
+    }
+  }
+
+  @Test
+  @Config(sdk = {Build.API_LEVELS.API_32, Build.API_LEVELS.API_33, Build.API_LEVELS.API_34})
+  public void itRestoresBackCallbackAfterPopSystemNavigatorWhenStillAttached() {
+    FlutterJNI flutterJNI = mock(FlutterJNI.class);
+    when(flutterJNI.isAttached()).thenReturn(true);
+    FlutterEngine flutterEngine =
+        new FlutterEngine(ctx, new FlutterLoader(), flutterJNI, null, false);
+    enginesToDestroy.add(flutterEngine);
+    ArgumentCaptor<PlatformMessageHandler> handlerCaptor =
+        ArgumentCaptor.forClass(PlatformMessageHandler.class);
+    verify(flutterJNI).setPlatformMessageHandler(handlerCaptor.capture());
+    PlatformMessageHandler messageHandler = handlerCaptor.getValue();
+    FlutterEngineCache.getInstance().put("my_cached_engine", flutterEngine);
+
+    FlutterFragment fragment =
+        FlutterFragment.withCachedEngine("my_cached_engine")
+            .shouldAutomaticallyHandleOnBackPressed(true)
+            .build();
+
+    try (ActivityScenario<FragmentActivity> scenario =
+        ActivityScenario.launch(FragmentActivity.class)) {
+      scenario.onActivity(
+          activity -> {
+            final AtomicBoolean fallbackCalled = new AtomicBoolean(false);
+            activity
+                .getOnBackPressedDispatcher()
+                .addCallback(
+                    new OnBackPressedCallback(true) {
+                      @Override
+                      public void handleOnBackPressed() {
+                        fallbackCalled.set(true);
+                      }
+                    });
+
+            activity
+                .getSupportFragmentManager()
+                .beginTransaction()
+                .add(android.R.id.content, fragment)
+                .commitNow();
+
+            sendFrameworkHandlesBack(messageHandler, true);
+            assertTrue(fragment.onBackPressedCallback.isEnabled());
+
+            assertTrue(fragment.popSystemNavigator());
+            assertTrue(fallbackCalled.get());
+            assertTrue(fragment.onBackPressedCallback.isEnabled());
+          });
+    }
+  }
+
+  @Test
+  @Config(sdk = {Build.API_LEVELS.API_32, Build.API_LEVELS.API_33, Build.API_LEVELS.API_34})
+  public void itDoesNotReEnableBackCallbackWhenDisabledDuringPopSystemNavigator() {
+    FlutterJNI flutterJNI = mock(FlutterJNI.class);
+    when(flutterJNI.isAttached()).thenReturn(true);
+    FlutterEngine flutterEngine =
+        new FlutterEngine(ctx, new FlutterLoader(), flutterJNI, null, false);
+    enginesToDestroy.add(flutterEngine);
+    ArgumentCaptor<PlatformMessageHandler> handlerCaptor =
+        ArgumentCaptor.forClass(PlatformMessageHandler.class);
+    verify(flutterJNI).setPlatformMessageHandler(handlerCaptor.capture());
+    PlatformMessageHandler messageHandler = handlerCaptor.getValue();
+    FlutterEngineCache.getInstance().put("my_cached_engine", flutterEngine);
+
+    FlutterFragment fragment =
+        FlutterFragment.withCachedEngine("my_cached_engine")
+            .shouldAutomaticallyHandleOnBackPressed(true)
+            .build();
+
+    try (ActivityScenario<FragmentActivity> scenario =
+        ActivityScenario.launch(FragmentActivity.class)) {
+      scenario.onActivity(
+          activity -> {
+            final AtomicBoolean fallbackCalled = new AtomicBoolean(false);
+            activity
+                .getOnBackPressedDispatcher()
+                .addCallback(
+                    new OnBackPressedCallback(true) {
+                      @Override
+                      public void handleOnBackPressed() {
+                        fallbackCalled.set(true);
+                        // Explicitly disable framework back handling while the same delegate
+                        // remains attached.
+                        fragment.setFrameworkHandlesBack(false);
+                      }
+                    });
+
+            activity
+                .getSupportFragmentManager()
+                .beginTransaction()
+                .add(android.R.id.content, fragment)
+                .commitNow();
+
+            sendFrameworkHandlesBack(messageHandler, true);
+            assertTrue(fragment.onBackPressedCallback.isEnabled());
+
+            assertTrue(fragment.popSystemNavigator());
+            assertTrue(fallbackCalled.get());
+            assertTrue(fragment.delegate.isAttached());
+            assertFalse(fragment.onBackPressedCallback.isEnabled());
           });
     }
   }

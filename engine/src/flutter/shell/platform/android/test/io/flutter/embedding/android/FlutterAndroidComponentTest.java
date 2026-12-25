@@ -432,11 +432,6 @@ public class FlutterAndroidComponentTest {
     }
 
     @Override
-    public boolean getBackCallbackState() {
-      return false;
-    }
-
-    @Override
     public void onFlutterSurfaceViewCreated(@NonNull FlutterSurfaceView flutterSurfaceView) {}
 
     @Override
