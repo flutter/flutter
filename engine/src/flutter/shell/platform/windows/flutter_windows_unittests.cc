@@ -8,6 +8,7 @@
 #include <wrl/client.h>
 #include <thread>
 
+#include "flutter/fml/logging.h"
 #include "flutter/fml/synchronization/count_down_latch.h"
 #include "flutter/fml/synchronization/waitable_event.h"
 #include "flutter/shell/platform/common/app_lifecycle_state.h"
@@ -211,6 +212,30 @@ TEST_F(WindowsTest, LaunchConflictingCustomEntrypoints) {
   ASSERT_NE(engine, nullptr);
 
   ASSERT_FALSE(FlutterDesktopEngineRun(engine.get(), "conflictingEntrypoint"));
+}
+
+// Verify that engine fails to launch when merged threads is disabled.
+TEST_F(WindowsTest, LaunchFailsWhenMergedThreadsDisabled) {
+  auto& context = GetContext();
+  WindowsConfigBuilder builder(context);
+  builder.SetUIThreadPolicy(FlutterDesktopUIThreadPolicy::RunOnSeparateThread);
+  EnginePtr engine{builder.InitializeEngine()};
+  ASSERT_NE(engine, nullptr);
+
+  fml::testing::LogCapture log_capture;
+  EXPECT_FALSE(FlutterDesktopEngineRun(engine.get(), nullptr));
+  EXPECT_THAT(log_capture.str(),
+              ::testing::HasSubstr("Merged threads is disabled."));
+}
+
+// Verify that view controller creation fails when merged threads is disabled.
+TEST_F(WindowsTest, LaunchViewControllerFailsWhenMergedThreadsDisabled) {
+  auto& context = GetContext();
+  WindowsConfigBuilder builder(context);
+  builder.SetUIThreadPolicy(FlutterDesktopUIThreadPolicy::RunOnSeparateThread);
+
+  ViewControllerPtr controller{builder.Run()};
+  EXPECT_EQ(controller, nullptr);
 }
 
 // Verify that native functions can be registered and resolved.
