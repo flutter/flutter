@@ -179,19 +179,28 @@ void Skwasm::Surface::ReceiveCanvasOnWorker(SkwasmObject canvas,
   emscripten_glClearStencil(0);
   emscripten_glClear(GL_COLOR_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
 
-  int sample_count;
-  int stencil;
+  int sample_count = 0;
+  int stencil = 0;
   emscripten_glGetIntegerv(GL_SAMPLES, &sample_count);
   emscripten_glGetIntegerv(GL_STENCIL_BITS, &stencil);
 
   render_context_ = Skwasm::RenderContext::Make(sample_count, stencil);
-  render_context_->Resize(canvas_width_, canvas_height_);
+  if (!render_context_ ||
+      !render_context_->Resize(canvas_width_, canvas_height_)) {
+    FailInitializationOnWorker(callback_id);
+    return;
+  }
 
   if (resource_cache_limit_) {
     render_context_->SetResourceCacheLimit(*resource_cache_limit_);
   }
 
   skwasm_reportInitialized(this, callback_id, true);
+}
+
+void Skwasm::Surface::FailInitializationOnWorker(uint32_t callback_id) {
+  ReleaseContext();
+  skwasm_reportInitialized(this, callback_id, false);
 }
 
 // Resizing
@@ -217,12 +226,19 @@ void Skwasm::Surface::ResizeOnWorker(int width,
   skwasm_reportResizeComplete(this, callback_id);
 }
 
-void Skwasm::Surface::ResizeSurface(int width, int height) {
+bool Skwasm::Surface::ResizeSurface(int width, int height) {
+  if (!gl_context_ || !render_context_) {
+    return false;
+  }
+  Skwasm::makeCurrent(gl_context_);
   if (width != canvas_width_ || height != canvas_height_) {
+    skwasm_resizeCanvas(gl_context_, width, height);
     canvas_width_ = width;
     canvas_height_ = height;
-    RecreateSurface();
   }
+  // The canvas may already be the right size even if the render context
+  // failed to wrap its render target on the previous frame.
+  return render_context_->Resize(width, height);
 }
 
 // Rendering
@@ -266,8 +282,11 @@ void Skwasm::Surface::RenderPicturesOnWorker(
   // Resizing here, rather than in a separate message, guarantees that no other
   // message (e.g. a render for a differently-sized view) can resize the surface
   // between the resize and the capture below.
-  ResizeSurface(width, height);
-  Skwasm::makeCurrent(gl_context_);
+  if (!ResizeSurface(width, height)) {
+    skwasm_resolveAndPostImages(this, __builtin_wasm_ref_null_extern(),
+                                raster_start, callback_id);
+    return;
+  }
   // This is initialized on the first call to `skwasm_captureImageBitmap` and
   // then populated with more bitmaps on subsequent calls.
   SkwasmObject image_bitmap_array = __builtin_wasm_ref_null_extern();
@@ -311,8 +330,12 @@ void Skwasm::Surface::RasterizeImageOnWorker(flutter::DlImage* image,
   // with `glReadPixels`, so the surface must be at least as large as the image.
   // Resize in this message so that a concurrent render cannot change the size
   // in between.
-  ResizeSurface(image->width(), image->height());
-  Skwasm::makeCurrent(gl_context_);
+  if (!ResizeSurface(image->width(), image->height())) {
+    image->unref();
+    skwasm_postRasterizeResult(this, SkData::MakeEmpty().release(),
+                               callback_id);
+    return;
+  }
   SkAlphaType alpha_type = format == Skwasm::ImageByteFormat::rawStraightRgba
                                ? SkAlphaType::kUnpremul_SkAlphaType
                                : SkAlphaType::kPremul_SkAlphaType;
@@ -352,8 +375,10 @@ void Skwasm::Surface::ReportContextLost(uint32_t callback_id) {
 }
 
 void Skwasm::Surface::TriggerContextLossOnWorker(uint32_t callback_id) {
-  Skwasm::makeCurrent(gl_context_);
-  skwasm_triggerContextLossOnCanvas();
+  if (gl_context_) {
+    Skwasm::makeCurrent(gl_context_);
+    skwasm_triggerContextLossOnCanvas();
+  }
   skwasm_reportContextLossTriggered(this, callback_id);
 }
 
@@ -390,14 +415,6 @@ Skwasm::Surface::CreateTextureSourceWrapper(SkwasmObject texture_source) {
       new Skwasm::TextureSourceWrapper(texture_source));
 }
 
-// Private methods
-
-void Skwasm::Surface::RecreateSurface() {
-  Skwasm::makeCurrent(gl_context_);
-  skwasm_resizeCanvas(gl_context_, canvas_width_, canvas_height_);
-  render_context_->Resize(canvas_width_, canvas_height_);
-}
-
 // TextureSourceWrapper implementation
 
 Skwasm::TextureSourceWrapper::TextureSourceWrapper(
@@ -430,6 +447,11 @@ SKWASM_EXPORT void surface_receiveCanvasOnWorker(Skwasm::Surface* surface,
                                                  SkwasmObject canvas,
                                                  uint32_t callback_id) {
   surface->ReceiveCanvasOnWorker(canvas, callback_id);
+}
+
+SKWASM_EXPORT void surface_failInitializationOnWorker(Skwasm::Surface* surface,
+                                                      uint32_t callback_id) {
+  surface->FailInitializationOnWorker(callback_id);
 }
 
 SKWASM_EXPORT void surface_onInitialized(Skwasm::Surface* surface,

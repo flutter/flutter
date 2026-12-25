@@ -22,7 +22,7 @@ class RenderContext {
   virtual bool RasterizeImage(flutter::DlImage* image,
                               ImageByteFormat format,
                               void* out_pixels) = 0;
-  virtual void Resize(int width, int height) = 0;
+  virtual bool Resize(int width, int height) = 0;
   virtual void SetResourceCacheLimit(int bytes) = 0;
 };
 }  // namespace Skwasm

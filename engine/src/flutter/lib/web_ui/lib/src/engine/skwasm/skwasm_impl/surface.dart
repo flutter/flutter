@@ -112,12 +112,18 @@ class SkwasmSurface extends OffscreenSurface {
   /// Handles the context lost event by acquiring a new canvas and recreating the
   /// context.
   void onContextLost() {
+    if (isDisposed) {
+      return;
+    }
     if (!_initializedCompleter.isCompleted) {
       _initializedCompleter.complete();
     }
     _initializedCompleter = Completer<void>();
     _initializationFailed = false;
-    _handledContextLostEvent?.complete();
+    final Completer<void>? handledContextLostEvent = _handledContextLostEvent;
+    if (handledContextLostEvent != null && !handledContextLostEvent.isCompleted) {
+      handledContextLostEvent.complete();
+    }
     final DomOffscreenCanvas newCanvas = _canvasProvider.acquireCanvas(
       _currentSize,
       onContextLost: onContextLost,
@@ -222,7 +228,14 @@ class SkwasmSurface extends OffscreenSurface {
     if (_initializationFailed) {
       return <DomImageBitmap>[];
     }
-    await initialized;
+    try {
+      await initialized;
+    } catch (_) {
+      if (_initializationFailed) {
+        return <DomImageBitmap>[];
+      }
+      rethrow;
+    }
     // The size is sent along with the pictures, so the raster thread resizes and
     // renders in a single message. Messages are processed in order, so no other
     // operation can resize the surface in between.
@@ -270,7 +283,14 @@ class SkwasmSurface extends OffscreenSurface {
     if (_initializationFailed) {
       return;
     }
-    await initialized;
+    try {
+      await initialized;
+    } catch (_) {
+      if (_initializationFailed) {
+        return;
+      }
+      rethrow;
+    }
     final double devicePixelRatio = EngineFlutterDisplay.instance.devicePixelRatio;
     if (_currentSize == size && devicePixelRatio == _currentDevicePixelRatio) {
       return;
