@@ -193,6 +193,7 @@ class RollingAdler32 {
   void reset() {
     _a = 1;
     _b = 0;
+    _cur = 0;
     processedBytes = 0;
   }
 }
@@ -321,7 +322,7 @@ class FileTransfer {
           // Try to extend the previous entry.
           if (blocks.isNotEmpty && blocks.last.copyFromDestination) {
             final int lastBlockIndex = (blocks.last.start + blocks.last.size) ~/ blockSize;
-            if (hashes.md5[lastBlockIndex] == md5Hash) {
+            if (lastBlockIndex < hashes.md5.length && hashes.md5[lastBlockIndex] == md5Hash) {
               // We can extend the previous entry.
               final FileDeltaBlock last = blocks.removeLast();
               blocks.add(
@@ -350,67 +351,86 @@ class FileTransfer {
   /// Generates the binary blocks that need to be transferred to the remote
   /// end to regenerate the file.
   Future<Uint8List> binaryForRebuilding(File file, List<FileDeltaBlock> delta) async {
-    final RandomAccessFile binaryView = await file.open();
     final Iterable<FileDeltaBlock> toTransfer = delta.where(
       (FileDeltaBlock block) => !block.copyFromDestination,
     );
     final int totalSize = toTransfer
-        .map((FileDeltaBlock i) => i.size)
-        .reduce((int a, int b) => a + b);
-    final buffer = Uint8List(totalSize);
-    var start = 0;
-    for (final current in toTransfer) {
-      await binaryView.setPosition(current.start);
-      await binaryView.readInto(buffer, start, start + current.size);
-      start += current.size;
+        .map((FileDeltaBlock block) => block.size)
+        .fold<int>(0, (int a, int b) => a + b);
+    if (totalSize == 0) {
+      return Uint8List(0);
     }
+    final buffer = Uint8List(totalSize);
+    final RandomAccessFile binaryView = await file.open();
+    try {
+      var start = 0;
+      for (final current in toTransfer) {
+        await binaryView.setPosition(current.start);
+        await binaryView.readInto(buffer, start, start + current.size);
+        start += current.size;
+      }
 
-    assert(start == buffer.length);
+      assert(start == buffer.length);
+    } finally {
+      await binaryView.close();
+    }
 
     return buffer;
   }
 
   /// Generate the new destination file from the source file, with the
   /// [delta] and [binary] stream given.
+  ///
+  /// Returns `false` without modifying [file] if [binary] ends before all of
+  /// the blocks that need to be transferred have been read.
   Future<bool> rebuildFile(File file, List<FileDeltaBlock> delta, Stream<List<int>> binary) async {
-    final RandomAccessFile fileView = await file.open();
-
-    // Buffer used to hold the file content in memory.
-    final buffer = BytesBuilder(copy: false);
-
     final iterator = StreamIterator<List<int>>(binary);
-    var currentIteratorStart = -1;
+    try {
+      // Buffer used to hold the file content in memory.
+      final buffer = BytesBuilder(copy: false);
 
-    var iteratorMoveNextReturnValue = true;
+      var currentIteratorStart = -1;
+      var iteratorMoveNextReturnValue = true;
 
-    for (final current in delta) {
-      if (current.copyFromDestination) {
-        await fileView.setPosition(current.start);
-        buffer.add(await fileView.read(current.size));
-      } else {
-        int toRead = current.size;
-        while (toRead > 0) {
-          if (currentIteratorStart >= 0 && currentIteratorStart < iterator.current.length) {
-            final int size = iterator.current.length - currentIteratorStart;
-            final int sizeToRead = min(toRead, size);
-            buffer.add(
-              iterator.current.sublist(currentIteratorStart, currentIteratorStart + sizeToRead),
-            );
-            currentIteratorStart += sizeToRead;
-            toRead -= sizeToRead;
+      final RandomAccessFile fileView = await file.open();
+      try {
+        for (final current in delta) {
+          if (current.copyFromDestination) {
+            await fileView.setPosition(current.start);
+            buffer.add(await fileView.read(current.size));
           } else {
-            currentIteratorStart = 0;
-            iteratorMoveNextReturnValue = await iterator.moveNext();
+            int toRead = current.size;
+            while (toRead > 0) {
+              if (currentIteratorStart >= 0 && currentIteratorStart < iterator.current.length) {
+                final int size = iterator.current.length - currentIteratorStart;
+                final int sizeToRead = min(toRead, size);
+                buffer.add(
+                  iterator.current.sublist(currentIteratorStart, currentIteratorStart + sizeToRead),
+                );
+                currentIteratorStart += sizeToRead;
+                toRead -= sizeToRead;
+              } else {
+                currentIteratorStart = 0;
+                iteratorMoveNextReturnValue = await iterator.moveNext();
+                if (!iteratorMoveNextReturnValue) {
+                  return false;
+                }
+              }
+            }
           }
         }
+      } finally {
+        await fileView.close();
       }
-    }
 
-    await file.writeAsBytes(buffer.takeBytes(), flush: true);
+      await file.writeAsBytes(buffer.takeBytes(), flush: true);
 
-    // Drain the stream iterator if needed.
-    while (iteratorMoveNextReturnValue) {
-      iteratorMoveNextReturnValue = await iterator.moveNext();
+      // Drain the stream iterator if needed.
+      while (iteratorMoveNextReturnValue) {
+        iteratorMoveNextReturnValue = await iterator.moveNext();
+      }
+    } finally {
+      await iterator.cancel();
     }
 
     return true;
