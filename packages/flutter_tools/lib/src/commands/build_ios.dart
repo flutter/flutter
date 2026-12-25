@@ -552,16 +552,23 @@ class BuildIOSArchiveCommand extends _BuildIOSSubCommand {
     final String absoluteOutputPath = fs.path.absolute(relativeOutputPath);
     final String absoluteArchivePath = fs.path.absolute(app.archiveBundleOutputPath);
     String? exportOptions = exportOptionsPlist;
-    String? exportMethod = exportOptions != null
-        ? plistParser.getValueFromFile<String?>(exportOptions, 'method')
-        : null;
-    exportMethod ??= _getVersionAppropriateExportMethod(getValue(_exportMethod));
-    final bool isAppStoreUpload =
+    final Map<String, Object> exportSettings = exportOptions == null
+        ? const <String, Object>{}
+        : plistParser.parseFile(exportOptions);
+    final uploadsToAppStore = exportSettings['destination'] == 'upload';
+    final String exportMethod =
+        exportSettings['method'] as String? ??
+        _getVersionAppropriateExportMethod(getValue(_exportMethod));
+    final bool isAppStoreDistribution =
         exportMethod == 'app-store' || exportMethod == 'app-store-connect';
     File? generatedExportPlist;
     try {
-      final String exportMethodDisplayName = isAppStoreUpload ? 'App Store' : exportMethod;
-      status = logger.startProgress('Building $exportMethodDisplayName IPA...');
+      final exportMethodDisplayName = isAppStoreDistribution ? 'App Store' : exportMethod;
+      status = logger.startProgress(
+        uploadsToAppStore
+            ? 'Uploading IPA to App Store Connect...'
+            : 'Building $exportMethodDisplayName IPA...',
+      );
       if (exportOptions == null) {
         final Map<String, String>? buildSettings = await app.project.buildSettingsForBuildInfo(
           buildInfo,
@@ -633,6 +640,14 @@ class BuildIOSArchiveCommand extends _BuildIOSSubCommand {
       return FlutterCommandResult.success();
     }
 
+    if (uploadsToAppStore) {
+      logger.printStatus(
+        '${terminal.successMark} Uploaded IPA to App Store Connect',
+        color: TerminalColor.green,
+      );
+      return FlutterCommandResult.success();
+    }
+
     final Directory outputDirectory = fs.directory(absoluteOutputPath);
     final int? directorySize = os.getDirectorySize(outputDirectory);
     final appSize = (buildInfo.mode == BuildMode.debug || directorySize == null)
@@ -645,7 +660,7 @@ class BuildIOSArchiveCommand extends _BuildIOSSubCommand {
       color: TerminalColor.green,
     );
 
-    if (isAppStoreUpload) {
+    if (isAppStoreDistribution) {
       logger.printStatus('To upload to the App Store either:');
       logger.printStatus(
         '1. Drag and drop the "$relativeOutputPath/*.ipa" bundle into the Apple Transporter macOS app https://apps.apple.com/us/app/transporter/id1450874784',
