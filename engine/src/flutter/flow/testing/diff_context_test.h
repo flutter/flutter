@@ -27,11 +27,17 @@ class MockLayerTree {
   PaintRegionMap& paint_region_map() { return paint_region_map_; }
   const PaintRegionMap& paint_region_map() const { return paint_region_map_; }
 
+  TextureFrameMap& texture_frame_map() { return texture_frame_map_; }
+  const TextureFrameMap& texture_frame_map() const {
+    return texture_frame_map_;
+  }
+
   const DlISize& size() const { return size_; }
 
  private:
   std::shared_ptr<ContainerLayer> root_;
   PaintRegionMap paint_region_map_;
+  TextureFrameMap texture_frame_map_;
   DlISize size_;
 };
 
