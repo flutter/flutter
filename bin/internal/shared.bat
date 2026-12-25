@@ -217,9 +217,9 @@ GOTO :after_subroutine
       )
 
     IF "%FLUTTER_TOOL_ARGS%" == "" (
-      "%dart%" --verbosity=error --snapshot="%snapshot_path%" --snapshot-kind="app-jit" --packages="%flutter_tools_dir%\.dart_tool\package_config.json" --no-enable-mirrors "%script_path%" > NUL
+      "%dart%" --verbosity=error --packages="%flutter_tools_dir%\.dart_tool\package_config.json" "%flutter_tools_dir%\tool\build_snapshot.dart" --snapshot="%snapshot_path%" --script="%script_path%" --packages="%flutter_tools_dir%\.dart_tool\package_config.json" --dart="%dart%" --no-enable-mirrors
     ) else (
-      "%dart%" "%FLUTTER_TOOL_ARGS%" --verbosity=error --snapshot="%snapshot_path%" --snapshot-kind="app-jit" --packages="%flutter_tools_dir%\.dart_tool\package_config.json" "%script_path%" > NUL
+      "%dart%" --verbosity=error --packages="%flutter_tools_dir%\.dart_tool\package_config.json" "%flutter_tools_dir%\tool\build_snapshot.dart" --snapshot="%snapshot_path%" --script="%script_path%" --packages="%flutter_tools_dir%\.dart_tool\package_config.json" --dart="%dart%" -- %FLUTTER_TOOL_ARGS%
     )
     IF "%ERRORLEVEL%" NEQ "0" (
       ECHO Error: Unable to create dart snapshot for flutter tool. 1>&2
