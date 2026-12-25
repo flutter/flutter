@@ -37,6 +37,7 @@ template("_impellerc") {
 #                                       --opengl-es
 #                                       --opengl-desktop
 #                                       --vulkan
+#                                       --d3d11
 #                                       --runtime-stage-metal
 #                                       --runtime-stage-gles
 #                                       --runtime-stage-gles3

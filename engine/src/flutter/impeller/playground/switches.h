@@ -40,6 +40,13 @@ struct PlaygroundSwitches {
   ///
   bool use_angle = false;
 
+  //----------------------------------------------------------------------------
+  /// Run playground tests parameterized on the Direct3D 11 backend. The D3D11
+  /// backend is experimental, so its playground tests are skipped unless this
+  /// is specified via `--enable_d3d11_playground`.
+  ///
+  bool enable_d3d11_playground = false;
+
   /// Whether the Playground instance can share contexts among multiple
   /// instantiations. This value is initialized by the Playground before
   /// it instantiates the |PlaygroundImpl| object. Implementations are free

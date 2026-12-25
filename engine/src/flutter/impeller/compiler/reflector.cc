@@ -335,6 +335,7 @@ static std::optional<RuntimeStageBackend> GetRuntimeStageBackend(
     case TargetPlatform::kOpenGLES:
     case TargetPlatform::kOpenGLDesktop:
     case TargetPlatform::kVulkan:
+    case TargetPlatform::kD3D11:
       return std::nullopt;
     case TargetPlatform::kRuntimeStageMetal:
       return RuntimeStageBackend::kMetal;
@@ -706,6 +707,8 @@ static std::string ToString(CompilerBackend::Type type) {
       return "OpenGL Shading Language (Relaxed Vulkan Semantics)";
     case CompilerBackend::Type::kSkSL:
       return "SkSL Shading Language";
+    case CompilerBackend::Type::kHLSL:
+      return "High-Level Shading Language";
   }
   FML_UNREACHABLE();
 }

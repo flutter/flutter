@@ -79,6 +79,8 @@ std::string PlaygroundBackendToString(PlaygroundBackend backend) {
       return "OpenGLESSDF";
     case PlaygroundBackend::kVulkan:
       return "Vulkan";
+    case PlaygroundBackend::kD3D11:
+      return "D3D11";
   }
   FML_UNREACHABLE();
 }
@@ -145,6 +147,7 @@ bool Playground::PlatformSupportsWideGamutTests() const {
     case PlaygroundBackend::kOpenGLES:
     case PlaygroundBackend::kOpenGLESSDF:
     case PlaygroundBackend::kVulkan:
+    case PlaygroundBackend::kD3D11:
       return false;
   }
 #else
@@ -169,6 +172,8 @@ bool Playground::RenderingSupportsMSAA() const {
       return false;
     case PlaygroundBackend::kVulkan:
       return true;
+    case PlaygroundBackend::kD3D11:
+      return false;
   }
 }
 
@@ -261,6 +266,12 @@ bool Playground::SupportsBackend(PlaygroundBackend backend) {
 #else   // IMPELLER_ENABLE_VULKAN
       return false;
 #endif  // IMPELLER_ENABLE_VULKAN
+    case PlaygroundBackend::kD3D11:
+#if IMPELLER_ENABLE_D3D11
+      return true;
+#else   // IMPELLER_ENABLE_D3D11
+      return false;
+#endif  // IMPELLER_ENABLE_D3D11
   }
   FML_UNREACHABLE();
 }
