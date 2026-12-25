@@ -129,6 +129,46 @@ TEST(MatrixTest, IsInvertibleGetDeterminant) {
   EXPECT_EQ(Matrix::MakeScale({1, 1, 0}).GetDeterminant(), 0.0f);
 }
 
+// The inverse of an affine matrix is affine. Inverting has to keep the last row
+// exact, or the result is taken for a matrix with perspective.
+TEST(MatrixTest, InvertKeepsAffineMatricesAffine) {
+  // Every density from 1.00 to 5.00. 2.75 is a common one on Android.
+  for (int i = 100; i <= 500; i++) {
+    Scalar scale = i / 100.0f;
+    Matrix matrix = Matrix::MakeScale({scale, scale, 1.0f});
+    Matrix inverse = matrix.Invert();
+    EXPECT_FALSE(inverse.HasPerspective()) << "scale " << scale;
+    EXPECT_TRUE(inverse.IsTranslationScaleOnly()) << "scale " << scale;
+    EXPECT_TRUE(inverse.IsAffine()) << "scale " << scale;
+
+    // Applying a filter's matrix in the space of the current transform, as
+    // MatrixFilterContents does.
+    Matrix sandwiched =
+        matrix * Matrix::MakeScale({0.5f, 0.5f, 1.0f}) * inverse;
+    EXPECT_TRUE(sandwiched.IsTranslationScaleOnly()) << "scale " << scale;
+
+    Matrix rotated = Matrix::MakeTranslation({13, 7, 0}) *
+                     Matrix::MakeRotationZ(Degrees(30)) * matrix;
+    EXPECT_FALSE(rotated.Invert().HasPerspective()) << "scale " << scale;
+    EXPECT_TRUE(rotated.Invert().IsAffine()) << "scale " << scale;
+  }
+}
+
+// `IsAffine` is only about matrices that leave z alone.
+TEST(MatrixTest, InvertKeepsScaleInZ) {
+  Matrix inverse = Matrix::MakeScale({2.75f, 2.75f, 4.0f}).Invert();
+  EXPECT_FALSE(inverse.IsAffine());
+  EXPECT_FLOAT_EQ(inverse.m[10], 0.25f);
+}
+
+TEST(MatrixTest, InvertKeepsPerspective) {
+  Matrix matrix = Matrix::MakeScale({2.75f, 2.75f, 1.0f});
+  matrix.m[3] = 0.001f;
+  Matrix inverse = matrix.Invert();
+  EXPECT_TRUE(inverse.HasPerspective());
+  EXPECT_MATRIX_NEAR(matrix * inverse, Matrix());
+}
+
 TEST(MatrixTest, IsFinite) {
   EXPECT_TRUE(Matrix().IsFinite());
 
