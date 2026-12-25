@@ -1,0 +1,10 @@
+# libc++ (DEPS)
+
+macOS x86_64 desktop can abort at `new.cpp:63` when nothrow `operator new`
+overloads are not in `__TEXT,__lcxx_override` with the throwing stubs.
+
+After `gclient sync`, apply the patch in
+`engine/src/flutter/ci/patches/libcxx_nothrow_lcxx_override.patch`
+to `src/new.cpp` (four `_LIBCPP_MAKE_OVERRIDABLE_FUNCTION_DETECTABLE` lines on
+nothrow overloads). Regression guard:
+`engine/src/flutter/ci/test/libcxx_nothrow_lcxx_override_test.py`.
