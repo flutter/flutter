@@ -2,8 +2,10 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/common.dart';
@@ -124,6 +126,63 @@ Future<void> main() async {
     testWidgets('integration test has no label', (WidgetTester tester) async {
       expect(binding.label, null);
     });
+
+    // Regression tests for https://github.com/flutter/flutter/issues/197770.
+    Object? reportFailure(FlutterErrorDetails details, String description) {
+      final reportedErrors = <Object>[];
+      final DebugPrintCallback oldDebugPrint = debugPrint;
+      debugPrint = (String? message, {int? wrapWidth}) {};
+      try {
+        runZonedGuarded(
+          () => reportTestException(details, description),
+          (Object error, StackTrace stack) => reportedErrors.add(error),
+        );
+      } finally {
+        debugPrint = oldDebugPrint;
+      }
+      expect(reportedErrors, hasLength(1));
+      return binding.results.remove(description);
+    }
+
+    test('records failure details that do not depend on FlutterErrorDetails.toString', () {
+      final Object? result = reportFailure(
+        _ToStringDeletedErrorDetails(
+          exception: TestFailure('Expected: <2>\n  Actual: <1>\nPROBE_REASON'),
+          stack: StackTrace.current,
+        ),
+        'failure details probe',
+      );
+
+      expect(
+        result,
+        isA<Failure>().having(
+          (Failure failure) => failure.details,
+          'details',
+          contains('Expected: <2>\n  Actual: <1>\nPROBE_REASON'),
+        ),
+      );
+    });
+
+    test('records the exception and stack when diagnostics are not rendered', () {
+      final StackTrace stack = StackTrace.current;
+      final Object? result = reportFailure(
+        _ToStringDeletedErrorDetails(
+          exception: TestFailure('Expected: <2>\n  Actual: <1>\nPROBE_REASON'),
+          stack: stack,
+          renderDiagnostics: false,
+        ),
+        'failure details without diagnostics probe',
+      );
+
+      expect(
+        result,
+        isA<Failure>().having(
+          (Failure failure) => failure.details,
+          'details',
+          'Expected: <2>\n  Actual: <1>\nPROBE_REASON\n$stack',
+        ),
+      );
+    });
   });
 
   tearDownAll(() async {
@@ -135,6 +194,52 @@ Future<void> main() async {
     final Response result = Response.fromJson(message);
     assert(result.data!['answer'] == 42);
   });
+}
+
+/// Mimics profile and release builds, which are compiled with
+/// `--delete-tostring-package-uri=package:flutter`, so [FlutterErrorDetails.toString]
+/// falls back to [Object.toString].
+///
+/// When [renderDiagnostics] is false, it also mimics builds without asserts,
+/// where [DiagnosticsNode.toStringDeep] returns an empty string.
+class _ToStringDeletedErrorDetails extends FlutterErrorDetails {
+  const _ToStringDeletedErrorDetails({
+    required super.exception,
+    super.stack,
+    this.renderDiagnostics = true,
+  });
+
+  final bool renderDiagnostics;
+
+  @override
+  DiagnosticsNode toDiagnosticsNode({String? name, DiagnosticsTreeStyle? style}) {
+    if (renderDiagnostics) {
+      return super.toDiagnosticsNode(name: name, style: style);
+    }
+    return _UnrenderedDiagnosticsNode();
+  }
+
+  @override
+  String toString({DiagnosticLevel minLevel = DiagnosticLevel.info}) {
+    return "Instance of 'FlutterErrorDetails'";
+  }
+}
+
+class _UnrenderedDiagnosticsNode extends Fake implements DiagnosticsNode {
+  @override
+  String toStringDeep({
+    String prefixLineOne = '',
+    String? prefixOtherLines,
+    TextTreeConfiguration? parentConfiguration,
+    DiagnosticLevel minLevel = DiagnosticLevel.debug,
+    int wrapWidth = 65,
+  }) => '';
+
+  @override
+  String toString({
+    TextTreeConfiguration? parentConfiguration,
+    DiagnosticLevel minLevel = DiagnosticLevel.info,
+  }) => '';
 }
 
 class FakeVM extends Fake implements vm.VmService {
