@@ -126,8 +126,11 @@ void applyGlobalCssRulesToSheet(
   // By default on iOS, Safari would highlight the element that's being tapped
   // on using gray background. This CSS rule disables that.
   if (isSafari) {
+    final tapHighlightSelector = cssSelectorPrefix.isEmpty
+        ? '*'
+        : '$cssSelectorPrefix, $cssSelectorPrefix *';
     styleElement.appendText(
-      '$cssSelectorPrefix * {'
+      '$tapHighlightSelector {'
       '  -webkit-tap-highlight-color: transparent;'
       '}'
       '$cssSelectorPrefix flt-semantics input[type=range]::-webkit-slider-thumb {'
