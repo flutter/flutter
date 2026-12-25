@@ -6057,6 +6057,152 @@ void main() {
     expect(selectedRange.endOffset, 0);
   });
 
+  testWidgets(
+    'SelectionListener onSelectionChanged is accurate when the text starts with a WidgetSpan',
+    (WidgetTester tester) async {
+      final selectionNotifier = SelectionListenerNotifier();
+      addTearDown(selectionNotifier.dispose);
+
+      await tester.pumpWidget(
+        TestWidgetsApp(
+          home: _selectableRegion(
+            child: SelectionListener(
+              selectionNotifier: selectionNotifier,
+              child: const Text.rich(
+                TextSpan(
+                  children: <InlineSpan>[
+                    WidgetSpan(
+                      child: SelectionContainer.disabled(child: SizedBox(width: 24, height: 24)),
+                    ),
+                    TextSpan(text: 'Hello '),
+                    WidgetSpan(
+                      child: SelectionContainer.disabled(child: SizedBox(width: 24, height: 24)),
+                    ),
+                    TextSpan(text: 'world'),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      final RenderParagraph paragraph = tester.renderObject<RenderParagraph>(
+        find.descendant(of: find.byType(Text), matching: find.byType(RichText)),
+      );
+
+      Future<SelectedContentRange?> drag(int from, int to) async {
+        final TestGesture gesture = await tester.startGesture(
+          textOffsetToPosition(paragraph, from),
+          kind: PointerDeviceKind.mouse,
+        );
+        addTearDown(gesture.removePointer);
+        await tester.pump();
+        await gesture.moveTo(textOffsetToPosition(paragraph, to));
+        await tester.pump();
+        await gesture.up();
+        await tester.pumpAndSettle(kDoubleTapTimeout);
+        expect(selectionNotifier.selection.status, SelectionStatus.uncollapsed);
+        return selectionNotifier.selection.range;
+      }
+
+      SelectedContentRange? selectedRange = await drag(2, 11);
+      expect(selectedRange, isNotNull);
+      expect(selectedRange!.startOffset, 1);
+      expect(selectedRange.endOffset, 9);
+
+      selectedRange = await drag(11, 2);
+      expect(selectedRange, isNotNull);
+      expect(selectedRange!.startOffset, 9);
+      expect(selectedRange.endOffset, 1);
+
+      selectedRange = await drag(1, 13);
+      expect(selectedRange, isNotNull);
+      expect(selectedRange!.startOffset, 0);
+      expect(selectedRange.endOffset, 11);
+
+      selectedRange = await drag(13, 1);
+      expect(selectedRange, isNotNull);
+      expect(selectedRange!.startOffset, 11);
+      expect(selectedRange.endOffset, 0);
+    },
+  );
+
+  for (final leadingWidgetSpan in <bool>[false, true]) {
+    testWidgets(
+      'SelectionListener onSelectionChanged is accurate for right-to-left text, leading WidgetSpan: $leadingWidgetSpan',
+      (WidgetTester tester) async {
+        final selectionNotifier = SelectionListenerNotifier();
+        addTearDown(selectionNotifier.dispose);
+
+        await tester.pumpWidget(
+          TestWidgetsApp(
+            home: _selectableRegion(
+              child: SelectionListener(
+                selectionNotifier: selectionNotifier,
+                child: Text.rich(
+                  TextSpan(
+                    children: <InlineSpan>[
+                      if (leadingWidgetSpan)
+                        const WidgetSpan(
+                          child: SelectionContainer.disabled(
+                            child: SizedBox(width: 24, height: 24),
+                          ),
+                        ),
+                      const TextSpan(text: 'אבגדה וזחט'),
+                    ],
+                  ),
+                  style: _materialDefaultTextStyle,
+                  textDirection: TextDirection.rtl,
+                ),
+              ),
+            ),
+          ),
+        );
+
+        final RenderParagraph paragraph = tester.renderObject<RenderParagraph>(
+          find.descendant(of: find.byType(Text), matching: find.byType(RichText)),
+        );
+        final textStart = leadingWidgetSpan ? 1 : 0;
+
+        Future<SelectedContentRange?> drag(int from, int to) async {
+          final TestGesture gesture = await tester.startGesture(
+            textOffsetToPosition(paragraph, textStart + from),
+            kind: PointerDeviceKind.mouse,
+          );
+          addTearDown(gesture.removePointer);
+          await tester.pump();
+          await gesture.moveTo(textOffsetToPosition(paragraph, textStart + to));
+          await tester.pump();
+          await gesture.up();
+          await tester.pumpAndSettle(kDoubleTapTimeout);
+          expect(selectionNotifier.selection.status, SelectionStatus.uncollapsed);
+          return selectionNotifier.selection.range;
+        }
+
+        SelectedContentRange? selectedRange = await drag(1, 4);
+        expect(selectedRange, isNotNull);
+        expect(selectedRange!.startOffset, 1);
+        expect(selectedRange.endOffset, 4);
+
+        selectedRange = await drag(4, 1);
+        expect(selectedRange, isNotNull);
+        expect(selectedRange!.startOffset, 4);
+        expect(selectedRange.endOffset, 1);
+
+        selectedRange = await drag(1, 9);
+        expect(selectedRange, isNotNull);
+        expect(selectedRange!.startOffset, 1);
+        expect(selectedRange.endOffset, 9);
+
+        selectedRange = await drag(9, 1);
+        expect(selectedRange, isNotNull);
+        expect(selectedRange!.startOffset, 9);
+        expect(selectedRange.endOffset, 1);
+      },
+    );
+  }
+
   testWidgets('onSelectionChanged SelectedContentRange is accurate', (WidgetTester tester) async {
     final dataModel = <String>['How are you?', 'Good, and you?', 'Fine, thank you.'];
     final selectionNotifier = SelectionListenerNotifier();
