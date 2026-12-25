@@ -89,7 +89,7 @@ class ColorItem extends StatelessWidget {
   }
 }
 
-class PaletteTabView extends StatelessWidget {
+class PaletteTabView extends StatefulWidget {
   PaletteTabView({super.key, required this.colors}) : assert(colors.isValid);
 
   final Palette colors;
@@ -98,23 +98,41 @@ class PaletteTabView extends StatelessWidget {
   static const List<int> accentKeys = <int>[100, 200, 400, 700];
 
   @override
+  State<PaletteTabView> createState() => _PaletteTabViewState();
+}
+
+class _PaletteTabViewState extends State<PaletteTabView> {
+  // Each tab has its own controller. While swiping between tabs, two tabs are
+  // on screen at once, and a single shared controller, such as the
+  // PrimaryScrollController, would be attached to both of their lists.
+  final ScrollController _scrollController = ScrollController();
+
+  @override
+  void dispose() {
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final Palette colors = widget.colors;
     final TextTheme textTheme = Theme.of(context).textTheme;
     final TextStyle whiteTextStyle = textTheme.bodyMedium!.copyWith(color: Colors.white);
     final TextStyle blackTextStyle = textTheme.bodyMedium!.copyWith(color: Colors.black);
     return Scrollbar(
+      controller: _scrollController,
       child: ListView(
-        primary: true,
+        controller: _scrollController,
         itemExtent: kColorItemHeight,
         children: <Widget>[
-          ...primaryKeys.map<Widget>((int index) {
+          ...PaletteTabView.primaryKeys.map<Widget>((int index) {
             return DefaultTextStyle(
               style: index > colors.threshold ? whiteTextStyle : blackTextStyle,
               child: ColorItem(index: index, color: colors.primary![index]!),
             );
           }),
           if (colors.accent != null)
-            ...accentKeys.map<Widget>((int index) {
+            ...PaletteTabView.accentKeys.map<Widget>((int index) {
               return DefaultTextStyle(
                 style: index > colors.threshold ? whiteTextStyle : blackTextStyle,
                 child: ColorItem(index: index, color: colors.accent![index]!, prefix: 'A'),
