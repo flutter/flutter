@@ -7,6 +7,7 @@ package io.flutter.embedding.engine;
 import static io.flutter.Build.API_LEVELS;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
@@ -19,6 +20,7 @@ import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.times;
@@ -36,6 +38,7 @@ import android.os.Build;
 import android.os.LocaleList;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import io.flutter.embedding.engine.dart.DartExecutor;
+import io.flutter.embedding.engine.image.FlutterImageDecoder;
 import io.flutter.embedding.engine.mutatorsstack.FlutterMutatorsStack;
 import io.flutter.embedding.engine.renderer.FlutterUiDisplayListener;
 import io.flutter.embedding.engine.renderer.FlutterUiResizeListener;
@@ -44,13 +47,16 @@ import io.flutter.plugin.localization.LocalizationPlugin;
 import io.flutter.plugin.platform.PlatformViewsController;
 import io.flutter.plugin.platform.PlatformViewsController2;
 import java.nio.ByteBuffer;
+import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.After;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.mockito.InOrder;
+import org.mockito.MockedStatic;
 import org.robolectric.annotation.Config;
+import org.robolectric.shadows.ShadowLog;
 import org.robolectric.util.ReflectionHelpers;
 
 @RunWith(AndroidJUnit4.class)
@@ -873,6 +879,30 @@ public class FlutterJNITest {
 
     assertSame(shared, actual);
     assertEquals(0, actual.getSuppressed().length);
+  }
+
+  // Regression tests for https://github.com/flutter/flutter/issues/196793. Native code aborts the
+  // process if anything is thrown from decodeImage.
+  @Test
+  public void decodeImage_returnsNullOnRuntimeException() {
+    assertDecodeImageReturnsNullWhenThrowing(new IllegalStateException("corrupt image"));
+  }
+
+  @Test
+  public void decodeImage_returnsNullOnOutOfMemoryError() {
+    assertDecodeImageReturnsNullWhenThrowing(new OutOfMemoryError("image too large"));
+
+    // Building a stack trace could run out of memory again.
+    List<ShadowLog.LogItem> logs = ShadowLog.getLogsForTag("FlutterJNI");
+    assertNull(logs.get(logs.size() - 1).throwable);
+  }
+
+  private static void assertDecodeImageReturnsNullWhenThrowing(Throwable throwable) {
+    try (MockedStatic<FlutterImageDecoder> mockedDecoder = mockStatic(FlutterImageDecoder.class)) {
+      mockedDecoder.when(() -> FlutterImageDecoder.decodeImage(any(), any())).thenThrow(throwable);
+
+      assertNull(FlutterJNI.decodeImage(ByteBuffer.allocateDirect(1), 0));
+    }
   }
 
   static class FlutterJNITester extends FlutterJNI {

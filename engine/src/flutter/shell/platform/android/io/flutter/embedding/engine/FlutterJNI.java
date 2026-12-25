@@ -755,17 +755,28 @@ public class FlutterJNI {
    * formats, whereas ImageDecoder supports HEIF images. Unlike most other methods called from
    * native, this method is expected to be called on a worker thread, since it only uses thread safe
    * methods and may take multiple frames to complete.
+   *
+   * <p>Returns null if the image can't be decoded.
    */
   @SuppressWarnings("unused")
   @VisibleForTesting
   @Nullable
   public static Bitmap decodeImage(@NonNull ByteBuffer buffer, long imageGeneratorAddress) {
     if (Build.VERSION.SDK_INT >= API_LEVELS.API_28) {
-      return FlutterImageDecoder.decodeImage(
-          buffer,
-          (width, height) -> {
-            nativeImageHeaderCallback(imageGeneratorAddress, width, height);
-          });
+      try {
+        return FlutterImageDecoder.decodeImage(
+            buffer,
+            (width, height) -> {
+              nativeImageHeaderCallback(imageGeneratorAddress, width, height);
+            });
+      } catch (OutOfMemoryError e) {
+        // Don't log the stack trace. Building it allocates memory, so it could throw again.
+        Log.e(TAG, "Failed to decode image: out of memory");
+      } catch (Throwable t) {
+        // Native code aborts the process if anything is thrown from this method. Catch everything,
+        // so that native code sees a null bitmap and reports a decoding error to Dart instead.
+        Log.e(TAG, "Failed to decode image", t);
+      }
     }
     return null;
   }
