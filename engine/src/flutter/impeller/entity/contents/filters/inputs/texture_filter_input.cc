@@ -37,6 +37,10 @@ std::optional<Rect> TextureFilterInput::GetCoverage(
       .TransformBounds(GetTransform(entity));
 }
 
+bool TextureFilterInput::IsBackdrop() const {
+  return true;
+}
+
 Matrix TextureFilterInput::GetLocalTransform(const Entity& entity) const {
   return local_transform_;
 }

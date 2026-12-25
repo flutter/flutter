@@ -92,6 +92,11 @@ class FilterContents : public Contents {
   ///         particular filter's implementation.
   void SetInputs(FilterInput::Vector inputs);
 
+  /// @brief  Whether this filter gets applied to the backdrop of a layer.
+  ///
+  /// @see    `FilterInput::IsBackdrop`
+  bool HasBackdropInput() const;
+
   /// @brief  Sets the transform which gets appended to the effect of this
   ///         filter. Note that this is in addition to the entity's transform.
   ///

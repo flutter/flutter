@@ -157,30 +157,6 @@ Quad MakeReferenceUVs(const Rect& reference, const Quad& target_quad) {
   return transform.Transform(target_quad);
 }
 
-Quad CalculateSnapshotUVs(
-    const Snapshot& input_snapshot,
-    const std::optional<Rect>& source_expanded_coverage_hint) {
-  std::optional<Rect> input_snapshot_coverage = input_snapshot.GetCoverage();
-  Quad blur_uvs = {Point(0, 0), Point(1, 0), Point(0, 1), Point(1, 1)};
-  FML_DCHECK(input_snapshot.transform.IsTranslationScaleOnly());
-  if (source_expanded_coverage_hint.has_value() &&
-      input_snapshot_coverage.has_value()) {
-    // Only process the uvs where the blur is happening, not the whole texture.
-    std::optional<Rect> uvs =
-        MakeReferenceUVs(input_snapshot_coverage.value(),
-                         source_expanded_coverage_hint.value())
-            .Intersection(Rect::MakeSize(Size(1, 1)));
-    FML_DCHECK(uvs.has_value());
-    if (uvs.has_value()) {
-      blur_uvs[0] = uvs->GetLeftTop();
-      blur_uvs[1] = uvs->GetRightTop();
-      blur_uvs[2] = uvs->GetLeftBottom();
-      blur_uvs[3] = uvs->GetRightBottom();
-    }
-  }
-  return blur_uvs;
-}
-
 Scalar CeilToDivisible(Scalar val, Scalar divisor) {
   if (divisor == 0.0f) {
     return val;
@@ -200,11 +176,11 @@ Scalar FloorToDivisible(Scalar val, Scalar divisor) {
   }
 
   Scalar remainder = fmod(val, divisor);
-  if (remainder != 0.0f) {
-    return val - remainder;
-  } else {
-    return val;
+  if (remainder < 0.0f) {
+    // The remainder has the sign of `val`.
+    remainder += divisor;
   }
+  return val - remainder;
 }
 
 // Precomputes the line equation parameters for a quadrilateral's bounds.
@@ -280,57 +256,182 @@ struct DownsamplePassArgs {
   Matrix transform;
 };
 
+/// Calculates the scale of the down-sampling pass.
+Scalar CalculateDownsampleScalar(Vector2 scaled_sigma) {
+  return std::min(GaussianBlurFilterContents::CalculateScale(scaled_sigma.x),
+                  GaussianBlurFilterContents::CalculateScale(scaled_sigma.y));
+}
+
+/// Up to this distance, a Scalar is exact to 1/128 of a pixel. The input can be
+/// a path that begins further away.
+constexpr Scalar kMaxExactDistance = 131072.0f;
+
+/// A range of pixels along one axis.
+struct PixelRange {
+  Scalar start;
+  Scalar end;
+};
+
+/// Calculates which pixels a blur reads along one axis to render `output`, when
+/// its input has the pixels from 0 to `size`.
+///
+/// Returns std::nullopt if it reads pixels that are not in the input, except
+/// for the ones that the tile mode can fill.
+std::optional<PixelRange> CalculateNeededRange(PixelRange output,
+                                               Scalar size,
+                                               Scalar padding,
+                                               Scalar divisor,
+                                               Entity::TileMode tile_mode) {
+  // The blur reads whole down-sampled pixels, and scaling up its result reads
+  // one more of them. That can be further than the padding.
+  Scalar reach = (std::round(padding / divisor) + 1) * divisor;
+  PixelRange needed = {output.start - reach, output.end + reach};
+  if (padding == 0) {
+    // Without a blur along this axis, there is nothing to read past the input.
+    needed = {std::max(needed.start, 0.0f), std::min(needed.end, size)};
+  }
+  needed = {FloorToDivisible(needed.start, divisor),
+            CeilToDivisible(needed.end, divisor)};
+
+  Scalar max_outset = 0;
+  if (padding > 0) {
+    max_outset = reach + divisor;
+  } else if (tile_mode != Entity::TileMode::kDecal) {
+    // The rest of the last block. With kDecal, it would make the edge softer.
+    max_outset = divisor;
+  }
+  if (needed.start >= -max_outset && needed.end <= size + max_outset &&
+      needed.start < needed.end) {
+    return needed;
+  }
+  return std::nullopt;
+}
+
+/// The part of its input that a blur needs.
+struct NeededRegion {
+  /// The coverage of the whole input, in the space that it is rendered in.
+  Rect input_coverage;
+  /// The pixels that the blur reads, relative to the origin of the input. They
+  /// can be past the edges of the input, then the tile mode fills them.
+  Rect region;
+};
+
+/// Calculates what a blur needs of its input to render `source_coverage_hint`,
+/// which is in the space that the input is rendered in.
+///
+/// Returns std::nullopt if it needs the whole input.
+std::optional<NeededRegion> CalculateNeededRegion(
+    Vector2 padding,
+    Scalar divisor,
+    Entity::TileMode tile_mode,
+    const std::optional<Rect>& input_coverage,
+    const std::optional<Rect>& source_coverage_hint) {
+  if (!input_coverage.has_value() || !source_coverage_hint.has_value()) {
+    return std::nullopt;
+  }
+
+  // The region is aligned with the down-sample divisor, counted from the origin
+  // of the input. That way the same pixels get averaged wherever the region is,
+  // otherwise the blur would shimmer when it moves.
+  Rect output = source_coverage_hint->Shift(-input_coverage->GetOrigin());
+  if (output.GetRight() > kMaxExactDistance ||
+      output.GetBottom() > kMaxExactDistance) {
+    return std::nullopt;
+  }
+
+  // At the edge of the input, for example under an app bar, the region reaches
+  // past the input. The tile mode fills that part, like it does when the whole
+  // input is used.
+  std::optional<PixelRange> x = CalculateNeededRange(
+      {output.GetLeft(), output.GetRight()}, input_coverage->GetWidth(),
+      padding.x, divisor, tile_mode);
+  std::optional<PixelRange> y = CalculateNeededRange(
+      {output.GetTop(), output.GetBottom()}, input_coverage->GetHeight(),
+      padding.y, divisor, tile_mode);
+  if (!x.has_value() || !y.has_value()) {
+    return std::nullopt;
+  }
+  return NeededRegion{
+      .input_coverage = input_coverage.value(),
+      .region = Rect::MakeLTRB(x->start, y->start, x->end, y->end)};
+}
+
+/// Calculates how much of its input a blur asks for. If the input is another
+/// filter, it doesn't render more than that.
+std::optional<Rect> CalculateInputLimit(
+    const std::optional<NeededRegion>& needed_region,
+    const std::optional<Rect>& source_expanded_coverage_hint,
+    const std::optional<Rect>& input_coverage,
+    bool is_backdrop,
+    Entity::TileMode tile_mode) {
+  std::optional<Rect> limit = source_expanded_coverage_hint;
+  if (needed_region.has_value()) {
+    limit =
+        needed_region->region.Shift(needed_region->input_coverage.GetOrigin());
+  }
+
+  // Some filters, for example a color matrix, add a transparent border around
+  // their result. It keeps the edges of a layer or of a draw call soft. But a
+  // backdrop doesn't have edges, it just ends where the screen ends. So the
+  // border must not get into its blur, otherwise the sharp backdrop would shine
+  // through there. With kDecal, what is past the edge is transparent anyway.
+  if (!is_backdrop || tile_mode == Entity::TileMode::kDecal ||
+      !input_coverage.has_value()) {
+    return limit;
+  }
+  Rect visible = input_coverage.value();
+  // With kRepeat, what is past an edge comes from the other end of the input.
+  if (limit.has_value() && (tile_mode != Entity::TileMode::kRepeat ||
+                            input_coverage->Contains(limit.value()))) {
+    visible = limit->Intersection(input_coverage.value()).value_or(Rect());
+  }
+  // A matrix filter can scale the backdrop to a fraction of a pixel. A pixel
+  // that is only covered in part would be translucent, like the border.
+  return Rect::MakeOriginSize(
+      visible.GetOrigin(),
+      Size(std::floor(visible.GetWidth() + kEhCloseEnough),
+           std::floor(visible.GetHeight() + kEhCloseEnough)));
+}
+
+/// Whether the region that a blur needs can be cut out of the snapshot of its
+/// input. Otherwise, the whole snapshot has to be used.
+bool CanCropSnapshot(const Snapshot& input_snapshot,
+                     const NeededRegion& needed_region,
+                     const Entity& snapshot_entity) {
+  if (input_snapshot.transform.IsTranslationOnly()) {
+    // This is what the blur asked for, for example from a color filter, or the
+    // whole input, for example the texture of a backdrop.
+    return true;
+  }
+  // With a scale, the padding would make a difference, because the whole
+  // snapshot is blurred in the pixels of its texture.
+  return input_snapshot.transform.Equals(snapshot_entity.GetTransform()) &&
+         Rect::MakeSize(needed_region.input_coverage.GetSize())
+             .Contains(needed_region.region);
+}
+
 /// Calculates info required for the down-sampling pass.
 DownsamplePassArgs CalculateDownsamplePassArgs(
     Vector2 scaled_sigma,
     Vector2 padding,
     const Snapshot& input_snapshot,
-    const std::optional<Rect>& source_expanded_coverage_hint,
+    const std::optional<NeededRegion>& needed_region,
     const std::optional<Quad>& source_bounds,
     const std::shared_ptr<FilterInput>& input,
     const Entity& snapshot_entity) {
-  Scalar desired_scalar =
-      std::min(GaussianBlurFilterContents::CalculateScale(scaled_sigma.x),
-               GaussianBlurFilterContents::CalculateScale(scaled_sigma.y));
+  Scalar desired_scalar = CalculateDownsampleScalar(scaled_sigma);
 
   // TODO(jonahwilliams): If desired_scalar is 1.0 and we fully acquired the
   // gutter from the expanded_coverage_hint, we can skip the downsample pass.
   // pass.
   Vector2 downsample_scalar(desired_scalar, desired_scalar);
-  // TODO(gaaclarke): The padding could be removed if we know it's not needed or
-  //   resized to account for the expanded_clip_coverage. There doesn't appear
-  //   to be the math to make those calculations though. The following
-  //   optimization works, but causes a shimmer as a result of
-  //   https://github.com/flutter/flutter/issues/140193 so it isn't applied.
-  //
-  //   !input_snapshot->GetCoverage()->Expand(-local_padding)
-  //     .Contains(coverage_hint.value()))
 
   std::optional<Rect> snapshot_coverage = input_snapshot.GetCoverage();
-  if (input_snapshot.transform.Equals(snapshot_entity.GetTransform()) &&
-      source_expanded_coverage_hint.has_value() &&
-      snapshot_coverage.has_value() &&
-      snapshot_coverage->Contains(source_expanded_coverage_hint.value())) {
-    // If the snapshot's transform is the identity transform and we have
-    // coverage hint that fits inside of the snapshots coverage that means the
-    // coverage hint was ignored so we will trim out the area we are interested
-    // in the down-sample pass. This usually means we have a backdrop image
-    // filter.
-    //
-    // The region we cut out will be aligned with the down-sample divisor to
-    // avoid pixel alignment problems that create shimmering.
-    int32_t divisor = std::round(1.0f / desired_scalar);
-    Rect aligned_coverage_hint = Rect::MakeLTRB(
-        FloorToDivisible(source_expanded_coverage_hint->GetLeft(), divisor),
-        FloorToDivisible(source_expanded_coverage_hint->GetTop(), divisor),
-        source_expanded_coverage_hint->GetRight(),
-        source_expanded_coverage_hint->GetBottom());
-    aligned_coverage_hint = Rect::MakeXYWH(
-        aligned_coverage_hint.GetX(), aligned_coverage_hint.GetY(),
-        CeilToDivisible(aligned_coverage_hint.GetWidth(), divisor),
-        CeilToDivisible(aligned_coverage_hint.GetHeight(), divisor));
-    ISize source_size = ISize(aligned_coverage_hint.GetSize().width,
-                              aligned_coverage_hint.GetSize().height);
+  if (needed_region.has_value() && snapshot_coverage.has_value() &&
+      CanCropSnapshot(input_snapshot, needed_region.value(), snapshot_entity)) {
+    const Point input_origin = needed_region->input_coverage.GetOrigin();
+    const Rect& region = needed_region->region;
+    ISize source_size(region.GetSize());
     Vector2 downsampled_size = source_size * downsample_scalar;
     Scalar int_part;
     FML_DCHECK(std::modf(downsampled_size.x, &int_part) == 0.0f);
@@ -340,21 +441,30 @@ DownsamplePassArgs CalculateDownsamplePassArgs(
     Vector2 effective_scalar = Vector2(subpass_size) / source_size;
     FML_DCHECK(effective_scalar == downsample_scalar);
 
-    Quad uvs = CalculateSnapshotUVs(input_snapshot, aligned_coverage_hint);
+    // These are outside of [0, 1] where the region reaches past the snapshot.
+    Quad uvs = MakeReferenceUVs(snapshot_coverage->Shift(-input_origin), region)
+                   .GetPoints();
     std::optional<Quad> uv_bounds;
     if (source_bounds.has_value()) {
-      uv_bounds = MakeReferenceUVs(input_snapshot.GetCoverage().value(),
-                                   source_bounds.value());
+      uv_bounds =
+          MakeReferenceUVs(snapshot_coverage.value(), source_bounds.value());
     }
-    return {
-        .subpass_size = subpass_size,
-        .uvs = uvs,
-        .uv_bounds = uv_bounds,
-        .effective_scalar = effective_scalar,
-        .transform = Matrix::MakeTranslation(
-            {aligned_coverage_hint.GetX(), aligned_coverage_hint.GetY(), 0})};
+    return {.subpass_size = subpass_size,
+            .uvs = uvs,
+            .uv_bounds = uv_bounds,
+            .effective_scalar = effective_scalar,
+            .transform =
+                Matrix::MakeTranslation(input_origin + region.GetOrigin())};
   } else {
     //////////////////////////////////////////////////////////////////////////////
+    // TODO(gaaclarke): The padding could be removed if we know it's not needed
+    //   or resized to account for the expanded_clip_coverage. There doesn't
+    //   appear to be the math to make those calculations though. The following
+    //   optimization works, but causes a shimmer as a result of
+    //   https://github.com/flutter/flutter/issues/140193 so it isn't applied.
+    //
+    //   !input_snapshot->GetCoverage()->Expand(-local_padding)
+    //     .Contains(coverage_hint.value()))
     auto input_snapshot_size = input_snapshot.texture->GetSize();
     Rect source_rect = Rect::MakeSize(input_snapshot_size);
     Rect source_rect_padded = source_rect.Expand(padding);
@@ -833,14 +943,28 @@ std::optional<Entity> GaussianBlurFilterContents::RenderFilter(
       Matrix::MakeTranslation(blur_info.source_space_offset) *
       Matrix::MakeScale(blur_info.source_space_scalar));
 
+  std::optional<Rect> source_coverage_hint;
   std::optional<Rect> source_expanded_coverage_hint;
-  if (expanded_coverage_hint.has_value()) {
-    source_expanded_coverage_hint = expanded_coverage_hint->TransformBounds(
-        snapshot_entity.GetTransform() * entity.GetTransform().Invert());
+  if (coverage_hint.has_value() && expanded_coverage_hint.has_value()) {
+    Matrix source_transform =
+        snapshot_entity.GetTransform() * entity.GetTransform().Invert();
+    source_coverage_hint = coverage_hint->TransformBounds(source_transform);
+    source_expanded_coverage_hint =
+        expanded_coverage_hint->TransformBounds(source_transform);
   }
 
-  std::optional<Snapshot> input_snapshot = GetSnapshot(
-      inputs[0], renderer, snapshot_entity, source_expanded_coverage_hint);
+  std::optional<Rect> input_coverage = inputs[0]->GetCoverage(snapshot_entity);
+  std::optional<NeededRegion> needed_region = CalculateNeededRegion(
+      blur_info.padding,
+      /*divisor=*/
+      std::round(1.0f / CalculateDownsampleScalar(blur_info.scaled_sigma)),
+      tile_mode_, input_coverage, source_coverage_hint);
+  std::optional<Rect> input_limit =
+      CalculateInputLimit(needed_region, source_expanded_coverage_hint,
+                          input_coverage, inputs[0]->IsBackdrop(), tile_mode_);
+
+  std::optional<Snapshot> input_snapshot =
+      GetSnapshot(inputs[0], renderer, snapshot_entity, input_limit);
   if (!input_snapshot.has_value()) {
     return std::nullopt;
   }
@@ -879,7 +1003,7 @@ std::optional<Entity> GaussianBlurFilterContents::RenderFilter(
 
   DownsamplePassArgs downsample_pass_args = CalculateDownsamplePassArgs(
       blur_info.scaled_sigma, blur_info.padding, input_snapshot.value(),
-      source_expanded_coverage_hint, source_bounds, inputs[0], snapshot_entity);
+      needed_region, source_bounds, inputs[0], snapshot_entity);
 
   absl::StatusOr<RenderTarget> pass1_out = MakeDownsampleSubpass(
       renderer, command_buffer_1, input_snapshot->texture,

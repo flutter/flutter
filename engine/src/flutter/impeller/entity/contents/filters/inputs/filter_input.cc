@@ -72,6 +72,10 @@ std::optional<Rect> FilterInput::GetSourceCoverage(
   return output_limit;
 }
 
+bool FilterInput::IsBackdrop() const {
+  return false;
+}
+
 Matrix FilterInput::GetTransform(const Entity& entity) const {
   return entity.GetTransform() * GetLocalTransform(entity);
 }

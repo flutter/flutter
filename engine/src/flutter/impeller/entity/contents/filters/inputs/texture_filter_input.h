@@ -26,6 +26,9 @@ class TextureFilterInput final : public FilterInput {
   std::optional<Rect> GetCoverage(const Entity& entity) const override;
 
   // |FilterInput|
+  bool IsBackdrop() const override;
+
+  // |FilterInput|
   Matrix GetLocalTransform(const Entity& entity) const override;
 
  private:
