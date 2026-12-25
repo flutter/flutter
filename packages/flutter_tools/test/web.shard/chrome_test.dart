@@ -668,9 +668,10 @@ DevTools listening on ws://127.0.0.1:12345/devtools/browser/
   test('does not disable notifications or push messaging in headed mode', () async {
     // --disable-notifications removes the Notification and Push APIs from the
     // page, and the GCM flags make push subscriptions fail.
+    late List<String> launchedCommand;
     processManager.addCommand(
-      const FakeCommand(
-        command: <String>[
+      FakeCommand(
+        command: const <String>[
           'example_chrome',
           '--user-data-dir=/.tmp_rand0/flutter_tools_chrome_device.rand0',
           '--remote-debugging-port=0',
@@ -678,13 +679,14 @@ DevTools listening on ws://127.0.0.1:12345/devtools/browser/
           'example_url',
         ],
         stderr: kDevtoolsStderr,
+        onRun: (List<String> command) => launchedCommand = command,
       ),
     );
 
     await expectReturnsNormallyLater(chromeLauncher.launch('example_url', skipCheck: true));
     expect(processManager, hasNoRemainingExpectations);
-    expect(kChromeArgs, isNot(contains('--disable-notifications')));
-    expect(kChromeArgs, isNot(contains(anyOf(kGcmDisabledFlags))));
+    expect(launchedCommand, isNot(contains('--disable-notifications')));
+    expect(launchedCommand, isNot(contains(anyOf(kGcmDisabledFlags))));
   });
 
   test('can launch chrome headless', () async {
