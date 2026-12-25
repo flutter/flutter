@@ -6,6 +6,7 @@
 library;
 
 import 'dart:js_interop';
+import 'dart:ui' show SemanticsHitTestBehavior;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
@@ -112,6 +113,47 @@ void main() {
 
     final int numberOfStyleElements = getNumberOfStyleElements();
     expect(numberOfStyleElements, 1);
+  }, variant: _browserContextMenuEnabledVariants);
+
+  // Regression test for https://github.com/flutter/flutter/issues/194451.
+  testWidgets('selectable text labels the parent of the browser context menu view', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(
+      TestWidgetsApp(
+        home: Column(
+          children: <Widget>[
+            const Text('Outside'),
+            SelectableRegion(
+              selectionControls: emptyTextSelectionControls,
+              child: const Text('Select this text'),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    await tester.pumpAndSettle();
+    final SemanticsNode view = tester.getSemantics(find.byType(PlatformViewSurface));
+    expect(view.hitTestBehavior, SemanticsHitTestBehavior.transparent);
+    expect(view.parent?.label, 'Select this text');
+  }, variant: _browserContextMenuEnabledVariants);
+
+  testWidgets('a tappable label in a selectable region keeps its tap action', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(
+      TestWidgetsApp(
+        home: SelectableRegion(
+          selectionControls: emptyTextSelectionControls,
+          child: GestureDetector(onTap: () {}, child: const Text('Open')),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final SemanticsNode node = find.semantics.byLabel('Open').evaluate().single;
+    expect(node.getSemanticsData().hasAction(SemanticsAction.tap), isTrue);
+    expect(node.hitTestBehavior, SemanticsHitTestBehavior.defer);
   }, variant: _browserContextMenuEnabledVariants);
 
   testWidgets('right click can trigger select word', (WidgetTester tester) async {
