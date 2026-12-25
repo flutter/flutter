@@ -140,6 +140,9 @@ final Map<String, _ParagraphStylePropertyPopulator> _populatorsA =
       'hyphenCharacter': (_TestParagraphStyleBuilder builder) {
         builder.hyphenCharacter = '-';
       },
+      'fakeMissingFontStyles': (_TestParagraphStyleBuilder builder) {
+        builder.fakeMissingFontStyles = true;
+      },
     };
 
 final Map<String, _ParagraphStylePropertyPopulator> _populatorsB =
@@ -186,6 +189,9 @@ final Map<String, _ParagraphStylePropertyPopulator> _populatorsB =
       'hyphenCharacter': (_TestParagraphStyleBuilder builder) {
         builder.hyphenCharacter = '\u2010';
       },
+      'fakeMissingFontStyles': (_TestParagraphStyleBuilder builder) {
+        builder.fakeMissingFontStyles = false;
+      },
     };
 
 class _TestParagraphStyleBuilder {
@@ -203,6 +209,7 @@ class _TestParagraphStyleBuilder {
   ui.Locale? locale;
   ui.Hyphens? hyphens;
   String? hyphenCharacter;
+  bool? fakeMissingFontStyles;
 
   ui.ParagraphStyle build() {
     return ui.ParagraphStyle(
@@ -220,6 +227,7 @@ class _TestParagraphStyleBuilder {
       locale: locale,
       hyphens: hyphens,
       hyphenCharacter: hyphenCharacter,
+      fakeMissingFontStyles: fakeMissingFontStyles,
     );
   }
 }
