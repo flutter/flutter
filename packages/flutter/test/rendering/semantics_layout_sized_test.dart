@@ -212,6 +212,97 @@ void main() {
     expect(root.debugSemantics!.childrenCount, 1);
     expect(greatGrandChild.debugSemantics!.transform, Matrix4.translationValues(20.0, 30.0, 0.0));
   });
+
+  test('semantics transform updates when a child moves without changing its size', () {
+    final first = RenderTestLayoutSemanticsBoundary()..targetSize = const Size(100.0, 40.0);
+    final second = RenderTestLayoutSemanticsBoundary()
+      ..targetSize = const Size(100.0, 20.0)
+      ..isSemanticBoundary = true;
+    // The parent forms a semantics node and is a relayout boundary, so only the
+    // parent is laid out again, not the render object above it.
+    final parent = RenderTestColumnParent(children: <RenderBox>[first, second]);
+
+    TestRenderingFlutterBinding.instance.pipelineOwner.ensureSemantics();
+    layout(parent, phase: EnginePhase.flushSemantics);
+    expect(second.debugSemantics!.transform, Matrix4.translationValues(0.0, 40.0, 0.0));
+
+    // The second child moves down, its size stays the same.
+    first.targetSize = const Size(100.0, 70.0);
+    first.markNeedsLayout();
+    pumpFrame(phase: EnginePhase.flushSemantics);
+
+    expect(second.debugSemantics!.transform, Matrix4.translationValues(0.0, 70.0, 0.0));
+  });
+
+  test('semantics transform updates when only the device pixel ratio changes', () {
+    final RenderView renderView = TestRenderingFlutterBinding.instance.renderView;
+    final child = RenderTestLayoutSemanticsBoundary()..isSemanticBoundary = true;
+
+    TestRenderingFlutterBinding.instance.pipelineOwner.ensureSemantics();
+    layout(child, phase: EnginePhase.flushSemantics);
+
+    final ViewConfiguration oldConfiguration = renderView.configuration;
+    addTearDown(() => renderView.configuration = oldConfiguration);
+    void setDevicePixelRatio(double devicePixelRatio) {
+      renderView.configuration = ViewConfiguration(
+        logicalConstraints: oldConfiguration.logicalConstraints,
+        physicalConstraints: oldConfiguration.logicalConstraints * devicePixelRatio,
+        devicePixelRatio: devicePixelRatio,
+      );
+      pumpFrame(phase: EnginePhase.flushSemantics);
+    }
+
+    // The scale from the logical pixels of the child to physical pixels.
+    double scale() => child.debugSemantics!.transform?.getMaxScaleOnAxis() ?? 1.0;
+
+    setDevicePixelRatio(2.0);
+    final Size logicalSize = renderView.size;
+    expect(scale(), 2.0);
+
+    setDevicePixelRatio(3.0);
+    expect(renderView.size, logicalSize);
+    expect(scale(), 3.0);
+  });
+
+  test('semantics clip of an overflowing child updates when its parent moves', () {
+    final spacer = RenderTestLayoutSemanticsBoundary()..targetSize = const Size(100.0, 120.0);
+    final overflowing = RenderTestLayoutSemanticsBoundary()
+      ..targetSize = const Size(100.0, 150.0)
+      ..isSemanticBoundary = true;
+    final moving = RenderConstrainedBox(
+      additionalConstraints: const BoxConstraints.tightFor(width: 100.0, height: 50.0),
+      child: RenderSemanticsAnnotations(
+        container: true,
+        explicitChildNodes: true,
+        properties: const SemanticsProperties(label: 'moving'),
+        textDirection: TextDirection.ltr,
+        child: RenderConstrainedOverflowBox(
+          alignment: Alignment.topLeft,
+          textDirection: TextDirection.ltr,
+          minHeight: 0.0,
+          maxHeight: 150.0,
+          child: overflowing,
+        ),
+      ),
+    );
+    final column = RenderTestColumnParent(children: <RenderBox>[spacer, moving]);
+
+    TestRenderingFlutterBinding.instance.pipelineOwner.ensureSemantics();
+    layout(
+      RenderClipRect(child: column),
+      constraints: BoxConstraints.tight(const Size(100.0, 200.0)),
+      phase: EnginePhase.flushSemantics,
+    );
+    // The child starts at 120 and is cut off at 200.
+    expect(overflowing.debugSemantics!.rect, const Rect.fromLTWH(0.0, 0.0, 100.0, 80.0));
+
+    // The parent keeps its size and is never clipped, but its child now fits.
+    spacer.targetSize = const Size(100.0, 20.0);
+    spacer.markNeedsLayout();
+    pumpFrame(phase: EnginePhase.flushSemantics);
+
+    expect(overflowing.debugSemantics!.rect, const Rect.fromLTWH(0.0, 0.0, 100.0, 150.0));
+  });
 }
 
 class RenderTestTransformParent extends RenderBox with RenderObjectWithChildMixin<RenderBox> {
@@ -376,6 +467,56 @@ class RenderTestMultiChildParent extends RenderBox
     super.describeSemanticsConfiguration(config);
     config.isSemanticBoundary = true;
     config.explicitChildNodes = explicitChildNode;
+    config.label = 'Test Parent';
+    config.textDirection = TextDirection.ltr;
+  }
+}
+
+class RenderTestColumnParent extends RenderBox
+    with
+        ContainerRenderObjectMixin<RenderBox, TestParentData>,
+        RenderBoxContainerDefaultsMixin<RenderBox, TestParentData> {
+  RenderTestColumnParent({List<RenderBox>? children}) {
+    if (children != null) {
+      addAll(children);
+    }
+  }
+
+  @override
+  void setupParentData(RenderObject child) {
+    if (child.parentData is! TestParentData) {
+      child.parentData = TestParentData();
+    }
+  }
+
+  @override
+  void performLayout() {
+    var top = 0.0;
+    RenderBox? child = firstChild;
+    while (child != null) {
+      child.layout(constraints.loosen(), parentUsesSize: true);
+      (child.parentData! as TestParentData).offset = Offset(0.0, top);
+      top += child.size.height;
+      child = childAfter(child);
+    }
+    size = constraints.biggest;
+  }
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    defaultPaint(context, offset);
+  }
+
+  @override
+  bool hitTestChildren(BoxHitTestResult result, {required Offset position}) {
+    return defaultHitTestChildren(result, position: position);
+  }
+
+  @override
+  void describeSemanticsConfiguration(SemanticsConfiguration config) {
+    super.describeSemanticsConfiguration(config);
+    config.isSemanticBoundary = true;
+    config.explicitChildNodes = true;
     config.label = 'Test Parent';
     config.textDirection = TextDirection.ltr;
   }
