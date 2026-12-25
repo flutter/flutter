@@ -472,11 +472,11 @@ TEST_F(FlEngineTest, UIIsolateDefaultThreadPolicy) {
   fl_engine_get_embedder_api(engine)->RunInitialized =
       MOCK_ENGINE_PROC(RunInitialized, ([](auto engine) { return kSuccess; }));
 
-  flutter::testing::fl_reset_received_gtk_log_levels();
+  flutter::testing::fl_reset_received_gtk_logs();
   StartEngine();
   EXPECT_TRUE(same_task_runner);
   EXPECT_THAT(
-      flutter::testing::fl_get_received_gtk_log_messages(G_LOG_LEVEL_WARNING),
+      flutter::testing::fl_get_received_gtk_log_messages(G_LOG_LEVEL_MASK),
       ::testing::Not(::testing::Contains(
           ::testing::HasSubstr("Merged threads is disabled"))));
 }
@@ -499,11 +499,11 @@ TEST_F(FlEngineTest, UIIsolateOnPlatformTaskRunner) {
   fl_engine_get_embedder_api(engine)->RunInitialized =
       MOCK_ENGINE_PROC(RunInitialized, ([](auto engine) { return kSuccess; }));
 
-  flutter::testing::fl_reset_received_gtk_log_levels();
+  flutter::testing::fl_reset_received_gtk_logs();
   StartEngine();
   EXPECT_TRUE(same_task_runner);
   EXPECT_THAT(
-      flutter::testing::fl_get_received_gtk_log_messages(G_LOG_LEVEL_WARNING),
+      flutter::testing::fl_get_received_gtk_log_messages(G_LOG_LEVEL_MASK),
       ::testing::Not(::testing::Contains(
           ::testing::HasSubstr("Merged threads is disabled"))));
 }
@@ -525,7 +525,7 @@ TEST_F(FlEngineTest, UIIsolateOnSeparateThread) {
   fl_engine_get_embedder_api(engine)->RunInitialized =
       MOCK_ENGINE_PROC(RunInitialized, ([](auto engine) { return kSuccess; }));
 
-  flutter::testing::fl_reset_received_gtk_log_levels();
+  flutter::testing::fl_reset_received_gtk_logs();
   StartEngine();
   EXPECT_TRUE(separate_thread);
   EXPECT_THAT(

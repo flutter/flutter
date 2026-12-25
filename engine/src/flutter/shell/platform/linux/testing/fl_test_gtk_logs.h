@@ -17,11 +17,10 @@ namespace testing {
  * Ensures that GTK has been initialized. If GTK has not been initialized, it
  * will be initialized using `gtk_init()`. It will also set the GTK log writer
  * function to monitor the log output, recording the log levels and messages
- * that have been received, accessible via {@link
- * fl_get_received_gtk_log_levels} and {@link fl_get_received_gtk_log_messages}.
- *
- * To retrieve the bitfield of recorded log levels, use
- * `fl_get_received_gtk_log_levels()`.
+ * that have been received (accessible via
+ * {@link fl_get_received_gtk_log_levels} and
+ * {@link fl_get_received_gtk_log_messages}). Each call resets any previously
+ * recorded log levels and messages.
  *
  * @param[in] writer The custom log writer function to use. If `nullptr`, or it
  *      returns G_LOG_WRITER_UNHANDLED, the default log writer function will be
@@ -36,7 +35,7 @@ void fl_ensure_gtk_init(GLogWriterFunc writer = nullptr);
  *
  * @brief Resets the recorded log levels and messages.
  */
-void fl_reset_received_gtk_log_levels();
+void fl_reset_received_gtk_logs();
 
 /**
  * Returns a bitfield containing the GTK log levels that have been seen since
