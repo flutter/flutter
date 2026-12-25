@@ -276,6 +276,8 @@ class MacOSDevices extends PollingDeviceDiscovery {
   @override
   Future<List<String>> getDiagnostics() async => const <String>[];
 
+  // "mac" is included so that `-d mac` keeps selecting this device rather than also matching
+  // the "mac-designed-for-ipad" device.
   @override
-  List<String> get wellKnownIds => const <String>['macos'];
+  List<String> get wellKnownIds => const <String>['macos', 'mac'];
 }

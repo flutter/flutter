@@ -12,6 +12,7 @@ import '../context/tool_context.dart';
 import '../device.dart';
 import '../doctor.dart';
 import '../ios/devices.dart';
+import '../macos/macos_ipad_device.dart';
 
 const _checkingForWirelessDevicesMessage = 'Checking for wireless devices...';
 const _connectedDevicesMessage = 'Connected devices:';
@@ -137,6 +138,21 @@ class TargetDevices {
     );
   }
 
+  /// Returns the devices to select from when the user has not specified one.
+  ///
+  /// Every ARM Mac has a "Designed for iPad" device, so it is only selected
+  /// automatically if there is no other device. Otherwise it would prevent the
+  /// only other device from being selected automatically.
+  List<Device> _preferredDevices(List<Device> devices) {
+    if (_deviceManager.hasSpecifiedDeviceId) {
+      return devices;
+    }
+    final List<Device> preferredDevices = devices
+        .where((Device device) => device is! MacOSDesignedForIPadDevice)
+        .toList();
+    return preferredDevices.isEmpty ? devices : preferredDevices;
+  }
+
   void startExtendedWirelessDeviceDiscovery({Duration? deviceDiscoveryTimeout}) {}
 
   void stopExtendedWirelessDeviceDiscovery() {}
@@ -197,10 +213,13 @@ class TargetDevices {
       return _handleNoDevices();
     } else if (_deviceManager.hasSpecifiedAllDevices) {
       return allDevices;
-    } else if (allDevices.length > 1) {
+    }
+
+    final List<Device> preferredDevices = _preferredDevices(allDevices);
+    if (preferredDevices.length > 1) {
       return _handleMultipleDevices(attachedDevices, wirelessDevices, canPrompt: canPrompt);
     }
-    return allDevices;
+    return preferredDevices;
   }
 
   /// When no supported devices are found, display a message and list of
@@ -553,7 +572,10 @@ class TargetDevicesWithExtendedWirelessDeviceDiscovery extends TargetDevices {
         includeDevicesUnsupportedByProject: includeDevicesUnsupportedByProject,
       );
 
-      if (attachedDevices.isEmpty) {
+      final bool hasOnlyDesignedForIPadDevice =
+          !_deviceManager.hasSpecifiedDeviceId &&
+          attachedDevices.every((Device device) => device is MacOSDesignedForIPadDevice);
+      if (attachedDevices.isEmpty || hasOnlyDesignedForIPadDevice) {
         return await _handleNoAttachedDevices(
           attachedDevices,
           futureWirelessDevices,
@@ -575,7 +597,8 @@ class TargetDevicesWithExtendedWirelessDeviceDiscovery extends TargetDevices {
     }
   }
 
-  /// When no supported attached devices are found, wait for wireless devices
+  /// When no supported attached devices are found, or only the "Designed for
+  /// iPad" device that every ARM Mac has, wait for wireless devices
   /// to load.
   ///
   /// If no wireless devices are found, continue to `_handleNoDevices`.
@@ -600,11 +623,14 @@ class TargetDevicesWithExtendedWirelessDeviceDiscovery extends TargetDevices {
       return _handleNoDevices();
     } else if (_deviceManager.hasSpecifiedAllDevices) {
       return allDevices;
-    } else if (allDevices.length > 1) {
+    }
+
+    final List<Device> preferredDevices = _preferredDevices(allDevices);
+    if (preferredDevices.length > 1) {
       _logger.printStatus('');
       return _handleMultipleDevices(attachedDevices, wirelessDevices, canPrompt: canPrompt);
     }
-    return allDevices;
+    return preferredDevices;
   }
 
   /// Wait for wireless devices to load and then return all attached and
@@ -641,8 +667,9 @@ class TargetDevicesWithExtendedWirelessDeviceDiscovery extends TargetDevices {
     if (!canPrompt || !_terminal.stdinHasTerminal || !_logger.supportsColor) {
       _logger.printStatus(_checkingForWirelessDevicesMessage);
       final List<Device> wirelessDevices = await futureWirelessDevices;
-      if (attachedDevices.length + wirelessDevices.length == 1) {
-        return attachedDevices + wirelessDevices;
+      final List<Device> preferredDevices = _preferredDevices(attachedDevices + wirelessDevices);
+      if (preferredDevices.length == 1) {
+        return preferredDevices;
       }
       _logger.printStatus('');
       // If the terminal has stdin but does not support color/ANSI (which is
