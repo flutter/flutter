@@ -456,6 +456,7 @@ class AndroidGradleBuilder implements AndroidBuilder {
       final String? gradleVersion = await getGradleVersionFromFile(
         project.android.hostAppGradleRoot,
         logger,
+        platform: _toolContext.platform,
       );
       if (javaVersion != null && gradleVersion != null) {
         if (!gradle.validateJavaAndGradle(
