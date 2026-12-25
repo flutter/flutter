@@ -78,8 +78,11 @@ source_set("txt") {
     "//flutter/impeller/typographer/backends/skia:typographer_skia_backend",
     "//flutter/skia",
     "//flutter/third_party/harfbuzz",
-    "//flutter/third_party/icu",
   ]
+
+  if (!skia_use_apple_unicode) {
+    public_deps += [ "//flutter/third_party/icu" ]
+  }
 
   deps = [
     "//flutter/skia",

@@ -5,6 +5,7 @@
 #ifndef FLUTTER_FML_STRING_CONVERSION_H_
 #define FLUTTER_FML_STRING_CONVERSION_H_
 
+#include <cstdint>
 #include <filesystem>
 #include <string>
 #include <vector>
@@ -22,6 +23,12 @@ std::u16string Utf8ToUtf16(const std::string_view string);
 
 // Returns the pathname encoded in UTF-8.
 std::string PathToUtf8(const std::filesystem::path& path);
+
+// Returns true if the UTF-16 text has no unpaired surrogates
+bool IsValidUtf16(std::u16string_view text);
+
+// Returns true if the code point has the Unicode Emoji property
+bool IsEmoji(uint32_t code_point);
 
 }  // namespace fml
 

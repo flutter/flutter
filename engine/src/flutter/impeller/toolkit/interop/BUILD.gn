@@ -5,12 +5,14 @@
 import("//flutter/build/zip_bundle.gni")
 import("//flutter/impeller/tools/impeller.gni")
 
-embed_blob("embedded_icu_data") {
-  symbol_name = "embedded_icu_data"
-  blob = "//flutter/third_party/icu/flutter/icudtl.dat"
-  hdr = "$target_gen_dir/embedded_icu_data.h"
-  cc = "$target_gen_dir/embedded_icu_data.cc"
-  deps = []
+if (!skia_use_apple_unicode) {
+  embed_blob("embedded_icu_data") {
+    symbol_name = "embedded_icu_data"
+    blob = "//flutter/third_party/icu/flutter/icudtl.dat"
+    hdr = "$target_gen_dir/embedded_icu_data.h"
+    cc = "$target_gen_dir/embedded_icu_data.cc"
+    deps = []
+  }
 }
 
 # The public C/C++ Impeller API.
@@ -74,7 +76,6 @@ impeller_component("interop_base") {
   ]
 
   public_deps = [
-    ":embedded_icu_data",
     ":interop_api",
     "../../base",
     "../../display_list",
@@ -84,6 +85,9 @@ impeller_component("interop_base") {
     "//flutter/fml",
     "//flutter/txt",
   ]
+  if (!skia_use_apple_unicode) {
+    public_deps += [ ":embedded_icu_data" ]
+  }
 }
 
 # Wires up the public API entrypoints to the appropriate backends.

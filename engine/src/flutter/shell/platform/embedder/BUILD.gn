@@ -513,11 +513,13 @@ if (is_mac && !embedder_for_target) {
     ]
   }
 
-  copy("copy_icu") {
-    visibility = [ ":*" ]
-    sources = [ "//flutter/third_party/icu/flutter/icudtl.dat" ]
-    outputs =
-        [ "$_flutter_embedder_framework_dir/Versions/A/Resources/icudtl.dat" ]
+  if (!skia_use_apple_unicode) {
+    copy("copy_icu") {
+      visibility = [ ":*" ]
+      sources = [ "//flutter/third_party/icu/flutter/icudtl.dat" ]
+      outputs =
+          [ "$_flutter_embedder_framework_dir/Versions/A/Resources/icudtl.dat" ]
+    }
   }
 
   if (flutter_runtime_mode == "debug") {
@@ -588,10 +590,12 @@ if (is_mac && !embedder_for_target) {
     deps = [
       ":copy_dylib",
       ":copy_framework_headers",
-      ":copy_icu",
       ":copy_info_plist",
       ":copy_module_map",
     ]
+    if (!skia_use_apple_unicode) {
+      deps += [ ":copy_icu" ]
+    }
     if (flutter_runtime_mode == "debug") {
       deps += [ ":copy_vmservice_dill" ]
     }
