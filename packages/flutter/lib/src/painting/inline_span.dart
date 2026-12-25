@@ -15,6 +15,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 
 import 'basic_types.dart';
+import 'text_attribute.dart';
 import 'text_painter.dart';
 import 'text_scaler.dart';
 import 'text_span.dart';
@@ -386,6 +387,101 @@ abstract class InlineSpan extends DiagnosticableTree {
   /// This method should not be directly called. Use [codeUnitAt] instead.
   @protected
   int? codeUnitAtVisitor(int index, Accumulator offset);
+
+  /// Applies `attributes` to this span and returns the resulting [InlineSpan]
+  /// tree.
+  ///
+  /// The offsets of each [TextAttribute.range] are in
+  /// `toPlainText(includeSemanticsLabels: false)`, and the result has the same
+  /// plain text. Overlapping attributes merge in list order (later wins, see
+  /// [TextAttribute.style]).
+  ///
+  /// Spans that no attribute touches are kept by identity. If nothing is
+  /// touched, this span is returned unchanged.
+  ///
+  /// Ranges must not start or end inside a UTF-16 surrogate pair. Such a
+  /// range fails an assertion in debug mode. It is not repaired: a span
+  /// that starts or ends inside a pair has a lone surrogate.
+  ///
+  /// See also:
+  ///
+  ///  * [TextSpan.applyAttributesVisitor], which describes the tree that a
+  ///    [TextSpan] returns.
+  InlineSpan applyAttributes(List<TextAttribute> attributes) {
+    assert(() {
+      for (final attribute in attributes) {
+        if (!attribute.range.isValid || !attribute.range.isNormalized) {
+          throw FlutterError.fromParts(<DiagnosticsNode>[
+            ErrorSummary('A TextAttribute has a range that is not valid.'),
+            ErrorDescription(
+              'The range of an attribute has to have a start that is not negative and that is '
+              'not after its end. The attribute was: $attribute',
+            ),
+          ]);
+        }
+      }
+      if (attributes.isEmpty) {
+        return true;
+      }
+      final String text = toPlainText(includeSemanticsLabels: false);
+      for (final attribute in attributes) {
+        for (final offset in <int>[attribute.range.start, attribute.range.end]) {
+          if (_debugIsInsideSurrogatePair(text, offset)) {
+            throw FlutterError.fromParts(<DiagnosticsNode>[
+              ErrorSummary(
+                'A TextAttribute has a range that starts or ends inside a surrogate pair.',
+              ),
+              ErrorDescription(
+                'The offset $offset is between the two code units of one character. A range '
+                'has to start and end between characters. The attribute was: $attribute',
+              ),
+              ErrorHint(
+                'A match of a RegExp can start or end there if the RegExp was not created with '
+                '"unicode: true".',
+              ),
+            ]);
+          }
+        }
+      }
+      return true;
+    }());
+    final cursor = TextAttributeCursor(attributes);
+    return cursor.isDone ? this : applyAttributesVisitor(cursor);
+  }
+
+  static bool _debugIsInsideSurrogatePair(String text, int index) {
+    return index > 0 &&
+        index < text.length &&
+        (text.codeUnitAt(index) & 0xFC00) == 0xDC00 &&
+        (text.codeUnitAt(index - 1) & 0xFC00) == 0xD800;
+  }
+
+  /// Applies the attributes of `cursor` to this span and returns the result,
+  /// or this span if nothing changes.
+  ///
+  /// The `cursor` tracks the current offset in the text buffer formed if the
+  /// contents of the [InlineSpan] tree were concatenated together starting
+  /// from the root [InlineSpan], as in
+  /// `toPlainText(includeSemanticsLabels: false)`, and the attributes that
+  /// apply there.
+  ///
+  /// An implementation moves the cursor over its own content, with
+  /// [TextAttributeCursor.consume] to get the styles for it or with
+  /// [TextAttributeCursor.skip] to leave it as it is, and then calls
+  /// [applyAttributesVisitor] on its children in order. It can do neither
+  /// once [TextAttributeCursor.isDone] is true, because nothing later in the
+  /// tree can be touched.
+  ///
+  /// The default implementation returns this span unchanged, and skips the
+  /// length of its plain text. Override it in a subclass that can show
+  /// attributes, to return a span of the same type.
+  ///
+  /// This method should not be directly called. Use [applyAttributes] instead.
+  @protected
+  InlineSpan applyAttributesVisitor(TextAttributeCursor cursor) {
+    cursor.skip(toPlainText(includeSemanticsLabels: false).length);
+    return this;
+  }
 
   /// In debug mode, throws an exception if the object is not in a
   /// valid configuration. Otherwise, returns true.

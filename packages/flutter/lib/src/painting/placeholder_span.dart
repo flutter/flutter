@@ -11,6 +11,7 @@ import 'package:flutter/foundation.dart';
 
 import 'basic_types.dart';
 import 'inline_span.dart';
+import 'text_attribute.dart';
 import 'text_painter.dart';
 import 'text_span.dart';
 import 'text_style.dart';
@@ -77,6 +78,14 @@ abstract class PlaceholderSpan extends InlineSpan {
   @override
   void computeSemanticsInformation(List<InlineSpanSemanticsInformation> collector) {
     collector.add(InlineSpanSemanticsInformation.placeholder);
+  }
+
+  /// [PlaceholderSpan]s are never changed by attributes. A placeholder is one
+  /// code unit in the text that the ranges of the attributes are in.
+  @override
+  InlineSpan applyAttributesVisitor(TextAttributeCursor cursor) {
+    cursor.skip(1);
+    return this;
   }
 
   @override
