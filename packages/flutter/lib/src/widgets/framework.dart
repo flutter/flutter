@@ -1753,8 +1753,35 @@ abstract class ParentDataWidget<T extends ParentData> extends ProxyWidget {
 /// To obtain the nearest instance of a particular type of inherited widget from
 /// a build context, use [BuildContext.dependOnInheritedWidgetOfExactType].
 ///
-/// Inherited widgets, when referenced in this way, will cause the consumer to
-/// rebuild when the inherited widget itself changes state.
+/// By default, widgets that depend on an inherited widget are notified via
+/// [Element.didChangeDependencies] (triggering [State.didChangeDependencies]
+/// before [State.build] for stateful widgets) and scheduled to rebuild when the
+/// parent provides a new instance with the same [key] and [updateShouldNotify]
+/// returns true. Subclasses such as [InheritedModel] can limit notifications to
+/// a subset of dependents.
+///
+/// An inherited widget does not manage its own state. To propagate updated
+/// information, a parent widget (typically a [StatefulWidget]) rebuilds and
+/// provides a new instance of the inherited widget. For data backed by a
+/// [Listenable] that notifies dependents without rebuilding the parent, see
+/// [InheritedNotifier]. Returning false from [updateShouldNotify] prevents
+/// dependent widgets from being notified of the update, but does not prevent
+/// them or other widgets in the subtree from rebuilding for other reasons.
+/// For example, widgets in the subtree may still rebuild when their parent
+/// rebuilds. However, if the parent rebuilds and reuses the same child widget
+/// instance (for example, a const widget, a cached widget, or a child passed
+/// into a wrapping [StatefulWidget]), Flutter skips updating that child while
+/// still rebuilding any notified dependents, including the child itself.
+/// See [Element.rebuild] for details.
+///
+/// {@tool dartpad}
+/// This example shows how to use a [StatefulWidget] to update an
+/// [InheritedWidget]'s data. The `FrogColorStateful` widget manages the
+/// color and rebuilds `FrogColor` when it changes, while forwarding its
+/// child widget to avoid unnecessarily recreating the child.
+///
+/// ** See code in examples/api/lib/widgets/framework/inherited_widget.0.dart **
+/// {@end-tool}
 ///
 /// {@youtube 560 315 https://www.youtube.com/watch?v=Zbm3hjPjQMk}
 ///
@@ -1899,10 +1926,12 @@ abstract class InheritedWidget extends ProxyWidget {
   /// Whether the framework should notify widgets that inherit from this widget.
   ///
   /// When this widget is rebuilt, sometimes we need to rebuild the widgets that
-  /// inherit from this widget but sometimes we do not. For example, if the data
-  /// held by this widget is the same as the data held by `oldWidget`, then we
-  /// do not need to rebuild the widgets that inherited the data held by
-  /// `oldWidget`.
+  /// inherit from this widget but sometimes we do not. Returning false skips
+  /// notifying dependents via [Element.didChangeDependencies], but does not stop
+  /// this widget's [child] subtree from rebuilding when the parent passes a new
+  /// [child] instance. For example, if the data held by this widget is the same
+  /// as the data held by `oldWidget`, then we do not need to rebuild the widgets
+  /// that inherited the data held by `oldWidget`.
   ///
   /// The framework distinguishes these cases by calling this function with the
   /// widget that previously occupied this location in the tree as an argument.
