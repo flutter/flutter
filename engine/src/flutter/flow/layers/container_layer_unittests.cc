@@ -515,6 +515,70 @@ TEST_F(ContainerLayerTest, OpacityInheritance) {
   EXPECT_EQ(context->renderable_state_flags, 0);
 }
 
+TEST_F(ContainerLayerTest, RenderableStateFlagsInheritance) {
+  class StateFlagLayer : public Layer {
+   public:
+    StateFlagLayer(const DlRect& bounds, int flags)
+        : bounds_(bounds), flags_(flags) {}
+
+    void Preroll(PrerollContext* context) override {
+      context->renderable_state_flags = flags_;
+      set_paint_bounds(bounds_);
+    }
+
+    void Paint(PaintContext& context) const override {}
+
+   private:
+    DlRect bounds_;
+    int flags_;
+  };
+
+  constexpr int kAllFlags = LayerStateStack::kCallerCanApplyOpacity |
+                            LayerStateStack::kCallerCanApplyColorFilter |
+                            LayerStateStack::kCallerCanApplyImageFilter;
+  PrerollContext* context = preroll_context();
+
+  // Single child preserves all renderable state flags.
+  auto single_all = std::make_shared<ContainerLayer>();
+  single_all->Add(std::make_shared<StateFlagLayer>(
+      DlRect::MakeLTRB(0, 0, 10, 10), kAllFlags));
+  single_all->Preroll(context);
+  EXPECT_EQ(context->renderable_state_flags, kAllFlags);
+  EXPECT_EQ(single_all->children_renderable_state_flags(), kAllFlags);
+
+  // Single child with bit 0 unset preserves higher flag bits.
+  auto single_cf_only = std::make_shared<ContainerLayer>();
+  single_cf_only->Add(std::make_shared<StateFlagLayer>(
+      DlRect::MakeLTRB(0, 0, 10, 10),
+      LayerStateStack::kCallerCanApplyColorFilter));
+  single_cf_only->Preroll(context);
+  EXPECT_EQ(context->renderable_state_flags,
+            LayerStateStack::kCallerCanApplyColorFilter);
+  EXPECT_EQ(single_cf_only->children_renderable_state_flags(),
+            LayerStateStack::kCallerCanApplyColorFilter);
+
+  // Multiple non-empty non-overlapping children only distribute opacity.
+  auto multi = std::make_shared<ContainerLayer>();
+  multi->Add(std::make_shared<StateFlagLayer>(DlRect::MakeLTRB(0, 0, 10, 10),
+                                              kAllFlags));
+  multi->Add(std::make_shared<StateFlagLayer>(
+      DlRect::MakeLTRB(20, 0, 30, 10),
+      LayerStateStack::kCallerCanApplyOpacity |
+          LayerStateStack::kCallerCanApplyColorFilter));
+  multi->Preroll(context);
+  EXPECT_EQ(context->renderable_state_flags,
+            LayerStateStack::kCallerCanApplyOpacity);
+  EXPECT_EQ(multi->children_renderable_state_flags(),
+            LayerStateStack::kCallerCanApplyOpacity);
+
+  // Overlapping children clear all renderable state flags.
+  multi->Add(std::make_shared<StateFlagLayer>(DlRect::MakeLTRB(5, 0, 25, 10),
+                                              kAllFlags));
+  multi->Preroll(context);
+  EXPECT_EQ(context->renderable_state_flags, 0);
+  EXPECT_EQ(multi->children_renderable_state_flags(), 0);
+}
+
 TEST_F(ContainerLayerTest, CollectionCacheableLayer) {
   DlPath child_path = DlPath::MakeRectLTRB(5.0f, 6.0f, 20.5f, 21.5f);
   DlPaint child_paint = DlPaint(DlColor::kGreen());

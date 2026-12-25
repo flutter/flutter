@@ -526,7 +526,8 @@ TEST_F(OpacityLayerTest, OpacityInheritanceThroughImageFilter) {
   PrerollContext* context = preroll_context();
   opacity_layer->Preroll(context);
   EXPECT_EQ(context->renderable_state_flags,
-            LayerStateStack::kCallerCanApplyOpacity);
+            LayerStateStack::kCallerCanApplyOpacity |
+                LayerStateStack::kCallerCanApplyColorFilter);
   EXPECT_TRUE(opacity_layer->children_can_accept_opacity());
 }
 
