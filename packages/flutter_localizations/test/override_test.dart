@@ -2,25 +2,58 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+import 'dart:ui' as ui;
+
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Locale;
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:intl/intl.dart' as intl;
+import 'package:intl4x/datetime_format.dart' as intl_datetime;
+import 'package:intl4x/locale.dart';
+import 'package:intl4x/number_format.dart' as intl_number;
 
 class FooMaterialLocalizations extends MaterialLocalizationEn {
-  FooMaterialLocalizations(Locale localeName, this.backButtonTooltip)
+  FooMaterialLocalizations(ui.Locale localeName, String backButtonTooltip)
+    : this._(localeName, backButtonTooltip, Locale.parse('en-US'));
+
+  FooMaterialLocalizations._(ui.Locale localeName, this.backButtonTooltip, Locale intlLocale)
     : super(
         localeName: localeName.toString(),
-        fullYearFormat: intl.DateFormat.y(),
-        compactDateFormat: intl.DateFormat.yMd(),
-        shortDateFormat: intl.DateFormat.yMMMd(),
-        mediumDateFormat: intl.DateFormat('E, MMM\u00a0d'),
-        longDateFormat: intl.DateFormat.yMMMMEEEEd(),
-        yearMonthFormat: intl.DateFormat.yMMMM(),
-        shortMonthDayFormat: intl.DateFormat.MMMd(),
-        decimalFormat: intl.NumberFormat.decimalPattern(),
-        twoDigitZeroPaddedFormat: intl.NumberFormat('00'),
+        fullYearFormat: intl_datetime.DateTimeFormat.year(
+          locale: intlLocale,
+          yearStyle: intl_datetime.YearStyle.full,
+        ),
+        compactDateFormat: intl_datetime.DateTimeFormat.yearMonthDay(
+          locale: intlLocale,
+          length: intl_datetime.DateTimeLength.short,
+          yearStyle: intl_datetime.YearStyle.full,
+        ),
+        shortDateFormat: intl_datetime.DateTimeFormat.yearMonthDay(
+          locale: intlLocale,
+          length: intl_datetime.DateTimeLength.medium,
+        ),
+        mediumDateFormat: intl_datetime.DateTimeFormat.monthDayWeekday(
+          locale: intlLocale,
+          length: intl_datetime.DateTimeLength.medium,
+        ),
+        longDateFormat: intl_datetime.DateTimeFormat.yearMonthDayWeekday(
+          locale: intlLocale,
+          length: intl_datetime.DateTimeLength.long,
+        ),
+        yearMonthFormat: intl_datetime.DateTimeFormat.yearMonth(
+          locale: intlLocale,
+          length: intl_datetime.DateTimeLength.long,
+        ),
+        shortMonthDayFormat: intl_datetime.DateTimeFormat.monthDay(
+          locale: intlLocale,
+          length: intl_datetime.DateTimeLength.medium,
+        ),
+        decimalFormat: intl_number.NumberFormat(locale: intlLocale),
+        twoDigitZeroPaddedFormat: intl_number.NumberFormat(
+          locale: intlLocale,
+          minimumIntegerDigits: 2,
+          useGrouping: intl_number.Grouping.never,
+        ),
       );
 
   @override
@@ -37,12 +70,12 @@ class FooMaterialLocalizationsDelegate extends LocalizationsDelegate<MaterialLoc
   final String backButtonTooltip;
 
   @override
-  bool isSupported(Locale locale) {
+  bool isSupported(ui.Locale locale) {
     return supportedLanguage == 'allLanguages' || locale.languageCode == supportedLanguage;
   }
 
   @override
-  Future<FooMaterialLocalizations> load(Locale locale) {
+  Future<FooMaterialLocalizations> load(ui.Locale locale) {
     return SynchronousFuture<FooMaterialLocalizations>(
       FooMaterialLocalizations(locale, backButtonTooltip),
     );
@@ -53,11 +86,14 @@ class FooMaterialLocalizationsDelegate extends LocalizationsDelegate<MaterialLoc
 }
 
 Widget buildFrame({
-  Locale? locale,
+  ui.Locale? locale,
   Iterable<LocalizationsDelegate<dynamic>> delegates = GlobalMaterialLocalizations.delegates,
   required WidgetBuilder buildContent,
   LocaleResolutionCallback? localeResolutionCallback,
-  Iterable<Locale> supportedLocales = const <Locale>[Locale('en', 'US'), Locale('es', 'ES')],
+  Iterable<ui.Locale> supportedLocales = const <ui.Locale>[
+    ui.Locale('en', 'US'),
+    ui.Locale('es', 'ES'),
+  ],
 }) {
   return MaterialApp(
     color: const Color(0xFFFFFFFF),
@@ -101,10 +137,10 @@ void main() {
   });
 
   testWidgets("Localizations.override widget tracks parent's locale", (WidgetTester tester) async {
-    Widget buildLocaleFrame(Locale locale) {
+    Widget buildLocaleFrame(ui.Locale locale) {
       return buildFrame(
         locale: locale,
-        supportedLocales: <Locale>[locale],
+        supportedLocales: <ui.Locale>[locale],
         buildContent: (BuildContext context) {
           return Localizations.override(
             context: context,
@@ -122,24 +158,24 @@ void main() {
       );
     }
 
-    await tester.pumpWidget(buildLocaleFrame(const Locale('en', 'US')));
+    await tester.pumpWidget(buildLocaleFrame(const ui.Locale('en', 'US')));
     expect(find.text('Back'), findsOneWidget);
 
-    await tester.pumpWidget(buildLocaleFrame(const Locale('de', 'DE')));
+    await tester.pumpWidget(buildLocaleFrame(const ui.Locale('de', 'DE')));
     expect(find.text('Zurück'), findsOneWidget);
 
-    await tester.pumpWidget(buildLocaleFrame(const Locale('zh', 'CN')));
+    await tester.pumpWidget(buildLocaleFrame(const ui.Locale('zh', 'CN')));
     expect(find.text('返回'), findsOneWidget);
   });
 
   testWidgets('Localizations.override widget with hardwired locale', (WidgetTester tester) async {
-    Widget buildLocaleFrame(Locale locale) {
+    Widget buildLocaleFrame(ui.Locale locale) {
       return buildFrame(
         locale: locale,
         buildContent: (BuildContext context) {
           return Localizations.override(
             context: context,
-            locale: const Locale('en', 'US'),
+            locale: const ui.Locale('en', 'US'),
             child: Builder(
               builder: (BuildContext context) {
                 // No MaterialLocalizations are defined for the Localizations.override
@@ -154,13 +190,13 @@ void main() {
       );
     }
 
-    await tester.pumpWidget(buildLocaleFrame(const Locale('en', 'US')));
+    await tester.pumpWidget(buildLocaleFrame(const ui.Locale('en', 'US')));
     expect(find.text('Back'), findsOneWidget);
 
-    await tester.pumpWidget(buildLocaleFrame(const Locale('de', 'DE')));
+    await tester.pumpWidget(buildLocaleFrame(const ui.Locale('de', 'DE')));
     expect(find.text('Back'), findsOneWidget);
 
-    await tester.pumpWidget(buildLocaleFrame(const Locale('zh', 'CN')));
+    await tester.pumpWidget(buildLocaleFrame(const ui.Locale('zh', 'CN')));
     expect(find.text('Back'), findsOneWidget);
   });
 
@@ -176,7 +212,7 @@ void main() {
           const FooMaterialLocalizationsDelegate(supportedLanguage: 'de', backButtonTooltip: 'DE'),
           GlobalCupertinoLocalizations.delegate,
         ],
-        supportedLocales: const <Locale>[Locale('en'), Locale('fr'), Locale('de')],
+        supportedLocales: const <ui.Locale>[ui.Locale('en'), ui.Locale('fr'), ui.Locale('de')],
         buildContent: (BuildContext context) {
           return Text(MaterialLocalizations.of(context).backButtonTooltip, key: textKey);
         },
@@ -202,7 +238,8 @@ void main() {
     await tester.pumpWidget(
       buildFrame(
         // Accept whatever locale we're given
-        localeResolutionCallback: (Locale? locale, Iterable<Locale> supportedLocales) => locale,
+        localeResolutionCallback: (ui.Locale? locale, Iterable<ui.Locale> supportedLocales) =>
+            locale,
         delegates: <LocalizationsDelegate<dynamic>>[
           const FooMaterialLocalizationsDelegate(supportedLanguage: 'allLanguages'),
           GlobalCupertinoLocalizations.delegate,
@@ -262,11 +299,11 @@ void main() {
 
     await tester.pumpWidget(
       buildFrame(
-        supportedLocales: <Locale>[
-          const Locale('en', 'US'),
-          const Locale('he', 'IL'),
-          const Locale('yi', 'IL'),
-          const Locale('id', 'JV'),
+        supportedLocales: <ui.Locale>[
+          const ui.Locale('en', 'US'),
+          const ui.Locale('he', 'IL'),
+          const ui.Locale('yi', 'IL'),
+          const ui.Locale('id', 'JV'),
         ],
         buildContent: (BuildContext context) {
           return Text('${Localizations.localeOf(context)}', key: textKey);

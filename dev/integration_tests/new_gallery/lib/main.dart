@@ -5,7 +5,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart' show timeDilation;
-import 'package:flutter_localized_locales/flutter_localized_locales.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 import 'constants.dart';
@@ -52,10 +51,7 @@ class GalleryApp extends StatelessWidget {
             themeMode: options.themeMode,
             theme: GalleryThemeData.lightThemeData.copyWith(platform: options.platform),
             darkTheme: GalleryThemeData.darkThemeData.copyWith(platform: options.platform),
-            localizationsDelegates: const <LocalizationsDelegate<Object?>>[
-              ...GalleryLocalizations.localizationsDelegates,
-              LocaleNamesLocalizationsDelegate(),
-            ],
+            localizationsDelegates: GalleryLocalizations.localizationsDelegates,
             initialRoute: initialRoute,
             supportedLocales: GalleryLocalizations.supportedLocales,
             locale: options.locale,

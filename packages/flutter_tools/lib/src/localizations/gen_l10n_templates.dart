@@ -2,13 +2,12 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-const fileTemplate = '''
+const fileTemplate = r'''
 @(header)import 'dart:async';
 
 @(requiresFoundationImport)
 import 'package:flutter/widgets.dart';
 @(localizationsPackageImport)
-import 'package:intl/intl.dart' as intl;
 
 @(messageClassImports)
 
@@ -41,7 +40,7 @@ import 'package:intl/intl.dart' as intl;
 ///   # Internationalization support.
 ///   flutter_localizations:
 ///     sdk: flutter
-///   intl: any # Use the pinned version from flutter_localizations
+///   intl4x: any # Use the pinned version from flutter_localizations
 ///
 ///   # Rest of dependencies
 /// ```
@@ -66,7 +65,7 @@ import 'package:intl/intl.dart' as intl;
 /// be consistent with the languages listed in the @(class).supportedLocales
 /// property.
 abstract class @(class) {
-  @(class)(String locale) : localeName = intl.Intl.canonicalizedLocale(locale.toString());
+  @(class)(String locale) : localeName = _canonicalizedLocale(locale);
 
   final String localeName;
 
@@ -98,30 +97,35 @@ abstract class @(class) {
 @(methods)}
 
 @(delegateClass)
+
+String _canonicalizedLocale(String locale) {
+  if (locale == 'C') {
+    return 'en_ISO';
+  }
+  if (locale.length < 5) {
+    return locale;
+  }
+  final int separatorIndex;
+  if (locale[2] == '-' || locale[2] == '_') {
+    separatorIndex = 2;
+  } else if (locale[3] == '-' || locale[3] == '_') {
+    separatorIndex = 3;
+  } else {
+    return locale;
+  }
+  final String language = locale.substring(0, separatorIndex);
+  final String region = locale.substring(separatorIndex + 1);
+  return '${language}_${region.length <= 3 ? region.toUpperCase() : region}';
+}
 ''';
 
-const numberFormatPositionalTemplate = '''
-    final intl.NumberFormat @(placeholder)NumberFormat = intl.NumberFormat.@(format)(localeName);
-    final String @(placeholder)String = @(placeholder)NumberFormat.format(@(placeholder));
-''';
-
-const numberFormatNamedTemplate = '''
-    final intl.NumberFormat @(placeholder)NumberFormat = intl.NumberFormat.@(format)(
-      locale: localeName,
-      @(parameters)
-    );
+const numberFormatTemplate = '''
+    final intl_number.NumberFormat @(placeholder)NumberFormat = @(formatter);
     final String @(placeholder)String = @(placeholder)NumberFormat.format(@(placeholder));
 ''';
 
 const dateFormatTemplate = '''
-    final intl.DateFormat @(placeholder)DateFormat = intl.DateFormat.@(format)(localeName)@(addedFormats);
-    final String @(placeholder)String = @(placeholder)DateFormat.format(@(placeholder));
-''';
-
-const dateFormatAddFormatTemplate = '''.add_@(format)()''';
-
-const dateFormatCustomTemplate = '''
-    final intl.DateFormat @(placeholder)DateFormat = intl.DateFormat(@(format), localeName);
+    final @(formatterType) @(placeholder)DateFormat = @(formatter);
     final String @(placeholder)String = @(placeholder)DateFormat.format(@(placeholder));
 ''';
 
@@ -146,34 +150,28 @@ const methodWithNamedParameterTemplate = '''
   }''';
 
 const pluralVariableTemplate = '''
-    String @(varName) = @(explicitPluralCases)intl.Intl.pluralLogic(
+    String @(varName) = intl_plural.PluralRules(locale: this._intlLocale).select(
       @(count),
-      locale: localeName,
 @(pluralLogicArgs)
     );''';
 
 const selectVariableTemplate = '''
-    String @(varName) = intl.Intl.selectLogic(
-      @(choice),
-      {
+    String @(varName) = switch (@(choice).split('.').last) {
 @(selectCases)
-      },
-    );''';
+    };''';
 
 const dateVariableTemplate = '''
-    String @(varName) = intl.DateFormat.@(formatType)(localeName).format(@(argument));''';
+    String @(varName) = @(formatter).format(@(argument));''';
 
 const classFileTemplate = '''
-@(header)// ignore: unused_import
-import 'package:intl/intl.dart' as intl;
-import '@(fileName)';
+@(header)@(intlImports)import '@(fileName)';
 
 // ignore_for_file: type=lint
 
 /// The translations for @(language) (`@(localeName)`).
 class @(class) extends @(baseClass) {
   @(class)([String locale = '@(localeName)']) : super(locale);
-
+@(intlLocaleField)
 @(methods)
 }
 @(subclasses)''';

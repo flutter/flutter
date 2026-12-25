@@ -394,14 +394,6 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "6.0.0"
-  flutter_localized_locales:
-    dependency: "direct main"
-    description:
-      name: flutter_localized_locales
-      sha256: "478d10535edf07292e34cb4c757882edeeaf96d5e3dbb04b42733038bd41dd3f"
-      url: "https://pub.dev"
-    source: hosted
-    version: "2.0.5"
   flutter_staggered_grid_view:
     dependency: "direct main"
     description:
@@ -567,6 +559,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "4.1.3"
+  icu4x:
+    dependency: transitive
+    description:
+      name: icu4x
+      sha256: "33c0a3129925f0c7d7d3f6118ae6d8e67b8d78ace257d3252b767b77680cadaa"
+      url: "https://pub.dev"
+    source: hosted
+    version: "2.4.0"
   image:
     dependency: transitive
     description:
@@ -576,13 +576,21 @@ packages:
     source: hosted
     version: "4.3.0"
   intl:
-    dependency: "direct main"
+    dependency: transitive
     description:
       name: intl
       sha256: "1ca20c894b1717686a2319b8548763d812bc0aabdac580420a44c5178c57a867"
       url: "https://pub.dev"
     source: hosted
     version: "0.20.3"
+  intl4x:
+    dependency: "direct main"
+    description:
+      name: intl4x
+      sha256: "881d82c42771e6fe88ca368eb795ecb296f3305ca6da3d840fe96adc2d6d5cba"
+      url: "https://pub.dev"
+    source: hosted
+    version: "1.1.0"
   io:
     dependency: "direct main"
     description:
@@ -1140,6 +1148,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "0.6.22"
+  timezone:
+    dependency: transitive
+    description:
+      name: timezone
+      sha256: "9f4e5a1a0e4fef7dd3424842c0575db01bfb7a11730e8d55753fcd5c5c98767b"
+      url: "https://pub.dev"
+    source: hosted
+    version: "0.11.2"
   typed_data:
     dependency: "direct main"
     description:

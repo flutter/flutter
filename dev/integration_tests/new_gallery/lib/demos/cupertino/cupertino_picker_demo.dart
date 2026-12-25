@@ -2,8 +2,8 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-import 'package:flutter/cupertino.dart';
-import 'package:intl/intl.dart';
+import 'package:flutter/cupertino.dart' hide Locale;
+import 'package:intl4x/datetime_format.dart';
 
 import '../../gallery_localizations.dart';
 
@@ -33,14 +33,15 @@ class _CupertinoPickerDemoState extends State<CupertinoPickerDemo> {
   static List<String> getDaysOfWeek([String? locale]) {
     final now = DateTime.now();
     final DateTime firstDayOfWeek = now.subtract(Duration(days: now.weekday - 1));
-    return List<int>.generate(7, (int index) => index)
-        .map(
-          (int value) => DateFormat(
-            DateFormat.WEEKDAY,
-            locale,
-          ).format(firstDayOfWeek.add(Duration(days: value))),
-        )
-        .toList();
+    final Locale parsedLocale = Locale.parse(locale ?? 'en-US');
+    final DateTimeFormatter formatter = DateTimeFormat.weekday(
+      locale: parsedLocale,
+      length: DateTimeLength.long,
+    );
+    return List<int>.generate(
+      7,
+      (int index) => index,
+    ).map((int value) => formatter.format(firstDayOfWeek.add(Duration(days: value)))).toList();
   }
 
   void _showDemoPicker({required BuildContext context, required Widget child}) {
@@ -73,7 +74,10 @@ class _CupertinoPickerDemoState extends State<CupertinoPickerDemo> {
           children: <Widget>[
             Text(GalleryLocalizations.of(context)!.demoCupertinoPickerDate),
             Text(
-              DateFormat.yMMMMd().format(date),
+              DateTimeFormat.yearMonthDay(
+                locale: Locale.parse(Localizations.localeOf(context).toLanguageTag()),
+                length: DateTimeLength.long,
+              ).format(date),
               style: const TextStyle(color: CupertinoColors.inactiveGray),
             ),
           ],
@@ -105,7 +109,10 @@ class _CupertinoPickerDemoState extends State<CupertinoPickerDemo> {
           children: <Widget>[
             Text(GalleryLocalizations.of(context)!.demoCupertinoPickerTime),
             Text(
-              DateFormat.jm().format(time),
+              DateTimeFormat.time(
+                locale: Locale.parse(Localizations.localeOf(context).toLanguageTag()),
+                timePrecision: TimePrecision.minute,
+              ).format(time),
               style: const TextStyle(color: CupertinoColors.inactiveGray),
             ),
           ],
@@ -137,7 +144,11 @@ class _CupertinoPickerDemoState extends State<CupertinoPickerDemo> {
             Text(GalleryLocalizations.of(context)!.demoCupertinoPickerDateTime),
             Flexible(
               child: Text(
-                DateFormat.yMMMd().add_jm().format(dateTime),
+                DateTimeFormat.yearMonthDayTime(
+                  locale: Locale.parse(Localizations.localeOf(context).toLanguageTag()),
+                  length: DateTimeLength.medium,
+                  timePrecision: TimePrecision.minute,
+                ).format(dateTime),
                 style: const TextStyle(color: CupertinoColors.inactiveGray),
               ),
             ),

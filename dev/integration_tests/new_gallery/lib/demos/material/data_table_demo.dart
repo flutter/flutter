@@ -2,8 +2,8 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-import 'package:flutter/material.dart';
-import 'package:intl/intl.dart';
+import 'package:flutter/material.dart' hide Locale;
+import 'package:intl4x/number_format.dart';
 
 import '../../data/gallery_options.dart';
 import '../../gallery_localizations.dart';
@@ -481,9 +481,12 @@ class _DessertDataSource extends DataTableSource {
 
   @override
   DataRow? getRow(int index) {
-    final format = NumberFormat.decimalPercentPattern(
-      locale: GalleryOptions.of(context).locale.toString(),
-      decimalDigits: 0,
+    // TODO(mosuem): NumberFormat.percent is not implemented on native yet.
+    final format = NumberFormat.percent(
+      locale: Locale.parse(
+        (GalleryOptions.of(context).locale ?? Localizations.localeOf(context)).toLanguageTag(),
+      ),
+      digits: const Digits.withFractionDigits(minimum: 0, maximum: 0),
     );
     assert(index >= 0);
     if (index >= _desserts.length) {

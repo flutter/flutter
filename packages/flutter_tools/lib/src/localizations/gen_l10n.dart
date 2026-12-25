@@ -137,6 +137,226 @@ List<String> generateMethodParameters(
 
 // Similar to above, but is used for passing arguments into helper functions.
 
+// Tracks which package:intl4x libraries are referenced in a generated language
+// file so unused imports (and the lazy `_intlLocale` field) are omitted.
+class _Intl4xUsage {
+  bool needsDatetime = false;
+  bool needsNumber = false;
+  bool needsPlural = false;
+
+  bool get needsLocale => needsDatetime || needsNumber || needsPlural;
+}
+
+final _iso4217CurrencyCodePattern = RegExp(r'^[a-zA-Z]{3}$');
+
+// Maps package:intl DateFormat skeleton names (or '+'-joined date+time pairs)
+// to package:intl4x DateTimeFormat expressions and their return types.
+//
+// TODO(mosuem): Remaining unmapped skeletons not yet exposed by intl4x 1.1.0:
+// - Single-part (11 of 41): quarters (`QQQ`, `QQQQ`, `yQQQ`, `yQQQQ`),
+//   standalone minute/second (`m`, `ms`, `s`), and ambient-timezone skeletons
+//   (`jmv`, `jmz`, `jv`, `jz`, which need an explicit IANA zone ID in intl4x).
+// - 2-part '+' pairs: `MEd`/`MMMEd`/`MMMMEEEEd` + time, `E`/`EEEE` + time, and
+//   `d` + time (available in icu4x as `mdet`/`et`/`dt`/`det`, not yet wrapped
+//   in intl4x), plus `yM`/`yMMM`/`yMMMM` + time, `M`/`y` + time, reversed
+//   `time + date`, and `date + date`.
+// - 3+ part '+' combinations (e.g. `yMMMMEEEEd+QQQQ+Hm`).
+({String type, String expr})? _intl4xDateFormatter(List<String> formatParts) {
+  const standalone = 'intl_datetime.DateTimeFormatterStandalone';
+  const regular = 'intl_datetime.DateTimeFormatter';
+
+  if (formatParts.length == 1) {
+    return switch (formatParts.single) {
+      'd' => (type: regular, expr: 'intl_datetime.DateTimeFormat.day(locale: this._intlLocale)'),
+      'E' => (
+        type: regular,
+        expr: 'intl_datetime.DateTimeFormat.weekday(locale: this._intlLocale, length: intl_datetime.DateTimeLength.short)',
+      ),
+      'EEEE' => (
+        type: regular,
+        expr: 'intl_datetime.DateTimeFormat.weekday(locale: this._intlLocale, length: intl_datetime.DateTimeLength.long)',
+      ),
+      'M' => (
+        type: standalone,
+        expr: 'intl_datetime.DateTimeFormat.month(locale: this._intlLocale, length: intl_datetime.DateTimeLength.short)',
+      ),
+      // TODO(mosuem): intl4x 1.1.0 DateTimeFormat.month has no standalone vs.
+      // format-context distinction, so LLL/MMM and LLLL/MMMM map identically.
+      'LLL' || 'MMM' => (
+        type: standalone,
+        expr: 'intl_datetime.DateTimeFormat.month(locale: this._intlLocale, length: intl_datetime.DateTimeLength.medium)',
+      ),
+      'LLLL' || 'MMMM' => (
+        type: standalone,
+        expr: 'intl_datetime.DateTimeFormat.month(locale: this._intlLocale, length: intl_datetime.DateTimeLength.long)',
+      ),
+      'Md' => (
+        type: regular,
+        expr: 'intl_datetime.DateTimeFormat.monthDay(locale: this._intlLocale, length: intl_datetime.DateTimeLength.short)',
+      ),
+      'MMMd' => (
+        type: regular,
+        expr: 'intl_datetime.DateTimeFormat.monthDay(locale: this._intlLocale, length: intl_datetime.DateTimeLength.medium)',
+      ),
+      'MMMMd' => (
+        type: regular,
+        expr: 'intl_datetime.DateTimeFormat.monthDay(locale: this._intlLocale, length: intl_datetime.DateTimeLength.long)',
+      ),
+      'MEd' => (
+        type: regular,
+        expr: 'intl_datetime.DateTimeFormat.monthDayWeekday(locale: this._intlLocale, length: intl_datetime.DateTimeLength.short)',
+      ),
+      'MMMEd' => (
+        type: regular,
+        expr: 'intl_datetime.DateTimeFormat.monthDayWeekday(locale: this._intlLocale, length: intl_datetime.DateTimeLength.medium)',
+      ),
+      'MMMMEEEEd' => (
+        type: regular,
+        expr: 'intl_datetime.DateTimeFormat.monthDayWeekday(locale: this._intlLocale, length: intl_datetime.DateTimeLength.long)',
+      ),
+      'y' => (
+        type: standalone,
+        expr: 'intl_datetime.DateTimeFormat.year(locale: this._intlLocale, yearStyle: intl_datetime.YearStyle.full)',
+      ),
+      'yM' => (
+        type: regular,
+        expr: 'intl_datetime.DateTimeFormat.yearMonth(locale: this._intlLocale, length: intl_datetime.DateTimeLength.short, yearStyle: intl_datetime.YearStyle.full)',
+      ),
+      'yMMM' => (
+        type: regular,
+        expr: 'intl_datetime.DateTimeFormat.yearMonth(locale: this._intlLocale, length: intl_datetime.DateTimeLength.medium)',
+      ),
+      'yMMMM' => (
+        type: regular,
+        expr: 'intl_datetime.DateTimeFormat.yearMonth(locale: this._intlLocale, length: intl_datetime.DateTimeLength.long)',
+      ),
+      'yMd' => (
+        type: regular,
+        expr: 'intl_datetime.DateTimeFormat.yearMonthDay(locale: this._intlLocale, length: intl_datetime.DateTimeLength.short, yearStyle: intl_datetime.YearStyle.full)',
+      ),
+      'yMMMd' => (
+        type: regular,
+        expr: 'intl_datetime.DateTimeFormat.yearMonthDay(locale: this._intlLocale, length: intl_datetime.DateTimeLength.medium)',
+      ),
+      'yMMMMd' => (
+        type: regular,
+        expr: 'intl_datetime.DateTimeFormat.yearMonthDay(locale: this._intlLocale, length: intl_datetime.DateTimeLength.long)',
+      ),
+      'yMEd' => (
+        type: regular,
+        expr: 'intl_datetime.DateTimeFormat.yearMonthDayWeekday(locale: this._intlLocale, length: intl_datetime.DateTimeLength.short, yearStyle: intl_datetime.YearStyle.full)',
+      ),
+      'yMMMEd' => (
+        type: regular,
+        expr: 'intl_datetime.DateTimeFormat.yearMonthDayWeekday(locale: this._intlLocale, length: intl_datetime.DateTimeLength.medium)',
+      ),
+      'yMMMMEEEEd' => (
+        type: regular,
+        expr: 'intl_datetime.DateTimeFormat.yearMonthDayWeekday(locale: this._intlLocale, length: intl_datetime.DateTimeLength.long)',
+      ),
+      'H' => (
+        type: regular,
+        expr: 'intl_datetime.DateTimeFormat.time(locale: this._intlLocale.withClockStyle(intl_datetime.ClockStyle.zeroToTwentyThree), timePrecision: intl_datetime.TimePrecision.hour)',
+      ),
+      'Hm' => (
+        type: regular,
+        expr: 'intl_datetime.DateTimeFormat.time(locale: this._intlLocale.withClockStyle(intl_datetime.ClockStyle.zeroToTwentyThree), timePrecision: intl_datetime.TimePrecision.minute)',
+      ),
+      'Hms' => (
+        type: regular,
+        expr: 'intl_datetime.DateTimeFormat.time(locale: this._intlLocale.withClockStyle(intl_datetime.ClockStyle.zeroToTwentyThree), timePrecision: intl_datetime.TimePrecision.second)',
+      ),
+      'j' => (
+        type: regular,
+        expr: 'intl_datetime.DateTimeFormat.time(locale: this._intlLocale, timePrecision: intl_datetime.TimePrecision.hour)',
+      ),
+      'jm' => (
+        type: regular,
+        expr: 'intl_datetime.DateTimeFormat.time(locale: this._intlLocale, timePrecision: intl_datetime.TimePrecision.minute)',
+      ),
+      'jms' => (
+        type: regular,
+        expr: 'intl_datetime.DateTimeFormat.time(locale: this._intlLocale, timePrecision: intl_datetime.TimePrecision.second)',
+      ),
+      _ => null,
+    };
+  }
+
+  // Handle common date + time '+'-joined pairs.
+  if (formatParts.length == 2) {
+    final String datePart = formatParts[0];
+    final String timePart = formatParts[1];
+    final ({String precision, bool force24h})? timeInfo = switch (timePart) {
+      'H' => (precision: 'intl_datetime.TimePrecision.hour', force24h: true),
+      'Hm' => (precision: 'intl_datetime.TimePrecision.minute', force24h: true),
+      'Hms' => (precision: 'intl_datetime.TimePrecision.second', force24h: true),
+      'j' => (precision: 'intl_datetime.TimePrecision.hour', force24h: false),
+      'jm' => (precision: 'intl_datetime.TimePrecision.minute', force24h: false),
+      'jms' => (precision: 'intl_datetime.TimePrecision.second', force24h: false),
+      _ => null,
+    };
+    if (timeInfo != null) {
+      final localeExpr = timeInfo.force24h
+          ? 'this._intlLocale.withClockStyle(intl_datetime.ClockStyle.zeroToTwentyThree)'
+          : 'this._intlLocale';
+      final ({String fn, String length, bool fullYear})? dateInfo = switch (datePart) {
+        'Md' => (fn: 'monthDayTime', length: 'intl_datetime.DateTimeLength.short', fullYear: false),
+        'MMMd' => (
+          fn: 'monthDayTime',
+          length: 'intl_datetime.DateTimeLength.medium',
+          fullYear: false,
+        ),
+        'MMMMd' => (
+          fn: 'monthDayTime',
+          length: 'intl_datetime.DateTimeLength.long',
+          fullYear: false,
+        ),
+        'yMd' => (
+          fn: 'yearMonthDayTime',
+          length: 'intl_datetime.DateTimeLength.short',
+          fullYear: true,
+        ),
+        'yMMMd' => (
+          fn: 'yearMonthDayTime',
+          length: 'intl_datetime.DateTimeLength.medium',
+          fullYear: false,
+        ),
+        'yMMMMd' => (
+          fn: 'yearMonthDayTime',
+          length: 'intl_datetime.DateTimeLength.long',
+          fullYear: false,
+        ),
+        'yMEd' => (
+          fn: 'yearMonthDayWeekdayTime',
+          length: 'intl_datetime.DateTimeLength.short',
+          fullYear: true,
+        ),
+        'yMMMEd' => (
+          fn: 'yearMonthDayWeekdayTime',
+          length: 'intl_datetime.DateTimeLength.medium',
+          fullYear: false,
+        ),
+        'yMMMMEEEEd' => (
+          fn: 'yearMonthDayWeekdayTime',
+          length: 'intl_datetime.DateTimeLength.long',
+          fullYear: false,
+        ),
+        _ => null,
+      };
+      if (dateInfo != null) {
+        final yearStyleArg = dateInfo.fullYear ? ', yearStyle: intl_datetime.YearStyle.full' : '';
+        return (
+          type: regular,
+          expr:
+              'intl_datetime.DateTimeFormat.${dateInfo.fn}(locale: $localeExpr, length: ${dateInfo.length}, timePrecision: ${timeInfo.precision}$yearStyleArg)',
+        );
+      }
+    }
+  }
+
+  return null;
+}
+
 String generateDateFormattingLogic(Message message, LocaleInfo locale) {
   if (message.templatePlaceholders.isEmpty) {
     return '@(none)';
@@ -152,9 +372,7 @@ String generateDateFormattingLogic(Message message, LocaleInfo locale) {
             'For the message "${message.resourceId}" the placeholder "${placeholder.name}" has its "type" resource attribute set to '
             'the type "${placeholder.type}" in locale "$locale". To properly resolve for the right '
             '${placeholder.type} format, the "format" attribute needs to be set '
-            'to determine which DateFormat to use. \n'
-            "Check the intl library's DateFormat class constructors for allowed "
-            'date formats.',
+            'to determine which DateTimeFormat to use.',
           );
         }
         final bool? isCustomDateFormat = placeholder.isCustomDateFormat;
@@ -164,41 +382,151 @@ String generateDateFormattingLogic(Message message, LocaleInfo locale) {
             throw L10nException(
               'For the message "${message.resourceId}" the date format "$placeholderFormat" for placeholder '
               '${placeholder.name} contains at least one invalid date format in locale "$locale". '
-              'Ensure all date formats joined by a "+" character have '
-              'a corresponding DateFormat constructor.\n Check the intl '
-              "library's DateFormat class constructors for allowed date formats.",
+              'Ensure all date formats joined by a "+" character are valid date format skeletons.',
             );
           }
 
           throw L10nException(
             'For the message "${message.resourceId}" the date format "$placeholderFormat" for placeholder '
-            '${placeholder.name} does not have a corresponding DateFormat '
-            'constructor in locale "$locale". Check the intl library\'s DateFormat class '
-            'constructors for allowed date formats, or set "isCustomDateFormat" attribute '
-            'to "true".',
+            '${placeholder.name} is not a recognized date format skeleton in locale "$locale".',
           );
         }
         if (placeholder.hasValidDateFormat) {
-          // The first format is the main format, and the rest are added formats.
-          final List<String> formatParts = placeholder.dateFormatParts;
-          final String mainFormat = formatParts.first;
-          final List<String> addedFormats = formatParts.skip(1).toList();
-
-          final String addedFormatsString = addedFormats.map((String addFormat) {
-            return dateFormatAddFormatTemplate.replaceAll('@(format)', addFormat);
-          }).join();
-
-          return dateFormatTemplate
-              .replaceAll('@(placeholder)', placeholder.name)
-              .replaceAll('@(format)', mainFormat)
-              .replaceAll('@(addedFormats)', addedFormatsString);
+          final ({String type, String expr})? mapped = _intl4xDateFormatter(
+            placeholder.dateFormatParts,
+          );
+          if (mapped != null) {
+            return dateFormatTemplate
+                .replaceAll('@(formatterType)', mapped.type)
+                .replaceAll('@(placeholder)', placeholder.name)
+                .replaceAll('@(formatter)', mapped.expr);
+          }
+          // TODO(mosuem): Unsupported date skeleton (e.g. QQQ/QQQQ/yQQQ/yQQQQ,
+          // standalone m/ms/s, ambient timezone jmv/jmz/jv/jz, or multi-part '+').
+          throw L10nException(
+            'For the message "${message.resourceId}" the date format "$placeholderFormat" for placeholder '
+            '${placeholder.name} is not yet supported by package:intl4x in locale "$locale".',
+          );
         }
-        return dateFormatCustomTemplate
-            .replaceAll('@(placeholder)', placeholder.name)
-            .replaceAll('@(format)', "'${generateString(placeholderFormat)}'");
+        // TODO(mosuem): Custom date format patterns (isCustomDateFormat: true)
+        // are not supported by package:intl4x / ICU4X semantic skeletons.
+        throw L10nException(
+          'For the message "${message.resourceId}" custom date format "$placeholderFormat" for placeholder '
+          '${placeholder.name} is not supported by package:intl4x in locale "$locale".',
+        );
       });
 
   return formatStatements.isEmpty ? '@(none)' : formatStatements.join();
+}
+
+String _intl4xNumberFormatter(
+  String format,
+  List<OptionalParameter> optionalParameters,
+  Message message,
+  Placeholder placeholder,
+  LocaleInfo locale,
+) {
+  final params = <String, Object>{
+    for (final OptionalParameter p in optionalParameters) p.name: p.value,
+  };
+  final bool isCurrency = switch (format) {
+    'currency' || 'simpleCurrency' || 'compactCurrency' || 'compactSimpleCurrency' => true,
+    _ => false,
+  };
+  final bool supportsDecimalDigits =
+      isCurrency || format == 'decimalPatternDigits' || format == 'decimalPercentPattern';
+  final bool supportsSymbolInIntl = format == 'currency' || format == 'compactCurrency';
+
+  for (final String paramName in params.keys) {
+    if (paramName == 'customPattern') {
+      // TODO(mosuem): Custom number patterns are not supported by package:intl4x / ICU4X.
+      throw L10nException(
+        'For the message "${message.resourceId}" customPattern for placeholder '
+        '${placeholder.name} is not supported by package:intl4x in locale "$locale".',
+      );
+    }
+    if (paramName == 'symbol' && supportsSymbolInIntl) {
+      // TODO(mosuem): Custom currency symbol overrides are not supported by package:intl4x.
+      throw L10nException(
+        'For the message "${message.resourceId}" the "symbol" optional parameter for placeholder '
+        '${placeholder.name} is not supported by package:intl4x in locale "$locale". '
+        'Specify a 3-letter ISO 4217 currency code via "name" instead.',
+      );
+    }
+    final bool isSupported =
+        (paramName == 'name' && isCurrency) ||
+        (paramName == 'decimalDigits' && supportsDecimalDigits);
+    if (!isSupported) {
+      throw L10nException(
+        'For the message "${message.resourceId}" the optional parameter "$paramName" for '
+        'placeholder ${placeholder.name} with number format "$format" is not supported by '
+        'package:intl4x in locale "$locale".',
+      );
+    }
+  }
+
+  String? digitsArg;
+  if (params.containsKey('decimalDigits')) {
+    final Object decimalDigits = params['decimalDigits']!;
+    if (decimalDigits is! int || decimalDigits < 0 || decimalDigits > 20) {
+      throw L10nException(
+        'For the message "${message.resourceId}" the "decimalDigits" optional parameter for '
+        'placeholder ${placeholder.name} must be an integer between 0 and 20 in locale "$locale" '
+        '(got $decimalDigits).',
+      );
+    }
+    digitsArg =
+        'digits: const intl_number.Digits.withFractionDigits(minimum: $decimalDigits, maximum: $decimalDigits)';
+  }
+
+  String? currencyCode;
+  if (isCurrency) {
+    final Object? nameParam = params['name'];
+    if (nameParam == null) {
+      // TODO(mosuem): Support omitting `name` once package:intl4x provides
+      // locale default currency lookup (equivalent to DEF_CURRENCY_CODE).
+      throw L10nException(
+        'For the message "${message.resourceId}" the number format "$format" for placeholder '
+        '${placeholder.name} requires a 3-letter ISO 4217 currency code in '
+        'optionalParameters["name"] in locale "$locale".',
+      );
+    }
+    if (nameParam is! String || !_iso4217CurrencyCodePattern.hasMatch(nameParam)) {
+      throw L10nException(
+        'For the message "${message.resourceId}" the "name" optional parameter "$nameParam" for '
+        'placeholder ${placeholder.name} must be a 3-letter ISO 4217 currency code in '
+        'locale "$locale".',
+      );
+    }
+    currencyCode = "'${nameParam.toUpperCase()}'";
+  }
+
+  String args(List<String?> items) => items.whereType<String>().join(', ');
+  const localeArg = 'locale: this._intlLocale';
+
+  return switch (format) {
+    'decimalPattern' ||
+    'decimalPatternDigits' => 'intl_number.NumberFormat(${args(<String?>[localeArg, digitsArg])})',
+    'percentPattern' || 'decimalPercentPattern' =>
+      'intl_number.NumberFormat.percent(${args(<String?>[localeArg, digitsArg])})',
+    'compact' => 'intl_number.NumberFormat.compact($localeArg)',
+    'compactLong' =>
+      'intl_number.NumberFormat.compact($localeArg, compactDisplay: intl_number.CompactDisplay.long)',
+    'currency' =>
+      'intl_number.NumberFormat.currency(${args(<String?>[localeArg, 'currency: $currencyCode', 'currencyDisplay: intl_number.CurrencyDisplay.code', digitsArg])})',
+    'simpleCurrency' =>
+      'intl_number.NumberFormat.currency(${args(<String?>[localeArg, 'currency: $currencyCode', 'currencyDisplay: intl_number.CurrencyDisplay.narrowSymbol', digitsArg])})',
+    'compactCurrency' =>
+      'intl_number.NumberFormat.currency(${args(<String?>[localeArg, 'currency: $currencyCode', 'currencyDisplay: intl_number.CurrencyDisplay.code', 'notation: intl_number.CompactNotation()', digitsArg])})',
+    'compactSimpleCurrency' =>
+      'intl_number.NumberFormat.currency(${args(<String?>[localeArg, 'currency: $currencyCode', 'currencyDisplay: intl_number.CurrencyDisplay.narrowSymbol', 'notation: intl_number.CompactNotation()', digitsArg])})',
+    'scientificPattern' =>
+      'intl_number.NumberFormat($localeArg, notation: intl_number.ScientificNotation())',
+    _ => throw L10nException(
+      'For the message "${message.resourceId}" the number format $format for the ${placeholder.name} '
+      'placeholder is not supported by package:intl4x in locale "$locale".',
+    ),
+  };
 }
 
 String generateNumberFormattingLogic(Message message, LocaleInfo locale) {
@@ -214,31 +542,19 @@ String generateNumberFormattingLogic(Message message, LocaleInfo locale) {
         if (!placeholder.hasValidNumberFormat || placeholderFormat == null) {
           throw L10nException(
             'For the message "${message.resourceId}" the number format $placeholderFormat for the ${placeholder.name} '
-            'placeholder does not have a corresponding NumberFormat constructor in locale "$locale".\n'
-            "Check the intl library's NumberFormat class constructors for allowed "
-            'number formats.',
+            'placeholder is not a recognized number format in locale "$locale".',
           );
         }
-        final Iterable<String> parameters = placeholder.optionalParameters.map<String>((
-          OptionalParameter parameter,
-        ) {
-          if (parameter.value is num) {
-            return '${parameter.name}: ${parameter.value}';
-          } else {
-            return "${parameter.name}: '${generateString(parameter.value.toString())}'";
-          }
-        });
-
-        if (placeholder.hasNumberFormatWithParameters) {
-          return numberFormatNamedTemplate
-              .replaceAll('@(placeholder)', placeholder.name)
-              .replaceAll('@(format)', placeholderFormat)
-              .replaceAll('@(parameters)', parameters.join(',\n      '));
-        } else {
-          return numberFormatPositionalTemplate
-              .replaceAll('@(placeholder)', placeholder.name)
-              .replaceAll('@(format)', placeholderFormat);
-        }
+        final String formatter = _intl4xNumberFormatter(
+          placeholderFormat,
+          placeholder.optionalParameters,
+          message,
+          placeholder,
+          locale,
+        );
+        return numberFormatTemplate
+            .replaceAll('@(placeholder)', placeholder.name)
+            .replaceAll('@(formatter)', formatter);
       });
 
   return formatStatements.isEmpty ? '@(none)' : formatStatements.join();
@@ -1038,7 +1354,42 @@ class LocalizationsGenerator {
     String fileName,
     String header,
     LocaleInfo locale,
+    String subclasses,
+    String methods,
+    _Intl4xUsage usage,
   ) {
+    final bool needsLocale = usage.needsLocale;
+    final intlImports = StringBuffer();
+    if (usage.needsDatetime) {
+      intlImports.writeln("import 'package:intl4x/datetime_format.dart' as intl_datetime;");
+    }
+    if (needsLocale) {
+      intlImports.writeln("import 'package:intl4x/locale.dart' as intl_locale;");
+    }
+    if (usage.needsNumber) {
+      intlImports.writeln("import 'package:intl4x/number_format.dart' as intl_number;");
+    }
+    if (usage.needsPlural) {
+      intlImports.writeln("import 'package:intl4x/plural_rules.dart' as intl_plural;");
+    }
+    final intlLocaleField = needsLocale
+        ? '\n  late final intl_locale.Locale _intlLocale = intl_locale.Locale.parse(localeName);\n'
+        : '';
+
+    return classFileTemplate
+        .replaceAll('@(header)', header.isEmpty ? '' : '$header\n\n')
+        .replaceAll('@(intlImports)', intlImports.toString())
+        .replaceAll('@(language)', describeLocale(locale.toString()))
+        .replaceAll('@(baseClass)', className)
+        .replaceAll('@(fileName)', fileName)
+        .replaceAll('@(class)', '$className${locale.camelCase()}')
+        .replaceAll('@(localeName)', locale.toString())
+        .replaceAll('@(intlLocaleField)', intlLocaleField)
+        .replaceFirst('@(methods)', methods)
+        .replaceFirst('@(subclasses)', subclasses);
+  }
+
+  String _generateBaseClassMethods(LocaleInfo locale, _Intl4xUsage usage) {
     final Iterable<String> methods = _allMessages.map((Message message) {
       var localeWithFallback = locale;
       if (message.messages[locale] == null) {
@@ -1050,20 +1401,12 @@ class LocalizationsGenerator {
         // This means that we have already set hadErrors = true while constructing the Message.
         return '';
       }
-      return _generateMethod(message, localeWithFallback);
+      return _generateMethod(message, localeWithFallback, usage);
     });
-
-    return classFileTemplate
-        .replaceAll('@(header)', header.isEmpty ? '' : '$header\n\n')
-        .replaceAll('@(language)', describeLocale(locale.toString()))
-        .replaceAll('@(baseClass)', className)
-        .replaceAll('@(fileName)', fileName)
-        .replaceAll('@(class)', '$className${locale.camelCase()}')
-        .replaceAll('@(localeName)', locale.toString())
-        .replaceAll('@(methods)', methods.join('\n\n'));
+    return methods.join('\n\n');
   }
 
-  String _generateSubclass(String className, AppResourceBundle bundle) {
+  String _generateSubclass(String className, AppResourceBundle bundle, _Intl4xUsage usage) {
     final LocaleInfo locale = bundle.locale;
     final languageLocale = LocaleInfo.fromString(locale.languageCode);
     var parentLocale = languageLocale;
@@ -1092,7 +1435,7 @@ class LocalizationsGenerator {
 
     final Iterable<String> methods = _allMessages
         .where((Message message) => message.parsedMessages[locale] != null)
-        .map((Message message) => _generateMethod(message, locale));
+        .map((Message message) => _generateMethod(message, locale, usage));
 
     final bool hasRegionalSubclass =
         locale.scriptCode != null &&
@@ -1184,27 +1527,29 @@ class LocalizationsGenerator {
           '${fileName}_$locale.$fileExtension',
         );
 
-        // Generate the template for the base class file. Further string
-        // interpolation will be done to determine if there are
-        // subclasses that extend the base class.
-        final String languageBaseClassFile = _generateBaseClassFile(
-          className,
-          outputFileName,
-          header,
-          locale,
-        );
+        final usage = _Intl4xUsage();
+        final String baseMethods = _generateBaseClassMethods(locale, usage);
 
         // Every locale for the language except the base class.
         final List<LocaleInfo> localesForLanguage = getLocalesForLanguage(locale.languageCode);
 
         // Generate every subclass that is needed for the particular language
-        final Iterable<String> subclasses = localesForLanguage.map<String>((LocaleInfo locale) {
-          return _generateSubclass(className, _allBundles.bundleFor(locale)!);
-        });
+        // before emitting imports so `_intlLocale` and imports cover subclasses.
+        final String subclasses = localesForLanguage.map<String>((LocaleInfo locale) {
+          return _generateSubclass(className, _allBundles.bundleFor(locale)!, usage);
+        }).join();
 
-        _languageFileMap.putIfAbsent(languageMessageFile, () {
-          return languageBaseClassFile.replaceAll('@(subclasses)', subclasses.join());
-        });
+        final String languageBaseClassFile = _generateBaseClassFile(
+          className,
+          outputFileName,
+          header,
+          locale,
+          subclasses,
+          baseMethods,
+          usage,
+        );
+
+        _languageFileMap.putIfAbsent(languageMessageFile, () => languageBaseClassFile);
       }
     }
 
@@ -1285,7 +1630,7 @@ class LocalizationsGenerator {
         .replaceAll('\n\n\n', '\n\n');
   }
 
-  String _generateMethod(Message message, LocaleInfo locale) {
+  String _generateMethod(Message message, LocaleInfo locale, _Intl4xUsage usage) {
     try {
       final String translationForMessage = message.messages[locale]!;
       final Node node = message.parsedMessages[locale]!;
@@ -1365,6 +1710,10 @@ class LocalizationsGenerator {
                 pluralCase = pluralPart.children[0].value!;
                 pluralMessage = pluralPart.children[2];
               }
+              // PluralRules.select checks `exact` before CLDR rules (and
+              // `isInTest` returns `other` first). When
+              // `useExplicitPluralValues` is false, zero/one/two (and =0/=1/=2)
+              // populate both CLDR args and `exact` for Intl.pluralLogic parity.
               final int? explicitValue = useExplicitPluralValues && isExplicitValue
                   ? int.tryParse(pluralCase)
                   : null;
@@ -1397,7 +1746,18 @@ The plural cases must be one of "=0", "=1", "=2", "zero", "one", "two", "few", "
                   );
                 }
                 pluralLogicArgs[transformedPluralCase] =
-                    '      ${pluralCases[pluralCase]}: $pluralPartExpression,';
+                    '      $transformedPluralCase: $pluralPartExpression,';
+                if (!useExplicitPluralValues) {
+                  final int? legacyExactValue = switch (transformedPluralCase) {
+                    'zero' => 0,
+                    'one' => 1,
+                    'two' => 2,
+                    _ => null,
+                  };
+                  if (legacyExactValue != null) {
+                    explicitPluralArgs[legacyExactValue] = pluralPartExpression;
+                  }
+                }
               } else if (!suppressWarnings) {
                 logger.printWarning('''
 [${_inputFileNames[locale]}:${message.resourceId}] ICU Syntax Warning: The plural part specified below is overridden by a later plural part.
@@ -1405,35 +1765,32 @@ The plural cases must be one of "=0", "=1", "=2", "zero", "one", "two", "few", "
     ${Parser.indentForError(pluralPart.positionInMessage)}''');
               }
             }
+            if (explicitPluralArgs.isNotEmpty) {
+              final String exactEntries = explicitPluralArgs.entries
+                  .toList()
+                  .reversed
+                  .map((MapEntry<int, String> entry) => '        ${entry.key}: ${entry.value},')
+                  .join('\n');
+              pluralLogicArgs['exact'] = '      exact: <num, String>{\n$exactEntries\n      },';
+            }
+            usage.needsPlural = true;
             final String tempVarName = getTempVariableName();
             tempVariables.add(
               pluralVariableTemplate
                   .replaceAll('@(varName)', tempVarName)
                   .replaceAll('@(count)', identifier.value!)
-                  .replaceAll('@(pluralLogicArgs)', pluralLogicArgs.values.join('\n'))
                   // Must run last and only once, so message text is never rewritten.
-                  .replaceFirst(
-                    '@(explicitPluralCases)',
-                    explicitPluralArgs.entries
-                        .toList()
-                        .reversed
-                        .map(
-                          (MapEntry<int, String> entry) =>
-                              '${identifier.value!} == ${entry.key}\n        ? ${entry.value}\n        : ',
-                        )
-                        .join(),
-                  ),
+                  .replaceFirst('@(pluralLogicArgs)', pluralLogicArgs.values.join('\n')),
             );
             return '\$$tempVarName';
 
           case ST.selectExpr:
-            // Recall that pluralExpr are of the form
-            // pluralExpr := "{" ID "," "plural" "," pluralParts "}"
             assert(node.children[1].type == ST.identifier);
             assert(node.children[5].type == ST.selectParts);
 
             final Node identifier = node.children[1];
-            final selectLogicArgs = <String>[];
+            final selectLogicCases = <String, String>{};
+            String? otherCaseExpr;
             final Node selectParts = node.children[5];
             for (final Node selectPart in selectParts.children) {
               assert(
@@ -1444,8 +1801,17 @@ The plural cases must be one of "=0", "=1", "=2", "zero", "one", "two", "few", "
               final String selectCase = selectPart.children[0].value!;
               final Node selectMessage = selectPart.children[2];
               final String selectPartExpression = generateVariables(selectMessage);
-              selectLogicArgs.add("        '$selectCase': $selectPartExpression,");
+              if (selectPart.children[0].type == ST.other || selectCase == 'other') {
+                otherCaseExpr = selectPartExpression;
+              } else {
+                selectLogicCases[selectCase] = selectPartExpression;
+              }
             }
+            final selectLogicArgs = <String>[
+              for (final MapEntry<String, String> entry in selectLogicCases.entries)
+                "      '${generateString(entry.key)}' => ${entry.value},",
+              "      _ => ${otherCaseExpr ?? "''"},",
+            ];
             final String tempVarName = getTempVariableName();
             tempVariables.add(
               selectVariableTemplate
@@ -1460,25 +1826,35 @@ The plural cases must be one of "=0", "=1", "=2", "zero", "one", "two", "few", "
             assert(node.children[7].type == ST.identifier);
             final String identifierName = node.children[1].value!;
             final Node formatType = node.children[7];
-            // Check that formatType is a valid intl.DateFormat.
             if (!validDateFormats.contains(formatType.value)) {
               throw L10nParserException(
                 'For message "${message.resourceId}" the date format "${formatType.value!}" for placeholder '
-                '$identifierName does not have a corresponding DateFormat '
-                'constructor in locale "$locale"\n. Check the intl library\'s DateFormat class '
-                'constructors for allowed date formats, or set "isCustomDateFormat" attribute '
-                'to "true".',
+                '$identifierName is not a recognized date format skeleton in locale "$locale".',
                 _inputFileNames[locale]!,
                 message.resourceId,
                 translationForMessage,
                 formatType.positionInMessage,
               );
             }
+            final ({String type, String expr})? mapped = _intl4xDateFormatter(<String>[
+              formatType.value!,
+            ]);
+            if (mapped == null) {
+              throw L10nParserException(
+                'For message "${message.resourceId}" the date format "${formatType.value!}" for placeholder '
+                '$identifierName is not yet supported by package:intl4x in locale "$locale".',
+                _inputFileNames[locale]!,
+                message.resourceId,
+                translationForMessage,
+                formatType.positionInMessage,
+              );
+            }
+            usage.needsDatetime = true;
             final String tempVarName = getTempVariableName();
             tempVariables.add(
               dateVariableTemplate
                   .replaceAll('@(varName)', tempVarName)
-                  .replaceAll('@(formatType)', formatType.value!)
+                  .replaceAll('@(formatter)', mapped.expr)
                   .replaceAll('@(argument)', identifierName),
             );
             return '\$$tempVarName';
@@ -1490,14 +1866,22 @@ The plural cases must be one of "=0", "=1", "=2", "zero", "one", "two", "few", "
 
       final String messageString = generateVariables(node, isRoot: true);
       final tempVarLines = tempVariables.isEmpty ? '' : '${tempVariables.join('\n')}\n';
+      final String dateFormatting = generateDateFormattingLogic(message, locale);
+      if (dateFormatting != '@(none)') {
+        usage.needsDatetime = true;
+      }
+      final String numberFormatting = generateNumberFormattingLogic(message, locale);
+      if (numberFormatting != '@(none)') {
+        usage.needsNumber = true;
+      }
       return (useNamedParameters ? methodWithNamedParameterTemplate : methodTemplate)
           .replaceAll('@(name)', message.resourceId)
           .replaceAll(
             '@(parameters)',
             generateMethodParameters(message, locale, useNamedParameters).join(', '),
           )
-          .replaceAll('@(dateFormatting)', generateDateFormattingLogic(message, locale))
-          .replaceAll('@(numberFormatting)', generateNumberFormattingLogic(message, locale))
+          .replaceAll('@(dateFormatting)', dateFormatting)
+          .replaceAll('@(numberFormatting)', numberFormatting)
           .replaceAll('@(tempVars)', tempVarLines)
           .replaceAll('@(message)', messageString)
           .replaceAll('@(none)\n', '');

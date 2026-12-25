@@ -9,7 +9,7 @@ dependencies:
   flutter:
     sdk: flutter
   collection: any
-  intl: any
+  intl4x: any
   string_scanner: any
   url_launcher: any
   cupertino_icons: any
@@ -206,4 +206,4 @@ flutter:
       - asset: packages/flutter_gallery_assets/fonts/merriweather/Merriweather-Regular.ttf
       - asset: packages/flutter_gallery_assets/fonts/merriweather/Merriweather-Light.ttf
 
-# PUBSPEC CHECKSUM: cs2d7l
+# PUBSPEC CHECKSUM: r8ut2n

@@ -2,6 +2,7 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -13,6 +14,10 @@ import 'package:path/path.dart' as path;
 import '../test_utils.dart';
 
 final String rootDirectoryPath = Directory.current.path;
+
+const Map<Object?, Object?> _allowFormattingZone = <Object?, Object?>{#test.allowFormatting: true};
+
+T _withFormatting<T>(T Function() body) => runZoned(body, zoneValues: _allowFormattingZone);
 
 void main() {
   for (final String language in kMaterialSupportedLanguages) {
@@ -143,82 +148,86 @@ void main() {
     expect(localizations.expansionTileExpandedHint, 'double tap to collapse');
   });
 
-  testWidgets('spot check selectedRowCount translations', (WidgetTester tester) async {
-    MaterialLocalizations localizations = await GlobalMaterialLocalizations.delegate.load(
-      const Locale('en'),
-    );
-    expect(localizations.selectedRowCountTitle(0), 'No items selected');
-    expect(localizations.selectedRowCountTitle(1), '1 item selected');
-    expect(localizations.selectedRowCountTitle(2), '2 items selected');
-    expect(localizations.selectedRowCountTitle(3), '3 items selected');
-    expect(localizations.selectedRowCountTitle(5), '5 items selected');
-    expect(localizations.selectedRowCountTitle(10), '10 items selected');
-    expect(localizations.selectedRowCountTitle(15), '15 items selected');
-    expect(localizations.selectedRowCountTitle(29), '29 items selected');
-    expect(localizations.selectedRowCountTitle(10000), '10,000 items selected');
-    expect(localizations.selectedRowCountTitle(10019), '10,019 items selected');
-    expect(localizations.selectedRowCountTitle(123456789), '123,456,789 items selected');
+  testWidgets(
+    'spot check selectedRowCount translations',
+    (WidgetTester tester) => _withFormatting(() async {
+      MaterialLocalizations localizations = await GlobalMaterialLocalizations.delegate.load(
+        const Locale('en'),
+      );
+      expect(localizations.selectedRowCountTitle(0), 'No items selected');
+      expect(localizations.selectedRowCountTitle(1), '1 item selected');
+      expect(localizations.selectedRowCountTitle(2), '2 items selected');
+      expect(localizations.selectedRowCountTitle(3), '3 items selected');
+      expect(localizations.selectedRowCountTitle(5), '5 items selected');
+      expect(localizations.selectedRowCountTitle(10), '10 items selected');
+      expect(localizations.selectedRowCountTitle(15), '15 items selected');
+      expect(localizations.selectedRowCountTitle(29), '29 items selected');
+      expect(localizations.selectedRowCountTitle(10000), '10,000 items selected');
+      expect(localizations.selectedRowCountTitle(10019), '10,019 items selected');
+      expect(localizations.selectedRowCountTitle(123456789), '123,456,789 items selected');
 
-    localizations = await GlobalMaterialLocalizations.delegate.load(const Locale('es'));
-    expect(localizations.selectedRowCountTitle(0), 'No se han seleccionado elementos');
-    expect(localizations.selectedRowCountTitle(1), '1 elemento seleccionado');
-    expect(localizations.selectedRowCountTitle(2), '2 elementos seleccionados');
-    expect(localizations.selectedRowCountTitle(3), '3 elementos seleccionados');
-    expect(localizations.selectedRowCountTitle(5), '5 elementos seleccionados');
-    expect(localizations.selectedRowCountTitle(10), '10 elementos seleccionados');
-    expect(localizations.selectedRowCountTitle(15), '15 elementos seleccionados');
-    expect(localizations.selectedRowCountTitle(29), '29 elementos seleccionados');
-    expect(localizations.selectedRowCountTitle(10000), '10.000 elementos seleccionados');
-    expect(localizations.selectedRowCountTitle(10019), '10.019 elementos seleccionados');
-    expect(localizations.selectedRowCountTitle(123456789), '123.456.789 elementos seleccionados');
+      localizations = await GlobalMaterialLocalizations.delegate.load(const Locale('es'));
+      expect(localizations.selectedRowCountTitle(0), 'No se han seleccionado elementos');
+      expect(localizations.selectedRowCountTitle(1), '1 elemento seleccionado');
+      expect(localizations.selectedRowCountTitle(2), '2 elementos seleccionados');
+      expect(localizations.selectedRowCountTitle(3), '3 elementos seleccionados');
+      expect(localizations.selectedRowCountTitle(5), '5 elementos seleccionados');
+      expect(localizations.selectedRowCountTitle(10), '10 elementos seleccionados');
+      expect(localizations.selectedRowCountTitle(15), '15 elementos seleccionados');
+      expect(localizations.selectedRowCountTitle(29), '29 elementos seleccionados');
+      expect(localizations.selectedRowCountTitle(10000), '10.000 elementos seleccionados');
+      expect(localizations.selectedRowCountTitle(10019), '10.019 elementos seleccionados');
+      expect(localizations.selectedRowCountTitle(123456789), '123.456.789 elementos seleccionados');
 
-    localizations = await GlobalMaterialLocalizations.delegate.load(const Locale('ro'));
-    expect(localizations.selectedRowCountTitle(0), 'Nu există elemente selectate');
-    expect(localizations.selectedRowCountTitle(1), 'Un articol selectat');
-    expect(localizations.selectedRowCountTitle(2), '2 articole selectate');
-    expect(localizations.selectedRowCountTitle(3), '3 articole selectate');
-    expect(localizations.selectedRowCountTitle(5), '5 articole selectate');
-    expect(localizations.selectedRowCountTitle(10), '10 articole selectate');
-    expect(localizations.selectedRowCountTitle(15), '15 articole selectate');
-    expect(localizations.selectedRowCountTitle(29), '29 de articole selectate');
-    expect(localizations.selectedRowCountTitle(10000), '10.000 de articole selectate');
-    expect(localizations.selectedRowCountTitle(10019), '10.019 articole selectate');
-    expect(localizations.selectedRowCountTitle(123456789), '123.456.789 de articole selectate');
+      localizations = await GlobalMaterialLocalizations.delegate.load(const Locale('ro'));
+      expect(localizations.selectedRowCountTitle(0), 'Nu există elemente selectate');
+      expect(localizations.selectedRowCountTitle(1), 'Un articol selectat');
+      expect(localizations.selectedRowCountTitle(2), '2 articole selectate');
+      expect(localizations.selectedRowCountTitle(3), '3 articole selectate');
+      expect(localizations.selectedRowCountTitle(5), '5 articole selectate');
+      expect(localizations.selectedRowCountTitle(10), '10 articole selectate');
+      expect(localizations.selectedRowCountTitle(15), '15 articole selectate');
+      expect(localizations.selectedRowCountTitle(29), '29 de articole selectate');
+      expect(localizations.selectedRowCountTitle(10000), '10.000 de articole selectate');
+      expect(localizations.selectedRowCountTitle(10019), '10.019 articole selectate');
+      expect(localizations.selectedRowCountTitle(123456789), '123.456.789 de articole selectate');
 
-    localizations = await GlobalMaterialLocalizations.delegate.load(const Locale('km'));
-    expect(localizations.selectedRowCountTitle(0), 'បាន​ជ្រើស​រើស​ធាតុ 0');
-    expect(localizations.selectedRowCountTitle(1), 'បាន​ជ្រើស​រើស​ធាតុ 1');
-    expect(localizations.selectedRowCountTitle(2), 'បាន​ជ្រើស​រើស​ធាតុ 2');
-    expect(localizations.selectedRowCountTitle(10000), 'បាន​ជ្រើស​រើស​ធាតុ 10,000');
-    expect(localizations.selectedRowCountTitle(123456789), 'បាន​ជ្រើស​រើស​ធាតុ 123,456,789');
-  });
+      localizations = await GlobalMaterialLocalizations.delegate.load(const Locale('km'));
+      expect(localizations.selectedRowCountTitle(0), 'បាន​ជ្រើស​រើស​ធាតុ 0');
+      expect(localizations.selectedRowCountTitle(1), 'បាន​ជ្រើស​រើស​ធាតុ 1');
+      expect(localizations.selectedRowCountTitle(2), 'បាន​ជ្រើស​រើស​ធាតុ 2');
+      expect(localizations.selectedRowCountTitle(10000), 'បាន​ជ្រើស​រើស​ធាតុ 10,000');
+      expect(localizations.selectedRowCountTitle(123456789), 'បាន​ជ្រើស​រើស​ធាតុ 123,456,789');
+    }),
+  );
 
-  testWidgets('spot check formatMediumDate(), formatFullDate() translations', (
-    WidgetTester tester,
-  ) async {
-    MaterialLocalizations localizations = await GlobalMaterialLocalizations.delegate.load(
-      const Locale('en'),
-    );
-    expect(localizations.formatMediumDate(DateTime(2015, 7, 23)), 'Thu, Jul 23');
-    expect(localizations.formatFullDate(DateTime(2015, 7, 23)), 'Thursday, July 23, 2015');
+  testWidgets(
+    'spot check formatMediumDate(), formatFullDate() translations',
+    (WidgetTester tester) => _withFormatting(() async {
+      MaterialLocalizations localizations = await GlobalMaterialLocalizations.delegate.load(
+        const Locale('en'),
+      );
+      expect(localizations.formatMediumDate(DateTime(2015, 7, 23)), 'Thu, Jul 23');
+      expect(localizations.formatFullDate(DateTime(2015, 7, 23)), 'Thursday, July 23, 2015');
 
-    localizations = await GlobalMaterialLocalizations.delegate.load(const Locale('en', 'GB'));
-    expect(localizations.formatMediumDate(DateTime(2015, 7, 23)), 'Thu 23 Jul');
-    expect(localizations.formatFullDate(DateTime(2015, 7, 23)), 'Thursday, 23 July 2015');
+      localizations = await GlobalMaterialLocalizations.delegate.load(const Locale('en', 'GB'));
+      expect(localizations.formatMediumDate(DateTime(2015, 7, 23)), 'Thu 23 Jul');
+      expect(localizations.formatFullDate(DateTime(2015, 7, 23)), 'Thursday, 23 July 2015');
 
-    localizations = await GlobalMaterialLocalizations.delegate.load(const Locale('es'));
-    expect(localizations.formatMediumDate(DateTime(2015, 7, 23)), 'jue, 23 jul');
-    expect(localizations.formatFullDate(DateTime(2015, 7, 23)), 'jueves, 23 de julio de 2015');
+      localizations = await GlobalMaterialLocalizations.delegate.load(const Locale('es'));
+      expect(localizations.formatMediumDate(DateTime(2015, 7, 23)), 'jue, 23 jul');
+      expect(localizations.formatFullDate(DateTime(2015, 7, 23)), 'jueves, 23 de julio de 2015');
 
-    localizations = await GlobalMaterialLocalizations.delegate.load(const Locale('de'));
-    expect(localizations.formatMediumDate(DateTime(2015, 7, 23)), 'Do., 23. Juli');
-    expect(localizations.formatFullDate(DateTime(2015, 7, 23)), 'Donnerstag, 23. Juli 2015');
+      localizations = await GlobalMaterialLocalizations.delegate.load(const Locale('de'));
+      expect(localizations.formatMediumDate(DateTime(2015, 7, 23)), 'Do., 23. Juli');
+      expect(localizations.formatFullDate(DateTime(2015, 7, 23)), 'Donnerstag, 23. Juli 2015');
 
-    localizations = await GlobalMaterialLocalizations.delegate.load(const Locale('ru'));
-    expect(localizations.formatMediumDate(DateTime(2015, 7, 23)), 'чт, 23 июл.');
-    // The space before 'г.' is a narrow no-break space (U+202F).
-    expect(localizations.formatFullDate(DateTime(2015, 7, 23)), 'четверг, 23 июля 2015\u202fг.');
-  });
+      localizations = await GlobalMaterialLocalizations.delegate.load(const Locale('ru'));
+      expect(localizations.formatMediumDate(DateTime(2015, 7, 23)), 'чт, 23 июл.');
+      // The space before 'г.' is a narrow no-break space (U+202F).
+      expect(localizations.formatFullDate(DateTime(2015, 7, 23)), 'четверг, 23 июля 2015\u202fг.');
+    }),
+  );
 
   testWidgets('Chinese resolution', (WidgetTester tester) async {
     var locale = const Locale.fromSubtags(languageCode: 'zh');
@@ -554,15 +563,18 @@ void main() {
   });
 
   // Regression test for https://github.com/flutter/flutter/issues/110451.
-  testWidgets('Finnish translation for tab label', (WidgetTester tester) async {
-    const locale = Locale('fi');
-    expect(GlobalMaterialLocalizations.delegate.isSupported(locale), isTrue);
-    final MaterialLocalizations localizations = await GlobalMaterialLocalizations.delegate.load(
-      locale,
-    );
-    expect(localizations, isA<MaterialLocalizationFi>());
-    expect(localizations.tabLabel(tabIndex: 1, tabCount: 2), 'Välilehti 1 kautta 2');
-  });
+  testWidgets(
+    'Finnish translation for tab label',
+    (WidgetTester tester) => _withFormatting(() async {
+      const locale = Locale('fi');
+      expect(GlobalMaterialLocalizations.delegate.isSupported(locale), isTrue);
+      final MaterialLocalizations localizations = await GlobalMaterialLocalizations.delegate.load(
+        locale,
+      );
+      expect(localizations, isA<MaterialLocalizationFi>());
+      expect(localizations.tabLabel(tabIndex: 1, tabCount: 2), 'Välilehti 1 kautta 2');
+    }),
+  );
 
   // Regression test for https://github.com/flutter/flutter/issues/138728.
   testWidgets('Share button label on Material', (WidgetTester tester) async {

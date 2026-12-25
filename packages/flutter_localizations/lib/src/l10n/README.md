@@ -17,7 +17,8 @@ The Material and Cupertino libraries use
 [Application Resource Bundle](https://github.com/google/app-resource-bundle/wiki/ApplicationResourceBundleSpecification)
 files, which have a `.arb` extension, to store localized translations
 of messages, format strings, and other values. This format is also
-used by the Dart [intl](https://pub.dev/packages/intl) package.
+used by Flutter's `gen-l10n` tool and the Dart
+[intl](https://pub.dev/packages/intl) package.
 
 The Material and Cupertino libraries only depend on a small subset
 of the ARB format. Each .arb file contains a single JSON table that
@@ -221,5 +222,6 @@ ordinary Flutter app.
 covers the `.arb` file format used to store localized translations
 of messages, format strings, and other values.
 
-The Dart [intl](https://pub.dev/packages/intl)
-package supports internationalization.
+The Dart [intl4x](https://pub.dev/packages/intl4x)
+package provides the underlying date, time, number, and plural formatting used
+by `flutter_localizations`.

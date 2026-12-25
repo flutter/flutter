@@ -33,14 +33,14 @@ class GenL10nProject extends Project {
   final pubspec = '''
 name: test_l10n_project
 environment:
-  sdk: ^3.7.0-0
+  sdk: ^3.13.0
 
 dependencies:
   flutter:
     sdk: flutter
   flutter_localizations:
     sdk: flutter
-  intl: any # Pick up the pinned version from flutter_localizations
+  intl4x: any # Pick up the version from flutter_localizations
 
 flutter:
   generate: true
@@ -53,6 +53,10 @@ flutter:
 
   final bool useNamedParameters;
 
+  // TODO(mosuem): Non-ISO 4217 currency codes (`BTC'`, `BTC"`, `BTC"'`) and
+  // 3-part `+` / `QQQQ` date skeletons (`yMMMMEEEEd+Hms+QQQQ`) are omitted
+  // because package:intl4x requires 3-letter ISO 4217 codes and does not yet
+  // support quarters or 3-part date combinations.
   final appEn = r'''
 {
   "@@locale": "en",
@@ -151,7 +155,10 @@ flutter:
       },
       "value": {
         "type": "int",
-        "format": "currency"
+        "format": "currency",
+        "optionalParameters": {
+          "name": "USD"
+        }
       }
     }
   },
@@ -166,51 +173,6 @@ flutter:
         "format": "currency",
         "optionalParameters": {
           "name": "BTC"
-        }
-      }
-    }
-  },
-
-  "helloCostWithSpecialCharacter1": "Hello for {price} {value} (with special character)",
-  "@helloCostWithSpecialCharacter1": {
-    "description": "A message with string and int (currency) parameters",
-    "placeholders": {
-      "price": {},
-      "value": {
-        "type": "double",
-        "format": "currency",
-        "optionalParameters": {
-          "name": "BTC'"
-        }
-      }
-    }
-  },
-
-  "helloCostWithSpecialCharacter2": "Hello for {price} {value} (with special character)",
-  "@helloCostWithSpecialCharacter2": {
-    "description": "A message with string and int (currency) parameters",
-    "placeholders": {
-      "price": {},
-      "value": {
-        "type": "double",
-        "format": "currency",
-        "optionalParameters": {
-          "name": "BTC\""
-        }
-      }
-    }
-  },
-
-  "helloCostWithSpecialCharacter3": "Hello for {price} {value} (with special character)",
-  "@helloCostWithSpecialCharacter3": {
-    "description": "A message with string and int (currency) parameters",
-    "placeholders": {
-      "price": {},
-      "value": {
-        "type": "double",
-        "format": "currency",
-        "optionalParameters": {
-          "name": "BTC\"'"
         }
       }
     }
@@ -421,7 +383,7 @@ flutter:
       },
       "secondDate": {
         "type": "DateTime",
-        "format": "yMMMMEEEEd+Hms+QQQQ"
+        "format": "yMMMMEEEEd+Hms"
       }
     }
   }
@@ -490,7 +452,19 @@ flutter:
   "@@locale": "zh",
   "helloWorld": "你好世界",
   "helloWorlds": "{count,plural, =0{你好} =1{你好世界} other{你好{count}个其他世界}}",
-  "helloCost": "zh - Hello for {price} {value}"
+  "helloCost": "zh - Hello for {price} {value}",
+  "@helloCost": {
+    "placeholders": {
+      "price": {},
+      "value": {
+        "type": "int",
+        "format": "currency",
+        "optionalParameters": {
+          "name": "CNY"
+        }
+      }
+    }
+  }
 }
 ''';
 
@@ -667,9 +641,6 @@ class Home extends StatelessWidget {
               '${localizations.helloFor(123)}',
               '${localizations.helloCost("price", 123)}',
               '${localizations.helloCostWithOptionalParam("price", .5)}',
-              '${localizations.helloCostWithSpecialCharacter1("price", .5)}',
-              '${localizations.helloCostWithSpecialCharacter2("price", .5)}',
-              '${localizations.helloCostWithSpecialCharacter3("price", .5)}',
               '${localizations.helloDecimalPattern(1200000)}',
               '${localizations.helloPercentPattern(1200000)}',
               '${localizations.helloScientificPattern(1200000)}',
@@ -952,9 +923,6 @@ class Home extends StatelessWidget {
               '${localizations.helloFor(value: 123)}',
               '${localizations.helloCost(price: "price", value: 123)}',
               '${localizations.helloCostWithOptionalParam(price: "price", value: .5)}',
-              '${localizations.helloCostWithSpecialCharacter1(price: "price", value: .5)}',
-              '${localizations.helloCostWithSpecialCharacter2(price: "price", value: .5)}',
-              '${localizations.helloCostWithSpecialCharacter3(price: "price", value: .5)}',
               '${localizations.helloDecimalPattern(value: 1200000)}',
               '${localizations.helloPercentPattern(value: 1200000)}',
               '${localizations.helloScientificPattern(value: 1200000)}',
@@ -1127,7 +1095,7 @@ class MaterialUiGenL10nProject extends Project {
   final pubspec = '''
 name: test_material_ui_l10n_project
 environment:
-  sdk: ^3.7.0-0
+  sdk: ^3.13.0
 
 dependencies:
   flutter:

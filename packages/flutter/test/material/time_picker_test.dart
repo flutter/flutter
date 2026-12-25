@@ -8,6 +8,7 @@
 @TestOn('!chrome')
 library;
 
+import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui';
 
@@ -76,33 +77,42 @@ void main() {
   });
 
   testWidgets('Material2 - Dialog size - input mode', (WidgetTester tester) async {
-    const TimePickerEntryMode entryMode = TimePickerEntryMode.input;
-    const timePickerInputSize = Size(312, 252);
-    const dayPeriodPortraitSize = Size(52, 80);
-    const padding = EdgeInsets.fromLTRB(8, 18, 8, 8);
-    final double height = timePickerInputSize.height + padding.vertical;
-    double width;
+    // TODO(mosuem): Allow real formatting because tapping OK runs TimePicker's
+    // hour/minute validator, which rejects intl4x stub strings.
+    await runZoned(() async {
+      const TimePickerEntryMode entryMode = TimePickerEntryMode.input;
+      const timePickerInputSize = Size(312, 252);
+      const dayPeriodPortraitSize = Size(52, 80);
+      const padding = EdgeInsets.fromLTRB(8, 18, 8, 8);
+      final double height = timePickerInputSize.height + padding.vertical;
+      double width;
 
-    await mediaQueryBoilerplate(tester, entryMode: entryMode, materialType: MaterialType.material2);
+      await mediaQueryBoilerplate(
+        tester,
+        entryMode: entryMode,
+        materialType: MaterialType.material2,
+      );
 
-    width = timePickerInputSize.width + padding.horizontal;
-    Size size = tester.getSize(find.byWidget(getMaterialFromDialog(tester)));
-    expect(size.width, width);
-    expect(size.height, lessThan(height));
+      width = timePickerInputSize.width + padding.horizontal;
+      Size size = tester.getSize(find.byWidget(getMaterialFromDialog(tester)));
+      expect(size.width, width);
+      expect(size.height, lessThan(height));
 
-    await tester.tap(find.text(okString)); // dismiss the dialog
-    await tester.pumpAndSettle();
+      await tester.tap(find.text(okString)); // dismiss the dialog
+      await tester.pumpAndSettle();
 
-    await mediaQueryBoilerplate(
-      tester,
-      alwaysUse24HourFormat: true,
-      entryMode: entryMode,
-      materialType: MaterialType.material2,
-    );
-    width = timePickerInputSize.width - dayPeriodPortraitSize.width - 12 + padding.horizontal + 16;
-    size = tester.getSize(find.byWidget(getMaterialFromDialog(tester)));
-    expect(size.width, width);
-    expect(size.height, lessThan(height));
+      await mediaQueryBoilerplate(
+        tester,
+        alwaysUse24HourFormat: true,
+        entryMode: entryMode,
+        materialType: MaterialType.material2,
+      );
+      width =
+          timePickerInputSize.width - dayPeriodPortraitSize.width - 12 + padding.horizontal + 16;
+      size = tester.getSize(find.byWidget(getMaterialFromDialog(tester)));
+      expect(size.width, width);
+      expect(size.height, lessThan(height));
+    }, zoneValues: const <Object?, Object?>{#test.allowFormatting: true});
   });
 
   testWidgets('Material2 - respects MediaQueryData.alwaysUse24HourFormat == true', (
@@ -115,7 +125,7 @@ void main() {
     );
 
     final labels00To22 = List<String>.generate(12, (int index) {
-      return (index * 2).toString().padLeft(2, '0');
+      return '${index * 2}//en-US-u-ca-gregory';
     });
     final CustomPaint dialPaint = tester.widget(findDialPaint);
     final dynamic dialPainter = dialPaint.painter;
@@ -169,36 +179,44 @@ void main() {
   });
 
   testWidgets('Material3 - Dialog size - input mode', (WidgetTester tester) async {
-    final theme = ThemeData();
-    const TimePickerEntryMode entryMode = TimePickerEntryMode.input;
-    const textScaleFactor = 1.0;
-    const timePickerMinInputSize = Size(312, 252);
-    const dayPeriodPortraitSize = Size(52, 80);
-    const padding = EdgeInsets.all(24.0);
-    final double height = timePickerMinInputSize.height * textScaleFactor + padding.vertical;
-    double width;
+    // TODO(mosuem): Allow real formatting because tapping OK runs TimePicker's
+    // hour/minute validator, which rejects intl4x stub strings.
+    await runZoned(() async {
+      final theme = ThemeData();
+      const TimePickerEntryMode entryMode = TimePickerEntryMode.input;
+      const textScaleFactor = 1.0;
+      const timePickerMinInputSize = Size(312, 252);
+      const dayPeriodPortraitSize = Size(52, 80);
+      const padding = EdgeInsets.all(24.0);
+      final double height = timePickerMinInputSize.height * textScaleFactor + padding.vertical;
+      double width;
 
-    await mediaQueryBoilerplate(tester, entryMode: entryMode, materialType: MaterialType.material3);
+      await mediaQueryBoilerplate(
+        tester,
+        entryMode: entryMode,
+        materialType: MaterialType.material3,
+      );
 
-    width = timePickerMinInputSize.width - (theme.useMaterial3 ? 32 : 0) + padding.horizontal;
-    Size size = tester.getSize(find.byWidget(getMaterialFromDialog(tester)));
-    expect(size.width, width);
-    expect(size.height, lessThan(height));
+      width = timePickerMinInputSize.width - (theme.useMaterial3 ? 32 : 0) + padding.horizontal;
+      Size size = tester.getSize(find.byWidget(getMaterialFromDialog(tester)));
+      expect(size.width, width);
+      expect(size.height, lessThan(height));
 
-    await tester.tap(find.text(okString)); // dismiss the dialog
-    await tester.pumpAndSettle();
+      await tester.tap(find.text(okString)); // dismiss the dialog
+      await tester.pumpAndSettle();
 
-    await mediaQueryBoilerplate(
-      tester,
-      alwaysUse24HourFormat: true,
-      entryMode: entryMode,
-      materialType: MaterialType.material3,
-    );
+      await mediaQueryBoilerplate(
+        tester,
+        alwaysUse24HourFormat: true,
+        entryMode: entryMode,
+        materialType: MaterialType.material3,
+      );
 
-    width = timePickerMinInputSize.width - dayPeriodPortraitSize.width - 12 + padding.horizontal;
-    size = tester.getSize(find.byWidget(getMaterialFromDialog(tester)));
-    expect(size.width, width);
-    expect(size.height, lessThan(height));
+      width = timePickerMinInputSize.width - dayPeriodPortraitSize.width - 12 + padding.horizontal;
+      size = tester.getSize(find.byWidget(getMaterialFromDialog(tester)));
+      expect(size.width, width);
+      expect(size.height, lessThan(height));
+    }, zoneValues: const <Object?, Object?>{#test.allowFormatting: true});
   });
 
   testWidgets('Material3 - respects MediaQueryData.alwaysUse24HourFormat == true', (
@@ -211,7 +229,7 @@ void main() {
     );
 
     final labels00To23 = List<String>.generate(24, (int index) {
-      return index == 0 ? '00' : index.toString();
+      return '$index//en-US-u-ca-gregory';
     });
     final inner0To23 = List<bool>.generate(24, (int index) => index >= 12);
 
@@ -239,58 +257,64 @@ void main() {
   testWidgets('Material3 - formats 24-hour numbers correctly in Farsi', (
     WidgetTester tester,
   ) async {
-    await mediaQueryBoilerplate(
-      tester,
-      locale: const Locale('fa', 'IR'),
-      materialType: MaterialType.material3,
-    );
+    // Allow real formatting because this test verifies localized Farsi digits.
+    await runZoned(() async {
+      await mediaQueryBoilerplate(
+        tester,
+        locale: const Locale('fa', 'IR'),
+        materialType: MaterialType.material3,
+      );
 
-    final labels00To23 = <String>[
-      '۰',
-      '۱',
-      '۲',
-      '۳',
-      '۴',
-      '۵',
-      '۶',
-      '۷',
-      '۸',
-      '۹',
-      '۱۰',
-      '۱۱',
-      '۱۲',
-      '۱۳',
-      '۱۴',
-      '۱۵',
-      '۱۶',
-      '۱۷',
-      '۱۸',
-      '۱۹',
-      '۲۰',
-      '۲۱',
-      '۲۲',
-      '۲۳',
-    ];
-    final inner0To23 = List<bool>.generate(24, (int index) => index >= 12);
+      final labels00To23 = <String>[
+        '۰',
+        '۱',
+        '۲',
+        '۳',
+        '۴',
+        '۵',
+        '۶',
+        '۷',
+        '۸',
+        '۹',
+        '۱۰',
+        '۱۱',
+        '۱۲',
+        '۱۳',
+        '۱۴',
+        '۱۵',
+        '۱۶',
+        '۱۷',
+        '۱۸',
+        '۱۹',
+        '۲۰',
+        '۲۱',
+        '۲۲',
+        '۲۳',
+      ];
+      final inner0To23 = List<bool>.generate(24, (int index) => index >= 12);
 
-    final CustomPaint dialPaint = tester.widget(findDialPaint);
-    final dynamic dialPainter = dialPaint.painter;
-    // ignore: avoid_dynamic_calls
-    final primaryLabels = dialPainter.primaryLabels as List<dynamic>;
-    // ignore: avoid_dynamic_calls
-    expect(primaryLabels.map<String>((dynamic tp) => tp.painter.text.text as String), labels00To23);
-    // ignore: avoid_dynamic_calls
-    expect(primaryLabels.map<bool>((dynamic tp) => tp.inner as bool), inner0To23);
-
-    // ignore: avoid_dynamic_calls
-    final selectedLabels = dialPainter.selectedLabels as List<dynamic>;
-    expect(
+      final CustomPaint dialPaint = tester.widget(findDialPaint);
+      final dynamic dialPainter = dialPaint.painter;
       // ignore: avoid_dynamic_calls
-      selectedLabels.map<String>((dynamic tp) => tp.painter.text.text as String),
-      labels00To23,
-    );
-    // ignore: avoid_dynamic_calls
-    expect(selectedLabels.map<bool>((dynamic tp) => tp.inner as bool), inner0To23);
+      final primaryLabels = dialPainter.primaryLabels as List<dynamic>;
+      expect(
+        // ignore: avoid_dynamic_calls
+        primaryLabels.map<String>((dynamic tp) => tp.painter.text.text as String),
+        labels00To23,
+      );
+      // ignore: avoid_dynamic_calls
+      expect(primaryLabels.map<bool>((dynamic tp) => tp.inner as bool), inner0To23);
+
+      // ignore: avoid_dynamic_calls
+      final selectedLabels = dialPainter.selectedLabels as List<dynamic>;
+      expect(
+        // ignore: avoid_dynamic_calls
+        selectedLabels.map<String>((dynamic tp) => tp.painter.text.text as String),
+        labels00To23,
+      );
+      // ignore: avoid_dynamic_calls
+      expect(selectedLabels.map<bool>((dynamic tp) => tp.inner as bool), inner0To23);
+    }, zoneValues: const <Object?, Object?>{#test.allowFormatting: true});
   });
 
   testWidgets('Material3 - Dial background uses correct default color', (
@@ -695,18 +719,18 @@ void main() {
       ) async {
         await mediaQueryBoilerplate(tester, materialType: materialType);
         const labels12To11 = <String>[
-          '12',
-          '1',
-          '2',
-          '3',
-          '4',
-          '5',
-          '6',
-          '7',
-          '8',
-          '9',
-          '10',
-          '11',
+          '12//en-US-u-ca-gregory',
+          '1//en-US-u-ca-gregory',
+          '2//en-US-u-ca-gregory',
+          '3//en-US-u-ca-gregory',
+          '4//en-US-u-ca-gregory',
+          '5//en-US-u-ca-gregory',
+          '6//en-US-u-ca-gregory',
+          '7//en-US-u-ca-gregory',
+          '8//en-US-u-ca-gregory',
+          '9//en-US-u-ca-gregory',
+          '10//en-US-u-ca-gregory',
+          '11//en-US-u-ca-gregory',
         ];
 
         final CustomPaint dialPaint = tester.widget(findDialPaint);
@@ -1225,7 +1249,9 @@ void main() {
           materialType: materialType,
         );
 
-        final double minutesDisplayHeight = tester.getSize(find.text('41')).height;
+        final double minutesDisplayHeight = tester
+            .getSize(find.text('41//en-US-u-ca-gregory'))
+            .height;
         final double amHeight = tester.getSize(find.text(amString)).height;
 
         await tester.tap(find.text(okString)); // dismiss the dialog
@@ -1240,7 +1266,10 @@ void main() {
         );
 
         final double amHeight2x = tester.getSize(find.text(amString)).height;
-        expect(tester.getSize(find.text('41')).height, equals(minutesDisplayHeight));
+        expect(
+          tester.getSize(find.text('41//en-US-u-ca-gregory')).height,
+          equals(minutesDisplayHeight),
+        );
         expect(amHeight2x, math.min(38.0, amHeight * 2));
 
         await tester.tap(find.text(okString)); // dismiss the dialog
@@ -1254,7 +1283,10 @@ void main() {
           materialType: materialType,
         );
 
-        expect(tester.getSize(find.text('41')).height, equals(minutesDisplayHeight));
+        expect(
+          tester.getSize(find.text('41//en-US-u-ca-gregory')).height,
+          equals(minutesDisplayHeight),
+        );
         expect(tester.getSize(find.text(amString)).height, math.min(38.0, amHeight * 2));
       });
 
@@ -1437,14 +1469,14 @@ void main() {
 
         expect(semantics, isNot(includesNodeWith(label: ':')));
         expect(
-          semantics.nodesWith(value: 'Select minutes 00'),
+          semantics.nodesWith(value: 'Select minutes 0//en-US-u-ca-gregory'),
           hasLength(1),
-          reason: '00 appears once in the header',
+          reason: '0//en-US-u-ca-gregory appears once in the header',
         );
         expect(
-          semantics.nodesWith(value: 'Select hours 07'),
+          semantics.nodesWith(value: 'Select hours 7//en-US-u-ca-gregory'),
           hasLength(1),
-          reason: '07 appears once in the header',
+          reason: '7//en-US-u-ca-gregory appears once in the header',
         );
         expect(semantics, includesNodeWith(label: 'CANCEL'));
         expect(semantics, includesNodeWith(label: okString));
@@ -1468,14 +1500,14 @@ void main() {
 
         expect(semantics, isNot(includesNodeWith(label: ':')));
         expect(
-          semantics.nodesWith(value: 'Select minutes 00'),
+          semantics.nodesWith(value: 'Select minutes 0//en-US-u-ca-gregory'),
           hasLength(1),
-          reason: '00 appears once in the header',
+          reason: '0//en-US-u-ca-gregory appears once in the header',
         );
         expect(
-          semantics.nodesWith(value: 'Select hours 07'),
+          semantics.nodesWith(value: 'Select hours 7//en-US-u-ca-gregory'),
           hasLength(1),
-          reason: '07 appears once in the header',
+          reason: '7//en-US-u-ca-gregory appears once in the header',
         );
         expect(semantics, includesNodeWith(label: 'Cancel'));
         expect(semantics, includesNodeWith(label: okString));
@@ -1539,29 +1571,32 @@ void main() {
           tester.view.devicePixelRatio = 1.0;
           addTearDown(tester.view.reset);
 
-          await tester.pumpWidget(
-            const MaterialApp(
-              localizationsDelegates: <LocalizationsDelegate<dynamic>>[
-                GlobalMaterialLocalizations.delegate,
-                GlobalWidgetsLocalizations.delegate,
-                GlobalCupertinoLocalizations.delegate,
-              ],
-              supportedLocales: <Locale>[Locale('en'), Locale('es')],
-              locale: Locale('es'),
-              home: Material(
-                child: TimePickerDialog(
-                  initialTime: TimeOfDay(hour: 12, minute: 0),
-                  initialEntryMode: TimePickerEntryMode.input,
+          // Allow real formatting so rendered pixels match the Skia Gold golden.
+          await runZoned(() async {
+            await tester.pumpWidget(
+              const MaterialApp(
+                localizationsDelegates: <LocalizationsDelegate<dynamic>>[
+                  GlobalMaterialLocalizations.delegate,
+                  GlobalWidgetsLocalizations.delegate,
+                  GlobalCupertinoLocalizations.delegate,
+                ],
+                supportedLocales: <Locale>[Locale('en'), Locale('es')],
+                locale: Locale('es'),
+                home: Material(
+                  child: TimePickerDialog(
+                    initialTime: TimeOfDay(hour: 12, minute: 0),
+                    initialEntryMode: TimePickerEntryMode.input,
+                  ),
                 ),
               ),
-            ),
-          );
-          await tester.pumpAndSettle();
+            );
+            await tester.pumpAndSettle();
 
-          await expectLater(
-            find.byType(Dialog),
-            matchesGoldenFile('time_picker.dialog.separator.alignment.non_english_locale.png'),
-          );
+            await expectLater(
+              find.byType(Dialog),
+              matchesGoldenFile('time_picker.dialog.separator.alignment.non_english_locale.png'),
+            );
+          }, zoneValues: const <Object?, Object?>{#test.allowFormatting: true});
         },
       );
 
@@ -1579,7 +1614,7 @@ void main() {
           semantics,
           includesNodeWith(
             label: 'Hour',
-            value: '07',
+            value: '7//en-US-u-ca-gregory',
             actions: <SemanticsAction>[SemanticsAction.tap, SemanticsAction.focus],
             flags: <SemanticsFlag>[
               SemanticsFlag.isTextField,
@@ -1594,7 +1629,7 @@ void main() {
           semantics,
           includesNodeWith(
             label: 'Minute',
-            value: '00',
+            value: '0//en-US-u-ca-gregory',
             actions: <SemanticsAction>[SemanticsAction.tap, SemanticsAction.focus],
             flags: <SemanticsFlag>[
               SemanticsFlag.isTextField,
@@ -1637,15 +1672,27 @@ void main() {
           initialTime: const TimeOfDay(hour: 11, minute: 0),
           materialType: materialType,
         );
-        await actAndExpect(initialValue: '11', action: SemanticsAction.increase, finalValue: '12');
-        await actAndExpect(initialValue: '12', action: SemanticsAction.increase, finalValue: '1');
+        await actAndExpect(
+          initialValue: '11//en-US-u-ca-gregory',
+          action: SemanticsAction.increase,
+          finalValue: '12//en-US-u-ca-gregory',
+        );
+        await actAndExpect(
+          initialValue: '12//en-US-u-ca-gregory',
+          action: SemanticsAction.increase,
+          finalValue: '1//en-US-u-ca-gregory',
+        );
 
         // Ensure we preserve day period as we roll over.
         final dynamic pickerState = tester.state(_timePicker);
         // ignore: avoid_dynamic_calls
         expect(pickerState.selectedTime.value, const TimeOfDay(hour: 1, minute: 0));
 
-        await actAndExpect(initialValue: '1', action: SemanticsAction.decrease, finalValue: '12');
+        await actAndExpect(
+          initialValue: '1//en-US-u-ca-gregory',
+          action: SemanticsAction.decrease,
+          finalValue: '12//en-US-u-ca-gregory',
+        );
         await tester.pumpWidget(Container()); // clear old boilerplate
 
         // 24-hour format
@@ -1655,10 +1702,26 @@ void main() {
           initialTime: const TimeOfDay(hour: 23, minute: 0),
           materialType: materialType,
         );
-        await actAndExpect(initialValue: '23', action: SemanticsAction.increase, finalValue: '00');
-        await actAndExpect(initialValue: '00', action: SemanticsAction.increase, finalValue: '01');
-        await actAndExpect(initialValue: '01', action: SemanticsAction.decrease, finalValue: '00');
-        await actAndExpect(initialValue: '00', action: SemanticsAction.decrease, finalValue: '23');
+        await actAndExpect(
+          initialValue: '23//en-US-u-ca-gregory',
+          action: SemanticsAction.increase,
+          finalValue: '0//en-US-u-ca-gregory',
+        );
+        await actAndExpect(
+          initialValue: '0//en-US-u-ca-gregory',
+          action: SemanticsAction.increase,
+          finalValue: '1//en-US-u-ca-gregory',
+        );
+        await actAndExpect(
+          initialValue: '1//en-US-u-ca-gregory',
+          action: SemanticsAction.decrease,
+          finalValue: '0//en-US-u-ca-gregory',
+        );
+        await actAndExpect(
+          initialValue: '0//en-US-u-ca-gregory',
+          action: SemanticsAction.decrease,
+          finalValue: '23//en-US-u-ca-gregory',
+        );
 
         semantics.dispose();
       });
@@ -1690,16 +1753,32 @@ void main() {
           initialTime: const TimeOfDay(hour: 11, minute: 58),
           materialType: materialType,
         );
-        await actAndExpect(initialValue: '58', action: SemanticsAction.increase, finalValue: '59');
-        await actAndExpect(initialValue: '59', action: SemanticsAction.increase, finalValue: '00');
+        await actAndExpect(
+          initialValue: '58//en-US-u-ca-gregory',
+          action: SemanticsAction.increase,
+          finalValue: '59//en-US-u-ca-gregory',
+        );
+        await actAndExpect(
+          initialValue: '59//en-US-u-ca-gregory',
+          action: SemanticsAction.increase,
+          finalValue: '0//en-US-u-ca-gregory',
+        );
 
         // Ensure we preserve hour period as we roll over.
         final dynamic pickerState = tester.state(_timePicker);
         // ignore: avoid_dynamic_calls
         expect(pickerState.selectedTime.value, const TimeOfDay(hour: 11, minute: 0));
 
-        await actAndExpect(initialValue: '00', action: SemanticsAction.decrease, finalValue: '59');
-        await actAndExpect(initialValue: '59', action: SemanticsAction.decrease, finalValue: '58');
+        await actAndExpect(
+          initialValue: '0//en-US-u-ca-gregory',
+          action: SemanticsAction.decrease,
+          finalValue: '59//en-US-u-ca-gregory',
+        );
+        await actAndExpect(
+          initialValue: '59//en-US-u-ca-gregory',
+          action: SemanticsAction.decrease,
+          finalValue: '58//en-US-u-ca-gregory',
+        );
 
         semantics.dispose();
       });
@@ -1719,13 +1798,13 @@ void main() {
         expect(dayPeriodControlSize.height, greaterThanOrEqualTo(80));
 
         final Size hourSize = tester.getSize(
-          find.ancestor(of: find.text('7'), matching: find.byType(InkWell)),
+          find.ancestor(of: find.text('7//en-US-u-ca-gregory'), matching: find.byType(InkWell)),
         );
         expect(hourSize.width, greaterThanOrEqualTo(48));
         expect(hourSize.height, greaterThanOrEqualTo(48));
 
         final Size minuteSize = tester.getSize(
-          find.ancestor(of: find.text('00'), matching: find.byType(InkWell)),
+          find.ancestor(of: find.text('0//en-US-u-ca-gregory'), matching: find.byType(InkWell)),
         );
         expect(minuteSize.width, greaterThanOrEqualTo(48));
         expect(minuteSize.height, greaterThanOrEqualTo(48));
@@ -1996,7 +2075,10 @@ void main() {
         WidgetTester tester,
       ) async {
         await mediaQueryBoilerplate(tester, materialType: materialType);
-        final Finder hourFinder = find.ancestor(of: find.text('7'), matching: find.byType(InkWell));
+        final Finder hourFinder = find.ancestor(
+          of: find.text('7//en-US-u-ca-gregory'),
+          matching: find.byType(InkWell),
+        );
 
         expect(find.byType(TextField), findsNothing);
 
@@ -2013,9 +2095,12 @@ void main() {
         WidgetTester tester,
       ) async {
         await mediaQueryBoilerplate(tester, materialType: materialType);
-        final Finder hourFinder = find.ancestor(of: find.text('7'), matching: find.byType(InkWell));
+        final Finder hourFinder = find.ancestor(
+          of: find.text('7//en-US-u-ca-gregory'),
+          matching: find.byType(InkWell),
+        );
         final Finder minuteFinder = find.ancestor(
-          of: find.text('00'),
+          of: find.text('0//en-US-u-ca-gregory'),
           matching: find.byType(InkWell),
         );
 
@@ -2039,7 +2124,7 @@ void main() {
       ) async {
         await mediaQueryBoilerplate(tester, materialType: materialType);
         final Finder minuteFinder = find.ancestor(
-          of: find.text('00'),
+          of: find.text('0//en-US-u-ca-gregory'),
           matching: find.byType(InkWell),
         );
 
@@ -2063,7 +2148,7 @@ void main() {
       ) async {
         await mediaQueryBoilerplate(tester, materialType: materialType);
         final Finder minuteFinder = find.ancestor(
-          of: find.text('00'),
+          of: find.text('0//en-US-u-ca-gregory'),
           matching: find.byType(InkWell),
         );
 
@@ -2549,7 +2634,7 @@ void main() {
         matching: find.byType(Material),
       );
       final Finder timeControlFinder = find
-          .ancestor(of: find.text('7'), matching: find.byType(Row))
+          .ancestor(of: find.text('7//ko-KR-u-ca-gregory'), matching: find.byType(Row))
           .first;
 
       // Render in portrait mode.

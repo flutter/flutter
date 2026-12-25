@@ -2,8 +2,8 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-import 'package:flutter/material.dart';
-import 'package:intl/intl.dart';
+import 'package:flutter/material.dart' hide Locale;
+import 'package:intl4x/number_format.dart';
 import 'package:scoped_model/scoped_model.dart';
 
 import 'colors.dart';
@@ -113,9 +113,13 @@ class ShoppingCartSummary extends StatelessWidget {
     final TextStyle smallAmountStyle = Theme.of(context).textTheme.bodyMedium!
         .copyWith(color: kShrineBrown600);
     final TextStyle? largeAmountStyle = Theme.of(context).textTheme.headlineMedium;
-    final formatter = NumberFormat.simpleCurrency(
-      decimalDigits: 2,
-      locale: Localizations.localeOf(context).toString(),
+    // TODO(mosuem): NumberFormat.currency is not implemented on native yet and
+    // intl4x has no locale default currency (simpleCurrency).
+    final formatter = NumberFormat.currency(
+      currency: 'USD',
+      currencyDisplay: CurrencyDisplay.narrowSymbol,
+      digits: const Digits.withFractionDigits(minimum: 2, maximum: 2),
+      locale: Locale.parse(Localizations.localeOf(context).toLanguageTag()),
     );
 
     return Row(
@@ -171,9 +175,13 @@ class ShoppingCartRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final formatter = NumberFormat.simpleCurrency(
-      decimalDigits: 0,
-      locale: Localizations.localeOf(context).toString(),
+    // TODO(mosuem): NumberFormat.currency is not implemented on native yet and
+    // intl4x has no locale default currency (simpleCurrency).
+    final formatter = NumberFormat.currency(
+      currency: 'USD',
+      currencyDisplay: CurrencyDisplay.narrowSymbol,
+      digits: const Digits.withFractionDigits(minimum: 0, maximum: 0),
+      locale: Locale.parse(Localizations.localeOf(context).toLanguageTag()),
     );
     final ThemeData localTheme = Theme.of(context);
 

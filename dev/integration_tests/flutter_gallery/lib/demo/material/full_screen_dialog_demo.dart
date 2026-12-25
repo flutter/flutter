@@ -2,9 +2,9 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Locale;
 import 'package:flutter/services.dart';
-import 'package:intl/intl.dart';
+import 'package:intl4x/datetime_format.dart';
 
 // This demo is based on
 // https://material.io/design/components/dialogs.html#full-screen-dialog
@@ -52,7 +52,14 @@ class DateTimeItem extends StatelessWidget {
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: <Widget>[
-                    Text(DateFormat('EEE, MMM d yyyy').format(date)),
+                    // intl4x has no custom pattern API, so this uses the locale-standard
+                    // skeleton (e.g. 'Fri, Dec 17, 2021') instead of 'EEE, MMM d yyyy'.
+                    Text(
+                      DateTimeFormat.yearMonthDayWeekday(
+                        locale: Locale.parse(Localizations.localeOf(context).toLanguageTag()),
+                        length: DateTimeLength.medium,
+                      ).format(date),
+                    ),
                     const Icon(Icons.arrow_drop_down, color: Colors.black54),
                   ],
                 ),
