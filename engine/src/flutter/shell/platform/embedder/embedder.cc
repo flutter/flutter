@@ -2263,6 +2263,17 @@ FlutterEngineResult FlutterEngineInitialize(size_t version,
 
   flutter::Settings settings = flutter::SettingsFromCommandLine(command_line);
 
+#if !(FML_OS_IOS || FML_OS_IOS_SIMULATOR || SLIMPELLER)
+  // Impeller has no software backend. The software renderer always rasterizes
+  // with Skia, so the display lists must be recorded for Skia too.
+  // https://github.com/flutter/flutter/issues/196905
+  if (config->type == kSoftware && settings.enable_impeller) {
+    FML_LOG(WARNING) << "Impeller does not support the software renderer. "
+                        "Falling back to Skia.";
+    settings.enable_impeller = false;
+  }
+#endif  // !(FML_OS_IOS || FML_OS_IOS_SIMULATOR || SLIMPELLER)
+
   if (SAFE_ACCESS(args, aot_data, nullptr)) {
     if (SAFE_ACCESS(args, vm_snapshot_data, nullptr) ||
         SAFE_ACCESS(args, vm_snapshot_instructions, nullptr) ||
