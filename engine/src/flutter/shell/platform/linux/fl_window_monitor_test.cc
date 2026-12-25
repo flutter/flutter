@@ -113,12 +113,12 @@ bool has_handler(gpointer instance,
 }  // namespace
 
 using flutter::testing::fl_has_received_gtk_log_level;
-using flutter::testing::fl_reset_received_gtk_log_levels;
+using flutter::testing::fl_reset_received_gtk_logs;
 
 class FlWindowMonitorTest : public flutter::testing::LinuxTest {
  protected:
   void SetUp() override {
-    fl_reset_received_gtk_log_levels();
+    fl_reset_received_gtk_logs();
     calls = MonitorCalls();
   }
 

@@ -5,6 +5,9 @@
 #ifndef FLUTTER_SHELL_PLATFORM_LINUX_TESTING_FL_TEST_GTK_LOGS_H_
 #define FLUTTER_SHELL_PLATFORM_LINUX_TESTING_FL_TEST_GTK_LOGS_H_
 
+#include <string>
+#include <vector>
+
 #include <gtk/gtk.h>
 
 namespace flutter {
@@ -13,11 +16,11 @@ namespace testing {
 /**
  * Ensures that GTK has been initialized. If GTK has not been initialized, it
  * will be initialized using `gtk_init()`. It will also set the GTK log writer
- * function to monitor the log output, recording the log levels that have been
- * received in a bitfield accessible via {@link fl_get_received_gtk_log_levels}
- *
- * To retrieve the bitfield of recorded log levels, use
- * `fl_get_received_gtk_log_levels()`.
+ * function to monitor the log output, recording the log levels and messages
+ * that have been received (accessible via
+ * {@link fl_get_received_gtk_log_levels} and
+ * {@link fl_get_received_gtk_log_messages}). Each call resets any previously
+ * recorded log levels and messages.
  *
  * @param[in] writer The custom log writer function to use. If `nullptr`, or it
  *      returns G_LOG_WRITER_UNHANDLED, the default log writer function will be
@@ -28,11 +31,11 @@ namespace testing {
 void fl_ensure_gtk_init(GLogWriterFunc writer = nullptr);
 
 /**
- * Resets the recorded GTK log levels to zero.
+ * Resets the recorded GTK log levels and messages.
  *
- * @brief Resets the recorded log levels.
+ * @brief Resets the recorded log levels and messages.
  */
-void fl_reset_received_gtk_log_levels();
+void fl_reset_received_gtk_logs();
 
 /**
  * Returns a bitfield containing the GTK log levels that have been seen since
@@ -55,6 +58,18 @@ GLogLevelFlags fl_get_received_gtk_log_levels();
  * @return TRUE if a log of this level has been recorded.
  */
 bool fl_has_received_gtk_log_level(GLogLevelFlags level);
+
+/**
+ * Returns the messages of all logs matching the given level flags that have
+ * been seen since the last time the recorded logs were reset.
+ *
+ * @brief Returns the recorded log messages matching a log level.
+ *
+ * @param[in] level The log level mask to filter by, e.g. `G_LOG_LEVEL_WARNING`.
+ *
+ * @return A vector of recorded log message strings.
+ */
+std::vector<std::string> fl_get_received_gtk_log_messages(GLogLevelFlags level);
 
 }  // namespace testing
 }  // namespace flutter
