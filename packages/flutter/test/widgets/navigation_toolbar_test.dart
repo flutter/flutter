@@ -31,4 +31,54 @@ void main() {
         tester.getTopRight(find.byKey(const Key('middle'))).dx;
     expect(gap, middleSpacing);
   });
+
+  for (final TextDirection textDirection in TextDirection.values) {
+    for (final bool swapSideWidths in <bool>[false, true]) {
+      final double leadingWidth = swapSideWidths ? 120.0 : 48.0;
+      final double trailingWidth = swapSideWidths ? 48.0 : 120.0;
+      for (final double middleWidth in <double>[112.0, 116.0, 120.0, 121.0]) {
+        testWidgets(
+          'centered middle preserves spacing for $middleWidth px middle in $textDirection '
+          'with $leadingWidth px leading and $trailingWidth px trailing',
+          (WidgetTester tester) async {
+            const double middleSpacing = 4.0;
+            const Key leadingKey = Key('leading');
+            const Key middleKey = Key('middle');
+            const Key trailingKey = Key('trailing');
+
+            await tester.pumpWidget(
+              Directionality(
+                textDirection: textDirection,
+                child: SizedBox(
+                  width: 360.0,
+                  height: 56.0,
+                  child: NavigationToolbar(
+                    middleSpacing: middleSpacing,
+                    leading: SizedBox(key: leadingKey, width: leadingWidth, height: 56.0),
+                    middle: SizedBox(key: middleKey, width: middleWidth, height: 56.0),
+                    trailing: SizedBox(key: trailingKey, width: trailingWidth, height: 56.0),
+                  ),
+                ),
+              ),
+            );
+
+            final Rect leadingRect = tester.getRect(find.byKey(leadingKey));
+            final Rect middleRect = tester.getRect(find.byKey(middleKey));
+            final Rect trailingRect = tester.getRect(find.byKey(trailingKey));
+            final double leadingGap = switch (textDirection) {
+              TextDirection.ltr => middleRect.left - leadingRect.right,
+              TextDirection.rtl => leadingRect.left - middleRect.right,
+            };
+            final double trailingGap = switch (textDirection) {
+              TextDirection.ltr => trailingRect.left - middleRect.right,
+              TextDirection.rtl => middleRect.left - trailingRect.right,
+            };
+
+            expect(leadingGap, greaterThanOrEqualTo(middleSpacing));
+            expect(trailingGap, greaterThanOrEqualTo(middleSpacing));
+          },
+        );
+      }
+    }
+  }
 }
