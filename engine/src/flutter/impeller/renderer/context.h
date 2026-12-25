@@ -241,6 +241,9 @@ class Context {
   ///             for reuse across frames. Called under memory pressure. Render
   ///             targets in use keep theirs until they are done with them.
   ///
+  ///             Backends that defer the deletion of released objects delete
+  ///             them here, without waiting for the next frame.
+  ///
   virtual void ClearCachedTransients() {}
 
   /// @brief Enqueue command_buffer for submission by the end of the frame.

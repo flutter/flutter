@@ -260,6 +260,8 @@ class MockImpellerContext : public Context {
               (const std::shared_ptr<CommandBufferSchedulingReceipt>& receipt),
               (override));
 
+  MOCK_METHOD(void, ClearCachedTransients, (), (override));
+
   MOCK_METHOD(RuntimeStageBackend,
               GetRuntimeStageBackend,
               (),

@@ -390,6 +390,13 @@ void mockDeleteFramebuffers(GLsizei n, const GLuint* ids) {
 static_assert(CheckSameSignature<decltype(mockDeleteFramebuffers),  //
                                  decltype(glDeleteFramebuffers)>::value);
 
+void mockFlush() {
+  return CallMockMethod(&IMockGLESImpl::Flush);
+}
+
+static_assert(CheckSameSignature<decltype(mockFlush),  //
+                                 decltype(glFlush)>::value);
+
 void mockBindFramebuffer(GLenum target, GLuint framebuffer) {
   return CallMockMethod(&IMockGLESImpl::BindFramebuffer, target, framebuffer);
 }
@@ -788,6 +795,8 @@ const ProcTableGLES::Resolver kMockResolverGLES = [](const char* name) {
     return reinterpret_cast<void*>(mockGenFramebuffers);
   } else if (strcmp(name, "glDeleteFramebuffers") == 0) {
     return reinterpret_cast<void*>(mockDeleteFramebuffers);
+  } else if (strcmp(name, "glFlush") == 0) {
+    return reinterpret_cast<void*>(mockFlush);
   } else if (strcmp(name, "glBindFramebuffer") == 0) {
     return reinterpret_cast<void*>(mockBindFramebuffer);
   } else if (strcmp(name, "glDiscardFramebufferEXT") == 0) {
