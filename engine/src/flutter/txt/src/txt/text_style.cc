@@ -13,6 +13,9 @@ namespace txt {
 
 TextStyle::TextStyle() : font_families(GetDefaultFontFamilies()) {}
 
+TextStyle::TextStyle(const std::string& font_family)
+    : font_families(1, font_family) {}
+
 bool TextStyle::equals(const TextStyle& other) const {
   if (color != other.color) {
     return false;

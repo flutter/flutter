@@ -18,6 +18,27 @@ class SkiaParagraphBuilderTests : public ::testing::Test {
   void SetUp() override {}
 };
 
+TEST_F(SkiaParagraphBuilderTests, BaseStyleKeepsEmptyFontFamily) {
+  ParagraphStyle style;
+  auto collection = std::make_shared<FontCollection>();
+  ParagraphBuilderSkia builder(style, collection, false);
+
+  const auto& families = builder.PeekStyle().font_families;
+  ASSERT_EQ(families.size(), 1u);
+  EXPECT_TRUE(families.front().empty());
+}
+
+TEST_F(SkiaParagraphBuilderTests, BaseStyleUsesExplicitFontFamily) {
+  ParagraphStyle style;
+  style.font_family = "Test Font";
+  auto collection = std::make_shared<FontCollection>();
+  ParagraphBuilderSkia builder(style, collection, false);
+
+  const auto& families = builder.PeekStyle().font_families;
+  ASSERT_EQ(families.size(), 1u);
+  EXPECT_EQ(families.front(), style.font_family);
+}
+
 TEST_F(SkiaParagraphBuilderTests, ParagraphStrutStyle) {
   ParagraphStyle style = ParagraphStyle();
   auto collection = std::make_shared<FontCollection>();
