@@ -156,6 +156,33 @@ TEST_P(DlGoldenTest, ShimmerTest) {
   EXPECT_TRUE(average_rmse >= 0.0) << "average_rmse: " << average_rmse;
 }
 
+// The blur of a layer must not flicker when the layer grows. These lines are
+// one pixel high, so their blur is gray, unless every second pixel gets
+// skipped.
+TEST_P(DlGoldenTest, BlurDoesNotFlickerWhenLayerGrows) {
+  for (int32_t height = 300; height < 304; height++) {
+    DisplayListBuilder builder;
+    builder.DrawColor(DlColor::kWhite(), DlBlendMode::kSrc);
+    DlPaint blur;
+    blur.setImageFilter(DlImageFilter::MakeBlur(12, 12, DlTileMode::kDecal));
+    builder.SaveLayer(std::nullopt, &blur);
+    for (int32_t y = 0; y < height; y++) {
+      builder.DrawRect(DlRect::MakeXYWH(100, 100 + y, 300, 1),
+                       DlPaint(y % 2 ? DlColor::kWhite() : DlColor::kBlack()));
+    }
+    builder.Restore();
+
+    std::unique_ptr<impeller::testing::Screenshot> screenshot =
+        MakeScreenshot(builder.Build());
+    if (!screenshot) {
+      GTEST_SKIP() << "making screenshots not supported.";
+    }
+    const uint8_t* middle =
+        screenshot->GetBytes() + 250 * screenshot->GetBytesPerRow() + 250 * 4;
+    EXPECT_NEAR(middle[0], 128, 2) << "height: " << height;
+  }
+}
+
 TEST_P(DlGoldenTest, StrokedRRectFastBlur) {
   impeller::Point content_scale = GetContentScale();
   DlRect rect = DlRect::MakeXYWH(50, 50, 100, 100);
