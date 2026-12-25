@@ -520,6 +520,10 @@ class Shell final : public PlatformView::Delegate,
   bool is_added_to_service_protocol_ = false;
   uint64_t next_pointer_flow_id_ = 0;
 
+  // The number of tasks posted by RunOnUIThreadAndFlushMicrotasks that have not
+  // run yet. Only used on the platform thread when it is also the UI thread.
+  size_t deferred_ui_task_count_ = 0;
+
   bool first_frame_rasterized_ = false;
 
   // True if a first frame has not yet been rendered.
@@ -612,6 +616,28 @@ class Shell final : public PlatformView::Delegate,
              std::unique_ptr<Engine> engine,
              std::unique_ptr<Rasterizer> rasterizer,
              const std::shared_ptr<ShellIOManager>& io_manager);
+
+  // Runs a task that dispatches a platform event to Dart on the UI thread.
+  //
+  // If the UI thread is the current thread, the task runs synchronously and the
+  // microtasks it scheduled are flushed before this method returns. This way
+  // they run before the next event from the platform is dispatched, like they
+  // do when the platform and UI threads are separate.
+  //
+  // If Dart code is already on the stack (Dart_CurrentIsolate() != nullptr),
+  // neither the task nor the microtasks run before this method returns. The
+  // task is posted instead, and so are the tasks that follow until it has run,
+  // so that events are dispatched in the order they arrived.
+  void RunOnUIThreadAndFlushMicrotasks(const fml::closure& task);
+
+  // Like RunOnUIThreadAndFlushMicrotasks, except that the task is never posted
+  // if the UI thread is the current thread. If Dart code is already on the
+  // stack, the microtasks are not flushed before this method returns.
+  //
+  // This is used to add, resize and remove views. Embedders rely on views being
+  // added and removed synchronously, and the metrics of a view must not arrive
+  // after the view was removed.
+  void RunViewUpdateOnUIThread(const fml::closure& task);
 
   void ReportTimings();
 

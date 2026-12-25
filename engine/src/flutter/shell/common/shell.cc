@@ -783,6 +783,38 @@ void Shell::FlushMicrotaskQueue() const {
   }
 }
 
+void Shell::RunOnUIThreadAndFlushMicrotasks(const fml::closure& task) {
+  const fml::RefPtr<fml::TaskRunner> ui_task_runner =
+      task_runners_.GetUITaskRunner();
+  if (ui_task_runner->RunsTasksOnCurrentThread() &&
+      (Dart_CurrentIsolate() != nullptr || deferred_ui_task_count_ > 0)) {
+    deferred_ui_task_count_++;
+    ui_task_runner->PostTask([self = weak_factory_.GetWeakPtr(), task] {
+      if (self) {
+        self->deferred_ui_task_count_--;
+        task();
+      }
+    });
+    return;
+  }
+  RunViewUpdateOnUIThread(task);
+}
+
+void Shell::RunViewUpdateOnUIThread(const fml::closure& task) {
+  const fml::RefPtr<fml::TaskRunner> ui_task_runner =
+      task_runners_.GetUITaskRunner();
+  if (!ui_task_runner->RunsTasksOnCurrentThread()) {
+    ui_task_runner->PostTask(task);
+    return;
+  }
+  const bool is_in_dart_code = Dart_CurrentIsolate() != nullptr;
+  const fml::TaskRunnerAffineWeakPtr<Engine> engine = weak_engine_;
+  task();
+  if (!is_in_dart_code && engine) {
+    engine->FlushMicrotaskQueue();
+  }
+}
+
 void Shell::RunEngine(RunConfiguration run_configuration) {
   RunEngine(std::move(run_configuration), nullptr);
 }
@@ -1242,13 +1274,11 @@ void Shell::OnPlatformViewSetViewportMetrics(int64_t view_id,
         }
       });
 
-  fml::TaskRunner::RunNowAndFlushMessages(
-      task_runners_.GetUITaskRunner(),
-      [engine = engine_->GetWeakPtr(), view_id, metrics]() {
-        if (engine) {
-          engine->SetViewportMetrics(view_id, metrics);
-        }
-      });
+  RunViewUpdateOnUIThread([engine = engine_->GetWeakPtr(), view_id, metrics]() {
+    if (engine) {
+      engine->SetViewportMetrics(view_id, metrics);
+    }
+  });
 
   {
     std::scoped_lock<std::mutex> lock(resize_mutex_);
@@ -1287,14 +1317,12 @@ void Shell::OnPlatformViewDispatchPlatformMessage(
 
   // The static leak checker gets confused by the use of fml::MakeCopyable.
   // NOLINTNEXTLINE(clang-analyzer-cplusplus.NewDeleteLeaks)
-  fml::TaskRunner::RunNowAndFlushMessages(
-      task_runners_.GetUITaskRunner(),
-      fml::MakeCopyable(
-          [engine = weak_engine_, message = std::move(message)]() mutable {
-            if (engine) {
-              engine->DispatchPlatformMessage(std::move(message));
-            }
-          }));
+  RunOnUIThreadAndFlushMicrotasks(fml::MakeCopyable(
+      [engine = weak_engine_, message = std::move(message)]() mutable {
+        if (engine) {
+          engine->DispatchPlatformMessage(std::move(message));
+        }
+      }));
 }
 
 // |PlatformView::Delegate|
@@ -1316,15 +1344,7 @@ void Shell::OnPlatformViewDispatchPointerDataPacket(
       });
 
   // Dispatch the event synchronously if possible to reduce latency.
-  // If the event dispatch is somehow triggered from Dart code though
-  // the task will be dispatched asynchronously in order to avoid re-entrancy
-  // issues.
-  if (task_runners_.GetUITaskRunner()->RunsTasksOnCurrentThread() &&
-      Dart_CurrentIsolate() == nullptr) {
-    task();
-  } else {
-    task_runners_.GetUITaskRunner()->PostTask(task);
-  }
+  RunOnUIThreadAndFlushMicrotasks(task);
 
   next_pointer_flow_id_++;
 }
@@ -1348,8 +1368,7 @@ void Shell::OnPlatformViewDispatchSemanticsAction(int64_t view_id,
   FML_DCHECK(is_set_up_);
   FML_DCHECK(task_runners_.GetPlatformTaskRunner()->RunsTasksOnCurrentThread());
 
-  fml::TaskRunner::RunNowAndFlushMessages(
-      task_runners_.GetUITaskRunner(),
+  RunOnUIThreadAndFlushMicrotasks(
       fml::MakeCopyable([engine = engine_->GetWeakPtr(), view_id, node_id,
                          action, args = std::move(args)]() mutable {
         if (engine) {
@@ -1364,13 +1383,11 @@ void Shell::OnPlatformViewSetSemanticsEnabled(bool enabled) {
   FML_DCHECK(is_set_up_);
   FML_DCHECK(task_runners_.GetPlatformTaskRunner()->RunsTasksOnCurrentThread());
 
-  fml::TaskRunner::RunNowAndFlushMessages(
-      task_runners_.GetUITaskRunner(),
-      [engine = engine_->GetWeakPtr(), enabled] {
-        if (engine) {
-          engine->SetSemanticsEnabled(enabled);
-        }
-      });
+  RunOnUIThreadAndFlushMicrotasks([engine = engine_->GetWeakPtr(), enabled] {
+    if (engine) {
+      engine->SetSemanticsEnabled(enabled);
+    }
+  });
 }
 
 // |PlatformView::Delegate|
@@ -1378,12 +1395,11 @@ void Shell::OnPlatformViewSetAccessibilityFeatures(int32_t flags) {
   FML_DCHECK(is_set_up_);
   FML_DCHECK(task_runners_.GetPlatformTaskRunner()->RunsTasksOnCurrentThread());
 
-  fml::TaskRunner::RunNowAndFlushMessages(
-      task_runners_.GetUITaskRunner(), [engine = engine_->GetWeakPtr(), flags] {
-        if (engine) {
-          engine->SetAccessibilityFeatures(flags);
-        }
-      });
+  RunOnUIThreadAndFlushMicrotasks([engine = engine_->GetWeakPtr(), flags] {
+    if (engine) {
+      engine->SetAccessibilityFeatures(flags);
+    }
+  });
 }
 
 // |PlatformView::Delegate|
@@ -1805,8 +1821,7 @@ void Shell::LoadDartDeferredLibrary(
 void Shell::LoadDartDeferredLibraryError(intptr_t loading_unit_id,
                                          const std::string error_message,
                                          bool transient) {
-  fml::TaskRunner::RunNowOrPostTask(
-      task_runners_.GetUITaskRunner(),
+  task_runners_.GetUITaskRunner()->PostTask(
       [engine = weak_engine_, loading_unit_id, error_message, transient] {
         if (engine) {
           engine->LoadDartDeferredLibraryError(loading_unit_id, error_message,
@@ -2424,16 +2439,15 @@ void Shell::OnPlatformViewAddView(int64_t view_id,
       << "Unexpected request to add the implicit view #"
       << kFlutterImplicitViewId << ". This view should never be added.";
 
-  task_runners_.GetUITaskRunner()->RunNowOrPostTask(
-      task_runners_.GetUITaskRunner(), [engine = engine_->GetWeakPtr(),  //
-                                        viewport_metrics,                //
-                                        view_id,                         //
-                                        callback = std::move(callback)   //
+  RunViewUpdateOnUIThread([engine = engine_->GetWeakPtr(),  //
+                           viewport_metrics,                //
+                           view_id,                         //
+                           callback = std::move(callback)   //
   ] {
-        if (engine) {
-          engine->AddView(view_id, viewport_metrics, callback);
-        }
-      });
+    if (engine) {
+      engine->AddView(view_id, viewport_metrics, callback);
+    }
+  });
 }
 
 void Shell::OnPlatformViewRemoveView(int64_t view_id,
@@ -2448,29 +2462,27 @@ void Shell::OnPlatformViewRemoveView(int64_t view_id,
     std::scoped_lock<std::mutex> lock(resize_mutex_);
     expected_frame_constraints_.erase(view_id);
   }
-  task_runners_.GetUITaskRunner()->RunNowOrPostTask(
-      task_runners_.GetUITaskRunner(),
-      [&task_runners = task_runners_,           //
-       engine = engine_->GetWeakPtr(),          //
-       rasterizer = rasterizer_->GetWeakPtr(),  //
-       view_id,                                 //
-       callback = std::move(callback)           //
+  RunViewUpdateOnUIThread([&task_runners = task_runners_,           //
+                           engine = engine_->GetWeakPtr(),          //
+                           rasterizer = rasterizer_->GetWeakPtr(),  //
+                           view_id,                                 //
+                           callback = std::move(callback)           //
   ]() mutable {
-        bool removed = false;
-        if (engine) {
-          removed = engine->RemoveView(view_id);
-        }
-        task_runners.GetRasterTaskRunner()->PostTask(
-            [rasterizer, view_id, callback = std::move(callback), removed]() {
-              if (rasterizer) {
-                rasterizer->CollectView(view_id);
-              }
-              // Only call the callback after it is known for certain that the
-              // raster thread will not try to use resources associated with
-              // the view.
-              callback(removed);
-            });
-      });
+    bool removed = false;
+    if (engine) {
+      removed = engine->RemoveView(view_id);
+    }
+    task_runners.GetRasterTaskRunner()->PostTask(
+        [rasterizer, view_id, callback = std::move(callback), removed]() {
+          if (rasterizer) {
+            rasterizer->CollectView(view_id);
+          }
+          // Only call the callback after it is known for certain that the
+          // raster thread will not try to use resources associated with
+          // the view.
+          callback(removed);
+        });
+  });
 }
 
 void Shell::OnPlatformViewSendViewFocusEvent(const ViewFocusEvent& event) {
@@ -2478,8 +2490,7 @@ void Shell::OnPlatformViewSendViewFocusEvent(const ViewFocusEvent& event) {
   FML_DCHECK(is_set_up_);
   FML_DCHECK(task_runners_.GetPlatformTaskRunner()->RunsTasksOnCurrentThread());
 
-  task_runners_.GetUITaskRunner()->RunNowOrPostTask(
-      task_runners_.GetUITaskRunner(),
+  RunOnUIThreadAndFlushMicrotasks(
       [engine = engine_->GetWeakPtr(), event = event] {
         if (engine) {
           engine->SendViewFocusEvent(event);
@@ -2595,13 +2606,12 @@ void Shell::OnDisplayUpdates(std::vector<std::unique_ptr<Display>> displays) {
   for (const auto& display : displays) {
     display_data.push_back(display->GetDisplayData());
   }
-  fml::TaskRunner::RunNowOrPostTask(task_runners_.GetUITaskRunner(),
-                                    [engine = engine_->GetWeakPtr(),
-                                     display_data = std::move(display_data)]() {
-                                      if (engine) {
-                                        engine->SetDisplays(display_data);
-                                      }
-                                    });
+  RunOnUIThreadAndFlushMicrotasks([engine = engine_->GetWeakPtr(),
+                                   display_data = std::move(display_data)]() {
+    if (engine) {
+      engine->SetDisplays(display_data);
+    }
+  });
 
   display_manager_->HandleDisplayUpdates(std::move(displays));
 }
