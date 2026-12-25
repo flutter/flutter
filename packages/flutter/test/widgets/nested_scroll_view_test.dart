@@ -5,7 +5,7 @@
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/gestures.dart' show DragStartBehavior;
+import 'package:flutter/gestures.dart' show DragStartBehavior, PointerDeviceKind;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -3784,6 +3784,291 @@ void main() {
       semantics.dispose();
     });
   });
+
+  // Regression tests for https://github.com/flutter/flutter/issues/115361.
+  group('NestedScrollView scrollbar', () {
+    double compositePixels(NestedScrollViewState state) {
+      final ScrollPosition outer = state.outerController.position;
+      final ScrollPosition inner = state.innerController.position;
+      return outer.pixels + inner.pixels - inner.minScrollExtent;
+    }
+
+    Future<void> dragThumbBy(
+      WidgetTester tester,
+      Offset delta, {
+      int steps = 20,
+      void Function(Offset pointer)? onMove,
+    }) async {
+      Offset pointer = _thumbRect(tester).center;
+      final TestGesture gesture = await tester.startGesture(pointer, kind: PointerDeviceKind.mouse);
+      await tester.pump();
+      final Offset step = delta / steps.toDouble();
+      for (var i = 0; i < steps; i += 1) {
+        pointer += step;
+        await gesture.moveTo(pointer);
+        await tester.pump();
+        onMove?.call(pointer);
+      }
+      await gesture.up();
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('builds a single scrollbar for the header and the body', (
+      WidgetTester tester,
+    ) async {
+      final key = GlobalKey<NestedScrollViewState>();
+      await tester.pumpWidget(_buildScrollbarTest(key: key, floatHeaderSlivers: false));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(RawScrollbar), findsOneWidget);
+      // The scrollbar spans the whole NestedScrollView, header included.
+      expect(
+        tester.getRect(find.byType(RawScrollbar)),
+        tester.getRect(find.byType(NestedScrollView)),
+      );
+    });
+
+    for (final floatHeaderSlivers in <bool>[false, true]) {
+      group('floatHeaderSlivers: $floatHeaderSlivers', () {
+        testWidgets(
+          'one thumb drag reaches both ends',
+          (WidgetTester tester) async {
+            final key = GlobalKey<NestedScrollViewState>();
+            await tester.pumpWidget(
+              _buildScrollbarTest(key: key, floatHeaderSlivers: floatHeaderSlivers),
+            );
+            await tester.pumpAndSettle();
+            final NestedScrollViewState state = key.currentState!;
+
+            await dragThumbBy(tester, const Offset(0.0, 700.0));
+            expect(state.outerController.position.extentAfter, 0.0);
+            expect(state.innerController.position.extentAfter, 0.0);
+            expect(find.text('Item 99'), findsOneWidget);
+            expect(find.text('Item 0'), findsNothing);
+
+            await dragThumbBy(tester, const Offset(0.0, -700.0));
+            expect(state.outerController.position.pixels, 0.0);
+            expect(state.innerController.position.pixels, 0.0);
+            expect(find.text('Item 0'), findsOneWidget);
+          },
+          variant: const TargetPlatformVariant(<TargetPlatform>{
+            TargetPlatform.android,
+            TargetPlatform.iOS,
+            TargetPlatform.macOS,
+          }),
+        );
+
+        testWidgets(
+          'the thumb stays under the pointer',
+          (WidgetTester tester) async {
+            final key = GlobalKey<NestedScrollViewState>();
+            await tester.pumpWidget(
+              _buildScrollbarTest(key: key, floatHeaderSlivers: floatHeaderSlivers),
+            );
+            await tester.pumpAndSettle();
+
+            // Grab the thumb at its center, then drag it down through the
+            // header's collapse range into the body, and back up again, without
+            // reaching either end of the track.
+            final double grabOffset = _thumbRect(tester).center.dy - _thumbRect(tester).top;
+            void expectThumbUnderPointer(Offset pointer) {
+              expect(
+                _thumbRect(tester).top + grabOffset,
+                moreOrLessEquals(pointer.dy, epsilon: 1.0),
+              );
+            }
+
+            await dragThumbBy(tester, const Offset(0.0, 200.0), onMove: expectThumbUnderPointer);
+            await dragThumbBy(tester, const Offset(0.0, -150.0), onMove: expectThumbUnderPointer);
+          },
+          variant: const TargetPlatformVariant(<TargetPlatform>{
+            TargetPlatform.android,
+            TargetPlatform.iOS,
+            TargetPlatform.macOS,
+          }),
+        );
+
+        testWidgets('dragging the thumb up mid-list moves the header like a content drag', (
+          WidgetTester tester,
+        ) async {
+          final key = GlobalKey<NestedScrollViewState>();
+          await tester.pumpWidget(
+            _buildScrollbarTest(key: key, floatHeaderSlivers: floatHeaderSlivers),
+          );
+          await tester.pumpAndSettle();
+          final NestedScrollViewState state = key.currentState!;
+          final ScrollPosition outer = state.outerController.position;
+          final ScrollPosition inner = state.innerController.position;
+
+          await dragThumbBy(tester, const Offset(0.0, 300.0));
+          expect(outer.pixels, outer.maxScrollExtent);
+          final double innerPixels = inner.pixels;
+          expect(innerPixels, greaterThan(500.0));
+
+          await dragThumbBy(tester, const Offset(0.0, -10.0));
+          if (floatHeaderSlivers) {
+            // The header floats in first, just as when dragging the content.
+            expect(outer.pixels, lessThan(outer.maxScrollExtent));
+            expect(inner.pixels, innerPixels);
+          } else {
+            expect(outer.pixels, outer.maxScrollExtent);
+            expect(inner.pixels, lessThan(innerPixels));
+          }
+        });
+
+        testWidgets('tapping the track above the thumb pages up without collapsing the header', (
+          WidgetTester tester,
+        ) async {
+          final key = GlobalKey<NestedScrollViewState>();
+          await tester.pumpWidget(
+            _buildScrollbarTest(key: key, floatHeaderSlivers: floatHeaderSlivers),
+          );
+          await tester.pumpAndSettle();
+          final NestedScrollViewState state = key.currentState!;
+          final ScrollPosition outer = state.outerController.position;
+
+          await dragThumbBy(tester, const Offset(0.0, 300.0));
+          await dragThumbBy(tester, const Offset(0.0, -10.0));
+          final double outerPixels = outer.pixels;
+          final double pixels = compositePixels(state);
+
+          final Rect thumb = _thumbRect(tester);
+          await tester.tapAt(Offset(thumb.center.dx, thumb.top - 20.0));
+          await tester.pumpAndSettle();
+
+          // A page is 80% of the viewport.
+          expect(compositePixels(state), moreOrLessEquals(pixels - 0.8 * 600.0));
+          expect(outer.pixels, lessThanOrEqualTo(outerPixels));
+        });
+
+        testWidgets('ancestors receive the same scroll notifications', (WidgetTester tester) async {
+          final key = GlobalKey<NestedScrollViewState>();
+          final notifications = <ScrollNotification>[];
+          await tester.pumpWidget(
+            _buildScrollbarTest(
+              key: key,
+              floatHeaderSlivers: floatHeaderSlivers,
+              onNotification: (ScrollNotification notification) {
+                notifications.add(notification);
+                return false;
+              },
+            ),
+          );
+          await tester.pumpAndSettle();
+          final NestedScrollViewState state = key.currentState!;
+          final BuildContext outerContext =
+              state.outerController.position.context.notificationContext!;
+          final BuildContext innerContext =
+              state.innerController.position.context.notificationContext!;
+
+          await dragThumbBy(tester, const Offset(0.0, 300.0));
+          expect(notifications, isNotEmpty);
+          for (final notification in notifications) {
+            // Only the outer and inner scrollables' own notifications arrive,
+            // with their own metrics, never the scrollbar's composite ones.
+            expect(notification.runtimeType.toString(), isNot(startsWith('_')));
+            if (notification.depth == 0) {
+              expect(notification.context, outerContext);
+              expect(
+                notification.metrics.maxScrollExtent,
+                state.outerController.position.maxScrollExtent,
+              );
+            } else {
+              expect(notification.depth, 1);
+              expect(notification.context, innerContext);
+            }
+          }
+          expect(notifications.where((ScrollNotification n) => n.depth == 1), isNotEmpty);
+        });
+      });
+    }
+  });
+}
+
+const Color _kThumbColor = Color(0xFF123456);
+
+// Finds the thumb that the NestedScrollView's scrollbar paints.
+Rect _thumbRect(WidgetTester tester) {
+  Rect? thumb;
+  expect(
+    find.byType(RawScrollbar),
+    paints..something((Symbol methodName, List<dynamic> arguments) {
+      if (methodName != #drawRect ||
+          (arguments[1] as Paint).color.toARGB32() != _kThumbColor.toARGB32()) {
+        return false;
+      }
+      thumb = arguments[0] as Rect;
+      return true;
+    }),
+  );
+  return thumb!;
+}
+
+class _ScrollbarTestBehavior extends ScrollBehavior {
+  const _ScrollbarTestBehavior();
+
+  @override
+  Widget buildScrollbar(BuildContext context, Widget child, ScrollableDetails details) {
+    return RawScrollbar(
+      controller: details.controller,
+      thumbVisibility: true,
+      thumbColor: _kThumbColor,
+      child: child,
+    );
+  }
+}
+
+// The sample from https://github.com/flutter/flutter/issues/115361, with a
+// scrollbar on every platform and a taller header.
+Widget _buildScrollbarTest({
+  required GlobalKey<NestedScrollViewState> key,
+  required bool floatHeaderSlivers,
+  NotificationListenerCallback<ScrollNotification>? onNotification,
+}) {
+  return MaterialApp(
+    scrollBehavior: const _ScrollbarTestBehavior(),
+    home: Scaffold(
+      body: NotificationListener<ScrollNotification>(
+        onNotification: onNotification,
+        child: NestedScrollView(
+          key: key,
+          floatHeaderSlivers: floatHeaderSlivers,
+          headerSliverBuilder: (BuildContext context, bool innerBoxIsScrolled) {
+            return <Widget>[
+              SliverOverlapAbsorber(
+                handle: NestedScrollView.sliverOverlapAbsorberHandleFor(context),
+                sliver: SliverAppBar(
+                  title: const Text('SliverAppBar'),
+                  pinned: true,
+                  floating: true,
+                  expandedHeight: 300.0,
+                  forceElevated: innerBoxIsScrolled,
+                ),
+              ),
+            ];
+          },
+          body: Builder(
+            builder: (BuildContext context) {
+              return CustomScrollView(
+                slivers: <Widget>[
+                  SliverOverlapInjector(
+                    handle: NestedScrollView.sliverOverlapAbsorberHandleFor(context),
+                  ),
+                  SliverFixedExtentList(
+                    itemExtent: 48.0,
+                    delegate: SliverChildBuilderDelegate(
+                      (BuildContext context, int index) => Text('Item $index'),
+                      childCount: 100,
+                    ),
+                  ),
+                ],
+              );
+            },
+          ),
+        ),
+      ),
+    ),
+  );
 }
 
 double appBarHeight(WidgetTester tester) =>
