@@ -128,6 +128,11 @@ abstract class Surface {
   /// render pictures.
   Future<void> get initialized;
 
+  /// A pending initialization that delays picture submission, if any.
+  ///
+  /// Returning null lets a ready surface submit without another async gap.
+  Future<void>? get pendingInitialization => null;
+
   /// The underlying canvas used to render the pixels.
   DomCanvasImageSource get canvasImageSource;
 
