@@ -27,6 +27,9 @@ class InlinePassContext {
 
   std::shared_ptr<Texture> GetTexture();
 
+  /// Ends the active render pass and submits its command buffer.
+  /// Clears the active pass even if encoding or mipmap generation fails so
+  /// that it is not encoded again.
   bool EndPass(bool is_onscreen = false);
 
   EntityPassTarget& GetPassTarget() const;
