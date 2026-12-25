@@ -136,14 +136,14 @@ TEST_P(MatrixFilterContentsTest, RenderCoverageMatchesGetCoverageTranslate) {
 }
 
 TEST_P(MatrixFilterContentsTest,
-       RenderCoverageMatchesGetCoverageClippedSubpassTranslate) {
+       RenderCoverageMatchesGetCoverageBackdropTranslate) {
   std::shared_ptr<Texture> texture = MakeTexture(ISize(100, 100));
   MatrixFilterContents contents;
   contents.SetInputs({FilterInput::Make(texture)});
   contents.SetMatrix(Matrix::MakeTranslation({50, 100, 0}));
   contents.SetEffectTransform(Matrix::MakeScale({2, 2, 1}));
-  contents.SetRenderingMode(
-      Entity::RenderingMode::kSubpassAppendSnapshotTransform);
+  contents.SetLocalToPassTransform(Matrix::MakeScale({2, 2, 1}));
+  contents.SetRenderingMode(Entity::RenderingMode::kBackdrop);
 
   Entity entity;
   entity.SetTransform(Matrix::MakeTranslation({100, 200, 0}));
@@ -173,14 +173,14 @@ TEST_P(MatrixFilterContentsTest, RenderCoverageMatchesGetCoverageScale) {
 }
 
 TEST_P(MatrixFilterContentsTest,
-       RenderCoverageMatchesGetCoverageClippedSubpassScale) {
+       RenderCoverageMatchesGetCoverageBackdropScale) {
   std::shared_ptr<Texture> texture = MakeTexture(ISize(100, 100));
   MatrixFilterContents contents;
   contents.SetInputs({FilterInput::Make(texture)});
   contents.SetMatrix(Matrix::MakeScale({3, 3, 1}));
   contents.SetEffectTransform(Matrix::MakeScale({2, 2, 1}));
-  contents.SetRenderingMode(
-      Entity::RenderingMode::kSubpassAppendSnapshotTransform);
+  contents.SetLocalToPassTransform(Matrix::MakeScale({2, 2, 1}));
+  contents.SetRenderingMode(Entity::RenderingMode::kBackdrop);
 
   Entity entity;
   entity.SetTransform(Matrix::MakeTranslation({100, 200, 0}));
@@ -198,8 +198,7 @@ TEST_P(MatrixFilterContentsTest, RenderCoverageMatchesGetCoverageSubpassScale) {
   contents.SetInputs({FilterInput::Make(texture)});
   contents.SetMatrix(Matrix::MakeScale({3, 3, 1}));
   contents.SetEffectTransform(Matrix::MakeScale({2, 2, 1}));
-  contents.SetRenderingMode(
-      Entity::RenderingMode::kSubpassPrependSnapshotTransform);
+  contents.SetRenderingMode(Entity::RenderingMode::kSubpass);
 
   Entity entity;
   entity.SetTransform(Matrix::MakeTranslation({100, 200, 0}));
@@ -209,6 +208,57 @@ TEST_P(MatrixFilterContentsTest, RenderCoverageMatchesGetCoverageSubpassScale) {
       contents.GetEntity(renderer, entity, /*coverage_hint=*/{});
   expectRenderCoverageEqual(result, contents.GetCoverage(entity),
                             Rect::MakeXYWH(300, 600, 300, 300));
+}
+
+// The matrix of a backdrop filter is defined in the local space of the canvas,
+// so it scales around the origin of that space, wherever the layer that the
+// backdrop is drawn into begins.
+TEST_P(MatrixFilterContentsTest,
+       RenderCoverageMatchesGetCoverageBackdropScaleTranslatedCanvas) {
+  std::shared_ptr<Texture> texture = MakeTexture(ISize(100, 100));
+  MatrixFilterContents contents;
+  contents.SetInputs({FilterInput::Make(texture)});
+  contents.SetMatrix(Matrix::MakeScale({3, 3, 1}));
+  contents.SetEffectTransform(Matrix::MakeScale({2, 2, 1}));
+  contents.SetLocalToPassTransform(Matrix::MakeTranslation({20, 30, 0}) *
+                                   Matrix::MakeScale({2, 2, 1}));
+  contents.SetRenderingMode(Entity::RenderingMode::kBackdrop);
+
+  // The layer begins at (50, 60) in the parent pass.
+  Entity entity;
+  entity.SetTransform(Matrix::MakeTranslation({-50, -60, 0}));
+
+  ContentContext& renderer = GetContentContext();
+  std::optional<Entity> result =
+      contents.GetEntity(renderer, entity, /*coverage_hint=*/{});
+  // Scaled around (20, 30), the texture covers (-40, -60) to (260, 240) of the
+  // parent pass.
+  expectRenderCoverageEqual(result, contents.GetCoverage(entity),
+                            Rect::MakeXYWH(-90, -120, 300, 300));
+}
+
+// The input of a composed filter is another filter, so the transform of its
+// snapshot holds more than the position of the parent pass texture. The outer
+// matrix has to be applied after the inner one: the inner translation is scaled
+// by the outer matrix, (0 + 10) * 3 = 30.
+TEST_P(MatrixFilterContentsTest,
+       RenderCoverageMatchesGetCoverageBackdropComposed) {
+  std::shared_ptr<Texture> texture = MakeTexture(ISize(100, 100));
+  std::shared_ptr<FilterContents> inner = FilterContents::MakeMatrixFilter(
+      FilterInput::Make(texture), Matrix::MakeTranslation({10, 10, 0}), {});
+  MatrixFilterContents contents;
+  contents.SetInputs({FilterInput::Make(inner)});
+  contents.SetMatrix(Matrix::MakeScale({3, 3, 1}));
+  contents.SetRenderingMode(Entity::RenderingMode::kBackdrop);
+
+  Entity entity;
+  entity.SetTransform(Matrix::MakeTranslation({100, 200, 0}));
+
+  ContentContext& renderer = GetContentContext();
+  std::optional<Entity> result =
+      contents.GetEntity(renderer, entity, /*coverage_hint=*/{});
+  expectRenderCoverageEqual(result, contents.GetCoverage(entity),
+                            Rect::MakeXYWH(130, 230, 300, 300));
 }
 
 }  // namespace testing

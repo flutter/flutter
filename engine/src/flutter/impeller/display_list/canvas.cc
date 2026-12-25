@@ -1875,7 +1875,7 @@ void Canvas::SaveLayer(const Paint& paint,
 
   std::shared_ptr<FilterContents> filter_contents = paint.WithImageFilter(
       renderer_, Rect(), transform_stack_.back().transform,
-      Entity::RenderingMode::kSubpassPrependSnapshotTransform);
+      Entity::RenderingMode::kSubpass);
 
   std::optional<Rect> maybe_subpass_coverage = ComputeSaveLayerCoverage(
       bounds.value_or(Rect::MakeMaximum()),
@@ -1997,9 +1997,7 @@ void Canvas::SaveLayer(const Paint& paint,
         Matrix::MakeTranslation(Vector3(-GetGlobalPassPosition())) *
         transform_stack_.back().transform);
     backdrop_filter_contents->SetRenderingMode(
-        transform_stack_.back().transform.HasTranslation()
-            ? Entity::RenderingMode::kSubpassPrependSnapshotTransform
-            : Entity::RenderingMode::kSubpassAppendSnapshotTransform);
+        Entity::RenderingMode::kBackdrop);
 
     if (will_cache_backdrop_texture) {
       FML_DCHECK(backdrop_data);
@@ -2070,7 +2068,7 @@ void Canvas::SaveLayer(const Paint& paint,
       << entry.clip_depth << " <=? " << transform_stack_.back().clip_depth
       << " after allocating " << total_content_depth;
   entry.clip_height = transform_stack_.back().clip_height;
-  entry.rendering_mode = Entity::RenderingMode::kSubpassAppendSnapshotTransform;
+  entry.rendering_mode = Entity::RenderingMode::kSubpass;
   entry.did_round_out = did_round_out;
   transform_stack_.emplace_back(entry);
 
@@ -2123,9 +2121,7 @@ bool Canvas::Restore() {
   }
 
   if (transform_stack_.back().rendering_mode ==
-          Entity::RenderingMode::kSubpassAppendSnapshotTransform ||
-      transform_stack_.back().rendering_mode ==
-          Entity::RenderingMode::kSubpassPrependSnapshotTransform) {
+      Entity::RenderingMode::kSubpass) {
     auto lazy_render_pass = std::move(render_passes_.back());
     render_passes_.pop_back();
     // Force the render pass to be constructed if it never was.

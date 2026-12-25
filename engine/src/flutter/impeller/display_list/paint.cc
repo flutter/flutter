@@ -299,9 +299,8 @@ std::shared_ptr<Contents> Paint::WithFiltersForSubpassTarget(
     ContentContext& renderer,
     std::shared_ptr<Contents> input,
     const Matrix& effect_transform) const {
-  auto image_filter =
-      WithImageFilter(renderer, input, effect_transform,
-                      Entity::RenderingMode::kSubpassPrependSnapshotTransform);
+  auto image_filter = WithImageFilter(renderer, input, effect_transform,
+                                      Entity::RenderingMode::kSubpass);
   if (image_filter) {
     input = image_filter;
   }
