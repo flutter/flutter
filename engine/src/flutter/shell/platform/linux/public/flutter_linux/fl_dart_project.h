@@ -131,8 +131,8 @@ gchar** fl_dart_project_get_dart_entrypoint_arguments(FlDartProject* project);
 /**
  * FlUIThreadPolicy:
  * Configures the thread policy for running the UI isolate.
- * @FL_UI_THREAD_POLICY_DEFAULT: Defaut value. Currently will run the UI isolate
- * on separate thread, later will change to run on platform thread.
+ * @FL_UI_THREAD_POLICY_DEFAULT: Default value. Runs the UI isolate on the
+ * platform thread.
  * @FL_UI_THREAD_POLICY_RUN_ON_PLATFORM_THREAD: Run the UI isolate on the
  * platform thread.
  * @FL_UI_THREAD_POLICY_RUN_ON_SEPARATE_THREAD: Run the UI isolate on a separate
