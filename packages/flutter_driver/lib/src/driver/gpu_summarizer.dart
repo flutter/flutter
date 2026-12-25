@@ -5,10 +5,10 @@
 import 'percentile_utils.dart';
 import 'timeline.dart';
 
-/// Summarizes [GpuSumarizer]s corresponding to GPU start and end events.
-class GpuSumarizer {
+/// Summarizes [GpuSummarizer]s corresponding to GPU start and end events.
+class GpuSummarizer {
   /// Creates a RasterCacheSummarizer given the timeline events.
-  GpuSumarizer(List<TimelineEvent> gpuEvents) {
+  GpuSummarizer(List<TimelineEvent> gpuEvents) {
     for (final event in gpuEvents) {
       final Object? value = event.arguments!['FrameTimeMS'];
       if (value is String) {
