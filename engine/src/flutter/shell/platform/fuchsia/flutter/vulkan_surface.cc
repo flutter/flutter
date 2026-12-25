@@ -153,7 +153,10 @@ VulkanSurface::VulkanSurface(
     sk_sp<GrDirectContext> context,
     const SkISize& size)
     : vulkan_provider_(vulkan_provider), wait_(this) {
-  FML_CHECK(flatland_allocator.is_bound());
+  if (!flatland_allocator.is_bound()) {
+    FML_LOG(ERROR) << "VulkanSurface: Flatland allocator is not bound.";
+    return;
+  }
   FML_CHECK(context != nullptr);
 
   if (!AllocateDeviceMemory(sysmem_allocator, flatland_allocator,

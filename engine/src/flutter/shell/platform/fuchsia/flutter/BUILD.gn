@@ -489,6 +489,7 @@ if (enable_unittests) {
       "tests/platform_view_unittest.cc",
       "tests/pointer_event_utility.cc",
       "tests/pointer_event_utility.h",
+      "tests/surface_unittests.cc",
       "text_delegate_unittests.cc",
       "vsync_waiter_unittest.cc",
     ]
@@ -507,6 +508,7 @@ if (enable_unittests) {
       "//flutter/flow",
       "//flutter/lib/ui",
       "//flutter/shell/common",
+      "//flutter/vulkan",
     ]
 
     deps = [

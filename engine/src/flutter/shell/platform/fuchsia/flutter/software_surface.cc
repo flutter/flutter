@@ -49,7 +49,10 @@ SoftwareSurface::SoftwareSurface(
     fuchsia::ui::composition::AllocatorPtr& flatland_allocator,
     const SkISize& size)
     : wait_for_surface_read_finished_(this) {
-  FML_CHECK(flatland_allocator.is_bound());
+  if (!flatland_allocator.is_bound()) {
+    FML_LOG(ERROR) << "SoftwareSurface: Flatland allocator is not bound.";
+    return;
+  }
 
   if (!SetupSkiaSurface(sysmem_allocator, flatland_allocator, size)) {
     FML_LOG(ERROR) << "Could not create render surface.";
@@ -69,7 +72,9 @@ SoftwareSurface::SoftwareSurface(
 }
 
 SoftwareSurface::~SoftwareSurface() {
-  release_image_callback_();
+  if (release_image_callback_) {
+    release_image_callback_();
+  }
   wait_for_surface_read_finished_.Cancel();
   wait_for_surface_read_finished_.set_object(ZX_HANDLE_INVALID);
 }
