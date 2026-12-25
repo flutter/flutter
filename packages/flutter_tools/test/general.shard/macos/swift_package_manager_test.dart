@@ -472,6 +472,7 @@ let package = Package(
                   '-av',
                   '--delete',
                   '--exclude=/example/',
+                  '--exclude=/build/',
                   '${validPlugin2.path}/',
                   '$buildSourcePackagesPath/valid_plugin_2-1.0.0',
                 ],
@@ -486,6 +487,7 @@ let package = Package(
                   '-av',
                   '--delete',
                   '--exclude=/example/',
+                  '--exclude=/build/',
                   '${validPlugin3.path}/',
                   '$buildSourcePackagesPath/valid_plugin_3-1.0.0',
                 ],
@@ -609,6 +611,7 @@ let package = Package(
                   '-av',
                   '--delete',
                   '--exclude=/example/',
+                  '--exclude=/build/',
                   '${validPlugin1.path}/',
                   '$buildSourcePackagesPath/custom_basename',
                 ],
@@ -678,6 +681,68 @@ let package = Package(
     ]
 )
 ''');
+            expect(processManager, hasNoRemainingExpectations);
+          });
+
+          test('does not copy the build directory when run from the plugin directory', () async {
+            final fs = MemoryFileSystem();
+            final logger = BufferLogger.test();
+            final project = FakeXcodeProject(platform: platform.name, fileSystem: fs);
+
+            // The plugin name is valid_plugin_1, but its directory is named custom_basename,
+            // so the plugin is copied into the build directory.
+            final validPlugin1 = FakePlugin(
+              name: 'valid_plugin_1',
+              platforms: <String, PluginPlatform>{platform.name: FakePluginPlatform()},
+              path: '/local/path/to/plugins/custom_basename',
+            );
+            fs
+                .file('${validPlugin1.path}/${platform.name}/${validPlugin1.name}/Package.swift')
+                .createSync(recursive: true);
+
+            // Running from the plugin directory (for example, `flutter pub get` in a plugin
+            // checkout) puts the build directory, and so the copy destination, inside the
+            // plugin directory.
+            fs.currentDirectory = fs.directory(validPlugin1.path)..createSync(recursive: true);
+            final buildSourcePackagesPath =
+                '${validPlugin1.path}/custom_build/${platform.name}/SourcePackages';
+            final File pluginCopiedManifest = fs.file(
+              '$buildSourcePackagesPath/custom_basename/${platform.name}/valid_plugin_1/Package.swift',
+            );
+
+            final processManager = FakeProcessManager.list([
+              FakeCommand(
+                command: [
+                  'rsync',
+                  '-8',
+                  '-av',
+                  '--delete',
+                  '--exclude=/example/',
+                  '--exclude=/custom_build/',
+                  '${validPlugin1.path}/',
+                  '$buildSourcePackagesPath/custom_basename',
+                ],
+                onRun: (_) {
+                  pluginCopiedManifest.createSync(recursive: true);
+                },
+              ),
+            ]);
+
+            final spm = SwiftPackageManager(
+              templateRenderer: const MustacheTemplateRenderer(),
+              toolContext: FakeToolContext(
+                config: FakeConfig(<String, Object?>{'build-dir': 'custom_build'}),
+                fs: fs,
+                logger: logger,
+                processUtils: ProcessUtils(processManager: processManager, logger: logger),
+              ),
+            );
+            await spm.generatePluginsSwiftPackage(<Plugin>[validPlugin1], platform, project);
+
+            expect(
+              pluginCopiedManifest.readAsStringSync(),
+              '\n\n// Basename of original plugin: custom_basename',
+            );
             expect(processManager, hasNoRemainingExpectations);
           });
 
@@ -1222,8 +1287,12 @@ class FakePlugin extends Fake implements Plugin {
 class FakePluginPlatform extends Fake implements PluginPlatform {}
 
 class FakeConfig extends Fake implements Config {
+  FakeConfig([this._values = const <String, Object?>{}]);
+
+  final Map<String, Object?> _values;
+
   @override
-  Object? getValue(String key) => null;
+  Object? getValue(String key) => _values[key];
 }
 
 class ErrorInjectingForwardingFileSystem extends ForwardingFileSystem {
