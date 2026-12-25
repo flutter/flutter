@@ -27,6 +27,7 @@ import 'framework.dart';
 import 'layout_builder.dart';
 import 'lookup_boundary.dart';
 import 'media_query.dart';
+import 'selection_container.dart';
 import 'ticker_provider.dart';
 
 /// The signature of the widget builder callback used in
@@ -300,12 +301,12 @@ class _OverlayEntryWidget extends StatefulWidget {
     required Key super.key,
     required this.entry,
     required this.overlayState,
-    this.tickerEnabled = true,
+    this.onstage = true,
   });
 
   final OverlayEntry entry;
   final OverlayState overlayState;
-  final bool tickerEnabled;
+  final bool onstage;
 
   @override
   _OverlayEntryWidgetState createState() => _OverlayEntryWidgetState();
@@ -419,13 +420,16 @@ class _OverlayEntryWidgetState extends State<_OverlayEntryWidget> {
   @override
   Widget build(BuildContext context) {
     return TickerMode(
-      enabled: widget.tickerEnabled,
-      child: _RenderTheaterMarker(
-        theater: _theater,
-        overlayEntryWidgetState: this,
-        // Use a Builder so that the `widget.entry.builder` can have access to
-        // _RenderTheaterMarker.of
-        child: Builder(builder: widget.entry.builder),
+      enabled: widget.onstage,
+      child: SelectionOverlayEntry(
+        onstage: widget.onstage,
+        child: _RenderTheaterMarker(
+          theater: _theater,
+          overlayEntryWidgetState: this,
+          // Use a Builder so that the `widget.entry.builder` can have access to
+          // _RenderTheaterMarker.of
+          child: Builder(builder: widget.entry.builder),
+        ),
       ),
     );
   }
@@ -913,12 +917,7 @@ class OverlayState extends State<Overlay> with TickerProviderStateMixin {
         }
       } else if (entry.maintainState) {
         children.add(
-          _OverlayEntryWidget(
-            key: entry._key,
-            overlayState: this,
-            entry: entry,
-            tickerEnabled: false,
-          ),
+          _OverlayEntryWidget(key: entry._key, overlayState: this, entry: entry, onstage: false),
         );
       }
     }
