@@ -107,6 +107,15 @@ class DiffContext {
   // ensure that we'll Diff the TextureLayer even if inside retained layer.
   void MarkSubtreeHasTextureLayer();
 
+  // Instruct DiffContext that current layer is a PlatformViewLayer. Partial
+  // repaint does not support platform views: a frame that has any is
+  // repainted whole (see |has_platform_view|).
+  void MarkSubtreeHasPlatformView();
+
+  // Whether the layer tree has a platform view, including in retained
+  // subtrees that were not diffed.
+  bool has_platform_view() const { return has_platform_view_; }
+
   // Add layer bounds to current paint region; rect is in "local" (layer)
   // coordinates.
   void AddLayerBounds(const DlRect& rect);
@@ -228,12 +237,16 @@ class DiffContext {
 
     // Whether there is a texture layer in this subtree.
     bool has_texture = false;
+
+    // Whether there is a platform view layer in this subtree.
+    bool has_platform_view = false;
   };
 
   void MakeTransformIntegral(DisplayListMatrixClipState& matrix_clip);
 
   std::shared_ptr<std::vector<DlRect>> rects_;
   State state_;
+  bool has_platform_view_ = false;
   DlISize frame_size_;
   std::vector<State> state_stack_;
   std::vector<FilterBoundsAdjustment> filter_bounds_adjustment_stack_;

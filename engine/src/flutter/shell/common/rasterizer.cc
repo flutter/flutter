@@ -809,9 +809,23 @@ DrawSurfaceStatus Rasterizer::DrawToSurfaceUnsafe(
     NOT_SLIMPELLER(compositor_context_->raster_cache().BeginFrame());
 
     std::unique_ptr<FrameDamage> damage;
+    // An external view embedder renders the frame into render targets of its
+    // own, so the surface frame says nothing of what they hold: the embedder
+    // does, when it supports partial repaint.
+    std::optional<DlIRect> embedder_existing_damage;
+    if (external_view_embedder_ &&
+        (!raster_thread_merger_ || raster_thread_merger_->IsMerged())) {
+      embedder_existing_damage =
+          external_view_embedder_->GetExistingDamage(view_id);
+    }
     // when leaf layer tracing is enabled we wish to repaint the whole frame
     // for accurate performance metrics.
-    if (frame->framebuffer_info().supports_partial_repaint) {
+    if (embedder_existing_damage.has_value()) {
+      damage = std::make_unique<FrameDamage>();
+      damage->SetPreviousLayerTree(GetLastLayerTree(view_id));
+      damage->AddAdditionalDamage(embedder_existing_damage.value());
+      damage->SetClipAlignment(1, 1);
+    } else if (frame->framebuffer_info().supports_partial_repaint) {
       // Disable partial repaint if external_view_embedder_ SubmitFlutterView is
       // involved - ExternalViewEmbedder unconditionally clears the entire
       // surface and also partial repaint with platform view present is

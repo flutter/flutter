@@ -2,10 +2,14 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+#include "flutter/flow/compositor_context.h"
 #include "flutter/flow/layers/clip_rect_layer.h"
+#include "flutter/flow/layers/container_layer.h"
+#include "flutter/flow/layers/layer_tree.h"
 #include "flutter/flow/layers/platform_view_layer.h"
 #include "flutter/flow/layers/transform_layer.h"
 
+#include "flutter/flow/testing/diff_context_test.h"
 #include "flutter/flow/testing/layer_test.h"
 #include "flutter/flow/testing/mock_embedder.h"
 #include "flutter/flow/testing/mock_layer.h"
@@ -138,6 +142,64 @@ TEST_F(PlatformViewLayerTest, StateTransfer) {
   PaintContext& paint_ctx = paint_context();
   paint_ctx.view_embedder = &embedder;
   transform_layer1->Paint(paint_ctx);
+}
+
+using PlatformViewLayerDiffTest = DiffContextTest;
+
+TEST_F(PlatformViewLayerDiffTest, RemovedPlatformViewIsDamaged) {
+  MockLayerTree tree1;
+  tree1.root()->Add(std::make_shared<PlatformViewLayer>(
+      DlPoint(10, 10), DlSize(100, 100), /*view_id=*/0));
+  DiffLayerTree(tree1, MockLayerTree());
+
+  MockLayerTree tree2;
+  Damage damage = DiffLayerTree(tree2, tree1);
+  EXPECT_EQ(damage.frame_damage, DlIRect::MakeLTRB(10, 10, 110, 110));
+}
+
+namespace {
+
+// Two frames of a layer tree whose |retained| container is the same layer in
+// both, and the partial repaint clip of the second frame.
+std::optional<DlRect> ClipRectOfSecondFrame(
+    const std::shared_ptr<ContainerLayer>& retained) {
+  std::shared_ptr<ContainerLayer> root1 = std::make_shared<ContainerLayer>();
+  root1->Add(retained);
+  LayerTree tree1(root1, DlISize(1000, 1000));
+  FrameDamage damage1;
+  damage1.ComputeClipRect(tree1, /*has_raster_cache=*/false,
+                          /*impeller_enabled=*/false);
+
+  std::shared_ptr<ContainerLayer> root2 = std::make_shared<ContainerLayer>();
+  root2->Add(retained);
+  LayerTree tree2(root2, DlISize(1000, 1000));
+  FrameDamage damage2;
+  damage2.SetPreviousLayerTree(&tree1);
+  return damage2.ComputeClipRect(tree2, /*has_raster_cache=*/false,
+                                 /*impeller_enabled=*/false);
+}
+
+}  // namespace
+
+TEST_F(PlatformViewLayerDiffTest,
+       FrameWithoutPlatformViewIsRepaintedPartially) {
+  std::shared_ptr<ContainerLayer> retained = std::make_shared<ContainerLayer>();
+  retained->Add(std::make_shared<ContainerLayer>());
+
+  std::optional<DlRect> clip = ClipRectOfSecondFrame(retained);
+  ASSERT_TRUE(clip.has_value());
+  EXPECT_TRUE(clip->IsEmpty());
+}
+
+// A platform view in a retained subtree, which is not diffed again, still
+// makes the frame repainted whole.
+TEST_F(PlatformViewLayerDiffTest,
+       FrameWithRetainedPlatformViewIsRepaintedWhole) {
+  std::shared_ptr<ContainerLayer> retained = std::make_shared<ContainerLayer>();
+  retained->Add(std::make_shared<PlatformViewLayer>(
+      DlPoint(10, 10), DlSize(100, 100), /*view_id=*/0));
+
+  EXPECT_FALSE(ClipRectOfSecondFrame(retained).has_value());
 }
 
 }  // namespace testing

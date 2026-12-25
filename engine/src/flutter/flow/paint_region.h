@@ -32,12 +32,14 @@ class PaintRegion {
               size_t from,
               size_t to,
               bool has_readback,
-              bool has_texture)
+              bool has_texture,
+              bool has_platform_view)
       : rects_(std::move(rects)),
         from_(from),
         to_(to),
         has_readback_(has_readback),
-        has_texture_(has_texture) {}
+        has_texture_(has_texture),
+        has_platform_view_(has_platform_view) {}
 
   std::vector<DlRect>::const_iterator begin() const {
     FML_DCHECK(is_valid());
@@ -62,12 +64,17 @@ class PaintRegion {
   // region.
   bool has_texture() const { return has_texture_; }
 
+  // Returns whether there is a PlatformViewLayer in subtree represented by
+  // this region.
+  bool has_platform_view() const { return has_platform_view_; }
+
  private:
   std::shared_ptr<std::vector<DlRect>> rects_;
   size_t from_ = 0;
   size_t to_ = 0;
   bool has_readback_ = false;
   bool has_texture_ = false;
+  bool has_platform_view_ = false;
 };
 
 }  // namespace flutter
