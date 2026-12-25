@@ -1112,4 +1112,212 @@ void main() {
       expect(clipTops, isNot(contains(0.0)));
     });
   });
+
+  // Regression test for https://github.com/flutter/flutter/issues/197726.
+  testWidgets('Animating node does not build rows beyond the cache extent', (
+    WidgetTester tester,
+  ) async {
+    const rowExtent = 40.0;
+    const animationDuration = Duration(seconds: 1);
+    final controller = TreeSliverController();
+    final parent = TreeSliverNode<String>(
+      'Parent',
+      children: <TreeSliverNode<String>>[
+        for (int i = 0; i < 4; i++) TreeSliverNode<String>('Child $i'),
+      ],
+    );
+    final tree = <TreeSliverNode<String>>[
+      parent,
+      for (int i = 1; i < 200; i++) TreeSliverNode<String>('Row $i'),
+    ];
+    var maxBuiltRow = 0;
+
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: CustomScrollView(
+          slivers: <Widget>[
+            TreeSliver<String>(
+              tree: tree,
+              controller: controller,
+              treeRowExtentBuilder: (_, _) => rowExtent,
+              toggleAnimationStyle: const AnimationStyle(
+                curve: Curves.linear,
+                duration: animationDuration,
+              ),
+              treeNodeBuilder:
+                  (
+                    BuildContext context,
+                    TreeSliverNode<Object?> node,
+                    AnimationStyle animationStyle,
+                  ) {
+                    final label = node.content! as String;
+                    if (label.startsWith('Row ')) {
+                      final int row = int.parse(label.substring(4));
+                      if (row > maxBuiltRow) {
+                        maxBuiltRow = row;
+                      }
+                    }
+                    return TreeSliver.defaultTreeNodeBuilder(context, node, animationStyle);
+                  },
+            ),
+          ],
+        ),
+      ),
+    );
+    // The 600px viewport plus the default cache extent of 0.8 viewports (480px)
+    // hold 27 rows.
+    expect(maxBuiltRow, lessThan(30));
+
+    controller.toggleNode(parent);
+    await tester.pump();
+    await tester.pump(animationDuration ~/ 2); // Mid-animation.
+    expect(maxBuiltRow, lessThan(30));
+
+    await tester.pumpAndSettle();
+    expect(maxBuiltRow, lessThan(30));
+
+    // Collapsing.
+    maxBuiltRow = 0;
+    controller.toggleNode(parent);
+    await tester.pump();
+    await tester.pump(animationDuration ~/ 2); // Mid-animation.
+    expect(maxBuiltRow, lessThan(30));
+
+    await tester.pumpAndSettle();
+    // On the last frame the 4 collapsed children are removed, and the existing
+    // rows are rebuilt at their new indices before the trailing ones are
+    // garbage collected.
+    expect(maxBuiltRow, lessThan(35));
+  });
+
+  testWidgets('Viewport stays filled when the animating children exceed the cache extent', (
+    WidgetTester tester,
+  ) async {
+    const rowExtent = 40.0;
+    const animationDuration = Duration(seconds: 1);
+    final controller = TreeSliverController();
+    final parent = TreeSliverNode<String>(
+      'Parent',
+      children: <TreeSliverNode<String>>[
+        for (int i = 0; i < 40; i++) TreeSliverNode<String>('Child $i'),
+      ],
+    );
+
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: CustomScrollView(
+          slivers: <Widget>[
+            TreeSliver<String>(
+              tree: <TreeSliverNode<String>>[
+                parent,
+                for (int i = 1; i < 200; i++) TreeSliverNode<String>('Row $i'),
+              ],
+              controller: controller,
+              treeRowExtentBuilder: (_, _) => rowExtent,
+              toggleAnimationStyle: const AnimationStyle(
+                curve: Curves.linear,
+                duration: animationDuration,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    controller.toggleNode(parent);
+    await tester.pump();
+    // Only the part of the children that fits in the cache extent (27 rows of
+    // the 1080px) animates, so the first frame shows the last children, followed
+    // by the row after them at the bottom of the 600px viewport.
+    expect(find.text('Child 39'), findsOneWidget);
+    expect(find.text('Row 1'), findsOneWidget);
+
+    await tester.pump(animationDuration ~/ 2); // Mid-animation.
+    // Half of the animated distance (540px) remains, so this is the last child
+    // that is in the viewport.
+    expect(find.text('Child 27'), findsOneWidget);
+    expect(find.text('Child 28'), findsNothing);
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('expandAll and collapseAll do not crash when animating parents are offscreen', (
+    WidgetTester tester,
+  ) async {
+    final controller = TreeSliverController();
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: CustomScrollView(
+          slivers: <Widget>[
+            TreeSliver<String>(
+              tree: <TreeSliverNode<String>>[
+                for (int i = 0; i < 60; i++)
+                  TreeSliverNode<String>(
+                    'Parent $i',
+                    children: <TreeSliverNode<String>>[
+                      TreeSliverNode<String>('Child $i.0'),
+                      TreeSliverNode<String>('Child $i.1'),
+                    ],
+                  ),
+              ],
+              controller: controller,
+              treeRowExtentBuilder: (_, _) => 40.0,
+              toggleAnimationStyle: const AnimationStyle(
+                curve: Curves.linear,
+                duration: Duration(seconds: 1),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    controller.expandAll();
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(tester.takeException(), isNull);
+    await tester.pumpAndSettle();
+    expect(find.text('Child 0.1'), findsOneWidget);
+
+    controller.collapseAll();
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(tester.takeException(), isNull);
+    await tester.pumpAndSettle();
+    expect(find.text('Child 0.1'), findsNothing);
+  });
+
+  testWidgets('Toggling a node below the cache extent does not crash', (WidgetTester tester) async {
+    final controller = TreeSliverController();
+    final parent = TreeSliverNode<String>(
+      'Parent',
+      children: <TreeSliverNode<String>>[TreeSliverNode<String>('Child')],
+    );
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: CustomScrollView(
+          slivers: <Widget>[
+            const SliverToBoxAdapter(child: SizedBox(height: 5000)),
+            TreeSliver<String>(
+              tree: <TreeSliverNode<String>>[parent, TreeSliverNode<String>('Row 1')],
+              controller: controller,
+            ),
+          ],
+        ),
+      ),
+    );
+
+    controller.toggleNode(parent);
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(tester.takeException(), isNull);
+    await tester.pumpAndSettle();
+    expect(parent.isExpanded, isTrue);
+  });
 }

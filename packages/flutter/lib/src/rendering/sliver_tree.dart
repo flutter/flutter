@@ -219,7 +219,6 @@ class RenderTreeSliver extends RenderSliverVariedExtentList {
     }
     var position = 0.0;
     var index = 0;
-    var totalAnimationOffset = 0.0;
     double? itemExtent;
     final int? childCount = childManager.estimatedChildCount;
     while (position < scrollOffset) {
@@ -231,21 +230,28 @@ class RenderTreeSliver extends RenderSliverVariedExtentList {
       if (itemExtent == null) {
         break;
       }
-      if (_animationLeadingIndices.keys.contains(index)) {
-        final UniqueKey animationKey = _animationLeadingIndices[index]!;
-        if (_animationOffsets[animationKey] == null) {
-          // We have not computed the distance this block is traversing over the
-          // lifetime of the animation.
-          _computeAnimationOffsetFor(animationKey, position);
-        }
-        // We add the offset accounting for the animation value.
-        totalAnimationOffset +=
-            _animationOffsets[animationKey]! * (1 - _activeAnimations[animationKey]!.value);
+      position += itemExtent;
+      final UniqueKey? animationKey = _animationLeadingIndices[index];
+      if (animationKey != null) {
+        // The rows after this one are shifted up by the remaining animation
+        // offset. Like indexToLayoutOffset, subtract each offset only once.
+        position -= _remainingAnimationOffsetFor(animationKey, position - itemExtent);
       }
-      position += itemExtent - totalAnimationOffset;
       ++index;
     }
     return index - 1;
+  }
+
+  // The distance that the rows after an animating parent still have to travel.
+  //
+  // The position is the current layout offset of the parent, including the
+  // offsets of the animations before it. It is only used the first time, to
+  // compute the distance the animation traverses over its lifetime.
+  double _remainingAnimationOffsetFor(UniqueKey key, double position) {
+    if (_animationOffsets[key] == null) {
+      _computeAnimationOffsetFor(key, position);
+    }
+    return _animationOffsets[key]! * (1 - _activeAnimations[key]!.value);
   }
 
   void _computeAnimationOffsetFor(UniqueKey key, double position) {
@@ -297,12 +303,13 @@ class RenderTreeSliver extends RenderSliverVariedExtentList {
       if (itemExtent == null) {
         break;
       }
-      if (_animationLeadingIndices.keys.contains(currentIndex)) {
-        final UniqueKey animationKey = _animationLeadingIndices[currentIndex]!;
-        assert(_animationOffsets[animationKey] != null);
+      final UniqueKey? animationKey = _animationLeadingIndices[currentIndex];
+      if (animationKey != null) {
         // We add the offset accounting for the animation value.
-        totalAnimationOffset +=
-            _animationOffsets[animationKey]! * (1 - _activeAnimations[animationKey]!.value);
+        totalAnimationOffset += _remainingAnimationOffsetFor(
+          animationKey,
+          position - totalAnimationOffset,
+        );
       }
       position += itemExtent;
       currentIndex++;
@@ -351,14 +358,17 @@ class RenderTreeSliver extends RenderSliverVariedExtentList {
     // We are animating.
     // Separate animating segments to clip for any overlap.
     int leadingIndex = indexOf(firstChild!);
-    final List<int> animationIndices = _animationLeadingIndices.keys.toList()..sort();
+    final int lastChildIndex = indexOf(lastChild!);
+    // Parents at or past lastChild have no laid out children to clip.
+    final List<int> animationIndices =
+        _animationLeadingIndices.keys.where((int index) => index < lastChildIndex).toList()..sort();
     final paintSegments = <_PaintSegment>[];
     while (animationIndices.isNotEmpty) {
       final int trailingIndex = animationIndices.removeAt(0);
       paintSegments.add((leadingIndex: leadingIndex, trailingIndex: trailingIndex));
       leadingIndex = trailingIndex + 1;
     }
-    paintSegments.add((leadingIndex: leadingIndex, trailingIndex: indexOf(lastChild!)));
+    paintSegments.add((leadingIndex: leadingIndex, trailingIndex: lastChildIndex));
 
     // Paint, clipping for all but the first segment.
     paintUpTo(paintSegments.removeAt(0).trailingIndex, nextChild, context, offset);
