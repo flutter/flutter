@@ -4,6 +4,7 @@
 
 import 'dart:async';
 
+import 'package:fake_async/fake_async.dart';
 import 'package:file/memory.dart';
 import 'package:file_testing/file_testing.dart';
 import 'package:flutter_tools/src/artifacts.dart';
@@ -54,6 +55,7 @@ void main() {
     late LspPreviewDetector detector;
 
     LspPreviewDetector createDetector({
+      AnalysisServer? analysisServerOverride,
       WidgetPreviewDtdServices? dtdOverride,
       FlutterProject? projectOverride,
       Platform? platformOverride,
@@ -74,7 +76,7 @@ void main() {
           processManager: FakeProcessManager.any(),
           shutdownHooks: shutdownHooks,
         ),
-        analysisServerFactory: () async => fakeAnalysisServer,
+        analysisServerFactory: () async => analysisServerOverride ?? fakeAnalysisServer,
         onNonDartFileChangeDetected: detectedNonDartFileChanges.add,
         watcherBuilder: watcherBuilderOverride ?? (_) => fakeWatcher,
       );
@@ -267,7 +269,7 @@ workspace:
           processManager: FakeProcessManager.any(),
           shutdownHooks: shutdownHooks,
         ),
-        analysisServerFactory: () async => fakeAnalysisServer,
+        analysisServerFactory: () async => FakeAnalysisServer(),
         onNonDartFileChangeDetected: (_) {},
         watcherBuilder: (_) => symlinkWatcher,
       );
@@ -355,24 +357,220 @@ workspace:
       },
     );
 
+    group('getFlutterWidgetPreviews requests', () {
+      const previews = FlutterWidgetPreviews(
+        namespaces: <String, String>{},
+        previews: <FlutterWidgetPreviewDetails>[],
+        scriptUris: <Uri>[],
+      );
+      final dartChange = WatchEvent(ChangeType.MODIFY, _kDartFilePath);
+
+      Future<void> runWithFakeAsyncDetector(
+        Future<void> Function(
+          Future<void> Function([Duration]) pump,
+          LspPreviewDetector detector,
+          FakeWatcher watcher,
+          FakeAnalysisServer analysisServer,
+          List<Completer<FlutterWidgetPreviews>> pendingRequests,
+        )
+        body,
+      ) {
+        final Zone testZone = Zone.current;
+        return fakeAsync((FakeAsync time) {
+          final pendingRequests = <Completer<FlutterWidgetPreviews>>[];
+          final localDtd = FakeWidgetPreviewDtdServices()..pendingRequests = pendingRequests;
+          final localWatcher = FakeWatcher();
+          final localAnalysisServer = FakeAnalysisServer();
+          final LspPreviewDetector fakeAsyncDetector = createDetector(
+            dtdOverride: localDtd,
+            analysisServerOverride: localAnalysisServer,
+            watcherBuilderOverride: (_) => localWatcher,
+          );
+          Future<void> drainMicrotasks() async {
+            do {
+              time.flushMicrotasks();
+              // Stream cancellation can resume through a future owned by the root zone.
+              await testZone.run(() => pumpEventQueue(times: 1));
+            } while (time.microtaskCount > 0);
+          }
+
+          Future<void> pump([Duration duration = Duration.zero]) async {
+            await drainMicrotasks();
+            time.elapse(duration);
+            await drainMicrotasks();
+          }
+
+          Future<void> runTest() async {
+            try {
+              await fakeAsyncDetector.initialize();
+              await body(
+                pump,
+                fakeAsyncDetector,
+                localWatcher,
+                localAnalysisServer,
+                pendingRequests,
+              );
+            } finally {
+              unawaited(fakeAsyncDetector.dispose());
+              unawaited(localWatcher.close());
+              await drainMicrotasks();
+            }
+          }
+
+          final Future<void> result = runTest();
+          time.flushMicrotasks();
+          return result;
+        });
+      }
+
+      test('waits for a slow response without sending duplicate requests', () {
+        return runWithFakeAsyncDetector((pump, _, watcher, _, pendingRequests) async {
+          watcher.emitEvent(dartChange);
+          await pump(const Duration(minutes: 1));
+
+          expect(pendingRequests, hasLength(1));
+          expect(detectedChanges, isEmpty);
+          expect(logger.warningText, isEmpty);
+
+          pendingRequests.single.complete(previews);
+          await pump();
+
+          expect(detectedChanges, <FlutterWidgetPreviews>[previews]);
+          expectNPreviewReloadTimingEvents(1);
+          expect(logger.warningText, isEmpty);
+        });
+      });
+
+      test('retries with a new request after an RPC error', () {
+        return runWithFakeAsyncDetector((pump, _, watcher, _, pendingRequests) async {
+          watcher.emitEvent(dartChange);
+          await pump();
+          pendingRequests.single.completeError(StateError('Fake DTD error'));
+
+          await pump(const Duration(milliseconds: 199));
+          expect(pendingRequests, hasLength(1));
+
+          await pump(const Duration(milliseconds: 1));
+          expect(pendingRequests, hasLength(2));
+          pendingRequests.last.complete(previews);
+          await pump();
+
+          expect(detectedChanges, <FlutterWidgetPreviews>[previews]);
+          expectNPreviewReloadTimingEvents(1);
+          expect(logger.warningText, isEmpty);
+        });
+      });
+
+      test('warns and drops the update after five consecutive errors', () {
+        return runWithFakeAsyncDetector((pump, _, watcher, _, pendingRequests) async {
+          watcher.emitEvent(dartChange);
+          await pump();
+          for (var attempt = 1; attempt <= 5; attempt++) {
+            expect(pendingRequests, hasLength(attempt));
+            pendingRequests.last.completeError(StateError('Fake DTD error'));
+            await pump(const Duration(milliseconds: 200));
+          }
+
+          expect(pendingRequests, hasLength(5));
+          expect(logger.warningText, contains('Lost connection to the Dart Tooling Daemon (DTD)'));
+          expect(logger.warningText, contains('Fake DTD error'));
+          expect(detectedChanges, isEmpty);
+          expectNPreviewReloadTimingEvents(0);
+
+          watcher.emitEvent(dartChange);
+          await pump();
+          expect(pendingRequests, hasLength(6));
+          pendingRequests.last.complete(previews);
+          await pump();
+
+          expect(detectedChanges, <FlutterWidgetPreviews>[previews]);
+          expectNPreviewReloadTimingEvents(1);
+          expect('Lost connection'.allMatches(logger.warningText), hasLength(1));
+        });
+      });
+
+      test('unblocks dispose when a preview request is pending', () {
+        return runWithFakeAsyncDetector((pump, detector, watcher, _, pendingRequests) async {
+          watcher.emitEvent(dartChange);
+          await pump(const Duration(seconds: 1));
+          expect(pendingRequests, hasLength(1));
+
+          var disposed = false;
+          unawaited(detector.dispose().then<void>((_) => disposed = true));
+          await pump();
+          expect(disposed, isTrue);
+
+          pendingRequests.single.completeError(StateError('late error'));
+          await pump(const Duration(minutes: 1));
+
+          expect(pendingRequests, hasLength(1));
+          expect(detectedChanges, isEmpty);
+          expect(logger.warningText, isEmpty);
+        });
+      });
+
+      test('aborts pending request and warns when the analysis server exits unexpectedly', () {
+        return runWithFakeAsyncDetector((
+          pump,
+          detector,
+          watcher,
+          analysisServer,
+          pendingRequests,
+        ) async {
+          watcher.emitEvent(dartChange);
+          await pump(const Duration(seconds: 1));
+          expect(pendingRequests, hasLength(1));
+
+          analysisServer.onExitCompleter.complete(1);
+          await pump();
+
+          const exitWarning = 'The analysis server exited unexpectedly (exit code: 1)';
+          expect(logger.warningText, contains(exitWarning));
+          expect(detectedChanges, isEmpty);
+          expectNPreviewReloadTimingEvents(0);
+
+          var acquiredMutex = false;
+          unawaited(
+            detector.mutex.runGuarded(() async {
+              acquiredMutex = true;
+            }),
+          );
+          await pump();
+          expect(acquiredMutex, isTrue);
+
+          pendingRequests.single.completeError(StateError('late error'));
+          await pump();
+          expect(detectedChanges, isEmpty);
+
+          watcher.emitEvent(dartChange);
+          await pump(const Duration(minutes: 1));
+          expect(pendingRequests, hasLength(1));
+          expect(detectedChanges, isEmpty);
+          expectNPreviewReloadTimingEvents(0);
+          expect(exitWarning.allMatches(logger.warningText), hasLength(2));
+        });
+      });
+    });
+
     test('does not launch analysis server and waits for analysis over DTD when connected to an existing DTD instance', () async {
       await detector.dispose();
 
-      fakeDtd = FakeWidgetPreviewDtdServices()..dtdUri = Uri.parse('ws://127.0.0.1:12345');
-      detector = createDetector();
+      final connectedDtd = FakeWidgetPreviewDtdServices()
+        ..dtdUri = Uri.parse('ws://127.0.0.1:12345');
+      detector = createDetector(dtdOverride: connectedDtd);
       await detector.initialize();
 
       expect(detector.analysisServer, isNull);
       expect(fakeAnalysisServer.waitForAnalysisCallCount, 0);
-      expect(fakeDtd.waitForAnalysisCallCount, 0);
+      expect(connectedDtd.waitForAnalysisCallCount, 0);
 
       await detector.waitForAnalysis();
-      expect(fakeDtd.waitForAnalysisCallCount, 1);
+      expect(connectedDtd.waitForAnalysisCallCount, 1);
       expect(fakeAnalysisServer.waitForAnalysisCallCount, 0);
 
       await emitEvent(WatchEvent(ChangeType.MODIFY, _kDartFilePath));
       expect(detectedChanges, hasLength(1));
-      expect(fakeDtd.waitForAnalysisCallCount, 2);
+      expect(connectedDtd.waitForAnalysisCallCount, 2);
       expect(fakeAnalysisServer.waitForAnalysisCallCount, 0);
     });
 
@@ -385,6 +583,7 @@ workspace:
         final windowsWatcher = FakeWatcher();
         addTearDown(windowsWatcher.close);
         detector = createDetector(
+          analysisServerOverride: FakeAnalysisServer(),
           dtdOverride: FakeWidgetPreviewDtdServices(),
           platformOverride: FakePlatform(operatingSystem: 'windows'),
           watcherBuilderOverride: (_) => windowsWatcher,
@@ -409,6 +608,7 @@ workspace:
               final errorWatcher = FakeWatcher();
               addTearDown(errorWatcher.close);
               final LspPreviewDetector errorDetector = createDetector(
+                analysisServerOverride: FakeAnalysisServer(),
                 dtdOverride: FakeWidgetPreviewDtdServices(),
                 platformOverride: testPlatform,
                 watcherBuilderOverride: (_) => errorWatcher,
@@ -467,8 +667,10 @@ workspace:
         };
 
         final ephemeralWatcher = FakeWatcher();
+        final ephemeralAnalysisServer = FakeAnalysisServer();
         addTearDown(ephemeralWatcher.close);
         detector = createDetector(
+          analysisServerOverride: ephemeralAnalysisServer,
           dtdOverride: FakeWidgetPreviewDtdServices(),
           projectOverride: FakeFlutterProject(realProjectDir, ephemeralDirectories: ephemeralDirs),
           watcherBuilderOverride: (_) => ephemeralWatcher,
@@ -491,7 +693,7 @@ workspace:
         expect(detectedChanges, isEmpty);
         expect(detectedPubspecChanges, isEmpty);
         expect(detectedNonDartFileChanges, isEmpty);
-        expect(fakeAnalysisServer.waitForAnalysisCallCount, 0);
+        expect(ephemeralAnalysisServer.waitForAnalysisCallCount, 0);
       },
     );
 
@@ -508,6 +710,7 @@ workspace:
       final symlinkWatcher = FakeWatcher();
       addTearDown(symlinkWatcher.close);
       detector = createDetector(
+        analysisServerOverride: FakeAnalysisServer(),
         dtdOverride: FakeWidgetPreviewDtdServices(),
         projectOverride: FakeFlutterProject(fs.directory('linked_app')),
         watcherBuilderOverride: (String path) {
@@ -608,8 +811,12 @@ class FakeWatcher extends Fake implements Watcher {
 }
 
 class FakeAnalysisServer extends Fake implements AnalysisServer {
+  final onExitCompleter = Completer<int?>();
   int waitForAnalysisCallCount = 0;
   bool shouldThrow = false;
+
+  @override
+  Future<int?> get onExit => onExitCompleter.future;
 
   @override
   Future<void> start() async {}
@@ -618,7 +825,12 @@ class FakeAnalysisServer extends Fake implements AnalysisServer {
   Future<void> connectToDtd({required Uri dtdUri}) async {}
 
   @override
-  Future<bool?> dispose() async => true;
+  Future<bool?> dispose() async {
+    if (!onExitCompleter.isCompleted) {
+      onExitCompleter.complete(0);
+    }
+    return true;
+  }
 
   @override
   Future<void> waitForAnalysis({Duration delay = const Duration(milliseconds: 100)}) async {
@@ -636,6 +848,7 @@ class FakeWidgetPreviewDtdServices extends Fake implements WidgetPreviewDtdServi
   int waitForAnalysisCallCount = 0;
   bool shouldThrow = false;
   FlutterWidgetPreviews? nextUpdate;
+  List<Completer<FlutterWidgetPreviews>>? pendingRequests;
 
   @override
   Future<void> launchAndConnect({required AnalysisServer analysisServer}) async {
@@ -654,6 +867,11 @@ class FakeWidgetPreviewDtdServices extends Fake implements WidgetPreviewDtdServi
   Future<FlutterWidgetPreviews> getFlutterWidgetPreviews() async {
     if (shouldThrow) {
       throw StateError('Fake DTD error');
+    }
+    if (pendingRequests case final List<Completer<FlutterWidgetPreviews>> requests) {
+      final request = Completer<FlutterWidgetPreviews>();
+      requests.add(request);
+      return request.future;
     }
     return nextUpdate ??
         const FlutterWidgetPreviews(
