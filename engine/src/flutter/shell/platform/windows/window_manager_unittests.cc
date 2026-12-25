@@ -3,8 +3,12 @@
 // found in the LICENSE file.
 
 #include <algorithm>
+#include <functional>
+#include <string>
 #include <vector>
 
+#include "flutter/shell/platform/embedder/embedder.h"
+#include "flutter/shell/platform/embedder/test_utils/proc_table_replacement.h"
 #include "flutter/shell/platform/windows/flutter_windows_view.h"
 #include "flutter/shell/platform/windows/testing/egl/mock_context.h"
 #include "flutter/shell/platform/windows/testing/egl/mock_manager.h"
@@ -129,6 +133,41 @@ class WindowManagerTest : public WindowsTest {
         .title = L"Satellite",
         .sized_to_content = false,
         .resizable = true};
+  }
+
+  // Dispatches |message| to |window_handle| and returns the number of
+  // ContextMenu.onDismissContextMenu platform messages sent by the engine.
+  int DispatchMessageAndCountContextMenuDismissals(HWND window_handle,
+                                                   UINT message) {
+    EngineModifier modifier(engine());
+    auto original_send_platform_message =
+        modifier.embedder_api().SendPlatformMessage;
+    int dismiss_count = 0;
+    modifier.embedder_api().SendPlatformMessage = MOCK_ENGINE_PROC(
+        SendPlatformMessage,
+        ([&dismiss_count](FLUTTER_API_SYMBOL(FlutterEngine),
+                          const FlutterPlatformMessage* platform_message) {
+          if (platform_message->channel != nullptr &&
+              std::string(platform_message->channel) == "flutter/platform" &&
+              platform_message->message != nullptr) {
+            std::string payload(
+                reinterpret_cast<const char*>(platform_message->message),
+                platform_message->message_size);
+            if (payload ==
+                "{\"method\":\"ContextMenu.onDismissContextMenu\","
+                "\"args\":null}") {
+              EXPECT_EQ(platform_message->response_handle, nullptr);
+              dismiss_count++;
+            }
+          }
+          return kSuccess;
+        }));
+
+    SendMessage(window_handle, message, 0, 0);
+
+    modifier.embedder_api().SendPlatformMessage =
+        original_send_platform_message;
+    return dismiss_count;
   }
 
  private:
@@ -1810,6 +1849,38 @@ TEST_F(WindowManagerTest, OnEngineShutdownDispatchesWmDestroyForSatellite) {
   EXPECT_NE(std::find(received_messages.begin(), received_messages.end(),
                       static_cast<UINT>(WM_DESTROY)),
             received_messages.end());
+}
+
+TEST_F(WindowManagerTest, DismissContextMenuOnEnterMenuLoop) {
+  IsolateScope isolate_scope(isolate());
+
+  const int64_t view_id =
+      InternalFlutterWindows_WindowManager_CreateRegularWindow(
+          engine_id(), regular_creation_request());
+  const HWND window_handle =
+      InternalFlutterWindows_WindowManager_GetTopLevelWindowHandle(engine_id(),
+                                                                   view_id);
+  ASSERT_NE(window_handle, nullptr);
+
+  EXPECT_EQ(DispatchMessageAndCountContextMenuDismissals(window_handle,
+                                                         WM_ENTERMENULOOP),
+            1);
+}
+
+TEST_F(WindowManagerTest, DismissContextMenuOnEnterSizeMove) {
+  IsolateScope isolate_scope(isolate());
+
+  const int64_t view_id =
+      InternalFlutterWindows_WindowManager_CreateRegularWindow(
+          engine_id(), regular_creation_request());
+  const HWND window_handle =
+      InternalFlutterWindows_WindowManager_GetTopLevelWindowHandle(engine_id(),
+                                                                   view_id);
+  ASSERT_NE(window_handle, nullptr);
+
+  EXPECT_EQ(DispatchMessageAndCountContextMenuDismissals(window_handle,
+                                                         WM_ENTERSIZEMOVE),
+            1);
 }
 
 }  // namespace testing
