@@ -308,18 +308,23 @@ class FlutterView {
   GestureSettings get gestureSettings => _viewConfiguration.gestureSettings;
 
   /// {@template dart.ui.ViewConfiguration.displayFeatures}
-  /// Areas of the display that are obstructed by hardware features.
+  /// Areas of the display that may be obstructed by hardware features.
   ///
-  /// This list is populated only on Android. If the device has no display
-  /// features, this list is empty.
+  /// This list is populated on Android and, from iOS 27.1, on iOS. If the
+  /// device has no display features, this list is empty.
+  ///
+  /// The list includes features that do not currently obstruct the display. See
+  /// [DisplayFeature.isActive].
   ///
   /// The coordinate space in which the [DisplayFeature.bounds] are defined spans
   /// across the screens currently in use. This means that the space between the screens
   /// is virtually part of the Flutter view space, with the [DisplayFeature.bounds]
-  /// of the display feature as an obstructed area. The [DisplayFeature.type] can
-  /// be used to determine if this display feature obstructs the screen or not.
+  /// of the display feature as an obstructed area. The [DisplayFeature.type] and
+  /// [DisplayFeature.isActive] can be used to determine if this display feature
+  /// obstructs the screen or not.
   /// For example, [DisplayFeatureType.hinge] and [DisplayFeatureType.cutout] both
-  /// obstruct the display, while [DisplayFeatureType.fold] is a crease in the display.
+  /// obstruct the display when active, while [DisplayFeatureType.fold] is a crease in
+  /// the display.
   ///
   /// Folding [DisplayFeature]s like the [DisplayFeatureType.hinge] and
   /// [DisplayFeatureType.fold] also have a [DisplayFeature.state] which can be

@@ -185,6 +185,7 @@ void ShellTest::SetViewportMetrics(Shell* shell, double width, double height) {
       std::vector<double>(),  // display features bounds
       std::vector<int>(),     // display features type
       std::vector<int>(),     // display features state
+      std::vector<int>(),     // display features active
       0,                      // Display ID
       0,                      // display corner radius top left
       0,                      // display corner radius top right

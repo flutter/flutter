@@ -2110,18 +2110,23 @@ class _ViewConfiguration {
   /// touch slop constant.
   final GestureSettings gestureSettings;
 
-  /// Areas of the display that are obstructed by hardware features.
+  /// Areas of the display that may be obstructed by hardware features.
   ///
-  /// This list is populated only on Android. If the device has no display
-  /// features, this list is empty.
+  /// This list is populated on Android and, from iOS 27.1, on iOS. If the
+  /// device has no display features, this list is empty.
+  ///
+  /// The list includes features that do not currently obstruct the display. See
+  /// [DisplayFeature.isActive].
   ///
   /// The coordinate space in which the [DisplayFeature.bounds] are defined spans
   /// across the screens currently in use. This means that the space between the screens
   /// is virtually part of the Flutter view space, with the [DisplayFeature.bounds]
-  /// of the display feature as an obstructed area. The [DisplayFeature.type] can
-  /// be used to determine if this display feature obstructs the screen or not.
+  /// of the display feature as an obstructed area. The [DisplayFeature.type] and
+  /// [DisplayFeature.isActive] can be used to determine if this display feature
+  /// obstructs the screen or not.
   /// For example, [DisplayFeatureType.hinge] and [DisplayFeatureType.cutout] both
-  /// obstruct the display, while [DisplayFeatureType.fold] is a crease in the display.
+  /// obstruct the display when active, while [DisplayFeatureType.fold] is a crease in
+  /// the display.
   ///
   /// Folding [DisplayFeature]s like the [DisplayFeatureType.hinge] and
   /// [DisplayFeatureType.fold] also have a [DisplayFeature.state] which can be
@@ -2691,15 +2696,15 @@ class ViewConstraints {
 
 /// Area of the display that may be obstructed by a hardware feature.
 ///
-/// This is populated only on Android.
+/// This is populated on Android and, from iOS 27.1, on iOS.
 ///
 /// The [bounds] are measured in logical pixels. On devices with two screens the
 /// coordinate system starts with (0,0) in the top-left corner of the left or top screen
 /// and expands to include both screens and the visual space between them.
 ///
 /// The [type] describes the behaviour and if [DisplayFeature] obstructs the display.
-/// For example, [DisplayFeatureType.hinge] and [DisplayFeatureType.cutout] both obstruct the display,
-/// while [DisplayFeatureType.fold] does not.
+/// For example, [DisplayFeatureType.hinge] and [DisplayFeatureType.cutout] both obstruct the
+/// display when active, while [DisplayFeatureType.fold] is a crease in the display.
 ///
 /// ![Device with a hinge display feature](https://flutter.github.io/assets-for-api-docs/assets/hardware/display_feature_hinge.png)
 ///
@@ -2716,14 +2721,20 @@ class ViewConstraints {
 /// See also:
 ///
 ///  * [MediaQuery.displayFeaturesOf], to get the display features in a widget tree.
+///  * [DisplayFeatureSubScreen], a widget that positions its child to avoid the
+///    active display features that split the screen.
 class DisplayFeature {
   // TODO(matanlurey): have original authors document; see https://github.com/flutter/flutter/issues/151917.
   // ignore: public_member_api_docs
-  const DisplayFeature({required this.bounds, required this.type, required this.state})
-    : assert(
-        !identical(type, DisplayFeatureType.cutout) ||
-            identical(state, DisplayFeatureState.unknown),
-      );
+  const DisplayFeature({
+    required this.bounds,
+    required this.type,
+    required this.state,
+    this.isActive = true,
+  }) : assert(
+         !identical(type, DisplayFeatureType.cutout) ||
+             identical(state, DisplayFeatureState.unknown),
+       );
 
   /// The area of the flutter view occupied by this display feature, measured in logical pixels.
   ///
@@ -2746,6 +2757,19 @@ class DisplayFeature {
   /// For cutouts, this is [DisplayFeatureState.unknown]
   final DisplayFeatureState state;
 
+  /// Whether this display feature can currently obstruct the view's content.
+  ///
+  /// Some hardware features, such as the under-display camera of iPhone Duo,
+  /// only obstruct their reported [bounds] when active, so layouts typically
+  /// don't have to avoid inactive [DisplayFeature]s. However, information about
+  /// inactive [DisplayFeature]s can still be useful in certain use cases, for
+  /// example, to keep a video-call toolbar clear of an under-display camera
+  /// before the camera turns on.
+  ///
+  /// Android and iOS report a [DisplayFeatureType.fold] as inactive when its
+  /// [state] is [DisplayFeatureState.postureFlat].
+  final bool isActive;
+
   @override
   bool operator ==(Object other) {
     if (identical(this, other)) {
@@ -2757,15 +2781,16 @@ class DisplayFeature {
     return other is DisplayFeature &&
         bounds == other.bounds &&
         type == other.type &&
-        state == other.state;
+        state == other.state &&
+        isActive == other.isActive;
   }
 
   @override
-  int get hashCode => Object.hash(bounds, type, state);
+  int get hashCode => Object.hash(bounds, type, state, isActive);
 
   @override
   String toString() {
-    return 'DisplayFeature(rect: $bounds, type: $type, state: $state)';
+    return 'DisplayFeature(rect: $bounds, type: $type, state: $state, isActive: $isActive)';
   }
 }
 
@@ -2799,7 +2824,7 @@ enum DisplayFeatureType {
   /// A physical separation with a hinge that allows two display panels to fold.
   hinge,
 
-  /// A non-displaying area of the screen, usually housing cameras or sensors.
+  /// An area of the screen that usually houses cameras or sensors.
   cutout,
 }
 

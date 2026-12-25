@@ -1316,11 +1316,18 @@ public class FlutterRenderer implements TextureRegistry {
     int[] displayFeaturesBounds = new int[totalFeaturesAndCutouts * 4];
     int[] displayFeaturesType = new int[totalFeaturesAndCutouts];
     int[] displayFeaturesState = new int[totalFeaturesAndCutouts];
+    int[] displayFeaturesActive = new int[totalFeaturesAndCutouts];
     for (int i = 0; i < viewportMetrics.displayFeatures.size(); i++) {
       DisplayFeature displayFeature = viewportMetrics.displayFeatures.get(i);
       translateFeatureBounds(displayFeaturesBounds, 4 * i, displayFeature.bounds);
       displayFeaturesType[i] = displayFeature.type.encodedValue;
       displayFeaturesState[i] = displayFeature.state.encodedValue;
+      // A flat fold does not obstruct the content. A hinge does even when flat, because it
+      // corresponds to OcclusionType.FULL.
+      boolean isFlatFold =
+          displayFeature.type == DisplayFeatureType.FOLD
+              && displayFeature.state == DisplayFeatureState.POSTURE_FLAT;
+      displayFeaturesActive[i] = isFlatFold ? 0 : 1;
     }
     int cutoutOffset = viewportMetrics.displayFeatures.size() * 4;
     for (int i = 0; i < viewportMetrics.displayCutouts.size(); i++) {
@@ -1330,6 +1337,7 @@ public class FlutterRenderer implements TextureRegistry {
           displayCutout.type.encodedValue;
       displayFeaturesState[viewportMetrics.displayFeatures.size() + i] =
           displayCutout.state.encodedValue;
+      displayFeaturesActive[viewportMetrics.displayFeatures.size() + i] = 1;
     }
 
     flutterJNI.setViewportMetrics(
@@ -1352,6 +1360,7 @@ public class FlutterRenderer implements TextureRegistry {
         displayFeaturesBounds,
         displayFeaturesType,
         displayFeaturesState,
+        displayFeaturesActive,
         viewportMetrics.minWidth,
         viewportMetrics.maxWidth,
         viewportMetrics.minHeight,

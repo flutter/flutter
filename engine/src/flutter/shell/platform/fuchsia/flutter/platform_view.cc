@@ -363,6 +363,7 @@ void PlatformView::OnGetLayout(fuchsia::ui::composition::LayoutInfo info) {
       {},                       // p_physical_display_features_bounds
       {},                       // p_physical_display_features_type
       {},                       // p_physical_display_features_state
+      {},                       // p_physical_display_features_active
       0,                        // p_display_id
       -1.0,                     // p_physical_display_corner_radius_top_left
       -1.0,                     // p_physical_display_corner_radius_top_right

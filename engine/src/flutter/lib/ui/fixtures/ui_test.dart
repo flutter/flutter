@@ -947,7 +947,7 @@ void hooksTests() async {
     window.onMetricsChanged!();
     _callHook(
       '_updateWindowMetrics',
-      29,
+      30,
       0, // window Id
       0.1234, // device pixel ratio
       0.0, // width
@@ -968,6 +968,7 @@ void hooksTests() async {
       <double>[], // display features bounds
       <int>[], // display features types
       <int>[], // display features states
+      <int>[], // display features active
       0, // Display ID
       0.0, // minWidth
       0.0, // maxWidth
@@ -983,6 +984,62 @@ void hooksTests() async {
     if (devicePixelRatio != 0.1234) {
       throw 'Expected devicePixelRatio to be 0.1234 but got $devicePixelRatio.';
     }
+  });
+
+  await test('_updateWindowMetrics decodes display features', () {
+    _callHook(
+      '_updateWindowMetrics',
+      30,
+      0, // window Id
+      2.0, // device pixel ratio
+      0.0, // width
+      0.0, // height
+      0.0, // padding top
+      0.0, // padding right
+      0.0, // padding bottom
+      0.0, // padding left
+      0.0, // inset top
+      0.0, // inset right
+      0.0, // inset bottom
+      0.0, // inset left
+      0.0, // system gesture inset top
+      0.0, // system gesture inset right
+      0.0, // system gesture inset bottom
+      0.0, // system gesture inset left
+      22.0, // physicalTouchSlop
+      <double>[10, 0, 50, 200, 60, 0, 80, 20], // display features bounds
+      <int>[1, 3], // display features types
+      <int>[1, 0], // display features states
+      <int>[0, 1], // display features active
+      0, // Display ID
+      0.0, // minWidth
+      0.0, // maxWidth
+      0.0, // minHeight
+      0.0, // maxHeight
+      -1.0, // display corner radius top left
+      -1.0, // display corner radius top right
+      -1.0, // display corner radius bottom right
+      -1.0, // display corner radius bottom left
+    );
+
+    expectEquals(window.displayFeatures.length, 2);
+    expectEquals(
+      window.displayFeatures[0],
+      const DisplayFeature(
+        bounds: Rect.fromLTRB(5, 0, 25, 100),
+        type: DisplayFeatureType.fold,
+        state: DisplayFeatureState.postureFlat,
+        isActive: false,
+      ),
+    );
+    expectEquals(
+      window.displayFeatures[1],
+      const DisplayFeature(
+        bounds: Rect.fromLTRB(30, 0, 40, 10),
+        type: DisplayFeatureType.cutout,
+        state: DisplayFeatureState.unknown,
+      ),
+    );
   });
 
   await test('onError preserves the callback zone', () {
@@ -1069,7 +1126,7 @@ void hooksTests() async {
   await test('View padding/insets/viewPadding/systemGestureInsets', () {
     _callHook(
       '_updateWindowMetrics',
-      29,
+      30,
       0, // window Id
       1.0, // devicePixelRatio
       800.0, // width
@@ -1090,6 +1147,7 @@ void hooksTests() async {
       <double>[], // display features bounds
       <int>[], // display features types
       <int>[], // display features states
+      <int>[], // display features active
       0, // Display ID
       0.0, // minWidth
       1000.0, // maxWidth
@@ -1108,7 +1166,7 @@ void hooksTests() async {
 
     _callHook(
       '_updateWindowMetrics',
-      29,
+      30,
       0, // window Id
       1.0, // devicePixelRatio
       800.0, // width
@@ -1129,6 +1187,7 @@ void hooksTests() async {
       <double>[], // display features bounds
       <int>[], // display features types
       <int>[], // display features states
+      <int>[], // display features active
       0, // Display ID
       0.0, // minWidth
       0.0, // maxWidth
@@ -1149,7 +1208,7 @@ void hooksTests() async {
   await test('Window physical touch slop', () {
     _callHook(
       '_updateWindowMetrics',
-      29,
+      30,
       0, // window Id
       1.0, // devicePixelRatio
       800.0, // width
@@ -1170,6 +1229,7 @@ void hooksTests() async {
       <double>[], // display features bounds
       <int>[], // display features types
       <int>[], // display features states
+      <int>[], // display features active
       0, // Display ID
       0.0, // minWidth
       0.0, // maxWidth
@@ -1185,7 +1245,7 @@ void hooksTests() async {
 
     _callHook(
       '_updateWindowMetrics',
-      29,
+      30,
       0, // window Id
       1.0, // devicePixelRatio
       800.0, // width
@@ -1206,6 +1266,7 @@ void hooksTests() async {
       <double>[], // display features bounds
       <int>[], // display features types
       <int>[], // display features states
+      <int>[], // display features active
       0, // Display ID
       0.0, // minWidth
       0.0, // maxWidth
@@ -1221,7 +1282,7 @@ void hooksTests() async {
 
     _callHook(
       '_updateWindowMetrics',
-      29,
+      30,
       0, // window Id
       1.0, // devicePixelRatio
       800.0, // width
@@ -1242,6 +1303,7 @@ void hooksTests() async {
       <double>[], // display features bounds
       <int>[], // display features types
       <int>[], // display features states
+      <int>[], // display features active
       0, // Display ID
       0.0, // minWidth
       0.0, // maxWidth
@@ -1259,7 +1321,7 @@ void hooksTests() async {
   await test('Display corner radii', () {
     _callHook(
       '_updateWindowMetrics',
-      29,
+      30,
       0, // window Id
       3.0, // devicePixelRatio
       800.0, // width
@@ -1280,6 +1342,7 @@ void hooksTests() async {
       <double>[], // display features bounds
       <int>[], // display features types
       <int>[], // display features states
+      <int>[], // display features active
       0, // Display ID
       0.0, // minWidth
       0.0, // maxWidth
@@ -1298,7 +1361,7 @@ void hooksTests() async {
 
     _callHook(
       '_updateWindowMetrics',
-      29,
+      30,
       0, // window Id
       3.0, // devicePixelRatio
       800.0, // width
@@ -1319,6 +1382,7 @@ void hooksTests() async {
       <double>[], // display features bounds
       <int>[], // display features types
       <int>[], // display features states
+      <int>[], // display features active
       0, // Display ID
       0.0, // minWidth
       0.0, // maxWidth
@@ -1334,7 +1398,7 @@ void hooksTests() async {
 
     _callHook(
       '_updateWindowMetrics',
-      29,
+      30,
       0, // window Id
       3.0, // devicePixelRatio
       800.0, // width
@@ -1355,6 +1419,7 @@ void hooksTests() async {
       <double>[], // display features bounds
       <int>[], // display features types
       <int>[], // display features states
+      <int>[], // display features active
       0, // Display ID
       0.0, // minWidth
       0.0, // maxWidth
@@ -1826,4 +1891,5 @@ external void _callHook(
   Object? arg27,
   Object? arg28,
   Object? arg29,
+  Object? arg30,
 ]);

@@ -19,9 +19,10 @@ import 'media_query.dart';
 /// Positions [child] such that it avoids overlapping any [DisplayFeature] that
 /// splits the screen into sub-screens.
 ///
-/// A [DisplayFeature] splits the screen into sub-screens when both these
+/// A [DisplayFeature] splits the screen into sub-screens when all of these
 /// conditions are met:
 ///
+///   * it is active (see [DisplayFeature.isActive]).
 ///   * it obstructs the screen, meaning the area it occupies is not 0 or the
 ///     `state` is [DisplayFeatureState.postureHalfOpened].
 ///   * it is at least as tall as the screen, producing a left and right
@@ -127,13 +128,15 @@ class DisplayFeatureSubScreen extends StatelessWidget {
 
   /// Returns the areas of the screen that are obstructed by display features.
   ///
-  /// A [DisplayFeature] obstructs the screen when the area it occupies is
-  /// not 0 or the `state` is [DisplayFeatureState.postureHalfOpened].
+  /// A [DisplayFeature] obstructs the screen when it is active, and either the
+  /// area it occupies is not 0 or the `state` is
+  /// [DisplayFeatureState.postureHalfOpened].
   static Iterable<Rect> avoidBounds(MediaQueryData mediaQuery) {
     return mediaQuery.displayFeatures
         .where(
           (DisplayFeature d) =>
-              d.bounds.shortestSide > 0 || d.state == DisplayFeatureState.postureHalfOpened,
+              d.isActive &&
+              (d.bounds.shortestSide > 0 || d.state == DisplayFeatureState.postureHalfOpened),
         )
         .map((DisplayFeature d) => d.bounds);
   }

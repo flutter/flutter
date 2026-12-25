@@ -332,6 +332,7 @@ static void SetViewportMetrics(JNIEnv* env,
                                jintArray javaDisplayFeaturesBounds,
                                jintArray javaDisplayFeaturesType,
                                jintArray javaDisplayFeaturesState,
+                               jintArray javaDisplayFeaturesActive,
                                jint physicalMinWidth,
                                jint physicalMaxWidth,
                                jint physicalMinHeight,
@@ -340,8 +341,8 @@ static void SetViewportMetrics(JNIEnv* env,
                                jint physicalDisplayCornerRadiusTopRight,
                                jint physicalDisplayCornerRadiusBottomRight,
                                jint physicalDisplayCornerRadiusBottomLeft) {
-  // Convert java->c++. javaDisplayFeaturesBounds, javaDisplayFeaturesType and
-  // javaDisplayFeaturesState cannot be null
+  // Convert java->c++. javaDisplayFeaturesBounds, javaDisplayFeaturesType,
+  // javaDisplayFeaturesState and javaDisplayFeaturesActive cannot be null
   jsize rectSize = env->GetArrayLength(javaDisplayFeaturesBounds);
   std::vector<int> boundsIntVector(rectSize);
   if (rectSize > 0) {
@@ -362,6 +363,13 @@ static void SetViewportMetrics(JNIEnv* env,
   if (stateSize > 0) {
     env->GetIntArrayRegion(javaDisplayFeaturesState, 0, stateSize,
                            &displayFeaturesState[0]);
+  }
+
+  jsize activeSize = env->GetArrayLength(javaDisplayFeaturesActive);
+  std::vector<int> displayFeaturesActive(activeSize);
+  if (activeSize > 0) {
+    env->GetIntArrayRegion(javaDisplayFeaturesActive, 0, activeSize,
+                           &displayFeaturesActive[0]);
   }
 
   const flutter::ViewportMetrics metrics{
@@ -396,6 +404,7 @@ static void SetViewportMetrics(JNIEnv* env,
       displayFeaturesBounds,  // p_physical_display_features_bounds
       displayFeaturesType,    // p_physical_display_features_type
       displayFeaturesState,   // p_physical_display_features_state
+      displayFeaturesActive,  // p_physical_display_features_active
       0,                      // p_display_id,
       static_cast<double>(
           physicalDisplayCornerRadiusTopLeft),  // p_physical_display_corner_radius_top_left
@@ -817,7 +826,7 @@ bool RegisterApi(JNIEnv* env) {
       },
       {
           .name = "nativeSetViewportMetrics",
-          .signature = "(JFIIIIIIIIIIIIIII[I[I[IIIIIIIII)V",
+          .signature = "(JFIIIIIIIIIIIIIII[I[I[I[IIIIIIIII)V",
           .fnPtr = reinterpret_cast<void*>(&SetViewportMetrics),
       },
       {

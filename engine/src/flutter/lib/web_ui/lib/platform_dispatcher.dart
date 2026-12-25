@@ -380,11 +380,17 @@ abstract class ViewConstraints {
 typedef WindowPadding = ViewPadding;
 
 class DisplayFeature {
-  const DisplayFeature({required this.bounds, required this.type, required this.state});
+  const DisplayFeature({
+    required this.bounds,
+    required this.type,
+    required this.state,
+    this.isActive = true,
+  });
 
   final Rect bounds;
   final DisplayFeatureType type;
   final DisplayFeatureState state;
+  final bool isActive;
 
   @override
   bool operator ==(Object other) {
@@ -397,15 +403,16 @@ class DisplayFeature {
     return other is DisplayFeature &&
         bounds == other.bounds &&
         type == other.type &&
-        state == other.state;
+        state == other.state &&
+        isActive == other.isActive;
   }
 
   @override
-  int get hashCode => Object.hash(bounds, type, state);
+  int get hashCode => Object.hash(bounds, type, state, isActive);
 
   @override
   String toString() {
-    return 'DisplayFeature(rect: $bounds, type: $type, state: $state)';
+    return 'DisplayFeature(rect: $bounds, type: $type, state: $state, isActive: $isActive)';
   }
 }
 

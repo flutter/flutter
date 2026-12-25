@@ -48,6 +48,7 @@ ViewportMetrics::ViewportMetrics(
     const std::vector<double>& p_physical_display_features_bounds,
     const std::vector<int>& p_physical_display_features_type,
     const std::vector<int>& p_physical_display_features_state,
+    const std::vector<int>& p_physical_display_features_active,
     size_t p_display_id,
     double p_physical_display_corner_radius_top_left,
     double p_physical_display_corner_radius_top_right,
@@ -78,6 +79,7 @@ ViewportMetrics::ViewportMetrics(
       physical_display_features_bounds(p_physical_display_features_bounds),
       physical_display_features_type(p_physical_display_features_type),
       physical_display_features_state(p_physical_display_features_state),
+      physical_display_features_active(p_physical_display_features_active),
       display_id(p_display_id),
       physical_display_corner_radius_top_left(
           p_physical_display_corner_radius_top_left),
@@ -118,6 +120,8 @@ bool operator==(const ViewportMetrics& a, const ViewportMetrics& b) {
          a.physical_display_features_type == b.physical_display_features_type &&
          a.physical_display_features_state ==
              b.physical_display_features_state &&
+         a.physical_display_features_active ==
+             b.physical_display_features_active &&
          a.display_id == b.display_id &&
          a.physical_display_corner_radius_top_left ==
              b.physical_display_corner_radius_top_left &&
