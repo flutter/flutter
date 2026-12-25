@@ -452,6 +452,121 @@ static UIGestureRecognizer* FindForwardingGestureRecognizer(UIView* view) {
   XCTAssertNotNil(gMockPlatformView);
 }
 
+// Returns a 10x10 Flutter view showing a 10x10 platform view with the mutators in `stack`.
+// Hit testing asks `flutterViewController` whether to accept a touch.
+- (UIView*)flutterViewWithPlatformViewMutators:(const flutter::MutatorsStack&)stack
+                         flutterViewController:(FlutterViewController*)flutterViewController {
+  FlutterPlatformViewsController* controller = CreateTestPlatformViewsController(self.name);
+  controller.flutterViewController = flutterViewController;
+  FlutterPlatformViewsTestMockFlutterPlatformFactory* factory =
+      [[FlutterPlatformViewsTestMockFlutterPlatformFactory alloc] init];
+  [controller registerViewFactory:factory
+                                withId:@"MockFlutterPlatformView"
+      gestureRecognizersBlockingPolicy:FlutterPlatformViewGestureRecognizersBlockingPolicyEager];
+  [controller
+      onMethodCall:[FlutterMethodCall methodCallWithMethodName:@"create"
+                                                     arguments:@{
+                                                       @"id" : @2,
+                                                       @"viewType" : @"MockFlutterPlatformView",
+                                                       @"gestureBlockingPolicy" : @"eager"
+                                                     }]
+            result:^(id result){
+            }];
+
+  UIView* flutterView = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 10, 10)];
+  controller.flutterView = flutterView;
+  // The touch interceptor converts hit test points into this view's coordinates.
+  OCMStub([flutterViewController view]).andReturn(flutterView);
+
+  flutter::DlScalar screenScale = [UIScreen mainScreen].scale;
+  flutter::DlMatrix screenScaleMatrix = flutter::DlMatrix::MakeScale({screenScale, screenScale, 1});
+  flutter::EmbeddedViewParams params(screenScaleMatrix, flutter::DlSize(10, 10), stack);
+  CompositeView(controller, 2, params);
+
+  [flutterView addSubview:gMockPlatformView.superview.superview];
+  [flutterView setNeedsLayout];
+  [flutterView layoutIfNeeded];
+  return flutterView;
+}
+
+static flutter::MutatorsStack ScreenScaleStack() {
+  flutter::MutatorsStack stack;
+  flutter::DlScalar screenScale = [UIScreen mainScreen].scale;
+  stack.PushTransform(flutter::DlMatrix::MakeScale({screenScale, screenScale, 1}));
+  return stack;
+}
+
+// Hit tests `point` while the framework accepts the touch, so only the clips can stop the
+// platform view from being hit.
+static UIView* HitTestAcceptingTouch(UIView* flutterView,
+                                     FlutterViewController* flutterViewController,
+                                     CGPoint point) {
+  OCMStub([flutterViewController platformViewShouldAcceptTouchAtTouchBeganLocation:point])
+      .andReturn(YES);
+  UIEvent* mockEvent = OCMClassMock([UIEvent class]);
+  OCMStub([mockEvent type]).andReturn(UIEventTypeTouches);
+  return [flutterView hitTest:point withEvent:mockEvent];
+}
+
+// Touches on the platform view but outside the clip rect don't reach it.
+// See https://github.com/flutter/flutter/issues/195738
+- (void)testPlatformViewIsNotHitTestedOutsideClipRect {
+  FlutterViewController* mockViewController = OCMClassMock([FlutterViewController class]);
+  flutter::MutatorsStack stack = ScreenScaleStack();
+  stack.PushClipRect(flutter::DlRect::MakeXYWH(2, 2, 3, 3));
+  UIView* flutterView = [self flutterViewWithPlatformViewMutators:stack
+                                            flutterViewController:mockViewController];
+
+  XCTAssertEqual(HitTestAcceptingTouch(flutterView, mockViewController, CGPointMake(3, 3)),
+                 gMockPlatformView);
+  XCTAssertEqual(HitTestAcceptingTouch(flutterView, mockViewController, CGPointMake(8, 8)),
+                 flutterView);
+}
+
+- (void)testPlatformViewHitTestingAccountsForTransformedClipRect {
+  FlutterViewController* mockViewController = OCMClassMock([FlutterViewController class]);
+  flutter::MutatorsStack stack = ScreenScaleStack();
+  stack.PushTransform(flutter::DlMatrix::MakeTranslation({2, 2, 0}));
+  stack.PushClipRect(flutter::DlRect::MakeXYWH(0, 0, 3, 3));
+  UIView* flutterView = [self flutterViewWithPlatformViewMutators:stack
+                                            flutterViewController:mockViewController];
+
+  XCTAssertEqual(HitTestAcceptingTouch(flutterView, mockViewController, CGPointMake(3, 3)),
+                 gMockPlatformView);
+  XCTAssertEqual(HitTestAcceptingTouch(flutterView, mockViewController, CGPointMake(8, 8)),
+                 flutterView);
+}
+
+- (void)testPlatformViewIsNotHitTestedOutsideClipRRectCorners {
+  FlutterViewController* mockViewController = OCMClassMock([FlutterViewController class]);
+  flutter::MutatorsStack stack = ScreenScaleStack();
+  stack.PushClipRRect(
+      flutter::DlRoundRect::MakeRectXY(flutter::DlRect::MakeXYWH(0, 0, 10, 10), 4, 4));
+  UIView* flutterView = [self flutterViewWithPlatformViewMutators:stack
+                                            flutterViewController:mockViewController];
+
+  XCTAssertEqual(HitTestAcceptingTouch(flutterView, mockViewController, CGPointMake(5, 5)),
+                 gMockPlatformView);
+  XCTAssertEqual(HitTestAcceptingTouch(flutterView, mockViewController, CGPointMake(0, 0)),
+                 flutterView);
+}
+
+// When the clip rect misses the platform view entirely, no touch reaches it.
+- (void)testPlatformViewIsNotHitTestedWhenClipRectRemovesAllOfIt {
+  FlutterViewController* mockViewController = OCMClassMock([FlutterViewController class]);
+  flutter::MutatorsStack stack = ScreenScaleStack();
+  stack.PushClipRect(flutter::DlRect::MakeXYWH(0, 20, 10, 10));
+  UIView* flutterView = [self flutterViewWithPlatformViewMutators:stack
+                                            flutterViewController:mockViewController];
+
+  for (int x = 0; x < 10; x += 3) {
+    for (int y = 0; y < 10; y += 3) {
+      XCTAssertEqual(HitTestAcceptingTouch(flutterView, mockViewController, CGPointMake(x, y)),
+                     flutterView);
+    }
+  }
+}
+
 - (void)testApplyBackdropFilter {
   FlutterPlatformViewsController* flutterPlatformViewsController =
       CreateTestPlatformViewsController(self.name);
