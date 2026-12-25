@@ -35,6 +35,8 @@ class FlutterWindowsEngineBuilder {
 
   void SetEnableFlutterGpu(bool enable_flutter_gpu);
 
+  void SetUIThreadPolicy(FlutterDesktopUIThreadPolicy policy);
+
   void SetWindowsProcTable(
       std::shared_ptr<WindowsProcTable> windows_proc_table);
 

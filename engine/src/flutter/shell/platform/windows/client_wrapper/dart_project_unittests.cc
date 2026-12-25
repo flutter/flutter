@@ -66,4 +66,15 @@ TEST_F(DartProjectTest, EnableFlutterGpu) {
   EXPECT_FALSE(project.enable_flutter_gpu());
 }
 
+TEST_F(DartProjectTest, UIThreadPolicy) {
+  DartProject project(L"test");
+  EXPECT_EQ(project.ui_thread_policy(), UIThreadPolicy::Default);
+
+  project.set_ui_thread_policy(UIThreadPolicy::RunOnPlatformThread);
+  EXPECT_EQ(project.ui_thread_policy(), UIThreadPolicy::RunOnPlatformThread);
+
+  project.set_ui_thread_policy(UIThreadPolicy::RunOnSeparateThread);
+  EXPECT_EQ(project.ui_thread_policy(), UIThreadPolicy::RunOnSeparateThread);
+}
+
 }  // namespace flutter

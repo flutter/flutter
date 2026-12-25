@@ -218,6 +218,8 @@ TEST_F(FlutterWindowsEngineTest, RunDoesExpectedInitialization) {
         EXPECT_EQ(strcmp(args->dart_entrypoint_argv[1], "arg2"), 0);
         EXPECT_NE(args->platform_message_callback, nullptr);
         EXPECT_NE(args->custom_task_runners, nullptr);
+        EXPECT_EQ(args->custom_task_runners->ui_task_runner,
+                  args->custom_task_runners->platform_task_runner);
         EXPECT_NE(args->custom_task_runners->thread_priority_setter, nullptr);
         EXPECT_EQ(args->custom_dart_entrypoint, nullptr);
         EXPECT_NE(args->vsync_callback, nullptr);
@@ -1891,10 +1893,55 @@ TEST_F(FlutterWindowsEngineTest, MergedUIThread) {
   context.AddFfiNativeFunction("Signal", native_entry);
 
   EnginePtr engine{builder.RunHeadless()};
+  ASSERT_NE(engine, nullptr);
   while (!ui_thread_id) {
     PumpMessage();
   }
   ASSERT_EQ(*ui_thread_id, std::this_thread::get_id());
+}
+
+TEST_F(FlutterWindowsEngineTest, MergedUIThreadDefaultPolicy) {
+  auto& context = GetContext();
+  WindowsConfigBuilder builder{context};
+  builder.SetDartEntrypoint("mergedUIThread");
+  builder.SetUIThreadPolicy(FlutterDesktopUIThreadPolicy::Default);
+
+  std::optional<std::thread::id> ui_thread_id;
+
+  auto native_entry =
+      CREATE_FFI_LAMBDA([&]() { ui_thread_id = std::this_thread::get_id(); });
+  context.AddFfiNativeFunction("Signal", native_entry);
+
+  EnginePtr engine{builder.RunHeadless()};
+  ASSERT_NE(engine, nullptr);
+  while (!ui_thread_id) {
+    PumpMessage();
+  }
+  ASSERT_EQ(*ui_thread_id, std::this_thread::get_id());
+}
+
+TEST_F(FlutterWindowsEngineTest, RunFailsWhenMergedThreadsDisabled) {
+  FlutterWindowsEngineBuilder builder{GetContext()};
+  builder.SetUIThreadPolicy(FlutterDesktopUIThreadPolicy::RunOnSeparateThread);
+  std::unique_ptr<FlutterWindowsEngine> engine = builder.Build();
+  EngineModifier modifier(engine.get());
+
+  bool run_called = false;
+  modifier.embedder_api().Run = MOCK_ENGINE_PROC(
+      Run, ([&run_called](size_t version, const FlutterRendererConfig* config,
+                          const FlutterProjectArgs* args, void* user_data,
+                          FLUTTER_API_SYMBOL(FlutterEngine)* engine_out) {
+        run_called = true;
+        return kSuccess;
+      }));
+
+  fml::testing::LogCapture log_capture;
+  EXPECT_FALSE(engine->Run());
+  EXPECT_FALSE(run_called);
+  EXPECT_THAT(
+      log_capture.str(),
+      ::testing::AllOf(::testing::HasSubstr("Merged threads is disabled."),
+                       ::testing::HasSubstr("no longer supported")));
 }
 
 TEST_F(FlutterWindowsEngineTest, OnViewFocusChangeRequest) {
