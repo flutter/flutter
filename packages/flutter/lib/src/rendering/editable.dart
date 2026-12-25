@@ -1588,7 +1588,8 @@ class RenderEditable extends RenderBox
     );
   }
 
-  TextRange? _getNextWord(int offset) {
+  TextRange? _getNextWord(int offsetParam) {
+    var offset = offsetParam;
     while (true) {
       final TextRange range = _textPainter.getWordBoundary(TextPosition(offset: offset));
       if (!range.isValid || range.isCollapsed) {
@@ -1602,15 +1603,16 @@ class RenderEditable extends RenderBox
   }
 
   TextRange? _getPreviousWord(int offset) {
-    while (offset >= 0) {
-      final TextRange range = _textPainter.getWordBoundary(TextPosition(offset: offset));
+    var currentOffset = offset;
+    while (currentOffset >= 0) {
+      final TextRange range = _textPainter.getWordBoundary(TextPosition(offset: currentOffset));
       if (!range.isValid || range.isCollapsed) {
         return null;
       }
       if (!_onlyWhitespace(range)) {
         return range;
       }
-      offset = range.start - 1;
+      currentOffset = range.start - 1;
     }
     return null;
   }
