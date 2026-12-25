@@ -4041,6 +4041,44 @@ Future<void> main() async {
       expect(find.text('page'), findsOneWidget);
     },
   );
+
+  // Regression test for https://github.com/flutter/flutter/issues/172054
+  for (final replaceSource in <bool>[true, false]) {
+    final side = replaceSource ? 'source' : 'destination';
+    testWidgets('pop diverts a push after the $side Hero was replaced', (
+      WidgetTester tester,
+    ) async {
+      final heroKey = ValueNotifier<Key>(UniqueKey());
+      addTearDown(heroKey.dispose);
+      Widget hero(Key? key) => Hero(key: key, tag: 'tag', child: const Text('hero'));
+      Widget replaceableHero() => ValueListenableBuilder<Key>(
+        valueListenable: heroKey,
+        builder: (BuildContext context, Key key, Widget? child) => hero(key),
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(home: Scaffold(body: replaceSource ? replaceableHero() : hero(null))),
+      );
+      final NavigatorState navigator = tester.state<NavigatorState>(find.byType(Navigator));
+      navigator.push(
+        MaterialPageRoute<void>(
+          builder: (BuildContext context) =>
+              Scaffold(body: Center(child: replaceSource ? hero(null) : replaceableHero())),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+
+      heroKey.value = UniqueKey();
+      await tester.pump();
+      navigator.pop();
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+      expect(find.text('hero'), findsOneWidget);
+      expect(tester.getTopLeft(find.text('hero')), Offset.zero);
+    });
+  }
 }
 
 class TestDependencies extends StatelessWidget {

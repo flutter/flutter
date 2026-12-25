@@ -737,8 +737,6 @@ class _HeroFlight {
     if (manifest.type == HeroFlightDirection.push && newManifest.type == HeroFlightDirection.pop) {
       // A push flight was interrupted by a pop.
       assert(newManifest.animation.status == AnimationStatus.reverse);
-      assert(manifest.fromHero == newManifest.toHero);
-      assert(manifest.toHero == newManifest.fromHero);
       assert(manifest.fromRoute == newManifest.toRoute);
       assert(manifest.toRoute == newManifest.fromRoute);
 
@@ -749,6 +747,17 @@ class _HeroFlight {
       // path to be the same (in reverse) as the push flight path.
       _proxyAnimation.parent = ReverseAnimation(newManifest.animation);
       heroRectTween = ReverseTween<Rect?>(heroRectTween);
+
+      // Either Hero may have been replaced by a new one with the same tag while
+      // the push was in progress, for example because its key changed.
+      if (manifest.toHero != newManifest.fromHero) {
+        manifest.toHero.endFlight();
+        newManifest.fromHero.startFlight();
+      }
+      if (manifest.fromHero != newManifest.toHero) {
+        manifest.fromHero.endFlight();
+        newManifest.toHero.startFlight();
+      }
     } else if (manifest.type == HeroFlightDirection.pop &&
         newManifest.type == HeroFlightDirection.push) {
       // A pop flight was interrupted by a push.
