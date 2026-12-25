@@ -52,6 +52,7 @@ import org.junit.jupiter.api.io.TempDir
 import java.io.File
 import java.io.IOException
 import java.nio.file.Path
+import java.util.Locale
 import java.util.Properties
 import kotlin.test.Test
 import kotlin.test.assertContains
@@ -215,6 +216,18 @@ class FlutterPluginUtilsTest {
     fun `toCamelCase handles single-element list`() {
         val result = FlutterPluginUtils.toCamelCase(listOf("hello"))
         assertEquals("hello", result)
+    }
+
+    // capitalize
+    @Test
+    fun `capitalize does not depend on the default locale`() {
+        val defaultLocale = Locale.getDefault()
+        Locale.setDefault(Locale.forLanguageTag("tr-TR"))
+        try {
+            assertEquals("InternalRelease", FlutterPluginUtils.capitalize("internalRelease"))
+        } finally {
+            Locale.setDefault(defaultLocale)
+        }
     }
 
     // compareVersionStrings
