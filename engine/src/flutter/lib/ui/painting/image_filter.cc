@@ -63,7 +63,8 @@ const std::shared_ptr<DlImageFilter> ImageFilter::filter(
     FML_DCHECK(blur_filter != nullptr);
     if (blur_filter->tile_mode() != mode) {
       return DlBlurImageFilter::Make(blur_filter->sigma_x(),
-                                     blur_filter->sigma_y(), mode);
+                                     blur_filter->sigma_y(), mode,
+                                     blur_filter->bounds());
     }
   }
   return filter_;
