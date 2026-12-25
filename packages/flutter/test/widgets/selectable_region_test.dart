@@ -1003,6 +1003,119 @@ void main() {
     });
   });
 
+  // Regression tests for https://github.com/flutter/flutter/issues/199152.
+  group('synthesized selection edge updates', () {
+    const Key firstSpyKey = ValueKey<String>('first spy');
+    const Key secondSpyKey = ValueKey<String>('second spy');
+    // Two 100 tall selectables, one above the other.
+    const spies = <Widget>[
+      SizedBox(height: 100, child: SelectionSpy(key: firstSpyKey)),
+      SizedBox(height: 100, child: SelectionSpy(key: secondSpyKey)),
+    ];
+
+    // Pumps [container] at the top left of the screen and returns the
+    // selectable that it registered.
+    Future<Selectable> pumpContainer(WidgetTester tester, Widget container) async {
+      final registrar = _TestSelectionRegistrar();
+      await tester.pumpWidget(
+        TestWidgetsApp(
+          home: SelectionRegistrarScope(registrar: registrar, child: container),
+        ),
+      );
+      await tester.pumpAndSettle();
+      return registrar.selectables.single;
+    }
+
+    RenderSelectionSpy spyOf(WidgetTester tester, Key key) {
+      return tester.renderObject<RenderSelectionSpy>(find.byKey(key));
+    }
+
+    List<SelectionEdgeUpdateEvent> edgeUpdatesOf(WidgetTester tester, Key key) {
+      return spyOf(tester, key).events.whereType<SelectionEdgeUpdateEvent>().toList();
+    }
+
+    // Moves the end edge past the first spy, so that the container has to
+    // replay the start edge to the second spy, which has not received it, and
+    // expects the replayed start edge to be synthesized at [startPosition].
+    void moveEndToSecondSpyAndExpectSynthesizedStart(
+      WidgetTester tester,
+      Selectable container, {
+      required Offset startPosition,
+    }) {
+      expect(edgeUpdatesOf(tester, secondSpyKey), isEmpty);
+      spyOf(tester, firstSpyKey).result = SelectionResult.next;
+      container.dispatchSelectionEvent(
+        const SelectionEdgeUpdateEvent.forEnd(globalPosition: Offset(10, 150)),
+      );
+
+      final List<SelectionEdgeUpdateEvent> edgeUpdates = edgeUpdatesOf(tester, secondSpyKey);
+      final SelectionEdgeUpdateEvent start = edgeUpdates.singleWhere(
+        (SelectionEdgeUpdateEvent event) => event.type == SelectionEventType.startEdgeUpdate,
+      );
+      expect(start.globalPosition, startPosition);
+      expect(start.synthesized, isTrue);
+      // The end edge is where the pointer is.
+      expect(edgeUpdates.last.type, SelectionEventType.endEdgeUpdate);
+      expect(edgeUpdates.last.globalPosition, const Offset(10, 150));
+      expect(edgeUpdates.last.synthesized, isFalse);
+    }
+
+    testWidgets('StaticSelectionContainerDelegate keeps a replayed edge update synthesized', (
+      WidgetTester tester,
+    ) async {
+      final delegate = StaticSelectionContainerDelegate();
+      addTearDown(delegate.dispose);
+      final Selectable container = await pumpContainer(
+        tester,
+        SelectionContainer(
+          delegate: delegate,
+          child: const Column(children: spies),
+        ),
+      );
+
+      container.dispatchSelectionEvent(
+        const SelectionEdgeUpdateEvent.forStart(globalPosition: Offset(10, 10), synthesized: true),
+      );
+      expect(edgeUpdatesOf(tester, firstSpyKey).single.synthesized, isTrue);
+
+      moveEndToSecondSpyAndExpectSynthesizedStart(
+        tester,
+        container,
+        startPosition: const Offset(10, 10),
+      );
+    });
+
+    testWidgets('Scrollable marks an edge update that it infers as synthesized', (
+      WidgetTester tester,
+    ) async {
+      final Selectable list = await pumpContainer(tester, ListView(children: spies));
+
+      // The selection starts above the list, so the list tells its children
+      // that it starts at the origin of its content.
+      list.dispatchSelectionEvent(
+        const SelectionEdgeUpdateEvent.forStart(globalPosition: Offset(10, -10)),
+      );
+      final SelectionEdgeUpdateEvent start = edgeUpdatesOf(tester, firstSpyKey).single;
+      expect(start.globalPosition, Offset.zero);
+      expect(start.synthesized, isTrue);
+
+      moveEndToSecondSpyAndExpectSynthesizedStart(tester, list, startPosition: Offset.zero);
+    });
+
+    testWidgets('Scrollable keeps an edge update that an ancestor inferred synthesized', (
+      WidgetTester tester,
+    ) async {
+      final Selectable list = await pumpContainer(tester, ListView(children: spies));
+
+      list.dispatchSelectionEvent(
+        const SelectionEdgeUpdateEvent.forStart(globalPosition: Offset(10, 10), synthesized: true),
+      );
+      final SelectionEdgeUpdateEvent start = edgeUpdatesOf(tester, firstSpyKey).single;
+      expect(start.globalPosition, const Offset(10, 10));
+      expect(start.synthesized, isTrue);
+    });
+  });
+
   testWidgets('Can extend StaticSelectionContainerDelegate', (WidgetTester tester) async {
     SelectedContent? content;
 
@@ -6999,6 +7112,16 @@ class ColumnSelectionContainerDelegate extends StaticSelectionContainerDelegate 
   }
 }
 
+class _TestSelectionRegistrar extends SelectionRegistrar {
+  final Set<Selectable> selectables = <Selectable>{};
+
+  @override
+  void add(Selectable selectable) => selectables.add(selectable);
+
+  @override
+  void remove(Selectable selectable) => selectables.remove(selectable);
+}
+
 class SelectionSpy extends LeafRenderObjectWidget {
   const SelectionSpy({super.key});
 
@@ -7019,6 +7142,9 @@ class RenderSelectionSpy extends RenderProxyBox with Selectable, SelectionRegist
   final Set<VoidCallback> listeners = <VoidCallback>{};
   List<SelectionEvent> events = <SelectionEvent>[];
 
+  /// The result this spy returns for every event it receives.
+  SelectionResult result = SelectionResult.end;
+
   @override
   List<Rect> get boundingBoxes => <Rect>[paintBounds];
 
@@ -7037,7 +7163,7 @@ class RenderSelectionSpy extends RenderProxyBox with Selectable, SelectionRegist
   @override
   SelectionResult dispatchSelectionEvent(SelectionEvent event) {
     events.add(event);
-    return SelectionResult.end;
+    return result;
   }
 
   @override
