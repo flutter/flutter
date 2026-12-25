@@ -3,7 +3,6 @@
 // found in the LICENSE file.
 
 import 'dart:async';
-import 'dart:io' show PathExistsException;
 
 import 'package:args/command_runner.dart';
 import 'package:file/memory.dart';
@@ -1229,7 +1228,7 @@ dev_dependencies:
   });
 
   test(
-    'copies NativeAssetsManifest.json when File.copy throws PathExistsException on Windows',
+    'replaces NativeAssetsManifest.json without writing in place over a file that is in use',
     () async {
       final exceptionHandler = FileExceptionHandler();
       final windowsMemoryFs = MemoryFileSystem.test(
@@ -1273,15 +1272,11 @@ dev_dependencies:
             ..createSync(recursive: true)
             ..writeAsStringSync('{"stale":true}');
 
-      const errorAlreadyExists = 183;
+      // A concurrent `flutter test` can read the copy at any time.
       exceptionHandler.addError(
-        nativeAssetsManifestFile,
-        FileSystemOp.copy,
-        PathExistsException(
-          nativeAssetsManifestFile.path,
-          const OSError('Cannot create a file when that file already exists.', errorAlreadyExists),
-          "Cannot copy file to '${copiedNativeAssetsManifest.path}'",
-        ),
+        copiedNativeAssetsManifest.absolute,
+        FileSystemOp.write,
+        FileSystemException('Written while in use', copiedNativeAssetsManifest.path),
       );
 
       final nativeAssetsBuilder = _FakeNativeAssetsBuilderWithDataAssets(

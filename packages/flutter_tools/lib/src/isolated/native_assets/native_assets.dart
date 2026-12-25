@@ -735,7 +735,7 @@ Future<Uri> _writeNativeAssetsJson(
   if (!parentDirectory.existsSync()) {
     await parentDirectory.create(recursive: true);
   }
-  await nativeAssetsFile.writeAsString(nativeAssetsDartContents);
+  ErrorHandlingFileSystem.replaceContentsIfChanged(nativeAssetsFile, nativeAssetsDartContents);
   logger.printTrace('Writing ${nativeAssetsFile.path} done.');
   return nativeAssetsFile.uri;
 }
@@ -858,11 +858,22 @@ Future<List<File>> _copyNativeCodeAssetsForOS(
         codeAsset: assetTargetLocations[codeAsset]!,
   };
 
+  // Windows cannot replace a library that a running test has loaded.
+  final bool keepUntilReplaced = flutterTester && targetOS != OS.windows;
+  final keptFileNames = <String>{
+    if (keepUntilReplaced)
+      for (final FlutterCodeAssetTargetLocation location in assetTargetLocations.values)
+        location.bundlePath!.pathSegments.last,
+  };
+
   final Directory targetDir = fileSystem.directory(targetUri);
   if (!targetDir.existsSync()) {
     targetDir.createSync(recursive: true);
   }
   for (final FileSystemEntity entity in await targetDir.list(followLinks: false).toList()) {
+    if (entity is File && keptFileNames.contains(entity.basename)) {
+      continue;
+    }
     ErrorHandlingFileSystem.deleteIfExists(entity, recursive: true);
   }
 
@@ -877,22 +888,29 @@ Future<List<File>> _copyNativeCodeAssetsForOS(
     case OS.windows:
     case OS.linux:
       assert(codesignIdentity == null);
-      installedFiles = await _copyNativeCodeAssetsToBundleOnWindowsLinux(
-        targetUri,
+      Future<List<File>> copyTo(Directory directory) => _copyNativeCodeAssetsToBundleOnWindowsLinux(
+        directory.uri,
         assetTargetLocations,
         buildMode,
         fileSystem,
       );
+      installedFiles = keepUntilReplaced
+          ? await _replaceFiles(targetDir, copyTo)
+          : await copyTo(targetDir);
     case OS.macOS:
       if (flutterTester) {
-        installedFiles = await copyNativeCodeAssetsMacOSFlutterTester(
-          targetUri,
-          fatAssetTargetLocations(assetTargetLocations),
-          codesignIdentity,
-          buildMode,
-          fileSystem,
-          logger: logger,
-          processUtils: processUtils,
+        installedFiles = await _replaceFiles(
+          targetDir,
+          (Directory stagingDir) => copyNativeCodeAssetsMacOSFlutterTester(
+            stagingDir.uri,
+            targetUri,
+            fatAssetTargetLocations(assetTargetLocations),
+            codesignIdentity,
+            buildMode,
+            fileSystem,
+            logger: logger,
+            processUtils: processUtils,
+          ),
         );
       } else {
         installedFiles = await copyNativeCodeAssetsMacOS(
@@ -928,6 +946,31 @@ Future<List<File>> _copyNativeCodeAssetsForOS(
   }
   logger.printTrace('Copying native assets done.');
   return installedFiles;
+}
+
+/// Runs [createFiles] in a directory of its own, then moves the files it returns
+/// into [targetDir].
+///
+/// Concurrent `flutter test` runs share [targetDir], so a file in it must never
+/// be missing or incomplete (https://github.com/flutter/flutter/issues/199130).
+Future<List<File>> _replaceFiles(
+  Directory targetDir,
+  Future<List<File>> Function(Directory stagingDir) createFiles,
+) async {
+  // Next to targetDir, because a rename is only atomic within a volume.
+  final Directory stagingDir = targetDir.parent.createTempSync('${targetDir.basename}_staging_');
+  try {
+    // A set, because several code assets can share one file.
+    final fileNames = <String>{
+      for (final File file in await createFiles(stagingDir)) file.basename,
+    };
+    return <File>[
+      for (final String fileName in fileNames)
+        stagingDir.childFile(fileName).renameSync(targetDir.childFile(fileName).path),
+    ];
+  } finally {
+    ErrorHandlingFileSystem.deleteIfExists(stagingDir, recursive: true);
+  }
 }
 
 Iterable<FlutterCodeAsset> _filterCodeAssets(
