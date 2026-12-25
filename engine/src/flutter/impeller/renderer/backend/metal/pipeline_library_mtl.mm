@@ -164,6 +164,7 @@ PipelineFuture<PipelineDescriptor> PipelineLibraryMTL::GetPipeline(
   auto completion_handler = ^(
       id<MTLRenderPipelineState> _Nullable render_pipeline_state,
       NSError* _Nullable error) {
+    auto strong_this = weak_this.lock();
     if (error != nil) {
       VALIDATION_LOG << "Could not create render pipeline for "
                      << descriptor.GetLabel() << " :"
@@ -171,10 +172,12 @@ PipelineFuture<PipelineDescriptor> PipelineLibraryMTL::GetPipeline(
                      << (thread_name.has_value() ? *thread_name : "unknown")
                      << ")";
       promise->set_value(nullptr);
+      if (strong_this) {
+        strong_this->DidCompletePipeline(descriptor);
+      }
       return;
     }
 
-    auto strong_this = weak_this.lock();
     if (!strong_this) {
       promise->set_value(nullptr);
       return;
@@ -187,6 +190,7 @@ PipelineFuture<PipelineDescriptor> PipelineLibraryMTL::GetPipeline(
         CreateDepthStencilDescriptor(descriptor, device_)  //
         ));
     promise->set_value(new_pipeline);
+    strong_this->DidCompletePipeline(descriptor);
   };
   auto retry_handler =
       ^(id<MTLRenderPipelineState> _Nullable render_pipeline_state,

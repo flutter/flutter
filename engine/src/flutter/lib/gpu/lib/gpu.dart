@@ -20,6 +20,7 @@
 ///  * [Flutter GPU documentation](https://github.com/flutter/flutter/blob/main/docs/engine/impeller/Flutter-GPU.md).
 library flutter_gpu;
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:developer' as developer;
 import 'dart:ffi';
@@ -38,6 +39,7 @@ part 'src/compute_pipeline.dart';
 part 'src/context.dart';
 part 'src/formats.dart';
 part 'src/natives.dart';
+part 'src/prepared_pipeline.dart';
 part 'src/texture.dart';
 part 'src/surface.dart';
 part 'src/render_pass.dart';

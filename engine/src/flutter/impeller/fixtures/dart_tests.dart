@@ -406,3 +406,74 @@ void canDrawWithVertexFormats() {
   }
   check(supportedCount >= 16, 'Only $supportedCount formats were drawn.');
 }
+
+/// Tells the test that the pipeline [prepareMismatchedPipeline] prepared has
+/// finished building, and whether the backend accepted it.
+@pragma('vm:external-name', 'PreparationFinished')
+external void preparationFinished(bool succeeded);
+
+late gpu.PreparedPipeline _mismatchedPipeline;
+
+/// Prepares a pipeline whose fragment shader reads an input that its vertex
+/// shader does not write.
+@pragma('vm:entry-point')
+void prepareMismatchedPipeline() {
+  final gpu.ShaderLibrary library = runToCompletion(
+    () => gpu.ShaderLibrary.fromAsset('playground'),
+  )!;
+  _mismatchedPipeline = gpu.gpuContext.prepareRenderPipeline(
+    gpu.gpuContext.createRenderPipeline(library['UnlitVertex']!, library['TextureFragment']!),
+    target: gpu.RenderTargetLayout(
+      colorFormats: <gpu.PixelFormat>[gpu.gpuContext.defaultColorFormat],
+    ),
+  );
+}
+
+/// Calls [preparationFinished] once the build has finished.
+@pragma('vm:entry-point')
+void pollMismatchedPipeline() {
+  if (_mismatchedPipeline.status != gpu.PipelineStatus.pending) {
+    preparationFinished(_mismatchedPipeline.isReady);
+  }
+}
+
+/// Checks how the failure is reported, and that a draw with the pipeline is
+/// refused when it is recorded instead of dropped when the pass is encoded.
+@pragma('vm:entry-point')
+void mismatchedPipelineReportsFailure() {
+  final gpu.PreparedPipeline prepared = _mismatchedPipeline;
+  check(prepared.status == gpu.PipelineStatus.failed, 'status is ${prepared.status}');
+  check(!prepared.isReady, 'isReady');
+  check(
+    prepared.error?.contains('flutter_gpu_texture_fragment_main') ?? false,
+    'error is ${prepared.error}',
+  );
+  Object? readyError;
+  try {
+    runToCompletion(() => prepared.ready);
+  } on Exception catch (error) {
+    readyError = error;
+  }
+  check('$readyError'.contains('Failed to build the render pipeline'), 'ready threw $readyError');
+
+  final gpu.Texture texture = gpu.gpuContext.createTexture(
+    gpu.StorageMode.devicePrivate,
+    16,
+    16,
+    format: gpu.gpuContext.defaultColorFormat,
+  );
+  final gpu.RenderPass renderPass = gpu.gpuContext.createCommandBuffer().createRenderPass(
+    gpu.RenderTarget.singleColor(gpu.ColorAttachment(texture: texture)),
+  );
+  renderPass.bindPipeline(prepared.pipeline);
+  renderPass.bindVertexBuffer(
+    gpu.gpuContext.createHostBuffer().emplace(float32(<double>[-1, -1, 3, -1, -1, 3])),
+  );
+  Object? drawError;
+  try {
+    renderPass.draw(3);
+  } on Exception catch (error) {
+    drawError = error;
+  }
+  check('$drawError'.contains('Failed to append draw'), 'draw threw $drawError');
+}
