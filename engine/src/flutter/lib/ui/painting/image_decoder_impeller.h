@@ -26,7 +26,12 @@ namespace flutter {
 
 class ImpellerAllocator : public SkBitmap::Allocator {
  public:
-  explicit ImpellerAllocator(std::shared_ptr<impeller::Allocator> allocator);
+  /// @param host_reads Whether the CPU will read the pixels back after
+  ///        writing them, for example when Skia converts color spaces in
+  ///        place. Such buffers request host-cached memory, because reading
+  ///        from write-combined memory is very slow.
+  explicit ImpellerAllocator(std::shared_ptr<impeller::Allocator> allocator,
+                             bool host_reads = false);
 
   ~ImpellerAllocator() = default;
 
@@ -38,6 +43,7 @@ class ImpellerAllocator : public SkBitmap::Allocator {
  private:
   std::shared_ptr<impeller::Allocator> allocator_;
   std::shared_ptr<impeller::DeviceBuffer> buffer_;
+  bool host_reads_ = false;
 };
 
 class ImageDecoderImpeller final : public ImageDecoder {
