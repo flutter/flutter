@@ -3250,6 +3250,69 @@ void main() {
       expect(focusNodeUpperLeft.hasPrimaryFocus, isTrue);
     }, variant: KeySimulatorTransitModeVariant.all());
 
+    // Regression test for https://github.com/flutter/flutter/issues/198952.
+    testWidgets('Directional focus does not throw when its history holds a moved kept-alive item', (
+      WidgetTester tester,
+    ) async {
+      var ids = List<int>.generate(20, (int i) => i);
+      late StateSetter setState;
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: StatefulBuilder(
+            builder: (BuildContext context, StateSetter setter) {
+              setState = setter;
+              return CustomScrollView(
+                slivers: <Widget>[
+                  SliverList.builder(
+                    itemCount: ids.length,
+                    itemBuilder: (BuildContext context, int index) =>
+                        _KeptAliveFocusItem(key: ValueKey<int>(ids[index]), id: ids[index]),
+                    findChildIndexCallback: (Key key) {
+                      final int index = ids.indexOf((key as ValueKey<int>).value);
+                      return index < 0 ? null : index;
+                    },
+                  ),
+                ],
+              );
+            },
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      FocusNode focusedItem() => FocusManager.instance.primaryFocus!;
+      String focusedLabel() => focusedItem().debugLabel!;
+
+      expect(focusedLabel(), 'item 0');
+      for (var i = 0; i < 4; i++) {
+        focusedItem().focusInDirection(TraversalDirection.down);
+        await tester.pumpAndSettle();
+      }
+      expect(focusedLabel(), 'item 4');
+
+      // Move item 1, which is kept alive off screen, to the end of the list.
+      setState(() {
+        ids = <int>[...ids.where((int id) => id != 1), 1];
+      });
+      await tester.pumpAndSettle();
+
+      focusedItem().focusInDirection(TraversalDirection.up);
+      await tester.pumpAndSettle();
+      expect(focusedLabel(), 'item 3');
+      focusedItem().focusInDirection(TraversalDirection.up);
+      await tester.pumpAndSettle();
+      expect(focusedLabel(), 'item 2');
+      // The history now points at item 1, whose position in the list is
+      // unknown until it is laid out again.
+      focusedItem().focusInDirection(TraversalDirection.up);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      focusedItem().focusInDirection(TraversalDirection.up);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('Focus traversal does not break when no focusable is available on a WidgetsApp', (
       WidgetTester tester,
     ) async {
@@ -4221,6 +4284,31 @@ class SkipAllButFirstAndLastPolicy extends FocusTraversalPolicy
       if (currentNode != descendants.first && currentNode != descendants.last) currentNode,
       descendants.last,
     ];
+  }
+}
+
+class _KeptAliveFocusItem extends StatefulWidget {
+  const _KeptAliveFocusItem({super.key, required this.id});
+
+  final int id;
+
+  @override
+  State<_KeptAliveFocusItem> createState() => _KeptAliveFocusItemState();
+}
+
+class _KeptAliveFocusItemState extends State<_KeptAliveFocusItem>
+    with AutomaticKeepAliveClientMixin {
+  @override
+  bool get wantKeepAlive => true;
+
+  @override
+  Widget build(BuildContext context) {
+    super.build(context);
+    return Focus(
+      debugLabel: 'item ${widget.id}',
+      autofocus: widget.id == 0,
+      child: const SizedBox(height: 300),
+    );
   }
 }
 
