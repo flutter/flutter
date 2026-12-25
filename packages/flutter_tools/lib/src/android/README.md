@@ -107,3 +107,48 @@ so that builds using that major version are no longer blocked.
 For information about the latest version, check https://developer.android.com/studio/releases/gradle-plugin#updating-gradle.
 
 \* There is an ongoing effort to reduce these steps; see https://github.com/flutter/flutter/issues/134780.
+
+## Keeping Dart and Gradle code in sync
+Some values are defined both in the tool's Dart code and in the Flutter Gradle
+Plugin: the template and warning versions of Gradle, AGP and KGP, the default
+Android SDK and NDK versions, the `-P` Gradle properties that the tool passes,
+and the `native_build` key of the `.flutter-plugins-dependencies` file. These
+pairs are marked with `LINT.IfChange` and `LINT.ThenChange` comments, and the
+`IFTTT Lint` GitHub Actions workflow
+([ifttt.yml](../../../../../.github/workflows/ifttt.yml)) checks them with
+[check_ifttt.dart](../../../../../dev/tools/bin/check_ifttt.dart). For
+example, in [gradle_utils.dart](gradle_utils.dart):
+
+```dart
+// LINT.IfChange(ndkVersion)
+const ndkVersion = '28.2.13676358';
+// LINT.ThenChange(packages/flutter_tools/gradle/src/main/kotlin/FlutterExtension.kt:ndkVersion)
+```
+
+`FlutterExtension.kt` has a matching `LINT.IfChange(ndkVersion)` block that
+points back to `gradle_utils.dart:ndkVersion`.
+
+- Put each directive on its own comment line. Any comment syntax works, such
+  as `//`, `#`, `/*` or `<!--`.
+- `LINT.IfChange` takes an optional label. Labels must be unique within a file.
+- `LINT.ThenChange` takes a target or a list of targets, which can continue
+  over several comment lines: `LINT.ThenChange([path/a.kt:label, path/b.dart])`.
+  A target is a path from the repository root (a leading `//` is allowed),
+  optionally followed by `:label`. `:label` alone names a block in the same
+  file.
+- If a pull request adds, changes or removes a line between `LINT.IfChange`
+  and `LINT.ThenChange`, it must also change each target. A labeled target
+  must change inside its own block; for a file target, any change counts.
+  Changing only the directive lines, or adding or removing blank lines, does
+  not trigger the check.
+- If the targets really don't need to change, add a line that starts with
+  `NO_IFTTT=<reason>` to the pull request description. A mention in the middle
+  of a sentence doesn't count. Directive syntax errors can't be skipped.
+
+To run the checks locally:
+
+```sh
+bin/dart dev/tools/bin/check_ifttt.dart --validate-all
+bin/dart dev/tools/bin/check_ifttt.dart --base "$(git merge-base origin/master HEAD)" --head HEAD
+(cd dev/tools && ../../bin/flutter test test/check_ifttt_test.dart)
+```

@@ -39,6 +39,8 @@ internal data class FlutterCompileOptions(
     companion object {
         const val FILE_SYSTEM_ROOTS_PROPERTY = "filesystem-roots"
         const val FILE_SYSTEM_SCHEME_PROPERTY = "filesystem-scheme"
+
+        // LINT.IfChange(gradleCompileOptions)
         const val TRACK_WIDGET_CREATION_PROPERTY = "track-widget-creation"
         const val FRONTEND_SERVER_STARTER_PATH_PROPERTY = "frontend-server-starter-path"
         const val EXTRA_FRONT_END_OPTIONS_PROPERTY = "extra-front-end-options"
@@ -49,6 +51,8 @@ internal data class FlutterCompileOptions(
         const val DART_DEFINES_PROPERTY = "dart-defines"
         const val PERFORMANCE_MEASUREMENT_FILE_PROPERTY = "performance-measurement-file"
         const val CODE_SIZE_DIRECTORY_PROPERTY = "code-size-directory"
+        // LINT.ThenChange(packages/flutter_tools/lib/src/build_info.dart:gradleCompileOptions)
+
         const val DEFERRED_COMPONENTS_PROPERTY = "deferred-components"
         const val VALIDATE_DEFERRED_COMPONENTS_PROPERTY = "validate-deferred-components"
 
