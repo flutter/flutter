@@ -7,6 +7,9 @@
 
 #include <lib/async/cpp/wait.h>
 
+#include <functional>
+#include <memory>
+
 #include "flutter/fml/macros.h"
 #include "flutter/fml/memory/weak_ptr.h"
 #include "flutter/fml/time/time_delta.h"
@@ -32,13 +35,9 @@ class VsyncWaiter final : public flutter::VsyncWaiter {
   // |flutter::VsyncWaiter|
   void AwaitVSync() override;
 
-  FireCallbackCallback fire_callback_callback_;
-
   AwaitVsyncCallback await_vsync_callback_;
 
-  fml::WeakPtr<VsyncWaiter> weak_ui_;
   std::unique_ptr<fml::WeakPtrFactory<VsyncWaiter>> weak_factory_ui_;
-  fml::WeakPtrFactory<VsyncWaiter> weak_factory_;
 
   FML_DISALLOW_COPY_AND_ASSIGN(VsyncWaiter);
 };
