@@ -4,6 +4,9 @@
 
 #include "impeller/entity/entity_pass_target.h"
 
+#include <optional>
+#include <utility>
+
 #include "impeller/base/validation.h"
 #include "impeller/core/formats.h"
 #include "impeller/core/texture.h"
@@ -41,8 +44,21 @@ std::shared_ptr<Texture> EntityPassTarget::Flip(
     // The second texture is allocated lazily to avoid unused allocations.
     TextureDescriptor new_descriptor =
         color0.resolve_texture->GetTextureDescriptor();
-    RenderTarget target = renderer.GetRenderTargetCache()->CreateOffscreenMSAA(
-        *renderer.GetContext(), new_descriptor.size, 1);
+    RenderTarget target;
+    if (supports_implicit_msaa_) {
+      // Implicit resolve renders into the single texture it samples, so the
+      // secondary must come from an implicit-MSAA target as well.
+      target = renderer.GetRenderTargetCache()->CreateOffscreenMSAA(
+          *renderer.GetContext(), new_descriptor.size, 1);
+    } else {
+      // Only the resolve texture is swapped, so allocate a single-sample
+      // texture without MSAA color or depth/stencil attachments.
+      target = renderer.GetRenderTargetCache()->CreateOffscreen(
+          *renderer.GetContext(), new_descriptor.size, /*mip_count=*/1,
+          "EntityPassTarget Secondary",
+          RenderTarget::kDefaultColorAttachmentConfig,
+          /*stencil_attachment_config=*/std::nullopt);
+    }
     secondary_color_texture_ = target.GetRenderTargetTexture();
 
     if (!secondary_color_texture_) {
