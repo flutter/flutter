@@ -336,6 +336,56 @@ void main() {
       expect(mockLogger.errorText, endsWith('$lastLine\n\n'));
     });
 
+    test('verbose wrapping', () {
+      BufferLogger createLogger() => BufferLogger.test(
+        outputPreferences: OutputPreferences.test(wrapText: true, wrapColumn: 40),
+      );
+      VerboseLogger createVerboseLogger(BufferLogger logger) =>
+          VerboseLogger(logger, stopwatchFactory: FakeStopwatchFactory(stopwatch: fakeStopWatch));
+
+      const shortMessage = 'This message should stay on one line';
+      const longMessage = 'This is a very long message that should be wrapped';
+      const wrappedLongMessage =
+          '[        ] This is a very long message that should\n'
+          '           be wrapped\n';
+
+      final methods =
+          <
+            String,
+            (void Function(VerboseLogger, String, {bool? wrap}), String Function(BufferLogger))
+          >{
+            'printError': (
+              (VerboseLogger logger, String message, {bool? wrap}) =>
+                  logger.printError(message, wrap: wrap),
+              (BufferLogger logger) => logger.errorText,
+            ),
+            'printWarning': (
+              (VerboseLogger logger, String message, {bool? wrap}) =>
+                  logger.printWarning(message, wrap: wrap),
+              (BufferLogger logger) => logger.warningText,
+            ),
+            'printStatus': (
+              (VerboseLogger logger, String message, {bool? wrap}) =>
+                  logger.printStatus(message, wrap: wrap),
+              (BufferLogger logger) => logger.statusText,
+            ),
+          };
+
+      for (final MapEntry(key: name, value: (write, output)) in methods.entries) {
+        final cases = <(String, bool?, String, String)>[
+          ('short, wrap: false', false, shortMessage, '[        ] $shortMessage\n'),
+          ('long, wrap: null', null, longMessage, wrappedLongMessage),
+          ('long, wrap: true', true, longMessage, wrappedLongMessage),
+          ('long, wrap: false', false, longMessage, '[        ] $longMessage\n'),
+        ];
+        for (final (description, wrap, message, expected) in cases) {
+          final BufferLogger logger = createLogger();
+          write(createVerboseLogger(logger), message, wrap: wrap);
+          expect(output(logger), equals(expected), reason: '$name: $description');
+        }
+      }
+    });
+
     test('non-fatal warnings are not fatal', () async {
       final mockLogger = BufferLogger.test(outputPreferences: OutputPreferences.test());
       final verboseLogger = VerboseLogger(
