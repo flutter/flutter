@@ -19,6 +19,13 @@ class MockWindowSurface : public flutter::egl::WindowSurface {
   MockWindowSurface()
       : WindowSurface(EGL_NO_DISPLAY, EGL_NO_CONTEXT, EGL_NO_SURFACE, 0, 0) {}
 
+  MockWindowSurface(size_t width, size_t height)
+      : WindowSurface(EGL_NO_DISPLAY,
+                      EGL_NO_CONTEXT,
+                      EGL_NO_SURFACE,
+                      width,
+                      height) {}
+
   MOCK_METHOD(bool, IsValid, (), (const, override));
   MOCK_METHOD(bool, Destroy, (), (override));
   MOCK_METHOD(bool, MakeCurrent, (), (const, override));
