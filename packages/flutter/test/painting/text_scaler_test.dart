@@ -2,6 +2,7 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -56,6 +57,57 @@ void main() {
       final TextScaler scaler3 = MediaQueryData.fromView(tester.view).textScaler;
       expect(scaler1, scaler3);
       expect(scaler1, isNot(scaler2));
+    });
+
+    testWidgets('equality with linear scalers is symmetric', (WidgetTester tester) async {
+      addTearDown(() => tester.platformDispatcher.clearAllTestValues());
+
+      tester.platformDispatcher.textScaleFactorTestValue = 1;
+      final TextScaler unscaled = MediaQueryData.fromView(tester.view).textScaler;
+      expect(unscaled == TextScaler.noScaling, isTrue);
+      expect(TextScaler.noScaling == unscaled, isTrue);
+      expect(unscaled.hashCode, TextScaler.noScaling.hashCode);
+
+      // Only equal when neither scales the text, as a SystemTextScaler may be
+      // nonlinear.
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      final TextScaler scaled = MediaQueryData.fromView(tester.view).textScaler;
+      expect(scaled == const TextScaler.linear(2), isFalse);
+      expect(const TextScaler.linear(2) == scaled, isFalse);
+      expect(scaled == TextScaler.noScaling, isFalse);
+      expect(TextScaler.noScaling == scaled, isFalse);
+    });
+
+    // Regression test for https://github.com/flutter/flutter/issues/198906.
+    testWidgets('rebuilding EditableText at the default text size does not relayout it', (
+      WidgetTester tester,
+    ) async {
+      final controller = TextEditingController(text: 'editable');
+      addTearDown(controller.dispose);
+      final focusNode = FocusNode();
+      addTearDown(focusNode.dispose);
+
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: EditableText(
+            controller: controller,
+            focusNode: focusNode,
+            style: const TextStyle(),
+            cursorColor: const Color(0xFF000000),
+            backgroundCursorColor: const Color(0xFF000000),
+          ),
+        ),
+      );
+
+      final RenderEditable editable = tester
+          .state<EditableTextState>(find.byType(EditableText))
+          .renderEditable;
+
+      tester.element(find.byType(EditableText)).markNeedsBuild();
+      await tester.pump(null, EnginePhase.build);
+
+      expect(editable.debugNeedsLayout, isFalse);
     });
 
     testWidgets('Reclamping', (WidgetTester tester) async {
