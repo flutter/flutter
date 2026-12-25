@@ -2067,6 +2067,9 @@ class FakeSignals implements Signals {
 
   @override
   Stream<Object> get errors => delegate.errors;
+
+  @override
+  int get exitCode => delegate.exitCode;
 }
 
 class FakeClock extends Fake implements SystemClock {

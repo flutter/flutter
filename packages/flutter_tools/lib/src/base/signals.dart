@@ -54,6 +54,11 @@ abstract class Signals {
   /// If a [SignalHandler] throws an error, either synchronously or
   /// asynchronously, it will be added to this stream instead of propagated.
   Stream<Object> get errors;
+
+  /// The code to exit with if a signal ended the command.
+  ///
+  /// This is 143 after a SIGTERM and 0 otherwise.
+  int get exitCode;
 }
 
 /// A class that manages the real dart:io signal handlers.
@@ -95,6 +100,10 @@ class LocalSignals implements Signals {
 
   @override
   Stream<Object> get errors => _errorStreamController.stream;
+
+  @override
+  int get exitCode => _exitCode;
+  var _exitCode = 0;
 
   @override
   Object addHandler(ProcessSignal signal, SignalHandler handler) {
@@ -147,6 +156,14 @@ class LocalSignals implements Signals {
   }
 
   Future<void> _handleSignal(ProcessSignal s) async {
+    if (s == ProcessSignal.sigterm) {
+      // SIGTERM stops a command before it finishes, so don't report success. 143 is
+      // what a shell reports for a process that SIGTERM killed.
+      //
+      // Set this first. A handler can make the command finish, and then the tool
+      // exits before it gets to the call below.
+      _exitCode = 143;
+    }
     final List<SignalHandler>? handlers = _handlersList[s];
     if (handlers != null) {
       final List<SignalHandler> handlersCopy = handlers.toList();
@@ -163,7 +180,7 @@ class LocalSignals implements Signals {
     // If this was a signal that should cause the process to go down, then
     // call exit();
     if (_shouldExitFor(s)) {
-      await _exit(0);
+      await _exit(_exitCode);
     }
   }
 
