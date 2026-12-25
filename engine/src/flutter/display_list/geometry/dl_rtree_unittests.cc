@@ -317,5 +317,21 @@ TEST(DisplayListRTree, Region) {
   EXPECT_EQ(rects.size(), expected_rects.size());
 }
 
+TEST(DisplayListRTree, RegionWithSaturatedRect) {
+  // Non-empty in float space, but both left and right saturate to INT32_MAX
+  // when rounded out to DlIRect, producing an empty rect for DlRegion.
+  DlRect rects[2] = {
+      DlRect::MakeLTRB(0.0f, 0.0f, 20.0f, 20.0f),
+      DlRect::MakeLTRB(1e10f, 0.0f, 2e10f, 100.0f),
+  };
+  ASSERT_FALSE(rects[1].IsEmpty());
+  ASSERT_TRUE(DlIRect::RoundOut(rects[1]).IsEmpty());
+
+  DlRTree rtree(rects, 2);
+  const auto& region = rtree.region();
+  EXPECT_EQ(region.getRects(),
+            std::vector<DlIRect>{DlIRect::MakeLTRB(0, 0, 20, 20)});
+}
+
 }  // namespace testing
 }  // namespace flutter
