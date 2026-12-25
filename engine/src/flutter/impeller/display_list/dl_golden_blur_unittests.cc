@@ -156,6 +156,65 @@ TEST_P(DlGoldenTest, ShimmerTest) {
   EXPECT_TRUE(average_rmse >= 0.0) << "average_rmse: " << average_rmse;
 }
 
+// The blur of a backdrop must look like a part of the blurred screen wherever
+// its clip is, no matter if the clip touches the edges of the screen or not.
+TEST_P(DlGoldenTest, BackdropBlurDoesNotDependOnClip) {
+  impeller::Point content_scale = GetContentScale();
+  sk_sp<DlImage> image = CreateDlImageForFixture("boston.jpg");
+  const DlRect screen = DlRect::MakeLTRB(0, 0, 1024, 768);
+
+  // Blurs the backdrop in `blurred`, and only shows what is in `shown`.
+  auto make_screenshot = [&](const DlRect& blurred, const DlRect& shown,
+                             const DlSize& sigma) {
+    DisplayListBuilder builder;
+    builder.Scale(content_scale.x, content_scale.y);
+    builder.DrawImageRect(image, screen, DlImageSampling::kLinear);
+    // Vertical edges, to notice when the backdrop gets displaced.
+    for (int i = 0; i < 11; i++) {
+      builder.DrawRect(DlRect::MakeXYWH(i * 100, 0, 30, screen.GetHeight()),
+                       DlPaint(DlColor::kWhite()));
+    }
+
+    builder.Save();
+    builder.ClipRect(blurred);
+    auto blur =
+        DlImageFilter::MakeBlur(sigma.width, sigma.height, DlTileMode::kMirror);
+    builder.SaveLayer(std::nullopt, /*paint=*/nullptr, blur.get());
+    builder.Restore();
+    builder.Restore();
+
+    builder.ClipRect(shown, DlClipOp::kDifference);
+    builder.DrawColor(DlColor::kBlack(), DlBlendMode::kSrc);
+    return MakeScreenshot(builder.Build());
+  };
+
+  for (const DlSize& sigma :
+       {DlSize(5, 5), DlSize(12, 12), DlSize(30, 30), DlSize(30, 0)}) {
+    for (const DlRect& clip : {
+             // In the middle.
+             DlRect::MakeLTRB(203, 155, 803, 605),
+             // At the edges.
+             DlRect::MakeLTRB(0, 0, 1024, 200),
+             DlRect::MakeLTRB(5, 3, 800, 600),
+             DlRect::MakeLTRB(600, 400, 1024, 768),
+             // The padding of the largest blur ends just before the edges.
+             DlRect::MakeLTRB(199, 149, 977, 721),
+         }) {
+      std::unique_ptr<impeller::testing::Screenshot> expected =
+          make_screenshot(screen, clip, sigma);
+      std::unique_ptr<impeller::testing::Screenshot> actual =
+          make_screenshot(clip, clip, sigma);
+      if (!expected || !actual) {
+        GTEST_SKIP() << "making screenshots not supported.";
+      }
+      // It's below 0.1 on Metal and OpenGL ES, mostly 0. SwiftShader rounds the
+      // texture coordinates, which changes some pixels by one or two levels.
+      EXPECT_LT(RMSE(expected.get(), actual.get()), 0.5)
+          << "sigma: " << sigma << " clip: " << clip;
+    }
+  }
+}
+
 TEST_P(DlGoldenTest, StrokedRRectFastBlur) {
   impeller::Point content_scale = GetContentScale();
   DlRect rect = DlRect::MakeXYWH(50, 50, 100, 100);
