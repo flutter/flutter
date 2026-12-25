@@ -548,15 +548,32 @@ CGRect ConvertRectToGlobal(SemanticsObject* reference, CGRect local_rect) {
 
   // If the node is scrollable AND hidden OR
   // The node has a label, value, or hint OR
-  // The node has non-scrolling related actions.
+  // The node has actions other than scrolling ones and `focus`.
   //
   // The kIsHidden flag set with the scrollable flag means this node is now
   // hidden but still is a valid target for a11y focus in the tree, e.g. a list
   // item that is currently off screen but the a11y navigation needs to know
   // about.
+  //
+  // `focus` does not count, for the same reason it does not count in
+  // -accessibilityRespondsToUserInteraction below: it is a request the platform
+  // sends to the framework asking it to move its own focus, not something a user
+  // does to an element. A node carrying only that has nothing to announce and
+  // nothing to offer, and making it an element shadows the subtree it wraps --
+  // which is how adding `onFocus` to a `Focus` widget moves an iOS platform view
+  // it contains (https://github.com/flutter/flutter/issues/150030).
+  //
+  // Only `focus`, and not all of `kSystemActions`, although `focus` now belongs
+  // to that set. The set answers "can a user act on this element", and the two
+  // accessibility-focus actions belong to it for that question. They do not
+  // belong in this one, which is "should the cursor land here": those actions
+  // exist to be told that it did, and the cursor only lands on an element, so
+  // excluding them would leave a node carrying only `onDidGainAccessibilityFocus`
+  // out of the tree and the handler an app registered for it unreachable.
   return (self.node.flags.hasImplicitScrolling && self.node.flags.isHidden) ||
          !self.node.label.empty() || !self.node.value.empty() || !self.node.hint.empty() ||
-         (self.node.actions & ~flutter::kScrollableSemanticsActions) != 0;
+         (self.node.actions & ~(flutter::kScrollableSemanticsActions |
+                                static_cast<int32_t>(flutter::SemanticsAction::kFocus))) != 0;
 }
 
 - (NSString*)accessibilityLanguage {

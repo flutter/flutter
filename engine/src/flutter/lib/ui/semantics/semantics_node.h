@@ -62,9 +62,15 @@ constexpr int kScrollableSemanticsActions =
     static_cast<int32_t>(SemanticsAction::kScrollToOffset);
 
 /// The following actions are not user-initiated.
+///
+/// `kFocus` belongs here for the same reason as the two accessibility-focus
+/// actions: it is a request the platform sends to the framework, asking it to
+/// move its own focus, and not something a user performs on the element. An
+/// element that carries only such actions offers a user nothing to do.
 constexpr int kSystemActions =
     static_cast<int32_t>(SemanticsAction::kDidGainAccessibilityFocus) |
-    static_cast<int32_t>(SemanticsAction::kDidLoseAccessibilityFocus);
+    static_cast<int32_t>(SemanticsAction::kDidLoseAccessibilityFocus) |
+    static_cast<int32_t>(SemanticsAction::kFocus);
 
 /// C/C++ representation of `SemanticsRole` defined in
 /// `lib/ui/semantics.dart`.
