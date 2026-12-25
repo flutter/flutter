@@ -930,7 +930,14 @@ class OneFrameImageStreamCompleter extends ImageStreamCompleter {
     InformationCollector? informationCollector,
   }) {
     image.then<void>(
-      setImage,
+      (ImageInfo info) {
+        if (_disposed) {
+          // Nothing can use the image anymore, so release it here.
+          info.dispose();
+          return;
+        }
+        setImage(info);
+      },
       onError: (Object error, StackTrace stack) {
         reportError(
           context: ErrorDescription('resolving a single-frame image stream'),
