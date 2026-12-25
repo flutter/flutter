@@ -271,6 +271,65 @@ void main() {
   }, skip: kIsWeb); // intended: the web engine handles the transform calculation itself.
 
   testWidgets(
+    'Semantics update lists a traversal child once when its hit-test parent is its traversal parent',
+    (WidgetTester tester) async {
+      final SemanticsHandle handle = tester.ensureSemantics();
+      await tester.pumpWidget(const Placeholder(), phase: EnginePhase.build);
+      SemanticsUpdateBuilderSpy.observations.clear();
+      final embedderTree = _EmbedderSemanticsTree();
+
+      // Without an inherited text direction, children stay in paint order
+      // instead of being sorted geometrically, so nothing hides a repeated
+      // child. Identifiers stand in for labels, which need a text direction.
+      const identifier = '111';
+      await tester.pumpWidget(
+        Semantics(
+          container: true,
+          identifier: 'parent',
+          traversalParentIdentifier: identifier,
+          child: Column(
+            children: <Widget>[
+              Semantics(
+                container: true,
+                identifier: 'before',
+                child: const SizedBox.square(dimension: 10),
+              ),
+              Semantics(
+                container: true,
+                identifier: 'child',
+                traversalChildIdentifier: identifier,
+                child: const SizedBox.square(dimension: 10),
+              ),
+              Semantics(
+                container: true,
+                identifier: 'after',
+                child: const SizedBox.square(dimension: 10),
+              ),
+            ],
+          ),
+        ),
+      );
+      // Fails if a node lists the same child twice.
+      embedderTree.apply(SemanticsUpdateBuilderSpy.observations);
+
+      int idOf(String identifier) {
+        return tester.getSemantics(find.bySemanticsIdentifier(identifier)).id;
+      }
+
+      // The child keeps its position among its siblings.
+      expect(embedderTree.childrenInTraversalOrderOf(idOf('parent')), <int>[
+        idOf('before'),
+        idOf('child'),
+        idOf('after'),
+      ]);
+
+      SemanticsUpdateBuilderSpy.observations.clear();
+      handle.dispose();
+    },
+    skip: kIsWeb, // [intended] the web engine handles the tree grafting itself.
+  );
+
+  testWidgets(
     'Semantics update does not leak nodes to hit-test order when traversal parent is missing',
     (WidgetTester tester) async {
       final SemanticsHandle handle = tester.ensureSemantics();
@@ -626,6 +685,197 @@ void main() {
     skip: kIsWeb, // [intended] the web engine handles the traversal order itself.
   );
 
+  group('OverlayPortal in an Overlay inside another OverlayPortal', () {
+    // The inner overlay child is painted by an Overlay that is a descendant of
+    // the outer OverlayPortal's child, so its hit-test parent is the outer
+    // portal's traversal parent node rather than its own.
+    Future<void> pumpPortals(
+      WidgetTester tester,
+      OverlayPortalController inner,
+      ValueNotifier<double> opacity, {
+      OverlayPortalController? outer,
+    }) async {
+      final entry = OverlayEntry(
+        builder: (BuildContext context) => OverlayPortal(
+          controller: outer ?? OverlayPortalController(),
+          overlayChildBuilder: (BuildContext context) =>
+              TestButton(onPressed: () {}, child: const Text('outer overlay')),
+          child: Overlay.wrap(
+            child: ValueListenableBuilder<double>(
+              valueListenable: opacity,
+              builder: (BuildContext context, double value, Widget? child) =>
+                  Opacity(opacity: value, child: child),
+              child: OverlayPortal(
+                controller: inner,
+                overlayChildBuilder: (BuildContext context) =>
+                    TestButton(onPressed: () {}, child: const Text('inner overlay')),
+                child: TestButton(onPressed: () {}, child: const Text('inner anchor')),
+              ),
+            ),
+          ),
+        ),
+      );
+      addTearDown(() {
+        entry
+          ..remove()
+          ..dispose();
+      });
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: Overlay(initialEntries: <OverlayEntry>[entry]),
+        ),
+      );
+    }
+
+    // The ids of the traversal parent nodes above the node labeled
+    // 'inner anchor', innermost first: the inner portal's, then the outer
+    // portal's.
+    List<int> traversalParentIdsAboveInnerAnchor(WidgetTester tester) {
+      final ids = <int>[];
+      SemanticsNode? node = tester.getSemantics(find.text('inner anchor'));
+      while (node != null) {
+        if (node.traversalParentIdentifier != null) {
+          ids.add(node.id);
+        }
+        node = node.parent;
+      }
+      return ids;
+    }
+
+    // The id of the traversal child node that holds the overlay child with the
+    // given text, i.e. the node that gets grafted to a traversal parent.
+    int overlayChildIdOf(WidgetTester tester, String text) {
+      SemanticsNode node = tester.getSemantics(find.text(text));
+      while (node.traversalChildIdentifier == null) {
+        node = node.parent!;
+      }
+      return node.id;
+    }
+
+    testWidgets('lists the inner overlay child only under its own traversal parent', (
+      WidgetTester tester,
+    ) async {
+      final SemanticsHandle handle = tester.ensureSemantics();
+      await tester.pumpWidget(const Placeholder(), phase: EnginePhase.build);
+      SemanticsUpdateBuilderSpy.observations.clear();
+      final embedderTree = _EmbedderSemanticsTree();
+
+      final inner = OverlayPortalController()..show();
+      final opacity = ValueNotifier<double>(1.0);
+      addTearDown(opacity.dispose);
+      await pumpPortals(tester, inner, opacity);
+      embedderTree.apply(SemanticsUpdateBuilderSpy.observations);
+      final int innerOverlayId = overlayChildIdOf(tester, 'inner overlay');
+      final [int innerParentId, int outerParentId] = traversalParentIdsAboveInnerAnchor(tester);
+      expect(embedderTree.childrenInTraversalOrderOf(innerParentId), contains(innerOverlayId));
+      expect(
+        embedderTree.childrenInTraversalOrderOf(outerParentId),
+        isNot(contains(innerOverlayId)),
+      );
+
+      SemanticsUpdateBuilderSpy.observations.clear();
+      inner.hide();
+      await tester.pump();
+      embedderTree.apply(SemanticsUpdateBuilderSpy.observations);
+      expect(embedderTree.hasNode(innerOverlayId), isFalse);
+
+      SemanticsUpdateBuilderSpy.observations.clear();
+      inner.show();
+      await tester.pump();
+      embedderTree.apply(SemanticsUpdateBuilderSpy.observations);
+      // The overlay child may come back with a new id.
+      final int shownInnerOverlayId = overlayChildIdOf(tester, 'inner overlay');
+      expect(embedderTree.hasNode(shownInnerOverlayId), isTrue);
+      expect(embedderTree.childrenInTraversalOrderOf(innerParentId), contains(shownInnerOverlayId));
+      expect(
+        embedderTree.childrenInTraversalOrderOf(outerParentId),
+        isNot(contains(shownInnerOverlayId)),
+      );
+
+      SemanticsUpdateBuilderSpy.observations.clear();
+      handle.dispose();
+    });
+
+    testWidgets('keeps both overlay children under their own traversal parents', (
+      WidgetTester tester,
+    ) async {
+      final SemanticsHandle handle = tester.ensureSemantics();
+      await tester.pumpWidget(const Placeholder(), phase: EnginePhase.build);
+      SemanticsUpdateBuilderSpy.observations.clear();
+      final embedderTree = _EmbedderSemanticsTree();
+
+      final inner = OverlayPortalController()..show();
+      final outer = OverlayPortalController()..show();
+      final opacity = ValueNotifier<double>(1.0);
+      addTearDown(opacity.dispose);
+      await pumpPortals(tester, inner, opacity, outer: outer);
+      embedderTree.apply(SemanticsUpdateBuilderSpy.observations);
+
+      final int innerOverlayId = overlayChildIdOf(tester, 'inner overlay');
+      final int outerOverlayId = overlayChildIdOf(tester, 'outer overlay');
+      final [int innerParentId, int outerParentId] = traversalParentIdsAboveInnerAnchor(tester);
+      // The outer traversal parent grafts in its own overlay child and grafts
+      // away the inner one.
+      expect(embedderTree.childrenInTraversalOrderOf(outerParentId), contains(outerOverlayId));
+      expect(
+        embedderTree.childrenInTraversalOrderOf(outerParentId),
+        isNot(contains(innerOverlayId)),
+      );
+      expect(embedderTree.childrenInTraversalOrderOf(innerParentId), contains(innerOverlayId));
+      expect(
+        embedderTree.childrenInTraversalOrderOf(innerParentId),
+        isNot(contains(outerOverlayId)),
+      );
+
+      SemanticsUpdateBuilderSpy.observations.clear();
+      handle.dispose();
+    });
+
+    testWidgets('does not send the inner overlay child while its traversal parent is missing', (
+      WidgetTester tester,
+    ) async {
+      final SemanticsHandle handle = tester.ensureSemantics();
+      await tester.pumpWidget(const Placeholder(), phase: EnginePhase.build);
+      SemanticsUpdateBuilderSpy.observations.clear();
+      final embedderTree = _EmbedderSemanticsTree();
+
+      final inner = OverlayPortalController()..show();
+      final opacity = ValueNotifier<double>(0.0);
+      addTearDown(opacity.dispose);
+      await pumpPortals(tester, inner, opacity);
+      embedderTree.apply(SemanticsUpdateBuilderSpy.observations);
+      expect(
+        SemanticsUpdateBuilderSpy.observations.values.map(
+          (SemanticsNodeUpdateObservation observation) => observation.label,
+        ),
+        isNot(contains('inner overlay')),
+      );
+
+      SemanticsUpdateBuilderSpy.observations.clear();
+      opacity.value = 1.0;
+      await tester.pump();
+      embedderTree.apply(SemanticsUpdateBuilderSpy.observations);
+      final int innerOverlayId = SemanticsUpdateBuilderSpy.observations.entries
+          .singleWhere(
+            (MapEntry<int, SemanticsNodeUpdateObservation> entry) =>
+                entry.value.label == 'inner overlay',
+          )
+          .key;
+      expect(embedderTree.hasNode(innerOverlayId), isTrue);
+
+      // Hiding the anchor again removes the inner overlay child from the tree.
+      SemanticsUpdateBuilderSpy.observations.clear();
+      opacity.value = 0.0;
+      await tester.pump();
+      embedderTree.apply(SemanticsUpdateBuilderSpy.observations);
+      expect(embedderTree.hasNode(innerOverlayId), isFalse);
+
+      SemanticsUpdateBuilderSpy.observations.clear();
+      handle.dispose();
+    });
+  }, skip: kIsWeb); // [intended] the web engine handles the traversal order itself.
+
   // Regression test for https://github.com/flutter/flutter/issues/193235.
   testWidgets(
     'Semantics update sends previously merged descendants when an ancestor stops merging',
@@ -943,19 +1193,50 @@ class _EmbedderSemanticsTree {
       }
     }
     final reachable = <int>{};
+    final parents = <int, int>{};
     void visit(int id) {
       if (!reachable.add(id)) {
         return;
       }
-      _nodes[id]!.childrenInTraversalOrder.forEach(visit);
+      for (final int childId in _nodes[id]!.childrenInTraversalOrder) {
+        expect(
+          parents,
+          isNot(contains(childId)),
+          reason: 'Node #$childId is listed as a child of both #${parents[childId]} and #$id.',
+        );
+        parents[childId] = id;
+        visit(childId);
+      }
     }
 
     visit(0);
     for (final int updatedId in update.keys) {
       expect(reachable, contains(updatedId), reason: 'Updated node #$updatedId is an orphan.');
     }
+
+    // Hit-test order has to reach the same nodes as traversal order.
+    final reachableInHitTestOrder = <int>{};
+    void visitInHitTestOrder(int id) {
+      if (reachableInHitTestOrder.add(id)) {
+        _nodes[id]!.childrenInHitTestOrder.forEach(visitInHitTestOrder);
+      }
+    }
+
+    visitInHitTestOrder(0);
+    expect(
+      reachableInHitTestOrder,
+      reachable,
+      reason: 'Traversal order and hit-test order reach different nodes.',
+    );
     _nodes.removeWhere((int id, SemanticsNodeUpdateObservation _) => !reachable.contains(id));
   }
+
+  /// Whether the embedder currently holds the node with the given `id`.
+  bool hasNode(int id) => _nodes.containsKey(id);
+
+  /// The traversal-order children of the node with the given `id`, as the
+  /// embedder currently holds them.
+  Int32List childrenInTraversalOrderOf(int id) => _nodes[id]!.childrenInTraversalOrder;
 }
 
 /// A test widget that allows toggling the merging of its descendants' semantics
