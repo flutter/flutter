@@ -389,6 +389,12 @@ class FlutterWindow : public KeyboardManager::WindowDelegate,
   // that message has been processed.
   bool ime_end_composition_deferred_ = false;
 
+  // True if WM_IME_STARTCOMPOSITION arrived while a composition begun by
+  // WM_IME_STARTCOMPOSITION was still in progress. Typing fast, the Microsoft
+  // Korean IME begins the next syllable's composition this way, and sends the
+  // previous syllable's result and WM_IME_ENDCOMPOSITION afterwards.
+  bool ime_composition_overlapped_ = false;
+
   // Keeps track of the last mouse coordinates by a WM_MOUSEMOVE message.
   double mouse_x_ = 0;
   double mouse_y_ = 0;
