@@ -651,6 +651,118 @@ const float kFloatCompareEpsilon = 0.001;
   XCTAssertEqual(scrollView.contentOffset.y, 0);
 }
 
+- (void)testVerticalFlutterScrollableSemanticsObjectWhenViewIsNotAtWindowOrigin {
+  fml::WeakPtrFactory<flutter::AccessibilityBridgeIos> factory(
+      new flutter::testing::MockAccessibilityBridge());
+  fml::WeakPtr<flutter::AccessibilityBridgeIos> bridge = factory.GetWeakPtr();
+  bridge->view().frame = CGRectMake(20, 100, 500, 600);
+
+  float transformScale = 0.5f;
+  float screenScale = [[bridge->view() window] screen].scale;
+  float effectivelyScale = transformScale / screenScale;
+  float x = 10;
+  float y = 10;
+  float w = 100;
+  float h = 200;
+  float scrollExtentMax = 500.0;
+  float scrollPosition = 150.0;
+
+  flutter::SemanticsNode node =
+      SemanticsNodeBuilder(0)
+          .Flags({.hasImplicitScrolling = true})
+          .Actions({flutter::SemanticsAction::kScrollUp, flutter::SemanticsAction::kScrollDown})
+          .Rect(x, y, w, h)
+          .ScrollExtentMax(scrollExtentMax)
+          .ScrollPosition(scrollPosition)
+          .Transform(SkM44::Scale(transformScale, transformScale, transformScale))
+          .Build();
+  FlutterScrollableSemanticsObject* scrollable =
+      [[FlutterScrollableSemanticsObject alloc] initWithBridge:bridge uid:0];
+  // On a device, the accessibility frame is in screen coordinates and includes the bridge view's
+  // origin, but UIAccessibilityConvertFrameToScreenCoordinates returns its input in unit tests.
+  CGRect screenFrame = CGRectMake(20 + x * effectivelyScale, 100 + y * effectivelyScale,
+                                  w * effectivelyScale, h * effectivelyScale);
+  id partialScrollable = OCMPartialMock(scrollable);
+  OCMStub([partialScrollable accessibilityFrame]).andReturn(screenFrame);
+  [scrollable setSemanticsNode:&node];
+  [scrollable accessibilityBridgeDidFinishUpdate];
+  UIScrollView* scrollView = [scrollable nativeAccessibility];
+
+  // The scroll view is a subview of the bridge view, so its geometry is in the bridge view's
+  // coordinate space rather than derived from the accessibility frame.
+  XCTAssertEqualWithAccuracy(scrollView.frame.origin.x, x * effectivelyScale, kFloatCompareEpsilon);
+  XCTAssertEqualWithAccuracy(scrollView.frame.origin.y, y * effectivelyScale, kFloatCompareEpsilon);
+  XCTAssertEqualWithAccuracy(scrollView.frame.size.width, w * effectivelyScale,
+                             kFloatCompareEpsilon);
+  XCTAssertEqualWithAccuracy(scrollView.frame.size.height, h * effectivelyScale,
+                             kFloatCompareEpsilon);
+
+  XCTAssertEqualWithAccuracy(scrollView.contentSize.width, w * effectivelyScale,
+                             kFloatCompareEpsilon);
+  XCTAssertEqualWithAccuracy(scrollView.contentSize.height,
+                             (h + scrollExtentMax) * effectivelyScale, kFloatCompareEpsilon);
+
+  XCTAssertEqual(scrollView.contentOffset.x, 0);
+  XCTAssertEqualWithAccuracy(scrollView.contentOffset.y, scrollPosition * effectivelyScale,
+                             kFloatCompareEpsilon);
+  [partialScrollable stopMocking];
+}
+
+- (void)testHorizontalFlutterScrollableSemanticsObjectWhenViewIsNotAtWindowOrigin {
+  fml::WeakPtrFactory<flutter::AccessibilityBridgeIos> factory(
+      new flutter::testing::MockAccessibilityBridge());
+  fml::WeakPtr<flutter::AccessibilityBridgeIos> bridge = factory.GetWeakPtr();
+  bridge->view().frame = CGRectMake(20, 100, 500, 600);
+
+  float transformScale = 0.5f;
+  float screenScale = [[bridge->view() window] screen].scale;
+  float effectivelyScale = transformScale / screenScale;
+  float x = 10;
+  float y = 10;
+  float w = 100;
+  float h = 200;
+  float scrollExtentMax = 500.0;
+  float scrollPosition = 150.0;
+
+  flutter::SemanticsNode node =
+      SemanticsNodeBuilder(0)
+          .Flags({.hasImplicitScrolling = true})
+          .Actions({flutter::SemanticsAction::kScrollLeft, flutter::SemanticsAction::kScrollRight})
+          .Rect(x, y, w, h)
+          .ScrollExtentMax(scrollExtentMax)
+          .ScrollPosition(scrollPosition)
+          .Transform(SkM44::Scale(transformScale, transformScale, transformScale))
+          .Build();
+  FlutterScrollableSemanticsObject* scrollable =
+      [[FlutterScrollableSemanticsObject alloc] initWithBridge:bridge uid:0];
+  // On a device, the accessibility frame is in screen coordinates and includes the bridge view's
+  // origin, but UIAccessibilityConvertFrameToScreenCoordinates returns its input in unit tests.
+  CGRect screenFrame = CGRectMake(20 + x * effectivelyScale, 100 + y * effectivelyScale,
+                                  w * effectivelyScale, h * effectivelyScale);
+  id partialScrollable = OCMPartialMock(scrollable);
+  OCMStub([partialScrollable accessibilityFrame]).andReturn(screenFrame);
+  [scrollable setSemanticsNode:&node];
+  [scrollable accessibilityBridgeDidFinishUpdate];
+  UIScrollView* scrollView = [scrollable nativeAccessibility];
+
+  XCTAssertEqualWithAccuracy(scrollView.frame.origin.x, x * effectivelyScale, kFloatCompareEpsilon);
+  XCTAssertEqualWithAccuracy(scrollView.frame.origin.y, y * effectivelyScale, kFloatCompareEpsilon);
+  XCTAssertEqualWithAccuracy(scrollView.frame.size.width, w * effectivelyScale,
+                             kFloatCompareEpsilon);
+  XCTAssertEqualWithAccuracy(scrollView.frame.size.height, h * effectivelyScale,
+                             kFloatCompareEpsilon);
+
+  XCTAssertEqualWithAccuracy(scrollView.contentSize.width, (w + scrollExtentMax) * effectivelyScale,
+                             kFloatCompareEpsilon);
+  XCTAssertEqualWithAccuracy(scrollView.contentSize.height, h * effectivelyScale,
+                             kFloatCompareEpsilon);
+
+  XCTAssertEqualWithAccuracy(scrollView.contentOffset.x, scrollPosition * effectivelyScale,
+                             kFloatCompareEpsilon);
+  XCTAssertEqual(scrollView.contentOffset.y, 0);
+  [partialScrollable stopMocking];
+}
+
 - (void)testCanHandleInfiniteScrollExtent {
   fml::WeakPtrFactory<flutter::AccessibilityBridgeIos> factory(
       new flutter::testing::MockAccessibilityBridge());
