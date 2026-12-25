@@ -296,13 +296,8 @@ class TextLayout {
     // Prepare ellipsis block in case we need to get metrics for it
     EllipsisBlock? ellipsisBlock;
     if (ellipsisClusters.isNotEmpty) {
-      final ellipsisSpan = TextSpan(
-        start: ellipsisClusters.first.start,
-        end: ellipsisClusters.last.end,
-        style: ellipsisClusters.first.style,
-        text: paragraph.paragraphStyle.ellipsis!,
-        textDirection: _ellipsisBidiLevel!.isEven ? ui.TextDirection.ltr : ui.TextDirection.rtl,
-      );
+      // Reuse the span that produced the clusters to avoid shaping the ellipsis again.
+      final ellipsisSpan = ellipsisClusters.first.span as TextSpan;
       ellipsisBlock = EllipsisBlock(
         ellipsisSpan,
         _ellipsisBidiLevel!,
