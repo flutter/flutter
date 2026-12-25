@@ -79,9 +79,11 @@ void ParagraphBuilderSkia::AddPlaceholder(PlaceholderRun& span) {
   builder_->addPlaceholder(placeholder_style);
 }
 
-std::unique_ptr<Paragraph> ParagraphBuilderSkia::Build() {
+std::unique_ptr<Paragraph> ParagraphBuilderSkia::Build(
+    bool snap_glyphs_to_pixels) {
   return std::make_unique<ParagraphSkia>(
-      builder_->Build(), std::move(dl_paints_), impeller_enabled_);
+      builder_->Build(), std::move(dl_paints_), impeller_enabled_,
+      snap_glyphs_to_pixels);
 }
 
 skt::ParagraphPainter::PaintID ParagraphBuilderSkia::CreatePaintID(
