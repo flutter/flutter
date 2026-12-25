@@ -2658,6 +2658,23 @@ extension type DomSegments._(JSObject _) implements JSObject {
   }
 }
 
+// https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Intl/DateTimeFormat
+@JS('Intl.DateTimeFormat')
+extension type DomDateTimeFormat._(JSObject _) implements JSObject {
+  external DomDateTimeFormat([JSAny? locales, DomDateTimeFormatOptions? options]);
+
+  external DomDateTimeFormatResolvedOptions resolvedOptions();
+}
+
+extension type DomDateTimeFormatOptions._(JSObject _) implements JSObject {
+  external DomDateTimeFormatOptions({String? hour});
+}
+
+extension type DomDateTimeFormatResolvedOptions._(JSObject _) implements JSObject {
+  external bool? get hour12;
+  external String? get hourCycle;
+}
+
 // https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Intl/Locale
 @JS('Intl.Locale')
 extension type DomLocale._(JSObject _) implements JSObject {
