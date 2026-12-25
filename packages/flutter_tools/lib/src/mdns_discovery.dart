@@ -436,17 +436,41 @@ class MDnsVmServiceDiscovery {
     }
   }
 
+  /// Whether [targetName], the host name in a Dart VM Service's SRV record,
+  /// belongs to the device named [deviceName].
+  ///
+  /// The device derives its host name from its name: letters outside ASCII are
+  /// transliterated ("Inês" becomes "Ines", "Василий" becomes "vasilij"), and
+  /// spaces and punctuation become hyphens or are removed. The tool cannot
+  /// repeat the transliteration, so each run of non-ASCII letters in
+  /// [deviceName] matches one or more ASCII letters in [targetName].
   @visibleForTesting
   bool deviceNameMatchesTargetName(String deviceName, String targetName) {
     // Remove `.local` from the name along with any non-word, non-digit characters.
-    final cleanedNameRegex = RegExp(r'\.local|\W');
-    final String cleanedDeviceName = deviceName.trim().toLowerCase().replaceAll(
-      cleanedNameRegex,
-      '',
-    );
-    final String cleanedTargetName = targetName.toLowerCase().replaceAll(cleanedNameRegex, '');
-    return cleanedDeviceName == cleanedTargetName;
+    final String cleanedTargetName = targetName.toLowerCase().replaceAll(_localOrNonWord, '');
+    final pattern = StringBuffer('^');
+    var inNonAsciiLetters = false;
+    for (final int rune in deviceName.trim().toLowerCase().runes) {
+      final character = String.fromCharCode(rune);
+      if (_asciiWordCharacter.hasMatch(character)) {
+        pattern.write(character);
+        inNonAsciiLetters = false;
+      } else if (rune > 0x7F && _letter.hasMatch(character)) {
+        if (!inNonAsciiLetters) {
+          pattern.write('[a-z]+');
+          inNonAsciiLetters = true;
+        }
+      }
+      // Anything else, such as a space, an apostrophe, a combining accent or an
+      // emoji, is left out of the host name.
+    }
+    pattern.write(r'$');
+    return RegExp(pattern.toString()).hasMatch(cleanedTargetName);
   }
+
+  static final _localOrNonWord = RegExp(r'\.local|\W');
+  static final _asciiWordCharacter = RegExp(r'^\w$');
+  static final _letter = RegExp(r'^\p{L}$', unicode: true);
 
   String _getAuthCode(String txtRecord) {
     const authCodePrefix = 'authCode=';
