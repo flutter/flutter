@@ -15,6 +15,7 @@ import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.any;
 import static org.mockito.Mockito.anyInt;
+import static org.mockito.Mockito.atLeast;
 import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
@@ -48,6 +49,7 @@ import android.view.ViewParent;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityManager;
 import android.view.accessibility.AccessibilityNodeInfo;
+import androidx.annotation.Nullable;
 import androidx.test.core.app.ApplicationProvider;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import io.flutter.embedding.engine.FlutterJNI;
@@ -59,6 +61,7 @@ import io.flutter.view.AccessibilityBridge.Action;
 import io.flutter.view.AccessibilityBridge.Flag;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -70,6 +73,7 @@ import org.mockito.MockedStatic;
 import org.mockito.invocation.InvocationOnMock;
 import org.robolectric.RuntimeEnvironment;
 import org.robolectric.annotation.Config;
+import org.robolectric.shadows.ShadowSystemClock;
 
 @RunWith(AndroidJUnit4.class)
 public class AccessibilityBridgeTest {
@@ -3364,6 +3368,518 @@ public class AccessibilityBridgeTest {
     nonHeadingUpdate.sendUpdateToBridge(accessibilityBridge);
     AccessibilityNodeInfo nonHeadingInfo = accessibilityBridge.createAccessibilityNodeInfo(0);
     assertFalse(nonHeadingInfo.isHeading());
+  }
+
+  /**
+   * A bridge with a root node (id 0) and one input-focused text field (id 1), for testing how IME
+   * text change types are attached to accessibility events.
+   */
+  private class ImeTestHarness {
+    final View rootView = mock(View.class);
+    final ViewParent parent = mock(ViewParent.class);
+    final AccessibilityBridge bridge;
+    final TestSemanticsNode root = new TestSemanticsNode();
+    final TestSemanticsNode field = new TestSemanticsNode();
+
+    ImeTestHarness(String initialValue) {
+      Context context = mock(Context.class);
+      when(rootView.getContext()).thenReturn(context);
+      when(context.getPackageName()).thenReturn("test");
+      when(rootView.getParent()).thenReturn(parent);
+      AccessibilityManager manager = mock(AccessibilityManager.class);
+      when(manager.isEnabled()).thenReturn(true);
+      // A real channel so that performAction(ACTION_ACCESSIBILITY_FOCUS) can be used.
+      AccessibilityChannel channel =
+          new AccessibilityChannel(mock(BasicMessageChannel.class), mock(FlutterJNI.class));
+      bridge =
+          setUpBridge(
+              /* rootAccessibilityView= */ rootView,
+              /* accessibilityChannel= */ channel,
+              /* accessibilityManager= */ manager,
+              /* contentResolver= */ null,
+              /* accessibilityViewEmbedder= */ mock(AccessibilityViewEmbedder.class),
+              /* platformViewsAccessibilityDelegate= */ null);
+
+      root.id = 0;
+      field.id = 1;
+      field.addFlag(AccessibilityBridge.Flag.IS_TEXT_FIELD);
+      field.addFlag(AccessibilityBridge.Flag.IS_FOCUSED);
+      field.value = initialValue;
+      root.children.add(field);
+      sendUpdate();
+    }
+
+    void sendUpdate() {
+      root.toUpdate().sendUpdateToBridge(bridge);
+    }
+
+    void setFieldValue(String value) {
+      field.value = value;
+      sendUpdate();
+    }
+
+    /**
+     * Records an IME change that inserted all of {@code text}. Use {@code bridge.addImeTextChange}
+     * directly to test the change range.
+     */
+    void addImeTextChange(String text, int types) {
+      bridge.addImeTextChange(text, types, 0, text.length());
+    }
+
+    /** Forgets the events sent so far. */
+    void clearSentEvents() {
+      reset(parent);
+    }
+
+    /** Returns the last TYPE_VIEW_TEXT_CHANGED event sent, or null if there was none. */
+    @Nullable
+    AccessibilityEvent lastTextChangedEvent() {
+      ArgumentCaptor<AccessibilityEvent> eventCaptor =
+          ArgumentCaptor.forClass(AccessibilityEvent.class);
+      verify(parent, atLeast(0)).requestSendAccessibilityEvent(eq(rootView), eventCaptor.capture());
+      AccessibilityEvent textChangedEvent = null;
+      for (AccessibilityEvent event : eventCaptor.getAllValues()) {
+        if (event.getEventType() == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED) {
+          textChangedEvent = event;
+        }
+      }
+      return textChangedEvent;
+    }
+  }
+
+  @Test
+  public void addImeTextChange_typesAreAttachedToTheMatchingSemanticsUpdateOnAPI37() {
+    ImeTestHarness harness = new ImeTestHarness("initial");
+
+    harness.addImeTextChange("updated text", AccessibilityEvent.TEXT_CHANGE_TYPE_IN_COMPOSITION);
+    harness.clearSentEvents();
+    harness.setFieldValue("updated text");
+
+    AccessibilityEvent event = harness.lastTextChangedEvent();
+    assertNotNull(event);
+    assertEquals("initial", event.getBeforeText());
+    assertEquals("updated text", event.getText().get(0).toString());
+    assertEquals(AccessibilityEvent.TEXT_CHANGE_TYPE_IN_COMPOSITION, event.getTextChangeTypes());
+  }
+
+  @Test
+  public void addImeTextChange_sendsEventImmediatelyWhenImeFinalizesUnchangedTextOnAPI37() {
+    ImeTestHarness harness = new ImeTestHarness("same");
+    harness.clearSentEvents();
+
+    // The framework sends no semantics update for unchanged text.
+    harness.addImeTextChange(
+        "same", AccessibilityEvent.TEXT_CHANGE_TYPE_CONVERSION_SUGGESTION_SELECTED_BY_IME);
+
+    AccessibilityEvent event = harness.lastTextChangedEvent();
+    assertNotNull(event);
+    assertEquals("same", event.getBeforeText());
+    assertEquals("same", event.getText().get(0).toString());
+    assertEquals(
+        AccessibilityEvent.TEXT_CHANGE_TYPE_CONVERSION_SUGGESTION_SELECTED_BY_IME,
+        event.getTextChangeTypes());
+  }
+
+  @Test
+  public void addImeTextChange_queuesUnchangedFinalizedTextWhileAnEarlierChangeIsPendingOnAPI37() {
+    ImeTestHarness harness = new ImeTestHarness("a");
+    harness.clearSentEvents();
+
+    // The semantics update for "ab" has not arrived yet, so "a" is not known to be unchanged.
+    harness.addImeTextChange("ab", AccessibilityEvent.TEXT_CHANGE_TYPE_IN_COMPOSITION);
+    harness.addImeTextChange("a", AccessibilityEvent.TEXT_CHANGE_TYPE_COMMITTED_BY_IME);
+
+    assertNull(harness.lastTextChangedEvent());
+
+    harness.setFieldValue("ab");
+
+    AccessibilityEvent event = harness.lastTextChangedEvent();
+    assertNotNull(event);
+    assertEquals(AccessibilityEvent.TEXT_CHANGE_TYPE_IN_COMPOSITION, event.getTextChangeTypes());
+
+    harness.clearSentEvents();
+    harness.setFieldValue("a");
+
+    event = harness.lastTextChangedEvent();
+    assertNotNull(event);
+    assertEquals(AccessibilityEvent.TEXT_CHANGE_TYPE_COMMITTED_BY_IME, event.getTextChangeTypes());
+  }
+
+  @Test
+  public void addImeTextChange_sendsEventImmediatelyWhenImeRecomposesUnchangedTextOnAPI37() {
+    ImeTestHarness harness = new ImeTestHarness("漢字");
+    harness.clearSentEvents();
+
+    // The IME sets the same composing text again, for example with a different suggestion state.
+    harness.addImeTextChange(
+        "漢字",
+        AccessibilityEvent.TEXT_CHANGE_TYPE_IN_COMPOSITION
+            | AccessibilityEvent.TEXT_CHANGE_TYPE_CONVERSION_SUGGESTION_SELECTED_BY_IME);
+
+    AccessibilityEvent event = harness.lastTextChangedEvent();
+    assertNotNull(event);
+    assertEquals(
+        AccessibilityEvent.TEXT_CHANGE_TYPE_IN_COMPOSITION
+            | AccessibilityEvent.TEXT_CHANGE_TYPE_CONVERSION_SUGGESTION_SELECTED_BY_IME,
+        event.getTextChangeTypes());
+  }
+
+  @Test
+  public void addImeTextChange_setsTheChangeRangeOnTheImmediateEventOnAPI37() {
+    ImeTestHarness harness = new ImeTestHarness("これは漢字");
+    harness.clearSentEvents();
+
+    // The IME commits its composing text 漢字, at index 3, without changing it.
+    harness.bridge.addImeTextChange(
+        "これは漢字", AccessibilityEvent.TEXT_CHANGE_TYPE_COMMITTED_BY_IME, 3, 2);
+
+    AccessibilityEvent event = harness.lastTextChangedEvent();
+    assertNotNull(event);
+    assertEquals(3, event.getFromIndex());
+    assertEquals(2, event.getRemovedCount());
+    assertEquals(2, event.getAddedCount());
+  }
+
+  @Test
+  public void addImeTextChange_withNoTypesDoesNotSendAnEventForUnchangedTextOnAPI37() {
+    ImeTestHarness harness = new ImeTestHarness("same");
+    harness.clearSentEvents();
+
+    harness.addImeTextChange("same", 0);
+
+    assertNull(harness.lastTextChangedEvent());
+  }
+
+  @Test
+  public void addImeTextChange_doesNotSendWhileAnotherNodeHasAccessibilityFocusOnAPI37() {
+    ImeTestHarness harness = new ImeTestHarness("same");
+    TestSemanticsNode button = new TestSemanticsNode();
+    button.id = 2;
+    button.label = "button";
+    harness.root.children.add(button);
+    harness.sendUpdate();
+    harness.bridge.performAction(2, AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS, null);
+    harness.clearSentEvents();
+
+    harness.addImeTextChange("same", AccessibilityEvent.TEXT_CHANGE_TYPE_COMMITTED_BY_IME);
+
+    assertNull(harness.lastTextChangedEvent());
+  }
+
+  @Test
+  public void updateSemantics_takesImeTextChangesWhileAnotherNodeHasAccessibilityFocusOnAPI37() {
+    ImeTestHarness harness = new ImeTestHarness("a");
+    TestSemanticsNode button = new TestSemanticsNode();
+    button.id = 2;
+    button.label = "button";
+    harness.root.children.add(button);
+    harness.sendUpdate();
+    harness.bridge.performAction(2, AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS, null);
+
+    // The user types while reading another node. No text change event is sent for the update, but
+    // the change is still taken from the queue.
+    harness.addImeTextChange("ab", AccessibilityEvent.TEXT_CHANGE_TYPE_COMMITTED_BY_IME);
+    harness.setFieldValue("ab");
+    harness.bridge.performAction(2, AccessibilityNodeInfo.ACTION_CLEAR_ACCESSIBILITY_FOCUS, null);
+    harness.clearSentEvents();
+
+    // Nothing is queued, so a commit of unchanged text is sent right away.
+    harness.addImeTextChange("ab", AccessibilityEvent.TEXT_CHANGE_TYPE_COMMITTED_BY_IME);
+
+    AccessibilityEvent event = harness.lastTextChangedEvent();
+    assertNotNull(event);
+    assertEquals(AccessibilityEvent.TEXT_CHANGE_TYPE_COMMITTED_BY_IME, event.getTextChangeTypes());
+  }
+
+  @Test
+  public void updateSemantics_attachesTypesForObscuredFieldsByLengthOnAPI37() {
+    ImeTestHarness harness = new ImeTestHarness("");
+    harness.field.addFlag(AccessibilityBridge.Flag.IS_OBSCURED);
+    harness.sendUpdate();
+
+    // The framework reports an obscured field's value as one obscuring character per character.
+    harness.addImeTextChange("abc", AccessibilityEvent.TEXT_CHANGE_TYPE_COMMITTED_BY_IME);
+    harness.clearSentEvents();
+    harness.setFieldValue("•••");
+
+    AccessibilityEvent event = harness.lastTextChangedEvent();
+    assertNotNull(event);
+    assertEquals(AccessibilityEvent.TEXT_CHANGE_TYPE_COMMITTED_BY_IME, event.getTextChangeTypes());
+  }
+
+  @Test
+  public void addImeTextChange_sendsEventImmediatelyForSameLengthChangeInObscuredFieldOnAPI37() {
+    ImeTestHarness harness = new ImeTestHarness("••");
+    harness.field.addFlag(AccessibilityBridge.Flag.IS_OBSCURED);
+    harness.sendUpdate();
+    harness.clearSentEvents();
+
+    // Selecting a same-length candidate changes the text but not the obscured semantics value.
+    harness.addImeTextChange(
+        "漢字",
+        AccessibilityEvent.TEXT_CHANGE_TYPE_IN_COMPOSITION
+            | AccessibilityEvent.TEXT_CHANGE_TYPE_CONVERSION_SUGGESTION_SELECTED_BY_IME);
+
+    AccessibilityEvent event = harness.lastTextChangedEvent();
+    assertNotNull(event);
+    assertEquals("••", event.getBeforeText());
+    assertEquals("••", event.getText().get(0).toString());
+    assertEquals(
+        AccessibilityEvent.TEXT_CHANGE_TYPE_IN_COMPOSITION
+            | AccessibilityEvent.TEXT_CHANGE_TYPE_CONVERSION_SUGGESTION_SELECTED_BY_IME,
+        event.getTextChangeTypes());
+  }
+
+  @Test
+  public void onTextOverwritten_dropsSameLengthImeTextChangesInObscuredFieldsOnAPI37() {
+    ImeTestHarness harness = new ImeTestHarness("");
+    harness.field.addFlag(AccessibilityBridge.Flag.IS_OBSCURED);
+    harness.sendUpdate();
+
+    // An IME change is pending when the user pastes a different password of the same length from
+    // the framework's text selection menu. The framework sets the pasted text on the engine, so
+    // TextInputPlugin calls onTextOverwritten, which compares the real text, not the length.
+    harness.addImeTextChange("abcd", AccessibilityEvent.TEXT_CHANGE_TYPE_COMMITTED_BY_IME);
+    harness.bridge.onTextOverwritten("wxyz");
+    harness.clearSentEvents();
+    harness.setFieldValue("••••");
+
+    AccessibilityEvent event = harness.lastTextChangedEvent();
+    assertNotNull(event);
+    assertEquals(0, event.getTextChangeTypes());
+  }
+
+  @Test
+  public void addImeTextChange_matchesObscuredFieldsWithMultiCodeUnitObscuringCharacterOnAPI37() {
+    ImeTestHarness harness = new ImeTestHarness("🔒🔒");
+    harness.field.addFlag(AccessibilityBridge.Flag.IS_OBSCURED);
+    harness.sendUpdate();
+    harness.clearSentEvents();
+
+    harness.addImeTextChange("ab", AccessibilityEvent.TEXT_CHANGE_TYPE_COMMITTED_BY_IME);
+
+    AccessibilityEvent event = harness.lastTextChangedEvent();
+    assertNotNull(event);
+    assertEquals(AccessibilityEvent.TEXT_CHANGE_TYPE_COMMITTED_BY_IME, event.getTextChangeTypes());
+  }
+
+  @Test
+  public void addImeTextChange_dropsTheOldestChangeWhenTheQueueIsFullOnAPI37() {
+    ImeTestHarness harness = new ImeTestHarness("");
+
+    // One more change than the queue holds, none of which have been reported yet.
+    for (int i = 0; i <= 20; i++) {
+      harness.addImeTextChange("text" + i, AccessibilityEvent.TEXT_CHANGE_TYPE_COMMITTED_BY_IME);
+    }
+    harness.clearSentEvents();
+    harness.setFieldValue("text0");
+
+    AccessibilityEvent event = harness.lastTextChangedEvent();
+    assertNotNull(event);
+    assertEquals(0, event.getTextChangeTypes());
+
+    harness.clearSentEvents();
+    harness.setFieldValue("text20");
+
+    event = harness.lastTextChangedEvent();
+    assertNotNull(event);
+    assertEquals(AccessibilityEvent.TEXT_CHANGE_TYPE_COMMITTED_BY_IME, event.getTextChangeTypes());
+  }
+
+  @Config(sdk = API_LEVELS.API_36)
+  @TargetApi(API_LEVELS.API_36)
+  @Test
+  public void addImeTextChange_doesNotThrowPreAPI37() {
+    ImeTestHarness harness = new ImeTestHarness("initial");
+
+    harness.addImeTextChange("updated text", AccessibilityEvent.TEXT_CHANGE_TYPE_IN_COMPOSITION);
+    harness.clearSentEvents();
+    harness.setFieldValue("updated text");
+
+    // getTextChangeTypes() does not exist before API 37, so only check the event is still sent.
+    AccessibilityEvent event = harness.lastTextChangedEvent();
+    assertNotNull(event);
+    assertEquals("initial", event.getBeforeText());
+  }
+
+  @Test
+  public void updateSemantics_combinesTypesOfChangesFoldedIntoOneUpdateOnAPI37() {
+    ImeTestHarness harness = new ImeTestHarness("");
+
+    // An IME commits one syllable and starts composing the next in a single batch edit, so the
+    // framework sends one semantics update for both changes.
+    harness.addImeTextChange("가", AccessibilityEvent.TEXT_CHANGE_TYPE_COMMITTED_BY_IME);
+    harness.addImeTextChange("가나", AccessibilityEvent.TEXT_CHANGE_TYPE_IN_COMPOSITION);
+    harness.clearSentEvents();
+    harness.setFieldValue("가나");
+
+    AccessibilityEvent event = harness.lastTextChangedEvent();
+    assertNotNull(event);
+    assertEquals(
+        AccessibilityEvent.TEXT_CHANGE_TYPE_COMMITTED_BY_IME
+            | AccessibilityEvent.TEXT_CHANGE_TYPE_IN_COMPOSITION,
+        event.getTextChangeTypes());
+  }
+
+  @Test
+  public void updateSemantics_clearsImeTextChangesWhenFocusMovesToAnotherFieldOnAPI37() {
+    ImeTestHarness harness = new ImeTestHarness("initial1");
+    TestSemanticsNode otherField = new TestSemanticsNode();
+    otherField.id = 2;
+    otherField.addFlag(AccessibilityBridge.Flag.IS_TEXT_FIELD);
+    otherField.value = "initial2";
+    harness.root.children.add(otherField);
+    harness.sendUpdate();
+
+    harness.addImeTextChange("stale", AccessibilityEvent.TEXT_CHANGE_TYPE_COMMITTED_BY_IME);
+    harness.field.flags &= ~AccessibilityBridge.Flag.IS_FOCUSED.value;
+    otherField.addFlag(AccessibilityBridge.Flag.IS_FOCUSED);
+    harness.sendUpdate();
+    harness.clearSentEvents();
+    otherField.value = "stale";
+    harness.sendUpdate();
+
+    AccessibilityEvent event = harness.lastTextChangedEvent();
+    assertNotNull(event);
+    assertEquals(0, event.getTextChangeTypes());
+  }
+
+  @Test
+  public void updateSemantics_clearsImeTextChangesWhenTheFieldLosesFocusOnAPI37() {
+    ImeTestHarness harness = new ImeTestHarness("initial");
+
+    harness.addImeTextChange("pending", AccessibilityEvent.TEXT_CHANGE_TYPE_COMMITTED_BY_IME);
+    harness.field.flags &= ~AccessibilityBridge.Flag.IS_FOCUSED.value;
+    harness.sendUpdate();
+    harness.field.addFlag(AccessibilityBridge.Flag.IS_FOCUSED);
+    harness.sendUpdate();
+    harness.clearSentEvents();
+    harness.setFieldValue("pending");
+
+    AccessibilityEvent event = harness.lastTextChangedEvent();
+    assertNotNull(event);
+    assertEquals(0, event.getTextChangeTypes());
+  }
+
+  @Test
+  public void updateSemantics_keepsImeTextChangesWhenTheUpdateIsSlowOnAPI37() {
+    // Guards against dropping queued changes based on time, which would drop them on slow devices.
+    ImeTestHarness harness = new ImeTestHarness("");
+
+    harness.addImeTextChange("か", AccessibilityEvent.TEXT_CHANGE_TYPE_IN_COMPOSITION);
+    // A long frame on a slow device delays the semantics update.
+    ShadowSystemClock.advanceBy(Duration.ofSeconds(5));
+    harness.clearSentEvents();
+    harness.setFieldValue("か");
+
+    AccessibilityEvent event = harness.lastTextChangedEvent();
+    assertNotNull(event);
+    assertEquals(AccessibilityEvent.TEXT_CHANGE_TYPE_IN_COMPOSITION, event.getTextChangeTypes());
+  }
+
+  @Test
+  public void updateSemantics_keepsImeTextChangesThatMissOneUpdateOnAPI37() {
+    ImeTestHarness harness = new ImeTestHarness("");
+
+    // The IME types "b" just as the semantics update for "a" arrives.
+    harness.addImeTextChange("a", AccessibilityEvent.TEXT_CHANGE_TYPE_IN_COMPOSITION);
+    harness.addImeTextChange("ab", AccessibilityEvent.TEXT_CHANGE_TYPE_COMMITTED_BY_IME);
+    harness.setFieldValue("a");
+    harness.clearSentEvents();
+    harness.setFieldValue("ab");
+
+    AccessibilityEvent event = harness.lastTextChangedEvent();
+    assertNotNull(event);
+    assertEquals(AccessibilityEvent.TEXT_CHANGE_TYPE_COMMITTED_BY_IME, event.getTextChangeTypes());
+  }
+
+  @Test
+  public void updateSemantics_keepsImeTextChangesQueuedAfterAMatchOnAPI37() {
+    ImeTestHarness harness = new ImeTestHarness("");
+
+    // Updates that match earlier changes are not missed by the changes queued after them.
+    harness.addImeTextChange("a", AccessibilityEvent.TEXT_CHANGE_TYPE_IN_COMPOSITION);
+    harness.addImeTextChange("ab", AccessibilityEvent.TEXT_CHANGE_TYPE_IN_COMPOSITION);
+    harness.addImeTextChange("abc", AccessibilityEvent.TEXT_CHANGE_TYPE_COMMITTED_BY_IME);
+    harness.setFieldValue("a");
+    harness.setFieldValue("ab");
+    harness.clearSentEvents();
+    harness.setFieldValue("abc");
+
+    AccessibilityEvent event = harness.lastTextChangedEvent();
+    assertNotNull(event);
+    assertEquals(AccessibilityEvent.TEXT_CHANGE_TYPE_COMMITTED_BY_IME, event.getTextChangeTypes());
+  }
+
+  @Test
+  public void updateSemantics_dropsImeTextChangesThatMissTwoUpdatesOnAPI37() {
+    ImeTestHarness harness = new ImeTestHarness("");
+
+    // The framework never reports "x", for example because the IME changed the text and changed
+    // it back before the framework's next frame.
+    harness.addImeTextChange("x", AccessibilityEvent.TEXT_CHANGE_TYPE_COMMITTED_BY_IME);
+    harness.setFieldValue("a");
+    harness.setFieldValue("ab");
+    harness.clearSentEvents();
+
+    // A later, unrelated change that happens to produce "x" is not tagged.
+    harness.setFieldValue("x");
+
+    AccessibilityEvent event = harness.lastTextChangedEvent();
+    assertNotNull(event);
+    assertEquals(0, event.getTextChangeTypes());
+  }
+
+  @Test
+  public void reset_clearsImeTextChangesOnAPI37() {
+    ImeTestHarness harness = new ImeTestHarness("");
+
+    harness.addImeTextChange("x", AccessibilityEvent.TEXT_CHANGE_TYPE_COMMITTED_BY_IME);
+    harness.bridge.reset();
+    // The same field gets input focus again after the reset, such as after a hot restart.
+    harness.sendUpdate();
+    harness.clearSentEvents();
+    harness.setFieldValue("x");
+
+    AccessibilityEvent event = harness.lastTextChangedEvent();
+    assertNotNull(event);
+    assertEquals(0, event.getTextChangeTypes());
+  }
+
+  @Test
+  public void onTextOverwritten_dropsImeTextChangesWithDifferentTextOnAPI37() {
+    ImeTestHarness harness = new ImeTestHarness("initial");
+
+    // The IME commits "abcd" into a maxLength 3 field. InputConnectionAdaptor queues "abcd". The
+    // framework's formatter truncates it to "abc" and sends it back with TextInput.setEditingState,
+    // so TextInputPlugin.setTextInputEditingState calls onTextOverwritten("abc"). The framework
+    // then sends a semantics update for "abc".
+    harness.addImeTextChange("abcd", AccessibilityEvent.TEXT_CHANGE_TYPE_COMMITTED_BY_IME);
+    harness.bridge.onTextOverwritten("abc");
+    harness.setFieldValue("abc");
+    harness.clearSentEvents();
+
+    // A later, unrelated change that happens to produce the IME's old text is not tagged.
+    harness.setFieldValue("abcd");
+
+    AccessibilityEvent event = harness.lastTextChangedEvent();
+    assertNotNull(event);
+    assertEquals(0, event.getTextChangeTypes());
+  }
+
+  @Test
+  public void onTextOverwritten_keepsImeTextChangesWithTheSameTextOnAPI37() {
+    ImeTestHarness harness = new ImeTestHarness("");
+
+    // The framework sends back the IME's own text after changing only the selection.
+    harness.addImeTextChange("ab", AccessibilityEvent.TEXT_CHANGE_TYPE_IN_COMPOSITION);
+    harness.bridge.onTextOverwritten("ab");
+    harness.clearSentEvents();
+    harness.setFieldValue("ab");
+
+    AccessibilityEvent event = harness.lastTextChangedEvent();
+    assertNotNull(event);
+    assertEquals(AccessibilityEvent.TEXT_CHANGE_TYPE_IN_COMPOSITION, event.getTextChangeTypes());
   }
 
   AccessibilityBridge setUpBridge() {

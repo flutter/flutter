@@ -11,6 +11,7 @@ import static org.mockito.AdditionalMatchers.gt;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.Mockito.any;
 import static org.mockito.Mockito.atLeast;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.eq;
 import static org.mockito.Mockito.isNotNull;
 import static org.mockito.Mockito.isNull;
@@ -66,6 +67,7 @@ import io.flutter.plugin.common.JSONMethodCodec;
 import io.flutter.plugin.common.MethodCall;
 import io.flutter.plugin.platform.PlatformViewsController;
 import io.flutter.plugin.platform.PlatformViewsController2;
+import io.flutter.view.AccessibilityBridge;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -224,6 +226,26 @@ public class TextInputPluginTest {
     textInputPlugin.setTextInputEditingState(
         testView, new TextInputChannel.TextEditState("initial input from framework", 0, 0, -1, -1));
     assertEquals("initial input from framework", textInputPlugin.getEditable().toString());
+  }
+
+  @Test
+  public void setTextInputEditingState_notifiesAccessibilityBridgeOnAPI37() {
+    View testView = new View(ctx);
+    TextInputPlugin textInputPlugin =
+        new TextInputPlugin(
+            testView,
+            new TextInputChannel(mock(DartExecutor.class)),
+            new ScribeChannel(mock(DartExecutor.class)),
+            mock(PlatformViewsController.class),
+            mock(PlatformViewsController2.class));
+    View mockView = mock(View.class);
+    AccessibilityBridge mockBridge = mock(AccessibilityBridge.class);
+    when(mockView.getAccessibilityNodeProvider()).thenReturn(mockBridge);
+
+    textInputPlugin.setTextInputEditingState(
+        mockView, new TextInputChannel.TextEditState("formatted", 9, 9, -1, -1));
+
+    verify(mockBridge).onTextOverwritten("formatted");
   }
 
   @Test
@@ -1683,7 +1705,10 @@ public class TextInputPluginTest {
         textInputPlugin.createInputConnection(testView, mock(KeyboardManager.class), editorInfo);
 
     assertEquals(
-        InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI, editorInfo.inputType);
+        InputType.TYPE_CLASS_TEXT
+            | InputType.TYPE_TEXT_VARIATION_URI
+            | InputType.TYPE_TEXT_FLAG_ENABLE_TEXT_SUGGESTION_SELECTED,
+        editorInfo.inputType);
   }
 
   @Test
@@ -1723,7 +1748,9 @@ public class TextInputPluginTest {
         textInputPlugin.createInputConnection(testView, mock(KeyboardManager.class), editorInfo);
 
     assertEquals(
-        InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS,
+        InputType.TYPE_CLASS_TEXT
+            | InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS
+            | InputType.TYPE_TEXT_FLAG_ENABLE_TEXT_SUGGESTION_SELECTED,
         editorInfo.inputType);
   }
 
@@ -1767,7 +1794,8 @@ public class TextInputPluginTest {
         InputType.TYPE_CLASS_TEXT
             | InputType.TYPE_TEXT_FLAG_MULTI_LINE
             | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
-            | InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD,
+            | InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
+            | InputType.TYPE_TEXT_FLAG_ENABLE_TEXT_SUGGESTION_SELECTED,
         editorInfo.inputType);
   }
 
@@ -2445,6 +2473,48 @@ public class TextInputPluginTest {
             assertEquals("unfocused field", editState.text);
           });
     }
+  }
+
+  @Test
+  public void autofill_notifiesAccessibilityBridgeOfOverwrittenTextOnAPI37() {
+    FlutterView testView = spy(new FlutterView(ctx));
+    AccessibilityBridge mockBridge = mock(AccessibilityBridge.class);
+    doReturn(mockBridge).when(testView).getAccessibilityNodeProvider();
+    TextInputPlugin textInputPlugin =
+        new TextInputPlugin(
+            testView,
+            spy(new TextInputChannel(mock(DartExecutor.class))),
+            new ScribeChannel(mock(DartExecutor.class)),
+            mock(PlatformViewsController.class),
+            mock(PlatformViewsController2.class));
+    final TextInputChannel.Configuration.Autofill autofillConfig =
+        new TextInputChannel.Configuration.Autofill(
+            "1",
+            new String[] {"HINT1"},
+            "placeholder1",
+            new TextInputChannel.TextEditState("", 0, 0, -1, -1));
+    final TextInputChannel.Configuration config =
+        new TextInputChannel.Configuration(
+            false,
+            false,
+            true,
+            true,
+            false,
+            TextInputChannel.TextCapitalization.NONE,
+            null,
+            null,
+            null,
+            autofillConfig,
+            null,
+            null,
+            null);
+    textInputPlugin.setTextInputClient(0, config);
+
+    final SparseArray<AutofillValue> autofillValues = new SparseArray<>();
+    autofillValues.append("1".hashCode(), AutofillValue.forText("autofilled"));
+    textInputPlugin.autofill(autofillValues);
+
+    verify(mockBridge).onTextOverwritten("autofilled");
   }
 
   @Config(minSdk = API_LEVELS.API_26)
@@ -3280,6 +3350,76 @@ public class TextInputPluginTest {
     assertEquals(
         InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_VARIATION_PASSWORD,
         editorInfo.inputType);
+  }
+
+  @Test
+  public void testTextInputPlugin_createInputConnection_enablesTextSuggestionSelectedOnAPI37() {
+    EditorInfo editorInfo = createEditorInfoFor(TextInputChannel.TextInputType.TEXT);
+
+    assertEquals(
+        InputType.TYPE_TEXT_FLAG_ENABLE_TEXT_SUGGESTION_SELECTED,
+        editorInfo.inputType & InputType.TYPE_TEXT_FLAG_ENABLE_TEXT_SUGGESTION_SELECTED);
+  }
+
+  @Test
+  public void testTextInputPlugin_createInputConnection_doesNotSetTextFlagOnNonTextClasses() {
+    for (TextInputChannel.TextInputType type :
+        new TextInputChannel.TextInputType[] {
+          TextInputChannel.TextInputType.NUMBER,
+          TextInputChannel.TextInputType.PHONE,
+          TextInputChannel.TextInputType.DATETIME,
+          TextInputChannel.TextInputType.NONE,
+        }) {
+      EditorInfo editorInfo = createEditorInfoFor(type);
+
+      assertEquals(
+          "inputType for " + type,
+          0,
+          editorInfo.inputType & InputType.TYPE_TEXT_FLAG_ENABLE_TEXT_SUGGESTION_SELECTED);
+    }
+  }
+
+  private EditorInfo createEditorInfoFor(TextInputChannel.TextInputType type) {
+    View testView = new View(ctx);
+    TextInputChannel textInputChannel = new TextInputChannel(mock(DartExecutor.class));
+    ScribeChannel scribeChannel = new ScribeChannel(mock(DartExecutor.class));
+    TextInputPlugin textInputPlugin =
+        new TextInputPlugin(
+            testView,
+            textInputChannel,
+            scribeChannel,
+            mock(PlatformViewsController.class),
+            mock(PlatformViewsController2.class));
+    TextInputChannel.Configuration configuration =
+        new TextInputChannel.Configuration(
+            false,
+            false,
+            false,
+            false,
+            false,
+            TextInputChannel.TextCapitalization.NONE,
+            new TextInputChannel.InputType(type, false, false, false),
+            null,
+            null,
+            null,
+            null,
+            null,
+            null);
+    textInputPlugin.setTextInputClient(0, configuration);
+
+    EditorInfo editorInfo = new EditorInfo();
+    textInputPlugin.createInputConnection(testView, mock(KeyboardManager.class), editorInfo);
+    return editorInfo;
+  }
+
+  @Config(sdk = API_LEVELS.API_36)
+  @Test
+  public void
+      testTextInputPlugin_createInputConnection_doesNotEnableTextSuggestionSelectedPreAPI37() {
+    EditorInfo editorInfo = createEditorInfoFor(TextInputChannel.TextInputType.TEXT);
+
+    assertEquals(
+        0, editorInfo.inputType & InputType.TYPE_TEXT_FLAG_ENABLE_TEXT_SUGGESTION_SELECTED);
   }
 
   interface EventHandler {
