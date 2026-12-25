@@ -992,6 +992,139 @@ void testMain() {
     });
   });
 
+  group('keyboard resize behavior on iOS', () {
+    final fakes = <(JSObject, String)>[];
+
+    final JSObject visualViewport = globalContext.getProperty<JSObject>('visualViewport'.toJS);
+    final JSObject documentElement = globalContext
+        .getProperty<JSObject>('document'.toJS)
+        .getProperty<JSObject>('documentElement'.toJS);
+
+    // Shadows a read-only browser property with a fixed value until tearDown.
+    void fake(JSObject target, String name, double value) {
+      objectConstructor.defineProperty(
+        target,
+        name,
+        DomPropertyDataDescriptor(value: value, configurable: true),
+      );
+      fakes.add((target, name));
+    }
+
+    // Makes the browser report an iPhone document of the given size, with the
+    // on-screen keyboard leaving `viewportHeight` visible, and tells the view
+    // about the resize.
+    Future<void> resizeIPhone({
+      required double width,
+      required double height,
+      required double viewportHeight,
+    }) async {
+      fake(documentElement, 'clientWidth', width);
+      fake(documentElement, 'clientHeight', height);
+      fake(visualViewport, 'width', width);
+      fake(visualViewport, 'height', viewportHeight);
+      final Future<void> resized = myWindow.onResize.first;
+      (domWindow.visualViewport ?? domWindow).dispatchEvent(createDomEvent('Event', 'resize'));
+      await resized;
+    }
+
+    setUp(() async {
+      ui_web.browser.debugOperatingSystemOverride = ui_web.OperatingSystem.iOs;
+      EngineFlutterDisplay.instance.debugOverrideDevicePixelRatio(2);
+      myWindow.debugPhysicalSizeOverride = null;
+
+      // The page is laid out in portrait before the text field is focused.
+      fake(documentElement, 'clientWidth', 430);
+      fake(documentElement, 'clientHeight', 775);
+      fake(visualViewport, 'width', 430);
+      fake(visualViewport, 'height', 775);
+      myWindow.debugForceResize();
+      textEditing.isEditing = true;
+    });
+
+    tearDown(() {
+      textEditing.isEditing = false;
+      for (final (JSObject target, String name) in fakes) {
+        target.delete(name.toJS);
+      }
+      fakes.clear();
+      ui_web.browser.debugOperatingSystemOverride = null;
+      EngineFlutterDisplay.instance.debugOverrideDevicePixelRatio(null);
+      myWindow.debugForceResize();
+    });
+
+    test('keeps the keyboard inset when the device is rotated with the keyboard up', () async {
+      // The keyboard comes up in portrait.
+      await resizeIPhone(width: 430, height: 775, viewportHeight: 426);
+      expect(myWindow.physicalSize, const ui.Size(430 * 2, 775 * 2));
+      expect(myWindow.viewInsets.bottom, (775 - 426) * 2);
+
+      // The device is rotated to landscape with the keyboard still up.
+      await resizeIPhone(width: 932, height: 380, viewportHeight: 190);
+      expect(myWindow.physicalSize, const ui.Size(932 * 2, 380 * 2));
+      expect(myWindow.viewInsets.bottom, (380 - 190) * 2);
+
+      // And back to portrait.
+      await resizeIPhone(width: 430, height: 775, viewportHeight: 426);
+      expect(myWindow.physicalSize, const ui.Size(430 * 2, 775 * 2));
+      expect(myWindow.viewInsets.bottom, (775 - 426) * 2);
+    });
+
+    test('ignores a visual viewport left over from the other orientation', () async {
+      await resizeIPhone(width: 430, height: 775, viewportHeight: 426);
+
+      // Mid-rotation, the document is already in landscape, but the visual
+      // viewport still reports the portrait size.
+      fake(documentElement, 'clientWidth', 932);
+      fake(documentElement, 'clientHeight', 380);
+      fake(visualViewport, 'width', 430);
+      fake(visualViewport, 'height', 426);
+      final Future<void> resized = myWindow.onResize.first;
+      (domWindow.visualViewport ?? domWindow).dispatchEvent(createDomEvent('Event', 'resize'));
+      await resized;
+
+      expect(myWindow.physicalSize, const ui.Size(932 * 2, 380 * 2));
+      expect(myWindow.viewInsets.bottom, 0);
+    });
+
+    test('keeps the keyboard inset when rotated from landscape to portrait', () async {
+      // The page is laid out in landscape before the text field is focused.
+      textEditing.isEditing = false;
+      await resizeIPhone(width: 932, height: 380, viewportHeight: 380);
+      textEditing.isEditing = true;
+
+      await resizeIPhone(width: 932, height: 380, viewportHeight: 190);
+      expect(myWindow.physicalSize, const ui.Size(932 * 2, 380 * 2));
+      expect(myWindow.viewInsets.bottom, (380 - 190) * 2);
+
+      await resizeIPhone(width: 430, height: 775, viewportHeight: 426);
+      expect(myWindow.physicalSize, const ui.Size(430 * 2, 775 * 2));
+      expect(myWindow.viewInsets.bottom, (775 - 426) * 2);
+    });
+
+    test('reports no inset when the keyboard is dismissed after a rotation', () async {
+      await resizeIPhone(width: 430, height: 775, viewportHeight: 426);
+      await resizeIPhone(width: 932, height: 380, viewportHeight: 190);
+
+      // The keyboard is dismissed in landscape.
+      textEditing.isEditing = false;
+      await resizeIPhone(width: 932, height: 380, viewportHeight: 380);
+      expect(myWindow.physicalSize, const ui.Size(932 * 2, 380 * 2));
+      expect(myWindow.viewInsets.bottom, 0);
+    });
+
+    test('reports no inset when rotated without the keyboard', () async {
+      textEditing.isEditing = false;
+
+      await resizeIPhone(width: 932, height: 380, viewportHeight: 380);
+      expect(myWindow.physicalSize, const ui.Size(932 * 2, 380 * 2));
+      expect(myWindow.viewInsets.bottom, 0);
+
+      await resizeIPhone(width: 430, height: 775, viewportHeight: 775);
+      expect(myWindow.physicalSize, const ui.Size(430 * 2, 775 * 2));
+      expect(myWindow.viewInsets.bottom, 0);
+    });
+  });
+
   group('viewPadding', () {
     const dpr = 2.5;
     // The insets a notched phone reports in portrait.
