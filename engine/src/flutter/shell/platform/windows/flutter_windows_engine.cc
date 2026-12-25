@@ -294,6 +294,19 @@ bool FlutterWindowsEngine::Run() {
 }
 
 bool FlutterWindowsEngine::Run(std::string_view entrypoint) {
+  if (project_->ui_thread_policy() ==
+      FlutterUIThreadPolicy::RunOnSeparateThread) {
+    FML_LOG(ERROR)
+        << "Merged threads is disabled. Running Flutter without merged "
+           "threads is no longer supported.\n"
+           "\n"
+           "To turn on merged threads, stop setting ui_thread_policy to "
+           "RunOnSeparateThread (use Default instead).\n"
+           "\n"
+           "See https://github.com/flutter/flutter/issues/150525 for more "
+           "information.";
+    return false;
+  }
   if (!project_->HasValidPaths()) {
     FML_LOG(ERROR) << "Missing or unresolvable paths to assets.";
     return false;
@@ -383,16 +396,9 @@ bool FlutterWindowsEngine::Run(std::string_view entrypoint) {
   FlutterCustomTaskRunners custom_task_runners = {};
   custom_task_runners.struct_size = sizeof(FlutterCustomTaskRunners);
   custom_task_runners.platform_task_runner = &platform_task_runner;
+  custom_task_runners.ui_task_runner = &platform_task_runner;
   custom_task_runners.thread_priority_setter =
       &WindowsPlatformThreadPrioritySetter;
-
-  if (project_->ui_thread_policy() !=
-      FlutterUIThreadPolicy::RunOnSeparateThread) {
-    custom_task_runners.ui_task_runner = &platform_task_runner;
-  } else {
-    FML_LOG(WARNING) << "Running with unmerged platform and UI threads. This "
-                        "will be removed in future.";
-  }
 
   FlutterProjectArgs args = {};
   args.struct_size = sizeof(FlutterProjectArgs);

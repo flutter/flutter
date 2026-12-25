@@ -79,6 +79,11 @@ void FlutterWindowsEngineBuilder::SetEnableFlutterGpu(bool enable_flutter_gpu) {
   properties_.enable_flutter_gpu = enable_flutter_gpu;
 }
 
+void FlutterWindowsEngineBuilder::SetUIThreadPolicy(
+    FlutterDesktopUIThreadPolicy policy) {
+  properties_.ui_thread_policy = policy;
+}
+
 void FlutterWindowsEngineBuilder::SetCreateKeyboardHandlerCallbacks(
     KeyboardKeyEmbedderHandler::GetKeyStateHandler get_key_state,
     KeyboardKeyEmbedderHandler::MapVirtualKeyToScanCode map_vk_to_scan) {

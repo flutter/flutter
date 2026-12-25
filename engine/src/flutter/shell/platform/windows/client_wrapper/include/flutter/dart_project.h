@@ -26,12 +26,12 @@ enum class GpuPreference {
 
 // Configures the thread policy for running the UI isolate.
 enum class UIThreadPolicy {
-  // Default value. Currently will run the UI isolate on separate thread,
-  // later will be changed to running the UI isolate on platform thread.
+  // Default value. Runs the UI isolate on the platform thread.
   Default,
-  // Run the UI isolate on platform thread.
+  // Run the UI isolate on the platform thread.
   RunOnPlatformThread,
-  // Run the UI isolate on a separate thread.
+  // Deprecated: Running the UI isolate on a separate thread is no longer
+  // supported and will cause engine startup to fail.
   RunOnSeparateThread,
 };
 
