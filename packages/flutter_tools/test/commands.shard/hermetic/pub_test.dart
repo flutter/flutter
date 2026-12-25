@@ -83,6 +83,10 @@ void main() {
       allOf(
         contains('Commands for managing Flutter packages.'),
         contains('Usage: flutter pub <subcommand> [arguments]'),
+        contains(
+          '(Deprecated) Work with global packages. '
+          'Use `dart install` or `dart run <package>@` instead.',
+        ),
       ),
     );
   });
