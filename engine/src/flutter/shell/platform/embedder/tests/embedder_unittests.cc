@@ -4,6 +4,8 @@
 
 #define FML_USED_ON_EMBEDDER
 
+#include <cstddef>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -4314,6 +4316,66 @@ TEST_F(EmbedderTest, PlatformThreadIsolatesWithCustomPlatformTaskRunner) {
 
   // Check that the FFI call was executed on the platform thread.
   ASSERT_EQ(platform_thread_id, ffi_call_thread_id);
+}
+
+TEST_F(EmbedderTest, OldGenHeapSizePrecedence) {
+  struct TestCase {
+    const char* name;
+    const char* cli_arg;
+    bool legacy_struct_size;
+    std::optional<int64_t> struct_value;
+    int64_t expected;
+  };
+
+  constexpr TestCase kCases[] = {
+      // Legacy struct_size omitting dart_old_gen_heap_size (field beyond
+      // struct_size is poisoned with 999 to verify it is never read).
+      {"legacy_no_cli", nullptr, true, 999, -1},
+      {"legacy_cli_0", "--old-gen-heap-size=0", true, 999, 0},
+      {"legacy_cli_128", "--old-gen-heap-size=128", true, 999, 128},
+      // Untouched zero-initialized FlutterProjectArgs (field left at 0).
+      {"zero_init_untouched_no_cli", nullptr, false, std::nullopt, 0},
+      {"zero_init_untouched_cli_0", "--old-gen-heap-size=0", false,
+       std::nullopt, 0},
+      {"zero_init_untouched_cli_128", "--old-gen-heap-size=128", false,
+       std::nullopt, 128},
+      // Explicit -1 (Dart VM default).
+      {"default_no_cli", nullptr, false, -1, -1},
+      {"default_cli_0", "--old-gen-heap-size=0", false, -1, 0},
+      {"default_cli_128", "--old-gen-heap-size=128", false, -1, 128},
+      // Explicit positive struct limit overrides CLI.
+      {"positive_no_cli", nullptr, false, 256, 256},
+      {"positive_cli_0", "--old-gen-heap-size=0", false, 256, 256},
+      {"positive_cli_128", "--old-gen-heap-size=128", false, 256, 256},
+  };
+
+  auto verify_case = [&](const TestCase& tc) {
+    SCOPED_TRACE(tc.name);
+    auto& context = GetEmbedderContext<EmbedderTestContextSoftware>();
+    EmbedderConfigBuilder builder(context);
+    builder.SetSurface(DlISize(1, 1));
+    if (tc.cli_arg != nullptr) {
+      builder.AddCommandLineArgument(tc.cli_arg);
+    }
+    if (tc.struct_value.has_value()) {
+      builder.GetProjectArgs().dart_old_gen_heap_size = *tc.struct_value;
+    }
+    if (tc.legacy_struct_size) {
+      builder.GetProjectArgs().struct_size =
+          offsetof(FlutterProjectArgs, dart_old_gen_heap_size);
+    }
+    auto engine = builder.LaunchEngine();
+    ASSERT_TRUE(engine.is_valid());
+    EXPECT_EQ(ToEmbedderEngine(engine.get())
+                  ->GetShell()
+                  .GetSettings()
+                  .old_gen_heap_size,
+              tc.expected);
+  };
+
+  for (const TestCase& tc : kCases) {
+    verify_case(tc);
+  }
 }
 
 }  // namespace testing
