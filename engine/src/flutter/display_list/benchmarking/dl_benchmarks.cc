@@ -3,6 +3,10 @@
 // found in the LICENSE file.
 
 #include "flutter/display_list/benchmarking/dl_benchmarks.h"
+
+#include <algorithm>
+#include <string_view>
+
 #include "flutter/display_list/dl_builder.h"
 #include "flutter/display_list/dl_op_flags.h"
 #include "flutter/display_list/dl_text_skia.h"
@@ -164,6 +168,7 @@ constexpr size_t kDRRectsToDraw = 2000;
 constexpr size_t kArcSweepSetsToDraw = 1000;
 constexpr size_t kPathsToDraw = 2000;
 constexpr size_t kImagesToDraw = 500;
+constexpr size_t kTextBlobsToDraw = 64;
 constexpr size_t kFixedCanvasSize = 1024;
 
 }  // namespace
@@ -1581,6 +1586,88 @@ void BM_DrawTextBlob(benchmark::State& state,
                           "DrawTextBlob-" + std::to_string(draw_calls));
 }
 
+// Draws `kTextBlobsToDraw` multi-glyph text blobs with `state.range(0)` glyphs
+// per blob (wrapped into 64-glyph lines inside the canvas), with fractional
+// offsets so subpixel positioning is exercised.
+void BM_DrawText(benchmark::State& state,
+                 BackendType backend_type,
+                 unsigned attributes) {
+  auto surface_provider = DlSurfaceProvider::Create(backend_type);
+  DisplayListBuilder builder;
+  DlPaint paint = GetPaintForRun(attributes);
+
+  CheckAttributes(attributes, state, DisplayListOpFlags::kDrawTextFlags);
+
+  const size_t glyphs_per_draw = state.range(0);
+  surface_provider->InitializeSurface(kFixedCanvasSize, kFixedCanvasSize);
+  auto surface = surface_provider->GetPrimarySurface();
+  surface->Clear(DlColor::kTransparent());
+  surface->FlushSubmitCpuSync();
+
+  SkFont font = CreateTestFontOfSize(16);
+  font.setSubpixel(true);
+
+  constexpr size_t kGlyphsPerLine = 64;
+  constexpr SkScalar kLineHeight = 20.0f;
+  constexpr std::string_view kSample =
+      "The quick brown fox jumps over the lazy dog. 0123456789 !?.,;:()";
+  static_assert(kSample.size() == kGlyphsPerLine);
+
+  SkTextBlobBuilder blob_builder;
+  size_t remaining = glyphs_per_draw;
+  size_t line = 0;
+  while (remaining > 0) {
+    size_t count = std::min(remaining, kGlyphsPerLine);
+    const auto& buffer =
+        blob_builder.allocRunPos(font, static_cast<int>(count));
+    int glyph_count = font.textToGlyphs(
+        kSample.data(), count, SkTextEncoding::kUTF8, {buffer.glyphs, count});
+    FML_CHECK(static_cast<size_t>(glyph_count) == count);
+    font.getPos({buffer.glyphs, count}, {buffer.points(), count},
+                {0.0f, static_cast<SkScalar>((line % 48) + 1) * kLineHeight});
+    remaining -= count;
+    line++;
+  }
+  sk_sp<SkTextBlob> blob = blob_builder.make();
+
+  std::shared_ptr<DlText> text;
+#ifdef IMPELLER_SUPPORTS_RENDERING
+  if (surface_provider->TargetsImpeller()) {
+    text = DlTextImpeller::MakeFromBlob(blob);
+  }
+#endif  // IMPELLER_SUPPORTS_RENDERING
+  if (!text) {
+    text = DlTextSkia::Make(blob);
+  }
+
+  state.counters["DrawCallCount"] = kTextBlobsToDraw;
+  state.counters["GlyphCount"] = kTextBlobsToDraw * glyphs_per_draw;
+
+  for (size_t i = 0; i < kTextBlobsToDraw; i++) {
+    DlScalar x = static_cast<DlScalar>((i % 8) * 3.5f);
+    DlScalar y = static_cast<DlScalar>((i % 32) * 10.5f);
+    builder.DrawText(text, x, y, paint);
+  }
+
+  auto display_list = builder.Build();
+  FML_CHECK(display_list->GetRecordCount() >= kTextBlobsToDraw);
+
+  // Prime the glyph atlas before timing steady-state rendering.
+  surface->RenderDisplayList(display_list);
+  surface->FlushSubmitCpuSync();
+
+  size_t items_processed = 0;
+  for ([[maybe_unused]] auto _ : state) {
+    surface->RenderDisplayList(display_list);
+    items_processed += kTextBlobsToDraw * glyphs_per_draw;
+    surface->FlushSubmitCpuSync();
+  }
+  state.SetItemsProcessed(items_processed);
+
+  SaveSnapshotIfNecessary(surface_provider, surface, state,
+                          "DrawText-" + std::to_string(glyphs_per_draw));
+}
+
 // Draw the shadow for a 10-sided regular polygon where the polygon's
 // sides are denoted by one of a Line, Quad, Conic or Cubic path segment.
 //
@@ -1788,6 +1875,9 @@ constexpr int kFilledShadow10Primitive =
   DRAW_BENCHMARK_PRIMITIVES_TYPE(BACKEND, PathConic)                         \
   DRAW_BENCHMARK_PRIMITIVES_TYPE(BACKEND, PathCubic)
 
+#define DRAW_BENCHMARK_PRIMITIVES_TEXT(BACKEND)                              \
+  DRAW_BENCHMARK_PRIMITIVE(BACKEND, Text, AAFilled)
+
 #define DRAW_BENCHMARK_PRIMITIVE_SUITE(BACKEND)                              \
   BENCHMARK_OVERHEAD(SyncOverhead, BACKEND)                                  \
   BENCHMARK_OVERHEAD(EmptyDisplayList, BACKEND)                              \
@@ -1800,7 +1890,8 @@ constexpr int kFilledShadow10Primitive =
   DRAW_BENCHMARK_PRIMITIVES_TYPE(BACKEND, ComplexRRect)                      \
   DRAW_BENCHMARK_PRIMITIVES_TYPE(BACKEND, SimpleRSE)                         \
   DRAW_BENCHMARK_PRIMITIVES_TYPE(BACKEND, ComplexRSE)                        \
-  DRAW_BENCHMARK_PRIMITIVES_PATH(BACKEND)
+  DRAW_BENCHMARK_PRIMITIVES_PATH(BACKEND)                                    \
+  DRAW_BENCHMARK_PRIMITIVES_TEXT(BACKEND)
 
 // clang-format on
 

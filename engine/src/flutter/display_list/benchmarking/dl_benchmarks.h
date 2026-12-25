@@ -97,6 +97,9 @@ void BM_DrawImageNine(benchmark::State& state,
 void BM_DrawTextBlob(benchmark::State& state,
                      BackendType backend_type,
                      unsigned attributes);
+void BM_DrawText(benchmark::State& state,
+                 BackendType backend_type,
+                 unsigned attributes);
 void BM_DrawShadow(benchmark::State& state,
                    BackendType backend_type,
                    unsigned attributes,
