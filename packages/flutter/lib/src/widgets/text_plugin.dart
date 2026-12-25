@@ -1,0 +1,333 @@
+// Copyright 2014 The Flutter Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style license that can be
+// found in the LICENSE file.
+
+/// @docImport 'basic.dart';
+library;
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/scheduler.dart';
+
+import 'framework.dart';
+
+/// A plugin for the text of a part of an app.
+///
+/// A plugin is told about each text that it is given, reads its plain text,
+/// and returns the attributes that it wants applied to ranges of it. The
+/// text widget applies them when it is built, so they are part of the text
+/// before it is laid out.
+///
+/// A plugin is given to a text with [RichText.textPlugins].
+///
+/// A plugin that only applies attributes overrides [buildAttributes] and
+/// nothing else. A plugin that keeps state for each text, such as a search
+/// that counts its matches, also overrides the lifecycle callbacks:
+///
+///  1. [didAddText], when the text is built for the first time with this
+///     plugin.
+///  2. [buildAttributes], right after, and again after [didUpdateText], after
+///     [TextDelegate.markNeedsAttributes], and each time the text widget is
+///     built again.
+///  3. [didUpdateText], when the plain text changed.
+///  4. [didRemoveText], when the text is gone or no longer has this plugin.
+///
+/// The callbacks run while widgets are built. A plugin must not call
+/// [State.setState] or notify listeners in them. A plugin that has to tell a
+/// widget about a change does so after the frame
+/// ([SchedulerBinding.addPostFrameCallback]).
+///
+/// A plugin is not a widget. It is an object that an app creates and keeps,
+/// as it does a controller.
+abstract class TextPlugin {
+  /// Abstract const constructor. This constructor enables subclasses to
+  /// provide const constructors so that they can be used in const expressions.
+  const TextPlugin();
+
+  /// A text was added.
+  ///
+  /// The plugin can read [TextDelegate.text], and can keep the delegate until
+  /// [didRemoveText] is called for it. [buildAttributes] is called right
+  /// after this.
+  void didAddText(TextDelegate delegate) {}
+
+  /// The plain text of a text changed.
+  ///
+  /// This is not called when only the styles of the text changed.
+  /// [buildAttributes] is called right after this.
+  void didUpdateText(TextDelegate delegate) {}
+
+  /// A text is gone, or this plugin is no longer given the text.
+  void didRemoveText(TextDelegate delegate) {}
+
+  /// The attributes that this plugin wants applied to the text of [delegate].
+  ///
+  /// The ranges are offsets in [TextDelegate.text]. Where the attributes of
+  /// two plugins overlap, the plugin that is later in the list of the text
+  /// wins for a style property that both set.
+  ///
+  /// This must not change the state of the plugin, and it must not call
+  /// [TextDelegate.markNeedsAttributes].
+  List<TextAttribute> buildAttributes(TextDelegate delegate) => const <TextAttribute>[];
+}
+
+/// One text, towards one [TextPlugin].
+///
+/// A plugin gets a delegate in [TextPlugin.didAddText]. Each pair of a text
+/// and a plugin has its own delegate, and it is good until
+/// [TextPlugin.didRemoveText].
+///
+/// A delegate does not expose the layout of the text, its widget or its
+/// render object.
+///
+/// Only the framework creates a delegate, and this class cannot be extended
+/// or implemented. A test of a plugin uses a real text, for example a
+/// [RichText] that has the plugin.
+final class TextDelegate {
+  TextDelegate._(this._host, this._plugin);
+
+  final TextDelegateHost _host;
+
+  // The plugin that this delegate belongs to.
+  final TextPlugin _plugin;
+
+  // Whether the text still has the plugin of this delegate.
+  bool get _isCurrent => identical(_host._delegates[_plugin], this);
+
+  /// The plain text of the text, as the app wrote it.
+  ///
+  /// This is `toPlainText(includeSemanticsLabels: false)` of the [InlineSpan]
+  /// of the text, without the attributes of any plugin. An inline object that
+  /// is not text, such as a widget in the line, is one object replacement
+  /// character (U+FFFC).
+  String get text => _host._plainText;
+
+  /// Asks the framework to call [TextPlugin.buildAttributes] for this text
+  /// again.
+  ///
+  /// A plugin calls this when its own state changed, such as a search query.
+  /// It is not for a change of the text: the framework calls
+  /// [TextPlugin.didUpdateText] then, and asks for the attributes by itself.
+  ///
+  /// The text widget is built again in the next frame, as after a
+  /// [State.setState]. Only this text is built again.
+  ///
+  /// A plugin does not have to call this from [TextPlugin.didAddText] or
+  /// [TextPlugin.didUpdateText]. The attributes are asked for right after
+  /// those. After [TextPlugin.didRemoveText] this has no effect.
+  ///
+  /// This must not be called from [TextPlugin.buildAttributes], which must
+  /// not change state.
+  void markNeedsAttributes() {
+    assert(() {
+      if (_debugBuildingAttributes) {
+        throw FlutterError.fromParts(<DiagnosticsNode>[
+          ErrorSummary(
+            'TextDelegate.markNeedsAttributes() was called during '
+            'TextPlugin.buildAttributes().',
+          ),
+          ErrorDescription(
+            'buildAttributes() must not change state. A plugin that asks for its '
+            'attributes again while they are being built would be asked again in '
+            'every frame.',
+          ),
+          ErrorHint(
+            'Call markNeedsAttributes() where the state of the plugin changes, for '
+            'example in the setter of a search query.',
+          ),
+        ]);
+      }
+      return true;
+    }());
+    if (_isCurrent) {
+      _host._markNeedsAttributes();
+    }
+  }
+}
+
+// Whether a plugin is building its attributes right now, for any text.
+// [TextDelegate.markNeedsAttributes] must not be called then.
+bool _debugBuildingAttributes = false;
+
+/// Keeps the [TextDelegate]s of one text, and applies the attributes of its
+/// [TextPlugin]s to its span.
+///
+/// The element of a [RichText] has one. A text widget outside of the
+/// framework that builds an [InlineSpan] can support text plugins with one
+/// too:
+///
+///  * It creates the host once, with its [BuildContext].
+///  * Where it builds its span, it passes the span and its plugins to
+///    [attribute], and lays out the span that is returned.
+///  * It calls [removeAll] when it is deactivated ([State.deactivate]).
+///
+/// The context is built again when a plugin calls
+/// [TextDelegate.markNeedsAttributes].
+class TextDelegateHost {
+  /// Creates a host for the text that the widget of [context] builds.
+  TextDelegateHost(BuildContext context) : _element = context as Element;
+
+  final Element _element;
+
+  // The delegates, in the order of their plugins.
+  Map<TextPlugin, TextDelegate> _delegates = <TextPlugin, TextDelegate>{};
+
+  // The span that the plugins were told about last.
+  InlineSpan? _span;
+  String? _cachedPlainText;
+
+  String get _plainText =>
+      _cachedPlainText ??= _span?.toPlainText(includeSemanticsLabels: false) ?? '';
+
+  // The last result of [attribute].
+  InlineSpan? _attributedFrom;
+  List<TextAttribute>? _attributes;
+  InlineSpan? _attributed;
+
+  // Whether the lifecycle callbacks are running. The attributes are asked
+  // for right after, so a request for them is not needed.
+  bool _isUpdatingDelegates = false;
+
+  bool _rebuildScheduled = false;
+
+  /// Returns [span] with the attributes of [plugins].
+  ///
+  /// Tells the plugins about the text first: a plugin that is new for this
+  /// text gets [TextPlugin.didAddText], one that is gone gets
+  /// [TextPlugin.didRemoveText], and the others get
+  /// [TextPlugin.didUpdateText] if the plain text changed. Then each plugin
+  /// is asked for its attributes, in the order of the list.
+  ///
+  /// Call this while the text widget is built. [span] is not changed. If no
+  /// plugin has an attribute for the text, [span] itself is returned. If
+  /// neither the span nor the attributes changed since the last call, the
+  /// instance that was returned then is returned again, so that a render
+  /// object that compares its text has nothing to do.
+  InlineSpan attribute(InlineSpan span, List<TextPlugin>? plugins) {
+    if (plugins == null || plugins.isEmpty) {
+      removeAll();
+      return span;
+    }
+    _isUpdatingDelegates = true;
+    try {
+      _updateDelegates(span, plugins);
+    } finally {
+      _isUpdatingDelegates = false;
+    }
+    final List<TextAttribute> attributes;
+    assert(() {
+      _debugBuildingAttributes = true;
+      return true;
+    }());
+    try {
+      attributes = <TextAttribute>[
+        for (final TextDelegate delegate in _delegates.values)
+          ...delegate._plugin.buildAttributes(delegate),
+      ];
+    } finally {
+      assert(() {
+        _debugBuildingAttributes = false;
+        return true;
+      }());
+    }
+    final InlineSpan? from = _attributedFrom;
+    if (from != null &&
+        (identical(from, span) || from == span) &&
+        listEquals(_attributes, attributes)) {
+      return _attributed!;
+    }
+    _attributedFrom = span;
+    _attributes = attributes;
+    return _attributed = TextAttribute.applyAll(span, attributes);
+  }
+
+  void _updateDelegates(InlineSpan span, List<TextPlugin> plugins) {
+    final InlineSpan? oldSpan = _span;
+    var textChanged = false;
+    if (!identical(oldSpan, span)) {
+      _span = span;
+      if (oldSpan == null) {
+        _cachedPlainText = null;
+      } else if (oldSpan.compareTo(span) == RenderComparison.layout) {
+        // Only a layout change can change the plain text. A text that is
+        // built again with an equal span is the common case, and its plain
+        // text is not computed.
+        final String oldText =
+            _cachedPlainText ?? oldSpan.toPlainText(includeSemanticsLabels: false);
+        _cachedPlainText = null;
+        textChanged = oldText != _plainText;
+      }
+    }
+
+    final Map<TextPlugin, TextDelegate> oldDelegates = _delegates;
+    final newDelegates = <TextPlugin, TextDelegate>{};
+    final added = <TextDelegate>{};
+    for (final plugin in plugins) {
+      if (newDelegates.containsKey(plugin)) {
+        // The same plugin twice in the list is used once.
+        continue;
+      }
+      final TextDelegate? existing = oldDelegates[plugin];
+      if (existing != null) {
+        newDelegates[plugin] = existing;
+      } else {
+        final delegate = TextDelegate._(this, plugin);
+        newDelegates[plugin] = delegate;
+        added.add(delegate);
+      }
+    }
+    _delegates = newDelegates;
+    for (final MapEntry<TextPlugin, TextDelegate> entry in oldDelegates.entries) {
+      if (!newDelegates.containsKey(entry.key)) {
+        entry.key.didRemoveText(entry.value);
+      }
+    }
+    for (final TextDelegate delegate in newDelegates.values.toList(growable: false)) {
+      if (added.contains(delegate)) {
+        delegate._plugin.didAddText(delegate);
+      } else if (textChanged) {
+        delegate._plugin.didUpdateText(delegate);
+      }
+    }
+  }
+
+  /// Tells every plugin that the text is gone.
+  ///
+  /// Call this when the text widget is deactivated. A text that is built
+  /// again after that is added to its plugins again.
+  void removeAll() {
+    _attributedFrom = null;
+    _attributes = null;
+    _attributed = null;
+    if (_delegates.isEmpty) {
+      return;
+    }
+    final List<TextDelegate> delegates = _delegates.values.toList(growable: false);
+    _delegates = <TextPlugin, TextDelegate>{};
+    for (final delegate in delegates) {
+      delegate._plugin.didRemoveText(delegate);
+    }
+  }
+
+  void _markNeedsAttributes() {
+    if (_isUpdatingDelegates || !_element.mounted) {
+      return;
+    }
+    if (SchedulerBinding.instance.schedulerPhase != SchedulerPhase.persistentCallbacks) {
+      _element.markNeedsBuild();
+      return;
+    }
+    // A frame is being produced, and a widget cannot be marked for build
+    // while widgets are built. The text is built again in the next frame.
+    if (_rebuildScheduled) {
+      return;
+    }
+    _rebuildScheduled = true;
+    SchedulerBinding.instance.addPostFrameCallback((Duration timeStamp) {
+      _rebuildScheduled = false;
+      if (_delegates.isNotEmpty && _element.mounted) {
+        _element.markNeedsBuild();
+      }
+    }, debugLabel: 'TextDelegate.markNeedsAttributes');
+  }
+}
