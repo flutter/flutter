@@ -932,8 +932,8 @@ void main() {
       },
     );
 
-    test('checks remote artifacts when flag provided', () async {
-      final fakeDoctor = FakeDiagnoseDoctor();
+    test('continues diagnostics when remote artifacts are available', () async {
+      final fakeDoctor = FakeDiagnoseDoctor(checkRemoteArtifactsResult: true);
       final fakeToolContext = FakeToolContext();
       final command = DoctorCommand(
         context: _TestDoctorCommandContext(
@@ -947,10 +947,11 @@ void main() {
       await runner.run(<String>['doctor', '--check-for-remote-artifacts=1234567890abcdef']);
 
       expect(fakeDoctor.checkRemoteArtifactsRevision, '1234567890abcdef');
+      expect(fakeDoctor.diagnoseCalled, isTrue);
     });
 
     test('throws ToolExit on missing remote artifacts', () async {
-      final fakeDoctor = FakeDiagnoseDoctor(checkRemoteArtifactsResult: true);
+      final fakeDoctor = FakeDiagnoseDoctor();
       final fakeToolContext = FakeToolContext();
       final command = DoctorCommand(
         context: _TestDoctorCommandContext(
@@ -963,8 +964,9 @@ void main() {
       final CommandRunner<void> runner = createTestCommandRunner(command);
       await expectLater(
         runner.run(<String>['doctor', '--check-for-remote-artifacts=1234567890abcdef']),
-        throwsToolExit(message: 'Artifacts for engine 1234567890abcdef are missing'),
+        throwsToolExit(exitCode: 1, message: 'Artifacts for engine 1234567890abcdef are missing'),
       );
+      expect(fakeDoctor.diagnoseCalled, isFalse);
     });
 
     test(
