@@ -10,6 +10,7 @@ import 'package:test/bootstrap/browser.dart';
 import 'package:test/test.dart';
 import 'package:ui/src/engine.dart';
 import 'package:ui/ui.dart' as ui;
+import 'package:ui/ui_web/src/ui_web.dart' show CanvasKitVariant;
 import 'package:web_engine_tester/golden_tester.dart';
 
 import '../common/matchers.dart';
