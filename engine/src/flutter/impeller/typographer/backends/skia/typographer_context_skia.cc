@@ -41,9 +41,13 @@
 #include "third_party/skia/include/core/SkCanvas.h"
 #include "third_party/skia/include/core/SkColor.h"
 #include "third_party/skia/include/core/SkFont.h"
+#include "third_party/skia/include/core/SkMatrix.h"
 #include "third_party/skia/include/core/SkPaint.h"
 #include "third_party/skia/include/core/SkSize.h"
 #include "third_party/skia/include/core/SkSurface.h"
+#include "third_party/skia/include/core/SkSurfaceProps.h"
+#include "third_party/skia/src/core/SkGlyph.h"       // nogncheck
+#include "third_party/skia/src/core/SkStrikeSpec.h"  // nogncheck
 
 namespace impeller {
 
@@ -284,6 +288,9 @@ static void DrawGlyph(SkCanvas* canvas,
   const auto& metrics = scaled_font.font.GetMetrics();
   SkGlyphID glyph_id = glyph.glyph.index;
 
+  const Scalar scale = static_cast<Scalar>(scaled_font.scale);
+  const bool is_color_bitmap = glyph.glyph.type == Glyph::Type::kBitmap;
+
   SkFont sk_font(
       TypefaceSkia::Cast(*scaled_font.font.GetTypeface()).GetSkiaTypeface(),
       metrics.point_size, metrics.scaleX, metrics.skewX);
@@ -291,7 +298,14 @@ static void DrawGlyph(SkCanvas* canvas,
   sk_font.setHinting(SkFontHinting::kSlight);
   sk_font.setEmbolden(metrics.embolden);
   sk_font.setSubpixel(true);
-  sk_font.setSize(sk_font.getSize() * static_cast<Scalar>(scaled_font.scale));
+  // Preserve the logical point size for color bitmap glyphs and apply the
+  // device scale via the canvas matrix instead. Platform scalers such as
+  // CoreText apply optical sizing based on the logical point size (e.g.
+  // Apple Color Emoji below 24pt), which is lost if the scale is baked into
+  // the font size.
+  if (!is_color_bitmap) {
+    sk_font.setSize(sk_font.getSize() * scale);
+  }
 
   SkColor glyph_color;
   if (prop.tone_or_color == GlyphProperties::kDarkTone) {
@@ -309,23 +323,37 @@ static void DrawGlyph(SkCanvas* canvas,
   if (prop.stroke.has_value()) {
     auto stroke = prop.stroke;
     glyph_paint.setStroke(true);
-    glyph_paint.setStrokeWidth(stroke->width *
-                               static_cast<Scalar>(scaled_font.scale));
+    glyph_paint.setStrokeWidth(is_color_bitmap ? stroke->width
+                                               : stroke->width * scale);
     glyph_paint.setStrokeCap(ToSkiaCap(stroke->cap));
     glyph_paint.setStrokeJoin(ToSkiaJoin(stroke->join));
     glyph_paint.setStrokeMiter(stroke->miter_limit);
   }
   canvas->save();
   Point subpixel_offset = SubpixelPositionToPoint(glyph.subpixel_offset);
-  canvas->translate(subpixel_offset.x, subpixel_offset.y);
-  // Draw a single glyph in the bounds
-  canvas->drawGlyphs({&glyph_id, 1u},  // glyphs
-                     {&position, 1u},  // positions
-                     SkPoint::Make(-scaled_bounds.GetLeft(),
-                                   -scaled_bounds.GetTop()),  // origin
-                     sk_font,                                 // font
-                     glyph_paint                              // paint
-  );
+  if (is_color_bitmap) {
+    canvas->translate(
+        position.x() - scaled_bounds.GetLeft() + subpixel_offset.x,
+        position.y() - scaled_bounds.GetTop() + subpixel_offset.y);
+    canvas->scale(scale, scale);
+    SkPoint zero = SkPoint::Make(0, 0);
+    canvas->drawGlyphs({&glyph_id, 1u},  // glyphs
+                       {&zero, 1u},      // positions
+                       zero,             // origin
+                       sk_font,          // font
+                       glyph_paint       // paint
+    );
+  } else {
+    canvas->translate(subpixel_offset.x, subpixel_offset.y);
+    // Draw a single glyph in the bounds
+    canvas->drawGlyphs({&glyph_id, 1u},  // glyphs
+                       {&position, 1u},  // positions
+                       SkPoint::Make(-scaled_bounds.GetLeft(),
+                                     -scaled_bounds.GetTop()),  // origin
+                       sk_font,                                 // font
+                       glyph_paint                              // paint
+    );
+  }
   canvas->restore();
 }
 
@@ -521,15 +549,37 @@ static Rect ComputeGlyphSize(const SkFont& font,
                              Scalar scale) {
   SkRect scaled_bounds;
   SkPaint glyph_paint;
+  const bool is_color_bitmap = glyph.glyph.type == Glyph::Type::kBitmap;
   if (glyph.properties.stroke.has_value()) {
     glyph_paint.setStroke(true);
-    glyph_paint.setStrokeWidth(glyph.properties.stroke->width * scale);
+    glyph_paint.setStrokeWidth(
+        is_color_bitmap ? glyph.properties.stroke->width
+                        : glyph.properties.stroke->width * scale);
     glyph_paint.setStrokeCap(ToSkiaCap(glyph.properties.stroke->cap));
     glyph_paint.setStrokeJoin(ToSkiaJoin(glyph.properties.stroke->join));
     glyph_paint.setStrokeMiter(glyph.properties.stroke->miter_limit);
   }
-  // Get bounds for a single glyph
-  font.getBounds({&glyph.glyph.index, 1}, {&scaled_bounds, 1}, &glyph_paint);
+  if (is_color_bitmap) {
+    // Keep the logical point size on the font and pass the scale through the
+    // device matrix so platform scalers (e.g. CoreText for sbix color fonts)
+    // compute optical-size bounds matching DrawGlyph.
+    SkStrikeSpec strike_spec = SkStrikeSpec::MakeMask(
+        font, glyph_paint, SkSurfaceProps(),
+        SkScalerContextFlags::kFakeGammaAndBoostContrast,
+        SkMatrix::Scale(scale, scale));
+    SkBulkGlyphMetrics metrics{strike_spec};
+    const SkGlyph* sk_glyph = metrics.glyph(glyph.glyph.index);
+    scaled_bounds = sk_glyph ? sk_glyph->rect() : SkRect::MakeEmpty();
+  } else {
+    // Rather than computing the bounds at the requested point size and
+    // scaling up the bounds, we scale up the font size and request the
+    // bounds. This seems to give more accurate bounds information.
+    SkFont scaled_font = font;
+    scaled_font.setSize(font.getSize() * scale);
+    // Get bounds for a single glyph
+    scaled_font.getBounds({&glyph.glyph.index, 1}, {&scaled_bounds, 1},
+                          &glyph_paint);
+  }
 
   // Expand the bounds of glyphs at subpixel offsets by 2 in the x direction.
   Scalar adjustment = 0.0;
@@ -565,11 +615,6 @@ TypographerContextSkia::CollectNewGlyphs(
       sk_font.setEdging(SkFont::Edging::kAntiAlias);
       sk_font.setHinting(SkFontHinting::kSlight);
       sk_font.setEmbolden(metrics.embolden);
-      // Rather than computing the bounds at the requested point size and
-      // scaling up the bounds, we scale up the font size and request the
-      // bounds. This seems to give more accurate bounds information.
-      sk_font.setSize(sk_font.getSize() *
-                      static_cast<Scalar>(scaled_font.scale));
       sk_font.setSubpixel(true);
 
       for (const auto& glyph_position : run.GetGlyphPositions()) {
