@@ -278,6 +278,10 @@ class Canvas {
   struct SaveLayerState {
     Paint paint;
     Rect coverage;
+    /// The bounds of the full, unclipped content of the save layer relative
+    /// to the origin of the subpass texture. Only set for save layers whose
+    /// image filter consumes it. See `FilterContents::SetContentRect`.
+    std::optional<Rect> content_rect;
   };
 
   // Visible for testing.

@@ -298,11 +298,15 @@ std::shared_ptr<Contents> Paint::WithFilters(
 std::shared_ptr<Contents> Paint::WithFiltersForSubpassTarget(
     ContentContext& renderer,
     std::shared_ptr<Contents> input,
-    const Matrix& effect_transform) const {
+    const Matrix& effect_transform,
+    std::optional<Rect> content_rect) const {
   auto image_filter =
       WithImageFilter(renderer, input, effect_transform,
                       Entity::RenderingMode::kSubpassPrependSnapshotTransform);
   if (image_filter) {
+    if (content_rect.has_value()) {
+      image_filter->SetContentRect(content_rect.value());
+    }
     input = image_filter;
   }
   input = WithColorFilter(input, ColorFilterContents::AbsorbOpacity::kYes);

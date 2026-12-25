@@ -23,10 +23,14 @@ class RuntimeEffectFilterContents final : public FilterContents {
   void SetTextureInputs(
       std::vector<RuntimeEffectContents::TextureInput> texture_inputs);
 
+  // |FilterContents|
+  void SetContentRect(const Rect& content_rect) override;
+
  private:
   std::shared_ptr<RuntimeStage> runtime_stage_;
   std::shared_ptr<std::vector<uint8_t>> uniforms_;
   std::vector<RuntimeEffectContents::TextureInput> texture_inputs_;
+  std::optional<Rect> content_rect_;
 
   // |FilterContents|
   std::optional<Entity> RenderFilter(

@@ -105,6 +105,10 @@ void RuntimeEffectContents::SetTextureInputs(
   texture_inputs_ = std::move(texture_inputs);
 }
 
+void RuntimeEffectContents::SetContentRect(const Rect& content_rect) {
+  content_rect_ = content_rect;
+}
+
 static ShaderType GetShaderType(RuntimeUniformType type) {
   switch (type) {
     case kSampledImage:
@@ -367,9 +371,13 @@ bool RuntimeEffectContents::Render(const ContentContext& renderer,
             });
       };
 
-  return ColorSourceContents::DrawGeometry<VS>(renderer, entity, pass,
-                                               pipeline_callback,
-                                               VS::FrameInfo{}, bind_callback);
+  VS::FrameInfo frame_info;
+  frame_info.content_rect =
+      Vector4(content_rect_.GetX(), content_rect_.GetY(),
+              content_rect_.GetWidth(), content_rect_.GetHeight());
+
+  return ColorSourceContents::DrawGeometry<VS>(
+      renderer, entity, pass, pipeline_callback, frame_info, bind_callback);
 }
 
 }  // namespace impeller

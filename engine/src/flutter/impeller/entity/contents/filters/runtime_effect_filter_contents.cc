@@ -31,6 +31,27 @@ void RuntimeEffectFilterContents::SetTextureInputs(
   texture_inputs_ = std::move(texture_inputs);
 }
 
+void RuntimeEffectFilterContents::SetContentRect(const Rect& content_rect) {
+  content_rect_ = content_rect;
+}
+
+namespace {
+/// Computes the bounds of the full, unclipped content in the coordinate space
+/// of the input snapshot's texture, which is the coordinate space of
+/// `FlutterFragCoord()`.
+Rect ComputeTextureContentRect(const std::optional<Rect>& content_rect,
+                               const FilterInput& input,
+                               const Entity& entity,
+                               const Snapshot& input_snapshot) {
+  if (!content_rect.has_value()) {
+    return Rect::MakeSize(input_snapshot.texture->GetSize());
+  }
+  Matrix local_to_texture =
+      input_snapshot.transform.Invert() * input.GetTransform(entity);
+  return content_rect->TransformBounds(local_to_texture);
+}
+}  // namespace
+
 // |FilterContents|
 std::optional<Entity> RuntimeEffectFilterContents::RenderFilter(
     const FilterInput::Vector& inputs,
@@ -144,20 +165,24 @@ std::optional<Entity> RuntimeEffectFilterContents::RenderFilter(
   Size size = Size(input_snapshot->texture->GetSize());
   memcpy(uniforms_->data(), &size, sizeof(Size));
 
+  Rect content_rect = ComputeTextureContentRect(content_rect_, *inputs[0],
+                                                entity, input_snapshot.value());
+
   Matrix snapshot_transform = input_snapshot->transform;
   //----------------------------------------------------------------------------
   /// Create AnonymousContents for rendering.
   ///
   RenderProc render_proc =
       [snapshot_transform, input_snapshot, runtime_stage = runtime_stage_,
-       uniforms = uniforms_, texture_inputs = texture_input_copy](
-          const ContentContext& renderer, const Entity& entity,
-          RenderPass& pass) -> bool {
+       uniforms = uniforms_, texture_inputs = texture_input_copy,
+       content_rect](const ContentContext& renderer, const Entity& entity,
+                     RenderPass& pass) -> bool {
     FillRectGeometry geom(Rect::MakeSize(input_snapshot->texture->GetSize()));
     RuntimeEffectContents contents(&geom);
     contents.SetRuntimeStage(runtime_stage);
     contents.SetUniformData(uniforms);
     contents.SetTextureInputs(texture_inputs);
+    contents.SetContentRect(content_rect);
     Entity offset_entity = entity.Clone();
     offset_entity.SetTransform(entity.GetTransform() * snapshot_transform);
     return contents.Render(renderer, offset_entity, pass);

@@ -6700,7 +6700,7 @@
           },
           "stack_spill_bytes": 0,
           "thread_occupancy": 100,
-          "uniform_registers_used": 22,
+          "uniform_registers_used": 26,
           "work_registers_used": 32
         },
         "Varying": {
@@ -6711,11 +6711,11 @@
               "load_store"
             ],
             "longest_path_cycles": [
+              0.0625,
               0.0,
+              0.0625,
               0.0,
-              0.0,
-              0.0,
-              3.0,
+              4.0,
               0.0
             ],
             "pipelines": [
@@ -6730,29 +6730,29 @@
               "load_store"
             ],
             "shortest_path_cycles": [
+              0.0625,
               0.0,
+              0.0625,
               0.0,
-              0.0,
-              0.0,
-              3.0,
+              4.0,
               0.0
             ],
             "total_bound_pipelines": [
               "load_store"
             ],
             "total_cycles": [
+              0.0625,
               0.0,
+              0.0625,
               0.0,
-              0.0,
-              0.0,
-              3.0,
+              4.0,
               0.0
             ]
           },
           "stack_spill_bytes": 0,
           "thread_occupancy": 100,
-          "uniform_registers_used": 8,
-          "work_registers_used": 7
+          "uniform_registers_used": 12,
+          "work_registers_used": 11
         }
       }
     },
@@ -6770,7 +6770,7 @@
             ],
             "longest_path_cycles": [
               2.9700000286102295,
-              4.0,
+              5.0,
               0.0
             ],
             "pipelines": [
@@ -6783,7 +6783,7 @@
             ],
             "shortest_path_cycles": [
               2.9700000286102295,
-              4.0,
+              5.0,
               0.0
             ],
             "total_bound_pipelines": [
@@ -6791,12 +6791,12 @@
             ],
             "total_cycles": [
               3.0,
-              4.0,
+              5.0,
               0.0
             ]
           },
           "thread_occupancy": 100,
-          "uniform_registers_used": 6,
+          "uniform_registers_used": 7,
           "work_registers_used": 2
         }
       }
@@ -10797,7 +10797,7 @@
           },
           "stack_spill_bytes": 0,
           "thread_occupancy": 100,
-          "uniform_registers_used": 28,
+          "uniform_registers_used": 32,
           "work_registers_used": 32
         },
         "Varying": {
@@ -10808,11 +10808,11 @@
               "load_store"
             ],
             "longest_path_cycles": [
+              0.0625,
               0.0,
+              0.0625,
               0.0,
-              0.0,
-              0.0,
-              3.0,
+              4.0,
               0.0
             ],
             "pipelines": [
@@ -10827,29 +10827,29 @@
               "load_store"
             ],
             "shortest_path_cycles": [
+              0.0625,
               0.0,
+              0.0625,
               0.0,
-              0.0,
-              0.0,
-              3.0,
+              4.0,
               0.0
             ],
             "total_bound_pipelines": [
               "load_store"
             ],
             "total_cycles": [
+              0.0625,
               0.0,
+              0.0625,
               0.0,
-              0.0,
-              0.0,
-              3.0,
+              4.0,
               0.0
             ]
           },
           "stack_spill_bytes": 0,
           "thread_occupancy": 100,
-          "uniform_registers_used": 20,
-          "work_registers_used": 7
+          "uniform_registers_used": 24,
+          "work_registers_used": 11
         }
       }
     }
