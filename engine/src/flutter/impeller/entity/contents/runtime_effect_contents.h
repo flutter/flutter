@@ -55,12 +55,14 @@ class RuntimeEffectContents final : public ColorSourceContents {
                                    const RuntimeUniformDescription& uniform);
 
  private:
-  bool RegisterShader(const ContentContext& renderer) const;
+  std::shared_ptr<const ShaderFunction> RegisterShader(
+      const ContentContext& renderer) const;
 
   // If async is true, this will always return nullptr as pipeline creation
   // is not blocked on.
   std::shared_ptr<Pipeline<PipelineDescriptor>> CreatePipeline(
       const ContentContext& renderer,
+      const std::shared_ptr<const ShaderFunction>& fragment_function,
       ContentContextOptions options,
       bool async) const;
 
