@@ -9,6 +9,7 @@ import static io.flutter.Build.API_LEVELS;
 import android.annotation.SuppressLint;
 import android.graphics.Insets;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.WindowInsets;
 import android.view.WindowInsetsAnimation;
 import androidx.annotation.Keep;
@@ -35,7 +36,7 @@ import java.util.List;
 //    onApplyWindowInsets call, deferring its direct application.
 // 3. ANIMATING: During animation progress (onProgress), the state machine calculates mathematically
 //    continuous insets interpolated from start to target, dispatching per-frame insets directly to
-//    the view.
+//    the view and its children.
 // 4. SETTLING / ON-END: Upon animation completion (onEnd), the state machine transitions to IDLE
 //    and dispatches the deferred target WindowInsets to the view.
 @VisibleForTesting
@@ -265,10 +266,40 @@ class ImeSyncDeferringInsetsCallback {
       // as if they were a non-animation inset change and cache it for re-dispatch in
       // onEnd instead.
       if (view != null) {
-        view.onApplyWindowInsets(builder.build());
+        WindowInsets animatedInsets = builder.build();
+        view.onApplyWindowInsets(animatedInsets);
+        dispatchToChildren(view, animatedInsets);
       }
       currentImeBottom = animatedImeBottom;
       return insets;
+    }
+
+    // Because this class consumes insets during PREPARED and ANIMATING, the view's children
+    // (such as platform views like a WebView) would otherwise only receive the IME insets once,
+    // in onEnd, after the animation has finished. Forward the per-frame animated insets to them
+    // like ViewGroup's own dispatch would, so that they resize in sync with the keyboard
+    // animation (flutter/flutter#191094).
+    //
+    // The children receive the same window-relative insets as the view itself. Children such as
+    // WebView intersect the IME insets with their own on-screen bounds, so a child that the
+    // framework has already moved above the keyboard is not inset twice.
+    //
+    // This can't go through view.dispatchApplyWindowInsets, because this class's listener would
+    // consume the insets. It also can't use the return value of view.onApplyWindowInsets: when
+    // called outside of a dispatch, View.onApplyWindowInsets falls back to fitSystemWindows,
+    // which re-dispatches through this class's listener and reports the insets as consumed.
+    // Instead, mirror ViewGroup dispatch for a view that does not fit system windows. As with
+    // ViewGroup dispatch for apps targeting API 30+, a child that consumes the insets does not
+    // stop them from reaching its later siblings.
+    private static void dispatchToChildren(View view, WindowInsets insets) {
+      if (!(view instanceof ViewGroup) || view.getFitsSystemWindows()) {
+        return;
+      }
+      ViewGroup viewGroup = (ViewGroup) view;
+      final int childCount = viewGroup.getChildCount();
+      for (int i = 0; i < childCount; i++) {
+        viewGroup.getChildAt(i).dispatchApplyWindowInsets(insets);
+      }
     }
 
     void onEnd(View view, WindowInsetsAnimation animation) {
