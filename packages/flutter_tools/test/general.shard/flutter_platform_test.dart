@@ -136,6 +136,35 @@ void main() {
       expect(logger.traceText, contains('test 0: ensuring test device is terminated.'));
     });
 
+    test('does not start tests while the tool is shutting down', () async {
+      final logger = BufferLogger.test();
+      final shutdownHooks = ShutdownHooks();
+      final flutterPlatform = FlutterPlatform(
+        debuggingOptions: DebuggingOptions.disabled(BuildInfo.debug),
+        flutterTesterBinPath: 'flutter_tester',
+        enableVmService: false,
+        flutterProject: FlutterProject.fromDirectoryTest(fileSystem.systemTempDirectory),
+        host: InternetAddress.anyIPv4,
+        updateGoldens: false,
+        buildInfo: BuildInfo.debug,
+        context: _TestFlutterPlatformContext(
+          fs: fileSystem,
+          logger: logger,
+          shutdownHooks: shutdownHooks,
+        ),
+      );
+      flutterPlatform.compiler = _FakeTestCompiler(
+        onCompile: () => shutdownHooks.runShutdownHooks(logger),
+      );
+
+      // The shutdown starts while this test is compiling.
+      await flutterPlatform.loadChannel('test1.dart', fakeSuitePlatform).stream.drain<void>();
+      await flutterPlatform.loadChannel('test2.dart', fakeSuitePlatform).stream.drain<void>();
+
+      expect(logger.traceText, isNot(contains('starting test device')));
+      expect(logger.traceText, contains('not starting test2.dart'));
+    });
+
     test('installHook creates a FlutterPlatform', () {
       expect(
         () => installHook(
@@ -702,11 +731,15 @@ class _FakeVmService extends Fake implements VmService {
 }
 
 class _FakeTestCompiler extends Fake implements TestCompiler {
+  _FakeTestCompiler({this.onCompile});
+
+  final Future<void> Function()? onCompile;
   Uri? lastMainUri;
 
   @override
   Future<TestCompilerResult> compile(Uri mainUri) async {
     lastMainUri = mainUri;
+    await onCompile?.call();
     return TestCompilerComplete(outputPath: 'path_to_output.dill', mainUri: mainUri);
   }
 }

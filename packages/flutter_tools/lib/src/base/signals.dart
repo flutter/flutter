@@ -35,7 +35,11 @@ abstract class Signals {
   }
 
   // The default list of signals that should cause the process to exit.
-  static const defaultExitSignals = <ProcessSignal>[ProcessSignal.sigterm, ProcessSignal.sigint];
+  static const defaultExitSignals = <ProcessSignal>[
+    ProcessSignal.sigterm,
+    ProcessSignal.sigint,
+    ProcessSignal.sighup,
+  ];
 
   /// Adds a signal handler to run on receipt of signal.
   ///
@@ -163,7 +167,8 @@ class LocalSignals implements Signals {
     // If this was a signal that should cause the process to go down, then
     // call exit();
     if (_shouldExitFor(s)) {
-      await _exit(0);
+      // 129 is what a shell reports for a process that SIGHUP killed.
+      await _exit(s == ProcessSignal.sighup ? 129 : 0);
     }
   }
 

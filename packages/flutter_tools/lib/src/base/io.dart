@@ -33,6 +33,7 @@ library;
 // ignore_for_file: avoid_print
 
 import 'dart:async';
+import 'dart:ffi' show Int, Int64, Int64ListAddress, Native, Pointer, Void, nullptr;
 import 'dart:io'
     as io
     show
@@ -51,6 +52,7 @@ import 'dart:io'
         stderr,
         stdin,
         stdout;
+import 'dart:typed_data' show Int64List;
 
 import 'package:file/file.dart';
 import 'package:meta/meta.dart';
@@ -126,7 +128,7 @@ class ProcessSignal {
   @visibleForTesting
   const ProcessSignal(this._delegate, {@visibleForTesting this._platform = const LocalPlatform()});
 
-  static const ProcessSignal sighup = PosixProcessSignal(io.ProcessSignal.sighup);
+  static const ProcessSignal sighup = _HangupSignal(io.ProcessSignal.sighup);
   static const ProcessSignal sigwinch = PosixProcessSignal(io.ProcessSignal.sigwinch);
   static const ProcessSignal sigterm = PosixProcessSignal(io.ProcessSignal.sigterm);
   static const ProcessSignal sigusr1 = PosixProcessSignal(io.ProcessSignal.sigusr1);
@@ -186,6 +188,32 @@ class PosixProcessSignal extends ProcessSignal {
     return super.watch();
   }
 }
+
+/// SIGHUP, which stays ignored if it was ignored when the tool started.
+///
+/// `nohup` ignores SIGHUP so that a command keeps running after its terminal
+/// closes. Watching the signal would undo that.
+class _HangupSignal extends PosixProcessSignal {
+  const _HangupSignal(super.wrappedSignal);
+
+  @override
+  Stream<ProcessSignal> watch() {
+    if (!_platform.isWindows && _isIgnored(_delegate)) {
+      return const Stream<ProcessSignal>.empty();
+    }
+    return super.watch();
+  }
+
+  static bool _isIgnored(io.ProcessSignal signal) {
+    // Large enough for `struct sigaction` on Linux (152 bytes) and macOS (16
+    // bytes). It starts with the handler, which is SIG_IGN (1) if ignored.
+    final action = Int64List(32);
+    return _sigaction(signal.signalNumber, nullptr, action.address) == 0 && action.first == 1;
+  }
+}
+
+@Native<Int Function(Int, Pointer<Void>, Pointer<Int64>)>(symbol: 'sigaction', isLeaf: true)
+external int _sigaction(int signal, Pointer<Void> action, Pointer<Int64> oldAction);
 
 /// A class that wraps stdout, stderr, and stdin, and exposes the allowed
 /// operations.
