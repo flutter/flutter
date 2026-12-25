@@ -80,5 +80,16 @@ TEST_F(ImageExternalTextureTest, AlwaysProcessesOutsideOfAFrame) {
   EXPECT_EQ(texture.processed_frames, 2);
 }
 
+TEST_F(ImageExternalTextureTest, PaintOutsideOfAFrameDoesNotForgetTheFrame) {
+  CountingImageExternalTexture texture;
+
+  Paint(texture, /*frame_id=*/1);
+  Paint(texture, /*frame_id=*/0);
+  EXPECT_EQ(texture.processed_frames, 2);
+
+  Paint(texture, /*frame_id=*/1);
+  EXPECT_EQ(texture.processed_frames, 2);
+}
+
 }  // namespace testing
 }  // namespace flutter

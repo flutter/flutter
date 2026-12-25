@@ -41,7 +41,9 @@ void ImageExternalTexture::Paint(PaintContext& context,
       context.frame_id != 0 && context.frame_id == last_processed_frame_id_;
   const bool should_process_frame = !freeze && !already_processed;
   if (should_process_frame) {
-    last_processed_frame_id_ = context.frame_id;
+    if (context.frame_id != 0) {
+      last_processed_frame_id_ = context.frame_id;
+    }
     ProcessFrame(context, ToSkRect(bounds));
   }
   if (dl_image_) {
