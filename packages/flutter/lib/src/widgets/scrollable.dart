@@ -734,6 +734,7 @@ class ScrollableState extends State<Scrollable>
   @protected
   @override
   void dispose() {
+    _semanticsGestureDelegate.stopReplay();
     if (widget.controller != null) {
       widget.controller!.detach(position);
     } else {
@@ -869,6 +870,8 @@ class ScrollableState extends State<Scrollable>
   ScrollHoldController? _hold;
 
   void _handleDragDown(DragDownDetails details) {
+    // A pointer takes over from a semantic scroll that is still animating.
+    _semanticsGestureDelegate.cancelReplay();
     assert(_drag == null);
     assert(_hold == null);
     _hold = position.hold(_disposeHold);
@@ -1774,23 +1777,40 @@ class _RenderScrollSemantics extends RenderProxyBox {
   }
 }
 
+// The duration and curve of the drag that a semantic scroll action replays.
+const Duration _kSemanticScrollDuration = Duration(milliseconds: 300);
+const Curve _kSemanticScrollCurve = Curves.easeInOut;
+
 // The [SemanticsGestureDelegate] for the [RawGestureDetector] of a
 // [Scrollable].
 //
 // A semantic scroll action is turned into a synthesized drag whose length is
-// a fixed fraction of the viewport, so near the edge of the content it
-// overshoots the scroll extents. This delegate replays the same drag sequence
-// as the default delegate of [RawGestureDetector], with
-// [ScrollPosition.semanticsScrollInProgress] set for its duration, so that the
-// position stops at its bounds instead of overscrolling. Drags from pointer
-// gestures are unaffected.
+// a fixed fraction of the viewport. The default delegate of
+// [RawGestureDetector] performs that drag at once, which makes the content
+// jump. This delegate spreads the drag over several frames instead, so the
+// content scrolls as if it were dragged by a pointer.
+//
+// Near the edge of the content the drag overshoots the scroll extents.
+// [ScrollPosition.semanticsScrollInProgress] is set for each step of the drag,
+// so that the position stops at its bounds instead of overscrolling. Drags from
+// pointer gestures are unaffected.
 class _ScrollableSemanticsGestureDelegate extends SemanticsGestureDelegate {
   _ScrollableSemanticsGestureDelegate({required this.state});
 
   final ScrollableState state;
 
+  // Drives the current replay, or null if there is none.
+  AnimationController? _controller;
+
+  // Performs the rest of the current replay at once.
+  VoidCallback? _finishReplay;
+
   // Whether the gesture recognizers of [state] handle drags along `axis`.
   bool _canDrag(Axis axis) => state._gestureRecognizers.isNotEmpty && state.widget.axis == axis;
+
+  // Whether the drag started by the replay is still active. It ends early if,
+  // for example, [ScrollController.jumpTo] is called.
+  bool get _isDragging => state._drag != null;
 
   @override
   void assignSemantics(RenderSemanticsGestureHandler renderObject) {
@@ -1800,29 +1820,106 @@ class _ScrollableSemanticsGestureDelegate extends SemanticsGestureDelegate {
       ..onVerticalDragUpdate = _canDrag(Axis.vertical) ? handleDragUpdate : null;
   }
 
-  // Replays the drag sequence of the default delegate: down, start, a single
-  // update, and an end without velocity.
-  void _performSemanticDrag(RenderSemanticsGestureHandler renderObject, DragUpdateDetails details) {
-    final Offset localCenter = renderObject.size.center(Offset.zero);
-    final Offset globalCenter = renderObject.localToGlobal(localCenter);
-    final Offset localEnd = localCenter + details.delta;
-    final Offset globalEnd = renderObject.localToGlobal(localEnd);
+  // Stops the current replay, if any, without ending its drag.
+  void stopReplay() {
+    _controller?.dispose();
+    _controller = null;
+    _finishReplay = null;
+  }
+
+  // Stops the current replay, if any, and leaves the position where it is.
+  void cancelReplay() {
+    if (_controller == null) {
+      return;
+    }
+    stopReplay();
+    if (_isDragging) {
+      _runSemanticDragStep(state._handleDragCancel);
+    }
+  }
+
+  // Runs `step` with [ScrollPosition.semanticsScrollInProgress] set.
+  //
+  // The flag is not kept between the steps, because the position can also be
+  // moved by something else while the replay is animating.
+  void _runSemanticDragStep(VoidCallback step) {
     final ScrollPosition position = state.position;
     position.semanticsScrollInProgress = true;
     try {
-      state._handleDragDown(
-        DragDownDetails(localPosition: localCenter, globalPosition: globalCenter),
-      );
-      state._handleDragStart(
-        DragStartDetails(localPosition: localCenter, globalPosition: globalCenter),
-      );
-      state._handleDragUpdate(details);
-      state._handleDragEnd(
-        DragEndDetails(primaryVelocity: 0.0, localPosition: localEnd, globalPosition: globalEnd),
-      );
+      step();
     } finally {
       position.semanticsScrollInProgress = false;
     }
+  }
+
+  // Replays the drag sequence of the default delegate: down, start, updates
+  // that add up to the delta of `details`, and an end without velocity.
+  void _performSemanticDrag(RenderSemanticsGestureHandler renderObject, DragUpdateDetails details) {
+    // Actions can arrive faster than they are animated. Each of them must scroll
+    // by its full distance.
+    _finishReplay?.call();
+
+    final Offset localStart = renderObject.size.center(Offset.zero);
+    final Offset globalStart = renderObject.localToGlobal(localStart);
+    final Offset localEnd = localStart + details.delta;
+    final Offset globalEnd = renderObject.localToGlobal(localEnd);
+
+    _runSemanticDragStep(() {
+      state._handleDragDown(
+        DragDownDetails(localPosition: localStart, globalPosition: globalStart),
+      );
+      state._handleDragStart(
+        DragStartDetails(localPosition: localStart, globalPosition: globalStart),
+      );
+    });
+
+    final controller = AnimationController(
+      duration: _kSemanticScrollDuration,
+      debugLabel: '_ScrollableSemanticsGestureDelegate',
+      vsync: state,
+    );
+    var progress = 0.0;
+
+    void dragTo(double newProgress) {
+      if (!_isDragging) {
+        stopReplay();
+        return;
+      }
+      final double step = newProgress - progress;
+      progress = newProgress;
+      _runSemanticDragStep(() {
+        state._handleDragUpdate(
+          DragUpdateDetails(
+            delta: details.delta * step,
+            primaryDelta: details.primaryDelta! * step,
+            localPosition: Offset.lerp(localStart, localEnd, progress),
+            globalPosition: Offset.lerp(globalStart, globalEnd, progress)!,
+          ),
+        );
+      });
+      // Scrolling notifies listeners, which may have stopped this replay.
+      if (progress < 1.0 || _controller != controller) {
+        return;
+      }
+      stopReplay();
+      if (_isDragging) {
+        _runSemanticDragStep(() {
+          state._handleDragEnd(
+            DragEndDetails(
+              primaryVelocity: 0.0,
+              localPosition: localEnd,
+              globalPosition: globalEnd,
+            ),
+          );
+        });
+      }
+    }
+
+    _controller = controller;
+    _finishReplay = () => dragTo(1.0);
+    controller
+      ..addListener(() => dragTo(_kSemanticScrollCurve.transform(controller.value)))
+      ..forward();
   }
 }
 
@@ -2274,22 +2371,26 @@ class _TwoDimensionalScrollableSemanticsGestureDelegate
 
   @override
   bool _canDrag(Axis axis) {
-    return super._canDrag(axis) || state._gestureRecognizers.containsKey(PanGestureRecognizer);
+    return super._canDrag(axis) || _isDiagonal;
   }
 
+  bool get _isDiagonal => state._gestureRecognizers.containsKey(PanGestureRecognizer);
+
   @override
-  void _performSemanticDrag(RenderSemanticsGestureHandler renderObject, DragUpdateDetails details) {
-    if (!state._gestureRecognizers.containsKey(PanGestureRecognizer)) {
-      // Without diagonal dragging, the drag only moves the vertical position.
-      super._performSemanticDrag(renderObject, details);
-      return;
-    }
-    final ScrollPosition horizontalPosition = state.horizontalScrollable.position;
-    horizontalPosition.semanticsScrollInProgress = true;
+  bool get _isDragging =>
+      super._isDragging || (_isDiagonal && state.horizontalScrollable._drag != null);
+
+  @override
+  void _runSemanticDragStep(VoidCallback step) {
+    final ScrollPosition? horizontalPosition = _isDiagonal
+        ? state.horizontalScrollable.position
+        : null;
+    // Without diagonal dragging, the drag only moves the vertical position.
+    horizontalPosition?.semanticsScrollInProgress = true;
     try {
-      super._performSemanticDrag(renderObject, details);
+      super._runSemanticDragStep(step);
     } finally {
-      horizontalPosition.semanticsScrollInProgress = false;
+      horizontalPosition?.semanticsScrollInProgress = false;
     }
   }
 }
@@ -2341,6 +2442,9 @@ class _VerticalOuterDimensionState extends ScrollableState {
 
   @override
   void _handleDragDown(DragDownDetails details) {
+    // Cancel before the horizontal scrollable starts a new hold, because a
+    // diagonal replay also drags the horizontal scrollable.
+    _semanticsGestureDelegate.cancelReplay();
     switch (diagonalDragBehavior) {
       case DiagonalDragBehavior.none:
         break;
