@@ -27,8 +27,6 @@ const kChromeArgs = <String>[
   '--disable-background-networking',
   '--disable-sync',
   '--disable-client-side-phishing-detection',
-  '--disable-notifications',
-  ...kGcmDisabledFlags,
   '--disable-extensions',
   '--disable-popup-blocking',
   '--bwsi',
@@ -40,6 +38,8 @@ const kChromeArgs = <String>[
   '--use-mock-keychain',
   '--disable-search-engine-choice-screen',
 ];
+
+const kHeadlessOnlyChromeArgs = <String>['--disable-notifications', ...kGcmDisabledFlags];
 
 const kCodeCache = <String>['Cache', 'Code Cache', 'GPUCache'];
 
@@ -539,6 +539,7 @@ DevTools listening on ws://127.0.0.1:12345/devtools/browser/
           '--remote-debugging-port=0',
           ...kChromeArgs,
           '--use-angle=metal',
+          ...kHeadlessOnlyChromeArgs,
           '--no-sandbox',
           '--headless',
           '--window-size=1024,1024',
@@ -664,6 +665,30 @@ DevTools listening on ws://127.0.0.1:12345/devtools/browser/
     );
   });
 
+  test('does not disable notifications or push messaging in headed mode', () async {
+    // --disable-notifications removes the Notification and Push APIs from the
+    // page, and the GCM flags make push subscriptions fail.
+    late List<String> launchedCommand;
+    processManager.addCommand(
+      FakeCommand(
+        command: const <String>[
+          'example_chrome',
+          '--user-data-dir=/.tmp_rand0/flutter_tools_chrome_device.rand0',
+          '--remote-debugging-port=0',
+          ...kChromeArgs,
+          'example_url',
+        ],
+        stderr: kDevtoolsStderr,
+        onRun: (List<String> command) => launchedCommand = command,
+      ),
+    );
+
+    await expectReturnsNormallyLater(chromeLauncher.launch('example_url', skipCheck: true));
+    expect(processManager, hasNoRemainingExpectations);
+    expect(launchedCommand, isNot(contains('--disable-notifications')));
+    expect(launchedCommand, isNot(contains(anyOf(kGcmDisabledFlags))));
+  });
+
   test('can launch chrome headless', () async {
     processManager.addCommand(
       const FakeCommand(
@@ -672,6 +697,7 @@ DevTools listening on ws://127.0.0.1:12345/devtools/browser/
           '--user-data-dir=/.tmp_rand0/flutter_tools_chrome_device.rand0',
           '--remote-debugging-port=0',
           ...kChromeArgs,
+          ...kHeadlessOnlyChromeArgs,
           '--no-sandbox',
           '--headless',
           '--window-size=1024,1024',
@@ -696,6 +722,7 @@ DevTools listening on ws://127.0.0.1:12345/devtools/browser/
           '--user-data-dir=/.tmp_rand0/flutter_tools_chrome_device.rand0',
           '--remote-debugging-port=0',
           ...kChromeArgs,
+          ...kHeadlessOnlyChromeArgs,
           '--no-sandbox',
           '--headless',
           '--window-size=800,600',
@@ -797,6 +824,7 @@ DevTools listening on ws://127.0.0.1:12345/devtools/browser/
       '--user-data-dir=/.tmp_rand0/flutter_tools_chrome_device.rand0',
       '--remote-debugging-port=0',
       ...kChromeArgs.where((String arg) => arg != '--use-mock-keychain'),
+      ...kHeadlessOnlyChromeArgs,
       '--no-sandbox',
       '--headless',
       '--window-size=1024,1024',
@@ -834,6 +862,7 @@ DevTools listening on ws://127.0.0.1:12345/devtools/browser/
       '--user-data-dir=/.tmp_rand0/flutter_tools_chrome_device.rand0',
       '--remote-debugging-port=0',
       ...kChromeArgs,
+      ...kHeadlessOnlyChromeArgs,
       '--no-sandbox',
       '--headless',
       '--window-size=1024,1024',
@@ -871,6 +900,7 @@ DevTools listening on ws://127.0.0.1:12345/devtools/browser/
             '--user-data-dir=/.tmp_rand0/flutter_tools_chrome_device.rand0',
             '--remote-debugging-port=0',
             ...kChromeArgs,
+            ...kHeadlessOnlyChromeArgs,
             '--no-sandbox',
             '--headless',
             '--window-size=1024,1024',
@@ -903,6 +933,7 @@ DevTools listening on ws://127.0.0.1:12345/devtools/browser/
       '--user-data-dir=/.tmp_rand0/flutter_tools_chrome_device.rand0',
       '--remote-debugging-port=$port',
       ...kChromeArgs,
+      ...kHeadlessOnlyChromeArgs,
       '--no-sandbox',
       '--headless',
       '--window-size=1024,1024',
