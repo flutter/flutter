@@ -71,7 +71,7 @@ final class _TestBuildTarget extends BuildTarget {
     this.eventSendPort,
     super.outputDir = '${BuiltInPlaceholders.outputDir}/custom',
     this.shouldSucceed = true,
-  }) : super(targetPlatform: 'linux-x64');
+  }) : super(targetPlatforms: const <String>{'linux-x64'});
 
   @override
   final String name;
@@ -360,7 +360,7 @@ final class _ArtifactAwareBuildTarget extends BuildTarget {
     : super(
         description: 'Build target requiring custom ArtifactService artifact',
         outputDir: '${BuiltInPlaceholders.outputDir}/custom_embedder',
-        targetPlatform: 'custom-embedder-arm64',
+        targetPlatforms: const <String>{'custom-embedder-arm64'},
       );
 
   final SendPort _resolvedArtifactsPort;
