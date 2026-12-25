@@ -4,6 +4,8 @@
 
 #import "flutter/shell/platform/darwin/ios/framework/Source/accessibility_bridge.h"
 
+#import <QuartzCore/QuartzCore.h>
+
 #include <utility>
 
 #include "flutter/fml/logging.h"
@@ -38,6 +40,105 @@ class DefaultIosDelegate : public AccessibilityBridge::IosDelegate {
     UIAccessibilityPostNotification(notification, argument);
   }
 };
+// How long a replacement focus target stays valid after its list lost the
+// focused child. VoiceOver can take a few frames to acknowledge the change.
+constexpr double kScrollFocusTimeoutSeconds = 1.0;
+
+bool HasVerticalScrollActions(const flutter::SemanticsNode& node) {
+  return (node.actions & flutter::kVerticalScrollSemanticsActions) != 0;
+}
+
+// Returns the vertical scrollable that owns `item`, preferring one whose scroll
+// position changed in this update. A node can also disappear without the list
+// scrolling, for example when a data refresh drops an item, so the nearest
+// vertical scrollable is kept as a fallback.
+SemanticsObject* ScrollingAncestor(SemanticsObject* item, const SemanticsNodeUpdates& updates) {
+  if (!item) {
+    return nil;
+  }
+  SemanticsObject* scrollable = nil;
+  for (SemanticsObject* parent = item.parent; parent; parent = parent.parent) {
+    auto update = updates.find(parent.uid);
+    if (update != updates.end() && HasVerticalScrollActions(update->second) &&
+        [parent nodeWillCauseScroll:&update->second]) {
+      return parent;
+    }
+    if ([parent isKindOfClass:[FlutterScrollableSemanticsObject class]]) {
+      if (!scrollable && (parent.node.actions & flutter::kVerticalScrollSemanticsActions)) {
+        scrollable = parent;
+      }
+      break;
+    }
+  }
+  return scrollable;
+}
+
+// The visible part of `list`, clipped by the root and by any scrollable ancestor
+// so that items hidden behind a header are not picked.
+CGRect ScrollViewport(SemanticsObject* list, SemanticsObject* root) {
+  CGRect viewport = CGRectIntersection(list.accessibilityFrame, root.accessibilityFrame);
+  for (SemanticsObject* parent = list; parent; parent = parent.parent) {
+    if (parent.node.flags.isHidden) {
+      return CGRectNull;
+    }
+    if ([parent isKindOfClass:[FlutterScrollableSemanticsObject class]]) {
+      viewport = CGRectIntersection(viewport, parent.accessibilityFrame);
+    }
+  }
+  return viewport;
+}
+
+// Picks the focusable descendant closest to the middle of the viewport, which is
+// the item least likely to leave the screen while the layout settles.
+SemanticsObject* VisibleScrollTarget(SemanticsObject* list, CGRect viewport) {
+  if (CGRectIsEmpty(viewport)) {
+    return nil;
+  }
+  SemanticsObject* best = nil;
+  CGFloat bestDistance = CGFLOAT_MAX;
+  NSMutableArray<SemanticsObject*>* pending = [list.children mutableCopy];
+  while (pending.count > 0) {
+    SemanticsObject* item = pending.lastObject;
+    [pending removeLastObject];
+    if (item.node.flags.isHidden || [item isKindOfClass:[FlutterScrollableSemanticsObject class]]) {
+      continue;
+    }
+    if (item.isAccessibilityElement) {
+      CGRect visible = CGRectIntersection(viewport, item.accessibilityFrame);
+      if (!CGRectIsEmpty(visible)) {
+        CGFloat distance = fabs(CGRectGetMidY(visible) - CGRectGetMidY(viewport));
+        if (distance < bestDistance) {
+          best = item;
+          bestDistance = distance;
+        }
+      }
+    }
+    // The children getter returns nil while a node is being deallocated.
+    if (item.children) {
+      [pending addObjectsFromArray:item.children];
+    }
+  }
+  return best;
+}
+
+// Whether `item` is still a focusable child of `list`.
+bool IsFocusableChildOf(SemanticsObject* item, SemanticsObject* list, SemanticsObject* root) {
+  if (!item.isAccessibilityElement || item.node.flags.isHidden) {
+    return false;
+  }
+  if (CGRectIsEmpty(CGRectIntersection(ScrollViewport(list, root), item.accessibilityFrame))) {
+    return false;
+  }
+  for (SemanticsObject* node = item; node; node = node.parent) {
+    if (node == list) {
+      return true;
+    }
+    if ([node isKindOfClass:[FlutterScrollableSemanticsObject class]]) {
+      break;
+    }
+  }
+  return false;
+}
 }  // namespace
 
 AccessibilityBridge::AccessibilityBridge(
@@ -96,6 +197,9 @@ bool AccessibilityBridge::HasSemantics() const {
 }
 
 void AccessibilityBridge::AccessibilityObjectDidBecomeFocused(int32_t id) {
+  pending_scroll_list_id_ = kSemanticObjectIdInvalid;
+  pending_scroll_target_id_ = kSemanticObjectIdInvalid;
+  pending_scroll_deadline_ = 0;
   last_focused_semantics_object_id_ = id;
   [accessibility_channel_ sendMessage:@{@"type" : @"didGainFocus", @"nodeId" : @(id)}];
 }
@@ -109,6 +213,10 @@ void AccessibilityBridge::AccessibilityObjectDidLoseFocus(int32_t id) {
 void AccessibilityBridge::UpdateSemantics(
     flutter::SemanticsNodeUpdates nodes,
     const flutter::CustomAccessibilityActionUpdates& actions) {
+  // Capture the scrollable that owns the focused node before the tree is
+  // rebuilt. Once the object is removed it can no longer be reached.
+  SemanticsObject* focused = objects_[@(last_focused_semantics_object_id_)];
+  SemanticsObject* scrolling_list = ScrollingAncestor(focused, nodes);
   BOOL layoutChanged = NO;
   BOOL scrollOccured = NO;
   BOOL needsAnnouncement = NO;
@@ -239,6 +347,10 @@ void AccessibilityBridge::UpdateSemantics(
     VisitObjectsRecursivelyAndRemove(root, doomed_uids);
   }
   [objects_ removeObjectsForKeys:doomed_uids];
+  if (scrolling_list && objects_[@(scrolling_list.uid)] != scrolling_list) {
+    // The whole list was replaced, so there is no stable container to stay in.
+    scrolling_list = nil;
+  }
 
   for (SemanticsObject* object in objects_.allValues) {
     [object accessibilityBridgeDidFinishUpdate];
@@ -257,8 +369,24 @@ void AccessibilityBridge::UpdateSemantics(
   }
 
   if (layoutChanged) {
-    SemanticsObject* next = FindNextFocusableIfNecessary();
     SemanticsObject* lastFocused = [objects_ objectForKey:@(last_focused_semantics_object_id_)];
+    if (routeChanged || lastFocused) {
+      pending_scroll_list_id_ = kSemanticObjectIdInvalid;
+      pending_scroll_target_id_ = kSemanticObjectIdInvalid;
+      pending_scroll_deadline_ = 0;
+    } else if (scrolling_list) {
+      // The focused item left the tree but its list is still here. Stay in the
+      // list instead of letting the search restart from the root, which picks
+      // the app bar. See https://github.com/flutter/flutter/issues/107487.
+      SemanticsObject* target =
+          VisibleScrollTarget(scrolling_list, ScrollViewport(scrolling_list, root));
+      if (target) {
+        pending_scroll_list_id_ = scrolling_list.uid;
+        pending_scroll_target_id_ = target.uid;
+        pending_scroll_deadline_ = CACurrentMediaTime() + kScrollFocusTimeoutSeconds;
+      }
+    }
+    SemanticsObject* next = FindNextFocusableIfNecessary();
     // Only specify the focus item if the new focus is different, avoiding double focuses on the
     // same item. See: https://github.com/flutter/flutter/issues/104176. If there is a route
     // change, we always refocus.
@@ -387,6 +515,19 @@ void AccessibilityBridge::VisitObjectsRecursivelyAndRemove(SemanticsObject* obje
 }
 
 SemanticsObject* AccessibilityBridge::FindNextFocusableIfNecessary() {
+  // A layout update may arrive between didLoseFocus and didBecomeFocused.
+  // Resolve the pending target before falling back to the root.
+  if (pending_scroll_list_id_ != kSemanticObjectIdInvalid) {
+    SemanticsObject* list = objects_[@(pending_scroll_list_id_)];
+    SemanticsObject* item = objects_[@(pending_scroll_target_id_)];
+    if (list && item && CACurrentMediaTime() < pending_scroll_deadline_ &&
+        IsFocusableChildOf(item, list, objects_[@(kRootNodeId)])) {
+      return item;
+    }
+    pending_scroll_list_id_ = kSemanticObjectIdInvalid;
+    pending_scroll_target_id_ = kSemanticObjectIdInvalid;
+    pending_scroll_deadline_ = 0;
+  }
   // This property will be -1 if the focus is outside of the flutter
   // application. In this case, we should not refocus anything.
   if (last_focused_semantics_object_id_ == kSemanticObjectIdInvalid) {
@@ -479,6 +620,9 @@ void AccessibilityBridge::NotifySemanticsObjectsViewChanged() {
 }
 
 void AccessibilityBridge::clearState() {
+  pending_scroll_list_id_ = kSemanticObjectIdInvalid;
+  pending_scroll_target_id_ = kSemanticObjectIdInvalid;
+  pending_scroll_deadline_ = 0;
   [objects_ removeAllObjects];
   previous_route_id_ = 0;
   previous_routes_.clear();
