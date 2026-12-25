@@ -11,6 +11,7 @@ import 'dart:ffi';
 import 'dart:js_interop';
 import 'dart:typed_data';
 
+import 'package:meta/meta.dart';
 import 'package:ui/src/engine.dart';
 import 'package:ui/src/engine/skwasm/skwasm_impl.dart';
 import 'package:ui/ui.dart' as ui;
@@ -50,6 +51,9 @@ class SkwasmCallbackHandler {
   final Map<CallbackId, (Completer<JSAny>, Zone)> _pendingCallbacks =
       <int, (Completer<JSAny>, Zone)>{};
 
+  @visibleForTesting
+  int get debugPendingCallbackCount => _pendingCallbacks.length;
+
   // Returns a future that will resolve when Skwasm calls back with the given callbackID
   Future<JSAny> registerCallback(int callbackId) {
     final completer = Completer<JSAny>();
@@ -57,10 +61,23 @@ class SkwasmCallbackHandler {
     return completer.future;
   }
 
+  void _unregisterContextLossCallback(CallbackId callbackId) {
+    _pendingCallbacks.remove(callbackId);
+  }
+
   void handleCallback(WasmI32 callbackId, WasmI32 context, WasmExternRef? jsContext) {
-    final (Completer<JSAny>, Zone) record = _pendingCallbacks.remove(callbackId.toIntUnsigned())!;
-    final Completer<JSAny> completer = record.$1;
-    final Zone zone = record.$2;
+    final (Completer<JSAny>, Zone)? record = _pendingCallbacks.remove(callbackId.toIntUnsigned());
+    if (record == null) {
+      // A context loss notification may already be on its way from the raster
+      // worker when the canvas is replaced or the surface is disposed.
+      if (jsContext.isNull && context.toIntUnsigned() == 0) {
+        return;
+      }
+      throw StateError(
+        'Received a result for unregistered callback ${callbackId.toIntUnsigned()}.',
+      );
+    }
+    final (Completer<JSAny> completer, Zone zone) = record;
     zone.run(() {
       // Skwasm can either callback with a JS object (an externref) or it can call back
       // with a simple integer, which usually refers to a pointer on its heap. In order
@@ -108,10 +125,25 @@ class SkwasmSurface extends OffscreenSurface {
   Completer<void> _initializedCompleter;
   bool _initializationFailed = false;
   Completer<void>? _handledContextLostEvent;
+  CallbackId? _contextLossCallbackId;
+
+  // Intentionally destroying the WebGL context removes its listener without
+  // reporting a context loss. Don't let the global callback map retain this
+  // surface and its zone indefinitely.
+  void _unregisterContextLossCallback() {
+    final CallbackId? id = _contextLossCallbackId;
+    if (id != null) {
+      SkwasmCallbackHandler.instance._unregisterContextLossCallback(id);
+      _contextLossCallbackId = null;
+    }
+  }
 
   /// Handles the context lost event by acquiring a new canvas and recreating the
   /// context.
   void onContextLost() {
+    if (isDisposed) {
+      return;
+    }
     if (!_initializedCompleter.isCompleted) {
       _initializedCompleter.complete();
     }
@@ -126,15 +158,26 @@ class SkwasmSurface extends OffscreenSurface {
   }
 
   void _initialize() {
-    final CallbackId callbackId = surfaceSetCanvas(handle, _canvas);
+    _unregisterContextLossCallback();
+    final DomOffscreenCanvas canvas = _canvas;
+    final CallbackId callbackId = surfaceSetCanvas(handle, canvas);
 
     SkwasmCallbackHandler.instance.registerCallback(callbackId).then((JSAny contextLostCallbackId) {
-      // Once we have transferred control of the canvas to the Skwasm Surface,
-      // the reference to the _canvas is no longer valid and any listeners
-      // attached to it will never fire. Inform the CanvasProvider that it
-      // should release its reference to the canvas and unregister any listeners
-      // attached to it.
-      _canvasProvider.releaseCanvas(_canvas);
+      // Release the canvas that was transferred, even if a newer one has
+      // replaced it in the meantime. Its DOM listeners can no longer fire.
+      _canvasProvider.releaseCanvas(canvas);
+      if (!identical(canvas, _canvas)) {
+        // Another canvas took over while this one was being initialized.
+        return;
+      }
+      if (isDisposed) {
+        // The initialization callback is the last user of the native handle.
+        surfaceDestroy(handle);
+        if (!_initializedCompleter.isCompleted) {
+          _initializedCompleter.complete();
+        }
+        return;
+      }
       final int contextLostId = (contextLostCallbackId as JSNumber).toDartInt;
       if (contextLostId == 0) {
         // Skwasm could not create a WebGL context for the canvas, so this
@@ -156,15 +199,24 @@ class SkwasmSurface extends OffscreenSurface {
       if (!_initializedCompleter.isCompleted) {
         _initializedCompleter.complete();
       }
+      _contextLossCallbackId = contextLostId;
       SkwasmCallbackHandler.instance.registerCallback(contextLostId).then((_) {
+        // The callback may have completed just before it was unregistered.
+        if (_contextLossCallbackId != contextLostId) {
+          return;
+        }
+        _contextLossCallbackId = null;
         onContextLost();
       });
     });
   }
 
   @override
-  Future<ByteData> rasterizeImage(ui.Image image, ui.ImageByteFormat format) async {
+  Future<ByteData?> rasterizeImage(ui.Image image, ui.ImageByteFormat format) async {
     await initialized;
+    if (isDisposed) {
+      return null;
+    }
 
     final EngineImage engineImage;
     final SkwasmImage skwasmImage;
@@ -211,7 +263,12 @@ class SkwasmSurface extends OffscreenSurface {
 
   @override
   void disposeResources() {
-    surfaceDestroy(handle);
+    _unregisterContextLossCallback();
+    // Surface::OnInitialized still needs the handle to deliver the result of
+    // SetCanvas. If it is pending, let that callback destroy the surface.
+    if (_initializedCompleter.isCompleted) {
+      surfaceDestroy(handle);
+    }
   }
 
   @override
@@ -223,6 +280,9 @@ class SkwasmSurface extends OffscreenSurface {
       return <DomImageBitmap>[];
     }
     await initialized;
+    if (isDisposed) {
+      return <DomImageBitmap>[];
+    }
     // The size is sent along with the pictures, so the raster thread resizes and
     // renders in a single message. Messages are processed in order, so no other
     // operation can resize the surface in between.
@@ -255,9 +315,19 @@ class SkwasmSurface extends OffscreenSurface {
 
   @override
   Future<void> recreateContextForCanvas(DomEventTarget newCanvas) async {
+    if (isDisposed) {
+      return;
+    }
     _canvas = newCanvas as DomOffscreenCanvas;
+    if (_initializedCompleter.isCompleted) {
+      _initializedCompleter = Completer<void>();
+      _initializationFailed = false;
+    }
     _initialize();
     await initialized;
+    if (isDisposed || !identical(newCanvas, _canvas)) {
+      return;
+    }
     final BitmapSize lastSize = _currentSize;
     // Reset _currentSize to force `setSize` to actually size the underlying
     // Surface.
@@ -271,6 +341,9 @@ class SkwasmSurface extends OffscreenSurface {
       return;
     }
     await initialized;
+    if (isDisposed) {
+      return;
+    }
     final double devicePixelRatio = EngineFlutterDisplay.instance.devicePixelRatio;
     if (_currentSize == size && devicePixelRatio == _currentDevicePixelRatio) {
       return;
