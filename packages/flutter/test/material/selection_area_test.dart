@@ -637,4 +637,135 @@ void main() {
     );
     expect(tester.getSize(find.byType(SelectionArea)), Size.zero);
   });
+
+  // Regression test for https://github.com/flutter/flutter/issues/197962.
+  testWidgets(
+    'Selection handles and toolbar follow text when restyle shifts layout',
+    (WidgetTester tester) async {
+      var large = false;
+      late StateSetter setState;
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Center(
+              child: StatefulBuilder(
+                builder: (BuildContext context, StateSetter setter) {
+                  setState = setter;
+                  return Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: <Widget>[
+                      SelectionArea(
+                        child: Text.rich(
+                          TextSpan(
+                            children: <InlineSpan>[
+                              TextSpan(
+                                text: 'how ',
+                                style: large ? const TextStyle(fontSize: 40) : null,
+                              ),
+                              const TextSpan(text: 'are you today'),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
+                  );
+                },
+              ),
+            ),
+          ),
+        ),
+      );
+
+      final RenderParagraph paragraph = tester.renderObject<RenderParagraph>(find.byType(RichText));
+      // Long press on "you" (offsets 8..11).
+      final Offset youPos =
+          textOffsetToPosition(paragraph, 9) + Offset(0, paragraph.size.height / 2);
+      final TestGesture longPress = await tester.startGesture(youPos);
+      addTearDown(longPress.removePointer);
+      await tester.pump(const Duration(milliseconds: 500));
+      await longPress.up();
+      await tester.pumpAndSettle();
+
+      expect(paragraph.selections, const <TextSelection>[
+        TextSelection(baseOffset: 8, extentOffset: 11),
+      ]);
+      expect(find.byType(AdaptiveTextSelectionToolbar), findsOneWidget);
+
+      final Finder toolbarFollowerFinder = find.ancestor(
+        of: find.byType(AdaptiveTextSelectionToolbar),
+        matching: find.byType(CompositedTransformFollower),
+      );
+      List<RenderBox> findHandles() {
+        final RenderBox toolbarFollower = tester.renderObject<RenderBox>(toolbarFollowerFinder);
+        return tester
+            .renderObjectList<RenderFollowerLayer>(find.byType(CompositedTransformFollower))
+            .where((RenderFollowerLayer box) => box != toolbarFollower)
+            .map((RenderFollowerLayer box) => box.child!)
+            .toList();
+      }
+
+      final Rect selectionBoxBefore = paragraph
+          .getBoxesForSelection(paragraph.selections.single)
+          .single
+          .toRect();
+      final Offset selectionBottomLeftBefore = paragraph.localToGlobal(
+        selectionBoxBefore.bottomLeft,
+      );
+      final Offset selectionBottomRightBefore = paragraph.localToGlobal(
+        selectionBoxBefore.bottomRight,
+      );
+
+      final List<RenderBox> handlesBefore = findHandles();
+      expect(handlesBefore, hasLength(2));
+      final Offset startHandleBefore = handlesBefore[0].localToGlobal(Offset.zero);
+      final Offset endHandleBefore = handlesBefore[1].localToGlobal(Offset.zero);
+      final Offset toolbarBefore = tester.getTopLeft(find.text('Copy'));
+
+      // Enlarge "how " to shift "you" to a new layout position.
+      setState(() {
+        large = true;
+      });
+      await tester.pumpAndSettle();
+
+      expect(paragraph.selections, const <TextSelection>[
+        TextSelection(baseOffset: 8, extentOffset: 11),
+      ]);
+      expect(find.byType(AdaptiveTextSelectionToolbar), findsOneWidget);
+
+      final Rect selectionBoxAfter = paragraph
+          .getBoxesForSelection(paragraph.selections.single)
+          .single
+          .toRect();
+      final Offset selectionBottomLeftAfter = paragraph.localToGlobal(selectionBoxAfter.bottomLeft);
+      final Offset selectionBottomRightAfter = paragraph.localToGlobal(
+        selectionBoxAfter.bottomRight,
+      );
+      final Offset expectedStartDelta = selectionBottomLeftAfter - selectionBottomLeftBefore;
+      final Offset expectedEndDelta = selectionBottomRightAfter - selectionBottomRightBefore;
+      expect(expectedStartDelta.dx, greaterThan(10.0));
+      expect(expectedStartDelta.dy, greaterThan(5.0));
+
+      final List<RenderBox> handlesAfter = findHandles();
+      expect(handlesAfter, hasLength(2));
+      final Offset startHandleAfter = handlesAfter[0].localToGlobal(Offset.zero);
+      final Offset endHandleAfter = handlesAfter[1].localToGlobal(Offset.zero);
+      final Offset toolbarAfter = tester.getTopLeft(find.text('Copy'));
+
+      expect(
+        startHandleAfter - startHandleBefore,
+        offsetMoreOrLessEquals(expectedStartDelta, epsilon: 1.0),
+      );
+      expect(
+        endHandleAfter - endHandleBefore,
+        offsetMoreOrLessEquals(expectedEndDelta, epsilon: 1.0),
+      );
+      expect(toolbarAfter.dx, greaterThan(toolbarBefore.dx));
+    },
+    skip: kIsWeb, // [intended]
+    variant: const TargetPlatformVariant(<TargetPlatform>{
+      TargetPlatform.android,
+      TargetPlatform.iOS,
+    }),
+  );
 }
