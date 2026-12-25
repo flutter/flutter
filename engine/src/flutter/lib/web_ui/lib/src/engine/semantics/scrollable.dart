@@ -154,7 +154,11 @@ class SemanticScrollable extends SemanticRole {
         final double? scrollPosition = semanticsObject.scrollPosition;
         assert(scrollPosition != null);
         if (scrollPosition != _domScrollPosition) {
-          element.scrollTop = scrollPosition!;
+          if (semanticsObject.isVerticalScrollContainer) {
+            element.scrollTop = scrollPosition!;
+          } else {
+            element.scrollLeft = scrollPosition!;
+          }
           _previousDomScrollPosition = _domScrollPosition;
         }
       }
