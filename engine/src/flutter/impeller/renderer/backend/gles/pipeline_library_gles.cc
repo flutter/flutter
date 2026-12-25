@@ -284,13 +284,13 @@ void PipelineLibraryGLES::StartPipelineCreation(PipelineCreation& creation) {
   if (!strong_library) {
     VALIDATION_LOG << "Library was collected before a pending pipeline "
                       "creation could finish.";
-    creation.promise->set_value(nullptr);
+    creation.promise->SetValue(nullptr);
     return;
   }
   PipelineLibraryGLES& library = PipelineLibraryGLES::Cast(*strong_library);
   const std::shared_ptr<ReactorGLES>& reactor = library.GetReactor();
   if (!reactor) {
-    creation.promise->set_value(nullptr);
+    creation.promise->SetValue(nullptr);
     return;
   }
 
@@ -298,9 +298,9 @@ void PipelineLibraryGLES::StartPipelineCreation(PipelineCreation& creation) {
                          creation.descriptor.GetSpecializationConstants()};
   if (std::shared_ptr<UniqueHandleGLES> program =
           library.GetCachedProgram(program_key)) {
-    creation.promise->set_value(CreatePipeline(creation.weak_library, reactor,
-                                               creation.descriptor,
-                                               std::move(program)));
+    creation.promise->SetValue(CreatePipeline(creation.weak_library, reactor,
+                                              creation.descriptor,
+                                              std::move(program)));
     return;
   }
 
@@ -310,7 +310,7 @@ void PipelineLibraryGLES::StartPipelineCreation(PipelineCreation& creation) {
           creation.frag_function, creation.threadsafe);
   if (absl::Status status = pending_program->Compile(); !status.ok()) {
     VALIDATION_LOG << "Could not link pipeline program: " << status.message();
-    creation.promise->set_value(nullptr);
+    creation.promise->SetValue(nullptr);
     return;
   }
   creation.pending_program = std::move(pending_program);
@@ -329,7 +329,7 @@ void PipelineLibraryGLES::FinishPipelineCreation(PipelineCreation& creation) {
   if (!strong_library) {
     VALIDATION_LOG << "Library was collected before a pending pipeline "
                       "creation could finish.";
-    creation.promise->set_value(nullptr);
+    creation.promise->SetValue(nullptr);
     return;
   }
   PipelineLibraryGLES& library = PipelineLibraryGLES::Cast(*strong_library);
@@ -339,13 +339,13 @@ void PipelineLibraryGLES::FinishPipelineCreation(PipelineCreation& creation) {
   if (!program.ok()) {
     VALIDATION_LOG << "Could not link pipeline program: "
                    << program.status().message();
-    creation.promise->set_value(nullptr);
+    creation.promise->SetValue(nullptr);
     return;
   }
   ProgramKey program_key{creation.vert_function, creation.frag_function,
                          creation.descriptor.GetSpecializationConstants()};
   library.CacheProgram(program_key, *program);
-  creation.promise->set_value(
+  creation.promise->SetValue(
       CreatePipeline(creation.weak_library, library.GetReactor(),
                      creation.descriptor, *std::move(program)));
 }
@@ -360,7 +360,7 @@ class PipelineLibraryGLES::PipelineCompileJob final
   // |CompileJob|
   absl::Status Start() override {
     if (creation_->weak_library.expired()) {
-      creation_->promise->set_value(nullptr);
+      creation_->promise->SetValue(nullptr);
       return absl::CancelledError("The pipeline library was collected.");
     }
     AddReactorOperation(&StartPipelineCreation);
@@ -411,9 +411,8 @@ PipelineFuture<PipelineDescriptor> PipelineLibraryGLES::GetPipeline(
         RealizedFuture<std::shared_ptr<Pipeline<PipelineDescriptor>>>(nullptr)};
   }
 
-  auto promise = std::make_shared<PipelinePromise>();
-  auto pipeline_future = PipelineFuture<PipelineDescriptor>{
-      descriptor, promise->get_future(), weak_from_this()};
+  auto promise = std::make_shared<PipelinePromise<PipelineDescriptor>>();
+  auto pipeline_future = promise->GetFuture(descriptor, weak_from_this());
   pipelines_[descriptor] = pipeline_future;
 
   std::shared_ptr<PipelineCreation> creation =

@@ -128,10 +128,8 @@ PipelineFuture<PipelineDescriptor> PipelineLibraryMTL::GetPipeline(
         RealizedFuture<std::shared_ptr<Pipeline<PipelineDescriptor>>>(nullptr)};
   }
 
-  auto promise = std::make_shared<
-      std::promise<std::shared_ptr<Pipeline<PipelineDescriptor>>>>();
-  auto pipeline_future = PipelineFuture<PipelineDescriptor>{
-      descriptor, promise->get_future(), weak_from_this()};
+  auto promise = std::make_shared<PipelinePromise<PipelineDescriptor>>();
+  auto pipeline_future = promise->GetFuture(descriptor, weak_from_this());
   {
     Lock lock(pipelines_mutex_);
     auto [found, inserted] =
@@ -170,13 +168,13 @@ PipelineFuture<PipelineDescriptor> PipelineLibraryMTL::GetPipeline(
                      << error.localizedDescription.UTF8String << " (thread: "
                      << (thread_name.has_value() ? *thread_name : "unknown")
                      << ")";
-      promise->set_value(nullptr);
+      promise->SetValue(nullptr);
       return;
     }
 
     auto strong_this = weak_this.lock();
     if (!strong_this) {
-      promise->set_value(nullptr);
+      promise->SetValue(nullptr);
       return;
     }
 
@@ -186,7 +184,7 @@ PipelineFuture<PipelineDescriptor> PipelineLibraryMTL::GetPipeline(
         render_pipeline_state,                             //
         CreateDepthStencilDescriptor(descriptor, device_)  //
         ));
-    promise->set_value(new_pipeline);
+    promise->SetValue(new_pipeline);
   };
   auto retry_handler =
       ^(id<MTLRenderPipelineState> _Nullable render_pipeline_state,
@@ -230,10 +228,8 @@ PipelineFuture<ComputePipelineDescriptor> PipelineLibraryMTL::GetPipeline(
             nullptr)};
   }
 
-  auto promise = std::make_shared<
-      std::promise<std::shared_ptr<Pipeline<ComputePipelineDescriptor>>>>();
-  auto pipeline_future = PipelineFuture<ComputePipelineDescriptor>{
-      descriptor, promise->get_future()};
+  auto promise = std::make_shared<PipelinePromise<ComputePipelineDescriptor>>();
+  auto pipeline_future = promise->GetFuture(descriptor);
   {
     Lock lock(pipelines_mutex_);
     auto [found, inserted] =
@@ -252,7 +248,7 @@ PipelineFuture<ComputePipelineDescriptor> PipelineLibraryMTL::GetPipeline(
         if (error != nil) {
           VALIDATION_LOG << "Could not create compute pipeline: "
                          << error.localizedDescription.UTF8String;
-          promise->set_value(nullptr);
+          promise->SetValue(nullptr);
           return;
         }
 
@@ -267,7 +263,7 @@ PipelineFuture<ComputePipelineDescriptor> PipelineLibraryMTL::GetPipeline(
                 compute_pipeline_state.maxTotalThreadsPerThreadgroup);
             !status.ok()) {
           VALIDATION_LOG << status.message();
-          promise->set_value(nullptr);
+          promise->SetValue(nullptr);
           return;
         }
 
@@ -275,7 +271,7 @@ PipelineFuture<ComputePipelineDescriptor> PipelineLibraryMTL::GetPipeline(
         if (!strong_this) {
           VALIDATION_LOG << "Library was collected before a pending pipeline "
                             "creation could finish.";
-          promise->set_value(nullptr);
+          promise->SetValue(nullptr);
           return;
         }
 
@@ -284,7 +280,7 @@ PipelineFuture<ComputePipelineDescriptor> PipelineLibraryMTL::GetPipeline(
                                    descriptor,             //
                                    compute_pipeline_state  //
                                    ));
-        promise->set_value(new_pipeline);
+        promise->SetValue(new_pipeline);
       };
   [device_
       newComputePipelineStateWithDescriptor:GetMTLComputePipelineDescriptor(
