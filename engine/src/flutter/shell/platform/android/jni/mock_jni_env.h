@@ -59,6 +59,7 @@ class MockableJNIEnv : public JNIEnv {
     jni_.CallObjectMethodV = WrapCallObjectMethodV;
     jni_.CallVoidMethod = WrapCallVoidMethod;
     jni_.CallVoidMethodV = WrapCallVoidMethodV;
+    jni_.CallIntMethodV = WrapCallIntMethodV;
     jni_.DeleteGlobalRef = WrapDeleteGlobalRef;
     jni_.DeleteLocalRef = WrapDeleteLocalRef;
     jni_.DeleteWeakGlobalRef = WrapDeleteWeakGlobalRef;
@@ -160,6 +161,12 @@ class MockableJNIEnv : public JNIEnv {
     jobject result = WrapCallObjectMethodV(env, obj, methodID, args);
     va_end(args);
     return result;
+  }
+  static jint WrapCallIntMethodV(JNIEnv* env,
+                                 jobject obj,
+                                 jmethodID method,
+                                 va_list args) {
+    return static_cast<MockableJNIEnv*>(env)->CallIntMethodV(obj, method, args);
   }
   static jobject WrapCallObjectMethodV(JNIEnv* env,
                                        jobject obj,
