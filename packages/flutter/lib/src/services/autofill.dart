@@ -730,8 +730,15 @@ class AutofillConfiguration {
   /// The optional hint text placed on the view that typically suggests what
   /// sort of input the field accepts, for example "enter your password here".
   ///
-  /// If the developer does not specify any [autofillHints], the [hintText] can
-  /// be a useful indication to the platform autofill service.
+  /// On Android and web, this value is forwarded to the platform (via
+  /// `ViewStructure.setHint` on Android and the HTML `placeholder` attribute
+  /// on web). Platform autofill services and browser heuristics may inspect
+  /// [hintText] both when [autofillHints] is empty and alongside
+  /// [autofillHints] (for example, to handle composite fields or refine field
+  /// classification), so it should remain consistent with [autofillHints].
+  ///
+  /// On iOS and macOS, this value is not forwarded to the platform autofill
+  /// system.
   final String? hintText;
 
   /// Returns a representation of this object as a JSON object.
