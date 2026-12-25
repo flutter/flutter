@@ -2007,8 +2007,11 @@ void Canvas::SaveLayer(const Paint& paint,
       // layer once.
       if (backdrop_data->all_filters_equal &&
           !backdrop_data->shared_filter_snapshot.has_value()) {
+        // The clips can be at a fraction of a pixel, for example while they
+        // scroll. The result must not be, because it would be resampled then,
+        // and its edges would be mixed with what isn't rendered around them.
         Contents::SnapshotOptions snapshot_options = {
-            .coverage_limit = backdrop_data->coverage_union,
+            .coverage_limit = Rect::RoundOut(backdrop_data->coverage_union),
         };
         backdrop_data->shared_filter_snapshot =
             backdrop_filter_contents->RenderToSnapshot(renderer_, {},

@@ -177,6 +177,13 @@ class FilterContents : public Contents {
   std::optional<Rect> GetSourceCoverage(const Matrix& effect_transform,
                                         const Rect& output_limit) const;
 
+  /// @see    `FilterInput::GetCoverageWithoutPadding`
+  std::optional<Rect> GetCoverageWithoutPadding(const Entity& entity) const;
+
+  /// @see    `FilterInput::GetCoverageToRasterize`
+  std::optional<Rect> GetCoverageToRasterize(const ContentContext& renderer,
+                                             const Entity& entity) const;
+
   virtual Matrix GetLocalTransform(const Matrix& parent_transform) const;
 
   Matrix GetTransform(const Matrix& parent_transform) const;
@@ -205,6 +212,18 @@ class FilterContents : public Contents {
   virtual std::optional<Rect> GetFilterSourceCoverage(
       const Matrix& effect_transform,
       const Rect& output_limit) const = 0;
+
+  /// @brief  Internal utility method for |GetCoverageWithoutPadding|. Whether
+  ///         this filter adds a padding around its inputs.
+  virtual bool AddsPadding(const Entity& entity,
+                           const Matrix& effect_transform) const;
+
+  /// @brief  Internal utility method for |GetCoverageToRasterize|.
+  virtual std::optional<Rect> GetFilterCoverageToRasterize(
+      const FilterInput::Vector& inputs,
+      const ContentContext& renderer,
+      const Entity& entity,
+      const Matrix& effect_transform) const;
 
   /// Applies the specific filter logic to the given inputs and returns an
   /// Entity representing the filtered result.

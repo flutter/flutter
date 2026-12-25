@@ -145,6 +145,17 @@ class GaussianBlurFilterContents final : public FilterContents {
 
  private:
   // |FilterContents|
+  bool AddsPadding(const Entity& entity,
+                   const Matrix& effect_transform) const override;
+
+  // |FilterContents|
+  std::optional<Rect> GetFilterCoverageToRasterize(
+      const FilterInput::Vector& inputs,
+      const ContentContext& renderer,
+      const Entity& entity,
+      const Matrix& effect_transform) const override;
+
+  // |FilterContents|
   std::optional<Entity> RenderFilter(
       const FilterInput::Vector& input_textures,
       const ContentContext& renderer,
