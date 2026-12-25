@@ -48,7 +48,8 @@ bool ShaderArchiveWriter::AddShaderAtPath(const std::string& std_path) {
     return false;
   }
 
-  if (path.extension() != ".gles" && path.extension() != ".vkspv") {
+  if (path.extension() != ".gles" && path.extension() != ".vkspv" &&
+      path.extension() != ".hlsl") {
     FML_LOG(ERROR) << "File path doesn't have a known shader extension "
                    << path;
     return false;
