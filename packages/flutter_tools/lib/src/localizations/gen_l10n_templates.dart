@@ -39,9 +39,7 @@ import 'package:intl/intl.dart' as intl;
 /// ```yaml
 /// dependencies:
 ///   # Internationalization support.
-///   flutter_localizations:
-///     sdk: flutter
-///   intl: any # Use the pinned version from flutter_localizations
+@(localizationsPackageDependency)
 ///
 ///   # Rest of dependencies
 /// ```

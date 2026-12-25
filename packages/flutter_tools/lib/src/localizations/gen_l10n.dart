@@ -1237,18 +1237,31 @@ class LocalizationsGenerator {
     );
     final Set<String> dependencies = flutterManifest?.dependencies ?? const <String>{};
     final String localizationsPackageImport;
+    final String localizationsPackageDependency;
     final String defaultLocalizationsDelegates;
     if (dependencies.contains(_kMaterialUiPackage)) {
       localizationsPackageImport =
           "import 'package:material_ui/material_ui.dart' show GlobalMaterialLocalizations;";
+      localizationsPackageDependency =
+          '''
+///   $_kMaterialUiPackage: any
+///   intl: any''';
       defaultLocalizationsDelegates = 'GlobalMaterialLocalizations.delegates';
     } else if (dependencies.contains(_kCupertinoUiPackage)) {
       localizationsPackageImport =
           "import 'package:cupertino_ui/cupertino_ui.dart' show GlobalCupertinoLocalizations;";
+      localizationsPackageDependency =
+          '''
+///   $_kCupertinoUiPackage: any
+///   intl: any''';
       defaultLocalizationsDelegates = 'GlobalCupertinoLocalizations.delegates';
     } else {
       localizationsPackageImport =
           "import 'package:flutter_localizations/flutter_localizations.dart';";
+      localizationsPackageDependency = '''
+///   flutter_localizations:
+///     sdk: flutter
+///   intl: any # Use the pinned version from flutter_localizations''';
       defaultLocalizationsDelegates = 'GlobalMaterialLocalizations.delegates';
     }
 
@@ -1274,6 +1287,7 @@ class LocalizationsGenerator {
           useDeferredLoading ? '' : "import 'package:flutter/foundation.dart';",
         )
         .replaceAll('@(localizationsPackageImport)', localizationsPackageImport)
+        .replaceAll('@(localizationsPackageDependency)', localizationsPackageDependency)
         .replaceAll('@(defaultLocalizationsDelegates)', defaultLocalizationsDelegates)
         .replaceAll('@(canBeNullable)', usesNullableGetter ? '?' : '')
         .replaceAll('@(needsNullCheck)', usesNullableGetter ? '' : '!')
