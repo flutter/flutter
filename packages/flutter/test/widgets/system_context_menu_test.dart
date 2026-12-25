@@ -689,11 +689,14 @@ void main() {
       expect(SystemContextMenu.isSupported(buildContext), isFalse);
     },
     skip: kIsWeb, // [intended] SystemContextMenu is not supported on web.
-    variant: TargetPlatformVariant.only(TargetPlatform.iOS),
+    variant: const TargetPlatformVariant(<TargetPlatform>{
+      TargetPlatform.iOS,
+      TargetPlatform.android,
+    }),
   );
 
   testWidgets(
-    'when supportsShowingSystemContextMenu is true and the platform is iOS, isSupported is true',
+    'when supportsShowingSystemContextMenu is true, isSupported matches platform support',
     (WidgetTester tester) async {
       final controller = TextEditingController(text: 'one two three');
       addTearDown(controller.dispose);
@@ -716,7 +719,7 @@ void main() {
       );
 
       expect(SystemContextMenu.isSupported(buildContext), switch (defaultTargetPlatform) {
-        TargetPlatform.iOS => isTrue,
+        TargetPlatform.iOS || TargetPlatform.android => isTrue,
         _ => isFalse,
       });
     },
@@ -742,7 +745,10 @@ void main() {
         });
       },
       skip: kIsWeb, // [intended] SystemContextMenu is not supported on web.
-      variant: TargetPlatformVariant.only(TargetPlatform.iOS),
+      variant: const TargetPlatformVariant(<TargetPlatform>{
+        TargetPlatform.iOS,
+        TargetPlatform.android,
+      }),
     );
   }
 
@@ -1240,5 +1246,176 @@ void main() {
     },
     skip: kIsWeb, // [intended]
     variant: TargetPlatformVariant.only(TargetPlatform.iOS),
+  );
+
+  testWidgets(
+    'replacing SystemContextMenu before dispose keeps new menu visible without asserting',
+    (WidgetTester tester) async {
+      final methods = <String>[];
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        (MethodCall call) async {
+          methods.add(call.method);
+          return null;
+        },
+      );
+      addTearDown(() {
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+          SystemChannels.platform,
+          null,
+        );
+      });
+
+      final controller = TextEditingController(text: 'Hello');
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        _buildSystemContextMenuTestApp(
+          supportsShowingSystemContextMenu: true,
+          child: Center(
+            child: TestTextField(
+              controller: controller,
+              contextMenuBuilder: (BuildContext context, EditableTextState editableTextState) {
+                return SystemContextMenu.editableText(editableTextState: editableTextState);
+              },
+            ),
+          ),
+        ),
+      );
+
+      await tester.tap(find.byType(TestTextField));
+      controller.selection = const TextSelection(baseOffset: 0, extentOffset: 5);
+      await tester.pump();
+      final EditableTextState state = tester.state<EditableTextState>(find.byType(EditableText));
+      expect(state.showToolbar(), isTrue);
+      await tester.pump();
+      expect(find.byType(SystemContextMenu), findsOneWidget);
+
+      // Hide + show with unchanged rect in the same frame: finalization of the old entry must not
+      // hide the newly shown menu.
+      methods.clear();
+      state.hideToolbar();
+      expect(state.showToolbar(), isTrue);
+      await tester.pump();
+      expect(find.byType(SystemContextMenu), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      expect(methods.last, 'ContextMenu.showSystemContextMenu');
+
+      // Hide + show with changed selection/rect before the old OverlayEntry is disposed.
+      state.hideToolbar();
+      controller.selection = const TextSelection.collapsed(offset: 2);
+      expect(state.showToolbar(), isTrue);
+      await tester.pump();
+      expect(find.byType(SystemContextMenu), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+    skip: kIsWeb, // [intended]
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
+  );
+
+  testWidgets(
+    'Android handles cut, copy, selectAll, and share actions via platform channel',
+    (WidgetTester tester) async {
+      final platformCalls = <MethodCall>[];
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        (MethodCall methodCall) async {
+          platformCalls.add(methodCall);
+          return null;
+        },
+      );
+      addTearDown(() {
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+          SystemChannels.platform,
+          null,
+        );
+      });
+
+      final controller = TextEditingController(text: 'Hello world');
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        _buildSystemContextMenuTestApp(
+          supportsShowingSystemContextMenu: true,
+          child: Center(
+            child: TestTextField(
+              controller: controller,
+              contextMenuBuilder: (BuildContext context, EditableTextState editableTextState) {
+                return SystemContextMenu.editableText(editableTextState: editableTextState);
+              },
+            ),
+          ),
+        ),
+      );
+
+      await tester.tap(find.byType(TestTextField));
+      controller.selection = const TextSelection(baseOffset: 0, extentOffset: 5);
+      await tester.pump();
+      final EditableTextState state = tester.state<EditableTextState>(find.byType(EditableText));
+      expect(state.showToolbar(), isTrue);
+      await tester.pump();
+      expect(find.byType(SystemContextMenu), findsOneWidget);
+
+      Future<void> sendAction(String type, {String? text}) async {
+        final ByteData bytes = const JSONMethodCodec().encodeMethodCall(
+          MethodCall('ContextMenu.onPerformAction', <String, dynamic>{
+            'type': type,
+            if (text != null) 'text': text,
+          }),
+        );
+        await TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .handlePlatformMessage('flutter/platform', bytes, (_) {});
+        await tester.pump();
+      }
+
+      await sendAction('copy');
+      expect(
+        platformCalls.where((MethodCall c) => c.method == 'Clipboard.setData').last.arguments,
+        <String, dynamic>{'text': 'Hello'},
+      );
+      // Copying hides the toolbar on Flutter's side.
+      expect(find.byType(SystemContextMenu), findsNothing);
+
+      controller.selection = const TextSelection(baseOffset: 0, extentOffset: 5);
+      expect(state.showToolbar(), isTrue);
+      await tester.pump();
+
+      await sendAction('paste', text: 'Hi');
+      expect(controller.text, 'Hi world');
+      expect(platformCalls.where((MethodCall c) => c.method == 'Clipboard.getData'), isEmpty);
+      expect(find.byType(SystemContextMenu), findsNothing);
+
+      controller.selection = const TextSelection.collapsed(offset: 2);
+      expect(state.showToolbar(), isTrue);
+      await tester.pump();
+
+      // Null clipboard text hides the menu without mutating text or calling Clipboard.getData.
+      await sendAction('paste');
+      expect(controller.text, 'Hi world');
+      expect(platformCalls.where((MethodCall c) => c.method == 'Clipboard.getData'), isEmpty);
+      expect(find.byType(SystemContextMenu), findsNothing);
+
+      controller.selection = const TextSelection(baseOffset: 0, extentOffset: 2);
+      expect(state.showToolbar(), isTrue);
+      await tester.pump();
+
+      await sendAction('selectAll');
+      expect(controller.selection, const TextSelection(baseOffset: 0, extentOffset: 8));
+      expect(find.byType(SystemContextMenu), findsOneWidget);
+
+      await sendAction('share');
+      expect(
+        platformCalls.where((MethodCall c) => c.method == 'Share.invoke').last.arguments,
+        'Hi world',
+      );
+
+      await sendAction('cut');
+      expect(controller.text, '');
+      expect(
+        platformCalls.where((MethodCall c) => c.method == 'Clipboard.setData').last.arguments,
+        <String, dynamic>{'text': 'Hi world'},
+      );
+      expect(find.byType(SystemContextMenu), findsNothing);
+    },
+    skip: kIsWeb, // [intended]
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
   );
 }

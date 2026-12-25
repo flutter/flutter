@@ -2907,6 +2907,17 @@ class EditableTextState extends State<EditableText>
     _pasteText(cause, data.text!);
   }
 
+  /// Inserts [text] into the field as a paste operation attributed to [cause].
+  ///
+  /// Unlike [pasteText], this does not read from [Clipboard], allowing callers
+  /// such as [SystemContextMenu] to supply text already retrieved by the
+  /// platform during a native toolbar tap.
+  ///
+  /// Does nothing if the field is read-only or has an invalid selection.
+  void pasteProvidedText(SelectionChangedCause cause, String text) {
+    _pasteText(cause, text);
+  }
+
   void _pasteText(SelectionChangedCause cause, String text) {
     if (!_allowPaste) {
       return;
