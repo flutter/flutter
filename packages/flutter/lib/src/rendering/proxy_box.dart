@@ -1246,7 +1246,11 @@ class RenderBackdropFilter extends RenderProxyBox {
     if (enabled == value) {
       return;
     }
+    final bool didNeedCompositing = alwaysNeedsCompositing;
     _enabled = value;
+    if (didNeedCompositing != alwaysNeedsCompositing) {
+      markNeedsCompositingBitsUpdate();
+    }
     markNeedsPaint();
   }
 
@@ -1333,11 +1337,12 @@ class RenderBackdropFilter extends RenderProxyBox {
   }
 
   @override
-  bool get alwaysNeedsCompositing => child != null;
+  bool get alwaysNeedsCompositing => child != null && _enabled;
 
   @override
   void paint(PaintingContext context, Offset offset) {
     if (!_enabled) {
+      layer = null;
       super.paint(context, offset);
       return;
     }
