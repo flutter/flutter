@@ -166,6 +166,136 @@ void main() {
     expect(data.displayCornerRadii, isNull);
   });
 
+  testWidgets('MediaQueryData.fromView reads verticalBarEdge from the view', (
+    WidgetTester tester,
+  ) async {
+    addTearDown(tester.view.resetVerticalBarEdge);
+
+    for (final VerticalBarEdge edge in VerticalBarEdge.values) {
+      tester.view.verticalBarEdge = edge;
+      expect(MediaQueryData.fromView(tester.view).verticalBarEdge, edge);
+    }
+
+    // The platform does not report the edge.
+    tester.view.verticalBarEdge = null;
+    expect(MediaQueryData.fromView(tester.view).verticalBarEdge, VerticalBarEdge.none);
+  });
+
+  test('MediaQueryData keeps verticalBarEdge when other properties are replaced', () {
+    const data = MediaQueryData(
+      size: Size(800, 600),
+      padding: EdgeInsets.all(10),
+      viewPadding: EdgeInsets.all(10),
+      viewInsets: EdgeInsets.all(10),
+      verticalBarEdge: VerticalBarEdge.left,
+    );
+    final copies = <String, MediaQueryData>{
+      'copyWith': data.copyWith(padding: EdgeInsets.zero),
+      'applyTextStyleOverrides': data.applyTextStyleOverrides(
+        lineHeightScaleFactorOverride: 2,
+        letterSpacingOverride: null,
+        wordSpacingOverride: null,
+        paragraphSpacingOverride: null,
+      ),
+      'applyDisplayCornerRadii': data.applyDisplayCornerRadii(BorderRadius.zero),
+      'removePadding': data.removePadding(removeLeft: true),
+      'removeViewInsets': data.removeViewInsets(removeLeft: true),
+      'removeViewPadding': data.removeViewPadding(removeLeft: true),
+      'removeDisplayFeatures': data.removeDisplayFeatures(const Rect.fromLTWH(400, 0, 400, 600)),
+    };
+
+    for (final MapEntry<String, MediaQueryData> copy in copies.entries) {
+      expect(copy.value, isNot(data), reason: copy.key);
+      expect(copy.value.verticalBarEdge, VerticalBarEdge.left, reason: copy.key);
+    }
+  });
+
+  test('MediaQueryData equality, hashCode and toString include verticalBarEdge', () {
+    const left = MediaQueryData(verticalBarEdge: VerticalBarEdge.left);
+    const right = MediaQueryData(verticalBarEdge: VerticalBarEdge.right);
+
+    expect(left, isNot(right));
+    expect(left.hashCode, isNot(right.hashCode));
+    expect(left, left.copyWith());
+    expect(left.toString(), contains('verticalBarEdge: VerticalBarEdge.left'));
+  });
+
+  testWidgets('MediaQuery.verticalBarEdgeOf does not depend on the ambient Directionality', (
+    WidgetTester tester,
+  ) async {
+    VerticalBarEdge? edge;
+    VerticalBarEdge? maybeEdge;
+    final Widget child = MediaQuery(
+      data: const MediaQueryData(verticalBarEdge: VerticalBarEdge.right),
+      child: Builder(
+        builder: (BuildContext context) {
+          edge = MediaQuery.verticalBarEdgeOf(context);
+          maybeEdge = MediaQuery.maybeVerticalBarEdgeOf(context);
+          return const SizedBox();
+        },
+      ),
+    );
+
+    await tester.pumpWidget(child);
+    expect(edge, VerticalBarEdge.right);
+    expect(maybeEdge, VerticalBarEdge.right);
+
+    for (final TextDirection textDirection in TextDirection.values) {
+      edge = null;
+      maybeEdge = null;
+      await tester.pumpWidget(
+        Directionality(key: UniqueKey(), textDirection: textDirection, child: child),
+      );
+      expect(edge, VerticalBarEdge.right);
+      expect(maybeEdge, VerticalBarEdge.right);
+    }
+  });
+
+  testWidgets('MediaQuery.verticalBarEdgeOf only rebuilds when the edge changes', (
+    WidgetTester tester,
+  ) async {
+    addTearDown(tester.view.reset);
+    tester.view.verticalBarEdge = VerticalBarEdge.left;
+    final edges = <VerticalBarEdge>[];
+
+    await tester.pumpWidget(
+      Builder(
+        builder: (BuildContext context) {
+          edges.add(MediaQuery.verticalBarEdgeOf(context));
+          return const SizedBox();
+        },
+      ),
+    );
+    expect(edges, <VerticalBarEdge>[VerticalBarEdge.left]);
+
+    tester.view.physicalSize = const Size(1200, 2400);
+    await tester.pump();
+    expect(edges, <VerticalBarEdge>[VerticalBarEdge.left]);
+
+    tester.view.verticalBarEdge = VerticalBarEdge.right;
+    await tester.pump();
+    expect(edges, <VerticalBarEdge>[VerticalBarEdge.left, VerticalBarEdge.right]);
+  });
+
+  testWidgets('MediaQuery.maybeVerticalBarEdgeOf is null without a MediaQuery', (
+    WidgetTester tester,
+  ) async {
+    var tested = false;
+    // Cannot use tester.pumpWidget here because it wraps the widget in a View,
+    // which introduces a MediaQuery ancestor.
+    await tester.pumpWidget(
+      wrapWithView: false,
+      Builder(
+        builder: (BuildContext context) {
+          expect(MediaQuery.maybeVerticalBarEdgeOf(context), isNull);
+          tested = true;
+          return View(view: tester.view, child: const SizedBox());
+        },
+      ),
+    );
+    expect(tested, isTrue);
+  });
+
   testWidgets('MediaQueryData.fromView uses platformData if provided', (WidgetTester tester) async {
     const platformData = MediaQueryData(
       textScaler: TextScaler.linear(1234),
@@ -623,6 +753,7 @@ void main() {
     expect(copied.gestureSettings, data.gestureSettings);
     expect(copied.displayFeatures, data.displayFeatures);
     expect(copied.displayCornerRadii, data.displayCornerRadii);
+    expect(copied.verticalBarEdge, data.verticalBarEdge);
   });
 
   testWidgets('MediaQuery.copyWith copies specified values', (WidgetTester tester) async {
@@ -2025,6 +2156,14 @@ void main() {
         const _MediaQueryAspectCase(
           MediaQuery.maybeDisplayCornerRadiiOf,
           MediaQueryData(displayCornerRadii: BorderRadius.all(Radius.circular(33))),
+        ),
+        const _MediaQueryAspectCase(
+          MediaQuery.verticalBarEdgeOf,
+          MediaQueryData(verticalBarEdge: VerticalBarEdge.right),
+        ),
+        const _MediaQueryAspectCase(
+          MediaQuery.maybeVerticalBarEdgeOf,
+          MediaQueryData(verticalBarEdge: VerticalBarEdge.right),
         ),
       ],
     ),
