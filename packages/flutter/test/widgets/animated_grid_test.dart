@@ -743,6 +743,252 @@ void main() {
     );
     await tester.pump();
   });
+
+  // Regression test for https://github.com/flutter/flutter/issues/63185.
+  testWidgets('AnimatedGrid keeps the State of keyed items after a removed item', (
+    WidgetTester tester,
+  ) async {
+    const removeDuration = Duration(milliseconds: 100);
+    final items = <int>[0, 1, 2];
+    final gridKey = GlobalKey<AnimatedGridState>();
+
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: AnimatedGrid(
+          key: gridKey,
+          initialItemCount: items.length,
+          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 2),
+          itemBuilder: _keyedItemBuilder(items),
+        ),
+      ),
+    );
+
+    final State stateOfItem1 = _stateOfItem(tester, 1);
+    final State stateOfItem2 = _stateOfItem(tester, 2);
+
+    final int removedItem = items.removeAt(0);
+    gridKey.currentState!.removeItem(
+      0,
+      _keyedRemovedItemBuilder(removedItem),
+      duration: removeDuration,
+    );
+    await tester.pump();
+    // An animation only completes on the first frame after its duration.
+    await tester.pump(removeDuration + const Duration(milliseconds: 1));
+
+    expect(find.byKey(ValueKey<int>(removedItem)), findsNothing);
+    // Item 1 has moved into the first cell of the grid.
+    expect(tester.getTopLeft(find.byKey(const ValueKey<int>(1))), Offset.zero);
+    expect(_stateOfItem(tester, 1), same(stateOfItem1));
+    expect(_stateOfItem(tester, 2), same(stateOfItem2));
+  });
+
+  // Regression test for https://github.com/flutter/flutter/issues/63185.
+  testWidgets('AnimatedGrid keeps the State of keyed items after an inserted item', (
+    WidgetTester tester,
+  ) async {
+    const insertDuration = Duration(milliseconds: 100);
+    const insertedItem = 3;
+    final items = <int>[0, 1, 2];
+    final gridKey = GlobalKey<AnimatedGridState>();
+
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: AnimatedGrid(
+          key: gridKey,
+          initialItemCount: items.length,
+          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 2),
+          itemBuilder: _keyedItemBuilder(items),
+        ),
+      ),
+    );
+
+    final State stateOfItem0 = _stateOfItem(tester, 0);
+    final State stateOfItem1 = _stateOfItem(tester, 1);
+    final State stateOfItem2 = _stateOfItem(tester, 2);
+
+    items.insert(0, insertedItem);
+    gridKey.currentState!.insertItem(0, duration: insertDuration);
+    await tester.pump();
+    // An animation only completes on the first frame after its duration.
+    await tester.pump(insertDuration + const Duration(milliseconds: 1));
+
+    // The inserted item has taken the first cell of the grid.
+    expect(tester.getTopLeft(find.byKey(const ValueKey<int>(insertedItem))), Offset.zero);
+    expect(_stateOfItem(tester, 0), same(stateOfItem0));
+    expect(_stateOfItem(tester, 1), same(stateOfItem1));
+    expect(_stateOfItem(tester, 2), same(stateOfItem2));
+  });
+
+  // Regression test for https://github.com/flutter/flutter/issues/104078.
+  testWidgets('AnimatedGrid keeps the State of unkeyed items when items are inserted or removed', (
+    WidgetTester tester,
+  ) async {
+    const animationDuration = Duration(milliseconds: 100);
+    const insertedItem = 3;
+    final items = <int>[0, 1, 2];
+    final gridKey = GlobalKey<AnimatedGridState>();
+
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: AnimatedGrid(
+          key: gridKey,
+          initialItemCount: items.length,
+          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 2),
+          itemBuilder: (BuildContext context, int index, Animation<double> animation) {
+            return _StatefulListItem(index: items[index]);
+          },
+        ),
+      ),
+    );
+
+    final State stateOfItem0 = _stateShowingItem(tester, 0);
+    final State stateOfItem1 = _stateShowingItem(tester, 1);
+    final State stateOfItem2 = _stateShowingItem(tester, 2);
+
+    items.insert(0, insertedItem);
+    gridKey.currentState!.insertItem(0, duration: animationDuration);
+    await tester.pump();
+    // An animation only completes on the first frame after its duration.
+    await tester.pump(animationDuration + const Duration(milliseconds: 1));
+
+    // A State shows the item that it was created for, so the new State was
+    // created for the inserted item, which has taken the first cell of the
+    // grid.
+    expect(tester.getTopLeft(find.text('item $insertedItem')), Offset.zero);
+    expect(_stateShowingItem(tester, 0), same(stateOfItem0));
+    expect(_stateShowingItem(tester, 1), same(stateOfItem1));
+    expect(_stateShowingItem(tester, 2), same(stateOfItem2));
+
+    items.removeAt(0);
+    gridKey.currentState!.removeItem(0, (BuildContext context, Animation<double> animation) {
+      return const _StatefulListItem(index: insertedItem);
+    }, duration: animationDuration);
+    await tester.pump();
+    await tester.pump(animationDuration + const Duration(milliseconds: 1));
+
+    expect(find.text('item $insertedItem'), findsNothing);
+    // Item 0 has moved back into the first cell of the grid.
+    expect(tester.getTopLeft(find.text('item 0')), Offset.zero);
+    expect(_stateShowingItem(tester, 0), same(stateOfItem0));
+    expect(_stateShowingItem(tester, 1), same(stateOfItem1));
+    expect(_stateShowingItem(tester, 2), same(stateOfItem2));
+  });
+
+  testWidgets('AnimatedGrid creates a new State for items keyed by their index when they shift', (
+    WidgetTester tester,
+  ) async {
+    const insertDuration = Duration(milliseconds: 100);
+    const insertedItem = 3;
+    final items = <int>[0, 1, 2];
+    final gridKey = GlobalKey<AnimatedGridState>();
+
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: AnimatedGrid(
+          key: gridKey,
+          initialItemCount: items.length,
+          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 2),
+          itemBuilder: (BuildContext context, int index, Animation<double> animation) {
+            return _StatefulListItem(key: ValueKey<int>(index), index: items[index]);
+          },
+        ),
+      ),
+    );
+
+    final State stateOfItem0 = _stateShowingItem(tester, 0);
+    final State stateOfItem1 = _stateShowingItem(tester, 1);
+    final State stateOfItem2 = _stateShowingItem(tester, 2);
+
+    items.insert(0, insertedItem);
+    gridKey.currentState!.insertItem(0, duration: insertDuration);
+    await tester.pump();
+    // An animation only completes on the first frame after its duration.
+    await tester.pump(insertDuration + const Duration(milliseconds: 1));
+
+    // The key of each item changed when the item moved to the next index, so
+    // each item has a new State, which shows the item that it was created for.
+    expect(tester.getTopLeft(find.text('item $insertedItem')), Offset.zero);
+    expect(find.text('item 0'), findsOneWidget);
+    expect(find.text('item 1'), findsOneWidget);
+    expect(find.text('item 2'), findsOneWidget);
+    expect(stateOfItem0.mounted, isFalse);
+    expect(stateOfItem1.mounted, isFalse);
+    expect(stateOfItem2.mounted, isFalse);
+  });
+
+  // Regression test for https://github.com/flutter/flutter/issues/153922.
+  testWidgets(
+    'SliverAnimatedGrid with findChildIndexCallback can move an item by removing it and inserting it again with the same key',
+    (WidgetTester tester) async {
+      const removeDuration = Duration(seconds: 10);
+      const partOfRemoveDuration = Duration(milliseconds: 50);
+      const movedItem = 0;
+      const keyOfMovedItem = ValueKey<int>(movedItem);
+      final items = <int>[0, 1, 2];
+      final gridKey = GlobalKey<SliverAnimatedGridState>();
+
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: CustomScrollView(
+            slivers: <Widget>[
+              SliverAnimatedGrid(
+                key: gridKey,
+                initialItemCount: items.length,
+                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 2),
+                itemBuilder: _keyedItemBuilder(items),
+                findChildIndexCallback: _findIndexIn(items),
+              ),
+            ],
+          ),
+        ),
+      );
+
+      final State stateOfMovedItem = _stateOfItem(tester, movedItem);
+      final State stateOfItem1 = _stateOfItem(tester, 1);
+      final State stateOfItem2 = _stateOfItem(tester, 2);
+
+      // Move the first item to the end of the grid. The widget that animates
+      // out has the same key as the item that is inserted.
+      items.removeAt(0);
+      gridKey.currentState!.removeItem(
+        0,
+        _keyedRemovedItemBuilder(movedItem),
+        duration: removeDuration,
+      );
+      await tester.pump();
+      await tester.pump(partOfRemoveDuration);
+      items.add(movedItem);
+      gridKey.currentState!.insertItem(items.length - 1);
+      await tester.pump();
+
+      // The child that animates out keeps the State of the item. The inserted
+      // item is another child, with a new State.
+      expect(tester.takeException(), isNull);
+      final List<State> statesOfMovedItem = tester.stateList(find.byKey(keyOfMovedItem)).toList();
+      expect(statesOfMovedItem, hasLength(2));
+      expect(statesOfMovedItem.first, same(stateOfMovedItem));
+      final State stateOfInsertedItem = statesOfMovedItem.last;
+      expect(_stateOfItem(tester, 1), same(stateOfItem1));
+      expect(_stateOfItem(tester, 2), same(stateOfItem2));
+
+      // Part of the removal has already elapsed, so this frame is past its end.
+      await tester.pump(removeDuration);
+
+      expect(tester.takeException(), isNull);
+      expect(stateOfMovedItem.mounted, isFalse);
+      expect(_stateOfItem(tester, movedItem), same(stateOfInsertedItem));
+      // Item 1 has moved into the first cell of the grid.
+      expect(tester.getTopLeft(find.byKey(const ValueKey<int>(1))), Offset.zero);
+      expect(_stateOfItem(tester, 1), same(stateOfItem1));
+      expect(_stateOfItem(tester, 2), same(stateOfItem2));
+    },
+  );
 }
 
 class _StatefulListItem extends StatefulWidget {
@@ -761,4 +1007,40 @@ class _StatefulListItemState extends State<_StatefulListItem> {
   Widget build(BuildContext context) {
     return Text('item $number');
   }
+}
+
+// Builds a keyed [_StatefulListItem] for the item at the given index of `items`.
+AnimatedItemBuilder _keyedItemBuilder(List<int> items) {
+  return (BuildContext context, int index, Animation<double> animation) {
+    return _StatefulListItem(key: ValueKey<int>(items[index]), index: items[index]);
+  };
+}
+
+// Builds the keyed [_StatefulListItem] for `item` while it animates out.
+AnimatedRemovedItemBuilder _keyedRemovedItemBuilder(int item) {
+  return (BuildContext context, Animation<double> animation) {
+    return _StatefulListItem(key: ValueKey<int>(item), index: item);
+  };
+}
+
+// Returns a callback that maps the key of a [_StatefulListItem] to the index
+// of its item in `items`, or to null if that item is no longer in `items`.
+ChildIndexGetter _findIndexIn(List<int> items) {
+  return (Key key) {
+    final int index = items.indexOf((key as ValueKey<int>).value);
+    return index == -1 ? null : index;
+  };
+}
+
+// The [State] of the [_StatefulListItem] that was built for `item`.
+State _stateOfItem(WidgetTester tester, int item) {
+  return tester.state(find.byKey(ValueKey<int>(item)));
+}
+
+// The [State] of the [_StatefulListItem] that shows `item`, which is the item
+// that the State was created for.
+State _stateShowingItem(WidgetTester tester, int item) {
+  return tester.state(
+    find.ancestor(of: find.text('item $item'), matching: find.byType(_StatefulListItem)),
+  );
 }
