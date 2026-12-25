@@ -7,7 +7,7 @@
 
 #import <Cocoa/Cocoa.h>
 
-#import "flutter/shell/platform/darwin/common/framework/Headers/FlutterBinaryMessenger.h"
+#import "flutter/shell/platform/darwin/common/framework/Headers/FlutterMacros.h"
 #import "flutter/shell/platform/darwin/macos/framework/Headers/FlutterViewController.h"
 
 @class FlutterTextField;
@@ -22,21 +22,133 @@
  */
 - (FlutterViewController*)viewControllerForIdentifier:(FlutterViewIdentifier)viewIdentifier;
 
-@property(nonatomic, readonly) id<FlutterBinaryMessenger> binaryMessenger;
-
 @end
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+// NOLINTBEGIN(google-objc-function-naming)
+
+/// A UTF-16 character range exchanged over FFI.
+///
+/// A negative `location` represents `NSNotFound` / an invalid range.
+typedef struct {
+  int64_t location;
+  int64_t length;
+} FlutterTextInputRange;
+
+/// A rectangle in logical Flutter view coordinates (top-left origin) exchanged
+/// over FFI.
+typedef struct {
+  double x;
+  double y;
+  double width;
+  double height;
+} FlutterTextInputRect;
+
+/// Content type values matching `MacOSTextInputPlatform` in Dart.
+typedef enum {
+  kFlutterTextInputContentTypeNone = 0,
+  kFlutterTextInputContentTypeUsername = 1,
+  kFlutterTextInputContentTypePassword = 2,
+  kFlutterTextInputContentTypeOneTimeCode = 3,
+} FlutterTextInputContentType;
+
+/// Synchronous `NSTextInputClient` callbacks invoked directly on the Dart
+/// isolate via `NativeCallable.isolateLocal`.
+///
+/// All strings and character ranges are in UTF-16 code units.
+typedef struct {
+  /// Returns a newly allocated (calloc/malloc) UTF-16 code-unit buffer for
+  /// `[location, location + length)`, writing the clamped range (whose
+  /// `length` is the number of returned code units) to `out_actual_range`, or
+  /// nullptr if out of bounds / detached. Caller frees the returned buffer.
+  uint16_t* (*get_substring)(int64_t location,
+                             int64_t length,
+                             FlutterTextInputRange* out_actual_range);
+
+  /// Writes the current selection range (UTF-16 code units) to `out_range`, or
+  /// `location = -1` if invalid.
+  void (*get_selected_range)(FlutterTextInputRange* out_range);
+
+  /// Writes the current marked (composing) range (UTF-16 code units) to
+  /// `out_range`, or `location = -1` if not composing.
+  void (*get_marked_range)(FlutterTextInputRange* out_range);
+
+  /// Writes the bounding rect in logical Flutter view coordinates (top-left
+  /// origin) for `[location, location + length)` to `out_rect`. Returns false
+  /// if unavailable.
+  bool (*get_first_rect)(int64_t location, int64_t length, FlutterTextInputRect* out_rect);
+
+  /// Inserts `text` (`text_length` UTF-16 code units), replacing document range
+  /// `[replacement_location, replacement_location + replacement_length)` when
+  /// `replacement_location >= 0` (`-1` represents `NSNotFound`).
+  void (*insert_text)(const uint16_t* text,
+                      int64_t text_length,
+                      int64_t replacement_location,
+                      int64_t replacement_length);
+
+  /// Updates marked (composing) text (`text_length` UTF-16 code units).
+  ///
+  /// `selected_location` / `selected_length` are relative to the start of the
+  /// marked text (`selected_location < 0` represents `NSNotFound`).
+  /// `replacement_location` / `replacement_length` are in the full document
+  /// (`replacement_location < 0` represents `NSNotFound`).
+  void (*set_marked_text)(const uint16_t* text,
+                          int64_t text_length,
+                          int64_t selected_location,
+                          int64_t selected_length,
+                          int64_t replacement_location,
+                          int64_t replacement_length);
+
+  /// Commits/clears the current marked (composing) range.
+  void (*unmark_text)(void);
+
+  /// Dispatches an `NSResponder` selector name (`length` UTF-16 code units,
+  /// including `insertNewline:`).
+  void (*perform_selector)(const uint16_t* selector_name, int64_t length);
+} FlutterTextInputCallbacks;
+
+FLUTTER_DARWIN_EXPORT
+void InternalFlutter_TextInput_Initialize(int64_t engine_id,
+                                          const FlutterTextInputCallbacks* callbacks);
+
+FLUTTER_DARWIN_EXPORT
+void InternalFlutter_TextInput_Dispose(int64_t engine_id);
+
+FLUTTER_DARWIN_EXPORT
+void InternalFlutter_TextInput_Attach(int64_t engine_id,
+                                      int64_t view_id,
+                                      bool enable_autocomplete,
+                                      int32_t content_type);
+
+FLUTTER_DARWIN_EXPORT
+void InternalFlutter_TextInput_Detach(int64_t engine_id);
+
+FLUTTER_DARWIN_EXPORT
+void InternalFlutter_TextInput_Show(int64_t engine_id);
+
+FLUTTER_DARWIN_EXPORT
+void InternalFlutter_TextInput_Hide(int64_t engine_id);
+
+FLUTTER_DARWIN_EXPORT
+void InternalFlutter_TextInput_UpdateConfig(int64_t engine_id,
+                                            bool enable_autocomplete,
+                                            int32_t content_type);
+
+FLUTTER_DARWIN_EXPORT
+void InternalFlutter_TextInput_DiscardMarkedText(int64_t engine_id);
+
+// NOLINTEND(google-objc-function-naming)
+#ifdef __cplusplus
+}
+#endif
+
 /**
- * A plugin to handle text input.
+ * Minimal synchronous FFI bridge between AppKit's `NSTextInputClient` and
+ * Dart's `MacOSTextInputPlatform`.
  *
- * Responsible for bridging the native macOS text input system with the Flutter framework text
- * editing classes, via system channels.
- *
- * This is not an FlutterPlugin since it needs access to FlutterViewController internals, so needs
- * to be managed differently.
- *
- * When accessibility is on, accessibility bridge creates a NSTextField, i.e. FlutterTextField,
- * for every text field in the Flutter. This plugin acts as a field editor for those NSTextField[s].
+ * All text, selection, composing, delta, and geometry state lives in Dart.
  */
 @interface FlutterTextInputPlugin : NSTextView
 
@@ -47,51 +159,14 @@
  */
 @property(nonatomic, weak) FlutterTextField* client;
 
-/**
- * Returns the view controller text input plugin is currently attached to,
- * nil if not attached to any view controller.
- *
- * In case of popup windows, this will be the view controller of the closest
- * window in hierarchy above that can receive keyboard input.
- */
 @property(nonatomic, readonly, weak) FlutterViewController* currentViewController;
 
-/**
- * Initializes a text input plugin that coordinates key event handling with |viewController|.
- */
 - (instancetype)initWithDelegate:(id<FlutterTextInputPluginDelegate>)delegate;
 
-/**
- * Whether this plugin is the first responder of this NSWindow.
- *
- * When accessibility is on, this plugin is set as the first responder to act as the field
- * editor for FlutterTextFields.
- *
- * Returns false if accessibility is off.
- */
 - (BOOL)isFirstResponder;
 
-/**
- * Handles key down events received from the view controller, responding YES if
- * the event was handled.
- *
- * Note, the Apple docs suggest that clients should override essentially all the
- * mouse and keyboard event-handling methods of NSResponder. However, experimentation
- * indicates that only key events are processed by the native layer; Flutter processes
- * mouse events. Additionally, processing both keyUp and keyDown results in duplicate
- * processing of the same keys.
- */
 - (BOOL)handleKeyEvent:(NSEvent*)event;
 
-@end
-
-// Private methods made visible for testing
-@interface FlutterTextInputPlugin (TestMethods)
-- (void)handleMethodCall:(FlutterMethodCall*)call result:(FlutterResult)result;
-- (NSRect)firstRectForCharacterRange:(NSRange)range actualRange:(NSRangePointer)actualRange;
-- (NSDictionary*)editingState;
-@property(nonatomic) NSTextInputContext* textInputContext;
-@property(readwrite, nonatomic) NSString* customRunLoopMode;
 @end
 
 #endif  // FLUTTER_SHELL_PLATFORM_DARWIN_MACOS_FRAMEWORK_SOURCE_FLUTTERTEXTINPUTPLUGIN_H_
