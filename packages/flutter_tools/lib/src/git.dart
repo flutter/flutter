@@ -54,8 +54,23 @@ interface class Git {
     'GIT_COMMON_DIR',
   };
 
+  /// Builds the environment for a Git child process.
+  ///
+  /// Parent environment inheritance is disabled for Git commands (see [run]),
+  /// so the environment of the child is assembled here: the parent environment
+  /// is copied first, the caller's [environment] is applied on top of it, and
+  /// repository-context variables are removed from the result.
+  ///
+  /// This relies on neither source alone. Previously the environment was
+  /// `environment ?? _platform.environment`, which was enough because the child
+  /// inherited the rest of the parent environment. With inheritance disabled,
+  /// a caller that passes a single override (for example `{'LC_ALL': 'C'}`)
+  /// would otherwise lose `PATH`, `HOME` and every other variable Git needs.
+  /// Copying the parent environment first preserves what the child used to
+  /// inherit, and applying [environment] afterwards preserves the previous
+  /// override semantics, where a caller-supplied value wins over the parent's.
   Map<String, String> _filterEnvironment(Map<String, String>? environment) {
-    final result = Map<String, String>.from(environment ?? _platform.environment);
+    final result = <String, String>{..._platform.environment, ...?environment};
     result.removeWhere(
       // Doing toUpperCase because windows environment vars are case-insensitive
       (String key, String value) => _kGitEnvironmentVariables.contains(key.toUpperCase()),
@@ -72,6 +87,9 @@ interface class Git {
   ///
   /// - [arguments] does _not_ include the executable (it is implicit);
   /// - [environment] may include additional (implicit) platform-specific variables
+  ///
+  /// Repository-context variables are removed from the full parent environment,
+  /// and parent inheritance is disabled so those variables cannot be reintroduced.
   Future<RunResult> run(
     List<String> arguments, {
     bool throwOnError = false,
@@ -89,6 +107,7 @@ interface class Git {
       workingDirectory: workingDirectory,
       allowReentrantFlutter: allowReentrantFlutter,
       environment: _filterEnvironment(environment),
+      includeParentEnvironment: false,
       timeout: timeout,
       timeoutRetries: timeoutRetries,
     );
@@ -100,6 +119,9 @@ interface class Git {
   ///
   /// - [arguments] does _not_ include the executable (it is implicit);
   /// - [environment] may include additional (implicit) platform-specific variables
+  ///
+  /// Repository-context variables are removed from the full parent environment,
+  /// and parent inheritance is disabled so those variables cannot be reintroduced.
   RunResult runSync(
     List<String> arguments, {
     bool throwOnError = false,
@@ -119,6 +141,7 @@ interface class Git {
       hideStdout: hideStdout,
       workingDirectory: workingDirectory,
       environment: _filterEnvironment(environment),
+      includeParentEnvironment: false,
       allowReentrantFlutter: allowReentrantFlutter,
       encoding: encoding,
     );
@@ -130,6 +153,9 @@ interface class Git {
   ///
   /// - [arguments] does _not_ include the executable (it is implicit);
   /// - [environment] may include additional (implicit) platform-specific variables
+  ///
+  /// Repository-context variables are removed from the full parent environment,
+  /// and parent inheritance is disabled so those variables cannot be reintroduced.
   Future<int> stream(
     List<String> arguments, {
     String? workingDirectory,
@@ -152,6 +178,7 @@ interface class Git {
       stdoutErrorMatcher: stdoutErrorMatcher,
       mapFunction: mapFunction,
       environment: _filterEnvironment(environment),
+      includeParentEnvironment: false,
     );
   }
 
