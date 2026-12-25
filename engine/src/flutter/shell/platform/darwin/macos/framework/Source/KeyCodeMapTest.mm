@@ -38,5 +38,28 @@ TEST(KeyMappingTest, HasExpectedValues) {
       std::find(kLayoutGoals.begin(), kLayoutGoals.end(), LayoutGoal{0x0a, 0x200000020, false}),
       kLayoutGoals.end());
 }
+
+TEST(KeyMappingTest, ModifierFlagsMatchIOKitMasks) {
+  EXPECT_EQ(kModifierFlagControlLeft, 0x0001);
+  EXPECT_EQ(kModifierFlagShiftLeft, 0x0002);
+  EXPECT_EQ(kModifierFlagShiftRight, 0x0004);
+  EXPECT_EQ(kModifierFlagMetaLeft, 0x0008);
+  EXPECT_EQ(kModifierFlagMetaRight, 0x0010);
+  EXPECT_EQ(kModifierFlagAltLeft, 0x0020);
+  EXPECT_EQ(kModifierFlagAltRight, 0x0040);
+  EXPECT_EQ(kModifierFlagControlRight, 0x2000);
+
+  EXPECT_EQ([keyCodeToModifierFlag count], 8u);
+  EXPECT_EQ([modifierFlagToKeyCode count], 8u);
+  for (NSNumber* keyCode in keyCodeToModifierFlag) {
+    NSNumber* flag = keyCodeToModifierFlag[keyCode];
+    ASSERT_NE(flag, nil);
+    EXPECT_TRUE([modifierFlagToKeyCode[flag] isEqualToNumber:keyCode]);
+  }
+  EXPECT_EQ([keyCodeToModifierFlag[@0x3b] unsignedLongValue],
+            static_cast<NSUInteger>(kModifierFlagControlLeft));
+  EXPECT_EQ([keyCodeToModifierFlag[@0x3e] unsignedLongValue],
+            static_cast<NSUInteger>(kModifierFlagControlRight));
+}
 }  // namespace testing
 }  // namespace flutter
