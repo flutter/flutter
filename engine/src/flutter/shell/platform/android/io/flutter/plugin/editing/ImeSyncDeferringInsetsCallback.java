@@ -9,6 +9,7 @@ import static io.flutter.Build.API_LEVELS;
 import android.annotation.SuppressLint;
 import android.graphics.Insets;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.WindowInsets;
 import android.view.WindowInsetsAnimation;
 import androidx.annotation.Keep;
@@ -35,7 +36,7 @@ import java.util.List;
 //    onApplyWindowInsets call, deferring its direct application.
 // 3. ANIMATING: During animation progress (onProgress), the state machine calculates mathematically
 //    continuous insets interpolated from start to target, dispatching per-frame insets directly to
-//    the view.
+//    the view and its child views, such as platform views.
 // 4. SETTLING / ON-END: Upon animation completion (onEnd), the state machine transitions to IDLE
 //    and dispatches the deferred target WindowInsets to the view.
 @VisibleForTesting
@@ -265,10 +266,30 @@ class ImeSyncDeferringInsetsCallback {
       // as if they were a non-animation inset change and cache it for re-dispatch in
       // onEnd instead.
       if (view != null) {
-        view.onApplyWindowInsets(builder.build());
+        WindowInsets animatedInsets = builder.build();
+        view.onApplyWindowInsets(animatedInsets);
+        dispatchInsetsToChildren(view, animatedInsets);
       }
       currentImeBottom = animatedImeBottom;
       return insets;
+    }
+
+    // Calling onApplyWindowInsets on the view skips its children. They have to be notified
+    // separately so that platform views follow the animation instead of jumping to the settled
+    // insets in onEnd.
+    //
+    // The result of onApplyWindowInsets can't be used to tell if the view consumed the insets: when
+    // called directly, it dispatches back to this class's listener, which consumes them. A view
+    // that fits system windows consumes the settled insets, so its children don't get animated
+    // insets either.
+    private void dispatchInsetsToChildren(View view, WindowInsets insets) {
+      if (!(view instanceof ViewGroup) || view.getFitsSystemWindows()) {
+        return;
+      }
+      ViewGroup viewGroup = (ViewGroup) view;
+      for (int i = 0; i < viewGroup.getChildCount(); i++) {
+        viewGroup.getChildAt(i).dispatchApplyWindowInsets(insets);
+      }
     }
 
     void onEnd(View view, WindowInsetsAnimation animation) {
