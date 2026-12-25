@@ -320,10 +320,10 @@ abstract final class WebOptions {
         'Whether to allow the deprecated JS interop libraries (such as '
         '"dart:html", "dart:js", and "dart:js_util") when compiling to '
         'JavaScript.\n'
-        'With "--no-deprecated-js-interop", importing these libraries is a '
-        'compile-time error and conditional imports on them resolve to false. '
-        'Use this to find code that still needs to migrate to "package:web" '
-        'and "dart:js_interop".\n'
+        'By default, importing these libraries is a compile-time error and '
+        'conditional imports on them resolve to false. Pass '
+        '"--deprecated-js-interop" to temporarily opt back in while migrating '
+        'to "package:web" and "dart:js_interop".\n'
         'If not specified, the Dart compiler default is used. '
         'Has no effect when compiling to WebAssembly.',
     verboseOnly: true,
