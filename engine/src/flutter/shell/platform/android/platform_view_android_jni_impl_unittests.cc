@@ -313,6 +313,7 @@ TEST_F(PlatformViewAndroidJNIImplTest, SetViewportMetricsEmptyArrays) {
 
   Settings settings;
   settings.enable_software_rendering = false;
+  settings.enable_android_performance_hints = false;
   auto jni = std::make_shared<JNIMock>();
   auto holder = std::make_unique<AndroidShellHolder>(
       settings, jni, AndroidRenderingAPI::kImpellerOpenGLES);

@@ -140,18 +140,10 @@ bool AndroidPerformanceHintManager::ShouldUseAdpf(int api_level,
           hwui_prop == "on" || hwui_prop == "true");
 }
 
-std::unique_ptr<AndroidPerformanceHintManager>
-AndroidPerformanceHintManager::Create(const std::vector<int32_t>& tids,
-                                      int64_t target_duration_ns) {
-  // Reject bad inputs before querying system properties or opening
-  // libandroid.so.
-  if (!ValidateCreateArgs(tids, target_duration_ns)) {
-    return nullptr;
-  }
-
+bool AndroidPerformanceHintManager::IsSupportedOnDevice() {
   const int api_level = android_get_device_api_level();
   if (api_level < kMinAdpfApiLevel) {
-    return nullptr;
+    return false;
   }
 
   char prop_value[PROP_VALUE_MAX] = {};
@@ -161,7 +153,19 @@ AndroidPerformanceHintManager::Create(const std::vector<int32_t>& tids,
       prop_value,
       prop_len > 0 ? static_cast<size_t>(std::min(prop_len, PROP_VALUE_MAX - 1))
                    : 0u);
-  if (!ShouldUseAdpf(api_level, hwui_prop)) {
+  return ShouldUseAdpf(api_level, hwui_prop);
+}
+
+std::unique_ptr<AndroidPerformanceHintManager>
+AndroidPerformanceHintManager::Create(const std::vector<int32_t>& tids,
+                                      int64_t target_duration_ns) {
+  // Reject bad inputs before querying system properties or opening
+  // libandroid.so.
+  if (!ValidateCreateArgs(tids, target_duration_ns)) {
+    return nullptr;
+  }
+
+  if (!IsSupportedOnDevice()) {
     return nullptr;
   }
 
