@@ -115,6 +115,21 @@ NSEvent* keyEvent(NSEventType type,
                            keyCode:keyCode];
 }
 
+void ExpectKeyEvent(TestKeyEvent* testEvent,
+                    FlutterKeyEventType type,
+                    uint64_t physical,
+                    uint64_t logical,
+                    const char* character,
+                    bool synthesized) {
+  FlutterKeyEvent* event = testEvent.data;
+  ASSERT_NE(event, nullptr);
+  EXPECT_EQ(event->type, type);
+  EXPECT_EQ(event->physical, physical);
+  EXPECT_EQ(event->logical, logical);
+  EXPECT_STREQ(event->character, character);
+  EXPECT_EQ(event->synthesized, synthesized);
+}
+
 }  // namespace
 
 // Test the most basic key events.
@@ -806,7 +821,8 @@ TEST(FlutterEmbedderKeyResponderUnittests, IdentifyLeftAndRightModifiers) {
 // Regression test for https://github.com/flutter/flutter/issues/148936.
 TEST(FlutterEmbedderKeyResponderUnittests, IdentifyLeftAndRightControlModifiers) {
   __block NSMutableArray<TestKeyEvent*>* events = [[NSMutableArray<TestKeyEvent*> alloc] init];
-  FlutterKeyEvent* event;
+  id noopCallback = ^(BOOL handled) {
+  };
 
   FlutterEmbedderKeyResponder* responder = [[FlutterEmbedderKeyResponder alloc]
       initWithSendEvent:^(const FlutterKeyEvent& event, _Nullable FlutterKeyEventCallback callback,
@@ -819,124 +835,69 @@ TEST(FlutterEmbedderKeyResponderUnittests, IdentifyLeftAndRightControlModifiers)
   // Press ControlLeft (NX_CONTROLMASK | NX_DEVICELCTLKEYMASK | NX_NONCOALSESCEDMASK = 0x40101).
   [responder
       handleEvent:keyEvent(NSEventTypeFlagsChanged, 0x40101, @"", @"", FALSE, kKeyCodeControlLeft)
-         callback:^(BOOL handled){
-         }];
-
+         callback:noopCallback];
   ASSERT_EQ([events count], 1u);
-  event = [events lastObject].data;
-  ASSERT_NE(event, nullptr);
-  EXPECT_EQ(event->type, kFlutterKeyEventTypeDown);
-  EXPECT_EQ(event->physical, kPhysicalControlLeft);
-  EXPECT_EQ(event->logical, kLogicalControlLeft);
-  EXPECT_STREQ(event->character, nullptr);
-  EXPECT_EQ(event->synthesized, false);
-  [[events lastObject] respond:TRUE];
-
+  ExpectKeyEvent(events[0], kFlutterKeyEventTypeDown, kPhysicalControlLeft, kLogicalControlLeft,
+                 nullptr, false);
+  [events[0] respond:TRUE];
   [events removeAllObjects];
 
-  // Press ControlRight while holding ControlLeft
-  // (NX_CONTROLMASK | NX_DEVICERCTLKEYMASK | NX_DEVICELCTLKEYMASK | NX_NONCOALSESCEDMASK =
-  // 0x42101).
+  // Press ControlRight while holding ControlLeft (0x42101).
   [responder
       handleEvent:keyEvent(NSEventTypeFlagsChanged, 0x42101, @"", @"", FALSE, kKeyCodeControlRight)
-         callback:^(BOOL handled){
-         }];
-
+         callback:noopCallback];
   ASSERT_EQ([events count], 1u);
-  event = [events lastObject].data;
-  ASSERT_NE(event, nullptr);
-  EXPECT_EQ(event->type, kFlutterKeyEventTypeDown);
-  EXPECT_EQ(event->physical, kPhysicalControlRight);
-  EXPECT_EQ(event->logical, kLogicalControlRight);
-  EXPECT_STREQ(event->character, nullptr);
-  EXPECT_EQ(event->synthesized, false);
-  [[events lastObject] respond:TRUE];
-
+  ExpectKeyEvent(events[0], kFlutterKeyEventTypeDown, kPhysicalControlRight, kLogicalControlRight,
+                 nullptr, false);
+  [events[0] respond:TRUE];
   [events removeAllObjects];
 
   // Release ControlLeft while still holding ControlRight (0x42100).
   [responder
       handleEvent:keyEvent(NSEventTypeFlagsChanged, 0x42100, @"", @"", FALSE, kKeyCodeControlLeft)
-         callback:^(BOOL handled){
-         }];
-
+         callback:noopCallback];
   ASSERT_EQ([events count], 1u);
-  event = [events lastObject].data;
-  ASSERT_NE(event, nullptr);
-  EXPECT_EQ(event->type, kFlutterKeyEventTypeUp);
-  EXPECT_EQ(event->physical, kPhysicalControlLeft);
-  EXPECT_EQ(event->logical, kLogicalControlLeft);
-  EXPECT_STREQ(event->character, nullptr);
-  EXPECT_EQ(event->synthesized, false);
-  [[events lastObject] respond:TRUE];
-
+  ExpectKeyEvent(events[0], kFlutterKeyEventTypeUp, kPhysicalControlLeft, kLogicalControlLeft,
+                 nullptr, false);
+  [events[0] respond:TRUE];
   [events removeAllObjects];
 
-  // Press 'a' while holding ControlRight (0x42100).
+  // Press and release 'a' while holding ControlRight (0x42100).
   [responder handleEvent:keyEvent(NSEventTypeKeyDown, 0x42100, @"\x01", @"a", FALSE, kKeyCodeKeyA)
-                callback:^(BOOL handled){
-                }];
-
+                callback:noopCallback];
   ASSERT_EQ([events count], 1u);
-  event = [events lastObject].data;
-  ASSERT_NE(event, nullptr);
-  EXPECT_EQ(event->type, kFlutterKeyEventTypeDown);
-  EXPECT_EQ(event->physical, kPhysicalKeyA);
-  EXPECT_EQ(event->logical, kLogicalKeyA);
-  EXPECT_STREQ(event->character, "\x01");
-  EXPECT_EQ(event->synthesized, false);
+  ExpectKeyEvent(events[0], kFlutterKeyEventTypeDown, kPhysicalKeyA, kLogicalKeyA, "\x01", false);
   NSDictionary* pressedState = [responder getPressedState];
   EXPECT_EQ([pressedState count], 2u);
   EXPECT_EQ([pressedState[@(kPhysicalControlRight)] unsignedLongLongValue], kLogicalControlRight);
   EXPECT_EQ([pressedState[@(kPhysicalKeyA)] unsignedLongLongValue], kLogicalKeyA);
-  [[events lastObject] respond:TRUE];
-
+  [events[0] respond:TRUE];
   [events removeAllObjects];
 
-  // Release 'a' while holding ControlRight (0x42100).
   [responder handleEvent:keyEvent(NSEventTypeKeyUp, 0x42100, @"\x01", @"a", FALSE, kKeyCodeKeyA)
-                callback:^(BOOL handled){
-                }];
-
+                callback:noopCallback];
   ASSERT_EQ([events count], 1u);
-  event = [events lastObject].data;
-  ASSERT_NE(event, nullptr);
-  EXPECT_EQ(event->type, kFlutterKeyEventTypeUp);
-  EXPECT_EQ(event->physical, kPhysicalKeyA);
-  EXPECT_EQ(event->logical, kLogicalKeyA);
-  EXPECT_STREQ(event->character, nullptr);
-  EXPECT_EQ(event->synthesized, false);
-  [[events lastObject] respond:TRUE];
-
+  ExpectKeyEvent(events[0], kFlutterKeyEventTypeUp, kPhysicalKeyA, kLogicalKeyA, nullptr, false);
+  [events[0] respond:TRUE];
   [events removeAllObjects];
 
   // Release ControlRight (0x100).
   [responder
       handleEvent:keyEvent(NSEventTypeFlagsChanged, 0x100, @"", @"", FALSE, kKeyCodeControlRight)
-         callback:^(BOOL handled){
-         }];
-
+         callback:noopCallback];
   ASSERT_EQ([events count], 1u);
-  event = [events lastObject].data;
-  ASSERT_NE(event, nullptr);
-  EXPECT_EQ(event->type, kFlutterKeyEventTypeUp);
-  EXPECT_EQ(event->physical, kPhysicalControlRight);
-  EXPECT_EQ(event->logical, kLogicalControlRight);
-  EXPECT_STREQ(event->character, nullptr);
-  EXPECT_EQ(event->synthesized, false);
+  ExpectKeyEvent(events[0], kFlutterKeyEventTypeUp, kPhysicalControlRight, kLogicalControlRight,
+                 nullptr, false);
   EXPECT_EQ([[responder getPressedState] count], 0u);
-  [[events lastObject] respond:TRUE];
-
-  [events removeAllObjects];
+  [events[0] respond:TRUE];
 }
 
 TEST(FlutterEmbedderKeyResponderUnittests, SynthesizeMissedRightControlInNormalEvents) {
   __block NSMutableArray<TestKeyEvent*>* events = [[NSMutableArray<TestKeyEvent*> alloc] init];
-  __block BOOL last_handled = TRUE;
+  __block BOOL last_handled = FALSE;
   id keyEventCallback = ^(BOOL handled) {
     last_handled = handled;
   };
-  FlutterKeyEvent* event;
 
   FlutterEmbedderKeyResponder* responder = [[FlutterEmbedderKeyResponder alloc]
       initWithSendEvent:^(const FlutterKeyEvent& event, _Nullable FlutterKeyEventCallback callback,
@@ -948,63 +909,31 @@ TEST(FlutterEmbedderKeyResponderUnittests, SynthesizeMissedRightControlInNormalE
 
   // In:  (RControl down), A down,           (RControl up), A up
   // Out:                  *RC down & A down,               *RC up & A up
-  last_handled = FALSE;
   [responder handleEvent:keyEvent(NSEventTypeKeyDown, 0x42100, @"\x01", @"a", FALSE, kKeyCodeKeyA)
                 callback:keyEventCallback];
-
   ASSERT_EQ([events count], 2u);
-  event = [events firstObject].data;
-  ASSERT_NE(event, nullptr);
-  EXPECT_EQ(event->type, kFlutterKeyEventTypeDown);
-  EXPECT_EQ(event->physical, kPhysicalControlRight);
-  EXPECT_EQ(event->logical, kLogicalControlRight);
-  EXPECT_STREQ(event->character, nullptr);
-  EXPECT_EQ(event->synthesized, true);
-  EXPECT_FALSE([[events firstObject] hasCallback]);
-
-  event = [events lastObject].data;
-  ASSERT_NE(event, nullptr);
-  EXPECT_EQ(event->type, kFlutterKeyEventTypeDown);
-  EXPECT_EQ(event->physical, kPhysicalKeyA);
-  EXPECT_EQ(event->logical, kLogicalKeyA);
-  EXPECT_STREQ(event->character, "\x01");
-  EXPECT_EQ(event->synthesized, false);
-  EXPECT_TRUE([[events lastObject] hasCallback]);
-
+  ExpectKeyEvent(events[0], kFlutterKeyEventTypeDown, kPhysicalControlRight, kLogicalControlRight,
+                 nullptr, true);
+  EXPECT_FALSE([events[0] hasCallback]);
+  ExpectKeyEvent(events[1], kFlutterKeyEventTypeDown, kPhysicalKeyA, kLogicalKeyA, "\x01", false);
+  EXPECT_TRUE([events[1] hasCallback]);
   EXPECT_EQ(last_handled, FALSE);
-  [[events lastObject] respond:TRUE];
+  [events[1] respond:TRUE];
   EXPECT_EQ(last_handled, TRUE);
-
   [events removeAllObjects];
 
   last_handled = FALSE;
   [responder handleEvent:keyEvent(NSEventTypeKeyUp, 0x100, @"a", @"a", FALSE, kKeyCodeKeyA)
                 callback:keyEventCallback];
-
   ASSERT_EQ([events count], 2u);
-  event = [events firstObject].data;
-  ASSERT_NE(event, nullptr);
-  EXPECT_EQ(event->type, kFlutterKeyEventTypeUp);
-  EXPECT_EQ(event->physical, kPhysicalControlRight);
-  EXPECT_EQ(event->logical, kLogicalControlRight);
-  EXPECT_STREQ(event->character, nullptr);
-  EXPECT_EQ(event->synthesized, true);
-  EXPECT_FALSE([[events firstObject] hasCallback]);
-
-  event = [events lastObject].data;
-  ASSERT_NE(event, nullptr);
-  EXPECT_EQ(event->type, kFlutterKeyEventTypeUp);
-  EXPECT_EQ(event->physical, kPhysicalKeyA);
-  EXPECT_EQ(event->logical, kLogicalKeyA);
-  EXPECT_STREQ(event->character, nullptr);
-  EXPECT_EQ(event->synthesized, false);
-  EXPECT_TRUE([[events lastObject] hasCallback]);
-
+  ExpectKeyEvent(events[0], kFlutterKeyEventTypeUp, kPhysicalControlRight, kLogicalControlRight,
+                 nullptr, true);
+  EXPECT_FALSE([events[0] hasCallback]);
+  ExpectKeyEvent(events[1], kFlutterKeyEventTypeUp, kPhysicalKeyA, kLogicalKeyA, nullptr, false);
+  EXPECT_TRUE([events[1] hasCallback]);
   EXPECT_EQ(last_handled, FALSE);
-  [[events lastObject] respond:TRUE];
+  [events[1] respond:TRUE];
   EXPECT_EQ(last_handled, TRUE);
-
-  [events removeAllObjects];
 }
 
 // Process various cases where pair modifier key events are missed, and the
