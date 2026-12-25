@@ -14,6 +14,7 @@ import 'android/java.dart';
 import 'base/file_system.dart';
 import 'base/logger.dart';
 import 'base/process.dart';
+import 'build_info.dart';
 import 'context/tool_context.dart';
 import 'device.dart';
 import 'experimental/extension_device_manager.dart';
@@ -215,7 +216,7 @@ class EmulatorManager {
         error:
             'No suitable Android AVD system images are available. You may need to install these'
             ' using sdkmanager, for example:\n'
-            '  sdkmanager "system-images;android-27;google_apis_playstore;x86"',
+            '  sdkmanager "system-images;android-36;google_apis_playstore;${_preferredImageArch.androidArchName}"',
       );
     }
 
@@ -268,7 +269,8 @@ class EmulatorManager {
 
     final List<String> availableDevices = runResult.stdout
         .split('\n')
-        .where((String l) => preferredDevices.contains(l.trim()))
+        .map((String line) => line.trim())
+        .where(preferredDevices.contains)
         .toList();
 
     for (final String device in preferredDevices) {
@@ -279,6 +281,10 @@ class EmulatorManager {
     return null;
   }
 
+  CpuArch get _preferredImageArch =>
+      _toolContext.os.hostPlatform.cpuArch == CpuArch.arm64 ? CpuArch.arm64 : CpuArch.x64;
+
+  // Matches the API level in a system image ID, e.g. ";android-36;".
   static final _androidApiVersion = RegExp(r';android-(\d+);');
 
   Future<String?> _getPreferredSdkId(String avdManagerPath) async {
@@ -290,32 +296,32 @@ class EmulatorManager {
       environment: _java?.environment,
     );
 
-    // Get the list of IDs that match our criteria
+    // Exclude unsupported x86 images before comparing API levels.
     final List<String> availableIDs = runResult.stderr
         .split('\n')
-        .where((String l) => _androidApiVersion.hasMatch(l))
-        .where((String l) => l.contains('system-images'))
-        .where((String l) => l.contains('google_apis_playstore'))
+        .map((String line) => line.trim())
+        .where((String id) => _androidApiVersion.hasMatch(id))
+        .where((String id) => id.contains('system-images') && id.contains('google_apis_playstore'))
+        .where((String id) => !id.endsWith(';x86'))
         .toList();
-
-    final List<int> availableApiVersions = availableIDs
-        .map<String>((String id) => _androidApiVersion.firstMatch(id)!.group(1)!)
-        .map<int>((String apiVersion) => int.parse(apiVersion))
-        .toList();
-
-    // Get the highest Android API version or whats left
-    final int apiVersion = availableApiVersions.isNotEmpty
-        ? availableApiVersions.reduce(math.max)
-        : -1; // Don't match below
-
-    // We're out of preferences, we just have to return the first one with the high
-    // API version.
-    for (final id in availableIDs) {
-      if (id.contains(';android-$apiVersion;')) {
-        return id;
-      }
+    if (availableIDs.isEmpty) {
+      return null;
     }
-    return null;
+
+    final int apiVersion = availableIDs
+        .map((String id) => int.parse(_androidApiVersion.firstMatch(id)!.group(1)!))
+        .reduce(math.max);
+    final Iterable<String> latestImages = availableIDs.where(
+      (String id) => id.contains(';android-$apiVersion;'),
+    );
+    final String preferredAbi = _preferredImageArch.androidArchName;
+    return latestImages.firstWhere(
+      (String id) => id.endsWith(';$preferredAbi'),
+      orElse: () => latestImages.firstWhere(
+        (String id) => id.endsWith(';arm64-v8a') || id.endsWith(';x86_64'),
+        orElse: () => latestImages.first,
+      ),
+    );
   }
 
   /// Whether we're capable of listing any emulators given the current environment configuration.
