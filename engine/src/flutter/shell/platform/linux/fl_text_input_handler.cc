@@ -158,13 +158,20 @@ static void im_preedit_changed_cb(FlTextInputHandler* self) {
   gint cursor_offset = 0;
   gtk_im_context_get_preedit_string(self->im_context, &buf, nullptr,
                                     &cursor_offset);
+  // GTK gives the cursor in characters; the model uses UTF-16 code units.
+  size_t cursor = 0;
+  const gchar* p = buf;
+  for (gint i = 0; i < cursor_offset && *p != '\0'; i++) {
+    cursor += g_utf8_get_char(p) > 0xFFFF ? 2 : 1;
+    p = g_utf8_next_char(p);
+  }
   if (self->text_model->composing()) {
-    cursor_offset += self->text_model->composing_range().start();
+    cursor += self->text_model->composing_range().start();
   } else {
-    cursor_offset += self->text_model->selection().start();
+    cursor += self->text_model->selection().start();
   }
   self->text_model->UpdateComposingText(buf);
-  self->text_model->SetSelection(flutter::TextRange(cursor_offset));
+  self->text_model->SetSelection(flutter::TextRange(cursor));
 
   if (self->enable_delta_model) {
     std::string text(buf);

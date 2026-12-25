@@ -2,7 +2,9 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+#include <string>
 #include <utility>
+#include <vector>
 
 #include "flutter/shell/platform/linux/fl_binary_messenger_private.h"
 #include "flutter/shell/platform/linux/fl_method_codec_private.h"
@@ -527,6 +529,250 @@ TEST_F(FlTextInputHandlerTest, Composing) {
   g_signal_emit_by_name(fl_text_input_handler_get_im_context(handler),
                         "preedit-end", nullptr);
   EXPECT_EQ(call_count, 3);
+}
+
+// Keeps the arguments of the last method call in |user_data| (a FlValue**).
+static FlMethodResponse* record_last_state(FlMockBinaryMessenger* messenger,
+                                           GTask* task,
+                                           const gchar* name,
+                                           FlValue* args,
+                                           gpointer user_data) {
+  FlValue** last_state = static_cast<FlValue**>(user_data);
+  g_clear_pointer(last_state, fl_value_unref);
+  *last_state = fl_value_ref(args);
+  return FL_METHOD_RESPONSE(fl_method_success_response_new(nullptr));
+}
+
+TEST_F(FlTextInputHandlerTest, PreeditCursorIsUtf16) {
+  struct Case {
+    std::string description;
+    const gchar* text;
+    int selection;
+    const gchar* preedit;
+    gint cursor;
+    EditingState expected;
+  };
+  // U+1F600 is one character and two UTF-16 code units. GTK gives the
+  // cursor in characters.
+  const Case cases[] = {
+      {"positive: ASCII",
+       "",
+       0,
+       "abc",
+       3,
+       {.text = "abc",
+        .selection_base = 3,
+        .selection_extent = 3,
+        .composing_base = 0,
+        .composing_extent = 3}},
+      {"positive: emoji, cursor after",
+       "",
+       0,
+       "\U0001F600",
+       1,
+       {.text = "\U0001F600",
+        .selection_base = 2,
+        .selection_extent = 2,
+        .composing_base = 0,
+        .composing_extent = 2}},
+      {"boundary: emoji, cursor before",
+       "",
+       0,
+       "\U0001F600",
+       0,
+       {.text = "\U0001F600",
+        .selection_base = 0,
+        .selection_extent = 0,
+        .composing_base = 0,
+        .composing_extent = 2}},
+      {"boundary: emoji then ASCII, cursor between",
+       "",
+       0,
+       "\U0001F600a",
+       1,
+       {.text = "\U0001F600a",
+        .selection_base = 2,
+        .selection_extent = 2,
+        .composing_base = 0,
+        .composing_extent = 3}},
+      {"positive: two-byte UTF-8",
+       "",
+       0,
+       "é",
+       1,
+       {.text = "é",
+        .selection_base = 1,
+        .selection_extent = 1,
+        .composing_base = 0,
+        .composing_extent = 1}},
+      {"boundary: emoji after existing text",
+       "x",
+       1,
+       "\U0001F600",
+       1,
+       {.text = "x\U0001F600",
+        .selection_base = 3,
+        .selection_extent = 3,
+        .composing_base = 1,
+        .composing_extent = 3}},
+      {"corner: two emoji, cursor between",
+       "",
+       0,
+       "\U0001F600\U0001F600",
+       1,
+       {.text = "\U0001F600\U0001F600",
+        .selection_base = 2,
+        .selection_extent = 2,
+        .composing_base = 0,
+        .composing_extent = 4}},
+      {"negative: cursor before start of preedit",
+       "x",
+       1,
+       "ab",
+       -1,
+       {.text = "xab",
+        .selection_base = 1,
+        .selection_extent = 1,
+        .composing_base = 1,
+        .composing_extent = 3}},
+      {"corner: cursor after end of preedit",
+       "",
+       0,
+       "ab",
+       5,
+       {.text = "ab",
+        .selection_base = 2,
+        .selection_extent = 2,
+        .composing_base = 0,
+        .composing_extent = 2}},
+  };
+
+  FlValue* last_state = nullptr;
+  fl_mock_binary_messenger_set_json_method_channel(
+      messenger, "flutter/textinput", record_last_state, &last_state);
+
+  GtkIMContext* im_context = fl_text_input_handler_get_im_context(handler);
+  for (const Case& c : cases) {
+    set_editing_state(messenger, {
+                                     .text = c.text,
+                                     .selection_base = c.selection,
+                                     .selection_extent = c.selection,
+                                 });
+    EXPECT_CALL(mock_gtk, gtk_im_context_get_preedit_string(
+                              ::testing::_, ::testing::A<gchar**>(),
+                              ::testing::_, ::testing::A<gint*>()))
+        .WillOnce(
+            ::testing::DoAll(::testing::SetArgPointee<1>(g_strdup(c.preedit)),
+                             ::testing::SetArgPointee<3>(c.cursor)));
+    g_signal_emit_by_name(im_context, "preedit-start", nullptr);
+    g_signal_emit_by_name(im_context, "preedit-changed", nullptr);
+    g_autoptr(FlValue) expected =
+        build_list({fl_value_new_int(-1), build_editing_state(c.expected)});
+    g_autofree gchar* actual =
+        last_state ? fl_value_to_string(last_state) : g_strdup("null");
+    ASSERT_NE(last_state, nullptr) << c.description;
+    EXPECT_TRUE(fl_value_equal(last_state, expected))
+        << c.description << ": " << actual;
+    g_signal_emit_by_name(im_context, "preedit-end", nullptr);
+  }
+  g_clear_pointer(&last_state, fl_value_unref);
+}
+
+TEST_F(FlTextInputHandlerTest, PreeditCursorIsUtf16AcrossUpdates) {
+  struct Update {
+    const gchar* preedit;
+    gint cursor;
+    int expected_selection;
+    int expected_composing_base;
+    int expected_composing_extent;
+  };
+  struct Case {
+    std::string description;
+    const gchar* text;
+    int selection;
+    std::vector<Update> updates;
+  };
+  // Each update is one preedit-changed signal. The composing range starts at
+  // the selection, so the cursor is added to a nonzero offset. The expected
+  // values are UTF-16 code units. Each case runs without and with
+  // enableDeltaModel. There is no invalid input, so there is no negative
+  // case.
+  const Case cases[] = {
+      {"positive: ASCII, two updates",
+       "xy",
+       2,
+       {{"a", 1, 3, 2, 3}, {"ab", 2, 4, 2, 4}}},
+      {"positive: emoji, then emoji and ASCII",
+       "xy",
+       1,
+       {{"\U0001F600", 1, 3, 1, 3}, {"\U0001F600b", 2, 4, 1, 4}}},
+      {"boundary: cursor moves back inside the preedit",
+       "x",
+       1,
+       {{"\U0001F600\U0001F600", 2, 5, 1, 5},
+        {"\U0001F600\U0001F600", 1, 3, 1, 5}}},
+      {"boundary: cursor at start of the preedit",
+       "x",
+       1,
+       {{"\U0001F600", 0, 1, 1, 3}, {"\U0001F600", 1, 3, 1, 3}}},
+      {"corner: offset after an emoji in the text",
+       "\U0001F600",
+       2,
+       {{"\U0001F600", 1, 4, 2, 4}, {"\U0001F600\U0001F600", 2, 6, 2, 6}}},
+  };
+
+  FlValue* last_state = nullptr;
+  fl_mock_binary_messenger_set_json_method_channel(
+      messenger, "flutter/textinput", record_last_state, &last_state);
+
+  // Returns the state map from updateEditingState, or the first delta from
+  // updateEditingStateWithDeltas.
+  auto get_state = [](FlValue* args) -> FlValue* {
+    FlValue* state = fl_value_get_list_value(args, 1);
+    FlValue* deltas = fl_value_lookup_string(state, "deltas");
+    return deltas != nullptr ? fl_value_get_list_value(deltas, 0) : state;
+  };
+  auto get_int = [](FlValue* state, const gchar* key) {
+    return static_cast<int>(
+        fl_value_get_int(fl_value_lookup_string(state, key)));
+  };
+
+  GtkIMContext* im_context = fl_text_input_handler_get_im_context(handler);
+  for (bool delta : {false, true}) {
+    for (const Case& c : cases) {
+      SCOPED_TRACE(c.description + (delta ? " (delta model)" : ""));
+      set_client(messenger, {.client_id = 1, .enable_delta_model = delta});
+      set_editing_state(messenger, {
+                                       .text = c.text,
+                                       .selection_base = c.selection,
+                                       .selection_extent = c.selection,
+                                   });
+      g_signal_emit_by_name(im_context, "preedit-start", nullptr);
+      for (const Update& u : c.updates) {
+        EXPECT_CALL(mock_gtk, gtk_im_context_get_preedit_string(
+                                  ::testing::_, ::testing::A<gchar**>(),
+                                  ::testing::_, ::testing::A<gint*>()))
+            .WillOnce(::testing::DoAll(
+                ::testing::SetArgPointee<1>(g_strdup(u.preedit)),
+                ::testing::SetArgPointee<3>(u.cursor)));
+        g_clear_pointer(&last_state, fl_value_unref);
+        g_signal_emit_by_name(im_context, "preedit-changed", nullptr);
+        ASSERT_NE(last_state, nullptr) << u.preedit;
+        FlValue* state = get_state(last_state);
+        EXPECT_EQ(get_int(state, "selectionBase"), u.expected_selection)
+            << u.preedit;
+        EXPECT_EQ(get_int(state, "selectionExtent"), u.expected_selection)
+            << u.preedit;
+        EXPECT_EQ(get_int(state, "composingBase"), u.expected_composing_base)
+            << u.preedit;
+        EXPECT_EQ(get_int(state, "composingExtent"),
+                  u.expected_composing_extent)
+            << u.preedit;
+      }
+      g_signal_emit_by_name(im_context, "preedit-end", nullptr);
+    }
+  }
+  g_clear_pointer(&last_state, fl_value_unref);
 }
 
 TEST_F(FlTextInputHandlerTest, SurroundingText) {
