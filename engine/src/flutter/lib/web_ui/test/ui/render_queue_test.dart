@@ -8,6 +8,7 @@ import 'package:test/bootstrap/browser.dart';
 import 'package:test/test.dart';
 import 'package:ui/src/engine.dart';
 import 'package:ui/ui.dart' as ui;
+import 'package:ui/ui_web/src/ui_web.dart' as ui_web;
 
 import '../common/test_initialization.dart';
 
@@ -132,6 +133,13 @@ Future<({ui.Scene scene, Future<void> done, void Function() release})> renderHel
       hold.complete();
     },
   );
+}
+
+/// Renders an empty frame to [view] and disposes the scene on teardown.
+Future<void> renderFrame(EngineFlutterView view) {
+  final ui.Scene scene = ui.SceneBuilder().build();
+  addTearDown(scene.dispose);
+  return renderer.renderScene(scene, view, size: view.physicalSize);
 }
 
 void testMain() {
@@ -976,12 +984,6 @@ void testMain() {
       host = createDomHTMLDivElement()..append(content);
     });
 
-    Future<void> renderFrame(EngineFlutterView view) {
-      final ui.Scene scene = ui.SceneBuilder().build();
-      addTearDown(scene.dispose);
-      return renderer.renderScene(scene, view, size: view.physicalSize);
-    }
-
     test('removes the content right away when no frames are pending', () {
       contentManager.clearPlatformView(viewId);
 
@@ -1157,6 +1159,93 @@ void testMain() {
       await Future<void>.delayed(Duration.zero);
       expect(newContent.parentNode, host);
       expect(contentManager.knowsViewId(viewId), isTrue);
+    });
+  });
+
+  group('debugWaitForPendingRenders', () {
+    test('completes immediately when no renders are in flight', () async {
+      await expectLater(ui_web.debugWaitForPendingRenders(), completes);
+    });
+
+    test('waits for in-flight renders and ignores later ones', () async {
+      final EngineFlutterView view = EnginePlatformDispatcher.instance.implicitView!;
+      final HoldingRasterizer rasterizer = createAndInstallHoldingRasterizer(view);
+
+      final (scene: _, done: Future<void> firstRender, release: void Function() releaseFirst) =
+          await renderHeldFrame(rasterizer, view);
+
+      var settled = false;
+      final Future<void> waitFirst = ui_web.debugWaitForPendingRenders().then((_) {
+        settled = true;
+      });
+
+      // A render started after debugWaitForPendingRenders() must not block it.
+      final Future<void> secondRender = renderFrame(view);
+      final holdSecond = Completer<void>();
+
+      await Future<void>.delayed(Duration.zero);
+      expect(settled, isFalse);
+
+      releaseFirst();
+      rasterizer.rasterizeCompleter = holdSecond;
+      await firstRender;
+      await waitFirst;
+      expect(settled, isTrue);
+
+      // A new debugWaitForPendingRenders() call waits for the still-pending second render.
+      var secondSettled = false;
+      final Future<void> waitSecond = ui_web.debugWaitForPendingRenders().then((_) {
+        secondSettled = true;
+      });
+      await Future<void>.delayed(Duration.zero);
+      expect(secondSettled, isFalse);
+
+      holdSecond.complete();
+      await secondRender;
+      await waitSecond;
+      expect(secondSettled, isTrue);
+    });
+
+    test('settles when a view with a queued render is disposed', () async {
+      final view = EngineFlutterView(EnginePlatformDispatcher.instance, createDomHTMLDivElement());
+      EnginePlatformDispatcher.instance.viewManager.registerView(view);
+      addTearDown(
+        () => EnginePlatformDispatcher.instance.viewManager.disposeAndUnregisterView(view.viewId),
+      );
+      view.debugPhysicalSizeOverride = const ui.Size(100, 100);
+      view.debugForceResize();
+
+      renderer.rasterizers[view.viewId]?.dispose();
+      final rasterizer = HoldingRasterizer(
+        view,
+        DisplayCanvasFactory<DisplayCanvas>(createCanvas: () => FakeDisplayCanvas()),
+      );
+      renderer.rasterizers[view.viewId] = rasterizer;
+
+      final (scene: _, done: Future<void> firstRender, release: void Function() releaseFirst) =
+          await renderHeldFrame(rasterizer, view);
+      var released = false;
+      addTearDown(() {
+        if (!released) {
+          releaseFirst();
+        }
+      });
+
+      final Future<void> queuedRender = renderFrame(view);
+      var waitSettled = false;
+      final Future<void> waitFuture = ui_web.debugWaitForPendingRenders().then((_) {
+        waitSettled = true;
+      });
+
+      EnginePlatformDispatcher.instance.viewManager.disposeAndUnregisterView(view.viewId);
+      await expectLater(queuedRender, completes);
+      expect(waitSettled, isFalse);
+
+      released = true;
+      releaseFirst();
+      await firstRender;
+      await expectLater(waitFuture, completes);
+      expect(waitSettled, isTrue);
     });
   });
 }
