@@ -193,11 +193,15 @@ class CompositorContext {
 
   Stopwatch& ui_time() { return ui_time_; }
 
+  /// The id of the most recently acquired frame, starting from one.
+  uint64_t frame_id() const { return frame_id_; }
+
  private:
   NOT_SLIMPELLER(RasterCache raster_cache_);
   std::shared_ptr<TextureRegistry> texture_registry_;
   Stopwatch raster_time_;
   Stopwatch ui_time_;
+  uint64_t frame_id_ = 0;
 
   /// Only used by default constructor of `CompositorContext`.
   FixedRefreshRateUpdater fixed_refresh_rate_updater_;

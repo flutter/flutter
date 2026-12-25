@@ -476,12 +476,18 @@ public class FlutterRenderer implements TextureRegistry {
     private static final String TAG = "ImageReaderSurfaceProducer";
     // The ImageReaderSurfaceProducer must not close images until the renderer,
     // either Skia OpenGL, Impeller OpenGL, or Impeller Vulkan is done reading
-    // from them. The Vulkan renderer allows up to two frames in flight before
-    // backpressure is applied. This implies that we may need to keep up to
-    // two images beyond the current image alive. Closing the images before
-    // the frame that references them has finished rendering can result in
-    // tearing or other incorrect rendering.
-    private static final int MAX_DEQUEUED_IMAGES = 2;
+    // from them. Closing an image before the frame that references it has
+    // finished rendering can result in tearing or other incorrect rendering.
+    //
+    // The Vulkan renderer allows up to two frames in flight, and waits for the
+    // older one to finish before it paints a new frame. At most one image is
+    // dequeued per frame (see ImageExternalTexture::Paint). So when an image is
+    // dequeued, only the image dequeued just before it can still be in use.
+    //
+    // Do not keep more images than that: every image held here is one that the
+    // producer can't write to. Some video decoders can't keep up when three
+    // are held. See https://github.com/flutter/flutter/issues/191193.
+    private static final int MAX_DEQUEUED_IMAGES = 1;
     private static final int MAX_IMAGES = 5 + MAX_DEQUEUED_IMAGES;
 
     // Flip when debugging to see verbose logs.
@@ -717,10 +723,8 @@ public class FlutterRenderer implements TextureRegistry {
           }
           while (lastDequeuedImage.size() > MAX_DEQUEUED_IMAGES) {
             // We must keep the last image dequeued open until we are done presenting
-            // it. We have just dequeued a new image (r). Close the previously dequeued
-            // image. This is a very conservative check, we know based on the max frames
-            // in flight being 2 that dequing a 4th images implies that the driver is done
-            // reading from the 1st image.
+            // it. We have just dequeued a new image (r), so the driver is done reading
+            // from the image before the previous one. See MAX_DEQUEUED_IMAGES.
             PerImage last = lastDequeuedImage.remove(0);
             if (VERBOSE_LOGS) {
               Log.i(
