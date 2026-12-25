@@ -736,9 +736,28 @@ class Rasterizer final : public SnapshotDelegate,
     // Other backends can construct an AiksContext directly. OpenGL ES can't
     // since there is no guarantee a context is current.
     std::shared_ptr<impeller::Context> context =
-        impeller_context_->GetContext();
+        impeller_context_ ? impeller_context_->GetContext() : nullptr;
     if (context && context->GetBackendType() !=
                        impeller::Context::BackendType::kOpenGLES) {
+      if (context->GetBackendType() ==
+          impeller::Context::BackendType::kVulkan) {
+        if (!context->IsValid()) {
+          headless_vulkan_context_.reset();
+          return nullptr;
+        }
+        // Reuse the headless Vulkan AiksContext across snapshots so destroying
+        // a temporary HostBuffer does not trigger vkDeviceWaitIdle per
+        // snapshot.
+        if (!headless_vulkan_context_) {
+          auto headless = std::make_shared<impeller::AiksContext>(
+              context, impeller::TypographerContextSkia::Make());
+          if (!headless->IsValid()) {
+            return nullptr;
+          }
+          headless_vulkan_context_ = std::move(headless);
+        }
+        return headless_vulkan_context_;
+      }
       return std::make_shared<impeller::AiksContext>(
           context, impeller::TypographerContextSkia::Make());
     }
@@ -811,6 +830,9 @@ class Rasterizer final : public SnapshotDelegate,
   Delegate& delegate_;
   [[maybe_unused]] MakeGpuImageBehavior gpu_image_behavior_;
   std::shared_ptr<impeller::ImpellerContextFuture> impeller_context_;
+#if IMPELLER_SUPPORTS_RENDERING
+  mutable std::shared_ptr<impeller::AiksContext> headless_vulkan_context_;
+#endif
   std::unique_ptr<Surface> surface_;
   std::unique_ptr<SnapshotSurfaceProducer> snapshot_surface_producer_;
   std::unique_ptr<flutter::CompositorContext> compositor_context_;
