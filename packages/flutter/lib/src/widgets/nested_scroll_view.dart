@@ -125,8 +125,8 @@ typedef NestedScrollViewHeaderSliversBuilder = List<Widget> Function(
 /// {@tool dartpad}
 /// This simple example shows a [NestedScrollView] whose header contains a
 /// floating [SliverAppBar]. By using the [floatHeaderSlivers] property, the
-/// floating behavior is coordinated between the outer and inner [Scrollable]s,
-/// so it behaves as it would in a single scrollable.
+/// floating behavior during a drag is coordinated between the outer and inner
+/// [Scrollable]s.
 ///
 /// ** See code in examples/api/lib/widgets/nested_scroll_view/nested_scroll_view.1.dart **
 /// {@end-tool}
@@ -247,27 +247,21 @@ class NestedScrollView extends StatefulWidget {
   /// [ScrollPhysics.createBallisticSimulation] allows this particular aspect of
   /// the physics to be overridden).
   ///
-  /// If an explicit [ScrollBehavior] is provided to [scrollBehavior], the
-  /// [ScrollPhysics] provided by that behavior will take precedence after
-  /// [physics].
+  /// The outer scroll view takes its default physics from [scrollBehavior]
+  /// or, if that is null, from [ScrollConfiguration.of]. A non-null [physics]
+  /// delegates anything it does not override to those defaults. For example,
+  /// [AlwaysScrollableScrollPhysics] uses the scroll behavior's ballistic
+  /// simulation, which defaults to bouncing on iOS and macOS.
   ///
-  /// Defaults to matching platform conventions.
-  ///
-  /// The [ScrollPhysics.applyBoundaryConditions] implementation of the provided
-  /// object should not allow scrolling outside the scroll extent range
-  /// described by the [ScrollMetrics.minScrollExtent] and
-  /// [ScrollMetrics.maxScrollExtent] properties passed to that method. If that
-  /// invariant is not maintained, the nested scroll view may respond to user
-  /// scrolling erratically.
+  /// The outer scroll view applies [ScrollPhysics.applyBoundaryConditions]
+  /// before clamping the accepted movement to its scroll extents.
   ///
   /// This property only applies to the outer scroll view, composed of the
-  /// slivers returned from [headerSliverBuilder]. Since the inner scroll view
-  /// is not directly configured by the [NestedScrollView]. For both to scroll
-  /// with the same [ScrollPhysics], configure the scroll view of the [body]
-  /// the same way if they are expected to match, or use a [ScrollBehavior] as
-  /// an ancestor so both the inner and outer scroll views inherit the same
-  /// [ScrollPhysics]. This allows for flexible configurations of the
-  /// NestedScrollView.
+  /// slivers returned from [headerSliverBuilder]. To use matching physics,
+  /// configure the scroll view in the [body] the same way or provide a shared
+  /// ancestor [ScrollConfiguration]. For example, to use clamping physics on
+  /// iOS, set [ClampingScrollPhysics] on both scroll views or supply it
+  /// through the shared [ScrollConfiguration].
   ///
   /// The [ScrollPhysics] also determine whether or not the [NestedScrollView]
   /// can accept input from the user to change the scroll offset. For example,
@@ -299,10 +293,14 @@ class NestedScrollView extends StatefulWidget {
   final DragStartBehavior dragStartBehavior;
 
   /// Whether or not the [NestedScrollView]'s coordinator should prioritize the
-  /// outer scrollable over the inner when scrolling back.
+  /// outer scrollable over the inner when scrolling back during a drag or
+  /// pointer-signal scroll.
   ///
   /// This is useful for an outer scrollable containing a [SliverAppBar] that
   /// is expected to float.
+  ///
+  // See https://github.com/flutter/flutter/issues/79067
+  /// Currently, [NestedScrollView] does not float the header during a fling.
   final bool floatHeaderSlivers;
 
   /// {@macro flutter.material.Material.clipBehavior}
@@ -319,6 +317,10 @@ class NestedScrollView extends StatefulWidget {
   final String? restorationId;
 
   /// {@macro flutter.widgets.scrollable.scrollBehavior}
+  ///
+  /// This property applies only to the outer scroll view. Its
+  /// [ScrollBehavior.getScrollPhysics] supplies whatever [physics] does not
+  /// override, and all of the outer physics when [physics] is null.
   ///
   /// The [ScrollBehavior] of the inherited [ScrollConfiguration] will be
   /// modified by default to not apply a [Scrollbar]. This is because the
@@ -488,11 +490,6 @@ class NestedScrollViewState extends State<NestedScrollView> {
   @protected
   @override
   Widget build(BuildContext context) {
-    final ScrollPhysics scrollPhysics =
-        widget.physics?.applyTo(const ClampingScrollPhysics()) ??
-        widget.scrollBehavior?.getScrollPhysics(context).applyTo(const ClampingScrollPhysics()) ??
-        const ClampingScrollPhysics();
-
     return _InheritedNestedScrollView(
       state: this,
       child: Builder(
@@ -502,7 +499,7 @@ class NestedScrollViewState extends State<NestedScrollView> {
             dragStartBehavior: widget.dragStartBehavior,
             scrollDirection: widget.scrollDirection,
             reverse: widget.reverse,
-            physics: scrollPhysics,
+            physics: _NestedScrollViewPhysics(parent: widget.physics),
             scrollBehavior:
                 widget.scrollBehavior ??
                 ScrollConfiguration.of(context).copyWith(scrollbars: false),
@@ -521,6 +518,41 @@ class NestedScrollViewState extends State<NestedScrollView> {
       ),
     );
   }
+}
+
+// Clamp header movement at the scroll extents without overriding the fling
+// simulation supplied by the explicit physics or the scroll behavior.
+class _NestedScrollViewPhysics extends ScrollPhysics {
+  const _NestedScrollViewPhysics({super.parent});
+
+  @override
+  _NestedScrollViewPhysics applyTo(ScrollPhysics? ancestor) =>
+      _NestedScrollViewPhysics(parent: buildParent(ancestor));
+
+  @override
+  double applyBoundaryConditions(ScrollMetrics position, double value) {
+    assert(() {
+      if (value == position.pixels) {
+        throw FlutterError('$runtimeType.applyBoundaryConditions() was called redundantly.');
+      }
+      return true;
+    }());
+    final double parentOverscroll = super.applyBoundaryConditions(position, value);
+    final double afterParent = value - parentOverscroll;
+    // Allow an already out-of-range position to move back toward its extents.
+    final double clamped = clampDouble(
+      afterParent,
+      math.min(position.minScrollExtent, position.pixels),
+      math.max(position.maxScrollExtent, position.pixels),
+    );
+    return clamped == afterParent ? parentOverscroll : value - clamped;
+  }
+
+  @override
+  bool get allowUserScrolling => parent?.allowUserScrolling ?? super.allowUserScrolling;
+
+  @override
+  bool get allowImplicitScrolling => parent?.allowImplicitScrolling ?? super.allowImplicitScrolling;
 }
 
 class _NestedScrollViewCustomScrollView extends CustomScrollView {
