@@ -42,6 +42,11 @@
 @property(nonatomic, readonly) BOOL enableFlutterGPU;
 
 /**
+ * Whether Apple Unicode (SkUnicode_apple) is enabled.
+ */
+@property(nonatomic, readonly) BOOL enableSkUnicodeApple;
+
+/**
  * Whether the Signed Distance Fields are enabled for rendering.
  */
 @property(nonatomic, readonly) BOOL enableSDFs;

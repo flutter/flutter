@@ -615,6 +615,7 @@ class EngineRenderingFlagsBundle extends OptionBundle {
     DebuggingOptionDescriptors.enableImpeller,
     DebuggingOptionDescriptors.enableFlutterGpu,
     DebuggingOptionDescriptors.enableHcpp,
+    DebuggingOptionDescriptors.enableSkunicodeApple,
     if (includeVulkanAndEmbedder) ...const <OptionDescriptor<Object?>>[
       DebuggingOptionDescriptors.enableVulkanValidation,
       DebuggingOptionDescriptors.enableEmbedderApi,
@@ -838,6 +839,14 @@ abstract final class DebuggingOptionDescriptors {
         'produce, and "run", "test", and "drive" additionally apply it at launch. Without the '
         'flag, the manifest decides, and if the manifest does not set it either, the '
         'enable-hcpp feature flag does.',
+  );
+
+  static const enableSkunicodeApple = NullableFlagOptionDescriptor(
+    name: FlutterOptions.kEnableSkunicodeApple,
+    verboseOnly: true,
+    help:
+        'Whether to enable Apple Unicode (SkUnicode_apple) on iOS and macOS. '
+        'Ignored on other platforms.',
   );
 
   static const testFlag = FlagOptionDescriptor(
