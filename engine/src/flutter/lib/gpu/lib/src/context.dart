@@ -104,6 +104,16 @@ base class GpuContext extends NativeFieldWrapperClass1 {
     return _getMaxSamplerAnisotropy();
   }
 
+  /// The largest `layerCount` of a [TextureType.texture2DArray] texture, or 0
+  /// when [doesSupportTextureArrays] is false.
+  ///
+  /// It's the device's own limit: on Vulkan, `maxImageArrayLayers`, on OpenGL
+  /// ES, `GL_MAX_ARRAY_TEXTURE_LAYERS`, and 2048 on Metal. Vulkan and OpenGL
+  /// ES 3.0 only guarantee 256, so check this before creating a deep array.
+  int get maxTextureArrayLayers {
+    return _getMaximumTextureArrayLayers();
+  }
+
   /// The widest texture, in pixels, that can be created and attached to a
   /// render pass (see [ColorAttachment.texture] and
   /// [DepthStencilAttachment.texture]).
@@ -261,6 +271,14 @@ base class GpuContext extends NativeFieldWrapperClass1 {
       throw ArgumentError(
         'layerCount ($layerCount) must be 1 for textures of type '
         '$resolvedTextureType',
+      );
+    }
+    if (resolvedTextureType == TextureType.texture2DArray &&
+        doesSupportTextureArrays &&
+        layerCount > maxTextureArrayLayers) {
+      throw ArgumentError(
+        'layerCount ($layerCount) exceeds this device\'s maximum of '
+        '$maxTextureArrayLayers (GpuContext.maxTextureArrayLayers)',
       );
     }
     if (resolvedTextureType == TextureType.texture2DArray && sampleCount != 1) {
@@ -552,6 +570,11 @@ base class GpuContext extends NativeFieldWrapperClass1 {
     symbol: 'InternalFlutterGpu_Context_GetMaximumRenderTargetSize',
   )
   external int _getMaximumRenderTargetSize(int dimension);
+
+  @Native<Uint32 Function(Pointer<Void>)>(
+    symbol: 'InternalFlutterGpu_Context_GetMaximumTextureArrayLayers',
+  )
+  external int _getMaximumTextureArrayLayers();
 
   @Native<Bool Function(Pointer<Void>, Int)>(
     symbol: 'InternalFlutterGpu_Context_SupportsTextureCompression',
