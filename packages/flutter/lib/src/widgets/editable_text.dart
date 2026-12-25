@@ -942,7 +942,7 @@ class EditableText extends StatefulWidget {
     this.hintLocales,
     this.enableInlinePrediction,
   }) : assert(obscuringCharacter.length == 1),
-       autocorrect = autocorrect ?? _inferAutocorrect(autofillHints: autofillHints),
+       autocorrect = autocorrect ?? _inferAutocorrect(keyboardType, autofillHints),
        smartDashesType =
            smartDashesType ?? (obscureText ? SmartDashesType.disabled : SmartDashesType.enabled),
        smartQuotesType =
@@ -1085,7 +1085,8 @@ class EditableText extends StatefulWidget {
   /// {@template flutter.widgets.editableText.autocorrect}
   /// Whether to enable autocorrection.
   ///
-  /// False on iOS if [autofillHints] contains password-related hints, otherwise true.
+  /// False if [keyboardType] is [TextInputType.emailAddress], or on iOS if
+  /// [autofillHints] contains password-related hints; otherwise true.
   /// {@endtemplate}
   final bool autocorrect;
 
@@ -2249,8 +2250,11 @@ class EditableText extends StatefulWidget {
     return resultButtonItem;
   }
 
-  // Infer the value of autocorrect from autofillHints.
-  static bool _inferAutocorrect({required Iterable<String>? autofillHints}) {
+  // Infer the value of autocorrect from keyboardType and autofillHints.
+  static bool _inferAutocorrect(TextInputType? keyboardType, Iterable<String>? autofillHints) {
+    if (keyboardType == .emailAddress) {
+      return false;
+    }
     if (autofillHints == null || autofillHints.isEmpty || kIsWeb) {
       return true;
     }
