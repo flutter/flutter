@@ -853,6 +853,23 @@ abstract class _AnimatedScrollViewState<T extends _AnimatedScrollView> extends S
   }
 
   Widget _wrap(Widget sliver, Axis direction) {
+    return CustomScrollView(
+      scrollDirection: widget.scrollDirection,
+      reverse: widget.reverse,
+      controller: widget.controller,
+      primary: widget.primary,
+      physics: widget.physics,
+      clipBehavior: widget.clipBehavior,
+      shrinkWrap: widget.shrinkWrap,
+      scrollCacheExtent: widget.scrollCacheExtent,
+      slivers: <Widget>[
+        // Keep the same sliver when MediaQuery changes so its items are not rebuilt.
+        Builder(builder: (BuildContext context) => _buildPaddedSliver(context, sliver, direction)),
+      ],
+    );
+  }
+
+  Widget _buildPaddedSliver(BuildContext context, Widget sliver, Axis direction) {
     EdgeInsetsGeometry? effectivePadding = widget.padding;
     if (widget.padding == null) {
       final MediaQueryData? mediaQuery = MediaQuery.maybeOf(context);
@@ -885,17 +902,7 @@ abstract class _AnimatedScrollViewState<T extends _AnimatedScrollView> extends S
     if (effectivePadding != null) {
       sliver = SliverPadding(padding: effectivePadding, sliver: sliver);
     }
-    return CustomScrollView(
-      scrollDirection: widget.scrollDirection,
-      reverse: widget.reverse,
-      controller: widget.controller,
-      primary: widget.primary,
-      physics: widget.physics,
-      clipBehavior: widget.clipBehavior,
-      shrinkWrap: widget.shrinkWrap,
-      scrollCacheExtent: widget.scrollCacheExtent,
-      slivers: <Widget>[sliver],
-    );
+    return sliver;
   }
 }
 
