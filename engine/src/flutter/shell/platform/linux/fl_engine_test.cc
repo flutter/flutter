@@ -4,7 +4,11 @@
 
 // Included first as it collides with the X11 headers.
 #include "flutter/shell/platform/linux/testing/linux_test.h"
+#include "gmock/gmock.h"
 #include "gtest/gtest.h"
+
+#include <string>
+#include <vector>
 
 #include "flutter/shell/platform/embedder/test_utils/proc_table_replacement.h"
 #include "flutter/shell/platform/linux/fl_engine_private.h"
@@ -12,6 +16,7 @@
 #include "flutter/shell/platform/linux/public/flutter_linux/fl_engine.h"
 #include "flutter/shell/platform/linux/public/flutter_linux/fl_json_message_codec.h"
 #include "flutter/shell/platform/linux/public/flutter_linux/fl_string_codec.h"
+#include "flutter/shell/platform/linux/testing/fl_test_gtk_logs.h"
 #include "flutter/shell/platform/linux/testing/mock_epoxy.h"
 #include "flutter/shell/platform/linux/testing/mock_renderable.h"
 
@@ -453,6 +458,57 @@ TEST_F(FlEngineTest, EngineId) {
   EXPECT_EQ(fl_engine_for_id(engine_id), engine);
 }
 
+namespace {
+
+// Captures GLib warning messages logged while this object is in scope.
+class ScopedWarningCapture {
+ public:
+  ScopedWarningCapture() {
+    current_ = this;
+    flutter::testing::fl_ensure_gtk_init(LogWriter);
+  }
+
+  ~ScopedWarningCapture() {
+    flutter::testing::fl_ensure_gtk_init(nullptr);
+    current_ = nullptr;
+  }
+
+  ScopedWarningCapture(const ScopedWarningCapture&) = delete;
+  ScopedWarningCapture& operator=(const ScopedWarningCapture&) = delete;
+
+  const std::vector<std::string>& warnings() const { return warnings_; }
+
+ private:
+  static GLogWriterOutput LogWriter(GLogLevelFlags log_level,
+                                    const GLogField* fields,
+                                    gsize n_fields,
+                                    gpointer user_data) {
+    if ((log_level & G_LOG_LEVEL_WARNING) != 0 && current_ != nullptr) {
+      for (gsize i = 0; i < n_fields; i++) {
+        if (g_strcmp0(fields[i].key, "MESSAGE") == 0 &&
+            fields[i].value != nullptr) {
+          const char* message = static_cast<const char*>(fields[i].value);
+          if (fields[i].length < 0) {
+            current_->warnings_.emplace_back(message);
+          } else {
+            current_->warnings_.emplace_back(
+                message, static_cast<size_t>(fields[i].length));
+          }
+        }
+      }
+      return G_LOG_WRITER_HANDLED;
+    }
+    return G_LOG_WRITER_UNHANDLED;
+  }
+
+  static ScopedWarningCapture* current_;
+  std::vector<std::string> warnings_;
+};
+
+ScopedWarningCapture* ScopedWarningCapture::current_ = nullptr;
+
+}  // namespace
+
 TEST_F(FlEngineTest, UIIsolateDefaultThreadPolicy) {
   fl_dart_project_set_ui_thread_policy(project, FL_UI_THREAD_POLICY_DEFAULT);
 
@@ -470,8 +526,12 @@ TEST_F(FlEngineTest, UIIsolateDefaultThreadPolicy) {
   fl_engine_get_embedder_api(engine)->RunInitialized =
       MOCK_ENGINE_PROC(RunInitialized, ([](auto engine) { return kSuccess; }));
 
+  ScopedWarningCapture warning_capture;
   StartEngine();
   EXPECT_TRUE(same_task_runner);
+  EXPECT_THAT(warning_capture.warnings(),
+              ::testing::Not(::testing::Contains(
+                  ::testing::HasSubstr("Merged threads is disabled"))));
 }
 
 TEST_F(FlEngineTest, UIIsolateOnPlatformTaskRunner) {
@@ -492,8 +552,12 @@ TEST_F(FlEngineTest, UIIsolateOnPlatformTaskRunner) {
   fl_engine_get_embedder_api(engine)->RunInitialized =
       MOCK_ENGINE_PROC(RunInitialized, ([](auto engine) { return kSuccess; }));
 
+  ScopedWarningCapture warning_capture;
   StartEngine();
   EXPECT_TRUE(same_task_runner);
+  EXPECT_THAT(warning_capture.warnings(),
+              ::testing::Not(::testing::Contains(
+                  ::testing::HasSubstr("Merged threads is disabled"))));
 }
 
 TEST_F(FlEngineTest, UIIsolateOnSeparateThread) {
@@ -513,8 +577,12 @@ TEST_F(FlEngineTest, UIIsolateOnSeparateThread) {
   fl_engine_get_embedder_api(engine)->RunInitialized =
       MOCK_ENGINE_PROC(RunInitialized, ([](auto engine) { return kSuccess; }));
 
+  ScopedWarningCapture warning_capture;
   StartEngine();
   EXPECT_TRUE(separate_thread);
+  EXPECT_THAT(
+      warning_capture.warnings(),
+      ::testing::Contains(::testing::HasSubstr("Merged threads is disabled")));
 }
 
 TEST_F(FlEngineTest, Locales) {

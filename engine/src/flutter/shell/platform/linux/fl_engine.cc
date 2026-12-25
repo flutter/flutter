@@ -817,6 +817,17 @@ gboolean fl_engine_start(FlEngine* self, GError** error) {
 
   switch (fl_dart_project_get_ui_thread_policy(self->project)) {
     case FL_UI_THREAD_POLICY_RUN_ON_SEPARATE_THREAD:
+      g_warning(
+          "Merged threads is disabled. Running Flutter without merged threads "
+          "is deprecated and will be unsupported in a future release.\n"
+          "\n"
+          "To turn on merged threads, remove the "
+          "fl_dart_project_set_ui_thread_policy call with "
+          "FL_UI_THREAD_POLICY_RUN_ON_SEPARATE_THREAD (or use "
+          "FL_UI_THREAD_POLICY_DEFAULT).\n"
+          "\n"
+          "If you disabled merged threads to work around an issue, please "
+          "report it here: https://github.com/flutter/flutter/issues/150525.");
       break;
     case FL_UI_THREAD_POLICY_DEFAULT:
     case FL_UI_THREAD_POLICY_RUN_ON_PLATFORM_THREAD:
