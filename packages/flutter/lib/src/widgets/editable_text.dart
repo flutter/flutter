@@ -5007,7 +5007,20 @@ class EditableTextState extends State<EditableText>
       // Listen for changing viewInsets, which indicates keyboard showing up.
       WidgetsBinding.instance.addObserver(this);
       _lastBottomViewInset = View.of(context).viewInsets.bottom;
-      if (!widget.readOnly) {
+      if (widget.readOnly) {
+        // Reveal the field without scrolling its text to the caret.
+        SchedulerBinding.instance.addPostFrameCallback((Duration _) {
+          if (!mounted || !_hasFocus || !widget.readOnly) {
+            return;
+          }
+          final RenderEditable editable = renderEditable;
+          editable.showOnScreen(
+            rect: widget.scrollPadding.inflateRect(editable.paintBounds),
+            duration: _caretAnimationDuration,
+            curve: _caretAnimationCurve,
+          );
+        }, debugLabel: 'EditableText.showField');
+      } else {
         _scheduleShowCaretOnScreen(withAnimation: true);
       }
       final TextSelection? updatedSelection = _adjustedSelectionWhenFocused();
