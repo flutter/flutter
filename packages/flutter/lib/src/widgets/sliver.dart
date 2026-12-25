@@ -942,6 +942,10 @@ class SliverMultiBoxAdaptorElement extends RenderObjectElement
   /// layout offset of their children without looking at the layout offset of
   /// existing children this should be set to false (example:
   /// [RenderSliverFixedExtentList]) to avoid inflating unnecessary children.
+  ///
+  /// In a [RenderSliverList], a moved child is usually not replaced if it was kept
+  /// alive before the visible area and there is an index without a child in between.
+  /// Layout would start from the replacement and build every child in between.
   SliverMultiBoxAdaptorElement(
     SliverMultiBoxAdaptorWidget super.widget, {
     this._replaceMovedChildren = false,
@@ -968,6 +972,23 @@ class SliverMultiBoxAdaptorElement extends RenderObjectElement
   final SplayTreeMap<int, Element?> _childElements = SplayTreeMap<int, Element?>();
   RenderBox? _currentBeforeChild;
 
+  // The average extent of the children before the first one that was laid out, or null
+  // if the next layout does not have to lay out the kept-alive children.
+  double? _averageExtent;
+
+  // The estimated layout offsets of kept-alive children that moved. Layout replaces
+  // the offset of a child with an accurate one when it gets to it. If both are the
+  // same, the child still counts as estimated, which does no harm.
+  final Expando<double> _estimatedOffsets = Expando<double>();
+
+  bool _hasEstimatedOffset(int index) {
+    final parentData =
+        _childElements[index]!.renderObject?.parentData as SliverMultiBoxAdaptorParentData?;
+    return parentData != null &&
+        parentData.keptAlive &&
+        parentData.layoutOffset == _estimatedOffsets[parentData];
+  }
+
   @override
   void performRebuild() {
     super.performRebuild();
@@ -978,6 +999,26 @@ class SliverMultiBoxAdaptorElement extends RenderObjectElement
       final newChildren = SplayTreeMap<int, Element?>();
       final Map<int, double> indexToLayoutOffset = HashMap<int, double>();
       final adaptorWidget = widget as SliverMultiBoxAdaptorWidget;
+      // The child that [RenderSliverList] would start its layout from. It can only be
+      // after the scroll offset if the list was already rebuilt since the last layout.
+      RenderBox? start = renderObject is RenderSliverList ? renderObject.firstChild : null;
+      while (start != null && renderObject.childScrollOffset(start) == null) {
+        start = renderObject.childAfter(start);
+      }
+      // The last index before that without a child, or with a child that has no accurate
+      // layout offset. Layout should not start from the children up to this index.
+      var farIndex = -1;
+      var lastLaidOutIndex = -1;
+      var averageExtent = 0.0;
+      if (start != null &&
+          renderObject.childScrollOffset(start)! <= renderObject.constraints.scrollOffset) {
+        lastLaidOutIndex = renderObject.indexOf(renderObject.lastChild!);
+        farIndex = renderObject.indexOf(start);
+        averageExtent = renderObject.childScrollOffset(start)! / farIndex;
+        while (_childElements.containsKey(farIndex) && !_hasEstimatedOffset(farIndex)) {
+          farIndex -= 1;
+        }
+      }
       void processElement(int index) {
         _currentlyUpdatingChildIndex = index;
         if (_childElements[index] != null && _childElements[index] != newChildren[index]) {
@@ -985,18 +1026,30 @@ class SliverMultiBoxAdaptorElement extends RenderObjectElement
           _childElements[index] = updateChild(_childElements[index], null, index);
           childrenUpdated = true;
         }
-        final Element? newChild = updateChild(
-          newChildren[index],
-          _build(index, adaptorWidget),
-          index,
-        );
+        final Element? oldChild = newChildren[index];
+        final bool isFar = index >= 0 && index <= farIndex;
+        Widget? newWidget = isFar && oldChild == null ? null : _build(index, adaptorWidget);
+        if (isFar && (newWidget == null || !Widget.canUpdate(oldChild!.widget, newWidget))) {
+          // [RenderSliverList] would start its layout from a new child at this
+          // index and build every child between it and the viewport.
+          newWidget = null;
+          _averageExtent = averageExtent;
+          renderObject.markNeedsLayout();
+        }
+        final Element? newChild = updateChild(oldChild, newWidget, index);
         if (newChild != null) {
           childrenUpdated = childrenUpdated || _childElements[index] != newChild;
           _childElements[index] = newChild;
           final parentData = newChild.renderObject!.parentData! as SliverMultiBoxAdaptorParentData;
           if (index == 0) {
             parentData.layoutOffset = 0.0;
-          } else if (indexToLayoutOffset.containsKey(index)) {
+          } else if (isFar && !parentData.keptAlive) {
+            // Layout would start from this child if it had a layout offset. It was
+            // visible before, or its render object was swapped out.
+            parentData.layoutOffset = null;
+            _averageExtent = averageExtent;
+          } else if (!parentData.keptAlive || indexToLayoutOffset.containsKey(index)) {
+            // This is null if the old child only had an estimated layout offset.
             parentData.layoutOffset = indexToLayoutOffset[index];
           }
           if (!parentData.keptAlive) {
@@ -1008,20 +1061,35 @@ class SliverMultiBoxAdaptorElement extends RenderObjectElement
         }
       }
 
+      var missesGlobalKey = false;
       for (final int index in _childElements.keys.toList()) {
         final Key? key = _childElements[index]!.widget.key;
         final int? newIndex = key == null ? null : adaptorWidget.delegate.findIndexByKey(key);
         final childParentData =
             _childElements[index]!.renderObject?.parentData as SliverMultiBoxAdaptorParentData?;
 
-        if (childParentData != null && childParentData.layoutOffset != null) {
+        // Layout must not start from an estimated layout offset.
+        if (childParentData != null &&
+            childParentData.layoutOffset != null &&
+            !_hasEstimatedOffset(index)) {
           indexToLayoutOffset[index] = childParentData.layoutOffset!;
         }
 
+        // The built-in delegates wrap the key of each child in a [ValueKey].
+        missesGlobalKey |=
+            newIndex == null &&
+            index <= farIndex &&
+            (key is GlobalKey || (key is ValueKey<Key> && key.value is GlobalKey));
+
         if (newIndex != null && newIndex != index) {
           // The layout offset of the child being moved is no longer accurate.
+          // Layout may not get to a far child, but revealing it requires an offset.
           if (childParentData != null) {
-            childParentData.layoutOffset = null;
+            final double? layoutOffset = childParentData.layoutOffset;
+            childParentData.layoutOffset = layoutOffset != null && index <= farIndex
+                ? math.max(0.0, layoutOffset + (newIndex - index) * averageExtent)
+                : null;
+            _estimatedOffsets[childParentData] = childParentData.layoutOffset;
           }
 
           newChildren[newIndex] = _childElements[index];
@@ -1033,6 +1101,26 @@ class SliverMultiBoxAdaptorElement extends RenderObjectElement
           _childElements.remove(index);
         } else {
           newChildren.putIfAbsent(index, () => _childElements[index]);
+        }
+      }
+
+      if (farIndex >= 0 && newChildren.firstKey()! <= farIndex) {
+        // Whether layout has a child to start from. This cannot be a kept-alive child
+        // that moved to a visible index, or a child at an index that does not exist
+        // anymore.
+        final bool hasStart = indexToLayoutOffset.keys.any((int index) {
+          final parentData =
+              newChildren[index]?.renderObject?.parentData as SliverMultiBoxAdaptorParentData?;
+          return index > farIndex &&
+              index <= lastLaidOutIndex &&
+              !(parentData?.keptAlive ?? false) &&
+              (index < (estimatedChildCount ?? 0) || _build(index, adaptorWidget) != null);
+        });
+        // If the delegate does not find a far child with a [GlobalKey], its state is
+        // only preserved if its new index is built in this frame. This requires a new
+        // child at the old index.
+        if (!hasStart || missesGlobalKey) {
+          farIndex = -1;
         }
       }
 
@@ -1230,9 +1318,29 @@ class SliverMultiBoxAdaptorElement extends RenderObjectElement
   @override
   void didFinishLayout() {
     assert(debugAssertChildListLocked());
+    _layoutKeptAliveChildren();
+    _averageExtent = null;
     final int firstIndex = _childElements.firstKey() ?? 0;
     final int lastIndex = _childElements.lastKey() ?? 0;
     (widget as SliverMultiBoxAdaptorWidget).delegate.didFinishLayout(firstIndex, lastIndex);
+  }
+
+  // Lays out the kept-alive children after a rebuild that changed the far children.
+  // [RenderSliverList] does not get to them, but their sizes may have changed.
+  void _layoutKeptAliveChildren() {
+    if (_averageExtent case final double averageExtent) {
+      renderObject.visitChildren((RenderObject child) {
+        final parentData = child.parentData! as SliverMultiBoxAdaptorParentData;
+        if (parentData.keptAlive) {
+          // This makes the child a relayout boundary. The list does not lay out
+          // kept-alive children when they change.
+          child.layout(renderObject.constraints.asBoxConstraints());
+          // A child that moved from a visible or later index has no layout offset.
+          parentData.layoutOffset ??= _estimatedOffsets[parentData] =
+              parentData.index! * averageExtent;
+        }
+      });
+    }
   }
 
   int? _currentlyUpdatingChildIndex;
@@ -1255,6 +1363,11 @@ class SliverMultiBoxAdaptorElement extends RenderObjectElement
   @override
   void setDidUnderflow(bool value) {
     _didUnderflow = value;
+    if (value) {
+      // [RenderSliverList] does not call [didFinishLayout] if all of its children are
+      // before the scroll offset.
+      _layoutKeptAliveChildren();
+    }
   }
 
   @override
@@ -1300,7 +1413,8 @@ class SliverMultiBoxAdaptorElement extends RenderObjectElement
             Axis.vertical => child.renderObject!.paintBounds.height,
           };
 
-          return parentData.layoutOffset != null &&
+          return !parentData.keptAlive &&
+              parentData.layoutOffset != null &&
               parentData.layoutOffset! <
                   renderObject.constraints.scrollOffset +
                       renderObject.constraints.remainingPaintExtent &&
