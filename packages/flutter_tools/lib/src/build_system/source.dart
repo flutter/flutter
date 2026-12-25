@@ -21,7 +21,7 @@ import 'exceptions.dart';
 
 /// A set of source files.
 abstract class ResolvedFiles {
-  /// Whether any of the sources we evaluated contained a missing depfile.
+  /// Whether a depfile is missing or needs to be updated.
   ///
   /// If so, the build system needs to rerun the visitor after executing the
   /// build to ensure all hashes are up to date.
