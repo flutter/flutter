@@ -105,7 +105,7 @@ dependencies:
   io: 1.1.0
   json_rpc_2: 4.1.0
   matcher: 0.12.20
-  petitparser: 7.3.0
+  petitparser: 7.4.0
   platform: 3.2.0
   shelf_packages_handler: 3.0.3
   shelf_proxy: 1.0.5
@@ -138,4 +138,4 @@ dartdoc:
   # Exclude this package from the hosted API docs.
   nodoc: true
 
-# PUBSPEC CHECKSUM: fqb4gi
+# PUBSPEC CHECKSUM: fpl24c
