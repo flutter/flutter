@@ -1633,9 +1633,20 @@ abstract class DefaultTextEditingStrategy
   bool get _documentHasFocus => debugDocumentHasFocusOverride ?? domDocument.hasFocus();
 
   String get _documentVisibilityState =>
-      debugDocumentVisibilityStateOverride ?? domDocument.visibilityState;
+      debugDocumentVisibilityStateOverride ?? owner._documentVisibilityState;
 
   bool get hasAutofillGroup => inputConfiguration.autofillGroup != null;
+
+  /// Whether [initializeTextEditing] should leave inserting the standalone
+  /// editing element to a subclass until a later browser gesture.
+  @protected
+  bool get shouldDeferEditingElementMount => false;
+
+  /// Whether [applyConfiguration] should keep the current [EngineAutofillForm]
+  /// when processing a `TextInput.updateConfig` message.
+  @protected
+  bool shouldPreserveAutofillGroup(InputConfiguration nextConfig) =>
+      inputConfiguration.autofillGroup?.formElement != null;
 
   /// Whether the focused input element is part of a form.
   bool get appendedToForm => _appendedToForm;
@@ -1680,7 +1691,9 @@ abstract class DefaultTextEditingStrategy
       // DOM later, when the first location information arrived.
       // Otherwise, on Blink based Desktop browsers, the autofill menu appears
       // on top left of the screen.
-      _insertEditingElementInView(activeDomElement, inputConfig.viewId);
+      if (!shouldDeferEditingElementMount) {
+        _insertEditingElementInView(activeDomElement, inputConfig.viewId);
+      }
       _appendedToForm = false;
     }
 
@@ -1699,7 +1712,7 @@ abstract class DefaultTextEditingStrategy
     // form go dormant, and the next connection could not reuse it.
     if (isEnabled && config.autofillGroup != null) {
       final EngineAutofillForm? activeGroup = inputConfiguration.autofillGroup;
-      if (activeGroup?.formElement != null) {
+      if (activeGroup != null && shouldPreserveAutofillGroup(config)) {
         config = config.copyWith(autofillGroup: activeGroup);
       }
     }
@@ -1817,7 +1830,7 @@ abstract class DefaultTextEditingStrategy
     _pendingBlurConnectionCloseTimer = null;
 
     // Preserve the internal scroll position.
-    if (geometry != null && lastEditingState != null) {
+    if (geometry != null && lastEditingState != null && (activeDomElement.isConnected ?? false)) {
       final key = '${geometry!.hashCode}_${lastEditingState!.text.hashCode}';
       _preservedScrollTops[key] = activeDomElement.scrollTop;
     }
@@ -2074,7 +2087,11 @@ abstract class DefaultTextEditingStrategy
     moveFocusToActiveDomElement();
 
     // Restore the internal scroll position.
-    if (geometry != null && lastEditingState != null) {
+    _restorePreservedScrollTop();
+  }
+
+  void _restorePreservedScrollTop() {
+    if (geometry != null && lastEditingState != null && (activeDomElement.isConnected ?? false)) {
       final key = '${geometry!.hashCode}_${lastEditingState!.text.hashCode}';
       activeDomElement.scrollTop = _preservedScrollTops.remove(key) ?? 0.0;
     }
@@ -2119,6 +2136,10 @@ abstract class DefaultTextEditingStrategy
       ),
     );
   }
+
+  /// Handles a repeated `TextInput.show` message while already editing.
+  @protected
+  void onShowRequested() {}
 
   /// Moves the focus to the [activeDomElement].
   void moveFocusToActiveDomElement() {
@@ -2167,15 +2188,137 @@ class IOSTextEditingStrategy extends GloballyPositionedTextEditingStrategy {
   ///   positioning the input field.
   bool _canPosition = true;
 
+  _PendingIosTouchAction? get _pendingAction => owner._iosTouchGesture?.pendingAction;
+
+  @override
+  bool get shouldDeferEditingElementMount =>
+      _eligibleDeferredGesture(inputConfiguration.viewId) != null;
+
+  @override
+  bool shouldPreserveAutofillGroup(InputConfiguration nextConfig) {
+    final EngineAutofillForm? activeGroup = inputConfiguration.autofillGroup;
+    if (activeGroup == null) {
+      return false;
+    }
+    if (activeGroup.formElement != null) {
+      return true;
+    }
+    return _pendingAction == _PendingIosTouchAction.deferredMount &&
+        activeGroup.viewId == nextConfig.viewId;
+  }
+
+  _IosTouchGesture? _eligibleDeferredGesture(int viewId) {
+    if (!isIosSafari || _documentVisibilityState == 'hidden') {
+      return null;
+    }
+    return owner._eligibleIosTouchGesture(viewId);
+  }
+
+  void _cancelPendingOperation() {
+    owner._iosTouchGesture?.pendingAction = null;
+  }
+
+  void _attachMountedEventHandlers() {
+    if (inputConfiguration.autofillGroup != null) {
+      subscriptions.addAll(inputConfiguration.autofillGroup!.addInputEventListeners());
+    }
+    subscriptions.add(
+      DomSubscription(domDocument, 'selectionchange', createDomEventListener(handleChange)),
+    );
+  }
+
+  bool _mountPendingElement(DomHTMLElement element) {
+    if (hasAutofillGroup) {
+      placeForm();
+    } else {
+      _insertEditingElementInView(element, inputConfiguration.viewId);
+      _appendedToForm = false;
+    }
+    if (!isEnabled || domElement != element) {
+      return false;
+    }
+    if (element.isConnected ?? false) {
+      _attachMountedEventHandlers();
+    }
+    return true;
+  }
+
+  /// Calls native focus without scrolling on [element].
+  ///
+  /// Extracted as a protected hook so tests can observe exact native focus
+  /// calls, including click-time retries on already-focused elements.
+  @protected
+  void focusDomElement(DomHTMLElement element) {
+    element.focusWithoutScroll();
+  }
+
+  void _handlePendingDisposition(_PendingIosTouchAction action, _IosTouchDisposition disposition) {
+    final DomHTMLElement? element = domElement;
+    if (!isEnabled || element == null) {
+      return;
+    }
+    if (disposition == _IosTouchDisposition.dispose) {
+      owner.sendTextConnectionClosedToFrameworkIfAny();
+      return;
+    }
+    final isDeferredMount = action == _PendingIosTouchAction.deferredMount;
+    if (disposition == _IosTouchDisposition.cancel || _documentVisibilityState == 'hidden') {
+      // Keep connected editors alive on cancel or page hide; close only an
+      // unmounted deferred connection so it cannot stay enabled while detached.
+      if (isDeferredMount) {
+        owner.sendTextConnectionClosedToFrameworkIfAny();
+      }
+      return;
+    }
+    if (!isDeferredMount) {
+      if (disposition == _IosTouchDisposition.click && (element.isConnected ?? false)) {
+        focusDomElement(element);
+      }
+      return;
+    }
+    if (!_mountPendingElement(element)) {
+      return;
+    }
+    if (lastEditingState != null && lastEditingState!.isValid) {
+      lastEditingState!.applyToDomElement(element);
+    }
+    focusDomElement(element);
+    _restorePreservedScrollTop();
+  }
+
   @override
   void initializeTextEditing(
     InputConfiguration inputConfig, {
     required OnChangeCallback onChange,
     required OnActionCallback onAction,
   }) {
+    _cancelPendingOperation();
+    final _IosTouchGesture? gesture = _eligibleDeferredGesture(inputConfig.viewId);
     super.initializeTextEditing(inputConfig, onChange: onChange, onAction: onAction);
+    if (gesture != null) {
+      // On iOS Safari, mounting the editor or autofill form while the page
+      // lacks focus at pointer release lets WebKit suppress the synthetic click
+      // or run focus outside user activation. Defer insertion and initial focus
+      // to the matching trusted click (or bounded completion).
+      // See: https://github.com/flutter/flutter/issues/197795
+      gesture.pendingAction = _PendingIosTouchAction.deferredMount;
+      return;
+    }
     if (hasAutofillGroup) {
       placeForm();
+    }
+  }
+
+  @override
+  void applyConfiguration(InputConfiguration config) {
+    final int? previousViewId = isEnabled ? inputConfiguration.viewId : null;
+    super.applyConfiguration(config);
+    if (previousViewId != null && config.viewId != previousViewId) {
+      final _PendingIosTouchAction? action = _pendingAction;
+      if (action != null) {
+        _cancelPendingOperation();
+        _handlePendingDisposition(action, _IosTouchDisposition.cancel);
+      }
     }
   }
 
@@ -2191,8 +2334,8 @@ class IOSTextEditingStrategy extends GloballyPositionedTextEditingStrategy {
 
   @override
   void addEventHandlers() {
-    if (inputConfiguration.autofillGroup != null) {
-      subscriptions.addAll(inputConfiguration.autofillGroup!.addInputEventListeners());
+    if (_pendingAction != _PendingIosTouchAction.deferredMount) {
+      _attachMountedEventHandlers();
     }
 
     // Subscribe to text and selection changes.
@@ -2202,10 +2345,6 @@ class IOSTextEditingStrategy extends GloballyPositionedTextEditingStrategy {
 
     subscriptions.add(
       DomSubscription(activeDomElement, 'keydown', createDomEventListener(maybeSendAction)),
-    );
-
-    subscriptions.add(
-      DomSubscription(domDocument, 'selectionchange', createDomEventListener(handleChange)),
     );
 
     subscriptions.add(
@@ -2250,7 +2389,33 @@ class IOSTextEditingStrategy extends GloballyPositionedTextEditingStrategy {
   }
 
   @override
+  void moveFocusToActiveDomElement() {
+    if (_pendingAction == _PendingIosTouchAction.deferredMount) {
+      return;
+    }
+    focusDomElement(activeDomElement);
+  }
+
+  @override
+  void onShowRequested() {
+    if (!isEnabled ||
+        domElement == null ||
+        _pendingAction == _PendingIosTouchAction.deferredMount) {
+      return;
+    }
+    final _IosTouchGesture? gesture = _eligibleDeferredGesture(inputConfiguration.viewId);
+    if (gesture != null) {
+      // Returning from another tab can refocus an already-connected editor
+      // after window focus arrives while pointer release was still unfocused.
+      // Keep the immediate call and retry once in the matching trusted click.
+      gesture.pendingAction = _PendingIosTouchAction.retryFocus;
+      focusDomElement(activeDomElement);
+    }
+  }
+
+  @override
   void disable() {
+    _cancelPendingOperation();
     super.disable();
     _positionInputElementTimer?.cancel();
     _positionInputElementTimer = null;
@@ -2553,6 +2718,8 @@ class TextInputShow extends TextInputCommand {
   void run(HybridTextEditing textEditing) {
     if (!textEditing.isEditing) {
       textEditing._startEditing();
+    } else {
+      textEditing.strategy.onShowRequested();
     }
   }
 }
@@ -2843,6 +3010,18 @@ final HybridTextEditing textEditing = HybridTextEditing();
 /// See: https://github.com/flutter/flutter/blob/bf9f3a3dcfea3022f9cf2dfc3ab10b120b48b19d/packages/flutter/lib/src/services/text_input.dart#L1277
 final dormantForms = <String, EngineAutofillForm>{};
 
+enum _IosTouchDisposition { click, timeout, cancel, dispose }
+
+enum _PendingIosTouchAction { deferredMount, retryFocus }
+
+final class _IosTouchGesture {
+  _IosTouchGesture({required this.viewId});
+
+  final int viewId;
+  Timer? timer;
+  _PendingIosTouchAction? pendingAction;
+}
+
 /// Should be used as a singleton to provide support for text editing in
 /// Flutter Web.
 ///
@@ -2877,6 +3056,111 @@ class HybridTextEditing {
   static const String textEditingClass = 'flt-text-editing';
 
   int? _clientId;
+
+  // Bounds how long a deferred editor stays detached when Safari never
+  // dispatches a `click`.
+  static const Duration _iosTouchDeferredCommitTimeout = Duration(milliseconds: 550);
+  static final DomEventListenerOptions _captureOptions = DomEventListenerOptions(capture: true);
+  _IosTouchGesture? _iosTouchGesture;
+  late final DomEventListener _iosPageExitListener = createDomEventListener((DomEvent event) {
+    if (event.type == 'pagehide' || _documentVisibilityState == 'hidden') {
+      _finishIosTouchGesture(_IosTouchDisposition.cancel);
+    }
+  });
+  late final DomEventListener _iosCancelListener = createDomEventListener((DomEvent _) {
+    _finishIosTouchGesture(_IosTouchDisposition.cancel);
+  });
+
+  /// Overrides the result of [domDocument.hasFocus] when sampling iOS touch
+  /// release focus state for testing.
+  @visibleForTesting
+  bool? debugDocumentHasFocusOverride;
+
+  /// Overrides the result of [domDocument.visibilityState] for testing.
+  @visibleForTesting
+  String? debugDocumentVisibilityStateOverride;
+
+  String get _documentVisibilityState =>
+      debugDocumentVisibilityStateOverride ?? domDocument.visibilityState;
+
+  /// View ID of the active released iOS touch gesture wait, for testing without
+  /// touching [strategy].
+  @visibleForTesting
+  int? get debugIosTouchGestureViewId => _iosTouchGesture?.viewId;
+
+  /// Samples `document.hasFocus()` at touch release before framework handling.
+  void recordIosTouchRelease({required int viewId}) {
+    _finishIosTouchGesture(_IosTouchDisposition.cancel);
+    if (_documentVisibilityState == 'hidden' ||
+        (debugDocumentHasFocusOverride ?? domDocument.hasFocus())) {
+      return;
+    }
+    final gesture = _IosTouchGesture(viewId: viewId);
+    _iosTouchGesture = gesture;
+    gesture.timer = Timer(_iosTouchDeferredCommitTimeout, () {
+      if (identical(_iosTouchGesture, gesture)) {
+        _finishIosTouchGesture(_IosTouchDisposition.timeout);
+      }
+    });
+    _attachIosGestureAbortListeners();
+  }
+
+  /// Handles a DOM `click` event in [viewId] for the active iOS touch gesture.
+  void handleIosTouchClick({required int viewId, required bool isTrusted}) {
+    if (!isTrusted) {
+      return;
+    }
+    final _IosTouchGesture? gesture = _iosTouchGesture;
+    if (gesture == null || gesture.viewId != viewId) {
+      return;
+    }
+    _finishIosTouchGesture(_IosTouchDisposition.click);
+  }
+
+  /// Cancels the active iOS touch gesture if it belongs to [viewId].
+  void cancelIosTouchGestureForView(int viewId) {
+    final _IosTouchGesture? gesture = _iosTouchGesture;
+    if (gesture == null || gesture.viewId != viewId) {
+      return;
+    }
+    _finishIosTouchGesture(_IosTouchDisposition.dispose);
+  }
+
+  _IosTouchGesture? _eligibleIosTouchGesture(int viewId) {
+    final _IosTouchGesture? gesture = _iosTouchGesture;
+    if (gesture == null || gesture.viewId != viewId) {
+      return null;
+    }
+    return gesture;
+  }
+
+  void _finishIosTouchGesture(_IosTouchDisposition disposition) {
+    final _IosTouchGesture? gesture = _iosTouchGesture;
+    if (gesture == null) {
+      return;
+    }
+    _iosTouchGesture = null;
+    gesture.timer?.cancel();
+    gesture.timer = null;
+    _detachIosGestureAbortListeners();
+    final _PendingIosTouchAction? action = gesture.pendingAction;
+    gesture.pendingAction = null;
+    if (action != null) {
+      (strategy as IOSTextEditingStrategy)._handlePendingDisposition(action, disposition);
+    }
+  }
+
+  void _attachIosGestureAbortListeners() {
+    domDocument.addEventListener('visibilitychange', _iosPageExitListener);
+    domWindow.addEventListener('pagehide', _iosPageExitListener);
+    domDocument.addEventListener('pointerdown', _iosCancelListener, _captureOptions);
+  }
+
+  void _detachIosGestureAbortListeners() {
+    domDocument.removeEventListener('visibilitychange', _iosPageExitListener);
+    domWindow.removeEventListener('pagehide', _iosPageExitListener);
+    domDocument.removeEventListener('pointerdown', _iosCancelListener, _captureOptions);
+  }
 
   /// Flag which shows if there is an ongoing editing.
   ///

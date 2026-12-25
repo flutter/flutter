@@ -480,6 +480,7 @@ extension type DomEvent._(JSObject _) implements JSObject {
   }
 
   external bool get defaultPrevented;
+  external bool get isTrusted;
 }
 
 DomEvent createDomEvent(String type, String name) {
@@ -2066,6 +2067,7 @@ extension type DomPointerEvent._(JSObject _) implements DomMouseEvent {
 
   external double? get pointerId;
   external String? get pointerType;
+  external bool get isPrimary;
   external double? get pressure;
   external double? get tiltX;
   external double? get tiltY;
