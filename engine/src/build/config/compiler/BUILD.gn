@@ -1066,6 +1066,13 @@ config("optimize") {
   ldflags = common_optimize_on_ldflags + lto_flags
   cflags += lto_flags
 
+  if (is_android && enable_lto && !use_thin_lto) {
+    cflags_cc = [
+      "-fwhole-program-vtables",
+      "-fvirtual-function-elimination",
+    ]
+  }
+
   # Windows LTO flags live in the separate "win_thin_lto" config below so that
   # individual targets can opt out of LTO.
 }
