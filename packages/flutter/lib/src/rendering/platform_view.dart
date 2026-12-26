@@ -563,6 +563,7 @@ class _UiKitViewGestureRecognizer extends OneSequenceGestureRecognizer {
 
   @override
   void rejectGesture(int pointer) {
+    super.rejectGesture(pointer);
     controller.rejectGesture();
   }
 
@@ -671,7 +672,7 @@ class _PlatformViewGestureRecognizer extends OneSequenceGestureRecognizer {
   @override
   void rejectGesture(int pointer) {
     final int? gestureId = _gestureIds[pointer];
-    stopTrackingPointer(pointer);
+    super.rejectGesture(pointer);
     cachedEvents.remove(pointer);
     if (gestureId != null && gestureId != 0) {
       onRejectGesture?.call(gestureId);
