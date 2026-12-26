@@ -253,6 +253,7 @@ struct RenderPassStateCache {
   BlendStateCache blend;
   StencilStateCache stencil;
   DepthStateCache depth;
+  SamplerStateCache sampler;
   std::optional<HandleGLES> program;
   CullMode cull_mode = CullMode::kNone;
   WindingOrder winding_order = WindingOrder::kClockwise;
@@ -599,8 +600,6 @@ void RenderPassGLES::ResetGLState(const ProcTableGLES& gl) {
     }
 #endif  // IMPELLER_DEBUG
     const auto& pipeline = PipelineGLES::Cast(*command.pipeline);
-    impeller_context->GetPipelineLibrary()->LogPipelineUsage(
-        pipeline.GetDescriptor());
     const auto* color_attachment =
         pipeline.GetDescriptor().GetLegacyCompatibleColorAttachment();
     if (!color_attachment) {
@@ -681,7 +680,8 @@ void RenderPassGLES::ResetGLState(const ProcTableGLES& gl) {
             bound_textures,                            //
             bound_buffers,                             //
             /*texture_range=*/command.bound_textures,  //
-            /*buffer_range=*/command.bound_buffers     //
+            /*buffer_range=*/command.bound_buffers,    //
+            &state_cache.sampler                       //
             )) {
       return false;
     }
@@ -864,7 +864,7 @@ void RenderPassGLES::ResetGLState(const ProcTableGLES& gl) {
   const bool is_default_fbo = framebuffer_id == 0;
 
   if (gl.InvalidateFramebuffer.IsAvailable()) {
-    std::array<GLenum, 3> attachments;
+    std::array<GLenum, 3> attachments{};
     size_t attachment_count = 0;
 
     bool angle_safe = gl.GetCapabilities()->IsANGLE() ? !is_default_fbo : true;
@@ -888,7 +888,7 @@ void RenderPassGLES::ResetGLState(const ProcTableGLES& gl) {
                              attachments.data()  // size
     );
   } else if (gl.DiscardFramebufferEXT.IsAvailable()) {
-    std::array<GLenum, 3> attachments;
+    std::array<GLenum, 3> attachments{};
     size_t attachment_count = 0;
 
     // TODO(130048): discarding stencil or depth on the default fbo causes Angle

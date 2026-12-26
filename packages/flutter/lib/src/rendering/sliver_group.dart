@@ -29,6 +29,11 @@ import 'sliver.dart';
 /// to each child's flex factor. By default, children of [SliverCrossAxisGroup]
 /// are setup to have a flex factor of 1, but a different flex factor can be
 /// specified via the [SliverCrossAxisExpanded] widgets.
+///
+/// If the constrained slivers consume all of the available cross axis extent,
+/// any remaining children, constrained or flexible, are laid out with a cross
+/// axis extent of zero rather than throwing, like [Expanded] children in a
+/// [Flex] that has no free space.
 class RenderSliverCrossAxisGroup extends RenderSliver
     with ContainerRenderObjectMixin<RenderSliver, SliverPhysicalContainerParentData> {
   @override
@@ -67,7 +72,6 @@ class RenderSliverCrossAxisGroup extends RenderSliver
       final int flex = childParentData.crossAxisFlex ?? 0;
       if (flex == 0) {
         // If flex is 0 or null, then the child sliver must provide their own crossAxisExtent.
-        assert(_assertOutOfExtent(remainingExtent));
         child.layout(constraints.copyWith(crossAxisExtent: remainingExtent), parentUsesSize: true);
         final double? childCrossAxisExtent = child.geometry!.crossAxisExtent;
         assert(childCrossAxisExtent != null);
@@ -87,16 +91,16 @@ class RenderSliverCrossAxisGroup extends RenderSliver
     while (child != null) {
       final childParentData = child.parentData! as SliverPhysicalParentData;
       final int flex = childParentData.crossAxisFlex ?? 0;
-      double childExtent;
       if (flex != 0) {
-        childExtent = extentPerFlexValue * flex;
-        assert(_assertOutOfExtent(childExtent));
+        // The constrained children may have consumed all of the available cross
+        // axis extent, in which case flexible children are laid out with zero
+        // extent, like Expanded children in a Flex.
+        assert(extentPerFlexValue >= 0.0 && extentPerFlexValue.isFinite);
+
         child.layout(
           constraints.copyWith(crossAxisExtent: extentPerFlexValue * flex),
           parentUsesSize: true,
         );
-      } else {
-        childExtent = child.geometry!.crossAxisExtent!;
       }
       final SliverGeometry childLayoutGeometry = child.geometry!;
       if (geometry!.scrollExtent < childLayoutGeometry.scrollExtent) {
@@ -172,25 +176,6 @@ class RenderSliverCrossAxisGroup extends RenderSliver
     }
     return false;
   }
-}
-
-bool _assertOutOfExtent(double extent) {
-  if (extent <= 0.0) {
-    throw FlutterError.fromParts(<DiagnosticsNode>[
-      ErrorSummary('SliverCrossAxisGroup ran out of extent before child could be laid out.'),
-      ErrorDescription(
-        'SliverCrossAxisGroup lays out any slivers with a constrained cross '
-        'axis before laying out those which expand. In this case, cross axis '
-        'extent was used up before the next sliver could be laid out.',
-      ),
-      ErrorHint(
-        'Make sure that the total amount of extent allocated by constrained '
-        'child slivers does not exceed the cross axis extent that is available '
-        'for the SliverCrossAxisGroup.',
-      ),
-    ]);
-  }
-  return true;
 }
 
 /// A sliver that places multiple sliver children in a linear array along the
@@ -485,11 +470,41 @@ class RenderSliverMainAxisGroup extends RenderSliver
   void visitChildrenForSemantics(RenderObjectVisitor visitor) {
     RenderSliver? child = firstChild;
     while (child != null) {
-      if (child.geometry!.visible || child.geometry!.cacheExtent > 0.0 || child.ensureSemantics) {
+      // Children wrapped in SliverEnsureSemantics are always visited, even
+      // when pushed completely out of view, since they explicitly requested
+      // semantic inclusion.
+      if (child.ensureSemantics ||
+          ((child.geometry!.visible || child.geometry!.cacheExtent > 0.0) &&
+              !_isPushedOutOfView(child))) {
         visitor(child);
       }
       child = childAfter(child);
     }
+  }
+
+  /// Whether this child paints nothing that is visible: either the end of the
+  /// group pushed it completely before the start of the group, or, for a
+  /// pinned child, completely behind the slivers pinned before the group.
+  /// This can only happen to children whose paintOffset performLayout
+  /// corrected while their paintExtent stayed positive, leaving them in the
+  /// semantics tree although nothing of them is visible.
+  bool _isPushedOutOfView(RenderSliver child) {
+    final SliverGeometry childGeometry = child.geometry!;
+    if (childGeometry.paintExtent == 0) {
+      return false;
+    }
+    // childMainAxisPosition undoes the flip that performLayout applies to the
+    // paintOffset for AxisDirection.up and AxisDirection.left.
+    final double childPaintEnd = childMainAxisPosition(child) + childGeometry.paintExtent;
+    // Only the paint correction in performLayout can move a child that paints
+    // something completely before the start of the group.
+    if (childPaintEnd <= precisionErrorTolerance) {
+      return true;
+    }
+    // A pinned child that paints entirely behind the slivers pinned before
+    // the group.
+    return childGeometry.maxScrollObstructionExtent > 0 &&
+        childPaintEnd <= constraints.overlap + precisionErrorTolerance;
   }
 
   static double _fixPrecisionError(double number) {

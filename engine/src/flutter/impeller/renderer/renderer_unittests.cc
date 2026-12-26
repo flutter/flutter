@@ -536,7 +536,7 @@ TEST_P(RendererTest, CanRenderInstanced) {
         builder.CreateVertexBuffer(*data_host_buffer, *indexes_host_buffer));
 
     pass.SetInstanceCount(kInstancesCount);
-    pass.Draw();
+    pass.Draw().IgnoreError();
 
     data_host_buffer->Reset();
     return true;
@@ -639,14 +639,14 @@ TEST_P(RendererTest, CanBlitTextureToTexture) {
                          Matrix::MakeScale(GetContentScale());
         VS::BindFrameInfo(*pass, data_host_buffer->EmplaceUniform(frame_info));
 
-        FS::FragInfo frag_info;
+        FS::FragInfo frag_info{};
         frag_info.lod = 0;
         FS::BindFragInfo(*pass, data_host_buffer->EmplaceUniform(frag_info));
 
         auto sampler = context->GetSamplerLibrary()->GetSampler({});
         FS::BindTex(*pass, texture, sampler);
 
-        pass->Draw();
+        pass->Draw().IgnoreError();
       }
       pass->EncodeCommands();
     }
@@ -760,7 +760,7 @@ TEST_P(RendererTest, CanBlitTextureToBuffer) {
                          Matrix::MakeScale(GetContentScale());
         VS::BindFrameInfo(*pass, data_host_buffer->EmplaceUniform(frame_info));
 
-        FS::FragInfo frag_info;
+        FS::FragInfo frag_info{};
         frag_info.lod = 0;
         FS::BindFragInfo(*pass, data_host_buffer->EmplaceUniform(frag_info));
 
@@ -776,7 +776,7 @@ TEST_P(RendererTest, CanBlitTextureToBuffer) {
         }
         FS::BindTex(*pass, texture, sampler);
 
-        pass->Draw().ok();
+        pass->Draw().IgnoreError();
       }
       pass->EncodeCommands();
       if (!context->GetCommandQueue()->Submit({buffer}).ok()) {
@@ -888,7 +888,7 @@ TEST_P(RendererTest, CanGenerateMipmaps) {
                          Matrix::MakeScale(GetContentScale());
         VS::BindFrameInfo(*pass, data_host_buffer->EmplaceUniform(frame_info));
 
-        FS::FragInfo frag_info;
+        FS::FragInfo frag_info{};
         frag_info.lod = lod;
         FS::BindFragInfo(*pass, data_host_buffer->EmplaceUniform(frag_info));
 
@@ -899,7 +899,7 @@ TEST_P(RendererTest, CanGenerateMipmaps) {
             context->GetSamplerLibrary()->GetSampler(sampler_desc);
         FS::BindTex(*pass, boston, sampler);
 
-        pass->Draw();
+        pass->Draw().IgnoreError();
       }
       pass->EncodeCommands();
     }
@@ -968,7 +968,7 @@ TEST_P(RendererTest, TheImpeller) {
     FS::BindBlueNoise(pass, blue_noise, noise_sampler);
     FS::BindCubeMap(pass, cube_map, cube_map_sampler);
 
-    pass.Draw().ok();
+    pass.Draw().IgnoreError();
     data_host_buffer->Reset();
     return true;
   };
@@ -1035,7 +1035,7 @@ TEST_P(RendererTest, Planet) {
     fs_uniform.seed_value = seed_value;
     FS::BindFragInfo(pass, data_host_buffer->EmplaceUniform(fs_uniform));
 
-    pass.Draw().ok();
+    pass.Draw().IgnoreError();
     data_host_buffer->Reset();
     return true;
   };
@@ -1092,7 +1092,7 @@ TEST_P(RendererTest, ArrayUniforms) {
     };
     FS::BindFragInfo(pass, data_host_buffer->EmplaceUniform(fs_uniform));
 
-    pass.Draw();
+    pass.Draw().IgnoreError();
     data_host_buffer->Reset();
     return true;
   };
@@ -1139,7 +1139,7 @@ TEST_P(RendererTest, InactiveUniforms) {
                                .color = Color::Green()};
     FS::BindFragInfo(pass, data_host_buffer->EmplaceUniform(fs_uniform));
 
-    pass.Draw().ok();
+    pass.Draw().IgnoreError();
     data_host_buffer->Reset();
     return true;
   };
@@ -1291,9 +1291,14 @@ TEST_P(RendererTest, StencilMask) {
       stencil_config.load_action = LoadAction::kLoad;
       stencil_config.store_action = StoreAction::kDontCare;
       stencil_config.storage_mode = StorageMode::kHostVisible;
-      render_target.SetupDepthStencilAttachments(
-          *context, *context->GetResourceAllocator(),
-          render_target.GetRenderTargetSize(), true, "stencil", stencil_config);
+      if (!render_target
+               .SetupDepthStencilAttachments(
+                   *context, *context->GetResourceAllocator(),
+                   render_target.GetRenderTargetSize(), true, "stencil",
+                   stencil_config)
+               .ok()) {
+        return false;
+      }
       // Fill the stencil buffer with an checkerboard pattern.
       const auto target_width = render_target.GetRenderTargetSize().width;
       const auto target_height = render_target.GetRenderTargetSize().height;
@@ -1858,6 +1863,60 @@ TEST_P(RendererTest, SamplerLibraryAllowsConcurrentGetSampler) {
       EXPECT_EQ(results[t][i], sampler);
     }
   }
+}
+
+namespace {
+
+// Clears `texture` to `clear_color`.
+bool RenderToTexture(const std::shared_ptr<Context>& context,
+                     const std::shared_ptr<Texture>& texture,
+                     Color clear_color) {
+  ColorAttachment color0;
+  color0.load_action = LoadAction::kClear;
+  color0.store_action = StoreAction::kStore;
+  color0.clear_color = clear_color;
+  color0.texture = texture;
+  RenderTarget target;
+  target.SetColorAttachment(color0, 0u);
+
+  auto command_buffer = context->CreateCommandBuffer();
+  if (!command_buffer) {
+    return false;
+  }
+  auto pass = command_buffer->CreateRenderPass(target);
+  if (!pass || !pass->IsValid()) {
+    return false;
+  }
+  return pass->EncodeCommands() &&
+         context->GetCommandQueue()->Submit({command_buffer}).ok();
+}
+
+}  // namespace
+
+TEST_P(RendererTest, CompletionFenceSignalsOnceTheGpuIsDone) {
+  auto context = GetContext();
+  ASSERT_TRUE(context);
+
+  TextureDescriptor desc;
+  desc.storage_mode = StorageMode::kDevicePrivate;
+  desc.format = PixelFormat::kR8G8B8A8UNormInt;
+  desc.size = {64, 64};
+  desc.usage = TextureUsage::kRenderTarget | TextureUsage::kShaderRead;
+  auto texture = context->GetResourceAllocator()->CreateTexture(desc);
+  ASSERT_TRUE(texture);
+  ASSERT_TRUE(RenderToTexture(context, texture, Color::White()));
+
+  auto fence = context->CreateCompletionFence();
+  if (GetBackend() != PlaygroundBackend::kOpenGLES &&
+      GetBackend() != PlaygroundBackend::kOpenGLESSDF) {
+    // These backends complete a command buffer once the GPU is done with it.
+    EXPECT_FALSE(fence);
+    return;
+  }
+  ASSERT_TRUE(fence);
+  EXPECT_TRUE(fence->Wait(std::chrono::seconds(10)));
+  // A signaled fence stays signaled.
+  EXPECT_TRUE(fence->Wait(std::chrono::nanoseconds(0)));
 }
 
 }  // namespace testing

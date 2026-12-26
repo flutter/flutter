@@ -71,7 +71,7 @@ class DarwinDependencyManagement {
 
     // Skip updating Podfile if project is a module, since it will use a
     // different module-specific Podfile.
-    if (_project.isModule) {
+    if (platform == .ios && _project.ios.isEphemeralModule) {
       return;
     }
     final (:int totalCount, :int swiftPackageCount, :int podCount) = await _countPluginsPerManager(
@@ -184,11 +184,24 @@ class DarwinDependencyManagement {
       );
     }
 
+    if (xcodeProject is IosProject && xcodeProject.isEphemeralModule) {
+      logger.printWarning(
+        'Swift Package Manager does not support ephemeral modules. Please convert to use a standard '
+        'iOS project. Migrating to a standard project will make it incompatible with legacy '
+        'CocoaPods integration\n'
+        '$kConvertIOSEphemeralModule\n'
+        "  3. If you've already integrated your Flutter module into your iOS app, you must also "
+        'migrate to SwiftPM integration:\n'
+        '     https://docs.flutter.dev/add-to-app/ios/project-setup#migrate-legacy-integration',
+      );
+    }
+
     final swiftPackageOnlyPlugins = <String>[];
     final cocoapodOnlyPlugins = <String>[];
     final List<Plugin> filteredPlugins = resolvePluginImplementationsForPlatform(
       plugins,
       platform.pluginConfigKey,
+      logger: logger,
       quiet: true,
     );
     for (final plugin in filteredPlugins) {
@@ -289,11 +302,19 @@ class DarwinDependencyManagement {
     if (cocoapodOnlyPlugins.isEmpty) {
       return;
     }
+    final String pluginNames = cocoapodOnlyPlugins.join(' ');
     logger.printWarning(
       'The following plugins do not support Swift Package Manager for ${platform.name}:\n'
       '  - ${cocoapodOnlyPlugins.join('\n  - ')}\n'
-      'This will become an error in a future version of Flutter. Please contact the plugin '
-      'maintainers to request Swift Package Manager adoption.',
+      'This will become an error in a future version of Flutter.\n'
+      "It's possible support was added in a newer version. "
+      'You can upgrade the plugin versions by running:\n'
+      '  flutter pub upgrade $pluginNames\n'
+      'You can try upgrading to new major versions, which may include breaking changes, '
+      'by running:\n'
+      '  flutter pub upgrade --major-versions $pluginNames\n'
+      'If the warning persists after upgrading, contact the plugin maintainers to request '
+      'Swift Package Manager adoption.',
     );
     for (final plugin in cocoapodOnlyPlugins) {
       analytics.send(

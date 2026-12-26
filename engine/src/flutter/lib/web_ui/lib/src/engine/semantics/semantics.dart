@@ -628,6 +628,77 @@ enum EngineSemanticsRole {
 
   /// A graphic object that can be incremented or decremented as a slider.
   slider,
+
+  /// A widget that allows the user to select one or more items from a list of choices.
+  listBox,
+
+  /// A selectable item in a [listBox].
+  option;
+
+  /// Whether this role is a structural container (such as a list, table, route,
+  /// scrollable, form, or landmark) whose empty DOM element should pass pointer
+  /// events through under [ui.SemanticsHitTestBehavior.defer].
+  bool get isStructural => switch (this) {
+    EngineSemanticsRole.scrollable ||
+    EngineSemanticsRole.radioGroup ||
+    EngineSemanticsRole.route ||
+    EngineSemanticsRole.dialog ||
+    EngineSemanticsRole.alertDialog ||
+    EngineSemanticsRole.list ||
+    EngineSemanticsRole.listBox ||
+    EngineSemanticsRole.tabList ||
+    EngineSemanticsRole.tabPanel ||
+    EngineSemanticsRole.table ||
+    EngineSemanticsRole.row ||
+    EngineSemanticsRole.menu ||
+    EngineSemanticsRole.menuBar ||
+    EngineSemanticsRole.complementary ||
+    EngineSemanticsRole.contentInfo ||
+    EngineSemanticsRole.main ||
+    EngineSemanticsRole.navigation ||
+    EngineSemanticsRole.region ||
+    EngineSemanticsRole.form ||
+    EngineSemanticsRole.header => true,
+    EngineSemanticsRole.textField ||
+    EngineSemanticsRole.incrementable ||
+    EngineSemanticsRole.slider ||
+    EngineSemanticsRole.button ||
+    EngineSemanticsRole.checkable ||
+    EngineSemanticsRole.image ||
+    EngineSemanticsRole.platformView ||
+    EngineSemanticsRole.link ||
+    EngineSemanticsRole.listItem ||
+    EngineSemanticsRole.option ||
+    EngineSemanticsRole.heading ||
+    EngineSemanticsRole.tab ||
+    EngineSemanticsRole.cell ||
+    EngineSemanticsRole.columnHeader ||
+    EngineSemanticsRole.menuItem ||
+    EngineSemanticsRole.menuItemCheckbox ||
+    EngineSemanticsRole.menuItemRadio ||
+    EngineSemanticsRole.alert ||
+    EngineSemanticsRole.status ||
+    EngineSemanticsRole.progressBar ||
+    EngineSemanticsRole.loadingSpinner ||
+    EngineSemanticsRole.generic => false,
+  };
+}
+
+/// The CSS `pointer-events` value to apply to a semantic DOM element.
+enum SemanticPointerEvents {
+  /// Intercepts pointer events (`pointer-events: all`).
+  all('all'),
+
+  /// Delegates to browser z-index hit testing (`pointer-events: auto`).
+  auto('auto'),
+
+  /// Passes pointer events through (`pointer-events: none`).
+  none('none');
+
+  const SemanticPointerEvents(this.cssValue);
+
+  /// The CSS value assigned to `element.style.pointerEvents`.
+  final String cssValue;
 }
 
 /// Responsible for setting the `role` ARIA attribute, for attaching
@@ -673,52 +744,62 @@ abstract class SemanticRole {
   /// The ID of the Flutter View that this [SemanticRole] belongs to.
   int get viewId => semanticsObject.owner.viewId;
 
-  /// Whether this role accepts pointer events.
+  /// The CSS `pointer-events` value to apply to the semantics [element].
   ///
-  /// When `true`, the `pointer-events` CSS property is set to `all` on the
-  /// semantics [element]. When `false`, it is either `none` or `auto`
-  /// depending on [ui.SemanticsHitTestBehavior] and whether the node has
-  /// children. See the pointer-events assignment in `_updateSemantics`.
-  ///
-  /// The behavior is determined by [ui.SemanticsHitTestBehavior]:
-  /// - `opaque`: Accepts pointer events (blocks elements behind)
-  /// - `transparent`: Rejects pointer events (passes through)
-  /// - `defer`: Infers based on semantic properties (interactive behaviors, etc.)
-  bool get acceptsPointerEvents {
-    final ui.SemanticsHitTestBehavior hitTestBehavior = semanticsObject.hitTestBehavior;
-
-    switch (hitTestBehavior) {
-      case ui.SemanticsHitTestBehavior.opaque:
-        // Absorb pointer events, blocking them from reaching elements behind.
-        // Used by modal surfaces like dialogs, bottom sheets, drawers.
-        return true;
-      case ui.SemanticsHitTestBehavior.transparent:
-        // Pass through pointer events to elements behind.
-        // Used for non-interactive decorative elements.
-        return false;
-      case ui.SemanticsHitTestBehavior.defer:
-        return _inferAcceptsPointerEvents();
-    }
+  /// The behavior is determined by [ui.SemanticsHitTestBehavior] (except for
+  /// [SemanticPlatformView], which always returns [SemanticPointerEvents.none]
+  /// so semantic elements never obscure the underlying platform view):
+  /// - `opaque`: [SemanticPointerEvents.all] (absorbs pointer events, blocking
+  ///   elements behind).
+  /// - `transparent`: [SemanticPointerEvents.none] (passes pointer events
+  ///   through to elements behind).
+  /// - `defer`: delegates to [inferPointerEvents].
+  SemanticPointerEvents get pointerEvents {
+    return switch (semanticsObject.hitTestBehavior) {
+      ui.SemanticsHitTestBehavior.opaque => SemanticPointerEvents.all,
+      ui.SemanticsHitTestBehavior.transparent => SemanticPointerEvents.none,
+      ui.SemanticsHitTestBehavior.defer => inferPointerEvents(),
+    };
   }
 
-  /// Infers whether pointer events should be accepted based on semantic properties.
-  bool _inferAcceptsPointerEvents() {
+  /// Infers the CSS `pointer-events` value when [ui.SemanticsHitTestBehavior]
+  /// is [ui.SemanticsHitTestBehavior.defer].
+  ///
+  /// Pointer events are assigned in three tiers:
+  ///  * `all`:  interactive nodes (tappable behaviors, text fields, sliders).
+  ///  * `none`: containers with children, and payload-free structural or
+  ///            generic leaves.
+  ///  * `auto`: non-interactive content leaves — delegate to the browser's
+  ///            z-index hit testing so higher-z-index overlays (e.g.
+  ///            `OverlayPortal` content) correctly intercept events.
+  @protected
+  SemanticPointerEvents inferPointerEvents() {
     assert(semanticsObject.hitTestBehavior == ui.SemanticsHitTestBehavior.defer);
 
     // Check if any interactive behavior requires pointer events.
-    // Interactive behaviors (Tappable, SemanticTextField, SemanticIncrementable)
-    // override this to return true, ensuring buttons, text fields, and other
-    // interactive elements receive pointer events when framework defers.
     final List<SemanticBehavior>? behaviors = _behaviors;
     if (behaviors != null) {
       for (final SemanticBehavior behavior in behaviors) {
         if (behavior.shouldAcceptPointerEvents) {
-          return true;
+          return SemanticPointerEvents.all;
         }
       }
     }
 
-    return false;
+    if (semanticsObject.hasChildren) {
+      return SemanticPointerEvents.none;
+    }
+
+    if (kind.isStructural || kind == EngineSemanticsRole.generic) {
+      // Payload-free structural and generic leaves (such as empty
+      // OverlayPortal traversal wrappers or bare container nodes) carry no
+      // accessible content to hit-test and must not intercept pointer events
+      // meant for elements underneath.
+      final bool hasPayload = (labelAndValue?.hasContent ?? false) || semanticsObject.isFocusable;
+      return hasPayload ? SemanticPointerEvents.auto : SemanticPointerEvents.none;
+    }
+
+    return SemanticPointerEvents.auto;
   }
 
   /// Semantic behaviors provided by this role, if any.
@@ -1031,13 +1112,15 @@ abstract class SemanticRole {
   bool get isDisposed => _isDisposed;
   bool _isDisposed = false;
 
-  /// Whether any ancestor of [semanticsObject] has the [EngineSemanticsRole.menu]
-  /// or [EngineSemanticsRole.menuBar] role.
-  bool get hasMenuAncestor {
+  /// Whether any ancestor of [semanticsObject] has the [EngineSemanticsRole.menu],
+  /// [EngineSemanticsRole.menuBar], or [EngineSemanticsRole.listBox] role.
+  bool get hasMenuOrListBoxAncestor {
     SemanticsObject? current = semanticsObject.parent;
     while (current != null) {
       final EngineSemanticsRole? kind = current.semanticRole?.kind;
-      if (kind == EngineSemanticsRole.menu || kind == EngineSemanticsRole.menuBar) {
+      if (kind == EngineSemanticsRole.menu ||
+          kind == EngineSemanticsRole.menuBar ||
+          kind == EngineSemanticsRole.listBox) {
         return true;
       }
       current = current.parent;
@@ -1112,12 +1195,13 @@ final class GenericRole extends SemanticRole {
       // likely that this node is simply there for positioning its children and
       // has no other role for the screen reader to be aware of. Normally the
       // element does not need a `role` attribute at all, except when nested
-      // inside a menu/menubar (such as the outer ListView semantics node in
-      // DropdownButton), where omitting `role="none"` causes the browser to
-      // expose the element as an extra generic child of `role="menu"`.
+      // inside a menu, menubar, or listbox (such as the outer ListView
+      // semantics node in DropdownButton or an Autocomplete options list),
+      // where omitting `role="none"` causes the browser to expose the element
+      // as an extra generic child of the container.
       super.update();
       semanticsObject.owner.addOneTimePostUpdateCallback(() {
-        if (!semanticsObject.hasLabel && !semanticsObject.isTappable && hasMenuAncestor) {
+        if (!semanticsObject.hasLabel && !semanticsObject.isTappable && hasMenuOrListBoxAncestor) {
           setAriaRole('none');
         } else {
           removeAttribute('role');
@@ -1205,10 +1289,9 @@ abstract class SemanticBehavior {
   /// The ID of the Flutter View that this [SemanticBehavior] belongs to.
   int get viewId => semanticsObject.owner.viewId;
 
-  /// Whether this role accepts pointer events.
-  ///
-  /// This boolean decides whether to set the `pointer-events` CSS property to
-  /// `all` or to `none` on [SemanticsObject.element].
+  /// Whether this behavior requires [SemanticsObject.element] to intercept
+  /// pointer events (`pointer-events: all`) when
+  /// [ui.SemanticsHitTestBehavior.defer] is used.
   bool get shouldAcceptPointerEvents => false;
 
   /// Called immediately after the [semanticsObject] updates some of its fields.
@@ -2064,22 +2147,7 @@ class SemanticsObject {
     // Apply updates to the DOM.
     _updateRole();
 
-    // Pointer events are assigned in three tiers:
-    //
-    //  * `all`:  interactive nodes or explicit `opaque` — intercept events.
-    //  * `none`: explicit `transparent` (e.g. platform views, which need the
-    //            underlying native element to receive clicks) or container
-    //            nodes with children (children handle their own events).
-    //  * `auto`: non-interactive leaf nodes with `defer` — delegate to the
-    //            browser's z-index hit testing so that higher-z-index overlays
-    //            (e.g. OverlayPortal content) correctly intercept events.
-    if (semanticRole!.acceptsPointerEvents) {
-      element.style.pointerEvents = 'all';
-    } else if (hitTestBehavior == ui.SemanticsHitTestBehavior.transparent || hasChildren) {
-      element.style.pointerEvents = 'none';
-    } else {
-      element.style.pointerEvents = 'auto';
-    }
+    element.style.pointerEvents = semanticRole!.pointerEvents.cssValue;
   }
 
   /// The order children are currently rendered in.
@@ -2150,7 +2218,9 @@ class SemanticsObject {
     // Trivial case: previous list was empty => just populate the container.
     if (_currentChildrenInRenderOrder == null || _currentChildrenInRenderOrder!.isEmpty) {
       for (final child in childrenInRenderOrder) {
-        element.append(child.element);
+        // The child may already be attached to another parent, e.g. when a new
+        // node is inserted above it. See https://github.com/flutter/flutter/issues/195289.
+        element.insertOrMoveBefore(child.element, null);
         owner._attachObject(parent: this, child: child);
       }
       _currentChildrenInRenderOrder = childrenInRenderOrder;
@@ -2233,11 +2303,7 @@ class SemanticsObject {
     for (int i = childCount - 1; i >= 0; i -= 1) {
       final SemanticsObject child = childrenInRenderOrder[i];
       if (!stationaryIds.contains(child.id)) {
-        if (refNode == null) {
-          element.append(child.element);
-        } else {
-          element.insertBefore(child.element, refNode);
-        }
+        element.insertOrMoveBefore(child.element, refNode);
         owner._attachObject(parent: this, child: child);
       } else {
         assert(child._parent == this);
@@ -2298,6 +2364,10 @@ class SemanticsObject {
         return EngineSemanticsRole.list;
       case ui.SemanticsRole.listItem:
         return EngineSemanticsRole.listItem;
+      case ui.SemanticsRole.listBox:
+        return EngineSemanticsRole.listBox;
+      case ui.SemanticsRole.option:
+        return EngineSemanticsRole.option;
       case ui.SemanticsRole.complementary:
         return EngineSemanticsRole.complementary;
       case ui.SemanticsRole.contentInfo:
@@ -2371,6 +2441,8 @@ class SemanticsObject {
       EngineSemanticsRole.link => SemanticLink(this),
       EngineSemanticsRole.list => SemanticList(this),
       EngineSemanticsRole.listItem => SemanticListItem(this),
+      EngineSemanticsRole.listBox => SemanticListBox(this),
+      EngineSemanticsRole.option => SemanticOption(this),
       EngineSemanticsRole.heading => SemanticHeading(this),
       EngineSemanticsRole.header => SemanticHeader(this),
       EngineSemanticsRole.tab => SemanticTab(this),
@@ -2730,6 +2802,12 @@ class SemanticsObject {
 
   /// Recursively visits the tree rooted at `this` node in depth-first fashion
   /// in traversal order but can skip a subtree.
+  ///
+  /// Calls [searchSubtree] for `this` node, then for all of its descendants.
+  /// If [searchSubtree] returns false for a node, that node's descendants are
+  /// skipped, but the traversal continues with the node's siblings. This is
+  /// different from [_visitDepthFirstInTraversalOrder], which stops the entire
+  /// traversal as soon as the callback returns false.
   void _visitDepthFirstInTraversalOrderCanSkipSubtree(
     bool Function(SemanticsObject) searchSubtree,
   ) {
@@ -2755,7 +2833,11 @@ class SemanticsObject {
         'SemanticsNode created at the time this method was called.',
       );
 
-      child!._visitDepthFirstInTraversalOrder(searchSubtree);
+      // Recurse with the subtree-skipping variant. Recursing with
+      // _visitDepthFirstInTraversalOrder would turn a "skip this subtree" into
+      // "stop visiting this node's remaining siblings" for every node that is
+      // two or more levels below `this`.
+      child!._visitDepthFirstInTraversalOrderCanSkipSubtree(searchSubtree);
     }
 
     return;
@@ -2944,7 +3026,7 @@ class EngineSemantics {
         return;
       } else {
         // Running a real app. Auto-enable engine semantics.
-        semanticsHelper.dispose(); // placeholder no longer needed
+        semanticsHelper.retirePlaceholders(); // placeholder no longer needed
         semanticsEnabled = true;
       }
     }

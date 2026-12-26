@@ -10,7 +10,10 @@
 #include <vector>
 
 #include "flutter/fml/logging.h"
+#import "flutter/shell/platform/darwin/common/framework/Headers/FlutterMacros.h"
 #import "flutter/shell/platform/darwin/macos/InternalFlutterSwift/InternalFlutterSwift.h"
+
+FLUTTER_ASSERT_ARC
 
 @class _FlutterDisplayLinkView;
 
@@ -46,9 +49,9 @@ class DisplayLinkManager {
                      CVOptionFlags* flags_out);
 
   struct ScreenEntry {
-    CGDirectDisplayID display_id;
+    CGDirectDisplayID display_id = 0;
     std::vector<_FlutterDisplayLink*> clients;
-    CVDisplayLinkRef display_link;
+    CVDisplayLinkRef display_link = nullptr;
 
     bool ShouldBeRunning() {
       return std::any_of(clients.begin(), clients.end(),

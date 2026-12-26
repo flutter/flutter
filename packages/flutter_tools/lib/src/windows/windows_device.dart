@@ -4,10 +4,7 @@
 
 import 'dart:async';
 
-import 'package:process/process.dart';
-
 import '../base/file_system.dart';
-import '../base/logger.dart';
 import '../base/os.dart';
 import '../build_info.dart';
 import '../desktop_device.dart';
@@ -17,17 +14,18 @@ import 'application_package.dart';
 import 'build_windows.dart';
 import 'windows_workflow.dart';
 
-/// A device that represents a desktop Windows target.
-class WindowsDevice extends DesktopDevice {
-  WindowsDevice({
-    required super.processManager,
-    required super.logger,
-    required super.fileSystem,
-    required super.operatingSystemUtils,
-  }) : _operatingSystemUtils = operatingSystemUtils,
-       super('windows', platformType: PlatformType.windows, ephemeral: false);
+/// Dependencies required by [WindowsDevice].
+abstract interface class WindowsDeviceContext
+    implements BuildWindowsContext, DesktopDeviceContext, FlutterProjectFactoryProvider {}
 
-  final OperatingSystemUtils _operatingSystemUtils;
+/// Dependencies required by [WindowsDevices].
+abstract interface class WindowsDevicesContext
+    implements WindowsDeviceContext, WindowsWorkflowProvider {}
+
+/// A device that represents a desktop Windows target.
+class WindowsDevice extends DesktopDevice<WindowsDeviceContext> {
+  WindowsDevice({required super.context})
+    : super('windows', platformType: PlatformType.windows, ephemeral: false);
 
   @override
   Future<bool> isSupported() async => true;
@@ -41,13 +39,13 @@ class WindowsDevice extends DesktopDevice {
   @override
   Future<TargetPlatform> get targetPlatform async => _targetPlatform;
 
-  TargetPlatform get _targetPlatform => switch (_operatingSystemUtils.hostPlatform) {
+  TargetPlatform get _targetPlatform => switch (context.os.hostPlatform) {
     HostPlatform.windows_arm64 => TargetPlatform.windows_arm64,
     _ => TargetPlatform.windows_x64,
   };
 
   @override
-  Future<CpuArch> get cpuArch async => CpuArch.fromHostPlatform(_operatingSystemUtils.hostPlatform);
+  Future<CpuArch> get cpuArch async => context.os.hostPlatform.cpuArch;
 
   @override
   bool isSupportedForProject(FlutterProject flutterProject) {
@@ -60,10 +58,12 @@ class WindowsDevice extends DesktopDevice {
     required BuildInfo buildInfo,
     bool usingCISystem = false,
   }) async {
+    final WindowsDeviceContext(:FileSystem fs, :FlutterProjectFactory projectFactory) = context;
     await buildWindows(
-      FlutterProject.current().windows,
+      projectFactory.fromDirectory(fs.currentDirectory).windows,
       buildInfo,
       _targetPlatform,
+      context: context,
       target: mainPath,
     );
   }
@@ -75,25 +75,15 @@ class WindowsDevice extends DesktopDevice {
 }
 
 class WindowsDevices extends PollingDeviceDiscovery {
-  WindowsDevices({
-    required this._processManager,
-    required this._logger,
-    required this._fileSystem,
-    required this._operatingSystemUtils,
-    required this._windowsWorkflow,
-  }) : super('windows devices');
+  WindowsDevices({required this._context}) : super('windows devices');
 
-  final FileSystem _fileSystem;
-  final Logger _logger;
-  final ProcessManager _processManager;
-  final OperatingSystemUtils _operatingSystemUtils;
-  final WindowsWorkflow _windowsWorkflow;
+  final WindowsDevicesContext _context;
 
   @override
-  bool get supportsPlatform => _windowsWorkflow.appliesToHostPlatform;
+  bool get supportsPlatform => _context.windowsWorkflow.appliesToHostPlatform;
 
   @override
-  bool get canListAnything => _windowsWorkflow.canListDevices;
+  bool get canListAnything => _context.windowsWorkflow.canListDevices;
 
   @override
   Future<List<Device>> pollingGetDevices({
@@ -103,14 +93,7 @@ class WindowsDevices extends PollingDeviceDiscovery {
     if (!canListAnything) {
       return const <Device>[];
     }
-    return <Device>[
-      WindowsDevice(
-        fileSystem: _fileSystem,
-        logger: _logger,
-        processManager: _processManager,
-        operatingSystemUtils: _operatingSystemUtils,
-      ),
-    ];
+    return <Device>[WindowsDevice(context: _context)];
   }
 
   @override

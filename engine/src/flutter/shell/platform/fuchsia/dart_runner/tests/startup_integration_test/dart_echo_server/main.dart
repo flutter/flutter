@@ -3,6 +3,7 @@
 // found in the LICENSE file.
 
 import 'dart:fuchsia.builtin';
+import 'dart:io';
 
 String? OnEchoString(String? str) {
   print('Got echo string: $str');
@@ -10,5 +11,10 @@ String? OnEchoString(String? str) {
 }
 
 void main(List<String> args) {
+  if (Platform.numberOfProcessors <= 0) {
+    throw StateError(
+      'Expected Platform.numberOfProcessors > 0, got ${Platform.numberOfProcessors}',
+    );
+  }
   receiveEchoStringCallback = OnEchoString;
 }

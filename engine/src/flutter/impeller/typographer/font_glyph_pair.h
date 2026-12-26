@@ -129,14 +129,35 @@ struct SubpixelGlyph {
 
   template <typename H>
   friend H AbslHashValue(H h, const SubpixelGlyph& sg) {
-    StrokeParameters stroke;
-    bool has_stroke = sg.properties.stroke.has_value();
-    if (has_stroke) {
-      stroke = sg.properties.stroke.value();
+    // Evaluated per glyph every frame. Pack always-present fields into one word
+    // to avoid a 64-bit mix per field (costly on 32-bit ARM), and only mix
+    // uncommon optional fields when set. Combine |key| last so the presence
+    // bits keep the hash expansion suffix-free.
+    static_assert(sizeof(sg.glyph.index) == 2);
+    static_assert(sizeof(sg.subpixel_offset) == 1);
+    static_assert(sizeof(GlyphProperties::Tone) <= 4);
+    static_assert(std::variant_size_v<GlyphProperties::ToneOrColor> == 2);
+
+    const auto* tone =
+        std::get_if<GlyphProperties::Tone>(&sg.properties.tone_or_color);
+    const bool has_color = tone == nullptr;
+    const bool has_stroke = sg.properties.stroke.has_value();
+    uint64_t key = static_cast<uint64_t>(sg.glyph.index) |
+                   (static_cast<uint64_t>(sg.subpixel_offset) << 16) |
+                   (static_cast<uint64_t>(has_color) << 24) |
+                   (static_cast<uint64_t>(has_stroke) << 25);
+    if (tone != nullptr) {
+      key |= static_cast<uint64_t>(*tone) << 32;
+    } else if (const auto* color =
+                   std::get_if<Color>(&sg.properties.tone_or_color)) {
+      h = H::combine(std::move(h), *color);
     }
-    return H::combine(std::move(h), sg.glyph.index, sg.subpixel_offset,
-                      sg.properties.tone_or_color, has_stroke, stroke.cap,
-                      stroke.join, stroke.miter_limit, stroke.width);
+    if (has_stroke) {
+      const StrokeParameters& stroke = sg.properties.stroke.value();
+      h = H::combine(std::move(h), stroke.cap, stroke.join, stroke.miter_limit,
+                     stroke.width);
+    }
+    return H::combine(std::move(h), key);
   }
 
   struct Equal {

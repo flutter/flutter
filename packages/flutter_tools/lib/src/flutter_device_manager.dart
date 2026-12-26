@@ -4,131 +4,127 @@
 
 import 'package:process/process.dart';
 
+import 'android/android_builder.dart';
 import 'android/android_device_discovery.dart';
 import 'android/android_sdk.dart';
 import 'android/android_workflow.dart';
+import 'application_package.dart';
 import 'artifacts.dart';
+import 'base/config.dart';
 import 'base/file_system.dart';
-import 'base/os.dart';
+import 'base/logger.dart';
 import 'base/platform.dart';
 import 'base/user_messages.dart';
+import 'cache.dart';
+import 'context/web_context.dart';
 import 'custom_devices/custom_device.dart';
-import 'custom_devices/custom_devices_config.dart';
 import 'device.dart';
+import 'experimental/extension_artifact_manager.dart';
+import 'experimental/extension_build_manager.dart';
 import 'experimental/extension_device_manager.dart';
 import 'experimental/extension_manager.dart';
-import 'features.dart';
 import 'ios/devices.dart';
-import 'ios/ios_workflow.dart';
 import 'ios/simulators.dart';
 import 'linux/linux_device.dart';
 import 'macos/macos_device.dart';
 import 'macos/macos_ipad_device.dart';
-import 'macos/macos_workflow.dart';
 import 'macos/xcdevice.dart';
-import 'native_assets.dart';
 import 'tester/flutter_tester.dart';
-import 'version.dart';
 import 'web/web_device.dart';
 import 'windows/windows_device.dart';
-import 'windows/windows_workflow.dart';
+
+/// Dependencies required by [FlutterDeviceManager].
+abstract interface class FlutterDeviceManagerContext
+    implements
+        AndroidBuilderProvider,
+        AndroidSdkLocatorProvider,
+        AndroidWorkflowProvider,
+        ApplicationPackageFactoryProvider,
+        CacheProvider,
+        CustomDevicesContext,
+        ExtensionArtifactManagerProvider,
+        ExtensionBuildManagerProvider,
+        ExtensionManagerProvider,
+        FlutterTesterDeviceContext,
+        IOSSimulatorUtilsProvider,
+        LinuxDevicesContext,
+        MacOSDesignedForIPadDevicesContext,
+        MacOSDevicesContext,
+        UserMessagesProvider,
+        WebContextProvider,
+        WindowsDevicesContext,
+        XCDeviceProvider {}
 
 /// A provider for all of the device discovery instances.
 class FlutterDeviceManager extends DeviceManager {
-  FlutterDeviceManager({
-    required super.logger,
-    required Platform platform,
-    required ProcessManager processManager,
-    required FileSystem fileSystem,
-    required AndroidSdk? androidSdk,
-    required FeatureFlags featureFlags,
-    required IOSSimulatorUtils iosSimulatorUtils,
-    required XCDevice xcDevice,
-    required AndroidWorkflow androidWorkflow,
-    required IOSWorkflow iosWorkflow,
-    required FlutterVersion flutterVersion,
-    required Artifacts artifacts,
-    required MacOSWorkflow macOSWorkflow,
-    required UserMessages userMessages,
-    required OperatingSystemUtils operatingSystemUtils,
-    required WindowsWorkflow windowsWorkflow,
-    required CustomDevicesConfig customDevicesConfig,
-    required TestCompilerNativeAssetsBuilder? nativeAssetsBuilder,
-    ExtensionManager? extensionManager,
-  }) : deviceDiscoverers = <DeviceDiscovery>[
-         AndroidDevices(
-           logger: logger,
-           androidSdk: androidSdk,
-           androidWorkflow: androidWorkflow,
-           processManager: processManager,
-           fileSystem: fileSystem,
-           platform: platform,
-           userMessages: userMessages,
-         ),
-         IOSDevices(
-           platform: platform,
-           xcdevice: xcDevice,
-           iosWorkflow: iosWorkflow,
-           logger: logger,
-         ),
-         IOSSimulators(iosSimulatorUtils: iosSimulatorUtils),
-         FlutterTesterDevices(
-           fileSystem: fileSystem,
-           flutterVersion: flutterVersion,
-           processManager: processManager,
-           logger: logger,
-           artifacts: artifacts,
-           platform: platform,
-           nativeAssetsBuilder: nativeAssetsBuilder,
-         ),
-         MacOSDevices(
-           processManager: processManager,
-           macOSWorkflow: macOSWorkflow,
-           logger: logger,
-           platform: platform,
-           fileSystem: fileSystem,
-           operatingSystemUtils: operatingSystemUtils,
-         ),
-         MacOSDesignedForIPadDevices(
-           processManager: processManager,
-           iosWorkflow: iosWorkflow,
-           logger: logger,
-           platform: platform,
-           fileSystem: fileSystem,
-           operatingSystemUtils: operatingSystemUtils,
-         ),
-         LinuxDevices(
-           platform: platform,
-           featureFlags: featureFlags,
-           processManager: processManager,
-           logger: logger,
-           fileSystem: fileSystem,
-           operatingSystemUtils: operatingSystemUtils,
-         ),
-         WindowsDevices(
-           processManager: processManager,
-           operatingSystemUtils: operatingSystemUtils,
-           logger: logger,
-           fileSystem: fileSystem,
-           windowsWorkflow: windowsWorkflow,
-         ),
-         WebDevices(
-           featureFlags: featureFlags,
-           fileSystem: fileSystem,
-           platform: platform,
-           processManager: processManager,
-           logger: logger,
-         ),
-         CustomDevices(
-           featureFlags: featureFlags,
-           processManager: processManager,
-           logger: logger,
-           config: customDevicesConfig,
-         ),
-         if (extensionManager != null)
-           ExtensionDevices(extensionManager: extensionManager, logger: logger),
-       ];
+  FlutterDeviceManager({required this._context})
+    : super(fileSystem: _context.fs, logger: _context.logger);
+
+  final FlutterDeviceManagerContext _context;
 
   @override
-  final List<DeviceDiscovery> deviceDiscoverers;
+  late final List<DeviceDiscovery> deviceDiscoverers = _createDeviceDiscoverers();
+
+  List<DeviceDiscovery> _createDeviceDiscoverers() {
+    final FlutterDeviceManagerContext(
+      :Artifacts artifacts,
+      :Cache cache,
+      :Config config,
+      :FileSystem fs,
+      :Logger logger,
+      :Platform platform,
+      :ProcessManager processManager,
+      :UserMessages userMessages,
+    ) = _context;
+    return <DeviceDiscovery>[
+      AndroidDevices(
+        androidBuilder: _context.androidBuilder,
+        androidSdkBuilder: () => _context.androidSdkLocator.androidSdk,
+        androidWorkflow: _context.androidWorkflow,
+        applicationPackageFactory: _context.applicationPackageFactory,
+        fileSystem: fs,
+        logger: logger,
+        platform: platform,
+        processManager: processManager,
+        userMessages: userMessages,
+      ),
+      IOSDevices(
+        platform: platform,
+        xcdevice: _context.xcdevice,
+        iosWorkflow: _context.iosWorkflow,
+        logger: logger,
+      ),
+      IOSSimulators(
+        iosSimulatorUtils: _context.iosSimulatorUtils,
+        iosWorkflow: _context.iosWorkflow,
+        platform: platform,
+      ),
+      FlutterTesterDevices(context: _context),
+      MacOSDevices(context: _context),
+      MacOSDesignedForIPadDevices(context: _context),
+      LinuxDevices(context: _context),
+      WindowsDevices(context: _context),
+      WebDevices(
+        featureFlags: _context.featureFlags,
+        fileSystem: fs,
+        logger: logger,
+        platform: platform,
+        processManager: processManager,
+        webContext: _context.webContext,
+      ),
+      CustomDevices(context: _context),
+      if (_context.extensionArtifactManager
+          case final ExtensionArtifactManager extensionArtifactManager)
+        ExtensionDevices(
+          extensionArtifactManager: extensionArtifactManager,
+          extensionBuildManager: _context.extensionBuildManager,
+          extensionManager: _context.extensionManager,
+          fileSystem: fs,
+          logger: logger,
+          artifacts: artifacts,
+          cache: cache,
+          config: config,
+        ),
+    ];
+  }
 }

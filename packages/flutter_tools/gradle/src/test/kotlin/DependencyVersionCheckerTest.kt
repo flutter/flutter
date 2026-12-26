@@ -6,13 +6,13 @@ package com.flutter.gradle
 
 import com.android.build.api.AndroidPluginVersion
 import com.android.build.api.variant.AndroidComponentsExtension
+import com.android.build.api.variant.LifecycleTasks
 import com.android.build.api.variant.Variant
 import com.flutter.gradle.DependencyVersionChecker.AGP_NAME
 import com.flutter.gradle.DependencyVersionChecker.GRADLE_NAME
 import com.flutter.gradle.DependencyVersionChecker.JAVA_NAME
 import com.flutter.gradle.DependencyVersionChecker.KGP_NAME
 import com.flutter.gradle.DependencyVersionChecker.MIN_SDK_NAME
-import com.flutter.gradle.DependencyVersionChecker.OUT_OF_SUPPORT_RANGE_PROPERTY
 import com.flutter.gradle.DependencyVersionChecker.POTENTIAL_JAVA_FIX
 import com.flutter.gradle.DependencyVersionChecker.errorAGPVersion
 import com.flutter.gradle.DependencyVersionChecker.errorGradleVersion
@@ -42,11 +42,10 @@ import org.gradle.api.JavaVersion
 import org.gradle.api.Project
 import org.gradle.api.Task
 import org.gradle.api.logging.Logger
-import org.gradle.api.plugins.ExtraPropertiesExtension
 import org.gradle.api.provider.Provider
 import org.gradle.api.provider.ProviderFactory
 import org.gradle.api.tasks.TaskContainer
-import org.gradle.internal.extensions.core.extra
+import org.gradle.api.tasks.TaskProvider
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -66,8 +65,6 @@ class DependencyVersionCheckerTest {
     fun `Template versions are considered supported`() {
         val mockProject = MockProjectFactory.createMockProjectWithSpecifiedDependencyVersions()
 
-        val mockExtraPropertiesExtension = mockProject.extra
-        every { mockExtraPropertiesExtension.set(OUT_OF_SUPPORT_RANGE_PROPERTY, false) } returns Unit
         val mockLogger = mockProject.logger
         every { mockLogger.error(any()) } returns Unit
         every { mockLogger.warn(any()) } returns Unit
@@ -77,17 +74,12 @@ class DependencyVersionCheckerTest {
         // Verify that no error or warning messages were logged.
         verify(exactly = 0) { mockLogger.error(any()) }
         verify(exactly = 0) { mockLogger.warn(any()) }
-        // Verify that the project was not marked as being out of support range.
-        verify { mockExtraPropertiesExtension.set(OUT_OF_SUPPORT_RANGE_PROPERTY, false) }
     }
 
     @Test
     fun `AGP version in error range results in DependencyValidationException`() {
         val exampleErrorAgpVersion = AndroidPluginVersion(9, 1, 0)
         val mockProject = MockProjectFactory.createMockProjectWithSpecifiedDependencyVersions(agpVersion = exampleErrorAgpVersion)
-
-        val mockExtraPropertiesExtension = mockProject.extra
-        every { mockExtraPropertiesExtension.set(any(), any()) } returns Unit
 
         val dependencyValidationException =
             assertFailsWith<DependencyValidationException> { DependencyVersionChecker.checkDependencyVersions(mockProject) }
@@ -100,7 +92,6 @@ class DependencyVersionCheckerTest {
                     getPotentialAGPFix(FAKE_PROJECT_ROOT_DIR)
                 )
         )
-        verify { mockExtraPropertiesExtension.set(OUT_OF_SUPPORT_RANGE_PROPERTY, true) }
     }
 
     @Test
@@ -108,8 +99,6 @@ class DependencyVersionCheckerTest {
         val exampleWarnAgpVersion = AndroidPluginVersion(9, 1, 1)
         val mockProject = MockProjectFactory.createMockProjectWithSpecifiedDependencyVersions(agpVersion = exampleWarnAgpVersion)
 
-        val mockExtraPropertiesExtension = mockProject.extra
-        every { mockExtraPropertiesExtension.set(OUT_OF_SUPPORT_RANGE_PROPERTY, false) } returns Unit
         val mockLogger = mockProject.logger
         every { mockLogger.error(any()) } returns Unit
 
@@ -124,7 +113,6 @@ class DependencyVersionCheckerTest {
                 )
             )
         }
-        verify(exactly = 0) { mockExtraPropertiesExtension.set(OUT_OF_SUPPORT_RANGE_PROPERTY, true) }
     }
 
     @Test
@@ -132,9 +120,6 @@ class DependencyVersionCheckerTest {
         val exampleUnsupportedAgpVersion = AndroidPluginVersion(firstUnsupportedAGPMajorVersion, 0, 0)
         val mockProject =
             MockProjectFactory.createMockProjectWithSpecifiedDependencyVersions(agpVersion = exampleUnsupportedAgpVersion)
-
-        val mockExtraPropertiesExtension = mockProject.extra
-        every { mockExtraPropertiesExtension.set(any(), any()) } returns Unit
 
         val dependencyValidationException =
             assertFailsWith<DependencyValidationException> { DependencyVersionChecker.checkDependencyVersions(mockProject) }
@@ -147,7 +132,6 @@ class DependencyVersionCheckerTest {
             ),
             dependencyValidationException.message
         )
-        verify { mockExtraPropertiesExtension.set(OUT_OF_SUPPORT_RANGE_PROPERTY, true) }
     }
 
     @Test
@@ -155,9 +139,6 @@ class DependencyVersionCheckerTest {
         val exampleUnsupportedAgpVersion = AndroidPluginVersion(firstUnsupportedAGPMajorVersion, 3, 1)
         val mockProject =
             MockProjectFactory.createMockProjectWithSpecifiedDependencyVersions(agpVersion = exampleUnsupportedAgpVersion)
-
-        val mockExtraPropertiesExtension = mockProject.extra
-        every { mockExtraPropertiesExtension.set(any(), any()) } returns Unit
 
         val dependencyValidationException =
             assertFailsWith<DependencyValidationException> { DependencyVersionChecker.checkDependencyVersions(mockProject) }
@@ -170,7 +151,6 @@ class DependencyVersionCheckerTest {
             ),
             dependencyValidationException.message
         )
-        verify { mockExtraPropertiesExtension.set(OUT_OF_SUPPORT_RANGE_PROPERTY, true) }
     }
 
     @Test
@@ -179,24 +159,18 @@ class DependencyVersionCheckerTest {
         val mockProject =
             MockProjectFactory.createMockProjectWithSpecifiedDependencyVersions(agpVersion = exampleSupportedAgpVersion)
 
-        val mockExtraPropertiesExtension = mockProject.extra
-        every { mockExtraPropertiesExtension.set(OUT_OF_SUPPORT_RANGE_PROPERTY, false) } returns Unit
         val mockLogger = mockProject.logger
         every { mockLogger.error(any()) } returns Unit
 
         DependencyVersionChecker.checkDependencyVersions(mockProject)
 
         verify(exactly = 0) { mockLogger.error(any()) }
-        verify(exactly = 0) { mockExtraPropertiesExtension.set(OUT_OF_SUPPORT_RANGE_PROPERTY, true) }
     }
 
     @Test
     fun `KGP version in error range results in DependencyValidationException`() {
         val exampleErrorKgpVersion = "2.4.0"
         val mockProject = MockProjectFactory.createMockProjectWithSpecifiedDependencyVersions(kgpVersion = exampleErrorKgpVersion)
-
-        val mockExtraPropertiesExtension = mockProject.extra
-        every { mockExtraPropertiesExtension.set(any(), any()) } returns Unit
 
         val dependencyValidationException =
             assertFailsWith<DependencyValidationException> { DependencyVersionChecker.checkDependencyVersions(mockProject) }
@@ -211,7 +185,6 @@ class DependencyVersionCheckerTest {
                     getPotentialKGPFix(FAKE_PROJECT_ROOT_DIR)
                 )
         )
-        verify { mockExtraPropertiesExtension.set(OUT_OF_SUPPORT_RANGE_PROPERTY, true) }
     }
 
     @Test
@@ -219,8 +192,6 @@ class DependencyVersionCheckerTest {
         val exampleWarnKgpVersion = "2.4.10"
         val mockProject = MockProjectFactory.createMockProjectWithSpecifiedDependencyVersions(kgpVersion = exampleWarnKgpVersion)
 
-        val mockExtraPropertiesExtension = mockProject.extra
-        every { mockExtraPropertiesExtension.set(OUT_OF_SUPPORT_RANGE_PROPERTY, false) } returns Unit
         val mockLogger = mockProject.logger
         every { mockLogger.error(any()) } returns Unit
 
@@ -235,7 +206,6 @@ class DependencyVersionCheckerTest {
                 )
             )
         }
-        verify(exactly = 0) { mockExtraPropertiesExtension.set(OUT_OF_SUPPORT_RANGE_PROPERTY, true) }
     }
 
     @Test
@@ -246,8 +216,6 @@ class DependencyVersionCheckerTest {
                 builtInKotlinProperty = null
             )
 
-        val mockExtraPropertiesExtension = mockProject.extra
-        every { mockExtraPropertiesExtension.set(OUT_OF_SUPPORT_RANGE_PROPERTY, false) } returns Unit
         val mockLogger = mockProject.logger
         every { mockLogger.debug(any()) } returns Unit
 
@@ -259,7 +227,6 @@ class DependencyVersionCheckerTest {
                     "AGP built-in Kotlin or does not apply KGP."
             )
         }
-        verify(exactly = 0) { mockExtraPropertiesExtension.set(OUT_OF_SUPPORT_RANGE_PROPERTY, true) }
     }
 
     // No test for Java version in warn range, as the lowest supported Java version is also the
@@ -269,9 +236,6 @@ class DependencyVersionCheckerTest {
         val exampleErrorJavaVersion = JavaVersion.VERSION_16
         val mockProject = MockProjectFactory.createMockProjectWithSpecifiedDependencyVersions(javaVersion = exampleErrorJavaVersion)
 
-        val mockExtraPropertiesExtension = mockProject.extra
-        every { mockExtraPropertiesExtension.set(OUT_OF_SUPPORT_RANGE_PROPERTY, false) } returns Unit
-        every { mockExtraPropertiesExtension.set(OUT_OF_SUPPORT_RANGE_PROPERTY, true) } returns Unit
         val mockLogger = mockProject.logger
         every { mockLogger.error(any()) } returns Unit
 
@@ -286,16 +250,12 @@ class DependencyVersionCheckerTest {
                     POTENTIAL_JAVA_FIX
                 )
         )
-        verify(exactly = 1) { mockExtraPropertiesExtension.set(OUT_OF_SUPPORT_RANGE_PROPERTY, true) }
     }
 
     @Test
     fun `Gradle version in error range results in DependencyValidationException`() {
         val exampleErrorGradleVersion = "9.1.0"
         val mockProject = MockProjectFactory.createMockProjectWithSpecifiedDependencyVersions(gradleVersion = exampleErrorGradleVersion)
-
-        val mockExtraPropertiesExtension = mockProject.extra
-        every { mockExtraPropertiesExtension.set(any(), any()) } returns Unit
 
         val dependencyValidationException =
             assertFailsWith<DependencyValidationException> { DependencyVersionChecker.checkDependencyVersions(mockProject) }
@@ -309,7 +269,6 @@ class DependencyVersionCheckerTest {
                     getPotentialGradleFix(FAKE_PROJECT_ROOT_DIR)
                 )
         )
-        verify { mockExtraPropertiesExtension.set(OUT_OF_SUPPORT_RANGE_PROPERTY, true) }
     }
 
     @Test
@@ -317,8 +276,6 @@ class DependencyVersionCheckerTest {
         val exampleWarnGradleVersion = "9.3.1"
         val mockProject = MockProjectFactory.createMockProjectWithSpecifiedDependencyVersions(gradleVersion = exampleWarnGradleVersion)
 
-        val mockExtraPropertiesExtension = mockProject.extra
-        every { mockExtraPropertiesExtension.set(OUT_OF_SUPPORT_RANGE_PROPERTY, false) } returns Unit
         val mockLogger = mockProject.logger
         every { mockLogger.error(any()) } returns Unit
 
@@ -333,7 +290,6 @@ class DependencyVersionCheckerTest {
                 )
             )
         }
-        verify(exactly = 0) { mockExtraPropertiesExtension.set(OUT_OF_SUPPORT_RANGE_PROPERTY, true) }
     }
 
     @Test
@@ -350,13 +306,6 @@ class DependencyVersionCheckerTest {
                     )
             )
 
-        val mockExtraPropertiesExtension = mockProject.extra
-        every {
-            mockExtraPropertiesExtension.set(
-                OUT_OF_SUPPORT_RANGE_PROPERTY,
-                false
-            )
-        } returns Unit
         val mockLogger = mockProject.logger
         every { mockLogger.error(any()) } returns Unit
 
@@ -379,12 +328,6 @@ class DependencyVersionCheckerTest {
                 )
             )
         }
-        verify(exactly = 0) {
-            mockExtraPropertiesExtension.set(
-                OUT_OF_SUPPORT_RANGE_PROPERTY,
-                true
-            )
-        }
     }
 
     @Test
@@ -399,9 +342,7 @@ class DependencyVersionCheckerTest {
                     )
             )
 
-        val mockExtraPropertiesExtension = mockProject.extra
         val mockLogger = mockProject.logger
-        every { mockExtraPropertiesExtension.set(any(), any()) } returns Unit
         every { mockLogger.error(any()) } returns Unit
 
         val dependencyValidationException =
@@ -420,23 +361,47 @@ class DependencyVersionCheckerTest {
                     getPotentialSDKFix(FAKE_PROJECT_ROOT_DIR)
                 )
         )
+    }
+
+    @Test
+    fun `min SDK check task is registered via lifecycleTasks registerPreBuild for each variant`() {
+        val context =
+            MockProjectFactory.createMockProjectContext(
+                minSdkVersions =
+                    listOf(
+                        MinSdkVersion("debug", SUPPORTED_SDK_VERSION.version),
+                        MinSdkVersion("release", SUPPORTED_SDK_VERSION.version)
+                    )
+            )
+
+        DependencyVersionChecker.checkDependencyVersions(context.project)
+
+        assertEquals(
+            setOf("DebugMinSdkCheck", "ReleaseMinSdkCheck"),
+            context.registeredTaskProviders.keys
+        )
         verify(exactly = 1) {
-            mockExtraPropertiesExtension.set(
-                OUT_OF_SUPPORT_RANGE_PROPERTY,
-                true
+            context.variantLifecycleTasks.getValue("debug").registerPreBuild(
+                context.registeredTaskProviders.getValue("DebugMinSdkCheck")
             )
         }
+        verify(exactly = 1) {
+            context.variantLifecycleTasks.getValue("release").registerPreBuild(
+                context.registeredTaskProviders.getValue("ReleaseMinSdkCheck")
+            )
+        }
+        val taskContainer = context.project.tasks
+        verify(exactly = 0) { context.project.afterEvaluate(any<Action<Project>>()) }
+        verify(exactly = 0) { taskContainer.named(any<String>()) }
     }
 
     @Test
     fun `checkMinSdkVersion throws error when in error range for min SDK version`() {
         val mockLogger = mockk<Logger>()
-        val mockExtraPropertiesExtension = mockk<ExtraPropertiesExtension>()
         val projectDir = "projectDir"
         val flavor = "flavor"
         val version = 0
 
-        every { mockExtraPropertiesExtension.set(any(), any()) } returns Unit
         every { mockLogger.error(any()) } returns Unit
 
         val dependencyValidationException =
@@ -465,12 +430,10 @@ class DependencyVersionCheckerTest {
     @Test
     fun `checkMinSdkVersion logs warning when in warning range for min SDK version`() {
         val mockLogger = mockk<Logger>()
-        val mockExtraPropertiesExtension = mockk<ExtraPropertiesExtension>()
         val projectDir = "projectDir"
         val flavor = "flavor"
         val version = 23
 
-        every { mockExtraPropertiesExtension.set(any(), any()) } returns Unit
         every { mockLogger.error(any()) } returns Unit
 
         DependencyVersionChecker.checkMinSdkVersion(
@@ -507,6 +470,12 @@ class DependencyVersionCheckerTest {
 //  https://github.com/autonomousapps/dependency-analysis-gradle-plugin/tree/main/testkit
 //  as a way to fill this gap in testing (combined with moving functionality to individual tasks
 //  that can be tested independently).
+private data class MockProjectContext(
+    val project: Project,
+    val variantLifecycleTasks: Map<String, LifecycleTasks>,
+    val registeredTaskProviders: Map<String, TaskProvider<Task>>
+)
+
 private object MockProjectFactory {
     fun createMockProjectWithSpecifiedDependencyVersions(
         javaVersion: JavaVersion = SUPPORTED_JAVA_VERSION,
@@ -515,7 +484,24 @@ private object MockProjectFactory {
         kgpVersion: String = SUPPORTED_KGP_VERSION,
         builtInKotlinProperty: String? = "false",
         minSdkVersions: List<MinSdkVersion> = listOf(SUPPORTED_SDK_VERSION)
-    ): Project {
+    ): Project =
+        createMockProjectContext(
+            javaVersion = javaVersion,
+            gradleVersion = gradleVersion,
+            agpVersion = agpVersion,
+            kgpVersion = kgpVersion,
+            builtInKotlinProperty = builtInKotlinProperty,
+            minSdkVersions = minSdkVersions
+        ).project
+
+    fun createMockProjectContext(
+        javaVersion: JavaVersion = SUPPORTED_JAVA_VERSION,
+        gradleVersion: String = SUPPORTED_GRADLE_VERSION,
+        agpVersion: AndroidPluginVersion = SUPPORTED_AGP_VERSION,
+        kgpVersion: String = SUPPORTED_KGP_VERSION,
+        builtInKotlinProperty: String? = "false",
+        minSdkVersions: List<MinSdkVersion> = listOf(SUPPORTED_SDK_VERSION)
+    ): MockProjectContext {
         // Java
         mockkStatic(JavaVersion::class)
         every { JavaVersion.current() } returns javaVersion
@@ -542,19 +528,12 @@ private object MockProjectFactory {
         val mockLogger = mockk<Logger>()
         every { mockProject.logger } returns mockLogger
 
-        // Extra properties extension
-        val mockExtraPropertiesExtension = mockk<ExtraPropertiesExtension>()
-        every { mockProject.extra } returns mockExtraPropertiesExtension
-
         // Project path
         every { mockProject.rootDir.path } returns FAKE_PROJECT_ROOT_DIR
 
         // SDK
-        val actionSlot = slot<Action<Project>>()
-        every { mockProject.afterEvaluate(capture(actionSlot)) } answers {
-            actionSlot.captured.execute(mockProject)
-            return@answers Unit
-        }
+        val registeredTaskProviders = mutableMapOf<String, TaskProvider<Task>>()
+        val variantLifecycleTasks = mutableMapOf<String, LifecycleTasks>()
         val onVariantsFnSlot = slot<(Variant) -> Unit>()
         every { mockAndroidComponentsExtension.selector() } returns
             mockk {
@@ -564,22 +543,19 @@ private object MockProjectFactory {
             mockk<TaskContainer> {
                 val registerTaskSlot = slot<Action<Task>>()
                 every { register(any(), capture(registerTaskSlot)) } answers registerAnswer@{
-                    registerTaskSlot.captured.execute(
-                        mockk {
-                            val doLastActionSlot = slot<Action<Task>>()
-                            every { doLast(capture(doLastActionSlot)) } answers doLastAnswer@{
-                                doLastActionSlot.captured.execute(mockk())
-                                return@doLastAnswer mockk()
-                            }
-                        }
-                    )
-                    return@registerAnswer mockk()
-                }
-
-                every { named(any<String>()) } returns
-                    mockk {
-                        every { configure(any<Action<Task>>()) } returns mockk()
+                    val taskName = firstArg<String>()
+                    val mockTask = mockk<Task>()
+                    every { mockTask.logger } returns mockLogger
+                    val doLastActionSlot = slot<Action<Task>>()
+                    every { mockTask.doLast(capture(doLastActionSlot)) } answers doLastAnswer@{
+                        doLastActionSlot.captured.execute(mockTask)
+                        return@doLastAnswer mockTask
                     }
+                    registerTaskSlot.captured.execute(mockTask)
+                    val mockTaskProvider = mockk<TaskProvider<Task>>()
+                    registeredTaskProviders[taskName] = mockTaskProvider
+                    return@registerAnswer mockTaskProvider
+                }
             }
         every {
             mockAndroidComponentsExtension.onVariants(
@@ -589,13 +565,21 @@ private object MockProjectFactory {
         } answers {
             minSdkVersions.forEach {
                 val variant = mockk<Variant>()
+                val lifecycleTasks = mockk<LifecycleTasks>()
+                every { lifecycleTasks.registerPreBuild(*anyVararg()) } returns Unit
                 every { variant.name } returns it.flavor
                 every { variant.minSdk } returns mockk { every { apiLevel } returns it.version }
+                every { variant.lifecycleTasks } returns lifecycleTasks
+                variantLifecycleTasks[it.flavor] = lifecycleTasks
                 onVariantsFnSlot.captured.invoke(variant)
             }
             return@answers Unit
         }
 
-        return mockProject
+        return MockProjectContext(
+            project = mockProject,
+            variantLifecycleTasks = variantLifecycleTasks,
+            registeredTaskProviders = registeredTaskProviders
+        )
     }
 }

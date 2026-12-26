@@ -10,6 +10,9 @@
 #import <XCTest/XCTest.h>
 
 #import "flutter/shell/platform/darwin/common/InternalFlutterSwiftCommon/InternalFlutterSwiftCommon.h"
+#import "flutter/shell/platform/darwin/common/framework/Headers/FlutterMacros.h"
+
+FLUTTER_ASSERT_ARC
 
 @interface FlutterMetalLayerTest : XCTestCase
 @end

@@ -5,6 +5,7 @@
 #include "impeller/core/gpu_submission_tracker.h"
 
 #include <algorithm>
+#include <utility>
 
 namespace impeller {
 
@@ -34,6 +35,45 @@ uint64_t GpuSubmissionTracker::CompletedThrough() const {
 uint64_t GpuSubmissionTracker::LatestSubmission() const {
   Lock lock(mutex_);
   return last_id_;
+}
+
+PendingGpuSubmission::PendingGpuSubmission(
+    std::shared_ptr<GpuSubmissionTracker> tracker)
+    : tracker_(std::move(tracker)),
+      id_(tracker_ ? tracker_->RecordSubmission() : 0) {}
+
+PendingGpuSubmission::~PendingGpuSubmission() {
+  Complete();
+}
+
+PendingGpuSubmission::PendingGpuSubmission(
+    PendingGpuSubmission&& other) noexcept
+    : tracker_(std::move(other.tracker_)), id_(std::exchange(other.id_, 0)) {}
+
+PendingGpuSubmission& PendingGpuSubmission::operator=(
+    PendingGpuSubmission&& other) noexcept {
+  if (this != &other) {
+    Complete();
+    tracker_ = std::move(other.tracker_);
+    id_ = std::exchange(other.id_, 0);
+  }
+  return *this;
+}
+
+bool PendingGpuSubmission::IsPending() const {
+  return tracker_ != nullptr;
+}
+
+uint64_t PendingGpuSubmission::GetId() const {
+  return id_;
+}
+
+void PendingGpuSubmission::Complete() {
+  if (tracker_) {
+    tracker_->RecordCompletion(id_);
+    tracker_.reset();
+    id_ = 0;
+  }
 }
 
 }  // namespace impeller

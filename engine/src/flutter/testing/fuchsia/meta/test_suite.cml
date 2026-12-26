@@ -43,6 +43,7 @@
         {
             protocol: [
                 "fuchsia.kernel.VmexResource",
+                "fuchsia.posix.socket.Provider",
                 "fuchsia.process.Launcher",
                 "fuchsia.tracing.provider.Registry",
                 "fuchsia.vulkan.loader.Loader",

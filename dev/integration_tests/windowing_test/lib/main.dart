@@ -26,6 +26,11 @@ final ValueNotifier<DialogWindowController?> dialogController = ValueNotifier(nu
 /// be queried.
 BaseWindowController? secondaryController;
 
+/// Popups used by the nested popup tests. The inner popup is owned by the outer
+/// popup, which is owned by the main window.
+PopupWindowController? outerPopupController;
+PopupWindowController? innerPopupController;
+
 /// Positioner used when creating child secondary windows (tooltip, popup,
 /// satellite).
 const WindowPositioner _kSecondaryPositioner = WindowPositioner(
@@ -214,10 +219,86 @@ void main() {
             return jsonEncode({'result': 'unsupported'});
           }
           return jsonEncode({'result': true});
+        } else if (jsonMap['type'] == 'popup_focus_loss') {
+          // Opens a popup, moves focus to another window and reports whether
+          // the popup was closed as a result. If `with_dialog` is set, the
+          // window given focus is a dialog opened from the popup.
+          final withDialog = jsonMap['with_dialog'] == true;
+          if (!controller.isActivated) {
+            await awaitNotification(controller.activate, () => controller.isActivated);
+          }
+          final popup = PopupWindowController(
+            parent: controller,
+            anchorRect: const Rect.fromLTWH(0, 0, 100, 100),
+            positioner: _kSecondaryPositioner,
+          );
+          final BaseWindowController otherWindow;
+          final VoidCallback activateOtherWindow;
+          if (withDialog) {
+            final dialog = DialogWindowController(size: const Size(200, 200), parent: popup);
+            otherWindow = dialog;
+            activateOtherWindow = dialog.activate;
+          } else {
+            final window = WindowController(size: const Size(200, 200), title: 'Other');
+            otherWindow = window;
+            activateOtherWindow = window.activate;
+          }
+          try {
+            // Let the new windows map before moving focus to one of them.
+            await Future<void>.delayed(const Duration(milliseconds: 500));
+            await awaitNotification(activateOtherWindow, () => !controller.isActivated);
+            // The popup is closed asynchronously after the focus change.
+            final stopwatch = Stopwatch()..start();
+            while (!popup.isDestroyed && stopwatch.elapsed < const Duration(seconds: 2)) {
+              await Future<void>.delayed(const Duration(milliseconds: 50));
+            }
+            return jsonEncode({'popupDestroyed': popup.isDestroyed});
+          } finally {
+            otherWindow.destroy();
+            if (!popup.isDestroyed) {
+              popup.destroy();
+            }
+            controller.activate();
+          }
         } else if (jsonMap['type'] == 'is_window_destroyed') {
           return jsonEncode({'isDestroyed': secondaryController?.isDestroyed});
         } else if (jsonMap['type'] == 'destroy_window') {
           secondaryController?.destroy();
+          return jsonEncode({'result': true});
+        } else if (jsonMap['type'] == 'create_nested_popups') {
+          // Destroying the outer popup also destroys the inner popup it owns.
+          outerPopupController?.destroy();
+          try {
+            final outerPopup = PopupWindowController(
+              parent: controller,
+              anchorRect: const Rect.fromLTWH(0, 0, 100, 100),
+              positioner: _kSecondaryPositioner,
+            );
+            outerPopupController = outerPopup;
+            innerPopupController = PopupWindowController(
+              parent: outerPopup,
+              anchorRect: const Rect.fromLTWH(0, 0, 100, 100),
+              positioner: _kSecondaryPositioner,
+            );
+          } on UnsupportedError {
+            return jsonEncode({'result': 'unsupported'});
+          }
+          return jsonEncode({'result': true});
+        } else if (jsonMap['type'] == 'activate_inner_popup') {
+          innerPopupController!.activate();
+          // Read before yielding, as a dismissed popup can no longer be queried.
+          final bool isActivated = innerPopupController!.isActivated;
+          // Popups are dismissed in a microtask scheduled while handling the
+          // activation change, so let it run before reporting back.
+          await Future<void>.delayed(Duration.zero);
+          return jsonEncode({'isActivated': isActivated});
+        } else if (jsonMap['type'] == 'are_nested_popups_destroyed') {
+          return jsonEncode({
+            'outer': outerPopupController?.isDestroyed,
+            'inner': innerPopupController?.isDestroyed,
+          });
+        } else if (jsonMap['type'] == 'destroy_nested_popups') {
+          outerPopupController?.destroy();
           return jsonEncode({'result': true});
         } else {
           throw ArgumentError('Unknown message type: ${jsonMap['type']}');
@@ -280,7 +361,7 @@ class _MyHomePageState extends State<MyHomePage> {
       builder: (BuildContext context, DialogWindowController? dialogController, Widget? child) {
         return ViewAnchor(
           view: dialogController != null
-              ? DialogWindow(
+              ? Window(
                   controller: dialogController,
                   child: MyDialogPage(controller: dialogController),
                 )

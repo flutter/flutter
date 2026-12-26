@@ -4,6 +4,8 @@
 
 #include "flutter/runtime/dart_vm.h"
 
+#include "flutter/fml/mapping.h"
+#include "flutter/runtime/dart_snapshot.h"
 #include "flutter/runtime/dart_vm_lifecycle.h"
 #include "flutter/testing/fixture_test.h"
 #include "gtest/gtest.h"
@@ -61,6 +63,30 @@ TEST_F(DartVMTest, TraceGetTimelineMicrosDoesNotGetClockWhenSystraceIsEnabled) {
   settings.trace_systrace = true;
   auto vm = DartVMRef::Create(settings);
   ASSERT_EQ(-1, fml::tracing::TraceGetTimelineMicros());
+}
+
+TEST_F(DartVMTest, VMServiceIsolateSnapshotFromSettingsMappingCallbacks) {
+  static constexpr uint8_t kData[] = {1, 2, 3, 4};
+  static constexpr uint8_t kInstr[] = {5, 6, 7, 8};
+
+  Settings settings;
+  settings.vmservice_snapshot_data = []() {
+    return std::make_unique<fml::NonOwnedMapping>(kData, sizeof(kData));
+  };
+  settings.vmservice_snapshot_instr = []() {
+    return std::make_unique<fml::NonOwnedMapping>(kInstr, sizeof(kInstr));
+  };
+
+  auto snapshot = DartSnapshot::VMServiceIsolateSnapshotFromSettings(settings);
+  if (!DartVM::IsRunningPrecompiledCode()) {
+    ASSERT_FALSE(snapshot);
+    return;
+  }
+
+  ASSERT_TRUE(snapshot);
+  ASSERT_TRUE(snapshot->IsValidForAOT());
+  EXPECT_EQ(snapshot->GetDataMapping(), kData);
+  EXPECT_EQ(snapshot->GetInstructionsMapping(), kInstr);
 }
 
 }  // namespace testing

@@ -4,6 +4,8 @@
 
 #include "flutter/shell/platform/fuchsia/dart_runner/service_isolate.h"
 
+#include <memory>
+
 #include "flutter/fml/logging.h"
 #include "flutter/shell/platform/fuchsia/dart_runner/builtin_libraries.h"
 #include "flutter/shell/platform/fuchsia/dart_runner/dart_component_controller.h"
@@ -17,10 +19,12 @@
 namespace dart_runner {
 namespace {
 
-dart_utils::ElfSnapshot elf_snapshot;                     // AOT snapshot
+#if defined(AOT_RUNTIME)
+dart_utils::ElfSnapshot elf_snapshot;  // AOT snapshot
+#else
 dart_utils::MappedResource mapped_isolate_snapshot_data;  // JIT snapshot
-dart_utils::MappedResource
-    mapped_isolate_snapshot_instructions;  // JIT snapshot
+dart_utils::MappedResource mapped_vmservice_kernel;       // JIT VM service dill
+#endif
 tonic::DartLibraryNatives* service_natives = nullptr;
 
 Dart_NativeFunction GetNativeFunction(Dart_Handle name,
@@ -39,17 +43,15 @@ const uint8_t* GetSymbol(Dart_NativeFunction native_function) {
 #define SHUTDOWN_ON_ERROR(handle)           \
   if (Dart_IsError(handle)) {               \
     *error = strdup(Dart_GetError(handle)); \
-    FML_LOG(ERROR) << error;                \
+    FML_LOG(ERROR) << *error;               \
     Dart_ExitScope();                       \
     Dart_ShutdownIsolate();                 \
     return nullptr;                         \
   }
 
+// TODO(bkonyi): remove once vm_service_entrypoint.dart removes
+// _notifyServerState (https://github.com/dart-lang/sdk/issues/64161).
 void NotifyServerState(Dart_NativeArguments args) {
-  // NOP.
-}
-
-void Shutdown(Dart_NativeArguments args) {
   // NOP.
 }
 
@@ -71,86 +73,95 @@ void EmbedderInformationCallback(Dart_EmbedderInformation* info) {
 
 }  // namespace
 
-Dart_Isolate CreateServiceIsolate(
-    const char* uri,
-    Dart_IsolateFlags* flags_unused,  // These flags are currently unused
-    char** error) {
+Dart_Isolate CreateServiceIsolate(const char* uri,
+                                  Dart_IsolateFlags* flags,
+                                  char** error) {
   Dart_SetEmbedderInformationCallback(EmbedderInformationCallback);
 
   const uint8_t *vmservice_data = nullptr, *vmservice_instructions = nullptr;
 
 #if defined(AOT_RUNTIME)
-  // The VM service was compiled as a separate app.
+  // The VM service was compiled as a separate AOT ELF snapshot.
   const char* snapshot_path = "/pkg/data/vmservice_snapshot.so";
-  if (elf_snapshot.Load(nullptr, snapshot_path)) {
-    vmservice_data = elf_snapshot.IsolateData();
-    vmservice_instructions = elf_snapshot.IsolateInstrs();
-    if (vmservice_data == nullptr || vmservice_instructions == nullptr) {
-      return nullptr;
-    }
-  } else {
-    // The VM service was compiled as a separate app.
-    const char* snapshot_data_path =
-        "/pkg/data/vmservice_isolate_snapshot_data.bin";
-    const char* snapshot_instructions_path =
-        "/pkg/data/vmservice_isolate_snapshot_instructions.bin";
-#else
-  // The VM service is embedded in the core snapshot.
-  const char* snapshot_data_path = "/pkg/data/isolate_core_snapshot_data.bin";
-  const char* snapshot_instructions_path =
-      "/pkg/data/isolate_core_snapshot_instructions.bin";
-#endif
-
-    if (!dart_utils::MappedResource::LoadFromNamespace(
-            nullptr, snapshot_data_path, mapped_isolate_snapshot_data)) {
-      *error = strdup("Failed to load snapshot for service isolate");
-      FML_LOG(ERROR) << *error;
-      return nullptr;
-    }
-    if (!dart_utils::MappedResource::LoadFromNamespace(
-            nullptr, snapshot_instructions_path,
-            mapped_isolate_snapshot_instructions, true /* executable */)) {
-      *error = strdup("Failed to load snapshot for service isolate");
-      FML_LOG(ERROR) << *error;
-      return nullptr;
-    }
-
-    vmservice_data = mapped_isolate_snapshot_data.address();
-    vmservice_instructions = mapped_isolate_snapshot_instructions.address();
-#if defined(AOT_RUNTIME)
+  if (!elf_snapshot.Load(nullptr, snapshot_path)) {
+    *error = strdup("Failed to load snapshot for service isolate");
+    FML_LOG(ERROR) << *error;
+    return nullptr;
   }
+  vmservice_data = elf_snapshot.IsolateData();
+  vmservice_instructions = elf_snapshot.IsolateInstrs();
+  if (vmservice_data == nullptr || vmservice_instructions == nullptr) {
+    *error = strdup("VM service ELF snapshot missing AOT symbols");
+    FML_LOG(ERROR) << *error;
+    return nullptr;
+  }
+#else
+  // The VM service runs on top of the core snapshot using its compiled kernel.
+  const char* snapshot_data_path = "/pkg/data/isolate_core_snapshot_data.bin";
+  if (!dart_utils::MappedResource::LoadFromNamespace(
+          nullptr, snapshot_data_path, mapped_isolate_snapshot_data)) {
+    *error = strdup("Failed to load snapshot for service isolate");
+    FML_LOG(ERROR) << *error;
+    return nullptr;
+  }
+  const char* kernel_path = "/pkg/data/vmservice_snapshot.dill";
+  if (!dart_utils::MappedResource::LoadFromNamespace(nullptr, kernel_path,
+                                                     mapped_vmservice_kernel)) {
+    *error = strdup("Failed to load kernel for service isolate");
+    FML_LOG(ERROR) << *error;
+    return nullptr;
+  }
+  vmservice_data = mapped_isolate_snapshot_data.address();
 #endif
 
-  Dart_IsolateFlags flags;
-  Dart_IsolateFlagsInitialize(&flags);
-  flags.null_safety = true;
+  Dart_IsolateFlags isolate_flags;
+  if (flags != nullptr) {
+    isolate_flags = *flags;
+  } else {
+    Dart_IsolateFlagsInitialize(&isolate_flags);
+  }
+  isolate_flags.is_system_isolate = true;
+  isolate_flags.is_service_isolate = true;
+  isolate_flags.null_safety = true;
 
-  auto state = new std::shared_ptr<tonic::DartState>(new tonic::DartState());
+  auto state = std::make_unique<std::shared_ptr<tonic::DartState>>(
+      std::make_shared<tonic::DartState>());
   Dart_Isolate isolate = Dart_CreateIsolateGroup(
       uri, DART_VM_SERVICE_ISOLATE_NAME, vmservice_data, vmservice_instructions,
-      &flags, state, state, error);
+      &isolate_flags, state.get(), state.get(), error);
   if (!isolate) {
     FML_LOG(ERROR) << "Dart_CreateIsolateGroup failed: " << *error;
     return nullptr;
   }
 
-  state->get()->SetIsolate(isolate);
+  // Ownership transfers to the Dart VM (freed by IsolateGroupCleanupCallback).
+  state.release()->get()->SetIsolate(isolate);
 
   // Setup native entries.
-  service_natives = new tonic::DartLibraryNatives();
-  service_natives->Register({
-      {"VMServiceIO_NotifyServerState", NotifyServerState, 1, true},
-      {"VMServiceIO_Shutdown", Shutdown, 0, true},
-  });
+  if (!service_natives) {
+    service_natives = new tonic::DartLibraryNatives();
+    service_natives->Register({
+        {"VMServiceIO_NotifyServerState", NotifyServerState, 1, true},
+    });
+  }
 
   Dart_EnterScope();
 
-  Dart_Handle library =
-      Dart_LookupLibrary(Dart_NewStringFromCString("dart:vmservice_io"));
+#if !defined(AOT_RUNTIME)
+  Dart_Handle kernel_library = Dart_LoadLibraryFromKernel(
+      mapped_vmservice_kernel.address(), mapped_vmservice_kernel.size());
+  SHUTDOWN_ON_ERROR(kernel_library);
+  Dart_Handle set_root_result = Dart_SetRootLibrary(kernel_library);
+  SHUTDOWN_ON_ERROR(set_root_result);
+#endif
+
+  InitBuiltinLibrariesForIsolate(std::string(uri), nullptr, fileno(stdout),
+                                 fileno(stderr), zx::channel(), true);
+
+  Dart_Handle library = Dart_RootLibrary();
   SHUTDOWN_ON_ERROR(library);
-  Dart_Handle result = Dart_SetRootLibrary(library);
-  SHUTDOWN_ON_ERROR(result);
-  result = Dart_SetNativeResolver(library, GetNativeFunction, GetSymbol);
+  Dart_Handle result =
+      Dart_SetNativeResolver(library, GetNativeFunction, GetSymbol);
   SHUTDOWN_ON_ERROR(result);
 
   // _ip = '127.0.0.1'
@@ -180,8 +191,20 @@ Dart_Isolate CreateServiceIsolate(
                     Dart_NewBoolean(false));
   SHUTDOWN_ON_ERROR(result);
 
-  InitBuiltinLibrariesForIsolate(std::string(uri), nullptr, fileno(stdout),
-                                 fileno(stderr), zx::channel(), true);
+  // _enableServicePortFallback = false
+  result = Dart_SetField(
+      library, Dart_NewStringFromCString("_enableServicePortFallback"),
+      Dart_NewBoolean(false));
+  SHUTDOWN_ON_ERROR(result);
+
+  Dart_Handle io_lib = Dart_LookupLibrary(Dart_NewStringFromCString("dart:io"));
+  SHUTDOWN_ON_ERROR(io_lib);
+  Dart_Handle signal_watch = Dart_Invoke(
+      io_lib, Dart_NewStringFromCString("_getWatchSignalInternal"), 0, nullptr);
+  SHUTDOWN_ON_ERROR(signal_watch);
+  result = Dart_SetField(library, Dart_NewStringFromCString("_signalWatch"),
+                         signal_watch);
+  SHUTDOWN_ON_ERROR(result);
 
   // Make runnable.
   Dart_ExitScope();
@@ -194,6 +217,6 @@ Dart_Isolate CreateServiceIsolate(
     return nullptr;
   }
   return isolate;
-}  // namespace dart_runner
+}
 
 }  // namespace dart_runner

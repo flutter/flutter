@@ -20,10 +20,12 @@ import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.robolectric.Shadows.shadowOf;
 
 import android.annotation.SuppressLint;
 import android.annotation.TargetApi;
 import android.app.Activity;
+import android.content.ContentResolver;
 import android.content.Context;
 import android.content.res.Configuration;
 import android.content.res.Resources;
@@ -36,7 +38,9 @@ import android.hardware.display.DisplayManager;
 import android.media.Image;
 import android.media.Image.Plane;
 import android.media.ImageReader;
+import android.net.Uri;
 import android.os.Build;
+import android.os.Looper;
 import android.provider.Settings;
 import android.util.DisplayMetrics;
 import android.util.SparseArray;
@@ -57,9 +61,11 @@ import androidx.window.layout.WindowLayoutInfo;
 import io.flutter.Build.API_LEVELS;
 import io.flutter.embedding.engine.FlutterEngine;
 import io.flutter.embedding.engine.FlutterJNI;
+import io.flutter.embedding.engine.dart.DartExecutor;
 import io.flutter.embedding.engine.loader.FlutterLoader;
 import io.flutter.embedding.engine.renderer.FlutterRenderer;
 import io.flutter.embedding.engine.systemchannels.SettingsChannel;
+import io.flutter.embedding.engine.systemchannels.TextInputChannel;
 import io.flutter.plugin.platform.PlatformViewsController;
 import io.flutter.plugin.platform.PlatformViewsController2;
 import java.lang.reflect.Field;
@@ -81,6 +87,7 @@ import org.robolectric.annotation.Config;
 import org.robolectric.annotation.Implementation;
 import org.robolectric.annotation.Implements;
 import org.robolectric.shadow.api.Shadow;
+import org.robolectric.shadows.ShadowContentResolver;
 import org.robolectric.shadows.ShadowDisplay;
 import org.robolectric.shadows.ShadowViewGroup;
 
@@ -121,6 +128,47 @@ public class FlutterViewTest {
     // Value should not exclude descendants because platform views are added as child views and
     // can be eligible for autofill (e.g. a WebView).
     assertEquals(View.IMPORTANT_FOR_AUTOFILL_YES, flutterView.getImportantForAutofill());
+  }
+
+  @Test
+  public void onCheckIsTextEditor_reflectsAttachedTextInputClient() {
+    FlutterView flutterView = new FlutterView(ctx);
+    FlutterEngine flutterEngine = spy(new FlutterEngine(ctx, mockFlutterLoader, mockFlutterJni));
+    TextInputChannel textInputChannel = spy(new TextInputChannel(mock(DartExecutor.class)));
+    when(flutterEngine.getTextInputChannel()).thenReturn(textInputChannel);
+
+    // A detached view has no text input plugin to consult.
+    assertFalse(flutterView.onCheckIsTextEditor());
+
+    flutterView.attachToFlutterEngine(flutterEngine);
+    assertFalse(flutterView.onCheckIsTextEditor());
+
+    ArgumentCaptor<TextInputChannel.TextInputMethodHandler> handlerCaptor =
+        ArgumentCaptor.forClass(TextInputChannel.TextInputMethodHandler.class);
+    verify(textInputChannel).setTextInputMethodHandler(handlerCaptor.capture());
+    handlerCaptor
+        .getValue()
+        .setClient(
+            0,
+            new TextInputChannel.Configuration(
+                false,
+                false,
+                true,
+                true,
+                false,
+                TextInputChannel.TextCapitalization.NONE,
+                new TextInputChannel.InputType(
+                    TextInputChannel.TextInputType.TEXT, false, false, false),
+                null,
+                null,
+                null,
+                null,
+                null,
+                null));
+    assertTrue(flutterView.onCheckIsTextEditor());
+
+    flutterView.detachFromFlutterEngine();
+    assertFalse(flutterView.onCheckIsTextEditor());
   }
 
   @Test
@@ -1111,6 +1159,108 @@ public class FlutterViewTest {
 
     // Verify results.
     assertTrue(reportedShowPassword.get());
+  }
+
+  @Test
+  public void itSendsUse24HourFormatToFrameworkOnAttach() {
+    // Setup test.
+    AtomicReference<Boolean> reportedUse24HourFormat = new AtomicReference<>();
+
+    FlutterView flutterView = new FlutterView(ctx);
+    FlutterEngine flutterEngine = spy(new FlutterEngine(ctx, mockFlutterLoader, mockFlutterJni));
+    Settings.System.putString(
+        flutterView.getContext().getContentResolver(), Settings.System.TIME_12_24, "24");
+
+    SettingsChannel fakeSettingsChannel = mock(SettingsChannel.class);
+    SettingsChannel.MessageBuilder fakeMessageBuilder = mock(SettingsChannel.MessageBuilder.class);
+    when(fakeMessageBuilder.setTextScaleFactor(any(Float.class))).thenReturn(fakeMessageBuilder);
+    when(fakeMessageBuilder.setDisplayMetrics(any(DisplayMetrics.class)))
+        .thenReturn(fakeMessageBuilder);
+    when(fakeMessageBuilder.setNativeSpellCheckServiceDefined(any(Boolean.class)))
+        .thenReturn(fakeMessageBuilder);
+    when(fakeMessageBuilder.setPlatformBrightness(any(SettingsChannel.PlatformBrightness.class)))
+        .thenReturn(fakeMessageBuilder);
+    when(fakeMessageBuilder.setBrieflyShowPassword(any(Boolean.class)))
+        .thenReturn(fakeMessageBuilder);
+    when(fakeMessageBuilder.setUse24HourFormat(any(Boolean.class)))
+        .thenAnswer(
+            new Answer<SettingsChannel.MessageBuilder>() {
+              @Override
+              public SettingsChannel.MessageBuilder answer(InvocationOnMock invocation)
+                  throws Throwable {
+                reportedUse24HourFormat.set((Boolean) invocation.getArguments()[0]);
+                return fakeMessageBuilder;
+              }
+            });
+    when(fakeSettingsChannel.startMessage()).thenReturn(fakeMessageBuilder);
+    when(flutterEngine.getSettingsChannel()).thenReturn(fakeSettingsChannel);
+
+    flutterView.attachToFlutterEngine(flutterEngine);
+
+    // Verify results.
+    assertTrue(reportedUse24HourFormat.get());
+    verify(fakeMessageBuilder).send();
+  }
+
+  @Test
+  public void itSendsUse24HourFormatToFrameworkOnSystemSettingsChange() {
+    // Setup test.
+    AtomicReference<Boolean> reportedUse24HourFormat = new AtomicReference<>();
+
+    FlutterView flutterView = new FlutterView(ctx);
+    FlutterEngine flutterEngine = spy(new FlutterEngine(ctx, mockFlutterLoader, mockFlutterJni));
+    ContentResolver contentResolver = flutterView.getContext().getContentResolver();
+    Settings.System.putString(contentResolver, Settings.System.TIME_12_24, "12");
+
+    SettingsChannel fakeSettingsChannel = mock(SettingsChannel.class);
+    SettingsChannel.MessageBuilder fakeMessageBuilder = mock(SettingsChannel.MessageBuilder.class);
+    when(fakeMessageBuilder.setTextScaleFactor(any(Float.class))).thenReturn(fakeMessageBuilder);
+    when(fakeMessageBuilder.setDisplayMetrics(any(DisplayMetrics.class)))
+        .thenReturn(fakeMessageBuilder);
+    when(fakeMessageBuilder.setNativeSpellCheckServiceDefined(any(Boolean.class)))
+        .thenReturn(fakeMessageBuilder);
+    when(fakeMessageBuilder.setPlatformBrightness(any(SettingsChannel.PlatformBrightness.class)))
+        .thenReturn(fakeMessageBuilder);
+    when(fakeMessageBuilder.setBrieflyShowPassword(any(Boolean.class)))
+        .thenReturn(fakeMessageBuilder);
+    when(fakeMessageBuilder.setUse24HourFormat(any(Boolean.class)))
+        .thenAnswer(
+            new Answer<SettingsChannel.MessageBuilder>() {
+              @Override
+              public SettingsChannel.MessageBuilder answer(InvocationOnMock invocation)
+                  throws Throwable {
+                reportedUse24HourFormat.set((Boolean) invocation.getArguments()[0]);
+                return fakeMessageBuilder;
+              }
+            });
+    when(fakeSettingsChannel.startMessage()).thenReturn(fakeMessageBuilder);
+    when(flutterEngine.getSettingsChannel()).thenReturn(fakeSettingsChannel);
+
+    Uri time1224Uri = Settings.System.getUriFor(Settings.System.TIME_12_24);
+    ShadowContentResolver shadowContentResolver = Shadow.extract(contentResolver);
+    assertTrue(shadowContentResolver.getContentObservers(time1224Uri).isEmpty());
+
+    flutterView.attachToFlutterEngine(flutterEngine);
+    assertFalse(reportedUse24HourFormat.get());
+    assertFalse(shadowContentResolver.getContentObservers(time1224Uri).isEmpty());
+
+    // Switch to 24-hour format; Settings.System.putString notifies registered observers through
+    // ContentResolver.
+    Settings.System.putString(contentResolver, Settings.System.TIME_12_24, "24");
+    shadowOf(Looper.getMainLooper()).idle();
+
+    assertTrue(reportedUse24HourFormat.get());
+    verify(fakeMessageBuilder, times(2)).send();
+
+    flutterView.detachFromFlutterEngine();
+    assertTrue(shadowContentResolver.getContentObservers(time1224Uri).isEmpty());
+
+    // Subsequent changes after detach should not dispatch updates.
+    Settings.System.putString(contentResolver, Settings.System.TIME_12_24, "12");
+    shadowOf(Looper.getMainLooper()).idle();
+
+    assertTrue(reportedUse24HourFormat.get());
+    verify(fakeMessageBuilder, times(2)).send();
   }
 
   public void ViewportMetrics_initializedPhysicalTouchSlop() {

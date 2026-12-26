@@ -2,7 +2,6 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-import 'package:meta/meta.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 
 import '../android/android_builder.dart';
@@ -12,22 +11,16 @@ import '../base/common.dart';
 import '../base/file_system.dart';
 import '../base/os.dart';
 import '../build_info.dart';
-import '../build_system/build_system.dart';
-import '../context/android_context.dart';
-import '../context/tool_context.dart';
 import '../project.dart';
 import '../runner/flutter_command.dart';
 import 'build.dart';
 
-class BuildAarCommand extends BuildSubCommand {
-  BuildAarCommand({
-    required this._androidBuilder,
-    required this._androidContext,
-    required this._buildSystem,
-    required ToolContext toolContext,
-    super.verboseHelp = false,
-  }) : super(logger: toolContext.logger, toolContext: toolContext) {
-    enableUsesPubOption();
+/// Dependencies required by [BuildAarCommand].
+abstract interface class BuildAarCommandContext
+    implements AndroidBuilderProvider, AndroidSdkLocatorProvider, PubAndToolingCommandContext {}
+
+class BuildAarCommand extends BuildSubCommand<BuildAarCommandContext> {
+  BuildAarCommand({required super.context, super.verboseHelp = false}) {
     registerOptionBundles(const <OptionBundle>[
       DartCompileOptionsBundle(),
       AndroidGradleOptionsBundle(),
@@ -45,7 +38,7 @@ class BuildAarCommand extends BuildSubCommand {
       BuildInfoOptions.obfuscate,
       BuildInfoOptions.extraFrontEndOptions,
       BuildInfoOptions.extraGenSnapshotOptions,
-      _targetPlatform,
+      AndroidBuildOptionsBundle.targetPlatformWithDefaults,
       BuildInfoOptions.trackWidgetCreation,
     ], verboseHelp: verboseHelp);
   }
@@ -68,37 +61,7 @@ class BuildAarCommand extends BuildSubCommand {
     help: 'Build a release version of the current project.',
   );
 
-  static const _targetPlatform = MultiOptionDescriptor(
-    name: 'target-platform',
-    defaultsTo: <String>['android-arm', 'android-arm64', 'android-x64'],
-    allowed: <String>['android-arm', 'android-arm64', 'android-x64'],
-    help: 'The target platform for which the project is compiled.',
-  );
-
-  final AndroidBuilder _androidBuilder;
-  final AndroidContext _androidContext;
-  final BuildSystem _buildSystem;
-
-  /// The [AndroidBuilder] used to build the AAR.
-  @visibleForTesting
-  AndroidBuilder get androidBuilder => _androidBuilder;
-
-  /// The [AndroidContext] containing Android-specific toolchain dependencies.
-  @visibleForTesting
-  AndroidContext get androidContext => _androidContext;
-
-  /// The [AndroidSdk] instance, if available.
-  @visibleForTesting
-  AndroidSdk? get androidSdk => _androidContext.androidSdk;
-
-  /// The [BuildSystem] used for building the project.
-  @visibleForTesting
-  BuildSystem get buildSystem => _buildSystem;
-
-  @override
-  ToolContext get toolContext => super.toolContext!;
-
-  FileSystem get _fileSystem => toolContext.fs;
+  FileSystem get _fileSystem => context.fs;
 
   @override
   final name = 'aar';
@@ -126,7 +89,8 @@ class BuildAarCommand extends BuildSubCommand {
       workflow: commandPath,
       commandHasTerminal: hasTerminal,
       buildAarProjectType: projectType,
-      buildAarTargetPlatform: getValue(_targetPlatform).join(','),
+      buildAarTargetPlatform: getValue(AndroidBuildOptionsBundle.targetPlatformWithDefaults)
+          .join(','),
       // TODO(gmackall): Consider collecting hcpp analytics, see https://github.com/flutter/flutter/issues/184541.
     );
   }
@@ -153,13 +117,14 @@ class BuildAarCommand extends BuildSubCommand {
 
   @override
   Future<FlutterCommandResult> runCommand() async {
-    if (_androidContext.androidSdk == null) {
-      exitWithNoSdkMessage(analytics: analytics, logger: logger);
+    if (context.androidSdkLocator.androidSdk == null) {
+      exitWithNoSdkMessage(analytics: analytics, logger: context.logger);
     }
     final androidBuildInfo = <AndroidBuildInfo>{};
 
-    final Iterable<CpuArch> targetArchitectures = getValue(_targetPlatform)
-        .map<CpuArch>(getCpuArchForName);
+    final Iterable<CpuArch> targetArchitectures = getValue(
+      AndroidBuildOptionsBundle.targetPlatformWithDefaults,
+    ).map<CpuArch>(getCpuArchForName);
 
     final String? buildNumberArg = getValue(CommonOptions.buildNumber);
     final String buildNumber = (buildNumberArg != null && buildNumberArg.isNotEmpty)
@@ -184,7 +149,7 @@ class BuildAarCommand extends BuildSubCommand {
       throwToolExit('Please specify a build mode and try again.');
     }
 
-    await _androidBuilder.buildAar(
+    await context.androidBuilder.buildAar(
       project: project,
       target: targetFile.path,
       androidBuildInfo: androidBuildInfo,
@@ -224,6 +189,6 @@ class BuildAarCommand extends BuildSubCommand {
     if (projectRoot == null) {
       throwToolExit('${mainFile.parent.path} is not a valid flutter project');
     }
-    return toolContext.projectFactory.fromDirectory(_fileSystem.directory(projectRoot));
+    return context.projectFactory.fromDirectory(_fileSystem.directory(projectRoot));
   }
 }

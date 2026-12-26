@@ -32,6 +32,22 @@ Future<void> main() async {
           ],
         );
 
+        // Convert to a legacy ephemeral module by removing iosEphemeral: false and deleting ios/.
+        final modulePubspec = File(path.join(moduleProjectDir.path, 'pubspec.yaml'));
+        final String modulePubspecContent = modulePubspec.readAsStringSync();
+        if (!modulePubspecContent.contains('    iosEphemeral: false\n')) {
+          throw TaskResult.failure(
+            'Expected module pubspec.yaml to contain "iosEphemeral: false".',
+          );
+        }
+        modulePubspec.writeAsStringSync(
+          modulePubspecContent.replaceFirst('    iosEphemeral: false\n', ''),
+          flush: true,
+        );
+        final moduleIosDir = Directory(path.join(moduleProjectDir.path, 'ios'));
+        checkDirectoryExists(moduleIosDir.path);
+        rmTree(moduleIosDir);
+
         await _addPlugin(moduleProjectDir);
         await _testBuildIosFramework(moduleProjectDir, isModule: true);
 

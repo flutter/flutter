@@ -42,7 +42,13 @@ extension AsyncStream where Element: Sendable {
 }
 
 struct VSyncClientTests {
-  let threadTaskRunner = TaskRunnerTestHelper.makeTaskRunner(withLabel: "VSyncClientTest")
+  /// The runner joins its thread when it's deallocated. A task on the runner's thread can hold the
+  /// last reference to a client, and so to the runner, so the tests share a runner that's never
+  /// deallocated.
+  private static let sharedThreadTaskRunner = TaskRunnerTestHelper.makeTaskRunner(
+    withLabel: "VSyncClientTest")
+
+  let threadTaskRunner = VSyncClientTests.sharedThreadTaskRunner
 
   /// Verifies that the vsync client safely synthesizes a target timestamp when the display link's
   /// `targetTimestamp` is invalid (i.e. evaluates to 0.0).
