@@ -1011,6 +1011,7 @@ class SliverMultiBoxAdaptorElement extends RenderObjectElement
       var lastLaidOutIndex = -1;
       var averageExtent = 0.0;
       if (start != null &&
+          renderObject.indexOf(start) > 0 &&
           renderObject.childScrollOffset(start)! <= renderObject.constraints.scrollOffset) {
         lastLaidOutIndex = renderObject.indexOf(renderObject.lastChild!);
         farIndex = renderObject.indexOf(start);
@@ -1075,11 +1076,13 @@ class SliverMultiBoxAdaptorElement extends RenderObjectElement
           indexToLayoutOffset[index] = childParentData.layoutOffset!;
         }
 
-        // The built-in delegates wrap the key of each child in a [ValueKey].
+        // The built-in delegates and [KeyedSubtree.wrap] wrap the key of a child in a
+        // [ValueKey]. Some callbacks return -1 instead of null for a key that they do
+        // not find.
         missesGlobalKey |=
-            newIndex == null &&
+            (newIndex == null || newIndex < 0) &&
             index <= farIndex &&
-            (key is GlobalKey || (key is ValueKey<Key> && key.value is GlobalKey));
+            (key is GlobalKey || (key is ValueKey<Object?> && key.value is GlobalKey));
 
         if (newIndex != null && newIndex != index) {
           // The layout offset of the child being moved is no longer accurate.

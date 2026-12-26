@@ -953,50 +953,56 @@ void main() {
       expect(find.text('item 0'), findsNothing);
     });
 
-    testWidgets('keeps its state if it has a GlobalKey and there is no callback', (
-      WidgetTester tester,
-    ) async {
-      final list = _TestList(tester);
-      await list.pump(
-        hasCallback: false,
-        // Item 0 is const because a widget that is rebuilt with its parent is only
-        // kept alive after the layout.
-        itemBuilder: (int item) => item == 0
-            ? const SizedBox(
-                key: GlobalObjectKey(0),
-                height: 100,
-                child: WidgetTest0(text: 'item 0', keepAlive: true),
-              )
-            : _buildItem(item),
+    for (final missingIndex in <int?>[null, -1]) {
+      testWidgets(
+        'keeps its state if it has a GlobalKey that is not found, missing index: $missingIndex',
+        (WidgetTester tester) async {
+          final list = _TestList(tester);
+          await list.pump(
+            missingIndex: missingIndex,
+            // Item 0 is const because a widget that is rebuilt with its parent is only
+            // kept alive after the layout.
+            itemBuilder: (int item) => item == 0
+                ? const SizedBox(
+                    key: GlobalObjectKey('unknown'),
+                    height: 100,
+                    child: WidgetTest0(text: 'item 0', keepAlive: true),
+                  )
+                : _buildItem(item),
+          );
+          final _WidgetTest0State state0 = tester.state(_findItem(0));
+          await list.jumpTo(40000);
+
+          list.setState(() => list.items.insert(0, 500));
+          await tester.pump();
+          expect(tester.state(_findItem(0)), same(state0));
+        },
       );
-      final _WidgetTest0State state0 = tester.state(_findItem(0));
-      await list.jumpTo(40000);
+    }
 
-      list.setState(() => list.items.insert(0, 500));
-      await tester.pump();
-      expect(tester.state(_findItem(0)), same(state0));
-    });
+    for (final isWrapped in <bool>[false, true]) {
+      testWidgets(
+        'keeps its state if a custom delegate returns it with a GlobalKey, wrapped: $isWrapped',
+        (WidgetTester tester) async {
+          const Widget child = AutomaticKeepAlive(
+            key: GlobalObjectKey(0),
+            child: SizedBox(height: 100, child: WidgetTest0(text: 'item 0', keepAlive: true)),
+          );
+          final Widget item0 = isWrapped ? KeyedSubtree.wrap(child, 0) : child;
+          final list = _TestList(tester);
+          await list.pump(
+            hasCustomDelegate: true,
+            itemBuilder: (int item) => item == 0 ? item0 : _buildItem(item),
+          );
+          final _WidgetTest0State state0 = tester.state(_findItem(0));
+          await list.jumpTo(40000);
 
-    testWidgets('keeps its state if a custom delegate returns it with a GlobalKey', (
-      WidgetTester tester,
-    ) async {
-      final list = _TestList(tester);
-      await list.pump(
-        hasCustomDelegate: true,
-        itemBuilder: (int item) => item == 0
-            ? const AutomaticKeepAlive(
-                key: GlobalObjectKey(0),
-                child: SizedBox(height: 100, child: WidgetTest0(text: 'item 0', keepAlive: true)),
-              )
-            : _buildItem(item),
+          list.setState(() => list.items.insert(0, 500));
+          await tester.pump();
+          expect(tester.state(_findItem(0)), same(state0));
+        },
       );
-      final _WidgetTest0State state0 = tester.state(_findItem(0));
-      await list.jumpTo(40000);
-
-      list.setState(() => list.items.insert(0, 500));
-      await tester.pump();
-      expect(tester.state(_findItem(0)), same(state0));
-    });
+    }
 
     for (final missingIndex in <int?>[null, -1]) {
       testWidgets(
