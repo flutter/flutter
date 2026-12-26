@@ -8,11 +8,13 @@
 #include <objc/objc.h>
 
 #include <algorithm>
+#include <atomic>
 #include <functional>
 #include <thread>
 #include <vector>
 
 #include "flutter/common/constants.h"
+#include "flutter/fml/closure.h"
 #include "flutter/fml/synchronization/waitable_event.h"
 #include "flutter/lib/ui/window/platform_message.h"
 #include "flutter/shell/platform/common/accessibility_bridge.h"
@@ -149,6 +151,75 @@ TEST_F(FlutterEngineTest, CanLaunch) {
   FlutterEngine* engine = GetFlutterEngine();
   EXPECT_TRUE([engine runWithEntrypoint:@"main"]);
   ASSERT_TRUE(engine.running);
+}
+
+namespace {
+
+void VerifyLaunchWithMergedThreads(FlutterEngineTest* test) {
+  FlutterEngine* engine = test->GetFlutterEngine();
+
+  bool initialize_called = false;
+  auto original_init = engine.embedderAPI.Initialize;
+  engine.embedderAPI.Initialize = MOCK_ENGINE_PROC(
+      Initialize,
+      ([&initialize_called, &original_init](size_t version, const FlutterRendererConfig* config,
+                                            const FlutterProjectArgs* args, void* user_data,
+                                            FLUTTER_API_SYMBOL(FlutterEngine)* engine_out) {
+        initialize_called = true;
+        EXPECT_NE(args->custom_task_runners, nullptr);
+        if (args->custom_task_runners != nullptr) {
+          EXPECT_NE(args->custom_task_runners->platform_task_runner, nullptr);
+          EXPECT_NE(args->custom_task_runners->ui_task_runner, nullptr);
+        }
+        return original_init(version, config, args, user_data, engine_out);
+      }));
+
+  std::atomic<bool> signaled{false};
+  std::thread::id ui_thread_id;
+  test->AddFfiNativeCallback("SignalNativeTest", CREATE_FFI_LAMBDA([&]() {
+                               ui_thread_id = std::this_thread::get_id();
+                               signaled.store(true, std::memory_order_release);
+                             }));
+
+  EXPECT_TRUE([engine runWithEntrypoint:@"nativeCallback"]);
+  ASSERT_TRUE(engine.running);
+  EXPECT_TRUE(initialize_called);
+
+  while (!signaled.load(std::memory_order_acquire)) {
+    CFRunLoopRunInMode(kCFRunLoopDefaultMode, 1, YES);
+  }
+  EXPECT_EQ(ui_thread_id, std::this_thread::get_id());
+}
+
+}  // namespace
+
+TEST_F(FlutterEngineTest, LaunchWithMergedThreadsDefault) {
+  ASSERT_EQ([[NSBundle mainBundle] objectForInfoDictionaryKey:@"FLTEnableMergedPlatformUIThread"],
+            nil);
+  VerifyLaunchWithMergedThreads(this);
+}
+
+TEST_F(FlutterEngineTest, LaunchWithMergedThreadsEnabled) {
+  id mockMainBundle = OCMPartialMock([NSBundle mainBundle]);
+  fml::ScopedCleanupClosure stop_mocking([&]() {
+    ShutDownEngine();
+    [mockMainBundle stopMocking];
+  });
+  OCMStub([mockMainBundle objectForInfoDictionaryKey:@"FLTEnableMergedPlatformUIThread"])
+      .andReturn(@YES);
+
+  VerifyLaunchWithMergedThreads(this);
+}
+
+TEST_F(FlutterEngineTest, LaunchWithUnmergedThreadsErrors) {
+  id mockMainBundle = OCMPartialMock([NSBundle mainBundle]);
+  fml::ScopedCleanupClosure stop_mocking([mockMainBundle]() { [mockMainBundle stopMocking]; });
+  OCMStub([mockMainBundle objectForInfoDictionaryKey:@"FLTEnableMergedPlatformUIThread"])
+      .andReturn(@NO);
+
+  FlutterEngine* engine = GetFlutterEngine();
+  EXPECT_DEATH_IF_SUPPORTED([engine runWithEntrypoint:@"main"],
+                            "FLTEnableMergedPlatformUIThread=false is no longer allowed");
 }
 
 TEST_F(FlutterEngineTest, HasNonNullExecutableName) {
