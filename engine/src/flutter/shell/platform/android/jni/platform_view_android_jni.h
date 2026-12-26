@@ -238,9 +238,10 @@ class PlatformViewAndroidJNI {
   ///
   ///             The caller must invoke the publish callback only after its
   ///             last write into the transaction (for example, setting buffers
-  ///             or completion callbacks). Until then the platform thread
-  ///             cannot merge, apply, or close it, and the underlying Java
-  ///             object is kept alive.
+  ///             or completion callbacks), passing the cancellation handle
+  ///             registered for the transaction (or 0 if none). Until then the
+  ///             platform thread cannot merge, apply, or close it, and the
+  ///             underlying Java object is kept alive.
   ///
   /// @note       Must be called from the raster thread.
   ///
@@ -250,15 +251,32 @@ class PlatformViewAndroidJNI {
   /// @return     The native transaction, or null if one could not be created.
   ///
   virtual ASurfaceTransaction* createTransaction(
-      std::function<void()>& out_publish_callback) = 0;
+      std::function<bool(uint64_t)>& out_publish_callback) = 0;
 
   //----------------------------------------------------------------------------
   /// @brief      Seals the transactions published during the current raster
-  ///             frame into a batch for the next `swapTransaction()` call.
+  ///             frame into a batch for the matching `swapTransaction()` call.
   ///
   /// @note       Must be called from the raster thread.
   ///
-  virtual void sealFrameTransactions() = 0;
+  /// @return     A positive monotonically increasing frame ID that pairs the
+  ///             sealed batch with its platform-thread `onBeginFrame2()` call,
+  ///             `-1` (`STALE_FRAME_ID`) if the frame was invalidated by
+  ///             `dropTransactions()` during submission or while detached, or
+  ///             `0` if JNI is detached.
+  ///
+  virtual int64_t sealFrameTransactions() = 0;
+
+  //----------------------------------------------------------------------------
+  /// @brief      Discards and retires any unsealed transactions published
+  ///             during a raster frame that failed to submit cleanly (for
+  ///             example when one surface failed to acquire a transaction on
+  ///             Route::kPlatform), preventing them from leaking into a later
+  ///             frame's batch.
+  ///
+  /// @note       Must be called from the raster thread.
+  ///
+  virtual void discardPendingTransactions() = 0;
 
   virtual void swapTransaction() = 0;
 
@@ -273,7 +291,47 @@ class PlatformViewAndroidJNI {
 
   virtual void destroyOverlaySurface2() = 0;
 
+  //----------------------------------------------------------------------------
+  /// @brief      Opens the platform-thread half of a frame. Every mutation of
+  ///             the View hierarchy's SurfaceControls that the embedder issues
+  ///             through this facade (onDisplayPlatformView2,
+  ///             showOverlaySurface2, ...) must happen between this call and
+  ///             swapTransaction() so that it is applied together with the
+  ///             frame's swapchain buffers by onEndFrame2().
+  ///
+  /// @param[in]  wait_for_direct_commit  True if direct-routed swapchain
+  ///                                     transactions are still uncommitted in
+  ///                                     SurfaceFlinger and Java must defer
+  ///                                     this frame's View mutations and
+  ///                                     transaction until
+  ///                                     |onDirectTransactionsCommitted|.
+  /// @param[in]  frame_id                The frame ID returned by the matching
+  ///                                     |sealFrameTransactions| call (or 0 if
+  ///                                     untracked). If this frame's batch was
+  ///                                     already dropped (e.g. by detach), Java
+  ///                                     accounts for the dropped frame once
+  ///                                     and returns false so the caller skips
+  ///                                     stale View mutations and swap/end.
+  ///
+  /// @return     True if the platform task should proceed with View mutations,
+  ///             swapTransaction(), and onEndFrame2(); false if this frame is
+  ///             stale and was already discarded.
+  ///
+  /// @note       Must be called from the platform thread.
+  ///
+  virtual bool onBeginFrame2(bool wait_for_direct_commit, int64_t frame_id) = 0;
+
   virtual void onEndFrame2() = 0;
+
+  //----------------------------------------------------------------------------
+  /// @brief      Notifies Java that all prior direct-routed swapchain
+  ///             transactions have been committed by SurfaceFlinger, so any
+  ///             platform-routed frame deferred by |onBeginFrame2| can now
+  ///             apply its View mutations and transaction.
+  ///
+  /// @note       Must be called from the platform thread.
+  ///
+  virtual void onDirectTransactionsCommitted() = 0;
 
   virtual void onDisplayPlatformView2(int32_t view_id,
                                       int32_t x,

@@ -2,9 +2,12 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+#include <errno.h>
+#include <fcntl.h>
 #include <unistd.h>
 
 #include <algorithm>
+#include <set>
 #include <vector>
 
 #include "fml/synchronization/count_down_latch.h"
@@ -75,6 +78,7 @@ class ScopedFakeSurfaceTransactions {
           instance_->pending_.push_back({ctx, fn});
         };
     table_.ASurfaceTransaction_apply.proc = [](ASurfaceTransaction*) {
+      instance_->apply_count_++;
       if (instance_->complete_on_apply_) {
         instance_->CompletePendingTransactions();
       }
@@ -102,6 +106,8 @@ class ScopedFakeSurfaceTransactions {
 
   bool HasPendingTransactions() const { return !pending_.empty(); }
 
+  int apply_count() const { return apply_count_; }
+
   void CompletePendingTransactions() {
     std::vector<TransactionCallback> pending;
     pending.swap(pending_);
@@ -124,6 +130,7 @@ class ScopedFakeSurfaceTransactions {
   decltype(&ASurfaceTransaction_apply) apply_;
   decltype(&ASurfaceTransactionStats_getPreviousReleaseFenceFd) get_fence_;
   const bool complete_on_apply_;
+  int apply_count_ = 0;
   std::vector<TransactionCallback> pending_;
 };
 
@@ -624,6 +631,313 @@ TEST(AndroidAHBSwapchainTest, AHBSwapchainPresentFailureCompletesSubmission) {
   surface_control->valid = false;
   EXPECT_FALSE(frame0->Present());
   EXPECT_EQ(tracker->CompletedThrough(), 1u);
+}
+
+TEST(AndroidAHBSwapchainTest,
+     AHBSwapchainCanceledBorrowedPresentsRecycleTextureAndDoNotWedge) {
+  ScopedFakeSurfaceTransactions transactions(/*complete_on_apply=*/false);
+
+  auto context = MockVulkanContextBuilder()
+                     .SetDeviceExtensions(kAndroidDeviceExtensions)
+                     .Build();
+
+  std::vector<uint64_t> published_handles;
+  auto ahb_swapchain = std::shared_ptr<AHBSwapchainVK>(new AHBSwapchainVK(
+      context, std::make_shared<FakeSurfaceControl>(),
+      [&published_handles]() {
+        return SurfaceTransaction(reinterpret_cast<ASurfaceTransaction*>(0x2),
+                                  [&published_handles](uint64_t cancel_handle) {
+                                    EXPECT_NE(cancel_handle, 0u);
+                                    published_handles.push_back(cancel_handle);
+                                    return true;
+                                  });
+      },
+      {100, 100}, false));
+  ASSERT_TRUE(ahb_swapchain->IsValid());
+
+  // Present more than kMaxOutstandingPresents borrowed frames and cancel each
+  // one before it is applied. Each cancellation must decrement the outstanding
+  // present count and recycle the exact same texture back into the pool so
+  // AcquireNextDrawable neither wedges nor drops-and-reallocates.
+  constexpr uint64_t kFrames = kMaxOutstandingPresents + 5;
+  std::set<const TextureSourceVK*> seen_textures;
+  for (uint64_t i = 0; i < kFrames; ++i) {
+    auto weak_texture = AcquireAndPresentFrame(context, ahb_swapchain);
+    auto locked = weak_texture.lock();
+    ASSERT_NE(locked, nullptr);
+    seen_textures.insert(locked.get());
+    locked.reset();
+    ASSERT_EQ(published_handles.size(), i + 1);
+    SurfaceTransaction::CancelUnapplied(published_handles.back());
+    // Double cancel is a safe no-op.
+    SurfaceTransaction::CancelUnapplied(published_handles.back());
+  }
+  EXPECT_EQ(seen_textures.size(), 1u);
+
+  // Firing any registered fake OnComplete callbacks after cancellation must be
+  // a safe no-op (no double-decrement or UAF).
+  transactions.CompletePendingTransactions();
+
+  // Subsequent frame reuses the same recycled texture cleanly.
+  auto final_texture = AcquireAndPresentFrame(context, ahb_swapchain);
+  auto final_locked = final_texture.lock();
+  ASSERT_NE(final_locked, nullptr);
+  EXPECT_EQ(seen_textures.count(final_locked.get()), 1u);
+  final_locked.reset();
+  SurfaceTransaction::CancelUnapplied(published_handles.back());
+
+  ahb_swapchain.reset();
+  context->Shutdown();
+}
+
+TEST(AndroidAHBSwapchainTest,
+     AHBSwapchainCanceledBorrowedPresentImportsDuplicatedCloexecFence) {
+  ScopedFakeSurfaceTransactions transactions(/*complete_on_apply=*/false);
+
+  std::vector<int> imported_fds;
+  auto context =
+      MockVulkanContextBuilder()
+          .SetDeviceExtensions(kAndroidDeviceExtensions)
+          .SetGetSemaphoreFdCallback(
+              [](VkDevice, const VkSemaphoreGetFdInfoKHR*, int* pFd) {
+                int fds[2] = {-1, -1};
+                if (::pipe(fds) != 0) {
+                  return VK_ERROR_OUT_OF_HOST_MEMORY;
+                }
+                ::close(fds[1]);
+                *pFd = fds[0];
+                return VK_SUCCESS;
+              })
+          .SetImportSemaphoreFdCallback(
+              [&imported_fds](VkDevice,
+                              const VkImportSemaphoreFdInfoKHR* info) {
+                if (info && info->fd >= 0) {
+                  const int flags = ::fcntl(info->fd, F_GETFD);
+                  EXPECT_NE(flags, -1);
+                  EXPECT_NE(flags & FD_CLOEXEC, 0);
+                  imported_fds.push_back(info->fd);
+                  ::close(info->fd);
+                }
+                return VK_SUCCESS;
+              })
+          .Build();
+
+  std::vector<uint64_t> published_handles;
+  auto ahb_swapchain = std::shared_ptr<AHBSwapchainVK>(new AHBSwapchainVK(
+      context, std::make_shared<FakeSurfaceControl>(),
+      [&published_handles]() {
+        return SurfaceTransaction(reinterpret_cast<ASurfaceTransaction*>(0x2),
+                                  [&published_handles](uint64_t cancel_handle) {
+                                    published_handles.push_back(cancel_handle);
+                                    return true;
+                                  });
+      },
+      {100, 100}, false));
+  ASSERT_TRUE(ahb_swapchain->IsValid());
+
+  // Frame 0 exports a real FD; canceling recycles the texture with its
+  // FD_CLOEXEC duplicate. Frame 1 acquires the same recycled texture and
+  // imports that duplicated fence FD.
+  auto weak0 = AcquireAndPresentFrame(context, ahb_swapchain);
+  const TextureSourceVK* tex0 = weak0.lock().get();
+  ASSERT_NE(tex0, nullptr);
+  ASSERT_EQ(published_handles.size(), 1u);
+  SurfaceTransaction::CancelUnapplied(published_handles.back());
+
+  auto weak1 = AcquireAndPresentFrame(context, ahb_swapchain);
+  EXPECT_EQ(weak1.lock().get(), tex0);
+  EXPECT_EQ(imported_fds.size(), 1u);
+  SurfaceTransaction::CancelUnapplied(published_handles.back());
+
+  ahb_swapchain.reset();
+  context->Shutdown();
+}
+
+TEST(AndroidAHBSwapchainTest,
+     AHBSwapchainTeardownClosesDuplicatedFenceFDAndRetiresPendingHandle) {
+  ScopedFakeSurfaceTransactions transactions(/*complete_on_apply=*/false);
+
+  // Use a pipe whose write end stays open only via the duplicated cancel_fence
+  // FD inside AHBSwapchainImplVK; once the swapchain tears down, reading from
+  // the read end must immediately observe EOF (0 bytes), proving every dup of
+  // the write end was closed without leaking into the process-wide registry.
+  int pipe_fds[2] = {-1, -1};
+  ASSERT_EQ(::pipe(pipe_fds), 0);
+  fml::UniqueFD read_end(pipe_fds[0]);
+  int raw_write_end = pipe_fds[1];
+
+  auto context =
+      MockVulkanContextBuilder()
+          .SetDeviceExtensions(kAndroidDeviceExtensions)
+          .SetGetSemaphoreFdCallback(
+              [&raw_write_end](VkDevice, const VkSemaphoreGetFdInfoKHR*,
+                               int* pFd) {
+                EXPECT_GE(raw_write_end, 0);
+                *pFd = raw_write_end;
+                raw_write_end = -1;
+                return VK_SUCCESS;
+              })
+          .Build();
+
+  std::vector<uint64_t> published_handles;
+  auto ahb_swapchain = std::shared_ptr<AHBSwapchainVK>(new AHBSwapchainVK(
+      context, std::make_shared<FakeSurfaceControl>(),
+      [&published_handles]() {
+        return SurfaceTransaction(reinterpret_cast<ASurfaceTransaction*>(0x2),
+                                  [&published_handles](uint64_t cancel_handle) {
+                                    published_handles.push_back(cancel_handle);
+                                    return true;
+                                  });
+      },
+      {100, 100}, false));
+  ASSERT_TRUE(ahb_swapchain->IsValid());
+
+  // Present a borrowed frame (simulating handoff to applyTransactionOnDraw) and
+  // neither complete nor cancel it before tearing down the swapchain.
+  auto weak_texture = AcquireAndPresentFrame(context, ahb_swapchain);
+  ASSERT_EQ(published_handles.size(), 1u);
+  // SetBuffer closed the original exported write FD, so only the swapchain's
+  // duplicated cancel_fence keeps the pipe write end open. Make the read end
+  // non-blocking and confirm EAGAIN while the swapchain is alive.
+  ASSERT_EQ(::fcntl(read_end.get(), F_SETFL, O_NONBLOCK), 0);
+  char buf = 0;
+  EXPECT_EQ(::read(read_end.get(), &buf, 1), -1);
+  EXPECT_EQ(errno, EAGAIN);
+
+  // Destroy the swapchain without ever completing or canceling the transaction.
+  ahb_swapchain.reset();
+  EXPECT_TRUE(weak_texture.expired());
+  // The read end now sees EOF (0 bytes): the duplicated fence FD is closed.
+  EXPECT_EQ(::read(read_end.get(), &buf, 1), 0);
+
+  // Late OnComplete and late CancelUnapplied after teardown are safe no-ops.
+  transactions.CompletePendingTransactions();
+  SurfaceTransaction::CancelUnapplied(published_handles.back());
+
+  context->Shutdown();
+}
+
+TEST(AndroidAHBSwapchainTest,
+     AHBSwapchainPresentFailsWithoutApplyingOrPublishingWhenFenceExportFails) {
+  ScopedFakeSurfaceTransactions transactions(/*complete_on_apply=*/false);
+
+  bool fail_export = true;
+  auto context =
+      MockVulkanContextBuilder()
+          .SetDeviceExtensions(kAndroidDeviceExtensions)
+          .SetGetSemaphoreFdCallback(
+              [&fail_export](VkDevice, const VkSemaphoreGetFdInfoKHR*,
+                             int* pFd) {
+                if (fail_export) {
+                  return VK_ERROR_OUT_OF_HOST_MEMORY;
+                }
+                *pFd = -1;
+                return VK_SUCCESS;
+              })
+          .Build();
+
+  // 1. Owned (direct) transaction: Vulkan export failure must fail Present()
+  // before SetContents / ASurfaceTransaction_apply so no unfenced buffer is
+  // exposed, drop the texture, and allow subsequent frames to succeed.
+  auto owned_swapchain = std::shared_ptr<AHBSwapchainVK>(new AHBSwapchainVK(
+      context, std::make_shared<FakeSurfaceControl>(), {}, {100, 100}, false));
+  ASSERT_TRUE(owned_swapchain->IsValid());
+
+  auto weak_owned_failed = AcquireAndPresentFrame(context, owned_swapchain,
+                                                  /*expect_present=*/false);
+  EXPECT_EQ(transactions.apply_count(), 0);
+  EXPECT_TRUE(weak_owned_failed.expired());
+
+  fail_export = false;
+  auto weak_owned_ok = AcquireAndPresentFrame(context, owned_swapchain,
+                                              /*expect_present=*/true);
+  EXPECT_EQ(transactions.apply_count(), 1);
+  EXPECT_FALSE(weak_owned_ok.expired());
+  transactions.CompletePendingTransactions();
+  owned_swapchain.reset();
+
+  // 2. Borrowed (platform) transaction: Vulkan export failure must fail
+  // Present() before publication (zero published handles), drop the texture,
+  // and allow subsequent frames to succeed.
+  fail_export = true;
+  std::vector<uint64_t> published_handles;
+  auto borrowed_swapchain = std::shared_ptr<AHBSwapchainVK>(new AHBSwapchainVK(
+      context, std::make_shared<FakeSurfaceControl>(),
+      [&published_handles]() {
+        return SurfaceTransaction(reinterpret_cast<ASurfaceTransaction*>(0x2),
+                                  [&published_handles](uint64_t cancel_handle) {
+                                    published_handles.push_back(cancel_handle);
+                                    return true;
+                                  });
+      },
+      {100, 100}, false));
+  ASSERT_TRUE(borrowed_swapchain->IsValid());
+
+  auto weak_borrowed_failed =
+      AcquireAndPresentFrame(context, borrowed_swapchain,
+                             /*expect_present=*/false);
+  EXPECT_TRUE(published_handles.empty());
+  EXPECT_TRUE(weak_borrowed_failed.expired());
+
+  fail_export = false;
+  auto weak_borrowed_ok = AcquireAndPresentFrame(context, borrowed_swapchain,
+                                                 /*expect_present=*/true);
+  EXPECT_EQ(published_handles.size(), 1u);
+  EXPECT_FALSE(weak_borrowed_ok.expired());
+  SurfaceTransaction::CancelUnapplied(published_handles.back());
+
+  borrowed_swapchain.reset();
+  context->Shutdown();
+}
+
+TEST(AndroidAHBSwapchainTest,
+     AHBSwapchainPublishFailureDecrementsOutstandingOnceAndRecyclesTexture) {
+  ScopedFakeSurfaceTransactions transactions(/*complete_on_apply=*/false);
+
+  auto context = MockVulkanContextBuilder()
+                     .SetDeviceExtensions(kAndroidDeviceExtensions)
+                     .Build();
+
+  bool fail_publish = true;
+  std::vector<uint64_t> attempted_handles;
+  auto ahb_swapchain = std::shared_ptr<AHBSwapchainVK>(new AHBSwapchainVK(
+      context, std::make_shared<FakeSurfaceControl>(),
+      [&]() {
+        return SurfaceTransaction(reinterpret_cast<ASurfaceTransaction*>(0x2),
+                                  [&](uint64_t cancel_handle) {
+                                    attempted_handles.push_back(cancel_handle);
+                                    return !fail_publish;
+                                  });
+      },
+      {100, 100}, false));
+  ASSERT_TRUE(ahb_swapchain->IsValid());
+
+  // More than kMaxOutstandingPresents consecutive publish failures must
+  // return false from Present(), decrement outstanding_presents_ exactly once
+  // (no underflow or wedging), and recycle the same texture cleanly.
+  std::set<const TextureSourceVK*> seen_textures;
+  for (uint64_t i = 0; i < kMaxOutstandingPresents + 5; ++i) {
+    auto weak_tex = AcquireAndPresentFrame(context, ahb_swapchain,
+                                           /*expect_present=*/false);
+    auto locked = weak_tex.lock();
+    ASSERT_NE(locked, nullptr);
+    seen_textures.insert(locked.get());
+    locked.reset();
+    // Late CancelUnapplied on a publish-failed handle must be a no-op (not a
+    // second decrement).
+    SurfaceTransaction::CancelUnapplied(attempted_handles.back());
+  }
+  EXPECT_EQ(seen_textures.size(), 1u);
+
+  // Subsequent successful publish reuses the recycled texture cleanly.
+  fail_publish = false;
+  auto weak_ok =
+      AcquireAndPresentFrame(context, ahb_swapchain, /*expect_present=*/true);
+  ASSERT_FALSE(weak_ok.expired());
+  SurfaceTransaction::CancelUnapplied(attempted_handles.back());
+
+  ahb_swapchain.reset();
+  context->Shutdown();
 }
 
 }  // namespace impeller::android::testing

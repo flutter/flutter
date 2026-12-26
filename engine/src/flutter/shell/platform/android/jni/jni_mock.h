@@ -125,10 +125,12 @@ class JNIMock final : public PlatformViewAndroidJNI {
 
   MOCK_METHOD(ASurfaceTransaction*,
               createTransaction,
-              (std::function<void()>&),
+              (std::function<bool(uint64_t)>&),
               (override));
 
-  MOCK_METHOD(void, sealFrameTransactions, (), (override));
+  MOCK_METHOD(int64_t, sealFrameTransactions, (), (override));
+
+  MOCK_METHOD(void, discardPendingTransactions, (), (override));
 
   MOCK_METHOD(void, swapTransaction, (), (override));
 
@@ -152,7 +154,12 @@ class JNIMock final : public PlatformViewAndroidJNI {
               (override));
 
   MOCK_METHOD(void, hidePlatformView2, (int32_t view_id), (override));
+  MOCK_METHOD(bool,
+              onBeginFrame2,
+              (bool wait_for_direct_commit, int64_t frame_id),
+              (override));
   MOCK_METHOD(void, onEndFrame2, (), (override));
+  MOCK_METHOD(void, onDirectTransactionsCommitted, (), (override));
   MOCK_METHOD(void, hideOverlaySurface2, (), (override));
   MOCK_METHOD(void, showOverlaySurface2, (), (override));
 

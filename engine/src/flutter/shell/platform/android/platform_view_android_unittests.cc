@@ -136,9 +136,10 @@ class MockPlatformViewAndroidJNI : public PlatformViewAndroidJNI {
   MOCK_METHOD(void, FlutterViewDestroyOverlaySurfaces, (), (override));
   MOCK_METHOD(ASurfaceTransaction*,
               createTransaction,
-              (std::function<void()>&),
+              (std::function<bool(uint64_t)>&),
               (override));
-  MOCK_METHOD(void, sealFrameTransactions, (), (override));
+  MOCK_METHOD(int64_t, sealFrameTransactions, (), (override));
+  MOCK_METHOD(void, discardPendingTransactions, (), (override));
   MOCK_METHOD(void, swapTransaction, (), (override));
   MOCK_METHOD(void, destroyOverlaySurface2, (), (override));
   MOCK_METHOD(std::unique_ptr<PlatformViewAndroidJNI::OverlayMetadata>,
@@ -157,7 +158,12 @@ class MockPlatformViewAndroidJNI : public PlatformViewAndroidJNI {
                MutatorsStack mutators_stack),
               (override));
   MOCK_METHOD(void, hidePlatformView2, (int32_t view_id), (override));
+  MOCK_METHOD(bool,
+              onBeginFrame2,
+              (bool wait_for_direct_commit, int64_t frame_id),
+              (override));
   MOCK_METHOD(void, onEndFrame2, (), (override));
+  MOCK_METHOD(void, onDirectTransactionsCommitted, (), (override));
   MOCK_METHOD(void, showOverlaySurface2, (), (override));
   MOCK_METHOD(void, hideOverlaySurface2, (), (override));
   MOCK_METHOD(std::unique_ptr<std::vector<std::string>>,
@@ -554,6 +560,57 @@ TEST_F(DefaultPipelineWarmUpTest, DoesNotWarmDefaultPipelinesForVulkan) {
 
   android_context.StartWarmingDefaultPipelines(GetRasterTaskRunner());
   FlushRasterThread();
+}
+
+TEST_F(DefaultPipelineWarmUpTest,
+       TransactionRouterForwardsCommitOverlaySyncAndSurfaceResize) {
+  auto pipeline_library =
+      std::make_shared<NiceMock<impeller::testing::MockPipelineLibrary>>();
+  std::unique_ptr<PlatformViewAndroid> platform_view = CreatePlatformView(
+      std::make_shared<FakeAndroidContext>(CreateImpellerContextWithoutGPU(
+          impeller::Context::BackendType::kVulkan, pipeline_library)));
+
+  const auto& router = platform_view->GetTransactionRouterForTesting();
+  ASSERT_NE(router, nullptr);
+
+  router->OnPlatformFrameSubmitted();
+  EXPECT_TRUE(router->HasUncommittedPlatformFrames());
+  platform_view->OnPlatformFramesCommitted(1);
+  EXPECT_FALSE(router->HasUncommittedPlatformFrames());
+
+  EXPECT_FALSE(router->HasPendingOverlaySync());
+  platform_view->SetHasPendingOverlaySync(true);
+  EXPECT_TRUE(router->HasPendingOverlaySync());
+  platform_view->SetHasPendingOverlaySync(false);
+  EXPECT_FALSE(router->HasPendingOverlaySync());
+
+  // Initial surfaceChanged after creation (and repeated NotifyChanged at the
+  // same size) must NOT signal OnSurfaceResized() so launch and resume stay on
+  // Route::kDirect.
+  EXPECT_FALSE(router->ConsumeSurfaceResized());
+  platform_view->NotifyChanged(DlISize(300, 400));
+  FlushRasterThread();
+  EXPECT_FALSE(router->ConsumeSurfaceResized());
+
+  platform_view->NotifyChanged(DlISize(300, 400));
+  FlushRasterThread();
+  EXPECT_FALSE(router->ConsumeSurfaceResized());
+
+  // Changing to new dimensions must signal OnSurfaceResized().
+  platform_view->NotifyChanged(DlISize(400, 300));
+  FlushRasterThread();
+  EXPECT_TRUE(router->ConsumeSurfaceResized());
+  EXPECT_FALSE(router->ConsumeSurfaceResized());
+
+  // After NotifyDestroyed, recreating and receiving the initial NotifyChanged
+  // at the same size must NOT signal OnSurfaceResized().
+  platform_view->NotifyDestroyed();
+  auto fake_window = fml::MakeRefCounted<AndroidNativeWindow>(
+      nullptr, /*is_fake_window=*/true);
+  platform_view->NotifyCreated(fake_window);
+  platform_view->NotifyChanged(DlISize(400, 300));
+  FlushRasterThread();
+  EXPECT_FALSE(router->ConsumeSurfaceResized());
 }
 #endif  // !SLIMPELLER
 

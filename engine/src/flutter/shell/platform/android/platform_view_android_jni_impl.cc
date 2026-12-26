@@ -21,6 +21,7 @@
 #include "flutter/fml/platform/android/jni_weak_ref.h"
 #include "flutter/fml/platform/android/scoped_java_ref.h"
 #include "flutter/impeller/toolkit/android/proc_table.h"
+#include "flutter/impeller/toolkit/android/surface_transaction.h"
 #include "flutter/lib/ui/plugins/callback_cache.h"
 #include "flutter/shell/platform/android/android_mutators_mapper.h"
 #include "flutter/shell/platform/android/android_shell_holder.h"
@@ -82,8 +83,9 @@ static jfieldID g_jni_shell_holder_field = nullptr;
   V(g_create_unpublished_transaction_method, createUnpublishedTransaction,    \
     "()Landroid/view/SurfaceControl$Transaction;")                            \
   V(g_publish_transaction_method, publishTransaction,                         \
-    "(Landroid/view/SurfaceControl$Transaction;)V")                           \
-  V(g_seal_frame_transactions_method, sealFrameTransactions, "()V")           \
+    "(Landroid/view/SurfaceControl$Transaction;J)V")                          \
+  V(g_seal_frame_transactions_method, sealFrameTransactions, "()J")           \
+  V(g_discard_pending_transactions_method, discardPendingTransactions, "()V") \
   V(g_swap_transaction_method, swapTransactions, "()V")                       \
   V(g_create_overlay_surface2_method, createOverlaySurface2,                  \
     "(II)Lio/flutter/embedding/engine/FlutterOverlaySurface;")                \
@@ -92,7 +94,10 @@ static jfieldID g_jni_shell_holder_field = nullptr;
     "(IIIIIIILio/flutter/embedding/engine/mutatorsstack/"                     \
     "FlutterMutatorsStack;)V")                                                \
   V(g_hide_platform_view2_method, hidePlatformView2, "(I)V")                  \
+  V(g_on_begin_frame2_method, beginFrame2, "(ZJ)Z")                           \
   V(g_on_end_frame2_method, endFrame2, "()V")                                 \
+  V(g_on_direct_transactions_committed_method, onDirectTransactionsCommitted, \
+    "()V")                                                                    \
   V(g_show_overlay_surface2_method, showOverlaySurface2, "()V")               \
   V(g_hide_overlay_surface2_method, hideOverlaySurface2, "()V")               \
   V(g_get_scaled_font_size_method, getScaledFontSize, "(FI)F")                \
@@ -584,6 +589,28 @@ static void ScheduleFrame(JNIEnv* env, jobject jcaller, jlong shell_holder) {
   ANDROID_SHELL_HOLDER->GetPlatformView()->ScheduleFrame();
 }
 
+static void OnEndFrameTransactionCommitted(JNIEnv* env,
+                                           jobject jcaller,
+                                           jlong shell_holder,
+                                           jint count) {
+  ANDROID_SHELL_HOLDER->GetPlatformView()->OnPlatformFramesCommitted(count);
+}
+
+static void SetHasPendingOverlaySync(JNIEnv* env,
+                                     jobject jcaller,
+                                     jlong shell_holder,
+                                     jboolean pending) {
+  ANDROID_SHELL_HOLDER->GetPlatformView()->SetHasPendingOverlaySync(
+      static_cast<bool>(pending));
+}
+
+static void CancelUnappliedTransaction(JNIEnv* env,
+                                       jobject jcaller,
+                                       jlong cancel_handle) {
+  impeller::android::SurfaceTransaction::CancelUnapplied(
+      static_cast<uint64_t>(cancel_handle));
+}
+
 static void InvokePlatformMessageResponseCallback(JNIEnv* env,
                                                   jobject jcaller,
                                                   jlong shell_holder,
@@ -866,6 +893,21 @@ bool RegisterApi(JNIEnv* env) {
           .name = "nativeScheduleFrame",
           .signature = "(J)V",
           .fnPtr = reinterpret_cast<void*>(&ScheduleFrame),
+      },
+      {
+          .name = "nativeOnEndFrameTransactionCommitted",
+          .signature = "(JI)V",
+          .fnPtr = reinterpret_cast<void*>(&OnEndFrameTransactionCommitted),
+      },
+      {
+          .name = "nativeSetHasPendingOverlaySync",
+          .signature = "(JZ)V",
+          .fnPtr = reinterpret_cast<void*>(&SetHasPendingOverlaySync),
+      },
+      {
+          .name = "nativeCancelUnappliedTransaction",
+          .signature = "(J)V",
+          .fnPtr = reinterpret_cast<void*>(&CancelUnappliedTransaction),
       },
       {
           .name = "nativeUnregisterTexture",
@@ -1875,7 +1917,7 @@ bool PlatformViewAndroidJNIImpl::RequestDartDeferredLibrary(
 // New Platform View Support.
 
 ASurfaceTransaction* PlatformViewAndroidJNIImpl::createTransaction(
-    std::function<void()>& out_publish_callback) {
+    std::function<bool(uint64_t)>& out_publish_callback) {
   JNIEnv* env = fml::jni::AttachCurrentThread();
 
   fml::jni::ScopedJavaLocalRef<jobject> java_object = java_object_.get(env);
@@ -1887,8 +1929,8 @@ ASurfaceTransaction* PlatformViewAndroidJNIImpl::createTransaction(
       env, env->CallObjectMethod(java_object.obj(),
                                  g_create_unpublished_transaction_method));
   // Check (and clear) any exception before looking at the result, so a failure
-  // here falls back to a natively owned transaction instead of leaving an
-  // exception pending on the raster thread.
+  // here returns nullptr cleanly instead of leaving an exception pending on
+  // the raster thread.
   if (!fml::jni::CheckException(env) || transaction.is_null()) {
     return nullptr;
   }
@@ -1909,10 +1951,11 @@ ASurfaceTransaction* PlatformViewAndroidJNIImpl::createTransaction(
           env, transaction.obj());
   fml::jni::JavaObjectWeakGlobalRef weak_java_object = java_object_;
 
-  out_publish_callback = [weak_java_object, global_tx, native_tx]() {
+  out_publish_callback = [weak_java_object,
+                          global_tx](uint64_t cancel_handle) -> bool {
     if (global_tx->is_null()) {
       // Already handed off; the transaction may now be owned by Java.
-      return;
+      return false;
     }
     JNIEnv* cb_env = fml::jni::AttachCurrentThread();
     fml::jni::ScopedJavaLocalRef<jobject> cb_java_obj =
@@ -1920,23 +1963,33 @@ ASurfaceTransaction* PlatformViewAndroidJNIImpl::createTransaction(
     bool published = false;
     if (!cb_java_obj.is_null()) {
       cb_env->CallVoidMethod(cb_java_obj.obj(), g_publish_transaction_method,
-                             global_tx->obj());
+                             global_tx->obj(),
+                             static_cast<jlong>(cancel_handle));
       published = fml::jni::CheckException(cb_env);
     }
-    if (!published) {
-      // The platform thread will never see this transaction, so apply it here.
-      // This keeps the completion callback registered by
-      // `SurfaceTransaction::Apply` from being dropped, which would leak the
-      // buffer it holds. The global ref keeps `native_tx` valid until Reset.
-      impeller::android::GetProcTable().ASurfaceTransaction_apply(native_tx);
-    }
     global_tx->Reset();
+    return published;
   };
 
   return native_tx;
 }
 
-void PlatformViewAndroidJNIImpl::sealFrameTransactions() {
+int64_t PlatformViewAndroidJNIImpl::sealFrameTransactions() {
+  JNIEnv* env = fml::jni::AttachCurrentThread();
+
+  auto java_object = java_object_.get(env);
+  if (java_object.is_null()) {
+    return 0;
+  }
+
+  const jlong frame_id =
+      env->CallLongMethod(java_object.obj(), g_seal_frame_transactions_method);
+
+  FML_CHECK(fml::jni::CheckException(env));
+  return static_cast<int64_t>(frame_id);
+}
+
+void PlatformViewAndroidJNIImpl::discardPendingTransactions() {
   JNIEnv* env = fml::jni::AttachCurrentThread();
 
   auto java_object = java_object_.get(env);
@@ -1944,7 +1997,7 @@ void PlatformViewAndroidJNIImpl::sealFrameTransactions() {
     return;
   }
 
-  env->CallVoidMethod(java_object.obj(), g_seal_frame_transactions_method);
+  env->CallVoidMethod(java_object.obj(), g_discard_pending_transactions_method);
 
   FML_CHECK(fml::jni::CheckException(env));
 }
@@ -2011,6 +2064,26 @@ void PlatformViewAndroidJNIImpl::hidePlatformView2(int32_t view_id) {
   }
 
   env->CallVoidMethod(java_object.obj(), g_hide_platform_view2_method, view_id);
+
+  FML_CHECK(fml::jni::CheckException(env));
+}
+
+bool PlatformViewAndroidJNIImpl::onBeginFrame2(bool wait_for_direct_commit,
+                                               int64_t frame_id) {
+  JNIEnv* env = fml::jni::AttachCurrentThread();
+
+  auto java_object = java_object_.get(env);
+  if (java_object.is_null()) {
+    return false;
+  }
+
+  const jboolean accepted =
+      env->CallBooleanMethod(java_object.obj(), g_on_begin_frame2_method,
+                             static_cast<jboolean>(wait_for_direct_commit),
+                             static_cast<jlong>(frame_id));
+
+  FML_CHECK(fml::jni::CheckException(env));
+  return accepted == JNI_TRUE;
 }
 
 void PlatformViewAndroidJNIImpl::onEndFrame2() {
@@ -2022,6 +2095,20 @@ void PlatformViewAndroidJNIImpl::onEndFrame2() {
   }
 
   env->CallVoidMethod(java_object.obj(), g_on_end_frame2_method);
+
+  FML_CHECK(fml::jni::CheckException(env));
+}
+
+void PlatformViewAndroidJNIImpl::onDirectTransactionsCommitted() {
+  JNIEnv* env = fml::jni::AttachCurrentThread();
+
+  auto java_object = java_object_.get(env);
+  if (java_object.is_null()) {
+    return;
+  }
+
+  env->CallVoidMethod(java_object.obj(),
+                      g_on_direct_transactions_committed_method);
 
   FML_CHECK(fml::jni::CheckException(env));
 }

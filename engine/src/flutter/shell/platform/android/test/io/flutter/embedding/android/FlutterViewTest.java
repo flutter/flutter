@@ -1646,4 +1646,50 @@ public class FlutterViewTest {
     flutterView.autofill(values);
     // No exception should be thrown
   }
+
+  @Test
+  public void resizeEngineView_reconcilesPendingLayoutParamsWithoutInterveningLayout() {
+    FlutterSurfaceView surfaceView = new FlutterSurfaceView(ctx);
+    FlutterView flutterView = new FlutterView(ctx, surfaceView);
+    surfaceView.setLayoutParams(new FrameLayout.LayoutParams(100, 100));
+    surfaceView.layout(0, 0, 100, 100);
+    assertEquals(100, surfaceView.getWidth());
+    assertEquals(100, surfaceView.getHeight());
+
+    // First resize updates pending LayoutParams to 200x150 while measured size stays 100x100.
+    flutterView.flutterUiResizeListener.resizeEngineView(200, 150);
+    assertEquals(200, surfaceView.getLayoutParams().width);
+    assertEquals(150, surfaceView.getLayoutParams().height);
+    assertEquals(100, surfaceView.getWidth());
+    assertEquals(100, surfaceView.getHeight());
+
+    // Second resize back to 100x100 before any layout pass must still restore LayoutParams to
+    // 100x100 rather than leaving the stale intermediate 200x150 params behind.
+    flutterView.flutterUiResizeListener.resizeEngineView(100, 100);
+    assertEquals(100, surfaceView.getLayoutParams().width);
+    assertEquals(100, surfaceView.getLayoutParams().height);
+  }
+
+  @Test
+  public void resizeEngineView_preservesMatchParentWhenMeasuredDimensionsMatch() {
+    FlutterSurfaceView surfaceView = new FlutterSurfaceView(ctx);
+    FlutterView flutterView = new FlutterView(ctx, surfaceView);
+    surfaceView.setLayoutParams(
+        new FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+    surfaceView.layout(0, 0, 1080, 2400);
+    assertEquals(1080, surfaceView.getWidth());
+    assertEquals(2400, surfaceView.getHeight());
+
+    // When measured size already matches, MATCH_PARENT must not be overwritten with fixed pixels.
+    flutterView.flutterUiResizeListener.resizeEngineView(1080, 2400);
+    assertEquals(FrameLayout.LayoutParams.MATCH_PARENT, surfaceView.getLayoutParams().width);
+    assertEquals(FrameLayout.LayoutParams.MATCH_PARENT, surfaceView.getLayoutParams().height);
+
+    // Single-axis content sizing: height changes to explicit pixels while matching width stays
+    // MATCH_PARENT.
+    flutterView.flutterUiResizeListener.resizeEngineView(1080, 500);
+    assertEquals(FrameLayout.LayoutParams.MATCH_PARENT, surfaceView.getLayoutParams().width);
+    assertEquals(500, surfaceView.getLayoutParams().height);
+  }
 }
