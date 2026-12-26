@@ -336,11 +336,9 @@ class RenderTreeSliver extends RenderSliverVariedExtentList {
         // These clip rects deliberately mirror paint(); changes to its clip
         // coordinates must also be applied here.
         final double leadingOffset =
-            indexToLayoutOffset(0.0, parentIndex) +
-            itemExtentBuilder(parentIndex, layoutDimensions)!;
+            indexToLayoutOffset(0.0, parentIndex) + itemExtentOf(parentIndex)!;
         final double trailingOffset =
-            indexToLayoutOffset(0.0, trailingIndex) +
-            itemExtentBuilder(trailingIndex, layoutDimensions)!;
+            indexToLayoutOffset(0.0, trailingIndex) + itemExtentOf(trailingIndex)!;
         clip = Rect.fromPoints(
           Offset(0.0, leadingOffset),
           Offset(constraints.crossAxisExtent, trailingOffset),
