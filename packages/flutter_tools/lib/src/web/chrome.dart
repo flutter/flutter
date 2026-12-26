@@ -258,6 +258,11 @@ class ChromiumLauncher {
   /// [skipCheck] does not attempt to make a devtools connection before returning.
   ///
   /// [webBrowserFlags] add arbitrary browser flags.
+  ///
+  /// [webBrowserDefaultFlags] controls Flutter's convenience browser launch flags.
+  /// Essential flags (`--user-data-dir`, `--remote-debugging-port`) are always applied.
+  ///
+  /// [webBrowserOmitFlags] omits specific Flutter default flags by switch name.
   Future<Chromium> launch(
     String url, {
     bool headless = false,
@@ -265,6 +270,8 @@ class ChromiumLauncher {
     bool skipCheck = false,
     Directory? cacheDir,
     List<String> webBrowserFlags = const <String>[],
+    bool webBrowserDefaultFlags = true,
+    List<String> webBrowserOmitFlags = const <String>[],
   }) async {
     if (currentCompleter.isCompleted) {
       throwToolExit('Only one instance of chrome can be started.');
@@ -304,30 +311,11 @@ class ChromiumLauncher {
       // allowing for the remote debug port to be enabled.
       '--user-data-dir=${userDataDir.path}',
       '--remote-debugging-port=$port',
-      // When the DevTools has focus we don't want to slow down the application.
-      '--disable-background-timer-throttling',
-      '--disable-renderer-backgrounding',
-      '--disable-background-networking',
-      '--disable-sync',
-      '--disable-client-side-phishing-detection',
-      '--disable-notifications',
-      ...kGcmDisabledFlags,
-      // Since we are using a temp profile, disable features that slow the
-      // Chrome launch.
-      '--disable-extensions',
-      '--disable-popup-blocking',
-      '--bwsi',
-      '--no-first-run',
-      '--no-default-browser-check',
-      '--disable-default-apps',
-      '--disable-translate',
-      '--password-store=basic',
-      if (_platform.isMacOS) '--use-mock-keychain',
-
-      // Remove the search engine choice screen. It's irrelevant for app
-      // debugging purposes.
-      // See: https://github.com/flutter/flutter/issues/153928
-      '--disable-search-engine-choice-screen',
+      ..._resolveDefaultBrowserFlags(
+        webBrowserDefaultFlags: webBrowserDefaultFlags,
+        webBrowserOmitFlags: webBrowserOmitFlags,
+        webBrowserFlags: webBrowserFlags,
+      ),
 
       // SwiftShader support on ARM macs is disabled until they upgrade to a newer
       // version of LLVM, see https://issuetracker.google.com/issues/165000222. In
@@ -384,6 +372,67 @@ class ChromiumLauncher {
       ),
       skipCheck,
     );
+  }
+
+  /// Flutter convenience flags passed to Chrome unless the user opts out.
+  List<String> get _flutterDefaultBrowserFlags => <String>[
+    // When the DevTools has focus we don't want to slow down the application.
+    '--disable-background-timer-throttling',
+    '--disable-renderer-backgrounding',
+    '--disable-background-networking',
+    '--disable-sync',
+    '--disable-client-side-phishing-detection',
+    '--disable-notifications',
+    ...kGcmDisabledFlags,
+    // Since we are using a temp profile, disable features that slow the
+    // Chrome launch.
+    '--disable-extensions',
+    '--disable-popup-blocking',
+    '--bwsi',
+    '--no-first-run',
+    '--no-default-browser-check',
+    '--disable-default-apps',
+    '--disable-translate',
+    '--password-store=basic',
+    if (_platform.isMacOS) '--use-mock-keychain',
+
+    // Remove the search engine choice screen. It's irrelevant for app
+    // debugging purposes.
+    // See: https://github.com/flutter/flutter/issues/153928
+    '--disable-search-engine-choice-screen',
+  ];
+
+  /// Returns the switch name of a Chrome flag, including the leading `--`.
+  String _chromeFlagName(String flag) {
+    var normalized = flag;
+    if (!normalized.startsWith('--')) {
+      normalized = '--$normalized';
+    }
+    final int separator = normalized.indexOf('=');
+    return separator == -1 ? normalized : normalized.substring(0, separator);
+  }
+
+  /// Builds the Flutter default flags after applying omit and user overrides.
+  List<String> _resolveDefaultBrowserFlags({
+    required bool webBrowserDefaultFlags,
+    required List<String> webBrowserOmitFlags,
+    required List<String> webBrowserFlags,
+  }) {
+    if (!webBrowserDefaultFlags) {
+      return const <String>[];
+    }
+    // Omit by switch name so `--password-store` matches `--password-store=basic`.
+    final omitted = <String>{for (final String flag in webBrowserOmitFlags) _chromeFlagName(flag)};
+    // A user flag with the same switch replaces the Flutter default.
+    final userFlagNames = <String>{
+      for (final String flag in webBrowserFlags) _chromeFlagName(flag),
+    };
+    return <String>[
+      for (final String flag in _flutterDefaultBrowserFlags)
+        if (!omitted.contains(_chromeFlagName(flag)) &&
+            !userFlagNames.contains(_chromeFlagName(flag)))
+          flag,
+    ];
   }
 
   /// Spawns Chromium, retrying on known failures.

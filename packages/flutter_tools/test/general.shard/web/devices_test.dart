@@ -813,6 +813,8 @@ class TestChromiumLauncher implements ChromiumLauncher {
     bool skipCheck = false,
     Directory? cacheDir,
     List<String> webBrowserFlags = const <String>[],
+    bool webBrowserDefaultFlags = true,
+    List<String> webBrowserOmitFlags = const <String>[],
   }) async {
     currentCompleter.complete(_launcher());
     return currentCompleter.future;

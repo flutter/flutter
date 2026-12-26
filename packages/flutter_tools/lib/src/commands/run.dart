@@ -160,6 +160,11 @@ abstract class RunCommandBase<C extends RunCommandBaseContext> extends FlutterCo
     final List<String> webBrowserFlags = _featureFlags.isWebEnabled
         ? getValue(WebOptions.webBrowserFlags)
         : const <String>[];
+    final bool webBrowserDefaultFlags =
+        !_featureFlags.isWebEnabled || getValue(WebOptions.webBrowserDefaultFlags);
+    final List<String> webBrowserOmitFlags = _featureFlags.isWebEnabled
+        ? getValue(WebOptions.webBrowserOmitFlags)
+        : const <String>[];
 
     final bool? webCrossOriginIsolation = wasParsed(WebOptions.crossOriginIsolation)
         ? getValue(WebOptions.crossOriginIsolation)
@@ -180,6 +185,8 @@ abstract class RunCommandBase<C extends RunCommandBaseContext> extends FlutterCo
       runHeadless: _featureFlags.isWebEnabled && getValue(WebOptions.webRunHeadless),
       browserDebugPort: webBrowserDebugPort,
       browserFlags: webBrowserFlags,
+      browserDefaultFlags: webBrowserDefaultFlags,
+      browserOmitFlags: webBrowserOmitFlags,
       enableExpressionEvaluation:
           !buildInfo.mode.isRelease &&
           _featureFlags.isWebEnabled &&

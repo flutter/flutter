@@ -1757,6 +1757,54 @@ server:
     expect(pattern.hasMatch(options.webConfig.launchUrl!), true);
   });
 
+  test('web browser default flags stay enabled unless opted out', () async {
+    final toolContext = FakeToolContext(fs: MemoryFileSystem.test());
+    final command = RunCommand(
+      context: TestRunCommandContext(featureFlags: FakeFeatureFlags(), toolContext: toolContext),
+    );
+    final CommandRunner<void> runner = createTestCommandRunner(command);
+    await expectLater(() => runner.run(<String>['run', '--no-pub']), throwsToolExit());
+
+    final DebuggingOptions options = await command.createDebuggingOptions();
+    expect(options.webConfig.browserDefaultFlags, true);
+    expect(options.webConfig.browserOmitFlags, isEmpty);
+  });
+
+  test('--no-web-browser-default-flags disables Flutter browser defaults', () async {
+    final toolContext = FakeToolContext(fs: MemoryFileSystem.test());
+    final command = RunCommand(
+      context: TestRunCommandContext(featureFlags: FakeFeatureFlags(), toolContext: toolContext),
+    );
+    final CommandRunner<void> runner = createTestCommandRunner(command);
+    await expectLater(
+      () => runner.run(<String>['run', '--no-pub', '--no-web-browser-default-flags']),
+      throwsToolExit(),
+    );
+
+    final DebuggingOptions options = await command.createDebuggingOptions();
+    expect(options.webConfig.browserDefaultFlags, false);
+  });
+
+  test('--web-browser-omit-flag records omitted Flutter browser defaults', () async {
+    final toolContext = FakeToolContext(fs: MemoryFileSystem.test());
+    final command = RunCommand(
+      context: TestRunCommandContext(featureFlags: FakeFeatureFlags(), toolContext: toolContext),
+    );
+    final CommandRunner<void> runner = createTestCommandRunner(command);
+    await expectLater(
+      () => runner.run(<String>[
+        'run',
+        '--no-pub',
+        '--web-browser-omit-flag=--bwsi',
+        '--web-browser-omit-flag=--disable-extensions',
+      ]),
+      throwsToolExit(),
+    );
+
+    final DebuggingOptions options = await command.createDebuggingOptions();
+    expect(options.webConfig.browserOmitFlags, <String>['--bwsi', '--disable-extensions']);
+  });
+
   group('run --web-experimental-hot-reload flag', () {
     late BufferLogger logger;
     late TestDeviceManager testDeviceManager;
