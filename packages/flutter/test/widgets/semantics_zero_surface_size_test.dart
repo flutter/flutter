@@ -24,8 +24,8 @@ void main() {
       ),
     );
 
-    await tester.binding.setSurfaceSize(Size.zero);
     addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.binding.setSurfaceSize(Size.zero);
     await tester.pumpAndSettle();
 
     expect(
