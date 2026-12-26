@@ -22,6 +22,7 @@ class Plugin {
     required this.isDirectDependency,
     required this.isDevDependency,
     this.implementsPackage,
+    this.rawPlatformConfigurations = const <String, YamlMap>{},
   });
 
   /// Parses [Plugin] specification from the provided pluginYaml.
@@ -71,6 +72,7 @@ class Plugin {
     List<String> dependencies, {
     required bool isDevDependency,
     Set<String>? appDependencies,
+    Iterable<String> extraPlatformKeys = const <String>[],
   }) {
     final ParseResult<Plugin> result = _parseFromYaml(
       name,
@@ -80,6 +82,7 @@ class Plugin {
       dependencies,
       isDevDependency: isDevDependency,
       appDependencies: appDependencies,
+      extraPlatformKeys: extraPlatformKeys,
     );
     switch (result) {
       case ParseResultPass(value: final Plugin plugin):
@@ -97,6 +100,7 @@ class Plugin {
     List<String> dependencies, {
     required bool isDevDependency,
     Set<String>? appDependencies,
+    Iterable<String> extraPlatformKeys = const <String>[],
   }) {
     if (pluginYaml == null) {
       return .fail(<String>['Invalid "plugin" specification.']);
@@ -137,6 +141,7 @@ class Plugin {
         dependencies,
         isDirectDependency,
         isDevDependency: isDevDependency,
+        extraPlatformKeys: extraPlatformKeys,
       );
     }
     return _parseLegacyYaml(
@@ -158,6 +163,7 @@ class Plugin {
     List<String> dependencies,
     bool isDirectDependency, {
     required bool isDevDependency,
+    Iterable<String> extraPlatformKeys = const <String>[],
   }) {
     final Object? platformsValue = pluginYaml['platforms'];
     if (platformsValue is! YamlMap?) {
@@ -172,6 +178,7 @@ class Plugin {
 
     final errors = <String>[];
     final platforms = <String, PluginPlatform>{};
+    final rawPlatformConfigurations = <String, YamlMap>{};
     // TODO(stuartmorgan): Consider merging web into this common handling; the
     //  fact that its implementation of Dart-only plugins and default packages
     //  are separate is legacy.
@@ -212,6 +219,7 @@ class Plugin {
               defaultPackages[platformKey] = defaultPackage;
             } else if (parsed != null) {
               platforms[platformKey] = parsed;
+              rawPlatformConfigurations[platformKey] = yamlValue;
             } else {
               return .fail(<String>['Invalid "$platformKey" plugin specification.']);
             }
@@ -244,6 +252,11 @@ class Plugin {
       WindowsPlugin.kConfigKey,
       (YamlMap yaml) => WindowsPlugin.parseFromYaml(name, yaml),
     );
+    for (final key in extraPlatformKeys) {
+      if (!_builtInPlatformKeys.contains(key)) {
+        parsePlatform(key, (YamlMap yaml) => CustomPlatformPlugin.parseFromYaml(name, key, yaml));
+      }
+    }
 
     final Object? implementsValue = pluginYaml['implements'];
     var implementsPackage = '';
@@ -264,6 +277,7 @@ class Plugin {
         name: name,
         path: path,
         platforms: platforms,
+        rawPlatformConfigurations: rawPlatformConfigurations,
         defaultPackagePlatforms: defaultPackages,
         pluginDartClassPlatforms: dartPluginClasses,
         flutterConstraint: flutterConstraint,
@@ -371,6 +385,15 @@ class Plugin {
     return YamlMap.wrap(map);
   }
 
+  static const _builtInPlatformKeys = <String>{
+    AndroidPlugin.kConfigKey,
+    IOSPlugin.kConfigKey,
+    LinuxPlugin.kConfigKey,
+    MacOSPlugin.kConfigKey,
+    WebPlugin.kConfigKey,
+    WindowsPlugin.kConfigKey,
+  };
+
   static List<String> validatePluginYaml(YamlMap? yaml, {required String packageName}) {
     final ParseResult<Plugin> result = _parseFromYaml(
       packageName,
@@ -401,6 +424,10 @@ class Plugin {
 
   /// This is a mapping from platform config key to the plugin platform spec.
   final Map<String, PluginPlatform> platforms;
+
+  /// Raw `pubspec.yaml` platform configuration maps keyed by platform,
+  /// converted lazily when serializing plugins for tool extensions.
+  final Map<String, YamlMap> rawPlatformConfigurations;
 
   /// This is a mapping from platform config key to the default package implementation.
   final Map<String, String> defaultPackagePlatforms;
