@@ -1013,4 +1013,15 @@ hooks = [
       'engine/src/flutter/tools/fuchsia/test_scripts/gen_build_defs.py',
     ],
   },
+  {
+    # Pair nothrow operator new with the throwing stubs in __lcxx_override.
+    # third_party/libcxx is DEPS-synced, so the four-line fix is applied
+    # after every sync. The applicator is idempotent.
+    'name': 'Patch libc++ nothrow operator new',
+    'pattern': '.',
+    'action': [
+      'python3',
+      'engine/src/flutter/ci/libcxx_nothrow_lcxx_override.py',
+    ],
+  },
 ]
