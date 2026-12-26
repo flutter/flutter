@@ -56,9 +56,44 @@ class WebAssetHashResult {
   final Map<String, String> extraAssets;
 }
 
-/// The short content hash embedded in hashed web output filenames.
+/// The directory under `build/web/` containing content-hashed compiled web
+/// targets (`flutter_build/<target-hash>/...`).
+const String kWebContentHashOutputDir = 'flutter_build';
+
+final RegExp _kContentHashDirSegmentRegex = RegExp(r'^[a-f0-9]{8}$');
+
+/// Returns whether [segment] is an 8-character lowercase hex target directory
+/// name under [kWebContentHashOutputDir].
+bool isContentHashDirSegment(String segment) => _kContentHashDirSegmentRegex.hasMatch(segment);
+
+/// The short content hash embedded in hashed web output filenames and
+/// target directories.
 String computeShortContentHash(List<int> bytes) =>
     crypto.sha256.convert(bytes).toString().substring(0, 8);
+
+/// Computes a deterministic 8-character lowercase hex content hash covering
+/// all existing [files], sorted by basename.
+///
+/// Each file contributes its basename and full SHA-256 hex digest so that any
+/// change to filenames or file contents (including source maps) produces a new
+/// directory hash. Returns `null` if no files exist.
+String? computeTargetContentHash(Iterable<File> files) {
+  final List<File> sortedFiles = files.where((File f) => f.existsSync()).toList()
+    ..sort((File a, File b) => a.basename.compareTo(b.basename));
+  if (sortedFiles.isEmpty) {
+    return null;
+  }
+  final buffer = StringBuffer();
+  for (final file in sortedFiles) {
+    final fileDigest = crypto.sha256.convert(file.readAsBytesSync()).toString();
+    buffer
+      ..write(file.basename)
+      ..write('\x00')
+      ..write(fileDigest)
+      ..write('\x00');
+  }
+  return computeShortContentHash(utf8.encode(buffer.toString()));
+}
 
 String computeHashedBasename(String oldBasename, String contentHash, FileSystem fileSystem) {
   final String doubleExt = fileSystem.path.extension(oldBasename, 2);
@@ -495,10 +530,16 @@ bool _shouldExcludeFromPrecacheManifest({
 
 /// Writes `precache_manifest.json` in [outputDir] when [enabled] is true, or
 /// removes any stale manifest file when [enabled] is false.
+///
+/// [compiledOutputs] lists the compiled entrypoint files emitted by
+/// `WebReleaseBundle` (from `web_entrypoints.d`) so only compiled outputs
+/// placed under `flutter_build/<hash>/` are marked `urlHashed: true`, leaving
+/// any preserved unrelated files in `flutter_build/` marked `urlHashed: false`.
 File? updatePrecacheManifest(
   Directory outputDir, {
   required bool enabled,
   required bool useLocalCanvasKit,
+  Iterable<File> compiledOutputs = const <File>[],
 }) {
   final File manifestFile = outputDir.childFile(kPrecacheManifestFile);
   if (!enabled) {
@@ -513,6 +554,9 @@ File? updatePrecacheManifest(
   }
 
   final FileSystem fileSystem = outputDir.fileSystem;
+  final compiledOutputPaths = <String>{
+    for (final File output in compiledOutputs) fileSystem.path.normalize(output.path),
+  };
   final List<File> files = outputDir.listSync(recursive: true).whereType<File>().toList();
 
   final entries = <Map<String, Object>>[];
@@ -533,7 +577,15 @@ File? updatePrecacheManifest(
 
     final Uint8List bytes = file.readAsBytesSync();
     final String shortHash = computeShortContentHash(bytes);
-    final bool urlHashed = basename.contains('.$shortHash.') || basename.endsWith('.$shortHash');
+    final bool isHashedCompiledOutput =
+        segments.length == 3 &&
+        segments.first == kWebContentHashOutputDir &&
+        isContentHashDirSegment(segments[1]) &&
+        compiledOutputPaths.contains(fileSystem.path.normalize(file.path));
+    final bool urlHashed =
+        isHashedCompiledOutput ||
+        basename.contains('.$shortHash.') ||
+        basename.endsWith('.$shortHash');
 
     entries.add(<String, Object>{
       'url': posixUrl,

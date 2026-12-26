@@ -185,7 +185,7 @@ export class FlutterEntrypointLoader {
       const defaultLoadDeferredModules = (moduleNames, handleModule) =>
         Promise.all(
           moduleNames.map((moduleName) =>
-            fetch(resolveUrlWithSegments(entrypointBaseUrl, moduleName)).then((response) => handleModule(moduleName, response))
+            fetch(new URL(moduleName, moduleUri).toString()).then((response) => handleModule(moduleName, response))
           )
         );
       const dartApp = await compiledDartApp.instantiate(await importsPromise, {

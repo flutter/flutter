@@ -127,46 +127,6 @@ class WebEntrypointTarget extends Target {
   }
 }
 
-@visibleForTesting
-String hashAndRenameWebOutput({required File file, File? sourceMapFile}) =>
-    _hashAndRenameWebOutput(file: file, sourceMapFile: sourceMapFile);
-
-String _hashAndRenameWebOutput({required File file, File? sourceMapFile}) {
-  if (!file.existsSync()) {
-    return file.basename;
-  }
-
-  // Hash and rename the source map first so its hashed filename can be
-  // written into the JS/MJS `sourceMappingURL` comment before hashing the
-  // code file itself. This ensures the code file's final on-disk bytes match
-  // the content hash in its filename. A `.wasm` binary embeds its map name in
-  // a binary custom section that cannot be rewritten here, so its map keeps
-  // the unhashed name.
-  final isWasm = file.fileSystem.path.extension(file.path) == '.wasm';
-  if (sourceMapFile != null && sourceMapFile.existsSync() && !isWasm) {
-    final String oldMapBasename = sourceMapFile.basename;
-    final String mapHash = computeShortContentHash(sourceMapFile.readAsBytesSync());
-    final String newMapBasename = computeHashedBasename(oldMapBasename, mapHash, file.fileSystem);
-    sourceMapFile.renameSync(sourceMapFile.parent.childFile(newMapBasename).path);
-
-    final String content = file.readAsStringSync();
-    final mapDirectiveRegex = RegExp(
-      r'//[#@]\s*sourceMappingURL=' + RegExp.escape(oldMapBasename) + r'(?=\s*$)',
-      multiLine: true,
-    );
-    if (mapDirectiveRegex.hasMatch(content)) {
-      file.writeAsStringSync(
-        content.replaceFirst(mapDirectiveRegex, '//# sourceMappingURL=$newMapBasename'),
-      );
-    }
-  }
-
-  final String contentHash = computeShortContentHash(file.readAsBytesSync());
-  final String newBasename = computeHashedBasename(file.basename, contentHash, file.fileSystem);
-  file.renameSync(file.parent.childFile(newBasename).path);
-  return newBasename;
-}
-
 final RegExp _lowerHexRegex = RegExp(r'^[a-f0-9]+$');
 final RegExp _jsPartPrefixRegex = RegExp(r'^js_[0-9]');
 final RegExp _wasmModulePrefixRegex = RegExp(r'^dart_module[0-9]');
@@ -236,6 +196,30 @@ abstract class Dart2WebTarget extends Target {
   Map<String, Object?> get buildConfig;
   Map<String, Object?> getBuildConfig(Environment environment) => buildConfig;
   Iterable<File> buildFiles(Environment environment);
+
+  /// Returns whether [file] (from [buildFiles]) should be placed inside
+  /// `flutter_build/<hash>/` and hashed into `<hash>` when `--web-content-hash`
+  /// is enabled.
+  ///
+  /// Excludes non-runtime developer diagnostics such as `main.dart.js.info.json`.
+  bool isContentHashedArtifact(File file) => true;
+
+  /// Returns the compiled output files in `environment.buildDir` that should be
+  /// placed inside `flutter_build/<hash>/` and hashed into `<hash>` when
+  /// `--web-content-hash` is enabled.
+  Iterable<File> contentHashedBuildFiles(Environment environment) =>
+      buildFiles(environment).where(isContentHashedArtifact);
+
+  /// Computes the 8-character lowercase hex content hash for this target's
+  /// shipped files when `compilerConfig.webContentHash` is enabled, or `null`
+  /// when content hashing is disabled or no compiled outputs exist yet.
+  String? contentHash(Environment environment) {
+    if (!compilerConfig.webContentHash) {
+      return null;
+    }
+    return computeTargetContentHash(contentHashedBuildFiles(environment));
+  }
+
   Iterable<String> get buildPatternStems;
 
   List<String> computeDartDefines(Environment environment) {
@@ -287,29 +271,6 @@ abstract class Dart2WebTarget extends Target {
   @override
   String get buildKey => compilerConfig.buildKey;
 
-  String _resolveHashedBasename(Directory dir, WebCompiledArtifact artifact, String defaultName) {
-    if (!dir.existsSync()) {
-      return defaultName;
-    }
-    final List<File> candidates = dir
-        .listSync()
-        .whereType<File>()
-        .where((File f) => WebCompiledArtifact.tryParse(f.basename) == artifact)
-        .toList();
-    if (candidates.isEmpty) {
-      return defaultName;
-    }
-    final List<File> hashedCandidates = candidates
-        .where((File f) => f.basename != defaultName)
-        .toList();
-    final targetCandidates = hashedCandidates.isNotEmpty ? hashedCandidates : candidates;
-    if (targetCandidates.length == 1) {
-      return targetCandidates.first.basename;
-    }
-    targetCandidates.sort((File a, File b) => b.lastModifiedSync().compareTo(a.lastModifiedSync()));
-    return targetCandidates.first.basename;
-  }
-
   void _cleanStaleBuildOutputs(Directory dir, bool Function(WebCompiledArtifact) shouldDelete) {
     if (!dir.existsSync()) {
       return;
@@ -319,20 +280,6 @@ abstract class Dart2WebTarget extends Target {
           when shouldDelete(artifact)) {
         file.deleteSync();
       }
-    }
-  }
-
-  void _checkNoDeferredParts(Directory dir, WebCompiledArtifact deferredArtifact) {
-    final bool hasDeferredParts = dir.listSync().whereType<File>().any(
-      (File file) => WebCompiledArtifact.tryParse(file.basename) == deferredArtifact,
-    );
-    if (hasDeferredParts) {
-      throwToolExit(
-        '"--web-content-hash" does not yet support deferred imports: '
-        'deferred part files keep unhashed names and can be served stale '
-        'from the browser cache alongside a new entrypoint. Remove the '
-        'deferred imports or build without "--web-content-hash".',
-      );
     }
   }
 }
@@ -426,21 +373,10 @@ class Dart2JSTarget extends Dart2WebTarget {
       );
       return;
     }
-    var finalOutputFile = outputJSFile;
-    if (compilerConfig.webContentHash) {
-      _checkNoDeferredParts(environment.buildDir, WebCompiledArtifact.jsPart);
-      final String newBasename = _hashAndRenameWebOutput(
-        file: outputJSFile,
-        sourceMapFile: compilerConfig.sourceMaps
-            ? environment.buildDir.childFile('main.dart.js.map')
-            : null,
-      );
-      finalOutputFile = environment.buildDir.childFile(newBasename);
-    }
     final DepfileService depFileService = environment.depFileService;
     final Depfile depFile = depFileService.parseDart2js(
       environment.buildDir.childFile('app.dill.deps'),
-      finalOutputFile,
+      outputJSFile,
     );
     depFileService.writeToFile(depFile, environment.buildDir.childFile('dart2js.d'));
   }
@@ -486,35 +422,26 @@ class Dart2JSTarget extends Dart2WebTarget {
 
   @override
   Map<String, Object?> getBuildConfig(Environment environment) {
-    final String mainJsPath = compilerConfig.webContentHash
-        ? _resolveHashedBasename(environment.buildDir, WebCompiledArtifact.mainJs, 'main.dart.js')
-        : 'main.dart.js';
+    final String? hash = contentHash(environment);
+    if (hash == null) {
+      return buildConfig;
+    }
     return <String, Object?>{
-      'compileTarget': 'dart2js',
-      'renderer': compilerConfig.renderer.name,
-      'mainJsPath': mainJsPath,
+      ...buildConfig,
+      'mainJsPath': '$kWebContentHashOutputDir/$hash/main.dart.js',
     };
   }
 
   @override
   Iterable<File> buildFiles(Environment environment) {
-    final String mainJsName =
-        (getBuildConfig(environment)['mainJsPath'] as String?) ?? 'main.dart.js';
-    final String? mainJsMapName = !compilerConfig.sourceMaps
-        ? null
-        : compilerConfig.webContentHash
-        ? _resolveHashedBasename(
-            environment.buildDir,
-            WebCompiledArtifact.mainJsMap,
-            'main.dart.js.map',
-          )
-        : '$mainJsName.map';
-    return environment.buildDir.listSync(recursive: true).whereType<File>().where((File file) {
-      if (file.basename == mainJsName ||
-          (mainJsMapName != null && file.basename == mainJsMapName)) {
-        return true;
-      }
+    if (!environment.buildDir.existsSync()) {
+      return const <File>[];
+    }
+    return environment.buildDir.listSync().whereType<File>().where((File file) {
       return switch (WebCompiledArtifact.tryParse(file.basename)) {
+        WebCompiledArtifact.mainJs when file.basename == 'main.dart.js' => true,
+        WebCompiledArtifact.mainJsMap when file.basename == 'main.dart.js.map' =>
+          compilerConfig.sourceMaps,
         WebCompiledArtifact.jsPart => true,
         WebCompiledArtifact.jsPartMap => compilerConfig.sourceMaps,
         WebCompiledArtifact.jsDumpInfo => compilerConfig.dumpInfo,
@@ -524,25 +451,17 @@ class Dart2JSTarget extends Dart2WebTarget {
   }
 
   @override
+  bool isContentHashedArtifact(File file) =>
+      WebCompiledArtifact.tryParse(file.basename) != WebCompiledArtifact.jsDumpInfo;
+
+  @override
   String get recordedUsesFileName => LinkHooks.recordedUsesJsFileName;
 
   @override
-  ResolvedFiles resolveOutputs(Environment environment) {
-    final ResolvedFiles resolved = super.resolveOutputs(environment);
-    // `{BUILD_DIR}/main.dart.*.js` matches `Dart2WasmTarget`'s `main.dart.support.js`;
-    // exclude it so `dart2js` never claims or deletes wasm support output.
-    Dart2WasmTarget.removeBuildSupportJs(resolved.sources, environment);
-    return resolved;
-  }
-
-  @override
   Iterable<String> get buildPatternStems => <String>[
-    if (compilerConfig.webContentHash) 'main.dart.*.js' else 'main.dart.js',
+    'main.dart.js',
     'main.dart.js_*.part.js',
-    if (compilerConfig.sourceMaps) ...<String>[
-      if (compilerConfig.webContentHash) 'main.dart.*.js.map' else 'main.dart.js.map',
-      'main.dart.js_*.part.js.map',
-    ],
+    if (compilerConfig.sourceMaps) ...<String>['main.dart.js.map', 'main.dart.js_*.part.js.map'],
     if (compilerConfig.dumpInfo) 'main.dart.js.info.json',
   ];
 }
@@ -581,14 +500,6 @@ class Dart2WasmTarget extends Dart2WebTarget {
   Dart2WasmTarget(this.compilerConfig, this._analytics, {required super.engineRevision});
 
   static const String supportJsFileName = 'main.dart.support.js';
-
-  static void removeBuildSupportJs(List<File> files, Environment environment) {
-    final String supportJsPath = environment.fileSystem.path.join(
-      environment.buildDir.resolveSymbolicLinksSync(),
-      supportJsFileName,
-    );
-    files.removeWhere((File file) => environment.fileSystem.path.equals(file.path, supportJsPath));
-  }
 
   @override
   final WasmCompilerConfig compilerConfig;
@@ -683,16 +594,6 @@ class Dart2WasmTarget extends Dart2WebTarget {
       environment.logger.printError(runResult.stderr);
       _checkForLegacyWebImports(environment, runResult.stdout, runResult.stderr);
       throwToolExit('Failed to compile application for the Web.');
-    } else if (compilerConfig.webContentHash) {
-      _checkNoDeferredParts(environment.buildDir, WebCompiledArtifact.wasmModule);
-      final String newWasmBasename = _hashAndRenameWebOutput(file: outputWasmFile);
-      final String newMjsBasename = _hashAndRenameWebOutput(
-        file: environment.buildDir.childFile('main.dart.mjs'),
-      );
-      _rewriteDepfileOutputs(environment, depFile, <String, String>{
-        'main.dart.wasm': newWasmBasename,
-        'main.dart.mjs': newMjsBasename,
-      });
     }
     final File recordedUsesFile = environment.buildDir.childFile(
       LinkHooks.recordedUsesWasmFileName,
@@ -702,19 +603,6 @@ class Dart2WasmTarget extends Dart2WebTarget {
         !recordedUsesFile.existsSync()) {
       recordedUsesFile.writeAsStringSync(KernelSnapshot.recordedUsesEmptyContent);
     }
-  }
-
-  void _rewriteDepfileOutputs(Environment env, File depFile, Map<String, String> renamedBasenames) {
-    if (!depFile.existsSync()) {
-      return;
-    }
-    final Depfile parsed = env.depFileService.parse(depFile);
-    final List<File> newOutputs = parsed.outputs.map((File f) {
-      final String? renamed = renamedBasenames[f.basename];
-      return renamed != null ? f.parent.childFile(renamed) : f;
-    }).toList();
-    final updatedDepfile = Depfile(parsed.inputs, newOutputs);
-    env.depFileService.writeToFile(updatedDepfile, depFile);
   }
 
   @override
@@ -738,41 +626,27 @@ class Dart2WasmTarget extends Dart2WebTarget {
     if (compilerConfig.dryRun) {
       return const <String, Object?>{};
     }
-    final String mainWasmPath = compilerConfig.webContentHash
-        ? _resolveHashedBasename(
-            environment.buildDir,
-            WebCompiledArtifact.mainWasm,
-            'main.dart.wasm',
-          )
-        : 'main.dart.wasm';
-    final String jsSupportRuntimePath = compilerConfig.webContentHash
-        ? _resolveHashedBasename(environment.buildDir, WebCompiledArtifact.mainMjs, 'main.dart.mjs')
-        : 'main.dart.mjs';
+    final String? hash = contentHash(environment);
+    if (hash == null) {
+      return buildConfig;
+    }
     return <String, Object?>{
-      'compileTarget': 'dart2wasm',
-      'renderer': compilerConfig.renderer.name,
-      'mainWasmPath': mainWasmPath,
-      'jsSupportRuntimePath': jsSupportRuntimePath,
+      ...buildConfig,
+      'mainWasmPath': '$kWebContentHashOutputDir/$hash/main.dart.wasm',
+      'jsSupportRuntimePath': '$kWebContentHashOutputDir/$hash/main.dart.mjs',
     };
   }
 
   @override
   Iterable<File> buildFiles(Environment environment) {
-    if (compilerConfig.dryRun) {
+    if (compilerConfig.dryRun || !environment.buildDir.existsSync()) {
       return const <File>[];
     }
-    final Map<String, Object?> config = getBuildConfig(environment);
-    final String mainWasmName = (config['mainWasmPath'] as String?) ?? 'main.dart.wasm';
-    final String jsSupportName = (config['jsSupportRuntimePath'] as String?) ?? 'main.dart.mjs';
-
-    return environment.buildDir.listSync(recursive: true).whereType<File>().where((File file) {
-      if (file.basename == mainWasmName || file.basename == jsSupportName) {
-        return true;
-      }
-      if (compilerConfig.sourceMaps && file.basename == 'main.dart.wasm.map') {
-        return true;
-      }
+    return environment.buildDir.listSync().whereType<File>().where((File file) {
       return switch (WebCompiledArtifact.tryParse(file.basename)) {
+        WebCompiledArtifact.mainWasm when file.basename == 'main.dart.wasm' => true,
+        WebCompiledArtifact.mainMjs when file.basename == 'main.dart.mjs' => true,
+        WebCompiledArtifact.mainWasmMap => compilerConfig.sourceMaps,
         WebCompiledArtifact.wasmModule => true,
         WebCompiledArtifact.wasmModuleMap => compilerConfig.sourceMaps,
         _ => false,
@@ -795,9 +669,9 @@ class Dart2WasmTarget extends Dart2WebTarget {
   Iterable<String> get buildPatternStems => compilerConfig.dryRun
       ? const <String>[]
       : <String>[
-          if (compilerConfig.webContentHash) 'main.dart.*.wasm' else 'main.dart.wasm',
+          'main.dart.wasm',
           'main.dart_module*.wasm',
-          if (compilerConfig.webContentHash) 'main.dart.*.mjs' else 'main.dart.mjs',
+          'main.dart.mjs',
           if (compilerConfig.sourceMaps) ...<String>[
             'main.dart.wasm.map',
             'main.dart_module*.wasm.map',
@@ -1218,7 +1092,7 @@ class WebReleaseBundle extends Target {
   ];
 
   @override
-  String get buildKey => _recordedUsesFileNames.join(',');
+  String get buildKey => '${_recordedUsesFileNames.join(',')}:$_hasWebContentHash';
 
   @override
   List<Target> get dependencies => <Target>[
@@ -1256,15 +1130,7 @@ class WebReleaseBundle extends Target {
   ];
 
   @override
-  ResolvedFiles resolveInputs(Environment environment) {
-    final ResolvedFiles resolved = super.resolveInputs(environment);
-    Dart2WasmTarget.removeBuildSupportJs(resolved.sources, environment);
-    return resolved;
-  }
-
-  @override
   List<Source> get outputs => <Source>[
-    for (final String file in buildPatternStems) Source.pattern('{OUTPUT_DIR}/$file'),
     if (_hasWebContentHash) ...<Source>[
       const Source.pattern('{OUTPUT_DIR}/index.html', optional: true),
       const Source.pattern('{OUTPUT_DIR}/flutter_bootstrap.js'),
@@ -1272,32 +1138,48 @@ class WebReleaseBundle extends Target {
   ];
 
   @override
-  List<String> get depfiles => const <String>['flutter_assets.d', 'web_resources.d'];
+  List<String> get depfiles => const <String>[
+    'flutter_assets.d',
+    'web_entrypoints.d',
+    'web_resources.d',
+  ];
 
   @override
   Future<void> build(Environment environment) async {
     final FileSystem fileSystem = environment.fileSystem;
     environment.outputDir.createSync(recursive: true);
     final Directory outputDir = environment.resolvedOutputDir;
-    final compiledFiles = <File>[
-      for (final Dart2WebTarget target in compileTargets) ...target.buildFiles(environment),
-    ];
 
-    // Entrypoint filenames change when compiling with content hashes or when
-    // toggling between build modes, and glob-based [outputs] patterns match
-    // previous builds' files too. Delete outdated entrypoints before copying
-    // the current ones so that build/web does not accumulate dead files or
-    // pollute the service worker cache.
-    final currentBasenames = <String>{for (final File file in compiledFiles) file.basename};
-    for (final File file in outputDir.listSync().whereType<File>()) {
-      if (WebCompiledArtifact.tryParse(file.basename) != null &&
-          !currentBasenames.contains(file.basename)) {
-        file.deleteSync();
+    // Fail cleanly if a non-directory entity sits at `flutter_build` when
+    // `--web-content-hash` needs to create `flutter_build/<hash>/`.
+    final Directory flutterBuildDir = outputDir.childDirectory(kWebContentHashOutputDir);
+    if (_hasWebContentHash) {
+      final FileSystemEntityType flutterBuildType = fileSystem.typeSync(
+        flutterBuildDir.path,
+        followLinks: false,
+      );
+      if (flutterBuildType != FileSystemEntityType.notFound &&
+          flutterBuildType != FileSystemEntityType.directory) {
+        throwToolExit(
+          'Cannot create the directory "${flutterBuildDir.path}" because a file or link '
+          'already exists there. Move it or choose a different output directory.',
+        );
       }
     }
 
-    for (final outputFile in compiledFiles) {
-      outputFile.copySync(outputDir.childFile(fileSystem.path.basename(outputFile.path)).path);
+    final ({Set<String> rootBasenames, Set<String> hashedOutputPaths}) copied =
+        _copyCompiledTargets(environment, outputDir);
+    _cleanStaleFlutterBuildDir(fileSystem, flutterBuildDir, copied.hashedOutputPaths);
+
+    // Delete outdated compiled artifacts in the root of outputDir (for example
+    // unhashed entrypoints when switching to `--web-content-hash`, legacy
+    // `main.dart.<hash>.*` files, or stale `main.dart.js.info.json` / deferred
+    // part files from prior builds).
+    for (final File file in outputDir.listSync().whereType<File>()) {
+      if (WebCompiledArtifact.tryParse(file.basename) != null &&
+          !copied.rootBasenames.contains(file.basename)) {
+        file.deleteSync();
+      }
     }
 
     final String? buildModeEnvironment = environment.defines[kBuildMode];
@@ -1325,10 +1207,7 @@ class WebReleaseBundle extends Target {
     final Depfile bundledDepfile = _bundleLocalRobotoFallback(environment, depfile);
     final DepfileService depfileService = environment.depFileService;
 
-    final bool webContentHash = compileTargets.any(
-      (Dart2WebTarget t) => t.compilerConfig.webContentHash,
-    );
-    if (webContentHash) {
+    if (_hasWebContentHash) {
       final WebAssetHashResult hashResult = hashWebAssets(outputDirectory);
       final Map<String, File> renamedOutputs = hashResult.renamedFiles;
       final List<File> updatedOutputs = bundledDepfile.outputs.map((File f) {
@@ -1350,6 +1229,85 @@ class WebReleaseBundle extends Target {
     _copyWebResources(environment, outputDirectory);
   }
 
+  /// Copies compiled target outputs into `outputDir` (or
+  /// `outputDir/flutter_build/<hash>/` when `--web-content-hash` is enabled),
+  /// writes `web_entrypoints.d`, and returns the basenames placed at `outputDir`
+  /// root along with the paths written under `flutter_build/`.
+  ({Set<String> rootBasenames, Set<String> hashedOutputPaths}) _copyCompiledTargets(
+    Environment environment,
+    Directory outputDir,
+  ) {
+    final FileSystem fileSystem = environment.fileSystem;
+    final Directory flutterBuildDir = outputDir.childDirectory(kWebContentHashOutputDir);
+    final entrypointInputs = <File>[];
+    final entrypointOutputs = <File>[];
+    final currentRootBasenames = <String>{};
+    final currentHashedOutputPaths = <String>{};
+
+    for (final Dart2WebTarget target in compileTargets) {
+      final List<File> targetFiles = target.buildFiles(environment).toList();
+      final String? hash = target.compilerConfig.webContentHash
+          ? computeTargetContentHash(targetFiles.where(target.isContentHashedArtifact))
+          : null;
+      final Directory? targetHashedDir = hash != null
+          ? (flutterBuildDir.childDirectory(hash)..createSync(recursive: true))
+          : null;
+      for (final inputFile in targetFiles) {
+        final String basename = fileSystem.path.basename(inputFile.path);
+        final File destinationFile;
+        if (targetHashedDir != null && target.isContentHashedArtifact(inputFile)) {
+          destinationFile = targetHashedDir.childFile(basename);
+          currentHashedOutputPaths.add(destinationFile.path);
+        } else {
+          currentRootBasenames.add(basename);
+          destinationFile = outputDir.childFile(basename);
+        }
+        inputFile.copySync(destinationFile.path);
+        entrypointInputs.add(fileSystem.file(inputFile.resolveSymbolicLinksSync()));
+        entrypointOutputs.add(destinationFile);
+      }
+    }
+
+    environment.depFileService.writeToFile(
+      Depfile(entrypointInputs, entrypointOutputs),
+      environment.buildDir.childFile('web_entrypoints.d'),
+      writeEmpty: true,
+    );
+    return (rootBasenames: currentRootBasenames, hashedOutputPaths: currentHashedOutputPaths);
+  }
+
+  /// Removes stale compiler artifacts under 8-hex subdirectories of
+  /// [flutterBuildDir] without touching unrelated files, deleting each
+  /// subdirectory and [flutterBuildDir] itself only when empty.
+  void _cleanStaleFlutterBuildDir(
+    FileSystem fileSystem,
+    Directory flutterBuildDir,
+    Set<String> currentHashedOutputPaths,
+  ) {
+    if (fileSystem.typeSync(flutterBuildDir.path, followLinks: false) !=
+        FileSystemEntityType.directory) {
+      return;
+    }
+    for (final Directory subdir
+        in flutterBuildDir.listSync(followLinks: false).whereType<Directory>()) {
+      if (!isContentHashDirSegment(subdir.basename)) {
+        continue;
+      }
+      for (final File file in subdir.listSync(followLinks: false).whereType<File>()) {
+        if (WebCompiledArtifact.tryParse(file.basename) != null &&
+            !currentHashedOutputPaths.contains(file.path)) {
+          file.deleteSync();
+        }
+      }
+      if (subdir.listSync(followLinks: false).isEmpty) {
+        subdir.deleteSync();
+      }
+    }
+    if (flutterBuildDir.listSync(followLinks: false).isEmpty) {
+      flutterBuildDir.deleteSync();
+    }
+  }
+
   /// Copies non-templated files from `web/` into the build output directory,
   /// throwing a [ToolExit] before copying if any file would overwrite a
   /// generated Flutter asset.
@@ -1359,16 +1317,16 @@ class WebReleaseBundle extends Target {
     final Directory webResources = environment.resolvedProjectDir.childDirectory('web');
     const templatedWebFiles = <String>{'index.html', 'flutter_bootstrap.js'};
 
-    final List<File> inputResourceFiles = webResources.existsSync()
-        ? webResources.listSync(recursive: true).whereType<File>().toList()
-        : const <File>[];
-    final resourcesToCopy = <(File, String)>[];
-    for (final inputFile in inputResourceFiles) {
-      final String relativePath = fileSystem.path.relative(inputFile.path, from: webResources.path);
-      if (!templatedWebFiles.contains(relativePath)) {
-        resourcesToCopy.add((inputFile, relativePath));
-      }
-    }
+    final List<(File, String)> resourcesToCopy = webResources.existsSync()
+        ? webResources
+              .listSync(recursive: true)
+              .whereType<File>()
+              .map(
+                (File file) => (file, fileSystem.path.relative(file.path, from: webResources.path)),
+              )
+              .where(((File, String) entry) => !templatedWebFiles.contains(entry.$2))
+              .toList()
+        : const <(File, String)>[];
 
     if (resourcesToCopy.isEmpty) {
       environment.depFileService.writeToFile(
@@ -1391,10 +1349,15 @@ class WebReleaseBundle extends Target {
     }
 
     final collisions = <String>[];
+    final reservedBuildDirCollisions = <String>[];
     for (final (_, String relativePath) in resourcesToCopy) {
       final String? generatedAsset = generatedAssets[normalizeKey(relativePath)];
       if (generatedAsset != null) {
         collisions.add('  ${fileSystem.path.join('web', relativePath)} -> $generatedAsset');
+      }
+      if (_hasWebContentHash &&
+          normalizeKey(fileSystem.path.split(relativePath).first) == kWebContentHashOutputDir) {
+        reservedBuildDirCollisions.add('  ${fileSystem.path.join('web', relativePath)}');
       }
     }
     if (collisions.isNotEmpty) {
@@ -1403,6 +1366,16 @@ class WebReleaseBundle extends Target {
         'Web resources would overwrite generated Flutter assets:\n'
         '${collisions.join('\n')}\n'
         'Rename or remove these files in web/ and rebuild.',
+      );
+    }
+    if (reservedBuildDirCollisions.isNotEmpty) {
+      reservedBuildDirCollisions.sort();
+      throwToolExit(
+        'Web resources cannot be placed in "web/$kWebContentHashOutputDir/" '
+        'when "--web-content-hash" is enabled:\n'
+        '${reservedBuildDirCollisions.join('\n')}\n'
+        'The "$kWebContentHashOutputDir/" output directory is reserved for '
+        'content-hashed build outputs. Move or remove these files in web/ and rebuild.',
       );
     }
 
@@ -1524,11 +1497,7 @@ class WebTemplatedFiles extends Target {
     );
   }
 
-  void _scanDirectoryForWasmHashes(
-    Directory directory,
-    Map<String, String> wasmHashes, {
-    bool skipCanvasKit = false,
-  }) {
+  void _scanDirectoryForWasmHashes(Directory directory, Map<String, String> wasmHashes) {
     if (!directory.existsSync()) {
       return;
     }
@@ -1539,17 +1508,17 @@ class WebTemplatedFiles extends Target {
       final List<String> segments = directory.fileSystem.path.split(
         directory.fileSystem.path.relative(file.path, from: directory.path),
       );
-      if (skipCanvasKit && segments.first == 'canvaskit') {
-        continue;
-      }
       wasmHashes[segments.join('/')] = crypto.sha256.convert(file.readAsBytesSync()).toString();
     }
   }
 
   Map<String, String> _computeWasmHashes(Environment environment) {
-    // Calculate SHA-256 hashes for WASM assets to support Cross-Origin Storage
-    // (https://wicg.github.io/cross-origin-storage/). This assumes that the files will exist in
-    // the output directory at this point.
+    // Calculate SHA-256 hashes for shared CanvasKit/Skwasm WASM engine assets
+    // to support Cross-Origin Storage
+    // (https://wicg.github.io/cross-origin-storage/). App `.wasm` modules are
+    // intentionally excluded: only `canvaskit_loader.js` and `skwasm_loader.js`
+    // consult `wasmHashes`, and hashing deferred app modules would bloat
+    // uncached `flutter_bootstrap.js`.
     final wasmHashes = <String, String>{};
     final String canvasKitPath = environment.artifacts
         .getHostArtifact(HostArtifact.flutterWebSdk)
@@ -1558,28 +1527,6 @@ class WebTemplatedFiles extends Target {
       environment.fileSystem.path.join(canvasKitPath, 'canvaskit'),
     );
     _scanDirectoryForWasmHashes(canvasKitDirectory, wasmHashes);
-
-    if (compileTargets != null) {
-      for (final Dart2WebTarget target in compileTargets!) {
-        for (final File file in target.buildFiles(environment)) {
-          // CanvasKit WASM assets (canvaskit.wasm, skwasm.wasm) are already
-          // scanned and hashed separately from the SDK host artifacts above.
-          // Scope the exclusion check to the relative build directory path so
-          // parent directory names (e.g. /work/canvaskit/app) do not falsely match.
-          final String relativePath = environment.fileSystem.path.relative(
-            file.path,
-            from: environment.buildDir.path,
-          );
-          if (environment.fileSystem.path.extension(file.path) == '.wasm' &&
-              !environment.fileSystem.path.split(relativePath).contains('canvaskit') &&
-              file.existsSync()) {
-            wasmHashes[file.basename] = crypto.sha256.convert(file.readAsBytesSync()).toString();
-          }
-        }
-      }
-    } else {
-      _scanDirectoryForWasmHashes(environment.outputDir, wasmHashes, skipCanvasKit: true);
-    }
     return wasmHashes;
   }
 
@@ -1719,17 +1666,6 @@ $supportsDart2WasmLine''';
   ];
 
   @override
-  ResolvedFiles resolveInputs(Environment environment) {
-    final ResolvedFiles resolved = super.resolveInputs(environment);
-    // `{BUILD_DIR}/main.dart.*.js` from `Dart2JSTarget` also matches a stale
-    // `Dart2WasmTarget.supportJsFileName`; exclude it on non-Wasm builds.
-    if (!_hasWasmBuild) {
-      Dart2WasmTarget.removeBuildSupportJs(resolved.sources, environment);
-    }
-    return resolved;
-  }
-
-  @override
   String get name => 'web_templated_files';
 
   @override
@@ -1839,7 +1775,9 @@ class WebServiceWorker extends Target {
   List<String> get depfiles => const <String>['service_worker.d'];
 
   @override
-  List<Source> get inputs => const <Source>[];
+  List<Source> get inputs => const <Source>[
+    Source.pattern('{BUILD_DIR}/web_entrypoints.d', optional: true),
+  ];
 
   @override
   List<Source> get outputs => const <Source>[];
@@ -1863,10 +1801,15 @@ class WebServiceWorker extends Target {
     final bool webContentHash = compileConfigs.any(
       (WebCompilerConfig config) => config.webContentHash,
     );
+    final File entrypointsDepfile = environment.buildDir.childFile('web_entrypoints.d');
+    final List<File> compiledOutputs = webContentHash && entrypointsDepfile.existsSync()
+        ? environment.depFileService.parse(entrypointsDepfile).outputs
+        : const <File>[];
     final File? precacheManifestFile = updatePrecacheManifest(
       outputDir,
       enabled: webContentHash,
       useLocalCanvasKit: environment.defines[kUseLocalCanvasKitFlag] == 'true',
+      compiledOutputs: compiledOutputs,
     );
     final File userServiceWorker = environment.resolvedProjectDir
         .childDirectory('web')
