@@ -221,16 +221,33 @@ class ChromiumLauncher {
   /// and other session data. Using a temporary directory ensures a clean state
   /// for each launch, while allowing custom directories through flags for
   /// persistent configurations.
-  Directory _createUserDataDirectory(List<String> webBrowserFlags) {
+  ///
+  /// Returns the directory and whether it came from a custom `--user-data-dir` flag.
+  ({Directory directory, bool isCustom}) _createUserDataDirectory(List<String> webBrowserFlags) {
     if (webBrowserFlags.isNotEmpty) {
       final String? userDataDirFlag = webBrowserFlags.firstWhereOrNull(
         (String flag) => flag.startsWith('--user-data-dir='),
       );
 
       if (userDataDirFlag != null) {
-        final Directory userDataDir = _fileSystem.directory(userDataDirFlag.split('=')[1]);
+        // Keep everything after the first '=' so paths containing '=' are preserved.
+        const userDataDirPrefix = '--user-data-dir=';
+        final String userDataDirPath = userDataDirFlag.substring(userDataDirPrefix.length);
+        // Reject empty paths before trying to create or launch Chrome.
+        if (userDataDirPath.isEmpty) {
+          throwToolExit('Custom user data directory path cannot be empty.');
+        }
+        final Directory userDataDir = _fileSystem.directory(userDataDirPath);
+        // Ensure custom profile path exists before Chrome launch.
+        try {
+          userDataDir.createSync(recursive: true);
+        } on FileSystemException catch (err) {
+          throwToolExit(
+            'Failed to create custom user data directory at "${userDataDir.path}": $err',
+          );
+        }
         webBrowserFlags.remove(userDataDirFlag);
-        return userDataDir;
+        return (directory: userDataDir, isCustom: true);
       }
     }
     // WARNING: `flutter test --platform chrome` depends on this directory being
@@ -244,7 +261,10 @@ class ChromiumLauncher {
     // load stale compiled test code from an earlier run. Before reusing it,
     // either add a per-invocation validator to those responses or put a
     // per-invocation token in the asset URLs.
-    return _fileSystem.systemTempDirectory.createTempSync('flutter_tools_chrome_device.');
+    return (
+      directory: _fileSystem.systemTempDirectory.createTempSync('flutter_tools_chrome_device.'),
+      isCustom: false,
+    );
   }
 
   /// Launch a Chromium browser to a particular `host` page.
@@ -291,18 +311,20 @@ class ChromiumLauncher {
       }
     }
 
-    final Directory userDataDir = _createUserDataDirectory(webBrowserFlags);
+    // Mutable copy so --user-data-dir can be removed after extraction.
+    final mutableWebBrowserFlags = List<String>.from(webBrowserFlags);
+    final (:Directory directory, :bool isCustom) = _createUserDataDirectory(mutableWebBrowserFlags);
 
-    if (cacheDir != null) {
-      // Seed data dir with previous state.
-      _restoreUserSessionInformation(cacheDir, userDataDir);
+    // Only seed session cache for temporary profiles managed by the tool.
+    if (cacheDir != null && !isCustom) {
+      _restoreUserSessionInformation(cacheDir, directory);
     }
 
     List<String> buildArgs(int port) => <String>[
       chromeExecutable,
       // Using a tmp directory ensures that a new instance of chrome launches
       // allowing for the remote debug port to be enabled.
-      '--user-data-dir=${userDataDir.path}',
+      '--user-data-dir=${directory.path}',
       '--remote-debugging-port=$port',
       // When the DevTools has focus we don't want to slow down the application.
       '--disable-background-timer-throttling',
@@ -341,7 +363,7 @@ class ChromiumLauncher {
         '--no-sandbox',
         '--headless',
         // Only supply default 1024x1024 window size if caller has not specified a custom --window-size.
-        if (!webBrowserFlags.any((String flag) => flag.startsWith('--window-size=')))
+        if (!mutableWebBrowserFlags.any((String flag) => flag.startsWith('--window-size=')))
           '--window-size=1024,1024',
         if (_platform.isLinux) ...<String>[
           '--use-gl=angle',
@@ -350,21 +372,21 @@ class ChromiumLauncher {
           '--disable-gpu-sandbox',
         ],
       ],
-      ...webBrowserFlags,
+      ...mutableWebBrowserFlags,
       url,
     ];
 
     final _SpawnResult(:Process process, :int port, :String host, :Iterable<String> logBuffer) =
         await _spawnChromiumProcess(buildArgs, debugPort);
 
-    // When the process exits, copy the user settings back to the provided data-dir.
-    if (cacheDir != null) {
+    // Cache/cleanup only for temporary profiles (never delete a custom profile).
+    if (cacheDir != null && !isCustom) {
       unawaited(
         process.exitCode.whenComplete(() {
-          _cacheUserSessionInformation(userDataDir, cacheDir);
+          _cacheUserSessionInformation(directory, cacheDir);
           // cleanup temp dir
           try {
-            userDataDir.deleteSync(recursive: true);
+            directory.deleteSync(recursive: true);
           } on FileSystemException {
             // ignore
           }
