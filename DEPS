@@ -839,7 +839,7 @@ deps = {
      'packages': [
        {
         'package': 'fuchsia/sdk/core/linux-amd64',
-        'version': 'NqOpja74zvWkaS7lva0mwNjpOlgZh_OAmv_gpPgnIzsC'
+        'version': '2wsx-TJUxa8a_2w03V_r7ueh1ntXZearFcMfzNCYd6gC'
        }
      ],
      'condition': 'download_fuchsia_deps and not download_fuchsia_sdk',
