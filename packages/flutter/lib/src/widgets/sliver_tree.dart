@@ -907,8 +907,9 @@ class _TreeSliverState<T> extends State<TreeSliver<T>>
                   // This is only necessary if the node is collapsing.
                   if (!node._expanded) {
                     _unpackActiveNodes();
+                  } else {
+                    _updateActiveAnimations();
                   }
-                  _updateActiveAnimations();
                 case AnimationStatus.forward:
                 case AnimationStatus.reverse:
               }
