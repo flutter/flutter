@@ -1066,7 +1066,7 @@ config("optimize") {
   ldflags = common_optimize_on_ldflags + lto_flags
   cflags += lto_flags
 
-  if (current_os == "android" && enable_lto && !use_thin_lto) {
+  if (is_android && enable_lto && !use_thin_lto) {
     cflags_cc = [
       "-fwhole-program-vtables",
       "-fvirtual-function-elimination",

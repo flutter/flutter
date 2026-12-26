@@ -3,7 +3,6 @@
 # found in the LICENSE file.
 
 import("//build/config/android/config.gni")
-import("//build/config/compiler/compiler.gni")
 import("//build/toolchain/clang.gni")
 import("//flutter/build/bin_to_obj.gni")
 import("//flutter/build/zip_bundle.gni")
@@ -93,14 +92,6 @@ shared_library("flutter_shell_native") {
   deps = [ ":flutter_shell_native_src" ]
   ldflags = [ "-Wl,--version-script=" +
               rebase_path("android_exports.lst", root_build_dir) ]
-  if (enable_lto && !use_thin_lto) {
-    # Scoped here because android_exports.lst guarantees no C++ vtables are
-    # exported from libflutter.so.
-    ldflags += [
-      "-Wl,--lto-whole-program-visibility",
-      "-Wl,--lto-validate-all-vtables-have-type-infos",
-    ]
-  }
 }
 
 bin_to_assembly("icudtl_asm") {
