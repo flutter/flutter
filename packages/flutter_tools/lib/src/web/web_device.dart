@@ -274,6 +274,8 @@ abstract class ChromiumDevice extends WebDevice {
       :bool runHeadless,
       :int? browserDebugPort,
       :List<String> browserFlags,
+      :bool browserDefaultFlags,
+      :List<String> browserOmitFlags,
     ) = debuggingOptions.webConfig;
     String url;
     if (launchUrl != null) {
@@ -295,6 +297,8 @@ abstract class ChromiumDevice extends WebDevice {
         headless: runHeadless,
         debugPort: browserDebugPort,
         webBrowserFlags: browserFlags,
+        webBrowserDefaultFlags: browserDefaultFlags,
+        webBrowserOmitFlags: browserOmitFlags,
       );
     }
     _logger.sendEvent('app.webLaunchUrl', <String, Object>{'url': url, 'launched': launchChrome});

@@ -1377,6 +1377,103 @@ DevTools listening on ws://127.0.0.1:12345/devtools/browser/
     );
   });
 
+  test('omits a single Flutter default browser flag', () async {
+    processManager.addCommand(
+      FakeCommand(
+        command: <String>[
+          'example_chrome',
+          '--user-data-dir=/.tmp_rand0/flutter_tools_chrome_device.rand0',
+          '--remote-debugging-port=0',
+          ...kChromeArgs.where((String flag) => flag != '--bwsi'),
+          'example_url',
+        ],
+        stderr: kDevtoolsStderr,
+      ),
+    );
+
+    await expectReturnsNormallyLater(
+      chromeLauncher.launch(
+        'example_url',
+        skipCheck: true,
+        webBrowserOmitFlags: <String>['--bwsi'],
+      ),
+    );
+  });
+
+  test('user browser flag replaces a Flutter default with the same name', () async {
+    processManager.addCommand(
+      FakeCommand(
+        command: <String>[
+          'example_chrome',
+          '--user-data-dir=/.tmp_rand0/flutter_tools_chrome_device.rand0',
+          '--remote-debugging-port=0',
+          ...kChromeArgs.where((String flag) => flag != '--password-store=basic'),
+          '--password-store=foo',
+          'example_url',
+        ],
+        stderr: kDevtoolsStderr,
+      ),
+    );
+
+    await expectReturnsNormallyLater(
+      chromeLauncher.launch(
+        'example_url',
+        skipCheck: true,
+        webBrowserFlags: <String>['--password-store=foo'],
+      ),
+    );
+  });
+
+  test('skips Flutter default browser flags when webBrowserDefaultFlags is false', () async {
+    processManager.addCommand(
+      const FakeCommand(
+        command: <String>[
+          'example_chrome',
+          '--user-data-dir=/.tmp_rand0/flutter_tools_chrome_device.rand0',
+          '--remote-debugging-port=0',
+          '--incognito',
+          'example_url',
+        ],
+        stderr: kDevtoolsStderr,
+      ),
+    );
+
+    await expectReturnsNormallyLater(
+      chromeLauncher.launch(
+        'example_url',
+        skipCheck: true,
+        webBrowserDefaultFlags: false,
+        webBrowserFlags: <String>['--incognito'],
+      ),
+    );
+  });
+
+  test('keeps headless flags when webBrowserDefaultFlags is false', () async {
+    processManager.addCommand(
+      const FakeCommand(
+        command: <String>[
+          'example_chrome',
+          '--user-data-dir=/.tmp_rand0/flutter_tools_chrome_device.rand0',
+          '--remote-debugging-port=0',
+          '--no-sandbox',
+          '--headless',
+          '--window-size=1024,1024',
+          'example_url',
+        ],
+        stderr: kDevtoolsStderr,
+      ),
+    );
+
+    await expectReturnsNormallyLater(
+      chromeLauncher.launch(
+        'example_url',
+        skipCheck: true,
+        headless: true,
+        webBrowserDefaultFlags: false,
+      ),
+    );
+  });
+
   group('Chromium crash diagnostics', () {
     void addChromeProcessCommand(_ControllableProcess process) {
       addTearDown(process.exit);
