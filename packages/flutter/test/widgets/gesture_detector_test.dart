@@ -243,6 +243,38 @@ void main() {
       expect(didTap, isTrue);
     }, variant: buttonVariant);
 
+    testWidgets('Hit testing in the padding around a child', (WidgetTester tester) async {
+      Future<List<String>> tapPadding({HitTestBehavior? behavior}) async {
+        final events = <String>[];
+        await tester.pumpWidget(
+          Stack(
+            alignment: Alignment.topLeft,
+            fit: StackFit.expand,
+            children: <Widget>[
+              Listener(
+                behavior: HitTestBehavior.opaque,
+                onPointerDown: (_) => events.add('behind'),
+              ),
+              GestureDetector(
+                behavior: behavior,
+                onTap: () => events.add('tap'),
+                child: const Padding(
+                  padding: EdgeInsets.all(20.0),
+                  child: ColoredBox(color: Color(0xFF00FF00)),
+                ),
+              ),
+            ],
+          ),
+        );
+        await tester.tapAt(const Offset(10.0, 10.0));
+        return events;
+      }
+
+      expect(await tapPadding(), <String>['behind']);
+      expect(await tapPadding(behavior: HitTestBehavior.opaque), <String>['tap']);
+      expect(await tapPadding(behavior: HitTestBehavior.translucent), <String>['behind', 'tap']);
+    });
+
     testWidgets('Empty', (WidgetTester tester) async {
       var didTap = false;
       await tester.pumpWidget(
