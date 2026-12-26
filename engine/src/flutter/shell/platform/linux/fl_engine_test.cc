@@ -15,6 +15,9 @@
 #include "flutter/shell/platform/linux/testing/mock_epoxy.h"
 #include "flutter/shell/platform/linux/testing/mock_renderable.h"
 
+#include <functional>
+#include <thread>
+
 // MOCK_ENGINE_PROC is leaky by design
 // NOLINTBEGIN(clang-analyzer-core.StackAddressEscape)
 
@@ -70,6 +73,133 @@ TEST_F(FlEngineTest, NotifyDisplayUpdate) {
   fl_engine_notify_display_update(engine, displays, 2);
 
   EXPECT_TRUE(called);
+}
+
+// Starts the engine, capturing the vsync callback passed to the embedder and
+// replacing OnVsync with a mock.
+static VsyncCallback start_engine_with_vsync(
+    FlEngine* engine,
+    std::function<void(uint64_t, uint64_t)> on_vsync) {
+  FlutterEngineProcTable* embedder_api = fl_engine_get_embedder_api(engine);
+
+  VsyncCallback vsync_callback = nullptr;
+  embedder_api->Initialize = MOCK_ENGINE_PROC(
+      Initialize, ([&vsync_callback, initialize = embedder_api->Initialize](
+                       size_t version, const FlutterRendererConfig* config,
+                       const FlutterProjectArgs* args, void* user_data,
+                       FLUTTER_API_SYMBOL(FlutterEngine)* engine_out) {
+        vsync_callback = args != nullptr ? args->vsync_callback : nullptr;
+        return initialize(version, config, args, user_data, engine_out);
+      }));
+
+  embedder_api->OnVsync = MOCK_ENGINE_PROC(
+      OnVsync,
+      ([on_vsync](auto engine, intptr_t baton, uint64_t start_time_nanos,
+                  uint64_t target_time_nanos) {
+        EXPECT_EQ(baton, 42);
+        on_vsync(start_time_nanos, target_time_nanos);
+        return kSuccess;
+      }));
+
+  g_autoptr(GError) error = nullptr;
+  EXPECT_TRUE(fl_engine_start(engine, &error));
+  EXPECT_EQ(error, nullptr);
+  return vsync_callback;
+}
+
+// Checks the vsync callback runs at the current display's refresh rate and
+// follows mode changes.
+TEST_F(FlEngineTest, VsyncUsesDisplayRefreshRate) {
+  FlutterEngineProcTable* embedder_api = fl_engine_get_embedder_api(engine);
+
+  uint64_t now = 0;
+  embedder_api->GetCurrentTime =
+      MOCK_ENGINE_PROC(GetCurrentTime, ([&now]() { return now; }));
+
+  uint64_t start_time = 0;
+  uint64_t target_time = 0;
+  VsyncCallback callback =
+      start_engine_with_vsync(engine, [&](uint64_t start, uint64_t target) {
+        start_time = start;
+        target_time = target;
+      });
+  ASSERT_NE(callback, nullptr);
+
+  // 60Hz is used until a display is known. Requests start on the next tick.
+  callback(engine, 42);
+  EXPECT_EQ(start_time, 16666666u);
+  EXPECT_EQ(target_time, 2 * 16666666u);
+
+  FlutterEngineDisplay displays[2] = {
+      {
+          .struct_size = sizeof(FlutterEngineDisplay),
+          .display_id = 1,
+          .single_display = false,
+          .refresh_rate = 60.0,
+          .width = 0,
+          .height = 0,
+          .device_pixel_ratio = 1.0,
+      },
+      {
+          .struct_size = sizeof(FlutterEngineDisplay),
+          .display_id = 2,
+          .single_display = false,
+          .refresh_rate = 143.97,
+          .width = 0,
+          .height = 0,
+          .device_pixel_ratio = 1.0,
+      },
+  };
+  fl_engine_notify_display_update(engine, displays, 2);
+  fl_engine_send_window_metrics_event(engine, 2, 0, 800, 600, 800, 600, 1.0);
+
+  // A request during a frame is for the next refresh, never the current one.
+  constexpr uint64_t kInterval = 6945891;
+  for (uint64_t time : {10 * kInterval, 11 * kInterval - 1}) {
+    now = time;
+    callback(engine, 42);
+    EXPECT_EQ(start_time, 11 * kInterval);
+    EXPECT_EQ(target_time, 12 * kInterval);
+  }
+
+  // An unknown display ID must not replace the display already known for the
+  // view.
+  fl_engine_send_window_metrics_event(engine, 0, 0, 800, 600, 800, 600, 1.0);
+  now = 11 * kInterval - 1;
+  callback(engine, 42);
+  EXPECT_EQ(target_time - start_time, kInterval);
+
+  // The display changes mode.
+  displays[1].refresh_rate = 120.0;
+  fl_engine_notify_display_update(engine, displays, 2);
+  callback(engine, 42);
+  EXPECT_GT(start_time, now);
+  EXPECT_EQ(target_time - start_time, 8333333u);
+}
+
+// Checks the vsync callback is marshalled to the GTK thread before calling
+// FlutterEngineOnVsync.
+TEST_F(FlEngineTest, VsyncMarshalsToGtkThread) {
+  FlutterEngineProcTable* embedder_api = fl_engine_get_embedder_api(engine);
+
+  uint64_t now = 0;
+  embedder_api->GetCurrentTime =
+      MOCK_ENGINE_PROC(GetCurrentTime, ([&now]() { return now; }));
+
+  GThread* on_vsync_thread = nullptr;
+  VsyncCallback callback = start_engine_with_vsync(
+      engine, [&](uint64_t, uint64_t) { on_vsync_thread = g_thread_self(); });
+  ASSERT_NE(callback, nullptr);
+
+  std::thread worker([&]() { callback(engine, 42); });
+  worker.join();
+
+  const gint64 deadline = g_get_monotonic_time() + 2000000;
+  while (on_vsync_thread == nullptr && g_get_monotonic_time() < deadline) {
+    g_main_context_iteration(nullptr, FALSE);
+    g_usleep(100);
+  }
+  EXPECT_EQ(on_vsync_thread, g_thread_self());
 }
 
 // Checks asking the engine to render a frame works.
