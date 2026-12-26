@@ -1377,6 +1377,126 @@ DevTools listening on ws://127.0.0.1:12345/devtools/browser/
     );
   });
 
+  test('preserves custom user data directory paths containing equals signs', () async {
+    const customUserDataDir = '/custom/chrome/profile=a=b';
+    processManager.addCommand(
+      const FakeCommand(
+        command: <String>[
+          'example_chrome',
+          '--user-data-dir=$customUserDataDir',
+          '--remote-debugging-port=0',
+          ...kChromeArgs,
+          'example_url',
+        ],
+        stderr: kDevtoolsStderr,
+      ),
+    );
+
+    await expectReturnsNormallyLater(
+      chromeLauncher.launch(
+        'example_url',
+        skipCheck: true,
+        webBrowserFlags: <String>['--user-data-dir=$customUserDataDir'],
+      ),
+    );
+  });
+
+  test('does not restore project cache into a custom user data directory', () async {
+    const customUserDataDir = '/custom/chrome/data/dir';
+    final Directory cacheDir = fileSystem.directory('chrome-stuff');
+    cacheDir.childDirectory('Default').childDirectory('Foo').createSync(recursive: true);
+
+    processManager.addCommand(
+      const FakeCommand(
+        command: <String>[
+          'example_chrome',
+          '--user-data-dir=$customUserDataDir',
+          '--remote-debugging-port=0',
+          ...kChromeArgs,
+          'example_url',
+        ],
+        stderr: kDevtoolsStderr,
+      ),
+    );
+
+    await chromeLauncher.launch(
+      'example_url',
+      skipCheck: true,
+      cacheDir: cacheDir,
+      webBrowserFlags: <String>['--user-data-dir=$customUserDataDir'],
+    );
+
+    // Custom profiles must keep their own session data.
+    expect(fileSystem.directory('$customUserDataDir/Default/Foo'), isNot(exists));
+  });
+
+  test('does not delete custom user data directory when cacheDir is provided', () async {
+    const customUserDataDir = '/custom/chrome/data/dir';
+    final exitCompleter = Completer<void>.sync();
+    final Directory cacheDir = fileSystem.directory('chrome-stuff')..createSync();
+
+    processManager.addCommand(
+      FakeCommand(
+        command: const <String>[
+          'example_chrome',
+          '--user-data-dir=$customUserDataDir',
+          '--remote-debugging-port=0',
+          ...kChromeArgs,
+          'example_url',
+        ],
+        completer: exitCompleter,
+        stderr: kDevtoolsStderr,
+      ),
+    );
+
+    await chromeLauncher.launch(
+      'example_url',
+      skipCheck: true,
+      cacheDir: cacheDir,
+      webBrowserFlags: <String>['--user-data-dir=$customUserDataDir'],
+    );
+
+    expect(fileSystem.directory(customUserDataDir), exists);
+
+    exitCompleter.complete();
+    await Future<void>.delayed(const Duration(milliseconds: 1));
+
+    // Custom profile must survive process exit (no deleteSync / cache restore).
+    expect(fileSystem.directory(customUserDataDir), exists);
+  });
+
+  test('throws ToolExit when custom user data directory path is empty', () async {
+    await expectLater(
+      chromeLauncher.launch(
+        'example_url',
+        skipCheck: true,
+        webBrowserFlags: <String>['--user-data-dir='],
+      ),
+      throwsToolExit(message: 'Custom user data directory path cannot be empty.'),
+    );
+  });
+
+  test('throws ToolExit when custom user data directory cannot be created', () async {
+    const customUserDataDir = '/custom/chrome/data/dir';
+    final Directory userDataDir = fileSystem.directory(customUserDataDir);
+    exceptionHandler.addError(
+      userDataDir,
+      FileSystemOp.create,
+      const FileSystemException('creation failed', customUserDataDir),
+    );
+
+    await expectLater(
+      chromeLauncher.launch(
+        'example_url',
+        skipCheck: true,
+        webBrowserFlags: <String>['--user-data-dir=$customUserDataDir'],
+      ),
+      throwsToolExit(
+        message: 'Failed to create custom user data directory at "$customUserDataDir"',
+      ),
+    );
+  });
+
   group('Chromium crash diagnostics', () {
     void addChromeProcessCommand(_ControllableProcess process) {
       addTearDown(process.exit);
