@@ -313,7 +313,7 @@ class ChromiumLauncher {
 
     // Mutable copy so --user-data-dir can be removed after extraction.
     final mutableWebBrowserFlags = List<String>.from(webBrowserFlags);
-    final (:Directory directory, :bool isCustom) = _createUserDataDirectory(mutableWebBrowserFlags);
+    final (:directory, :isCustom) = _createUserDataDirectory(mutableWebBrowserFlags);
 
     // Only seed session cache for temporary profiles managed by the tool.
     if (cacheDir != null && !isCustom) {
