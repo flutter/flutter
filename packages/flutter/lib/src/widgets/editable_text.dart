@@ -2613,6 +2613,13 @@ class EditableTextState extends State<EditableText>
   late SpellCheckConfiguration _spellCheckConfiguration;
   late TextStyle _style;
 
+  void _updateStyle() {
+    _style = widget.style;
+    if (MediaQuery.boldTextOf(context) && (_style.fontWeight?.value ?? 0) < FontWeight.bold.value) {
+      _style = _style.merge(const TextStyle(fontWeight: FontWeight.bold));
+    }
+  }
+
   /// Configuration that determines how spell check will be performed.
   ///
   /// If possible, this configuration will contain a default for the
@@ -3402,9 +3409,7 @@ class EditableTextState extends State<EditableText>
   void didChangeDependencies() {
     super.didChangeDependencies();
 
-    _style = MediaQuery.boldTextOf(context)
-        ? widget.style.merge(const TextStyle(fontWeight: FontWeight.bold))
-        : widget.style;
+    _updateStyle();
 
     final AutofillGroupState? newAutofillGroup = AutofillGroup.maybeOf(context);
     if (currentAutofillScope != newAutofillGroup) {
@@ -3602,9 +3607,7 @@ class EditableTextState extends State<EditableText>
     if (widget.style != oldWidget.style) {
       // The _textInputConnection will pick up the new style when it attaches in
       // _openInputConnection.
-      _style = MediaQuery.boldTextOf(context)
-          ? widget.style.merge(const TextStyle(fontWeight: FontWeight.bold))
-          : widget.style;
+      _updateStyle();
       if (_hasInputConnection) {
         // Schedule the style update after layout to ensure preferredLineHeight
         // is computed with the new style.

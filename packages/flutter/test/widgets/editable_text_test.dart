@@ -17708,26 +17708,32 @@ void main() {
   });
 
   testWidgets('EditableText respects MediaQuery.boldText', (WidgetTester tester) async {
-    await tester.pumpWidget(
-      Directionality(
-        textDirection: TextDirection.ltr,
-        child: MediaQuery(
-          data: const MediaQueryData(boldText: true),
-          child: EditableText(
-            controller: controller,
-            focusNode: focusNode,
-            style: const TextStyle(fontWeight: FontWeight.normal),
-            cursorColor: Colors.red,
-            backgroundCursorColor: Colors.green,
+    Future<FontWeight?> pumpEditableText(FontWeight weight, {bool bold = true}) async {
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: MediaQuery(
+            data: MediaQueryData(boldText: bold),
+            child: EditableText(
+              controller: controller,
+              focusNode: focusNode,
+              style: TextStyle(fontWeight: weight),
+              cursorColor: Colors.red,
+              backgroundCursorColor: Colors.green,
+            ),
           ),
         ),
-      ),
-    );
+      );
+      final EditableTextState state = tester.state<EditableTextState>(find.byType(EditableText));
+      return state.buildTextSpan().style!.fontWeight;
+    }
 
     controller.text = 'foo';
-    final EditableTextState state = tester.state<EditableTextState>(find.byType(EditableText));
-
-    expect(state.buildTextSpan().style!.fontWeight, FontWeight.bold);
+    expect(await pumpEditableText(FontWeight.normal, bold: false), FontWeight.normal);
+    expect(await pumpEditableText(FontWeight.normal), FontWeight.bold);
+    expect(await pumpEditableText(FontWeight.w900), FontWeight.w900);
+    expect(await pumpEditableText(FontWeight.w900, bold: false), FontWeight.w900);
+    expect(await pumpEditableText(FontWeight.w900), FontWeight.w900);
   });
 
   testWidgets(

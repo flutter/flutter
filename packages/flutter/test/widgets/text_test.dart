@@ -20,6 +20,35 @@ void main() {
   const kOpaqueColor = Color(0xFF123456);
   const kTranslucentColor = Color(0x87654321);
 
+  testWidgets('MediaQuery.boldText preserves heavier text weights', (WidgetTester tester) async {
+    Future<FontWeight?> pumpText({
+      FontWeight? weight,
+      FontWeight? inherited,
+      bool bold = true,
+    }) async {
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: MediaQuery(
+            data: MediaQueryData(boldText: bold),
+            child: DefaultTextStyle(
+              style: TextStyle(fontWeight: inherited),
+              child: Text('Text', style: TextStyle(fontWeight: weight)),
+            ),
+          ),
+        ),
+      );
+      return tester.widget<RichText>(find.byType(RichText)).text.style!.fontWeight;
+    }
+
+    expect(await pumpText(), FontWeight.bold);
+    expect(await pumpText(weight: FontWeight.normal), FontWeight.bold);
+    expect(await pumpText(weight: FontWeight.normal, bold: false), FontWeight.normal);
+    expect(await pumpText(weight: const FontWeight(750)), const FontWeight(750));
+    expect(await pumpText(weight: FontWeight.w900), FontWeight.w900);
+    expect(await pumpText(inherited: FontWeight.w800), FontWeight.w800);
+  });
+
   testWidgets('DefaultTextStyle.merge correctly merges arguments', (WidgetTester tester) async {
     var defaultTextStyle = const DefaultTextStyle.fallback();
 
