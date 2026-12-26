@@ -530,10 +530,16 @@ bool _shouldExcludeFromPrecacheManifest({
 
 /// Writes `precache_manifest.json` in [outputDir] when [enabled] is true, or
 /// removes any stale manifest file when [enabled] is false.
+///
+/// [compiledOutputs] lists the compiled entrypoint files emitted by
+/// `WebReleaseBundle` (from `web_entrypoints.d`) so only compiled outputs
+/// placed under `flutter_build/<hash>/` are marked `urlHashed: true`, leaving
+/// any preserved unrelated files in `flutter_build/` marked `urlHashed: false`.
 File? updatePrecacheManifest(
   Directory outputDir, {
   required bool enabled,
   required bool useLocalCanvasKit,
+  Iterable<File> compiledOutputs = const <File>[],
 }) {
   final File manifestFile = outputDir.childFile(kPrecacheManifestFile);
   if (!enabled) {
@@ -548,6 +554,9 @@ File? updatePrecacheManifest(
   }
 
   final FileSystem fileSystem = outputDir.fileSystem;
+  final compiledOutputPaths = <String>{
+    for (final File output in compiledOutputs) fileSystem.path.normalize(output.path),
+  };
   final List<File> files = outputDir.listSync(recursive: true).whereType<File>().toList();
 
   final entries = <Map<String, Object>>[];
@@ -568,12 +577,15 @@ File? updatePrecacheManifest(
 
     final Uint8List bytes = file.readAsBytesSync();
     final String shortHash = computeShortContentHash(bytes);
-    final bool isInContentHashDir =
-        segments.length >= 3 &&
+    final bool isHashedCompiledOutput =
+        segments.length == 3 &&
         segments.first == kWebContentHashOutputDir &&
-        isContentHashDirSegment(segments[1]);
+        isContentHashDirSegment(segments[1]) &&
+        compiledOutputPaths.contains(fileSystem.path.normalize(file.path));
     final bool urlHashed =
-        isInContentHashDir || basename.contains('.$shortHash.') || basename.endsWith('.$shortHash');
+        isHashedCompiledOutput ||
+        basename.contains('.$shortHash.') ||
+        basename.endsWith('.$shortHash');
 
     entries.add(<String, Object>{
       'url': posixUrl,

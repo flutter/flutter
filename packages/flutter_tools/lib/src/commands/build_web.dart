@@ -201,7 +201,7 @@ class BuildWebCommand extends BuildSubCommand<BuildWebCommandContext> {
       logger.printStatus(
         '\nServing tip: Configure your web host to serve "index.html" and "flutter_bootstrap.js"\n'
         'with "Cache-Control: no-cache" (or revalidation) so browser clients immediately pick up new deployments.\n'
-        'Files under "flutter_build/**" and files with content hashes in their names under "assets/" can be served with long-term immutable caching (e.g. "Cache-Control: max-age=31536000, immutable").\n'
+        'Compiled files under "flutter_build/<hash>/" and files with content hashes in their names under "assets/" can be served with long-term immutable caching (e.g. "Cache-Control: max-age=31536000, immutable").\n'
         'Other files, including everything under "canvaskit/", are not content-hashed and should not be served with "immutable" caching.\n'
         'See https://docs.flutter.dev/deployment/web#web-content-hashing for caching guidance.',
       );

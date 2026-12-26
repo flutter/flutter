@@ -1150,7 +1150,7 @@ class WebReleaseBundle extends Target {
     environment.outputDir.createSync(recursive: true);
     final Directory outputDir = environment.resolvedOutputDir;
 
-    // If a non-directory entity sits at `flutter_build`, clear it only when
+    // Fail cleanly if a non-directory entity sits at `flutter_build` when
     // `--web-content-hash` needs to create `flutter_build/<hash>/`.
     final Directory flutterBuildDir = outputDir.childDirectory(kWebContentHashOutputDir);
     if (_hasWebContentHash) {
@@ -1158,11 +1158,12 @@ class WebReleaseBundle extends Target {
         flutterBuildDir.path,
         followLinks: false,
       );
-      if (flutterBuildType == FileSystemEntityType.link) {
-        fileSystem.link(flutterBuildDir.path).deleteSync();
-      } else if (flutterBuildType != FileSystemEntityType.notFound &&
+      if (flutterBuildType != FileSystemEntityType.notFound &&
           flutterBuildType != FileSystemEntityType.directory) {
-        fileSystem.file(flutterBuildDir.path).deleteSync();
+        throwToolExit(
+          'Cannot create the directory "${flutterBuildDir.path}" because a file or link '
+          'already exists there. Move it or choose a different output directory.',
+        );
       }
     }
 
@@ -1774,7 +1775,9 @@ class WebServiceWorker extends Target {
   List<String> get depfiles => const <String>['service_worker.d'];
 
   @override
-  List<Source> get inputs => const <Source>[];
+  List<Source> get inputs => const <Source>[
+    Source.pattern('{BUILD_DIR}/web_entrypoints.d', optional: true),
+  ];
 
   @override
   List<Source> get outputs => const <Source>[];
@@ -1798,10 +1801,15 @@ class WebServiceWorker extends Target {
     final bool webContentHash = compileConfigs.any(
       (WebCompilerConfig config) => config.webContentHash,
     );
+    final File entrypointsDepfile = environment.buildDir.childFile('web_entrypoints.d');
+    final List<File> compiledOutputs = webContentHash && entrypointsDepfile.existsSync()
+        ? environment.depFileService.parse(entrypointsDepfile).outputs
+        : const <File>[];
     final File? precacheManifestFile = updatePrecacheManifest(
       outputDir,
       enabled: webContentHash,
       useLocalCanvasKit: environment.defines[kUseLocalCanvasKitFlag] == 'true',
+      compiledOutputs: compiledOutputs,
     );
     final File userServiceWorker = environment.resolvedProjectDir
         .childDirectory('web')

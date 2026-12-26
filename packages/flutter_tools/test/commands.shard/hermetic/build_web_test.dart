@@ -342,7 +342,7 @@ void main() {
     expect(
       logger.statusText,
       contains(
-        'Files under "flutter_build/**" and files with content hashes in their names under "assets/"',
+        'Compiled files under "flutter_build/<hash>/" and files with content hashes in their names under "assets/"',
       ),
     );
     expect(

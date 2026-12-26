@@ -783,6 +783,73 @@ flutter:
     );
   });
 
+  test('WebReleaseBundle rejects non-directory flutter_build file or link under --web-content-hash and preserves it in plain builds', () async {
+    environment.defines[kBuildMode] = 'release';
+    environment.projectDir.childDirectory('web').createSync(recursive: true);
+    environment.buildDir.childFile('main.dart.js')
+      ..createSync(recursive: true)
+      ..writeAsStringSync('console.log("app");');
+    environment.outputDir.childFile('flutter_bootstrap.js')
+      ..createSync(recursive: true)
+      ..writeAsStringSync('_flutter.buildConfig = {"builds":[]};\n');
+
+    final File existingFile = environment.outputDir.childFile('flutter_build')
+      ..createSync(recursive: true)
+      ..writeAsStringSync('keep me');
+
+    // Plain builds leave an unrelated outputDir/flutter_build file untouched.
+    await WebReleaseBundle(
+      <WebCompilerConfig>[const JsCompilerConfig(sourceMaps: false)],
+      const NoOpAnalytics(),
+      engineRevision: _kEngineRevision,
+    ).build(environment);
+    expect(existingFile, exists);
+    expect(existingFile.readAsStringSync(), 'keep me');
+
+    // --web-content-hash fails cleanly without deleting the existing file.
+    await expectToolExitLater(
+      WebReleaseBundle(
+        <WebCompilerConfig>[const JsCompilerConfig(webContentHash: true, sourceMaps: false)],
+        const NoOpAnalytics(),
+        engineRevision: _kEngineRevision,
+      ).build(environment),
+      allOf(contains(existingFile.path), contains('already exists there')),
+    );
+    expect(existingFile, exists);
+    expect(existingFile.readAsStringSync(), 'keep me');
+
+    // Also reject symlinks at outputDir/flutter_build without deleting them.
+    existingFile.deleteSync();
+    final File linkTarget = environment.outputDir.childFile('external_target.txt')
+      ..writeAsStringSync('target');
+    final Link existingLink = environment.outputDir.childLink('flutter_build')
+      ..createSync(linkTarget.path);
+
+    await WebReleaseBundle(
+      <WebCompilerConfig>[const JsCompilerConfig(sourceMaps: false)],
+      const NoOpAnalytics(),
+      engineRevision: _kEngineRevision,
+    ).build(environment);
+    expect(
+      environment.fileSystem.typeSync(existingLink.path, followLinks: false),
+      FileSystemEntityType.link,
+    );
+
+    await expectToolExitLater(
+      WebReleaseBundle(
+        <WebCompilerConfig>[const JsCompilerConfig(webContentHash: true, sourceMaps: false)],
+        const NoOpAnalytics(),
+        engineRevision: _kEngineRevision,
+      ).build(environment),
+      allOf(contains(existingLink.path), contains('already exists there')),
+    );
+    expect(
+      environment.fileSystem.typeSync(existingLink.path, followLinks: false),
+      FileSystemEntityType.link,
+    );
+    expect(linkTarget.readAsStringSync(), 'target');
+  });
+
   test('WebReleaseBundle copies over output files when they change', () async {
     final Directory webResources = environment.projectDir.childDirectory('web');
     webResources.childFile('foo.txt')
@@ -2724,7 +2791,7 @@ flutter:
     );
   });
 
-  test('updatePrecacheManifest marks flutter_build/<hash>/* as urlHashed with per-file hashes and excludes source maps', () {
+  test('updatePrecacheManifest marks compiled flutter_build/<hash>/* outputs as urlHashed with per-file hashes and excludes source maps', () {
     final File mainJs = environment.outputDir.childFile('flutter_build/a1b2c3d4/main.dart.js')
       ..createSync(recursive: true)
       ..writeAsStringSync('console.log("hello");\n//# sourceMappingURL=main.dart.js.map\n');
@@ -2751,11 +2818,20 @@ flutter:
     final File unhashedInFlutterBuild = environment.outputDir.childFile('flutter_build/unhashed.js')
       ..createSync(recursive: true)
       ..writeAsStringSync('console.log("unhashed");\n');
+    final File keepInOtherHashDir =
+        environment.outputDir.childFile('flutter_build/cafebabe/keep.txt')
+          ..createSync(recursive: true)
+          ..writeAsStringSync('keep');
+    final File keepInActiveHashDir =
+        environment.outputDir.childFile('flutter_build/a1b2c3d4/keep.txt')
+          ..createSync(recursive: true)
+          ..writeAsStringSync('keep active');
 
     final File manifestFile = updatePrecacheManifest(
       environment.outputDir,
       enabled: true,
       useLocalCanvasKit: false,
+      compiledOutputs: <File>[mainJs, partJs, mainWasm, module1Wasm, mainMjs],
     )!;
     final decoded = jsonDecode(manifestFile.readAsStringSync()) as Map<String, Object?>;
     final List<Map<String, Object?>> entries = (decoded['entries']! as List<Object?>)
@@ -2765,8 +2841,10 @@ flutter:
       for (final Map<String, Object?> entry in entries) entry['url']! as String: entry,
     };
     expect(entriesByUrl.keys, <String>{
+      'flutter_build/a1b2c3d4/keep.txt',
       'flutter_build/a1b2c3d4/main.dart.js',
       'flutter_build/a1b2c3d4/main.dart.js_1.part.js',
+      'flutter_build/cafebabe/keep.txt',
       'flutter_build/deadbeef/main.dart.mjs',
       'flutter_build/deadbeef/main.dart.wasm',
       'flutter_build/deadbeef/main.dart_module1.wasm',
@@ -2785,11 +2863,15 @@ flutter:
       expect(entry['hash'], computeShortContentHash(file.readAsBytesSync()), reason: url);
       expect(entry['size'], file.lengthSync(), reason: url);
     }
-    expect(entriesByUrl['flutter_build/unhashed.js']!['urlHashed'], isFalse);
-    expect(
-      entriesByUrl['flutter_build/unhashed.js']!['hash'],
-      computeShortContentHash(unhashedInFlutterBuild.readAsBytesSync()),
-    );
+    for (final (String url, File file) in <(String, File)>[
+      ('flutter_build/unhashed.js', unhashedInFlutterBuild),
+      ('flutter_build/cafebabe/keep.txt', keepInOtherHashDir),
+      ('flutter_build/a1b2c3d4/keep.txt', keepInActiveHashDir),
+    ]) {
+      final Map<String, Object?> entry = entriesByUrl[url]!;
+      expect(entry['urlHashed'], isFalse, reason: url);
+      expect(entry['hash'], computeShortContentHash(file.readAsBytesSync()), reason: url);
+    }
   });
 
   test('WebReleaseBundle build cleans up stale compiler outputs under flutter_build/<8-hex>/ while preserving unrelated files', () async {
@@ -3197,6 +3279,7 @@ flutter:
     const bootstrapBytes = <int>[5, 6, 7, 8, 9];
     const mainJsBytes = <int>[10, 20, 30, 40, 50, 60];
     const partJsBytes = <int>[15, 25, 35];
+    const keepTxtBytes = <int>[21, 22, 23];
     const logoBytes = <int>[70, 80, 90];
     const manifestBinBytes = <int>[11, 22, 33];
     const extensionlessAssetBytes = <int>[44, 55, 66];
@@ -3206,6 +3289,7 @@ flutter:
     final String bootstrapHash = crypto.sha256.convert(bootstrapBytes).toString().substring(0, 8);
     final String mainJsHash = crypto.sha256.convert(mainJsBytes).toString().substring(0, 8);
     final String partJsHash = crypto.sha256.convert(partJsBytes).toString().substring(0, 8);
+    final String keepTxtHash = crypto.sha256.convert(keepTxtBytes).toString().substring(0, 8);
     final String logoHash = crypto.sha256.convert(logoBytes).toString().substring(0, 8);
     final String manifestBinHash = crypto.sha256
         .convert(manifestBinBytes)
@@ -3222,12 +3306,17 @@ flutter:
     environment.outputDir.childFile('flutter_bootstrap.js')
       ..createSync(recursive: true)
       ..writeAsBytesSync(bootstrapBytes);
-    environment.outputDir.childFile('flutter_build/$targetDirHash/main.dart.js')
+    final File mainJsFile =
+        environment.outputDir.childFile('flutter_build/$targetDirHash/main.dart.js')
+          ..createSync(recursive: true)
+          ..writeAsBytesSync(mainJsBytes);
+    final File partJsFile =
+        environment.outputDir.childFile('flutter_build/$targetDirHash/main.dart.js_1.part.js')
+          ..createSync(recursive: true)
+          ..writeAsBytesSync(partJsBytes);
+    environment.outputDir.childFile('flutter_build/cafebabe/keep.txt')
       ..createSync(recursive: true)
-      ..writeAsBytesSync(mainJsBytes);
-    environment.outputDir.childFile('flutter_build/$targetDirHash/main.dart.js_1.part.js')
-      ..createSync(recursive: true)
-      ..writeAsBytesSync(partJsBytes);
+      ..writeAsBytesSync(keepTxtBytes);
     environment.outputDir.childFile('assets/images/logo.$logoHash.png')
       ..createSync(recursive: true)
       ..writeAsBytesSync(logoBytes);
@@ -3239,12 +3328,19 @@ flutter:
       ..writeAsBytesSync(extensionlessAssetBytes);
 
     // Non-runtime files that must be excluded from precache_manifest.json:
-    environment.outputDir.childFile('flutter_build/$targetDirHash/main.dart.js.map')
-      ..createSync(recursive: true)
-      ..writeAsStringSync('{}');
-    environment.outputDir.childFile('flutter_build/$targetDirHash/main.dart.js_1.part.js.map')
-      ..createSync(recursive: true)
-      ..writeAsStringSync('{}');
+    final File mainJsMapFile =
+        environment.outputDir.childFile('flutter_build/$targetDirHash/main.dart.js.map')
+          ..createSync(recursive: true)
+          ..writeAsStringSync('{}');
+    final File partJsMapFile =
+        environment.outputDir.childFile('flutter_build/$targetDirHash/main.dart.js_1.part.js.map')
+          ..createSync(recursive: true)
+          ..writeAsStringSync('{}');
+    environment.depFileService.writeToFile(
+      Depfile(const <File>[], <File>[mainJsFile, partJsFile, mainJsMapFile, partJsMapFile]),
+      environment.buildDir.childFile('web_entrypoints.d'),
+      writeEmpty: true,
+    );
     environment.outputDir.childFile('main.dart.wasm.symbols')
       ..createSync(recursive: true)
       ..writeAsStringSync('symbols');
@@ -3310,6 +3406,12 @@ flutter:
         'hash': partJsHash,
         'size': partJsBytes.length,
         'urlHashed': true,
+      },
+      <String, Object>{
+        'url': 'flutter_build/cafebabe/keep.txt',
+        'hash': keepTxtHash,
+        'size': keepTxtBytes.length,
+        'urlHashed': false,
       },
       <String, Object>{
         'url': 'index.html',
