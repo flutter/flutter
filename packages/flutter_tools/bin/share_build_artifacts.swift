@@ -284,7 +284,7 @@ private func run(_ scope: Scope, paths: [String], apply: Bool) throws {
 private func usage() -> Never {
   fputs(
     """
-    Usage: xcrun swift dev/tools/share_build_artifacts.swift [--apply] [--android|--ios|--macos|--swiftpm] SOURCE TARGET...
+    Usage: xcrun swift packages/flutter_tools/bin/share_build_artifacts.swift [--apply] [--android|--ios|--macos|--swiftpm] SOURCE TARGET...
     Use idle physical project directories or, for SwiftPM, absolute SourcePackages directories.
     Preview only unless --apply is given.
 

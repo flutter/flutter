@@ -11,6 +11,7 @@ import '../android/gradle_utils.dart';
 import '../base/logger.dart';
 import '../base/terminal.dart';
 import '../build_info.dart';
+import '../darwin/build_artifact_sharing.dart';
 import '../project.dart';
 import '../runner/flutter_command.dart';
 import 'build.dart';
@@ -32,6 +33,7 @@ class BuildApkCommand extends BuildSubCommand<BuildApkCommandContext> {
       AndroidBuildOptionsBundle(),
     ]);
     argParser.addDescriptors(const <OptionDescriptor<Object?>>[
+      BuildSubCommand.shareArtifacts,
       _splitPerAbi,
       BuildInfoOptions.configOnly,
       AndroidBuildOptionsBundle.targetPlatform,
@@ -151,6 +153,7 @@ class BuildApkCommand extends BuildSubCommand<BuildApkCommandContext> {
     analytics.send(Event.flutterBuildInfo(label: buildLabel, buildType: 'android'));
     if (!configOnly) {
       analytics.send(hcppIntentBuildInfoEvent(project.android));
+      await shareDebugArtifacts(SharingTarget.android, buildInfo);
     }
 
     return FlutterCommandResult.success();

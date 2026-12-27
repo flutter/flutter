@@ -7,7 +7,7 @@
 set -euo pipefail
 umask 022
 
-tool="$(dirname "$0")/../share_build_artifacts.swift"
+tool="$(dirname "$0")/../../../packages/flutter_tools/bin/share_build_artifacts.swift"
 scratch="$(mktemp -d)"
 trap 'rm -rf "$scratch"' EXIT
 xcrun swiftc -warnings-as-errors "$tool" -o "$scratch/share"

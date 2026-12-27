@@ -13,6 +13,7 @@ import '../base/terminal.dart';
 import '../build_info.dart';
 import '../build_system/build_system.dart';
 import '../context/apple_context.dart';
+import '../darwin/build_artifact_sharing.dart';
 import '../features.dart';
 import '../ios/xcodeproj.dart';
 import '../macos/build_macos.dart';
@@ -45,6 +46,7 @@ class BuildMacosCommand extends BuildSubCommand<BuildMacosCommandContext> {
       AppleBuildOptionsBundle(),
     ]);
     argParser.addDescriptor(AppleBuildOptionsBundle.configOnly, verboseHelp: verboseHelp);
+    argParser.addDescriptor(BuildSubCommand.shareArtifacts, verboseHelp: verboseHelp);
   }
 
   @override
@@ -99,6 +101,9 @@ class BuildMacosCommand extends BuildSubCommand<BuildMacosCommandContext> {
       usingCISystem: usingCISystem,
       verboseLogging: logger.isVerbose || globalResults?[FlutterGlobalOptions.kVerboseFlag] == true,
     );
+    if (!configOnly) {
+      await shareDebugArtifacts(SharingTarget.macos, buildInfo);
+    }
     return FlutterCommandResult.success();
   }
 }
