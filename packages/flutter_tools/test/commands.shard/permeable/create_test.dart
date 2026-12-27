@@ -893,6 +893,33 @@ void main() {
     );
   });
 
+  test('new apps enable native build caches by default', () async {
+    final CreateCommand command = createCreateCommand(
+      featureFlags: TestFeatureFlags(isMacOSEnabled: true),
+    );
+    final CommandRunner<void> runner = _createCommandRunner(command);
+    await runner.run(<String>[
+      'create',
+      '--no-pub',
+      '--platforms=android,ios,macos',
+      projectDir.path,
+    ]);
+
+    final File properties = projectDir.childDirectory('android').childFile('gradle.properties');
+    expect(properties.readAsLinesSync(), contains('org.gradle.caching=true'));
+
+    for (final platform in <String>['ios', 'macos']) {
+      final File project = projectDir
+          .childDirectory(platform)
+          .childDirectory('Runner.xcodeproj')
+          .childFile('project.pbxproj');
+      final Iterable<String> settings = project.readAsLinesSync().where(
+        (String line) => line.trim() == 'COMPILATION_CACHE_ENABLE_CACHING = YES;',
+      );
+      expect(settings, hasLength(3), reason: 'Expected Debug, Profile and Release on $platform');
+    }
+  });
+
   test('androidx is used by default in an app project', () async {
     final CreateCommand command = createCreateCommand();
     final CommandRunner<void> runner = _createCommandRunner(command);
