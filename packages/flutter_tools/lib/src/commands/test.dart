@@ -15,6 +15,7 @@ import '../base/platform.dart';
 import '../base/utils.dart';
 import '../build_info.dart';
 import '../bundle_builder.dart';
+import '../darwin/build_artifact_lock.dart';
 import '../devfs.dart';
 import '../device.dart';
 import '../native_assets.dart';
@@ -82,7 +83,8 @@ class TestCommand extends FlutterCommand<TestCommandContext>
     with
         PubAndToolingCommandMixin<TestCommandContext>,
         TargetDevicesCommandMixin<TestCommandContext>,
-        DeviceBasedDevelopmentArtifacts<TestCommandContext> {
+        DeviceBasedDevelopmentArtifacts<TestCommandContext>,
+        BuildArtifactLock<TestCommandContext> {
   TestCommand({
     required super.context,
     FlutterTestRunner? testRunner,
@@ -406,6 +408,9 @@ class TestCommand extends FlutterCommand<TestCommandContext>
   TestCompilerNativeAssetsBuilder? get nativeAssetsBuilder => context.nativeAssetsBuilder;
 
   final bool verbose;
+
+  @override
+  bool get isResidentBuild => _isIntegrationTest && !isWeb;
 
   @visibleForTesting
   bool get isIntegrationTest => _isIntegrationTest;

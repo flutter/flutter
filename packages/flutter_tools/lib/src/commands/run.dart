@@ -19,6 +19,7 @@ import '../base/terminal.dart';
 import '../base/time.dart';
 import '../build_info.dart';
 import '../compile.dart' show ResidentCompilerFactory;
+import '../darwin/build_artifact_lock.dart';
 import '../device.dart';
 import '../features.dart';
 import '../ios/devices.dart';
@@ -49,7 +50,8 @@ abstract class RunCommandBase<C extends RunCommandBaseContext> extends FlutterCo
     with
         PubAndToolingCommandMixin<C>,
         TargetDevicesCommandMixin<C>,
-        DeviceBasedDevelopmentArtifacts<C> {
+        DeviceBasedDevelopmentArtifacts<C>,
+        BuildArtifactLock<C> {
   RunCommandBase({required super.context, required super.verboseHelp, super.outputPreferences}) {
     registerOptionBundles(const <OptionBundle>[
       BuildModeOptionsBundle(defaultToRelease: false),

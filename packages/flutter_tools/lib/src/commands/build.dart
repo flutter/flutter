@@ -13,6 +13,7 @@ import '../base/logger.dart';
 import '../build_info.dart';
 import '../build_system/targets/extension.dart';
 import '../cache.dart';
+import '../darwin/build_artifact_lock.dart';
 import '../darwin/build_artifact_sharing.dart';
 import '../experimental/extension_artifact_manager.dart';
 import '../experimental/extension_build_manager.dart';
@@ -114,7 +115,7 @@ class BuildCommand extends FlutterCommand<BuildCommandContext> {
 }
 
 abstract class BuildSubCommand<C extends PubAndToolingCommandContext> extends FlutterCommand<C>
-    with PubAndToolingCommandMixin<C> {
+    with PubAndToolingCommandMixin<C>, BuildArtifactLock<C> {
   BuildSubCommand({required super.verboseHelp, super.outputPreferences, required super.context}) {
     requiresPubspecYaml();
     CommonOptions.fatalWarnings.addTo(argParser, verboseHelp: verboseHelp);
@@ -133,7 +134,8 @@ abstract class BuildSubCommand<C extends PubAndToolingCommandContext> extends Fl
         info.flavor != null ||
         !getValue(shareArtifacts) ||
         usingCISystem ||
-        context.toolContext.botDetector.isRunningOnBot) {
+        context.toolContext.botDetector.isRunningOnBot ||
+        !tryLockForSharing()) {
       return;
     }
     await shareBuildArtifacts(

@@ -2,11 +2,13 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+import 'package:crypto/crypto.dart';
 import 'package:file/memory.dart';
 import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/io.dart';
 import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/platform.dart';
+import 'package:flutter_tools/src/convert.dart';
 import 'package:flutter_tools/src/darwin/build_artifact_sharing.dart';
 
 import '../../src/common.dart';
@@ -14,6 +16,7 @@ import '../../src/fake_process_manager.dart';
 
 void main() {
   const helper = '/sdk/packages/flutter_tools/bin/share_build_artifacts.swift';
+  final binary = '/sdk/bin/cache/share-build-artifacts-${sha256.convert(<int>[])}';
   const index = '/user/Library/Caches/io.flutter.build-sharing';
   late MemoryFileSystem fs;
   late FakeProcessManager processes;
@@ -22,6 +25,7 @@ void main() {
   setUp(() {
     fs = MemoryFileSystem.test();
     fs.file(helper).createSync(recursive: true);
+    fs.file(binary).createSync(recursive: true);
     processes = FakeProcessManager.empty();
     logger = BufferLogger.test();
   });
@@ -35,6 +39,8 @@ void main() {
     SharingTarget target = SharingTarget.ios,
     String os = 'macos',
     String directory = 'build',
+    bool cannotLock = false,
+    void Function(File)? onLock,
   }) {
     return shareBuildArtifacts(
       target: target,
@@ -44,12 +50,20 @@ void main() {
       platform: FakePlatform(operatingSystem: os, environment: <String, String>{'HOME': '/user'}),
       processManager: processes,
       logger: logger,
+      acquireLock: (File file) async {
+        if (cannotLock) {
+          throw const FileSystemException();
+        }
+        file.parent.createSync(recursive: true);
+        onLock?.call(file);
+        return file.openSync(mode: FileMode.append);
+      },
     );
   }
 
   FakeCommand clone(String mode, String source, String target, {int exitCode = 0}) {
     return FakeCommand(
-      command: <String>['/usr/bin/xcrun', 'swift', helper, '--apply', '--$mode', source, target],
+      command: <String>[binary, '--apply', '--$mode', source, target],
       exitCode: exitCode,
     );
   }
@@ -57,6 +71,107 @@ void main() {
   void ios(String project) {
     fs.directory('$project/build/ios/Debug-iphoneos').createSync(recursive: true);
   }
+
+  FakeCommand compile({int exitCode = 0}) {
+    return FakeCommand(
+      command: <Pattern>[
+        '/usr/bin/xcrun',
+        'swiftc',
+        helper,
+        '-o',
+        RegExp(r'^/sdk/bin/cache/compile-.+/helper$'),
+      ],
+      workingDirectory: '/sdk',
+      exitCode: exitCode,
+      onRun: (List<String> command) {
+        fs.file(command.last).writeAsStringSync('compiled');
+      },
+    );
+  }
+
+  test('compiles once on first use and reuses the published executable', () async {
+    fs.file(binary).deleteSync();
+    ios('/a');
+    ios('/b');
+    ios('/c');
+    await build('/a');
+    expect(fs.file(binary).existsSync(), isFalse);
+    processes.addCommands(<FakeCommand>[
+      compile(),
+      clone('ios', '/a', '/b'),
+      clone('ios', '/b', '/c'),
+    ]);
+    await build('/b');
+    await build('/c');
+    expect(fs.file(binary).readAsStringSync(), 'compiled');
+  });
+
+  test('a compiler failure never publishes a partial executable and can retry', () async {
+    fs.file(binary).deleteSync();
+    ios('/a');
+    ios('/b');
+    await build('/a');
+    processes.addCommand(compile(exitCode: 1));
+    await build('/b');
+    expect(fs.file(binary).existsSync(), isFalse);
+    expect(fs.directory('/sdk/bin/cache').listSync().whereType<Directory>(), isEmpty);
+    processes.addCommands(<FakeCommand>[compile(), clone('ios', '/a', '/b')]);
+    await build('/b');
+  });
+
+  test('never executes a symlink in the SDK helper cache', () async {
+    fs.file(binary).deleteSync();
+    fs.link(binary).createSync(helper);
+    ios('/a');
+    ios('/b');
+    await build('/a');
+    await build('/b');
+    expect(fs.link(binary).targetSync(), helper);
+  });
+
+  test('merges a concurrent publication even if the old reference failed', () async {
+    ios('/a');
+    ios('/b');
+    await build('/a');
+    final File record = fs.file('$index/ios.json');
+    processes.addCommand(
+      FakeCommand(
+        command: clone('ios', '/a', '/b').command,
+        exitCode: 1,
+        onRun: (_) {
+          record.writeAsStringSync('{"/c":"other","/a":"newer"}');
+        },
+      ),
+    );
+    await build('/b');
+    final entries = jsonDecode(record.readAsStringSync()) as Map<String, Object?>;
+    expect(entries.keys, orderedEquals(<String>['/b', '/c', '/a']));
+    expect(entries['/a'], 'newer');
+  });
+
+  test('a missing index lock never permits an unlocked index write', () async {
+    ios('/a');
+    await build('/a', cannotLock: true);
+    expect(fs.file('$index/ios.json').existsSync(), isFalse);
+    expect(logger.traceText, contains('filesystem error'));
+  });
+
+  test('concurrent compilation rechecks the published file under lock', () async {
+    fs.file(binary).deleteSync();
+    ios('/a');
+    ios('/b');
+    await build('/a');
+    processes.addCommand(clone('ios', '/a', '/b'));
+    await build(
+      '/b',
+      onLock: (File file) {
+        if (file.basename == 'share-build-artifacts.lock') {
+          fs.file(binary).writeAsStringSync('peer');
+        }
+      },
+    );
+    expect(fs.file(binary).readAsStringSync(), 'peer');
+  });
 
   test('only an eligible local output can become a reference', () async {
     ios('/a');
