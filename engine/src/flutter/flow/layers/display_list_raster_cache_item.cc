@@ -39,6 +39,13 @@ static bool IsDisplayListWorthRasterizing(
     return false;
   }
 
+  // The cache draws onto transparent black and replays with source-over.
+  // A root blend such as difference needs the actual destination pixels.
+  // Blends inside an isolated save layer don't affect the root blend mode.
+  if (display_list->max_root_blend_mode() > DlBlendMode::kSrcOver) {
+    return false;
+  }
+
   if (is_complex) {
     // The caller seems to have extra information about the display list and
     // thinks the display list is always worth rasterizing.

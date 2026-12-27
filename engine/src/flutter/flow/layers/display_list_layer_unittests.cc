@@ -427,6 +427,34 @@ TEST_F(DisplayListLayerDiffTest, DisplayListCompare) {
   EXPECT_EQ(damage.frame_damage, DlIRect::MakeLTRB(20, 20, 70, 70));
 }
 
+TEST_F(DisplayListLayerTest, RasterCacheRespectsRootBlendMode) {
+  use_mock_raster_cache();
+  const DlRect bounds = DlRect::MakeWH(20, 20);
+  DlPaint blend;
+  blend.setBlendMode(DlBlendMode::kDifference);
+
+  // Restoring this layer blends with pixels painted by a sibling.
+  DisplayListBuilder builder;
+  builder.SaveLayer(std::nullopt, &blend);
+  builder.DrawRect(bounds, DlPaint());
+  builder.Restore();
+  auto layer = std::make_shared<DisplayListLayer>(
+      DlPoint(0, 0), builder.Build(), true, false);
+  layer->Preroll(preroll_context());
+  ASSERT_TRUE(preroll_context()->raster_cached_entries->empty());
+
+  // A blend confined to an isolated layer can still be cached.
+  DisplayListBuilder isolated;
+  isolated.SaveLayer(std::nullopt, nullptr);
+  isolated.DrawRect(bounds, DlPaint());
+  isolated.DrawRect(bounds, blend);
+  isolated.Restore();
+  auto isolated_layer = std::make_shared<DisplayListLayer>(
+      DlPoint(0, 0), isolated.Build(), true, false);
+  isolated_layer->Preroll(preroll_context());
+  EXPECT_EQ(preroll_context()->raster_cached_entries->size(), 1u);
+}
+
 TEST_F(DisplayListLayerTest, DisplayListAccessCountDependsOnVisibility) {
   const DlPoint layer_offset = DlPoint(1.5f, -0.5f);
   const DlRect picture_bounds = DlRect::MakeLTRB(5.0f, 6.0f, 20.5f, 21.5f);
