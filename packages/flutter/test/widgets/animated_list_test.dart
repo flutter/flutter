@@ -1793,6 +1793,108 @@ void main() {
     },
   );
 
+  group('AnimatedList whose sliver is reparented in the frame in which a removal ends', () {
+    // AnimatedList wraps its sliver in a MediaQuery if the padding is null, so
+    // the sliver is reparented when the padding changes to or from null.
+    Widget buildList({
+      required GlobalKey<AnimatedListState> listKey,
+      required List<int> items,
+      required EdgeInsetsGeometry? padding,
+    }) {
+      return MediaQuery(
+        data: const MediaQueryData(),
+        child: Directionality(
+          textDirection: TextDirection.ltr,
+          child: AnimatedList(
+            key: listKey,
+            padding: padding,
+            initialItemCount: items.length,
+            itemBuilder: _unkeyedItemBuilder(items),
+          ),
+        ),
+      );
+    }
+
+    final Finder mediaQueryAroundSliver = find.descendant(
+      of: find.byType(CustomScrollView),
+      matching: find.byType(MediaQuery),
+    );
+
+    testWidgets('keeps the State of the other items', (WidgetTester tester) async {
+      const removeDuration = Duration(milliseconds: 100);
+      final items = <int>[0, 1, 2];
+      final listKey = GlobalKey<AnimatedListState>();
+
+      await tester.pumpWidget(buildList(listKey: listKey, items: items, padding: null));
+      expect(mediaQueryAroundSliver, findsOneWidget);
+
+      final State stateOfRemovedItem = _stateShowingItem(tester, 0);
+      final State stateOfItem1 = _stateShowingItem(tester, 1);
+      final State stateOfItem2 = _stateShowingItem(tester, 2);
+
+      final int removedItem = items.removeAt(0);
+      listKey.currentState!.removeItem(
+        0,
+        _unkeyedRemovedItemBuilder(removedItem),
+        duration: removeDuration,
+      );
+      await tester.pump();
+      // An animation only completes on the first frame after its duration.
+      await tester.pumpWidget(
+        buildList(listKey: listKey, items: items, padding: EdgeInsets.zero),
+        duration: removeDuration + const Duration(milliseconds: 1),
+      );
+
+      const textsAfterRemoval = <String>['item 1', 'item 2'];
+      expect(tester.takeException(), isNull);
+      expect(mediaQueryAroundSliver, findsNothing);
+      expect(_textsFromTop(tester), textsAfterRemoval);
+      expect(stateOfRemovedItem.mounted, isFalse);
+      expect(_stateShowingItem(tester, 1), same(stateOfItem1));
+      expect(_stateShowingItem(tester, 2), same(stateOfItem2));
+    });
+
+    testWidgets('creates a new State for an item that takes the index of the removed item', (
+      WidgetTester tester,
+    ) async {
+      const removeDuration = Duration(milliseconds: 100);
+      const insertedItem = 3;
+      final items = <int>[0, 1, 2];
+      final listKey = GlobalKey<AnimatedListState>();
+
+      await tester.pumpWidget(buildList(listKey: listKey, items: items, padding: null));
+      expect(mediaQueryAroundSliver, findsOneWidget);
+
+      final State stateOfItem0 = _stateShowingItem(tester, 0);
+      final State stateOfItem1 = _stateShowingItem(tester, 1);
+      final State stateOfRemovedItem = _stateShowingItem(tester, 2);
+
+      final int removedItem = items.removeLast();
+      listKey.currentState!.removeItem(
+        items.length,
+        _unkeyedRemovedItemBuilder(removedItem),
+        duration: removeDuration,
+      );
+      await tester.pump();
+      items.add(insertedItem);
+      listKey.currentState!.insertItem(items.length - 1);
+      // An animation only completes on the first frame after its duration. The
+      // inserted item is built for the first time in that frame.
+      await tester.pumpWidget(
+        buildList(listKey: listKey, items: items, padding: EdgeInsets.zero),
+        duration: removeDuration + const Duration(milliseconds: 1),
+      );
+
+      const textsAfterRemoval = <String>['item 0', 'item 1', 'item 3'];
+      expect(tester.takeException(), isNull);
+      expect(mediaQueryAroundSliver, findsNothing);
+      expect(_textsFromTop(tester), textsAfterRemoval);
+      expect(stateOfRemovedItem.mounted, isFalse);
+      expect(_stateShowingItem(tester, 0), same(stateOfItem0));
+      expect(_stateShowingItem(tester, 1), same(stateOfItem1));
+    });
+  });
+
   group('SliverAnimatedList with findChildIndexCallback', () {
     Widget buildList({
       required GlobalKey<SliverAnimatedListState> listKey,
@@ -1895,6 +1997,76 @@ void main() {
       const textsInSecondOrder = <String>['item 1', 'item 2', 'item 3', 'item 0'];
       expect(_textsFromTop(tester), textsInSecondOrder);
       expectStatesKept();
+    });
+
+    testWidgets('keeps the State of keyed items when an InheritedWidget changes their order', (
+      WidgetTester tester,
+    ) async {
+      const animationDuration = Duration(milliseconds: 100);
+      const firstItems = <int>[0, 1, 2, 3];
+      const secondItems = <int>[4, 5, 6, 7];
+      final listKey = GlobalKey<SliverAnimatedListState>();
+      var items = firstItems;
+
+      // This widget never changes. Its children are only built again because
+      // the itemBuilder depends on the _InheritedItems.
+      final Widget scrollView = CustomScrollView(
+        slivers: <Widget>[
+          SliverAnimatedList(
+            key: listKey,
+            initialItemCount: items.length,
+            itemBuilder: (BuildContext context, int index, Animation<double> animation) {
+              final int item = _InheritedItems.of(context)[index];
+              return _StatefulListItem(key: ValueKey<int>(item), index: item);
+            },
+            findChildIndexCallback: (Key key) => items.indexOf((key as ValueKey<int>).value),
+          ),
+        ],
+      );
+
+      Widget buildTestList() {
+        return Directionality(
+          textDirection: TextDirection.ltr,
+          child: _InheritedItems(items: items, child: scrollView),
+        );
+      }
+
+      Future<void> expectStatesKeptInOrder(List<int> order) async {
+        final Widget sliverList = tester.widget(find.byType(SliverList));
+        final states = <int, State>{for (final int item in items) item: _stateOfItem(tester, item)};
+
+        items = order;
+        await tester.pumpWidget(buildTestList());
+
+        // The SliverAnimatedList itself was not built again.
+        expect(tester.widget(find.byType(SliverList)), same(sliverList));
+        expect(_textsFromTop(tester), <String>[for (final int item in order) 'item $item']);
+        for (final MapEntry<int, State>(key: int item, value: State state) in states.entries) {
+          expect(_stateOfItem(tester, item), same(state), reason: 'item $item');
+        }
+      }
+
+      await tester.pumpWidget(buildTestList());
+      await expectStatesKeptInOrder(const <int>[3, 0, 2, 1]);
+      await expectStatesKeptInOrder(const <int>[1, 2, 3, 0]);
+
+      // Replace all items.
+      listKey.currentState!.removeAllItems(
+        (BuildContext context, Animation<double> animation) => const Text('removed item'),
+        duration: animationDuration,
+      );
+      await tester.pump();
+      // An animation only completes on the first frame after its duration.
+      await tester.pump(animationDuration + const Duration(milliseconds: 1));
+      expect(find.byType(Text), findsNothing);
+
+      items = secondItems;
+      listKey.currentState!.insertAllItems(0, items.length, duration: animationDuration);
+      await tester.pumpWidget(buildTestList());
+      await tester.pump(animationDuration + const Duration(milliseconds: 1));
+
+      await expectStatesKeptInOrder(const <int>[7, 4, 6, 5]);
+      await expectStatesKeptInOrder(const <int>[5, 6, 7, 4]);
     });
 
     testWidgets('moves an item to the index that the callback returns for it only', (
@@ -2070,6 +2242,165 @@ void main() {
       expect(_stateOfItem(tester, 2), same(stateOfItem2));
     });
 
+    // Regression test for https://github.com/flutter/flutter/issues/153922.
+    testWidgets('can move an item twice before the first removal ends', (
+      WidgetTester tester,
+    ) async {
+      const removeDuration = Duration(seconds: 10);
+      const timeBetweenMoves = Duration(seconds: 1);
+      const halfOfTimeBetweenMoves = Duration(milliseconds: 500);
+      const movedItem = 0;
+      const keyOfMovedItem = ValueKey<int>(movedItem);
+      final items = <int>[movedItem, 1, 2];
+      final listKey = GlobalKey<SliverAnimatedListState>();
+
+      await tester.pumpWidget(
+        buildList(listKey: listKey, items: items, findChildIndexCallback: _findIndexIn(items)),
+      );
+
+      List<State> statesOfMovedItem() => tester.stateList(find.byKey(keyOfMovedItem)).toList();
+
+      final State firstState = _stateOfItem(tester, movedItem);
+      final State stateOfItem1 = _stateOfItem(tester, 1);
+      final State stateOfItem2 = _stateOfItem(tester, 2);
+
+      Future<void> moveItem({required int from, required int to}) async {
+        items.removeAt(from);
+        listKey.currentState!.removeItem(
+          from,
+          _keyedRemovedItemBuilder(movedItem),
+          duration: removeDuration,
+        );
+        items.insert(to, movedItem);
+        listKey.currentState!.insertItem(to);
+        await tester.pump();
+        await tester.pump(timeBetweenMoves);
+      }
+
+      // Move the item to the end of the list, and back to the start before the
+      // first removal has ended.
+      await moveItem(from: 0, to: 2);
+      final State secondState = statesOfMovedItem().last;
+      await moveItem(from: 2, to: 0);
+      final State thirdState = statesOfMovedItem()[1];
+
+      // The first and the last child are animating out. The second child is
+      // the item in the list. All three have the same key.
+      const textsDuringBothRemovals = <String>['item 0', 'item 0', 'item 1', 'item 2', 'item 0'];
+      expect(tester.takeException(), isNull);
+      expect(_textsFromTop(tester), textsDuringBothRemovals);
+      expect(statesOfMovedItem(), <State>[firstState, thirdState, secondState]);
+      expect(_stateOfItem(tester, 1), same(stateOfItem1));
+      expect(_stateOfItem(tester, 2), same(stateOfItem2));
+
+      // Go to a frame after the end of the first removal and before the end of
+      // the second one.
+      await tester.pump(removeDuration - timeBetweenMoves - halfOfTimeBetweenMoves);
+
+      const textsDuringSecondRemoval = <String>['item 0', 'item 1', 'item 2', 'item 0'];
+      expect(tester.takeException(), isNull);
+      expect(_textsFromTop(tester), textsDuringSecondRemoval);
+      expect(statesOfMovedItem(), <State>[thirdState, secondState]);
+      expect(_stateOfItem(tester, 1), same(stateOfItem1));
+      expect(_stateOfItem(tester, 2), same(stateOfItem2));
+
+      await tester.pump(timeBetweenMoves);
+
+      const textsAfterBothRemovals = <String>['item 0', 'item 1', 'item 2'];
+      expect(tester.takeException(), isNull);
+      expect(_textsFromTop(tester), textsAfterBothRemovals);
+      expect(statesOfMovedItem(), <State>[thirdState]);
+      expect(_stateOfItem(tester, 1), same(stateOfItem1));
+      expect(_stateOfItem(tester, 2), same(stateOfItem2));
+    });
+
+    testWidgets('does not ask the callback about an item that was removed by an earlier layout', (
+      WidgetTester tester,
+    ) async {
+      const removeDuration = Duration(milliseconds: 100);
+      const itemCount = 100;
+      const int lastItem = itemCount - 1;
+      final items = List<int>.generate(itemCount, (int index) => index);
+      final listKey = GlobalKey<SliverAnimatedListState>();
+      final controller = ScrollController();
+      addTearDown(controller.dispose);
+
+      // The keys that the callback is called with before and after the
+      // SliverLayoutBuilder calls its builder again.
+      final keysInFirstLayout = <Key>[];
+      final keysInSecondLayout = <Key>[];
+      var isSecondLayout = false;
+      Key? keyOfFirstBuiltItem;
+
+      Widget buildItem(int item) {
+        return _FixedHeightListItem(key: ValueKey<int>(item), index: item, keepAlive: false);
+      }
+
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: CustomScrollView(
+            controller: controller,
+            slivers: <Widget>[
+              SliverLayoutBuilder(
+                builder: (BuildContext context, SliverConstraints constraints) {
+                  isSecondLayout = true;
+                  return SliverAnimatedList(
+                    key: listKey,
+                    initialItemCount: itemCount,
+                    itemBuilder: (BuildContext context, int index, Animation<double> animation) {
+                      return buildItem(items[index]);
+                    },
+                    findChildIndexCallback: (Key key) {
+                      (isSecondLayout ? keysInSecondLayout : keysInFirstLayout).add(key);
+                      // Try to move the first built item to the index of the
+                      // last item.
+                      return isSecondLayout && key == keyOfFirstBuiltItem
+                          ? items.indexOf(lastItem)
+                          : null;
+                    },
+                  );
+                },
+              ),
+            ],
+          ),
+        ),
+      );
+
+      controller.jumpTo(controller.position.maxScrollExtent);
+      await tester.pump();
+
+      // Remove an item that is far above the items that are built.
+      final int removedItem = items.removeAt(0);
+      listKey.currentState!.removeItem(
+        0,
+        (BuildContext context, Animation<double> animation) => buildItem(removedItem),
+        duration: removeDuration,
+      );
+      await tester.pump();
+
+      final Finder lastItemFinder = find.byKey(const ValueKey<int>(lastItem));
+      final State stateOfLastItem = tester.state(lastItemFinder);
+      keyOfFirstBuiltItem = tester
+          .widget(find.byType(_FixedHeightListItem, skipOffstage: false).first)
+          .key;
+      keysInFirstLayout.clear();
+      keysInSecondLayout.clear();
+      isSecondLayout = false;
+
+      // When the removal ends, the list becomes shorter and is laid out twice,
+      // because it can no longer be scrolled as far. The first layout removes
+      // the element of the first built item. The second layout has a different
+      // scroll offset, so the SliverLayoutBuilder builds the list again.
+      // An animation only completes on the first frame after its duration.
+      await tester.pump(removeDuration + const Duration(milliseconds: 1));
+
+      expect(keysInFirstLayout, contains(keyOfFirstBuiltItem));
+      expect(keysInSecondLayout, contains(const ValueKey<int>(lastItem)));
+      expect(keysInSecondLayout, isNot(contains(keyOfFirstBuiltItem)));
+      expect(tester.state(lastItemFinder), same(stateOfLastItem));
+    });
+
     testWidgets('does not ask the callback about items that are animating out', (
       WidgetTester tester,
     ) async {
@@ -2194,8 +2525,19 @@ void main() {
         );
       }
 
+      // The RepaintBoundary that the sliver adds around each child moves with
+      // the child, even if the child is then used for another item.
+      RenderObject childOfItem(int item) {
+        return tester.renderObject(
+          find
+              .ancestor(of: find.byKey(ValueKey<int>(item)), matching: find.byType(RepaintBoundary))
+              .first,
+        );
+      }
+
       await tester.pumpWidget(buildTestList());
 
+      final RenderObject childOfItem0 = childOfItem(0);
       final State stateOfItem1 = _stateOfItem(tester, 1);
       final State stateOfItem2 = _stateOfItem(tester, 2);
 
@@ -2206,10 +2548,12 @@ void main() {
       await tester.pump(insertDuration + const Duration(milliseconds: 1));
 
       // Only one child can be at the index that the callback returns. The
-      // other children stay where they are.
+      // child of item 0 is the first one, so it moves to that index, where the
+      // inserted item is. The other children stay where they are.
       const textsAfterInsertion = <String>['item 3', 'item 0', 'item 1', 'item 2'];
       expect(tester.takeException(), isNull);
       expect(_textsFromTop(tester), textsAfterInsertion);
+      expect(childOfItem(insertedItem), same(childOfItem0));
       expect(_stateOfItem(tester, 1), same(stateOfItem1));
       expect(_stateOfItem(tester, 2), same(stateOfItem2));
 
@@ -2316,6 +2660,136 @@ void main() {
       await tester.pump(animationDuration + const Duration(milliseconds: 1));
       expect(_textsFromTop(tester), textsAfterInserting);
       expectStatesKept(const <int>[1, 3]);
+    },
+  );
+
+  // Regression test for https://github.com/flutter/flutter/issues/104078.
+  testWidgets(
+    'AnimatedList.separated keeps the State of unkeyed items when items are inserted or removed',
+    (WidgetTester tester) async {
+      const animationDuration = Duration(milliseconds: 100);
+      const halfOfAnimationDuration = Duration(milliseconds: 50);
+      const insertedItem = 5;
+      final items = <int>[0, 1, 2, 3, 4];
+      final listKey = GlobalKey<AnimatedListState>();
+
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: AnimatedList.separated(
+            key: listKey,
+            initialItemCount: items.length,
+            itemBuilder: _unkeyedItemBuilder(items),
+            separatorBuilder: _separatorBuilder,
+            removedSeparatorBuilder: _removedSeparatorBuilder,
+          ),
+        ),
+      );
+
+      final states = <int, State>{
+        for (final int item in items) item: _stateShowingItem(tester, item),
+      };
+
+      void expectStatesKept(List<int> keptItems) {
+        for (final item in keptItems) {
+          expect(_stateShowingItem(tester, item), same(states[item]), reason: 'item $item');
+        }
+      }
+
+      void removeItemAt(int index) {
+        final int removedItem = items.removeAt(index);
+        listKey.currentState!.removeItem(
+          index,
+          _unkeyedRemovedItemBuilder(removedItem),
+          duration: animationDuration,
+        );
+      }
+
+      // Insert an item in the middle.
+      const textsAfterInserting = <String>[
+        'item 0',
+        'separator 0',
+        'item 5',
+        'separator 1',
+        'item 1',
+        'separator 2',
+        'item 2',
+        'separator 3',
+        'item 3',
+        'separator 4',
+        'item 4',
+      ];
+      items.insert(1, insertedItem);
+      listKey.currentState!.insertItem(1, duration: animationDuration);
+      await tester.pump();
+      // An animation only completes on the first frame after its duration.
+      await tester.pump(animationDuration + const Duration(milliseconds: 1));
+      expect(_textsFromTop(tester), textsAfterInserting);
+      expectStatesKept(const <int>[0, 1, 2, 3, 4]);
+      states[insertedItem] = _stateShowingItem(tester, insertedItem);
+
+      // Remove an item from the middle.
+      const textsAfterRemoving = <String>[
+        'item 0',
+        'separator 0',
+        'item 5',
+        'separator 1',
+        'item 2',
+        'separator 2',
+        'item 3',
+        'separator 3',
+        'item 4',
+      ];
+      removeItemAt(2);
+      await tester.pump();
+      await tester.pump(animationDuration + const Duration(milliseconds: 1));
+      expect(_textsFromTop(tester), textsAfterRemoving);
+      expectStatesKept(const <int>[0, 2, 3, 4, 5]);
+
+      // Remove two more items. The second removal starts when the first one is
+      // half way.
+      const textsDuringBothRemovals = <String>[
+        'item 0',
+        'removed separator 0',
+        'item 5',
+        'separator 0',
+        'item 2',
+        'removed separator 1',
+        'item 3',
+        'separator 1',
+        'item 4',
+      ];
+      removeItemAt(0);
+      await tester.pump();
+      await tester.pump(halfOfAnimationDuration);
+      removeItemAt(1);
+      await tester.pump();
+      expect(_textsFromTop(tester), textsDuringBothRemovals);
+      expectStatesKept(const <int>[0, 2, 3, 4, 5]);
+
+      const textsDuringSecondRemoval = <String>[
+        'item 5',
+        'separator 0',
+        'item 2',
+        'removed separator 1',
+        'item 3',
+        'separator 1',
+        'item 4',
+      ];
+      await tester.pump(halfOfAnimationDuration + const Duration(milliseconds: 1));
+      expect(_textsFromTop(tester), textsDuringSecondRemoval);
+      expectStatesKept(const <int>[2, 3, 4, 5]);
+
+      const textsAfterBothRemovals = <String>[
+        'item 5',
+        'separator 0',
+        'item 3',
+        'separator 1',
+        'item 4',
+      ];
+      await tester.pump(halfOfAnimationDuration);
+      expect(_textsFromTop(tester), textsAfterBothRemovals);
+      expectStatesKept(const <int>[3, 4, 5]);
     },
   );
 
@@ -2527,6 +3001,20 @@ class _FixedHeightListItemState extends State<_FixedHeightListItem>
     super.build(context);
     return SizedBox(height: _height, child: Text('item ${widget.index}'));
   }
+}
+
+// Provides the items of a list to the itemBuilder of that list.
+class _InheritedItems extends InheritedWidget {
+  const _InheritedItems({required this.items, required super.child});
+
+  final List<int> items;
+
+  static List<int> of(BuildContext context) {
+    return context.dependOnInheritedWidgetOfExactType<_InheritedItems>()!.items;
+  }
+
+  @override
+  bool updateShouldNotify(_InheritedItems oldWidget) => items != oldWidget.items;
 }
 
 // Builds a keyed [_StatefulListItem] for the item at the given index of `items`.

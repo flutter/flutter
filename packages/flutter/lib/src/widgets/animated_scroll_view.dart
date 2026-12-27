@@ -67,9 +67,9 @@ import 'ticker_provider.dart';
 ///
 /// {@template flutter.widgets.AnimatedScrollView.itemState}
 /// The [State] of an item stays with the item when other items are inserted or
-/// removed. A [Key] that is derived from the index of an item changes when the
-/// item moves to another index, which makes the item lose its [State], so
-/// consider using keys that identify the items themselves.
+/// removed, even without a [Key]. A [Key] that is derived from the index of an
+/// item changes when the item moves to another index, which makes the item lose
+/// its [State], so omit the key or use one that identifies the item itself.
 /// {@endtemplate}
 ///
 /// See also:
@@ -155,6 +155,8 @@ class AnimatedList extends _AnimatedScrollView {
   /// }
   /// ```
   /// {@end-tool}
+  ///
+  /// {@macro flutter.widgets.AnimatedScrollView.itemState}
   ///
   /// See also:
   ///
@@ -1291,26 +1293,34 @@ class _ChildIdentity {
   /// has a key.
   Key? itemKey;
 
-  /// The number of elements whose widget is the [_TrackedChild] of this
-  /// identity and that have not been unmounted.
-  int elementCount = 0;
+  /// Whether the child has lost its index for good, because its remove
+  /// animation finished or because another child took its index.
+  ///
+  /// The element of the child is still active until the inner sliver is built
+  /// again. If the inner sliver is moved to another place in the tree before
+  /// that, this prevents the child from getting its old index back.
+  bool retired = false;
 }
 
 /// Wraps a child of a [_SliverAnimatedMultiBoxAdaptor] to give it a key that
 /// does not change when the index of the child changes.
 class _TrackedChild extends StatefulWidget {
-  const _TrackedChild({
-    required Key super.key,
-    required this.onMounted,
-    required this.onUnmounted,
+  _TrackedChild({
+    required this.identity,
+    required this.onActivated,
+    required this.onDeactivated,
     required this.child,
-  });
+  }) : super(key: identity.key);
 
-  /// Called with [key] when an element of this widget is mounted.
-  final ValueChanged<Key> onMounted;
+  /// The identity of the child, which provides the [key] of this widget.
+  final _ChildIdentity identity;
 
-  /// Called with [key] when an element of this widget is unmounted.
-  final ValueChanged<Key> onUnmounted;
+  /// Called with [identity] when the element of this widget is mounted, and
+  /// when it is activated again after it was deactivated.
+  final ValueChanged<_ChildIdentity> onActivated;
+
+  /// Called with [key] when the element of this widget is deactivated.
+  final ValueChanged<Key> onDeactivated;
 
   /// The widget that the item builder returned.
   final Widget child;
@@ -1323,13 +1333,19 @@ class _TrackedChildState extends State<_TrackedChild> {
   @override
   void initState() {
     super.initState();
-    widget.onMounted(widget.key!);
+    widget.onActivated(widget.identity);
   }
 
   @override
-  void dispose() {
-    widget.onUnmounted(widget.key!);
-    super.dispose();
+  void activate() {
+    super.activate();
+    widget.onActivated(widget.identity);
+  }
+
+  @override
+  void deactivate() {
+    widget.onDeactivated(widget.key!);
+    super.deactivate();
   }
 
   @override
@@ -1358,14 +1374,14 @@ abstract class _SliverAnimatedMultiBoxAdaptor extends StatefulWidget {
   /// items are built from is sorted in a [State.setState] call.
   ///
   /// The callback is called with the [Key] of a widget that [itemBuilder]
-  /// returned for an item in the list. It is not called for an item that is
-  /// being removed. It should return the index that [itemBuilder] is called
+  /// returned for an item in the list or grid. It is not called for an item that
+  /// is being removed. It should return the index that [itemBuilder] is called
   /// with for that item, or null if there is no such item.
   ///
   /// An item for which the callback returns null, or a value that is not the
-  /// index of an item in the list, keeps its index unless another item moves
-  /// to that index, in which case it is built again with new [State]. If the
-  /// callback returns the same index for more than one key, at most one of
+  /// index of an item in the list or grid, keeps its index unless another item
+  /// moves to that index, in which case it is built again with new [State]. If
+  /// the callback returns the same index for more than one key, at most one of
   /// those items moves to that index.
   final ChildIndexGetter? findChildIndexCallback;
 
@@ -1441,12 +1457,18 @@ abstract class _SliverAnimatedMultiBoxAdaptorState<T extends _SliverAnimatedMult
   // its index changes, so the inner sliver can find the new index of the
   // child's element and the child keeps its State.
   //
-  // Only children that have been built have an identity. It is created the
-  // first time the child is built. It is removed when the last element of the
-  // child is unmounted, when the child's remove animation finishes, or when
-  // another child takes its index in _applyFindChildIndexCallback.
+  // Only the identities of active children are in the table below. An identity
+  // is added when the element of its _TrackedChild is mounted or activated,
+  // not when the child is built, because the inner sliver does not mount every
+  // widget that it builds. It is removed when that element is deactivated.
+  // This keeps the table in sync with the children of the inner sliver, even
+  // between two layouts in the same frame.
+  //
+  // An identity is removed earlier if its child loses its index for good: when
+  // the child's remove animation finishes, or when another child takes its
+  // index in _applyFindChildIndexCallback.
 
-  /// The identities of the children that have been built, sorted by
+  /// The identities of the active children, sorted by
   /// [_ChildIdentity.itemIndex].
   ///
   /// No two identities have the same item index.
@@ -1478,17 +1500,17 @@ abstract class _SliverAnimatedMultiBoxAdaptorState<T extends _SliverAnimatedMult
     return min;
   }
 
-  /// Returns the identity of the child at `itemIndex`, creating it if the
-  /// child does not have one.
+  /// Returns the identity of the active child at `itemIndex`, or a new identity
+  /// if there is no such child.
+  ///
+  /// A new identity is only added to [_identities] once its [_TrackedChild] is
+  /// mounted.
   _ChildIdentity _identityOf(int itemIndex) {
     final int position = _identityPosition(itemIndex);
     if (position < _identities.length && _identities[position].itemIndex == itemIndex) {
       return _identities[position];
     }
-    final identity = _ChildIdentity(itemIndex);
-    _identities.insert(position, identity);
-    _identityOfKey[identity.key] = identity;
-    return identity;
+    return _ChildIdentity(itemIndex);
   }
 
   /// Returns the item index of the child whose identity is `key`, or null if
@@ -1509,34 +1531,33 @@ abstract class _SliverAnimatedMultiBoxAdaptorState<T extends _SliverAnimatedMult
     _identityOfKey.remove(identity.key);
   }
 
-  /// Called when an element of the [_TrackedChild] whose key is `key` is
-  /// mounted.
-  void _handleTrackedChildMounted(Key key) {
-    _identityOfKey[key]?.elementCount += 1;
-  }
-
-  /// Called when an element of the [_TrackedChild] whose key is `key` is
-  /// unmounted.
-  void _handleTrackedChildUnmounted(Key key) {
-    final _ChildIdentity? identity = _identityOfKey[key];
-    if (identity == null) {
-      // The child's remove animation finished, or the child lost its index to
-      // another child in _applyFindChildIndexCallback.
+  /// Called when the element of the [_TrackedChild] of `identity` is mounted or
+  /// activated.
+  void _handleTrackedChildActivated(_ChildIdentity identity) {
+    if (identity.retired) {
       return;
     }
-    identity.elementCount -= 1;
-    // An element is unmounted at the end of the frame in which it was removed.
-    // If the same child was built again in that frame, the new element has the
-    // same identity, which has to be kept.
-    if (identity.elementCount <= 0) {
+    final int position = _identityPosition(identity.itemIndex);
+    assert(position == _identities.length || _identities[position].itemIndex != identity.itemIndex);
+    assert(!_identityOfKey.containsKey(identity.key));
+    _identities.insert(position, identity);
+    _identityOfKey[identity.key] = identity;
+  }
+
+  /// Called when the element of the [_TrackedChild] whose key is `key` is
+  /// deactivated.
+  void _handleTrackedChildDeactivated(Key key) {
+    // This is null if the child has already lost its index.
+    final _ChildIdentity? identity = _identityOfKey[key];
+    if (identity != null) {
       _removeIdentity(identity);
     }
   }
 
   /// Asks [_SliverAnimatedMultiBoxAdaptor.findChildIndexCallback] for the
-  /// index of each child that has been built and that is not being removed,
-  /// and updates [_identities] where the answer is not the index that the
-  /// child already has.
+  /// index of each active child that is not being removed, and updates
+  /// [_identities] where the answer is not the index that the child already
+  /// has.
   ///
   /// No two children ever end up with the same index:
   ///
@@ -1594,6 +1615,7 @@ abstract class _SliverAnimatedMultiBoxAdaptorState<T extends _SliverAnimatedMult
     for (final identity in undecided) {
       if (claimed.containsKey(identity.itemIndex)) {
         _identityOfKey.remove(identity.key);
+        identity.retired = true;
       } else {
         claimed[identity.itemIndex] = identity;
       }
@@ -1626,6 +1648,9 @@ abstract class _SliverAnimatedMultiBoxAdaptorState<T extends _SliverAnimatedMult
   }
 
   Widget _itemBuilder(BuildContext context, int itemIndex) {
+    // This assumes that SliverMultiBoxAdaptorElement.performRebuild still calls
+    // this method after its lookups if any child stays mounted. If it did not,
+    // the next rebuild would not ask findChildIndexCallback.
     _findChildIndexCallbackApplied = false;
     final _ActiveItem? outgoingItem = _activeItemAt(_outgoingItems, itemIndex);
     final Widget child;
@@ -1641,9 +1666,9 @@ abstract class _SliverAnimatedMultiBoxAdaptorState<T extends _SliverAnimatedMult
     final _ChildIdentity identity = _identityOf(itemIndex);
     identity.itemKey = child.key;
     return _TrackedChild(
-      key: identity.key,
-      onMounted: _handleTrackedChildMounted,
-      onUnmounted: _handleTrackedChildUnmounted,
+      identity: identity,
+      onActivated: _handleTrackedChildActivated,
+      onDeactivated: _handleTrackedChildDeactivated,
       child: child,
     );
   }
@@ -1678,6 +1703,7 @@ abstract class _SliverAnimatedMultiBoxAdaptorState<T extends _SliverAnimatedMult
     for (int i = _identityPosition(itemIndex); i < _identities.length; i += 1) {
       _identities[i].itemIndex += 1;
     }
+    assert(_debugIdentitiesAreValid());
 
     final controller = AnimationController(duration: duration, vsync: this);
     final incomingItem = _ActiveItem.incoming(controller, itemIndex);
@@ -1752,7 +1778,9 @@ abstract class _SliverAnimatedMultiBoxAdaptorState<T extends _SliverAnimatedMult
       final int position = _identityPosition(outgoingItem.itemIndex);
       if (position < _identities.length &&
           _identities[position].itemIndex == outgoingItem.itemIndex) {
-        _removeIdentity(_identities[position]);
+        final _ChildIdentity identity = _identities[position];
+        _removeIdentity(identity);
+        identity.retired = true;
       }
       for (var i = position; i < _identities.length; i += 1) {
         _identities[i].itemIndex -= 1;
