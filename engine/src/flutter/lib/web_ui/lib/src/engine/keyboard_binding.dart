@@ -105,16 +105,25 @@ ValueGetter<T> _cached<T>(ValueGetter<T> body) {
 
 class KeyboardBinding {
   KeyboardBinding._() {
-    _addEventListener('keydown', (DomEvent domEvent) {
-      final event = FlutterHtmlKeyboardEvent(domEvent as DomKeyboardEvent);
-      _converter.handleEvent(event);
-      RawKeyboard.instance?.handleHtmlEvent(domEvent);
-    });
-    _addEventListener('keyup', (DomEvent domEvent) {
-      final event = FlutterHtmlKeyboardEvent(domEvent as DomKeyboardEvent);
-      _converter.handleEvent(event);
-      RawKeyboard.instance?.handleHtmlEvent(domEvent);
-    });
+    _addEventListener('keydown', _handleKeyEvent);
+    _addEventListener('keyup', _handleKeyEvent);
+  }
+
+  void _handleKeyEvent(DomEvent event) {
+    final DomEventTarget? target = event.target;
+    if ((target.isA<DomHTMLInputElement>() || target.isA<DomHTMLTextAreaElement>()) &&
+        (target! as DomElement).closest('flt-platform-view') != null) {
+      // Native fields in HtmlElementView own their keystrokes. Still release
+      // keys pressed in Flutter before focus moved into the field (e.g. Tab).
+      final String? code = (event as DomKeyboardEvent).code;
+      if (event.type != 'keyup' ||
+          code == null ||
+          !_converter.keyIsPressed(KeyboardConverter._getPhysicalCode(code))) {
+        return;
+      }
+    }
+    _converter.handleEvent(FlutterHtmlKeyboardEvent(event as DomKeyboardEvent));
+    RawKeyboard.instance?.handleHtmlEvent(event);
   }
 
   /// The singleton instance of this object.

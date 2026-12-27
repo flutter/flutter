@@ -313,6 +313,54 @@ void testMain() {
       RawKeyboard.instance!.dispose();
     });
 
+    test('platform view text fields keep their native keyboard events', () {
+      RawKeyboard.initialize();
+      addTearDown(RawKeyboard.instance!.dispose);
+      KeyboardBinding.instance!.converter.clearPressedKeys();
+      final ui.KeyDataCallback? savedKeyData = ui.PlatformDispatcher.instance.onKeyData;
+      addTearDown(() {
+        ui.PlatformDispatcher.instance.onKeyData = savedKeyData;
+      });
+      final DomElement view = domDocument.createElement('flt-platform-view');
+      domDocument.body!.append(view);
+      addTearDown(() => view.remove());
+
+      final keys = <ui.KeyEventType>[];
+      ui.PlatformDispatcher.instance.onKeyData = (ui.KeyData data) {
+        keys.add(data.type);
+        return true;
+      };
+      final channels = <String>[];
+      ui.PlatformDispatcher.instance.onPlatformMessage =
+          (String channel, ByteData? data, ui.PlatformMessageResponseCallback? callback) {
+            channels.add(channel);
+          };
+
+      for (final (field, key, code) in [
+        (createDomHTMLInputElement(), ' ', 'Space'),
+        (createDomHTMLTextAreaElement(), 'Enter', 'Enter'),
+      ]) {
+        view.append(field);
+        for (final type in <String>['keydown', 'keyup']) {
+          final DomKeyboardEvent event = dispatchKeyboardEvent(
+            type,
+            key: key,
+            code: code,
+            target: field,
+          );
+          expect(event.defaultPrevented, isFalse);
+        }
+      }
+      expect(keys, isEmpty);
+      expect(channels, isEmpty);
+
+      // A key pressed in Flutter must still be released if focus moves into the view.
+      dispatchKeyboardEvent('keydown', key: 'Tab', code: 'Tab');
+      dispatchKeyboardEvent('keyup', key: 'Tab', code: 'Tab', target: view.firstElementChild);
+      expect(keys, <ui.KeyEventType>[ui.KeyEventType.down, ui.KeyEventType.up]);
+      expect(channels, <String>['flutter/keyevent', 'flutter/keyevent']);
+    });
+
     test('keyboard events should be triggered on text fields', () {
       RawKeyboard.initialize();
 
