@@ -103,6 +103,11 @@ ValueGetter<T> _cached<T>(ValueGetter<T> body) {
   };
 }
 
+/// Routes browser keyboard events to Flutter's key data and raw keyboard handlers.
+///
+/// Native inputs and textareas in platform views handle their own keystrokes.
+/// If focus moves into one of these fields while a key is down, Flutter still
+/// receives the matching keyup so the key does not remain pressed.
 class KeyboardBinding {
   KeyboardBinding._() {
     _addEventListener('keydown', _handleKeyEvent);
@@ -113,8 +118,6 @@ class KeyboardBinding {
     final DomEventTarget? target = event.target;
     if ((target.isA<DomHTMLInputElement>() || target.isA<DomHTMLTextAreaElement>()) &&
         (target! as DomElement).closest('flt-platform-view') != null) {
-      // Native fields in HtmlElementView own their keystrokes. Still release
-      // keys pressed in Flutter before focus moved into the field (e.g. Tab).
       final String? code = (event as DomKeyboardEvent).code;
       if (event.type != 'keyup' ||
           code == null ||
