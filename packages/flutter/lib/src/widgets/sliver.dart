@@ -1230,6 +1230,14 @@ class SliverMultiBoxAdaptorElement extends RenderObjectElement
   @override
   void didFinishLayout() {
     assert(debugAssertChildListLocked());
+    if (renderObject.deferDidFinishLayout(_dispatchDidFinishLayout)) {
+      return;
+    }
+    _dispatchDidFinishLayout();
+  }
+
+  void _dispatchDidFinishLayout() {
+    assert(debugAssertChildListLocked());
     final int firstIndex = _childElements.firstKey() ?? 0;
     final int lastIndex = _childElements.lastKey() ?? 0;
     (widget as SliverMultiBoxAdaptorWidget).delegate.didFinishLayout(firstIndex, lastIndex);
