@@ -114,18 +114,20 @@ class KeyboardBinding {
     _addEventListener('keyup', _handleKeyEvent);
   }
 
-  void _handleKeyEvent(DomEvent event) {
+  void _handleKeyEvent(DomEvent domEvent) {
+    final event = domEvent as DomKeyboardEvent;
     final DomEventTarget? target = event.target;
-    if ((target.isA<DomHTMLInputElement>() || target.isA<DomHTMLTextAreaElement>()) &&
-        (target! as DomElement).closest('flt-platform-view') != null) {
-      final String? code = (event as DomKeyboardEvent).code;
+    if (target != null &&
+        (target.isA<DomHTMLInputElement>() || target.isA<DomHTMLTextAreaElement>()) &&
+        (target as DomElement).closest('flt-platform-view') != null) {
+      final String? code = event.code;
       if (event.type != 'keyup' ||
           code == null ||
           !_converter.keyIsPressed(KeyboardConverter._getPhysicalCode(code))) {
         return;
       }
     }
-    _converter.handleEvent(FlutterHtmlKeyboardEvent(event as DomKeyboardEvent));
+    _converter.handleEvent(FlutterHtmlKeyboardEvent(event));
     RawKeyboard.instance?.handleHtmlEvent(event);
   }
 
