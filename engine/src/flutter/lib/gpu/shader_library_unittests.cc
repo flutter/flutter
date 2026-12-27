@@ -248,6 +248,41 @@ TEST(FlutterGpuShaderLibraryTest, MakeFromFlatbufferSkipsOptimizedOutStruct) {
   EXPECT_EQ(shader->GetUniformStruct("Dced"), nullptr);
 }
 
+// A vertex shader without inputs loads with no stage inputs or buffer layouts.
+TEST(FlutterGpuShaderLibraryTest,
+     MakeFromFlatbufferLoadsVertexShaderWithoutInputs) {
+  namespace fbs = impeller::fb::shaderbundle;
+
+  auto metal = std::make_unique<fbs::BackendShaderT>();
+  metal->stage = fbs::ShaderStage::kVertex;
+  metal->entrypoint = "main";
+  metal->shader = {0};
+  auto shader_fb = std::make_unique<fbs::ShaderT>();
+  shader_fb->name = "test";
+  shader_fb->metal_desktop = std::move(metal);
+  fbs::ShaderBundleT bundle_fb;
+  bundle_fb.format_version =
+      static_cast<uint32_t>(fbs::ShaderBundleFormatVersion::kVersion);
+  bundle_fb.shaders.push_back(std::move(shader_fb));
+  // The object API leaves an empty vector out of the buffer, as impellerc does.
+  flatbuffers::FlatBufferBuilder builder;
+  builder.Finish(fbs::ShaderBundle::Pack(builder, &bundle_fb),
+                 fbs::ShaderBundleIdentifier());
+  auto bundle = std::make_shared<std::vector<uint8_t>>(
+      builder.GetBufferPointer(),
+      builder.GetBufferPointer() + builder.GetSize());
+
+  auto library = ShaderLibrary::MakeFromFlatbuffer(
+      impeller::Context::BackendType::kMetal, CreateMappingFromVector(bundle),
+      "test_bundle");
+  ASSERT_TRUE(library);
+  auto shader = library->FindShaderForTesting("test");
+  ASSERT_TRUE(shader);
+  EXPECT_EQ(shader->GetShaderStage(), impeller::ShaderStage::kVertex);
+  EXPECT_TRUE(shader->GetStageInputs().empty());
+  EXPECT_TRUE(shader->GetStageBufferLayouts().empty());
+}
+
 struct StorageBufferDescription {
   std::string name;
   uint64_t ext_res_0 = 0;

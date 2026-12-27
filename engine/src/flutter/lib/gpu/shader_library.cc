@@ -410,10 +410,12 @@ static ShaderLibrary::ShaderMap ParseShaderBundle(
 
     std::vector<impeller::ShaderStageIOSlot> inputs;
     std::vector<impeller::ShaderStageBufferLayout> layouts;
+    // A vertex shader without inputs, such as one that builds its positions
+    // from `gl_VertexIndex`, has no `inputs` vector in the bundle.
+    const auto* inputs_fb = backend_shader->inputs();
     if (backend_shader->stage() ==
-        impeller::fb::shaderbundle::ShaderStage::kVertex) {
-      auto inputs_fb = backend_shader->inputs();
-
+            impeller::fb::shaderbundle::ShaderStage::kVertex &&
+        inputs_fb != nullptr) {
       inputs.reserve(inputs_fb->size());
       size_t default_stride = 0;
       for (const auto& input : *inputs_fb) {
