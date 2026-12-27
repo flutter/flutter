@@ -60,6 +60,13 @@ class MockCodec implements Codec {
     _nextFrameCompleter = Completer<FrameInfo>();
   }
 
+  /// Detaches the pending decode, so that the next [getNextFrame] starts another.
+  Completer<FrameInfo> takeNextFrameCompleter() {
+    final Completer<FrameInfo> pending = _nextFrameCompleter;
+    _nextFrameCompleter = Completer<FrameInfo>();
+    return pending;
+  }
+
   void failNextFrame(String err) {
     _nextFrameCompleter.completeError(err);
   }
@@ -174,6 +181,71 @@ void main() {
     imageStream.removeListener(streamListener);
     expect(mockCodec.disposed, true);
     await tester.idle();
+    expect(image20x10.debugDisposed, true);
+  });
+
+  // Regression test for https://github.com/flutter/flutter/issues/198979.
+  testWidgets('Decoded frame that was never shown is disposed with the completer', (
+    WidgetTester tester,
+  ) async {
+    final mockCodec = MockCodec()
+      ..frameCount = 2
+      ..repetitionCount = -1;
+    final ImageStreamCompleter imageStream = MultiFrameImageStreamCompleter(
+      codec: Future<Codec>.value(mockCodec),
+      scale: 1.0,
+    );
+    final listener = ImageStreamListener((ImageInfo image, bool synchronousCall) {
+      fail('The frame should not be shown.');
+    });
+    imageStream.addListener(listener);
+    await tester.idle();
+
+    // The frame is decoded, and waits for the next app frame to be shown.
+    mockCodec.completeNextFrame(FakeFrameInfo(const Duration(milliseconds: 200), image20x10));
+    await tester.idle();
+    expect(image20x10.debugDisposed, false);
+
+    imageStream.removeListener(listener);
+    expect(mockCodec.disposed, true);
+    expect(image20x10.debugDisposed, true);
+    await tester.pump();
+  });
+
+  // Regression test for https://github.com/flutter/flutter/issues/198979.
+  testWidgets('Frame replaced by an overlapping decode is disposed', (WidgetTester tester) async {
+    final mockCodec = MockCodec()
+      ..frameCount = 2
+      ..repetitionCount = -1;
+    final ImageStreamCompleter imageStream = MultiFrameImageStreamCompleter(
+      codec: Future<Codec>.value(mockCodec),
+      scale: 1.0,
+    );
+    final ImageStreamCompleterHandle handle = imageStream.keepAlive();
+    final listener = ImageStreamListener((ImageInfo image, bool synchronousCall) {
+      image.dispose();
+    });
+    imageStream.addListener(listener);
+    await tester.idle();
+    expect(mockCodec.numFramesAsked, 1);
+    final Completer<FrameInfo> firstDecode = mockCodec.takeNextFrameCompleter();
+
+    // Re-adding the listener starts a second decode while the first is pending.
+    imageStream.removeListener(listener);
+    imageStream.addListener(listener);
+    expect(mockCodec.numFramesAsked, 2);
+
+    firstDecode.complete(FakeFrameInfo(const Duration(milliseconds: 200), image20x10));
+    await tester.idle();
+    mockCodec.completeNextFrame(FakeFrameInfo(const Duration(milliseconds: 200), image200x100));
+    await tester.idle();
+    expect(image20x10.debugDisposed, true);
+    expect(image200x100.debugDisposed, false);
+
+    imageStream.removeListener(listener);
+    handle.dispose();
+    expect(image200x100.debugDisposed, true);
+    await tester.pump();
   });
 
   testWidgets('Chunk events of base ImageStreamCompleter are delivered', (
@@ -1130,6 +1202,32 @@ void main() {
     mockCodec.completeNextFrame(frame);
     await tester.idle();
     expect(mockCodec.disposed, true);
+  });
+
+  testWidgets('MultiFrameImageStreamCompleter animated image callback can remove listener', (
+    WidgetTester tester,
+  ) async {
+    final mockCodec = MockCodec()
+      ..frameCount = 2
+      ..repetitionCount = -1;
+    final ImageStreamCompleter imageStream = MultiFrameImageStreamCompleter(
+      codec: Future<Codec>.value(mockCodec),
+      scale: 1.0,
+    );
+    late final ImageStreamListener listener;
+    listener = ImageStreamListener((ImageInfo image, bool synchronousCall) {
+      image.dispose();
+      imageStream.removeListener(listener);
+    });
+    imageStream.addListener(listener);
+    await tester.idle();
+
+    mockCodec.completeNextFrame(FakeFrameInfo(const Duration(milliseconds: 200), image20x10));
+    await tester.idle();
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+    expect(mockCodec.disposed, true);
+    expect(image20x10.debugDisposed, true);
   });
 
   testWidgets('ImageStream that has never had any listeners can be disposed', (

@@ -1069,13 +1069,13 @@ class MultiFrameImageStreamCompleter extends ImageStreamCompleter {
       return;
     }
     if (_isFirstFrame() || _hasFrameDurationPassed(timestamp)) {
-      _emitFrame(
-        ImageInfo(image: _nextFrame!.image.clone(), scale: _scale, debugLabel: debugLabel),
-      );
-      _shownTimestamp = timestamp;
-      _frameDuration = _nextFrame!.duration;
-      _nextFrame!.image.dispose();
+      // Clear _nextFrame first, because a listener can dispose this completer.
+      final ui.FrameInfo frame = _nextFrame!;
       _nextFrame = null;
+      _emitFrame(ImageInfo(image: frame.image.clone(), scale: _scale, debugLabel: debugLabel));
+      _shownTimestamp = timestamp;
+      _frameDuration = frame.duration;
+      frame.image.dispose();
       if (_codec == null) {
         // codec was disposed during _emitFrame
         return;
@@ -1109,8 +1109,9 @@ class MultiFrameImageStreamCompleter extends ImageStreamCompleter {
     // must be disposed of.
     _nextFrame?.image.dispose();
     _nextFrame = null;
+    final ui.FrameInfo frame;
     try {
-      _nextFrame = await _codec!.getNextFrame();
+      frame = await _codec!.getNextFrame();
     } catch (exception, stack) {
       reportError(
         context: ErrorDescription('resolving an image frame'),
@@ -1123,6 +1124,7 @@ class MultiFrameImageStreamCompleter extends ImageStreamCompleter {
     }
     if (_codec == null) {
       // codec was disposed during getNextFrame
+      frame.image.dispose();
       return;
     }
 
@@ -1131,20 +1133,22 @@ class MultiFrameImageStreamCompleter extends ImageStreamCompleter {
       // be decoded.
       // There's no reason to emit the frame without active listeners.
       if (!hasListeners) {
+        frame.image.dispose();
         return;
       }
       // This is not an animated image, just return it and don't schedule more
       // frames.
-      _emitFrame(
-        ImageInfo(image: _nextFrame!.image.clone(), scale: _scale, debugLabel: debugLabel),
-      );
-      _nextFrame!.image.dispose();
-      _nextFrame = null;
+      _emitFrame(ImageInfo(image: frame.image.clone(), scale: _scale, debugLabel: debugLabel));
+      frame.image.dispose();
 
       _codec?.dispose();
       _codec = null;
       return;
     }
+    // Re-adding a listener can start a second decode while one is pending, in
+    // which case the frame from the first one is still here.
+    _nextFrame?.image.dispose();
+    _nextFrame = frame;
     _scheduleAppFrame();
   }
 
@@ -1186,6 +1190,8 @@ class MultiFrameImageStreamCompleter extends ImageStreamCompleter {
       _chunkSubscription?.cancel();
       _chunkSubscription = null;
 
+      _nextFrame?.image.dispose();
+      _nextFrame = null;
       _codec?.dispose();
       _codec = null;
     }
