@@ -1838,8 +1838,10 @@ modifying, renaming, or removing them is not a breaking change (see
   also discouraged; see
   [Avoid using `@visibleForTesting`](#avoid-using-visiblefortesting)).
 * `@internal` must not be used on APIs meant to be removed; use `@Deprecated` instead.
-  Converting an existing public API to `@internal` must follow the standard deprecation
-  policy first (see [Tree Hygiene](Tree-hygiene.md#handling-breaking-changes)).
+  Converting an existing public API to `@internal` is equivalent to removing it from the
+  public API: deprecate it first, and only hide it from the barrel and mark it `@internal`
+  when removal is permitted under the deprecation policy (see
+  [Tree Hygiene](Tree-hygiene.md#deprecations)).
 * `@internal` may only be applied to top-level declarations (classes, mixins, enums,
   extension types, typedefs, functions, and variables) inside `lib/src/`.
 * Every `@internal` declaration must include a comment (or `// TODO`) explaining why it
