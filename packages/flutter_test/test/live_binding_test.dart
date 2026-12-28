@@ -52,8 +52,7 @@ void main() {
     binding.showTestPointerCrosshairs = false;
     final TestGesture hiddenGesture = await tester.startGesture(position);
     await tester.pump();
-    final ui.Image imageWithoutCrosshair = await _captureRenderView(binding);
-    addTearDown(imageWithoutCrosshair.dispose);
+    expect(await _colorAtLogicalPosition(binding, position), const Color(0xFFFFFFFF));
 
     await hiddenGesture.up();
     await tester.pump();
@@ -62,30 +61,79 @@ void main() {
     binding.showTestPointerCrosshairs = true;
     final TestGesture visibleGesture = await tester.startGesture(position);
     await tester.pump();
-    final ui.Image imageWithCrosshair = await _captureRenderView(binding);
-    addTearDown(imageWithCrosshair.dispose);
+    expect(await _colorAtLogicalPosition(binding, position), isNot(const Color(0xFFFFFFFF)));
 
     binding.showTestPointerCrosshairs = false;
     await tester.pump();
-    final ui.Image imageAfterDisablingCrosshair = await _captureRenderView(binding);
-    addTearDown(imageAfterDisablingCrosshair.dispose);
-
-    expect(
-      await _colorAtLogicalPosition(imageWithoutCrosshair, binding.renderView, position),
-      const Color(0xFFFFFFFF),
-    );
-    expect(
-      await _colorAtLogicalPosition(imageWithCrosshair, binding.renderView, position),
-      isNot(const Color(0xFFFFFFFF)),
-    );
-    expect(
-      await _colorAtLogicalPosition(imageAfterDisablingCrosshair, binding.renderView, position),
-      const Color(0xFFFFFFFF),
-    );
+    expect(await _colorAtLogicalPosition(binding, position), const Color(0xFFFFFFFF));
 
     await visibleGesture.up();
     await tester.pump();
     expect(tapCount, 2);
+  });
+
+  testWidgets('onlyPumps keeps the last painted crosshair until the next pump', (
+    WidgetTester tester,
+  ) async {
+    final LiveTestWidgetsFlutterBindingFramePolicy previousPolicy = binding.framePolicy;
+    addTearDown(() {
+      binding.framePolicy = previousPolicy;
+      binding.showTestPointerCrosshairs = true;
+    });
+    binding.framePolicy = LiveTestWidgetsFlutterBindingFramePolicy.onlyPumps;
+
+    const background = Color(0xFFFFFFFF);
+    await tester.pumpWidget(const ColoredBox(color: background));
+    final Offset position = tester.getCenter(find.byType(ColoredBox));
+    final TestGesture gesture = await tester.startGesture(position);
+    await tester.pump();
+    final Color crosshair = await _colorAtLogicalPosition(binding, position);
+    expect(crosshair, isNot(background));
+
+    binding.showTestPointerCrosshairs = false;
+    expect(binding.framePolicy, LiveTestWidgetsFlutterBindingFramePolicy.onlyPumps);
+    expect(await _colorAtLogicalPosition(binding, position), crosshair);
+    await tester.pump();
+    expect(await _colorAtLogicalPosition(binding, position), background);
+    await gesture.up();
+  });
+
+  testWidgets('held pointers reappear only after moving when crosshairs are re-enabled', (
+    WidgetTester tester,
+  ) async {
+    addTearDown(() {
+      binding.showTestPointerCrosshairs = true;
+    });
+    const background = Color(0xFFFFFFFF);
+    await tester.pumpWidget(const ColoredBox(color: background));
+    final Offset center = tester.getCenter(find.byType(ColoredBox));
+    final Offset left = center - const Offset(100, 0);
+    final Offset right = center + const Offset(100, 0);
+    final TestGesture first = await tester.startGesture(left);
+    final TestGesture second = await tester.startGesture(right);
+    await tester.pump();
+    expect(await _colorAtLogicalPosition(binding, left), isNot(background));
+    expect(await _colorAtLogicalPosition(binding, right), isNot(background));
+
+    // Toggle before the next paint. Neither the old records nor a move while
+    // hidden should produce a crosshair when the view repaints.
+    binding.showTestPointerCrosshairs = false;
+    await first.moveTo(center);
+    binding.showTestPointerCrosshairs = true;
+    await tester.pump();
+    expect(await _colorAtLogicalPosition(binding, left), background);
+    expect(await _colorAtLogicalPosition(binding, center), background);
+    expect(await _colorAtLogicalPosition(binding, right), background);
+
+    await first.moveTo(left);
+    await tester.pump();
+    expect(await _colorAtLogicalPosition(binding, left), isNot(background));
+    expect(await _colorAtLogicalPosition(binding, right), background);
+
+    binding.showTestPointerCrosshairs = false;
+    await first.up();
+    await second.up();
+    await tester.pump();
   });
 
   testWidgets('Widgets are built within the current test zone (test 1 of 2)', (
@@ -390,32 +438,23 @@ void main() {
   });
 }
 
-Future<ui.Image> _captureRenderView(LiveTestWidgetsFlutterBinding binding) async {
-  final RenderView renderView = binding.renderView;
-  final layer = renderView.debugLayer! as OffsetLayer;
-  final ui.Image? image = await binding.runAsync<ui.Image>(
-    () => layer.toImage(renderView.paintBounds),
-  );
-  return image!;
-}
-
 Future<Color> _colorAtLogicalPosition(
-  ui.Image image,
-  RenderView renderView,
+  LiveTestWidgetsFlutterBinding binding,
   Offset position,
 ) async {
-  final ByteData data = (await image.toByteData())!;
-  final double scaleX = image.width / renderView.size.width;
-  final double scaleY = image.height / renderView.size.height;
-  final int x = (position.dx * scaleX).round().clamp(0, image.width - 1);
-  final int y = (position.dy * scaleY).round().clamp(0, image.height - 1);
-  final int offset = (y * image.width + x) * 4;
-  return Color.fromARGB(
-    data.getUint8(offset + 3),
-    data.getUint8(offset),
-    data.getUint8(offset + 1),
-    data.getUint8(offset + 2),
-  );
+  final RenderView view = binding.renderView;
+  final layer = view.debugLayer! as OffsetLayer;
+  // The root layer includes the view's scale and translation. Capture just
+  // the pixel at the transformed position, including any test viewport offset.
+  final Offset pixel = MatrixUtils.transformPoint(view.configuration.toMatrix(), position);
+  final bounds = Rect.fromCenter(center: pixel, width: 1, height: 1);
+  final ui.Image image = (await binding.runAsync<ui.Image>(() => layer.toImage(bounds)))!;
+  try {
+    final ByteData data = (await image.toByteData())!;
+    return Color.fromARGB(data.getUint8(3), data.getUint8(0), data.getUint8(1), data.getUint8(2));
+  } finally {
+    image.dispose();
+  }
 }
 
 /// A widget that shows the number of times it has been tapped.
