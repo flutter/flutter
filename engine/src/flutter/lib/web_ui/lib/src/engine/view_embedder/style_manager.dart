@@ -114,7 +114,8 @@ void applyGlobalCssRulesToSheet(
     '  caret-color: transparent;'
     '}'
     // Hide placeholder text
-    '$cssSelectorPrefix .flt-text-editing::placeholder {'
+    '$cssSelectorPrefix .flt-text-editing::placeholder,'
+    '$cssSelectorPrefix .flt-autofill-field::placeholder {'
     '  opacity: 0;'
     '}'
     // Hide outline when the flutter-view root element is focused.

@@ -3410,7 +3410,7 @@ class EditableTextState extends State<EditableText>
     if (currentAutofillScope != newAutofillGroup) {
       _currentAutofillScope?.unregister(autofillId);
       _currentAutofillScope = newAutofillGroup;
-      _currentAutofillScope?.register(_effectiveAutofillClient);
+      _registerWithAutofillScope();
     }
 
     if (!_didAutoFocus && widget.autofocus) {
@@ -3540,7 +3540,7 @@ class EditableTextState extends State<EditableText>
 
     if (widget.autofillClient != oldWidget.autofillClient) {
       _currentAutofillScope?.unregister(oldWidget.autofillClient?.autofillId ?? autofillId);
-      _currentAutofillScope?.register(_effectiveAutofillClient);
+      _registerWithAutofillScope();
     }
 
     if (widget.focusNode != oldWidget.focusNode) {
@@ -3577,13 +3577,19 @@ class EditableTextState extends State<EditableText>
       }
     }
 
+    final bool didAutofillHintsChange = !listEquals<String>(
+      oldWidget.autofillHints?.toList(growable: false),
+      widget.autofillHints?.toList(growable: false),
+    );
+    if (didAutofillHintsChange) {
+      // Lets the group know that the configuration of this client has changed.
+      _registerWithAutofillScope();
+    }
+
     if (oldWidget.spellCheckConfiguration != widget.spellCheckConfiguration ||
         oldWidget.obscureText != widget.obscureText ||
         oldWidget.keyboardType != widget.keyboardType ||
-        !listEquals<String>(
-          oldWidget.autofillHints?.toList(growable: false),
-          widget.autofillHints?.toList(growable: false),
-        )) {
+        didAutofillHintsChange) {
       _spellCheckConfiguration = _inferSpellCheckConfiguration(
         widget.spellCheckConfiguration,
         obscureText: widget.obscureText,
@@ -5057,6 +5063,59 @@ class EditableTextState extends State<EditableText>
 
   // Must be called after layout.
   // See https://github.com/flutter/flutter/issues/126312
+  void _registerWithAutofillScope() {
+    _currentAutofillScope?.register(
+      _effectiveAutofillClient,
+      geometry: _getGeometryIfVisibleToUser,
+      onFocusReceived: () {
+        if (mounted && !_hasFocus && widget.focusNode.canRequestFocus) {
+          // The browser has already placed the cursor. Do not select the text.
+          _flagInternalFocus();
+          widget.focusNode.requestFocus();
+        }
+      },
+    );
+  }
+
+  /// The geometry to report to password managers, or null if the user cannot see
+  /// this text field.
+  ///
+  /// Password managers refuse to fill fields that are hidden from the user, so
+  /// that credentials are not given away unnoticed. In a browser, they do so by
+  /// looking at the DOM, which does not reflect what Flutter paints. This does
+  /// the equivalent checks on the render tree.
+  AutofillClientGeometry? _getGeometryIfVisibleToUser() {
+    if (!mounted) {
+      return null;
+    }
+    final RenderEditable renderEditable = this.renderEditable;
+    if (!renderEditable.attached || !renderEditable.hasSize || renderEditable.size.isEmpty) {
+      return null;
+    }
+    // For example, an ancestor may be fully transparent.
+    RenderObject child = renderEditable;
+    for (RenderObject? parent = child.parent; parent != null; parent = parent.parent) {
+      if (!parent.paintsChild(child)) {
+        return null;
+      }
+      child = parent;
+    }
+    // Whatever is hit at the center of the text field is what the user sees there.
+    final result = HitTestResult();
+    WidgetsBinding.instance.hitTestInView(
+      result,
+      renderEditable.localToGlobal(renderEditable.size.center(Offset.zero)),
+      View.of(context).viewId,
+    );
+    if (!result.path.any((HitTestEntry entry) => entry.target == renderEditable)) {
+      return null;
+    }
+    return AutofillClientGeometry(
+      size: renderEditable.size,
+      transform: renderEditable.getTransformTo(null),
+    );
+  }
+
   void _updateSizeAndTransform() {
     final Size size = renderEditable.size;
     final Matrix4 transform = renderEditable.getTransformTo(null);
