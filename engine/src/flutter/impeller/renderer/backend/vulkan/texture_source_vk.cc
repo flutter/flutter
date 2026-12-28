@@ -114,12 +114,11 @@ T* UseMostRecent(std::vector<T>& items, const Matches& matches) {
 
 }  // namespace
 
-const TextureSourceVK::CachedFrameDataEntry* TextureSourceVK::FindFrameData(
-    const std::vector<CachedFrameDataEntry>& entries,
-    SampleCount sample_count,
-    uint32_t mip_level,
-    uint32_t slice) {
-  for (const auto& entry : entries) {
+const TextureSourceVK::FrameDataCache::CachedFrameDataEntry*
+TextureSourceVK::FrameDataCache::Find(SampleCount sample_count,
+                                      uint32_t mip_level,
+                                      uint32_t slice) const {
+  for (const auto& entry : entries_) {
     if (entry.sample_count == sample_count && entry.mip_level == mip_level &&
         entry.slice == slice) {
       return &entry;
@@ -128,27 +127,26 @@ const TextureSourceVK::CachedFrameDataEntry* TextureSourceVK::FindFrameData(
   return nullptr;
 }
 
-TextureSourceVK::CachedFrameDataEntry* TextureSourceVK::FindFrameData(
-    std::vector<CachedFrameDataEntry>& entries,
-    SampleCount sample_count,
-    uint32_t mip_level,
-    uint32_t slice) {
+TextureSourceVK::FrameDataCache::CachedFrameDataEntry*
+TextureSourceVK::FrameDataCache::Find(SampleCount sample_count,
+                                      uint32_t mip_level,
+                                      uint32_t slice) {
   return const_cast<CachedFrameDataEntry*>(
-      FindFrameData(std::as_const(entries), sample_count, mip_level, slice));
+      static_cast<const FrameDataCache&>(*this).Find(sample_count, mip_level,
+                                                     slice));
 }
 
-void TextureSourceVK::SetCachedFrameData(
+void TextureSourceVK::FrameDataCache::Set(
     const FramebufferAndRenderPass& data,
     SampleCount sample_count,
     uint32_t mip_level,
     uint32_t slice,
     const RenderPassKeyVK& key,
     const FramebufferAttachmentsVK& attachments) {
-  Lock lock(frame_data_->mutex);
-  CachedFrameDataEntry* entry =
-      FindFrameData(frame_data_->entries, sample_count, mip_level, slice);
+  Lock lock(mutex_);
+  CachedFrameDataEntry* entry = Find(sample_count, mip_level, slice);
   if (!entry) {
-    entry = &frame_data_->entries.emplace_back();
+    entry = &entries_.emplace_back();
     entry->sample_count = sample_count;
     entry->mip_level = mip_level;
     entry->slice = slice;
@@ -173,16 +171,15 @@ void TextureSourceVK::SetCachedFrameData(
   }
 }
 
-FramebufferAndRenderPass TextureSourceVK::GetCachedFrameData(
+FramebufferAndRenderPass TextureSourceVK::FrameDataCache::Get(
     SampleCount sample_count,
     uint32_t mip_level,
     uint32_t slice,
     const RenderPassKeyVK& key,
     const FramebufferAttachmentsVK& attachments) {
-  Lock lock(frame_data_->mutex);
+  Lock lock(mutex_);
   FramebufferAndRenderPass result;
-  CachedFrameDataEntry* entry =
-      FindFrameData(frame_data_->entries, sample_count, mip_level, slice);
+  CachedFrameDataEntry* entry = Find(sample_count, mip_level, slice);
   if (!entry) {
     return result;
   }
@@ -201,14 +198,13 @@ FramebufferAndRenderPass TextureSourceVK::GetCachedFrameData(
   return result;
 }
 
-FramebufferAndRenderPass TextureSourceVK::GetCachedFrameData(
+FramebufferAndRenderPass TextureSourceVK::FrameDataCache::Get(
     SampleCount sample_count,
     uint32_t mip_level,
     uint32_t slice) const {
-  Lock lock(frame_data_->mutex);
+  Lock lock(mutex_);
   FramebufferAndRenderPass result;
-  const CachedFrameDataEntry* entry =
-      FindFrameData(frame_data_->entries, sample_count, mip_level, slice);
+  const CachedFrameDataEntry* entry = Find(sample_count, mip_level, slice);
   if (!entry) {
     return result;
   }
@@ -220,6 +216,32 @@ FramebufferAndRenderPass TextureSourceVK::GetCachedFrameData(
     result.render_pass = entry->render_passes.back().render_pass;
   }
   return result;
+}
+
+void TextureSourceVK::SetCachedFrameData(
+    const FramebufferAndRenderPass& data,
+    SampleCount sample_count,
+    uint32_t mip_level,
+    uint32_t slice,
+    const RenderPassKeyVK& key,
+    const FramebufferAttachmentsVK& attachments) {
+  frame_data_->Set(data, sample_count, mip_level, slice, key, attachments);
+}
+
+FramebufferAndRenderPass TextureSourceVK::GetCachedFrameData(
+    SampleCount sample_count,
+    uint32_t mip_level,
+    uint32_t slice,
+    const RenderPassKeyVK& key,
+    const FramebufferAttachmentsVK& attachments) {
+  return frame_data_->Get(sample_count, mip_level, slice, key, attachments);
+}
+
+FramebufferAndRenderPass TextureSourceVK::GetCachedFrameData(
+    SampleCount sample_count,
+    uint32_t mip_level,
+    uint32_t slice) const {
+  return frame_data_->Get(sample_count, mip_level, slice);
 }
 
 }  // namespace impeller

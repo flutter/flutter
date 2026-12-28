@@ -15,11 +15,16 @@ struct ClipCoverageLayer {
   size_t clip_height = 0;
 };
 
-/// @brief A class that tracks all clips that have been recorded in the current
-///        entity pass stencil.
+/// @brief Tracks active clip coverage and recorded clip entities for each
+///        subpass in a `Canvas`.
 ///
-///        These clips are replayed when restoring the backdrop so that the
-///        stencil buffer is left in an identical state.
+/// Impeller enforces clips with pass scissor rects (for pixel-aligned or non-AA
+/// axis-aligned intersect rectangles) and persistent depth-buffer writes (using
+/// temporary stencil preparation where needed). When `Canvas::FlipBackdrop`
+/// ends the current render pass and starts a new render pass (for backdrop
+/// filters or emulated advanced blends), the new pass begins with cleared depth
+/// and stencil buffers and replays the current subpass's entries in
+/// `GetReplayEntities()` to restore active scissor rects and depth clips.
 class EntityPassClipStack {
  public:
   struct ReplayResult {
