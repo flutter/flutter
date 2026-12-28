@@ -48,6 +48,8 @@ class PlatformViewEmbedder final : public PlatformView {
   using ChanneUpdateCallback = std::function<void(const std::string&, bool)>;
   using ViewFocusChangeRequestCallback =
       std::function<void(const ViewFocusChangeRequest&)>;
+  using DeferredSurfaceResolver =
+      std::function<std::unique_ptr<EmbedderSurface>()>;
 
   struct PlatformDispatchTable {
     UpdateSemanticsCallback update_semantics_callback;  // optional
@@ -71,19 +73,31 @@ class PlatformViewEmbedder final : public PlatformView {
       PlatformDispatchTable platform_dispatch_table,
       std::shared_ptr<EmbedderExternalViewEmbedder> external_view_embedder);
 
-#if defined(SHELL_ENABLE_GL) || defined(SHELL_ENABLE_METAL) || \
-    defined(SHELL_ENABLE_VULKAN)
-  // Creates a platform view that sets up a hardware-accelerated rasterizer
-  // (OpenGL, Metal, or Vulkan).
+  // Creates a platform view that sets up a concrete EmbedderSurface.
   PlatformViewEmbedder(
       PlatformView::Delegate& delegate,
       const flutter::TaskRunners& task_runners,
       std::unique_ptr<EmbedderSurface> embedder_surface,
       PlatformDispatchTable platform_dispatch_table,
       std::shared_ptr<EmbedderExternalViewEmbedder> external_view_embedder);
-#endif
+
+  // Creates a platform view whose concrete EmbedderSurface is resolved lazily
+  // on the raster thread inside SetupImpellerContext().
+  PlatformViewEmbedder(
+      PlatformView::Delegate& delegate,
+      const flutter::TaskRunners& task_runners,
+      DeferredSurfaceResolver deferred_surface_resolver,
+      PlatformDispatchTable platform_dispatch_table,
+      std::shared_ptr<EmbedderExternalViewEmbedder> external_view_embedder);
 
   ~PlatformViewEmbedder() override;
+
+  // Schedules rendering surface creation asynchronously on the raster thread
+  // without blocking the platform thread.
+  void NotifyCreatedDeferred();
+
+  // |PlatformView|
+  void SetupImpellerContext() override;
 
   // |PlatformView|
   void UpdateSemantics(
@@ -102,6 +116,7 @@ class PlatformViewEmbedder final : public PlatformView {
   class EmbedderPlatformMessageHandler;
   std::shared_ptr<EmbedderExternalViewEmbedder> external_view_embedder_;
   std::unique_ptr<EmbedderSurface> embedder_surface_;
+  DeferredSurfaceResolver deferred_surface_resolver_;
   std::shared_ptr<EmbedderPlatformMessageHandler> platform_message_handler_;
   PlatformDispatchTable platform_dispatch_table_;
 

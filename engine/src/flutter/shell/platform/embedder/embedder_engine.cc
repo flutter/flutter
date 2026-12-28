@@ -5,6 +5,7 @@
 #include "flutter/shell/platform/embedder/embedder_engine.h"
 
 #include "flutter/fml/make_copyable.h"
+#include "flutter/shell/platform/embedder/platform_view_embedder.h"
 #include "flutter/shell/platform/embedder/vsync_waiter_embedder.h"
 
 namespace flutter {
@@ -28,14 +29,16 @@ EmbedderEngine::EmbedderEngine(
     RunConfiguration run_configuration,
     const Shell::CreateCallback<PlatformView>& on_create_platform_view,
     const Shell::CreateCallback<Rasterizer>& on_create_rasterizer,
-    std::unique_ptr<EmbedderExternalTextureResolver> external_texture_resolver)
+    std::shared_ptr<EmbedderExternalTextureResolver> external_texture_resolver,
+    RendererMode renderer_mode)
     : thread_host_(std::move(thread_host)),
       task_runners_(task_runners),
       run_configuration_(std::move(run_configuration)),
       shell_args_(std::make_unique<ShellArgs>(settings,
                                               on_create_platform_view,
                                               on_create_rasterizer)),
-      external_texture_resolver_(std::move(external_texture_resolver)) {}
+      external_texture_resolver_(std::move(external_texture_resolver)),
+      renderer_mode_(renderer_mode) {}
 
 EmbedderEngine::~EmbedderEngine() = default;
 
@@ -126,6 +129,12 @@ bool EmbedderEngine::NotifyCreated() {
     return false;
   }
 
+  if (renderer_mode_ == RendererMode::kDeferred) {
+    static_cast<PlatformViewEmbedder*>(shell_->GetPlatformView().get())
+        ->NotifyCreatedDeferred();
+    return true;
+  }
+
   shell_->GetPlatformView()->NotifyCreated();
   return true;
 }
@@ -188,6 +197,25 @@ bool EmbedderEngine::SendPlatformMessage(
 bool EmbedderEngine::RegisterTexture(int64_t texture) {
   if (!IsValid()) {
     return false;
+  }
+  if (renderer_mode_ == RendererMode::kDeferred) {
+    FML_DCHECK(
+        task_runners_.GetPlatformTaskRunner()->RunsTasksOnCurrentThread());
+    task_runners_.GetRasterTaskRunner()->PostTask(
+        [rasterizer = shell_->GetRasterizer(),
+         resolver = external_texture_resolver_, texture]() {
+          if (!rasterizer || !resolver) {
+            return;
+          }
+          std::shared_ptr<Texture> resolved =
+              resolver->ResolveExternalTexture(texture);
+          if (resolved) {
+            if (auto registry = rasterizer->GetTextureRegistry()) {
+              registry->RegisterTexture(resolved);
+            }
+          }
+        });
+    return true;
   }
   shell_->GetPlatformView()->RegisterTexture(
       external_texture_resolver_->ResolveExternalTexture(texture));

@@ -86,6 +86,10 @@ typedef enum {
   /// macOS version >= 10.14
   kMetal,
   kVulkan,
+  /// Optional renderer type where the embedder chooses the concrete renderer
+  /// on the raster thread while the engine launches. See
+  /// |FlutterDeferredRendererConfig|.
+  kDeferred,
 } FlutterRendererType;
 
 /// Additional accessibility features that may be enabled by the platform.
@@ -1082,15 +1086,95 @@ typedef struct {
   SoftwareSurfacePresentCallback surface_present_callback;
 } FlutterSoftwareRendererConfig;
 
+typedef struct FlutterRendererConfig FlutterRendererConfig;
+
+/// Opaque handle valid only for the duration of a single
+/// |FlutterRendererConfigResolveCallback| invocation.
+typedef struct _FlutterDeferredRenderer* FlutterDeferredRenderer;
+
+/// Engine-provided callback invoked by the embedder inside
+/// |FlutterRendererConfigResolveCallback| to supply a concrete renderer
+/// configuration.
+///
+/// The embedder allocates |config| (for example on the stack) and sets
+/// |config->type| to a concrete renderer type such as `kVulkan`, `kMetal`,
+/// `kOpenGL`, or `kSoftware` (`kDeferred` is rejected with
+/// `kInvalidArguments`). `kSoftware` is rejected with `kInvalidArguments` when
+/// Impeller is enabled (`enable_impeller` cannot be changed during resolution).
+///
+/// Must be invoked synchronously on the thread calling
+/// |FlutterRendererConfigResolveCallback| (the raster thread). The engine
+/// validates |config|, constructs the `EmbedderSurface` and eager backend
+/// context (`kVulkan`, `kMetal`, and `kOpenGL` with Impeller), and copies all
+/// configuration data it needs before this function returns. Rendering surface
+/// setup (`GPUSurface`, `AiksContext`, and OpenGL-Skia `GrDirectContext`)
+/// occurs afterward. Any graphics handles or callbacks referenced by |config|
+/// must remain valid until `FlutterEngineDeinitialize` or
+/// `FlutterEngineShutdown` returns (or until
+/// |FlutterRendererConfigResolveCallback| returns if the callback returns
+/// `false`).
+///
+/// If this function returns an error (for example `kInvalidArguments` or
+/// `kInternalInconsistency`), the embedder may tear down any partial graphics
+/// state and retry with a fallback configuration during the same resolve
+/// callback invocation. Once a call succeeds, subsequent calls return
+/// `kInvalidArguments`.
+typedef FlutterEngineResult (*FlutterSetRendererConfigCallback)(
+    FlutterDeferredRenderer /* renderer */,
+    const FlutterRendererConfig* /* config */);
+
 typedef struct {
+  /// The size of this struct. Must be
+  /// sizeof(FlutterDeferredRendererResolveInfo).
+  size_t struct_size;
+  /// The `user_data` passed to `FlutterEngineInitialize` or `FlutterEngineRun`.
+  void* user_data;
+  /// Opaque handle to pass to `set_config`. Valid only until
+  /// |FlutterRendererConfigResolveCallback| returns.
+  FlutterDeferredRenderer renderer;
+  /// Engine-provided function to submit the chosen concrete
+  /// `FlutterRendererConfig`.
+  FlutterSetRendererConfigCallback set_config;
+} FlutterDeferredRendererResolveInfo;
+
+/// Callback invoked once by the engine on the raster thread to resolve a
+/// deferred renderer configuration into a concrete one.
+///
+/// When platform and raster task runners share a thread, this callback is
+/// invoked synchronously on the platform thread during
+/// `FlutterEngineRunInitialized` or `FlutterEngineRun`.
+///
+/// @param[in] info  Versioned resolution parameters. Valid only until this
+///                  callback returns.
+/// @return    `true` if a concrete renderer was successfully submitted via
+///            `info->set_config`, or `false` if no renderer could be created.
+///            Returning `false` after a successful `set_config` discards the
+///            resolved surface and resets external texture resolution, leaving
+///            the engine without a rendering surface.
+typedef bool (*FlutterRendererConfigResolveCallback)(
+    const FlutterDeferredRendererResolveInfo* /* info */);
+
+typedef struct {
+  /// The size of this struct. Must be sizeof(FlutterDeferredRendererConfig).
+  size_t struct_size;
+  /// Required. Invoked once on the raster task runner before the engine
+  /// creates its rendering context, while the engine launches. The callback
+  /// may block on GPU probing and device creation, but it must not wait on
+  /// the platform thread because shutdown waits for the raster thread to
+  /// drain.
+  FlutterRendererConfigResolveCallback resolve_callback;
+} FlutterDeferredRendererConfig;
+
+struct FlutterRendererConfig {
   FlutterRendererType type;
   union {
     FlutterOpenGLRendererConfig open_gl;
     FlutterSoftwareRendererConfig software;
     FlutterMetalRendererConfig metal;
     FlutterVulkanRendererConfig vulkan;
+    FlutterDeferredRendererConfig deferred;
   };
-} FlutterRendererConfig;
+};
 
 /// Display refers to a graphics hardware system consisting of a framebuffer,
 /// typically a monitor or a screen. This ID is unique per display and is

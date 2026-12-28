@@ -22,6 +22,11 @@ struct ShellArgs;
 // instance of the Flutter engine.
 class EmbedderEngine {
  public:
+  enum class RendererMode {
+    kEager,
+    kDeferred,
+  };
+
   EmbedderEngine(
       std::unique_ptr<EmbedderThreadHost> thread_host,
       const TaskRunners& task_runners,
@@ -29,8 +34,9 @@ class EmbedderEngine {
       RunConfiguration run_configuration,
       const Shell::CreateCallback<PlatformView>& on_create_platform_view,
       const Shell::CreateCallback<Rasterizer>& on_create_rasterizer,
-      std::unique_ptr<EmbedderExternalTextureResolver>
-          external_texture_resolver);
+      std::shared_ptr<EmbedderExternalTextureResolver>
+          external_texture_resolver,
+      RendererMode renderer_mode);
 
   ~EmbedderEngine();
 
@@ -96,7 +102,8 @@ class EmbedderEngine {
   RunConfiguration run_configuration_;
   std::unique_ptr<ShellArgs> shell_args_;
   std::unique_ptr<Shell> shell_;
-  std::unique_ptr<EmbedderExternalTextureResolver> external_texture_resolver_;
+  std::shared_ptr<EmbedderExternalTextureResolver> external_texture_resolver_;
+  RendererMode renderer_mode_ = RendererMode::kEager;
 
   FML_DISALLOW_COPY_AND_ASSIGN(EmbedderEngine);
 };

@@ -22,6 +22,11 @@
 #endif
 
 namespace flutter {
+// Resolves external textures for the embedder.
+//
+// When used with deferred renderer resolution, all mutations (`Set*Callback`,
+// `Reset`) and `ResolveExternalTexture` calls must occur on the raster task
+// runner (ordered FIFO behind `SetupImpellerContext()`).
 class EmbedderExternalTextureResolver {
  public:
   EmbedderExternalTextureResolver() = default;
@@ -29,19 +34,21 @@ class EmbedderExternalTextureResolver {
   ~EmbedderExternalTextureResolver() = default;
 
 #ifdef SHELL_ENABLE_GL
-  explicit EmbedderExternalTextureResolver(
+  void SetGLCallback(
       EmbedderExternalTextureGL::ExternalTextureCallback gl_callback);
 #endif
 
 #ifdef SHELL_ENABLE_METAL
-  explicit EmbedderExternalTextureResolver(
+  void SetMetalCallback(
       EmbedderExternalTextureMetal::ExternalTextureCallback metal_callback);
 #endif
 
 #ifdef SHELL_ENABLE_VULKAN
-  explicit EmbedderExternalTextureResolver(
+  void SetVulkanCallback(
       EmbedderExternalTextureVulkan::ExternalTextureCallback vulkan_callback);
 #endif
+
+  void Reset();
 
   std::unique_ptr<Texture> ResolveExternalTexture(int64_t texture_id);
 

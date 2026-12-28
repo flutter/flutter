@@ -269,6 +269,28 @@ UniqueEngine EmbedderConfigBuilder::InitializeEngine() const {
   return SetupEngine(false);
 }
 
+void EmbedderConfigBuilder::SetRendererConfig(
+    const FlutterRendererConfig& config) {
+  renderer_config_override_ = config;
+}
+
+void EmbedderConfigBuilder::SetDeferredRenderer(
+    EmbedderTestContext::DeferredResolveCallback callback) {
+  context_.SetDeferredResolveCallback(std::move(callback));
+  FlutterRendererConfig deferred_config = {};
+  deferred_config.type = kDeferred;
+  deferred_config.deferred.struct_size = sizeof(FlutterDeferredRendererConfig);
+  deferred_config.deferred.resolve_callback =
+      [](const FlutterDeferredRendererResolveInfo* info) -> bool {
+    if (!info || !info->user_data) {
+      return false;
+    }
+    return static_cast<EmbedderTestContext*>(info->user_data)
+        ->RunDeferredResolveCallback(info);
+  };
+  renderer_config_override_ = deferred_config;
+}
+
 UniqueEngine EmbedderConfigBuilder::SetupEngine(bool run) const {
   FlutterEngine engine = nullptr;
   FlutterProjectArgs project_args = project_args_;
@@ -315,12 +337,15 @@ UniqueEngine EmbedderConfigBuilder::SetupEngine(bool run) const {
     project_args.dart_entrypoint_argc = 0;
   }
 
-  auto result = run ? FlutterEngineRun(FLUTTER_ENGINE_VERSION,
-                                       &context_.GetRendererConfig(),
-                                       &project_args, &context_, &engine)
-                    : FlutterEngineInitialize(
-                          FLUTTER_ENGINE_VERSION, &context_.GetRendererConfig(),
-                          &project_args, &context_, &engine);
+  const FlutterRendererConfig* renderer_config =
+      renderer_config_override_.has_value() ? &renderer_config_override_.value()
+                                            : &context_.GetRendererConfig();
+
+  auto result =
+      run ? FlutterEngineRun(FLUTTER_ENGINE_VERSION, renderer_config,
+                             &project_args, &context_, &engine)
+          : FlutterEngineInitialize(FLUTTER_ENGINE_VERSION, renderer_config,
+                                    &project_args, &context_, &engine);
 
   if (result != kSuccess) {
     return {};

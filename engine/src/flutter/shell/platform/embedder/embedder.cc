@@ -239,6 +239,15 @@ static bool IsVulkanRendererConfigValid(const FlutterRendererConfig* config) {
   return true;
 }
 
+static bool IsDeferredRendererConfigValid(const FlutterRendererConfig* config) {
+  if (config->type != kDeferred) {
+    return false;
+  }
+
+  const FlutterDeferredRendererConfig* deferred_config = &config->deferred;
+  return SAFE_ACCESS(deferred_config, resolve_callback, nullptr) != nullptr;
+}
+
 static bool IsRendererValid(const FlutterRendererConfig* config) {
   if (config == nullptr) {
     return false;
@@ -253,6 +262,8 @@ static bool IsRendererValid(const FlutterRendererConfig* config) {
       return IsMetalRendererConfigValid(config);
     case kVulkan:
       return IsVulkanRendererConfigValid(config);
+    case kDeferred:
+      return IsDeferredRendererConfigValid(config);
     default:
       return false;
   }
@@ -314,109 +325,161 @@ static std::optional<SkColorType> FlutterFormatToSkColorType(uint32_t format) {
 
 #endif
 
-static inline flutter::Shell::CreateCallback<flutter::PlatformView>
-InferOpenGLPlatformViewCreationCallback(
+static void PopulateExternalTextureResolver(
     const FlutterRendererConfig* config,
     void* user_data,
-    const flutter::PlatformViewEmbedder::PlatformDispatchTable&
-        platform_dispatch_table,
-    std::unique_ptr<flutter::EmbedderExternalViewEmbedder>
-        external_view_embedder,
-    bool enable_impeller,
-    impeller::Flags impeller_flags) {
-#ifdef SHELL_ENABLE_GL
-  if (config->type != kOpenGL) {
-    return nullptr;
+    flutter::EmbedderExternalTextureResolver* resolver) {
+  if (!config || !resolver) {
+    return;
   }
 
-  auto gl_make_current = [ptr = config->open_gl.make_current,
+#ifdef SHELL_ENABLE_GL
+  if (config->type == kOpenGL) {
+    const FlutterOpenGLRendererConfig* open_gl_config = &config->open_gl;
+    if (SAFE_ACCESS(open_gl_config, gl_external_texture_frame_callback,
+                    nullptr) != nullptr) {
+      auto external_texture_callback =
+          [ptr = open_gl_config->gl_external_texture_frame_callback, user_data](
+              int64_t texture_identifier, size_t width,
+              size_t height) -> std::unique_ptr<FlutterOpenGLTexture> {
+        std::unique_ptr<FlutterOpenGLTexture> texture =
+            std::make_unique<FlutterOpenGLTexture>();
+        if (!ptr(user_data, texture_identifier, width, height, texture.get())) {
+          return nullptr;
+        }
+        return texture;
+      };
+      resolver->SetGLCallback(std::move(external_texture_callback));
+      return;
+    }
+  }
+#endif
+#ifdef SHELL_ENABLE_METAL
+  if (config->type == kMetal) {
+    const FlutterMetalRendererConfig* metal_config = &config->metal;
+    if (SAFE_ACCESS(metal_config, external_texture_frame_callback, nullptr)) {
+      auto external_texture_metal_callback =
+          [ptr = metal_config->external_texture_frame_callback, user_data](
+              int64_t texture_identifier, size_t width,
+              size_t height) -> std::unique_ptr<FlutterMetalExternalTexture> {
+        std::unique_ptr<FlutterMetalExternalTexture> texture =
+            std::make_unique<FlutterMetalExternalTexture>();
+        texture->struct_size = sizeof(FlutterMetalExternalTexture);
+        if (!ptr(user_data, texture_identifier, width, height, texture.get())) {
+          return nullptr;
+        }
+        return texture;
+      };
+      resolver->SetMetalCallback(std::move(external_texture_metal_callback));
+      return;
+    }
+  }
+#endif
+#ifdef SHELL_ENABLE_VULKAN
+  if (config->type == kVulkan) {
+    const FlutterVulkanRendererConfig* vulkan_config = &config->vulkan;
+    if (auto callback = SAFE_ACCESS(vulkan_config,
+                                    external_texture_frame_callback, nullptr)) {
+      auto external_texture_vulkan_callback =
+          [frame_callback = callback, user_data](
+              int64_t texture_identifier, size_t width,
+              size_t height) -> std::unique_ptr<FlutterVulkanExternalTexture> {
+        std::unique_ptr<FlutterVulkanExternalTexture> texture =
+            std::make_unique<FlutterVulkanExternalTexture>();
+        texture->struct_size = sizeof(FlutterVulkanExternalTexture);
+        if (!frame_callback(user_data, texture_identifier, width, height,
+                            texture.get())) {
+          return nullptr;
+        }
+        return texture;
+      };
+      resolver->SetVulkanCallback(std::move(external_texture_vulkan_callback));
+      return;
+    }
+  }
+#endif
+  resolver->Reset();
+}
+
+#ifdef SHELL_ENABLE_GL
+struct OpenGLRendererParams {
+  flutter::EmbedderSurfaceGLSkia::GLDispatchTable dispatch_table;
+  bool fbo_reset_after_present = false;
+};
+
+static OpenGLRendererParams BuildOpenGLRendererParams(
+    const FlutterOpenGLRendererConfig* open_gl_config,
+    void* user_data) {
+  auto gl_make_current = [ptr = open_gl_config->make_current,
                           user_data]() -> bool { return ptr(user_data); };
 
-  auto gl_clear_current = [ptr = config->open_gl.clear_current,
+  auto gl_clear_current = [ptr = open_gl_config->clear_current,
                            user_data]() -> bool { return ptr(user_data); };
 
-  auto gl_present =
-      [present = config->open_gl.present,
-       present_with_info = config->open_gl.present_with_info,
-       user_data](flutter::GLPresentInfo gl_present_info) -> bool {
+  auto present = SAFE_ACCESS(open_gl_config, present, nullptr);
+  auto present_with_info =
+      SAFE_ACCESS(open_gl_config, present_with_info, nullptr);
+  auto gl_present = [present, present_with_info, user_data](
+                        flutter::GLPresentInfo gl_present_info) -> bool {
     if (present) {
       return present(user_data);
-    } else {
-      // Format the frame and buffer damages accordingly. Note that, since the
-      // current compute damage algorithm only returns one rectangle for damage
-      // we are assuming the number of rectangles provided in frame and buffer
-      // damage are always 1. Once the function that computes damage implements
-      // support for multiple damage rectangles, GLPresentInfo should also
-      // contain the number of damage rectangles.
-
-      std::optional<FlutterRect> frame_damage_rect;
-      if (gl_present_info.frame_damage) {
-        frame_damage_rect =
-            DlIRectToFlutterRect(*(gl_present_info.frame_damage));
-      }
-      std::optional<FlutterRect> buffer_damage_rect;
-      if (gl_present_info.buffer_damage) {
-        buffer_damage_rect =
-            DlIRectToFlutterRect(*(gl_present_info.buffer_damage));
-      }
-
-      FlutterDamage frame_damage{
-          .struct_size = sizeof(FlutterDamage),
-          .num_rects = frame_damage_rect ? size_t{1} : size_t{0},
-          .damage = frame_damage_rect ? &frame_damage_rect.value() : nullptr,
-      };
-      FlutterDamage buffer_damage{
-          .struct_size = sizeof(FlutterDamage),
-          .num_rects = buffer_damage_rect ? size_t{1} : size_t{0},
-          .damage = buffer_damage_rect ? &buffer_damage_rect.value() : nullptr,
-      };
-
-      // Construct the present information concerning the frame being rendered.
-      FlutterPresentInfo present_info = {
-          .struct_size = sizeof(FlutterPresentInfo),
-          .fbo_id = gl_present_info.fbo_id,
-          .frame_damage = frame_damage,
-          .buffer_damage = buffer_damage,
-      };
-
-      return present_with_info(user_data, &present_info);
     }
+    std::optional<FlutterRect> frame_damage_rect;
+    if (gl_present_info.frame_damage) {
+      frame_damage_rect = DlIRectToFlutterRect(*(gl_present_info.frame_damage));
+    }
+    std::optional<FlutterRect> buffer_damage_rect;
+    if (gl_present_info.buffer_damage) {
+      buffer_damage_rect =
+          DlIRectToFlutterRect(*(gl_present_info.buffer_damage));
+    }
+    FlutterDamage frame_damage{
+        .struct_size = sizeof(FlutterDamage),
+        .num_rects = frame_damage_rect ? size_t{1} : size_t{0},
+        .damage = frame_damage_rect ? &frame_damage_rect.value() : nullptr,
+    };
+    FlutterDamage buffer_damage{
+        .struct_size = sizeof(FlutterDamage),
+        .num_rects = buffer_damage_rect ? size_t{1} : size_t{0},
+        .damage = buffer_damage_rect ? &buffer_damage_rect.value() : nullptr,
+    };
+    FlutterPresentInfo present_info = {
+        .struct_size = sizeof(FlutterPresentInfo),
+        .fbo_id = gl_present_info.fbo_id,
+        .frame_damage = frame_damage,
+        .buffer_damage = buffer_damage,
+    };
+    return present_with_info(user_data, &present_info);
   };
 
+  auto fbo_callback = SAFE_ACCESS(open_gl_config, fbo_callback, nullptr);
+  auto fbo_with_frame_info_callback =
+      SAFE_ACCESS(open_gl_config, fbo_with_frame_info_callback, nullptr);
   auto gl_fbo_callback =
-      [fbo_callback = config->open_gl.fbo_callback,
-       fbo_with_frame_info_callback =
-           config->open_gl.fbo_with_frame_info_callback,
+      [fbo_callback, fbo_with_frame_info_callback,
        user_data](flutter::GLFrameInfo gl_frame_info) -> intptr_t {
     if (fbo_callback) {
       return fbo_callback(user_data);
-    } else {
-      FlutterFrameInfo frame_info = {};
-      frame_info.struct_size = sizeof(FlutterFrameInfo);
-      frame_info.size = {gl_frame_info.width, gl_frame_info.height};
-      return fbo_with_frame_info_callback(user_data, &frame_info);
     }
+    FlutterFrameInfo frame_info = {};
+    frame_info.struct_size = sizeof(FlutterFrameInfo);
+    frame_info.size = {gl_frame_info.width, gl_frame_info.height};
+    return fbo_with_frame_info_callback(user_data, &frame_info);
   };
 
+  auto populate_existing_damage =
+      SAFE_ACCESS(open_gl_config, populate_existing_damage, nullptr);
   auto gl_populate_existing_damage =
-      [populate_existing_damage = config->open_gl.populate_existing_damage,
-       user_data](intptr_t id) -> flutter::GLFBOInfo {
-    // If no populate_existing_damage was provided, disable partial
-    // repaint.
+      [populate_existing_damage, user_data](intptr_t id) -> flutter::GLFBOInfo {
     if (!populate_existing_damage) {
       return flutter::GLFBOInfo{
           .fbo_id = static_cast<uint32_t>(id),
           .existing_damage = std::nullopt,
       };
     }
-
-    // Given the FBO's ID, get its existing damage.
     FlutterDamage existing_damage;
     populate_existing_damage(user_data, id, &existing_damage);
-
     std::optional<flutter::DlIRect> existing_damage_rect = std::nullopt;
-
-    // Verify that at least one damage rectangle was provided.
     if (existing_damage.num_rects <= 0 || existing_damage.damage == nullptr) {
       FML_LOG(INFO) << "No damage was provided. Forcing full repaint.";
     } else {
@@ -426,51 +489,38 @@ InferOpenGLPlatformViewCreationCallback(
             FlutterRectToDlIRect(existing_damage.damage[i]));
       }
     }
-
-    // Pass the information about this FBO to the rendering backend.
     return flutter::GLFBOInfo{
         .fbo_id = static_cast<uint32_t>(id),
         .existing_damage = existing_damage_rect,
     };
   };
 
-  const FlutterOpenGLRendererConfig* open_gl_config = &config->open_gl;
   std::function<bool()> gl_make_resource_current_callback = nullptr;
-  if (SAFE_ACCESS(open_gl_config, make_resource_current, nullptr) != nullptr) {
-    gl_make_resource_current_callback =
-        [ptr = config->open_gl.make_resource_current, user_data]() {
-          return ptr(user_data);
-        };
+  if (auto ptr = SAFE_ACCESS(open_gl_config, make_resource_current, nullptr)) {
+    gl_make_resource_current_callback = [ptr, user_data]() {
+      return ptr(user_data);
+    };
   }
 
   std::function<flutter::DlMatrix(void)> gl_surface_transformation_callback =
       nullptr;
-  if (SAFE_ACCESS(open_gl_config, surface_transformation, nullptr) != nullptr) {
-    gl_surface_transformation_callback =
-        [ptr = config->open_gl.surface_transformation, user_data]() {
-          FlutterTransformation transformation = ptr(user_data);
-          // clang-format off
-          return flutter::DlMatrix(
-              transformation.scaleX, transformation.skewY,  0.0f, transformation.pers0,
-              transformation.skewX,  transformation.scaleY, 0.0f, transformation.pers1,
-              0.0f,                  0.0f,                  1.0f, 0.0f,
-              transformation.transX, transformation.transY, 0.0f, transformation.pers2
-          );
-          // clang-format on
-        };
-
-    // If there is an external view embedder, ask it to apply the surface
-    // transformation to its surfaces as well.
-    if (external_view_embedder) {
-      external_view_embedder->SetSurfaceTransformationCallback(
-          gl_surface_transformation_callback);
-    }
+  if (auto ptr = SAFE_ACCESS(open_gl_config, surface_transformation, nullptr)) {
+    gl_surface_transformation_callback = [ptr, user_data]() {
+      FlutterTransformation transformation = ptr(user_data);
+      // clang-format off
+      return flutter::DlMatrix(
+          transformation.scaleX, transformation.skewY,  0.0f, transformation.pers0,
+          transformation.skewX,  transformation.scaleY, 0.0f, transformation.pers1,
+          0.0f,                  0.0f,                  1.0f, 0.0f,
+          transformation.transX, transformation.transY, 0.0f, transformation.pers2
+      );
+      // clang-format on
+    };
   }
 
   flutter::GPUSurfaceGLDelegate::GLProcResolver gl_proc_resolver = nullptr;
-  if (SAFE_ACCESS(open_gl_config, gl_proc_resolver, nullptr) != nullptr) {
-    gl_proc_resolver = [ptr = config->open_gl.gl_proc_resolver,
-                        user_data](const char* gl_proc_name) {
+  if (auto ptr = SAFE_ACCESS(open_gl_config, gl_proc_resolver, nullptr)) {
+    gl_proc_resolver = [ptr, user_data](const char* gl_proc_name) {
       return ptr(user_data, gl_proc_name);
     };
   } else {
@@ -479,10 +529,8 @@ InferOpenGLPlatformViewCreationCallback(
 #endif  // FML_OS_LINUX || FML_OS_WIN
   }
 
-  bool fbo_reset_after_present =
-      SAFE_ACCESS(open_gl_config, fbo_reset_after_present, false);
-
-  flutter::EmbedderSurfaceGLSkia::GLDispatchTable gl_dispatch_table = {
+  OpenGLRendererParams params;
+  params.dispatch_table = {
       gl_make_current,                     // gl_make_current_callback
       gl_clear_current,                    // gl_clear_current_callback
       gl_present,                          // gl_present_callback
@@ -492,77 +540,64 @@ InferOpenGLPlatformViewCreationCallback(
       gl_proc_resolver,                    // gl_proc_resolver
       gl_populate_existing_damage,         // gl_populate_existing_damage
   };
-
-  return fml::MakeCopyable(
-      [gl_dispatch_table, fbo_reset_after_present, platform_dispatch_table,
-       enable_impeller, impeller_flags,
-       external_view_embedder =
-           std::move(external_view_embedder)](flutter::Shell& shell) mutable {
-        std::shared_ptr<flutter::EmbedderExternalViewEmbedder> view_embedder =
-            std::move(external_view_embedder);
-        if (enable_impeller) {
-          return std::make_unique<flutter::PlatformViewEmbedder>(
-              shell,                   // delegate
-              shell.GetTaskRunners(),  // task runners
-              std::make_unique<flutter::EmbedderSurfaceGLImpeller>(
-                  gl_dispatch_table, fbo_reset_after_present, view_embedder,
-                  shell.GetShutdownSafeIOTaskRunner(),
-                  impeller_flags),      // embedder_surface
-              platform_dispatch_table,  // embedder platform dispatch table
-              view_embedder             // external view embedder
-          );
-        }
-        return std::make_unique<flutter::PlatformViewEmbedder>(
-            shell,                   // delegate
-            shell.GetTaskRunners(),  // task runners
-            std::make_unique<flutter::EmbedderSurfaceGLSkia>(
-                gl_dispatch_table, fbo_reset_after_present,
-                view_embedder),       // embedder_surface
-            platform_dispatch_table,  // embedder platform dispatch table
-            view_embedder             // external view embedder
-        );
-      });
-#else   // SHELL_ENABLE_GL
-  FML_LOG(ERROR) << "This Flutter Engine does not support OpenGL rendering.";
-  return nullptr;
-#endif  // SHELL_ENABLE_GL
+  params.fbo_reset_after_present =
+      SAFE_ACCESS(open_gl_config, fbo_reset_after_present, false);
+  return params;
 }
 
-static flutter::Shell::CreateCallback<flutter::PlatformView>
-InferMetalPlatformViewCreationCallback(
-    const FlutterRendererConfig* config,
-    void* user_data,
-    const flutter::PlatformViewEmbedder::PlatformDispatchTable&
-        platform_dispatch_table,
-    std::unique_ptr<flutter::EmbedderExternalViewEmbedder>
-        external_view_embedder,
+static std::unique_ptr<flutter::EmbedderSurface> CreateOpenGLEmbedderSurface(
+    const OpenGLRendererParams& params,
+    std::shared_ptr<flutter::EmbedderExternalViewEmbedder> view_embedder,
+    std::shared_ptr<fml::BasicTaskRunner> io_task_runner,
     bool enable_impeller,
     impeller::Flags impeller_flags) {
-  if (config->type != kMetal) {
-    return nullptr;
+#if IMPELLER_SUPPORTS_RENDERING
+  if (enable_impeller) {
+    return std::make_unique<flutter::EmbedderSurfaceGLImpeller>(
+        params.dispatch_table, params.fbo_reset_after_present,
+        std::move(view_embedder), std::move(io_task_runner), impeller_flags);
   }
+#endif  // IMPELLER_SUPPORTS_RENDERING
+  return std::make_unique<flutter::EmbedderSurfaceGLSkia>(
+      params.dispatch_table, params.fbo_reset_after_present,
+      std::move(view_embedder));
+}
+#endif  // SHELL_ENABLE_GL
 
 #ifdef SHELL_ENABLE_METAL
-  std::function<bool(flutter::GPUMTLTextureInfo texture)> metal_present =
-      [ptr = config->metal.present_drawable_callback,
-       user_data](flutter::GPUMTLTextureInfo texture) {
-        FlutterMetalTexture embedder_texture;
-        embedder_texture.struct_size = sizeof(FlutterMetalTexture);
-        embedder_texture.texture = texture.texture;
-        embedder_texture.texture_id = texture.texture_id;
-        embedder_texture.user_data = texture.destruction_context;
-        embedder_texture.destruction_callback = texture.destruction_callback;
-        return ptr(user_data, &embedder_texture);
-      };
-  auto metal_get_texture =
-      [ptr = config->metal.get_next_drawable_callback, user_data](
+struct MetalRendererParams {
+  flutter::GPUMTLDeviceHandle device = nullptr;
+  flutter::GPUMTLCommandQueueHandle command_queue = nullptr;
+  std::function<bool(flutter::GPUMTLTextureInfo texture)> present;
+  std::function<flutter::GPUMTLTextureInfo(const flutter::DlISize& frame_size)>
+      get_texture;
+};
+
+static MetalRendererParams BuildMetalRendererParams(
+    const FlutterMetalRendererConfig* metal_config,
+    void* user_data) {
+  MetalRendererParams params;
+  params.device = const_cast<flutter::GPUMTLDeviceHandle>(metal_config->device);
+  params.command_queue = const_cast<flutter::GPUMTLCommandQueueHandle>(
+      metal_config->present_command_queue);
+  params.present = [ptr = metal_config->present_drawable_callback,
+                    user_data](flutter::GPUMTLTextureInfo texture) {
+    FlutterMetalTexture embedder_texture;
+    embedder_texture.struct_size = sizeof(FlutterMetalTexture);
+    embedder_texture.texture = texture.texture;
+    embedder_texture.texture_id = texture.texture_id;
+    embedder_texture.user_data = texture.destruction_context;
+    embedder_texture.destruction_callback = texture.destruction_callback;
+    return ptr(user_data, &embedder_texture);
+  };
+  params.get_texture =
+      [ptr = metal_config->get_next_drawable_callback, user_data](
           const flutter::DlISize& frame_size) -> flutter::GPUMTLTextureInfo {
     FlutterFrameInfo frame_info = {};
     frame_info.struct_size = sizeof(FlutterFrameInfo);
     frame_info.size = {static_cast<uint32_t>(frame_size.width),
                        static_cast<uint32_t>(frame_size.height)};
     flutter::GPUMTLTextureInfo texture_info{};
-
     FlutterMetalTexture metal_texture = ptr(user_data, &frame_info);
     texture_info.texture_id = metal_texture.texture_id;
     texture_info.texture = metal_texture.texture;
@@ -570,98 +605,66 @@ InferMetalPlatformViewCreationCallback(
     texture_info.destruction_context = metal_texture.user_data;
     return texture_info;
   };
-
-  std::shared_ptr<flutter::EmbedderExternalViewEmbedder> view_embedder =
-      std::move(external_view_embedder);
-
-  // The static leak checker gets confused by the use of fml::MakeCopyable.
-  // NOLINTNEXTLINE(clang-analyzer-cplusplus.NewDeleteLeaks)
-  return fml::MakeCopyable([config, metal_present, metal_get_texture,
-                            view_embedder, platform_dispatch_table,
-                            enable_impeller](flutter::Shell& shell) mutable {
-    std::unique_ptr<flutter::EmbedderSurface> embedder_surface;
-
-    if (enable_impeller) {
-      flutter::EmbedderSurfaceMetalImpeller::MetalDispatchTable
-          metal_dispatch_table = {
-              .present = metal_present,
-              .get_texture = metal_get_texture,
-      };
-      impeller::Flags impeller_flags;
-      impeller_flags.use_sdfs = shell.GetSettings().impeller_use_sdfs;
-      embedder_surface =
-          std::make_unique<flutter::EmbedderSurfaceMetalImpeller>(
-              const_cast<flutter::GPUMTLDeviceHandle>(config->metal.device),
-              const_cast<flutter::GPUMTLCommandQueueHandle>(
-                  config->metal.present_command_queue),
-              metal_dispatch_table, view_embedder, impeller_flags);
-    } else {
-#if !SLIMPELLER
-      flutter::EmbedderSurfaceMetalSkia::MetalDispatchTable
-          metal_dispatch_table = {
-              .present = metal_present,
-              .get_texture = metal_get_texture,
-      };
-      embedder_surface = std::make_unique<flutter::EmbedderSurfaceMetalSkia>(
-          const_cast<flutter::GPUMTLDeviceHandle>(config->metal.device),
-          const_cast<flutter::GPUMTLCommandQueueHandle>(
-              config->metal.present_command_queue),
-          metal_dispatch_table, view_embedder);
-#else   //  !SLIMPELLER
-      FML_LOG(FATAL) << "Impeller opt-out unavailable.";
-#endif  //  !SLIMPELLER
-    }
-
-    return std::make_unique<flutter::PlatformViewEmbedder>(
-        shell,                        // delegate
-        shell.GetTaskRunners(),       // task runners
-        std::move(embedder_surface),  // embedder surface
-        platform_dispatch_table,      // platform dispatch table
-        std::move(view_embedder)      // external view embedder
-    );
-  });
-#else   // SHELL_ENABLE_METAL
-  FML_LOG(ERROR) << "This Flutter Engine does not support Metal rendering.";
-  return nullptr;
-#endif  // SHELL_ENABLE_METAL
+  return params;
 }
 
-static flutter::Shell::CreateCallback<flutter::PlatformView>
-InferVulkanPlatformViewCreationCallback(
-    const FlutterRendererConfig* config,
-    void* user_data,
-    const flutter::PlatformViewEmbedder::PlatformDispatchTable&
-        platform_dispatch_table,
-    std::unique_ptr<flutter::EmbedderExternalViewEmbedder>
-        external_view_embedder,
+static std::unique_ptr<flutter::EmbedderSurface> CreateMetalEmbedderSurface(
+    const MetalRendererParams& params,
+    std::shared_ptr<flutter::EmbedderExternalViewEmbedder> view_embedder,
     bool enable_impeller,
     impeller::Flags impeller_flags) {
-  if (config->type != kVulkan) {
-    return nullptr;
+#if IMPELLER_SUPPORTS_RENDERING
+  if (enable_impeller) {
+    flutter::EmbedderSurfaceMetalImpeller::MetalDispatchTable
+        metal_dispatch_table = {
+            .present = params.present,
+            .get_texture = params.get_texture,
+    };
+    return std::make_unique<flutter::EmbedderSurfaceMetalImpeller>(
+        params.device, params.command_queue, metal_dispatch_table,
+        std::move(view_embedder), impeller_flags);
   }
+#endif  // IMPELLER_SUPPORTS_RENDERING
+#if !SLIMPELLER
+  flutter::EmbedderSurfaceMetalSkia::MetalDispatchTable metal_dispatch_table = {
+      .present = params.present,
+      .get_texture = params.get_texture,
+  };
+  return std::make_unique<flutter::EmbedderSurfaceMetalSkia>(
+      params.device, params.command_queue, metal_dispatch_table,
+      std::move(view_embedder));
+#else
+  FML_LOG(FATAL) << "Impeller opt-out unavailable.";
+  return nullptr;
+#endif
+}
+#endif  // SHELL_ENABLE_METAL
 
 #ifdef SHELL_ENABLE_VULKAN
+static std::unique_ptr<flutter::EmbedderSurface> CreateVulkanEmbedderSurface(
+    const FlutterVulkanRendererConfig* vulkan_config,
+    void* user_data,
+    std::shared_ptr<flutter::EmbedderExternalViewEmbedder> view_embedder,
+    bool enable_impeller,
+    impeller::Flags impeller_flags) {
   std::function<void*(VkInstance, const char*)>
       vulkan_get_instance_proc_address =
-          [ptr = config->vulkan.get_instance_proc_address_callback, user_data](
+          [ptr = vulkan_config->get_instance_proc_address_callback, user_data](
               VkInstance instance, const char* proc_name) -> void* {
     return ptr(user_data, instance, proc_name);
   };
-
   auto vulkan_get_next_image =
-      [ptr = config->vulkan.get_next_image_callback,
+      [ptr = vulkan_config->get_next_image_callback,
        user_data](const flutter::DlISize& frame_size) -> FlutterVulkanImage {
     FlutterFrameInfo frame_info = {
         .struct_size = sizeof(FlutterFrameInfo),
         .size = {static_cast<uint32_t>(frame_size.width),
                  static_cast<uint32_t>(frame_size.height)},
     };
-
     return ptr(user_data, &frame_info);
   };
-
   auto vulkan_present_image_callback =
-      [ptr = config->vulkan.present_image_callback, user_data](
+      [ptr = vulkan_config->present_image_callback, user_data](
           VkImage image, VkFormat format) -> bool {
     FlutterVulkanImage image_desc = {
         .struct_size = sizeof(FlutterVulkanImage),
@@ -670,14 +673,9 @@ InferVulkanPlatformViewCreationCallback(
     };
     return ptr(user_data, &image_desc);
   };
-
-  auto vk_instance = static_cast<VkInstance>(config->vulkan.instance);
+  auto vk_instance = static_cast<VkInstance>(vulkan_config->instance);
   auto proc_addr =
       vulkan_get_instance_proc_address(vk_instance, "vkGetInstanceProcAddr");
-
-  std::shared_ptr<flutter::EmbedderExternalViewEmbedder> view_embedder =
-      std::move(external_view_embedder);
-
 #if IMPELLER_SUPPORTS_RENDERING
   if (enable_impeller) {
     flutter::EmbedderSurfaceVulkanImpeller::VulkanDispatchTable
@@ -687,142 +685,251 @@ InferVulkanPlatformViewCreationCallback(
             .get_next_image = vulkan_get_next_image,
             .present_image = vulkan_present_image_callback,
     };
-
-    std::unique_ptr<flutter::EmbedderSurfaceVulkanImpeller> embedder_surface =
-        std::make_unique<flutter::EmbedderSurfaceVulkanImpeller>(
-            config->vulkan.version, vk_instance,
-            config->vulkan.enabled_instance_extension_count,
-            config->vulkan.enabled_instance_extensions,
-            config->vulkan.enabled_device_extension_count,
-            config->vulkan.enabled_device_extensions,
-            static_cast<VkPhysicalDevice>(config->vulkan.physical_device),
-            static_cast<VkDevice>(config->vulkan.device),
-            config->vulkan.queue_family_index,
-            static_cast<VkQueue>(config->vulkan.queue), vulkan_dispatch_table,
-            view_embedder, impeller_flags);
-
-    return fml::MakeCopyable(
-        [embedder_surface = std::move(embedder_surface),
-         platform_dispatch_table,
-         external_view_embedder =
-             std::move(view_embedder)](flutter::Shell& shell) mutable {
-          return std::make_unique<flutter::PlatformViewEmbedder>(
-              shell,                             // delegate
-              shell.GetTaskRunners(),            // task runners
-              std::move(embedder_surface),       // embedder surface
-              platform_dispatch_table,           // platform dispatch table
-              std::move(external_view_embedder)  // external view embedder
-          );
-        });
-  } else {
-    flutter::EmbedderSurfaceVulkan::VulkanDispatchTable vulkan_dispatch_table =
-        {
-            .get_instance_proc_address =
-                reinterpret_cast<PFN_vkGetInstanceProcAddr>(proc_addr),
-            .get_next_image = vulkan_get_next_image,
-            .present_image = vulkan_present_image_callback,
-    };
-
-    std::unique_ptr<flutter::EmbedderSurfaceVulkan> embedder_surface =
-        std::make_unique<flutter::EmbedderSurfaceVulkan>(
-            config->vulkan.version, vk_instance,
-            config->vulkan.enabled_instance_extension_count,
-            config->vulkan.enabled_instance_extensions,
-            config->vulkan.enabled_device_extension_count,
-            config->vulkan.enabled_device_extensions,
-            static_cast<VkPhysicalDevice>(config->vulkan.physical_device),
-            static_cast<VkDevice>(config->vulkan.device),
-            config->vulkan.queue_family_index,
-            static_cast<VkQueue>(config->vulkan.queue), vulkan_dispatch_table,
-            view_embedder);
-
-    return fml::MakeCopyable(
-        [embedder_surface = std::move(embedder_surface),
-         platform_dispatch_table,
-         external_view_embedder =
-             std::move(view_embedder)](flutter::Shell& shell) mutable {
-          return std::make_unique<flutter::PlatformViewEmbedder>(
-              shell,                             // delegate
-              shell.GetTaskRunners(),            // task runners
-              std::move(embedder_surface),       // embedder surface
-              platform_dispatch_table,           // platform dispatch table
-              std::move(external_view_embedder)  // external view embedder
-          );
-        });
+    return std::make_unique<flutter::EmbedderSurfaceVulkanImpeller>(
+        vulkan_config->version, vk_instance,
+        vulkan_config->enabled_instance_extension_count,
+        vulkan_config->enabled_instance_extensions,
+        vulkan_config->enabled_device_extension_count,
+        vulkan_config->enabled_device_extensions,
+        static_cast<VkPhysicalDevice>(vulkan_config->physical_device),
+        static_cast<VkDevice>(vulkan_config->device),
+        vulkan_config->queue_family_index,
+        static_cast<VkQueue>(vulkan_config->queue), vulkan_dispatch_table,
+        std::move(view_embedder), impeller_flags);
   }
-#else
+#endif  // IMPELLER_SUPPORTS_RENDERING
   flutter::EmbedderSurfaceVulkan::VulkanDispatchTable vulkan_dispatch_table = {
       .get_instance_proc_address =
           reinterpret_cast<PFN_vkGetInstanceProcAddr>(proc_addr),
       .get_next_image = vulkan_get_next_image,
       .present_image = vulkan_present_image_callback,
   };
-
-  std::unique_ptr<flutter::EmbedderSurfaceVulkan> embedder_surface =
-      std::make_unique<flutter::EmbedderSurfaceVulkan>(
-          config->vulkan.version, vk_instance,
-          config->vulkan.enabled_instance_extension_count,
-          config->vulkan.enabled_instance_extensions,
-          config->vulkan.enabled_device_extension_count,
-          config->vulkan.enabled_device_extensions,
-          static_cast<VkPhysicalDevice>(config->vulkan.physical_device),
-          static_cast<VkDevice>(config->vulkan.device),
-          config->vulkan.queue_family_index,
-          static_cast<VkQueue>(config->vulkan.queue), vulkan_dispatch_table,
-          view_embedder);
-
-  return fml::MakeCopyable(
-      [embedder_surface = std::move(embedder_surface), platform_dispatch_table,
-       external_view_embedder =
-           std::move(view_embedder)](flutter::Shell& shell) mutable {
-        return std::make_unique<flutter::PlatformViewEmbedder>(
-            shell,                             // delegate
-            shell.GetTaskRunners(),            // task runners
-            std::move(embedder_surface),       // embedder surface
-            platform_dispatch_table,           // platform dispatch table
-            std::move(external_view_embedder)  // external view embedder
-        );
-      });
-#endif  //  // IMPELLER_SUPPORTS_RENDERING
-#else   // SHELL_ENABLE_VULKAN
-  FML_LOG(ERROR) << "This Flutter Engine does not support Vulkan rendering.";
-  return nullptr;
+  return std::make_unique<flutter::EmbedderSurfaceVulkan>(
+      vulkan_config->version, vk_instance,
+      vulkan_config->enabled_instance_extension_count,
+      vulkan_config->enabled_instance_extensions,
+      vulkan_config->enabled_device_extension_count,
+      vulkan_config->enabled_device_extensions,
+      static_cast<VkPhysicalDevice>(vulkan_config->physical_device),
+      static_cast<VkDevice>(vulkan_config->device),
+      vulkan_config->queue_family_index,
+      static_cast<VkQueue>(vulkan_config->queue), vulkan_dispatch_table,
+      std::move(view_embedder));
+}
 #endif  // SHELL_ENABLE_VULKAN
+
+static flutter::EmbedderSurfaceSoftware::SoftwareDispatchTable
+BuildSoftwareDispatchTable(const FlutterSoftwareRendererConfig* software_config,
+                           void* user_data) {
+  auto software_present_backing_store =
+      [ptr = software_config->surface_present_callback, user_data](
+          const void* allocation, size_t row_bytes, size_t height) -> bool {
+    return ptr(user_data, allocation, row_bytes, height);
+  };
+  return {software_present_backing_store};
+}
+
+struct ConcreteSurfaceBuildResult {
+  std::unique_ptr<flutter::EmbedderSurface> surface;
+  std::function<flutter::DlMatrix(void)> surface_transformation_callback;
+};
+
+static ConcreteSurfaceBuildResult CreateConcreteEmbedderSurface(
+    const FlutterRendererConfig* config,
+    void* user_data,
+    std::shared_ptr<flutter::EmbedderExternalViewEmbedder> view_embedder,
+    std::shared_ptr<fml::BasicTaskRunner> io_task_runner,
+    bool enable_impeller,
+    impeller::Flags impeller_flags) {
+  ConcreteSurfaceBuildResult result;
+  if (!config) {
+    return result;
+  }
+
+  switch (config->type) {
+    case kOpenGL: {
+#ifdef SHELL_ENABLE_GL
+      auto params = BuildOpenGLRendererParams(&config->open_gl, user_data);
+      result.surface_transformation_callback =
+          params.dispatch_table.gl_surface_transformation_callback;
+      result.surface = CreateOpenGLEmbedderSurface(
+          params, std::move(view_embedder), std::move(io_task_runner),
+          enable_impeller, impeller_flags);
+      return result;
+#else
+      FML_LOG(ERROR)
+          << "This Flutter Engine does not support OpenGL rendering.";
+      return result;
+#endif
+    }
+    case kMetal: {
+#ifdef SHELL_ENABLE_METAL
+      auto params = BuildMetalRendererParams(&config->metal, user_data);
+      result.surface = CreateMetalEmbedderSurface(
+          params, std::move(view_embedder), enable_impeller, impeller_flags);
+      return result;
+#else
+      FML_LOG(ERROR) << "This Flutter Engine does not support Metal rendering.";
+      return result;
+#endif
+    }
+    case kVulkan: {
+#ifdef SHELL_ENABLE_VULKAN
+      result.surface = CreateVulkanEmbedderSurface(
+          &config->vulkan, user_data, std::move(view_embedder), enable_impeller,
+          impeller_flags);
+      return result;
+#else
+      FML_LOG(ERROR)
+          << "This Flutter Engine does not support Vulkan rendering.";
+      return result;
+#endif
+    }
+    case kSoftware: {
+      auto dispatch_table =
+          BuildSoftwareDispatchTable(&config->software, user_data);
+      result.surface = std::make_unique<flutter::EmbedderSurfaceSoftware>(
+          dispatch_table, std::move(view_embedder));
+      return result;
+    }
+    case kDeferred:
+    default:
+      return result;
+  }
+}
+
+struct _FlutterDeferredRenderer {
+  void* user_data = nullptr;
+  std::shared_ptr<flutter::EmbedderExternalViewEmbedder> view_embedder;
+  std::shared_ptr<fml::BasicTaskRunner> io_task_runner;
+  bool enable_impeller = false;
+  impeller::Flags impeller_flags;
+  std::shared_ptr<flutter::EmbedderExternalTextureResolver> texture_resolver;
+  std::unique_ptr<flutter::EmbedderSurface> resolved_surface;
+  bool installed_surface_transformation = false;
+  bool resolved = false;
+};
+
+static FlutterEngineResult SetDeferredRendererConfig(
+    FlutterDeferredRenderer renderer,
+    const FlutterRendererConfig* config) {
+  if (!renderer || !config || config->type == kDeferred ||
+      !IsRendererValid(config)) {
+    return LOG_EMBEDDER_ERROR(kInvalidArguments,
+                              "Deferred renderer configuration was invalid.");
+  }
+  if (config->type == kSoftware && renderer->enable_impeller) {
+    return LOG_EMBEDDER_ERROR(
+        kInvalidArguments,
+        "Software rendering cannot be selected via kDeferred when Impeller is "
+        "enabled.");
+  }
+  if (renderer->resolved) {
+    return LOG_EMBEDDER_ERROR(
+        kInvalidArguments,
+        "Deferred renderer configuration was already resolved.");
+  }
+
+  auto result = CreateConcreteEmbedderSurface(
+      config, renderer->user_data, renderer->view_embedder,
+      renderer->io_task_runner, renderer->enable_impeller,
+      renderer->impeller_flags);
+  if (!result.surface || !result.surface->IsValid()) {
+    return LOG_EMBEDDER_ERROR(
+        kInternalInconsistency,
+        "Could not create rendering surface from deferred configuration.");
+  }
+
+  if (renderer->view_embedder && result.surface_transformation_callback) {
+    renderer->view_embedder->SetSurfaceTransformationCallback(
+        result.surface_transformation_callback);
+    renderer->installed_surface_transformation = true;
+  }
+  PopulateExternalTextureResolver(config, renderer->user_data,
+                                  renderer->texture_resolver.get());
+  renderer->resolved_surface = std::move(result.surface);
+  renderer->resolved = true;
+  return kSuccess;
 }
 
 static flutter::Shell::CreateCallback<flutter::PlatformView>
-InferSoftwarePlatformViewCreationCallback(
+InferDeferredPlatformViewCreationCallback(
     const FlutterRendererConfig* config,
     void* user_data,
     const flutter::PlatformViewEmbedder::PlatformDispatchTable&
         platform_dispatch_table,
     std::unique_ptr<flutter::EmbedderExternalViewEmbedder>
-        external_view_embedder) {
-  if (config->type != kSoftware) {
+        external_view_embedder,
+    bool enable_impeller,
+    impeller::Flags impeller_flags,
+    std::shared_ptr<flutter::EmbedderExternalTextureResolver>
+        external_texture_resolver) {
+  if (config->type != kDeferred) {
     return nullptr;
   }
 
-  auto software_present_backing_store =
-      [ptr = config->software.surface_present_callback, user_data](
-          const void* allocation, size_t row_bytes, size_t height) -> bool {
-    return ptr(user_data, allocation, row_bytes, height);
-  };
+  const FlutterDeferredRendererConfig* deferred_config = &config->deferred;
+  FlutterRendererConfigResolveCallback resolve_callback =
+      SAFE_ACCESS(deferred_config, resolve_callback, nullptr);
+  if (resolve_callback == nullptr) {
+    return nullptr;
+  }
 
-  flutter::EmbedderSurfaceSoftware::SoftwareDispatchTable
-      software_dispatch_table = {
-          software_present_backing_store,  // required
-  };
+  std::shared_ptr<flutter::EmbedderExternalViewEmbedder> view_embedder =
+      std::move(external_view_embedder);
 
   return fml::MakeCopyable(
-      [software_dispatch_table, platform_dispatch_table,
-       external_view_embedder =
-           std::move(external_view_embedder)](flutter::Shell& shell) mutable {
+      [resolve_callback, user_data, platform_dispatch_table, view_embedder,
+       enable_impeller, impeller_flags,
+       external_texture_resolver = std::move(external_texture_resolver)](
+          flutter::Shell& shell) mutable {
+        auto io_task_runner = shell.GetShutdownSafeIOTaskRunner();
+        flutter::PlatformViewEmbedder::DeferredSurfaceResolver resolver =
+            [resolve_callback, user_data, view_embedder,
+             io_task_runner = std::move(io_task_runner), enable_impeller,
+             impeller_flags,
+             texture_resolver = std::move(external_texture_resolver)]() mutable
+            -> std::unique_ptr<flutter::EmbedderSurface> {
+          _FlutterDeferredRenderer state;
+          state.user_data = user_data;
+          state.view_embedder = view_embedder;
+          state.io_task_runner = io_task_runner;
+          state.enable_impeller = enable_impeller;
+          state.impeller_flags = impeller_flags;
+          state.texture_resolver = texture_resolver;
+
+          FlutterDeferredRendererResolveInfo info = {
+              .struct_size = sizeof(FlutterDeferredRendererResolveInfo),
+              .user_data = user_data,
+              .renderer = &state,
+              .set_config = &SetDeferredRendererConfig,
+          };
+          const bool ok = resolve_callback(&info);
+          if (!ok || !state.resolved) {
+            if (ok && !state.resolved) {
+              FML_LOG(ERROR) << "Deferred renderer resolve_callback returned "
+                                "true without calling set_config.";
+            } else {
+              FML_LOG(ERROR)
+                  << "Deferred renderer resolve_callback returned false.";
+            }
+            if (texture_resolver) {
+              texture_resolver->Reset();
+            }
+            if (state.installed_surface_transformation && view_embedder) {
+              view_embedder->SetSurfaceTransformationCallback(nullptr);
+            }
+            return nullptr;
+          }
+          return std::move(state.resolved_surface);
+        };
+
         return std::make_unique<flutter::PlatformViewEmbedder>(
-            shell,                             // delegate
-            shell.GetTaskRunners(),            // task runners
-            software_dispatch_table,           // software dispatch table
-            platform_dispatch_table,           // platform dispatch table
-            std::move(external_view_embedder)  // external view embedder
+            shell,                    // delegate
+            shell.GetTaskRunners(),   // task runners
+            std::move(resolver),      // deferred surface resolver
+            platform_dispatch_table,  // platform dispatch table
+            std::move(view_embedder)  // external view embedder
         );
       });
 }
@@ -836,28 +943,116 @@ InferPlatformViewCreationCallback(
     std::unique_ptr<flutter::EmbedderExternalViewEmbedder>
         external_view_embedder,
     bool enable_impeller,
-    impeller::Flags impeller_flags) {
+    impeller::Flags impeller_flags,
+    std::shared_ptr<flutter::EmbedderExternalTextureResolver>
+        external_texture_resolver) {
   if (config == nullptr) {
     return nullptr;
   }
 
   switch (config->type) {
-    case kOpenGL:
-      return InferOpenGLPlatformViewCreationCallback(
+    case kOpenGL: {
+#ifdef SHELL_ENABLE_GL
+      auto params = BuildOpenGLRendererParams(&config->open_gl, user_data);
+      if (external_view_embedder &&
+          params.dispatch_table.gl_surface_transformation_callback) {
+        external_view_embedder->SetSurfaceTransformationCallback(
+            params.dispatch_table.gl_surface_transformation_callback);
+      }
+      return fml::MakeCopyable([params, platform_dispatch_table,
+                                enable_impeller, impeller_flags,
+                                external_view_embedder =
+                                    std::move(external_view_embedder)](
+                                   flutter::Shell& shell) mutable {
+        std::shared_ptr<flutter::EmbedderExternalViewEmbedder> view_embedder =
+            std::move(external_view_embedder);
+        auto surface = CreateOpenGLEmbedderSurface(
+            params, view_embedder, shell.GetShutdownSafeIOTaskRunner(),
+            enable_impeller, impeller_flags);
+        return std::make_unique<flutter::PlatformViewEmbedder>(
+            shell,                    // delegate
+            shell.GetTaskRunners(),   // task runners
+            std::move(surface),       // embedder surface
+            platform_dispatch_table,  // platform dispatch table
+            std::move(view_embedder)  // external view embedder
+        );
+      });
+#else
+      FML_LOG(ERROR)
+          << "This Flutter Engine does not support OpenGL rendering.";
+      return nullptr;
+#endif
+    }
+    case kSoftware: {
+      auto dispatch_table =
+          BuildSoftwareDispatchTable(&config->software, user_data);
+      return fml::MakeCopyable(
+          [dispatch_table, platform_dispatch_table,
+           external_view_embedder = std::move(external_view_embedder)](
+              flutter::Shell& shell) mutable {
+            return std::make_unique<flutter::PlatformViewEmbedder>(
+                shell,                             // delegate
+                shell.GetTaskRunners(),            // task runners
+                dispatch_table,                    // software dispatch table
+                platform_dispatch_table,           // platform dispatch table
+                std::move(external_view_embedder)  // external view embedder
+            );
+          });
+    }
+    case kMetal: {
+#ifdef SHELL_ENABLE_METAL
+      auto params = BuildMetalRendererParams(&config->metal, user_data);
+      std::shared_ptr<flutter::EmbedderExternalViewEmbedder> view_embedder =
+          std::move(external_view_embedder);
+      return fml::MakeCopyable([params, view_embedder, platform_dispatch_table,
+                                enable_impeller,
+                                impeller_flags](flutter::Shell& shell) mutable {
+        auto surface = CreateMetalEmbedderSurface(
+            params, view_embedder, enable_impeller, impeller_flags);
+        return std::make_unique<flutter::PlatformViewEmbedder>(
+            shell,                    // delegate
+            shell.GetTaskRunners(),   // task runners
+            std::move(surface),       // embedder surface
+            platform_dispatch_table,  // platform dispatch table
+            std::move(view_embedder)  // external view embedder
+        );
+      });
+#else
+      FML_LOG(ERROR) << "This Flutter Engine does not support Metal rendering.";
+      return nullptr;
+#endif
+    }
+    case kVulkan: {
+#ifdef SHELL_ENABLE_VULKAN
+      std::shared_ptr<flutter::EmbedderExternalViewEmbedder> view_embedder =
+          std::move(external_view_embedder);
+      auto embedder_surface =
+          CreateVulkanEmbedderSurface(&config->vulkan, user_data, view_embedder,
+                                      enable_impeller, impeller_flags);
+      return fml::MakeCopyable(
+          [embedder_surface = std::move(embedder_surface),
+           platform_dispatch_table,
+           external_view_embedder =
+               std::move(view_embedder)](flutter::Shell& shell) mutable {
+            return std::make_unique<flutter::PlatformViewEmbedder>(
+                shell,                             // delegate
+                shell.GetTaskRunners(),            // task runners
+                std::move(embedder_surface),       // embedder surface
+                platform_dispatch_table,           // platform dispatch table
+                std::move(external_view_embedder)  // external view embedder
+            );
+          });
+#else
+      FML_LOG(ERROR)
+          << "This Flutter Engine does not support Vulkan rendering.";
+      return nullptr;
+#endif
+    }
+    case kDeferred:
+      return InferDeferredPlatformViewCreationCallback(
           config, user_data, platform_dispatch_table,
-          std::move(external_view_embedder), enable_impeller, impeller_flags);
-    case kSoftware:
-      return InferSoftwarePlatformViewCreationCallback(
-          config, user_data, platform_dispatch_table,
-          std::move(external_view_embedder));
-    case kMetal:
-      return InferMetalPlatformViewCreationCallback(
-          config, user_data, platform_dispatch_table,
-          std::move(external_view_embedder), enable_impeller, impeller_flags);
-    case kVulkan:
-      return InferVulkanPlatformViewCreationCallback(
-          config, user_data, platform_dispatch_table,
-          std::move(external_view_embedder), enable_impeller, impeller_flags);
+          std::move(external_view_embedder), enable_impeller, impeller_flags,
+          std::move(external_texture_resolver));
     default:
       return nullptr;
   }
@@ -2493,10 +2688,14 @@ FlutterEngineResult FlutterEngineInitialize(size_t version,
   impeller_flags.top_left_default_framebuffer_origin =
       settings.impeller_top_left_default_framebuffer_origin;
 
+  using ExternalTextureResolver = flutter::EmbedderExternalTextureResolver;
+  auto external_texture_resolver = std::make_shared<ExternalTextureResolver>();
+  const bool is_deferred_renderer = config->type == kDeferred;
+
   auto on_create_platform_view = InferPlatformViewCreationCallback(
       config, user_data, platform_dispatch_table,
       std::move(external_view_embedder_result.value()),
-      settings.enable_impeller, impeller_flags);
+      settings.enable_impeller, impeller_flags, external_texture_resolver);
 
   if (!on_create_platform_view) {
     return LOG_EMBEDDER_ERROR(
@@ -2509,79 +2708,10 @@ FlutterEngineResult FlutterEngineInitialize(size_t version,
         return std::make_unique<flutter::Rasterizer>(shell);
       };
 
-  using ExternalTextureResolver = flutter::EmbedderExternalTextureResolver;
-  std::unique_ptr<ExternalTextureResolver> external_texture_resolver;
-  external_texture_resolver = std::make_unique<ExternalTextureResolver>();
-
-#ifdef SHELL_ENABLE_GL
-  flutter::EmbedderExternalTextureGL::ExternalTextureCallback
-      external_texture_callback;
-  if (config->type == kOpenGL) {
-    const FlutterOpenGLRendererConfig* open_gl_config = &config->open_gl;
-    if (SAFE_ACCESS(open_gl_config, gl_external_texture_frame_callback,
-                    nullptr) != nullptr) {
-      external_texture_callback =
-          [ptr = open_gl_config->gl_external_texture_frame_callback, user_data](
-              int64_t texture_identifier, size_t width,
-              size_t height) -> std::unique_ptr<FlutterOpenGLTexture> {
-        std::unique_ptr<FlutterOpenGLTexture> texture =
-            std::make_unique<FlutterOpenGLTexture>();
-        if (!ptr(user_data, texture_identifier, width, height, texture.get())) {
-          return nullptr;
-        }
-        return texture;
-      };
-      external_texture_resolver =
-          std::make_unique<ExternalTextureResolver>(external_texture_callback);
-    }
+  if (!is_deferred_renderer) {
+    PopulateExternalTextureResolver(config, user_data,
+                                    external_texture_resolver.get());
   }
-#endif
-#ifdef SHELL_ENABLE_METAL
-  flutter::EmbedderExternalTextureMetal::ExternalTextureCallback
-      external_texture_metal_callback;
-  if (config->type == kMetal) {
-    const FlutterMetalRendererConfig* metal_config = &config->metal;
-    if (SAFE_ACCESS(metal_config, external_texture_frame_callback, nullptr)) {
-      external_texture_metal_callback =
-          [ptr = metal_config->external_texture_frame_callback, user_data](
-              int64_t texture_identifier, size_t width,
-              size_t height) -> std::unique_ptr<FlutterMetalExternalTexture> {
-        std::unique_ptr<FlutterMetalExternalTexture> texture =
-            std::make_unique<FlutterMetalExternalTexture>();
-        texture->struct_size = sizeof(FlutterMetalExternalTexture);
-        if (!ptr(user_data, texture_identifier, width, height, texture.get())) {
-          return nullptr;
-        }
-        return texture;
-      };
-      external_texture_resolver = std::make_unique<ExternalTextureResolver>(
-          external_texture_metal_callback);
-    }
-  }
-#endif
-#ifdef SHELL_ENABLE_VULKAN
-  if (config->type == kVulkan) {
-    const FlutterVulkanRendererConfig* vulkan_config = &config->vulkan;
-    if (auto callback = SAFE_ACCESS(vulkan_config,
-                                    external_texture_frame_callback, nullptr)) {
-      auto external_texture_vulkan_callback =
-          [frame_callback = callback, user_data](
-              int64_t texture_identifier, size_t width,
-              size_t height) -> std::unique_ptr<FlutterVulkanExternalTexture> {
-        std::unique_ptr<FlutterVulkanExternalTexture> texture =
-            std::make_unique<FlutterVulkanExternalTexture>();
-        texture->struct_size = sizeof(FlutterVulkanExternalTexture);
-        if (!frame_callback(user_data, texture_identifier, width, height,
-                            texture.get())) {
-          return nullptr;
-        }
-        return texture;
-      };
-      external_texture_resolver = std::make_unique<ExternalTextureResolver>(
-          external_texture_vulkan_callback);
-    }
-  }
-#endif
   auto custom_task_runners = SAFE_ACCESS(args, custom_task_runners, nullptr);
   auto thread_config_callback = [&custom_task_runners](
                                     const fml::Thread::ThreadConfig& config) {
@@ -2679,13 +2809,16 @@ FlutterEngineResult FlutterEngineInitialize(size_t version,
 
   // Create the engine but don't launch the shell or run the root isolate.
   auto embedder_engine = std::make_unique<flutter::EmbedderEngine>(
-      std::move(thread_host),               //
-      std::move(task_runners),              //
-      std::move(settings),                  //
-      std::move(run_configuration),         //
-      on_create_platform_view,              //
-      on_create_rasterizer,                 //
-      std::move(external_texture_resolver)  //
+      std::move(thread_host),                                 //
+      std::move(task_runners),                                //
+      std::move(settings),                                    //
+      std::move(run_configuration),                           //
+      on_create_platform_view,                                //
+      on_create_rasterizer,                                   //
+      std::move(external_texture_resolver),                   //
+      is_deferred_renderer                                    //
+          ? flutter::EmbedderEngine::RendererMode::kDeferred  //
+          : flutter::EmbedderEngine::RendererMode::kEager     //
   );
 
   // Release the ownership of the embedder engine to the caller.

@@ -10,22 +10,40 @@
 namespace flutter {
 
 #ifdef SHELL_ENABLE_GL
-EmbedderExternalTextureResolver::EmbedderExternalTextureResolver(
-    EmbedderExternalTextureGL::ExternalTextureCallback gl_callback)
-    : gl_callback_(std::move(gl_callback)) {}
+void EmbedderExternalTextureResolver::SetGLCallback(
+    EmbedderExternalTextureGL::ExternalTextureCallback gl_callback) {
+  Reset();
+  gl_callback_ = std::move(gl_callback);
+}
 #endif
 
 #ifdef SHELL_ENABLE_METAL
-EmbedderExternalTextureResolver::EmbedderExternalTextureResolver(
-    EmbedderExternalTextureMetal::ExternalTextureCallback metal_callback)
-    : metal_callback_(std::move(metal_callback)) {}
+void EmbedderExternalTextureResolver::SetMetalCallback(
+    EmbedderExternalTextureMetal::ExternalTextureCallback metal_callback) {
+  Reset();
+  metal_callback_ = std::move(metal_callback);
+}
 #endif
 
 #ifdef SHELL_ENABLE_VULKAN
-EmbedderExternalTextureResolver::EmbedderExternalTextureResolver(
-    EmbedderExternalTextureVulkan::ExternalTextureCallback vulkan_callback)
-    : vulkan_callback_(std::move(vulkan_callback)) {}
+void EmbedderExternalTextureResolver::SetVulkanCallback(
+    EmbedderExternalTextureVulkan::ExternalTextureCallback vulkan_callback) {
+  Reset();
+  vulkan_callback_ = std::move(vulkan_callback);
+}
 #endif
+
+void EmbedderExternalTextureResolver::Reset() {
+#ifdef SHELL_ENABLE_GL
+  gl_callback_ = nullptr;
+#endif
+#ifdef SHELL_ENABLE_METAL
+  metal_callback_ = nullptr;
+#endif
+#ifdef SHELL_ENABLE_VULKAN
+  vulkan_callback_ = nullptr;
+#endif
+}
 
 std::unique_ptr<Texture>
 EmbedderExternalTextureResolver::ResolveExternalTexture(int64_t texture_id) {

@@ -62,8 +62,6 @@ PlatformViewEmbedder::PlatformViewEmbedder(
           task_runners.GetPlatformTaskRunner())),
       platform_dispatch_table_(std::move(platform_dispatch_table)) {}
 
-#if defined(SHELL_ENABLE_GL) || defined(SHELL_ENABLE_METAL) || \
-    defined(SHELL_ENABLE_VULKAN)
 PlatformViewEmbedder::PlatformViewEmbedder(
     PlatformView::Delegate& delegate,
     const flutter::TaskRunners& task_runners,
@@ -77,9 +75,40 @@ PlatformViewEmbedder::PlatformViewEmbedder(
           GetWeakPtr(),
           task_runners.GetPlatformTaskRunner())),
       platform_dispatch_table_(std::move(platform_dispatch_table)) {}
-#endif
+
+PlatformViewEmbedder::PlatformViewEmbedder(
+    PlatformView::Delegate& delegate,
+    const flutter::TaskRunners& task_runners,
+    DeferredSurfaceResolver deferred_surface_resolver,
+    PlatformDispatchTable platform_dispatch_table,
+    std::shared_ptr<EmbedderExternalViewEmbedder> external_view_embedder)
+    : PlatformView(delegate, task_runners),
+      external_view_embedder_(std::move(external_view_embedder)),
+      deferred_surface_resolver_(std::move(deferred_surface_resolver)),
+      platform_message_handler_(new EmbedderPlatformMessageHandler(
+          GetWeakPtr(),
+          task_runners.GetPlatformTaskRunner())),
+      platform_dispatch_table_(std::move(platform_dispatch_table)) {}
 
 PlatformViewEmbedder::~PlatformViewEmbedder() = default;
+
+void PlatformViewEmbedder::NotifyCreatedDeferred() {
+  PlatformView::NotifyCreatedDeferred([this]() {
+    auto surface = CreateRenderingSurface();
+    if (!surface || !surface->IsValid()) {
+      FML_LOG(ERROR) << "Failed to create platform view rendering surface.";
+      return std::unique_ptr<Surface>(nullptr);
+    }
+    return surface;
+  });
+}
+
+void PlatformViewEmbedder::SetupImpellerContext() {
+  if (deferred_surface_resolver_) {
+    embedder_surface_ = deferred_surface_resolver_();
+    deferred_surface_resolver_ = nullptr;
+  }
+}
 
 void PlatformViewEmbedder::UpdateSemantics(
     int64_t view_id,
@@ -125,6 +154,9 @@ PlatformViewEmbedder::CreateExternalViewEmbedder() {
 
 std::shared_ptr<impeller::Context> PlatformViewEmbedder::GetImpellerContext()
     const {
+  if (embedder_surface_ == nullptr) {
+    return nullptr;
+  }
   return embedder_surface_->CreateImpellerContext();
 }
 
