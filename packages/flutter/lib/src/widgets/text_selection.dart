@@ -2004,10 +2004,7 @@ class _SelectionToolbarWrapperState extends State<_SelectionToolbarWrapper>
 }
 
 class _SelectionHandleTarget extends SingleChildRenderObjectWidget {
-  const _SelectionHandleTarget({
-    required this.handleRect,
-    required super.child,
-  });
+  const _SelectionHandleTarget({required this.handleRect, required super.child});
 
   final Rect handleRect;
 
@@ -2037,12 +2034,8 @@ class _SelectionHandleParentData extends ContainerBoxParentData<RenderBox> {
   _SelectionHandleRole? role;
 }
 
-class _SelectionHandleParentDataWidget
-    extends ParentDataWidget<_SelectionHandleParentData> {
-  const _SelectionHandleParentDataWidget({
-    required this.role,
-    required super.child,
-  });
+class _SelectionHandleParentDataWidget extends ParentDataWidget<_SelectionHandleParentData> {
+  const _SelectionHandleParentDataWidget({required this.role, required super.child});
 
   final _SelectionHandleRole role;
 
@@ -2064,21 +2057,13 @@ class _SelectionHandleParentDataWidget
 }
 
 class _SelectionHandlesContainer extends MultiChildRenderObjectWidget {
-  _SelectionHandlesContainer({
-    required Widget startHandle,
-    required Widget endHandle,
-  }) : super(
-         children: <Widget>[
-           _SelectionHandleParentDataWidget(
-             role: _SelectionHandleRole.start,
-             child: startHandle,
-           ),
-           _SelectionHandleParentDataWidget(
-             role: _SelectionHandleRole.end,
-             child: endHandle,
-           ),
-         ],
-       );
+  _SelectionHandlesContainer({required Widget startHandle, required Widget endHandle})
+    : super(
+        children: <Widget>[
+          _SelectionHandleParentDataWidget(role: _SelectionHandleRole.start, child: startHandle),
+          _SelectionHandleParentDataWidget(role: _SelectionHandleRole.end, child: endHandle),
+        ],
+      );
 
   @override
   RenderSelectionHandles createRenderObject(BuildContext context) {
@@ -2088,9 +2073,9 @@ class _SelectionHandlesContainer extends MultiChildRenderObjectWidget {
 
 /// Renders selection handle children in an overlay, hit testing the visually closer handle first.
 class RenderSelectionHandles extends RenderBox
-    with ContainerRenderObjectMixin<RenderBox, _SelectionHandleParentData>,
-         RenderBoxContainerDefaultsMixin<RenderBox, _SelectionHandleParentData> {
-
+    with
+        ContainerRenderObjectMixin<RenderBox, _SelectionHandleParentData>,
+        RenderBoxContainerDefaultsMixin<RenderBox, _SelectionHandleParentData> {
   @override
   void setupParentData(RenderObject child) {
     if (child.parentData is! _SelectionHandleParentData) {

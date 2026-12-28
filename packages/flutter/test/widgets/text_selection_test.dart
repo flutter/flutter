@@ -1665,7 +1665,9 @@ void main() {
       await tester.pumpAndSettle();
     });
 
-    testWidgets('shows start and end handles in a single OverlayEntry', (WidgetTester tester) async {
+    testWidgets('shows start and end handles in a single OverlayEntry', (
+      WidgetTester tester,
+    ) async {
       final spy = TextSelectionControlsSpy();
       final SelectionOverlay selectionOverlay = await pumpApp(tester, selectionControls: spy);
       selectionOverlay
