@@ -4806,11 +4806,11 @@ The provided ScrollController cannot be shared by multiple ScrollView widgets.''
     final controller = ScrollController();
     addTearDown(controller.dispose);
 
-    await tester.pumpWidget(
-      Directionality(
+    Widget buildApp({required EdgeInsets inherited}) {
+      return Directionality(
         textDirection: TextDirection.ltr,
         child: MediaQuery(
-          data: const MediaQueryData(size: Size(800.0, 600.0)),
+          data: MediaQueryData(size: const Size(800.0, 600.0), padding: inherited),
           child: Align(
             alignment: Alignment.topLeft,
             child: SizedBox(
@@ -4827,16 +4827,20 @@ The provided ScrollController cannot be shared by multiple ScrollView widgets.''
             ),
           ),
         ),
-      ),
-    );
-    await tester.pumpAndSettle();
+      );
+    }
 
-    expect(
-      find.byType(_CustomPaddingScrollbar),
-      paints
-        ..rect(rect: const Rect.fromLTRB(0.0, 174.0, 400.0, 180.0)) // track
-        ..rect(rect: const Rect.fromLTRB(0.0, 174.0, 160.0, 180.0)), // thumb
-    );
+    // The second inherited padding equals the one the subclass sets.
+    for (final inherited in const <EdgeInsets>[EdgeInsets.zero, EdgeInsets.only(bottom: 20.0)]) {
+      await tester.pumpWidget(buildApp(inherited: inherited));
+      await tester.pumpAndSettle();
+      expect(
+        find.byType(_CustomPaddingScrollbar),
+        paints
+          ..rect(rect: const Rect.fromLTRB(0.0, 174.0, 400.0, 180.0)) // track
+          ..rect(rect: const Rect.fromLTRB(0.0, 174.0, 160.0, 180.0)), // thumb
+      );
+    }
   });
 
   testWidgets('Top and right MediaQuery padding is only applied when the scrollbar overlaps it', (
@@ -5222,25 +5226,50 @@ The provided ScrollController cannot be shared by multiple ScrollView widgets.''
     expect(await hasThumbAt(297), isTrue);
   });
 
-  testWidgets('A MediaQuery that repeats the inherited padding does not affect the scrollbar', (
+  testWidgets('A shrink-wrapped MediaQuery that repeats the inherited padding is not measured', (
     WidgetTester tester,
   ) async {
     final controller = ScrollController();
     addTearDown(controller.dispose);
 
-    Widget withNoTextScaling(BuildContext context, Widget? child) =>
-        MediaQuery.withNoTextScaling(child: child!);
+    // Scaffold lays out a short body like this.
+    Widget buildApp({required Alignment alignment}) {
+      return Directionality(
+        textDirection: TextDirection.ltr,
+        child: MediaQuery(
+          data: const MediaQueryData(
+            size: Size(800.0, 600.0),
+            padding: EdgeInsets.only(bottom: 50.0),
+          ),
+          child: Align(
+            alignment: alignment,
+            child: MediaQuery.withNoTextScaling(
+              child: RawScrollbar(
+                controller: controller,
+                thumbVisibility: true,
+                thickness: 6.0,
+                child: SingleChildScrollView(
+                  controller: controller,
+                  scrollDirection: Axis.horizontal,
+                  child: const SizedBox(width: 2000.0, height: 100.0),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
 
     // Away from the inset, the scrollbar is at the bottom of its box, even
     // though the nearest MediaQuery ends there too.
-    await pumpPositionedScrollbar(tester, controller, top: 200.0, wrap: withNoTextScaling);
+    await tester.pumpWidget(buildApp(alignment: Alignment.topLeft));
     await tester.pumpAndSettle();
     expect(
       find.byType(RawScrollbar),
       paints..rect(rect: const Rect.fromLTRB(0.0, 94.0, 800.0, 100.0)), // track
     );
 
-    await pumpPositionedScrollbar(tester, controller, top: 500.0, wrap: withNoTextScaling);
+    await tester.pumpWidget(buildApp(alignment: Alignment.bottomLeft));
     await tester.pumpAndSettle();
     expect(
       find.byType(RawScrollbar),
@@ -5333,10 +5362,16 @@ The provided ScrollController cannot be shared by multiple ScrollView widgets.''
               controller: controller,
               padding: padding,
               thumbVisibility: thumbVisibility,
-              child: SingleChildScrollView(
-                controller: controller,
-                child: SizedBox(width: 800.0, height: contentHeight),
-              ),
+              child: contentHeight.isInfinite
+                  ? ListView.builder(
+                      controller: controller,
+                      itemBuilder: (BuildContext context, int index) =>
+                          const SizedBox(height: 100.0),
+                    )
+                  : SingleChildScrollView(
+                      controller: controller,
+                      child: SizedBox(width: 800.0, height: contentHeight),
+                    ),
             ),
           ),
         ),
@@ -5350,7 +5385,216 @@ The provided ScrollController cannot be shared by multiple ScrollView widgets.''
     expect(await alwaysNeedsAddToScene(inherited: EdgeInsets.zero), isFalse);
     expect(await alwaysNeedsAddToScene(padding: const EdgeInsets.only(bottom: 50.0)), isFalse);
     expect(await alwaysNeedsAddToScene(contentHeight: 600.0), isFalse);
+    // An infinitely long scroll view has no scrollbar.
+    expect(await alwaysNeedsAddToScene(contentHeight: double.infinity), isFalse);
     expect(await alwaysNeedsAddToScene(thumbVisibility: false), isFalse);
+  });
+
+  testWidgets('A scrollbar with no room for its track lets taps through', (
+    WidgetTester tester,
+  ) async {
+    final controller = ScrollController();
+    addTearDown(controller.dispose);
+    final alignment = ValueNotifier<Alignment>(Alignment.topLeft);
+    addTearDown(alignment.dispose);
+    var taps = 0;
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: MediaQuery(
+          data: const MediaQueryData(padding: EdgeInsets.only(bottom: 50.0)),
+          child: ValueListenableBuilder<Alignment>(
+            valueListenable: alignment,
+            builder: (BuildContext context, Alignment value, Widget? child) {
+              return Align(alignment: value, child: child);
+            },
+            child: SizedBox(
+              width: 100.0,
+              height: 70.0,
+              child: RawScrollbar(
+                controller: controller,
+                thumbVisibility: true,
+                thickness: 6.0,
+                mainAxisMargin: 10.0,
+                child: SingleChildScrollView(
+                  controller: controller,
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: () => taps += 1,
+                    child: const SizedBox(width: 100.0, height: 1000.0),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // The 50px inset and the two 10px margins now take up the whole track.
+    alignment.value = Alignment.bottomLeft;
+    await tester.pump();
+    await tester.tapAt(const Offset(97.0, 544.0));
+    await tester.pumpAndSettle();
+    expect(taps, 1);
+  });
+
+  testWidgets('Increasing the inset inside a long list item does not uncover the system bar', (
+    WidgetTester tester,
+  ) async {
+    final controller = ScrollController();
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: MediaQuery(
+          data: const MediaQueryData(
+            size: Size(800.0, 600.0),
+            padding: EdgeInsets.only(bottom: 50.0),
+          ),
+          child: ListView(
+            padding: EdgeInsets.zero,
+            children: <Widget>[
+              SizedBox(
+                height: 1600.0,
+                child: Builder(
+                  builder: (BuildContext context) {
+                    // Add 10px of clearance without moving the view's bottom edge.
+                    final MediaQueryData data = MediaQuery.of(context);
+                    return MediaQuery(
+                      data: data.copyWith(
+                        padding: data.padding.copyWith(bottom: data.padding.bottom + 10.0),
+                      ),
+                      child: Column(
+                        children: <Widget>[
+                          const SizedBox(height: 500.0),
+                          SizedBox(
+                            height: 100.0,
+                            child: RawScrollbar(
+                              controller: controller,
+                              thumbVisibility: true,
+                              thickness: 6.0,
+                              child: SingleChildScrollView(
+                                controller: controller,
+                                scrollDirection: Axis.horizontal,
+                                child: const SizedBox(width: 2000.0, height: 100.0),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      find.byType(RawScrollbar),
+      paints..rect(rect: const Rect.fromLTRB(0.0, 34.0, 800.0, 40.0)),
+    );
+  });
+
+  testWidgets('Hover reveals the scrollbar at its new position after a move', (
+    WidgetTester tester,
+  ) async {
+    final controller = ScrollController();
+    addTearDown(controller.dispose);
+    final alignment = ValueNotifier<Alignment>(Alignment.topLeft);
+    addTearDown(alignment.dispose);
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: MediaQuery(
+          data: const MediaQueryData(padding: EdgeInsets.only(bottom: 50.0)),
+          child: ValueListenableBuilder<Alignment>(
+            valueListenable: alignment,
+            builder: (BuildContext context, Alignment value, Widget? child) {
+              return Align(alignment: value, child: child);
+            },
+            child: SizedBox(
+              height: 100.0,
+              child: RawScrollbar(
+                controller: controller,
+                thickness: 6.0,
+                child: SingleChildScrollView(
+                  controller: controller,
+                  scrollDirection: Axis.horizontal,
+                  child: const SizedBox(width: 2000.0, height: 100.0),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final TestGesture mouse = await tester.createGesture(kind: ui.PointerDeviceKind.mouse);
+    await mouse.addPointer();
+    addTearDown(mouse.removePointer);
+
+    // The hidden thumb is now at y = 544..550, not y = 594..600.
+    alignment.value = Alignment.bottomLeft;
+    await tester.pump();
+    await mouse.moveTo(const Offset(10.0, 547.0));
+    await tester.pumpAndSettle();
+    expect(
+      find.byType(RawScrollbar),
+      paints..rect(rect: const Rect.fromLTRB(0.0, 44.0, 800.0, 50.0)),
+    );
+  });
+
+  testWidgets('Scrollbar stays inside a panel that repeats the inherited padding', (
+    WidgetTester tester,
+  ) async {
+    final controller = ScrollController();
+    addTearDown(controller.dispose);
+
+    // The panel has the same bottom padding as the view, but its own bottom
+    // edge, 200px above the one of the view.
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: MediaQuery(
+          data: const MediaQueryData(
+            size: Size(800.0, 600.0),
+            padding: EdgeInsets.only(bottom: 50.0),
+          ),
+          child: Align(
+            alignment: Alignment.topLeft,
+            child: SizedBox(
+              height: 400.0,
+              child: MediaQuery(
+                data: const MediaQueryData(
+                  size: Size(800.0, 400.0),
+                  padding: EdgeInsets.only(bottom: 50.0),
+                ),
+                child: RawScrollbar(
+                  controller: controller,
+                  thumbVisibility: true,
+                  thickness: 6.0,
+                  child: SingleChildScrollView(
+                    controller: controller,
+                    scrollDirection: Axis.horizontal,
+                    child: const SizedBox(width: 2000.0, height: 400.0),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      find.byType(RawScrollbar),
+      paints..rect(rect: const Rect.fromLTRB(0.0, 344.0, 800.0, 350.0)), // track
+    );
   });
 }
 
