@@ -5088,6 +5088,17 @@ static UIGestureRecognizer* FindForwardingGestureRecognizer(UIView* view) {
   auto unused_layers = pool.RemoveUnusedLayers();
   XCTAssertEqual(unused_layers.size(), 2u);
   XCTAssertEqual(pool.size(), 1u);
+
+  // Verify that `RemoveAllLayers` removes all layers, including the one that `RemoveUnusedLayers`
+  // keeps.
+  auto removed_layers = pool.RemoveAllLayers();
+  XCTAssertEqual(removed_layers.size(), 1u);
+  XCTAssertEqual(pool.size(), 0u);
+
+  // Verify that the emptied pool accepts layers in a different pixel format.
+  pool.CreateLayer(ios_context, /*contents_scale=*/2.0, MTLPixelFormatRGBA16Float);
+  XCTAssertEqual(pool.size(), 1u);
+  XCTAssertEqual(pool.pixel_format(), MTLPixelFormatRGBA16Float);
 }
 
 #pragma mark - Overlay views
@@ -5221,6 +5232,45 @@ static FlutterView* CreateOverlayTestFlutterView(FlutterEngine* engine) {
   XCTAssertEqual(FindSubviewWithIdentifier(flutterView, @"platform_view[0].overlay[0]"),
                  clippingView);
   XCTAssertEqual(OverlayLayerForClippingView(clippingView), overlayLayer);
+}
+
+- (void)testSubmitFrameReplacesOverlayLayersWhenPixelFormatChanges {
+  FlutterEngine* engine = [self createRunningEngine];
+  FlutterView* flutterView = CreateOverlayTestFlutterView(engine);
+  FlutterPlatformViewsController* flutterPlatformViewsController =
+      [self createOverlayTestControllerWithFlutterView:flutterView];
+  std::unique_ptr<flutter::IOSExternalViewEmbedder> embedder =
+      std::make_unique<flutter::IOSExternalViewEmbedder>(
+          flutterPlatformViewsController, engine.platformView->GetIosContext(),
+          GetCurrentThreadTaskRunner(), GetCurrentThreadTaskRunner());
+
+  // Submit a frame that needs an overlay.
+  // Verify that the overlay layer is created in the Flutter view's pixel format.
+  embedder->SetFlutterViewPixelFormat(MTLPixelFormatBGRA8Unorm);
+  [self submitOverlayFrameWithEmbedder:embedder.get()
+                           flutterView:flutterView
+                      devicePixelRatio:2.0
+                          paintOverlay:YES];
+  UIView* oldClippingView = FindSubviewWithIdentifier(flutterView, @"platform_view[0].overlay[0]");
+  CAMetalLayer* oldOverlayLayer = (CAMetalLayer*)OverlayLayerForClippingView(oldClippingView);
+  XCTAssertNotNil(oldOverlayLayer);
+  XCTAssertEqual(oldOverlayLayer.pixelFormat, MTLPixelFormatBGRA8Unorm);
+
+  // Change the Flutter view's pixel format and submit another frame.
+  // Verify that the frame displays a new overlay layer in the new format.
+  // Verify that the views of the old overlay layer are removed.
+  embedder->SetFlutterViewPixelFormat(MTLPixelFormatRGBA16Float);
+  [self submitOverlayFrameWithEmbedder:embedder.get()
+                           flutterView:flutterView
+                      devicePixelRatio:2.0
+                          paintOverlay:YES];
+  UIView* newClippingView = FindSubviewWithIdentifier(flutterView, @"platform_view[0].overlay[0]");
+  CAMetalLayer* newOverlayLayer = (CAMetalLayer*)OverlayLayerForClippingView(newClippingView);
+  XCTAssertNotNil(newOverlayLayer);
+  XCTAssertNotEqual(newOverlayLayer, oldOverlayLayer);
+  XCTAssertEqual(newOverlayLayer.pixelFormat, MTLPixelFormatRGBA16Float);
+  XCTAssertNil(oldClippingView.superview);
+  XCTAssertNil(oldOverlayLayer.superlayer);
 }
 
 - (void)testSubmitFrameAddsAndRemovesOverlay {

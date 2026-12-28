@@ -1363,6 +1363,149 @@ struct BridgeFixture {
   fixture.bridge->SetViewController(nil, fixture.view);
 }
 
+- (void)testPlainNodeThatBecomesATextFieldIsReplaced {
+  [self checkUpdateFromFlags:{}
+                     toFlags:{.isTextField = true}
+                    oldClass:[FlutterSemanticsObject class]
+                    newClass:[TextInputSemanticsObject class]
+              replacesObject:YES];
+}
+
+- (void)testTextFieldThatBecomesAPlainNodeIsReplaced {
+  [self checkUpdateFromFlags:{.isTextField = true}
+                     toFlags:{}
+                    oldClass:[TextInputSemanticsObject class]
+                    newClass:[FlutterSemanticsObject class]
+              replacesObject:YES];
+}
+
+- (void)testTextFieldThatBecomesReadOnlyIsReplaced {
+  [self checkUpdateFromFlags:{.isTextField = true}
+                     toFlags:{.isTextField = true, .isReadOnly = true}
+                    oldClass:[TextInputSemanticsObject class]
+                    newClass:[FlutterSemanticsObject class]
+              replacesObject:YES];
+}
+
+- (void)testNodeThatBecomesCheckableIsReplaced {
+  [self checkUpdateFromFlags:{}
+                     toFlags:{.isChecked = flutter::SemanticsCheckState::kFalse}
+                    oldClass:[FlutterSemanticsObject class]
+                    newClass:[FlutterSwitchSemanticsObject class]
+              replacesObject:YES];
+}
+
+- (void)testNodeThatBecomesToggleableIsReplaced {
+  [self checkUpdateFromFlags:{}
+                     toFlags:{.isToggled = flutter::SemanticsTristate::kTrue}
+                    oldClass:[FlutterSemanticsObject class]
+                    newClass:[FlutterSwitchSemanticsObject class]
+              replacesObject:YES];
+}
+
+- (void)testToggleableNodeThatChangesValueIsNotReplaced {
+  [self checkUpdateFromFlags:{.isToggled = flutter::SemanticsTristate::kTrue}
+                     toFlags:{.isToggled = flutter::SemanticsTristate::kFalse}
+                    oldClass:[FlutterSwitchSemanticsObject class]
+                    newClass:[FlutterSwitchSemanticsObject class]
+              replacesObject:NO];
+}
+
+// Sends a tree in which node 2 has `oldFlags`, then an update of node 2 alone with `newFlags`.
+//
+// Verifies the class of the object for node 2 before and after the second update, and whether the
+// bridge replaced the object. Also verifies that node 2 keeps its position among the children of
+// its parent, in both traversal order and hit-test order.
+- (void)checkUpdateFromFlags:(flutter::SemanticsFlags)oldFlags
+                     toFlags:(flutter::SemanticsFlags)newFlags
+                    oldClass:(Class)oldClass
+                    newClass:(Class)newClass
+              replacesObject:(BOOL)replacesObject {
+  BridgeFixture fixture(self.name.UTF8String);
+
+  // Node 2 is second in traversal order and first in hit-test order.
+  UpdateSemantics(fixture.bridge.get(),
+                  {
+                      SemanticsNodeBuilder(kRootNodeId)
+                          .Label("root")
+                          .Children({1, 2, 3})
+                          .HitTestChildren({2, 3, 1})
+                          .Build(),
+                      SemanticsNodeBuilder(1).Label("first").Build(),
+                      SemanticsNodeBuilder(2).Label("before").Flags(oldFlags).Build(),
+                      SemanticsNodeBuilder(3).Label("third").Build(),
+                  });
+  SemanticsObject* root = RootSemanticsObject(fixture.view);
+  XCTAssertEqual(root.children.count, 3u);
+  SemanticsObject* first = root.children[0];
+  SemanticsObject* oldObject = root.children[1];
+  SemanticsObject* third = root.children[2];
+  XCTAssertTrue([oldObject isMemberOfClass:oldClass]);
+
+  // The parent of node 2 is unchanged, so the second update does not include it.
+  UpdateSemantics(fixture.bridge.get(),
+                  {SemanticsNodeBuilder(2).Label("after").Flags(newFlags).Build()});
+
+  XCTAssertEqual(root.children.count, 3u);
+  SemanticsObject* newObject = root.children[1];
+  XCTAssertTrue([newObject isMemberOfClass:newClass]);
+  XCTAssertEqual(newObject != oldObject, replacesObject);
+  XCTAssertEqual(newObject.uid, 2);
+  XCTAssertEqualObjects(@(newObject.node.label.c_str()), @"after");
+  XCTAssertEqual(newObject.parent, root);
+  XCTAssertEqualObjects(root.children, (@[ first, newObject, third ]));
+  XCTAssertEqualObjects(root.childrenInHitTestOrder, (@[ newObject, third, first ]));
+  if (replacesObject) {
+    XCTAssertNil(oldObject.parent);
+  }
+}
+
+- (void)testChildMissingFromUpdateKeepsItsObject {
+  BridgeFixture fixture(self.name.UTF8String);
+
+  UpdateSemantics(fixture.bridge.get(),
+                  {
+                      SemanticsNodeBuilder(kRootNodeId).Label("root").Children({1}).Build(),
+                      SemanticsNodeBuilder(1).Label("child").Build(),
+                  });
+  SemanticsObject* root = RootSemanticsObject(fixture.view);
+  XCTAssertEqual(root.children.count, 1u);
+  SemanticsObject* child = root.children[0];
+
+  // The second update changes the root, and lists node 1 as its child without including it.
+  UpdateSemantics(fixture.bridge.get(),
+                  {SemanticsNodeBuilder(kRootNodeId).Label("new root").Children({1}).Build()});
+
+  XCTAssertEqual(RootSemanticsObject(fixture.view), root);
+  XCTAssertEqualObjects(@(root.node.label.c_str()), @"new root");
+  XCTAssertEqual(root.children.count, 1u);
+  XCTAssertEqual(root.children[0], child);
+  XCTAssertEqual(child.uid, 1);
+  XCTAssertEqualObjects(@(child.node.label.c_str()), @"child");
+  XCTAssertEqual(child.parent, root);
+}
+
+- (void)testRemovingASubtreePostsALayoutChange {
+  BridgeFixture fixture(self.name.UTF8String);
+
+  UpdateSemantics(fixture.bridge.get(),
+                  {
+                      SemanticsNodeBuilder(kRootNodeId).Label("root").Children({1}).Build(),
+                      SemanticsNodeBuilder(1).Label("parent").Children({2}).Build(),
+                      SemanticsNodeBuilder(2).Label("child").Build(),
+                  });
+  XCTAssertEqual(fixture.notifications.count, 0ul);
+
+  // The second update removes nodes 1 and 2. No rect or transform changes.
+  UpdateSemantics(fixture.bridge.get(), {SemanticsNodeBuilder(kRootNodeId).Label("root").Build()});
+
+  XCTAssertEqual(fixture.notifications.count, 1ul);
+  XCTAssertEqual([fixture.notifications.firstObject[@"notification"] unsignedIntValue],
+                 UIAccessibilityLayoutChangedNotification);
+  // Nothing had accessibility focus, so the notification does not move the focus.
+  XCTAssertEqualObjects(fixture.notifications.firstObject[@"argument"], [NSNull null]);
+}
+
 - (void)testAnnouncesRouteChanges {
   flutter::MockDelegate mock_delegate;
   auto thread_task_runner = CreateNewThread("AccessibilityBridgeTest");

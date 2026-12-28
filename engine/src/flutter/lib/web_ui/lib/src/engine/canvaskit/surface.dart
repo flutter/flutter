@@ -94,6 +94,9 @@ abstract class CkSurface extends Surface {
   /// Returns the WebGL context for [canvas].
   WebGLContext _webGlContextOf(DomEventTarget canvas);
 
+  /// Resets [canvas]'s dimensions to 0x0 to release its drawing buffer.
+  void _resetCanvasSize(DomEventTarget canvas);
+
   /// The current size of [canvas] in physical pixels.
   BitmapSize get _canvasSize;
 
@@ -330,9 +333,13 @@ abstract class CkSurface extends Surface {
     _canvasHasWebGlContext = false;
   }
 
-  /// Explicitly loses [oldCanvas]'s WebGL context so the browser reclaims it
-  /// immediately instead of waiting for garbage collection.
+  /// Resets [oldCanvas]'s drawing buffer to 0x0 and explicitly loses its WebGL
+  /// context so the browser reclaims it immediately instead of waiting for
+  /// garbage collection.
   void _destroyGlContext(DomEventTarget oldCanvas) {
+    // Resize the canvas to 0x0 before losing the context: on Safari,
+    // `loseContext()` alone leaves the drawing buffer allocated until GC.
+    _resetCanvasSize(oldCanvas);
     try {
       final WebGLContext gl = _webGlContextOf(oldCanvas);
       if (!gl.isContextLost()) {
@@ -658,6 +665,13 @@ class CkOffscreenSurface extends CkSurface implements OffscreenSurface {
   WebGLContext _webGlContextOf(DomEventTarget canvas) =>
       (canvas as DomOffscreenCanvas).getGlContext(webGLVersion);
 
+  @override
+  void _resetCanvasSize(DomEventTarget canvas) {
+    final offscreenCanvas = canvas as DomOffscreenCanvas;
+    offscreenCanvas.width = 0;
+    offscreenCanvas.height = 0;
+  }
+
   /// Resizes the offscreen canvas to [size], preserving fast in-place resizing
   /// unless the browser's physical WebGL drawing buffer is clamped.
   ///
@@ -786,6 +800,13 @@ class CkOnscreenSurface extends CkSurface implements OnscreenSurface {
   @override
   WebGLContext _webGlContextOf(DomEventTarget canvas) =>
       (canvas as DomHTMLCanvasElement).getGlContext(webGLVersion);
+
+  @override
+  void _resetCanvasSize(DomEventTarget canvas) {
+    final htmlCanvas = canvas as DomHTMLCanvasElement;
+    htmlCanvas.width = 0;
+    htmlCanvas.height = 0;
+  }
 
   @override
   BitmapSize get _canvasSize {

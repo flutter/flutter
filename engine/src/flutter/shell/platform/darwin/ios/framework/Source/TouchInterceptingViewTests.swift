@@ -24,13 +24,29 @@ private final class FakeTouchEventsGestureRecognizer: UIGestureRecognizer {
 /// Tests workarounds in `TouchInterceptingView` for UIKit and WebKit bugs.
 @MainActor
 struct TouchInterceptingViewTests {
-  /// Keeps the controller alive, since the view and its recognizers hold it weakly.
-  private let platformViewsController = PlatformViewsController()
-
   private func makeTouchInterceptingView() -> TouchInterceptingView {
     TouchInterceptingView(
-      embeddedView: UIView(), platformViewsController: platformViewsController,
+      embeddedView: UIView(), touchTargetProvider: { nil },
       gestureRecognizersBlockingPolicy: FlutterPlatformViewGestureRecognizersBlockingPolicyEager)
+  }
+
+  /// Verifies that `hitTest(_:with:)` asks for the touch target on every call rather than keeping
+  /// the first one, and passes the touch behind the platform view while there's none.
+  @Test func hitTestAsksForTheTouchTargetOnEveryCall() {
+    var providerCallCount = 0
+    let view = TouchInterceptingView(
+      embeddedView: UIView(),
+      touchTargetProvider: {
+        providerCallCount += 1
+        return nil
+      },
+      gestureRecognizersBlockingPolicy:
+        FlutterPlatformViewGestureRecognizersBlockingPolicyDoNotBlockGesture)
+    view.frame = CGRect(x: 0, y: 0, width: 100, height: 100)
+
+    #expect(view.hitTest(CGPoint(x: 1, y: 1), with: UIEvent()) == nil)
+    #expect(view.hitTest(CGPoint(x: 1, y: 1), with: UIEvent()) == nil)
+    #expect(providerCallCount == 2)
   }
 
   /// Verifies that resetting the forwarding recognizer replaces it on the view and in the delaying

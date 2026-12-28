@@ -16,7 +16,6 @@ import 'base/net.dart';
 import 'base/utils.dart';
 import 'build_info.dart';
 import 'compile.dart';
-import 'context/tool_context.dart';
 import 'devfs.dart';
 import 'device_port_forwarder.dart';
 import 'device_vm_service_discovery_for_attach.dart';
@@ -718,8 +717,8 @@ abstract class Device {
   /// and [urlTunneller] to construct platform-specific devices.
   Future<FlutterDevice> createFlutterDevice({
     required BuildInfo buildInfo,
+    required FlutterDeviceFactoryContext context,
     required FlutterProject flutterProject,
-    required ToolContext toolContext,
     DebuggingOptions? debuggingOptions,
     Map<String, Object?> platformArgs = const <String, Object?>{},
     ResidentCompilerFactory residentCompilerFactory = const ResidentCompilerFactory(),
@@ -729,9 +728,9 @@ abstract class Device {
   }) => FlutterDevice.createDefault(
     this,
     buildInfo: buildInfo,
+    context: context,
     residentCompilerFactory: residentCompilerFactory,
     targetModelOverride: targetModelOverride,
-    toolContext: toolContext,
     userIdentifier: userIdentifier,
   );
 
