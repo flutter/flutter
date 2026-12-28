@@ -2,10 +2,19 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+#ifdef NOGDI
+#undef NOGDI
+#endif
+
 #include "flutter/shell/platform/windows/platform_handler.h"
 
 #include <windows.h>
 
+#ifdef ERROR
+#undef ERROR
+#endif
+
+#include <algorithm>
 #include <cstring>
 #include <optional>
 
@@ -37,6 +46,8 @@ static constexpr char kExitResponseExit[] = "exit";
 
 static constexpr char kTextPlainFormat[] = "text/plain";
 static constexpr char kTextKey[] = "text";
+static constexpr char kDataKey[] = "data";
+static constexpr char kFormatKey[] = "format";
 static constexpr char kUnknownClipboardFormatMessage[] =
     "Unknown clipboard format";
 
@@ -127,6 +138,38 @@ class ScopedGlobalLock {
   FML_DISALLOW_COPY_AND_ASSIGN(ScopedGlobalLock);
 };
 
+std::vector<UINT> GetClipboardFormatsForMimeType(std::string_view format) {
+  if (format.empty() || format == kTextPlainFormat) {
+    return {CF_UNICODETEXT, CF_TEXT};
+  }
+  if (format == "image/png") {
+    return {::RegisterClipboardFormatW(L"PNG"),
+            ::RegisterClipboardFormatW(L"image/png")};
+  }
+  if (format == "image/jpeg" || format == "image/jpg") {
+    return {::RegisterClipboardFormatW(L"JFIF"),
+            ::RegisterClipboardFormatW(L"JPEG"),
+            ::RegisterClipboardFormatW(L"image/jpeg")};
+  }
+  if (format == "image/gif") {
+    return {::RegisterClipboardFormatW(L"GIF"),
+            ::RegisterClipboardFormatW(L"image/gif")};
+  }
+  if (format == "image/bmp") {
+    return {::RegisterClipboardFormatW(L"image/bmp"), CF_DIB, CF_DIBV5};
+  }
+  if (format == "text/html") {
+    return {::RegisterClipboardFormatW(L"HTML Format"),
+            ::RegisterClipboardFormatW(L"text/html")};
+  }
+  std::wstring wide_format = fml::Utf8ToWideString(format);
+  UINT registered = ::RegisterClipboardFormatW(wide_format.c_str());
+  if (registered == 0) {
+    return {};
+  }
+  return {registered};
+}
+
 // A Clipboard wrapper that automatically closes the clipboard when it goes out
 // of scope.
 class ScopedClipboard : public ScopedClipboardInterface {
@@ -141,6 +184,14 @@ class ScopedClipboard : public ScopedClipboardInterface {
   std::variant<std::wstring, int> GetString() override;
 
   int SetString(const std::wstring string) override;
+
+  bool HasFormat(std::string_view format) override;
+
+  std::variant<std::vector<uint8_t>, int> GetBytes(
+      std::string_view format) override;
+
+  int SetBytes(std::string_view format,
+               const std::vector<uint8_t>& bytes) override;
 
  private:
   bool opened_ = false;
@@ -188,7 +239,7 @@ std::variant<std::wstring, int> ScopedClipboard::GetString() {
 }
 
 int ScopedClipboard::SetString(const std::wstring string) {
-  FML_DCHECK(opened_) << "Called GetString when clipboard is closed";
+  FML_DCHECK(opened_) << "Called SetString when clipboard is closed";
   if (!::EmptyClipboard()) {
     return ::GetLastError();
   }
@@ -209,7 +260,142 @@ int ScopedClipboard::SetString(const std::wstring string) {
   return kErrorSuccess;
 }
 
+bool ScopedClipboard::HasFormat(std::string_view format) {
+  if (format.empty() || format == kTextPlainFormat) {
+    return HasString();
+  }
+  for (UINT cf : GetClipboardFormatsForMimeType(format)) {
+    if (cf != 0 && ::IsClipboardFormatAvailable(cf)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+std::variant<std::vector<uint8_t>, int> ScopedClipboard::GetBytes(
+    std::string_view format) {
+  FML_DCHECK(opened_) << "Called GetBytes when clipboard is closed";
+
+  for (UINT cf : GetClipboardFormatsForMimeType(format)) {
+    if (cf == 0 || !::IsClipboardFormatAvailable(cf)) {
+      continue;
+    }
+    HANDLE data = ::GetClipboardData(cf);
+    if (data == nullptr) {
+      continue;
+    }
+    SIZE_T size = ::GlobalSize(data);
+    ScopedGlobalLock locked_data(data);
+    if (!locked_data.get()) {
+      return static_cast<int>(::GetLastError());
+    }
+    const uint8_t* raw_bytes = static_cast<const uint8_t*>(locked_data.get());
+    if (cf == CF_DIB || cf == CF_DIBV5) {
+      return ConvertDibToBmp(raw_bytes, size);
+    }
+    return std::vector<uint8_t>(raw_bytes, raw_bytes + size);
+  }
+  return std::vector<uint8_t>{};
+}
+
+int ScopedClipboard::SetBytes(std::string_view format,
+                              const std::vector<uint8_t>& bytes) {
+  FML_DCHECK(opened_) << "Called SetBytes when clipboard is closed";
+  if (!::EmptyClipboard()) {
+    return ::GetLastError();
+  }
+  std::vector<UINT> formats = GetClipboardFormatsForMimeType(format);
+  if (formats.empty()) {
+    return ERROR_INVALID_PARAMETER;
+  }
+  bool any_succeeded = false;
+  for (UINT cf : formats) {
+    if (cf == 0) {
+      continue;
+    }
+    const uint8_t* payload = bytes.data();
+    size_t payload_size = bytes.size();
+    std::vector<uint8_t> dib_payload;
+    if (cf == CF_DIB || cf == CF_DIBV5) {
+      dib_payload = StripBmpHeaderForDib(bytes);
+      payload = dib_payload.data();
+      payload_size = dib_payload.size();
+    }
+    const size_t alloc_size = std::max<size_t>(payload_size, 1);
+    ScopedGlobalMemory destination_memory(GMEM_MOVEABLE, alloc_size);
+    if (!destination_memory.get()) {
+      continue;
+    }
+    {
+      ScopedGlobalLock locked_memory(destination_memory.get());
+      if (!locked_memory.get()) {
+        continue;
+      }
+      if (payload_size > 0) {
+        memcpy(locked_memory.get(), payload, payload_size);
+      } else {
+        memset(locked_memory.get(), 0, alloc_size);
+      }
+    }
+    if (::SetClipboardData(cf, destination_memory.get())) {
+      destination_memory.release();
+      any_succeeded = true;
+    }
+  }
+  if (!any_succeeded) {
+    return ::GetLastError();
+  }
+  return kErrorSuccess;
+}
+
 }  // namespace
+
+std::vector<uint8_t> ConvertDibToBmp(const uint8_t* dib_data, size_t dib_size) {
+  if (dib_data == nullptr || dib_size == 0) {
+    return {};
+  }
+  if (dib_size < sizeof(BITMAPINFOHEADER) ||
+      (dib_size >= sizeof(BITMAPFILEHEADER) && dib_data[0] == 'B' &&
+       dib_data[1] == 'M')) {
+    return std::vector<uint8_t>(dib_data, dib_data + dib_size);
+  }
+  BITMAPINFOHEADER bmi = {};
+  memcpy(&bmi, dib_data, sizeof(BITMAPINFOHEADER));
+  if (bmi.biSize < sizeof(BITMAPINFOHEADER) || bmi.biSize > dib_size) {
+    return std::vector<uint8_t>(dib_data, dib_data + dib_size);
+  }
+  size_t palette_size = 0;
+  if (bmi.biClrUsed != 0) {
+    palette_size = static_cast<size_t>(bmi.biClrUsed) * sizeof(RGBQUAD);
+  } else if (bmi.biBitCount > 0 && bmi.biBitCount <= 8) {
+    palette_size = (size_t{1} << bmi.biBitCount) * sizeof(RGBQUAD);
+  } else if (bmi.biCompression == BI_BITFIELDS &&
+             bmi.biSize == sizeof(BITMAPINFOHEADER)) {
+    palette_size = 3 * sizeof(DWORD);
+  }
+  if (palette_size > dib_size - bmi.biSize) {
+    return std::vector<uint8_t>(dib_data, dib_data + dib_size);
+  }
+  BITMAPFILEHEADER bmf = {};
+  bmf.bfType = 0x4D42;  // 'BM' in little-endian.
+  bmf.bfSize = static_cast<DWORD>(sizeof(BITMAPFILEHEADER) + dib_size);
+  bmf.bfOffBits =
+      static_cast<DWORD>(sizeof(BITMAPFILEHEADER) + bmi.biSize + palette_size);
+  std::vector<uint8_t> result(sizeof(BITMAPFILEHEADER) + dib_size);
+  memcpy(result.data(), &bmf, sizeof(BITMAPFILEHEADER));
+  memcpy(result.data() + sizeof(BITMAPFILEHEADER), dib_data, dib_size);
+  return result;
+}
+
+std::vector<uint8_t> StripBmpHeaderForDib(
+    const std::vector<uint8_t>& bmp_bytes) {
+  if (bmp_bytes.size() > sizeof(BITMAPFILEHEADER) && bmp_bytes[0] == 'B' &&
+      bmp_bytes[1] == 'M') {
+    return std::vector<uint8_t>(bmp_bytes.begin() + sizeof(BITMAPFILEHEADER),
+                                bmp_bytes.end());
+  }
+  return bmp_bytes;
+}
 
 static AppExitType StringToAppExitType(const std::string& string) {
   if (string.compare(PlatformHandler::kExitTypeRequired) == 0) {
@@ -255,7 +441,7 @@ PlatformHandler::PlatformHandler(
   } else {
     auto error = GetLastError();
     LPWSTR message = nullptr;
-    size_t size = FormatMessageW(
+    [[maybe_unused]] size_t size = FormatMessageW(
         FORMAT_MESSAGE_ALLOCATE_BUFFER | FORMAT_MESSAGE_FROM_SYSTEM |
             FORMAT_MESSAGE_IGNORE_INSERTS,
         NULL, error, MAKELANGID(LANG_NEUTRAL, SUBLANG_DEFAULT),
@@ -310,12 +496,65 @@ void PlatformHandler::GetPlainText(
   result->Success(document);
 }
 
-void PlatformHandler::GetHasStrings(
-    std::unique_ptr<MethodResult<rapidjson::Document>> result) {
+void PlatformHandler::GetClipboardBytes(
+    std::unique_ptr<MethodResult<rapidjson::Document>> result,
+    std::string_view format) {
   std::unique_ptr<ScopedClipboardInterface> clipboard =
       scoped_clipboard_provider_();
 
-  bool hasStrings;
+  int open_result = clipboard->Open(window_handle_);
+  if (open_result != kErrorSuccess) {
+    rapidjson::Document error_code;
+    error_code.SetInt(open_result);
+    result->Error(kClipboardError, "Unable to open clipboard", error_code);
+    return;
+  }
+  if (!clipboard->HasFormat(format)) {
+    result->Success(rapidjson::Document());
+    return;
+  }
+  std::variant<std::vector<uint8_t>, int> get_bytes_result =
+      clipboard->GetBytes(format);
+  if (std::holds_alternative<int>(get_bytes_result)) {
+    rapidjson::Document error_code;
+    error_code.SetInt(std::get<int>(get_bytes_result));
+    result->Error(kClipboardError, "Unable to get clipboard data", error_code);
+    return;
+  }
+
+  const std::vector<uint8_t>& bytes =
+      std::get<std::vector<uint8_t>>(get_bytes_result);
+  rapidjson::Document document;
+  document.SetObject();
+  rapidjson::Document::AllocatorType& allocator = document.GetAllocator();
+  rapidjson::Value data_array(rapidjson::kArrayType);
+  data_array.Reserve(static_cast<rapidjson::SizeType>(bytes.size()), allocator);
+  for (uint8_t byte : bytes) {
+    data_array.PushBack(static_cast<int>(byte), allocator);
+  }
+  document.AddMember(rapidjson::Value(kDataKey, allocator), data_array,
+                     allocator);
+  document.AddMember(
+      rapidjson::Value(kFormatKey, allocator),
+      rapidjson::Value(format.data(),
+                       static_cast<rapidjson::SizeType>(format.size()),
+                       allocator),
+      allocator);
+  result->Success(document);
+}
+
+void PlatformHandler::GetHasStrings(
+    std::unique_ptr<MethodResult<rapidjson::Document>> result) {
+  GetHasClipboardData(std::move(result), kTextPlainFormat);
+}
+
+void PlatformHandler::GetHasClipboardData(
+    std::unique_ptr<MethodResult<rapidjson::Document>> result,
+    std::string_view format) {
+  std::unique_ptr<ScopedClipboardInterface> clipboard =
+      scoped_clipboard_provider_();
+
+  bool has_data;
   int open_result = clipboard->Open(window_handle_);
   if (open_result != kErrorSuccess) {
     // Swallow errors of type ERROR_ACCESS_DENIED. These happen when the app is
@@ -327,16 +566,18 @@ void PlatformHandler::GetHasStrings(
       result->Error(kClipboardError, "Unable to open clipboard", error_code);
       return;
     }
-    hasStrings = false;
+    has_data = false;
+  } else if (format.empty() || format == kTextPlainFormat) {
+    has_data = clipboard->HasString();
   } else {
-    hasStrings = clipboard->HasString();
+    has_data = clipboard->HasFormat(format);
   }
 
   rapidjson::Document document;
   document.SetObject();
   rapidjson::Document::AllocatorType& allocator = document.GetAllocator();
   document.AddMember(rapidjson::Value(kValueKey, allocator),
-                     rapidjson::Value(hasStrings), allocator);
+                     rapidjson::Value(has_data), allocator);
   result->Success(document);
 }
 
@@ -358,6 +599,30 @@ void PlatformHandler::SetPlainText(
   // character causes other applications to paste only the text before it.
   std::replace(clipboard_text.begin(), clipboard_text.end(), L'\0', L'\uFFFD');
   int set_result = clipboard->SetString(clipboard_text);
+  if (set_result != kErrorSuccess) {
+    rapidjson::Document error_code;
+    error_code.SetInt(set_result);
+    result->Error(kClipboardError, "Unable to set clipboard data", error_code);
+    return;
+  }
+  result->Success();
+}
+
+void PlatformHandler::SetClipboardBytes(
+    std::string_view format,
+    const std::vector<uint8_t>& bytes,
+    std::unique_ptr<MethodResult<rapidjson::Document>> result) {
+  std::unique_ptr<ScopedClipboardInterface> clipboard =
+      scoped_clipboard_provider_();
+
+  int open_result = clipboard->Open(window_handle_);
+  if (open_result != kErrorSuccess) {
+    rapidjson::Document error_code;
+    error_code.SetInt(open_result);
+    result->Error(kClipboardError, "Unable to open clipboard", error_code);
+    return;
+  }
+  int set_result = clipboard->SetBytes(format, bytes);
   if (set_result != kErrorSuccess) {
     rapidjson::Document error_code;
     error_code.SetInt(set_result);
@@ -452,7 +717,9 @@ void PlatformHandler::QuitApplication(std::optional<HWND> hwnd,
                                       std::optional<WPARAM> wparam,
                                       std::optional<LPARAM> lparam,
                                       UINT exit_code) {
-  engine_->OnQuit(hwnd, wparam, lparam, exit_code);
+  if (engine_) {
+    engine_->OnQuit(hwnd, wparam, lparam, exit_code);
+  }
 }
 
 void PlatformHandler::HandleMethodCall(
@@ -480,37 +747,84 @@ void PlatformHandler::HandleMethodCall(
     SystemExitApplication(StringToAppExitType(exit_type), exit_code,
                           std::move(result));
   } else if (method.compare(kGetClipboardDataMethod) == 0) {
-    // Only one string argument is expected.
-    const rapidjson::Value& format = method_call.arguments()[0];
-
-    if (strcmp(format.GetString(), kTextPlainFormat) != 0) {
-      result->Error(kClipboardError, kUnknownClipboardFormatMessage);
-      return;
+    std::string_view format_str = kTextPlainFormat;
+    if (method_call.arguments() && !method_call.arguments()->IsNull()) {
+      const rapidjson::Value& arg = *method_call.arguments();
+      if (arg.IsString()) {
+        format_str = std::string_view(arg.GetString(), arg.GetStringLength());
+      } else if (arg.IsArray() && !arg.Empty() && arg[0].IsString()) {
+        format_str =
+            std::string_view(arg[0].GetString(), arg[0].GetStringLength());
+      } else {
+        result->Error(kClipboardError, kUnknownClipboardFormatMessage);
+        return;
+      }
     }
-    GetPlainText(std::move(result), kTextKey);
+    if (format_str.empty() || format_str == kTextPlainFormat) {
+      GetPlainText(std::move(result), kTextKey);
+    } else {
+      GetClipboardBytes(std::move(result), format_str);
+    }
   } else if (method.compare(kHasStringsClipboardMethod) == 0) {
-    // Only one string argument is expected.
-    const rapidjson::Value& format = method_call.arguments()[0];
-
-    if (strcmp(format.GetString(), kTextPlainFormat) != 0) {
-      result->Error(kClipboardError, kUnknownClipboardFormatMessage);
-      return;
+    std::string_view format_str = kTextPlainFormat;
+    if (method_call.arguments() && !method_call.arguments()->IsNull()) {
+      const rapidjson::Value& arg = *method_call.arguments();
+      if (arg.IsString()) {
+        format_str = std::string_view(arg.GetString(), arg.GetStringLength());
+      } else if (arg.IsArray() && !arg.Empty() && arg[0].IsString()) {
+        format_str =
+            std::string_view(arg[0].GetString(), arg[0].GetStringLength());
+      } else {
+        result->Error(kClipboardError, kUnknownClipboardFormatMessage);
+        return;
+      }
     }
-    GetHasStrings(std::move(result));
+    if (format_str.empty() || format_str == kTextPlainFormat) {
+      GetHasStrings(std::move(result));
+    } else {
+      GetHasClipboardData(std::move(result), format_str);
+    }
   } else if (method.compare(kSetClipboardDataMethod) == 0) {
+    if (!method_call.arguments() || !method_call.arguments()->IsObject()) {
+      result->Error(kClipboardError, kUnknownClipboardFormatMessage);
+      return;
+    }
     const rapidjson::Value& document = *method_call.arguments();
+    std::string_view format_str = kTextPlainFormat;
+    rapidjson::Value::ConstMemberIterator format_itr =
+        document.FindMember(kFormatKey);
+    if (format_itr != document.MemberEnd() && format_itr->value.IsString()) {
+      format_str = std::string_view(format_itr->value.GetString(),
+                                    format_itr->value.GetStringLength());
+    }
+    rapidjson::Value::ConstMemberIterator data_itr =
+        document.FindMember(kDataKey);
+    if (data_itr != document.MemberEnd() && data_itr->value.IsArray()) {
+      std::vector<uint8_t> bytes;
+      bytes.reserve(data_itr->value.Size());
+      for (const rapidjson::Value& elem : data_itr->value.GetArray()) {
+        if (!elem.IsInt()) {
+          result->Error(kClipboardError, kUnknownClipboardFormatMessage);
+          return;
+        }
+        bytes.push_back(static_cast<uint8_t>(elem.GetInt() & 0xFF));
+      }
+      SetClipboardBytes(format_str, bytes, std::move(result));
+      return;
+    }
     rapidjson::Value::ConstMemberIterator itr = document.FindMember(kTextKey);
-    if (itr == document.MemberEnd()) {
+    if (itr == document.MemberEnd() || !itr->value.IsString()) {
       result->Error(kClipboardError, kUnknownClipboardFormatMessage);
       return;
     }
-    if (!itr->value.IsString()) {
-      result->Error(kClipboardError, kUnknownClipboardFormatMessage);
-      return;
+    std::string_view text_str(itr->value.GetString(),
+                              itr->value.GetStringLength());
+    if (format_str.empty() || format_str == kTextPlainFormat) {
+      SetPlainText(text_str, std::move(result));
+    } else {
+      std::vector<uint8_t> bytes(text_str.begin(), text_str.end());
+      SetClipboardBytes(format_str, bytes, std::move(result));
     }
-    SetPlainText(
-        std::string_view(itr->value.GetString(), itr->value.GetStringLength()),
-        std::move(result));
   } else if (method.compare(kPlaySoundMethod) == 0) {
     // Only one string argument is expected.
     const rapidjson::Value& sound_type = method_call.arguments()[0];

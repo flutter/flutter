@@ -159,10 +159,26 @@ public class PlatformChannel {
                     try {
                       clipboardFormat = ClipboardContentFormat.fromValue(contentFormatName);
                     } catch (NoSuchFieldException exception) {
-                      // An unsupported content format was requested. Return failure.
-                      result.error(
-                          "error", "No such clipboard content format: " + contentFormatName, null);
+                      clipboardFormat = null;
                     }
+                  }
+
+                  if (contentFormatName != null && clipboardFormat == null) {
+                    byte[] clipboardBytes =
+                        platformMessageHandler.getClipboardBytes(contentFormatName);
+                    if (clipboardBytes != null) {
+                      JSONObject response = new JSONObject();
+                      JSONArray dataArray = new JSONArray();
+                      for (byte b : clipboardBytes) {
+                        dataArray.put(b & 0xFF);
+                      }
+                      response.put("data", dataArray);
+                      response.put("format", contentFormatName);
+                      result.success(response);
+                    } else {
+                      result.success(null);
+                    }
+                    break;
                   }
 
                   CharSequence clipboardContent =
@@ -178,14 +194,40 @@ public class PlatformChannel {
                 }
               case "Clipboard.setData":
                 {
-                  String clipboardContent = ((JSONObject) arguments).getString("text");
-                  platformMessageHandler.setClipboardData(clipboardContent);
+                  JSONObject clipboardObject = (JSONObject) arguments;
+                  String clipboardContent =
+                      clipboardObject.isNull("text")
+                          ? null
+                          : clipboardObject.optString("text", null);
+                  if (clipboardObject.has("data") && !clipboardObject.isNull("data")) {
+                    JSONArray dataArray = clipboardObject.getJSONArray("data");
+                    byte[] dataBytes = new byte[dataArray.length()];
+                    for (int i = 0; i < dataArray.length(); i++) {
+                      dataBytes[i] = (byte) dataArray.getInt(i);
+                    }
+                    String format =
+                        clipboardObject.isNull("format")
+                            ? "image/png"
+                            : clipboardObject.optString("format", "image/png");
+                    platformMessageHandler.setClipboardBytes(format, dataBytes, clipboardContent);
+                  } else if (clipboardContent != null) {
+                    platformMessageHandler.setClipboardData(clipboardContent);
+                  } else {
+                    platformMessageHandler.setClipboardData("");
+                  }
                   result.success(null);
                   break;
                 }
               case "Clipboard.hasStrings":
                 {
-                  boolean hasStrings = platformMessageHandler.clipboardHasStrings();
+                  String format = arguments instanceof String ? (String) arguments : null;
+                  boolean hasStrings;
+                  if (format == null
+                      || ClipboardContentFormat.PLAIN_TEXT.getEncodedName().equals(format)) {
+                    hasStrings = platformMessageHandler.clipboardHasStrings();
+                  } else {
+                    hasStrings = platformMessageHandler.clipboardHasData(format);
+                  }
                   JSONObject response = new JSONObject();
                   response.put("value", hasStrings);
                   result.success(response);
@@ -563,6 +605,33 @@ public class PlatformChannel {
     boolean clipboardHasStrings();
 
     /**
+     * The Flutter application would like to receive raw binary data from the clipboard for the
+     * given MIME {@code format}.
+     */
+    @Nullable
+    default byte[] getClipboardBytes(@NonNull String format) {
+      return null;
+    }
+
+    /**
+     * The Flutter application would like to set raw binary {@code data} on the clipboard for the
+     * given MIME {@code format}, with an optional plain-text representation {@code text}.
+     */
+    default void setClipboardBytes(
+        @NonNull String format, @NonNull byte[] data, @Nullable String text) {}
+
+    /**
+     * The Flutter application would like to know if the clipboard currently contains data matching
+     * the given MIME {@code format}.
+     */
+    default boolean clipboardHasData(@NonNull String format) {
+      if (ClipboardContentFormat.PLAIN_TEXT.encodedName.equals(format)) {
+        return clipboardHasStrings();
+      }
+      return false;
+    }
+
+    /**
      * The Flutter application would like to share the given {@code text} using the Android standard
      * intent action named {@code Intent.ACTION_SEND}. See:
      * https://developer.android.com/reference/android/content/Intent.html#ACTION_SEND
@@ -785,10 +854,15 @@ public class PlatformChannel {
       throw new NoSuchFieldException("No such ClipboardContentFormat: " + encodedName);
     }
 
-    @NonNull private String encodedName;
+    @NonNull private final String encodedName;
 
     ClipboardContentFormat(@NonNull String encodedName) {
       this.encodedName = encodedName;
+    }
+
+    @NonNull
+    public String getEncodedName() {
+      return encodedName;
     }
   }
 }

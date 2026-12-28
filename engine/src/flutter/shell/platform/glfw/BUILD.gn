@@ -83,12 +83,24 @@ test_fixtures("flutter_glfw_fixtures") {
 
 executable("flutter_glfw_unittests") {
   testonly = true
-  sources = [ "system_utils_test.cc" ]
+  sources = [
+    "platform_handler.cc",
+    "platform_handler_unittests.cc",
+    "system_utils.cc",
+    "system_utils_test.cc",
+  ]
+  include_dirs = [ "//flutter/third_party/glfw/include" ]
+  configs +=
+      [ "//flutter/shell/platform/common:desktop_library_implementation" ]
   deps = [
-    ":flutter_glfw",
     ":flutter_glfw_fixtures",
+    ":flutter_glfw_headers",
+    "//flutter/shell/platform/common:common_cpp",
+    "//flutter/shell/platform/common/client_wrapper",
+    "//flutter/shell/platform/common/client_wrapper:client_wrapper_library_stubs",
     "//flutter/shell/platform/embedder:embedder_headers",
     "//flutter/testing",
+    "//flutter/third_party/rapidjson",
   ]
 }
 

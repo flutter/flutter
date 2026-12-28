@@ -1865,6 +1865,40 @@ extension type DomHTMLTextAreaElement._(JSObject _) implements DomHTMLElement {
 DomHTMLTextAreaElement createDomHTMLTextAreaElement() =>
     domDocument.createElement('textarea') as DomHTMLTextAreaElement;
 
+@JS('ClipboardItem')
+extension type DomClipboardItem._(JSObject _) implements JSObject {
+  external DomClipboardItem(JSObject items);
+
+  @JS('types')
+  external JSArray<JSString> get _types;
+  List<String> get types => _types.toDart.map((JSString s) => s.toDart).toList();
+
+  @JS('getType')
+  external JSPromise<JSAny?> _getType(String type);
+  Future<DomBlob> getType(String type) =>
+      _getType(type).toDart.then((JSAny? value) => value! as DomBlob);
+}
+
+DomClipboardItem createDomClipboardItem(Map<String, DomBlob> items) {
+  final jsItems = JSObject();
+  for (final MapEntry<String, DomBlob> entry in items.entries) {
+    jsItems[entry.key] = entry.value;
+  }
+  if (domWindow.has('ClipboardItem')) {
+    return DomClipboardItem(jsItems);
+  }
+  final fallback = JSObject();
+  fallback['types'] = items.keys.map((String k) => k.toJS).toList().toJS;
+  fallback['getType'] = ((JSString type) {
+    final DomBlob? blob = items[type.toDart];
+    if (blob == null) {
+      return Future<JSAny?>.error(StateError('Type not found: ${type.toDart}')).toJS;
+    }
+    return Future<JSAny?>.value(blob).toJS;
+  }).toJS;
+  return DomClipboardItem._(fallback);
+}
+
 @JS('Clipboard')
 extension type DomClipboard._(JSObject _) implements DomEventTarget {
   @JS('readText')
@@ -1875,6 +1909,15 @@ extension type DomClipboard._(JSObject _) implements DomEventTarget {
   @JS('writeText')
   external JSPromise<JSAny?> _writeText(String data);
   Future<dynamic> writeText(String data) => _writeText(data).toDart;
+
+  @JS('read')
+  external JSPromise<JSArray<DomClipboardItem>> _read();
+  Future<List<DomClipboardItem>> read() =>
+      _read().toDart.then((JSArray<DomClipboardItem> value) => value.toDart);
+
+  @JS('write')
+  external JSPromise<JSAny?> _write(JSArray<DomClipboardItem> data);
+  Future<void> write(List<DomClipboardItem> data) => _write(data.toJS).toDart;
 }
 
 @JS('UIEvent')
@@ -1984,6 +2027,15 @@ extension type DomBlob._(JSObject _) implements JSObject {
   external DomBlob.withOptions(JSArray<JSAny?> parts, JSAny options);
 
   external JSPromise<JSAny?> arrayBuffer();
+
+  Future<Uint8List> toUint8List() =>
+      arrayBuffer().toDart.then((JSAny? value) => (value! as JSArrayBuffer).toDart.asUint8List());
+}
+
+DomBlob createDomBlobFromBytes(Uint8List bytes, String type) {
+  final options = JSObject();
+  options['type'] = type.toJS;
+  return DomBlob.withOptions(<JSAny?>[bytes.toJS].toJS, options);
 }
 
 DomBlob createDomBlob(List<Object?> parts, [Map<String, dynamic>? options]) {

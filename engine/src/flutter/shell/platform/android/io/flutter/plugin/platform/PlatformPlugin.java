@@ -29,8 +29,11 @@ import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
 import io.flutter.Log;
 import io.flutter.embedding.engine.systemchannels.PlatformChannel;
+import java.io.ByteArrayOutputStream;
 import java.io.FileNotFoundException;
 import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 
 /** Android implementation of the platform plugin. */
@@ -149,6 +152,22 @@ public class PlatformPlugin {
         @Override
         public boolean clipboardHasStrings() {
           return PlatformPlugin.this.clipboardHasStrings();
+        }
+
+        @Override
+        public byte[] getClipboardBytes(@NonNull String format) {
+          return PlatformPlugin.this.getClipboardBytes(format);
+        }
+
+        @Override
+        public void setClipboardBytes(
+            @NonNull String format, @NonNull byte[] data, @Nullable String text) {
+          PlatformPlugin.this.setClipboardBytes(format, data, text);
+        }
+
+        @Override
+        public boolean clipboardHasData(@NonNull String format) {
+          return PlatformPlugin.this.clipboardHasData(format);
         }
 
         @Override
@@ -711,6 +730,139 @@ public class PlatformPlugin {
       return false;
     }
     return description.hasMimeType("text/*");
+  }
+
+  @Nullable
+  private byte[] getClipboardBytes(@NonNull String format) {
+    ClipboardManager clipboard =
+        (ClipboardManager) activity.getSystemService(Context.CLIPBOARD_SERVICE);
+    if (clipboard == null || !clipboard.hasPrimaryClip()) {
+      return null;
+    }
+
+    try {
+      ClipData clip = clipboard.getPrimaryClip();
+      if (clip == null || clip.getItemCount() == 0) {
+        return null;
+      }
+      ClipDescription description = clip.getDescription();
+      ClipData.Item item = clip.getItemAt(0);
+
+      Intent intent = item.getIntent();
+      if (intent != null && intent.hasExtra("data")) {
+        String intentFormat = intent.getStringExtra("format");
+        if (intentFormat != null
+            ? ClipDescription.compareMimeTypes(intentFormat, format)
+            : (description == null || description.hasMimeType(format))) {
+          return intent.getByteArrayExtra("data");
+        }
+      }
+
+      Uri itemUri = item.getUri();
+      if (itemUri != null) {
+        String uriScheme = itemUri.getScheme();
+        if (!"content".equals(uriScheme)) {
+          Log.w(
+              TAG,
+              "Clipboard item contains a Uri with scheme '" + uriScheme + "'that is unhandled.");
+          return null;
+        }
+        return readBytesFromContentUri(itemUri, format);
+      }
+
+      if ("text/html".equals(format) && item.getHtmlText() != null) {
+        return item.getHtmlText().getBytes(StandardCharsets.UTF_8);
+      }
+
+      if (format.startsWith("text/")
+          && item.getText() != null
+          && (description == null || description.hasMimeType(format))) {
+        return item.getText().toString().getBytes(StandardCharsets.UTF_8);
+      }
+    } catch (SecurityException e) {
+      Log.w(
+          TAG,
+          "Attempted to get clipboard data that requires additional permission(s).\n"
+              + "See the exception details for which permission(s) are required, and consider"
+              + " adding them to your Android Manifest as described in:\n"
+              + "https://developer.android.com/guide/topics/permissions/overview",
+          e);
+      return null;
+    } catch (FileNotFoundException e) {
+      Log.w(TAG, "Clipboard data was unable to be received from content URI.", e);
+      return null;
+    } catch (IOException e) {
+      Log.w(TAG, "Failed to read clipboard bytes from URI.", e);
+      return null;
+    }
+
+    return null;
+  }
+
+  @Nullable
+  private byte[] readBytesFromContentUri(@NonNull Uri itemUri, @NonNull String format)
+      throws IOException {
+    try (AssetFileDescriptor assetFileDescriptor =
+        activity.getContentResolver().openTypedAssetFileDescriptor(itemUri, format, null)) {
+      if (assetFileDescriptor == null) {
+        return null;
+      }
+      try (InputStream inputStream = assetFileDescriptor.createInputStream()) {
+        if (inputStream == null) {
+          return null;
+        }
+        ByteArrayOutputStream buffer = new ByteArrayOutputStream();
+        byte[] chunk = new byte[4096];
+        int bytesRead;
+        while ((bytesRead = inputStream.read(chunk)) > 0) {
+          buffer.write(chunk, 0, bytesRead);
+        }
+        return buffer.toByteArray();
+      }
+    }
+  }
+
+  private void setClipboardBytes(
+      @NonNull String format, @NonNull byte[] data, @Nullable String text) {
+    ClipboardManager clipboard =
+        (ClipboardManager) activity.getSystemService(Context.CLIPBOARD_SERVICE);
+    if (clipboard == null) {
+      return;
+    }
+    Intent intent = new Intent();
+    intent.putExtra("format", format);
+    intent.putExtra("data", data);
+    CharSequence itemText = text;
+    if (itemText == null && ClipDescription.MIMETYPE_TEXT_PLAIN.equals(format)) {
+      itemText = new String(data, StandardCharsets.UTF_8);
+    }
+    String[] mimeTypes =
+        (itemText != null && !ClipDescription.MIMETYPE_TEXT_PLAIN.equals(format))
+            ? new String[] {format, ClipDescription.MIMETYPE_TEXT_PLAIN}
+            : new String[] {format};
+    ClipDescription description = new ClipDescription("clipboard data", mimeTypes);
+    ClipData.Item item =
+        (itemText != null && ClipDescription.MIMETYPE_TEXT_HTML.equals(format))
+            ? new ClipData.Item(itemText, new String(data, StandardCharsets.UTF_8), intent, null)
+            : new ClipData.Item(itemText, intent, null);
+    ClipData clip = new ClipData(description, item);
+    clipboard.setPrimaryClip(clip);
+  }
+
+  private boolean clipboardHasData(@NonNull String format) {
+    if (PlatformChannel.ClipboardContentFormat.PLAIN_TEXT.getEncodedName().equals(format)) {
+      return clipboardHasStrings();
+    }
+    ClipboardManager clipboard =
+        (ClipboardManager) activity.getSystemService(Context.CLIPBOARD_SERVICE);
+    if (clipboard == null || !clipboard.hasPrimaryClip()) {
+      return false;
+    }
+    ClipDescription description = clipboard.getPrimaryClipDescription();
+    if (description == null) {
+      return false;
+    }
+    return description.hasMimeType(format);
   }
 
   private void share(@NonNull String text) {

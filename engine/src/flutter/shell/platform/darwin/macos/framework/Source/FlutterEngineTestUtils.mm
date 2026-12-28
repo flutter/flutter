@@ -22,12 +22,28 @@ FLUTTER_ASSERT_ARC
 
 @implementation FakePasteboard {
   NSString* _result;
+  NSMutableDictionary<NSPasteboardType, NSData*>* _dataByType;
+}
+
+- (instancetype)init {
+  self = [super init];
+  if (self) {
+    _dataByType = [[NSMutableDictionary alloc] init];
+  }
+  return self;
 }
 
 - (NSInteger)clearContents {
-  size_t changeCount = (_result != nil) ? 1 : 0;
+  size_t changeCount = (_result != nil || _dataByType.count > 0) ? 1 : 0;
   _result = nil;
+  [_dataByType removeAllObjects];
   return changeCount;
+}
+
+- (NSInteger)declareTypes:(NSArray<NSPasteboardType>*)newTypes owner:(nullable id)newOwner {
+  _result = nil;
+  [_dataByType removeAllObjects];
+  return 1;
 }
 
 - (NSString*)stringForType:(NSPasteboardType)dataType {
@@ -36,7 +52,31 @@ FLUTTER_ASSERT_ARC
 
 - (BOOL)setString:(NSString*)string forType:(NSPasteboardType)dataType {
   _result = string;
+  if (string != nil && dataType != nil) {
+    _dataByType[dataType] = [string dataUsingEncoding:NSUTF8StringEncoding];
+  }
   return YES;
+}
+
+- (NSData*)dataForType:(NSPasteboardType)dataType {
+  return _dataByType[dataType];
+}
+
+- (BOOL)setData:(NSData*)data forType:(NSPasteboardType)dataType {
+  if (!data || !dataType) {
+    return NO;
+  }
+  _dataByType[dataType] = [data copy];
+  return YES;
+}
+
+- (NSPasteboardType)availableTypeFromArray:(NSArray<NSPasteboardType>*)types {
+  for (NSPasteboardType type in types) {
+    if (_dataByType[type] != nil) {
+      return type;
+    }
+  }
+  return nil;
 }
 
 @end

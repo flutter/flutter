@@ -70,6 +70,40 @@ static NSString* const kEnhancedUserInterfaceKey = @"AXEnhancedUserInterface";
 /// Clipboard plain text format.
 constexpr char kTextPlainFormat[] = "text/plain";
 
+static NSPasteboardType PasteboardTypeForMIMEType(NSString* format) {
+  if (!format || [format isEqualToString:@(kTextPlainFormat)]) {
+    return NSPasteboardTypeString;
+  }
+  if ([format isEqualToString:@"image/png"]) {
+    return NSPasteboardTypePNG;
+  }
+  if ([format isEqualToString:@"image/tiff"]) {
+    return NSPasteboardTypeTIFF;
+  }
+  if ([format isEqualToString:@"application/pdf"] || [format isEqualToString:@"image/pdf"]) {
+    return NSPasteboardTypePDF;
+  }
+  if ([format isEqualToString:@"text/html"]) {
+    return NSPasteboardTypeHTML;
+  }
+  if ([format isEqualToString:@"text/rtf"] || [format isEqualToString:@"application/rtf"]) {
+    return NSPasteboardTypeRTF;
+  }
+  if ([format isEqualToString:@"image/jpeg"] || [format isEqualToString:@"image/jpg"]) {
+    return @"public.jpeg";
+  }
+  if ([format isEqualToString:@"image/gif"]) {
+    return @"com.compuserve.gif";
+  }
+  if ([format isEqualToString:@"image/bmp"]) {
+    return @"com.microsoft.bmp";
+  }
+  if ([format isEqualToString:@"image/webp"]) {
+    return @"org.webmproject.webp";
+  }
+  return format;
+}
+
 #pragma mark -
 
 // Records an active handler of the messenger (FlutterEngine) that listens to
@@ -182,11 +216,6 @@ constexpr char kTextPlainFormat[] = "text/plain";
  */
 - (void)setUpAccessibilityChannel;
 
-/**
- * Handles messages received from the Flutter engine on the _*Channel channels.
- */
-- (void)handleMethodCall:(FlutterMethodCall*)call result:(FlutterResult)result;
-
 @end
 
 #pragma mark -
@@ -295,12 +324,28 @@ constexpr char kTextPlainFormat[] = "text/plain";
   return [[NSPasteboard generalPasteboard] clearContents];
 }
 
+- (NSInteger)declareTypes:(NSArray<NSPasteboardType>*)newTypes owner:(nullable id)newOwner {
+  return [[NSPasteboard generalPasteboard] declareTypes:newTypes owner:newOwner];
+}
+
 - (NSString*)stringForType:(NSPasteboardType)dataType {
   return [[NSPasteboard generalPasteboard] stringForType:dataType];
 }
 
 - (BOOL)setString:(nonnull NSString*)string forType:(nonnull NSPasteboardType)dataType {
   return [[NSPasteboard generalPasteboard] setString:string forType:dataType];
+}
+
+- (NSData*)dataForType:(NSPasteboardType)dataType {
+  return [[NSPasteboard generalPasteboard] dataForType:dataType];
+}
+
+- (BOOL)setData:(nonnull NSData*)data forType:(nonnull NSPasteboardType)dataType {
+  return [[NSPasteboard generalPasteboard] setData:data forType:dataType];
+}
+
+- (NSPasteboardType)availableTypeFromArray:(NSArray<NSPasteboardType>*)types {
+  return [[NSPasteboard generalPasteboard] availableTypeFromArray:types];
 }
 
 @end
@@ -1602,7 +1647,7 @@ static void SetThreadPriority(FlutterThreadPriority priority) {
     [self setClipboardData:call.arguments];
     result(nil);
   } else if ([call.method isEqualToString:@"Clipboard.hasStrings"]) {
-    result(@{@"value" : @([self clipboardHasStrings])});
+    result(@{@"value" : @([self clipboardHasStrings:call.arguments])});
   } else if ([call.method isEqualToString:@"System.exitApplication"]) {
     if ([self terminationHandler] == nil) {
       // If the termination handler isn't set, then either we haven't
@@ -1630,24 +1675,116 @@ static void SetThreadPriority(FlutterThreadPriority priority) {
   }
 }
 
-- (NSDictionary*)getClipboardData:(NSString*)format {
+- (NSDictionary*)getClipboardData:(id)formatArg {
+  NSString* format = @(kTextPlainFormat);
+  if ([formatArg isKindOfClass:[NSString class]] && [(NSString*)formatArg length] > 0) {
+    format = (NSString*)formatArg;
+  } else if ([formatArg isKindOfClass:[NSDictionary class]]) {
+    id dictFormat = ((NSDictionary*)formatArg)[@"format"];
+    if ([dictFormat isKindOfClass:[NSString class]] && [(NSString*)dictFormat length] > 0) {
+      format = (NSString*)dictFormat;
+    }
+  }
   if ([format isEqualToString:@(kTextPlainFormat)]) {
     NSString* stringInPasteboard = [self.pasteboard stringForType:NSPasteboardTypeString];
     return stringInPasteboard == nil ? nil : @{@"text" : stringInPasteboard};
   }
-  return nil;
+  NSPasteboardType pasteboardType = PasteboardTypeForMIMEType(format);
+  NSData* dataInPasteboard = [self.pasteboard dataForType:pasteboardType];
+  if (dataInPasteboard == nil && [format isEqualToString:@"image/png"]) {
+    NSData* tiffData = [self.pasteboard dataForType:NSPasteboardTypeTIFF];
+    if (tiffData != nil) {
+      NSBitmapImageRep* imageRep = [NSBitmapImageRep imageRepWithData:tiffData];
+      if (imageRep != nil) {
+        dataInPasteboard = [imageRep representationUsingType:NSBitmapImageFileTypePNG
+                                                  properties:@{}];
+      }
+    }
+  }
+  if (dataInPasteboard == nil) {
+    return nil;
+  }
+  return @{@"data" : [dataInPasteboard base64EncodedStringWithOptions:0]};
 }
 
 - (void)setClipboardData:(NSDictionary*)data {
-  NSString* text = data[@"text"];
-  [self.pasteboard clearContents];
-  if (text && ![text isEqual:[NSNull null]]) {
+  if (![data isKindOfClass:[NSDictionary class]]) {
+    return;
+  }
+  id rawText = data[@"text"];
+  NSString* text = [rawText isKindOfClass:[NSString class]] ? (NSString*)rawText : nil;
+  id rawData = data[@"data"];
+  NSString* format = data[@"format"];
+  if (![format isKindOfClass:[NSString class]] || format.length == 0) {
+    format = @(kTextPlainFormat);
+  }
+  NSData* bytesData = nil;
+  if (rawData && ![rawData isEqual:[NSNull null]]) {
+    if ([rawData isKindOfClass:[FlutterStandardTypedData class]]) {
+      bytesData = ((FlutterStandardTypedData*)rawData).data;
+    } else if ([rawData isKindOfClass:[NSData class]]) {
+      bytesData = (NSData*)rawData;
+    } else if ([rawData isKindOfClass:[NSString class]]) {
+      bytesData = [[NSData alloc] initWithBase64EncodedString:(NSString*)rawData options:0];
+    } else if ([rawData isKindOfClass:[NSArray class]]) {
+      NSArray* byteList = (NSArray*)rawData;
+      NSMutableData* mutableData = [NSMutableData dataWithCapacity:byteList.count];
+      for (id item in byteList) {
+        if ([item isKindOfClass:[NSNumber class]]) {
+          uint8_t byte = [((NSNumber*)item) unsignedCharValue];
+          [mutableData appendBytes:&byte length:1];
+        }
+      }
+      bytesData = mutableData;
+    }
+  }
+  NSPasteboardType pasteboardType = PasteboardTypeForMIMEType(format);
+  NSMutableArray<NSPasteboardType>* typesToDeclare = [NSMutableArray array];
+  if (bytesData != nil) {
+    [typesToDeclare addObject:pasteboardType];
+  }
+  if (text != nil && ![typesToDeclare containsObject:NSPasteboardTypeString]) {
+    [typesToDeclare addObject:NSPasteboardTypeString];
+  }
+  if (typesToDeclare.count == 0) {
+    [self.pasteboard clearContents];
+    return;
+  }
+  [self.pasteboard declareTypes:typesToDeclare owner:nil];
+  if (bytesData != nil) {
+    [self.pasteboard setData:bytesData forType:pasteboardType];
+  }
+  if (text != nil) {
     [self.pasteboard setString:text forType:NSPasteboardTypeString];
   }
 }
 
 - (BOOL)clipboardHasStrings {
-  return [self.pasteboard stringForType:NSPasteboardTypeString].length > 0;
+  return [self clipboardHasStrings:nil];
+}
+
+- (BOOL)clipboardHasStrings:(id)args {
+  NSString* format = @(kTextPlainFormat);
+  if ([args isKindOfClass:[NSString class]] && [(NSString*)args length] > 0) {
+    format = (NSString*)args;
+  } else if ([args isKindOfClass:[NSDictionary class]]) {
+    id dictFormat = ((NSDictionary*)args)[@"format"];
+    if ([dictFormat isKindOfClass:[NSString class]] && [(NSString*)dictFormat length] > 0) {
+      format = (NSString*)dictFormat;
+    }
+  }
+  if ([format isEqualToString:@(kTextPlainFormat)]) {
+    return [self.pasteboard stringForType:NSPasteboardTypeString].length > 0;
+  }
+  NSPasteboardType pasteboardType = PasteboardTypeForMIMEType(format);
+  NSMutableArray<NSPasteboardType>* types = [NSMutableArray arrayWithObject:pasteboardType];
+  if ([format isEqualToString:@"image/png"]) {
+    [types addObject:NSPasteboardTypeTIFF];
+  }
+  if ([self.pasteboard availableTypeFromArray:types] != nil) {
+    return YES;
+  }
+  return [self.pasteboard dataForType:pasteboardType].length > 0;
 }
 
 - (std::vector<std::string>)switches {

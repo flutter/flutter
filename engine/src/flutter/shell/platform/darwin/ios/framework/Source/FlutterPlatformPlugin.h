@@ -20,6 +20,7 @@
 - (void)showTranslateViewControllerForTerm:(NSString*)term;
 @end
 
+#ifdef __cplusplus
 namespace flutter {
 
 extern const char* const kOrientationUpdateNotificationName;
@@ -28,5 +29,6 @@ extern const char* const kOverlayStyleUpdateNotificationName;
 extern const char* const kOverlayStyleUpdateNotificationKey;
 
 }  // namespace flutter
+#endif  // __cplusplus
 
 #endif  // FLUTTER_SHELL_PLATFORM_DARWIN_IOS_FRAMEWORK_SOURCE_FLUTTERPLATFORMPLUGIN_H_

@@ -7,6 +7,11 @@
 
 #include <GLFW/glfw3.h>
 
+#include <cstdint>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
 #include "flutter/shell/platform/common/client_wrapper/include/flutter/binary_messenger.h"
 #include "flutter/shell/platform/common/client_wrapper/include/flutter/method_channel.h"
 #include "flutter/shell/platform/glfw/public/flutter_glfw.h"
@@ -31,6 +36,9 @@ class PlatformHandler {
 
   // A reference to the GLFW window, if any. Null in headless mode.
   GLFWwindow* window_;
+
+  // Rich clipboard data keyed by MIME format.
+  std::unordered_map<std::string, std::vector<uint8_t>> clipboard_data_;
 };
 
 }  // namespace flutter

@@ -48,6 +48,11 @@ typedef struct {
   void (*system_initialization_complete)(gpointer user_data);
   void (*system_sound_play)(const gchar* type, gpointer user_data);
   void (*system_navigator_pop)(gpointer user_data);
+  FlMethodResponse* (*clipboard_set_bytes)(FlMethodCall* method_call,
+                                           const uint8_t* data,
+                                           size_t data_length,
+                                           const gchar* format,
+                                           gpointer user_data);
 } FlPlatformChannelVTable;
 
 /**
@@ -95,6 +100,10 @@ void fl_platform_channel_respond_system_exit_application(
 
 void fl_platform_channel_respond_clipboard_get_data(FlMethodCall* method_call,
                                                     const gchar* text);
+
+void fl_platform_channel_respond_clipboard_get_bytes(FlMethodCall* method_call,
+                                                     const uint8_t* data,
+                                                     size_t data_length);
 
 void fl_platform_channel_respond_clipboard_has_strings(
     FlMethodCall* method_call,
