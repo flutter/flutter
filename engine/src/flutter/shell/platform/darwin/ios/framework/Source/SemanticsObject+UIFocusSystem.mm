@@ -91,9 +91,21 @@ static void ClearPendingFocusTarget(SemanticsObject* object) {
   }
 }
 
-// Whether `object` is still attached to the semantics tree of its bridge.
+// Whether `object` is still attached to the semantics tree of its bridge,
+// with consistent parent/child links all the way to the root node.
 static BOOL IsAttached(SemanticsObject* object) {
-  return object.bridge && RootOf(object).uid == kRootNodeId;
+  if (!object || !object.bridge) {
+    return NO;
+  }
+  SemanticsObject* current = object;
+  while (current.parent) {
+    SemanticsObject* parent = current.parent;
+    if ([parent.children indexOfObjectIdenticalTo:current] == NSNotFound) {
+      return NO;
+    }
+    current = parent;
+  }
+  return current.uid == kRootNodeId;
 }
 
 // The pending Tab navigation target of `object`'s bridge, or nil if there is
@@ -108,28 +120,96 @@ static SemanticsObject* PendingFocusTarget(SemanticsObject* object) {
   return target;
 }
 
-static void CollectFocusable(SemanticsObject* object, NSMutableArray<SemanticsObject*>* result) {
+static BOOL IsTabFocusable(SemanticsObject* object) {
   // A scrollable is represented in the focus system by its scroll view, which
   // cannot be focused, so it is never a valid Tab target.
-  if (object.focusItem == object && [object canBecomeFocused]) {
-    [result addObject:object];
+  return object && object.focusItem == object && [object canBecomeFocused];
+}
+
+// The first focusable node in `object`'s subtree in pre-order traversal, or nil.
+static SemanticsObject* FirstFocusableInSubtree(SemanticsObject* object) {
+  if (IsTabFocusable(object)) {
+    return object;
   }
   for (SemanticsObject* child in object.children) {
-    CollectFocusable(child, result);
+    SemanticsObject* found = FirstFocusableInSubtree(child);
+    if (found) {
+      return found;
+    }
   }
+  return nil;
+}
+
+// The last focusable node in `object`'s subtree in pre-order traversal, or nil.
+static SemanticsObject* LastFocusableInSubtree(SemanticsObject* object) {
+  NSArray<SemanticsObject*>* children = object.children;
+  for (NSUInteger i = children.count; i > 0; i--) {
+    SemanticsObject* found = LastFocusableInSubtree(children[i - 1]);
+    if (found) {
+      return found;
+    }
+  }
+  return IsTabFocusable(object) ? object : nil;
 }
 
 // The next (or previous) focusable object after `object` in the framework's
 // semantics traversal order, wrapping around at either end.
 static SemanticsObject* FocusableNeighbor(SemanticsObject* object, BOOL forward) {
-  NSMutableArray<SemanticsObject*>* focusable = [NSMutableArray array];
-  CollectFocusable(RootOf(object), focusable);
-  NSUInteger index = [focusable indexOfObjectIdenticalTo:object];
-  if (index == NSNotFound) {
+  if (!IsAttached(object) || !IsTabFocusable(object)) {
     return nil;
   }
-  NSUInteger count = focusable.count;
-  return focusable[(index + (forward ? 1 : count - 1)) % count];
+  if (forward) {
+    // In pre-order, `object`'s descendants come immediately after `object`.
+    for (SemanticsObject* child in object.children) {
+      SemanticsObject* found = FirstFocusableInSubtree(child);
+      if (found) {
+        return found;
+      }
+    }
+    // Otherwise walk up and check following siblings of each ancestor.
+    SemanticsObject* current = object;
+    while (current.parent) {
+      SemanticsObject* parent = current.parent;
+      NSArray<SemanticsObject*>* siblings = parent.children;
+      NSUInteger index = [siblings indexOfObjectIdenticalTo:current];
+      if (index == NSNotFound) {
+        return nil;
+      }
+      for (NSUInteger i = index + 1; i < siblings.count; i++) {
+        SemanticsObject* found = FirstFocusableInSubtree(siblings[i]);
+        if (found) {
+          return found;
+        }
+      }
+      current = parent;
+    }
+    // Reached the end of the tree; wrap around to the first focusable item.
+    return FirstFocusableInSubtree(current);
+  }
+
+  // Backward: walk up, checking preceding siblings' subtrees (in reverse
+  // pre-order) and then each ancestor itself.
+  SemanticsObject* current = object;
+  while (current.parent) {
+    SemanticsObject* parent = current.parent;
+    NSArray<SemanticsObject*>* siblings = parent.children;
+    NSUInteger index = [siblings indexOfObjectIdenticalTo:current];
+    if (index == NSNotFound) {
+      return nil;
+    }
+    for (NSUInteger i = index; i > 0; i--) {
+      SemanticsObject* found = LastFocusableInSubtree(siblings[i - 1]);
+      if (found) {
+        return found;
+      }
+    }
+    if (IsTabFocusable(parent)) {
+      return parent;
+    }
+    current = parent;
+  }
+  // Reached the start of the tree; wrap around to the last focusable item.
+  return LastFocusableInSubtree(current);
 }
 
 // Requests a focus update to the pending target.
@@ -138,11 +218,12 @@ static void RequestFocusToPendingTarget(SemanticsObject* target) {
     return;  // Superseded, completed, or removed.
   }
   // A focus update request only takes effect if the requesting environment
-  // contains the focused item. Request it from the root, whose
+  // contains the focused item. Request it from the root's focus item (which is
+  // the scroll view if the root is scrollable), whose
   // preferredFocusEnvironments returns the pending target.
-  SemanticsObject* root = RootOf(target);
-  UIFocusSystem* focusSystem = [UIFocusSystem focusSystemForEnvironment:root];
-  [focusSystem requestFocusUpdateToEnvironment:root];
+  id<UIFocusEnvironment> rootEnvironment = RootOf(target).focusItem;
+  UIFocusSystem* focusSystem = [UIFocusSystem focusSystemForEnvironment:rootEnvironment];
+  [focusSystem requestFocusUpdateToEnvironment:rootEnvironment];
   [focusSystem updateFocusIfNeeded];
   // The focus update has been committed (or refused), so do not keep
   // redirecting later focus updates to the target.
@@ -189,33 +270,51 @@ static void MoveFocusTo(SemanticsObject* target) {
     return YES;
   }
 
+  // Only intercept linear Tab / Shift+Tab navigation; let UIKit handle
+  // directional arrow-key moves (Up/Down/Left/Right) and programmatic updates
+  // (UIFocusHeadingNone).
+  //
+  // UIKit sends UIFocusHeadingNext for Tab and UIFocusHeadingPrevious for
+  // Shift+Tab. When it believes focus is at the edge of the visible items in a
+  // scrollable and tries to wrap around early, it sends UIFocusHeadingFirst
+  // (for Tab) or UIFocusHeadingLast (for Shift+Tab) instead. Treat those as
+  // forward/backward Tab moves so offscreen items are not skipped.
+  const UIFocusHeading kDirectionalHeadings =
+      UIFocusHeadingUp | UIFocusHeadingDown | UIFocusHeadingLeft | UIFocusHeadingRight;
+  const UIFocusHeading kForwardTabHeadings = UIFocusHeadingNext | UIFocusHeadingFirst;
+  const UIFocusHeading kBackwardTabHeadings = UIFocusHeadingPrevious | UIFocusHeadingLast;
   UIFocusHeading heading = context.focusHeading;
-  // One of them will be yes if this is a tab navigation.
-  BOOL forward = (heading & (UIFocusHeadingNext | UIFocusHeadingFirst)) != 0;
-  BOOL backward = (heading & (UIFocusHeadingPrevious | UIFocusHeadingLast)) != 0;
-  if (forward == backward) {
-    // This is not a tab or shift-tab command. Let system handle it.
+  if ((heading & kDirectionalHeadings) != 0) {
+    // Directional (arrow-key) focus update. Let system handle it.
+    return YES;
+  }
+  BOOL isForward = (heading & kForwardTabHeadings) != 0;
+  BOOL isBackward = (heading & kBackwardTabHeadings) != 0;
+  if (!isForward && !isBackward) {
+    // Non-Tab (for example, programmatic UIFocusHeadingNone) update. Let system handle it.
+    return YES;
+  }
+  if (isForward && isBackward) {
+    // Ambiguous heading combining forward and backward bits. Let system handle it.
     return YES;
   }
   id<UIFocusItem> proposed = context.nextFocusedItem;
-  if (proposed && !([(NSObject*)proposed isKindOfClass:[SemanticsObject class]] &&
+  if (proposed && !([proposed isKindOfClass:[SemanticsObject class]] &&
                     ((SemanticsObject*)proposed).bridge == bridge)) {
     // The next focus is not in the same flutter view. Let system handle it.
     return YES;
   }
 
   SemanticsObject* pending = PendingFocusTarget(self);
-  SemanticsObject* expected = FocusableNeighbor(pending ?: self, forward);
+  SemanticsObject* expected = FocusableNeighbor(pending ?: self, isForward);
   if (!expected || (!pending && proposed == expected)) {
     // System picked the same target as we expected. Let system handle it.
     return YES;
   }
 
-  // FKA tabs picked a wrong item. This can happen if it think the next
-  // item is too far off the screen and would wrap around to the beginning
-  // or end of the focusable items on screen.
-  //
-  // Veto the update and manually shift focus to the correct target.
+  // FKA Tab picked the wrong item (for example, wrapping early because the
+  // next item is offscreen). Veto the update and request a follow-up update
+  // from the root, whose preferredFocusEnvironments points to `expected`.
   MoveFocusTo(expected);
   return NO;
 }
@@ -438,7 +537,7 @@ static void MoveFocusTo(SemanticsObject* target) {
 }
 
 - (NSArray<id<UIFocusEnvironment>>*)preferredFocusEnvironments {
-  return nil;
+  return self.semanticsObject.preferredFocusEnvironments;
 }
 
 - (NSArray<id<UIFocusItem>>*)focusItemsInRect:(CGRect)rect {

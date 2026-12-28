@@ -36,6 +36,13 @@ NS_ASSUME_NONNULL_BEGIN
 - (nullable id)accessibilityContainer;
 - (nullable id)_accessibilityHitTest:(CGPoint)point withEvent:(nullable UIEvent*)event;
 
+/// Updates `contentOffset` to match the framework's scroll position.
+///
+/// Direct calls to `setContentOffset:`, `setContentOffset:animated:`, and
+/// `scrollRectToVisible:animated:` are ignored so that UIKit cannot move this
+/// mirror scroll view out of sync with the framework.
+- (void)setContentOffsetFromFramework:(CGPoint)contentOffset;
+
 @end
 NS_ASSUME_NONNULL_END
 #endif  // FLUTTER_SHELL_PLATFORM_DARWIN_IOS_FRAMEWORK_SOURCE_FLUTTERSEMANTICSSCROLLVIEW_H_

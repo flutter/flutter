@@ -2374,11 +2374,216 @@ static id MockFocusContext(id previous, id next, UIFocusHeading heading) {
       shouldUpdateFocusInContext:MockFocusContext(buttons[1], buttons[0], UIFocusHeadingDown)]);
   XCTAssertTrue([buttons[1]
       shouldUpdateFocusInContext:MockFocusContext(buttons[1], buttons[0], UIFocusHeadingNone)]);
+  XCTAssertTrue([buttons[1]
+      shouldUpdateFocusInContext:MockFocusContext(buttons[1], buttons[0],
+                                                  UIFocusHeadingUp | UIFocusHeadingNext)]);
+  XCTAssertTrue([buttons[1]
+      shouldUpdateFocusInContext:MockFocusContext(buttons[1], buttons[0],
+                                                  UIFocusHeadingNext | UIFocusHeadingPrevious)]);
+  XCTAssertTrue([buttons[1]
+      shouldUpdateFocusInContext:MockFocusContext(buttons[1], buttons[0],
+                                                  UIFocusHeadingFirst | UIFocusHeadingLast)]);
+  XCTAssertTrue([buttons[1]
+      shouldUpdateFocusInContext:MockFocusContext(buttons[1], buttons[0],
+                                                  UIFocusHeadingNext | UIFocusHeadingLast)]);
   // Only the item losing focus decides.
   XCTAssertTrue([buttons[0]
       shouldUpdateFocusInContext:MockFocusContext(buttons[1], buttons[0], UIFocusHeadingFirst)]);
   XCTAssertEqual(mock->observations.size(), (size_t)0);
   XCTAssertNil(root.preferredFocusEnvironments);
+}
+
+- (void)testTabDoesNotVetoDetachedFocusedNode {
+  flutter::testing::MockAccessibilityBridge* mock = new flutter::testing::MockAccessibilityBridge();
+  fml::WeakPtrFactory<flutter::AccessibilityBridgeIos> factory(mock);
+  NSArray<SemanticsObject*>* buttons;
+  SemanticsObject* root = BuildTabNavigationTree(factory.GetWeakPtr(), &buttons);
+
+  // Directly detached node: parent is nil and uid != kRootNodeId.
+  SemanticsObject* detachedLeaf = buttons[2];
+  buttons[0].parent.children = @[ buttons[0], buttons[1] ];
+  XCTAssertTrue([detachedLeaf
+      shouldUpdateFocusInContext:MockFocusContext(detachedLeaf, buttons[0], UIFocusHeadingNext)]);
+  XCTAssertNil(root.preferredFocusEnvironments);
+
+  // Detached ancestor container: child still points to container, but container
+  // is no longer attached to root(0).
+  SemanticsObject* scrollable = buttons[0].parent;
+  root.children = @[];
+  XCTAssertTrue([buttons[0]
+      shouldUpdateFocusInContext:MockFocusContext(buttons[0], buttons[1], UIFocusHeadingNext)]);
+  XCTAssertNil(root.preferredFocusEnvironments);
+  (void)scrollable;
+}
+
+- (void)testTabRedirectsWhenRootIsScrollable {
+  flutter::testing::MockAccessibilityBridge* mock = new flutter::testing::MockAccessibilityBridge();
+  fml::WeakPtrFactory<flutter::AccessibilityBridgeIos> factory(mock);
+  fml::WeakPtr<flutter::AccessibilityBridgeIos> bridge = factory.GetWeakPtr();
+
+  FlutterScrollableSemanticsObject* root =
+      [[FlutterScrollableSemanticsObject alloc] initWithBridge:bridge uid:0];
+  flutter::SemanticsNode rootNode;
+  rootNode.id = 0;
+  rootNode.flags.hasImplicitScrolling = true;
+  rootNode.scrollPosition = 0;
+  [root setSemanticsNode:&rootNode];
+
+  SemanticsObject* button1 = [[SemanticsObject alloc] initWithBridge:bridge uid:1];
+  SemanticsObject* button2 = [[SemanticsObject alloc] initWithBridge:bridge uid:2];
+  flutter::SemanticsNode node1;
+  node1.id = 1;
+  node1.actions = static_cast<int32_t>(flutter::SemanticsAction::kTap);
+  [button1 setSemanticsNode:&node1];
+  flutter::SemanticsNode node2;
+  node2.id = 2;
+  node2.actions = static_cast<int32_t>(flutter::SemanticsAction::kTap);
+  node2.flags.isHidden = true;
+  [button2 setSemanticsNode:&node2];
+  root.children = @[ button1, button2 ];
+
+  id focusSystem = OCMClassMock([UIFocusSystem class]);
+  OCMStub(ClassMethod([focusSystem focusSystemForEnvironment:root.scrollView]))
+      .andReturn(focusSystem);
+  __block NSArray* redirect = nil;
+  XCTestExpectation* expectation = [self expectationWithDescription:@"updateFocusIfNeeded called"];
+  OCMStub([focusSystem requestFocusUpdateToEnvironment:root.scrollView]);
+  OCMStub([focusSystem updateFocusIfNeeded]).andDo(^(NSInvocation* invocation) {
+    redirect = root.scrollView.preferredFocusEnvironments;
+    [expectation fulfill];
+  });
+
+  XCTAssertFalse(
+      [button1 shouldUpdateFocusInContext:MockFocusContext(button1, button1, UIFocusHeadingFirst)]);
+  XCTAssertEqualObjects(root.scrollView.preferredFocusEnvironments, @[ button2 ]);
+
+  [self waitForExpectationsWithTimeout:1.0 handler:nil];
+  XCTAssertEqualObjects(redirect, @[ button2 ]);
+  OCMVerify([focusSystem requestFocusUpdateToEnvironment:root.scrollView]);
+  OCMVerify([focusSystem updateFocusIfNeeded]);
+  XCTAssertNil(root.scrollView.preferredFocusEnvironments);
+  [focusSystem stopMocking];
+}
+
+- (void)testTabTraversalHandlesFocusableRoot {
+  flutter::testing::MockAccessibilityBridge* mock = new flutter::testing::MockAccessibilityBridge();
+  fml::WeakPtrFactory<flutter::AccessibilityBridgeIos> factory(mock);
+  fml::WeakPtr<flutter::AccessibilityBridgeIos> bridge = factory.GetWeakPtr();
+
+  SemanticsObject* root = [[SemanticsObject alloc] initWithBridge:bridge uid:0];
+  SemanticsObject* child = [[SemanticsObject alloc] initWithBridge:bridge uid:1];
+  root.children = @[ child ];
+
+  flutter::SemanticsNode focusableNode;
+  focusableNode.actions = static_cast<int32_t>(flutter::SemanticsAction::kTap);
+  [root setSemanticsNode:&focusableNode];
+  [child setSemanticsNode:&focusableNode];
+
+  // Forward: root -> child -> root.
+  XCTAssertFalse(
+      [root shouldUpdateFocusInContext:MockFocusContext(root, root, UIFocusHeadingNext)]);
+  XCTAssertEqualObjects(root.preferredFocusEnvironments, @[ child ]);
+  mock->SetPendingFocusTarget(nil);
+
+  // Backward from child -> root; backward from root -> child.
+  XCTAssertFalse(
+      [child shouldUpdateFocusInContext:MockFocusContext(child, child, UIFocusHeadingPrevious)]);
+  XCTAssertEqualObjects(root.preferredFocusEnvironments, @[ root ]);
+  mock->SetPendingFocusTarget(nil);
+
+  XCTAssertFalse(
+      [root shouldUpdateFocusInContext:MockFocusContext(root, root, UIFocusHeadingLast)]);
+  XCTAssertEqualObjects(root.preferredFocusEnvironments, @[ child ]);
+}
+
+- (void)testTabTraversalHandlesNestedSubtreesAndFocusableAncestors {
+  // Tree:
+  //   root(0)
+  //     ├── groupA(1, focusable)
+  //     │     ├── nonFocusable(2)
+  //     │     └── childA(3, focusable)
+  //     └── groupB(4, not focusable)
+  //           └── childB(5, focusable)
+  // Expected pre-order traversal: [groupA, childA, childB].
+  flutter::testing::MockAccessibilityBridge* mock = new flutter::testing::MockAccessibilityBridge();
+  fml::WeakPtrFactory<flutter::AccessibilityBridgeIos> factory(mock);
+  fml::WeakPtr<flutter::AccessibilityBridgeIos> bridge = factory.GetWeakPtr();
+
+  SemanticsObject* root = [[SemanticsObject alloc] initWithBridge:bridge uid:0];
+  SemanticsObject* groupA = [[SemanticsObject alloc] initWithBridge:bridge uid:1];
+  SemanticsObject* nonFocusable = [[SemanticsObject alloc] initWithBridge:bridge uid:2];
+  SemanticsObject* childA = [[SemanticsObject alloc] initWithBridge:bridge uid:3];
+  SemanticsObject* groupB = [[SemanticsObject alloc] initWithBridge:bridge uid:4];
+  SemanticsObject* childB = [[SemanticsObject alloc] initWithBridge:bridge uid:5];
+  root.children = @[ groupA, groupB ];
+  groupA.children = @[ nonFocusable, childA ];
+  groupB.children = @[ childB ];
+
+  flutter::SemanticsNode focusableNode;
+  focusableNode.actions = static_cast<int32_t>(flutter::SemanticsAction::kTap);
+  [groupA setSemanticsNode:&focusableNode];
+  [childA setSemanticsNode:&focusableNode];
+  [childB setSemanticsNode:&focusableNode];
+
+  // Forward: groupA -> childA (descendant) -> childB (cousin) -> groupA (wrap).
+  XCTAssertFalse(
+      [groupA shouldUpdateFocusInContext:MockFocusContext(groupA, childB, UIFocusHeadingNext)]);
+  XCTAssertEqualObjects(root.preferredFocusEnvironments, @[ childA ]);
+  mock->SetPendingFocusTarget(nil);
+
+  XCTAssertFalse(
+      [childA shouldUpdateFocusInContext:MockFocusContext(childA, groupA, UIFocusHeadingNext)]);
+  XCTAssertEqualObjects(root.preferredFocusEnvironments, @[ childB ]);
+  mock->SetPendingFocusTarget(nil);
+
+  XCTAssertFalse(
+      [childB shouldUpdateFocusInContext:MockFocusContext(childB, childA, UIFocusHeadingFirst)]);
+  XCTAssertEqualObjects(root.preferredFocusEnvironments, @[ groupA ]);
+  mock->SetPendingFocusTarget(nil);
+
+  // Backward: groupA -> childB (wrap) -> childA (cousin) -> groupA (focusable ancestor).
+  XCTAssertFalse(
+      [groupA shouldUpdateFocusInContext:MockFocusContext(groupA, childA, UIFocusHeadingLast)]);
+  XCTAssertEqualObjects(root.preferredFocusEnvironments, @[ childB ]);
+  mock->SetPendingFocusTarget(nil);
+
+  XCTAssertFalse(
+      [childB shouldUpdateFocusInContext:MockFocusContext(childB, groupA, UIFocusHeadingPrevious)]);
+  XCTAssertEqualObjects(root.preferredFocusEnvironments, @[ childA ]);
+  mock->SetPendingFocusTarget(nil);
+
+  XCTAssertFalse(
+      [childA shouldUpdateFocusInContext:MockFocusContext(childA, childB, UIFocusHeadingPrevious)]);
+  XCTAssertEqualObjects(root.preferredFocusEnvironments, @[ groupA ]);
+  mock->SetPendingFocusTarget(nil);
+
+  // Non-focusable current item lets UIKit handle the update.
+  XCTAssertTrue([nonFocusable
+      shouldUpdateFocusInContext:MockFocusContext(nonFocusable, childA, UIFocusHeadingNext)]);
+  XCTAssertNil(root.preferredFocusEnvironments);
+}
+
+- (void)testTabTraversalWithSingleFocusableItemWrapsToSelf {
+  flutter::testing::MockAccessibilityBridge* mock = new flutter::testing::MockAccessibilityBridge();
+  fml::WeakPtrFactory<flutter::AccessibilityBridgeIos> factory(mock);
+  fml::WeakPtr<flutter::AccessibilityBridgeIos> bridge = factory.GetWeakPtr();
+
+  SemanticsObject* root = [[SemanticsObject alloc] initWithBridge:bridge uid:0];
+  SemanticsObject* only = [[SemanticsObject alloc] initWithBridge:bridge uid:1];
+  root.children = @[ only ];
+
+  flutter::SemanticsNode focusableNode;
+  focusableNode.actions = static_cast<int32_t>(flutter::SemanticsAction::kTap);
+  [only setSemanticsNode:&focusableNode];
+
+  // Forward and backward both resolve to `only`.
+  XCTAssertFalse([only shouldUpdateFocusInContext:MockFocusContext(only, nil, UIFocusHeadingNext)]);
+  XCTAssertEqualObjects(root.preferredFocusEnvironments, @[ only ]);
+  mock->SetPendingFocusTarget(nil);
+
+  XCTAssertFalse(
+      [only shouldUpdateFocusInContext:MockFocusContext(only, nil, UIFocusHeadingPrevious)]);
+  XCTAssertEqualObjects(root.preferredFocusEnvironments, @[ only ]);
 }
 
 - (void)testShouldUpdateFocusDoesNothingWhenVoiceOverIsRunning {
@@ -2479,15 +2684,19 @@ static id MockFocusContext(id previous, id next, UIFocusHeading heading) {
   XCTAssertTrue([itemsInRect containsObject:child2]);
 }
 
-- (void)testFocusEngineScrollingIsCancelled {
+- (void)testFocusEngineScrollingIsCancelledAndSystemOffsetWritesAreIgnored {
   // The framework scrolls focused items into view, so the focus engine's own
-  // scrolling of the mirror UIScrollView is cancelled and not forwarded.
+  // scrolling of the mirror UIScrollView is cancelled and UIKit cannot directly
+  // mutate its contentOffset.
   fml::WeakPtrFactory<flutter::AccessibilityBridgeIos> factory(
       new flutter::testing::MockAccessibilityBridge());
   fml::WeakPtr<flutter::testing::MockAccessibilityBridge> bridge = factory.GetWeakPtr();
   FlutterScrollableSemanticsObject* scrollable =
       [[FlutterScrollableSemanticsObject alloc] initWithBridge:bridge uid:5];
-  scrollable.scrollView.contentOffset = CGPointMake(0, 100);
+  scrollable.scrollView.frame = CGRectMake(0, 0, 100, 200);
+  scrollable.scrollView.contentSize = CGSizeMake(100, 1000);
+  [scrollable.scrollView setContentOffsetFromFramework:CGPointMake(0, 100)];
+  XCTAssertTrue(CGPointEqualToPoint(scrollable.scrollView.contentOffset, CGPointMake(0, 100)));
   bridge->observations.clear();
 
   CGPoint target = CGPointMake(0, 456);
@@ -2496,8 +2705,23 @@ static id MockFocusContext(id previous, id next, UIFocusHeading heading) {
                                targetContentOffset:&target];
   XCTAssertTrue(CGPointEqualToPoint(target, CGPointMake(0, 100)));
 
+  // UIKit-initiated scroll offset mutations are no-ops and do not dispatch
+  // semantics actions.
   scrollable.scrollView.contentOffset = CGPointMake(0, 200);
+  XCTAssertTrue(CGPointEqualToPoint(scrollable.scrollView.contentOffset, CGPointMake(0, 100)));
+  [scrollable.scrollView setContentOffset:CGPointMake(0, 300) animated:NO];
+  XCTAssertTrue(CGPointEqualToPoint(scrollable.scrollView.contentOffset, CGPointMake(0, 100)));
+  [scrollable.scrollView setContentOffset:CGPointMake(0, 300) animated:YES];
+  XCTAssertTrue(CGPointEqualToPoint(scrollable.scrollView.contentOffset, CGPointMake(0, 100)));
+  [scrollable.scrollView scrollRectToVisible:CGRectMake(0, 500, 100, 50) animated:NO];
+  XCTAssertTrue(CGPointEqualToPoint(scrollable.scrollView.contentOffset, CGPointMake(0, 100)));
+  [scrollable.scrollView scrollRectToVisible:CGRectMake(0, 500, 100, 50) animated:YES];
+  XCTAssertTrue(CGPointEqualToPoint(scrollable.scrollView.contentOffset, CGPointMake(0, 100)));
   XCTAssertEqual(bridge->observations.size(), (size_t)0);
+
+  // Subsequent framework updates still apply.
+  [scrollable.scrollView setContentOffsetFromFramework:CGPointMake(0, 250)];
+  XCTAssertTrue(CGPointEqualToPoint(scrollable.scrollView.contentOffset, CGPointMake(0, 250)));
 }
 
 - (void)testFocusItemFrameIgnoresUnforwardedScrollViewOffset {
@@ -2528,11 +2752,17 @@ static id MockFocusContext(id previous, id next, UIFocusHeading heading) {
 
   // After a framework update, the frame is in content coordinates.
   const CGFloat frameworkOffsetY = scrollable.scrollView.contentOffset.y;
+  XCTAssertGreaterThan(frameworkOffsetY, 0);
   XCTAssertEqualWithAccuracy(child.frame.origin.y, 500 + frameworkOffsetY, kFloatCompareEpsilon);
   const CGRect frameBefore = child.frame;
 
-  // The focus engine scrolls the scroll view, without a framework update.
-  scrollable.scrollView.contentOffset = CGPointMake(0, frameworkOffsetY + 200);
+  // Even if the scroll view's bounds origin diverges without a framework
+  // update, child.frame continues to follow the framework's reported offset.
+  CGRect bounds = scrollable.scrollView.bounds;
+  bounds.origin.y = frameworkOffsetY + 200;
+  scrollable.scrollView.bounds = bounds;
+  XCTAssertEqualWithAccuracy(scrollable.scrollView.contentOffset.y, frameworkOffsetY + 200,
+                             kFloatCompareEpsilon);
   XCTAssertTrue(CGRectEqualToRect(child.frame, frameBefore));
 }
 

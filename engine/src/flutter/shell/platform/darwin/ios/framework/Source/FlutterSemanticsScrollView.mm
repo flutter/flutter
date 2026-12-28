@@ -9,7 +9,9 @@
 
 FLUTTER_ASSERT_ARC
 
-@implementation FlutterSemanticsScrollView
+@implementation FlutterSemanticsScrollView {
+  BOOL _isUpdatingContentOffsetFromFramework;
+}
 
 - (instancetype)initWithSemanticsObject:(SemanticsObject*)semanticsObject {
   self = [super initWithFrame:CGRectZero];
@@ -162,6 +164,28 @@ FLUTTER_ASSERT_ARC
     }
   }
   return NSNotFound;
+}
+
+- (void)setContentOffsetFromFramework:(CGPoint)contentOffset {
+  BOOL wasUpdating = _isUpdatingContentOffsetFromFramework;
+  _isUpdatingContentOffsetFromFramework = YES;
+  [super setContentOffset:contentOffset animated:NO];
+  _isUpdatingContentOffsetFromFramework = wasUpdating;
+}
+
+- (void)setContentOffset:(CGPoint)contentOffset {
+  // Ignore UIKit-initiated offset updates; only the framework drives scrolling.
+  if (_isUpdatingContentOffsetFromFramework) {
+    [super setContentOffset:contentOffset];
+  }
+}
+
+- (void)setContentOffset:(CGPoint)contentOffset animated:(BOOL)animated {
+  // Ignore UIKit-initiated offset updates; only the framework drives scrolling.
+}
+
+- (void)scrollRectToVisible:(CGRect)rect animated:(BOOL)animated {
+  // Ignore UIKit-initiated scroll requests; only the framework drives scrolling.
 }
 
 - (void)scrollViewWillEndDragging:(UIScrollView*)scrollView
