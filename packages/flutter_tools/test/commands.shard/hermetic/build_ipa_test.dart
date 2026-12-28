@@ -1245,6 +1245,40 @@ void main() {
     expect(fakeProcessManager, hasNoRemainingExpectations);
   });
 
+  for (final (description, source, warning) in <(String, String?, String)>[
+    ('is missing', null, 'is missing'),
+    ('has non-list images', '{"images": {}, "info": {"version": 1}}', 'Expected "images"'),
+    ('has non-object info', '{"images": [], "info": []}', 'Expected "info"'),
+    ('has a non-integer version', '{"info": {"version": "1"}}', 'Expected "version"'),
+    ('has a non-object image', '{"images": [null], "info": {"version": 1}}', 'image entries'),
+    (
+      'has a non-string filename',
+      '{"images": [{"filename": 1}], "info": {"version": 1}}',
+      'strings',
+    ),
+  ]) {
+    test('Warns when app icon Contents.json $description and exports the IPA', () async {
+      const directoryPath = 'ios/Runner/Assets.xcassets/AppIcon.appiconset';
+      final contentsPath = '$directoryPath/Contents.json';
+      createMinimalMockProjectFiles();
+      fileSystem.directory(directoryPath).createSync(recursive: true);
+      if (source != null) {
+        fileSystem.file(contentsPath).writeAsStringSync(source);
+      }
+      fakeProcessManager.addCommands(<FakeCommand>[
+        setUpFakeXcodeBuildHandler(),
+        exportArchiveCommand(exportOptionsPlist: _exportOptionsPlist),
+      ]);
+
+      final BuildCommand command = createBuildCommand();
+      await createTestCommandRunner(command).run(<String>['build', 'ipa', '--no-pub']);
+
+      expect(logger.warningText, contains(contentsPath));
+      expect(logger.warningText, contains(warning));
+      expect(fakeProcessManager, hasNoRemainingExpectations);
+    });
+  }
+
   test('Validate template app icons with conflicts', () async {
     const projectIconContentsJsonPath =
         'ios/Runner/Assets.xcassets/AppIcon.appiconset/Contents.json';

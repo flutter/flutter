@@ -208,8 +208,8 @@ class BuildIOSArchiveCommand extends _BuildIOSSubCommand {
   ///
   /// Set [requiresSize] to true for app icons and false for launch images.
   ///
-  /// If the JSON is malformed or its root is not an object, this method
-  /// warns and returns an empty map so IPA export can continue.
+  /// If the file is missing or contains malformed JSON or invalid field types,
+  /// this method warns and returns an empty map so IPA export can continue.
   Map<_ImageAssetFileKey, String> _parseImageAssetContentsJson(
     String contentsJsonDirName, {
     required bool requiresSize,
@@ -219,6 +219,10 @@ class BuildIOSArchiveCommand extends _BuildIOSSubCommand {
       return <_ImageAssetFileKey, String>{};
     }
     final File contentsJsonFile = contentsJsonDirectory.childFile('Contents.json');
+    if (!contentsJsonFile.existsSync()) {
+      logger.printWarning('Asset catalog file "${contentsJsonFile.path}" is missing.');
+      return <_ImageAssetFileKey, String>{};
+    }
     final Object? contents;
     try {
       contents = json.decode(contentsJsonFile.readAsStringSync());
@@ -229,28 +233,43 @@ class BuildIOSArchiveCommand extends _BuildIOSSubCommand {
       );
       return <_ImageAssetFileKey, String>{};
     }
-    if (contents is! Map<String, dynamic>) {
-      logger.printWarning(
-        'Invalid JSON structure in "${contentsJsonFile.path}". '
-        'Expected a JSON object.',
-      );
+    Map<_ImageAssetFileKey, String> invalidStructure(String reason) {
+      logger.printWarning('Invalid JSON structure in "${contentsJsonFile.path}". $reason');
       return <_ImageAssetFileKey, String>{};
     }
-    final List<dynamic> images = contents['images'] as List<dynamic>? ?? <dynamic>[];
-    final Map<String, dynamic> info =
-        contents['info'] as Map<String, dynamic>? ?? <String, dynamic>{};
-    if ((info['version'] as int?) != 1) {
+
+    if (contents is! Map<String, Object?>) {
+      return invalidStructure('Expected a JSON object.');
+    }
+    final Object? images = contents['images'];
+    if (images is! List<Object?>?) {
+      return invalidStructure('Expected "images" to be a list.');
+    }
+    final Object? info = contents['info'];
+    if (info is! Map<String, Object?>?) {
+      return invalidStructure('Expected "info" to be an object.');
+    }
+    final Object? version = info?['version'];
+    if (version is! int?) {
+      return invalidStructure('Expected "version" to be an integer.');
+    }
+    if (version != 1) {
       // Skips validation for unknown format.
       return <_ImageAssetFileKey, String>{};
     }
 
     final iconInfo = <_ImageAssetFileKey, String>{};
-    for (final dynamic image in images) {
-      final imageMap = image as Map<String, dynamic>;
-      final idiom = imageMap['idiom'] as String?;
-      final size = imageMap['size'] as String?;
-      final scale = imageMap['scale'] as String?;
-      final fileName = imageMap['filename'] as String?;
+    for (final image in images ?? const <Object?>[]) {
+      if (image is! Map<String, Object?>) {
+        return invalidStructure('Expected image entries to be objects.');
+      }
+      final Object? idiom = image['idiom'];
+      final Object? size = image['size'];
+      final Object? scale = image['scale'];
+      final Object? fileName = image['filename'];
+      if (idiom is! String? || size is! String? || scale is! String? || fileName is! String?) {
+        return invalidStructure('Expected image idiom, size, scale, and filename to be strings.');
+      }
 
       // requiresSize must match the actual presence of size in json.
       if (requiresSize != (size != null) || idiom == null || scale == null || fileName == null) {
