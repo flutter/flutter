@@ -3335,6 +3335,59 @@ void _testVerticalScrolling() {
     expect(message, expectedOffset);
   });
 
+  void updateVerticalScrollable({required double scrollPosition, required double scrollExtentMax}) {
+    final builder = ui.SemanticsUpdateBuilder();
+    updateNode(
+      builder,
+      flags: const ui.SemanticsFlags(hasImplicitScrolling: true),
+      actions: 0 | ui.SemanticsAction.scrollUp.index | ui.SemanticsAction.scrollDown.index,
+      scrollPosition: scrollPosition,
+      scrollExtentMax: scrollExtentMax,
+      transform: Matrix4.identity().toFloat64(),
+      rect: const ui.Rect.fromLTRB(0, 0, 50, 100),
+    );
+    owner().updateSemantics(builder.build());
+  }
+
+  test('scrolls past the old extent when the extent grows in the same update', () async {
+    semantics()
+      ..debugOverrideTimestampFunction(() => _testTime)
+      ..semanticsEnabled = true;
+
+    addTearDown(() async {
+      semantics().semanticsEnabled = false;
+    });
+
+    updateVerticalScrollable(scrollPosition: 0, scrollExtentMax: 100);
+    updateVerticalScrollable(scrollPosition: 200, scrollExtentMax: 200);
+
+    final SemanticsObject scrollable = owner().debugSemanticsTree![0]!;
+    expect(scrollable.element.scrollTop, 200);
+    expect(scrollable.verticalScrollAdjustment, 200);
+  });
+
+  test('does not send a scroll action when the extent shrinks below the position', () async {
+    final actions = <ui.SemanticsActionEvent>[];
+    ui.PlatformDispatcher.instance.onSemanticsActionEvent = actions.add;
+
+    semantics()
+      ..debugOverrideTimestampFunction(() => _testTime)
+      ..semanticsEnabled = true;
+
+    addTearDown(() async {
+      semantics().semanticsEnabled = false;
+    });
+
+    updateVerticalScrollable(scrollPosition: 200, scrollExtentMax: 200);
+    updateVerticalScrollable(scrollPosition: 100, scrollExtentMax: 100);
+
+    final SemanticsObject scrollable = owner().debugSemanticsTree![0]!;
+    expect(scrollable.element.scrollTop, 100);
+
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+    expect(actions, isEmpty);
+  });
+
   test('scrollable switches to pointer event mode on a wheel event', () async {
     final actionLog = <ui.SemanticsActionEvent>[];
     ui.PlatformDispatcher.instance.onSemanticsActionEvent = actionLog.add;

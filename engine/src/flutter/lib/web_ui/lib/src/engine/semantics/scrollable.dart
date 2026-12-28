@@ -59,7 +59,7 @@ class SemanticScrollable extends SemanticRole {
       }
 
       _previousDomScrollPosition = _domScrollPosition;
-      _updateScrollableState();
+      _updateScrollAdjustments();
       semanticsObject.recomputePositionAndSize();
       semanticsObject.updateChildrenPositionAndSize();
 
@@ -150,15 +150,16 @@ class SemanticScrollable extends SemanticRole {
     }
 
     semanticsObject.owner.addOneTimePostUpdateCallback(() {
+      _updateScrollOverflowSize();
       if (_canScroll) {
         final double? scrollPosition = semanticsObject.scrollPosition;
         assert(scrollPosition != null);
         if (scrollPosition != _domScrollPosition) {
           element.scrollTop = scrollPosition!;
-          _previousDomScrollPosition = _domScrollPosition;
         }
+        _previousDomScrollPosition = _domScrollPosition;
       }
-      _updateScrollableState();
+      _updateScrollAdjustments();
       semanticsObject.recomputePositionAndSize();
       semanticsObject.updateChildrenPositionAndSize();
     });
@@ -205,7 +206,7 @@ class SemanticScrollable extends SemanticRole {
     }
   }
 
-  void _updateScrollableState() {
+  void _updateScrollOverflowSize() {
     // This value is arbitrary.
     final ui.Rect? rect = semanticsObject.rect;
     if (rect == null) {
@@ -229,23 +230,30 @@ class SemanticScrollable extends SemanticRole {
         // account in the scrollable elements scrollHeight.
         ..width = '1px'
         ..height = '${scrollExtentTotal.toStringAsFixed(1)}px';
-      semanticsObject
-        ..verticalScrollAdjustment = element.scrollTop
-        ..horizontalScrollAdjustment = 0.0;
     } else if (semanticsObject.isHorizontalScrollContainer) {
       _scrollOverflowElement!.style
         ..width = '${scrollExtentTotal.toStringAsFixed(1)}px'
         // The cross axis size should be non-zero so it is taken into
         // account in the scrollable elements scrollHeight.
         ..height = '1px';
-      semanticsObject
-        ..verticalScrollAdjustment = 0.0
-        ..horizontalScrollAdjustment = element.scrollLeft;
     } else {
       _scrollOverflowElement!.style
         ..transform = 'translate(0px,0px)'
         ..width = '0px'
         ..height = '0px';
+    }
+  }
+
+  void _updateScrollAdjustments() {
+    if (semanticsObject.isVerticalScrollContainer) {
+      semanticsObject
+        ..verticalScrollAdjustment = element.scrollTop
+        ..horizontalScrollAdjustment = 0.0;
+    } else if (semanticsObject.isHorizontalScrollContainer) {
+      semanticsObject
+        ..verticalScrollAdjustment = 0.0
+        ..horizontalScrollAdjustment = element.scrollLeft;
+    } else {
       _resetScrollOffsets();
     }
   }
