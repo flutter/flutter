@@ -26,6 +26,8 @@
 
 namespace flutter {
 
+class AndroidPerformanceHintManager;
+
 class AndroidSurfaceFactoryImpl : public AndroidSurfaceFactory {
  public:
   AndroidSurfaceFactoryImpl(const std::shared_ptr<AndroidContext>& context,
@@ -55,7 +57,11 @@ class PlatformViewAndroid final : public PlatformView {
   PlatformViewAndroid(PlatformView::Delegate& delegate,
                       const flutter::TaskRunners& task_runners,
                       const std::shared_ptr<PlatformViewAndroidJNI>& jni_facade,
-                      AndroidRenderingAPI rendering_api);
+                      AndroidRenderingAPI rendering_api,
+                      std::weak_ptr<AndroidPerformanceHintManager>
+                          ui_performance_hint_manager = {},
+                      std::weak_ptr<AndroidPerformanceHintManager>
+                          raster_performance_hint_manager = {});
 
   //----------------------------------------------------------------------------
   /// @brief      Creates a new PlatformViewAndroid but using an existing
@@ -66,7 +72,11 @@ class PlatformViewAndroid final : public PlatformView {
       PlatformView::Delegate& delegate,
       const flutter::TaskRunners& task_runners,
       const std::shared_ptr<PlatformViewAndroidJNI>& jni_facade,
-      const std::shared_ptr<flutter::AndroidContext>& android_context);
+      const std::shared_ptr<flutter::AndroidContext>& android_context,
+      std::weak_ptr<AndroidPerformanceHintManager> ui_performance_hint_manager =
+          {},
+      std::weak_ptr<AndroidPerformanceHintManager>
+          raster_performance_hint_manager = {});
 
   ~PlatformViewAndroid() override;
 
@@ -139,6 +149,8 @@ class PlatformViewAndroid final : public PlatformView {
   const std::shared_ptr<PlatformViewAndroidJNI> jni_facade_;
   std::shared_ptr<AndroidContext> android_context_;
   std::shared_ptr<AndroidSurfaceFactoryImpl> surface_factory_;
+  std::weak_ptr<AndroidPerformanceHintManager> ui_performance_hint_manager_;
+  std::weak_ptr<AndroidPerformanceHintManager> raster_performance_hint_manager_;
 
   PlatformViewAndroidDelegate platform_view_android_delegate_;
 

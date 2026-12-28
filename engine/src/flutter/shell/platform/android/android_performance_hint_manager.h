@@ -59,6 +59,10 @@ class AndroidPerformanceHintManager {
   /// system property value indicate that ADPF should be enabled.
   static bool ShouldUseAdpf(int api_level, std::string_view hwui_prop);
 
+  /// Returns true if the current device meets the runtime prerequisites for
+  /// ADPF (API 35+ and `debug.hwui.use_hint_manager` enabled).
+  static bool IsSupportedOnDevice();
+
   /// Creates an ADPF session for `tids` with the given initial frame budget in
   /// nanoseconds. Returns nullptr if arguments are invalid, the device is
   /// below API 35, HWUI disables ADPF, `libandroid.so` or any required ADPF

@@ -4,7 +4,9 @@
 
 #include "flutter/shell/platform/android/vsync_waiter_android.h"
 
+#include <atomic>
 #include <cmath>
+#include <cstdint>
 #include <utility>
 
 #include "flutter/common/task_runners.h"
@@ -12,6 +14,7 @@
 #include "flutter/fml/platform/android/jni_util.h"
 #include "flutter/fml/platform/android/scoped_java_ref.h"
 #include "flutter/fml/trace_event.h"
+#include "flutter/shell/platform/android/android_performance_hint_manager.h"
 #include "impeller/toolkit/android/choreographer.h"
 
 namespace flutter {
@@ -19,11 +22,55 @@ namespace flutter {
 static fml::jni::ScopedJavaGlobalRef<jclass>* g_vsync_waiter_class = nullptr;
 static jmethodID g_async_wait_for_vsync_method_ = nullptr;
 static std::atomic_uint g_refresh_rate_ = 60;
+// Incremented on the first valid OnUpdateRefreshRate() call and whenever the
+// truncated refresh rate changes (0 = uninitialized, so the 60 Hz default does
+// not overwrite a shell's initial JNI-derived target). Keying per-waiter
+// caching on generation avoids ABA misses when spawned VsyncWaiterAndroid
+// instances share ADPF sessions.
+static std::atomic<uint64_t> g_refresh_rate_generation_{0};
 
-VsyncWaiterAndroid::VsyncWaiterAndroid(const flutter::TaskRunners& task_runners)
-    : VsyncWaiter(task_runners) {}
+VsyncWaiterAndroid::VsyncWaiterAndroid(
+    const flutter::TaskRunners& task_runners,
+    std::weak_ptr<AndroidPerformanceHintManager> ui_performance_hint_manager,
+    std::weak_ptr<AndroidPerformanceHintManager>
+        raster_performance_hint_manager)
+    : VsyncWaiter(task_runners),
+      ui_performance_hint_manager_(std::move(ui_performance_hint_manager)),
+      raster_performance_hint_manager_(
+          std::move(raster_performance_hint_manager)) {}
 
 VsyncWaiterAndroid::~VsyncWaiterAndroid() = default;
+
+void VsyncWaiterAndroid::NotifyPerformanceHintManagers() {
+  const uint64_t generation =
+      g_refresh_rate_generation_.load(std::memory_order_acquire);
+  if (generation == 0 ||
+      generation == last_notified_generation_.load(std::memory_order_relaxed)) {
+    return;
+  }
+  const unsigned int refresh_rate =
+      g_refresh_rate_.load(std::memory_order_relaxed);
+  // Mark this generation handled before calling UpdateTargetWorkDuration so a
+  // transient non-EPIPE IPC error does not retry on every vsync until the next
+  // refresh-rate change.
+  last_notified_generation_.store(generation, std::memory_order_relaxed);
+  if (refresh_rate == 0) {
+    return;
+  }
+  auto ui_hint = ui_performance_hint_manager_.lock();
+  auto raster_hint = raster_performance_hint_manager_.lock();
+  if (!ui_hint && !raster_hint) {
+    return;
+  }
+  const int64_t target_duration_ns =
+      static_cast<int64_t>(1e9 / static_cast<double>(refresh_rate));
+  if (ui_hint) {
+    ui_hint->UpdateTargetWorkDuration(target_duration_ns);
+  }
+  if (raster_hint) {
+    raster_hint->UpdateTargetWorkDuration(target_duration_ns);
+  }
+}
 
 // |VsyncWaiter|
 void VsyncWaiterAndroid::AwaitVSync() {
@@ -58,6 +105,9 @@ void VsyncWaiterAndroid::AwaitVSync() {
       );
     });
   }
+  // Notify after registering the vsync callback so a refresh-rate transition
+  // IPC cannot delay scheduling the next frame.
+  NotifyPerformanceHintManagers();
 }
 
 // static
@@ -114,11 +164,31 @@ void VsyncWaiterAndroid::ConsumePendingCallback(
 }
 
 // static
+void VsyncWaiterAndroid::UpdateRefreshRateForTesting(float refresh_rate) {
+  OnUpdateRefreshRate(nullptr, nullptr, refresh_rate);
+}
+
+// static
+void VsyncWaiterAndroid::ResetRefreshRateForTesting() {
+  g_refresh_rate_generation_.store(0, std::memory_order_release);
+  g_refresh_rate_.store(60, std::memory_order_relaxed);
+}
+
+// static
 void VsyncWaiterAndroid::OnUpdateRefreshRate(JNIEnv* env,
                                              jclass jcaller,
                                              jfloat refresh_rate) {
-  FML_DCHECK(refresh_rate > 0);
-  g_refresh_rate_ = static_cast<uint>(refresh_rate);
+  if (!std::isfinite(refresh_rate) || refresh_rate < 1.0f ||
+      refresh_rate > 1e9f) {
+    return;
+  }
+  const unsigned int rate = static_cast<unsigned int>(refresh_rate);
+  const unsigned int prev =
+      g_refresh_rate_.exchange(rate, std::memory_order_relaxed);
+  if (prev != rate ||
+      g_refresh_rate_generation_.load(std::memory_order_relaxed) == 0) {
+    g_refresh_rate_generation_.fetch_add(1, std::memory_order_release);
+  }
 }
 
 // static
