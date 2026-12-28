@@ -21,7 +21,6 @@ import 'build_system/tools/asset_transformer.dart';
 import 'build_system/tools/shader_compiler.dart';
 import 'cache.dart';
 import 'compile.dart';
-import 'context/tool_context.dart';
 import 'convert.dart' show base64, utf8;
 import 'version.dart';
 import 'vmservice.dart';
@@ -45,8 +44,7 @@ abstract interface class WebAssetServerContext
         FileSystemProvider,
         FlutterVersionProvider,
         LoggerProvider,
-        PlatformProvider,
-        ToolContextProvider {}
+        PlatformProvider {}
 
 /// Dependencies required by web [DevFS] implementations.
 abstract interface class WebDevFSContext implements DevFSContext, WebAssetServerContext {}

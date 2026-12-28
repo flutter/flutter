@@ -152,7 +152,7 @@ dependencies:
   path_provider_linux: 2.2.3
   path_provider_platform_interface: 2.1.3
   path_provider_windows: 2.3.1
-  petitparser: 7.3.0
+  petitparser: 7.4.0
   platform: 3.2.0
   plugin_platform_interface: 2.1.8
   pool: 1.5.3
@@ -222,4 +222,4 @@ dependencies:
 dev_dependencies:
   ffigen: 23.0.0
 
-# PUBSPEC CHECKSUM: pq6cge
+# PUBSPEC CHECKSUM: pnptn7

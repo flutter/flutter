@@ -795,9 +795,14 @@ Please delete ${cacheDir.path} and re-run your command to re-download the Dart S
   }
 
   /// Returns the list of artifacts that need updating from [requiredArtifacts].
+  ///
+  /// When [force] is `true`, it will update the artifact even if it's already up to date. For
+  /// example, "flutter build swift-package --remote" may force re-download the artifacts if
+  /// the initial download's [EngineCachedArtifact.onBinaryArchiveExtracted] failed.
   Future<List<ArtifactSet>> _collectArtifactsToUpdate(
-    Set<DevelopmentArtifact> requiredArtifacts,
-  ) async {
+    Set<DevelopmentArtifact> requiredArtifacts, {
+    bool force = false,
+  }) async {
     final artifactsToUpdate = <ArtifactSet>[];
     final bool isLocalEngine = _isLocalEngineBuilder();
 
@@ -812,7 +817,7 @@ Please delete ${cacheDir.path} and re-run your command to re-download the Dart S
         );
         continue;
       }
-      if (await artifact.isUpToDate(_fileSystem)) {
+      if (!force && await artifact.isUpToDate(_fileSystem)) {
         continue;
       }
       artifactsToUpdate.add(artifact);
@@ -821,12 +826,23 @@ Please delete ${cacheDir.path} and re-run your command to re-download the Dart S
   }
 
   /// Update the cache to contain all `requiredArtifacts`.
-  Future<void> updateAll(Set<DevelopmentArtifact> requiredArtifacts, {bool offline = false}) async {
+  ///
+  /// When [force] is `true`, it will update the artifact even if it's already up to date. For
+  /// example, "flutter build swift-package --remote" may force re-download the artifacts if
+  /// the initial download's [EngineCachedArtifact.onBinaryArchiveExtracted] failed.
+  Future<void> updateAll(
+    Set<DevelopmentArtifact> requiredArtifacts, {
+    bool offline = false,
+    bool force = false,
+  }) async {
     if (!_lockEnabled) {
       return;
     }
 
-    final List<ArtifactSet> artifactsToUpdate = await _collectArtifactsToUpdate(requiredArtifacts);
+    final List<ArtifactSet> artifactsToUpdate = await _collectArtifactsToUpdate(
+      requiredArtifacts,
+      force: force,
+    );
 
     if (artifactsToUpdate.isEmpty) {
       return;

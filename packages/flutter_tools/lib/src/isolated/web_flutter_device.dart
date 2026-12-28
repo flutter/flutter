@@ -762,13 +762,7 @@ class WebFlutterDevice extends FlutterDevice {
             renderer: _webConfig.renderer,
             deprecatedJsInterop: buildInfo.deprecatedJsInterop,
           );
-    final webBuilder = WebBuilder(
-      analytics: runner.analytics,
-      buildSystem: runner.buildSystem,
-      buildTargets: runner.buildTargets,
-      featureFlags: runner.featureFlags,
-      toolContext: context.toolContext,
-    );
+    final webBuilder = WebBuilder(context: runner.webCompileContext);
     await webBuilder.buildWeb(
       _flutterProject,
       runner.target,
