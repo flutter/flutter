@@ -1898,7 +1898,7 @@ For example, neither of the following is allowed:
 
 ```dart
 // lib/src/widgets/internal_route.dart (not exported by lib/widgets.dart)
-import 'package:meta/meta.dart';
+import 'package:flutter/foundation.dart';
 
 // Internal cache shared across route files in widgets.
 @internal
@@ -1954,7 +1954,7 @@ class Device {
 
 ```dart
 // lib/src/widgets/_device_stub.dart
-import 'package:meta/meta.dart';
+import 'package:flutter/foundation.dart';
 
 // Conditional-import fallback implementation for Device.
 @internal
@@ -1969,7 +1969,7 @@ class DeviceImplementation {
 
 ```dart
 // lib/src/widgets/_device_io.dart
-import 'package:meta/meta.dart';
+import 'package:flutter/foundation.dart';
 
 // Native dart:io implementation for Device.
 @internal
@@ -1986,7 +1986,7 @@ class DeviceImplementation {
 
 ```dart
 // lib/src/widgets/_device_web.dart
-import 'package:meta/meta.dart';
+import 'package:flutter/foundation.dart';
 
 // Web implementation for Device.
 @internal
