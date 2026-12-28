@@ -16,7 +16,7 @@ final class PlatformViewInfo {
   let view: any FlutterPlatformView
 
   /// The view that wraps `view.view()` and intercepts its touches.
-  let touchInterceptor: FlutterTouchInterceptingView
+  let touchInterceptor: TouchInterceptingView
 
   /// The view at the root of the platform view's hierarchy, which clips it.
   let rootView: UIView
@@ -30,10 +30,10 @@ final class PlatformViewInfo {
   /// cases, so that the platform view is composited in the next frame that includes it:
   /// * when the platform view is removed from the Flutter view
   /// * when the Flutter view changes
-  var lastCompositedLayer: FlutterPlatformViewLayer?
+  var lastCompositedLayer: PlatformViewLayer?
 
   init(
-    view: any FlutterPlatformView, touchInterceptor: FlutterTouchInterceptingView,
+    view: any FlutterPlatformView, touchInterceptor: TouchInterceptingView,
     rootView: UIView
   ) {
     self.view = view

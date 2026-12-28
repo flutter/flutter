@@ -9,7 +9,6 @@ import 'package:flutter_tools/src/base/io.dart';
 import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/build_info.dart';
-import 'package:flutter_tools/src/isolated/mustache_template.dart';
 import 'package:flutter_tools/src/project.dart';
 import 'package:flutter_tools/src/test/flutter_web_platform.dart';
 import 'package:flutter_tools/src/web/chrome.dart';
@@ -20,6 +19,7 @@ import 'package:shelf/shelf.dart' as shelf;
 import '../../src/common.dart';
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart';
+import '../../src/test_runner_contexts.dart';
 
 void main() {
   for (final style in <FileSystemStyle>[FileSystemStyle.posix, FileSystemStyle.windows]) {
@@ -54,21 +54,22 @@ void main() {
           treeShakeIcons: false,
         ),
         chromiumLauncher: chromiumLauncher,
+        context: TestFlutterWebPlatformContext(
+          toolContext: FakeToolContext(
+            artifacts: artifacts,
+            fs: fileSystem,
+            logger: logger,
+            processManager: processManager,
+          ),
+        ),
         crossOriginIsolation: false,
         flutterProject: FlutterProject.fromDirectoryTest(projectDirectory),
         flutterTesterBinPath: artifacts.getArtifactPath(Artifact.flutterTester),
-        toolContext: FakeToolContext(
-          artifacts: artifacts,
-          fs: fileSystem,
-          logger: logger,
-          processManager: processManager,
-        ),
         useWasm: false,
         webMemoryFS: WebMemoryFS(),
         webRenderer: WebRendererMode.canvaskit,
         serverFactory: () async => server,
         testPackageUri: Uri.parse('test'),
-        templateRenderer: const MustacheTemplateRenderer(),
       );
       try {
         for (final relativePath in <String>[

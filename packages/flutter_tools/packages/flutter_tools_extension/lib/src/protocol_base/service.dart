@@ -233,6 +233,13 @@ abstract base class ToolExtensionService {
 }
 
 /// Represents the capabilities and supported service namespaces reported by an extension.
+///
+/// The host tool caches the reported [services] and [supportedPlatforms]
+/// alongside the compiled `.dill` kernel and uses them to decide whether to
+/// spawn the isolate on subsequent invocations. Extensions must report static
+/// [services] lists and [supportedPlatforms] sets rather than varying them
+/// dynamically at runtime based on environment variables, configuration, or
+/// host state.
 @immutable
 class ToolExtensionCapabilities {
   /// Creates [ToolExtensionCapabilities] listing supported [services],

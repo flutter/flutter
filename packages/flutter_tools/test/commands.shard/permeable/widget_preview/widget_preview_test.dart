@@ -33,6 +33,7 @@ import 'package:flutter_tools/src/features.dart';
 import 'package:flutter_tools/src/hook_runner.dart';
 import 'package:flutter_tools/src/isolated/build_targets.dart';
 import 'package:flutter_tools/src/isolated/mustache_template.dart';
+import 'package:flutter_tools/src/macos/xcode.dart';
 import 'package:flutter_tools/src/project.dart';
 import 'package:flutter_tools/src/resident_runner.dart';
 import 'package:flutter_tools/src/template.dart';
@@ -394,14 +395,12 @@ void main() {
       analytics: fakeAnalytics,
       deviceManager: fakeDeviceManager,
       featureFlags: resolvedFeatureFlags,
-      pub: pub,
-      templateLocator: TemplateLocator(flutterRoot: flutterRoot),
       toolContext: toolContext,
     );
     runner.addCommand(
       createWidgetPreviewCommand(
         analytics: fakeAnalytics,
-        deviceManager: runner.deviceManager,
+        deviceManager: fakeDeviceManager,
         featureFlags: resolvedFeatureFlags,
         pub: pub,
         toolContext: toolContext,
@@ -900,7 +899,6 @@ List<_i1.WidgetPreview> previews() => [
         fakeAnalytics,
         toolContext,
         TestFeatureFlags(isWebEnabled: true),
-        pub,
       );
 
       final startCommand =
@@ -1103,6 +1101,12 @@ class _TestWidgetPreviewCommandContext extends TestFlutterCommandContext
 
   @override
   TemplateRenderer get templateRenderer => const MustacheTemplateRenderer();
+
+  @override
+  AnsiTerminal get terminal => toolContext.terminal;
+
+  @override
+  late final Xcode xcode = FakeXcode();
 
   @override
   late final VisualStudio visualStudio = _FakeVisualStudio();

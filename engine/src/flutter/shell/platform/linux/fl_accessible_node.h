@@ -43,7 +43,11 @@ struct _FlAccessibleNodeClass {
   void (*set_transform)(FlAccessibleNode* node,
                         const FlutterTransformation* transform);
   void (*set_flags)(FlAccessibleNode* node, FlutterSemanticsFlags* flags);
-  void (*set_actions)(FlAccessibleNode* node, FlutterSemanticsAction actions);
+  void (*set_actions)(
+      FlAccessibleNode* node,
+      FlutterSemanticsAction actions,
+      const FlutterSemanticsCustomAction2* const* custom_actions,
+      size_t custom_actions_length);
   void (*set_value)(FlAccessibleNode* node, const gchar* value);
   void (*set_text_selection)(FlAccessibleNode* node, gint base, gint extent);
   void (*set_text_direction)(FlAccessibleNode* node,
@@ -152,11 +156,17 @@ void fl_accessible_node_set_flags(FlAccessibleNode* node,
  * fl_accessible_node_set_actions:
  * @node: an #FlAccessibleNode.
  * @actions: the actions this node can perform.
+ * @custom_actions: the custom actions this node can perform, including those
+ * that describe standard actions.
+ * @custom_actions_length: the number of custom actions.
  *
  * Sets the actions that this node can perform.
  */
-void fl_accessible_node_set_actions(FlAccessibleNode* node,
-                                    FlutterSemanticsAction actions);
+void fl_accessible_node_set_actions(
+    FlAccessibleNode* node,
+    FlutterSemanticsAction actions,
+    const FlutterSemanticsCustomAction2* const* custom_actions,
+    size_t custom_actions_length);
 
 /**
  * fl_accessible_node_set_value:

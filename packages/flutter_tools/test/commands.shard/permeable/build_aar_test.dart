@@ -141,7 +141,6 @@ void main() {
       resolvedAnalytics,
       null,
       featureFlags,
-      pub,
     );
     await runner.run(<String>['aar', ...?arguments, target]);
     return command;

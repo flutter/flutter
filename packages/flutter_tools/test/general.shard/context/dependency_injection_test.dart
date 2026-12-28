@@ -18,7 +18,6 @@ import 'package:flutter_tools/src/base/process.dart';
 import 'package:flutter_tools/src/build_system/build_targets.dart';
 import 'package:flutter_tools/src/context/android_context.dart';
 import 'package:flutter_tools/src/context/apple_context.dart';
-import 'package:flutter_tools/src/context/tool_context.dart';
 import 'package:flutter_tools/src/context/tool_dependencies.dart';
 import 'package:flutter_tools/src/context/web_context.dart';
 import 'package:flutter_tools/src/device.dart';
@@ -673,11 +672,11 @@ void main() {
           webFlutterDeviceBuilder: (
             Device device, {
             required Object buildInfo,
+            required Object context,
             required Object developmentShaderCompiler,
             required Object flutterProject,
             required Object? generator,
             required Object targetPlatform,
-            required ToolContext toolContext,
             Map<String, Object?> platformArgs = const <String, Object?>{},
             Object? urlTunneller,
             String? userIdentifier,
@@ -929,7 +928,6 @@ void main() {
 
       final runnerCtx = TestFlutterCommandRunnerContext.from(devicesCtx);
       expect(runnerCtx.deviceManager, same(devicesCtx.deviceManager));
-      expect(runnerCtx.doctor, same(devicesCtx.doctor));
       expect(runnerCtx.toolContext.artifacts, same(runnerCtx.artifacts));
     });
   });

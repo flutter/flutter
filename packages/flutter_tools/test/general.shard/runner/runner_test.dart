@@ -859,21 +859,17 @@ void main() {
     });
 
     test('binds bootstrapped DeviceManager into runner for command execution', () async {
-      late final _DeviceManagerRecordingFlutterCommand command;
       final ExecutableToolDependencies toolDependencies = await _bootstrapForTest(fs: fs);
       await runner.run(
-        <String>[_DeviceManagerRecordingFlutterCommand.commandName],
-        () {
-          command = _DeviceManagerRecordingFlutterCommand(context: toolDependencies);
-          return <FlutterCommand>[command];
-        },
+        <String>['-d', 'test-device', _DeviceManagerRecordingFlutterCommand.commandName],
+        () => <FlutterCommand>[_DeviceManagerRecordingFlutterCommand(context: toolDependencies)],
         // This flutterVersion disables crash reporting.
         flutterVersion: '[user-branch]/',
         context: toolDependencies,
       );
 
       expect(toolDependencies.deviceManager, isA<FlutterDeviceManager>());
-      expect(command.deviceManager, same(toolDependencies.deviceManager));
+      expect(toolDependencies.deviceManager.specifiedDeviceId, 'test-device');
     });
 
     test('does not eagerly evaluate AndroidSdk, AndroidStudio, or Java during bootstrap or generateCommands', () async {
@@ -1207,8 +1203,6 @@ class _DeviceManagerRecordingFlutterCommand extends FlutterCommand<FlutterComman
 
   static const commandName = 'record-device-manager';
 
-  DeviceManager? deviceManager;
-
   @override
   String get description => '';
 
@@ -1217,7 +1211,6 @@ class _DeviceManagerRecordingFlutterCommand extends FlutterCommand<FlutterComman
 
   @override
   Future<FlutterCommandResult> runCommand() async {
-    deviceManager = super.runner?.deviceManager;
     return FlutterCommandResult.success();
   }
 }
@@ -1378,7 +1371,11 @@ class FakeCache extends Fake implements Cache {
   void releaseLock() {}
 
   @override
-  Future<void> updateAll(Set<DevelopmentArtifact> requiredArtifacts, {bool offline = false}) async {
+  Future<void> updateAll(
+    Set<DevelopmentArtifact> requiredArtifacts, {
+    bool offline = false,
+    bool force = false,
+  }) async {
     _logger.startProgress('Downloading package Foo').stop();
   }
 

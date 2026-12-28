@@ -74,12 +74,7 @@ class SemanticIncrementable extends SemanticRole {
   }
 
   @override
-  bool get acceptsPointerEvents {
-    return switch (semanticsObject.hitTestBehavior) {
-      ui.SemanticsHitTestBehavior.transparent => false,
-      _ => true,
-    };
-  }
+  SemanticPointerEvents inferPointerEvents() => SemanticPointerEvents.all;
 
   @override
   bool focusAsRouteDefault() {

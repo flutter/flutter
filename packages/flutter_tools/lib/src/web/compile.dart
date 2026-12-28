@@ -11,6 +11,7 @@ import '../base/config.dart';
 import '../base/file_system.dart';
 import '../base/logger.dart';
 import '../base/platform.dart';
+import '../base/process.dart';
 import '../base/project_migrator.dart';
 import '../base/terminal.dart';
 import '../build_info.dart';
@@ -18,17 +19,35 @@ import '../build_system/build_system.dart';
 import '../build_system/build_targets.dart';
 import '../cache.dart';
 import '../compile.dart' show kDdcCanaryFeatures;
-import '../context/tool_context.dart';
-import '../features.dart' show FeatureFlags;
+import '../features.dart';
 import '../flutter_plugins.dart';
 import '../platform_plugins.dart';
 import '../plugins.dart';
 import '../project.dart';
+import '../reporting/analytics_provider.dart';
 import '../version.dart';
 import 'compiler_config.dart';
 import 'migrations/scrub_generated_plugin_registrant.dart';
 
 export 'compiler_config.dart';
+
+/// Dependencies required by [WebBuilder].
+abstract interface class WebCompileContext
+    implements
+        AnalyticsProvider,
+        ArtifactsProvider,
+        BuildSystemProvider,
+        BuildTargetsProvider,
+        CacheProvider,
+        ConfigProvider,
+        FeatureFlagsProvider,
+        FileSystemProvider,
+        FlutterProjectFactoryProvider,
+        FlutterVersionProvider,
+        LoggerProvider,
+        PlatformProvider,
+        ProcessManagerProvider,
+        TerminalProvider {}
 
 /// Whether the application has web plugins.
 const kHasWebPlugins = 'HasWebPlugins';
@@ -43,19 +62,9 @@ const kStaticAssetsUrl = 'staticAssetsUrl';
 const kWebDefinePrefix = 'webDefine:';
 
 class WebBuilder {
-  WebBuilder({
-    required this._analytics,
-    required this._buildSystem,
-    required this._buildTargets,
-    required this._featureFlags,
-    required this._toolContext,
-  });
+  WebBuilder({required this._context});
 
-  final Analytics _analytics;
-  final BuildSystem _buildSystem;
-  final BuildTargets _buildTargets;
-  final FeatureFlags _featureFlags;
-  final ToolContext _toolContext;
+  final WebCompileContext _context;
 
   /// Builds the web application using the specified compiler configurations
   /// and generates the necessary web assets in the output directory.
@@ -69,10 +78,14 @@ class WebBuilder {
     String? outputDirectoryPath,
     Map<String, String> webDefines = const <String, String>{},
   }) async {
-    final ToolContext(
+    final WebCompileContext(
+      :Analytics analytics,
       :Artifacts artifacts,
+      :BuildSystem buildSystem,
+      :BuildTargets buildTargets,
       :Cache cache,
       :Config config,
+      :FeatureFlags featureFlags,
       :FlutterVersion flutterVersion,
       fs: FileSystem fileSystem,
       :Logger logger,
@@ -80,7 +93,7 @@ class WebBuilder {
       :ProcessManager processManager,
       :FlutterProjectFactory projectFactory,
       :Terminal terminal,
-    ) = _toolContext;
+    ) = _context;
     final bool hasWebPlugins = (await findPlugins(
       flutterProject,
       logger: logger,
@@ -105,11 +118,11 @@ class WebBuilder {
     final Status status = logger.startProgress('Compiling $target for the Web...');
     final sw = Stopwatch()..start();
     try {
-      final BuildResult result = await _buildSystem.build(
-        _buildTargets.webServiceWorker(
+      final BuildResult result = await buildSystem.build(
+        buildTargets.webServiceWorker(
           fileSystem,
           compilerConfigs,
-          _analytics,
+          analytics,
           artifacts,
           engineRevision: flutterVersion.engineRevision,
         ),
@@ -133,9 +146,9 @@ class WebBuilder {
           logger: logger,
           processManager: processManager,
           platform: platform,
-          analytics: _analytics,
+          analytics: analytics,
           androidSdkBuilder: null,
-          featureFlags: _featureFlags,
+          featureFlags: featureFlags,
           projectFactory: projectFactory,
           visualStudio: null,
           xcode: null,
@@ -177,13 +190,13 @@ class WebBuilder {
       color: TerminalColor.green,
     );
 
-    _analytics.send(
+    analytics.send(
       Event.flutterBuildInfo(label: 'web-compile', buildType: 'web', settings: buildSettingsString),
     );
 
     final Duration elapsedDuration = sw.elapsed;
     final variableName = compilerConfigs.length > 1 ? 'dual-compile' : 'dart2js';
-    _analytics.send(
+    analytics.send(
       Event.timing(
         workflow: 'build',
         variableName: variableName,
@@ -211,7 +224,7 @@ class WebBuilder {
         ? 'web-compile-failure'
         : '${failedTargets.join(',')}-failure';
     final error = rawError.length > 100 ? '${rawError.substring(0, 92)}...-fail' : rawError;
-    _analytics.send(
+    _context.analytics.send(
       Event.flutterBuildInfo(
         label: 'web-compile',
         buildType: 'web',
