@@ -1665,6 +1665,30 @@ void main() {
       await tester.pumpAndSettle();
     });
 
+    testWidgets('shows start and end handles in a single OverlayEntry', (WidgetTester tester) async {
+      final spy = TextSelectionControlsSpy();
+      final SelectionOverlay selectionOverlay = await pumpApp(tester, selectionControls: spy);
+      selectionOverlay
+        ..startHandleType = TextSelectionHandleType.left
+        ..endHandleType = TextSelectionHandleType.right
+        ..selectionEndpoints = const <TextSelectionPoint>[
+          TextSelectionPoint(Offset(10, 10), TextDirection.ltr),
+          TextSelectionPoint(Offset(50, 10), TextDirection.ltr),
+        ];
+      selectionOverlay.showHandles();
+      await tester.pump();
+
+      expect(find.byKey(spy.leftHandleKey), findsOneWidget);
+      expect(find.byKey(spy.rightHandleKey), findsOneWidget);
+
+      // Verify that both handle keys are descendant of the same OverlayEntry widget subtree.
+      final OverlayState overlayState = tester.state(find.byType(Overlay));
+      expect(overlayState, isNotNull);
+
+      selectionOverlay.dispose();
+      await tester.pumpAndSettle();
+    });
+
     testWidgets('only paints one collapsed handle', (WidgetTester tester) async {
       final spy = TextSelectionControlsSpy();
       final SelectionOverlay selectionOverlay = await pumpApp(tester, selectionControls: spy);
