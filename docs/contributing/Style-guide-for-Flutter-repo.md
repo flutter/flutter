@@ -1859,7 +1859,7 @@ modifying, renaming, or removing them is not a breaking change (see
 
 ```dart
 // lib/src/widgets/foo.dart
-import 'package:meta/meta.dart';
+import 'package:flutter/foundation.dart';
 
 class Foo {
   void _bar() {
