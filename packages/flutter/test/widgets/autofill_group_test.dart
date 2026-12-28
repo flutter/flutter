@@ -371,6 +371,48 @@ void main() {
       expect(password.textEditingValue.selection, const TextSelection.collapsed(offset: 6));
     }, skip: !kIsWeb); // [intended] Groups are only registered on the web.
 
+    testWidgets('the platform knows whether the text can be edited and is obscured', (
+      WidgetTester tester,
+    ) async {
+      final controller = TextEditingController();
+      addTearDown(controller.dispose);
+      final focusNode = FocusNode();
+      addTearDown(focusNode.dispose);
+      Widget build({required bool readOnly, required bool obscureText}) => TestWidgetsApp(
+        home: AutofillGroup(
+          child: EditableText(
+            controller: controller,
+            focusNode: focusNode,
+            readOnly: readOnly,
+            obscureText: obscureText,
+            autofillHints: const <String>[AutofillHints.password],
+            style: const TextStyle(),
+            cursorColor: const Color(0xFF000000),
+            backgroundCursorColor: const Color(0xFF000000),
+          ),
+        ),
+      );
+      Map<String, dynamic> takeField() =>
+          ((takeCalls(tester).single.arguments as Map<String, dynamic>)['fields'] as List<dynamic>)
+                  .single
+              as Map<String, dynamic>;
+
+      await tester.pumpWidget(build(readOnly: false, obscureText: true));
+      Map<String, dynamic> field = takeField();
+      expect(field['readOnly'], isFalse);
+      expect(field['obscureText'], isTrue);
+
+      await tester.pumpWidget(build(readOnly: true, obscureText: true));
+      field = takeField();
+      expect(field['readOnly'], isTrue);
+      expect(field['obscureText'], isTrue);
+
+      await tester.pumpWidget(build(readOnly: true, obscureText: false));
+      field = takeField();
+      expect(field['readOnly'], isTrue);
+      expect(field['obscureText'], isFalse);
+    }, skip: !kIsWeb); // [intended] Groups are only registered on the web.
+
     testWidgets('the group is updated when its text fields change', (WidgetTester tester) async {
       Widget build(List<List<String>?> hints) => TestWidgetsApp(
         home: AutofillGroup(

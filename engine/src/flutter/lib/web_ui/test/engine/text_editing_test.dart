@@ -4769,6 +4769,105 @@ Future<void> testMain() async {
       input('current-password').blur();
     });
 
+    test('does not hand the focus to a read-only field', () async {
+      final List<Map<String, Object?>> fields = visibleLoginFields();
+      fields.first['readOnly'] = true;
+      register(fields);
+      input('username').focusWithoutScroll();
+      await Future<void>.delayed(kTransientBlurSettleDelay * 2);
+      expect(
+        spy.messages.where((m) => m.methodName == 'TextInputClient.onAutofillFocusReceived'),
+        isEmpty,
+      );
+      input('username').blur();
+    });
+
+    test('keeps a value that was autofilled without an event after a field lost focus', () {
+      register(visibleLoginFields());
+      focusFirst(visibleLoginFields());
+      final DomHTMLInputElement username = input('username');
+      username.value = 'typed';
+      username.dispatchEvent(createDomEvent('Event', 'input'));
+      register(visibleLoginFields(username: 'typed'));
+      send('TextInput.clearClient');
+      spy.messages.clear();
+
+      username.value = 'dash';
+      // The user focuses the password.
+      focusFirst(visibleLoginFields(username: 'typed').reversed.toList());
+
+      expect(username.value, 'dash');
+      expect(autofillsSentToFramework(), <String>['username: dash']);
+    });
+
+    test('reveals the text of a field without hints when it gains focus', () {
+      Map<String, Object?> pinField({required bool obscureText}) {
+        final Map<String, Object?> result = field('pin', geometry: geometryAt(10, 120));
+        (result['autofill']! as Map<String, dynamic>)['hints'] = <String>[];
+        return <String, Object?>{...result, 'obscureText': obscureText};
+      }
+
+      register(<Map<String, Object?>>[pinField(obscureText: true), ...visibleLoginFields()]);
+      final element =
+          formsInDom().single.querySelector('input:not([name])')! as DomHTMLInputElement;
+      expect(element.type, 'password');
+
+      focusFirst(<Map<String, Object?>>[pinField(obscureText: false), ...visibleLoginFields()]);
+      expect(testTextEditing.strategy.domElement, element);
+      expect(element.type, 'text');
+    });
+
+    test('does not show placeholders', () {
+      final Map<String, Object?> username = field('username', geometry: geometryAt(10, 20));
+      (username['autofill']! as Map<String, dynamic>)['hintText'] = 'Your name';
+      register(<Map<String, Object?>>[username]);
+
+      expect(input('username').placeholder, 'Your name');
+      // The app paints the hint text.
+      expect(domWindow.getComputedStyle(input('username'), '::placeholder').opacity, '0');
+    });
+
+    group('on iOS', () {
+      setUp(() {
+        ui_web.browser.debugBrowserEngineOverride = ui_web.BrowserEngine.webkit;
+        ui_web.browser.debugOperatingSystemOverride = ui_web.OperatingSystem.iOs;
+      });
+
+      tearDown(() {
+        ui_web.browser.debugBrowserEngineOverride = null;
+        ui_web.browser.debugOperatingSystemOverride = null;
+      });
+
+      test('fields do not get taps, because these have native effects', () {
+        register(visibleLoginFields());
+        final DomHTMLInputElement password = input('current-password');
+        expect(password.getBoundingClientRect().top, 70);
+        expect(domWindow.getComputedStyle(password).pointerEvents, 'none');
+      });
+
+      test('the focus is not handed to the app', () async {
+        register(visibleLoginFields());
+        input('username').focusWithoutScroll();
+        await Future<void>.delayed(kTransientBlurSettleDelay * 2);
+        expect(
+          spy.messages.where((m) => m.methodName == 'TextInputClient.onAutofillFocusReceived'),
+          isEmpty,
+        );
+        input('username').blur();
+      });
+
+      test('an element that already has the focus is not reused', () {
+        // [IOSTextEditingStrategy] waits for the element to gain focus.
+        register(visibleLoginFields());
+        final DomHTMLInputElement username = input('username');
+        username.focusWithoutScroll();
+        focusFirst(visibleLoginFields());
+        expect(testTextEditing.strategy.domElement, isNotNull);
+        expect(testTextEditing.strategy.domElement, isNot(username));
+        expect(formsInDom(), hasLength(1));
+      });
+    });
+
     test('follows the values of the app', () {
       register(visibleLoginFields(username: 'dash', password: 'wrong'));
       register(visibleLoginFields(username: 'dash'));

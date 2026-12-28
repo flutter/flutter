@@ -125,6 +125,11 @@ void main() {
       expect(username.currentTextEditingValue.text, 'dash');
       connection.close();
 
+      // Autofill is off by default in a configuration.
+      username.textInputConfiguration = const TextInputConfiguration();
+      await autofill(username, 'ignored');
+      expect(username.currentTextEditingValue.text, 'dash');
+
       TextInput.unregisterAutofillScope('login');
       expect(
         fakeTextChannel.outgoingCalls.last,
