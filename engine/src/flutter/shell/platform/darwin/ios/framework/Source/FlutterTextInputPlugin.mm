@@ -1140,6 +1140,23 @@ static BOOL IsSelectionRectBoundaryCloserToPoint(CGPoint point,
   return _textContentType;
 }
 
+- (UIReturnKeyType)returnKeyType {
+  // On iPhone, UIKit replaces the number pad of a credit card number field with
+  // a full keyboard if the field also asks for a non-default return key. These
+  // keypads have no return key, so report the default one to keep the keypad.
+  // _returnKeyType still holds the configured value, which determines the action
+  // performed when a hardware keyboard's return key is pressed.
+  // See: https://github.com/flutter/flutter/issues/104604
+  BOOL isKeypad = _keyboardType == UIKeyboardTypeNumberPad ||
+                  _keyboardType == UIKeyboardTypeDecimalPad ||
+                  _keyboardType == UIKeyboardTypePhonePad;
+  if (isKeypad && [_textContentType isEqualToString:UITextContentTypeCreditCardNumber] &&
+      UIDevice.currentDevice.userInterfaceIdiom == UIUserInterfaceIdiomPhone) {
+    return UIReturnKeyDefault;
+  }
+  return _returnKeyType;
+}
+
 // Prevent UIKit from showing selection handles or highlights. This is needed
 // because Scribble interactions require the view to have it's actual frame on
 // the screen. They're not needed on iOS 17 with the new
@@ -1579,7 +1596,7 @@ static BOOL IsSelectionRectBoundaryCloserToPoint(CGPoint point,
   // So it needs to be cleared at the start of each text editing session.
   self.temporarilyDeletedComposedCharacter = nil;
 
-  if (self.returnKeyType == UIReturnKeyDefault && [text isEqualToString:@"\n"]) {
+  if (_returnKeyType == UIReturnKeyDefault && [text isEqualToString:@"\n"]) {
     [self.textInputDelegate flutterTextInputView:self
                                    performAction:FlutterTextInputActionNewline
                                       withClient:_textInputClient];
@@ -1588,7 +1605,7 @@ static BOOL IsSelectionRectBoundaryCloserToPoint(CGPoint point,
 
   if ([text isEqualToString:@"\n"]) {
     FlutterTextInputAction action;
-    switch (self.returnKeyType) {
+    switch (_returnKeyType) {
       case UIReturnKeyDefault:
         action = FlutterTextInputActionUnspecified;
         break;
