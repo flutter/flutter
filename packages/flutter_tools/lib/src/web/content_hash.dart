@@ -539,7 +539,7 @@ File? updatePrecacheManifest(
   Directory outputDir, {
   required bool enabled,
   required bool useLocalCanvasKit,
-  Iterable<File> compiledOutputs = const <File>[],
+  required Iterable<File> compiledOutputs,
 }) {
   final File manifestFile = outputDir.childFile(kPrecacheManifestFile);
   if (!enabled) {
