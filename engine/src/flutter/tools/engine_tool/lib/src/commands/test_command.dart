@@ -68,6 +68,10 @@ et test //flutter/impeller:impeller_unittests -- --gtest_filter="EntityTest.*"
   Future<int> run() async {
     final plan = BuildPlan.fromArgResults(argResults!, environment, builds: builds);
     final (:List<String> patterns, :List<String> testArgs) = splitPatternsAndTestArgs(argResults!);
+    final List<TargetPattern>? targetPatterns = parseTargetPatterns(environment, patterns);
+    if (targetPatterns == null) {
+      return 1;
+    }
 
     if (!await ensureBuildDir(environment, plan.build, enableRbe: plan.useRbe)) {
       return 1;
@@ -78,8 +82,7 @@ et test //flutter/impeller:impeller_unittests -- --gtest_filter="EntityTest.*"
 
     // Figure out what targets the user wants to build.
     final buildTargets = <BuildTarget>{};
-    for (final pattern in patterns) {
-      final TargetPattern target = TargetPattern.parse(pattern);
+    for (final TargetPattern target in targetPatterns) {
       final List<BuildTarget> found = await gn.desc('out/${plan.build.ninja.config}', target);
       buildTargets.addAll(found);
     }

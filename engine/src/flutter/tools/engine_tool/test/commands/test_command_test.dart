@@ -328,4 +328,29 @@ void main() {
       expect(logs, isNot(contains('BEGIN')));
     });
   });
+
+  test('test command rejects a malformed target pattern with a hint', () async {
+    final testEnvironment = TestEnvironment.withTestEngine();
+    addTearDown(testEnvironment.cleanup);
+
+    final builders = TestBuilderConfig();
+    builders.addBuild(
+      name: 'linux/host_debug',
+      dimension: TestDroneDimension.linux,
+      targetDir: 'host_debug',
+    );
+    final runner = ToolCommandRunner(
+      environment: testEnvironment.environment,
+      configs: {
+        'linux_test_config': builders.buildConfig(path: 'ci/builders/linux_test_config.json'),
+      },
+    );
+    final int result = await runner.run(['test', 'fml:fml_unittests', '--', '--gtest_filter=*']);
+
+    expect(result, equals(1));
+    expect(testEnvironment.processHistory, isEmpty, reason: 'gn should not run for invalid input');
+    expect(testEnvironment.testLogs.map((r) => r.message), [
+      allOf(contains('Invalid target pattern "fml:fml_unittests"'), isNot(contains('#0'))),
+    ]);
+  });
 }
