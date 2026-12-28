@@ -145,6 +145,8 @@ static void request_app_exit_response_cb(GObject* object,
   if (self->exit_application_method_call != nullptr) {
     fl_platform_channel_respond_system_exit_application(
         self->exit_application_method_call, exit_response);
+    // Drop the completed call so a later window close does not answer it again.
+    g_clear_object(&self->exit_application_method_call);
   }
 }
 
