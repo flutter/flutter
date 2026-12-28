@@ -1806,5 +1806,36 @@ TEST_P(AiksTest, GaussianBlurFlipped) {
   ASSERT_TRUE(OpenPlaygroundHere(builder.Build()));
 }
 
+TEST_P(AiksTest, CanDrawPaintWithImageShaderAndBlurImageFilter) {
+  DisplayListBuilder pattern_builder;
+  pattern_builder.DrawRect(DlRect::MakeLTRB(0, 0, 10, 10),
+                           DlPaint().setColor(DlColor::kBlue()));
+  pattern_builder.DrawRect(DlRect::MakeLTRB(10, 0, 20, 10),
+                           DlPaint().setColor(DlColor::kGreen()));
+  pattern_builder.DrawRect(DlRect::MakeLTRB(0, 10, 10, 20),
+                           DlPaint().setColor(DlColor::kRed()));
+  pattern_builder.DrawRect(DlRect::MakeLTRB(10, 10, 20, 20),
+                           DlPaint().setColor(DlColor::kYellow()));
+  AiksContext aiks_context(GetContext(), nullptr);
+  auto pattern_texture =
+      DisplayListToTexture(pattern_builder.Build(), {20, 20}, aiks_context);
+  ASSERT_NE(pattern_texture, nullptr);
+
+  auto image_shader =
+      DlColorSource::MakeImage(DlImageImpeller::Make(pattern_texture),
+                               DlTileMode::kRepeat, DlTileMode::kRepeat);
+  auto blur_filter = DlImageFilter::MakeBlur(4, 4, DlTileMode::kRepeat);
+
+  DlPaint paint;
+  paint.setColorSource(image_shader);
+  paint.setImageFilter(blur_filter);
+
+  DisplayListBuilder builder;
+  builder.Scale(GetContentScale().x, GetContentScale().y);
+  builder.DrawPaint(paint);
+
+  ASSERT_TRUE(OpenPlaygroundHere(builder.Build()));
+}
+
 }  // namespace testing
 }  // namespace impeller

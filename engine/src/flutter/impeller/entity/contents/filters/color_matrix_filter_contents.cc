@@ -43,7 +43,8 @@ std::optional<Entity> ColorMatrixFilterContents::RenderFilter(
     return std::nullopt;
   }
 
-  auto input_snapshot = inputs[0]->GetSnapshot("ColorMatrix", renderer, entity);
+  auto input_snapshot =
+      inputs[0]->GetSnapshot("ColorMatrix", renderer, entity, coverage_hint);
   if (!input_snapshot.has_value()) {
     return std::nullopt;
   }

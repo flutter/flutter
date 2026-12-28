@@ -100,6 +100,7 @@ static std::optional<Entity> AdvancedBlend(
     const ContentContext& renderer,
     const Entity& entity,
     const Rect& coverage,
+    const std::optional<Rect>& coverage_hint,
     BlendMode blend_mode,
     std::optional<Color> foreground_color,
     ColorFilterContents::AbsorbOpacity absorb_opacity,
@@ -119,19 +120,6 @@ static std::optional<Entity> AdvancedBlend(
   }
 
   Rect subpass_coverage = coverage;
-  if (entity.GetContents()) {
-    auto coverage_hint = entity.GetContents()->GetCoverageHint();
-
-    if (coverage_hint.has_value()) {
-      auto maybe_subpass_coverage =
-          subpass_coverage.Intersection(*coverage_hint);
-      if (!maybe_subpass_coverage.has_value()) {
-        return std::nullopt;  // Nothing to render.
-      }
-
-      subpass_coverage = *maybe_subpass_coverage;
-    }
-  }
 
   // The subpass render target has an integral size, rounded up so that it keeps
   // any partially covered edge pixels of |subpass_coverage|. A size that is
@@ -153,8 +141,8 @@ static std::optional<Entity> AdvancedBlend(
     return std::nullopt;  // Nothing to render.
   }
 
-  auto dst_snapshot =
-      inputs[0]->GetSnapshot("AdvancedBlend(Dst)", renderer, entity);
+  auto dst_snapshot = inputs[0]->GetSnapshot("AdvancedBlend(Dst)", renderer,
+                                             entity, coverage_hint);
   if (!dst_snapshot.has_value()) {
     return std::nullopt;
   }
@@ -167,8 +155,8 @@ static std::optional<Entity> AdvancedBlend(
   std::optional<Snapshot> src_snapshot;
   std::array<Point, 4> src_uvs;
   if (!foreground_color.has_value()) {
-    src_snapshot =
-        inputs[1]->GetSnapshot("AdvancedBlend(Src)", renderer, entity);
+    src_snapshot = inputs[1]->GetSnapshot("AdvancedBlend(Src)", renderer,
+                                          entity, coverage_hint);
     if (!src_snapshot.has_value()) {
       if (!dst_snapshot.has_value()) {
         return std::nullopt;
@@ -296,12 +284,13 @@ std::optional<Entity> BlendFilterContents::CreateForegroundAdvancedBlend(
     const ContentContext& renderer,
     const Entity& entity,
     const Rect& coverage,
+    const std::optional<Rect>& coverage_hint,
     Color foreground_color,
     BlendMode blend_mode,
     std::optional<Scalar> alpha,
     ColorFilterContents::AbsorbOpacity absorb_opacity) const {
-  auto dst_snapshot =
-      input->GetSnapshot("ForegroundAdvancedBlend", renderer, entity);
+  auto dst_snapshot = input->GetSnapshot("ForegroundAdvancedBlend", renderer,
+                                         entity, coverage_hint);
   if (!dst_snapshot.has_value()) {
     return std::nullopt;
   }
@@ -432,6 +421,7 @@ std::optional<Entity> BlendFilterContents::CreateForegroundPorterDuffBlend(
     const ContentContext& renderer,
     const Entity& entity,
     const Rect& coverage,
+    const std::optional<Rect>& coverage_hint,
     Color foreground_color,
     BlendMode blend_mode,
     std::optional<Scalar> alpha,
@@ -440,8 +430,8 @@ std::optional<Entity> BlendFilterContents::CreateForegroundPorterDuffBlend(
     return std::nullopt;
   }
 
-  auto dst_snapshot =
-      input->GetSnapshot("ForegroundPorterDuffBlend", renderer, entity);
+  auto dst_snapshot = input->GetSnapshot("ForegroundPorterDuffBlend", renderer,
+                                         entity, coverage_hint);
   if (!dst_snapshot.has_value()) {
     return std::nullopt;
   }
@@ -523,6 +513,7 @@ static std::optional<Entity> PipelineBlend(
     const ContentContext& renderer,
     const Entity& entity,
     const Rect& coverage,
+    const std::optional<Rect>& coverage_hint,
     BlendMode blend_mode,
     std::optional<Color> foreground_color,
     ColorFilterContents::AbsorbOpacity absorb_opacity,
@@ -530,26 +521,13 @@ static std::optional<Entity> PipelineBlend(
   using VS = TexturePipeline::VertexShader;
   using FS = TexturePipeline::FragmentShader;
 
-  auto dst_snapshot =
-      inputs[0]->GetSnapshot("PipelineBlend(Dst)", renderer, entity);
+  auto dst_snapshot = inputs[0]->GetSnapshot("PipelineBlend(Dst)", renderer,
+                                             entity, coverage_hint);
   if (!dst_snapshot.has_value()) {
     return std::nullopt;  // Nothing to render.
   }
 
   Rect subpass_coverage = coverage;
-  if (entity.GetContents()) {
-    auto coverage_hint = entity.GetContents()->GetCoverageHint();
-
-    if (coverage_hint.has_value()) {
-      auto maybe_subpass_coverage =
-          subpass_coverage.Intersection(*coverage_hint);
-      if (!maybe_subpass_coverage.has_value()) {
-        return std::nullopt;  // Nothing to render.
-      }
-
-      subpass_coverage = *maybe_subpass_coverage;
-    }
-  }
 
   ContentContext::SubpassCallback callback = [&](const ContentContext& renderer,
                                                  RenderPass& pass) {
@@ -616,8 +594,8 @@ static std::optional<Entity> PipelineBlend(
 
       for (auto texture_i = inputs.begin() + 1; texture_i < inputs.end();
            texture_i++) {
-        auto src_input = texture_i->get()->GetSnapshot("PipelineBlend(Src)",
-                                                       renderer, entity);
+        auto src_input = texture_i->get()->GetSnapshot(
+            "PipelineBlend(Src)", renderer, entity, coverage_hint);
         if (!add_blend_command(src_input)) {
           return true;
         }
@@ -684,6 +662,7 @@ std::optional<Entity> BlendFilterContents::CreateFramebufferAdvancedBlend(
     const ContentContext& renderer,
     const Entity& entity,
     const Rect& coverage,
+    const std::optional<Rect>& coverage_hint,
     std::optional<Color> foreground_color,
     BlendMode blend_mode,
     std::optional<Scalar> alpha,
@@ -692,8 +671,8 @@ std::optional<Entity> BlendFilterContents::CreateFramebufferAdvancedBlend(
   FML_DCHECK(inputs.size() == 2u ||
              (inputs.size() == 1u && foreground_color.has_value()));
 
-  auto dst_snapshot =
-      inputs[0]->GetSnapshot("ForegroundAdvancedBlend", renderer, entity);
+  auto dst_snapshot = inputs[0]->GetSnapshot("ForegroundAdvancedBlend",
+                                             renderer, entity, coverage_hint);
   if (!dst_snapshot.has_value()) {
     return std::nullopt;
   }
@@ -753,8 +732,8 @@ std::optional<Entity> BlendFilterContents::CreateFramebufferAdvancedBlend(
       if (foreground_color.has_value()) {
         src_texture = foreground_texture;
       } else {
-        auto src_snapshot =
-            inputs[0]->GetSnapshot("ForegroundAdvancedBlend", renderer, entity);
+        auto src_snapshot = inputs[0]->GetSnapshot(
+            "ForegroundAdvancedBlend", renderer, entity, coverage_hint);
         if (!src_snapshot.has_value()) {
           return false;
         }
@@ -922,14 +901,15 @@ std::optional<Entity> BlendFilterContents::CreateFramebufferAdvancedBlend(
   case BlendMode::k##mode:                                                    \
     advanced_blend_proc_ =                                                    \
         [](const FilterInput::Vector& inputs, const ContentContext& renderer, \
-           const Entity& entity, const Rect& coverage, BlendMode blend_mode,  \
+           const Entity& entity, const Rect& coverage,                        \
+           const std::optional<Rect>& coverage_hint, BlendMode blend_mode,    \
            std::optional<Color> fg_color,                                     \
            ColorFilterContents::AbsorbOpacity absorb_opacity,                 \
            std::optional<Scalar> alpha) {                                     \
           PipelineProc p = &ContentContext::GetBlend##mode##Pipeline;         \
           return AdvancedBlend<Blend##mode##Pipeline>(                        \
-              inputs, renderer, entity, coverage, blend_mode, fg_color,       \
-              absorb_opacity, p, alpha);                                      \
+              inputs, renderer, entity, coverage, coverage_hint, blend_mode,  \
+              fg_color, absorb_opacity, p, alpha);                            \
         };                                                                    \
     break;
 
@@ -981,36 +961,40 @@ std::optional<Entity> BlendFilterContents::RenderFilter(
 
   if (inputs.size() == 1 && !foreground_color_.has_value()) {
     // Nothing to blend.
-    return PipelineBlend(inputs, renderer, entity, coverage, BlendMode::kSrc,
-                         std::nullopt, GetAbsorbOpacity(), GetAlpha());
+    return PipelineBlend(inputs, renderer, entity, coverage, coverage_hint,
+                         BlendMode::kSrc, std::nullopt, GetAbsorbOpacity(),
+                         GetAlpha());
   }
 
   if (blend_mode_ <= Entity::kLastPipelineBlendMode) {
     if (inputs.size() == 1 && foreground_color_.has_value() &&
         GetAbsorbOpacity() == ColorFilterContents::AbsorbOpacity::kYes) {
       return CreateForegroundPorterDuffBlend(
-          inputs[0], renderer, entity, coverage, foreground_color_.value(),
-          blend_mode_, GetAlpha(), GetAbsorbOpacity());
+          inputs[0], renderer, entity, coverage, coverage_hint,
+          foreground_color_.value(), blend_mode_, GetAlpha(),
+          GetAbsorbOpacity());
     }
-    return PipelineBlend(inputs, renderer, entity, coverage, blend_mode_,
-                         foreground_color_, GetAbsorbOpacity(), GetAlpha());
+    return PipelineBlend(inputs, renderer, entity, coverage, coverage_hint,
+                         blend_mode_, foreground_color_, GetAbsorbOpacity(),
+                         GetAlpha());
   }
 
   if (blend_mode_ <= Entity::kLastAdvancedBlendMode) {
     if (renderer.GetDeviceCapabilities().SupportsFramebufferFetch()) {
-      return CreateFramebufferAdvancedBlend(inputs, renderer, entity, coverage,
-                                            foreground_color_, blend_mode_,
-                                            GetAlpha(), GetAbsorbOpacity());
+      return CreateFramebufferAdvancedBlend(
+          inputs, renderer, entity, coverage, coverage_hint, foreground_color_,
+          blend_mode_, GetAlpha(), GetAbsorbOpacity());
     }
     if (inputs.size() == 1 && foreground_color_.has_value() &&
         GetAbsorbOpacity() == ColorFilterContents::AbsorbOpacity::kYes) {
       return CreateForegroundAdvancedBlend(
-          inputs[0], renderer, entity, coverage, foreground_color_.value(),
-          blend_mode_, GetAlpha(), GetAbsorbOpacity());
+          inputs[0], renderer, entity, coverage, coverage_hint,
+          foreground_color_.value(), blend_mode_, GetAlpha(),
+          GetAbsorbOpacity());
     }
-    return advanced_blend_proc_(inputs, renderer, entity, coverage, blend_mode_,
-                                foreground_color_, GetAbsorbOpacity(),
-                                GetAlpha());
+    return advanced_blend_proc_(inputs, renderer, entity, coverage,
+                                coverage_hint, blend_mode_, foreground_color_,
+                                GetAbsorbOpacity(), GetAlpha());
   }
 
   FML_UNREACHABLE();
