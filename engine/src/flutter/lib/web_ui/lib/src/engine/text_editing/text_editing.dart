@@ -2095,14 +2095,14 @@ abstract class DefaultTextEditingStrategy
   /// there is one.
   DomHTMLElement? _takeIdleElement(InputConfiguration inputConfig) {
     final EngineAutofillForm? group = inputConfig.autofillGroup;
-    final String? fieldId = inputConfig.autofill?.uniqueIdentifier;
-    if (group == null || fieldId == null) {
+    final AutofillInfo? autofill = inputConfig.autofill;
+    if (group == null || autofill == null) {
       return null;
     }
     for (final form in <EngineAutofillForm>[...dormantForms.values, ...prerenderedForms.values]) {
       if (form.formIdentifier == group.formIdentifier) {
-        final DomHTMLElement? element = form._takeIdleElement(fieldId);
-        if (!inputConfig.obscureText && inputConfig.autofill!.autofillHint == null) {
+        final DomHTMLElement? element = form._takeIdleElement(autofill.uniqueIdentifier);
+        if (!inputConfig.obscureText && autofill.autofillHint == null) {
           // Undo [FieldItem.applyToDomElement]. In all other cases,
           // [applyConfiguration] sets the type.
           element?.removeAttribute('type');
