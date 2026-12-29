@@ -797,7 +797,7 @@ void main() {
     );
   });
 
-  testWidgets('Table widget requires all TableRows to have same number of children', (
+  testWidgets('Table widget requires all TableRows to have children', (
     WidgetTester tester,
   ) async {
     FlutterError? error;
@@ -817,8 +817,37 @@ void main() {
       error = e;
     } finally {
       expect(error, isNotNull);
-      expect(error!.toStringDeep(), contains('Table contains irregular row lengths.'));
+      expect(error!.toStringDeep(), contains('One or more TableRow have no children.'));
     }
+  });
+
+  testWidgets('Table rows whose cells cover different numbers of columns throw', (
+    WidgetTester tester,
+  ) async {
+    final errors = <FlutterErrorDetails>[];
+    final void Function(FlutterErrorDetails)? oldHandler = FlutterError.onError;
+    FlutterError.onError = errors.add;
+    try {
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: Table(
+            children: const <TableRow>[
+              TableRow(children: <Widget>[Text('a'), Text('b'), Text('c')]),
+              TableRow(children: <Widget>[Text('d'), Text('e')]),
+            ],
+          ),
+        ),
+      );
+    } finally {
+      FlutterError.onError = oldHandler;
+    }
+    expect(errors, isNotEmpty);
+    expect(errors.first.exception, isFlutterError);
+    expect(
+      (errors.first.exception as FlutterError).toStringDeep(),
+      matches(RegExp(r'must sum to\s+the same number of columns')),
+    );
   });
 
   testWidgets('Can replace child with a different RenderObject type', (WidgetTester tester) async {
@@ -1111,5 +1140,179 @@ void main() {
       ),
     );
     expect(tester.getSize(find.byType(Table)), Size.zero);
+  });
+
+  group('TableCell.columnSpan', () {
+    Widget buildFixedWidthTable({required TextDirection textDirection}) {
+      return Directionality(
+        textDirection: textDirection,
+        child: Align(
+          alignment: AlignmentDirectional.topStart,
+          child: Table(
+            defaultColumnWidth: const FixedColumnWidth(100.0),
+            children: const <TableRow>[
+              TableRow(
+                children: <Widget>[
+                  SizedBox(key: ValueKey<String>('a'), height: 10.0),
+                  SizedBox(key: ValueKey<String>('b'), height: 10.0),
+                  SizedBox(key: ValueKey<String>('c'), height: 10.0),
+                ],
+              ),
+              TableRow(
+                children: <Widget>[
+                  TableCell(
+                    columnSpan: 2,
+                    child: SizedBox(key: ValueKey<String>('d'), height: 10.0),
+                  ),
+                  SizedBox(key: ValueKey<String>('e'), height: 10.0),
+                ],
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    testWidgets('spans fixed-width columns', (WidgetTester tester) async {
+      await tester.pumpWidget(buildFixedWidthTable(textDirection: TextDirection.ltr));
+      expect(tester.getSize(find.byType(Table)), const Size(300.0, 20.0));
+      expect(
+        tester.getRect(find.byKey(const ValueKey<String>('d'))),
+        const Rect.fromLTWH(0.0, 10.0, 200.0, 10.0),
+      );
+      expect(
+        tester.getRect(find.byKey(const ValueKey<String>('e'))),
+        const Rect.fromLTWH(200.0, 10.0, 100.0, 10.0),
+      );
+    });
+
+    testWidgets('spans fixed-width columns in RTL', (WidgetTester tester) async {
+      await tester.pumpWidget(buildFixedWidthTable(textDirection: TextDirection.rtl));
+      final Rect tableRect = tester.getRect(find.byType(Table));
+      expect(tableRect.size, const Size(300.0, 20.0));
+      // The spanning cell covers the two rightmost columns.
+      expect(
+        tester.getRect(find.byKey(const ValueKey<String>('d'))),
+        Rect.fromLTWH(tableRect.left + 100.0, 10.0, 200.0, 10.0),
+      );
+      expect(
+        tester.getRect(find.byKey(const ValueKey<String>('e'))),
+        Rect.fromLTWH(tableRect.left, 10.0, 100.0, 10.0),
+      );
+    });
+
+    testWidgets('spans flex columns', (WidgetTester tester) async {
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: Table(
+            children: const <TableRow>[
+              TableRow(
+                children: <Widget>[
+                  SizedBox(height: 10.0),
+                  SizedBox(height: 10.0),
+                  SizedBox(height: 10.0),
+                  SizedBox(height: 10.0),
+                ],
+              ),
+              TableRow(
+                children: <Widget>[
+                  TableCell(
+                    columnSpan: 3,
+                    child: SizedBox(key: ValueKey<String>('wide'), height: 10.0),
+                  ),
+                  SizedBox(key: ValueKey<String>('narrow'), height: 10.0),
+                ],
+              ),
+            ],
+          ),
+        ),
+      );
+      // Four flex columns in an 800 pixel viewport: 200 pixels each.
+      expect(
+        tester.getRect(find.byKey(const ValueKey<String>('wide'))),
+        const Rect.fromLTWH(0.0, 10.0, 600.0, 10.0),
+      );
+      expect(
+        tester.getRect(find.byKey(const ValueKey<String>('narrow'))),
+        const Rect.fromLTWH(600.0, 10.0, 200.0, 10.0),
+      );
+    });
+
+    testWidgets('a wide spanning cell grows the columns it spans', (WidgetTester tester) async {
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: Align(
+            alignment: Alignment.topLeft,
+            child: Table(
+              defaultColumnWidth: const IntrinsicColumnWidth(),
+              children: const <TableRow>[
+                TableRow(
+                  children: <Widget>[
+                    SizedBox(width: 50.0, height: 10.0),
+                    SizedBox(width: 50.0, height: 10.0),
+                  ],
+                ),
+                TableRow(
+                  children: <Widget>[
+                    TableCell(
+                      columnSpan: 2,
+                      child: SizedBox(width: 200.0, height: 10.0),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      // The 100 pixel shortfall is shared equally between the 50 pixel columns.
+      final RenderTable table = tester.renderObject(find.byType(Table));
+      expect(table.size, const Size(200.0, 20.0));
+      expect(
+        table.getDryLayout(const BoxConstraints(maxWidth: 800.0)),
+        const Size(200.0, 20.0),
+      );
+    });
+
+    testWidgets('changing a span relayouts the table', (WidgetTester tester) async {
+      Widget build({required bool spanning}) {
+        return Directionality(
+          textDirection: TextDirection.ltr,
+          child: Align(
+            alignment: Alignment.topLeft,
+            child: Table(
+              defaultColumnWidth: const FixedColumnWidth(100.0),
+              children: <TableRow>[
+                const TableRow(
+                  children: <Widget>[SizedBox(height: 10.0), SizedBox(height: 10.0)],
+                ),
+                TableRow(
+                  children: <Widget>[
+                    TableCell(
+                      columnSpan: spanning ? 2 : 1,
+                      child: const SizedBox(key: ValueKey<String>('cell'), height: 10.0),
+                    ),
+                    if (!spanning) const SizedBox(height: 10.0),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        );
+      }
+
+      await tester.pumpWidget(build(spanning: false));
+      expect(tester.getSize(find.byKey(const ValueKey<String>('cell'))), const Size(100.0, 10.0));
+      await tester.pumpWidget(build(spanning: true));
+      expect(tester.getSize(find.byKey(const ValueKey<String>('cell'))), const Size(200.0, 10.0));
+      await tester.pumpWidget(build(spanning: false));
+      expect(tester.getSize(find.byKey(const ValueKey<String>('cell'))), const Size(100.0, 10.0));
+    });
+
+    test('TableCell rejects a columnSpan less than 1', () {
+      expect(() => TableCell(columnSpan: 0, child: const SizedBox()), throwsAssertionError);
+    });
   });
 }
