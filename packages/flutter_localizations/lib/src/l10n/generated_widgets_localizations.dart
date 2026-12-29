@@ -4773,7 +4773,7 @@ class WidgetsLocalizationTg extends GlobalWidgetsLocalizations {
   String get cutButtonLabel => 'Буриш';
 
   @override
-  String get lookUpButtonLabel => 'Ҷустҷӯкунӣ';
+  String get lookUpButtonLabel => 'Ҷустуҷӯкунӣ';
 
   @override
   String get noResultsFound => 'Ягон натиҷа ёфт нашуд';
@@ -4800,7 +4800,7 @@ class WidgetsLocalizationTg extends GlobalWidgetsLocalizations {
   String get reorderItemToStart => 'Барои оғоз ҳаракат диҳед';
 
   @override
-  String get reorderItemUp => 'Кӯчонидан';
+  String get reorderItemUp => 'Ба боло кӯчонидан';
 
   @override
   String get searchResultsFound => 'Натиҷаҳои ҷустуҷӯ ёфт шуд';
