@@ -83,8 +83,8 @@ abstract class PlaceholderSpan extends InlineSpan {
   /// [PlaceholderSpan]s are never changed by attributes. A placeholder is one
   /// code unit in the text that the ranges of the attributes are in.
   @override
-  InlineSpan applyAttributesVisitor(TextAttributeCursor cursor) {
-    cursor.skip(1);
+  InlineSpan applyAttributesVisitor(List<TextAttribute> attributes, Accumulator offset) {
+    offset.increment(1);
     return this;
   }
 

@@ -445,8 +445,10 @@ abstract class InlineSpan extends DiagnosticableTree {
       }
       return true;
     }());
-    final cursor = TextAttributeCursor(attributes);
-    return cursor.isDone ? this : applyAttributesVisitor(cursor);
+    if (attributes.isEmpty) {
+      return this;
+    }
+    return applyAttributesVisitor(attributes, Accumulator());
   }
 
   static bool _debugIsInsideSurrogatePair(String text, int index) {
@@ -456,30 +458,28 @@ abstract class InlineSpan extends DiagnosticableTree {
         (text.codeUnitAt(index - 1) & 0xFC00) == 0xD800;
   }
 
-  /// Applies the attributes of `cursor` to this span and returns the result,
-  /// or this span if nothing changes.
+  /// Applies `attributes` to this span and returns the result, or this span
+  /// if nothing changes.
   ///
-  /// The `cursor` tracks the current offset in the text buffer formed if the
-  /// contents of the [InlineSpan] tree were concatenated together starting
-  /// from the root [InlineSpan], as in
-  /// `toPlainText(includeSemanticsLabels: false)`, and the attributes that
-  /// apply there.
+  /// The `offset` parameter tracks the current index offset in the text buffer
+  /// formed if the contents of the [InlineSpan] tree were concatenated together
+  /// starting from the root [InlineSpan], as in
+  /// `toPlainText(includeSemanticsLabels: false)`. The offsets of each
+  /// [TextAttribute.range] are in that buffer.
   ///
-  /// An implementation moves the cursor over its own content, with
-  /// [TextAttributeCursor.consume] to get the styles for it or with
-  /// [TextAttributeCursor.skip] to leave it as it is, and then calls
-  /// [applyAttributesVisitor] on its children in order. It can do neither
-  /// once [TextAttributeCursor.isDone] is true, because nothing later in the
-  /// tree can be touched.
+  /// An implementation advances `offset` by the length of its own content, and
+  /// calls [applyAttributesVisitor] on its children in order. It can skip both
+  /// once `offset` is at or after the end of every attribute, because nothing
+  /// later in the tree can be touched.
   ///
-  /// The default implementation returns this span unchanged, and skips the
-  /// length of its plain text. Override it in a subclass that can show
-  /// attributes, to return a span of the same type.
+  /// The default implementation returns this span unchanged, and advances
+  /// `offset` by the length of its plain text. Override it in a subclass that
+  /// can show attributes, to return a span of the same type.
   ///
   /// This method should not be directly called. Use [applyAttributes] instead.
   @protected
-  InlineSpan applyAttributesVisitor(TextAttributeCursor cursor) {
-    cursor.skip(toPlainText(includeSemanticsLabels: false).length);
+  InlineSpan applyAttributesVisitor(List<TextAttribute> attributes, Accumulator offset) {
+    offset.increment(toPlainText(includeSemanticsLabels: false).length);
     return this;
   }
 

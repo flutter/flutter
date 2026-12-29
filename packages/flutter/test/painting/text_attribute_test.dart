@@ -112,16 +112,17 @@ class _AttributedCustomSpan extends _CustomSpan {
   final String tag;
 
   @override
-  InlineSpan applyAttributesVisitor(TextAttributeCursor cursor) {
-    final List<TextAttributeRun>? runs = cursor.consume(text.length);
-    if (runs == null) {
-      return this;
-    }
+  InlineSpan applyAttributesVisitor(List<TextAttribute> attributes, Accumulator offset) {
+    final int start = offset.value;
+    final int end = start + text.length;
+    offset.increment(text.length);
     TextStyle? newStyle = style;
-    for (final TextAttributeRun run in runs) {
-      newStyle = newStyle?.mergeOverriding(run.style) ?? run.style;
+    for (final attribute in attributes) {
+      if (attribute.style != null && attribute.range.start < end && attribute.range.end > start) {
+        newStyle = newStyle?.mergeOverriding(attribute.style) ?? attribute.style;
+      }
     }
-    return _AttributedCustomSpan(text, tag: tag, style: newStyle);
+    return newStyle == style ? this : _AttributedCustomSpan(text, tag: tag, style: newStyle);
   }
 }
 
@@ -136,51 +137,6 @@ void main() {
       const TextAttribute(range: TextRange(start: 1, end: 2)),
     );
     expect(_style(1, 2, _yellow), isNot(const TextAttribute(range: TextRange(start: 1, end: 2))));
-  });
-
-  test('TextAttributeCursor skips and consumes text in order', () {
-    final cursor = TextAttributeCursor(<TextAttribute>[
-      _style(2, 6, _yellow),
-      _style(4, 12, _red),
-      // These two can never apply.
-      _style(20, 20, _yellow),
-      const TextAttribute(range: TextRange(start: 30, end: 40)),
-    ]);
-    expect(cursor.offset, 0);
-    expect(cursor.isDone, isFalse);
-
-    // Nothing covers the first two code units.
-    expect(cursor.consume(2), isNull);
-    expect(cursor.offset, 2);
-
-    // The offsets of the runs are relative to where the text started, and the
-    // later attribute wins where the two overlap.
-    final List<TextAttributeRun> runs = cursor.consume(6)!;
-    expect(cursor.offset, 8);
-    expect(
-      <(int, int, TextStyle?)>[for (final run in runs) (run.start, run.end, run.style)],
-      <(int, int, TextStyle?)>[
-        (0, 2, _yellow),
-        (2, 4, _yellow.mergeOverriding(_red)),
-        (4, 6, _red),
-      ],
-    );
-
-    // Skipped content is not styled, and the cursor is done at the end of the
-    // last attribute that can apply.
-    cursor.skip(3);
-    expect(cursor.offset, 11);
-    expect(cursor.isDone, isFalse);
-    final List<TextAttributeRun> last = cursor.consume(4)!;
-    expect(
-      <(int, int, TextStyle?)>[for (final run in last) (run.start, run.end, run.style)],
-      <(int, int, TextStyle?)>[(0, 1, _red), (1, 4, null)],
-    );
-    expect(cursor.isDone, isTrue);
-
-    // A cursor without an attribute that can apply is done from the start.
-    expect(TextAttributeCursor(const <TextAttribute>[]).isDone, isTrue);
-    expect(TextAttributeCursor(<TextAttribute>[_style(3, 3, _yellow)]).isDone, isTrue);
   });
 
   test('returns the same span when there is nothing to do', () {

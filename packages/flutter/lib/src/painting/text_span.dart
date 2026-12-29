@@ -8,6 +8,8 @@
 /// @docImport 'package:flutter/widgets.dart';
 library;
 
+import 'dart:collection';
+import 'dart:math' as math;
 import 'dart:ui'
     as ui
     show Locale, LocaleStringAttribute, ParagraphBuilder, SpellOutStringAttribute, StringAttribute;
@@ -21,6 +23,7 @@ import 'inline_span.dart';
 import 'text_attribute.dart';
 import 'text_painter.dart';
 import 'text_scaler.dart';
+import 'text_style.dart';
 
 // Examples can assume:
 // late TextSpan myTextSpan;
@@ -503,46 +506,38 @@ class TextSpan extends InlineSpan implements HitTestTarget, MouseTrackerAnnotati
   /// https://github.com/flutter/flutter/issues/197960. Its children are still
   /// visited.
   @override
-  InlineSpan applyAttributesVisitor(TextAttributeCursor cursor) {
-    if (cursor.isDone) {
+  InlineSpan applyAttributesVisitor(List<TextAttribute> attributes, Accumulator offset) {
+    // The largest end offset. Nothing at or after it can be touched.
+    var maxEnd = 0;
+    for (final attribute in attributes) {
+      if (_canApply(attribute)) {
+        maxEnd = math.max(maxEnd, attribute.range.end);
+      }
+    }
+    if (offset.value >= maxEnd) {
       // Every attribute has ended, so the rest of the tree is untouched.
-      // The cursor is not needed (and not moved) from here on.
+      // The offset is not needed (and not advanced) from here on.
       return this;
     }
 
     List<InlineSpan>? pieces;
     final String? text = this.text;
     if (text != null && text.isNotEmpty) {
-      if (_isOneUnit) {
-        // Skip interactive/semantic spans until TextSpan supports them on
-        // parents (#197907, #197960).
-        cursor.skip(text.length);
-      } else {
-        final List<TextAttributeRun>? runs = cursor.consume(text.length);
-        if (runs != null) {
-          pieces = <InlineSpan>[
-            for (final run in runs)
-              TextSpan(
-                text: text.substring(run.start, run.end),
-                style: run.style,
-                mouseCursor: mouseCursor,
-              ),
-          ];
-        }
-      }
+      pieces = _splitByAttributes(text, offset.value, attributes);
+      offset.increment(text.length);
     }
 
     List<InlineSpan>? newChildren;
     final List<InlineSpan>? children = this.children;
     if (children != null) {
       for (var i = 0; i < children.length; i += 1) {
-        if (cursor.isDone) {
+        if (offset.value >= maxEnd) {
           // The remaining children are untouched.
           newChildren?.addAll(children.skip(i));
           break;
         }
         final InlineSpan child = children[i];
-        final InlineSpan result = child.applyAttributesVisitor(cursor);
+        final InlineSpan result = child.applyAttributesVisitor(attributes, offset);
         if (newChildren == null && !identical(result, child)) {
           // Avoid sublist: children may be a List<TextSpan>.
           newChildren = <InlineSpan>[...children.take(i)];
@@ -576,6 +571,107 @@ class TextSpan extends InlineSpan implements HitTestTarget, MouseTrackerAnnotati
       spellOut: spellOut,
       children: <InlineSpan>[...pieces, ...?(newChildren ?? children)],
     );
+  }
+
+  // Whether `attribute` changes the text in its range.
+  static bool _canApply(TextAttribute attribute) {
+    final TextRange range = attribute.range;
+    return attribute.style != null && range.isValid && range.isNormalized && !range.isCollapsed;
+  }
+
+  // Splits `text` (which starts at `start` in the plain text of the tree) into
+  // attributed pieces, or returns null if no attribute touches it.
+  List<InlineSpan>? _splitByAttributes(String text, int start, List<TextAttribute> attributes) {
+    // Skip interactive/semantic spans until TextSpan supports them on parents (#197907, #197960).
+    if (_isOneUnit) {
+      return null;
+    }
+    final int end = start + text.length;
+    // The attributes that cover some of the text, in list order.
+    final overlapping = <TextAttribute>[];
+    for (final attribute in attributes) {
+      final TextRange range = attribute.range;
+      if (_canApply(attribute) && range.start < end && range.end > start) {
+        overlapping.add(attribute);
+      }
+    }
+    if (overlapping.isEmpty) {
+      return null;
+    }
+
+    // Sweep the text from start to end. Indices into [overlapping], sorted by
+    // where each attribute starts and ends in the text, give the offsets where
+    // the set of active attributes changes.
+    int startOf(int index) => math.max(overlapping[index].range.start, start);
+    int endOf(int index) => math.min(overlapping[index].range.end, end);
+    final byStart = List<int>.generate(overlapping.length, (int index) => index)
+      ..sort((int a, int b) => startOf(a).compareTo(startOf(b)));
+    final byEnd = List<int>.generate(overlapping.length, (int index) => index)
+      ..sort((int a, int b) => endOf(a).compareTo(endOf(b)));
+    var nextStart = 0;
+    var nextEnd = 0;
+    // The attributes that cover the current offset, in list order.
+    final active = SplayTreeSet<int>();
+    TextStyle? activeStyle;
+    var activeStyleIsValid = true;
+
+    final pieces = <InlineSpan>[];
+    // The piece being built: it starts at pieceStart and has pieceStyle.
+    var pieceStart = start;
+    TextStyle? pieceStyle;
+    void addPiece(int pieceEnd) {
+      pieces.add(
+        TextSpan(
+          text: text.substring(pieceStart - start, pieceEnd - start),
+          style: pieceStyle,
+          mouseCursor: mouseCursor,
+        ),
+      );
+    }
+
+    var offset = start;
+    while (offset < end) {
+      while (nextEnd < byEnd.length && endOf(byEnd[nextEnd]) <= offset) {
+        active.remove(byEnd[nextEnd]);
+        activeStyleIsValid = false;
+        nextEnd += 1;
+      }
+      while (nextStart < byStart.length && startOf(byStart[nextStart]) <= offset) {
+        active.add(byStart[nextStart]);
+        activeStyleIsValid = false;
+        nextStart += 1;
+      }
+      if (!activeStyleIsValid) {
+        // Later attributes win where two of them set the same property.
+        activeStyle = null;
+        for (final index in active) {
+          final TextStyle? style = overlapping[index].style;
+          activeStyle = activeStyle?.mergeOverriding(style) ?? style;
+        }
+        activeStyleIsValid = true;
+      }
+      // Adjacent runs with an equal merged style (for example an attribute
+      // that is fully shadowed by a later one) stay in one piece, so the tree
+      // only changes where the effective style changes.
+      if (offset == start) {
+        pieceStyle = activeStyle;
+      } else if (activeStyle != pieceStyle) {
+        addPiece(offset);
+        pieceStart = offset;
+        pieceStyle = activeStyle;
+      }
+      // The next offset where the active attributes change.
+      var next = end;
+      if (nextStart < byStart.length) {
+        next = math.min(next, startOf(byStart[nextStart]));
+      }
+      if (nextEnd < byEnd.length) {
+        next = math.min(next, endOf(byEnd[nextEnd]));
+      }
+      offset = next;
+    }
+    addPiece(end);
+    return pieces;
   }
 
   // TODO(hannah-hyj): Because of a limitation in TextSpan, these spans are
