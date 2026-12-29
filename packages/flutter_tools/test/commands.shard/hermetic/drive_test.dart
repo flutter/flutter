@@ -271,20 +271,19 @@ void main() {
 
       final failure = Exception('Failed to run driver');
       final screenshotsAtCancellation = <int>[];
-      final service = CapturingDriverService()
-        ..onReuseApplication = () {
-          throw failure;
+      final service = CapturingDriverService();
+      if (reuse) {
+        service.onReuseApplication = () => throw failure;
+      } else {
+        service.onStartTest = () async => throw failure;
+      }
+      service.onCancel = () {
+        screenshotsAtCancellation.add(device.screenshots.length);
+        if (!reuse) {
+          // A cleanup failure must not hide the original error.
+          throw Exception('Failed to cancel log subscription');
         }
-        ..onStartTest = () async {
-          throw failure;
-        }
-        ..onCancel = () {
-          screenshotsAtCancellation.add(device.screenshots.length);
-          if (!reuse) {
-            // A cleanup failure must not hide the original error.
-            throw Exception('Failed to cancel log subscription');
-          }
-        };
+      };
       final command = DriveCommand(
         context: createDriveContext(),
         flutterDriverFactory: CapturingFlutterDriverFactory(service),
