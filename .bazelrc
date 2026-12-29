@@ -345,7 +345,22 @@ build:rbe_mac --experimental_remote_merkle_tree_cache
 # `test --rbe` adds on this host as on the others) reclient's proxy inside
 # that action takes the build's 1,814 compiles to the same workers: nine
 # minutes with none of them in the instance's cache, most of it their wait
-# for a worker.
+# for a worker. A cache hit's outputs are fetched when the hit is taken
+# (--remote_download_outputs=all), where Bazel's default leaves them with
+# the instance until an action on the machine asks. The default takes the
+# instance's record of a compile for the object; an object the instance
+# no longer has then fails the archive or link that asks for it ("lost
+# inputs with digests"), and what Bazel does about that -- the whole
+# build again -- stops on a Windows machine at "Failed to delete stale
+# downloads ... (Permission denied)". A presubmit's ci\host_release_arm64
+# ended so, 72 seconds in and after 4,958 hits, five days after the
+# presubmit before it (Bazel 8.8.1); why the instance no longer had that
+# one object is not known. Fetched at the hit, a missing object makes the
+# hit a miss and the compile runs again: so Bazel's remote spawn runner
+# reads, and no build has had to show it yet. The cost is small for the
+# reason it is small on a Mac: only compiles run on the workers and
+# nothing the machine builds is uploaded, so every hit is a compile,
+# whose object an archive or a link on the machine takes anyway.
 build:rbe_win --remote_executor=grpcs://remotebuildexecution.googleapis.com
 build:rbe_win --remote_instance_name=projects/flutter-rbe-prod/instances/default
 build:rbe_win --google_default_credentials
@@ -357,6 +372,7 @@ build:rbe_win --strategy=CppCompile=remote,worker,local
 build:rbe_win --remote_local_fallback
 build:rbe_win --noremote_upload_local_results
 build:rbe_win --experimental_remote_merkle_tree_cache
+build:rbe_win --remote_download_outputs=all
 
 # The prebuilt engine for the framework's and the tool's tests: the
 # artifacts the flutter tool downloaded into bin/cache (`bin/flutter

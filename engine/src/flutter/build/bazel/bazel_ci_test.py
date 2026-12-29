@@ -1741,13 +1741,10 @@ class RealTableTest(unittest.TestCase):
 
 
 class RootBazelrcTest(unittest.TestCase):
-  """The checked-in root .bazelrc: the disk cache's directory holds nothing else."""
+  """The checked-in root .bazelrc: its caches' places; what a Windows build on RBE fetches."""
 
-  def test_the_repository_caches_are_outside_the_disk_cache(self):
-    # Bazel's disk cache collector takes every file under --disk_cache for
-    # an entry and deletes the oldest once the cache is over its size: a
-    # repository cache in there loses its downloads, the repo contents
-    # cache every file of its repositories (seen on a Mac).
+  def _lines(self):
+    """The file's lines; skips the test where no root .bazelrc is above the module."""
     # build/bazel/ -> build/ -> flutter/ -> engine/src -> engine/ -> the checkout.
     root = os.path.abspath(__file__)
     for _ in range(6):
@@ -1755,17 +1752,45 @@ class RootBazelrcTest(unittest.TestCase):
     bazelrc = os.path.join(root, '.bazelrc')
     if not os.path.isfile(bazelrc):
       self.skipTest('no root .bazelrc above the module')
-    caches = {}
     with open(bazelrc, encoding='utf-8') as file:
-      for line in file:
-        match = re.match(
-            r'(?:build|common)\s+--(disk_cache|repository_cache|repo_contents_cache)=(\S+)', line
-        )
-        if match:
-          caches[match.group(1)] = match.group(2).rstrip('/') + '/'
+      return file.read().splitlines()
+
+  def test_the_repository_caches_are_outside_the_disk_cache(self):
+    # Bazel's disk cache collector takes every file under --disk_cache for
+    # an entry and deletes the oldest once the cache is over its size: a
+    # repository cache in there loses its downloads, the repo contents
+    # cache every file of its repositories (seen on a Mac).
+    caches = {}
+    for line in self._lines():
+      match = re.match(
+          r'(?:build|common)\s+--(disk_cache|repository_cache|repo_contents_cache)=(\S+)', line
+      )
+      if match:
+        caches[match.group(1)] = match.group(2).rstrip('/') + '/'
     self.assertEqual(sorted(caches), ['disk_cache', 'repo_contents_cache', 'repository_cache'])
     for name in ('repository_cache', 'repo_contents_cache'):
       self.assertFalse(caches[name].startswith(caches['disk_cache']), f'{name}: {caches[name]}')
+
+  def test_rbe_win_fetches_a_cache_hits_outputs_with_the_hit(self):
+    # Bazel's default leaves a cache hit's outputs with the instance until
+    # an action on the machine asks for them. An object the instance no
+    # longer has then fails the archive or link that asks ("lost inputs
+    # with digests"), and the build again that Bazel answers with stops
+    # on a Windows machine ("Failed to delete stale downloads ...
+    # (Permission denied)"): a presubmit's arm64 release host build, 72
+    # seconds in. Fetched with the hit, a missing object makes the hit a
+    # miss. What makes that cheap is in the same config: only compiles
+    # run on the workers and nothing the machine builds is uploaded, so
+    # every hit is a compile, whose object an archive or a link on the
+    # machine takes anyway.
+    options = [
+        option for line in self._lines() if line.startswith('build:rbe_win ')
+        for option in line.split()[1:]
+    ]
+    self.assertIn('--remote_download_outputs=all', options)
+    self.assertIn('--spawn_strategy=worker,local', options)
+    self.assertIn('--strategy=CppCompile=remote,worker,local', options)
+    self.assertIn('--noremote_upload_local_results', options)
 
 
 if __name__ == '__main__':

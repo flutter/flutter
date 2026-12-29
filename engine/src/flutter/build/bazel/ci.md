@@ -1383,6 +1383,27 @@ so the next build finds nothing that a bot built itself. Hence the wrap's
 flag, which sends that build's compiles to the workers one by one (further
 down).
 
+The config fetches a cache hit's outputs when it takes the hit
+(`--remote_download_outputs=all`); Bazel's default leaves them with the
+instance until an action on the machine asks. A presubmit's
+`ci\host_release_arm64` showed what the default can cost there (29
+December): 72 seconds in, after 4,958 hits, an archive step asked for an
+object that the instance had a record of and no longer had -- "lost inputs
+with digests" -- and Bazel's answer, the whole build again, stopped on the
+Windows machine at "Failed to delete stale downloads ... (Permission
+denied)". Why that one object was gone is not known: the presubmit before
+it had built the configuration five days earlier, and none of that engine
+stage's other builds that ran Bazel, 70 of them, lost anything. Fetched at
+the hit, a missing object makes the hit a miss and the compile runs again:
+so Bazel's remote spawn runner reads (8.8.1), and no build has had to show
+it yet. It costs little here, as on a Mac: only compiles run on the
+workers and nothing the machine builds is uploaded, so every hit is a
+compile, whose object an archive or a link on the machine takes anyway.
+The Linux builders keep Bazel's default -- there the archives and links
+run on the workers too, and a build counts on leaving what they take with
+them -- and with it Bazel's own remedy for a lost object, the build again,
+which no builder has had to show.
+
 `bazel_ci.py test <labels>` runs on a Windows host (`tools/gn --bazel` does
 not yet: no builder file's Windows build is Bazel's). In a checkout with
 the Visual Studio package -- depot_tools records it in
