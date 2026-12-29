@@ -123,7 +123,8 @@ class PackagesCommand extends FlutterCommand<PackagesCommandContext> {
     addSubcommand(
       PackagesForwardCommand(
         'global',
-        'Work with Pub global packages.',
+        '(Deprecated) Work with global packages. '
+            'Use `dart install` or `dart run <package>@` instead.',
         context: context,
         // Let `dart pub global` report subcommand and package analytics while
         // still honoring opt-out, first-run consent, bots, and
