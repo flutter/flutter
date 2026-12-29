@@ -842,8 +842,8 @@ class FocusNode with DiagnosticableTreeMixin, ChangeNotifier {
   ///
   /// Size is the size of the transformed widget in global coordinates.
   ///
-  /// The node must have a [context], 
-  /// this can't be used before the node is attached or after it has been detached.
+  /// The node must have a [context], so this can't be used before the node is
+  /// attached or after it has been detached.
   Size get size => rect.size;
 
   /// Returns the global offset to the upper left corner of the attached
@@ -851,8 +851,8 @@ class FocusNode with DiagnosticableTreeMixin, ChangeNotifier {
   ///
   /// Offset is the offset of the transformed widget in global coordinates.
   ///
-  /// The node must have a [context], 
-  /// this can't be used before the node is attached or after it has been detached.
+  /// The node must have a [context], so this can't be used before the node is
+  /// attached or after it has been detached.
   Offset get offset {
     assert(
       context != null,
@@ -870,8 +870,8 @@ class FocusNode with DiagnosticableTreeMixin, ChangeNotifier {
   ///
   /// Rect is the rectangle of the transformed widget in global coordinates.
   ///
-  /// The node must have a [context], 
-  /// this can't be used before the node is attached or after it has been detached.
+  /// The node must have a [context], so this can't be used before the node is
+  /// attached or after it has been detached.
   Rect get rect {
     assert(
       context != null,
