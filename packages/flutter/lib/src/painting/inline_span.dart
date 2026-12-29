@@ -451,11 +451,10 @@ abstract class InlineSpan extends DiagnosticableTree {
     return applyAttributesVisitor(attributes, Accumulator());
   }
 
+  // Whether `index` is between the two code units of a surrogate pair. Assumes
+  // that `text` is well-formed, so a low surrogate always follows a high one.
   static bool _debugIsInsideSurrogatePair(String text, int index) {
-    return index > 0 &&
-        index < text.length &&
-        (text.codeUnitAt(index) & 0xFC00) == 0xDC00 &&
-        (text.codeUnitAt(index - 1) & 0xFC00) == 0xD800;
+    return index > 0 && index < text.length && TextPainter.isLowSurrogate(text.codeUnitAt(index));
   }
 
   /// Applies `attributes` to this span and returns the result, or this span

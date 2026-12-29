@@ -582,7 +582,11 @@ class TextSpan extends InlineSpan implements HitTestTarget, MouseTrackerAnnotati
   // Splits `text` (which starts at `start` in the plain text of the tree) into
   // attributed pieces, or returns null if no attribute touches it.
   List<InlineSpan>? _splitByAttributes(String text, int start, List<TextAttribute> attributes) {
-    // Skip interactive/semantic spans until TextSpan supports them on parents (#197907, #197960).
+    // TODO(hannah-hyj): Because of a limitation in TextSpan, these spans are
+    // currently skipped. Support them (split and keep these properties on a
+    // parent TextSpan) once https://github.com/flutter/flutter/issues/197907
+    // (label, identifier) and https://github.com/flutter/flutter/issues/197960
+    // (recognizer, hover) land.
     if (_isOneUnit) {
       return null;
     }
@@ -674,11 +678,9 @@ class TextSpan extends InlineSpan implements HitTestTarget, MouseTrackerAnnotati
     return pieces;
   }
 
-  // TODO(hannah-hyj): Because of a limitation in TextSpan, these spans are
-  // currently skipped. Support them (split and keep these properties on a
-  // parent TextSpan) once https://github.com/flutter/flutter/issues/197907
-  // (label, identifier) and https://github.com/flutter/flutter/issues/197960
-  // (recognizer, hover) land.
+  // Whether this span has a property that cannot be split across text pieces:
+  // a recognizer, a hover callback, a semantics label or a semantics
+  // identifier.
   bool get _isOneUnit {
     return recognizer != null ||
         onEnter != null ||
