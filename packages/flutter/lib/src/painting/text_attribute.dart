@@ -18,7 +18,7 @@ import 'text_style.dart';
 /// The [range] uses offsets into `InlineSpan.toPlainText(includeSemanticsLabels: false)`,
 /// where each [PlaceholderSpan] is one code unit.
 @immutable
-class TextAttribute {
+final class TextAttribute {
   /// Creates an attribute for [range].
   const TextAttribute({required this.range, this.style});
 
