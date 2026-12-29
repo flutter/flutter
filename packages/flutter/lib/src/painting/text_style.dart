@@ -541,7 +541,11 @@ class TextStyle with Diagnosticable {
   /// If [foreground] is specified, this value must be null. The [color] property
   /// is shorthand for `Paint()..color = color`.
   ///
-  /// In [merge], [apply], and [lerp], conflicts between [color] and [foreground]
+  /// In [merge] and [copyWith], the value that is given later replaces the
+  /// earlier one: a [color] replaces an existing [foreground], and a
+  /// [foreground] replaces an existing [color].
+  ///
+  /// In [apply] and [lerp], conflicts between [color] and [foreground]
   /// specification are resolved in [foreground]'s favor - i.e. if [foreground] is
   /// specified in one place, it will dominate [color] in another.
   final Color? color;
@@ -552,9 +556,13 @@ class TextStyle with Diagnosticable {
   /// [backgroundColor] property is shorthand for
   /// `background: Paint()..color = backgroundColor`.
   ///
-  /// In [merge], [apply], and [lerp], conflicts between [backgroundColor] and [background]
+  /// In [merge] and [copyWith], the value that is given later replaces the
+  /// earlier one: a [backgroundColor] replaces an existing [background], and a
+  /// [background] replaces an existing [backgroundColor].
+  ///
+  /// In [apply] and [lerp], conflicts between [backgroundColor] and [background]
   /// specification are resolved in [background]'s favor - i.e. if [background] is
-  /// specified in one place, it will dominate [color] in another.
+  /// specified in one place, it will dominate [backgroundColor] in another.
   final Color? backgroundColor;
 
   /// The name of the font to use when painting the text (e.g., Roboto).
@@ -704,7 +712,11 @@ class TextStyle with Diagnosticable {
   /// If [color] is specified, this value must be null. The [color] property
   /// is shorthand for `Paint()..color = color`.
   ///
-  /// In [merge], [apply], and [lerp], conflicts between [color] and [foreground]
+  /// In [merge] and [copyWith], the value that is given later replaces the
+  /// earlier one: a [color] replaces an existing [foreground], and a
+  /// [foreground] replaces an existing [color].
+  ///
+  /// In [apply] and [lerp], conflicts between [color] and [foreground]
   /// specification are resolved in [foreground]'s favor - i.e. if [foreground] is
   /// specified in one place, it will dominate [color] in another.
   final Paint? foreground;
@@ -720,7 +732,11 @@ class TextStyle with Diagnosticable {
   /// [backgroundColor] property is shorthand for
   /// `background: Paint()..color = backgroundColor`.
   ///
-  /// In [merge], [apply], and [lerp], conflicts between [backgroundColor] and
+  /// In [merge] and [copyWith], the value that is given later replaces the
+  /// earlier one: a [backgroundColor] replaces an existing [background], and a
+  /// [background] replaces an existing [backgroundColor].
+  ///
+  /// In [apply] and [lerp], conflicts between [backgroundColor] and
   /// [background] specification are resolved in [background]'s favor - i.e. if
   /// [background] is specified in one place, it will dominate [backgroundColor]
   /// in another.
@@ -861,12 +877,12 @@ class TextStyle with Diagnosticable {
   /// Creates a copy of this text style but with the given fields replaced with
   /// the new values.
   ///
-  /// One of [color] or [foreground] must be null, and if this has [foreground]
-  /// specified it will be given preference over any color parameter.
+  /// One of [color] or [foreground] must be null. The one that is given
+  /// replaces both the [color] and the [foreground] of this style.
   ///
-  /// One of [backgroundColor] or [background] must be null, and if this has
-  /// [background] specified it will be given preference over any
-  /// backgroundColor parameter.
+  /// One of [backgroundColor] or [background] must be null. The one that is
+  /// given replaces both the [backgroundColor] and the [background] of this
+  /// style.
   TextStyle copyWith({
     bool? inherit,
     Color? color,
@@ -909,10 +925,8 @@ class TextStyle with Diagnosticable {
 
     return TextStyle(
       inherit: inherit ?? this.inherit,
-      color: this.foreground == null && foreground == null ? color ?? this.color : null,
-      backgroundColor: this.background == null && background == null
-          ? backgroundColor ?? this.backgroundColor
-          : null,
+      color: foreground == null ? color ?? this.color : null,
+      backgroundColor: background == null ? backgroundColor ?? this.backgroundColor : null,
       fontSize: fontSize ?? this.fontSize,
       fontWeight: fontWeight ?? this.fontWeight,
       fontStyle: fontStyle ?? this.fontStyle,
@@ -922,8 +936,8 @@ class TextStyle with Diagnosticable {
       height: height ?? this.height,
       leadingDistribution: leadingDistribution ?? this.leadingDistribution,
       locale: locale ?? this.locale,
-      foreground: foreground ?? this.foreground,
-      background: background ?? this.background,
+      foreground: foreground ?? (color == null ? this.foreground : null),
+      background: background ?? (backgroundColor == null ? this.background : null),
       shadows: shadows ?? this.shadows,
       fontFeatures: fontFeatures ?? this.fontFeatures,
       fontVariations: fontVariations ?? this.fontVariations,
@@ -1069,12 +1083,11 @@ class TextStyle with Diagnosticable {
   ///
   /// If the given text style is null, returns this text style.
   ///
-  /// One of [color] or [foreground] must be null, and if this or `other` has
-  /// [foreground] specified it will be given preference over any color parameter.
+  /// A [color] or a [foreground] of `other` replaces both the [color] and the
+  /// [foreground] of this style.
   ///
-  /// Similarly, one of [backgroundColor] or [background] must be null, and if
-  /// this or `other` has [background] specified it will be given preference
-  /// over any backgroundColor parameter.
+  /// Similarly, a [backgroundColor] or a [background] of `other` replaces both
+  /// the [backgroundColor] and the [background] of this style.
   TextStyle merge(TextStyle? other) {
     if (other == null) {
       return this;
