@@ -2492,6 +2492,79 @@ void main() {
     expect(label10, matchesSemantics(isHidden: false)); // ignore: avoid_redundant_argument_values
   });
 
+  // Regression test for https://github.com/flutter/flutter/issues/198233.
+  testWidgets(
+    'Nested semantics boundaries taller than the viewport update their children on scroll',
+    (WidgetTester tester) async {
+      final SemanticsHandle handle = tester.ensureSemantics();
+      final scrollController = ScrollController();
+      addTearDown(scrollController.dispose);
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: CustomScrollView(
+            controller: scrollController,
+            slivers: <Widget>[
+              SliverToBoxAdapter(
+                child: Semantics(
+                  container: true,
+                  explicitChildNodes: true,
+                  child: Semantics(
+                    container: true,
+                    explicitChildNodes: true,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: <Widget>[
+                        const SizedBox(height: 1100),
+                        Semantics(label: 'Card', child: const SizedBox(height: 150)),
+                        const SizedBox(height: 2000),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+
+      SemanticsNode? findCard() {
+        SemanticsNode? result;
+        bool visit(SemanticsNode node) {
+          if (node.label == 'Card') {
+            result = node;
+            return false;
+          }
+          node.visitChildren(visit);
+          return result == null;
+        }
+
+        visit(tester.binding.pipelineOwner.semanticsOwner!.rootSemanticsNode!);
+        return result;
+      }
+
+      // The inner boundary is clipped to the 800x600 viewport before and after
+      // each scroll, so its rect size never changes, only its position.
+      scrollController.jumpTo(600);
+      await tester.pump();
+
+      // The card is at y = 500 to 650, so the viewport clips it to 100 pixels.
+      SemanticsNode? card = findCard();
+      expect(card, isNotNull);
+      expect(card!.flagsCollection.isHidden, isFalse);
+      expect(card.rect.size, const Size(800, 100));
+
+      // The card is at y = 400 to 550, fully in view.
+      scrollController.jumpTo(700);
+      await tester.pump();
+
+      card = findCard();
+      expect(card, isNotNull);
+      expect(card!.rect.size, const Size(800, 150));
+      handle.dispose();
+    },
+  );
+
   testWidgets(
     'explicit sibling semantics nodes in siblingMergeGroups update geometry on layout resize',
     (WidgetTester tester) async {
