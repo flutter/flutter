@@ -18,13 +18,6 @@ export 'events.dart' show PointerEvent;
 
 /// An object that can hit-test pointers.
 abstract interface class HitTestable {
-  /// Deprecated. Use [hitTestInView] instead.
-  @Deprecated(
-    'Use hitTestInView and specify the view to hit test. '
-    'This feature was deprecated after v3.11.0-20.0.pre.',
-  )
-  void hitTest(HitTestResult result, Offset position);
-
   /// Fills the provided [HitTestResult] with [HitTestEntry]s for objects that
   /// are hit at the given `position` in the view identified by `viewId`.
   void hitTestInView(HitTestResult result, Offset position, int viewId);
