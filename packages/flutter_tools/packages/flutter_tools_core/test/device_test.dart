@@ -135,46 +135,78 @@ void main() {
   });
 
   group('ExtensionDebuggingOptions', () {
-    test('serializes and deserializes correctly', () {
-      const options = ExtensionDebuggingOptions(buildMode: .debug, debuggingEnabled: true);
-      final Map<String, Object?> map = options.toMap();
-      expect(map['buildMode'], 'debug');
-      expect(map['debuggingEnabled'], isTrue);
+    test('serializes and deserializes correctly with default and optional fields', () {
+      const defaultOptions = ExtensionDebuggingOptions(buildMode: .debug, debuggingEnabled: true);
+      final Map<String, Object?> defaultMap = defaultOptions.toMap();
+      expect(defaultMap[ExtensionDebuggingOptions.buildModeKey], 'debug');
+      expect(defaultMap[ExtensionDebuggingOptions.debuggingEnabledKey], isTrue);
+      expect(defaultMap.containsKey(ExtensionDebuggingOptions.dartEntrypointArgsKey), isFalse);
+      expect(defaultMap.containsKey(ExtensionDebuggingOptions.engineSwitchesKey), isFalse);
+      expect(defaultMap.containsKey(ExtensionDebuggingOptions.uninstallFirstKey), isFalse);
+      expect(defaultMap.containsKey(ExtensionDebuggingOptions.deviceVmServicePortKey), isFalse);
+      expect(defaultMap.containsKey(ExtensionDebuggingOptions.hostVmServicePortKey), isFalse);
+      expect(defaultMap.containsKey(ExtensionDebuggingOptions.routeKey), isFalse);
 
-      final parsed = ExtensionDebuggingOptions.fromJson(map);
-      expect(parsed, equals(options));
-      expect(parsed.hashCode, equals(options.hashCode));
-      expect(parsed.toString(), contains('buildMode: debug'));
-      expect(parsed.toString(), contains('debuggingEnabled: true'));
+      final parsedDefault = ExtensionDebuggingOptions.fromJson(defaultMap);
+      expect(parsedDefault, equals(defaultOptions));
+      expect(parsedDefault.hashCode, equals(defaultOptions.hashCode));
+      expect(parsedDefault.toString(), contains('buildMode: debug'));
+      expect(parsedDefault.toString(), contains('debuggingEnabled: true'));
+
+      const fullOptions = ExtensionDebuggingOptions(
+        buildMode: .profile,
+        dartEntrypointArgs: <String>['--foo', 'bar'],
+        debuggingEnabled: true,
+        deviceVmServicePort: 8181,
+        engineSwitches: <String>['enable-dart-profiling=true', 'start-paused=true'],
+        hostVmServicePort: 8282,
+        route: '/home',
+        uninstallFirst: true,
+      );
+      final Map<String, Object?> fullMap = fullOptions.toMap();
+      expect(fullMap[ExtensionDebuggingOptions.buildModeKey], 'profile');
+      expect(
+        fullMap[ExtensionDebuggingOptions.dartEntrypointArgsKey],
+        equals(<String>['--foo', 'bar']),
+      );
+      expect(fullMap[ExtensionDebuggingOptions.debuggingEnabledKey], isTrue);
+      expect(fullMap[ExtensionDebuggingOptions.deviceVmServicePortKey], 8181);
+      expect(
+        fullMap[ExtensionDebuggingOptions.engineSwitchesKey],
+        equals(<String>['enable-dart-profiling=true', 'start-paused=true']),
+      );
+      expect(fullMap[ExtensionDebuggingOptions.hostVmServicePortKey], 8282);
+      expect(fullMap[ExtensionDebuggingOptions.routeKey], '/home');
+      expect(fullMap[ExtensionDebuggingOptions.uninstallFirstKey], isTrue);
+
+      final parsedFull = ExtensionDebuggingOptions.fromJson(fullMap);
+      expect(parsedFull, equals(fullOptions));
+      expect(parsedFull.hashCode, equals(fullOptions.hashCode));
+      expect(parsedFull, isNot(equals(defaultOptions)));
+      expect(parsedFull.toString(), contains('route: /home'));
+      expect(parsedFull.toString(), contains('uninstallFirst: true'));
     });
 
     test('validates fields and throws FormatException when missing or invalid', () {
-      expect(
-        () => ExtensionDebuggingOptions.fromJson(const <String, Object?>{'debuggingEnabled': true}),
-        throwsFormatException,
-      );
-      expect(
-        () => ExtensionDebuggingOptions.fromJson(const <String, Object?>{'buildMode': 'release'}),
-        throwsFormatException,
-      );
-      expect(
-        () => ExtensionDebuggingOptions.fromJson(const <String, Object?>{}),
-        throwsFormatException,
-      );
-      expect(
-        () => ExtensionDebuggingOptions.fromJson(const <String, Object?>{
-          'buildMode': 'invalid_mode',
-          'debuggingEnabled': true,
-        }),
-        throwsFormatException,
-      );
-      expect(
-        () => ExtensionDebuggingOptions.fromJson(const <String, Object?>{
-          'buildMode': 'debug',
-          'debuggingEnabled': 'not_a_bool',
-        }),
-        throwsFormatException,
-      );
+      const base = <String, Object?>{'buildMode': 'debug', 'debuggingEnabled': true};
+      for (final invalid in <Map<String, Object?>>[
+        const <String, Object?>{'debuggingEnabled': true},
+        const <String, Object?>{'buildMode': 'release'},
+        const <String, Object?>{},
+        <String, Object?>{...base, 'buildMode': 'invalid_mode'},
+        <String, Object?>{...base, 'debuggingEnabled': 'not_a_bool'},
+        <String, Object?>{
+          ...base,
+          'engineSwitches': <Object?>[123],
+        },
+        <String, Object?>{...base, 'dartEntrypointArgs': 'not_a_list'},
+        <String, Object?>{...base, 'deviceVmServicePort': '8181'},
+        <String, Object?>{...base, 'hostVmServicePort': '8282'},
+        <String, Object?>{...base, 'route': 42},
+        <String, Object?>{...base, 'uninstallFirst': 'yes'},
+      ]) {
+        expect(() => ExtensionDebuggingOptions.fromJson(invalid), throwsFormatException);
+      }
     });
   });
 
@@ -299,64 +331,38 @@ void main() {
     });
 
     test('validates fields and throws FormatException when missing or invalid', () {
-      final Map<String, Object?> validProjectMap = testProject.toMap();
-      expect(
-        () => ExtensionApplicationResolutionContext.fromJson(<String, Object?>{
-          ExtensionApplicationResolutionContext.buildModeKey: 'debug',
-          ExtensionApplicationResolutionContext.projectKey: validProjectMap,
-        }),
-        throwsFormatException,
-      );
-      expect(
-        () => ExtensionApplicationResolutionContext.fromJson(<String, Object?>{
-          ExtensionApplicationResolutionContext.buildModeKey: 'debug',
-          ExtensionApplicationResolutionContext.deviceIdKey: '',
-          ExtensionApplicationResolutionContext.projectKey: validProjectMap,
-        }),
-        throwsFormatException,
-      );
-      expect(
-        () => ExtensionApplicationResolutionContext.fromJson(<String, Object?>{
-          ExtensionApplicationResolutionContext.buildModeKey: 'invalid_mode',
-          ExtensionApplicationResolutionContext.deviceIdKey: 'custom_device_1',
-          ExtensionApplicationResolutionContext.projectKey: validProjectMap,
-        }),
-        throwsFormatException,
-      );
-      expect(
-        () => ExtensionApplicationResolutionContext.fromJson(<String, Object?>{
-          ExtensionApplicationResolutionContext.applicationBinaryUriKey: 'relative/prebuilt.bin',
-          ExtensionApplicationResolutionContext.buildModeKey: 'debug',
-          ExtensionApplicationResolutionContext.deviceIdKey: 'custom_device_1',
-          ExtensionApplicationResolutionContext.projectKey: validProjectMap,
-        }),
-        throwsFormatException,
-      );
-      expect(
-        () => ExtensionApplicationResolutionContext.fromJson(<String, Object?>{
-          ExtensionApplicationResolutionContext.applicationBinaryUriKey: 'file:///',
-          ExtensionApplicationResolutionContext.buildModeKey: 'debug',
-          ExtensionApplicationResolutionContext.deviceIdKey: 'custom_device_1',
-          ExtensionApplicationResolutionContext.projectKey: validProjectMap,
-        }),
-        throwsFormatException,
-      );
-      final dirBinaryContext = ExtensionApplicationResolutionContext.fromJson(<String, Object?>{
-        ExtensionApplicationResolutionContext.applicationBinaryUriKey: 'file:///tmp/MyApp.app/',
+      final baseMap = <String, Object?>{
         ExtensionApplicationResolutionContext.buildModeKey: 'debug',
         ExtensionApplicationResolutionContext.deviceIdKey: 'custom_device_1',
-        ExtensionApplicationResolutionContext.projectKey: validProjectMap,
+        ExtensionApplicationResolutionContext.projectKey: testProject.toMap(),
+      };
+      final invalidOverrides = <Map<String, Object?>>[
+        <String, Object?>{ExtensionApplicationResolutionContext.deviceIdKey: null},
+        <String, Object?>{ExtensionApplicationResolutionContext.deviceIdKey: ''},
+        <String, Object?>{ExtensionApplicationResolutionContext.buildModeKey: 'invalid_mode'},
+        <String, Object?>{
+          ExtensionApplicationResolutionContext.applicationBinaryUriKey: 'relative/prebuilt.bin',
+        },
+        <String, Object?>{
+          ExtensionApplicationResolutionContext.applicationBinaryUriKey: 'file:///',
+        },
+        <String, Object?>{ExtensionApplicationResolutionContext.flavorKey: ''},
+      ];
+      for (final overrides in invalidOverrides) {
+        final map = <String, Object?>{...baseMap, ...overrides}
+          ..removeWhere((String _, Object? value) => value == null);
+        expect(
+          () => ExtensionApplicationResolutionContext.fromJson(map),
+          throwsFormatException,
+          reason: 'Expected FormatException for $overrides',
+        );
+      }
+
+      final dirBinaryContext = ExtensionApplicationResolutionContext.fromJson(<String, Object?>{
+        ...baseMap,
+        ExtensionApplicationResolutionContext.applicationBinaryUriKey: 'file:///tmp/MyApp.app/',
       });
       expect(dirBinaryContext.applicationBinaryUri, Uri.parse('file:///tmp/MyApp.app/'));
-      expect(
-        () => ExtensionApplicationResolutionContext.fromJson(<String, Object?>{
-          ExtensionApplicationResolutionContext.buildModeKey: 'debug',
-          ExtensionApplicationResolutionContext.deviceIdKey: 'custom_device_1',
-          ExtensionApplicationResolutionContext.flavorKey: '',
-          ExtensionApplicationResolutionContext.projectKey: validProjectMap,
-        }),
-        throwsFormatException,
-      );
     });
   });
 

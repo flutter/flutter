@@ -17,6 +17,17 @@ namespace android::testing {
 FML_TEST_CLASS(AndroidAHBSwapchainTest, AHBSwapchainDtorCallsWaitIdle);
 FML_TEST_CLASS(AndroidAHBSwapchainTest,
                AHBSwapchainNoFenceWaitAfterAcquireNextImageFailure);
+FML_TEST_CLASS(AndroidAHBSwapchainTest, AHBSwapchainTracksOnscreenSubmissions);
+FML_TEST_CLASS(AndroidAHBSwapchainTest,
+               AHBSwapchainPresentFailureCompletesSubmission);
+FML_TEST_CLASS(AndroidAHBSwapchainTest,
+               AHBSwapchainTeardownReleasesVulkanResourcesWithPendingCallback);
+FML_TEST_CLASS(AndroidAHBSwapchainTest,
+               AHBSwapchainRecyclesTextureWhenCallbackCompletes);
+FML_TEST_CLASS(AndroidAHBSwapchainTest,
+               AHBSwapchainResizeReleasesOldTexturesWithPendingCallback);
+FML_TEST_CLASS(AndroidAHBSwapchainTest,
+               AHBSwapchainFailedApplyRemovesInFlightTexture);
 }  // namespace android::testing
 
 using CreateTransactionCB = std::function<android::SurfaceTransaction()>;
@@ -65,6 +76,19 @@ class AHBSwapchainVK final : public SwapchainVK {
                   AHBSwapchainDtorCallsWaitIdle);
   FML_FRIEND_TEST(android::testing::AndroidAHBSwapchainTest,
                   AHBSwapchainNoFenceWaitAfterAcquireNextImageFailure);
+  FML_FRIEND_TEST(android::testing::AndroidAHBSwapchainTest,
+                  AHBSwapchainTracksOnscreenSubmissions);
+  FML_FRIEND_TEST(android::testing::AndroidAHBSwapchainTest,
+                  AHBSwapchainPresentFailureCompletesSubmission);
+  FML_FRIEND_TEST(
+      android::testing::AndroidAHBSwapchainTest,
+      AHBSwapchainTeardownReleasesVulkanResourcesWithPendingCallback);
+  FML_FRIEND_TEST(android::testing::AndroidAHBSwapchainTest,
+                  AHBSwapchainRecyclesTextureWhenCallbackCompletes);
+  FML_FRIEND_TEST(android::testing::AndroidAHBSwapchainTest,
+                  AHBSwapchainResizeReleasesOldTexturesWithPendingCallback);
+  FML_FRIEND_TEST(android::testing::AndroidAHBSwapchainTest,
+                  AHBSwapchainFailedApplyRemovesInFlightTexture);
 
   std::weak_ptr<Context> context_;
   std::shared_ptr<android::SurfaceControl> surface_control_;

@@ -13,16 +13,16 @@ import '../build_info.dart';
 import '../device.dart';
 import '../runner/flutter_command.dart';
 
+/// Dependencies required by [LogsCommand].
+abstract interface class LogsCommandContext
+    implements ApplicationPackageFactoryProvider, TargetDevicesCommandContext {}
+
 /// Show log output for running Flutter apps.
-class LogsCommand extends FlutterCommand with TargetDevicesCommandMixin {
-  LogsCommand({
-    required super.toolContext,
-    ApplicationPackageFactory? applicationPackageFactory,
-    ProcessSignal? sigint,
-    ProcessSignal? sigterm,
-  }) : _sigint = sigint ?? ProcessSignal.sigint,
-       _sigterm = sigterm ?? ProcessSignal.sigterm {
-    applicationPackages = applicationPackageFactory;
+class LogsCommand extends FlutterCommand<LogsCommandContext>
+    with TargetDevicesCommandMixin<LogsCommandContext> {
+  LogsCommand({required super.context, ProcessSignal? sigint, ProcessSignal? sigterm})
+    : _sigint = sigint ?? ProcessSignal.sigint,
+      _sigterm = sigterm ?? ProcessSignal.sigterm {
     argParser.addFlag(
       'clear',
       negatable: false,
@@ -64,7 +64,7 @@ class LogsCommand extends FlutterCommand with TargetDevicesCommandMixin {
 
   @override
   Future<FlutterCommandResult> runCommand() async {
-    final Logger logger = toolContext.logger;
+    final Logger logger = context.logger;
     final Device cachedDevice = device!;
     if (boolArg('clear')) {
       cachedDevice.clearLogs();
@@ -73,7 +73,7 @@ class LogsCommand extends FlutterCommand with TargetDevicesCommandMixin {
     final TargetPlatform targetPlatform = await cachedDevice.targetPlatform;
     final ApplicationPackage? app = targetPlatform == .unsupported
         ? null
-        : await applicationPackages.getPackageForPlatform(targetPlatform);
+        : await context.applicationPackageFactory.getPackageForPlatform(targetPlatform);
 
     final bool filtering =
         argParser.options.containsKey('adb-log-filtering') && boolArg('adb-log-filtering');

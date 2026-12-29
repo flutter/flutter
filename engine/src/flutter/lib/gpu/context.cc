@@ -309,3 +309,10 @@ extern bool InternalFlutterGpu_Context_SupportsTextureFormat(
   // grows it should be wired in here.
   return true;
 }
+
+extern bool InternalFlutterGpu_Context_SupportsVertexFormat(
+    flutter::gpu::Context* wrapper,
+    int format) {
+  return wrapper->GetContext().GetCapabilities()->SupportsVertexFormat(
+      flutter::gpu::ToImpellerVertexAttributeFormat(format));
+}

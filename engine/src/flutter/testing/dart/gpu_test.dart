@@ -3128,6 +3128,85 @@ void main() async {
     }
   }, skip: !(impellerEnabled && flutterGpuEnabled));
 
+  test('VertexFormat sizes follow from the format names', () {
+    final pattern = RegExp(r'^(?:float|sint|uint|snorm|unorm)(8|16|32)(?:x([234]))?(?:Bgra)?$');
+    expect(gpu.VertexFormat.values.length, 50);
+    for (final gpu.VertexFormat format in gpu.VertexFormat.values) {
+      if (format == gpu.VertexFormat.unorm10_10_10_2) {
+        expect(format.bytesPerElement, 4);
+        expect(format.componentCount, 4);
+        continue;
+      }
+      final RegExpMatch? match = pattern.firstMatch(format.name);
+      expect(match, isNotNull, reason: format.name);
+      final int components = int.parse(match!.group(2) ?? '1');
+      expect(format.componentCount, components, reason: format.name);
+      expect(
+        format.bytesPerElement,
+        int.parse(match.group(1)!) ~/ 8 * components,
+        reason: format.name,
+      );
+    }
+    // The values the enum first shipped with keep their indices.
+    expect(gpu.VertexFormat.float32.index, 0);
+    expect(gpu.VertexFormat.uint32.index, 4);
+    expect(gpu.VertexFormat.sint32x4.index, 11);
+  });
+
+  test('GpuContext.supportsVertexFormat agrees with createRenderPipeline', () async {
+    final gpu.ShaderLibrary library = (await gpu.ShaderLibrary.fromAsset('test.shaderbundle'))!;
+    // Every backend has to support these.
+    for (final format in <gpu.VertexFormat>[
+      gpu.VertexFormat.float32x2,
+      gpu.VertexFormat.unorm8x4,
+      gpu.VertexFormat.snorm8x2,
+      gpu.VertexFormat.unorm16x2,
+      gpu.VertexFormat.snorm16x4,
+    ]) {
+      expect(gpu.gpuContext.supportsVertexFormat(format), isTrue, reason: format.name);
+    }
+
+    // UnlitVertex declares `vec2 position`, which float and normalized formats
+    // can feed and integer formats cannot.
+    for (final gpu.VertexFormat format in gpu.VertexFormat.values) {
+      final bool supported = gpu.gpuContext.supportsVertexFormat(format);
+      final bool integer = format.name.startsWith('sint') || format.name.startsWith('uint');
+      Object? error;
+      try {
+        gpu.gpuContext.createRenderPipeline(
+          library['UnlitVertex']!,
+          library['UnlitFragment']!,
+          vertexLayout: gpu.VertexLayout(
+            buffers: <gpu.VertexBuffer>[
+              gpu.VertexBuffer(
+                strideInBytes: 16,
+                attributes: <gpu.VertexAttribute>[
+                  gpu.VertexAttribute(name: 'position', format: format),
+                ],
+              ),
+            ],
+          ),
+        );
+      } catch (e) {
+        error = e;
+      }
+      if (!supported) {
+        expect(
+          error.toString(),
+          allOf(contains('VertexFormat.${format.name}'), contains('supportsVertexFormat')),
+        );
+      } else if (integer) {
+        expect(
+          error.toString(),
+          contains("format does not match the vertex shader's declared input type"),
+          reason: format.name,
+        );
+      } else {
+        expect(error, isNull, reason: format.name);
+      }
+    }
+  }, skip: !(impellerEnabled && flutterGpuEnabled));
+
   test('createRenderPipeline rejects VertexAttribute that overruns stride', () async {
     final gpu.ShaderLibrary library = (await gpu.ShaderLibrary.fromAsset('test.shaderbundle'))!;
     try {

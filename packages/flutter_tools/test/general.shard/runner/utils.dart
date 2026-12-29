@@ -5,15 +5,20 @@
 import 'dart:async';
 
 import 'package:flutter_tools/src/context/tool_context.dart';
+import 'package:flutter_tools/src/device.dart';
+import 'package:flutter_tools/src/doctor.dart';
+import 'package:flutter_tools/src/features.dart';
 import 'package:flutter_tools/src/runner/flutter_command.dart';
 import 'package:flutter_tools/src/runner/flutter_command_runner.dart';
+import 'package:unified_analytics/unified_analytics.dart';
 
-import '../../src/fakes.dart';
+import '../../src/contexts.dart';
 import '../../src/test_flutter_command_runner.dart';
 
 typedef CommandFunction = Future<FlutterCommandResult> Function();
 
-class DummyFlutterCommand extends FlutterCommand with TargetDevicesCommandMixin {
+class DummyFlutterCommand extends FlutterCommand<TargetDevicesCommandContext>
+    with TargetDevicesCommandMixin<TargetDevicesCommandContext> {
   DummyFlutterCommand({
     this.shouldUpdateCache = false,
     this.noUsagePath = false,
@@ -22,15 +27,28 @@ class DummyFlutterCommand extends FlutterCommand with TargetDevicesCommandMixin 
     this.packagesPath,
     this.fileSystemScheme,
     this.fileSystemRoots = const <String>[],
+    TargetDevicesCommandContext? context,
     ToolContext? toolContext,
-    super.deviceManager,
-    super.doctor,
-  }) : super(toolContext: toolContext ?? FakeToolContext());
+    Analytics? analytics,
+    DeviceManager? deviceManager,
+    Doctor? doctor,
+    FeatureFlags? featureFlags,
+  }) : super(
+         context:
+             context ??
+             TestTargetDevicesCommandContext(
+               analytics: analytics,
+               deviceManager: deviceManager,
+               doctor: doctor,
+               featureFlags: featureFlags,
+               toolContext: toolContext,
+             ),
+       );
 
   @override
   FlutterCommandRunner? get runner => super.runner ?? _fallbackRunner;
   late final FlutterCommandRunner _fallbackRunner = TestFlutterCommandRunner(
-    toolContext: toolContext,
+    context: TestFlutterCommandRunnerContext.from(context),
   );
 
   final bool noUsagePath;

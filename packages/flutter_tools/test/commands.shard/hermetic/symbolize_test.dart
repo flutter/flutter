@@ -16,6 +16,7 @@ import 'package:flutter_tools/src/convert.dart';
 import 'package:test/fake.dart';
 
 import '../../src/common.dart';
+import '../../src/contexts.dart';
 import '../../src/fakes.dart';
 import '../../src/test_flutter_command_runner.dart';
 
@@ -83,7 +84,7 @@ void main() {
     'symbolize exits when --debug-info and --unit-id-debug-info arguments are missing',
     () async {
       final command = SymbolizeCommand(
-        toolContext: FakeToolContext(fs: fileSystem, stdio: stdio),
+        context: TestFlutterCommandContext(fs: fileSystem, stdio: stdio),
         dwarfSymbolizationService: DwarfSymbolizationService.test(),
       );
       final Future<void> result = createTestCommandRunner(command).run(const <String>['symbolize']);
@@ -100,7 +101,7 @@ void main() {
   test('symbolize exits when --debug-info dwarf file is missing', () async {
     const fileName = 'app.debug';
     final command = SymbolizeCommand(
-      toolContext: FakeToolContext(fs: fileSystem, stdio: stdio),
+      context: TestFlutterCommandContext(fs: fileSystem, stdio: stdio),
       dwarfSymbolizationService: DwarfSymbolizationService.test(),
     );
     final Future<void> result = createTestCommandRunner(command)
@@ -112,7 +113,7 @@ void main() {
   test('symbolize exits when --unit-id-debug-info dwarf file is missing', () async {
     const fileName = 'app.debug';
     final command = SymbolizeCommand(
-      toolContext: FakeToolContext(fs: fileSystem, stdio: stdio),
+      context: TestFlutterCommandContext(fs: fileSystem, stdio: stdio),
       dwarfSymbolizationService: DwarfSymbolizationService.test(),
     );
     final Future<void> result = createTestCommandRunner(command)
@@ -124,7 +125,7 @@ void main() {
   test('symbolize exits when --debug-info dSYM is missing', () async {
     const fileName = 'app.dSYM';
     final command = SymbolizeCommand(
-      toolContext: FakeToolContext(fs: fileSystem, stdio: stdio),
+      context: TestFlutterCommandContext(fs: fileSystem, stdio: stdio),
       dwarfSymbolizationService: DwarfSymbolizationService.test(),
     );
     final Future<void> result = createTestCommandRunner(command)
@@ -136,7 +137,7 @@ void main() {
   test('symbolize exits when --unit-id-debug-info dSYM is missing', () async {
     const fileName = 'app.dSYM';
     final command = SymbolizeCommand(
-      toolContext: FakeToolContext(fs: fileSystem, stdio: stdio),
+      context: TestFlutterCommandContext(fs: fileSystem, stdio: stdio),
       dwarfSymbolizationService: DwarfSymbolizationService.test(),
     );
     final Future<void> result = createTestCommandRunner(command)
@@ -148,7 +149,7 @@ void main() {
   test('symbolize exits when --debug-info dSYM is not a directory', () async {
     const fileName = 'app.dSYM';
     final command = SymbolizeCommand(
-      toolContext: FakeToolContext(fs: fileSystem, stdio: stdio),
+      context: TestFlutterCommandContext(fs: fileSystem, stdio: stdio),
       dwarfSymbolizationService: DwarfSymbolizationService.test(),
     );
     fileSystem.file(fileName).createSync();
@@ -161,7 +162,7 @@ void main() {
   test('symbolize exits when --unit-id-debug-info dSYM is not a directory', () async {
     const fileName = 'app.dSYM';
     final command = SymbolizeCommand(
-      toolContext: FakeToolContext(fs: fileSystem, stdio: stdio),
+      context: TestFlutterCommandContext(fs: fileSystem, stdio: stdio),
       dwarfSymbolizationService: DwarfSymbolizationService.test(),
     );
     fileSystem.file(fileName).createSync();
@@ -174,7 +175,7 @@ void main() {
   test('symbolize exits if --unit-id-debug-info is just given a path', () async {
     const fileName = 'app.debug';
     final command = SymbolizeCommand(
-      toolContext: FakeToolContext(fs: fileSystem, stdio: stdio),
+      context: TestFlutterCommandContext(fs: fileSystem, stdio: stdio),
       dwarfSymbolizationService: DwarfSymbolizationService.test(),
     );
     fileSystem.file(fileName).createSync();
@@ -194,7 +195,7 @@ void main() {
   test('symbolize exits if the unit id for --unit-id-debug-info is not a valid integer', () async {
     const fileName = 'app.debug';
     final command = SymbolizeCommand(
-      toolContext: FakeToolContext(fs: fileSystem, stdio: stdio),
+      context: TestFlutterCommandContext(fs: fileSystem, stdio: stdio),
       dwarfSymbolizationService: DwarfSymbolizationService.test(),
     );
     fileSystem.file(fileName).createSync();
@@ -215,7 +216,7 @@ void main() {
     const fileName1 = 'app.debug';
     const fileName2 = 'app2.debug';
     final command = SymbolizeCommand(
-      toolContext: FakeToolContext(fs: fileSystem, stdio: stdio),
+      context: TestFlutterCommandContext(fs: fileSystem, stdio: stdio),
       dwarfSymbolizationService: DwarfSymbolizationService.test(),
     );
     fileSystem.file(fileName1).createSync();
@@ -242,7 +243,7 @@ void main() {
     const fileName2 = 'app2.debug';
     const fileName3 = 'app3.debug';
     final command = SymbolizeCommand(
-      toolContext: FakeToolContext(fs: fileSystem, stdio: stdio),
+      context: TestFlutterCommandContext(fs: fileSystem, stdio: stdio),
       dwarfSymbolizationService: DwarfSymbolizationService.test(),
     );
     fileSystem.file(fileName1).createSync();
@@ -269,7 +270,7 @@ void main() {
   test('symbolize exits when --input file is missing', () async {
     const fileName = 'app.debug';
     final command = SymbolizeCommand(
-      toolContext: FakeToolContext(fs: fileSystem, stdio: stdio),
+      context: TestFlutterCommandContext(fs: fileSystem, stdio: stdio),
       dwarfSymbolizationService: DwarfSymbolizationService.test(),
     );
     fileSystem.file(fileName).createSync();
@@ -286,7 +287,7 @@ void main() {
   test('symbolize exits when --debug-info argument is missing and --unit-id-debug-info is not provided for the root loading unit', () async {
     const fileName = 'app.debug';
     final command = SymbolizeCommand(
-      toolContext: FakeToolContext(fs: fileSystem, stdio: stdio),
+      context: TestFlutterCommandContext(fs: fileSystem, stdio: stdio),
       dwarfSymbolizationService: DwarfSymbolizationService.test(),
     );
     fileSystem.file(fileName).createSync();
@@ -307,7 +308,7 @@ void main() {
     const inputName = 'foo.stack';
     const outputPath = 'results/foo.result';
     final command = SymbolizeCommand(
-      toolContext: FakeToolContext(fs: fileSystem, stdio: stdio),
+      context: TestFlutterCommandContext(fs: fileSystem, stdio: stdio),
       dwarfSymbolizationService: DwarfSymbolizationService.test(),
     );
     fileSystem.file(debugName).writeAsBytesSync(<int>[1, 2, 3]);
@@ -336,7 +337,7 @@ void main() {
     const inputName = 'foo.stack';
     const outputPath = 'results/foo.result';
     final command = SymbolizeCommand(
-      toolContext: FakeToolContext(fs: fileSystem, stdio: stdio),
+      context: TestFlutterCommandContext(fs: fileSystem, stdio: stdio),
       dwarfSymbolizationService: DwarfSymbolizationService.test(),
     );
     fileSystem.file(debugName).writeAsBytesSync(<int>[1, 2, 3]);
@@ -366,7 +367,7 @@ void main() {
     const inputName = 'foo.stack';
     const outputPath = 'results/foo.result';
     final command = SymbolizeCommand(
-      toolContext: FakeToolContext(fs: fileSystem, stdio: stdio),
+      context: TestFlutterCommandContext(fs: fileSystem, stdio: stdio),
       dwarfSymbolizationService: DwarfSymbolizationService.test(),
     );
     fileSystem.file(debugName).writeAsBytesSync(<int>[1, 2, 3]);
@@ -398,7 +399,7 @@ void main() {
     const inputName = 'foo.stack';
     const outputPath = 'results/foo.result';
     final command = SymbolizeCommand(
-      toolContext: FakeToolContext(fs: fileSystem, stdio: stdio),
+      context: TestFlutterCommandContext(fs: fileSystem, stdio: stdio),
       dwarfSymbolizationService: DwarfSymbolizationService.test(),
     );
     fileSystem.file(debugName).writeAsBytesSync(<int>[1, 2, 3]);
@@ -429,7 +430,7 @@ void main() {
     const inputName = 'foo.stack';
     const outputPath = 'results/foo.result';
     final command = SymbolizeCommand(
-      toolContext: FakeToolContext(fs: fileSystem, stdio: stdio),
+      context: TestFlutterCommandContext(fs: fileSystem, stdio: stdio),
       dwarfSymbolizationService: ThrowingDwarfSymbolizationService(),
     );
 
@@ -452,7 +453,7 @@ void main() {
     const inputName = 'foo.stack';
     const outputPath = 'results/foo.result';
     final command = SymbolizeCommand(
-      toolContext: FakeToolContext(fs: fileSystem, stdio: stdio),
+      context: TestFlutterCommandContext(fs: fileSystem, stdio: stdio),
       dwarfSymbolizationService: ThrowingDwarfSymbolizationService(),
     );
 
@@ -476,7 +477,7 @@ void main() {
     const inputName = 'foo.stack';
     const outputPath = 'results/foo.result';
     final command = SymbolizeCommand(
-      toolContext: FakeToolContext(fs: fileSystem, stdio: stdio),
+      context: TestFlutterCommandContext(fs: fileSystem, stdio: stdio),
       dwarfSymbolizationService: ThrowingDwarfSymbolizationService(),
     );
 
@@ -502,7 +503,7 @@ void main() {
     const inputName = 'foo.stack';
     const outputPath = 'results/foo.result';
     final command = SymbolizeCommand(
-      toolContext: FakeToolContext(fs: fileSystem, stdio: stdio),
+      context: TestFlutterCommandContext(fs: fileSystem, stdio: stdio),
       dwarfSymbolizationService: ThrowingDwarfSymbolizationService(),
     );
 
@@ -521,16 +522,16 @@ void main() {
       throwsToolExit(message: 'test'),
     );
   });
-  test('SymbolizeCommand uses fileSystem and stdio from ToolContext', () async {
+  test('SymbolizeCommand uses fileSystem and stdio from FlutterCommandContext', () async {
     final fakeFs = MemoryFileSystem.test();
     final fakeStdio = FakeStdio();
-    final toolContext = FakeToolContext(fs: fakeFs, stdio: fakeStdio);
+    final commandContext = TestFlutterCommandContext(fs: fakeFs, stdio: fakeStdio);
     final command = SymbolizeCommand(
-      toolContext: toolContext,
+      context: commandContext,
       dwarfSymbolizationService: DwarfSymbolizationService.test(),
     );
 
-    expect(command.toolContext, toolContext);
+    expect(command.context, commandContext);
   });
 }
 

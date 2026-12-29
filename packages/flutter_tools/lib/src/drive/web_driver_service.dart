@@ -7,11 +7,8 @@ import 'dart:math' as math;
 
 import 'package:file/file.dart';
 import 'package:meta/meta.dart';
-import 'package:unified_analytics/unified_analytics.dart';
 import 'package:webdriver/async_io.dart' as async_io;
 
-import '../application_package.dart';
-import '../asset.dart';
 import '../base/common.dart';
 import '../base/io.dart';
 import '../base/logger.dart';
@@ -19,46 +16,40 @@ import '../base/platform.dart';
 import '../base/process.dart';
 import '../base/utils.dart';
 import '../build_info.dart';
-import '../build_system/build_system.dart';
-import '../build_system/build_targets.dart';
-import '../context/tool_context.dart';
 import '../convert.dart';
 import '../device.dart';
-import '../features.dart' show FeatureFlags;
-import '../hook_runner.dart' show FlutterHookRunner;
+import '../hook_runner.dart';
 import '../project.dart';
 import '../resident_runner.dart';
+import '../run_cold.dart';
+import '../run_hot.dart';
 import '../web/chrome_constants.dart';
 import '../web/web_debug_config.dart';
-import '../web/web_runner.dart';
 import 'drive_service.dart';
+
+/// Dependencies required by [WebDriverService].
+abstract interface class WebDriverServiceContext
+    implements
+        FlutterDeviceFactoryContext,
+        FlutterHookRunnerProvider,
+        ProcessUtilsProvider,
+        ResidentRunnerContext {}
 
 /// An implementation of the driver service for web debug and release applications.
 class WebDriverService extends DriverService {
   WebDriverService({
-    required this._analytics,
-    required this._applicationPackageFactory,
-    required this._assetBundleFactory,
-    required this.buildSystem,
-    required this.buildTargets,
+    required this._context,
     required this._dartSdkPath,
-    required this._featureFlags,
-    required super.toolContext,
-    this._flutterHookRunner,
-    this._webRunnerFactory,
+    @visibleForTesting this._debugConnectionTimeout = const Duration(seconds: 30),
   });
 
-  final Analytics _analytics;
-  final ApplicationPackageFactory _applicationPackageFactory;
-  final AssetBundleFactory _assetBundleFactory;
-  final BuildSystem buildSystem;
-  final BuildTargets buildTargets;
+  final WebDriverServiceContext _context;
   final String _dartSdkPath;
-  final FeatureFlags _featureFlags;
-  final FlutterHookRunner? _flutterHookRunner;
-  final WebRunnerFactory? _webRunnerFactory;
+  final Duration _debugConnectionTimeout;
 
   late ResidentRunner _residentRunner;
+  late final Completer<DebugConnectionInfo> _connectionInfoCompleter;
+  late final Future<void> _runComplete;
   Uri? _webUri;
 
   @visibleForTesting
@@ -82,63 +73,61 @@ class WebDriverService extends DriverService {
     String? mainPath,
     Map<String, Object> platformArgs = const <String, Object>{},
   }) async {
-    final ToolContext(:FileSystem fs, :FlutterProjectFactory projectFactory) = toolContext;
+    final WebDriverServiceContext(:FileSystem fs, :FlutterProjectFactory projectFactory) = _context;
     final FlutterProject flutterProject = projectFactory.fromDirectory(fs.currentDirectory);
-    final webConfig = WebDebugConfig(
-      devServerConfig: debuggingOptions.webConfig.devServerConfig,
-      renderer: debuggingOptions.webConfig.renderer,
-      useWasm: debuggingOptions.webConfig.useWasm,
-      webDefines: debuggingOptions.webConfig.webDefines,
-    );
-    final webDebuggingOptions = buildInfo.isRelease
+    final resolvedDebuggingOptions = buildInfo.isRelease
         ? DebuggingOptions.disabled(
             buildInfo,
-            platformOptions: <PlatformDebuggingOptions>[webConfig],
+            platformOptions: <PlatformDebuggingOptions>[debuggingOptions.webConfig],
           )
         : DebuggingOptions.enabled(
             buildInfo,
             disablePortPublication: debuggingOptions.disablePortPublication,
-            platformOptions: <PlatformDebuggingOptions>[webConfig],
+            platformOptions: <PlatformDebuggingOptions>[debuggingOptions.webConfig],
           );
     final FlutterDevice flutterDevice = await device.createFlutterDevice(
       buildInfo: buildInfo,
-      debuggingOptions: webDebuggingOptions,
+      context: _context,
+      debuggingOptions: resolvedDebuggingOptions,
       flutterProject: flutterProject,
       platformArgs: platformArgs,
-      toolContext: toolContext,
       userIdentifier: userIdentifier,
     );
-    _residentRunner = _webRunnerFactory!.createWebRunner(
-      flutterDevice,
-      analytics: _analytics,
-      applicationPackageFactory: _applicationPackageFactory,
-      assetBundleFactory: _assetBundleFactory,
-      buildSystem: buildSystem,
-      buildTargets: buildTargets,
-      debuggingOptions: webDebuggingOptions,
-      featureFlags: _featureFlags,
-      flutterHookRunner: _flutterHookRunner,
-      flutterProject: flutterProject,
-      platformArgs: platformArgs,
-      stayResident: true,
-      target: mainPath,
-      toolContext: toolContext,
-    );
+    final String target = mainPath ?? fs.path.join('lib', 'main.dart');
+    if (flutterDevice.usesHotRunner(hotMode: true)) {
+      _residentRunner = HotRunner(
+        <FlutterDevice>[flutterDevice],
+        context: _context,
+        dartBuilder: _context.flutterHookRunner,
+        debuggingOptions: resolvedDebuggingOptions,
+        target: target,
+      );
+    } else {
+      _residentRunner = ColdRunner(
+        <FlutterDevice>[flutterDevice],
+        context: _context,
+        dartBuilder: _context.flutterHookRunner,
+        debuggingOptions: resolvedDebuggingOptions,
+        target: target,
+      );
+    }
     final appStartedCompleter = Completer<void>.sync();
+    _connectionInfoCompleter = Completer<DebugConnectionInfo>();
     final Future<int?> runFuture = _residentRunner.run(
       appStartedCompleter: appStartedCompleter,
+      connectionInfoCompleter: _connectionInfoCompleter,
       route: route,
     );
 
+    _runComplete = runFuture.then<void>((int? result) {
+      _runResult = result;
+    });
+
     var isAppStarted = false;
-    await Future.any(<Future<Object?>>[
-      runFuture.then((int? result) {
-        _runResult = result;
-        return null;
-      }),
-      appStartedCompleter.future.then((_) {
+    await Future.any(<Future<void>>[
+      _runComplete,
+      appStartedCompleter.future.then<void>((_) {
         isAppStarted = true;
-        return null;
       }),
     ]);
 
@@ -167,7 +156,8 @@ class WebDriverService extends DriverService {
 
   @override
   Future<int> startTest(String testFile, DriveTestSpecification spec) async {
-    final ToolContext(:Logger logger, :Platform platform, :ProcessUtils processUtils) = toolContext;
+    final WebDriverServiceContext(:Logger logger, :Platform platform, :ProcessUtils processUtils) =
+        _context;
     late async_io.WebDriver webDriver;
     final Browser browser = Browser.fromCliName(spec.browserName);
     final isAndroidChrome = browser == Browser.androidChrome;
@@ -240,28 +230,73 @@ class WebDriverService extends DriverService {
       );
     }
 
-    if (!isAndroidChrome && browserDimension != null) {
-      final async_io.Window window = await webDriver.window;
-      await window.setLocation(const math.Point<int>(0, 0));
-      await window.setSize(math.Rectangle<int>(0, 0, width, height));
-    }
-    final int result = await processUtils.stream(
-      <String>[_dartSdkPath, ...spec.arguments, testFile],
-      environment: <String, String>{
+    try {
+      if (!isAndroidChrome && browserDimension != null) {
+        final async_io.Window window = await webDriver.window;
+        await window.setLocation(const math.Point<int>(0, 0));
+        await window.setSize(math.Rectangle<int>(0, 0, width, height));
+      }
+
+      Uri? vmServiceUri;
+      if (_residentRunner.supportsServiceProtocol) {
+        if (!_connectionInfoCompleter.isCompleted) {
+          // DWDS creates the debug service only after a browser loads the web app.
+          // Navigate before starting the driver process so VM_SERVICE_URL is available
+          // in the driver script's environment.
+          final Uri targetUri = isAndroidChrome && spec.androidEmulator!
+              ? _webUri!.replace(host: '10.0.2.2')
+              : _webUri!;
+          // `FlutterDriver.connect()` reloads, so `main()` runs twice.
+          await webDriver.get(targetUri.toString());
+        }
+        final Status status = logger.startProgress('Waiting for connection from debug service...');
+        try {
+          final DebugConnectionInfo connectionInfo = await Future.any(<Future<DebugConnectionInfo>>[
+            _connectionInfoCompleter.future,
+            _runComplete.then(
+              (_) => throwToolExit(
+                'Application exited before the test started. Check web driver logs '
+                'for possible application-side errors.',
+              ),
+            ),
+          ]).timeout(_debugConnectionTimeout);
+          vmServiceUri = connectionInfo.wsUri;
+        } on TimeoutException {
+          logger.printWarning(
+            'Timed out waiting for connection from web debug service. '
+            'Proceeding without VM_SERVICE_URL.',
+          );
+        } finally {
+          status.stop();
+        }
+      }
+
+      final environment = <String, String>{
         ...platform.environment,
-        'VM_SERVICE_URL': _webUri.toString(),
+        'FLUTTER_WEB_URL': _webUri.toString(),
         ..._additionalDriverEnvironment(webDriver, spec.browserName, spec.androidEmulator),
-      },
-    );
-    await webDriver.quit();
-    return result;
+      };
+      if (vmServiceUri != null) {
+        environment['VM_SERVICE_URL'] = vmServiceUri.toString();
+      } else {
+        environment.remove('VM_SERVICE_URL');
+      }
+
+      return await processUtils.stream(<String>[
+        _dartSdkPath,
+        ...spec.arguments,
+        testFile,
+      ], environment: environment);
+    } finally {
+      await webDriver.quit();
+    }
   }
 
   @override
   Future<void> stop({String? userIdentifier}) async {
     final appDidFinishPrematurely = _runResult != null;
     await _residentRunner.exitApp();
-    await _residentRunner.cleanupAtFinish();
+    await _runComplete;
 
     if (appDidFinishPrematurely) {
       throwToolExit(

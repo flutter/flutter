@@ -146,13 +146,10 @@ void main() {
 String _getFileVersion(File file) {
   // FileVersionInfo's FileVersion property excludes the private part,
   // so this recreates the file version using the individual parts.
-  final ProcessResult result = Process.runSync(
-    'powershell.exe -command " '
-    '\$v = [System.Diagnostics.FileVersionInfo]::GetVersionInfo(\\"${file.path}\\"); '
-    r'Write-Output \"$($v.FileMajorPart).$($v.FileMinorPart).$($v.FileBuildPart).$($v.FilePrivatePart)\" '
-    '"',
-    <String>[],
-  );
+  final script =
+      '\$v = [System.Diagnostics.FileVersionInfo]::GetVersionInfo("${file.path}"); '
+      r'Write-Output "$($v.FileMajorPart).$($v.FileMinorPart).$($v.FileBuildPart).$($v.FilePrivatePart)"';
+  final ProcessResult result = Process.runSync('powershell.exe', <String>['-command', script]);
 
   expect(result, const ProcessResultMatcher());
 
@@ -162,10 +159,10 @@ String _getFileVersion(File file) {
 }
 
 String _getProductVersion(File file) {
-  final ProcessResult result = Process.runSync(
-    'powershell.exe -command "[System.Diagnostics.FileVersionInfo]::GetVersionInfo(\\"${file.path}\\").ProductVersion"',
-    <String>[],
-  );
+  final ProcessResult result = Process.runSync('powershell.exe', <String>[
+    '-command',
+    '[System.Diagnostics.FileVersionInfo]::GetVersionInfo("${file.path}").ProductVersion',
+  ]);
 
   expect(result, const ProcessResultMatcher());
 

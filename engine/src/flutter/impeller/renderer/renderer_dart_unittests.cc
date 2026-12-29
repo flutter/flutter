@@ -4,11 +4,16 @@
 
 #define FML_USED_ON_EMBEDDER
 
+#include <array>
+#include <cstdlib>
 #include <memory>
+#include <string>
+#include <vector>
 
 #include "flutter/common/settings.h"
 #include "flutter/common/task_runners.h"
 #include "flutter/fml/message_loop.h"
+#include "flutter/fml/synchronization/count_down_latch.h"
 #include "flutter/lib/gpu/context.h"
 #include "flutter/lib/gpu/shader_library.h"
 #include "flutter/lib/gpu/texture.h"
@@ -19,6 +24,7 @@
 #include "flutter/testing/test_dart_native_resolver.h"
 #include "flutter/testing/testing.h"
 #include "fml/memory/ref_ptr.h"
+#include "impeller/core/device_buffer_descriptor.h"
 #include "impeller/fixtures/texture.frag.h"
 #include "impeller/fixtures/texture.vert.h"
 #include "impeller/playground/playground_test.h"
@@ -33,9 +39,9 @@
 namespace impeller {
 namespace testing {
 
-static void InstantiateTestShaderLibrary(Context::BackendType backend_type) {
-  auto fixture =
-      flutter::testing::OpenFixtureAsMapping("playground.shaderbundle");
+static void InstantiateTestShaderLibrary(Context::BackendType backend_type,
+                                         const std::string& bundle_name) {
+  auto fixture = flutter::testing::OpenFixtureAsMapping(bundle_name);
   auto library = flutter::gpu::ShaderLibrary::MakeFromFlatbuffer(
       backend_type, std::move(fixture));
   flutter::gpu::ShaderLibrary::SetOverride(library);
@@ -92,6 +98,25 @@ class RendererDartTest : public PlaygroundTest,
       AddNativeCallback("SetDisplayTexture",
                         CREATE_NATIVE_ENTRY(set_display_texture));
     }
+    {
+      auto expect_texture_color = [this](Dart_NativeArguments args) {
+        flutter::gpu::Texture* texture =
+            tonic::DartConverter<flutter::gpu::Texture*>::FromDart(
+                Dart_GetNativeArgument(args, 0));
+        assert(texture != nullptr);
+        ExpectedTextureColor expected;
+        expected.texture = texture->GetTexture();
+        expected.label = tonic::DartConverter<std::string>::FromDart(
+            Dart_GetNativeArgument(args, 1));
+        for (int i = 0; i < 4; i++) {
+          expected.color[i] = tonic::DartConverter<int>::FromDart(
+              Dart_GetNativeArgument(args, i + 2));
+        }
+        expected_texture_colors_.push_back(std::move(expected));
+      };
+      AddNativeCallback("ExpectTextureColor",
+                        CREATE_NATIVE_ENTRY(expect_texture_color));
+    }
   }
 
   ~RendererDartTest() override {
@@ -104,9 +129,16 @@ class RendererDartTest : public PlaygroundTest,
     assert(GetContext() != nullptr);
     flutter::gpu::Context::SetOverrideContext(GetContext());
 
-    InstantiateTestShaderLibrary(GetContext()->GetBackendType());
+    InstantiateTestShaderLibrary(GetContext()->GetBackendType(),
+                                 shader_bundle_name_);
 
     return isolate_.get();
+  }
+
+  /// @brief  Sets the shader bundle fixture that the Dart side gets from
+  ///         `ShaderLibrary.fromAsset`, whatever asset name it asks for.
+  void SetShaderBundle(std::string bundle_name) {
+    shader_bundle_name_ = std::move(bundle_name);
   }
 
   /// @brief  Run a Dart function that's expected to create a texture and pass
@@ -175,6 +207,63 @@ class RendererDartTest : public PlaygroundTest,
         });
     RunQueuedTasks();
     return success;
+  }
+
+  /// @brief  Reads back every texture the Dart test passed to
+  ///         `expectTextureColor` and checks that each pixel is within
+  ///         `tolerance` of the color it gave. Returns how many were read.
+  size_t CheckExpectedTextureColors(int tolerance) {
+    auto context = GetContext();
+    size_t checked = 0;
+    for (const ExpectedTextureColor& expected : expected_texture_colors_) {
+      const TextureDescriptor& texture_desc =
+          expected.texture->GetTextureDescriptor();
+      EXPECT_EQ(texture_desc.format, PixelFormat::kR8G8B8A8UNormInt);
+
+      DeviceBufferDescriptor desc;
+      desc.size = texture_desc.GetByteSizeOfBaseMipLevel();
+      desc.readback = true;
+      desc.storage_mode = StorageMode::kHostVisible;
+      auto readback = context->GetResourceAllocator()->CreateBuffer(desc);
+      auto command_buffer = context->CreateCommandBuffer();
+      auto blit_pass = command_buffer->CreateBlitPass();
+      EXPECT_TRUE(blit_pass->AddCopy(expected.texture, readback));
+      EXPECT_TRUE(blit_pass->EncodeCommands());
+      auto latch = std::make_shared<fml::CountDownLatch>(1u);
+      EXPECT_TRUE(context->GetCommandQueue()
+                      ->Submit({command_buffer},
+                               [latch](CommandBuffer::Status status) {
+                                 EXPECT_EQ(status,
+                                           CommandBuffer::Status::kCompleted);
+                                 latch->CountDown();
+                               })
+                      .ok());
+      latch->Wait();
+      readback->Invalidate();
+
+      const uint8_t* pixels = readback->OnGetContents();
+      size_t mismatch = desc.size;
+      for (size_t i = 0; i < desc.size && mismatch == desc.size; i += 4) {
+        for (size_t c = 0; c < 4; c++) {
+          if (std::abs(pixels[i + c] - expected.color[c]) > tolerance) {
+            mismatch = i;
+          }
+        }
+      }
+      if (mismatch != desc.size) {
+        ADD_FAILURE() << expected.label << " drew ("
+                      << static_cast<int>(pixels[mismatch]) << ", "
+                      << static_cast<int>(pixels[mismatch + 1]) << ", "
+                      << static_cast<int>(pixels[mismatch + 2]) << ", "
+                      << static_cast<int>(pixels[mismatch + 3]) << ") at pixel "
+                      << mismatch / 4 << ", expected (" << expected.color[0]
+                      << ", " << expected.color[1] << ", " << expected.color[2]
+                      << ", " << expected.color[3] << ").";
+      }
+      checked++;
+    }
+    expected_texture_colors_.clear();
+    return checked;
   }
 
   /// @brief  Call a dart function that produces a texture and render the result
@@ -300,6 +389,14 @@ class RendererDartTest : public PlaygroundTest,
   std::unique_ptr<flutter::testing::AutoIsolateShutdown> isolate_;
 
   std::shared_ptr<Texture> received_texture_;
+  std::string shader_bundle_name_ = "playground.shaderbundle";
+
+  struct ExpectedTextureColor {
+    std::shared_ptr<Texture> texture;
+    std::string label;
+    std::array<int, 4> color = {};
+  };
+  std::vector<ExpectedTextureColor> expected_texture_colors_;
 };
 
 INSTANTIATE_PLAYGROUND_SUITE(RendererDartTest);
@@ -335,6 +432,24 @@ TEST_P(RendererDartTest, CanReflectUniformStructs) {
 
 TEST_P(RendererDartTest, CanCreateRenderPassAndSubmit) {
   ASSERT_TRUE(RenderDartToPlayground("canCreateRenderPassAndSubmit"));
+}
+
+TEST_P(RendererDartTest, VertexFormatsMatchNative) {
+  ASSERT_TRUE(RunDartFunction("vertexFormatsMatchNative"));
+}
+
+TEST_P(RendererDartTest, CanDrawWithVertexFormats) {
+  // Built as GLSL ES 3.00, which integer vertex inputs need on OpenGL ES.
+  SetShaderBundle("vertex_formats.shaderbundle");
+  ASSERT_TRUE(RunDartFunction("canDrawWithVertexFormats"));
+  // Normalized formats are rounded to the nearest 8-bit value.
+  const size_t drawn = CheckExpectedTextureColors(/*tolerance=*/2);
+  if (GetBackend() == PlaygroundBackend::kMetal) {
+    // Metal has every format.
+    EXPECT_EQ(drawn, 50u);
+  } else {
+    EXPECT_GE(drawn, 16u);
+  }
 }
 
 }  // namespace testing

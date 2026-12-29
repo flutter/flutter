@@ -157,6 +157,7 @@ final class DomTextRepresentation extends LabelRepresentationBehavior {
     if (label == _previousLabel) {
       return;
     }
+    _previousLabel = label;
 
     _domText?.remove();
     final DomText domText = domDocument.createTextNode(label);
@@ -172,6 +173,7 @@ final class DomTextRepresentation extends LabelRepresentationBehavior {
 
   @override
   void cleanUp() {
+    _previousLabel = null;
     _domText?.remove();
     semanticsObject.element.style.overflow = 'visible';
   }
@@ -480,6 +482,10 @@ class LabelAndValue extends SemanticBehavior {
   }
 
   LabelRepresentationBehavior? _representation;
+
+  /// Whether this behavior is currently rendering a label, value, or tooltip
+  /// into the DOM.
+  bool get hasContent => _representation != null;
 
   /// Return the representation that should be used based on the current
   /// parameters of the semantic node.

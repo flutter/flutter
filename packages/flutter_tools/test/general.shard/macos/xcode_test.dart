@@ -121,6 +121,116 @@ void main() {
         expect(logger.traceText, contains('ProcessException'));
       });
 
+      group('isSimctlInstalledAsync', () {
+        test('is true when simctl list succeeds and caches result', () async {
+          fakeProcessManager.addCommand(
+            const FakeCommand(command: <String>['xcrun', 'simctl', 'list', 'devices', 'booted']),
+          );
+          final xcode = Xcode.test(
+            toolContext: FakeToolContext.macosHost(processManager: fakeProcessManager),
+            xcodeProjectInterpreter: xcodeProjectInterpreter,
+          );
+
+          expect(await xcode.isSimctlInstalledAsync(), isTrue);
+          expect(await xcode.isSimctlInstalledAsync(), isTrue);
+          expect(xcode.isSimctlInstalled, isTrue);
+          expect(fakeProcessManager, hasNoRemainingExpectations);
+        });
+
+        test('is false when simctl list fails and caches failure without stderr noise', () async {
+          fakeProcessManager.addCommand(
+            const FakeCommand(
+              command: <String>['xcrun', 'simctl', 'list', 'devices', 'booted'],
+              stderr: 'failed to run',
+              exitCode: 1,
+            ),
+          );
+          final xcode = Xcode.test(
+            toolContext: FakeToolContext.macosHost(
+              logger: logger,
+              processManager: fakeProcessManager,
+            ),
+            xcodeProjectInterpreter: xcodeProjectInterpreter,
+          );
+
+          expect(await xcode.isSimctlInstalledAsync(), isFalse);
+          expect(await xcode.isSimctlInstalledAsync(), isFalse);
+          expect(fakeProcessManager, hasNoRemainingExpectations);
+          expect(logger.statusText, isEmpty);
+          expect(logger.errorText, isEmpty);
+        });
+
+        test('is false when simctl list throws process exception and caches failure', () async {
+          fakeProcessManager.addCommand(
+            const FakeCommand(
+              command: <String>['xcrun', 'simctl', 'list', 'devices', 'booted'],
+              exception: ProcessException('xcrun', <String>['simctl']),
+            ),
+          );
+          final xcode = Xcode.test(
+            toolContext: FakeToolContext.macosHost(
+              logger: logger,
+              processManager: fakeProcessManager,
+            ),
+            xcodeProjectInterpreter: xcodeProjectInterpreter,
+          );
+
+          expect(await xcode.isSimctlInstalledAsync(), isFalse);
+          expect(await xcode.isSimctlInstalledAsync(), isFalse);
+          expect(fakeProcessManager, hasNoRemainingExpectations);
+          expect(logger.statusText, isEmpty);
+          expect(logger.errorText, isEmpty);
+          expect(logger.traceText, contains('ProcessException'));
+        });
+
+        test('awaits simctl exit asynchronously before resolving', () async {
+          final completer = Completer<void>();
+          fakeProcessManager.addCommand(
+            FakeCommand(
+              command: const <String>['xcrun', 'simctl', 'list', 'devices', 'booted'],
+              completer: completer,
+            ),
+          );
+          final xcode = Xcode.test(
+            toolContext: FakeToolContext.macosHost(processManager: fakeProcessManager),
+            xcodeProjectInterpreter: xcodeProjectInterpreter,
+          );
+
+          bool? installed;
+          final Future<void> check = xcode.isSimctlInstalledAsync().then((bool value) {
+            installed = value;
+          });
+          await pumpEventQueue();
+          expect(installed, isNull);
+
+          completer.complete();
+          await check;
+          expect(installed, isTrue);
+          expect(fakeProcessManager, hasNoRemainingExpectations);
+        });
+
+        test('deduplicates concurrent calls into a single simctl invocation', () async {
+          final completer = Completer<void>();
+          fakeProcessManager.addCommand(
+            FakeCommand(
+              command: const <String>['xcrun', 'simctl', 'list', 'devices', 'booted'],
+              completer: completer,
+            ),
+          );
+          final xcode = Xcode.test(
+            toolContext: FakeToolContext.macosHost(processManager: fakeProcessManager),
+            xcodeProjectInterpreter: xcodeProjectInterpreter,
+          );
+
+          final Future<bool> first = xcode.isSimctlInstalledAsync();
+          final Future<bool> second = xcode.isSimctlInstalledAsync();
+          completer.complete();
+
+          expect(await Future.wait(<Future<bool>>[first, second]), <bool>[true, true]);
+          expect(fakeProcessManager, hasNoRemainingExpectations);
+        });
+      });
+
       group('isDevicectlInstalled', () {
         test('is true when Xcode is 15+ and devicectl succeeds', () {
           fakeProcessManager.addCommand(
@@ -764,7 +874,7 @@ void main() {
             logger: logger,
             platform: FakePlatform(operatingSystem: 'macos'),
           ),
-          templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
+          templateLocator: const TemplateLocator(flutterRoot: ''),
           xcodeDebug: FakeXcodeDebug(),
           analytics: const NoOpAnalytics(),
           cocoaPods: FakeCocoaPods(),
@@ -812,7 +922,7 @@ void main() {
           logger: logger,
           platform: FakePlatform(operatingSystem: 'macos'),
         ),
-        templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
+        templateLocator: const TemplateLocator(flutterRoot: ''),
         xcodeDebug: FakeXcodeDebug(),
         analytics: const NoOpAnalytics(),
         cocoaPods: FakeCocoaPods(),
@@ -871,7 +981,7 @@ void main() {
             logger: logger,
             platform: FakePlatform(operatingSystem: 'macos'),
           ),
-          templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
+          templateLocator: const TemplateLocator(flutterRoot: ''),
           xcodeDebug: FakeXcodeDebug(),
           analytics: fakeAnalytics,
           cocoaPods: FakeCocoaPods(),
@@ -1674,7 +1784,7 @@ void main() {
                 logger: logger,
                 platform: FakePlatform(operatingSystem: 'macos'),
               ),
-              templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
+              templateLocator: const TemplateLocator(flutterRoot: ''),
               xcodeDebug: FakeXcodeDebug(),
               analytics: fakeAnalytics,
               cocoaPods: FakeCocoaPods(),

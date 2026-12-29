@@ -22,7 +22,7 @@ dependencies:
   file: any
   platform: any
   yaml_edit: any
-  skills_lint: ^0.5.4
+  skills_lint: ^0.5.5
   logging: ^1.3.0
 
 dev_dependencies:
@@ -32,4 +32,4 @@ dev_dependencies:
 
   matcher: any
 
-# PUBSPEC CHECKSUM: ckuipq
+# PUBSPEC CHECKSUM: 5rvf7m

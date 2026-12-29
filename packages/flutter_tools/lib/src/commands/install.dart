@@ -12,13 +12,15 @@ import '../device.dart';
 import '../experimental/extension_device_manager.dart';
 import '../runner/flutter_command.dart';
 
-class InstallCommand extends FlutterCommand
-    with TargetDevicesCommandMixin, DeviceBasedDevelopmentArtifacts {
-  InstallCommand({
-    required super.toolContext,
-    required super.verboseHelp,
-    super.applicationPackages,
-  }) {
+/// Dependencies required by [InstallCommand].
+abstract interface class InstallCommandContext
+    implements ApplicationPackageFactoryProvider, TargetDevicesCommandContext {}
+
+class InstallCommand extends FlutterCommand<InstallCommandContext>
+    with
+        TargetDevicesCommandMixin<InstallCommandContext>,
+        DeviceBasedDevelopmentArtifacts<InstallCommandContext> {
+  InstallCommand({required super.context, required super.verboseHelp}) {
     requiresPubspecYaml();
     registerOptionBundles(const <OptionBundle>[
       BuildModeOptionsBundle(),
@@ -34,7 +36,7 @@ class InstallCommand extends FlutterCommand
     );
   }
 
-  Logger get _logger => toolContext.logger;
+  Logger get _logger => context.logger;
 
   @override
   final name = 'install';
@@ -55,7 +57,7 @@ class InstallCommand extends FlutterCommand
 
   String? get _applicationBinaryPath => stringArg(FlutterOptions.kUseApplicationBinary);
   File? get _applicationBinary =>
-      _applicationBinaryPath == null ? null : toolContext.fs.file(_applicationBinaryPath);
+      _applicationBinaryPath == null ? null : context.fs.file(_applicationBinaryPath);
 
   @override
   Future<void> validateCommand() async {
@@ -72,8 +74,9 @@ class InstallCommand extends FlutterCommand
       throwToolExit('--${FlutterOptions.kDeviceUser} is only supported for Android');
     }
     if (_applicationBinaryPath case final String binaryPath) {
+      final FileSystem fs = context.fs;
       final bool exists = targetDevice is ExtensionBackedDevice
-          ? toolContext.fs.typeSync(binaryPath) != FileSystemEntityType.notFound
+          ? fs.isFileSync(binaryPath) || fs.isDirectorySync(binaryPath)
           : _applicationBinary!.existsSync();
       if (!exists) {
         throwToolExit('Prebuilt binary $binaryPath does not exist');
@@ -84,7 +87,7 @@ class InstallCommand extends FlutterCommand
   @override
   Future<FlutterCommandResult> runCommand() async {
     final Device targetDevice = device!;
-    final ApplicationPackage? package = await applicationPackages.getPackageForDevice(
+    final ApplicationPackage? package = await context.applicationPackageFactory.getPackageForDevice(
       targetDevice,
       applicationBinary: _applicationBinary,
       buildInfo: await getBuildInfo(),

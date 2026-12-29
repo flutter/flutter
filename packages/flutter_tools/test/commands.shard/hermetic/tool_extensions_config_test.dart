@@ -8,8 +8,10 @@ import 'package:args/args.dart';
 import 'package:args/command_runner.dart';
 import 'package:file/memory.dart';
 import 'package:flutter_tools/src/base/config.dart';
+import 'package:flutter_tools/src/base/io.dart';
 import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/platform.dart';
+import 'package:flutter_tools/src/base/terminal.dart';
 import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/commands/config.dart';
 import 'package:flutter_tools/src/experimental/config.dart';
@@ -19,6 +21,7 @@ import 'package:flutter_tools_core/flutter_tools_core.dart';
 import 'package:flutter_tools_extension/flutter_tools_extension.dart';
 
 import '../../src/common.dart';
+import '../../src/contexts.dart';
 import '../../src/fakes.dart';
 import '../../src/test_flutter_command_runner.dart';
 
@@ -28,6 +31,13 @@ final class _AlphaConfigExtension extends ConfigurationExtension {
   static const kAlphaSdkPath = 'alpha-sdk-path';
   static const kAlphaSdkEnv = 'FLUTTER_ALPHA_SDK_PATH';
   static const kLegacyAlphaSdkAlias = 'legacy-alpha-sdk-dir';
+  static const kSigningCert = 'alpha-signing-cert';
+  static const kSigningProfile = 'alpha-signing-profile';
+  static const kSelectSigningAction = 'select-alpha-signing-settings';
+  static const kSelectSigningAlias = 'select-alpha-signing-cert';
+  static const kClearSigningAction = 'clear-alpha-signing-settings';
+  static const kInvalidKeyAction = 'invalid-alpha-action';
+  static const kCrashingAction = 'crashing-alpha-action';
 
   @override
   String get title => 'Alpha Platform Extension';
@@ -54,6 +64,62 @@ final class _AlphaConfigExtension extends ConfigurationExtension {
         environmentOverride: kAlphaSdkEnv,
       ),
     ];
+  }
+
+  @override
+  Future<List<ConfigAction>> getConfigActions() async {
+    return const <ConfigAction>[
+      ConfigAction(
+        name: kSelectSigningAction,
+        help: 'Select Alpha signing settings interactively.',
+        aliases: <String>[kSelectSigningAlias],
+        settingsKeys: <String>[kSigningCert, kSigningProfile],
+      ),
+      ConfigAction(
+        name: kClearSigningAction,
+        help: 'Clear saved Alpha signing settings.',
+        settingsKeys: <String>[kSigningCert, kSigningProfile],
+      ),
+      ConfigAction(
+        name: kInvalidKeyAction,
+        help: 'Returns an undeclared key.',
+        settingsKeys: <String>[kSigningCert],
+      ),
+      ConfigAction(name: kCrashingAction, help: 'Throws an unexpected error.'),
+    ];
+  }
+
+  @override
+  Future<Map<String, String?>> runConfigAction(
+    String name, {
+    required Map<String, String?> currentSettings,
+  }) async {
+    switch (name) {
+      case kClearSigningAction:
+        return const <String, String?>{kSigningCert: null, kSigningProfile: null};
+      case kSelectSigningAction:
+        const certIds = <String>['cert-1', 'cert-2'];
+        final int? chosen = await promptForOption(
+          message: 'Select a signing certificate',
+          options: const <String>['Alpha Dev 1', 'Alpha Dev 2'],
+          defaultChoiceIndex: 0,
+        );
+        if (chosen == null) {
+          return const <String, String?>{};
+        }
+        final String? profile = await promptForInput(
+          message: 'Enter provisioning profile path',
+          defaultValue: '/profiles/default.profile',
+          echo: false,
+        );
+        return <String, String?>{kSigningCert: certIds[chosen], kSigningProfile: profile};
+      case kInvalidKeyAction:
+        return const <String, String?>{'undeclared-key': 'bad'};
+      case kCrashingAction:
+        throw Exception('Unexpected action failure');
+      default:
+        throw ToolExtensionException('Unsupported action: $name');
+    }
   }
 }
 
@@ -100,6 +166,36 @@ final class _ZetaCollidingConfigExtension extends ConfigurationExtension {
       ),
     ];
   }
+
+  @override
+  Future<List<ConfigAction>> getConfigActions() async {
+    return const <ConfigAction>[
+      ConfigAction(
+        name: _AlphaConfigExtension.kSelectSigningAlias,
+        help: 'Primary action name collides with earlier action alias.',
+      ),
+      ConfigAction(
+        name: 'valid-zeta-action',
+        help: 'Valid action with colliding alias.',
+        aliases: <String>['valid-zeta-alias'],
+      ),
+    ];
+  }
+
+  @override
+  Future<Map<String, String?>> runConfigAction(
+    String name, {
+    required Map<String, String?> currentSettings,
+  }) async {
+    if (name == 'valid-zeta-action') {
+      if (currentSettings['valid-zeta-opt'] == '/opt/android-sdk' ||
+          currentSettings['valid-zeta-opt'] == '/opt/alpha-legacy') {
+        throw const ToolExtensionException('Collided alias value leaked into currentSettings.');
+      }
+      return const <String, String?>{'valid-zeta-opt': '/opt/from-zeta-action'};
+    }
+    throw ToolExtensionException('Unsupported action: $name');
+  }
 }
 
 void _zetaCollidingConfigEntryPoint(SendPort sendPort) {
@@ -132,6 +228,8 @@ void main() {
 
     ExtensionManager createManager({
       List<ExtensionEntryPoint> entryPoints = const <ExtensionEntryPoint>[_alphaConfigEntryPoint],
+      Stdio? stdio,
+      AnsiTerminal? terminal,
     }) {
       final manager = ExtensionManager(
         entryPoints: entryPoints,
@@ -141,25 +239,44 @@ void main() {
           fs: fs,
           logger: logger,
           platform: platform,
+          stdio: stdio,
+          terminal: terminal,
         ),
       );
       addTearDown(manager.dispose);
       return manager;
     }
 
-    CommandRunner<void> createScopedRunner({ExtensionManager? activeManager}) {
+    CommandRunner<void> createScopedRunner({
+      ExtensionManager? activeManager,
+      Stdio? stdio,
+      AnsiTerminal? terminal,
+    }) {
+      final toolContext = FakeToolContext(
+        config: hostConfig,
+        fs: fs,
+        logger: logger,
+        platform: platform,
+        stdio: stdio,
+        terminal: terminal,
+      );
       final command = ConfigCommand(
-        androidContext: FakeAndroidContext(),
-        extensionManager: activeManager,
-        featureFlags: featureFlags,
-        toolContext: FakeToolContext(
+        context: TestConfigCommandContext(
           config: hostConfig,
+          extensionManager: activeManager,
+          featureFlags: featureFlags,
           fs: fs,
           logger: logger,
           platform: platform,
+          stdio: stdio,
+          terminal: terminal,
         ),
       );
-      return createTestCommandRunner(command, null, null, featureFlags);
+      return TestFlutterCommandRunner(
+        extensionManager: activeManager,
+        featureFlags: featureFlags,
+        toolContext: toolContext,
+      )..addCommand(command);
     }
 
     test('sorts extensions lexicographically, groups --help, and logs deterministic collision warnings', () async {
@@ -171,10 +288,13 @@ void main() {
       );
 
       final command = ConfigCommand(
-        androidContext: FakeAndroidContext(),
-        extensionManager: manager,
-        featureFlags: featureFlags,
-        toolContext: FakeToolContext(config: hostConfig, fs: fs, logger: logger),
+        context: TestConfigCommandContext(
+          config: hostConfig,
+          extensionManager: manager,
+          featureFlags: featureFlags,
+          fs: fs,
+          logger: logger,
+        ),
       );
       createTestCommandRunner(command, null, null, featureFlags);
       await command.initializeDynamicOptions();
@@ -184,8 +304,15 @@ void main() {
       expect(sdkOption.isFlag, isFalse);
       expect(sdkOption.aliases, contains(_AlphaConfigExtension.kLegacyAlphaSdkAlias));
 
+      final Option selectAction = parser.options[_AlphaConfigExtension.kSelectSigningAction]!;
+      expect(selectAction.isFlag, isTrue);
+      expect(selectAction.negatable, isFalse);
+      expect(selectAction.aliases, contains(_AlphaConfigExtension.kSelectSigningAlias));
+
       final Option zetaOpt = parser.options['valid-zeta-opt']!;
       expect(zetaOpt.aliases, const <String>['valid-zeta-alias']);
+      final Option zetaAction = parser.options['valid-zeta-action']!;
+      expect(zetaAction.aliases, isEmpty);
 
       final String helpText = parser.usage;
       final int alphaIdx = helpText.indexOf(
@@ -242,6 +369,13 @@ void main() {
           'conflicts with an existing option in "zeta_colliding_ext" and was skipped.',
         ),
       );
+      expect(
+        logger.warningText,
+        contains(
+          'Extension "zeta_colliding_ext" config action "--select-alpha-signing-cert" '
+          'conflicts with an existing option registered by extension "alpha_platform_ext" and was skipped.',
+        ),
+      );
 
       // Collided built-in, reserved, and cross-extension top-level keys must be
       // preserved when setting or clearing `--valid-zeta-opt`, while accepted
@@ -274,6 +408,31 @@ void main() {
       expect(hostConfig.getValue('android-sdk'), '/opt/android-sdk');
       expect(hostConfig.getValue(_AlphaConfigExtension.kLegacyAlphaSdkAlias), '/opt/alpha-legacy');
       expect(hostConfig.containsKey('valid-zeta-alias'), isFalse);
+      expect(
+        ExtensionConfiguration.lookupSettingValue(
+          hostConfig,
+          _AlphaConfigExtension.kAlphaSdkPath,
+          extensionName: 'alpha_platform_ext',
+        ),
+        '/opt/alpha-sdk',
+      );
+
+      // ConfigAction updates must also preserve collided top-level keys while
+      // cleaning up accepted aliases and never reading collided aliases.
+      hostConfig.setValue('valid-zeta-alias', '/opt/zeta-legacy');
+      await createScopedRunner(activeManager: manager)
+          .run(<String>['config', '--valid-zeta-action']);
+      expect(hostConfig.getValue('android-sdk'), '/opt/android-sdk');
+      expect(hostConfig.getValue(_AlphaConfigExtension.kLegacyAlphaSdkAlias), '/opt/alpha-legacy');
+      expect(hostConfig.containsKey('valid-zeta-alias'), isFalse);
+      expect(
+        ExtensionConfiguration.lookupSettingValue(
+          hostConfig,
+          'valid-zeta-opt',
+          extensionName: 'zeta_colliding_ext',
+        ),
+        '/opt/from-zeta-action',
+      );
       expect(
         ExtensionConfiguration.lookupSettingValue(
           hostConfig,
@@ -317,6 +476,95 @@ void main() {
         );
       },
     );
+
+    test('runs ConfigAction with host prompts and clears settings', () async {
+      final echoModeHistory = <bool>[];
+      final stdio = FakeStdio(stdinHasTerminal: true)
+        ..stdin.echoModeCallback = echoModeHistory.add
+        ..simulateStdin('2')
+        ..simulateStdin('/profiles/team2.profile');
+      final terminal = AnsiTerminal(stdio: stdio, platform: platform);
+      final ExtensionManager manager = createManager(stdio: stdio, terminal: terminal);
+
+      await createScopedRunner(
+        activeManager: manager,
+        stdio: stdio,
+        terminal: terminal,
+      ).run(<String>['config', '--${_AlphaConfigExtension.kSelectSigningAlias}']);
+
+      expect(echoModeHistory, const <bool>[false, true]);
+      expect(stdio.stdin.echoMode, isTrue);
+      expect(
+        ExtensionConfiguration.lookupSettingValue(
+          hostConfig,
+          _AlphaConfigExtension.kSigningCert,
+          extensionName: 'alpha_platform_ext',
+        ),
+        'cert-2',
+      );
+      expect(
+        ExtensionConfiguration.lookupSettingValue(
+          hostConfig,
+          _AlphaConfigExtension.kSigningProfile,
+          extensionName: 'alpha_platform_ext',
+        ),
+        '/profiles/team2.profile',
+      );
+
+      logger.clear();
+      await createScopedRunner(activeManager: manager).run(<String>['config', '--list']);
+      expect(logger.statusText, contains('    alpha-signing-cert: cert-2'));
+      expect(logger.statusText, contains('    alpha-signing-profile: /profiles/team2.profile'));
+
+      await createScopedRunner(activeManager: manager)
+          .run(<String>['config', '--${_AlphaConfigExtension.kClearSigningAction}']);
+      expect(
+        ExtensionConfiguration.lookupSettingValue(
+          hostConfig,
+          _AlphaConfigExtension.kSigningCert,
+          extensionName: 'alpha_platform_ext',
+        ),
+        isNull,
+      );
+    });
+
+    test('ConfigAction fails on non-TTY, --machine, and undeclared keys', () async {
+      final ExtensionManager manager = createManager();
+
+      await expectLater(
+        createScopedRunner(activeManager: manager)
+            .run(<String>['config', '--${_AlphaConfigExtension.kSelectSigningAction}']),
+        throwsToolExit(message: 'non-interactive terminal'),
+      );
+
+      final stdio = FakeStdio(stdinHasTerminal: true)..simulateStdin('1');
+      final terminal = AnsiTerminal(stdio: stdio, platform: platform);
+      final ExtensionManager machineManager = createManager(stdio: stdio, terminal: terminal);
+      await expectLater(
+        createScopedRunner(
+          activeManager: machineManager,
+          stdio: stdio,
+          terminal: terminal,
+        ).run(<String>['--machine', 'config', '--${_AlphaConfigExtension.kSelectSigningAction}']),
+        throwsToolExit(message: '--machine'),
+      );
+
+      await expectLater(
+        createScopedRunner(activeManager: manager)
+            .run(<String>['config', '--${_AlphaConfigExtension.kInvalidKeyAction}']),
+        throwsToolExit(message: 'undeclared setting key "undeclared-key"'),
+      );
+
+      await expectLater(
+        createScopedRunner(activeManager: manager)
+            .run(<String>['config', '--${_AlphaConfigExtension.kCrashingAction}']),
+        throwsToolExit(
+          message:
+              'Extension "alpha_platform_ext" config action '
+              '"${_AlphaConfigExtension.kCrashingAction}" failed:',
+        ),
+      );
+    });
 
     test('flutter config --list renders environmentOverride, package headers, and inactive saved extension settings', () async {
       ExtensionConfiguration.setSettingValue(

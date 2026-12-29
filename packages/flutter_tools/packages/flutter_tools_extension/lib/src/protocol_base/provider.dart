@@ -8,6 +8,7 @@ import 'dart:io' show Directory, IOOverrides, Stdin, systemEncoding;
 import 'dart:isolate';
 
 import 'package:flutter_tools_core/flutter_tools_core.dart';
+import 'package:flutter_tools_core/isolate_transport.dart';
 import 'package:json_rpc_2/json_rpc_2.dart' as json_rpc;
 import 'package:stream_channel/isolate_channel.dart';
 
@@ -37,6 +38,13 @@ abstract final class ToolExtensionEntryPoint {
   /// otherwise). If provided, [extensionName] should be the name of the
   /// extension package and is surfaced by the host tool in error messages and
   /// artifact cache directories.
+  ///
+  /// The host tool caches the reported [services] and [supportedPlatforms]
+  /// alongside the compiled `.dill` kernel and uses them to decide whether to
+  /// spawn the isolate on subsequent invocations. Extensions must pass static
+  /// [services] lists and [supportedPlatforms] sets rather than varying them
+  /// dynamically at runtime based on environment variables, configuration, or
+  /// host state.
   static Future<void> run(
     Object? sendPort,
     List<ToolExtensionService> services, {
@@ -117,8 +125,9 @@ abstract final class ToolExtensionEntryPoint {
     logger?.call('[ToolExtensionIsolate] Initializing isolate channel...');
     // Connect the channel only after all fallible setup; connectSend opens a
     // ReceivePort that keeps the isolate alive.
-    final channel = IsolateChannel<Object?>.connectSend(sendPort);
-    final peer = json_rpc.Peer.withoutJson(channel);
+    final peer = json_rpc.Peer.withoutJson(
+      IsolateChannel<Object?>.connectSend(sendPort).changeSink(sanitizeIsolateSink),
+    );
 
     for (final service in services) {
       service
@@ -155,10 +164,14 @@ abstract final class ToolExtensionEntryPoint {
     rpcHandlers.forEach((String fullMethod, ExtensionRpcHandler handler) {
       peer.registerMethod(fullMethod, (json_rpc.Parameters params) async {
         logger?.call('[ToolExtensionIsolate] Handling RPC request "$fullMethod"...');
-        final Object? rawValue = params.value;
-        final Map<String, Object?> paramMap = rawValue is Map
-            ? rawValue.cast<String, Object?>()
-            : <String, Object?>{};
+        final Map<String, Object?> paramMap = switch (params.value) {
+          null => <String, Object?>{},
+          final Map<String, Object?> map => map,
+          final Object other => throw json_rpc.RpcException.invalidParams(
+            'Expected params for "$fullMethod" to be a Map<String, Object?>, '
+            'got ${other.runtimeType}.',
+          ),
+        };
         try {
           final Object? result = await handler(paramMap);
           logger?.call('[ToolExtensionIsolate] RPC request "$fullMethod" completed.');

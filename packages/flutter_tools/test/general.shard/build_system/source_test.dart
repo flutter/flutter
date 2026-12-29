@@ -40,6 +40,7 @@ void main() {
       isLocalEngineBuilder: () => false,
       logger: logger,
       platform: platform,
+      processManager: FakeProcessManager.empty(),
       osUtils: osUtils,
       projectFactory: FlutterProjectFactory(
         config: Config.test(logger: logger),

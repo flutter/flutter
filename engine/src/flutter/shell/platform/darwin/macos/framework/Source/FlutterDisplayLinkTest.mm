@@ -9,8 +9,11 @@
 #include <numeric>
 
 #include "flutter/fml/synchronization/waitable_event.h"
+#import "flutter/shell/platform/darwin/common/framework/Headers/FlutterMacros.h"
 #import "flutter/shell/platform/darwin/macos/InternalFlutterSwift/InternalFlutterSwift.h"
 #include "flutter/testing/testing.h"
+
+FLUTTER_ASSERT_ARC
 
 @interface TestDisplayLinkDelegate : NSObject <FlutterDisplayLinkDelegate> {
   void (^_block)(CFTimeInterval timestamp, CFTimeInterval targetTimestamp);

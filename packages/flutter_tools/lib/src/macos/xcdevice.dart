@@ -63,7 +63,7 @@ class XCDevice {
     required IProxy iproxy,
     required this._mdnsVmServiceDiscovery,
     required this._plistParser,
-    required TemplatePathProvider templatePathProvider,
+    required TemplateLocator templateLocator,
     required this._templateRenderer,
     required this._toolContext,
     required this._xcode,
@@ -94,7 +94,7 @@ class XCDevice {
           fileSystem: fs,
           logger: logger,
           processManager: processManager,
-          templatePathProvider: templatePathProvider,
+          templateLocator: templateLocator,
           xcode: _xcode,
         );
     shutdownHooks.addShutdownHook(dispose);

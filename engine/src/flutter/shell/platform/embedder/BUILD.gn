@@ -520,6 +520,15 @@ if (is_mac && !embedder_for_target) {
         [ "$_flutter_embedder_framework_dir/Versions/A/Resources/icudtl.dat" ]
   }
 
+  if (flutter_runtime_mode == "debug") {
+    copy("copy_vmservice_dill") {
+      visibility = [ ":*" ]
+      sources = [ "$root_out_dir/vmservice_snapshot.dill" ]
+      outputs = [ "$_flutter_embedder_framework_dir/Versions/A/Resources/vmservice_snapshot.dill" ]
+      deps = [ "//flutter/shell/vmservice:vmservice_snapshot_dill" ]
+    }
+  }
+
   action("copy_info_plist") {
     script = "//flutter/build/copy_info_plist.py"
     visibility = [ ":*" ]
@@ -583,6 +592,9 @@ if (is_mac && !embedder_for_target) {
       ":copy_info_plist",
       ":copy_module_map",
     ]
+    if (flutter_runtime_mode == "debug") {
+      deps += [ ":copy_vmservice_dill" ]
+    }
   }
 
   group("flutter_embedder_framework") {
@@ -611,6 +623,16 @@ group("flutter_engine") {
     # headers.
     if (is_mac && !embedder_for_target) {
       deps += [ ":flutter_embedder_framework" ]
+    }
+
+    # Fuchsia packages its own VM service snapshots; QNX does not support
+    # flutter_snapshot.
+    if (!is_fuchsia && !is_qnx) {
+      if (flutter_runtime_mode == "debug") {
+        deps += [ "//flutter/shell/vmservice:vmservice_snapshot_dill" ]
+      } else if (flutter_runtime_mode == "profile") {
+        deps += [ "//flutter/shell/vmservice:vmservice_snapshot" ]
+      }
     }
   }
 }
@@ -671,6 +693,15 @@ if (host_os == "linux" || host_os == "win" || is_android) {
         {
           source = "$root_out_dir/flutter_engine.dll.lib"
           destination = "flutter_engine.dll.lib"
+        },
+      ]
+    }
+    if (!is_fuchsia && !is_qnx && flutter_runtime_mode == "debug") {
+      deps += [ "//flutter/shell/vmservice:vmservice_snapshot_dill" ]
+      files += [
+        {
+          source = "$root_out_dir/vmservice_snapshot.dill"
+          destination = "vmservice_snapshot.dill"
         },
       ]
     }

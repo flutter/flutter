@@ -326,13 +326,6 @@ std::shared_ptr<FilterContents> Paint::WithImageFilter(
 std::shared_ptr<Contents> Paint::WithColorFilter(
     std::shared_ptr<Contents> input,
     ColorFilterContents::AbsorbOpacity absorb_opacity) const {
-  // Image input types will directly set their color filter,
-  // if any. See `TiledTextureContents.SetColorFilter`.
-  if (color_source &&
-      color_source->type() == flutter::DlColorSourceType::kImage) {
-    return input;
-  }
-
   if (!color_filter && !invert_colors) {
     return input;
   }

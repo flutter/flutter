@@ -11,6 +11,7 @@ const List<String> _rtlLanguages = <String>[
   'fa', // Farsi
   'he', // Hebrew
   'ps', // Pashto
+  'ug', // Uyghur
   'ur', // Urdu
 ];
 

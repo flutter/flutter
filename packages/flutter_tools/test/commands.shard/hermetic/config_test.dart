@@ -28,6 +28,7 @@ import 'package:test/fake.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 
 import '../../src/common.dart';
+import '../../src/contexts.dart';
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart';
 import '../../src/fakes.dart' as fakes;
@@ -62,6 +63,7 @@ void main() {
   });
 
   ConfigCommand createConfigCommand({
+    Analytics? analytics,
     Config? config,
     Logger? logger,
     Platform? platform,
@@ -81,30 +83,32 @@ void main() {
     final Logger resolvedLogger = logger ?? testLogger;
     final Platform resolvedPlatform = platform ?? FakePlatform();
     final ProcessManager resolvedProcessManager = processManager ?? FakeProcessManager.any();
+    final ProcessUtils resolvedProcessUtils =
+        processUtils ??
+        ProcessUtils(logger: resolvedLogger, processManager: resolvedProcessManager);
+    final AnsiTerminal resolvedTerminal =
+        terminal ?? AnsiTerminal(stdio: FakeStdio(), platform: resolvedPlatform);
     return ConfigCommand(
       verboseHelp: verboseHelp,
-      featureFlags: featureFlags ?? TestFeatureFlags(),
-      extensionManager: extensionManager,
-      androidContext: FakeAndroidContext(
+      context: TestConfigCommandContext(
+        analytics: analytics ?? fakeAnalytics,
         androidSdk: androidSdk,
         androidStudio: androidStudio,
-        java: java,
-      ),
-      toolContext: FakeToolContext(
         config:
             config ??
             (fileSystem != null
                 ? Config.test(directory: resolvedFs.directory('/'))
                 : defaultConfig),
-        logger: resolvedLogger,
+        extensionManager: extensionManager ?? FakeExtensionManager(),
+        featureFlags: featureFlags ?? TestFeatureFlags(),
         flutterVersion: flutterVersion ?? fakeFlutterVersion,
-        platform: resolvedPlatform,
         fs: resolvedFs,
+        java: java,
+        logger: resolvedLogger,
+        platform: resolvedPlatform,
         processManager: resolvedProcessManager,
-        processUtils:
-            processUtils ??
-            ProcessUtils(logger: resolvedLogger, processManager: resolvedProcessManager),
-        terminal: terminal ?? AnsiTerminal(stdio: FakeStdio(), platform: resolvedPlatform),
+        processUtils: resolvedProcessUtils,
+        terminal: resolvedTerminal,
       ),
     );
   }
@@ -260,7 +264,19 @@ void main() {
 
       await commandRunner.run(<String>['config', '--no-enable-swift-package-manager']);
 
-      expect(testLogger.warningText, contains(kSwiftPackageManagerDisabledWarning));
+      // This is intentionally the only test that checks the literal text of
+      // kSwiftPackageManagerDisabledWarning, so the user-facing wording (e.g.
+      // the CocoaPods support timeline) is covered. Other tests should
+      // reference kSwiftPackageManagerDisabledWarning instead of duplicating it.
+      expect(
+        testLogger.warningText,
+        contains(
+          'Enabling Swift Package Manager will be required in a future version of Flutter. '
+          'Flutter plans to end active CocoaPods support in Q1 2028. '
+          'However, CocoaPods is already read-only and in maintenance mode, '
+          'and might stop working with a future Xcode release before then.',
+        ),
+      );
     });
 
     test('displays which config settings are available on stable', () async {
@@ -551,7 +567,14 @@ class FakeExtensionManager extends Fake implements ExtensionManager {
   List<ConfigurationExtension> get configurationExtensions => extensions;
 
   @override
-  Future<void> ensureInitialized() async {}
+  void enableMachineMode() {}
+
+  @override
+  Future<void> ensureInitialized({
+    bool includeWorkspaceMembers = false,
+    Set<String>? requiredServices,
+    Directory? startDir,
+  }) async {}
 }
 
 final class FakeConfigurationExtension extends ConfigurationExtension {

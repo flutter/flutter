@@ -2,6 +2,7 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+import 'package:collection/collection.dart';
 import 'package:meta/meta.dart';
 
 import 'build.dart';
@@ -217,57 +218,140 @@ class TargetDevice {
 /// tool extension target device.
 @immutable
 class ExtensionDebuggingOptions {
-  const ExtensionDebuggingOptions({required this.buildMode, required this.debuggingEnabled});
+  const ExtensionDebuggingOptions({
+    required this.buildMode,
+    required this.debuggingEnabled,
+    this.dartEntrypointArgs = const <String>[],
+    this.deviceVmServicePort,
+    this.engineSwitches = const <String>[],
+    this.hostVmServicePort,
+    this.route,
+    this.uninstallFirst = false,
+  });
 
   /// Deserializes [ExtensionDebuggingOptions] from a JSON-serializable map.
   ///
   /// Throws a [FormatException] if required fields are missing or invalid.
   factory ExtensionDebuggingOptions.fromJson(Map<String, Object?> json) {
-    final BuildMode buildMode = _parseBuildMode(json.requiredField<String>(buildModeKey), json);
-    final bool debuggingEnabled = json.requiredField<bool>(debuggingEnabledKey);
-    return ExtensionDebuggingOptions(buildMode: buildMode, debuggingEnabled: debuggingEnabled);
-  }
-
-  static BuildMode _parseBuildMode(String modeName, Map<String, Object?> json) {
-    try {
-      return BuildMode.fromCliName(modeName);
-    } on ArgumentError catch (e) {
-      throw FormatException('Invalid "$buildModeKey": ${e.message}', json);
-    }
+    return ExtensionDebuggingOptions(
+      buildMode: _parseBuildMode(json, buildModeKey),
+      dartEntrypointArgs: json.stringIterable(dartEntrypointArgsKey).toList(),
+      debuggingEnabled: json.requiredField<bool>(debuggingEnabledKey),
+      deviceVmServicePort: json.nullableField<int>(deviceVmServicePortKey),
+      engineSwitches: json.stringIterable(engineSwitchesKey).toList(),
+      hostVmServicePort: json.nullableField<int>(hostVmServicePortKey),
+      route: json.nullableField<String>(routeKey),
+      uninstallFirst: json.optionalField<bool>(uninstallFirstKey, defaultValue: false),
+    );
   }
 
   /// Map key for [buildMode].
   static const String buildModeKey = 'buildMode';
 
+  /// Map key for [dartEntrypointArgs].
+  static const String dartEntrypointArgsKey = 'dartEntrypointArgs';
+
   /// Map key for [debuggingEnabled].
   static const String debuggingEnabledKey = 'debuggingEnabled';
+
+  /// Map key for [deviceVmServicePort].
+  static const String deviceVmServicePortKey = 'deviceVmServicePort';
+
+  /// Map key for [engineSwitches].
+  static const String engineSwitchesKey = 'engineSwitches';
+
+  /// Map key for [hostVmServicePort].
+  static const String hostVmServicePortKey = 'hostVmServicePort';
+
+  /// Map key for [route].
+  static const String routeKey = 'route';
+
+  /// Map key for [uninstallFirst].
+  static const String uninstallFirstKey = 'uninstallFirst';
 
   /// The compilation mode for the application launch.
   final BuildMode buildMode;
 
+  /// Command-line arguments forwarded to the Dart entrypoint (`main(List<String> args)`).
+  final List<String> dartEntrypointArgs;
+
   /// Whether debugging and VM Service discovery are enabled for this launch.
   final bool debuggingEnabled;
+
+  /// The port on the target device where the Dart VM Service should listen, if specified.
+  final int? deviceVmServicePort;
+
+  /// Embedder-agnostic `key=value` Flutter engine switches pre-computed by the
+  /// host tool for this launch (with no leading `--`, matching `DesktopDevice`'s
+  /// `FLUTTER_ENGINE_SWITCH_*` format, such as `'enable-dart-profiling=true'`
+  /// or `'start-paused=true'`).
+  ///
+  /// When [route] or [deviceVmServicePort] is set, this list already includes
+  /// `'route=<route>'` and `'vm-service-port=<deviceVmServicePort>'`, so
+  /// extensions must not append them to the engine command line a second time
+  /// ([route] and [deviceVmServicePort] are provided as typed hints for
+  /// platform launchers and port forwarders).
+  final List<String> engineSwitches;
+
+  /// The port on the host machine to bind for the Dart VM Service, if specified.
+  final int? hostVmServicePort;
+
+  /// The initial navigation route when launching the application, if specified.
+  final String? route;
+
+  /// Whether the application should be uninstalled from the device before installing and launching.
+  final bool uninstallFirst;
 
   /// Serializes the debugging options to a JSON-serializable map.
   Map<String, Object?> toMap() => <String, Object?>{
     buildModeKey: buildMode.cliName,
+    if (dartEntrypointArgs.isNotEmpty) dartEntrypointArgsKey: dartEntrypointArgs,
     debuggingEnabledKey: debuggingEnabled,
+    deviceVmServicePortKey: ?deviceVmServicePort,
+    if (engineSwitches.isNotEmpty) engineSwitchesKey: engineSwitches,
+    hostVmServicePortKey: ?hostVmServicePort,
+    routeKey: ?route,
+    if (uninstallFirst) uninstallFirstKey: uninstallFirst,
   };
 
   @override
   String toString() =>
-      'ExtensionDebuggingOptions(buildMode: $buildMode, debuggingEnabled: $debuggingEnabled)';
+      'ExtensionDebuggingOptions(buildMode: $buildMode, '
+      'debuggingEnabled: $debuggingEnabled, '
+      'dartEntrypointArgs: $dartEntrypointArgs, '
+      'deviceVmServicePort: $deviceVmServicePort, '
+      'engineSwitches: $engineSwitches, '
+      'hostVmServicePort: $hostVmServicePort, '
+      'route: $route, '
+      'uninstallFirst: $uninstallFirst)';
+
+  static const ListEquality<String> _stringListEquality = ListEquality<String>();
 
   @override
   bool operator ==(Object other) {
     return identical(this, other) ||
         (other is ExtensionDebuggingOptions &&
             other.buildMode == buildMode &&
-            other.debuggingEnabled == debuggingEnabled);
+            _stringListEquality.equals(other.dartEntrypointArgs, dartEntrypointArgs) &&
+            other.debuggingEnabled == debuggingEnabled &&
+            other.deviceVmServicePort == deviceVmServicePort &&
+            _stringListEquality.equals(other.engineSwitches, engineSwitches) &&
+            other.hostVmServicePort == hostVmServicePort &&
+            other.route == route &&
+            other.uninstallFirst == uninstallFirst);
   }
 
   @override
-  int get hashCode => Object.hash(buildMode, debuggingEnabled);
+  int get hashCode => Object.hash(
+    buildMode,
+    _stringListEquality.hash(dartEntrypointArgs),
+    debuggingEnabled,
+    deviceVmServicePort,
+    _stringListEquality.hash(engineSwitches),
+    hostVmServicePort,
+    route,
+    uninstallFirst,
+  );
 }
 
 /// Representation of a target emulator or simulator provided by a tool extension.
@@ -404,12 +488,7 @@ final class ExtensionApplicationResolutionContext {
   /// Throws a [FormatException] if required fields are missing or invalid.
   factory ExtensionApplicationResolutionContext.fromJson(Map<String, Object?> json) {
     final String deviceId = json.requiredField<String>(deviceIdKey);
-    final BuildMode buildMode;
-    try {
-      buildMode = BuildMode.fromCliName(json.requiredField<String>(buildModeKey));
-    } on ArgumentError catch (e) {
-      throw FormatException('Invalid "$buildModeKey": ${e.message}');
-    }
+    final BuildMode buildMode = _parseBuildMode(json, buildModeKey);
     final project = ExtensionFlutterProject.fromJson(
       json.requiredField<Map<String, Object?>>(projectKey),
     );
@@ -550,4 +629,12 @@ final class ExtensionApplicationPackage {
 
   @override
   int get hashCode => Object.hash(appId, bundleUri);
+}
+
+BuildMode _parseBuildMode(Map<String, Object?> json, String key) {
+  try {
+    return BuildMode.fromCliName(json.requiredField<String>(key));
+  } on ArgumentError catch (e) {
+    throw FormatException('Invalid "$key": ${e.message}');
+  }
 }

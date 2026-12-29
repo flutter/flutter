@@ -497,6 +497,60 @@ dependencies:
         );
         expectExists(project.macos.generatedXcodePropertiesFile);
       });
+      test('creates xcfilelists for macOS so Xcode can build before flutter build', () async {
+        final fs = MemoryFileSystem.test();
+        final macOSFeatureFlags = TestFeatureFlags(isMacOSEnabled: true);
+        final toolContext = FakeToolContext(
+          fs: fs,
+          logger: logger,
+          projectFactory: FlutterProjectFactory(
+            config: FakeConfig(),
+            featureFlags: macOSFeatureFlags,
+            fileSystem: fs,
+            logger: logger,
+          ),
+        );
+        final FlutterProject project = await someProject(toolContext: toolContext);
+        project.macos.managedDirectory.createSync(recursive: true);
+        await regeneratePlatformSpecificTooling(
+          project,
+          featureFlagsOverride: macOSFeatureFlags,
+          releaseMode: false,
+          toolContext: toolContext,
+        );
+        expectExists(project.macos.inputFileList);
+        expectExists(project.macos.outputFileList);
+      });
+      test('does not overwrite existing xcfilelists for macOS', () async {
+        final fs = MemoryFileSystem.test();
+        final macOSFeatureFlags = TestFeatureFlags(isMacOSEnabled: true);
+        final toolContext = FakeToolContext(
+          fs: fs,
+          logger: logger,
+          projectFactory: FlutterProjectFactory(
+            config: FakeConfig(),
+            featureFlags: macOSFeatureFlags,
+            fileSystem: fs,
+            logger: logger,
+          ),
+        );
+        final FlutterProject project = await someProject(toolContext: toolContext);
+        project.macos.managedDirectory.createSync(recursive: true);
+        project.macos.inputFileList
+          ..createSync(recursive: true)
+          ..writeAsStringSync('input');
+        project.macos.outputFileList
+          ..createSync(recursive: true)
+          ..writeAsStringSync('output');
+        await regeneratePlatformSpecificTooling(
+          project,
+          featureFlagsOverride: macOSFeatureFlags,
+          releaseMode: false,
+          toolContext: toolContext,
+        );
+        expect(project.macos.inputFileList.readAsStringSync(), 'input');
+        expect(project.macos.outputFileList.readAsStringSync(), 'output');
+      });
       test('injects plugins for Linux', () async {
         final fs = MemoryFileSystem.test();
         final linuxFeatureFlags = TestFeatureFlags(isLinuxEnabled: true);
@@ -575,6 +629,25 @@ dependencies:
         expectExists(pluginRegistrantClasses.childFile('GeneratedPluginRegistrant.h'));
         expectExists(pluginRegistrantClasses.childFile('GeneratedPluginRegistrant.m'));
       });
+      _testInMemory('does not create iOS pod in non-ephemeral module', (
+        ToolContext toolContext,
+        _,
+      ) async {
+        final FlutterProject project = await aModuleProject(
+          toolContext: toolContext,
+          iosEphemeral: false,
+        );
+        await regeneratePlatformSpecificTooling(
+          project,
+          releaseMode: false,
+          toolContext: toolContext,
+        );
+        expect(project.ios.ephemeralModuleDirectory.existsSync(), isFalse);
+        expect(
+          project.ios.hostAppRoot.childDirectory('Flutter').childFile('podhelper.rb').existsSync(),
+          isFalse,
+        );
+      });
 
       test('Version.json info is correct', () {
         final fileSystem = MemoryFileSystem.test();
@@ -609,15 +682,26 @@ dependencies:
         final FlutterProject project = await aModuleProject(toolContext: toolContext);
         expect(project.isModule, isTrue);
         expect(project.android.isModule, isTrue);
-        expect(project.ios.isModule, isTrue);
+        expect(project.ios.isEphemeralModule, isTrue);
         expect(project.android.hostAppGradleRoot.basename, '.android');
         expect(project.ios.hostAppRoot.basename, '.ios');
+      });
+      _testInMemory('is known for non-ephemeral module', (ToolContext toolContext, _) async {
+        final FlutterProject project = await aModuleProject(
+          toolContext: toolContext,
+          iosEphemeral: false,
+        );
+        expect(project.isModule, isTrue);
+        expect(project.android.isModule, isTrue);
+        expect(project.ios.isEphemeralModule, isFalse);
+        expect(project.android.hostAppGradleRoot.basename, '.android');
+        expect(project.ios.hostAppRoot.basename, 'ios');
       });
       _testInMemory('is known for non-module', (ToolContext toolContext, _) async {
         final FlutterProject project = await someProject(toolContext: toolContext);
         expect(project.isModule, isFalse);
         expect(project.android.isModule, isFalse);
-        expect(project.ios.isModule, isFalse);
+        expect(project.ios.isEphemeralModule, isFalse);
         expect(project.android.hostAppGradleRoot.basename, 'android');
         expect(project.ios.hostAppRoot.basename, 'ios');
       });
@@ -1356,6 +1440,35 @@ android {
 
           expect(await project.ios.productBundleIdentifier(null), 'io.flutter.someProject.suffix');
         });
+
+        testWithMocks(
+          'from build settings and plist, by substitution of braced variables',
+          () async {
+            final FlutterProject project = await someProject(toolContext: toolContext);
+            project.ios.xcodeProject.createSync();
+            project.ios.defaultHostInfoPlist.createSync(recursive: true);
+            const buildContext = XcodeProjectBuildContext(scheme: 'Runner');
+            xcodeProjectInterpreter.buildSettingsByBuildContext[buildContext] = <String, String>{
+              IosProject.kProductBundleIdKey: 'io.flutter.someProject',
+              'SUFFIX': 'suffix',
+            };
+            xcodeProjectInterpreter.xcodeProjectInfo = XcodeProjectInfo(
+              <String>[],
+              <String>[],
+              <String>['Runner'],
+              logger,
+            );
+            testPlistUtils.setProperty(
+              'CFBundleIdentifier',
+              r'${PRODUCT_BUNDLE_IDENTIFIER}.${SUFFIX}',
+            );
+
+            expect(
+              await project.ios.productBundleIdentifier(null),
+              'io.flutter.someProject.suffix',
+            );
+          },
+        );
 
         testWithMocks('Always pass parsing org on ios project with flavors', () async {
           final FlutterProject project = await someProject(toolContext: toolContext);
@@ -2309,6 +2422,88 @@ resolution: workspace
           fs.path.canonicalize(parentProject.directory.path),
         );
       });
+
+      test('does not recurse infinitely when workspace uses ** glob pattern', () {
+        final FileSystem fs = getFileSystemForPlatform();
+        final Directory directory = fs.directory('myproject');
+        directory.childFile('pubspec.yaml')
+          ..createSync(recursive: true)
+          ..writeAsStringSync('''
+name: parent
+flutter:
+workspace:
+- '**'
+''');
+        directory.childDirectory('child1').childFile('pubspec.yaml')
+          ..createSync(recursive: true)
+          ..writeAsStringSync('''
+name: child1
+flutter:
+resolution: workspace
+''');
+        directory.childDirectory('packages').childDirectory('child2').childFile('pubspec.yaml')
+          ..createSync(recursive: true)
+          ..writeAsStringSync('''
+name: child2
+flutter:
+resolution: workspace
+''');
+
+        final projectFactory = FlutterProjectFactory(
+          config: FakeConfig(),
+          fileSystem: fs,
+          logger: logger,
+        );
+
+        expect(
+          projectFactory
+              .fromDirectory(directory)
+              .workspaceProjects
+              .map((FlutterProject subproject) => subproject.manifest.appName)
+              .toSet(),
+          <String>{'child1', 'child2'},
+        );
+        expect(
+          FlutterProject.fromDirectory(directory, logger: logger).workspaceProjects
+              .map((FlutterProject subproject) => subproject.manifest.appName)
+              .toSet(),
+          <String>{'child1', 'child2'},
+        );
+      });
+
+      test('preserves zero-depth ** matches like **/child without including root', () {
+        final FileSystem fs = getFileSystemForPlatform();
+        final Directory directory = fs.directory('myproject');
+        directory.childFile('pubspec.yaml')
+          ..createSync(recursive: true)
+          ..writeAsStringSync('''
+name: parent
+flutter:
+workspace:
+- '**/child'
+''');
+        directory.childDirectory('child').childFile('pubspec.yaml')
+          ..createSync(recursive: true)
+          ..writeAsStringSync('''
+name: direct_child
+flutter:
+resolution: workspace
+''');
+        directory.childDirectory('nested').childDirectory('child').childFile('pubspec.yaml')
+          ..createSync(recursive: true)
+          ..writeAsStringSync('''
+name: nested_child
+flutter:
+resolution: workspace
+''');
+
+        expect(
+          FlutterProject.fromDirectory(directory, logger: logger).workspaceProjects
+              .map((FlutterProject subproject) => subproject.manifest.appName)
+              .toSet(),
+          <String>{'direct_child', 'nested_child'},
+        );
+      });
     });
   });
 
@@ -2567,7 +2762,7 @@ Future<void> regeneratePlatformSpecificTooling(
     ),
     plistParser: FakePlistParser(),
     releaseMode: releaseMode,
-    templatePathProvider: TemplatePathProvider(flutterRoot: cache.flutterRoot),
+    templateLocator: TemplateLocator(flutterRoot: cache.flutterRoot),
     templateRenderer: const MustacheTemplateRenderer(),
   );
 }
@@ -2673,16 +2868,20 @@ class MyPlugin extends FluttPlugin { /* ... */ }
   return projectFactory.fromDirectory(directory);
 }
 
-Future<FlutterProject> aModuleProject({required ToolContext toolContext}) async {
+Future<FlutterProject> aModuleProject({
+  required ToolContext toolContext,
+  bool? iosEphemeral,
+}) async {
   final ToolContext(:FileSystem fs, :FlutterProjectFactory projectFactory) = toolContext;
   final Directory directory = fs.directory('module_project');
   writePackageConfigFiles(mainLibName: 'my_module', directory: directory);
+  final iosEphemeralLine = iosEphemeral != null ? '    iosEphemeral: $iosEphemeral\n' : '';
   directory.childFile('pubspec.yaml').writeAsStringSync('''
 name: my_module
 flutter:
   module:
     androidPackage: com.example
-''');
+$iosEphemeralLine''');
   return projectFactory.fromDirectory(directory);
 }
 

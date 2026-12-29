@@ -45,10 +45,12 @@ import '../device.dart';
 import '../devtools_launcher.dart';
 import '../doctor.dart';
 import '../emulator.dart';
+import '../experimental/extension_artifact_manager.dart';
 import '../experimental/extension_build_manager.dart';
 import '../experimental/extension_clean_manager.dart';
-import '../experimental/extension_discovery.dart';
+import '../experimental/extension_kernel_compiler.dart';
 import '../experimental/extension_manager.dart';
+import '../experimental/project_extension_finder.dart';
 import '../features.dart';
 import '../flutter_application_package.dart';
 import '../flutter_cache.dart';
@@ -81,7 +83,6 @@ import '../runner/local_engine.dart';
 import '../template.dart';
 import '../version.dart';
 import '../web/chrome.dart';
-import '../web/web_runner.dart';
 import '../web/workflow.dart';
 import '../windows/visual_studio.dart';
 import '../windows/windows_workflow.dart';
@@ -131,12 +132,14 @@ class ToolDependencies
         DevtoolsLauncherProvider,
         DoctorProvider,
         EmulatorManagerProvider,
+        ExtensionArtifactManagerProvider,
         ExtensionBuildManagerProvider,
         ExtensionCleanManagerProvider,
         ExtensionManagerProvider,
         FeatureFlagsProvider,
         FileSystemProvider,
         FileSystemUtilsProvider,
+        FlutterDeviceManagerContext,
         FlutterHookRunnerProvider,
         FlutterProjectFactoryProvider,
         FlutterVersionProvider,
@@ -164,14 +167,13 @@ class ToolDependencies
         SignalsProvider,
         StdioProvider,
         SystemClockProvider,
-        TemplatePathProviderProvider,
+        TemplateLocatorProvider,
         TemplateRendererProvider,
         TerminalProvider,
         ToolContextProvider,
         UserMessagesProvider,
         VisualStudioProvider,
         WebContextProvider,
-        WebRunnerFactoryProvider,
         WindowsWorkflowProvider,
         XCDeviceProvider,
         XcodeProjectInterpreterProvider,
@@ -201,14 +203,14 @@ class ToolDependencies
     required this.macOSWorkflow,
     required this.mdnsVmServiceDiscovery,
     required Pub pub,
-    required this.templatePathProvider,
+    required this.templateLocator,
     required this.templateRenderer,
     required this.toolContext,
     required this.webContext,
     required this.windowsWorkflow,
+    this.extensionArtifactManager,
     this.flutterHookRunner,
     this._visualStudioBuilder,
-    this.webRunnerFactory,
   }) : _androidBuilderBuilder = (() => androidBuilder),
        androidSdkLocator = androidSdkLocator ?? AndroidSdkLocator(() => androidContext.androidSdk),
        androidStudioLocator =
@@ -248,6 +250,7 @@ class ToolDependencies
     required this.devtoolsLauncher,
     required this._doctorBuilder,
     required this._emulatorManagerBuilder,
+    this.extensionArtifactManager,
     required this.extensionBuildManager,
     required this.extensionCleanManager,
     required this.extensionManager,
@@ -261,12 +264,11 @@ class ToolDependencies
     required this.mdnsVmServiceDiscovery,
     required this._plistParserBuilder,
     required this._pubBuilder,
-    required this.templatePathProvider,
+    required this.templateLocator,
     required this.templateRenderer,
     required this.toolContext,
     required this._visualStudioBuilder,
     required this.webContext,
-    required this.webRunnerFactory,
     required this.windowsWorkflow,
     required this._xcdeviceBuilder,
     required this._xcodeBuilder,
@@ -298,6 +300,7 @@ class ToolDependencies
       devtoolsLauncher = other.devtoolsLauncher,
       _doctorBuilder = (() => other.doctor),
       _emulatorManagerBuilder = (() => other.emulatorManager),
+      extensionArtifactManager = other.extensionArtifactManager,
       extensionBuildManager = other.extensionBuildManager,
       extensionCleanManager = other.extensionCleanManager,
       extensionManager = other.extensionManager,
@@ -311,12 +314,11 @@ class ToolDependencies
       mdnsVmServiceDiscovery = other.mdnsVmServiceDiscovery,
       _plistParserBuilder = (() => other.plistParser),
       _pubBuilder = (() => other.pub),
-      templatePathProvider = other.templatePathProvider,
+      templateLocator = other.templateLocator,
       templateRenderer = other.templateRenderer,
       toolContext = other.toolContext,
       _visualStudioBuilder = (() => other.visualStudio),
       webContext = other.webContext,
-      webRunnerFactory = other.webRunnerFactory,
       windowsWorkflow = other.windowsWorkflow,
       _xcdeviceBuilder = (() => other.xcdevice),
       _xcodeBuilder = (() => other.xcode),
@@ -426,6 +428,10 @@ class ToolDependencies
   /// Manager for discovering, launching, and creating emulators.
   @override
   late final EmulatorManager emulatorManager = _emulatorManagerBuilder();
+
+  /// Manager for querying and downloading custom artifacts via tool extensions.
+  @override
+  final ExtensionArtifactManager? extensionArtifactManager;
 
   /// Manager for querying custom build targets and executing builds via tool extensions.
   @override
@@ -541,7 +547,7 @@ class ToolDependencies
 
   /// Resolves filesystem paths for Flutter project templates and template images.
   @override
-  final TemplatePathProvider templatePathProvider;
+  final TemplateLocator templateLocator;
 
   /// Renderer for mustache project and platform templates.
   @override
@@ -566,10 +572,6 @@ class ToolDependencies
   /// Sub-context containing web platform services.
   @override
   final WebContext webContext;
-
-  /// Factory for creating web resident runners when supported by the embedder.
-  @override
-  final WebRunnerFactory? webRunnerFactory;
 
   /// Evaluates host readiness and toolchain requirements for Windows workflows.
   @override
@@ -623,7 +625,6 @@ class ToolDependencies
     Doctor? doctor,
     DoctorValidatorsProvider? doctorValidatorsProvider,
     bool enablePreRunValidator = false,
-    List<ExtensionEntryPoint> extensionEntryPoints = const <ExtensionEntryPoint>[],
     FeatureFlags? featureFlags,
     FlutterHookRunner? flutterHookRunner,
     String? flutterRoot,
@@ -652,13 +653,12 @@ class ToolDependencies
     Signals? signals,
     Stdio? stdio,
     SystemClock? systemClock,
-    TemplatePathProvider? templatePathProvider,
+    TemplateLocator? templateLocator,
     AnsiTerminal? terminal,
     UserMessages? userMessages,
     VisualStudio? visualStudio,
     WebContext? webContext,
     WebFlutterDeviceBuilder? webFlutterDeviceBuilder,
-    WebRunnerFactory? webRunnerFactory,
     XCDevice? xcdevice,
     Xcode? xcode,
     XcodeProjectInterpreter? xcodeProjectInterpreter,
@@ -774,8 +774,8 @@ class ToolDependencies
           userMessages: finalUserMessages,
         );
 
-    final TemplatePathProvider finalTemplatePathProvider =
-        templatePathProvider ?? TemplatePathProvider(flutterRoot: finalFlutterRoot);
+    final TemplateLocator finalTemplateLocator =
+        templateLocator ?? TemplateLocator(flutterRoot: finalFlutterRoot);
 
     // FeatureFlags depends on FlutterVersion, which depends on Cache, which
     // depends on FlutterProjectFactory. The project factory resolves feature
@@ -816,6 +816,7 @@ class ToolDependencies
           isLocalEngineBuilder: () => finalArtifacts.localEngineInfo != null,
           logger: finalLogger,
           platform: finalPlatform,
+          processManager: finalProcessManager,
           osUtils: finalOS,
           projectFactory: finalProjectFactory,
           pub: () => toolDependencies.pub,
@@ -1016,12 +1017,29 @@ class ToolDependencies
       platform: finalPlatform,
     );
 
+    final projectExtensionFinder = ProjectExtensionFinder(fileSystem: finalFS, logger: finalLogger);
+    final extensionKernelCompiler = ExtensionKernelCompiler(
+      fileSystem: finalFS,
+      flutterRoot: finalFS.directory(finalFlutterRoot),
+      logger: finalLogger,
+      platform: finalPlatform,
+      processManager: finalProcessManager,
+    );
     final extensionManager = ExtensionManager(
-      entryPoints: extensionEntryPoints,
+      extensionFinder: projectExtensionFinder,
       featureFlags: finalFeatureFlags,
+      kernelCompiler: extensionKernelCompiler,
       toolContext: finalToolContext,
     );
     finalShutdownHooks.addShutdownHook(extensionManager.dispose);
+
+    final extensionArtifactManager = ExtensionArtifactManager(
+      extensionManager: extensionManager,
+      featureFlags: finalFeatureFlags,
+      httpClientFactory: httpClientFactory,
+      toolContext: finalToolContext,
+    );
+    finalShutdownHooks.addShutdownHook(extensionArtifactManager.dispose);
 
     final extensionBuildManager = ExtensionBuildManager(
       extensionManager: extensionManager,
@@ -1080,7 +1098,7 @@ class ToolDependencies
           FlutterApplicationPackageFactory(
             androidSdkBuilder: () => toolDependencies.androidSdkLocator.androidSdk,
             plistParserBuilder: () => toolDependencies.plistParser,
-            templatePathProvider: finalTemplatePathProvider,
+            templateLocator: finalTemplateLocator,
             toolContext: finalToolContext,
           ),
       assetBundleFactory: finalAssetBundleFactory,
@@ -1096,27 +1114,7 @@ class ToolDependencies
       cocoapodsValidatorBuilder: () =>
           cocoapodsValidator ?? CocoaPodsValidator(toolDependencies.cocoaPods, finalUserMessages),
       crashReporter: finalCrashReporter,
-      deviceManagerBuilder: () =>
-          deviceManager ??
-          FlutterDeviceManager(
-            analytics: finalAnalytics,
-            androidBuilder: toolDependencies.androidBuilder,
-            androidSdkBuilder: () => toolDependencies.androidSdkLocator.androidSdk,
-            androidWorkflow: finalAndroidWorkflow,
-            appleContext: finalAppleContext,
-            applicationPackageFactory: toolDependencies.applicationPackageFactory,
-            buildSystem: finalBuildSystem,
-            buildTargets: finalBuildTargets,
-            extensionBuildManager: extensionBuildManager,
-            extensionManager: extensionManager,
-            featureFlags: finalFeatureFlags,
-            macOSWorkflow: finalMacOSWorkflow,
-            mdnsVmServiceDiscovery: finalMDnsVmServiceDiscovery,
-            templateRenderer: templateRenderer,
-            toolContext: finalToolContext,
-            webContext: finalWebContext,
-            windowsWorkflow: finalWindowsWorkflow,
-          ),
+      deviceManagerBuilder: () => deviceManager ?? FlutterDeviceManager(context: toolDependencies),
       devtoolsLauncher: finalDevtoolsLauncher,
       doctorBuilder: () =>
           doctor ??
@@ -1149,6 +1147,7 @@ class ToolDependencies
         androidSdkBuilder: () => toolDependencies.androidSdkLocator.androidSdk,
         extensionManager: extensionManager,
       ),
+      extensionArtifactManager: extensionArtifactManager,
       extensionBuildManager: extensionBuildManager,
       extensionCleanManager: extensionCleanManager,
       extensionManager: extensionManager,
@@ -1198,12 +1197,11 @@ class ToolDependencies
       mdnsVmServiceDiscovery: finalMDnsVmServiceDiscovery,
       plistParserBuilder: () => finalPlistParser,
       pubBuilder: () => pub ?? Pub(featureFlags: finalFeatureFlags, toolContext: finalToolContext),
-      templatePathProvider: finalTemplatePathProvider,
+      templateLocator: finalTemplateLocator,
       templateRenderer: templateRenderer,
       toolContext: finalToolContext,
       visualStudioBuilder: visualStudio != null ? () => visualStudio : null,
       webContext: finalWebContext,
-      webRunnerFactory: webRunnerFactory,
       windowsWorkflow: finalWindowsWorkflow,
       xcdeviceBuilder: () =>
           xcdevice ??
@@ -1219,7 +1217,7 @@ class ToolDependencies
             ),
             mdnsVmServiceDiscovery: finalMDnsVmServiceDiscovery,
             plistParser: toolDependencies.plistParser,
-            templatePathProvider: finalTemplatePathProvider,
+            templateLocator: finalTemplateLocator,
             templateRenderer: templateRenderer,
             toolContext: finalToolContext,
             xcode: toolDependencies.xcode,

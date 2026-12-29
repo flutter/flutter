@@ -6,6 +6,9 @@
 
 #import "FlutterMouseCursorPlugin.h"
 #import "flutter/shell/platform/darwin/common/framework/Headers/FlutterCodecs.h"
+#import "flutter/shell/platform/darwin/common/framework/Headers/FlutterMacros.h"
+
+FLUTTER_ASSERT_ARC
 
 static NSString* const kMouseCursorChannel = @"flutter/mousecursor";
 

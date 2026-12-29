@@ -60,6 +60,7 @@ impeller_component("metal") {
     "../../:renderer",
     "//flutter/fml",
     "//third_party/abseil-cpp/absl/container:flat_hash_map",
+    "//third_party/abseil-cpp/absl/container:node_hash_map",
   ]
 
   frameworks = [

@@ -2,7 +2,6 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-import 'package:meta/meta.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 
 import '../android/android_builder.dart';
@@ -12,21 +11,20 @@ import '../android/gradle_utils.dart';
 import '../base/logger.dart';
 import '../base/terminal.dart';
 import '../build_info.dart';
-import '../build_system/build_system.dart';
-import '../context/android_context.dart';
-import '../context/tool_context.dart';
 import '../project.dart';
 import '../runner/flutter_command.dart';
 import 'build.dart';
 
-class BuildApkCommand extends BuildSubCommand {
-  BuildApkCommand({
-    required this._androidBuilder,
-    required this._androidContext,
-    required this._buildSystem,
-    required super.toolContext,
-    super.verboseHelp = false,
-  }) : super(logger: toolContext.logger) {
+/// Dependencies required by [BuildApkCommand].
+abstract interface class BuildApkCommandContext
+    implements
+        AndroidBuilderProvider,
+        AndroidSdkLocatorProvider,
+        PubAndToolingCommandContext,
+        TerminalProvider {}
+
+class BuildApkCommand extends BuildSubCommand<BuildApkCommandContext> {
+  BuildApkCommand({required super.context, super.verboseHelp = false}) {
     registerOptionBundles(const <OptionBundle>[
       CommonBuildOptionsBundle(),
       BuildModeOptionsBundle(),
@@ -47,22 +45,6 @@ class BuildApkCommand extends BuildSubCommand {
         'Whether to split the APKs per ABIs. '
         'To learn more, see: https://developer.android.com/studio/build/configure-apk-splits#configure-abi-split',
   );
-
-  final AndroidBuilder _androidBuilder;
-  final AndroidContext _androidContext;
-  final BuildSystem _buildSystem;
-
-  @visibleForTesting
-  AndroidBuilder get androidBuilder => _androidBuilder;
-
-  @visibleForTesting
-  AndroidContext get androidContext => _androidContext;
-
-  @visibleForTesting
-  AndroidSdk? get androidSdk => _androidContext.androidSdk;
-
-  @visibleForTesting
-  BuildSystem get buildSystem => _buildSystem;
 
   BuildMode get _buildMode {
     if (getValue(CommonOptions.releaseMode)) {
@@ -90,8 +72,7 @@ class BuildApkCommand extends BuildSubCommand {
   }
 
   @override
-  FlutterProject get project =>
-      toolContext.projectFactory.fromDirectory(toolContext.fs.currentDirectory);
+  FlutterProject get project => context.projectFactory.fromDirectory(context.fs.currentDirectory);
 
   @override
   String get targetFile {
@@ -102,7 +83,7 @@ class BuildApkCommand extends BuildSubCommand {
     if (rest != null && rest.isNotEmpty) {
       return rest.first;
     }
-    return toolContext.fs.path.join('lib', 'main.dart');
+    return context.fs.path.join('lib', 'main.dart');
   }
 
   @override
@@ -145,8 +126,8 @@ class BuildApkCommand extends BuildSubCommand {
 
   @override
   Future<FlutterCommandResult> runCommand() async {
-    final ToolContext(:Logger logger, :Terminal terminal) = toolContext;
-    if (androidSdk == null) {
+    final BuildApkCommandContext(:Logger logger, :Terminal terminal) = context;
+    if (context.androidSdkLocator.androidSdk == null) {
       exitWithNoSdkMessage(analytics: analytics, logger: logger);
     }
     final BuildInfo buildInfo = await getBuildInfo();
@@ -158,7 +139,7 @@ class BuildApkCommand extends BuildSubCommand {
     );
     validateBuild(androidBuildInfo);
     terminal.usesTerminalUi = true;
-    await _androidBuilder.buildApk(
+    await context.androidBuilder.buildApk(
       project: project,
       target: targetFile,
       androidBuildInfo: androidBuildInfo,

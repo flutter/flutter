@@ -9,8 +9,11 @@
 
 #include "flutter/common/task_runners.h"
 #include "flutter/fml/message_loop.h"
+#import "flutter/shell/platform/darwin/common/framework/Headers/FlutterMacros.h"
 #import "flutter/shell/platform/darwin/ios/InternalFlutterSwift/InternalFlutterSwift.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/vsync_waiter_ios.h"
+
+FLUTTER_ASSERT_ARC
 
 namespace {
 

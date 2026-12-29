@@ -166,7 +166,11 @@ final class BuilderConfig extends BuildConfigBase {
 ///   }, (optional)
 ///   "archives": [],
 ///   "drone_dimensions": [""],
-///   "gclient_variables": {}
+///   "gclient_variables": {},
+///   "postsubmit_overrides": { (optional)
+///     "drone_dimensions": [""],
+///     "gn": [""]
+///   }
 /// }
 final class Build extends BuildConfigBase {
   factory Build.fromJson(Map<String, Object?> map) {
@@ -182,6 +186,9 @@ final class Build extends BuildConfigBase {
       BuildArchive.fromJson,
     );
     final List<String>? droneDimensions = stringListOfJson(map, 'drone_dimensions', errors);
+    if (droneDimensions != null) {
+      _validateDroneDimensions(droneDimensions, errors);
+    }
 
     final BuildNinja? ninja;
     if (map['ninja'] == null) {
@@ -222,6 +229,20 @@ final class Build extends BuildConfigBase {
       appendTypeError(map, 'gclient_variables', 'map', errors);
     }
 
+    final PostsubmitOverrides? postsubmitOverrides;
+    if (map['postsubmit_overrides'] == null) {
+      postsubmitOverrides = PostsubmitOverrides.empty();
+    } else if (map['postsubmit_overrides'] is! Map<String, Object?>) {
+      postsubmitOverrides = null;
+    } else {
+      postsubmitOverrides = PostsubmitOverrides.fromJson(
+        map['postsubmit_overrides']! as Map<String, Object?>,
+      );
+    }
+    if (postsubmitOverrides == null) {
+      appendTypeError(map, 'postsubmit_overrides', 'map', errors);
+    }
+
     if (name == null ||
         description == null ||
         gn == null ||
@@ -230,7 +251,9 @@ final class Build extends BuildConfigBase {
         tests == null ||
         generators == null ||
         droneDimensions == null ||
-        gclientVariables == null) {
+        gclientVariables == null ||
+        postsubmitOverrides == null ||
+        errors.isNotEmpty) {
       return Build._invalid(errors);
     }
     return Build._(
@@ -243,6 +266,7 @@ final class Build extends BuildConfigBase {
       archives,
       droneDimensions,
       gclientVariables,
+      postsubmitOverrides,
     );
   }
 
@@ -256,6 +280,7 @@ final class Build extends BuildConfigBase {
     this.archives,
     this.droneDimensions,
     this.gclientVariables,
+    this.postsubmitOverrides,
   ) : super(null);
 
   Build._invalid(super.errors)
@@ -267,7 +292,8 @@ final class Build extends BuildConfigBase {
       generators = <BuildTask>[],
       archives = <BuildArchive>[],
       droneDimensions = <String>[],
-      gclientVariables = <String, Object?>{};
+      gclientVariables = <String, Object?>{},
+      postsubmitOverrides = PostsubmitOverrides.empty();
 
   /// The name of the build which may also be used to reference it as a
   /// depdendency of a global test.
@@ -300,6 +326,9 @@ final class Build extends BuildConfigBase {
   /// .gclient file before `gclient sync` is run.
   final Map<String, Object?> gclientVariables;
 
+  /// Optional overrides applied to this build in postsubmit (`prod`) runs.
+  final PostsubmitOverrides postsubmitOverrides;
+
   /// Returns true if platform is capable of executing this build and false
   /// otherwise.
   bool canRunOn(Platform platform) => _canRunOn(droneDimensions, platform);
@@ -309,6 +338,7 @@ final class Build extends BuildConfigBase {
     final errors = <String>[];
     errors.addAll(super.check(path));
     errors.addAll(ninja.check('$path/ninja'));
+    errors.addAll(postsubmitOverrides.check('$path/postsubmit_overrides'));
     for (var i = 0; i < tests.length; i++) {
       final BuildTest test = tests[i];
       errors.addAll(test.check('$path/tests[$i]'));
@@ -355,6 +385,45 @@ final class BuildNinja extends BuildConfigBase {
 
   /// The ninja targets to build.
   final List<String> targets;
+}
+
+/// "builds" -> "postsubmit_overrides" contains an optional map with fields like:
+/// {
+///   "drone_dimensions": [""],
+///   "gn": [""]
+/// }
+final class PostsubmitOverrides extends BuildConfigBase {
+  factory PostsubmitOverrides.fromJson(Map<String, Object?> map) {
+    final errors = <String>[];
+    for (final String key in map.keys) {
+      if (!_supportedKeys.contains(key)) {
+        errors.add('Unsupported field "$key" in postsubmit_overrides.');
+      }
+    }
+    final List<String>? gn = stringListOfJson(map, 'gn', errors);
+    final List<String>? droneDimensions = stringListOfJson(map, 'drone_dimensions', errors);
+    if (droneDimensions != null) {
+      _validateDroneDimensions(droneDimensions, errors);
+    }
+    if (gn == null || droneDimensions == null || errors.isNotEmpty) {
+      return PostsubmitOverrides._invalid(errors);
+    }
+    return PostsubmitOverrides._(gn, droneDimensions);
+  }
+
+  PostsubmitOverrides._(this.gn, this.droneDimensions) : super(null);
+
+  PostsubmitOverrides._invalid(super.errors) : gn = <String>[], droneDimensions = <String>[];
+
+  PostsubmitOverrides.empty() : gn = <String>[], droneDimensions = <String>[], super(null);
+
+  static const Set<String> _supportedKeys = <String>{'gn', 'drone_dimensions'};
+
+  /// Override parameters to pass to `flutter/tools/gn` in postsubmit builds.
+  final List<String> gn;
+
+  /// Override `key=value[@expiration_secs]` strings for postsubmit drones.
+  final List<String> droneDimensions;
 }
 
 /// "builds" -> "tests" contains a list of maps with fields like:
@@ -526,6 +595,9 @@ final class GlobalTest extends BuildConfigBase {
     final String? name = stringOfJson(map, 'name', errors);
     final String? recipe = stringOfJson(map, 'recipe', errors);
     final List<String>? droneDimensions = stringListOfJson(map, 'drone_dimensions', errors);
+    if (droneDimensions != null) {
+      _validateDroneDimensions(droneDimensions, errors);
+    }
     final List<String>? dependencies = stringListOfJson(map, 'dependencies', errors);
     final List<TestDependency>? testDependencies = objListOfJson(
       map,
@@ -539,7 +611,8 @@ final class GlobalTest extends BuildConfigBase {
         droneDimensions == null ||
         dependencies == null ||
         testDependencies == null ||
-        tasks == null) {
+        tasks == null ||
+        errors.isNotEmpty) {
       return GlobalTest._invalid(errors);
     }
     return GlobalTest._(name, recipe, droneDimensions, dependencies, testDependencies, tasks);
@@ -718,7 +791,8 @@ final class GlobalArchive extends BuildConfigBase {
 bool _canRunOn(List<String> droneDimensions, Platform platform) {
   String? os;
   for (final dimension in droneDimensions) {
-    os ??= switch (dimension.split('=')) {
+    final String baseDimension = dimension.split('@').first;
+    os ??= switch (baseDimension.split('=')) {
       ['os', 'Linux'] => Platform.linux,
       ['os', final String win] when win.startsWith('Windows') => Platform.windows,
       ['os', final String mac] when mac.startsWith('Mac') => Platform.macOS,
@@ -726,6 +800,59 @@ bool _canRunOn(List<String> droneDimensions, Platform platform) {
     };
   }
   return os == platform.operatingSystem;
+}
+
+/// Swarming's `MaxCombinatorialAlternatives` limit (`swarming/server/model/filters.go`).
+const int _maxSwarmingCombinatorialAlternatives = 8;
+
+final RegExp _droneDimensionPattern = RegExp(
+  r'^(?<key>[^\s=@|]+)=(?<value>[^\s=@|]+(?:\|[^\s=@|]+)*)(?:@(?<expiration>\d+))?$',
+);
+
+void _validateDroneDimensions(List<String> droneDimensions, List<String> errors) {
+  var combinations = 1;
+  var combinationsExceeded = false;
+  final seenConstraints = <String>{};
+
+  for (final dimension in droneDimensions) {
+    final RegExpMatch? match = _droneDimensionPattern.firstMatch(dimension);
+    final String? expStr = match?.namedGroup('expiration');
+    final int? exp = expStr == null ? null : int.tryParse(expStr);
+    if (match == null || (expStr != null && (exp == null || exp <= 0 || exp % 60 != 0))) {
+      errors.add(
+        'Malformed drone_dimension "$dimension": valid strings are '
+        'key=value[@expiration_secs] (where expiration seconds is a positive multiple of 60).',
+      );
+      continue;
+    }
+
+    final String key = match.namedGroup('key')!;
+    final List<String> alternatives = match.namedGroup('value')!.split('|');
+    final uniqueAlternatives = <String>{...alternatives};
+    if (uniqueAlternatives.length != alternatives.length) {
+      errors.add('Malformed drone_dimension "$dimension": key "$key" has repeated values.');
+      continue;
+    }
+
+    final sorted = <String>[...uniqueAlternatives]..sort();
+    final canonicalConstraint = '$key=${sorted.join('|')}';
+    if (!seenConstraints.add(canonicalConstraint)) {
+      errors.add('Duplicate drone_dimension constraint "$dimension".');
+      continue;
+    }
+
+    if (combinations > _maxSwarmingCombinatorialAlternatives ~/ alternatives.length) {
+      combinationsExceeded = true;
+    }
+    combinations *= alternatives.length;
+  }
+
+  if (combinationsExceeded) {
+    errors.add(
+      'Too many Swarming dimension OR combinations ($combinations, max is '
+      '$_maxSwarmingCombinatorialAlternatives): reduce usage of "|" across drone_dimensions.',
+    );
+  }
 }
 
 void appendTypeError(

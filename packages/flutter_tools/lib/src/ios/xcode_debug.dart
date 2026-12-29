@@ -32,14 +32,14 @@ class XcodeDebug {
     required this._fileSystem,
     required Logger logger,
     required ProcessManager processManager,
-    required this._templatePathProvider,
+    required this._templateLocator,
     required this._xcode,
   }) : _logger = logger,
        _processUtils = ProcessUtils(logger: logger, processManager: processManager);
 
   final ProcessUtils _processUtils;
   final Logger _logger;
-  final TemplatePathProvider _templatePathProvider;
+  final TemplateLocator _templateLocator;
   final Xcode _xcode;
   final FileSystem _fileSystem;
 
@@ -379,7 +379,7 @@ class XcodeDebug {
       fileSystem: _fileSystem,
       templateManifest: null,
       logger: _logger,
-      templatePathProvider: _templatePathProvider,
+      templateLocator: _templateLocator,
       templateRenderer: templateRenderer,
     );
 

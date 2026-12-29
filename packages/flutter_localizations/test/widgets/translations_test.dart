@@ -26,6 +26,13 @@ void main() {
     });
   }
 
+  testWidgets('Uyghur (ug) uses RTL text direction', (WidgetTester tester) async {
+    final WidgetsLocalizations ug = await GlobalWidgetsLocalizations.delegate.load(
+      const Locale('ug'),
+    );
+    expect(ug.textDirection, TextDirection.rtl);
+  });
+
   testWidgets('Central Kurdish (ckb) uses RTL and Tajik (tg) uses LTR', (
     WidgetTester tester,
   ) async {

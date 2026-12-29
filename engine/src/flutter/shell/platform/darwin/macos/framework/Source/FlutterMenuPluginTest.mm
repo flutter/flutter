@@ -7,6 +7,7 @@
 
 #import "flutter/shell/platform/common/platform_provided_menu.h"
 #import "flutter/shell/platform/darwin/common/framework/Headers/FlutterChannels.h"
+#import "flutter/shell/platform/darwin/common/framework/Headers/FlutterMacros.h"
 #import "flutter/shell/platform/darwin/macos/framework/Headers/FlutterPluginMacOS.h"
 #import "flutter/shell/platform/darwin/macos/framework/Headers/FlutterPluginRegistrarMacOS.h"
 #import "flutter/shell/platform/darwin/macos/framework/Headers/FlutterViewController.h"
@@ -18,6 +19,8 @@
 #include "flutter/testing/autoreleasepool_test.h"
 #include "flutter/testing/testing.h"
 #include "gtest/gtest.h"
+
+FLUTTER_ASSERT_ARC
 
 @interface FakePluginRegistrar : NSObject <FlutterPluginRegistrar>
 @property(nonatomic, readonly) id<FlutterPlugin> plugin;
@@ -65,6 +68,10 @@
 }
 
 - (NSViewController*)viewController {
+  return nil;
+}
+
+- (nullable NSView*)viewForIdentifier:(FlutterViewIdentifier)viewIdentifier {
   return nil;
 }
 @end

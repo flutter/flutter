@@ -32,6 +32,7 @@ import 'l10n/generated_widgets_localizations.dart';
 ///   * he - Hebrew
 ///   * ps - Pashto
 ///   * sd - Sindhi
+///   * ug - Uyghur
 ///   * ur - Urdu
 ///
 abstract class GlobalWidgetsLocalizations implements WidgetsLocalizations {

@@ -18,3 +18,8 @@ Bug fixes to the forked files in the four directories should proceed as usual.
 New features or changes that change the behaviors of these classes are discouraged.
 
 If you do need to make such change, please log the change at the end of this file.
+
+Changes
+==============
+* `ax/ax_tree.cc`: Removed `container_bounds.origin()` offsetting for child bounds,
+  skipped clipping on empty rects, and fixed offscreen clamping and zero-size fallback bounds.

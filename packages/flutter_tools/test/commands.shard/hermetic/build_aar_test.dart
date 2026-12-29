@@ -6,7 +6,6 @@ import 'package:file/memory.dart';
 import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/platform.dart';
-import 'package:flutter_tools/src/build_system/build_system.dart';
 import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/commands/build_aar.dart';
 import 'package:flutter_tools/src/project.dart';
@@ -14,9 +13,9 @@ import 'package:unified_analytics/unified_analytics.dart';
 
 import '../../src/android_common.dart';
 import '../../src/common.dart';
+import '../../src/contexts.dart';
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart';
-import '../../src/test_build_system.dart';
 import '../../src/test_flutter_command_runner.dart';
 
 void main() {
@@ -67,10 +66,11 @@ flutter:
 ''');
 
     final command = BuildAarCommand(
-      androidBuilder: FakeAndroidBuilder(),
-      androidContext: androidContext,
-      buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-      toolContext: toolContext,
+      context: TestBuildCommandContext(
+        androidBuilder: FakeAndroidBuilder(),
+        androidContext: androidContext,
+        toolContext: toolContext,
+      ),
     );
 
     expect(
@@ -92,10 +92,12 @@ flutter:
     dotAndroidDir.childFile('gradlew').createSync();
 
     final command = BuildAarCommand(
-      androidBuilder: FakeAndroidBuilder(),
-      androidContext: androidContext,
-      buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-      toolContext: toolContext,
+      context: TestBuildCommandContext(
+        analytics: fakeAnalytics,
+        androidBuilder: FakeAndroidBuilder(),
+        androidContext: androidContext,
+        toolContext: toolContext,
+      ),
     );
 
     await createTestCommandRunner(command, fakeAnalytics).run(const <String>['aar', '--no-pub']);
@@ -122,10 +124,11 @@ flutter:
 ''');
 
     final command = BuildAarCommand(
-      androidBuilder: FakeAndroidBuilder(),
-      androidContext: FakeAndroidContext(),
-      buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-      toolContext: toolContext,
+      context: TestBuildCommandContext(
+        androidBuilder: FakeAndroidBuilder(),
+        androidContext: FakeAndroidContext(),
+        toolContext: toolContext,
+      ),
     );
 
     expect(

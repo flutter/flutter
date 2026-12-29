@@ -5,6 +5,7 @@
 import 'dart:async';
 import 'dart:typed_data';
 
+import 'package:fake_async/fake_async.dart';
 import 'package:test/bootstrap/browser.dart';
 import 'package:test/test.dart';
 import 'package:ui/src/engine.dart';
@@ -16,10 +17,12 @@ void main() {
 }
 
 void testMain() {
+  late DomElement announcementsHost;
   late AccessibilityAnnouncements accessibilityAnnouncements;
 
   setUp(() {
-    final DomElement announcementsHost = createDomElement('flt-announcement-host');
+    announcementsHost = createDomElement('flt-announcement-host');
+    domDocument.body!.append(announcementsHost);
     accessibilityAnnouncements = AccessibilityAnnouncements(hostElement: announcementsHost);
     setLiveMessageDurationForTest(const Duration(milliseconds: 10));
     expect(
@@ -34,6 +37,7 @@ void testMain() {
 
   tearDown(() async {
     await Future<void>.delayed(liveMessageDuration * 2);
+    announcementsHost.remove();
   });
 
   group('$AccessibilityAnnouncements', () {
@@ -64,6 +68,15 @@ void testMain() {
 
     // Small delay to allow Timer(Duration.zero) callbacks to execute
     Future<void> waitForNextEventLoop() => Future<void>.delayed(Duration.zero);
+
+    DomElement createModalDialog() {
+      final DomElement modalDialog = createDomElement('div');
+      modalDialog.setAttribute('aria-modal', 'true');
+      domDocument.body!.append(modalDialog);
+      // Removed even if the test fails, so a leftover dialog can't affect later tests.
+      addTearDown(() => modalDialog.remove());
+      return modalDialog;
+    }
 
     test('Default value of aria-live is polite when assertiveness is not specified', () async {
       accessibilityAnnouncements.handleMessage(codec, encodeMessageOnly(message: 'polite message'));
@@ -180,9 +193,114 @@ void testMain() {
 
       await Future<void>.delayed(liveMessageDuration);
       expect(politeElement.text, '');
-      expect(politeElement.parentElement, originalParent);
+      expect(politeElement.parentElement, announcementsHost);
 
       modalDialog.remove();
+    });
+
+    // Regression test for https://github.com/flutter/flutter/issues/198430
+    test(
+      'overlapping announcements in a modal dialog restore the live element to the host',
+      () async {
+        final DomElement modalDialog = createModalDialog();
+        final DomHTMLElement politeElement = accessibilityAnnouncements.ariaLiveElementFor(
+          Assertiveness.polite,
+        );
+
+        accessibilityAnnouncements.announce('First', Assertiveness.polite);
+        accessibilityAnnouncements.announce('Second', Assertiveness.polite);
+        expect(politeElement.parentElement, modalDialog);
+
+        await waitForNextEventLoop();
+        expect(politeElement.text, 'Second\u00A0');
+
+        await Future<void>.delayed(liveMessageDuration * 2);
+        expect(politeElement.text, '');
+        expect(politeElement.parentElement, announcementsHost);
+
+        // Closing the dialog must not take the live element with it.
+        modalDialog.remove();
+        expect(politeElement.isConnected, isTrue);
+
+        accessibilityAnnouncements.announce('After dialog', Assertiveness.polite);
+        expect(politeElement.parentElement, announcementsHost);
+        await waitForNextEventLoop();
+        expect(politeElement.isConnected, isTrue);
+        expect(politeElement.text, 'After dialog');
+      },
+    );
+
+    test('a later announcement keeps the live element in the dialog until its own deadline', () {
+      FakeAsync().run((FakeAsync async) {
+        final DomElement modalDialog = createModalDialog();
+        final DomHTMLElement politeElement = accessibilityAnnouncements.ariaLiveElementFor(
+          Assertiveness.polite,
+        );
+        final Duration halfWindow = liveMessageDuration ~/ 2;
+
+        accessibilityAnnouncements.announce('First', Assertiveness.polite);
+        async.elapse(halfWindow);
+        accessibilityAnnouncements.announce('Second', Assertiveness.polite);
+
+        // Past the first announcement's deadline, before the second one's.
+        async.elapse(halfWindow + const Duration(milliseconds: 1));
+        expect(politeElement.text, 'Second\u00A0');
+        expect(politeElement.parentElement, modalDialog);
+
+        // Past the second announcement's deadline.
+        async.elapse(halfWindow);
+        expect(politeElement.text, '');
+        expect(politeElement.parentElement, announcementsHost);
+      });
+    });
+
+    // Regression test for https://github.com/flutter/flutter/issues/198430
+    test('announcement after a modal dialog closes mid-announcement goes to the host', () async {
+      final DomElement modalDialog = createModalDialog();
+      final DomHTMLElement politeElement = accessibilityAnnouncements.ariaLiveElementFor(
+        Assertiveness.polite,
+      );
+
+      accessibilityAnnouncements.announce('In dialog', Assertiveness.polite);
+      expect(politeElement.parentElement, modalDialog);
+
+      // The dialog closes before the pending restore fires.
+      modalDialog.remove();
+      expect(politeElement.isConnected, isFalse);
+
+      accessibilityAnnouncements.announce('Saved', Assertiveness.polite);
+      expect(politeElement.parentElement, announcementsHost);
+      expect(politeElement.isConnected, isTrue);
+
+      await waitForNextEventLoop();
+      expect(politeElement.text, 'Saved\u00A0');
+
+      await Future<void>.delayed(liveMessageDuration * 2);
+      expect(politeElement.text, '');
+      expect(politeElement.parentElement, announcementsHost);
+    });
+
+    test('polite and assertive live elements are restored independently', () async {
+      final DomElement modalDialog = createModalDialog();
+      final DomHTMLElement politeElement = accessibilityAnnouncements.ariaLiveElementFor(
+        Assertiveness.polite,
+      );
+      final DomHTMLElement assertiveElement = accessibilityAnnouncements.ariaLiveElementFor(
+        Assertiveness.assertive,
+      );
+
+      accessibilityAnnouncements.announce('Assertive', Assertiveness.assertive);
+      accessibilityAnnouncements.announce('Polite 1', Assertiveness.polite);
+      // A new polite announcement replaces the polite pending restore only.
+      accessibilityAnnouncements.announce('Polite 2', Assertiveness.polite);
+      expect(politeElement.parentElement, modalDialog);
+      expect(assertiveElement.parentElement, modalDialog);
+
+      await Future<void>.delayed(liveMessageDuration * 2);
+      expect(politeElement.text, '');
+      expect(assertiveElement.text, '');
+      expect(politeElement.parentElement, announcementsHost);
+      expect(assertiveElement.parentElement, announcementsHost);
     });
 
     test('announcement works without modal dialog present', () async {
