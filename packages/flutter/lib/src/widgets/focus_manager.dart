@@ -841,16 +841,23 @@ class FocusNode with DiagnosticableTreeMixin, ChangeNotifier {
   /// units.
   ///
   /// Size is the size of the transformed widget in global coordinates.
+  ///
+  /// The node must have a [context], 
+  /// this can't be used before the node is attached or after it has been detached.
   Size get size => rect.size;
 
   /// Returns the global offset to the upper left corner of the attached
   /// widget's [RenderObject], in logical units.
   ///
   /// Offset is the offset of the transformed widget in global coordinates.
+  ///
+  /// The node must have a [context], 
+  /// this can't be used before the node is attached or after it has been detached.
   Offset get offset {
     assert(
       context != null,
-      "Tried to get the offset of a focus node that didn't have its context set yet.\n"
+      "Tried to get the offset of a focus node that doesn't have a context.\n"
+      "The node either hasn't been attached yet, or it has been detached. "
       'The context needs to be set before trying to evaluate traversal policies. '
       'Setting the context is typically done with the attach method.',
     );
@@ -862,10 +869,14 @@ class FocusNode with DiagnosticableTreeMixin, ChangeNotifier {
   /// logical units.
   ///
   /// Rect is the rectangle of the transformed widget in global coordinates.
+  ///
+  /// The node must have a [context], 
+  /// this can't be used before the node is attached or after it has been detached.
   Rect get rect {
     assert(
       context != null,
-      "Tried to get the bounds of a focus node that didn't have its context set yet.\n"
+      "Tried to get the bounds of a focus node that doesn't have a context.\n"
+      "The node either hasn't been attached yet, or it has been detached. "
       'The context needs to be set before trying to evaluate traversal policies. '
       'Setting the context is typically done with the attach method.',
     );
