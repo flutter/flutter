@@ -647,10 +647,14 @@ class TextSpan extends InlineSpan implements HitTestTarget, MouseTrackerAnnotati
       }
       if (!activeStyleIsValid) {
         // Later attributes win where two of them set the same property.
+        // [TextStyle.inherit] is ignored, as it is for the style of a child
+        // span: a later style never drops the properties of an earlier one.
         activeStyle = null;
         for (final index in active) {
-          final TextStyle? style = overlapping[index].style;
-          activeStyle = activeStyle?.mergeOverriding(style) ?? style;
+          final TextStyle style = overlapping[index].style!;
+          activeStyle = activeStyle == null
+              ? style
+              : activeStyle.mergeOverriding(style.inherit ? style : style.copyWith(inherit: true));
         }
         activeStyleIsValid = true;
       }

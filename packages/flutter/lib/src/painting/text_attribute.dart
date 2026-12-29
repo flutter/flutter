@@ -42,6 +42,10 @@ final class TextAttribute {
   /// strikethrough from two attributes do not both show. To show both, one
   /// attribute has to have the combined decoration.
   ///
+  /// The [TextStyle.inherit] of the style is ignored, as it is for the style
+  /// of a child [TextSpan]: a style with `inherit: false` does not drop the
+  /// properties of an earlier attribute or of the text.
+  ///
   /// Against the style that the text already has, the rules of a child
   /// [TextSpan] apply: a [TextStyle.color] does not show on text whose style
   /// has a [TextStyle.foreground].

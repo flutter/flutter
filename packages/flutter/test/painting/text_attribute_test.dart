@@ -357,6 +357,31 @@ void main() {
     expect(style.fontFamilyFallback, <String>['packages/pkg2/Fallback1']);
   });
 
+  test('the inherit of a style is ignored where attributes overlap', () {
+    const span = TextSpan(text: 'hello');
+    const red = Color(0xFFFF0000);
+    const sized = TextStyle(fontSize: 20, color: Color(0xFF00FF00));
+    const standalone = TextStyle(inherit: false, color: red);
+
+    // TextStyle.merge alone would return the later style and drop the size.
+    expect(sized.merge(standalone).fontSize, isNull);
+    TextStyle style = _leaves(
+      span.applyAttributes(<TextAttribute>[_style(0, 5, sized), _style(0, 5, standalone)]),
+    ).single.$2!;
+    expect(style.fontSize, 20);
+    expect(style.color, red);
+
+    // The same when the earlier style is the one with inherit: false.
+    style = _leaves(
+      span.applyAttributes(<TextAttribute>[
+        _style(0, 5, standalone),
+        _style(0, 5, const TextStyle(fontSize: 20)),
+      ]),
+    ).single.$2!;
+    expect(style.fontSize, 20);
+    expect(style.color, red);
+  });
+
   test('the order of the list decides, not the order of the ranges', () {
     const span = TextSpan(text: '0123456789');
     const green = TextStyle(color: Color(0xFF00FF00));
