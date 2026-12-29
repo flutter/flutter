@@ -2182,6 +2182,37 @@ void main() {
       expect(getViewport(tester, childKey), isNot(paints..clipRect()));
     });
 
+    testWidgets('does not clip when a zero-sized child is inside the viewport', (
+      WidgetTester tester,
+    ) async {
+      // Regression test for https://github.com/flutter/flutter/issues/196651.
+      // A 200x200 child next to a zero-sized child, in a 400x200 viewport.
+      const Key childKey = ValueKey<String>('child');
+      const Key emptyChildKey = ValueKey<String>('emptyChild');
+      final delegate = TwoDimensionalChildBuilderDelegate(
+        maxXIndex: 1,
+        maxYIndex: 0,
+        builder: (BuildContext context, ChildVicinity vicinity) {
+          return vicinity.xIndex == 0
+              ? const SizedBox.square(key: childKey, dimension: 200)
+              : const SizedBox.shrink(key: emptyChildKey);
+        },
+      );
+      addTearDown(delegate.dispose);
+      addTearDown(tester.view.reset);
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(400.0, 200.0);
+
+      await tester.pumpWidget(
+        simpleBuilderTest(delegate: delegate, layoutChildLoosely: true, parentUsesSize: true),
+      );
+      await tester.pumpAndSettle();
+
+      expect(tester.getSize(find.byKey(childKey)), const Size(200.0, 200.0));
+      expect(tester.getSize(find.byKey(emptyChildKey)), Size.zero);
+      expect(getViewport(tester, childKey), isNot(paints..clipRect()));
+    });
+
     testWidgets('clips when a child is laid out beyond any edge of the viewport', (
       WidgetTester tester,
     ) async {

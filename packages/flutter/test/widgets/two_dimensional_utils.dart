@@ -47,6 +47,7 @@ Widget simpleBuilderTest({
   bool applyDimensions = true,
   bool forgetToLayoutChild = false,
   bool layoutChildLoosely = false,
+  bool parentUsesSize = false,
   bool setLayoutOffset = true,
 }) {
   return TestWidgetsApp(
@@ -65,6 +66,7 @@ Widget simpleBuilderTest({
         applyDimensions: applyDimensions,
         forgetToLayoutChild: forgetToLayoutChild,
         layoutChildLoosely: layoutChildLoosely,
+        parentUsesSize: parentUsesSize,
         setLayoutOffset: setLayoutOffset,
       ),
     ),
@@ -89,6 +91,7 @@ class SimpleBuilderTableView extends TwoDimensionalScrollView {
     this.applyDimensions = true,
     this.forgetToLayoutChild = false,
     this.layoutChildLoosely = false,
+    this.parentUsesSize = false,
     this.setLayoutOffset = true,
     super.hitTestBehavior,
   });
@@ -98,6 +101,7 @@ class SimpleBuilderTableView extends TwoDimensionalScrollView {
   final bool applyDimensions;
   final bool forgetToLayoutChild;
   final bool layoutChildLoosely;
+  final bool parentUsesSize;
   final bool setLayoutOffset;
 
   @override
@@ -120,6 +124,7 @@ class SimpleBuilderTableView extends TwoDimensionalScrollView {
       applyDimensions: applyDimensions,
       forgetToLayoutChild: forgetToLayoutChild,
       layoutChildLoosely: layoutChildLoosely,
+      parentUsesSize: parentUsesSize,
       setLayoutOffset: setLayoutOffset,
     );
   }
@@ -141,6 +146,7 @@ class SimpleBuilderTableViewport extends TwoDimensionalViewport {
     this.applyDimensions = true,
     this.forgetToLayoutChild = false,
     this.layoutChildLoosely = false,
+    this.parentUsesSize = false,
     this.setLayoutOffset = true,
   });
 
@@ -149,6 +155,7 @@ class SimpleBuilderTableViewport extends TwoDimensionalViewport {
   final bool applyDimensions;
   final bool forgetToLayoutChild;
   final bool layoutChildLoosely;
+  final bool parentUsesSize;
   final bool setLayoutOffset;
 
   @override
@@ -168,6 +175,7 @@ class SimpleBuilderTableViewport extends TwoDimensionalViewport {
       applyDimensions: applyDimensions,
       forgetToLayoutChild: forgetToLayoutChild,
       layoutChildLoosely: layoutChildLoosely,
+      parentUsesSize: parentUsesSize,
       setLayoutOffset: setLayoutOffset,
     );
   }
@@ -204,6 +212,7 @@ class RenderSimpleBuilderTableViewport extends RenderTwoDimensionalViewport {
     this.useCacheExtent = false,
     this.forgetToLayoutChild = false,
     this.layoutChildLoosely = false,
+    this.parentUsesSize = false,
   });
 
   // These are to test conditions to validate subclass implementations after
@@ -213,6 +222,7 @@ class RenderSimpleBuilderTableViewport extends RenderTwoDimensionalViewport {
   final bool useCacheExtent;
   final bool forgetToLayoutChild;
   final bool layoutChildLoosely;
+  final bool parentUsesSize;
 
   RenderBox? testGetChildFor(ChildVicinity vicinity) => getChildFor(vicinity);
 
@@ -277,7 +287,7 @@ class RenderSimpleBuilderTableViewport extends RenderTwoDimensionalViewport {
         final vicinity = ChildVicinity(xIndex: column, yIndex: row);
         final RenderBox? child = buildOrObtainChildFor(vicinity);
         if (layoutChildLoosely) {
-          child?.layout(constraints.loosen());
+          child?.layout(constraints.loosen(), parentUsesSize: parentUsesSize);
         } else if (!forgetToLayoutChild) {
           child?.layout(constraints.tighten(width: 200.0, height: 200.0));
         }
