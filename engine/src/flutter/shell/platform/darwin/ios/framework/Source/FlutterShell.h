@@ -68,11 +68,6 @@ NS_ASSUME_NONNULL_BEGIN
 /// before task runners are adopted and after `resetTaskRunners`.
 @property(nonatomic, readonly, nullable) FlutterFMLTaskRunner* rasterTaskRunner;
 
-/// Shares `shell`'s thread host and profiler with this backend. Used by spawned engines.
-///
-/// This backend must not already have a thread host.
-- (void)inheritThreadHostFromShell:(FlutterShell*)shell;
-
 /// Starts the sampling profiler if the runtime mode supports it.
 - (void)startProfilerIfEnabled;
 

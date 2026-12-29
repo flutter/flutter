@@ -4,17 +4,25 @@
 
 #include "flutter/lib/gpu/command_buffer.h"
 
+#include <atomic>
+#include <chrono>
 #include <memory>
+#include <mutex>
+#include <thread>
 #include <vector>
 
+#include "flutter/fml/synchronization/waitable_event.h"
+#include "flutter/fml/thread.h"
 #include "flutter/lib/gpu/device_buffer.h"
 #include "flutter/lib/gpu/render_pass.h"
+#include "flutter/lib/gpu/replay.h"
 #include "flutter/lib/gpu/texture.h"
 #include "fml/memory/ref_ptr.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "impeller/core/device_buffer_descriptor.h"
 #include "impeller/core/texture_descriptor.h"
+#include "impeller/renderer/completion_fence.h"
 #include "impeller/renderer/testing/mocks.h"
 #include "third_party/abseil-cpp/absl/status/status.h"
 
@@ -400,6 +408,165 @@ TEST(FlutterGpuCommandBufferTest, RunsCompletionOnceWhenTheBackendAlsoReports) {
       }));
   ASSERT_EQ(statuses.size(), 1u);
   EXPECT_EQ(statuses[0], impeller::CommandBuffer::Status::kError);
+}
+
+class FakeCompletionFence final : public impeller::CompletionFence {
+ public:
+  // |impeller::CompletionFence|
+  bool Wait(std::chrono::nanoseconds timeout) override {
+    last_timeout = timeout;
+    waits++;
+    return signaled;
+  }
+
+  std::atomic<bool> signaled = false;
+  std::atomic<int> waits = 0;
+  std::atomic<std::chrono::nanoseconds> last_timeout =
+      std::chrono::nanoseconds(-1);
+};
+
+// A context whose submissions complete as soon as they are made, the way a
+// backend that needs a completion fence behaves.
+class FlutterGpuCompletionFenceTest : public ::testing::Test {
+ protected:
+  void SetUp() override {
+    context_ = std::make_shared<NiceMock<MockImpellerContext>>();
+    command_queue_ = std::make_shared<NiceMock<MockCommandQueue>>();
+    ON_CALL(*context_, GetCommandQueue).WillByDefault(Return(command_queue_));
+    ON_CALL(*context_, CreateCommandBuffer).WillByDefault([this]() {
+      return std::make_shared<NiceMock<MockCommandBuffer>>(context_);
+    });
+    ON_CALL(*command_queue_, Submit(_, _))
+        .WillByDefault(DoAll(
+            [](const std::vector<std::shared_ptr<impeller::CommandBuffer>>&
+                   buffers,
+               const impeller::CommandQueue::CompletionCallback& callback) {
+              callback(impeller::CommandBuffer::Status::kCompleted);
+            },
+            Return(absl::OkStatus())));
+  }
+
+  std::shared_ptr<NiceMock<MockImpellerContext>> context_;
+  std::shared_ptr<NiceMock<MockCommandQueue>> command_queue_;
+};
+
+TEST_F(FlutterGpuCompletionFenceTest, CompletesOnceTheFenceSignals) {
+  auto fence = std::make_shared<FakeCompletionFence>();
+  fence->signaled = true;
+  EXPECT_CALL(*context_, CreateCompletionFence).WillOnce(Return(fence));
+
+  std::vector<impeller::CommandBuffer::Status> statuses;
+  auto command_buffer = fml::MakeRefCounted<CommandBuffer>(context_);
+  EXPECT_TRUE(command_buffer->Submit(
+      [&statuses](impeller::CommandBuffer::Status status) {
+        statuses.push_back(status);
+      }));
+
+  // With no replay thread to poll from, the submission waits on the fence.
+  EXPECT_EQ(fence->waits, 1);
+  EXPECT_EQ(
+      fence->last_timeout.load(),
+      std::chrono::microseconds(ReplayQueue::kFenceTimeout.ToMicroseconds()));
+  ASSERT_EQ(statuses.size(), 1u);
+  EXPECT_EQ(statuses[0], impeller::CommandBuffer::Status::kCompleted);
+}
+
+TEST_F(FlutterGpuCompletionFenceTest, ReportsAnErrorWhenTheFenceTimesOut) {
+  auto fence = std::make_shared<FakeCompletionFence>();
+  EXPECT_CALL(*context_, CreateCompletionFence).WillOnce(Return(fence));
+
+  std::vector<impeller::CommandBuffer::Status> statuses;
+  auto command_buffer = fml::MakeRefCounted<CommandBuffer>(context_);
+  EXPECT_TRUE(command_buffer->Submit(
+      [&statuses](impeller::CommandBuffer::Status status) {
+        statuses.push_back(status);
+      }));
+
+  ASSERT_EQ(statuses.size(), 1u);
+  EXPECT_EQ(statuses[0], impeller::CommandBuffer::Status::kError);
+}
+
+TEST_F(FlutterGpuCompletionFenceTest, CreatesNoFenceWithoutACompletion) {
+  EXPECT_CALL(*context_, CreateCompletionFence).Times(0);
+
+  auto command_buffer = fml::MakeRefCounted<CommandBuffer>(context_);
+  EXPECT_TRUE(command_buffer->Submit());
+}
+
+TEST_F(FlutterGpuCompletionFenceTest, CreatesNoFenceForAFailedSubmission) {
+  EXPECT_CALL(*context_, CreateCompletionFence).Times(0);
+  EXPECT_CALL(*command_queue_, Submit(_, _))
+      .WillOnce(DoAll(
+          [](const std::vector<std::shared_ptr<impeller::CommandBuffer>>&
+                 buffers,
+             const impeller::CommandQueue::CompletionCallback& callback) {
+            callback(impeller::CommandBuffer::Status::kError);
+          },
+          Return(absl::OkStatus())));
+
+  std::vector<impeller::CommandBuffer::Status> statuses;
+  auto command_buffer = fml::MakeRefCounted<CommandBuffer>(context_);
+  EXPECT_TRUE(command_buffer->Submit(
+      [&statuses](impeller::CommandBuffer::Status status) {
+        statuses.push_back(status);
+      }));
+
+  ASSERT_EQ(statuses.size(), 1u);
+  EXPECT_EQ(statuses[0], impeller::CommandBuffer::Status::kError);
+}
+
+// The replay thread polls rather than waits, and a later submission never
+// completes ahead of an earlier one.
+TEST_F(FlutterGpuCompletionFenceTest, PollsFencesInOrderOnTheReplayThread) {
+  fml::Thread replay_thread("replay");
+  auto queue =
+      std::make_shared<ReplayQueue>(context_, replay_thread.GetTaskRunner());
+
+  auto first_fence = std::make_shared<FakeCompletionFence>();
+  auto second_fence = std::make_shared<FakeCompletionFence>();
+  second_fence->signaled = true;
+  EXPECT_CALL(*context_, CreateCompletionFence)
+      .WillOnce(Return(first_fence))
+      .WillOnce(Return(second_fence));
+
+  std::mutex mutex;
+  std::vector<int> completed;
+  fml::AutoResetWaitableEvent all_completed;
+  auto submit = [&](int id) {
+    auto command_buffer = fml::MakeRefCounted<CommandBuffer>(context_, queue);
+    EXPECT_TRUE(
+        command_buffer->Submit([&, id](impeller::CommandBuffer::Status status) {
+          EXPECT_EQ(status, impeller::CommandBuffer::Status::kCompleted);
+          std::scoped_lock lock(mutex);
+          completed.push_back(id);
+          if (completed.size() == 2u) {
+            all_completed.Signal();
+          }
+        }));
+  };
+  submit(1);
+  submit(2);
+
+  const auto deadline =
+      std::chrono::steady_clock::now() + std::chrono::seconds(10);
+  while (first_fence->waits < 3 &&
+         std::chrono::steady_clock::now() < deadline) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  }
+  ASSERT_GE(first_fence->waits, 3);
+  {
+    std::scoped_lock lock(mutex);
+    EXPECT_TRUE(completed.empty());
+  }
+  EXPECT_EQ(first_fence->last_timeout.load(), std::chrono::nanoseconds(0));
+  EXPECT_EQ(second_fence->waits, 0);
+
+  first_fence->signaled = true;
+  all_completed.Wait();
+  replay_thread.Join();
+
+  std::scoped_lock lock(mutex);
+  EXPECT_EQ(completed, (std::vector<int>{1, 2}));
 }
 
 }  // namespace

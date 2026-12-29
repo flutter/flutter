@@ -43,11 +43,16 @@ void IOSSurfaceMetalImpeller::UpdateStorageSizeIfNecessary() {
 
 // |IOSSurface|
 std::unique_ptr<Surface> IOSSurfaceMetalImpeller::CreateGPUSurface() {
-  impeller_context_->UpdateOffscreenLayerPixelFormat(
-      impeller::FromMTLPixelFormat(layer_.pixelFormat));
+  pixel_format_ = layer_.pixelFormat;
+  impeller_context_->UpdateOffscreenLayerPixelFormat(impeller::FromMTLPixelFormat(pixel_format_));
   return std::make_unique<GPUSurfaceMetalImpeller>(this,          //
                                                    aiks_context_  //
   );
+}
+
+// |IOSSurface|
+MTLPixelFormat IOSSurfaceMetalImpeller::GetPixelFormat() const {
+  return pixel_format_;
 }
 
 // |GPUSurfaceMetalDelegate|

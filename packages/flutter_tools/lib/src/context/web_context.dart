@@ -12,17 +12,16 @@ import '../resident_runner.dart';
 import '../web/chrome.dart';
 import '../web/web_debug_config.dart';
 import '../web/workflow.dart';
-import 'tool_context.dart';
 
 /// Creates a web-backed [FlutterDevice] for [device].
 typedef WebFlutterDeviceBuilder = FlutterDevice Function(
   Device device, {
   required BuildInfo buildInfo,
+  required FlutterDeviceFactoryContext context,
   required DevelopmentShaderCompiler developmentShaderCompiler,
   required FlutterProject flutterProject,
   required ResidentCompiler? generator,
   required TargetPlatform targetPlatform,
-  required ToolContext toolContext,
   Map<String, Object?> platformArgs,
   UrlTunneller? urlTunneller,
   String? userIdentifier,
@@ -48,4 +47,10 @@ class WebContext {
 
   final ChromiumLauncher Function() _chromiumLauncherBuilder;
   final WebWorkflow Function() _webWorkflowBuilder;
+}
+
+/// Temporary provider for [WebContext] during the composable context
+/// migration (https://github.com/flutter/flutter/issues/197621).
+abstract interface class WebContextProvider {
+  WebContext get webContext;
 }

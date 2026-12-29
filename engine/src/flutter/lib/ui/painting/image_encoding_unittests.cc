@@ -595,6 +595,121 @@ TEST(ImageEncodingImpellerTest, ConvertDlImageToSkImageTextureSizeMismatch) {
   EXPECT_TRUE(did_call);
 }
 
+TEST(ImageEncodingImpellerTest,
+     ConvertDlImageToSkImageKeepsContextAliveUntilSkImageReleased) {
+  sk_sp<MockDlImage> image(new MockDlImage());
+  EXPECT_CALL(*image, GetSize)  //
+      .WillRepeatedly(Return(DlISize(16, 16)));
+
+  impeller::TextureDescriptor desc;
+  desc.format = impeller::PixelFormat::kR8G8B8A8UNormInt;
+  desc.size = {16, 16};
+  auto texture = std::make_shared<MockTexture>(desc);
+  EXPECT_CALL(*texture, GetSize)  //
+      .WillRepeatedly(Return(desc.size));
+  EXPECT_CALL(*image, GetImpellerTexture(::testing::_))
+      .WillOnce(Return(texture));
+  std::vector<uint8_t> buffer;
+  buffer.reserve(16 * 16 * 4);
+  auto context = MakeConvertDlImageToSkImageContext(buffer);
+  std::weak_ptr<impeller::Context> weak_context = context;
+
+  sk_sp<SkImage> sk_image;
+  MockSnapshotDelegate snapshot_delegate;
+  EXPECT_CALL(snapshot_delegate, MakeRenderContextCurrent)
+      .WillRepeatedly(Return(true));
+  ImageEncodingImpeller::ConvertDlImageToSkImage(
+      image,
+      [&sk_image](absl::StatusOr<sk_sp<SkImage>> result) {
+        ASSERT_TRUE(result.ok());
+        ASSERT_TRUE(result.value());
+        // Verify completion transferred sole ownership via std::move(sk_image)
+        // so FenceWaiterVK retains no SkImage or Context reference when
+        // encode_task returns.
+        EXPECT_TRUE(result.value()->unique());
+        sk_image = std::move(result.value());
+      },
+      snapshot_delegate.GetWeakPtr(), context);
+  ASSERT_TRUE(sk_image);
+
+  context.reset();
+  EXPECT_FALSE(weak_context.expired());
+
+  sk_image.reset();
+  EXPECT_TRUE(weak_context.expired());
+}
+
+TEST(ImageEncodingImpellerTest,
+     ConvertDlImageToSkImageDoesNotPinContextWhileWaitingOnFence) {
+  sk_sp<MockDlImage> image(new MockDlImage());
+  EXPECT_CALL(*image, GetSize)  //
+      .WillRepeatedly(Return(DlISize(16, 16)));
+
+  impeller::TextureDescriptor desc;
+  desc.format = impeller::PixelFormat::kR8G8B8A8UNormInt;
+  desc.size = {16, 16};
+  auto texture = std::make_shared<MockTexture>(desc);
+  EXPECT_CALL(*texture, GetSize)  //
+      .WillRepeatedly(Return(desc.size));
+  EXPECT_CALL(*image, GetImpellerTexture(::testing::_))
+      .WillOnce(Return(texture));
+
+  std::vector<uint8_t> buffer(16 * 16 * 4, 0);
+  auto context = std::make_shared<MockImpellerContext>();
+  auto command_buffer = std::make_shared<MockCommandBuffer>(context);
+  auto allocator = std::make_shared<MockAllocator>();
+  auto blit_pass = std::make_shared<MockBlitPass>();
+  auto command_queue = std::make_shared<MockCommandQueue>();
+  impeller::DeviceBufferDescriptor device_buffer_desc;
+  device_buffer_desc.size = buffer.size();
+  auto device_buffer = std::make_shared<MockDeviceBuffer>(device_buffer_desc);
+
+  absl::Status encode_status = absl::OkStatus();
+  bool did_call = false;
+  impeller::CommandQueue::CompletionCallback captured_completion;
+  EXPECT_CALL(*allocator, OnCreateBuffer).WillOnce(Return(device_buffer));
+  EXPECT_CALL(*blit_pass, IsValid).WillRepeatedly(Return(true));
+  EXPECT_CALL(*command_buffer, IsValid).WillRepeatedly(Return(true));
+  EXPECT_CALL(*command_buffer, OnCreateBlitPass).WillOnce(Return(blit_pass));
+  EXPECT_CALL(*context, GetResourceAllocator).WillRepeatedly(Return(allocator));
+  EXPECT_CALL(*context, CreateCommandBuffer).WillOnce(Return(command_buffer));
+  EXPECT_CALL(*device_buffer, OnGetContents).WillOnce(Return(buffer.data()));
+  EXPECT_CALL(*command_queue, Submit(_, _))
+      .WillOnce(
+          [&captured_completion](
+              const std::vector<std::shared_ptr<impeller::CommandBuffer>>&,
+              const impeller::CommandQueue::CompletionCallback& completion) {
+            captured_completion = completion;
+            return absl::OkStatus();
+          });
+  EXPECT_CALL(*context, GetCommandQueue).WillRepeatedly(Return(command_queue));
+
+  std::weak_ptr<impeller::Context> weak_context = context;
+  MockSnapshotDelegate snapshot_delegate;
+  EXPECT_CALL(snapshot_delegate, MakeRenderContextCurrent)
+      .WillRepeatedly(Return(true));
+  ImageEncodingImpeller::ConvertDlImageToSkImage(
+      image,
+      [&](const absl::StatusOr<sk_sp<SkImage>>& result) {
+        did_call = true;
+        encode_status = result.status();
+      },
+      snapshot_delegate.GetWeakPtr(), context);
+  ASSERT_TRUE(captured_completion);
+  EXPECT_FALSE(did_call);
+
+  // Dropping context while the fence is pending must not be blocked by the
+  // completion callback (which captures Context weakly).
+  context.reset();
+  EXPECT_TRUE(weak_context.expired());
+
+  // When the fence completes after context teardown, encode_task receives
+  // kUnavailable without touching a dead context.
+  captured_completion(impeller::CommandBuffer::Status::kCompleted);
+  EXPECT_TRUE(did_call);
+  EXPECT_EQ(encode_status.code(), absl::StatusCode::kUnavailable);
+}
+
 namespace {
 // For an IO-owned image and the given context, returns the thread that reads
 // back the image's texture: `raster_thread` or `io_thread`.

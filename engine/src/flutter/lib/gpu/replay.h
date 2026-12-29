@@ -8,6 +8,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <vector>
@@ -16,12 +17,14 @@
 #include "flutter/fml/macros.h"
 #include "flutter/fml/memory/ref_ptr.h"
 #include "flutter/fml/task_runner.h"
+#include "flutter/fml/time/time_delta.h"
 #include "flutter/lib/gpu/recording.h"
 #include "impeller/core/buffer_view.h"
 #include "impeller/core/raw_ptr.h"
 #include "impeller/core/sampler.h"
 #include "impeller/renderer/blit_pass.h"
 #include "impeller/renderer/command_buffer.h"
+#include "impeller/renderer/completion_fence.h"
 #include "impeller/renderer/compute_pass.h"
 #include "impeller/renderer/context.h"
 #include "impeller/renderer/pipeline.h"
@@ -106,13 +109,30 @@ class ReplayQueue {
   /// Whether `Post` runs tasks before returning.
   bool RunsOnCallingThread() const { return !task_runner_; }
 
+  /// Runs [done] once the GPU passes [fence], after the [done] of every fence
+  /// given here before it. [done] receives false when the fence took longer
+  /// than `kFenceTimeout`.
+  ///
+  /// The fence is polled from the replay thread rather than waited on, so
+  /// that replay carries on meanwhile. Without a task runner this blocks.
+  void CompleteAfterFence(std::shared_ptr<impeller::CompletionFence> fence,
+                          std::function<void(bool)> done);
+
+  /// How long `CompleteAfterFence` gives the GPU.
+  static constexpr fml::TimeDelta kFenceTimeout =
+      fml::TimeDelta::FromSeconds(5);
+
   /// The replayer, for use on the replay thread.
   PassReplayer& GetReplayer() { return replayer_; }
 
  private:
+  struct FenceWaits;
+
   const std::shared_ptr<impeller::Context> context_;
   const fml::RefPtr<fml::TaskRunner> task_runner_;
   PassReplayer replayer_;
+  // Shared with the polling tasks, which can outlive the queue.
+  const std::shared_ptr<FenceWaits> fence_waits_;
 
   FML_DISALLOW_COPY_AND_ASSIGN(ReplayQueue);
 };

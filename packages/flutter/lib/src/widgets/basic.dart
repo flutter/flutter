@@ -439,14 +439,14 @@ class ShaderMask extends SingleChildRenderObjectWidget {
     super.child,
   });
 
-  /// Called to create the [dart:ui.Shader] that generates the mask.
+  /// Called to create the [Shader] that generates the mask.
   ///
   /// The shader callback is called with the current size of the child so that
   /// it can customize the shader to the size and location of the child.
   ///
   /// Typically this will use a [LinearGradient], [RadialGradient], or
-  /// [SweepGradient] to create the [dart:ui.Shader], though the
-  /// [dart:ui.ImageShader] class could also be used.
+  /// [SweepGradient] to create the [Shader], though the
+  /// [ImageShader] class could also be used.
   final ShaderCallback shaderCallback;
 
   /// The [BlendMode] to use when applying the shader to the child.
@@ -6800,13 +6800,13 @@ class RichText extends MultiChildRenderObjectWidget {
   }
 }
 
-/// A widget that displays a [dart:ui.Image] directly.
+/// A widget that displays a [ui.Image] directly.
 ///
 /// The image is painted using [paintImage], which describes the meanings of the
 /// various fields on this class in more detail.
 ///
 /// The [image] is not disposed of by this widget. Creators of the widget are
-/// expected to call [dart:ui.Image.dispose] on the [image] once the [RawImage]
+/// expected to call [ui.Image.dispose] on the [image] once the [RawImage]
 /// is no longer buildable.
 ///
 /// The `scale` argument specifies the linear scale factor for drawing this
@@ -6843,7 +6843,7 @@ class RawImage extends LeafRenderObjectWidget {
   /// The image to display.
   ///
   /// Since a [RawImage] is stateless, it does not ever dispose this image.
-  /// Creators of a [RawImage] are expected to call [dart:ui.Image.dispose] on
+  /// Creators of a [RawImage] are expected to call [ui.Image.dispose] on
   /// this image handle when the [RawImage] will no longer be needed.
   final ui.Image? image;
 

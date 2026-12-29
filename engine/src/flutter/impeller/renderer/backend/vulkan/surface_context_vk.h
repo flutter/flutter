@@ -109,6 +109,9 @@ class SurfaceContextVK : public Context,
   // |Context|
   void DisposeThreadLocalCachedResources() override;
 
+  // |Context|
+  void ClearCachedTransients() override;
+
   const vk::Device& GetDevice() const;
 
   const std::shared_ptr<ContextVK>& GetParent() const;

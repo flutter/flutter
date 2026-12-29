@@ -9,12 +9,12 @@ import 'package:fake_async/fake_async.dart';
 import 'package:file/file.dart';
 import 'package:file/memory.dart';
 import 'package:flutter_tools/src/artifacts.dart';
+import 'package:flutter_tools/src/base/common.dart';
 import 'package:flutter_tools/src/base/io.dart';
 import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/base/time.dart';
 import 'package:flutter_tools/src/build_info.dart';
-import 'package:flutter_tools/src/isolated/mustache_template.dart';
 import 'package:flutter_tools/src/project.dart';
 import 'package:flutter_tools/src/test/flutter_web_platform.dart';
 import 'package:flutter_tools/src/web/chrome.dart';
@@ -25,12 +25,14 @@ import 'package:package_config/package_config.dart';
 import 'package:shelf/shelf.dart' as shelf;
 import 'package:stream_channel/stream_channel.dart';
 import 'package:test_core/backend.dart';
+import 'package:test_core/src/platform.dart'; // ignore: implementation_imports
 import 'package:web_socket_channel/web_socket_channel.dart';
 import 'package:webkit_inspection_protocol/webkit_inspection_protocol.dart' hide StackTrace;
 
 import '../../src/common.dart';
 import '../../src/fake_process_manager.dart' hide FakeProcess;
 import '../../src/fakes.dart';
+import '../../src/test_runner_contexts.dart';
 
 /// Thrown by [_RecordingChromiumLauncher] to terminate the browser startup early
 /// once browser launch arguments have been intercepted and recorded.
@@ -63,6 +65,35 @@ class _RecordingChromiumLauncher extends ChromiumLauncher {
   }) async {
     lastWebBrowserFlags = List<String>.from(webBrowserFlags);
     throw const _TestBrowserLaunchException();
+  }
+}
+
+/// A fake [ChromiumLauncher] that delegates [launch] failures to [onLaunch].
+class _ThrowingChromiumLauncher extends ChromiumLauncher {
+  _ThrowingChromiumLauncher({
+    required super.fileSystem,
+    required super.platform,
+    required super.processManager,
+    required super.operatingSystemUtils,
+    required super.browserFinder,
+    required super.logger,
+    required this.onLaunch,
+  });
+
+  final FutureOr<Never> Function() onLaunch;
+  int launchCount = 0;
+
+  @override
+  Future<Chromium> launch(
+    String url, {
+    bool headless = false,
+    int? debugPort,
+    bool skipCheck = false,
+    Directory? cacheDir,
+    List<String> webBrowserFlags = const <String>[],
+  }) async {
+    launchCount++;
+    return await onLaunch();
   }
 }
 
@@ -128,6 +159,13 @@ class FakeServer implements shelf.Server {
   Uri get url => Uri.parse('');
 }
 
+typedef _WebPlatformHarness = ({
+  FlutterWebPlatform webPlatform,
+  MultiChannel<Object?> hostChannel,
+  List<Map<String, Object?>> hostMessages,
+  Completer<int> exitCode,
+});
+
 void main() {
   late FileSystem fileSystem;
   late BufferLogger logger;
@@ -180,21 +218,22 @@ void main() {
         treeShakeIcons: false,
       ),
       chromiumLauncher: chromiumLauncher,
+      context: TestFlutterWebPlatformContext(
+        toolContext: FakeToolContext(
+          artifacts: artifacts,
+          fs: fileSystem,
+          logger: logger,
+          processManager: processManager,
+        ),
+      ),
       crossOriginIsolation: false,
       flutterProject: FlutterProject.fromDirectoryTest(tempDir),
       flutterTesterBinPath: artifacts.getArtifactPath(Artifact.flutterTester),
-      toolContext: FakeToolContext(
-        artifacts: artifacts,
-        fs: fileSystem,
-        logger: logger,
-        processManager: processManager,
-      ),
       useWasm: false,
       webMemoryFS: WebMemoryFS(),
       webRenderer: WebRendererMode.canvaskit,
       serverFactory: () async => server,
       testPackageUri: Uri.parse('test'),
-      templateRenderer: const MustacheTemplateRenderer(),
     );
     final shelf.Handler? handler = server.mountedHandler;
     expect(handler, isNotNull);
@@ -301,21 +340,22 @@ void main() {
         treeShakeIcons: false,
       ),
       chromiumLauncher: chromiumLauncher,
+      context: TestFlutterWebPlatformContext(
+        toolContext: FakeToolContext(
+          artifacts: artifacts,
+          fs: fileSystem,
+          logger: logger,
+          processManager: processManager,
+        ),
+      ),
       crossOriginIsolation: false,
       flutterProject: FlutterProject.fromDirectoryTest(tempDir),
       flutterTesterBinPath: artifacts.getArtifactPath(Artifact.flutterTester),
-      toolContext: FakeToolContext(
-        artifacts: artifacts,
-        fs: fileSystem,
-        logger: logger,
-        processManager: processManager,
-      ),
       useWasm: false,
       webMemoryFS: webMemoryFS,
       webRenderer: WebRendererMode.canvaskit,
       serverFactory: () async => server,
       testPackageUri: Uri.parse('test'),
-      templateRenderer: const MustacheTemplateRenderer(),
     );
     final shelf.Handler? handler = server.mountedHandler;
     expect(handler, isNotNull);
@@ -447,16 +487,15 @@ void main() {
             treeShakeIcons: false,
           ),
           chromiumLauncher: chromiumLauncher,
+          context: TestFlutterWebPlatformContext(toolContext: toolContext),
           crossOriginIsolation: true,
           flutterProject: FlutterProject.fromDirectoryTest(projectDir),
           flutterTesterBinPath: testArtifacts.getArtifactPath(Artifact.flutterTester),
-          toolContext: toolContext,
           useWasm: true,
           webMemoryFS: WebMemoryFS(),
           webRenderer: WebRendererMode.skwasm,
           serverFactory: () async => server,
           testPackageUri: testPkgDir.uri,
-          templateRenderer: const MustacheTemplateRenderer(),
         );
         final shelf.Handler handler = server.mountedHandler!;
 
@@ -525,21 +564,22 @@ void main() {
         treeShakeIcons: false,
       ),
       chromiumLauncher: recordingLauncher,
+      context: TestFlutterWebPlatformContext(
+        toolContext: FakeToolContext(
+          artifacts: artifacts,
+          fs: fileSystem,
+          logger: logger,
+          processManager: processManager,
+        ),
+      ),
       crossOriginIsolation: false,
       flutterProject: FlutterProject.fromDirectoryTest(tempDir),
       flutterTesterBinPath: artifacts.getArtifactPath(Artifact.flutterTester),
-      toolContext: FakeToolContext(
-        artifacts: artifacts,
-        fs: fileSystem,
-        logger: logger,
-        processManager: processManager,
-      ),
       useWasm: false,
       webMemoryFS: WebMemoryFS(),
       webRenderer: WebRendererMode.canvaskit,
       serverFactory: () async => server,
       testPackageUri: Uri.parse('test'),
-      templateRenderer: const MustacheTemplateRenderer(),
     );
 
     final suitePlatform = SuitePlatform(Runtime.chrome);
@@ -772,21 +812,22 @@ void main() {
           treeShakeIcons: false,
         ),
         chromiumLauncher: chromiumLauncher,
+        context: TestFlutterWebPlatformContext(
+          toolContext: FakeToolContext(
+            artifacts: artifacts,
+            fs: fileSystem,
+            logger: logger,
+            processManager: processManager,
+          ),
+        ),
         crossOriginIsolation: false,
         flutterProject: FlutterProject.fromDirectoryTest(projectDir),
         flutterTesterBinPath: artifacts.getArtifactPath(Artifact.flutterTester),
-        toolContext: FakeToolContext(
-          artifacts: artifacts,
-          fs: fileSystem,
-          logger: logger,
-          processManager: processManager,
-        ),
         useWasm: false,
         webMemoryFS: WebMemoryFS(),
         webRenderer: WebRendererMode.canvaskit,
         serverFactory: () async => server,
         testPackageUri: Uri.parse('test'),
-        templateRenderer: const MustacheTemplateRenderer(),
       );
       try {
         final shelf.Handler handler = server.mountedHandler!;
@@ -979,4 +1020,433 @@ void main() {
       }
     },
   );
+
+  Future<FlutterWebPlatform> startPlatformWithLauncher(
+    ChromiumLauncher chromiumLauncher, {
+    Future<BrowserManager> Function(Runtime)? browserManagerFactory,
+  }) {
+    return FlutterWebPlatform.start(
+      tempDir.path,
+      buildDirectory: fileSystem.directory('build'),
+      buildInfo: const BuildInfo(
+        BuildMode.debug,
+        '',
+        packageConfigPath: '.dart_tool/package_config.json',
+        treeShakeIcons: false,
+      ),
+      chromiumLauncher: chromiumLauncher,
+      context: TestFlutterWebPlatformContext(
+        toolContext: FakeToolContext(
+          artifacts: artifacts,
+          cache: FakeCache(
+            fileSystem: fileSystem,
+            flutterRoot: fileSystem.directory('flutter').path,
+          ),
+          fs: fileSystem,
+          logger: logger,
+          processManager: processManager,
+        ),
+      ),
+      crossOriginIsolation: false,
+      flutterProject: FlutterProject.fromDirectoryTest(tempDir),
+      flutterTesterBinPath: artifacts.getArtifactPath(Artifact.flutterTester),
+      useWasm: true,
+      webMemoryFS: WebMemoryFS(),
+      webRenderer: WebRendererMode.canvaskit,
+      serverFactory: () async => FakeServer(),
+      testPackageUri: Uri.parse('test'),
+      browserManagerFactory: browserManagerFactory,
+    );
+  }
+
+  _WebPlatformHarness createWebPlatformHarness(FakeAsync time) {
+    final exitCode = Completer<int>();
+    final controller = StreamChannelController<Object?>();
+    final hostChannel = MultiChannel<Object?>(
+      controller.local.cast<String>().transform(jsonDocument),
+    );
+    final hostMessages = <Map<String, Object?>>[];
+    hostChannel.stream.listen((Object? message) {
+      hostMessages.add(message! as Map<String, Object?>);
+    });
+
+    final BrowserManager manager = createBrowserManager(
+      controller,
+      FakeProcess(exitCode: exitCode.future),
+    );
+    final chromiumLauncher = ChromiumLauncher(
+      fileSystem: fileSystem,
+      platform: platform,
+      processManager: processManager,
+      operatingSystemUtils: operatingSystemUtils,
+      browserFinder: (_, _, _) => 'chrome',
+      logger: logger,
+    );
+    late FlutterWebPlatform webPlatform;
+    startPlatformWithLauncher(
+      chromiumLauncher,
+      browserManagerFactory: (_) => Future<BrowserManager>.value(manager),
+    ).then((FlutterWebPlatform value) {
+      webPlatform = value;
+    });
+    time.flushMicrotasks();
+    return (
+      webPlatform: webPlatform,
+      hostChannel: hostChannel,
+      hostMessages: hostMessages,
+      exitCode: exitCode,
+    );
+  }
+
+  VirtualChannel<Object?> suiteChannelForLoad(
+    MultiChannel<Object?> hostChannel,
+    List<Map<String, Object?>> hostMessages,
+    int suiteId,
+  ) {
+    final Map<String, Object?> loadMsg = hostMessages.singleWhere(
+      (Map<String, Object?> m) => m['command'] == 'loadSuite' && m['id'] == suiteId,
+    );
+    final Uri suiteUrl = Uri.parse(loadMsg['url']! as String);
+    final fragment = jsonDecode(Uri.decodeFull(suiteUrl.fragment)) as Map<String, Object?>;
+    expect(fragment['id'], suiteId);
+    return hostChannel.virtualChannel((loadMsg['channel']! as num).toInt());
+  }
+
+  Map<String, Object?> suiteSuccessMessage() {
+    return <String, Object?>{
+      'type': 'success',
+      'root': <String, Object?>{
+        'type': 'group',
+        'name': '',
+        'metadata': Metadata().serialize(),
+        'entries': <Object?>[],
+      },
+    };
+  }
+
+  Future<RunnerSuite> loadSuite(FlutterWebPlatform webPlatform, String fileName) {
+    return webPlatform.load(
+      tempDir.childDirectory('test').childFile(fileName).path,
+      SuitePlatform(Runtime.chrome),
+      SuiteConfiguration.empty,
+      <String, Object?>{},
+    );
+  }
+
+  _ThrowingChromiumLauncher createThrowingLauncher(FutureOr<Never> Function() onLaunch) {
+    return _ThrowingChromiumLauncher(
+      fileSystem: fileSystem,
+      platform: platform,
+      processManager: processManager,
+      operatingSystemUtils: operatingSystemUtils,
+      browserFinder: (_, _, _) => 'chrome',
+      logger: logger,
+      onLaunch: onLaunch,
+    );
+  }
+
+  test('FlutterWebPlatform.load releases _suiteLock and closes stalled iframe on 3m timeout', () {
+    FakeAsync().run((FakeAsync time) {
+      final _WebPlatformHarness harness = createWebPlatformHarness(time);
+
+      Object? firstError;
+      loadSuite(
+        harness.webPlatform,
+        'stalled_test.dart',
+      ).then<void>((_) {}, onError: (Object error) => firstError = error);
+      time.flushMicrotasks();
+
+      final VirtualChannel<Object?> firstSuiteChannel = suiteChannelForLoad(
+        harness.hostChannel,
+        harness.hostMessages,
+        0,
+      );
+
+      time.elapse(const Duration(seconds: 45));
+      expect(logger.statusText, contains('Chrome Web Test Timeout Diagnostic'));
+      expect(firstError, isNull);
+
+      time.elapse(const Duration(minutes: 2, seconds: 15));
+      expect(
+        firstError,
+        isA<ToolExit>().having(
+          (ToolExit e) => e.message,
+          'message',
+          contains('Failing this suite so the remaining suites can run.'),
+        ),
+      );
+      expect(logger.errorText, contains('Hard timeout of 3 minutes reached for test suite'));
+      expect(
+        harness.hostMessages.where(
+          (Map<String, Object?> m) => m['command'] == 'closeSuite' && m['id'] == 0,
+        ),
+        hasLength(1),
+      );
+
+      // Late frames sent by the stalled iframe before Chrome processes
+      // closeSuite must be ignored because suiteChannel was closed on timeout.
+      // deserializeSuite wraps suiteChannel in a nested MultiChannel whose
+      // default channel 0 carries load messages.
+      final firstRemoteChannel = MultiChannel<Object?>(firstSuiteChannel);
+      firstRemoteChannel.sink.add(suiteSuccessMessage());
+      firstRemoteChannel.sink.add(<String, Object?>{
+        'type': 'error',
+        'error': <String, Object?>{
+          'type': 'StateError',
+          'toString': 'Bad state: late error',
+          'message': 'late error',
+          'supertype': null,
+          'stackChain': '',
+        },
+      });
+      time.flushMicrotasks();
+
+      // Next suite must acquire _suiteLock immediately rather than deadlocking.
+      RunnerSuite? secondSuite;
+      Object? secondError;
+      loadSuite(harness.webPlatform, 'healthy_test.dart').then<void>(
+        (RunnerSuite suite) => secondSuite = suite,
+        onError: (Object error) => secondError = error,
+      );
+      time.flushMicrotasks();
+
+      final VirtualChannel<Object?> secondSuiteChannel = suiteChannelForLoad(
+        harness.hostChannel,
+        harness.hostMessages,
+        1,
+      );
+      MultiChannel<Object?>(secondSuiteChannel).sink.add(suiteSuccessMessage());
+      time.flushMicrotasks();
+
+      expect(secondError, isNull);
+      expect(secondSuite, isNotNull);
+
+      // A delayed channel close from the stalled suite must not double-release
+      // _suiteLock or send a duplicate closeSuite command.
+      firstSuiteChannel.sink.close();
+      time.flushMicrotasks();
+      expect(
+        harness.hostMessages.where(
+          (Map<String, Object?> m) => m['command'] == 'closeSuite' && m['id'] == 0,
+        ),
+        hasLength(1),
+      );
+
+      secondSuite!.close();
+      harness.webPlatform.close();
+      time.flushMicrotasks();
+      harness.exitCode.complete(0);
+      time.flushMicrotasks();
+    });
+  });
+
+  test('FlutterWebPlatform.load releases _suiteLock when suite load fails', () {
+    FakeAsync().run((FakeAsync time) {
+      final _WebPlatformHarness harness = createWebPlatformHarness(time);
+
+      Object? firstError;
+      loadSuite(
+        harness.webPlatform,
+        'failing_test.dart',
+      ).then<void>((_) {}, onError: (Object error) => firstError = error);
+      time.flushMicrotasks();
+
+      final VirtualChannel<Object?> firstSuiteChannel = suiteChannelForLoad(
+        harness.hostChannel,
+        harness.hostMessages,
+        0,
+      );
+      MultiChannel<Object?>(firstSuiteChannel).sink
+          .add(<String, Object?>{'type': 'loadException', 'message': 'boom'});
+      time.flushMicrotasks();
+
+      expect(firstError.toString(), contains('boom'));
+      expect(
+        harness.hostMessages.where(
+          (Map<String, Object?> m) => m['command'] == 'closeSuite' && m['id'] == 0,
+        ),
+        hasLength(1),
+      );
+
+      // Confirm cancelWatchdogs() cleared the 45s and 3m timers for the failed suite.
+      time.elapse(const Duration(minutes: 3));
+      expect(logger.statusText, isEmpty);
+      expect(logger.errorText, isEmpty);
+
+      RunnerSuite? secondSuite;
+      loadSuite(
+        harness.webPlatform,
+        'healthy_test.dart',
+      ).then<void>((RunnerSuite suite) => secondSuite = suite);
+      time.flushMicrotasks();
+
+      final VirtualChannel<Object?> secondSuiteChannel = suiteChannelForLoad(
+        harness.hostChannel,
+        harness.hostMessages,
+        1,
+      );
+      MultiChannel<Object?>(secondSuiteChannel).sink.add(suiteSuccessMessage());
+      time.flushMicrotasks();
+
+      expect(secondSuite, isNotNull);
+
+      firstSuiteChannel.sink.close();
+      secondSuite!.close();
+      harness.webPlatform.close();
+      time.flushMicrotasks();
+      harness.exitCode.complete(0);
+      time.flushMicrotasks();
+    });
+  });
+
+  test(
+    'FlutterWebPlatform.load releases _suiteLock when _launchBrowser throws Exception',
+    () async {
+      final _ThrowingChromiumLauncher launcher = createThrowingLauncher(
+        () => throw const _TestBrowserLaunchException(),
+      );
+      final FlutterWebPlatform webPlatform = await startPlatformWithLauncher(launcher);
+
+      await expectLater(
+        loadSuite(webPlatform, 'first_test.dart'),
+        throwsA(isA<_TestBrowserLaunchException>()),
+      );
+      await expectLater(
+        loadSuite(webPlatform, 'second_test.dart'),
+        throwsA(isA<_TestBrowserLaunchException>()),
+      );
+      expect(launcher.launchCount, 2);
+
+      await webPlatform.close();
+    },
+  );
+
+  test('FlutterWebPlatform.load releases _suiteLock before closing pool when _launchBrowser throws Error', () async {
+    final _ThrowingChromiumLauncher launcher = createThrowingLauncher(
+      () => throw StateError('launch failed'),
+    );
+    final FlutterWebPlatform webPlatform = await startPlatformWithLauncher(launcher);
+
+    await expectLater(loadSuite(webPlatform, 'first_test.dart'), throwsA(isA<StateError>()));
+    await expectLater(loadSuite(webPlatform, 'second_test.dart'), throwsA(isA<StateError>()));
+    expect(launcher.launchCount, 1);
+
+    await webPlatform.close();
+  });
+
+  test('FlutterWebPlatform.load releases _suiteLock if closed while load completes', () {
+    FakeAsync().run((FakeAsync time) {
+      final _WebPlatformHarness harness = createWebPlatformHarness(time);
+
+      Object? firstError;
+      loadSuite(
+        harness.webPlatform,
+        'first_test.dart',
+      ).then<void>((_) {}, onError: (Object error) => firstError = error);
+      time.flushMicrotasks();
+
+      Object? queuedError;
+      loadSuite(
+        harness.webPlatform,
+        'queued_test.dart',
+      ).then<void>((_) {}, onError: (Object error) => queuedError = error);
+      time.flushMicrotasks();
+
+      final VirtualChannel<Object?> firstSuiteChannel = suiteChannelForLoad(
+        harness.hostChannel,
+        harness.hostMessages,
+        0,
+      );
+      // Close the platform while first load is in-flight and second load is
+      // queued on _suiteLock.request().
+      harness.webPlatform.close();
+      MultiChannel<Object?>(firstSuiteChannel).sink.add(suiteSuccessMessage());
+      time.flushMicrotasks();
+
+      expect(firstError, isA<StateError>());
+      expect(queuedError, isA<StateError>());
+
+      firstSuiteChannel.sink.close();
+      harness.exitCode.complete(0);
+      time.flushMicrotasks();
+    });
+  });
+
+  test('FlutterWebPlatform.load does not launch browser for queued load after close', () async {
+    final launchGate = Completer<void>();
+    final _ThrowingChromiumLauncher launcher = createThrowingLauncher(() async {
+      await launchGate.future;
+      throw const _TestBrowserLaunchException();
+    });
+    final FlutterWebPlatform webPlatform = await startPlatformWithLauncher(launcher);
+
+    final Future<RunnerSuite> firstLoad = loadSuite(webPlatform, 'first_test.dart');
+    final Future<RunnerSuite> queuedLoad = loadSuite(webPlatform, 'queued_test.dart');
+    // Let firstLoad reach _launchBrowser and queuedLoad wait on _suiteLock.
+    await Future<void>.value();
+    await webPlatform.close();
+
+    launchGate.complete();
+
+    await expectLater(firstLoad, throwsA(isA<_TestBrowserLaunchException>()));
+    await expectLater(queuedLoad, throwsA(isA<StateError>()));
+    expect(launcher.launchCount, 1);
+  });
+
+  test('FlutterWebPlatform.load closes newly launched BrowserManager if closed while launch is in flight', () {
+    FakeAsync().run((FakeAsync time) {
+      logger = BufferLogger.test(verbose: true);
+      final exitCode = Completer<int>();
+      final controller = StreamChannelController<Object?>();
+      final launchGate = Completer<BrowserManager>();
+      final BrowserManager manager = createBrowserManager(
+        controller,
+        FakeProcess(exitCode: exitCode.future),
+      );
+      final chromiumLauncher = ChromiumLauncher(
+        fileSystem: fileSystem,
+        platform: platform,
+        processManager: processManager,
+        operatingSystemUtils: operatingSystemUtils,
+        browserFinder: (_, _, _) => 'chrome',
+        logger: logger,
+      );
+      late FlutterWebPlatform webPlatform;
+      startPlatformWithLauncher(
+        chromiumLauncher,
+        browserManagerFactory: (_) => launchGate.future,
+      ).then((FlutterWebPlatform value) {
+        webPlatform = value;
+      });
+      time.flushMicrotasks();
+
+      Object? firstError;
+      loadSuite(
+        webPlatform,
+        'first_test.dart',
+      ).then<void>((_) {}, onError: (Object error) => firstError = error);
+      Object? queuedError;
+      loadSuite(
+        webPlatform,
+        'queued_test.dart',
+      ).then<void>((_) {}, onError: (Object error) => queuedError = error);
+      time.flushMicrotasks();
+
+      // Close the platform while _browserManager is still null, so _closeMemo
+      // runs before the in-flight browser launch completes.
+      webPlatform.close();
+      time.flushMicrotasks();
+      expect(logger.traceText, isNot(contains('Shutting down Chromium.')));
+
+      launchGate.complete(manager);
+      time.flushMicrotasks();
+
+      expect(firstError, isA<StateError>());
+      expect(queuedError, isA<StateError>());
+      expect(logger.traceText, contains('Shutting down Chromium.'));
+
+      exitCode.complete(0);
+      time.flushMicrotasks();
+    });
+  });
 }

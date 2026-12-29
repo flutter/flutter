@@ -70,6 +70,7 @@ void main() {
           width: 200.0,
           height: 200.0,
           color: kYellow,
+          padding: const EdgeInsets.all(8.0),
           child: const Text(
             'this is a test',
             style: TextStyle(fontSize: 14.0, color: kYellowAccent),
@@ -79,6 +80,7 @@ void main() {
           width: 200.0,
           height: 200.0,
           color: kYellow,
+          padding: const EdgeInsets.all(8.0),
           child: const Text(
             'this is a test',
             style: TextStyle(fontSize: 25.0, color: kYellowAccent),
@@ -88,6 +90,7 @@ void main() {
     );
     final Evaluation result = await textContrastGuideline.evaluate(tester);
     expect(result.passed, false);
+    expect('Expected contrast ratio'.allMatches(result.reason!).length, 2);
     expect(
       result.reason,
       contains('Expected contrast ratio of at least 4.5 but found 0.88 for a font size of 14.0.'),

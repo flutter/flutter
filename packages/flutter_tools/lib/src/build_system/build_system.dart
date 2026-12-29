@@ -20,7 +20,6 @@ import '../base/platform.dart';
 import '../base/utils.dart';
 import '../build_info.dart';
 import '../cache.dart';
-import '../context/android_context.dart' show AndroidSdkProvider;
 import '../convert.dart';
 import '../features.dart';
 import '../macos/xcode.dart';
@@ -342,7 +341,7 @@ class CompositeTarget extends Target {
 ///        ..writeAsStringSync('non_debug');
 ///    }
 /// ```
-class Environment implements AndroidSdkProvider {
+class Environment implements AndroidSdkLocator {
   /// Create a new [Environment] object.
   ///
   /// [engineVersion] should be set to null for local engine builds.
@@ -1447,4 +1446,9 @@ enum InvalidatedReasonKind {
 
   /// The build key changed
   buildKeyChanged,
+}
+
+/// Provides access to [BuildSystem].
+abstract interface class BuildSystemProvider {
+  BuildSystem get buildSystem;
 }

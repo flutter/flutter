@@ -6,8 +6,12 @@
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
+#include <deque>
 
 #include "dart_api.h"
+#include "flutter/fml/make_copyable.h"
+#include "flutter/fml/time/time_point.h"
 #include "flutter/fml/trace_event.h"
 #include "flutter/lib/ui/ui_dart_state.h"
 #include "impeller/base/validation.h"
@@ -308,11 +312,49 @@ fml::RefPtr<fml::TaskRunner> ReplayQueue::GetCurrentTaskRunner() {
   return dart_state->GetTaskRunners().GetRasterTaskRunner();
 }
 
+// The fences the GPU has yet to pass, oldest first. Only touched on the
+// replay thread.
+struct ReplayQueue::FenceWaits {
+  struct Wait {
+    std::shared_ptr<impeller::CompletionFence> fence;
+    std::function<void(bool)> done;
+    fml::TimePoint deadline;
+  };
+
+  // Runs the `done` of each leading fence that has signaled or timed out,
+  // then polls again shortly while any remain.
+  static void Poll(const std::shared_ptr<FenceWaits>& self,
+                   const fml::RefPtr<fml::TaskRunner>& task_runner) {
+    while (!self->waits.empty()) {
+      Wait& wait = self->waits.front();
+      const bool signaled = wait.fence->Wait(std::chrono::nanoseconds(0));
+      if (!signaled && fml::TimePoint::Now() < wait.deadline) {
+        break;
+      }
+      std::function<void(bool)> done = std::move(wait.done);
+      self->waits.pop_front();
+      done(signaled);
+    }
+    self->polling = !self->waits.empty() && task_runner;
+    if (self->polling) {
+      task_runner->PostDelayedTask(
+          [self, task_runner]() { Poll(self, task_runner); }, kPollInterval);
+    }
+  }
+
+  static constexpr fml::TimeDelta kPollInterval =
+      fml::TimeDelta::FromMilliseconds(1);
+
+  std::deque<Wait> waits;
+  bool polling = false;
+};
+
 ReplayQueue::ReplayQueue(std::shared_ptr<impeller::Context> context,
                          fml::RefPtr<fml::TaskRunner> task_runner)
     : context_(std::move(context)),
       task_runner_(std::move(task_runner)),
-      replayer_(*context_) {}
+      replayer_(*context_),
+      fence_waits_(std::make_shared<FenceWaits>()) {}
 
 ReplayQueue::~ReplayQueue() = default;
 
@@ -324,6 +366,30 @@ void ReplayQueue::Post(const fml::closure& task) {
   // Always posted, even when this thread is the replay thread (the raster
   // and platform threads can merge), so that work stays in order.
   task_runner_->PostTask(task);
+}
+
+void ReplayQueue::CompleteAfterFence(
+    std::shared_ptr<impeller::CompletionFence> fence,
+    std::function<void(bool)> done) {
+  if (!task_runner_) {
+    done(
+        fence->Wait(std::chrono::microseconds(kFenceTimeout.ToMicroseconds())));
+    return;
+  }
+  // Posted so that the list is only touched on the replay thread, whichever
+  // thread the submission completed on.
+  task_runner_->PostTask(
+      fml::MakeCopyable([waits = fence_waits_, task_runner = task_runner_,
+                         wait = FenceWaits::Wait{
+                             .fence = std::move(fence),
+                             .done = std::move(done),
+                             .deadline = fml::TimePoint::Now() + kFenceTimeout,
+                         }]() mutable {
+        waits->waits.push_back(std::move(wait));
+        if (!waits->polling) {
+          FenceWaits::Poll(waits, task_runner);
+        }
+      }));
 }
 
 CommandBufferEncoder::CommandBufferEncoder(std::shared_ptr<ReplayQueue> queue)
@@ -419,6 +485,7 @@ bool CommandBufferEncoder::Submit(
 
   // Backends report kError themselves for some failed submissions, so the
   // completion runs at most once however the submission fails.
+  const bool has_completion = static_cast<bool>(completion);
   auto completed = std::make_shared<std::atomic<bool>>(false);
   impeller::CommandBuffer::CompletionCallback complete =
       [completed, completion = std::move(completion)](
@@ -456,9 +523,27 @@ bool CommandBufferEncoder::Submit(
   std::shared_ptr<impeller::CommandBuffer> command_buffer =
       std::move(encoder->command_buffer_);
   auto status = context->GetCommandQueue()->Submit(
-      {command_buffer}, [encoder = std::move(encoder), complete,
-                         failed](impeller::CommandBuffer::Status status) {
-        complete(failed ? impeller::CommandBuffer::Status::kError : status);
+      {command_buffer},
+      [encoder = std::move(encoder), complete, failed,
+       has_completion](impeller::CommandBuffer::Status status) {
+        if (failed || status != impeller::CommandBuffer::Status::kCompleted ||
+            !has_completion) {
+          complete(failed ? impeller::CommandBuffer::Status::kError : status);
+          return;
+        }
+        // Some backends complete once the commands are issued, which is
+        // before the GPU has run them. Those offer a fence to wait behind.
+        std::shared_ptr<impeller::CompletionFence> fence =
+            encoder->queue_->GetContext()->CreateCompletionFence();
+        if (!fence) {
+          complete(status);
+          return;
+        }
+        encoder->queue_->CompleteAfterFence(
+            std::move(fence), [complete](bool signaled) {
+              complete(signaled ? impeller::CommandBuffer::Status::kCompleted
+                                : impeller::CommandBuffer::Status::kError);
+            });
       });
   if (!status.ok()) {
     complete(impeller::CommandBuffer::Status::kError);

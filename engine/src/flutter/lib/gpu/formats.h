@@ -6,6 +6,7 @@
 #define FLUTTER_LIB_GPU_FORMATS_H_
 
 #include <algorithm>
+#include <optional>
 
 #include "fml/logging.h"
 #include "impeller/core/formats.h"
@@ -14,7 +15,8 @@
 
 // ATTENTION! ATTENTION! ATTENTION!
 // All enums defined in this file must exactly match the contents and order of
-// the corresponding enums defined in `gpu/lib/src/formats.dart`.
+// the corresponding enums defined in `gpu/lib/src/formats.dart` and
+// `gpu/lib/src/vertex_layout.dart`.
 
 namespace flutter {
 namespace gpu {
@@ -731,6 +733,195 @@ constexpr impeller::PolygonMode ToImpellerPolygonMode(
 
 constexpr impeller::PolygonMode ToImpellerPolygonMode(int value) {
   return ToImpellerPolygonMode(static_cast<FlutterGPUPolygonMode>(value));
+}
+
+// Mirrors `VertexFormat` in `gpu/lib/src/vertex_layout.dart`, which crosses
+// to native as its enum index.
+enum class FlutterGPUVertexFormat {
+  kFloat32,
+  kFloat32x2,
+  kFloat32x3,
+  kFloat32x4,
+  kUInt32,
+  kUInt32x2,
+  kUInt32x3,
+  kUInt32x4,
+  kSInt32,
+  kSInt32x2,
+  kSInt32x3,
+  kSInt32x4,
+  kFloat16,
+  kFloat16x2,
+  kFloat16x3,
+  kFloat16x4,
+  kUInt8,
+  kUInt8x2,
+  kUInt8x3,
+  kUInt8x4,
+  kSInt8,
+  kSInt8x2,
+  kSInt8x3,
+  kSInt8x4,
+  kUNorm8,
+  kUNorm8x2,
+  kUNorm8x3,
+  kUNorm8x4,
+  kSNorm8,
+  kSNorm8x2,
+  kSNorm8x3,
+  kSNorm8x4,
+  kUNorm8x4BGRA,
+  kUInt16,
+  kUInt16x2,
+  kUInt16x3,
+  kUInt16x4,
+  kSInt16,
+  kSInt16x2,
+  kSInt16x3,
+  kSInt16x4,
+  kUNorm16,
+  kUNorm16x2,
+  kUNorm16x3,
+  kUNorm16x4,
+  kSNorm16,
+  kSNorm16x2,
+  kSNorm16x3,
+  kSNorm16x4,
+  kUNormR10G10B10A2,
+};
+
+constexpr int kFlutterGPUVertexFormatCount =
+    static_cast<int>(FlutterGPUVertexFormat::kUNormR10G10B10A2) + 1;
+
+struct FlutterGPUVertexFormatInfo {
+  impeller::VertexAttributeFormat format;
+  size_t bytes_per_element;
+  // The name of the Dart enum value, for error messages.
+  const char* name;
+};
+
+constexpr FlutterGPUVertexFormatInfo GetVertexFormatInfo(
+    FlutterGPUVertexFormat value) {
+  using Format = impeller::VertexAttributeFormat;
+  switch (value) {
+    case FlutterGPUVertexFormat::kFloat32:
+      return {Format::kFloat32, 4, "float32"};
+    case FlutterGPUVertexFormat::kFloat32x2:
+      return {Format::kFloat32x2, 8, "float32x2"};
+    case FlutterGPUVertexFormat::kFloat32x3:
+      return {Format::kFloat32x3, 12, "float32x3"};
+    case FlutterGPUVertexFormat::kFloat32x4:
+      return {Format::kFloat32x4, 16, "float32x4"};
+    case FlutterGPUVertexFormat::kUInt32:
+      return {Format::kUInt32, 4, "uint32"};
+    case FlutterGPUVertexFormat::kUInt32x2:
+      return {Format::kUInt32x2, 8, "uint32x2"};
+    case FlutterGPUVertexFormat::kUInt32x3:
+      return {Format::kUInt32x3, 12, "uint32x3"};
+    case FlutterGPUVertexFormat::kUInt32x4:
+      return {Format::kUInt32x4, 16, "uint32x4"};
+    case FlutterGPUVertexFormat::kSInt32:
+      return {Format::kSInt32, 4, "sint32"};
+    case FlutterGPUVertexFormat::kSInt32x2:
+      return {Format::kSInt32x2, 8, "sint32x2"};
+    case FlutterGPUVertexFormat::kSInt32x3:
+      return {Format::kSInt32x3, 12, "sint32x3"};
+    case FlutterGPUVertexFormat::kSInt32x4:
+      return {Format::kSInt32x4, 16, "sint32x4"};
+    case FlutterGPUVertexFormat::kFloat16:
+      return {Format::kFloat16, 2, "float16"};
+    case FlutterGPUVertexFormat::kFloat16x2:
+      return {Format::kFloat16x2, 4, "float16x2"};
+    case FlutterGPUVertexFormat::kFloat16x3:
+      return {Format::kFloat16x3, 6, "float16x3"};
+    case FlutterGPUVertexFormat::kFloat16x4:
+      return {Format::kFloat16x4, 8, "float16x4"};
+    case FlutterGPUVertexFormat::kUInt8:
+      return {Format::kUInt8, 1, "uint8"};
+    case FlutterGPUVertexFormat::kUInt8x2:
+      return {Format::kUInt8x2, 2, "uint8x2"};
+    case FlutterGPUVertexFormat::kUInt8x3:
+      return {Format::kUInt8x3, 3, "uint8x3"};
+    case FlutterGPUVertexFormat::kUInt8x4:
+      return {Format::kUInt8x4, 4, "uint8x4"};
+    case FlutterGPUVertexFormat::kSInt8:
+      return {Format::kSInt8, 1, "sint8"};
+    case FlutterGPUVertexFormat::kSInt8x2:
+      return {Format::kSInt8x2, 2, "sint8x2"};
+    case FlutterGPUVertexFormat::kSInt8x3:
+      return {Format::kSInt8x3, 3, "sint8x3"};
+    case FlutterGPUVertexFormat::kSInt8x4:
+      return {Format::kSInt8x4, 4, "sint8x4"};
+    case FlutterGPUVertexFormat::kUNorm8:
+      return {Format::kUNorm8, 1, "unorm8"};
+    case FlutterGPUVertexFormat::kUNorm8x2:
+      return {Format::kUNorm8x2, 2, "unorm8x2"};
+    case FlutterGPUVertexFormat::kUNorm8x3:
+      return {Format::kUNorm8x3, 3, "unorm8x3"};
+    case FlutterGPUVertexFormat::kUNorm8x4:
+      return {Format::kUNorm8x4, 4, "unorm8x4"};
+    case FlutterGPUVertexFormat::kSNorm8:
+      return {Format::kSNorm8, 1, "snorm8"};
+    case FlutterGPUVertexFormat::kSNorm8x2:
+      return {Format::kSNorm8x2, 2, "snorm8x2"};
+    case FlutterGPUVertexFormat::kSNorm8x3:
+      return {Format::kSNorm8x3, 3, "snorm8x3"};
+    case FlutterGPUVertexFormat::kSNorm8x4:
+      return {Format::kSNorm8x4, 4, "snorm8x4"};
+    case FlutterGPUVertexFormat::kUNorm8x4BGRA:
+      return {Format::kUNorm8x4BGRA, 4, "unorm8x4Bgra"};
+    case FlutterGPUVertexFormat::kUInt16:
+      return {Format::kUInt16, 2, "uint16"};
+    case FlutterGPUVertexFormat::kUInt16x2:
+      return {Format::kUInt16x2, 4, "uint16x2"};
+    case FlutterGPUVertexFormat::kUInt16x3:
+      return {Format::kUInt16x3, 6, "uint16x3"};
+    case FlutterGPUVertexFormat::kUInt16x4:
+      return {Format::kUInt16x4, 8, "uint16x4"};
+    case FlutterGPUVertexFormat::kSInt16:
+      return {Format::kSInt16, 2, "sint16"};
+    case FlutterGPUVertexFormat::kSInt16x2:
+      return {Format::kSInt16x2, 4, "sint16x2"};
+    case FlutterGPUVertexFormat::kSInt16x3:
+      return {Format::kSInt16x3, 6, "sint16x3"};
+    case FlutterGPUVertexFormat::kSInt16x4:
+      return {Format::kSInt16x4, 8, "sint16x4"};
+    case FlutterGPUVertexFormat::kUNorm16:
+      return {Format::kUNorm16, 2, "unorm16"};
+    case FlutterGPUVertexFormat::kUNorm16x2:
+      return {Format::kUNorm16x2, 4, "unorm16x2"};
+    case FlutterGPUVertexFormat::kUNorm16x3:
+      return {Format::kUNorm16x3, 6, "unorm16x3"};
+    case FlutterGPUVertexFormat::kUNorm16x4:
+      return {Format::kUNorm16x4, 8, "unorm16x4"};
+    case FlutterGPUVertexFormat::kSNorm16:
+      return {Format::kSNorm16, 2, "snorm16"};
+    case FlutterGPUVertexFormat::kSNorm16x2:
+      return {Format::kSNorm16x2, 4, "snorm16x2"};
+    case FlutterGPUVertexFormat::kSNorm16x3:
+      return {Format::kSNorm16x3, 6, "snorm16x3"};
+    case FlutterGPUVertexFormat::kSNorm16x4:
+      return {Format::kSNorm16x4, 8, "snorm16x4"};
+    case FlutterGPUVertexFormat::kUNormR10G10B10A2:
+      return {Format::kUNormR10G10B10A2, 4, "unorm10_10_10_2"};
+  }
+}
+
+// Returns no value when `value` is not the index of a Dart `VertexFormat`.
+constexpr std::optional<FlutterGPUVertexFormatInfo> GetVertexFormatInfo(
+    int value) {
+  if (value < 0 || value >= kFlutterGPUVertexFormatCount) {
+    return std::nullopt;
+  }
+  return GetVertexFormatInfo(static_cast<FlutterGPUVertexFormat>(value));
+}
+
+constexpr impeller::VertexAttributeFormat ToImpellerVertexAttributeFormat(
+    int value) {
+  const std::optional<FlutterGPUVertexFormatInfo> info =
+      GetVertexFormatInfo(value);
+  return info.has_value() ? info->format
+                          : impeller::VertexAttributeFormat::kInvalid;
 }
 
 }  // namespace gpu

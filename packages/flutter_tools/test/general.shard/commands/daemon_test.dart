@@ -5,20 +5,12 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:flutter_tools/src/asset.dart';
 import 'package:flutter_tools/src/base/logger.dart';
-import 'package:flutter_tools/src/build_system/build_system.dart';
 import 'package:flutter_tools/src/commands/daemon.dart';
-import 'package:flutter_tools/src/flutter_application_package.dart';
-import 'package:flutter_tools/src/isolated/build_targets.dart';
-import 'package:flutter_tools/src/template.dart';
 import 'package:test/fake.dart';
-import 'package:unified_analytics/unified_analytics.dart';
 
 import '../../src/common.dart';
-import '../../src/fakes.dart'
-    show FakeDevtoolsLauncher, FakePlistParser, FakeToolContext, TestFeatureFlags;
-import '../../src/test_build_system.dart';
+import '../../src/contexts.dart';
 
 void main() {
   test('binds on ipv4 normally', () async {
@@ -30,22 +22,9 @@ void main() {
     final bindPorts = <int>[];
 
     final server = DaemonServer(
-      analytics: const NoOpAnalytics(),
-      applicationPackageFactory: FlutterApplicationPackageFactory(
-        androidSdkBuilder: () => null,
-        plistParserBuilder: FakePlistParser.new,
-        templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-        toolContext: FakeToolContext(),
-      ),
-      assetBundleFactory: _FakeAssetBundleFactory(),
-      buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-      buildTargets: const BuildTargetsImpl(),
-      devtoolsLauncher: FakeDevtoolsLauncher(),
-      toolContext: FakeToolContext(),
-      xcode: null,
+      context: TestRunCommandContext(),
       port: 123,
       logger: logger,
-      featureFlags: TestFeatureFlags(),
       bind: (Object? address, int port) async {
         bindCalledTimes++;
         bindAddresses.add(address);
@@ -68,22 +47,9 @@ void main() {
     final bindPorts = <int>[];
 
     final server = DaemonServer(
-      analytics: const NoOpAnalytics(),
-      applicationPackageFactory: FlutterApplicationPackageFactory(
-        androidSdkBuilder: () => null,
-        plistParserBuilder: FakePlistParser.new,
-        templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-        toolContext: FakeToolContext(),
-      ),
-      assetBundleFactory: _FakeAssetBundleFactory(),
-      buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-      buildTargets: const BuildTargetsImpl(),
-      devtoolsLauncher: FakeDevtoolsLauncher(),
-      toolContext: FakeToolContext(),
-      xcode: null,
+      context: TestRunCommandContext(),
       port: 123,
       logger: logger,
-      featureFlags: TestFeatureFlags(),
       bind: (Object? address, int port) async {
         bindCalledTimes++;
         bindAddresses.add(address);
@@ -105,22 +71,9 @@ void main() {
     final logger = BufferLogger.test();
 
     final server = DaemonServer(
-      analytics: const NoOpAnalytics(),
-      applicationPackageFactory: FlutterApplicationPackageFactory(
-        androidSdkBuilder: () => null,
-        plistParserBuilder: FakePlistParser.new,
-        templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-        toolContext: FakeToolContext(),
-      ),
-      assetBundleFactory: _FakeAssetBundleFactory(),
-      buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-      buildTargets: const BuildTargetsImpl(),
-      devtoolsLauncher: FakeDevtoolsLauncher(),
-      toolContext: FakeToolContext(),
-      xcode: null,
+      context: TestRunCommandContext(),
       port: 123,
       logger: logger,
-      featureFlags: TestFeatureFlags(),
       bind: (Object? address, int port) async => socket,
     );
 
@@ -136,8 +89,6 @@ void main() {
     expect(completed, isTrue);
   });
 }
-
-class _FakeAssetBundleFactory extends Fake implements AssetBundleFactory {}
 
 class FakeServerSocket extends Fake implements ServerSocket {
   FakeServerSocket({this.closeImmediately = true});

@@ -152,6 +152,16 @@ et query targets //flutter/fml/...  # List all targets under `//flutter/fml`
   Future<int> run() async {
     final plan = BuildPlan.fromArgResults(argResults!, environment, builds: builds);
 
+    // TODO(matanlurey): Discuss if we want to just require '//...'.
+    // For now this retains the existing behavior.
+    final List<TargetPattern>? patterns = parseTargetPatterns(
+      environment,
+      argResults!.rest.isEmpty ? const ['//...'] : argResults!.rest,
+    );
+    if (patterns == null) {
+      return 1;
+    }
+
     if (!await ensureBuildDir(environment, plan.build, enableRbe: plan.useRbe)) {
       return 1;
     }
@@ -160,16 +170,8 @@ et query targets //flutter/fml/...  # List all targets under `//flutter/fml`
     // TODO(matanlurey): Can be optimized in cases where wildcards are not used.
     final gn = Gn.fromEnvironment(environment);
 
-    // TODO(matanlurey): Discuss if we want to just require '//...'.
-    // For now this retains the existing behavior.
-    List<String> patterns = argResults!.rest;
-    if (patterns.isEmpty) {
-      patterns = ['//...'];
-    }
-
     final allTargets = <BuildTarget>{};
-    for (final pattern in patterns) {
-      final TargetPattern target = TargetPattern.parse(pattern);
+    for (final TargetPattern target in patterns) {
       final List<BuildTarget> targets = await gn.desc('out/${plan.build.ninja.config}', target);
       allTargets.addAll(targets);
     }

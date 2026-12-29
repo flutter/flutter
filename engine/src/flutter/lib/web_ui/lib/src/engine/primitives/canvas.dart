@@ -337,11 +337,12 @@ class EngineCanvas implements LayerCanvas {
     assert(rectIsValid(center));
     assert(rectIsValid(dst));
     final BackendImage backendImage = (image as EngineImage).backendImage;
+    final Int32List roundedCenter = _roundRectToInt32(center);
     final BackendPaint backendPaint = (paint as EnginePaint).createBackendPaint(
       defaultBlurTileMode: ui.TileMode.clamp,
     );
     try {
-      _backend.drawImageNine(backendImage, center, dst, backendPaint, paint.filterQuality);
+      _backend.drawImageNine(backendImage, roundedCenter, dst, backendPaint, paint.filterQuality);
     } finally {
       backendPaint.dispose();
     }
@@ -717,7 +718,7 @@ class _InvalidatedBackendCanvas implements BackendCanvas {
   @override
   void drawImageNine(
     BackendImage image,
-    ui.Rect center,
+    Int32List center,
     ui.Rect dst,
     BackendPaint paint,
     ui.FilterQuality filterQuality,
@@ -755,4 +756,30 @@ class _InvalidatedBackendCanvas implements BackendCanvas {
     bool transparentOccluder,
     double devicePixelRatio,
   ) {}
+}
+
+/// Matches native `DlIRect::Round` (`saturated::Cast<float, int32_t>(round(...))`):
+/// rounds half away from zero, maps NaN to 0, and saturates to signed 32-bit
+/// int bounds without throwing `UnsupportedError` on non-finite values in
+/// release builds where `rectIsValid` assertions are stripped.
+int _roundToInt32(double value) {
+  if (value.isNaN) {
+    return 0;
+  }
+  if (value <= -2147483648.0) {
+    return -2147483648;
+  }
+  if (value >= 2147483647.0) {
+    return 2147483647;
+  }
+  return value.round();
+}
+
+Int32List _roundRectToInt32(ui.Rect rect) {
+  final result = Int32List(4);
+  result[0] = _roundToInt32(rect.left);
+  result[1] = _roundToInt32(rect.top);
+  result[2] = _roundToInt32(rect.right);
+  result[3] = _roundToInt32(rect.bottom);
+  return result;
 }

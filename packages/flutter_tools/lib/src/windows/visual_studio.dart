@@ -618,3 +618,8 @@ class VswhereDetails {
     return true;
   }
 }
+
+/// Provides access to [VisualStudio].
+abstract interface class VisualStudioProvider {
+  VisualStudio get visualStudio;
+}

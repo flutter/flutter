@@ -1763,7 +1763,7 @@ class Navigator extends StatefulWidget {
   ///
   /// See also:
   ///
-  ///  * [dart:ui.PlatformDispatcher.defaultRouteName], which reflects the route that the
+  ///  * [ui.PlatformDispatcher.defaultRouteName], which reflects the route that the
   ///    application was started with.
   static const String defaultRouteName = '/';
 

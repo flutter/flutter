@@ -83,7 +83,7 @@ for CI tasks that run on the Flutter repository. For example, the task
   properties:
     dependencies: >-
       [
-        {"dependency": "goldctl", "version": "git_revision:7f66c9b9efb2826e72c61bb2f50cdc20b635dea7"}
+        {"dependency": "goldctl", "version": "git_revision:98d6fb1ebb5adb90d6c9ae48c09b75182f7a6ebe"}
       ]
 ```
 
@@ -97,7 +97,7 @@ test suite that didn't have it before, add or modify the task in `.ci.yaml`:
 +  properties:
 +    dependencies: >-
 +      [
-+        {"dependency": "goldctl", "version": "git_revision:7f66c9b9efb2826e72c61bb2f50cdc20b635dea7"}
++        {"dependency": "goldctl", "version": "git_revision:98d6fb1ebb5adb90d6c9ae48c09b75182f7a6ebe"}
 +      ]
 ```
 

@@ -9,6 +9,9 @@
 #import "flutter/shell/platform/common/platform_provided_menu.h"
 #import "flutter/shell/platform/darwin/common/framework/Headers/FlutterChannels.h"
 #import "flutter/shell/platform/darwin/common/framework/Headers/FlutterCodecs.h"
+#import "flutter/shell/platform/darwin/common/framework/Headers/FlutterMacros.h"
+
+FLUTTER_ASSERT_ARC
 
 // Channel constants
 static NSString* const kChannelName = @"flutter/menu";

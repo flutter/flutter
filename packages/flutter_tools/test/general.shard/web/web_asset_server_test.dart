@@ -6,14 +6,12 @@ import 'dart:async';
 
 import 'package:dwds/dwds.dart';
 import 'package:file/memory.dart';
-import 'package:flutter_tools/src/artifacts.dart';
 import 'package:flutter_tools/src/base/config.dart';
 import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/io.dart';
 import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/build_info.dart';
-import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/convert.dart';
 import 'package:flutter_tools/src/isolated/release_asset_server.dart';
 import 'package:flutter_tools/src/isolated/web_asset_server.dart';
@@ -25,8 +23,7 @@ import 'package:flutter_tools/src/web/web_debug_config.dart';
 import 'package:shelf/shelf.dart';
 
 import '../../src/common.dart';
-import '../../src/fake_process_manager.dart';
-import '../../src/fakes.dart';
+import '../../src/fake_web_devfs.dart';
 
 const kTransparentImage = <int>[
   0x89,
@@ -429,15 +426,7 @@ void main() {
         const DartDevelopmentServiceConfiguration(enable: false),
         Uri.base,
         null,
-        toolContext: FakeToolContext(
-          artifacts: Artifacts.test(),
-          cache: Cache.test(processManager: FakeProcessManager.any()),
-          config: Config.test(),
-          fs: fileSystem,
-          flutterVersion: FakeFlutterVersion(),
-          logger: BufferLogger.test(),
-          platform: platform,
-        ),
+        context: TestWebAssetServerContext(fs: fileSystem, platform: platform),
         webConfig: const WebDebugConfig(
           crossOriginIsolation: true,
           useSseForDebugBackend: false,
@@ -461,15 +450,7 @@ void main() {
         const DartDevelopmentServiceConfiguration(enable: false),
         Uri.base,
         null,
-        toolContext: FakeToolContext(
-          artifacts: Artifacts.test(),
-          cache: Cache.test(processManager: FakeProcessManager.any()),
-          config: Config.test(),
-          fs: fileSystem,
-          flutterVersion: FakeFlutterVersion(),
-          logger: BufferLogger.test(),
-          platform: platform,
-        ),
+        context: TestWebAssetServerContext(fs: fileSystem, platform: platform),
         webConfig: const WebDebugConfig(
           useSseForDebugBackend: false,
           useSseForDebugProxy: false,
@@ -492,15 +473,7 @@ void main() {
         const DartDevelopmentServiceConfiguration(enable: false),
         Uri.base,
         null,
-        toolContext: FakeToolContext(
-          artifacts: Artifacts.test(),
-          cache: Cache.test(processManager: FakeProcessManager.any()),
-          config: Config.test(),
-          fs: fileSystem,
-          flutterVersion: FakeFlutterVersion(),
-          logger: BufferLogger.test(),
-          platform: platform,
-        ),
+        context: TestWebAssetServerContext(fs: fileSystem, platform: platform),
         webConfig: const WebDebugConfig(
           crossOriginIsolation: true,
           renderer: WebRendererMode.skwasm,
@@ -525,15 +498,7 @@ void main() {
         const DartDevelopmentServiceConfiguration(enable: false),
         Uri.base,
         null,
-        toolContext: FakeToolContext(
-          artifacts: Artifacts.test(),
-          cache: Cache.test(processManager: FakeProcessManager.any()),
-          config: Config.test(),
-          fs: fileSystem,
-          flutterVersion: FakeFlutterVersion(),
-          logger: BufferLogger.test(),
-          platform: platform,
-        ),
+        context: TestWebAssetServerContext(fs: fileSystem, platform: platform),
         webConfig: const WebDebugConfig(
           useSseForDebugBackend: false,
           useSseForDebugProxy: false,
@@ -556,15 +521,7 @@ void main() {
         const DartDevelopmentServiceConfiguration(enable: false),
         Uri.base,
         null,
-        toolContext: FakeToolContext(
-          artifacts: Artifacts.test(),
-          cache: Cache.test(processManager: FakeProcessManager.any()),
-          config: Config.test(),
-          fs: fileSystem,
-          flutterVersion: FakeFlutterVersion(),
-          logger: BufferLogger.test(),
-          platform: platform,
-        ),
+        context: TestWebAssetServerContext(fs: fileSystem, platform: platform),
         webConfig: const WebDebugConfig(
           devServerConfig: WebDevServerConfig(baseHref: '/preview/'),
           useSseForDebugBackend: false,
@@ -587,15 +544,7 @@ void main() {
         const DartDevelopmentServiceConfiguration(enable: false),
         Uri.base,
         null,
-        toolContext: FakeToolContext(
-          artifacts: Artifacts.test(),
-          cache: Cache.test(processManager: FakeProcessManager.any()),
-          config: Config.test(),
-          fs: fileSystem,
-          flutterVersion: FakeFlutterVersion(),
-          logger: BufferLogger.test(),
-          platform: platform,
-        ),
+        context: TestWebAssetServerContext(fs: fileSystem, platform: platform),
         webConfig: const WebDebugConfig(
           useSseForDebugBackend: false,
           useSseForDebugProxy: false,
@@ -617,15 +566,7 @@ void main() {
         const DartDevelopmentServiceConfiguration(enable: false),
         Uri.base,
         null,
-        toolContext: FakeToolContext(
-          artifacts: Artifacts.test(),
-          cache: Cache.test(processManager: FakeProcessManager.any()),
-          config: Config.test(),
-          fs: fileSystem,
-          flutterVersion: FakeFlutterVersion(),
-          logger: BufferLogger.test(),
-          platform: platform,
-        ),
+        context: TestWebAssetServerContext(fs: fileSystem, platform: platform),
         webConfig: const WebDebugConfig(
           useSseForDebugBackend: false,
           useSseForDebugProxy: false,
@@ -651,15 +592,7 @@ void main() {
         const DartDevelopmentServiceConfiguration(enable: false),
         Uri.base,
         null,
-        toolContext: FakeToolContext(
-          artifacts: Artifacts.test(),
-          cache: Cache.test(processManager: FakeProcessManager.any()),
-          config: Config.test(),
-          fs: fileSystem,
-          flutterVersion: FakeFlutterVersion(),
-          logger: BufferLogger.test(),
-          platform: platform,
-        ),
+        context: TestWebAssetServerContext(fs: fileSystem, platform: platform),
         webConfig: const WebDebugConfig(
           useSseForDebugBackend: false,
           useSseForDebugProxy: false,
@@ -691,15 +624,7 @@ void main() {
         const DartDevelopmentServiceConfiguration(enable: false),
         Uri.base,
         null,
-        toolContext: FakeToolContext(
-          artifacts: Artifacts.test(),
-          cache: Cache.test(processManager: FakeProcessManager.any()),
-          config: Config.test(),
-          fs: fileSystem,
-          flutterVersion: FakeFlutterVersion(),
-          logger: BufferLogger.test(),
-          platform: platform,
-        ),
+        context: TestWebAssetServerContext(fs: fileSystem, platform: platform),
         webConfig: const WebDebugConfig(
           crossOriginIsolation: false,
           renderer: WebRendererMode.canvaskit,
@@ -746,15 +671,7 @@ void main() {
           const DartDevelopmentServiceConfiguration(enable: false),
           Uri.base,
           null,
-          toolContext: FakeToolContext(
-            artifacts: Artifacts.test(),
-            cache: Cache.test(processManager: FakeProcessManager.any()),
-            config: Config.test(),
-            fs: fileSystem,
-            flutterVersion: FakeFlutterVersion(),
-            logger: BufferLogger.test(),
-            platform: platform,
-          ),
+          context: TestWebAssetServerContext(fs: fileSystem, platform: platform),
           webConfig: const WebDebugConfig(
             useSseForDebugBackend: false,
             useSseForDebugProxy: false,
@@ -811,14 +728,7 @@ void main() {
         const DartDevelopmentServiceConfiguration(enable: false),
         Uri.base,
         null,
-        toolContext: FakeToolContext(
-          artifacts: Artifacts.test(),
-          config: config,
-          fs: fileSystem,
-          flutterVersion: FakeFlutterVersion(),
-          logger: BufferLogger.test(),
-          platform: platform,
-        ),
+        context: TestWebAssetServerContext(config: config, fs: fileSystem, platform: platform),
         webConfig: const WebDebugConfig(
           useSseForDebugBackend: false,
           useSseForDebugProxy: false,
@@ -860,15 +770,7 @@ void main() {
           const DartDevelopmentServiceConfiguration(enable: false),
           Uri.base,
           null,
-          toolContext: FakeToolContext(
-            artifacts: Artifacts.test(),
-            cache: Cache.test(processManager: FakeProcessManager.any()),
-            config: Config.test(),
-            fs: windowsFileSystem,
-            flutterVersion: FakeFlutterVersion(),
-            logger: BufferLogger.test(),
-            platform: windowsPlatform,
-          ),
+          context: TestWebAssetServerContext(fs: windowsFileSystem, platform: windowsPlatform),
           webConfig: const WebDebugConfig(
             useSseForDebugBackend: false,
             useSseForDebugProxy: false,
@@ -1034,15 +936,7 @@ void main() {
             const DartDevelopmentServiceConfiguration(enable: false),
             Uri.base,
             null,
-            toolContext: FakeToolContext(
-              artifacts: Artifacts.test(),
-              cache: Cache.test(processManager: FakeProcessManager.any()),
-              config: Config.test(),
-              fs: fileSystem,
-              flutterVersion: FakeFlutterVersion(),
-              logger: logger,
-              platform: platform,
-            ),
+            context: TestWebAssetServerContext(fs: fileSystem, logger: logger, platform: platform),
             webConfig: WebDebugConfig(
               crossOriginIsolation: false,
               devServerConfig: WebDevServerConfig(

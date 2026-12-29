@@ -60,6 +60,13 @@ class SurfaceTextureExternalTexture : public flutter::Texture {
                          const DlImageSampling sampling) const;
 
   //----------------------------------------------------------------------------
+  /// @brief      Whether the current frame needs to be processed again to draw
+  ///             it at these bounds, even if there isn't a new frame.
+  ///
+  virtual bool NeedsReprocess(const PaintContext& context,
+                              const SkRect& bounds) const;
+
+  //----------------------------------------------------------------------------
   /// @brief      Get the transformation that should be applied to the UV
   ///             texture coordinates when sampling from this texture.
   ///

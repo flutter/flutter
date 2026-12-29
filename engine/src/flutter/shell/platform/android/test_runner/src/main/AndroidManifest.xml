@@ -1,4 +1,5 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
   <application>
 
@@ -11,6 +12,14 @@
     <activity android:name="androidx.fragment.app.FragmentActivity" />
 
     <activity android:name="android.app.Activity" />
+
+    <!-- play-services-basement (a transitive dependency of Play Feature Delivery) adds this
+         meta-data. Any application meta-data in the manifest makes Robolectric return a copy of
+         the ApplicationInfo from PackageManager.getApplicationInfo(..., GET_META_DATA), so tests
+         that modify Context.getApplicationInfo() would no longer see their changes. -->
+    <meta-data
+        android:name="com.google.android.gms.version"
+        tools:node="remove" />
 
   </application>
 

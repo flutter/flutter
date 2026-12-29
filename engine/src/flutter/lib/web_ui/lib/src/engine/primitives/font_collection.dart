@@ -83,7 +83,7 @@ class EngineFontCollection implements FlutterFontCollection {
       printWarning('Failed to parse font family "$fontFamily"');
       return false;
     }
-    _register(list, fontFamily ?? typeface.familyName, typeface);
+    _register(list, fontFamily, typeface);
     return true;
   }
 
@@ -170,13 +170,22 @@ class EngineFontCollection implements FlutterFontCollection {
     }
   }
 
-  void _register(Uint8List bytes, String family, BackendTypeface typeface) {
-    _backend.registerTypeface(typeface, family);
-    assert(() {
-      _debugRegisteredFonts.add(RegisteredFont(bytes, family, typeface.familyName));
-      return true;
-    }());
-    typeface.dispose();
+  /// Registers `typeface` under `family` and disposes it.
+  ///
+  /// If `family` is null, the typeface's own family name is used. The name is
+  /// resolved inside the `try` so that `typeface` is disposed exactly once,
+  /// even if reading `familyName` or registering throws.
+  void _register(Uint8List bytes, String? family, BackendTypeface typeface) {
+    try {
+      final String resolvedFamily = family ?? typeface.familyName;
+      _backend.registerTypeface(typeface, resolvedFamily);
+      assert(() {
+        _debugRegisteredFonts.add(RegisteredFont(bytes, resolvedFamily, typeface.familyName));
+        return true;
+      }());
+    } finally {
+      typeface.dispose();
+    }
   }
 
   @override

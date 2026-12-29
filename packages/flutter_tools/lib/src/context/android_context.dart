@@ -2,26 +2,19 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-/// @docImport '../build_system/build_system.dart';
-library;
-
 import '../android/android_sdk.dart';
 import '../android/android_studio.dart';
 import '../android/gradle_utils.dart';
 import '../android/java.dart';
 
-/// Provides lazy access to the configured [AndroidSdk].
-///
-/// Both [AndroidContext] and the build system [Environment] implement this
-/// interface so callers such as native assets targets can defer Android SDK
-/// lookup until an Android toolchain is needed.
-abstract interface class AndroidSdkProvider {
-  /// The configured [AndroidSdk], or `null` if no Android SDK is available.
-  AndroidSdk? get androidSdk;
+/// Temporary provider for [AndroidContext] during the composable context
+/// migration (https://github.com/flutter/flutter/issues/197621).
+abstract interface class AndroidContextProvider {
+  AndroidContext get androidContext;
 }
 
 /// Holds Android-specific dependencies.
-class AndroidContext implements AndroidSdkProvider {
+class AndroidContext implements AndroidSdkLocator {
   AndroidContext({
     required this._androidSdkBuilder,
     required this._androidStudioBuilder,

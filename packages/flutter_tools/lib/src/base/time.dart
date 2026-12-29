@@ -27,3 +27,8 @@ class _FixedTimeClock extends SystemClock {
   @override
   DateTime now() => _fixedTime;
 }
+
+/// Provides access to [SystemClock].
+abstract interface class SystemClockProvider {
+  SystemClock get systemClock;
+}

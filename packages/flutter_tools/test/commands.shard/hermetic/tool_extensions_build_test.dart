@@ -9,6 +9,7 @@ import 'package:file/memory.dart';
 import 'package:flutter_tools/src/artifacts.dart';
 import 'package:flutter_tools/src/base/common.dart';
 import 'package:flutter_tools/src/base/config.dart';
+import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/build_system/build_system.dart';
@@ -16,18 +17,22 @@ import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/commands/assemble.dart';
 import 'package:flutter_tools/src/commands/build.dart';
 import 'package:flutter_tools/src/commands/build_bundle.dart';
+import 'package:flutter_tools/src/experimental/config.dart';
+import 'package:flutter_tools/src/experimental/extension_artifact_manager.dart';
 import 'package:flutter_tools/src/experimental/extension_build_manager.dart';
 import 'package:flutter_tools/src/experimental/extension_discovery.dart';
 import 'package:flutter_tools/src/experimental/extension_manager.dart';
-import 'package:flutter_tools/src/runner/flutter_command.dart';
+import 'package:flutter_tools/src/experimental/project_extension_finder.dart';
 import 'package:flutter_tools/src/template.dart';
 import 'package:flutter_tools_core/flutter_tools_core.dart';
 import 'package:flutter_tools_extension/flutter_tools_extension.dart';
 import 'package:flutter_tools_extension_linux_prototype/flutter_tools_extension_linux_prototype.dart';
 
 import '../../src/common.dart';
+import '../../src/contexts.dart';
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart';
+import '../../src/package_config.dart';
 import '../../src/test_build_system.dart';
 import '../../src/test_flutter_command_runner.dart';
 
@@ -36,36 +41,89 @@ final class _RecordingExtensionBuildManager extends ExtensionBuildManager {
     : super(
         extensionManager: ExtensionManager(
           featureFlags: TestFeatureFlags(isToolExtensionsEnabled: true),
-          hostPlatform: HostPlatform.linux_x64,
-          logger: BufferLogger.test(),
+          toolContext: FakeToolContext(),
         ),
         featureFlags: TestFeatureFlags(isToolExtensionsEnabled: true),
         logger: BufferLogger.test(),
       );
 
-  Map<String, Object?>? lastBuildArgs;
+  ExtensionBuildContext? lastBuildContext;
+  String? lastTargetName;
 
   @override
   Future<ExtensionBuildResult> build({
-    required BuildMode buildMode,
-    required Uri flutterRoot,
-    required String mainPath,
-    required Uri outputDir,
-    required Uri projectRoot,
-    required Map<String, String> resolvedArtifacts,
+    required ExtensionBuildContext context,
     required String targetName,
   }) async {
-    lastBuildArgs = <String, Object?>{
-      'buildMode': buildMode,
-      'flutterRoot': flutterRoot,
-      'mainPath': mainPath,
-      'outputDir': outputDir,
-      'projectRoot': projectRoot,
-      'resolvedArtifacts': resolvedArtifacts,
-      'targetName': targetName,
-    };
-    return const ExtensionBuildResult(success: true);
+    lastBuildContext = context;
+    lastTargetName = targetName;
+    return const ExtensionBuildResult();
   }
+}
+
+ExtensionBuildContext _testBuildContext({
+  BuildMode buildMode = .debug,
+  Uri? codeSizeDirectory,
+  Uri? flutterRoot,
+  String mainPath = '/lib/main.dart',
+  Uri? outputDir,
+  Uri? projectRoot,
+  Uri? splitDebugInfo,
+}) => ExtensionBuildContext(
+  buildMode: buildMode,
+  codeSizeDirectory: codeSizeDirectory,
+  flutterRoot: flutterRoot ?? Uri.directory('/flutter'),
+  mainPath: mainPath,
+  outputDir: outputDir ?? Uri.directory('/out'),
+  projectRoot: projectRoot ?? Uri.directory('/'),
+  resolvedArtifacts: const <String, String>{},
+  splitDebugInfo: splitDebugInfo,
+  trackWidgetCreation: buildMode == BuildMode.debug,
+  treeShakeIcons: buildMode.isPrecompiled,
+);
+
+ExtensionAssembleContext _testAssembleContext({
+  Uri? buildDir,
+  BuildMode buildMode = .debug,
+  Map<String, Object?> configuration = const <String, Object?>{},
+  Uri? flutterRoot,
+  String mainPath = '/lib/main.dart',
+  Uri? outputDir,
+  Uri? projectRoot,
+}) => ExtensionAssembleContext(
+  buildDir: buildDir ?? Uri.directory('/build'),
+  buildMode: buildMode,
+  configuration: configuration,
+  flutterRoot: flutterRoot ?? Uri.directory('/flutter'),
+  mainPath: mainPath,
+  outputDir: outputDir ?? Uri.directory('/out'),
+  projectRoot: projectRoot ?? Uri.directory('/'),
+  resolvedArtifacts: const <String, String>{},
+  trackWidgetCreation: buildMode == BuildMode.debug,
+  treeShakeIcons: buildMode.isPrecompiled,
+);
+
+(ExtensionManager, ExtensionBuildManager) _createTestBuildManager({
+  required List<ExtensionEntryPoint> entryPoints,
+  Config? config,
+  TestFeatureFlags? featureFlags,
+  BufferLogger? logger,
+  Platform? platform,
+}) {
+  final BufferLogger resolvedLogger = logger ?? BufferLogger.test();
+  final TestFeatureFlags resolvedFlags =
+      featureFlags ?? TestFeatureFlags(isToolExtensionsEnabled: true);
+  final manager = ExtensionManager(
+    entryPoints: entryPoints,
+    featureFlags: resolvedFlags,
+    toolContext: FakeToolContext(config: config, logger: resolvedLogger, platform: platform),
+  );
+  final buildManager = ExtensionBuildManager(
+    extensionManager: manager,
+    featureFlags: resolvedFlags,
+    logger: resolvedLogger,
+  );
+  return (manager, buildManager);
 }
 
 final class _TestBuildTarget extends BuildTarget {
@@ -90,9 +148,10 @@ final class _TestBuildTarget extends BuildTarget {
 
   @override
   Future<ExtensionBuildResult> build(ExtensionBuildContext context) async {
-    return shouldSucceed
-        ? const ExtensionBuildResult(success: true)
-        : ExtensionBuildResult(success: false, errorMessage: errorMessage ?? 'Build failed.');
+    if (!shouldSucceed) {
+      throw ToolExtensionException(errorMessage ?? 'Build failed.');
+    }
+    return const ExtensionBuildResult();
   }
 }
 
@@ -120,10 +179,10 @@ final class _TestAssembleTarget extends AssembleTarget {
   final bool shouldSucceed;
 
   @override
-  Future<ExtensionBuildResult> build(ExtensionAssembleContext context) async {
-    return shouldSucceed
-        ? const ExtensionBuildResult(success: true)
-        : ExtensionBuildResult(success: false, errorMessage: errorMessage ?? 'Assemble failed.');
+  Future<void> build(ExtensionAssembleContext context) async {
+    if (!shouldSucceed) {
+      throw ToolExtensionException(errorMessage ?? 'Assemble failed.');
+    }
   }
 }
 
@@ -156,6 +215,7 @@ void _succeedingBuildExtensionEntryPoint(SendPort sendPort) {
   ToolExtensionEntryPoint.run(
     sendPort,
     <ToolExtensionService>[_SucceedingBuildService()],
+    extensionName: 'hermetic_build_ext',
     supportedPlatforms: const <String>{'linux'},
   );
 }
@@ -312,26 +372,168 @@ void _throwingQueryExtensionEntryPoint(SendPort sendPort) {
   );
 }
 
-final class _DomainErrorBuildTarget extends BuildTarget {
-  const _DomainErrorBuildTarget()
+final class _TestConfigService extends ConfigurationExtension {
+  @override
+  String get title => 'Test Custom Embedder Configuration';
+
+  @override
+  Future<List<FeatureFlag>> getFeatureFlags() async => const <FeatureFlag>[
+    FeatureFlag(
+      help: 'Enable custom embedder support.',
+      enabledByDefault: true,
+      environmentOverride: 'CUSTOM_EMBEDDER_ENABLED',
+      name: 'enable-custom-embedder',
+    ),
+  ];
+
+  @override
+  Future<List<ConfigOption>> getConfigurations() async => const <ConfigOption>[
+    ConfigOption(
+      aliases: <String>['legacy-custom-embedder-sdk'],
+      help: 'Path to custom embedder SDK.',
+      name: 'custom-embedder-sdk',
+      value: '/default/sdk',
+    ),
+    ConfigOption(help: 'Unset optional profile path.', name: 'unset-embedder-profile'),
+  ];
+}
+
+final class _SecondaryConfigService extends ConfigurationExtension {
+  @override
+  String get title => 'Secondary Embedder Configuration';
+
+  @override
+  Future<List<ConfigOption>> getConfigurations() async => const <ConfigOption>[
+    ConfigOption(
+      help: 'Path to secondary embedder SDK.',
+      name: 'secondary-embedder-sdk',
+      value: '/default/secondary-sdk',
+    ),
+  ];
+}
+
+final class _CapturingBuildTarget extends BuildTarget {
+  const _CapturingBuildTarget(this._capturePort)
     : super(
-        description: 'Custom target throwing ToolExtensionException',
-        outputDir: '${BuiltInPlaceholders.outputDir}/custom_os',
+        description: 'Capturing build target.',
+        outputDir:
+            '${BuiltInPlaceholders.outputDir}/captured/${BuiltInPlaceholders.targetPlatform}/${BuiltInPlaceholders.buildMode}',
         targetPlatform: 'linux-x64',
       );
 
+  final SendPort _capturePort;
+
   @override
-  String get name => 'custom-os-bundle';
+  String get name => 'capturing-build';
 
   @override
   Future<ExtensionBuildResult> build(ExtensionBuildContext context) async {
-    throw const ToolExtensionException('Custom compiler missing.');
+    _capturePort.send(context.toMap());
+    return const ExtensionBuildResult();
   }
+}
+
+final class _CapturingAssembleTarget extends AssembleTarget {
+  const _CapturingAssembleTarget(this._capturePort, {this.targetName = 'capturing-assemble'})
+    : super(description: 'Capturing assemble target.', targetPlatform: 'linux-x64');
+
+  final SendPort _capturePort;
+  final String targetName;
+
+  @override
+  String get name => targetName;
+
+  @override
+  List<ExtensionSource> get inputs => <ExtensionSource>[
+    ExtensionSource.pattern('${BuiltInPlaceholders.projectDir}/pubspec.yaml'),
+  ];
+
+  @override
+  List<ExtensionSource> get outputs => <ExtensionSource>[
+    ExtensionSource.pattern('${BuiltInPlaceholders.outputDir}/captured.out'),
+  ];
+
+  @override
+  Future<void> build(ExtensionAssembleContext context) async {
+    _capturePort.send(context.toMap());
+  }
+}
+
+final class _CapturingBuildService extends BuildService {
+  _CapturingBuildService(
+    this._capturePort, {
+    this.assembleTargetNames = const <String>['capturing-assemble', 'capturing-assemble-2'],
+  });
+
+  final SendPort _capturePort;
+  final List<String> assembleTargetNames;
+
+  @override
+  List<BuildTarget> get buildTargets => <BuildTarget>[_CapturingBuildTarget(_capturePort)];
+
+  @override
+  List<AssembleTarget> get assembleTargets => <AssembleTarget>[
+    for (final String targetName in assembleTargetNames)
+      _CapturingAssembleTarget(_capturePort, targetName: targetName),
+  ];
+}
+
+ExtensionEntryPoint _createCapturingExtensionEntryPoint(SendPort capturePort) {
+  return (SendPort sendPort) {
+    ToolExtensionEntryPoint.run(
+      sendPort,
+      <ToolExtensionService>[_TestConfigService(), _CapturingBuildService(capturePort)],
+      extensionName: 'capturing_extension',
+      supportedPlatforms: const <String>{'linux'},
+    );
+  };
+}
+
+ExtensionEntryPoint _createSecondaryCapturingExtensionEntryPoint(SendPort capturePort) {
+  return (SendPort sendPort) {
+    ToolExtensionEntryPoint.run(
+      sendPort,
+      <ToolExtensionService>[
+        _SecondaryConfigService(),
+        _CapturingBuildService(
+          capturePort,
+          assembleTargetNames: const <String>['secondary-capturing-assemble'],
+        ),
+      ],
+      extensionName: 'secondary_extension',
+      supportedPlatforms: const <String>{'linux'},
+    );
+  };
 }
 
 final class _DomainErrorBuildService extends BuildService {
   @override
-  List<BuildTarget> get buildTargets => const <BuildTarget>[_DomainErrorBuildTarget()];
+  List<BuildTarget> get buildTargets => const <BuildTarget>[
+    _TestBuildTarget(
+      description: 'Custom target throwing ToolExtensionException',
+      errorMessage: 'Custom compiler missing.',
+      name: 'custom-os-bundle',
+      outputDir: '${BuiltInPlaceholders.outputDir}/custom_os',
+      shouldSucceed: false,
+    ),
+  ];
+
+  @override
+  List<AssembleTarget> get assembleTargets => const <AssembleTarget>[
+    _TestAssembleTarget(
+      description: 'Assemble target with failing config.',
+      name: 'config-error-assemble',
+    ),
+  ];
+}
+
+final class _FailingConfigService extends ConfigurationExtension {
+  @override
+  String get title => 'Failing Configuration';
+
+  @override
+  Future<List<FeatureFlag>> getFeatureFlags() async =>
+      throw const ToolExtensionException('Config backend unavailable.');
 }
 
 void _domainErrorBuildExtensionEntryPoint(SendPort sendPort) {
@@ -343,6 +545,52 @@ void _domainErrorBuildExtensionEntryPoint(SendPort sendPort) {
   );
 }
 
+void _failingConfigExtensionEntryPoint(SendPort sendPort) {
+  ToolExtensionEntryPoint.run(
+    sendPort,
+    <ToolExtensionService>[_FailingConfigService(), _DomainErrorBuildService()],
+    extensionName: 'failing_config_ext',
+    supportedPlatforms: const <String>{'linux'},
+  );
+}
+
+final class _FlakyConfigService extends ConfigurationExtension {
+  int _attempts = 0;
+
+  @override
+  String get title => 'Flaky Configuration';
+
+  @override
+  Future<List<ConfigOption>> getConfigurations() async {
+    _attempts += 1;
+    if (_attempts == 1) {
+      throw StateError('Transient RPC error');
+    }
+    return const <ConfigOption>[
+      ConfigOption(help: 'Flaky SDK path.', name: 'flaky-sdk', value: '/opt/flaky'),
+    ];
+  }
+}
+
+final class _FlakyConfigBuildService extends BuildService {
+  @override
+  List<AssembleTarget> get assembleTargets => const <AssembleTarget>[
+    _TestAssembleTarget(
+      description: 'Assemble target with flaky config.',
+      name: 'flaky-config-assemble',
+    ),
+  ];
+}
+
+void _flakyConfigExtensionEntryPoint(SendPort sendPort) {
+  ToolExtensionEntryPoint.run(
+    sendPort,
+    <ToolExtensionService>[_FlakyConfigService(), _FlakyConfigBuildService()],
+    extensionName: 'flaky_config_ext',
+    supportedPlatforms: const <String>{'linux'},
+  );
+}
+
 void main() {
   setUpAll(() {
     Cache.disableLocking();
@@ -350,98 +598,78 @@ void main() {
 
   group('Tool Extensions Build Integration - Disabled', () {
     test('ExtensionBuildManager.getBuildTargets() and getAssembleTargets() return empty lists when feature flag disabled', () async {
-      final logger = BufferLogger.test();
-      final featureFlags = TestFeatureFlags();
-      final manager = ExtensionManager(
-        hostPlatform: HostPlatform.linux_x64,
-        logger: logger,
+      final (
+        ExtensionManager manager,
+        ExtensionBuildManager buildManager,
+      ) = _createTestBuildManager(
         entryPoints: <ExtensionEntryPoint>[linuxExtensionEntryPoint],
-        featureFlags: featureFlags,
+        featureFlags: TestFeatureFlags(),
       );
-      final buildManager = ExtensionBuildManager(
-        extensionManager: manager,
-        featureFlags: featureFlags,
-        logger: logger,
-      );
+      addTearDown(manager.dispose);
 
-      final List<ExtensionBuildTarget> buildTargets = await buildManager.getBuildTargets();
-      expect(buildTargets, isEmpty);
-      final List<ExtensionAssembleTarget> assembleTargets = await buildManager.getAssembleTargets();
-      expect(assembleTargets, isEmpty);
-
-      await manager.dispose();
+      expect(await buildManager.getBuildTargets(), isEmpty);
+      expect(await buildManager.getAssembleTargets(), isEmpty);
     });
 
-    test(
-      'ExtensionBuildManager.build() and assemble() return failure when feature flag disabled',
-      () async {
-        final logger = BufferLogger.test();
-        final featureFlags = TestFeatureFlags();
-        final manager = ExtensionManager(
-          hostPlatform: HostPlatform.linux_x64,
-          logger: logger,
-          entryPoints: <ExtensionEntryPoint>[linuxExtensionEntryPoint],
-          featureFlags: featureFlags,
-        );
-        final buildManager = ExtensionBuildManager(
-          extensionManager: manager,
-          featureFlags: featureFlags,
-          logger: logger,
-        );
+    test('ExtensionBuildManager.build() and assemble() throw ToolExtensionException when feature flag disabled', () async {
+      final (
+        ExtensionManager manager,
+        ExtensionBuildManager buildManager,
+      ) = _createTestBuildManager(
+        entryPoints: <ExtensionEntryPoint>[linuxExtensionEntryPoint],
+        featureFlags: TestFeatureFlags(),
+      );
+      addTearDown(manager.dispose);
 
-        final ExtensionBuildResult buildResult = await buildManager.build(
-          buildMode: .debug,
-          flutterRoot: Uri.parse('/flutter'),
-          mainPath: 'lib/main.dart',
-          outputDir: Uri.parse('/build'),
-          projectRoot: Uri.parse('/'),
-          resolvedArtifacts: const <String, String>{},
-          targetName: 'custom-linux-build',
-        );
-        expect(buildResult.success, isFalse);
-        expect(buildResult.errorMessage, 'Tool extensions are disabled.');
+      await expectLater(
+        () => buildManager.build(context: _testBuildContext(), targetName: 'custom-linux-build'),
+        throwsA(
+          isA<ToolExtensionException>().having(
+            (ToolExtensionException e) => e.message,
+            'message',
+            'Tool extensions are disabled.',
+          ),
+        ),
+      );
 
-        final ExtensionBuildResult assembleResult = await buildManager.assemble(
-          buildDir: Uri.parse('/.dart_tool/flutter_build'),
-          buildMode: .debug,
-          flutterRoot: Uri.parse('/flutter'),
-          mainPath: 'lib/main.dart',
-          outputDir: Uri.parse('/build'),
-          projectRoot: Uri.parse('/'),
-          resolvedArtifacts: const <String, String>{},
+      await expectLater(
+        () => buildManager.assemble(
+          context: _testAssembleContext(),
           targetName: 'custom-linux-assemble-only-debug',
-        );
-        expect(assembleResult.success, isFalse);
-        expect(assembleResult.errorMessage, 'Tool extensions are disabled.');
-
-        await manager.dispose();
-      },
-    );
+        ),
+        throwsA(
+          isA<ToolExtensionException>().having(
+            (ToolExtensionException e) => e.message,
+            'message',
+            'Tool extensions are disabled.',
+          ),
+        ),
+      );
+    });
 
     test('BuildCommand does not include custom subcommands when feature flag disabled', () async {
       final logger = BufferLogger.test();
       final featureFlags = TestFeatureFlags();
-      final manager = ExtensionManager(
-        hostPlatform: HostPlatform.linux_x64,
-        logger: logger,
+      final (
+        ExtensionManager manager,
+        ExtensionBuildManager buildManager,
+      ) = _createTestBuildManager(
         entryPoints: <ExtensionEntryPoint>[linuxExtensionEntryPoint],
         featureFlags: featureFlags,
-      );
-      final buildManager = ExtensionBuildManager(
-        extensionManager: manager,
-        featureFlags: featureFlags,
         logger: logger,
       );
+      addTearDown(manager.dispose);
 
       final command = BuildCommand(
-        androidContext: FakeAndroidContext(),
-        appleContext: FakeAppleContext(),
-        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-        extensionBuildManager: buildManager,
-        featureFlags: featureFlags,
-        templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-        templateRenderer: FakeTemplateRenderer(),
-        toolContext: FakeToolContext(fs: MemoryFileSystem.test(), logger: logger),
+        context: TestBuildCommandContext(
+          buildSystem: TestBuildSystem.all(BuildResult(success: true)),
+          extensionBuildManager: buildManager,
+          featureFlags: featureFlags,
+          fs: MemoryFileSystem.test(),
+          logger: logger,
+          templateLocator: const TemplateLocator(flutterRoot: ''),
+          templateRenderer: FakeTemplateRenderer(),
+        ),
       );
 
       final CommandRunner<void> commandRunner = createTestCommandRunner(
@@ -457,8 +685,6 @@ void main() {
       }
 
       expect(command.subcommands.containsKey('custom-linux-build'), isFalse);
-
-      await manager.dispose();
     });
   });
 
@@ -469,25 +695,15 @@ void main() {
     setUp(() {
       fs = MemoryFileSystem.test();
       fs.directory('/flutter').createSync(recursive: true);
-      fs.file('/pubspec.yaml').createSync();
+      fs.file('/pubspec.yaml').writeAsStringSync('name: test_app\nversion: 2.4.6+88\n');
       fs.file('/lib/main.dart').createSync(recursive: true);
       cache = FakeCache(fileSystem: fs, flutterRoot: '/flutter');
     });
 
     test('ExtensionBuildManager.getBuildTargets() and getAssembleTargets() return custom targets when feature flag enabled', () async {
-      final logger = BufferLogger.test();
-      final featureFlags = TestFeatureFlags(isToolExtensionsEnabled: true);
-      final manager = ExtensionManager(
-        hostPlatform: HostPlatform.linux_x64,
-        logger: logger,
-        entryPoints: <ExtensionEntryPoint>[linuxExtensionEntryPoint],
-        featureFlags: featureFlags,
-      );
-      final buildManager = ExtensionBuildManager(
-        extensionManager: manager,
-        featureFlags: featureFlags,
-        logger: logger,
-      );
+      final (ExtensionManager manager, ExtensionBuildManager buildManager) =
+          _createTestBuildManager(entryPoints: <ExtensionEntryPoint>[linuxExtensionEntryPoint]);
+      addTearDown(manager.dispose);
 
       final List<ExtensionBuildTarget> buildTargets = await buildManager.getBuildTargets();
       expect(
@@ -506,198 +722,115 @@ void main() {
         assembleTargets.single.dependencies,
         equals(<String>['copy_assets', 'kernel_snapshot_program']),
       );
-
-      await manager.dispose();
     });
 
     test('ExtensionBuildManager.getBuildTargets() and getAssembleTargets() log warnings when querying targets from extension fails', () async {
       final logger = BufferLogger.test();
-      final featureFlags = TestFeatureFlags(isToolExtensionsEnabled: true);
-      final manager = ExtensionManager(
-        hostPlatform: HostPlatform.linux_x64,
-        logger: logger,
+      final (
+        ExtensionManager manager,
+        ExtensionBuildManager buildManager,
+      ) = _createTestBuildManager(
         entryPoints: <ExtensionEntryPoint>[_throwingQueryExtensionEntryPoint],
-        featureFlags: featureFlags,
-      );
-      final buildManager = ExtensionBuildManager(
-        extensionManager: manager,
-        featureFlags: featureFlags,
         logger: logger,
       );
+      addTearDown(manager.dispose);
 
-      final List<ExtensionBuildTarget> buildTargets = await buildManager.getBuildTargets();
-      expect(buildTargets, isEmpty);
+      expect(await buildManager.getBuildTargets(), isEmpty);
       expect(
         logger.warningText,
         contains('Failed to query build targets from extension "unknown_extension":'),
       );
 
-      final List<ExtensionAssembleTarget> assembleTargets = await buildManager.getAssembleTargets();
-      expect(assembleTargets, isEmpty);
+      expect(await buildManager.getAssembleTargets(), isEmpty);
       expect(
         logger.warningText,
         contains('Failed to query assemble targets from extension "unknown_extension":'),
       );
-
-      await manager.dispose();
     });
 
-    test('ExtensionBuildManager.build() and assemble() throw ArgumentError when directories are relative', () async {
-      final logger = BufferLogger.test();
-      final featureFlags = TestFeatureFlags(isToolExtensionsEnabled: true);
-      final manager = ExtensionManager(
-        hostPlatform: HostPlatform.linux_x64,
-        logger: logger,
-        entryPoints: <ExtensionEntryPoint>[linuxExtensionEntryPoint],
-        featureFlags: featureFlags,
-      );
-      final buildManager = ExtensionBuildManager(
-        extensionManager: manager,
-        featureFlags: featureFlags,
-        logger: logger,
-      );
+    test('ExtensionBuildManager.build() and assemble() throw ArgumentError when directories are invalid', () async {
+      final (ExtensionManager manager, ExtensionBuildManager buildManager) =
+          _createTestBuildManager(entryPoints: <ExtensionEntryPoint>[linuxExtensionEntryPoint]);
+      addTearDown(manager.dispose);
+
+      final invalidBuildContexts = <ExtensionBuildContext>[
+        _testBuildContext(projectRoot: Uri.parse('relative/path')),
+        _testBuildContext(projectRoot: Uri.parse('file:///no_trailing_slash')),
+        _testBuildContext(projectRoot: Uri.parse('https://example.com/project/')),
+        _testBuildContext(flutterRoot: Uri.parse('relative/flutter')),
+        _testBuildContext(outputDir: Uri.parse('relative/out')),
+        _testBuildContext(buildMode: .release, codeSizeDirectory: Uri.parse('file:///no_slash')),
+        _testBuildContext(buildMode: .release, splitDebugInfo: Uri.parse('file:///no_slash')),
+      ];
+      for (final context in invalidBuildContexts) {
+        await expectLater(
+          () => buildManager.build(context: context, targetName: 'custom-linux-build'),
+          throwsArgumentError,
+        );
+      }
+
+      final invalidAssembleContexts = <ExtensionAssembleContext>[
+        _testAssembleContext(buildDir: Uri.parse('relative/build')),
+        _testAssembleContext(buildDir: Uri.parse('file:///build_no_slash')),
+        _testAssembleContext(flutterRoot: Uri.parse('relative/flutter')),
+      ];
+      for (final context in invalidAssembleContexts) {
+        await expectLater(
+          () => buildManager.assemble(
+            context: context,
+            targetName: 'custom-linux-assemble-only-debug',
+          ),
+          throwsArgumentError,
+        );
+      }
+    });
+
+    test('ExtensionBuildManager.build() and assemble() throw ToolExtensionException for unknown target', () async {
+      final (ExtensionManager manager, ExtensionBuildManager buildManager) =
+          _createTestBuildManager(entryPoints: <ExtensionEntryPoint>[linuxExtensionEntryPoint]);
+      addTearDown(manager.dispose);
 
       await expectLater(
-        () => buildManager.build(
-          buildMode: .debug,
-          flutterRoot: Uri.parse('/flutter'),
-          mainPath: 'lib/main.dart',
-          outputDir: Uri.parse('/out'),
-          projectRoot: Uri.parse('relative/path'),
-          resolvedArtifacts: const <String, String>{},
-          targetName: 'custom-linux-build',
+        () => buildManager.build(context: _testBuildContext(), targetName: 'non-existent-target'),
+        throwsA(
+          isA<ToolExtensionException>().having(
+            (ToolExtensionException e) => e.message,
+            'message',
+            'No extension found to handle build target non-existent-target.',
+          ),
         ),
-        throwsArgumentError,
-      );
-
-      await expectLater(
-        () => buildManager.build(
-          buildMode: .debug,
-          flutterRoot: Uri.parse('relative/flutter'),
-          mainPath: 'lib/main.dart',
-          outputDir: Uri.parse('/out'),
-          projectRoot: Uri.parse('/'),
-          resolvedArtifacts: const <String, String>{},
-          targetName: 'custom-linux-build',
-        ),
-        throwsArgumentError,
-      );
-
-      await expectLater(
-        () => buildManager.build(
-          buildMode: .debug,
-          flutterRoot: Uri.parse('/flutter'),
-          mainPath: 'lib/main.dart',
-          outputDir: Uri.parse('relative/out'),
-          projectRoot: Uri.parse('/'),
-          resolvedArtifacts: const <String, String>{},
-          targetName: 'custom-linux-build',
-        ),
-        throwsArgumentError,
       );
 
       await expectLater(
         () => buildManager.assemble(
-          buildDir: Uri.parse('relative/build'),
-          buildMode: .debug,
-          flutterRoot: Uri.parse('/flutter'),
-          mainPath: 'lib/main.dart',
-          outputDir: Uri.parse('/out'),
-          projectRoot: Uri.parse('/'),
-          resolvedArtifacts: const <String, String>{},
-          targetName: 'custom-linux-assemble-only-debug',
-        ),
-        throwsArgumentError,
-      );
-
-      await expectLater(
-        () => buildManager.assemble(
-          buildDir: Uri.parse('/build'),
-          buildMode: .debug,
-          flutterRoot: Uri.parse('relative/flutter'),
-          mainPath: 'lib/main.dart',
-          outputDir: Uri.parse('/out'),
-          projectRoot: Uri.parse('/'),
-          resolvedArtifacts: const <String, String>{},
-          targetName: 'custom-linux-assemble-only-debug',
-        ),
-        throwsArgumentError,
-      );
-
-      await manager.dispose();
-    });
-
-    test(
-      'ExtensionBuildManager.build() and assemble() return failure for unknown target',
-      () async {
-        final logger = BufferLogger.test();
-        final featureFlags = TestFeatureFlags(isToolExtensionsEnabled: true);
-        final manager = ExtensionManager(
-          hostPlatform: HostPlatform.linux_x64,
-          logger: logger,
-          entryPoints: <ExtensionEntryPoint>[linuxExtensionEntryPoint],
-          featureFlags: featureFlags,
-        );
-        final buildManager = ExtensionBuildManager(
-          extensionManager: manager,
-          featureFlags: featureFlags,
-          logger: logger,
-        );
-
-        final ExtensionBuildResult buildResult = await buildManager.build(
-          buildMode: .debug,
-          flutterRoot: Uri.parse('/flutter'),
-          mainPath: 'lib/main.dart',
-          outputDir: Uri.parse('/out'),
-          projectRoot: Uri.parse('/'),
-          resolvedArtifacts: const <String, String>{},
-          targetName: 'non-existent-target',
-        );
-        expect(buildResult.success, isFalse);
-        expect(
-          buildResult.errorMessage,
-          'No extension found to handle build target non-existent-target.',
-        );
-
-        final ExtensionBuildResult assembleResult = await buildManager.assemble(
-          buildDir: Uri.parse('/build'),
-          buildMode: .debug,
-          flutterRoot: Uri.parse('/flutter'),
-          mainPath: 'lib/main.dart',
-          outputDir: Uri.parse('/out'),
-          projectRoot: Uri.parse('/'),
-          resolvedArtifacts: const <String, String>{},
+          context: _testAssembleContext(),
           targetName: 'non-existent-assemble-target',
-        );
-        expect(assembleResult.success, isFalse);
-        expect(
-          assembleResult.errorMessage,
-          'No extension found to handle assemble target non-existent-assemble-target.',
-        );
-
-        await manager.dispose();
-      },
-    );
+        ),
+        throwsA(
+          isA<ToolExtensionException>().having(
+            (ToolExtensionException e) => e.message,
+            'message',
+            'No extension found to handle assemble target non-existent-assemble-target.',
+          ),
+        ),
+      );
+    });
 
     test(
       'ExtensionBuildManager deduplicates targets across multiple extension entrypoints in order',
       () async {
         final logger = BufferLogger.test();
-        final featureFlags = TestFeatureFlags(isToolExtensionsEnabled: true);
-        final manager = ExtensionManager(
-          hostPlatform: HostPlatform.linux_x64,
-          logger: logger,
+        final (
+          ExtensionManager manager,
+          ExtensionBuildManager buildManager,
+        ) = _createTestBuildManager(
           entryPoints: <ExtensionEntryPoint>[
             _firstDuplicateExtensionEntryPoint,
             _secondDuplicateExtensionEntryPoint,
           ],
-          featureFlags: featureFlags,
-        );
-        final buildManager = ExtensionBuildManager(
-          extensionManager: manager,
-          featureFlags: featureFlags,
           logger: logger,
         );
+        addTearDown(manager.dispose);
 
         final List<ExtensionBuildTarget> buildTargets = await buildManager.getBuildTargets();
         expect(buildTargets, hasLength(1));
@@ -712,15 +845,10 @@ void main() {
         );
 
         final ExtensionBuildResult buildResult = await buildManager.build(
-          buildMode: .debug,
-          flutterRoot: Uri.parse('/flutter'),
-          mainPath: 'lib/main.dart',
-          outputDir: Uri.parse('/out'),
-          projectRoot: Uri.parse('/'),
-          resolvedArtifacts: const <String, String>{},
+          context: _testBuildContext(),
           targetName: 'shared-target',
         );
-        expect(buildResult.success, isTrue);
+        expect(buildResult, const ExtensionBuildResult());
 
         final List<ExtensionAssembleTarget> assembleTargets = await buildManager
             .getAssembleTargets();
@@ -735,19 +863,10 @@ void main() {
           ),
         );
 
-        final ExtensionBuildResult assembleResult = await buildManager.assemble(
-          buildDir: Uri.parse('/build'),
-          buildMode: .debug,
-          flutterRoot: Uri.parse('/flutter'),
-          mainPath: 'lib/main.dart',
-          outputDir: Uri.parse('/out'),
-          projectRoot: Uri.parse('/'),
-          resolvedArtifacts: const <String, String>{},
+        await buildManager.assemble(
+          context: _testAssembleContext(),
           targetName: 'shared-assemble-target',
         );
-        expect(assembleResult.success, isTrue);
-
-        await manager.dispose();
       },
     );
 
@@ -755,29 +874,22 @@ void main() {
       'ExtensionBuildManager logs warning when extension returns invalid build target name',
       () async {
         final logger = BufferLogger.test();
-        final featureFlags = TestFeatureFlags(isToolExtensionsEnabled: true);
-        final manager = ExtensionManager(
-          hostPlatform: HostPlatform.linux_x64,
-          logger: logger,
+        final (
+          ExtensionManager manager,
+          ExtensionBuildManager buildManager,
+        ) = _createTestBuildManager(
           entryPoints: <ExtensionEntryPoint>[_invalidTargetBuildExtensionEntryPoint],
-          featureFlags: featureFlags,
-        );
-        final buildManager = ExtensionBuildManager(
-          extensionManager: manager,
-          featureFlags: featureFlags,
           logger: logger,
         );
+        addTearDown(manager.dispose);
 
-        final List<ExtensionBuildTarget> targets = await buildManager.getBuildTargets();
-        expect(targets, isEmpty);
+        expect(await buildManager.getBuildTargets(), isEmpty);
         expect(
           logger.warningText,
           contains(
             'Failed to query build targets from extension "invalid_target_extension": FormatException: Invalid "name" field: "Invalid-Name".',
           ),
         );
-
-        await manager.dispose();
       },
     );
 
@@ -786,32 +898,30 @@ void main() {
       () async {
         final logger = BufferLogger.test();
         final featureFlags = TestFeatureFlags(isToolExtensionsEnabled: true);
-        final manager = ExtensionManager(
-          hostPlatform: HostPlatform.linux_x64,
-          logger: logger,
+        final (
+          ExtensionManager manager,
+          ExtensionBuildManager buildManager,
+        ) = _createTestBuildManager(
           entryPoints: <ExtensionEntryPoint>[_succeedingBuildExtensionEntryPoint],
           featureFlags: featureFlags,
-        );
-        final buildManager = ExtensionBuildManager(
-          extensionManager: manager,
-          featureFlags: featureFlags,
           logger: logger,
         );
+        addTearDown(manager.dispose);
+        final fakeArtifactManager = FakeExtensionArtifactManager();
 
         final command = BuildCommand(
-          androidContext: FakeAndroidContext(),
-          appleContext: FakeAppleContext(),
-          buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-          extensionBuildManager: buildManager,
-          featureFlags: featureFlags,
-          templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-          templateRenderer: FakeTemplateRenderer(),
-          toolContext: FakeToolContext(
+          context: TestBuildCommandContext(
             artifacts: Artifacts.test(fileSystem: fs),
+            buildSystem: TestBuildSystem.all(BuildResult(success: true)),
             cache: cache,
+            extensionArtifactManager: fakeArtifactManager,
+            extensionBuildManager: buildManager,
+            featureFlags: featureFlags,
             fs: fs,
             logger: logger,
             processManager: FakeProcessManager.any(),
+            templateLocator: const TemplateLocator(flutterRoot: ''),
+            templateRenderer: FakeTemplateRenderer(),
           ),
         );
 
@@ -828,25 +938,24 @@ void main() {
         expect(command.subcommands.containsKey('custom-hermetic-build'), isTrue);
         expect(command.subcommands.containsKey('custom-agnostic-build'), isTrue);
         expect(command.subcommands.containsKey('custom-hermetic-assemble-only'), isFalse);
-
-        await manager.dispose();
+        expect(fakeArtifactManager.ensureArtifactsDownloadedCalled, isTrue);
+        expect(fakeArtifactManager.requestedArtifactNames, isEmpty);
+        expect(fakeArtifactManager.requestedExtensionName, 'hermetic_build_ext');
       },
     );
 
     test('AssembleCommand lazily queries extensions only for non-default targets and resolves dependencies', () async {
       final logger = BufferLogger.test();
       final featureFlags = TestFeatureFlags(isToolExtensionsEnabled: true);
-      final manager = ExtensionManager(
-        hostPlatform: HostPlatform.linux_x64,
-        logger: logger,
+      final (
+        ExtensionManager manager,
+        ExtensionBuildManager buildManager,
+      ) = _createTestBuildManager(
         entryPoints: <ExtensionEntryPoint>[linuxExtensionEntryPoint],
         featureFlags: featureFlags,
-      );
-      final buildManager = ExtensionBuildManager(
-        extensionManager: manager,
-        featureFlags: featureFlags,
         logger: logger,
       );
+      addTearDown(manager.dispose);
 
       Target? builtTarget;
       final toolContext = FakeToolContext(
@@ -858,17 +967,17 @@ void main() {
       );
 
       final defaultCommand = AssembleCommand(
-        androidContext: FakeAndroidContext(),
-        buildSystem: TestBuildSystem.all(BuildResult(success: true), (
-          Target target,
-          Environment environment,
-        ) {
-          builtTarget = target;
-        }),
-        extensionBuildManager: buildManager,
-        featureFlags: featureFlags,
-        toolContext: toolContext,
-        xcode: null,
+        context: TestAssembleCommandContext(
+          buildSystem: TestBuildSystem.all(BuildResult(success: true), (
+            Target target,
+            Environment environment,
+          ) {
+            builtTarget = target;
+          }),
+          extensionBuildManager: buildManager,
+          featureFlags: featureFlags,
+          toolContext: toolContext,
+        ),
       );
       final CommandRunner<void> defaultRunner = createTestCommandRunner(defaultCommand);
       await defaultRunner.run(<String>[
@@ -885,17 +994,17 @@ void main() {
       expect(buildManager.cachedAssembleTargets, isEmpty);
 
       final customCommand = AssembleCommand(
-        androidContext: FakeAndroidContext(),
-        buildSystem: TestBuildSystem.all(BuildResult(success: true), (
-          Target target,
-          Environment environment,
-        ) {
-          builtTarget = target;
-        }),
-        extensionBuildManager: buildManager,
-        featureFlags: featureFlags,
-        toolContext: toolContext,
-        xcode: null,
+        context: TestAssembleCommandContext(
+          buildSystem: TestBuildSystem.all(BuildResult(success: true), (
+            Target target,
+            Environment environment,
+          ) {
+            builtTarget = target;
+          }),
+          extensionBuildManager: buildManager,
+          featureFlags: featureFlags,
+          toolContext: toolContext,
+        ),
       );
       final CommandRunner<void> customRunner = createTestCommandRunner(customCommand);
       await customRunner.run(<String>[
@@ -913,42 +1022,38 @@ void main() {
         builtTarget!.dependencies.map((Target t) => t.name),
         equals(<String>['copy_assets', 'kernel_snapshot_program']),
       );
-
-      await manager.dispose();
     });
 
     test('AssembleCommand executes extension target through FlutterBuildSystem', () async {
       final logger = BufferLogger.test();
       final featureFlags = TestFeatureFlags(isToolExtensionsEnabled: true);
-      final manager = ExtensionManager(
-        hostPlatform: HostPlatform.linux_x64,
-        logger: logger,
+      final (
+        ExtensionManager manager,
+        ExtensionBuildManager buildManager,
+      ) = _createTestBuildManager(
         entryPoints: <ExtensionEntryPoint>[_succeedingBuildExtensionEntryPoint],
         featureFlags: featureFlags,
-      );
-      final buildManager = ExtensionBuildManager(
-        extensionManager: manager,
-        featureFlags: featureFlags,
         logger: logger,
       );
+      addTearDown(manager.dispose);
       final buildSystem = FlutterBuildSystem(
         fileSystem: fs,
         logger: logger,
         platform: FakePlatform(),
       );
       final command = AssembleCommand(
-        androidContext: FakeAndroidContext(),
-        buildSystem: buildSystem,
-        extensionBuildManager: buildManager,
-        featureFlags: featureFlags,
-        toolContext: FakeToolContext(
-          artifacts: Artifacts.test(fileSystem: fs),
-          cache: Cache.test(processManager: FakeProcessManager.any()),
-          fs: fs,
-          logger: logger,
-          processManager: FakeProcessManager.any(),
+        context: TestAssembleCommandContext(
+          buildSystem: buildSystem,
+          extensionBuildManager: buildManager,
+          featureFlags: featureFlags,
+          toolContext: FakeToolContext(
+            artifacts: Artifacts.test(fileSystem: fs),
+            cache: Cache.test(processManager: FakeProcessManager.any()),
+            fs: fs,
+            logger: logger,
+            processManager: FakeProcessManager.any(),
+          ),
         ),
-        xcode: null,
       );
       final CommandRunner<void> runner = createTestCommandRunner(command);
 
@@ -963,38 +1068,73 @@ void main() {
 
       expect(logger.traceText, contains('build succeeded.'));
       expect(fs.directory('/out').existsSync(), isTrue);
-
-      await manager.dispose();
     });
 
-    test('ExtensionBuildSubCommand forwards flutterRoot, outputDir, and resolvedArtifacts in build parameters', () async {
+    test('ExtensionBuildSubCommand forwards absolute mainPath, manifest buildName/buildNumber, flutterRoot, outputDir, and resolvedArtifacts', () async {
       final fakeBuildManager = _RecordingExtensionBuildManager();
+      final fakeArtifactManager = FakeExtensionArtifactManager(
+        downloadedArtifacts: const <String, ResolvedExtensionArtifact>{
+          'custom-ext-artifact': ResolvedExtensionArtifact(path: '/cache/custom-ext-artifact'),
+          'genSnapshot': ResolvedExtensionArtifact(path: '/cache/shadowed-gen-snapshot'),
+          'undeclared-artifact': ResolvedExtensionArtifact(path: '/cache/undeclared'),
+        },
+      );
       final target = ExtensionBuildTarget(
+        artifacts: const <ExtensionArtifact>{
+          BuiltInArtifacts.genSnapshot,
+          ExtensionArtifact('custom-ext-artifact'),
+        },
         description: 'Custom hermetic build target.',
         name: 'custom-hermetic-build',
         outputDir:
             '${BuiltInPlaceholders.outputDir}/custom/${BuiltInPlaceholders.targetPlatform}/${BuiltInPlaceholders.buildMode}',
         targetPlatform: 'linux-x64',
       );
-
+      final toolContext = FakeToolContext(cache: cache, fs: fs, logger: BufferLogger.test());
+      final featureFlags = TestFeatureFlags(isToolExtensionsEnabled: true);
       final subCommand = ExtensionBuildSubCommand(
-        buildManager: fakeBuildManager,
         target: target,
-        toolContext: FakeToolContext(cache: cache, fs: fs, logger: BufferLogger.test()),
+        context: TestBuildCommandContext(
+          cache: cache,
+          extensionArtifactManager: fakeArtifactManager,
+          extensionBuildManager: fakeBuildManager,
+          fs: fs,
+          logger: BufferLogger.test(),
+        ),
         verboseHelp: false,
       );
 
-      final FlutterCommandResult result = await subCommand.runCommand();
-      expect(result.exitStatus, ExitStatus.success);
-
-      expect(fakeBuildManager.lastBuildArgs, isNotNull);
-      expect(fakeBuildManager.lastBuildArgs!['targetName'], equals('custom-hermetic-build'));
-      expect(fakeBuildManager.lastBuildArgs!['flutterRoot'], equals(fs.directory('/flutter').uri));
+      await createTestCommandRunner(
+        subCommand,
+        null,
+        toolContext,
+        featureFlags,
+      ).run(<String>['custom-hermetic-build', '--no-pub']);
+      expect(fakeArtifactManager.ensureArtifactsDownloadedCalled, isTrue);
       expect(
-        fakeBuildManager.lastBuildArgs!['outputDir'],
+        fakeArtifactManager.requestedArtifactNames,
+        equals(const <String>{'custom-ext-artifact'}),
+      );
+      expect(fakeArtifactManager.requestedExtensionName, 'unknown_extension');
+      expect(fakeArtifactManager.requestedTargetPlatforms, equals(const <String>{'linux-x64'}));
+
+      expect(fakeBuildManager.lastBuildContext, isNotNull);
+      expect(fakeBuildManager.lastTargetName, equals('custom-hermetic-build'));
+      expect(fakeBuildManager.lastBuildContext!.mainPath, equals('/lib/main.dart'));
+      expect(fakeBuildManager.lastBuildContext!.buildName, equals('2.4.6'));
+      expect(fakeBuildManager.lastBuildContext!.buildNumber, equals('88'));
+      expect(fakeBuildManager.lastBuildContext!.flutterRoot, equals(fs.directory('/flutter').uri));
+      expect(
+        fakeBuildManager.lastBuildContext!.outputDir,
         equals(fs.directory('/build/custom/linux-x64/release').uri),
       );
-      expect(fakeBuildManager.lastBuildArgs!['resolvedArtifacts'], isA<Map<String, String>>());
+      expect(
+        fakeBuildManager.lastBuildContext!.resolvedArtifacts,
+        equals(const <String, String>{
+          'custom-ext-artifact': '/cache/custom-ext-artifact',
+          'genSnapshot': 'Artifact.genSnapshot.TargetPlatform.linux_x64.release',
+        }),
+      );
     });
 
     test('ExtensionBuildSubCommand resolves {OUTPUT_DIR} using custom build-dir from Config', () async {
@@ -1007,22 +1147,33 @@ void main() {
         targetPlatform: 'linux-x64',
       );
       final config = Config.test()..setValue('build-dir', 'custom_build_root');
+      final toolContext = FakeToolContext(
+        cache: cache,
+        config: config,
+        fs: fs,
+        logger: BufferLogger.test(),
+      );
+      final featureFlags = TestFeatureFlags(isToolExtensionsEnabled: true);
       final subCommand = ExtensionBuildSubCommand(
-        buildManager: buildManager,
         target: target,
-        toolContext: FakeToolContext(
+        context: TestBuildCommandContext(
           cache: cache,
           config: config,
+          extensionBuildManager: buildManager,
           fs: fs,
           logger: BufferLogger.test(),
         ),
         verboseHelp: false,
       );
 
-      final FlutterCommandResult result = await subCommand.runCommand();
-      expect(result.exitStatus, ExitStatus.success);
+      await createTestCommandRunner(
+        subCommand,
+        null,
+        toolContext,
+        featureFlags,
+      ).run(<String>['custom-hermetic-build', '--no-pub']);
       expect(
-        buildManager.lastBuildArgs!['outputDir'],
+        buildManager.lastBuildContext!.outputDir,
         equals(fs.directory('/custom_build_root/custom/linux-x64/release').uri),
       );
     });
@@ -1037,15 +1188,26 @@ void main() {
           outputDir: '${BuiltInPlaceholders.buildDir}/custom',
           targetPlatform: 'linux-x64',
         );
+        final toolContext = FakeToolContext(cache: cache, fs: fs, logger: BufferLogger.test());
+        final featureFlags = TestFeatureFlags(isToolExtensionsEnabled: true);
         final subCommand = ExtensionBuildSubCommand(
-          buildManager: buildManager,
           target: target,
-          toolContext: FakeToolContext(cache: cache, fs: fs, logger: BufferLogger.test()),
+          context: TestBuildCommandContext(
+            cache: cache,
+            extensionBuildManager: buildManager,
+            fs: fs,
+            logger: BufferLogger.test(),
+          ),
           verboseHelp: false,
         );
 
         await expectLater(
-          subCommand.runCommand(),
+          () => createTestCommandRunner(
+            subCommand,
+            null,
+            toolContext,
+            featureFlags,
+          ).run(<String>['custom-hermetic-build', '--no-pub']),
           throwsToolExit(
             message: 'Unsupported placeholder "{BUILD_DIR}" in outputDir "{BUILD_DIR}/custom" for build target "custom-hermetic-build".',
           ),
@@ -1056,32 +1218,28 @@ void main() {
     test('BuildCommand preserves built-in subcommands on collision and throws ToolExit on failed extension build', () async {
       final logger = BufferLogger.test();
       final featureFlags = TestFeatureFlags(isToolExtensionsEnabled: true);
-      final manager = ExtensionManager(
-        hostPlatform: HostPlatform.linux_x64,
-        logger: logger,
+      final (
+        ExtensionManager manager,
+        ExtensionBuildManager buildManager,
+      ) = _createTestBuildManager(
         entryPoints: <ExtensionEntryPoint>[_failingBuildExtensionEntryPoint],
         featureFlags: featureFlags,
-      );
-      final buildManager = ExtensionBuildManager(
-        extensionManager: manager,
-        featureFlags: featureFlags,
         logger: logger,
       );
+      addTearDown(manager.dispose);
 
       final command = BuildCommand(
-        androidContext: FakeAndroidContext(),
-        appleContext: FakeAppleContext(),
-        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-        extensionBuildManager: buildManager,
-        featureFlags: featureFlags,
-        templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-        templateRenderer: FakeTemplateRenderer(),
-        toolContext: FakeToolContext(
+        context: TestBuildCommandContext(
           artifacts: Artifacts.test(fileSystem: fs),
+          buildSystem: TestBuildSystem.all(BuildResult(success: true)),
           cache: cache,
+          extensionBuildManager: buildManager,
+          featureFlags: featureFlags,
           fs: fs,
           logger: logger,
           processManager: FakeProcessManager.any(),
+          templateLocator: const TemplateLocator(flutterRoot: ''),
+          templateRenderer: FakeTemplateRenderer(),
         ),
       );
 
@@ -1102,7 +1260,9 @@ void main() {
       await expectLater(
         () => commandRunner.run(<String>['build', 'unsupported-artifact-build', '--no-pub']),
         throwsToolExit(
-          message: 'Unsupported artifact "unsupported-artifact" requested by a tool extension.',
+          message:
+              'Requested artifact "unsupported-artifact" is not a built-in artifact and was not '
+              "provided by the extension's ArtifactService for this host and target platform.",
         ),
       );
 
@@ -1115,29 +1275,29 @@ void main() {
       expect(command.subcommands['bundle'], isA<BuildBundleCommand>());
 
       final assembleCommand = AssembleCommand(
-        androidContext: FakeAndroidContext(),
-        buildSystem: TestBuildSystem.all(BuildResult(success: true), (
-          Target target,
-          Environment environment,
-        ) {
-          target.dependencies;
-          if (target is CompositeTarget) {
-            final Target customTarget = target.dependencies.firstWhere(
-              (Target t) => t.name == 'custom-assemble-target',
-            );
-            expect(customTarget.depfiles, equals(<String>['custom_assemble.d']));
-          }
-        }),
-        extensionBuildManager: buildManager,
-        featureFlags: featureFlags,
-        toolContext: FakeToolContext(
-          artifacts: Artifacts.test(fileSystem: fs),
-          cache: Cache.test(processManager: FakeProcessManager.any()),
-          fs: fs,
-          logger: logger,
-          processManager: FakeProcessManager.any(),
+        context: TestAssembleCommandContext(
+          buildSystem: TestBuildSystem.all(BuildResult(success: true), (
+            Target target,
+            Environment environment,
+          ) {
+            target.dependencies;
+            if (target is CompositeTarget) {
+              final Target customTarget = target.dependencies.firstWhere(
+                (Target t) => t.name == 'custom-assemble-target',
+              );
+              expect(customTarget.depfiles, equals(<String>['custom_assemble.d']));
+            }
+          }),
+          extensionBuildManager: buildManager,
+          featureFlags: featureFlags,
+          toolContext: FakeToolContext(
+            artifacts: Artifacts.test(fileSystem: fs),
+            cache: Cache.test(processManager: FakeProcessManager.any()),
+            fs: fs,
+            logger: logger,
+            processManager: FakeProcessManager.any(),
+          ),
         ),
-        xcode: null,
       );
       final CommandRunner<void> assembleRunner = createTestCommandRunner(
         assembleCommand,
@@ -1176,39 +1336,33 @@ void main() {
               'It might not be registered.',
         ),
       );
-
-      await manager.dispose();
     });
 
     test('BuildCommand includes custom subcommand in help when feature flag enabled', () async {
       final logger = BufferLogger.test();
       final featureFlags = TestFeatureFlags(isToolExtensionsEnabled: true);
-      final manager = ExtensionManager(
-        hostPlatform: HostPlatform.linux_x64,
-        logger: logger,
+      final (
+        ExtensionManager manager,
+        ExtensionBuildManager buildManager,
+      ) = _createTestBuildManager(
         entryPoints: <ExtensionEntryPoint>[linuxExtensionEntryPoint],
         featureFlags: featureFlags,
-      );
-      final buildManager = ExtensionBuildManager(
-        extensionManager: manager,
-        featureFlags: featureFlags,
         logger: logger,
       );
+      addTearDown(manager.dispose);
 
       final command = BuildCommand(
-        androidContext: FakeAndroidContext(),
-        appleContext: FakeAppleContext(),
-        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-        extensionBuildManager: buildManager,
-        featureFlags: featureFlags,
-        templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-        templateRenderer: FakeTemplateRenderer(),
-        toolContext: FakeToolContext(
+        context: TestBuildCommandContext(
           artifacts: Artifacts.test(fileSystem: fs),
+          buildSystem: TestBuildSystem.all(BuildResult(success: true)),
           cache: cache,
+          extensionBuildManager: buildManager,
+          featureFlags: featureFlags,
           fs: fs,
           logger: logger,
           processManager: FakeProcessManager.any(),
+          templateLocator: const TemplateLocator(flutterRoot: ''),
+          templateRenderer: FakeTemplateRenderer(),
         ),
       );
 
@@ -1222,18 +1376,539 @@ void main() {
       await commandRunner.run(<String>['build', '-h']);
 
       expect(command.subcommands.containsKey('custom-linux-build'), isTrue);
-
-      await manager.dispose();
     });
 
-    test('ExtensionBuildManager.build returns failed ExtensionBuildResult when build target throws ToolExtensionException', () async {
+    test(
+      'BuildCommand registers and runs extension subcommand when extensionArtifactManager is null',
+      () async {
+        final logger = BufferLogger.test();
+        final featureFlags = TestFeatureFlags(isToolExtensionsEnabled: true);
+        final manager = ExtensionManager(
+          entryPoints: <ExtensionEntryPoint>[_succeedingBuildExtensionEntryPoint],
+          featureFlags: featureFlags,
+          toolContext: FakeToolContext(logger: logger),
+        );
+        addTearDown(manager.dispose);
+        final buildManager = ExtensionBuildManager(
+          extensionManager: manager,
+          featureFlags: featureFlags,
+          logger: logger,
+        );
+
+        final command = BuildCommand(
+          context: TestBuildCommandContext(
+            artifacts: Artifacts.test(fileSystem: fs),
+            buildSystem: TestBuildSystem.all(BuildResult(success: true)),
+            cache: cache,
+            extensionBuildManager: buildManager,
+            featureFlags: featureFlags,
+            fs: fs,
+            logger: logger,
+            processManager: FakeProcessManager.any(),
+            templateLocator: const TemplateLocator(flutterRoot: ''),
+            templateRenderer: FakeTemplateRenderer(),
+          ),
+        );
+
+        final CommandRunner<void> commandRunner = createTestCommandRunner(
+          command,
+          null,
+          null,
+          featureFlags,
+        );
+
+        await commandRunner.run(<String>['build', 'custom-hermetic-build', '--no-pub']);
+        expect(command.subcommands.containsKey('custom-hermetic-build'), isTrue);
+      },
+    );
+
+    test(
+      'ExtensionBuildSubCommand forwards full ExtensionBuildContext and extension configuration',
+      () async {
+        final captureReceivePort = ReceivePort();
+        addTearDown(captureReceivePort.close);
+        final capturedContexts = <ExtensionBuildContext>[];
+        captureReceivePort.listen((Object? message) {
+          if (message case final Map<String, Object?> map) {
+            capturedContexts.add(ExtensionBuildContext.fromJson(map));
+          }
+        });
+
+        final logger = BufferLogger.test();
+        final config = Config.test()..setValue('legacy-custom-embedder-sdk', '/opt/legacy-sdk');
+        ExtensionConfiguration.setSettingValue(
+          config,
+          'enable-custom-embedder',
+          true,
+          extensionName: 'capturing_extension',
+        );
+        final platform = FakePlatform(
+          environment: const <String, String>{'CUSTOM_EMBEDDER_ENABLED': 'false'},
+        );
+        final featureFlags = TestFeatureFlags(isToolExtensionsEnabled: true);
+        final (
+          ExtensionManager manager,
+          ExtensionBuildManager buildManager,
+        ) = _createTestBuildManager(
+          config: config,
+          entryPoints: <ExtensionEntryPoint>[
+            _createCapturingExtensionEntryPoint(captureReceivePort.sendPort),
+          ],
+          featureFlags: featureFlags,
+          logger: logger,
+          platform: platform,
+        );
+        addTearDown(manager.dispose);
+        final toolContext = FakeToolContext(
+          artifacts: Artifacts.test(fileSystem: fs),
+          cache: Cache.test(processManager: FakeProcessManager.any()),
+          config: config,
+          fs: fs,
+          logger: logger,
+          processManager: FakeProcessManager.any(),
+        );
+
+        final ExtensionBuildTarget target = (await buildManager.getBuildTargets()).singleWhere(
+          (ExtensionBuildTarget t) => t.name == 'capturing-build',
+        );
+        final subCommand = ExtensionBuildSubCommand(
+          target: target,
+          context: TestBuildCommandContext(
+            extensionBuildManager: buildManager,
+            toolContext: toolContext,
+          ),
+          verboseHelp: false,
+        );
+
+        final CommandRunner<void> commandRunner = createTestCommandRunner(
+          subCommand,
+          null,
+          toolContext,
+          featureFlags,
+        );
+        await commandRunner.run(<String>[
+          'capturing-build',
+          '--no-pub',
+          '--release',
+          '--build-name=3.4.5',
+          '--build-number=12',
+          '--dart-define=ENV=prod',
+          '--obfuscate',
+          '--split-debug-info=rel_symbols',
+          '--extra-front-end-options=--fe1,--fe2',
+          '--extra-gen-snapshot-options=--gs1',
+          '--no-tree-shake-icons',
+          '--no-track-widget-creation',
+        ]);
+
+        expect(capturedContexts, hasLength(1));
+        final ExtensionBuildContext captured = capturedContexts.single;
+        expect(captured.buildMode, BuildMode.release);
+        expect(captured.mainPath, '/lib/main.dart');
+        expect(captured.targetPlatform, 'linux-x64');
+        expect(captured.outputDir, fs.directory('/build/captured/linux-x64/release').uri);
+        expect(captured.flavor, isNull);
+        expect(captured.buildName, '3.4.5');
+        expect(captured.buildNumber, '12');
+        expect(captured.dartDefines, containsPair('ENV', 'prod'));
+        expect(captured.dartObfuscation, isTrue);
+        expect(captured.splitDebugInfo, Uri.parse('file:///rel_symbols/'));
+        expect(captured.codeSizeDirectory, isNull);
+        expect(captured.extraFrontEndOptions, equals(const <String>['--fe1', '--fe2']));
+        expect(captured.extraGenSnapshotOptions, equals(const <String>['--gs1']));
+        expect(captured.treeShakeIcons, isFalse);
+        expect(captured.trackWidgetCreation, isFalse);
+        expect(captured.targetDeviceId, isNull);
+        // FeatureFlag honors environmentOverride over namespaced config;
+        // ConfigOption falls back to legacy top-level alias and omits unset keys.
+        expect(
+          captured.configuration,
+          equals(const <String, Object?>{
+            'enable-custom-embedder': false,
+            'custom-embedder-sdk': '/opt/legacy-sdk',
+          }),
+        );
+
+        // Namespaced extension setting overrides legacy alias.
+        ExtensionConfiguration.setSettingValue(
+          config,
+          'custom-embedder-sdk',
+          '/opt/custom-sdk',
+          extensionName: 'capturing_extension',
+          aliases: const <String>['legacy-custom-embedder-sdk'],
+        );
+
+        // Omitting --build-name/--build-number falls back to pubspec.yaml manifest.
+        await commandRunner.run(<String>['capturing-build', '--no-pub', '--release']);
+        expect(capturedContexts, hasLength(2));
+        expect(capturedContexts[1].buildName, '2.4.6');
+        expect(capturedContexts[1].buildNumber, '88');
+        expect(capturedContexts[1].trackWidgetCreation, isFalse);
+        expect(capturedContexts[1].treeShakeIcons, isTrue);
+        expect(capturedContexts[1].configuration['custom-embedder-sdk'], '/opt/custom-sdk');
+
+        await commandRunner.run(<String>[
+          '-d',
+          'custom-device-1',
+          'capturing-build',
+          '--no-pub',
+          '--debug',
+        ]);
+        expect(capturedContexts, hasLength(3));
+        expect(capturedContexts[2].targetDeviceId, 'custom-device-1');
+        expect(capturedContexts[2].trackWidgetCreation, isTrue);
+        expect(capturedContexts[2].treeShakeIcons, isFalse);
+
+        // Profile mode tracks widget creation (matching KernelSnapshot) and tree-shakes icons.
+        await commandRunner.run(<String>['capturing-build', '--no-pub', '--profile']);
+        expect(capturedContexts, hasLength(4));
+        expect(capturedContexts[3].trackWidgetCreation, isTrue);
+        expect(capturedContexts[3].treeShakeIcons, isTrue);
+      },
+    );
+
+    test('AssembleCommand hashes extension configuration into Environment.defines and isolates configurations across multiple extensions', () async {
+      final captureReceivePort = ReceivePort();
+      addTearDown(captureReceivePort.close);
+      final capturedAssembleContexts = <ExtensionAssembleContext>[];
+      captureReceivePort.listen((Object? message) {
+        if (message case final Map<String, Object?> map) {
+          capturedAssembleContexts.add(ExtensionAssembleContext.fromJson(map));
+        }
+      });
+
+      final logger = BufferLogger.test();
+      final config = Config.test();
+      ExtensionConfiguration.setSettingValue(
+        config,
+        'custom-embedder-sdk',
+        '/sdk/v1',
+        extensionName: 'capturing_extension',
+      );
+      ExtensionConfiguration.setSettingValue(
+        config,
+        'secondary-embedder-sdk',
+        '/secondary/v1',
+        extensionName: 'secondary_extension',
+      );
+      final featureFlags = TestFeatureFlags(isToolExtensionsEnabled: true);
+      final (
+        ExtensionManager manager,
+        ExtensionBuildManager buildManager,
+      ) = _createTestBuildManager(
+        config: config,
+        entryPoints: <ExtensionEntryPoint>[
+          _createCapturingExtensionEntryPoint(captureReceivePort.sendPort),
+          _createSecondaryCapturingExtensionEntryPoint(captureReceivePort.sendPort),
+        ],
+        featureFlags: featureFlags,
+        logger: logger,
+      );
+      addTearDown(manager.dispose);
+
+      final recordedBuildDirs = <String>[];
+      final pendingTargetBuilds = <Future<void>>[];
+      Future<void> runAssemble(
+        List<String> targetNames, {
+        List<String> extraArgs = const <String>[],
+      }) async {
+        final command = AssembleCommand(
+          context: TestAssembleCommandContext(
+            buildSystem: TestBuildSystem.all(BuildResult(success: true), (
+              Target target,
+              Environment environment,
+            ) {
+              recordedBuildDirs.add(environment.buildDir.path);
+              if (target is CompositeTarget) {
+                for (final Target dep in target.dependencies) {
+                  pendingTargetBuilds.add(dep.build(environment));
+                }
+              } else {
+                pendingTargetBuilds.add(target.build(environment));
+              }
+            }),
+            extensionBuildManager: buildManager,
+            featureFlags: featureFlags,
+            toolContext: FakeToolContext(
+              artifacts: Artifacts.test(fileSystem: fs),
+              cache: Cache.test(processManager: FakeProcessManager.any()),
+              config: config,
+              fs: fs,
+              logger: logger,
+              processManager: FakeProcessManager.any(),
+            ),
+          ),
+        );
+        final CommandRunner<void> runner = createTestCommandRunner(command);
+        await runner.run(<String>[
+          'assemble',
+          '-o',
+          '/out',
+          '-d',
+          'BuildMode=debug',
+          '-d',
+          'CustomKey=CustomVal',
+          ...extraArgs,
+          ...targetNames,
+        ]);
+        await Future.wait(pendingTargetBuilds);
+        pendingTargetBuilds.clear();
+        await pumpEventQueue();
+      }
+
+      await runAssemble(<String>['capturing-assemble']);
+      ExtensionConfiguration.setSettingValue(
+        config,
+        'custom-embedder-sdk',
+        '/sdk/v2',
+        extensionName: 'capturing_extension',
+      );
+      await runAssemble(<String>['capturing-assemble']);
+
+      expect(recordedBuildDirs, hasLength(2));
+      expect(recordedBuildDirs[0], isNot(equals(recordedBuildDirs[1])));
+      expect(capturedAssembleContexts, hasLength(2));
+      expect(capturedAssembleContexts[0].configuration['custom-embedder-sdk'], equals('/sdk/v1'));
+      expect(capturedAssembleContexts[1].configuration['custom-embedder-sdk'], equals('/sdk/v2'));
+      expect(
+        capturedAssembleContexts[0].extraDefines,
+        equals(const <String, String>{'CustomKey': 'CustomVal'}),
+      );
+
+      // Multiple assemble targets from the same extension hash to the same buildDir
+      // because kExtensionConfigDefines is keyed by extension name.
+      await runAssemble(<String>['capturing-assemble', 'capturing-assemble-2']);
+      expect(recordedBuildDirs, hasLength(3));
+      expect(recordedBuildDirs[2], equals(recordedBuildDirs[1]));
+
+      // Multi-extension assemble run: CompositeTarget wraps both ExtensionTargets,
+      // and each extension receives only its own ConfigurationExtension keys.
+      capturedAssembleContexts.clear();
+      await runAssemble(<String>['capturing-assemble', 'secondary-capturing-assemble']);
+      expect(capturedAssembleContexts, hasLength(2));
+      expect(
+        capturedAssembleContexts.map((ExtensionAssembleContext c) => c.configuration),
+        unorderedEquals(<Map<String, Object?>>[
+          const <String, Object?>{'enable-custom-embedder': true, 'custom-embedder-sdk': '/sdk/v2'},
+          const <String, Object?>{'secondary-embedder-sdk': '/secondary/v1'},
+        ]),
+      );
+
+      // User-supplied -dExtensionConfigDefines=... is rejected as reserved.
+      await expectLater(
+        () => runAssemble(
+          <String>['capturing-assemble'],
+          extraArgs: const <String>[
+            '-d',
+            'ExtensionConfigDefines={"capturing_extension":{"custom-embedder-sdk":"/spoofed"}}',
+          ],
+        ),
+        throwsToolExit(message: '"ExtensionConfigDefines" is reserved by the Flutter tool'),
+      );
+
+      // Assemble RPC preserves the hashed Environment configuration (or empty map
+      // when omitted) instead of overwriting it with a live unhashed Config lookup,
+      // whereas BuildTarget.build still resolves live ConfigurationExtension values.
+      ExtensionConfiguration.setSettingValue(
+        config,
+        'custom-embedder-sdk',
+        '/live-unhashed-sdk',
+        extensionName: 'capturing_extension',
+      );
+      capturedAssembleContexts.clear();
+      await buildManager.assemble(
+        context: _testAssembleContext(
+          buildDir: Uri.directory('/project/.dart_tool/flutter_build/hash1'),
+          configuration: const <String, Object?>{'custom-embedder-sdk': '/hashed-env-sdk'},
+        ),
+        targetName: 'capturing-assemble',
+      );
+      await buildManager.assemble(
+        context: _testAssembleContext(
+          buildDir: Uri.directory('/project/.dart_tool/flutter_build/hash2'),
+        ),
+        targetName: 'capturing-assemble',
+      );
+      await pumpEventQueue();
+      expect(capturedAssembleContexts, hasLength(2));
+      expect(
+        capturedAssembleContexts[0].configuration,
+        equals(const <String, Object?>{'custom-embedder-sdk': '/hashed-env-sdk'}),
+      );
+      expect(capturedAssembleContexts[1].configuration, isEmpty);
+    });
+
+    test('ExtensionBuildManager.build rethrows ToolExtensionException and AssembleCommand converts config ToolExtensionException to ToolExit', () async {
       final logger = BufferLogger.test();
       final featureFlags = TestFeatureFlags(isToolExtensionsEnabled: true);
-      final manager = ExtensionManager(
-        hostPlatform: HostPlatform.linux_x64,
-        logger: logger,
+      final (
+        ExtensionManager manager,
+        ExtensionBuildManager buildManager,
+      ) = _createTestBuildManager(
         entryPoints: <ExtensionEntryPoint>[_domainErrorBuildExtensionEntryPoint],
         featureFlags: featureFlags,
+        logger: logger,
+      );
+      addTearDown(manager.dispose);
+
+      await expectLater(
+        () => buildManager.build(context: _testBuildContext(), targetName: 'custom-os-bundle'),
+        throwsA(
+          isA<ToolExtensionException>().having(
+            (ToolExtensionException e) => e.message,
+            'message',
+            'Custom compiler missing.',
+          ),
+        ),
+      );
+
+      final (
+        ExtensionManager configManager,
+        ExtensionBuildManager configBuildManager,
+      ) = _createTestBuildManager(
+        entryPoints: <ExtensionEntryPoint>[_failingConfigExtensionEntryPoint],
+        featureFlags: featureFlags,
+        logger: logger,
+      );
+      addTearDown(configManager.dispose);
+
+      final assembleCommand = AssembleCommand(
+        context: TestAssembleCommandContext(
+          buildSystem: TestBuildSystem.all(BuildResult(success: true)),
+          extensionBuildManager: configBuildManager,
+          featureFlags: featureFlags,
+          toolContext: FakeToolContext(
+            artifacts: Artifacts.test(fileSystem: fs),
+            cache: Cache.test(processManager: FakeProcessManager.any()),
+            fs: fs,
+            logger: logger,
+            processManager: FakeProcessManager.any(),
+          ),
+        ),
+      );
+      await expectLater(
+        () => createTestCommandRunner(
+          assembleCommand,
+        ).run(<String>['assemble', '-o', '/out', '-d', 'BuildMode=debug', 'config-error-assemble']),
+        throwsToolExit(
+          message: 'Failed to resolve extension configuration: Config backend unavailable.',
+        ),
+      );
+    });
+
+    test(
+      'ExtensionBuildManager fails on transient config schema RPC errors without caching them',
+      () async {
+        final (
+          ExtensionManager manager,
+          ExtensionBuildManager buildManager,
+        ) = _createTestBuildManager(
+          entryPoints: <ExtensionEntryPoint>[_flakyConfigExtensionEntryPoint],
+        );
+        addTearDown(manager.dispose);
+
+        await expectLater(
+          () => buildManager.getAssembleConfigurations(const <String>['flaky-config-assemble']),
+          throwsA(
+            isA<ToolExtensionException>().having(
+              (ToolExtensionException e) => e.message,
+              'message',
+              contains('Failed to fetch config option(s)'),
+            ),
+          ),
+        );
+        expect(
+          await buildManager.getAssembleConfigurations(const <String>['flaky-config-assemble']),
+          equals(const <String, Map<String, Object?>>{
+            'flaky_config_ext': <String, Object?>{'flaky-sdk': '/opt/flaky'},
+          }),
+        );
+      },
+    );
+
+    test('ExtensionBuildManager.build() and assemble() refresh cached targets when connectionGeneration advances', () async {
+      final logger = BufferLogger.test();
+      final featureFlags = TestFeatureFlags(isToolExtensionsEnabled: true);
+      final Directory projectDir = fs.directory('/workspace/app')..createSync(recursive: true);
+      fs.currentDirectory = projectDir;
+      projectDir.childFile('pubspec.yaml').writeAsStringSync('''
+name: app
+dev_dependencies:
+  late_build_ext:
+    path: ../late_build_ext
+''');
+      fs.directory('/workspace/late_build_ext/extension/flutter_tools').childFile('extension.dart')
+        ..createSync(recursive: true)
+        ..writeAsStringSync('Future<void> main(List<String> args, Object? message) async {}');
+
+      final manager = ExtensionManager(
+        extensionFinder: ProjectExtensionFinder(fileSystem: fs, logger: logger),
+        featureFlags: featureFlags,
+        toolContext: FakeToolContext(logger: logger),
+        uriSpawner:
+            (
+              Uri entrypointUri, {
+              required Logger logger,
+              required Uri packageConfigUri,
+              String? extensionName,
+            }) => ExtensionConnection.spawn(
+              _succeedingBuildExtensionEntryPoint,
+              extensionName: extensionName,
+              logger: logger,
+            ),
+      );
+      addTearDown(manager.dispose);
+      final buildManager = ExtensionBuildManager(
+        extensionManager: manager,
+        featureFlags: featureFlags,
+        logger: logger,
+      );
+
+      // Prime empty caches at generation 0 before package_config.json exists.
+      expect(await buildManager.getBuildTargets(), isEmpty);
+      expect(await buildManager.getAssembleTargets(), isEmpty);
+
+      // After pub get writes package_config.json, build() and assemble() must detect the
+      // incremented connectionGeneration and reload targets instead of serving stale empty caches.
+      writePackageConfigFiles(
+        directory: projectDir,
+        mainLibName: 'app',
+        packages: const <String, String>{'late_build_ext': '../late_build_ext'},
+        devDependencies: const <String>['late_build_ext'],
+      );
+
+      final ExtensionBuildResult buildResult = await buildManager.build(
+        context: _testBuildContext(projectRoot: Uri.directory('/workspace/app')),
+        targetName: 'custom-hermetic-build',
+      );
+      expect(buildResult, const ExtensionBuildResult());
+
+      await buildManager.assemble(
+        context: _testAssembleContext(projectRoot: Uri.directory('/workspace/app')),
+        targetName: 'custom-hermetic-assemble-only',
+      );
+    });
+
+    test('AssembleCommand resolves custom extension artifacts and stampUri inputs for reachable assemble targets', () async {
+      final logger = BufferLogger.test();
+      final featureFlags = TestFeatureFlags(isToolExtensionsEnabled: true);
+      final Directory localSdkDir = fs.directory('/local/custom_sdk')..createSync(recursive: true);
+      localSdkDir.childFile('libcustom.so').writeAsStringSync('sdk_binary');
+      final File localSdkStamp = localSdkDir.childFile('.stamp')..writeAsStringSync('stamp_1');
+
+      final resolvedArtifactsPort = ReceivePort();
+      addTearDown(resolvedArtifactsPort.close);
+
+      final manager = ExtensionManager(
+        entryPoints: <ExtensionEntryPoint>[
+          _createAssembleArtifactEntryPoint(
+            localSdkUri: localSdkDir.uri,
+            resolvedArtifactsPort: resolvedArtifactsPort.sendPort,
+            stampUri: localSdkStamp.uri,
+          ),
+        ],
+        featureFlags: featureFlags,
+        toolContext: FakeToolContext(logger: logger),
       );
       addTearDown(manager.dispose);
 
@@ -1242,18 +1917,160 @@ void main() {
         featureFlags: featureFlags,
         logger: logger,
       );
-
-      final ExtensionBuildResult result = await buildManager.build(
-        buildMode: .debug,
-        flutterRoot: Uri.directory('/flutter'),
-        mainPath: 'lib/main.dart',
-        outputDir: Uri.directory('/project/build/custom_os'),
-        projectRoot: Uri.directory('/project'),
-        resolvedArtifacts: const <String, String>{},
-        targetName: 'custom-os-bundle',
+      final toolContext = FakeToolContext(
+        artifacts: Artifacts.test(fileSystem: fs),
+        cache: cache,
+        fs: fs,
+        logger: logger,
+        os: FakeOperatingSystemUtils(),
+        platform: FakePlatform(),
+        processManager: FakeProcessManager.any(),
       );
-      expect(result.success, isFalse);
-      expect(result.errorMessage, 'Custom compiler missing.');
+      final artifactManager = ExtensionArtifactManager(
+        cacheDir: fs.directory('/assemble_cache'),
+        extensionManager: manager,
+        featureFlags: featureFlags,
+        toolContext: toolContext,
+      );
+      final buildSystem = FlutterBuildSystem(
+        fileSystem: fs,
+        logger: logger,
+        platform: FakePlatform(),
+      );
+      final command = AssembleCommand(
+        context: TestAssembleCommandContext(
+          buildSystem: buildSystem,
+          extensionArtifactManager: artifactManager,
+          extensionBuildManager: buildManager,
+          featureFlags: featureFlags,
+          toolContext: toolContext,
+        ),
+      );
+      final CommandRunner<void> runner = createTestCommandRunner(command);
+
+      await runner.run(<String>[
+        'assemble',
+        '-o',
+        '/out',
+        '-d',
+        'BuildMode=release',
+        '--build-inputs',
+        '/build_inputs.txt',
+        'custom_artifact_assemble_target',
+      ]);
+
+      final Object? capturedArtifacts = await resolvedArtifactsPort.first;
+      expect(capturedArtifacts, <String, Object?>{'custom_local_sdk': localSdkDir.path});
+      final List<String> recordedInputs = fs
+          .file('/build_inputs.txt')
+          .readAsStringSync()
+          .trim()
+          .split('\n');
+      expect(recordedInputs, contains(localSdkStamp.path));
+      expect(recordedInputs, isNot(contains('/local/custom_sdk/libcustom.so')));
     });
   });
+}
+
+final class _AssembleCustomArtifactService extends ArtifactService {
+  _AssembleCustomArtifactService(this._localSdkUri, this._stampUri);
+
+  final Uri _localSdkUri;
+  final Uri _stampUri;
+
+  @override
+  Future<List<ArtifactDependency>> listRequiredArtifacts({
+    required String engineVersion,
+    required HostPlatform hostPlatform,
+    Set<String>? targetPlatforms,
+  }) async {
+    return <ArtifactDependency>[
+      ArtifactDependency.local(
+        localUri: _localSdkUri,
+        name: 'custom_local_sdk',
+        stampUri: _stampUri,
+        hostPlatform: HostPlatform.linux_x64,
+        targetPlatform: 'custom-embedder-arm64',
+      ),
+      ArtifactDependency.remote(
+        name: 'unrequested_other_target_bin',
+        sha256: 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855',
+        url: Uri.parse('https://127.0.0.1:1/unreachable.zip'),
+        hostPlatform: HostPlatform.linux_x64,
+        targetPlatform: 'custom-embedder-arm64',
+      ),
+    ];
+  }
+}
+
+final class _AssembleCustomArtifactTarget extends AssembleTarget {
+  const _AssembleCustomArtifactTarget(this._resolvedArtifactsPort)
+    : super(
+        description: 'Assemble target consuming custom local SDK artifact',
+        targetPlatform: 'custom-embedder-arm64',
+      );
+
+  final SendPort _resolvedArtifactsPort;
+
+  @override
+  String get name => 'custom_artifact_assemble_target';
+
+  @override
+  List<ExtensionSource> get inputs => const <ExtensionSource>[
+    ExtensionSource.artifact(ExtensionArtifact('custom_local_sdk')),
+  ];
+
+  @override
+  Future<void> build(ExtensionAssembleContext context) async {
+    _resolvedArtifactsPort.send(context.resolvedArtifacts);
+  }
+}
+
+final class _UnreachableAssembleTarget extends AssembleTarget {
+  const _UnreachableAssembleTarget()
+    : super(
+        description: 'Unrequested assemble target referencing unreachable remote artifact',
+        targetPlatform: 'custom-embedder-arm64',
+      );
+
+  @override
+  String get name => 'unreachable_assemble_target';
+
+  @override
+  List<ExtensionSource> get inputs => const <ExtensionSource>[
+    ExtensionSource.artifact(ExtensionArtifact('unrequested_other_target_bin')),
+  ];
+
+  @override
+  Future<void> build(ExtensionAssembleContext context) async {}
+}
+
+final class _AssembleCustomBuildService extends BuildService {
+  _AssembleCustomBuildService(this._resolvedArtifactsPort);
+
+  final SendPort _resolvedArtifactsPort;
+
+  @override
+  List<AssembleTarget> get assembleTargets => <AssembleTarget>[
+    _AssembleCustomArtifactTarget(_resolvedArtifactsPort),
+    const _UnreachableAssembleTarget(),
+  ];
+}
+
+ExtensionEntryPoint _createAssembleArtifactEntryPoint({
+  required Uri localSdkUri,
+  required SendPort resolvedArtifactsPort,
+  required Uri stampUri,
+}) {
+  return (SendPort sendPort) {
+    ToolExtensionEntryPoint.run(
+      sendPort,
+      <ToolExtensionService>[
+        _AssembleCustomArtifactService(localSdkUri, stampUri),
+        _AssembleCustomBuildService(resolvedArtifactsPort),
+      ],
+      extensionName: 'assemble_artifact_ext',
+      supportedPlatforms: const <String>{'linux'},
+    );
+  };
 }

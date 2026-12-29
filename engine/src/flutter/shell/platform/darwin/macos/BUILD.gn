@@ -181,9 +181,15 @@ shared_library("flutter_framework_dylib") {
   visibility = [ ":*" ]
   output_name = "$_flutter_framework_name"
 
+  inputs = [ "//flutter/shell/platform/darwin/common/unexported_symbols.sym" ]
+
   ldflags = [
     "-Wl,-install_name,@rpath/$_flutter_framework_filename/$_framework_binary_subpath",
     "-fapplication-extension",
+    "-Xlinker",
+    "-unexported_symbols_list",
+    "-Xlinker",
+    rebase_path(inputs[0], root_build_dir),
   ]
 
   deps = [ ":flutter_framework_source" ]
@@ -503,7 +509,7 @@ generated_file("macos_framework_without_entitlement_config") {
 shared_library("_generate_symlinks_and_verify_framework_module") {
   framework_search_path = rebase_path("$root_out_dir")
   visibility = [ ":*" ]
-  cflags_objc = [ "-F$framework_search_path" ]
+  cflags_objc = flutter_cflags_objc + [ "-F$framework_search_path" ]
 
   ldflags = [
     "-F$framework_search_path",

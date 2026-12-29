@@ -401,4 +401,135 @@ Future<void> testMain() async {
     expect(fontAsset.descriptors['style'], 'italic');
     expect(fontAsset.descriptors['weight'], '400');
   });
+
+  test(
+    'loadFontFromBytes disposes typeface once when familyName or registerTypeface throws',
+    () async {
+      final cases =
+          <({String label, String? fontFamily, bool throwOnFamilyName, bool throwOnRegister})>[
+            (
+              label: 'null fontFamily, familyName throws',
+              fontFamily: null,
+              throwOnFamilyName: true,
+              throwOnRegister: false,
+            ),
+            (
+              label: 'explicit fontFamily, familyName throws',
+              fontFamily: 'CustomFamily',
+              throwOnFamilyName: true,
+              throwOnRegister: false,
+            ),
+            (
+              label: 'null fontFamily, registerTypeface throws',
+              fontFamily: null,
+              throwOnFamilyName: false,
+              throwOnRegister: true,
+            ),
+            (
+              label: 'explicit fontFamily, registerTypeface throws',
+              fontFamily: 'CustomFamily',
+              throwOnFamilyName: false,
+              throwOnRegister: true,
+            ),
+          ];
+
+      for (final (
+            :String label,
+            :String? fontFamily,
+            :bool throwOnFamilyName,
+            :bool throwOnRegister,
+          )
+          in cases) {
+        final typeface = _FakeBackendTypeface(throwOnFamilyName: throwOnFamilyName);
+        final collection = EngineFontCollection(
+          _FakeBackendFontCollection(typeface, throwOnRegister: throwOnRegister),
+        );
+        await expectLater(
+          collection.loadFontFromBytes(Uint8List(4), fontFamily: fontFamily),
+          throwsStateError,
+          reason: label,
+        );
+        expect(typeface.disposeCount, 1, reason: '$label: typeface must be disposed once');
+        expect(
+          collection.debugRegisteredFonts,
+          isEmpty,
+          reason: '$label: failed font must not be recorded in debugRegisteredFonts',
+        );
+      }
+    },
+  );
+
+  test(
+    'loadAssetFonts disposes typeface once when familyName or registerTypeface throws',
+    () async {
+      const assetPath = 'fonts/fake_font.ttf';
+      testScope.setAsset(assetPath, ByteData(4));
+      final manifest = FontManifest(<FontFamily>[
+        FontFamily(robotoFontFamily, <FontAsset>[FontAsset(assetPath, <String, String>{})]),
+      ]);
+
+      final cases = <({String label, bool throwOnFamilyName, bool throwOnRegister})>[
+        (label: 'familyName throws', throwOnFamilyName: true, throwOnRegister: false),
+        (label: 'registerTypeface throws', throwOnFamilyName: false, throwOnRegister: true),
+      ];
+
+      for (final (:String label, :bool throwOnFamilyName, :bool throwOnRegister) in cases) {
+        final typeface = _FakeBackendTypeface(throwOnFamilyName: throwOnFamilyName);
+        final collection = EngineFontCollection(
+          _FakeBackendFontCollection(typeface, throwOnRegister: throwOnRegister),
+        );
+        await expectLater(collection.loadAssetFonts(manifest), throwsStateError, reason: label);
+        expect(typeface.disposeCount, 1, reason: '$label: typeface must be disposed once');
+        expect(
+          collection.debugRegisteredFonts,
+          isEmpty,
+          reason: '$label: failed font must not be recorded in debugRegisteredFonts',
+        );
+      }
+    },
+  );
+}
+
+class _FakeBackendTypeface implements BackendTypeface {
+  _FakeBackendTypeface({this.throwOnFamilyName = false});
+
+  final bool throwOnFamilyName;
+  int disposeCount = 0;
+
+  @override
+  String get familyName {
+    if (throwOnFamilyName) {
+      throw StateError('familyName failed');
+    }
+    return 'FakeFamily';
+  }
+
+  @override
+  void dispose() {
+    disposeCount++;
+  }
+}
+
+class _FakeBackendFontCollection implements BackendFontCollection {
+  _FakeBackendFontCollection(this._typeface, {this.throwOnRegister = false});
+
+  final BackendTypeface _typeface;
+  final bool throwOnRegister;
+
+  @override
+  Future<BackendTypeface?> createTypeface(Uint8List bytes) =>
+      Future<BackendTypeface?>.value(_typeface);
+
+  @override
+  void registerTypeface(BackendTypeface typeface, String family) {
+    if (throwOnRegister) {
+      throw StateError('registerTypeface failed');
+    }
+  }
+
+  @override
+  void setFallbackFontFamilies(List<String> families) {}
+
+  @override
+  void clear() {}
 }

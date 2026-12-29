@@ -2,6 +2,8 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+import 'dart:ffi' show Abi;
+
 import 'package:args/args.dart';
 import 'package:engine_build_configs/engine_build_configs.dart';
 import 'package:engine_tool/src/build_plan.dart';
@@ -160,6 +162,51 @@ void main() {
     final BuildPlan plan = configureAndParse([]);
 
     expect(plan.build.name, 'linux/host_debug');
+  });
+
+  void addMacHostBuilds(TestBuilderConfig testConfig) {
+    testConfig.addBuild(name: 'macos/host_debug', dimension: TestDroneDimension.mac);
+    testConfig.addBuild(name: 'macos/host_debug_unopt_arm64', dimension: TestDroneDimension.mac);
+  }
+
+  test('build defaults to host_debug_unopt_arm64 on macOS arm64', () {
+    final BuildPlan plan = configureAndParse(
+      [],
+      environment: TestEnvironment.withTestEngine(abi: Abi.macosArm64),
+      builds: addMacHostBuilds,
+    );
+
+    expect(plan.build.name, 'macos/host_debug_unopt_arm64');
+  });
+
+  test('build defaults to host_debug on macOS x64', () {
+    final BuildPlan plan = configureAndParse(
+      [],
+      environment: TestEnvironment.withTestEngine(abi: Abi.macosX64),
+      builds: addMacHostBuilds,
+    );
+
+    expect(plan.build.name, 'macos/host_debug');
+  });
+
+  test('--config overrides the macOS arm64 default', () {
+    final BuildPlan plan = configureAndParse(
+      ['--config=host_debug'],
+      environment: TestEnvironment.withTestEngine(abi: Abi.macosArm64),
+      builds: addMacHostBuilds,
+    );
+
+    expect(plan.build.name, 'macos/host_debug');
+  });
+
+  test('help text mentions the host default build', () {
+    final testEnv = TestEnvironment.withTestEngine(abi: Abi.macosArm64);
+    final (_, ArgParser parser, _) = _createTestFixture(
+      environment: testEnv,
+      builds: addMacHostBuilds,
+    );
+
+    expect(parser.usage, contains('"host_debug_unopt_arm64" when building on this host'));
   });
 
   test('build defaults to the provided default', () {

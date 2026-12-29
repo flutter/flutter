@@ -77,7 +77,9 @@ final class ToolCommandRunner extends CommandRunner<int> {
     try {
       return await runCommand(parse(args)) ?? 0;
     } on FormatException catch (e, s) {
-      environment.logger.error('$e\n$s');
+      // Stack traces are noise for malformed user input; show them only when
+      // debugging the tool itself.
+      environment.logger.error(environment.verbose ? '$e\n$s' : '$e');
       return 1;
     } on UsageException catch (e) {
       environment.logger.error(e);

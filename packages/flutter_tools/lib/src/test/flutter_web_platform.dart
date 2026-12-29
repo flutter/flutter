@@ -20,11 +20,11 @@ import 'package:web_socket_channel/web_socket_channel.dart';
 import 'package:webkit_inspection_protocol/webkit_inspection_protocol.dart' hide StackTrace;
 
 import '../artifacts.dart';
+import '../base/bot_detector.dart';
 import '../base/common.dart';
 import '../base/file_system.dart';
 import '../base/io.dart';
 import '../base/logger.dart';
-import '../base/template.dart';
 import '../base/time.dart';
 import '../build_info.dart';
 import '../context/tool_context.dart';
@@ -41,6 +41,10 @@ import 'test_compiler.dart';
 import 'test_config.dart';
 import 'test_golden_comparator.dart';
 import 'test_time_recorder.dart';
+
+/// Dependencies required by [FlutterWebPlatform].
+abstract interface class FlutterWebPlatformContext
+    implements BotDetectorProvider, SystemClockProvider, TestCompilerContext, ToolContextProvider {}
 
 /// Cache-Control header applied to test server assets that remain immutable
 /// for the lifetime of a single `flutter test` invocation.
@@ -173,16 +177,16 @@ class FlutterWebPlatform extends PlatformPlugin {
     required this.webRenderer,
     required this.useWasm,
     required this.crossOriginIsolation,
-    required TemplateRenderer templateRenderer,
-    required this._toolContext,
+    required this._context,
     TestTimeRecorder? testTimeRecorder,
+    this._browserManagerFactory,
   }) {
     final shelf.Cascade cascade = shelf.Cascade()
         .add(_webSocketHandler.handler)
         .add(
           createDirectoryHandler(
             _fileSystem.directory(
-              _fileSystem.path.join(_toolContext.cache.flutterRoot, 'packages', 'flutter_tools'),
+              _fileSystem.path.join(_context.cache.flutterRoot, 'packages', 'flutter_tools'),
             ),
             crossOriginIsolated: crossOriginIsolation,
           ),
@@ -206,32 +210,33 @@ class FlutterWebPlatform extends PlatformPlugin {
       compilerFactory: () => TestCompiler(
         buildInfo,
         flutterProject,
-        templateRenderer: templateRenderer,
-        toolContext: _toolContext,
+        context: _context,
         testTimeRecorder: testTimeRecorder,
       ),
       flutterTesterBinPath: flutterTesterBinPath,
-      toolContext: _toolContext,
+      fs: _context.fs,
+      logger: _context.logger,
+      processManager: _context.processManager,
       environment: <String, String>{
         // Chrome is the only supported browser currently.
         'FLUTTER_TEST_BROWSER': 'chrome',
         'FLUTTER_WEB_RENDERER': webRenderer.name,
         // Pass FLUTTER_ROOT so flutter_goldens can locate the cache directory and resolve repo paths.
-        'FLUTTER_ROOT': _toolContext.cache.flutterRoot,
+        'FLUTTER_ROOT': _context.cache.flutterRoot,
       },
     );
   }
 
   final WebMemoryFS webMemoryFS;
   final BuildInfo buildInfo;
-  FileSystem get _fileSystem => _toolContext.fs;
+  FileSystem get _fileSystem => _context.fs;
   final Directory _buildDirectory;
   final File _testDartJs;
   final File _testHostDartJs;
-  final ToolContext _toolContext;
+  final FlutterWebPlatformContext _context;
   final ChromiumLauncher _chromiumLauncher;
-  Logger get _logger => _toolContext.logger;
-  Artifacts get _artifacts => _toolContext.artifacts;
+  Logger get _logger => _context.logger;
+  Artifacts get _artifacts => _context.artifacts;
   final bool updateGoldens;
   final _webSocketHandler = OneOffHandler();
   final _closeMemo = AsyncMemoizer<void>();
@@ -245,6 +250,7 @@ class FlutterWebPlatform extends PlatformPlugin {
   /// to lead to flaky tests.
   final _suiteLock = Pool(1);
 
+  final Future<BrowserManager> Function(Runtime)? _browserManagerFactory;
   BrowserManager? _browserManager;
   late final TestGoldenComparator _testGoldenComparator;
 
@@ -257,11 +263,10 @@ class FlutterWebPlatform extends PlatformPlugin {
     required BuildInfo buildInfo,
     required Directory buildDirectory,
     required ChromiumLauncher chromiumLauncher,
+    required FlutterWebPlatformContext context,
     required bool crossOriginIsolation,
     required FlutterProject flutterProject,
     required String flutterTesterBinPath,
-    required TemplateRenderer templateRenderer,
-    required ToolContext toolContext,
     required bool useWasm,
     required WebMemoryFS webMemoryFS,
     required WebRendererMode webRenderer,
@@ -270,11 +275,14 @@ class FlutterWebPlatform extends PlatformPlugin {
     TestTimeRecorder? testTimeRecorder,
     Uri? testPackageUri,
     bool updateGoldens = false,
+    @visibleForTesting Future<BrowserManager> Function(Runtime)? browserManagerFactory,
   }) async {
     final shelf.Server server = await serverFactory();
-    final FileSystem fs = toolContext.fs;
+    final FileSystem fs = context.fs;
     if (testPackageUri == null) {
-      final PackageConfig packageConfig = await currentPackageConfig(toolContext: toolContext);
+      final PackageConfig packageConfig = await currentPackageConfig(
+        toolContext: context.toolContext,
+      );
       testPackageUri = packageConfig['test']!.packageUriRoot;
     }
     final String testPackagePath = fs.path.fromUri(testPackageUri);
@@ -295,12 +303,12 @@ class FlutterWebPlatform extends PlatformPlugin {
       testHostDartJs: testHostDartJs,
       buildDirectory: buildDirectory,
       chromiumLauncher: chromiumLauncher,
-      templateRenderer: templateRenderer,
-      toolContext: toolContext,
+      context: context,
       webRenderer: webRenderer,
       useWasm: useWasm,
       crossOriginIsolation: crossOriginIsolation,
       testTimeRecorder: testTimeRecorder,
+      browserManagerFactory: browserManagerFactory,
     );
   }
 
@@ -313,7 +321,7 @@ class FlutterWebPlatform extends PlatformPlugin {
   /// The ahem text file.
   File get _ahem => _fileSystem.file(
     _fileSystem.path.join(
-      _toolContext.cache.flutterRoot,
+      _context.cache.flutterRoot,
       'packages',
       'flutter_tools',
       'static',
@@ -384,7 +392,7 @@ class FlutterWebPlatform extends PlatformPlugin {
           ddcModuleLoaderUrl: 'ddc_module_loader.js',
           mapperUrl: 'dart_stack_trace_mapper.js',
           generateLoadingIndicator: false,
-          isWindows: _toolContext.platform.isWindows,
+          isWindows: _context.platform.isWindows,
         ),
         contentType: 'text/javascript',
       );
@@ -412,7 +420,7 @@ class FlutterWebPlatform extends PlatformPlugin {
         entrypoint: 'main.dart',
         nativeNullAssertions: true,
         onLoadEndBootstrap: 'on_load_end_bootstrap.js',
-        isCi: _toolContext.botDetector.isRunningOnBot,
+        isCi: _context.botDetector.isRunningOnBot,
       );
 
       mainModuleSrc +=
@@ -719,100 +727,127 @@ window.\$dartLoader.loader.nextAttempt();
       _logger.printTrace('Loading test suite $relativePath.');
     }
     final PoolResource lockResource = await _suiteLock.request();
+    var lockReleased = false;
+    void releaseSuiteLock() {
+      if (lockReleased) {
+        return;
+      }
+      lockReleased = true;
+      lockResource.release();
+    }
 
-    final Runtime browser = platform.runtime;
     try {
-      _browserManager ??= await _launchBrowser(browser);
-    } on Error catch (_) {
-      await _suiteLock.close();
+      if (_closed) {
+        throw StateError('Load called on a closed FlutterWebPlatform');
+      }
+
+      final Runtime browser = platform.runtime;
+      try {
+        _browserManager ??= await (_browserManagerFactory ?? _launchBrowser)(browser);
+      } on Error {
+        releaseSuiteLock();
+        await _suiteLock.close();
+        rethrow;
+      }
+
+      if (_closed) {
+        unawaited(_browserManager!.close());
+        throw StateError('Load called on a closed FlutterWebPlatform');
+      }
+
+      if (_logger.isVerbose) {
+        _logger.printTrace('Running test suite $relativePath.');
+      }
+
+      Timer? watchdogTimer45s;
+      Timer? watchdogTimer3m;
+      Completer<Never>? timeoutCompleter;
+
+      if (!_config.pauseAfterLoad) {
+        timeoutCompleter = Completer<Never>();
+
+        watchdogTimer45s = Timer(const Duration(seconds: 45), () async {
+          try {
+            if (_browserManager != null) {
+              final String diagnostic = await _browserManager!.diagnoseHang();
+              _logger.printStatus(diagnostic);
+            }
+          } on Object catch (e, st) {
+            _logger.printTrace('Failed to diagnose hang during 45s warning: $e\n$st');
+          }
+        });
+
+        watchdogTimer3m = Timer(const Duration(minutes: 3), () async {
+          try {
+            if (_browserManager != null) {
+              final String diagnostic = await _browserManager!.diagnoseHang();
+              _logger.printError(
+                '[flutter_tools] Hard timeout of 3 minutes reached for test suite $relativePath.\n'
+                '$diagnostic',
+              );
+            }
+          } on Object catch (e, st) {
+            _logger.printError('[flutter_tools] Failed to diagnose hang: $e\n$st');
+          } finally {
+            if (timeoutCompleter != null && !timeoutCompleter.isCompleted) {
+              timeoutCompleter.completeWithToolExit(
+                'Test suite $relativePath timed out after 3 minutes (stalled CanvasKit WASM fetch or unresponsive browser). '
+                'Failing this suite so the remaining suites can run.',
+              );
+            }
+          }
+        });
+      }
+
+      void cancelWatchdogs() {
+        watchdogTimer45s?.cancel();
+        watchdogTimer3m?.cancel();
+      }
+
+      final cancelLoad = Completer<void>.sync();
+      final RunnerSuite suite;
+      try {
+        final Future<RunnerSuite> loadFuture = _browserManager!.load(
+          relativePath,
+          suiteUrl,
+          suiteConfig,
+          message,
+          onDone: () {
+            releaseSuiteLock();
+            if (_logger.isVerbose) {
+              _logger.printTrace('Test suite $relativePath finished.');
+            }
+          },
+          cancel: cancelLoad.future,
+        );
+
+        if (!_config.pauseAfterLoad && timeoutCompleter != null) {
+          suite = await Future.any<RunnerSuite>(<Future<RunnerSuite>>[
+            loadFuture,
+            timeoutCompleter.future,
+          ]);
+        } else {
+          suite = await loadFuture;
+        }
+      } on Object {
+        // A stalled iframe never closes its suite channel, so close it
+        // explicitly here; the outer catch releases _suiteLock.
+        cancelLoad.complete();
+        rethrow;
+      } finally {
+        cancelWatchdogs();
+      }
+
+      if (_closed) {
+        unawaited(suite.close());
+        throw StateError('Load called on a closed FlutterWebPlatform');
+      }
+
+      return suite;
+    } on Object {
+      releaseSuiteLock();
       rethrow;
     }
-
-    if (_closed) {
-      throw StateError('Load called on a closed FlutterWebPlatform');
-    }
-
-    if (_logger.isVerbose) {
-      _logger.printTrace('Running test suite $relativePath.');
-    }
-
-    Timer? watchdogTimer45s;
-    Timer? watchdogTimer3m;
-    Completer<Never>? timeoutCompleter;
-
-    if (!_config.pauseAfterLoad) {
-      timeoutCompleter = Completer<Never>();
-
-      watchdogTimer45s = Timer(const Duration(seconds: 45), () async {
-        try {
-          if (_browserManager != null) {
-            final String diagnostic = await _browserManager!.diagnoseHang();
-            _logger.printStatus(diagnostic);
-          }
-        } on Object catch (e, st) {
-          _logger.printTrace('Failed to diagnose hang during 45s warning: $e\n$st');
-        }
-      });
-
-      watchdogTimer3m = Timer(const Duration(minutes: 3), () async {
-        try {
-          if (_browserManager != null) {
-            final String diagnostic = await _browserManager!.diagnoseHang();
-            _logger.printError(
-              '[flutter_tools] Hard timeout of 3 minutes reached for test suite $relativePath.\n'
-              '$diagnostic',
-            );
-          }
-        } on Object catch (e, st) {
-          _logger.printError('[flutter_tools] Failed to diagnose hang: $e\n$st');
-        } finally {
-          if (timeoutCompleter != null && !timeoutCompleter.isCompleted) {
-            timeoutCompleter.completeWithToolExit(
-              'Test suite $relativePath timed out after 3 minutes (stalled CanvasKit WASM fetch or unresponsive browser). '
-              'Exiting to prevent LUCI bot hanging.',
-            );
-          }
-        }
-      });
-    }
-
-    void cancelWatchdogs() {
-      watchdogTimer45s?.cancel();
-      watchdogTimer3m?.cancel();
-    }
-
-    final RunnerSuite suite;
-    try {
-      final Future<RunnerSuite> loadFuture = _browserManager!.load(
-        relativePath,
-        suiteUrl,
-        suiteConfig,
-        message,
-        onDone: () async {
-          lockResource.release();
-          if (_logger.isVerbose) {
-            _logger.printTrace('Test suite $relativePath finished.');
-          }
-        },
-      );
-
-      if (!_config.pauseAfterLoad && timeoutCompleter != null) {
-        suite = await Future.any<RunnerSuite>(<Future<RunnerSuite>>[
-          loadFuture,
-          timeoutCompleter.future,
-        ]);
-      } else {
-        suite = await loadFuture;
-      }
-    } finally {
-      cancelWatchdogs();
-    }
-
-    if (_closed) {
-      throw StateError('Load called on a closed FlutterWebPlatform');
-    }
-
-    return suite;
   }
 
   /// Returns the [BrowserManager] for [browser], which should be a browser.
@@ -848,7 +883,7 @@ window.\$dartLoader.loader.nextAttempt();
       completer.future,
       headless: !_config.pauseAfterLoad,
       logger: _logger,
-      systemClock: _toolContext.systemClock,
+      systemClock: _context.systemClock,
       webBrowserFlags: const <String>[
         // Enforce high-DPI (3x) device scale factor and standard window size
         // to standardize rendering across platforms and match CI golden baselines.
@@ -1185,23 +1220,30 @@ class BrowserManager {
     Uri url,
     SuiteConfiguration suiteConfig,
     Object message, {
-    Future<void> Function()? onDone,
+    required void Function() onDone,
+    required Future<void> cancel,
   }) async {
+    final int suiteID = _suiteID++;
     url = url.replace(
       fragment: Uri.encodeFull(
         jsonEncode(<String, Object>{
           'metadata': suiteConfig.metadata.serialize(),
           'browser': _runtime.identifier,
+          // Give each suite load a unique fragment URL so host.dart's window
+          // message listener does not collide if the same file is reloaded
+          // after a pre-'port' stall.
+          'id': suiteID,
         }),
       ),
     );
 
-    final int suiteID = _suiteID++;
     RunnerSuiteController? controller;
+    var iframeClosed = false;
     void closeIframe() {
-      if (_closed) {
+      if (_closed || iframeClosed) {
         return;
       }
+      iframeClosed = true;
       _controllers.remove(controller);
       _channel.sink.add(<String, Object>{'command': 'closeSuite', 'id': suiteID});
     }
@@ -1215,7 +1257,7 @@ class BrowserManager {
         handleDone: (EventSink<Object?> sink) {
           closeIframe();
           sink.close();
-          onDone!();
+          onDone();
         },
       ),
     );
@@ -1227,12 +1269,25 @@ class BrowserManager {
       'channel': suiteChannelID,
     });
 
+    void closeSuiteChannel() {
+      closeIframe();
+      if (!_closed) {
+        unawaited(suiteChannel.sink.close());
+      }
+    }
+
+    unawaited(cancel.then((_) => closeSuiteChannel()));
+
     try {
+      final _BrowserEnvironment environment = await _environment;
+      if (_closed || iframeClosed) {
+        throw StateError('Suite load canceled for $path.');
+      }
       controller = deserializeSuite(
         path,
         SuitePlatform(Runtime.chrome),
         suiteConfig,
-        await _environment,
+        environment,
         suiteChannel,
         message,
       );
@@ -1241,7 +1296,7 @@ class BrowserManager {
       return await controller.suite;
       // Not limiting to catching Exception because the exception is rethrown.
     } catch (_) {
-      closeIframe();
+      closeSuiteChannel();
       rethrow;
     }
   }
