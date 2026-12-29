@@ -3724,7 +3724,7 @@ Future<void> main() async {
                 keepAlive: true,
                 child: Hero(tag: 'a', child: Placeholder()),
               ),
-              Container(height: 1000.0),
+              Container(height: 1500.0),
             ],
           ),
         ),
@@ -3749,7 +3749,7 @@ Future<void> main() async {
     // to make it unpaintable.
     navigatorKey.currentState?.pop();
     await tester.pump();
-    controller.jumpTo(1000);
+    controller.jumpTo(1500);
     // Starts Hero animation and scroll animation almost simultaneously.
     // Scroll to make the Hero invisible.
     await tester.pump();

@@ -232,6 +232,7 @@ void main() {
         42, 43, 44, // col 14
         45, 46, 47, // col 15 (in cached area)
         48, 49, 50, // col 16 (in cached area)
+        51, 52, 53, // col 17 (in cached area)
       ]),
     );
     log.clear();
@@ -261,6 +262,7 @@ void main() {
         11, 10, 9,
         8, 7, 6, // (in cached area)
         5, 4, 3, // (in cached area)
+        2, 1, 0, // (in cached area)
       ]),
     );
     log.clear();
@@ -1002,7 +1004,7 @@ void main() {
             mainAxisSpacing: 16,
           ),
           itemBuilder: (BuildContext context, int index) {
-            if (index == 12) {
+            if (index == 15) {
               return null;
             }
             return Container(
@@ -1022,10 +1024,10 @@ void main() {
     expect(controller.position.pixels, 0.0);
     await tester.fling(find.byType(GridView), const Offset(0.0, -1300.0), 100.0);
     await tester.pumpAndSettle();
-    // The actual extent of the children is 472.0. This should be reflected when
+    // The actual extent of the children is 744.0. This should be reflected when
     // the builder returns null (meaning we have reached the end).
-    expect(controller.position.maxScrollExtent, 472.0);
-    expect(controller.position.pixels, 472.0);
+    expect(controller.position.maxScrollExtent, 744.0);
+    expect(controller.position.pixels, 744.0);
   });
 
   testWidgets('SliverGridDelegate mainAxisExtent add assert', (WidgetTester tester) async {

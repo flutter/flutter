@@ -327,7 +327,7 @@ void main() {
                               textDirection: TextDirection.ltr,
                             ),
                             TestSemantics(
-                              rect: const Rect.fromLTRB(0.0, 0.0, 800.0, 80.0),
+                              rect: const Rect.fromLTRB(0.0, 0.0, 800.0, 200.0),
                               flags: <SemanticsFlag>[SemanticsFlag.isHidden],
                               label: 'Item 4',
                               textDirection: TextDirection.ltr,
@@ -447,7 +447,7 @@ void main() {
                               textDirection: TextDirection.ltr,
                             ),
                             TestSemantics(
-                              rect: const Rect.fromLTRB(0.0, 0.0, 800.0, 80.0),
+                              rect: const Rect.fromLTRB(0.0, 0.0, 800.0, 200.0),
                               flags: <SemanticsFlag>[SemanticsFlag.isHidden],
                               label: 'Item 7',
                               textDirection: TextDirection.ltr,
@@ -574,7 +574,7 @@ void main() {
                               textDirection: TextDirection.ltr,
                             ),
                             TestSemantics(
-                              rect: const Rect.fromLTRB(0.0, 0.0, 800.0, 80.0),
+                              rect: const Rect.fromLTRB(0.0, 0.0, 800.0, 200.0),
                               flags: <SemanticsFlag>[SemanticsFlag.isHidden],
                               label: 'Item 4',
                               textDirection: TextDirection.ltr,
@@ -694,7 +694,7 @@ void main() {
                               textDirection: TextDirection.ltr,
                             ),
                             TestSemantics(
-                              rect: const Rect.fromLTRB(0.0, 0.0, 800.0, 80.0),
+                              rect: const Rect.fromLTRB(0.0, 0.0, 800.0, 200.0),
                               flags: <SemanticsFlag>[SemanticsFlag.isHidden],
                               label: 'Item 7',
                               textDirection: TextDirection.ltr,
