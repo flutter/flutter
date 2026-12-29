@@ -4,10 +4,13 @@
 
 #import <Foundation/Foundation.h>
 
+#import "flutter/shell/platform/darwin/common/framework/Headers/FlutterMacros.h"
 #import "flutter/shell/platform/darwin/macos/framework/Source/FlutterEmbedderKeyResponder.h"
 #include "flutter/shell/platform/embedder/test_utils/key_codes.g.h"
 #import "flutter/testing/testing.h"
 #include "third_party/googletest/googletest/include/gtest/gtest.h"
+
+FLUTTER_ASSERT_ARC
 
 // A wrap to convert FlutterKeyEvent to a ObjC class.
 @interface TestKeyEvent : NSObject

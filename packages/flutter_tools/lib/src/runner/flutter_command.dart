@@ -9,7 +9,6 @@ import 'package:package_config/package_config_types.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 
 import '../android/gradle_utils.dart';
-import '../application_package.dart';
 import '../base/common.dart';
 import '../base/config.dart';
 import '../base/file_system.dart';
@@ -228,12 +227,7 @@ abstract interface class TargetDevicesCommandContext
     implements DeviceBasedDevelopmentArtifactsContext, DoctorProvider {}
 
 abstract class FlutterCommand<C extends FlutterCommandContext> extends Command<void> {
-  FlutterCommand({
-    required this.context,
-    this._applicationPackages,
-    this.verboseHelp = false,
-    this._outputPreferences,
-  });
+  FlutterCommand({required this.context, this.verboseHelp = false, this._outputPreferences});
 
   /// Whether this command was invoked with verbose help enabled.
   final bool verboseHelp;
@@ -1349,14 +1343,6 @@ abstract class FlutterCommand<C extends FlutterCommandContext> extends Command<v
     return help;
   }
 
-  ApplicationPackageFactory get applicationPackages =>
-      _applicationPackages ?? runner!.applicationPackageFactory;
-  set applicationPackages(ApplicationPackageFactory? value) {
-    _applicationPackages = value;
-  }
-
-  ApplicationPackageFactory? _applicationPackages;
-
   /// Gets the parsed command-line flag named [name] as a `bool`.
   ///
   /// If no flag named [name] was added to the [ArgParser], an [ArgumentError]
@@ -1384,7 +1370,7 @@ abstract class FlutterCommand<C extends FlutterCommandContext> extends Command<v
 ///
 /// Any command registering [CommonOptions.pub] must mix this in; otherwise
 /// `--pub` will be silently ignored.
-mixin PubAndToolingCommandMixin<C extends FlutterCommandContext> on FlutterCommand<C> {
+mixin PubAndToolingCommandMixin<C extends PubAndToolingCommandContext> on FlutterCommand<C> {
   bool get shouldRunPub => hasOption(CommonOptions.pub) && getValue(CommonOptions.pub);
 
   /// Whether it is safe for this command to use a cached pub invocation.
@@ -1402,11 +1388,7 @@ mixin PubAndToolingCommandMixin<C extends FlutterCommandContext> on FlutterComma
   Future<void> afterCacheUpdateInsideLock(FlutterProject project) async {
     await super.afterCacheUpdateInsideLock(project);
     if (shouldRunPub) {
-      final Pub pub = switch (context) {
-        final PubProvider provider => provider.pub,
-        _ => runner!.pub,
-      };
-      await pub.get(
+      await context.pub.get(
         context: PubContext.getVerifyContext(name),
         project: project,
         checkUpToDate: cachePubGet,
@@ -1460,65 +1442,34 @@ mixin PubAndToolingCommandMixin<C extends FlutterCommandContext> on FlutterComma
     PackageGraph? packageGraph,
     PackageConfig? packageConfig,
   }) {
-    final FlutterCommandRunner? commandRunner = runner;
-    final CocoaPods cocoaPods = switch (context) {
-      final CocoaPodsProvider provider => provider.cocoaPods,
-      _ => commandRunner!.cocoaPods,
-    };
-    final GradleUtils gradleUtils = switch (context) {
-      final GradleUtilsProvider provider => provider.gradleUtils,
-      _ => commandRunner!.gradleUtils,
-    };
-    final PlistParser plistParser = switch (context) {
-      final PlistParserProvider provider => provider.plistParser,
-      _ => commandRunner!.plistParser,
-    };
-    final TemplateLocator templateLocator = switch (context) {
-      final TemplateLocatorProvider provider => provider.templateLocator,
-      _ => commandRunner!.templateLocator,
-    };
-    final TemplateRenderer templateRenderer = switch (context) {
-      final TemplateRendererProvider provider => provider.templateRenderer,
-      _ => commandRunner!.templateRenderer,
-    };
     return project.regeneratePlatformSpecificTooling(
       toolContext: context.toolContext,
-      analytics: _analytics,
-      cocoaPods: cocoaPods,
+      analytics: context.analytics,
+      cocoaPods: context.cocoaPods,
       deprecationBehavior: deprecationBehavior,
       featureFlags: context.featureFlags,
-      gradleUtils: gradleUtils,
-      plistParser: plistParser,
+      gradleUtils: context.gradleUtils,
+      plistParser: context.plistParser,
       releaseMode: releaseMode,
       pubspecCache: pubspecCache,
       packageGraph: packageGraph,
       packageConfig: packageConfig,
-      templateLocator: templateLocator,
-      templateRenderer: templateRenderer,
+      templateLocator: context.templateLocator,
+      templateRenderer: context.templateRenderer,
     );
   }
 }
 
 /// A mixin for [FlutterCommand]s that discover target [Device]s.
-mixin TargetDevicesCommandMixin<C extends FlutterCommandContext> on FlutterCommand<C> {
+mixin TargetDevicesCommandMixin<C extends TargetDevicesCommandContext> on FlutterCommand<C> {
   /// When the command runs and this is true, trigger an async process to
   /// discover devices from discoverers that support wireless devices for an
   /// extended amount of time and refresh the device cache with the results.
   bool get refreshWirelessDevices => false;
 
-  DeviceManager get _deviceManager => switch (context) {
-    final DeviceManagerProvider provider => provider.deviceManager,
-    _ => runner!.deviceManager,
-  };
-
-  Doctor get _doctor => switch (context) {
-    final DoctorProvider provider => provider.doctor,
-    _ => runner!.doctor,
-  };
-
   late final _targetDevices = TargetDevices(
-    deviceManager: _deviceManager,
-    doctor: _doctor,
+    deviceManager: context.deviceManager,
+    doctor: context.doctor,
     toolContext: context.toolContext,
     deviceConnectionInterface: deviceConnectionInterface,
   );
@@ -1569,7 +1520,7 @@ mixin TargetDevicesCommandMixin<C extends FlutterCommandContext> on FlutterComma
     }
     if (deviceList.length > 1) {
       _logger.printStatus(_userMessages.flutterSpecifyDevice);
-      final List<Device> allDevices = await _deviceManager.getAllDevices();
+      final List<Device> allDevices = await context.deviceManager.getAllDevices();
       _logger.printStatus('');
       await Device.printDevices(allDevices, _logger);
       return null;
@@ -1580,18 +1531,15 @@ mixin TargetDevicesCommandMixin<C extends FlutterCommandContext> on FlutterComma
 
 /// A mixin which applies an implementation of [requiredArtifacts] that only
 /// downloads artifacts corresponding to potentially connected devices.
-mixin DeviceBasedDevelopmentArtifacts<C extends FlutterCommandContext> on FlutterCommand<C> {
+mixin DeviceBasedDevelopmentArtifacts<C extends DeviceBasedDevelopmentArtifactsContext>
+    on FlutterCommand<C> {
   @override
   Future<Set<DevelopmentArtifact>> get requiredArtifacts async {
     // If there are no devices, use the default configuration.
     // Otherwise, only add development artifacts corresponding to
     // potentially connected devices. We might not be able to determine if a
     // device is connected yet, so include it in case it becomes connected.
-    final DeviceManager deviceManager = switch (context) {
-      final DeviceManagerProvider provider => provider.deviceManager,
-      _ => runner!.deviceManager,
-    };
-    final List<Device> devices = await deviceManager.getDevices(
+    final List<Device> devices = await context.deviceManager.getDevices(
       filter: DeviceDiscoveryFilter(excludeDisconnected: false),
     );
     if (devices.isEmpty) {

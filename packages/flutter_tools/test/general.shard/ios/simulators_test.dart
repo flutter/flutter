@@ -1426,6 +1426,56 @@ Dec 20 17:04:32 md32-11-vm1 Another App[88374]: Ignore this text''',
       expect(fakeProcessManager, hasNoRemainingExpectations);
     });
 
+    test('IOSSimulatorUtils.getAttachedDevices checks simctl asynchronously', () async {
+      final checkCompleter = Completer<void>();
+      final simctlProcessManager = FakeProcessManager.list(<FakeCommand>[
+        FakeCommand(
+          command: const <String>['xcrun', 'simctl', 'list', 'devices', 'booted'],
+          completer: checkCompleter,
+        ),
+        const FakeCommand(
+          command: <String>['xcrun', 'simctl', 'list', 'devices', 'booted', 'iOS', '--json'],
+          stdout: validSimControlOutput,
+        ),
+      ]);
+      final localToolContext = FakeToolContext(
+        fs: fileSystem,
+        logger: logger,
+        os: FakeOperatingSystemUtils(hostPlatform: HostPlatform.darwin_x64),
+        platform: osx,
+        processManager: simctlProcessManager,
+      );
+      final localSimulatorUtils = IOSSimulatorUtils(
+        analytics: const NoOpAnalytics(),
+        cocoaPods: FakeCocoaPods(),
+        featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
+        mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
+          analytics: const NoOpAnalytics(),
+          logger: logger,
+          platform: osx,
+        ),
+        xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
+        plistParser: FakePlistParser(),
+        templateRenderer: FakeTemplateRenderer(),
+        toolContext: localToolContext,
+        xcode: Xcode.test(toolContext: localToolContext),
+      );
+
+      List<IOSSimulator>? devices;
+      final Future<void> discovery = localSimulatorUtils.getAttachedDevices().then((
+        List<IOSSimulator> result,
+      ) {
+        devices = result;
+      });
+      await pumpEventQueue();
+      expect(devices, isNull);
+
+      checkCompleter.complete();
+      await discovery;
+      expect(devices, hasLength(3));
+      expect(simctlProcessManager, hasNoRemainingExpectations);
+    });
+
     test('sdkMajorVersion defaults to 11 when sdkNameAndVersion is junk', () async {
       final iosSimulatorA = IOSSimulator(
         'x',

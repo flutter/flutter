@@ -8,6 +8,8 @@ import static io.flutter.Build.API_LEVELS;
 
 import android.annotation.SuppressLint;
 import android.content.Context;
+import android.content.pm.ApplicationInfo;
+import android.content.pm.PackageManager;
 import android.content.res.AssetManager;
 import android.graphics.Bitmap;
 import android.graphics.SurfaceTexture;
@@ -38,10 +40,12 @@ import io.flutter.plugin.common.StandardMessageCodec;
 import io.flutter.plugin.localization.LocalizationPlugin;
 import io.flutter.plugin.platform.PlatformViewsController;
 import io.flutter.plugin.platform.PlatformViewsController2;
+import io.flutter.util.NativeLibraryPaths;
 import io.flutter.util.Preconditions;
 import io.flutter.view.AccessibilityBridge;
 import io.flutter.view.FlutterCallbackInformation;
 import io.flutter.view.TextureRegistry;
+import java.io.File;
 import java.lang.ref.WeakReference;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
@@ -136,26 +140,190 @@ public class FlutterJNI {
   /**
    * Loads the libflutter.so C++ library.
    *
+   * <p>Tries {@link System#loadLibrary} first on all API levels. On failure, if {@code context} is
+   * non-null, attempts direct {@link System#load} from the current {@link ApplicationInfo} paths
+   * before falling back to ReLinker below API 37 (or rethrowing the original error on API 37+, or
+   * when {@code context} is null).
+   *
    * <p>This must be called before any other native methods, and can be overridden by tests to avoid
    * loading native libraries.
    *
    * <p>This method should only be called once across all FlutterJNI instances.
+   *
+   * @param context An application {@link Context} used for fallback library lookup, or {@code null}
+   *     to skip fallbacks and rethrow on {@link System#loadLibrary} failure.
    */
-  public void loadLibrary(Context context) {
+  public void loadLibrary(@Nullable Context context) {
     if (FlutterJNI.loadLibraryCalled) {
       Log.w(TAG, "FlutterJNI.loadLibrary called more than once");
     }
-    // ReLinker's fallback path works around older loader bugs by copying the library out of the
-    // APK and modifying its file permissions. That is incompatible with the safer dynamic code
-    // loading requirements introduced in Android 17 (API 37), which require libraries loaded via
-    // System.load() to be read-only. On API 37+ the platform loader is used directly and ReLinker
-    // is not needed. See https://github.com/flutter/flutter/issues/184861.
-    if (Build.VERSION.SDK_INT >= API_LEVELS.API_37) {
+    try {
+      // ReLinker also starts with System.loadLibrary, so trying it up front keeps the happy path
+      // unchanged below API 37.
       loadFlutterLibraryWithSystemLinker();
-    } else {
+    } catch (UnsatisfiedLinkError systemLinkerError) {
+      if (context == null) {
+        throw systemLinkerError;
+      }
+      // After an INSTALL_DONT_KILL_APP split install, once the previous install directory is
+      // removed, the class loader can retain a stale open zip reference and pass the deleted path
+      // to dlopen. Try loading libflutter.so directly from the current read-only nativeLibraryDir
+      // and APK paths reported by PackageManager before falling back to ReLinker, avoiding writable
+      // disk extraction and staying compatible with Android 17 safer dynamic code loading.
+      // Unlike FlutterLoader, this skips a longVersionCode skew check because manual
+      // version-changing --dont-kill updates are only possible on Android 7-9 or unpatched
+      // 10-12L (Android 13+ and the CVE-2022-20005 patch clear the flag on full updates).
+      if (DirectLibraryLoader.tryLoad(context, systemLinkerError, this)) {
+        FlutterJNI.loadLibraryCalled = true;
+        return;
+      }
+      // ReLinker's fallback path works around older loader bugs by copying the library out of
+      // the APK and modifying its file permissions. That is incompatible with the safer dynamic
+      // code loading requirements introduced in Android 17 (API 37), which require libraries
+      // loaded via System.load() to be read-only. On API 37+, ReLinker is skipped and the
+      // original error is rethrown if direct read-only loading fails. See
+      // https://github.com/flutter/flutter/issues/184861.
+      if (Build.VERSION.SDK_INT >= API_LEVELS.API_37) {
+        throw systemLinkerError;
+      }
       loadFlutterLibraryWithReLinker(context);
     }
     FlutterJNI.loadLibraryCalled = true;
+  }
+
+  // Kept in a nested class so FlutterJNI's class-level @Keep annotation does not prevent R8 from
+  // shrinking or obfuscating these fallback helpers.
+  private static final class DirectLibraryLoader {
+    private static final String LIBRARY_FILE_NAME = "libflutter.so";
+
+    private DirectLibraryLoader() {}
+
+    /**
+     * Attempts to load {@code libflutter.so} directly from this package's {@link ApplicationInfo}
+     * paths instead of the class loader's search list.
+     *
+     * <p>Tries {@code nativeLibraryDir/libflutter.so} first, then {@link
+     * NativeLibraryPaths#getApkLibraryPaths} for the ABIs returned by {@link
+     * FlutterJNI#getDeviceAbisForProcessBitness}, so attempts are at most {@code 1 + (ABIs *
+     * APKs)}. Stops at the first path that loads and returns {@code true}; returns {@code false} if
+     * no {@link ApplicationInfo} or candidate paths are available, or every attempt throws {@link
+     * UnsatisfiedLinkError}.
+     *
+     * <p>If all attempts fail, logs a summary (preferring the first error that is not a plain
+     * missing-library error so real load failures on the ABI split are not masked by later {@code
+     * base.apk} or other-split misses) and attaches that error to {@code systemLinkerError} via
+     * {@link Throwable#addSuppressed(Throwable)}.
+     */
+    static boolean tryLoad(
+        @NonNull Context context,
+        @NonNull UnsatisfiedLinkError systemLinkerError,
+        @NonNull FlutterJNI flutterJNI) {
+      ApplicationInfo appInfo = queryApplicationInfoFromPackageManager(context);
+      if (appInfo == null) {
+        return false;
+      }
+      List<String> candidatePaths = collectCandidateLibraryPaths(appInfo, flutterJNI);
+      if (candidatePaths.isEmpty()) {
+        return false;
+      }
+      UnsatisfiedLinkError reportedError = null;
+      String reportedPath = null;
+      boolean hasSpecificError = false;
+      for (String libraryPath : candidatePaths) {
+        try {
+          flutterJNI.loadFlutterLibraryFromPath(libraryPath);
+          return true;
+        } catch (UnsatisfiedLinkError e) {
+          if (!hasSpecificError) {
+            reportedError = e;
+            reportedPath = libraryPath;
+            hasSpecificError = !isPlainNotFoundError(e);
+          }
+          Log.d(TAG, "Could not load libflutter.so from " + libraryPath + ": " + e.getMessage());
+        }
+      }
+      String label =
+          hasSpecificError ? "first specific error (" + reportedPath + ")" : "last error";
+      Log.w(
+          TAG,
+          "Could not load libflutter.so from "
+              + candidatePaths.size()
+              + " ApplicationInfo path(s); "
+              + label
+              + ": "
+              + reportedError.getMessage());
+      if (reportedError != systemLinkerError) {
+        systemLinkerError.addSuppressed(reportedError);
+      }
+      return false;
+    }
+
+    @NonNull
+    private static List<String> collectCandidateLibraryPaths(
+        @NonNull ApplicationInfo appInfo, @NonNull FlutterJNI flutterJNI) {
+      List<String> candidates = new ArrayList<>();
+      if (appInfo.nativeLibraryDir != null && !appInfo.nativeLibraryDir.isEmpty()) {
+        candidates.add(new File(appInfo.nativeLibraryDir, LIBRARY_FILE_NAME).getPath());
+      }
+      candidates.addAll(
+          NativeLibraryPaths.getApkLibraryPaths(
+              appInfo, LIBRARY_FILE_NAME, flutterJNI.getDeviceAbisForProcessBitness()));
+      return candidates;
+    }
+
+    // Bionic formats missing DT_NEEDED dependencies as 'library "X" not found: needed by Y'.
+    // Treat those as specific errors rather than plain missing-library probes.
+    private static boolean isPlainNotFoundError(@NonNull UnsatisfiedLinkError error) {
+      String message = error.getMessage();
+      return message != null && message.contains("not found") && !message.contains("needed by");
+    }
+
+    /**
+     * Queries {@link PackageManager} for this package's current {@link ApplicationInfo} to avoid a
+     * potentially stale cached copy from {@link Context#getApplicationInfo()} after a split
+     * install. Falls back to {@link Context#getApplicationInfo()} if {@link PackageManager} is
+     * null, the package name is null or empty, or the query fails or returns null; may return null
+     * if {@link Context#getApplicationInfo()} does.
+     */
+    @Nullable
+    @SuppressWarnings("deprecation")
+    private static ApplicationInfo queryApplicationInfoFromPackageManager(
+        @NonNull Context context) {
+      ApplicationInfo appInfo = null;
+      try {
+        PackageManager packageManager = context.getPackageManager();
+        String packageName = context.getPackageName();
+        if (packageManager != null && packageName != null && !packageName.isEmpty()) {
+          // Use getApplicationInfo rather than getPackageInfo(...).applicationInfo so AOSP runs
+          // maybeAdjustApplicationInfo for multiArch secondary-ABI processes (matching
+          // FlutterLoader).
+          appInfo =
+              Build.VERSION.SDK_INT >= API_LEVELS.API_33
+                  ? packageManager.getApplicationInfo(
+                      packageName, PackageManager.ApplicationInfoFlags.of(0))
+                  : packageManager.getApplicationInfo(packageName, 0);
+        }
+      } catch (PackageManager.NameNotFoundException | RuntimeException e) {
+        Log.w(
+            TAG,
+            "Could not query PackageManager for ApplicationInfo during libflutter.so fallback",
+            e);
+      }
+      return appInfo != null ? appInfo : context.getApplicationInfo();
+    }
+  }
+
+  @NonNull
+  @VisibleForTesting
+  String[] getDeviceAbisForProcessBitness() {
+    return NativeLibraryPaths.getDeviceAbisForProcessBitness();
+  }
+
+  // Only called with read-only paths derived from this package's ApplicationInfo.
+  @SuppressLint("UnsafeDynamicallyLoadedCode")
+  @VisibleForTesting
+  void loadFlutterLibraryFromPath(@NonNull String libraryPath) {
+    System.load(libraryPath);
   }
 
   @VisibleForTesting
@@ -396,7 +564,7 @@ public class FlutterJNI {
   @Nullable private PlatformMessageHandler platformMessageHandler;
   @Nullable private LocalizationPlugin localizationPlugin;
   @Nullable private PlatformViewsController platformViewsController;
-  @Nullable private PlatformViewsController2 platformViewsController2;
+  @Nullable private volatile PlatformViewsController2 platformViewsController2;
 
   @Nullable private DeferredComponentManager deferredComponentManager;
 
@@ -1414,15 +1582,16 @@ public class FlutterJNI {
     platformViewsController2.onEndFrame();
   }
 
+  // Called from the raster thread (or any thread) to allocate the HCPP overlay SurfaceControl at
+  // the requested buffer size in physical pixels.
   @SuppressWarnings("unused")
   @SuppressLint("NewApi")
-  @UiThread
-  public FlutterOverlaySurface createOverlaySurface2() {
+  public FlutterOverlaySurface createOverlaySurface2(int width, int height) {
     if (platformViewsController2 == null) {
       throw new RuntimeException(
           "platformViewsController must be set before attempting to position an overlay surface");
     }
-    return platformViewsController2.createOverlaySurface();
+    return platformViewsController2.createOverlaySurface(width, height);
   }
 
   @SuppressWarnings("unused")

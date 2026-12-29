@@ -157,5 +157,30 @@ TEST_P(RendererTest, CachesRenderPassAndFramebufferMixed) {
   }
 }
 
+TEST_P(RendererTest, TextureSourceIDsAreNotReused) {
+  if (GetBackend() != PlaygroundBackend::kVulkan) {
+    GTEST_SKIP() << "Test only applies to Vulkan";
+  }
+
+  TextureDescriptor desc;
+  desc.size = {16, 16};
+  desc.format = PixelFormat::kR8G8B8A8UNormInt;
+  desc.storage_mode = StorageMode::kDevicePrivate;
+  desc.usage = TextureUsage::kRenderTarget | TextureUsage::kShaderRead;
+
+  std::shared_ptr<Texture> first =
+      GetContext()->GetResourceAllocator()->CreateTexture(desc);
+  ASSERT_TRUE(first);
+  const uint64_t first_id = TextureVK::Cast(*first).GetTextureSourceID();
+  first.reset();
+
+  // A texture allocated after the first is released, possibly at the same
+  // address, must not match framebuffers cached for the first.
+  std::shared_ptr<Texture> second =
+      GetContext()->GetResourceAllocator()->CreateTexture(desc);
+  ASSERT_TRUE(second);
+  EXPECT_NE(TextureVK::Cast(*second).GetTextureSourceID(), first_id);
+}
+
 }  // namespace testing
 }  // namespace impeller

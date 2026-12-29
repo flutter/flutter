@@ -111,6 +111,71 @@ Future<void> testMain() async {
 
       expect(element.style.lineHeight, '20px');
     });
+
+    EditableTextStyle styleWithFontSize(
+      double? fontSize, {
+      double? letterSpacing,
+      double? wordSpacing,
+      double? lineHeight,
+    }) => EditableTextStyle(
+      textDirection: ui.TextDirection.ltr,
+      fontSize: fontSize,
+      textAlign: ui.TextAlign.left,
+      fontFamily: 'Arial',
+      fontWeight: 'bold',
+      letterSpacing: letterSpacing,
+      wordSpacing: wordSpacing,
+      lineHeight: lineHeight,
+    );
+
+    test('raises font size below 16px on iOS while preserving other style properties', () {
+      debugEmulateIosSafari = true;
+      final DomHTMLInputElement element = createDomHTMLInputElement();
+
+      styleWithFontSize(
+        14.0,
+        letterSpacing: 1.5,
+        wordSpacing: 2.5,
+        lineHeight: 20.0,
+      ).applyToDomElement(element);
+
+      expect(element.style.fontSize, '16px');
+      expect(element.style.fontFamily, contains('Arial'));
+      expect(element.style.fontWeight, anyOf('bold', '700'));
+      expect(element.style.letterSpacing, '1.5px');
+      expect(element.style.wordSpacing, '2.5px');
+      expect(element.style.lineHeight, '20px');
+    });
+
+    test('raises null font size to 16px on iOS', () {
+      debugEmulateIosSafari = true;
+      final DomHTMLInputElement element = createDomHTMLInputElement();
+
+      styleWithFontSize(null).applyToDomElement(element);
+
+      expect(element.style.fontSize, '16px');
+    });
+
+    test('preserves font size at or above 16px on iOS', () {
+      debugEmulateIosSafari = true;
+      final DomHTMLInputElement element = createDomHTMLInputElement();
+
+      styleWithFontSize(16.0).applyToDomElement(element);
+      expect(element.style.fontSize, '16px');
+
+      styleWithFontSize(24.0).applyToDomElement(element);
+      expect(element.style.fontSize, '24px');
+      expect(element.style.fontFamily, contains('Arial'));
+      expect(element.style.fontWeight, anyOf('bold', '700'));
+    });
+
+    test('keeps font size below 16px off iOS', () {
+      final DomHTMLInputElement element = createDomHTMLInputElement();
+
+      styleWithFontSize(14.0).applyToDomElement(element);
+
+      expect(element.style.fontSize, '14px');
+    }, skip: isIosSafari);
   });
 
   group('$GloballyPositionedTextEditingStrategy', () {
@@ -4883,6 +4948,111 @@ Future<void> testMain() async {
       expect(allowedScrollbarWidthValues, contains(createMultilineTextArea().style.scrollbarWidth));
     });
   });
+
+  // Covers the non-semantics default text editing path on iOS, both before any
+  // framework style arrives and after `setStyle` (in either order relative to
+  // `show`). See: https://github.com/flutter/flutter/issues/196959
+  group('$IOSTextEditingStrategy iOS minimum font size', () {
+    late HybridTextEditing testTextEditing;
+    late IOSTextEditingStrategy strategy;
+
+    setUp(() {
+      debugEmulateIosSafari = true;
+      testTextEditing = HybridTextEditing();
+      strategy = IOSTextEditingStrategy(testTextEditing);
+      testTextEditing.debugTextEditingStrategyOverride = strategy;
+      testTextEditing.configuration = singlelineConfig;
+    });
+
+    tearDown(() {
+      if (strategy.isEnabled) {
+        strategy.disable();
+      }
+      cleanForms();
+      debugEmulateIosSafari = false;
+    });
+
+    EditableTextStyle styleWithFontSize(double? fontSize) => EditableTextStyle(
+      textDirection: ui.TextDirection.ltr,
+      fontSize: fontSize,
+      textAlign: ui.TextAlign.left,
+      fontFamily: 'Arial',
+      fontWeight: 'normal',
+      letterSpacing: null,
+      wordSpacing: null,
+      lineHeight: null,
+    );
+
+    test('seeds a newly created input with 16px before any style arrives', () {
+      strategy.enable(singlelineConfig, onChange: trackEditingState, onAction: trackInputAction);
+
+      expect(strategy.activeDomElement.tagName.toLowerCase(), 'input');
+      expect(strategy.activeDomElement.style.fontSize, '16px');
+    });
+
+    test('seeds a newly created textarea with 16px before any style arrives', () {
+      testTextEditing.configuration = multilineConfig;
+      strategy.enable(multilineConfig, onChange: trackEditingState, onAction: trackInputAction);
+
+      expect(strategy.activeDomElement.tagName.toLowerCase(), 'textarea');
+      expect(strategy.activeDomElement.style.fontSize, '16px');
+    });
+
+    test('raises a framework font below 16px sent after enable', () {
+      strategy.enable(singlelineConfig, onChange: trackEditingState, onAction: trackInputAction);
+
+      strategy.updateElementStyle(styleWithFontSize(14.0));
+
+      expect(strategy.activeDomElement.style.fontSize, '16px');
+      expect(strategy.activeDomElement.style.fontFamily, contains('Arial'));
+    });
+
+    test('raises a framework font below 16px sent before enable', () {
+      strategy.updateElementStyle(styleWithFontSize(14.0));
+
+      strategy.enable(singlelineConfig, onChange: trackEditingState, onAction: trackInputAction);
+
+      expect(strategy.activeDomElement.style.fontSize, '16px');
+      expect(strategy.activeDomElement.style.fontFamily, contains('Arial'));
+    });
+
+    test('preserves a framework font above 16px', () {
+      strategy.enable(singlelineConfig, onChange: trackEditingState, onAction: trackInputAction);
+
+      strategy.updateElementStyle(styleWithFontSize(24.0));
+
+      expect(strategy.activeDomElement.style.fontSize, '24px');
+      expect(strategy.activeDomElement.style.fontFamily, contains('Arial'));
+      expect(strategy.activeDomElement.style.fontWeight, 'normal');
+    });
+
+    test('preserves a framework font above 16px sent before enable', () {
+      strategy.updateElementStyle(styleWithFontSize(24.0));
+
+      strategy.enable(singlelineConfig, onChange: trackEditingState, onAction: trackInputAction);
+
+      expect(strategy.activeDomElement.style.fontSize, '24px');
+      expect(strategy.activeDomElement.style.fontFamily, contains('Arial'));
+      expect(strategy.activeDomElement.style.fontWeight, 'normal');
+    });
+  });
+
+  group('$DefaultTextEditingStrategy non-iOS font size', () {
+    test('does not seed 16px before a framework style arrives', () {
+      final testTextEditing = HybridTextEditing();
+      final strategy = GloballyPositionedTextEditingStrategy(testTextEditing);
+      testTextEditing.debugTextEditingStrategyOverride = strategy;
+      addTearDown(() {
+        if (strategy.isEnabled) {
+          strategy.disable();
+        }
+      });
+
+      strategy.enable(singlelineConfig, onChange: trackEditingState, onAction: trackInputAction);
+
+      expect(strategy.activeDomElement.style.fontSize, isEmpty);
+    });
+  }, skip: isIosSafari);
 }
 
 DomKeyboardEvent dispatchKeyboardEvent(DomEventTarget target, String type, {required int keyCode}) {

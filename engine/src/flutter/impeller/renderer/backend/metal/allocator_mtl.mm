@@ -182,16 +182,19 @@ std::shared_ptr<Texture> AllocatorMTL::OnCreateTexture(
     }
   }
 
+  auto texture = [device_ newTextureWithDescriptor:mtl_texture_desc];
+  if (!texture) {
+    VALIDATION_LOG << "Could not allocate Metal texture of size " << desc.size
+                   << " format " << PixelFormatToString(desc.format)
+                   << " storage mode " << StorageModeToString(desc.storage_mode)
+                   << ".";
+    return nullptr;
+  }
 #ifdef IMPELLER_DEBUG
   if (desc.storage_mode != StorageMode::kDeviceTransient) {
     debug_allocater_->Increment(desc.GetByteSizeOfAllMipLevels());
   }
 #endif  // IMPELLER_DEBUG
-
-  auto texture = [device_ newTextureWithDescriptor:mtl_texture_desc];
-  if (!texture) {
-    return nullptr;
-  }
   std::shared_ptr<TextureMTL> result_texture =
       TextureMTL::Create(desc, texture);
 #ifdef IMPELLER_DEBUG

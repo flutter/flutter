@@ -17,9 +17,9 @@
 import 'dart:async';
 import 'dart:ffi' as ffi;
 import 'dart:io';
-import 'dart:typed_data';
 import 'dart:ui' show Display, FlutterView;
 
+import 'package:ffi/ffi.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
 
@@ -121,7 +121,7 @@ class WindowingOwnerWin32 extends WindowingOwner {
   ///
   ///  * [WindowingOwner], the abstract class that manages native windows.
   @internal
-  WindowingOwnerWin32() : allocator = _CallocAllocator() {
+  WindowingOwnerWin32() {
     if (!isWindowingEnabled) {
       throw UnsupportedError(_kWindowingDisabledErrorMessage);
     }
@@ -136,19 +136,12 @@ class WindowingOwnerWin32 extends WindowingOwner {
     );
 
     _Win32PlatformInterface.initializeWindowing(
-      allocator,
       WidgetsBinding.instance.platformDispatcher.engineId!,
       _onMessage,
     );
   }
 
   final List<_WindowsMessageHandler> _messageHandlers = <_WindowsMessageHandler>[];
-
-  /// The [ffi.Allocator] used for allocating native memory in this owner.
-  ///
-  /// {@macro flutter.widgets.windowing.experimental}
-  @internal
-  final ffi.Allocator allocator;
 
   @internal
   @override
@@ -378,7 +371,6 @@ class WindowControllerWin32 extends WindowController with BaseWindowControllerWi
     owner._addMessageHandler(_handler);
     final shrinkWrap = size == null;
     final int viewId = _Win32PlatformInterface.createWindow(
-      _owner.allocator,
       WidgetsBinding.instance.platformDispatcher.engineId!,
       size,
       constraints,
@@ -415,7 +407,7 @@ class WindowControllerWin32 extends WindowController with BaseWindowControllerWi
   @internal
   String get title {
     _ensureNotDestroyed();
-    return _Win32PlatformInterface.getWindowTitle(_owner.allocator, windowHandle);
+    return _Win32PlatformInterface.getWindowTitle(windowHandle);
   }
 
   @override
@@ -450,14 +442,14 @@ class WindowControllerWin32 extends WindowController with BaseWindowControllerWi
   @internal
   void setSize(Size? size) {
     _ensureNotDestroyed();
-    _Win32PlatformInterface.setWindowContentSize(_owner.allocator, windowHandle, size);
+    _Win32PlatformInterface.setWindowContentSize(windowHandle, size);
   }
 
   @override
   @internal
   void setConstraints(BoxConstraints constraints) {
     _ensureNotDestroyed();
-    _Win32PlatformInterface.setWindowConstraints(_owner.allocator, windowHandle, constraints);
+    _Win32PlatformInterface.setWindowConstraints(windowHandle, constraints);
     notifyListeners();
   }
 
@@ -465,7 +457,7 @@ class WindowControllerWin32 extends WindowController with BaseWindowControllerWi
   @internal
   void setTitle(String title) {
     _ensureNotDestroyed();
-    _Win32PlatformInterface.setWindowTitle(_owner.allocator, windowHandle, title);
+    _Win32PlatformInterface.setWindowTitle(windowHandle, title);
     notifyListeners();
   }
 
@@ -501,12 +493,7 @@ class WindowControllerWin32 extends WindowController with BaseWindowControllerWi
   @override
   @internal
   void setFullscreen(bool fullscreen, {Display? display}) {
-    _Win32PlatformInterface.setFullscreen(
-      _owner.allocator,
-      windowHandle,
-      fullscreen,
-      display: display,
-    );
+    _Win32PlatformInterface.setFullscreen(windowHandle, fullscreen, display: display);
   }
 
   /// Returns HWND pointer to the top level window.
@@ -622,7 +609,6 @@ class DialogWindowControllerWin32 extends DialogWindowController with BaseWindow
     owner._addMessageHandler(_handler);
     final shrinkWrap = size == null;
     final int viewId = _Win32PlatformInterface.createDialogWindow(
-      _owner.allocator,
       WidgetsBinding.instance.platformDispatcher.engineId!,
       size,
       constraints,
@@ -666,7 +652,7 @@ class DialogWindowControllerWin32 extends DialogWindowController with BaseWindow
   @internal
   String get title {
     _ensureNotDestroyed();
-    return _Win32PlatformInterface.getWindowTitle(_owner.allocator, windowHandle);
+    return _Win32PlatformInterface.getWindowTitle(windowHandle);
   }
 
   @override
@@ -687,7 +673,7 @@ class DialogWindowControllerWin32 extends DialogWindowController with BaseWindow
   @internal
   void setSize(Size? size) {
     _ensureNotDestroyed();
-    _Win32PlatformInterface.setWindowContentSize(_owner.allocator, windowHandle, size);
+    _Win32PlatformInterface.setWindowContentSize(windowHandle, size);
     // Note that we do not notify the listener when setting the size,
     // as that will happen when the WM_SIZE message is received in
     // _handleWindowsMessage.
@@ -697,7 +683,7 @@ class DialogWindowControllerWin32 extends DialogWindowController with BaseWindow
   @internal
   void setConstraints(BoxConstraints constraints) {
     _ensureNotDestroyed();
-    _Win32PlatformInterface.setWindowConstraints(_owner.allocator, windowHandle, constraints);
+    _Win32PlatformInterface.setWindowConstraints(windowHandle, constraints);
     notifyListeners();
   }
 
@@ -705,7 +691,7 @@ class DialogWindowControllerWin32 extends DialogWindowController with BaseWindow
   @internal
   void setTitle(String title) {
     _ensureNotDestroyed();
-    _Win32PlatformInterface.setWindowTitle(_owner.allocator, windowHandle, title);
+    _Win32PlatformInterface.setWindowTitle(windowHandle, title);
     notifyListeners();
   }
 
@@ -888,7 +874,6 @@ class TooltipWindowControllerWin32 extends TooltipWindowController
        super.empty() {
     _owner._addMessageHandler(this);
     final int viewId = _Win32PlatformInterface.createTooltipWindow(
-      _owner.allocator,
       WidgetsBinding.instance.platformDispatcher.engineId!,
       contentSizeConstraints,
       _Win32PlatformInterface.getWindowHandle(
@@ -1049,7 +1034,6 @@ class PopupWindowControllerWin32 extends PopupWindowController
        super.empty() {
     _owner._addMessageHandler(this);
     final int viewId = _Win32PlatformInterface.createPopupWindow(
-      _owner.allocator,
       WidgetsBinding.instance.platformDispatcher.engineId!,
       contentSizeConstraints,
       _Win32PlatformInterface.getWindowHandle(
@@ -1139,7 +1123,6 @@ class PopupWindowControllerWin32 extends PopupWindowController
     );
 
     final Offset physicalOffset = _Win32PlatformInterface.getWindowOffsetFromParent(
-      _owner.allocator,
       popupHandle,
       parentHandle,
     );
@@ -1280,7 +1263,6 @@ class SatelliteWindowControllerWin32 extends SatelliteWindowController
 
     final shrinkWrap = size == null;
     final int viewId = _Win32PlatformInterface.createSatelliteWindow(
-      _owner.allocator,
       WidgetsBinding.instance.platformDispatcher.engineId!,
       size,
       constraints,
@@ -1342,7 +1324,7 @@ class SatelliteWindowControllerWin32 extends SatelliteWindowController
   @internal
   String get title {
     _ensureNotDestroyed();
-    return _Win32PlatformInterface.getWindowTitle(_owner.allocator, windowHandle);
+    return _Win32PlatformInterface.getWindowTitle(windowHandle);
   }
 
   @override
@@ -1380,14 +1362,14 @@ class SatelliteWindowControllerWin32 extends SatelliteWindowController
   @internal
   void setSize(Size size) {
     _ensureNotDestroyed();
-    _Win32PlatformInterface.setWindowContentSize(_owner.allocator, windowHandle, size);
+    _Win32PlatformInterface.setWindowContentSize(windowHandle, size);
   }
 
   @override
   @internal
   void setConstraints(BoxConstraints constraints) {
     _ensureNotDestroyed();
-    _Win32PlatformInterface.setWindowConstraints(_owner.allocator, windowHandle, constraints);
+    _Win32PlatformInterface.setWindowConstraints(windowHandle, constraints);
     notifyListeners();
   }
 
@@ -1395,7 +1377,7 @@ class SatelliteWindowControllerWin32 extends SatelliteWindowController
   @internal
   void setTitle(String title) {
     _ensureNotDestroyed();
-    _Win32PlatformInterface.setWindowTitle(_owner.allocator, windowHandle, title);
+    _Win32PlatformInterface.setWindowTitle(windowHandle, title);
     notifyListeners();
   }
 
@@ -1522,11 +1504,10 @@ final class _Rect extends ffi.Struct {
 
 class _Win32PlatformInterface {
   static void initializeWindowing(
-    ffi.Allocator allocator,
     int engineId,
     void Function(ffi.Pointer<_WindowsMessage>) onMessage,
   ) {
-    final ffi.Pointer<_WindowingInitRequest> request = allocator<_WindowingInitRequest>();
+    final ffi.Pointer<_WindowingInitRequest> request = calloc<_WindowingInitRequest>();
     try {
       request.ref.onMessage =
           ffi.NativeCallable<ffi.Void Function(ffi.Pointer<_WindowsMessage>)>.isolateLocal(
@@ -1534,7 +1515,7 @@ class _Win32PlatformInterface {
           ).nativeFunction;
       _initializeWindowing(engineId, request);
     } finally {
-      allocator.free(request);
+      calloc.free(request);
     }
   }
 
@@ -1547,7 +1528,6 @@ class _Win32PlatformInterface {
   );
 
   static int createWindow(
-    ffi.Allocator allocator,
     int engineId,
     Size? size,
     BoxConstraints? constraints,
@@ -1555,16 +1535,16 @@ class _Win32PlatformInterface {
     bool shrinkWrap,
     bool resizable,
   ) {
-    final ffi.Pointer<_WindowCreationRequest> request = allocator<_WindowCreationRequest>();
+    final ffi.Pointer<_WindowCreationRequest> request = calloc<_WindowCreationRequest>();
     try {
       request.ref.size.from(size);
       request.ref.constraints.from(constraints);
-      request.ref.title = (title ?? 'Window').toNativeUtf16(allocator: allocator);
+      request.ref.title = (title ?? 'Window').toNativeUtf16(allocator: calloc);
       request.ref.shrinkWrap = shrinkWrap;
       request.ref.resizable = resizable;
       return _createWindow(engineId, request);
     } finally {
-      allocator.free(request);
+      calloc.free(request);
     }
   }
 
@@ -1574,7 +1554,6 @@ class _Win32PlatformInterface {
   external static int _createWindow(int engineId, ffi.Pointer<_WindowCreationRequest> request);
 
   static int createDialogWindow(
-    ffi.Allocator allocator,
     int engineId,
     Size? size,
     BoxConstraints? constraints,
@@ -1584,17 +1563,17 @@ class _Win32PlatformInterface {
     bool resizable,
   ) {
     final ffi.Pointer<_DialogWindowCreationRequest> request =
-        allocator<_DialogWindowCreationRequest>();
+        calloc<_DialogWindowCreationRequest>();
     try {
       request.ref.size.from(size);
       request.ref.constraints.from(constraints);
-      request.ref.title = (title ?? 'Dialog window').toNativeUtf16(allocator: allocator);
+      request.ref.title = (title ?? 'Dialog window').toNativeUtf16(allocator: calloc);
       request.ref.parentOrNull = parent ?? ffi.Pointer<ffi.Void>.fromAddress(0);
       request.ref.shrinkWrap = shrinkWrap;
       request.ref.resizable = resizable;
       return _createDialogWindow(engineId, request);
     } finally {
-      allocator.free(request);
+      calloc.free(request);
     }
   }
 
@@ -1607,7 +1586,6 @@ class _Win32PlatformInterface {
   );
 
   static int createTooltipWindow(
-    ffi.Allocator allocator,
     int engineId,
     BoxConstraints constraints,
     HWND parent,
@@ -1624,14 +1602,14 @@ class _Win32PlatformInterface {
     onGetWindowPosition,
   ) {
     final ffi.Pointer<_TooltipWindowCreationRequest> request =
-        allocator<_TooltipWindowCreationRequest>();
+        calloc<_TooltipWindowCreationRequest>();
     try {
       request.ref.constraints.from(constraints);
       request.ref.parent = parent;
       request.ref.onGetWindowPosition = onGetWindowPosition;
       return _createTooltipWindow(engineId, request);
     } finally {
-      allocator.free(request);
+      calloc.free(request);
     }
   }
 
@@ -1644,7 +1622,6 @@ class _Win32PlatformInterface {
   );
 
   static int createPopupWindow(
-    ffi.Allocator allocator,
     int engineId,
     BoxConstraints constraints,
     HWND parent,
@@ -1660,15 +1637,14 @@ class _Win32PlatformInterface {
     >
     onGetWindowPosition,
   ) {
-    final ffi.Pointer<_PopupWindowCreationRequest> request =
-        allocator<_PopupWindowCreationRequest>();
+    final ffi.Pointer<_PopupWindowCreationRequest> request = calloc<_PopupWindowCreationRequest>();
     try {
       request.ref.constraints.from(constraints);
       request.ref.parent = parent;
       request.ref.onGetWindowPosition = onGetWindowPosition;
       return _createPopupWindow(engineId, request);
     } finally {
-      allocator.free(request);
+      calloc.free(request);
     }
   }
 
@@ -1681,7 +1657,6 @@ class _Win32PlatformInterface {
   );
 
   static int createSatelliteWindow(
-    ffi.Allocator allocator,
     int engineId,
     Size? size,
     BoxConstraints? constraints,
@@ -1692,18 +1667,18 @@ class _Win32PlatformInterface {
     bool resizable,
   ) {
     final ffi.Pointer<_SatelliteWindowCreationRequest> request =
-        allocator<_SatelliteWindowCreationRequest>();
+        calloc<_SatelliteWindowCreationRequest>();
     try {
       request.ref.size.from(size);
       request.ref.constraints.from(constraints);
       request.ref.parent = parent;
       request.ref.onGetWindowPosition = onGetWindowPosition;
-      request.ref.title = (title ?? 'Satellite window').toNativeUtf16(allocator: allocator);
+      request.ref.title = (title ?? 'Satellite window').toNativeUtf16(allocator: calloc);
       request.ref.shrinkWrap = shrinkWrap;
       request.ref.resizable = resizable;
       return _createSatelliteWindow(engineId, request);
     } finally {
-      allocator.free(request);
+      calloc.free(request);
     }
   }
 
@@ -1735,25 +1710,25 @@ class _Win32PlatformInterface {
   )
   external static _ActualContentSize getWindowContentSize(HWND windowHandle);
 
-  static void setWindowTitle(ffi.Allocator allocator, HWND windowHandle, String title) {
-    final ffi.Pointer<_Utf16> titlePointer = title.toNativeUtf16(allocator: allocator);
+  static void setWindowTitle(HWND windowHandle, String title) {
+    final ffi.Pointer<Utf16> titlePointer = title.toNativeUtf16(allocator: calloc);
     try {
       _setWindowTitle(windowHandle, titlePointer);
     } finally {
-      allocator.free(titlePointer);
+      calloc.free(titlePointer);
     }
   }
 
-  @ffi.Native<ffi.Void Function(HWND, ffi.Pointer<_Utf16>)>(symbol: 'SetWindowTextW')
-  external static void _setWindowTitle(HWND windowHandle, ffi.Pointer<_Utf16> title);
+  @ffi.Native<ffi.Void Function(HWND, ffi.Pointer<Utf16>)>(symbol: 'SetWindowTextW')
+  external static void _setWindowTitle(HWND windowHandle, ffi.Pointer<Utf16> title);
 
-  static void setWindowContentSize(ffi.Allocator allocator, HWND windowHandle, Size? size) {
-    final ffi.Pointer<_WindowSizeRequest> request = allocator<_WindowSizeRequest>();
+  static void setWindowContentSize(HWND windowHandle, Size? size) {
+    final ffi.Pointer<_WindowSizeRequest> request = calloc<_WindowSizeRequest>();
     try {
       request.ref.from(size);
       _setWindowContentSize(windowHandle, request);
     } finally {
-      allocator.free(request);
+      calloc.free(request);
     }
   }
 
@@ -1765,17 +1740,13 @@ class _Win32PlatformInterface {
     ffi.Pointer<_WindowSizeRequest> size,
   );
 
-  static void setWindowConstraints(
-    ffi.Allocator allocator,
-    HWND windowHandle,
-    BoxConstraints? constraints,
-  ) {
-    final ffi.Pointer<_WindowConstraintsRequest> request = allocator<_WindowConstraintsRequest>();
+  static void setWindowConstraints(HWND windowHandle, BoxConstraints? constraints) {
+    final ffi.Pointer<_WindowConstraintsRequest> request = calloc<_WindowConstraintsRequest>();
     try {
       request.ref.from(constraints);
       _setWindowConstraints(windowHandle, request);
     } finally {
-      allocator.free(request);
+      calloc.free(request);
     }
   }
 
@@ -1796,20 +1767,15 @@ class _Win32PlatformInterface {
   @ffi.Native<ffi.Int32 Function(HWND)>(symbol: 'IsZoomed')
   external static int isZoomed(HWND windowHandle);
 
-  static void setFullscreen(
-    ffi.Allocator allocator,
-    HWND windowHandle,
-    bool fullscreen, {
-    Display? display,
-  }) {
-    final ffi.Pointer<_WindowFullscreenRequest> request = allocator<_WindowFullscreenRequest>();
+  static void setFullscreen(HWND windowHandle, bool fullscreen, {Display? display}) {
+    final ffi.Pointer<_WindowFullscreenRequest> request = calloc<_WindowFullscreenRequest>();
     try {
       request.ref.fullscreen = fullscreen;
       request.ref.hasDisplayId = display != null;
       request.ref.displayId = display?.id ?? 0;
       _setFullscreen(windowHandle, request);
     } finally {
-      allocator.free(request);
+      calloc.free(request);
     }
   }
 
@@ -1827,26 +1793,22 @@ class _Win32PlatformInterface {
   @ffi.Native<ffi.Int32 Function(HWND)>(symbol: 'GetWindowTextLengthW')
   external static int _getWindowTextLength(HWND windowHandle);
 
-  @ffi.Native<ffi.Int32 Function(HWND, ffi.Pointer<_Utf16>, ffi.Int32)>(symbol: 'GetWindowTextW')
-  external static int _getWindowText(
-    HWND windowHandle,
-    ffi.Pointer<_Utf16> lpString,
-    int maxLength,
-  );
+  @ffi.Native<ffi.Int32 Function(HWND, ffi.Pointer<Utf16>, ffi.Int32)>(symbol: 'GetWindowTextW')
+  external static int _getWindowText(HWND windowHandle, ffi.Pointer<Utf16> lpString, int maxLength);
 
-  static String getWindowTitle(ffi.Allocator allocator, HWND windowHandle) {
+  static String getWindowTitle(HWND windowHandle) {
     final int length = _getWindowTextLength(windowHandle);
     if (length == 0) {
       return '';
     }
 
-    final ffi.Pointer<ffi.Uint16> data = allocator<ffi.Uint16>(length + 1);
+    final ffi.Pointer<ffi.Uint16> data = calloc<ffi.Uint16>(length + 1);
     try {
-      final ffi.Pointer<_Utf16> buffer = data.cast<_Utf16>();
+      final ffi.Pointer<Utf16> buffer = data.cast<Utf16>();
       _getWindowText(windowHandle, buffer, length + 1);
       return buffer.toDartString();
     } finally {
-      allocator.free(data);
+      calloc.free(data);
     }
   }
 
@@ -1892,13 +1854,9 @@ class _Win32PlatformInterface {
 
   /// Returns the offset of [windowHandle] from the client area of
   /// [parentHandle], in physical pixels.
-  static Offset getWindowOffsetFromParent(
-    ffi.Allocator allocator,
-    HWND windowHandle,
-    HWND parentHandle,
-  ) {
-    final ffi.Pointer<_Win32Rect> windowRect = allocator<_Win32Rect>();
-    final ffi.Pointer<_Win32Point> parentOrigin = allocator<_Win32Point>();
+  static Offset getWindowOffsetFromParent(HWND windowHandle, HWND parentHandle) {
+    final ffi.Pointer<_Win32Rect> windowRect = calloc<_Win32Rect>();
+    final ffi.Pointer<_Win32Point> parentOrigin = calloc<_Win32Point>();
     try {
       getWindowRect(windowHandle, windowRect);
 
@@ -1911,8 +1869,8 @@ class _Win32PlatformInterface {
         (windowRect.ref.top - parentOrigin.ref.y).toDouble(),
       );
     } finally {
-      allocator.free(windowRect);
-      allocator.free(parentOrigin);
+      calloc.free(windowRect);
+      calloc.free(parentOrigin);
     }
   }
 }
@@ -1921,7 +1879,7 @@ class _Win32PlatformInterface {
 final class _WindowCreationRequest extends ffi.Struct {
   external _WindowSizeRequest size;
   external _WindowConstraintsRequest constraints;
-  external ffi.Pointer<_Utf16> title;
+  external ffi.Pointer<Utf16> title;
 
   @ffi.Bool()
   external bool shrinkWrap;
@@ -1934,7 +1892,7 @@ final class _WindowCreationRequest extends ffi.Struct {
 final class _DialogWindowCreationRequest extends ffi.Struct {
   external _WindowSizeRequest size;
   external _WindowConstraintsRequest constraints;
-  external ffi.Pointer<_Utf16> title;
+  external ffi.Pointer<Utf16> title;
   external HWND parentOrNull;
 
   @ffi.Bool()
@@ -1983,7 +1941,7 @@ final class _SatelliteWindowCreationRequest extends ffi.Struct {
   external _WindowConstraintsRequest constraints;
   external HWND parent;
   external ffi.Pointer<ffi.NativeFunction<_GetWindowPositionNative>> onGetWindowPosition;
-  external ffi.Pointer<_Utf16> title;
+  external ffi.Pointer<Utf16> title;
 
   @ffi.Bool()
   external bool shrinkWrap;
@@ -2088,137 +2046,4 @@ final class _WindowFullscreenRequest extends ffi.Struct {
 
   @ffi.Uint64()
   external int displayId;
-}
-
-/// The contents of a native zero-terminated array of UTF-16 code units.
-///
-/// The Utf16 type itself has no functionality, it's only intended to be used
-/// through a `Pointer<Utf16>` representing the entire array. This pointer is
-/// the equivalent of a char pointer (`const wchar_t*`) in C code. The
-/// individual UTF-16 code units are stored in native byte order.
-final class _Utf16 extends ffi.Opaque {}
-
-/// Extension method for converting a`Pointer<Utf16>` to a [String].
-extension _Utf16Pointer on ffi.Pointer<_Utf16> {
-  /// Converts this UTF-16 encoded string to a Dart string.
-  ///
-  /// Decodes the UTF-16 code units of this zero-terminated code unit array as
-  /// Unicode code points and creates a Dart string containing those code
-  /// points.
-  ///
-  /// If [length] is provided, zero-termination is ignored and the result can
-  /// contain NUL characters.
-  ///
-  /// If [length] is not provided, the returned string is the string up til
-  /// but not including the first NUL character.
-  String toDartString({int? length}) {
-    _ensureNotNullptr('toDartString');
-    final ffi.Pointer<ffi.Uint16> codeUnits = cast<ffi.Uint16>();
-    if (length == null) {
-      return _toUnknownLengthString(codeUnits);
-    } else {
-      RangeError.checkNotNegative(length, 'length');
-      return _toKnownLengthString(codeUnits, length);
-    }
-  }
-
-  static String _toKnownLengthString(ffi.Pointer<ffi.Uint16> codeUnits, int length) =>
-      String.fromCharCodes(codeUnits.asTypedList(length));
-
-  static String _toUnknownLengthString(ffi.Pointer<ffi.Uint16> codeUnits) {
-    final buffer = StringBuffer();
-    var i = 0;
-    while (true) {
-      final int char = (codeUnits + i).value;
-      if (char == 0) {
-        return buffer.toString();
-      }
-      buffer.writeCharCode(char);
-      i++;
-    }
-  }
-
-  void _ensureNotNullptr(String operation) {
-    if (this == ffi.nullptr) {
-      throw UnsupportedError("Operation '$operation' not allowed on a 'nullptr'.");
-    }
-  }
-}
-
-/// Extension method for converting a [String] to a `Pointer<_Utf16>`.
-extension _StringUtf16Pointer on String {
-  /// Creates a zero-terminated [_Utf16] code-unit array from this String.
-  ///
-  /// If this [String] contains NUL characters, converting it back to a string
-  /// using [_Utf16Pointer.toDartString] will truncate the result if a length is
-  /// not passed.
-  ///
-  /// Returns an [allocator]-allocated pointer to the result.
-  ffi.Pointer<_Utf16> toNativeUtf16({required ffi.Allocator allocator}) {
-    final List<int> units = codeUnits;
-    final ffi.Pointer<ffi.Uint16> result = allocator<ffi.Uint16>(units.length + 1);
-    final Uint16List nativeString = result.asTypedList(units.length + 1);
-    nativeString.setRange(0, units.length, units);
-    nativeString[units.length] = 0;
-    return result.cast();
-  }
-}
-
-typedef _WinCoTaskMemAllocNative = ffi.Pointer<ffi.NativeType> Function(ffi.Size);
-typedef _WinCoTaskMemAlloc = ffi.Pointer<ffi.NativeType> Function(int);
-typedef _WinCoTaskMemFreeNative = ffi.Void Function(ffi.Pointer<ffi.NativeType>);
-typedef _WinCoTaskMemFree = void Function(ffi.Pointer<ffi.NativeType>);
-
-final class _CallocAllocator implements ffi.Allocator {
-  _CallocAllocator() {
-    _ole32lib = ffi.DynamicLibrary.open('ole32.dll');
-    _winCoTaskMemAlloc = _ole32lib.lookupFunction<_WinCoTaskMemAllocNative, _WinCoTaskMemAlloc>(
-      'CoTaskMemAlloc',
-    );
-    _winCoTaskMemFreePointer = _ole32lib.lookup('CoTaskMemFree');
-    _winCoTaskMemFree = _winCoTaskMemFreePointer.asFunction();
-  }
-
-  late final ffi.DynamicLibrary _ole32lib;
-  late final _WinCoTaskMemAlloc _winCoTaskMemAlloc;
-  late final ffi.Pointer<ffi.NativeFunction<_WinCoTaskMemFreeNative>> _winCoTaskMemFreePointer;
-  late final _WinCoTaskMemFree _winCoTaskMemFree;
-
-  /// Fills a block of memory with a specified value.
-  // ignore: always_specify_types
-  void _fillMemory(ffi.Pointer destination, int length, int fill) {
-    final ffi.Pointer<ffi.Uint8> ptr = destination.cast<ffi.Uint8>();
-    for (var i = 0; i < length; i++) {
-      ptr[i] = fill;
-    }
-  }
-
-  /// Fills a block of memory with zeros.
-  // ignore: always_specify_types
-  void _zeroMemory(ffi.Pointer destination, int length) => _fillMemory(destination, length, 0);
-
-  /// Allocates [byteCount] bytes of zero-initialized of memory on the native
-  /// heap.
-  @override
-  ffi.Pointer<T> allocate<T extends ffi.NativeType>(int byteCount, {int? alignment}) {
-    ffi.Pointer<T> result;
-    result = _winCoTaskMemAlloc(byteCount).cast();
-    if (result.address == 0) {
-      throw ArgumentError('Could not allocate $byteCount bytes.');
-    }
-    if (Platform.isWindows) {
-      _zeroMemory(result, byteCount);
-    }
-    return result;
-  }
-
-  /// Releases memory allocated on the native heap.
-  @override
-  // ignore: always_specify_types
-  void free(ffi.Pointer pointer) {
-    _winCoTaskMemFree(pointer);
-  }
-
-  /// Returns a pointer to a native free function.
-  ffi.Pointer<ffi.NativeFinalizerFunction> get nativeFree => _winCoTaskMemFreePointer;
 }

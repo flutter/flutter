@@ -18,6 +18,7 @@
 #include "flutter/shell/platform/common/accessibility_bridge.h"
 #import "flutter/shell/platform/darwin/common/InternalFlutterSwiftCommon/InternalFlutterSwiftCommon.h"
 #import "flutter/shell/platform/darwin/common/framework/Headers/FlutterChannels.h"
+#import "flutter/shell/platform/darwin/common/framework/Headers/FlutterMacros.h"
 #import "flutter/shell/platform/darwin/common/framework/Source/FlutterBinaryMessengerRelay.h"
 #import "flutter/shell/platform/darwin/common/test_utils_swift/test_utils_swift.h"
 #import "flutter/shell/platform/darwin/macos/InternalFlutterSwift/InternalFlutterSwift.h"
@@ -34,6 +35,8 @@
 #include "flutter/testing/stream_capture.h"
 #include "flutter/testing/test_dart_native_resolver.h"
 #include "gtest/gtest.h"
+
+FLUTTER_ASSERT_ARC
 
 // CREATE_FFI_LAMBDA and MOCK_ENGINE_PROC are leaky by design
 // NOLINTBEGIN(clang-analyzer-core.StackAddressEscape)
@@ -1199,6 +1202,18 @@ TEST_F(FlutterEngineTest, IgnoresTerminationRequestIfNotFlutterAppDelegate) {
 
 TEST_F(FlutterEngineTest, HandleAccessibilityEvent) {
   __block BOOL announced = NO;
+  __block FlutterMessageHandler handler = nil;
+  id channelMock = OCMClassMock([FlutterBasicMessageChannel class]);
+  OCMStub([channelMock messageChannelWithName:@"flutter/accessibility"
+                              binaryMessenger:[OCMArg any]
+                                        codec:[OCMArg any]])
+      .andReturn(channelMock);
+  OCMStub([channelMock setMessageHandler:[OCMArg any]]).andDo(^(NSInvocation* invocation) {
+    __unsafe_unretained FlutterMessageHandler registeredHandler = nil;
+    [invocation getArgument:&registeredHandler atIndex:2];
+    handler = [registeredHandler copy];
+  });
+
   id engineMock = CreateMockFlutterEngine(nil);
 
   OCMStub([engineMock announceAccessibilityMessage:[OCMArg any]
@@ -1215,9 +1230,15 @@ TEST_F(FlutterEngineTest, HandleAccessibilityEvent) {
       @{@"type" : @"announce",
         @"data" : @{@"message" : @"error message"}};
 
-  [engineMock handleAccessibilityEvent:annotatedEvent];
+  ASSERT_NE(handler, nil);
+  __block int replyCount = 0;
+  handler(annotatedEvent, ^(id reply) {
+    EXPECT_EQ(reply, nil);
+    ++replyCount;
+  });
 
   EXPECT_TRUE(announced);
+  EXPECT_EQ(replyCount, 1);
 }
 
 TEST_F(FlutterEngineTest, HandleLifecycleStates) API_AVAILABLE(macos(10.9)) {

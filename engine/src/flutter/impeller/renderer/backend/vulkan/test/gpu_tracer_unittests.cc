@@ -221,6 +221,54 @@ TEST(GPUTracerVK, RecordCmdBufferEndWritesBetweenFrames) {
             std::vector<uint32_t>({2}));
 }
 
+static void FlushFenceWaiter(const std::shared_ptr<ContextVK>& context) {
+  for (int i = 0; i < 2; ++i) {
+    auto latch = std::make_shared<fml::CountDownLatch>(1u);
+    auto flush_cmd = context->CreateCommandBuffer();
+    ASSERT_TRUE(
+        context->GetCommandQueue()
+            ->Submit({flush_cmd},
+                     [latch](CommandBuffer::Status) { latch->CountDown(); })
+            .ok());
+    latch->Wait();
+  }
+}
+
+TEST(GPUTracerVK, FrameScopeClosesOnDestructionAndEndIsIdempotent) {
+  auto const context =
+      MockVulkanContextBuilder()
+          .SetSettingsCallback([](ContextVK::Settings& settings) {
+            settings.enable_gpu_tracing = true;
+          })
+          .Build();
+  auto tracer = context->GetGPUTracer();
+  ASSERT_TRUE(tracer->IsEnabled());
+
+  // Unsubmitted scope destroyed without calling End() must close the frame.
+  {
+    auto dropped_scope = tracer->StartFrame();
+  }
+
+  // Idempotent End() followed by destruction must only close the frame once.
+  {
+    auto scope = tracer->StartFrame();
+    auto cmd = context->CreateCommandBuffer();
+    auto latch = std::make_shared<fml::CountDownLatch>(1u);
+    ASSERT_TRUE(
+        context->GetCommandQueue()
+            ->Submit({cmd},
+                     [latch](CommandBuffer::Status) { latch->CountDown(); })
+            .ok());
+    latch->Wait();
+    scope.End();
+    scope.End();
+  }
+
+  FlushFenceWaiter(context);
+  EXPECT_EQ(GetQueryPoolResultCounts(context->GetDevice()),
+            std::vector<uint32_t>({2u}));
+}
+
 #endif  // IMPELLER_DEBUG
 
 }  // namespace testing

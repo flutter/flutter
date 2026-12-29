@@ -15,45 +15,12 @@
 #include "impeller/renderer/backend/gles/formats_gles.h"
 #include "impeller/toolkit/android/proc_table.h"
 #include "impeller/toolkit/egl/image.h"
+#include "impeller/toolkit/glvk/trampoline_shaders.h"
 
 namespace impeller::glvk {
 
 static GLuint kAttributeIndexPosition = 0u;
 static GLuint kAttributeIndexTexCoord = 1u;
-
-static constexpr const char* kVertShader = R"IMPELLER_SHADER(#version 100
-
-precision mediump float;
-
-attribute vec2 aPosition;
-attribute vec2 aTexCoord;
-
-varying vec2 vTexCoord;
-
-void main() {
-  gl_Position = vec4(aPosition, 0.0, 1.0);
-  vTexCoord = aTexCoord;
-
-}
-)IMPELLER_SHADER";
-
-static constexpr const char* kFragShader = R"IMPELLER_SHADER(#version 100
-
-#extension GL_OES_EGL_image_external : require
-
-precision mediump float;
-
-uniform samplerExternalOES uTexture;
-uniform mat4 uUVTransformation;
-
-varying vec2 vTexCoord;
-
-void main() {
-  vec2 texture_coords = (uUVTransformation * vec4(vTexCoord, 0, 1)).xy;
-  gl_FragColor = texture2D(uTexture, texture_coords);
-}
-
-)IMPELLER_SHADER";
 
 static bool SupportsNativeFenceSync(EGLDisplay display) {
   const auto& procs = android::GetProcTable();
@@ -116,11 +83,13 @@ Trampoline::Trampoline() {
   auto vert_shader = gl->CreateShader(GL_VERTEX_SHADER);
   auto frag_shader = gl->CreateShader(GL_FRAGMENT_SHADER);
 
-  GLint vert_shader_size = strlen(kVertShader);
-  GLint frag_shader_size = strlen(kFragShader);
+  GLint vert_shader_size = strlen(kTrampolineVertexShader);
+  GLint frag_shader_size = strlen(kTrampolineFragmentShader);
 
-  gl->ShaderSource(vert_shader, 1u, &kVertShader, &vert_shader_size);
-  gl->ShaderSource(frag_shader, 1u, &kFragShader, &frag_shader_size);
+  gl->ShaderSource(vert_shader, 1u, &kTrampolineVertexShader,
+                   &vert_shader_size);
+  gl->ShaderSource(frag_shader, 1u, &kTrampolineFragmentShader,
+                   &frag_shader_size);
 
   gl->CompileShader(vert_shader);
   gl->CompileShader(frag_shader);

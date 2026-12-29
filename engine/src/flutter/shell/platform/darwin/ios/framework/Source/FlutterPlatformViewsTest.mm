@@ -16,14 +16,15 @@
 #include "flutter/display_list/effects/dl_image_filters.h"
 #include "flutter/fml/thread.h"
 #import "flutter/shell/platform/darwin/common/framework/Headers/FlutterMacros.h"
+#import "flutter/shell/platform/darwin/ios/InternalFlutterSwift/InternalFlutterSwift.h"
 #import "flutter/shell/platform/darwin/ios/framework/Headers/FlutterViewController.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterEngine+Test.h"
-#import "flutter/shell/platform/darwin/ios/framework/Source/FlutterPlatformViewsController.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterPlatformViewsTestHelper.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterPlatformViews_Internal.h"
-#import "flutter/shell/platform/darwin/ios/framework/Source/FlutterTouchInterceptingView+Test.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterView.h"
+#import "flutter/shell/platform/darwin/ios/framework/Source/FlutterViewController_Internal.h"
 #import "flutter/shell/platform/darwin/ios/ios_external_view_embedder.h"
+#import "flutter/shell/platform/darwin/ios/ios_surface.h"
 #import "flutter/shell/platform/darwin/ios/platform_view_layer_conversion.h"
 
 FLUTTER_ASSERT_ARC
@@ -449,72 +450,6 @@ static UIGestureRecognizer* FindForwardingGestureRecognizer(UIView* view) {
             result:result];
 
   XCTAssertNotNil(gMockPlatformView);
-}
-
-- (void)testChildClippingViewHitTests {
-  ChildClippingView* childClippingView =
-      [[ChildClippingView alloc] initWithFrame:CGRectMake(0, 0, 500, 500)];
-  UIView* childView = [[UIView alloc] initWithFrame:CGRectMake(100, 100, 100, 100)];
-  [childClippingView addSubview:childView];
-
-  XCTAssertFalse([childClippingView pointInside:CGPointMake(50, 50) withEvent:nil]);
-  XCTAssertFalse([childClippingView pointInside:CGPointMake(99, 100) withEvent:nil]);
-  XCTAssertFalse([childClippingView pointInside:CGPointMake(100, 99) withEvent:nil]);
-  XCTAssertFalse([childClippingView pointInside:CGPointMake(201, 200) withEvent:nil]);
-  XCTAssertFalse([childClippingView pointInside:CGPointMake(200, 201) withEvent:nil]);
-  XCTAssertFalse([childClippingView pointInside:CGPointMake(99, 200) withEvent:nil]);
-  XCTAssertFalse([childClippingView pointInside:CGPointMake(200, 299) withEvent:nil]);
-
-  XCTAssertTrue([childClippingView pointInside:CGPointMake(150, 150) withEvent:nil]);
-  XCTAssertTrue([childClippingView pointInside:CGPointMake(100, 100) withEvent:nil]);
-  XCTAssertTrue([childClippingView pointInside:CGPointMake(199, 100) withEvent:nil]);
-  XCTAssertTrue([childClippingView pointInside:CGPointMake(100, 199) withEvent:nil]);
-  XCTAssertTrue([childClippingView pointInside:CGPointMake(199, 199) withEvent:nil]);
-
-  // The clipping view never takes a touch itself.
-  XCTAssertEqual([childClippingView hitTest:CGPointMake(150, 150) withEvent:nil], childView);
-  childView.userInteractionEnabled = NO;
-  XCTAssertNil([childClippingView hitTest:CGPointMake(150, 150) withEvent:nil]);
-}
-
-- (void)testReleasesBackdropFilterSubviewsOnChildClippingViewDealloc {
-  __weak NSMutableArray<UIVisualEffectView*>* weakBackdropFilterSubviews = nil;
-  __weak UIVisualEffectView* weakVisualEffectView1 = nil;
-  __weak UIVisualEffectView* weakVisualEffectView2 = nil;
-
-  @autoreleasepool {
-    ChildClippingView* clippingView = [[ChildClippingView alloc] initWithFrame:CGRectZero];
-    UIVisualEffectView* visualEffectView1 = [[UIVisualEffectView alloc]
-        initWithEffect:[UIBlurEffect effectWithStyle:UIBlurEffectStyleLight]];
-    weakVisualEffectView1 = visualEffectView1;
-    PlatformViewFilter* platformViewFilter1 =
-        [[PlatformViewFilter alloc] initWithFrame:CGRectMake(0, 0, 10, 10)
-                                       blurRadius:5
-                                     cornerRadius:0
-                            isRoundedSuperellipse:NO
-                                 visualEffectView:visualEffectView1];
-
-    [clippingView applyBlurBackdropFilters:@[ platformViewFilter1 ]];
-
-    // Replace the blur filter to validate the original and new UIVisualEffectView are released.
-    UIVisualEffectView* visualEffectView2 = [[UIVisualEffectView alloc]
-        initWithEffect:[UIBlurEffect effectWithStyle:UIBlurEffectStyleDark]];
-    weakVisualEffectView2 = visualEffectView2;
-    PlatformViewFilter* platformViewFilter2 =
-        [[PlatformViewFilter alloc] initWithFrame:CGRectMake(0, 0, 10, 10)
-                                       blurRadius:5
-                                     cornerRadius:0
-                            isRoundedSuperellipse:NO
-                                 visualEffectView:visualEffectView2];
-    [clippingView applyBlurBackdropFilters:@[ platformViewFilter2 ]];
-
-    weakBackdropFilterSubviews = clippingView.backdropFilterSubviews;
-    XCTAssertNotNil(weakBackdropFilterSubviews);
-    clippingView = nil;
-  }
-  XCTAssertNil(weakBackdropFilterSubviews);
-  XCTAssertNil(weakVisualEffectView1);
-  XCTAssertNil(weakVisualEffectView2);
 }
 
 - (void)testApplyBackdropFilter {
@@ -1417,85 +1352,6 @@ static UIGestureRecognizer* FindForwardingGestureRecognizer(UIView* view) {
   XCTAssertEqual(numberOfExpectedVisualEffectView, 0u);
 }
 
-- (void)testApplyBackdropFilterCorrectAPI {
-  [PlatformViewFilter resetPreparation];
-  // The gaussianBlur filter is extracted from UIVisualEffectView.
-  // Each test requires a new PlatformViewFilter
-  // Valid UIVisualEffectView API
-  UIVisualEffectView* visualEffectView = [[UIVisualEffectView alloc]
-      initWithEffect:[UIBlurEffect effectWithStyle:UIBlurEffectStyleLight]];
-  PlatformViewFilter* platformViewFilter =
-      [[PlatformViewFilter alloc] initWithFrame:CGRectMake(0, 0, 10, 10)
-                                     blurRadius:5
-                                   cornerRadius:0
-                          isRoundedSuperellipse:NO
-                               visualEffectView:visualEffectView];
-  XCTAssertNotNil(platformViewFilter);
-}
-
-- (void)testApplyBackdropFilterAPIChangedInvalidUIVisualEffectView {
-  [PlatformViewFilter resetPreparation];
-  UIVisualEffectView* visualEffectView = [[UIVisualEffectView alloc] init];
-  PlatformViewFilter* platformViewFilter =
-      [[PlatformViewFilter alloc] initWithFrame:CGRectMake(0, 0, 10, 10)
-                                     blurRadius:5
-                                   cornerRadius:0
-                          isRoundedSuperellipse:NO
-                               visualEffectView:visualEffectView];
-  XCTAssertNil(platformViewFilter);
-}
-
-- (void)testApplyBackdropFilterAPIChangedNoGaussianBlurFilter {
-  [PlatformViewFilter resetPreparation];
-  UIVisualEffectView* editedUIVisualEffectView = [[UIVisualEffectView alloc]
-      initWithEffect:[UIBlurEffect effectWithStyle:UIBlurEffectStyleLight]];
-  NSArray* subviews = editedUIVisualEffectView.subviews;
-  for (UIView* view in subviews) {
-    if ([NSStringFromClass([view class]) hasSuffix:@"BackdropView"]) {
-      for (CIFilter* filter in view.layer.filters) {
-        if ([[filter valueForKey:@"name"] isEqual:@"gaussianBlur"]) {
-          [filter setValue:@"notGaussianBlur" forKey:@"name"];
-          break;
-        }
-      }
-      break;
-    }
-  }
-  PlatformViewFilter* platformViewFilter =
-      [[PlatformViewFilter alloc] initWithFrame:CGRectMake(0, 0, 10, 10)
-                                     blurRadius:5
-                                   cornerRadius:0
-                          isRoundedSuperellipse:NO
-                               visualEffectView:editedUIVisualEffectView];
-  XCTAssertNil(platformViewFilter);
-}
-
-- (void)testApplyBackdropFilterAPIChangedInvalidInputRadius {
-  [PlatformViewFilter resetPreparation];
-  UIVisualEffectView* editedUIVisualEffectView = [[UIVisualEffectView alloc]
-      initWithEffect:[UIBlurEffect effectWithStyle:UIBlurEffectStyleLight]];
-  NSArray* subviews = editedUIVisualEffectView.subviews;
-  for (UIView* view in subviews) {
-    if ([NSStringFromClass([view class]) hasSuffix:@"BackdropView"]) {
-      for (CIFilter* filter in view.layer.filters) {
-        if ([[filter valueForKey:@"name"] isEqual:@"gaussianBlur"]) {
-          [filter setValue:@"invalidInputRadius" forKey:@"inputRadius"];
-          break;
-        }
-      }
-      break;
-    }
-  }
-
-  PlatformViewFilter* platformViewFilter =
-      [[PlatformViewFilter alloc] initWithFrame:CGRectMake(0, 0, 10, 10)
-                                     blurRadius:5
-                                   cornerRadius:0
-                          isRoundedSuperellipse:NO
-                               visualEffectView:editedUIVisualEffectView];
-  XCTAssertNil(platformViewFilter);
-}
-
 - (void)testApplyBackdropFilterRespectsClipRRect {
   FlutterPlatformViewsController* flutterPlatformViewsController =
       CreateTestPlatformViewsController(self.name);
@@ -1622,31 +1478,6 @@ static UIGestureRecognizer* FindForwardingGestureRecognizer(UIView* view) {
   XCTAssertEqual(visualEffectView.layer.cornerRadius, radii.top_left.width);
   XCTAssertEqual(visualEffectView.layer.cornerCurve, kCACornerCurveContinuous);
   XCTAssertFalse(visualEffectView.userInteractionEnabled);
-}
-
-- (void)testBackdropFilterVisualEffectSubviewBackgroundColor {
-  __weak UIVisualEffectView* weakVisualEffectView;
-
-  @autoreleasepool {
-    UIVisualEffectView* visualEffectView = [[UIVisualEffectView alloc]
-        initWithEffect:[UIBlurEffect effectWithStyle:UIBlurEffectStyleLight]];
-    weakVisualEffectView = visualEffectView;
-    PlatformViewFilter* platformViewFilter =
-        [[PlatformViewFilter alloc] initWithFrame:CGRectMake(0, 0, 10, 10)
-                                       blurRadius:5
-                                     cornerRadius:0
-                            isRoundedSuperellipse:NO
-                                 visualEffectView:visualEffectView];
-    CGColorRef visualEffectSubviewBackgroundColor = nil;
-    for (UIView* view in [platformViewFilter backdropFilterView].subviews) {
-      if ([NSStringFromClass([view class]) hasSuffix:@"VisualEffectSubview"]) {
-        visualEffectSubviewBackgroundColor = view.layer.backgroundColor;
-      }
-    }
-    XCTAssertTrue(
-        CGColorEqualToColor(visualEffectSubviewBackgroundColor, UIColor.clearColor.CGColor));
-  }
-  XCTAssertNil(weakVisualEffectView);
 }
 
 - (void)testCompositePlatformView {
@@ -4230,51 +4061,6 @@ static UIGestureRecognizer* FindForwardingGestureRecognizer(UIView* view) {
   return pixel[3];
 }
 
-- (void)testFlutterClippingMaskViewPoolReuseViewsAfterRecycle {
-  FlutterClippingMaskViewPool* pool = [[FlutterClippingMaskViewPool alloc] initWithCapacity:2];
-  FlutterClippingMaskView* view1 = [pool getMaskViewWithFrame:CGRectZero
-                                             devicePixelRatio:[UIScreen mainScreen].scale];
-  FlutterClippingMaskView* view2 = [pool getMaskViewWithFrame:CGRectZero
-                                             devicePixelRatio:[UIScreen mainScreen].scale];
-  [pool insertViewToPoolIfNeeded:view1];
-  [pool insertViewToPoolIfNeeded:view2];
-  CGRect newRect = CGRectMake(0, 0, 10, 10);
-  FlutterClippingMaskView* view3 = [pool getMaskViewWithFrame:newRect
-                                             devicePixelRatio:[UIScreen mainScreen].scale];
-  FlutterClippingMaskView* view4 = [pool getMaskViewWithFrame:newRect
-                                             devicePixelRatio:[UIScreen mainScreen].scale];
-  // view3 and view4 should randomly get either of view1 and view2.
-  NSSet* set1 = [NSSet setWithObjects:view1, view2, nil];
-  NSSet* set2 = [NSSet setWithObjects:view3, view4, nil];
-  XCTAssertEqualObjects(set1, set2);
-  XCTAssertTrue(CGRectEqualToRect(view3.frame, newRect));
-  XCTAssertTrue(CGRectEqualToRect(view4.frame, newRect));
-}
-
-- (void)testFlutterClippingMaskViewPoolAllocsNewMaskViewsAfterReachingCapacity {
-  FlutterClippingMaskViewPool* pool = [[FlutterClippingMaskViewPool alloc] initWithCapacity:2];
-  FlutterClippingMaskView* view1 = [pool getMaskViewWithFrame:CGRectZero
-                                             devicePixelRatio:[UIScreen mainScreen].scale];
-  FlutterClippingMaskView* view2 = [pool getMaskViewWithFrame:CGRectZero
-                                             devicePixelRatio:[UIScreen mainScreen].scale];
-  FlutterClippingMaskView* view3 = [pool getMaskViewWithFrame:CGRectZero
-                                             devicePixelRatio:[UIScreen mainScreen].scale];
-  XCTAssertNotEqual(view1, view3);
-  XCTAssertNotEqual(view2, view3);
-}
-
-- (void)testMaskViewsReleasedWhenPoolIsReleased {
-  __weak UIView* weakView;
-  @autoreleasepool {
-    FlutterClippingMaskViewPool* pool = [[FlutterClippingMaskViewPool alloc] initWithCapacity:2];
-    FlutterClippingMaskView* view = [pool getMaskViewWithFrame:CGRectZero
-                                              devicePixelRatio:[UIScreen mainScreen].scale];
-    weakView = view;
-    XCTAssertNotNil(weakView);
-  }
-  XCTAssertNil(weakView);
-}
-
 - (void)testClipMaskViewIsReused {
   FlutterPlatformViewsController* flutterPlatformViewsController =
       CreateTestPlatformViewsController(self.name);
@@ -5268,7 +5054,12 @@ static UIGestureRecognizer* FindForwardingGestureRecognizer(UIView* view) {
 }
 
 - (void)testFlutterTouchInterceptingViewLinksToAccessibilityContainer {
-  FlutterTouchInterceptingView* touchInterceptorView = [[FlutterTouchInterceptingView alloc] init];
+  FlutterPlatformViewsController* platformViewsController =
+      [[FlutterPlatformViewsController alloc] init];
+  FlutterTouchInterceptingView* touchInterceptorView = [[FlutterTouchInterceptingView alloc]
+                  initWithEmbeddedView:[[UIView alloc] init]
+               platformViewsController:platformViewsController
+      gestureRecognizersBlockingPolicy:FlutterPlatformViewGestureRecognizersBlockingPolicyEager];
   NSObject* container = [[NSObject alloc] init];
   [touchInterceptorView setFlutterAccessibilityContainer:container];
   XCTAssertEqualObjects([touchInterceptorView accessibilityContainer], container);
@@ -5297,6 +5088,17 @@ static UIGestureRecognizer* FindForwardingGestureRecognizer(UIView* view) {
   auto unused_layers = pool.RemoveUnusedLayers();
   XCTAssertEqual(unused_layers.size(), 2u);
   XCTAssertEqual(pool.size(), 1u);
+
+  // Verify that `RemoveAllLayers` removes all layers, including the one that `RemoveUnusedLayers`
+  // keeps.
+  auto removed_layers = pool.RemoveAllLayers();
+  XCTAssertEqual(removed_layers.size(), 1u);
+  XCTAssertEqual(pool.size(), 0u);
+
+  // Verify that the emptied pool accepts layers in a different pixel format.
+  pool.CreateLayer(ios_context, /*contents_scale=*/2.0, MTLPixelFormatRGBA16Float);
+  XCTAssertEqual(pool.size(), 1u);
+  XCTAssertEqual(pool.pixel_format(), MTLPixelFormatRGBA16Float);
 }
 
 #pragma mark - Overlay views
@@ -5321,9 +5123,6 @@ static CALayer* OverlayLayerForClippingView(UIView* clippingView) {
 }
 
 // Returns a 500x500 point `FlutterView`.
-//
-// `IOSExternalViewEmbedder` creates overlay layers with the pixel format of the Flutter view's
-// Metal layer, so the overlay tests use a `FlutterView` rather than a `UIView`.
 static FlutterView* CreateOverlayTestFlutterView(FlutterEngine* engine) {
   FlutterView* flutterView =
       [[FlutterView alloc] initWithDelegate:(id<FlutterViewEngineDelegate>)engine
@@ -5348,6 +5147,14 @@ static FlutterView* CreateOverlayTestFlutterView(FlutterEngine* engine) {
 - (FlutterPlatformViewsController*)createOverlayTestControllerWithFlutterView:(UIView*)flutterView {
   FlutterPlatformViewsController* flutterPlatformViewsController =
       CreateTestPlatformViewsController(self.name);
+  [self configureOverlayTestController:flutterPlatformViewsController flutterView:flutterView];
+  return flutterPlatformViewsController;
+}
+
+// Creates platform view 0 in `flutterPlatformViewsController` and displays it in `flutterView`.
+- (void)configureOverlayTestController:
+            (FlutterPlatformViewsController*)flutterPlatformViewsController
+                           flutterView:(UIView*)flutterView {
   FlutterPlatformViewsTestMockFlutterPlatformFactory* factory =
       [[FlutterPlatformViewsTestMockFlutterPlatformFactory alloc] init];
   [flutterPlatformViewsController
@@ -5365,7 +5172,6 @@ static FlutterView* CreateOverlayTestFlutterView(FlutterEngine* engine) {
                                                      }]
             result:result];
   flutterPlatformViewsController.flutterView = flutterView;
-  return flutterPlatformViewsController;
 }
 
 // Prerolls platform view 0 at (10, 10) points and submits a frame the size of `flutterView`.
@@ -5405,9 +5211,9 @@ static FlutterView* CreateOverlayTestFlutterView(FlutterEngine* engine) {
   FlutterPlatformViewsController* flutterPlatformViewsController =
       [self createOverlayTestControllerWithFlutterView:flutterView];
   std::unique_ptr<flutter::ExternalViewEmbedder> embedder =
-      std::make_unique<flutter::IOSExternalViewEmbedder>(flutterPlatformViewsController,
-                                                         engine.platformView->GetIosContext(),
-                                                         GetCurrentThreadTaskRunner());
+      std::make_unique<flutter::IOSExternalViewEmbedder>(
+          flutterPlatformViewsController, engine.platformView->GetIosContext(),
+          GetCurrentThreadTaskRunner(), GetCurrentThreadTaskRunner());
 
   [self submitOverlayFrameWithEmbedder:embedder.get()
                            flutterView:flutterView
@@ -5428,15 +5234,54 @@ static FlutterView* CreateOverlayTestFlutterView(FlutterEngine* engine) {
   XCTAssertEqual(OverlayLayerForClippingView(clippingView), overlayLayer);
 }
 
+- (void)testSubmitFrameReplacesOverlayLayersWhenPixelFormatChanges {
+  FlutterEngine* engine = [self createRunningEngine];
+  FlutterView* flutterView = CreateOverlayTestFlutterView(engine);
+  FlutterPlatformViewsController* flutterPlatformViewsController =
+      [self createOverlayTestControllerWithFlutterView:flutterView];
+  std::unique_ptr<flutter::IOSExternalViewEmbedder> embedder =
+      std::make_unique<flutter::IOSExternalViewEmbedder>(
+          flutterPlatformViewsController, engine.platformView->GetIosContext(),
+          GetCurrentThreadTaskRunner(), GetCurrentThreadTaskRunner());
+
+  // Submit a frame that needs an overlay.
+  // Verify that the overlay layer is created in the Flutter view's pixel format.
+  embedder->SetFlutterViewPixelFormat(MTLPixelFormatBGRA8Unorm);
+  [self submitOverlayFrameWithEmbedder:embedder.get()
+                           flutterView:flutterView
+                      devicePixelRatio:2.0
+                          paintOverlay:YES];
+  UIView* oldClippingView = FindSubviewWithIdentifier(flutterView, @"platform_view[0].overlay[0]");
+  CAMetalLayer* oldOverlayLayer = (CAMetalLayer*)OverlayLayerForClippingView(oldClippingView);
+  XCTAssertNotNil(oldOverlayLayer);
+  XCTAssertEqual(oldOverlayLayer.pixelFormat, MTLPixelFormatBGRA8Unorm);
+
+  // Change the Flutter view's pixel format and submit another frame.
+  // Verify that the frame displays a new overlay layer in the new format.
+  // Verify that the views of the old overlay layer are removed.
+  embedder->SetFlutterViewPixelFormat(MTLPixelFormatRGBA16Float);
+  [self submitOverlayFrameWithEmbedder:embedder.get()
+                           flutterView:flutterView
+                      devicePixelRatio:2.0
+                          paintOverlay:YES];
+  UIView* newClippingView = FindSubviewWithIdentifier(flutterView, @"platform_view[0].overlay[0]");
+  CAMetalLayer* newOverlayLayer = (CAMetalLayer*)OverlayLayerForClippingView(newClippingView);
+  XCTAssertNotNil(newOverlayLayer);
+  XCTAssertNotEqual(newOverlayLayer, oldOverlayLayer);
+  XCTAssertEqual(newOverlayLayer.pixelFormat, MTLPixelFormatRGBA16Float);
+  XCTAssertNil(oldClippingView.superview);
+  XCTAssertNil(oldOverlayLayer.superlayer);
+}
+
 - (void)testSubmitFrameAddsAndRemovesOverlay {
   FlutterEngine* engine = [self createRunningEngine];
   FlutterView* flutterView = CreateOverlayTestFlutterView(engine);
   FlutterPlatformViewsController* flutterPlatformViewsController =
       [self createOverlayTestControllerWithFlutterView:flutterView];
   std::unique_ptr<flutter::ExternalViewEmbedder> embedder =
-      std::make_unique<flutter::IOSExternalViewEmbedder>(flutterPlatformViewsController,
-                                                         engine.platformView->GetIosContext(),
-                                                         GetCurrentThreadTaskRunner());
+      std::make_unique<flutter::IOSExternalViewEmbedder>(
+          flutterPlatformViewsController, engine.platformView->GetIosContext(),
+          GetCurrentThreadTaskRunner(), GetCurrentThreadTaskRunner());
 
   // Submit a frame that paints a 30x30 point rect above the platform view.
   // Verify that an overlay that covers the rect is added above the platform view.
@@ -5481,9 +5326,9 @@ static FlutterView* CreateOverlayTestFlutterView(FlutterEngine* engine) {
   FlutterPlatformViewsController* flutterPlatformViewsController =
       [self createOverlayTestControllerWithFlutterView:flutterView];
   std::unique_ptr<flutter::ExternalViewEmbedder> embedder =
-      std::make_unique<flutter::IOSExternalViewEmbedder>(flutterPlatformViewsController,
-                                                         engine.platformView->GetIosContext(),
-                                                         GetCurrentThreadTaskRunner());
+      std::make_unique<flutter::IOSExternalViewEmbedder>(
+          flutterPlatformViewsController, engine.platformView->GetIosContext(),
+          GetCurrentThreadTaskRunner(), GetCurrentThreadTaskRunner());
 
   // Verify that the overlay layer is the size of the Flutter view, and that setting its frame isn't
   // animated.
@@ -5513,16 +5358,16 @@ static FlutterView* CreateOverlayTestFlutterView(FlutterEngine* engine) {
 - (void)testOverlayLayerMatchesFlutterViewPixelFormat {
   FlutterEngine* engine = [self createRunningEngine];
   FlutterView* flutterView = CreateOverlayTestFlutterView(engine);
+  FlutterPlatformViewsController* flutterPlatformViewsController =
+      [self createOverlayTestControllerWithFlutterView:flutterView];
+  std::unique_ptr<flutter::IOSExternalViewEmbedder> embedder =
+      std::make_unique<flutter::IOSExternalViewEmbedder>(
+          flutterPlatformViewsController, engine.platformView->GetIosContext(),
+          GetCurrentThreadTaskRunner(), GetCurrentThreadTaskRunner());
   // `FlutterView` uses `MTLPixelFormatBGRA10_XR` for wide gamut, but the simulator doesn't support
   // IOSurface-backed XR10 textures, so the overlay can't render in that format here.
   // `MTLPixelFormatRGBA16Float` is also a wide gamut format.
-  ((CAMetalLayer*)flutterView.layer).pixelFormat = MTLPixelFormatRGBA16Float;
-  FlutterPlatformViewsController* flutterPlatformViewsController =
-      [self createOverlayTestControllerWithFlutterView:flutterView];
-  std::unique_ptr<flutter::ExternalViewEmbedder> embedder =
-      std::make_unique<flutter::IOSExternalViewEmbedder>(flutterPlatformViewsController,
-                                                         engine.platformView->GetIosContext(),
-                                                         GetCurrentThreadTaskRunner());
+  embedder->SetFlutterViewPixelFormat(MTLPixelFormatRGBA16Float);
 
   // Verify that the overlay layer has the Flutter view's wide gamut pixel format and colour space.
   [self submitOverlayFrameWithEmbedder:embedder.get()
@@ -5536,15 +5381,71 @@ static FlutterView* CreateOverlayTestFlutterView(FlutterEngine* engine) {
   XCTAssertNotNil((__bridge id)overlayLayer.colorspace);
 }
 
+- (void)testSurfacePixelFormatIsLayerPixelFormatWhenGPUSurfaceIsCreated {
+  FlutterEngine* engine = [self createRunningEngine];
+  CAMetalLayer* layer = [CAMetalLayer layer];
+  layer.pixelFormat = MTLPixelFormatRGBA16Float;
+  std::unique_ptr<flutter::IOSSurface> surface =
+      flutter::IOSSurface::Create(engine.platformView->GetIosContext(), layer);
+
+  // Verify that the surface takes the layer's pixel format when it creates its GPU surface.
+  XCTAssertNotEqual(surface->CreateGPUSurface(), nullptr);
+  XCTAssertEqual(surface->GetPixelFormat(), MTLPixelFormatRGBA16Float);
+
+  // Verify that the surface keeps that pixel format until it creates its next GPU surface.
+  layer.pixelFormat = MTLPixelFormatBGRA8Unorm;
+  XCTAssertEqual(surface->GetPixelFormat(), MTLPixelFormatRGBA16Float);
+  XCTAssertNotEqual(surface->CreateGPUSurface(), nullptr);
+  XCTAssertEqual(surface->GetPixelFormat(), MTLPixelFormatBGRA8Unorm);
+}
+
+- (void)testPlatformViewPassesFlutterViewPixelFormatToEmbedder {
+  FlutterEngine* engine = [self createRunningEngine];
+  FlutterViewController* viewController = [[FlutterViewController alloc] initWithEngine:engine
+                                                                                nibName:nil
+                                                                                 bundle:nil];
+  // Loading the view attaches it to the platform view.
+  [viewController loadViewIfNeeded];
+  FlutterView* flutterView = (FlutterView*)viewController.view;
+  flutterView.frame = CGRectMake(0, 0, 500, 500);
+  ((CAMetalLayer*)flutterView.layer).pixelFormat = MTLPixelFormatRGBA16Float;
+  [self configureOverlayTestController:viewController.platformViewsController
+                           flutterView:flutterView];
+  flutter::PlatformViewIOS* platformView = engine.platformView;
+  std::shared_ptr<flutter::ExternalViewEmbedder> embedder =
+      platformView->CreateExternalViewEmbedder();
+
+  // On the raster thread, create the Flutter view's surface, then submit a frame that needs an
+  // overlay.
+  XCTestExpectation* rasterTaskDone = [self expectationWithDescription:@"raster task done"];
+  engine.shell.GetTaskRunners().GetRasterTaskRunner()->PostTask([&] {
+    std::unique_ptr<flutter::Surface> surface = platformView->CreateRenderingSurface();
+    XCTAssertTrue(surface != nullptr);
+    [self submitOverlayFrameWithEmbedder:embedder.get()
+                             flutterView:flutterView
+                        devicePixelRatio:2.0
+                            paintOverlay:YES];
+    [rasterTaskDone fulfill];
+  });
+  [self waitForExpectations:@[ rasterTaskDone ] timeout:30];
+  [self waitForPlatformThreadTasks];
+
+  // Verify that the overlay layer has the pixel format of the Flutter view's surface.
+  CAMetalLayer* overlayLayer = (CAMetalLayer*)OverlayLayerForClippingView(
+      FindSubviewWithIdentifier(flutterView, @"platform_view[0].overlay[0]"));
+  XCTAssertNotNil(overlayLayer);
+  XCTAssertEqual(overlayLayer.pixelFormat, MTLPixelFormatRGBA16Float);
+}
+
 - (void)testOverlayLayerContentsScaleIsDevicePixelRatio {
   FlutterEngine* engine = [self createRunningEngine];
   FlutterView* flutterView = CreateOverlayTestFlutterView(engine);
   FlutterPlatformViewsController* flutterPlatformViewsController =
       [self createOverlayTestControllerWithFlutterView:flutterView];
   std::unique_ptr<flutter::ExternalViewEmbedder> embedder =
-      std::make_unique<flutter::IOSExternalViewEmbedder>(flutterPlatformViewsController,
-                                                         engine.platformView->GetIosContext(),
-                                                         GetCurrentThreadTaskRunner());
+      std::make_unique<flutter::IOSExternalViewEmbedder>(
+          flutterPlatformViewsController, engine.platformView->GetIosContext(),
+          GetCurrentThreadTaskRunner(), GetCurrentThreadTaskRunner());
 
   // Verify that the overlay layer's scale is the frame's device pixel ratio, not the screen's.
   [self submitOverlayFrameWithEmbedder:embedder.get()
@@ -5556,30 +5457,6 @@ static FlutterView* CreateOverlayTestFlutterView(FlutterEngine* engine) {
   XCTAssertNotNil(overlayLayer);
   XCTAssertEqual(overlayLayer.contentsScale, 3.0);
   XCTAssertEqual(overlayLayer.rasterizationScale, 3.0);
-}
-
-- (void)testFlutterViewPixelFormat {
-  FlutterPlatformViewsController* flutterPlatformViewsController =
-      CreateTestPlatformViewsController(self.name);
-
-  // Verify that the pixel format is BGRA8Unorm when there is no Flutter view.
-  XCTAssertEqual([flutterPlatformViewsController flutterViewPixelFormat], MTLPixelFormatBGRA8Unorm);
-
-  // Verify that the pixel format is BGRA8Unorm when the Flutter view's layer isn't a Metal layer.
-  UIView* plainView = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 500, 500)];
-  flutterPlatformViewsController.flutterView = plainView;
-  XCTAssertEqual([flutterPlatformViewsController flutterViewPixelFormat], MTLPixelFormatBGRA8Unorm);
-
-  // Verify that the pixel format is that of the Flutter view's Metal layer.
-  FlutterEngine* engine = [self createRunningEngine];
-  FlutterView* flutterView = CreateOverlayTestFlutterView(engine);
-  ((CAMetalLayer*)flutterView.layer).pixelFormat = MTLPixelFormatBGRA10_XR;
-  flutterPlatformViewsController.flutterView = flutterView;
-  XCTAssertEqual([flutterPlatformViewsController flutterViewPixelFormat], MTLPixelFormatBGRA10_XR);
-
-  // Verify that the pixel format is BGRA8Unorm again once the Flutter view is cleared.
-  flutterPlatformViewsController.flutterView = nil;
-  XCTAssertEqual([flutterPlatformViewsController flutterViewPixelFormat], MTLPixelFormatBGRA8Unorm);
 }
 
 // The raster thread must not wait on the platform thread to create overlay layers. The platform
@@ -5628,7 +5505,8 @@ static FlutterView* CreateOverlayTestFlutterView(FlutterEngine* engine) {
   fml::Thread rasterThread("raster");
   std::unique_ptr<flutter::ExternalViewEmbedder> embedder =
       std::make_unique<flutter::IOSExternalViewEmbedder>(flutterPlatformViewsController,
-                                                         ios_context, rasterThread.GetTaskRunner());
+                                                         ios_context, GetCurrentThreadTaskRunner(),
+                                                         rasterThread.GetTaskRunner());
   rasterThread.GetTaskRunner()->PostTask([&] {
     flutter::DlISize frameSize(500 * screenScale, 500 * screenScale);
     flutter::DlMatrix screenScaleMatrix =
@@ -5686,9 +5564,9 @@ static FlutterView* CreateOverlayTestFlutterView(FlutterEngine* engine) {
   FlutterPlatformViewsController* flutterPlatformViewsController =
       [self createOverlayTestControllerWithFlutterView:flutterView];
   std::unique_ptr<flutter::ExternalViewEmbedder> embedder =
-      std::make_unique<flutter::IOSExternalViewEmbedder>(flutterPlatformViewsController,
-                                                         engine.platformView->GetIosContext(),
-                                                         GetCurrentThreadTaskRunner());
+      std::make_unique<flutter::IOSExternalViewEmbedder>(
+          flutterPlatformViewsController, engine.platformView->GetIosContext(),
+          GetCurrentThreadTaskRunner(), GetCurrentThreadTaskRunner());
 
   [self submitOverlayFrameWithEmbedder:embedder.get()
                            flutterView:flutterView
@@ -5719,9 +5597,9 @@ static FlutterView* CreateOverlayTestFlutterView(FlutterEngine* engine) {
   FlutterPlatformViewsController* flutterPlatformViewsController =
       [self createOverlayTestControllerWithFlutterView:nil];
   std::unique_ptr<flutter::ExternalViewEmbedder> embedder =
-      std::make_unique<flutter::IOSExternalViewEmbedder>(flutterPlatformViewsController,
-                                                         engine.platformView->GetIosContext(),
-                                                         GetCurrentThreadTaskRunner());
+      std::make_unique<flutter::IOSExternalViewEmbedder>(
+          flutterPlatformViewsController, engine.platformView->GetIosContext(),
+          GetCurrentThreadTaskRunner(), GetCurrentThreadTaskRunner());
 
   // Submit a frame that needs an overlay while there is no Flutter view.
   // Verify that neither the platform view nor the overlay is added to `flutterView`.

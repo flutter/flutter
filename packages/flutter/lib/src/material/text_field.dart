@@ -415,7 +415,7 @@ class TextField extends StatefulWidget {
   /// cause the focus to change, and will not make the keyboard visible.
   ///
   /// This widget builds an [EditableText] and will ensure that the keyboard is
-  /// showing when it is tapped by calling [EditableTextState.requestKeyboard()].
+  /// showing when it is tapped by calling [EditableTextState.requestKeyboard].
   final FocusNode? focusNode;
 
   /// The decoration to show around the text field.

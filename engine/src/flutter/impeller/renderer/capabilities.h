@@ -209,6 +209,11 @@ class Capabilities {
   /// for indexes from other data.
   virtual bool NeedsPartitionedHostBuffer() const = 0;
 
+  /// @brief Whether gradients should be drawn from a gradient texture instead
+  ///        of with the uniform gradient shaders, whose color stop arrays
+  ///        some drivers read out of bounds.
+  virtual bool NeedsTextureGradients() const = 0;
+
  protected:
   Capabilities();
 
@@ -267,6 +272,8 @@ class CapabilitiesBuilder {
 
   CapabilitiesBuilder& SetNeedsPartitionedHostBuffer(bool value);
 
+  CapabilitiesBuilder& SetNeedsTextureGradients(bool value);
+
   CapabilitiesBuilder& SetComputeLimits(const ComputeLimits& value);
 
   std::unique_ptr<Capabilities> Build();
@@ -284,6 +291,7 @@ class CapabilitiesBuilder {
   bool supports_triangle_fan_ = false;
   bool supports_extended_range_formats_ = false;
   bool needs_partitioned_host_buffer_ = false;
+  bool needs_texture_gradients_ = false;
   bool supports_texture_compression_bc_ = false;
   bool supports_texture_compression_etc2_ = false;
   bool supports_texture_compression_astc_ = false;
