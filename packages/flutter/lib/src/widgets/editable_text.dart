@@ -5061,8 +5061,6 @@ class EditableTextState extends State<EditableText>
     _updateSizeAndTransform();
   }
 
-  // Must be called after layout.
-  // See https://github.com/flutter/flutter/issues/126312
   void _registerWithAutofillScope() {
     _currentAutofillScope?.register(
       _effectiveAutofillClient,
@@ -5116,6 +5114,8 @@ class EditableTextState extends State<EditableText>
     );
   }
 
+  // Must be called after layout.
+  // See https://github.com/flutter/flutter/issues/126312
   void _updateSizeAndTransform() {
     final Size size = renderEditable.size;
     final Matrix4 transform = renderEditable.getTransformTo(null);

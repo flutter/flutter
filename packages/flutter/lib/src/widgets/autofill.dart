@@ -222,6 +222,16 @@ class AutofillGroupState extends State<AutofillGroup> with AutofillScopeMixin {
     }, debugLabel: 'AutofillGroup.updateScope');
   }
 
+  _AutofillClientState _getClientState(AutofillClient client) {
+    final TextInputConfiguration configuration = client.textInputConfiguration;
+    return (
+      text: configuration.autofillConfiguration.currentEditingValue.text,
+      readOnly: configuration.readOnly,
+      obscureText: configuration.obscureText,
+      geometry: _geometryGetters[client.autofillId]?.call(),
+    );
+  }
+
   void _updateScope() {
     // Without any hint, there is nothing that identifies the fields as something
     // to autofill before the user interacts with them. Text fields enable autofill
@@ -238,10 +248,7 @@ class AutofillGroupState extends State<AutofillGroup> with AutofillScopeMixin {
 
     final clientStates = <String, _AutofillClientState>{
       for (final AutofillClient client in autofillClients)
-        client.autofillId: _AutofillClientState(
-          client.textInputConfiguration,
-          _geometryGetters[client.autofillId]?.call(),
-        ),
+        client.autofillId: _getClientState(client),
     };
     if (_didClientsChange || !mapEquals(clientStates, _registeredClientStates)) {
       _didClientsChange = false;
@@ -383,27 +390,9 @@ class _AutofillScope extends InheritedWidget {
 
 // The part of the state of an [AutofillClient] that is sent to the platform, and
 // that may change in any frame.
-@immutable
-class _AutofillClientState {
-  _AutofillClientState(TextInputConfiguration configuration, this.geometry)
-    : text = configuration.autofillConfiguration.currentEditingValue.text,
-      readOnly = configuration.readOnly,
-      obscureText = configuration.obscureText;
-
-  final String text;
-  final bool readOnly;
-  final bool obscureText;
-  final AutofillClientGeometry? geometry;
-
-  @override
-  bool operator ==(Object other) {
-    return other is _AutofillClientState &&
-        other.text == text &&
-        other.readOnly == readOnly &&
-        other.obscureText == obscureText &&
-        other.geometry == geometry;
-  }
-
-  @override
-  int get hashCode => Object.hash(text, readOnly, obscureText, geometry);
-}
+typedef _AutofillClientState = ({
+  String text,
+  bool readOnly,
+  bool obscureText,
+  AutofillClientGeometry? geometry,
+});

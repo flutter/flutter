@@ -52,6 +52,39 @@ void main() {
     expect(innerState.autofillClients.toList(), <State<EditableText>>[clientState2]);
   });
 
+  testWidgets('the scope is updated when the autofillClient of a text field changes', (
+    WidgetTester tester,
+  ) async {
+    final controller = TextEditingController();
+    addTearDown(controller.dispose);
+    final focusNode = FocusNode();
+    addTearDown(focusNode.dispose);
+    final editableText = GlobalKey<EditableTextState>();
+
+    Widget build(AutofillClient client) => TestWidgetsApp(
+      home: AutofillGroup(
+        child: EditableText(
+          key: editableText,
+          controller: controller,
+          focusNode: focusNode,
+          style: const TextStyle(),
+          cursorColor: const Color(0xFF000000),
+          backgroundCursorColor: const Color(0xFF000000),
+          autofillClient: client,
+        ),
+      ),
+    );
+
+    final first = _FakeAutofillClient(editableText);
+    await tester.pumpWidget(build(first));
+    final AutofillGroupState group = tester.state<AutofillGroupState>(find.byType(AutofillGroup));
+    expect(group.autofillClients, <AutofillClient>[first]);
+
+    final second = _FakeAutofillClient(editableText);
+    await tester.pumpWidget(build(second));
+    expect(group.autofillClients, <AutofillClient>[second]);
+  });
+
   testWidgets('new clients can be added & removed to a scope', (WidgetTester tester) async {
     const scopeKey = Key('scope');
 
@@ -580,4 +613,26 @@ void main() {
       expect(takeCalls(tester).single.method, 'TextInput.registerAutofillGroup');
     }, skip: !kIsWeb); // [intended] Groups are only registered on the web.
   });
+}
+
+// Wraps an EditableText like a TextField does.
+class _FakeAutofillClient implements AutofillClient {
+  _FakeAutofillClient(this.editableText);
+
+  final GlobalKey<EditableTextState> editableText;
+
+  @override
+  String get autofillId => editableText.currentState!.autofillId;
+
+  @override
+  TextInputConfiguration get textInputConfiguration => TextInputConfiguration(
+    autofillConfiguration: AutofillConfiguration(
+      uniqueIdentifier: autofillId,
+      autofillHints: const <String>[AutofillHints.username],
+      currentEditingValue: TextEditingValue.empty,
+    ),
+  );
+
+  @override
+  void autofill(TextEditingValue newEditingValue) {}
 }

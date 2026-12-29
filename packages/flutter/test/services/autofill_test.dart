@@ -2,6 +2,7 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -142,6 +143,37 @@ void main() {
       final int callCount = fakeTextChannel.outgoingCalls.length;
       TextInput.unregisterAutofillScope('login');
       expect(fakeTextChannel.outgoingCalls, hasLength(callCount));
+    });
+
+    test('AutofillClientGeometry can be compared', () {
+      AutofillClientGeometry geometry({double width = 30, double x = 10}) => AutofillClientGeometry(
+        size: Size(width, 40),
+        transform: Matrix4.translationValues(x, 20, 0),
+      );
+
+      expect(geometry(), geometry());
+      expect(geometry().hashCode, geometry().hashCode);
+      expect(geometry(), isNot(geometry(width: 31)));
+      expect(geometry(), isNot(geometry(x: 11)));
+    });
+
+    test('reports errors of the platform when scopes are registered and unregistered', () async {
+      final errors = <FlutterErrorDetails>[];
+      final FlutterExceptionHandler? originalOnError = FlutterError.onError;
+      FlutterError.onError = errors.add;
+      addTearDown(() => FlutterError.onError = originalOnError);
+      TextInput.setChannel(FakeTextChannel((MethodCall call) async => throw 'Failed'));
+
+      final client = FakeAutofillClient(TextEditingValue.empty)
+        ..textInputConfiguration = const TextInputConfiguration();
+      TextInput.registerAutofillScope('login', FakeAutofillScope()..register(client));
+      TextInput.unregisterAutofillScope('login');
+      await pumpEventQueue();
+
+      expect(errors.map((FlutterErrorDetails details) => details.context.toString()), <String>[
+        'while registering an autofill group',
+        'while unregistering an autofill group',
+      ]);
     });
 
     test('AutofillClients send the correct configuration to the platform and responds to updateEditingStateWithTag method correctly', () async {
