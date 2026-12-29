@@ -29,6 +29,7 @@
 #include "impeller/entity/contents/filters/filter_contents.h"
 #include "impeller/entity/contents/filters/inputs/filter_input.h"
 #include "impeller/entity/entity.h"
+#include "impeller/entity/entity_pass_clip_stack.h"
 #include "impeller/entity/geometry/ellipse_geometry.h"
 #include "impeller/entity/geometry/fill_path_geometry.h"
 #include "impeller/entity/geometry/rect_geometry.h"
@@ -1069,11 +1070,25 @@ namespace {
 void Clip(std::vector<Rect>& cull_rect_state,
           const Matrix& matrix,
           const DlRect& bounds,
-          flutter::DlClipOp clip_op) {
+          flutter::DlClipOp clip_op,
+          bool is_rect,
+          bool is_aa) {
   if (clip_op == flutter::DlClipOp::kIntersect) {
-    auto global_rect = bounds.TransformBounds(matrix);
-    cull_rect_state.back() =
-        cull_rect_state.back().IntersectionOrEmpty(global_rect);
+    Rect global_rect = bounds.TransformBounds(matrix);
+    Rect& current = cull_rect_state.back();
+    Rect intersected = current.IntersectionOrEmpty(global_rect);
+    if (is_rect && matrix.IsTranslationScaleOnly() && !intersected.IsEmpty() &&
+        !intersected.IsMaximum()) {
+      std::optional<Rect> rounded =
+          EntityPassClipStack::RoundAxisAlignedIntersectClipCoverage(
+              intersected, is_aa);
+      if (rounded.has_value()) {
+        intersected = global_rect.Contains(current)
+                          ? intersected.Union(rounded.value())
+                          : rounded.value();
+      }
+    }
+    current = intersected;
   }
 }
 }  // namespace
@@ -1082,35 +1097,43 @@ void Clip(std::vector<Rect>& cull_rect_state,
 void FirstPassDispatcher::clipRect(const DlRect& rect,
                                    flutter::DlClipOp clip_op,
                                    bool is_aa) {
-  Clip(cull_rect_state_, matrix_, rect, clip_op);
+  Clip(cull_rect_state_, matrix_, rect, clip_op, /*is_rect=*/true, is_aa);
 }
 
 // |flutter::DlOpReceiver|
 void FirstPassDispatcher::clipOval(const DlRect& bounds,
                                    flutter::DlClipOp clip_op,
                                    bool is_aa) {
-  Clip(cull_rect_state_, matrix_, bounds, clip_op);
+  Clip(cull_rect_state_, matrix_, bounds, clip_op, /*is_rect=*/false, is_aa);
 }
 
 // |flutter::DlOpReceiver|
 void FirstPassDispatcher::clipRoundRect(const DlRoundRect& rrect,
                                         flutter::DlClipOp clip_op,
                                         bool is_aa) {
-  Clip(cull_rect_state_, matrix_, rrect.GetBounds(), clip_op);
+  Clip(cull_rect_state_, matrix_, rrect.GetBounds(), clip_op,
+       /*is_rect=*/rrect.IsRect(), is_aa);
 }
 
 // |flutter::DlOpReceiver|
 void FirstPassDispatcher::clipPath(const DlPath& path,
                                    flutter::DlClipOp clip_op,
                                    bool is_aa) {
-  Clip(cull_rect_state_, matrix_, path.GetBounds(), clip_op);
+  DlRect rect;
+  if (path.IsRect(&rect)) {
+    Clip(cull_rect_state_, matrix_, rect, clip_op, /*is_rect=*/true, is_aa);
+  } else {
+    Clip(cull_rect_state_, matrix_, path.GetBounds(), clip_op,
+         /*is_rect=*/false, is_aa);
+  }
 }
 
 // |flutter::DlOpReceiver|
 void FirstPassDispatcher::clipRoundSuperellipse(const DlRoundSuperellipse& rse,
                                                 flutter::DlClipOp clip_op,
                                                 bool is_aa) {
-  Clip(cull_rect_state_, matrix_, rse.GetBounds(), clip_op);
+  Clip(cull_rect_state_, matrix_, rse.GetBounds(), clip_op,
+       /*is_rect=*/rse.IsRect(), is_aa);
 }
 
 void FirstPassDispatcher::translate(DlScalar tx, DlScalar ty) {
