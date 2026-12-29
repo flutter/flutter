@@ -856,9 +856,8 @@ class RestorationBucket {
         ErrorSummary('Multiple owners claimed child RestorationBuckets with the same IDs.'),
         ErrorDescription('The following IDs were claimed multiple times from the parent $this:'),
       ];
-      for (final MapEntry<String, List<RestorationBucket>> child in _childrenToAdd.entries) {
-        final String id = child.key;
-        final List<RestorationBucket> buckets = child.value;
+      for (final MapEntry<String, List<RestorationBucket>>(key: id, value: buckets)
+          in _childrenToAdd.entries) {
         assert(buckets.isNotEmpty);
         assert(_claimedChildren.containsKey(id));
         error.addAll(<DiagnosticsNode>[

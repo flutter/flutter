@@ -752,9 +752,10 @@ abstract class BindingBase {
   // json.encode accepts only String keys. It calls toJson on the values itself.
   // Both the reply and the event carry this map.
   Map<String, DebugViewMetricsOverride> _viewMetricsOverridesWithStringKeys() {
-    return <String, DebugViewMetricsOverride>{
-      for (final MapEntry<int, DebugViewMetricsOverride> entry in debugViewMetricsOverrides.entries)
-        '${entry.key}': entry.value,
+    return {
+      for (final MapEntry<int, DebugViewMetricsOverride>(:key, :value)
+          in debugViewMetricsOverrides.entries)
+        '$key': value,
     };
   }
 

@@ -1006,9 +1006,9 @@ class WidgetStateMapper<T> with Diagnosticable implements WidgetStateProperty<T>
 
   @override
   T resolve(Set<WidgetState> states) {
-    for (final MapEntry<WidgetStatesConstraint, T> entry in _map.entries) {
-      if (entry.key.isSatisfiedBy(states)) {
-        return entry.value;
+    for (final MapEntry<WidgetStatesConstraint, T>(:key, :value) in _map.entries) {
+      if (key.isSatisfiedBy(states)) {
+        return value;
       }
     }
 

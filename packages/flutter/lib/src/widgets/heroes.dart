@@ -1008,9 +1008,7 @@ class HeroController extends NavigatorObserver {
         ? Hero._allHeroesFor(toSubtreeContext, isUserGestureTransition, navigator)
         : const <Object, _HeroState>{};
 
-    for (final MapEntry<Object, _HeroState> fromHeroEntry in fromHeroes.entries) {
-      final Object tag = fromHeroEntry.key;
-      final _HeroState fromHero = fromHeroEntry.value;
+    for (final MapEntry<Object, _HeroState>(key: tag, value: fromHero) in fromHeroes.entries) {
       final _HeroState? toHero = toHeroes[tag];
       final _HeroFlight? existingFlight = _flights[tag];
       final _HeroFlightManifest? manifest = toHero == null || flightType == null

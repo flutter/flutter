@@ -3415,8 +3415,7 @@ class BuildOwner {
                 }
               }
               final keyLabels = <String>[
-                for (final MapEntry<String, int>(:String key, value: int count)
-                    in keyStringCount.entries)
+                for (final MapEntry<String, int>(:key, value: count) in keyStringCount.entries)
                   if (count == 1)
                     key
                   else

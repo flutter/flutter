@@ -345,13 +345,13 @@ class SlottedRenderObjectElement<SlotType, ChildType extends RenderObject>
     if (debugDuplicateKeys == null) {
       return true;
     }
-    for (final MapEntry<Key, List<Element>> duplicateKey in debugDuplicateKeys.entries) {
+    for (final MapEntry<Key, List<Element>>(:key, :value) in debugDuplicateKeys.entries) {
       throw FlutterError.fromParts(<DiagnosticsNode>[
         ErrorSummary('Multiple widgets used the same key in ${widget.runtimeType}.'),
         ErrorDescription(
-          'The key ${duplicateKey.key} was used by multiple widgets. The offending widgets were:\n',
+          'The key $key was used by multiple widgets. The offending widgets were:\n',
         ),
-        for (final Element element in duplicateKey.value) ErrorDescription('  - $element\n'),
+        for (final Element element in value) ErrorDescription('  - $element\n'),
         ErrorDescription(
           'A key can only be specified on one widget at a time in the same parent widget.',
         ),
