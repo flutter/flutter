@@ -442,6 +442,8 @@ class SemanticTextField extends SemanticRole {
     // errors to be announced when the error text is passed via the hint property.
     _updateHintDescription();
 
+    _updateReadOnlyState();
+
     _updateInputType();
 
     _updateValue();
@@ -495,6 +497,18 @@ class SemanticTextField extends SemanticRole {
 
   void _updateEnabledState() {
     (editableElement as DomElementWithDisabledProperty).disabled = _isDisabled;
+  }
+
+  void _updateReadOnlyState() {
+    // The active editor gets its read-only state from the input configuration.
+    if (SemanticsTextEditingStrategy._instance?.activeTextField == this) {
+      return;
+    }
+    if (semanticsObject.flags.isReadOnly) {
+      editableElement.setAttribute('readonly', 'readonly');
+    } else {
+      editableElement.removeAttribute('readonly');
+    }
   }
 
   /// Whether an autofill group owns the autofill-related attributes of this

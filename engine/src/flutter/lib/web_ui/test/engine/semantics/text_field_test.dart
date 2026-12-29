@@ -242,6 +242,35 @@ void testMain() {
       expect(domDocument.activeElement, textArea);
     });
 
+    test('exposes selectable text as read-only without disabling it', () {
+      final SemanticsObject node = createTextFieldSemantics(
+        value: 'hello',
+        isEnabled: ui.Tristate.none,
+        isReadOnly: true,
+        isMultiline: true,
+      );
+      final DomHTMLElement textArea = (node.semanticRole! as SemanticTextField).editableElement;
+      expect(textArea.hasAttribute('disabled'), isFalse);
+      expect(textArea.hasAttribute('readonly'), isTrue);
+
+      createTextFieldSemantics(value: 'hello', isMultiline: true);
+      expect(textArea.hasAttribute('readonly'), isFalse);
+    });
+
+    test('preserves the read-only configuration of the active editor', () {
+      strategy.enable(
+        InputConfiguration(viewId: kImplicitViewId, readOnly: true),
+        onChange: (_, _) {},
+        onAction: (_) {},
+      );
+      final SemanticsObject node = createTextFieldSemantics(value: 'hello', isFocused: true);
+      final DomHTMLElement input = (node.semanticRole! as SemanticTextField).editableElement;
+      expect(input.hasAttribute('readonly'), isTrue);
+
+      createTextFieldSemantics(value: 'bye', isFocused: true);
+      expect(input.hasAttribute('readonly'), isTrue);
+    });
+
     test('updates the value of a field that is not being edited', () {
       final SemanticsObject node = createTextFieldSemantics(value: 'hello');
       final inputElement =
@@ -1414,6 +1443,7 @@ SemanticsObject createTextFieldSemantics({
   String label = '',
   String? hint,
   ui.Tristate isEnabled = ui.Tristate.isTrue,
+  bool isReadOnly = false,
   bool isFocused = false,
   bool isMultiline = false,
   bool isObscured = false,
@@ -1432,6 +1462,7 @@ SemanticsObject createTextFieldSemantics({
     flags: ui.SemanticsFlags(
       isEnabled: isEnabled,
       isTextField: true,
+      isReadOnly: isReadOnly,
       isFocused: isFocused ? ui.Tristate.isTrue : ui.Tristate.isFalse,
       isMultiline: isMultiline,
       isObscured: isObscured,
