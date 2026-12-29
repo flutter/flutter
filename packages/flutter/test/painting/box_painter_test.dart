@@ -130,8 +130,8 @@ void main() {
   });
 
   test('BoxShadow.lerp preserves the blur style at each endpoint', () {
-    for (final startStyle in BlurStyle.values) {
-      for (final endStyle in BlurStyle.values) {
+    for (final BlurStyle startStyle in BlurStyle.values) {
+      for (final BlurStyle endStyle in BlurStyle.values) {
         final start = BoxShadow(blurStyle: startStyle);
         final end = BoxShadow(blurStyle: endStyle);
         expect(BoxShadow.lerp(start, end, 0.0), same(start));
