@@ -545,9 +545,11 @@ class TextStyle with Diagnosticable {
   /// the earlier one: a [color] replaces an existing [foreground], and a
   /// [foreground] replaces an existing [color].
   ///
-  /// In [lerp], conflicts between [color] and [foreground] specification are
-  /// resolved in [foreground]'s favor - i.e. if [foreground] is specified in one
-  /// place, it will dominate [color] in another.
+  /// In [lerp], a [Paint] cannot be interpolated. If either style has a
+  /// [foreground], the result has a [foreground]: the one from the first style
+  /// when `t` is less than 0.5, and the one from the second style otherwise. A
+  /// style that only has a [color] is treated as if its [foreground] were
+  /// `Paint()..color = color`.
   final Color? color;
 
   /// The color to use as the background for the text.
@@ -560,9 +562,11 @@ class TextStyle with Diagnosticable {
   /// the earlier one: a [backgroundColor] replaces an existing [background], and
   /// a [background] replaces an existing [backgroundColor].
   ///
-  /// In [lerp], conflicts between [backgroundColor] and [background]
-  /// specification are resolved in [background]'s favor - i.e. if [background] is
-  /// specified in one place, it will dominate [backgroundColor] in another.
+  /// In [lerp], a [Paint] cannot be interpolated. If either style has a
+  /// [background], the result has a [background]: the one from the first style
+  /// when `t` is less than 0.5, and the one from the second style otherwise. A
+  /// style that only has a [backgroundColor] is treated as if its [background]
+  /// were `Paint()..color = backgroundColor`.
   final Color? backgroundColor;
 
   /// The name of the font to use when painting the text (e.g., Roboto).
@@ -716,9 +720,11 @@ class TextStyle with Diagnosticable {
   /// the earlier one: a [color] replaces an existing [foreground], and a
   /// [foreground] replaces an existing [color].
   ///
-  /// In [lerp], conflicts between [color] and [foreground] specification are
-  /// resolved in [foreground]'s favor - i.e. if [foreground] is specified in one
-  /// place, it will dominate [color] in another.
+  /// In [lerp], a [Paint] cannot be interpolated. If either style has a
+  /// [foreground], the result has a [foreground]: the one from the first style
+  /// when `t` is less than 0.5, and the one from the second style otherwise. A
+  /// style that only has a [color] is treated as if its [foreground] were
+  /// `Paint()..color = color`.
   final Paint? foreground;
 
   /// The paint drawn as a background for the text.
@@ -736,9 +742,11 @@ class TextStyle with Diagnosticable {
   /// the earlier one: a [backgroundColor] replaces an existing [background], and
   /// a [background] replaces an existing [backgroundColor].
   ///
-  /// In [lerp], conflicts between [backgroundColor] and [background]
-  /// specification are resolved in [background]'s favor - i.e. if [background] is
-  /// specified in one place, it will dominate [backgroundColor] in another.
+  /// In [lerp], a [Paint] cannot be interpolated. If either style has a
+  /// [background], the result has a [background]: the one from the first style
+  /// when `t` is less than 0.5, and the one from the second style otherwise. A
+  /// style that only has a [backgroundColor] is treated as if its [background]
+  /// were `Paint()..color = backgroundColor`.
   final Paint? background;
 
   /// The decorations to paint near the text (e.g., an underline).
