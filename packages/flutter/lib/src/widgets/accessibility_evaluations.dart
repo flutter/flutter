@@ -8,6 +8,7 @@
 /// @docImport 'service_extensions.dart';
 library;
 
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
@@ -327,26 +328,42 @@ class MinimumTapTargetEvaluation extends AccessibilityEvaluation {
   // Pinned slivers can obscure part of a viewport even though its scrolling
   // semantics pane spans the entire viewport. The clip belongs to the direct
   // child of that pane, which can be an ancestor of the tap target.
+  //
+  // The viewport insets its paint clip for that overlap, but not its semantics
+  // clip. A clip between the viewport and the child, such as a ClipRRect,
+  // narrows both. Only edges where the paint clip is strictly inside the
+  // semantics clip are therefore obscured by the viewport.
   static Rect _scrollableClipBounds(Rect bounds, SemanticsNode child) {
-    final Rect? clip = child.parentPaintClipRect;
-    if (clip == null || !child.isTagged(RenderViewport.useTwoPaneSemantics)) {
+    final Rect? parentPaintClip = child.parentPaintClipRect;
+    final Rect? parentSemanticsClip = child.parentSemanticsClipRect;
+    if (parentPaintClip == null ||
+        parentSemanticsClip == null ||
+        !child.isTagged(RenderViewport.useTwoPaneSemantics)) {
       return bounds;
     }
     final Matrix4? transform = child.transform;
-    final Rect paintClip = transform == null ? clip : MatrixUtils.transformRect(transform, clip);
+    final Rect paintClip = transform == null
+        ? parentPaintClip
+        : MatrixUtils.transformRect(transform, parentPaintClip);
     if (paintClip.isEmpty) {
       return bounds;
     }
-    // A viewport overlap insets just one edge. Ignore unrelated clips.
-    bool matches(double a, double b) => (a - b).abs() <= _kMinimumGapToBoundary;
-    final bool left = matches(paintClip.left, bounds.left);
-    final bool right = matches(paintClip.right, bounds.right);
-    final bool top = matches(paintClip.top, bounds.top);
-    final bool bottom = matches(paintClip.bottom, bounds.bottom);
-    if ((left && right && (top || bottom)) || (top && bottom && (left || right))) {
-      return bounds.intersect(paintClip);
-    }
-    return bounds;
+    final Rect semanticsClip = transform == null
+        ? parentSemanticsClip
+        : MatrixUtils.transformRect(transform, parentSemanticsClip);
+    final double left = paintClip.left - semanticsClip.left > _kMinimumGapToBoundary
+        ? math.max(bounds.left, paintClip.left)
+        : bounds.left;
+    final double top = paintClip.top - semanticsClip.top > _kMinimumGapToBoundary
+        ? math.max(bounds.top, paintClip.top)
+        : bounds.top;
+    final double right = semanticsClip.right - paintClip.right > _kMinimumGapToBoundary
+        ? math.min(bounds.right, paintClip.right)
+        : bounds.right;
+    final double bottom = semanticsClip.bottom - paintClip.bottom > _kMinimumGapToBoundary
+        ? math.min(bounds.bottom, paintClip.bottom)
+        : bounds.bottom;
+    return left < right && top < bottom ? Rect.fromLTRB(left, top, right, bottom) : bounds;
   }
 
   /// Maps the axes along which scrolling can reveal more of a target through

@@ -502,6 +502,77 @@ void main() {
     });
   }
 
+  testWidgets('Undersized target inside a ClipRRect is a violation', (WidgetTester tester) async {
+    await tester.pumpWidget(
+      TestWidgetsApp(
+        home: Center(
+          child: SizedBox.square(
+            dimension: 200.0,
+            child: CustomScrollView(
+              slivers: <Widget>[
+                SliverToBoxAdapter(
+                  child: ClipRRect(
+                    child: Semantics(
+                      key: const ValueKey<String>('target'),
+                      onTap: () {},
+                      child: const SizedBox(height: 40.0),
+                    ),
+                  ),
+                ),
+                const SliverToBoxAdapter(child: SizedBox(height: 400.0)),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    final SemanticsNode target = tester.getSemantics(find.byKey(const ValueKey<String>('target')));
+    expect(target.rect.size, const Size(200.0, 40.0));
+    // The ClipRRect clips to the target's own bounds, so scrolling can't reveal
+    // more of it.
+    const evaluation = MinimumTapTargetEvaluation(size: Size(48.0, 48.0));
+    expect((await evaluation.evaluate(tester.binding)).violations, hasLength(1));
+  });
+
+  testWidgets('Full-size target inside a ClipRRect clipped by a pinned header is not a violation', (
+    WidgetTester tester,
+  ) async {
+    final controller = ScrollController(initialScrollOffset: 90.0);
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      TestWidgetsApp(
+        home: Center(
+          child: SizedBox.square(
+            dimension: 200.0,
+            child: CustomScrollView(
+              controller: controller,
+              slivers: <Widget>[
+                const PinnedHeaderSliver(child: SizedBox(height: 60.0)),
+                SliverToBoxAdapter(
+                  child: ClipRRect(
+                    child: Semantics(
+                      key: const ValueKey<String>('target'),
+                      onTap: () {},
+                      child: const SizedBox(height: 100.0),
+                    ),
+                  ),
+                ),
+                const SliverToBoxAdapter(child: SizedBox(height: 400.0)),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    final Finder targetFinder = find.byKey(const ValueKey<String>('target'));
+    expect(tester.getSemantics(targetFinder).rect.height, 10.0);
+    const evaluation = MinimumTapTargetEvaluation(size: Size(48.0, 48.0));
+    expect((await evaluation.evaluate(tester.binding)).violations, isEmpty);
+    controller.jumpTo(0.0);
+    await tester.pump();
+    expect(tester.getSemantics(targetFinder).rect.height, 100.0);
+  });
+
   testWidgets('Clipped target in a NestedScrollView body is skipped', (WidgetTester tester) async {
     final controller = ScrollController();
     addTearDown(controller.dispose);
