@@ -535,8 +535,9 @@ void main() {
     expect(blueColorRedPaintMerged.foreground, redPaintTextStyle.foreground);
 
     // apply
-    expect(redPaintTextStyle.apply(color: blue).color, isNull);
-    expect(redPaintTextStyle.apply(color: blue).foreground!.color, red);
+    expect(redPaintTextStyle.apply(color: blue).color, blue);
+    expect(redPaintTextStyle.apply(color: blue).foreground, isNull);
+    expect(redPaintTextStyle.apply(fontSizeDelta: 0).foreground, redPaintTextStyle.foreground);
     expect(redTextStyle.apply(color: blue).color, blue);
 
     // lerp
@@ -604,8 +605,9 @@ void main() {
     expect(blueColorRedPaintMerged.background, redPaintTextStyle.background);
 
     // apply
-    expect(redPaintTextStyle.apply(backgroundColor: blue).backgroundColor, isNull);
-    expect(redPaintTextStyle.apply(backgroundColor: blue).background!.color, red);
+    expect(redPaintTextStyle.apply(backgroundColor: blue).backgroundColor, blue);
+    expect(redPaintTextStyle.apply(backgroundColor: blue).background, isNull);
+    expect(redPaintTextStyle.apply(fontSizeDelta: 0).background, redPaintTextStyle.background);
     expect(redTextStyle.apply(backgroundColor: blue).backgroundColor, blue);
 
     // lerp

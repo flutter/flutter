@@ -541,13 +541,13 @@ class TextStyle with Diagnosticable {
   /// If [foreground] is specified, this value must be null. The [color] property
   /// is shorthand for `Paint()..color = color`.
   ///
-  /// In [merge] and [copyWith], the value that is given later replaces the
-  /// earlier one: a [color] replaces an existing [foreground], and a
+  /// In [merge], [copyWith], and [apply], the value that is given later replaces
+  /// the earlier one: a [color] replaces an existing [foreground], and a
   /// [foreground] replaces an existing [color].
   ///
-  /// In [apply] and [lerp], conflicts between [color] and [foreground]
-  /// specification are resolved in [foreground]'s favor - i.e. if [foreground] is
-  /// specified in one place, it will dominate [color] in another.
+  /// In [lerp], conflicts between [color] and [foreground] specification are
+  /// resolved in [foreground]'s favor - i.e. if [foreground] is specified in one
+  /// place, it will dominate [color] in another.
   final Color? color;
 
   /// The color to use as the background for the text.
@@ -556,11 +556,11 @@ class TextStyle with Diagnosticable {
   /// [backgroundColor] property is shorthand for
   /// `background: Paint()..color = backgroundColor`.
   ///
-  /// In [merge] and [copyWith], the value that is given later replaces the
-  /// earlier one: a [backgroundColor] replaces an existing [background], and a
-  /// [background] replaces an existing [backgroundColor].
+  /// In [merge], [copyWith], and [apply], the value that is given later replaces
+  /// the earlier one: a [backgroundColor] replaces an existing [background], and
+  /// a [background] replaces an existing [backgroundColor].
   ///
-  /// In [apply] and [lerp], conflicts between [backgroundColor] and [background]
+  /// In [lerp], conflicts between [backgroundColor] and [background]
   /// specification are resolved in [background]'s favor - i.e. if [background] is
   /// specified in one place, it will dominate [backgroundColor] in another.
   final Color? backgroundColor;
@@ -712,13 +712,13 @@ class TextStyle with Diagnosticable {
   /// If [color] is specified, this value must be null. The [color] property
   /// is shorthand for `Paint()..color = color`.
   ///
-  /// In [merge] and [copyWith], the value that is given later replaces the
-  /// earlier one: a [color] replaces an existing [foreground], and a
+  /// In [merge], [copyWith], and [apply], the value that is given later replaces
+  /// the earlier one: a [color] replaces an existing [foreground], and a
   /// [foreground] replaces an existing [color].
   ///
-  /// In [apply] and [lerp], conflicts between [color] and [foreground]
-  /// specification are resolved in [foreground]'s favor - i.e. if [foreground] is
-  /// specified in one place, it will dominate [color] in another.
+  /// In [lerp], conflicts between [color] and [foreground] specification are
+  /// resolved in [foreground]'s favor - i.e. if [foreground] is specified in one
+  /// place, it will dominate [color] in another.
   final Paint? foreground;
 
   /// The paint drawn as a background for the text.
@@ -732,14 +732,13 @@ class TextStyle with Diagnosticable {
   /// [backgroundColor] property is shorthand for
   /// `background: Paint()..color = backgroundColor`.
   ///
-  /// In [merge] and [copyWith], the value that is given later replaces the
-  /// earlier one: a [backgroundColor] replaces an existing [background], and a
-  /// [background] replaces an existing [backgroundColor].
+  /// In [merge], [copyWith], and [apply], the value that is given later replaces
+  /// the earlier one: a [backgroundColor] replaces an existing [background], and
+  /// a [background] replaces an existing [backgroundColor].
   ///
-  /// In [apply] and [lerp], conflicts between [backgroundColor] and
-  /// [background] specification are resolved in [background]'s favor - i.e. if
-  /// [background] is specified in one place, it will dominate [backgroundColor]
-  /// in another.
+  /// In [lerp], conflicts between [backgroundColor] and [background]
+  /// specification are resolved in [background]'s favor - i.e. if [background] is
+  /// specified in one place, it will dominate [backgroundColor] in another.
   final Paint? background;
 
   /// The decorations to paint near the text (e.g., an underline).
@@ -959,9 +958,9 @@ class TextStyle with Diagnosticable {
   /// The non-numeric properties [color], [fontFamily], [decoration],
   /// [decorationColor] and [decorationStyle] are replaced with the new values.
   ///
-  /// [foreground] will be given preference over [color] if it is not null and
-  /// [background] will be given preference over [backgroundColor] if it is not
-  /// null.
+  /// A given [color] replaces both the [color] and the [foreground] of this
+  /// style, and a given [backgroundColor] replaces both the [backgroundColor]
+  /// and the [background] of this style.
   ///
   /// The numeric properties are multiplied by the given factors and then
   /// incremented by the given deltas.
@@ -977,10 +976,6 @@ class TextStyle with Diagnosticable {
   /// If the underlying values are null, then the corresponding factors and/or
   /// deltas must not be specified. Additionally, if [height] is [kTextHeightNone]
   /// it will not be modified by this method.
-  ///
-  /// If [foreground] is specified on this object, then applying [color] here
-  /// will have no effect and if [background] is specified on this object, then
-  /// applying [backgroundColor] here will have no effect either.
   TextStyle apply({
     Color? color,
     Color? backgroundColor,
@@ -1029,8 +1024,8 @@ class TextStyle with Diagnosticable {
 
     return TextStyle(
       inherit: inherit,
-      color: foreground == null ? color ?? this.color : null,
-      backgroundColor: background == null ? backgroundColor ?? this.backgroundColor : null,
+      color: color ?? this.color,
+      backgroundColor: backgroundColor ?? this.backgroundColor,
       fontFamily: fontFamily ?? _fontFamily,
       fontFamilyFallback: fontFamilyFallback ?? _fontFamilyFallback,
       fontSize: fontSize == null ? null : fontSize! * fontSizeFactor + fontSizeDelta,
@@ -1051,8 +1046,8 @@ class TextStyle with Diagnosticable {
           : height! * heightFactor + heightDelta,
       leadingDistribution: leadingDistribution ?? this.leadingDistribution,
       locale: locale ?? this.locale,
-      foreground: foreground,
-      background: background,
+      foreground: color == null ? foreground : null,
+      background: backgroundColor == null ? background : null,
       shadows: shadows ?? this.shadows,
       fontFeatures: fontFeatures ?? this.fontFeatures,
       fontVariations: fontVariations ?? this.fontVariations,
