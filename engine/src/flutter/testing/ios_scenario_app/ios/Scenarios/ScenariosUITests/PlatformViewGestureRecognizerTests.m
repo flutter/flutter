@@ -196,4 +196,93 @@ static const NSInteger kSecondsToWaitForPlatformView = 30;
   XCTAssertEqualObjects(textView.label,
                         @"-gestureTouchesBegan-gestureTouchesEnded-platformViewTapped");
 }
+
+#pragma mark - Platform view under Flutter UI
+
+// The scenarios below show a full-screen platform view with Flutter UI covering its left half.
+static const CGPoint kPointOnFlutterUI = {90, 80};
+static const CGPoint kOtherPointOnFlutterUI = {90, 140};
+
+- (CGPoint)pointOnPlatformView:(XCUIApplication*)app {
+  return CGPointMake(app.frame.size.width - 90, 80);
+}
+
+- (void)tap:(XCUIApplication*)app atPoint:(CGPoint)point {
+  [[self getNormalizedCoordinate:app point:CGVectorMake(point.x, point.y)] tap];
+}
+
+// The element that the scenario adds when Flutter receives a pointer down at the point.
+- (XCUIElement*)pointerDown:(XCUIApplication*)app atPoint:(CGPoint)point {
+  NSString* value = [NSString stringWithFormat:@"pointer_down:%.0f,%.0f", point.x, point.y];
+  return [app.textFields
+      elementMatchingPredicate:[NSPredicate predicateWithFormat:@"value == %@", value]];
+}
+
+- (XCUIElement*)platformViewTextView:(XCUIApplication*)app {
+  XCUIElement* textView = app.otherElements[@"platform_view[0]"].textViews.firstMatch;
+  XCTAssertTrue([textView waitForExistenceWithTimeout:kSecondsToWaitForPlatformView]);
+  return textView;
+}
+
+- (void)testTapOnFlutterUIOverPlatformViewGoesToFlutter {
+  XCUIApplication* app = [XCUIApplication
+      scenariosApplicationWithLaunchArguments:@[ @"--platform-view-under-flutter-ui" ]];
+  [app launch];
+  XCUIElement* textView = [self platformViewTextView:app];
+
+  [self tap:app atPoint:kPointOnFlutterUI];
+
+  XCUIElement* pointerDown = [self pointerDown:app atPoint:kPointOnFlutterUI];
+  XCTAssertTrue([pointerDown waitForExistenceWithTimeout:kSecondsToWaitForPlatformView]);
+  XCTAssertEqualObjects(textView.label, @"");
+}
+
+- (void)verifyTapOnPlatformViewAfterTapOnFlutterUIWithLaunchArgument:(NSString*)argument {
+  XCUIApplication* app = [XCUIApplication scenariosApplicationWithLaunchArguments:@[ argument ]];
+  [app launch];
+  XCUIElement* textView = [self platformViewTextView:app];
+
+  [self tap:app atPoint:kPointOnFlutterUI];
+  XCUIElement* pointerDown = [self pointerDown:app atPoint:kPointOnFlutterUI];
+  XCTAssertTrue([pointerDown waitForExistenceWithTimeout:kSecondsToWaitForPlatformView]);
+
+  [self tap:app atPoint:[self pointOnPlatformView:app]];
+
+  NSPredicate* tapped = [NSPredicate
+      predicateWithFormat:@"label == %@",
+                          @"-gestureTouchesBegan-gestureTouchesEnded-platformViewTapped"];
+  [self waitForExpectations:@[ [[XCTNSPredicateExpectation alloc] initWithPredicate:tapped
+                                                                             object:textView] ]
+                    timeout:kSecondsToWaitForPlatformView];
+}
+
+- (void)testTapOnPlatformViewAfterTapOnFlutterUI {
+  [self verifyTapOnPlatformViewAfterTapOnFlutterUIWithLaunchArgument:
+            @"--platform-view-under-flutter-ui"];
+}
+
+- (void)testTapOnPlatformViewAfterTapOnFlutterUIWithRejectPolicyUntilTouchesEnded {
+  [self verifyTapOnPlatformViewAfterTapOnFlutterUIWithLaunchArgument:
+            @"--platform-view-under-flutter-ui-reject-after-touches-ended"];
+}
+
+// See: https://github.com/flutter/flutter/issues/196236.
+- (void)testTapOnFlutterUIOverPlatformViewDismissesShareSheet {
+  XCUIApplication* app = [XCUIApplication
+      scenariosApplicationWithLaunchArguments:@[ @"--platform-view-under-flutter-ui-share-sheet" ]];
+  [app launch];
+  XCTAssertTrue([app.staticTexts[@"share_sheet_presented"]
+      waitForExistenceWithTimeout:kSecondsToWaitForPlatformView]);
+
+  [self tap:app atPoint:kPointOnFlutterUI];
+
+  XCTAssertTrue([app.staticTexts[@"share_sheet_dismissed"]
+      waitForExistenceWithTimeout:kSecondsToWaitForPlatformView]);
+
+  // Flutter receives the next tap, but not the one that dismissed the share sheet.
+  [self tap:app atPoint:kOtherPointOnFlutterUI];
+  XCUIElement* pointerDown = [self pointerDown:app atPoint:kOtherPointOnFlutterUI];
+  XCTAssertTrue([pointerDown waitForExistenceWithTimeout:kSecondsToWaitForPlatformView]);
+  XCTAssertFalse([self pointerDown:app atPoint:kPointOnFlutterUI].exists);
+}
 @end

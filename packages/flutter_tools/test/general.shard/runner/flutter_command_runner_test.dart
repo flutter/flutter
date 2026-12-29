@@ -12,12 +12,14 @@ import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/base/terminal.dart';
 import 'package:flutter_tools/src/cache.dart';
+import 'package:flutter_tools/src/context/tool_context.dart';
 import 'package:flutter_tools/src/experimental/extension_arg_parser.dart';
 import 'package:flutter_tools/src/runner/flutter_command.dart';
 import 'package:flutter_tools/src/runner/flutter_command_runner.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 
 import '../../src/common.dart';
+import '../../src/contexts.dart';
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart';
 import '../../src/test_flutter_command_runner.dart';
@@ -543,19 +545,15 @@ void main() {
         });
       });
 
-      group('toolContext', () {
+      group('context', () {
         test('is preserved when provided to constructor', () {
           final fakeToolContext = FakeToolContext();
+          final commandContext = TestFlutterCommandContext(toolContext: fakeToolContext);
+          final command = FakeFlutterCommand(context: commandContext);
           final runner = TestFlutterCommandRunner(toolContext: fakeToolContext);
-          expect(runner.toolContext, same(fakeToolContext));
-        });
-
-        test('command preserves provided toolContext', () {
-          final fakeToolContext = FakeToolContext();
-          final runner = TestFlutterCommandRunner(toolContext: fakeToolContext);
-          final command = FakeFlutterCommand(toolContext: fakeToolContext);
           runner.addCommand(command);
-          expect(command.toolContext, same(fakeToolContext));
+          expect(command.context, same(commandContext));
+          expect(command.context.toolContext, same(fakeToolContext));
         });
       });
 
@@ -991,7 +989,7 @@ void main() {
 
             Artifacts? artifactsInsideCommand;
             fakeCommand.onRun = () {
-              artifactsInsideCommand = fakeCommand.toolContext.artifacts;
+              artifactsInsideCommand = fakeCommand.context.toolContext.artifacts;
             };
 
             await runner.run(<String>[
@@ -1015,8 +1013,9 @@ void main() {
   });
 }
 
-class FakeFlutterCommand extends FlutterCommand {
-  FakeFlutterCommand({required super.toolContext});
+class FakeFlutterCommand extends FlutterCommand<FlutterCommandContext> {
+  FakeFlutterCommand({FlutterCommandContext? context, ToolContext? toolContext})
+    : super(context: context ?? TestFlutterCommandContext(toolContext: toolContext));
 
   bool ran = false;
   late OutputPreferences preferences;
@@ -1025,7 +1024,7 @@ class FakeFlutterCommand extends FlutterCommand {
   @override
   Future<FlutterCommandResult> runCommand() {
     ran = true;
-    preferences = toolContext.outputPreferences;
+    preferences = context.outputPreferences;
     onRun?.call();
     return Future<FlutterCommandResult>.value(const FlutterCommandResult(ExitStatus.success));
   }
@@ -1054,8 +1053,11 @@ class FakeStdio extends Stdio {
   bool get supportsAnsiEscapes => hasFakeTerminal;
 }
 
-final class _FlutterCommandWithItsOwnMachineFlag extends FlutterCommand {
-  _FlutterCommandWithItsOwnMachineFlag({required bool verboseHelp, required super.toolContext}) {
+final class _FlutterCommandWithItsOwnMachineFlag extends FlutterCommand<FlutterCommandContext> {
+  _FlutterCommandWithItsOwnMachineFlag({
+    required bool verboseHelp,
+    required ToolContext toolContext,
+  }) : super(context: TestFlutterCommandContext(toolContext: toolContext)) {
     CommonOptions.machine.addTo(argParser, verboseHelp: verboseHelp);
   }
 
@@ -1071,8 +1073,9 @@ final class _FlutterCommandWithItsOwnMachineFlag extends FlutterCommand {
   String get description => 'does nothing, this time with --machine';
 }
 
-final class _FakeParentFlutterCommand extends FlutterCommand {
-  _FakeParentFlutterCommand({required FlutterCommand subcommand, required super.toolContext}) {
+final class _FakeParentFlutterCommand extends FlutterCommand<FlutterCommandContext> {
+  _FakeParentFlutterCommand({required FlutterCommand subcommand, required ToolContext toolContext})
+    : super(context: TestFlutterCommandContext(toolContext: toolContext)) {
     addSubcommand(subcommand);
   }
 
@@ -1088,12 +1091,13 @@ final class _FakeParentFlutterCommand extends FlutterCommand {
   }
 }
 
-final class _FakeDynamicFlutterCommand extends FlutterCommand with ExtensionArgParserMixin {
+final class _FakeDynamicFlutterCommand extends FlutterCommand<FlutterCommandContext>
+    with ExtensionArgParserMixin<FlutterCommandContext> {
   _FakeDynamicFlutterCommand({
-    required super.toolContext,
+    required ToolContext toolContext,
     this.commandName = 'dynamic-cmd',
     FlutterCommand? subcommand,
-  }) {
+  }) : super(context: TestFlutterCommandContext(toolContext: toolContext)) {
     if (subcommand != null) {
       addSubcommand(subcommand);
     }

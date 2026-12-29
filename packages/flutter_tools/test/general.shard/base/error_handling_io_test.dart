@@ -167,6 +167,7 @@ void main() {
     const kPagingFileTooSmall = 1455;
     const kFatalDeviceHardwareError = 483;
     const kDeviceDoesNotExist = 433;
+    const kReparseTagInvalid = 4393;
 
     late FileExceptionHandler exceptionHandler;
 
@@ -637,6 +638,61 @@ void main() {
         expect(() => file.createSync(), throwsToolExit(message: expectedMessage));
       });
     }
+
+    test('when a file or directory contains an invalid reparse point', () async {
+      final fileSystem = ErrorHandlingFileSystem(
+        delegate: MemoryFileSystem.test(opHandle: exceptionHandler.opHandle),
+        platform: windowsPlatform,
+      );
+      final Directory directory = fileSystem.directory('dir');
+      final File file = fileSystem.file('file');
+
+      exceptionHandler
+        ..addError(
+          directory,
+          FileSystemOp.create,
+          FileSystemException(
+            'Creation failed',
+            directory.path,
+            const OSError(
+              'The tag present in the reparse point buffer is invalid.',
+              kReparseTagInvalid,
+            ),
+          ),
+        )
+        ..addError(
+          file,
+          FileSystemOp.write,
+          FileSystemException(
+            'Cannot open file',
+            file.path,
+            const OSError(
+              'The tag present in the reparse point buffer is invalid.',
+              kReparseTagInvalid,
+            ),
+          ),
+        );
+
+      const expectedDirectoryMessage =
+          'Flutter failed to create a directory at "dir". '
+          'The file or directory contains an invalid reparse point.';
+      expect(
+        () => directory.createSync(recursive: true),
+        throwsToolExit(message: expectedDirectoryMessage),
+      );
+      await expectLater(
+        () => directory.create(recursive: true),
+        throwsToolExit(message: expectedDirectoryMessage),
+      );
+      expect(
+        () => file.writeAsStringSync(''),
+        throwsToolExit(message: 'The file or directory contains an invalid reparse point.'),
+      );
+      expect(
+        () => ErrorHandlingFileSystem.noExitOnFailure(() => directory.createSync(recursive: true)),
+        throwsFileSystemException(),
+      );
+    });
   });
 
   group('throws ToolExit on Linux', () {
@@ -645,6 +701,8 @@ void main() {
     const eacces = 13;
     const exdev = 18;
     const erofs = 30;
+    const macOSEnotsup = 45;
+    const linuxEopnotsupp = 95;
 
     late FileExceptionHandler exceptionHandler;
 
@@ -975,6 +1033,48 @@ void main() {
         throwsFileSystemException(),
       );
     });
+
+    test('when an operation is not supported by the file system (eopnotsupp)', () async {
+      final fileSystem = ErrorHandlingFileSystem(
+        delegate: MemoryFileSystem.test(opHandle: exceptionHandler.opHandle),
+        platform: linuxPlatform,
+      );
+      final Directory directory = fileSystem.directory('dir')..createSync();
+      final Link link = directory.childLink('plugin');
+      final Link otherLink = directory.childLink('other');
+
+      exceptionHandler
+        ..addError(
+          link,
+          FileSystemOp.create,
+          FileSystemException(
+            'Cannot create link',
+            link.path,
+            const OSError('Operation not supported', linuxEopnotsupp),
+          ),
+        )
+        ..addError(
+          otherLink,
+          FileSystemOp.create,
+          FileSystemException(
+            'Cannot create link',
+            otherLink.path,
+            const OSError('Level 2 not synchronized', macOSEnotsup),
+          ),
+        );
+
+      const expectedMessage =
+          'Flutter failed to create a link at "dir/plugin" to "/target".\n'
+          'The operation is not supported by the file system.';
+      expect(() => link.createSync('/target'), throwsToolExit(message: expectedMessage));
+      await expectLater(() => link.create('/target'), throwsToolExit(message: expectedMessage));
+      expect(
+        () => ErrorHandlingFileSystem.noExitOnFailure(() => link.createSync('/target')),
+        throwsFileSystemException(),
+      );
+      // macOS ENOTSUP (45) is EL2NSYNC on Linux and must not be caught as ToolExit.
+      expect(() => otherLink.createSync('/target'), throwsFileSystemException());
+    });
   });
 
   group('throws ToolExit on macOS', () {
@@ -983,6 +1083,8 @@ void main() {
     const eacces = 13;
     const exdev = 18;
     const erofs = 30;
+    const macOSEnotsup = 45;
+    const linuxEopnotsupp = 95;
     late FileExceptionHandler exceptionHandler;
 
     setUp(() {
@@ -1311,6 +1413,48 @@ void main() {
         throwsToolExit(message: expectedWriteMessage),
       );
       expect(() => file.writeAsStringSync(''), throwsToolExit(message: expectedWriteMessage));
+    });
+
+    test('when an operation is not supported by the file system (enotsup)', () async {
+      final fileSystem = ErrorHandlingFileSystem(
+        delegate: MemoryFileSystem.test(opHandle: exceptionHandler.opHandle),
+        platform: macOSPlatform,
+      );
+      final Directory directory = fileSystem.directory('dir')..createSync();
+      final Link link = directory.childLink('plugin');
+      final Link otherLink = directory.childLink('other');
+
+      exceptionHandler
+        ..addError(
+          link,
+          FileSystemOp.create,
+          FileSystemException(
+            'Cannot create link',
+            link.path,
+            const OSError('Operation not supported', macOSEnotsup),
+          ),
+        )
+        ..addError(
+          otherLink,
+          FileSystemOp.create,
+          FileSystemException(
+            'Cannot create link',
+            otherLink.path,
+            const OSError('Reserved', linuxEopnotsupp),
+          ),
+        );
+
+      const expectedMessage =
+          'Flutter failed to create a link at "dir/plugin" to "/target".\n'
+          'The operation is not supported by the file system.';
+      expect(() => link.createSync('/target'), throwsToolExit(message: expectedMessage));
+      await expectLater(() => link.create('/target'), throwsToolExit(message: expectedMessage));
+      expect(
+        () => ErrorHandlingFileSystem.noExitOnFailure(() => link.createSync('/target')),
+        throwsFileSystemException(),
+      );
+      // Linux EOPNOTSUPP (95) is EMULTIHOP on macOS and must not be caught as ToolExit.
+      expect(() => otherLink.createSync('/target'), throwsFileSystemException());
     });
   });
 

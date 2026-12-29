@@ -7,7 +7,6 @@ import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/src/foundation/_features.dart';
-import 'package:flutter/src/widgets/_accessibility_evaluations.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -1163,7 +1162,7 @@ void main() {
         const DebugViewMetricsOverride(devicePixelRatio: 6.0),
       );
       await tester.pump();
-      final EvaluationResult overridden = await evaluation.evaluate(tester.binding);
+      final AccessibilityEvaluationResult overridden = await evaluation.evaluate(tester.binding);
       debugClearViewMetricsOverrides();
       handle.dispose();
 

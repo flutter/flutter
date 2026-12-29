@@ -29,8 +29,12 @@ import io.flutter.embedding.engine.deferredcomponents.PlayStoreDeferredComponent
  *  </manifest>
  * }</pre>
  *
- * This class is meant to be used with the Google Play store. Custom non-play store applications do
- * not need to extend {@link com.google.android.play.core.splitcompat.SplitCompatApplication} and
+ * <p>The Flutter embedding does not bundle Play Feature Delivery, so apps that use this class must
+ * add it as a dependency, for example {@code
+ * implementation("com.google.android.play:feature-delivery:2.1.0")}.
+ *
+ * <p>This class is meant to be used with the Google Play store. Custom non-play store applications
+ * do not need to extend {@link com.google.android.play.core.splitcompat.SplitCompatApplication} and
  * should inject a custom {@link
  * io.flutter.embedding.engine.deferredcomponents.DeferredComponentManager} implementation like so:
  *

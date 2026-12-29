@@ -330,29 +330,86 @@ void testMain() {
         expect(rasterizer.viewEmbedder.debugBoundsCanvas, isNull);
       });
 
-      test('a view removed during rasterization can be recreated with the same ID', () async {
-        await draw();
-        rasterizer.hold();
-        final Future<void> pending = draw(width: 40);
+      List<String> captureWarnings() {
         final warnings = <String>[];
         final void Function(String) previousPrintWarning = printWarning;
         printWarning = warnings.add;
-        try {
-          await whilePaused(pending, () => PlatformViewManager.instance.clearPlatformView(1));
-        } finally {
-          printWarning = previousPrintWarning;
-        }
-        expect(warnings, contains(contains('Cannot render platform views: 1')));
-        expect(
-          rasterizer.viewEmbedder.debugActiveComposition.entities
-              .whereType<CompositionPlatformView>(),
-          isEmpty,
-        );
-        PlatformViewManager.instance.renderContent('commit-test', 1, null);
+        addTearDown(() => printWarning = previousPrintWarning);
+        return warnings;
+      }
+
+      test('a view removed during rasterization stays until the frame is committed', () async {
+        await draw();
+        final DomElement content = PlatformViewManager.instance.getSlottedContent(1)!;
+        final List<String> warnings = captureWarnings();
+        rasterizer.hold();
+        final Future<void> pending = draw(width: 40);
+        await whilePaused(pending, () => PlatformViewManager.instance.clearPlatformView(1));
+
+        // The frame that was being rendered still shows the view.
+        expect(warnings, isEmpty);
+        final DomElement slot = rasterizer.sceneElement.querySelector('flt-platform-view-slot')!;
+        expect(slot.style.width, '40px');
+        expect(slot.isConnected, isTrue);
+        expect(rasterizer.viewEmbedder.debugActiveCompositionOrder, orderedEquals(<int>[1]));
+
+        await Future<void>.delayed(Duration.zero);
+        expect(content.isConnected, isFalse);
+        expect(PlatformViewManager.instance.isPendingRemoval(1), isFalse);
+
+        await draw(platformView: false);
+        expect(rasterizer.sceneElement.querySelector('flt-platform-view-slot'), isNull);
+        expect(warnings, isEmpty);
+      });
+
+      test('a view removed while a frame without it is queued stays until that frame', () async {
+        await draw();
+        final DomElement content = PlatformViewManager.instance.getSlottedContent(1)!;
+        final List<String> warnings = captureWarnings();
+
+        // Frame 1 still has the view and is being rendered. Frame 2 doesn't
+        // have it and is queued.
+        rasterizer.hold();
+        final Future<void> frame1 = draw(width: 40);
+        await rasterizer.reached.future;
+        final Future<void> frame2 = draw(platformView: false);
+        PlatformViewManager.instance.clearPlatformView(1);
+
+        rasterizer.release();
+        rasterizer.hold();
+        await frame1;
+        await rasterizer.reached.future;
+
+        // Frame 1 is committed and frame 2 is being rendered. The view is
+        // still shown.
+        expect(warnings, isEmpty);
+        final DomElement slot = rasterizer.sceneElement.querySelector('flt-platform-view-slot')!;
+        expect(slot.style.width, '40px');
+        expect(slot.isConnected, isTrue);
+        expect(content.isConnected, isTrue);
+        expect(PlatformViewManager.instance.isPendingRemoval(1), isTrue);
+
+        rasterizer.release();
+        await frame2;
+        await Future<void>.delayed(Duration.zero);
+        expect(warnings, isEmpty);
+        expect(rasterizer.sceneElement.querySelector('flt-platform-view-slot'), isNull);
+        expect(content.isConnected, isFalse);
+        expect(PlatformViewManager.instance.isPendingRemoval(1), isFalse);
+      });
+
+      test('a view removed during rasterization can be recreated with the same ID', () async {
+        await draw();
+        rasterizer.hold();
+        await whilePaused(draw(width: 40), () {
+          PlatformViewManager.instance.clearPlatformView(1);
+          PlatformViewManager.instance.renderContent('commit-test', 1, null);
+        });
         await draw(width: 40);
         final DomElement slot = rasterizer.sceneElement.querySelector('flt-platform-view-slot')!;
         expect(slot.style.width, '40px');
         expect(slot.isConnected, isTrue);
+        expect(PlatformViewManager.instance.getSlottedContent(1)!.isConnected, isTrue);
       });
 
       test('a registered view with a missing clip chain is left out of the active order', () async {

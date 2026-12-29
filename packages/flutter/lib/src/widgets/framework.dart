@@ -107,6 +107,7 @@ class ObjectKey extends LocalKey {
 
   @override
   String toString() {
+    // ignore: flutter_analyzer_plugin/no_runtimetype_in_tostring
     if (runtimeType == ObjectKey) {
       return '[${describeIdentity(value)}]';
     }
@@ -213,6 +214,7 @@ class LabeledGlobalKey<T extends State<StatefulWidget>> extends GlobalKey<T> {
   @override
   String toString() {
     final label = _debugLabel != null ? ' $_debugLabel' : '';
+    // ignore: flutter_analyzer_plugin/no_runtimetype_in_tostring
     if (runtimeType == LabeledGlobalKey) {
       return '[GlobalKey#${shortHash(this)}$label]';
     }
@@ -1156,10 +1158,22 @@ abstract class State<T extends StatefulWidget> with Diagnosticable {
   /// will, as a result of whatever state change was detected, change its result
   /// meaningfully.
   ///
+  /// To limit the cost of a rebuild, keep the [State] that calls [setState] as
+  /// close as possible to the widgets that actually change, rather than at the
+  /// top of a large subtree. When the changing state lives in a [Listenable]
+  /// (such as a [ChangeNotifier], an [Animation], or a [ValueNotifier]), a
+  /// [ListenableBuilder], an [AnimatedBuilder], or a [ValueListenableBuilder]
+  /// can rebuild only the part of the subtree that depends on it, without a
+  /// [setState] call in the enclosing [State].
+  ///
   /// See also:
   ///
   ///  * [StatefulWidget], the API documentation for which has a section on
   ///    performance considerations that are relevant here.
+  ///  * [ListenableBuilder], [AnimatedBuilder], and [ValueListenableBuilder],
+  ///    which rebuild a part of the widget tree when a [Listenable] notifies
+  ///    its listeners, so the enclosing [State] does not need to call
+  ///    [setState].
   @protected
   void setState(VoidCallback fn) {
     assert(() {
@@ -2238,7 +2252,7 @@ typedef ConditionalElementVisitor = bool Function(Element element);
 /// In particular, this means that within a build method, the build context of
 /// the widget which has the build method is not the same as the build context
 /// of the widgets returned by the build method. This can lead to some tricky cases.
-/// For example, [Theme.of(context)] looks for the nearest enclosing [Theme] of
+/// For example, [Theme.of] looks for the nearest enclosing [Theme] of
 /// the given build context. If a build method for a widget Q includes a [Theme]
 /// within its returned widget tree, and attempts to use [Theme.of] passing its
 /// own context, the build method for Q will not find that [Theme] object. It

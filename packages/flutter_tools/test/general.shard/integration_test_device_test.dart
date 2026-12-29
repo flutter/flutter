@@ -13,6 +13,7 @@ import 'package:flutter_tools/src/base/io.dart' as io;
 import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/build_info.dart';
 import 'package:flutter_tools/src/device.dart';
+import 'package:flutter_tools/src/experimental/extension_device_manager.dart';
 import 'package:flutter_tools/src/flutter_application_package.dart';
 import 'package:flutter_tools/src/project.dart';
 import 'package:flutter_tools/src/template.dart';
@@ -28,6 +29,7 @@ import '../src/common.dart';
 import '../src/fake_devices.dart';
 import '../src/fake_vm_services.dart';
 import '../src/fakes.dart';
+import '../src/test_runner_contexts.dart';
 
 final isolate = vm_service.Isolate(
   id: '1',
@@ -78,7 +80,9 @@ void main() {
 
   setUp(() {
     testDevice = IntegrationTestTestDevice(
-      applicationPackageFactory: FakeApplicationPackageFactory(),
+      context: TestIntegrationTestDeviceContext(
+        applicationPackageFactory: FakeApplicationPackageFactory(),
+      ),
       id: 1,
       device: FakeDevice(
         'ephemeral',
@@ -89,7 +93,6 @@ void main() {
       debuggingOptions: DebuggingOptions.enabled(BuildInfo.debug),
       userIdentifier: '',
       compileExpression: null,
-      toolContext: FakeToolContext(artifacts: Artifacts.test()),
       vmServiceConnector: fakeVmServiceConnector,
     );
 
@@ -140,11 +143,16 @@ void main() {
   test('will not start when package missing', () async {
     final toolContext = FakeToolContext(artifacts: Artifacts.test());
     final missingPackageDevice = IntegrationTestTestDevice(
-      applicationPackageFactory: FlutterApplicationPackageFactory(
-        androidSdkBuilder: () => null,
-        plistParserBuilder: FakePlistParser.new,
-        templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-        toolContext: toolContext,
+      context: TestIntegrationTestDeviceContext(
+        applicationPackageFactory: FlutterApplicationPackageFactory(
+          androidSdkBuilder: () => null,
+          plistParserBuilder: FakePlistParser.new,
+          templateLocator: const TemplateLocator(flutterRoot: ''),
+          toolContext: toolContext,
+        ),
+        artifacts: toolContext.artifacts,
+        flutterVersion: toolContext.flutterVersion,
+        logger: toolContext.logger,
       ),
       id: 1,
       device: FakeDevice(
@@ -156,7 +164,6 @@ void main() {
       debuggingOptions: DebuggingOptions.enabled(BuildInfo.debug),
       userIdentifier: '',
       compileExpression: null,
-      toolContext: toolContext,
     );
     await expectLater(
       missingPackageDevice.start('entrypointPath'),
@@ -165,6 +172,29 @@ void main() {
           (Exception e) => e.toString(),
           'description',
           contains('No application found for TargetPlatform.android_arm'),
+        ),
+      ),
+    );
+  });
+
+  test('Throws TestDeviceException with targetPlatformDisplayName when ExtensionBackedDevice package is null', () async {
+    final TestDevice missingPackageDevice = IntegrationTestTestDevice(
+      context: TestIntegrationTestDeviceContext(
+        applicationPackageFactory: FakeApplicationPackageFactory(),
+      ),
+      id: 1,
+      device: _FakeExtensionBackedDevice(),
+      debuggingOptions: DebuggingOptions.enabled(BuildInfo.debug),
+      userIdentifier: '',
+      compileExpression: null,
+    );
+    await expectLater(
+      missingPackageDevice.start('entrypointPath'),
+      throwsA(
+        isA<TestDeviceException>().having(
+          (TestDeviceException e) => e.message,
+          'message',
+          'No application found for custom-embedder-arm64.',
         ),
       ),
     );
@@ -186,7 +216,9 @@ void main() {
 
   test('kill() completes and logs warning when DDS shutdown times out', () async {
     final TestDevice localTestDevice = IntegrationTestTestDevice(
-      applicationPackageFactory: FakeApplicationPackageFactory(),
+      context: TestIntegrationTestDeviceContext(
+        applicationPackageFactory: FakeApplicationPackageFactory(),
+      ),
       id: 1,
       device: FakeDevice(
         'ephemeral',
@@ -197,7 +229,6 @@ void main() {
       debuggingOptions: DebuggingOptions.enabled(BuildInfo.debug),
       userIdentifier: '',
       compileExpression: null,
-      toolContext: FakeToolContext(artifacts: Artifacts.test()),
       ddsShutdownTimeout: const Duration(milliseconds: 10),
       vmServiceConnector: fakeVmServiceConnector,
     );
@@ -226,7 +257,9 @@ void main() {
 
   test('when the device starts without providing an vmService URI', () async {
     final TestDevice testDevice = IntegrationTestTestDevice(
-      applicationPackageFactory: FakeApplicationPackageFactory(),
+      context: TestIntegrationTestDeviceContext(
+        applicationPackageFactory: FakeApplicationPackageFactory(),
+      ),
       id: 1,
       device: FakeDevice(
         'ephemeral',
@@ -237,7 +270,6 @@ void main() {
       debuggingOptions: DebuggingOptions.enabled(BuildInfo.debug),
       userIdentifier: '',
       compileExpression: null,
-      toolContext: FakeToolContext(artifacts: Artifacts.test()),
       vmServiceConnector: fakeVmServiceConnector,
     );
 
@@ -246,7 +278,9 @@ void main() {
 
   test('when the device fails to start', () async {
     final TestDevice testDevice = IntegrationTestTestDevice(
-      applicationPackageFactory: FakeApplicationPackageFactory(),
+      context: TestIntegrationTestDeviceContext(
+        applicationPackageFactory: FakeApplicationPackageFactory(),
+      ),
       id: 1,
       device: FakeDevice(
         'ephemeral',
@@ -257,7 +291,6 @@ void main() {
       debuggingOptions: DebuggingOptions.enabled(BuildInfo.debug),
       userIdentifier: '',
       compileExpression: null,
-      toolContext: FakeToolContext(artifacts: Artifacts.test()),
       vmServiceConnector: fakeVmServiceConnector,
     );
 
@@ -267,13 +300,14 @@ void main() {
   test('kill() calls uninstallApp when uninstallApp is true', () async {
     final trackingDevice = FakeDeviceTrackingUninstall();
     final testDeviceWithUninstall = IntegrationTestTestDevice(
-      applicationPackageFactory: FakeApplicationPackageFactory(),
+      context: TestIntegrationTestDeviceContext(
+        applicationPackageFactory: FakeApplicationPackageFactory(),
+      ),
       id: 1,
       device: trackingDevice,
       debuggingOptions: DebuggingOptions.enabled(BuildInfo.debug),
       userIdentifier: '',
       compileExpression: null,
-      toolContext: FakeToolContext(artifacts: Artifacts.test()),
       vmServiceConnector: fakeVmServiceConnector,
     );
 
@@ -287,13 +321,14 @@ void main() {
   test('kill() does not call uninstallApp when uninstallApp is false', () async {
     final trackingDevice = FakeDeviceTrackingUninstall();
     final testDeviceWithoutUninstall = IntegrationTestTestDevice(
-      applicationPackageFactory: FakeApplicationPackageFactory(),
+      context: TestIntegrationTestDeviceContext(
+        applicationPackageFactory: FakeApplicationPackageFactory(),
+      ),
       id: 1,
       device: trackingDevice,
       debuggingOptions: DebuggingOptions.enabled(BuildInfo.debug, uninstallApp: false),
       userIdentifier: '',
       compileExpression: null,
-      toolContext: FakeToolContext(artifacts: Artifacts.test()),
       vmServiceConnector: fakeVmServiceConnector,
     );
 
@@ -356,7 +391,9 @@ void main() {
       ],
     );
     final TestDevice startPausedDevice = IntegrationTestTestDevice(
-      applicationPackageFactory: FakeApplicationPackageFactory(),
+      context: TestIntegrationTestDeviceContext(
+        applicationPackageFactory: FakeApplicationPackageFactory(),
+      ),
       id: 1,
       device: FakeDevice(
         'ephemeral',
@@ -367,7 +404,6 @@ void main() {
       debuggingOptions: DebuggingOptions.enabled(BuildInfo.debug, startPaused: true),
       userIdentifier: '',
       compileExpression: null,
-      toolContext: FakeToolContext(artifacts: Artifacts.test()),
       vmServiceConnector: fakeVmServiceConnector,
     );
 
@@ -432,4 +468,18 @@ class HangingFakeDartDevelopmentServiceLauncher extends Fake
   }
 
   final _completer = Completer<void>();
+}
+
+class _FakeExtensionBackedDevice extends Fake implements ExtensionBackedDevice {
+  @override
+  Future<TargetPlatform> get targetPlatform async => TargetPlatform.unsupported;
+
+  @override
+  Future<String> get targetPlatformDisplayName async => 'custom-embedder-arm64';
+
+  @override
+  Future<ApplicationPackage?> resolveApplicationPackage({
+    File? applicationBinary,
+    BuildInfo? buildInfo,
+  }) async => null;
 }

@@ -1200,10 +1200,7 @@ Future<void> testMain() async {
         );
       }
     },
-    // Skwasm (including Wimp, https://github.com/flutter/flutter/issues/175431)
-    // currently shares the uniform buffer with shaders already recorded in a
-    // picture, so later uniform changes affect earlier draws.
-    skip: isSkwasm,
+    skip: isWimp, // https://github.com/flutter/flutter/issues/175431
   );
 
   // Regression test for https://github.com/flutter/flutter/issues/193221.

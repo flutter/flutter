@@ -44,3 +44,8 @@ abstract class AndroidBuilder {
   /// The return future resolves to the path of the json file.
   Future<String> outputsAppLinkSettings(String buildVariant, {required FlutterProject project});
 }
+
+/// Provides access to [AndroidBuilder].
+abstract interface class AndroidBuilderProvider {
+  AndroidBuilder get androidBuilder;
+}

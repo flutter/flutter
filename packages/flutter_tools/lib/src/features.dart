@@ -116,6 +116,14 @@ abstract class FeatureFlags {
   /// Prefer using one of the specific getters above instead of this API.
   bool isEnabled(Feature feature);
 
+  /// Returns the configured value for [feature] (from `pubspec.yaml`, global
+  /// `flutter config`, or environment override), or `null` if not configured or
+  /// unavailable on the current channel.
+  ///
+  /// The base implementation returns `null` for subclasses that do not read
+  /// project or user feature configuration.
+  bool? explicitSetting(Feature feature) => null;
+
   /// All current Flutter feature flags.
   List<Feature> get allFeatures => allFlutterFeatures;
 
@@ -234,7 +242,10 @@ const recordUse = Feature(
 
 /// Warning printed when Swift Package Manager is disabled in configuration.
 const kSwiftPackageManagerDisabledWarning =
-    'Enabling Swift Package Manager will be required in a future version of Flutter.';
+    'Enabling Swift Package Manager will be required in a future version of Flutter. '
+    'Flutter plans to end active CocoaPods support in Q1 2028. '
+    'However, CocoaPods is already read-only and in maintenance mode, '
+    'and might stop working with a future Xcode release before then.';
 
 /// Enable Swift Package Manager as a darwin dependency manager.
 const swiftPackageManager = Feature(
@@ -501,4 +512,9 @@ final class FeatureChannelSetting {
   String toString() {
     return 'FeatureChannelSetting <available: $available, enabledByDefault: $enabledByDefault>';
   }
+}
+
+/// Provides access to [FeatureFlags].
+abstract interface class FeatureFlagsProvider {
+  FeatureFlags get featureFlags;
 }

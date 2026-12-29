@@ -65,6 +65,16 @@ Sat Mar  9 20:13:00 2019        49 /usr/sbin/syslogd
     );
   });
 
+  test('windowsRunningProcesses passes executable and arguments separately', () async {
+    final fakeProcessManager = FakeProcessManager();
+    await windowsRunningProcesses(null, fakeProcessManager);
+    await windowsRunningProcesses('dart.exe', fakeProcessManager);
+    expect(fakeProcessManager.log, <String>[
+      'run([powershell, -command, Get-CimInstance Win32_Process | Select-Object ProcessId,CreationDate,CommandLine | Format-Table -AutoSize | Out-String -Width 4096], null, null, null, null, null, null)',
+      'run([powershell, -command, Get-CimInstance Win32_Process -Filter "name=\'dart.exe\'" | Select-Object ProcessId,CreationDate,CommandLine | Format-Table -AutoSize | Out-String -Width 4096], null, null, null, null, null, null)',
+    ]);
+  });
+
   test('RunningProcessInfo.terminate', () {
     final process = RunningProcessInfo(123, 'test', DateTime(456));
     final fakeProcessManager = FakeProcessManager();

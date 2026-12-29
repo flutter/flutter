@@ -15,6 +15,7 @@ import 'package:flutter_tools/src/commands/analyze_base.dart';
 import 'package:flutter_tools/src/project_validator.dart';
 
 import '../../src/common.dart';
+import '../../src/contexts.dart';
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart' hide FakeProcess;
 import '../../src/test_flutter_command_runner.dart';
@@ -41,7 +42,7 @@ void main() {
     late Platform platform;
     late BufferLogger logger;
     late FakeProcessManager processManager;
-    late FakeToolContext toolContext;
+    late TestAnalyzeCommandContext commandContext;
     late AnalyzeCommand command;
     late CommandRunner<void> runner;
 
@@ -56,7 +57,7 @@ void main() {
       processManager = FakeProcessManager.empty();
       // Setup repo roots
       const homePath = '/home/user/flutter';
-      toolContext = FakeToolContext(
+      commandContext = TestAnalyzeCommandContext(
         artifacts: Artifacts.test(),
         cache: FakeCache(fileSystem: fileSystem, flutterRoot: homePath),
         fs: fileSystem,
@@ -67,7 +68,7 @@ void main() {
       command = AnalyzeCommand(
         allProjectValidators: <ProjectValidator>[],
         suppressAnalytics: true,
-        toolContext: toolContext,
+        context: commandContext,
       );
       runner = createTestCommandRunner(command);
 
@@ -304,7 +305,7 @@ void main() {
       final localCommand = AnalyzeCommand(
         allProjectValidators: <ProjectValidator>[],
         suppressAnalytics: true,
-        toolContext: FakeToolContext(
+        context: TestAnalyzeCommandContext(
           artifacts: Artifacts.test(),
           botDetector: FakeBotDetector(isRunningOnBot),
           cache: FakeCache(fileSystem: fileSystem, flutterRoot: '/home/user/flutter'),

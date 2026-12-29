@@ -123,11 +123,11 @@ abstract class BackendCanvas {
     ui.FilterQuality filterQuality,
   );
 
-  /// Draws [image] as a nine-slice into [dst], where [center] is in image
-  /// coordinates.
+  /// Draws [image] as a nine-slice into [dst], where [center] is a 4-entry
+  /// `[left, top, right, bottom]` integer rect in image coordinates.
   void drawImageNine(
     BackendImage image,
-    ui.Rect center,
+    Int32List center,
     ui.Rect dst,
     BackendPaint paint,
     ui.FilterQuality filterQuality,

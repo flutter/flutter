@@ -221,16 +221,39 @@ impellerc("flutter_gpu_shaders") {
   shader_bundle_output = "playground.shaderbundle"
 }
 
+# The OpenGL ES entries are GLSL ES 3.00, since earlier versions have no
+# integer vertex inputs.
+impellerc("flutter_gpu_vertex_format_shaders") {
+  shaders = [
+    "flutter_gpu_unlit.frag",
+    "flutter_gpu_vertex_formats.vert",
+    "flutter_gpu_vertex_formats_sint.vert",
+    "flutter_gpu_vertex_formats_uint.vert",
+  ]
+
+  gles_language_version = 300
+
+  fixtures = rebase_path("//flutter/impeller/fixtures")
+  shader_bundle = "{\"Fragment\": {\"type\": \"fragment\", \"file\": \"${fixtures}/flutter_gpu_unlit.frag\"}, \"FloatVertex\": {\"type\": \"vertex\", \"file\": \"${fixtures}/flutter_gpu_vertex_formats.vert\"}, \"SintVertex\": {\"type\": \"vertex\", \"file\": \"${fixtures}/flutter_gpu_vertex_formats_sint.vert\"}, \"UintVertex\": {\"type\": \"vertex\", \"file\": \"${fixtures}/flutter_gpu_vertex_formats_uint.vert\"}}"
+  shader_bundle_output = "vertex_formats.shaderbundle"
+}
+
 test_fixtures("flutter_gpu_fixtures") {
   dart_main = "dart_tests.dart"
 
-  fixtures = filter_include(get_target_outputs(":flutter_gpu_shaders"),
-                            [
-                              "*.iplr",
-                              "*.shaderbundle",
-                            ])
+  fixtures =
+      filter_include(get_target_outputs(":flutter_gpu_shaders"),
+                     [
+                       "*.iplr",
+                       "*.shaderbundle",
+                     ]) +
+      filter_include(get_target_outputs(":flutter_gpu_vertex_format_shaders"),
+                     [ "*.shaderbundle" ])
 
-  deps = [ ":flutter_gpu_shaders" ]
+  deps = [
+    ":flutter_gpu_shaders",
+    ":flutter_gpu_vertex_format_shaders",
+  ]
 }
 
 group("fixtures") {

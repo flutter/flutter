@@ -863,6 +863,38 @@ void main() {
 
     expect(processManager, hasNoRemainingExpectations);
   });
+
+  test('CopyFlutterBundle copies vmservice_snapshot.dill in debug mode', () async {
+    final environment = Environment.test(
+      fileSystem.currentDirectory,
+      outputDir: fileSystem.directory('out')..createSync(),
+      defines: <String, String>{kBuildMode: BuildMode.debug.cliName},
+      processManager: processManager,
+      artifacts: artifacts,
+      featureFlags: TestFeatureFlags(),
+      fileSystem: fileSystem,
+      logger: logger,
+    );
+    environment.buildDir.createSync(recursive: true);
+    environment.buildDir.childFile('app.dill').createSync();
+    environment.buildDir.childFile('native_assets.json').createSync();
+    fileSystem
+        .file(artifacts.getArtifactPath(Artifact.vmSnapshotData, mode: BuildMode.debug))
+        .createSync(recursive: true);
+    fileSystem
+        .file(artifacts.getArtifactPath(Artifact.isolateSnapshotData, mode: BuildMode.debug))
+        .createSync(recursive: true);
+    fileSystem.file(artifacts.getArtifactPath(Artifact.vmserviceKernelDill, mode: BuildMode.debug))
+      ..createSync(recursive: true)
+      ..writeAsStringSync('vmservice dill');
+
+    await const CopyFlutterBundle().build(environment);
+
+    expect(
+      environment.outputDir.childFile('vmservice_snapshot.dill').readAsStringSync(),
+      'vmservice dill',
+    );
+  });
 }
 
 class FakeXcodeProjectInterpreter extends Fake implements XcodeProjectInterpreter {

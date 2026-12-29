@@ -108,6 +108,19 @@ interface class FlutterFeatureFlags extends FeatureFlags with FlutterFeatureFlag
   }
 
   @override
+  bool? explicitSetting(Feature feature) {
+    final String currentChannel = _flutterVersion.channel;
+    final FeatureChannelSetting featureSetting = feature.getSettingForChannel(currentChannel);
+
+    // If unavailable, then no setting can configure this feature.
+    if (!featureSetting.available) {
+      return null;
+    }
+
+    return _featuresConfig.isEnabled(feature);
+  }
+
+  @override
   bool isEnabled(Feature feature) {
     final String currentChannel = _flutterVersion.channel;
     final FeatureChannelSetting featureSetting = feature.getSettingForChannel(currentChannel);
@@ -117,7 +130,7 @@ interface class FlutterFeatureFlags extends FeatureFlags with FlutterFeatureFlag
       return false;
     }
 
-    // Otherwise, read it from environment variable > project manifest > global config
-    return _featuresConfig.isEnabled(feature) ?? featureSetting.enabledByDefault;
+    // Otherwise, read it from project manifest > global config > environment variable.
+    return explicitSetting(feature) ?? featureSetting.enabledByDefault;
   }
 }

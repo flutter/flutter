@@ -34,6 +34,9 @@ class SK_API_AVAILABLE_CA_METAL_LAYER IOSSurfaceMetalImpeller final
   std::shared_ptr<impeller::AiksContext> aiks_context_;
   bool is_valid_ = false;
 
+  // The pixel format of `layer_` as of the last call to `CreateGPUSurface`.
+  MTLPixelFormat pixel_format_ = MTLPixelFormatBGRA8Unorm;
+
   // |IOSSurface|
   bool IsValid() const override;
 
@@ -42,6 +45,9 @@ class SK_API_AVAILABLE_CA_METAL_LAYER IOSSurfaceMetalImpeller final
 
   // |IOSSurface|
   std::unique_ptr<Surface> CreateGPUSurface() override;
+
+  // |IOSSurface|
+  MTLPixelFormat GetPixelFormat() const override;
 
   // |GPUSurfaceMetalDelegate|
   GPUCAMetalLayerHandle GetCAMetalLayer(const DlISize& frame_info) const override

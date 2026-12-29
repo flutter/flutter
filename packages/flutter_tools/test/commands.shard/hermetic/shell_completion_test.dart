@@ -8,7 +8,7 @@ import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/commands/shell_completion.dart';
 
 import '../../src/common.dart';
-import '../../src/fake_process_manager.dart';
+import '../../src/contexts.dart';
 import '../../src/fakes.dart';
 import '../../src/test_flutter_command_runner.dart';
 
@@ -16,35 +16,31 @@ void main() {
   group('shell_completion', () {
     late FakeStdio fakeStdio;
     late MemoryFileSystem fs;
-    late FakeToolContext toolContext;
+    late TestFlutterCommandContext commandContext;
 
     setUp(() {
       Cache.disableLocking();
       fakeStdio = FakeStdio()..stdout.terminalColumns = 80;
       fs = MemoryFileSystem.test();
-      toolContext = FakeToolContext(
-        fs: fs,
-        stdio: fakeStdio,
-        processManager: FakeProcessManager.any(),
-      );
+      commandContext = TestFlutterCommandContext(fs: fs, stdio: fakeStdio);
     });
 
     test('generates bash initialization script to stdout', () async {
-      final command = ShellCompletionCommand(toolContext: toolContext);
+      final command = ShellCompletionCommand(context: commandContext);
       await createTestCommandRunner(command).run(<String>['bash-completion']);
       expect(fakeStdio.writtenToStdout.length, equals(1));
       expect(fakeStdio.writtenToStdout.first, contains('__flutter_completion'));
     });
 
     test('generates bash initialization script to stdout with arg', () async {
-      final command = ShellCompletionCommand(toolContext: toolContext);
+      final command = ShellCompletionCommand(context: commandContext);
       await createTestCommandRunner(command).run(<String>['bash-completion', '-']);
       expect(fakeStdio.writtenToStdout.length, equals(1));
       expect(fakeStdio.writtenToStdout.first, contains('__flutter_completion'));
     });
 
     test('generates bash initialization script to output file', () async {
-      final command = ShellCompletionCommand(toolContext: toolContext);
+      final command = ShellCompletionCommand(context: commandContext);
       const outputFile = 'bash-setup.sh';
       await createTestCommandRunner(command).run(<String>['bash-completion', outputFile]);
       expect(fs.isFileSync(outputFile), isTrue);
@@ -52,7 +48,7 @@ void main() {
     });
 
     test("won't overwrite existing output file", () async {
-      final command = ShellCompletionCommand(toolContext: toolContext);
+      final command = ShellCompletionCommand(context: commandContext);
       const outputFile = 'bash-setup.sh';
       fs.file(outputFile).createSync();
       await expectLater(
@@ -68,7 +64,7 @@ void main() {
     });
 
     test('will overwrite existing output file if given --overwrite', () async {
-      final command = ShellCompletionCommand(toolContext: toolContext);
+      final command = ShellCompletionCommand(context: commandContext);
       const outputFile = 'bash-setup.sh';
       fs.file(outputFile).createSync();
       await createTestCommandRunner(command)

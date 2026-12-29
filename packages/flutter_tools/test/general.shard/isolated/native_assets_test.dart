@@ -16,12 +16,16 @@ import 'package:flutter_tools/src/base/process.dart';
 import 'package:flutter_tools/src/build_info.dart';
 import 'package:flutter_tools/src/build_system/build_system.dart';
 import 'package:flutter_tools/src/build_system/targets/native_assets.dart';
+import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/dart/package_map.dart';
+import 'package:flutter_tools/src/features.dart';
 import 'package:flutter_tools/src/isolated/native_assets/dart_hook_result.dart';
 import 'package:flutter_tools/src/isolated/native_assets/native_assets.dart';
 import 'package:flutter_tools/src/isolated/native_assets/targets.dart';
 import 'package:flutter_tools/src/isolated/native_assets/test/native_assets.dart';
+import 'package:flutter_tools/src/native_assets.dart';
 import 'package:flutter_tools/src/project.dart';
+import 'package:flutter_tools/src/windows/visual_studio.dart';
 import 'package:package_config/package_config_types.dart';
 import 'package:test/fake.dart';
 
@@ -862,18 +866,12 @@ environment:
         flutterHookResult: _,
       ) = await testCompilerBuildNativeAssets(
         buildInfo,
-        featureFlags: TestFeatureFlags(isNativeAssetsEnabled: true),
-        toolContext: FakeToolContext(
-          config: Config.test(),
+        context: _TestCompilerNativeAssetsContext(
+          featureFlags: TestFeatureFlags(isNativeAssetsEnabled: true),
           fs: hostFileSystem,
           logger: logger,
           platform: const LocalPlatform(),
           processManager: processManager,
-          projectFactory: FlutterProjectFactory(
-            config: Config.test(),
-            fileSystem: hostFileSystem,
-            logger: logger,
-          ),
         ),
       );
       expect(nativeAssetsManifest, isNotNull);
@@ -924,18 +922,12 @@ environment:
         flutterHookResult: _,
       ) = await testCompilerBuildNativeAssets(
         buildInfo,
-        featureFlags: TestFeatureFlags(isNativeAssetsEnabled: true),
-        toolContext: FakeToolContext(
-          config: Config.test(),
+        context: _TestCompilerNativeAssetsContext(
+          featureFlags: TestFeatureFlags(isNativeAssetsEnabled: true),
           fs: hostFileSystem,
           logger: logger,
           platform: const LocalPlatform(),
           processManager: processManager,
-          projectFactory: FlutterProjectFactory(
-            config: Config.test(),
-            fileSystem: hostFileSystem,
-            logger: logger,
-          ),
         ),
       );
       expect(nativeAssetsManifest, isNull);
@@ -945,6 +937,50 @@ environment:
       );
     });
   });
+
+  for (final isDartDataAssetsEnabled in <bool>[false, true]) {
+    test('runFlutterSpecificBuildHooks '
+        '${isDartDataAssetsEnabled ? 'runs' : 'skips'} buildRunner.build for web '
+        'when data assets are ${isDartDataAssetsEnabled ? 'enabled' : 'disabled'}', () async {
+      final buildRunner = FakeFlutterNativeAssetsBuildRunner(
+        packagesWithNativeAssetsResult: <String>['bar'],
+      );
+      final (
+        :Map<String, Map<String, Object?>> results,
+        :DartHooksResult buildResult,
+      ) = await runFlutterSpecificBuildHooks(
+        androidSdkLocator: null,
+        environmentDefines: <String, String>{kBuildMode: BuildMode.debug.cliName},
+        buildRunner: buildRunner,
+        targetPlatform: TargetPlatform.web_javascript,
+        projectUri: projectUri,
+        fileSystem: fileSystem,
+        featureFlags: TestFeatureFlags(
+          isNativeAssetsEnabled: true,
+          isDartDataAssetsEnabled: isDartDataAssetsEnabled,
+        ),
+        logger: logger,
+        buildCodeAssets: const BuildCodeAssetsOptions(appBuildDirectory: null),
+        buildDataAssets: true,
+        visualStudio: null,
+      );
+
+      expect(buildRunner.buildInvocations, isDartDataAssetsEnabled ? 1 : 0);
+      if (isDartDataAssetsEnabled) {
+        expect(results, contains('web'));
+        expect(logger.traceText, isNot(contains('Skipping build hooks')));
+      } else {
+        expect(results, isEmpty);
+        expect(buildResult.codeAssets, isEmpty);
+        expect(buildResult.dataAssets, isEmpty);
+        expect(buildResult.dependencies, isEmpty);
+        expect(
+          logger.traceText,
+          contains('No supported asset types for web-javascript. Skipping build hooks.'),
+        );
+      }
+    });
+  }
 }
 
 class _SetCCompilerConfigTarget extends FakeFlutterNativeAssetsBuildRunner {
@@ -984,4 +1020,52 @@ class _ThrowingResolveLinksDirectory extends Fake implements Directory {
   String resolveSymbolicLinksSync() {
     throw const FileSystemException('Cyclic link');
   }
+}
+
+class _TestCompilerNativeAssetsContext implements TestCompilerNativeAssetsContext {
+  _TestCompilerNativeAssetsContext({
+    required this.featureFlags,
+    required this.fs,
+    required this.logger,
+    required this.platform,
+    required this.processManager,
+  });
+
+  @override
+  late final Cache cache = Cache.test(fileSystem: fs, processManager: processManager);
+
+  @override
+  final Config config = Config.test();
+
+  @override
+  final FeatureFlags featureFlags;
+
+  @override
+  final FileSystem fs;
+
+  @override
+  final Logger logger;
+
+  @override
+  final Platform platform;
+
+  @override
+  final ProcessManager processManager;
+
+  @override
+  late final FlutterProjectFactory projectFactory = FlutterProjectFactory(
+    config: config,
+    fileSystem: fs,
+    logger: logger,
+  );
+
+  @override
+  late final VisualStudio visualStudio = VisualStudio(
+    toolContext: FakeToolContext(
+      fs: fs,
+      logger: logger,
+      platform: platform,
+      processManager: processManager,
+    ),
+  );
 }

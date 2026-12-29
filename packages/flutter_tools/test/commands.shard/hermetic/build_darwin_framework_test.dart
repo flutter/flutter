@@ -23,8 +23,10 @@ import 'package:flutter_tools/src/xcode_project.dart';
 import 'package:test/fake.dart';
 
 import '../../src/common.dart';
+import '../../src/contexts.dart';
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart';
+import '../../src/package_config.dart';
 import '../../src/test_build_system.dart';
 import '../../src/test_flutter_command_runner.dart';
 
@@ -957,6 +959,206 @@ void main() {
     });
   });
 
+  group('profile mode warning', () {
+    Future<(BufferLogger, FakeProcessManager, Directory)> runFrameworkBuild({
+      required FlutterDarwinPlatform platform,
+      required List<String> modes,
+      List<String> extraArgs = const <String>[],
+    }) async {
+      final artifactPrefix = platform == .ios
+          ? 'Artifact.flutterXcframework.TargetPlatform.ios'
+          : 'Artifact.flutterMacOSXcframework.TargetPlatform.darwin';
+      final fakeFlutterVersion = FakeFlutterVersion(
+        frameworkVersion: '1.13.11',
+        gitTagVersion: const GitTagVersion(
+          x: 1,
+          y: 13,
+          z: 11,
+          commits: 0,
+          hash: 'abcdef',
+          gitTag: '1.13.11',
+        ),
+      );
+      final cache = Cache.test(
+        rootOverride: memoryFileSystem.directory('cache'),
+        platform: fakePlatform,
+        fileSystem: memoryFileSystem,
+        processManager: FakeProcessManager.any(),
+      );
+      final Directory projectDir = memoryFileSystem.directory('project')..createSync();
+      projectDir.childDirectory(platform.name).createSync(recursive: true);
+      if (platform == .ios) {
+        final Directory ephemeral = projectDir
+            .childDirectory('ios')
+            .childDirectory('Flutter')
+            .childDirectory('ephemeral');
+        ephemeral.childFile('flutter_lldbinit').createSync(recursive: true);
+        ephemeral.childFile('flutter_lldb_helper.py').createSync(recursive: true);
+      }
+      projectDir.childDirectory('lib').childFile('main.dart').createSync(recursive: true);
+      writePackageConfigFiles(directory: projectDir, mainLibName: 'project');
+      projectDir.childFile('pubspec.yaml').writeAsStringSync('name: project');
+      projectDir.childFile('.metadata').createSync();
+      memoryFileSystem.currentDirectory = projectDir;
+
+      for (final mode in const <String>['debug', 'profile', 'release']) {
+        memoryFileSystem.directory('$artifactPrefix.$mode').createSync(recursive: true);
+      }
+
+      final Directory frameworkOutput = memoryFileSystem.directory('/output');
+      final fakeProcessManager = FakeProcessManager.empty();
+      for (final mode in modes) {
+        final Directory modeDir = frameworkOutput.childDirectory(mode);
+        final command = <String>[
+          'xcrun',
+          'xcodebuild',
+          '-create-xcframework',
+          if (platform == .ios) ...<String>[
+            '-framework',
+            modeDir.childDirectory('iphoneos').childDirectory('App.framework').path,
+            if (mode == 'Profile') ...<String>[
+              '-debug-symbols',
+              modeDir.childDirectory('iphoneos').childDirectory('App.framework.dSYM').path,
+            ],
+            '-framework',
+            modeDir.childDirectory('iphonesimulator').childDirectory('App.framework').path,
+          ] else ...<String>[
+            '-framework',
+            modeDir.childDirectory('macos').childDirectory('App.framework').path,
+            if (mode == 'Profile') ...<String>[
+              '-debug-symbols',
+              modeDir.childDirectory('macos').childDirectory('App.framework.dSYM').path,
+            ],
+          ],
+          '-output',
+          modeDir.childDirectory('App.xcframework').path,
+        ];
+        fakeProcessManager.addCommand(
+          FakeCommand(
+            command: command,
+            onRun: (_) {
+              modeDir.childDirectory('App.xcframework').createSync(recursive: true);
+            },
+          ),
+        );
+      }
+
+      final logger = BufferLogger.test();
+      final buildSystem = TestBuildSystem.all(BuildResult(success: true), (
+        Target target,
+        Environment environment,
+      ) {
+        final Directory output = environment.outputDir;
+        output.childDirectory('App.framework').childFile('App').createSync(recursive: true);
+        if (target.name == 'profile_ios_bundle_flutter_assets' ||
+            target.name == 'profile_macos_bundle_flutter_assets') {
+          output.childDirectory('App.framework.dSYM').createSync(recursive: true);
+        }
+      });
+
+      final BuildFrameworkCommand command = platform == .ios
+          ? createBuildIOSFrameworkCommand(
+              artifacts: Artifacts.test(fileSystem: memoryFileSystem),
+              fileSystem: memoryFileSystem,
+              logger: logger,
+              processManager: fakeProcessManager,
+              buildSystem: buildSystem,
+              platform: fakePlatform,
+              flutterVersion: fakeFlutterVersion,
+              cache: cache,
+              codesign: FakeDarwinAddToAppCodesigning(),
+            )
+          : createBuildMacOSFrameworkCommand(
+              artifacts: Artifacts.test(fileSystem: memoryFileSystem),
+              fileSystem: memoryFileSystem,
+              logger: logger,
+              processManager: fakeProcessManager,
+              buildSystem: buildSystem,
+              platform: fakePlatform,
+              flutterVersion: fakeFlutterVersion,
+              cache: cache,
+              codesign: FakeDarwinAddToAppCodesigning(),
+            );
+
+      await createTestCommandRunner(command).run(<String>[
+        '${platform.name}-framework',
+        '--no-pub',
+        '--no-plugins',
+        '--output=${frameworkOutput.path}',
+        ...extraArgs,
+      ]);
+      return (logger, fakeProcessManager, frameworkOutput);
+    }
+
+    for (final platform in const <FlutterDarwinPlatform>[.ios, .macos]) {
+      test('build ${platform.name}-framework prints profile warning and skips VMService.xcframework', () async {
+        final (
+          BufferLogger logger,
+          FakeProcessManager fakeProcessManager,
+          Directory frameworkOutput,
+        ) = await runFrameworkBuild(
+          platform: platform,
+          modes: const <String>['Debug', 'Profile', 'Release'],
+        );
+
+        expect(fakeProcessManager, hasNoRemainingExpectations);
+        expect(
+          logger.warningText,
+          contains(
+            'Profile mode is not supported by "flutter build ${platform.name}-framework". '
+            'Please migrate to "flutter build swift-package --platform ${platform.name}" to use profile mode.',
+          ),
+        );
+        final expectedFlutterArtifact = platform == .ios
+            ? 'Artifact.flutterXcframework.TargetPlatform.ios.profile'
+            : 'Artifact.flutterMacOSXcframework.TargetPlatform.darwin.profile';
+        expect(
+          frameworkOutput.childDirectory('Profile').childDirectory('App.xcframework').existsSync(),
+          isTrue,
+        );
+        expect(
+          frameworkOutput
+              .childDirectory('Profile')
+              .childDirectory(expectedFlutterArtifact)
+              .existsSync(),
+          isTrue,
+        );
+        for (final mode in const <String>['Debug', 'Profile', 'Release']) {
+          expect(
+            frameworkOutput
+                .childDirectory(mode)
+                .childDirectory('VMService.xcframework')
+                .existsSync(),
+            isFalse,
+          );
+        }
+      });
+
+      test(
+        'build ${platform.name}-framework omits profile warning when --no-profile is passed',
+        () async {
+          final (
+            BufferLogger logger,
+            FakeProcessManager fakeProcessManager,
+            Directory frameworkOutput,
+          ) = await runFrameworkBuild(
+            platform: platform,
+            modes: const <String>['Debug'],
+            extraArgs: const <String>['--debug', '--no-profile', '--no-release'],
+          );
+
+          expect(fakeProcessManager, hasNoRemainingExpectations);
+          expect(logger.warningText, isNot(contains('Profile mode is not supported')));
+          expect(
+            frameworkOutput.childDirectory('Debug').childDirectory('App.xcframework').existsSync(),
+            isTrue,
+          );
+          expect(frameworkOutput.childDirectory('Profile').existsSync(), isFalse);
+        },
+      );
+    }
+  });
+
   group('findCodeAssetFrameworkNames', () {
     late MemoryFileSystem fileSystem;
 
@@ -1875,19 +2077,22 @@ BuildIOSFrameworkCommand createBuildIOSFrameworkCommand({
         fileSystem: effectiveFileSystem,
         platform: effectivePlatform,
       );
+  final AppleContext effectiveAppleContext = appleContext ?? FakeAppleContext();
   return BuildIOSFrameworkCommand(
-    appleContext: appleContext ?? FakeAppleContext(),
-    buildSystem: buildSystem ?? TestBuildSystem.all(BuildResult(success: true)),
     codesign: codesign ?? FakeDarwinAddToAppCodesigning(),
-    templateRenderer: const MustacheTemplateRenderer(),
-    toolContext: FakeToolContext(
-      artifacts: artifacts,
-      flutterVersion: flutterVersion,
-      cache: effectiveCache,
-      fs: effectiveFileSystem,
-      logger: effectiveLogger,
-      platform: effectivePlatform,
-      processManager: effectiveProcessManager,
+    context: TestBuildCommandContext(
+      appleContext: effectiveAppleContext,
+      buildSystem: buildSystem ?? TestBuildSystem.all(BuildResult(success: true)),
+      templateRenderer: const MustacheTemplateRenderer(),
+      toolContext: FakeToolContext(
+        artifacts: artifacts,
+        flutterVersion: flutterVersion,
+        cache: effectiveCache,
+        fs: effectiveFileSystem,
+        logger: effectiveLogger,
+        platform: effectivePlatform,
+        processManager: effectiveProcessManager,
+      ),
     ),
     verboseHelp: verboseHelp,
   );
@@ -1924,19 +2129,22 @@ BuildMacOSFrameworkCommand createBuildMacOSFrameworkCommand({
         fileSystem: effectiveFileSystem,
         platform: effectivePlatform,
       );
+  final AppleContext effectiveAppleContext = appleContext ?? FakeAppleContext();
   return BuildMacOSFrameworkCommand(
-    appleContext: appleContext ?? FakeAppleContext(),
-    buildSystem: buildSystem ?? TestBuildSystem.all(BuildResult(success: true)),
     codesign: codesign ?? FakeDarwinAddToAppCodesigning(),
-    templateRenderer: const MustacheTemplateRenderer(),
-    toolContext: FakeToolContext(
-      artifacts: artifacts,
-      flutterVersion: flutterVersion,
-      cache: effectiveCache,
-      fs: effectiveFileSystem,
-      logger: effectiveLogger,
-      platform: effectivePlatform,
-      processManager: effectiveProcessManager,
+    context: TestBuildCommandContext(
+      appleContext: effectiveAppleContext,
+      buildSystem: buildSystem ?? TestBuildSystem.all(BuildResult(success: true)),
+      templateRenderer: const MustacheTemplateRenderer(),
+      toolContext: FakeToolContext(
+        artifacts: artifacts,
+        flutterVersion: flutterVersion,
+        cache: effectiveCache,
+        fs: effectiveFileSystem,
+        logger: effectiveLogger,
+        platform: effectivePlatform,
+        processManager: effectiveProcessManager,
+      ),
     ),
     verboseHelp: verboseHelp,
   );

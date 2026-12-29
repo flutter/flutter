@@ -13,6 +13,7 @@ import 'package:flutter_tools/src/commands/debug_adapter.dart';
 import 'package:flutter_tools/src/runner/flutter_command.dart';
 
 import '../../src/common.dart';
+import '../../src/contexts.dart';
 import '../../src/fakes.dart';
 import '../../src/test_flutter_command_runner.dart';
 
@@ -22,14 +23,17 @@ void main() {
       Cache.disableLocking();
     });
     test('has correct properties', () {
-      final command = DebugAdapterCommand(toolContext: FakeToolContext());
+      final command = DebugAdapterCommand(context: TestFlutterCommandContext());
 
       expect(command.name, 'debug-adapter');
       expect(command.aliases, <String>['debug_adapter']);
       expect(command.category, FlutterCommandCategory.tools);
       expect(command.hidden, true);
 
-      final verboseCommand = DebugAdapterCommand(toolContext: FakeToolContext(), verboseHelp: true);
+      final verboseCommand = DebugAdapterCommand(
+        context: TestFlutterCommandContext(),
+        verboseHelp: true,
+      );
       expect(verboseCommand.hidden, false);
     });
 
@@ -39,7 +43,7 @@ void main() {
       final stdio = FakeStdio();
 
       final command = DebugAdapterCommand(
-        toolContext: FakeToolContext(
+        context: TestFlutterCommandContext(
           fs: fs,
           logger: logger,
           platform: FakePlatform(),
@@ -48,7 +52,7 @@ void main() {
       );
 
       final CommandRunner<void> runner = createTestCommandRunner(command);
-      unawaited((stdio.stdin as FakeStdin).controller.close());
+      unawaited(stdio.stdin.controller.close());
       await runner.run(<String>['debug-adapter']);
     });
   });

@@ -41,20 +41,18 @@ enum ValidationMessageType {
 @immutable
 final class ValidationMessage {
   /// Creates an information level diagnostic [ValidationMessage].
-  const ValidationMessage(this.message, {this.contextUrl, String? piiStrippedMessage})
+  const ValidationMessage(this.message, {String? piiStrippedMessage})
     : type = ValidationMessageType.information,
       piiStrippedMessage = piiStrippedMessage ?? message;
 
   /// Creates an error level diagnostic [ValidationMessage].
   const ValidationMessage.error(this.message, {String? piiStrippedMessage})
     : type = ValidationMessageType.error,
-      contextUrl = null,
       piiStrippedMessage = piiStrippedMessage ?? message;
 
   /// Creates a hint level diagnostic [ValidationMessage].
   const ValidationMessage.hint(this.message, {String? piiStrippedMessage})
     : type = ValidationMessageType.hint,
-      contextUrl = null,
       piiStrippedMessage = piiStrippedMessage ?? message;
 
   /// Deserializes a [ValidationMessage] from a JSON-serializable map.
@@ -64,14 +62,6 @@ final class ValidationMessage {
     final ValidationMessageType type = _parseMessageType(json.requiredField<String>(typeKey));
     final String message = json.requiredField<String>(messageKey);
     final String piiStrippedMessage = json.requiredField<String>(piiStrippedMessageKey);
-    final String? contextUrl = json.nullableField<String>(contextUrlKey);
-    if (contextUrl != null && type != ValidationMessageType.information) {
-      throw FormatException(
-        'Invalid "$contextUrlKey" in ValidationMessage: "$contextUrlKey" is only '
-        'supported when "$typeKey" is "${ValidationMessageType.information.name}", '
-        'got "${type.name}".',
-      );
-    }
 
     return switch (type) {
       ValidationMessageType.error => ValidationMessage.error(
@@ -84,7 +74,6 @@ final class ValidationMessage {
       ),
       ValidationMessageType.information => ValidationMessage(
         message,
-        contextUrl: contextUrl,
         piiStrippedMessage: piiStrippedMessage,
       ),
     };
@@ -102,9 +91,6 @@ final class ValidationMessage {
     );
   }
 
-  /// Map key for [contextUrl].
-  static const String contextUrlKey = 'contextUrl';
-
   /// Map key for [message].
   static const String messageKey = 'message';
 
@@ -119,9 +105,6 @@ final class ValidationMessage {
 
   /// The text content of the validation message.
   final String message;
-
-  /// Optional URL providing additional context or documentation.
-  final String? contextUrl;
 
   /// Version of [message] with Personally Identifiable Information (PII) removed.
   ///
@@ -141,7 +124,6 @@ final class ValidationMessage {
   Map<String, Object?> toMap() => <String, Object?>{
     typeKey: type.name,
     messageKey: message,
-    contextUrlKey: ?contextUrl,
     piiStrippedMessageKey: piiStrippedMessage,
   };
 
@@ -154,12 +136,11 @@ final class ValidationMessage {
         (other is ValidationMessage &&
             other.message == message &&
             other.type == type &&
-            other.contextUrl == contextUrl &&
             other.piiStrippedMessage == piiStrippedMessage);
   }
 
   @override
-  int get hashCode => Object.hash(type, message, contextUrl, piiStrippedMessage);
+  int get hashCode => Object.hash(type, message, piiStrippedMessage);
 }
 
 /// The outcome of a single diagnostic check.

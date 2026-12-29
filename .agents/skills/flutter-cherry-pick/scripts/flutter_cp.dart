@@ -5,6 +5,119 @@
 import 'dart:convert';
 import 'dart:io';
 
+const _flutterOwner = 'flutter';
+const _flutterRepo = 'flutter';
+const _originRemote = 'origin';
+const _upstreamRemote = 'upstream';
+const _forkRemote = 'fork';
+const _fetchSuffix = '(fetch)';
+const _pushSuffix = '(push)';
+const _gitHubHosts = <String>{'github.com', 'ssh.github.com'};
+const _gitSuffix = '.git';
+
+final _whitespacePattern = RegExp(r'\s+');
+
+/// Extracts `<owner>` and `<repo>` from a GitHub HTTPS or SSH remote [url].
+({String owner, String repo})? _parseGitHubRepo(String url) {
+  // Normalize SCP-style SSH URLs (e.g. `git@github.com:owner/repo.git`) so
+  // `Uri.tryParse` handles HTTPS and SSH remotes uniformly.
+  var normalized = url;
+  if (!url.contains('://')) {
+    final int colon = url.indexOf(':');
+    if (colon <= 0 || url.substring(0, colon).contains('/')) {
+      return null;
+    }
+    normalized = 'ssh://${url.replaceFirst(':', '/')}';
+  }
+
+  final Uri? uri = Uri.tryParse(normalized);
+  if (uri == null || !_gitHubHosts.contains(uri.host)) {
+    return null;
+  }
+
+  final List<String> segments = uri.pathSegments.where((String s) => s.isNotEmpty).toList();
+  if (segments.length != 2) {
+    return null;
+  }
+
+  final String owner = segments[0];
+  String repo = segments[1];
+  if (repo.toLowerCase().endsWith(_gitSuffix)) {
+    repo = repo.substring(0, repo.length - _gitSuffix.length);
+  }
+  return repo.isEmpty ? null : (owner: owner, repo: repo);
+}
+
+/// Picks the first remote in [preferred] present in [candidates], or the first
+/// candidate if none of the preferred names match.
+String? _pickPreferredRemote(Iterable<String> candidates, List<String> preferred) {
+  for (final name in preferred) {
+    if (candidates.contains(name)) {
+      return name;
+    }
+  }
+  return candidates.firstOrNull;
+}
+
+/// A pushable GitHub fork remote (`<owner>/flutter`) and its local git remote name.
+typedef ForkRemote = ({String name, String owner});
+
+/// The remotes used to cherry-pick: `upstream` fetches from `flutter/flutter`,
+/// and `fork` pushes to the authenticated user's fork (or `null` when no
+/// matching push remote is configured).
+typedef GitRemotes = ({String upstream, ForkRemote? fork});
+
+/// Resolves [GitRemotes] from `git remote -v` output for the GitHub user [login].
+///
+/// For `upstream`, inspects fetchable `flutter/flutter` remotes and prefers
+/// `upstream`, then `origin`, then the first match (or `origin` if none match).
+///
+/// For `fork`, inspects pushable `<login>/flutter` remotes and prefers `fork`,
+/// then `origin`, then the first match. Returns `null` for `fork` when no
+/// matching push remote exists.
+GitRemotes parseRemotes(String remoteOutput, {required String login}) {
+  final String normalizedLogin = login.trim().toLowerCase();
+  final upstreams = <String>{};
+  final userForks = <String, String>{};
+
+  for (final String line in LineSplitter.split(remoteOutput)) {
+    final List<String> parts = line.trim().split(_whitespacePattern);
+    if (parts.length < 2) {
+      continue;
+    }
+
+    final String name = parts[0];
+    final String url = parts[1];
+    final String? direction = parts.length >= 3 ? parts.last : null;
+
+    final ({String owner, String repo})? parsed = _parseGitHubRepo(url);
+    if (parsed == null || parsed.repo.toLowerCase() != _flutterRepo) {
+      continue;
+    }
+
+    final String ownerLower = parsed.owner.toLowerCase();
+    final isFetch = direction != _pushSuffix;
+    final isPush = direction != _fetchSuffix;
+
+    if (ownerLower == _flutterOwner && isFetch) {
+      upstreams.add(name);
+    } else if (ownerLower == normalizedLogin && isPush) {
+      userForks.putIfAbsent(name, () => parsed.owner);
+    }
+  }
+
+  final String upstream =
+      _pickPreferredRemote(upstreams, const <String>[_upstreamRemote, _originRemote]) ??
+      _originRemote;
+  final String? forkName = _pickPreferredRemote(userForks.keys, const <String>[
+    _forkRemote,
+    _originRemote,
+  ]);
+  final ForkRemote? fork = forkName == null ? null : (name: forkName, owner: userForks[forkName]!);
+
+  return (upstream: upstream, fork: fork);
+}
+
 /// A helper class to orchestrate the Flutter cherry-pick (CP) process.
 class CherryPickHelper {
   /// Creates a new [CherryPickHelper] instance.
@@ -138,50 +251,33 @@ class CherryPickHelper {
     }
   }
 
-  /// Dynamically retrieves the release candidate branch name for the target channel.
-  ///
-  /// Reads the version file `bin/internal/release-candidate-branch.version` from
-  /// the remote branch (or falls back to local branch).
-  /// Parses the owner from a GitHub git/https URL.
-  String? parseOwner(String url) {
-    final regExp = RegExp(r'(?:github\.com[:/])([^/]+)/');
-    final Match? match = regExp.firstMatch(url);
-    return match?.group(1);
+  Future<GitRemotes>? _remotesFuture;
+  late final String _gitHubLogin;
+
+  /// Detects the upstream and fork remotes.
+  Future<GitRemotes> detectRemotes() => _remotesFuture ??= _detectRemotes();
+
+  Future<GitRemotes> _detectRemotes() async {
+    final ProcessResult remoteResult = await runCmd(['git', 'remote', '-v']);
+    final ProcessResult userResult = await runCmd(['gh', 'api', 'user', '--jq', '.login']);
+    final String login = (userResult.stdout as String).trim();
+    _gitHubLogin = login;
+    return parseRemotes(remoteResult.stdout as String, login: login);
   }
 
-  /// Detects the upstream and fork remotes, and the fork owner.
-  Future<Map<String, String>> detectRemotes() async {
-    final ProcessResult result = await runCmd(['git', 'remote', '-v']);
-    final output = result.stdout as String;
-
-    String? upstream;
-    String? fork;
-    String? forkOwner;
-
-    for (final String line in output.split('\n')) {
-      if (line.trim().isEmpty) {
-        continue;
-      }
-      final List<String> parts = line.split('\t');
-      if (parts.length < 2) {
-        continue;
-      }
-      final String name = parts[0];
-      final String urlAndType = parts[1];
-      final String url = urlAndType.split(' ')[0];
-
-      if (url.contains('flutter/flutter')) {
-        upstream = name;
-      } else {
-        fork = name;
-        forkOwner = parseOwner(url);
-      }
+  Future<ForkRemote> _requireForkRemote() async {
+    final GitRemotes remotes = await detectRemotes();
+    final ForkRemote? fork = remotes.fork;
+    if (fork == null) {
+      final expectedRepo = '$_gitHubLogin/$_flutterRepo';
+      throw StateError(
+        'No push remote found for "$expectedRepo". '
+        'Add a push remote for your fork '
+        '(for example: `git remote add fork git@github.com:$expectedRepo.git`) '
+        'and try again.',
+      );
     }
-
-    upstream ??= 'origin';
-    fork ??= 'origin';
-
-    return {'upstream': upstream, 'fork': fork, 'forkOwner': forkOwner ?? ''};
+    return fork;
   }
 
   /// Dynamically retrieves the release candidate branch name for the target channel.
@@ -189,8 +285,8 @@ class CherryPickHelper {
   /// Reads the version file `bin/internal/release-candidate-branch.version` from
   /// the remote branch (or falls back to local branch).
   Future<String> getCandidateBranch() async {
-    final Map<String, String> remotes = await detectRemotes();
-    final String upstream = remotes['upstream']!;
+    final GitRemotes remotes = await detectRemotes();
+    final String upstream = remotes.upstream;
     _info('Locating candidate branch for $channel using remote $upstream...');
     ProcessResult result = await runCmd([
       'git',
@@ -262,8 +358,9 @@ class CherryPickHelper {
   /// attempts to cherry-pick the original merge commit. If conflicts occur,
   /// it prints the conflicted files and exits with code 2.
   Future<int> startManualCp(String candidateBranch) async {
-    final Map<String, String> remotes = await detectRemotes();
-    final String upstream = remotes['upstream']!;
+    final GitRemotes remotes = await detectRemotes();
+    await _requireForkRemote();
+    final String upstream = remotes.upstream;
     _info('Starting manual cherry-pick fallback...');
     await runCmd(['git', 'fetch', upstream, candidateBranch]);
 
@@ -310,6 +407,7 @@ class CherryPickHelper {
 
   /// Continues the manual cherry-pick after conflicts have been resolved by the user.
   Future<int> continueManualCp(String candidateBranch) async {
+    await _requireForkRemote();
     _info('Continuing manual cherry-pick...');
     final ProcessResult statusResult = await runCmd(['git', 'status', '--porcelain']);
     final statusOutput = statusResult.stdout as String;
@@ -480,14 +578,11 @@ class CherryPickHelper {
 
   /// Pushes the local cherry-pick branch and creates a pull request targeting [candidateBranch].
   Future<int> pushAndCreatePr(String candidateBranch) async {
-    final Map<String, String> remotes = await detectRemotes();
-    final String fork = remotes['fork']!;
-    final String forkOwner = remotes['forkOwner']!;
-    final String upstream = remotes['upstream']!;
+    final ForkRemote fork = await _requireForkRemote();
 
     final branchName = 'cherry-pick-$pr-to-$channel';
-    _info('Pushing branch $branchName to $fork...');
-    await runCmd(['git', 'push', '-u', fork, 'HEAD', '--force']);
+    _info('Pushing branch $branchName to ${fork.name}...');
+    await runCmd(['git', 'push', '-u', fork.name, 'HEAD', '--force']);
 
     final String originalTitle = originalPrData?['title'] as String? ?? '';
     final title = '[$channel] $originalTitle';
@@ -500,15 +595,13 @@ class CherryPickHelper {
       'create',
       '--base',
       candidateBranch,
+      '--head',
+      '${fork.owner}:$branchName',
       '--title',
       title,
       '--body',
       body,
     ];
-
-    if (forkOwner.isNotEmpty && fork != upstream) {
-      createCmd.addAll(['--head', '$forkOwner:$branchName']);
-    }
 
     final ProcessResult result = await runCmd(createCmd);
 
@@ -565,31 +658,36 @@ void main(List<String> arguments) async {
     exit(1);
   }
 
-  final helper = CherryPickHelper(pr: pr, channel: channel, repoPath: repoPath);
-  await helper.getOriginalPrDetails();
-  final String candidateBranch = await helper.getCandidateBranch();
+  try {
+    final helper = CherryPickHelper(pr: pr, channel: channel, repoPath: repoPath);
+    await helper.getOriginalPrDetails();
+    final String candidateBranch = await helper.getCandidateBranch();
 
-  if (action == 'start') {
-    await helper.triggerAutomatedCp();
-    // Wait a bit before polling to let GitHub Actions trigger
-    await Future<void>.delayed(const Duration(seconds: 5));
-    final int? cpPr = await helper.pollForPr(candidateBranch);
-    if (cpPr != null) {
-      await helper.requestReviewers(cpPr);
-      _info('SUCCESS:AUTOMATED:$cpPr');
-      exit(0);
-    } else {
-      _info('Automated cherry-pick did not create a PR. Falling back to manual...');
-      final int manualPr = await helper.startManualCp(candidateBranch);
+    if (action == 'start') {
+      await helper.triggerAutomatedCp();
+      // Wait a bit before polling to let GitHub Actions trigger
+      await Future<void>.delayed(const Duration(seconds: 5));
+      final int? cpPr = await helper.pollForPr(candidateBranch);
+      if (cpPr != null) {
+        await helper.requestReviewers(cpPr);
+        _info('SUCCESS:AUTOMATED:$cpPr');
+        exit(0);
+      } else {
+        _info('Automated cherry-pick did not create a PR. Falling back to manual...');
+        final int manualPr = await helper.startManualCp(candidateBranch);
+        await helper.requestReviewers(manualPr);
+        _info('SUCCESS:MANUAL:$manualPr');
+        exit(0);
+      }
+    } else if (action == 'continue') {
+      final int manualPr = await helper.continueManualCp(candidateBranch);
       await helper.requestReviewers(manualPr);
       _info('SUCCESS:MANUAL:$manualPr');
       exit(0);
     }
-  } else if (action == 'continue') {
-    final int manualPr = await helper.continueManualCp(candidateBranch);
-    await helper.requestReviewers(manualPr);
-    _info('SUCCESS:MANUAL:$manualPr');
-    exit(0);
+  } on StateError catch (e) {
+    _error('Error: ${e.message}');
+    exit(1);
   }
 }
 

@@ -2,6 +2,8 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+/// @docImport 'dart:ui';
+///
 /// @docImport 'package:fake_async/fake_async.dart';
 /// @docImport 'package:flutter/rendering.dart';
 /// @docImport 'package:flutter/widgets.dart';
@@ -238,7 +240,7 @@ const Duration _samplingInterval = Duration(microseconds: 16667);
 /// ### [PointerDownEvent]
 ///
 /// When a [PointerDownEvent] is received by the [GestureBinding] (from
-/// [dart:ui.PlatformDispatcher.onPointerDataPacket], as interpreted by the
+/// [PlatformDispatcher.onPointerDataPacket], as interpreted by the
 /// [PointerEventConverter]), a [hitTest] is performed to determine which
 /// [HitTestTarget] nodes are affected. (Other bindings are expected to
 /// implement [hitTest] to defer to [HitTestable] objects. For example, the
@@ -484,22 +486,7 @@ mixin GestureBinding on BindingBase implements HitTestable, HitTestDispatcher, H
       try {
         pointerRouter.route(event);
       } catch (exception, stack) {
-        FlutterError.reportError(
-          FlutterErrorDetailsForPointerEventDispatcher(
-            exception: exception,
-            stack: stack,
-            library: 'gesture library',
-            context: ErrorDescription('while dispatching a non-hit-tested pointer event'),
-            event: event,
-            informationCollector: () => <DiagnosticsNode>[
-              DiagnosticsProperty<PointerEvent>(
-                'Event',
-                event,
-                style: DiagnosticsTreeStyle.errorProperty,
-              ),
-            ],
-          ),
-        );
+        _reportDispatchError(exception, stack, event, null);
       }
       return;
     }
@@ -507,30 +494,44 @@ mixin GestureBinding on BindingBase implements HitTestable, HitTestDispatcher, H
       try {
         entry.target.handleEvent(event.transformed(entry.transform), entry);
       } catch (exception, stack) {
-        FlutterError.reportError(
-          FlutterErrorDetailsForPointerEventDispatcher(
-            exception: exception,
-            stack: stack,
-            library: 'gesture library',
-            context: ErrorDescription('while dispatching a pointer event'),
-            event: event,
-            hitTestEntry: entry,
-            informationCollector: () => <DiagnosticsNode>[
-              DiagnosticsProperty<PointerEvent>(
-                'Event',
-                event,
-                style: DiagnosticsTreeStyle.errorProperty,
-              ),
-              DiagnosticsProperty<HitTestTarget>(
-                'Target',
-                entry.target,
-                style: DiagnosticsTreeStyle.errorProperty,
-              ),
-            ],
-          ),
-        );
+        _reportDispatchError(exception, stack, event, entry);
       }
     }
+  }
+
+  static void _reportDispatchError(
+    Object exception,
+    StackTrace stack,
+    PointerEvent event,
+    HitTestEntry? entry,
+  ) {
+    FlutterError.reportError(
+      FlutterErrorDetailsForPointerEventDispatcher(
+        exception: exception,
+        stack: stack,
+        library: 'gesture library',
+        context: ErrorDescription(
+          entry == null
+              ? 'while dispatching a non-hit-tested pointer event'
+              : 'while dispatching a pointer event',
+        ),
+        event: event,
+        hitTestEntry: entry,
+        informationCollector: () => <DiagnosticsNode>[
+          DiagnosticsProperty<PointerEvent>(
+            'Event',
+            event,
+            style: DiagnosticsTreeStyle.errorProperty,
+          ),
+          if (entry != null)
+            DiagnosticsProperty<HitTestTarget>(
+              'Target',
+              entry.target,
+              style: DiagnosticsTreeStyle.errorProperty,
+            ),
+        ],
+      ),
+    );
   }
 
   @override // from HitTestTarget

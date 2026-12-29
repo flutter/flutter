@@ -619,3 +619,8 @@ String? findProjectRoot(FileSystem fileSystem, [String? directory]) {
     currentDirectory = currentDirectory.parent;
   }
 }
+
+/// Provides access to [OperatingSystemUtils].
+abstract interface class OperatingSystemUtilsProvider {
+  OperatingSystemUtils get os;
+}

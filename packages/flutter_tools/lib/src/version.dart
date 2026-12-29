@@ -1536,3 +1536,8 @@ bool _isStandardRemote(String remote, {required Platform platform}) {
   }
   return false;
 }
+
+/// Provides access to [FlutterVersion].
+abstract interface class FlutterVersionProvider {
+  FlutterVersion get flutterVersion;
+}

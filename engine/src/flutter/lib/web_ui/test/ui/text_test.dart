@@ -2,6 +2,8 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+import 'dart:typed_data';
+
 import 'package:test/bootstrap/browser.dart';
 import 'package:test/test.dart';
 import 'package:ui/src/engine.dart';
@@ -96,6 +98,41 @@ void testMain() {
       expect(await matchImage(tofuImage, noMidImage), isFalse);
       expect(await matchImage(onlyTofuImage, emptyImage), isFalse);
       expect(await matchImage(unassignedTofuImage, emptyImage), isFalse);
+    });
+
+    // Regression test for https://github.com/flutter/flutter/issues/40936.
+    test('adjacent spans with identical background paint without seam', () async {
+      final builder = ui.ParagraphBuilder(ui.ParagraphStyle(fontFamily: 'Ahem', fontSize: 14.5));
+      for (final text in <String>['A', 'B']) {
+        builder.pushStyle(
+          ui.TextStyle(
+            color: const ui.Color(0x00000000),
+            background: ui.Paint()..color = const ui.Color(0xFFFF0000),
+          ),
+        );
+        builder.addText(text);
+        builder.pop();
+      }
+      final ui.Paragraph paragraph = builder.build()
+        ..layout(const ui.ParagraphConstraints(width: 1000));
+      addTearDown(paragraph.dispose);
+
+      final recorder = ui.PictureRecorder();
+      ui.Canvas(recorder)
+        ..drawRect(
+          const ui.Rect.fromLTWH(0, 0, 40, 20),
+          ui.Paint()..color = const ui.Color(0xFFFFFFFF),
+        )
+        ..drawParagraph(paragraph, ui.Offset.zero);
+      final ui.Picture picture = recorder.endRecording();
+      addTearDown(picture.dispose);
+      final ui.Image image = await picture.toImage(40, 20);
+      addTearDown(image.dispose);
+      final ByteData bytes = (await image.toByteData())!;
+
+      // Ahem glyphs are 1em wide, so the spans meet at x = 14.5; one background
+      // draw for both avoids an anti-aliased seam at pixel x = 14.
+      expect(bytes.getUint32((14 + 7 * image.width) * 4), 0xFF0000FF);
     });
 
     // Regression test for https://github.com/flutter/flutter/issues/193695

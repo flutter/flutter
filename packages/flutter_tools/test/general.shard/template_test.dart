@@ -48,10 +48,10 @@ void main() {
 
   group('template image directory', () {
     const flutterRoot = '/flutter';
-    const templatePathProvider = TemplatePathProvider(flutterRoot: flutterRoot);
+    const templateLocator = TemplateLocator(flutterRoot: flutterRoot);
 
     test(
-      'templatePathProvider.imageDirectory returns parent template directory if passed null name',
+      'templateLocator.imageDirectory returns parent template directory if passed null name',
       () async {
         final fileSystem = MemoryFileSystem.test();
         final logger = BufferLogger.test();
@@ -79,13 +79,13 @@ void main() {
 }
 ''');
         expect(
-          (await templatePathProvider.imageDirectory(null, fileSystem, logger)).path,
+          (await templateLocator.imageDirectory(null, fileSystem, logger)).path,
           fileSystem.path.absolute('flutter_template_images', 'templates'),
         );
       },
     );
 
-    test('templatePathProvider.imageDirectory returns the directory containing the `name` template directory', () async {
+    test('templateLocator.imageDirectory returns the directory containing the `name` template directory', () async {
       final fileSystem = MemoryFileSystem.test();
       final logger = BufferLogger.test();
       final String packageConfigPath = fileSystem.path.join(
@@ -111,7 +111,7 @@ void main() {
 }
 ''');
       expect(
-        (await templatePathProvider.imageDirectory('app', fileSystem, logger)).path,
+        (await templateLocator.imageDirectory('app', fileSystem, logger)).path,
         fileSystem.path.absolute('flutter_template_images', 'templates', 'app'),
       );
     });

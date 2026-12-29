@@ -260,3 +260,8 @@ class FakePlatform extends Platform {
   @override
   String localeName;
 }
+
+/// Provides access to [Platform].
+abstract interface class PlatformProvider {
+  Platform get platform;
+}

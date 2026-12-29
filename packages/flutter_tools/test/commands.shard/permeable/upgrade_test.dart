@@ -18,6 +18,7 @@ import 'package:flutter_tools/src/runner/flutter_command.dart';
 import 'package:flutter_tools/src/version.dart';
 
 import '../../src/common.dart';
+import '../../src/contexts.dart';
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart';
 import '../../src/test_flutter_command_runner.dart';
@@ -85,14 +86,13 @@ void main() {
       logger = BufferLogger.test();
       processManager = FakeProcessManager.empty();
       final ToolContext toolContext = createToolContext();
-      fakeCommandRunner = FakeUpgradeCommandRunner(
+      final UpgradeCommandContext upgradeContext = TestUpgradeCommandContext(
         featureFlags: TestFeatureFlags(),
         toolContext: toolContext,
       );
-      realCommandRunner = UpgradeCommandRunner(
-        featureFlags: TestFeatureFlags(),
-        toolContext: toolContext,
-      )..workingDirectory = getFlutterRoot();
+      fakeCommandRunner = FakeUpgradeCommandRunner(context: upgradeContext);
+      realCommandRunner = UpgradeCommandRunner(context: upgradeContext)
+        ..workingDirectory = getFlutterRoot();
       fakeCommandRunner.willHaveUncommittedChanges = false;
     });
 
@@ -218,8 +218,10 @@ void main() {
 
         final DateTime now = DateTime.now().subtract(const Duration(minutes: 25));
         fakeCommandRunner = FakeUpgradeCommandRunner(
-          featureFlags: TestFeatureFlags(),
-          toolContext: createToolContext(systemClock: SystemClock.fixed(now)),
+          context: TestUpgradeCommandContext(
+            featureFlags: TestFeatureFlags(),
+            toolContext: createToolContext(systemClock: SystemClock.fixed(now)),
+          ),
         )..remoteVersion = latestVersion;
 
         processManager.addCommands(<FakeCommand>[
@@ -270,8 +272,10 @@ void main() {
       final now = DateTime.now();
       final DateTime before = now.subtract(const Duration(minutes: 25));
       fakeCommandRunner = FakeUpgradeCommandRunner(
-        featureFlags: TestFeatureFlags(),
-        toolContext: createToolContext(systemClock: SystemClock.fixed(now)),
+        context: TestUpgradeCommandContext(
+          featureFlags: TestFeatureFlags(),
+          toolContext: createToolContext(systemClock: SystemClock.fixed(now)),
+        ),
       )..remoteVersion = latestVersion;
 
       processManager.addCommands(<FakeCommand>[
@@ -575,19 +579,18 @@ void main() {
         flutterVersion: flutterVersion,
         processManagerOverride: FakeProcessManager.any(),
       );
-      final firstPhaseCommandRunner =
-          FakeUpgradeCommandRunner(
-              featureFlags: TestFeatureFlags(),
-              toolContext: firstPhaseToolContext,
-            )
-            ..alreadyUpToDate = false
-            ..remoteVersion = latestVersion
-            ..workingDirectory = 'workingDirectory/aaa/bbb';
+      final firstPhaseContext = TestUpgradeCommandContext(
+        featureFlags: TestFeatureFlags(),
+        toolContext: firstPhaseToolContext,
+      );
+      final firstPhaseCommandRunner = FakeUpgradeCommandRunner(context: firstPhaseContext)
+        ..alreadyUpToDate = false
+        ..remoteVersion = latestVersion
+        ..workingDirectory = 'workingDirectory/aaa/bbb';
 
       final CommandRunner<void> firstPhaseRunner = createTestCommandRunner(
         UpgradeCommand(
-          featureFlags: TestFeatureFlags(),
-          toolContext: firstPhaseToolContext,
+          context: firstPhaseContext,
           verboseHelp: false,
           commandRunner: firstPhaseCommandRunner,
         ),
@@ -602,19 +605,18 @@ void main() {
         flutterVersion: latestVersion,
         processManagerOverride: FakeProcessManager.any(),
       );
-      final secondPhaseCommandRunner =
-          FakeUpgradeCommandRunner(
-              featureFlags: TestFeatureFlags(),
-              toolContext: secondPhaseToolContext,
-            )
-            ..alreadyUpToDate = false
-            ..remoteVersion = latestVersion
-            ..workingDirectory = 'workingDirectory/aaa/bbb';
+      final secondPhaseContext = TestUpgradeCommandContext(
+        featureFlags: TestFeatureFlags(),
+        toolContext: secondPhaseToolContext,
+      );
+      final secondPhaseCommandRunner = FakeUpgradeCommandRunner(context: secondPhaseContext)
+        ..alreadyUpToDate = false
+        ..remoteVersion = latestVersion
+        ..workingDirectory = 'workingDirectory/aaa/bbb';
 
       final CommandRunner<void> secondPhaseRunner = createTestCommandRunner(
         UpgradeCommand(
-          featureFlags: TestFeatureFlags(),
-          toolContext: secondPhaseToolContext,
+          context: secondPhaseContext,
           verboseHelp: false,
           commandRunner: secondPhaseCommandRunner,
         ),
@@ -784,13 +786,13 @@ void main() {
             persistentToolState: PersistentToolState.test(directory: tempDir, logger: logger),
             processManager: fakeProcessManager,
           );
-          final fakeRunner = FakeUpgradeCommandRunner(
+          final upgradeContext = TestUpgradeCommandContext(
             featureFlags: TestFeatureFlags(),
             toolContext: toolContext,
           );
+          final fakeRunner = FakeUpgradeCommandRunner(context: upgradeContext);
           final upgradeCommand = UpgradeCommand(
-            featureFlags: TestFeatureFlags(),
-            toolContext: toolContext,
+            context: upgradeContext,
             verboseHelp: false,
             commandRunner: fakeRunner,
           );
@@ -813,7 +815,7 @@ void main() {
 }
 
 class FakeUpgradeCommandRunner extends UpgradeCommandRunner {
-  FakeUpgradeCommandRunner({required super.featureFlags, required super.toolContext});
+  FakeUpgradeCommandRunner({required super.context});
 
   bool willHaveUncommittedChanges = false;
   bool alreadyUpToDate = false;

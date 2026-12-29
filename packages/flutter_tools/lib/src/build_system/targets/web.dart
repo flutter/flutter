@@ -39,7 +39,8 @@ import 'localizations.dart';
 import 'native_assets.dart';
 
 const String _kBundledFallbackRobotoFamily = 'Roboto';
-const String _kBundledFallbackRobotoAsset = 'fonts/fallback/Roboto-Regular.ttf';
+const String _kBundledFallbackRobotoFilename = 'Roboto-VariableFont_wdth,wght.ttf';
+const String _kBundledFallbackRobotoAsset = 'fonts/fallback/$_kBundledFallbackRobotoFilename';
 const String _kFontManifestJsonFile = 'FontManifest.json';
 const String _kLegacyWebDeprecationWarning =
     'dart:html, dart:js, and legacy JS interop libraries are deprecated and planned for removal '
@@ -47,7 +48,7 @@ const String _kLegacyWebDeprecationWarning =
     'package:web and dart:js_interop.';
 
 /// Generates an entry point for a web target.
-// Keep this in sync with build_runner/resident_web_runner.dart
+// Keep this in sync with isolated/web_flutter_device.dart
 class WebEntrypointTarget extends Target {
   const WebEntrypointTarget({this.templateRenderer = const MustacheTemplateRenderer()});
 
@@ -1278,7 +1279,6 @@ class WebReleaseBundle extends Target {
     final FileSystem fileSystem = environment.fileSystem;
     environment.outputDir.createSync(recursive: true);
     final Directory outputDir = environment.resolvedOutputDir;
-    final Directory projectDir = environment.resolvedProjectDir;
     final compiledFiles = <File>[
       for (final Dart2WebTarget target in compileTargets) ...target.buildFiles(environment),
     ];
@@ -1347,30 +1347,77 @@ class WebReleaseBundle extends Target {
       );
     }
 
-    final Directory webResources = projectDir.childDirectory('web');
+    _copyWebResources(environment, outputDirectory);
+  }
+
+  /// Copies non-templated files from `web/` into the build output directory,
+  /// throwing a [ToolExit] before copying if any file would overwrite a
+  /// generated Flutter asset.
+  void _copyWebResources(Environment environment, Directory assetsDirectory) {
+    final FileSystem fileSystem = environment.fileSystem;
+    final Directory outputDir = environment.resolvedOutputDir;
+    final Directory webResources = environment.resolvedProjectDir.childDirectory('web');
+    const templatedWebFiles = <String>{'index.html', 'flutter_bootstrap.js'};
+
     final List<File> inputResourceFiles = webResources.existsSync()
         ? webResources.listSync(recursive: true).whereType<File>().toList()
-        : <File>[];
+        : const <File>[];
+    final resourcesToCopy = <(File, String)>[];
+    for (final inputFile in inputResourceFiles) {
+      final String relativePath = fileSystem.path.relative(inputFile.path, from: webResources.path);
+      if (!templatedWebFiles.contains(relativePath)) {
+        resourcesToCopy.add((inputFile, relativePath));
+      }
+    }
+
+    if (resourcesToCopy.isEmpty) {
+      environment.depFileService.writeToFile(
+        const Depfile(<File>[], <File>[]),
+        environment.buildDir.childFile('web_resources.d'),
+        writeEmpty: true,
+      );
+      return;
+    }
+
+    final String Function(String) normalizeKey =
+        (environment.platform.isWindows || environment.platform.isMacOS)
+        ? (String path) => path.toLowerCase()
+        : (String path) => path;
+
+    final generatedAssets = <String, String>{};
+    for (final File asset in assetsDirectory.listSync(recursive: true).whereType<File>()) {
+      final String relativePath = fileSystem.path.relative(asset.path, from: outputDir.path);
+      generatedAssets[normalizeKey(relativePath)] = relativePath;
+    }
+
+    final collisions = <String>[];
+    for (final (_, String relativePath) in resourcesToCopy) {
+      final String? generatedAsset = generatedAssets[normalizeKey(relativePath)];
+      if (generatedAsset != null) {
+        collisions.add('  ${fileSystem.path.join('web', relativePath)} -> $generatedAsset');
+      }
+    }
+    if (collisions.isNotEmpty) {
+      collisions.sort();
+      throwToolExit(
+        'Web resources would overwrite generated Flutter assets:\n'
+        '${collisions.join('\n')}\n'
+        'Rename or remove these files in web/ and rebuild.',
+      );
+    }
 
     // Copy other resource files out of web/ directory.
     final copiedInputResourceFiles = <File>[];
     final outputResourcesFiles = <File>[];
-    for (final inputFile in inputResourceFiles) {
-      final String relativePath = fileSystem.path.relative(inputFile.path, from: webResources.path);
-      if (relativePath == 'index.html' || relativePath == 'flutter_bootstrap.js') {
-        // Skip these, these are handled by the templated file target.
-        continue;
-      }
+    for (final (File inputFile, String relativePath) in resourcesToCopy) {
       final File outputFile = fileSystem.file(fileSystem.path.join(outputDir.path, relativePath));
-      if (!outputFile.parent.existsSync()) {
-        outputFile.parent.createSync(recursive: true);
-      }
+      outputFile.parent.createSync(recursive: true);
       copiedInputResourceFiles.add(inputFile);
       outputResourcesFiles.add(outputFile);
       inputFile.copySync(outputFile.path);
     }
     final resourceFile = Depfile(copiedInputResourceFiles, outputResourcesFiles);
-    depfileService.writeToFile(
+    environment.depFileService.writeToFile(
       resourceFile,
       environment.buildDir.childFile('web_resources.d'),
       writeEmpty: true,
@@ -1423,7 +1470,7 @@ class WebReleaseBundle extends Target {
         'txt',
         'third_party',
         'fonts',
-        'Roboto-Regular.ttf',
+        _kBundledFallbackRobotoFilename,
       ),
     );
     if (!sourceRobotoFont.existsSync()) {
@@ -1433,7 +1480,12 @@ class WebReleaseBundle extends Target {
     manifestJson.add(<String, Object>{
       'family': _kBundledFallbackRobotoFamily,
       'fonts': <Map<String, String>>[
-        <String, String>{'asset': _kBundledFallbackRobotoAsset},
+        <String, String>{
+          'asset': _kBundledFallbackRobotoAsset,
+          // Expose the variable weight range for browser FontFace descriptors
+          // (WebFontCollection); EngineFontCollection reads `fvar` directly.
+          'weight': '100 900',
+        },
       ],
     });
     fontManifestFile.parent.createSync(recursive: true);
