@@ -260,6 +260,52 @@ void main() {
     expect(signals.addedSignals, isNot(contains(ProcessSignal.sigusr1)));
   });
 
+  for (final reuse in <bool>[true, false]) {
+    final operation = reuse ? 'reuseApplication' : 'startTest';
+    test('cancels log streaming after the failure screenshot if $operation throws', () async {
+      final device = ScreenshotDevice();
+      fakeDeviceManager.attachedDevices = <Device>[device];
+      fileSystem.file('lib/main.dart').createSync(recursive: true);
+      fileSystem.file('test_driver/main_test.dart').createSync(recursive: true);
+      fileSystem.file('pubspec.yaml').createSync();
+
+      final failure = Exception('Failed to run driver');
+      final screenshotsAtCancellation = <int>[];
+      final service = CapturingDriverService()
+        ..onReuseApplication = () {
+          throw failure;
+        }
+        ..onStartTest = () async {
+          throw failure;
+        }
+        ..onCancel = () {
+          screenshotsAtCancellation.add(device.screenshots.length);
+          if (!reuse) {
+            // A cleanup failure must not hide the original error.
+            throw Exception('Failed to cancel log subscription');
+          }
+        };
+      final command = DriveCommand(
+        context: createDriveContext(),
+        flutterDriverFactory: CapturingFlutterDriverFactory(service),
+      );
+
+      await expectLater(
+        createCommandRunner(command).run(<String>[
+          'drive',
+          '--no-pub',
+          '--screenshot',
+          'screenshots',
+          if (reuse) '--use-existing-app=http://localhost:8181' else '--keep-app-running',
+        ]),
+        throwsA(same(failure)),
+      );
+      expect(service.lastSpec, reuse ? isNull : isNotNull);
+      expect(screenshotsAtCancellation, <int>[1]);
+      expect(service.stopped, isFalse);
+    });
+  }
+
   test('takes screenshot and rethrows on drive exception', () async {
     final command = DriveCommand(
       context: createDriveContext(applicationPackageFactory: _FakeApplicationPackageFactory()),
@@ -1034,6 +1080,10 @@ class FakeDriverService extends Fake implements DriverService {
 }
 
 class CapturingDriverService extends Fake implements DriverService {
+  void Function()? onReuseApplication;
+  Future<int> Function()? onStartTest;
+  void Function()? onCancel;
+  bool stopped = false;
   Device? device;
   File? applicationBinary;
   Map<String, Object>? platformArgs;
@@ -1064,16 +1114,24 @@ class CapturingDriverService extends Fake implements DriverService {
     DebuggingOptions debuggingOptions,
   ) async {
     this.device = device;
+    onReuseApplication?.call();
   }
 
   @override
   Future<int> startTest(String testFile, DriveTestSpecification spec) async {
     lastSpec = spec;
-    return 0;
+    return await onStartTest?.call() ?? 0;
   }
 
   @override
-  Future<void> stop({String? userIdentifier}) async {}
+  Future<void> stop({String? userIdentifier}) async {
+    stopped = true;
+  }
+
+  @override
+  Future<void> cancelLogSubscription() async {
+    onCancel?.call();
+  }
 }
 
 class FailingFakeFlutterDriverFactory extends Fake implements FlutterDriverFactory {
