@@ -650,7 +650,7 @@ class _TreeSliverState<T> extends State<TreeSliver<T>>
 
   final Map<TreeSliverNode<T>, _AnimationRecord> _currentAnimationForParent =
       <TreeSliverNode<T>, _AnimationRecord>{};
-  final Map<UniqueKey, TreeSliverNodesAnimation> _activeAnimations =
+  Map<UniqueKey, TreeSliverNodesAnimation> _activeAnimations =
       <UniqueKey, TreeSliverNodesAnimation>{};
 
   @override
@@ -846,7 +846,8 @@ class _TreeSliverState<T> extends State<TreeSliver<T>>
     // The indexes of various child node animations can change constantly based
     // on more nodes being expanded or collapsed. Compile the indexes and their
     // animations keys each time we build with an updated active node list.
-    _activeAnimations.clear();
+    // Hit testing can still use the previous layout until the next frame.
+    _activeAnimations = <UniqueKey, TreeSliverNodesAnimation>{};
     for (final TreeSliverNode<T> node in _currentAnimationForParent.keys) {
       final _AnimationRecord animationRecord = _currentAnimationForParent[node]!;
       final int leadingChildIndex = _activeNodes.indexOf(node) + 1;
@@ -944,7 +945,10 @@ class _TreeSliverState<T> extends State<TreeSliver<T>>
         case true:
           // Expanding
           _unpackActiveNodes();
-          controller.forward();
+          // onNodeToggle may have removed this node and disposed its controller.
+          if (_currentAnimationForParent[node]?.controller == controller) {
+            controller.forward();
+          }
         case false:
           // Collapsing
           controller.reverse();

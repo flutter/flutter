@@ -1234,6 +1234,64 @@ void main() {
     expect(<int>[builds, layouts, tester.binding.transientCallbackCount], <int>[0, 0, 0]);
   });
 
+  testWidgets('TreeSliver skips animation segments beyond the laid out children', (
+    WidgetTester tester,
+  ) async {
+    final controller = TreeSliverController();
+    final tree = List<TreeSliverNode<String>>.generate(
+      100,
+      (int i) => TreeSliverNode<String>(
+        'Row $i',
+        children: <TreeSliverNode<String>>[TreeSliverNode<String>('Child $i')],
+      ),
+    );
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: Opacity(
+          opacity: 0.0,
+          child: CustomScrollView(
+            slivers: <Widget>[TreeSliver<String>(tree: tree, controller: controller)],
+          ),
+        ),
+      ),
+    );
+    controller.toggleNode(tree[80]);
+    controller.toggleNode(tree[90]);
+    await tester.pump();
+    expect(find.text('Row 0').hitTestable(), findsOneWidget);
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('TreeSliver allows removing the last root during expansion', (
+    WidgetTester tester,
+  ) async {
+    final controller = TreeSliverController();
+    final tree = <TreeSliverNode<String>>[
+      TreeSliverNode<String>(
+        'Root',
+        children: <TreeSliverNode<String>>[TreeSliverNode<String>('Child')],
+      ),
+    ];
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: CustomScrollView(
+          slivers: <Widget>[
+            TreeSliver<String>(
+              tree: tree,
+              controller: controller,
+              onNodeToggle: (TreeSliverNode<Object?> node) => tree.clear(),
+            ),
+          ],
+        ),
+      ),
+    );
+    controller.toggleNode(tree.single);
+    await tester.pumpAndSettle();
+    expect(find.text('Root'), findsNothing);
+  });
+
   testWidgets('TreeSliver can handle rapid taps while collapsing', (WidgetTester tester) async {
     // Regression test for https://github.com/flutter/flutter/issues/170757.
     final controller = TreeSliverController();
@@ -1310,6 +1368,8 @@ void main() {
     expect(tester.getRect(find.text('alpha')).contains(position), isTrue);
     expect(find.text('Second').hitTestable(), findsOneWidget);
     await tester.tapAt(position);
+    // Another pointer can arrive before the next layout.
+    expect(find.text('Second').hitTestable(), findsOneWidget);
     await tester.pumpAndSettle();
 
     expect(parent.isExpanded, isTrue);

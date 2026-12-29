@@ -331,6 +331,13 @@ class RenderTreeSliver extends RenderSliverVariedExtentList {
     animationIndices.insert(0, -1);
     int trailingIndex = indexOf(child);
     for (final int parentIndex in animationIndices.reversed) {
+      if (child == null) {
+        break;
+      }
+      // An offscreen parent can have no laid-out children in this segment.
+      if (parentIndex >= trailingIndex) {
+        continue;
+      }
       Rect? clip;
       if (parentIndex >= 0) {
         // These clip rects deliberately mirror paint(); changes to its clip
