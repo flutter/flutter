@@ -81,6 +81,27 @@ void main() {
       expect(parent.children, isEmpty);
     });
 
+    // Regression test for https://github.com/flutter/flutter/issues/199565.
+    testWidgets('Detaching clears the context.', (WidgetTester tester) async {
+      final BuildContext context = await setupWidget(tester);
+      final node = FocusNode();
+      addTearDown(node.dispose);
+      final FocusAttachment attachment = node.attach(context);
+      attachment.reparent(parent: tester.binding.focusManager.rootScope);
+      expect(node.context, equals(context));
+
+      attachment.detach();
+      expect(node.context, isNull);
+
+      // Detaching an attachment that was already replaced leaves the context
+      // of the newer attachment alone.
+      final FocusAttachment newAttachment = node.attach(context);
+      attachment.detach();
+      expect(node.context, equals(context));
+      newAttachment.detach();
+      expect(node.context, isNull);
+    });
+
     testWidgets('Geometry is transformed properly.', (WidgetTester tester) async {
       final focusNode1 = FocusNode(debugLabel: 'Test Node 1');
       addTearDown(focusNode1.dispose);

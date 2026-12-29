@@ -1355,6 +1355,25 @@ void main() {
       expect(FocusManager.instance.rootScope.descendants, hasLength(2));
     });
 
+    // Regression test for https://github.com/flutter/flutter/issues/199565.
+    testWidgets('An external node does not keep the context of a removed Focus', (
+      WidgetTester tester,
+    ) async {
+      final node = FocusNode();
+      addTearDown(node.dispose);
+      final GlobalKey key = GlobalKey();
+
+      await tester.pumpWidget(Focus(key: key, focusNode: node, child: Container()));
+      expect(node.context, equals(key.currentContext));
+
+      await tester.pumpWidget(Container());
+      expect(node.context, isNull);
+
+      // The node can be used again by another Focus widget.
+      await tester.pumpWidget(Focus(key: key, focusNode: node, child: Container()));
+      expect(node.context, equals(key.currentContext));
+    });
+
     testWidgets('Focus widgets set Semantics information about focus', (WidgetTester tester) async {
       final GlobalKey<TestFocusState> key = GlobalKey();
 

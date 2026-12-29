@@ -236,6 +236,10 @@ class FocusAttachment {
       _node._manager?._markDetached(_node);
       _node._parent?._removeChild(_node);
       _node._attachment = null;
+      // Don't keep the context alive: it's often a defunct element by now, and
+      // holding on to it would retain the whole removed subtree for as long as
+      // the node lives.
+      _node._context = null;
       assert(
         !_node.hasPrimaryFocus,
         'Node ${_node.debugLabel ?? _node} still has primary focus while being detached.',
@@ -632,6 +636,9 @@ class FocusNode with DiagnosticableTreeMixin, ChangeNotifier {
   ///
   /// This is typically the context for the widget that is being focused, as it
   /// is used to determine the bounds of the widget.
+  ///
+  /// This is null if the node has not been attached yet, or after it has been
+  /// detached with [FocusAttachment.detach].
   BuildContext? get context => _context;
   BuildContext? _context;
 
