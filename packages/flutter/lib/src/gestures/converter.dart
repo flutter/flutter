@@ -19,19 +19,16 @@ export 'events.dart' show PointerEvent;
 // in framework is a workaround before [PointerEventConverter] is moved to embedders.
 // https://github.com/flutter/flutter/issues/30454
 int _synthesiseDownButtons(int buttons, PointerDeviceKind kind) {
-  switch (kind) {
-    case PointerDeviceKind.mouse:
-    case PointerDeviceKind.trackpad:
-      return buttons;
-    case PointerDeviceKind.touch:
-    case PointerDeviceKind.stylus:
-    case PointerDeviceKind.invertedStylus:
-      return buttons == 0 ? kPrimaryButton : buttons;
-    case PointerDeviceKind.unknown:
+  return switch (kind) {
+    PointerDeviceKind.mouse || PointerDeviceKind.trackpad => buttons,
+    PointerDeviceKind.touch ||
+    PointerDeviceKind.stylus ||
+    PointerDeviceKind.invertedStylus ||
+    PointerDeviceKind.unknown =>
       // We have no information about the device but we know we never want
       // buttons to be 0 when the pointer is down.
-      return buttons == 0 ? kPrimaryButton : buttons;
-  }
+      buttons == 0 ? kPrimaryButton : buttons,
+  };
 }
 
 /// Signature for a callback that returns the device pixel ratio of a
