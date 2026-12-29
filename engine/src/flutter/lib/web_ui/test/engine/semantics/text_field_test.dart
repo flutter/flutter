@@ -211,7 +211,7 @@ void testMain() {
     });
 
     test('renders a disabled text field', () {
-      createTextFieldSemantics(isEnabled: false, value: 'hello');
+      createTextFieldSemantics(isEnabled: ui.Tristate.isFalse, value: 'hello');
       expectSemanticsTree(owner(), '''<sem><input /></sem>''');
       final SemanticsObject node = owner().debugSemanticsTree![0]!;
       final textFieldRole = node.semanticRole! as SemanticTextField;
@@ -221,6 +221,25 @@ void testMain() {
       // A disabled field is never focused, so its value has to come from
       // semantics for screen readers to read it.
       expect(inputElement.value, 'hello');
+    });
+
+    test('can focus a multi-line field when its enabled state is removed', () {
+      final SemanticsObject node = createTextFieldSemantics(
+        value: 'hello',
+        isEnabled: ui.Tristate.isFalse,
+        isMultiline: true,
+      );
+      final DomHTMLElement textArea = (node.semanticRole! as SemanticTextField).editableElement;
+      expect(textArea.hasAttribute('disabled'), isTrue);
+
+      createTextFieldSemantics(
+        value: 'hello',
+        isEnabled: ui.Tristate.none,
+        isFocused: true,
+        isMultiline: true,
+      );
+      expect(textArea.hasAttribute('disabled'), isFalse);
+      expect(domDocument.activeElement, textArea);
     });
 
     test('updates the value of a field that is not being edited', () {
@@ -1394,7 +1413,7 @@ SemanticsObject createTextFieldSemantics({
   required String value,
   String label = '',
   String? hint,
-  bool isEnabled = true,
+  ui.Tristate isEnabled = ui.Tristate.isTrue,
   bool isFocused = false,
   bool isMultiline = false,
   bool isObscured = false,
@@ -1411,7 +1430,7 @@ SemanticsObject createTextFieldSemantics({
     hint: hint,
     value: value,
     flags: ui.SemanticsFlags(
-      isEnabled: isEnabled ? ui.Tristate.isTrue : ui.Tristate.none,
+      isEnabled: isEnabled,
       isTextField: true,
       isFocused: isFocused ? ui.Tristate.isTrue : ui.Tristate.isFalse,
       isMultiline: isMultiline,

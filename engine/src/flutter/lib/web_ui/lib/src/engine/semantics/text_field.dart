@@ -415,7 +415,7 @@ class SemanticTextField extends SemanticRole {
       ..height = '${semanticsObject.rect!.height}px';
 
     if (semanticsObject.hasFocus) {
-      if (domDocument.activeElement != editableElement && semanticsObject.isEnabled) {
+      if (domDocument.activeElement != editableElement && !_isDisabled) {
         semanticsObject.owner.addOneTimePostUpdateCallback(() {
           editableElement.focusWithoutScroll();
         });
@@ -491,8 +491,10 @@ class SemanticTextField extends SemanticRole {
     }
   }
 
+  bool get _isDisabled => semanticsObject.enabledState() == EnabledState.disabled;
+
   void _updateEnabledState() {
-    (editableElement as DomElementWithDisabledProperty).disabled = !semanticsObject.isEnabled;
+    (editableElement as DomElementWithDisabledProperty).disabled = _isDisabled;
   }
 
   /// Whether an autofill group owns the autofill-related attributes of this
