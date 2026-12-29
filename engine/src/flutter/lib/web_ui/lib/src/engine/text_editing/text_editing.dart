@@ -759,11 +759,9 @@ class EngineAutofillForm {
         style
           ..top = '0'
           ..left = '0'
-          // On iOS, a tap or a long press on an input element has native effects
-          // that cannot be prevented, like showing the keyboard. There, password
-          // managers mostly rely on the autofill service of the system, which does
-          // not need the fields to get pointer events.
-          ..pointerEvents = isIosSafari ? 'none' : 'auto'
+          // Password managers consider a field that does not get pointer events
+          // to be covered by whatever is behind it.
+          ..pointerEvents = 'auto'
           // Show the cursor that the framework has set on the view.
           ..cursor = 'inherit';
         geometry.applyToDomElement(element);

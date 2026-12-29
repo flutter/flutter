@@ -4612,6 +4612,22 @@ Future<void> testMain() async {
       expect(prerenderedForms, isEmpty);
     });
 
+    test('can be registered while one of its fields is focused', () {
+      // For example, because the field has autofocus.
+      focusFirst(visibleLoginFields());
+      final DomHTMLElement focused = testTextEditing.strategy.activeDomElement;
+      final DomHTMLInputElement password = input('current-password');
+      expect(isVisible(password), isFalse);
+
+      register(visibleLoginFields(password: 'secret'));
+
+      expect(formsInDom(), hasLength(1));
+      expect(testTextEditing.strategy.domElement, focused);
+      expect(input('current-password'), password);
+      expect(password.value, 'secret');
+      expect(isVisible(password), isTrue);
+    });
+
     test('is not added again once a field has been focused', () {
       register(loginFields());
       focusFirst(loginFields());
@@ -4838,11 +4854,10 @@ Future<void> testMain() async {
         ui_web.browser.debugOperatingSystemOverride = null;
       });
 
-      test('fields do not get taps, because these have native effects', () {
+      test('fields are visible to password managers', () {
         register(visibleLoginFields());
-        final DomHTMLInputElement password = input('current-password');
-        expect(password.getBoundingClientRect().top, 70);
-        expect(domWindow.getComputedStyle(password).pointerEvents, 'none');
+        expect(isVisible(input('username')), isTrue);
+        expect(isVisible(input('current-password')), isTrue);
       });
 
       test('the focus is not handed to the app', () async {
