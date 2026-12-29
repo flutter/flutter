@@ -81,7 +81,12 @@ void main() {
       expect(parent.children, isEmpty);
     });
 
-    // Regression test for https://github.com/flutter/flutter/issues/199565.
+    // Verifies that FocusAttachment.detach clears FocusNode.context, and that
+    // detaching a stale attachment does not clear the context set by a newer one.
+    //
+    // A FocusNode can outlive the widget it was attached to. If it kept the
+    // context after being detached, it would keep the removed element from being
+    // garbage collected.
     testWidgets('Detaching clears the context.', (WidgetTester tester) async {
       final BuildContext context = await setupWidget(tester);
       final node = FocusNode();

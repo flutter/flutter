@@ -1355,7 +1355,12 @@ void main() {
       expect(FocusManager.instance.rootScope.descendants, hasLength(2));
     });
 
-    // Regression test for https://github.com/flutter/flutter/issues/199565.
+    // Verifies that removing a Focus widget clears the context of a FocusNode that
+    // is owned outside of the widget, and that the node gets a new context when
+    // another Focus widget uses it.
+    //
+    // The owner may keep the node alive after the widget is removed, so a retained
+    // context would keep the removed element from being garbage collected.
     testWidgets('An external node does not keep the context of a removed Focus', (
       WidgetTester tester,
     ) async {

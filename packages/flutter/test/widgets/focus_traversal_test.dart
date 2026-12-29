@@ -3974,6 +3974,38 @@ void main() {
     expect(calledCallback, isTrue);
   });
 
+  // Verifies that RequestFocusAction does not throw when its node is detached,
+  // and that the node receives the focus once it is attached again.
+  //
+  // A detached FocusNode has no context, so there is no widget to scroll into
+  // view, but the focus request itself is still valid and has to be deferred.
+  testWidgets('RequestFocusAction defers the request of a detached node', (
+    WidgetTester tester,
+  ) async {
+    final detachedNode = FocusNode();
+    addTearDown(detachedNode.dispose);
+    final replacementNode = FocusNode();
+    addTearDown(replacementNode.dispose);
+
+    Widget buildFocus(FocusNode node) {
+      return FocusScope(
+        child: Focus(focusNode: node, child: const SizedBox()),
+      );
+    }
+
+    await tester.pumpWidget(buildFocus(detachedNode));
+    await tester.pumpWidget(buildFocus(replacementNode));
+    expect(detachedNode.context, isNull);
+
+    RequestFocusAction().invoke(RequestFocusIntent(detachedNode));
+    await tester.pump();
+    expect(detachedNode.hasPrimaryFocus, isFalse);
+
+    await tester.pumpWidget(buildFocus(detachedNode));
+    await tester.pump();
+    expect(detachedNode.hasPrimaryFocus, isTrue);
+  });
+
   testWidgets('Edge cases for inDirection', (WidgetTester tester) async {
     List<bool?> focus = _createFocusTracker(6);
     final nodes = List<FocusNode>.generate(6, (int index) => FocusNode(debugLabel: 'Node $index'));

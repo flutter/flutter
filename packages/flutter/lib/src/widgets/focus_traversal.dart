@@ -202,6 +202,8 @@ abstract class FocusTraversalPolicy with Diagnosticable {
   /// The default value for [requestFocusCallback].
   /// Requests focus from `node` and ensures the node is visible
   /// by calling [Scrollable.ensureVisible].
+  ///
+  /// If the `node` is not attached to a widget, only the focus is requested.
   static void defaultTraversalRequestFocusCallback(
     FocusNode node, {
     ScrollPositionAlignmentPolicy? alignmentPolicy,
@@ -210,8 +212,14 @@ abstract class FocusTraversalPolicy with Diagnosticable {
     Curve? curve,
   }) {
     node.requestFocus();
+    final BuildContext? context = node.context;
+    if (context == null) {
+      // The node isn't attached to a widget, so there is nothing to scroll to.
+      // The focus request is deferred until the node is attached again.
+      return;
+    }
     Scrollable.ensureVisible(
-      node.context!,
+      context,
       alignment: alignment ?? 1,
       alignmentPolicy: alignmentPolicy ?? ScrollPositionAlignmentPolicy.explicit,
       duration: duration ?? Duration.zero,
