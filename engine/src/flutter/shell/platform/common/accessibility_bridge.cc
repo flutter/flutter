@@ -464,9 +464,13 @@ void AccessibilityBridge::SetBooleanAttributesFromFlutterUpdate(
   // TODO(chunhtai): figure out if there is a node that does not clip overflow.
   node_data.AddBoolAttribute(ax::mojom::BoolAttribute::kClipsChildren,
                              !node.children_in_traversal_order.empty());
-  node_data.AddBoolAttribute(
-      ax::mojom::BoolAttribute::kSelected,
-      flags->is_selected == FlutterTristate::kFlutterTristateTrue);
+  // Only set the attribute on nodes that have a selected state. A node is
+  // considered selectable if the attribute is present, even if it is false.
+  if (flags->is_selected != FlutterTristate::kFlutterTristateNone) {
+    node_data.AddBoolAttribute(
+        ax::mojom::BoolAttribute::kSelected,
+        flags->is_selected == FlutterTristate::kFlutterTristateTrue);
+  }
   node_data.AddBoolAttribute(ax::mojom::BoolAttribute::kEditableRoot,
                              flags->is_text_field && !flags->is_read_only);
   // Mark nodes as line breaking so that screen readers don't
