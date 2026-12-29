@@ -206,7 +206,7 @@ class PageController extends ScrollController {
     assert(_debugCheckPageControllerAttached());
     final position = this.position as _PagePosition;
     if (position._cachedPage != null) {
-      position._cachedPage = page.toDouble();
+      position._updateCachedPage(page.toDouble());
       return Future<void>.value();
     }
 
@@ -230,7 +230,7 @@ class PageController extends ScrollController {
     assert(_debugCheckPageControllerAttached());
     final position = this.position as _PagePosition;
     if (position._cachedPage != null) {
-      position._cachedPage = page.toDouble();
+      position._updateCachedPage(page.toDouble());
       return;
     }
 
@@ -354,6 +354,29 @@ class _PagePosition extends ScrollPositionWithSingleContext implements PageMetri
   // be retrieved by `getPageFromPixels`, so we need to cache the page
   // for use when resizing the viewport to non-zero next time.
   double? _cachedPage;
+
+  // Changes the page to restore when the viewport is resized to non-zero, for
+  // a jumpToPage or animateToPage call while the viewport has a zero-size.
+  //
+  // A running page animation or fling would move away from that page once the
+  // viewport is restored, so it stops on its next tick.
+  void _updateCachedPage(double page) {
+    _cachedPage = page;
+    switch (activity) {
+      case final _PageBallisticScrollActivity activity:
+        activity._superseded = true;
+      case final _PageDrivenScrollActivity activity:
+        activity._superseded = true;
+    }
+  }
+
+  // The velocity that [PageScrollPhysics] uses to choose the target page,
+  // instead of the velocity of the simulation.
+  //
+  // It is set while a fling restarts after the page extent changed, so that
+  // converting the velocity to the new page extent does not alone choose
+  // another page.
+  double? _targetPageVelocity;
 
   @override
   Future<void> ensureVisible(
@@ -672,6 +695,10 @@ class _PageBallisticScrollActivity extends BallisticScrollActivity {
   final double? _minPage;
   final double? _maxPage;
 
+  // Whether a newer page request replaced this fling while the viewport had a
+  // zero-size. See [_PagePosition._updateCachedPage].
+  bool _superseded = false;
+
   @override
   void applyNewDimensions() {
     if (delegate case final _PagePosition position
@@ -704,6 +731,16 @@ class _PageBallisticScrollActivity extends BallisticScrollActivity {
         position.goBallistic(super.velocity);
         return;
       }
+      // The restarted simulation uses the converted velocity, but the target
+      // page is chosen with the velocity the fling had before the page extent
+      // changed, as it would be without the change.
+      position._targetPageVelocity = super.velocity;
+      try {
+        super.applyNewDimensions();
+      } finally {
+        position._targetPageVelocity = null;
+      }
+      return;
     }
     super.applyNewDimensions();
   }
@@ -719,6 +756,9 @@ class _PageBallisticScrollActivity extends BallisticScrollActivity {
 
   @override
   bool applyMoveTo(double value) {
+    if (_superseded) {
+      return false;
+    }
     if (delegate case final _PagePosition position) {
       return super.applyMoveTo(position._convertPixels(value, _pageExtent, _initialPageOffset));
     }
@@ -753,8 +793,15 @@ class _PageDrivenScrollActivity extends DrivenScrollActivity {
   final double _pageExtent;
   final double _initialPageOffset;
 
+  // Whether a newer page request replaced this animation while the viewport
+  // had a zero-size. See [_PagePosition._updateCachedPage].
+  bool _superseded = false;
+
   @override
   bool applyMoveTo(double value) {
+    if (_superseded) {
+      return false;
+    }
     if (delegate case final _PagePosition position) {
       return super.applyMoveTo(position._convertPixels(value, _pageExtent, _initialPageOffset));
     }
@@ -833,9 +880,12 @@ class PageScrollPhysics extends ScrollPhysics {
 
   double _getTargetPixels(ScrollMetrics position, Tolerance tolerance, double velocity) {
     double page = _getPage(position);
-    if (velocity < -tolerance.velocity) {
+    final double targetVelocity = position is _PagePosition
+        ? position._targetPageVelocity ?? velocity
+        : velocity;
+    if (targetVelocity < -tolerance.velocity) {
       page -= 0.5;
-    } else if (velocity > tolerance.velocity) {
+    } else if (targetVelocity > tolerance.velocity) {
       page += 0.5;
     }
     return _getPixels(position, page.roundToDouble());

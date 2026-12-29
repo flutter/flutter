@@ -1718,6 +1718,114 @@ void main() {
     expect(controller.offset, greaterThan(corrected));
   });
 
+  for (final call in <String>['none', 'jumpToPage', 'animateToPage']) {
+    testWidgets('Collapsing the viewport during animateToPage (call while collapsed: $call)', (
+      WidgetTester tester,
+    ) async {
+      final controller = PageController();
+      addTearDown(controller.dispose);
+      Widget build(double width) {
+        return Directionality(
+          textDirection: TextDirection.ltr,
+          child: Align(
+            alignment: Alignment.topLeft,
+            child: SizedBox(
+              width: width,
+              height: 600.0,
+              child: PageView.builder(
+                controller: controller,
+                physics: const ClampingScrollPhysics(),
+                itemCount: 20,
+                itemBuilder: (BuildContext context, int index) => Text('Page $index'),
+              ),
+            ),
+          ),
+        );
+      }
+
+      await tester.pumpWidget(build(800.0));
+      unawaited(
+        controller.animateToPage(8, duration: const Duration(seconds: 1), curve: Curves.linear),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+
+      await tester.pumpWidget(build(0.0));
+      await tester.pump(const Duration(milliseconds: 16));
+      await tester.pump(const Duration(milliseconds: 16));
+      switch (call) {
+        case 'jumpToPage':
+          controller.jumpToPage(1);
+        case 'animateToPage':
+          unawaited(
+            controller.animateToPage(
+              1,
+              duration: const Duration(milliseconds: 300),
+              curve: Curves.linear,
+            ),
+          );
+      }
+
+      // The viewport comes back before the first animation would finish.
+      await tester.pumpWidget(build(800.0));
+      await tester.pumpAndSettle();
+
+      // A newer request replaces the first animation, otherwise it resumes.
+      expect(controller.page, call == 'none' ? 8.0 : 1.0);
+    });
+  }
+
+  testWidgets('Updating viewportFraction during a page snap does not choose another page', (
+    WidgetTester tester,
+  ) async {
+    Widget build(PageController controller) {
+      return Directionality(
+        textDirection: TextDirection.ltr,
+        child: Align(
+          alignment: Alignment.topLeft,
+          child: SizedBox(
+            width: 800.0,
+            height: 600.0,
+            child: PageView.builder(
+              controller: controller,
+              padEnds: false,
+              itemCount: 20,
+              itemBuilder: (BuildContext context, int index) => Text('Page $index'),
+            ),
+          ),
+        ),
+      );
+    }
+
+    Future<PageController> flingFromPage4() async {
+      final controller = PageController(viewportFraction: 0.5, initialPage: 4);
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(build(controller));
+      await tester.fling(find.byType(PageView), const Offset(-370.0, 0.0), 2960.0);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 80));
+      return controller;
+    }
+
+    // Without a resize, the fling settles on page 5.
+    final PageController unchanged = await flingFromPage4();
+    await tester.pumpAndSettle();
+    expect(unchanged.page, 5.0);
+
+    await tester.pumpWidget(const SizedBox());
+    final PageController oldController = await flingFromPage4();
+    expect(oldController.page, inExclusiveRange(5.0, 5.5));
+
+    // padEnds is false, so the last page offset changes and the snap restarts.
+    // The restart converts the velocity to the larger pages, which alone must
+    // not send it to page 6.
+    final newController = PageController(viewportFraction: 0.8, initialPage: 4);
+    addTearDown(newController.dispose);
+    await tester.pumpWidget(build(newController));
+    await tester.pumpAndSettle();
+    expect(newController.page, 5.0);
+  });
+
   testWidgets('PageView large viewportFraction can scroll to the last page and snap', (
     WidgetTester tester,
   ) async {
