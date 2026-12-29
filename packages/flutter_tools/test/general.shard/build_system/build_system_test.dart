@@ -553,6 +553,123 @@ void main() {
     expect(called, 1);
   });
 
+  test('Target with missing depfile reruns when a depfile input changes during build', () async {
+    final fileSystem = MemoryFileSystem();
+    final environment = Environment.test(
+      fileSystem.currentDirectory,
+      artifacts: Artifacts.test(),
+      featureFlags: TestFeatureFlags(),
+      processManager: FakeProcessManager.any(),
+      fileSystem: fileSystem,
+      logger: BufferLogger.test(),
+    );
+    final BuildSystem buildSystem = setUpBuildSystem(fileSystem);
+    final File input = fileSystem.file('b.txt')..writeAsStringSync('old');
+    final File output = fileSystem.file('a.txt');
+    var called = 0;
+    final target = TestTarget((Environment environment) async {
+      final String content = input.readAsStringSync();
+      output.writeAsStringSync(content);
+      environment.buildDir
+          .childFile('example.d')
+          .writeAsStringSync('${output.path}: ${input.path}');
+      if (called == 0) {
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+        input.writeAsStringSync('new');
+      }
+      called += 1;
+    })..depfiles = const <String>['example.d'];
+
+    await buildSystem.build(target, environment);
+    expect(output.readAsStringSync(), 'old');
+    expect(called, 1);
+
+    await buildSystem.build(target, environment);
+    expect(output.readAsStringSync(), 'new');
+    expect(called, 2);
+
+    await buildSystem.build(target, environment);
+    expect(called, 2);
+  });
+
+  test('Target with missing depfile reruns when a static input changes during build', () async {
+    final BuildSystem buildSystem = setUpBuildSystem(fileSystem);
+    final File staticInput = fileSystem.file('static.txt')..writeAsStringSync('old');
+    final File output = fileSystem.file('a.txt');
+    var called = 0;
+    final target =
+        TestTarget((Environment environment) async {
+            final String content = staticInput.readAsStringSync();
+            output.writeAsStringSync(content);
+            environment.buildDir
+                .childFile('example.d')
+                .writeAsStringSync('${output.path}: ${staticInput.path}');
+            if (called == 0) {
+              staticInput.writeAsStringSync('new');
+            }
+            called += 1;
+          })
+          ..inputs = const <Source>[Source.pattern('{PROJECT_DIR}/static.txt')]
+          ..depfiles = const <String>['example.d'];
+
+    await buildSystem.build(target, environment);
+    expect(output.readAsStringSync(), 'old');
+    expect(called, 1);
+
+    await buildSystem.build(target, environment);
+    expect(output.readAsStringSync(), 'new');
+    expect(called, 2);
+
+    await buildSystem.build(target, environment);
+    expect(called, 2);
+  });
+
+  test(
+    'Incremental build with missing depfile reruns when a depfile input changes during build',
+    () async {
+      final fileSystem = MemoryFileSystem();
+      final environment = Environment.test(
+        fileSystem.currentDirectory,
+        artifacts: Artifacts.test(),
+        featureFlags: TestFeatureFlags(),
+        processManager: FakeProcessManager.any(),
+        fileSystem: fileSystem,
+        logger: BufferLogger.test(),
+      );
+      final BuildSystem buildSystem = setUpBuildSystem(fileSystem);
+      final File input = fileSystem.file('b.txt')..writeAsStringSync('old');
+      final File output = fileSystem.file('a.txt');
+      var called = 0;
+      final target = TestTarget((Environment environment) async {
+        final String content = input.readAsStringSync();
+        output.writeAsStringSync(content);
+        environment.buildDir
+            .childFile('example.d')
+            .writeAsStringSync('${output.path}: ${input.path}');
+        if (called == 0) {
+          await Future<void>.delayed(const Duration(milliseconds: 5));
+          input.writeAsStringSync('new');
+        }
+        called += 1;
+      })..depfiles = const <String>['example.d'];
+
+      final BuildResult firstResult = await buildSystem.buildIncremental(target, environment, null);
+      expect(output.readAsStringSync(), 'old');
+      expect(called, 1);
+
+      final BuildResult secondResult = await buildSystem.buildIncremental(
+        target,
+        environment,
+        firstResult,
+      );
+      expect(output.readAsStringSync(), 'new');
+      expect(called, 2);
+
+      await buildSystem.buildIncremental(target, environment, secondResult);
+      expect(called, 2);
+    },
+  );
+
   test('output directory is an input to the build', () async {
     final environmentA = Environment.test(
       fileSystem.currentDirectory,

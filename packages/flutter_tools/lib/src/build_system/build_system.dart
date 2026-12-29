@@ -1046,6 +1046,12 @@ class _BuildInstance {
         updateGraph();
         return succeeded;
       }
+      // When a depfile is missing, pre-hash any statically declared inputs
+      // before clearing them so edits made during target.build() are caught
+      // on the next run.
+      if (node.missingDepfile) {
+        fileCache.diffFileList(node.inputs);
+      }
       // Clear old inputs. These will be replaced with new inputs/outputs
       // after the target is run. In the case of a runtime skip, each list
       // must be empty to ensure the previous outputs are purged.
@@ -1054,10 +1060,12 @@ class _BuildInstance {
 
       // Check if we can skip via runtime dependencies.
       final bool runtimeSkip = await node.target.canSkip(environment);
+      DateTime? buildStartTime;
       if (runtimeSkip) {
         logger.printTrace('Skipping target: ${node.target.name}');
         skipped = true;
       } else {
+        buildStartTime = DateTime.now();
         logger.printTrace('${node.target.name}: Starting due to ${node.invalidatedReasons}');
         await node.target.build(environment);
         logger.printTrace('${node.target.name}: Complete');
@@ -1067,8 +1075,26 @@ class _BuildInstance {
 
       // If we were missing the depfile, resolve input files after executing the
       // target so that all file hashes are up to date on the next run.
+      // Skip inputs already hashed before target.build() and any depfile input
+      // modified after buildStartTime so edits during the build trigger a rerun.
       if (node.missingDepfile) {
-        fileCache.diffFileList(node.inputs);
+        final inputsToHash = <File>[];
+        for (final File input in node.inputs) {
+          if (fileCache.currentAssetKeys.containsKey(input.path)) {
+            continue;
+          }
+          if (buildStartTime != null) {
+            try {
+              if (input.existsSync() && input.lastModifiedSync().isAfter(buildStartTime)) {
+                continue;
+              }
+            } on FileSystemException {
+              continue;
+            }
+          }
+          inputsToHash.add(input);
+        }
+        fileCache.diffFileList(inputsToHash);
       }
 
       // Always update hashes for output files.
