@@ -1,7 +1,7 @@
 {
   "reorderItemToStart": "Барои оғоз ҳаракат диҳед",
   "reorderItemToEnd": "Барои анҷом ҳаракат диҳед",
-  "reorderItemUp": "Кӯчонидан",
+  "reorderItemUp": "Ба боло кӯчонидан",
   "reorderItemDown": "Ба поён кӯчонидан",
   "reorderItemLeft": "Ба чап кӯчонидан",
   "reorderItemRight": "Ба рост кӯчонидан",
@@ -9,7 +9,7 @@
   "noResultsFound": "Ягон натиҷа ёфт нашуд",
   "copyButtonLabel": "Нусхабардорӣ",
   "cutButtonLabel": "Буриш",
-  "lookUpButtonLabel": "Ҷустҷӯкунӣ",
+  "lookUpButtonLabel": "Ҷустуҷӯкунӣ",
   "searchWebButtonLabel": "Ҷустуҷӯи Веб",
   "shareButtonLabel": "Мубодила кардан",
   "pasteButtonLabel": "Гузоштан",
