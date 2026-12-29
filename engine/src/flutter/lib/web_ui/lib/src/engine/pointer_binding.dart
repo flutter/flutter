@@ -775,9 +775,13 @@ mixin _WheelEventListenerMixin on _BaseAdapter {
 
     ui.PointerDeviceKind kind = ui.PointerDeviceKind.mouse;
     int deviceId = _mouseDeviceId;
+    int buttons = event.buttons!.toInt();
     if (_isTrackpadEvent(event)) {
       kind = ui.PointerDeviceKind.trackpad;
       deviceId = _trackpadDeviceId;
+      // Pressed buttons belong to the mouse device. The trackpad device only
+      // scrolls, so it is never down.
+      buttons = 0;
     }
 
     // Flutter only supports pixel scroll delta. Convert deltaMode values
@@ -838,7 +842,7 @@ mixin _WheelEventListenerMixin on _BaseAdapter {
         device: deviceId,
         physicalX: offset.dx * _view.devicePixelRatio,
         physicalY: offset.dy * _view.devicePixelRatio,
-        buttons: event.buttons!.toInt(),
+        buttons: buttons,
         pressure: 1.0,
         pressureMax: 1.0,
         scale: math.exp(-deltaY / 200),
@@ -854,7 +858,7 @@ mixin _WheelEventListenerMixin on _BaseAdapter {
         device: deviceId,
         physicalX: offset.dx * _view.devicePixelRatio,
         physicalY: offset.dy * _view.devicePixelRatio,
-        buttons: event.buttons!.toInt(),
+        buttons: buttons,
         pressure: 1.0,
         pressureMax: 1.0,
         scrollDeltaX: deltaX,
