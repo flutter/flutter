@@ -843,7 +843,11 @@ script name by name and in order), so the builds' table has the suites of
 both builds' types. Everything -- what `ninja` with no target builds, which
 is this builder's build -- has a Windows host's contents
 (`build_defs/dist/everything.bzl`: the host's common files, the Windows
-shell's group, and `gen_snapshot.exe` under that name). And the command
+shell's group, and `gen_snapshot.exe` under that name), and the builds'
+table has the build's install of it while the builder file is GN's still:
+the converter gives every CI build that names no ninja target its install,
+whichever of the two its file gives it to, so that a machine can try the
+install before the file says `--bazel`. And the command
 `run_tests.py` runs for a build directory is a Windows host's there: its
 tests' strategy names the machine alone, because Bazel on Windows has no
 sandbox and ends a command that names one, and on a bot it makes no

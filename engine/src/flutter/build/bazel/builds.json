@@ -4963,7 +4963,7 @@
         "build_directory": "ci/host_debug_unopt",
         "config": "windows_host_debug_unopt",
         "unsupported": [],
-        "install": null,
+        "install": "//engine/src/flutter/ci/builders:windows_host_debug_unopt",
         "ninja_targets": [],
         "ninja_targets_not_built": [],
         "ninja_targets_tested": [],

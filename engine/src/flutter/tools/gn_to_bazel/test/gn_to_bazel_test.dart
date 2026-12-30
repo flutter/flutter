@@ -13426,7 +13426,7 @@ test_suite(
       // tools/gn --bazel would refuse on the bot. A build with no ninja
       // targets (ninja's default, everything) gets an install of everything
       // (build_defs/dist/everything.bzl), as the Mac's test and simulator
-      // builds need.
+      // builds need; one still under GN (ci/host_gn) has it too.
       final Map<String, BuilderConfig> loaded = configs(<String, String>{
         'linux_host_engine.json':
             '''
@@ -13468,8 +13468,8 @@ test_suite(
       expect(everything.isEverythingInstalled, isTrue);
       expect(
         builds.singleWhere((BuilderBuild b) => b.name == 'ci/host_gn').isEverythingInstalled,
-        isFalse,
-        reason: 'a build still under GN gets no install of everything',
+        isTrue,
+        reason: 'a build still under GN has its install of everything too, to be tried',
       );
       // `run_tests.py --type binaries` names the test executables among the
       // build's ninja targets, as the executable step of the GN form did.
@@ -13511,7 +13511,39 @@ test_suite(
       final gnBuild =
           linux.singleWhere((Object? b) => (b! as Map<String, Object?>)['name'] == 'ci/host_gn')!
               as Map<String, Object?>;
-      expect(gnBuild['install'], isNull);
+      expect(gnBuild['install'], '//engine/src/flutter/ci/builders:host_gn');
+    });
+
+    test('a CI build of everything has its install under GN and under Bazel alike', () {
+      // The install is what `tools/gn --bazel` will run for the build, so
+      // a build whose file still gives it to GN has it too, and a machine
+      // can try it first (the Windows probe lays the test builder's). Not
+      // a build that names a target, nor one with no configuration, nor a
+      // developer's (local_engine.json), which the tool reads through the
+      // local engine's manifest.
+      final Map<String, BuilderConfig> loaded = configs(<String, String>{
+        'linux_host_engine.json':
+            '''
+{"builds": [
+  ${build('ci/host_default', '--target-dir ci/host_default --runtime-mode release --no-rbe --bazel', <String>[])},
+  ${build('ci/host_gn', '--target-dir ci/host_gn --runtime-mode release --rbe --no-goma', <String>[])},
+  ${build('ci/host_fancy_gn', '--target-dir ci/host_fancy_gn --runtime-mode release --fancy --rbe', <String>[])},
+  ${build('ci/host_tools', '--target-dir ci/host_tools --runtime-mode release --rbe', <String>['flutter/tools/font_subset'])}
+]}''',
+        'local_engine.json':
+            '''
+{"builds": [
+  ${build('linux/host_release', '--runtime-mode release --no-stripped --rbe --no-goma', <String>[])}
+]}''',
+      });
+      final List<BuilderBuild> builds = builderBuilds(loaded);
+      bool installed(String name) =>
+          builds.singleWhere((BuilderBuild b) => b.name == name).isEverythingInstalled;
+      expect(installed('ci/host_default'), isTrue);
+      expect(installed('ci/host_gn'), isTrue);
+      expect(installed('ci/host_fancy_gn'), isFalse, reason: 'no configuration');
+      expect(installed('ci/host_tools'), isFalse, reason: 'it names a target');
+      expect(installed('linux/host_release'), isFalse, reason: "a developer's build");
     });
 
     test('a standalone builder file is one build, read as a builder file of that build', () {

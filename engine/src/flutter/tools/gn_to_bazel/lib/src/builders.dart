@@ -1174,19 +1174,19 @@ final class BuilderBuild {
       '${embedderApiTypes.join(',')} ${binaryTests.join(',')} ${scriptTests.join(',')} '
       '${embedderApiTests.join(';')} ${otherTests.join(';')}';
 
-  /// Whether this is a CI build under Bazel (`--bazel` among its flags)
-  /// that names no ninja target -- GN's default target, everything (the
-  /// Mac's test builds and iOS simulator builds) -- which gets an install
-  /// of everything (build_defs/dist/everything.bzl: what the root group
-  /// lays out, by platform), since the recipe's later steps read the
-  /// directory as GN leaves it. A build still under GN (clang-tidy's) or a
-  /// developer's build of everything (local_engine.json) gets none: the
-  /// tool reads the local engine's manifest instead.
+  /// Whether this is a CI build that names no ninja target -- GN's default
+  /// target, everything (the Mac's test builds and iOS simulator builds,
+  /// the Windows test builder's) -- which gets an install of everything
+  /// (build_defs/dist/everything.bzl: what the root group lays out, by
+  /// platform), since the recipe's later steps read the directory as GN
+  /// leaves it. A build whose file still gives it to GN has the install
+  /// too: it is what `tools/gn --bazel` will run for the build, and a
+  /// machine can try it before the file says `--bazel` (the Windows probe
+  /// lays the test builder's beside GN's directory). A developer's build
+  /// of everything (local_engine.json) gets none: the tool reads the local
+  /// engine's manifest instead.
   bool get isEverythingInstalled =>
-      ninjaTargets.isEmpty &&
-      unsupported.isEmpty &&
-      gn.contains('--bazel') &&
-      !file.startsWith('local_engine');
+      ninjaTargets.isEmpty && unsupported.isEmpty && !file.startsWith('local_engine');
 
   /// Whether this is a build of everything with no tests (the developer's
   /// builds of local_engine.json): it gets no install and no suite, so it
@@ -1913,10 +1913,10 @@ String buildersBuildFile(
         );
         continue;
       }
-      // GN's default target: the whole build, which the flutter tool reads
-      // where Bazel builds it, through the root package's local engine
-      // manifest; no install. Its tests (the Mac's test builds name no
-      // target) get their suite.
+      // GN's default target in a developer's build, or in one with no
+      // configuration: the whole build, which the flutter tool reads where
+      // Bazel builds it, through the root package's local engine manifest;
+      // no install. Its tests, if it has any, get their suite.
       out.writeln(
         "#   ninja's default target, everything: "
         'bazel build --config=${build.configName} //engine/src/flutter:local_engine',
