@@ -706,8 +706,8 @@ the lock file, and fails where a step of CI, with Bazel's default, would
 rewrite it). The
 build's `download_bazelisk` brings bazelisk, as
 on the other hosts. The step goes when the last Windows build has gone to
-Bazel: the six host builds have (below), and the Android builders' Windows
-`gen_snapshot` is on trial.
+Bazel: the six host builds and the Android builders' six have (below); the
+two that are left are the test builders' own.
 
 The builder's last test steps are the port's real ones. The first:
 `bazel_ci.py test --rbe --experimental_convenience_symlinks=ignore -c dbg`
@@ -1101,13 +1101,14 @@ there on. No presubmit takes what the arm64 builds upload, and none runs
 it: no test builder of a presubmit is an arm64 Windows machine. What a
 presubmit shows of those three is that they build, and what their archives
 hold beside GN's (below); a program of theirs has not been started. The
-Android builders' Windows `gen_snapshot` (`windows_android_aot_engine.json`)
-and the test builders' own builds are GN's; the first is on trial (below).
+Android builders' Windows `gen_snapshot` (`windows_android_aot_engine.json`,
+six builds) is the builders' own under Bazel as well (further down). The
+test builders' own builds are GN's.
 
 **The trial of a build that ships** is how each of the six came there,
-and how the others will: a test step of `Windows windows_unopt`, right
-after the probe, `windows_trial.py --builder-file <file> --build <name>
---budget <seconds>`.
+and the Android builders' six after them: a test step of `Windows
+windows_unopt`, right after the probe, `windows_trial.py --builder-file
+<file> --build <name> --budget <seconds>`.
 Neither of the two can fail the build, and the recipe stops at the first
 test that does; so what they report comes before the tests that can -- GN's
 own, with a test of upstream's that fails now and then, and the port's real
@@ -1256,8 +1257,9 @@ the profile build and 6,656 in 20.4 million in the release build,
 each section in GN's place. Those trials left the builder when the builder
 file gave the three builds to Bazel.
 
-**The Android builders' `gen_snapshot.exe` is on trial now**
-(`windows_android_aot_engine.json`: six builds, each one ninja target,
+**The Android builders' `gen_snapshot.exe` is the builders' own under
+Bazel too** (`windows_android_aot_engine.json`: six builds, each one ninja
+target,
 `archive_win_gen_snapshot` -- the program an Android application is compiled
 with on a Windows machine, zipped). GN's own record of the six says what
 they are. A stage of the probe asked GN for it (23 December): for each of
@@ -1288,12 +1290,25 @@ order with GN's modes and the licence byte for byte; the program is for
 GN's machine -- x64, and x86 for 32-bit arm -- with no export and GN's nine
 imported DLLs, and 512 bytes smaller than GN's (4,844,032 for 4,844,544 and
 4,130,816 for 4,131,328), in its read-only data alone, as `gen_snapshot.exe`
-is in the host builds' archives. On trial now: `ci\android_profile_x64` and
-`ci\android_profile`, the CPU and the mode those two did not have. Unlike
-the arm64 host builds' archives, these are used in a presubmit: Windows
-builders build Android applications with them
+is in the host builds' archives. Tried next: `ci\android_profile_x64` and
+`ci\android_profile`, the CPU and the mode those two did not have.
+Both built the first time as well (29 December), in 477.0 and 127.8
+seconds, each with its 1,060 compiles on the workers and none from the
+cache, and with the first pair's findings: GN's two entries in GN's order
+with GN's modes and the licence byte for byte; the program for GN's
+machine, with no export and GN's nine imported DLLs, and 512 bytes smaller
+than GN's in its read-only data alone (5,543,424 for 5,543,936 and
+4,739,584 for 4,740,096).
+The other two, `ci\android_profile_arm64` and
+`ci\android_release_x64`, were not tried one by one: each has a CPU and a
+mode that had built. Then the builder file gave the six to Bazel -- each
+says `--no-rbe --bazel --bazel-rbe` where it said `--rbe` and asks the sync
+for bazelisk, as the host builds' files do -- and the trials left the
+builder. Unlike the arm64 host builds' archives, these are used in a
+presubmit: Windows builders build Android applications with them
 (`Windows build_android_host_app_with_module_aar` fetches all six). A trial
-holds an archive against GN's and starts nothing of it.
+held an archive against GN's and started nothing of it: the program first
+runs where those builders compile an application with it.
 
 The x64 debug build's trial ran in six presubmits
 with one result: GN's entries and modes in every archive, 30 of the 36

@@ -4510,7 +4510,9 @@
           "--runtime-mode",
           "profile",
           "--android",
-          "--rbe"
+          "--no-rbe",
+          "--bazel",
+          "--bazel-rbe"
         ],
         "build_directory": "ci/android_profile",
         "config": "windows_android_profile",
@@ -4539,7 +4541,9 @@
           "profile",
           "--android",
           "--android-cpu=arm64",
-          "--rbe"
+          "--no-rbe",
+          "--bazel",
+          "--bazel-rbe"
         ],
         "build_directory": "ci/android_profile_arm64",
         "config": "windows_android_profile_arm64",
@@ -4568,7 +4572,9 @@
           "profile",
           "--android",
           "--android-cpu=x64",
-          "--rbe"
+          "--no-rbe",
+          "--bazel",
+          "--bazel-rbe"
         ],
         "build_directory": "ci/android_profile_x64",
         "config": "windows_android_profile_x64",
@@ -4596,7 +4602,9 @@
           "--runtime-mode",
           "release",
           "--android",
-          "--rbe"
+          "--no-rbe",
+          "--bazel",
+          "--bazel-rbe"
         ],
         "build_directory": "ci/android_release",
         "config": "windows_android_release",
@@ -4625,7 +4633,9 @@
           "release",
           "--android",
           "--android-cpu=arm64",
-          "--rbe"
+          "--no-rbe",
+          "--bazel",
+          "--bazel-rbe"
         ],
         "build_directory": "ci/android_release_arm64",
         "config": "windows_android_release_arm64",
@@ -4654,7 +4664,9 @@
           "release",
           "--android",
           "--android-cpu=x64",
-          "--rbe"
+          "--no-rbe",
+          "--bazel",
+          "--bazel-rbe"
         ],
         "build_directory": "ci/android_release_x64",
         "config": "windows_android_release_x64",

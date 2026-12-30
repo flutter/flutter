@@ -145,6 +145,27 @@ snapshot DLL carries the source files' names as the x64 one does, in 1,536
 bytes less. Nothing an arm64 build makes has been started: no presubmit
 builder is an arm64 Windows machine.
 
+The Android builders' Windows archives (`android-<cpu>-<mode>/windows-x64.zip`:
+the `gen_snapshot.exe` an Android application is compiled with on a Windows
+machine, and its licence) were held against GN's the same way before their
+builder file gave the six builds to Bazel: four of the six, each as a
+presubmit builds it, among them every CPU and both modes. Each archive has
+GN's two entries in GN's order with GN's modes, the licence byte for byte.
+The program is for GN's machine -- x64, and x86 in the archive for 32-bit
+arm -- exports nothing, imports GN's nine DLLs and is 512 bytes smaller
+than GN's.
+
+Those 512 bytes are in every `gen_snapshot.exe` of a Windows build that
+was held against GN's, and they are the depth of a build directory. The
+program holds the paths of 161 of the Dart VM's source files as the
+compiler was given them, relative to the directory the build runs in:
+GN's is three directories below the sources' root (`out/ci/<build>`), the
+wrapped Dart build's two (`out/bazel`; `docs/wrapped_gn_builds.md`), so
+each path has one `../` less -- 483 bytes. That was read in the two
+programs of an arm64 host build's archives, whose 17,785 strings are
+otherwise the same but for the PDB's name and directory. A file laid out
+in blocks of 512 bytes shows the 483 as one block of its read-only data.
+
 The GTK bundle places every header the copy `publish_headers_linux` lays
 into `flutter_linux/` at its build-directory path -- GN's `foreach` over
 `get_target_outputs(":publish_headers_linux")` with `destination =

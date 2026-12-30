@@ -530,27 +530,27 @@ build:ios_debug_sim_unopt_arm64 --compilation_mode=dbg --//engine/src/flutter/co
 # The same configuration as mac_host_debug_unopt_arm64.json's ci/host_debug_unopt_arm64, above.
 
 # windows_android_aot_engine.json: ci\android_profile
-#   --target-dir ci/android_profile --runtime-mode profile --android --rbe
+#   --target-dir ci/android_profile --runtime-mode profile --android --no-rbe --bazel --bazel-rbe
 build:windows_android_profile --compilation_mode=opt --//engine/src/flutter/common:runtime_mode=profile --platforms=//engine/src/flutter/build/bazel/toolchains:android_arm_profile --//engine/src/flutter/build/bazel:lto --//engine/src/flutter/build/bazel:stripped=false
 
 # windows_android_aot_engine.json: ci\android_profile_arm64
-#   --target-dir ci/android_profile_arm64 --runtime-mode profile --android --android-cpu=arm64 --rbe
+#   --target-dir ci/android_profile_arm64 --runtime-mode profile --android --android-cpu=arm64 --no-rbe --bazel --bazel-rbe
 build:windows_android_profile_arm64 --compilation_mode=opt --//engine/src/flutter/common:runtime_mode=profile --platforms=//engine/src/flutter/build/bazel/toolchains:android_arm64_profile --//engine/src/flutter/build/bazel:lto --//engine/src/flutter/build/bazel:stripped=false
 
 # windows_android_aot_engine.json: ci\android_profile_x64
-#   --target-dir ci/android_profile_x64 --runtime-mode profile --android --android-cpu=x64 --rbe
+#   --target-dir ci/android_profile_x64 --runtime-mode profile --android --android-cpu=x64 --no-rbe --bazel --bazel-rbe
 build:windows_android_profile_x64 --compilation_mode=opt --//engine/src/flutter/common:runtime_mode=profile --platforms=//engine/src/flutter/build/bazel/toolchains:android_x64_profile --//engine/src/flutter/build/bazel:lto --//engine/src/flutter/build/bazel:stripped=false
 
 # windows_android_aot_engine.json: ci\android_release
-#   --target-dir ci/android_release --runtime-mode release --android --rbe
+#   --target-dir ci/android_release --runtime-mode release --android --no-rbe --bazel --bazel-rbe
 build:windows_android_release --compilation_mode=opt --//engine/src/flutter/common:runtime_mode=release --platforms=//engine/src/flutter/build/bazel/toolchains:android_arm_release --//engine/src/flutter/build/bazel:lto --//engine/src/flutter/build/bazel:stripped=false
 
 # windows_android_aot_engine.json: ci\android_release_arm64
-#   --target-dir ci/android_release_arm64 --runtime-mode release --android --android-cpu=arm64 --rbe
+#   --target-dir ci/android_release_arm64 --runtime-mode release --android --android-cpu=arm64 --no-rbe --bazel --bazel-rbe
 build:windows_android_release_arm64 --compilation_mode=opt --//engine/src/flutter/common:runtime_mode=release --platforms=//engine/src/flutter/build/bazel/toolchains:android_arm64_release --//engine/src/flutter/build/bazel:lto --//engine/src/flutter/build/bazel:stripped=false
 
 # windows_android_aot_engine.json: ci\android_release_x64
-#   --target-dir ci/android_release_x64 --runtime-mode release --android --android-cpu=x64 --rbe
+#   --target-dir ci/android_release_x64 --runtime-mode release --android --android-cpu=x64 --no-rbe --bazel --bazel-rbe
 build:windows_android_release_x64 --compilation_mode=opt --//engine/src/flutter/common:runtime_mode=release --platforms=//engine/src/flutter/build/bazel/toolchains:android_x64_release --//engine/src/flutter/build/bazel:lto --//engine/src/flutter/build/bazel:stripped=false
 
 # windows_arm_host_engine.json: ci\host_debug_arm64

@@ -9,11 +9,10 @@
     windows_trial.py --builder-file flutter/ci/builders/<file>.json --build "<name>"
 
 A Windows build that ships an engine is GN's until it has been tried here
-(ci/builders/windows_*.json: the host builds have been, the Android
-builds' gen_snapshot is on trial). Before one of them is given to Bazel, this
-script does on a Windows CI machine what that builder would then do, and
-holds the result against what GN's builder really uploaded for the same
-commit:
+(ci/builders/windows_*.json: the host builds have been, and the Android
+builds' gen_snapshot). Before one of them is given to Bazel, this script
+does on a Windows CI machine what that builder would then do, and holds
+the result against what GN's builder really uploaded for the same commit:
 
   * It reads the build from its builder file, by name, and gives its flags
     the form a Bazel build's have there: `--rbe` becomes `--no-rbe --bazel

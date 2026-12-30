@@ -90,6 +90,24 @@ UNSUPPORTED = {
 }
 BUILDS = [HOST_DEBUG_UNOPT, HOST_DEBUG, HOST_DEBUG_NO_PREBUILT, UNSUPPORTED]
 
+# The Windows builds that upload archives, all of them Bazel's: the three
+# of windows_host_engine.json, the three of windows_arm_host_engine.json and
+# the six of windows_android_aot_engine.json.
+WINDOWS_BUILDS_THAT_SHIP = (
+    'ci\\host_debug',
+    'ci\\host_profile',
+    'ci\\host_release',
+    'ci\\host_debug_arm64',
+    'ci\\host_profile_arm64',
+    'ci\\host_release_arm64',
+    'ci\\android_profile',
+    'ci\\android_profile_arm64',
+    'ci\\android_profile_x64',
+    'ci\\android_release',
+    'ci\\android_release_arm64',
+    'ci\\android_release_x64',
+)
+
 # A Windows machine's build, as the table has windows_host_engine.json's.
 WINDOWS_HOST_DEBUG = {
     'file': 'windows_host_engine.json',
@@ -1666,13 +1684,12 @@ class RealTableTest(unittest.TestCase):
         self.assertIs(bazel_ci.rbe_flag(flags + ['--no-goma', '--no-rbe']), False, build['name'])
     self.assertGreater(remote, 10)
     self.assertGreater(local, 0)
-    # A Windows machine's: the three x64 host builds and the three for
-    # arm64, at least.
-    for name in ('ci\\host_debug', 'ci\\host_profile', 'ci\\host_release', 'ci\\host_debug_arm64',
-                 'ci\\host_profile_arm64', 'ci\\host_release_arm64'):
+    # A Windows machine's: the three x64 host builds, the three for arm64
+    # and the Android builders' six, at least.
+    for name in WINDOWS_BUILDS_THAT_SHIP:
       self.assertIn(name, of_windows)
 
-  def test_the_windows_host_builds_are_found_by_the_recipes_flags(self):
+  def test_the_builds_that_ship_are_found_by_the_recipes_flags(self):
     # The recipe hands tools/gn the file's flags, and in a presubmit
     # --no-lto after those that lack it: the same build either way, a
     # presubmit's with its link-time optimization turned off.
@@ -1680,8 +1697,10 @@ class RealTableTest(unittest.TestCase):
     engine_src = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(this))))
     builders = os.path.join(engine_src, 'flutter', 'ci', 'builders')
     files = [
-        os.path.join(builders, name)
-        for name in ('windows_host_engine.json', 'windows_arm_host_engine.json')
+        os.path.join(builders, name) for name in (
+            'windows_host_engine.json', 'windows_arm_host_engine.json',
+            'windows_android_aot_engine.json'
+        )
     ]
     if not os.path.isfile(bazel_ci.builds_table(engine_src)) or not all(map(os.path.isfile, files)):
       self.skipTest('no builds.json or no builder file beside the module')
@@ -1689,12 +1708,7 @@ class RealTableTest(unittest.TestCase):
     for builder_file in files:
       with open(builder_file, encoding='utf-8') as stream:
         of_file.update({build['name']: build['gn'] for build in json.load(stream)['builds']})
-    self.assertEqual(
-        sorted(of_file), [
-            'ci\\host_debug', 'ci\\host_debug_arm64', 'ci\\host_profile', 'ci\\host_profile_arm64',
-            'ci\\host_release', 'ci\\host_release_arm64'
-        ]
-    )
+    self.assertEqual(sorted(of_file), sorted(WINDOWS_BUILDS_THAT_SHIP))
     builds = bazel_ci.load_builds(engine_src, 'windows')
     for name, flags in of_file.items():
       self.assertIn('--bazel', flags, name)
@@ -1709,7 +1723,9 @@ class RealTableTest(unittest.TestCase):
       presubmit = bazel_ci.match_build(builds, as_recipe)
       self.assertEqual((presubmit['name'], presubmit['config']), (name, own['config']))
       # A debug build says --no-lto itself, and the recipe adds no second:
-      # nothing to turn off. The four with ThinLTO have theirs turned off.
+      # nothing to turn off. The four host builds with ThinLTO have theirs
+      # turned off, and so have the six Android builds the default they
+      # ask for, which puts no flag on a Windows compile either way.
       expected = [] if bazel_ci.NO_LTO_FLAG in flags else [bazel_ci.LTO_OFF_OPTION]
       self.assertEqual(presubmit['options'], expected, name)
 
@@ -1737,7 +1753,7 @@ class RealTableTest(unittest.TestCase):
         checked[path.name.split('_')[0]] += 1
     self.assertGreater(checked['linux'], 10)
     self.assertGreater(checked['mac'], 10)
-    self.assertGreaterEqual(checked['windows'], 6)
+    self.assertGreaterEqual(checked['windows'], len(WINDOWS_BUILDS_THAT_SHIP))
 
 
 class RootBazelrcTest(unittest.TestCase):

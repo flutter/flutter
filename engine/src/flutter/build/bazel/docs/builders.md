@@ -176,7 +176,8 @@ have the Android platform of their CPU and mode, as the Mac's have
 and `_x64` forms): their flags are Linux's and their one target is the
 machine's own `gen_snapshot.exe`. An Android build there with any other
 target has no configuration, with its reason in `configs.bazelrc`. CI's six
-host builds are the builders' own under Bazel (`ci.md`). The iOS builds have
+host builds and these six are the builders' own under Bazel (`ci.md`). The
+iOS builds have
 configurations too: `--ios` is the device platform (`ios_arm64`),
 `--simulator` the simulator's of `--simulator-cpu` (`ios_sim_x64` unless
 given, `ios_sim_arm64`), each with its mode (`ci_ios_debug`,
