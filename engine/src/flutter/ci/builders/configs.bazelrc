@@ -582,7 +582,7 @@ build:ci_windows_host_release --compilation_mode=opt --//engine/src/flutter/comm
 build:windows_host_debug_test --compilation_mode=opt --//engine/src/flutter/common:runtime_mode=debug --platforms=//engine/src/flutter/build/bazel/toolchains:windows_x64_debug
 
 # windows_unopt.json: ci\host_debug_unopt
-#   --target-dir ci/host_debug_unopt --runtime-mode debug --unoptimized --prebuilt-dart-sdk --rbe
+#   --target-dir ci/host_debug_unopt --runtime-mode debug --unoptimized --prebuilt-dart-sdk --no-rbe --bazel --bazel-rbe
 build:windows_host_debug_unopt --compilation_mode=dbg --//engine/src/flutter/common:runtime_mode=debug --platforms=//engine/src/flutter/build/bazel/toolchains:windows_x64_debug
 
 # local_engine.json: windows/android_debug_arm64

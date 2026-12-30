@@ -341,10 +341,8 @@ the test for real, and so does the command from `engine/src`.
   builds with Bazel: its `--enable-minimal-linux`, which only
   spares GN's pkg-config on a bot without the desktop's packages, asks for
   what the sysroot-based build has already, and its test runner runs as
-  `run_tests.py --type binaries` as the Mac licenses builder's does);
-  the Windows test builder's own build (`windows_unopt.json`'s
-  `ci\host_debug_unopt`), the last GN build of a Windows machine: the other
-  Windows builders' builds are Bazel's ("Windows", below). The Mac engine
+  `run_tests.py --type binaries` as the Mac licenses builder's does).
+  Every Windows build of CI is Bazel's ("Windows", below). The Mac engine
   builders build this way
   (`mac_host_engine`, `mac_android_aot_engine`, `mac_ios_engine` and
   `_ddm`), and so do the eight standalone Mac test builders that replaced
@@ -633,8 +631,8 @@ the test for real, and so does the command from `engine/src`.
 
 ### Windows
 
-Every Windows build of CI but one builds with Bazel: thirteen of the
-fourteen builds in five builder files.
+Every Windows build of CI builds with Bazel: fourteen builds in five
+builder files.
 
 | Builder file | Builds | What they build |
 | --- | --- | --- |
@@ -642,9 +640,9 @@ fourteen builds in five builder files.
 | `windows_arm_host_engine.json` | `ci\host_debug_arm64`, `ci\host_profile_arm64`, `ci\host_release_arm64` | the same for arm64, on an x64 machine |
 | `windows_android_aot_engine.json` | `ci\android_profile`, `ci\android_release`, and each with `_arm64` and `_x64` | `gen_snapshot.exe` for Android applications, zipped |
 | `windows_host_engine_test.json` | `ci\host_debug_test` | the host's unit tests, which its step runs |
-| `standalone/windows_unopt.json` | `ci\host_debug_unopt` | everything, unoptimized, and its tests: GN's still |
+| `standalone/windows_unopt.json` | `ci\host_debug_unopt` | everything, unoptimized, and its tests, which its steps run |
 
-A Bazel build's file says `--no-rbe --bazel --bazel-rbe` where it said
+Each file says `--no-rbe --bazel --bazel-rbe` where it said
 `--rbe`, and asks the sync for bazelisk (`download_bazelisk`), as the Linux
 and Mac builds' files do. The recipe does what it did under GN: `tools/gn
 <flags>`, with `--no-lto` after them in a presubmit; `ninja -C
@@ -682,24 +680,25 @@ build step before it builds what the install lays. One of the 24,
 builders, whatever the change; it ran in this step under GN and runs in it
 now.
 
-`ci\host_debug_unopt`, the test builder's own build, is GN's: the last GN
-build of a Windows machine. What it needs under Bazel is there. It names no
-ninja target, so its install is the install of everything
+`ci\host_debug_unopt`, the test builder's own build, names no ninja target,
+so its `ninja` lays the install of everything
 (`build_defs/dist/everything.bzl`: the host's common files, the Windows
-shell's group, and `gen_snapshot.exe` under that name), which the builds'
-table has for it while its file is GN's: the converter gives every CI build
-that names no ninja target its install, whichever of the two its file gives
-it to. Its `run_tests.py` step (`--type engine,font-subset`) would run 25
-suites. A bot has laid that install beside GN's directory of the same task:
-1,179 files, every one of them a path that GN's directory has too, and 1,170
-of them of GN's size; the longest of the paths would have 187 characters in
-the builder's own directory. And a bot has run the 25 suites under the
-build's configuration: all pass.
+shell's group, and `gen_snapshot.exe` under that name), and its
+`run_tests.py` step (`--type engine,font-subset`) runs 25 suites: the 24
+and the font subsetter's test. It was the last GN build of a Windows
+machine. Before its file gave it to Bazel a bot laid the install beside
+GN's directory of the same task (the converter gives every CI build that
+names no ninja target its install, whichever of the two its file gives it
+to): 1,179 files, every one of them a path that GN's directory had too,
+and 1,170 of them of GN's size; the longest of the paths has 187
+characters in the builder's own directory. And a bot had run the 25 suites
+under the build's configuration: all passed.
 
 Two more steps of the test builder run Bazel themselves. `Bazel: the
 Windows port's tests and builds` is `bazel_ci.py test --rbe
 --experimental_convenience_symlinks=ignore -c dbg` over 45 labels: 23 of
-the 24 suites; what the builds that upload ship, which those builds build
+the 24 suites, which the build's own step runs too, under the build's
+configuration; what the builds that upload ship, which those builds build
 themselves; and what this step alone runs -- the toolchain's own tests
 (`toolchains/tests:windows_response_file_test`,
 `windows_static_handle_test`, `windows_lto_test`, `windows_snapshot_test`
@@ -707,8 +706,8 @@ and `windows_snapshot_library_test`), the two of the GPU test backends
 (`gl_wrap/tests`), and the small test of the Dart VM over its wrapped build
 (`dart_wrap/tests:dart_vm_smoke_test`). `Tests of the Bazel rules and
 scripts` is the step a Linux builder has (above): `bazel_ci.py test
-//build_defs:tests`. Both follow GN's tests, and fail the builder when they
-fail.
+//build_defs:tests`. Both follow the build's own tests, and fail the builder
+when they fail.
 
 **What is a Windows host's own.** `bazel_ci.py` takes the host's word from
 one function, and `bazel_ci_test.py` runs its Windows branches on every

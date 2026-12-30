@@ -1838,6 +1838,44 @@ class RealTableTest(unittest.TestCase):
     self.assertEqual(sorted(own['tests']['types']), ['engine'])
     self.assertEqual(len(own['tests']['types']['engine']), 24)
 
+  def test_the_test_builders_build_is_found_by_the_recipes_flags(self):
+    # The Windows test builder's own build (standalone/windows_unopt.json)
+    # names no ninja target: its install is the install of everything, and
+    # its step runs run_tests.py's engine and font-subset types, whose
+    # suites the table has. The file does not say --no-lto: a presubmit's
+    # flags are the file's with the word after them, and find the same
+    # build with link-time optimization turned off.
+    this = os.path.abspath(__file__)
+    engine_src = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(this))))
+    builder_file = os.path.join(
+        engine_src, 'flutter', 'ci', 'builders', 'standalone', 'windows_unopt.json'
+    )
+    if not os.path.isfile(bazel_ci.builds_table(engine_src)) or not os.path.isfile(builder_file):
+      self.skipTest('no builds.json or no builder file beside the module')
+    with open(builder_file, encoding='utf-8') as stream:
+      of_file = json.load(stream)
+    self.assertEqual(of_file['name'], 'ci\\host_debug_unopt')
+    self.assertNotIn('targets', of_file['ninja'])
+    flags = of_file['gn']
+    self.assertIn('--bazel', flags)
+    # --no-rbe for the recipe, which then starts no proxy of its own.
+    self.assertIn('--no-rbe', flags)
+    self.assertNotIn('--rbe', flags)
+    self.assertNotIn(bazel_ci.NO_LTO_FLAG, flags)
+    self.assertIs(bazel_ci.rbe_flag(flags), True)
+    builds = bazel_ci.load_builds(engine_src, 'windows')
+    presubmit = flags + [bazel_ci.NO_LTO_FLAG]
+    for as_recipe, options in ((flags, []), (presubmit, [bazel_ci.LTO_OFF_OPTION])):
+      own = bazel_ci.match_build(builds, as_recipe)
+      self.assertEqual((own['name'], own['config'], own['options']),
+                       ('ci\\host_debug_unopt', 'windows_host_debug_unopt', options))
+      self.assertEqual(own['install'], '//engine/src/flutter/ci/builders:windows_host_debug_unopt')
+      # What its step runs: the engine type's 24 programs and the font
+      # subsetter's test.
+      types = own['tests']['types']
+      self.assertEqual(sorted(types), ['engine', 'font-subset'])
+      self.assertEqual((len(types['engine']), len(types['font-subset'])), (24, 1))
+
   def test_every_bazel_build_brings_bazelisk(self):
     # tools/gn --bazel runs the checkout's bazelisk, which the sync fetches
     # for a build whose file asks for it (download_bazelisk) and for no

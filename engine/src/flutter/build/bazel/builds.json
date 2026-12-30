@@ -4958,7 +4958,9 @@
           "debug",
           "--unoptimized",
           "--prebuilt-dart-sdk",
-          "--rbe"
+          "--no-rbe",
+          "--bazel",
+          "--bazel-rbe"
         ],
         "build_directory": "ci/host_debug_unopt",
         "config": "windows_host_debug_unopt",
