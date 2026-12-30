@@ -59,6 +59,15 @@ and what Bazel says of each label in the report. A label that was built
 and passed here on a CI machine moves into the builder's step and off the
 list; one that did not stays here, where it turns no check red.
 
+Then the builder's own build as it would be under Bazel, for as long as its
+builder file gives it to GN (OWN_BUILD): one more command of the same
+script, with the options that run_tests.py's command has for a build
+directory tools/gn --bazel wrote -- the build's configuration among them,
+which the builder's step does not name -- over the suites the builds' table
+has for the build's run_tests.py types and, built and not run, everything:
+what `ninja` with no target builds there. What Bazel says of each label is
+in the report.
+
 Then the resources of a DLL both builds made (RESOURCE_DLLS): what GN's
 toolchain compiled into it with the Windows SDK's resource compiler, beside
 what this build's rule did with llvm-rc, resource by resource.
@@ -2160,6 +2169,76 @@ def suite_counts(output_root, labels):
   return found
 
 
+# The builder's own build, by its name in the builder file and in the
+# builds' table, and the run_tests.py types of its test step. While the
+# file gives the build to GN, the stage runs what the recipe's two steps
+# would run for it under Bazel: `ninja` with no target builds everything
+# (EVERYTHING: the local engine, whose contents such a build's install lays
+# out), and run_tests.py runs the suites the table has for the types --
+# both under the build's configuration. The builder's Bazel step names its
+# labels itself and no configuration; the suites are the same programs.
+OWN_BUILD = 'ci\\host_debug_unopt'
+OWN_BUILD_TYPES = ('engine', 'font-subset')
+EVERYTHING = '//engine/src/flutter:local_engine'
+
+# Seconds for it. With nothing of the configuration in the workers' cache it
+# is four and a half thousand compiles there, and three hundred links and
+# the suites' runs here; one that is cut off leaves what the workers
+# finished in their cache. The stages after this one keep their time: the
+# probe has 45 minutes, and the stages it has besides took about twelve
+# together in a presubmit.
+OWN_BUILD_LIMIT_SECS = 20 * 60
+
+
+def own_build_parameters(engine_src):
+  """bazel_ci.py's parameters for the builder's own build under Bazel, and their labels.
+
+  The options are those of run_tests.py's command for a build directory
+  tools/gn --bazel wrote (bazel_ci.run_tests on a Windows bot): the build's
+  configuration; link-time optimization off where the recipe's --no-lto
+  after the build's flags would turn it off (a presubmit, and flags without
+  the word); the tests' strategy, a Windows host's; no convenience links.
+  Two more are the trial's, as for the labels on trial: --keep_going and
+  --show_result. The labels are the suites of the build's run_tests.py
+  types (OWN_BUILD_TYPES) and, last, everything (EVERYTHING), which
+  `bazel test` builds and does not run.
+
+  Without a trial the parameters are None and the second value says why:
+  the table is not read or has not the one build, the build has no
+  configuration or lacks a type's suites, or its flags are a Bazel build's
+  already -- the builder then runs all this itself.
+  """
+  try:
+    import bazel_ci  # pylint: disable=import-outside-toplevel
+    builds = [
+        build for build in bazel_ci.load_builds(engine_src, 'windows')
+        if build.get('name') == OWN_BUILD
+    ]
+    if len(builds) != 1:
+      return None, 'the table has %d builds named %s' % (len(builds), OWN_BUILD)
+    build = builds[0]
+    flags = build.get('gn') or []
+    if '--bazel' in flags:
+      return None, '%s is a Bazel build already' % OWN_BUILD
+    if not build.get('config'):
+      return None, '%s has no configuration' % OWN_BUILD
+    missing = (build.get('tests') or {}).get('missing')
+    if missing:
+      # run_tests.py would run less than GN's builder runs.
+      return None, 'not run, no Bazel test yet: ' + bounded(', '.join(missing))
+    suites = bazel_ci.test_suites(build, list(OWN_BUILD_TYPES))
+    options = []
+    if bazel_ci.luci_realm() == bazel_ci.TRY_REALM and bazel_ci.NO_LTO_FLAG not in flags:
+      options.append(bazel_ci.LTO_OFF_OPTION)
+    labels = suites + [EVERYTHING]
+    parameters = ['test', '--rbe', '--config=' + build['config']] + options
+    parameters += bazel_ci.test_options() + [bazel_ci.NO_LINKS_OPTION]
+    parameters += ['--keep_going', '--show_result=%d' % len(labels)] + labels
+    return parameters, labels
+  except Exception as error:  # pylint: disable=broad-except
+    return None, bounded('%s: %s' % (type(error).__name__, error))
+
+
 def steps(probe):
   """The builder's own Bazel steps, each run once as the recipe runs it after GN's tests.
 
@@ -2179,7 +2258,8 @@ def steps(probe):
   Then the trial, when there are labels on trial (TRIAL_LABELS,
   trial_parameters): one more command of the same script, with the trial's
   own options (TRIAL_OPTIONS), and Bazel's verdict of each label as a line
-  of the report. Last, what the suites'
+  of the report. Then the builder's own build under Bazel
+  (own_build_parameters), the same way. Last, what the suites'
   launcher said in the logs of the steps' and the trial's tests
   (launcher_notes): which suites it ran from a short link, and why; and how
   many tests each of those logs says ran (suite_counts).
@@ -2215,6 +2295,24 @@ def steps(probe):
     ended = ended or not verdict.startswith('exit ')
     for label, words in trial_verdicts(output, TRIAL_LABELS):
       probe.say('trial: %s: %s' % (label, bounded(words)))
+  own, labels = own_build_parameters(probe.engine_src)
+  if own is None:
+    probe.say('own build: not tried: %s' % labels)
+  else:
+    probe.say(
+        'own build: %s under Bazel, as its builder would run it: %d label(s)' %
+        (OWN_BUILD, len(labels))
+    )
+    probe.say('own build: with %s' % ' '.join(word for word in own if word.startswith('--')))
+    verdict, output = probe.run(
+        'own_build', [sys.executable, script] + own,
+        OWN_BUILD_LIMIT_SECS,
+        show=STEP_LINES,
+        hide=hide
+    )
+    ended = ended or not verdict.startswith('exit ')
+    for label, words in trial_verdicts(output, labels):
+      probe.say('own build: %s: %s' % (label, bounded(words)))
   output_root = steps_output_root(probe.engine_src)
   if output_root:
     named = [word for _, parameters in found for word in parameters if word.startswith('//')]

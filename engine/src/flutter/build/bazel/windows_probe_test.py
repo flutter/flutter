@@ -1200,6 +1200,184 @@ class TrialTest(StepsTestCase):
     end_servers.assert_called_once_with(probe, 'the root')
 
 
+def lay_table(engine_src, builds):
+  """Puts a builds' table with a Windows host's `builds` into a checkout."""
+  table = os.path.join(engine_src, 'flutter', 'build', 'bazel', 'builds.json')
+  os.makedirs(os.path.dirname(table), exist_ok=True)
+  with open(table, 'w', encoding='utf-8') as stream:
+    json.dump({'builds': {'linux': [], 'mac': [], 'windows': builds}}, stream)
+
+
+# The builder's own build as the table has it while the builder file gives
+# it to GN: no install, and the suites of its run_tests.py types.
+OWN_BUILD = {
+    'file': 'windows_unopt.json',
+    'name': 'ci\\host_debug_unopt',
+    'gn': [
+        '--target-dir', 'ci/host_debug_unopt', '--runtime-mode', 'debug', '--unoptimized', '--rbe'
+    ],
+    'config': 'windows_host_debug_unopt',
+    'install': None,
+    'tests': {
+        'suite': '//engine/src/flutter/ci/builders:windows_host_debug_unopt_tests',
+        'types': {
+            'engine': ['//engine/a:suite', '//engine/b:suite'], 'font-subset': ['//engine/c:test']
+        },
+        'binaries': [],
+        'scripts': [],
+        'missing': [],
+    },
+}
+
+
+class OwnBuildTest(StepsTestCase):
+  """The builder's own build under Bazel: its command, when there is none, and its place."""
+
+  def setUp(self):
+    super().setUp()
+    import bazel_ci  # pylint: disable=import-outside-toplevel
+    # The probe is a Windows bot's script: what bazel_ci.py says of the host
+    # is a Windows host's word here, on every host.
+    windows = unittest.mock.patch.object(bazel_ci, 'on_windows', return_value=True)
+    windows.start()
+    self.addCleanup(windows.stop)
+
+  def parameters(self, realm=None):
+    with self.realm(realm):
+      return windows_probe.own_build_parameters(self.engine_src)
+
+  @staticmethod
+  def realm(name=None):
+    """The LUCI realm the module is told of: none, unless a test names one."""
+    import bazel_ci  # pylint: disable=import-outside-toplevel
+    return unittest.mock.patch.object(bazel_ci, 'luci_realm', return_value=name)
+
+  def test_the_command_is_run_tests_own_for_the_build(self):
+    lay_table(self.engine_src, [OWN_BUILD])
+    labels = ['//engine/a:suite', '//engine/b:suite', '//engine/c:test', windows_probe.EVERYTHING]
+    # No presubmit: the build's configuration, the tests' strategy, no
+    # links; then the trial's two, the types' suites and everything.
+    self.assertEqual(
+        self.parameters(), ([
+            'test', '--rbe', '--config=windows_host_debug_unopt', '--strategy=TestRunner=local',
+            '--experimental_convenience_symlinks=ignore', '--keep_going', '--show_result=4'
+        ] + labels, labels)
+    )
+    # A presubmit: the recipe puts --no-lto after the build's flags, which
+    # lack it, and tools/gn turns the optimization off.
+    in_presubmit, _ = self.parameters('flutter:try')
+    self.assertEqual(
+        in_presubmit[2:4],
+        ['--config=windows_host_debug_unopt', '--//engine/src/flutter/build/bazel:lto=false']
+    )
+    self.assertEqual(len(in_presubmit), len(self.parameters()[0]) + 1)
+    # A build that says --no-lto itself gets no second word for it.
+    lay_table(self.engine_src, [{**OWN_BUILD, 'gn': OWN_BUILD['gn'] + ['--no-lto']}])
+    self.assertEqual(self.parameters('flutter:try'), self.parameters())
+
+  def test_no_trial_without_the_build_or_what_it_needs(self):
+    # No table at all.
+    parameters, why = self.parameters()
+    self.assertIsNone(parameters)
+    self.assertIn('builds.json', why)
+    cases = (
+        ([], 'the table has 0 builds named ci\\host_debug_unopt'),
+        ([OWN_BUILD, OWN_BUILD], 'the table has 2 builds named ci\\host_debug_unopt'),
+        ([{**OWN_BUILD, 'name': 'ci\\host_debug'}], 'the table has 0 builds named'),
+        ([{**OWN_BUILD, 'config': None}], 'has no configuration'),
+        # The builder file has given the build to Bazel: the builder runs
+        # all of this itself.
+        ([{**OWN_BUILD, 'gn': OWN_BUILD['gn'][:-1] + ['--no-rbe', '--bazel', '--bazel-rbe']}],
+         'is a Bazel build already'),
+        # A type without suites in the table, and suites the table lacks.
+        ([{**OWN_BUILD, 'tests': {**OWN_BUILD['tests'], 'types': {'engine': ['//engine/a:suite']}}}
+         ], 'runs no font-subset tests under Bazel'),
+        ([{**OWN_BUILD, 'tests': {**OWN_BUILD['tests'], 'missing': ['the engine type']}}],
+         'not run, no Bazel test yet: the engine type'),
+    )
+    for builds, reason in cases:
+      with self.subTest(reason):
+        lay_table(self.engine_src, builds)
+        parameters, why = self.parameters()
+        self.assertIsNone(parameters)
+        self.assertIn(reason, why)
+
+  def test_the_own_build_follows_the_steps_and_the_trial(self):
+    engine = dict(BUILDER_TESTS[2], parameters=['test', '--rbe', '//engine/a:suite'])
+    lay_builder(self.engine_src, [engine, BUILDER_TESTS[3]])
+    lay_table(self.engine_src, [OWN_BUILD])
+    self.addCleanup(os.environ.pop, 'WINDOWS_PROBE_TEST_SAYS', None)
+    os.environ['WINDOWS_PROBE_TEST_SAYS'] = (
+        '//engine/b:suite        FAILED in 0.2s\nTarget %s up-to-date:' % windows_probe.EVERYTHING
+    )
+    probe = self.probe()
+    with unittest.mock.patch.object(windows_probe, 'TRIAL_LABELS', ('//engine/n:new',)), \
+         unittest.mock.patch.object(windows_probe, 'end_servers') as end_servers, self.realm():
+      probe.stage('steps', windows_probe.steps, probe)
+    report = self.report()
+    self.assertNotIn('EXCEPTION', report)
+    starts = [start['arguments'] for start in self.starts()]
+    self.assertEqual(len(starts), 4)
+    self.assertEqual(starts[2][-1], '//engine/n:new')
+    own, labels = self.parameters()
+    self.assertEqual(starts[3], own)
+    self.assertIn(
+        'own build: ci\\host_debug_unopt under Bazel, as its builder would run it: 4 label(s)\n',
+        report
+    )
+    self.assertIn(
+        'own build: with --rbe --config=windows_host_debug_unopt '
+        '--strategy=TestRunner=local --experimental_convenience_symlinks=ignore '
+        '--keep_going --show_result=4\n', report
+    )
+    self.assertIn('-- own_build: exit 0', report)
+    self.assertIn('own build: //engine/a:suite: no line of the output names it', report)
+    self.assertIn('own build: //engine/b:suite: FAILED in 0.2s', report)
+    self.assertIn('own build: %s: up-to-date' % labels[-1], report)
+    ran = [name.strip() for name, _, _ in probe.results]
+    self.assertEqual(ran[:4], ['step_1', 'step_2', 'trial', 'own_build'])
+    end_servers.assert_not_called()
+
+  def test_a_checkout_without_the_table_has_the_steps_and_no_more(self):
+    lay_builder(self.engine_src, BUILDER_TESTS)
+    probe = self.probe()
+    with unittest.mock.patch.object(windows_probe, 'TRIAL_LABELS', ()):
+      probe.stage('steps', windows_probe.steps, probe)
+    self.assertEqual(len(self.starts()), 2)
+    self.assertIn('own build: not tried: ', self.report())
+    self.assertNotIn('EXCEPTION', self.report())
+
+  @unittest.skipIf(windows_probe.IS_WINDOWS, 'the files are the same on every host')
+  def test_the_checked_in_build_is_gns_and_the_table_has_its_suites(self):
+    # The table and the builder file of the checkout these tests are a
+    # part of: the build is GN's still, so the stage tries it; its suites
+    # are run_tests.py's engine type on a Windows host, 24 programs, and
+    # the font subsetter's test; everything is the last label.
+    engine_src = os.path.normpath(os.path.join(os.path.dirname(SCRIPT), '..', '..', '..'))
+    if not os.path.isfile(os.path.join(engine_src, 'flutter', 'build', 'bazel', 'builds.json')):
+      self.skipTest('no builds.json beside the module')
+    with self.realm():
+      parameters, labels = windows_probe.own_build_parameters(engine_src)
+    self.assertIsNotNone(parameters, labels)
+    self.assertEqual(parameters[:3], ['test', '--rbe', '--config=windows_host_debug_unopt'])
+    self.assertEqual(len(labels), 26)
+    self.assertEqual(len(set(labels)), 26)
+    self.assertEqual(labels[-1], windows_probe.EVERYTHING)
+    self.assertIn('//engine/src/flutter/shell/platform/windows:flutter_windows_unittests', labels)
+    self.assertIn('//engine/src/flutter/tools/font_subset:font_subset_test', labels)
+    with open(os.path.join(engine_src, *windows_probe.BUILDER_FILE.split('/')),
+              encoding='utf-8') as stream:
+      builder = json.load(stream)
+    self.assertEqual(builder['name'], windows_probe.OWN_BUILD)
+    self.assertNotIn('--bazel', builder['gn'])
+    types = [
+        test['parameters'][test['parameters'].index('--type') + 1]
+        for test in builder['tests']
+        if test.get('script') == 'flutter/testing/run_tests.py'
+    ]
+    self.assertEqual(types, [','.join(windows_probe.OWN_BUILD_TYPES)])
+
+
 class TestLogsTestCase(StepsTestCase):
   """Tests of what is read from the logs of the tests under an output root."""
 

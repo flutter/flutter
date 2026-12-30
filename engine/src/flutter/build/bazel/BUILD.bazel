@@ -456,11 +456,14 @@ checkout_script_test(
 # names and a fixed few values reach the report -- held to on this host. The
 # probe's last stage starts the builder file's own Bazel steps: bazel_ci.py
 # is asked where its output root is, and the builder file is read for the
-# order of its steps.
+# order of its steps. The table of the builds is read too: the suites of
+# the builder's own build, which the stage runs under Bazel while the
+# builder file gives the build to GN.
 checkout_script_test(
     name = "windows_probe_test",
     srcs = [
         "bazel_ci.py",
+        "builds.json",
         "windows_probe.py",
         "windows_probe_test.py",
     ],

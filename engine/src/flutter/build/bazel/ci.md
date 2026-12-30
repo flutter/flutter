@@ -830,6 +830,37 @@ builds for Windows. A label that was built and
 passed on a bot moves into the first step and off the list (the probe's
 test keeps the two apart); one that did not stays, and turns no check red.
 
+After the labels on trial the stage runs the builder's own build as it would
+be under Bazel, for as long as the builder file gives that build to GN
+(`OWN_BUILD` in the probe). The two test builders' builds are the last GN
+builds of a Windows machine, and what a test builder needs under Bazel is
+there for a Windows host in three pieces. `run_tests.py`'s `engine` type has
+a list there: the 24 programs its `run_cc_tests` runs on a Windows host
+(`runTestsEngineSuitesWindows` in the converter, which its tests hold to the
+script name by name and in order), so the builds' table has the suites of
+both builds' types. Everything -- what `ninja` with no target builds, which
+is this builder's build -- has a Windows host's contents
+(`build_defs/dist/everything.bzl`: the host's common files, the Windows
+shell's group, and `gen_snapshot.exe` under that name). And the command
+`run_tests.py` runs for a build directory is a Windows host's there: its
+tests' strategy names the machine alone, because Bazel on Windows has no
+sandbox and ends a command that names one, and on a bot it makes no
+convenience links, as the install of such a directory makes none. The stage
+runs `bazel_ci.py test --rbe` with the options that command has: the build's
+configuration (`--config=windows_host_debug_unopt`), which the builder's
+step does not name; link-time optimization off in a presubmit, as the
+recipe's `--no-lto` after the build's flags gives it; the tests' strategy;
+no links. Its labels are the suites of the build's two types and, built and
+not run, everything (`//engine/src/flutter:local_engine`); Bazel's verdict
+of each is a line of the report. It has twenty minutes, and a build that is
+Bazel's already is not tried. Read on Linux for a Windows host before a
+machine ran it: all 26 labels are compatible under the configuration, and
+their closure is 6,704 compiles and 436 links. Of those, 4,570 and 306 are
+of the configuration's own output directory (`windows_x64_debug-dbg`), which
+the first run does not find in the workers' cache: the builder's step names
+no configuration and builds into another (`windows_x64-dbg`). The rest are
+the tools', which every Windows build shares.
+
 The first trial of these (19 December) took ten labels and a minute. Two
 moved into the step: `common_cpp_core_unittests` passed, and the engine's
 snapshot library (`//engine/src/flutter/lib/snapshot:snapshot`) was built
