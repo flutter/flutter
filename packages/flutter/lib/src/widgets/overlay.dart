@@ -1601,7 +1601,16 @@ class _RenderTheater extends RenderBox
       visitor(child);
       final childParentData = child.parentData! as _TheaterParentData;
 
-      childParentData.visitOverlayPortalChildrenOnOverlayEntry(visitor);
+      childParentData.visitOverlayPortalChildrenOnOverlayEntry((RenderObject portalChild) {
+        // A deferred portal child whose layout surrogate sits in an unlaid-out
+        // subtree (for example, a kept-alive sliver bucket or an offstage
+        // overlay entry) has not been laid out yet and must not be visited for
+        // semantics.
+        if (portalChild is _RenderDeferredLayoutBox && portalChild.needsLayout) {
+          return;
+        }
+        visitor(portalChild);
+      });
       child = childParentData.nextSibling;
     }
   }
@@ -2720,21 +2729,23 @@ final class _RenderDeferredLayoutBox extends RenderProxyBox
       _debugMutationsLocked = true;
       return true;
     }());
-    // This method is directly being invoked from `PipelineOwner.flushLayout`,
-    // or from `_layoutSurrogate`'s performLayout.
-    assert(parent != null);
-    final RenderBox? child = this.child;
-    if (child == null) {
+    try {
+      // This method is directly being invoked from `PipelineOwner.flushLayout`,
+      // or from `_layoutSurrogate`'s performLayout.
+      assert(parent != null);
+      final RenderBox? child = this.child;
+      if (child == null) {
+        return;
+      }
+      assert(constraints.isTight);
+      layoutChild(child, constraints);
+    } finally {
+      assert(() {
+        _debugMutationsLocked = false;
+        return true;
+      }());
       _needsLayout = false;
-      return;
     }
-    assert(constraints.isTight);
-    layoutChild(child, constraints);
-    assert(() {
-      _debugMutationsLocked = false;
-      return true;
-    }());
-    _needsLayout = false;
   }
 
   @override

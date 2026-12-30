@@ -734,7 +734,6 @@ class RenderListWheelViewport extends RenderBox
     // target range.
     if (childCount == 0) {
       _createChild(targetFirstIndex);
-      _layoutChild(firstChild!, childConstraints, targetFirstIndex);
     }
 
     int currentFirstIndex = indexOf(firstChild!);
@@ -751,22 +750,22 @@ class RenderListWheelViewport extends RenderBox
       currentLastIndex--;
     }
 
-    // Relayout all active children.
-    RenderBox? child = firstChild;
-    var index = currentFirstIndex;
-    while (child != null) {
-      _layoutChild(child, childConstraints, index++);
-      child = childAfter(child);
-    }
-
-    // Spawning new children that are actually visible but not in child list yet.
+    // Spawn all new children before laying out any children so that layout
+    // callbacks cannot dirty an already-laid-out sibling.
     while (currentFirstIndex > targetFirstIndex) {
-      _createChild(currentFirstIndex - 1);
-      _layoutChild(firstChild!, childConstraints, --currentFirstIndex);
+      _createChild(--currentFirstIndex);
     }
     while (currentLastIndex < targetLastIndex) {
-      _createChild(currentLastIndex + 1, after: lastChild);
-      _layoutChild(lastChild!, childConstraints, ++currentLastIndex);
+      _createChild(++currentLastIndex, after: lastChild);
+    }
+
+    // Layout all active children.
+    RenderBox? child = firstChild;
+    var index = targetFirstIndex;
+    while (child != null) {
+      assert(indexOf(child) == index);
+      _layoutChild(child, childConstraints, index++);
+      child = childAfter(child);
     }
 
     // Applying content dimensions bases on how the childManager builds widgets:

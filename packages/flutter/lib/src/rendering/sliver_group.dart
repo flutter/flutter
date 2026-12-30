@@ -468,6 +468,9 @@ class RenderSliverMainAxisGroup extends RenderSliver
 
   @override
   void visitChildrenForSemantics(RenderObjectVisitor visitor) {
+    if (geometry?.scrollOffsetCorrection != null) {
+      return;
+    }
     RenderSliver? child = firstChild;
     while (child != null) {
       // Children wrapped in SliverEnsureSemantics are always visited, even

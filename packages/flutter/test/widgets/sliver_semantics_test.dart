@@ -2,6 +2,7 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -1117,6 +1118,380 @@ void main() {
       semantics.dispose();
     },
   );
+
+  testWidgets(
+    'SliverCrossAxisGroup does not visit unlaid-out children when a child sliver returns scrollOffsetCorrection',
+    (WidgetTester tester) async {
+      final SemanticsHandle handle = tester.ensureSemantics();
+
+      final controller = ScrollController(initialScrollOffset: 250.0);
+      addTearDown(controller.dispose);
+      var item1Height = 100.0;
+      late StateSetter setState;
+
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: StatefulBuilder(
+            builder: (BuildContext context, StateSetter setter) {
+              setState = setter;
+              return CustomScrollView(
+                controller: controller,
+                cacheExtent: 0.0,
+                slivers: <Widget>[
+                  SliverCrossAxisGroup(
+                    slivers: <Widget>[
+                      const SliverToBoxAdapter(child: SizedBox(height: 1000.0)),
+                      SliverList.builder(
+                        itemCount: 10,
+                        itemBuilder: (BuildContext context, int index) {
+                          return SizedBox(
+                            key: ValueKey<int>(index),
+                            height: index == 1 ? item1Height : 100.0,
+                            child: Semantics(container: true, child: Text('Item $index')),
+                          );
+                        },
+                      ),
+                    ],
+                  ),
+                ],
+              );
+            },
+          ),
+        ),
+      );
+
+      // Mark item 2's non-boundary SizedBox layout-dirty, grow item 1 beyond
+      // the 250px offset, and scroll back so SliverList returns early with
+      // scrollOffsetCorrection.
+      final RenderObject item2 = tester.renderObject(find.byKey(const ValueKey<int>(2)));
+      item2.markNeedsLayout();
+      setState(() {
+        item1Height = 300.0;
+      });
+      controller.jumpTo(100.0);
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+      expect(item2.debugNeedsLayout, isTrue);
+
+      // A subsequent scroll resolves the correction and lays out item 2 cleanly,
+      // restoring its semantics.
+      controller.jumpTo(200.0);
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+      expect(item2.debugNeedsLayout, isFalse);
+      expect(find.semantics.byLabel('Item 2'), findsOne);
+      handle.dispose();
+    },
+  );
+
+  testWidgets(
+    'SliverConstrainedCrossAxis with SliverEnsureSemantics does not visit unlaid-out children on scrollOffsetCorrection',
+    (WidgetTester tester) async {
+      final SemanticsHandle handle = tester.ensureSemantics();
+
+      final controller = ScrollController(initialScrollOffset: 250.0);
+      addTearDown(controller.dispose);
+      var item1Height = 100.0;
+      late StateSetter setState;
+
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: StatefulBuilder(
+            builder: (BuildContext context, StateSetter setter) {
+              setState = setter;
+              return CustomScrollView(
+                controller: controller,
+                cacheExtent: 0.0,
+                slivers: <Widget>[
+                  SliverEnsureSemantics(
+                    sliver: SliverConstrainedCrossAxis(
+                      maxExtent: 200.0,
+                      sliver: SliverList.builder(
+                        itemCount: 10,
+                        itemBuilder: (BuildContext context, int index) {
+                          return SizedBox(
+                            key: ValueKey<int>(index),
+                            height: index == 1 ? item1Height : 100.0,
+                            child: Semantics(container: true, child: Text('Item $index')),
+                          );
+                        },
+                      ),
+                    ),
+                  ),
+                ],
+              );
+            },
+          ),
+        ),
+      );
+
+      final RenderObject item2 = tester.renderObject(find.byKey(const ValueKey<int>(2)));
+      item2.markNeedsLayout();
+      setState(() {
+        item1Height = 300.0;
+      });
+      controller.jumpTo(100.0);
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+      expect(item2.debugNeedsLayout, isTrue);
+
+      // A subsequent scroll resolves the correction and lays out item 2 cleanly,
+      // restoring its semantics.
+      controller.jumpTo(200.0);
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+      expect(item2.debugNeedsLayout, isFalse);
+      expect(find.semantics.byLabel('Item 2'), findsOne);
+      handle.dispose();
+    },
+  );
+
+  testWidgets(
+    'RenderViewport exceeding maxLayoutCycles does not throw a secondary semantics error for unlaid-out trailing slivers',
+    (WidgetTester tester) async {
+      final SemanticsHandle handle = tester.ensureSemantics();
+
+      final controller = ScrollController(initialScrollOffset: 10300.0);
+      addTearDown(controller.dispose);
+      var earlyItemHeight = 100.0;
+      late StateSetter setState;
+
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: StatefulBuilder(
+            builder: (BuildContext context, StateSetter setter) {
+              setState = setter;
+              return CustomScrollView(
+                controller: controller,
+                cacheExtent: 0.0,
+                slivers: <Widget>[
+                  const SliverToBoxAdapter(child: SizedBox(height: 10000.0)),
+                  SliverList.builder(
+                    itemCount: 10,
+                    itemBuilder: (BuildContext context, int index) {
+                      return SizedBox(
+                        height: index < 3 ? earlyItemHeight : 100.0,
+                        child: Text('Item $index'),
+                      );
+                    },
+                  ),
+                  const SliverEnsureSemantics(
+                    sliver: SliverToBoxAdapter(child: SizedBox(height: 100.0, child: Text('End'))),
+                  ),
+                ],
+              );
+            },
+          ),
+        ),
+      );
+      expect(tester.takeException(), isNull);
+
+      // Mark trailing sliver dirty, grow items 0..2, and jump to 0 so Sliver 0
+      // absorbs scrollOffsetCorrection and RenderViewport exhausts maxLayoutCycles.
+      tester
+          .renderObject(find.byType(SliverEnsureSemantics, skipOffstage: false))
+          .markNeedsLayout();
+      setState(() {
+        earlyItemHeight = 150.0;
+      });
+      controller.jumpTo(0.0);
+      final errors = <FlutterErrorDetails>[];
+      final FlutterExceptionHandler? oldOnError = FlutterError.onError;
+      try {
+        FlutterError.onError = errors.add;
+        await tester.pump();
+      } finally {
+        FlutterError.onError = oldOnError;
+      }
+
+      expect(
+        tester
+            .renderObject(find.byType(SliverEnsureSemantics, skipOffstage: false))
+            .debugNeedsLayout,
+        isTrue,
+      );
+      expect(errors, hasLength(1));
+      expect(errors.single.exception.toString(), contains('maximum number of layout cycles'));
+      handle.dispose();
+    },
+  );
+
+  testWidgets(
+    'SliverMainAxisGroup does not visit unlaid-out trailing slivers when an earlier child returns scrollOffsetCorrection',
+    (WidgetTester tester) async {
+      final SemanticsHandle handle = tester.ensureSemantics();
+
+      final controller = ScrollController(initialScrollOffset: 250.0);
+      addTearDown(controller.dispose);
+      var item1Height = 100.0;
+      late StateSetter setState;
+
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: StatefulBuilder(
+            builder: (BuildContext context, StateSetter setter) {
+              setState = setter;
+              return CustomScrollView(
+                controller: controller,
+                cacheExtent: 0.0,
+                slivers: <Widget>[
+                  SliverCrossAxisGroup(
+                    slivers: <Widget>[
+                      const SliverToBoxAdapter(child: SizedBox(height: 1500.0)),
+                      SliverMainAxisGroup(
+                        slivers: <Widget>[
+                          SliverList.builder(
+                            itemCount: 10,
+                            itemBuilder: (BuildContext context, int index) {
+                              return SizedBox(
+                                height: index == 1 ? item1Height : 100.0,
+                                child: Text('Item $index'),
+                              );
+                            },
+                          ),
+                          const SliverEnsureSemantics(
+                            sliver: SliverToBoxAdapter(
+                              child: SizedBox(height: 100.0, child: Text('Trailing')),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ],
+              );
+            },
+          ),
+        ),
+      );
+
+      // Mark the trailing sliver dirty, then trigger scrollOffsetCorrection in
+      // SliverList so SliverMainAxisGroup returns early before laying out the
+      // trailing sliver.
+      tester
+          .renderObject(find.byType(SliverEnsureSemantics, skipOffstage: false))
+          .markNeedsLayout();
+      setState(() {
+        item1Height = 300.0;
+      });
+      controller.jumpTo(100.0);
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+      expect(
+        tester
+            .renderObject(find.byType(SliverEnsureSemantics, skipOffstage: false))
+            .debugNeedsLayout,
+        isTrue,
+      );
+      handle.dispose();
+    },
+  );
+
+  testWidgets(
+    'RenderSliver default visitChildrenForSemantics skips unlaid-out children when returning scrollOffsetCorrection',
+    (WidgetTester tester) async {
+      final SemanticsHandle handle = tester.ensureSemantics();
+      var requestCorrection = false;
+      late StateSetter setState;
+
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: StatefulBuilder(
+            builder: (BuildContext context, StateSetter setter) {
+              setState = setter;
+              return CustomScrollView(
+                slivers: <Widget>[
+                  SliverCrossAxisGroup(
+                    slivers: <Widget>[
+                      const SliverToBoxAdapter(child: SizedBox(height: 1000.0)),
+                      _TestScrollOffsetCorrectionSliver(
+                        requestCorrection: requestCorrection,
+                        child: const SizedBox(
+                          key: ValueKey<String>('sliver_child'),
+                          height: 100.0,
+                          child: Text('Sliver Child'),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              );
+            },
+          ),
+        ),
+      );
+
+      final RenderObject sliverChild = tester.renderObject(
+        find.byKey(const ValueKey<String>('sliver_child')),
+      );
+      sliverChild.markNeedsLayout();
+      setState(() {
+        requestCorrection = true;
+      });
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+      expect(sliverChild.debugNeedsLayout, isTrue);
+      expect(find.semantics.byLabel('Sliver Child'), findsNothing);
+
+      // Once scrollOffsetCorrection clears, the child lays out and rejoins
+      // the semantics tree.
+      setState(() {
+        requestCorrection = false;
+      });
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+      expect(sliverChild.debugNeedsLayout, isFalse);
+      expect(find.semantics.byLabel('Sliver Child'), findsOne);
+      handle.dispose();
+    },
+  );
+}
+
+class _TestScrollOffsetCorrectionSliver extends SingleChildRenderObjectWidget {
+  const _TestScrollOffsetCorrectionSliver({required this.requestCorrection, super.child});
+
+  final bool requestCorrection;
+
+  @override
+  _RenderTestScrollOffsetCorrectionSliver createRenderObject(BuildContext context) {
+    return _RenderTestScrollOffsetCorrectionSliver(requestCorrection: requestCorrection);
+  }
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    _RenderTestScrollOffsetCorrectionSliver renderObject,
+  ) {
+    renderObject.requestCorrection = requestCorrection;
+  }
+}
+
+class _RenderTestScrollOffsetCorrectionSliver extends RenderSliverToBoxAdapter {
+  _RenderTestScrollOffsetCorrectionSliver({required this._requestCorrection});
+
+  bool get requestCorrection => _requestCorrection;
+  bool _requestCorrection;
+  set requestCorrection(bool value) {
+    if (_requestCorrection == value) {
+      return;
+    }
+    _requestCorrection = value;
+    markNeedsLayout();
+  }
+
+  @override
+  void performLayout() {
+    if (requestCorrection) {
+      geometry = const SliverGeometry(scrollOffsetCorrection: 10.0);
+      return;
+    }
+    super.performLayout();
+  }
 }
 
 /// Minimal [SliverPersistentHeaderDelegate] used as a non-Material replacement

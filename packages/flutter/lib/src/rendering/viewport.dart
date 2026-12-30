@@ -488,8 +488,13 @@ abstract class RenderViewportBase<ParentDataClass extends ContainerParentDataMix
     config.addTagForChildren(RenderViewport.useTwoPaneSemantics);
   }
 
+  bool _lastLayoutChildSequenceAborted = false;
+
   @override
   void visitChildrenForSemantics(RenderObjectVisitor visitor) {
+    if (_lastLayoutChildSequenceAborted) {
+      return;
+    }
     childrenInPaintOrder
         .where(
           (RenderSliver sliver) =>
@@ -821,6 +826,7 @@ abstract class RenderViewportBase<ParentDataClass extends ContainerParentDataMix
   }) {
     assert(scrollOffset.isFinite);
     assert(scrollOffset >= 0.0);
+    _lastLayoutChildSequenceAborted = true;
     final initialLayoutOffset = layoutOffset;
     final ScrollDirection adjustedUserScrollDirection = applyGrowthDirectionToScrollDirection(
       offset.userScrollDirection,
@@ -903,6 +909,7 @@ abstract class RenderViewportBase<ParentDataClass extends ContainerParentDataMix
     }
 
     // we made it without a correction, whee!
+    _lastLayoutChildSequenceAborted = false;
     return 0.0;
   }
 
@@ -1727,6 +1734,7 @@ class RenderViewport extends RenderViewportBase<SliverPhysicalContainerParentDat
 
     if (center == null) {
       assert(firstChild == null);
+      _lastLayoutChildSequenceAborted = firstChild != null;
       _minScrollExtent = 0.0;
       _maxScrollExtent = 0.0;
       _hasVisualOverflow = false;
@@ -1847,7 +1855,7 @@ class RenderViewport extends RenderViewportBase<SliverPhysicalContainerParentDat
         remainingCacheExtent: reverseDirectionRemainingCacheExtent,
         cacheOrigin: clampDouble(mainAxisExtent - centerOffset, -_calculatedCacheExtent!, 0.0),
       );
-      if (result != 0.0) {
+      if (result != 0.0 || _lastLayoutChildSequenceAborted) {
         return -result;
       }
     }
@@ -2112,6 +2120,7 @@ class RenderShrinkWrappingViewport extends RenderViewportBase<SliverLogicalConta
     if (firstChild == null) {
       // Shrinkwrapping viewport only requires the cross axis to be bounded.
       assert(_debugCheckHasBoundedCrossAxis());
+      _lastLayoutChildSequenceAborted = false;
       size = switch (axis) {
         Axis.vertical => Size(constraints.maxWidth, constraints.minHeight),
         Axis.horizontal => Size(constraints.minWidth, constraints.maxHeight),

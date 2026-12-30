@@ -3666,6 +3666,149 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets(
+    'OverlayPortal inside KeepAlive ListView item does not crash semantics when shown offscreen',
+    (WidgetTester tester) async {
+      final SemanticsHandle handle = tester.ensureSemantics();
+
+      final scrollController = ScrollController();
+      addTearDown(scrollController.dispose);
+      final portalController = OverlayPortalController();
+      late final OverlayEntry entry;
+      addTearDown(() {
+        entry
+          ..remove()
+          ..dispose();
+      });
+
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: Overlay(
+            initialEntries: <OverlayEntry>[
+              entry = OverlayEntry(
+                builder: (BuildContext context) {
+                  return ListView.builder(
+                    controller: scrollController,
+                    cacheExtent: 0.0,
+                    addAutomaticKeepAlives: false,
+                    addRepaintBoundaries: false,
+                    addSemanticIndexes: false,
+                    itemCount: 20,
+                    itemBuilder: (BuildContext context, int index) {
+                      if (index == 0) {
+                        return KeepAlive(
+                          keepAlive: true,
+                          child: OverlayPortal(
+                            controller: portalController,
+                            overlayChildBuilder: (BuildContext context) =>
+                                const Positioned(left: 0, top: 0, child: Text('Portal Content')),
+                            child: const SizedBox(height: 100, child: Text('Item 0')),
+                          ),
+                        );
+                      }
+                      return SizedBox(height: 100, child: Text('Item $index'));
+                    },
+                  );
+                },
+              ),
+            ],
+          ),
+        ),
+      );
+
+      // Scroll item 0 into the keep-alive bucket (offscreen and unlaid-out).
+      scrollController.jumpTo(1000.0);
+      await tester.pump();
+
+      // Show the portal while its layout surrogate sits in _keepAliveBucket.
+      portalController.show();
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+      expect(find.semantics.byLabel('Portal Content'), findsNothing);
+
+      // Scrolling back lays out the surrogate and admits the portal to semantics.
+      scrollController.jumpTo(0.0);
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+      expect(find.semantics.byLabel('Portal Content'), findsOne);
+      handle.dispose();
+    },
+  );
+
+  testWidgets(
+    'rootOverlay OverlayPortal inside unlaid-out offstage OverlayEntry does not crash semantics',
+    (WidgetTester tester) async {
+      final SemanticsHandle handle = tester.ensureSemantics();
+
+      final portalController = OverlayPortalController();
+      late final OverlayEntry outerEntry;
+      late final OverlayEntry innerEntry0;
+      late final OverlayEntry innerEntry1;
+      var innerEntry1Removed = false;
+      addTearDown(() {
+        innerEntry0
+          ..remove()
+          ..dispose();
+        if (!innerEntry1Removed) {
+          innerEntry1.remove();
+        }
+        innerEntry1.dispose();
+        outerEntry
+          ..remove()
+          ..dispose();
+      });
+
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: Overlay(
+            initialEntries: <OverlayEntry>[
+              outerEntry = OverlayEntry(
+                builder: (BuildContext context) {
+                  return Overlay(
+                    initialEntries: <OverlayEntry>[
+                      innerEntry0 = OverlayEntry(
+                        maintainState: true,
+                        builder: (BuildContext context) {
+                          return OverlayPortal(
+                            controller: portalController,
+                            overlayLocation: OverlayChildLocation.rootOverlay,
+                            overlayChildBuilder: (BuildContext context) =>
+                                const Positioned(left: 0, top: 0, child: Text('Root Portal')),
+                            child: const SizedBox(height: 100),
+                          );
+                        },
+                      ),
+                      innerEntry1 = OverlayEntry(
+                        opaque: true,
+                        builder: (BuildContext context) => const Text('Opaque Top'),
+                      ),
+                    ],
+                  );
+                },
+              ),
+            ],
+          ),
+        ),
+      );
+
+      portalController.show();
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+      expect(find.semantics.byLabel('Root Portal'), findsNothing);
+
+      // Removing the opaque top entry lays out the inner entry and its portal,
+      // admitting the portal to the semantics tree.
+      innerEntry1.remove();
+      innerEntry1Removed = true;
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+      expect(find.semantics.byLabel('Root Portal'), findsOne);
+      handle.dispose();
+    },
+  );
 }
 
 class OverlayStatefulEntry extends OverlayEntry {

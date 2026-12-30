@@ -969,8 +969,8 @@ class RenderOpacity extends RenderProxyBox {
 
   @override
   void visitChildrenForSemantics(RenderObjectVisitor visitor) {
-    if (child != null && (_alpha != 0 || alwaysIncludeSemantics)) {
-      visitor(child!);
+    if (_alpha != 0 || alwaysIncludeSemantics) {
+      super.visitChildrenForSemantics(visitor);
     }
   }
 
@@ -1096,8 +1096,8 @@ mixin RenderAnimatedOpacityMixin<T extends RenderObject> on RenderObjectWithChil
 
   @override
   void visitChildrenForSemantics(RenderObjectVisitor visitor) {
-    if (child != null && (_alpha != 0 || alwaysIncludeSemantics)) {
-      visitor(child!);
+    if (_alpha != 0 || alwaysIncludeSemantics) {
+      super.visitChildrenForSemantics(visitor);
     }
   }
 
