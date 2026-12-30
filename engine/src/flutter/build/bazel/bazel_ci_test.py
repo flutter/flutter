@@ -764,8 +764,21 @@ class FailedTestLogsTest(unittest.TestCase):
     }
 
   def test_a_run_with_a_logs_directory_copies_from_its_events(self):
-    # The command is read word by word: a Linux or a Mac host's.
-    host_is(self, windows=False)
+    # The log and its address are this machine's own, so the host is the one
+    # the test runs on: copy_failed_test_logs reads an address as its host
+    # writes it, and on a Windows machine a test that says it is on another
+    # host copies nothing. The strategy among the command's words is then
+    # this host's; each host's command is held word for word elsewhere
+    # (test_the_engines_tests_run_on_the_machine, WindowsRunTestsTest). Off
+    # a bot, wherever the test runs: a Windows bot's command has a word more
+    # and a second command after it.
+    off_a_bot = unittest.mock.patch.object(bazel_ci, 'on_bot', return_value=False)
+    off_a_bot.start()
+    self.addCleanup(off_a_bot.stop)
+    strategy = (
+        '--strategy=TestRunner=local'
+        if bazel_ci.on_windows() else '--strategy=TestRunner=sandboxed,local'
+    )
     failed = self.log('engine/src/flutter/fml/fml_unittests/test.log', 'fails\n')
     seen = {}
 
@@ -793,7 +806,7 @@ class FailedTestLogsTest(unittest.TestCase):
     command = seen['command']
     self.assertEqual(
         command[command.index('--config=ci_host_debug_unopt') + 1:], [
-            '--strategy=TestRunner=sandboxed,local', '--build_event_json_file=' + seen['events'],
+            strategy, '--build_event_json_file=' + seen['events'],
             '--build_event_json_file_path_conversion=false', '--runs_per_test=2',
             '//engine/src/flutter/fml:fml_unittests', '//engine/src/flutter/flow:flow_unittests'
         ]
