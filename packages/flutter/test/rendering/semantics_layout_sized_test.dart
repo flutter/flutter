@@ -466,6 +466,28 @@ void main() {
     expect(child.debugNeedsLayout, isTrue);
   });
 
+  test('direct layout-dirty sibling behind a clean BlockSemantics sibling does not throw', () {
+    final child = RenderTestLayoutSemanticsBoundary()..isSemanticBoundary = true;
+    final blocker = RenderBlockSemanticsBoundary();
+    final parent = RenderTestSkipFirstChildMultiChildParent(children: <RenderBox>[child, blocker])
+      ..explicitChildNode = true;
+
+    final SemanticsHandle handle = TestRenderingFlutterBinding.instance.pipelineOwner
+        .ensureSemantics();
+    addTearDown(() {
+      TestRenderingFlutterBinding.instance.renderView.child = null;
+      TestRenderingFlutterBinding.instance.drawFrame();
+      handle.dispose();
+    });
+    layout(parent, phase: EnginePhase.flushSemantics);
+
+    parent.skipFirstChildLayout = true;
+    child.markNeedsLayout();
+    parent.markNeedsSemanticsUpdate();
+    pumpFrame(phase: EnginePhase.flushSemantics);
+    expect(child.debugNeedsLayout, isTrue);
+  });
+
   test('omitting unlaid-out child from visitChildrenForSemantics succeeds and rejoins cleanly', () {
     final child = RenderTestLayoutSemanticsBoundary()..isSemanticBoundary = true;
     final gate = RenderTestGate(child: child, isSemanticBoundary: true);
@@ -871,4 +893,22 @@ class RenderTestGate extends RenderBox with RenderObjectWithChildMixin<RenderBox
 
   @override
   void paint(PaintingContext context, Offset offset) {}
+}
+
+class RenderTestSkipFirstChildMultiChildParent extends RenderTestMultiChildParent {
+  RenderTestSkipFirstChildMultiChildParent({super.children});
+
+  bool skipFirstChildLayout = false;
+
+  @override
+  void performLayout() {
+    RenderBox? child = firstChild;
+    while (child != null) {
+      if (!skipFirstChildLayout || child != firstChild) {
+        child.layout(constraints.loosen(), parentUsesSize: true);
+      }
+      child = childAfter(child);
+    }
+    size = constraints.biggest;
+  }
 }

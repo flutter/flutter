@@ -5958,14 +5958,49 @@ class _RenderObjectSemantics extends _SemanticsFragment with DiagnosticableTreeM
     }
   }
 
-  List<_RenderObjectSemantics> _getNonBlockedChildren() {
+  List<_RenderObjectSemantics> _getNonBlockedChildren({bool assertChildrenLaidOut = false}) {
     final result = <_RenderObjectSemantics>[];
+    var hasUnlaidOutChild = false;
     renderObject.visitChildrenForSemantics((RenderObject renderChild) {
-      if (!renderChild._needsLayout && renderChild._semantics.isBlockingPreviousSibling) {
+      if (renderChild._needsLayout) {
+        hasUnlaidOutChild = true;
+      } else if (renderChild._semantics.isBlockingPreviousSibling) {
         result.clear();
+        hasUnlaidOutChild = false;
       }
       result.add(renderChild._semantics);
     });
+    if (hasUnlaidOutChild) {
+      assert(() {
+        if (assertChildrenLaidOut) {
+          for (final childSemantics in result) {
+            if (childSemantics.renderObject._needsLayout) {
+              throw FlutterError.fromParts(<DiagnosticsNode>[
+                ErrorSummary(
+                  'A RenderObject visited by visitChildrenForSemantics still needs layout.',
+                ),
+                renderObject.describeForError(
+                  'The parent RenderObject whose visitChildrenForSemantics visited the child was',
+                ),
+                childSemantics.renderObject.describeForError(
+                  'The child RenderObject that still needs layout was',
+                ),
+                ErrorDescription(
+                  'Every child visited by visitChildrenForSemantics must have up-to-date layout '
+                  'information before semantics are computed. If a RenderObject skips laying out '
+                  'a child in performLayout, it must also omit that child in '
+                  'visitChildrenForSemantics.',
+                ),
+              ]);
+            }
+          }
+        }
+        return true;
+      }());
+      result.removeWhere(
+        (_RenderObjectSemantics childSemantics) => childSemantics.renderObject._needsLayout,
+      );
+    }
     return result;
   }
 
@@ -6028,30 +6063,10 @@ class _RenderObjectSemantics extends _SemanticsFragment with DiagnosticableTreeM
     } else {
       effectiveChildParentData = childParentData;
     }
-    for (final _RenderObjectSemantics childSemantics in _getNonBlockedChildren()) {
-      assert(() {
-        if (childSemantics.renderObject._needsLayout) {
-          throw FlutterError.fromParts(<DiagnosticsNode>[
-            ErrorSummary('A RenderObject visited by visitChildrenForSemantics still needs layout.'),
-            renderObject.describeForError(
-              'The parent RenderObject whose visitChildrenForSemantics visited the child was',
-            ),
-            childSemantics.renderObject.describeForError(
-              'The child RenderObject that still needs layout was',
-            ),
-            ErrorDescription(
-              'Every child visited by visitChildrenForSemantics must have up-to-date layout '
-              'information before semantics are computed. If a RenderObject skips laying out '
-              'a child in performLayout, it must also omit that child in '
-              'visitChildrenForSemantics.',
-            ),
-          ]);
-        }
-        return true;
-      }());
-      if (childSemantics.renderObject._needsLayout) {
-        continue;
-      }
+    final List<_RenderObjectSemantics> nonBlockedChildren = _getNonBlockedChildren(
+      assertChildrenLaidOut: true,
+    );
+    for (final childSemantics in nonBlockedChildren) {
       childSemantics._didUpdateParentData(effectiveChildParentData);
       for (final _SemanticsFragment fragment in childSemantics.mergeUp) {
         if (hasChildConfigurationsDelegate && fragment.configToMergeUp != null) {
@@ -6105,10 +6120,7 @@ class _RenderObjectSemantics extends _SemanticsFragment with DiagnosticableTreeM
       mergeUp.clear();
       siblingMergeGroups.clear();
 
-      for (final _RenderObjectSemantics childSemantics in _getNonBlockedChildren()) {
-        if (childSemantics.renderObject._needsLayout) {
-          continue;
-        }
+      for (final childSemantics in nonBlockedChildren) {
         assert(childParentData.explicitChildNodes);
         childSemantics._didUpdateParentData(childParentData);
         mergeUp.addAll(childSemantics.mergeUp);
