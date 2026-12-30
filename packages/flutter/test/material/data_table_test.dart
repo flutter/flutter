@@ -2413,8 +2413,9 @@ void main() {
 
     final SemanticsNode cell1Node = cell1.evaluate().first;
 
-    // The semantics node of cell 1 should not have a transform
-    expect(cell1Node.transform, null);
+    // The rows have no transform, so the semantics node of cell 1 is in the
+    // coordinates of the table, below the heading row.
+    expect(cell1Node.transform, Matrix4.translationValues(0.0, 56.0, 0.0));
     expect(cell1Node.rect, const Rect.fromLTRB(0.0, 0.0, 302.0, 70.0));
 
     semantics.dispose();
