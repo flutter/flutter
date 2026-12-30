@@ -279,6 +279,11 @@ const Set<String> windowsPortTrees = <String>{
   '//flutter/third_party/expat',
   '//flutter/third_party/flatbuffers',
   '//flutter/third_party/freetype2',
+  // GLFW, which Impeller's playground and the interop examples open their
+  // windows through: on a Windows host its Win32 backend, and the threads,
+  // timer and modules of that host, which the common sources call. Without
+  // them nothing that uses the library links there.
+  '//flutter/third_party/glfw',
   '//flutter/third_party/harfbuzz',
   '//flutter/third_party/json',
   '//flutter/third_party/libjpeg-turbo',

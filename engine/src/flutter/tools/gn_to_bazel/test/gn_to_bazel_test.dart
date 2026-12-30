@@ -14974,6 +14974,70 @@ flutter_dart_tests(
       expect(convertedFiles.map((ConvertedFile file) => file.gnPackage), containsAll(windowsPort));
     });
 
+    test("has reached GLFW: a Windows host's library has the Win32 backend", () async {
+      // The shape of the tree's library (build/secondary's BUILD.gn): the
+      // common sources call the host's threads, timer and modules, which
+      // each host's branch brings with its window system's backend.
+      const package = '//flutter/third_party/glfw';
+      expect(inWindowsPort(package), isTrue);
+      final String output = await convert(
+        '''
+source_set("glfw") {
+  sources = [ "src/init.c" ]
+  if (is_win) {
+    sources += [
+      "src/win32_init.c",
+      "src/win32_thread.c",
+    ]
+    libs = [ "Gdi32.lib" ]
+    defines = [ "_GLFW_WIN32" ]
+  } else if (is_linux) {
+    sources += [
+      "src/posix_thread.c",
+      "src/x11_init.c",
+    ]
+    defines = [ "_GLFW_X11" ]
+  }
+}
+''',
+        gnPackage: package,
+        assumptions: fileAssumptions(generationAssumptions(), package, manifestEntry(package)),
+      );
+      final int windows = output.indexOf('src/win32_thread.c"');
+      final int linux = output.indexOf('src/posix_thread.c"');
+      expect(windows, isNonNegative, reason: output);
+      expect(linux, isNonNegative, reason: output);
+      // Each under its own host's key of one select().
+      String keyBefore(int at) {
+        final String before = output.substring(0, at);
+        final int key = before.lastIndexOf('"@platforms//os:');
+        return before.substring(key, before.indexOf('"', key + 1) + 1);
+      }
+
+      expect(keyBefore(windows), '"@platforms//os:windows"');
+      expect(keyBefore(linux), '"@platforms//os:linux"');
+      expect(output, contains('_GLFW_WIN32'));
+      expect(output, contains('Gdi32.lib'));
+      // Read as a file the port has not reached, the library has no Windows
+      // branch at all: what a Windows host got until the tree entered.
+      final String deferred = await convert(
+        '''
+source_set("glfw") {
+  sources = [ "src/init.c" ]
+  if (is_win) {
+    sources += [ "src/win32_thread.c" ]
+  } else if (is_linux) {
+    sources += [ "src/posix_thread.c" ]
+  }
+}
+''',
+        gnPackage: package,
+        assumptions: generationAssumptions(),
+      );
+      expect(deferred, isNot(contains('win32_thread.c')));
+      expect(deferred, contains('posix_thread.c'));
+    });
+
     test('names as trees none that has a generated file checked in', () {
       for (final String root in windowsPortTrees) {
         expect(
