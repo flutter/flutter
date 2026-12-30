@@ -3217,7 +3217,8 @@ FlutterEngineResult FlutterEngineSendPointerEvent(
 ///             Calling this function alone is not enough for the framework to
 ///             dispatch key events. Until the deprecated raw key event pathway
 ///             is removed, the embedder must also send a raw key message on
-///             the "flutter/keyevent" platform channel for every physical key
+///             the "flutter/keyevent" platform channel (using
+///             `FlutterEngineSendPlatformMessage`) for every physical key
 ///             event, after calling this function. The framework holds the
 ///             events sent by this function until that message arrives. See
 ///             the "On embedder implementation" section of the
