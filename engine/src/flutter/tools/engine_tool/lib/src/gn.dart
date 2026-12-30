@@ -2,6 +2,8 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+import 'dart:io' as io;
+
 import 'package:collection/collection.dart';
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
@@ -23,6 +25,34 @@ interface class Gn {
   const Gn.fromEnvironment(this._environment);
 
   final Environment _environment;
+
+  /// Describes why [pattern] matched nothing, with a next step when possible.
+  ///
+  /// If the pattern omits the `//flutter/` prefix and the corresponding
+  /// directory exists under `src/flutter`, suggests the prefixed pattern.
+  /// Otherwise, for a specific target, suggests how to list the targets that
+  /// do exist in the package.
+  String _noTargetsMatchedMessage(TargetPattern pattern) {
+    final message = StringBuffer('No targets matched the pattern `$pattern`.');
+
+    // The package without the leading `//` or trailing `...` (if recursive).
+    String dir = pattern.package.substring(2);
+    if (dir.endsWith('...')) {
+      dir = dir.substring(0, dir.length - 3);
+    }
+    final bool hasFlutterPrefix = dir == 'flutter' || dir.startsWith('flutter/');
+    if (dir.isNotEmpty &&
+        !hasFlutterPrefix &&
+        io.Directory(p.join(_environment.engine.flutterDir.path, dir)).existsSync()) {
+      message.write(' Did you mean `//flutter/${pattern.toString().substring(2)}`?');
+    } else if (pattern.target != null && pattern.target != 'all') {
+      final allInPackage = TargetPattern(pattern.package, 'all');
+      message.write(
+        ' To list the targets in `${pattern.package}`, run `et query targets $allInPackage`.',
+      );
+    }
+    return message.toString();
+  }
 
   String get _gnPath {
     return p.join(
@@ -58,15 +88,7 @@ interface class Gn {
       // Then report a nicer error, versus a fatal error.
       final String stdout = process.stdout;
       if (stdout.contains('matches no targets, configs or files')) {
-        final String gnPattern = pattern.toGnPattern();
-        if (!gnPattern.startsWith('//flutter')) {
-          _environment.logger.warning(
-            'No targets matched the pattern `$gnPattern`.'
-            'Did you mean `//flutter/$gnPattern`?',
-          );
-        } else {
-          _environment.logger.warning('No targets matched the pattern `${pattern.toGnPattern()}`');
-        }
+        _environment.logger.warning(_noTargetsMatchedMessage(pattern));
         return [];
       }
 

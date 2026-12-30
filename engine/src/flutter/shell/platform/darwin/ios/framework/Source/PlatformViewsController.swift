@@ -451,7 +451,7 @@ final class PlatformViewsController: NSObject {
   ///
   /// It divides by `devicePixelRatio` to convert the layer from physical pixels to points.
   @objc(compositeLayer:devicePixelRatio:)
-  func compositeLayer(_ layer: FlutterPlatformViewLayer, devicePixelRatio: CGFloat) {
+  func compositeLayer(_ layer: PlatformViewLayer, devicePixelRatio: CGFloat) {
     // The platform view may have been discarded by `reset` while this frame was in flight.
     guard let platformView = platformViews[layer.viewId] else {
       return

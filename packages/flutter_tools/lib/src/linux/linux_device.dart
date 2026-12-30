@@ -6,24 +6,16 @@ import '../base/file_system.dart';
 import '../base/os.dart';
 import '../base/platform.dart';
 import '../build_info.dart';
-import '../context/tool_context.dart';
 import '../desktop_device.dart';
 import '../device.dart';
-import '../features.dart';
 import '../project.dart';
-import '../reporting/analytics_provider.dart';
 import 'application_package.dart';
 import 'build_linux.dart';
 import 'linux_workflow.dart';
 
 /// Dependencies required by [LinuxDevice].
 abstract interface class LinuxDeviceContext
-    implements
-        AnalyticsProvider,
-        DesktopDeviceContext,
-        FeatureFlagsProvider,
-        FlutterProjectFactoryProvider,
-        ToolContextProvider {}
+    implements BuildLinuxContext, DesktopDeviceContext, FlutterProjectFactoryProvider {}
 
 /// Dependencies required by [LinuxDevices].
 abstract interface class LinuxDevicesContext implements LinuxDeviceContext, PlatformProvider {}
@@ -71,11 +63,9 @@ class LinuxDevice extends DesktopDevice<LinuxDeviceContext> {
     await buildLinux(
       projectFactory.fromDirectory(fs.currentDirectory).linux,
       buildInfo,
-      analytics: context.analytics,
-      featureFlags: context.featureFlags,
+      context: context,
       target: mainPath,
       targetPlatform: await targetPlatform,
-      toolContext: context.toolContext,
     );
   }
 
