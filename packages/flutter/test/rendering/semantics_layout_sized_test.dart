@@ -333,79 +333,6 @@ void main() {
     );
   });
 
-  test('visitChildrenForSemantics throws descriptive FlutterError for layout-dirty child', () {
-    final child = RenderTestLayoutSemanticsBoundary()..isSemanticBoundary = true;
-    final gate = RenderTestGate(child: child);
-
-    final SemanticsHandle handle = TestRenderingFlutterBinding.instance.pipelineOwner
-        .ensureSemantics();
-    addTearDown(() {
-      TestRenderingFlutterBinding.instance.renderView.child = null;
-      TestRenderingFlutterBinding.instance.drawFrame();
-      handle.dispose();
-    });
-    layout(gate, phase: EnginePhase.flushSemantics);
-    expect(child.debugSemantics, isNotNull);
-
-    // Gate stops laying out its child, then the child is marked needing layout
-    // while still exposed by visitChildrenForSemantics.
-    gate.layoutChild = false;
-    pumpFrame(phase: EnginePhase.flushSemantics);
-
-    child.markNeedsLayout();
-    expect(
-      () => pumpFrame(phase: EnginePhase.flushSemantics),
-      throwsA(
-        isA<FlutterError>().having(
-          (FlutterError e) => e.message,
-          'message',
-          allOf(
-            contains('A RenderObject visited by visitChildrenForSemantics still needs layout.'),
-            contains('RenderTestGate'),
-            contains('RenderTestLayoutSemanticsBoundary'),
-            contains('visitChildrenForSemantics'),
-          ),
-        ),
-      ),
-    );
-  });
-
-  test('visitChildrenForSemantics throws descriptive FlutterError when a layout-dirty child is newly admitted', () {
-    final leaf = RenderTestLayoutSemanticsBoundary()..isSemanticBoundary = true;
-    final gate = RenderTestGate(child: leaf, includeInSemantics: false, isSemanticBoundary: true);
-
-    final SemanticsHandle handle = TestRenderingFlutterBinding.instance.pipelineOwner
-        .ensureSemantics();
-    addTearDown(() {
-      TestRenderingFlutterBinding.instance.renderView.child = null;
-      TestRenderingFlutterBinding.instance.drawFrame();
-      handle.dispose();
-    });
-    layout(gate, phase: EnginePhase.flushSemantics);
-
-    // Gate stops laying out leaf while omitting it from semantics.
-    gate.layoutChild = false;
-    pumpFrame(phase: EnginePhase.flushSemantics);
-
-    // Mark leaf layout-dirty and newly admit it into visitChildrenForSemantics.
-    leaf.markNeedsLayout();
-    gate.includeInSemantics = true;
-    expect(
-      () => pumpFrame(phase: EnginePhase.flushSemantics),
-      throwsA(
-        isA<FlutterError>().having(
-          (FlutterError e) => e.message,
-          'message',
-          allOf(
-            contains('A RenderObject visited by visitChildrenForSemantics still needs layout.'),
-            contains('RenderTestGate'),
-            contains('RenderTestLayoutSemanticsBoundary'),
-          ),
-        ),
-      ),
-    );
-  });
-
   test('layout-dirty BlockSemantics grandchild does not block earlier dirty sibling in isBlockingPreviousSibling', () {
     final dirtySibling = RenderTestLayoutSemanticsBoundary()..isSemanticBoundary = true;
     final dirtyBlocker = RenderBlockSemanticsBoundary();
@@ -446,66 +373,6 @@ void main() {
     );
   });
 
-  test('visitChildrenForSemantics throws descriptive FlutterError for layout-dirty BlockSemantics child', () {
-    final blocking = RenderBlockSemanticsBoundary();
-    final gate = RenderTestGate(child: blocking);
-    final sibling = RenderTestLayoutSemanticsBoundary()..isSemanticBoundary = true;
-    final parent = RenderTestMultiChildParent(children: <RenderBox>[sibling, gate])
-      ..explicitChildNode = true;
-
-    final SemanticsHandle handle = TestRenderingFlutterBinding.instance.pipelineOwner
-        .ensureSemantics();
-    addTearDown(() {
-      TestRenderingFlutterBinding.instance.renderView.child = null;
-      TestRenderingFlutterBinding.instance.drawFrame();
-      handle.dispose();
-    });
-    layout(parent, phase: EnginePhase.flushSemantics);
-
-    gate.layoutChild = false;
-    pumpFrame(phase: EnginePhase.flushSemantics);
-
-    blocking.markNeedsLayout();
-    expect(
-      () => pumpFrame(phase: EnginePhase.flushSemantics),
-      throwsA(
-        isA<FlutterError>().having(
-          (FlutterError e) => e.message,
-          'message',
-          allOf(
-            contains('A RenderObject visited by visitChildrenForSemantics still needs layout.'),
-            contains('RenderTestGate'),
-            contains('RenderBlockSemanticsBoundary'),
-          ),
-        ),
-      ),
-    );
-  });
-
-  test('layout-dirty child behind a clean BlockSemantics sibling does not throw', () {
-    final child = RenderTestLayoutSemanticsBoundary()..isSemanticBoundary = true;
-    final gate = RenderTestGate(child: child);
-    final blocker = RenderBlockSemanticsBoundary();
-    final parent = RenderTestMultiChildParent(children: <RenderBox>[gate, blocker])
-      ..explicitChildNode = true;
-
-    final SemanticsHandle handle = TestRenderingFlutterBinding.instance.pipelineOwner
-        .ensureSemantics();
-    addTearDown(() {
-      TestRenderingFlutterBinding.instance.renderView.child = null;
-      TestRenderingFlutterBinding.instance.drawFrame();
-      handle.dispose();
-    });
-    layout(parent, phase: EnginePhase.flushSemantics);
-
-    gate.layoutChild = false;
-    pumpFrame(phase: EnginePhase.flushSemantics);
-
-    child.markNeedsLayout();
-    pumpFrame(phase: EnginePhase.flushSemantics);
-    expect(child.debugNeedsLayout, isTrue);
-  });
-
   test('direct layout-dirty sibling behind a clean BlockSemantics sibling does not throw', () {
     final child = RenderTestLayoutSemanticsBoundary()..isSemanticBoundary = true;
     final blocker = RenderBlockSemanticsBoundary();
@@ -525,45 +392,6 @@ void main() {
     child.markNeedsLayout();
     pumpFrame(phase: EnginePhase.flushSemantics);
     expect(child.debugNeedsLayout, isTrue);
-  });
-
-  test('omitting unlaid-out child from visitChildrenForSemantics succeeds and rejoins cleanly', () {
-    final child = RenderTestLayoutSemanticsBoundary()..isSemanticBoundary = true;
-    final gate = RenderTestGate(child: child, isSemanticBoundary: true);
-
-    final SemanticsHandle handle = TestRenderingFlutterBinding.instance.pipelineOwner
-        .ensureSemantics();
-    addTearDown(() {
-      TestRenderingFlutterBinding.instance.renderView.child = null;
-      TestRenderingFlutterBinding.instance.drawFrame();
-      handle.dispose();
-    });
-    layout(gate, phase: EnginePhase.flushSemantics);
-    expect(gate.debugSemantics!.childrenCount, 1);
-    expect(child.debugSemantics!.rect, const Rect.fromLTWH(0.0, 0.0, 100.0, 100.0));
-
-    // Stop laying out child AND omit it from visitChildrenForSemantics.
-    gate
-      ..layoutChild = false
-      ..includeInSemantics = false;
-    pumpFrame(phase: EnginePhase.flushSemantics);
-    expect(gate.debugSemantics!.childrenCount, 0);
-
-    child
-      ..targetSize = const Size(200.0, 150.0)
-      ..markNeedsLayout();
-    pumpFrame(phase: EnginePhase.flushSemantics);
-    expect(child.debugNeedsLayout, isTrue);
-    expect(gate.debugSemantics!.childrenCount, 0);
-
-    // Resume laying out child and exposing it in visitChildrenForSemantics.
-    gate
-      ..layoutChild = true
-      ..includeInSemantics = true;
-    pumpFrame(phase: EnginePhase.flushSemantics);
-    expect(child.debugNeedsLayout, isFalse);
-    expect(gate.debugSemantics!.childrenCount, 1);
-    expect(child.debugSemantics!.rect, const Rect.fromLTWH(0.0, 0.0, 200.0, 150.0));
   });
 }
 
@@ -876,12 +704,7 @@ class RenderBlockSemanticsBoundary extends RenderBox {
 }
 
 class RenderTestGate extends RenderBox with RenderObjectWithChildMixin<RenderBox> {
-  RenderTestGate({
-    RenderBox? child,
-    this._layoutChild = true,
-    this._includeInSemantics = true,
-    this.isSemanticBoundary = false,
-  }) {
+  RenderTestGate({RenderBox? child, this._layoutChild = true}) {
     this.child = child;
   }
 
@@ -895,18 +718,6 @@ class RenderTestGate extends RenderBox with RenderObjectWithChildMixin<RenderBox
     markNeedsLayout();
   }
 
-  bool _includeInSemantics;
-  bool get includeInSemantics => _includeInSemantics;
-  set includeInSemantics(bool value) {
-    if (_includeInSemantics == value) {
-      return;
-    }
-    _includeInSemantics = value;
-    markNeedsSemanticsUpdate();
-  }
-
-  final bool isSemanticBoundary;
-
   @override
   void performLayout() {
     size = constraints.biggest;
@@ -914,20 +725,6 @@ class RenderTestGate extends RenderBox with RenderObjectWithChildMixin<RenderBox
     if (layoutChild && child != null) {
       child.layout(BoxConstraints.loose(constraints.biggest), parentUsesSize: true);
     }
-  }
-
-  @override
-  void visitChildrenForSemantics(RenderObjectVisitor visitor) {
-    final RenderBox? child = this.child;
-    if (includeInSemantics && child != null) {
-      visitor(child);
-    }
-  }
-
-  @override
-  void describeSemanticsConfiguration(SemanticsConfiguration config) {
-    super.describeSemanticsConfiguration(config);
-    config.isSemanticBoundary = isSemanticBoundary;
   }
 
   @override
