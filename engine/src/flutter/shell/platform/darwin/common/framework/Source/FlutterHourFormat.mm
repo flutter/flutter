@@ -4,6 +4,10 @@
 
 #import "flutter/shell/platform/darwin/common/framework/Headers/FlutterHourFormat.h"
 
+#import "flutter/shell/platform/darwin/common/framework/Headers/FlutterMacros.h"
+
+FLUTTER_ASSERT_ARC
+
 @implementation FlutterHourFormat
 + (BOOL)isAlwaysUse24HourFormat {
   // iOS does not report its "24-Hour Time" user setting in the API. Instead, it applies

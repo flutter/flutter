@@ -22,6 +22,9 @@ NS_SWIFT_NAME(TaskRunnerTestHelper)
 
 /**
  * Returns a FlutterFMLTaskRunner running on a new background thread with the given label.
+ *
+ * The runner owns the thread, and joins it when it is deallocated, so the last reference to the
+ * runner must not be released on the runner's own thread.
  */
 + (FlutterFMLTaskRunner*)makeTaskRunnerWithLabel:(NSString*)label;
 

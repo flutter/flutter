@@ -4,6 +4,8 @@
 
 #include "flutter/shell/platform/linux/fl_keyboard_layout.h"
 
+#include "flutter/shell/platform/linux/fl_key_mapping.h"
+
 // The maxiumum keycode in a derived layout.
 //
 // Although X supports higher keycodes, Flutter only cares about standard keys,
@@ -59,7 +61,7 @@ void fl_keyboard_layout_set_logical_key(FlKeyboardLayout* self,
   }
 
   g_hash_table_insert(group_layout, GINT_TO_POINTER(keycode),
-                      GINT_TO_POINTER(logical_key));
+                      uint64_to_gpointer(logical_key));
 }
 
 uint64_t fl_keyboard_layout_get_logical_key(FlKeyboardLayout* self,
@@ -75,6 +77,6 @@ uint64_t fl_keyboard_layout_get_logical_key(FlKeyboardLayout* self,
     return 0;
   }
 
-  return GPOINTER_TO_INT(
+  return gpointer_to_uint64(
       g_hash_table_lookup(group_layout, GINT_TO_POINTER(keycode)));
 }

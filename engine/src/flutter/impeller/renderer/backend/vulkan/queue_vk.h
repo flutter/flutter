@@ -28,9 +28,16 @@ struct QueueIndexVK {
 ///             cannot be met. So care must be taken the same device queue
 ///             doesn't form the basis of multiple `QueueVK`s.
 ///
+///             All queues created from the same device must share a single
+///             `queue_mutex`. Device-wide operations that require external
+///             synchronization of every queue (such as `vkDeviceWaitIdle`)
+///             must hold the same mutex. See `ContextVK::WaitIdle`.
+///
 class QueueVK {
  public:
-  QueueVK(QueueIndexVK index, vk::Queue queue);
+  QueueVK(QueueIndexVK index,
+          vk::Queue queue,
+          std::shared_ptr<Mutex> queue_mutex);
 
   ~QueueVK();
 
@@ -46,10 +53,11 @@ class QueueVK {
   void InsertDebugMarker(std::string_view label) const;
 
  private:
-  mutable Mutex queue_mutex_;
+  // Shared by all queues of the device.
+  const std::shared_ptr<Mutex> queue_mutex_;
 
   const QueueIndexVK index_;
-  const vk::Queue queue_ IPLR_GUARDED_BY(queue_mutex_);
+  const vk::Queue queue_ IPLR_GUARDED_BY(*queue_mutex_);
 
   QueueVK(const QueueVK&) = delete;
 
@@ -72,12 +80,14 @@ struct QueuesVK {
            std::shared_ptr<QueueVK> transfer_queue);
 
   static QueuesVK FromEmbedderQueue(vk::Queue queue,
-                                    uint32_t queue_family_index);
+                                    uint32_t queue_family_index,
+                                    const std::shared_ptr<Mutex>& queue_mutex);
 
   static QueuesVK FromQueueIndices(const vk::Device& device,
                                    QueueIndexVK graphics,
                                    QueueIndexVK compute,
-                                   QueueIndexVK transfer);
+                                   QueueIndexVK transfer,
+                                   const std::shared_ptr<Mutex>& queue_mutex);
 
   bool IsValid() const;
 };

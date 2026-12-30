@@ -85,7 +85,7 @@ mixin PaintingBinding on BindingBase, ServicesBinding {
   @protected
   ImageCache createImageCache() => ImageCache();
 
-  /// Calls through to [dart:ui.instantiateImageCodecFromBuffer] from [ImageCache].
+  /// Calls through to [ui.instantiateImageCodecFromBuffer] from [ImageCache].
   ///
   /// The [buffer] parameter should be an [ui.ImmutableBuffer] instance which can
   /// be acquired from [ui.ImmutableBuffer.fromUint8List] or [ui.ImmutableBuffer.fromAsset].
@@ -126,7 +126,7 @@ mixin PaintingBinding on BindingBase, ServicesBinding {
     );
   }
 
-  /// Calls through to [dart:ui.instantiateImageCodecWithSize] from [ImageCache].
+  /// Calls through to [ui.instantiateImageCodecWithSize] from [ImageCache].
   ///
   /// The [buffer] parameter should be an [ui.ImmutableBuffer] instance which can
   /// be acquired from [ui.ImmutableBuffer.fromUint8List] or

@@ -41,6 +41,7 @@
 #include "impeller/renderer/backend/vulkan/gpu_tracer_vk.h"
 #include "impeller/renderer/backend/vulkan/resource_manager_vk.h"
 #include "impeller/renderer/backend/vulkan/surface_context_vk.h"
+#include "impeller/renderer/backend/vulkan/swapchain/transients_cache_vk.h"
 #include "impeller/renderer/backend/vulkan/yuv_conversion_library_vk.h"
 #include "impeller/renderer/capabilities.h"
 
@@ -141,10 +142,30 @@ ContextVK::ContextVK(const Flags& flags)
 
 ContextVK::~ContextVK() {
   if (device_holder_ && device_holder_->device) {
-    [[maybe_unused]] auto result = device_holder_->device->waitIdle();
+    [[maybe_unused]] auto result = WaitIdle();
+  }
+  if (transients_cache_) {
+    transients_cache_->Shutdown();
+  }
+  if (fence_waiter_) {
+    fence_waiter_->Terminate();
+  }
+  if (resource_manager_) {
+    resource_manager_->Terminate();
+    resource_manager_.reset();
+  }
+  if (raster_message_loop_) {
+    raster_message_loop_->Terminate();
+    raster_message_loop_.reset();
   }
   if (command_pool_recycler_) {
     command_pool_recycler_->DestroyThreadLocalPools();
+  }
+  // Sweep any remaining tracked VMA allocations while VkDevice is still valid
+  // (even if Shutdown() was skipped or an external shared_ptr<Allocator>
+  // outlives ContextVK).
+  if (allocator_) {
+    static_cast<AllocatorVK*>(allocator_.get())->Invalidate();
   }
 }
 
@@ -238,18 +259,22 @@ absl::StatusOr<ContextVK::DeviceSelection> ContextVK::SelectDevice(
   vk::StructureChain<vk::InstanceCreateInfo, vk::ValidationFeaturesEXT>
       instance_chain;
 
-  if (!caps->AreValidationsEnabled()) {
-    instance_chain.unlink<vk::ValidationFeaturesEXT>();
+  // Synchronization validation adds significant CPU overhead so it is only
+  // enabled when explicitly requested.
+  std::vector<vk::ValidationFeatureEnableEXT> enabled_validations;
+  if (caps->AreValidationsEnabled() && settings.enable_sync_validation) {
+    enabled_validations.push_back(
+        vk::ValidationFeatureEnableEXT::eSynchronizationValidation);
   }
 
-  std::vector<vk::ValidationFeatureEnableEXT> enabled_validations = {
-      vk::ValidationFeatureEnableEXT::eSynchronizationValidation,
-  };
+  if (enabled_validations.empty()) {
+    instance_chain.unlink<vk::ValidationFeaturesEXT>();
+  } else {
+    auto& validation = instance_chain.get<vk::ValidationFeaturesEXT>();
+    validation.setEnabledValidationFeatures(enabled_validations);
+  }
 
-  auto validation = instance_chain.get<vk::ValidationFeaturesEXT>();
-  validation.setEnabledValidationFeatures(enabled_validations);
-
-  auto instance_info = instance_chain.get<vk::InstanceCreateInfo>();
+  auto& instance_info = instance_chain.get<vk::InstanceCreateInfo>();
   instance_info.setPEnabledLayerNames(enabled_layers_c);
   instance_info.setPEnabledExtensionNames(enabled_extensions_c);
   instance_info.setPApplicationInfo(&application_info);
@@ -479,12 +504,13 @@ void ContextVK::Setup(DeviceSelection selection) {
     queues = QueuesVK::FromQueueIndices(device_holder->device.get(),  //
                                         graphics_queue.value(),       //
                                         compute_queue.value(),        //
-                                        transfer_queue.value()        //
+                                        transfer_queue.value(),       //
+                                        queue_mutex_                  //
     );
   } else {
-    queues =
-        QueuesVK::FromEmbedderQueue(settings.embedder_data->queue,
-                                    settings.embedder_data->queue_family_index);
+    queues = QueuesVK::FromEmbedderQueue(
+        settings.embedder_data->queue,
+        settings.embedder_data->queue_family_index, queue_mutex_);
   }
   if (!queues.IsValid()) {
     VALIDATION_LOG << "Could not fetch device queues.";
@@ -501,7 +527,8 @@ void ContextVK::Setup(DeviceSelection selection) {
 
   device_name_ = driver_info->GetDriverName();
   device_holder_ = std::move(device_holder);
-  idle_waiter_vk_ = std::make_shared<IdleWaiterVK>(device_holder_);
+  idle_waiter_vk_ =
+      std::make_shared<IdleWaiterVK>(device_holder_, queue_mutex_);
   driver_info_ = std::move(driver_info);
   debug_report_ = std::move(debug_report);
   allocator_ = std::move(allocator);
@@ -517,6 +544,7 @@ void ContextVK::Setup(DeviceSelection selection) {
   command_pool_recycler_ = std::move(command_pool_recycler);
   descriptor_pool_recycler_ = std::move(descriptor_pool_recycler);
   command_queue_vk_ = std::make_shared<CommandQueueVK>(weak_from_this());
+  transients_cache_ = std::make_unique<TransientsCacheVK>(weak_from_this());
   should_enable_surface_control_ = settings.enable_surface_control;
   should_batch_cmd_buffers_ = !workarounds_.batch_submit_command_buffer_timeout;
   is_valid_ = true;
@@ -629,6 +657,11 @@ const vk::Device& ContextVK::GetDevice() const {
   return device_holder_->device.get();
 }
 
+vk::Result ContextVK::WaitIdle() const {
+  Lock lock(*queue_mutex_);
+  return device_holder_->device->waitIdle();
+}
+
 const std::shared_ptr<fml::ConcurrentTaskRunner>
 ContextVK::GetConcurrentWorkerTaskRunner() const {
   return raster_message_loop_->GetTaskRunner();
@@ -636,14 +669,43 @@ ContextVK::GetConcurrentWorkerTaskRunner() const {
 
 void ContextVK::Shutdown() {
   // There are multiple objects, for example |CommandPoolVK|, that in their
-  // destructors make a strong reference to |ContextVK|. Resetting these shared
-  // pointers ensures that cleanup happens in a correct order.
+  // destructors make a strong reference to |ContextVK|. Terminating these
+  // worker threads ensures that cleanup happens in a correct order without
+  // mutating shared_ptr members concurrently with in-flight workers that still
+  // hold a strong reference to |ContextVK|.
   //
   // tl;dr: Without it, we get thread::join failures on shutdown.
-  fence_waiter_->Terminate();
-  resource_manager_.reset();
+  //
+  // The cached transients go first so their textures are released through
+  // the resource manager like any other. The cache stays, so a late request
+  // from another thread gets null rather than a dangling cache.
+  if (transients_cache_) {
+    transients_cache_->Shutdown();
+  }
+  if (fence_waiter_) {
+    fence_waiter_->Terminate();
+  }
+  if (resource_manager_) {
+    resource_manager_->Terminate();
+  }
+  if (raster_message_loop_) {
+    raster_message_loop_->Terminate();
+  }
+}
 
-  raster_message_loop_->Terminate();
+std::shared_ptr<SwapchainTransientsVK> ContextVK::GetSwapchainTransients(
+    const TextureDescriptor& desc,
+    TransientsMSAA msaa) const {
+  if (!transients_cache_) {
+    return nullptr;
+  }
+  return transients_cache_->GetTransients(desc, msaa);
+}
+
+void ContextVK::ClearCachedTransients() {
+  if (transients_cache_) {
+    transients_cache_->Clear();
+  }
 }
 
 std::shared_ptr<SurfaceContextVK> ContextVK::CreateSurfaceContext() {

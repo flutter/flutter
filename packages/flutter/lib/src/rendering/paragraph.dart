@@ -889,7 +889,7 @@ class RenderParagraph extends RenderBox
   bool _needsClipping = false;
   ui.Shader? _overflowShader;
 
-  /// Whether this paragraph currently has a [dart:ui.Shader] for its overflow
+  /// Whether this paragraph currently has a [ui.Shader] for its overflow
   /// effect.
   ///
   /// Used to test this object. Not for use in production.
@@ -1040,6 +1040,11 @@ class RenderParagraph extends RenderBox
   @override
   void applyPaintTransform(RenderBox child, Matrix4 transform) {
     defaultApplyPaintTransform(child, transform);
+  }
+
+  @override
+  Rect? describeApproximatePaintClip(RenderObject child) {
+    return _needsClipping ? Offset.zero & size : null;
   }
 
   @override

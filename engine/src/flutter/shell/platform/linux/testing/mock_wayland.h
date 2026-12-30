@@ -42,6 +42,8 @@ class MockWayland {
   MOCK_METHOD(void, EGLWindowResize, (int width, int height));
   MOCK_METHOD(void, EGLWindowDestroy, ());
 
+  MOCK_METHOD(void, SurfaceSetBufferScale, (int32_t));
+
   // Set to FALSE to make the compositor not advertise wl_compositor or
   // wl_subcompositor in the registry.
   bool has_compositor = true;

@@ -7,14 +7,15 @@
 
 #include <cstddef>
 
-#include "fml/status.h"
 #include "impeller/core/formats.h"
 #include "impeller/core/resource_binder.h"
 #include "impeller/core/shader_types.h"
 #include "impeller/core/vertex_buffer.h"
 #include "impeller/renderer/command.h"
 #include "impeller/renderer/command_buffer.h"
+#include "impeller/renderer/pipeline_use_counter.h"
 #include "impeller/renderer/render_target.h"
+#include "third_party/abseil-cpp/absl/status/status.h"
 
 namespace impeller {
 
@@ -169,7 +170,7 @@ class RenderPass : public ResourceBinder {
   virtual bool SetIndexBuffer(BufferView index_buffer, IndexType index_type);
 
   /// Record the currently pending command.
-  virtual fml::Status Draw();
+  virtual absl::Status Draw();
 
   // |ResourceBinder|
   virtual bool BindResource(ShaderStage stage,
@@ -275,6 +276,11 @@ class RenderPass : public ResourceBinder {
 
   virtual bool OnEncodeCommands(const Context& context) const = 0;
 
+  /// Counts a use of [pipeline] for the pipeline library's use counts,
+  /// which the pass reports when it is encoded. Backends that override
+  /// `SetPipeline` call this from the override.
+  void CountPipelineUse(PipelineRef pipeline);
+
  private:
   RenderPass(const RenderPass&) = delete;
 
@@ -290,6 +296,8 @@ class RenderPass : public ResourceBinder {
                    raw_ptr<const Sampler>);
 
   Command pending_;
+  // Mutable so the const `EncodeCommands` can report the counts.
+  mutable PipelineUseCounter pipeline_uses_;
   std::optional<size_t> bound_buffers_start_ = std::nullopt;
   std::optional<size_t> bound_textures_start_ = std::nullopt;
   std::optional<size_t> vertex_buffers_start_ = std::nullopt;

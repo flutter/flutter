@@ -10,13 +10,13 @@ import com.android.build.api.variant.AndroidComponentsExtension
 import com.android.build.api.variant.ApplicationVariant
 import com.android.build.api.variant.LibraryVariant
 import com.android.build.api.variant.Variant
-import com.flutter.gradle.FlutterPluginConstants.PLATFORM_ABI_LIST
 import com.flutter.gradle.FlutterPluginUtils.readPropertiesIfExist
 import com.flutter.gradle.plugins.PluginHandler
 import com.flutter.gradle.tasks.CopyFlutterApksTask
 import com.flutter.gradle.tasks.CopyFlutterAssetsTask
 import com.flutter.gradle.tasks.CopyFlutterJniLibsTask
 import com.flutter.gradle.tasks.FlutterTask
+import com.flutter.gradle.tasks.ManifestVersionCodeTaskHelper
 import org.gradle.api.GradleException
 import org.gradle.api.Plugin
 import org.gradle.api.Project
@@ -44,6 +44,30 @@ class FlutterPlugin : Plugin<Project> {
 
     override fun apply(project: Project) {
         this.project = project
+
+        FlutterPluginUtils.detectApplyingKotlinGradlePlugin(project)
+
+        // Validate that the provided Gradle, Java, AGP, and KGP versions are all within our
+        // supported range. This runs before any task registration or extension configuration so
+        // that unsupported dependency versions fail with DependencyVersionChecker's diagnostic
+        // rather than a runtime error when calling AGP or Gradle APIs.
+        val shouldSkipDependencyChecks: Boolean =
+            project.hasProperty("skipDependencyChecks") &&
+                project.properties["skipDependencyChecks"]?.toString()?.toBoolean() == true
+        if (!shouldSkipDependencyChecks) {
+            try {
+                DependencyVersionChecker.checkDependencyVersions(project)
+            } catch (e: DependencyValidationException) {
+                throw e
+            } catch (e: Exception) {
+                // Possible bug in dependency checking code - warn and do not block build.
+                project.logger.error(
+                    "Warning: Flutter was unable to detect project Gradle, Java, " +
+                        "AGP, and KGP versions. Skipping dependency version checking. Error was: " +
+                        e
+                )
+            }
+        }
 
         val rootProject = project.rootProject
         if (FlutterPluginUtils.isFlutterAppProject(project)) {
@@ -160,34 +184,6 @@ class FlutterPlugin : Plugin<Project> {
         val flutterExecutableName = getExecutableNameForPlatform("flutter")
         flutterExecutable =
             Paths.get(flutterRoot!!.absolutePath, "bin", flutterExecutableName).toFile()
-
-        // Validate that the provided Gradle, Java, AGP, and KGP versions are all within our
-        // supported range.
-        val shouldSkipDependencyChecks: Boolean =
-            project.hasProperty("skipDependencyChecks") &&
-                (
-                    project.properties["skipDependencyChecks"].toString().toBoolean()
-                )
-        if (!shouldSkipDependencyChecks) {
-            try {
-                DependencyVersionChecker.checkDependencyVersions(project)
-            } catch (e: Exception) {
-                if (!project.hasProperty("usesUnsupportedDependencyVersions") ||
-                    !(project.properties["usesUnsupportedDependencyVersions"] as Boolean)
-                ) {
-                    // Possible bug in dependency checking code - warn and do not block build.
-                    project.logger.error(
-                        "Warning: Flutter was unable to detect project Gradle, Java, " +
-                            "AGP, and KGP versions. Skipping dependency version checking. Error was: " +
-                            e
-                    )
-                } else {
-                    // If usesUnsupportedDependencyVersions is set, the exception was thrown by us
-                    // in the dependency version checker plugin so re-throw it here.
-                    throw e
-                }
-            }
-        }
 
         BaseApplicationNameHandler.setBaseName(project)
         val flutterProguardRules =
@@ -319,13 +315,6 @@ class FlutterPlugin : Plugin<Project> {
         // `this` is shadowed inside the task configuration blocks reached from here, so capture the
         // plugin instance that owns the resolved Flutter SDK and local engine paths.
         val flutterGradlePlugin = this
-        val isApplicationProject = FlutterPluginUtils.isFlutterAppProject(projectToAddTasksTo)
-        // Set in finalizeDsl, which AGP runs before any onVariants callback.
-        var dslVersionCodes: DslVersionCodes? = null
-        if (isApplicationProject) {
-            val appExtension = FlutterPluginUtils.getAndroidApplicationExtension(projectToAddTasksTo)
-            androidComponents.finalizeDsl { dslVersionCodes = DslVersionCodes.from(appExtension) }
-        }
         androidComponents.onVariants { variant ->
             if (shouldCompileFlutterForVariant(projectToAddTasksTo, variant)) {
                 val compileTaskProvider =
@@ -338,13 +327,11 @@ class FlutterPlugin : Plugin<Project> {
                 registerFlutterAssetTasks(projectToAddTasksTo, variant, compileTaskProvider)
                 registerFlutterJniLibsTask(projectToAddTasksTo, variant, compileTaskProvider, targetPlatforms)
                 if (variant is ApplicationVariant) {
-                    configureApplicationOutputs(
-                        projectToAddTasksTo,
-                        variant,
-                        checkNotNull(dslVersionCodes) {
-                            "Flutter read the DSL versionCodes before AGP ran finalizeDsl."
-                        }
-                    )
+                    // Read the DSL inside `onVariants`, which AGP runs after all `finalizeDsl`
+                    // callbacks have finished configuring `versionCode`.
+                    val dslVersionCodes =
+                        DslVersionCodes.from(FlutterPluginUtils.getAndroidApplicationExtension(projectToAddTasksTo))
+                    configureApplicationOutputs(projectToAddTasksTo, variant, dslVersionCodes)
                 }
             }
         }
@@ -357,9 +344,6 @@ class FlutterPlugin : Plugin<Project> {
                 projectToAddTasksTo,
                 getPluginHandler(projectToAddTasksTo).getPluginList()
             )
-            FlutterPluginUtils.detectApplyingKotlinGradlePlugin(
-                projectToAddTasksTo
-            )
             return
         }
         // Flutter host module project (Add-to-app).
@@ -368,9 +352,6 @@ class FlutterPlugin : Plugin<Project> {
         FlutterPluginUtils.detectLowCompileSdkVersionOrNdkVersion(
             projectToAddTasksTo,
             getPluginHandler(projectToAddTasksTo).getPluginList()
-        )
-        FlutterPluginUtils.detectApplyingKotlinGradlePlugin(
-            projectToAddTasksTo
         )
     }
 
@@ -416,13 +397,15 @@ class FlutterPlugin : Plugin<Project> {
                 }
             } else {
                 // When splits-per-abi is NOT enabled, configure abiFilters to control which
-                // native libraries are included in the APK.
+                // native libraries are included in the APK or app bundle.
                 //
-                //  If a project includes third-party dependencies with x86 native libraries,
-                // without these abiFilters, Google Play would incorrectly identify the app as supporting x86.
-                // When users with x86 devices install the app, it would crash at runtime because Flutter's
-                // native libraries aren't available for x86. By filtering out x86 at build time, Google Play
-                // correctly excludes x86 devices from the compatible device list.
+                // If a project includes third-party dependencies with native libraries for an ABI
+                // Flutter is not bundling (for example, unsupported x86, or an ABI excluded via
+                // --target-platform), without these abiFilters Google Play would still emit a split
+                // or mark the app compatible with that ABI. Devices on that ABI would crash at
+                // runtime because libflutter.so and libapp.so are missing. Filtering to the
+                // requested target platforms at build time keeps packaged native libraries aligned
+                // with Flutter's bundled ABIs.
                 //
                 // This code does NOT affect "add-to-app" scenarios because:
                 // 1. For 'flutter build aar': abiFilters have no effect since libflutter.so and libapp.so
@@ -436,23 +419,29 @@ class FlutterPlugin : Plugin<Project> {
                 // --splits-per-abi is used due to conflicting configuration. This approach
                 // adds them programmatically only when splits are not configured.
                 //
-                // If the user has specified abiFilters in their build.gradle file's DefaultConfig,
-                // those settings will take precedence over these defaults.
+                // If the user configures abiFilters in their build.gradle file's defaultConfig,
+                // calling abiFilters.clear() first replaces these defaults (otherwise AGP unions
+                // them). Overriding in buildTypes or productFlavors requires
+                // -Pdisable-abi-filtering=true.
                 configureAbiWithoutSplits(projectToAddTasksTo, androidExtension)
             }
         }
 
         /**
-         * Clears existing abi configuration and sets ABI's supported by flutter.
+         * Clears existing ABI configuration and sets the ABIs for the requested target platforms.
          */
         private fun configureAbiWithoutSplits(
             projectToAddTasksTo: Project,
             extension: ApplicationExtension
         ) {
             if (!FlutterPluginUtils.shouldProjectDisableAbiFiltering(projectToAddTasksTo)) {
+                val targetAbis =
+                    FlutterPluginUtils.getTargetPlatforms(projectToAddTasksTo).map { platform ->
+                        FlutterPluginConstants.PLATFORM_ARCH_MAP.getValue(platform)
+                    }
                 extension.defaultConfig.ndk {
                     abiFilters.clear()
-                    abiFilters.addAll(PLATFORM_ABI_LIST)
+                    abiFilters.addAll(targetAbis)
                 }
             }
         }
@@ -484,15 +473,17 @@ class FlutterPlugin : Plugin<Project> {
                 )
 
         /**
-         * Registers the tasks that stage Flutter's assets for [variant], and declares the
-         * directory they stage into as a generated assets source directory.
+         * Registers the task that adds Flutter's assets to [variant]'s merged assets, as a
+         * transform of AGP's `SingleArtifact.ASSETS`. AGP packages the transformed assets, which is
+         * what puts `flutter_assets` into the APK or AAR.
          *
          * The assets are produced by [compileTaskProvider], the `flutter assemble` task registered
          * by [registerFlutterCompileTask]. That task also produces the Dart code and native
          * libraries, so it is registered by the caller rather than here.
          *
-         * AGP then merges and packages that directory like any other assets source, which is what
-         * puts `flutter_assets` into the APK.
+         * Flutter's assets are not registered as an assets source directory, because AGP filters
+         * those with `androidResources.ignoreAssetsPattern`, whose default drops valid Flutter
+         * assets such as `.env` (https://github.com/flutter/flutter/issues/196444).
          */
         private fun registerFlutterAssetTasks(
             project: Project,
@@ -514,19 +505,12 @@ class FlutterPlugin : Plugin<Project> {
                         )
                     )
                 }
-            // Fail at configuration rather than silently build an APK or AAR without Flutter assets.
-            val assetSources =
-                variant.sources.assets
-                    ?: throw GradleException(
-                        "Flutter could not register its generated assets for variant " +
-                            "'${variant.name}' because the Android Gradle Plugin did not " +
-                            "expose an assets source set for it. Please file an issue at " +
-                            "https://github.com/flutter/flutter/issues."
-                    )
-            assetSources.addGeneratedSourceDirectory(
-                copyFlutterAssetsTaskProvider,
-                CopyFlutterAssetsTask::destinationDir
-            )
+            variant.artifacts
+                .use(copyFlutterAssetsTaskProvider)
+                .wiredWithDirectories(
+                    CopyFlutterAssetsTask::mergedAssetsDir,
+                    CopyFlutterAssetsTask::destinationDir
+                ).toTransform(SingleArtifact.ASSETS)
         }
 
         /**
@@ -658,8 +642,8 @@ class FlutterPlugin : Plugin<Project> {
         }
 
         /**
-         * The module ships its assets as a generated assets source of its own variants, so it
-         * does not need the host app's project name.
+         * The module adds its assets to the merged assets of its own variants, so it does not
+         * need the host app's project name.
          */
         private fun warnIfHostAppProjectNameIsSet(project: Project) {
             if (project.providers.gradleProperty(PROP_HOST_APP_PROJECT_NAME).isPresent) {
@@ -671,14 +655,19 @@ class FlutterPlugin : Plugin<Project> {
         }
 
         /**
-         * For `--split-per-abi`, sets each output's versionCode to
-         * `ABI_VERSION[abi] * 1000 + baseVersionCode`, where [baseVersionCode] comes from the DSL
-         * (see [DslVersionCodes]). A versionCode set only in the manifest is not offset.
+         * Sets each `--split-per-abi` output's `versionCode` to `ABI_VERSION[abi] * 1000 + base`.
          *
-         * Skipped with `force-version-code-ignoring-abi`. Outputs without an ABI filter are left
+         * Uses [baseVersionCode] from the DSL ([DslVersionCodes]), or falls back to
+         * `android:versionCode` in the main `AndroidManifest.xml`
+         * ([ManifestVersionCodeTaskHelper]). If neither sets a valid `versionCode`, the build fails
+         * (see [ManifestVersionCodeTaskHelper.errorMessage]).
+         *
+         * With `force-version-code-ignoring-abi`, no ABI offset is added, and AGP applies
+         * [baseVersionCode] if set. If the DSL sets none, each ABI output gets the main-manifest
+         * `versionCode` after the same validity check. Outputs without an ABI filter are left
          * unchanged. An `onVariants` block in the app's build script runs after this one, so a
-         * value it sets wins. See "Setting per-ABI or per-variant versionCode" in
-         * docs/platforms/android/website-page-draft.md.
+         * value it sets wins. See the "Flutter Gradle Plugin uses the Android Gradle Plugin
+         * Variant API" breaking-change page (https://github.com/flutter/website/pull/14053).
          *
          * TODO(reidbaker): Link to the docs.flutter.dev page once it is published.
          * https://github.com/flutter/flutter/issues/193713
@@ -688,29 +677,67 @@ class FlutterPlugin : Plugin<Project> {
             variant: ApplicationVariant,
             baseVersionCode: Int?
         ) {
-            if (!FlutterPluginUtils.shouldProjectSplitPerAbi(project) ||
-                FlutterPluginUtils.shouldForceVersionCodeIgnoringAbi(project)
-            ) {
+            if (!FlutterPluginUtils.shouldProjectSplitPerAbi(project)) {
                 return
             }
-            if (baseVersionCode == null) {
-                // logger.error, not warn: the flutter tool runs Gradle with -q, which hides warn.
-                project.logger.error(
-                    "Warning: Flutter could not give each split APK of variant '${variant.name}' a " +
-                        "distinct versionCode because its android {} block declares no versionCode, " +
-                        "so Google Play will not accept these APKs together. Set " +
-                        "versionCode = flutter.versionCode in defaultConfig, or set versionCode on " +
-                        "each product flavor."
-                )
+            val ignoreAbi = FlutterPluginUtils.shouldForceVersionCodeIgnoringAbi(project)
+            if (ignoreAbi && baseVersionCode != null) {
                 return
             }
+            // Lazily register the manifest fallback task so it is only created when the DSL omits
+            // versionCode and at least one output has an ABI filter.
+            val manifestVersionCode by lazy { ManifestVersionCodeTaskHelper.registerTask(project, variant) }
+            // Captured by the provider below instead of variant, which the configuration cache
+            // cannot store.
+            val variantName = variant.name
             variant.outputs.forEach { output ->
-                val abiVersionCode =
-                    FlutterPluginConstants.ABI_VERSION[CopyFlutterApksTask.abiOf(output.filters)]
-                        ?: return@forEach
-                output.versionCode.set(abiVersionCode * 1000 + baseVersionCode)
+                val abi = CopyFlutterApksTask.abiOf(output.filters)
+                val abiVersionCode = FlutterPluginConstants.ABI_VERSION[abi] ?: return@forEach
+                when {
+                    ignoreAbi -> {
+                        // Wiring the provider makes ManifestVersionCodeTask validate the
+                        // versionCode before AGP's manifest task runs.
+                        output.versionCode.set(manifestVersionCode)
+                    }
+
+                    baseVersionCode != null -> {
+                        output.versionCode.set(splitApkVersionCode(variantName, abi, abiVersionCode, baseVersionCode))
+                    }
+
+                    else -> {
+                        output.versionCode.set(
+                            manifestVersionCode.map { splitApkVersionCode(variantName, abi, abiVersionCode, it) }
+                        )
+                    }
+                }
             }
         }
+
+        /**
+         * Returns `abiVersionCode * 1000 + baseVersionCode` as the `versionCode` for the [abi]
+         * split APK of [variantName].
+         *
+         * @throws GradleException if the sum exceeds [Int.MAX_VALUE].
+         */
+        internal fun splitApkVersionCode(
+            variantName: String,
+            abi: String,
+            abiVersionCode: Int,
+            baseVersionCode: Int
+        ): Int =
+            try {
+                Math.addExact(abiVersionCode * 1000, baseVersionCode)
+            } catch (e: ArithmeticException) {
+                throw GradleException(
+                    "Flutter cannot give the $abi split APK of variant '$variantName' a versionCode: " +
+                        "${abiVersionCode * 1000} + $baseVersionCode is larger than ${Int.MAX_VALUE}, " +
+                        "the largest versionCode Android allows. Lower the versionCode. If you do " +
+                        "not publish these APKs on Google Play, you can instead pass " +
+                        "-P ${FlutterPluginUtils.PROP_FORCE_VERSION_CODE_IGNORING_ABI}=true to give " +
+                        "every split APK the versionCode $baseVersionCode.",
+                    e
+                )
+            }
 
         /** Registers the copy of [variant]'s APKs into flutter-apk, run by `assemble<Variant>`. */
         private fun registerCopyFlutterApksTask(
@@ -729,8 +756,26 @@ class FlutterPlugin : Plugin<Project> {
                     buildMode.set(flutterBuildModeFor(variant))
                     destinationDir.set(project.layout.buildDirectory.dir("outputs/flutter-apk"))
                 }
-            // The variant API has no provider for the assemble task, so match it by name.
-            // `configureEach` realizes no tasks; `tasks.named(Spec)` is @Incubating in our API.
+            // Why this matches the assemble task by name instead of using AGP's Variant API:
+            //
+            // Problem: This hooks `assemble<Variant>` by matching a hardcoded task-name string in
+            // `project.tasks.configureEach`. That is fragile if AGP ever renames assemble tasks.
+            // (`configureEach` is still lazy and does not realize tasks; `tasks.named(Spec)` and
+            // `variant.computeTaskName` are `@Incubating` in our minimum supported Gradle/AGP APIs.)
+            //
+            // Why we keep it for now: AGP's Variant API has no hook that guarantees a task finishes
+            // before `assemble<Variant>` completes. The closest public API (`SingleArtifact.APK`
+            // with `toListenTo`) wires a `finalizedBy` task onto the APK producer instead of a
+            // dependency of `assemble<Variant>`. Under `--configuration-cache` parallel execution,
+            // that allows user Gradle hooks attached to `assemble<Variant>` (`doLast`, `dependsOn`,
+            // or `finalizedBy`) to run before `copyFlutterApks<Variant>` finishes copying APKs into
+            // `build/outputs/flutter-apk/`.
+            //
+            // When to replace this: Remove this name-matching hook once either:
+            // 1. AGP exposes a stable public Variant API hook that runs before `assemble<Variant>`
+            //    completes (for example, a lifecycle hook for assemble), or
+            // 2. `flutter_tools` stops relying on `assemble<Variant>` to copy APKs and invokes
+            //    `copyFlutterApks<Variant>` directly.
             val assembleTaskName = "assemble${FlutterPluginUtils.capitalize(variant.name)}"
             project.tasks.configureEach {
                 if (name == assembleTaskName) {

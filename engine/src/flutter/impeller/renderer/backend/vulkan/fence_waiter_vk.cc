@@ -9,6 +9,7 @@
 #include <utility>
 
 #include "flutter/fml/cpu_affinity.h"
+#include "flutter/fml/logging.h"
 #include "flutter/fml/thread.h"
 #include "flutter/fml/trace_event.h"
 #include "impeller/base/validation.h"
@@ -60,19 +61,20 @@ FenceWaiterVK::~FenceWaiterVK() {
   Terminate();
 }
 
-fml::Status FenceWaiterVK::AddFence(
+absl::Status FenceWaiterVK::AddFence(
     vk::UniqueFence fence,
-    const std::function<fml::Status(vk::Fence)>& submit_callback,
+    const std::function<absl::Status(vk::Fence)>& submit_callback,
     fml::closure completion_callback) {
   if (!fence || !submit_callback || !completion_callback) {
-    return fml::Status(fml::StatusCode::kInvalidArgument, "Invalid arguments");
+    return absl::Status(absl::StatusCode::kInvalidArgument,
+                        "Invalid arguments");
   }
   {
     // Maintain the invariant that terminate_ is accessed only under the lock.
     std::scoped_lock lock(wait_set_mutex_);
     if (terminate_) {
-      return fml::Status(fml::StatusCode::kCancelled,
-                         "Fence waiter is terminated");
+      return absl::Status(absl::StatusCode::kCancelled,
+                          "Fence waiter is terminated");
     }
     auto submit_status = submit_callback(fence.get());
     if (!submit_status.ok()) {
@@ -82,7 +84,7 @@ fml::Status FenceWaiterVK::AddFence(
         WaitSetEntry::Create(std::move(fence), std::move(completion_callback)));
   }
   wait_set_cv_.notify_one();
-  return fml::Status();
+  return absl::OkStatus();
 }
 
 static std::vector<vk::Fence> GetFencesForWaitSet(const WaitSet& set) {
@@ -125,6 +127,17 @@ void FenceWaiterVK::Main() {
       break;
     }
   }
+
+  // Mark terminated and drain any remaining callbacks outside the lock so
+  // callers waiting on fence completion events do not deadlock if Wait() fails
+  // either during normal execution or inside WaitUntilEmpty().
+  WaitSet remaining_entries;
+  {
+    std::scoped_lock lock(wait_set_mutex_);
+    terminate_ = true;
+    remaining_entries.swap(wait_set_);
+  }
+  remaining_entries.clear();
 }
 
 void FenceWaiterVK::WaitUntilEmpty() {
@@ -213,13 +226,19 @@ bool FenceWaiterVK::Wait() {
 void FenceWaiterVK::Terminate() {
   {
     std::scoped_lock lock(wait_set_mutex_);
-    if (terminate_) {
-      return;
-    }
     terminate_ = true;
   }
   wait_set_cv_.notify_one();
-  waiter_thread_->join();
+  std::scoped_lock join_lock(join_mutex_);
+  if (waiter_thread_ && waiter_thread_->joinable()) {
+    FML_DCHECK(waiter_thread_->get_id() != std::this_thread::get_id())
+        << "FenceWaiterVK is being terminated on its own thread. This usually "
+           "means a fence completion callback dropped the last ContextVK "
+           "reference.";
+    if (waiter_thread_->get_id() != std::this_thread::get_id()) {
+      waiter_thread_->join();
+    }
+  }
 }
 
 }  // namespace impeller

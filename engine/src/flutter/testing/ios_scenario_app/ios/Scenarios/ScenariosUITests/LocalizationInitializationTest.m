@@ -4,6 +4,7 @@
 
 #import <Flutter/Flutter.h>
 #import <XCTest/XCTest.h>
+#import "XCUIApplication+Scenarios.h"
 
 FLUTTER_ASSERT_ARC
 
@@ -17,8 +18,8 @@ FLUTTER_ASSERT_ARC
   [super setUp];
   self.continueAfterFailure = NO;
 
-  self.application = [[XCUIApplication alloc] init];
-  self.application.launchArguments = @[ @"--locale-initialization" ];
+  self.application =
+      [XCUIApplication scenariosApplicationWithLaunchArguments:@[ @"--locale-initialization" ]];
   [self.application launch];
 }
 

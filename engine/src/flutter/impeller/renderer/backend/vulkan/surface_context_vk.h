@@ -71,6 +71,10 @@ class SurfaceContextVK : public Context,
   std::shared_ptr<const IdleWaiter> GetIdleWaiter() const override;
 
   // |Context|
+  std::shared_ptr<const GpuSubmissionTracker> GetSubmissionTracker()
+      const override;
+
+  // |Context|
   RuntimeStageBackend GetRuntimeStageBackend() const override;
 
   // |Context|
@@ -104,6 +108,9 @@ class SurfaceContextVK : public Context,
 
   // |Context|
   void DisposeThreadLocalCachedResources() override;
+
+  // |Context|
+  void ClearCachedTransients() override;
 
   const vk::Device& GetDevice() const;
 

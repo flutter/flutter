@@ -4,7 +4,9 @@
 
 import 'package:flutter/foundation.dart';
 
-import '../../services.dart';
+import 'message_codec.dart';
+import 'platform_channel.dart';
+import 'system_channels.dart';
 
 /// The direction in which an undo action should be performed, whether undo or redo.
 enum UndoDirection {

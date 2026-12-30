@@ -2,8 +2,6 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-// @dart = 2.12
-
 import 'dart:js_interop';
 
 import 'package:web/web.dart' as web;
@@ -18,12 +16,7 @@ void main() async {
     output = '--- TEST SUCCEEDED ---';
   }
   await web.window
-      .fetch(
-          '/test-result'.toJS,
-          web.RequestInit(
-            method: 'POST',
-            body: output.toJS,
-          ))
+      .fetch('/test-result'.toJS, web.RequestInit(method: 'POST', body: output.toJS))
       .toDart;
   print(output);
 }

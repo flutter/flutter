@@ -324,6 +324,28 @@ static UITextContentType ToUITextContentType(NSArray<NSString*>* hints) {
     return UITextContentTypeNewPassword;
   }
 
+  if (@available(iOS 17.0, *)) {
+    static NSDictionary<NSString*, UITextContentType>* const kIOS17ContentTypes = @{
+      @"birthday" : UITextContentTypeBirthdate,
+      @"birthdayDay" : UITextContentTypeBirthdateDay,
+      @"birthdayMonth" : UITextContentTypeBirthdateMonth,
+      @"birthdayYear" : UITextContentTypeBirthdateYear,
+      @"creditCardExpirationDate" : UITextContentTypeCreditCardExpiration,
+      @"creditCardExpirationMonth" : UITextContentTypeCreditCardExpirationMonth,
+      @"creditCardExpirationYear" : UITextContentTypeCreditCardExpirationYear,
+      @"creditCardFamilyName" : UITextContentTypeCreditCardFamilyName,
+      @"creditCardGivenName" : UITextContentTypeCreditCardGivenName,
+      @"creditCardMiddleName" : UITextContentTypeCreditCardMiddleName,
+      @"creditCardName" : UITextContentTypeCreditCardName,
+      @"creditCardSecurityCode" : UITextContentTypeCreditCardSecurityCode,
+      @"creditCardType" : UITextContentTypeCreditCardType,
+    };
+    UITextContentType contentType = kIOS17ContentTypes[hint];
+    if (contentType) {
+      return contentType;
+    }
+  }
+
   return hints[0];
 }
 
@@ -2375,6 +2397,23 @@ static BOOL IsSelectionRectBoundaryCloserToPoint(CGPoint point,
 
 - (BOOL)hasText {
   return self.text.length > 0;
+}
+
+// Workaround for https://github.com/flutter/flutter/issues/176872.
+// On affected iOS versions, UIKit can commit the SMS code as marked text
+// before delivering the full code through AutoFill. UIKit calls setText:
+// for that delivery when available. Its insertText: fallback appends a
+// second copy when the candidate has already been committed.
+// TODO(super-lz): https://github.com/flutter/flutter/issues/197843
+// Duplicate SMS AutoFill reproduced on iOS 27.2 RC (24B115) but did not
+// reproduce on iOS 27.3 beta 1 (24C5037i) without this workaround.
+// Revisit removal once Flutter drops support for affected iOS versions.
+// Before removing this method, verify that SMS AutoFill fills the code
+// exactly once on a device running the minimum supported iOS version.
+- (void)setText:(nullable NSString*)text {
+  UITextRange* document = [self textRangeFromPosition:self.beginningOfDocument
+                                           toPosition:self.endOfDocument];
+  [self replaceRange:document withText:text ?: @""];
 }
 
 - (void)insertText:(NSString*)text {

@@ -8,10 +8,14 @@ import '../artifacts.dart';
 import '../base/common.dart';
 import '../base/file_system.dart';
 import '../base/logger.dart';
-import '../context/tool_context.dart';
+import '../base/process.dart';
 import '../localizations/gen_l10n.dart';
 import '../localizations/localizations_utils.dart';
 import '../runner/flutter_command.dart';
+
+/// Dependencies required by [GenerateLocalizationsCommand].
+abstract interface class GenerateLocalizationsCommandContext
+    implements ArtifactsProvider, FlutterCommandContext, ProcessManagerProvider {}
 
 /// A command to generate localizations source files for a Flutter project.
 ///
@@ -19,9 +23,8 @@ import '../runner/flutter_command.dart';
 ///
 /// For a more comprehensive tutorial on the tool, please see the
 /// [internationalization guide](https://flutter.dev/to/internationalization).
-class GenerateLocalizationsCommand extends FlutterCommand {
-  GenerateLocalizationsCommand({required ToolContext super.toolContext})
-    : _toolContext = toolContext {
+class GenerateLocalizationsCommand extends FlutterCommand<GenerateLocalizationsCommandContext> {
+  GenerateLocalizationsCommand({required super.context}) {
     argParser.addOption(
       'arb-dir',
       help: 'The directory where the template and translated arb files are located.',
@@ -205,12 +208,15 @@ class GenerateLocalizationsCommand extends FlutterCommand {
       'use-named-parameters',
       help: 'Whether or not to use named parameters for the generated localization methods.',
     );
+    argParser.addFlag(
+      'use-explicit-plural-values',
+      help:
+          'Whether explicit plural cases such as "=1" match only that exact value and take '
+          'precedence over plural categories such as "one", as specified by ICU. '
+          'By default this is false for backwards compatibility, in which case "=0", "=1" '
+          'and "=2" are treated as "zero", "one" and "two".',
+    );
   }
-
-  final ToolContext _toolContext;
-
-  @override
-  ToolContext get toolContext => _toolContext;
 
   @override
   String get description => 'Generate localizations for the current project.';
@@ -227,10 +233,12 @@ class GenerateLocalizationsCommand extends FlutterCommand {
     if (argResults!.rest.isNotEmpty) {
       throwToolExit('Unexpected positional argument "${argResults!.rest.first}".');
     }
-    final FileSystem fs = _toolContext.fs;
-    final Logger logger = _toolContext.logger;
-    final ProcessManager processManager = _toolContext.processManager;
-    final Artifacts artifacts = _toolContext.artifacts;
+    final GenerateLocalizationsCommandContext(
+      :Artifacts artifacts,
+      :FileSystem fs,
+      :Logger logger,
+      :ProcessManager processManager,
+    ) = context;
 
     // Keep in mind that this is also defined in the following locations:
     // 1. flutter_tools/lib/src/build_system/targets/localizations.dart

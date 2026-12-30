@@ -6,6 +6,10 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
+// Required to provide a default brightness-matched Theme for previewed widgets
+// that still import package:flutter/material.dart.
+// ignore: deprecated_member_use
+import 'package:flutter/material.dart' as legacy_material show Theme, ThemeData;
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widget_previews.dart';
@@ -232,10 +236,6 @@ class WidgetPreviewGroupWidget extends StatefulWidget {
   static const _gridSpacing = 8.0;
   static const _gridRunSpacing = 8.0;
 
-  /// The default radius of a Material 3 `Card`, as per documentation for `Card.shape`.
-  // TODO(bkonyi): inherit this from the theme.
-  static const _kCardRadius = Radius.circular(12);
-
   @override
   State<WidgetPreviewGroupWidget> createState() =>
       _WidgetPreviewGroupWidgetState();
@@ -272,51 +272,36 @@ class _WidgetPreviewGroupWidgetState extends State<WidgetPreviewGroupWidget> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     return Card(
-      child: ListTileTheme(
-        data: ListTileTheme.of(context).copyWith(
-          dense: true,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.all(
-              WidgetPreviewGroupWidget._kCardRadius,
+      child: ExpansionTile(
+        key: PageStorageKey(widget.group.name),
+        title: Text(widget.group.name),
+        dense: true,
+        initiallyExpanded: true,
+        children: [
+          // Wrap children in a PageStorage to create a storage boundary.
+          // Without this, descendant scrollables (which search ancestor
+          // elements for a PageStorageKey when restoring scroll offset)
+          // inherit the PageStorageKey from the ExpansionTile and attempt
+          // to read the ExpansionTile's boolean expansion state as a double,
+          // throwing a TypeError (see https://github.com/flutter/flutter/issues/191242).
+          PageStorage(
+            bucket: _bucket,
+            child: ValueListenableBuilder<LayoutType>(
+              valueListenable: widget.controller.layoutTypeListenable,
+              builder: (context, selectedLayout, _) {
+                return switch (selectedLayout) {
+                  LayoutType.gridView => _buildGridViewFlex(
+                    widget.group.previews,
+                  ),
+                  LayoutType.listView => _buildVerticalListView(
+                    widget.group.previews,
+                  ),
+                };
+              },
             ),
           ),
-        ),
-        child: Theme(
-          // Prevents divider lines appearing at the top and bottom of the
-          // expanded ExpansionTile.
-          data: theme.copyWith(dividerColor: Colors.transparent),
-          child: ExpansionTile(
-            key: PageStorageKey(widget.group.name),
-            title: Text(widget.group.name),
-            initiallyExpanded: true,
-            children: [
-              // Wrap children in a PageStorage to create a storage boundary.
-              // Without this, descendant scrollables (which search ancestor
-              // elements for a PageStorageKey when restoring scroll offset)
-              // inherit the PageStorageKey from the ExpansionTile and attempt
-              // to read the ExpansionTile's boolean expansion state as a double,
-              // throwing a TypeError (see https://github.com/flutter/flutter/issues/191242).
-              PageStorage(
-                bucket: _bucket,
-                child: ValueListenableBuilder<LayoutType>(
-                  valueListenable: widget.controller.layoutTypeListenable,
-                  builder: (context, selectedLayout, _) {
-                    return switch (selectedLayout) {
-                      LayoutType.gridView => _buildGridViewFlex(
-                        widget.group.previews,
-                      ),
-                      LayoutType.listView => _buildVerticalListView(
-                        widget.group.previews,
-                      ),
-                    };
-                  },
-                ),
-              ),
-            ],
-          ),
-        ),
+        ],
       ),
     );
   }
@@ -726,11 +711,22 @@ class WidgetPreviewTheming extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final themeData = theme;
-    if (themeData == null) {
-      return child;
-    }
-    return themeData.apply(context, child);
+    final Brightness brightness = MediaQuery.platformBrightnessOf(context);
+    final PreviewThemeData? themeData = theme;
+    return legacy_material.Theme(
+      data: legacy_material.ThemeData(brightness: brightness),
+      child: Theme(
+        data: ThemeData(brightness: brightness),
+        // Use a Builder so PreviewThemeData.apply sees the base themes rather
+        // than the scaffold's IDE theme.
+        child: themeData == null
+            ? child
+            : Builder(
+                builder: (BuildContext context) =>
+                    themeData.apply(context, child),
+              ),
+      ),
+    );
   }
 }
 
@@ -784,13 +780,17 @@ class WidgetPreviewMediaQueryOverride extends StatelessWidget {
       );
     }
 
-    var size = Size(
-      preview.size?.width ?? mediaQueryData.size.width,
-      preview.size?.height ?? mediaQueryData.size.height,
-    );
-
-    if (preview.size != null) {
-      mediaQueryData = mediaQueryData.copyWith(size: size);
+    if (preview.size case final Size previewSize) {
+      mediaQueryData = mediaQueryData.copyWith(
+        size: Size(
+          previewSize.width.isFinite
+              ? previewSize.width
+              : mediaQueryData.size.width,
+          previewSize.height.isFinite
+              ? previewSize.height
+              : mediaQueryData.size.height,
+        ),
+      );
     }
 
     return mediaQueryData;

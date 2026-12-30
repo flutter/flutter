@@ -70,7 +70,7 @@ import 'framework.dart';
 class LookupBoundary extends InheritedWidget {
   /// Creates a [LookupBoundary].
   ///
-  /// A none-null [child] widget must be provided.
+  /// A non-null [child] widget must be provided.
   const LookupBoundary({super.key, required super.child});
 
   /// Obtains the nearest widget of the given type `T` within the current

@@ -24,6 +24,7 @@ FLUTTER_ASSERT_ARC
 @property(nonatomic, copy) NSString* autofillId;
 @property(nonatomic, assign) BOOL preventCursorDismissWhenResignFirstResponder;
 - (void)setEditableTransform:(NSArray*)matrix;
+- (void)setText:(nullable NSString*)text;
 - (void)setTextInputClient:(int)client;
 - (void)setTextInputState:(NSDictionary*)state;
 - (void)setMarkedRect:(CGRect)markedRect;
@@ -94,6 +95,7 @@ namespace {
 class MockPlatformViewDelegate : public PlatformView::Delegate {
  public:
   void OnPlatformViewCreated(std::unique_ptr<Surface> surface) override {}
+  void OnPlatformViewCreatedDeferred(PlatformView::SurfaceFactory surface_factory) override {}
   void OnPlatformViewDestroyed() override {}
   void OnPlatformViewScheduleFrame() override {}
   void OnPlatformViewAddView(int64_t view_id,
@@ -611,6 +613,20 @@ class MockPlatformViewDelegate : public PlatformView::Delegate {
                                              toPosition:inputView.endOfDocument];
   NSString* substring = [inputView textInRange:range];
   XCTAssertEqualObjects(substring, @"Á");
+}
+
+- (void)testSetTextReplacesEntireDocumentRegardlessOfSelection {
+  FlutterTextInputView* inputView = [[FlutterTextInputView alloc] initWithOwner:textInputPlugin];
+  [inputView insertText:@"previous"];
+  inputView.selectedTextRange = [FlutterTextRange rangeWithNSRange:NSMakeRange(2, 2)];
+  FlutterTextInputView* mockInputView = OCMPartialMock(inputView);
+
+  [inputView setText:@"123456"];
+
+  OCMVerify([mockInputView replaceRange:[OCMArg checkWithBlock:^BOOL(FlutterTextRange* range) {
+                             return NSEqualRanges(range.range, NSMakeRange(0, 8));
+                           }]
+                               withText:@"123456"]);
 }
 
 - (void)testTextInRangeAcceptsNSNotFoundLocationGracefully {
@@ -2794,6 +2810,70 @@ class MockPlatformViewDelegate : public PlatformView::Delegate {
 
   FlutterTextInputView* inputView = self.installedInputViews[0];
   XCTAssertNil(inputView.textContentType);
+}
+
+- (UITextContentType)textContentTypeForAutofillHints:(NSArray<NSString*>*)hints {
+  NSMutableDictionary* config = self.mutableTemplateCopy;
+  [config setValue:@{
+    @"uniqueIdentifier" : @"field1",
+    @"hints" : hints,
+    @"editingValue" : @{@"text" : @""}
+  }
+            forKey:@"autofill"];
+  [self setClientId:123 configuration:config];
+  return textInputPlugin.activeView.textContentType;
+}
+
+- (void)testAutofillHintsMapToCreditCardContentTypes {
+  if (@available(iOS 17.0, *)) {
+    NSDictionary<NSString*, UITextContentType>* expected = @{
+      @"creditCardSecurityCode" : UITextContentTypeCreditCardSecurityCode,
+      @"creditCardName" : UITextContentTypeCreditCardName,
+      @"creditCardGivenName" : UITextContentTypeCreditCardGivenName,
+      @"creditCardMiddleName" : UITextContentTypeCreditCardMiddleName,
+      @"creditCardFamilyName" : UITextContentTypeCreditCardFamilyName,
+      @"creditCardExpirationDate" : UITextContentTypeCreditCardExpiration,
+      @"creditCardExpirationMonth" : UITextContentTypeCreditCardExpirationMonth,
+      @"creditCardExpirationYear" : UITextContentTypeCreditCardExpirationYear,
+      @"creditCardType" : UITextContentTypeCreditCardType,
+    };
+    for (NSString* hint in expected) {
+      XCTAssertEqualObjects([self textContentTypeForAutofillHints:@[ hint ]], expected[hint],
+                            @"Unexpected content type for hint %@", hint);
+    }
+  }
+}
+
+- (void)testAutofillHintsMapToBirthdateContentTypes {
+  if (@available(iOS 17.0, *)) {
+    NSDictionary<NSString*, UITextContentType>* expected = @{
+      @"birthday" : UITextContentTypeBirthdate,
+      @"birthdayDay" : UITextContentTypeBirthdateDay,
+      @"birthdayMonth" : UITextContentTypeBirthdateMonth,
+      @"birthdayYear" : UITextContentTypeBirthdateYear,
+    };
+    for (NSString* hint in expected) {
+      XCTAssertEqualObjects([self textContentTypeForAutofillHints:@[ hint ]], expected[hint],
+                            @"Unexpected content type for hint %@", hint);
+    }
+  }
+}
+
+- (void)testAutofillHintsMapToExistingContentTypes {
+  // Hints that were already mapped before iOS 17 content types were added.
+  XCTAssertEqualObjects([self textContentTypeForAutofillHints:@[ @"creditCardNumber" ]],
+                        UITextContentTypeCreditCardNumber);
+  XCTAssertEqualObjects([self textContentTypeForAutofillHints:@[ @"oneTimeCode" ]],
+                        UITextContentTypeOneTimeCode);
+  XCTAssertEqualObjects([self textContentTypeForAutofillHints:@[ @"email" ]],
+                        UITextContentTypeEmailAddress);
+}
+
+- (void)testUnknownAutofillHintIsPassedThrough {
+  // Hints without a mapping are passed to UIKit as-is, so apps can use raw
+  // UITextContentType values directly.
+  XCTAssertEqualObjects([self textContentTypeForAutofillHints:@[ @"cc-csc" ]], @"cc-csc");
+  XCTAssertEqualObjects([self textContentTypeForAutofillHints:@[ @"customHint" ]], @"customHint");
 }
 
 - (void)testAutofillContext {

@@ -4,13 +4,14 @@
 
 #include "impeller/renderer/backend/metal/texture_mtl.h"
 
-#include <format>
 #include <memory>
+#include <string>
 
 #include "impeller/base/strings.h"
 #include "impeller/base/validation.h"
 #include "impeller/core/formats.h"
 #include "impeller/core/texture_descriptor.h"
+#include "third_party/abseil-cpp/absl/strings/str_cat.h"
 
 namespace impeller {
 
@@ -37,6 +38,10 @@ TextureMTL::TextureMTL(TextureDescriptor p_desc,
     return;
   }
 
+  // A drawable's texture has to wait until it is first needed.
+  if (!drawable) {
+    resolved_texture_ = aquire_proc();
+  }
   is_wrapped_ = wrapped;
   is_valid_ = true;
 }
@@ -89,7 +94,7 @@ void TextureMTL::SetLabel(std::string_view label, std::string_view trailing) {
   if (is_drawable_) {
     return;
   }
-  std::string combined = std::format("{} {}", label, trailing);
+  std::string combined = absl::StrCat(label, " ", trailing);
   [aquire_proc_() setLabel:@(combined.data())];
 #endif  // IMPELLER_DEBUG
 }

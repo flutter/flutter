@@ -4,8 +4,7 @@
 
 #include "impeller/renderer/render_target.h"
 
-#include <format>
-#include <sstream>
+#include <string>
 
 #include "impeller/base/validation.h"
 #include "impeller/core/allocator.h"
@@ -13,6 +12,7 @@
 #include "impeller/core/texture.h"
 #include "impeller/core/texture_descriptor.h"
 #include "impeller/renderer/context.h"
+#include "third_party/abseil-cpp/absl/strings/str_cat.h"
 
 namespace impeller {
 
@@ -291,27 +291,25 @@ size_t RenderTarget::GetTotalAttachmentCount() const {
 }
 
 std::string RenderTarget::ToString() const {
-  std::stringstream stream;
+  std::string result;
 
   if (color0_.has_value()) {
-    stream << std::format("Color[{}]=({})", 0,
-                          ColorAttachmentToString(color0_.value()));
+    absl::StrAppend(&result, "Color[0]=(",
+                    ColorAttachmentToString(color0_.value()), ")");
   }
   for (const auto& [index, color] : colors_) {
-    stream << std::format("Color[{}]=({})", index,
-                          ColorAttachmentToString(color));
+    absl::StrAppend(&result, "Color[", index, "]=(",
+                    ColorAttachmentToString(color), ")");
   }
   if (depth_) {
-    stream << ",";
-    stream << std::format("Depth=({})",
-                          DepthAttachmentToString(depth_.value()));
+    absl::StrAppend(&result, ",Depth=(",
+                    DepthAttachmentToString(depth_.value()), ")");
   }
   if (stencil_) {
-    stream << ",";
-    stream << std::format("Stencil=({})",
-                          StencilAttachmentToString(stencil_.value()));
+    absl::StrAppend(&result, ",Stencil=(",
+                    StencilAttachmentToString(stencil_.value()), ")");
   }
-  return stream.str();
+  return result;
 }
 
 RenderTargetConfig RenderTarget::ToConfig() const {
@@ -323,7 +321,8 @@ RenderTargetConfig RenderTarget::ToConfig() const {
       .size = color_attachment.texture->GetSize(),
       .mip_count = color_attachment.texture->GetMipCount(),
       .has_msaa = color_attachment.resolve_texture != nullptr,
-      .has_depth_stencil = depth_.has_value() && stencil_.has_value()};
+      .has_depth_stencil = depth_.has_value() && stencil_.has_value(),
+      .color_format = color_attachment.texture->GetTextureDescriptor().format};
 }
 
 RenderTargetAllocator::RenderTargetAllocator(
@@ -379,9 +378,14 @@ RenderTarget RenderTargetAllocator::CreateOffscreen(
   target.SetColorAttachment(color0, 0u);
 
   if (stencil_attachment_config.has_value()) {
-    target.SetupDepthStencilAttachments(
-        context, *allocator_, size, false, label,
-        stencil_attachment_config.value(), existing_depth_stencil_texture);
+    if (!target
+             .SetupDepthStencilAttachments(context, *allocator_, size, false,
+                                           label,
+                                           stencil_attachment_config.value(),
+                                           existing_depth_stencil_texture)
+             .ok()) {
+      return {};
+    }
   } else {
     target.SetStencilAttachment(std::nullopt);
     target.SetDepthAttachment(std::nullopt);
@@ -482,9 +486,14 @@ RenderTarget RenderTargetAllocator::CreateOffscreenMSAA(
   // Create MSAA stencil texture.
 
   if (stencil_attachment_config.has_value()) {
-    target.SetupDepthStencilAttachments(context, *allocator_, size, true, label,
-                                        stencil_attachment_config.value(),
-                                        existing_depth_stencil_texture);
+    if (!target
+             .SetupDepthStencilAttachments(context, *allocator_, size, true,
+                                           label,
+                                           stencil_attachment_config.value(),
+                                           existing_depth_stencil_texture)
+             .ok()) {
+      return {};
+    }
   } else {
     target.SetDepthAttachment(std::nullopt);
     target.SetStencilAttachment(std::nullopt);
@@ -493,7 +502,7 @@ RenderTarget RenderTargetAllocator::CreateOffscreenMSAA(
   return target;
 }
 
-void RenderTarget::SetupDepthStencilAttachments(
+absl::Status RenderTarget::SetupDepthStencilAttachments(
     const Context& context,
     Allocator& allocator,
     ISize size,
@@ -518,7 +527,8 @@ void RenderTarget::SetupDepthStencilAttachments(
     depth_stencil_texture_desc.usage = TextureUsage::kRenderTarget;
     depth_stencil_texture = allocator.CreateTexture(depth_stencil_texture_desc);
     if (!depth_stencil_texture) {
-      return;  // Error messages are handled by `Allocator::CreateTexture`.
+      return absl::ResourceExhaustedError(
+          "Failed to allocate depth/stencil texture.");
     }
   }
 
@@ -537,6 +547,7 @@ void RenderTarget::SetupDepthStencilAttachments(
 
   SetDepthAttachment(std::move(depth0));
   SetStencilAttachment(std::move(stencil0));
+  return absl::OkStatus();
 }
 
 }  // namespace impeller

@@ -73,7 +73,8 @@ class WebFlutterDriver extends FlutterDriver {
   String get logFilePathName => _logFilePathName;
 
   /// Creates a driver that uses a connection provided by the given
-  /// [hostUrl] which would fallback to environment variable VM_SERVICE_URL.
+  /// [hostUrl] which falls back to environment variable `FLUTTER_WEB_URL`,
+  /// and then `VM_SERVICE_URL` for backwards compatibility.
   /// Driver also depends on environment variables DRIVER_SESSION_ID,
   /// BROWSER_SUPPORTS_TIMELINE, DRIVER_SESSION_URI, DRIVER_SESSION_SPEC,
   /// DRIVER_SESSION_CAPABILITIES and ANDROID_CHROME_ON_EMULATOR for
@@ -85,15 +86,17 @@ class WebFlutterDriver extends FlutterDriver {
     bool printCommunication = false,
     bool logCommunicationToFile = true,
     Duration? timeout,
+    @visibleForTesting Map<String, String>? environment,
   }) async {
-    hostUrl ??= Platform.environment['VM_SERVICE_URL'];
-    final settings = <String, dynamic>{
-      'support-timeline-action': Platform.environment['SUPPORT_TIMELINE_ACTION'] == 'true',
-      'session-id': Platform.environment['DRIVER_SESSION_ID'],
-      'session-uri': Platform.environment['DRIVER_SESSION_URI'],
-      'session-spec': Platform.environment['DRIVER_SESSION_SPEC'],
-      'android-chrome-on-emulator': Platform.environment['ANDROID_CHROME_ON_EMULATOR'] == 'true',
-      'session-capabilities': Platform.environment['DRIVER_SESSION_CAPABILITIES'],
+    final Map<String, String> env = environment ?? Platform.environment;
+    hostUrl ??= env['FLUTTER_WEB_URL'] ?? env['VM_SERVICE_URL'];
+    final settings = <String, Object?>{
+      'support-timeline-action': env['SUPPORT_TIMELINE_ACTION'] == 'true',
+      'session-id': env['DRIVER_SESSION_ID'],
+      'session-uri': env['DRIVER_SESSION_URI'],
+      'session-spec': env['DRIVER_SESSION_SPEC'],
+      'android-chrome-on-emulator': env['ANDROID_CHROME_ON_EMULATOR'] == 'true',
+      'session-capabilities': env['DRIVER_SESSION_CAPABILITIES'],
     };
     final FlutterWebConnection connection = await FlutterWebConnection.connect(
       hostUrl!,

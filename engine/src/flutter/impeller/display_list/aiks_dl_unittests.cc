@@ -32,6 +32,7 @@
 #include "impeller/display_list/dl_image_impeller.h"
 #include "impeller/geometry/scalar.h"
 #include "impeller/playground/playground.h"
+#include "impeller/renderer/render_target.h"
 
 namespace impeller {
 namespace testing {
@@ -823,6 +824,46 @@ TEST_P(AiksTest, MatrixBackdropFilterWithTranslation) {
   ASSERT_TRUE(OpenPlaygroundHere(builder.Build()));
 }
 
+// Regression test for https://github.com/flutter/flutter/issues/194846.
+TEST_P(AiksTest, BackdropFilterWithFractionalOriginIsNotShifted) {
+  DisplayListBuilder builder;
+  builder.DrawPaint(DlPaint().setColor(DlColor::kWhite()));
+
+  DlPaint line_paint;
+  line_paint.setColor(DlColor::kBlack());
+  for (int i = 0; i < 600; i += 4) {
+    builder.DrawRect(DlRect::MakeXYWH(i, 0, 1, 600), line_paint);
+    builder.DrawRect(DlRect::MakeXYWH(0, i, 600, 1), line_paint);
+  }
+
+  const float matrix[20] = {
+      1, 0, 0, 0, 0,  //
+      0, 1, 0, 0, 0,  //
+      0, 0, 1, 0, 0,  //
+      0, 0, 0, 1, 0   //
+  };
+  auto backdrop_filter =
+      DlImageFilter::MakeColorFilter(DlColorFilter::MakeMatrix(matrix));
+
+  const DlPoint origins[] = {
+      DlPoint(50, 50),
+      DlPoint(300.5, 50),
+      DlPoint(50, 300.4),
+      DlPoint(300.7, 300.3),
+  };
+  for (const DlPoint& origin : origins) {
+    builder.Save();
+    // A non-AA clip would be rounded to whole pixels.
+    builder.ClipRect(DlRect::MakeXYWH(origin.x, origin.y, 200, 200),
+                     DlClipOp::kIntersect, /*is_aa=*/true);
+    builder.SaveLayer(std::nullopt, nullptr, backdrop_filter.get());
+    builder.Restore();
+    builder.Restore();
+  }
+
+  ASSERT_TRUE(OpenPlaygroundHere(builder.Build()));
+}
+
 TEST_P(AiksTest, MatrixSaveLayerFilter) {
   DisplayListBuilder builder;
 
@@ -1108,9 +1149,11 @@ TEST_P(AiksTest, ToImageFromImage) {
     blit_pass->EncodeCommands();
 
     auto latch = std::make_shared<fml::CountDownLatch>(1u);
-    GetContext()->GetCommandQueue()->Submit(
-        {cmd_buffer},
-        [latch](CommandBuffer::Status status) { latch->CountDown(); });
+    GetContext()
+        ->GetCommandQueue()
+        ->Submit({cmd_buffer},
+                 [latch](CommandBuffer::Status status) { latch->CountDown(); })
+        .IgnoreError();
     latch->Wait();
   }
 
@@ -1128,9 +1171,11 @@ TEST_P(AiksTest, ToImageFromImage) {
     blit_pass->EncodeCommands();
 
     auto latch = std::make_shared<fml::CountDownLatch>(1u);
-    GetContext()->GetCommandQueue()->Submit(
-        {cmd_buffer},
-        [latch](CommandBuffer::Status status) { latch->CountDown(); });
+    GetContext()
+        ->GetCommandQueue()
+        ->Submit({cmd_buffer},
+                 [latch](CommandBuffer::Status status) { latch->CountDown(); })
+        .IgnoreError();
     latch->Wait();
   }
 
@@ -1180,6 +1225,176 @@ TEST_P(AiksTest, DisplayListToTextureWithMipGeneration) {
                            /*reset_host_buffer=*/true, /*generate_mips=*/true);
 
   EXPECT_FALSE(texture->NeedsMipmapGeneration());
+}
+
+TEST_P(AiksTest, DisplayListToTextureResetsHostBufferOnce) {
+  DisplayListBuilder builder;
+  builder.DrawRect(DlRect::MakeXYWH(0, 0, 10, 10), DlPaint(DlColor::kRed()));
+
+  AiksContext aiks_context(GetContext(), nullptr);
+  HostBuffer& data_host_buffer =
+      aiks_context.GetContentContext().GetTransientsDataBuffer();
+  EXPECT_EQ(data_host_buffer.GetStateForTest().current_frame, 0u);
+
+  auto texture =
+      DisplayListToTexture(builder.Build(), ISize{10, 10}, aiks_context,
+                           /*reset_host_buffer=*/true);
+  ASSERT_NE(texture, nullptr);
+  EXPECT_EQ(data_host_buffer.GetStateForTest().current_frame, 1u);
+}
+
+namespace {
+
+/// A `RenderTargetAllocator` that records the pixel formats that offscreen
+/// render targets are requested with.
+class RecordingRenderTargetAllocator : public RenderTargetAllocator {
+ public:
+  explicit RecordingRenderTargetAllocator(std::shared_ptr<Allocator> allocator)
+      : RenderTargetAllocator(std::move(allocator)) {}
+
+  RenderTarget CreateOffscreen(
+      const Context& context,
+      ISize size,
+      int mip_count,
+      std::string_view label,
+      RenderTarget::AttachmentConfig color_attachment_config,
+      std::optional<RenderTarget::AttachmentConfig> stencil_attachment_config,
+      const std::shared_ptr<Texture>& existing_color_texture,
+      const std::shared_ptr<Texture>& existing_depth_stencil_texture,
+      std::optional<PixelFormat> target_pixel_format) override {
+    requested_formats.push_back(target_pixel_format);
+    return RenderTargetAllocator::CreateOffscreen(
+        context, size, mip_count, label, color_attachment_config,
+        stencil_attachment_config, existing_color_texture,
+        existing_depth_stencil_texture, target_pixel_format);
+  }
+
+  RenderTarget CreateOffscreenMSAA(
+      const Context& context,
+      ISize size,
+      int mip_count,
+      std::string_view label,
+      RenderTarget::AttachmentConfigMSAA color_attachment_config,
+      std::optional<RenderTarget::AttachmentConfig> stencil_attachment_config,
+      const std::shared_ptr<Texture>& existing_color_msaa_texture,
+      const std::shared_ptr<Texture>& existing_color_resolve_texture,
+      const std::shared_ptr<Texture>& existing_depth_stencil_texture,
+      std::optional<PixelFormat> target_pixel_format) override {
+    requested_formats.push_back(target_pixel_format);
+    return RenderTargetAllocator::CreateOffscreenMSAA(
+        context, size, mip_count, label, color_attachment_config,
+        stencil_attachment_config, existing_color_msaa_texture,
+        existing_color_resolve_texture, existing_depth_stencil_texture,
+        target_pixel_format);
+  }
+
+  std::vector<std::optional<PixelFormat>> requested_formats;
+};
+
+/// Returns an 8-bit color format that differs from the default color format
+/// of `context`.
+PixelFormat GetNonDefaultColorFormat(const Context& context) {
+  return context.GetCapabilities()->GetDefaultColorFormat() ==
+                 PixelFormat::kR8G8B8A8UNormInt
+             ? PixelFormat::kB8G8R8A8UNormInt
+             : PixelFormat::kR8G8B8A8UNormInt;
+}
+
+}  // namespace
+
+TEST_P(AiksTest, RenderToTargetUsesRenderTargetFormatOffscreen) {
+  auto allocator = std::make_shared<RecordingRenderTargetAllocator>(
+      GetContext()->GetResourceAllocator());
+  AiksContext aiks_context(GetContext(), nullptr, allocator);
+  ContentContext& content_context = aiks_context.GetContentContext();
+  const PixelFormat default_format =
+      GetContext()->GetCapabilities()->GetDefaultColorFormat();
+  const PixelFormat other_format = GetNonDefaultColorFormat(*GetContext());
+  const bool is_gles = GetBackend() == PlaygroundBackend::kOpenGLES ||
+                       GetBackend() == PlaygroundBackend::kOpenGLESSDF;
+
+  // Draw a rect in a save layer with a blur.
+  // Drawing the display list creates offscreen render targets for the save
+  // layer and for the blur.
+  DisplayListBuilder builder;
+  std::shared_ptr<DlImageFilter> filter =
+      DlImageFilter::MakeBlur(4, 4, DlTileMode::kDecal);
+  DlPaint save_paint;
+  save_paint.setImageFilter(filter);
+  builder.SaveLayer(std::nullopt, &save_paint);
+  builder.DrawRect(DlRect::MakeXYWH(10, 10, 50, 50), DlPaint(DlColor::kRed()));
+  builder.Restore();
+  sk_sp<DisplayList> display_list = builder.Build();
+
+  // Verify that the offscreen color format is the default color format until
+  // one is set.
+  EXPECT_EQ(content_context.GetOffscreenColorFormat(), default_format);
+
+  for (PixelFormat target_format : {other_format, default_format}) {
+    RenderTarget target =
+        RenderTargetAllocator(GetContext()->GetResourceAllocator())
+            .CreateOffscreen(
+                *GetContext(), ISize{100, 100}, /*mip_count=*/1, "Target",
+                RenderTarget::kDefaultColorAttachmentConfig,
+                RenderTarget::kDefaultStencilAttachmentConfig,
+                /*existing_color_texture=*/nullptr,
+                /*existing_depth_stencil_texture=*/nullptr, target_format);
+    ASSERT_TRUE(target.IsValid());
+    allocator->requested_formats.clear();
+    ASSERT_TRUE(RenderToTarget(content_context, target, display_list,
+                               Rect::MakeSize(target.GetRenderTargetSize()),
+                               /*reset_host_buffer=*/true,
+                               /*is_onscreen=*/false));
+
+    // Verify that `RenderToTarget` sets the offscreen color format to the
+    // format of the render target, except on OpenGL ES.
+    const PixelFormat expected_format =
+        is_gles ? default_format : target_format;
+    EXPECT_EQ(content_context.GetOffscreenColorFormat(), expected_format);
+
+    // Verify that the render targets of the save layer and the blur are
+    // requested in the offscreen color format.
+    EXPECT_GE(allocator->requested_formats.size(), 2u);
+    for (std::optional<PixelFormat> requested : allocator->requested_formats) {
+      EXPECT_EQ(requested, expected_format);
+    }
+  }
+}
+
+TEST_P(AiksTest, DisplayListToTextureUsesOffscreenColorFormat) {
+  // OpenGL ES can't resolve MSAA render targets in BGRA8, and RGBA8 is its
+  // default color format, so there's no other format to snapshot in.
+  if (GetBackend() == PlaygroundBackend::kOpenGLES ||
+      GetBackend() == PlaygroundBackend::kOpenGLESSDF) {
+    GTEST_SKIP() << "OpenGL ES can't multisample a non-default color format.";
+  }
+
+  AiksContext aiks_context(GetContext(), nullptr);
+  ContentContext& content_context = aiks_context.GetContentContext();
+  const PixelFormat default_format =
+      GetContext()->GetCapabilities()->GetDefaultColorFormat();
+  const PixelFormat other_format = GetNonDefaultColorFormat(*GetContext());
+  DisplayListBuilder builder;
+  builder.DrawRect(DlRect::MakeXYWH(0, 0, 10, 10), DlPaint(DlColor::kRed()));
+  sk_sp<DisplayList> display_list = builder.Build();
+
+  // Verify that snapshots without a requested format are created in the
+  // offscreen color format.
+  content_context.SetOffscreenColorFormat(other_format);
+  std::shared_ptr<Texture> texture =
+      DisplayListToTexture(display_list, ISize{10, 10}, content_context);
+  ASSERT_NE(texture, nullptr);
+  EXPECT_EQ(texture->GetTextureDescriptor().format, other_format);
+
+  // Verify that snapshots with a requested format are created in that format.
+  // Verify that the offscreen color format is unchanged.
+  texture = DisplayListToTexture(display_list, ISize{10, 10}, content_context,
+                                 /*reset_host_buffer=*/true,
+                                 /*generate_mips=*/false,
+                                 /*target_pixel_format=*/default_format);
+  ASSERT_NE(texture, nullptr);
+  EXPECT_EQ(texture->GetTextureDescriptor().format, default_format);
+  EXPECT_EQ(content_context.GetOffscreenColorFormat(), other_format);
 }
 
 }  // namespace testing

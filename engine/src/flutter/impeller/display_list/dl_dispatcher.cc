@@ -14,6 +14,7 @@
 #include "display_list/effects/dl_image_filter.h"
 #include "flutter/fml/logging.h"
 #include "fml/closure.h"
+#include "impeller/base/validation.h"
 #include "impeller/core/formats.h"
 #include "impeller/display_list/aiks_context.h"
 #include "impeller/display_list/canvas.h"
@@ -936,20 +937,26 @@ static bool RequiresReadbackForBlends(
          max_root_blend_mode > Entity::kLastPipelineBlendMode;
 }
 
-CanvasDlDispatcher::CanvasDlDispatcher(ContentContext& renderer,
-                                       RenderTarget& render_target,
-                                       bool is_onscreen,
-                                       bool has_root_backdrop_filter,
-                                       flutter::DlBlendMode max_root_blend_mode,
-                                       IRect32 cull_rect)
-    : DlDispatcherBase(),
-      canvas_(renderer,
-              render_target,
-              is_onscreen,
-              has_root_backdrop_filter ||
-                  RequiresReadbackForBlends(renderer, max_root_blend_mode),
-              cull_rect),
-      renderer_(renderer) {}
+absl::StatusOr<CanvasDlDispatcher> CanvasDlDispatcher::Create(
+    ContentContext& renderer,
+    const RenderTarget& render_target,
+    bool is_onscreen,
+    bool has_root_backdrop_filter,
+    flutter::DlBlendMode max_root_blend_mode,
+    IRect32 cull_rect) {
+  absl::StatusOr<Canvas> canvas = Canvas::Create(
+      renderer, render_target, is_onscreen,
+      has_root_backdrop_filter ||
+          RequiresReadbackForBlends(renderer, max_root_blend_mode),
+      cull_rect);
+  if (!canvas.ok()) {
+    return canvas.status();
+  }
+  return CanvasDlDispatcher(renderer, std::move(*canvas));
+}
+
+CanvasDlDispatcher::CanvasDlDispatcher(ContentContext& renderer, Canvas canvas)
+    : DlDispatcherBase(), canvas_(std::move(canvas)), renderer_(renderer) {}
 
 Canvas& CanvasDlDispatcher::GetCanvas() {
   return canvas_;
@@ -1165,6 +1172,13 @@ void FirstPassDispatcher::drawText(const std::shared_ptr<flutter::DlText>& text,
     return;
   }
 
+  // Text that is rendered as a path doesn't need to be in the glyph atlas.
+  // Adding it anyway can make the atlas fail to grow, which would prevent all
+  // other text in the frame from rendering.
+  if (Canvas::GetTextFramePath(*text_frame, matrix_).has_value()) {
+    return;
+  }
+
   properties.stroke = paint_.GetStroke();
 
   if (text_frame->HasColor()) {
@@ -1307,7 +1321,15 @@ std::shared_ptr<Texture> DisplayListToTexture(
   impeller::RenderTargetAllocator render_target_allocator =
       impeller::RenderTargetAllocator(
           context.GetContext()->GetResourceAllocator());
+  // Use the requested format if the caller specified one.
+  // Otherwise, use the offscreen color format in order to match the last
+  // render target drawn to, since snapshots have no render target of their own.
+  const PixelFormat color_format =
+      target_pixel_format.value_or(context.GetOffscreenColorFormat());
   impeller::RenderTarget target;
+  // Check `target_pixel_format` rather than `color_format` in order to keep
+  // MSAA for snapshots without a requested format.
+  // `PixelFormatSupportsMSAA` returns false whenever it's passed a format.
   if (context.GetContext()->GetCapabilities()->SupportsOffscreenMSAA() &&
       PixelFormatSupportsMSAA(target_pixel_format)) {
     target = render_target_allocator.CreateOffscreenMSAA(
@@ -1319,9 +1341,9 @@ std::shared_ptr<Texture> DisplayListToTexture(
             kDefaultColorAttachmentConfigMSAA,  // color_attachment_config
         std::nullopt,                           // stencil_attachment_config
         nullptr,                                // existing_color_msaa_texture
-        nullptr,             // existing_color_resolve_texture
-        nullptr,             // existing_depth_stencil_texture
-        target_pixel_format  // target_format
+        nullptr,      // existing_color_resolve_texture
+        nullptr,      // existing_depth_stencil_texture
+        color_format  // target_format
     );
   } else {
     target = render_target_allocator.CreateOffscreen(
@@ -1334,7 +1356,7 @@ std::shared_ptr<Texture> DisplayListToTexture(
         std::nullopt,                       // stencil_attachment_config
         nullptr,                            // existing_color_texture
         nullptr,                            // existing_depth_stencil_texture
-        target_pixel_format                 // target_format
+        color_format                        // target_format
     );
   }
   if (!target.IsValid()) {
@@ -1345,29 +1367,34 @@ std::shared_ptr<Texture> DisplayListToTexture(
   impeller::FirstPassDispatcher collector(context, impeller::Matrix(),
                                           Rect::MakeSize(size));
   display_list->Dispatch(collector, cull_rect);
-  impeller::CanvasDlDispatcher impeller_dispatcher(
-      context,                                   //
-      target,                                    //
-      /*is_onscreen=*/false,                     //
-      display_list->root_has_backdrop_filter(),  //
-      display_list->max_root_blend_mode(),       //
-      impeller::IRect32::MakeSize(size)          //
-  );
-  const auto& [data, count] = collector.TakeBackdropData();
-  impeller_dispatcher.SetBackdropData(data, count);
   context.GetTextShadowCache().MarkFrameStart();
   fml::ScopedCleanupClosure cleanup([&] {
     if (reset_host_buffer) {
-      context.GetTransientsDataBuffer().Reset();
-      context.GetTransientsIndexesBuffer().Reset();
+      context.ResetTransientsBuffers();
     }
     context.GetTextShadowCache().MarkFrameEnd();
     context.GetLazyGlyphAtlas()->ResetTextFrames();
     context.GetContext()->DisposeThreadLocalCachedResources();
   });
 
-  display_list->Dispatch(impeller_dispatcher, cull_rect);
-  impeller_dispatcher.FinishRecording();
+  absl::StatusOr<impeller::CanvasDlDispatcher> impeller_dispatcher =
+      impeller::CanvasDlDispatcher::Create(
+          context,                                   //
+          target,                                    //
+          /*is_onscreen=*/false,                     //
+          display_list->root_has_backdrop_filter(),  //
+          display_list->max_root_blend_mode(),       //
+          impeller::IRect32::MakeSize(size)          //
+      );
+  if (!impeller_dispatcher.ok()) {
+    VALIDATION_LOG << impeller_dispatcher.status().message();
+    return nullptr;
+  }
+  const auto& [data, count] = collector.TakeBackdropData();
+  impeller_dispatcher->SetBackdropData(data, count);
+
+  display_list->Dispatch(*impeller_dispatcher, cull_rect);
+  impeller_dispatcher->FinishRecording();
 
   return target.GetRenderTargetTexture();
 }
@@ -1385,35 +1412,61 @@ std::shared_ptr<Texture> DisplayListToTexture(
 }
 
 bool RenderToTarget(ContentContext& context,
-                    RenderTarget render_target,
+                    const RenderTarget& render_target,
                     const sk_sp<flutter::DisplayList>& display_list,
                     Rect cull_rect,
                     bool reset_host_buffer,
                     bool is_onscreen) {
+  if (!render_target.IsValid()) {
+    return false;
+  }
+
+  // Set the offscreen color format to the format of `render_target` in order
+  // to create the render targets of save layers/filters with the right format.
+  // 8-bit intermediate render targets clamp wide gamut colors.
+  // To blit the root layer to `render_target` (when it needs readback), both
+  // textures must have the same format.
+  //
+  // We can't do this on OpenGL ES, since it can only resolve multisampled
+  // render targets to the default color format.
+  if (context.GetContext()->GetBackendType() !=
+      Context::BackendType::kOpenGLES) {
+    const PixelFormat format = render_target.GetRenderTargetPixelFormat();
+    if (format != PixelFormat::kUnknown) {
+      context.SetOffscreenColorFormat(format);
+    }
+  }
+
   FirstPassDispatcher collector(context, impeller::Matrix(), cull_rect);
   display_list->Dispatch(collector, cull_rect);
 
-  impeller::CanvasDlDispatcher impeller_dispatcher(
-      context,                                   //
-      render_target,                             //
-      /*is_onscreen=*/is_onscreen,               //
-      display_list->root_has_backdrop_filter(),  //
-      display_list->max_root_blend_mode(),       //
-      IRect32::RoundOut(cull_rect)               //
-  );
-  const auto& [data, count] = collector.TakeBackdropData();
-  impeller_dispatcher.SetBackdropData(data, count);
   context.GetTextShadowCache().MarkFrameStart();
   fml::ScopedCleanupClosure cleanup([&] {
     if (reset_host_buffer) {
       context.ResetTransientsBuffers();
     }
     context.GetTextShadowCache().MarkFrameEnd();
+    context.GetLazyGlyphAtlas()->ResetTextFrames();
   });
 
-  display_list->Dispatch(impeller_dispatcher, cull_rect);
-  impeller_dispatcher.FinishRecording();
-  context.GetLazyGlyphAtlas()->ResetTextFrames();
+  absl::StatusOr<impeller::CanvasDlDispatcher> impeller_dispatcher =
+      impeller::CanvasDlDispatcher::Create(
+          context,                                   //
+          render_target,                             //
+          /*is_onscreen=*/is_onscreen,               //
+          display_list->root_has_backdrop_filter(),  //
+          display_list->max_root_blend_mode(),       //
+          IRect32::RoundOut(cull_rect)               //
+      );
+  if (!impeller_dispatcher.ok()) {
+    VALIDATION_LOG << impeller_dispatcher.status().message();
+    return false;
+  }
+  const auto& [data, count] = collector.TakeBackdropData();
+  impeller_dispatcher->SetBackdropData(data, count);
+
+  display_list->Dispatch(*impeller_dispatcher, cull_rect);
+  impeller_dispatcher->FinishRecording();
 
   return true;
 }

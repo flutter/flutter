@@ -69,6 +69,7 @@ Future<void> main(List<String> args) async {
     );
 
     try {
+      final int? xcodeMajorVersion = await _xcodeMajorVersion();
       final Directory appDir = await _createFlutterModuleApp(
         destinationDir: destinationDir,
         templatesDir: templatesDir,
@@ -98,6 +99,14 @@ Future<void> main(List<String> args) async {
             );
             for (final String scenarioName in scenariosMap.keys) {
               if (testName != null && scenarioName != testName) {
+                continue;
+              }
+              if (scenarioName.contains('AppNotMigrated') &&
+                  xcodeMajorVersion != null &&
+                  xcodeMajorVersion >= 27) {
+                section(
+                  'Skipping Scenario $scenarioName (unsupported on Xcode $xcodeMajorVersion)',
+                );
                 continue;
               }
               final List<FileReplacements> replacements = FileReplacements.fromScenario(
@@ -158,6 +167,13 @@ Future<void> main(List<String> args) async {
   });
 }
 
+/// Returns the major version of the selected Xcode, or null if it cannot be determined.
+Future<int?> _xcodeMajorVersion() async {
+  final String output = await eval('xcodebuild', <String>['-version'], canFail: true);
+  final RegExpMatch? match = RegExp(r'Xcode (\d+)').firstMatch(output);
+  return match == null ? null : int.tryParse(match.group(1)!);
+}
+
 Future<Directory> _createFlutterModuleApp({
   required Directory templatesDir,
   required Directory destinationDir,
@@ -170,7 +186,23 @@ Future<Directory> _createFlutterModuleApp({
     options: <String>['--org', 'dev.flutter.devicelab', '--template=module', moduleName],
     workingDirectory: destinationDir.path,
   );
-  return Directory(path.join(destinationDir.path, moduleName));
+  final moduleDir = Directory(path.join(destinationDir.path, moduleName));
+
+  // Convert to a legacy ephemeral module by removing iosEphemeral: false and deleting ios/.
+  final pubspec = File(path.join(moduleDir.path, 'pubspec.yaml'));
+  final String pubspecContent = pubspec.readAsStringSync();
+  if (!pubspecContent.contains('    iosEphemeral: false\n')) {
+    throw StateError('Expected module pubspec.yaml to contain "iosEphemeral: false".');
+  }
+  pubspec.writeAsStringSync(
+    pubspecContent.replaceFirst('    iosEphemeral: false\n', ''),
+    flush: true,
+  );
+  final iosDir = Directory(path.join(moduleDir.path, 'ios'));
+  checkDirectoryExists(iosDir.path);
+  rmTree(iosDir);
+
+  return moduleDir;
 }
 
 Future<Directory> _createFlutterPlugin({
@@ -218,14 +250,28 @@ Future<(String, Directory)> _createNativeApp({
   return (xcodeProjectName, xcodeProjectDir);
 }
 
+// The module pubspec.yaml each Xcode project was last pod installed against.
+final Map<String, String> _installedPubspecs = <String, String>{};
+
 Future<void> _installPlugins({
   required Directory appDir,
   required Directory xcodeProjectDir,
 }) async {
+  final pubspec = File(path.join(appDir.path, 'pubspec.yaml'));
+  final String pubspecContent = pubspec.readAsStringSync();
+  // Scenarios only change the pod set by swapping pubspec.yaml, so a reinstall
+  // is only needed when it differs from the last install. Keep scenarios with
+  // the same pubspec.yaml adjacent so the install is reused.
+  if (_installedPubspecs[xcodeProjectDir.path] == pubspecContent) {
+    print(
+      'Skipping flutter build --config-only, flutter pub get and pod install, pubspec.yaml is unchanged.',
+    );
+    return;
+  }
+
   // Poke the pubspec to reset the fingerprinter to ensure the module is re-generated.
   // See [_regenerateModuleFromTemplateIfNeeded] in packages/flutter_tools/lib/src/xcode_project.dart.
-  final pubspec = File(path.join(appDir.path, 'pubspec.yaml'));
-  pubspec.writeAsStringSync(pubspec.readAsStringSync());
+  pubspec.writeAsStringSync(pubspecContent);
 
   await flutter(
     'build',
@@ -245,6 +291,7 @@ Future<void> _installPlugins({
     },
     workingDirectory: xcodeProjectDir.path,
   );
+  _installedPubspecs[xcodeProjectDir.path] = pubspecContent;
 }
 
 class FileReplacements {
@@ -365,25 +412,6 @@ enum XcodeProjectType { UIKitSwift, SwiftUI }
 class Scenarios {
   Scenarios();
 
-  late Map<String, Map<String, String>> deepLinkScenarios = <String, Map<String, String>>{
-    'AppMigrated-FlutterSceneDelegate-PluginMigrated-DeepLink': <String, String>{
-      ...sharedLifecycleFiles,
-      r'$TEMPLATE_DIR/native/SceneDelegate-FlutterSceneDelegate.swift':
-          r'$XCODE_PROJ_DIR/NativeUIKitSwiftExperiment/SceneDelegate.swift',
-      r'$TEMPLATE_DIR/flutterplugin/ios/LifecyclePlugin-migrated.swift':
-          r'$PLUGIN_DIR/ios/my_plugin/Sources/my_plugin/MyPlugin.swift',
-      r'$TEMPLATE_DIR/native/UITests-DeepLinks-SceneEvents.swift': r'$XCODE_PROJ_DIR/NativeUIKitSwiftExperimentUITests/NativeUIKitSwiftExperimentUITests.swift',
-    },
-    'AppMigrated-FlutterSceneDelegate-PluginNotMigrated-DeepLink': <String, String>{
-      ...sharedLifecycleFiles,
-      r'$TEMPLATE_DIR/native/SceneDelegate-FlutterSceneDelegate.swift':
-          r'$XCODE_PROJ_DIR/NativeUIKitSwiftExperiment/SceneDelegate.swift',
-      r'$TEMPLATE_DIR/flutterplugin/ios/LifecyclePlugin-unmigrated.swift':
-          r'$PLUGIN_DIR/ios/my_plugin/Sources/my_plugin/MyPlugin.swift',
-      r'$TEMPLATE_DIR/native/UITests-DeepLinks-ApplicationEvents.swift': r'$XCODE_PROJ_DIR/NativeUIKitSwiftExperimentUITests/NativeUIKitSwiftExperimentUITests.swift',
-    },
-  };
-
   Map<String, Map<String, String>> scenarios(XcodeProjectType projectType) {
     switch (projectType) {
       case XcodeProjectType.UIKitSwift:
@@ -399,11 +427,12 @@ class Scenarios {
   /// in a native iOS app. The file replacements are used to set up the
   /// specific configuration for each scenario.
   late Map<String, Map<String, String>> uiKitSwiftScenarios = <String, Map<String, String>>{
-    ...basicLifecycleScenarios,
+    // Opening the app by URL breaks scene restoration until the simulator
+    // reboots, so these run before the deep link tests.
     ...stateRestorationScenarios,
+    ...basicLifecycleScenarios,
     ...implicitEngineDelegateScenarios,
     ...multiSceneScenarios,
-    ...deepLinkScenarios,
   };
 
   late Map<String, Map<String, String>> swiftUIScenarios = <String, Map<String, String>>{
@@ -445,7 +474,7 @@ class Scenarios {
           r'$XCODE_PROJ_DIR/NativeUIKitSwiftExperiment/SceneDelegate.swift',
       r'$TEMPLATE_DIR/flutterplugin/ios/LifecyclePlugin-migrated.swift':
           r'$PLUGIN_DIR/ios/my_plugin/Sources/my_plugin/MyPlugin.swift',
-      r'$TEMPLATE_DIR/native/UITests-SceneEvents.swift': r'$XCODE_PROJ_DIR/NativeUIKitSwiftExperimentUITests/NativeUIKitSwiftExperimentUITests.swift',
+      r'$TEMPLATE_DIR/native/UITests-DeepLinks-SceneEvents.swift': r'$XCODE_PROJ_DIR/NativeUIKitSwiftExperimentUITests/NativeUIKitSwiftExperimentUITests.swift',
     },
 
     // When the app has migrated but the plugin hasn't, we expect application events to be used as
@@ -456,7 +485,7 @@ class Scenarios {
           r'$XCODE_PROJ_DIR/NativeUIKitSwiftExperiment/SceneDelegate.swift',
       r'$TEMPLATE_DIR/flutterplugin/ios/LifecyclePlugin-unmigrated.swift':
           r'$PLUGIN_DIR/ios/my_plugin/Sources/my_plugin/MyPlugin.swift',
-      r'$TEMPLATE_DIR/native/UITests-ApplicationEvents-AppMigrated.swift': r'$XCODE_PROJ_DIR/NativeUIKitSwiftExperimentUITests/NativeUIKitSwiftExperimentUITests.swift',
+      r'$TEMPLATE_DIR/native/UITests-DeepLinks-ApplicationEvents.swift': r'$XCODE_PROJ_DIR/NativeUIKitSwiftExperimentUITests/NativeUIKitSwiftExperimentUITests.swift',
     },
 
     // When both the app and the plugin have migrated to scenes, we expect scene events.

@@ -6,6 +6,7 @@
 
 #include <optional>
 
+#include "flutter/fml/trace_event.h"
 #include "impeller/base/validation.h"
 
 namespace impeller {
@@ -57,7 +58,7 @@ DescriptorPoolVK::~DescriptorPoolVK() {
   recycler->Reclaim(std::move(descriptor_sets_), std::move(pools_));
 }
 
-fml::StatusOr<vk::DescriptorSet> DescriptorPoolVK::AllocateDescriptorSets(
+absl::StatusOr<vk::DescriptorSet> DescriptorPoolVK::AllocateDescriptorSets(
     const vk::DescriptorSetLayout& layout,
     PipelineKey pipeline_key,
     const ContextVK& context_vk) {
@@ -69,8 +70,10 @@ fml::StatusOr<vk::DescriptorSet> DescriptorPoolVK::AllocateDescriptorSets(
     return descriptor_set;
   }
 
+  TRACE_EVENT0("impeller",
+               "DescriptorPoolVK::AllocateDescriptorSets (Cache Miss)");
   if (pools_.empty()) {
-    CreateNewPool(context_vk);
+    CreateNewPool(context_vk).IgnoreError();
   }
 
   vk::DescriptorSetAllocateInfo set_info;
@@ -84,7 +87,7 @@ fml::StatusOr<vk::DescriptorSet> DescriptorPoolVK::AllocateDescriptorSets(
       // FragmentedPool == OutOfMemory AND most likely due to fragmentation
       result == vk::Result::eErrorFragmentedPool) {
     // If the pool ran out of memory, we need to create a new pool.
-    CreateNewPool(context_vk);
+    CreateNewPool(context_vk).IgnoreError();
     set_info.setDescriptorPool(pools_.back().get());
     result = context_vk.GetDevice().allocateDescriptorSets(&set_info, &set);
   }
@@ -95,19 +98,20 @@ fml::StatusOr<vk::DescriptorSet> DescriptorPoolVK::AllocateDescriptorSets(
   if (result != vk::Result::eSuccess) {
     VALIDATION_LOG << "Could not allocate descriptor sets: "
                    << vk::to_string(result);
-    return fml::Status(fml::StatusCode::kUnknown, "");
+    return absl::Status(absl::StatusCode::kUnknown, "");
   }
   return set;
 }
 
-fml::Status DescriptorPoolVK::CreateNewPool(const ContextVK& context_vk) {
+absl::Status DescriptorPoolVK::CreateNewPool(const ContextVK& context_vk) {
+  TRACE_EVENT0("impeller", "DescriptorPoolVK::CreateNewPool");
   auto new_pool = context_vk.GetDescriptorPoolRecycler()->Get();
   if (!new_pool) {
-    return fml::Status(fml::StatusCode::kUnknown,
-                       "Failed to create descriptor pool");
+    return absl::Status(absl::StatusCode::kUnknown,
+                        "Failed to create descriptor pool");
   }
   pools_.emplace_back(std::move(new_pool));
-  return fml::Status();
+  return absl::OkStatus();
 }
 
 void DescriptorPoolRecyclerVK::Reclaim(

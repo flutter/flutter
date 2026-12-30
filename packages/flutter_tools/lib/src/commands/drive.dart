@@ -8,26 +8,27 @@ import 'package:meta/meta.dart';
 import 'package:package_config/package_config_types.dart';
 
 import '../android/android_device.dart';
-import '../application_package.dart';
 import '../base/common.dart';
 import '../base/file_system.dart';
 import '../base/io.dart';
 import '../base/logger.dart';
 import '../base/signals.dart';
 import '../build_info.dart';
-import '../context/tool_context.dart';
 import '../dart/package_map.dart';
 import '../device.dart';
 import '../drive/drive_service.dart';
 import '../drive/import_validator.dart';
 import '../drive/web_driver_service.dart' show Browser;
 import '../ios/devices.dart';
-import '../resident_runner.dart';
 import '../runner/flutter_command.dart';
 import '../web/devfs_config.dart';
 import '../web/web_device.dart';
 import '../web/web_options.dart';
 import 'run.dart';
+
+/// Dependencies required by [DriveCommand].
+abstract interface class DriveCommandContext
+    implements FlutterDriverFactoryContext, RunCommandBaseContext {}
 
 /// Runs integration (a.k.a. end-to-end) tests.
 ///
@@ -49,11 +50,9 @@ import 'run.dart';
 /// the application is stopped and the command exits. If all these steps are
 /// successful the exit code will be `0`. Otherwise, you will see a non-zero
 /// exit code.
-class DriveCommand extends RunCommandBase {
+class DriveCommand extends RunCommandBase<DriveCommandContext> {
   DriveCommand({
-    required super.buildSystem,
-    required super.buildTargets,
-    required super.toolContext,
+    required super.context,
     @visibleForTesting this._flutterDriverFactory,
     @visibleForTesting
     this.signalsToHandle = const <ProcessSignal>{ProcessSignal.sigint, ProcessSignal.sigterm},
@@ -61,7 +60,7 @@ class DriveCommand extends RunCommandBase {
   }) {
     requiresPubspecYaml();
 
-    argParser.addDescriptors(<OptionDescriptor<Object?>>[
+    argParser.addDescriptors(const <OptionDescriptor<Object?>>[
       CommonOptions.enableExperiment,
       // By default, the drive app should not publish the VM service port over mDNS
       // to prevent a local network permission dialog on iOS 14+,
@@ -84,8 +83,10 @@ class DriveCommand extends RunCommandBase {
     ], verboseHelp: verboseHelp);
   }
 
-  static final FlagOptionDescriptor _publishPort = DebuggingOptionDescriptors.publishPortOption(
-    enabledByDefault: false,
+  static const _publishPort = FlagOptionDescriptor(
+    name: 'publish-port',
+    verboseOnly: true,
+    help: DebuggingOptionDescriptors.publishPortHelp,
   );
 
   static const _kKeepAppRunning = 'keep-app-running';
@@ -249,7 +250,10 @@ class DriveCommand extends RunCommandBase {
   String? get applicationBinaryPath => getValue(CommonOptions.useApplicationBinary);
 
   Future<Device?> get targetedDevice async {
-    return findTargetDevice(includeDevicesUnsupportedByProject: applicationBinaryPath == null);
+    return findTargetDevice(
+      includeDevicesUnsupportedByProject:
+          applicationBinaryPath != null || getValue(_useExistingApp) != null,
+    );
   }
 
   // Wireless iOS devices need `publish-port` to be enabled because it requires mDNS.
@@ -260,7 +264,7 @@ class DriveCommand extends RunCommandBase {
     final Device? device = await targetedDevice;
     final bool isWirelessIOSDevice = device is IOSDevice && device.isWirelesslyConnected;
     if (isWirelessIOSDevice && argResults != null && !wasParsed(_publishPort)) {
-      toolContext.logger.printTrace(
+      context.logger.printTrace(
         'A wireless iOS device is being used. Changing `publish-port` to be enabled.',
       );
       return false;
@@ -274,7 +278,7 @@ class DriveCommand extends RunCommandBase {
     // are not passed.
     validatePrebuiltAndroidApplicationFlags();
 
-    final ToolContext(:FileSystem fs, :Logger logger) = toolContext;
+    final DriveCommandContext(:FileSystem fs, :Logger logger) = context;
     if (userIdentifier != null) {
       final Device? device = await findTargetDevice();
       if (device is! AndroidDevice) {
@@ -320,7 +324,7 @@ class DriveCommand extends RunCommandBase {
 
   @override
   Future<FlutterCommandResult> runCommand() async {
-    final ToolContext(:FileSystem fs, :Logger logger) = toolContext;
+    final DriveCommandContext(:FileSystem fs, :Logger logger) = context;
     final String? testFile = _getTestFile();
     if (testFile == null) {
       throwToolExit(null);
@@ -345,22 +349,15 @@ class DriveCommand extends RunCommandBase {
       logger.printError('Screenshot not supported for ${device.displayName}.');
     }
 
-    final WebDevServerConfig? webDevServerConfig =
-        // TODO(kevmoo): Not sure why we're not just checking `WebDevice` here
-        (device is WebServerDevice || device is ChromiumDevice)
+    final WebDevServerConfig? webDevServerConfig = device is WebDevice
         ? await webDevServerConfigCore()
         : null;
 
     final web = webDevServerConfig != null;
 
     _flutterDriverFactory ??= FlutterDriverFactory(
-      analytics: analytics,
-      applicationPackageFactory: ApplicationPackageFactory.instance!,
-      buildSystem: buildSystem,
-      buildTargets: buildTargets,
-      dartSdkPath: toolContext.artifacts.getArtifactPath(.engineDartBinary),
-      devtoolsLauncher: DevtoolsLauncher.instance!,
-      toolContext: toolContext,
+      context: context,
+      dartSdkPath: context.artifacts.getArtifactPath(.engineDartBinary),
     );
     final File packageConfigFile = findPackageConfigFileOrDefault(fs.currentDirectory);
 
@@ -394,7 +391,6 @@ class DriveCommand extends RunCommandBase {
             if (traceStartup) 'trace-startup': traceStartup,
             if (web) 'no-launch-chrome': true,
           },
-          webDefines: extractWebDefines(),
         );
       } else {
         final Uri? uri = Uri.tryParse(useExistingApp);
@@ -490,7 +486,7 @@ class DriveCommand extends RunCommandBase {
   }
 
   void _registerScreenshotCallbacks(Device device, Directory screenshotDir) {
-    final ToolContext(:Logger logger, :Signals signals) = toolContext;
+    final DriveCommandContext(:Logger logger, :Signals signals) = context;
     logger.printTrace('Registering signal handlers...');
     final tokens = <ProcessSignal, Object>{};
     for (final ProcessSignal signal in signalsToHandle) {
@@ -514,7 +510,7 @@ class DriveCommand extends RunCommandBase {
 
   void _unregisterScreenshotCallbacks() {
     if (screenshotTokens != null) {
-      final ToolContext(:Logger logger, :Signals signals) = toolContext;
+      final DriveCommandContext(:Logger logger, :Signals signals) = context;
       logger.printTrace('Unregistering signal handlers...');
       for (final MapEntry<ProcessSignal, Object> entry in screenshotTokens!.entries) {
         signals.removeHandler(entry.key, entry.value);
@@ -524,7 +520,7 @@ class DriveCommand extends RunCommandBase {
   }
 
   String? _getTestFile() {
-    final ToolContext(:FileSystem fs, :Logger logger) = toolContext;
+    final DriveCommandContext(:FileSystem fs, :Logger logger) = context;
     final String? driver = getValue(_driver);
     if (driver != null) {
       return driver;
@@ -571,7 +567,7 @@ class DriveCommand extends RunCommandBase {
     if (!device.supportsScreenshot) {
       return;
     }
-    final ToolContext(:FileSystemUtils fileSystemUtils, :Logger logger) = toolContext;
+    final DriveCommandContext(:FileSystemUtils fileSystemUtils, :Logger logger) = context;
     try {
       outputDirectory.createSync(recursive: true);
       final File outputFile = fileSystemUtils.getUniqueFile(outputDirectory, 'drive', 'png');

@@ -5,13 +5,15 @@
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/semantics.dart';
+import 'package:flutter/gestures.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../widgets/button_tester.dart';
 
 typedef SemanticsNodeUpdateObservation = ({
+  String identifier,
   String label,
   List<StringAttribute>? labelAttributes,
   String value,
@@ -267,6 +269,65 @@ void main() {
     SemanticsUpdateBuilderSpy.observations.clear();
     handle.dispose();
   }, skip: kIsWeb); // intended: the web engine handles the transform calculation itself.
+
+  testWidgets(
+    'Semantics update lists a traversal child once when its hit-test parent is its traversal parent',
+    (WidgetTester tester) async {
+      final SemanticsHandle handle = tester.ensureSemantics();
+      await tester.pumpWidget(const Placeholder(), phase: EnginePhase.build);
+      SemanticsUpdateBuilderSpy.observations.clear();
+      final embedderTree = _EmbedderSemanticsTree();
+
+      // Without an inherited text direction, children stay in paint order
+      // instead of being sorted geometrically, so nothing hides a repeated
+      // child. Identifiers stand in for labels, which need a text direction.
+      const identifier = '111';
+      await tester.pumpWidget(
+        Semantics(
+          container: true,
+          identifier: 'parent',
+          traversalParentIdentifier: identifier,
+          child: Column(
+            children: <Widget>[
+              Semantics(
+                container: true,
+                identifier: 'before',
+                child: const SizedBox.square(dimension: 10),
+              ),
+              Semantics(
+                container: true,
+                identifier: 'child',
+                traversalChildIdentifier: identifier,
+                child: const SizedBox.square(dimension: 10),
+              ),
+              Semantics(
+                container: true,
+                identifier: 'after',
+                child: const SizedBox.square(dimension: 10),
+              ),
+            ],
+          ),
+        ),
+      );
+      // Fails if a node lists the same child twice.
+      embedderTree.apply(SemanticsUpdateBuilderSpy.observations);
+
+      int idOf(String identifier) {
+        return tester.getSemantics(find.bySemanticsIdentifier(identifier)).id;
+      }
+
+      // The child keeps its position among its siblings.
+      expect(embedderTree.childrenInTraversalOrderOf(idOf('parent')), <int>[
+        idOf('before'),
+        idOf('child'),
+        idOf('after'),
+      ]);
+
+      SemanticsUpdateBuilderSpy.observations.clear();
+      handle.dispose();
+    },
+    skip: kIsWeb, // [intended] the web engine handles the tree grafting itself.
+  );
 
   testWidgets(
     'Semantics update does not leak nodes to hit-test order when traversal parent is missing',
@@ -623,6 +684,604 @@ void main() {
     },
     skip: kIsWeb, // [intended] the web engine handles the traversal order itself.
   );
+
+  group('OverlayPortal in an Overlay inside another OverlayPortal', () {
+    // The inner overlay child is painted by an Overlay that is a descendant of
+    // the outer OverlayPortal's child, so its hit-test parent is the outer
+    // portal's traversal parent node rather than its own.
+    Future<void> pumpPortals(
+      WidgetTester tester,
+      OverlayPortalController inner,
+      ValueNotifier<double> opacity, {
+      OverlayPortalController? outer,
+    }) async {
+      final entry = OverlayEntry(
+        builder: (BuildContext context) => OverlayPortal(
+          controller: outer ?? OverlayPortalController(),
+          overlayChildBuilder: (BuildContext context) =>
+              TestButton(onPressed: () {}, child: const Text('outer overlay')),
+          child: Overlay.wrap(
+            child: ValueListenableBuilder<double>(
+              valueListenable: opacity,
+              builder: (BuildContext context, double value, Widget? child) =>
+                  Opacity(opacity: value, child: child),
+              child: OverlayPortal(
+                controller: inner,
+                overlayChildBuilder: (BuildContext context) =>
+                    TestButton(onPressed: () {}, child: const Text('inner overlay')),
+                child: TestButton(onPressed: () {}, child: const Text('inner anchor')),
+              ),
+            ),
+          ),
+        ),
+      );
+      addTearDown(() {
+        entry
+          ..remove()
+          ..dispose();
+      });
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: Overlay(initialEntries: <OverlayEntry>[entry]),
+        ),
+      );
+    }
+
+    // The ids of the traversal parent nodes above the node labeled
+    // 'inner anchor', innermost first: the inner portal's, then the outer
+    // portal's.
+    List<int> traversalParentIdsAboveInnerAnchor(WidgetTester tester) {
+      final ids = <int>[];
+      SemanticsNode? node = tester.getSemantics(find.text('inner anchor'));
+      while (node != null) {
+        if (node.traversalParentIdentifier != null) {
+          ids.add(node.id);
+        }
+        node = node.parent;
+      }
+      return ids;
+    }
+
+    // The id of the traversal child node that holds the overlay child with the
+    // given text, i.e. the node that gets grafted to a traversal parent.
+    int overlayChildIdOf(WidgetTester tester, String text) {
+      SemanticsNode node = tester.getSemantics(find.text(text));
+      while (node.traversalChildIdentifier == null) {
+        node = node.parent!;
+      }
+      return node.id;
+    }
+
+    testWidgets('lists the inner overlay child only under its own traversal parent', (
+      WidgetTester tester,
+    ) async {
+      final SemanticsHandle handle = tester.ensureSemantics();
+      await tester.pumpWidget(const Placeholder(), phase: EnginePhase.build);
+      SemanticsUpdateBuilderSpy.observations.clear();
+      final embedderTree = _EmbedderSemanticsTree();
+
+      final inner = OverlayPortalController()..show();
+      final opacity = ValueNotifier<double>(1.0);
+      addTearDown(opacity.dispose);
+      await pumpPortals(tester, inner, opacity);
+      embedderTree.apply(SemanticsUpdateBuilderSpy.observations);
+      final int innerOverlayId = overlayChildIdOf(tester, 'inner overlay');
+      final [int innerParentId, int outerParentId] = traversalParentIdsAboveInnerAnchor(tester);
+      expect(embedderTree.childrenInTraversalOrderOf(innerParentId), contains(innerOverlayId));
+      expect(
+        embedderTree.childrenInTraversalOrderOf(outerParentId),
+        isNot(contains(innerOverlayId)),
+      );
+
+      SemanticsUpdateBuilderSpy.observations.clear();
+      inner.hide();
+      await tester.pump();
+      embedderTree.apply(SemanticsUpdateBuilderSpy.observations);
+      expect(embedderTree.hasNode(innerOverlayId), isFalse);
+
+      SemanticsUpdateBuilderSpy.observations.clear();
+      inner.show();
+      await tester.pump();
+      embedderTree.apply(SemanticsUpdateBuilderSpy.observations);
+      // The overlay child may come back with a new id.
+      final int shownInnerOverlayId = overlayChildIdOf(tester, 'inner overlay');
+      expect(embedderTree.hasNode(shownInnerOverlayId), isTrue);
+      expect(embedderTree.childrenInTraversalOrderOf(innerParentId), contains(shownInnerOverlayId));
+      expect(
+        embedderTree.childrenInTraversalOrderOf(outerParentId),
+        isNot(contains(shownInnerOverlayId)),
+      );
+
+      SemanticsUpdateBuilderSpy.observations.clear();
+      handle.dispose();
+    });
+
+    testWidgets('keeps both overlay children under their own traversal parents', (
+      WidgetTester tester,
+    ) async {
+      final SemanticsHandle handle = tester.ensureSemantics();
+      await tester.pumpWidget(const Placeholder(), phase: EnginePhase.build);
+      SemanticsUpdateBuilderSpy.observations.clear();
+      final embedderTree = _EmbedderSemanticsTree();
+
+      final inner = OverlayPortalController()..show();
+      final outer = OverlayPortalController()..show();
+      final opacity = ValueNotifier<double>(1.0);
+      addTearDown(opacity.dispose);
+      await pumpPortals(tester, inner, opacity, outer: outer);
+      embedderTree.apply(SemanticsUpdateBuilderSpy.observations);
+
+      final int innerOverlayId = overlayChildIdOf(tester, 'inner overlay');
+      final int outerOverlayId = overlayChildIdOf(tester, 'outer overlay');
+      final [int innerParentId, int outerParentId] = traversalParentIdsAboveInnerAnchor(tester);
+      // The outer traversal parent grafts in its own overlay child and grafts
+      // away the inner one.
+      expect(embedderTree.childrenInTraversalOrderOf(outerParentId), contains(outerOverlayId));
+      expect(
+        embedderTree.childrenInTraversalOrderOf(outerParentId),
+        isNot(contains(innerOverlayId)),
+      );
+      expect(embedderTree.childrenInTraversalOrderOf(innerParentId), contains(innerOverlayId));
+      expect(
+        embedderTree.childrenInTraversalOrderOf(innerParentId),
+        isNot(contains(outerOverlayId)),
+      );
+
+      SemanticsUpdateBuilderSpy.observations.clear();
+      handle.dispose();
+    });
+
+    testWidgets('does not send the inner overlay child while its traversal parent is missing', (
+      WidgetTester tester,
+    ) async {
+      final SemanticsHandle handle = tester.ensureSemantics();
+      await tester.pumpWidget(const Placeholder(), phase: EnginePhase.build);
+      SemanticsUpdateBuilderSpy.observations.clear();
+      final embedderTree = _EmbedderSemanticsTree();
+
+      final inner = OverlayPortalController()..show();
+      final opacity = ValueNotifier<double>(0.0);
+      addTearDown(opacity.dispose);
+      await pumpPortals(tester, inner, opacity);
+      embedderTree.apply(SemanticsUpdateBuilderSpy.observations);
+      expect(
+        SemanticsUpdateBuilderSpy.observations.values.map(
+          (SemanticsNodeUpdateObservation observation) => observation.label,
+        ),
+        isNot(contains('inner overlay')),
+      );
+
+      SemanticsUpdateBuilderSpy.observations.clear();
+      opacity.value = 1.0;
+      await tester.pump();
+      embedderTree.apply(SemanticsUpdateBuilderSpy.observations);
+      final int innerOverlayId = SemanticsUpdateBuilderSpy.observations.entries
+          .singleWhere(
+            (MapEntry<int, SemanticsNodeUpdateObservation> entry) =>
+                entry.value.label == 'inner overlay',
+          )
+          .key;
+      expect(embedderTree.hasNode(innerOverlayId), isTrue);
+
+      // Hiding the anchor again removes the inner overlay child from the tree.
+      SemanticsUpdateBuilderSpy.observations.clear();
+      opacity.value = 0.0;
+      await tester.pump();
+      embedderTree.apply(SemanticsUpdateBuilderSpy.observations);
+      expect(embedderTree.hasNode(innerOverlayId), isFalse);
+
+      SemanticsUpdateBuilderSpy.observations.clear();
+      handle.dispose();
+    });
+  }, skip: kIsWeb); // [intended] the web engine handles the traversal order itself.
+
+  // Regression test for https://github.com/flutter/flutter/issues/193235.
+  testWidgets(
+    'Semantics update sends previously merged descendants when an ancestor stops merging',
+    (WidgetTester tester) async {
+      final SemanticsHandle handle = tester.ensureSemantics();
+      await tester.pumpWidget(const Placeholder(), phase: EnginePhase.build);
+      SemanticsUpdateBuilderSpy.observations.clear();
+      final engine = _EmbedderSemanticsTree();
+
+      // Two levels of nodes under the toggled node, so that un-merging has to
+      // reach past the immediate child.
+      const Widget subtree = Semantics.fromProperties(
+        container: true,
+        properties: SemanticsProperties(label: 'inner'),
+        child: Semantics.fromProperties(
+          container: true,
+          properties: SemanticsProperties(label: 'leaf'),
+          child: SizedBox(width: 100, height: 40),
+        ),
+      );
+      Widget build({required bool isMerging}) {
+        return Directionality(
+          textDirection: TextDirection.ltr,
+          child: _ToggleableMergeSemantics(isMerging: isMerging, child: subtree),
+        );
+      }
+
+      await tester.pumpWidget(build(isMerging: true));
+      engine.apply(SemanticsUpdateBuilderSpy.observations);
+      // Merged nodes are not sent: only the root (#0) and the merging node.
+      expect(SemanticsUpdateBuilderSpy.observations, hasLength(2));
+      final int outerId = SemanticsUpdateBuilderSpy.observations.keys.singleWhere(
+        (int id) => id != 0,
+      );
+      expect(SemanticsUpdateBuilderSpy.observations[outerId]!.childrenInTraversalOrder, isEmpty);
+      expect(SemanticsUpdateBuilderSpy.observations[outerId]!.label, contains('leaf'));
+      SemanticsUpdateBuilderSpy.observations.clear();
+
+      // Stop merging without touching the subtree. `inner` and `leaf` now have
+      // to be sent as standalone nodes in the same update that first lists
+      // them as children.
+      await tester.pumpWidget(build(isMerging: false));
+      expect(tester.takeException(), isNull);
+      engine.apply(SemanticsUpdateBuilderSpy.observations);
+      final int innerId =
+          SemanticsUpdateBuilderSpy.observations[outerId]!.childrenInTraversalOrder.single;
+      final int leafId =
+          SemanticsUpdateBuilderSpy.observations[innerId]!.childrenInTraversalOrder.single;
+      expect(SemanticsUpdateBuilderSpy.observations[outerId]!.label, 'outer');
+      expect(SemanticsUpdateBuilderSpy.observations[innerId]!.label, 'inner');
+      expect(SemanticsUpdateBuilderSpy.observations[leafId]!.label, 'leaf');
+      SemanticsUpdateBuilderSpy.observations.clear();
+
+      // Start merging again: the subtree collapses back into the merging node
+      // and the standalone nodes are not sent anymore.
+      await tester.pumpWidget(build(isMerging: true));
+      expect(tester.takeException(), isNull);
+      engine.apply(SemanticsUpdateBuilderSpy.observations);
+      expect(SemanticsUpdateBuilderSpy.observations[outerId]!.childrenInTraversalOrder, isEmpty);
+      expect(SemanticsUpdateBuilderSpy.observations[outerId]!.label, contains('leaf'));
+      expect(SemanticsUpdateBuilderSpy.observations, isNot(contains(innerId)));
+      expect(SemanticsUpdateBuilderSpy.observations, isNot(contains(leafId)));
+      SemanticsUpdateBuilderSpy.observations.clear();
+
+      // The embedder forgot `inner` and `leaf` when they became unreachable, so
+      // un-merging again has to send them again.
+      await tester.pumpWidget(build(isMerging: false));
+      expect(tester.takeException(), isNull);
+      engine.apply(SemanticsUpdateBuilderSpy.observations);
+      expect(SemanticsUpdateBuilderSpy.observations, containsPair(innerId, anything));
+      expect(SemanticsUpdateBuilderSpy.observations, containsPair(leafId, anything));
+
+      SemanticsUpdateBuilderSpy.observations.clear();
+      handle.dispose();
+    },
+  );
+
+  // Regression test for https://github.com/flutter/flutter/issues/193235.
+  //
+  // RenderParagraph creates the SemanticsNodes for its inline spans itself in
+  // assembleSemanticsNode and caches them across builds, so unlike nodes
+  // produced by render objects they are never rebuilt when an ancestor's merge
+  // state changes. Their isMergedIntoParent has to be refreshed from the parent
+  // node.
+  testWidgets('Semantics update sends cached inline span nodes when an ancestor stops merging', (
+    WidgetTester tester,
+  ) async {
+    final SemanticsHandle handle = tester.ensureSemantics();
+    await tester.pumpWidget(const Placeholder(), phase: EnginePhase.build);
+    SemanticsUpdateBuilderSpy.observations.clear();
+    final engine = _EmbedderSemanticsTree();
+    final recognizer = TapGestureRecognizer()..onTap = () {};
+    addTearDown(recognizer.dispose);
+
+    Widget build({required bool isMerging}) {
+      return Directionality(
+        textDirection: TextDirection.ltr,
+        child: _ToggleableMergeSemantics(
+          isMerging: isMerging,
+          child: Text.rich(
+            TextSpan(
+              style: const TextStyle(fontSize: 14),
+              children: <InlineSpan>[
+                const TextSpan(text: 'Read the '),
+                TextSpan(text: 'docs', recognizer: recognizer),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
+    await tester.pumpWidget(build(isMerging: true));
+    engine.apply(SemanticsUpdateBuilderSpy.observations);
+    expect(SemanticsUpdateBuilderSpy.observations, hasLength(2));
+    final int outerId = SemanticsUpdateBuilderSpy.observations.keys.singleWhere(
+      (int id) => id != 0,
+    );
+    expect(SemanticsUpdateBuilderSpy.observations[outerId]!.childrenInTraversalOrder, isEmpty);
+    SemanticsUpdateBuilderSpy.observations.clear();
+
+    await tester.pumpWidget(build(isMerging: false));
+    expect(tester.takeException(), isNull);
+    // Every child id the paragraph lists must be part of this update.
+    engine.apply(SemanticsUpdateBuilderSpy.observations);
+    final int paragraphId =
+        SemanticsUpdateBuilderSpy.observations[outerId]!.childrenInTraversalOrder.single;
+    final Int32List spanIds =
+        SemanticsUpdateBuilderSpy.observations[paragraphId]!.childrenInTraversalOrder;
+    expect(spanIds, hasLength(2));
+    expect(spanIds.map((int id) => SemanticsUpdateBuilderSpy.observations[id]!.label), <String>[
+      'Read the ',
+      'docs',
+    ]);
+    // The cached span nodes themselves have to know they are no longer
+    // merged; nothing but their parent node ever updates that flag for them.
+    final SemanticsNode paragraphNode = tester.renderObject(find.byType(RichText)).debugSemantics!;
+    expect(paragraphNode.id, paragraphId);
+    expect(paragraphNode.isMergedIntoParent, isFalse);
+    paragraphNode.visitChildren((SemanticsNode span) {
+      expect(span.isMergedIntoParent, isFalse, reason: 'span #${span.id}');
+      return true;
+    });
+    SemanticsUpdateBuilderSpy.observations.clear();
+
+    // Merge again: the cached span nodes have to become merged too, so they
+    // are folded into the merging node instead of being sent on their own.
+    await tester.pumpWidget(build(isMerging: true));
+    expect(tester.takeException(), isNull);
+    engine.apply(SemanticsUpdateBuilderSpy.observations);
+    expect(SemanticsUpdateBuilderSpy.observations[outerId]!.childrenInTraversalOrder, isEmpty);
+    expect(SemanticsUpdateBuilderSpy.observations[outerId]!.label, contains('docs'));
+    expect(SemanticsUpdateBuilderSpy.observations.keys, isNot(contains(paragraphId)));
+    for (final spanId in spanIds) {
+      expect(SemanticsUpdateBuilderSpy.observations.keys, isNot(contains(spanId)));
+    }
+    expect(paragraphNode.isMergedIntoParent, isTrue);
+    paragraphNode.visitChildren((SemanticsNode span) {
+      expect(span.isMergedIntoParent, isTrue, reason: 'span #${span.id}');
+      return true;
+    });
+
+    SemanticsUpdateBuilderSpy.observations.clear();
+    handle.dispose();
+  });
+
+  testWidgets('Semantics update is sent when only the identifier changes', (
+    WidgetTester tester,
+  ) async {
+    final SemanticsHandle handle = tester.ensureSemantics();
+    await tester.pumpWidget(const Placeholder(), phase: EnginePhase.build);
+    SemanticsUpdateBuilderSpy.observations.clear();
+
+    Widget build({required String identifier}) {
+      return Directionality(
+        textDirection: TextDirection.ltr,
+        child: Semantics(
+          container: true,
+          identifier: identifier,
+          child: const SizedBox(width: 100, height: 40),
+        ),
+      );
+    }
+
+    await tester.pumpWidget(build(identifier: 'first'));
+    final int id = SemanticsUpdateBuilderSpy.observations.entries.singleWhere((
+      MapEntry<int, SemanticsNodeUpdateObservation> entry,
+    ) {
+      return entry.value.identifier == 'first';
+    }).key;
+    SemanticsUpdateBuilderSpy.observations.clear();
+
+    await tester.pumpWidget(build(identifier: 'second'));
+    expect(SemanticsUpdateBuilderSpy.observations.keys, <int>[id]);
+    expect(SemanticsUpdateBuilderSpy.observations[id]!.identifier, 'second');
+
+    SemanticsUpdateBuilderSpy.observations.clear();
+    handle.dispose();
+  });
+
+  testWidgets(
+    'Semantics node that moves into a merging sibling stays merged when its old ancestor stops merging',
+    (WidgetTester tester) async {
+      final SemanticsHandle handle = tester.ensureSemantics();
+      final GlobalKey movedKey = GlobalKey();
+      final Widget moved = Semantics(
+        key: movedKey,
+        container: true,
+        label: 'moved',
+        child: const SizedBox(width: 100, height: 20),
+      );
+
+      // While `moved` lives under `inner`, the outer node merges everything.
+      // In the frame where it moves under `MergeSemantics`, the outer node
+      // stops merging, so `inner` is un-merged while its stale child list
+      // still refers to `moved`, which by then belongs to `MergeSemantics`.
+      //
+      // The extra render objects around `MergeSemantics` make it deeper than
+      // `inner`, so its semantics are rebuilt first and it adopts `moved`
+      // before `inner` is updated.
+      Widget build({required bool hasMoved}) {
+        return Directionality(
+          textDirection: TextDirection.ltr,
+          child: _ToggleableMergeSemantics(
+            isMerging: !hasMoved,
+            child: Column(
+              children: <Widget>[
+                Padding(
+                  padding: EdgeInsets.zero,
+                  child: Padding(
+                    padding: EdgeInsets.zero,
+                    child: MergeSemantics(
+                      child: Column(
+                        children: <Widget>[
+                          Semantics(
+                            container: true,
+                            label: 'static',
+                            child: const SizedBox(width: 100, height: 20),
+                          ),
+                          if (hasMoved) moved,
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+                Semantics(
+                  container: true,
+                  label: 'inner',
+                  child: Column(
+                    children: <Widget>[
+                      if (!hasMoved) moved,
+                      const SizedBox(width: 100, height: 20),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      }
+
+      await tester.pumpWidget(const Placeholder(), phase: EnginePhase.build);
+      SemanticsUpdateBuilderSpy.observations.clear();
+      await tester.pumpWidget(build(hasMoved: false));
+      SemanticsUpdateBuilderSpy.observations.clear();
+      await tester.pumpWidget(build(hasMoved: true));
+      expect(tester.takeException(), isNull);
+
+      // `moved` is merged into the MergeSemantics node, not sent on its own.
+      // (getSemantics would skip past merged nodes, so read the node directly.)
+      final SemanticsNode movedNode = tester.renderObject(find.byKey(movedKey)).debugSemantics!;
+      expect(movedNode.isMergedIntoParent, isTrue);
+      expect(movedNode.parent!.mergeAllDescendantsIntoThisNode, isTrue);
+      expect(
+        SemanticsUpdateBuilderSpy.observations.values.map(
+          (SemanticsNodeUpdateObservation observation) => observation.label,
+        ),
+        isNot(contains('moved')),
+      );
+      expect(
+        SemanticsUpdateBuilderSpy.observations.values.any(
+          (SemanticsNodeUpdateObservation observation) =>
+              observation.label.contains('static') && observation.label.contains('moved'),
+        ),
+        isTrue,
+      );
+
+      SemanticsUpdateBuilderSpy.observations.clear();
+      handle.dispose();
+    },
+  );
+}
+
+/// Mirrors how an embedder maintains its copy of the semantics tree from the
+/// incremental updates it receives: a node has to be sent before, or in the
+/// same update as, any parent that references it, every updated node has to be
+/// reachable from the root, and nodes that become unreachable are discarded.
+class _EmbedderSemanticsTree {
+  final Map<int, SemanticsNodeUpdateObservation> _nodes = <int, SemanticsNodeUpdateObservation>{};
+
+  void apply(Map<int, SemanticsNodeUpdateObservation> update) {
+    _nodes.addAll(update);
+    for (final MapEntry<int, SemanticsNodeUpdateObservation> entry in update.entries) {
+      for (final childId in <int>{
+        ...entry.value.childrenInTraversalOrder,
+        ...entry.value.childrenInHitTestOrder,
+      }) {
+        expect(
+          _nodes,
+          contains(childId),
+          reason:
+              'Node #${entry.key} lists child #$childId, which the embedder '
+              'has never received.',
+        );
+      }
+    }
+    final reachable = <int>{};
+    final parents = <int, int>{};
+    void visit(int id) {
+      if (!reachable.add(id)) {
+        return;
+      }
+      for (final int childId in _nodes[id]!.childrenInTraversalOrder) {
+        expect(
+          parents,
+          isNot(contains(childId)),
+          reason: 'Node #$childId is listed as a child of both #${parents[childId]} and #$id.',
+        );
+        parents[childId] = id;
+        visit(childId);
+      }
+    }
+
+    visit(0);
+    for (final int updatedId in update.keys) {
+      expect(reachable, contains(updatedId), reason: 'Updated node #$updatedId is an orphan.');
+    }
+
+    // Hit-test order has to reach the same nodes as traversal order.
+    final reachableInHitTestOrder = <int>{};
+    void visitInHitTestOrder(int id) {
+      if (reachableInHitTestOrder.add(id)) {
+        _nodes[id]!.childrenInHitTestOrder.forEach(visitInHitTestOrder);
+      }
+    }
+
+    visitInHitTestOrder(0);
+    expect(
+      reachableInHitTestOrder,
+      reachable,
+      reason: 'Traversal order and hit-test order reach different nodes.',
+    );
+    _nodes.removeWhere((int id, SemanticsNodeUpdateObservation _) => !reachable.contains(id));
+  }
+
+  /// Whether the embedder currently holds the node with the given `id`.
+  bool hasNode(int id) => _nodes.containsKey(id);
+
+  /// The traversal-order children of the node with the given `id`, as the
+  /// embedder currently holds them.
+  Int32List childrenInTraversalOrderOf(int id) => _nodes[id]!.childrenInTraversalOrder;
+}
+
+/// A test widget that allows toggling the merging of its descendants' semantics
+/// without replacing the underlying render object.
+class _ToggleableMergeSemantics extends SingleChildRenderObjectWidget {
+  const _ToggleableMergeSemantics({required this.isMerging, super.child});
+
+  final bool isMerging;
+
+  @override
+  _RenderToggleableMergeSemantics createRenderObject(BuildContext context) {
+    return _RenderToggleableMergeSemantics(isMerging);
+  }
+
+  @override
+  void updateRenderObject(BuildContext context, _RenderToggleableMergeSemantics renderObject) {
+    renderObject.isMerging = isMerging;
+  }
+}
+
+/// Like [MergeSemantics], but merging can be switched off and on again without
+/// replacing the render object (and therefore without replacing its
+/// [SemanticsNode]).
+class _RenderToggleableMergeSemantics extends RenderProxyBox {
+  _RenderToggleableMergeSemantics(this._isMerging);
+
+  bool get isMerging => _isMerging;
+  bool _isMerging;
+  set isMerging(bool value) {
+    if (_isMerging == value) {
+      return;
+    }
+    _isMerging = value;
+    markNeedsSemanticsUpdate();
+  }
+
+  @override
+  void describeSemanticsConfiguration(SemanticsConfiguration config) {
+    super.describeSemanticsConfiguration(config);
+    config
+      ..isSemanticBoundary = true
+      ..isMergingSemanticsOfDescendants = _isMerging
+      ..label = 'outer'
+      ..textDirection = TextDirection.ltr;
+  }
 }
 
 class SemanticsUpdateTestBinding extends AutomatedTestWidgetsFlutterBinding {
@@ -687,6 +1346,7 @@ class SemanticsUpdateBuilderSpy extends Fake implements ui.SemanticsUpdateBuilde
     // Makes sure we don't send the same id twice.
     assert(!observations.containsKey(id));
     observations[id] = (
+      identifier: identifier,
       label: label,
       labelAttributes: labelAttributes,
       hint: hint,

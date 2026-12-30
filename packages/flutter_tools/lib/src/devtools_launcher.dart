@@ -15,6 +15,8 @@ import 'base/logger.dart';
 import 'base/utils.dart';
 import 'resident_runner.dart';
 
+export 'resident_runner.dart' show DevtoolsLauncherProvider;
+
 /// An implementation of the devtools launcher that uses `dart devtools` to
 /// start a DevTools server instance.
 class DevtoolsServerLauncher extends DevtoolsLauncher {
@@ -77,7 +79,7 @@ class DevtoolsServerLauncher extends DevtoolsLauncher {
       });
       _devToolsProcess!.stderr.transform(utf8LineDecoder).listen(_logger.printError);
 
-      final bool runningOnBot = await _botDetector.isRunningOnBot;
+      final bool runningOnBot = _botDetector.isRunningOnBot;
       devToolsProcessExit = _devToolsProcess!.exitCode.then((int exitCode) {
         if (!_devToolsProcessKilled && runningOnBot) {
           throwToolExit('DevTools process failed: exitCode=$exitCode');

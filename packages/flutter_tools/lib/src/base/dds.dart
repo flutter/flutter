@@ -10,9 +10,7 @@ import 'package:dds/dds_launcher.dart';
 import 'package:meta/meta.dart';
 
 import '../artifacts.dart';
-import '../build_info.dart';
 import '../device.dart';
-import '../globals.dart' as globals;
 import '../resident_runner.dart';
 import '../vmservice.dart';
 import 'io.dart' as io;
@@ -67,6 +65,7 @@ class DartDevelopmentService with DartDevelopmentServiceLocalOperationsMixin {
   @override
   Future<void> startDartDevelopmentService(
     Uri vmServiceUri, {
+    required Artifacts artifacts,
     String? appName,
     int? ddsPort,
     bool? disableServiceAuthCodes,
@@ -104,7 +103,7 @@ class DartDevelopmentService with DartDevelopmentServiceLocalOperationsMixin {
         serveDevTools: enableDevTools,
         devToolsServerAddress: devToolsServerAddress,
         google3WorkspaceRoot: google3WorkspaceRoot,
-        dartExecutable: globals.artifacts!.getArtifactPath(Artifact.engineDartBinary),
+        dartExecutable: artifacts.getArtifactPath(Artifact.engineDartBinary),
       );
       unawaited(_ddsInstance!.done.whenComplete(completeFuture));
     } on DartDevelopmentServiceException catch (e) {
@@ -136,6 +135,7 @@ mixin DartDevelopmentServiceLocalOperationsMixin {
 
   Future<void> startDartDevelopmentService(
     Uri vmServiceUri, {
+    required Artifacts artifacts,
     String? appName,
     int? ddsPort,
     bool? disableServiceAuthCodes,
@@ -150,10 +150,12 @@ mixin DartDevelopmentServiceLocalOperationsMixin {
   /// from a [DebuggingOptions] instance.
   Future<void> startDartDevelopmentServiceFromDebuggingOptions(
     Uri vmServiceUri, {
-    String? appName,
+    required Artifacts artifacts,
     required DebuggingOptions debuggingOptions,
+    String? appName,
   }) => startDartDevelopmentService(
     vmServiceUri,
+    artifacts: artifacts,
     appName: appName,
     ddsPort: debuggingOptions.ddsPort,
     disableServiceAuthCodes: debuggingOptions.disableServiceAuthCodes,
@@ -237,7 +239,7 @@ mixin DartDevelopmentServiceLocalOperationsMixin {
       await _invokeRpcOnFirstView(
         'ext.flutter.activeDevToolsServerAddress',
         device: device,
-        params: <String, dynamic>{'value': uri.toString()},
+        params: <String, Object?>{'value': uri.toString()},
       );
     } on Exception catch (e) {
       logger.printError(
@@ -255,7 +257,7 @@ mixin DartDevelopmentServiceLocalOperationsMixin {
       await _invokeRpcOnFirstView(
         'ext.flutter.connectedVmServiceUri',
         device: device,
-        params: <String, dynamic>{'value': uri.toString()},
+        params: <String, Object?>{'value': uri.toString()},
       );
     } on Exception catch (e) {
       logger.printError(e.toString());
@@ -269,23 +271,11 @@ mixin DartDevelopmentServiceLocalOperationsMixin {
   Future<void> _invokeRpcOnFirstView(
     String method, {
     required FlutterDevice device,
-    required Map<String, dynamic> params,
+    required Map<String, Object?> params,
   }) async {
     if (!(await _waitForExtensionsForDevice(device, method))) {
       return;
     }
-    if (device.targetPlatform == TargetPlatform.web_javascript) {
-      await device.vmService!.callMethodWrapper(method, args: params);
-      return;
-    }
-    final List<FlutterView> views = await device.vmService!.getFlutterViews();
-    if (views.isEmpty) {
-      return;
-    }
-    await device.vmService!.invokeFlutterExtensionRpcRaw(
-      method,
-      args: params,
-      isolateId: views.first.uiIsolate!.id,
-    );
+    await device.invokeExtensionRpcOnFirstView(method, params: params);
   }
 }

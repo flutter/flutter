@@ -127,12 +127,22 @@ std::unique_ptr<Surface> PlatformViewIOS::CreateRenderingSurface() {
                       "has no ViewController.";
     return nullptr;
   }
-  return ios_surface_->CreateGPUSurface();
+  std::unique_ptr<Surface> surface = ios_surface_->CreateGPUSurface();
+  // Overlay layers must match the pixel format of the Flutter view's surface.
+  if (std::shared_ptr<IOSExternalViewEmbedder> embedder = external_view_embedder_.lock()) {
+    embedder->SetFlutterViewPixelFormat(ios_surface_->GetPixelFormat());
+  }
+  return surface;
 }
 
 // |PlatformView|
 std::shared_ptr<ExternalViewEmbedder> PlatformViewIOS::CreateExternalViewEmbedder() {
-  return std::make_shared<IOSExternalViewEmbedder>(platform_views_controller_, ios_context_);
+  std::shared_ptr<IOSExternalViewEmbedder> embedder = std::make_shared<IOSExternalViewEmbedder>(
+      platform_views_controller_, ios_context_, task_runners_.GetPlatformTaskRunner(),
+      task_runners_.GetRasterTaskRunner());
+  std::lock_guard<std::mutex> guard(ios_surface_mutex_);
+  external_view_embedder_ = embedder;
+  return embedder;
 }
 
 // |PlatformView|

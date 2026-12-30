@@ -99,13 +99,13 @@ void main() {
       await flutterRun.stop();
     });
 
-    testWithoutContext('can hot reload', () async {
+    test('can hot reload', () async {
       await flutterRun.run(withDebugger: true);
       await flutterAttach.attach(flutterRun.vmServicePort!);
       await flutterAttach.hotReload();
     });
 
-    testWithoutContext('can detach, reattach, hot reload', () async {
+    test('can detach, reattach, hot reload', () async {
       await flutterRun.run(withDebugger: true);
       await flutterAttach.attach(flutterRun.vmServicePort!);
       await flutterAttach.detach();
@@ -113,7 +113,39 @@ void main() {
       await flutterAttach.hotReload();
     });
 
-    testWithoutContext('killing process behaves the same as detach ', () async {
+    // Regression test for https://github.com/flutter/flutter/issues/198085.
+    test('flutter run can reload and restart after another session detaches', () async {
+      await flutterRun.run(withDebugger: true);
+      final FlutterVmService service = await connectToVmService(
+        flutterRun.vmServiceWsUri!,
+        logger: BufferLogger.test(),
+      );
+      addTearDown(service.dispose);
+
+      Future<List<Object?>> devFileSystems() async {
+        final Response response = await service.service.callServiceExtension('_listDevFS');
+        return response.json!['fsNames'] as List<Object?>;
+      }
+
+      final List<Object?> runFileSystems = await devFileSystems();
+      expect(runFileSystems, hasLength(1));
+      await flutterAttach.attach(flutterRun.vmServicePort!);
+      expect(await devFileSystems(), hasLength(2));
+      await flutterAttach.hotReload();
+      expect(await flutterAttach.detach(), 0);
+      expect(await devFileSystems(), runFileSystems);
+
+      // Force a DevFS upload in the original session rather than a no-op reload.
+      writeFile(
+        fileSystem.path.join(tempDir.path, 'lib', 'main.dart'),
+        project.main.replaceFirst('topLevelFunction"', 'reloaded by flutter run"'),
+        writeFutureModifiedDate: true,
+      );
+      await flutterRun.hotReload();
+      await flutterRun.hotRestart();
+    });
+
+    test('killing process behaves the same as detach ', () async {
       await flutterRun.run(withDebugger: true);
       await flutterAttach.attach(flutterRun.vmServicePort!);
       await flutterAttach.quit();
@@ -122,7 +154,7 @@ void main() {
       await flutterAttach.hotReload();
     });
 
-    testWithoutContext('sets activeDevToolsServerAddress extension', () async {
+    test('sets activeDevToolsServerAddress extension', () async {
       await flutterRun.run(
         startPaused: true,
         withDebugger: true,
@@ -179,7 +211,7 @@ void main() {
       await flutterRun.stop();
     });
 
-    testWithoutContext('uses the designated dds port', () async {
+    test('uses the designated dds port', () async {
       final int ddsPort = await getFreePort();
 
       await flutterRun.run(withDebugger: true);

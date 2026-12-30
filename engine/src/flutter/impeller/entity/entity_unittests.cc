@@ -29,6 +29,7 @@
 #include "impeller/entity/contents/linear_gradient_contents.h"
 #include "impeller/entity/contents/radial_gradient_contents.h"
 #include "impeller/entity/contents/runtime_effect_contents.h"
+#include "impeller/entity/contents/shadow_vertices_contents.h"
 #include "impeller/entity/contents/solid_color_contents.h"
 #include "impeller/entity/contents/solid_rrect_blur_contents.h"
 #include "impeller/entity/contents/sweep_gradient_contents.h"
@@ -42,6 +43,7 @@
 #include "impeller/entity/geometry/geometry.h"
 #include "impeller/entity/geometry/point_field_geometry.h"
 #include "impeller/entity/geometry/round_superellipse_geometry.h"
+#include "impeller/entity/geometry/shadow_path_geometry.h"
 #include "impeller/entity/geometry/stroke_path_geometry.h"
 #include "impeller/entity/geometry/superellipse_geometry.h"
 #include "impeller/entity/geometry/uber_sdf_geometry.h"
@@ -60,6 +62,7 @@
 #include "impeller/renderer/testing/mocks.h"
 #include "impeller/renderer/vertex_buffer_builder.h"
 #include "third_party/abseil-cpp/absl/status/status_matchers.h"
+#include "third_party/abseil-cpp/absl/strings/str_format.h"
 #include "third_party/imgui/imgui.h"
 
 // TODO(zanderso): https://github.com/flutter/flutter/issues/127701
@@ -1287,6 +1290,31 @@ TEST(EntityTest, UberSDFContentsCoverageStrokeCircle) {
                        .Expand(3.0f));  // expanded by half stroke width + AA
 }
 
+// https://github.com/flutter/flutter/issues/197567
+TEST(EntityTest, ShadowVerticesContentsCoverageRespectsTransform) {
+  auto shadow_vertices = ShadowVertices::Make(
+      /*vertices=*/{{-16, -16}, {16, -16}, {16, 16}, {-16, 16}},
+      /*indices=*/{0, 1, 2, 0, 2, 3},
+      /*gaussians=*/{1.0f, 1.0f, 1.0f, 1.0f});
+  auto contents = ShadowVerticesContents::Make(shadow_vertices);
+
+  Entity entity;
+  auto coverage = contents->GetCoverage(entity);
+  ASSERT_TRUE(coverage.has_value());
+  EXPECT_RECT_NEAR(coverage.value(), Rect::MakeLTRB(-16, -16, 16, 16));
+
+  entity.SetTransform(Matrix::MakeTranslation({64, 64}));
+  coverage = contents->GetCoverage(entity);
+  ASSERT_TRUE(coverage.has_value());
+  EXPECT_RECT_NEAR(coverage.value(), Rect::MakeLTRB(48, 48, 80, 80));
+
+  entity.SetTransform(Matrix::MakeTranslation({64, 64}) *
+                      Matrix::MakeScale({2, 2, 1}));
+  coverage = contents->GetCoverage(entity);
+  ASSERT_TRUE(coverage.has_value());
+  EXPECT_RECT_NEAR(coverage.value(), Rect::MakeLTRB(32, 32, 96, 96));
+}
+
 TEST_P(EntityTest, SolidStrokeCoverageIsCorrect) {
   {
     auto geometry = Geometry::MakeStrokePath(
@@ -2153,8 +2181,11 @@ TEST_P(EntityTest, SpecializationConstantsAreAppliedToVariants) {
 
 TEST_P(EntityTest, DecalSpecializationAppliedToMorphologyFilter) {
   ContentContext& content_context = GetContentContext();
+  // Morphology filters only draw without depth/stencil attachments, so their
+  // default pipeline has none and variants cannot add them.
   auto default_color_burn = content_context.GetMorphologyFilterPipeline({
       .color_attachment_pixel_format = PixelFormat::kR8G8B8A8UNormInt,
+      .has_depth_stencil_attachments = false,
   });
 
   auto decal_supported = static_cast<Scalar>(
@@ -2623,7 +2654,7 @@ TEST_P(EntityTest, DrawRoundSuperEllipseWithLargeN) {
       } else {
         float portion_of_rect =
             screen_offset_y * GetContentScale().y / scale / rect_size;
-        label = std::format("- {:.2g}", portion_of_rect);
+        label = absl::StrFormat("- %.2g", portion_of_rect);
       }
       if (IsPlaygroundEnabled()) {
         ImGui::GetBackgroundDrawList()->AddText(

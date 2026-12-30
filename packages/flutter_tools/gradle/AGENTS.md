@@ -15,12 +15,16 @@
 
 ## 2. Type-Safe AGP & Gradle API Usage (No `@Suppress`)
 - **No Unsafe Casts or Suppression**: Never use raw wildcard casts (e.g., `as NamedDomainObjectContainer<Any>`) or `@Suppress("UNCHECKED_CAST")`. Unchecked casts conceal breaking changes across AGP versions.
-- **Use Idiomatic Type-Safe APIs**: Use official, type-safe AGP APIs (e.g., `pluginBuildTypes.create(name) { initWith(source) }`) to manipulate domain objects safely across AGP releases.
+- **Use Idiomatic Type-Safe APIs**: Use official, type-safe AGP APIs to manipulate domain objects safely across AGP releases.
+- **Verify Against Real AGP**: Public AGP interfaces can share runtime classes; verify DSL and Variant API behavior against real AGP builds rather than mocks alone.
 - **Structured Compatibility Layers**: When bridging binary- or DSL-incompatible AGP versions (e.g., AGP 8 vs 9), introduce explicit, type-safe abstraction wrappers or reflection bridges.
 
 ## 3. Lazy Configuration & Execution Avoidance
 - **Never Eagerly Resolve at Configuration Time**: Never call .get() or .getOrNull() during plugin application or task configuration (afterEvaluate, task creation). Wire inputs and outputs lazily using Property, Provider, ListProperty, MapProperty, DirectoryProperty, and RegularFileProperty.
 - **Wire Providers Directly**: Pass providers directly into task inputs (e.g., `task.inputDir.set(extension.path)`).
+- **Variant Sources Can Be Task Outputs**: Lists such as `variant.sources.manifests.all` can contain files that other tasks write (`addGeneratedManifestFile`, `addGeneratedSourceDirectory`). Never `flatMap`, `get()`, or read files from them in a provider. Pass them to a task input and read them in the task action.
+- **Read Task Outputs Through the Task**: Consume a task's output file with `task.flatMap { it.outputFile }.map { ... }`, which carries the task dependency. `providers.fileContents(...)` drops it.
+- **Test With a Task-Produced Entry**: When a unit test mocks one of these lists, include an entry produced by a real task in a `ProjectBuilder` project and assert the consumer's `taskDependencies`, as `FlutterPluginTest` does for generated manifests.
 
 ## 4. Strict Configuration Cache Compatibility
 - **No Project State in Tasks**: Tasks must never hold references to `Project`, `SourceSet`, `Configuration`, or other non-serializable Gradle model objects in fields or action closures.
@@ -37,4 +41,4 @@
 
 ## 7. Namespace & Environment Hygiene
 - **Namespace Internal Properties**: Prefix all internal Gradle properties, project extensions, and system properties with `flutter.internal.` (e.g., `flutter.internal.agpVersion`) to prevent collisions with customer app configurations.
-- **Matrix Verification**: Verify compatibility against the full matrix of supported AGP versions (AGP 8.x through 9.x) and Gradle versions.
+- **Matrix Verification**: Verify compatibility against the full matrix of supported AGP and Gradle versions defined in `DependencyVersionChecker.kt`.

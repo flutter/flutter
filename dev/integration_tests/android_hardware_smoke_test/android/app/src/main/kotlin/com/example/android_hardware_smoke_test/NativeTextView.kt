@@ -5,6 +5,7 @@ package com.example.android_hardware_smoke_test
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Typeface
 import android.view.Gravity
 import android.view.View
 import android.widget.TextView
@@ -49,6 +50,10 @@ class NativeTextView(
     private val textView: ObservableTextView =
         ObservableTextView(context).apply {
             textSize = 22f
+            // Pin the font the goldens were captured with. Some builds change the default
+            // sans-serif font (e.g. to Google Sans Flex), which would fail the comparison.
+            // Images without a "roboto" family fall back to Typeface.DEFAULT.
+            typeface = Typeface.create("roboto", Typeface.NORMAL)
             gravity = Gravity.CENTER
             setBackgroundColor(Color.rgb(100, 200, 255)) // Light blue background
             text = creationParams?.get("text") as? String ?: "Default Native Text"

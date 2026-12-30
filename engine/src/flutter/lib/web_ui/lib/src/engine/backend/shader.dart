@@ -2,6 +2,8 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+import 'dart:typed_data';
+
 import 'package:ui/ui.dart' as ui;
 
 /// The base interface for native backend implementations of [ui.Shader].
@@ -10,6 +12,9 @@ abstract class BackendShader {
   void dispose();
 
   bool get isGradient => false;
+
+  /// Whether [dispose] has been called on this shader.
+  bool get debugDisposed;
 }
 
 /// The native backend representation of a [ui.Gradient].
@@ -21,25 +26,18 @@ abstract class BackendGradient extends BackendShader {
 /// The native backend representation of a [ui.ImageShader].
 abstract class BackendImageShader extends BackendShader {}
 
-/// The native backend representation of a [ui.FragmentShader].
-abstract class BackendFragmentShader extends BackendShader {
-  void setFloat(int index, double value);
-  void setImageSampler(int index, BackendImageShader shader, double width, double height);
+/// The native backend representation of a compiled [ui.FragmentProgram].
+///
+/// Uniform values are staged by the frontend; the backend only turns a
+/// snapshot of them into an immutable [BackendShader].
+abstract class BackendFragmentProgram {
+  /// Creates an immutable shader from a snapshot of [floats] and [samplers].
+  ///
+  /// [floats] holds the float uniforms followed by the width and height of
+  /// each sampler. The returned shader does not alias [floats], so later
+  /// changes to [floats] do not affect it.
+  BackendShader createShader(Float32List floats, List<BackendImageShader> samplers);
 
-  // Introspection methods
-  ui.UniformFloatSlot getUniformFloat(String name, [int? index]);
-  ui.UniformVec2Slot getUniformVec2(String name);
-  ui.UniformVec3Slot getUniformVec3(String name);
-  ui.UniformVec4Slot getUniformVec4(String name);
-  ui.UniformMat2Slot getUniformMat2(String name);
-  ui.UniformMat3Slot getUniformMat3(String name);
-  ui.UniformMat4Slot getUniformMat4(String name);
-  ui.ImageSamplerSlot getImageSampler(String name);
-  ui.UniformArray<ui.UniformFloatSlot> getUniformFloatArray(String name);
-  ui.UniformArray<ui.UniformVec2Slot> getUniformVec2Array(String name);
-  ui.UniformArray<ui.UniformVec3Slot> getUniformVec3Array(String name);
-  ui.UniformArray<ui.UniformVec4Slot> getUniformVec4Array(String name);
-  ui.UniformArray<ui.UniformMat2Slot> getUniformMat2Array(String name);
-  ui.UniformArray<ui.UniformMat3Slot> getUniformMat3Array(String name);
-  ui.UniformArray<ui.UniformMat4Slot> getUniformMat4Array(String name);
+  /// Eagerly releases the native runtime effect.
+  void dispose();
 }

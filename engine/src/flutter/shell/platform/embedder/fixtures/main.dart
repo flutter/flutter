@@ -200,8 +200,8 @@ Future<void> a11y_main() async {
       controlsNodes: null,
       inputType: SemanticsInputType.none,
       locale: null,
-      minValue: '0',
-      maxValue: '0',
+      minValue: '',
+      maxValue: '',
     )
     ..updateNode(
       id: 84,
@@ -240,8 +240,8 @@ Future<void> a11y_main() async {
       controlsNodes: null,
       inputType: SemanticsInputType.none,
       locale: null,
-      minValue: '0',
-      maxValue: '0',
+      minValue: '',
+      maxValue: '',
     )
     ..updateNode(
       id: 96,
@@ -280,8 +280,8 @@ Future<void> a11y_main() async {
       controlsNodes: null,
       inputType: SemanticsInputType.none,
       locale: null,
-      minValue: '0',
-      maxValue: '0',
+      minValue: '',
+      maxValue: '',
     )
     ..updateNode(
       id: 128,
@@ -320,8 +320,8 @@ Future<void> a11y_main() async {
       controlsNodes: null,
       inputType: SemanticsInputType.none,
       locale: null,
-      minValue: '0',
-      maxValue: '0',
+      minValue: 'minimum',
+      maxValue: 'maximum',
     )
     ..updateCustomAction(id: 21, label: 'Archive', hint: 'archive message');
 
@@ -406,9 +406,9 @@ Future<void> a11y_string_attributes() async {
       additionalActions: Int32List(0),
       controlsNodes: null,
       inputType: SemanticsInputType.none,
-      locale: null,
-      minValue: '0',
-      maxValue: '0',
+      locale: const Locale('fr', 'CA'),
+      minValue: '-10',
+      maxValue: '100',
     );
 
   PlatformDispatcher.instance.setSemanticsTreeEnabled(true);

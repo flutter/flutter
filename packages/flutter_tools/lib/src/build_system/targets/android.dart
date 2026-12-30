@@ -4,8 +4,10 @@
 
 import '../../artifacts.dart';
 import '../../base/build.dart';
+import '../../base/common.dart';
 import '../../base/deferred_component.dart';
 import '../../base/file_system.dart';
+import '../../base/os.dart';
 import '../../build_info.dart';
 import '../../devfs.dart';
 import '../../isolated/native_assets/dart_hook_result.dart';
@@ -70,6 +72,14 @@ abstract class AndroidAssetBundle extends Target {
       environment.fileSystem
           .file(isolateSnapshotData)
           .copySync(outputDirectory.childFile('isolate_snapshot_data').path);
+
+      final String vmserviceDill = environment.artifacts.getArtifactPath(
+        Artifact.vmserviceKernelDill,
+        mode: BuildMode.debug,
+      );
+      environment.fileSystem
+          .file(vmserviceDill)
+          .copySync(outputDirectory.childFile('vmservice_snapshot.dill').path);
     }
     final DartHooksResult dartHookResult = await LinkHooks.loadHookResult(environment);
     final Depfile assetDepfile = await copyAssets(
@@ -112,6 +122,7 @@ class DebugAndroidApplication extends AndroidAssetBundle {
     ...super.inputs,
     const Source.artifact(Artifact.vmSnapshotData, mode: BuildMode.debug),
     const Source.artifact(Artifact.isolateSnapshotData, mode: BuildMode.debug),
+    const Source.artifact(Artifact.vmserviceKernelDill, mode: BuildMode.debug),
   ];
 
   @override
@@ -120,6 +131,7 @@ class DebugAndroidApplication extends AndroidAssetBundle {
     const Source.pattern('{OUTPUT_DIR}/flutter_assets/vm_snapshot_data'),
     const Source.pattern('{OUTPUT_DIR}/flutter_assets/isolate_snapshot_data'),
     const Source.pattern('{OUTPUT_DIR}/flutter_assets/kernel_blob.bin'),
+    const Source.pattern('{OUTPUT_DIR}/flutter_assets/vmservice_snapshot.dill'),
   ];
 }
 
@@ -140,7 +152,7 @@ class ProfileAndroidApplication extends CopyFlutterAotBundle {
 
   @override
   List<Target> get dependencies => const <Target>[
-    AotSnapshotProfile(TargetPlatform.android_arm),
+    AotElfProfile(TargetPlatform.android_arm),
     AotAndroidAssetBundle(),
   ];
 }
@@ -154,7 +166,7 @@ class ReleaseAndroidApplication extends CopyFlutterAotBundle {
 
   @override
   List<Target> get dependencies => const <Target>[
-    AotSnapshotRelease(TargetPlatform.android_arm),
+    AotElfRelease(TargetPlatform.android_arm),
     AotAndroidAssetBundle(),
   ];
 }
@@ -170,7 +182,7 @@ class ReleaseAndroidApplication extends CopyFlutterAotBundle {
 ///
 /// It will produce an 'app.so` in the build directory under a folder named with
 /// the matching Android ABI.
-class AndroidAot extends AotSnapshotBase {
+class AndroidAot extends AotElfBase {
   /// Create an [AndroidAot] implementation for a given [targetPlatform] and [buildMode].
   const AndroidAot(this.targetPlatform, this.buildMode);
 
@@ -185,7 +197,6 @@ class AndroidAot extends AotSnapshotBase {
       '${targetPlatform.getName()}';
 
   /// The specific Android ABI we are building for.
-  @override
   final TargetPlatform targetPlatform;
 
   /// The selected build mode.
@@ -240,6 +251,31 @@ class AndroidAot extends AotSnapshotBase {
       outputs.add(environment.fileSystem.file(manifestPath));
     }
     final buildMode = BuildMode.fromCliName(buildModeEnvironment);
+
+    // The Flutter SDK does not include gen_snapshot for Linux arm64 hosts
+    // targeting Android. Fail with an actionable message instead of a
+    // ProcessException, but still allow a gen_snapshot placed at the expected
+    // path to be used. The cached artifacts keep gen_snapshot in a directory
+    // named after the host platform.
+    final FileSystem fileSystem = environment.fileSystem;
+    final String genSnapshotPath = environment.artifacts.getArtifactPath(
+      Artifact.genSnapshot,
+      platform: targetPlatform,
+      mode: buildMode,
+    );
+    final String genSnapshotHost = fileSystem.path.basename(
+      fileSystem.path.dirname(genSnapshotPath),
+    );
+    if (genSnapshotHost == HostPlatform.linux_arm64.cliName &&
+        !fileSystem.file(genSnapshotPath).existsSync()) {
+      throwToolExit(
+        'Building Android apps in ${buildMode.cliName} mode is not supported on Linux arm64 '
+        'hosts because the Flutter SDK does not include gen_snapshot for this host '
+        '(expected at $genSnapshotPath).\n'
+        'See https://github.com/flutter/flutter/issues/75864 for details.',
+      );
+    }
+
     final dartObfuscation = environment.defines[kDartObfuscation] == 'true';
     final String? codeSizeDirectory = environment.defines[kCodeSizeDirectory];
 
@@ -411,9 +447,11 @@ class AndroidAotDeferredComponentsBundle extends Target {
 
   @override
   Future<void> build(Environment environment) async {
-    _components ??=
-        FlutterProject.fromDirectory(environment.projectDir).manifest.deferredComponents ??
-        <DeferredComponent>[];
+    final FlutterProject project = FlutterProject.fromDirectory(
+      environment.projectDir,
+      logger: environment.logger,
+    );
+    _components ??= project.manifest.deferredComponents ?? <DeferredComponent>[];
     final abis = <String>[_androidAbiName];
     final List<LoadingUnit> generatedLoadingUnits = LoadingUnit.parseGeneratedLoadingUnits(
       environment.outputDir,
@@ -427,7 +465,7 @@ class AndroidAotDeferredComponentsBundle extends Target {
       environment,
       _components!,
       generatedLoadingUnits,
-      FlutterProject.fromDirectory(environment.projectDir).buildDirectory,
+      project.buildDirectory,
       abis,
       dependency.buildMode,
     );
