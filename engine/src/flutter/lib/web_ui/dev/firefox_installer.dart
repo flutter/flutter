@@ -5,6 +5,7 @@
 import 'dart:io' as io;
 
 import 'package:http/http.dart';
+import 'package:meta/meta.dart';
 import 'package:path/path.dart' as path;
 
 import 'common.dart';
@@ -28,6 +29,9 @@ const String _firefoxExecutableVar = 'FIREFOX_EXECUTABLE';
 Future<BrowserInstallation> getOrInstallFirefox(
   String requestedVersion, {
   StringSink? infoLog,
+  @visibleForTesting Map<String, String>? platformEnvironment,
+  @visibleForTesting bool? isLuciOverride,
+  @visibleForTesting io.Directory? installationDir,
 }) async {
   if (!io.Platform.isLinux && !io.Platform.isMacOS) {
     throw UnimplementedError(
@@ -41,26 +45,35 @@ Future<BrowserInstallation> getOrInstallFirefox(
   // When running on LUCI, if we specify the "firefox" dependency, then the
   // bot will download Firefox from CIPD and place it in a cache and set the
   // environment variable FIREFOX_EXECUTABLE.
-  if (io.Platform.environment.containsKey(_firefoxExecutableVar)) {
+  final Map<String, String> env = platformEnvironment ?? io.Platform.environment;
+  if (env.containsKey(_firefoxExecutableVar)) {
     infoLog.writeln(
       'Using Firefox from $_firefoxExecutableVar variable: '
-      '${io.Platform.environment[_firefoxExecutableVar]}',
+      '${env[_firefoxExecutableVar]}',
     );
-    return BrowserInstallation(
-      version: 'cipd',
-      executable: io.Platform.environment[_firefoxExecutableVar]!,
-    );
+    return BrowserInstallation(version: 'cipd', executable: env[_firefoxExecutableVar]!);
   }
 
   if (requestedVersion == 'system') {
     return BrowserInstallation(version: 'system', executable: await _findSystemFirefoxExecutable());
   }
 
+  if (isLuciOverride ?? isLuci) {
+    throw StateError(
+      'Rejecting attempt to install Firefox on LUCI. LUCI is expected to '
+      'provide Firefox as a CIPD dependency via $_firefoxExecutableVar.',
+    );
+  }
+
   FirefoxInstaller? installer;
   try {
     installer = requestedVersion == 'latest'
         ? await FirefoxInstaller.latest()
-        : FirefoxInstaller(version: requestedVersion);
+        : FirefoxInstaller(
+            version: requestedVersion,
+            installationDir: installationDir,
+            isLuciOverride: isLuciOverride,
+          );
 
     if (installer.isInstalled) {
       infoLog.writeln(
@@ -78,9 +91,41 @@ Future<BrowserInstallation> getOrInstallFirefox(
   }
 }
 
+/// Returns the root directory used to cache downloaded Firefox installations.
+///
+/// On macOS, stores `Firefox.app` outside `web_ui/.dart_tool/` because macOS
+/// App Management can protect signed `.app` bundles from deletion (`EPERM`),
+/// breaking workspace cleanup (`git clean`, `felt clean`, and CI cache
+/// clobbering).
+@visibleForTesting
+io.Directory resolveFirefoxInstallationDir({
+  bool? isMacOS,
+  Map<String, String>? platformEnvironment,
+  io.Directory? webUiDartToolDir,
+  io.Directory? systemTemp,
+}) {
+  if (isMacOS ?? io.Platform.isMacOS) {
+    final Map<String, String> env = platformEnvironment ?? io.Platform.environment;
+    final String? home = env['HOME'];
+    if (home != null && home.isNotEmpty) {
+      return io.Directory(path.join(home, 'Library', 'Caches', 'flutter_web_ui', 'firefox'));
+    }
+    return io.Directory(
+      path.join((systemTemp ?? io.Directory.systemTemp).path, 'flutter_web_ui_firefox'),
+    );
+  }
+  return io.Directory(
+    path.join((webUiDartToolDir ?? environment.webUiDartToolDir).path, 'firefox'),
+  );
+}
+
 /// Manages the installation of a particular [version] of Firefox.
 class FirefoxInstaller {
-  factory FirefoxInstaller({required String version}) {
+  factory FirefoxInstaller({
+    required String version,
+    @visibleForTesting io.Directory? installationDir,
+    @visibleForTesting bool? isLuciOverride,
+  }) {
     if (version == 'system') {
       throw BrowserInstallerException(
         'Cannot install system version of Firefox. System Firefox must be installed manually.',
@@ -91,14 +136,13 @@ class FirefoxInstaller {
         'Expected a concrete Firefox version, but got $version. Maybe use FirefoxInstaller.latest()?',
       );
     }
-    final firefoxInstallationDir = io.Directory(
-      path.join(environment.webUiDartToolDir.path, 'firefox'),
-    );
+    final io.Directory firefoxInstallationDir = installationDir ?? resolveFirefoxInstallationDir();
     final versionDir = io.Directory(path.join(firefoxInstallationDir.path, version));
     return FirefoxInstaller._(
       version: version,
       firefoxInstallationDir: firefoxInstallationDir,
       versionDir: versionDir,
+      isLuciOverride: isLuciOverride,
     );
   }
 
@@ -106,7 +150,8 @@ class FirefoxInstaller {
     required this.version,
     required this.firefoxInstallationDir,
     required this.versionDir,
-  });
+    bool? isLuciOverride,
+  }) : _isLuciOverride = isLuciOverride;
 
   static Future<FirefoxInstaller> latest() async {
     final String latestVersion = io.Platform.isLinux
@@ -127,6 +172,8 @@ class FirefoxInstaller {
   /// Installation directory for Firefox of the requested [version].
   final io.Directory versionDir;
 
+  final bool? _isLuciOverride;
+
   bool get isInstalled {
     return versionDir.existsSync();
   }
@@ -144,6 +191,12 @@ class FirefoxInstaller {
 
   /// Install the browser by downloading from the web.
   Future<void> install() async {
+    if (_isLuciOverride ?? isLuci) {
+      throw StateError(
+        'Rejecting attempt to install Firefox on LUCI. LUCI is expected to '
+        'provide Firefox as a CIPD dependency via $_firefoxExecutableVar.',
+      );
+    }
     final io.File downloadedFile = await _download();
     if (io.Platform.isLinux) {
       await _uncompress(downloadedFile);
