@@ -743,10 +743,12 @@ def described_command(description, command, arguments):
           list(arguments))
 
 
-# A Windows bot's install makes none of Bazel's convenience links. There
-# `bazel-bin` and its siblings are junctions, into an output root that goes
-# with the task, in a checkout that the bot's next task gets; the builder's
-# test steps on that host carry the same word among their parameters.
+# A Windows bot's install makes none of Bazel's convenience links, and
+# neither do the tests run_tests.py runs for its build directory
+# (run_tests). There `bazel-bin` and its siblings are junctions, into an
+# output root that goes with the task, in a checkout that the bot's next
+# task gets; the builder's test steps on that host that name their labels
+# themselves carry the same word among their parameters.
 NO_LINKS_OPTION = '--experimental_convenience_symlinks=ignore'
 
 
@@ -1139,7 +1141,16 @@ def copy_failed_test_logs(events, logs_dir):
 # and the devices a bot has and a worker does not (the root .bazelrc's
 # build:rbe runs the headless Dart tests of the framework on the workers;
 # the engine's are left local as a whole rather than tagged one by one).
+# A Windows host has no sandbox, and Bazel there has no strategy of the
+# name -- a word it does not know ends a command before it builds -- so the
+# option names the machine alone (WINDOWS_TEST_OPTIONS; test_options).
 TEST_OPTIONS = ['--strategy=TestRunner=sandboxed,local']
+WINDOWS_TEST_OPTIONS = ['--strategy=TestRunner=local']
+
+
+def test_options():
+  """The options that keep run_tests' tests on the machine, as this host has them."""
+  return list(WINDOWS_TEST_OPTIONS if on_windows() else TEST_OPTIONS)
 
 
 def run_tests(description, types, logs_dir=None, extra_arguments=(), embedder_api=False):
@@ -1153,16 +1164,21 @@ def run_tests(description, types, logs_dir=None, extra_arguments=(), embedder_ap
   from which the logs of the runs that did not pass are copied into the
   directory (copy_failed_test_logs). The exit status is Bazel's whatever
   becomes of the copy: an error in it is printed, and decides nothing.
+
+  The tests run on the machine (test_options). On a Windows bot the command
+  makes no convenience links (NO_LINKS_OPTION), as the install of the build
+  directory there.
   """
   suites = test_suites(description, types, embedder_api=embedder_api)
   if not suites:
     print('run_tests.py: nothing to run under Bazel for ' + ', '.join(types), file=sys.stderr)
     return 0
+  links = [NO_LINKS_OPTION] if on_windows() and on_bot() else []
   return _run_test_command(
       description,
       lambda options: described_command(
           description, 'test',
-          list(TEST_OPTIONS) + options + list(extra_arguments) + suites
+          test_options() + links + options + list(extra_arguments) + suites
       ),
       logs_dir=logs_dir,
   )

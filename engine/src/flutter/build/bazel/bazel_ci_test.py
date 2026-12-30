@@ -572,7 +572,9 @@ class TestSuitesTest(unittest.TestCase):
 
   def test_the_engines_tests_run_on_the_machine(self):
     # TEST_OPTIONS keeps the engine's suites off the RBE workers (a display,
-    # a GPU, a device), before whatever the step adds and the suites.
+    # a GPU, a device), before whatever the step adds and the suites. A
+    # Linux or a Mac host's: a Windows host's are WindowsRunTestsTest's.
+    host_is(self, windows=False)
     description = {
         'file': 'f',
         'name': 'n',
@@ -762,6 +764,8 @@ class FailedTestLogsTest(unittest.TestCase):
     }
 
   def test_a_run_with_a_logs_directory_copies_from_its_events(self):
+    # The command is read word by word: a Linux or a Mac host's.
+    host_is(self, windows=False)
     failed = self.log('engine/src/flutter/fml/fml_unittests/test.log', 'fails\n')
     seen = {}
 
@@ -1168,8 +1172,8 @@ class ScreenshotsTest(LabelsTestCase):
     self.assertNotIn('--//build_defs/web:record_screenshots', run.call_args.args[0])
 
 
-class WindowsHostTest(unittest.TestCase):
-  """What a Windows host does, on any host: the module takes the host's word from on_windows.
+class WindowsHostCase(unittest.TestCase):
+  """What the tests of a Windows host share: the module takes the host's word from on_windows.
 
   The paths are this host's own (its separators, its PATH's), as the module
   makes them: on Windows they are the ones a bot has.
@@ -1219,6 +1223,10 @@ class WindowsHostTest(unittest.TestCase):
         os.path.join(self.windows, 'System32'),
         os.path.join(self.windows, 'System32', 'WindowsPowerShell', 'v1.0'),
     ]
+
+
+class WindowsHostTest(WindowsHostCase):
+  """What a Windows host does, on any host."""
 
   def test_bazelisk_with_or_without_its_extension(self):
     directory = os.path.join(self.engine_src, 'flutter', 'third_party', 'bazelisk')
@@ -1628,6 +1636,61 @@ class WindowsHostTest(unittest.TestCase):
       with unittest.mock.patch.object(bazel_ci, 'on_windows', return_value=False):
         self.assertTrue(bazel_ci.copy_test_log(log, copy))
       chmod.assert_not_called()
+
+
+class WindowsRunTestsTest(WindowsHostCase):
+  """run_tests.py's tests for a Windows host's build directory: no sandbox; on a bot no links."""
+
+  def test_the_command_is_a_windows_hosts(self):
+    shell = self.touch('git', 'bin', 'bash.exe')
+    bot = self.environ(
+        os.path.dirname(shell), LUCI_CONTEXT='luci_context.json', TMPDIR=self.tmp.name
+    )
+    out_dir = os.path.join(self.engine_src, 'out', 'ci', 'host_debug')
+    tests = {
+        'suite': '//engine/src/flutter/ci/builders:windows_host_debug_tests',
+        'types': {'engine': ['//a:first', '//b:second']},
+        'binaries': [],
+        'scripts': [],
+        'missing': [],
+    }
+    build = {**WINDOWS_HOST_DEBUG, 'options': [], 'tests': tests}
+
+    def test_command(environ):
+      results = [unittest.mock.Mock(returncode=0), unittest.mock.Mock(returncode=0)]
+      with unittest.mock.patch.dict(os.environ, environ, clear=True), \
+          unittest.mock.patch.object(bazel_ci.subprocess, 'run', side_effect=results) as run, \
+          contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+        bazel_ci.write_build_directory(self.engine_src, build, out_dir, 'bazelisk')
+        description = bazel_ci.read_build_directory(out_dir)
+        self.assertEqual(bazel_ci.run_tests(description, ['engine']), 0)
+      return run.call_args_list[0].args[0]
+
+    # On a bot: the tests on the machine, by a strategy a Windows host has
+    # (it has no sandbox, and Bazel there no strategy of the name), and no
+    # convenience links -- as the install's (WindowsHostTest), they would
+    # be junctions in a checkout the bot's next task gets.
+    command = test_command(bot)
+    self.assertIn('--config=windows_host_debug', command)
+    self.assertEqual(
+        command[-4:], [
+            '--strategy=TestRunner=local', '--experimental_convenience_symlinks=ignore',
+            '//a:first', '//b:second'
+        ]
+    )
+    self.assertFalse([word for word in command if 'sandboxed' in word])
+    # A developer's Windows machine keeps the links, which a developer reads
+    # the build through.
+    developer = self.environ(os.path.dirname(shell))
+    self.assertEqual(
+        test_command(developer)[-3:], ['--strategy=TestRunner=local', '//a:first', '//b:second']
+    )
+    # Another host's bot has the sandbox first, and its links.
+    with unittest.mock.patch.object(bazel_ci, 'on_windows', return_value=False):
+      self.assertEqual(
+          test_command(bot)[-3:],
+          ['--strategy=TestRunner=sandboxed,local', '//a:first', '//b:second']
+      )
 
 
 class RealTableTest(unittest.TestCase):
