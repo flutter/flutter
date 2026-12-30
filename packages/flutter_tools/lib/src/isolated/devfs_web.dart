@@ -199,7 +199,7 @@ class WebDevFS implements DevFS {
       testMode: testMode,
       webConfig: webConfig,
       useDwdsWebSocketConnection: useDwdsWebSocketConnection,
-      toolContext: _context.toolContext,
+      context: _context,
     );
     return baseUri;
   }
