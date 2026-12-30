@@ -178,6 +178,12 @@ class MouseTracker extends ChangeNotifier {
   //  * In which annotations each device is contained.
   final Map<int, _MouseState> _mouseStates = <int, _MouseState>{};
 
+  // Pointer IDs of touch pointers currently down. While any are active,
+  // post-frame hover updates are deferred: the cursor is hidden and not
+  // moving during touch input, so annotations sliding under its last
+  // position must not fire enter/exit until the touch ends (#199965).
+  final Set<int> _activeTouchPointers = <int>{};
+
   // Used to wrap any procedure that might change `mouseIsConnected`.
   //
   // This method records `mouseIsConnected`, runs `task`, and calls
@@ -299,6 +305,16 @@ class MouseTracker extends ChangeNotifier {
   /// The [updateWithEvent] is one of the two ways of updating mouse
   /// states, the other one being [updateAllDevices].
   void updateWithEvent(PointerEvent event, HitTestResult? hitTestResult) {
+    if (event.kind == PointerDeviceKind.touch) {
+      if (event is PointerDownEvent) {
+        _activeTouchPointers.add(event.pointer);
+      } else if (event is PointerUpEvent ||
+          event is PointerCancelEvent ||
+          event is PointerRemovedEvent) {
+        _activeTouchPointers.remove(event.pointer);
+      }
+      return;
+    }
     if (event.kind != PointerDeviceKind.mouse && event.kind != PointerDeviceKind.stylus) {
       return;
     }
@@ -364,6 +380,9 @@ class MouseTracker extends ChangeNotifier {
   /// The [updateAllDevices] is one of the two ways of updating mouse
   /// states, the other one being [updateWithEvent].
   void updateAllDevices() {
+    if (_activeTouchPointers.isNotEmpty) {
+      return;
+    }
     _deviceUpdatePhase(() {
       for (final _MouseState dirtyState in _mouseStates.values) {
         final PointerEvent lastEvent = dirtyState.latestEvent;

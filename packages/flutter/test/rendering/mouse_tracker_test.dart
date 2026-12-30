@@ -472,6 +472,89 @@ void main() {
     expect(binding.postFrameCallbacks, hasLength(0));
   });
 
+  test('defers post-frame hover updates while a touch pointer is down', () {
+    late bool isInHitRegion;
+    final List<Object> events = <PointerEvent>[];
+    final annotation = TestAnnotationTarget(
+      onEnter: (PointerEnterEvent event) => events.add(event),
+      onHover: (PointerHoverEvent event) => events.add(event),
+      onExit: (PointerExitEvent event) => events.add(event),
+    );
+    setUpMouseAnnotationFinder((Offset position) sync* {
+      if (isInHitRegion) {
+        yield TestAnnotationEntry(annotation, Matrix4.translationValues(10, 20, 0));
+      }
+    });
+
+    isInHitRegion = false;
+
+    // Connect a mouse outside the annotation.
+    RendererBinding.instance.platformDispatcher.onPointerDataPacket!(
+      ui.PointerDataPacket(
+        data: <ui.PointerData>[_pointerData(PointerChange.add, const Offset(0.0, 100.0))],
+      ),
+    );
+    addTearDown(() => dispatchRemoveDevice());
+    events.clear();
+
+    // Touch down elsewhere (e.g. to scroll), then the annotation moves
+    // under the stationary cursor mid-touch.
+    RendererBinding.instance.platformDispatcher.onPointerDataPacket!(
+      ui.PointerDataPacket(
+        data: <ui.PointerData>[
+          _pointerData(
+            PointerChange.down,
+            const Offset(50.0, 50.0),
+            device: 1,
+            kind: PointerDeviceKind.touch,
+          ),
+        ],
+      ),
+    );
+    addTearDown(() {
+      RendererBinding.instance.platformDispatcher.onPointerDataPacket!(
+        ui.PointerDataPacket(
+          data: <ui.PointerData>[
+            _pointerData(
+              PointerChange.up,
+              const Offset(50.0, 50.0),
+              device: 1,
+              kind: PointerDeviceKind.touch,
+            ),
+          ],
+        ),
+      );
+    });
+    isInHitRegion = true;
+    binding.scheduleMouseTrackerPostFrameCheck();
+    binding.flushPostFrameCallbacks(Duration.zero);
+    expect(events, isEmpty, reason: 'hover must not fire while a touch pointer is down');
+
+    // Once the touch ends, the next post-frame update resumes hover.
+    RendererBinding.instance.platformDispatcher.onPointerDataPacket!(
+      ui.PointerDataPacket(
+        data: <ui.PointerData>[
+          _pointerData(
+            PointerChange.up,
+            const Offset(50.0, 50.0),
+            device: 1,
+            kind: PointerDeviceKind.touch,
+          ),
+        ],
+      ),
+    );
+    binding.scheduleMouseTrackerPostFrameCheck();
+    binding.flushPostFrameCallbacks(Duration.zero);
+    expect(
+      events,
+      _equalToEventsOnCriticalFields(<BaseEventMatcher>[
+        EventMatcher<PointerEnterEvent>(
+          const PointerEnterEvent(position: Offset(0.0, 100.0)).transformed(translate10by20),
+        ),
+      ]),
+    );
+  });
+
   test('should correctly handle when the pointer is added or removed on the annotation', () {
     late bool isInHitRegion;
     final List<Object> events = <PointerEvent>[];
