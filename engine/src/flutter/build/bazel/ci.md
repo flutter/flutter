@@ -1396,9 +1396,16 @@ it had built the configuration five days earlier, and none of that engine
 stage's other builds that ran Bazel, 70 of them, lost anything. Fetched at
 the hit, a missing object makes the hit a miss and the compile runs again:
 so Bazel's remote spawn runner reads (8.8.1), and no build has had to show
-it yet. It costs little here, as on a Mac: only compiles run on the
-workers and nothing the machine builds is uploaded, so every hit is a
-compile, whose object an archive or a link on the machine takes anyway.
+it yet -- the next presubmit, the first with the setting, took that
+build's 5,505 hits with their outputs, the object among them. It costs
+little here, as on a Mac: only compiles run on the workers and nothing the
+machine builds is uploaded, so every hit is a compile, whose object an
+archive or a link on the machine takes anyway. In that presubmit the build
+took 177 seconds (179 on 23 December, with the default), and the five
+other host builds between 3 per cent less and 5 per cent more than in the
+presubmit that lost the object. One of them, `ci\host_profile_arm64`, ran
+one compile on the machine that had been a hit in the two runs before,
+without a word from Bazel: the local fallback, from what is not known.
 The Linux builders keep Bazel's default -- there the archives and links
 run on the workers too, and a build counts on leaving what they take with
 them -- and with it Bazel's own remedy for a lost object, the build again,
