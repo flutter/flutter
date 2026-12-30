@@ -19,9 +19,20 @@ class MockClipboard {
         if (hasStringsThrows) {
           throw Exception();
         }
+        final requestedFormat = methodCall.arguments as String?;
         final clipboardDataMap = clipboardData as Map<String, dynamic>?;
         final text = clipboardDataMap?['text'] as String?;
-        return <String, bool>{'value': text != null && text.isNotEmpty};
+        if (requestedFormat == null || requestedFormat == Clipboard.kTextPlain) {
+          return <String, bool>{'value': text != null && text.isNotEmpty};
+        }
+        final data = clipboardDataMap?['data'] as List<int>?;
+        final storedFormat = clipboardDataMap?['format'] as String?;
+        return <String, bool>{
+          'value':
+              data != null &&
+              data.isNotEmpty &&
+              (storedFormat == null || storedFormat == requestedFormat),
+        };
       case 'Clipboard.setData':
         clipboardData = methodCall.arguments;
     }
