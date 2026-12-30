@@ -13517,7 +13517,7 @@ test_suite(
     test('a CI build of everything has its install under GN and under Bazel alike', () {
       // The install is what `tools/gn --bazel` will run for the build, so
       // a build whose file still gives it to GN has it too, and a machine
-      // can try it first (the Windows probe lays the test builder's). Not
+      // can try it first (the Windows test builder's was tried so). Not
       // a build that names a target, nor one with no configuration, nor a
       // developer's (local_engine.json), which the tool reads through the
       // local engine's manifest.

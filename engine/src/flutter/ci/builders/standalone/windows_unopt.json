@@ -30,17 +30,6 @@
     },
     "tests": [
         {
-            "name": "windows_bazel_probe",
-            "language": "python3",
-            "script": "flutter/build/bazel/windows_probe.py",
-            "parameters": [
-                "--variant",
-                "ci/host_debug_unopt"
-            ],
-            "max_attempts": 1,
-            "test_timeout_secs": 3300
-        },
-        {
             "language": "python3",
             "name": "test: Host Tests for host_debug_unopt",
             "script": "flutter/testing/run_tests.py",

@@ -57,8 +57,7 @@ checkout_script_test(
 
 # modes.py: what is a program, the mode a file ships with on each host,
 # and the pass over an install's files. On every host: the file passed its
-# trials on a Windows machine, as the next did (the builder's probe step
-# ran them there, engine/src/flutter/build/bazel/windows_probe.py).
+# trials on a Windows machine, as the next did.
 checkout_script_test(
     name = "modes_test",
     srcs = [

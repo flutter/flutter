@@ -676,7 +676,7 @@ reads what Bazel wrote and is clang-cl from there on. Both Windows
 toolchains run the compiler that way (`toolchains:windows_x64_clang` and,
 from Linux, `toolchains:windows_x64_clang_cross`): first on trial beside
 ones that ran clang-cl by its own name, named with `--extra_toolchains` by
-CI's probe for the suites it tried (`ci.md`), and the registered ones since
+a probe step on CI for the suites it tried, and the registered ones since
 a Windows machine and its workers compiled with one.
 `toolchains/tests:windows_response_file_test` is a compile with such
 defines, a space, a quote and a backslash in them. GN's own compiles run
@@ -718,10 +718,9 @@ what it wrote -- and the DLL's link takes the `.res` among its inputs.
 Two DLLs have a script: SwiftShader's driver (its version information and
 a dialog), and the Khronos Vulkan loader, whose script an action of its
 build writes from a template of the tree -- the action is the rule's
-script there. What GN's build and this one leave in each is set
-side by side on a CI machine, the one place that has both, by the probe's
-`resources` stage (`ci.md`): the driver's two resources came out the same,
-byte for byte.
+script there. What GN's build and this one leave in each was set
+side by side on a CI machine while it had both builds, by that probe step:
+the driver's two resources came out the same, byte for byte.
 
 **A snapshot's DLL.** The delay loads are a feature of their own,
 `delay_loads`, as GN has them in a config of their own
@@ -859,7 +858,7 @@ Microsoft's own headers use of each
 other.
 
 This is a port under way, written without a Windows machine but CI's
-(`ci.md`, "Windows: a probe, and a port's first step") and compiled and
+(`ci.md`, "Windows") and compiled and
 linked from Linux as above. The generated BUILD files have Windows
 branches where the converter's port has reached
 (`tools/gn_to_bazel/README.md` has the list: from fml and testing, for

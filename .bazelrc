@@ -333,7 +333,7 @@ build:rbe_mac --experimental_remote_merkle_tree_cache
 # bazel_ci.py adds the config for `test --rbe` on a Windows host, and the
 # Windows builder's step asks for it
 # (ci/builders/standalone/windows_unopt.json). CI machines ran it first
-# through the probe (windows_probe.py), without a disk cache. With nothing
+# in a probe step of that builder, without a disk cache. With nothing
 # of this build in the instance's cache: the 606 compiles of fml_unittests
 # on the workers, and the suite passing, in 87 s; 4,471 of the builder
 # step's in six minutes, where the machine's own 16 cores take sixteen and

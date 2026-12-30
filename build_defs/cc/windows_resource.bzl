@@ -24,8 +24,8 @@ Linux one:
    a script that asks (SwiftShader's driver's, for the "32-bit" or
    "64-bit" of its description) is answered as in GN's build -- whose DLL
    on a Windows CI machine says "32-bit", and has the two resources this
-   rule makes of the script, byte for byte (the probe sets the two builds'
-   DLLs side by side, below). The C compiler's other
+   rule makes of the script, byte for byte (the two builds' DLLs were set
+   side by side there, below). The C compiler's other
    macros (`_MSC_VER`, `_M_X64`) stay defined, which Microsoft's resource
    compiler has not: a script that asks for one of them is answered here
    and not there.
@@ -35,9 +35,9 @@ Linux one:
 
 lld-link takes a `.res` among its inputs; `flutter_shared_library`
 (shared_library.bzl) gives its DLL the ones of its `windows_resources`.
-What the two builds leave in a DLL is set side by side on a Windows CI
-machine, which has both (engine/src/flutter/build/bazel/windows_probe.py,
-its `resources` stage).
+What the two builds leave in a DLL was set side by side on a Windows CI
+machine while it had both: SwiftShader's driver came out with the same two
+resources, byte for byte (engine/src/flutter/build/bazel/docs/toolchains.md).
 """
 
 load("@rules_cc//cc:action_names.bzl", "ACTION_NAMES")

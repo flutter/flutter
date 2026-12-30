@@ -213,7 +213,7 @@ A build's test step can be one as well, and one is: `ci/host_debug_unopt`
 of `linux_unopt.json` ends with "Tests of the Bazel rules and scripts",
 `bazel_ci.py test //build_defs:tests` -- the unit tests of the rules
 (Starlark's own, and those of the scripts the rules run) and of the
-scripts these steps run, this module's and the Windows probe's among them.
+scripts these steps run, this module's among them.
 They build nothing of the engine and belong to no `--type` of
 run_tests.py, so nothing else on a bot would run them; they run on the bot
 itself, with the output root and caches the build's commands left.
@@ -631,1040 +631,161 @@ the test for real, and so does the command from `engine/src`.
   licenses builder, the Linux test drones and every framework and tool
   shard on Bazel through the unchanged recipes.**
 
-### Windows: a probe, and a port's first step
+### Windows
 
-The port to Windows has no Windows machine but CI's. So `Windows
-windows_unopt` runs one more test step after its GN build,
-`build/bazel/windows_probe.py`, which always passes, and whose report is
-what the port is written from: a toolchain so far, and a test of it
-(`docs/toolchains.md`, "The Windows toolchain"). It is the first of the
-builder's tests: a failing host test of the GN build ends the build, and
-one round's report was lost that way. It reports the machine
-(its tools, what a process may do there: symbolic links, long paths; the
-variables `cmd.exe` gives itself), the
-Visual Studio package depot_tools keeps in the checkout
-(`third_party/depot_tools/win_toolchain/vs_files`),
-GN's build beside it -- its arguments, every command (`ninja -t commands`),
-every target (`gn desc`), the compile commands -- and Bazel's first steps
-there: whether bazelisk gets its Bazel and Bazel starts (with the package's
-runtime directory on `PATH`, as GN's environment files have it: Bazel's
-program loads the Visual C++ runtime's DLLs); what a workspace of a few
-small targets does (a batch and a shell genrule; a C++ binary, a C++ test
-and a shell test, with the toolchain Bazel detects and with rules_cc's
-Windows toolchain rule written out for the checkout's clang-cl and that
-package, once as GN's compile commands name the package, `/winsysroot`,
-and once through the `INCLUDE` and `LIB` of GN's environment file; the
-tests again under the root `.bazelrc`'s strict action environment, as it is
-and with the package's runtime directory named for the actions, and with
-links for runfiles; one action on the Windows workers of the RBE instance);
-and how far the repository itself gets: its modules, the repositories a
-Windows build reads first (the version's once more as a build of CI stamps
-it, from git and the checkout's PowerShell script), its packages, an
-analysis, the probe's own unit
-tests as a Bazel test and the other script tests that build nothing of the
-engine (the unit tests of the launcher that starts them there first,
-`//build_defs/testing:all`), the Windows toolchain's own test,
-built unoptimized and optimized with the checkout's clang-cl against the
-package, and run,
-and the first engine suite with Windows branches in its BUILD files,
-`fml_unittests`, built and run through gtest-parallel as on the other
-hosts. Tests that go the way a step of CI goes -- `bazel_ci.py test`,
-which makes its commands by itself (below) -- were the probe's last
-commands for as long as they had not passed on a Windows machine: the
-build's own rules' and scripts' (`//build_defs:tests`, a Linux bot's step);
-the port's first suites and builds; the wrapped GN build of the Dart VM
-with its small test, with what such a build left behind read after it and,
-where it failed with its `build.ninja` written, its ninja once more with
-`-k 0`, so that one run on a bot brought home every edge that fails and not
-the first; and `bazel_ci.py test --rbe` (below) -- one suite, then the
-targets of the builder's own step, without a disk cache and without the
-local fallback, so that every compile was one that ran on a worker of the
-RBE instance or came from its cache, and then that step's own command as
-it would be with the option; and last a wrapped build's compiles on those
-workers (below) -- the Dart VM's small test through `bazel_ci.py test
---rbe` with the wrap's flag, in a home of its own beside the builder's and
-named as long (`bazel_w0` beside `bazel_ci`), so that the wrapped build's
-directory was as long and as deep as in the builder's step, and after it
-what the build said of its proxy, what the proxy left, and where the
-compiler said its own headers were. Each of them has passed there and is
-the builder's own steps' since. The probe's trials now are of the port's
-next targets, after the steps themselves, which it runs once more, first
-(both further down). The
-report is
-the step's output; the files too
-large for it go to `FLUTTER_LOGS_DIR`, which the recipe uploads as public
-logs -- so the probe prints the environment's names and a fixed few of its
-values, and of the reclient configuration, a file of an internal package,
-nothing, neither in the commands it shows nor in Bazel's output. Every
-command has a time limit, a watchdog ends the script, and its exit status
-is 0 whatever it found; `windows_probe_test.py` holds it to that on any
-host. The machine's home directory outlives the task, and what a build
-leaves in the checkout the next build has to clear away; so the Bazel
-commands in the repository leave both as they were: they do not rewrite
-`MODULE.bazel.lock`, keep their downloads in the task's temporary directory
-instead of the caches the root `.bazelrc` names, use no disk cache, and
-make no convenience links (one command only reads
-the lock file, and fails where a step of CI, with Bazel's default, would
-rewrite it). The
-build's `download_bazelisk` brings bazelisk, as
-on the other hosts. The step goes when the last Windows build has gone to
-Bazel: the six host builds, the Android builders' six and the unit-test
-builder's have (below); the one that is left is this builder's own.
+Every Windows build of CI but one builds with Bazel: thirteen of the
+fourteen builds in five builder files.
 
-The builder's last test steps are the port's real ones. The first:
-`bazel_ci.py test --rbe --experimental_convenience_symlinks=ignore -c dbg`
-over
-what has passed inside the probe on a bot: the six suites of GN's builder
-there that take no Dart VM, built and run (`fml_unittests`, the testing
-library's, the geometry's, the assets' and the display list's unit tests,
-and the display list's rendering tests), the font subsetter's test with
-its archive, and, built, the shader compiler with Skia, the tessellator's
-DLL and the text library's suite, which GN's builder builds there and does
-not run; the small test of the Dart VM over its wrapped GN build; and,
-since their trials of 19 December (below): the first of GN's suites there
-that links the VM, `common_cpp_core_unittests`; built, the engine's
-snapshot library; and eight more of GN's suites -- `flow_unittests`, the
-two client wrapper suites, `tonic_unittests`, the plugin registrant's two,
-`gpu_unittests` and `embedder_proctable_unittests`; and the first of the
-suites GN's test script runs on a Windows host alone,
-`client_wrapper_windows_unittests`: the Windows client wrapper over stubs
-of the shell's API, built against the shell's public headers (the shell's
-own suite is on trial: below); and, since their trials of 20
-December, `gpu_surface_unittests`, the first suite that renders with
-SwiftShader -- the Vulkan driver's DLL and the Khronos loader beside its
-binary -- the test of how the toolchain reads a compile's response file,
-the two small tests of the GPU test backends (`gl_wrap/tests`): ANGLE
-on SwiftShader through EGL, loader and driver found beside the binary, and
-the driver linked whole into a test; and the four suites that link ANGLE
--- `runtime_unittests`, `ui_unittests`, `embedder_unittests` and
-`embedder_a11y_unittests` -- with the program that is the test of the
-order in which a link's static objects are made
-(`toolchains/tests:windows_static_handle_test`); and the desktop
-embeddings' common suite, which on Windows has the accessibility bridge's
-tests (`common_cpp_unittests`); and, since its trial of 21 December, the
-accessibility tree's own suite (`accessibility_unittests`): 23 of the 24
-test programs that GN's builder runs. And since their trial the same day,
-the first of what a Windows build ships: the Windows shell's DLL in its
-archive (`build/archives:windows_flutter`), the embedder's in its
-(`embedder-archive`), and the path operations' DLL (`tools/path_ops`). And
-since their trials later that day, the rest of what the build
-that uploads a debug engine ships: `artifacts.zip` with the tester, the
-Impeller SDK's archive, the C++ client wrapper's, the tester's second
-program, and the Dart SDK's archive. And, since their trial of 22 December,
-the six tests of the toolchain's link-time optimization, which read command
-lines, under their suite's label (`toolchains/tests:windows_lto_test`); and,
-since theirs later that day, the six tests of a Windows snapshot library
-(`docs/toolchains.md`): a suite of five that read command lines
-(`toolchains/tests:windows_snapshot_test`), and
-`windows_snapshot_library_test`, which builds a DLL the way the VM service's
-snapshot library is built, opens it and reads it. 45 labels, 41 tests.
-(12-15, as the step began with the first suite and the compiler:
-2,311 actions in seven minutes, all on the bot's own cores. 12-16, with
-nine labels, after the probe had
-built most of what they need into the disk cache the two share: 543
-actions and 4,752 results from that cache, again in seven minutes. Later
-that day with eleven labels and nothing built before them: 5,076 actions
-on the bot and 567 results from the cache, in sixteen and a half minutes,
-which is what the step costs on the bot's own cores. With the VM's test,
-the twelfth label: the same sixteen and a half minutes, 8 tests of 8, the
-VM's result and its wrapped build among the 571 results from the cache the
-step shared with the probe. Those runs were without `--rbe`. The step has
-the option since 17 December, its own command with it having passed in the
-probe: below.)
-Unlike the probe, it fails the builder when it fails. It follows GN's
-tests, so that it cannot keep their result from a run. And it asks for no
-convenience links, as the probe's commands did: on Windows `bazel-bin` and
-its siblings are junctions, here into an output root that goes with the
-task, in a checkout that the bot's next task gets. A target enters this
-step when it has passed in the probe on a bot.
+| Builder file | Builds | What they build |
+| --- | --- | --- |
+| `windows_host_engine.json` | `ci\host_debug`, `ci\host_profile`, `ci\host_release` | the x64 engine's archives |
+| `windows_arm_host_engine.json` | `ci\host_debug_arm64`, `ci\host_profile_arm64`, `ci\host_release_arm64` | the same for arm64, on an x64 machine |
+| `windows_android_aot_engine.json` | `ci\android_profile`, `ci\android_release`, and each with `_arm64` and `_x64` | `gen_snapshot.exe` for Android applications, zipped |
+| `windows_host_engine_test.json` | `ci\host_debug_test` | the host's unit tests, which its step runs |
+| `standalone/windows_unopt.json` | `ci\host_debug_unopt` | everything, unoptimized, and its tests: GN's still |
 
-A second step follows it, a Linux bot's by its name and its command:
-`Tests of the Bazel rules and scripts`, `bazel_ci.py test` over
-`//build_defs:tests` (with the same word on the convenience links) -- the
-tests of the build's own rules and scripts, which first passed in the probe
-on a bot on 12-16, 16 of them then. In the run before, one of them had
-found a fault in the wrapped builds' script that only a Windows host shows.
-
-Standing after GN's tests has its price: when those fail, the port's steps
-do not run, and the check says nothing of the port. GN's host tests failed
-on all three attempts in 10 of the builder's 57 builds before 19 December,
-whatever the pull request. So a stage of the probe, `steps`, runs the two
-steps first: `bazel_ci.py` with the builder file's own parameters for each --
-read from the file, so that the two cannot come apart -- under the same
-Python, in the probe's own environment and working directory, which are the
-recipe's: `bazel_ci.py` then names the directories it names for the recipe.
-What the steps do is in every run's report, with their times; a step that
-fails there fails nothing and does not stop the next. The recipe's steps
-afterwards find the work done, and it is still they that decide the check.
-(On a Linux host, with the server shut down in between as a Windows bot's
-command leaves it: 50 seconds and 7 for the recipe's two steps where the
-stage had taken 281 and 18, every test of the first from the cache.) A step
-that the stage had to end at its limit could not shut its server down; the
-stage ends the servers under `bazel_ci.py`'s output root for it.
-
-After the two steps the stage holds the port's next targets on trial
-(`TRIAL_LABELS` in the probe): the first step's own command -- its words
-but for its labels, read from the builder file -- with the trial's own
-options (`TRIAL_OPTIONS`), with `--keep_going`, with
-`--show_result` for as many targets as there are labels (so that Bazel says
-of a label that is no test whether it was built), and with the labels on
-trial; Bazel's verdict of each label is a line of the report (its line of
-the test summary, whether a label that is no test was built, that its
-analysis failed, or that the platform built for cannot have it). Every suite
-GN's builder there still has ahead of the port links the Dart VM, whose
-archives only a Windows host's wrapped build makes: a Linux host compiles
-such a suite for Windows and cannot link it, so the trial is its first link
-and its first run. On trial now
-is the one test program that GN's builder runs and the step does not: the
-Windows shell's suite (`flutter_windows_unittests`), the shell's sources
-over the accessibility bridge and over ANGLE linked statically, with the
-suite's Dart fixtures (its first two trials, the eighth and the ninth, are
-below). The accessibility tree under the bridge is
-Chromium's `ui/accessibility`, trimmed, and on Windows it is written
-against ATL, whose headers and library are the Visual Studio package's
-(`/winsysroot` finds both). Eight headers that these sources include are in
-no GN target's lists -- GN's check passes over a file nothing owns -- and a
-compile that is given its inputs and no more cannot open them: a Linux
-host's sandboxed compile for Windows named each, and the converter's
-manifest gives them to the targets that read them. A Linux host compiles
-all of this for Windows and starts nothing it
-builds for Windows. A label that was built and
-passed on a bot moves into the first step and off the list (the probe's
-test keeps the two apart); one that did not stays, and turns no check red.
-
-After the labels on trial the stage runs the builder's own build as it would
-be under Bazel, for as long as the builder file gives that build to GN
-(`OWN_BUILD` in the probe). It is the last GN build of a Windows machine,
-and what a test builder needs under Bazel is there for a Windows host in
-three pieces. `run_tests.py`'s `engine` type has
-a list there: the 24 programs its `run_cc_tests` runs on a Windows host
-(`runTestsEngineSuitesWindows` in the converter, which its tests hold to the
-script name by name and in order), so the builds' table has the suites of
-both builds' types. Everything -- what `ninja` with no target builds, which
-is this builder's build -- has a Windows host's contents
-(`build_defs/dist/everything.bzl`: the host's common files, the Windows
-shell's group, and `gen_snapshot.exe` under that name), and the builds'
-table has the build's install of it while the builder file is GN's still:
-the converter gives every CI build that names no ninja target its install,
-whichever of the two its file gives it to, so that a machine can try the
-install before the file says `--bazel`. And the command
-`run_tests.py` runs for a build directory is a Windows host's there: its
-tests' strategy names the machine alone, because Bazel on Windows has no
-sandbox and ends a command that names one, and on a bot it makes no
-convenience links, as the install of such a directory makes none. The stage
-runs `bazel_ci.py test --rbe` with the options that command has: the build's
-configuration (`--config=windows_host_debug_unopt`), which the builder's
-step does not name; link-time optimization off in a presubmit, as the
-recipe's `--no-lto` after the build's flags gives it; the tests' strategy;
-no links. Its labels are the suites of the build's two types and, built and
-not run, everything (`//engine/src/flutter:local_engine`); Bazel's verdict
-of each is a line of the report. It has twenty minutes, and a build that is
-Bazel's already is not tried. Read on Linux for a Windows host before a
-machine ran it: all 26 labels are compatible under the configuration, and
-their closure is 6,704 compiles and 436 links. Of those, 4,570 and 306 are
-of the configuration's own output directory (`windows_x64_debug-dbg`), which
-the first run does not find in the workers' cache: the builder's step names
-no configuration and builds into another (`windows_x64-dbg`). The rest are
-the tools', which every Windows build shares.
-
-The stage after it, `install`, lays that build's install. Under Bazel the
-builder's `ninja` would run the install of everything into
-`out/ci/host_debug_unopt`, which on this machine is GN's directory, just
-built; so the probe lays it into a directory of its own. It finds the build
-as `tools/gn --bazel` would, by the builder file's flags
-(`bazel_ci.match_build`; in a presubmit with `--no-lto` after them), has
-that script's own function write the directory's `build.ninja` and
-`bazel.json` (`bazel_ci.write_build_directory`), and runs `ninja` over the
-directory, whose one edge is `bazel_ci.py install`: the recipe's build step
-for such a build, but for `tools/gn`'s reading of its arguments. The report
-has the install's verdict; how many files it laid and how large they are;
-the longest path, as long as it would be in the builder's own directory,
-where Windows opens none of more than 259 characters for a program that has
-not been told of longer ones; and how many of the paths GN's directory has
-too, with the ones it lacks by name. The contents are GN's default target
-as it was read for a Windows host, and no Windows machine had laid them
-before this stage. The directory is removed again; the stage has ten
-minutes, and a build that is Bazel's already is not tried.
-
-The other test build, `ci\host_debug_test` of
-`windows_host_engine_test.json` -- the host's unit tests optimized, which a
-builder of their own builds and runs -- is that builder's own under Bazel.
-The file says `--no-rbe --bazel --bazel-rbe`, and the recipe does what it
-did: `tools/gn` writes the directory, `ninja` over it builds
-`flutter:unittests`, and the build's `run_tests.py` step (`--variant
-ci/host_debug_test --type engine`) finds a Bazel build directory and runs
-the type's 24 suites with `bazelisk test --config=windows_host_debug_test`
-(`bazel_ci.run_tests`). One of the 24, `flutter_windows_unittests`, has a
-test that fails in some runs of GN's own builders, whatever the change; it
-ran in this step under GN and runs in it now. The build came there by a
-trial of two runs, a step of the test builder after the probe
-(`windows_trial.py --builder-file
-flutter/ci/builders/windows_host_engine_test.json --build
-"ci\host_debug_test"`): the builder's own sequence to its end, with
-`--keep_going`, and with the test step after a build that failed as well. At
-the first the build was built and 23 of the 24 suites passed:
-`accessibility_unittests` was not started, its program's path being 259
-characters long under a build directory's configuration, which the suites'
-launcher took for one that Windows starts (`docs/engine_tests.md`). At the
-second, with the launcher's limit at 257, all 24 passed. `flutter:unittests`
-is GN's
-group for a Windows host: the root GN file is in the converter's Windows
-port, so the group has the Windows shell's suites, the accessibility
-library's and Impeller's, and none of the Android embedding's. Impeller's
-suites and the interop examples open their windows through GLFW, whose tree
-is in the port too: a Windows host's library has the Win32 backend. Read on
-Linux for a Windows host before a machine ran it: the install and the 24
-suites are compatible under the configuration, and their closure is 6,883
-compiles and 488 links. The configuration has the options of the x64 debug
-builder's (`ci\host_debug`), so a compile that both builds have is one
-action: a library's compiles are the same under the two, key for key, and
-6,249 of the 6,883 are of targets that builder's install has in its closure
-as well. In a presubmit that builder has built before this one starts. The
-build was also made for Windows on a Linux host, as far as that goes there: the
-wrapped Dart build cannot run on that host, so nothing that links the Dart
-VM links. The 4,745 compiles for Windows that the build asks for left their
-outputs, and the three programs that need no VM linked -- once GLFW's tree
-was in the port: the first such build is what showed that the library
-lacked its backend.
-
-The first trial of these (19 December) took ten labels and a minute. Two
-moved into the step: `common_cpp_core_unittests` passed, and the engine's
-snapshot library (`//engine/src/flutter/lib/snapshot:snapshot`) was built
--- the platform's kernel, the core snapshot `gen_snapshot` writes of it,
-and the object files GN's Windows build makes of them with the Dart tree's
-`bin_to_coff.py`, where the other hosts assemble them: three steps a
-Windows host ran for the first time there. The two client wrapper suites
-were built and not started: their binaries' paths in their runfiles trees
-are 277 and 283 characters, and Windows starts no program from 260 or more
-(docs/engine_tests.md has what the launcher does about it since). The
-other six were not analysed. They read ANGLE's headers, and the fetch of
-`@angle` failed in the converter, which had only ever run on other hosts:
-it made a path canonical with a function that, on Windows, lowercases it as
-well, so ANGLE's GN files under `src/libANGLE/` were looked up as
-`src/libangle/`, found no entry of the converter's manifest, and were read
-without what the entries say. A Linux host that analyses for Windows
-fetches and converts as a Linux host, and showed none of it.
-
-The second trial, the same day, took those eight, with the converter
-keeping a path's case and the launcher's short link: all eight passed, in
-two minutes -- `flow_unittests` in 18 s, each of the others in under four
--- and moved into the step. Three ran from the short link; the lengths the
-machine reported for them were the computed ones (277 and 283 characters
-for the two client wrapper binaries, 273 for a fixture of the embedder's
-suite).
-
-The third trial, still that day, took `client_wrapper_windows_unittests`.
-It was built and passed in 1.3 s, from the short link -- its binary's path
-in its runfiles tree is 295 characters, the longest yet -- and moved into
-the step.
-
-The fourth, that evening, took `gpu_surface_unittests`, the first suite of
-the port that renders with SwiftShader: the Vulkan driver, built for
-Windows from its own GN files, linked whole into the suite and, as
-`vk_swiftshader.dll` (239 exports, the names of the tree's module
-definition file), laid next to the suite's binary, where the engine's test
-utilities open it by name. It was built and passed in 2.6 s.
-
-The fifth, on 20 December, was of a way of building as well as of labels:
-six labels, built with a toolchain the trial's command named
-(`--extra_toolchains`, the probe's `TRIAL_OPTIONS`) -- the compiler under
-its GNU name, which reads a compile's response file as Bazel writes it.
-ANGLE's Direct3D backend hands every target that links it a define with
-spaces in it, and clang-cl's own reading of the file takes such an
-argument apart (`docs/toolchains.md`). The toolchain's own test passed
-(`toolchains/tests:windows_response_file_test`, a compile with such
-defines); `gpu_surface_unittests` passed built with it, in 2.5 s, the
-loader beside the driver now; 5,645 actions ran on the workers -- compiles,
-the only kind the Windows configuration sends there -- and none failed. It
-is the Windows toolchain since, and the two labels are the step's. The four
-suites that link ANGLE were not linked. One action of ANGLE's build failed,
-the script that writes ANGLE's commit into a header: the repository made of
-ANGLE's tree had the tree's `.git` in it. Where an action runs in a sandbox
-of its declared inputs the script finds none; a Windows host runs it in the
-execution root itself, and there it found `.git/HEAD`, asked git -- which
-an action's `PATH` has not -- and failed on what it made of the empty
-answer. A repository leaves a tree's `.git` out since
-(`build_defs/repositories/repositories.bzl`). A Linux host's build for
-Windows had not shown it: there the action runs in the sandbox.
-
-The sixth, later that day, took those four suites again and the two small
-tests of the GPU test backends. The two passed, in half a second and less
--- ANGLE on SwiftShader through EGL works on a Windows machine in this
-build -- and moved into the step. The four suites were built, linked and
-run for the first time, and failed in one way: a case's test ended well,
-and the program then ended with an access violation -- 446 of the 764
-runs, 440 of them after the test had passed and six after it had skipped
-its comparison with a golden file, none after a failed assertion. The
-machine's backtraces are
-bare addresses; laid out from a Linux host's compile of the same object,
-the innermost of them are the release of a directory handle, which looks
-the handle up in `fml`'s table of its directory handles
-(`fml/unique_fd.cc`, Windows alone). The table is a static object; so are
-the shader cache and its asset manager
-(`common/graphics/persistent_cache.cc`), which own directory handles to a
-program's end once a test has made a `Shell`. Which of them is
-destroyed first is the reverse of the order of the link, and the two builds
-link in two orders (`docs/toolchains.md`): GN's has the table destroyed
-last, Bazel's had it destroyed first. `fml` constructs the table ahead of
-every ordinary static object since, whatever the order.
-
-The seventh, that day still, took the four suites a third time -- ANGLE
-built for Windows from its own GN files (its Vulkan backend, the desktop's
-GL, Direct3D 11) and, next to each binary, the Khronos loader that ANGLE's
-Vulkan backend opens (`vulkan-1.dll`) beside SwiftShader's driver -- and
-with them a program whose own static object owns a directory handle to its
-end (`toolchains/tests:windows_static_handle_test`), the test of what the
-sixth had found. All five passed, the program in a tenth of a second and
-the suites in 3 to 38 s, and moved into the step.
-
-The eighth, the same day, took the last three test programs that GN's
-builder runs: the accessibility tree's suite, the desktop embeddings'
-common suite and the Windows shell's. All three were built, linked and run
-on the machine for the first time. `common_cpp_unittests` passed in 6 s and
-moved into the step. The other two failed, each for something GN's build
-directory gives every executable without a word.
-`accessibility_unittests` ran all of its tests and failed one, in both of
-its runs: the text range provider's test of finding text reads ICU's data
-from `icudtl.dat` beside its executable "if it exists", and its seven
-finds that ignore case fail without it. GN's `copy_icudata` lays that file
-at the root of the build directory; the suite's binary had nothing beside
-it. `flutter_windows_unittests` ended 256 of its 948 runs and then no
-more, until Bazel's limit cut it off at 300 s. Four tests had failed
-because their engines found no kernel: the tests give the shell the
-fixtures' directory as the project's assets, the shell resolves a relative
-path against the directory of the executable
-(`shell/platform/windows/flutter_project_bundle.cc`), GN compiles the
-absolute path in, and a Bazel build can compile in the path from the
-runfiles root alone. A fifth had failed on the executable's name, which
-two tests expect to be `flutter_windows_unittests.exe`, where a suite's
-binary is `<name>_binary.exe`. Which tests were running when the limit
-fell, a run that is cut off does not say; a test of the suite that waits
-for a word from its engine waits in a loop without a limit. Since then
-each of the two has ICU's data beside its binary
-(`flutter_icu_data_file`); the shell's suite is told its fixtures in its
-environment, by a path the suites' launcher makes absolute, runs from a
-copy of its binary under GN's name (`executable_name`), and has a limit of
-gtest-parallel's own inside Bazel's (`--timeout=240`), which ends a run
-that stalls with the names of the tests it interrupted.
-
-The ninth (21 December) took the two again, and both passed:
-`accessibility_unittests` its 2,306 tests in 55 s,
-`flutter_windows_unittests` its 948 in 38 s. The first moved into the
-step. The second stays on trial: one of its tests fails in some runs of
-GN's own builder, whatever the change -- the builder's host tests, which
-run the suite, passed at the first attempt in 5 of 11 builds read between
-17 and 21 December, at the third in 3, and at none in 3. Whether the
-suite enters the step with Bazel's retry of a flaky test, as it is, or
-without that test is not decided.
-
-The tenth (21 December) was the first of labels that are no tests: the
-Windows shell's DLL (`flutter_windows.dll`) in its archive
-(`windows-x64-flutter.zip`: the public headers, the DLL, its import library
-and its PDB under the names GN's link gives them, and the host's
-`gen_snapshot`), the embedder's DLL (`flutter_engine.dll`) in its archive
-(`windows-x64-embedder.zip`), and the path operations' DLL
-(`path_ops.dll`) -- with the shell's suite, which passed again. All three
-were built, the two engine DLLs for the first time anywhere, and moved
-into the step. Each archive had the names of GN's command for it in their
-order; each DLL exported GN's names and imported from GN's DLLs (the stage
-below). The unoptimized DLLs were smaller than GN's, by 0.2 % to 16 %
-(`flutter_windows.dll` 103 MB against 108); the stage
-lists a binary's sections since, to say where. (The label of the path
-operations' DLL is GN's name for it and stands for the target named after
-the file; Bazel's line of a build names that one, so the trial's line for
-the label said that no line of the output named it.) In the same build
-GN's own host tests failed twice on the flaky test above and passed at
-the third attempt; of the builder's last 60 builds on all pull requests
-(18 to 21 December), 7
-were red, each from those tests failing three times.
-
-The eleventh (21 December) took the rest of what the build that uploads a
-debug engine ships, none of it a test: `artifacts.zip` (with the tester,
-`flutter_tester.exe`, which no step had linked), the Impeller SDK's
-archive (`impeller_sdk.zip`: `impeller.dll` with its import library, and
-`impeller.lib`, the static library of the same closure's objects), the C++
-client wrapper's sources (`flutter-cpp-client-wrapper.zip`), the tester's
-second program (`flutter_tester_opengles.exe`, over ANGLE: GN's group of
-the two builds it beside the first and no archive holds it, so it is a
-label of its own) and the Dart SDK's archive (the prebuilt SDK's tree).
-Four were built and moved into the step. The Dart SDK's archive was not:
-its 847 entries on one command line are more than the 32,767 characters
-Windows starts a command with. The archive rule hands its script a long
-list in a params file since (`build_defs/dist/zip_bundle.bzl`), and the
-twelfth and thirteenth trials (the same day) built the archive, with GN's
-847 entries; it moved into the step. In the thirteenth the shell's suite
-failed on trial for the first time, on the flaky test above, in both of
-its runs.
-
-So the probe's last stage but one is the converter on the machine: the
-comparison
-of every checked-in generated file with what this host generates
-(`gn_to_bazel --check`, the words of the Linux step "Check generated Bazel
-files") and the converter's unit tests, both under the Dart a fetch
-converts with. Like every command of the probe they fail nothing; what
-they find on a Windows host is in the report. Their first run there found
-three things. Of the checked-in generated files, 36 came out with a CR in
-them: the checkout has the GN files with CR LF, and GN keeps the CR at the
-end of a comment. One of the 36 had another token for a directory of the
-Android embedding's dependencies, a tree DEPS does not fetch for a Windows
-host: the converter had asked the checkout whether the path was a
-directory. And six of the converter's own tests expected a path or a file
-as the other hosts write it. Each is answered in the converter since
-(`tools/gn_to_bazel/README.md`, "Fetch-time conversion"), and a check that
-fails now says at which line the two texts first differ. And after the trial the
-report has what the suites' launcher said in the logs of the steps' and
-the trial's tests: which suites it ran from a short link, and the path
-that was too long -- as the machine has it, where the lengths above are
-computed. And it has how many tests each of those logs says ran (the
-`ran:` lines; gtest-parallel numbers each test as it ends, and a program
-whose main is Google Test's own counts at its end): Bazel shows the log of
-a failed test alone, so that a suite that passed after running nothing
-would look like one that ran everything. GN's own run of the same suites,
-on the same machine and with the same runner, is what the numbers are held
-against.
-
-Between the install's stage and the converter's stand two that build
-nothing. The first is `resources`. A Windows machine is the one place
-that has a DLL as
-GN built it -- its resource scripts compiled by the Windows SDK's `rc.exe`
--- and as this build did, with clang-cl's preprocessor and `llvm-rc`. The
-stage lists the resources of both with the clang package's `llvm-readobj`
-(of `vk_swiftshader.dll` and `vulkan-1.dll`: GN's in its build directory,
-Bazel's beside the Vulkan surface's suite), and the
-report has each resource's type, name, language,
-size, a digest of its bytes and the texts in them, then for Bazel's copy
-whether it has GN's resources byte for byte, or which differ and by which
-texts. The driver's two resources were GN's, byte for byte, the first time
-the stage ran (19 December) -- and GN's copy calls itself a 32-bit library
-in its version resource: Microsoft's compiler leaves `_WIN64` undefined for
-a script, which the rule's preprocessor does too. The loader's one
-resource, its version, was GN's byte for byte as well, the first time a
-machine built the loader (20 December).
-
-The second is `artifacts`: the files a Windows build ships, as far as both
-builds have made them on the machine. Of each binary -- five DLLs
-(`flutter_windows.dll`, `flutter_engine.dll`, `libtessellator.dll`,
-`path_ops.dll`, `impeller.dll`) and four programs (`flutter_tester.exe`,
-`flutter_tester_opengles.exe`, `impellerc.exe`, `font-subset.exe`): GN's
-default
-target links all nine -- the report has the size, how many names it exports,
-the DLLs it imports from, and the name of its PDB as the binary holds it --
-GN's link writes the file's path on the machine there, this build's the
-file's name alone (`docs/toolchains.md`) -- then its sections with their
-sizes in the file and the size of the PDB beside it, and then, for Bazel's
-copy,
-whether its exports and its imported DLLs are GN's name for name, or which
-names only one of the two has. Of each archive -- the seven of the build
-that uploads a debug engine -- it has the entries with
-their sizes, and the same comparison of their names. GN's default
-target writes two of the seven (`impeller_sdk.zip`, `font-subset.zip`);
-for the others the names that GN's command for the archive gives its
-entries stand for GN's copy: the build directory's `toolchain.ninja` has
-the command of every archive, built or not (`build/zip.py -o <archive>`
-and `-i <source> <name>` for each entry), and a source that is a directory
-stands for the files under it, so that the Dart SDK's archive is held
-against the prebuilt SDK's tree file by file. The comparison of names is
-one of sets; the stage then says whether the names both have come in GN's
-order, with which modes each archive stores its entries, and, where GN's
-archive is there, which entries have another mode. The lists in full are
-files of the logs directory (a line of the report is cut).
-
-The last stage, `tests`, runs unit tests on trial (`TRIAL_TESTS`): the
-tests of scripts whose subject is how a host treats a file -- the modes an
-archive stores, a params file's line ends -- and of the trial script
-below. Their Bazel targets are incompatible with Windows until the files
-have passed here, run by the machine's Python from their own directories;
-then they join the rules' tests on that machine, as the tests of the
-install's Windows program have, and after them (22 December) those of the
-two scripts about files. A file with new cases stays for another
-trial, or comes back for one: a case that no Windows machine has run is as
-new to it as a file, and one such case, in a file the rules' tests already
-ran there, once turned the builder red.
-
-**The six host builds are the builders' own under Bazel**
-(`ci/builders/windows_host_engine.json`: `ci\host_debug`, `ci\host_profile`
-and `ci\host_release`; `windows_arm_host_engine.json`: the same three for
-arm64, which an x64 machine builds). Each file says `--no-rbe --bazel
---bazel-rbe` where it said `--rbe`, and asks the sync for bazelisk
-(`download_bazelisk`), as
-the Linux and Mac builds' files do. The recipe then does what it did under
-GN -- `tools/gn <flags>`, with `--no-lto` after them in a presubmit, `ninja
--C out/ci/host_debug <the build's targets>`, the uploads -- and `tools/gn`
-finds the build among the table's `windows` builds (the install there is a
+A Bazel build's file says `--no-rbe --bazel --bazel-rbe` where it said
+`--rbe`, and asks the sync for bazelisk (`download_bazelisk`), as the Linux
+and Mac builds' files do. The recipe does what it did under GN: `tools/gn
+<flags>`, with `--no-lto` after them in a presubmit; `ninja -C
+out/<directory> <the build's targets>`; the build's tests; the uploads.
+`tools/gn` finds the build among the table's `windows` builds, and the
+directory's one ninja edge runs the build's install -- on a Windows host a
 batch file that starts `build_defs/dist/install_files.py`, since Windows
-starts no shell script). What a presubmit's Windows framework, tool and
-plugin tests take from the bucket for the x64 builds is Bazel's from
-there on. No presubmit takes what the arm64 builds upload, and none runs
-it: no test builder of a presubmit is an arm64 Windows machine. What a
-presubmit shows of those three is that they build, and what their archives
-hold beside GN's (below); a program of theirs has not been started. The
-Android builders' Windows `gen_snapshot` (`windows_android_aot_engine.json`,
-six builds) is the builders' own under Bazel as well (further down), and so
-is the unit-test builder's build (above). The test builder's own build,
-`ci\host_debug_unopt`, is GN's.
+starts no shell script.
 
-**The trial of a build that ships** is how each of the six came there,
-and the Android builders' six after them: a test step of `Windows
-windows_unopt`, right after the probe, `windows_trial.py --builder-file
-<file> --build <name> --budget <seconds>`. The builder file has no such
-step at present: the one Windows build that is GN's still is the builder's
-own, which the probe tries (above).
-Neither of the two can fail the build, and the recipe stops at the first
-test that does; so what they report comes before the tests that can -- GN's
-own, with a test of upstream's that fails now and then, and the port's real
-steps. The Windows builds that upload an engine are other builders': their
-file wants no tests among them, and they are the first stage of a
-presubmit, which every other build waits for. So a build that is still GN's
-is tried here, where nothing waits: the script reads it from its builder
-file, gives its flags the form a Bazel build's have (`--rbe` as `--no-rbe
---bazel --bazel-rbe`), and runs the builder's own sequence in the build's
-own directory, which this machine has not got -- `tools/gn <flags>`, then
-`ninja -C out/<the build's directory> <the build's targets>`. A build that
-is Bazel's already it refuses: what the bucket holds for that one is its
-own upload.
-Then each archive the builder uploads is held against GN's own of the same
-commit: the engine's builders have uploaded theirs by then, to the bucket
-the framework's tests take a presubmit's engine from, which anyone can
-read. The report says of each archive whether its entries are GN's and in
-GN's order, which have other sizes, bytes or modes, and of each DLL and
-program in it what it exports and imports and how large its sections are
-on either side; the lists in full are files. The trial gives the build one
-word of its own, `--keep_going`, so that one run names every failure where
-a builder's own build stops at the first, and the report quotes the lines
-of the build's output that name one. The build has a time limit -- one that
-is cut off leaves the compiles the workers finished in their cache, and the
-next presubmit's starts with those -- the directory is removed again, and
-the exit status is 0 whatever was found. A Windows bot's install asks for
-no convenience links, as the builder's other Bazel steps do.
+**The builds that upload.** What a presubmit's Windows framework, tool and
+plugin tests take from the bucket for the x64 builds is Bazel's. No
+presubmit takes what the arm64 builds upload, and none runs it: no test
+builder of a presubmit is an arm64 Windows machine, so what a presubmit
+shows of those three is that they build. The Android builders' six each
+compile about a thousand files of the Dart VM for the host and link one
+program, `gen_snapshot.exe`, in Windows toolchains alone: on a Windows host
+GN's `current_os` is Windows whatever the target, and no Windows checkout
+has the NDK. For 32-bit arm `tools/gn` sets the host CPU to x86, and the
+program in `android-arm-<mode>/windows-x64.zip` is a 32-bit one, whatever
+the archive's name says. Under Bazel such a build is the wrapped Dart build
+in a mode of its own (`docs/wrapped_gn_builds.md`) and the archive's zip.
+Windows builders build Android applications with these programs in a
+presubmit.
 
-Two more builds were tried the same way, each as a presubmit builds it.
-Their own flags ask for ThinLTO (`--thin-lto`). A presubmit builds without:
-the recipe puts `--no-lto` after the flags of every engine build of a
-presubmit that lack it, and GN's archive of a presubmit is built so. The
-trial does there what the recipe does -- `tools/gn` then finds the build by
-its own flags and turns its link-time optimization off
-(`bazel_ci.match_build`) -- so what it builds is what the builder would
-build in that presubmit, and what it is held against is GN's archive of the
-same commit.
+**The test builds.** `ci\host_debug_test` is the host's unit tests,
+optimized. `ninja` runs the install of `flutter:unittests`, and the build's
+`run_tests.py` step (`--type engine`) finds a Bazel build directory and
+runs the type's 24 suites as one `bazelisk test
+--config=windows_host_debug_test` (`bazel_ci.run_tests`). The 24 are the
+programs `run_cc_tests` runs on a Windows host
+(`runTestsEngineSuitesWindows` in the converter, which its tests hold to
+the script name by name and in order). The test command builds them: the
+build step before it builds what the install lays. One of the 24,
+`flutter_windows_unittests`, has a test that fails in some runs of GN's own
+builders, whatever the change; it ran in this step under GN and runs in it
+now.
 
-CI's release build (`ci\host_release`) was the first build of the release
-runtime mode (the precompiled runtime, its `gen_snapshot`) that a Windows
-machine made under Bazel. It built there the first time it was tried (22
-December), in eleven minutes with nothing of it in the workers' cache, and
-in two the next time. The archive has GN's ten entries, in GN's order and
-with GN's modes, seven of them the same bytes; the Windows shell's DLL has
-GN's 165 exports and 26 imported DLLs name for name and is 26,624 bytes
-larger than GN's, `gen_snapshot.exe` GN's nine imported DLLs and is 512
-bytes smaller.
+`ci\host_debug_unopt`, the test builder's own build, is GN's: the last GN
+build of a Windows machine. What it needs under Bazel is there. It names no
+ninja target, so its install is the install of everything
+(`build_defs/dist/everything.bzl`: the host's common files, the Windows
+shell's group, and `gen_snapshot.exe` under that name), which the builds'
+table has for it while its file is GN's: the converter gives every CI build
+that names no ninja target its install, whichever of the two its file gives
+it to. Its `run_tests.py` step (`--type engine,font-subset`) would run 25
+suites. A bot has laid that install beside GN's directory of the same task:
+1,179 files, every one of them a path that GN's directory has too, and 1,170
+of them of GN's size; the longest of the paths would have 187 characters in
+the builder's own directory. And a bot has run the 25 suites under the
+build's configuration: all pass.
 
-CI's profile build (`ci\host_profile`) was tried after it. Its archive has
-the release build's entries and one more, `libvmservice_snapshot.dll`: the
-VM service isolate's AOT snapshot, which the build's own `gen_snapshot.exe`
-writes as assembly, so that no other host can make the file
-(`docs/toolchains.md`, "A snapshot's DLL"). It built the first time too (22
-December, eleven minutes): GN's eleven entries in GN's order with GN's
-modes, seven of them the same bytes; the snapshot's DLL has GN's two
-exports and no imported DLL, a code section of GN's size, and 1,536 bytes
-less data -- about what the source files' names make, which GN's snapshot
-has with the checkout's absolute path (`docs/artifacts.md`). The two
-trials have left the builder again, for the one below.
+Two more steps of the test builder run Bazel themselves. `Bazel: the
+Windows port's tests and builds` is `bazel_ci.py test --rbe
+--experimental_convenience_symlinks=ignore -c dbg` over 45 labels: 23 of
+the 24 suites; what the builds that upload ship, which those builds build
+themselves; and what this step alone runs -- the toolchain's own tests
+(`toolchains/tests:windows_response_file_test`,
+`windows_static_handle_test`, `windows_lto_test`, `windows_snapshot_test`
+and `windows_snapshot_library_test`), the two of the GPU test backends
+(`gl_wrap/tests`), and the small test of the Dart VM over its wrapped build
+(`dart_wrap/tests:dart_vm_smoke_test`). `Tests of the Bazel rules and
+scripts` is the step a Linux builder has (above): `bazel_ci.py test
+//build_defs:tests`. Both follow GN's tests, and fail the builder when they
+fail.
 
-No presubmit builds with link-time optimization, so the toolchain's ThinLTO
-(`docs/toolchains.md`) had been read in command lines and never built. With
-`--own-flags` the trial leaves the recipe's `--no-lto` out, and the build is
-a postsubmit's: every compile with `-flto=thin`, the links lld-link's
-ThinLTO, and the `gen_snapshot.exe` that writes the VM service's snapshot a
-program of that build. GN's archive beside it is still the presubmit's,
-built without: the entries, their modes and what a binary exports and
-imports compare; the sizes do not, and the stage that holds two PDBs
-against each other is left out.
+**What is a Windows host's own.** `bazel_ci.py` takes the host's word from
+one function, and `bazel_ci_test.py` runs its Windows branches on every
+host.
 
-The profile build was tried so first (`--build "ci\host_profile"
---own-flags`), and built the first time (22 December, nine minutes): GN's
-eleven entries in GN's order with GN's modes; the Windows shell's DLL with
-GN's 165 exports and 26 imported DLLs name for name, `gen_snapshot.exe`
-with GN's nine imported DLLs, the snapshot's DLL with GN's two exports.
-Beside the archive GN's builder made of the commit the branch stood on --
-a postsubmit's, with ThinLTO, taken by hand from the bucket the engine's
-releases are served from -- the shell's DLL is 24,576 bytes larger in 23.8
-million, `gen_snapshot.exe` 512 bytes smaller and the snapshot's DLL 1,536,
-each section in GN's place. That trial has left the builder again too.
+- *The Visual Studio package.* In a checkout that has it -- depot_tools
+  records it in `win_toolchain/data.json`, which the build's
+  `@win_toolchain` reads -- the module adds three things to its commands
+  (`windows_settings`): the package's runtime directory before `PATH`, for
+  Bazel's own program, which loads the Visual C++ runtime's DLLs and does
+  not start on a bot that has them nowhere else; `BAZEL_SH`, the first
+  `bash.exe` on `PATH` outside the system directory, unless the variable is
+  set already; and `--action_env=PATH=` with `--host_action_env=PATH=`, the
+  runtime directory before what Bazel gives an action by itself under the
+  strict action environment. A checkout without the package, a developer's
+  with an installed Visual Studio, gets none of the three.
+- *No sandbox.* Bazel on Windows has none and ends a command that names
+  one, so a test command's strategy names the machine alone there. Bazel
+  hands its actions `TMP`, and nothing keeps them to it.
+- *A bot's state goes with its task.* A bot's command makes no convenience
+  links (`--experimental_convenience_symlinks=ignore`): on Windows
+  `bazel-bin` and its siblings are junctions, here into an output root that
+  goes with the task, in a checkout that the bot's next task gets. And it
+  ends with its server's shutdown (`end_server`): the machine removes the
+  task's directory, and Windows removes no file that a process has open, as
+  the server would for five more minutes.
+- *The workers.* `--bazel-rbe`, and `bazel_ci.py test --rbe`, add the root
+  `.bazelrc`'s `--config=rbe_win`: the C++ compiles run on Windows workers
+  of the RBE instance, the ones GN's reclient build there uses, and
+  everything else on the machine. The workers are not named in the
+  repository. Their platform's properties are in the reclient
+  configuration that gclient's `use_rbe` syncs into a checkout; `@rbe_windows`
+  reads them on the machine into a platform, and the config names that
+  platform by its label (`build_defs/repositories/rbe_windows.bzl`), so a
+  printed command has a label and no value. A checkout without that
+  configuration names no workers, and a build that asks for the config ends
+  saying so. The instance takes no result from a client: what a machine
+  builds itself, the next build builds again.
+- *A cache hit's outputs.* The config fetches them when it takes the hit
+  (`--remote_download_outputs=all`); Bazel's default leaves them with the
+  instance until an action on the machine asks. With the default a
+  presubmit's `ci\host_release_arm64` once asked for an object that the
+  instance had a record of and no longer had, and Bazel's answer, the whole
+  build again, stopped on the Windows machine at "Failed to delete stale
+  downloads ... (Permission denied)". Fetched at the hit, a missing object
+  makes the hit a miss, and the compile runs again. It costs little here:
+  only compiles run on the workers, and an archive or a link on the machine
+  takes a compile's object anyway. The Linux builders keep Bazel's default.
+- *Wrapped GN builds.* The wrapped build of the Dart VM sends its compiles
+  to the same workers (the wrap's flag, which `--rbe` adds on this host as
+  on the others): reclient's proxy runs inside the action, on a named pipe
+  of its own, started by its real path and not through Bazel's execution
+  root, where a repository is a junction. What the script does for the
+  proxy on this host is a file of its own,
+  `build_defs/gn/gn_build_windows.py` (`docs/wrapped_gn_builds.md`).
+- *Long paths.* Windows opens no path of more than 259 characters for a
+  program that has not been told of longer ones. The suites' launcher
+  starts a test program whose path is longer than 257 from a short link
+  (`docs/engine_tests.md`).
+- *Line ends.* A bot's git checks text out with CRLF line ends.
+  `.gitattributes` pins LF for the Bazel build's files and for the
+  engine's shell scripts: Bazel's lock file records a digest of the
+  Starlark files, which is another for a CRLF file, and a test whose
+  launcher is written from Starlark text, or runs a checked-in script,
+  fails at its first line.
 
-The release build was tried so next (`--build "ci\host_release"
---own-flags`), and built the first time as well (22 December, eleven and a
-half minutes, nine of them the wrapped Dart build's 2,173 compiles on the
-workers): GN's ten entries in GN's order with GN's modes, the shell's DLL
-with GN's 165 exports and 26 imported DLLs name for name, `gen_snapshot.exe`
-with GN's nine imported DLLs. Beside GN's postsubmit archive of the commit
-the branch stood on, the shell's DLL is 24,064 bytes larger in 22.7 million
-and `gen_snapshot.exe` 512 bytes smaller, each section in GN's place. Of
-Bazel's actions 1,993 came from the workers' cache -- 1,995 of the tools'
-2,115 compiles have the command line they had in the profile build -- and
-3,560 ran there. That trial has left the builder again too.
-
-**The arm64 debug build** -- `ci\host_debug_arm64` of
-`windows_arm_host_engine.json`, the build an x64 machine makes for Windows
-on arm64 (`tools/gn --windows-cpu arm64`) -- was tried first, and built the
-first time (23 December, eleven minutes with nothing of it in a cache,
-nearly ten of them the wrapped Dart build's 3,213 compiles on the workers).
-GN's builder builds it too, so the bucket holds GN's archives of the same
-commit: the seven archives have GN's entries and GN's modes, and GN's order
-but for the two whose order differs in the x64 build as well; each of the
-16 DLLs and programs has GN's exports and imported DLLs name for name, the
-Windows shell's DLL 165 and 25, and that DLL is 9,728 bytes larger than
-GN's in 45 million. The report says besides which machine each DLL and
-program is for: arm64 on both sides, but for the `gen_snapshot.exe` beside
-the engine's DLL, x64 on both, which GN builds with its host toolchain and
-which runs where an application is built. That trial has left the builder
-again.
-
-**The arm64 profile and release builds** (`ci\host_profile_arm64`,
-`ci\host_release_arm64`) were tried next, each as a presubmit builds it,
-and each built the first time (23 December, in twelve minutes and in five
-and a quarter, most of either the wrapped Dart build's compiles on the
-workers). The profile build's archive has GN's eleven entries and the
-release build's GN's ten, in GN's order with GN's modes, seven of either
-the same bytes. The Windows shell's DLL is for arm64 on both sides and has
-GN's 165 exports and 25 imported DLLs name for name; it is 8,192 bytes
-larger than GN's in 20.5 million in the profile build and 8,704 in 19.7
-million in the release build. `gen_snapshot.exe` is for x64 on both sides
-and 512 bytes smaller than GN's. The profile build's snapshot DLL -- the
-first AOT snapshot for arm64 that the build's `gen_snapshot` wrote on a
-Windows machine under Bazel -- is for arm64 on both sides, with GN's two
-exports and no imported DLL, a code section of GN's size and 1,536 bytes
-less data, as the x64 build's has. Those trials have left the builder
-again.
-
-**The same two builds were then tried with their own flags**
-(`--own-flags`), which is with ThinLTO, and each built the first time (23
-December; the profile build in thirteen minutes, ten of them the wrapped
-Dart build's compiles on the workers, the release build in seven). A
-compile then writes bitcode, and the code for arm64 is generated in the
-links -- the part of these builds that only a Windows machine could try:
-the Linux hosts the port is written on compile for arm64 Windows, with
-ThinLTO as without, and have none of the Microsoft libraries a link for
-arm64 needs. The tools' compiles have the command lines the x64 builds'
-had with ThinLTO, which those builds' trials had left in the workers'
-cache the day before: 2,114 of the profile build's actions came from
-there, and its own 3,392 compiles ran. Each archive has GN's entries in
-GN's order with GN's modes; the shell's DLL, for arm64, GN's 165 exports
-and 25 imported DLLs name for name, `gen_snapshot.exe`, for x64, GN's nine
-imported DLLs, the snapshot's DLL GN's two exports. Beside the archives
-GN's builder made of the commit the branch stood on -- a postsubmit's,
-with ThinLTO -- the shell's DLL is 5,120 bytes larger in 21.5 million in
-the profile build and 6,656 in 20.4 million in the release build,
-`gen_snapshot.exe` 512 bytes smaller in both and the snapshot's DLL 1,536,
-each section in GN's place. Those trials left the builder when the builder
-file gave the three builds to Bazel.
-
-**The Android builders' `gen_snapshot.exe` is the builders' own under
-Bazel too** (`windows_android_aot_engine.json`: six builds, each one ninja
-target,
-`archive_win_gen_snapshot` -- the program an Android application is compiled
-with on a Windows machine, zipped). GN's own record of the six says what
-they are. A stage of the probe asked GN for it (23 December): for each of
-the six `tools/gn` wrote the build directory from the build's own flags,
-nothing was built, and the report kept `args.gn`, the ninja files and the
-commands of the build's one target. The stage has left the probe again, as
-it had once before, when the host builds' record had been read. Each build
-compiles about a thousand files of the Dart VM for the host (1,018 in a
-release build, 1,060 in a profile build) and links one program, in Windows
-toolchains alone: on a Windows host GN's `current_os` is Windows whatever
-the target, and no Windows checkout has the NDK. For Android arm64 and x64
-the host is the machine's own, x64. For 32-bit arm `tools/gn` sets
-`host_cpu` and `current_cpu` to x86, and the program in
-`android-arm-<mode>/windows-x64.zip` is a 32-bit one, whatever the archive's
-name says. `enable_lto`, which all six have, puts no flag on any of their
-compiles -- GN's Windows toolchain has ThinLTO or nothing -- so a
-presubmit's `--no-lto` changes no command. Under Bazel the build is the
-wrapped Dart build in a mode of its own (`docs/wrapped_gn_builds.md`: the
-host's `gen_snapshot` alone, no library, no NDK) and the archive's zip; the
-six have configurations (`windows_android_profile` and its five siblings:
-the Android platform of the CPU and the mode) and installs. Tried first, as
-a presubmit builds them (23 December): `ci\android_release_arm64`, whose
-program is made the way the arm64 host build makes its own, and
-`ci\android_release`, the first x86 build of this port. Both built the
-first time, in 487.5 and 133.8 seconds, each with its 1,018 compiles on the
-workers and none from the cache. Each archive has GN's two entries in GN's
-order with GN's modes and the licence byte for byte; the program is for
-GN's machine -- x64, and x86 for 32-bit arm -- with no export and GN's nine
-imported DLLs, and 512 bytes smaller than GN's (4,844,032 for 4,844,544 and
-4,130,816 for 4,131,328), in its read-only data alone, as `gen_snapshot.exe`
-is in the host builds' archives. Tried next: `ci\android_profile_x64` and
-`ci\android_profile`, the CPU and the mode those two did not have.
-Both built the first time as well (29 December), in 477.0 and 127.8
-seconds, each with its 1,060 compiles on the workers and none from the
-cache, and with the first pair's findings: GN's two entries in GN's order
-with GN's modes and the licence byte for byte; the program for GN's
-machine, with no export and GN's nine imported DLLs, and 512 bytes smaller
-than GN's in its read-only data alone (5,543,424 for 5,543,936 and
-4,739,584 for 4,740,096).
-The other two, `ci\android_profile_arm64` and
-`ci\android_release_x64`, were not tried one by one: each has a CPU and a
-mode that had built. Then the builder file gave the six to Bazel -- each
-says `--no-rbe --bazel --bazel-rbe` where it said `--rbe` and asks the sync
-for bazelisk, as the host builds' files do -- and the trials left the
-builder. Unlike the arm64 host builds' archives, these are used in a
-presubmit: Windows builders build Android applications with them
-(`Windows build_android_host_app_with_module_aar` fetches all six). A trial
-held an archive against GN's and started nothing of it: the program first
-runs where those builders compile an application with it.
-
-The x64 debug build's trial ran in six presubmits
-with one result: GN's entries and modes in every archive, 30 of the 36
-entries of `artifacts.zip` byte for byte, and the differences
-`docs/artifacts.md` lists -- the largest the shell's DLL, 27,648 bytes more
-in 47 million, by the two PDBs' account different copies of the same inline
-functions that the two links keep. It left when the builder file gave the
-three builds to Bazel: from then on the bucket holds Bazel's archives for
-them, and a trial would hold a build against itself.
-
-A trial's time is its step's word, and the step's own limit five minutes
-more: the probe and the trials stand before the builder's own tests, which
-need the rest of the builder's time. The debug build's trial had 25
-minutes and a build with ThinLTO 40, most of the 75 the two limits made
-together. The flag is in every
-compile's key -- 5,555 of Bazel's, the build's own 3,440 and its tools'
-2,115, and the wrapped Dart build's 1,789 -- so the first such build found
-none of them in the workers' cache. The release build, after it, found the
-profile build's tools there and compiled its own anew. The links run the
-ThinLTO backends on the machine.
-The profile build's first run, as a presubmit builds it, took eleven
-minutes for 3,560 remote actions of Bazel's and 1,789 of the wrapped Dart
-build's; its first run with ThinLTO took nine, for 5,553 and 1,789; the
-release build's with ThinLTO eleven and a half, for 3,560 and 2,173.
-Each trial's report says how far off the task's deadline is as the recipe
-hands it to the step (`LUCI_CONTEXT`). It is the step's own: a step limited
-to 1,800 s read 1,799, with more than an hour of the builder's time left.
-Nothing uses the number yet.
-
-Where both archives hold a binary's PDB -- the Windows shell's DLL ships
-with its own -- the trial's last stage, `pieces`, holds the two links
-against each other. A PDB says what its link was made of, and
-`llvm-pdbutil` lists it: the object files, the pieces of them the image is
-laid out of, each with its section, its size and a checksum of its bytes
-as the object file has them, and the names of addresses. A piece is the
-same on both sides when those three are, wherever either link has put it.
-The report says how much of each section is the same pieces, and of the
-code that is not, which object files it comes from and which names it
-has; the list in full is a file, zipped. The stage is there since the
-first trial, whose DLL had GN's exports and imported DLLs name for name
-and 31,744 bytes more code than GN's.
-
-GN's own description of those builds -- `args.gn`, the ninja files, the
-commands of each build's targets and every target's description, for the
-debug, profile and release builds of x64 and arm64 -- was taken once on
-this machine by a stage that has left again (21 December 2026); it is what
-the optimized configuration was first held against, by analysis.
-
-`bazel_ci.py test --rbe` on a Windows host adds the root `.bazelrc`'s
-`--config=rbe_win`: the C++ compiles run on Windows workers of the RBE
-instance, the ones GN's reclient build there uses, and everything else on
-the machine -- but for a wrapped GN build's compiles, which the wrap's flag
-beside the config takes to the same workers (further down). The workers
-are not named in the repository. Their platform's properties are an
-internal package's, in the reclient configuration that gclient's `use_rbe`
-syncs into a checkout;
-`@rbe_windows` reads them on the machine into a platform, and the config
-names that platform by its label
-(`build_defs/repositories/rbe_windows.bzl`). So a printed command, Bazel's
-list of its rc options and the commands a build shows have a label and no
-value; `bazel aquery` and an execution log would have them, and no step
-runs either there. A checkout without that configuration names no workers,
-and a build that asks for the config ends saying so. The builder's first
-Bazel step asks for it (above). The probe ran it first (16 December),
-without a disk
-cache and with nothing of this build in the instance's cache.
-`fml_unittests`: 606 compiles on the workers, the suite passing, in 87 s.
-Then the eleven labels of the builder's step: 4,471 compiles on the
-workers in six and a quarter minutes -- the bot's own cores take sixteen
-and a half for the step -- and ten more failing there. Those were the
-sources that embed the shaders: each included its header by the build
-directory's absolute path on the bot, which a worker does not have.
-`impeller/tools/xxd.py` wrote that path on a Windows host where it writes
-the header's file name on the others (it took what follows the last forward
-slash of an absolute path). It takes the base name now, and
-`//build_defs/impeller:xxd_test` holds it to that with a Windows host's
-paths on any host. No sandbox of a Windows host would have shown it: there
-is none. The next run (17 December) was on another bot. Of `fml_unittests`
-all 606 compiles came from the instance's cache, and the suite passed in
-31 s: a compile's key does not depend on the bot. Of the eleven labels'
-compiles 4,470 came from the cache and 11 ran, the ten among them; 7 tests
-of 7 passed, in 85 s. And the step's own command with `--rbe` passed, 8
-tests of 8, which is what the step waited for. What the config leaves on
-the machine in every build is the wrapped GN build of the Dart VM, seven
-minutes of a bot's 16 cores: the instance takes no result from a client,
-so the next build finds nothing that a bot built itself. Hence the wrap's
-flag, which sends that build's compiles to the workers one by one (further
-down).
-
-The config fetches a cache hit's outputs when it takes the hit
-(`--remote_download_outputs=all`); Bazel's default leaves them with the
-instance until an action on the machine asks. A presubmit's
-`ci\host_release_arm64` showed what the default can cost there (29
-December): 72 seconds in, after 4,958 hits, an archive step asked for an
-object that the instance had a record of and no longer had -- "lost inputs
-with digests" -- and Bazel's answer, the whole build again, stopped on the
-Windows machine at "Failed to delete stale downloads ... (Permission
-denied)". Why that one object was gone is not known: the presubmit before
-it had built the configuration five days earlier, and none of that engine
-stage's other builds that ran Bazel, 70 of them, lost anything. Fetched at
-the hit, a missing object makes the hit a miss and the compile runs again:
-so Bazel's remote spawn runner reads (8.8.1), and no build has had to show
-it yet -- the next presubmit, the first with the setting, took that
-build's 5,505 hits with their outputs, the object among them. It costs
-little here, as on a Mac: only compiles run on the workers and nothing the
-machine builds is uploaded, so every hit is a compile, whose object an
-archive or a link on the machine takes anyway. In that presubmit the build
-took 177 seconds (179 on 23 December, with the default), and the five
-other host builds between 3 per cent less and 5 per cent more than in the
-presubmit that lost the object. One of them, `ci\host_profile_arm64`, ran
-one compile on the machine that had been a hit in the two runs before,
-without a word from Bazel: the local fallback, from what is not known.
-The Linux builders keep Bazel's default -- there the archives and links
-run on the workers too, and a build counts on leaving what they take with
-them -- and with it Bazel's own remedy for a lost object, the build again,
-which no builder has had to show.
-
-`bazel_ci.py test <labels>` runs on a Windows host (`tools/gn --bazel` does
-not yet: no builder file's Windows build is Bazel's). In a checkout with
-the Visual Studio package -- depot_tools records it in
-`win_toolchain/data.json`, which the build's `@win_toolchain` reads, and
-GN's `vs_toolchain.py` a copy of it -- the module adds three things to its
-commands (`windows_settings`): the package's runtime directory before
-`PATH`, for Bazel's own program; `BAZEL_SH`, the first `bash.exe` on `PATH`
-outside the system directory unless the variable is set already, so that
-Bazel's client, its server and its sh toolchain take one shell where each
-would look for itself; and `--action_env=PATH=` with
-`--host_action_env=PATH=`, the runtime directory followed by what Bazel
-gives an action by itself under the strict action environment: the shell's
-directory, the other one of an MSYS root's `usr\bin` and `bin`, and three
-directories of Windows' own. The programs Bazel brings for an action -- its
-test wrapper, a script rule's launcher -- load the runtime as its client
-does, and one bot has it in its system directory where the next has not. A
-checkout without the package, a developer's with an installed Visual
-Studio, gets none of the three. A Windows bot's commands have no `TMPDIR`
-of their own: Bazel hands its actions `TMP` there, and has no sandbox to
-keep them to it. A Windows bot's file for the wrapped GN builds -- the
-task's metadata server, for the reclient proxy inside their action -- is
-not in its home directory but at the output user root of the Bazel
-command: an action's environment names no home directory there for
-`gn_build.py` to look in, and the machine's home outlives the task. A
-wrapped build reads it when it has the flag for its compiles on the RBE
-workers, which `--rbe` adds on that host as on the others since the
-probe's fourth trial of it (below); without the flag a wrapped build
-compiles on the machine, six minutes of a bot's cores for the Dart VM.
-With the flag the proxy listens on a named pipe of its own, and
-reclient's exec root is the directory that holds both the build's GN root
-and the checkout -- GN finds the Visual Studio package where depot_tools
-laid it, in the checkout, and reclient takes no input from outside its
-exec root. The proxy is started by its real path, not through Bazel's
-execution root: a repository there is a junction, and the proxy, which
-resolves its own place to find the dependency scanner beside itself, does
-not get through one (the probe's first trial: the proxy stopped saying
-that the scanner was not beside it, and the build compiled on the bot).
-The second trial's proxy started, and of 1,814 compiles 53 ran on the
-workers and came back; the others the bot compiled, because reclient's
-scanner did not find headers of the Windows SDK that were there. It opens
-a header by the build directory, GN's relative path to the package (up to
-the task's directory and down the checkout) and the header's own, joined:
-the four lookups its log shows were 260 characters long each, the files
-that named them 245 to 254, and 260 is Windows' limit for a program not
-built for long paths. The trial ran under the probe's own home then, four
-characters longer and a directory deeper than a step's; in a home of a
-step's shape (above) the same headers come to 253. The third trial ran in
-such a home: the scanner found every header, all 1,814 compiles went to
-the workers, and 1,748 of them failed there and were compiled on the bot,
-which made the build slower than with no proxy. The one failure the
-report showed whole was for want of a header, `intrin0.h`, which the
-compiler itself brings; and a compile on Linux stops at the same line
-with the same error when it has the package's headers that the scanner
-would send and none of the compiler's own. The wrapped build's root has
-the compiler by links, a file at a time, and started through a link clang
-on Linux takes its executable's real path to find its own headers: on the
-bot that would have the scanner list them in the checkout, and a worker,
-with the compiler where the link was, find none beside it. So GN is
-told of the compiler where it really is (`clang_base_path`), as it is of
-the Visual Studio package. The fourth trial had it so. Started through the
-root's link the compiler printed the checkout's directory as its own, and
-the root's only with `-no-canonical-prefixes`: clang does resolve the link
-on that host. And all 1,814 compiles were compiled on the workers, none on
-the bot, and the Dart VM's test passed. With nothing of the build in the
-instance's cache that took nine minutes, where the builder's step takes
-five and a half on the bot's own cores: each compile waited six minutes at
-the median for a worker, the instance's Windows workers taking seven or
-eight to work through 1,800 compiles at once. That is a first run's price;
-the compiles are in the instance's cache since, for every build that makes
-the same ones.
-What the script does for the proxy on that host is a file of its own,
-`build_defs/gn/gn_build_windows.py`, loaded there and an input of a
-Windows host's wrapped builds only: it is found out a run of a bot at a
-time, and a change of it runs no other host's wrapped build again.
-The builder's step has the flag since, through `--rbe`. And a Windows
-bot's test command ends with its server's shutdown (`end_server`): the
-bot's Bazel state is in the task's directory, which the machine removes
-with the task, and Windows removes no file that a process has open, as the
-server would for five more minutes. The commands are
-printed, and written into `build.ninja`,
-as Windows splits a command line, and a failed test's log is found from
-Bazel's `file:///C:/` URI. `bazel_ci_test.py` runs these branches on every
-host: the module takes the host's word from one function.
-
-What its runs have shown (12 December 2026). The machine: Windows 10 on 16
-processors with 64 GB; an account that can make symbolic links, hard links
-and junctions, and long paths enabled; an MSYS bash, no Java, no `cl.exe`
-on `PATH`; git with `core.symlinks=false`, and `.bazelrc`, `MODULE.bazel`
-and the shell scripts with CRLF line ends (the repository's
-`.gitattributes` said `text=auto` and no more of them). With such line
-ends -- tried on Linux, in a checkout made with `core.eol=crlf` -- loading
-and analysis work, Bazel rewrites `MODULE.bazel.lock` (it records a digest
-of the Starlark files, which is another for a CRLF file), and every test
-whose launcher is written from Starlark text, or runs a checked-in script,
-fails at its first line; so `.gitattributes` now pins LF for the Bazel
-build's files and for the engine's shell scripts. GN's
-build: the Visual Studio package with MSVC 14.34 and the Windows SDK
-10.0.22621, which the compiles reach through `/winsysroot` and the links
-through an environment file; 1,544 GN targets in 208 packages, of which
-eight of the engine's own have no generated `BUILD.bazel`: Skia's five,
-which have none on any host, and `shell/platform/windows`, its
-`client_wrapper` and `build/dart/test`. Bazel: the bazelisk package's
-program is a file named `bazelisk` on Windows too, without `.exe`, and
-Windows starts it as it is; bazelisk fetches Bazel. Bazel's own program
-loads `msvcp140.dll`, `vcruntime140.dll` and `vcruntime140_1.dll`, and the
-bots differ in where they have them: on one it did not start (exit status
-0xC0000135); on another the three were on `PATH` before the probe put the
-package's `sys64` there, and Bazel's detection of a C++ toolchain found an
-installed Visual Studio 2019 besides. So a build counts on neither, and
-names the package's directory. With it Bazel runs: a batch and a shell
-genrule build (the bots have an MSYS bash); rules_cc's Windows toolchain
-rule, written out for the checkout's clang-cl and lld-link and the package,
-compiles, links and runs a program both ways (`/winsysroot`, and `INCLUDE`
-with `LIB`), with the static runtime of GN's builds; a C++ test and a shell
-test pass, their runfiles copies rather than links; and an action runs on
-a Windows worker of the RBE instance with the bot's credentials. The
-package has no `VCVARSALL.BAT`, which the detection looks for: told where
-the package is, it finds no compiler there. The repository's own targets
-did not load on a Windows host: two module extensions named the host's Dart
-SDK and clang, which had repositories for Linux and macOS alone, and have
-them for Windows now. ninja is in `third_party/ninja` at the repository's
-root.
-
-The wrapped GN build of the Dart VM (16 December). The prebuilt Dart SDK's
-programs, which are inputs of that build, have their `.exe` names there.
-The action lays its 19 thousand links in seconds. And GN, told of its
-scripts' interpreter by a path relative to the build directory, ran its
-first script with no interpreter at all (`Could not execute interpreter`):
-a Windows GN looks for a relative name in its own working directory and
-along `PATH`. So a wrapped build names the interpreter as a file of GN's
-root, on every host (`docs/wrapped_gn_builds.md`). With that, and with two
-variables that the scripts of GN's Windows toolchain read from the
-environment and an action's does not have (the Visual Studio release of
-the package, and `PATHEXT`), the build passed on a bot the same day: 19
-thousand links in 20 s, GN's generation in 4 s, ninja's 1,825 edges in 375
-s on the bot's 16 cores, and the wrap's test started the VM. `cmd.exe`,
-asked there in a bare environment, gave itself three variables: `COMSPEC`,
-`PROMPT` and a `PATHEXT`. The release that the wrapped build is given there
-(`@win_toolchain`'s `VS_VERSION`) is `2022`.
+**How the port was written.** Without a Windows machine but CI's. While
+Windows builds were GN's, the test builder ran a probe before its tests: a
+step that always passed, and whose report the port was written from -- the
+machine, GN's build beside Bazel's, and each target and each of the
+builder's Bazel commands on trial before it entered a step that can fail.
+A second script tried a build beside GN's before its builder file gave it
+to Bazel: the builder's own sequence, then every archive it uploads held
+against GN's of the same commit, entry by entry. Both left the tree after
+the last such trial, of the test builder's own install; the repository's
+history has them (`build/bazel/windows_probe.py`,
+`build/bazel/windows_trial.py`).
 
 ## What a recipe change would do differently
 

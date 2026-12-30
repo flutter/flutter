@@ -36,8 +36,6 @@ test_suite(
         "//build_defs/testing:batch_launcher_test",
         "//build_defs/testing:checkout_script_run_test",
         "//engine/src/flutter/build/bazel:bazel_ci_test",
-        "//engine/src/flutter/build/bazel:windows_probe_test",
-        "//engine/src/flutter/build/bazel:windows_trial_test",
         "//engine/src/flutter/build/bazel/dart_wrap/tests:android_from_windows_test",
         "//engine/src/flutter/build/bazel/toolchains/tests:compile_flags_test",
         "//engine/src/flutter/build/bazel/toolchains/tests:objc_library_test",

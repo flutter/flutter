@@ -1181,8 +1181,8 @@ final class BuilderBuild {
   /// platform), since the recipe's later steps read the directory as GN
   /// leaves it. A build whose file still gives it to GN has the install
   /// too: it is what `tools/gn --bazel` will run for the build, and a
-  /// machine can try it before the file says `--bazel` (the Windows probe
-  /// lays the test builder's beside GN's directory). A developer's build
+  /// machine can try it before the file says `--bazel` (the Windows test
+  /// builder's was tried so, laid beside GN's directory). A developer's build
   /// of everything (local_engine.json) gets none: the tool reads the local
   /// engine's manifest instead.
   bool get isEverythingInstalled =>

@@ -336,8 +336,9 @@ after a fault that a Windows machine was the first to show:
     directory for a file. Where a checkout has such a path it has to agree
     with the list, or the conversion stops and says which to change.
 
-The Windows probe step runs `--check` and this package's tests on a CI
-machine for that reason (`build/bazel/ci.md`). A `--check` that fails says,
+A probe step of the Windows test builder ran `--check` and this package's
+tests on a CI machine for that reason, for as long as that builder built
+with GN (`build/bazel/ci.md`, "Windows"). A `--check` that fails says,
 under each file it names, the line at which what it would generate first
 differs from the file, with both lines written as JSON strings: a CR, a tab
 or a backslash for a slash shows there, where the two lines printed plainly
@@ -357,13 +358,13 @@ Bazel builds it.
 
 An out directory this host cannot generate -- a Windows build's, whose
 `gn gen` needs the Visual Studio package -- is compared from what the
-machine that has it recorded: its arguments and its targets, which the
-Windows probe step archives from a bot (`build/bazel/ci.md`).
+machine that has it recorded: its arguments and its targets, which that
+probe step archived from a bot.
 
 ```sh
 dart tool/gn_desc_diff.dart --out=out/ci/host_debug_unopt \
-    --recorded-args=windows_probe_gn_args.txt \
-    --recorded-desc=windows_probe_gn_desc.txt ../../fml/BUILD.gn
+    --recorded-args=windows_gn_args.txt \
+    --recorded-desc=windows_gn_desc.txt ../../fml/BUILD.gn
 ```
 
 `--recorded-args` is `gn args <out> --list --short`, `--recorded-desc`
@@ -420,8 +421,8 @@ defines of a config GN removes from them (`/U_UNICODE /UUNICODE`), and the
 Khronos loader's those and `NOMINMAX` (`/UNOMINMAX`).
 
 A Windows build's compiles are clang-cl's on both sides, and are read the
-same way: GN's from a bot's `compile_commands.json` (the Windows probe
-archives it; the remote-execution wrapper ahead of the compiler is left
+same way: GN's from a bot's `compile_commands.json` (the probe step
+archived it; the remote-execution wrapper ahead of the compiler is left
 out), Bazel's from an aquery for the Windows platform, which a Linux host
 answers without building anything
 (`--host_platform` and `--platforms=//engine/src/flutter/build/bazel/toolchains:windows_x64`,
