@@ -13734,6 +13734,115 @@ test_suite(
       expect(runTestsEngineSuitesMac, contains('flutter_desktop_darwin_unittests'));
       expect(runTestsEngineSuitesMac, isNot(contains('flutter_linux_unittests')));
       expect(runTestsEngineSuitesMac, isNot(contains('txt_unittests')));
+      // A Windows host's has the Windows shell's and neither the suites of
+      // every host but Windows nor Linux's.
+      for (final String name in runTestsEngineSuitesWindows) {
+        expect(script, contains(RegExp("make_test\\(\\s*'${RegExp.escape(name)}'")), reason: name);
+      }
+      expect(runTestsEngineSuitesWindows, contains('flutter_windows_unittests'));
+      expect(runTestsEngineSuitesWindows, isNot(contains('shell_unittests')));
+      expect(runTestsEngineSuitesWindows, isNot(contains('txt_unittests')));
+    });
+
+    test("a Windows host's engine list is the script's, in the script's order", () {
+      // run_cc_tests builds its list in order: the common one, then by
+      // host. On a Windows host: the common list, the `if is_windows():`
+      // additions, and of the Linux-or-not pair the `else:` branch.
+      final String script = readText(
+        p.join(Directory.current.path, '..', '..', 'testing', 'run_tests.py'),
+      );
+      List<String> made(String block) =>
+          RegExp(r"make_test\(\s*'(\w+)'")
+              .allMatches(block)
+              .map((RegExpMatch m) => m.group(1)!)
+              .toList();
+      String between(String start, String end) {
+        final int from = script.indexOf(start);
+        expect(from, isNonNegative, reason: start);
+        final int to = script.indexOf(end, from + start.length);
+        expect(to, isNonNegative, reason: end);
+        return script.substring(from, to);
+      }
+
+      final List<String> common = made(between('  unittests = [\n', '\n  if not is_windows():\n'));
+      final List<String> windows = made(
+        between('\n  if is_windows():\n    unittests += [\n', '\n  # These unit-tests'),
+      );
+      final List<String> notLinux = made(
+        between('\n  else:\n    flow_flags = ', '\n  build_name = '),
+      );
+      expect(common, hasLength(20));
+      expect(windows, hasLength(3));
+      expect(notLinux, <String>['flow_unittests']);
+      expect(runTestsEngineSuitesWindows, <String>[...common, ...windows, ...notLinux]);
+      // The common list is the head of every host's.
+      expect(runTestsEngineSuites.take(common.length), common);
+      expect(runTestsEngineSuitesMac.take(common.length), common);
+    });
+
+    test("a Windows build's engine type is its suite and its table's", () {
+      final String step = runTests('Host Tests for host_debug_test', 'engine');
+      final List<BuilderBuild> builds = builderBuilds(
+        configs(<String, String>{
+          'windows_host_engine_test.json':
+              '{"builds": [${build(r'ci\\host_debug_test', '--target-dir ci/host_debug_test --runtime-mode debug --no-lto --rbe', <String>['flutter:unittests'], tests: step)}]}',
+        }),
+      );
+      expect(builds.single.host, BuilderHost.windows);
+      expect(builds.single.testTypes, <String>['engine']);
+      const converted = <String, Set<String>>{
+        '//flutter': <String>{'unittests'},
+      };
+      // Three of the list are converted here: one of the common list, the
+      // Windows shell's, and flow_unittests; txt_unittests is Linux's.
+      const convertedTests = <String, Set<String>>{
+        '//flutter/fml': <String>{'fml_unittests'},
+        '//flutter/shell/platform/windows': <String>{'flutter_windows_unittests'},
+        '//flutter/flow': <String>{'flow_unittests'},
+        '//flutter/txt': <String>{'txt_unittests'},
+      };
+      final String buildFile = buildersBuildFile(builds, converted, convertedTests: convertedTests);
+      expect(
+        buildFile,
+        contains(r'''
+# ci\host_debug_test's tests: run_tests.py --type engine.
+# Not run, no Bazel test yet: assets_unittests (engine), '''),
+      );
+      expect(buildFile, isNot(contains("no list of a Windows host's suites")));
+      expect(buildFile, isNot(contains('txt_unittests')));
+      expect(buildFile, isNot(contains('shell_unittests (engine)')));
+      // A build whose name no other host has keeps it: no `windows_` before
+      // the suite's.
+      expect(
+        buildFile,
+        contains('''
+test_suite(
+    name = "host_debug_test_tests",
+    tags = ["manual"],
+    tests = [
+        "//engine/src/flutter/flow:flow_unittests",
+        "//engine/src/flutter/fml:fml_unittests",
+        "//engine/src/flutter/shell/platform/windows:flutter_windows_unittests",
+    ],
+)
+'''),
+      );
+      final builds2 =
+          (jsonDecode(buildersJson(builds, converted, convertedTests: convertedTests))
+                  as Map<String, Object?>)['builds']!
+              as Map<String, Object?>;
+      final tests =
+          ((builds2['windows']! as List<Object?>).single! as Map<String, Object?>)['tests']!
+              as Map<String, Object?>;
+      expect(tests['suite'], '//engine/src/flutter/ci/builders:host_debug_test_tests');
+      // The table keeps the script's order.
+      expect((tests['types']! as Map<String, Object?>)['engine'], <String>[
+        '//engine/src/flutter/fml:fml_unittests',
+        '//engine/src/flutter/shell/platform/windows:flutter_windows_unittests',
+        '//engine/src/flutter/flow:flow_unittests',
+      ]);
+      expect((tests['missing']! as List<Object?>).first, 'assets_unittests (engine)');
+      expect(tests['missing'], hasLength(21));
     });
 
     test(
@@ -13750,25 +13859,20 @@ test_suite(
             .map((RegExpMatch m) => m.group(1)!)
             .toSet();
         expect(made, hasLength(greaterThan(30)));
-        // Suites of the script's Windows branch alone: in neither table,
-        // which are the Linux and the Mac builders' (the Windows builder's
-        // file names its labels itself). The shell's has no Bazel build;
-        // the client wrapper's has, and goes through the runner like the
-        // rest.
-        const windowsOnly = <String>{
-          'client_wrapper_windows_unittests',
-          'flutter_windows_unittests',
-        };
-        const notConverted = <String>{'flutter_windows_unittests'};
-        expect(made, containsAll(windowsOnly));
+        // Suites of the script's Windows branch alone are a Windows host's
+        // table's: the Windows client wrapper's and the Windows shell's.
+        expect(
+          made.difference(<String>{...runTestsEngineSuites, ...runTestsEngineSuitesMac}),
+          <String>{'client_wrapper_windows_unittests', 'flutter_windows_unittests'},
+        );
         expect(
           made.difference(<String>{
             ...runTestsEngineSuites,
             ...runTestsEngineSuitesMac,
-            ...windowsOnly,
+            ...runTestsEngineSuitesWindows,
           }),
           isEmpty,
-          reason: 'run_tests.py makes tests of suites neither table names',
+          reason: 'run_tests.py makes tests of suites no table names',
         );
         // The script puts every one of them through gtest-parallel
         // (make_test's default flags are repeat_flags), and so do the Bazel
@@ -13777,9 +13881,7 @@ test_suite(
         final Set<String> throughTheRunner = gtestParallelSuites
             .map((String label) => label.split(':').last)
             .toSet();
-        expect(made.difference(notConverted).difference(throughTheRunner), <String>{
-          'framework_common_swift_unittests',
-        });
+        expect(made.difference(throughTheRunner), <String>{'framework_common_swift_unittests'});
       },
     );
 

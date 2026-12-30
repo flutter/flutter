@@ -538,7 +538,8 @@ const Map<String, String> checkoutScriptEmbedderApiTests = <String, String>{
 /// (run_cc_tests: the common list, the non-Windows additions, the Linux
 /// ones), by the executable's name, which is the GN target's; each is the
 /// converted test of that name. The test suite checks the list against the
-/// script. [runTestsEngineSuitesMac] is the Mac's.
+/// script. [runTestsEngineSuitesMac] is the Mac's,
+/// [runTestsEngineSuitesWindows] a Windows host's.
 const List<String> runTestsEngineSuites = <String>[
   'assets_unittests',
   'client_wrapper_glfw_unittests',
@@ -610,6 +611,38 @@ const List<String> runTestsEngineSuitesMac = <String>[
   'flutter_desktop_darwin_unittests',
   'impeller_unittests',
   'impeller_dart_unittests',
+];
+
+/// The executables run_tests.py's `engine` type runs on a Windows host
+/// (run_cc_tests: the common list, the three of its Windows branch --
+/// the accessibility library's suite, the Windows client wrapper's and the
+/// Windows shell's -- then flow_unittests without the golden test, as on
+/// every host but Linux), in the script's order.
+const List<String> runTestsEngineSuitesWindows = <String>[
+  'assets_unittests',
+  'client_wrapper_glfw_unittests',
+  'client_wrapper_unittests',
+  'common_cpp_core_unittests',
+  'common_cpp_unittests',
+  'dart_plugin_registrant_unittests',
+  'display_list_rendertests',
+  'display_list_unittests',
+  'embedder_a11y_unittests',
+  'embedder_proctable_unittests',
+  'embedder_unittests',
+  'fml_unittests',
+  'geometry_unittests',
+  'gpu_surface_unittests',
+  'gpu_unittests',
+  'no_dart_plugin_registrant_unittests',
+  'runtime_unittests',
+  'testing_unittests',
+  'tonic_unittests',
+  'ui_unittests',
+  'accessibility_unittests',
+  'client_wrapper_windows_unittests',
+  'flutter_windows_unittests',
+  'flow_unittests',
 ];
 
 /// The flags naming a platform the Bazel build has none for, as against
@@ -1635,7 +1668,8 @@ void _everythingInstallInto(StringBuffer out, BuilderBuild build) {
 
 /// The Bazel suites of a build's tests, by what the builder file runs: each
 /// run_tests.py type (`engine` resolved to the converted tests of
-/// [runTestsEngineSuites] or the Mac's; the others [runTestsTypeSuites]),
+/// [runTestsEngineSuites], the Mac's or a Windows host's; the others
+/// [runTestsTypeSuites]),
 /// the types run with the iOS embedder API (`embedderApiTypes`,
 /// [runTestsEmbedderApiTypeSuites]),
 /// the test executables a step runs from the build directory (`binaries`;
@@ -1694,13 +1728,14 @@ _testSuites(
       continue;
     }
     final labels = <String>[];
-    if (type == 'engine' && build.host == BuilderHost.windows) {
-      // run_tests.py runs another list on a Windows host, which has no
-      // counterpart here yet.
-      missing.add("the engine type (no list of a Windows host's suites yet)");
-    } else if (type == 'engine') {
-      for (final String name
-          in build.host == BuilderHost.mac ? runTestsEngineSuitesMac : runTestsEngineSuites) {
+    if (type == 'engine') {
+      // run_tests.py runs another list on each host.
+      final List<String> names = switch (build.host) {
+        BuilderHost.linux => runTestsEngineSuites,
+        BuilderHost.mac => runTestsEngineSuitesMac,
+        BuilderHost.windows => runTestsEngineSuitesWindows,
+      };
+      for (final name in names) {
         final String? label = _ninjaTargetLabel(name, convertedTests, build, packageConditions);
         if (label == null) {
           missing.add('$name (engine)');
@@ -1808,8 +1843,8 @@ String buildersBuildFile(
     ..writeln('# install is a batch file (build_defs/dist/install.bzl). A build with tests')
     ..writeln('# has a <name>_tests')
     ..writeln('# suite over the Bazel suites that stand for its run_tests.py types')
-    ..writeln('# (runTestsTypeSuites, runTestsEngineSuites and runTestsEngineSuitesMac in')
-    ..writeln('# builders.dart): `bazel test')
+    ..writeln("# (runTestsTypeSuites and runTestsEngineSuites with the Mac's and a Windows")
+    ..writeln("# host's lists, in builders.dart): `bazel test")
     ..writeln('# --config=<name> :<name>_tests` runs what the build runs, with its other test')
     ..writeln('# steps (scripts of the checkout) listed. The suites are manual: each stands')
     ..writeln('# for one builder, named; a wildcard run of the tree has the tests themselves.')

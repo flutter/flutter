@@ -4912,15 +4912,38 @@
         "ninja_targets_not_built": [],
         "ninja_targets_tested": [],
         "tests": {
-          "suite": null,
+          "suite": "//engine/src/flutter/ci/builders:windows_host_debug_test_tests",
           "types": {
-            "engine": []
+            "engine": [
+              "//engine/src/flutter/assets:assets_unittests",
+              "//engine/src/flutter/shell/platform/glfw/client_wrapper:client_wrapper_glfw_unittests",
+              "//engine/src/flutter/shell/platform/common/client_wrapper:client_wrapper_unittests",
+              "//engine/src/flutter/shell/platform/common:common_cpp_core_unittests",
+              "//engine/src/flutter/shell/platform/common:common_cpp_unittests",
+              "//engine/src/flutter/runtime:dart_plugin_registrant_unittests",
+              "//engine/src/flutter/display_list:display_list_rendertests",
+              "//engine/src/flutter/display_list:display_list_unittests",
+              "//engine/src/flutter/shell/platform/embedder:embedder_a11y_unittests",
+              "//engine/src/flutter/shell/platform/embedder:embedder_proctable_unittests",
+              "//engine/src/flutter/shell/platform/embedder:embedder_unittests",
+              "//engine/src/flutter/fml:fml_unittests",
+              "//engine/src/flutter/shell/geometry:geometry_unittests",
+              "//engine/src/flutter/shell/gpu:gpu_surface_unittests",
+              "//engine/src/flutter/lib/gpu:gpu_unittests",
+              "//engine/src/flutter/runtime:no_dart_plugin_registrant_unittests",
+              "//engine/src/flutter/runtime:runtime_unittests",
+              "//engine/src/flutter/testing:testing_unittests",
+              "//engine/src/flutter/third_party/tonic/tests:tonic_unittests",
+              "//engine/src/flutter/lib/ui:ui_unittests",
+              "//engine/src/flutter/third_party/accessibility:accessibility_unittests",
+              "//engine/src/flutter/shell/platform/windows/client_wrapper:client_wrapper_windows_unittests",
+              "//engine/src/flutter/shell/platform/windows:flutter_windows_unittests",
+              "//engine/src/flutter/flow:flow_unittests"
+            ]
           },
           "binaries": [],
           "scripts": [],
-          "missing": [
-            "the engine type (no list of a Windows host's suites yet)"
-          ]
+          "missing": []
         }
       },
       {
@@ -4945,7 +4968,32 @@
         "tests": {
           "suite": "//engine/src/flutter/ci/builders:windows_host_debug_unopt_tests",
           "types": {
-            "engine": [],
+            "engine": [
+              "//engine/src/flutter/assets:assets_unittests",
+              "//engine/src/flutter/shell/platform/glfw/client_wrapper:client_wrapper_glfw_unittests",
+              "//engine/src/flutter/shell/platform/common/client_wrapper:client_wrapper_unittests",
+              "//engine/src/flutter/shell/platform/common:common_cpp_core_unittests",
+              "//engine/src/flutter/shell/platform/common:common_cpp_unittests",
+              "//engine/src/flutter/runtime:dart_plugin_registrant_unittests",
+              "//engine/src/flutter/display_list:display_list_rendertests",
+              "//engine/src/flutter/display_list:display_list_unittests",
+              "//engine/src/flutter/shell/platform/embedder:embedder_a11y_unittests",
+              "//engine/src/flutter/shell/platform/embedder:embedder_proctable_unittests",
+              "//engine/src/flutter/shell/platform/embedder:embedder_unittests",
+              "//engine/src/flutter/fml:fml_unittests",
+              "//engine/src/flutter/shell/geometry:geometry_unittests",
+              "//engine/src/flutter/shell/gpu:gpu_surface_unittests",
+              "//engine/src/flutter/lib/gpu:gpu_unittests",
+              "//engine/src/flutter/runtime:no_dart_plugin_registrant_unittests",
+              "//engine/src/flutter/runtime:runtime_unittests",
+              "//engine/src/flutter/testing:testing_unittests",
+              "//engine/src/flutter/third_party/tonic/tests:tonic_unittests",
+              "//engine/src/flutter/lib/ui:ui_unittests",
+              "//engine/src/flutter/third_party/accessibility:accessibility_unittests",
+              "//engine/src/flutter/shell/platform/windows/client_wrapper:client_wrapper_windows_unittests",
+              "//engine/src/flutter/shell/platform/windows:flutter_windows_unittests",
+              "//engine/src/flutter/flow:flow_unittests"
+            ],
             "font-subset": [
               "//engine/src/flutter/tools/font_subset:font_subset_test"
             ]
@@ -4987,9 +5035,7 @@
             "//engine/src/flutter/build/bazel/toolchains/tests:windows_snapshot_library_test",
             "//build_defs:tests"
           ],
-          "missing": [
-            "the engine type (no list of a Windows host's suites yet)"
-          ]
+          "missing": []
         }
       },
       {

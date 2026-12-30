@@ -238,9 +238,10 @@ and `lib.unstripped/` (see the install section). A build with tests also gets a 
 Bazel suites that stand for its `run_tests.py` types (`dart` is the Dart
 tests under flutter_tester with the VM service's and the smoke test,
 `dart-host` the Dart packages' own, `benchmarks`, `font-subset`, and
-`engine` the 28 executables `run_cc_tests` runs on Linux, or the 34 on a
-Mac, each the converted test of that name -- `runTestsTypeSuites`,
-`runTestsEngineSuites` and `runTestsEngineSuitesMac` in `builders.dart`),
+`engine` the 28 executables `run_cc_tests` runs on Linux, the 34 on a Mac
+or the 24 on a Windows host, each the converted test of that name --
+`runTestsTypeSuites`, `runTestsEngineSuites` and its two siblings for the
+other hosts in `builders.dart`),
 with the build's other steps
 (the formatter, the linters, "Check generated Bazel files") listed as what
 they are, scripts of the checkout:
