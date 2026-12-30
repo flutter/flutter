@@ -1596,7 +1596,7 @@ void main() {
       final controller = ScrollController();
       addTearDown(controller.dispose);
       var spawned = false;
-      var disposed = false;
+      var deactivated = false;
 
       await tester.pumpWidget(
         Directionality(
@@ -1612,8 +1612,8 @@ void main() {
                 itemBuilder: (BuildContext context, int index) {
                   if (index == 0) {
                     return _LifecycleNotifierWidget(
-                      onDispose: () {
-                        disposed = true;
+                      onDeactivate: () {
+                        deactivated = true;
                         item1Relayout.notifyListeners();
                       },
                       child: CustomSingleChildLayout(
@@ -1645,7 +1645,7 @@ void main() {
         ),
       );
       expect(spawned, isFalse);
-      expect(disposed, isFalse);
+      expect(deactivated, isFalse);
 
       // Spawning item 2 dirties already-laid-out item 0.
       controller.jumpTo(60.0);
@@ -1653,10 +1653,73 @@ void main() {
       expect(spawned, isTrue);
       expect(tester.takeException(), isNull);
 
-      // Garbage-collecting item 0 dirties surviving item 1.
+      // Garbage-collecting item 0 dirties surviving item 1 synchronously in
+      // deactivate() during collectGarbage's layout callback.
       controller.jumpTo(120.0);
       await tester.pump();
-      expect(disposed, isTrue);
+      expect(deactivated, isTrue);
+      expect(tester.takeException(), isNull);
+      handle.dispose();
+    },
+  );
+
+  testWidgets(
+    'SliverList lays out lastChild when scrolling past all items dirties it during garbage collection',
+    (WidgetTester tester) async {
+      final SemanticsHandle handle = tester.ensureSemantics();
+      final lastChildRelayout = ChangeNotifier();
+      addTearDown(lastChildRelayout.dispose);
+      final controller = ScrollController();
+      addTearDown(controller.dispose);
+      var deactivated = false;
+
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: Center(
+            child: SizedBox(
+              width: 200.0,
+              height: 150.0,
+              child: CustomScrollView(
+                controller: controller,
+                cacheExtent: 0.0,
+                slivers: <Widget>[
+                  SliverCrossAxisGroup(
+                    slivers: <Widget>[
+                      const SliverToBoxAdapter(child: SizedBox(height: 1000.0)),
+                      SliverList.builder(
+                        itemCount: 2,
+                        itemBuilder: (BuildContext context, int index) {
+                          if (index == 0) {
+                            return _LifecycleNotifierWidget(
+                              onDeactivate: () {
+                                deactivated = true;
+                                lastChildRelayout.notifyListeners();
+                              },
+                              child: const SizedBox(height: 100.0, child: Text('Item 0')),
+                            );
+                          }
+                          return CustomSingleChildLayout(
+                            delegate: _FixedHeightRelayoutDelegate(lastChildRelayout),
+                            child: const Text('Item 1'),
+                          );
+                        },
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+      expect(deactivated, isFalse);
+
+      // Scroll past both items (total height 200) so SliverList takes its
+      // leadingGarbage == childCount early-return path while keeping Item 1.
+      controller.jumpTo(300.0);
+      await tester.pump();
+      expect(deactivated, isTrue);
       expect(tester.takeException(), isNull);
       handle.dispose();
     },
@@ -1787,10 +1850,10 @@ class _RenderTestScrollOffsetCorrectionFillViewport extends RenderSliverFillView
 }
 
 class _LifecycleNotifierWidget extends StatefulWidget {
-  const _LifecycleNotifierWidget({this.onInit, this.onDispose, required this.child});
+  const _LifecycleNotifierWidget({this.onInit, this.onDeactivate, required this.child});
 
   final VoidCallback? onInit;
-  final VoidCallback? onDispose;
+  final VoidCallback? onDeactivate;
   final Widget child;
 
   @override
@@ -1805,9 +1868,9 @@ class _LifecycleNotifierWidgetState extends State<_LifecycleNotifierWidget> {
   }
 
   @override
-  void dispose() {
-    widget.onDispose?.call();
-    super.dispose();
+  void deactivate() {
+    widget.onDeactivate?.call();
+    super.deactivate();
   }
 
   @override

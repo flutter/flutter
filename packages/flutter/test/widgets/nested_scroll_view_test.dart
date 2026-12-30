@@ -3134,7 +3134,7 @@ void main() {
     };
     await tester.pumpWidget(buildApp());
     FlutterError.onError = oldHandler;
-    expect(exceptions.length, 4);
+    expect(exceptions.length, 3);
     expect(exceptions[0], isAssertionError);
     expect(
       (exceptions[0] as AssertionError).message,
