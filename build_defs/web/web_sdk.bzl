@@ -37,6 +37,7 @@ GN template does.
 """
 
 load("@host_platform//:host.bzl", "HOST_DART_SDK")
+load("//build_defs/dart:prebuilt_sdk.bzl", "sdk_dart")
 load("//build_defs/gn:build_directory.bzl", "BuildDirectoryInfo", "build_directory_path")
 
 # BUILD.gn's web_engine_libraries: the targets whose outputs assemble
@@ -79,9 +80,9 @@ def _sdk_rewriter_impl(ctx):
         outputs.append(api)
     stamp = ctx.actions.declare_file(ctx.label.name + ".stamp")
     depfile = ctx.actions.declare_file(ctx.label.name + ".d")
-    dart = [f for f in ctx.files._sdk if f.basename == "dart" and f.dirname.endswith("/bin")]
-    if len(dart) != 1:
-        fail("%s: the SDK filegroup must hold one bin/dart, holds %s" % (ctx.label, dart))
+    dart = sdk_dart(ctx.files._sdk)
+    if dart == None:
+        fail("%s: the SDK filegroup must hold one bin/dart (bin/dart.exe in a Windows host's)" % ctx.label)
     args = ctx.actions.args()
     args.add("--packages=" + ctx.file.package_config.path)
     args.add(ctx.file._script)
@@ -106,7 +107,7 @@ def _sdk_rewriter_impl(ctx):
     if api:
         args.add("--api-file=" + ctx.file.api_file.path)
     ctx.actions.run(
-        executable = dart[0],
+        executable = dart,
         arguments = [args],
         inputs = depset(
             ctx.files.srcs + ([ctx.file.api_file] if api else []) + [ctx.file._script, ctx.file.package_config],

@@ -72,6 +72,7 @@ the engine's CI steps run; `Linux linux_unopt` runs it
 | `cc/` | `windows_resource.bzl` | `windows_resource`: a resource script (`.rc`) compiled to a `.res` for a Windows link, as GN's `rc` tool compiles a target's -- there with the Windows SDK's `rc.exe`, here with the cc toolchain's compiler as the preprocessor and `llvm-rc` (`toolchains:llvm_rc`) on what it writes, programs the clang package has on every host that builds for Windows. `//build_defs/cc:windows_resource_test` holds the two programs' arguments. |
 | `config/` | `platforms.bzl` | A platform and its runtime modes: one output directory per mode, as GN has one build directory per mode. |
 | `dart/` | `flutter_snapshot.bzl` | GN's `flutter_snapshot` template: a Flutter app's kernel and snapshot. |
+| `dart/` | `prebuilt_sdk.bzl` | `sdk_dart`: the prebuilt Dart SDK's `dart` among the SDK's files -- `bin/dart`, in a Windows host's SDK `bin/dart.exe` -- for a rule that runs a script under it (`sdk_rewriter`). |
 | `dist/` | `everything.bzl` | GN's default target -- everything the root group lays out -- as the contents of an install or a local engine. |
 | `dist/` | `framework.bzl, assemble_bundle.py, xcframework.py` | A macOS framework bundle's symlinks (GN's action over `package_framework.py`), a bundle assembled as a directory, and `create_xcframework.py` run over it. |
 | `dist/` | `universal.bzl, universal.py` | The recipe's universal Apple artifacts as one target each: a split transition over the builds they join, then the recipe's generator script. |

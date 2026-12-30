@@ -16,6 +16,7 @@ load("@bazel_skylib//rules:common_settings.bzl", "bool_flag", "string_flag")
 load(":dart_test.bzl", "dart_test_runner")
 load(":dart_test_tags_test.bzl", "dart_test_tags_test_suite")
 load(":flutter_snapshot_test.bzl", "flutter_snapshot_test_suite")
+load(":prebuilt_sdk_test.bzl", "prebuilt_sdk_test_suite")
 load(":pub.bzl", "pub_package_config")
 
 package(default_visibility = ["//visibility:public"])
@@ -99,3 +100,7 @@ dart_test_tags_test_suite(name = "dart_test_tags_test")
 # flutter_snapshot.bzl's unit test: the command that makes an object of a
 # Windows snapshot's assembly, GN's word for word.
 flutter_snapshot_test_suite(name = "flutter_snapshot_test")
+
+# prebuilt_sdk.bzl's unit test: the prebuilt SDK's dart among the SDK's
+# files, as a Linux or a Mac host has it and as a Windows host does.
+prebuilt_sdk_test_suite(name = "prebuilt_sdk_test")
