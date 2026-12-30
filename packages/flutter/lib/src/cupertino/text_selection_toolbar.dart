@@ -1038,12 +1038,6 @@ class _RenderCupertinoTextSelectionToolbarItems extends RenderBox
   @override
   void performLayout() {
     if (firstChild == null) {
-      if (_backButton != null) {
-        (_backButton!.parentData! as ToolbarItemsParentData).shouldPaint = false;
-      }
-      if (_nextButton != null) {
-        (_nextButton!.parentData! as ToolbarItemsParentData).shouldPaint = false;
-      }
       size = constraints.smallest;
       return;
     }
@@ -1286,9 +1280,6 @@ class _RenderCupertinoTextSelectionToolbarItems extends RenderBox
   // Visit only the children that should be painted.
   @override
   void visitChildrenForSemantics(RenderObjectVisitor visitor) {
-    if (firstChild == null) {
-      return;
-    }
     visitChildren((RenderObject renderObjectChild) {
       final child = renderObjectChild as RenderBox;
       final childParentData = child.parentData! as ToolbarItemsParentData;
