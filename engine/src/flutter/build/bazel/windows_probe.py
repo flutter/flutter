@@ -68,6 +68,14 @@ has for the build's run_tests.py types and, built and not run, everything:
 what `ninja` with no target builds there. What Bazel says of each label is
 in the report.
 
+Then that build's install (the stage `install`). The build names no ninja
+target, so under Bazel its `ninja` runs the install of everything into the
+build directory -- which on this machine is GN's, just built. The stage lays
+it into a directory of its own: the build found by the builder file's flags
+as tools/gn --bazel finds it, the directory's two files written by that
+script's own function, ninja run over it as the recipe runs it. Then what
+was laid is counted and its paths are held against GN's directory.
+
 Then the resources of a DLL both builds made (RESOURCE_DLLS): what GN's
 toolchain compiled into it with the Windows SDK's resource compiler, beside
 what this build's rule did with llvm-rc, resource by resource.
@@ -2324,6 +2332,248 @@ def steps(probe):
       end_servers(probe, output_root)
 
 
+# The install of the builder's own build, for as long as the builder file
+# gives the build to GN (OWN_BUILD). The build names no ninja target, so its
+# install is the install of everything (build_defs/dist/everything.bzl), and
+# under Bazel the builder's `ninja` would run it into out/<the build's
+# directory> -- which on this machine is GN's, built by the task's own build
+# step. So the stage lays it into a directory of the probe's
+# (OWN_INSTALL_ROOT, in the place of engine/src): the build as tools/gn
+# --bazel would find it, by the builder file's flags (bazel_ci.match_build);
+# the directory's two files as that script writes them
+# (bazel_ci.write_build_directory); and ninja over the directory, which runs
+# the one edge, `bazel_ci.py install`. tools/gn itself is not run: what it
+# does for a build besides is read its arguments, as it does for every
+# Windows build that is Bazel's already. Then the stage counts what the
+# install laid and holds the paths against GN's directory: the contents are
+# GN's default target as it was read for a Windows host, and no Windows
+# machine had laid them.
+OWN_INSTALL_ROOT = 'own'
+
+# Seconds for ninja's one edge: Bazel's start and analysis, whatever of
+# everything the stage before did not leave built, and the copies.
+OWN_INSTALL_LIMIT_SECS = 10 * 60
+
+# The files of such a directory that are tools/gn --bazel's and ninja's own,
+# not the install's (bazel_ci.NINJA_FILE, BAZEL_JSON and STAMP; ninja's two
+# logs).
+OWN_INSTALL_OWN_FILES = (
+    'build.ninja', 'bazel.json', 'bazel_install.stamp', '.ninja_log', '.ninja_deps'
+)
+
+# How many of the paths that GN's directory lacks the report names; the
+# logs directory gets all of them as a file.
+OWN_INSTALL_SHOWN = 20
+
+# The longest path Windows opens for a program that has not been told of
+# longer ones: MAX_PATH, 260, less the character that ends a path.
+OWN_INSTALL_LONGEST_PATH = 259
+
+
+def own_install_build(engine_src):
+  """The builder's own build as tools/gn --bazel would find it, and the flags it is found by.
+
+  The table's build of the name (OWN_BUILD), matched by its own flags as
+  the recipe would hand them to tools/gn -- in a presubmit with --no-lto
+  after flags that lack it -- so that it comes with the options the match
+  adds and is refused where tools/gn would refuse it
+  (bazel_ci.match_build): without a configuration, or without an install.
+  Without a trial the build is None and the second value says why: the
+  table is not read or has not the one build, the match refuses it, or its
+  flags are a Bazel build's already -- the builder then lays the install
+  itself.
+  """
+  try:
+    import bazel_ci  # pylint: disable=import-outside-toplevel
+    builds = bazel_ci.load_builds(engine_src, 'windows')
+    named = [build for build in builds if build.get('name') == OWN_BUILD]
+    if len(named) != 1:
+      return None, 'the table has %d builds named %s' % (len(named), OWN_BUILD)
+    flags = [str(flag) for flag in named[0].get('gn') or []]
+    if '--bazel' in flags:
+      return None, '%s is a Bazel build already' % OWN_BUILD
+    if bazel_ci.luci_realm() == bazel_ci.TRY_REALM and bazel_ci.NO_LTO_FLAG not in flags:
+      flags.append(bazel_ci.NO_LTO_FLAG)
+    return bazel_ci.match_build(builds, flags), flags
+  except Exception as error:  # pylint: disable=broad-except
+    return None, bounded('%s: %s' % (type(error).__name__, error))
+
+
+def own_install_command(ninja, directory):
+  """ninja over a build directory with no target, as the recipe runs it for such a build."""
+  return [ninja, '-C', directory]
+
+
+def installed_count(path):
+  """The count in an install's last word of itself, `<n> files into <directory>`, or None.
+
+  `path` is the file with the output of the command that ran the install.
+  """
+  try:
+    with open(path, encoding='utf-8', errors='replace') as stream:
+      counts = re.findall(r'^(\d+) files into ', stream.read(), re.M)
+  except OSError:
+    return None
+  return int(counts[-1]) if counts else None
+
+
+def tree_files(directory):
+  """What is under a directory: its files' sizes by their paths below it, and the links' paths.
+
+  The paths have forward slashes. A link -- a symbolic one, or a reparse
+  point, as a junction is -- is named and not followed.
+  """
+  files = {}
+  links = []
+  pending = ['']
+  while pending:
+    below = pending.pop()
+    try:
+      names = sorted(os.listdir(os.path.join(directory, *below.split('/'))))
+    except OSError:
+      continue
+    for name in names:
+      path = below + '/' + name if below else name
+      full = os.path.join(directory, *path.split('/'))
+      if link_kind(full):
+        links.append(path)
+      elif os.path.isdir(full):
+        pending.append(path)
+      else:
+        try:
+          files[path] = os.path.getsize(full)
+        except OSError:
+          files[path] = -1
+  return files, sorted(links)
+
+
+def held_against_directory(laid, directory):
+  """What of `laid` a directory has: the paths it has too, those of the same size, the rest.
+
+  `laid` is sizes by path. Three sorted lists: the paths the directory has,
+  those of them whose file there has the same size, and the paths it lacks.
+  """
+  there, same, lacking = [], [], []
+  for path in sorted(laid):
+    full = os.path.join(directory, *path.split('/'))
+    if not os.path.lexists(full):
+      lacking.append(path)
+      continue
+    there.append(path)
+    try:
+      if os.path.getsize(full) == laid[path]:
+        same.append(path)
+    except OSError:
+      pass
+  return there, same, lacking
+
+
+def own_install_report(probe, laid, links, build_directory, variant):
+  """Says what the install laid, and holds its paths against GN's directory out/<variant>."""
+  megabytes = sum(size for size in laid.values() if size > 0) / (1024.0 * 1024.0)
+  probe.say(
+      'own install: %d file(s) laid, %.1f MB in all; %d link(s)' %
+      (len(laid), megabytes, len(links))
+  )
+  for path in links[:OWN_INSTALL_SHOWN]:
+    probe.say('   a link: %s' % bounded(path))
+  probe.keep(
+      'own_install_laid.txt', ''.join('%12d %s\n' % (laid[path], path) for path in sorted(laid))
+  )
+  if laid:
+    longest = max(sorted(laid), key=len)
+    # In the builder's own directory the path stands after engine/src's.
+    whole = len(os.path.join(probe.engine_src, 'out', *build_directory.split('/'))
+               ) + 1 + len(longest)
+    probe.say(
+        'own install: the longest path below the directory has %d characters, %d in the '
+        "builder's own out/%s%s" % (
+            len(longest), whole, build_directory,
+            ': MORE THAN %d' % OWN_INSTALL_LONGEST_PATH if whole > OWN_INSTALL_LONGEST_PATH else ''
+        )
+    )
+    probe.say('   the longest: %s' % bounded(longest))
+  of_gn = os.path.join(probe.engine_src, 'out', *variant.split('/'))
+  if not os.path.isdir(of_gn):
+    probe.say("own install: GN's out/%s is not there: the paths are held against nothing" % variant)
+    return
+  there, same, lacking = held_against_directory(laid, of_gn)
+  probe.say(
+      "own install: %d of the %d path(s) are in GN's out/%s too, %d of them with GN's size; "
+      '%d are not there' % (len(there), len(laid), variant, len(same), len(lacking))
+  )
+  for path in lacking[:OWN_INSTALL_SHOWN]:
+    probe.say("   not in GN's: %s" % bounded(path))
+  if len(lacking) > OWN_INSTALL_SHOWN:
+    probe.say('   ... and %d more' % (len(lacking) - OWN_INSTALL_SHOWN))
+  if lacking:
+    probe.keep('own_install_not_in_gn.txt', ''.join(path + '\n' for path in lacking))
+
+
+def own_install(probe, variant):
+  """The install of the builder's own build, laid into a directory of the probe's.
+
+  `variant` is GN's build directory under out/, which the paths are held
+  against and which stays as it is. The directory the install is laid
+  into is the build's own name under a root of the probe's, and is removed
+  again. A build that was ended at its limit could not shut its server
+  down, which is done for it (bazel_ci.end_server, a Windows bot's).
+  """
+  build, flags = own_install_build(probe.engine_src)
+  if build is None:
+    probe.say('own install: not tried: %s' % flags)
+    return
+  import bazel_ci  # pylint: disable=import-outside-toplevel
+  ninja = find_ninja(probe.engine_src)
+  if not ninja:
+    probe.say('own install: not tried: no ninja in the checkout or on PATH')
+    return
+  build_directory = build.get('build_directory') or variant
+  root = os.path.join(probe.scratch, OWN_INSTALL_ROOT)
+  directory = os.path.join(root, 'out', *build_directory.split('/'))
+  probe.say(
+      "own install: %s, the install of %s, into a directory of the probe's" %
+      (build['install'], OWN_BUILD)
+  )
+  probe.say('own install: found as tools/gn --bazel finds it, by the flags %s' % ' '.join(flags))
+  if build.get('options'):
+    probe.say('own install: with %s' % ' '.join(build['options']))
+  try:
+    written = bazel_ci.write_build_directory(
+        probe.engine_src, build, directory, bazel_ci.find_bazelisk(probe.engine_src),
+        bazel_ci.rbe_flag(flags)
+    )
+    probe.say(
+        'own install: the directory has %s' % ', '.join(os.path.basename(path) for path in written)
+    )
+    try:
+      verdict, output = probe.run(
+          'own_install',
+          own_install_command(ninja, directory),
+          OWN_INSTALL_LIMIT_SECS,
+          cwd=probe.engine_src,
+          show=STEP_LINES,
+          hide=hidden(workers_platform(probe.engine_src))
+      )
+    finally:
+      description = bazel_ci.read_build_directory(directory)
+      if description is not None:
+        bazel_ci.end_server(description)
+    probe.say('own install: %s%s' % (verdict, status_note(verdict)))
+    count = installed_count(output)
+    if count is not None:
+      probe.say("own install: the install's own count: %d file(s)" % count)
+    files, links = tree_files(directory)
+    laid = {path: size for path, size in files.items() if path not in OWN_INSTALL_OWN_FILES}
+    own_install_report(probe, laid, links, build_directory, variant)
+  finally:
+    remove_tree(root)
+    probe.say(
+        'own install: the directory %s' %
+        ('is still there' if os.path.lexists(root) else 'is removed again')
+    )
+
+
 # The DLLs whose resources are read, as GN's build has them and as the
 # builder's Bazel steps left them: the file's name in GN's build directory,
 # and its place under a configuration's `bin` in Bazel's output. GN's
@@ -3051,6 +3301,7 @@ def main(argv):
       ('gn', gn_build, (probe, arguments.variant)),
       ('bazel', bazel, (probe, home)),
       ('steps', steps, (probe,)),
+      ('install', own_install, (probe, arguments.variant)),
       ('resources', dll_resources, (probe, arguments.variant)),
       ('artifacts', artifacts, (probe, arguments.variant)),
       ('converter', converter, (probe,)),

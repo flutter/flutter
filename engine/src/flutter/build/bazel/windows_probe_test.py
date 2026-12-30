@@ -1378,6 +1378,362 @@ class OwnBuildTest(StepsTestCase):
     self.assertEqual(types, [','.join(windows_probe.OWN_BUILD_TYPES)])
 
 
+# The builder's own build as the table has it while the builder file gives
+# it to GN, with the install the converter gives a build of everything: what
+# tools/gn --bazel reads of a build (bazel_ci.match_build and
+# write_build_directory).
+OWN_BUILD_INSTALLED = {
+    **OWN_BUILD,
+    'build_directory': 'ci/host_debug_unopt',
+    'unsupported': [],
+    'install': '//engine/src/flutter/ci/builders:windows_host_debug_unopt',
+    'ninja_targets': [],
+    'ninja_targets_not_built': [],
+}
+
+# A stand-in for ninja over the directory. It records the directory and the
+# two files it finds there, lays four files as an install would -- three of
+# them under directories -- and one of ninja's own, says what an install
+# says at its end, and ends with the status the test names.
+INSTALL_STAND_IN = """import json
+import os
+import sys
+
+directory = sys.argv[1]
+with open(os.path.join(directory, 'bazel.json'), encoding='utf-8') as stream:
+  description = json.load(stream)
+with open(os.path.join(directory, 'build.ninja'), encoding='utf-8') as stream:
+  ninja = stream.read()
+with open(os.environ['WINDOWS_PROBE_TEST_RECORD'], 'a', encoding='utf-8') as record:
+  found = {'directory': directory, 'description': description, 'ninja': ninja}
+  record.write(json.dumps(found) + '\\n')
+laid = {
+    'flutter_windows.dll': 'a' * 10,
+    'dart-sdk/bin/dart.exe': 'b' * 20,
+    'dart-sdk/version': 'c',
+    'gen/only_bazel.txt': 'd',
+}
+for path, text in laid.items():
+  full = os.path.join(directory, *path.split('/'))
+  os.makedirs(os.path.dirname(full), exist_ok=True)
+  with open(full, 'w', encoding='utf-8') as stream:
+    stream.write(text)
+with open(os.path.join(directory, '.ninja_log'), 'w', encoding='utf-8') as stream:
+  stream.write('# ninja log v6')
+print('%d files into %s' % (len(laid), directory))
+sys.exit(int(os.environ.get('WINDOWS_PROBE_TEST_INSTALL_STATUS', '0')))
+"""
+
+
+# New with the stage they test, and on a Windows machine a case is new as a
+# file is: a Windows host skips these. The stage itself runs there, in the
+# probe, where it can fail nothing; these would run in a step that can.
+@unittest.skipIf(
+    windows_probe.IS_WINDOWS, 'the stage runs on a Windows machine before its tests do'
+)
+class OwnInstallTest(StepsTestCase):
+  """The install of the builder's own build: how it is found, where it is laid, what is said."""
+
+  INSTALL = '//engine/src/flutter/ci/builders:windows_host_debug_unopt'
+  LTO_OFF = '--//engine/src/flutter/build/bazel:lto=false'
+
+  def setUp(self):
+    super().setUp()
+    import bazel_ci  # pylint: disable=import-outside-toplevel
+    # The probe is a Windows bot's script: what bazel_ci.py says of the host
+    # is a Windows host's word here, on every host. No server is shut down
+    # for a test.
+    windows = unittest.mock.patch.object(bazel_ci, 'on_windows', return_value=True)
+    windows.start()
+    self.addCleanup(windows.stop)
+    shutdown = unittest.mock.patch.object(bazel_ci, 'end_server', return_value=None)
+    self.end_server = shutdown.start()
+    self.addCleanup(shutdown.stop)
+    # A checkout has bazelisk where DEPS puts it.
+    bazelisk = os.path.join(self.engine_src, 'flutter', 'third_party', 'bazelisk', 'bazelisk')
+    os.makedirs(os.path.dirname(bazelisk))
+    with open(bazelisk, 'w', encoding='utf-8') as stream:
+      stream.write('no program')
+    self.stand_in = os.path.join(self.directory, 'ninja_stand_in.py')
+    with open(self.stand_in, 'w', encoding='utf-8') as stream:
+      stream.write(INSTALL_STAND_IN)
+    self.of_gn = os.path.join(self.engine_src, 'out', 'ci', 'host_debug_unopt')
+
+  @staticmethod
+  def realm(name=None):
+    """The LUCI realm the module is told of: none, unless a test names one."""
+    import bazel_ci  # pylint: disable=import-outside-toplevel
+    return unittest.mock.patch.object(bazel_ci, 'luci_realm', return_value=name)
+
+  def lay_gn(self, files):
+    """GN's build directory with `files`, texts by their paths."""
+    for path, text in files.items():
+      full = os.path.join(self.of_gn, *path.split('/'))
+      os.makedirs(os.path.dirname(full), exist_ok=True)
+      with open(full, 'w', encoding='utf-8') as stream:
+        stream.write(text)
+
+  def stage(self, realm=None, ninja="the checkout's ninja"):
+    """Runs the stage with the stand-in for ninja's command; the probe."""
+    probe = self.probe()
+    command = lambda _, directory: [sys.executable, self.stand_in, directory]
+    with unittest.mock.patch.object(windows_probe, 'own_install_command', side_effect=command), \
+         unittest.mock.patch.object(windows_probe, 'find_ninja', return_value=ninja), \
+         self.realm(realm):
+      probe.stage('install', windows_probe.own_install, probe, 'ci/host_debug_unopt')
+    return probe
+
+  def kept(self, name):
+    """A file the stage kept in the logs directory, or None."""
+    try:
+      with open(os.path.join(self.logs, windows_probe.PREFIX + name), encoding='utf-8') as stream:
+        return stream.read()
+    except OSError:
+      return None
+
+  def test_the_build_is_found_by_the_builder_s_flags(self):
+    lay_table(self.engine_src, [OWN_BUILD_INSTALLED])
+    # No presubmit: the file's flags as they are, and no option of the match.
+    with self.realm():
+      build, flags = windows_probe.own_install_build(self.engine_src)
+    self.assertEqual(flags, OWN_BUILD['gn'])
+    self.assertEqual(build['install'], self.INSTALL)
+    self.assertEqual(build['config'], 'windows_host_debug_unopt')
+    self.assertEqual(build['options'], [])
+    # A presubmit: the recipe puts --no-lto after the flags, which lack it,
+    # and tools/gn's match turns the optimization off.
+    with self.realm('flutter:try'):
+      build, flags = windows_probe.own_install_build(self.engine_src)
+    self.assertEqual(flags, OWN_BUILD['gn'] + ['--no-lto'])
+    self.assertEqual(build['options'], [self.LTO_OFF])
+    # A build that says --no-lto itself is found by its flags as they are.
+    lay_table(self.engine_src, [{**OWN_BUILD_INSTALLED, 'gn': OWN_BUILD['gn'] + ['--no-lto']}])
+    with self.realm('flutter:try'):
+      build, flags = windows_probe.own_install_build(self.engine_src)
+    self.assertEqual(flags, OWN_BUILD['gn'] + ['--no-lto'])
+    self.assertEqual(build['options'], [])
+
+  def test_no_install_without_the_build_or_what_tools_gn_needs(self):
+    # No table at all.
+    with self.realm():
+      build, why = windows_probe.own_install_build(self.engine_src)
+    self.assertIsNone(build)
+    self.assertIn('builds.json', why)
+    bazels = OWN_BUILD['gn'][:-1] + ['--no-rbe', '--bazel', '--bazel-rbe']
+    cases = (
+        ([], 'the table has 0 builds named ci\\host_debug_unopt'),
+        ([OWN_BUILD_INSTALLED, OWN_BUILD_INSTALLED], 'the table has 2 builds named'),
+        # The builder file has given the build to Bazel: the builder lays
+        # the install itself.
+        ([{**OWN_BUILD_INSTALLED, 'gn': bazels}], 'is a Bazel build already'),
+        # What tools/gn --bazel refuses: a build without an install -- the
+        # table before the converter gave this build one -- or without a
+        # configuration.
+        ([{**OWN_BUILD_INSTALLED, 'install': None}], 'has no install target'),
+        ([{**OWN_BUILD_INSTALLED, 'config': None,
+           'unsupported': ['--fancy']}], 'has no Bazel configuration: --fancy'),
+    )
+    for builds, reason in cases:
+      with self.subTest(reason):
+        lay_table(self.engine_src, builds)
+        with self.realm():
+          build, why = windows_probe.own_install_build(self.engine_src)
+        self.assertIsNone(build)
+        self.assertIn(reason, why)
+        self.stage()
+        self.assertIn('own install: not tried: ', self.report())
+        self.assertNotIn('EXCEPTION', self.report())
+    self.assertEqual(self.starts(), [])
+
+  def test_ninja_runs_over_the_directory_and_names_no_target(self):
+    self.assertEqual(
+        windows_probe.own_install_command('ninja.exe', 'a directory'),
+        ['ninja.exe', '-C', 'a directory']
+    )
+
+  def test_no_install_without_ninja(self):
+    lay_table(self.engine_src, [OWN_BUILD_INSTALLED])
+    self.stage(ninja=None)
+    self.assertIn('own install: not tried: no ninja in the checkout or on PATH\n', self.report())
+    self.assertEqual(self.starts(), [])
+
+  def test_the_install_is_laid_apart_and_held_against_gns(self):
+    lay_table(self.engine_src, [OWN_BUILD_INSTALLED])
+    # GN's directory: two of the install's paths, one of them with the
+    # install's size, and a file the install does not lay.
+    self.lay_gn({
+        'flutter_windows.dll': 'g' * 10, 'dart-sdk/bin/dart.exe': 'g' * 21, 'args.gn': 'x'
+    })
+    before, _ = windows_probe.tree_files(self.of_gn)
+    probe = self.stage('flutter:try')
+    report = self.report()
+    self.assertNotIn('EXCEPTION', report)
+    self.assertIn(
+        'own install: %s, the install of ci\\host_debug_unopt, into a directory of the '
+        "probe's\n" % self.INSTALL, report
+    )
+    self.assertIn(
+        'own install: found as tools/gn --bazel finds it, by the flags --target-dir '
+        'ci/host_debug_unopt --runtime-mode debug --unoptimized --rbe --no-lto\n', report
+    )
+    self.assertIn('own install: with %s\n' % self.LTO_OFF, report)
+    self.assertIn('own install: the directory has build.ninja, bazel.json\n', report)
+    self.assertIn('-- own_install: exit 0', report)
+    self.assertIn('own install: exit 0\n', report)
+    self.assertIn("own install: the install's own count: 4 file(s)\n", report)
+    # ninja's own log is no file of the install.
+    self.assertIn('own install: 4 file(s) laid, 0.0 MB in all; 0 link(s)\n', report)
+    whole = len(self.of_gn) + 1 + len('dart-sdk/bin/dart.exe')
+    self.assertIn(
+        'own install: the longest path below the directory has 21 characters, %d in the '
+        "builder's own out/ci/host_debug_unopt\n" % whole, report
+    )
+    self.assertIn('   the longest: dart-sdk/bin/dart.exe\n', report)
+    self.assertIn(
+        "own install: 2 of the 4 path(s) are in GN's out/ci/host_debug_unopt too, 1 of them "
+        "with GN's size; 2 are not there\n", report
+    )
+    self.assertIn("   not in GN's: dart-sdk/version\n   not in GN's: gen/only_bazel.txt\n", report)
+    self.assertEqual(
+        self.kept('own_install_not_in_gn.txt'), 'dart-sdk/version\ngen/only_bazel.txt\n'
+    )
+    self.assertEqual(
+        self.kept('own_install_laid.txt').splitlines(), [
+            '          20 dart-sdk/bin/dart.exe', '           1 dart-sdk/version',
+            '          10 flutter_windows.dll', '           1 gen/only_bazel.txt'
+        ]
+    )
+    # The directory was the probe's own, written as tools/gn --bazel writes
+    # one: the build's configuration and install, the match's option, the
+    # workers for a build whose file says --rbe, and ninja's one edge.
+    starts = self.starts()
+    self.assertEqual(len(starts), 1)
+    directory = starts[0]['directory']
+    self.assertEqual(directory, os.path.join(probe.scratch, 'own', 'out', 'ci', 'host_debug_unopt'))
+    description = starts[0]['description']
+    self.assertEqual(description['install'], self.INSTALL)
+    self.assertEqual(description['config'], 'windows_host_debug_unopt')
+    self.assertEqual(description['options'], [self.LTO_OFF])
+    self.assertEqual(description['out_dir'], directory)
+    self.assertIn('--config=rbe_win', description['build_options'])
+    self.assertIn('build bazel_install.stamp: bazel_install\n', starts[0]['ninja'])
+    self.assertIn('default bazel_install.stamp\n', starts[0]['ninja'])
+    # It is removed again, and GN's directory is as it was.
+    self.assertIn('own install: the directory is removed again\n', report)
+    self.assertFalse(os.path.lexists(os.path.join(probe.scratch, 'own')))
+    self.assertEqual(windows_probe.tree_files(self.of_gn)[0], before)
+    # A build that ended has shut its own server down; the stage asks all
+    # the same, as it must after one that was cut off.
+    self.end_server.assert_called_once()
+    self.assertEqual(self.end_server.call_args[0][0]['out_dir'], directory)
+
+  def test_an_install_that_fails_is_lines_of_the_report(self):
+    lay_table(self.engine_src, [OWN_BUILD_INSTALLED])
+    self.addCleanup(os.environ.pop, 'WINDOWS_PROBE_TEST_INSTALL_STATUS', None)
+    os.environ['WINDOWS_PROBE_TEST_INSTALL_STATUS'] = '1'
+    probe = self.stage()
+    report = self.report()
+    self.assertNotIn('EXCEPTION', report)
+    self.assertIn('-- own_install: exit 1', report)
+    self.assertIn('own install: exit 1\n', report)
+    # What it laid before it failed is counted all the same; GN's directory
+    # is not there, here.
+    self.assertIn('own install: 4 file(s) laid', report)
+    self.assertIn(
+        "own install: GN's out/ci/host_debug_unopt is not there: the paths are held against "
+        'nothing\n', report
+    )
+    self.assertIn('own install: the directory is removed again\n', report)
+    self.assertFalse(os.path.lexists(os.path.join(probe.scratch, 'own')))
+    self.assertEqual([name.strip() for name, _, _ in probe.results], ['own_install', 'install'])
+
+  def test_a_path_too_long_for_the_builder_s_directory_is_said(self):
+    lay_table(self.engine_src, [OWN_BUILD_INSTALLED])
+    whole = len(self.of_gn) + 1 + len('dart-sdk/bin/dart.exe')
+    with unittest.mock.patch.object(windows_probe, 'OWN_INSTALL_LONGEST_PATH', whole - 1):
+      self.stage()
+    self.assertIn(
+        "%d in the builder's own out/ci/host_debug_unopt: MORE THAN %d\n" % (whole, whole - 1),
+        self.report()
+    )
+    # A path of exactly that length is one Windows takes.
+    with unittest.mock.patch.object(windows_probe, 'OWN_INSTALL_LONGEST_PATH', whole):
+      self.stage()
+    self.assertIn("%d in the builder's own out/ci/host_debug_unopt\n" % whole, self.report())
+    self.assertNotIn('MORE THAN', self.report())
+
+  def test_more_paths_than_the_report_names(self):
+    lay_table(self.engine_src, [OWN_BUILD_INSTALLED])
+    self.lay_gn({'args.gn': 'x'})
+    with unittest.mock.patch.object(windows_probe, 'OWN_INSTALL_SHOWN', 3):
+      self.stage()
+    report = self.report()
+    self.assertIn('4 are not there\n', report)
+    self.assertEqual(report.count("   not in GN's: "), 3)
+    self.assertIn('   ... and 1 more\n', report)
+    self.assertEqual(len(self.kept('own_install_not_in_gn.txt').splitlines()), 4)
+
+  def test_the_files_of_a_tree_and_its_links(self):
+    root = os.path.join(self.directory, 'tree')
+    os.makedirs(os.path.join(root, 'a', 'b'))
+    os.makedirs(os.path.join(root, 'empty'))
+    for path, text in (('top.txt', '12345'), (os.path.join('a', 'b', 'deep.txt'), '1')):
+      with open(os.path.join(root, path), 'w', encoding='utf-8') as stream:
+        stream.write(text)
+    self.assertEqual(windows_probe.tree_files(root), ({'a/b/deep.txt': 1, 'top.txt': 5}, []))
+    self.assertEqual(windows_probe.tree_files(os.path.join(root, 'none')), ({}, []))
+    try:
+      os.symlink(os.path.join(root, 'a'), os.path.join(root, 'to_a'), target_is_directory=True)
+    except (OSError, NotImplementedError):
+      self.skipTest('this machine makes no symbolic link')
+    # A link is named, and what is behind it is not listed a second time.
+    self.assertEqual(windows_probe.tree_files(root), ({'a/b/deep.txt': 1, 'top.txt': 5}, ['to_a']))
+
+  def test_paths_held_against_a_directory(self):
+    self.lay_gn({'same.txt': 'abc', 'other_size.txt': 'abcd', 'd/in.txt': 'x'})
+    laid = {'same.txt': 3, 'other_size.txt': 3, 'd/in.txt': 1, 'd/not.txt': 1, 'not.txt': 0}
+    self.assertEqual(
+        windows_probe.held_against_directory(laid, self.of_gn),
+        (['d/in.txt', 'other_size.txt', 'same.txt'], ['d/in.txt', 'same.txt'
+                                                     ], ['d/not.txt', 'not.txt'])
+    )
+
+  def test_an_install_s_count_is_its_last(self):
+    output = os.path.join(self.directory, 'output.txt')
+    with open(output, 'w', encoding='utf-8') as stream:
+      stream.write('3 files into a\nnot 9 files into b\n12 files into c\n')
+    self.assertEqual(windows_probe.installed_count(output), 12)
+    with open(output, 'w', encoding='utf-8') as stream:
+      stream.write('nothing of the kind\n')
+    self.assertIsNone(windows_probe.installed_count(output))
+    self.assertIsNone(windows_probe.installed_count(os.path.join(self.directory, 'none.txt')))
+
+  def test_the_directory_s_own_files_are_bazel_ci_s_and_ninja_s(self):
+    import bazel_ci  # pylint: disable=import-outside-toplevel
+    self.assertEqual(
+        windows_probe.OWN_INSTALL_OWN_FILES,
+        (bazel_ci.NINJA_FILE, bazel_ci.BAZEL_JSON, bazel_ci.STAMP, '.ninja_log', '.ninja_deps')
+    )
+
+  def test_the_checked_in_build_has_its_install_while_it_is_gns(self):
+    # The table of the checkout these tests are a part of: the build is
+    # GN's still and has the install of everything, so the stage lays it;
+    # in a presubmit with the optimization off, as the build's own flags
+    # do not say.
+    engine_src = os.path.normpath(os.path.join(os.path.dirname(SCRIPT), '..', '..', '..'))
+    if not os.path.isfile(os.path.join(engine_src, 'flutter', 'build', 'bazel', 'builds.json')):
+      self.skipTest('no builds.json beside the module')
+    with self.realm('flutter:try'):
+      build, flags = windows_probe.own_install_build(engine_src)
+    self.assertIsNotNone(build, flags)
+    self.assertEqual(build['install'], self.INSTALL)
+    self.assertEqual(build['config'], 'windows_host_debug_unopt')
+    self.assertEqual(build['build_directory'], 'ci/host_debug_unopt')
+    self.assertEqual(build['ninja_targets'], [])
+    self.assertEqual(build['options'], [self.LTO_OFF])
+    self.assertEqual(flags[-2:], ['--rbe', '--no-lto'])
+
+
 class TestLogsTestCase(StepsTestCase):
   """Tests of what is read from the logs of the tests under an output root."""
 
@@ -2783,21 +3139,24 @@ class ScriptTest(ProbeTestCase):
   def test_every_stage_left_out(self):
     status, output = self.script([
         '--engine-src', self.engine_src, '--skip',
-        'machine,tools,gn,bazel,steps,resources,artifacts,converter,tests'
+        'machine,tools,gn,bazel,steps,install,resources,artifacts,converter,tests'
     ])
     self.assertEqual(status, 0, output)
     self.assertIn('#### summary', output)
     self.assertIn('#### summary', self.report())
-    self.assertEqual(output.count(': left out (--skip)'), 9)
+    self.assertEqual(output.count(': left out (--skip)'), 10)
     self.assertNotIn('\n-- ', output)
 
   def test_the_stages_in_their_order(self):
-    names = ['machine', 'tools', 'gn', 'bazel', 'steps', 'resources', 'converter', 'tests']
+    names = [
+        'machine', 'tools', 'gn', 'bazel', 'steps', 'install', 'resources', 'converter', 'tests'
+    ]
     status, output = self.script(['--engine-src', self.engine_src, '--skip', ','.join(names)])
     self.assertEqual(status, 0, output)
-    # The resources' stage reads what the steps' stage built; the
-    # converter's is the longest of the three; the unit tests on trial,
-    # which nothing waits for, are the last.
+    # The install is of what the steps' stage built, and the resources'
+    # stage reads what that stage built; the converter's is the longest of
+    # the three after them; the unit tests on trial, which nothing waits
+    # for, are the last.
     left_out = [
         line[len('#### '):].partition(':')[0]
         for line in output.splitlines()
@@ -2823,7 +3182,10 @@ class ScriptTest(ProbeTestCase):
     self.assertEqual(status, 0, output)
     self.assertIn('is not there: nothing to read', output)
     self.assertNotIn('EXCEPTION', output)
-    # The stages after the builder's steps are reached all the same.
+    # The stages after the builder's steps are reached all the same: the
+    # install, which has no table to find its build in, and the resources.
+    self.assertIn('#### install', output)
+    self.assertIn('own install: not tried: ', output)
     self.assertIn('#### resources', output)
     # GN's DLL is looked for in the script's own build directory. (Read in
     # the report: on standard output a path's characters outside ASCII are

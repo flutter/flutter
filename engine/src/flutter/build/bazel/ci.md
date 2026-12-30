@@ -867,6 +867,25 @@ the first run does not find in the workers' cache: the builder's step names
 no configuration and builds into another (`windows_x64-dbg`). The rest are
 the tools', which every Windows build shares.
 
+The stage after it, `install`, lays that build's install. Under Bazel the
+builder's `ninja` would run the install of everything into
+`out/ci/host_debug_unopt`, which on this machine is GN's directory, just
+built; so the probe lays it into a directory of its own. It finds the build
+as `tools/gn --bazel` would, by the builder file's flags
+(`bazel_ci.match_build`; in a presubmit with `--no-lto` after them), has
+that script's own function write the directory's `build.ninja` and
+`bazel.json` (`bazel_ci.write_build_directory`), and runs `ninja` over the
+directory, whose one edge is `bazel_ci.py install`: the recipe's build step
+for such a build, but for `tools/gn`'s reading of its arguments. The report
+has the install's verdict; how many files it laid and how large they are;
+the longest path, as long as it would be in the builder's own directory,
+where Windows opens none of more than 259 characters for a program that has
+not been told of longer ones; and how many of the paths GN's directory has
+too, with the ones it lacks by name. The contents are GN's default target
+as it was read for a Windows host, and no Windows machine had laid them
+before this stage. The directory is removed again; the stage has ten
+minutes, and a build that is Bazel's already is not tried.
+
 The other test build, `ci\host_debug_test` of
 `windows_host_engine_test.json` -- the host's unit tests optimized, which a
 builder of their own builds and runs -- is that builder's own under Bazel.
@@ -1104,7 +1123,7 @@ would look like one that ran everything. GN's own run of the same suites,
 on the same machine and with the same runner, is what the numbers are held
 against.
 
-Between the steps' stage and the converter's stand two that build
+Between the install's stage and the converter's stand two that build
 nothing. The first is `resources`. A Windows machine is the one place
 that has a DLL as
 GN built it -- its resource scripts compiled by the Windows SDK's `rc.exe`
