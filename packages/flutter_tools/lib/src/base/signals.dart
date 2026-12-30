@@ -103,7 +103,7 @@ class LocalSignals implements Signals {
 
   @override
   int get exitCode => _exitCode;
-  var _exitCode = 0;
+  int _exitCode = 0;
 
   @override
   Object addHandler(ProcessSignal signal, SignalHandler handler) {
