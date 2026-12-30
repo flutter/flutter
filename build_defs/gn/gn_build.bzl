@@ -131,6 +131,36 @@ def _resources(_os_name, _inputs_size):
     # machine (Bazel's local memory is two thirds of the host's by default).
     return {"cpu": 1, "memory": 8192}
 
+def _program(name):
+    """A program's name without the extension a Windows toolchain gives it."""
+    return name[:-len(".exe")] if name.endswith(".exe") else name
+
+def placed_products(outs):
+    """Where the products of a wrapped build sit in GN's build directory: product name to path.
+
+    Args:
+      outs: every product of the build with its path in GN's build
+        directory, `` for one the build does not make.
+
+    Returns:
+      The products the build makes, each with its path -- but for a product
+      that is another name for a file which a product of the file's own
+      name exports (the host's gen_snapshot_host, which in the host's own
+      build is gen_snapshot): that one places nothing, and the file is
+      placed once, under its own name. A Windows toolchain writes a program
+      with `.exe` and the products keep their names, so gen_snapshot.exe is
+      gen_snapshot's own file.
+    """
+    placed = {}
+    for product, gn_path in outs.items():
+        if not gn_path:
+            continue
+        aliased = [p for p, path in outs.items() if path == gn_path and p != product]
+        if aliased and _program(product) != _program(paths.basename(gn_path)):
+            continue
+        placed[product] = gn_path
+    return placed
+
 def _gn_build_impl(ctx):
     name = ctx.label.name
     scratch = paths.join(ctx.bin_dir.path, ctx.label.package, name + _SCRATCH_SUFFIX)
@@ -283,18 +313,9 @@ def _gn_build_impl(ctx):
         groups[file_name] = depset()
 
     # Where each product sits in GN's build directory: an `outs` entry at
-    # its path (out_paths), an archive where GN writes a static library
-    # (obj/<its directory>/<file>). A product that is another name for a
-    # file a product of that name exports (the host's gen_snapshot_host,
-    # which in the host's own build is gen_snapshot) places nothing: the
-    # file is placed once, under its own name.
-    product_paths = {}
-    for f, gn_path in outputs.items():
-        product = paths.basename(f.path)
-        aliased = [p for p, path in ctx.attr.outs.items() if path == gn_path and p != product]
-        if aliased and product != paths.basename(gn_path):
-            continue
-        product_paths[product] = gn_path
+    # its path (out_paths; placed_products), an archive where GN writes a
+    # static library (obj/<its directory>/<file>).
+    product_paths = placed_products(ctx.attr.outs)
     for f, label in archives.items():
         product_paths[paths.basename(f.path)] = paths.join("obj", label.split(":")[0].lstrip("/"), f.basename)
     return [

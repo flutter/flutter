@@ -43,6 +43,14 @@ mode): its kernel, vmservice_snapshot.dill, in a debug build, where the
 flutter tool takes it from for an app's assets; its AOT snapshot in a
 profile build -- libvmservice_snapshot.so on Linux, the dylib on a Mac,
 whose VMService.framework the macos group lays, as the iOS shell's does.
+A Windows host's build lays the Windows shell at the build root
+(shell/platform/windows's `windows` group, what the root reaches through
+shell/platform:platform there): flutter_windows.dll, its headers and the
+client wrapper's sources; in a profile build the group names the VM
+service's snapshot itself, libvmservice_snapshot.dll. Its gen_snapshot is
+among the contents, not the files: the wrapped build places the program
+under the name GN's toolchain gives it there, gen_snapshot.exe, where a
+file by its base name would be the product's, gen_snapshot.
 """
 
 _HOST_CONTENTS = [
@@ -51,8 +59,13 @@ _HOST_CONTENTS = [
     "//engine/src/flutter/sky/packages/sky_engine",
 ]
 
+# The target's own gen_snapshot, a product of the wrapped Dart build. A
+# Windows host's contents name it: the build places it under the name GN's
+# toolchain gives it there (GnBuildInfo).
+_GEN_SNAPSHOT = "//engine/src/flutter/build/bazel/dart_wrap:gen_snapshot"
+
 _HOST_FILES = {
-    "//engine/src/flutter/build/bazel/dart_wrap:gen_snapshot": "",
+    _GEN_SNAPSHOT: "",
     "//engine/src/flutter/flutter_frontend_server:frontend_server": "gen",
     "//engine/src/flutter/impeller/compiler:impellerc": "",
     "//engine/src/flutter/impeller/tessellator:tessellator_shared": "",
@@ -93,6 +106,10 @@ def everything_contents():
         "@platforms//os:macos": _HOST_CONTENTS + [
             "//engine/src/flutter/shell/platform/darwin/macos:macos",
         ],
+        "@platforms//os:windows": _HOST_CONTENTS + [
+            _GEN_SNAPSHOT,
+            "//engine/src/flutter/shell/platform/windows:windows",
+        ],
         "//conditions:default": _HOST_CONTENTS,
     }) + _VM_SERVICE_CONTENTS
 
@@ -106,6 +123,11 @@ def everything_files():
         # ICU's data is inside Flutter.framework on iOS.
         "@platforms//os:ios": {},
         "@platforms//os:macos": _HOST_FILES,
+        "@platforms//os:windows": {
+            target: directory
+            for target, directory in _HOST_FILES.items()
+            if target != _GEN_SNAPSHOT
+        },
         # A Linux host's adds the GTK embedding's library (its headers are
         # a tree, everything_trees).
         "//conditions:default": _HOST_FILES | {
@@ -119,6 +141,7 @@ def everything_trees():
         "@platforms//os:android": [],
         "@platforms//os:ios": [],
         "@platforms//os:macos": _HOST_TREES,
+        "@platforms//os:windows": _HOST_TREES,
         "//conditions:default": _HOST_TREES + [
             "//engine/src/flutter/shell/platform/linux:flutter_gtk_publish_headers_linux",
         ],
