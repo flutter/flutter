@@ -5960,26 +5960,32 @@ class _RenderObjectSemantics extends _SemanticsFragment with DiagnosticableTreeM
 
   List<_RenderObjectSemantics> _getNonBlockedChildren({bool assertChildrenLaidOut = false}) {
     final result = <_RenderObjectSemantics>[];
-    RenderObject? firstUnlaidOutChild;
+    RenderObject? debugFirstUnlaidOutChild;
     renderObject.visitChildrenForSemantics((RenderObject renderChild) {
       if (renderChild._needsLayout) {
-        firstUnlaidOutChild ??= renderChild;
+        assert(() {
+          debugFirstUnlaidOutChild ??= renderChild;
+          return true;
+        }());
         return;
       }
       if (renderChild._semantics.isBlockingPreviousSibling) {
         result.clear();
-        firstUnlaidOutChild = null;
+        assert(() {
+          debugFirstUnlaidOutChild = null;
+          return true;
+        }());
       }
       result.add(renderChild._semantics);
     });
     assert(() {
-      if (assertChildrenLaidOut && firstUnlaidOutChild != null) {
+      if (assertChildrenLaidOut && debugFirstUnlaidOutChild != null) {
         throw FlutterError.fromParts(<DiagnosticsNode>[
           ErrorSummary('A RenderObject visited by visitChildrenForSemantics still needs layout.'),
           renderObject.describeForError(
             'The parent RenderObject whose visitChildrenForSemantics visited the child was',
           ),
-          firstUnlaidOutChild!.describeForError(
+          debugFirstUnlaidOutChild!.describeForError(
             'The child RenderObject that still needs layout was',
           ),
           ErrorDescription(
