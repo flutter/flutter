@@ -211,13 +211,13 @@ TEST(FlutterPlatformNodeDelegateMac, CanPerformAction) {
   // Set up embedder API mock.
   FlutterSemanticsAction called_action;
   uint64_t called_id;
+  FlutterViewId called_view_id = -1;
 
-  engine.embedderAPI.DispatchSemanticsAction = MOCK_ENGINE_PROC(
-      DispatchSemanticsAction,
-      ([&called_id, &called_action](auto engine, uint64_t id, FlutterSemanticsAction action,
-                                    const uint8_t* data, size_t data_length) {
-        called_id = id;
-        called_action = action;
+  engine.embedderAPI.SendSemanticsAction = MOCK_ENGINE_PROC(
+      SendSemanticsAction, ([&called_id, &called_action, &called_view_id](auto engine, auto info) {
+        called_id = info->node_id;
+        called_action = info->action;
+        called_view_id = info->view_id;
         return kSuccess;
       }));
 
@@ -228,6 +228,7 @@ TEST(FlutterPlatformNodeDelegateMac, CanPerformAction) {
 
   EXPECT_EQ(called_action, FlutterSemanticsAction::kFlutterSemanticsActionTap);
   EXPECT_EQ(called_id, 1u);
+  EXPECT_EQ(called_view_id, viewController.viewIdentifier);
 
   [engine setViewController:nil];
   [engine shutDownEngine];

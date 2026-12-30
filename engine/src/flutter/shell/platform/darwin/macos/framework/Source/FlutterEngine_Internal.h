@@ -201,11 +201,12 @@ typedef NS_ENUM(NSInteger, FlutterAppExitResponse) {
 // Accessibility API.
 
 /**
- * Dispatches semantics action back to the framework. The semantics must be enabled by calling
- * the updateSemanticsEnabled before dispatching semantics actions.
+ * Dispatches a semantics action on a node of the given view back to the framework. The semantics
+ * must be enabled by calling the updateSemanticsEnabled before dispatching semantics actions.
  */
 - (void)dispatchSemanticsAction:(FlutterSemanticsAction)action
                        toTarget:(uint16_t)target
+                         inView:(FlutterViewIdentifier)viewIdentifier
                        withData:(fml::MallocMapping)data;
 
 /**

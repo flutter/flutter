@@ -371,6 +371,7 @@ TEST_F(FlutterEngineTest, CanToggleAccessibility) {
   child1.identifier = "";
 
   FlutterSemanticsUpdate2 update;
+  update.view_id = flutter::kFlutterImplicitViewId;
   update.node_count = 2;
   FlutterSemanticsNode2* nodes[] = {&root, &child1};
   update.nodes = nodes;
@@ -463,6 +464,7 @@ TEST_F(FlutterEngineTest, CanToggleAccessibilityWhenHeadless) {
   child1.custom_accessibility_actions_count = 0;
 
   FlutterSemanticsUpdate2 update;
+  update.view_id = flutter::kFlutterImplicitViewId;
   update.node_count = 2;
   FlutterSemanticsNode2* nodes[] = {&root, &child1};
   update.nodes = nodes;
@@ -485,6 +487,93 @@ TEST_F(FlutterEngineTest, CanToggleAccessibilityWhenHeadless) {
   EXPECT_FALSE(semanticsEnabled);
   // Still no crashes
   EXPECT_EQ(engine.viewController, nil);
+}
+
+TEST_F(FlutterEngineTest, SemanticsAreRoutedToTheirView) {
+  NSString* fixtures = @(flutter::testing::GetFixturesPath());
+  FlutterDartProject* project = [[FlutterDartProject alloc]
+      initWithAssetsPath:fixtures
+             ICUDataPath:[fixtures stringByAppendingString:@"/icudtl.dat"]];
+  FlutterEngine* engine = [[FlutterEngine alloc] initWithName:@"test"
+                                                      project:project
+                                       allowHeadlessExecution:YES];
+  // Capture the update callback before the embedder API initializes.
+  auto original_init = engine.embedderAPI.Initialize;
+  std::function<void(const FlutterSemanticsUpdate2*, void*)> update_semantics_callback;
+  engine.embedderAPI.Initialize = MOCK_ENGINE_PROC(
+      Initialize, ([&update_semantics_callback, &original_init](
+                       size_t version, const FlutterRendererConfig* config,
+                       const FlutterProjectArgs* args, void* user_data, auto engine_out) {
+        update_semantics_callback = args->update_semantics_callback2;
+        return original_init(version, config, args, user_data, engine_out);
+      }));
+  [engine enableMultiView];
+  EXPECT_TRUE([engine runWithEntrypoint:@"main"]);
+
+  FlutterViewController* viewController1 = [[FlutterViewController alloc] initWithEngine:engine
+                                                                                 nibName:nil
+                                                                                  bundle:nil];
+  FlutterViewController* viewController2 = [[FlutterViewController alloc] initWithEngine:engine
+                                                                                 nibName:nil
+                                                                                  bundle:nil];
+  [viewController1 loadView];
+  [viewController2 loadView];
+  ASSERT_NE(viewController1.viewIdentifier, viewController2.viewIdentifier);
+
+  engine.embedderAPI.UpdateSemanticsEnabled = MOCK_ENGINE_PROC(
+      UpdateSemanticsEnabled, ([](auto engine, bool enabled) { return kSuccess; }));
+  engine.semanticsEnabled = YES;
+
+  // Every view has a root node with ID 0.
+  auto send_root = [&](FlutterViewIdentifier view_id, const char* label) {
+    FlutterSemanticsFlags flags = FlutterSemanticsFlags{0};
+    FlutterSemanticsNode2 root = {};
+    root.id = 0;
+    root.flags2 = &flags;
+    root.text_selection_base = -1;
+    root.text_selection_extent = -1;
+    root.label = label;
+    root.hint = "";
+    root.value = "";
+    root.increased_value = "";
+    root.decreased_value = "";
+    root.tooltip = "";
+    root.identifier = "";
+
+    FlutterSemanticsNode2* nodes[] = {&root};
+    FlutterSemanticsUpdate2 update = {};
+    update.view_id = view_id;
+    update.node_count = 1;
+    update.nodes = nodes;
+    update_semantics_callback(&update, (__bridge void*)engine);
+  };
+  send_root(viewController1.viewIdentifier, "view 1");
+  send_root(viewController2.viewIdentifier, "view 2");
+
+  ASSERT_EQ([viewController1.flutterView.accessibilityChildren count], 1u);
+  ASSERT_EQ([viewController2.flutterView.accessibilityChildren count], 1u);
+  NSAccessibilityElement* root1 = viewController1.flutterView.accessibilityChildren[0];
+  NSAccessibilityElement* root2 = viewController2.flutterView.accessibilityChildren[0];
+  EXPECT_TRUE([root1.accessibilityLabel isEqualToString:@"view 1"]);
+  EXPECT_TRUE([root2.accessibilityLabel isEqualToString:@"view 2"]);
+
+  // Actions are sent to the view that owns the node.
+  FlutterViewId action_view_id = -1;
+  engine.embedderAPI.SendSemanticsAction =
+      MOCK_ENGINE_PROC(SendSemanticsAction, ([&action_view_id](auto engine, auto info) {
+                         action_view_id = info->view_id;
+                         return kSuccess;
+                       }));
+  [engine dispatchSemanticsAction:kFlutterSemanticsActionTap
+                         toTarget:0
+                           inView:viewController2.viewIdentifier
+                         withData:fml::MallocMapping()];
+  EXPECT_EQ(action_view_id, viewController2.viewIdentifier);
+
+  // An update for a view that is gone is ignored.
+  send_root(999, "no view");
+
+  [engine shutDownEngine];
 }
 
 TEST_F(FlutterEngineTest, ProducesAccessibilityTreeWhenAddingViews) {
