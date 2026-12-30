@@ -6,7 +6,6 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:meta/meta.dart';
 import 'package:path/path.dart' as path;
 import 'package:test_api/backend.dart';
 import 'package:test_core/src/util/io.dart';
@@ -66,7 +65,27 @@ class Firefox extends Browser {
     return Firefox._(
       BrowserProcess(() async {
         // Using a profile on opening will prevent popups related to profiles.
-        final String profile = buildFirefoxProfilePrefs(isCi: isCi);
+        final profile =
+            '''
+user_pref("browser.shell.checkDefaultBrowser", false);
+user_pref("dom.disable_open_during_load", false);
+user_pref("dom.max_script_run_time", 0);
+user_pref("trailhead.firstrun.branches", "nofirstrun-empty");
+user_pref("browser.aboutwelcome.enabled", false);
+// Disable automatic updates in the temporary profile so macOS runs stay on the
+// pinned version without mutating the signed Firefox.app bundle.
+user_pref("app.update.auto", false);
+// Ensure WebGL is enabled, using the hardware GPU when available and allowing
+// fallback to software rendering when no GPU is present.
+user_pref("webgl.force-enabled", true);
+user_pref("webgl.disabled", false);
+user_pref("webgl.disable-fail-if-major-performance-caveat", true);
+${isCi ? '''
+// GPU-less Linux CI containers require software WebRender and disabled content
+// sandboxes to initialize Mesa llvmpipe (swrast) in headless mode.
+user_pref("gfx.webrender.software", true);
+user_pref("security.sandbox.content.level", 0);
+''' : ''}''';
 
         final temporaryProfileDirectory = Directory(
           path.join(environment.webUiDartToolDir.path, 'firefox_profile'),
@@ -81,7 +100,27 @@ class Firefox extends Browser {
         temporaryProfileDirectory.createSync(recursive: true);
         File(path.join(temporaryProfileDirectory.path, 'prefs.js')).writeAsStringSync(profile);
 
-        writeFirefoxUpdatePolicy(installation.executable);
+        // Policies
+        // On macOS, mutating inside the signed Firefox.app bundle triggers EPERM
+        // under macOS App Management and Firefox ignores Contents/MacOS/distribution;
+        // auto-updates are disabled via prefs.js above instead.
+        if (!Platform.isMacOS) {
+          final executable = File(installation.executable);
+          // The FIREFOX_EXECUTABLE path points to a symlink to the downloaded CIPD package. So we
+          // need to create the policies file in the same directory as the actual executable.
+          final resolved = File(executable.resolveSymbolicLinksSync());
+
+          final policiesDir = Directory(path.join(resolved.parent.absolute.path, 'distribution'));
+          policiesDir.createSync(recursive: true);
+          final policiesFile = File(path.join(policiesDir.path, 'policies.json'));
+          policiesFile.writeAsStringSync('''
+{
+  "policies": {
+    "DisableAppUpdate": true
+  }
+}
+''');
+        }
 
         final args = <String>[
           url.toString(),
@@ -247,59 +286,4 @@ class Firefox extends Browser {
 
   @override
   Future<void> close() => _process.close();
-}
-
-/// Builds the `prefs.js` contents for felt's temporary Firefox profile.
-@visibleForTesting
-String buildFirefoxProfilePrefs({required bool isCi, bool? isMacOS}) {
-  final bool macOS = isMacOS ?? Platform.isMacOS;
-  return '''
-user_pref("browser.shell.checkDefaultBrowser", false);
-user_pref("dom.disable_open_during_load", false);
-user_pref("dom.max_script_run_time", 0);
-user_pref("trailhead.firstrun.branches", "nofirstrun-empty");
-user_pref("browser.aboutwelcome.enabled", false);
-${macOS ? '''
-// Disable automatic updates in the temporary profile on macOS rather than
-// writing distribution/policies.json inside the signed Firefox.app bundle.
-user_pref("app.update.auto", false);
-''' : ''}// Ensure WebGL is enabled, using the hardware GPU when available and allowing
-// fallback to software rendering when no GPU is present.
-user_pref("webgl.force-enabled", true);
-user_pref("webgl.disabled", false);
-user_pref("webgl.disable-fail-if-major-performance-caveat", true);
-${isCi ? '''
-// GPU-less Linux CI containers require software WebRender and disabled content
-// sandboxes to initialize Mesa llvmpipe (swrast) in headless mode.
-user_pref("gfx.webrender.software", true);
-user_pref("security.sandbox.content.level", 0);
-''' : ''}''';
-}
-
-/// Writes `distribution/policies.json` next to the resolved Firefox binary on
-/// non-macOS platforms to prevent automatic browser updates.
-///
-/// On macOS, mutating inside the signed `Firefox.app` bundle triggers `EPERM`
-/// under macOS App Management and Firefox ignores `Contents/MacOS/distribution`,
-/// so automatic updates are disabled via `prefs.js` instead.
-@visibleForTesting
-void writeFirefoxUpdatePolicy(String executablePath, {bool? isMacOS}) {
-  if (isMacOS ?? Platform.isMacOS) {
-    return;
-  }
-  final executable = File(executablePath);
-  // The FIREFOX_EXECUTABLE path points to a symlink to the downloaded CIPD package. So we
-  // need to create the policies file in the same directory as the actual executable.
-  final resolved = File(executable.resolveSymbolicLinksSync());
-
-  final policiesDir = Directory(path.join(resolved.parent.absolute.path, 'distribution'));
-  policiesDir.createSync(recursive: true);
-  final policiesFile = File(path.join(policiesDir.path, 'policies.json'));
-  policiesFile.writeAsStringSync('''
-{
-  "policies": {
-    "DisableAppUpdate": true
-  }
-}
-''');
 }
