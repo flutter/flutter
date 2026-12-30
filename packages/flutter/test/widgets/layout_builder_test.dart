@@ -5,6 +5,7 @@
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:leak_tracker_flutter_testing/leak_tracker_flutter_testing.dart';
 
 void main() {
   testWidgets('LayoutBuilder parent size', (WidgetTester tester) async {
@@ -1058,43 +1059,45 @@ void main() {
     );
   });
 
-  testWidgets('LayoutBuilder ignores rebuild requests after it is unmounted', (
-    WidgetTester tester,
-  ) async {
-    Widget buildApp({required bool showLayoutBuilder, required bool fail}) {
-      return Directionality(
-        textDirection: TextDirection.ltr,
-        child: showLayoutBuilder
-            ? LayoutBuilder(
-                builder: (BuildContext context, BoxConstraints constraints) {
-                  return _ThrowOnUpdate(fail: fail, child: const _Rebuildable());
-                },
-              )
-            : const SizedBox(),
-      );
-    }
+  testWidgets(
+    'LayoutBuilder ignores rebuild requests after it is unmounted',
+    experimentalLeakTesting: LeakTesting.settings
+        .withIgnoredAll(), // leaking by design because of exception
+    (WidgetTester tester) async {
+      Widget buildApp({required bool showLayoutBuilder, required bool fail}) {
+        return Directionality(
+          textDirection: TextDirection.ltr,
+          child: showLayoutBuilder
+              ? LayoutBuilder(
+                  builder: (BuildContext context, BoxConstraints constraints) {
+                    return _ThrowOnUpdate(fail: fail, child: const _Rebuildable());
+                  },
+                )
+              : const SizedBox(),
+        );
+      }
 
-    await tester.pumpWidget(buildApp(showLayoutBuilder: true, fail: false));
-    final StateSetter? setRebuildableState = _rebuildableSetState;
-    expect(setRebuildableState, isNotNull);
+      await tester.pumpWidget(buildApp(showLayoutBuilder: true, fail: false));
+      final _RebuildableState state = tester.state(find.byType(_Rebuildable));
 
-    // Updating the child throws. LayoutBuilder falls back to an ErrorWidget and
-    // the previous child subtree is left active, still using LayoutBuilder's
-    // BuildScope.
-    await tester.pumpWidget(buildApp(showLayoutBuilder: true, fail: true));
-    expect(tester.takeException(), isStateError);
+      // Updating the child throws. LayoutBuilder falls back to an ErrorWidget and
+      // the previous child subtree is left active, still using LayoutBuilder's
+      // BuildScope.
+      await tester.pumpWidget(buildApp(showLayoutBuilder: true, fail: true));
+      expect(tester.takeException(), isStateError);
 
-    await tester.pumpWidget(buildApp(showLayoutBuilder: false, fail: false));
-    expect(tester.takeException(), isNull);
+      await tester.pumpWidget(buildApp(showLayoutBuilder: false, fail: false));
+      expect(tester.takeException(), isNull);
 
-    // A rebuild request from that subtree during a frame, as an animation
-    // listener would make, reaches the unmounted LayoutBuilder.
-    tester.binding.scheduleFrameCallback((Duration timeStamp) {
-      setRebuildableState!(() {});
-    });
-    await tester.pump();
-    expect(tester.takeException(), isNull);
-  });
+      // A rebuild request from that subtree during a frame, as an animation
+      // listener would make, reaches the unmounted LayoutBuilder.
+      tester.binding.scheduleFrameCallback((Duration timeStamp) {
+        state.rebuild();
+      });
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+    },
+  );
 }
 
 class _ThrowOnUpdate extends SingleChildRenderObjectWidget {
@@ -1113,8 +1116,6 @@ class _ThrowOnUpdate extends SingleChildRenderObjectWidget {
   }
 }
 
-StateSetter? _rebuildableSetState;
-
 class _Rebuildable extends StatefulWidget {
   const _Rebuildable();
 
@@ -1123,11 +1124,7 @@ class _Rebuildable extends StatefulWidget {
 }
 
 class _RebuildableState extends State<_Rebuildable> {
-  @override
-  void initState() {
-    super.initState();
-    _rebuildableSetState = setState;
-  }
+  void rebuild() => setState(() {});
 
   @override
   Widget build(BuildContext context) => const SizedBox();
