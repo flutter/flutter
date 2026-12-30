@@ -34,6 +34,7 @@ import windows_trial  # pylint: disable=wrong-import-position
 BUILDER_FILE = 'flutter/ci/builders/windows_host_engine.json'
 ARM_BUILDER_FILE = 'flutter/ci/builders/windows_arm_host_engine.json'
 ANDROID_BUILDER_FILE = 'flutter/ci/builders/windows_android_aot_engine.json'
+TEST_BUILDER_FILE = 'flutter/ci/builders/windows_host_engine_test.json'
 
 # A builder file's build as windows_host_engine.json writes its first.
 HOST_DEBUG = {
@@ -81,9 +82,9 @@ HOST_RELEASE = {
     }],
 }
 
-# A test builder's build as windows_host_engine_test.json writes it: the
-# host's unit tests, which its step runs with run_tests.py. It uploads
-# nothing.
+# A test builder's build as windows_host_engine_test.json wrote it while
+# it was GN's: the host's unit tests, which its step runs with
+# run_tests.py. It uploads nothing.
 HOST_DEBUG_TEST = {
     'name':
         'ci\\host_debug_test',
@@ -387,12 +388,14 @@ class BuilderBuildTest(TrialTestCase):
     with self.assertRaisesRegex(windows_trial.TrialError, 'is not read'):
       windows_trial.builder_build(self.engine_src, 'flutter/ci/builders/none.json', 'x')
 
-  def test_the_builds_that_ship_are_bazels_not_to_be_tried(self):
+  def test_the_builders_own_bazel_builds_are_not_to_be_tried(self):
     # The three builds of windows_host_engine.json, the three of
     # windows_arm_host_engine.json and the six of
     # windows_android_aot_engine.json are the builders' own under Bazel:
     # what the bucket holds for them is Bazel's upload, and a trial beside
-    # it would hold a build against itself.
+    # it would hold a build against itself. The test builder's build of
+    # the host's unit tests (windows_host_engine_test.json) is its
+    # builder's own under Bazel too: that builder is its run.
     engine_src = checked_in_engine_src()
     if engine_src is None:
       self.skipTest('no builder files beside the module')
@@ -402,7 +405,8 @@ class BuilderBuildTest(TrialTestCase):
         'ci\\android_profile', 'ci\\android_profile_arm64', 'ci\\android_profile_x64',
         'ci\\android_release', 'ci\\android_release_arm64', 'ci\\android_release_x64'
     )
-    files = ((BUILDER_FILE, x64), (ARM_BUILDER_FILE, arm64), (ANDROID_BUILDER_FILE, android))
+    files = ((BUILDER_FILE, x64), (ARM_BUILDER_FILE, arm64), (ANDROID_BUILDER_FILE, android),
+             (TEST_BUILDER_FILE, ('ci\\host_debug_test',)))
     for file, names in files:
       for name in names:
         with self.assertRaises(windows_trial.TrialError) as raised:
@@ -430,12 +434,10 @@ class BuilderBuildTest(TrialTestCase):
           step['name']
       )
       self.assertEqual(step['max_attempts'], 1, step['name'])
-    # On trial now: the test builder's build of the host's unit tests
-    # (windows_host_engine_test.json), which uploads nothing and whose step
-    # runs them with run_tests.py. It is one of the two Windows builds that
-    # are GN's still; the other is this builder's own, which the probe
-    # tries (windows_probe.py's OWN_BUILD).
-    self.assertEqual(tried, [('ci/host_debug_test', False)])
+    # On trial now: none. The one Windows build that is GN's still is
+    # this builder's own, which the probe tries (windows_probe.py's
+    # OWN_BUILD).
+    self.assertEqual(tried, [])
 
   def test_tools_gn_finds_each_steps_build_by_the_trials_flags(self):
     # tools/gn --bazel looks a build up in the converter's table by the

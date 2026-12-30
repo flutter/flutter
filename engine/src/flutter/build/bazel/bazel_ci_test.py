@@ -1805,6 +1805,39 @@ class RealTableTest(unittest.TestCase):
       expected = [] if bazel_ci.NO_LTO_FLAG in flags else [bazel_ci.LTO_OFF_OPTION]
       self.assertEqual(presubmit['options'], expected, name)
 
+  def test_the_unit_test_build_is_found_by_the_recipes_flags(self):
+    # The Windows test builder's build of the host's unit tests
+    # (windows_host_engine_test.json) uploads nothing: it builds the tests
+    # and its step runs them with run_tests.py, whose engine type has its
+    # suites in the table. A debug build that says --no-lto itself: a
+    # presubmit's flags are the file's.
+    this = os.path.abspath(__file__)
+    engine_src = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(this))))
+    builder_file = os.path.join(
+        engine_src, 'flutter', 'ci', 'builders', 'windows_host_engine_test.json'
+    )
+    if not os.path.isfile(bazel_ci.builds_table(engine_src)) or not os.path.isfile(builder_file):
+      self.skipTest('no builds.json or no builder file beside the module')
+    with open(builder_file, encoding='utf-8') as stream:
+      of_file = json.load(stream)['builds']
+    self.assertEqual([build['name'] for build in of_file], ['ci\\host_debug_test'])
+    self.assertNotIn('archives', of_file[0])
+    flags = of_file[0]['gn']
+    self.assertIn('--bazel', flags)
+    # --no-rbe for the recipe, which then starts no proxy of its own.
+    self.assertIn('--no-rbe', flags)
+    self.assertNotIn('--rbe', flags)
+    self.assertIn(bazel_ci.NO_LTO_FLAG, flags)
+    own = bazel_ci.match_build(bazel_ci.load_builds(engine_src, 'windows'), flags)
+    self.assertEqual((own['name'], own['config'], own['options']),
+                     ('ci\\host_debug_test', 'windows_host_debug_test', []))
+    self.assertIsNotNone(own['install'])
+    self.assertIs(bazel_ci.rbe_flag(flags), True)
+    # What its step runs: the engine type's suites, the 24 programs
+    # run_tests.py runs on a Windows host.
+    self.assertEqual(sorted(own['tests']['types']), ['engine'])
+    self.assertEqual(len(own['tests']['types']['engine']), 24)
+
   def test_every_bazel_build_brings_bazelisk(self):
     # tools/gn --bazel runs the checkout's bazelisk, which the sync fetches
     # for a build whose file asks for it (download_bazelisk) and for no

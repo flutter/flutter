@@ -578,7 +578,7 @@ build:ci_windows_host_profile --compilation_mode=opt --//engine/src/flutter/comm
 build:ci_windows_host_release --compilation_mode=opt --//engine/src/flutter/common:runtime_mode=release --platforms=//engine/src/flutter/build/bazel/toolchains:windows_x64_release --//engine/src/flutter/build/bazel:lto --//engine/src/flutter/build/bazel:thin_lto
 
 # windows_host_engine_test.json: ci\host_debug_test
-#   --target-dir ci/host_debug_test --runtime-mode debug --no-lto --rbe
+#   --target-dir ci/host_debug_test --runtime-mode debug --no-lto --no-rbe --bazel --bazel-rbe
 build:windows_host_debug_test --compilation_mode=opt --//engine/src/flutter/common:runtime_mode=debug --platforms=//engine/src/flutter/build/bazel/toolchains:windows_x64_debug
 
 # windows_unopt.json: ci\host_debug_unopt

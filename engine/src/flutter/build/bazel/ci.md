@@ -342,8 +342,10 @@ the test for real, and so does the command from `engine/src`.
   spares GN's pkg-config on a bot without the desktop's packages, asks for
   what the sysroot-based build has already, and its test runner runs as
   `run_tests.py --type binaries` as the Mac licenses builder's does);
-  the Windows builders but `windows_host_engine`, whose three builds are
-  Bazel's ("Windows", below). The Mac engine builders build this way
+  the Windows test builder's own build (`windows_unopt.json`'s
+  `ci\host_debug_unopt`), the last GN build of a Windows machine: the other
+  Windows builders' builds are Bazel's ("Windows", below). The Mac engine
+  builders build this way
   (`mac_host_engine`, `mac_android_aot_engine`, `mac_ios_engine` and
   `_ddm`), and so do the eight standalone Mac test builders that replaced
   `mac_unopt.json` (#195868, #196027: `ci/builders/standalone/mac_*.json`,
@@ -706,8 +708,8 @@ the lock file, and fails where a step of CI, with Bazel's default, would
 rewrite it). The
 build's `download_bazelisk` brings bazelisk, as
 on the other hosts. The step goes when the last Windows build has gone to
-Bazel: the six host builds and the Android builders' six have (below); the
-two that are left are the test builders' own.
+Bazel: the six host builds, the Android builders' six and the unit-test
+builder's have (below); the one that is left is this builder's own.
 
 The builder's last test steps are the port's real ones. The first:
 `bazel_ci.py test --rbe --experimental_convenience_symlinks=ignore -c dbg`
@@ -832,9 +834,9 @@ test keeps the two apart); one that did not stays, and turns no check red.
 
 After the labels on trial the stage runs the builder's own build as it would
 be under Bazel, for as long as the builder file gives that build to GN
-(`OWN_BUILD` in the probe). The two test builders' builds are the last GN
-builds of a Windows machine, and what a test builder needs under Bazel is
-there for a Windows host in three pieces. `run_tests.py`'s `engine` type has
+(`OWN_BUILD` in the probe). It is the last GN build of a Windows machine,
+and what a test builder needs under Bazel is there for a Windows host in
+three pieces. `run_tests.py`'s `engine` type has
 a list there: the 24 programs its `run_cc_tests` runs on a Windows host
 (`runTestsEngineSuitesWindows` in the converter, which its tests hold to the
 script name by name and in order), so the builds' table has the suites of
@@ -861,23 +863,28 @@ the first run does not find in the workers' cache: the builder's step names
 no configuration and builds into another (`windows_x64-dbg`). The rest are
 the tools', which every Windows build shares.
 
-The other build that is GN's still, `ci\host_debug_test` of
+The other test build, `ci\host_debug_test` of
 `windows_host_engine_test.json` -- the host's unit tests optimized, which a
-builder of their own builds and runs -- is on trial as the step after the
-probe: `windows_trial.py --builder-file
+builder of their own builds and runs -- is that builder's own under Bazel.
+The file says `--no-rbe --bazel --bazel-rbe`, and the recipe does what it
+did: `tools/gn` writes the directory, `ninja` over it builds
+`flutter:unittests`, and the build's `run_tests.py` step (`--variant
+ci/host_debug_test --type engine`) finds a Bazel build directory and runs
+the type's 24 suites with `bazelisk test --config=windows_host_debug_test`
+(`bazel_ci.run_tests`). One of the 24, `flutter_windows_unittests`, has a
+test that fails in some runs of GN's own builders, whatever the change; it
+ran in this step under GN and runs in it now. The build came there by a
+trial of two runs, a step of the test builder after the probe
+(`windows_trial.py --builder-file
 flutter/ci/builders/windows_host_engine_test.json --build
-"ci\host_debug_test"`. The build uploads nothing, so no archive is held
-against GN's; its trial is the builder's own sequence to its end. `tools/gn`
-with the flags in a Bazel build's form writes the directory, `ninja` over it
-builds `flutter:unittests`, and then the trial runs the build's
-`run_tests.py` step as the recipe runs it (`--variant ci/host_debug_test
---type engine`). The script finds a Bazel build directory and runs the
-type's 24 suites with `bazelisk test --config=windows_host_debug_test`
-(`bazel_ci.run_tests`); the trial's `--keep_going` is among the directory's
-options, which that command reads too. The step follows a build that failed
-as well, where the builder's own would stop: what did not need the failure
-is built, and its suites say more than the failure alone. The report has
-the step's verdict and Bazel's of each suite. `flutter:unittests` is GN's
+"ci\host_debug_test"`): the builder's own sequence to its end, with
+`--keep_going`, and with the test step after a build that failed as well. At
+the first the build was built and 23 of the 24 suites passed:
+`accessibility_unittests` was not started, its program's path being 259
+characters long under a build directory's configuration, which the suites'
+launcher took for one that Windows starts (`docs/engine_tests.md`). At the
+second, with the launcher's limit at 257, all 24 passed. `flutter:unittests`
+is GN's
 group for a Windows host: the root GN file is in the converter's Windows
 port, so the group has the Windows shell's suites, the accessibility
 library's and Impeller's, and none of the Android embedding's. Impeller's
@@ -889,8 +896,8 @@ compiles and 488 links. The configuration has the options of the x64 debug
 builder's (`ci\host_debug`), so a compile that both builds have is one
 action: a library's compiles are the same under the two, key for key, and
 6,249 of the 6,883 are of targets that builder's install has in its closure
-as well. A presubmit's trial starts after that builder has built. The build
-was also made for Windows on a Linux host, as far as that goes there: the
+as well. In a presubmit that builder has built before this one starts. The
+build was also made for Windows on a Linux host, as far as that goes there: the
 wrapped Dart build cannot run on that host, so nothing that links the Dart
 VM links. The 4,745 compiles for Windows that the build asks for left their
 outputs, and the three programs that need no VM linked -- once GLFW's tree
@@ -1169,13 +1176,16 @@ it: no test builder of a presubmit is an arm64 Windows machine. What a
 presubmit shows of those three is that they build, and what their archives
 hold beside GN's (below); a program of theirs has not been started. The
 Android builders' Windows `gen_snapshot` (`windows_android_aot_engine.json`,
-six builds) is the builders' own under Bazel as well (further down). The
-test builders' own builds are GN's.
+six builds) is the builders' own under Bazel as well (further down), and so
+is the unit-test builder's build (above). The test builder's own build,
+`ci\host_debug_unopt`, is GN's.
 
 **The trial of a build that ships** is how each of the six came there,
 and the Android builders' six after them: a test step of `Windows
 windows_unopt`, right after the probe, `windows_trial.py --builder-file
-<file> --build <name> --budget <seconds>`.
+<file> --build <name> --budget <seconds>`. The builder file has no such
+step at present: the one Windows build that is GN's still is the builder's
+own, which the probe tries (above).
 Neither of the two can fail the build, and the recipe stops at the first
 test that does; so what they report comes before the tests that can -- GN's
 own, with a test of upstream's that fails now and then, and the port's real

@@ -10,10 +10,10 @@
 
 A Windows builder's build is GN's until it has been tried here
 (ci/builders/windows_*.json: the builds that ship an engine have been, the
-host builds and the Android builds' gen_snapshot; the test builder's build
-of the host's unit tests is on trial). Before one of them is given to
-Bazel, this script does on a Windows CI machine what that builder would
-then do. A build that ships is held against what GN's builder really
+host builds and the Android builds' gen_snapshot, and so has the test
+builder's build of the host's unit tests; no build is on trial now).
+Before one of them is given to Bazel, this script does on a Windows CI
+machine what that builder would then do. A build that ships is held against what GN's builder really
 uploaded for the same commit; a build whose builder runs tests has them
 run:
 

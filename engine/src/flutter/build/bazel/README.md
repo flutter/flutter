@@ -14,10 +14,10 @@ listed at the end.
 
 - Hosts: Linux x64 and macOS. Targets: the host, Android, iOS and the web.
   There is no Bazel build for Fuchsia or riscv64 Linux. On a Windows host,
-  CI's machines build the six host builds (x64 and arm64) and the Android
-  builders' `gen_snapshot`, and run the test builder's engine suites, under
-  Bazel (`ci.md`, `docs/toolchains.md`); a developer's build there is not
-  described yet.
+  CI's machines build the six host builds (x64 and arm64), the Android
+  builders' `gen_snapshot` and the unit-test builder's build, and run both
+  test builders' engine suites, under Bazel (`ci.md`,
+  `docs/toolchains.md`); a developer's build there is not described yet.
 - GN stays the source of truth. A `BUILD.bazel` whose header says
   "Generated ... do not edit" is the converter's output; change the
   `BUILD.gn` and rerun the converter (see "After you change the build").
@@ -166,7 +166,8 @@ sandbox contribute.
 - No Fuchsia or riscv64 Linux build. Of Windows, CI's host builds for x64
   and arm64 and the Android builders' `gen_snapshot` are Bazel's -- nothing
   an arm64 build makes has been run, no presubmit builder being such a
-  machine -- and the Windows test builders' own builds are GN's (`ci.md`).
+  machine -- and the Windows test builder's own build, `ci\host_debug_unopt`,
+  is GN's (`ci.md`).
 - Without `gclient sync`, on a Mac, the host build
   (`//engine/src/flutter:flutter`), nineteen of the host's test targets and
   `et` have been built and run, and a first module has been linked with the

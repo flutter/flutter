@@ -4900,7 +4900,9 @@
           "--runtime-mode",
           "debug",
           "--no-lto",
-          "--rbe"
+          "--no-rbe",
+          "--bazel",
+          "--bazel-rbe"
         ],
         "build_directory": "ci/host_debug_test",
         "config": "windows_host_debug_test",
