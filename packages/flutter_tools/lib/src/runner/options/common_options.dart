@@ -1030,7 +1030,10 @@ abstract final class DebuggingOptionDescriptors {
     help:
         'Write the timeline trace to a file at the specified path. The '
         "file will be in Perfetto's proto format; it will be possible to "
-        "load the file into Perfetto's trace viewer.",
+        "load the file into Perfetto's trace viewer. The app writes the file, "
+        'so the path is on the device that runs the app. On a mobile device, '
+        'it must be an absolute path that the app can write to, such as '
+        '"/data/data/<package>/cache/trace.binpb" on Android.',
   );
 
   static const profileMicrotasks = FlagOptionDescriptor(

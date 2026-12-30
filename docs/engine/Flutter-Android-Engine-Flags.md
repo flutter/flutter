@@ -112,7 +112,8 @@ boolean value to indicate if the flag should be used or not.
 
 ### Examples
 
-Set the `--trace-to-file=` flag to `some_file.txt`:
+Set the `--trace-to-file=` flag to a file in the app's cache directory. The app writes the file, so
+the path must be absolute and writable by the app:
 
 ```xml
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
@@ -120,7 +121,7 @@ Set the `--trace-to-file=` flag to `some_file.txt`:
     <application ...>
         <meta-data
             android:name="io.flutter.embedding.android.TraceToFile"
-            android:value="some_file.txt"/>
+            android:value="/data/data/com.example.myapp/cache/trace.binpb"/>
             ...
     </application>
 </manifest>
@@ -149,7 +150,7 @@ directly via `adb`:
 ```bash
 adb shell am start -n com.example.myapp/.MainActivity \
     --ez trace-startup true \
-    --es trace-to-file /data/local/tmp/trace.json
+    --es trace-to-file /data/data/com.example.myapp/cache/trace.binpb
 ```
 
 Or programmatically when launching an `Intent` from native Android code:

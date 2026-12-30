@@ -1653,6 +1653,16 @@ server:
     expect(options.webConfig.useSseForInjectedClient, false);
   });
 
+  test('--trace-to-file help says that the path is on the device', () {
+    final toolContext = FakeToolContext(fs: MemoryFileSystem.test());
+    final command = RunCommand(context: TestRunCommandContext(toolContext: toolContext));
+
+    expect(
+      command.argParser.options['trace-to-file']!.help,
+      contains('the path is on the device that runs the app'),
+    );
+  });
+
   test('flags propagate to debugging options', () async {
     final toolContext = FakeToolContext(fs: MemoryFileSystem.test());
     final command = RunCommand(context: TestRunCommandContext(toolContext: toolContext));
