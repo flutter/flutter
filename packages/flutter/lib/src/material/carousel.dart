@@ -1967,7 +1967,11 @@ class CarouselController extends ScrollController {
     final bool hasFlexWeights = _carouselState!._flexWeights?.isNotEmpty ?? false;
     if (_carouselState!.widget.itemBuilder != null) {
       final int? itemCount = _carouselState!.widget.itemCount;
-      index = itemCount != null ? index.clamp(0, itemCount - 1) : 0;
+      if (itemCount != null) {
+        index = index.clamp(0, itemCount - 1);
+      } else if (index < 0) {
+        index = 0;
+      }
     } else {
       index = index.clamp(0, _carouselState!.widget.children.length - 1);
     }
@@ -2000,7 +2004,11 @@ class CarouselController extends ScrollController {
     int leadingIndex = carouselState._consumeMaxWeight ? index : index - maxWeightIndex;
     if (carouselState.widget.itemBuilder != null) {
       final int? itemCount = carouselState.widget.itemCount;
-      leadingIndex = itemCount != null ? leadingIndex.clamp(0, itemCount - 1) : 0;
+      if (itemCount != null) {
+        leadingIndex = leadingIndex.clamp(0, itemCount - 1);
+      } else if (leadingIndex < 0) {
+        leadingIndex = 0;
+      }
     } else {
       final int itemCount = carouselState.widget.children.length;
       leadingIndex = leadingIndex.clamp(0, itemCount - 1);
