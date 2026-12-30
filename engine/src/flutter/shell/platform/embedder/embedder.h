@@ -3214,6 +3214,15 @@ FlutterEngineResult FlutterEngineSendPointerEvent(
 ///             asynchronously. The `callback` is guaranteed to be called
 ///             exactly once.
 ///
+///             Calling this function alone is not enough for the framework to
+///             dispatch key events. Until the deprecated raw key event pathway
+///             is removed, the embedder must also send a raw key message on
+///             the "flutter/keyevent" platform channel for every physical key
+///             event, after calling this function. The framework holds the
+///             events sent by this function until that message arrives. See
+///             the "On embedder implementation" section of the
+///             `KeyEventManager` documentation in the framework for details.
+///
 /// @param[in]  engine         A running engine instance.
 /// @param[in]  event          The event data to be sent. This function will no
 ///                            longer access `event` after returning.
