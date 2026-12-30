@@ -5724,10 +5724,10 @@ class _RenderObjectSemantics extends _SemanticsFragment with DiagnosticableTreeM
   }
 
   static void debugCheckForParentData(RenderObject root) {
+    if (root._needsLayout) {
+      return;
+    }
     void debugCheckParentDataNotDirty(_RenderObjectSemantics semantics) {
-      if (semantics.renderObject._needsLayout) {
-        return;
-      }
       assert(!semantics.parentDataDirty);
       semantics._getNonBlockedChildren().forEach(debugCheckParentDataNotDirty);
     }
@@ -5960,47 +5960,38 @@ class _RenderObjectSemantics extends _SemanticsFragment with DiagnosticableTreeM
 
   List<_RenderObjectSemantics> _getNonBlockedChildren({bool assertChildrenLaidOut = false}) {
     final result = <_RenderObjectSemantics>[];
-    var hasUnlaidOutChild = false;
+    RenderObject? firstUnlaidOutChild;
     renderObject.visitChildrenForSemantics((RenderObject renderChild) {
       if (renderChild._needsLayout) {
-        hasUnlaidOutChild = true;
-      } else if (renderChild._semantics.isBlockingPreviousSibling) {
+        firstUnlaidOutChild ??= renderChild;
+        return;
+      }
+      if (renderChild._semantics.isBlockingPreviousSibling) {
         result.clear();
-        hasUnlaidOutChild = false;
+        firstUnlaidOutChild = null;
       }
       result.add(renderChild._semantics);
     });
-    if (hasUnlaidOutChild) {
-      assert(() {
-        if (assertChildrenLaidOut) {
-          for (final childSemantics in result) {
-            if (childSemantics.renderObject._needsLayout) {
-              throw FlutterError.fromParts(<DiagnosticsNode>[
-                ErrorSummary(
-                  'A RenderObject visited by visitChildrenForSemantics still needs layout.',
-                ),
-                renderObject.describeForError(
-                  'The parent RenderObject whose visitChildrenForSemantics visited the child was',
-                ),
-                childSemantics.renderObject.describeForError(
-                  'The child RenderObject that still needs layout was',
-                ),
-                ErrorDescription(
-                  'Every child visited by visitChildrenForSemantics must have up-to-date layout '
-                  'information before semantics are computed. If a RenderObject skips laying out '
-                  'a child in performLayout, it must also omit that child in '
-                  'visitChildrenForSemantics.',
-                ),
-              ]);
-            }
-          }
-        }
-        return true;
-      }());
-      result.removeWhere(
-        (_RenderObjectSemantics childSemantics) => childSemantics.renderObject._needsLayout,
-      );
-    }
+    assert(() {
+      if (assertChildrenLaidOut && firstUnlaidOutChild != null) {
+        throw FlutterError.fromParts(<DiagnosticsNode>[
+          ErrorSummary('A RenderObject visited by visitChildrenForSemantics still needs layout.'),
+          renderObject.describeForError(
+            'The parent RenderObject whose visitChildrenForSemantics visited the child was',
+          ),
+          firstUnlaidOutChild!.describeForError(
+            'The child RenderObject that still needs layout was',
+          ),
+          ErrorDescription(
+            'Every child visited by visitChildrenForSemantics must have up-to-date layout '
+            'information before semantics are computed. If a RenderObject skips laying out '
+            'a child in performLayout, it must also omit that child in '
+            'visitChildrenForSemantics.',
+          ),
+        ]);
+      }
+      return true;
+    }());
     return result;
   }
 

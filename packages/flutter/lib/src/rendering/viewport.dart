@@ -1734,6 +1734,8 @@ class RenderViewport extends RenderViewportBase<SliverPhysicalContainerParentDat
 
     if (center == null) {
       assert(firstChild == null);
+      // In release mode where the assert above is stripped, avoid visiting
+      // unlaid-out children for semantics.
       _lastLayoutChildSequenceAborted = firstChild != null;
       _minScrollExtent = 0.0;
       _maxScrollExtent = 0.0;

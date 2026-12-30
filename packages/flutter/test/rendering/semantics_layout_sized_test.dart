@@ -406,6 +406,46 @@ void main() {
     );
   });
 
+  test('layout-dirty BlockSemantics grandchild does not block earlier dirty sibling in isBlockingPreviousSibling', () {
+    final dirtySibling = RenderTestLayoutSemanticsBoundary()..isSemanticBoundary = true;
+    final dirtyBlocker = RenderBlockSemanticsBoundary();
+    final gate = RenderTestGate(child: dirtyBlocker);
+    final parent = RenderTestSkipFirstChildMultiChildParent(
+      children: <RenderBox>[dirtySibling, gate],
+    )..explicitChildNode = true;
+
+    final SemanticsHandle handle = TestRenderingFlutterBinding.instance.pipelineOwner
+        .ensureSemantics();
+    addTearDown(() {
+      TestRenderingFlutterBinding.instance.renderView.child = null;
+      TestRenderingFlutterBinding.instance.drawFrame();
+      handle.dispose();
+    });
+    layout(parent, phase: EnginePhase.flushSemantics);
+
+    parent.skipFirstChildLayout = true;
+    gate.layoutChild = false;
+    pumpFrame(phase: EnginePhase.flushSemantics);
+
+    dirtySibling.markNeedsLayout();
+    dirtyBlocker.markNeedsLayout();
+    gate.markNeedsSemanticsUpdate();
+    expect(
+      () => pumpFrame(phase: EnginePhase.flushSemantics),
+      throwsA(
+        isA<FlutterError>().having(
+          (FlutterError e) => e.message,
+          'message',
+          allOf(
+            contains('A RenderObject visited by visitChildrenForSemantics still needs layout.'),
+            contains('RenderTestSkipFirstChildMultiChildParent'),
+            contains('RenderTestLayoutSemanticsBoundary'),
+          ),
+        ),
+      ),
+    );
+  });
+
   test('visitChildrenForSemantics throws descriptive FlutterError for layout-dirty BlockSemantics child', () {
     final blocking = RenderBlockSemanticsBoundary();
     final gate = RenderTestGate(child: blocking);
@@ -483,7 +523,6 @@ void main() {
 
     parent.skipFirstChildLayout = true;
     child.markNeedsLayout();
-    parent.markNeedsSemanticsUpdate();
     pumpFrame(phase: EnginePhase.flushSemantics);
     expect(child.debugNeedsLayout, isTrue);
   });

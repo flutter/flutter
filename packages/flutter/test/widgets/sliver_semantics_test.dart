@@ -1450,16 +1450,235 @@ void main() {
       handle.dispose();
     },
   );
+
+  testWidgets(
+    'SliverOpacity and SliverFadeTransition skip child semantics when returning scrollOffsetCorrection',
+    (WidgetTester tester) async {
+      final SemanticsHandle handle = tester.ensureSemantics();
+      var requestCorrection = false;
+      late StateSetter setState;
+
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: StatefulBuilder(
+            builder: (BuildContext context, StateSetter setter) {
+              setState = setter;
+              return CustomScrollView(
+                slivers: <Widget>[
+                  SliverCrossAxisGroup(
+                    slivers: <Widget>[
+                      const SliverToBoxAdapter(child: SizedBox(height: 1000.0)),
+                      SliverOpacity(
+                        opacity: 1.0,
+                        sliver: _TestScrollOffsetCorrectionSliver(
+                          requestCorrection: requestCorrection,
+                          semanticsLabel: 'Opacity Sliver',
+                          child: const SizedBox(height: 100.0),
+                        ),
+                      ),
+                      SliverFadeTransition(
+                        opacity: const AlwaysStoppedAnimation<double>(1.0),
+                        sliver: _TestScrollOffsetCorrectionSliver(
+                          requestCorrection: requestCorrection,
+                          semanticsLabel: 'Fade Sliver',
+                          child: const SizedBox(height: 100.0),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              );
+            },
+          ),
+        ),
+      );
+
+      expect(find.semantics.byLabel('Opacity Sliver'), findsOne);
+      expect(find.semantics.byLabel('Fade Sliver'), findsOne);
+
+      setState(() {
+        requestCorrection = true;
+      });
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+      final visitedOpacity = <RenderObject>[];
+      tester.renderObject(find.byType(SliverOpacity)).visitChildrenForSemantics(visitedOpacity.add);
+      expect(visitedOpacity, isEmpty);
+      final visitedFade = <RenderObject>[];
+      tester
+          .renderObject(find.byType(SliverFadeTransition))
+          .visitChildrenForSemantics(visitedFade.add);
+      expect(visitedFade, isEmpty);
+      expect(find.semantics.byLabel('Opacity Sliver'), findsNothing);
+      expect(find.semantics.byLabel('Fade Sliver'), findsNothing);
+
+      setState(() {
+        requestCorrection = false;
+      });
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+      visitedOpacity.clear();
+      tester.renderObject(find.byType(SliverOpacity)).visitChildrenForSemantics(visitedOpacity.add);
+      expect(visitedOpacity, hasLength(1));
+      visitedFade.clear();
+      tester
+          .renderObject(find.byType(SliverFadeTransition))
+          .visitChildrenForSemantics(visitedFade.add);
+      expect(visitedFade, hasLength(1));
+      expect(find.semantics.byLabel('Opacity Sliver'), findsOne);
+      expect(find.semantics.byLabel('Fade Sliver'), findsOne);
+      handle.dispose();
+    },
+  );
+
+  testWidgets(
+    'RenderSliverFillViewport with allowImplicitScrolling false skips children when returning scrollOffsetCorrection',
+    (WidgetTester tester) async {
+      final SemanticsHandle handle = tester.ensureSemantics();
+      var requestCorrection = false;
+      late StateSetter setState;
+
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: StatefulBuilder(
+            builder: (BuildContext context, StateSetter setter) {
+              setState = setter;
+              return CustomScrollView(
+                slivers: <Widget>[
+                  SliverCrossAxisGroup(
+                    slivers: <Widget>[
+                      const SliverToBoxAdapter(child: SizedBox(height: 1000.0)),
+                      _TestScrollOffsetCorrectionFillViewport(
+                        requestCorrection: requestCorrection,
+                        delegate: SliverChildListDelegate(const <Widget>[
+                          Text('Page 0'),
+                          Text('Page 1'),
+                        ]),
+                      ),
+                    ],
+                  ),
+                ],
+              );
+            },
+          ),
+        ),
+      );
+
+      expect(find.semantics.byLabel('Page 0'), findsOne);
+
+      setState(() {
+        requestCorrection = true;
+      });
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+      expect(find.semantics.byLabel('Page 0'), findsNothing);
+
+      setState(() {
+        requestCorrection = false;
+      });
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+      expect(find.semantics.byLabel('Page 0'), findsOne);
+      handle.dispose();
+    },
+  );
+
+  testWidgets(
+    'SliverList lays out active siblings dirtied during child insertion and garbage collection',
+    (WidgetTester tester) async {
+      final SemanticsHandle handle = tester.ensureSemantics();
+      final item0Relayout = ChangeNotifier();
+      addTearDown(item0Relayout.dispose);
+      final item1Relayout = ChangeNotifier();
+      addTearDown(item1Relayout.dispose);
+      final controller = ScrollController();
+      addTearDown(controller.dispose);
+      var spawned = false;
+      var disposed = false;
+
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: Center(
+            child: SizedBox(
+              width: 200.0,
+              height: 150.0,
+              child: ListView.builder(
+                controller: controller,
+                cacheExtent: 0.0,
+                itemCount: 10,
+                itemBuilder: (BuildContext context, int index) {
+                  if (index == 0) {
+                    return _LifecycleNotifierWidget(
+                      onDispose: () {
+                        disposed = true;
+                        item1Relayout.notifyListeners();
+                      },
+                      child: CustomSingleChildLayout(
+                        delegate: _FixedHeightRelayoutDelegate(item0Relayout),
+                        child: const Text('Item 0'),
+                      ),
+                    );
+                  }
+                  if (index == 1) {
+                    return CustomSingleChildLayout(
+                      delegate: _FixedHeightRelayoutDelegate(item1Relayout),
+                      child: const Text('Item 1'),
+                    );
+                  }
+                  if (index == 2) {
+                    return _LifecycleNotifierWidget(
+                      onInit: () {
+                        spawned = true;
+                        item0Relayout.notifyListeners();
+                      },
+                      child: const SizedBox(height: 100.0, child: Text('Item 2')),
+                    );
+                  }
+                  return SizedBox(height: 100.0, child: Text('Item $index'));
+                },
+              ),
+            ),
+          ),
+        ),
+      );
+      expect(spawned, isFalse);
+      expect(disposed, isFalse);
+
+      // Spawning item 2 dirties already-laid-out item 0.
+      controller.jumpTo(60.0);
+      await tester.pump();
+      expect(spawned, isTrue);
+      expect(tester.takeException(), isNull);
+
+      // Garbage-collecting item 0 dirties surviving item 1.
+      controller.jumpTo(120.0);
+      await tester.pump();
+      expect(disposed, isTrue);
+      expect(tester.takeException(), isNull);
+      handle.dispose();
+    },
+  );
 }
 
 class _TestScrollOffsetCorrectionSliver extends SingleChildRenderObjectWidget {
-  const _TestScrollOffsetCorrectionSliver({required this.requestCorrection, super.child});
+  const _TestScrollOffsetCorrectionSliver({
+    required this.requestCorrection,
+    this.semanticsLabel,
+    super.child,
+  });
 
   final bool requestCorrection;
+  final String? semanticsLabel;
 
   @override
   _RenderTestScrollOffsetCorrectionSliver createRenderObject(BuildContext context) {
-    return _RenderTestScrollOffsetCorrectionSliver(requestCorrection: requestCorrection);
+    return _RenderTestScrollOffsetCorrectionSliver(
+      requestCorrection: requestCorrection,
+      semanticsLabel: semanticsLabel,
+    );
   }
 
   @override
@@ -1467,12 +1686,85 @@ class _TestScrollOffsetCorrectionSliver extends SingleChildRenderObjectWidget {
     BuildContext context,
     _RenderTestScrollOffsetCorrectionSliver renderObject,
   ) {
-    renderObject.requestCorrection = requestCorrection;
+    renderObject
+      ..requestCorrection = requestCorrection
+      ..semanticsLabel = semanticsLabel;
   }
 }
 
 class _RenderTestScrollOffsetCorrectionSliver extends RenderSliverToBoxAdapter {
-  _RenderTestScrollOffsetCorrectionSliver({required this._requestCorrection});
+  _RenderTestScrollOffsetCorrectionSliver({required this._requestCorrection, this._semanticsLabel});
+
+  bool get requestCorrection => _requestCorrection;
+  bool _requestCorrection;
+  set requestCorrection(bool value) {
+    if (_requestCorrection == value) {
+      return;
+    }
+    _requestCorrection = value;
+    markNeedsLayout();
+  }
+
+  String? get semanticsLabel => _semanticsLabel;
+  String? _semanticsLabel;
+  set semanticsLabel(String? value) {
+    if (_semanticsLabel == value) {
+      return;
+    }
+    _semanticsLabel = value;
+    markNeedsSemanticsUpdate();
+  }
+
+  @override
+  void describeSemanticsConfiguration(SemanticsConfiguration config) {
+    super.describeSemanticsConfiguration(config);
+    if (semanticsLabel != null) {
+      config.isSemanticBoundary = true;
+      config.label = semanticsLabel!;
+      config.textDirection = TextDirection.ltr;
+    }
+  }
+
+  @override
+  void performLayout() {
+    if (requestCorrection) {
+      geometry = const SliverGeometry(scrollOffsetCorrection: 10.0);
+      return;
+    }
+    super.performLayout();
+  }
+}
+
+class _TestScrollOffsetCorrectionFillViewport extends SliverMultiBoxAdaptorWidget {
+  const _TestScrollOffsetCorrectionFillViewport({
+    required this.requestCorrection,
+    required super.delegate,
+  });
+
+  final bool requestCorrection;
+
+  @override
+  _RenderTestScrollOffsetCorrectionFillViewport createRenderObject(BuildContext context) {
+    return _RenderTestScrollOffsetCorrectionFillViewport(
+      childManager: context as SliverMultiBoxAdaptorElement,
+      requestCorrection: requestCorrection,
+    );
+  }
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    _RenderTestScrollOffsetCorrectionFillViewport renderObject,
+  ) {
+    renderObject.requestCorrection = requestCorrection;
+  }
+}
+
+class _RenderTestScrollOffsetCorrectionFillViewport extends RenderSliverFillViewport {
+  _RenderTestScrollOffsetCorrectionFillViewport({
+    required super.childManager,
+    required this._requestCorrection,
+  }) : super(allowImplicitScrolling: false);
 
   bool get requestCorrection => _requestCorrection;
   bool _requestCorrection;
@@ -1492,6 +1784,48 @@ class _RenderTestScrollOffsetCorrectionSliver extends RenderSliverToBoxAdapter {
     }
     super.performLayout();
   }
+}
+
+class _LifecycleNotifierWidget extends StatefulWidget {
+  const _LifecycleNotifierWidget({this.onInit, this.onDispose, required this.child});
+
+  final VoidCallback? onInit;
+  final VoidCallback? onDispose;
+  final Widget child;
+
+  @override
+  State<_LifecycleNotifierWidget> createState() => _LifecycleNotifierWidgetState();
+}
+
+class _LifecycleNotifierWidgetState extends State<_LifecycleNotifierWidget> {
+  @override
+  void initState() {
+    super.initState();
+    widget.onInit?.call();
+  }
+
+  @override
+  void dispose() {
+    widget.onDispose?.call();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
+}
+
+class _FixedHeightRelayoutDelegate extends SingleChildLayoutDelegate {
+  _FixedHeightRelayoutDelegate(Listenable relayout) : super(relayout: relayout);
+
+  @override
+  Size getSize(BoxConstraints constraints) => Size(constraints.maxWidth, 100.0);
+
+  @override
+  BoxConstraints getConstraintsForChild(BoxConstraints constraints) =>
+      BoxConstraints.tight(Size(constraints.maxWidth, 100.0));
+
+  @override
+  bool shouldRelayout(_FixedHeightRelayoutDelegate oldDelegate) => false;
 }
 
 /// Minimal [SliverPersistentHeaderDelegate] used as a non-Material replacement

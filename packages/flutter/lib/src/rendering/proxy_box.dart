@@ -969,8 +969,8 @@ class RenderOpacity extends RenderProxyBox {
 
   @override
   void visitChildrenForSemantics(RenderObjectVisitor visitor) {
-    if (_alpha != 0 || alwaysIncludeSemantics) {
-      super.visitChildrenForSemantics(visitor);
+    if (child != null && (_alpha != 0 || alwaysIncludeSemantics)) {
+      visitor(child!);
     }
   }
 

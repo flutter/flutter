@@ -1356,10 +1356,10 @@ abstract class RenderTwoDimensionalViewport extends RenderBox implements RenderA
           return !parentDataOf(child).keepAlive;
         }).isEmpty,
       );
-      // Organize children in paint order and complete parent data after
-      // un-used children are disposed of by the childManager.
-      _reifyChildren();
     });
+    // Organize children in paint order and complete parent data after
+    // un-used children are disposed of by the childManager.
+    _reifyChildren();
   }
 
   void _cacheKeepAlives() {
@@ -1431,6 +1431,12 @@ abstract class RenderTwoDimensionalViewport extends RenderBox implements RenderA
     if (_children.containsKey(vicinity)) {
       final RenderBox child = _children[vicinity]!;
       assert(parentDataOf(child).vicinity == vicinity);
+      // Re-run layout in case a layout callback during buildOrObtainChildFor
+      // or _endLayout dirtied an already-laid-out child. Clean children return
+      // immediately in RenderObject.layout.
+      if (child.hasSize) {
+        child.layout(child.constraints, parentUsesSize: true);
+      }
       updateChildPaintData(child);
       if (previousChild == null) {
         // _firstChild is only set once.
