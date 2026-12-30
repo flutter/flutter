@@ -82,12 +82,18 @@ public class SpellCheckPlugin
       return;
     }
 
-    pendingResult = result;
-
     performSpellCheck(locale, text);
+
+    // Set only after the request is sent, because a request that throws never gets a response. The
+    // spell checker posts its responses to this thread, so none can arrive before this line.
+    pendingResult = result;
   }
 
-  /** Calls on the Android spell check API to spell check specified text. */
+  /**
+   * Calls on the Android spell check API to spell check specified text.
+   *
+   * @throws IllegalStateException if the device has no spell checker available for {@code locale}.
+   */
   public void performSpellCheck(@NonNull String locale, @NonNull String text) {
     Locale localeFromString = LocalizationPlugin.localeFromString(locale);
 
@@ -99,6 +105,13 @@ public class SpellCheckPlugin
               this,
               /** referToSpellCheckerLanguageSettings= */
               true);
+    }
+
+    if (mSpellCheckerSession == null) {
+      throw new IllegalStateException(
+          "No spell checker is available for locale "
+              + locale
+              + ". It may be turned off or set to another language in the device settings.");
     }
 
     TextInfo[] textInfos = new TextInfo[] {new TextInfo(text)};
