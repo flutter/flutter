@@ -327,7 +327,13 @@ starts, and 277 for
 `shell/platform/common/client_wrapper:client_wrapper_unittests`, which
 gtest-parallel could not start (error 206, "The filename or extension is
 too long"); the embedder's fixtures would be at up to 273 there, beside a
-binary at 259. So the wrapper measures the suite's own part of the tree --
+binary at 259. And 259 is too long as well, whatever the arithmetic says:
+under a build directory's configuration, whose directory has a name six
+characters longer than the default one's, a builder did not start
+`third_party/accessibility:accessibility_unittests` at 259 characters (the
+same error) and did start `shell/platform/windows:flutter_windows_unittests`
+at 257, in one build. So the limit is 257, the longest path seen to work,
+and the wrapper measures the suite's own part of the tree --
 its binary, and every file below the working directory -- and runs a suite
 with a path over the limit from a junction to its runfiles tree in the
 test's temporary directory

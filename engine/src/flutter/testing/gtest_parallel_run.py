@@ -74,12 +74,12 @@ VULKAN_DRIVER_FILES = 'VK_DRIVER_FILES'
 # the runfiles tree.
 FIXTURES_DIRECTORY = 'FLUTTER_TEST_FIXTURES_DIR'
 
-# The longest path Windows starts a program from, and the longest a program
-# opens a file from unless its manifest says it knows long paths (the
-# interpreter's does, a test binary has none): MAX_PATH, 260, counts the
-# character that ends the string. CreateProcess fails on a longer one (error
-# 206, "The filename or extension is too long") -- also on a machine with
-# long paths enabled, as CI's builders are --, and a relative name counts
+# The longest path a Windows host is trusted to start a program from, and a
+# program to open a file from unless its manifest says it knows long paths
+# (the interpreter's does, a test binary has none). MAX_PATH, 260, counts
+# the character that ends the string, and CreateProcess fails beyond it
+# (error 206, "The filename or extension is too long") -- also on a machine
+# with long paths enabled, as CI's builders are --; a relative name counts
 # with the working directory it is resolved against. Under `bazel test` that
 # directory is the suite's runfiles tree, <output base>/execroot/_main/
 # bazel-out/<configuration>/bin/<package>/<suite>.bat.runfiles/_main, and
@@ -87,9 +87,25 @@ FIXTURES_DIRECTORY = 'FLUTTER_TEST_FIXTURES_DIR'
 # CI, 277 characters for
 # shell/platform/common/client_wrapper:client_wrapper_unittests. A suite's
 # data lies deeper than its binary: the embedder's fixtures would be at up
-# to 273 there, beside a binary at 259. No other host has such a limit, so
-# no other host is given a short path.
-LONGEST_PATH = 259 if os.name == 'nt' else None
+# to 273 there, beside a binary at 259.
+#
+# The bound is what a builder showed, not the arithmetic. In one build
+# there, under a configuration whose directory has a name six characters
+# longer than the default one's, the binary of
+# third_party/accessibility:accessibility_unittests was at 259 characters
+# and was not started (error 206), and that of
+# shell/platform/windows:flutter_windows_unittests at 257 was. 257 is the
+# longest path seen to work; one of 258 has not been seen either way. No
+# other host has such a limit, so no other host is given a short path.
+WINDOWS_LONGEST_PATH = 257
+
+
+def longest_path_on(host):
+  """The longest path a host (os.name) is trusted with; None where it has no such limit."""
+  return WINDOWS_LONGEST_PATH if host == 'nt' else None
+
+
+LONGEST_PATH = longest_path_on(os.name)
 
 # The directories looked into for a suite's longest path, at most. The
 # workspace's part of a suite's runfiles is a few dozen files; the bound is
@@ -251,8 +267,8 @@ def short_path_to(binary, environment, limit, linked):
   if len(longest) <= limit:
     yield None
     return
-  found = 'gtest_parallel_run.py: %s is %d characters long, more than the %d Windows opens a ' \
-      'file or starts a program from' % (longest, len(longest), limit)
+  found = 'gtest_parallel_run.py: %s is %d characters long, more than the %d a Windows host ' \
+      'is trusted to open a file or start a program from' % (longest, len(longest), limit)
   tree = environment.get('TEST_SRCDIR')
   place = place_in(tree, here) if tree else None
   if place is None:

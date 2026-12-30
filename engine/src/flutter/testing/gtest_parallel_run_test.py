@@ -389,7 +389,24 @@ class ShortPathTest(RunfilesTreeTestCase):
     self.assertIn('no link from %s to %s' % (self.link, self.tree), said.getvalue())
 
   def test_only_a_windows_host_has_a_limit(self):
-    self.assertEqual(gtest_parallel_run.LONGEST_PATH, 259 if os.name == 'nt' else None)
+    self.assertIsNone(gtest_parallel_run.longest_path_on('posix'))
+    self.assertIsNotNone(gtest_parallel_run.longest_path_on('nt'))
+    self.assertEqual(gtest_parallel_run.LONGEST_PATH, gtest_parallel_run.longest_path_on(os.name))
+
+  def test_the_windows_limit_is_the_longest_path_a_builder_started(self):
+    # A builder started a suite's binary at 257 characters and none at 259
+    # (error 206): a suite whose longest path is 257 stays where it is, and
+    # one character more is run from a link.
+    limit = gtest_parallel_run.longest_path_on('nt')
+    self.assertEqual(limit, 257)
+    with mock.patch.object(gtest_parallel_run, 'longest_path', return_value='p' * 257), \
+        self.short_path(limit, linked=forbidden, binary='b') as link:
+      self.assertIsNone(link)
+    with contextlib.redirect_stdout(io.StringIO()) as said, \
+        mock.patch.object(gtest_parallel_run, 'longest_path', return_value='p' * 258), \
+        self.short_path(limit, binary='b') as link:
+      self.assertIsNotNone(link)
+    self.assertIn('is 258 characters long, more than the 257', said.getvalue())
 
 
 class MainTest(unittest.TestCase):
