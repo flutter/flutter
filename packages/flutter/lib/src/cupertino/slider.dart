@@ -277,7 +277,9 @@ class _CupertinoSliderState extends State<CupertinoSlider> with TickerProviderSt
   @override
   Widget build(BuildContext context) {
     return _CupertinoSliderRenderObjectWidget(
-      value: (widget.value - widget.min) / (widget.max - widget.min),
+      value: widget.max > widget.min
+          ? (widget.value - widget.min) / (widget.max - widget.min)
+          : 0.0,
       divisions: widget.divisions,
       activeColor: CupertinoDynamicColor.resolve(
         widget.activeColor ?? CupertinoTheme.of(context).primaryColor,
