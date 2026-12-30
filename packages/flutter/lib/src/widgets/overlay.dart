@@ -1176,6 +1176,8 @@ mixin _RenderTheaterMixin on RenderBox {
   }
 }
 
+typedef _DeferredLayoutBoxVisitor = void Function(_RenderDeferredLayoutBox child);
+
 class _TheaterParentData extends StackParentData {
   // The OverlayEntry that directly created this child. This field is null for
   // children that are created by an OverlayPortal.
@@ -1201,8 +1203,8 @@ class _TheaterParentData extends StackParentData {
       overlayEntry?._overlayEntryStateNotifier?.value!._hitTestOrderIterable.iterator;
 
   // A convenience method for traversing `paintOrderIterator` with a
-  // [RenderObjectVisitor].
-  void visitOverlayPortalChildrenOnOverlayEntry(RenderObjectVisitor visitor) =>
+  // [_DeferredLayoutBoxVisitor].
+  void visitOverlayPortalChildrenOnOverlayEntry(_DeferredLayoutBoxVisitor visitor) =>
       overlayEntry?._overlayEntryStateNotifier?.value!._paintOrderIterable.forEach(visitor);
 }
 
@@ -1601,12 +1603,14 @@ class _RenderTheater extends RenderBox
       visitor(child);
       final childParentData = child.parentData! as _TheaterParentData;
 
-      childParentData.visitOverlayPortalChildrenOnOverlayEntry((RenderObject portalChild) {
+      childParentData.visitOverlayPortalChildrenOnOverlayEntry((
+        _RenderDeferredLayoutBox portalChild,
+      ) {
         // A deferred portal child whose layout surrogate sits in an unlaid-out
         // subtree (for example, a kept-alive sliver bucket or an offstage
         // overlay entry) has not been laid out yet and must not be visited for
         // semantics.
-        if (portalChild is _RenderDeferredLayoutBox && portalChild.needsLayout) {
+        if (portalChild.needsLayout) {
           return;
         }
         visitor(portalChild);
