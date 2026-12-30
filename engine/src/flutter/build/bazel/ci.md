@@ -861,6 +861,42 @@ the first run does not find in the workers' cache: the builder's step names
 no configuration and builds into another (`windows_x64-dbg`). The rest are
 the tools', which every Windows build shares.
 
+The other build that is GN's still, `ci\host_debug_test` of
+`windows_host_engine_test.json` -- the host's unit tests optimized, which a
+builder of their own builds and runs -- is on trial as the step after the
+probe: `windows_trial.py --builder-file
+flutter/ci/builders/windows_host_engine_test.json --build
+"ci\host_debug_test"`. The build uploads nothing, so no archive is held
+against GN's; its trial is the builder's own sequence to its end. `tools/gn`
+with the flags in a Bazel build's form writes the directory, `ninja` over it
+builds `flutter:unittests`, and then the trial runs the build's
+`run_tests.py` step as the recipe runs it (`--variant ci/host_debug_test
+--type engine`). The script finds a Bazel build directory and runs the
+type's 24 suites with `bazelisk test --config=windows_host_debug_test`
+(`bazel_ci.run_tests`); the trial's `--keep_going` is among the directory's
+options, which that command reads too. The step follows a build that failed
+as well, where the builder's own would stop: what did not need the failure
+is built, and its suites say more than the failure alone. The report has
+the step's verdict and Bazel's of each suite. `flutter:unittests` is GN's
+group for a Windows host: the root GN file is in the converter's Windows
+port, so the group has the Windows shell's suites, the accessibility
+library's and Impeller's, and none of the Android embedding's. Impeller's
+suites and the interop examples open their windows through GLFW, whose tree
+is in the port too: a Windows host's library has the Win32 backend. Read on
+Linux for a Windows host before a machine ran it: the install and the 24
+suites are compatible under the configuration, and their closure is 6,883
+compiles and 488 links. The configuration has the options of the x64 debug
+builder's (`ci\host_debug`), so a compile that both builds have is one
+action: a library's compiles are the same under the two, key for key, and
+6,249 of the 6,883 are of targets that builder's install has in its closure
+as well. A presubmit's trial starts after that builder has built. The build
+was also made for Windows on a Linux host, as far as that goes there: the
+wrapped Dart build cannot run on that host, so nothing that links the Dart
+VM links. The 4,745 compiles for Windows that the build asks for left their
+outputs, and the three programs that need no VM linked -- once GLFW's tree
+was in the port: the first such build is what showed that the library
+lacked its backend.
+
 The first trial of these (19 December) took ten labels and a minute. Two
 moved into the step: `common_cpp_core_unittests` passed, and the engine's
 snapshot library (`//engine/src/flutter/lib/snapshot:snapshot`) was built

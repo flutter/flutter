@@ -21,6 +21,7 @@ import os
 import shutil
 import sys
 import tempfile
+import time
 import unittest
 import unittest.mock
 import zipfile
@@ -77,6 +78,25 @@ HOST_RELEASE = {
         'include_paths': [
             'out/ci/host_release/zip_archives/windows-x64-release/windows-x64-flutter.zip',
         ],
+    }],
+}
+
+# A test builder's build as windows_host_engine_test.json writes it: the
+# host's unit tests, which its step runs with run_tests.py. It uploads
+# nothing.
+HOST_DEBUG_TEST = {
+    'name':
+        'ci\\host_debug_test',
+    'gn': ['--target-dir', 'ci/host_debug_test', '--runtime-mode', 'debug', '--no-lto', '--rbe'],
+    'ninja': {
+        'config': 'ci/host_debug_test',
+        'targets': ['flutter:unittests'],
+    },
+    'tests': [{
+        'language': 'python3',
+        'name': 'Host Tests for host_debug_test',
+        'script': 'flutter/testing/run_tests.py',
+        'parameters': ['--variant', 'ci/host_debug_test', '--type', 'engine'],
     }],
 }
 
@@ -327,6 +347,27 @@ class BuilderBuildTest(TrialTestCase):
     )
     self.assertEqual(windows_trial.uploads({}), [])
 
+  def test_a_builds_steps_of_run_tests(self):
+    # The steps run_tests.py runs, with their parameters as the file has
+    # them; a step of another script is not the trial's.
+    other = {
+        'name': 'Tests of tools/gn', 'language': 'python3', 'script': 'flutter/tools/gn_test.py'
+    }
+    self.builder_file([{**HOST_DEBUG_TEST, 'tests': HOST_DEBUG_TEST['tests'] + [other]}])
+    build = windows_trial.builder_build(self.engine_src, BUILDER_FILE, 'ci\\host_debug_test')
+    self.assertEqual(build['targets'], ['flutter:unittests'])
+    self.assertEqual(build['uploads'], [])
+    self.assertEqual(
+        build['tests'], [(
+            'Host Tests for host_debug_test',
+            ['--variant', 'ci/host_debug_test', '--type', 'engine']
+        )]
+    )
+    # A build without steps has none.
+    self.builder_file([HOST_DEBUG])
+    build = windows_trial.builder_build(self.engine_src, BUILDER_FILE, 'ci\\host_debug')
+    self.assertEqual(build['tests'], [])
+
   def test_a_build_that_cannot_be_tried_says_why(self):
     cases = (
         ([], 'has 0 builds named'),
@@ -379,7 +420,8 @@ class BuilderBuildTest(TrialTestCase):
       arguments = windows_trial.argument_parser().parse_args(step['parameters'])
       build = windows_trial.builder_build(engine_src, arguments.builder_file, arguments.build)
       self.assertTrue(build['targets'], step['name'])
-      self.assertTrue(build['uploads'], step['name'])
+      # What a trial is for: archives to hold against GN's, or tests to run.
+      self.assertTrue(build['uploads'] or build['tests'], step['name'])
       tried.append((build['directory'], arguments.own_flags))
       # The script ends by itself before the recipe would end the step: a
       # step the recipe ends has failed, and the build with it.
@@ -388,10 +430,12 @@ class BuilderBuildTest(TrialTestCase):
           step['name']
       )
       self.assertEqual(step['max_attempts'], 1, step['name'])
-    # No build is on trial now: the host builds and the Android builders'
-    # gen_snapshot.exe are the builders' own under Bazel, and no other
-    # Windows build uploads an archive that a trial could be held against.
-    self.assertEqual(tried, [])
+    # On trial now: the test builder's build of the host's unit tests
+    # (windows_host_engine_test.json), which uploads nothing and whose step
+    # runs them with run_tests.py. It is one of the two Windows builds that
+    # are GN's still; the other is this builder's own, which the probe
+    # tries (windows_probe.py's OWN_BUILD).
+    self.assertEqual(tried, [('ci/host_debug_test', False)])
 
   def test_tools_gn_finds_each_steps_build_by_the_trials_flags(self):
     # tools/gn --bazel looks a build up in the converter's table by the
@@ -420,6 +464,13 @@ class BuilderBuildTest(TrialTestCase):
         self.assertTrue(
             found['install'].startswith('//engine/src/flutter/ci/builders:'), step['name']
         )
+        # The table has the suites of every type the build's steps run, and
+        # says of none that it is missing: run_tests.py runs under Bazel
+        # what it runs under GN.
+        for _, parameters in build['tests']:
+          for kind in parameters[parameters.index('--type') + 1].split(','):
+            self.assertTrue(found['tests']['types'].get(kind), (step['name'], kind))
+          self.assertEqual(found['tests']['missing'], [], step['name'])
 
 
 class BazelFlagsTest(unittest.TestCase):
@@ -896,6 +947,9 @@ class TrialRun(TrialTestCase):  # pylint: disable=too-many-instance-attributes
     self.build_verdict = 'exit 0'
     self.build_output = ''
     self.description = {'a': 1}
+    # What a run_tests.py step would print, and how it ends.
+    self.tests_verdict = 'exit 0'
+    self.tests_output = ''
     self.gn_writes = True
     self.fetched = []
     # What llvm-pdbutil would write of each side's PDB, and how it ends.
@@ -938,6 +992,8 @@ class TrialRun(TrialTestCase):  # pylint: disable=too-many-instance-attributes
       )
     elif name == 'build':
       text = self.build_output
+    elif name.startswith('tests_'):
+      text = self.tests_output
     elif name.startswith('links_'):
       whose = 'gn' if name.endswith('_gn') else 'bazel'
       text = LINKS % ('Run', 'C:\\b\\out\\a.dll.pdb' if whose == 'gn' else 'a.dll.pdb')
@@ -949,6 +1005,8 @@ class TrialRun(TrialTestCase):  # pylint: disable=too-many-instance-attributes
       stream.write(text)
     if name == 'build':
       return self.build_verdict, output
+    if name.startswith('tests_'):
+      return self.tests_verdict, output
     if name.startswith('pieces_'):
       return self.pdb_verdict, output
     return ('exit 0' if name != 'gn' or self.gn_writes else 'exit 1'), output
@@ -1250,6 +1308,140 @@ class TrialTest(TrialRun):
     probe.stage('trial', windows_trial.trial, probe, BUILDER_FILE, 'ci\\host_release')
     self.assertIn('EXCEPTION TrialError: ', self.report())
     self.assertIn('has 0 builds named ci\\host_release', self.report())
+
+
+class TrialTestsTest(TrialRun):
+  """A test builder's build: its run_tests.py steps after the build, and no archive."""
+
+  PARAMETERS = ['--variant', 'ci/host_debug_test', '--type', 'engine']
+
+  def setUp(self):
+    super().setUp()
+    self.builder_file([HOST_DEBUG_TEST])
+    self.out = os.path.join(self.engine_src, 'out', 'ci', 'host_debug_test')
+    suites = ['//engine/a:suite', '//engine/b:suite']
+    self.description = {'a': 1, 'tests': {'types': {'engine': suites}}}
+    self.tests_output = (
+        '//engine/a:suite        PASSED in 0.4s\n'
+        '//engine/b:suite        FAILED in 1.2s\n'
+    )
+
+  def run_trial(self):
+    return self.trial(name='ci\\host_debug_test')
+
+  def test_the_steps_run_after_the_build_as_the_recipe_runs_them(self):
+    self.run_trial()
+    self.assertEqual([start[0] for start in self.started], ['gn', 'build', 'tests_1'])
+    step = self.started[2]
+    script = os.path.join(self.engine_src, 'flutter', 'testing', 'run_tests.py')
+    self.assertEqual(step[1], [sys.executable, script] + self.PARAMETERS)
+    self.assertEqual(step[3]['cwd'], self.engine_src)
+    # The step has the time that is left, less what the removal keeps.
+    self.assertLessEqual(step[2], 3600 - windows_trial.TESTS_RESERVE_SECS)
+    self.assertGreater(step[2], 3600 - windows_trial.TESTS_RESERVE_SECS - 60)
+    report = self.report()
+    self.assertIn('1 step(s) of run_tests.py to run after the build\n', report)
+    self.assertIn(
+        'test step 1: Host Tests for host_debug_test: run_tests.py %s\n' %
+        ' '.join(self.PARAMETERS), report
+    )
+    self.assertIn('test step 1: exit 0\n', report)
+    # What Bazel said of each suite the directory's description has.
+    self.assertIn('test: //engine/a:suite: PASSED in 0.4s\n', report)
+    self.assertIn('test: //engine/b:suite: FAILED in 1.2s\n', report)
+    # The server is shut down after the build and after the step, by the
+    # directory's description, which has the trial's own word.
+    described = {**self.description, 'options': [windows_trial.KEEP_GOING]}
+    self.assertEqual(self.end_server.call_args_list, [unittest.mock.call(described)] * 2)
+    self.assertIn('out/ci/host_debug_test is removed again\n', report)
+    self.assertFalse(os.path.lexists(self.out))
+
+  def test_a_build_that_uploads_nothing_holds_nothing_against_gns(self):
+    self.run_trial()
+    report = self.report()
+    self.assertEqual(self.fetched, [])
+    self.assertIn("the build uploads nothing: no archive is held against GN's\n", report)
+    self.assertNotIn('#### archives', report)
+    self.assertNotIn('#### pieces', report)
+
+  def test_a_build_that_uploads_is_held_against_gns_and_has_no_step(self):
+    self.builder_file([HOST_DEBUG])
+    self.out = os.path.join(self.engine_src, 'out', 'ci', 'host_debug')
+    self.trial()
+    self.assertFalse([start[0] for start in self.started if start[0].startswith('tests_')])
+    report = self.report()
+    self.assertNotIn('run_tests.py', report)
+    self.assertNotIn('the build uploads nothing', report)
+    self.assertIn('#### archives', report)
+    self.assertIn('#### pieces', report)
+
+  def test_a_step_that_fails_is_said_with_its_suites(self):
+    self.tests_verdict = 'exit 3'
+    self.run_trial()
+    report = self.report()
+    self.assertIn('test step 1: exit 3\n', report)
+    self.assertIn('test: //engine/b:suite: FAILED in 1.2s\n', report)
+    self.assertNotIn('EXCEPTION', report)
+    self.assertFalse(os.path.lexists(self.out))
+
+  def test_a_build_that_failed_is_followed_by_its_steps(self):
+    # With --keep_going a build that failed has built what does not need
+    # what failed: the suites of that much still run.
+    self.build_verdict = 'exit 1'
+    self.run_trial()
+    self.assertEqual([start[0] for start in self.started], ['gn', 'build', 'tests_1'])
+    report = self.report()
+    self.assertIn('the build: exit 1\n', report)
+    self.assertIn('test step 1: exit 0\n', report)
+    self.assertNotIn('the tests are not run', report)
+
+  def test_a_build_that_did_not_end_runs_no_step(self):
+    for verdict in ('TIMEOUT after 1200 s', 'not run'):
+      with self.subTest(verdict=verdict):
+        self.build_verdict = verdict
+        self.started.clear()
+        self.run_trial()
+        self.assertEqual([start[0] for start in self.started], ['gn', 'build'])
+        self.assertIn('the tests are not run: the build did not end\n', self.report())
+        self.assertFalse(os.path.lexists(self.out))
+
+  def test_no_time_left_for_a_step_starts_none(self):
+    # The build took the time there was.
+    probe = self.probe()
+
+    def run(name, command, limit, **options):
+      result = self.run_command(name, command, limit, **options)
+      if name == 'build':
+        probe.deadline = time.time() + windows_trial.TESTS_RESERVE_SECS + 30
+      return result
+
+    with unittest.mock.patch.object(probe, 'run', side_effect=run), \
+        unittest.mock.patch.object(windows_probe, 'find_ninja', return_value='ninja.exe'):
+      probe.stage('trial', windows_trial.trial, probe, BUILDER_FILE, 'ci\\host_debug_test')
+    self.assertEqual([start[0] for start in self.started], ['gn', 'build'])
+    self.assertRegex(self.report(), r'test step 1 is not started: \d+ s are left for it\n')
+    self.assertFalse(os.path.lexists(self.out))
+
+  def test_each_step_of_run_tests_is_run_in_the_files_order(self):
+    more = ['--variant', 'ci/host_debug_test', '--type', 'font-subset']
+    second = {**HOST_DEBUG_TEST['tests'][0], 'name': 'More', 'parameters': more}
+    self.builder_file([{**HOST_DEBUG_TEST, 'tests': HOST_DEBUG_TEST['tests'] + [second]}])
+    self.run_trial()
+    self.assertEqual([start[0] for start in self.started], ['gn', 'build', 'tests_1', 'tests_2'])
+    self.assertEqual(self.started[2][1][-4:], self.PARAMETERS)
+    self.assertEqual(self.started[3][1][-4:], more)
+    report = self.report()
+    self.assertIn('2 step(s) of run_tests.py to run after the build\n', report)
+    self.assertIn('test step 2: More: run_tests.py %s\n' % ' '.join(more), report)
+    self.assertIn('test step 2: exit 0\n', report)
+    self.assertEqual(self.end_server.call_count, 3)
+
+  def test_a_description_without_suites_leaves_the_steps_verdict(self):
+    self.description = {'a': 1}
+    self.run_trial()
+    report = self.report()
+    self.assertIn('test step 1: exit 0\n', report)
+    self.assertNotIn('test: //', report)
 
 
 class TrialPiecesTest(TrialRun):

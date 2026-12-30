@@ -4,15 +4,18 @@
 # Use of this source code is governed by a BSD-style license that can be
 # found in the LICENSE file.
 
-"""A trial of a Windows builder's build under Bazel, beside the archives GN's builder uploaded.
+"""A trial of a Windows builder's build under Bazel: its archives beside GN's, and its tests.
 
     windows_trial.py --builder-file flutter/ci/builders/<file>.json --build "<name>"
 
-A Windows build that ships an engine is GN's until it has been tried here
-(ci/builders/windows_*.json: the host builds have been, and the Android
-builds' gen_snapshot). Before one of them is given to Bazel, this script
-does on a Windows CI machine what that builder would then do, and holds
-the result against what GN's builder really uploaded for the same commit:
+A Windows builder's build is GN's until it has been tried here
+(ci/builders/windows_*.json: the builds that ship an engine have been, the
+host builds and the Android builds' gen_snapshot; the test builder's build
+of the host's unit tests is on trial). Before one of them is given to
+Bazel, this script does on a Windows CI machine what that builder would
+then do. A build that ships is held against what GN's builder really
+uploaded for the same commit; a build whose builder runs tests has them
+run:
 
   * It reads the build from its builder file, by name, and gives its flags
     the form a Bazel build's have there: `--rbe` becomes `--no-rbe --bazel
@@ -33,6 +36,18 @@ the result against what GN's builder really uploaded for the same commit:
     builder's own stops at the first. The build has a time limit; one that
     is cut off leaves the compiles the workers finished in their cache, and
     the next run starts with those.
+  * A build whose builder runs tests with run_tests.py has those steps run
+    here after a build that ended, each as the recipe runs it: `python3
+    flutter/testing/run_tests.py <the step's parameters>` from engine/src.
+    run_tests.py finds a Bazel build directory there and runs the suites
+    of the step's types under Bazel (bazel_ci.run_tests), with the trial's
+    `--keep_going` among the directory's options. The report has each
+    step's verdict and what Bazel says of each suite. A build that failed
+    is followed by its steps all the same, where a builder's own would
+    stop: with `--keep_going` it has built what does not need what failed,
+    and the suites of that much say more than the failure alone. A build
+    that was cut off or not started is followed by none. A test builder's
+    build uploads nothing: its tests are what its trial is for.
   * Each archive the builder uploads is then held against GN's: in a
     presubmit the engine's builders have uploaded theirs by the time the
     test builders start, to a bucket anyone can read. The report says, for
@@ -82,6 +97,14 @@ PREFIX = 'windows_trial_'
 BUDGET_SECS = 40 * 60
 RESERVE_SECS = 5 * 60
 WATCHDOG_GRACE_SECS = 3 * 60
+
+# The script of a builder file's test step that the trial runs after the
+# build, as the recipe runs it -- `python3 <script> <the step's parameters>`
+# from engine/src -- and the seconds kept back from such a step for the
+# removal of the directory. A step of another script is the builder's own
+# business: none of them reads the build directory.
+RUN_TESTS = 'flutter/testing/run_tests.py'
+TESTS_RESERVE_SECS = 60
 
 # The seconds tools/gn gets (it writes two files), one download of an
 # archive, and one run of llvm-readobj.
@@ -170,12 +193,12 @@ class TrialError(Exception):
 
 
 def builder_build(engine_src, builder_file, name):
-  """The build `name` of a builder file: its flags, directory, targets and uploads.
+  """The build `name` of a builder file: its flags, directory, targets, uploads and tests.
 
   The directory is the one the flags name (`--target-dir`), under out/. The
   uploads are (file under engine/src, path in the bucket) pairs: each of
   the build's `include_paths`, and what is left of it after the archive's
-  `base_path`.
+  `base_path`. The tests are the steps that run_tests.py runs (test_steps).
   """
   path = os.path.join(engine_src, *builder_file.split('/'))
   try:
@@ -199,6 +222,7 @@ def builder_build(engine_src, builder_file, name):
       'directory': flags[where],
       'targets': [str(target) for target in (build.get('ninja') or {}).get('targets') or []],
       'uploads': uploads(build),
+      'tests': test_steps(build),
   }
 
 
@@ -210,6 +234,16 @@ def uploads(build):
     for include in archive.get('include_paths') or []:
       if base and include.startswith(base) and include.endswith('.zip'):
         found.append((include, include[len(base):]))
+  return found
+
+
+def test_steps(build):
+  """A build's test steps that run_tests.py runs: (name, parameters) pairs, in their order."""
+  found = []
+  for test in build.get('tests') or []:
+    if isinstance(test, dict) and test.get('script') == RUN_TESTS:
+      parameters = [str(word) for word in test.get('parameters') or []]
+      found.append((str(test.get('name') or RUN_TESTS), parameters))
   return found
 
 
@@ -724,6 +758,42 @@ class Trial:
     for line in lines[:FAILURES_SHOWN]:
       self.say('   ! ' + windows_probe.bounded(line))
 
+  def run_tests(self):
+    """The build's run_tests.py steps, each as the recipe runs it, in the time that is left.
+
+    run_tests.py reads the directory's description and runs the suites of
+    the step's types under Bazel (bazel_ci.run_tests), the trial's own word
+    among the build's options (keep_going). What Bazel says of each suite
+    the description has is a line of the report, after each step.
+    """
+    script = os.path.join(self.probe.engine_src, *RUN_TESTS.split('/'))
+    hide = windows_probe.hidden(windows_probe.workers_platform(self.probe.engine_src))
+    description = bazel_ci.read_build_directory(self.out) or {}
+    types = (description.get('tests') or {}).get('types') or {}
+    suites = [label for labels in types.values() for label in labels]
+    for index, (name, parameters) in enumerate(self.build['tests'], 1):
+      self.say('test step %d: %s: run_tests.py %s' % (index, name, ' '.join(parameters)))
+      limit = self.probe.remaining() - TESTS_RESERVE_SECS
+      if limit <= 60:
+        self.say('test step %d is not started: %d s are left for it' % (index, max(0, limit)))
+        continue
+      try:
+        verdict, output = self.probe.run(
+            'tests_%d' % index, [sys.executable, script] + parameters,
+            limit,
+            cwd=self.probe.engine_src,
+            show=40,
+            hide=hide
+        )
+      finally:
+        # A step that was cut off has left its server; one that ended has
+        # shut its own down (bazel_ci.run_tests on a Windows bot).
+        if description:
+          bazel_ci.end_server(description)
+      self.say('test step %d: %s%s' % (index, verdict, windows_probe.status_note(verdict)))
+      for label, words in windows_probe.trial_verdicts(output, suites):
+        self.say('test: %s: %s' % (label, windows_probe.bounded(words)))
+
   def compare(self):
     """Each archive the builder uploads, as the build laid it, beside GN's of the same commit."""
     commit = revision(self.probe.repo_root)
@@ -891,6 +961,8 @@ def trial(probe, builder_file, name, own_flags=False):
       '%s of %s: out/%s; %d target(s); %d archive(s) to upload' %
       (name, builder_file, build['directory'], len(build['targets']), len(build['uploads']))
   )
+  if build['tests']:
+    probe.say('%d step(s) of run_tests.py to run after the build' % len(build['tests']))
   run = Trial(probe, build, own_flags)
   if os.path.lexists(run.out):
     probe.say("out/%s is there already: somebody's build, left alone" % build['directory'])
@@ -901,8 +973,15 @@ def trial(probe, builder_file, name, own_flags=False):
       return
     verdict = run.run_build()
     probe.say('the build: %s%s' % (verdict, windows_probe.status_note(verdict)))
-    probe.stage('archives', run.compare)
-    probe.stage('pieces', run.compare_pieces)
+    if build['tests'] and verdict.startswith('exit '):
+      probe.stage('tests', run.run_tests)
+    elif build['tests']:
+      probe.say('the tests are not run: the build did not end')
+    if build['uploads']:
+      probe.stage('archives', run.compare)
+      probe.stage('pieces', run.compare_pieces)
+    else:
+      probe.say("the build uploads nothing: no archive is held against GN's")
   finally:
     run.remove_directory()
 
