@@ -1209,6 +1209,125 @@ void main() {
       TargetPlatform.android,
     }),
   );
+
+  // On web, the browser's soft-line delete operates on the hidden textarea,
+  // whose soft wraps can differ from the painted line breaks. The affected
+  // chords must therefore dispatch DeleteToLineBreakIntent in the framework
+  // instead of being disabled and delegated to the browser.
+  // See https://github.com/flutter/flutter/issues/199622.
+  group('web soft-line delete chords', () {
+    Future<ActionSpyState> pumpSpyEditor(WidgetTester tester) async {
+      tester.binding.testTextInput.unregister();
+      addTearDown(tester.binding.testTextInput.register);
+      final editable = FocusNode();
+      addTearDown(editable.dispose);
+      final spy = FocusNode();
+      addTearDown(spy.dispose);
+      await tester.pumpWidget(
+        buildSpyAboveEditableText(editableFocusNode: editable, spyFocusNode: spy),
+      );
+      editable.requestFocus();
+      await tester.pump();
+      return tester.state<ActionSpyState>(find.byType(ActionSpy));
+    }
+
+    Future<void> expectLineDelete(
+      WidgetTester tester,
+      ActionSpyState state,
+      SingleActivator activator,
+      bool? forward,
+    ) async {
+      state.lastIntent = null;
+      await sendKeyCombination(tester, activator);
+      await tester.pump();
+      if (forward == null) {
+        expect(state.lastIntent, isNull, reason: '$activator');
+      } else {
+        expect(state.lastIntent, isA<DeleteToLineBreakIntent>(), reason: '$activator');
+        expect(
+          (state.lastIntent! as DeleteToLineBreakIntent).forward,
+          forward,
+          reason: '$activator',
+        );
+      }
+    }
+
+    testWidgets(
+      'macOS and iOS: meta-backspace deletes to the line break',
+      (WidgetTester tester) async {
+        final ActionSpyState state = await pumpSpyEditor(tester);
+        await expectLineDelete(
+          tester,
+          state,
+          const SingleActivator(LogicalKeyboardKey.backspace, meta: true),
+          false,
+        );
+        await expectLineDelete(
+          tester,
+          state,
+          const SingleActivator(LogicalKeyboardKey.backspace, meta: true, shift: true),
+          false,
+        );
+        // Meta-delete has no soft-line meaning in web browsers; leave it to
+        // the browser.
+        await expectLineDelete(
+          tester,
+          state,
+          const SingleActivator(LogicalKeyboardKey.delete, meta: true),
+          null,
+        );
+      },
+      variant: const TargetPlatformVariant(<TargetPlatform>{
+        TargetPlatform.macOS,
+        TargetPlatform.iOS,
+      }),
+      skip: !kIsWeb,
+    );
+
+    testWidgets(
+      'Linux: ctrl-shift-backspace deletes to the line break',
+      (WidgetTester tester) async {
+        final ActionSpyState state = await pumpSpyEditor(tester);
+        await expectLineDelete(
+          tester,
+          state,
+          const SingleActivator(LogicalKeyboardKey.backspace, control: true, shift: true),
+          false,
+        );
+        // Ctrl-backspace alone is a word delete in web browsers; leave it to
+        // the browser.
+        await expectLineDelete(
+          tester,
+          state,
+          const SingleActivator(LogicalKeyboardKey.backspace, control: true),
+          null,
+        );
+      },
+      variant: TargetPlatformVariant.only(TargetPlatform.linux),
+      skip: !kIsWeb,
+    );
+
+    testWidgets(
+      'Android: alt-backspace/delete delete to the line break',
+      (WidgetTester tester) async {
+        final ActionSpyState state = await pumpSpyEditor(tester);
+        await expectLineDelete(
+          tester,
+          state,
+          const SingleActivator(LogicalKeyboardKey.backspace, alt: true),
+          false,
+        );
+        await expectLineDelete(
+          tester,
+          state,
+          const SingleActivator(LogicalKeyboardKey.delete, alt: true),
+          true,
+        );
+      },
+      variant: TargetPlatformVariant.only(TargetPlatform.android),
+      skip: !kIsWeb,
+    );
+  });
 }
 
 class ActionSpy extends StatefulWidget {
