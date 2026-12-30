@@ -27,16 +27,6 @@ filegroup(
     ] + select({
         "//engine/src/flutter/testing:unittests_enabled": [
             ":unittests",  # !is_qnx && enable_unittests
-            "//engine/src/flutter/display_list:display_list_benchmarks",  # enable_unittests && !is_win && !is_fuchsia
-            "//engine/src/flutter/display_list:display_list_builder_benchmarks",  # enable_unittests && !is_win && !is_fuchsia
-            "//engine/src/flutter/display_list:display_list_region_benchmarks",  # enable_unittests && !is_win && !is_fuchsia
-            "//engine/src/flutter/display_list:display_list_transform_benchmarks",  # enable_unittests && !is_win && !is_fuchsia
-            "//engine/src/flutter/display_list:primitive_rendering_benchmarks",  # enable_unittests && !is_win && !is_fuchsia
-            "//engine/src/flutter/fml:fml_benchmarks",  # enable_unittests && !is_win && !is_fuchsia
-            "//engine/src/flutter/impeller/geometry:geometry_benchmarks",  # enable_unittests && !is_win && !is_fuchsia
-            "//engine/src/flutter/lib/ui:ui_benchmarks",  # enable_unittests && !is_win && !is_fuchsia
-            "//engine/src/flutter/shell/common:shell_benchmarks",  # enable_unittests && !is_win && !is_fuchsia
-            "//engine/src/flutter/txt:txt_benchmarks",  # enable_unittests && !is_win && !is_fuchsia
         ],
         "//conditions:default": [],
     }) + select({
@@ -72,10 +62,27 @@ filegroup(
         ],
         "//conditions:default": [],
     }) + select({
+        ":when_enable_unittests_and_not_is_win": [
+            "//engine/src/flutter/display_list:display_list_benchmarks",  # enable_unittests && !is_win && !is_fuchsia
+            "//engine/src/flutter/display_list:display_list_builder_benchmarks",  # enable_unittests && !is_win && !is_fuchsia
+            "//engine/src/flutter/display_list:display_list_region_benchmarks",  # enable_unittests && !is_win && !is_fuchsia
+            "//engine/src/flutter/display_list:display_list_transform_benchmarks",  # enable_unittests && !is_win && !is_fuchsia
+            "//engine/src/flutter/display_list:primitive_rendering_benchmarks",  # enable_unittests && !is_win && !is_fuchsia
+            "//engine/src/flutter/fml:fml_benchmarks",  # enable_unittests && !is_win && !is_fuchsia
+            "//engine/src/flutter/impeller/geometry:geometry_benchmarks",  # enable_unittests && !is_win && !is_fuchsia
+            "//engine/src/flutter/lib/ui:ui_benchmarks",  # enable_unittests && !is_win && !is_fuchsia
+            "//engine/src/flutter/shell/common:shell_benchmarks",  # enable_unittests && !is_win && !is_fuchsia
+            "//engine/src/flutter/txt:txt_benchmarks",  # enable_unittests && !is_win && !is_fuchsia
+        ],
+        "//conditions:default": [],
+    }) + select({
         "@platforms//os:macos": [
             "//engine/src/flutter/impeller/toolkit/interop:sdk",  # is_mac || is_linux || is_win || is_android || is_qnx
         ],
         "@platforms//os:linux": [
+            "//engine/src/flutter/impeller/toolkit/interop:sdk",  # is_mac || is_linux || is_win || is_android || is_qnx
+        ],
+        "@platforms//os:windows": [
             "//engine/src/flutter/impeller/toolkit/interop:sdk",  # is_mac || is_linux || is_win || is_android || is_qnx
         ],
         "@platforms//os:android": [
@@ -127,9 +134,6 @@ filegroup(
             "//engine/src/flutter/shell/common:shell_unittests",  # enable_unittests
             "//engine/src/flutter/shell/geometry:geometry_unittests",  # enable_unittests
             "//engine/src/flutter/shell/gpu:gpu_surface_unittests",  # enable_unittests
-            "//engine/src/flutter/shell/platform/android/external_view_embedder:android_external_view_embedder_unittests",  # enable_unittests && !is_win && !is_fuchsia
-            "//engine/src/flutter/shell/platform/android/jni:jni_unittests",  # enable_unittests && !is_win && !is_fuchsia
-            "//engine/src/flutter/shell/platform/android/platform_view_android_delegate:platform_view_android_delegate_unittests",  # enable_unittests && !is_win && !is_fuchsia
             "//engine/src/flutter/shell/platform/common:common_cpp_core_unittests",  # enable_unittests && enable_desktop_embeddings
             # These tests require the embedder and thus cannot run on fuchsia.
             # TODO(): Enable when embedder works on fuchsia.
@@ -154,6 +158,18 @@ filegroup(
         ],
         "//conditions:default": [],
     }) + select({
+        ":when_enable_unittests_and_is_mac_or_is_win": [
+            "//engine/src/flutter/third_party/accessibility:accessibility_unittests",  # enable_unittests && is_mac || is_win
+        ],
+        "//conditions:default": [],
+    }) + select({
+        ":when_enable_unittests_and_is_mac_or_is_linux_or_is_win": [
+            "//engine/src/flutter/impeller:impeller_dart_unittests",  # enable_unittests && is_mac || is_linux || is_win
+            "//engine/src/flutter/impeller:impeller_unittests",  # enable_unittests && is_mac || is_linux || is_win
+            "//engine/src/flutter/impeller/toolkit/interop:example",  # enable_unittests && is_mac || is_linux || is_win
+        ],
+        "//conditions:default": [],
+    }) + select({
         ":when_enable_unittests_and_is_mac": [
             "//engine/src/flutter/impeller/golden_tests:impeller_golden_tests",  # enable_unittests && is_mac
             "//engine/src/flutter/shell/platform/darwin/common:availability_version_check_unittests",  # enable_unittests && is_mac
@@ -161,15 +177,14 @@ filegroup(
             "//engine/src/flutter/shell/platform/darwin/common:framework_common_unittests",  # enable_unittests && is_mac
             "//engine/src/flutter/shell/platform/darwin/macos:flutter_desktop_darwin_swift_unittests",  # enable_unittests && enable_desktop_embeddings && is_mac
             "//engine/src/flutter/shell/platform/darwin/macos:flutter_desktop_darwin_unittests",  # enable_unittests && enable_desktop_embeddings && is_mac
-            "//engine/src/flutter/third_party/accessibility:accessibility_unittests",  # enable_unittests && is_mac || is_win
             "//engine/src/flutter/third_party/spring_animation:spring_animation_unittests",  # enable_unittests && is_mac
         ],
         "//conditions:default": [],
     }) + select({
-        ":when_enable_unittests_and_is_mac_or_is_linux": [
-            "//engine/src/flutter/impeller:impeller_dart_unittests",  # enable_unittests && is_mac || is_linux || is_win
-            "//engine/src/flutter/impeller:impeller_unittests",  # enable_unittests && is_mac || is_linux || is_win
-            "//engine/src/flutter/impeller/toolkit/interop:example",  # enable_unittests && is_mac || is_linux || is_win
+        ":when_enable_unittests_and_not_is_win": [
+            "//engine/src/flutter/shell/platform/android/external_view_embedder:android_external_view_embedder_unittests",  # enable_unittests && !is_win && !is_fuchsia
+            "//engine/src/flutter/shell/platform/android/jni:jni_unittests",  # enable_unittests && !is_win && !is_fuchsia
+            "//engine/src/flutter/shell/platform/android/platform_view_android_delegate:platform_view_android_delegate_unittests",  # enable_unittests && !is_win && !is_fuchsia
         ],
         "//conditions:default": [],
     }) + select({
@@ -180,6 +195,12 @@ filegroup(
     }) + select({
         ":when_enable_unittests_and_is_linux_and_is_host_toolchain": [
             "//engine/src/flutter/shell/platform/glfw:flutter_glfw_unittests",  # enable_unittests && enable_desktop_embeddings && is_linux && build_glfw_shell
+        ],
+        "//conditions:default": [],
+    }) + select({
+        ":when_enable_unittests_and_is_win": [
+            "//engine/src/flutter/shell/platform/windows:flutter_windows_unittests",  # enable_unittests && enable_desktop_embeddings && is_win
+            "//engine/src/flutter/shell/platform/windows/client_wrapper:client_wrapper_windows_unittests",  # enable_unittests && enable_desktop_embeddings && is_win
         ],
         "//conditions:default": [],
     }),
@@ -201,6 +222,15 @@ filegroup(
     srcs = [
         "//engine/src/flutter/lib/gpu/dist",
         "//engine/src/flutter/sky/dist",
+    ],
+)
+
+# `enable_unittests && !is_win`, for the select()s of this file.
+selects.config_setting_group(
+    name = "when_enable_unittests_and_not_is_win",
+    match_all = [
+        "//engine/src/flutter/testing:unittests_enabled",
+        "//engine/src/flutter/build/bazel:not_win",
     ],
 )
 
@@ -240,30 +270,49 @@ selects.config_setting_group(
     ],
 )
 
+# `is_mac || is_win`, for the select()s of this file.
+selects.config_setting_group(
+    name = "when_is_mac_or_is_win",
+    match_any = [
+        "@platforms//os:macos",
+        "@platforms//os:windows",
+    ],
+)
+
+# `enable_unittests && (is_mac || is_win)`, for the select()s of this file.
+selects.config_setting_group(
+    name = "when_enable_unittests_and_is_mac_or_is_win",
+    match_all = [
+        "//engine/src/flutter/testing:unittests_enabled",
+        ":when_is_mac_or_is_win",
+    ],
+)
+
+# `is_mac || is_linux || is_win`, for the select()s of this file.
+selects.config_setting_group(
+    name = "when_is_mac_or_is_linux_or_is_win",
+    match_any = [
+        "@platforms//os:macos",
+        "@platforms//os:linux",
+        "@platforms//os:windows",
+    ],
+)
+
+# `enable_unittests && (is_mac || is_linux || is_win)`, for the select()s of this file.
+selects.config_setting_group(
+    name = "when_enable_unittests_and_is_mac_or_is_linux_or_is_win",
+    match_all = [
+        "//engine/src/flutter/testing:unittests_enabled",
+        ":when_is_mac_or_is_linux_or_is_win",
+    ],
+)
+
 # `enable_unittests && is_mac`, for the select()s of this file.
 selects.config_setting_group(
     name = "when_enable_unittests_and_is_mac",
     match_all = [
         "//engine/src/flutter/testing:unittests_enabled",
         "@platforms//os:macos",
-    ],
-)
-
-# `is_mac || is_linux`, for the select()s of this file.
-selects.config_setting_group(
-    name = "when_is_mac_or_is_linux",
-    match_any = [
-        "@platforms//os:macos",
-        "@platforms//os:linux",
-    ],
-)
-
-# `enable_unittests && (is_mac || is_linux)`, for the select()s of this file.
-selects.config_setting_group(
-    name = "when_enable_unittests_and_is_mac_or_is_linux",
-    match_all = [
-        "//engine/src/flutter/testing:unittests_enabled",
-        ":when_is_mac_or_is_linux",
     ],
 )
 
@@ -283,6 +332,15 @@ selects.config_setting_group(
         "//engine/src/flutter/testing:unittests_enabled",
         "@platforms//os:linux",
         "//engine/src/flutter/build/bazel:host_toolchain",
+    ],
+)
+
+# `enable_unittests && is_win`, for the select()s of this file.
+selects.config_setting_group(
+    name = "when_enable_unittests_and_is_win",
+    match_all = [
+        "//engine/src/flutter/testing:unittests_enabled",
+        "@platforms//os:windows",
     ],
 )
 

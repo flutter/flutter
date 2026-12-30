@@ -204,6 +204,13 @@ final class ConvertedFile {
 /// has, `is_win` leaves the generation's assumptions, as `is_mac` and
 /// `is_ios` did, and this set goes.
 const Set<String> windowsPort = <String>{
+  // The root file. Its groups are what the builders name: the Windows test
+  // builder's ninja target is flutter:unittests, and GN's group has the
+  // Windows shell's suites there and none of the Android embedding's. The
+  // file is read as GN's Windows build reads it; what the groups name has
+  // not all been built on a Windows machine, and is built there first on
+  // trial (flutter/build/bazel/ci.md).
+  '//flutter',
   '//flutter/assets',
   '//flutter/build/archives',
   '//flutter/common',

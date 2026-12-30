@@ -14974,6 +14974,53 @@ flutter_dart_tests(
       expect(convertedFiles.map((ConvertedFile file) => file.gnPackage), containsAll(windowsPort));
     });
 
+    test("has reached the root file: its unittests group is GN's on a Windows host", () {
+      // flutter:unittests is the ninja target of the Windows test builder's
+      // build. GN's group has, on a Windows host, the Windows shell's and
+      // the accessibility library's suites and Impeller's, and none of the
+      // Android embedding's. The generated file is the converter's own
+      // (the round trip below); here, which branch names what.
+      expect(inWindowsPort('//flutter'), isTrue);
+      final String file = readText(p.join(Directory.current.path, '..', '..', 'BUILD.bazel'));
+      final int start = file.indexOf('    name = "unittests",\n');
+      expect(start, isNonNegative);
+      final String unittests = file.substring(start, file.indexOf('\n)\n', start));
+      String branch(String key) {
+        final int from = unittests.indexOf('        "$key": [\n');
+        expect(from, isNonNegative, reason: key);
+        return unittests.substring(from, unittests.indexOf('        ],\n', from));
+      }
+
+      const shell = '//engine/src/flutter/shell/platform/windows';
+      expect(
+        branch(':when_enable_unittests_and_is_win'),
+        allOf(
+          contains('"$shell:flutter_windows_unittests"'),
+          contains('"$shell/client_wrapper:client_wrapper_windows_unittests"'),
+        ),
+      );
+      expect(
+        branch(':when_enable_unittests_and_is_mac_or_is_win'),
+        contains('"//engine/src/flutter/third_party/accessibility:accessibility_unittests"'),
+      );
+      expect(
+        branch(':when_enable_unittests_and_is_mac_or_is_linux_or_is_win'),
+        allOf(
+          contains('"//engine/src/flutter/impeller:impeller_unittests"'),
+          contains('"//engine/src/flutter/impeller:impeller_dart_unittests"'),
+        ),
+      );
+      // The Android embedding's host tests are every host's but Windows'.
+      expect(
+        branch(':when_enable_unittests_and_not_is_win'),
+        contains('"//engine/src/flutter/shell/platform/android/jni:jni_unittests"'),
+      );
+      expect(
+        branch('//engine/src/flutter/testing:unittests_enabled'),
+        isNot(contains('/shell/platform/android/')),
+      );
+    });
+
     test("has reached GLFW: a Windows host's library has the Win32 backend", () async {
       // The shape of the tree's library (build/secondary's BUILD.gn): the
       // common sources call the host's threads, timer and modules, which
