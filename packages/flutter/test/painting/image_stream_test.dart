@@ -1153,6 +1153,30 @@ void main() {
     expect(mockCodec.disposed, true);
   });
 
+  testWidgets('OneFrameImageStreamCompleter disposes an image that resolves after disposal', (
+    WidgetTester tester,
+  ) async {
+    // Regression test for https://github.com/flutter/flutter/issues/198978.
+    final imageCompleter = Completer<ImageInfo>();
+    final ImageStreamCompleter imageStream = OneFrameImageStreamCompleter(imageCompleter.future);
+    var listenerCalled = false;
+    final listener = ImageStreamListener((ImageInfo info, bool syncCall) {
+      listenerCalled = true;
+      info.dispose();
+    });
+    // Removing the last listener disposes the completer.
+    imageStream.addListener(listener);
+    imageStream.removeListener(listener);
+
+    final Image image = image20x10.clone();
+    imageCompleter.complete(ImageInfo(image: image));
+    await tester.idle();
+
+    expect(tester.takeException(), isNull);
+    expect(image.debugDisposed, isTrue);
+    expect(listenerCalled, isFalse);
+  });
+
   testWidgets('ImageInfo.isCloneOf returns false when scales differ', (WidgetTester tester) async {
     final Image image = image20x10.clone();
     addTearDown(image.dispose);
