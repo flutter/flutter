@@ -1392,14 +1392,18 @@ bool ImpellerTypographyContextRegisterFont(ImpellerTypographyContext context,
                                            const ImpellerMapping* contents,
                                            void* contents_on_release_user_data,
                                            const char* family_name_alias) {
-  auto wrapped_contents = std::make_unique<fml::NonOwnedMapping>(
-      contents->data,    // data ptr
-      contents->length,  // data length
-      [on_release = contents->on_release, contents_on_release_user_data](auto,
-                                                                         auto) {
-        on_release(contents_on_release_user_data);
-      }  // release callback
-  );
+  fml::NonOwnedMapping::ReleaseProc release_proc;
+  if (contents->on_release) {
+    release_proc = [on_release = contents->on_release,
+                    contents_on_release_user_data](auto, auto) {
+      on_release(contents_on_release_user_data);
+    };
+  }
+  auto wrapped_contents =
+      std::make_unique<fml::NonOwnedMapping>(contents->data,    // data ptr
+                                             contents->length,  // data length
+                                             release_proc  // release callback
+      );
   return GetPeer(context)->RegisterFont(std::move(wrapped_contents),
                                         family_name_alias);
 }
