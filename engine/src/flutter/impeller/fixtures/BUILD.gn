@@ -75,6 +75,10 @@ impeller_shaders("shader_fixtures") {
     vulkan_exclusions = [ "half.frag" ]
   }
 
+  if (impeller_enable_d3d11) {
+    d3d11_exclusions = [ "half.frag" ]
+  }
+
   if (impeller_enable_opengles) {
     gles_exclusions = [
       "sample.comp",
