@@ -1822,6 +1822,7 @@ class _DebugViewMetricsFlutterView implements ui.FlutterView {
           ),
           type: feature.type,
           state: feature.state,
+          isActive: feature.isActive,
         ),
     ];
   }

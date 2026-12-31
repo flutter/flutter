@@ -973,6 +973,7 @@ void main() {
       expect(first.displayFeatures.single.bounds, const ui.Rect.fromLTRB(10, 0, 15, 50));
       expect(first.displayFeatures.single.type, ui.DisplayFeatureType.hinge);
       expect(first.displayFeatures.single.state, ui.DisplayFeatureState.postureFlat);
+      expect(first.displayFeatures.single.isActive, isFalse);
 
       // A different view, and a metric that is not the ratio, leave them alone.
       expect(
@@ -1601,6 +1602,7 @@ class _FakeView implements ui.FlutterView {
       bounds: ui.Rect.fromLTRB(20, 0, 30, 100),
       type: ui.DisplayFeatureType.hinge,
       state: ui.DisplayFeatureState.postureFlat,
+      isActive: false,
     ),
   ];
 

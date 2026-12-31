@@ -310,6 +310,18 @@ typedef void (^FlutterKeyboardAnimationCallback)(NSTimeInterval targetTime);
 }
 @end
 
+@interface FlutterEngineForDisplayFeaturesTest : FlutterEnginePartialMock
+@property(nonatomic, assign) flutter::ViewportMetrics capturedViewportMetrics;
+@property(nonatomic, assign) BOOL didCallUpdateViewportMetrics;
+@end
+
+@implementation FlutterEngineForDisplayFeaturesTest
+- (void)updateViewportMetrics:(flutter::ViewportMetrics)metrics {
+  _capturedViewportMetrics = metrics;
+  _didCallUpdateViewportMetrics = YES;
+}
+@end
+
 @interface FlutterEngine ()
 - (BOOL)createShell:(NSString*)entrypoint
          libraryURI:(NSString*)libraryURI
@@ -376,6 +388,7 @@ extern NSNotificationName const FlutterViewControllerWillDealloc;
 @property(nonatomic, strong) UIRotationGestureRecognizer* rotationGestureRecognizer;
 
 - (void)setViewportMetricsPaddings;
+- (void)setViewportMetricsDisplayFeatures:(FlutterDisplayFeatureList*)features;
 - (void)surfaceUpdated:(BOOL)appeared;
 - (void)performOrientationUpdate:(UIInterfaceOrientationMask)new_preferences;
 - (void)handlePressEvent:(FlutterUIPressProxy*)press
@@ -3908,6 +3921,87 @@ extern NSNotificationName const FlutterViewControllerWillDealloc;
 
   XCTAssertNil(viewController.viewIfLoaded,
                @"setPrefersStatusBarHidden: must not force-load the view.");
+}
+
+#pragma mark - Display features
+
+// A view controller whose screen reports `scale`, so that the bounds written into the viewport
+// metrics can be checked in physical pixels.
+- (FlutterViewController*)setUpDisplayFeaturesTestViewControllerWithEngine:(FlutterEngine*)engine
+                                                                     scale:(CGFloat)scale {
+  FlutterViewController* viewController = [[FlutterViewController alloc] initWithEngine:engine
+                                                                                nibName:nil
+                                                                                 bundle:nil];
+  // Partial-mock viewController; do NOT reassign engine.viewController, see
+  // setUpPaddingTestViewControllerWithEngine:.
+  FlutterViewController* viewControllerMock = OCMPartialMock(viewController);
+  UIScreen* mockScreen = OCMClassMock([UIScreen class]);
+  OCMStub([mockScreen scale]).andReturn(scale);
+  OCMStub([viewControllerMock flutterScreenIfViewLoaded]).andReturn(mockScreen);
+  return viewController;
+}
+
+// The iPhone Duo inner display as measured on the simulator: a 40pt fold division through the
+// centre of 951x669pt, active while the device is partially folded.
+- (FlutterDisplayFeatureList*)halfOpenedFold {
+  return [[FlutterDisplayFeatureList alloc] initWithBounds:@[ @455.5, @0, @495.5, @669 ]
+                                                     types:@[ @1 ]
+                                                    states:@[ @2 ]
+                                                    active:@[ @1 ]];
+}
+
+- (void)testSetViewportMetricsDisplayFeatures_writesFeaturesInPhysicalPixels {
+  FlutterEngineForDisplayFeaturesTest* testEngine =
+      [[FlutterEngineForDisplayFeaturesTest alloc] init];
+  [testEngine runWithEntrypoint:nil];
+  FlutterViewController* viewController =
+      [self setUpDisplayFeaturesTestViewControllerWithEngine:testEngine scale:2];
+
+  [viewController setViewportMetricsDisplayFeatures:[self halfOpenedFold]];
+  [viewController updateViewportMetricsIfNeeded];
+
+  XCTAssertTrue(testEngine.didCallUpdateViewportMetrics);
+  flutter::ViewportMetrics metrics = testEngine.capturedViewportMetrics;
+  std::vector<double> expectedBounds = {911, 0, 991, 1338};
+  XCTAssertTrue(metrics.physical_display_features_bounds == expectedBounds);
+  XCTAssertTrue(metrics.physical_display_features_type == std::vector<int>{1});
+  XCTAssertTrue(metrics.physical_display_features_state == std::vector<int>{2});
+  XCTAssertTrue(metrics.physical_display_features_active == std::vector<int>{1});
+}
+
+- (void)testSetViewportMetricsDisplayFeatures_emptyListClearsPreviousFeatures {
+  FlutterEngineForDisplayFeaturesTest* testEngine =
+      [[FlutterEngineForDisplayFeaturesTest alloc] init];
+  [testEngine runWithEntrypoint:nil];
+  FlutterViewController* viewController =
+      [self setUpDisplayFeaturesTestViewControllerWithEngine:testEngine scale:2];
+  [viewController setViewportMetricsDisplayFeatures:[self halfOpenedFold]];
+  [viewController updateViewportMetricsIfNeeded];
+
+  // The view no longer has any display features.
+  [viewController setViewportMetricsDisplayFeatures:[[FlutterDisplayFeatureList alloc] init]];
+  [viewController updateViewportMetricsIfNeeded];
+
+  flutter::ViewportMetrics metrics = testEngine.capturedViewportMetrics;
+  XCTAssertTrue(metrics.physical_display_features_bounds.empty());
+  XCTAssertTrue(metrics.physical_display_features_type.empty());
+  XCTAssertTrue(metrics.physical_display_features_state.empty());
+  XCTAssertTrue(metrics.physical_display_features_active.empty());
+}
+
+- (void)testSetViewportMetricsDisplayFeatures_leavesMetricsUnchangedWithoutAScreen {
+  FlutterEngineForDisplayFeaturesTest* testEngine =
+      [[FlutterEngineForDisplayFeaturesTest alloc] init];
+  [testEngine runWithEntrypoint:nil];
+  FlutterViewController* viewController = [[FlutterViewController alloc] initWithEngine:testEngine
+                                                                                nibName:nil
+                                                                                 bundle:nil];
+
+  // Not in a window: there is no screen to scale by, as for the size.
+  [viewController setViewportMetricsDisplayFeatures:[self halfOpenedFold]];
+  [viewController updateViewportMetricsIfNeeded];
+
+  XCTAssertTrue(testEngine.capturedViewportMetrics.physical_display_features_bounds.empty());
 }
 
 @end

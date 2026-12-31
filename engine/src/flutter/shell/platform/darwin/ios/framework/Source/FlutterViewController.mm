@@ -1342,6 +1342,13 @@ static FlutterPointerDeviceKind DeviceKindFromTouchType(UITouch* touch) {
   [self setViewportMetricsSize];
   [self checkAndUpdateAutoResizeConstraints];
   [self setViewportMetricsPaddings];
+  if (@available(iOS 27.1, *)) {
+    // Read here on purpose: UIKit tracks the reserved regions read during layout and lays the view
+    // out again when they change, even if the bounds of the view stay the same.
+    // https://developer.apple.com/documentation/uikit/automatic-observation-tracking
+    [self setViewportMetricsDisplayFeatures:[[FlutterDisplayFeatureList alloc]
+                                                initWithView:self.view]];
+  }
   [self updateViewportMetricsIfNeeded];
   [self updateEngineDisplays];
 
@@ -1529,6 +1536,41 @@ static FlutterPointerDeviceKind DeviceKindFromTouchType(UITouch* touch) {
   _viewportMetrics.physical_padding_left = self.view.safeAreaInsets.left * scale;
   _viewportMetrics.physical_padding_right = self.view.safeAreaInsets.right * scale;
   _viewportMetrics.physical_padding_bottom = self.view.safeAreaInsets.bottom * scale;
+}
+
+// Writes `features` into the viewport metrics, scaled to physical pixels. Sending is left to the
+// caller, as for the size and the paddings.
+- (void)setViewportMetricsDisplayFeatures:(FlutterDisplayFeatureList*)features {
+  UIScreen* screen = self.flutterScreenIfViewLoaded;
+  if (!screen) {
+    return;
+  }
+
+  CGFloat scale = screen.scale;
+  std::vector<double> bounds;
+  bounds.reserve(features.bounds.count);
+  for (NSNumber* value in features.bounds) {
+    bounds.push_back(value.doubleValue * scale);
+  }
+  std::vector<int> types;
+  types.reserve(features.types.count);
+  for (NSNumber* value in features.types) {
+    types.push_back(value.intValue);
+  }
+  std::vector<int> states;
+  states.reserve(features.states.count);
+  for (NSNumber* value in features.states) {
+    states.push_back(value.intValue);
+  }
+  std::vector<int> active;
+  active.reserve(features.active.count);
+  for (NSNumber* value in features.active) {
+    active.push_back(value.intValue);
+  }
+  _viewportMetrics.physical_display_features_bounds = std::move(bounds);
+  _viewportMetrics.physical_display_features_type = std::move(types);
+  _viewportMetrics.physical_display_features_state = std::move(states);
+  _viewportMetrics.physical_display_features_active = std::move(active);
 }
 
 #pragma mark - Keyboard events

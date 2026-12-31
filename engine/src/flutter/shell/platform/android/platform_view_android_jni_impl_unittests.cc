@@ -265,7 +265,7 @@ TEST_F(PlatformViewAndroidJNIImplTest, SetViewportMetricsEmptyArrays) {
   typedef void (*SetViewportMetricsFn)(
       JNIEnv*, jobject, jlong, jfloat, jint, jint, jint, jint, jint, jint, jint,
       jint, jint, jint, jint, jint, jint, jint, jint, jintArray, jintArray,
-      jintArray, jint, jint, jint, jint, jint, jint, jint, jint);
+      jintArray, jintArray, jint, jint, jint, jint, jint, jint, jint, jint);
 
   SetViewportMetricsFn set_viewport_metrics = nullptr;
 
@@ -321,11 +321,12 @@ TEST_F(PlatformViewAndroidJNIImplTest, SetViewportMetricsEmptyArrays) {
   jintArray bounds = reinterpret_cast<jintArray>(456);
   jintArray type = reinterpret_cast<jintArray>(789);
   jintArray state = reinterpret_cast<jintArray>(1011);
+  jintArray active = reinterpret_cast<jintArray>(1213);
 
   set_viewport_metrics(&mock_env, jcaller,
                        reinterpret_cast<jlong>(holder.get()), 1.0f, 100, 100, 0,
                        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, bounds, type, state,
-                       0, 0, 0, 0, 0, 0, 0, 0);
+                       active, 0, 0, 0, 0, 0, 0, 0, 0);
 }
 
 // The load order is exercised with an injected loader rather than real

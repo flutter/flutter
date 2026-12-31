@@ -26,6 +26,7 @@ void _addView(
   List<double> displayFeaturesBounds,
   List<int> displayFeaturesType,
   List<int> displayFeaturesState,
+  List<int> displayFeaturesActive,
   int displayId,
   double minWidth,
   double maxWidth,
@@ -56,6 +57,7 @@ void _addView(
     displayFeaturesBounds,
     displayFeaturesType,
     displayFeaturesState,
+    displayFeaturesActive,
     displayId,
     minWidth,
     maxWidth,
@@ -121,10 +123,12 @@ List<DisplayFeature> _decodeDisplayFeatures({
   required List<double> bounds,
   required List<int> type,
   required List<int> state,
+  required List<int> active,
   required double devicePixelRatio,
 }) {
   assert(bounds.length / 4 == type.length, 'Bounds are rectangles, requiring 4 measurements each');
   assert(type.length == state.length);
+  assert(type.length == active.length);
   final result = <DisplayFeature>[];
   for (var i = 0; i < type.length; i++) {
     final int rectOffset = i * 4;
@@ -140,6 +144,7 @@ List<DisplayFeature> _decodeDisplayFeatures({
         state: state[i] < DisplayFeatureState.values.length
             ? DisplayFeatureState.values[state[i]]
             : DisplayFeatureState.unknown,
+        isActive: active[i] != 0,
       ),
     );
   }
@@ -207,6 +212,7 @@ _ViewConfiguration _buildViewConfiguration(
   List<double> displayFeaturesBounds,
   List<int> displayFeaturesType,
   List<int> displayFeaturesState,
+  List<int> displayFeaturesActive,
   int displayId,
   double minWidth,
   double maxWidth,
@@ -251,6 +257,7 @@ _ViewConfiguration _buildViewConfiguration(
       bounds: displayFeaturesBounds,
       type: displayFeaturesType,
       state: displayFeaturesState,
+      active: displayFeaturesActive,
       devicePixelRatio: devicePixelRatio,
     ),
     displayId: displayId,
@@ -291,6 +298,7 @@ void _updateWindowMetrics(
   List<double> displayFeaturesBounds,
   List<int> displayFeaturesType,
   List<int> displayFeaturesState,
+  List<int> displayFeaturesActive,
   int displayId,
   double minWidth,
   double maxWidth,
@@ -321,6 +329,7 @@ void _updateWindowMetrics(
     displayFeaturesBounds,
     displayFeaturesType,
     displayFeaturesState,
+    displayFeaturesActive,
     displayId,
     minWidth,
     maxWidth,

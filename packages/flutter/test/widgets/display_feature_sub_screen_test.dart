@@ -222,6 +222,37 @@ void main() {
       expect(renderBox.size.height, equals(300.0));
       expect(renderBox.localToGlobal(Offset.zero), equals(const Offset(0, 300)));
     });
+
+    testWidgets('with inactive display feature and anchorPoint', (WidgetTester tester) async {
+      const childKey = Key('childKey');
+      final MediaQueryData mediaQuery = MediaQueryData.fromView(tester.view).copyWith(
+        displayFeatures: <DisplayFeature>[
+          // The fold of a fully open device is inactive.
+          const DisplayFeature(
+            bounds: Rect.fromLTRB(380, 0, 420, 600),
+            type: DisplayFeatureType.fold,
+            state: DisplayFeatureState.postureFlat,
+            isActive: false,
+          ),
+        ],
+      );
+
+      await tester.pumpWidget(
+        MediaQuery(
+          data: mediaQuery,
+          child: const DisplayFeatureSubScreen(
+            anchorPoint: Offset(1000, 1000),
+            child: SizedBox.expand(key: childKey),
+          ),
+        ),
+      );
+
+      // An inactive feature does not split the screen.
+      final RenderBox renderBox = tester.renderObject(find.byKey(childKey));
+      expect(renderBox.size.width, equals(800.0));
+      expect(renderBox.size.height, equals(600.0));
+      expect(renderBox.localToGlobal(Offset.zero), equals(Offset.zero));
+    });
   });
 
   testWidgets('DisplayFeatureSubScreen does not crash at zero area', (WidgetTester tester) async {

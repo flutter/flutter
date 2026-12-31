@@ -292,9 +292,23 @@ public class FlutterRendererTest {
         .getDisplayFeatures()
         .add(
             new FlutterRenderer.DisplayFeature(
-                new Rect(10, 20, 30, 40),
+                new Rect(10, 20, 10, 40),
                 FlutterRenderer.DisplayFeatureType.FOLD,
                 FlutterRenderer.DisplayFeatureState.POSTURE_HALF_OPENED));
+    metrics
+        .getDisplayFeatures()
+        .add(
+            new FlutterRenderer.DisplayFeature(
+                new Rect(11, 21, 11, 41),
+                FlutterRenderer.DisplayFeatureType.FOLD,
+                FlutterRenderer.DisplayFeatureState.POSTURE_FLAT));
+    metrics
+        .getDisplayFeatures()
+        .add(
+            new FlutterRenderer.DisplayFeature(
+                new Rect(12, 22, 32, 42),
+                FlutterRenderer.DisplayFeatureType.HINGE,
+                FlutterRenderer.DisplayFeatureState.POSTURE_FLAT));
     metrics
         .getDisplayCutouts()
         .add(
@@ -310,6 +324,7 @@ public class FlutterRendererTest {
     ArgumentCaptor<int[]> boundsCaptor = ArgumentCaptor.forClass(int[].class);
     ArgumentCaptor<int[]> typeCaptor = ArgumentCaptor.forClass(int[].class);
     ArgumentCaptor<int[]> stateCaptor = ArgumentCaptor.forClass(int[].class);
+    ArgumentCaptor<int[]> activeCaptor = ArgumentCaptor.forClass(int[].class);
     verify(fakeFlutterJNI)
         .setViewportMetrics(
             anyFloat(),
@@ -331,6 +346,7 @@ public class FlutterRendererTest {
             boundsCaptor.capture(),
             typeCaptor.capture(),
             stateCaptor.capture(),
+            activeCaptor.capture(),
             anyInt(),
             anyInt(),
             anyInt(),
@@ -340,19 +356,27 @@ public class FlutterRendererTest {
             anyInt(),
             anyInt());
 
-    assertArrayEquals(new int[] {10, 20, 30, 40, 50, 60, 70, 80}, boundsCaptor.getValue());
+    assertArrayEquals(
+        new int[] {10, 20, 10, 40, 11, 21, 11, 41, 12, 22, 32, 42, 50, 60, 70, 80},
+        boundsCaptor.getValue());
     assertArrayEquals(
         new int[] {
           FlutterRenderer.DisplayFeatureType.FOLD.encodedValue,
+          FlutterRenderer.DisplayFeatureType.FOLD.encodedValue,
+          FlutterRenderer.DisplayFeatureType.HINGE.encodedValue,
           FlutterRenderer.DisplayFeatureType.CUTOUT.encodedValue
         },
         typeCaptor.getValue());
     assertArrayEquals(
         new int[] {
           FlutterRenderer.DisplayFeatureState.POSTURE_HALF_OPENED.encodedValue,
+          FlutterRenderer.DisplayFeatureState.POSTURE_FLAT.encodedValue,
+          FlutterRenderer.DisplayFeatureState.POSTURE_FLAT.encodedValue,
           FlutterRenderer.DisplayFeatureState.UNKNOWN.encodedValue
         },
         stateCaptor.getValue());
+    // Only the flat fold is inactive.
+    assertArrayEquals(new int[] {1, 0, 1, 1}, activeCaptor.getValue());
   }
 
   @Test
