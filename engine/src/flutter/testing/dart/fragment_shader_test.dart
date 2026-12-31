@@ -1230,6 +1230,22 @@ void main() async {
         }
         await _expectShaderRendersBarcode(shader, cpuColors);
       });
+
+      test('uniform array slots have sequential indices across consecutive elements', () async {
+        final FragmentShader shader = program.fragmentShader();
+        final UniformArray<UniformFloatSlot> floatArray = shader.getUniformFloatArray(
+          'uFloatArray',
+        );
+        expect(floatArray.length, equals(10));
+        for (var i = 0; i < floatArray.length; ++i) {
+          expect(floatArray[i].index, equals(i));
+          expect(floatArray[i].shaderIndex, equals(39 + i));
+        }
+
+        final UniformArray<UniformVec4Slot> vec4Array = shader.getUniformVec4Array('uVec4Array');
+        expect(vec4Array.length, equals(10));
+        shader.dispose();
+      });
     });
   });
 
