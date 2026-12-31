@@ -3,6 +3,7 @@
 // found in the LICENSE file.
 
 import 'dart:async';
+import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui';
 
@@ -254,6 +255,147 @@ void main() async {
 
     final Uint32List bytes = await getBytesForPaint(paint);
     checkBytes(bytes, greenCenterBlurred, greenSideBlurred, greenCornerBlurred);
+  });
+
+  group('ImageFilter.blur', () {
+    const size = 300;
+
+    Picture drawLines({required bool isHorizontal}) {
+      final recorder = PictureRecorder();
+      final canvas = Canvas(recorder)
+        ..drawRect(const Rect.fromLTWH(0, 0, 300, 300), Paint()..color = green);
+      for (double i = 0; i < size; i += 12) {
+        canvas.drawRect(
+          isHorizontal ? Rect.fromLTWH(0, i, 300, 3) : Rect.fromLTWH(i, 0, 3, 300),
+          Paint()..color = red,
+        );
+      }
+      return recorder.endRecording();
+    }
+
+    Future<Uint8List> render(void Function(SceneBuilder builder) build) async {
+      final builder = SceneBuilder();
+      build(builder);
+      final Scene scene = builder.build();
+      final Image image = await scene.toImage(size, size);
+      final ByteData bytes = (await image.toByteData())!;
+      image.dispose();
+      scene.dispose();
+      return bytes.buffer.asUint8List();
+    }
+
+    // Only blurs the middle, so that nothing past the edges is needed.
+    Future<Uint8List> blurBackdrop(Picture picture, ImageFilter blur) => render(
+      (SceneBuilder builder) => builder
+        ..addPicture(Offset.zero, picture)
+        ..pushClipRect(const Rect.fromLTRB(131, 131, 170, 170))
+        ..pushBackdropFilter(blur)
+        ..pop()
+        ..pop(),
+    );
+
+    Future<Uint8List> blurLayer(Picture picture, ImageFilter blur) => render(
+      (SceneBuilder builder) => builder
+        ..pushImageFilter(blur)
+        ..addPicture(Offset.zero, picture)
+        ..pop(),
+    );
+
+    int getMaxDifference(Uint8List a, Uint8List b) {
+      var result = 0;
+      for (var i = 0; i < a.length; i++) {
+        result = math.max(result, (a[i] - b[i]).abs());
+      }
+      return result;
+    }
+
+    // A blur along the lines doesn't change them. All that is left to see is the
+    // blur across the lines, which must not depend on the other one.
+    test('has its own strength for each direction', () async {
+      for (final isHorizontal in <bool>[true, false]) {
+        final Picture lines = drawLines(isHorizontal: isHorizontal);
+        ImageFilter makeLineBlur({required double along, required double across}) => isHorizontal
+            ? makeBlur(along, across, TileMode.clamp)
+            : makeBlur(across, along, TileMode.clamp);
+
+        for (final across in <double>[0, 2, 8, 15]) {
+          final ImageFilter onlyAcross = makeLineBlur(along: 0, across: across);
+          final Uint8List expectedBackdrop = await blurBackdrop(lines, onlyAcross);
+          final Uint8List expectedLayer = await blurLayer(lines, onlyAcross);
+
+          for (final along in <double>[8, 30, 100]) {
+            final ImageFilter both = makeLineBlur(along: along, across: across);
+            expect(
+              getMaxDifference(await blurBackdrop(lines, both), expectedBackdrop),
+              lessThan(8),
+              reason: 'backdrop, $both',
+            );
+            expect(
+              getMaxDifference(await blurLayer(lines, both), expectedLayer),
+              lessThan(8),
+              reason: 'layer, $both',
+            );
+          }
+        }
+      }
+    });
+
+    // An image from a file has mipmaps, which are smaller in both directions.
+    test('has its own strength for each direction of an image from a file', () async {
+      for (final isHorizontal in <bool>[true, false]) {
+        final Picture lines = drawLines(isHorizontal: isHorizontal);
+        final Image picture = await lines.toImage(size, size);
+        final ByteData png = (await picture.toByteData(format: ImageByteFormat.png))!;
+        final Codec codec = await instantiateImageCodec(png.buffer.asUint8List());
+        final Image image = (await codec.getNextFrame()).image;
+        final Uint8List expected = await render(
+          (SceneBuilder builder) => builder.addPicture(Offset.zero, lines),
+        );
+
+        for (final FilterQuality quality in FilterQuality.values) {
+          for (final along in <double>[8, 30, 100]) {
+            final ImageFilter blur = isHorizontal
+                ? makeBlur(along, 0, TileMode.clamp)
+                : makeBlur(0, along, TileMode.clamp);
+            final Uint8List actual = await render((SceneBuilder builder) {
+              final recorder = PictureRecorder();
+              Canvas(recorder).drawImage(
+                image,
+                Offset.zero,
+                Paint()
+                  ..filterQuality = quality
+                  ..imageFilter = blur,
+              );
+              builder.addPicture(Offset.zero, recorder.endRecording());
+            });
+            expect(getMaxDifference(actual, expected), lessThan(8), reason: '$quality, $blur');
+          }
+        }
+        picture.dispose();
+        image.dispose();
+      }
+    });
+
+    // The bounds only make a difference close to them.
+    test('is as strong with bounds as without them', () async {
+      final Picture lines = drawLines(isHorizontal: true);
+      for (final sigma in <double>[0.6, 1, 3, 8]) {
+        final bounded = ImageFilter.blur(
+          sigmaX: sigma,
+          sigmaY: sigma,
+          tileMode: TileMode.clamp,
+          bounds: const Rect.fromLTWH(0, 0, 300, 300),
+        );
+        expect(
+          getMaxDifference(
+            await blurBackdrop(lines, bounded),
+            await blurBackdrop(lines, makeBlur(sigma, sigma, TileMode.clamp)),
+          ),
+          lessThan(8),
+          reason: '$bounded',
+        );
+      }
+    });
   });
 
   test('ImageFilter - blur toString', () async {

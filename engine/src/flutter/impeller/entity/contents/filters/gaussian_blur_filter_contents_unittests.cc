@@ -361,6 +361,32 @@ TEST_P(GaussianBlurFilterContentsTest,
   }
 }
 
+// A blur in only one direction needs every pixel of the other direction.
+TEST_P(GaussianBlurFilterContentsTest, ScalesDownEachDirectionOnItsOwn) {
+  std::shared_ptr<Texture> texture = MakeTexture(ISize(100, 200));
+
+  auto get_blurred_size = [&](Scalar sigma_x, Scalar sigma_y) -> ISize {
+    GaussianBlurFilterContents contents(
+        sigma_x, sigma_y, Entity::TileMode::kDecal, /*bounds=*/std::nullopt,
+        FilterContents::BlurStyle::kNormal, /*mask_geometry=*/nullptr);
+    contents.SetInputs({FilterInput::Make(texture)});
+    std::optional<Entity> result = contents.GetEntity(
+        GetContentContext(), Entity(), /*coverage_hint=*/std::nullopt);
+    if (!result.has_value()) {
+      return ISize();
+    }
+    return static_cast<const TextureContents*>(result->GetContents().get())
+        ->GetTexture()
+        ->GetSize();
+  };
+
+  // With a sigma of 30, the blur needs 46 more pixels on each side, and one
+  // pixel for every 8 of them.
+  EXPECT_EQ(get_blurred_size(30, 30), ISize(24, 37));
+  EXPECT_EQ(get_blurred_size(30, 0), ISize(24, 200));
+  EXPECT_EQ(get_blurred_size(0, 30), ISize(100, 37));
+}
+
 TEST_P(GaussianBlurFilterContentsTest, CalculateUVsSimple) {
   std::shared_ptr<Texture> texture = MakeTexture(ISize(100, 100));
   auto filter_input = FilterInput::Make(texture);
