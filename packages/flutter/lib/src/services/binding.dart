@@ -435,6 +435,18 @@ mixin ServicesBinding on BindingBase, SchedulerBinding {
         final args = methodCall.arguments as List<dynamic>;
         final callbackId = args[1] as String;
         _systemContextMenuClient!.handleCustomContextMenuAction(callbackId);
+      case 'ContextMenu.onPerformAction':
+        if (_systemContextMenuClient == null) {
+          // The menu may have been hidden while the tap message was in flight.
+          return;
+        }
+        final args = methodCall.arguments as Map<String, dynamic>;
+        final SystemContextMenuAction? action = SystemContextMenuAction.values
+            .asNameMap()[args['type']];
+        if (action == null) {
+          return;
+        }
+        _systemContextMenuClient!.handleSystemContextMenuAction(action, args['text'] as String?);
       case 'SystemChrome.systemUIChange':
         final args = methodCall.arguments as List<dynamic>;
         await _systemUiChangeCallback?.call(args[0] as bool);
@@ -704,4 +716,40 @@ mixin SystemContextMenuClient {
 
   /// Called when a custom context menu action is triggered.
   void handleCustomContextMenuAction(String actionId);
+
+  /// Called when a built-in system context menu action is tapped and the
+  /// platform delegates execution back to Flutter.
+  ///
+  /// For [SystemContextMenuAction.paste], `text` is the plain-text clipboard
+  /// content read by the platform during the tap, or null if unavailable.
+  void handleSystemContextMenuAction(SystemContextMenuAction action, String? text) {}
 }
+
+/// Built-in items of a system context menu whose action can be delegated back
+/// to the Flutter framework.
+enum SystemContextMenuAction {
+  /// Insert text from the clipboard at the current selection.
+  paste,
+
+  /// Move the current selection to the clipboard.
+  cut,
+
+  /// Copy the current selection to the clipboard.
+  copy,
+
+  /// Select all text in the active field.
+  selectAll,
+
+  /// Open the system share sheet for the current selection.
+  share,
+}
+
+/// Signature of a callback invoked when the platform delegates a built-in
+/// [SystemContextMenuAction] back to Flutter.
+///
+/// For [SystemContextMenuAction.paste], `text` holds the plain-text clipboard
+/// content supplied by the platform during the tap, or null if unavailable.
+typedef SystemContextMenuActionCallback = void Function(
+  SystemContextMenuAction action,
+  String? text,
+);
