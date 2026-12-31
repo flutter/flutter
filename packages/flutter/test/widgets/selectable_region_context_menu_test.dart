@@ -443,6 +443,47 @@ void main() {
     }
   }, variant: _browserContextMenuEnabledVariants);
 
+  // Regression test for https://github.com/flutter/flutter/issues/199003
+  testWidgets('context menu platform view is not a focus traversal stop', (
+    WidgetTester tester,
+  ) async {
+    final beforeNode = FocusNode(debugLabel: 'before');
+    final regionNode = FocusNode(debugLabel: 'region');
+    final afterNode = FocusNode(debugLabel: 'after');
+    addTearDown(beforeNode.dispose);
+    addTearDown(regionNode.dispose);
+    addTearDown(afterNode.dispose);
+
+    await tester.pumpWidget(
+      TestWidgetsApp(
+        home: Column(
+          children: <Widget>[
+            Focus(focusNode: beforeNode, child: const SizedBox(height: 50.0)),
+            SelectableRegion(
+              focusNode: regionNode,
+              selectionControls: emptyTextSelectionControls,
+              child: const SizedBox(height: 50.0, width: 200.0),
+            ),
+            Focus(focusNode: afterNode, child: const SizedBox(height: 50.0)),
+          ],
+        ),
+      ),
+    );
+    // Let the context menu's platform view be created and built.
+    await tester.pump();
+
+    beforeNode.requestFocus();
+    await tester.pump();
+
+    beforeNode.nextFocus();
+    await tester.pump();
+    expect(FocusManager.instance.primaryFocus, regionNode);
+
+    regionNode.nextFocus();
+    await tester.pump();
+    expect(FocusManager.instance.primaryFocus, afterNode);
+  }, variant: _browserContextMenuEnabledVariants);
+
   // Regression test for https://github.com/flutter/flutter/issues/186459
   testWidgets('can rebuild SelectableRegion as browser context menu toggles', (
     WidgetTester tester,
