@@ -75,6 +75,9 @@ fml::TaskRunnerAffineWeakPtr<SnapshotDelegate> Rasterizer::GetSnapshotDelegate()
 
 void Rasterizer::SetImpellerContext(
     std::shared_ptr<impeller::ImpellerContextFuture> impeller_context) {
+#if IMPELLER_SUPPORTS_RENDERING
+  headless_vulkan_context_.reset();
+#endif
   impeller_context_ = std::move(impeller_context);
 }
 
@@ -128,6 +131,9 @@ void Rasterizer::TeardownExternalViewEmbedder() {
 
 void Rasterizer::Teardown() {
   is_torn_down_ = true;
+#if IMPELLER_SUPPORTS_RENDERING
+  headless_vulkan_context_.reset();
+#endif  // IMPELLER_SUPPORTS_RENDERING
   if (surface_) {
     auto context_switch = surface_->MakeRenderContextCurrent();
     if (context_switch->GetResult()) {
@@ -188,6 +194,12 @@ void Rasterizer::NotifyLowMemoryWarning() const {
 }
 
 void Rasterizer::ClearRenderTargetCache() const {
+#if IMPELLER_SUPPORTS_RENDERING
+  if (headless_vulkan_context_) {
+    headless_vulkan_context_->ClearRenderTargetCache();
+    headless_vulkan_context_->ClearCachedTextures();
+  }
+#endif  // IMPELLER_SUPPORTS_RENDERING
   if (!surface_) {
     FML_DLOG(INFO)
         << "Rasterizer::ClearRenderTargetCache called with no surface.";
