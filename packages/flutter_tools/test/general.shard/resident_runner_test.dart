@@ -6,6 +6,8 @@ import 'dart:async';
 
 import 'package:file/memory.dart';
 import 'package:file_testing/file_testing.dart';
+import 'package:flutter_tools/src/android/android_device.dart';
+import 'package:flutter_tools/src/android/application_package.dart';
 import 'package:flutter_tools/src/application_package.dart';
 import 'package:flutter_tools/src/artifacts.dart';
 import 'package:flutter_tools/src/asset.dart';
@@ -2464,6 +2466,121 @@ flutter:
     expect(await extensionFlutterDevice.runCold(coldRunner: coldRunner), 1);
     expect(logger.errorText, 'No application found for custom-embedder-arm64.\n');
   });
+
+  // Regression test for https://github.com/flutter/flutter/issues/199036.
+  for (final hot in <bool>[true, false]) {
+    test('FlutterDevice.${hot ? 'runHot' : 'runCold'} stops the Android app that was built, '
+        'not the one resolved before the build', () async {
+      AndroidApk apk(String id) => AndroidApk(
+        id: id,
+        applicationPackage: fs.file('app.apk'),
+        versionCode: 1,
+        launchActivity: '$id/.MainActivity',
+      );
+      // Before the first build of a flavor with an applicationIdSuffix, the ID
+      // falls back to the project's namespace. After the build, it is read
+      // from the APK.
+      final packageFactory = _SequenceApplicationPackageFactory(<ApplicationPackage>[
+        apk('dev.example.stop_probe'),
+        apk('dev.example.stop_probe.production'),
+      ]);
+      final androidDevice = _FakeBuildingAndroidDevice();
+      final androidFlutterDevice = FlutterDevice(
+        androidDevice,
+        buildInfo: BuildInfo.debug,
+        context: TestFlutterDeviceContext(toolContext: toolContext),
+        developmentShaderCompiler: const FakeShaderCompiler(),
+        generator: FakeResidentCompiler(),
+        targetPlatform: TargetPlatform.android_x64,
+      );
+
+      final int exitCode;
+      if (hot) {
+        exitCode = await androidFlutterDevice.runHot(
+          hotRunner: createHotRunner(
+            <FlutterDevice>[androidFlutterDevice],
+            applicationPackageFactory: packageFactory,
+            debuggingOptions: DebuggingOptions.disabled(BuildInfo.debug),
+            target: 'lib/main.dart',
+            toolContext: toolContext,
+          ),
+        );
+      } else {
+        exitCode = await androidFlutterDevice.runCold(
+          coldRunner: createColdRunner(
+            <FlutterDevice>[androidFlutterDevice],
+            applicationPackageFactory: packageFactory,
+            debuggingOptions: DebuggingOptions.disabled(BuildInfo.debug),
+            target: 'lib/main.dart',
+            toolContext: toolContext,
+          ),
+        );
+      }
+      expect(exitCode, 0);
+
+      await androidFlutterDevice.exitApps();
+
+      expect(androidDevice.stoppedAppIds, <String>['dev.example.stop_probe.production']);
+    });
+  }
+}
+
+class _SequenceApplicationPackageFactory extends Fake implements ApplicationPackageFactory {
+  _SequenceApplicationPackageFactory(this._packages);
+
+  final List<ApplicationPackage> _packages;
+  var _calls = 0;
+
+  @override
+  Future<ApplicationPackage?> getPackageForPlatform(
+    TargetPlatform platform, {
+    BuildInfo? buildInfo,
+    File? applicationBinary,
+  }) async {
+    final ApplicationPackage package = _packages[_calls.clamp(0, _packages.length - 1)];
+    _calls += 1;
+    return package;
+  }
+}
+
+/// An Android device whose [startApp] stands in for building and launching
+/// the app, and which records the IDs passed to [stopApp] afterwards.
+class _FakeBuildingAndroidDevice extends Fake implements AndroidDevice {
+  final stoppedAppIds = <String>[];
+
+  @override
+  String get displayName => 'Android Emulator';
+
+  @override
+  Future<TargetPlatform> get targetPlatform async => TargetPlatform.android_x64;
+
+  @override
+  DevFSWriter? createDevFSWriter(ApplicationPackage? app, String? userIdentifier) => null;
+
+  @override
+  Future<DeviceLogReader> getLogReader({
+    ApplicationPackage? app,
+    bool includePastLogs = false,
+    bool adbLogFiltering = true,
+  }) async => NoOpDeviceLogReader('Android Emulator');
+
+  @override
+  Future<LaunchResult> startApp(
+    ApplicationPackage? package, {
+    String? mainPath,
+    String? route,
+    required DebuggingOptions debuggingOptions,
+    Map<String, Object?> platformArgs = const <String, Object?>{},
+    bool prebuiltApplication = false,
+    bool ipv6 = false,
+    String? userIdentifier,
+  }) async => LaunchResult.succeeded();
+
+  @override
+  Future<bool> stopApp(ApplicationPackage? app, {String? userIdentifier}) async {
+    stoppedAppIds.add(app!.id);
+    return true;
+  }
 }
 
 class _FakeExtensionBackedDevice extends Fake implements ExtensionBackedDevice {

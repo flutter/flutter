@@ -12,6 +12,7 @@ import 'package:unified_analytics/unified_analytics.dart';
 import 'package:vm_service/vm_service.dart' as vm_service;
 
 import 'android/android_device.dart';
+import 'android/application_package.dart';
 import 'application_package.dart';
 import 'artifacts.dart';
 import 'asset.dart';
@@ -497,6 +498,11 @@ class FlutterDevice {
       await stopEchoingDeviceLog();
       return 2;
     }
+    await _updatePackageAfterBuild(
+      hotRunner.applicationPackageFactory,
+      buildInfo: hotRunner.debuggingOptions.buildInfo,
+      prebuiltApplication: prebuiltMode,
+    );
     if (result.hasVmService) {
       vmServiceUri = Future<Uri>.value(result.vmServiceUri!);
     }
@@ -566,10 +572,34 @@ class FlutterDevice {
       await stopEchoingDeviceLog();
       return 2;
     }
+    await _updatePackageAfterBuild(
+      coldRunner.applicationPackageFactory,
+      buildInfo: coldRunner.debuggingOptions.buildInfo,
+      prebuiltApplication: prebuiltMode,
+    );
     if (result.hasVmService) {
       vmServiceUri = Future<Uri>.value(result.vmServiceUri!);
     }
     return 0;
+  }
+
+  /// Resolves [package] again once [Device.startApp] has built the app.
+  ///
+  /// Before an Android app is first built, its ID comes from the project and
+  /// lacks a flavor's `applicationIdSuffix`. [AndroidDevice.startApp] builds
+  /// the APK and launches the ID read from it, so [exitApps] has to stop that
+  /// ID too.
+  Future<void> _updatePackageAfterBuild(
+    ApplicationPackageFactory applicationPackageFactory, {
+    required BuildInfo buildInfo,
+    required bool prebuiltApplication,
+  }) async {
+    if (prebuiltApplication || package is! AndroidApk) {
+      return;
+    }
+    package =
+        await applicationPackageFactory.getPackageForDevice(device!, buildInfo: buildInfo) ??
+        package;
   }
 
   Future<UpdateFSReport> updateDevFS({
