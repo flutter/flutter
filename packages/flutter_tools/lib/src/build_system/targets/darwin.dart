@@ -57,8 +57,27 @@ abstract class UnpackDarwin extends Target {
         '${result.stdout}\n---\n${result.stderr}',
       );
     }
+    await makeCopyWritable(
+      environment,
+      basePath,
+      warning:
+          'Failed to make the framework writable. This may cause the build to '
+          'fail when using lipo.',
+    );
+  }
+
+  /// Makes the copy of [sourcePath] in [Environment.outputDir] writable.
+  ///
+  /// openrsync on macOS 15.4+ ignores `--chmod`, so a copy from a read-only
+  /// Flutter SDK would otherwise stay read-only.
+  @protected
+  Future<void> makeCopyWritable(
+    Environment environment,
+    String sourcePath, {
+    required String warning,
+  }) async {
     final String copiedPath = environment.outputDir
-        .childDirectory(environment.fileSystem.path.basename(basePath))
+        .childDirectory(environment.fileSystem.path.basename(sourcePath))
         .path;
     try {
       final ProcessResult chmodResult = await environment.processManager.run(<String>[
@@ -69,17 +88,12 @@ abstract class UnpackDarwin extends Target {
       ]);
       if (chmodResult.exitCode != 0) {
         printXcodeWarning(
-          'Failed to make the framework writable. This may cause the build to '
-          'fail when using lipo.\nError: $copiedPath: ${chmodResult.stderr}',
+          '$warning\nError: $copiedPath: ${chmodResult.stderr}',
           logger: environment.logger,
         );
       }
     } on ProcessException catch (e) {
-      printXcodeWarning(
-        'Failed to make the framework writable. This may cause the build to '
-        'fail when using lipo.\nError: $copiedPath: $e',
-        logger: environment.logger,
-      );
+      printXcodeWarning('$warning\nError: $copiedPath: $e', logger: environment.logger);
     }
   }
 

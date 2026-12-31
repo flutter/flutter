@@ -160,6 +160,13 @@ class ReleaseUnpackMacOS extends UnpackMacOS {
           '${result.stdout}\n---\n${result.stderr}',
         );
       }
+      await makeCopyWritable(
+        environment,
+        frameworkDsym.path,
+        warning:
+            'Failed to make the framework dSYM writable. This may cause the '
+            'next build or flutter clean to fail.',
+      );
     }
   }
 }
