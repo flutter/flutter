@@ -6,9 +6,12 @@
 library;
 
 import 'package:process/process.dart';
+// Legacy fallback for cmdline-tools < 23 (used by `_readPackageXmlRevision`).
+import 'package:xml/xml.dart';
 
 import '../base/common.dart';
 import '../base/config.dart';
+import '../base/error_handling_io.dart';
 import '../base/file_system.dart';
 import '../base/logger.dart';
 import '../base/os.dart';
@@ -17,6 +20,7 @@ import '../base/process.dart';
 import '../base/version.dart';
 import '../context/tool_context.dart';
 import '../convert.dart';
+import 'android_cli.dart';
 import 'java.dart';
 
 // ANDROID_SDK_ROOT is deprecated.
@@ -33,6 +37,48 @@ const kAndroidNdkRoot = 'ANDROID_NDK_ROOT';
 
 final _numberedAndroidPlatformRe = RegExp(r'^android-([0-9]+)$');
 final _sdkVersionRe = RegExp(r'^ro.build.version.sdk=([0-9]+)$');
+// Legacy fallback for cmdline-tools < 23 (package revision & shim detection helpers).
+// Matches e.g. `Pkg.Revision=23.0` or `Pkg.Revision = 19.0.1` in `source.properties`.
+final _pkgRevisionRe = RegExp(r'^\s*Pkg\.Revision\s*=\s*(.+?)\s*$');
+// Matches plain numeric version folder names like `23` or `23.0` (excluding
+// archive build IDs such as `11076708` or suffixed names like `2024-backup`).
+final _numericVersionDirRe = RegExp(r'^\d{1,3}(?:\.\d+)*$');
+const _minAndroidCliCmdlineToolsMajor = 23;
+
+enum _CmdlineToolsRevision { knownPre23, knownModern, unknown }
+
+/// Reason a bundled `cmdline-tools` 23+ Android CLI installation cannot be run.
+enum AndroidCliUnusableReason { notExecutable, incompleteInstallation }
+
+/// SDK package-management tool selected for an [AndroidSdk].
+sealed class AndroidSdkTool {
+  const AndroidSdkTool();
+}
+
+/// A runnable Android CLI binary bundled in `cmdline-tools`.
+final class AndroidCliTool extends AndroidSdkTool {
+  const AndroidCliTool(this.cli);
+
+  final AndroidCli cli;
+}
+
+/// Legacy `cmdline-tools` < 23 `sdkmanager` fallback.
+///
+/// Remove once the minimum supported `cmdline-tools` version is >= 23.
+final class LegacySdkManagerTool extends AndroidSdkTool {
+  const LegacySdkManagerTool(this.path);
+
+  final String path;
+}
+
+/// A bundled `cmdline-tools` 23+ Android CLI installation that exists on disk
+/// but cannot be run (and no runnable fallback was found).
+final class UnusableAndroidCliTool extends AndroidSdkTool {
+  const UnusableAndroidCliTool(this.path, this.reason);
+
+  final String path;
+  final AndroidCliUnusableReason reason;
+}
 
 // Android SDK layout:
 
@@ -48,7 +94,29 @@ final _sdkVersionRe = RegExp(r'^ro.build.version.sdk=([0-9]+)$');
 // $ANDROID_HOME/platforms/android-23/android.jar
 // $ANDROID_HOME/platforms/android-N/android.jar
 class AndroidSdk {
-  AndroidSdk(this.directory, {required this._toolContext, this._java});
+  AndroidSdk(Directory directory, {required this._toolContext, this._java})
+    : directory = _anchorRootRelativeDirectory(directory);
+
+  static String _anchorPathIfNeeded(FileSystem fs, String path) {
+    if (!fs.path.isAbsolute(path) || fs.path.isRootRelative(path)) {
+      return ErrorHandlingFileSystem.noExitOnFailure<String>(() {
+        try {
+          return fs.path.absolute(path);
+        } on FileSystemException {
+          return path;
+        }
+      });
+    }
+    return path;
+  }
+
+  static Directory _anchorRootRelativeDirectory(Directory directory) {
+    final FileSystem fs = directory.fileSystem;
+    if (!fs.path.isRootRelative(directory.path)) {
+      return directory;
+    }
+    return fs.directory(_anchorPathIfNeeded(fs, directory.path));
+  }
 
   /// The Android SDK root directory.
   final Directory directory;
@@ -133,10 +201,11 @@ class AndroidSdk {
       }
 
       if (androidHomeDir != null) {
-        if (validSdkDirectory(androidHomeDir, fileSystem: fs)) {
-          return androidHomeDir;
+        final String candidateDir = _anchorPathIfNeeded(fs, androidHomeDir);
+        if (validSdkDirectory(candidateDir, fileSystem: fs)) {
+          return candidateDir;
         }
-        final String subSdkDir = fs.path.join(androidHomeDir, 'sdk');
+        final String subSdkDir = fs.path.join(candidateDir, 'sdk');
         if (validSdkDirectory(subSdkDir, fileSystem: fs)) {
           return subSdkDir;
         }
@@ -178,7 +247,10 @@ class AndroidSdk {
       return null;
     }
 
-    return AndroidSdk(fs.directory(androidHomeDir), toolContext: toolContext);
+    return AndroidSdk(
+      fs.directory(_anchorPathIfNeeded(fs, androidHomeDir)),
+      toolContext: toolContext,
+    );
   }
 
   static bool validSdkDirectory(String dir, {required FileSystem fileSystem}) {
@@ -312,14 +384,20 @@ class AndroidSdk {
     return null;
   }
 
-  String? getCmdlineToolsPath(String binaryName, {bool skipOldTools = false}) {
+  String? getCmdlineToolsPath(
+    String binaryName, {
+    bool skipOldTools = false,
+    bool Function(File)? where,
+  }) {
+    bool matches(File file) => file.existsSync() && (where == null || where(file));
+
     // First look for the latest version of the command-line tools
     final File cmdlineToolsLatestBinary = directory
         .childDirectory('cmdline-tools')
         .childDirectory('latest')
         .childDirectory('bin')
         .childFile(binaryName);
-    if (cmdlineToolsLatestBinary.existsSync()) {
+    if (matches(cmdlineToolsLatestBinary)) {
       return cmdlineToolsLatestBinary.path;
     }
 
@@ -342,7 +420,7 @@ class AndroidSdk {
             .childDirectory(cmdlineToolsVersion.toString())
             .childDirectory('bin')
             .childFile(binaryName);
-        if (cmdlineToolsBinary.existsSync()) {
+        if (matches(cmdlineToolsBinary)) {
           return cmdlineToolsBinary.path;
         }
       }
@@ -356,7 +434,7 @@ class AndroidSdk {
         .childDirectory('tools')
         .childDirectory('bin')
         .childFile(binaryName);
-    if (toolsBinary.existsSync()) {
+    if (matches(toolsBinary)) {
       return toolsBinary.path;
     }
 
@@ -542,7 +620,255 @@ class AndroidSdk {
     _latestVersion = _sdkVersions.isEmpty ? null : _sdkVersions.last;
   }
 
+  String? _safeCmdlineToolsPath(String binaryName, {bool Function(File)? where}) {
+    return ErrorHandlingFileSystem.noExitOnFailure<String?>(() {
+      try {
+        return getCmdlineToolsPath(binaryName, skipOldTools: true, where: where);
+      } on FileSystemException catch (error) {
+        _toolContext.logger.printTrace('Unable to search cmdline-tools for "$binaryName": $error');
+        return null;
+      }
+    });
+  }
+
+  ({AndroidCli? runnable, String? unrunnablePath}) _findBundledAndroidCli() {
+    final Platform platform = _toolContext.platform;
+    final ProcessManager processManager = _toolContext.processManager;
+    final Logger logger = _toolContext.logger;
+    AndroidCli? runnable;
+    String? unrunnablePath;
+    _safeCmdlineToolsPath(
+      AndroidCli.executableName(platform),
+      where: (File file) {
+        // cmdline-tools < 23 (e.g. 22.0) can ship a preview `android` binary
+        // alongside the real Java `sdkmanager`. Keep confirmed pre-23 packages
+        // on legacy `sdkmanager` rather than selecting their preview launcher.
+        if (_classifyCmdlineToolsPackage(file.parent.parent) == _CmdlineToolsRevision.knownPre23) {
+          return false;
+        }
+        final String? launcherPath = AndroidCli.tryAbsoluteLauncherPath(file, logger: logger);
+        if (launcherPath == null) {
+          return false;
+        }
+        if (AndroidCli.canRunSafely(processManager, launcherPath, logger: logger)) {
+          runnable = AndroidCli(launcherPath);
+          return true;
+        }
+        unrunnablePath ??= launcherPath;
+        return false;
+      },
+    );
+    return (runnable: runnable, unrunnablePath: unrunnablePath);
+  }
+
+  // Legacy helper for cmdline-tools < 23 fallback.
+  _CmdlineToolsRevision _classifyCmdlineToolsPackage(Directory pkgDir) {
+    // 1. Package revision metadata outranks folder-name and companion heuristics.
+    final _CmdlineToolsRevision sourcePropsRevision = _readSourcePropertiesRevision(pkgDir);
+    final _CmdlineToolsRevision packageXmlRevision = _readPackageXmlRevision(pkgDir);
+    if (sourcePropsRevision == _CmdlineToolsRevision.knownModern ||
+        packageXmlRevision == _CmdlineToolsRevision.knownModern) {
+      return _CmdlineToolsRevision.knownModern;
+    }
+    if (sourcePropsRevision == _CmdlineToolsRevision.knownPre23 ||
+        packageXmlRevision == _CmdlineToolsRevision.knownPre23) {
+      return _CmdlineToolsRevision.knownPre23;
+    }
+
+    // 2. Folder-name fallback when metadata is missing/unusable. Check the
+    //    lexical directory name first, then its resolved symlink target (so a
+    //    symlinked `latest -> 23.0` or `latest -> 22.0` is classified accurately
+    //    without dereferencing the launcher binary itself).
+    final _CmdlineToolsRevision? lexicalRevision = _parseVersionDirName(pkgDir.basename);
+    if (lexicalRevision != null) {
+      return lexicalRevision;
+    }
+    final String? resolvedPkgPath = ErrorHandlingFileSystem.noExitOnFailure<String?>(() {
+      try {
+        return pkgDir.resolveSymbolicLinksSync();
+      } on FileSystemException {
+        return null;
+      }
+    });
+    if (resolvedPkgPath != null) {
+      final _CmdlineToolsRevision? resolvedRevision = _parseVersionDirName(
+        pkgDir.fileSystem.path.basename(resolvedPkgPath),
+      );
+      if (resolvedRevision != null) {
+        return resolvedRevision;
+      }
+    }
+    return _CmdlineToolsRevision.unknown;
+  }
+
+  // Legacy helper for cmdline-tools < 23 fallback.
+  _CmdlineToolsRevision? _parseVersionDirName(String dirName) {
+    if (!_numericVersionDirRe.hasMatch(dirName)) {
+      return null;
+    }
+    final Version? dirVersion = Version.parse(dirName);
+    if (dirVersion == null) {
+      return null;
+    }
+    return dirVersion.major >= _minAndroidCliCmdlineToolsMajor
+        ? _CmdlineToolsRevision.knownModern
+        : _CmdlineToolsRevision.knownPre23;
+  }
+
+  // Legacy helper for cmdline-tools < 23 fallback.
+  bool _hasCompanionAndroidLauncher(Directory binDir) {
+    final Platform platform = _toolContext.platform;
+    final FileSystem fs = binDir.fileSystem;
+    final String cliExecutable = AndroidCli.executableName(platform);
+    return ErrorHandlingFileSystem.noExitOnFailure<bool>(() {
+      try {
+        if (fs.typeSync(binDir.childFile(cliExecutable).path, followLinks: false) !=
+            FileSystemEntityType.notFound) {
+          return true;
+        }
+        if (platform.isWindows &&
+            fs.typeSync(binDir.childFile('android.bat').path, followLinks: false) !=
+                FileSystemEntityType.notFound) {
+          return true;
+        }
+        return false;
+      } on FileSystemException {
+        return false;
+      }
+    });
+  }
+
+  // Legacy helper for cmdline-tools < 23 fallback.
+  bool _isModernCmdlineToolsShim(File sdkManagerFile) {
+    final Directory binDir = sdkManagerFile.parent;
+    final Directory pkgDir = binDir.parent;
+    return switch (_classifyCmdlineToolsPackage(pkgDir)) {
+      _CmdlineToolsRevision.knownModern => true,
+      _CmdlineToolsRevision.knownPre23 => false,
+      _CmdlineToolsRevision.unknown => _hasCompanionAndroidLauncher(binDir),
+    };
+  }
+
+  // Legacy helper for cmdline-tools < 23 fallback.
+  _CmdlineToolsRevision _readSourcePropertiesRevision(Directory pkgDir) {
+    final File propsFile = pkgDir.childFile('source.properties');
+    return ErrorHandlingFileSystem.noExitOnFailure<_CmdlineToolsRevision>(() {
+      try {
+        if (!propsFile.existsSync()) {
+          return _CmdlineToolsRevision.unknown;
+        }
+        for (final String line in propsFile.readAsLinesSync()) {
+          final RegExpMatch? match = _pkgRevisionRe.firstMatch(line);
+          if (match == null) {
+            continue;
+          }
+          final Version? version = Version.parse(match.group(1));
+          if (version == null) {
+            return _CmdlineToolsRevision.unknown;
+          }
+          return version.major >= _minAndroidCliCmdlineToolsMajor
+              ? _CmdlineToolsRevision.knownModern
+              : _CmdlineToolsRevision.knownPre23;
+        }
+        return _CmdlineToolsRevision.unknown;
+      } on FileSystemException {
+        return _CmdlineToolsRevision.unknown;
+      } on FormatException {
+        return _CmdlineToolsRevision.unknown;
+      }
+    });
+  }
+
+  // Legacy helper for cmdline-tools < 23 fallback.
+  _CmdlineToolsRevision _readPackageXmlRevision(Directory pkgDir) {
+    final File xmlFile = pkgDir.childFile('package.xml');
+    return ErrorHandlingFileSystem.noExitOnFailure<_CmdlineToolsRevision>(() {
+      try {
+        if (!xmlFile.existsSync()) {
+          return _CmdlineToolsRevision.unknown;
+        }
+        final document = XmlDocument.parse(xmlFile.readAsStringSync());
+        for (final XmlElement localPackage in document.findAllElements(
+          'localPackage',
+          namespace: '*',
+        )) {
+          final String? majorText = localPackage
+              .getElement('revision', namespace: '*')
+              ?.getElement('major', namespace: '*')
+              ?.innerText
+              .trim();
+          final int? major = majorText == null ? null : int.tryParse(majorText);
+          if (major != null) {
+            return major >= _minAndroidCliCmdlineToolsMajor
+                ? _CmdlineToolsRevision.knownModern
+                : _CmdlineToolsRevision.knownPre23;
+          }
+        }
+        return _CmdlineToolsRevision.unknown;
+      } on FileSystemException {
+        return _CmdlineToolsRevision.unknown;
+      } on FormatException {
+        return _CmdlineToolsRevision.unknown;
+      } on XmlException {
+        return _CmdlineToolsRevision.unknown;
+      }
+    });
+  }
+
+  /// Resolves the SDK tool for NDK provisioning in precedence order:
+  /// 1. Runnable `android` CLI bundled in `cmdline-tools` >= 23 (`latest`, then
+  ///    descending version).
+  /// 2. Runnable legacy `sdkmanager` (`cmdline-tools` < 23), excluding
+  ///    `cmdline-tools` 23+ shims.
+  ///
+  /// Returns [UnusableAndroidCliTool] if a bundled `cmdline-tools` 23+ Android
+  /// CLI exists but cannot be run (and step 2 found nothing), or `null` if
+  /// no SDK management tool is available.
+  AndroidSdkTool? resolveSdkTool() {
+    final ({AndroidCli? runnable, String? unrunnablePath}) bundled = _findBundledAndroidCli();
+    if (bundled.runnable case final AndroidCli cli) {
+      return AndroidCliTool(cli);
+    }
+    // Legacy fallback for cmdline-tools < 23.
+    final Platform platform = _toolContext.platform;
+    final ProcessManager processManager = _toolContext.processManager;
+    final Logger logger = _toolContext.logger;
+    final sdkManagerExecutable = platform.isWindows ? 'sdkmanager.bat' : 'sdkmanager';
+    File? firstSkippedShim;
+    final String? legacySdkManager = _safeCmdlineToolsPath(
+      sdkManagerExecutable,
+      where: (File file) {
+        if (_isModernCmdlineToolsShim(file)) {
+          firstSkippedShim ??= file;
+          return false;
+        }
+        return AndroidCli.canRunSafely(
+          processManager,
+          _anchorPathIfNeeded(_fileSystem, file.path),
+          logger: logger,
+        );
+      },
+    );
+    if (legacySdkManager != null) {
+      return LegacySdkManagerTool(_anchorPathIfNeeded(_fileSystem, legacySdkManager));
+    }
+    if (bundled.unrunnablePath case final String launcherPath) {
+      return UnusableAndroidCliTool(launcherPath, AndroidCliUnusableReason.notExecutable);
+    }
+    if (firstSkippedShim case final File shim) {
+      return UnusableAndroidCliTool(
+        shim.parent.parent.path,
+        AndroidCliUnusableReason.incompleteInstallation,
+      );
+    }
+    return null;
+  }
+
   /// Returns the filesystem path of the Android SDK manager tool.
+  ///
+  /// Legacy `sdkmanager` lookup (does not filter `cmdline-tools` >= 23 shims).
+  /// Prefer [resolveSdkTool] when selecting between Android CLI and legacy
+  /// `sdkmanager`; remove once minimum `cmdline-tools` is >= 23.
   String? get sdkManagerPath {
     final Platform platform = _toolContext.platform;
     final executable = platform.isWindows ? 'sdkmanager.bat' : 'sdkmanager';
@@ -550,6 +876,10 @@ class AndroidSdk {
   }
 
   /// Returns the version of the Android SDK manager tool or null if not found.
+  ///
+  /// Legacy `sdkmanager` lookup (does not filter `cmdline-tools` >= 23 shims).
+  /// Prefer [resolveSdkTool] when selecting between Android CLI and legacy
+  /// `sdkmanager`; remove once minimum `cmdline-tools` is >= 23.
   String? get sdkManagerVersion {
     final ToolContext(:Logger logger, :ProcessManager processManager, :ProcessUtils processUtils) =
         _toolContext;
