@@ -19,6 +19,7 @@ import 'compile.dart';
 import 'devfs.dart';
 import 'device_port_forwarder.dart';
 import 'device_vm_service_discovery_for_attach.dart';
+import 'macos/macos_ipad_device.dart';
 import 'project.dart';
 import 'resident_runner.dart';
 import 'vmservice.dart';
@@ -101,7 +102,8 @@ abstract class DeviceManager {
     final Set<String> wellKnownIds = _platformDiscoverers
         .expand((DeviceDiscovery discovery) => discovery.wellKnownIds)
         .toSet();
-    final bool hasWellKnownId = hasSpecifiedDeviceId && wellKnownIds.contains(specifiedDeviceId);
+    final String? wellKnownId = specifiedDeviceId?.toLowerCase();
+    final bool hasWellKnownId = wellKnownId != null && wellKnownIds.contains(wellKnownId);
 
     // Process discoverers as they can return results, so if an exact match is
     // found quickly, we don't wait for all the discoverers to complete.
@@ -109,7 +111,7 @@ abstract class DeviceManager {
     final exactMatchCompleter = Completer<Device>();
     final futureDevices = <Future<List<Device>?>>[
       for (final DeviceDiscovery discoverer in _platformDiscoverers)
-        if (!hasWellKnownId || discoverer.wellKnownIds.contains(specifiedDeviceId))
+        if (!hasWellKnownId || discoverer.wellKnownIds.contains(wellKnownId))
           discoverer
               .devices(filter: filter)
               .then(
@@ -337,11 +339,15 @@ class DeviceDiscoverySupportFilter {
   /// currently requires devices to share a frontend_server and resident
   /// runner instance. Both web and fuchsia require differently configured
   /// compilers, and web requires an entirely different resident runner.
+  ///
+  /// The "Designed for iPad" device is also removed, because macOS does not
+  /// launch the iOS app while the macOS app with the same identifier is running.
   Future<bool> isDeviceSupportedForAll(Device device) async {
     final TargetOperatingSystem deviceOS = (await device.targetPlatform).os;
     return await device.isSupported() &&
         deviceOS != .fuchsia &&
         deviceOS != .web &&
+        device is! MacOSDesignedForIPadDevice &&
         await isDeviceSupportedForProject(device);
   }
 
@@ -442,7 +448,8 @@ abstract class DeviceDiscovery {
   /// devices (will be an empty list if there are no issues).
   Future<List<String>> getDiagnostics() => Future<List<String>>.value(<String>[]);
 
-  /// Hard-coded device IDs that the discoverer can produce.
+  /// Hard-coded device IDs that the discoverer can produce, and aliases that
+  /// only select devices of this discoverer. These must be lowercase.
   ///
   /// These values are used by the device discovery to determine if it can
   /// short-circuit the other detectors if a specific ID is provided. If a

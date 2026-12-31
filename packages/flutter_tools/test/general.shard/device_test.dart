@@ -93,6 +93,7 @@ void main() {
       }
 
       await expectDevice('windows', <Device>[device1]);
+      await expectDevice('Windows', <Device>[device1]);
       expect(logger.traceText, isEmpty);
     });
 

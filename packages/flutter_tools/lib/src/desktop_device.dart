@@ -114,11 +114,7 @@ abstract class DesktopDevice<C extends DesktopDeviceContext> extends Device {
     bool prebuiltApplication = false,
     String? userIdentifier,
   }) async {
-    final DesktopDeviceContext(
-      :BotDetector botDetector,
-      :Logger logger,
-      :ProcessManager processManager,
-    ) = context;
+    final DesktopDeviceContext(:BotDetector botDetector, :Logger logger) = context;
     if (!prebuiltApplication) {
       await buildForDevice(
         buildInfo: debuggingOptions.buildInfo,
@@ -127,25 +123,15 @@ abstract class DesktopDevice<C extends DesktopDeviceContext> extends Device {
       );
     }
 
-    // Ensure that the executable is locatable.
     final BuildInfo buildInfo = debuggingOptions.buildInfo;
-    final bool traceStartup = platformArgs['trace-startup'] as bool? ?? false;
-    final String? executable = executablePathForDevice(package, buildInfo);
-    if (executable == null) {
-      logger.printError('Unable to find executable to run');
+    final Process? process = await launchApp(
+      package,
+      debuggingOptions: debuggingOptions,
+      platformArgs: platformArgs,
+      route: route,
+    );
+    if (process == null) {
       return LaunchResult.failed();
-    }
-
-    Process process;
-    final command = <String>[executable, ...debuggingOptions.dartEntrypointArgs];
-    try {
-      process = await processManager.start(
-        command,
-        environment: _computeEnvironment(debuggingOptions, traceStartup, route),
-      );
-    } on ProcessException catch (e) {
-      logger.printError('Unable to start executable "${command.join(' ')}": $e');
-      rethrow;
     }
     _runningProcesses.add(process);
     final Future<void> exitFuture = process.exitCode.then((int exitCode) async {
@@ -245,6 +231,39 @@ abstract class DesktopDevice<C extends DesktopDeviceContext> extends Device {
       await Future.wait<void>(_pendingExitChecks);
     }
     await portForwarder.dispose();
+  }
+
+  /// Launches [package] and returns its process, or null if it could not be
+  /// launched.
+  ///
+  /// [Process.pid] of the returned process is used to stop the app, and its
+  /// output is searched for the Dart VM service URL.
+  @protected
+  Future<Process?> launchApp(
+    ApplicationPackage package, {
+    required DebuggingOptions debuggingOptions,
+    required Map<String, Object?> platformArgs,
+    String? route,
+  }) async {
+    final DesktopDeviceContext(:Logger logger, :ProcessManager processManager) = context;
+    // Ensure that the executable is locatable.
+    final bool traceStartup = platformArgs['trace-startup'] as bool? ?? false;
+    final String? executable = executablePathForDevice(package, debuggingOptions.buildInfo);
+    if (executable == null) {
+      logger.printError('Unable to find executable to run');
+      return null;
+    }
+
+    final command = <String>[executable, ...debuggingOptions.dartEntrypointArgs];
+    try {
+      return await processManager.start(
+        command,
+        environment: _computeEnvironment(debuggingOptions, traceStartup, route),
+      );
+    } on ProcessException catch (e) {
+      logger.printError('Unable to start executable "${command.join(' ')}": $e');
+      rethrow;
+    }
   }
 
   /// Builds the current project for this device, with the given options.

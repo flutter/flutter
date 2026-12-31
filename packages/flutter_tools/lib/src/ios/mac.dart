@@ -118,6 +118,10 @@ class IMobileDevice {
   }
 }
 
+/// Builds the Xcode project of [app].
+///
+/// The `xcodebuild` run destination is [destination] if provided, otherwise the
+/// device identified by [deviceID], otherwise any device of [environmentType].
 Future<XcodeBuildResult> buildXcodeProject({
   required Analytics analytics,
   required BuildableIOSApp app,
@@ -134,6 +138,7 @@ Future<XcodeBuildResult> buildXcodeProject({
   CpuArch? activeArch,
   bool codesign = true,
   String? deviceID,
+  String? destination,
   bool configOnly = false,
   XcodeBuildAction buildAction = XcodeBuildAction.build,
   bool disablePortPublication = false,
@@ -469,7 +474,9 @@ Future<XcodeBuildResult> buildXcodeProject({
   // -destination already determines the SDK, so -sdk is not passed. An explicit -sdk would also be
   // applied to host tools of Swift package plugins, building them with the simulator SDK.
   buildCommands.add('-destination');
-  if (deviceID != null) {
+  if (destination != null) {
+    buildCommands.add(destination);
+  } else if (deviceID != null) {
     buildCommands.add('id=$deviceID');
   } else if (environmentType == EnvironmentType.physical) {
     buildCommands.add(XcodeSdk.IPhoneOS.genericPlatform);

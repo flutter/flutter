@@ -120,18 +120,25 @@ void main() {
     expect(await macOSDevices.devices(), hasLength(1));
   });
 
-  test('has a well known device id macos', () async {
-    final featureFlags = TestFeatureFlags(isMacOSEnabled: true);
-    final macOSDevices = MacOSDevices(
-      context: _macOSDevicesContext(
-        featureFlags: featureFlags,
-        macOSWorkflow: MacOSWorkflow(featureFlags: featureFlags, platform: macOS),
-        platform: macOS,
-      ),
-    );
+  for (final deviceId in <String>['macos', 'mac', 'Mac']) {
+    test('$deviceId selects the macOS device instead of mac-designed-for-ipad', () async {
+      final featureFlags = TestFeatureFlags(isMacOSEnabled: true);
+      final deviceManager = _TestDeviceManager(<DeviceDiscovery>[
+        _FakeDesignedForIPadDevices(),
+        MacOSDevices(
+          context: _macOSDevicesContext(
+            featureFlags: featureFlags,
+            macOSWorkflow: MacOSWorkflow(featureFlags: featureFlags, platform: macOS),
+            platform: macOS,
+          ),
+        ),
+      ])..specifiedDeviceId = deviceId;
 
-    expect(macOSDevices.wellKnownIds, <String>['macos']);
-  });
+      final List<Device> devices = await deviceManager.getDevices();
+
+      expect(devices.single, isA<MacOSDevice>());
+    });
+  }
 
   test('can discover devices with a provided timeout', () async {
     final featureFlags = TestFeatureFlags(isMacOSEnabled: true);
@@ -623,4 +630,48 @@ class FakeMacOSApp extends Fake implements MacOSApp {
       _ => throw StateError(''),
     };
   }
+}
+
+class _TestDeviceManager extends DeviceManager {
+  _TestDeviceManager(this.deviceDiscoverers)
+    : super(fileSystem: MemoryFileSystem.test(), logger: BufferLogger.test());
+
+  @override
+  final List<DeviceDiscovery> deviceDiscoverers;
+}
+
+class _FakeDesignedForIPadDevices extends PollingDeviceDiscovery {
+  _FakeDesignedForIPadDevices() : super('Mac designed for iPad devices');
+
+  @override
+  bool get supportsPlatform => true;
+
+  @override
+  bool get canListAnything => true;
+
+  @override
+  Future<List<Device>> pollingGetDevices({
+    Duration? timeout,
+    bool forWirelessDiscovery = false,
+  }) async => <Device>[_FakeDesignedForIPadDevice()];
+
+  @override
+  List<String> get wellKnownIds => const <String>['mac-designed-for-ipad'];
+}
+
+class _FakeDesignedForIPadDevice extends Fake implements Device {
+  @override
+  String get id => 'mac-designed-for-ipad';
+
+  @override
+  String get name => 'Mac Designed for iPad';
+
+  @override
+  String get displayName => name;
+
+  @override
+  bool get isConnected => true;
+
+  @override
+  DeviceConnectionInterface get connectionInterface => DeviceConnectionInterface.attached;
 }

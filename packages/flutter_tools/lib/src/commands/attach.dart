@@ -25,7 +25,6 @@ import '../device_vm_service_discovery_for_attach.dart';
 import '../hook_runner.dart' show FlutterHookRunner;
 import '../ios/devices.dart';
 import '../ios/simulators.dart';
-import '../macos/macos_ipad_device.dart';
 import '../mdns_discovery.dart';
 import '../project.dart';
 import '../resident_runner.dart';
@@ -207,9 +206,6 @@ known, it can be explicitly provided to attach via the command-line, e.g.
 
   @override
   Future<void> validateCommand() async {
-    // ARM macOS as an iOS target is hidden, except for attach.
-    MacOSDesignedForIPadDevices.allowDiscovery = true;
-
     await super.validateCommand();
 
     final Device? targetDevice = await findTargetDevice();
@@ -574,7 +570,7 @@ known, it can be explicitly provided to attach via the command-line, e.g.
   }
 
   bool _isIOSDevice(Device device) {
-    return (device.platformType == PlatformType.ios) || (device is MacOSDesignedForIPadDevice);
+    return device.platformType == PlatformType.ios;
   }
 }
 

@@ -14,6 +14,7 @@ import 'package:flutter_tools/src/device.dart';
 import 'package:flutter_tools/src/doctor.dart';
 import 'package:flutter_tools/src/ios/devices.dart';
 import 'package:flutter_tools/src/ios/ios_workflow.dart';
+import 'package:flutter_tools/src/macos/macos_ipad_device.dart';
 import 'package:flutter_tools/src/macos/xcdevice.dart';
 import 'package:flutter_tools/src/project.dart';
 import 'package:flutter_tools/src/runner/target_devices.dart';
@@ -1187,6 +1188,71 @@ target-device-6 (wireless) (mobile) • xxx • android • Android 10
 
     setUp(() {
       platform = FakePlatform(operatingSystem: 'macos');
+    });
+
+    group('with the Designed for iPad device', () {
+      final designedForIPadDevice = FakeDesignedForIPadDevice();
+      late TestBufferLogger logger;
+      late TestDeviceManager deviceManager;
+      late FakeTerminal terminal;
+      late TargetDevicesWithExtendedWirelessDeviceDiscovery targetDevices;
+
+      setUp(() {
+        logger = TestBufferLogger.test();
+        deviceManager = TestDeviceManager(logger: logger, platform: platform);
+        deviceManager.otherDiscoverer.deviceList = <Device>[designedForIPadDevice];
+        terminal = FakeTerminal(stdinHasTerminal: false);
+        targetDevices = TargetDevicesWithExtendedWirelessDeviceDiscovery(
+          deviceManager: deviceManager,
+          toolContext: FakeToolContext(logger: logger, terminal: terminal),
+          doctor: FakeDoctor(),
+        );
+      });
+
+      for (final timeout in <Duration?>[null, Duration.zero]) {
+        test('selects the only wireless device (timeout: $timeout)', () async {
+          deviceManager.iosDiscoverer.deviceList = <Device>[connectedWirelessIOSDevice1];
+          deviceManager.iosDiscoverer.refreshDeviceList = <Device>[connectedWirelessIOSDevice1];
+
+          expect(
+            await targetDevices.findAllTargetDevices(deviceDiscoveryTimeout: timeout),
+            <Device>[connectedWirelessIOSDevice1],
+          );
+        });
+
+        test('selects the only other non-ephemeral device (timeout: $timeout)', () async {
+          deviceManager.iosDiscoverer.deviceList = <Device>[nonEphemeralDevice];
+
+          expect(
+            await targetDevices.findAllTargetDevices(deviceDiscoveryTimeout: timeout),
+            <Device>[nonEphemeralDevice],
+          );
+        });
+
+        test('selects it if there is no other device (timeout: $timeout)', () async {
+          expect(
+            await targetDevices.findAllTargetDevices(deviceDiscoveryTimeout: timeout),
+            <Device>[designedForIPadDevice],
+          );
+        });
+
+        test('selects it if it is specified (timeout: $timeout)', () async {
+          deviceManager.specifiedDeviceId = 'mac-designed-for-ipad';
+          deviceManager.iosDiscoverer.deviceList = <Device>[attachedIOSDevice1];
+
+          expect(
+            await targetDevices.findAllTargetDevices(deviceDiscoveryTimeout: timeout),
+            <Device>[designedForIPadDevice],
+          );
+        });
+      }
+
+      test('lists it if there are multiple other devices', () async {
+        deviceManager.iosDiscoverer.deviceList = <Device>[attachedIOSDevice1, attachedIOSDevice2];
+
+        expect(await targetDevices.findAllTargetDevices(), isNull);
+        expect(logger.statusText, contains('Mac Designed for iPad'));
+      });
     });
 
     group('when cannot launch anything', () {
@@ -3250,6 +3316,17 @@ class FakeDevice extends Fake implements Device {
 
   @override
   Future<String> get targetPlatformDisplayName async => (await targetPlatform).getName();
+}
+
+class FakeDesignedForIPadDevice extends FakeDevice implements MacOSDesignedForIPadDevice {
+  FakeDesignedForIPadDevice()
+    : super(
+        deviceId: 'mac-designed-for-ipad',
+        deviceName: 'Mac Designed for iPad',
+        ephemeral: false,
+        platformType: PlatformType.ios,
+        deviceTargetPlatform: TargetPlatform.ios,
+      );
 }
 
 class FakeIOSDevice extends Fake implements IOSDevice {
