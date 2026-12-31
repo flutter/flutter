@@ -64,8 +64,10 @@ void main() {
       await tester.pumpWidget(const example.NestedScrollViewExampleApp());
       await tester.pumpAndSettle();
 
-      // The example opts out of the default scrollbars for its body.
-      expect(find.byType(Scrollbar), findsNothing);
+      // The body builds no scrollbar of its own. The NestedScrollView builds a
+      // single one for the header and the body together, whose controller
+      // only ever has one position attached, even mid tab transition.
+      expect(find.byType(Scrollbar), findsOneWidget);
 
       // Scroll the first tab's inner list.
       await tester.drag(

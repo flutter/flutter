@@ -18,15 +18,18 @@ import 'package:flutter/scheduler.dart';
 
 import 'basic.dart';
 import 'framework.dart';
+import 'notification_listener.dart';
 import 'primary_scroll_controller.dart';
 import 'scroll_activity.dart';
 import 'scroll_configuration.dart';
 import 'scroll_context.dart';
 import 'scroll_controller.dart';
 import 'scroll_metrics.dart';
+import 'scroll_notification.dart';
 import 'scroll_physics.dart';
 import 'scroll_position.dart';
 import 'scroll_view.dart';
+import 'scrollable_helpers.dart';
 import 'sliver_fill.dart';
 import 'viewport.dart';
 
@@ -320,11 +323,13 @@ class NestedScrollView extends StatefulWidget {
 
   /// {@macro flutter.widgets.scrollable.scrollBehavior}
   ///
-  /// The [ScrollBehavior] of the inherited [ScrollConfiguration] will be
-  /// modified by default to not apply a [Scrollbar]. This is because the
-  /// NestedScrollView cannot assume the configuration of the outer and inner
-  /// [Scrollable] widgets, particularly whether to treat them as one scrollable,
-  /// or separate and desirous of unique behaviors.
+  /// The outer and inner [Scrollable] widgets do not build scrollbars of their
+  /// own. Instead, the [NestedScrollView] builds a single scrollbar, using
+  /// [ScrollBehavior.buildScrollbar] of this behavior (or of the inherited
+  /// [ScrollConfiguration] if this is null), that treats the header and the
+  /// body as one continuous scrollable. Dragging its thumb moves the header and
+  /// the body the same way a drag on the content does, including floating
+  /// headers when [floatHeaderSlivers] is true.
   final ScrollBehavior? scrollBehavior;
 
   /// Returns the [SliverOverlapAbsorberHandle] of the nearest ancestor
@@ -367,7 +372,12 @@ class NestedScrollView extends StatefulWidget {
           // but use cases already exist where the axes are mismatched.
           // https://github.com/flutter/flutter/issues/102001
           controller: innerController,
-          child: body,
+          // The NestedScrollView builds one scrollbar for the header and the
+          // body together, so the body must not build its own.
+          child: ScrollConfiguration(
+            behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
+            child: body,
+          ),
         ),
       ),
     ];
@@ -493,32 +503,85 @@ class NestedScrollViewState extends State<NestedScrollView> {
         widget.scrollBehavior?.getScrollPhysics(context).applyTo(const ClampingScrollPhysics()) ??
         const ClampingScrollPhysics();
 
+    final ScrollBehavior scrollBehavior = widget.scrollBehavior ?? ScrollConfiguration.of(context);
+
     return _InheritedNestedScrollView(
       state: this,
       child: Builder(
         builder: (BuildContext context) {
           _lastHasScrolledBody = _coordinator!.hasScrolledBody;
-          return _NestedScrollViewCustomScrollView(
-            dragStartBehavior: widget.dragStartBehavior,
-            scrollDirection: widget.scrollDirection,
-            reverse: widget.reverse,
-            physics: scrollPhysics,
-            scrollBehavior:
-                widget.scrollBehavior ??
-                ScrollConfiguration.of(context).copyWith(scrollbars: false),
-            controller: _coordinator!._outerController,
-            slivers: widget._buildSlivers(
-              context,
-              _coordinator!._innerController,
-              _lastHasScrolledBody!,
+          return _buildScrollbar(
+            context,
+            scrollBehavior,
+            _NestedScrollViewCustomScrollView(
+              dragStartBehavior: widget.dragStartBehavior,
+              scrollDirection: widget.scrollDirection,
+              reverse: widget.reverse,
+              physics: scrollPhysics,
+              scrollBehavior: scrollBehavior.copyWith(scrollbars: false),
+              controller: _coordinator!._outerController,
+              slivers: widget._buildSlivers(
+                context,
+                _coordinator!._innerController,
+                _lastHasScrolledBody!,
+              ),
+              handle: _absorberHandle,
+              clipBehavior: widget.clipBehavior,
+              restorationId: widget.restorationId,
+              hitTestBehavior: widget.hitTestBehavior,
             ),
-            handle: _absorberHandle,
-            clipBehavior: widget.clipBehavior,
-            restorationId: widget.restorationId,
-            hitTestBehavior: widget.hitTestBehavior,
           );
         },
       ),
+    );
+  }
+
+  // Wraps the outer scroll view in a single scrollbar for the header and the
+  // body together, driven by the coordinator's composite position.
+  //
+  // A scrollbar paints from the scroll notifications that reach it. The outer
+  // and inner scrollables' own notifications only describe one of the two
+  // positions, so they are stopped below the scrollbar and dispatched again,
+  // unchanged, from above it. In their place, the scrollbar receives a
+  // composite copy of each, which is then stopped above the scrollbar so that
+  // ancestors of the NestedScrollView see the same notifications as before.
+  Widget _buildScrollbar(BuildContext context, ScrollBehavior scrollBehavior, Widget child) {
+    return Builder(
+      builder: (BuildContext aboveScrollbarContext) {
+        return NotificationListener<Notification>(
+          onNotification: (Notification notification) =>
+              notification is _NestedCompositeScrollNotification,
+          child: scrollBehavior.buildScrollbar(
+            context,
+            Builder(
+              builder: (BuildContext belowScrollbarContext) {
+                return NotificationListener<Notification>(
+                  onNotification: (Notification notification) {
+                    final _NestedScrollCoordinator coordinator = _coordinator!;
+                    if (!coordinator.isCompositeSourceNotification(notification)) {
+                      return false;
+                    }
+                    notification.dispatch(aboveScrollbarContext);
+                    coordinator
+                        .compositeNotificationFor(notification)
+                        ?.dispatch(belowScrollbarContext);
+                    return true;
+                  },
+                  child: child,
+                );
+              },
+            ),
+            ScrollableDetails(
+              direction: getAxisDirectionFromAxisReverseAndDirectionality(
+                context,
+                widget.scrollDirection,
+                widget.reverse,
+              ),
+              controller: _coordinator!._compositeController,
+            ),
+          ),
+        );
+      },
     );
   }
 }
@@ -630,6 +693,7 @@ class _NestedScrollCoordinator implements ScrollActivityDelegate, ScrollHoldCont
       debugLabel: 'outer',
     );
     _innerController = _NestedScrollController(this, debugLabel: 'inner');
+    _compositeController = _NestedCompositeScrollController(this);
   }
 
   final NestedScrollViewState _state;
@@ -639,6 +703,10 @@ class _NestedScrollCoordinator implements ScrollActivityDelegate, ScrollHoldCont
 
   late _NestedScrollController _outerController;
   late _NestedScrollController _innerController;
+
+  // Drives the NestedScrollView's scrollbar. Its single position treats the
+  // header and the body as one scrollable; see _NestedCompositeScrollPosition.
+  late _NestedCompositeScrollController _compositeController;
 
   bool get outOfRange {
     return (_outerPosition?.outOfRange ?? false) ||
@@ -1143,8 +1211,170 @@ class _NestedScrollCoordinator implements ScrollActivityDelegate, ScrollHoldCont
     assert(debugMaybeDispatchDisposed(this));
     _currentDrag?.dispose();
     _currentDrag = null;
+    _compositeController.dispose();
     _outerController.dispose();
     _innerController.dispose();
+  }
+
+  // The inner position that the composite position follows.
+  //
+  // When the body has several positions (for example, a TabBarView whose tabs
+  // are kept alive), every drag is applied to all of them alike, so the first
+  // one is used.
+  _NestedScrollPosition? get _compositeInnerPosition {
+    final Iterable<_NestedScrollPosition> positions = _innerPositions;
+    return positions.isEmpty ? null : positions.first;
+  }
+
+  // Splits an offset of the composite position into the pixels of the outer
+  // and the inner positions, in the same order that a drag from the current
+  // state would move them in: towards the end, the header collapses before the
+  // body scrolls; towards the start, the body scrolls before the header
+  // expands, unless the header floats, in which case it expands first.
+  ({double outer, double inner}) _splitCompositeOffset(
+    double to,
+    _NestedScrollPosition outer,
+    _NestedScrollPosition inner,
+  ) {
+    double outerPixels = outer.pixels;
+    double innerOffset = inner.pixels - inner.minScrollExtent;
+    final double delta = to - (outerPixels + innerOffset);
+    if (delta > 0.0) {
+      final double outerStep = clampDouble(outer.maxScrollExtent - outerPixels, 0.0, delta);
+      outerPixels += outerStep;
+      innerOffset += delta - outerStep;
+    } else if (delta < 0.0) {
+      double remaining = -delta;
+      if (_floatHeaderSlivers) {
+        final double step = clampDouble(outerPixels - outer.minScrollExtent, 0.0, remaining);
+        outerPixels -= step;
+        remaining -= step;
+      }
+      final double innerStep = clampDouble(innerOffset, 0.0, remaining);
+      innerOffset -= innerStep;
+      remaining -= innerStep;
+      final double outerStep = clampDouble(outerPixels - outer.minScrollExtent, 0.0, remaining);
+      outerPixels -= outerStep;
+      innerOffset -= remaining - outerStep;
+    }
+    return (outer: outerPixels, inner: inner.minScrollExtent + innerOffset);
+  }
+
+  void compositeJumpTo(double to) {
+    final _NestedScrollPosition? inner = _compositeInnerPosition;
+    if (inner == null) {
+      jumpTo(to);
+      return;
+    }
+    final ({double outer, double inner}) target = _splitCompositeOffset(to, _outerPosition!, inner);
+    goIdle();
+    _outerPosition!.localJumpTo(target.outer);
+    for (final _NestedScrollPosition position in _innerPositions) {
+      position.localJumpTo(target.inner);
+    }
+    goBallistic(0.0);
+  }
+
+  Future<void> compositeAnimateTo(
+    double to, {
+    required Duration duration,
+    required Curve curve,
+  }) async {
+    final _NestedScrollPosition? inner = _compositeInnerPosition;
+    if (inner == null) {
+      return animateTo(to, duration: duration, curve: curve);
+    }
+    final ({double outer, double inner}) target = _splitCompositeOffset(to, _outerPosition!, inner);
+    final DrivenScrollActivity outerActivity = _outerPosition!.createDrivenScrollActivity(
+      target.outer,
+      duration,
+      curve,
+    );
+    final resultFutures = <Future<void>>[outerActivity.done];
+    beginActivity(outerActivity, (_NestedScrollPosition position) {
+      final DrivenScrollActivity innerActivity = position.createDrivenScrollActivity(
+        target.inner,
+        duration,
+        curve,
+      );
+      resultFutures.add(innerActivity.done);
+      return innerActivity;
+    });
+    await Future.wait<void>(resultFutures);
+  }
+
+  // Whether `context` is the notification context of the outer position or of
+  // the inner position that the composite position follows.
+  bool _isCompositeSource(BuildContext context) {
+    return context == _outerPosition?.context.notificationContext ||
+        context == _compositeInnerPosition?.context.notificationContext;
+  }
+
+  static BuildContext? _scrollNotificationSource(Notification notification) {
+    return switch (notification) {
+      ScrollNotification() => notification.context,
+      ScrollMetricsNotification() => notification.context,
+      _ => null,
+    };
+  }
+
+  /// Whether `notification` describes the outer position or the inner
+  /// position that the composite position follows, and so must reach the
+  /// NestedScrollView's scrollbar only in composite form.
+  bool isCompositeSourceNotification(Notification notification) {
+    final BuildContext? source = _scrollNotificationSource(notification);
+    return source != null && _isCompositeSource(source);
+  }
+
+  /// Returns the notification to send to the NestedScrollView's scrollbar in
+  /// place of `notification`, which must satisfy
+  /// [isCompositeSourceNotification], or null if the scrollbar has nothing to
+  /// learn from it.
+  Notification? compositeNotificationFor(Notification notification) {
+    assert(isCompositeSourceNotification(notification));
+    final BuildContext source = _scrollNotificationSource(notification)!;
+    final _NestedCompositeScrollPosition composite = _compositeController.compositePosition;
+    if (!composite.hasPixels ||
+        !composite.hasContentDimensions ||
+        !composite.hasViewportDimension) {
+      return null;
+    }
+    final ScrollMetrics metrics = composite.copyWith();
+    return switch (notification) {
+      ScrollStartNotification() => _NestedCompositeScrollStartNotification(
+        metrics: metrics,
+        context: source,
+        dragDetails: notification.dragDetails,
+      ),
+      ScrollUpdateNotification() => _NestedCompositeScrollUpdateNotification(
+        metrics: metrics,
+        context: source,
+        dragDetails: notification.dragDetails,
+        scrollDelta: notification.scrollDelta,
+      ),
+      OverscrollNotification() => _NestedCompositeOverscrollNotification(
+        metrics: metrics,
+        context: source,
+        dragDetails: notification.dragDetails,
+        overscroll: notification.overscroll,
+        velocity: notification.velocity,
+      ),
+      ScrollEndNotification() => _NestedCompositeScrollEndNotification(
+        metrics: metrics,
+        context: source,
+        dragDetails: notification.dragDetails,
+      ),
+      UserScrollNotification() => _NestedCompositeUserScrollNotification(
+        metrics: metrics,
+        context: source,
+        direction: notification.direction,
+      ),
+      ScrollMetricsNotification() => _NestedCompositeScrollMetricsNotification(
+        metrics: metrics,
+        context: source,
+      ),
+      _ => null,
+    };
   }
 
   @override
@@ -2132,4 +2362,241 @@ class RenderNestedScrollViewViewport extends RenderViewport {
     super.debugFillProperties(properties);
     properties.add(DiagnosticsProperty<SliverOverlapAbsorberHandle>('handle', handle));
   }
+}
+
+// Owns the composite position that drives a NestedScrollView's scrollbar.
+class _NestedCompositeScrollController extends ScrollController {
+  _NestedCompositeScrollController(_NestedScrollCoordinator coordinator)
+    : super(debugLabel: 'composite') {
+    attach(_NestedCompositeScrollPosition(coordinator));
+  }
+
+  _NestedCompositeScrollPosition get compositePosition =>
+      position as _NestedCompositeScrollPosition;
+
+  @override
+  void dispose() {
+    final ScrollPosition composite = position;
+    detach(composite);
+    composite.dispose();
+    super.dispose();
+  }
+}
+
+// A scroll position that represents the header and the body of a
+// NestedScrollView as one scrollable, for the NestedScrollView's scrollbar.
+//
+// Its pixels are the sum of the outer position's pixels and the inner
+// position's offset from its minimum scroll extent, and its extent is the sum
+// of both extents. Every drag delta the coordinator applies is taken up by
+// exactly one of the two positions, so the composite pixels move by exactly
+// that delta, whether it collapses the header, floats it in, or scrolls the
+// body. This keeps the scrollbar's thumb under the pointer while dragging, and
+// lets one drag reach both ends of the NestedScrollView.
+//
+// It is not attached to a Scrollable: it reads its metrics from the
+// coordinator's positions, and hands every scroll request to the coordinator.
+class _NestedCompositeScrollPosition extends ScrollPosition {
+  _NestedCompositeScrollPosition(this.coordinator)
+    : super(
+        physics: const ClampingScrollPhysics(),
+        context: _NestedCompositeScrollContext(coordinator),
+        keepScrollOffset: false,
+        debugLabel: 'composite',
+      );
+
+  final _NestedScrollCoordinator coordinator;
+
+  _NestedScrollPosition? get _outer => coordinator._outerPosition;
+  _NestedScrollPosition? get _inner => coordinator._compositeInnerPosition;
+
+  @override
+  ScrollPhysics get physics => _outer?.physics ?? super.physics;
+
+  @override
+  bool get hasPixels {
+    final _NestedScrollPosition? outer = _outer;
+    final _NestedScrollPosition? inner = _inner;
+    return outer != null && outer.hasPixels && (inner == null || inner.hasPixels);
+  }
+
+  @override
+  bool get hasContentDimensions {
+    final _NestedScrollPosition? outer = _outer;
+    final _NestedScrollPosition? inner = _inner;
+    return outer != null &&
+        outer.hasContentDimensions &&
+        (inner == null || inner.hasContentDimensions);
+  }
+
+  @override
+  bool get hasViewportDimension => _outer?.hasViewportDimension ?? false;
+
+  @override
+  bool get haveDimensions {
+    final _NestedScrollPosition? outer = _outer;
+    final _NestedScrollPosition? inner = _inner;
+    return outer != null && outer.haveDimensions && (inner == null || inner.haveDimensions);
+  }
+
+  @override
+  double get pixels {
+    final _NestedScrollPosition? inner = _inner;
+    final double innerOffset = inner == null ? 0.0 : inner.pixels - inner.minScrollExtent;
+    return _outer!.pixels + innerOffset;
+  }
+
+  @override
+  double get minScrollExtent => _outer!.minScrollExtent;
+
+  // The body's viewport grows by as much as the header collapses (and shrinks
+  // by as much as it expands or floats in), so the inner position's extent
+  // changes by the opposite of the outer position's pixels. Adding the two
+  // gives the extent the inner position has once the header has fully
+  // collapsed, which keeps the composite extent the same whatever state the
+  // header is in. A body too short to scroll at all leaves the header's own
+  // range.
+  @override
+  double get maxScrollExtent {
+    final _NestedScrollPosition outer = _outer!;
+    final _NestedScrollPosition? inner = _inner;
+    if (inner == null) {
+      return outer.maxScrollExtent;
+    }
+    return math.max(
+      outer.maxScrollExtent,
+      outer.pixels + inner.maxScrollExtent - inner.minScrollExtent,
+    );
+  }
+
+  @override
+  double get viewportDimension => _outer!.viewportDimension;
+
+  @override
+  AxisDirection get axisDirection => context.axisDirection;
+
+  @override
+  ScrollDirection get userScrollDirection => coordinator.userScrollDirection;
+
+  @override
+  void jumpTo(double value) => coordinator.compositeJumpTo(value);
+
+  @override
+  Future<void> animateTo(double to, {required Duration duration, required Curve curve}) {
+    return coordinator.compositeAnimateTo(to, duration: duration, curve: curve);
+  }
+
+  @override
+  void pointerScroll(double delta) => coordinator.pointerScroll(delta);
+
+  @override
+  void jumpToWithoutSettling(double value) {
+    assert(false);
+  }
+
+  @override
+  ScrollHoldController hold(VoidCallback holdCancelCallback) {
+    return coordinator.hold(holdCancelCallback);
+  }
+
+  @override
+  Drag drag(DragStartDetails details, VoidCallback dragCancelCallback) {
+    return coordinator.drag(details, dragCancelCallback);
+  }
+}
+
+// The context of a _NestedCompositeScrollPosition: the outer scrollable's
+// context, except that the composite position must never change the outer
+// scrollable's state.
+class _NestedCompositeScrollContext implements ScrollContext {
+  _NestedCompositeScrollContext(this.coordinator);
+
+  final _NestedScrollCoordinator coordinator;
+
+  ScrollContext get _outer => coordinator._outerPosition!.context;
+
+  @override
+  BuildContext? get notificationContext => coordinator._outerPosition?.context.notificationContext;
+
+  @override
+  BuildContext get storageContext => _outer.storageContext;
+
+  @override
+  TickerProvider get vsync => _outer.vsync;
+
+  @override
+  AxisDirection get axisDirection =>
+      coordinator._outerPosition?.context.axisDirection ?? AxisDirection.down;
+
+  @override
+  double get devicePixelRatio => _outer.devicePixelRatio;
+
+  @override
+  void setIgnorePointer(bool value) {}
+
+  @override
+  void setCanDrag(bool value) {}
+
+  @override
+  void setSemanticsActions(Set<SemanticsAction> actions) {}
+
+  @override
+  void saveOffset(double offset) {}
+}
+
+// Marks the notifications that a NestedScrollView sends to its own scrollbar,
+// so that they can be stopped before they reach its ancestors.
+mixin _NestedCompositeScrollNotification on Notification {}
+
+class _NestedCompositeScrollStartNotification extends ScrollStartNotification
+    with _NestedCompositeScrollNotification {
+  _NestedCompositeScrollStartNotification({
+    required super.metrics,
+    required super.context,
+    super.dragDetails,
+  });
+}
+
+class _NestedCompositeScrollUpdateNotification extends ScrollUpdateNotification
+    with _NestedCompositeScrollNotification {
+  _NestedCompositeScrollUpdateNotification({
+    required super.metrics,
+    required super.context,
+    super.dragDetails,
+    super.scrollDelta,
+  });
+}
+
+class _NestedCompositeOverscrollNotification extends OverscrollNotification
+    with _NestedCompositeScrollNotification {
+  _NestedCompositeOverscrollNotification({
+    required super.metrics,
+    required super.context,
+    super.dragDetails,
+    required super.overscroll,
+    super.velocity,
+  });
+}
+
+class _NestedCompositeScrollEndNotification extends ScrollEndNotification
+    with _NestedCompositeScrollNotification {
+  _NestedCompositeScrollEndNotification({
+    required super.metrics,
+    required super.context,
+    super.dragDetails,
+  });
+}
+
+class _NestedCompositeUserScrollNotification extends UserScrollNotification
+    with _NestedCompositeScrollNotification {
+  _NestedCompositeUserScrollNotification({
+    required super.metrics,
+    required super.context,
+    required super.direction,
+  });
+}
+
+class _NestedCompositeScrollMetricsNotification extends ScrollMetricsNotification
+    with _NestedCompositeScrollNotification {
+  _NestedCompositeScrollMetricsNotification({required super.metrics, required super.context});
 }
