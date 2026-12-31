@@ -95,6 +95,11 @@ abstract class SurfaceRasterizer<V extends ViewRasterizer> extends Rasterizer {
   void setResourceCacheMaxBytes(int bytes) => surfaceProvider.setSkiaResourceCacheMaxBytes(bytes);
 }
 
+// Fractional device pixel ratios can make a physical size slightly imprecise.
+// A replacement must have drawable pixels after the same rounding as draw().
+BitmapSize _frameBitmapSize(ui.Size size) =>
+    size.isEmpty ? BitmapSize.zero : BitmapSize.fromSize(size);
+
 /// Composites Flutter content into a [FlutterView]. Manages the creation of
 /// [DisplayCanvas] objects to render the content into.
 abstract class ViewRasterizer {
@@ -110,8 +115,8 @@ abstract class ViewRasterizer {
 
   SurfaceRasterizer<ViewRasterizer>? _owner;
 
-  /// Whether [PlatformViewEmbedder.submitFrame] is still using the display canvases. Their factory
-  /// and the shared surface provider must outlive that work, even on failure.
+  /// Keeps the shared surface provider and display factory alive while waiting
+  /// for a surface or submitting a frame, even on failure.
   bool _submittingFrame = false;
 
   /// Whether this rasterizer has been disposed.
@@ -138,15 +143,7 @@ abstract class ViewRasterizer {
   /// Draws the [layerTree] at [frameSize] (in physical pixels) to the screen
   /// for the view associated with this rasterizer.
   Future<void> draw(LayerTree layerTree, ui.Size frameSize, FrameTimingRecorder? recorder) async {
-    // The [frameSize] may be slightly imprecise if the `devicePixelRatio` isn't
-    // an integer. For example, if you zoom to 110% in Chrome on a Macbook, the
-    // `devicePixelRatio` is `2.200000047683716`, so when the physical size is
-    // computed by multiplying the logical size by the device pixel ratio, the
-    // result is slightly imprecise as well. Nevertheless, the number should
-    // be close to an integer, so round the frame size to be more precise.
-    final BitmapSize bitmapSize = frameSize.isEmpty
-        ? BitmapSize.zero
-        : BitmapSize.fromSize(frameSize);
+    final BitmapSize bitmapSize = _frameBitmapSize(frameSize);
     if (_isDisposed || bitmapSize.isEmpty) {
       // The view was disposed or the available drawing area is empty (or
       // rounds to 0 physical pixels). Skip drawing.
@@ -177,7 +174,26 @@ abstract class ViewRasterizer {
     }
     _submittingFrame = true;
     try {
+      // A canvas transfer can span several frames. Only coalesce before
+      // leasing overlays or submitting pictures to the raster thread.
+      final Future<void>? pending = viewEmbedder.hasPendingPictures
+          ? pendingSurfaceInitialization
+          : null;
+      if (pending != null) {
+        await pending;
+        if (_isDisposed) {
+          recorder?.recordRasterFinish();
+          return;
+        }
+        if (queue.supersedeCurrentIfNeeded()) {
+          viewEmbedder.discardPendingComposition();
+          return;
+        }
+      }
       await viewEmbedder.submitFrame(recorder);
+    } catch (_) {
+      viewEmbedder.discardPendingComposition();
+      rethrow;
     } finally {
       _submittingFrame = false;
       if (_isDisposed) {
@@ -192,6 +208,11 @@ abstract class ViewRasterizer {
       );
     }
   }
+
+  /// An outstanding surface initialization that must finish before submission.
+  ///
+  /// Only queried when the optimized composition has pictures to rasterize.
+  Future<void>? get pendingSurfaceInitialization => null;
 
   /// Do some initialization to prepare to draw a frame.
   Future<void> prepareToDraw();
@@ -284,14 +305,17 @@ abstract class DisplayCanvas {
 }
 
 /// Encapsulates a request to render a [ui.Scene] at a given physical [size].
-/// Contains the scene to render and a [Completer] which completes when the
-/// scene has been rendered.
-typedef RenderRequest = ({
-  ui.Scene scene,
-  ui.Size size,
-  Completer<void> completer,
-  FrameTimingRecorder? recorder,
-});
+class RenderRequest {
+  RenderRequest(this.scene, this.size, this.recorder);
+
+  final ui.Scene scene;
+  final ui.Size size;
+  final FrameTimingRecorder? recorder;
+  final Completer<void> completer = Completer<void>();
+
+  /// A newer request replaced this one before it reached the raster thread.
+  bool superseded = false;
+}
 
 /// A per-view queue of render requests. Only contains the current render
 /// request and the next render request. If a new render request is made before
@@ -302,4 +326,18 @@ class RenderQueue {
 
   RenderRequest? current;
   RenderRequest? next;
+
+  /// Marks the current request as superseded and returns true if a drawable replacement is queued.
+  ///
+  /// Call only while waiting for a surface, before submitting any pictures.
+  /// A replacement that rounds to zero pixels would be ignored by [ViewRasterizer.draw].
+  bool supersedeCurrentIfNeeded() {
+    final RenderRequest? request = current;
+    final RenderRequest? replacement = next;
+    if (request == null || replacement == null || _frameBitmapSize(replacement.size).isEmpty) {
+      return false;
+    }
+    request.superseded = true;
+    return true;
+  }
 }
