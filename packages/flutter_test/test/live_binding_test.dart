@@ -3,6 +3,8 @@
 // found in the LICENSE file.
 
 import 'dart:async';
+import 'dart:typed_data';
+import 'dart:ui' as ui;
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart';
@@ -12,6 +14,128 @@ import 'package:flutter_test/flutter_test.dart';
 // This file is for testings that require a `LiveTestWidgetsFlutterBinding`
 void main() {
   final binding = LiveTestWidgetsFlutterBinding();
+
+  test('showTestPointerCrosshairs defaults to true', () {
+    expect(binding.showTestPointerCrosshairs, isTrue);
+  });
+
+  testWidgets('showTestPointerCrosshairs hides crosshairs without blocking pointer events', (
+    WidgetTester tester,
+  ) async {
+    addTearDown(() {
+      binding.showTestPointerCrosshairs = true;
+    });
+
+    var tapCount = 0;
+    await tester.pumpWidget(
+      TestWidgetsApp(
+        home: Center(
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () {
+              tapCount += 1;
+            },
+            child: const ColoredBox(
+              key: ValueKey<String>('crosshair-target'),
+              color: Color(0xFFFFFFFF),
+              child: SizedBox(width: 100, height: 100),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    final Offset position = tester.getCenter(
+      find.byKey(const ValueKey<String>('crosshair-target')),
+    );
+
+    binding.showTestPointerCrosshairs = false;
+    final TestGesture hiddenGesture = await tester.startGesture(position);
+    await tester.pump();
+    expect(await _colorAtLogicalPosition(binding, position), const Color(0xFFFFFFFF));
+
+    await hiddenGesture.up();
+    await tester.pump();
+    expect(tapCount, 1);
+
+    binding.showTestPointerCrosshairs = true;
+    final TestGesture visibleGesture = await tester.startGesture(position);
+    await tester.pump();
+    expect(await _colorAtLogicalPosition(binding, position), isNot(const Color(0xFFFFFFFF)));
+
+    binding.showTestPointerCrosshairs = false;
+    await tester.pump();
+    expect(await _colorAtLogicalPosition(binding, position), const Color(0xFFFFFFFF));
+
+    await visibleGesture.up();
+    await tester.pump();
+    expect(tapCount, 2);
+  });
+
+  testWidgets('onlyPumps keeps the last painted crosshair until the next pump', (
+    WidgetTester tester,
+  ) async {
+    final LiveTestWidgetsFlutterBindingFramePolicy previousPolicy = binding.framePolicy;
+    addTearDown(() {
+      binding.framePolicy = previousPolicy;
+      binding.showTestPointerCrosshairs = true;
+    });
+    binding.framePolicy = LiveTestWidgetsFlutterBindingFramePolicy.onlyPumps;
+
+    const background = Color(0xFFFFFFFF);
+    await tester.pumpWidget(const ColoredBox(color: background));
+    final Offset position = tester.getCenter(find.byType(ColoredBox));
+    final TestGesture gesture = await tester.startGesture(position);
+    await tester.pump();
+    final Color crosshair = await _colorAtLogicalPosition(binding, position);
+    expect(crosshair, isNot(background));
+
+    binding.showTestPointerCrosshairs = false;
+    expect(binding.framePolicy, LiveTestWidgetsFlutterBindingFramePolicy.onlyPumps);
+    expect(await _colorAtLogicalPosition(binding, position), crosshair);
+    await tester.pump();
+    expect(await _colorAtLogicalPosition(binding, position), background);
+    await gesture.up();
+  });
+
+  testWidgets('held pointers reappear only after moving when crosshairs are re-enabled', (
+    WidgetTester tester,
+  ) async {
+    addTearDown(() {
+      binding.showTestPointerCrosshairs = true;
+    });
+    const background = Color(0xFFFFFFFF);
+    await tester.pumpWidget(const ColoredBox(color: background));
+    final Offset center = tester.getCenter(find.byType(ColoredBox));
+    final Offset left = center - const Offset(100, 0);
+    final Offset right = center + const Offset(100, 0);
+    final TestGesture first = await tester.startGesture(left);
+    final TestGesture second = await tester.startGesture(right);
+    await tester.pump();
+    expect(await _colorAtLogicalPosition(binding, left), isNot(background));
+    expect(await _colorAtLogicalPosition(binding, right), isNot(background));
+
+    // Toggle before the next paint. Neither the old records nor a move while
+    // hidden should produce a crosshair when the view repaints.
+    binding.showTestPointerCrosshairs = false;
+    await first.moveTo(center);
+    binding.showTestPointerCrosshairs = true;
+    await tester.pump();
+    expect(await _colorAtLogicalPosition(binding, left), background);
+    expect(await _colorAtLogicalPosition(binding, center), background);
+    expect(await _colorAtLogicalPosition(binding, right), background);
+
+    await first.moveTo(left);
+    await tester.pump();
+    expect(await _colorAtLogicalPosition(binding, left), isNot(background));
+    expect(await _colorAtLogicalPosition(binding, right), background);
+
+    binding.showTestPointerCrosshairs = false;
+    await first.up();
+    await second.up();
+    await tester.pump();
+  });
+
   testWidgets('Widgets are built within the current test zone (test 1 of 2)', (
     WidgetTester tester,
   ) async {
@@ -312,6 +436,25 @@ void main() {
     // Verify that root layer has been replaced
     expect(binding.renderView.debugLayer, isNot(same(currentRootLayer)));
   });
+}
+
+Future<Color> _colorAtLogicalPosition(
+  LiveTestWidgetsFlutterBinding binding,
+  Offset position,
+) async {
+  final RenderView view = binding.renderView;
+  final layer = view.debugLayer! as OffsetLayer;
+  // The root layer includes the view's scale and translation. Capture just
+  // the pixel at the transformed position, including any test viewport offset.
+  final Offset pixel = MatrixUtils.transformPoint(view.configuration.toMatrix(), position);
+  final bounds = Rect.fromCenter(center: pixel, width: 1, height: 1);
+  final ui.Image image = (await binding.runAsync<ui.Image>(() => layer.toImage(bounds)))!;
+  try {
+    final ByteData data = (await image.toByteData())!;
+    return Color.fromARGB(data.getUint8(3), data.getUint8(0), data.getUint8(1), data.getUint8(2));
+  } finally {
+    image.dispose();
+  }
 }
 
 /// A widget that shows the number of times it has been tapped.
