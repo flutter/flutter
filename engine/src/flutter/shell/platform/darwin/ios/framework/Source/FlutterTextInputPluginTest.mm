@@ -790,6 +790,33 @@ class MockPlatformViewDelegate : public PlatformView::Delegate {
   XCTAssertEqualObjects(inputView.text, finalText);
 }
 
+// Regression test for https://github.com/flutter/flutter/issues/187414.
+- (void)testSelectAllNotifiesInputDelegateOfSelectionChange {
+  NSDictionary* config = self.mutableTemplateCopy;
+  [self setClientId:123 configuration:config];
+  NSArray<FlutterTextInputView*>* inputFields = self.installedInputViews;
+  FlutterTextInputView* inputView = inputFields[0];
+  [inputView insertText:@"hello"];
+
+  __block NSRange rangeBeforeChange = NSMakeRange(NSNotFound, 0);
+  __block NSRange rangeAfterChange = NSMakeRange(NSNotFound, 0);
+  id inputDelegate = OCMStrictProtocolMock(@protocol(UITextInputDelegate));
+  [inputDelegate setExpectationOrderMatters:YES];
+  OCMExpect([inputDelegate selectionWillChange:inputView]).andDo(^(NSInvocation* invocation) {
+    rangeBeforeChange = ((FlutterTextRange*)inputView.selectedTextRange).range;
+  });
+  OCMExpect([inputDelegate selectionDidChange:inputView]).andDo(^(NSInvocation* invocation) {
+    rangeAfterChange = ((FlutterTextRange*)inputView.selectedTextRange).range;
+  });
+  inputView.inputDelegate = inputDelegate;
+
+  [inputView selectAll:nil];
+
+  OCMVerifyAll(inputDelegate);
+  XCTAssertTrue(NSEqualRanges(rangeBeforeChange, NSMakeRange(5, 0)));
+  XCTAssertTrue(NSEqualRanges(rangeAfterChange, NSMakeRange(0, 5)));
+}
+
 - (void)testPastingNonTextDisallowed {
   NSDictionary* config = self.mutableTemplateCopy;
   [self setClientId:123 configuration:config];

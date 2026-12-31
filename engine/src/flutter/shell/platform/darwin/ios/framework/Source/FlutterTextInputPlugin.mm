@@ -1478,8 +1478,13 @@ static BOOL IsSelectionRectBoundaryCloserToPoint(CGPoint point,
 }
 
 - (void)selectAll:(id)sender {
+  // This selection change doesn't come from the keyboard, so the keyboard has to be told about it.
+  // Otherwise its predictions keep using the old selection.
+  // See: https://github.com/flutter/flutter/issues/187414
+  [self.inputDelegate selectionWillChange:self];
   [self setSelectedTextRange:[self textRangeFromPosition:[self beginningOfDocument]
                                               toPosition:[self endOfDocument]]];
+  [self.inputDelegate selectionDidChange:self];
 }
 
 #pragma mark - UITextInput Overrides
