@@ -258,35 +258,80 @@ void main() {
 
   group('GIT_DIR', () {
     late Directory externalGit;
-    late String externalHead;
     setUp(() {
       externalGit = localFs.systemTempDirectory.createTempSync('GIT_DIR_test.');
       initGitRepoWithBlankInitialCommit(workingPath: externalGit.path);
-      setupRemote(remote: 'upstream', rootPath: externalGit.path);
 
-      externalHead =
-          (run('git', <String>['rev-parse', 'HEAD'], workingPath: externalGit.path).stdout
-                  as String)
-              .trim();
-    });
-
-    test('un-sets environment variables', () {
-      // Needs to happen before GIT_DIR is set
-      initGitRepoWithBlankInitialCommit();
-      setupRemote(remote: 'upstream');
-
-      environment['GIT_DIR'] = '${externalGit.path}/.git';
-      environment['GIT_INDEX_FILE'] = '${externalGit.path}/.git/index';
-      environment['GIT_WORK_TREE'] = externalGit.path;
-
-      runUpdateEngineVersion();
-
-      final String engineStamp = testRoot.binCacheEngineStamp.readAsStringSync().trim();
-      expect(engineStamp, isNot(equals(externalHead)));
+      // Track an engine.version and a DEPS file whose contents differ from the
+      // checkout under test, so a leaked repository would both mark the local
+      // engine.version as tracked and change the content-aware hash.
+      final File externalEngineVersion = externalGit
+          .childDirectory('bin')
+          .childDirectory('internal')
+          .childFile('engine.version');
+      externalEngineVersion.createSync(recursive: true);
+      externalEngineVersion.writeAsStringSync('external-engine');
+      externalGit.childFile('DEPS').writeAsStringSync('external DEPS');
+      run('git', <String>['add', '.'], workingPath: externalGit.path);
+      run('git', <String>[
+        'commit',
+        '-m',
+        'track engine.version and DEPS',
+      ], workingPath: externalGit.path);
     });
 
     tearDown(() async {
       await deleteTempDirectory(externalGit);
+    });
+
+    /// Points every repository-context variable at [externalGit].
+    void useExternalRepository() {
+      final String gitDir = localFs.path.join(externalGit.path, '.git');
+      final String objects = localFs.path.join(gitDir, 'objects');
+      environment['GIT_DIR'] = gitDir;
+      environment['GIT_INDEX_FILE'] = localFs.path.join(gitDir, 'index');
+      environment['GIT_WORK_TREE'] = externalGit.path;
+      environment['GIT_OBJECT_DIRECTORY'] = objects;
+      environment['GIT_ALTERNATE_OBJECT_DIRECTORIES'] = objects;
+      environment['GIT_QUARANTINE_PATH'] = objects;
+      environment['GIT_COMMON_DIR'] = gitDir;
+    }
+
+    test('un-sets environment variables', () {
+      // Needs to happen before the repository-context variables are set.
+      initGitRepoWithBlankInitialCommit();
+      setupRemote(remote: 'upstream');
+
+      // The stamp this checkout resolves to on its own: externalGit tracks a
+      // different engine.version and DEPS content, so a leaked repository
+      // either resolves to a different stamp, or makes the script read a file
+      // that does not exist here.
+      final String expectedStamp = gitContentHash(fileSystem: testRoot);
+
+      useExternalRepository();
+      runUpdateEngineVersion();
+
+      expect(testRoot.binCacheEngineStamp, _hasFileContentsMatching(expectedStamp));
+    });
+
+    test('environment variables redirect git away from this checkout', () {
+      initGitRepoWithBlankInitialCommit();
+      setupRemote(remote: 'upstream');
+      useExternalRepository();
+
+      // Guards the test above: without the unset the scripts perform, a single
+      // git query run from this checkout already reports the external
+      // repository's tracked engine.version.
+      final String trackedEngineVersion =
+          (run('git', <String>[
+                    '-C',
+                    testRoot.root.absolute.path,
+                    'ls-files',
+                    'bin/internal/engine.version',
+                  ]).stdout
+                  as String)
+              .trim();
+      expect(trackedEngineVersion, 'bin/internal/engine.version');
     });
   });
 
