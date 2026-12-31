@@ -565,7 +565,8 @@ class BorderRadius extends BorderRadiusGeometry {
 
   /// Linearly interpolate between two [BorderRadius] objects.
   ///
-  /// If either is null, this function interpolates from [BorderRadius.zero].
+  /// If both `a` and `b` are null, this function returns null. Otherwise, if
+  /// either is null, this function interpolates from [BorderRadius.zero].
   ///
   /// {@macro dart.ui.shadow.lerp}
   static BorderRadius? lerp(BorderRadius? a, BorderRadius? b, double t) {
@@ -770,7 +771,9 @@ class BorderRadiusDirectional extends BorderRadiusGeometry {
 
   /// Linearly interpolate between two [BorderRadiusDirectional] objects.
   ///
-  /// If either is null, this function interpolates from [BorderRadiusDirectional.zero].
+  /// If both `a` and `b` are null, this function returns null. Otherwise, if
+  /// either is null, this function interpolates from
+  /// [BorderRadiusDirectional.zero].
   ///
   /// {@macro dart.ui.shadow.lerp}
   static BorderRadiusDirectional? lerp(

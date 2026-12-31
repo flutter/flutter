@@ -399,7 +399,8 @@ class Color {
   /// This is intended to be fast but as a result may be ugly. Consider
   /// [HSVColor] or writing custom logic for interpolating colors.
   ///
-  /// If either color is null, this function linearly interpolates from a
+  /// If both `x` and `y` are null, this function returns null. Otherwise, if
+  /// either color is null, this function linearly interpolates from a
   /// transparent instance of the other color. This is usually preferable to
   /// interpolating from [material.Colors.transparent] (`const
   /// Color(0x00000000)`), which is specifically transparent _black_.
@@ -8767,9 +8768,10 @@ class Shadow {
 
   /// Linearly interpolate between two shadows.
   ///
-  /// If either shadow is null, this function linearly interpolates from
-  /// a shadow that matches the other shadow in color but has a zero
-  /// offset and a zero blurRadius.
+  /// If both `a` and `b` are null, this function returns null. Otherwise, if
+  /// either shadow is null, this function linearly interpolates from a shadow
+  /// that matches the other shadow in color but has a zero offset and a zero
+  /// blurRadius.
   ///
   /// {@template dart.ui.shadow.lerp}
   /// The `t` argument represents position on the timeline, with 0.0 meaning
