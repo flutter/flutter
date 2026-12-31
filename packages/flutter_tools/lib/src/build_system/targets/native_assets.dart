@@ -417,10 +417,11 @@ Future<FlutterNativeAssetsBuildRunner> createFlutterNativeAssetsBuildRunner(
     logger: environment.logger,
   );
   final Uri projectUri = environment.projectDir.uri;
-  final String? runPackageName = packageConfig.packages
-      .where((Package p) => p.root == projectUri)
-      .firstOrNull
-      ?.name;
+  final String? runPackageName = findRunPackageName(
+    fileSystem: fileSystem,
+    packageConfig: packageConfig,
+    projectUri: projectUri,
+  );
   if (runPackageName == null) {
     throw StateError(
       'Could not determine run package name. '
