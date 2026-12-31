@@ -80,7 +80,22 @@ ImageGeneratorRegistry::ImageGeneratorRegistry() : weak_factory_(this) {
 #endif
 }
 
+ImageGeneratorRegistry::ImageGeneratorRegistry(
+    CloneTag,
+    const ImageGeneratorRegistry& other)
+    : image_generator_factories_(other.image_generator_factories_),
+      // Preserve `nonce_` so later `AddFactory` calls sort after inherited
+      // entries and cannot collide on `(priority, ascending_nonce)` in the
+      // `std::set` (which would silently drop the new factory).
+      nonce_(other.nonce_),
+      weak_factory_(this) {}
+
 ImageGeneratorRegistry::~ImageGeneratorRegistry() = default;
+
+std::unique_ptr<ImageGeneratorRegistry> ImageGeneratorRegistry::Clone() const {
+  return std::unique_ptr<ImageGeneratorRegistry>(
+      new ImageGeneratorRegistry(CloneTag{}, *this));
+}
 
 void ImageGeneratorRegistry::AddFactory(ImageGeneratorFactory factory,
                                         int32_t priority) {
