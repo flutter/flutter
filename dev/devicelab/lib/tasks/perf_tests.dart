@@ -121,8 +121,6 @@ TaskFunction createAndroidHCPPScrollPerfTest() {
     enableImpeller: true,
     enableHcpp: true,
     enableMergedPlatformThread: true,
-    // TODO(andywolff): Enable once https://github.com/flutter/flutter/issues/196834 is resolved.
-    enableVulkanGPUTracing: false,
   ).run;
 }
 
