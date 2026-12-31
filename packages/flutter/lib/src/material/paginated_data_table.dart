@@ -400,6 +400,13 @@ class PaginatedDataTableState extends State<PaginatedDataTable> {
     _rowCountApproximate = widget.source.isRowCountApproximate;
     _selectedRowCount = widget.source.selectedRowCount;
     _rows.clear();
+    // The row count can shrink below the current page, which would leave the
+    // table showing an empty page and a footer like "21-5 of 5". Fall back to
+    // the last page that still has rows.
+    if (!_rowCountApproximate && _firstRowIndex >= _rowCount) {
+      final int rowsPerPage = widget.rowsPerPage;
+      _firstRowIndex = _rowCount > 0 ? ((_rowCount - 1) ~/ rowsPerPage) * rowsPerPage : 0;
+    }
   }
 
   /// Ensures that the given row is visible.

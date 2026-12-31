@@ -1534,4 +1534,66 @@ void main() {
     );
     expect(tester.getSize(find.byType(PaginatedDataTable)), Size.zero);
   });
+
+  testWidgets('PaginatedDataTable shows a page with rows when the row count shrinks', (
+    WidgetTester tester,
+  ) async {
+    // Regression test for https://github.com/flutter/flutter/issues/199617.
+    final source = ShrinkableDataSource();
+    addTearDown(source.dispose);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: PaginatedDataTable(
+            columns: const <DataColumn>[DataColumn(label: Text('Record'))],
+            source: source,
+            showFirstLastButtons: true,
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.byTooltip('Last page'));
+    await tester.pump();
+    expect(find.text('21–21 of 21'), findsOneWidget);
+
+    source.rowCount = 15;
+    await tester.pump();
+    expect(find.text('11–15 of 15'), findsOneWidget);
+
+    source.rowCount = 5;
+    await tester.pump();
+    expect(find.text('1–5 of 5'), findsOneWidget);
+    expect(find.text('Record 1'), findsOneWidget);
+  });
+}
+
+class ShrinkableDataSource extends DataTableSource {
+  int _rowCount = 21;
+
+  @override
+  int get rowCount => _rowCount;
+
+  set rowCount(int value) {
+    if (_rowCount == value) {
+      return;
+    }
+    _rowCount = value;
+    notifyListeners();
+  }
+
+  @override
+  bool get isRowCountApproximate => false;
+
+  @override
+  int get selectedRowCount => 0;
+
+  @override
+  DataRow? getRow(int index) {
+    if (index >= _rowCount) {
+      return null;
+    }
+    return DataRow.byIndex(index: index, cells: <DataCell>[DataCell(Text('Record ${index + 1}'))]);
+  }
 }
