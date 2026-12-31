@@ -2134,7 +2134,7 @@ class _SelectionHandleOverlayState extends State<_SelectionHandleOverlay>
           child: Align(
             alignment: Alignment.topLeft,
             child: RawGestureDetector(
-              behavior: HitTestBehavior.translucent,
+              behavior: HitTestBehavior.opaque,
               gestures: <Type, GestureRecognizerFactory>{
                 PanGestureRecognizer: GestureRecognizerFactoryWithHandlers<PanGestureRecognizer>(
                   () => PanGestureRecognizer(
