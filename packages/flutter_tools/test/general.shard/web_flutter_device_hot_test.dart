@@ -419,7 +419,7 @@ void main() {
       }
     });
 
-    test('passes manifestPath to assetBundle when cwd is not project directory', () async {
+    test('passes project manifest and flavor to assetBundle outside project cwd', () async {
       fakeVmServiceHost = FakeVmServiceHost(requests: _kAttachExpectations.toList());
       final Directory projectDir = fileSystem.currentDirectory.childDirectory('other_project')
         ..createSync();
@@ -430,7 +430,7 @@ void main() {
       final options = DebuggingOptions.enabled(
         BuildInfo(
           .debug,
-          null,
+          'staging',
           treeShakeIcons: false,
           packageConfigPath: projectDir
               .childDirectory('.dart_tool')
@@ -452,6 +452,7 @@ void main() {
       final String manifestPath = projectDir.childFile('pubspec.yaml').path;
       expect(assetBundle.lastNeedsBuildManifestPath, manifestPath);
       expect(assetBundle.lastBuildManifestPath, manifestPath);
+      expect(assetBundle.lastBuildFlavor, 'staging');
     });
   });
 
@@ -1056,6 +1057,7 @@ class FakeResidentCompiler extends Fake implements ResidentCompiler {
 class _FakeCapturingAssetBundle extends Fake implements AssetBundle {
   String? lastNeedsBuildManifestPath;
   String? lastBuildManifestPath;
+  String? lastBuildFlavor;
 
   @override
   bool wasBuiltOnce() => false;
@@ -1077,6 +1079,7 @@ class _FakeCapturingAssetBundle extends Fake implements AssetBundle {
     String manifestPath = defaultManifestPath,
   }) async {
     lastBuildManifestPath = manifestPath;
+    lastBuildFlavor = flavor;
     return 0;
   }
 }

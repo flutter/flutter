@@ -488,6 +488,33 @@ _flutter.loader.load();
     );
   });
 
+  test('WebReleaseBundle checks only the selected flavor for generated asset collisions', () async {
+    environment.defines[kBuildMode] = 'release';
+    environment.defines[kFlavor] = 'staging';
+    environment.projectDir.childFile('web/flavors/production/assets/AssetManifest.bin.json')
+      ..createSync(recursive: true)
+      ..writeAsStringSync('from production');
+    environment.buildDir.childFile('main.dart.js').createSync();
+    environment.buildDir.childFile('main.dart.js.info.json').createSync();
+    environment.buildDir.childFile('main.dart.js.map').createSync();
+    final target = WebReleaseBundle(
+      const <WebCompilerConfig>[JsCompilerConfig()],
+      const NoOpAnalytics(),
+      engineRevision: _kEngineRevision,
+    );
+    await target.build(environment);
+    expect(environment.outputDir.childDirectory('flavors'), isNot(exists));
+
+    environment.defines[kFlavor] = 'production';
+    await expectLater(
+      target.build(environment),
+      throwsToolExit(
+        message:
+            'web/flavors/production/assets/AssetManifest.bin.json -> assets/AssetManifest.bin.json',
+      ),
+    );
+  });
+
   test('WebReleaseBundle case-insensitive collision check is scoped to Windows/macOS', () async {
     // Distinct casing is allowed on case-sensitive Linux.
     environment.defines[kBuildMode] = 'release';
@@ -2570,8 +2597,10 @@ flutter:
     );
     expect(target.buildKey, jsonEncode(<String>[jsTarget.buildKey]));
     expect(target.dependencies, <Object>[jsTarget]);
-    // Three static inputs plus one {BUILD_DIR} pattern per build stem.
-    expect(target.inputs.length, 3 + jsTarget.buildPatternStems.length);
+    // The templated web files are resolved at build time from a single
+    // [Source.fromEnvironment], so two inputs plus one {BUILD_DIR} pattern per
+    // build stem.
+    expect(target.inputs.length, 2 + jsTarget.buildPatternStems.length);
     expect(jsTarget.buildPatternStems, contains('main.dart.*.js'));
 
     final noHashTarget = WebTemplatedFiles(
@@ -3338,7 +3367,12 @@ flutter:
       expect(outputServiceWorker.readAsStringSync(), '// custom user service worker');
       final File serviceWorkerDepfile = environment.buildDir.childFile('service_worker.d');
       expect(serviceWorkerDepfile, exists);
-      expect(serviceWorkerDepfile.readAsStringSync(), isNot(contains('flutter_service_worker.js')));
+      final Depfile depfile = environment.depFileService.parse(serviceWorkerDepfile);
+      expect(depfile.outputs, isEmpty);
+      expect(
+        depfile.inputs.map((File file) => file.path),
+        contains(environment.projectDir.childFile('web/flutter_service_worker.js').path),
+      );
     },
   );
 
@@ -3688,7 +3722,7 @@ _flutter.loader.load({
   group('FlutterBuildSystem webContentHash transitions', () {
     late FlutterBuildSystem buildSystem;
 
-    void setUpWebProject({Directory? projectDir, Directory? outputDir}) {
+    void setUpWebProject({Directory? projectDir, Directory? outputDir, String? flavor}) {
       final Directory resolvedProjectDir = projectDir ?? fs.currentDirectory.childDirectory('foo');
       final Directory resolvedOutputDir = outputDir ?? fs.currentDirectory.childDirectory('bar');
       fs.file('bin/cache/engine.stamp').createSync(recursive: true);
@@ -3714,6 +3748,7 @@ _flutter.loader.load({
         defines: <String, String>{
           kTargetFile: mainDart.path,
           kBuildMode: BuildMode.release.cliName,
+          kFlavor: ?flavor,
         },
         engineVersion: _kEngineRevision,
         artifacts: environment.artifacts,
@@ -3814,6 +3849,300 @@ flutter:
       expect(result.exceptions, isEmpty, reason: (environment.logger as BufferLogger).traceText);
       return result;
     }
+
+    test('uses flavor resources and templates the flavor index.html', () async {
+      setUpWebProject(flavor: 'staging');
+      environment.projectDir.childFile('web/manifest.json')
+        ..createSync(recursive: true)
+        ..writeAsStringSync('{"name":"shared"}');
+      environment.projectDir.childFile('web/flavors/staging/manifest.json')
+        ..createSync(recursive: true)
+        ..writeAsStringSync('{"name":"staging"}');
+      environment.projectDir.childFile('web/flavors/staging/robots.txt')
+        ..createSync(recursive: true)
+        ..writeAsStringSync('Disallow: /staging');
+      environment.projectDir.childFile('web/flavors/staging/index.html')
+        ..createSync(recursive: true)
+        ..writeAsStringSync('''
+<!DOCTYPE html>
+<html>
+<head>
+  <base href="$kBaseHrefPlaceholder">
+  <title>Staging Title</title>
+</head>
+<body>
+  {{flutter_bootstrap_js}}
+</body>
+</html>
+''');
+
+      queueDart2JsCompile(sourceMaps: false);
+      final BuildResult result = await runWebBuild(const <WebCompilerConfig>[
+        JsCompilerConfig(sourceMaps: false),
+      ]);
+
+      expect(result.success, isTrue);
+      expect(
+        environment.outputDir.childFile('manifest.json').readAsStringSync(),
+        contains('staging'),
+      );
+      expect(environment.outputDir.childFile('robots.txt'), exists);
+      expect(environment.outputDir.childDirectory('flavors'), isNot(exists));
+
+      final String indexHtml = environment.outputDir.childFile('index.html').readAsStringSync();
+      expect(indexHtml, contains('Staging Title'));
+      expect(indexHtml, contains('<base href="/"'));
+      // The flavor copy goes through the template pass rather than being copied.
+      expect(indexHtml, isNot(contains('{{flutter_bootstrap_js}}')));
+      expect(indexHtml, contains('_flutter.buildConfig'));
+    });
+
+    test('rebuilds when flavor overrides are added, edited, and removed', () async {
+      setUpWebProject(flavor: 'staging');
+      const configs = <WebCompilerConfig>[
+        JsCompilerConfig(webContentHash: true, sourceMaps: false),
+      ];
+      final File shared = environment.projectDir.childFile('web/robots.txt')
+        ..writeAsStringSync('shared');
+      queueDart2JsCompile(sourceMaps: false);
+      await runWebBuild(configs);
+      expect(environment.outputDir.childFile('robots.txt').readAsStringSync(), 'shared');
+
+      final File override = environment.projectDir.childFile('web/flavors/staging/robots.txt')
+        ..createSync(recursive: true)
+        ..writeAsStringSync('staging');
+      final File index = environment.projectDir.childFile('web/flavors/staging/index.html')
+        ..writeAsStringSync('<title>Staging</title>{{flutter_bootstrap_js}}');
+      final File bootstrap = environment.projectDir.childFile(
+        'web/flavors/staging/flutter_bootstrap.js',
+      )..writeAsStringSync('{{flutter_js}};{{flutter_build_config}};/* staging */');
+      await runWebBuild(configs);
+      expect(environment.outputDir.childFile('robots.txt').readAsStringSync(), 'staging');
+      expect(environment.outputDir.childFile('index.html').readAsStringSync(), contains('Staging'));
+      expect(
+        environment.outputDir.childFile('flutter_bootstrap.js').readAsStringSync(),
+        contains('/* staging */'),
+      );
+
+      override.writeAsStringSync('edited');
+      index.writeAsStringSync('<title>Edited</title>{{flutter_bootstrap_js}}');
+      bootstrap.writeAsStringSync('{{flutter_js}};{{flutter_build_config}};/* edited */');
+      await runWebBuild(configs);
+      expect(environment.outputDir.childFile('robots.txt').readAsStringSync(), 'edited');
+      expect(environment.outputDir.childFile('index.html').readAsStringSync(), contains('Edited'));
+      expect(
+        environment.outputDir.childFile('flutter_bootstrap.js').readAsStringSync(),
+        contains('/* edited */'),
+      );
+
+      override.deleteSync();
+      index.deleteSync();
+      bootstrap.deleteSync();
+      await runWebBuild(configs);
+      expect(environment.outputDir.childFile('robots.txt').readAsStringSync(), 'shared');
+      expect(
+        environment.outputDir.childFile('index.html').readAsStringSync(),
+        contains('Initial Title'),
+      );
+      expect(
+        environment.outputDir.childFile('flutter_bootstrap.js').readAsStringSync(),
+        isNot(contains('/* edited */')),
+      );
+
+      shared.deleteSync();
+      await runWebBuild(configs);
+      expect(environment.outputDir.childFile('robots.txt'), isNot(exists));
+      expect(
+        environment.outputDir.childFile('precache_manifest.json').readAsStringSync(),
+        isNot(contains('robots.txt')),
+      );
+      expect(processManager, hasNoRemainingExpectations);
+    });
+
+    test(
+      'switching flavors removes obsolete files before generating the precache manifest',
+      () async {
+        setUpWebProject(flavor: 'staging');
+        environment.projectDir.childFile('web/flavors/staging/robots.txt')
+          ..createSync(recursive: true)
+          ..writeAsStringSync('staging only');
+        const configs = <WebCompilerConfig>[
+          JsCompilerConfig(webContentHash: true, sourceMaps: false),
+        ];
+        final stagingEnvironment = environment;
+        queueDart2JsCompile(sourceMaps: false);
+        await runWebBuild(configs);
+        expect(
+          environment.outputDir.childFile('precache_manifest.json').readAsStringSync(),
+          contains('robots.txt'),
+        );
+
+        environment = Environment.test(
+          fs.currentDirectory,
+          projectDir: stagingEnvironment.projectDir,
+          outputDir: stagingEnvironment.outputDir,
+          defines: <String, String>{...stagingEnvironment.defines, kFlavor: 'production'},
+          engineVersion: _kEngineRevision,
+          artifacts: stagingEnvironment.artifacts,
+          featureFlags: TestFeatureFlags(),
+          processManager: processManager,
+          logger: stagingEnvironment.logger,
+          fileSystem: fs,
+        );
+        queueDart2JsCompile(sourceMaps: false);
+        await runWebBuild(configs);
+        expect(environment.outputDir.childFile('robots.txt'), isNot(exists));
+        expect(
+          environment.outputDir.childFile('precache_manifest.json').readAsStringSync(),
+          isNot(contains('robots.txt')),
+        );
+
+        final productionEnvironment = environment;
+        environment = stagingEnvironment;
+        queueDart2JsCompile(sourceMaps: false);
+        await runWebBuild(configs);
+        expect(environment.outputDir.childFile('robots.txt'), exists);
+        expect(
+          environment.outputDir.childFile('precache_manifest.json').readAsStringSync(),
+          contains('robots.txt'),
+        );
+        environment = productionEnvironment;
+        queueDart2JsCompile(sourceMaps: false);
+        await runWebBuild(configs);
+        expect(environment.outputDir.childFile('robots.txt'), isNot(exists));
+        expect(
+          environment.outputDir.childFile('precache_manifest.json').readAsStringSync(),
+          isNot(contains('robots.txt')),
+        );
+        expect(processManager, hasNoRemainingExpectations);
+      },
+    );
+
+    for (final webContentHash in <bool>[false, true]) {
+      test(
+        'regenerates the cleanup worker after removing a flavor-only worker (hash: $webContentHash)',
+        () async {
+          setUpWebProject(flavor: 'staging');
+          final File worker =
+              environment.projectDir.childFile('web/flavors/staging/flutter_service_worker.js')
+                ..createSync(recursive: true)
+                ..writeAsStringSync('/* custom staging */');
+          final configs = <WebCompilerConfig>[
+            JsCompilerConfig(sourceMaps: false, webContentHash: webContentHash),
+          ];
+          queueDart2JsCompile(sourceMaps: false);
+          await runWebBuild(configs);
+          expect(
+            environment.outputDir.childFile('flutter_service_worker.js').readAsStringSync(),
+            '/* custom staging */',
+          );
+
+          worker.deleteSync();
+          await runWebBuild(configs);
+          expect(
+            environment.outputDir.childFile('flutter_service_worker.js').readAsStringSync(),
+            serviceWorkerStub,
+          );
+          final BuildResult noOp = await runWebBuild(configs);
+          expect(noOp.performance['web_service_worker']!.skipped, isTrue);
+          expect(processManager, hasNoRemainingExpectations);
+        },
+      );
+    }
+
+    test('falls back to the shared worker after removing its flavor override', () async {
+      setUpWebProject(flavor: 'staging');
+      environment.projectDir
+          .childFile('web/flutter_service_worker.js')
+          .writeAsStringSync('/* shared */');
+      final File worker =
+          environment.projectDir.childFile('web/flavors/staging/flutter_service_worker.js')
+            ..createSync(recursive: true)
+            ..writeAsStringSync('/* staging */');
+      const configs = <WebCompilerConfig>[JsCompilerConfig(sourceMaps: false)];
+      queueDart2JsCompile(sourceMaps: false);
+      await runWebBuild(configs);
+      worker.deleteSync();
+      await runWebBuild(configs);
+      expect(
+        environment.outputDir.childFile('flutter_service_worker.js').readAsStringSync(),
+        '/* shared */',
+      );
+      expect(processManager, hasNoRemainingExpectations);
+    });
+
+    test('switches between a directory resource and a file without cleaning the build', () async {
+      setUpWebProject(flavor: 'staging');
+      environment.projectDir.childFile('web/flavors/staging/config/nested/data.json')
+        ..createSync(recursive: true)
+        ..writeAsStringSync('{}');
+      environment.projectDir.childFile('web/flavors/production/config')
+        ..createSync(recursive: true)
+        ..writeAsStringSync('production');
+      environment.outputDir.childFile('unrelated/user.txt').createSync(recursive: true);
+      const configs = <WebCompilerConfig>[JsCompilerConfig(sourceMaps: false)];
+      queueDart2JsCompile(sourceMaps: false);
+      await runWebBuild(configs);
+      final staging = environment;
+      expect(environment.outputDir.childFile('config/nested/data.json'), exists);
+      environment = Environment.test(
+        fs.currentDirectory,
+        projectDir: staging.projectDir,
+        outputDir: staging.outputDir,
+        defines: <String, String>{...staging.defines, kFlavor: 'production'},
+        engineVersion: _kEngineRevision,
+        artifacts: staging.artifacts,
+        featureFlags: TestFeatureFlags(),
+        processManager: processManager,
+        logger: staging.logger,
+        fileSystem: fs,
+      );
+      queueDart2JsCompile(sourceMaps: false);
+      await runWebBuild(configs);
+      expect(environment.outputDir.childFile('config').readAsStringSync(), 'production');
+      expect(environment.outputDir.childFile('unrelated/user.txt'), exists);
+
+      environment = staging;
+      queueDart2JsCompile(sourceMaps: false);
+      await runWebBuild(configs);
+      expect(environment.outputDir.childFile('config/nested/data.json'), exists);
+      expect(environment.outputDir.childFile('unrelated/user.txt'), exists);
+      expect(processManager, hasNoRemainingExpectations);
+    });
+
+    test('preserves a flavor-only custom service worker', () async {
+      setUpWebProject(flavor: 'staging');
+      environment.projectDir.childFile('web/flavors/staging/flutter_service_worker.js')
+        ..createSync(recursive: true)
+        ..writeAsStringSync('/* custom staging worker */');
+      queueDart2JsCompile(sourceMaps: false);
+      await runWebBuild(const <WebCompilerConfig>[JsCompilerConfig(sourceMaps: false)]);
+      expect(
+        environment.outputDir.childFile('flutter_service_worker.js').readAsStringSync(),
+        '/* custom staging worker */',
+      );
+    });
+
+    test('includes pubspec assets for the selected web flavor', () async {
+      setUpWebProject(flavor: 'staging');
+      environment.projectDir.childFile('pubspec.yaml').writeAsStringSync('''
+name: foo
+flutter:
+  assets:
+    - path: assets/staging.txt
+      flavors:
+        - staging
+    - path: assets/production.txt
+      flavors:
+        - production
+''');
+      environment.projectDir.childFile('assets/staging.txt').writeAsStringSync('staging');
+      environment.projectDir.childFile('assets/production.txt').writeAsStringSync('production');
+      queueDart2JsCompile(sourceMaps: false);
+      await runWebBuild(const <WebCompilerConfig>[JsCompilerConfig(sourceMaps: false)]);
+      expect(environment.outputDir.childFile('assets/assets/staging.txt'), exists);
+      expect(environment.outputDir.childFile('assets/assets/production.txt'), isNot(exists));
+    });
 
     test('preserves index.html and flutter_bootstrap.js and cleans hashed outputs when switching from webContentHash to plain build', () async {
       setUpWebProject();

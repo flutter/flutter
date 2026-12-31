@@ -339,6 +339,7 @@ class WebCoreOptionsBundle extends OptionBundle {
 
   @override
   List<OptionDescriptor<Object?>> get descriptors => [
+    BuildInfoOptions.flavor,
     WebOptions.baseHref,
     WebOptions.staticAssetsUrl,
     WebOptions.pwaStrategy,
