@@ -923,6 +923,7 @@ class EditableText extends StatefulWidget {
     )
     ToolbarOptions? toolbarOptions,
     this.autofillHints = const <String>[],
+    this.autofillDescription,
     this.autofillClient,
     this.clipBehavior = Clip.hardEdge,
     this.restorationId,
@@ -1924,9 +1925,13 @@ class EditableText extends StatefulWidget {
   ///   Autofill service. Enable the autofill service of your choice, and make
   ///   sure there are available credentials associated with your app.
   ///
-  /// Specifying [InputDecoration.hintText] may also help autofill services
-  /// (like Samsung Pass) determine the expected content type of an input field,
-  /// although this is typically not required when autofillHints are present.
+  /// Specifying hint text (such as [InputDecoration.hintText],
+  /// [CupertinoTextField.placeholder], or [EditableText.autofillDescription])
+  /// can also help Android autofill services (like Samsung Pass) and web
+  /// browsers classify the field, even when [autofillHints] are provided. They
+  /// may use the hint text alongside [autofillHints] to infer missing hints,
+  /// handle composite fields (such as "Email or username"), or disambiguate
+  /// signals, so keep it descriptive and consistent with [autofillHints].
   ///
   /// #### I called `TextInput.finishAutofillContext` but the autofill save
   /// prompt isn't showing
@@ -1942,10 +1947,43 @@ class EditableText extends StatefulWidget {
   /// {@macro flutter.services.AutofillConfiguration.autofillHints}
   final Iterable<String>? autofillHints;
 
+  /// Optional descriptive hint text forwarded to the platform via
+  /// [AutofillConfiguration.hintText], for example `"Enter your password"`.
+  ///
+  /// [EditableText] is not responsible for visually rendering hint or
+  /// placeholder text (higher-level widgets such as [TextField] and
+  /// [CupertinoTextField] render [InputDecoration.hintText] and
+  /// [CupertinoTextField.placeholder] respectively). However, that hint text is
+  /// often important for autofill: on Android and web, platform autofill
+  /// frameworks, autofill services, and browser autofill heuristics may inspect
+  /// it both when [autofillHints] is empty and alongside [autofillHints] to
+  /// classify or disambiguate the field.
+  ///
+  /// When [autofillHints] is `null`, autofill is disabled for this field and
+  /// this property is ignored.
+  ///
+  /// If a custom [autofillClient] is provided, it may override this property.
+  ///
+  /// Defaults to `null`.
+  ///
+  /// See also:
+  ///
+  ///  * [AutofillConfiguration.hintText], which receives the value of this
+  ///    property.
+  ///  * [InputDecoration.hintText] and [CupertinoTextField.placeholder], which
+  ///    visually render hint text and forward it to
+  ///    [AutofillConfiguration.hintText] automatically.
+  ///  * [autofillHints], which is the list of hints that identifies the type
+  ///    of this field to the autofill service.
+  ///  * [AutofillHints], which contains commonly used values for
+  ///    [autofillHints].
+  final String? autofillDescription;
+
   /// The [AutofillClient] that controls this input field's autofill behavior.
   ///
   /// When null, this widget's [EditableTextState] will be used as the
-  /// [AutofillClient]. This property may override [autofillHints].
+  /// [AutofillClient]. This property may override [autofillHints] and
+  /// [autofillDescription].
   final AutofillClient? autofillClient;
 
   /// {@macro flutter.material.Material.clipBehavior}
@@ -2478,6 +2516,7 @@ class EditableText extends StatefulWidget {
     properties.add(
       DiagnosticsProperty<Iterable<String>>('autofillHints', autofillHints, defaultValue: null),
     );
+    properties.add(StringProperty('autofillDescription', autofillDescription, defaultValue: null));
     properties.add(
       DiagnosticsProperty<TextHeightBehavior>(
         'textHeightBehavior',
@@ -5423,6 +5462,7 @@ class EditableTextState extends State<EditableText>
             uniqueIdentifier: autofillId,
             autofillHints: autofillHints,
             currentEditingValue: currentTextEditingValue,
+            hintText: widget.autofillDescription,
           )
         : AutofillConfiguration.disabled;
 
