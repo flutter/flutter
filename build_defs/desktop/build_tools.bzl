@@ -23,7 +23,11 @@ their names that run the build's own:
   link-time libraries, the ones the GTK embedder itself is built against).
 - `ld`, `ar`, `ranlib`, `strip`, `objcopy`, `nm`, `objdump`, `readelf`: lld
   and the llvm tools of that clang (clang finds `ld` on PATH when its own
-  directory has none).
+  directory has none). The llvm tools come by their own labels
+  (`llvm_tools`): the clang repository's file groups hold what the engine's
+  toolchain runs, and `llvm-ranlib`, `llvm-objdump` and `llvm-readelf` are
+  not among that. A name whose program is not among the target's files
+  fails the analysis; linux_build_tools_test starts each program once.
 
 The built app loads GTK and the rest at run time, so the target also
 carries the test's environment for running it (ToolEnvironmentInfo:
@@ -98,6 +102,15 @@ fi
 {body}""".format(label = ctx.label, what = what, package_path = package_path, body = body), is_executable = True)
         return file
 
+    # What the scripts in the compilers' and the binutils' names run, of the
+    # clang repository. Each has to be among these files: a script whose
+    # program is missing fails only in the first build that runs it.
+    clang_files = ctx.files.clang + ctx.files.llvm_tools
+    programs = {f.short_path: True for f in clang_files}
+    for program in ["clang", "clang++", "ld.lld"] + _LLVM_TOOLS.values():
+        if "%s/bin/%s" % (clang, program) not in programs:
+            fail("%s: bin/%s of the clang repository is not among `clang` and `llvm_tools`" % (ctx.label, program))
+
     scripts = [
         script("cmake", "exec \"$root/%s\" \"$@\"\n" % ctx.file.cmake.short_path, "CMake, Kitware's release"),
         script(
@@ -142,7 +155,7 @@ fi
             files = depset(scripts),
             runfiles = ctx.runfiles(
                 files = scripts + [ctx.file.cmake, ctx.file.ninja, ctx.file.pkg_config] + ctx.files.cmake_files +
-                        ctx.files.clang + ctx.files.sysroot + libraries.directories + libraries.environment.values(),
+                        clang_files + ctx.files.sysroot + libraries.directories + libraries.environment.values(),
             ),
         ),
         ToolEnvironmentInfo(directories = directories, values = {}),
@@ -157,12 +170,67 @@ linux_build_tools = rule(
         "ninja": attr.label(default = "@sysroot_linux_x64_runtime//:ninja", allow_single_file = True, doc = "The ninja executable."),
         "pkg_config": attr.label(default = "@sysroot_linux_x64_runtime//:pkg_config", allow_single_file = True, doc = "The pkg-config executable."),
         "clang": attr.label_list(default = ["@clang_linux_x64//:all_files"], allow_files = True, doc = "The engine's clang: its executables, resource directory and runtime libraries."),
+        "llvm_tools": attr.label_list(
+            default = ["@clang_linux_x64//:bin/" + tool for tool in _LLVM_TOOLS.values()],
+            allow_files = True,
+            doc = "The llvm tools the binutils names run, each by its own label: `clang`'s file groups hold what the engine's " +
+                  "toolchain runs, which llvm-ranlib, llvm-objdump and llvm-readelf are not.",
+        ),
         "sysroot": attr.label_list(default = ["@sysroot_linux_x64//:build_tree"], allow_files = True, doc = "The build sysroot: headers, link-time libraries, pkg-config files."),
         "libraries": attr.label(
             default = "//build_defs/web:browser_libraries",
             providers = [BrowserLibrariesInfo],
             doc = "The runtime libraries ninja, pkg-config and the built app load (a browser_libraries, through the label flag: " +
                   "the runtime sysroot's by default, or the host's, nothing).",
+        ),
+    },
+)
+
+def _linux_build_tools_test_impl(ctx):
+    tools = ctx.attr.tools[DefaultInfo]
+    by_name = {script.basename: script for script in tools.files.to_list()}
+    if sorted(by_name.keys()) != sorted(ctx.attr.programs):
+        fail("%s: %s has the programs %s, and the test names %s" % (
+            ctx.label,
+            ctx.attr.tools.label,
+            ", ".join(sorted(by_name.keys())),
+            ", ".join(sorted(ctx.attr.programs)),
+        ))
+    scripts = [by_name[name] for name in ctx.attr.programs]
+    launcher = ctx.actions.declare_file(ctx.label.name + ".sh")
+    ctx.actions.write(
+        launcher,
+        "\n".join([
+            "#!/bin/bash",
+            "# %s: each program of %s starts." % (ctx.label, ctx.attr.tools.label),
+            "set -u",
+            "root=\"${RUNFILES_DIR:-$0.runfiles}/%s\"" % ctx.workspace_name,
+            "failed=0",
+        ] + [
+            "if ! \"$root/{path}\" --version > \"$TEST_TMPDIR/out\" 2>&1; then echo \"{name} --version failed:\"; cat \"$TEST_TMPDIR/out\"; failed=1; fi".format(
+                path = script.short_path,
+                name = script.basename,
+            )
+            for script in scripts
+        ] + [
+            "echo \"%d programs\"" % len(scripts),
+            "exit $failed",
+            "",
+        ]),
+        is_executable = True,
+    )
+    return [DefaultInfo(executable = launcher, runfiles = ctx.runfiles(files = scripts).merge(tools.default_runfiles))]
+
+linux_build_tools_test = rule(
+    implementation = _linux_build_tools_test_impl,
+    test = True,
+    doc = "Starts every program of a linux_build_tools (`--version`): each name's program has to be there and run.",
+    attrs = {
+        "tools": attr.label(mandatory = True, doc = "The linux_build_tools."),
+        "programs": attr.string_list(
+            mandatory = True,
+            allow_empty = False,
+            doc = "The programs the directory has to hold, named here and not read from the rule: no more, no fewer.",
         ),
     },
 )
