@@ -422,8 +422,12 @@ std::shared_ptr<Contents> Paint::MaskBlurDescriptor::CreateMaskBlur(
       paint.CreateContents(renderer, out_geom);
   std::shared_ptr<Contents> final_contents = expanded_contents;
 
-  /// 4. Apply the user set color filter on the GPU, if applicable.
-  if (needs_color_filter) {
+  /// 4. Apply the user set color filter on the GPU, if applicable. Not for an
+  ///    image color source: the TiledTextureContents that CreateContents
+  ///    builds for it already applies the color filter.
+  if (needs_color_filter &&
+      (!paint.color_source ||
+       paint.color_source->type() != flutter::DlColorSourceType::kImage)) {
     if (paint.color_filter) {
       final_contents = WrapWithGPUColorFilter(
           paint.color_filter, FilterInput::Make(std::move(final_contents)),
