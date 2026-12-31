@@ -10,6 +10,7 @@ import '../base/common.dart' show throwToolExit;
 import '../base/config.dart';
 import '../base/file_system.dart';
 import '../base/logger.dart';
+import '../base/terminal.dart';
 import '../build_info.dart';
 import '../build_system/targets/extension.dart';
 import '../cache.dart';
@@ -202,7 +203,7 @@ class ExtensionBuildSubCommand extends BuildSubCommand<ExtensionBuildSubCommandC
     };
 
     try {
-      await extensionBuildManager.build(
+      final ExtensionBuildResult result = await extensionBuildManager.build(
         context: createExtensionBuildContext(
           buildInfo: buildInfo,
           defaultBuildName: project.manifest.buildName,
@@ -218,6 +219,16 @@ class ExtensionBuildSubCommand extends BuildSubCommand<ExtensionBuildSubCommandC
         ),
         targetName: target.name,
       );
+      if (result.executableUri case final Uri executableUri) {
+        // Keep the server name in network-share URIs. POSIX paths cannot represent it.
+        final String path = executableUri.host.isEmpty
+            ? fs.path.relative(fs.path.fromUri(executableUri), from: projectDir.path)
+            : executableUri.toString();
+        logger.printStatus(
+          '${logger.terminal.successMark} Built $path',
+          color: TerminalColor.green,
+        );
+      }
     } on ToolExtensionException catch (e) {
       throwToolExit(e.message.isNotEmpty ? 'Build failed: ${e.message}' : 'Build failed.');
     }
