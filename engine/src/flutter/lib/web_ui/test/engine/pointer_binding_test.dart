@@ -1043,6 +1043,97 @@ void testMain() {
     ui_web.browser.debugBrowserEngineOverride = null;
   });
 
+  // Regression test for https://github.com/flutter/flutter/issues/174215.
+  test('keeps the trackpad hovering while a mouse button is down', () {
+    if (isFirefox) {
+      // Firefox does not support trackpad events, as they cannot be
+      // disambiguated from smoothed mouse wheel events.
+      return;
+    }
+    final _ButtonedEventMixin context = _PointerEventContext();
+    final data = <ui.PointerData>[];
+    ui.PlatformDispatcher.instance.onPointerDataPacket = (ui.PointerDataPacket packet) {
+      data.addAll(packet.data);
+    };
+    // The ratio of wheelDelta to delta tells a trackpad from a mouse wheel.
+    DomEvent wheel(double position, {required double wheelDeltaY, bool pinch = false}) {
+      return context.wheel(
+        buttons: 1,
+        clientX: position,
+        clientY: position,
+        deltaX: 0,
+        deltaY: 10,
+        wheelDeltaX: 0,
+        wheelDeltaY: wheelDeltaY,
+        ctrlKey: pinch,
+      );
+    }
+
+    void expectDispatched(
+      DomEvent event,
+      List<(ui.PointerChange, ui.PointerSignalKind, int buttons)> expected, {
+      required ui.PointerDeviceKind kind,
+      required double position,
+    }) {
+      data.clear();
+      rootElement.dispatchEvent(event);
+      expect(
+        data.map((ui.PointerData datum) => (datum.change, datum.signalKind!, datum.buttons)),
+        expected,
+      );
+      expect(data.map((ui.PointerData datum) => datum.kind), everyElement(kind));
+      expect(data.map((ui.PointerData datum) => datum.physicalX), everyElement(position * dpi));
+    }
+
+    const ui.PointerSignalKind none = ui.PointerSignalKind.none;
+    const ui.PointerSignalKind scroll = ui.PointerSignalKind.scroll;
+    const ui.PointerSignalKind scale = ui.PointerSignalKind.scale;
+
+    rootElement.dispatchEvent(context.primaryDown(clientX: 10, clientY: 10));
+    rootElement.dispatchEvent(wheel(10, wheelDeltaY: -30));
+    // The trackpad hovers to a new location, although the mouse is down.
+    expectDispatched(
+      wheel(20, wheelDeltaY: -30),
+      <(ui.PointerChange, ui.PointerSignalKind, int)>[
+        (ui.PointerChange.hover, none, 0),
+        (ui.PointerChange.hover, scroll, 0),
+      ],
+      kind: ui.PointerDeviceKind.trackpad,
+      position: 20,
+    );
+    expectDispatched(
+      wheel(30, wheelDeltaY: -30, pinch: true),
+      <(ui.PointerChange, ui.PointerSignalKind, int)>[
+        (ui.PointerChange.hover, none, 0),
+        (ui.PointerChange.hover, scale, 0),
+      ],
+      kind: ui.PointerDeviceKind.trackpad,
+      position: 30,
+    );
+    // The mouse still drags, and its wheel still moves the pointer that is down.
+    expectDispatched(
+      wheel(40, wheelDeltaY: -120),
+      <(ui.PointerChange, ui.PointerSignalKind, int)>[
+        (ui.PointerChange.move, none, 1),
+        (ui.PointerChange.hover, scroll, 1),
+      ],
+      kind: ui.PointerDeviceKind.mouse,
+      position: 40,
+    );
+    expectDispatched(
+      context.primaryMove(clientX: 50, clientY: 50),
+      <(ui.PointerChange, ui.PointerSignalKind, int)>[(ui.PointerChange.move, none, 1)],
+      kind: ui.PointerDeviceKind.mouse,
+      position: 50,
+    );
+    expectDispatched(
+      context.primaryUp(clientX: 50, clientY: 50),
+      <(ui.PointerChange, ui.PointerSignalKind, int)>[(ui.PointerChange.up, none, 0)],
+      kind: ui.PointerDeviceKind.mouse,
+      position: 50,
+    );
+  });
+
   test('does set pointer device kind based on delta precision and wheelDelta', () {
     if (isFirefox) {
       // Firefox does not support trackpad events, as they cannot be
