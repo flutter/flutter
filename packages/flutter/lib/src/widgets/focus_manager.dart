@@ -2093,11 +2093,32 @@ class FocusManager with DiagnosticableTreeMixin, ChangeNotifier {
         _dirtyNodes.add(_primaryFocus!);
       }
     }
-    for (final FocusNode node in _dirtyNodes) {
+    // Drain _dirtyNodes one element at a time so re-entrant calls to
+    // applyFocusChangesIfNeeded() (for example from _appLifecycleChange on web)
+    // or mutations made by listeners (such as disposing another dirty node)
+    // cannot throw a ConcurrentModificationError.
+    Set<FocusNode>? debugNotified;
+    assert(() {
+      if (debugFocusChanges) {
+        debugNotified = <FocusNode>{};
+      }
+      return true;
+    }());
+    while (_dirtyNodes.isNotEmpty) {
+      final FocusNode node = _dirtyNodes.first;
+      _dirtyNodes.remove(node);
+      assert(() {
+        debugNotified?.add(node);
+        return true;
+      }());
       node._notify();
     }
-    assert(_focusDebug(() => 'Notified ${_dirtyNodes.length} dirty nodes:', () => _dirtyNodes));
-    _dirtyNodes.clear();
+    assert(
+      _focusDebug(
+        () => 'Notified ${debugNotified?.length ?? 0} dirty nodes:',
+        () => debugNotified ?? const <FocusNode>[],
+      ),
+    );
     if (previousFocus != _primaryFocus) {
       notifyListeners();
     }

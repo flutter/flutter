@@ -2857,6 +2857,91 @@ void main() {
       expect(tester.binding.focusManager.primaryFocus, same(scope));
     });
   });
+
+  group('applyFocusChangesIfNeeded re-entrancy', () {
+    testWidgets(
+      'handles re-entrant _appLifecycleChange during node notification',
+      (WidgetTester tester) async {
+        final TargetPlatform? previousOverride = debugDefaultTargetPlatformOverride;
+        debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+        final node = FocusNode(debugLabel: 'reentrant');
+        var triggered = false;
+        void onFocusChange() {
+          if (node.hasFocus && !triggered) {
+            triggered = true;
+            tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+          }
+        }
+
+        node.addListener(onFocusChange);
+        addTearDown(() {
+          node.removeListener(onFocusChange);
+          node.dispose();
+          debugDefaultTargetPlatformOverride = previousOverride;
+        });
+
+        tester.binding.focusManager.listenToApplicationLifecycleChangesIfSupported();
+        await tester.pumpWidget(
+          Focus(focusNode: node, child: const SizedBox.shrink()),
+        );
+
+        node.requestFocus();
+        await tester.pump();
+
+        expect(triggered, isTrue);
+        expect(tester.takeException(), isNull);
+        expect(tester.binding.focusManager.primaryFocus, same(tester.binding.focusManager.rootScope));
+      },
+    );
+
+    testWidgets(
+      'handles disposing another dirty FocusNode during node notification',
+      (WidgetTester tester) async {
+        final nodeA = FocusNode(debugLabel: 'A');
+        final nodeB = FocusNode(debugLabel: 'B');
+        var disposedB = false;
+        var notifiedB = false;
+        nodeA.addListener(() {
+          if (!nodeA.hasFocus && !disposedB) {
+            disposedB = true;
+            nodeB.dispose();
+          }
+        });
+        nodeB.addListener(() {
+          notifiedB = true;
+        });
+        addTearDown(() {
+          nodeA.dispose();
+          if (!disposedB) {
+            nodeB.dispose();
+          }
+        });
+
+        await tester.pumpWidget(
+          Column(
+            children: <Widget>[
+              Focus(focusNode: nodeA, child: const SizedBox.shrink()),
+              Focus(focusNode: nodeB, child: const SizedBox.shrink()),
+            ],
+          ),
+        );
+
+        nodeA.requestFocus();
+        await tester.pump();
+        notifiedB = false;
+
+        // Moving focus from nodeA to nodeB dirties nodeA first, then nodeB.
+        // nodeA's listener disposes nodeB while nodeB is still in _dirtyNodes.
+        nodeB.requestFocus();
+        await tester.pump();
+
+        expect(disposedB, isTrue);
+        expect(notifiedB, isFalse);
+        expect(tester.takeException(), isNull);
+        expect(nodeA.hasPrimaryFocus, isTrue);
+      },
+    );
+  });
 }
 
 class _LoggingTestFocusNode extends FocusNode {
