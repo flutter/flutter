@@ -761,6 +761,21 @@ class ExtensionBackedDevice extends Device {
   Future<bool> isSupportedForProject(FlutterProject flutterProject) => _deviceService
       .isSupportedForProject(deviceId: id, project: flutterProject.toExtensionProject());
 
+  Future<ExtensionBuildTarget?> _findBuildTarget() async {
+    final String? buildTargetName = _targetDevice.buildTarget;
+    if (buildTargetName == null) {
+      return null;
+    }
+    final List<ExtensionBuildTarget> targets = await _buildManager.getBuildTargets();
+    return targets.where((ExtensionBuildTarget t) => t.name == buildTargetName).firstOrNull;
+  }
+
+  @override
+  Future<bool> supportsRuntimeMode(BuildMode buildMode) async {
+    final ExtensionBuildTarget? target = await _findBuildTarget();
+    return target == null || target.supportedBuildModes.contains(buildMode);
+  }
+
   @override
   Future<CpuArch> get cpuArch async => CpuArch.unknown;
 
@@ -814,7 +829,13 @@ class ExtensionBackedDevice extends Device {
         : null;
     final BuildMode buildMode = buildInfo?.mode ?? BuildMode.debug;
     final String? rawFlavor = buildInfo?.flavor;
-    final String? flavor = rawFlavor != null && rawFlavor.isNotEmpty ? rawFlavor : null;
+    String? flavor = rawFlavor != null && rawFlavor.isNotEmpty ? rawFlavor : null;
+    if (applicationBinary == null && flavor != null) {
+      final ExtensionBuildTarget? target = await _findBuildTarget();
+      if (target != null && !target.supportsFlavors) {
+        flavor = null;
+      }
+    }
 
     ExtensionApplicationPackage? resolved;
     try {
@@ -1078,31 +1099,62 @@ class ExtensionBackedDevice extends Device {
         .path;
     logger.printTrace('Building application using extension target "$buildTargetName"...');
 
-    final List<ExtensionBuildTarget> targets = await _buildManager.getBuildTargets();
-    final ExtensionBuildTarget? target = targets
-        .where((ExtensionBuildTarget t) => t.name == buildTargetName)
-        .firstOrNull;
+    final ExtensionBuildTarget? target = await _findBuildTarget();
     if (target == null) {
       logger.printError('No tool extension provides build target "$buildTargetName" for $name.');
       return null;
+    }
+    if (!target.supportedBuildModes.contains(buildMode)) {
+      final String supportedModes = target.supportedBuildModes
+          .map((BuildMode m) => m.cliName)
+          .join(', ');
+      logger.printError(
+        'Build mode "${buildMode.cliName}" is not supported by build target "$buildTargetName". '
+        'Supported modes: $supportedModes.',
+      );
+      return null;
+    }
+    final String? devicePlatform = _targetDevice.targetPlatform;
+    if (devicePlatform != null) {
+      if (target.targetPlatforms.isNotEmpty) {
+        if (!target.targetPlatforms.contains(devicePlatform)) {
+          logger.printError(
+            'Target platform "$devicePlatform" for device $name is not supported by build target '
+            '"$buildTargetName". Supported platforms: ${target.targetPlatforms.join(', ')}.',
+          );
+          return null;
+        }
+      } else if (!ExtensionBuildTarget.isValidTargetPlatform(devicePlatform)) {
+        logger.printError(
+          'Target platform "$devicePlatform" for device $name is not a valid single path segment.',
+        );
+        return null;
+      }
+    }
+    final String? flavor = buildInfo.flavor;
+    if (!target.supportsFlavors && flavor != null && flavor.isNotEmpty) {
+      logger.printWarning(
+        'Build target "$buildTargetName" does not support flavors; ignoring flavor "$flavor".',
+      );
     }
 
     final Directory buildOutputDir = projectDir.childDirectory(
       _config != null ? getBuildDirectory(_config, _fileSystem) : 'build',
     );
+    final String? selectedTargetPlatform = devicePlatform ?? target.targetPlatforms.firstOrNull;
     final Directory outputDir = resolveExtensionOutputDir(
       buildMode: buildMode,
       buildOutputDir: buildOutputDir,
       fileSystem: _fileSystem,
       projectDir: projectDir,
       target: target,
+      targetPlatform: selectedTargetPlatform,
     );
-    final String? targetPlatform = target.targetPlatform;
     final Map<String, ResolvedExtensionArtifact> extensionArtifacts = await _artifactManager
         .ensureArtifactsDownloaded(
           artifactNames: customArtifactNamesForBuildTarget(target),
           extensionName: _buildManager.extensionNameForBuildTarget(buildTargetName),
-          targetPlatforms: targetPlatform != null ? <String>{targetPlatform} : null,
+          targetPlatforms: selectedTargetPlatform != null ? <String>{selectedTargetPlatform} : null,
         );
     final Map<String, String> resolvedArtifacts = _artifacts != null
         ? resolveExtensionBuildTargetArtifacts(
@@ -1110,6 +1162,7 @@ class ExtensionBackedDevice extends Device {
             buildMode: buildMode,
             extensionArtifacts: extensionArtifacts,
             target: target,
+            targetPlatform: selectedTargetPlatform,
           )
         : <String, String>{
             for (final MapEntry(:String key, :ResolvedExtensionArtifact value)
@@ -1133,12 +1186,13 @@ class ExtensionBackedDevice extends Device {
           defaultBuildNumber: project.manifest.buildNumber,
           fileSystem: _fileSystem,
           flutterRoot: _fileSystem.directory(flutterRootPath).uri,
+          includeFlavor: target.supportsFlavors,
           mainPath: targetMainPath,
           outputDir: outputDir,
           projectDir: projectDir,
           resolvedArtifacts: resolvedArtifacts,
           targetDeviceId: id,
-          targetPlatform: _targetDevice.targetPlatform ?? target.targetPlatform,
+          targetPlatform: selectedTargetPlatform,
         ),
         targetName: buildTargetName,
       );
