@@ -2,8 +2,6 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-import 'dart:io';
-
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -27,11 +25,19 @@ class WindowManagerBody extends StatefulWidget {
 enum _LastTestStatus { pending, success, error }
 
 class WindowManagerBodyState extends State<WindowManagerBody> {
+  static const String _windowAddedStatus = 'Window added';
+
   MethodChannel? viewChannel;
   _LastTestStatus _lastTestStatus = _LastTestStatus.pending;
   String? lastError;
-  int? id;
+  String? windowStatus;
   int windowClickCount = 0;
+
+  @override
+  void dispose() {
+    viewChannel?.setMethodCallHandler(null);
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -42,7 +48,8 @@ class WindowManagerBodyState extends State<WindowManagerBody> {
           SizedBox(
             height: 300,
             child: AndroidView(
-              viewType: 'simple_view',
+              key: const ValueKey<String>('PlatformView'),
+              viewType: 'simple_virtual_display_view',
               onPlatformViewCreated: onPlatformViewCreated,
             ),
           ),
@@ -60,11 +67,8 @@ class WindowManagerBodyState extends State<WindowManagerBody> {
                   onPressed: onAddWindowPressed,
                   child: const Text('ADD WINDOW'),
                 ),
-                ElevatedButton(
-                  key: const ValueKey<String>('TapWindow'),
-                  onPressed: onTapWindowPressed,
-                  child: const Text('TAP WINDOW'),
-                ),
+                if (windowStatus != null)
+                  Flexible(child: Text(windowStatus!, key: const ValueKey<String>('WindowStatus'))),
                 if (windowClickCount > 0)
                   Text(
                     'Click count: $windowClickCount',
@@ -111,36 +115,49 @@ class WindowManagerBodyState extends State<WindowManagerBody> {
   }
 
   Future<void> onAddWindowPressed() async {
-    try {
-      await viewChannel?.invokeMethod<void>('addWindowAndWaitForClick');
+    final MethodChannel? channel = viewChannel;
+    if (channel == null) {
       setState(() {
-        windowClickCount++;
+        windowStatus = 'Error: Platform view channel is not initialized';
+      });
+      return;
+    }
+    if (windowStatus != null) {
+      setState(() {
+        windowStatus = null;
+      });
+    }
+    try {
+      await channel.invokeMethod<void>('addWindow');
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        windowStatus = _windowAddedStatus;
       });
     } catch (e) {
+      if (!mounted) {
+        return;
+      }
       setState(() {
-        _lastTestStatus = _LastTestStatus.error;
-        lastError = '$e';
+        windowStatus = 'Error: $e';
       });
     }
   }
 
-  Future<void> onTapWindowPressed() async {
-    await Future<void>.delayed(const Duration(seconds: 1));
-
-    // Dispatch a tap event on the child view inside the platform view.
-    //
-    // Android mutates `MotionEvent` instances, so in this case *do not* dispatch
-    // new instances as it won't cover the `MotionEventTracker` class in the embedding
-    // which tracks events.
-    //
-    // See the issue this prevents: https://github.com/flutter/flutter/issues/61169
-    await Process.run('input', const <String>['tap', '250', '550']);
+  Future<void> _onViewMethodCall(MethodCall call) async {
+    if (call.method == 'onWindowClicked' && mounted) {
+      setState(() {
+        windowStatus = null;
+        windowClickCount++;
+      });
+    }
   }
 
   void onPlatformViewCreated(int id) {
-    this.id = id;
+    final channel = MethodChannel('simple_view/$id')..setMethodCallHandler(_onViewMethodCall);
     setState(() {
-      viewChannel = MethodChannel('simple_view/$id');
+      viewChannel = channel;
     });
   }
 }
