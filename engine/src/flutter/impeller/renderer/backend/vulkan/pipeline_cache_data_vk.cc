@@ -93,9 +93,15 @@ std::unique_ptr<fml::Mapping> PipelineCacheDataRetrieve(
   if (on_disk_header.data_size == 0u) {
     return nullptr;
   }
+  if (on_disk_header.data_size >
+      on_disk_data->GetSize() - sizeof(PipelineCacheHeaderVK)) {
+    VALIDATION_LOG << "Pipeline cache header declares an invalid data size.";
+    return nullptr;
+  }
   return std::make_unique<fml::NonOwnedMapping>(
       on_disk_data->GetMapping() + sizeof(on_disk_header),
-      on_disk_header.data_size, [on_disk_data](auto, auto) {});
+      static_cast<size_t>(on_disk_header.data_size),
+      [on_disk_data](auto, auto) {});
 }
 
 PipelineCacheHeaderVK::PipelineCacheHeaderVK() = default;
