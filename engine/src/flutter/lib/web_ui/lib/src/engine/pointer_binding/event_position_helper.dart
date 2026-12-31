@@ -38,9 +38,12 @@ ui.Offset computeEventOffsetToTarget(
     return _computeOffsetForTalkbackEvent(event, actualTarget);
   }
 
-  // On one of our text-editing nodes
+  // On the active text-editing node. The host may also contain autofill fields
+  // that are not focused. They are handled like any other element below.
   eventTarget ??= event.target!;
-  final bool isInput = view.dom.textEditingHost.contains(eventTarget as DomNode);
+  final bool isInput =
+      view.dom.textEditingHost.contains(eventTarget as DomNode) &&
+      eventTarget == textEditing.strategy.domElement;
   if (isInput) {
     final EditableTextGeometry? inputGeometry = textEditing.strategy.geometry;
     if (inputGeometry != null) {

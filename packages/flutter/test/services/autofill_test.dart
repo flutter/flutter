@@ -2,6 +2,7 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -38,6 +39,141 @@ void main() {
       }
 
       expect(exception, isNull);
+    });
+
+    // Regression test for https://github.com/flutter/flutter/issues/127694.
+    test('registered scopes can be autofilled without a text input connection', () async {
+      FakeAutofillClient createClient(String hint) {
+        final client = FakeAutofillClient(TextEditingValue.empty);
+        client.textInputConfiguration = TextInputConfiguration(
+          autofillConfiguration: AutofillConfiguration(
+            uniqueIdentifier: client.autofillId,
+            autofillHints: <String>[hint],
+            currentEditingValue: client.currentTextEditingValue,
+          ),
+        );
+        return client;
+      }
+
+      Future<void> autofill(FakeAutofillClient client, String text) {
+        final ByteData message = const JSONMessageCodec().encodeMessage(<String, dynamic>{
+          'method': 'TextInputClient.updateEditingStateWithTag',
+          'args': <dynamic>[
+            0,
+            <String, dynamic>{client.autofillId: TextEditingValue(text: text).toJSON()},
+          ],
+        })!;
+        return TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .handlePlatformMessage('flutter/textinput', message, (_) {});
+      }
+
+      final otherScope = FakeAutofillScope()..register(createClient('other'));
+      final FakeAutofillClient username = createClient('username');
+      final FakeAutofillClient password = createClient('password');
+      final loginScope = FakeAutofillScope()
+        ..register(username)
+        ..register(password);
+      TextInput.registerAutofillScope('other', otherScope);
+      final transform = Matrix4.translationValues(10, 20, 0);
+      TextInput.registerAutofillScope(
+        'login',
+        loginScope,
+        geometries: <String, AutofillClientGeometry>{
+          username.autofillId: AutofillClientGeometry(
+            size: const Size(30, 40),
+            transform: transform,
+          ),
+        },
+      );
+      addTearDown(() {
+        TextInput.unregisterAutofillScope('other');
+        TextInput.unregisterAutofillScope('login');
+      });
+
+      fakeTextChannel.validateOutgoingMethodCalls(<MethodCall>[
+        MethodCall('TextInput.registerAutofillGroup', <String, dynamic>{
+          'groupId': 'other',
+          'fields': <dynamic>[otherScope.autofillClients.single.textInputConfiguration.toJson()],
+        }),
+        MethodCall('TextInput.registerAutofillGroup', <String, dynamic>{
+          'groupId': 'login',
+          'fields': <dynamic>[
+            <String, dynamic>{
+              ...username.textInputConfiguration.toJson(),
+              'geometry': <String, dynamic>{
+                'width': 30.0,
+                'height': 40.0,
+                'transform': transform.storage,
+              },
+            },
+            password.textInputConfiguration.toJson(),
+          ],
+        }),
+      ]);
+
+      await autofill(password, 'secret');
+      expect(password.currentTextEditingValue.text, 'secret');
+      expect(username.currentTextEditingValue.text, isEmpty);
+
+      // The scope of the attached client does not have to be the autofilled one.
+      final attachedClient = otherScope.autofillClients.single as FakeAutofillClient
+        ..currentAutofillScope = otherScope;
+      final TextInputConnection connection = otherScope.attach(
+        attachedClient,
+        attachedClient.textInputConfiguration,
+      );
+      await autofill(username, 'dash');
+      expect(username.currentTextEditingValue.text, 'dash');
+      connection.close();
+
+      // Autofill is off by default in a configuration.
+      username.textInputConfiguration = const TextInputConfiguration();
+      await autofill(username, 'ignored');
+      expect(username.currentTextEditingValue.text, 'dash');
+
+      TextInput.unregisterAutofillScope('login');
+      expect(
+        fakeTextChannel.outgoingCalls.last,
+        isMethodCall('TextInput.unregisterAutofillGroup', arguments: 'login'),
+      );
+      await autofill(username, 'ignored');
+      expect(username.currentTextEditingValue.text, 'dash');
+
+      // Unregistering twice has no effect.
+      final int callCount = fakeTextChannel.outgoingCalls.length;
+      TextInput.unregisterAutofillScope('login');
+      expect(fakeTextChannel.outgoingCalls, hasLength(callCount));
+    });
+
+    test('AutofillClientGeometry can be compared', () {
+      AutofillClientGeometry geometry({double width = 30, double x = 10}) => AutofillClientGeometry(
+        size: Size(width, 40),
+        transform: Matrix4.translationValues(x, 20, 0),
+      );
+
+      expect(geometry(), geometry());
+      expect(geometry().hashCode, geometry().hashCode);
+      expect(geometry(), isNot(geometry(width: 31)));
+      expect(geometry(), isNot(geometry(x: 11)));
+    });
+
+    test('reports errors of the platform when scopes are registered and unregistered', () async {
+      final errors = <FlutterErrorDetails>[];
+      final FlutterExceptionHandler? originalOnError = FlutterError.onError;
+      FlutterError.onError = errors.add;
+      addTearDown(() => FlutterError.onError = originalOnError);
+      TextInput.setChannel(FakeTextChannel((MethodCall call) async => throw 'Failed'));
+
+      final client = FakeAutofillClient(TextEditingValue.empty)
+        ..textInputConfiguration = const TextInputConfiguration();
+      TextInput.registerAutofillScope('login', FakeAutofillScope()..register(client));
+      TextInput.unregisterAutofillScope('login');
+      await pumpEventQueue();
+
+      expect(errors.map((FlutterErrorDetails details) => details.context.toString()), <String>[
+        'while registering an autofill group',
+        'while unregistering an autofill group',
+      ]);
     });
 
     test('AutofillClients send the correct configuration to the platform and responds to updateEditingStateWithTag method correctly', () async {
@@ -253,7 +389,7 @@ class FakeAutofillScope with AutofillScopeMixin implements AutofillScope {
   Iterable<AutofillClient> get autofillClients => clients.values;
 
   @override
-  AutofillClient getAutofillClient(String autofillId) => clients[autofillId]!;
+  AutofillClient? getAutofillClient(String autofillId) => clients[autofillId];
 
   void register(AutofillClient client) {
     clients.putIfAbsent(client.autofillId, () => client);

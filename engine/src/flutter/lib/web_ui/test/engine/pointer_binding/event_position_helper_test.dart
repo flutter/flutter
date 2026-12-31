@@ -66,6 +66,34 @@ void doTests() {
       view.dispose();
     });
 
+    test('autofill field that is not focused is positioned like any other element', () async {
+      final DomElement field = createDomElement('input');
+      field.style
+        ..position = 'absolute'
+        ..top = '20px'
+        ..left = '30px';
+      view.dom.textEditingHost.append(field);
+
+      // Another text field is being edited.
+      final DefaultTextEditingStrategy strategy = textEditing.strategy;
+      strategy.geometry = EditableTextGeometry(
+        width: 10,
+        height: 10,
+        globalTransform: Matrix4.translationValues(1000, 1000, 0).storage,
+      );
+      addTearDown(() => strategy.geometry = null);
+
+      final DomPointerEvent event = await dispatchAndCatch(
+        field,
+        createDomPointerEvent('click', <String, Object?>{
+          'bubbles': true,
+          'clientX': 40,
+          'clientY': 25,
+        }),
+      );
+      expect(computeEventOffsetToTarget(event, view), const ui.Offset(40, 25));
+    });
+
     test('Event dispatched by target returns offsetX, offsetY', () async {
       // Fire an event contained within target...
       final DomMouseEvent event = await dispatchAndCatch(

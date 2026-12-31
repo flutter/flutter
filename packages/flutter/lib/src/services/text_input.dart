@@ -1937,6 +1937,38 @@ void _reportError(
   );
 }
 
+/// The size and position of an [AutofillClient] that is visible to the user.
+///
+/// See also:
+///
+///  * [TextInput.registerAutofillScope], which sends this to the platform.
+@immutable
+class AutofillClientGeometry {
+  /// Creates an [AutofillClientGeometry].
+  const AutofillClientGeometry({required this.size, required this.transform});
+
+  /// The size of the client in its local coordinate system.
+  final Size size;
+
+  /// Maps the local coordinate system of the client to that of the
+  /// [FlutterView] that contains it.
+  final Matrix4 transform;
+
+  Map<String, dynamic> _toJson() => <String, dynamic>{
+    'width': size.width,
+    'height': size.height,
+    'transform': transform.storage,
+  };
+
+  @override
+  bool operator ==(Object other) {
+    return other is AutofillClientGeometry && other.size == size && other.transform == transform;
+  }
+
+  @override
+  int get hashCode => Object.hash(size, transform);
+}
+
 /// An low-level interface to the system's text input control.
 ///
 /// To start interacting with the system's text input control, call [attach] to
@@ -2157,6 +2189,10 @@ class TextInput {
   late TextInputConfiguration _currentConfiguration;
   TextInputConnection? _lastConnection;
 
+  final Map<String, AutofillScope> _autofillScopes = <String, AutofillScope>{};
+  final Map<String, ValueChanged<String>> _autofillFocusCallbacks =
+      <String, ValueChanged<String>>{};
+
   final Map<String, ScribbleClient> _scribbleClients = <String, ScribbleClient>{};
   bool _scribbleInProgress = false;
 
@@ -2227,6 +2263,22 @@ class TextInput {
           return _lastConnection!._client.onFocusReceived();
         }
         return false;
+      case 'TextInputClient.updateEditingStateWithTag':
+        // The updateEditingStateWithTag request (autofill) can come up even to a
+        // text field that doesn't have a connection.
+        final args = methodCall.arguments as List<dynamic>;
+        _handleAutofill(args[1] as Map<String, dynamic>);
+        return;
+      case 'TextInputClient.onAutofillFocusReceived':
+        final autofillId = (methodCall.arguments as List<dynamic>).single as String;
+        for (final MapEntry<String, AutofillScope>(key: String scopeId, value: AutofillScope scope)
+            in _autofillScopes.entries) {
+          if (scope.getAutofillClient(autofillId) != null) {
+            _autofillFocusCallbacks[scopeId]?.call(autofillId);
+            return;
+          }
+        }
+        return;
     }
     if (_currentConnection == null) {
       return;
@@ -2244,25 +2296,6 @@ class TextInput {
     }
 
     final args = methodCall.arguments as List<dynamic>;
-
-    // The updateEditingStateWithTag request (autofill) can come up even to a
-    // text field that doesn't have a connection.
-    if (method == 'TextInputClient.updateEditingStateWithTag') {
-      final TextInputClient client = _currentConnection!._client;
-      final AutofillScope? scope = client.currentAutofillScope;
-      final editingValue = args[1] as Map<String, dynamic>;
-      for (final String tag in editingValue.keys) {
-        final textEditingValue = TextEditingValue.fromJSON(
-          editingValue[tag] as Map<String, dynamic>,
-        );
-        final AutofillClient? client = scope?.getAutofillClient(tag);
-        if (client != null && client.textInputConfiguration.autofillConfiguration.enabled) {
-          client.autofill(textEditingValue);
-        }
-      }
-
-      return;
-    }
 
     final client = args[0] as int;
     if (client != _currentConnection!._id) {
@@ -2502,6 +2535,79 @@ class TextInput {
   static void finishAutofillContext({bool shouldSave = true}) {
     for (final TextInputControl control in TextInput._instance._inputControls) {
       control.finishAutofillContext(shouldSave: shouldSave);
+    }
+  }
+
+  /// Makes the [AutofillClient]s in `scope` available to the platform's autofill
+  /// service before any of them is attached to the text input control.
+  ///
+  /// Without this, the autofill service only learns about the clients in an
+  /// [AutofillScope] when one of them calls [AutofillScope.attach], which usually
+  /// happens when a text field gains focus. That is too late for a browser that
+  /// fills in saved credentials when the page loads.
+  ///
+  /// The `scopeId` identifies the scope. Call this method again with the same
+  /// `scopeId` when the clients in the scope, their configurations, or the
+  /// `geometries` change. Call [unregisterAutofillScope] when the scope should no
+  /// longer be filled, for example because it is not on screen anymore.
+  ///
+  /// The `geometries` has the [AutofillClient.autofillId] of each client that the
+  /// user can currently see, and where it is. Password managers do not fill
+  /// fields that are hidden from the user, which protects the user from giving
+  /// away credentials without noticing. Therefore, clients that are covered,
+  /// clipped, or otherwise invisible must be left out.
+  ///
+  /// The `onFocusReceived` callback is called with the [AutofillClient.autofillId]
+  /// of a client that the platform moved the focus to. Password managers do this
+  /// after autofilling, so that the user can continue to type.
+  ///
+  /// This is only supported on the web, and has no effect on other platforms.
+  ///
+  /// See also:
+  ///
+  ///  * [AutofillGroup], which calls this method on the web.
+  static void registerAutofillScope(
+    String scopeId,
+    AutofillScope scope, {
+    Map<String, AutofillClientGeometry> geometries = const <String, AutofillClientGeometry>{},
+    ValueChanged<String>? onFocusReceived,
+  }) {
+    assert(scope.autofillClients.isNotEmpty);
+    _instance._autofillScopes[scopeId] = scope;
+    if (onFocusReceived != null) {
+      _instance._autofillFocusCallbacks[scopeId] = onFocusReceived;
+    } else {
+      _instance._autofillFocusCallbacks.remove(scopeId);
+    }
+    _PlatformTextInputControl.instance._registerAutofillGroup(scopeId, scope, geometries);
+  }
+
+  /// Reverts [registerAutofillScope].
+  ///
+  /// Does nothing if there is no scope with the given `scopeId`.
+  static void unregisterAutofillScope(String scopeId) {
+    _instance._autofillFocusCallbacks.remove(scopeId);
+    if (_instance._autofillScopes.remove(scopeId) != null) {
+      _PlatformTextInputControl.instance._unregisterAutofillGroup(scopeId);
+    }
+  }
+
+  // Sends autofilled values to the clients with the given autofill IDs.
+  void _handleAutofill(Map<String, dynamic> editingValues) {
+    final AutofillScope? currentScope = _currentConnection?._client.currentAutofillScope;
+    for (final MapEntry<String, dynamic>(key: autofillId, :value) in editingValues.entries) {
+      AutofillClient? client = currentScope?.getAutofillClient(autofillId);
+      if (client == null) {
+        for (final AutofillScope scope in _autofillScopes.values) {
+          client = scope.getAutofillClient(autofillId);
+          if (client != null) {
+            break;
+          }
+        }
+      }
+      if (client != null && client.textInputConfiguration.autofillConfiguration.enabled) {
+        client.autofill(TextEditingValue.fromJSON(value as Map<String, dynamic>));
+      }
     }
   }
 
@@ -2855,6 +2961,39 @@ class _PlatformTextInputControl with TextInputControl {
           (void _) {},
           onError: (Object error, StackTrace stack) =>
               _reportError(error, stack, 'while finishing autofill context'),
+        );
+  }
+
+  void _registerAutofillGroup(
+    String groupId,
+    AutofillScope scope,
+    Map<String, AutofillClientGeometry> geometries,
+  ) {
+    _channel
+        .invokeMethod<void>('TextInput.registerAutofillGroup', <String, dynamic>{
+          'groupId': groupId,
+          'fields': <Map<String, dynamic>>[
+            for (final AutofillClient client in scope.autofillClients)
+              <String, dynamic>{
+                ..._configurationToJson(client.textInputConfiguration),
+                'geometry': ?geometries[client.autofillId]?._toJson(),
+              },
+          ],
+        })
+        .then(
+          (void _) {},
+          onError: (Object error, StackTrace stack) =>
+              _reportError(error, stack, 'while registering an autofill group'),
+        );
+  }
+
+  void _unregisterAutofillGroup(String groupId) {
+    _channel
+        .invokeMethod<void>('TextInput.unregisterAutofillGroup', groupId)
+        .then(
+          (void _) {},
+          onError: (Object error, StackTrace stack) =>
+              _reportError(error, stack, 'while unregistering an autofill group'),
         );
   }
 }

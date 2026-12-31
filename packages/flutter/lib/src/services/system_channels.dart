@@ -250,6 +250,20 @@ abstract final class SystemChannels {
   ///    called must be `TextInput.setClient` (or `TextInput.hide`). See
   ///    [TextInputConnection.close].
   ///
+  ///  * `TextInput.registerAutofillGroup`: Tells the platform about the text
+  ///    fields of an autofill group before one of them is focused. The argument
+  ///    is a [Map] with the [String] `groupId`, and the [List] `fields` that has
+  ///    the encoded [TextInputConfiguration] of each text field. If the user can
+  ///    see a text field, its entry also has a `geometry`, in the format of the
+  ///    argument of `TextInput.setEditableSizeAndTransform`. This can be called
+  ///    outside of a transaction, and again with the same `groupId` to update the
+  ///    text fields. See [TextInput.registerAutofillScope].
+  ///
+  ///  * `TextInput.unregisterAutofillGroup`: Reverts
+  ///    `TextInput.registerAutofillGroup`. The argument is the `groupId`. This can
+  ///    be called outside of a transaction. See
+  ///    [TextInput.unregisterAutofillScope].
+  ///
   ///  * `TextInput.hide`: Hide the keyboard. Unlike the other methods, this can
   ///    be called at any time. See [TextInputConnection.close].
   ///
@@ -267,6 +281,10 @@ abstract final class SystemChannels {
   ///    objects in the form expected by [TextEditingValue.fromJSON]. See
   ///    [AutofillScope.getAutofillClient] for details on the interpretation of
   ///    the tag.
+  ///
+  ///  * `TextInputClient.onAutofillFocusReceived`: The platform moved the focus
+  ///    to a text control that was registered with
+  ///    `TextInput.registerAutofillGroup`. The only argument is its tag.
   ///
   ///  * `TextInputClient.performAction`: The user has triggered an action. The
   ///    second argument is a [String] consisting of the stringification of one

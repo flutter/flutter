@@ -16,6 +16,7 @@ import '../browser_detection.dart';
 import '../configuration.dart';
 import '../dom.dart';
 import '../platform_dispatcher.dart';
+import '../text_editing/text_editing.dart';
 import '../util.dart';
 import '../vector_math.dart';
 import '../window.dart';
@@ -2988,7 +2989,10 @@ class EngineSemantics {
 
     _semanticsEnabled = value;
 
-    if (!_semanticsEnabled) {
+    if (_semanticsEnabled) {
+      // From now on, the semantics tree has an element for each text field.
+      unregisterAutofillGroups();
+    } else {
       // Do not process browser events at all when semantics is explicitly
       // disabled. All gestures are handled by the framework-level gesture
       // recognizers from pointer events.

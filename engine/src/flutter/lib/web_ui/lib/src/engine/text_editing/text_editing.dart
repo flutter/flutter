@@ -63,6 +63,10 @@ const String transparentTextEditingClass = 'transparentTextEditing';
 /// which defer the same gesture and must not disagree about the window.
 const Duration kTransientBlurSettleDelay = Duration(milliseconds: 100);
 
+/// The class of autofill fields that are not focused, but placed where the user
+/// sees them. The styles are in `StyleManager`.
+const String _autofillFieldClass = 'flt-autofill-field';
+
 void _emptyCallback(dynamic _) {}
 
 /// The smallest font size that does not make iOS zoom the page.
@@ -270,7 +274,35 @@ class EngineAutofillForm {
   /// The ID of the view that this form is rendered into.
   final int viewId;
 
-  final String focusedElementId;
+  /// The unique identifier of the focused field, or null if this form was
+  /// [prerender]ed and none of its fields has been focused yet.
+  final String? focusedElementId;
+
+  /// Listeners that forward autofills while the form is [_isIdle].
+  ///
+  /// While the form is awake, the text editing strategy manages the listeners
+  /// instead. See [addInputEventListeners].
+  final List<DomSubscription> _idleSubscriptions = <DomSubscription>[];
+
+  /// Whether the form can be autofilled although none of its fields is focused.
+  ///
+  /// This is the case while its group is in [registeredAutofillGroups].
+  bool _isIdle = false;
+
+  /// What the framework last said about the fields of this form, or null if it
+  /// did not register them.
+  Map<String, FieldItem>? get _registeredItems {
+    if (associateFocusedElementByAttribute) {
+      // With semantics enabled, the semantics tree places the fields.
+      return null;
+    }
+    for (final EngineAutofillForm form in registeredAutofillGroups.values) {
+      if (form.formIdentifier == formIdentifier) {
+        return form.items;
+      }
+    }
+    return null;
+  }
 
   /// Whether the real focused text field lives outside [formElement] and is
   /// associated with it via the HTML `form` attribute.
@@ -328,29 +360,13 @@ class EngineAutofillForm {
       return null;
     }
 
-    final items = <String, FieldItem>{};
+    final Map<String, FieldItem> items;
 
     // If there is only one text field in the autofill model, `fields` will be
     // null. `focusedElementAutofill` contains the information about the one
     // text field.
     if (fields != null) {
-      for (final Map<String, dynamic> field in fields.cast<Map<String, dynamic>>()) {
-        final autofillInfo = AutofillInfo.fromFrameworkMessage(
-          field.readJson('autofill'),
-          textCapitalization: TextCapitalizationConfig.fromInputConfiguration(
-            field.readString('textCapitalization'),
-          ),
-        );
-
-        final EngineInputType inputType = EngineInputType.fromName(
-          field.readJson('inputType').readString('name'),
-        );
-
-        items[autofillInfo.uniqueIdentifier] = FieldItem(
-          inputType: inputType,
-          autofillInfo: autofillInfo,
-        );
-      }
+      items = _fieldItemsFromFrameworkMessage(fields);
     } else {
       final autofillInfo = AutofillInfo.fromFrameworkMessage(focusedElementAutofill);
 
@@ -359,10 +375,9 @@ class EngineAutofillForm {
       // `EngineAutofillForm`.
       const EngineInputType inputType = EngineInputType.none;
 
-      items[autofillInfo.uniqueIdentifier] = FieldItem(
-        inputType: inputType,
-        autofillInfo: autofillInfo,
-      );
+      items = <String, FieldItem>{
+        autofillInfo.uniqueIdentifier: FieldItem(inputType: inputType, autofillInfo: autofillInfo),
+      };
     }
 
     return EngineAutofillForm(
@@ -371,6 +386,51 @@ class EngineAutofillForm {
       formIdentifier: _getFormIdentifier(items),
       focusedElementId: focusedElementAutofill.readString('uniqueIdentifier'),
     );
+  }
+
+  /// Creates an [EngineAutofillForm] for an autofill group that has no focused
+  /// field.
+  ///
+  /// The `fields` argument has the same format as in [fromFrameworkMessage], and
+  /// must not be empty.
+  ///
+  /// The form has no DOM elements until [prerender] is called.
+  static EngineAutofillForm fromUnfocusedGroup(List<dynamic> fields) {
+    assert(fields.isNotEmpty);
+    final Map<String, FieldItem> items = _fieldItemsFromFrameworkMessage(fields);
+    return EngineAutofillForm(
+      // All fields of an autofill group are in the same view.
+      viewId: (fields.first as Map<String, dynamic>).tryInt('viewId') ?? kImplicitViewId,
+      items: items,
+      formIdentifier: _getFormIdentifier(items),
+      focusedElementId: null,
+    );
+  }
+
+  static Map<String, FieldItem> _fieldItemsFromFrameworkMessage(List<dynamic> fields) {
+    final items = <String, FieldItem>{};
+    for (final Map<String, dynamic> field in fields.cast<Map<String, dynamic>>()) {
+      final autofillInfo = AutofillInfo.fromFrameworkMessage(
+        field.readJson('autofill'),
+        textCapitalization: TextCapitalizationConfig.fromInputConfiguration(
+          field.readString('textCapitalization'),
+        ),
+      );
+
+      final EngineInputType inputType = EngineInputType.fromName(
+        field.readJson('inputType').readString('name'),
+      );
+
+      final Map<String, dynamic>? geometry = field.tryJson('geometry');
+      items[autofillInfo.uniqueIdentifier] = FieldItem(
+        inputType: inputType,
+        autofillInfo: autofillInfo,
+        obscureText: field.tryBool('obscureText') ?? false,
+        readOnly: field.tryBool('readOnly') ?? false,
+        geometry: geometry == null ? null : EditableTextGeometry.fromFrameworkMessage(geometry),
+      );
+    }
+    return items;
   }
 
   EngineAutofillForm copyWith({bool? associateFocusedElementByAttribute}) {
@@ -415,7 +475,9 @@ class EngineAutofillForm {
       focusedElement.style.pointerEvents = 'all';
     }
 
-    EngineAutofillForm? existingForm = dormantForms[formIdentifier];
+    EngineAutofillForm? existingForm =
+        dormantForms[formIdentifier] ?? _takePrerenderedForm(formIdentifier);
+    existingForm?._endIdle();
     if (existingForm != null &&
         existingForm.associateFocusedElementByAttribute != associateFocusedElementByAttribute) {
       existingForm.formElement?.remove();
@@ -471,6 +533,7 @@ class EngineAutofillForm {
     }
 
     _updateFieldValues();
+    _placeRegisteredFields();
   }
 
   /// Demotes a field that is losing focus in semantics mode back to a synthetic
@@ -495,7 +558,7 @@ class EngineAutofillForm {
     }
     // The -1 tab index value makes this element not reachable by keyboard.
     final DomHTMLElement synthetic = field.inputType.createDomElement()..tabIndex = -1;
-    field.autofillInfo.applyToDomElement(synthetic);
+    field.applyToDomElement(synthetic);
     // Preserve the value the user (or autofill) just put in the real element so
     // the field still submits correctly for credential save.
     EditingState.fromDomElement(realElement).applyTextToDomElement(synthetic);
@@ -533,9 +596,296 @@ class EngineAutofillForm {
     element.setAttribute('aria-hidden', 'true');
   }
 
+  /// Adds the form to the DOM before any of its fields is focused.
+  ///
+  /// Browsers look for forms to autofill when the page loads, and password
+  /// managers expect to find the fields where the user sees them. Without this,
+  /// there is nothing to find until the user focuses one of the fields.
+  ///
+  /// The first [wakeUp] of a form with the same [formIdentifier] takes over the
+  /// DOM elements.
+  ///
+  /// See: https://github.com/flutter/flutter/issues/127694
+  void prerender() {
+    formElement = _createFormElementAndFields();
+    for (final MapEntry<String, DomHTMLElement>(key: id, value: element) in elements.entries) {
+      final EditingState editingState = items[id]!.autofillInfo.editingState;
+      editingState.applyTextToDomElement(element);
+      _lastFrameworkText[id] = editingState.text;
+    }
+    _insertEditingElementInView(formElement!, viewId);
+    _startIdle();
+  }
+
+  /// Keeps the form autofillable while none of its fields is focused.
+  ///
+  /// Values that are autofilled are sent to the framework right away, because
+  /// there might never be a text input connection that picks them up.
+  void _startIdle() {
+    assert(!_isIdle);
+    _isIdle = true;
+    final DomHTMLElement? lastFocusedElement = elements[focusedElementId];
+    if (lastFocusedElement != null) {
+      // The text editing strategy kept this element in sync with the framework.
+      _lastFrameworkText[focusedElementId!] = EditingState.fromDomElement(lastFocusedElement).text;
+    }
+    for (final MapEntry<String, DomHTMLElement>(key: id, value: element) in elements.entries) {
+      final AutofillInfo autofill = items[id]!.autofillInfo;
+      _idleSubscriptions.addAll(<DomSubscription>[
+        DomSubscription(
+          element,
+          'input',
+          createDomEventListener((DomEvent event) {
+            _handleChange(element, autofill);
+            // The framework has this value now. If it holds a different one by
+            // the time the form wakes up, then the app changed it.
+            _lastFrameworkText[id] = _lastSentAutofillText[id]!;
+          }),
+        ),
+        DomSubscription(element, 'beforeinput', createDomEventListener(_preventUserInput)),
+        for (final type in const <String>['focus', 'input'])
+          DomSubscription(
+            element,
+            type,
+            createDomEventListener((DomEvent event) => _scheduleFocusReport(id, element)),
+          ),
+      ]);
+    }
+    _placeRegisteredFields();
+  }
+
+  /// Reverts [_startIdle], and does nothing if the form is not idle.
+  void _endIdle() {
+    if (!_isIdle) {
+      return;
+    }
+    _isIdle = false;
+    for (final DomSubscription subscription in _idleSubscriptions) {
+      subscription.cancel();
+    }
+    _idleSubscriptions.clear();
+    _focusReportTimer?.cancel();
+    _focusReportTimer = null;
+    elements.values.forEach(_unplaceField);
+  }
+
+  Timer? _focusReportTimer;
+
+  /// Tells the framework that the browser moved the focus to a field.
+  ///
+  /// Password managers leave the focus in a field after they have filled the
+  /// form, so that the user can continue to type, or press enter to log in. To
+  /// make that work, the text field in the app has to gain focus, too.
+  ///
+  /// While they fill the form, they focus one field after the other. If the app
+  /// followed immediately, it would take the focus back from the next field, so
+  /// this waits until the focus has settled.
+  void _scheduleFocusReport(String id, DomHTMLElement element) {
+    if (isIosSafari) {
+      // See [HybridTextEditing._handleFocusReceived].
+      return;
+    }
+    _focusReportTimer?.cancel();
+    _focusReportTimer = Timer(kTransientBlurSettleDelay, () {
+      _focusReportTimer = null;
+      final FieldItem? item = _registeredItems?[id];
+      // The user has to see where the text goes.
+      final bool isEditableByUser = item != null && item.geometry != null && !item.readOnly;
+      if (isEditableByUser && domDocument.activeElement == element) {
+        EnginePlatformDispatcher.instance.invokeOnPlatformMessage(
+          'flutter/textinput',
+          const JSONMethodCodec().encodeMethodCall(
+            MethodCall('TextInputClient.onAutofillFocusReceived', <dynamic>[id]),
+          ),
+          _emptyCallback,
+        );
+      }
+    });
+  }
+
+  /// Prevents the user from editing a field that is not focused in the app.
+  ///
+  /// Password managers focus the fields that they fill. Until the app has focused
+  /// the text field, or if it does not do so, the user cannot see where the text
+  /// goes.
+  ///
+  /// Autofills either do not fire `beforeinput`, or fire it with the input type
+  /// `insertReplacementText`.
+  static void _preventUserInput(DomEvent event) {
+    final String? inputType = (event['inputType'] as JSString?)?.toDart;
+    if (inputType != 'insertReplacementText') {
+      event.preventDefault();
+    }
+  }
+
+  /// Puts each field that is not focused where the user sees it.
+  ///
+  /// To protect the user from giving away credentials unnoticed, password
+  /// managers only fill a field if it has a reasonable size, is inside of the
+  /// viewport, and is what `elementFromPoint` returns for its center. A field that
+  /// the user cannot see must not pass these checks, so it is placed off screen.
+  void _placeRegisteredFields() {
+    final Map<String, FieldItem>? registeredItems = _registeredItems;
+    if (registeredItems == null) {
+      return;
+    }
+    for (final MapEntry<String, DomHTMLElement>(key: id, value: element) in elements.entries) {
+      if (id == focusedElementId && !_isIdle) {
+        // Placed by the text editing strategy.
+        continue;
+      }
+      final FieldItem item = registeredItems[id]!;
+      item._applyFlagsToDomElement(element);
+      element.classList.add(_autofillFieldClass);
+      // Without this, a click would move the focus of the browser to the field
+      // before the app decides which text field gains focus, if any. The event
+      // still bubbles, so the app gets it. This is a no-op if the listener has
+      // already been added.
+      element.addEventListener('mousedown', preventDefaultListener);
+
+      final DomCSSStyleDeclaration style = element.style;
+      final EditableTextGeometry? geometry = item.geometry;
+      style.position = 'absolute';
+      if (geometry == null) {
+        style
+          ..top = '${offScreenOffset}px'
+          ..left = '${offScreenOffset}px'
+          // Browsers may not autofill fields that are too small.
+          ..width = '200px'
+          ..height = '30px'
+          ..transform = ''
+          ..pointerEvents = 'none';
+      } else {
+        style
+          ..top = '0'
+          ..left = '0'
+          // Password managers consider a field that does not get pointer events
+          // to be covered by whatever is behind it.
+          ..pointerEvents = 'auto'
+          // Show the cursor that the framework has set on the view.
+          ..cursor = 'inherit';
+        geometry.applyToDomElement(element);
+      }
+    }
+  }
+
+  /// Reverts what [_placeRegisteredFields] did to the [element].
+  void _unplaceField(DomHTMLElement element) {
+    element.classList.remove(_autofillFieldClass);
+    element.removeEventListener('mousedown', preventDefaultListener);
+    element.style
+      ..position = ''
+      ..top = ''
+      ..left = ''
+      ..width = ''
+      ..height = ''
+      ..transform = ''
+      ..pointerEvents = ''
+      ..cursor = '';
+    _styleAutofillElements(
+      element,
+      shouldHideElement: !_isWebKit,
+      shouldDisablePointerEvents: _isWebKit,
+    );
+  }
+
+  /// Updates the fields after the framework has registered [items] in place of
+  /// [previousItems].
+  void _updateRegisteredFields(Map<String, FieldItem> previousItems, Map<String, FieldItem> items) {
+    for (final MapEntry<String, DomHTMLElement>(key: id, value: element) in elements.entries) {
+      if (id == focusedElementId && !_isIdle) {
+        // Updated through `setEditingState`.
+        continue;
+      }
+      final FieldItem item = items[id]!;
+      final FieldItem? previousItem = previousItems[id];
+      if (previousItem == null) {
+        // The form is from an earlier registration, in which the fields may have
+        // had different hints. For example, a password field may ask for a new
+        // password after the user switched from logging in to signing up.
+        item.applyToDomElement(element);
+      }
+      final String text = item.autofillInfo.editingState.text;
+      if (text == previousItem?.autofillInfo.editingState.text) {
+        // If the element has a different value, then the browser autofilled it
+        // without telling us. See [_updateFieldValues].
+        continue;
+      }
+      _lastFrameworkText[id] = text;
+      if (EditingState.fromDomElement(element).text != text) {
+        item.autofillInfo.editingState.applyTextToDomElement(element);
+      }
+    }
+    _placeRegisteredFields();
+  }
+
+  /// Called when the framework unregisters the fields of this form.
+  void _handleUnregistered() {
+    if (_isIdle) {
+      _endIdle();
+      // A dormant form stays in the DOM until the autofill context is finalized.
+      _styleAutofillElements(formElement!, isOffScreen: true);
+      return;
+    }
+    for (final MapEntry<String, DomHTMLElement>(key: id, value: element) in elements.entries) {
+      if (id != focusedElementId) {
+        _unplaceField(element);
+      }
+    }
+  }
+
+  /// Removes the form from the DOM.
+  void _discard() {
+    _endIdle();
+    formElement?.remove();
+  }
+
+  /// Ends the idle state and returns the element of the field with the given [id],
+  /// so that the text editing strategy can use it.
+  ///
+  /// Password managers keep track of the elements that they have found in the
+  /// page. For example, they add listeners to show their menu when a field gains
+  /// focus. If the field got a new element at that point, there would be no menu.
+  DomHTMLElement? _takeIdleElement(String id) {
+    final DomHTMLElement? element = elements[id];
+    if (!_isIdle || element == null) {
+      return null;
+    }
+    if (isIosSafari && element == domDocument.activeElement) {
+      // [IOSTextEditingStrategy] needs the element to fire a `focus` event.
+      return null;
+    }
+    _endIdle();
+    element.style
+      ..pointerEvents = ''
+      ..width = ''
+      ..height = '';
+    return element;
+  }
+
+  /// Whether [prerender]ing this form results in the same DOM as [other].
+  bool _hasSameFields(EngineAutofillForm other) {
+    if (viewId != other.viewId || items.length != other.items.length) {
+      return false;
+    }
+    final Iterator<FieldItem> otherItems = other.items.values.iterator;
+    for (final FieldItem item in items.values) {
+      otherItems.moveNext();
+      final FieldItem otherItem = otherItems.current;
+      if (item.inputType != otherItem.inputType ||
+          item.autofillInfo.uniqueIdentifier != otherItem.autofillInfo.uniqueIdentifier ||
+          item.autofillInfo.autofillHint != otherItem.autofillInfo.autofillHint ||
+          item.autofillInfo.placeholder != otherItem.autofillInfo.placeholder) {
+        return false;
+      }
+    }
+    return true;
+  }
+
   /// Makes the form dormant.
   ///
-  /// A dormant form stays in the DOM and does not interact with the framework until it's woken up.
+  /// A dormant form stays in the DOM and does not interact with the framework until it's woken up,
+  /// unless the framework has registered its fields. In that case, the fields stay autofillable.
   ///
   /// The form is kept in the DOM to:
   /// 1. Allow the browser to autofill it.
@@ -545,12 +895,20 @@ class EngineAutofillForm {
 
     dormantForms[formIdentifier] = this;
     _styleAutofillElements(formElement!, isOffScreen: true);
+    if (_registeredItems != null) {
+      _startIdle();
+    }
   }
 
-  DomHTMLFormElement _createFormElementAndFields(
-    DomHTMLElement focusedElement,
-    AutofillInfo focusedAutofill,
-  ) {
+  /// Creates the form and its fields.
+  ///
+  /// The [focusedElement] is used for the field described by [focusedAutofill].
+  /// Both are null when no field is focused.
+  DomHTMLFormElement _createFormElementAndFields([
+    DomHTMLElement? focusedElement,
+    AutofillInfo? focusedAutofill,
+  ]) {
+    assert((focusedElement == null) == (focusedAutofill == null));
     assert(this.formElement == null);
     assert(elements.isEmpty);
 
@@ -569,7 +927,8 @@ class EngineAutofillForm {
 
     for (final FieldItem field in items.values) {
       final DomHTMLElement htmlElement;
-      if (field.autofillInfo.uniqueIdentifier == focusedAutofill.uniqueIdentifier) {
+      if (focusedElement != null &&
+          field.autofillInfo.uniqueIdentifier == focusedAutofill!.uniqueIdentifier) {
         if (associateFocusedElementByAttribute) {
           // The focused element is a real semantics-owned element that stays
           // in its `<flt-semantics>` node and is linked via the `form`
@@ -583,7 +942,7 @@ class EngineAutofillForm {
       } else {
         // The -1 tab index value makes this element not reachable by keyboard.
         htmlElement = field.inputType.createDomElement()..tabIndex = -1;
-        field.autofillInfo.applyToDomElement(htmlElement);
+        field.applyToDomElement(htmlElement);
 
         // Safari does not respect elements that are invisible (or
         // have no size) and that leads to issues with autofill only partially
@@ -714,13 +1073,51 @@ class EngineAutofillForm {
 
 /// Holds information about a single field in an autofill group.
 class FieldItem {
-  FieldItem({required this.inputType, required this.autofillInfo});
+  FieldItem({
+    required this.inputType,
+    required this.autofillInfo,
+    this.obscureText = false,
+    this.readOnly = false,
+    this.geometry,
+  });
 
   /// The input type of the field.
   final EngineInputType inputType;
 
   /// The autofill information for the field.
   final AutofillInfo autofillInfo;
+
+  /// Whether the field hides its text from the user.
+  final bool obscureText;
+
+  /// Whether the user cannot edit the field.
+  final bool readOnly;
+
+  /// Where the field is, or null if the user cannot see it or if the framework
+  /// did not say.
+  final EditableTextGeometry? geometry;
+
+  /// Sets the attributes of an element that represents this field while the field
+  /// is not focused.
+  void applyToDomElement(DomHTMLElement element) {
+    autofillInfo.applyToDomElement(element);
+    _applyFlagsToDomElement(element);
+  }
+
+  void _applyFlagsToDomElement(DomHTMLElement element) {
+    if (obscureText && element.isA<DomHTMLInputElement>()) {
+      // Browsers and password managers treat the value of any other type as
+      // something that is not secret. For example, they may store it unencrypted
+      // to suggest it later. The type is not reverted when the user reveals the
+      // text, because that does not make it less secret.
+      element.setAttribute('type', 'password');
+    }
+    if (readOnly) {
+      element.setAttribute('readonly', 'readonly');
+    } else {
+      element.removeAttribute('readonly');
+    }
+  }
 }
 
 /// Autofill related values.
@@ -1669,7 +2066,8 @@ abstract class DefaultTextEditingStrategy
     _pendingBlurConnectionCloseTimer = null;
 
     // The -1 tab index value makes this element not reachable by keyboard.
-    domElement = inputConfig.inputType.createDomElement()..tabIndex = -1;
+    domElement = (_takeIdleElement(inputConfig) ?? inputConfig.inputType.createDomElement())
+      ..tabIndex = -1;
     applyConfiguration(inputConfig);
 
     _setStaticStyleAttributes(activeDomElement);
@@ -1689,6 +2087,28 @@ abstract class DefaultTextEditingStrategy
     isEnabled = true;
     this.onChange = onChange;
     this.onAction = onAction;
+  }
+
+  /// Returns the element that represents the field while it is not focused, if
+  /// there is one.
+  DomHTMLElement? _takeIdleElement(InputConfiguration inputConfig) {
+    final EngineAutofillForm? group = inputConfig.autofillGroup;
+    final AutofillInfo? autofill = inputConfig.autofill;
+    if (group == null || autofill == null) {
+      return null;
+    }
+    for (final form in <EngineAutofillForm>[...dormantForms.values, ...prerenderedForms.values]) {
+      if (form.formIdentifier == group.formIdentifier) {
+        final DomHTMLElement? element = form._takeIdleElement(autofill.uniqueIdentifier);
+        if (!inputConfig.obscureText && autofill.autofillHint == null) {
+          // Undo [FieldItem.applyToDomElement]. In all other cases,
+          // [applyConfiguration] sets the type.
+          element?.removeAttribute('type');
+        }
+        return element;
+      }
+    }
+    return null;
   }
 
   void applyConfiguration(InputConfiguration config) {
@@ -2633,6 +3053,98 @@ class TextInputRequestAutofill extends TextInputCommand {
   }
 }
 
+/// Responds to the 'TextInput.registerAutofillGroup' message.
+class TextInputRegisterAutofillGroup extends TextInputCommand {
+  const TextInputRegisterAutofillGroup({required this.groupId, required this.form});
+
+  final String groupId;
+  final EngineAutofillForm form;
+
+  @override
+  void run(HybridTextEditing textEditing) {
+    if (EngineSemantics.instance.semanticsEnabled ||
+        EnginePlatformDispatcher.instance.viewManager[form.viewId] == null) {
+      // The semantics tree already has an element for each text field.
+      _unregisterAutofillGroup(groupId, textEditing);
+      return;
+    }
+
+    EngineAutofillForm? previousForm = registeredAutofillGroups[groupId];
+    if (previousForm != null && !previousForm._hasSameFields(form)) {
+      _unregisterAutofillGroup(groupId, textEditing);
+      previousForm = null;
+    }
+    registeredAutofillGroups[groupId] = form;
+
+    final EngineAutofillForm? existingForm = _findForm(groupId, form.formIdentifier, textEditing);
+    if (previousForm != null) {
+      // Keep the elements. A password manager may be about to fill them.
+      //
+      // There is no existing form if the autofill context was finalized. Do not
+      // add it again until a field is focused. Browsers take a form that
+      // reappears as a sign that the login failed, and do not offer to save the
+      // credentials.
+      existingForm?._updateRegisteredFields(previousForm.items, form.items);
+    } else if (existingForm == null) {
+      prerenderedForms[groupId] = form..prerender();
+    } else if (dormantForms[form.formIdentifier] == existingForm &&
+        !existingForm._isIdle &&
+        existingForm != _activeForm(textEditing)) {
+      existingForm
+        .._startIdle()
+        .._updateRegisteredFields(const <String, FieldItem>{}, form.items);
+    } else {
+      existingForm._updateRegisteredFields(const <String, FieldItem>{}, form.items);
+    }
+  }
+}
+
+/// Responds to the 'TextInput.unregisterAutofillGroup' message.
+class TextInputUnregisterAutofillGroup extends TextInputCommand {
+  const TextInputUnregisterAutofillGroup({required this.groupId});
+
+  final String groupId;
+
+  @override
+  void run(HybridTextEditing textEditing) {
+    _unregisterAutofillGroup(groupId, textEditing);
+  }
+}
+
+EngineAutofillForm? _activeForm(HybridTextEditing textEditing) {
+  if (!textEditing.isEditing) {
+    return null;
+  }
+  final EngineAutofillForm? form = textEditing.strategy.inputConfiguration.autofillGroup;
+  return form?.formElement == null ? null : form;
+}
+
+/// Finds the form that currently has the DOM elements of a registered group.
+EngineAutofillForm? _findForm(
+  String groupId,
+  String formIdentifier,
+  HybridTextEditing textEditing,
+) {
+  final EngineAutofillForm? activeForm = _activeForm(textEditing);
+  if (activeForm?.formIdentifier == formIdentifier) {
+    return activeForm;
+  }
+  return dormantForms[formIdentifier] ?? prerenderedForms[groupId];
+}
+
+void _unregisterAutofillGroup(String groupId, HybridTextEditing textEditing) {
+  final EngineAutofillForm? registeredForm = registeredAutofillGroups.remove(groupId);
+  if (registeredForm == null) {
+    return;
+  }
+  final EngineAutofillForm? prerenderedForm = prerenderedForms.remove(groupId);
+  if (prerenderedForm != null) {
+    prerenderedForm._discard();
+  } else {
+    _findForm(groupId, registeredForm.formIdentifier, textEditing)?._handleUnregistered();
+  }
+}
+
 class TextInputFinishAutofillContext extends TextInputCommand {
   const TextInputFinishAutofillContext({required this.saveForm});
 
@@ -2668,9 +3180,31 @@ void saveForms() {
 /// Called when the form is finalized.
 void cleanForms() {
   for (final EngineAutofillForm form in dormantForms.values) {
-    form.formElement?.remove();
+    form._discard();
   }
   dormantForms.clear();
+}
+
+/// Unregisters all [registeredAutofillGroups].
+void unregisterAutofillGroups() {
+  for (final String groupId in registeredAutofillGroups.keys.toList()) {
+    _unregisterAutofillGroup(groupId, textEditing);
+  }
+}
+
+/// Removes the form with the given [formIdentifier] from [prerenderedForms] and
+/// returns it, so that it can be woken up.
+///
+/// Returns null if there is no such form.
+EngineAutofillForm? _takePrerenderedForm(String formIdentifier) {
+  for (final MapEntry<String, EngineAutofillForm>(key: groupId, value: form)
+      in prerenderedForms.entries) {
+    if (form.formIdentifier == formIdentifier) {
+      prerenderedForms.remove(groupId);
+      return form.._endIdle();
+    }
+  }
+  return null;
 }
 
 /// Translates the message-based communication between the framework and the
@@ -2736,6 +3270,16 @@ class TextEditingChannel {
         // browser show autofill options automatically, if available. We
         // therefore simply ignore this message.
         command = const TextInputRequestAutofill();
+
+      case 'TextInput.registerAutofillGroup':
+        final arguments = call.arguments! as Map<String, dynamic>;
+        command = TextInputRegisterAutofillGroup(
+          groupId: arguments.readString('groupId'),
+          form: EngineAutofillForm.fromUnfocusedGroup(arguments['fields']! as List<dynamic>),
+        );
+
+      case 'TextInput.unregisterAutofillGroup':
+        command = TextInputUnregisterAutofillGroup(groupId: call.arguments! as String);
 
       case 'TextInput.finishAutofillContext':
         command = TextInputFinishAutofillContext(saveForm: call.arguments as bool);
@@ -2842,6 +3386,24 @@ final HybridTextEditing textEditing = HybridTextEditing();
 ///
 /// See: https://github.com/flutter/flutter/blob/bf9f3a3dcfea3022f9cf2dfc3ab10b120b48b19d/packages/flutter/lib/src/services/text_input.dart#L1277
 final dormantForms = <String, EngineAutofillForm>{};
+
+/// The autofill groups that the framework has registered, by the group ID that
+/// the framework assigned.
+///
+/// The values are what the framework said last about the fields. The DOM elements
+/// may belong to a different [EngineAutofillForm] with the same
+/// [EngineAutofillForm.formIdentifier].
+final registeredAutofillGroups = <String, EngineAutofillForm>{};
+
+/// Forms of autofill groups in which no field has been focused yet, by the group
+/// ID that the framework assigned.
+///
+/// These are kept apart from the [dormantForms], because the user has not
+/// interacted with them. They must not be submitted by [saveForms] or removed by
+/// [cleanForms] when the autofill context of another group is finalized.
+///
+/// See [EngineAutofillForm.prerender].
+final prerenderedForms = <String, EngineAutofillForm>{};
 
 /// Should be used as a singleton to provide support for text editing in
 /// Flutter Web.
