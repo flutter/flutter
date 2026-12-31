@@ -88,6 +88,133 @@ TEST(FlutterPlatformNodeDelegateTest, canPerfomActions) {
             FlutterSemanticsAction::kFlutterSemanticsActionShowOnScreen);
 }
 
+TEST(FlutterPlatformNodeDelegateTest, canPerformIncrementAndDecrement) {
+  std::shared_ptr<TestAccessibilityBridge> bridge =
+      std::make_shared<TestAccessibilityBridge>();
+  FlutterSemanticsNode2 root{sizeof(FlutterSemanticsNode2), 0};
+  FlutterSemanticsFlags flags = FlutterSemanticsFlags{0};
+  flags.is_slider = true;
+  root.flags2 = &flags;
+  root.actions = static_cast<FlutterSemanticsAction>(
+      FlutterSemanticsAction::kFlutterSemanticsActionIncrease |
+      FlutterSemanticsAction::kFlutterSemanticsActionDecrease);
+  root.text_selection_base = -1;
+  root.text_selection_extent = -1;
+  root.label = "zoom";
+  root.hint = "";
+  root.value = "50%";
+  root.increased_value = "60%";
+  root.decreased_value = "40%";
+  root.tooltip = "";
+  root.child_count = 0;
+  root.custom_accessibility_actions_count = 0;
+  root.identifier = "";
+  bridge->AddFlutterSemanticsNodeUpdate(root);
+
+  bridge->CommitUpdates();
+
+  auto accessibility = bridge->GetFlutterPlatformNodeDelegateFromID(0).lock();
+  ui::AXActionData action_data;
+  action_data.action = ax::mojom::Action::kIncrement;
+  EXPECT_TRUE(accessibility->AccessibilityPerformAction(action_data));
+  ASSERT_EQ(bridge->performed_actions.size(), size_t{1});
+  EXPECT_EQ(bridge->performed_actions[0],
+            FlutterSemanticsAction::kFlutterSemanticsActionIncrease);
+
+  action_data.action = ax::mojom::Action::kDecrement;
+  EXPECT_TRUE(accessibility->AccessibilityPerformAction(action_data));
+  ASSERT_EQ(bridge->performed_actions.size(), size_t{2});
+  EXPECT_EQ(bridge->performed_actions[1],
+            FlutterSemanticsAction::kFlutterSemanticsActionDecrease);
+}
+
+TEST(FlutterPlatformNodeDelegateTest,
+     incrementAndDecrementAreIgnoredWithoutTheAction) {
+  std::shared_ptr<TestAccessibilityBridge> bridge =
+      std::make_shared<TestAccessibilityBridge>();
+  FlutterSemanticsNode2 root{sizeof(FlutterSemanticsNode2), 0};
+  FlutterSemanticsFlags flags = FlutterSemanticsFlags{0};
+  root.flags2 = &flags;
+  // NOLINTNEXTLINE(clang-analyzer-optin.core.EnumCastOutOfRange)
+  root.actions = static_cast<FlutterSemanticsAction>(0);
+  root.text_selection_base = -1;
+  root.text_selection_extent = -1;
+  root.label = "root";
+  root.hint = "";
+  root.value = "";
+  root.increased_value = "";
+  root.decreased_value = "";
+  root.tooltip = "";
+  root.child_count = 0;
+  root.custom_accessibility_actions_count = 0;
+  root.identifier = "";
+  bridge->AddFlutterSemanticsNodeUpdate(root);
+
+  bridge->CommitUpdates();
+
+  auto accessibility = bridge->GetFlutterPlatformNodeDelegateFromID(0).lock();
+  ui::AXActionData action_data;
+  action_data.action = ax::mojom::Action::kIncrement;
+  EXPECT_FALSE(accessibility->AccessibilityPerformAction(action_data));
+  action_data.action = ax::mojom::Action::kDecrement;
+  EXPECT_FALSE(accessibility->AccessibilityPerformAction(action_data));
+  EXPECT_EQ(bridge->performed_actions.size(), size_t{0});
+}
+
+TEST(FlutterPlatformNodeDelegateTest, onlyTheAdvertisedDirectionIsPerformed) {
+  std::shared_ptr<TestAccessibilityBridge> bridge =
+      std::make_shared<TestAccessibilityBridge>();
+  FlutterSemanticsFlags flags = FlutterSemanticsFlags{0};
+  flags.is_slider = true;
+
+  // Node 0 (root): a slider at its minimum, it can only increase.
+  FlutterSemanticsNode2 node0{sizeof(FlutterSemanticsNode2), 0};
+  std::vector<int32_t> node0_children{1};
+  node0.flags2 = &flags;
+  node0.actions = FlutterSemanticsAction::kFlutterSemanticsActionIncrease;
+  node0.text_selection_base = -1;
+  node0.text_selection_extent = -1;
+  node0.label = "min";
+  node0.value = "0%";
+  node0.increased_value = "10%";
+  node0.child_count = node0_children.size();
+  node0.children_in_traversal_order = node0_children.data();
+  node0.children_in_hit_test_order = node0_children.data();
+
+  // Node 1: a slider at its maximum, it can only decrease.
+  FlutterSemanticsNode2 node1{sizeof(FlutterSemanticsNode2), 1};
+  node1.flags2 = &flags;
+  node1.actions = FlutterSemanticsAction::kFlutterSemanticsActionDecrease;
+  node1.text_selection_base = -1;
+  node1.text_selection_extent = -1;
+  node1.label = "max";
+  node1.value = "100%";
+  node1.decreased_value = "90%";
+
+  bridge->AddFlutterSemanticsNodeUpdate(node0);
+  bridge->AddFlutterSemanticsNodeUpdate(node1);
+  bridge->CommitUpdates();
+
+  auto at_min = bridge->GetFlutterPlatformNodeDelegateFromID(0).lock();
+  auto at_max = bridge->GetFlutterPlatformNodeDelegateFromID(1).lock();
+  ui::AXActionData increment;
+  increment.action = ax::mojom::Action::kIncrement;
+  ui::AXActionData decrement;
+  decrement.action = ax::mojom::Action::kDecrement;
+
+  EXPECT_FALSE(at_min->AccessibilityPerformAction(decrement));
+  EXPECT_FALSE(at_max->AccessibilityPerformAction(increment));
+  EXPECT_EQ(bridge->performed_actions.size(), size_t{0});
+
+  EXPECT_TRUE(at_min->AccessibilityPerformAction(increment));
+  EXPECT_TRUE(at_max->AccessibilityPerformAction(decrement));
+  ASSERT_EQ(bridge->performed_actions.size(), size_t{2});
+  EXPECT_EQ(bridge->performed_actions[0],
+            FlutterSemanticsAction::kFlutterSemanticsActionIncrease);
+  EXPECT_EQ(bridge->performed_actions[1],
+            FlutterSemanticsAction::kFlutterSemanticsActionDecrease);
+}
+
 TEST(FlutterPlatformNodeDelegateTest, canGetAXNode) {
   // Set up a flutter accessibility node.
   std::shared_ptr<TestAccessibilityBridge> bridge =
