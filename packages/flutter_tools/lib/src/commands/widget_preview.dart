@@ -10,9 +10,7 @@ import 'package:meta/meta.dart';
 import 'package:package_config/package_config.dart';
 import 'package:process/process.dart';
 
-import '../application_package.dart';
 import '../artifacts.dart';
-import '../asset.dart';
 import '../base/common.dart';
 import '../base/file_system.dart';
 import '../base/io.dart';
@@ -21,8 +19,6 @@ import '../base/process.dart';
 import '../base/template.dart';
 import '../base/terminal.dart';
 import '../build_info.dart';
-import '../build_system/build_system.dart';
-import '../build_system/build_targets.dart';
 import '../cache.dart';
 import '../convert.dart';
 import '../dart/analysis.dart';
@@ -47,26 +43,19 @@ import '../widget_preview/preview_code_generator.dart';
 import '../widget_preview/preview_manifest.dart';
 import '../widget_preview/preview_pubspec_builder.dart';
 import '../widget_preview/utils.dart';
-import '../windows/visual_studio.dart';
 import 'create_base.dart';
 
 /// Dependencies required by [WidgetPreviewCommand] and its subcommands.
 abstract interface class WidgetPreviewCommandContext
     implements
-        ApplicationPackageFactoryProvider,
-        ArtifactsProvider,
-        AssetBundleFactoryProvider,
-        BuildSystemProvider,
-        BuildTargetsProvider,
         DeviceManagerProvider,
         FlutterCommandContext,
+        FlutterDeviceFactoryContext,
         FlutterHookRunnerProvider,
-        ProcessManagerProvider,
         PubProvider,
-        ShutdownHooksProvider,
+        ResidentRunnerContext,
         TemplateLocatorProvider,
-        TemplateRendererProvider,
-        VisualStudioProvider {}
+        TemplateRendererProvider {}
 
 typedef ResidentRunnerFactory = ResidentRunner Function(
   FlutterDevice device, {
@@ -653,9 +642,9 @@ final class WidgetPreviewStartCommand
             .path;
         final FlutterDevice flutterDevice = await device.createFlutterDevice(
           buildInfo: debuggingOptions.buildInfo,
+          context: context,
           debuggingOptions: debuggingOptions,
           flutterProject: widgetPreviewScaffoldProject,
-          toolContext: context.toolContext,
         );
 
         if (boolArg(kLaunchPreviewer)) {
@@ -671,14 +660,9 @@ final class WidgetPreviewStartCommand
                 )
               : HotRunner(
                   <FlutterDevice>[flutterDevice],
-                  analytics: context.analytics,
-                  applicationPackageFactory: context.applicationPackageFactory,
-                  assetBundleFactory: context.assetBundleFactory,
-                  buildSystem: context.buildSystem,
-                  buildTargets: context.buildTargets,
+                  context: context,
                   dartBuilder: context.flutterHookRunner,
                   debuggingOptions: debuggingOptions,
-                  featureFlags: featureFlags,
                   // Explicitly provide the project root path rather than relying on the current directory
                   // as the current directory exists within $TMP. At least on MacOS, when setting the
                   // current directory to the widget_preview_scaffold project created under
@@ -689,8 +673,6 @@ final class WidgetPreviewStartCommand
                   // See https://github.com/flutter/flutter/issues/179036
                   projectRootPath: widgetPreviewScaffoldProject.directory.absolute.path,
                   target: target,
-                  toolContext: context.toolContext,
-                  xcode: null,
                 );
           unawaited(
             _widgetPreviewApp!.run(

@@ -48,8 +48,9 @@ import '../emulator.dart';
 import '../experimental/extension_artifact_manager.dart';
 import '../experimental/extension_build_manager.dart';
 import '../experimental/extension_clean_manager.dart';
-import '../experimental/extension_discovery.dart';
+import '../experimental/extension_kernel_compiler.dart';
 import '../experimental/extension_manager.dart';
+import '../experimental/project_extension_finder.dart';
 import '../features.dart';
 import '../flutter_application_package.dart';
 import '../flutter_cache.dart';
@@ -138,6 +139,7 @@ class ToolDependencies
         FeatureFlagsProvider,
         FileSystemProvider,
         FileSystemUtilsProvider,
+        FlutterDeviceManagerContext,
         FlutterHookRunnerProvider,
         FlutterProjectFactoryProvider,
         FlutterVersionProvider,
@@ -623,7 +625,6 @@ class ToolDependencies
     Doctor? doctor,
     DoctorValidatorsProvider? doctorValidatorsProvider,
     bool enablePreRunValidator = false,
-    List<ExtensionEntryPoint> extensionEntryPoints = const <ExtensionEntryPoint>[],
     FeatureFlags? featureFlags,
     FlutterHookRunner? flutterHookRunner,
     String? flutterRoot,
@@ -1016,9 +1017,18 @@ class ToolDependencies
       platform: finalPlatform,
     );
 
+    final projectExtensionFinder = ProjectExtensionFinder(fileSystem: finalFS, logger: finalLogger);
+    final extensionKernelCompiler = ExtensionKernelCompiler(
+      fileSystem: finalFS,
+      flutterRoot: finalFS.directory(finalFlutterRoot),
+      logger: finalLogger,
+      platform: finalPlatform,
+      processManager: finalProcessManager,
+    );
     final extensionManager = ExtensionManager(
-      entryPoints: extensionEntryPoints,
+      extensionFinder: projectExtensionFinder,
       featureFlags: finalFeatureFlags,
+      kernelCompiler: extensionKernelCompiler,
       toolContext: finalToolContext,
     );
     finalShutdownHooks.addShutdownHook(extensionManager.dispose);
@@ -1104,28 +1114,7 @@ class ToolDependencies
       cocoapodsValidatorBuilder: () =>
           cocoapodsValidator ?? CocoaPodsValidator(toolDependencies.cocoaPods, finalUserMessages),
       crashReporter: finalCrashReporter,
-      deviceManagerBuilder: () =>
-          deviceManager ??
-          FlutterDeviceManager(
-            analytics: finalAnalytics,
-            androidBuilder: toolDependencies.androidBuilder,
-            androidSdkBuilder: () => toolDependencies.androidSdkLocator.androidSdk,
-            androidWorkflow: finalAndroidWorkflow,
-            appleContext: finalAppleContext,
-            applicationPackageFactory: toolDependencies.applicationPackageFactory,
-            buildSystem: finalBuildSystem,
-            buildTargets: finalBuildTargets,
-            extensionArtifactManager: extensionArtifactManager,
-            extensionBuildManager: extensionBuildManager,
-            extensionManager: extensionManager,
-            featureFlags: finalFeatureFlags,
-            macOSWorkflow: finalMacOSWorkflow,
-            mdnsVmServiceDiscovery: finalMDnsVmServiceDiscovery,
-            templateRenderer: templateRenderer,
-            toolContext: finalToolContext,
-            webContext: finalWebContext,
-            windowsWorkflow: finalWindowsWorkflow,
-          ),
+      deviceManagerBuilder: () => deviceManager ?? FlutterDeviceManager(context: toolDependencies),
       devtoolsLauncher: finalDevtoolsLauncher,
       doctorBuilder: () =>
           doctor ??

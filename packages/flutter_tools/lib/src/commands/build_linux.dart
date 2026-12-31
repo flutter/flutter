@@ -2,17 +2,13 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-import '../artifacts.dart';
 import '../base/analyze_size.dart';
 import '../base/common.dart';
 import '../base/file_system.dart';
 import '../base/logger.dart';
 import '../base/os.dart';
 import '../base/platform.dart';
-import '../base/process.dart';
-import '../base/terminal.dart';
 import '../build_info.dart';
-import '../build_system/build_system.dart';
 import '../features.dart';
 import '../linux/build_linux.dart';
 import '../runner/flutter_command.dart';
@@ -20,13 +16,7 @@ import 'build.dart';
 
 /// Dependencies required by [BuildLinuxCommand].
 abstract interface class BuildLinuxCommandContext
-    implements
-        ArtifactsProvider,
-        BuildSystemProvider,
-        ProcessManagerProvider,
-        ProcessUtilsProvider,
-        PubAndToolingCommandContext,
-        TerminalProvider {}
+    implements BuildLinuxContext, PubAndToolingCommandContext {}
 
 /// A command to build a linux desktop target through a build shell script.
 class BuildLinuxCommand extends BuildSubCommand<BuildLinuxCommandContext> {
@@ -126,14 +116,12 @@ class BuildLinuxCommand extends BuildSubCommand<BuildLinuxCommandContext> {
     await buildLinux(
       project.linux,
       buildInfo,
-      analytics: analytics,
-      featureFlags: featureFlags,
+      context: context,
       target: targetFile,
       sizeAnalyzer: SizeAnalyzer(fileSystem: fs, logger: logger, analytics: analytics),
       needCrossBuild: needCrossBuild,
       targetPlatform: targetPlatform,
       targetSysroot: getValue(_targetSysroot),
-      toolContext: context.toolContext,
       configOnly: configOnly,
     );
     return FlutterCommandResult.success();

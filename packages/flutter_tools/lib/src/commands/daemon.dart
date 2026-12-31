@@ -6,7 +6,6 @@ import 'dart:async';
 
 import 'package:async/async.dart';
 import 'package:meta/meta.dart';
-import 'package:unified_analytics/unified_analytics.dart';
 import 'package:uuid/uuid.dart';
 
 import '../android/android_sdk.dart';
@@ -14,21 +13,14 @@ import '../android/android_workflow.dart';
 import '../android/java.dart';
 import '../application_package.dart';
 import '../artifacts.dart';
-import '../asset.dart';
 import '../base/common.dart';
-import '../base/config.dart';
 import '../base/file_system.dart';
 import '../base/io.dart';
 import '../base/logger.dart';
-import '../base/os.dart';
 import '../base/platform.dart';
-import '../base/process.dart';
 import '../base/terminal.dart';
 import '../base/utils.dart';
 import '../build_info.dart';
-import '../build_system/build_system.dart';
-import '../build_system/build_targets.dart';
-import '../cache.dart';
 import '../context/tool_context.dart';
 import '../convert.dart';
 import '../daemon.dart';
@@ -37,21 +29,18 @@ import '../device_port_forwarder.dart';
 import '../device_vm_service_discovery_for_attach.dart';
 import '../emulator.dart';
 import '../features.dart';
-import '../hook_runner.dart' show FlutterHookRunner, FlutterHookRunnerProvider;
+import '../hook_runner.dart';
 import '../ios/ios_workflow.dart';
 import '../macos/xcode.dart';
 import '../project.dart';
 import '../proxied_devices/debounce_data_stream.dart';
 import '../proxied_devices/file_transfer.dart';
-import '../reporting/analytics_provider.dart';
 import '../resident_runner.dart';
 import '../run_cold.dart';
 import '../run_hot.dart';
 import '../runner/flutter_command.dart';
-import '../version.dart';
 import '../vmservice.dart';
 import '../web/web_debug_config.dart';
-import '../windows/visual_studio.dart';
 
 const protocolVersion = '0.6.1';
 
@@ -59,31 +48,13 @@ const protocolVersion = '0.6.1';
 /// shared daemon domains used by `flutter attach` and `flutter run`.
 abstract interface class AppDaemonContext
     implements
-        AnalyticsProvider,
-        ApplicationPackageFactoryProvider,
-        ArtifactsProvider,
-        AssetBundleFactoryProvider,
-        BuildSystemProvider,
-        BuildTargetsProvider,
-        CacheProvider,
-        ConfigProvider,
         DevtoolsLauncherProvider,
-        FeatureFlagsProvider,
-        FileSystemProvider,
+        FlutterDeviceFactoryContext,
         FlutterHookRunnerProvider,
-        FlutterProjectFactoryProvider,
-        FlutterVersionProvider,
-        LoggerProvider,
-        OperatingSystemUtilsProvider,
-        OutputPreferencesProvider,
-        PlatformProvider,
-        ProcessManagerProvider,
-        ShutdownHooksProvider,
+        ResidentRunnerContext,
         StdioProvider,
-        TerminalProvider,
-        ToolContextProvider,
-        VisualStudioProvider,
-        XcodeProvider {}
+        // TODO(chingjun): Remove once Daemon domains no longer access toolContext directly.
+        ToolContextProvider {}
 
 /// Dependencies required by [DaemonCommand].
 abstract interface class DaemonCommandContext
@@ -811,8 +782,8 @@ class AppDomain extends Domain {
       );
     }
 
-    final ToolContext(:FileSystem fs, :Logger logger, :FlutterProjectFactory projectFactory) =
-        toolContext;
+    final AppDaemonContext(:FileSystem fs, :Logger logger, :FlutterProjectFactory projectFactory) =
+        context;
 
     // We change the current working directory for the duration of the `start` command.
     final Directory cwd = fs.currentDirectory;
@@ -821,61 +792,37 @@ class AppDomain extends Domain {
 
     final FlutterDevice flutterDevice = await device.createFlutterDevice(
       buildInfo: options.buildInfo,
+      context: context,
       debuggingOptions: options,
       flutterProject: flutterProject,
-      toolContext: toolContext,
       urlTunneller: daemon.daemonDomain.exposeUrl,
       userIdentifier: userIdentifier,
     );
 
     final bool useHotRunner = flutterDevice.usesHotRunner(hotMode: enableHotReload);
-    final AppDaemonContext(
-      :Analytics analytics,
-      :ApplicationPackageFactory applicationPackageFactory,
-      :AssetBundleFactory assetBundleFactory,
-      :BuildSystem buildSystem,
-      :BuildTargets buildTargets,
-      :FeatureFlags featureFlags,
-      :FlutterHookRunner? flutterHookRunner,
-      :Xcode xcode,
-    ) = context;
     final ResidentRunner runner = useHotRunner
         ? HotRunner(
             <FlutterDevice>[flutterDevice],
-            analytics: analytics,
+            context: context,
             applicationBinary: applicationBinary,
-            applicationPackageFactory: applicationPackageFactory,
-            assetBundleFactory: assetBundleFactory,
-            buildSystem: buildSystem,
-            buildTargets: buildTargets,
-            dartBuilder: flutterHookRunner,
+            dartBuilder: context.flutterHookRunner,
             debuggingOptions: options,
             dillOutputPath: dillOutputPath,
-            featureFlags: featureFlags,
             hostIsIde: true,
             hotMode: enableHotReload,
             machine: machine,
             projectRootPath: projectRootPath,
             target: target,
-            toolContext: toolContext,
-            xcode: xcode,
           )
         : ColdRunner(
             <FlutterDevice>[flutterDevice],
-            analytics: analytics,
+            context: context,
             applicationBinary: applicationBinary,
-            applicationPackageFactory: applicationPackageFactory,
-            assetBundleFactory: assetBundleFactory,
-            buildSystem: buildSystem,
-            buildTargets: buildTargets,
-            dartBuilder: flutterHookRunner,
+            dartBuilder: context.flutterHookRunner,
             debuggingOptions: options,
-            featureFlags: featureFlags,
             machine: machine,
             projectRootPath: projectRootPath,
             target: target,
-            toolContext: toolContext,
-            xcode: xcode,
           );
 
     return launch(

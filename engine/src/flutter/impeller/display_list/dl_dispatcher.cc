@@ -1321,7 +1321,15 @@ std::shared_ptr<Texture> DisplayListToTexture(
   impeller::RenderTargetAllocator render_target_allocator =
       impeller::RenderTargetAllocator(
           context.GetContext()->GetResourceAllocator());
+  // Use the requested format if the caller specified one.
+  // Otherwise, use the offscreen color format in order to match the last
+  // render target drawn to, since snapshots have no render target of their own.
+  const PixelFormat color_format =
+      target_pixel_format.value_or(context.GetOffscreenColorFormat());
   impeller::RenderTarget target;
+  // Check `target_pixel_format` rather than `color_format` in order to keep
+  // MSAA for snapshots without a requested format.
+  // `PixelFormatSupportsMSAA` returns false whenever it's passed a format.
   if (context.GetContext()->GetCapabilities()->SupportsOffscreenMSAA() &&
       PixelFormatSupportsMSAA(target_pixel_format)) {
     target = render_target_allocator.CreateOffscreenMSAA(
@@ -1333,9 +1341,9 @@ std::shared_ptr<Texture> DisplayListToTexture(
             kDefaultColorAttachmentConfigMSAA,  // color_attachment_config
         std::nullopt,                           // stencil_attachment_config
         nullptr,                                // existing_color_msaa_texture
-        nullptr,             // existing_color_resolve_texture
-        nullptr,             // existing_depth_stencil_texture
-        target_pixel_format  // target_format
+        nullptr,      // existing_color_resolve_texture
+        nullptr,      // existing_depth_stencil_texture
+        color_format  // target_format
     );
   } else {
     target = render_target_allocator.CreateOffscreen(
@@ -1348,7 +1356,7 @@ std::shared_ptr<Texture> DisplayListToTexture(
         std::nullopt,                       // stencil_attachment_config
         nullptr,                            // existing_color_texture
         nullptr,                            // existing_depth_stencil_texture
-        target_pixel_format                 // target_format
+        color_format                        // target_format
     );
   }
   if (!target.IsValid()) {
@@ -1411,6 +1419,22 @@ bool RenderToTarget(ContentContext& context,
                     bool is_onscreen) {
   if (!render_target.IsValid()) {
     return false;
+  }
+
+  // Set the offscreen color format to the format of `render_target` in order
+  // to create the render targets of save layers/filters with the right format.
+  // 8-bit intermediate render targets clamp wide gamut colors.
+  // To blit the root layer to `render_target` (when it needs readback), both
+  // textures must have the same format.
+  //
+  // We can't do this on OpenGL ES, since it can only resolve multisampled
+  // render targets to the default color format.
+  if (context.GetContext()->GetBackendType() !=
+      Context::BackendType::kOpenGLES) {
+    const PixelFormat format = render_target.GetRenderTargetPixelFormat();
+    if (format != PixelFormat::kUnknown) {
+      context.SetOffscreenColorFormat(format);
+    }
   }
 
   FirstPassDispatcher collector(context, impeller::Matrix(), cull_rect);

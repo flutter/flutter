@@ -1034,6 +1034,65 @@ void main() {
     expect(generatedManifest, contains(emptyDependencies));
     expect(cocoaPodsPluginFramework, exists);
   }, skip: !platform.isMacOS); // [intended] Swift Package Manager only works on macos.
+
+  test('Build fails with guided error when plugin target is outside the package root', () async {
+    final Directory workingDirectory = fileSystem.systemTempDirectory.createTempSync(
+      'swift_package_manager_target_outside_package_root.',
+    );
+    final String workingDirectoryPath = workingDirectory.path;
+
+    addTearDown(() async {
+      await SwiftPackageManagerUtils.disableSwiftPackageManager(flutterBin, workingDirectoryPath);
+      ErrorHandlingFileSystem.deleteIfExists(workingDirectory, recursive: true);
+    });
+
+    await SwiftPackageManagerUtils.enableSwiftPackageManager(flutterBin, workingDirectoryPath);
+
+    final String appDirectoryPath = await SwiftPackageManagerUtils.createApp(
+      flutterBin,
+      workingDirectoryPath,
+      platform: 'ios',
+      usesSwiftPackageManager: true,
+      options: <String>['--platforms=ios'],
+    );
+
+    // Create a plugin whose Package.swift target uses `path: "../Classes"`.
+    final SwiftPackageManagerPlugin plugin = await SwiftPackageManagerUtils.createPlugin(
+      flutterBin,
+      workingDirectoryPath,
+      platform: 'ios',
+      usesSwiftPackageManager: true,
+    );
+    // SwiftPM validates that a target's path is inside the package root before checking that the
+    // path exists, so only the manifest needs to change.
+    // See https://github.com/flutter/flutter/issues/184021.
+    final File manifest = fileSystem
+        .directory(plugin.pluginPath)
+        .childDirectory('ios')
+        .childDirectory(plugin.pluginName)
+        .childFile('Package.swift');
+    final String manifestContent = manifest.readAsStringSync();
+    final String updatedManifestContent = manifestContent.replaceFirst(
+      '            resources: [',
+      '            path: "../Classes",\n            resources: [',
+    );
+    expect(updatedManifestContent, isNot(manifestContent));
+    manifest.writeAsStringSync(updatedManifestContent);
+
+    SwiftPackageManagerUtils.addDependency(appDirectoryPath: appDirectoryPath, plugin: plugin);
+
+    await SwiftPackageManagerUtils.buildApp(
+      flutterBin,
+      appDirectoryPath,
+      options: <String>['ios', '--config-only', '-v'],
+      expectFailure: true,
+      expectedLines: <Pattern>[
+        "target '${plugin.pluginName}' in package '${plugin.pluginName}' is outside the package root",
+        'Flutter plugin "${plugin.pluginName}" has an incorrectly configured Package.swift file:',
+        'target "${plugin.pluginName}" uses a path outside of the package root.',
+      ],
+    );
+  }, skip: !platform.isMacOS); // [intended] Swift Package Manager only works on macos.
 }
 
 void validateFrameworkConfiguration(Directory buildDir, String configuration, String platformName) {

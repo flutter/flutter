@@ -18,7 +18,6 @@ import 'package:flutter_tools/src/build_system/build_system.dart';
 import 'package:flutter_tools/src/compile.dart';
 import 'package:flutter_tools/src/devfs.dart';
 import 'package:flutter_tools/src/device.dart';
-import 'package:flutter_tools/src/isolated/build_targets.dart';
 import 'package:flutter_tools/src/isolated/devfs_web.dart';
 import 'package:flutter_tools/src/isolated/web_flutter_device.dart';
 import 'package:flutter_tools/src/resident_runner.dart';
@@ -35,10 +34,10 @@ import 'package:vm_service/vm_service.dart' as vm_service;
 
 import '../src/common.dart';
 import '../src/fake_vm_services.dart';
-import '../src/fakes.dart' show FakeFlutterVersion, FakeStopwatchFactory, TestFeatureFlags;
+import '../src/fakes.dart' show FakeFlutterVersion, FakeStopwatchFactory;
 import '../src/package_config.dart';
 import '../src/test_build_system.dart';
-import 'resident_runner_helpers.dart' show fakeVM, listViews;
+import 'resident_runner_helpers.dart' show TestResidentRunnerContext, fakeVM, listViews;
 import 'web_flutter_device_test_helpers.dart';
 
 const _kDefaultWsUri = 'ws://127.0.0.1/abcd/';
@@ -144,19 +143,18 @@ void main() {
     );
     final runner = HotRunner(
       <FlutterDevice>[harness.webDevice],
-      analytics: fakeAnalytics,
-      applicationPackageFactory: harness.packageFactory,
-      assetBundleFactory: assetBundleFactory ?? harness.assetBundleFactory,
-      buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-      buildTargets: const BuildTargetsImpl(),
+      context: TestResidentRunnerContext(
+        analytics: fakeAnalytics,
+        applicationPackageFactory: harness.packageFactory,
+        assetBundleFactory: assetBundleFactory ?? harness.assetBundleFactory,
+        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
+        toolContext: harness.toolContext,
+      ),
       debuggingOptions: options,
-      featureFlags: TestFeatureFlags(),
       projectRootPath: projectRootPath,
       stayResident: stayResident,
       stopwatchFactory: FakeStopwatchFactory(),
       target: target ?? fileSystem.path.join('lib', 'main.dart'),
-      toolContext: harness.toolContext,
-      xcode: null,
     );
     return (runner, harness.webDevice);
   }
