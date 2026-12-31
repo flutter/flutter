@@ -241,9 +241,9 @@ const Duration _samplingInterval = Duration(microseconds: 16667);
 ///
 /// When a [PointerDownEvent] is received by the [GestureBinding] (from
 /// [PlatformDispatcher.onPointerDataPacket], as interpreted by the
-/// [PointerEventConverter]), a [hitTest] is performed to determine which
+/// [PointerEventConverter]), a [hitTestInView] is performed to determine which
 /// [HitTestTarget] nodes are affected. (Other bindings are expected to
-/// implement [hitTest] to defer to [HitTestable] objects. For example, the
+/// implement [hitTestInView] to defer to [HitTestable] objects. For example, the
 /// rendering layer defers to the [RenderView] and the rest of the render object
 /// hierarchy.)
 ///
@@ -386,7 +386,7 @@ mixin GestureBinding on BindingBase implements HitTestable, HitTestDispatcher, H
   /// This method sends the given event to [dispatchEvent] based on event types:
   ///
   ///  * [PointerDownEvent]s and [PointerSignalEvent]s are dispatched to the
-  ///    result of a new [hitTest].
+  ///    result of a new [hitTestInView].
   ///  * [PointerUpEvent]s and [PointerMoveEvent]s are dispatched to the result of hit test of the
   ///    preceding [PointerDownEvent]s.
   ///  * [PointerHoverEvent]s, [PointerAddedEvent]s, and [PointerRemovedEvent]s
@@ -455,15 +455,6 @@ mixin GestureBinding on BindingBase implements HitTestable, HitTestDispatcher, H
   @override // from HitTestable
   void hitTestInView(HitTestResult result, Offset position, int viewId) {
     result.add(HitTestEntry(this));
-  }
-
-  @override // from HitTestable
-  @Deprecated(
-    'Use hitTestInView and specify the view to hit test. '
-    'This feature was deprecated after v3.11.0-20.0.pre.',
-  )
-  void hitTest(HitTestResult result, Offset position) {
-    hitTestInView(result, position, platformDispatcher.implicitView!.viewId);
   }
 
   /// Dispatch an event to [pointerRouter] and the path of a hit test result.
