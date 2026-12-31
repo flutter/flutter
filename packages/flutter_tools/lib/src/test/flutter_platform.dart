@@ -13,6 +13,7 @@ import 'package:vm_service/vm_service.dart';
 
 import '../base/async_guard.dart';
 import '../base/common.dart';
+import '../base/error_handling_io.dart';
 import '../base/file_system.dart';
 import '../base/io.dart';
 import '../base/logger.dart';
@@ -587,6 +588,12 @@ class FlutterPlatform extends PlatformPlugin {
   ) async {
     final FlutterPlatformContext(:FileSystem fs, :Logger logger, :ShutdownHooks shutdownHooks) =
         _context;
+    if (shutdownHooks.isShuttingDown) {
+      // It's too late to add the hook that cleans up after the test.
+      logger.printTrace('test $ourTestCount: not starting $testPath, the tool is shutting down');
+      await testHarnessChannel.sink.close();
+      return null;
+    }
     logger.printTrace('test $ourTestCount: starting test $testPath');
 
     _AsyncError? outOfBandError; // error that we couldn't send to the harness that we need to send via our future
@@ -683,6 +690,11 @@ class FlutterPlatform extends PlatformPlugin {
           // For integration tests, we may still need to set up expression compilation service.
           initializeExpressionCompiler(mainDart);
         }
+      }
+
+      if (ranFinalizers) {
+        // The tool started to shut down while it was compiling the test.
+        return null;
       }
 
       logger.printTrace('test $ourTestCount: starting test device');
@@ -833,7 +845,7 @@ class FlutterPlatform extends PlatformPlugin {
     final Directory tempDir = fs.systemTempDirectory.createTempSync('flutter_test_listener.');
     finalizers.add(() async {
       logger.printTrace('test $ourTestCount: deleting temporary directory');
-      tempDir.deleteSync(recursive: true);
+      ErrorHandlingFileSystem.deleteIfExists(tempDir, recursive: true);
     });
 
     // Prepare the Dart file that will talk to us and start the test.

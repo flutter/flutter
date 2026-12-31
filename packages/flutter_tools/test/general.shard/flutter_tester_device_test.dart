@@ -3,6 +3,7 @@
 // found in the LICENSE file.
 
 import 'dart:async';
+import 'dart:io' as io;
 
 import 'package:file/memory.dart';
 import 'package:flutter_tools/src/artifacts.dart';
@@ -28,7 +29,7 @@ import 'package:vm_service/vm_service.dart' as vm_service;
 import '../src/common.dart';
 import '../src/fake_process_manager.dart';
 import '../src/fake_vm_services.dart';
-import '../src/fakes.dart';
+import '../src/fakes.dart' hide FakeProcess;
 
 void main() {
   late FakePlatform platform;
@@ -156,6 +157,38 @@ void main() {
     await device.start('example.dill');
 
     expect(processManager, hasNoRemainingExpectations);
+  });
+
+  test('kills a flutter_tester process that is still starting', () async {
+    final process = FakeProcess(exitCode: -9);
+    processManager = FakeProcessManager.list(<FakeCommand>[
+      FakeCommand(
+        command: const <String>[
+          '/',
+          '--disable-vm-service',
+          '--ipv6',
+          '--enable-checked-mode',
+          '--verify-entry-points',
+          '--enable-software-rendering',
+          '--skia-deterministic-rendering',
+          '--enable-dart-profiling',
+          '--non-interactive',
+          '--use-test-fonts',
+          '--disable-asset-fonts',
+          '--packages=.dart_tool/package_config.json',
+          'example.dill',
+        ],
+        process: process,
+      ),
+    ]);
+    device = createDevice();
+
+    final Future<void> started = device.start('example.dill');
+    final Future<void> killed = device.kill();
+    await started;
+    await killed;
+
+    expect(process.signals, <io.ProcessSignal>[io.ProcessSignal.sigkill]);
   });
 
   group('The FLUTTER_TEST environment variable is passed to the test process', () {
@@ -514,6 +547,9 @@ class TestFlutterTesterDevice extends FlutterTesterTestDevice {
 class FakeHttpServer extends Fake implements HttpServer {
   @override
   int get port => 0;
+
+  @override
+  Future<void> close({bool force = false}) async {}
 }
 
 class FakeFontConfigManager extends Fake implements FontConfigManager {

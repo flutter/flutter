@@ -76,6 +76,7 @@ class FlutterTesterTestDevice extends TestDevice {
   final _exitCode = Completer<int>();
 
   Process? _process;
+  var _killed = false;
   HttpServer? _server;
   DevtoolsLauncher? _devToolsLauncher;
 
@@ -163,6 +164,10 @@ class FlutterTesterTestDevice extends TestDevice {
       'test $id: Starting flutter_tester process with command=$command, environment=$environment',
     );
     _process = await processManager.start(command, environment: environment);
+    if (_killed) {
+      // There was no process yet when [kill] was called.
+      _process!.kill(io.ProcessSignal.sigkill);
+    }
 
     // Unawaited to update state.
     unawaited(
@@ -247,6 +252,7 @@ class FlutterTesterTestDevice extends TestDevice {
   Future<void> kill() async {
     final Logger logger = _context.logger;
     logger.printTrace('test $id: Terminating flutter_tester process');
+    _killed = true;
     _process?.kill(io.ProcessSignal.sigkill);
 
     logger.printTrace('test $id: Shutting down DevTools server');
