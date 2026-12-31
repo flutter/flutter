@@ -8,6 +8,8 @@
 /// @docImport 'package:flutter/widgets.dart';
 library;
 
+import 'dart:collection';
+import 'dart:math' as math;
 import 'dart:ui'
     as ui
     show Locale, LocaleStringAttribute, ParagraphBuilder, SpellOutStringAttribute, StringAttribute;
@@ -18,11 +20,15 @@ import 'package:flutter/services.dart';
 
 import 'basic_types.dart';
 import 'inline_span.dart';
+import 'text_attribute.dart';
 import 'text_painter.dart';
 import 'text_scaler.dart';
+import 'text_style.dart';
 
 // Examples can assume:
 // late TextSpan myTextSpan;
+// late TextStyle baseStyle;
+// late TextStyle yellowBackground;
 
 /// An immutable span of text.
 ///
@@ -454,6 +460,237 @@ class TextSpan extends InlineSpan implements HitTestTarget, MouseTrackerAnnotati
     assert(localOffset >= 0);
     offset.increment(text.length);
     return localOffset < text.length ? text.codeUnitAt(localOffset) : null;
+  }
+
+  /// Splits the [text] of this span where the styles of the attributes
+  /// change, and applies the attributes to the [children].
+  ///
+  /// Tree structure and style inheritance are preserved: a touched [TextSpan]
+  /// becomes a textless parent whose children are its text pieces followed by
+  /// its original children. Adjacent text whose merged style is equal stays in
+  /// one piece.
+  ///
+  /// For example, applying `TextRange(start: 3, end: 5)` with
+  /// `yellowBackground` to:
+  ///
+  /// ```dart
+  /// TextSpan(
+  ///   text: 'hello ',
+  ///   style: baseStyle,
+  ///   children: <InlineSpan>[TextSpan(text: 'world')],
+  /// )
+  /// ```
+  ///
+  /// produces:
+  ///
+  /// ```dart
+  /// TextSpan(
+  ///   style: baseStyle,
+  ///   children: <InlineSpan>[
+  ///     TextSpan(text: 'hel'),
+  ///     TextSpan(text: 'lo', style: yellowBackground),
+  ///     TextSpan(text: ' '),
+  ///     TextSpan(text: 'world'), // kept by identity
+  ///   ],
+  /// )
+  /// ```
+  ///
+  /// The [mouseCursor] is copied to each piece (it is not inherited). Rebuilt
+  /// spans and pieces are plain [TextSpan]s, even for subclasses. A subclass
+  /// that has to keep its type overrides this method.
+  ///
+  /// A span with a [recognizer], [onEnter], [onExit], [semanticsLabel], or
+  /// [semanticsIdentifier] is currently skipped (left unchanged) because
+  /// [TextSpan] does not yet support these properties on a parent span for its
+  /// children; see https://github.com/flutter/flutter/issues/197907 and
+  /// https://github.com/flutter/flutter/issues/197960. Its children are still
+  /// visited.
+  @override
+  InlineSpan applyAttributesVisitor(List<TextAttribute> attributes, Accumulator offset) {
+    // The largest end offset. Nothing at or after it can be touched.
+    var maxEnd = 0;
+    for (final attribute in attributes) {
+      if (_canApply(attribute)) {
+        maxEnd = math.max(maxEnd, attribute.range.end);
+      }
+    }
+    if (offset.value >= maxEnd) {
+      // Every attribute has ended, so the rest of the tree is untouched.
+      // The offset is not needed (and not advanced) from here on.
+      return this;
+    }
+
+    List<InlineSpan>? pieces;
+    final String? text = this.text;
+    if (text != null && text.isNotEmpty) {
+      pieces = _splitByAttributes(text, offset.value, attributes);
+      offset.increment(text.length);
+    }
+
+    List<InlineSpan>? newChildren;
+    final List<InlineSpan>? children = this.children;
+    if (children != null) {
+      for (var i = 0; i < children.length; i += 1) {
+        if (offset.value >= maxEnd) {
+          // The remaining children are untouched.
+          newChildren?.addAll(children.skip(i));
+          break;
+        }
+        final InlineSpan child = children[i];
+        final InlineSpan result = child.applyAttributesVisitor(attributes, offset);
+        if (newChildren == null && !identical(result, child)) {
+          // Avoid sublist: children may be a List<TextSpan>.
+          newChildren = <InlineSpan>[...children.take(i)];
+        }
+        newChildren?.add(result);
+      }
+    }
+
+    if (pieces == null && newChildren == null) {
+      return this;
+    }
+    if (pieces == null) {
+      return TextSpan(
+        text: text,
+        children: newChildren,
+        style: style,
+        recognizer: recognizer,
+        mouseCursor: mouseCursor,
+        onEnter: onEnter,
+        onExit: onExit,
+        semanticsLabel: semanticsLabel,
+        semanticsIdentifier: semanticsIdentifier,
+        locale: locale,
+        spellOut: spellOut,
+      );
+    }
+    // Inherited properties stay on the parent; non-inherited ones move to pieces.
+    return TextSpan(
+      style: style,
+      locale: locale,
+      spellOut: spellOut,
+      children: <InlineSpan>[...pieces, ...?(newChildren ?? children)],
+    );
+  }
+
+  // Whether `attribute` changes the text in its range.
+  static bool _canApply(TextAttribute attribute) {
+    final TextRange range = attribute.range;
+    return attribute.style != null && range.isValid && range.isNormalized && !range.isCollapsed;
+  }
+
+  // Splits `text` (which starts at `start` in the plain text of the tree) into
+  // attributed pieces, or returns null if no attribute touches it.
+  List<InlineSpan>? _splitByAttributes(String text, int start, List<TextAttribute> attributes) {
+    // TODO(hannah-hyj): Because of a limitation in TextSpan, these spans are
+    // currently skipped. Support them (split and keep these properties on a
+    // parent TextSpan) once https://github.com/flutter/flutter/issues/197907
+    // (label, identifier) and https://github.com/flutter/flutter/issues/197960
+    // (recognizer, hover) land.
+    if (_isOneUnit) {
+      return null;
+    }
+    final int end = start + text.length;
+    // The attributes that cover some of the text, in list order.
+    final overlapping = <TextAttribute>[];
+    for (final attribute in attributes) {
+      final TextRange range = attribute.range;
+      if (_canApply(attribute) && range.start < end && range.end > start) {
+        overlapping.add(attribute);
+      }
+    }
+    if (overlapping.isEmpty) {
+      return null;
+    }
+
+    // Sweep the text from start to end. Indices into [overlapping], sorted by
+    // where each attribute starts and ends in the text, give the offsets where
+    // the set of active attributes changes.
+    int startOf(int index) => math.max(overlapping[index].range.start, start);
+    int endOf(int index) => math.min(overlapping[index].range.end, end);
+    final byStart = List<int>.generate(overlapping.length, (int index) => index)
+      ..sort((int a, int b) => startOf(a).compareTo(startOf(b)));
+    final byEnd = List<int>.generate(overlapping.length, (int index) => index)
+      ..sort((int a, int b) => endOf(a).compareTo(endOf(b)));
+    var nextStart = 0;
+    var nextEnd = 0;
+    // The attributes that cover the current offset, in list order.
+    final active = SplayTreeSet<int>();
+    TextStyle? activeStyle;
+    var activeStyleIsValid = true;
+
+    final pieces = <InlineSpan>[];
+    // The piece being built: it starts at pieceStart and has pieceStyle.
+    var pieceStart = start;
+    TextStyle? pieceStyle;
+    void addPiece(int pieceEnd) {
+      pieces.add(
+        TextSpan(
+          text: text.substring(pieceStart - start, pieceEnd - start),
+          style: pieceStyle,
+          mouseCursor: mouseCursor,
+        ),
+      );
+    }
+
+    var offset = start;
+    while (offset < end) {
+      while (nextEnd < byEnd.length && endOf(byEnd[nextEnd]) <= offset) {
+        active.remove(byEnd[nextEnd]);
+        activeStyleIsValid = false;
+        nextEnd += 1;
+      }
+      while (nextStart < byStart.length && startOf(byStart[nextStart]) <= offset) {
+        active.add(byStart[nextStart]);
+        activeStyleIsValid = false;
+        nextStart += 1;
+      }
+      if (!activeStyleIsValid) {
+        // Later attributes win where two of them set the same property.
+        // [TextStyle.inherit] is ignored, as it is for the style of a child
+        // span: a later style never drops the properties of an earlier one.
+        activeStyle = null;
+        for (final index in active) {
+          final TextStyle style = overlapping[index].style!;
+          activeStyle = activeStyle == null
+              ? style
+              : activeStyle.mergeOverriding(style.inherit ? style : style.copyWith(inherit: true));
+        }
+        activeStyleIsValid = true;
+      }
+      // Adjacent runs with an equal merged style (for example an attribute
+      // that is fully shadowed by a later one) stay in one piece, so the tree
+      // only changes where the effective style changes.
+      if (offset == start) {
+        pieceStyle = activeStyle;
+      } else if (activeStyle != pieceStyle) {
+        addPiece(offset);
+        pieceStart = offset;
+        pieceStyle = activeStyle;
+      }
+      // The next offset where the active attributes change.
+      var next = end;
+      if (nextStart < byStart.length) {
+        next = math.min(next, startOf(byStart[nextStart]));
+      }
+      if (nextEnd < byEnd.length) {
+        next = math.min(next, endOf(byEnd[nextEnd]));
+      }
+      offset = next;
+    }
+    addPiece(end);
+    return pieces;
+  }
+
+  // Whether this span has a property that cannot be split across text pieces:
+  // a recognizer, a hover callback, a semantics label or a semantics
+  // identifier.
+  bool get _isOneUnit {
+    return recognizer != null ||
+        onEnter != null ||
+        onExit != null ||
+        semanticsLabel != null ||
+        semanticsIdentifier != null;
   }
 
   /// In debug mode, throws an exception if the object is not in a valid
