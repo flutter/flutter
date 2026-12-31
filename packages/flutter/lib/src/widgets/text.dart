@@ -826,9 +826,7 @@ class Text extends StatelessWidget {
     super.debugFillProperties(properties);
     properties.add(StringProperty('data', data, showName: false));
     if (textSpan != null) {
-      properties.add(
-        textSpan!.toDiagnosticsNode(name: 'textSpan', style: DiagnosticsTreeStyle.transition),
-      );
+      properties.add(_InlineSpanProperty('textSpan', textSpan));
     }
     style?.debugFillProperties(properties);
     properties.add(EnumProperty<TextAlign>('textAlign', textAlign, defaultValue: null));
@@ -1482,5 +1480,86 @@ class _OverridingTextStyleTextSpanUtils {
       locale: textSpan.locale,
       spellOut: textSpan.spellOut,
     );
+  }
+}
+
+/// A property for the [InlineSpan] of a [Text.rich] widget.
+///
+/// When the parent breaks its properties onto separate lines, the whole span
+/// tree is shown. Otherwise, the span tree is described on a single line as a
+/// list in which each [TextSpan] with text contributes its quoted text and any
+/// other span, such as a [WidgetSpan], contributes its type name. For example,
+/// a [TextSpan] with the text `'Hello '` and a child [TextSpan] with the text
+/// `'world'` is described as `["Hello ", "world"]`.
+///
+/// The children of the span are exposed through [getChildren] so that tools
+/// that inspect the diagnostics tree, such as DevTools, can still expand it.
+class _InlineSpanProperty extends DiagnosticsProperty<InlineSpan> {
+  _InlineSpanProperty(String super.name, super.value);
+
+  @override
+  String valueToString({TextTreeConfiguration? parentConfiguration}) {
+    final InlineSpan? span = value;
+    if (span == null) {
+      return super.valueToString(parentConfiguration: parentConfiguration);
+    }
+    if (parentConfiguration != null && parentConfiguration.lineBreakProperties) {
+      return span.toStringDeep().trimRight();
+    }
+    final segments = <String>[];
+    span.visitChildren((InlineSpan span) {
+      if (span is TextSpan) {
+        final String? text = span.text;
+        if (text != null) {
+          segments.add(_quote(text));
+        }
+      } else {
+        segments.add(objectRuntimeType(span, 'InlineSpan'));
+      }
+      return true;
+    });
+    return '[${segments.join(', ')}]';
+  }
+
+  static final RegExp _charactersToEscape = RegExp(r'[\\"\x00-\x1F\x7F\u2028\u2029]');
+
+  // Quotes `text` so that it stays on a single line and the boundaries between
+  // spans are unambiguous: backslashes, quotes and control characters are
+  // escaped.
+  static String _quote(String text) {
+    final String escaped = text.replaceAllMapped(_charactersToEscape, (Match match) {
+      final int codeUnit = match[0]!.codeUnitAt(0);
+      return switch (codeUnit) {
+        0x5C => r'\\',
+        0x22 => r'\"',
+        0x0A => r'\n',
+        0x0D => r'\r',
+        0x09 => r'\t',
+        _ => '\\u${codeUnit.toRadixString(16).toUpperCase().padLeft(4, '0')}',
+      };
+    });
+    return '"$escaped"';
+  }
+
+  @override
+  List<DiagnosticsNode> getChildren() =>
+      value?.toDiagnosticsNode().getChildren() ?? const <DiagnosticsNode>[];
+
+  @override
+  Map<String, Object?> toJsonMap(DiagnosticsSerializationDelegate delegate) {
+    final Map<String, Object?> json = super.toJsonMap(delegate);
+    assert(() {
+      // When property values are expanded, DiagnosticsProperty serializes this
+      // node with a subtree depth of 0, which drops the children of the span.
+      if (delegate.subtreeDepth > 0 && !json.containsKey('children')) {
+        json['children'] = DiagnosticsNode.toJsonList(
+          delegate.filterChildren(getChildren(), this),
+          this,
+          delegate,
+        );
+      }
+      return true;
+    }());
+    return json;
   }
 }
