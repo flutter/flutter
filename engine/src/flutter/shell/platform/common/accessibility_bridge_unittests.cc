@@ -874,15 +874,19 @@ TEST(AccessibilityBridgeTest, IsSelectedAttribute) {
   auto delegate1 = bridge->GetFlutterPlatformNodeDelegateFromID(1).lock();
   auto delegate2 = bridge->GetFlutterPlatformNodeDelegateFromID(2).lock();
 
-  // For kFlutterTristateNone, selected should be false.
-  EXPECT_FALSE(delegate0->GetData().GetBoolAttribute(
+  // For kFlutterTristateNone, the attribute should be absent. The mere presence
+  // of the attribute, even if false, makes the node selectable.
+  EXPECT_FALSE(delegate0->GetData().HasBoolAttribute(
       ax::mojom::BoolAttribute::kSelected));
+  EXPECT_FALSE(delegate0->GetData().IsSelectable());
   // For kFlutterTristateTrue, selected should be true.
   EXPECT_TRUE(delegate1->GetData().GetBoolAttribute(
       ax::mojom::BoolAttribute::kSelected));
-  // For kFlutterTristateFalse, selected should be false.
+  EXPECT_TRUE(delegate1->GetData().IsSelectable());
+  // For kFlutterTristateFalse, selected should be present and false.
   EXPECT_FALSE(delegate2->GetData().GetBoolAttribute(
       ax::mojom::BoolAttribute::kSelected));
+  EXPECT_TRUE(delegate2->GetData().IsSelectable());
 }
 
 }  // namespace testing
