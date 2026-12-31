@@ -824,41 +824,71 @@ class DefaultTextEditingShortcuts extends StatelessWidget {
   };
 
   // Web handles its text selection natively and doesn't use any of these
-  // shortcuts in Flutter.
-  static final Map<ShortcutActivator, Intent> _webDisablingTextShortcuts =
-      <ShortcutActivator, Intent>{
-        for (final bool pressShift in const <bool>[true, false]) ...<SingleActivator, Intent>{
-          SingleActivator(LogicalKeyboardKey.backspace, shift: pressShift):
-              const DoNothingAndStopPropagationTextIntent(),
-          SingleActivator(LogicalKeyboardKey.delete, shift: pressShift):
-              const DoNothingAndStopPropagationTextIntent(),
+  // shortcuts in Flutter, except for the soft-line delete chords of the
+  // platform: the browser would run its soft-line delete on the hidden
+  // textarea, whose soft wraps can differ from the painted line breaks,
+  // deleting the wrong range. Those chords dispatch
+  // [DeleteToLineBreakIntent] instead so that deletion stops at the painted
+  // line break. See https://github.com/flutter/flutter/issues/199622.
+  static Map<ShortcutActivator, Intent> _webDisablingTextShortcutsFor(TargetPlatform platform) {
+    final bool handleMetaBackspace =
+        platform == TargetPlatform.macOS || platform == TargetPlatform.iOS;
+    final handleControlShiftBackspace = platform == TargetPlatform.linux;
+    final handleAltDeletes = platform == TargetPlatform.android;
+    return <ShortcutActivator, Intent>{
+      for (final bool pressShift in const <bool>[true, false]) ...<SingleActivator, Intent>{
+        SingleActivator(LogicalKeyboardKey.backspace, shift: pressShift):
+            const DoNothingAndStopPropagationTextIntent(),
+        SingleActivator(LogicalKeyboardKey.delete, shift: pressShift):
+            const DoNothingAndStopPropagationTextIntent(),
+        if (!handleAltDeletes || pressShift)
           SingleActivator(LogicalKeyboardKey.backspace, alt: true, shift: pressShift):
               const DoNothingAndStopPropagationTextIntent(),
+        if (!handleAltDeletes || pressShift)
           SingleActivator(LogicalKeyboardKey.delete, alt: true, shift: pressShift):
               const DoNothingAndStopPropagationTextIntent(),
+        if (!handleControlShiftBackspace || !pressShift)
           SingleActivator(LogicalKeyboardKey.backspace, control: true, shift: pressShift):
               const DoNothingAndStopPropagationTextIntent(),
-          SingleActivator(LogicalKeyboardKey.delete, control: true, shift: pressShift):
-              const DoNothingAndStopPropagationTextIntent(),
+        SingleActivator(LogicalKeyboardKey.delete, control: true, shift: pressShift):
+            const DoNothingAndStopPropagationTextIntent(),
+        if (!handleMetaBackspace)
           SingleActivator(LogicalKeyboardKey.backspace, meta: true, shift: pressShift):
               const DoNothingAndStopPropagationTextIntent(),
-          SingleActivator(LogicalKeyboardKey.delete, meta: true, shift: pressShift):
-              const DoNothingAndStopPropagationTextIntent(),
-        },
-        ..._commonDisablingTextShortcuts,
-        for (final ShortcutActivator activator in _clipboardShortcuts.keys)
-          activator as SingleActivator: const DoNothingAndStopPropagationTextIntent(),
-        const SingleActivator(LogicalKeyboardKey.keyX, meta: true):
+        SingleActivator(LogicalKeyboardKey.delete, meta: true, shift: pressShift):
             const DoNothingAndStopPropagationTextIntent(),
-        const SingleActivator(LogicalKeyboardKey.keyC, meta: true):
-            const DoNothingAndStopPropagationTextIntent(),
-        const SingleActivator(LogicalKeyboardKey.keyV, meta: true):
-            const DoNothingAndStopPropagationTextIntent(),
-        const SingleActivator(LogicalKeyboardKey.keyA, control: true):
-            const DoNothingAndStopPropagationTextIntent(),
-        const SingleActivator(LogicalKeyboardKey.keyA, meta: true):
-            const DoNothingAndStopPropagationTextIntent(),
-      };
+      },
+      if (handleMetaBackspace) ...<SingleActivator, Intent>{
+        const SingleActivator(LogicalKeyboardKey.backspace, meta: true):
+            const DeleteToLineBreakIntent(forward: false),
+        const SingleActivator(LogicalKeyboardKey.backspace, meta: true, shift: true):
+            const DeleteToLineBreakIntent(forward: false),
+      },
+      if (handleControlShiftBackspace)
+        const SingleActivator(LogicalKeyboardKey.backspace, control: true, shift: true):
+            const DeleteToLineBreakIntent(forward: false),
+      if (handleAltDeletes) ...<SingleActivator, Intent>{
+        const SingleActivator(LogicalKeyboardKey.backspace, alt: true):
+            const DeleteToLineBreakIntent(forward: false),
+        const SingleActivator(LogicalKeyboardKey.delete, alt: true): const DeleteToLineBreakIntent(
+          forward: true,
+        ),
+      },
+      ..._commonDisablingTextShortcuts,
+      for (final ShortcutActivator activator in _clipboardShortcuts.keys)
+        activator as SingleActivator: const DoNothingAndStopPropagationTextIntent(),
+      const SingleActivator(LogicalKeyboardKey.keyX, meta: true):
+          const DoNothingAndStopPropagationTextIntent(),
+      const SingleActivator(LogicalKeyboardKey.keyC, meta: true):
+          const DoNothingAndStopPropagationTextIntent(),
+      const SingleActivator(LogicalKeyboardKey.keyV, meta: true):
+          const DoNothingAndStopPropagationTextIntent(),
+      const SingleActivator(LogicalKeyboardKey.keyA, control: true):
+          const DoNothingAndStopPropagationTextIntent(),
+      const SingleActivator(LogicalKeyboardKey.keyA, meta: true):
+          const DoNothingAndStopPropagationTextIntent(),
+    };
+  }
 
   static const Map<ShortcutActivator, Intent> _commonDisablingTextShortcuts =
       <ShortcutActivator, Intent>{
@@ -974,7 +1004,7 @@ class DefaultTextEditingShortcuts extends StatelessWidget {
       switch (defaultTargetPlatform) {
         case TargetPlatform.linux:
           return <ShortcutActivator, Intent>{
-            ..._webDisablingTextShortcuts,
+            ..._webDisablingTextShortcutsFor(defaultTargetPlatform),
             for (final ShortcutActivator activator in _linuxNumpadShortcuts.keys)
               activator as SingleActivator: const DoNothingAndStopPropagationTextIntent(),
           };
@@ -983,7 +1013,7 @@ class DefaultTextEditingShortcuts extends StatelessWidget {
         case TargetPlatform.windows:
         case TargetPlatform.iOS:
         case TargetPlatform.macOS:
-          return _webDisablingTextShortcuts;
+          return _webDisablingTextShortcutsFor(defaultTargetPlatform);
       }
     }
     switch (defaultTargetPlatform) {
