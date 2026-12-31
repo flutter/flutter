@@ -605,10 +605,15 @@ double PlatformViewAndroid::GetScaledFontSize(double unscaled_font_size,
 
 bool PlatformViewAndroid::IsSurfaceControlEnabled() const {
   // This needs to know if we're actually using HCPP.
-  return android_meets_hcpp_criteria_ &&
-         android_context_->RenderingApi() ==
-             AndroidRenderingAPI::kImpellerVulkan &&
-         impeller::ContextVK::Cast(*android_context_->GetImpellerContext())
+  if (!android_meets_hcpp_criteria_ ||
+      android_context_->RenderingApi() !=
+          AndroidRenderingAPI::kImpellerVulkan) {
+    return false;
+  }
+  const std::shared_ptr<impeller::Context> impeller_context =
+      android_context_->GetImpellerContext();
+  return impeller_context != nullptr &&
+         impeller::ContextVK::Cast(*impeller_context)
              .GetShouldEnableSurfaceControlSwapchain();
 }
 

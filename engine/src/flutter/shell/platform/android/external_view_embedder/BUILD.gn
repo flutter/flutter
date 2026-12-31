@@ -43,6 +43,7 @@ executable("android_external_view_embedder_unittests") {
   sources = [
     "../surface/deferred_root_surface_unittests.cc",
     "external_view_embedder_unittests.cc",
+    "external_view_embedder_wrapper_unittests.cc",
     "surface_pool_unittests.cc",
   ]
 
@@ -50,6 +51,7 @@ executable("android_external_view_embedder_unittests") {
     ":external_view_embedder",
     ":external_view_embedder_fixtures",
     "//flutter/flow",
+    "//flutter/impeller/renderer/backend/vulkan:mock_vulkan",
     "//flutter/shell/gpu:gpu_surface_gl",
     "//flutter/shell/platform/android/jni:jni_mock",
     "//flutter/shell/platform/android/surface",
