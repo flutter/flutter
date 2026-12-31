@@ -675,7 +675,7 @@ void main() {
   });
 
   for (final (List<String> flags, bool expectedOmit) in <(List<String>, bool)>[
-    (<String>[], false),
+    (<String>[], true),
     (<String>['--deprecated-js-interop'], false),
     (<String>['--no-deprecated-js-interop'], true),
   ]) {
