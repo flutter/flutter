@@ -30,6 +30,7 @@ import org.gradle.process.ExecOperations
 import java.io.File
 import java.io.IOException
 import java.nio.charset.StandardCharsets
+import java.nio.file.InvalidPathException
 import java.util.Properties
 import com.android.build.api.dsl.BuildType as DslBuildType
 
@@ -50,16 +51,72 @@ object FlutterPluginUtils {
     internal const val PROP_LOCAL_ENGINE_BUILD_MODE = "local-engine-build-mode"
     internal const val PROP_TARGET_PLATFORM = "target-platform"
     internal const val PROP_DISABLE_ABI_FILTERING = "disable-abi-filtering"
+    internal const val PROP_ANDROID_CLI_PATH = "flutter.internal.androidCliPath"
+
+    // Legacy fallback for cmdline-tools < 23.
     internal const val PROP_SDK_MANAGER_PATH = "flutter.sdkManagerPath"
     internal const val PROP_ANDROID_SDK_ROOT = "flutter.androidSdkRoot"
     internal const val PROP_INSTALLED_NDK_VERSIONS = "flutter.installedNdkVersions"
     internal const val TASK_PRINT_NDK_VERSION = "printNdkVersion"
     internal const val NDK_VERSION_OUTPUT_PREFIX = "NdkVersion: "
 
+    private sealed interface NdkInstaller {
+        val toolName: String
+
+        fun installCommand(
+            androidSdkRoot: String,
+            ndkVersion: String
+        ): List<String>
+
+        data class AndroidCli(
+            val path: String
+        ) : NdkInstaller {
+            override val toolName: String = "Android CLI"
+
+            override fun installCommand(
+                androidSdkRoot: String,
+                ndkVersion: String
+            ): List<String> =
+                listOf(
+                    path,
+                    "--no-metrics",
+                    "--sdk=$androidSdkRoot",
+                    "sdk",
+                    "install",
+                    "ndk/$ndkVersion"
+                )
+        }
+
+        // Legacy fallback for cmdline-tools < 23. Delete when dropping sdkmanager support.
+        data class LegacySdkManager(
+            val path: String
+        ) : NdkInstaller {
+            override val toolName: String = "Android sdkmanager"
+
+            override fun installCommand(
+                androidSdkRoot: String,
+                ndkVersion: String
+            ): List<String> {
+                // cmd.exe splits unquoted batch file arguments at ';', and Java does not
+                // quote arguments that contain one, so quote the package for sdkmanager.bat.
+                val isBatchFile =
+                    path.endsWith(".bat", ignoreCase = true) ||
+                        path.endsWith(".cmd", ignoreCase = true)
+                val ndkPackage = "ndk;$ndkVersion"
+                return listOf(
+                    path,
+                    "--sdk_root=$androidSdkRoot",
+                    "--install",
+                    if (isBatchFile) "\"$ndkPackage\"" else ndkPackage
+                )
+            }
+        }
+    }
+
     private data class ToolNdkProvisioningProperties(
         val androidSdkRoot: String,
         val installedNdkVersions: Set<String>,
-        val sdkManagerPath: String?
+        val installer: NdkInstaller?
     )
 
     internal const val PROP_FORCE_VERSION_CODE_IGNORING_ABI = "force-version-code-ignoring-abi"
@@ -841,7 +898,7 @@ object FlutterPluginUtils {
                     return@finalizeDsl
                 }
                 if (
-                    toolNdkProvisioningProperties.sdkManagerPath == null ||
+                    toolNdkProvisioningProperties.installer == null ||
                     gradleProject.gradle.startParameter.isOffline
                 ) {
                     configureSyntheticExternalNativeBuildFallback(
@@ -871,8 +928,28 @@ object FlutterPluginUtils {
         )
     }
 
+    private fun normalizeCliSdkRoot(rawRoot: String): String? {
+        // Older Android CLI releases crash in Unzipper when --sdk contains `.` or `..`.
+        // Resolve the real path whenever `..` appears (including via the JVM working directory)
+        // so symlink/.. preserves OS semantics and dangling, missing, or unsearchable paths
+        // return null rather than collapsing lexically. Benign symlinks without `..` (such as
+        // /var on macOS) are left untouched.
+        val absFile = File(rawRoot).absoluteFile
+        if (absFile.path.split('/', '\\').contains("..")) {
+            return try {
+                absFile.toPath().toRealPath().toString()
+            } catch (_: IOException) {
+                null
+            } catch (_: InvalidPathException) {
+                null
+            }
+        }
+        return absFile.normalize().path
+    }
+
     private fun getToolNdkProvisioningProperties(project: Project): ToolNdkProvisioningProperties? {
-        val androidSdkRoot = project.findProperty(PROP_ANDROID_SDK_ROOT)?.toString() ?: return null
+        val rawAndroidSdkRoot =
+            project.findProperty(PROP_ANDROID_SDK_ROOT)?.toString()?.takeIf { it.isNotBlank() } ?: return null
         val installedNdkVersions =
             project
                 .findProperty(PROP_INSTALLED_NDK_VERSIONS)
@@ -881,11 +958,37 @@ object FlutterPluginUtils {
                 ?.map(String::trim)
                 ?.filter(String::isNotEmpty)
                 ?.toSet() ?: return null
-        val sdkManagerPath = project.findProperty(PROP_SDK_MANAGER_PATH)?.toString()
+        val androidCliPath =
+            project.findProperty(PROP_ANDROID_CLI_PATH)?.toString()?.takeIf { it.isNotBlank() }
+        var installer: NdkInstaller? =
+            if (androidCliPath != null) {
+                NdkInstaller.AndroidCli(androidCliPath)
+            } else {
+                project
+                    .findProperty(PROP_SDK_MANAGER_PATH)
+                    ?.toString()
+                    ?.takeIf { it.isNotBlank() }
+                    ?.let(NdkInstaller::LegacySdkManager)
+            }
+        val androidSdkRoot =
+            if (installer is NdkInstaller.AndroidCli) {
+                val normalized = normalizeCliSdkRoot(rawAndroidSdkRoot)
+                if (normalized == null) {
+                    project.logger.info(
+                        "Skipping Android CLI NDK provisioning because SDK root could not be resolved: $rawAndroidSdkRoot"
+                    )
+                    installer = null
+                    rawAndroidSdkRoot
+                } else {
+                    normalized
+                }
+            } else {
+                rawAndroidSdkRoot
+            }
         return ToolNdkProvisioningProperties(
             androidSdkRoot = androidSdkRoot,
             installedNdkVersions = installedNdkVersions,
-            sdkManagerPath = sdkManagerPath
+            installer = installer
         )
     }
 
@@ -902,22 +1005,14 @@ object FlutterPluginUtils {
             return true
         }
 
-        val sdkManagerPath = toolNdkProvisioningProperties.sdkManagerPath ?: return false
-        // cmd.exe splits unquoted batch file arguments at ';', and Java does not
-        // quote arguments that contain one, so quote the package for sdkmanager.bat.
-        val isBatchFile =
-            sdkManagerPath.endsWith(".bat", ignoreCase = true) ||
-                sdkManagerPath.endsWith(".cmd", ignoreCase = true)
-        val ndkPackage = "ndk;$configuredNdkVersion"
+        val installer = toolNdkProvisioningProperties.installer ?: return false
         val execOps = gradleProject.serviceOf<ExecOperations>()
         execOps
             .exec {
                 commandLine(
-                    listOf(
-                        sdkManagerPath,
-                        "--sdk_root=${toolNdkProvisioningProperties.androidSdkRoot}",
-                        "--install",
-                        if (isBatchFile) "\"$ndkPackage\"" else ndkPackage
+                    installer.installCommand(
+                        androidSdkRoot = toolNdkProvisioningProperties.androidSdkRoot,
+                        ndkVersion = configuredNdkVersion
                     )
                 )
             }.assertNormalExitValue()
@@ -929,7 +1024,7 @@ object FlutterPluginUtils {
             )
         if (!installedNdkMarker.exists()) {
             throw GradleException(
-                "Android sdkmanager did not install NDK $configuredNdkVersion into ${toolNdkProvisioningProperties.androidSdkRoot}."
+                "${installer.toolName} did not install NDK $configuredNdkVersion into ${toolNdkProvisioningProperties.androidSdkRoot}."
             )
         }
         return true

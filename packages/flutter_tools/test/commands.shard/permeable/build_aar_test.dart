@@ -5,6 +5,7 @@
 import 'package:args/command_runner.dart';
 import 'package:file/memory.dart';
 import 'package:flutter_tools/src/android/android_builder.dart';
+import 'package:flutter_tools/src/android/android_cli.dart';
 import 'package:flutter_tools/src/android/android_sdk.dart';
 import 'package:flutter_tools/src/android/android_studio.dart';
 import 'package:flutter_tools/src/android/gradle.dart';
@@ -534,6 +535,177 @@ void main() {
       expect(processManager, hasNoRemainingExpectations);
     });
 
+    test('passes androidCliPath when set with readable base license', () async {
+      final String projectPath = await createModuleProject(tempDir);
+      final Directory sdkDir = tempDir.childDirectory('android-sdk-cli');
+      sdkDir.childDirectory('licenses').childFile('android-sdk-license')
+        ..createSync(recursive: true)
+        ..writeAsStringSync('hash\n');
+      final String cliPath = localFs.path.join(tempDir.path, 'bin', 'android');
+      final sdk = FakeAndroidSdk(sdkDir, androidCliPath: cliPath);
+
+      processManager.addCommand(
+        FakeCommand(
+          command: <String>[
+            gradlew,
+            '-I=${localFs.path.join(flutterRoot, 'packages', 'flutter_tools', 'gradle', 'aar_init_script.gradle')}',
+            '-Pflutter-root=$flutterRoot',
+            '-Poutput-dir=${localFs.path.join(tempDir.path, 'flutter_project', 'build', 'host')}',
+            '-Pis-plugin=false',
+            '-PbuildNumber=1.0',
+            '-q',
+            '-Ptarget=${localFs.path.join('lib', 'main.dart')}',
+            '-Pdart-defines=${encodeDartDefinesMap(<String, String>{
+              'FLUTTER_BUILD_NAME': '1.0.0',
+              'FLUTTER_BUILD_NUMBER': '1',
+              'FLUTTER_VERSION': '0.0.0', //
+              'FLUTTER_CHANNEL': 'master',
+              'FLUTTER_GIT_URL': 'https://github.com/flutter/flutter.git',
+              'FLUTTER_FRAMEWORK_REVISION': '11111',
+              'FLUTTER_ENGINE_REVISION': 'abcde',
+              'FLUTTER_DART_VERSION': '12',
+            })}',
+            '-Pdart-obfuscation=false',
+            '-Ptrack-widget-creation=true',
+            '-Ptree-shake-icons=true',
+            '-Penable-hcpp=false',
+            '-Pflutter.androidSdkRoot=${sdkDir.path}',
+            '-Pflutter.installedNdkVersions=',
+            '-Pflutter.internal.androidCliPath=$cliPath',
+            '-Ptarget-platform=android-arm,android-arm64,android-x64',
+            'assembleAarRelease',
+          ],
+          exitCode: 1,
+        ),
+      );
+
+      await expectLater(
+        () => runBuildAar(
+          projectPath,
+          androidSdk: sdk,
+          androidStudio: _FakeAndroidStudio(),
+          featureFlags: TestFeatureFlags(isIOSEnabled: false),
+          processManager: processManager,
+          projectFactory: FakeFlutterProjectFactory(tempDir),
+          arguments: <String>['--no-pub', '--no-debug', '--no-profile'],
+        ),
+        throwsToolExit(message: 'Gradle task assembleAarRelease failed with exit code 1'),
+      );
+      expect(processManager, hasNoRemainingExpectations);
+    });
+
+    test('passes sdkManagerPath fallback when androidCliPath is null', () async {
+      final String projectPath = await createModuleProject(tempDir);
+      final Directory sdkDir = tempDir.childDirectory('android-sdk-legacy')
+        ..createSync(recursive: true);
+      final String sdkManager = localFs.path.join(tempDir.path, 'bin', 'sdkmanager');
+      final sdk = FakeAndroidSdk(sdkDir, sdkManagerPath: sdkManager);
+
+      processManager.addCommand(
+        FakeCommand(
+          command: <String>[
+            gradlew,
+            '-I=${localFs.path.join(flutterRoot, 'packages', 'flutter_tools', 'gradle', 'aar_init_script.gradle')}',
+            '-Pflutter-root=$flutterRoot',
+            '-Poutput-dir=${localFs.path.join(tempDir.path, 'flutter_project', 'build', 'host')}',
+            '-Pis-plugin=false',
+            '-PbuildNumber=1.0',
+            '-q',
+            '-Ptarget=${localFs.path.join('lib', 'main.dart')}',
+            '-Pdart-defines=${encodeDartDefinesMap(<String, String>{
+              'FLUTTER_BUILD_NAME': '1.0.0',
+              'FLUTTER_BUILD_NUMBER': '1',
+              'FLUTTER_VERSION': '0.0.0', //
+              'FLUTTER_CHANNEL': 'master',
+              'FLUTTER_GIT_URL': 'https://github.com/flutter/flutter.git',
+              'FLUTTER_FRAMEWORK_REVISION': '11111',
+              'FLUTTER_ENGINE_REVISION': 'abcde',
+              'FLUTTER_DART_VERSION': '12',
+            })}',
+            '-Pdart-obfuscation=false',
+            '-Ptrack-widget-creation=true',
+            '-Ptree-shake-icons=true',
+            '-Penable-hcpp=false',
+            '-Pflutter.androidSdkRoot=${sdkDir.path}',
+            '-Pflutter.installedNdkVersions=',
+            '-Pflutter.sdkManagerPath=$sdkManager',
+            '-Ptarget-platform=android-arm,android-arm64,android-x64',
+            'assembleAarRelease',
+          ],
+          exitCode: 1,
+        ),
+      );
+
+      await expectLater(
+        () => runBuildAar(
+          projectPath,
+          androidSdk: sdk,
+          androidStudio: _FakeAndroidStudio(),
+          featureFlags: TestFeatureFlags(isIOSEnabled: false),
+          processManager: processManager,
+          projectFactory: FakeFlutterProjectFactory(tempDir),
+          arguments: <String>['--no-pub', '--no-debug', '--no-profile'],
+        ),
+        throwsToolExit(message: 'Gradle task assembleAarRelease failed with exit code 1'),
+      );
+      expect(processManager, hasNoRemainingExpectations);
+    });
+
+    test('omits installer properties when neither androidCliPath nor sdkManagerPath is set', () async {
+      final String projectPath = await createModuleProject(tempDir);
+      final Directory sdkDir = tempDir.childDirectory('android-sdk-none')
+        ..createSync(recursive: true);
+      final sdk = FakeAndroidSdk(sdkDir);
+
+      processManager.addCommand(
+        FakeCommand(
+          command: <String>[
+            gradlew,
+            '-I=${localFs.path.join(flutterRoot, 'packages', 'flutter_tools', 'gradle', 'aar_init_script.gradle')}',
+            '-Pflutter-root=$flutterRoot',
+            '-Poutput-dir=${localFs.path.join(tempDir.path, 'flutter_project', 'build', 'host')}',
+            '-Pis-plugin=false',
+            '-PbuildNumber=1.0',
+            '-q',
+            '-Ptarget=${localFs.path.join('lib', 'main.dart')}',
+            '-Pdart-defines=${encodeDartDefinesMap(<String, String>{
+              'FLUTTER_BUILD_NAME': '1.0.0',
+              'FLUTTER_BUILD_NUMBER': '1',
+              'FLUTTER_VERSION': '0.0.0', //
+              'FLUTTER_CHANNEL': 'master',
+              'FLUTTER_GIT_URL': 'https://github.com/flutter/flutter.git',
+              'FLUTTER_FRAMEWORK_REVISION': '11111',
+              'FLUTTER_ENGINE_REVISION': 'abcde',
+              'FLUTTER_DART_VERSION': '12',
+            })}',
+            '-Pdart-obfuscation=false',
+            '-Ptrack-widget-creation=true',
+            '-Ptree-shake-icons=true',
+            '-Penable-hcpp=false',
+            '-Pflutter.androidSdkRoot=${sdkDir.path}',
+            '-Pflutter.installedNdkVersions=',
+            '-Ptarget-platform=android-arm,android-arm64,android-x64',
+            'assembleAarRelease',
+          ],
+          exitCode: 1,
+        ),
+      );
+
+      await expectLater(
+        () => runBuildAar(
+          projectPath,
+          androidSdk: sdk,
+          androidStudio: _FakeAndroidStudio(),
+          featureFlags: TestFeatureFlags(isIOSEnabled: false),
+          processManager: processManager,
+          projectFactory: FakeFlutterProjectFactory(tempDir),
+          arguments: <String>['--no-pub', '--no-debug', '--no-profile'],
+        ),
+        throwsToolExit(message: 'Gradle task assembleAarRelease failed with exit code 1'),
+      );
+      expect(processManager, hasNoRemainingExpectations);
+    });
+
     group('Impeller AndroidManifest.xml setting', () {
       // Adds a key-value `<meta-data>` pair to the `<application>` tag in the
       // corresponding `AndroidManifest.xml` file, right before the closing
@@ -707,13 +879,26 @@ final class _CapturingFakeAndroidBuilder extends Fake implements AndroidBuilder 
 }
 
 class FakeAndroidSdk extends Fake implements AndroidSdk {
-  FakeAndroidSdk(this.directory, {this.sdkManagerPath});
+  FakeAndroidSdk(this.directory, {this.sdkManagerPath, this.androidCliPath});
 
   @override
   final Directory directory;
 
   @override
   final String? sdkManagerPath;
+
+  final String? androidCliPath;
+
+  @override
+  AndroidSdkTool? resolveSdkTool() {
+    if (androidCliPath != null) {
+      return AndroidCliTool(AndroidCli(androidCliPath!));
+    }
+    if (sdkManagerPath != null) {
+      return LegacySdkManagerTool(sdkManagerPath!);
+    }
+    return null;
+  }
 
   @override
   bool get cmdlineToolsAvailable => true;

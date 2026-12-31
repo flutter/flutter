@@ -19,19 +19,12 @@ import '../base/version.dart';
 import '../convert.dart';
 import '../doctor_validator.dart';
 import '../features.dart';
+import 'android_cli.dart';
 import 'android_sdk.dart';
 import 'gradle_utils.dart' as gradle_utils;
 import 'java.dart';
 
 enum LicensesAccepted { none, some, all, unknown }
-
-final licenseCounts = RegExp(r'(\d+) of (\d+) SDK package licenses? not accepted.');
-final licenseNotAccepted = RegExp(r'licenses? not accepted', caseSensitive: false);
-final licenseAccepted = RegExp(r'All SDK package licenses accepted.');
-final licensesNoLongerNeeded = RegExp(
-  r'--licenses option is no longer needed',
-  caseSensitive: false,
-);
 
 class AndroidWorkflow implements Workflow {
   AndroidWorkflow({required this._androidSdkBuilder, required this._featureFlags});
@@ -369,6 +362,95 @@ class AndroidLicenseValidator extends DoctorValidator {
 
   String get _androidSdkShort => 'Unable to locate Android SDK.';
 
+  static const String _androidCliPresentDoctorMessage =
+      'Android SDK base license file found (Android CLI accepts licenses automatically when installing packages).';
+
+  static const String _androidCliMissingDoctorMessage =
+      'Android SDK base license file (licenses/android-sdk-license) is missing or empty.\n'
+      'The Android CLI does not have a `--licenses` command; it accepts licenses automatically '
+      'when installing a package. Accept licenses in Android Studio, or run '
+      '`flutter doctor --android-licenses` to view the exact Android CLI install command.';
+
+  static const String _androidCliUnreadablePiiStrippedMessage =
+      'Unable to read Android SDK license file. Check directory and file permissions and try again.';
+
+  static const String _androidCliInvalidLayoutPiiStrippedMessage =
+      'Android SDK licenses directory or base license file has an unexpected file type. '
+      'Remove or fix the conflicting path and try again.';
+
+  String _androidCliUnreadableMessage(AndroidSdk androidSdk, String? error) {
+    final String licensesPath = androidSdk.directory.childDirectory('licenses').path;
+    final suffix = error != null && error.isNotEmpty ? ': $error' : '.';
+    return 'Unable to read Android SDK license file under "$licensesPath"$suffix\n'
+        'Check directory and file permissions and try again.';
+  }
+
+  String _androidCliInvalidLayoutMessage(AndroidSdk androidSdk, String? error) {
+    final String licensesPath = androidSdk.directory.childDirectory('licenses').path;
+    final String detail = error != null && error.isNotEmpty
+        ? error
+        : 'Unexpected file type under "$licensesPath".';
+    return 'Android SDK licenses path has an invalid file layout: $detail\n'
+        'Remove or fix the conflicting path and try again.';
+  }
+
+  String _androidCliUnusableMessage(String path, AndroidCliUnusableReason reason) {
+    return switch (reason) {
+      AndroidCliUnusableReason.notExecutable =>
+        'Android CLI was found at "$path", but is not executable.\n'
+            'Check its file permissions or reinstall the Android SDK command-line tools.',
+      AndroidCliUnusableReason.incompleteInstallation =>
+        'Android SDK command-line tools at "$path" appear to be incomplete '
+            '(missing a runnable Android CLI executable).\n'
+            'Reinstall the Android SDK command-line tools.',
+    };
+  }
+
+  String _androidCliUnusablePiiStrippedMessage(AndroidCliUnusableReason reason) {
+    return switch (reason) {
+      AndroidCliUnusableReason.notExecutable =>
+        'Android CLI was found, but is not executable. '
+            'Check file permissions or reinstall the Android SDK command-line tools.',
+      AndroidCliUnusableReason.incompleteInstallation =>
+        'Android SDK command-line tools appear to be incomplete '
+            '(missing a runnable Android CLI executable). '
+            'Reinstall the Android SDK command-line tools.',
+    };
+  }
+
+  AndroidSdkTool? _resolveRunnableSdkTool(AndroidSdk sdk) => switch (sdk.resolveSdkTool()) {
+    AndroidCliTool(:final AndroidCli cli)
+        when !AndroidCli.canRunSafely(_processManager, cli.executablePath, logger: _logger) =>
+      UnusableAndroidCliTool(cli.executablePath, AndroidCliUnusableReason.notExecutable),
+    LegacySdkManagerTool(:final String path)
+        when !AndroidCli.canRunSafely(_processManager, path, logger: _logger) =>
+      null,
+    final AndroidSdkTool? tool => tool,
+  };
+
+  _LegacySdkManagerLicenseBackend _createLegacyBackend(AndroidSdk sdk, String sdkManagerPath) {
+    return _LegacySdkManagerLicenseBackend(
+      sdkManagerPath: sdkManagerPath,
+      androidSdk: sdk,
+      java: _java,
+      logger: _logger,
+      platform: _platform,
+      processManager: _processManager,
+      stdio: _stdio,
+      userMessages: _userMessages,
+    );
+  }
+
+  void _printInstallExample(AndroidCli cli, String sdkRoot, {required bool isError}) {
+    final void Function(String message, {bool? wrap}) emit = isError
+        ? (String message, {bool? wrap}) => _logger.printError(message, wrap: wrap)
+        : (String message, {bool? wrap}) => _logger.printStatus(message, wrap: wrap);
+    if (_platform.isWindows) {
+      emit('  # PowerShell:');
+    }
+    emit('  ${cli.formatInstallExample(sdkRoot: sdkRoot, platform: _platform)}', wrap: false);
+  }
+
   @override
   Future<ValidationResult> validateImpl() async {
     final messages = <ValidationMessage>[];
@@ -386,20 +468,61 @@ class AndroidLicenseValidator extends DoctorValidator {
     );
 
     // Check for licenses.
-    switch (await licensesAccepted) {
-      case LicensesAccepted.all:
-        messages.add(ValidationMessage(_androidLicensesAll));
-      case LicensesAccepted.some:
-        messages.add(ValidationMessage.hint(_androidLicensesSome));
+    switch (_resolveRunnableSdkTool(_androidSdk)) {
+      case AndroidCliTool():
+        final ({AndroidBaseLicenseStatus status, String? error}) result =
+            AndroidCli.checkBaseLicense(_androidSdk.directory, logger: _logger);
+        switch (result.status) {
+          case AndroidBaseLicenseStatus.present:
+            messages.add(const ValidationMessage(_androidCliPresentDoctorMessage));
+            return ValidationResult(ValidationType.success, messages, statusInfo: sdkVersionText);
+          case AndroidBaseLicenseStatus.missing:
+            messages.add(const ValidationMessage.error(_androidCliMissingDoctorMessage));
+            return ValidationResult(ValidationType.partial, messages, statusInfo: sdkVersionText);
+          case AndroidBaseLicenseStatus.unreadable:
+            messages.add(
+              ValidationMessage.error(
+                _androidCliUnreadableMessage(_androidSdk, result.error),
+                piiStrippedMessage: _androidCliUnreadablePiiStrippedMessage,
+              ),
+            );
+            return ValidationResult(ValidationType.partial, messages, statusInfo: sdkVersionText);
+          case AndroidBaseLicenseStatus.invalidLayout:
+            messages.add(
+              ValidationMessage.error(
+                _androidCliInvalidLayoutMessage(_androidSdk, result.error),
+                piiStrippedMessage: _androidCliInvalidLayoutPiiStrippedMessage,
+              ),
+            );
+            return ValidationResult(ValidationType.partial, messages, statusInfo: sdkVersionText);
+        }
+      case UnusableAndroidCliTool(:final String path, :final AndroidCliUnusableReason reason):
+        messages.add(
+          ValidationMessage.error(
+            _androidCliUnusableMessage(path, reason),
+            piiStrippedMessage: _androidCliUnusablePiiStrippedMessage(reason),
+          ),
+        );
         return ValidationResult(ValidationType.partial, messages, statusInfo: sdkVersionText);
-      case LicensesAccepted.none:
-        messages.add(ValidationMessage.error(_androidLicensesNone));
-        return ValidationResult(ValidationType.partial, messages, statusInfo: sdkVersionText);
-      case LicensesAccepted.unknown:
+      case LegacySdkManagerTool(:final String path):
+        switch (await _createLegacyBackend(_androidSdk, path).checkAccepted()) {
+          case LicensesAccepted.all:
+            messages.add(ValidationMessage(_androidLicensesAll));
+            return ValidationResult(ValidationType.success, messages, statusInfo: sdkVersionText);
+          case LicensesAccepted.some:
+            messages.add(ValidationMessage.hint(_androidLicensesSome));
+            return ValidationResult(ValidationType.partial, messages, statusInfo: sdkVersionText);
+          case LicensesAccepted.none:
+            messages.add(ValidationMessage.error(_androidLicensesNone));
+            return ValidationResult(ValidationType.partial, messages, statusInfo: sdkVersionText);
+          case LicensesAccepted.unknown:
+            messages.add(ValidationMessage.error(_userMessages.androidLicensesUnknown(_platform)));
+            return ValidationResult(ValidationType.partial, messages, statusInfo: sdkVersionText);
+        }
+      case null:
         messages.add(ValidationMessage.error(_userMessages.androidLicensesUnknown(_platform)));
         return ValidationResult(ValidationType.partial, messages, statusInfo: sdkVersionText);
     }
-    return ValidationResult(ValidationType.success, messages, statusInfo: sdkVersionText);
   }
 
   Future<bool> _checkJavaVersionNoOutput() async {
@@ -429,36 +552,185 @@ class AndroidLicenseValidator extends DoctorValidator {
   }
 
   Future<LicensesAccepted> get licensesAccepted async {
+    final AndroidSdk? androidSdk = _androidSdk;
+    if (androidSdk == null) {
+      return LicensesAccepted.unknown;
+    }
+    return switch (_resolveRunnableSdkTool(androidSdk)) {
+      AndroidCliTool() => _baseLicenseStatusToAccepted(
+        AndroidCli.checkBaseLicense(androidSdk.directory, logger: _logger).status,
+      ),
+      LegacySdkManagerTool(:final String path) => _createLegacyBackend(
+        androidSdk,
+        path,
+      ).checkAccepted(),
+      UnusableAndroidCliTool() || null => LicensesAccepted.unknown,
+    };
+  }
+
+  /// Run the Android SDK manager tool in order to accept SDK licenses, or
+  /// report license status and recovery commands when using the Android CLI.
+  Future<bool> runLicenseManager() async {
+    final AndroidSdk? androidSdk = _androidSdk;
+    if (androidSdk == null) {
+      _logger.printStatus(_androidSdkShort);
+      return false;
+    }
+
+    switch (_resolveRunnableSdkTool(androidSdk)) {
+      case AndroidCliTool(:final AndroidCli cli):
+        final ({AndroidBaseLicenseStatus status, String? error}) result =
+            AndroidCli.checkBaseLicense(androidSdk.directory, logger: _logger);
+        switch (result.status) {
+          case AndroidBaseLicenseStatus.present:
+            final String? sdkRoot = AndroidCli.tryNormalizeExistingSdkRoot(
+              androidSdk.directory,
+              logger: _logger,
+            );
+            const baseMessage =
+                'Found the Android SDK base license file (licenses/android-sdk-license).\n'
+                'The Android CLI accepts SDK licenses automatically when installing packages, '
+                'so no separate `--licenses` step is needed.\n\n'
+                'Flutter cannot verify from disk alone that every package license hash is '
+                'current. If Gradle reports an unaccepted license for a specific component '
+                "(such as a preview or add-on package), install it via Android Studio's SDK "
+                'Manager or the Android CLI';
+            if (sdkRoot != null) {
+              _logger.printStatus(
+                '$baseMessage (replace `platform-tools` with the missing component; running this '
+                'may install or upgrade that package and outdated SDK dependencies):',
+              );
+              _printInstallExample(cli, sdkRoot, isError: false);
+            } else {
+              _logger.printStatus(
+                '$baseMessage.\n'
+                '(The SDK directory path could not be resolved to render a sample command.)',
+              );
+            }
+            return true;
+          case AndroidBaseLicenseStatus.missing:
+            final String? sdkRoot = AndroidCli.tryNormalizeExistingSdkRoot(
+              androidSdk.directory,
+              logger: _logger,
+            );
+            if (sdkRoot == null) {
+              throwToolExit(
+                'Unable to resolve the Android SDK directory path. '
+                'Check symbolic links in the SDK path and try again.',
+              );
+            }
+            final shellHint = _platform.isWindows ? ' (PowerShell)' : '';
+            _logger.printError(
+              'Android SDK base license file (licenses/android-sdk-license) is missing or empty.\n'
+              'The Android CLI does not have a `--licenses` command; it accepts SDK licenses '
+              'automatically when installing a package.\n\n'
+              "Accept licenses in Android Studio's SDK Manager, or install a package with the "
+              'Android CLI$shellHint (running this may install or upgrade the named package and '
+              'outdated SDK dependencies; replace `platform-tools` with the required component '
+              'if needed):',
+            );
+            _printInstallExample(cli, sdkRoot, isError: true);
+            throwToolExit('Android SDK base license file is missing or empty.');
+          case AndroidBaseLicenseStatus.unreadable:
+            _logger.printError(_androidCliUnreadableMessage(androidSdk, result.error));
+            throwToolExit('Unable to read Android SDK license file.');
+          case AndroidBaseLicenseStatus.invalidLayout:
+            _logger.printError(_androidCliInvalidLayoutMessage(androidSdk, result.error));
+            throwToolExit('Android SDK licenses path has an invalid file layout.');
+        }
+      case UnusableAndroidCliTool(:final String path, :final AndroidCliUnusableReason reason):
+        _logger.printError(_androidCliUnusableMessage(path, reason));
+        throwToolExit('Android CLI is not usable.');
+      case LegacySdkManagerTool(:final String path):
+        return _createLegacyBackend(androidSdk, path).runLicenseManager();
+      case null:
+        throwToolExit(
+          'Neither the Android CLI nor Android sdkmanager was found. Update to the latest '
+          'Android SDK and ensure that the cmdline-tools are installed to resolve this.',
+        );
+    }
+  }
+}
+
+LicensesAccepted _baseLicenseStatusToAccepted(AndroidBaseLicenseStatus status) => switch (status) {
+  AndroidBaseLicenseStatus.present => LicensesAccepted.all,
+  AndroidBaseLicenseStatus.missing => LicensesAccepted.none,
+  AndroidBaseLicenseStatus.unreadable ||
+  AndroidBaseLicenseStatus.invalidLayout => LicensesAccepted.unknown,
+};
+
+// Legacy cmdline-tools < 23 sdkmanager license parsing.
+// Remove everything below through the end of `_LegacySdkManagerLicenseBackend`
+// (stopping before `_androidJdkLocationMessage`) once the minimum supported
+// cmdline-tools version is >= 23.
+final _licenseCounts = RegExp(r'(\d+) of (\d+) SDK package licenses? not accepted.');
+final _licenseNotAccepted = RegExp(r'licenses? not accepted', caseSensitive: false);
+final _licenseAccepted = RegExp(r'All SDK package licenses accepted.');
+final _licensesNoLongerNeeded = RegExp(
+  r'--licenses option is no longer needed',
+  caseSensitive: false,
+);
+
+final class _LineCallbackSink implements Sink<String> {
+  _LineCallbackSink(this._onLine);
+
+  final void Function(String line) _onLine;
+
+  @override
+  void add(String data) => _onLine(data);
+
+  @override
+  void close() {}
+}
+
+final class _LegacySdkManagerLicenseBackend {
+  _LegacySdkManagerLicenseBackend({
+    required this._sdkManagerPath,
+    required this._androidSdk,
+    required this._java,
+    required this._logger,
+    required this._platform,
+    required this._processManager,
+    required this._stdio,
+    required this._userMessages,
+  });
+
+  final String _sdkManagerPath;
+  final AndroidSdk _androidSdk;
+  final Java? _java;
+  final Logger _logger;
+  final Platform _platform;
+  final ProcessManager _processManager;
+  final Stdio _stdio;
+  final UserMessages _userMessages;
+
+  Future<LicensesAccepted> checkAccepted() async {
     LicensesAccepted? status;
     var sawNewCliLicensesMessage = false;
 
     void handleLine(String line) {
-      if (licenseCounts.hasMatch(line)) {
-        final Match? match = licenseCounts.firstMatch(line);
+      if (_licenseCounts.hasMatch(line)) {
+        final Match? match = _licenseCounts.firstMatch(line);
         if (match?.group(1) != match?.group(2)) {
           status = LicensesAccepted.some;
         } else {
           status = LicensesAccepted.none;
         }
-      } else if (licenseNotAccepted.hasMatch(line)) {
-        // The licenseNotAccepted pattern is trying to match the same line as
-        // licenseCounts, but is more general. In case the format changes, a
+      } else if (_licenseNotAccepted.hasMatch(line)) {
+        // The _licenseNotAccepted pattern is trying to match the same line as
+        // _licenseCounts, but is more general. In case the format changes, a
         // more general match may keep doctor mostly working.
         status = LicensesAccepted.none;
-      } else if (licenseAccepted.hasMatch(line)) {
+      } else if (_licenseAccepted.hasMatch(line)) {
         status ??= LicensesAccepted.all;
-      } else if (licensesNoLongerNeeded.hasMatch(line)) {
+      } else if (_licensesNoLongerNeeded.hasMatch(line)) {
         sawNewCliLicensesMessage = true;
       }
     }
 
-    if (!_canRunSdkManager()) {
-      return LicensesAccepted.unknown;
-    }
-
     try {
       final Process process = await _processManager.start(<String>[
-        _androidSdk!.sdkManagerPath!,
+        _sdkManagerPath,
         '--licenses',
       ], environment: _java?.environment);
       await ProcessUtils.writelnToStdinUnsafe(stdin: process.stdin, line: 'n');
@@ -479,7 +751,9 @@ class AndroidLicenseValidator extends DoctorValidator {
         return status!;
       }
       if (sawNewCliLicensesMessage) {
-        return _licensesAcceptedFromDisk();
+        return _baseLicenseStatusToAccepted(
+          AndroidCli.checkBaseLicense(_androidSdk.directory, logger: _logger).status,
+        );
       }
       return LicensesAccepted.unknown;
     } on IOException catch (e) {
@@ -488,41 +762,10 @@ class AndroidLicenseValidator extends DoctorValidator {
     }
   }
 
-  /// Fallback license check for Android cmdline-tools versions where
-  /// `sdkmanager --licenses` no longer prints a parseable status
-  /// (see https://github.com/flutter/flutter/issues/191487).
-  LicensesAccepted _licensesAcceptedFromDisk() {
-    if (_androidSdk == null || !_androidSdk.licensesAvailable) {
-      return LicensesAccepted.none;
-    }
-    final Directory licensesDir = _androidSdk.directory.childDirectory('licenses');
-    try {
-      final bool hasAcceptedLicense = licensesDir.listSync().whereType<File>().any(
-        (File file) => !file.basename.startsWith('.') && file.lengthSync() > 0,
-      );
-      return hasAcceptedLicense ? LicensesAccepted.all : LicensesAccepted.none;
-    } on FileSystemException {
-      return LicensesAccepted.unknown;
-    }
-  }
-
-  /// Run the Android SDK manager tool in order to accept SDK licenses.
   Future<bool> runLicenseManager() async {
-    if (_androidSdk == null) {
-      _logger.printStatus(_androidSdkShort);
-      return false;
-    }
-
-    if (!_canRunSdkManager()) {
-      throwToolExit(
-        'Android sdkmanager not found. Update to the latest Android SDK and ensure that '
-        'the cmdline-tools are installed to resolve this.',
-      );
-    }
-
     try {
       final Process process = await _processManager.start(<String>[
-        _androidSdk.sdkManagerPath!,
+        _sdkManagerPath,
         '--licenses',
       ], environment: _java?.environment);
 
@@ -543,17 +786,66 @@ class AndroidLicenseValidator extends DoctorValidator {
       );
 
       final stderrLines = <String>[];
+      var sawShimLicensesMessage = false;
+      var outputScanIncomplete = false;
+
+      void handleLine(String line, {required bool isStderr}) {
+        if (isStderr) {
+          stderrLines.add(line);
+        }
+        if (_licensesNoLongerNeeded.hasMatch(line)) {
+          sawShimLicensesMessage = true;
+        }
+      }
+
+      Stream<List<int>> teeStream(Stream<List<int>> source, {required bool isStderr}) {
+        final Sink<List<int>> byteSink = const Utf8Decoder(reportErrors: false)
+            .startChunkedConversion(
+              const LineSplitter().startChunkedConversion(
+                _LineCallbackSink((String line) => handleLine(line, isStderr: isStderr)),
+              ),
+            );
+        var byteSinkClosed = false;
+        void closeByteSink() {
+          if (!byteSinkClosed) {
+            byteSinkClosed = true;
+            byteSink.close();
+          }
+        }
+
+        return source.transform(
+          StreamTransformer<List<int>, List<int>>.fromHandlers(
+            handleData: (List<int> data, EventSink<List<int>> sink) {
+              // Forward raw chunks immediately so unterminated prompts remain visible.
+              sink.add(data);
+              if (!byteSinkClosed) {
+                byteSink.add(data);
+              }
+            },
+            handleError: (Object error, StackTrace stackTrace, EventSink<List<int>> sink) {
+              closeByteSink();
+              sink.addError(error, stackTrace);
+            },
+            handleDone: (EventSink<List<int>> sink) {
+              try {
+                closeByteSink();
+              } finally {
+                sink.close();
+              }
+            },
+          ),
+        );
+      }
+
       // Wait for stdout and stderr to be fully processed, because process.exitCode
       // may complete first.
       try {
         await Future.wait<void>(<Future<void>>[
-          _stdio.addStdoutStream(process.stdout),
-          process.stderr.forEach((List<int> event) {
-            _stdio.stderr.add(event);
-            stderrLines.add(utf8.decode(event));
-          }),
+          _stdio.addStdoutStream(teeStream(process.stdout, isStderr: false)),
+          _stdio.addStderrStream(teeStream(process.stderr, isStderr: true)),
         ]);
       } on Exception catch (err, stack) {
+        outputScanIncomplete = true;
         _logger.printTrace('Echoing stdout or stderr from the license subprocess failed:');
         _logger.printTrace('$err\n$stack');
       }
@@ -562,29 +854,56 @@ class AndroidLicenseValidator extends DoctorValidator {
       if (exitCode != 0) {
         throwToolExit(_messageForSdkManagerError(stderrLines, exitCode));
       }
+      if (sawShimLicensesMessage) {
+        final ({AndroidBaseLicenseStatus status, String? error}) result =
+            AndroidCli.checkBaseLicense(_androidSdk.directory, logger: _logger);
+        switch (result.status) {
+          case AndroidBaseLicenseStatus.present:
+            return true;
+          case AndroidBaseLicenseStatus.missing:
+            _logger.printError(
+              'The Android sdkmanager shim no longer manages SDK licenses, and the base '
+              'license file (licenses/android-sdk-license) is missing or empty.\n'
+              'Reinstall or repair the Android SDK command-line tools, or accept licenses '
+              "in Android Studio's SDK Manager.",
+            );
+            throwToolExit('Android SDK base license file is missing or empty.');
+          case AndroidBaseLicenseStatus.unreadable:
+            final suffix = result.error != null && result.error!.isNotEmpty
+                ? ': ${result.error}'
+                : '.';
+            _logger.printError(
+              'Unable to read Android SDK license file under '
+              '"${_androidSdk.directory.childDirectory('licenses').path}"$suffix\n'
+              'Check directory and file permissions and try again.',
+            );
+            throwToolExit('Unable to read Android SDK license file.');
+          case AndroidBaseLicenseStatus.invalidLayout:
+            _logger.printError(
+              'Android SDK licenses path has an invalid file layout: '
+              '${result.error ?? 'Unexpected file type.'}\n'
+              'Remove or fix the conflicting path and try again.',
+            );
+            throwToolExit('Android SDK licenses path has an invalid file layout.');
+        }
+      }
+      if (outputScanIncomplete &&
+          AndroidCli.checkBaseLicense(_androidSdk.directory, logger: _logger).status !=
+              AndroidBaseLicenseStatus.present) {
+        throwToolExit(
+          'Unable to read all output from Android sdkmanager, and no readable base license '
+          'file (licenses/android-sdk-license) was found.',
+        );
+      }
       return true;
     } on ProcessException catch (e) {
       throwToolExit(
-        _userMessages.androidCannotRunSdkManager(
-          _androidSdk.sdkManagerPath ?? '',
-          e.toString(),
-          _platform,
-        ),
+        _userMessages.androidCannotRunSdkManager(_sdkManagerPath, e.toString(), _platform),
       );
     }
   }
 
-  bool _canRunSdkManager() {
-    final String? sdkManagerPath = _androidSdk?.sdkManagerPath;
-    if (sdkManagerPath == null) {
-      return false;
-    }
-    return _processManager.canRun(sdkManagerPath);
-  }
-
   String _messageForSdkManagerError(List<String> androidSdkStderr, int exitCode) {
-    final String sdkManagerPath = _androidSdk!.sdkManagerPath!;
-
     final bool failedDueToJdkIncompatibility = androidSdkStderr.join().contains(
       RegExp(
         r'java\.lang\.UnsupportedClassVersionError.*SdkManagerCli '
@@ -592,9 +911,10 @@ class AndroidLicenseValidator extends DoctorValidator {
       ),
     );
 
-    if (failedDueToJdkIncompatibility) {
-      return 'Android sdkmanager tool was found, but failed to run ($sdkManagerPath): "exited code $exitCode".\n'
-          'It appears the version of the Java binary used (${_java!.binaryPath}) is '
+    final String? javaBinaryPath = _java?.binaryPath;
+    if (failedDueToJdkIncompatibility && javaBinaryPath != null) {
+      return 'Android sdkmanager tool was found, but failed to run ($_sdkManagerPath): "exited code $exitCode".\n'
+          'It appears the version of the Java binary used ($javaBinaryPath) is '
           'too out-of-date and is incompatible with the Android sdkmanager tool.\n'
           'If the Java binary came bundled with Android Studio, consider updating '
           'your installation of Android studio. Alternatively, you can uninstall '
@@ -602,7 +922,7 @@ class AndroidLicenseValidator extends DoctorValidator {
     }
 
     return _userMessages.androidCannotRunSdkManager(
-      sdkManagerPath,
+      _sdkManagerPath,
       'exited code $exitCode',
       _platform,
     );

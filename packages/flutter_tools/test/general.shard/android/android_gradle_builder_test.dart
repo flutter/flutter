@@ -21,6 +21,7 @@ import 'package:flutter_tools/src/base/config.dart';
 import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/io.dart';
 import 'package:flutter_tools/src/base/logger.dart';
+import 'package:flutter_tools/src/base/os.dart';
 import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/base/process.dart';
 import 'package:flutter_tools/src/base/user_messages.dart';
@@ -36,6 +37,7 @@ import 'package:unified_analytics/unified_analytics.dart';
 import '../../src/common.dart';
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart' hide FakeProcess;
+import '../../src/throwing_file_system.dart';
 
 const minimalV2EmbeddingManifest = r'''
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
@@ -3497,6 +3499,463 @@ Gradle Crashed
         expect(processManager, hasNoRemainingExpectations);
       },
     );
+
+    group('Android CLI NDK provisioning properties', () {
+      Future<void> runApkBuild({
+        required FileSystem fs,
+        required Directory projectDir,
+        required AndroidSdk sdk,
+        required FakePlatform platform,
+        required List<String> expectedCommand,
+        OperatingSystemUtils? os,
+      }) async {
+        final pm = FakeProcessManager.list(<FakeCommand>[FakeCommand(command: expectedCommand)]);
+        final FakeAnalytics analytics = getInitializedFakeAnalyticsInstance(
+          fs: MemoryFileSystem.test(),
+          fakeFlutterVersion: FakeFlutterVersion(),
+        );
+        final toolContext = FakeToolContext(
+          logger: logger,
+          processManager: pm,
+          fs: fs,
+          os: os,
+          artifacts: Artifacts.test(),
+          platform: platform,
+          cache: Cache.test(flutterRoot: '/', fileSystem: fs, processManager: pm),
+        );
+        final AndroidGradleBuilder builder = createBuilder(
+          toolContext: toolContext,
+          java: FakeJava(),
+          analytics: analytics,
+          gradleUtils: FakeGradleUtils(),
+          androidStudio: FakeAndroidStudio(),
+          androidSdk: sdk,
+        );
+        projectDir.childFile('android/gradlew').createSync(recursive: true);
+        projectDir
+            .childDirectory('android')
+            .childFile('gradle.properties')
+            .createSync(recursive: true);
+        projectDir.childFile('android/build.gradle').createSync(recursive: true);
+        projectDir.childDirectory('android').childDirectory('app').childFile('build.gradle')
+          ..createSync(recursive: true)
+          ..writeAsStringSync('apply from: irrelevant/flutter.gradle');
+        projectDir
+            .childDirectory('build')
+            .childDirectory('app')
+            .childDirectory('outputs')
+            .childDirectory('flutter-apk')
+            .childFile('app-dev-release.apk')
+            .createSync(recursive: true);
+        final FlutterProject project = FlutterProject.fromDirectoryTest(projectDir);
+        project.android.appManifestFile
+          ..createSync(recursive: true)
+          ..writeAsStringSync(minimalV2EmbeddingManifest);
+        await builder.buildGradleApp(
+          project: project,
+          androidBuildInfo: const AndroidBuildInfo(
+            BuildInfo(
+              BuildMode.release,
+              'dev',
+              treeShakeIcons: false,
+              packageConfigPath: '.dart_tool/package_config.json',
+            ),
+          ),
+          target: 'lib/main.dart',
+          isBuildingBundle: false,
+          configOnly: false,
+          localGradleErrors: const <GradleHandledError>[],
+        );
+        expect(pm, hasNoRemainingExpectations);
+      }
+
+      List<String> gradleCmd(List<String> ndkProps) => <String>[
+        'gradlew',
+        '-q',
+        '-Ptarget-platform=android-arm,android-arm64,android-x64',
+        '-Ptarget=lib/main.dart',
+        '-Pbase-application-name=android.app.Application',
+        '-Pdart-obfuscation=false',
+        '-Ptrack-widget-creation=false',
+        '-Ptree-shake-icons=false',
+        ...ndkProps,
+        'assembleDevRelease',
+      ];
+
+      for (final isWindows in const <bool>[false, true]) {
+        test(
+          'passes androidCliPath and omits sdkManagerPath on ${isWindows ? 'windows' : 'linux'}',
+          () async {
+            final fs = MemoryFileSystem.test(
+              style: isWindows ? FileSystemStyle.windows : FileSystemStyle.posix,
+            );
+            final platform = FakePlatform(operatingSystem: isWindows ? 'windows' : 'linux');
+            final Directory sdkDir = fs.directory(isWindows ? r'C:\Android\Sdk' : '/android-sdk')
+              ..createSync(recursive: true);
+            sdkDir.childDirectory('licenses').childFile('android-sdk-license')
+              ..createSync(recursive: true)
+              ..writeAsStringSync('hash\n');
+            final File cli = sdkDir.childFile(
+              isWindows ? r'cmdline-tools\23\bin\android.exe' : 'cmdline-tools/23/bin/android',
+            )..createSync(recursive: true);
+            sdkDir
+                .childFile(
+                  isWindows
+                      ? r'cmdline-tools\23\bin\sdkmanager.bat'
+                      : 'cmdline-tools/23/bin/sdkmanager',
+                )
+                .createSync(recursive: true);
+            final sdk = AndroidSdk(
+              sdkDir,
+              java: FakeJava(),
+              toolContext: FakeToolContext(
+                fs: fs,
+                logger: logger,
+                platform: platform,
+                processManager: FakeProcessManager.empty(),
+              ),
+            );
+            final Directory projectDir = fs.directory(isWindows ? r'C:\app' : '/app')..createSync();
+            await runApkBuild(
+              fs: fs,
+              projectDir: projectDir,
+              sdk: sdk,
+              platform: platform,
+              expectedCommand: gradleCmd(<String>[
+                '-Pflutter.androidSdkRoot=${sdkDir.path}',
+                '-Pflutter.installedNdkVersions=',
+                '-Pflutter.internal.androidCliPath=${cli.path}',
+              ]),
+            );
+          },
+        );
+      }
+
+      test(
+        'passes standalone androidCliPath without cmdline-tools when base license exists',
+        () async {
+          final Directory sdkDir = fileSystem.directory('/sdk')..createSync();
+          sdkDir.childDirectory('licenses').childFile('android-sdk-license')
+            ..createSync(recursive: true)
+            ..writeAsStringSync('hash');
+          final File standalone = fileSystem.file('/opt/bin/android')..createSync(recursive: true);
+          final os = _GradleWhichOsUtils(<File>[standalone]);
+          final sdk = AndroidSdk(
+            sdkDir,
+            java: FakeJava(),
+            toolContext: FakeToolContext(
+              fs: fileSystem,
+              logger: logger,
+              os: os,
+              processManager: FakeProcessManager.empty(),
+            ),
+          );
+          await runApkBuild(
+            fs: fileSystem,
+            projectDir: fileSystem.directory('/app')..createSync(),
+            sdk: sdk,
+            platform: FakePlatform(),
+            os: os,
+            expectedCommand: gradleCmd(<String>[
+              '-Pflutter.androidSdkRoot=/sdk',
+              '-Pflutter.installedNdkVersions=',
+              '-Pflutter.internal.androidCliPath=/opt/bin/android',
+            ]),
+          );
+        },
+      );
+
+      test(
+        'omits androidCliPath when licenses empty, preview-only, unreadable, or invalidLayout',
+        () async {
+          Future<void> expectOmitted(String name, FileSystem fs, Directory sdkDir) async {
+            final sdk = AndroidSdk(
+              sdkDir,
+              java: FakeJava(),
+              toolContext: FakeToolContext(
+                fs: fs,
+                logger: logger,
+                processManager: FakeProcessManager.empty(),
+              ),
+            );
+            await runApkBuild(
+              fs: fs,
+              projectDir: fs.directory('/app-$name')..createSync(),
+              sdk: sdk,
+              platform: FakePlatform(),
+              expectedCommand: gradleCmd(<String>[
+                '-Pflutter.androidSdkRoot=${sdkDir.path}',
+                '-Pflutter.installedNdkVersions=',
+              ]),
+            );
+          }
+
+          // Empty licenses dir.
+          final Directory sEmpty = fileSystem.directory('/s-empty')..createSync();
+          sEmpty.childDirectory('licenses').createSync();
+          sEmpty.childFile('cmdline-tools/23/bin/android').createSync(recursive: true);
+          await expectOmitted('empty', fileSystem, sEmpty);
+
+          // Preview-only.
+          sEmpty
+              .childDirectory('licenses')
+              .childFile('android-sdk-preview-license')
+              .writeAsStringSync('p');
+          await expectOmitted('preview', fileSystem, sEmpty);
+
+          // Unreadable licenses dir.
+          final Directory sUnlist = fileSystem.directory('/s-unlist')..createSync();
+          sUnlist.childDirectory('licenses').createSync();
+          sUnlist.childFile('cmdline-tools/23/bin/android').createSync(recursive: true);
+          final unlistFs = ThrowingFileSystem(
+            fileSystem,
+            throwOnList: <String>{'/s-unlist/licenses'},
+          );
+          await expectOmitted('unlist', unlistFs, unlistFs.directory('/s-unlist'));
+
+          // Stat-able unreadable android-sdk-license.
+          final Directory sUnopen = fileSystem.directory('/s-unopen')..createSync();
+          sUnopen.childDirectory('licenses').childFile('android-sdk-license')
+            ..createSync(recursive: true)
+            ..writeAsStringSync('hash');
+          sUnopen.childFile('cmdline-tools/23/bin/android').createSync(recursive: true);
+          final unopenFs = ThrowingFileSystem(
+            fileSystem,
+            throwOnOpen: <String>{'/s-unopen/licenses/android-sdk-license'},
+          );
+          await expectOmitted('unopen', unopenFs, unopenFs.directory('/s-unopen'));
+
+          // Invalid layout (licenses is a file).
+          final Directory sInvalid = fileSystem.directory('/s-invalid')..createSync();
+          sInvalid.childFile('licenses').createSync();
+          sInvalid.childFile('cmdline-tools/23/bin/android').createSync(recursive: true);
+          await expectOmitted('invalid', fileSystem, sInvalid);
+        },
+      );
+
+      test(
+        'normalizes relative, symlink/.., and spaced SDK roots consistently with local.properties',
+        () async {
+          fileSystem.directory('/cwd').createSync();
+          fileSystem.directory('/real root/nested').createSync(recursive: true);
+          fileSystem.directory('/alias').createSync();
+          fileSystem.link('/alias/link').createSync('/real root/nested');
+          fileSystem.directory('/cwd/sdk with spaces/licenses').createSync(recursive: true);
+          fileSystem
+              .file('/cwd/sdk with spaces/licenses/android-sdk-license')
+              .writeAsStringSync('hash');
+          fileSystem
+              .file('/cwd/sdk with spaces/cmdline-tools/23/bin/android')
+              .createSync(recursive: true);
+          fileSystem.currentDirectory = '/cwd';
+
+          // Relative `./sdk with spaces` from different CWD than `/proj`.
+          final Directory proj1 = fileSystem.directory('/proj1')..createSync();
+          final relSdk = AndroidSdk(
+            fileSystem.directory('./sdk with spaces'),
+            java: FakeJava(),
+            toolContext: FakeToolContext(
+              fs: fileSystem,
+              logger: logger,
+              processManager: FakeProcessManager.empty(),
+            ),
+          );
+          await runApkBuild(
+            fs: fileSystem,
+            projectDir: proj1,
+            sdk: relSdk,
+            platform: FakePlatform(),
+            expectedCommand: gradleCmd(<String>[
+              '-Pflutter.androidSdkRoot=/cwd/sdk with spaces',
+              '-Pflutter.installedNdkVersions=',
+              '-Pflutter.internal.androidCliPath=/cwd/sdk with spaces/cmdline-tools/23/bin/android',
+            ]),
+          );
+          final String localProps1 = proj1.childFile('android/local.properties').readAsStringSync();
+          expect(localProps1, contains('sdk.dir=/cwd/sdk with spaces'));
+
+          // `symlink/..` resolves to `/real root`.
+          fileSystem.directory('/real root/licenses').createSync();
+          fileSystem.file('/real root/licenses/android-sdk-license').writeAsStringSync('hash');
+          fileSystem.file('/real root/cmdline-tools/23/bin/android').createSync(recursive: true);
+          final Directory proj2 = fileSystem.directory('/proj2')..createSync();
+          final linkSdk = AndroidSdk(
+            fileSystem.directory('/alias/link/..'),
+            java: FakeJava(),
+            toolContext: FakeToolContext(
+              fs: fileSystem,
+              logger: logger,
+              processManager: FakeProcessManager.empty(),
+            ),
+          );
+          await runApkBuild(
+            fs: fileSystem,
+            projectDir: proj2,
+            sdk: linkSdk,
+            platform: FakePlatform(),
+            expectedCommand: gradleCmd(<String>[
+              '-Pflutter.androidSdkRoot=/real root',
+              '-Pflutter.installedNdkVersions=',
+              '-Pflutter.internal.androidCliPath=/real root/cmdline-tools/23/bin/android',
+            ]),
+          );
+          final String localProps2 = proj2.childFile('android/local.properties').readAsStringSync();
+          expect(localProps2, contains('sdk.dir=/real root'));
+
+          // Unresolvable `symlink/..` omits CLI installer.
+          final throwFs = ThrowingFileSystem(
+            fileSystem,
+            throwOnResolveLinks: <String>{'/alias/link/..'},
+          );
+          final unresolvableSdk = AndroidSdk(
+            throwFs.directory('/alias/link/..'),
+            java: FakeJava(),
+            toolContext: FakeToolContext(
+              fs: throwFs,
+              logger: logger,
+              processManager: FakeProcessManager.empty(),
+            ),
+          );
+          await runApkBuild(
+            fs: throwFs,
+            projectDir: throwFs.directory('/proj3')..createSync(),
+            sdk: unresolvableSdk,
+            platform: FakePlatform(),
+            expectedCommand: gradleCmd(<String>[
+              '-Pflutter.androidSdkRoot=/alias/link/..',
+              '-Pflutter.installedNdkVersions=',
+            ]),
+          );
+        },
+      );
+
+      test('short-circuits before whichAll when licenses dir is missing or throws', () async {
+        final Directory sdkDir = fileSystem.directory('/sdk-nolic')..createSync();
+        final os = _GradleWhichOsUtils(<File>[]);
+        final sdk = AndroidSdk(
+          sdkDir,
+          java: FakeJava(),
+          toolContext: FakeToolContext(
+            fs: fileSystem,
+            logger: logger,
+            os: os,
+            processManager: FakeProcessManager.empty(),
+          ),
+        );
+        await runApkBuild(
+          fs: fileSystem,
+          projectDir: fileSystem.directory('/app-nolic')..createSync(),
+          sdk: sdk,
+          platform: FakePlatform(),
+          os: os,
+          expectedCommand: gradleCmd(<String>[
+            '-Pflutter.androidSdkRoot=/sdk-nolic',
+            '-Pflutter.installedNdkVersions=',
+          ]),
+        );
+        expect(os.calls, 0);
+
+        final throwFs = ThrowingFileSystem(
+          fileSystem,
+          throwOnExists: <String>{'/sdk-nolic/licenses'},
+        );
+        final throwSdk = AndroidSdk(
+          throwFs.directory('/sdk-nolic'),
+          java: FakeJava(),
+          toolContext: FakeToolContext(
+            fs: throwFs,
+            logger: logger,
+            os: os,
+            processManager: FakeProcessManager.empty(),
+          ),
+        );
+        await runApkBuild(
+          fs: throwFs,
+          projectDir: throwFs.directory('/app-nolic-err')..createSync(),
+          sdk: throwSdk,
+          platform: FakePlatform(),
+          os: os,
+          expectedCommand: gradleCmd(<String>[
+            '-Pflutter.androidSdkRoot=/sdk-nolic',
+            '-Pflutter.installedNdkVersions=',
+          ]),
+        );
+        expect(os.calls, 0);
+      });
+
+      test('keeps legacy sdkmanager when cmdline-tools/19 exists even with empty licenses and standalone CLI', () async {
+        final Directory sdkDir = fileSystem.directory('/sdk-19')..createSync();
+        sdkDir.childDirectory('licenses').createSync();
+        final File legacy = sdkDir.childFile('cmdline-tools/19/bin/sdkmanager')
+          ..createSync(recursive: true);
+        final File standalone = fileSystem.file('/opt/bin/android')..createSync(recursive: true);
+        final os = _GradleWhichOsUtils(<File>[standalone]);
+        final sdk = AndroidSdk(
+          sdkDir,
+          java: FakeJava(),
+          toolContext: FakeToolContext(
+            fs: fileSystem,
+            logger: logger,
+            os: os,
+            processManager: FakeProcessManager.empty(),
+          ),
+        );
+        await runApkBuild(
+          fs: fileSystem,
+          projectDir: fileSystem.directory('/app-19')..createSync(),
+          sdk: sdk,
+          platform: FakePlatform(),
+          os: os,
+          expectedCommand: gradleCmd(<String>[
+            '-Pflutter.androidSdkRoot=/sdk-19',
+            '-Pflutter.installedNdkVersions=',
+            '-Pflutter.sdkManagerPath=${legacy.path}',
+          ]),
+        );
+        expect(os.calls, 0);
+      });
+
+      test(
+        'emits neither installer property when 23 android is non-executable or incomplete',
+        () async {
+          final Directory sdkDir = fileSystem.directory('/sdk-broken23')..createSync();
+          sdkDir.childDirectory('licenses').childFile('android-sdk-license')
+            ..createSync(recursive: true)
+            ..writeAsStringSync('hash');
+          final File cli = sdkDir.childFile('cmdline-tools/23/bin/android')
+            ..createSync(recursive: true);
+          sdkDir.childFile('cmdline-tools/23/bin/sdkmanager').createSync(recursive: true);
+          final sdkPm = FakeProcessManager.empty()..excludedExecutables.add(cli.path);
+          final sdk = AndroidSdk(
+            sdkDir,
+            java: FakeJava(),
+            toolContext: FakeToolContext(fs: fileSystem, logger: logger, processManager: sdkPm),
+          );
+          await runApkBuild(
+            fs: fileSystem,
+            projectDir: fileSystem.directory('/app-broken23')..createSync(),
+            sdk: sdk,
+            platform: FakePlatform(),
+            expectedCommand: gradleCmd(<String>[
+              '-Pflutter.androidSdkRoot=/sdk-broken23',
+              '-Pflutter.installedNdkVersions=',
+            ]),
+          );
+
+          cli.deleteSync();
+          await runApkBuild(
+            fs: fileSystem,
+            projectDir: fileSystem.directory('/app-incomplete23')..createSync(),
+            sdk: sdk,
+            platform: FakePlatform(),
+            expectedCommand: gradleCmd(<String>[
+              '-Pflutter.androidSdkRoot=/sdk-broken23',
+              '-Pflutter.installedNdkVersions=',
+            ]),
+          );
+        },
+      );
+    });
   });
 }
 
@@ -3529,5 +3988,18 @@ class _FailingGradleProcessManager extends Fake implements ProcessManager {
     expect(command.first, 'gradlew');
     startCalls++;
     return FakeProcess(exitCode: 1);
+  }
+}
+
+final class _GradleWhichOsUtils extends FakeOperatingSystemUtils {
+  _GradleWhichOsUtils(this.files);
+
+  final List<File> files;
+  int calls = 0;
+
+  @override
+  List<File> whichAll(String execName) {
+    calls++;
+    return files;
   }
 }
