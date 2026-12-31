@@ -806,6 +806,49 @@ void main() {
       expect(transformationController.value.getMaxScaleOnAxis(), greaterThan(1.0));
     });
 
+    for (final panAxis in <PanAxis>[PanAxis.free, PanAxis.aligned]) {
+      testWidgets(
+        'Mouse wheel zoom preserves its focal point during pan inertia (${panAxis.name})',
+        (WidgetTester tester) async {
+          await tester.pumpWidget(
+            Center(
+              child: InteractiveViewer(
+                panAxis: panAxis,
+                boundaryMargin: const EdgeInsets.all(double.infinity),
+                transformationController: transformationController,
+                child: const SizedBox(width: 200.0, height: 200.0),
+              ),
+            ),
+          );
+
+          final Finder viewer = find.byType(InteractiveViewer);
+          await tester.fling(viewer, const Offset(50.0, 0.0), 1000.0);
+          await tester.pump();
+          final double translationAfterFling = transformationController.value.getTranslation().x;
+          await tester.pump(const Duration(milliseconds: 16));
+          expect(
+            transformationController.value.getTranslation().x,
+            greaterThan(translationAfterFling),
+          );
+
+          const localFocalPoint = Offset(90.0, 110.0);
+          final Offset sceneFocalPoint = transformationController.toScene(localFocalPoint);
+          final Offset scrollPosition = tester.getTopLeft(viewer) + localFocalPoint;
+          await scrollAt(scrollPosition, tester, const Offset(0.0, -20.0));
+          final Offset focalPointAfterZoom = transformationController.toScene(localFocalPoint);
+          await tester.pumpAndSettle();
+
+          expect(transformationController.value.getMaxScaleOnAxis(), greaterThan(1.0));
+          expect(focalPointAfterZoom, offsetMoreOrLessEquals(sceneFocalPoint));
+          // The old fling must not overwrite the zoom's focal point on later frames.
+          expect(
+            transformationController.toScene(localFocalPoint),
+            offsetMoreOrLessEquals(sceneFocalPoint),
+          );
+        },
+      );
+    }
+
     testWidgets('Cannot scale with mouse when scale is disabled', (WidgetTester tester) async {
       await tester.pumpWidget(
         Center(
