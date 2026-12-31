@@ -310,8 +310,6 @@ class ChromiumLauncher {
       '--disable-background-networking',
       '--disable-sync',
       '--disable-client-side-phishing-detection',
-      '--disable-notifications',
-      ...kGcmDisabledFlags,
       // Since we are using a temp profile, disable features that slow the
       // Chrome launch.
       '--disable-extensions',
@@ -338,6 +336,11 @@ class ChromiumLauncher {
 
       // TODO(kevmoo): Refactor Chrome argument construction to share code across spawning locations.
       if (headless) ...<String>[
+        // These remove the Notification and Push APIs and make push
+        // subscriptions fail, so they are limited to headless runs. A developer
+        // debugging an app needs both.
+        '--disable-notifications',
+        ...kGcmDisabledFlags,
         '--no-sandbox',
         '--headless',
         // Only supply default 1024x1024 window size if caller has not specified a custom --window-size.
