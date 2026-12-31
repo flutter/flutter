@@ -5,6 +5,7 @@
 import 'dart:isolate';
 
 import 'package:file/memory.dart';
+import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/os.dart';
 import 'package:flutter_tools/src/base/platform.dart';
@@ -487,52 +488,47 @@ void main() {
     expect(loggerUpToDate.statusText, contains('Already up-to-date.'));
   });
 
-  test(
-    'precache --extensions precaches only extension artifacts without updating built-in cache',
-    () async {
-      final logger = BufferLogger.test();
-      final fakeArtifactManager = FakeExtensionArtifactManager(
+  test('precache --extension-artifacts precaches only extension artifacts without updating built-in cache', () async {
+    final logger = BufferLogger.test();
+    final fakeArtifactManager = FakeExtensionArtifactManager(
+      downloadedArtifacts: const <String, ResolvedExtensionArtifact>{
+        'custom_engine': ResolvedExtensionArtifact(path: '/cache/custom_engine', downloaded: true),
+      },
+    );
+    final PrecacheCommand command = createPrecacheCommand(
+      extensionArtifactManager: fakeArtifactManager,
+      featureFlags: TestFeatureFlags(isToolExtensionsEnabled: true),
+      logger: logger,
+      platform: FakePlatform(),
+    );
+
+    await createTestCommandRunner(command)
+        .run(const <String>['precache', '--extension-artifacts', '--force']);
+
+    // FlutterCommandRunner only updates engine_stamp (informative); PrecacheCommand skips built-in platform/universal artifacts.
+    expect(cache.artifacts, equals(<DevelopmentArtifact>{DevelopmentArtifact.informative}));
+    expect(cache.clearedStampFiles, isFalse);
+    expect(fakeArtifactManager.ensureArtifactsDownloadedCalled, isTrue);
+    expect(fakeArtifactManager.requestedTargetPlatforms, isNull);
+    expect(fakeArtifactManager.requestedForce, isTrue);
+    expect(fakeArtifactManager.requestedFailOnError, isTrue);
+    expect(logger.statusText, isNot(contains('Already up-to-date.')));
+
+    final cachedLogger = BufferLogger.test();
+    final PrecacheCommand cachedCommand = createPrecacheCommand(
+      extensionArtifactManager: FakeExtensionArtifactManager(
         downloadedArtifacts: const <String, ResolvedExtensionArtifact>{
-          'custom_engine': ResolvedExtensionArtifact(
-            path: '/cache/custom_engine',
-            downloaded: true,
-          ),
+          'custom_engine': ResolvedExtensionArtifact(path: '/cache/custom_engine'),
         },
-      );
-      final PrecacheCommand command = createPrecacheCommand(
-        extensionArtifactManager: fakeArtifactManager,
-        featureFlags: TestFeatureFlags(isToolExtensionsEnabled: true),
-        logger: logger,
-        platform: FakePlatform(),
-      );
-
-      await createTestCommandRunner(command)
-          .run(const <String>['precache', '--extensions', '--force']);
-
-      // FlutterCommandRunner only updates engine_stamp (informative); PrecacheCommand skips built-in platform/universal artifacts.
-      expect(cache.artifacts, equals(<DevelopmentArtifact>{DevelopmentArtifact.informative}));
-      expect(cache.clearedStampFiles, isFalse);
-      expect(fakeArtifactManager.ensureArtifactsDownloadedCalled, isTrue);
-      expect(fakeArtifactManager.requestedTargetPlatforms, isNull);
-      expect(fakeArtifactManager.requestedForce, isTrue);
-      expect(fakeArtifactManager.requestedFailOnError, isTrue);
-      expect(logger.statusText, isNot(contains('Already up-to-date.')));
-
-      final cachedLogger = BufferLogger.test();
-      final PrecacheCommand cachedCommand = createPrecacheCommand(
-        extensionArtifactManager: FakeExtensionArtifactManager(
-          downloadedArtifacts: const <String, ResolvedExtensionArtifact>{
-            'custom_engine': ResolvedExtensionArtifact(path: '/cache/custom_engine'),
-          },
-        ),
-        featureFlags: TestFeatureFlags(isToolExtensionsEnabled: true),
-        logger: cachedLogger,
-        platform: FakePlatform(),
-      );
-      await createTestCommandRunner(cachedCommand).run(const <String>['precache', '--extensions']);
-      expect(cachedLogger.statusText, contains('Already up-to-date.'));
-    },
-  );
+      ),
+      featureFlags: TestFeatureFlags(isToolExtensionsEnabled: true),
+      logger: cachedLogger,
+      platform: FakePlatform(),
+    );
+    await createTestCommandRunner(cachedCommand)
+        .run(const <String>['precache', '--extension-artifacts']);
+    expect(cachedLogger.statusText, contains('Already up-to-date.'));
+  });
 
   test('precache --extension-target-platform filters extension target platforms and skips built-in cache unless combined with built-in flags', () async {
     final fakeArtifactManager = FakeExtensionArtifactManager();
@@ -581,86 +577,149 @@ void main() {
     expect(combinedArtifactManager.requestedFailOnError, isTrue);
   });
 
+  test('precache --linux --extension-artifacts updates built-in Linux and requests all extension targets', () async {
+    final fakeArtifactManager = FakeExtensionArtifactManager();
+    final PrecacheCommand command = createPrecacheCommand(
+      extensionArtifactManager: fakeArtifactManager,
+      featureFlags: TestFeatureFlags(isLinuxEnabled: true, isToolExtensionsEnabled: true),
+      platform: FakePlatform(),
+    );
+
+    await createTestCommandRunner(command)
+        .run(const <String>['precache', '--linux', '--extension-artifacts']);
+
+    expect(
+      cache.artifacts,
+      unorderedEquals(<DevelopmentArtifact>{
+        DevelopmentArtifact.informative,
+        DevelopmentArtifact.universal,
+        DevelopmentArtifact.linux,
+      }),
+    );
+    expect(fakeArtifactManager.ensureArtifactsDownloadedCalled, isTrue);
+    expect(fakeArtifactManager.requestedTargetPlatforms, isNull);
+    expect(fakeArtifactManager.requestedFailOnError, isTrue);
+  });
+
   test(
-    'precache --linux --extensions updates built-in Linux and requests all extension targets',
+    'precache --no-extension-artifacts and global --no-extensions skip ExtensionArtifactManager',
     () async {
       final fakeArtifactManager = FakeExtensionArtifactManager();
       final PrecacheCommand command = createPrecacheCommand(
         extensionArtifactManager: fakeArtifactManager,
-        featureFlags: TestFeatureFlags(isLinuxEnabled: true, isToolExtensionsEnabled: true),
+        featureFlags: TestFeatureFlags(isToolExtensionsEnabled: true),
         platform: FakePlatform(),
       );
 
       await createTestCommandRunner(command)
-          .run(const <String>['precache', '--linux', '--extensions']);
+          .run(const <String>['precache', '--no-extension-artifacts']);
 
-      expect(
-        cache.artifacts,
-        unorderedEquals(<DevelopmentArtifact>{
-          DevelopmentArtifact.informative,
-          DevelopmentArtifact.universal,
-          DevelopmentArtifact.linux,
-        }),
+      expect(cache.artifacts, isNotNull);
+      expect(fakeArtifactManager.ensureArtifactsDownloadedCalled, isFalse);
+
+      final globalSafeModeArtifactManager = FakeExtensionArtifactManager();
+      final PrecacheCommand globalSafeModeCommand = createPrecacheCommand(
+        extensionArtifactManager: globalSafeModeArtifactManager,
+        featureFlags: TestFeatureFlags(isToolExtensionsEnabled: true),
+        platform: FakePlatform(),
       );
-      expect(fakeArtifactManager.ensureArtifactsDownloadedCalled, isTrue);
-      expect(fakeArtifactManager.requestedTargetPlatforms, isNull);
-      expect(fakeArtifactManager.requestedFailOnError, isTrue);
+      await createTestCommandRunner(globalSafeModeCommand)
+          .run(const <String>['--no-extensions', 'precache']);
+      expect(globalSafeModeArtifactManager.ensureArtifactsDownloadedCalled, isFalse);
     },
   );
 
-  test('precache --no-extensions skips ExtensionArtifactManager', () async {
-    final fakeArtifactManager = FakeExtensionArtifactManager();
-    final PrecacheCommand command = createPrecacheCommand(
-      extensionArtifactManager: fakeArtifactManager,
+  test('precache validates --extension-artifacts, --extension-target-platform, global --no-extensions, and feature flag', () async {
+    final PrecacheCommand conflictCommand = createPrecacheCommand(
+      extensionArtifactManager: FakeExtensionArtifactManager(),
       featureFlags: TestFeatureFlags(isToolExtensionsEnabled: true),
       platform: FakePlatform(),
     );
+    await expectLater(
+      createTestCommandRunner(conflictCommand).run(const <String>[
+        'precache',
+        '--no-extension-artifacts',
+        '--extension-target-platform=elinux-arm64',
+      ]),
+      throwsToolExit(message: '--extension-target-platform requires --extension-artifacts'),
+    );
 
-    await createTestCommandRunner(command).run(const <String>['precache', '--no-extensions']);
+    final PrecacheCommand globalDisabledConflict = createPrecacheCommand(
+      extensionArtifactManager: FakeExtensionArtifactManager(),
+      featureFlags: TestFeatureFlags(isToolExtensionsEnabled: true),
+      platform: FakePlatform(),
+    );
+    await expectLater(
+      createTestCommandRunner(globalDisabledConflict)
+          .run(const <String>['--no-extensions', 'precache', '--extension-artifacts']),
+      throwsToolExit(
+        message:
+            'Cannot precache extension artifacts when tool extensions are disabled via '
+            '"--no-extensions".',
+      ),
+    );
 
-    expect(cache.artifacts, isNotNull);
-    expect(fakeArtifactManager.ensureArtifactsDownloadedCalled, isFalse);
+    final PrecacheCommand invalidPlatformCommand = createPrecacheCommand(
+      extensionArtifactManager: FakeExtensionArtifactManager(),
+      featureFlags: TestFeatureFlags(isToolExtensionsEnabled: true),
+      platform: FakePlatform(),
+    );
+    await expectLater(
+      createTestCommandRunner(invalidPlatformCommand)
+          .run(const <String>['precache', '--extension-target-platform=../bad']),
+      throwsToolExit(
+        message: 'Invalid value "../bad" for --extension-target-platform: expected a single path segment.',
+      ),
+    );
+
+    final PrecacheCommand disabledCommand = createPrecacheCommand(
+      extensionArtifactManager: FakeExtensionArtifactManager(),
+      featureFlags: TestFeatureFlags(),
+      platform: FakePlatform(),
+    );
+    await expectLater(
+      createTestCommandRunner(disabledCommand)
+          .run(const <String>['precache', '--extension-artifacts']),
+      throwsToolExit(message: 'Tool extensions are not enabled'),
+    );
   });
 
   test(
-    'precache validates --extensions and --extension-target-platform arguments and feature flag',
+    'precache --extension-artifacts fails via ToolExit when ExtensionManager initialization fails',
     () async {
-      final PrecacheCommand conflictCommand = createPrecacheCommand(
-        extensionArtifactManager: FakeExtensionArtifactManager(),
-        featureFlags: TestFeatureFlags(isToolExtensionsEnabled: true),
+      final fs = MemoryFileSystem.test();
+      final logger = BufferLogger.test();
+      final featureFlags = TestFeatureFlags(isToolExtensionsEnabled: true);
+      final toolContext = FakeToolContext(
+        fs: fs,
+        logger: logger,
+        os: FakeOperatingSystemUtils(),
         platform: FakePlatform(),
       );
-      await expectLater(
-        createTestCommandRunner(conflictCommand).run(const <String>[
-          'precache',
-          '--no-extensions',
-          '--extension-target-platform=elinux-arm64',
-        ]),
-        throwsToolExit(message: '--extension-target-platform requires --extensions'),
+      final artifactManager = ExtensionArtifactManager(
+        cacheDir: fs.directory('/precache_init_err_cache'),
+        extensionManager: _ThrowingInitPrecacheExtensionManager(
+          StateError('failed to discover extensions'),
+        ),
+        featureFlags: featureFlags,
+        toolContext: toolContext,
+      );
+      final PrecacheCommand command = createPrecacheCommand(
+        extensionArtifactManager: artifactManager,
+        featureFlags: featureFlags,
+        logger: logger,
+        platform: FakePlatform(),
       );
 
-      final PrecacheCommand invalidPlatformCommand = createPrecacheCommand(
-        extensionArtifactManager: FakeExtensionArtifactManager(),
-        featureFlags: TestFeatureFlags(isToolExtensionsEnabled: true),
-        platform: FakePlatform(),
-      );
       await expectLater(
-        createTestCommandRunner(invalidPlatformCommand)
-            .run(const <String>['precache', '--extension-target-platform=../bad']),
+        createTestCommandRunner(command).run(const <String>['precache', '--extension-artifacts']),
         throwsToolExit(
-          message: 'Invalid value "../bad" for --extension-target-platform: expected a single path segment.',
+          message:
+              'Failed to initialize tool extensions for artifacts: '
+              'Bad state: failed to discover extensions',
         ),
       );
-
-      final PrecacheCommand disabledCommand = createPrecacheCommand(
-        extensionArtifactManager: FakeExtensionArtifactManager(),
-        featureFlags: TestFeatureFlags(),
-        platform: FakePlatform(),
-      );
-      await expectLater(
-        createTestCommandRunner(disabledCommand).run(const <String>['precache', '--extensions']),
-        throwsToolExit(message: 'Tool extensions are not enabled'),
-      );
+      expect(logger.statusText, isNot(contains('Already up-to-date.')));
     },
   );
 
@@ -726,6 +785,21 @@ final class _ThrowingPrecacheArtifactService extends ArtifactService {
     String? engineGitRevision,
   }) async {
     throw const ToolExtensionException('No artifacts published for this engine revision.');
+  }
+}
+
+final class _ThrowingInitPrecacheExtensionManager extends FakeExtensionManager {
+  _ThrowingInitPrecacheExtensionManager(this._error);
+
+  final Object _error;
+
+  @override
+  Future<void> ensureInitialized({
+    bool includeWorkspaceMembers = false,
+    Set<String>? requiredServices,
+    Directory? startDir,
+  }) async {
+    Error.throwWithStackTrace(_error, StackTrace.current);
   }
 }
 

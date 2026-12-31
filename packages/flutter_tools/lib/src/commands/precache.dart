@@ -12,6 +12,7 @@ import '../cache.dart';
 import '../experimental/extension_artifact_manager.dart';
 import '../features.dart';
 import '../runner/flutter_command.dart';
+import '../runner/flutter_command_runner.dart' show FlutterGlobalOptions;
 
 /// The flutter precache command allows downloading of cache artifacts without
 /// the use of device/artifact autodetection.
@@ -90,7 +91,7 @@ class PrecacheCommand extends FlutterCommand<FlutterCommandContext> {
     );
     final bool hideExtensionOptions = !verboseHelp && !context.featureFlags.isToolExtensionsEnabled;
     argParser.addFlag(
-      'extensions',
+      'extension-artifacts',
       help: 'Precache artifacts for active tool extensions.',
       hide: hideExtensionOptions,
     );
@@ -99,7 +100,7 @@ class PrecacheCommand extends FlutterCommand<FlutterCommandContext> {
       valueHelp: 'platform',
       help:
           'Precache tool extension artifacts for the specified target platform(s) '
-          '(for example, "linux-arm64"). Implies --extensions.',
+          '(for example, "linux-arm64"). Implies --extension-artifacts.',
       hide: hideExtensionOptions,
     );
   }
@@ -168,10 +169,10 @@ class PrecacheCommand extends FlutterCommand<FlutterCommandContext> {
     });
 
     final bool extensionsExplicitlyDisabled =
-        argResults!.wasParsed('extensions') && !boolArg('extensions');
+        argResults!.wasParsed('extension-artifacts') && !boolArg('extension-artifacts');
     final List<String> rawExtensionPlatforms = stringsArg('extension-target-platform');
     if (extensionsExplicitlyDisabled && rawExtensionPlatforms.isNotEmpty) {
-      throwToolExit('--extension-target-platform requires --extensions');
+      throwToolExit('--extension-target-platform requires --extension-artifacts');
     }
     for (final rawPlatform in rawExtensionPlatforms) {
       final String trimmed = rawPlatform.trim();
@@ -194,9 +195,10 @@ class PrecacheCommand extends FlutterCommand<FlutterCommandContext> {
       :Logger logger,
       :Platform platform,
     ) = context;
-    final bool extensionsParsed = argResults!.wasParsed('extensions');
-    final bool extensionsFlag = boolArg('extensions');
+    final bool extensionsParsed = argResults!.wasParsed('extension-artifacts');
+    final bool extensionsFlag = boolArg('extension-artifacts');
     final bool extensionsExplicitlyDisabled = extensionsParsed && !extensionsFlag;
+    final globalExtensionsDisabled = globalResults?[FlutterGlobalOptions.kExtensionsFlag] == false;
     final explicitExtensionPlatforms = <String>{
       for (final String targetPlatform in stringsArg('extension-target-platform'))
         targetPlatform.trim(),
@@ -204,6 +206,12 @@ class PrecacheCommand extends FlutterCommand<FlutterCommandContext> {
     final bool explicitlyRequestedExtensions =
         (extensionsParsed && extensionsFlag) || explicitExtensionPlatforms.isNotEmpty;
 
+    if (explicitlyRequestedExtensions && globalExtensionsDisabled) {
+      throwToolExit(
+        'Cannot precache extension artifacts when tool extensions are disabled via '
+        '"--no-${FlutterGlobalOptions.kExtensionsFlag}".',
+      );
+    }
     if (explicitlyRequestedExtensions &&
         (!featureFlags.isToolExtensionsEnabled || _extensionArtifactManager == null)) {
       throwToolExit(
@@ -274,14 +282,17 @@ class PrecacheCommand extends FlutterCommand<FlutterCommandContext> {
     }
 
     var downloadedExtensionArtifacts = false;
-    if (_extensionArtifactManager != null && !extensionsExplicitlyDisabled) {
+    if (_extensionArtifactManager != null &&
+        !extensionsExplicitlyDisabled &&
+        !globalExtensionsDisabled) {
       final Set<String>? targetPlatforms;
       if (explicitExtensionPlatforms.isNotEmpty) {
         targetPlatforms = explicitExtensionPlatforms;
       } else if (explicitlyRequestedExtensions || includeAllPlatforms || downloadDefaultArtifacts) {
         // Built-in DevelopmentArtifact flags do not enumerate out-of-tree extension
-        // target platforms, so pass null on default, --all-platforms, or --extensions
-        // runs to let active extensions precache their own target platforms for this host.
+        // target platforms, so pass null on default, --all-platforms, or
+        // --extension-artifacts runs to let active extensions precache their own
+        // target platforms for this host.
         targetPlatforms = null;
       } else {
         targetPlatforms = <String>{
