@@ -786,6 +786,23 @@ void main() {
     );
   });
 
+  testWidgets('CupertinoSlider does not crash when min and max are equal', (
+    WidgetTester tester,
+  ) async {
+    // Regression test for https://github.com/flutter/flutter/issues/199606.
+    Widget buildSlider({ValueChanged<double>? onChanged}) {
+      return CupertinoApp(
+        home: Center(child: CupertinoSlider(value: 5.0, min: 5.0, max: 5.0, onChanged: onChanged)),
+      );
+    }
+
+    await tester.pumpWidget(buildSlider(onChanged: (_) {}));
+    expect(tester.takeException(), isNull);
+
+    await tester.pumpWidget(buildSlider());
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('CupertinoSlider does not crash at zero area', (WidgetTester tester) async {
     await tester.pumpWidget(
       CupertinoApp(
