@@ -31,6 +31,7 @@ bool SupportsCompute(const impeller::Context& context) {
     case impeller::Context::BackendType::kVulkan:
       return true;
     case impeller::Context::BackendType::kOpenGLES:
+    case impeller::Context::BackendType::kD3D11:
       return false;
   }
   return false;
