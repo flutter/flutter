@@ -57,4 +57,16 @@ void main() {
     SchedulerBinding.instance.handleDrawFrame();
     expect(calledBack, true);
   });
+
+  test('addPostFrameCallback forwards to SchedulerBinding.instance', () {
+    var called = false;
+    addPostFrameCallback((Duration timeStamp) {
+      called = true;
+    });
+    expect(called, isFalse);
+
+    SchedulerBinding.instance.handleBeginFrame(null);
+    SchedulerBinding.instance.handleDrawFrame();
+    expect(called, isTrue);
+  });
 }

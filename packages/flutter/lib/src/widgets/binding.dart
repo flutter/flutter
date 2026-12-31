@@ -52,6 +52,8 @@ import 'widget_inspector.dart';
 
 export 'dart:ui' show AppLifecycleState, Locale;
 
+export 'package:flutter/scheduler.dart' show addPostFrameCallback;
+
 // Examples can assume:
 // late FlutterView myFlutterView;
 // class MyApp extends StatelessWidget { const MyApp({super.key}); @override Widget build(BuildContext context) => const Placeholder(); }
