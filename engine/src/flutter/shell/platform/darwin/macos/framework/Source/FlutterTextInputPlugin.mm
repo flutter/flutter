@@ -834,9 +834,8 @@ static char markerKey;
     _activeModel->CommitComposing();
     _activeModel->EndComposing();
   } else {
-    replacedRange = range.location == NSNotFound
-                        ? flutter::TextRange(oldSelection.base(), oldSelection.extent())
-                        : flutter::TextRange(range.location, range.location + range.length);
+    // The model may have widened |range| to cover whole surrogate pairs.
+    replacedRange = oldSelection;
   }
   if (_enableDeltaModel) {
     [self updateEditStateWithDelta:flutter::TextEditingDelta(textBeforeChange, replacedRange,
