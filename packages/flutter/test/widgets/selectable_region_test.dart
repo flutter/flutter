@@ -5339,6 +5339,83 @@ void main() {
       expect(paragraph2.selections[0].end, 2);
     }, variant: TargetPlatformVariant.all());
 
+    // Regression test for https://github.com/flutter/flutter/issues/199328.
+    testWidgets('arrow keys without shift can scroll', (WidgetTester tester) async {
+      final controller = ScrollController();
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        TestWidgetsApp(
+          shortcuts: const <ShortcutActivator, Intent>{
+            SingleActivator(LogicalKeyboardKey.arrowDown): ScrollIntent(
+              direction: AxisDirection.down,
+            ),
+            SingleActivator(LogicalKeyboardKey.arrowUp): ScrollIntent(direction: AxisDirection.up),
+          },
+          home: _selectableRegion(
+            child: ListView(
+              controller: controller,
+              children: <Widget>[
+                const Focus(autofocus: true, child: Text('How are you?')),
+                for (var i = 0; i < 100; i += 1) Text('line $i'),
+              ],
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pumpAndSettle();
+      expect(controller.offset, 50.0);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+      await tester.pumpAndSettle();
+      expect(controller.offset, 0.0);
+    }, variant: TargetPlatformVariant.all());
+
+    testWidgets(
+      'does not change how arrow keys move the caret of a descendant text field',
+      (WidgetTester tester) async {
+        final controller = TextEditingController(text: 'one two\nthree four');
+        addTearDown(controller.dispose);
+        final focusNode = FocusNode();
+        addTearDown(focusNode.dispose);
+        await tester.pumpWidget(
+          TestWidgetsApp(
+            home: _selectableRegion(
+              child: EditableText(
+                autofocus: true,
+                maxLines: 2,
+                controller: controller,
+                focusNode: focusNode,
+                style: const TextStyle(fontSize: 14.0),
+                cursorColor: const Color(0xFF000000),
+                backgroundCursorColor: const Color(0xFF000000),
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+
+        for (final (LogicalKeyboardKey key, int offset) in <(LogicalKeyboardKey, int)>[
+          (LogicalKeyboardKey.arrowUp, 2),
+          (LogicalKeyboardKey.arrowLeft, 9),
+        ]) {
+          controller.selection = const TextSelection.collapsed(offset: 10);
+          await tester.pump();
+          await sendKeyCombination(tester, SingleActivator(key));
+          expect(controller.selection, TextSelection.collapsed(offset: offset));
+
+          controller.selection = const TextSelection.collapsed(offset: 10);
+          await tester.pump();
+          await sendKeyCombination(tester, SingleActivator(key, shift: true));
+          expect(controller.selection, TextSelection(baseOffset: 10, extentOffset: offset));
+        }
+      },
+      variant: TargetPlatformVariant.all(),
+      skip: kIsWeb, // [intended] on web these keys are handled by the browser.
+    );
+
     group('magnifier', () {
       late ValueNotifier<MagnifierInfo> magnifierInfo;
       final Widget fakeMagnifier = Container(key: UniqueKey());

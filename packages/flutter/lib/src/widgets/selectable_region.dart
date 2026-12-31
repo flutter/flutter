@@ -390,7 +390,10 @@ class SelectableRegionState extends State<SelectableRegion>
       ),
     ),
     ExtendSelectionVerticallyToAdjacentLineIntent: _makeOverridable(
-      _DirectionallyExtendCaretSelectionAction<ExtendSelectionVerticallyToAdjacentLineIntent>(this),
+      // Not typed with the intent above: the action that a descendant
+      // [EditableText] registers for it handles any caret movement, and must be
+      // a valid [Action.callingAction].
+      _DirectionallyExtendCaretSelectionAction<DirectionalCaretMovementIntent>(this),
     ),
     ExtendSelectionToDocumentBoundaryIntent: _makeOverridable(
       _GranularlyExtendCaretSelectionAction<ExtendSelectionToDocumentBoundaryIntent>(
@@ -2056,8 +2059,25 @@ class _GranularlyExtendSelectionAction<T extends DirectionalTextEditingIntent>
   }
 }
 
-class _GranularlyExtendCaretSelectionAction<T extends DirectionalCaretMovementIntent>
+/// An action that extends the selection in response to a caret movement.
+///
+/// A selectable region has no caret, so it only handles the intents that extend
+/// the selection. It is disabled for the ones that collapse it, such as an arrow
+/// key without shift, so that the key can reach other shortcuts, for example the
+/// ones that scroll.
+abstract class _ExtendCaretSelectionAction<T extends DirectionalCaretMovementIntent>
     extends _NonOverrideAction<T> {
+  @override
+  bool isEnabled(T intent, [BuildContext? context]) {
+    if (callingAction case final callingAction?) {
+      return callingAction.isEnabled(intent);
+    }
+    return !intent.collapseSelection;
+  }
+}
+
+class _GranularlyExtendCaretSelectionAction<T extends DirectionalCaretMovementIntent>
+    extends _ExtendCaretSelectionAction<T> {
   _GranularlyExtendCaretSelectionAction(this.state, {required this.granularity});
 
   final SelectableRegionState state;
@@ -2065,26 +2085,18 @@ class _GranularlyExtendCaretSelectionAction<T extends DirectionalCaretMovementIn
 
   @override
   void invokeAction(T intent, [BuildContext? context]) {
-    if (intent.collapseSelection) {
-      // Selectable region never collapses selection.
-      return;
-    }
     state._granularlyExtendSelection(granularity, intent.forward);
   }
 }
 
 class _DirectionallyExtendCaretSelectionAction<T extends DirectionalCaretMovementIntent>
-    extends _NonOverrideAction<T> {
+    extends _ExtendCaretSelectionAction<T> {
   _DirectionallyExtendCaretSelectionAction(this.state);
 
   final SelectableRegionState state;
 
   @override
   void invokeAction(T intent, [BuildContext? context]) {
-    if (intent.collapseSelection) {
-      // Selectable region never collapses selection.
-      return;
-    }
     state._directionallyExtendSelection(intent.forward);
   }
 }
