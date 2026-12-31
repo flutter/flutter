@@ -8,6 +8,7 @@ import 'dart:typed_data';
 import 'package:meta/meta.dart';
 import 'package:process/process.dart';
 
+import '../base/error_handling_io.dart';
 import '../base/file_system.dart';
 import '../base/io.dart';
 import '../base/logger.dart';
@@ -59,8 +60,14 @@ final class TestGoldenComparator {
   final Logger _logger;
   final ProcessManager _processManager;
   final Map<String, String> _environment;
+
+  /// Environment variables passed to the `flutter_tester` golden comparator
+  /// process.
+  @visibleForTesting
+  Map<String, String> get environment => _environment;
+
   final TestCompiler Function() _compilerFactory;
-  late final TestCompiler _compiler = _compilerFactory();
+  TestCompiler? _compiler;
 
   TestGoldenComparatorProcess? _previousComparator;
   Uri? _previousTestUri;
@@ -69,9 +76,16 @@ final class TestGoldenComparator {
   ///
   /// Any operation in process is terminated and the comparator can no longer be used.
   Future<void> close() async {
-    _tempDir.deleteSync(recursive: true);
-    await _compiler.dispose();
-    await _previousComparator?.close();
+    try {
+      await Future.wait<void>(<Future<void>>[?_compiler?.dispose(), ?_previousComparator?.close()]);
+    } finally {
+      ErrorHandlingFileSystem.deleteIfExistsOrLog(
+        _tempDir,
+        recursive: true,
+        logger: _logger,
+        description: 'temporary golden comparator directory',
+      );
+    }
   }
 
   /// Start golden comparator in a separate process. Start one file per test file
@@ -102,7 +116,8 @@ final class TestGoldenComparator {
     final File listenerFile = (await _tempDir.createTemp('listener')).childFile('listener.dart');
     await listenerFile.writeAsString(testBootstrap);
 
-    final TestCompilerResult result = await _compiler.compile(listenerFile.uri);
+    final TestCompiler compiler = _compiler ??= _compilerFactory();
+    final TestCompilerResult result = await compiler.compile(listenerFile.uri);
     switch (result) {
       case TestCompilerFailure(:final String error):
         _logger.printWarning('An error occurred compiling ${listenerFile.uri}: $error.');

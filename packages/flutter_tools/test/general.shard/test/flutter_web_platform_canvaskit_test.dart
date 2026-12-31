@@ -11,6 +11,7 @@ import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/build_info.dart';
 import 'package:flutter_tools/src/project.dart';
 import 'package:flutter_tools/src/test/flutter_web_platform.dart';
+import 'package:flutter_tools/src/test/test_wrapper.dart';
 import 'package:flutter_tools/src/web/chrome.dart';
 import 'package:flutter_tools/src/web/compile.dart';
 import 'package:flutter_tools/src/web/memory_fs.dart';
@@ -53,7 +54,7 @@ void main() {
           packageConfigPath: '.dart_tool/package_config.json',
           treeShakeIcons: false,
         ),
-        chromiumLauncher: chromiumLauncher,
+        browserLauncher: chromiumLauncher,
         context: TestFlutterWebPlatformContext(
           toolContext: FakeToolContext(
             artifacts: artifacts,
@@ -62,6 +63,7 @@ void main() {
             processManager: processManager,
           ),
         ),
+        runtime: Runtime.chrome,
         crossOriginIsolation: false,
         flutterProject: FlutterProject.fromDirectoryTest(projectDirectory),
         flutterTesterBinPath: artifacts.getArtifactPath(Artifact.flutterTester),
