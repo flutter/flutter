@@ -266,6 +266,34 @@ TEST(AccessibilityBridgeTest, DoesNotAssignEditableRootToSelectableText) {
       ax::mojom::BoolAttribute::kEditableRoot));
 }
 
+TEST(AccessibilityBridgeTest, ObscuredTextFieldIsProtected) {
+  std::shared_ptr<TestAccessibilityBridge> bridge =
+      std::make_shared<TestAccessibilityBridge>();
+  std::vector<int32_t> children{1, 2};
+  FlutterSemanticsNode2 root = CreateSemanticsNode(0, "root", &children);
+  FlutterSemanticsNode2 password = CreateSemanticsNode(1, "password");
+  auto password_flags = FlutterSemanticsFlags{
+      .is_text_field = true,
+      .is_obscured = true,
+  };
+  password.flags2 = &password_flags;
+  FlutterSemanticsNode2 plain = CreateSemanticsNode(2, "plain");
+  auto plain_flags = FlutterSemanticsFlags{
+      .is_text_field = true,
+  };
+  plain.flags2 = &plain_flags;
+
+  bridge->AddFlutterSemanticsNodeUpdate(root);
+  bridge->AddFlutterSemanticsNodeUpdate(password);
+  bridge->AddFlutterSemanticsNodeUpdate(plain);
+  bridge->CommitUpdates();
+
+  auto password_node = bridge->GetFlutterPlatformNodeDelegateFromID(1).lock();
+  auto plain_node = bridge->GetFlutterPlatformNodeDelegateFromID(2).lock();
+  EXPECT_TRUE(password_node->GetData().HasState(ax::mojom::State::kProtected));
+  EXPECT_FALSE(plain_node->GetData().HasState(ax::mojom::State::kProtected));
+}
+
 TEST(AccessibilityBridgeTest, SwitchHasSwitchRole) {
   std::shared_ptr<TestAccessibilityBridge> bridge =
       std::make_shared<TestAccessibilityBridge>();
