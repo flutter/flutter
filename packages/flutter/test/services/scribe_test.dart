@@ -48,27 +48,52 @@ void main() {
     }, skip: kIsWeb); // [intended]
   }
 
-  for (final returnValue in <bool?>[false, true, null]) {
-    test('Scribe.isFeatureAvailable calls through to platform channel', () async {
+  testWidgets(
+    'Scribe.isFeatureAvailable skips the platform channel outside native Android',
+    (WidgetTester tester) async {
       final calls = <MethodCall>[];
       binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.scribe, (
         MethodCall methodCall,
       ) {
         calls.add(methodCall);
-        return Future<bool?>.value(returnValue);
+        return Future<bool>.value(true);
+      });
+      addTearDown(() {
+        binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.scribe, null);
       });
 
-      if (returnValue == null) {
-        expect(() async {
-          await Scribe.isFeatureAvailable();
-        }, throwsA(isA<FlutterError>()));
-      } else {
-        expect(await Scribe.isFeatureAvailable(), returnValue);
-      }
+      expect(await Scribe.isFeatureAvailable(), isFalse);
+      expect(calls, isEmpty);
+    },
+    variant: kIsWeb
+        ? TargetPlatformVariant.only(TargetPlatform.android)
+        : TargetPlatformVariant.all(excluding: <TargetPlatform>{TargetPlatform.android}),
+  );
 
-      expect(calls, hasLength(1));
-      expect(calls.first.method, 'Scribe.isFeatureAvailable');
-    }, skip: kIsWeb); // [intended]
+  for (final returnValue in <bool?>[false, true, null]) {
+    testWidgets(
+      'Scribe.isFeatureAvailable calls through to the Android platform channel ($returnValue)',
+      (WidgetTester tester) async {
+        final calls = <MethodCall>[];
+        binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.scribe, (
+          MethodCall methodCall,
+        ) {
+          calls.add(methodCall);
+          return Future<bool?>.value(returnValue);
+        });
+
+        if (returnValue == null) {
+          await expectLater(Scribe.isFeatureAvailable(), throwsA(isA<FlutterError>()));
+        } else {
+          expect(await Scribe.isFeatureAvailable(), returnValue);
+        }
+
+        expect(calls, hasLength(1));
+        expect(calls.first.method, 'Scribe.isFeatureAvailable');
+      },
+      skip: kIsWeb, // [intended]
+      variant: TargetPlatformVariant.only(TargetPlatform.android),
+    );
   }
 
   test('Scribe.startStylusHandwriting calls through to platform channel', () async {
