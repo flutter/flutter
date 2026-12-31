@@ -567,6 +567,47 @@ void main() {
     final context = PaintingContext(ContainerLayer(), Rect.zero);
     expect(context.recorder.isRecording, isTrue);
   });
+
+  test('RenderObject.debugPaint runs after every paint, whatever the debug painting flags', () {
+    expect(debugPaintSizeEnabled, isFalse);
+    final box = _DebugPaintLogBox();
+    layout(
+      RenderPadding(padding: const EdgeInsets.all(10.0), child: box),
+      phase: EnginePhase.paint,
+    );
+    final (_, PaintingContext context, Offset offset) = box.calls.first;
+    expect(offset, const Offset(10.0, 10.0));
+    // debugPaint follows paint with the same context and offset even though
+    // no debug painting flag is set.
+    expect(box.calls, <_PaintCall>[('paint', context, offset), ('debugPaint', context, offset)]);
+
+    box.markNeedsPaint();
+    pumpFrame(phase: EnginePhase.paint);
+    expect(box.calls.map((_PaintCall call) => call.$1), <String>[
+      'paint',
+      'debugPaint',
+      'paint',
+      'debugPaint',
+    ]);
+  });
+}
+
+typedef _PaintCall = (String method, PaintingContext context, Offset offset);
+
+class _DebugPaintLogBox extends RenderProxyBox {
+  final List<_PaintCall> calls = <_PaintCall>[];
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    calls.add(('paint', context, offset));
+    super.paint(context, offset);
+  }
+
+  @override
+  void debugPaint(PaintingContext context, Offset offset) {
+    super.debugPaint(context, offset);
+    calls.add(('debugPaint', context, offset));
+  }
 }
 
 class TestObservingRenderObject extends RenderBox {
