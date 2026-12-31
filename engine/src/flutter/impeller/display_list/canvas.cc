@@ -1738,7 +1738,8 @@ absl::Status Canvas::SetupRenderPass() {
   auto& depth_attachment = render_target_.GetDepthAttachment();
   if (!stencil_attachment.has_value() || !depth_attachment.has_value()) {
     // Setup a new root stencil with an optimal configuration if one wasn't
-    // provided by the caller.
+    // provided by the caller. It has to be cleared, because `BlitToOnscreen`
+    // draws into the render target as it is, and that draw is depth tested.
     absl::Status status = render_target_.SetupDepthStencilAttachments(
         *renderer_.GetContext(),
         *renderer_.GetContext()->GetResourceAllocator(),
@@ -1746,7 +1747,7 @@ absl::Status Canvas::SetupRenderPass() {
         renderer_.GetContext()->GetCapabilities()->SupportsOffscreenMSAA() &&
             color0.texture->GetTextureDescriptor().sample_count >
                 SampleCount::kCount1,
-        "ImpellerOnscreen", kDefaultStencilConfig);
+        "ImpellerOnscreen", RenderTarget::kDefaultStencilAttachmentConfig);
     if (!status.ok()) {
       return status;
     }
