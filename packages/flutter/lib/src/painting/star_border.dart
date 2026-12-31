@@ -198,6 +198,31 @@ class StarBorder extends OutlinedBorder {
     }
   }
 
+  // Curves that overshoot, like [Curves.easeOutBack], call the lerp methods with
+  // t values outside of 0.0 to 1.0. The interpolated values can then be outside
+  // of the ranges that the constructor allows, so they are clamped here.
+  static StarBorder _clampedStarBorder({
+    required BorderSide side,
+    required double points,
+    required double innerRadiusRatio,
+    required double pointRounding,
+    required double valleyRounding,
+    required double rotation,
+    required double squash,
+  }) {
+    final double clampedPointRounding = clampDouble(pointRounding, 0.0, 1.0);
+    return StarBorder(
+      side: side,
+      points: math.max(points, 2.0),
+      innerRadiusRatio: clampDouble(innerRadiusRatio, 0.0, 1.0),
+      pointRounding: clampedPointRounding,
+      // The sum of pointRounding and valleyRounding must not exceed one.
+      valleyRounding: clampDouble(valleyRounding, 0.0, 1.0 - clampedPointRounding),
+      rotation: rotation,
+      squash: clampDouble(squash, 0.0, 1.0),
+    );
+  }
+
   @override
   ShapeBorder? lerpFrom(ShapeBorder? a, double t) {
     if (t == 0) {
@@ -207,7 +232,7 @@ class StarBorder extends OutlinedBorder {
       return this;
     }
     if (a is StarBorder) {
-      return StarBorder(
+      return _clampedStarBorder(
         side: BorderSide.lerp(a.side, side, t),
         points: ui.lerpDouble(a.points, points, t)!,
         rotation: ui.lerpDouble(a._rotationRadians, _rotationRadians, t)! * _kRadToDeg,
@@ -221,7 +246,7 @@ class StarBorder extends OutlinedBorder {
     if (a is CircleBorder) {
       if (points >= 2.5) {
         final double lerpedPoints = ui.lerpDouble(points.round(), points, t)!;
-        return StarBorder(
+        return _clampedStarBorder(
           side: BorderSide.lerp(a.side, side, t),
           points: lerpedPoints,
           squash: ui.lerpDouble(a.eccentricity, squash, t)!,
@@ -234,7 +259,7 @@ class StarBorder extends OutlinedBorder {
         // Have a slightly different lerp for two-pointed stars, since they get
         // kind of squirrelly with near-zero innerRadiusRatios.
         final double lerpedPoints = ui.lerpDouble(points, 2, t)!;
-        return StarBorder(
+        return _clampedStarBorder(
           side: BorderSide.lerp(a.side, side, t),
           points: lerpedPoints,
           squash: ui.lerpDouble(a.eccentricity, squash, t)!,
@@ -288,7 +313,7 @@ class StarBorder extends OutlinedBorder {
       return b;
     }
     if (b is StarBorder) {
-      return StarBorder(
+      return _clampedStarBorder(
         side: BorderSide.lerp(side, b.side, t),
         points: ui.lerpDouble(points, b.points, t)!,
         rotation: ui.lerpDouble(_rotationRadians, b._rotationRadians, t)! * _kRadToDeg,
@@ -303,7 +328,7 @@ class StarBorder extends OutlinedBorder {
       // kind of squirrelly with near-zero innerRadiusRatios.
       if (points >= 2.5) {
         final double lerpedPoints = ui.lerpDouble(points, points.round(), t)!;
-        return StarBorder(
+        return _clampedStarBorder(
           side: BorderSide.lerp(side, b.side, t),
           points: lerpedPoints,
           squash: ui.lerpDouble(squash, b.eccentricity, t)!,
@@ -314,7 +339,7 @@ class StarBorder extends OutlinedBorder {
         );
       } else {
         final double lerpedPoints = ui.lerpDouble(points, 2, t)!;
-        return StarBorder(
+        return _clampedStarBorder(
           side: BorderSide.lerp(side, b.side, t),
           points: lerpedPoints,
           squash: ui.lerpDouble(squash, b.eccentricity, t)!,

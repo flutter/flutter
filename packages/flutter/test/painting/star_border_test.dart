@@ -109,6 +109,46 @@ void main() {
     expect(copy, isNot(equals(copy.copyWith(squash: 0.0))));
   });
 
+  test('StarBorder can be lerped with t outside of 0.0 to 1.0', () {
+    // Regression test for https://github.com/flutter/flutter/issues/199267.
+    const star = StarBorder();
+    const twoPointedStar = StarBorder(points: 2);
+    const roundedStar = StarBorder(
+      points: 2,
+      innerRadiusRatio: 1,
+      pointRounding: 0.5,
+      valleyRounding: 0.5,
+      squash: 1,
+    );
+    const others = <ShapeBorder>[
+      CircleBorder(),
+      CircleBorder(eccentricity: 1),
+      StadiumBorder(),
+      RoundedRectangleBorder(),
+      star,
+      twoPointedStar,
+      roundedStar,
+    ];
+    const rect = Rect.fromLTWH(0, 0, 200, 100);
+
+    for (final border in <StarBorder>[star, twoPointedStar, roundedStar]) {
+      for (final other in others) {
+        for (final t in <double>[-0.4, -0.1, 1.1, 1.4]) {
+          final reason = '$border and $other at $t';
+          final ShapeBorder from = border.lerpFrom(other, t)!;
+          final ShapeBorder to = border.lerpTo(other, t)!;
+          expect(() => from.getOuterPath(rect), returnsNormally, reason: reason);
+          expect(() => to.getOuterPath(rect), returnsNormally, reason: reason);
+        }
+      }
+    }
+
+    final overshotStar = star.lerpFrom(const CircleBorder(), 1.1)! as StarBorder;
+    expect(overshotStar.pointRounding, 0);
+    // Values that are still valid keep following the curve.
+    expect(overshotStar.innerRadiusRatio, lessThan(star.innerRadiusRatio));
+  });
+
   testWidgets('StarBorder basic geometry', (WidgetTester tester) async {
     await testBorder(tester, 'basic_star', const StarBorder());
     await testBorder(tester, 'basic_polygon', const StarBorder.polygon());
