@@ -27,6 +27,7 @@ import '../build_info.dart';
 import '../build_system/build_system.dart';
 import '../context/apple_context.dart';
 import '../convert.dart';
+import '../darwin/build_artifact_sharing.dart';
 import '../darwin/darwin.dart';
 import '../doctor_validator.dart';
 import '../ios/application_package.dart';
@@ -62,6 +63,7 @@ class BuildIOSCommand extends _BuildIOSSubCommand {
     argParser.addDescriptors(const <OptionDescriptor<Object?>>[
       DebuggingOptionDescriptors.publishPort,
       AppleBuildOptionsBundle.configOnly,
+      BuildSubCommand.shareArtifacts,
       _simulator,
     ], verboseHelp: verboseHelp);
   }
@@ -1137,6 +1139,11 @@ abstract class _BuildIOSSubCommand extends BuildSubCommand<BuildIOSCommandContex
           ? 'plist-impeller-disabled'
           : 'plist-impeller-enabled';
       analytics.send(Event.flutterBuildInfo(label: buildLabel, buildType: 'ios'));
+      if (xcodeBuildAction == XcodeBuildAction.build &&
+          !configOnly &&
+          environmentType == EnvironmentType.physical) {
+        await shareDebugArtifacts(SharingTarget.ios, buildInfo);
+      }
 
       return FlutterCommandResult.success();
     }

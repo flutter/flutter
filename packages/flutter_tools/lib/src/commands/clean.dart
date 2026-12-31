@@ -12,6 +12,7 @@ import '../base/logger.dart';
 import '../base/process.dart';
 import '../base/terminal.dart';
 import '../build_info.dart';
+import '../darwin/build_artifact_lock.dart';
 import '../experimental/extension_clean_manager.dart';
 import '../ios/xcodeproj.dart';
 import '../macos/xcode.dart';
@@ -97,6 +98,16 @@ class CleanCommand extends FlutterCommand<CleanCommandContext> {
   /// the given [flutterProject]. When [cleanXcode] is true, also cleans
   /// Xcode's DerivedData for iOS and macOS workspaces.
   Future<void> _cleanProject(FlutterProject flutterProject, {required bool cleanXcode}) async {
+    final File? file = projectLockFile(context, flutterProject.directory);
+    final RandomAccessFile? lock = file == null ? null : await acquireArtifactLock(file);
+    try {
+      await _cleanOutputs(flutterProject, cleanXcode: cleanXcode);
+    } finally {
+      lock?.closeSync();
+    }
+  }
+
+  Future<void> _cleanOutputs(FlutterProject flutterProject, {required bool cleanXcode}) async {
     // Clean Xcode's intermediate DerivedData artifacts before removing
     // ephemeral directory, which would delete the xcworkspace.
     if (cleanXcode) {

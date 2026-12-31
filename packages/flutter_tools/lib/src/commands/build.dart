@@ -13,6 +13,8 @@ import '../base/logger.dart';
 import '../build_info.dart';
 import '../build_system/targets/extension.dart';
 import '../cache.dart';
+import '../darwin/build_artifact_lock.dart';
+import '../darwin/build_artifact_sharing.dart';
 import '../experimental/extension_artifact_manager.dart';
 import '../experimental/extension_build_manager.dart';
 import '../runner/flutter_command.dart';
@@ -113,10 +115,38 @@ class BuildCommand extends FlutterCommand<BuildCommandContext> {
 }
 
 abstract class BuildSubCommand<C extends PubAndToolingCommandContext> extends FlutterCommand<C>
-    with PubAndToolingCommandMixin<C> {
+    with PubAndToolingCommandMixin<C>, BuildArtifactLock<C> {
   BuildSubCommand({required super.verboseHelp, super.outputPreferences, required super.context}) {
     requiresPubspecYaml();
     CommonOptions.fatalWarnings.addTo(argParser, verboseHelp: verboseHelp);
+  }
+
+  static const shareArtifacts = FlagOptionDescriptor(
+    name: 'share-build-artifacts',
+    defaultsTo: true,
+    help: 'Share identical debug artifacts across local builds on macOS using APFS clones.',
+  );
+
+  @protected
+  Future<void> shareDebugArtifacts(SharingTarget target, BuildInfo info) async {
+    if (!context.platform.isMacOS ||
+        info.mode != BuildMode.debug ||
+        info.flavor != null ||
+        !getValue(shareArtifacts) ||
+        usingCISystem ||
+        context.toolContext.botDetector.isRunningOnBot ||
+        !tryLockForSharing()) {
+      return;
+    }
+    await shareBuildArtifacts(
+      target: target,
+      project: project.directory,
+      buildDirectory: getBuildDirectory(context.config, context.fs),
+      flutterRoot: context.cache.flutterRoot,
+      platform: context.platform,
+      processManager: context.toolContext.processManager,
+      logger: logger,
+    );
   }
 
   @protected
