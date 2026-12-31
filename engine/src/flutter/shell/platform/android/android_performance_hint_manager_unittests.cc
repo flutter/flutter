@@ -5,6 +5,7 @@
 #include "flutter/shell/platform/android/android_performance_hint_manager.h"
 
 #include <android/api-level.h>
+#include <sys/system_properties.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -16,6 +17,7 @@
 #include <cstdint>
 #include <limits>
 #include <memory>
+#include <string_view>
 #include <thread>
 #include <vector>
 
@@ -451,8 +453,29 @@ TEST_F(AndroidPerformanceHintManagerTest,
   ExpectClosedAndSuppressed(manager);
 }
 
+TEST(AndroidPerformanceHintManagerLiveTest,
+     IsSupportedOnDeviceMatchesApiAndHwuiProperty) {
+  const int api_level = android_get_device_api_level();
+  if (api_level < 35) {
+    EXPECT_FALSE(AndroidPerformanceHintManager::IsSupportedOnDevice());
+    return;
+  }
+
+  char prop_value[PROP_VALUE_MAX] = {};
+  const int prop_len =
+      __system_property_get("debug.hwui.use_hint_manager", prop_value);
+  const std::string_view observed_prop(
+      prop_value,
+      prop_len > 0 ? static_cast<size_t>(std::min(prop_len, PROP_VALUE_MAX - 1))
+                   : 0u);
+  EXPECT_EQ(
+      AndroidPerformanceHintManager::IsSupportedOnDevice(),
+      AndroidPerformanceHintManager::ShouldUseAdpf(api_level, observed_prop));
+}
+
 TEST(AndroidPerformanceHintManagerLiveTest, LifecycleOnSupportedDevice) {
   if (android_get_device_api_level() < 35) {
+    EXPECT_FALSE(AndroidPerformanceHintManager::IsSupportedOnDevice());
     EXPECT_EQ(AndroidPerformanceHintManager::Create({gettid()}, kTarget60HzNs),
               nullptr);
     GTEST_SKIP() << "ADPF AWorkDuration requires Android API level 35+";
@@ -479,11 +502,16 @@ TEST(AndroidPerformanceHintManagerLiveTest, LifecycleOnSupportedDevice) {
     EXPECT_TRUE(lib_android->ResolveFunction<void*>(symbol).has_value());
   }
 
+  if (!AndroidPerformanceHintManager::IsSupportedOnDevice()) {
+    EXPECT_EQ(AndroidPerformanceHintManager::Create({gettid()}, kTarget60HzNs),
+              nullptr);
+    GTEST_SKIP() << "ADPF disabled by debug.hwui.use_hint_manager on device";
+  }
+
   std::unique_ptr<AndroidPerformanceHintManager> manager =
       AndroidPerformanceHintManager::Create({gettid()}, kTarget60HzNs);
   if (!manager) {
-    GTEST_SKIP() << "ADPF session unavailable (debug.hwui.use_hint_manager "
-                    "disabled or unsupported by device)";
+    GTEST_SKIP() << "ADPF session unavailable (unsupported by device)";
   }
 
   EXPECT_EQ(manager->GetTargetWorkDuration(), kTarget60HzNs);

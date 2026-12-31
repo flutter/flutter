@@ -156,6 +156,21 @@ TEST(SwitchesTest, NoEnableHcppAndSurfaceControl) {
   }
 }
 
+TEST(SwitchesTest, EnableAndroidPerformanceHints) {
+  auto parse = [](std::initializer_list<const char*> args) {
+    return SettingsFromCommandLine(fml::CommandLineFromInitializerList(args))
+        .enable_android_performance_hints;
+  };
+  EXPECT_TRUE(parse({"command"}));
+  EXPECT_FALSE(parse({"command", "--enable-android-performance-hints=false"}));
+  EXPECT_TRUE(parse({"command", "--enable-android-performance-hints=true"}));
+  EXPECT_TRUE(parse({"command", "--enable-android-performance-hints"}));
+  EXPECT_FALSE(
+      parse({"command", "--enable-android-performance-hints=invalid"}));
+  EXPECT_FALSE(parse({"command", "--enable-android-performance-hints=true",
+                      "--enable-android-performance-hints=false"}));
+}
+
 TEST(SwitchesTest, ProfileStartup) {
   {
     fml::CommandLine command_line =
