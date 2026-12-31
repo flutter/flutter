@@ -225,7 +225,12 @@ class AssembleCommand extends FlutterCommand<AssembleCommandContext> {
       return super.requiredArtifacts;
     }
 
-    final targetPlatform = TargetPlatform.fromName(platform);
+    final TargetPlatform? targetPlatform = context.featureFlags.isToolExtensionsEnabled
+        ? tryResolveTargetPlatform(platform)
+        : TargetPlatform.fromName(platform);
+    if (targetPlatform == null) {
+      return super.requiredArtifacts;
+    }
     final DevelopmentArtifact? artifact = artifactFromTargetPlatform(
       targetPlatform,
       context.featureFlags,
@@ -273,12 +278,18 @@ class AssembleCommand extends FlutterCommand<AssembleCommandContext> {
         }
       }
 
+      final String? cliTargetPlatform = _cliDefines[kTargetPlatform];
       final ExtensionArtifactManager? artifactManager = context.extensionArtifactManager;
       for (final targetName in reachableNames) {
         final (ExtensionAssembleTarget target, String extensionName) =
             extensionTargets[targetName]!;
-        final (:Set<String> artifactNames, :Set<String>? targetPlatforms) =
-            customArtifactRequestsForAssembleTarget(target);
+        final (
+          :Set<String> artifactNames,
+          :Set<String>? targetPlatforms,
+        ) = customArtifactRequestsForAssembleTarget(
+          target,
+          targetPlatform: cliTargetPlatform ?? target.targetPlatform,
+        );
         final Map<String, ResolvedExtensionArtifact> extensionArtifacts =
             artifactManager != null && artifactNames.isNotEmpty
             ? await artifactManager.ensureArtifactsDownloaded(
