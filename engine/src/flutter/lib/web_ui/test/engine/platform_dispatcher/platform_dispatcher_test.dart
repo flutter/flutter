@@ -1122,6 +1122,13 @@ void testMain() {
         expect(replies, everyElement(isNull));
       });
     });
+
+    test('hourFormatPreference defaults to unspecified on web', () {
+      expect(
+        ui.PlatformDispatcher.instance.hourFormatPreference,
+        ui.HourFormatPreference.unspecified,
+      );
+    });
   }, skip: ui_web.browser.isFirefox);
 }
 

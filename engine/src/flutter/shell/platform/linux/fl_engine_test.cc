@@ -345,6 +345,11 @@ TEST_F(FlEngineTest, SettingsHandler) {
         EXPECT_EQ(fl_value_get_type(always_use_24hr_format),
                   FL_VALUE_TYPE_BOOL);
 
+        FlValue* use_24hr_format =
+            fl_value_lookup_string(settings, "use24HourFormat");
+        EXPECT_NE(use_24hr_format, nullptr);
+        EXPECT_EQ(fl_value_get_type(use_24hr_format), FL_VALUE_TYPE_BOOL);
+
         FlValue* platform_brightness =
             fl_value_lookup_string(settings, "platformBrightness");
         EXPECT_NE(platform_brightness, nullptr);
