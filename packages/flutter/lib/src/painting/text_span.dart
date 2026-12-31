@@ -23,6 +23,7 @@ import 'text_scaler.dart';
 
 // Examples can assume:
 // late TextSpan myTextSpan;
+// late GestureRecognizer myRecognizer;
 
 /// An immutable span of text.
 ///
@@ -117,9 +118,34 @@ class TextSpan extends InlineSpan implements HitTestTarget, MouseTrackerAnnotati
   /// object that manages the [InlineSpan] painting is also responsible for
   /// dispatching events. In the rendering library, that is the
   /// [RenderParagraph] object, which corresponds to the [RichText] widget in
-  /// the widgets layer; these objects do not bubble events in [InlineSpan]s,
-  /// so a [recognizer] is only effective for events that directly hit the
-  /// [text] of that [InlineSpan], not any of its [children].
+  /// the widgets layer; these objects do not bubble events in [InlineSpan]s.
+  ///
+  /// On a span that has [text], the [recognizer] is only effective for events
+  /// that directly hit the [text] of that span, not any of its [children].
+  ///
+  /// On a span that has no [text] but has [children], the [recognizer],
+  /// [mouseCursor], [onEnter] and [onExit] apply to the text of all of its
+  /// descendants together. The children can then have different styles, and
+  /// the text is still one target for a pointer and one node for assistive
+  /// technology:
+  ///
+  /// ```dart
+  /// TextSpan(
+  ///   recognizer: myRecognizer,
+  ///   children: const <InlineSpan>[
+  ///     TextSpan(text: 'click '),
+  ///     TextSpan(text: 'here', style: TextStyle(fontWeight: FontWeight.bold)),
+  ///   ],
+  /// )
+  /// ```
+  ///
+  /// A descendant that sets a [recognizer], a [mouseCursor], an [onEnter] or
+  /// an [onExit] of its own is a target of its own: none of the four is taken
+  /// from the ancestor for the text of that descendant. A [PlaceholderSpan]
+  /// among the descendants is not affected either.
+  ///
+  /// See [InlineSpan.getHitTestSpanForPosition], which is what finds the span
+  /// that handles a pointer event.
   ///
   /// [InlineSpan] also does not manage the lifetime of the gesture recognizer.
   /// The code that owns the [GestureRecognizer] object must call
@@ -202,13 +228,30 @@ class TextSpan extends InlineSpan implements HitTestTarget, MouseTrackerAnnotati
   /// to return the [TextSpan] in its hit test, as well as providing the
   /// correct mouse cursor when the [TextSpan]'s mouse cursor is
   /// [MouseCursor.defer].
+  ///
+  /// On a span that has no [text] but has [children], the mouse cursor is for
+  /// the text of all of its descendants, as described for [recognizer].
   final MouseCursor mouseCursor;
 
+  /// Triggered when a mouse pointer has entered the text of this span.
+  ///
+  /// On a span that has no [text] but has [children], this is the text of all
+  /// of its descendants together, as described for [recognizer]. A pointer
+  /// that moves from one child to the next does not exit and enter again.
   @override
   final PointerEnterEventListener? onEnter;
 
+  /// Triggered when a mouse pointer has exited the text of this span.
+  ///
+  /// On a span that has no [text] but has [children], this is the text of all
+  /// of its descendants together, as described for [recognizer].
   @override
   final PointerExitEventListener? onExit;
+
+  // Whether this span does something with a pointer: [handleEvent] or
+  // [MouseTracker] have a use for it as the target of a hit test.
+  bool get _handlesPointer =>
+      recognizer != null || onEnter != null || onExit != null || mouseCursor != MouseCursor.defer;
 
   /// Returns the value of [mouseCursor].
   ///
@@ -375,6 +418,59 @@ class TextSpan extends InlineSpan implements HitTestTarget, MouseTrackerAnnotati
     return null;
   }
 
+  /// Returns the span that handles pointer events at the given position in
+  /// the text.
+  ///
+  /// This is the span that has the text at the position, which is what
+  /// [getSpanForPosition] returns, with one exception. If that span has no
+  /// [recognizer], [mouseCursor], [onEnter] or [onExit] of its own, and it has
+  /// an ancestor with no [text] that has one of them, then the nearest such
+  /// ancestor is returned.
+  ///
+  /// See [recognizer] for an example.
+  @override
+  InlineSpan? getHitTestSpanForPosition(TextPosition position) {
+    assert(debugAssertIsValid());
+    return _hitTestSpanForPosition(position, Accumulator(), null);
+  }
+
+  // Walks this span and its descendants in the order of the text, and returns
+  // the span that handles pointer events at the position, or null if the
+  // position is not in this span.
+  //
+  // The `ancestor` is the nearest ancestor that has no text of its own and
+  // that handles pointer events for the text of its descendants.
+  InlineSpan? _hitTestSpanForPosition(
+    TextPosition position,
+    Accumulator offset,
+    TextSpan? ancestor,
+  ) {
+    if (text != null && getSpanForPositionVisitor(position, offset) != null) {
+      return _handlesPointer ? this : ancestor ?? this;
+    }
+    final List<InlineSpan>? children = this.children;
+    if (children == null) {
+      return null;
+    }
+    final TextSpan? ancestorOfChildren = text == null && _handlesPointer ? this : ancestor;
+    for (final InlineSpan child in children) {
+      InlineSpan? result;
+      if (child is TextSpan) {
+        result = child._hitTestSpanForPosition(position, offset, ancestorOfChildren);
+      } else {
+        // A span that is not text, such as a placeholder, is its own target.
+        child.visitChildren((InlineSpan span) {
+          result = span.getSpanForPositionVisitor(position, offset);
+          return result == null;
+        });
+      }
+      if (result != null) {
+        return result;
+      }
+    }
+    return null;
+  }
+
   @override
   void computeToPlainText(
     StringBuffer buffer, {
@@ -429,19 +525,94 @@ class TextSpan extends InlineSpan implements HitTestTarget, MouseTrackerAnnotati
       );
     }
     final List<InlineSpan>? children = this.children;
-    if (children != null) {
-      for (final InlineSpan child in children) {
-        if (child is TextSpan) {
-          child.computeSemanticsInformation(
-            collector,
-            inheritedLocale: effectiveLocale,
-            inheritedSpellOut: effectiveSpellOut,
-          );
-        } else {
-          child.computeSemanticsInformation(collector);
-        }
+    if (children == null) {
+      return;
+    }
+    // The recognizer of a span that has no text is for the text of its
+    // descendants.
+    final bool recognizerIsForChildren = text == null && recognizer != null;
+    final childrenCollector = recognizerIsForChildren
+        ? <InlineSpanSemanticsInformation>[]
+        : collector;
+    for (final InlineSpan child in children) {
+      if (child is TextSpan) {
+        child.computeSemanticsInformation(
+          childrenCollector,
+          inheritedLocale: effectiveLocale,
+          inheritedSpellOut: effectiveSpellOut,
+        );
+      } else {
+        child.computeSemanticsInformation(childrenCollector);
       }
     }
+    if (recognizerIsForChildren) {
+      _addSemanticsInformationWithRecognizer(collector, childrenCollector);
+    }
+  }
+
+  // Adds `childrenInfo`, the semantics information of the children of this
+  // span, to `collector` with the [recognizer] of this span.
+  //
+  // Consecutive entries are combined into one entry, so that the text is one
+  // node for assistive technology and not one node for each child. An entry
+  // that has a recognizer of its own, and a placeholder, are added as they
+  // are.
+  void _addSemanticsInformationWithRecognizer(
+    List<InlineSpanSemanticsInformation> collector,
+    List<InlineSpanSemanticsInformation> childrenInfo,
+  ) {
+    var workingText = '';
+    var workingLabel = '';
+    var workingAttributes = <ui.StringAttribute>[];
+    void addWorkingEntry() {
+      if (workingText.isEmpty && workingLabel.isEmpty) {
+        return;
+      }
+      collector.add(
+        InlineSpanSemanticsInformation(
+          workingText,
+          semanticsLabel: workingLabel == workingText ? null : workingLabel,
+          stringAttributes: workingAttributes,
+          recognizer: recognizer,
+        ),
+      );
+      workingText = '';
+      workingLabel = '';
+      workingAttributes = <ui.StringAttribute>[];
+    }
+
+    for (final info in childrenInfo) {
+      if (info.isPlaceholder || info.recognizer != null) {
+        addWorkingEntry();
+        collector.add(info);
+      } else if (info.semanticsIdentifier != null) {
+        // An identifier is for one entry, so this one is not combined.
+        addWorkingEntry();
+        collector.add(
+          InlineSpanSemanticsInformation(
+            info.text,
+            semanticsLabel: info.semanticsLabel,
+            semanticsIdentifier: info.semanticsIdentifier,
+            stringAttributes: info.stringAttributes,
+            recognizer: recognizer,
+          ),
+        );
+      } else {
+        for (final ui.StringAttribute attribute in info.stringAttributes) {
+          workingAttributes.add(
+            attribute.copy(
+              range: TextRange(
+                start: attribute.range.start + workingLabel.length,
+                end: attribute.range.end + workingLabel.length,
+              ),
+            ),
+          );
+        }
+        workingText += info.text;
+        workingLabel += info.semanticsLabel ?? info.text;
+      }
+    }
+    addWorkingEntry();
   }
 
   @override

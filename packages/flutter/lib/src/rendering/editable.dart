@@ -1989,7 +1989,7 @@ class RenderEditable extends RenderBox
     // graphemeClusterLayoutBounds rects.
     final InlineSpan? spanHit =
         glyph != null && glyph.graphemeClusterLayoutBounds.contains(effectivePosition)
-        ? _textPainter.text!.getSpanForPosition(
+        ? _textPainter.text!.getHitTestSpanForPosition(
             TextPosition(offset: glyph.graphemeClusterCodeUnitRange.start),
           )
         : null;

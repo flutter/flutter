@@ -286,6 +286,17 @@ abstract class InlineSpan extends DiagnosticableTree {
     return result;
   }
 
+  /// Returns the [InlineSpan] that handles pointer events at the given
+  /// position in the text.
+  ///
+  /// This is what the object that paints an [InlineSpan] tree uses for hit
+  /// testing. [InlineSpan] itself does not implement hit testing.
+  ///
+  /// By default this is the span that [getSpanForPosition] returns. A
+  /// [TextSpan] returns one of its ancestors in some cases, see
+  /// [TextSpan.recognizer].
+  InlineSpan? getHitTestSpanForPosition(TextPosition position) => getSpanForPosition(position);
+
   /// Performs the check at each [InlineSpan] for if the `position` falls within the range
   /// of the span and returns the span if it does.
   ///

@@ -873,7 +873,7 @@ class RenderParagraph extends RenderBox
     // graphemeClusterLayoutBounds rects.
     final InlineSpan? spanHit =
         glyph != null && glyph.graphemeClusterLayoutBounds.contains(position)
-        ? _textPainter.text!.getSpanForPosition(
+        ? _textPainter.text!.getHitTestSpanForPosition(
             TextPosition(offset: glyph.graphemeClusterCodeUnitRange.start),
           )
         : null;
