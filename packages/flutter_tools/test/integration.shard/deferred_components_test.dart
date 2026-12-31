@@ -234,7 +234,7 @@ void main() {
     },
   );
 
-  test('simple build appbundle missing android dynamic feature module fails', () async {
+  test('generated Android dynamic feature module can build an app bundle', () async {
     final project = DeferredComponentsProject(
       NoAndroidDynamicFeatureModuleDeferredComponentsConfig(),
     );
@@ -274,6 +274,33 @@ void main() {
         'build${pathSeparator}android_deferred_components_setup_files${pathSeparator}component1${pathSeparator}src${pathSeparator}main${pathSeparator}AndroidManifest.xml',
       ),
     );
+
+    final Directory component = tempDir.childDirectory('android').childDirectory('component1');
+    tempDir
+        .childDirectory('build')
+        .childDirectory('android_deferred_components_setup_files')
+        .childDirectory('component1')
+        .renameSync(component.path);
+
+    final ProcessResult bundleResult = await processManager.run(<String>[
+      flutterBin,
+      ...getLocalEngineArguments(),
+      'build',
+      'appbundle',
+      '--target-platform=android-arm64',
+    ], workingDirectory: tempDir.path);
+    printOnFailure('stdout:\n${bundleResult.stdout}');
+    printOnFailure('stderr:\n${bundleResult.stderr}');
+    expect(bundleResult, const ProcessResultMatcher(stdoutPattern: 'app-release.aab'));
+    final File bundle = tempDir
+        .childDirectory('build')
+        .childDirectory('app')
+        .childDirectory('outputs')
+        .childDirectory('bundle')
+        .childDirectory('release')
+        .childFile('app-release.aab');
+    final Archive archive = ZipDecoder().decodeBytes(bundle.readAsBytesSync());
+    expect(archive.findFile('component1/lib/arm64-v8a/libapp.so-2.part.so'), isNotNull);
   });
 
   test('simple build appbundle missing golden fails', () async {

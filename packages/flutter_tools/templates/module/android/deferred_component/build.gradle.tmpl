@@ -18,6 +18,9 @@ if (flutterVersionName == null) {
 
 apply plugin: "com.android.dynamic-feature"
 
+// The Flutter Gradle plugin registers this extension on the base app.
+def flutter = evaluationDependsOn(":app").extensions.getByName("flutter")
+
 android {
     namespace = "{{androidIdentifier}}.{{componentName}}"
     compileSdk = flutter.compileSdkVersion
