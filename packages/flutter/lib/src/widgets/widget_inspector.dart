@@ -101,9 +101,10 @@ class _ProxyLayer extends Layer {
   }
 }
 
-/// A [Canvas] that multicasts all method calls to a main canvas and a
-/// secondary screenshot canvas so that a screenshot can be recorded at the same
-/// time as performing a normal paint.
+/// A [Canvas] that forwards paint operations to both the main canvas and a
+/// screenshot canvas, so a screenshot can be recorded during normal paint.
+///
+/// Queries return the main canvas state to match the normal paint pipeline.
 class _MulticastCanvas implements Canvas {
   _MulticastCanvas({required this._main, required this._screenshot});
 
@@ -120,6 +121,12 @@ class _MulticastCanvas implements Canvas {
   void clipRRect(RRect rrect, {bool doAntiAlias = true}) {
     _main.clipRRect(rrect, doAntiAlias: doAntiAlias);
     _screenshot.clipRRect(rrect, doAntiAlias: doAntiAlias);
+  }
+
+  @override
+  void clipRSuperellipse(RSuperellipse rsuperellipse, {bool doAntiAlias = true}) {
+    _main.clipRSuperellipse(rsuperellipse, doAntiAlias: doAntiAlias);
+    _screenshot.clipRSuperellipse(rsuperellipse, doAntiAlias: doAntiAlias);
   }
 
   @override
@@ -233,6 +240,12 @@ class _MulticastCanvas implements Canvas {
   }
 
   @override
+  void drawRSuperellipse(RSuperellipse rsuperellipse, Paint paint) {
+    _main.drawRSuperellipse(rsuperellipse, paint);
+    _screenshot.drawRSuperellipse(rsuperellipse, paint);
+  }
+
+  @override
   void drawRawAtlas(
     ui.Image atlas,
     Float32List rstTransforms,
@@ -271,18 +284,33 @@ class _MulticastCanvas implements Canvas {
   }
 
   @override
-  int getSaveCount() {
-    // The main canvas is used instead of the screenshot canvas as the main
-    // canvas is guaranteed to be consistent with the canvas expected by the
-    // normal paint pipeline so any logic depending on getSaveCount() will
-    // behave the same as for the regular paint pipeline.
-    return _main.getSaveCount();
-  }
+  Rect getDestinationClipBounds() => _main.getDestinationClipBounds();
+
+  @override
+  Rect getLocalClipBounds() => _main.getLocalClipBounds();
+
+  @override
+  int getSaveCount() => _main.getSaveCount();
+
+  @override
+  Float64List getTransform() => _main.getTransform();
 
   @override
   void restore() {
     _main.restore();
     _screenshot.restore();
+  }
+
+  @override
+  void restoreToCount(int count) {
+    // The main canvas may have saved state before screenshot recording began.
+    // Pop the same number of states from each canvas, using its own save count.
+    final int previousCount = _main.getSaveCount();
+    _main.restoreToCount(count);
+    final int restoredCount = previousCount - _main.getSaveCount();
+    if (restoredCount > 0) {
+      _screenshot.restoreToCount(_screenshot.getSaveCount() - restoredCount);
+    }
   }
 
   @override
@@ -325,11 +353,6 @@ class _MulticastCanvas implements Canvas {
   void translate(double dx, double dy) {
     _main.translate(dx, dy);
     _screenshot.translate(dx, dy);
-  }
-
-  @override
-  dynamic noSuchMethod(Invocation invocation) {
-    super.noSuchMethod(invocation);
   }
 }
 
