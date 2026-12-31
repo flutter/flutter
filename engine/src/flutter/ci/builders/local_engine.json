@@ -4,7 +4,8 @@
       "cas_archive": false,
       "drone_dimensions": [
         "os=Mac-15.7|Mac-26.6",
-        "device_type=none"
+        "device_type=none",
+        "cpu=arm64"
       ],
       "gclient_variables": {
         "download_android_deps": false,
@@ -35,7 +36,8 @@
       "cas_archive": false,
       "drone_dimensions": [
         "os=Mac-15.7|Mac-26.6",
-        "device_type=none"
+        "device_type=none",
+        "cpu=arm64"
       ],
       "gclient_variables": {
         "download_android_deps": false,
@@ -67,7 +69,8 @@
       "cas_archive": false,
       "drone_dimensions": [
         "os=Mac-15.7|Mac-26.6",
-        "device_type=none"
+        "device_type=none",
+        "cpu=arm64"
       ],
       "gclient_variables": {
         "download_android_deps": false,
@@ -98,7 +101,8 @@
       "cas_archive": false,
       "drone_dimensions": [
         "os=Mac-15.7|Mac-26.6",
-        "device_type=none"
+        "device_type=none",
+        "cpu=arm64"
       ],
       "gclient_variables": {
         "download_android_deps": false,
@@ -129,7 +133,8 @@
       "cas_archive": false,
       "drone_dimensions": [
         "os=Mac-15.7|Mac-26.6",
-        "device_type=none"
+        "device_type=none",
+        "cpu=arm64"
       ],
       "gclient_variables": {
         "download_android_deps": false,
