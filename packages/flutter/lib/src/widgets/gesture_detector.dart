@@ -127,8 +127,15 @@ class GestureRecognizerFactoryWithHandlers<T extends GestureRecognizer>
 ///
 /// {@youtube 560 315 https://www.youtube.com/watch?v=WhVXkCFPmK4}
 ///
-/// By default a GestureDetector with an invisible child ignores touches;
-/// this behavior can be controlled with [behavior].
+/// When a [GestureDetector] has a [child], [behavior] defaults to
+/// [HitTestBehavior.deferToChild]. The detector only receives pointer events
+/// where the child is hit. For example, if the child is a [Padding] widget,
+/// the detector ignores taps in the padding.
+///
+/// To include the detector's entire bounds in hit testing, set [behavior] to
+/// [HitTestBehavior.opaque] or [HitTestBehavior.translucent]. In the padding,
+/// [HitTestBehavior.opaque] blocks targets behind the detector, while
+/// [HitTestBehavior.translucent] allows them to receive pointer events too.
 ///
 /// GestureDetector also listens for accessibility events and maps
 /// them to the callbacks. To ignore accessibility events, set
