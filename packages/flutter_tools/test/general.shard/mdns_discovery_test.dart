@@ -580,6 +580,62 @@ You can check which processes are using port 5353 by running:
           throwsToolExit(message: 'Did not find a Dart VM Service advertised for srv-asdf.'),
         );
       });
+
+      test('Creates a new MDnsClient for each queryForAttach call', () async {
+        final clients = <FakeMDnsClient>[
+          FakeMDnsClient(<PtrResourceRecord>[], <String, List<SrvResourceRecord>>{}),
+          FakeMDnsClient(
+            <PtrResourceRecord>[PtrResourceRecord('foo', future, domainName: 'com.example.app')],
+            <String, List<SrvResourceRecord>>{
+              'com.example.app': <SrvResourceRecord>[
+                SrvResourceRecord(
+                  'com.example.app',
+                  future,
+                  port: 54786,
+                  weight: 1,
+                  priority: 1,
+                  target: 'My-Phone.local',
+                ),
+              ],
+            },
+          ),
+          FakeMDnsClient(<PtrResourceRecord>[], <String, List<SrvResourceRecord>>{}),
+          FakeMDnsClient(
+            <PtrResourceRecord>[PtrResourceRecord('foo', future, domainName: 'com.example.app')],
+            <String, List<SrvResourceRecord>>{
+              'com.example.app': <SrvResourceRecord>[
+                SrvResourceRecord(
+                  'com.example.app',
+                  future,
+                  port: 50756,
+                  weight: 1,
+                  priority: 1,
+                  target: 'My-Phone.local',
+                ),
+              ],
+            },
+          ),
+        ];
+        var nextClient = 0;
+
+        final portDiscovery = MDnsVmServiceDiscovery(
+          mdnsClientFactory: () => clients[nextClient++],
+          logger: BufferLogger.test(),
+          analytics: const NoOpAnalytics(),
+          platform: FakePlatform(),
+        );
+
+        final MDnsVmServiceDiscoveryResult? first = await portDiscovery.queryForAttach(
+          applicationId: 'com.example.app',
+        );
+        final MDnsVmServiceDiscoveryResult? second = await portDiscovery.queryForAttach(
+          applicationId: 'com.example.app',
+        );
+
+        expect(first?.port, 54786);
+        expect(second?.port, 50756);
+        expect(nextClient, 4);
+      });
     });
 
     group('for launch', () {
@@ -979,6 +1035,67 @@ You can check which processes are using port 5353 by running:
           portDiscovery.getVMServiceUriForLaunch('srv-bar', device),
           throwsToolExit(message: 'Did not find a Dart VM Service advertised for srv-bar'),
         );
+      });
+
+      test('Creates a new MDnsClient for each queryForLaunch call', () async {
+        final clients = <FakeMDnsClient>[
+          FakeMDnsClient(
+            <PtrResourceRecord>[PtrResourceRecord('foo', future, domainName: 'com.example.app')],
+            <String, List<SrvResourceRecord>>{
+              'com.example.app': <SrvResourceRecord>[
+                SrvResourceRecord(
+                  'com.example.app',
+                  future,
+                  port: 54786,
+                  weight: 1,
+                  priority: 1,
+                  target: 'My-Phone.local',
+                ),
+              ],
+            },
+            txtResponse: <String, List<TxtResourceRecord>>{
+              'com.example.app': <TxtResourceRecord>[
+                TxtResourceRecord('com.example.app', future, text: 'authCode=JDUT_hdoLgs/\n'),
+              ],
+            },
+          ),
+          FakeMDnsClient(
+            <PtrResourceRecord>[PtrResourceRecord('foo', future, domainName: 'com.example.app')],
+            <String, List<SrvResourceRecord>>{
+              'com.example.app': <SrvResourceRecord>[
+                SrvResourceRecord(
+                  'com.example.app',
+                  future,
+                  port: 50756,
+                  weight: 1,
+                  priority: 1,
+                  target: 'My-Phone.local',
+                ),
+              ],
+            },
+            txtResponse: <String, List<TxtResourceRecord>>{
+              'com.example.app': <TxtResourceRecord>[
+                TxtResourceRecord('com.example.app', future, text: 'authCode=dWdIhjLJBRQ/\n'),
+              ],
+            },
+          ),
+        ];
+        var nextClient = 0;
+
+        final device = FakeIOSDevice(name: 'My Phone');
+        final portDiscovery = MDnsVmServiceDiscovery(
+          mdnsClientFactory: () => clients[nextClient++],
+          logger: BufferLogger.test(),
+          analytics: const NoOpAnalytics(),
+          platform: FakePlatform(),
+        );
+
+        final Uri? first = await portDiscovery.getVMServiceUriForLaunch('com.example.app', device);
+        final Uri? second = await portDiscovery.getVMServiceUriForLaunch('com.example.app', device);
+
+        expect(first.toString(), 'http://127.0.0.1:54786/JDUT_hdoLgs/');
+        expect(second.toString(), 'http://127.0.0.1:50756/dWdIhjLJBRQ/');
+        expect(nextClient, 2);
       });
     });
 
