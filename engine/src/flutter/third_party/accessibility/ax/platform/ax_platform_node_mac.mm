@@ -336,6 +336,17 @@ bool AlsoUseShowMenuActionForDefaultAction(const ui::AXNodeData& data) {
          data.role == ax::mojom::Role::kPopUpButton;
 }
 
+// Whether |selector| changes the element (an accessibility setter such as
+// setAccessibilityValue:) or acts on it (accessibilityPerformPress and the
+// other accessibilityPerform* methods). Disabled elements refuse these, but
+// still answer getters so that assistive technologies can read their role,
+// name and enabled state. Chromium's AXPlatformNodeCocoa does the same for
+// setters (IsAXSetter).
+bool IsAXSetterOrAction(SEL selector) {
+  NSString* name = NSStringFromSelector(selector);
+  return [name hasPrefix:@"setAccessibility"] || [name hasPrefix:@"accessibilityPerform"];
+}
+
 }  // namespace
 
 @interface AXPlatformNodeCocoa (Private)
@@ -539,6 +550,12 @@ bool AlsoUseShowMenuActionForDefaultAction(const ui::AXNodeData& data) {
   // Note ui::AX_ACTIONs which are just overwriting an accessibility attribute
   // are already implemented in -accessibilitySetValue:forAttribute:, so ignore
   // those here.
+
+  // Disabled elements can be read and scrolled into view, but not activated
+  // or changed.
+  if (_node->GetData().GetRestriction() == ax::mojom::Restriction::kDisabled &&
+      data.action != ax::mojom::Action::kScrollToMakeVisible)
+    return;
 
   if (data.action != ax::mojom::Action::kNone)
     _node->GetDelegate()->AccessibilityPerformAction(data);
@@ -814,8 +831,12 @@ bool AlsoUseShowMenuActionForDefaultAction(const ui::AXNodeData& data) {
   if (!_node)
     return NO;
 
+  // Only block setters and actions on disabled elements. Blocking every
+  // selector would also hide getters such as accessibilityRole and
+  // accessibilityLabel, and VoiceOver would read a disabled button as an
+  // unnamed element of unknown role.
   const ax::mojom::Restriction restriction = _node->GetData().GetRestriction();
-  if (restriction == ax::mojom::Restriction::kDisabled)
+  if (restriction == ax::mojom::Restriction::kDisabled && IsAXSetterOrAction(selector))
     return NO;
 
   if (selector == @selector(setAccessibilityValue:)) {
