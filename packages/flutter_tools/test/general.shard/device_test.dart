@@ -1128,8 +1128,6 @@ void main() {
       expect(
         launchArguments,
         containsAll(<String>[
-          '--enable-checked-mode',
-          '--verify-entry-points',
           '--start-paused',
           '--disable-service-auth-codes',
           '--disable-service-origin-check',
@@ -1273,12 +1271,6 @@ void main() {
         launchArguments,
         containsAll(<String>[
           '--ez',
-          'enable-checked-mode',
-          'true',
-          '--ez',
-          'verify-entry-points',
-          'true',
-          '--ez',
           'start-paused',
           'true',
           '--ez',
@@ -1344,7 +1336,6 @@ void main() {
         testFlag: true,
       );
 
-      const knownExceptions = <String>{'enable-checked-mode', 'verify-entry-points'};
       const switchAliases = <String, String>{
         AndroidEngineCliFlags.enableHcppAndSurfaceControl: AndroidEngineCliFlags.enableHcpp,
         AndroidEngineCliFlags.verboseLogging: AndroidEngineCliFlags.verboseSystemLogs,
@@ -1356,9 +1347,6 @@ void main() {
           .toSet();
 
       for (final key in launchKeys) {
-        if (knownExceptions.contains(key)) {
-          continue;
-        }
         final String cliFlag = switchAliases[key] ?? key;
         expect(
           AndroidEngineCliFlags.allFlags,

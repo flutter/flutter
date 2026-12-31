@@ -1355,10 +1355,6 @@ class DebuggingOptions {
       if (enableHcpp != null) AndroidEngineCliFlags.enableHcppAndSurfaceControl: enableHcpp,
       if (testFlag) AndroidEngineCliFlags.testFlag: true,
       if (debuggingEnabled) ...<String, Object?>{
-        // TODO(camsim99): Determine if we should even forward these to the Android embedding since Android
-        // appears unsupported. https://github.com/flutter/flutter/issues/191849
-        if (buildInfo.isDebug) 'enable-checked-mode': true,
-        if (buildInfo.isDebug) 'verify-entry-points': true,
         if (startPaused) AndroidEngineCliFlags.startPaused: true,
         if (disableServiceAuthCodes) AndroidEngineCliFlags.disableServiceAuthCodes: true,
         if (disableServiceOriginCheck) AndroidEngineCliFlags.disableServiceOriginCheck: true,

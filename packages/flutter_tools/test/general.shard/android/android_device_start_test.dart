@@ -631,8 +631,6 @@ void main() {
           '--ez', 'enable-impeller', 'true',
           '--ez', 'enable-flutter-gpu', 'true',
           '--ez', 'enable-hcpp-and-surface-control', 'true',
-          '--ez', 'enable-checked-mode', 'true',
-          '--ez', 'verify-entry-points', 'true',
           '--ez', 'start-paused', 'true',
           '--ez', 'disable-service-auth-codes', 'true',
           '--es', 'dart-flags', 'foo',
