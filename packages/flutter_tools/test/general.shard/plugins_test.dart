@@ -2257,6 +2257,131 @@ flutter:
           expect(fs.path.normalize(link.targetSync()), fs.path.normalize(pluginDir.path));
         }
       });
+
+      const eexist = 17;
+      const errorAlreadyExists = 183;
+
+      ({ErrorHandlingFileSystem fs, String pluginPath, String linkPath, bool Function() fired})
+      setUpConcurrentSymlinkRace({
+        required void Function(MemoryFileSystem memoryFs, String linkPath, String pluginPath)
+        onBeforeCreate,
+        bool isWindows = false,
+      }) {
+        var fired = false;
+        var linkPath = '';
+        var pluginPath = '';
+        late final MemoryFileSystem memoryFs;
+        memoryFs = MemoryFileSystem.test(
+          style: isWindows ? FileSystemStyle.windows : FileSystemStyle.posix,
+          opHandle: (String context, FileSystemOp operation) {
+            if (fired || context != linkPath || operation != FileSystemOp.create) {
+              return;
+            }
+            fired = true;
+            // Callbacks throw PathExistsException manually because package:file's
+            // MemoryLink.createSync throws a plain FileSystemException, whereas
+            // dart:io throws PathExistsException for EEXIST / ERROR_ALREADY_EXISTS.
+            onBeforeCreate(memoryFs, linkPath, pluginPath);
+          },
+        );
+        final fileSystem = ErrorHandlingFileSystem(
+          delegate: memoryFs,
+          platform: FakePlatform(operatingSystem: isWindows ? 'windows' : 'macos'),
+        );
+        setUpProject(fileSystem);
+        final String platformKey;
+        final Directory symlinkDir;
+        if (isWindows) {
+          windowsProject.exists = true;
+          platformKey = 'windows';
+          symlinkDir = windowsProject.pluginSymlinkDirectory;
+        } else {
+          linuxProject.exists = true;
+          platformKey = 'linux';
+          symlinkDir = linuxProject.pluginSymlinkDirectory;
+        }
+        pluginPath = (memoryFs.systemTempDirectory.childDirectory(
+          'some_plugin',
+        )..createSync(recursive: true)).path;
+        linkPath = symlinkDir.childLink('some_plugin').path;
+        flutterProject.flutterPluginsDependenciesFile
+          ..createSync(recursive: true)
+          ..writeAsStringSync(
+            jsonEncode(<String, Object?>{
+              'plugins': <String, Object?>{
+                platformKey: <Object?>[
+                  <String, Object?>{'name': 'some_plugin', 'path': pluginPath},
+                ],
+              },
+            }),
+          );
+        return (fs: fileSystem, pluginPath: pluginPath, linkPath: linkPath, fired: () => fired);
+      }
+
+      test('createPluginSymlinks succeeds when a concurrent writer creates the same symlink', () {
+        final ({
+          ErrorHandlingFileSystem fs,
+          String pluginPath,
+          String linkPath,
+          bool Function() fired,
+        })
+        race = setUpConcurrentSymlinkRace(
+          onBeforeCreate: (MemoryFileSystem memoryFs, String linkPath, String pluginPath) {
+            memoryFs.link(linkPath).createSync(pluginPath);
+            throw PathExistsException(
+              linkPath,
+              const OSError('File exists', eexist),
+              "Cannot create link to target '$pluginPath'",
+            );
+          },
+        );
+
+        createPluginSymlinks(
+          flutterProject,
+          featureFlags: featureFlags,
+          os: os,
+          platform: FakePlatform(operatingSystem: 'macos'),
+        );
+
+        expect(race.fired(), isTrue);
+        expect(race.fs.link(race.linkPath).targetSync(), race.pluginPath);
+      });
+
+      test('createPluginSymlinks throws ToolExit when a conflicting entry exists concurrently', () {
+        final ({
+          ErrorHandlingFileSystem fs,
+          String pluginPath,
+          String linkPath,
+          bool Function() fired,
+        })
+        race = setUpConcurrentSymlinkRace(
+          isWindows: true,
+          onBeforeCreate: (MemoryFileSystem memoryFs, String linkPath, String pluginPath) {
+            memoryFs.file(linkPath).writeAsStringSync('concurrent');
+            throw PathExistsException(
+              linkPath,
+              const OSError(
+                'Cannot create a file when that file already exists.',
+                errorAlreadyExists,
+              ),
+              "Cannot create link to target '$pluginPath'",
+            );
+          },
+        );
+
+        expect(
+          () => createPluginSymlinks(
+            flutterProject,
+            featureFlags: featureFlags,
+            os: os,
+            platform: FakePlatform(operatingSystem: 'windows'),
+          ),
+          throwsToolExit(
+            message: RegExp('Failed to create plugin symlink.*PathExistsException', dotAll: true),
+          ),
+        );
+        expect(race.fired(), isTrue);
+      });
     });
 
     group('pubspec', () {
