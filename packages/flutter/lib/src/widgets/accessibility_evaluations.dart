@@ -8,6 +8,7 @@
 /// @docImport 'service_extensions.dart';
 library;
 
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
@@ -179,6 +180,10 @@ abstract class AccessibilityEvaluation {
 /// Enforces that all tappable semantics nodes have a minimum size.
 ///
 /// Each platform defines its own guidelines for minimum tap areas.
+///
+/// Scrolling may reveal more of a target that is partly clipped at a
+/// scrollable boundary. The missing portion is not counted against the target
+/// along an axis that scrolling can reveal.
 /// {@endtemplate}
 class MinimumTapTargetEvaluation extends AccessibilityEvaluation {
   /// Creates a new [MinimumTapTargetEvaluation].
@@ -232,18 +237,35 @@ class MinimumTapTargetEvaluation extends AccessibilityEvaluation {
     Rect paintBounds = node.rect;
     SemanticsNode? current = node;
 
+    // Whether scrolling can reveal more of the target's width and height, in
+    // the coordinate space of paintBounds.
+    var canRevealWidth = false;
+    var canRevealHeight = false;
+
     while (current != null) {
       final Matrix4? transform = current.transform;
       if (transform != null) {
+        if (canRevealWidth || canRevealHeight) {
+          (canRevealWidth, canRevealHeight) = _transformAxes(
+            transform,
+            canRevealWidth,
+            canRevealHeight,
+          );
+        }
         paintBounds = MatrixUtils.transformRect(transform, paintBounds);
       }
-      // Skip node if it is touching the edge of the scrollable, since it might
-      // be partially scrolled offscreen.
-      if (current.flagsCollection.hasImplicitScrolling &&
-          _isAtBoundary(paintBounds, current.rect)) {
-        return violations;
+      // Only an ancestor can scroll the target out of view. At this point
+      // paintBounds is in the parent's coordinate space.
+      final SemanticsNode? parent = current.parent;
+      if (parent != null && parent.flagsCollection.hasImplicitScrolling) {
+        final (bool width, bool height) = _revealableAxes(paintBounds, parent, current);
+        canRevealWidth = canRevealWidth || width;
+        canRevealHeight = canRevealHeight || height;
+        if (canRevealWidth && canRevealHeight) {
+          return violations;
+        }
       }
-      current = current.parent;
+      current = parent;
     }
 
     final Rect viewRect = Offset.zero & view.physicalSize;
@@ -253,8 +275,8 @@ class MinimumTapTargetEvaluation extends AccessibilityEvaluation {
 
     // Shrink by device pixel ratio.
     final Size candidateSize = paintBounds.size / view.devicePixelRatio;
-    if (candidateSize.width < size.width - precisionErrorTolerance ||
-        candidateSize.height < size.height - precisionErrorTolerance) {
+    if ((!canRevealWidth && candidateSize.width < size.width - precisionErrorTolerance) ||
+        (!canRevealHeight && candidateSize.height < size.height - precisionErrorTolerance)) {
       violations.add(
         AccessibilityViolation(
           node,
@@ -264,6 +286,100 @@ class MinimumTapTargetEvaluation extends AccessibilityEvaluation {
       );
     }
     return violations;
+  }
+
+  /// Returns whether scrolling `scrollable` can reveal more of the width and
+  /// the height of `child`, whose bounds are in the scrollable's coordinate
+  /// space.
+  static (bool, bool) _revealableAxes(
+    Rect child,
+    SemanticsNode scrollable,
+    SemanticsNode viewportChild,
+  ) {
+    final Rect bounds = _scrollableClipBounds(scrollable.rect, viewportChild);
+    final bool atLeft = child.left - bounds.left <= _kMinimumGapToBoundary;
+    final bool atRight = bounds.right - child.right <= _kMinimumGapToBoundary;
+    final bool atTop = child.top - bounds.top <= _kMinimumGapToBoundary;
+    final bool atBottom = bounds.bottom - child.bottom <= _kMinimumGapToBoundary;
+    if (!atLeft && !atRight && !atTop && !atBottom) {
+      return (false, false);
+    }
+    final SemanticsData data = scrollable.getSemanticsData();
+    final bool scrollLeft = data.hasAction(ui.SemanticsAction.scrollLeft);
+    final bool scrollRight = data.hasAction(ui.SemanticsAction.scrollRight);
+    final bool scrollUp = data.hasAction(ui.SemanticsAction.scrollUp);
+    final bool scrollDown = data.hasAction(ui.SemanticsAction.scrollDown);
+    if (!scrollLeft && !scrollRight && !scrollUp && !scrollDown) {
+      // A scrollable that is not dragged directly, such as the body of a
+      // NestedScrollView, has no directional scroll actions. Its scroll
+      // direction is unknown, so any edge may hide part of the target when
+      // there is content to scroll to.
+      final bool canScroll = (data.scrollExtentMax ?? 0.0) > (data.scrollExtentMin ?? 0.0);
+      return (canScroll && (atLeft || atRight), canScroll && (atTop || atBottom));
+    }
+    // Scroll actions describe finger movement, not viewport movement. For
+    // example, scrollRight reveals content clipped at the left edge.
+    return (
+      (atLeft && scrollRight) || (atRight && scrollLeft),
+      (atTop && scrollDown) || (atBottom && scrollUp),
+    );
+  }
+
+  // Pinned slivers can obscure part of a viewport even though its scrolling
+  // semantics pane spans the entire viewport. The clip belongs to the direct
+  // child of that pane, which can be an ancestor of the tap target.
+  //
+  // The viewport insets its paint clip for that overlap, but not its semantics
+  // clip. A clip between the viewport and the child, such as a ClipRRect,
+  // narrows both. Only edges where the paint clip is strictly inside the
+  // semantics clip are therefore obscured by the viewport.
+  static Rect _scrollableClipBounds(Rect bounds, SemanticsNode child) {
+    final Rect? parentPaintClip = child.parentPaintClipRect;
+    final Rect? parentSemanticsClip = child.parentSemanticsClipRect;
+    if (parentPaintClip == null ||
+        parentSemanticsClip == null ||
+        !child.isTagged(RenderViewport.useTwoPaneSemantics)) {
+      return bounds;
+    }
+    final Matrix4? transform = child.transform;
+    final Rect paintClip = transform == null
+        ? parentPaintClip
+        : MatrixUtils.transformRect(transform, parentPaintClip);
+    if (paintClip.isEmpty) {
+      return bounds;
+    }
+    final Rect semanticsClip = transform == null
+        ? parentSemanticsClip
+        : MatrixUtils.transformRect(transform, parentSemanticsClip);
+    final double left = paintClip.left - semanticsClip.left > _kMinimumGapToBoundary
+        ? math.max(bounds.left, paintClip.left)
+        : bounds.left;
+    final double top = paintClip.top - semanticsClip.top > _kMinimumGapToBoundary
+        ? math.max(bounds.top, paintClip.top)
+        : bounds.top;
+    final double right = semanticsClip.right - paintClip.right > _kMinimumGapToBoundary
+        ? math.min(bounds.right, paintClip.right)
+        : bounds.right;
+    final double bottom = semanticsClip.bottom - paintClip.bottom > _kMinimumGapToBoundary
+        ? math.min(bounds.bottom, paintClip.bottom)
+        : bounds.bottom;
+    return left < right && top < bottom ? Rect.fromLTRB(left, top, right, bottom) : bounds;
+  }
+
+  /// Maps the axes along which scrolling can reveal more of a target through
+  /// `transform`.
+  ///
+  /// For example, a quarter turn swaps the two axes.
+  static (bool, bool) _transformAxes(Matrix4 transform, bool width, bool height) {
+    bool affects(int row, int column) {
+      return transform.entry(row, column).abs() > precisionErrorTolerance ||
+          transform.entry(3, column).abs() > precisionErrorTolerance;
+    }
+
+    return (
+      (width && affects(0, 0)) || (height && affects(0, 1)),
+      (width && affects(1, 0)) || (height && affects(1, 1)),
+    );
   }
 
   static bool _isAtBoundary(Rect child, Rect parent) {
