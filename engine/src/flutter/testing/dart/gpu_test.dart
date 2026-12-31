@@ -1441,6 +1441,38 @@ void main() async {
     expect(gpu.gpuContext.maxSamplerAnisotropy, greaterThanOrEqualTo(1));
   }, skip: !(impellerEnabled && flutterGpuEnabled));
 
+  test('GpuContext reports the texture array layer limit', () async {
+    final int layers = gpu.gpuContext.maxTextureArrayLayers;
+    if (gpu.gpuContext.doesSupportTextureArrays) {
+      // Vulkan and OpenGL ES 3.0 guarantee 256 layers.
+      expect(layers, greaterThanOrEqualTo(256));
+    } else {
+      expect(layers, 0);
+    }
+  }, skip: !(impellerEnabled && flutterGpuEnabled));
+
+  test('GpuContext.createTexture rejects layer counts over the array limit', () async {
+    if (!gpu.gpuContext.doesSupportTextureArrays) {
+      return;
+    }
+    expect(
+      () => gpu.gpuContext.createTexture(
+        gpu.StorageMode.hostVisible,
+        4,
+        4,
+        textureType: gpu.TextureType.texture2DArray,
+        layerCount: gpu.gpuContext.maxTextureArrayLayers + 1,
+      ),
+      throwsA(
+        isA<ArgumentError>().having(
+          (ArgumentError error) => error.message,
+          'message',
+          contains('GpuContext.maxTextureArrayLayers'),
+        ),
+      ),
+    );
+  }, skip: !(impellerEnabled && flutterGpuEnabled));
+
   test('GpuContext.maxRenderTargetWidth and Height report a usable size', () async {
     // OpenGL ES 3.0 and up guarantee a GL_MAX_TEXTURE_SIZE of at least 2048
     // (OpenGL ES 2.0 only 64), and Vulkan's and Metal's minimums exceed it.
