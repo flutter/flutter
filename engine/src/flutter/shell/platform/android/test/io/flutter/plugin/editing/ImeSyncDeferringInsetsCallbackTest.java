@@ -15,8 +15,13 @@ import android.graphics.Insets;
 import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowInsetsAnimation;
+import android.widget.FrameLayout;
+import androidx.test.core.app.ApplicationProvider;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
+import java.util.List;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.mockito.ArgumentCaptor;
@@ -815,5 +820,86 @@ public class ImeSyncDeferringInsetsCallbackTest {
     // The only dispatchApplyWindowInsets call should have been the initial open from step 1.
     verify(view, org.mockito.Mockito.times(1))
         .dispatchApplyWindowInsets(org.mockito.ArgumentMatchers.any(WindowInsets.class));
+  }
+
+  /**
+   * Tests that child views, such as platform views, follow the soft keyboard animation.
+   *
+   * <p>Rationale / Added for: Fixes flutter/flutter#191094. The animated insets were only applied
+   * to the FlutterView, so a platform view received nothing until onEnd and then jumped to the
+   * settled inset.
+   */
+  @Test
+  public void imeAnimation_dispatchesAnimatedInsetsToChildViews() {
+    FrameLayout view = new FrameLayout(ApplicationProvider.getApplicationContext());
+    List<Integer> firstChildInsets = new ArrayList<>();
+    List<Integer> secondChildInsets = new ArrayList<>();
+    view.addView(createInsetsRecordingView(firstChildInsets));
+    // Platform views are nested inside of a wrapper view.
+    FrameLayout wrapper = new FrameLayout(view.getContext());
+    wrapper.addView(createInsetsRecordingView(secondChildInsets));
+    view.addView(wrapper);
+
+    ImeSyncDeferringInsetsCallback callback = new ImeSyncDeferringInsetsCallback(view);
+    callback.install();
+
+    runImeAnimation(callback, view, FINAL_IME_BOTTOM_INSET);
+    assertEquals(Arrays.asList(50, 100, 100), firstChildInsets);
+    assertEquals(Arrays.asList(50, 100, 100), secondChildInsets);
+
+    firstChildInsets.clear();
+    secondChildInsets.clear();
+    runImeAnimation(callback, view, 0);
+    assertEquals(Arrays.asList(50, 0, 0), firstChildInsets);
+    assertEquals(Arrays.asList(50, 0, 0), secondChildInsets);
+  }
+
+  /**
+   * Tests that a view that fits system windows, and so consumes the insets, does not dispatch them
+   * to its child views at any point of the animation.
+   */
+  @Test
+  public void imeAnimation_doesNotDispatchConsumedInsetsToChildViews() {
+    FrameLayout view = new FrameLayout(ApplicationProvider.getApplicationContext());
+    view.setFitsSystemWindows(true);
+    List<Integer> childInsets = new ArrayList<>();
+    view.addView(createInsetsRecordingView(childInsets));
+
+    ImeSyncDeferringInsetsCallback callback = new ImeSyncDeferringInsetsCallback(view);
+    callback.install();
+
+    runImeAnimation(callback, view, FINAL_IME_BOTTOM_INSET);
+    assertEquals(Collections.emptyList(), childInsets);
+  }
+
+  private static View createInsetsRecordingView(List<Integer> imeBottomInsets) {
+    View view = new View(ApplicationProvider.getApplicationContext());
+    view.setOnApplyWindowInsetsListener(
+        (v, insets) -> {
+          imeBottomInsets.add(insets.getInsets(WindowInsets.Type.ime()).bottom);
+          return insets;
+        });
+    return view;
+  }
+
+  // Runs an IME animation to the given inset, with progress updates at 50% and 100%.
+  private static void runImeAnimation(
+      ImeSyncDeferringInsetsCallback callback, View view, int targetImeBottom) {
+    WindowInsetsAnimation animation = mock(WindowInsetsAnimation.class);
+    when(animation.getTypeMask()).thenReturn(WindowInsets.Type.ime());
+    WindowInsets targetInsets =
+        new WindowInsets.Builder()
+            .setInsets(WindowInsets.Type.ime(), Insets.of(0, 0, 0, targetImeBottom))
+            .build();
+
+    callback.getAnimationCallback().onPrepare(animation);
+    view.dispatchApplyWindowInsets(targetInsets);
+    for (float fraction : new float[] {0.5f, 1.0f}) {
+      when(animation.getInterpolatedFraction()).thenReturn(fraction);
+      callback
+          .getAnimationCallback()
+          .onProgress(targetInsets, Collections.singletonList(animation));
+    }
+    callback.getAnimationCallback().onEnd(animation);
   }
 }
