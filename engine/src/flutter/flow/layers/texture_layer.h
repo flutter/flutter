@@ -5,6 +5,9 @@
 #ifndef FLUTTER_FLOW_LAYERS_TEXTURE_LAYER_H_
 #define FLUTTER_FLOW_LAYERS_TEXTURE_LAYER_H_
 
+#include <optional>
+
+#include "flutter/common/graphics/texture.h"
 #include "flutter/flow/layers/layer.h"
 
 namespace flutter {
@@ -29,6 +32,12 @@ class TextureLayer : public Layer {
   void Paint(PaintContext& context) const override;
 
  private:
+  // Maps the damage of the texture, in pixels of its frame, to the area of
+  // this layer it repaints, in layer coordinates; std::nullopt when the whole
+  // layer must be repainted.
+  std::optional<DlRect> MapTextureDamage(
+      const std::optional<Texture::Damage>& damage) const;
+
   DlPoint offset_;
   DlSize size_;
   int64_t texture_id_;

@@ -61,6 +61,8 @@ template("embedder_source_set") {
       "embedder.cc",
       "embedder_engine.cc",
       "embedder_engine.h",
+      "embedder_external_texture_frames.cc",
+      "embedder_external_texture_frames.h",
       "embedder_external_texture_resolver.cc",
       "embedder_external_texture_resolver.h",
       "embedder_external_view.cc",
@@ -393,6 +395,7 @@ if (enable_unittests) {
     include_dirs = [ "." ]
 
     sources = [
+      "tests/embedder_external_texture_frames_unittests.cc",
       "tests/embedder_frozen_unittests.cc",
       "tests/embedder_unittests.cc",
     ]

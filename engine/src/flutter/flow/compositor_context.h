@@ -71,9 +71,14 @@ class FrameDamage {
   // If previous layer tree is not specified, clip rect will be nullopt,
   // but the paint region of layer_tree will be calculated so that it can be
   // used for diffing of subsequent frames.
+  //
+  // Texture layers whose texture still presents the frame painted in previous
+  // layer tree are not damaged (see Texture::GetFrameId). |texture_registry|
+  // may be null: every texture layer is then damaged.
   std::optional<DlRect> ComputeClipRect(flutter::LayerTree& layer_tree,
                                         bool has_raster_cache,
-                                        bool impeller_enabled);
+                                        bool impeller_enabled,
+                                        TextureRegistry* texture_registry);
 
   // See Damage::frame_damage.
   std::optional<DlIRect> GetFrameDamage() const {

@@ -189,6 +189,8 @@ bool EmbedderEngine::RegisterTexture(int64_t texture) {
   if (!IsValid()) {
     return false;
   }
+  // Before the texture can be marked: from here on its frames are recorded.
+  external_texture_resolver_->frames()->Register(texture);
   shell_->GetPlatformView()->RegisterTexture(
       external_texture_resolver_->ResolveExternalTexture(texture));
   return true;
@@ -199,13 +201,19 @@ bool EmbedderEngine::UnregisterTexture(int64_t texture) {
     return false;
   }
   shell_->GetPlatformView()->UnregisterTexture(texture);
+  external_texture_resolver_->frames()->Forget(texture);
   return true;
 }
 
-bool EmbedderEngine::MarkTextureFrameAvailable(int64_t texture) {
+bool EmbedderEngine::MarkTextureFrameAvailable(
+    int64_t texture,
+    std::optional<Texture::Damage> damage) {
   if (!IsValid()) {
     return false;
   }
+  // Every frame is recorded, damage or not: the texture takes one per
+  // |Texture::MarkNewFrameAvailable|.
+  external_texture_resolver_->frames()->MarkFrameAvailable(texture, damage);
   shell_->GetPlatformView()->MarkTextureFrameAvailable(texture);
   return true;
 }

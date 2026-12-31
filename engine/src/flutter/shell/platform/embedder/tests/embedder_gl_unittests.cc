@@ -4968,7 +4968,8 @@ TEST_F(EmbedderTest, RenderTextureWithImpellerOpenGL) {
   constexpr int kFrameCount = 5;
   for (int i = 0; i < kFrameCount; i++) {
     rendered_scene = context.GetNextSceneImage();
-    ASSERT_TRUE(embedder_engine->MarkTextureFrameAvailable(texture_id));
+    ASSERT_TRUE(embedder_engine->MarkTextureFrameAvailable(
+        texture_id, /*damage=*/std::nullopt));
     latch.Wait();
     ASSERT_TRUE(
         ImageMatchesFixture("external_texture_impeller.png", rendered_scene));
@@ -5257,7 +5258,8 @@ TEST_F(EmbedderTest, RenderTextureWithImpellerOpenGLDestructCallback) {
       ImageMatchesFixture("external_texture_impeller.png", rendered_scene));
 
   // Render a second frame.
-  ASSERT_TRUE(embedder_engine->MarkTextureFrameAvailable(texture_id));
+  ASSERT_TRUE(embedder_engine->MarkTextureFrameAvailable(
+      texture_id, /*damage=*/std::nullopt));
   latch.Wait();
 
   // After the second frame completes, Impeller will have collected the handle
