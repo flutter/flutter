@@ -212,13 +212,26 @@ class ExtensionArtifactManager {
       return const <String, ResolvedExtensionArtifact>{};
     }
     final ToolContext(:Logger logger, :OperatingSystemUtils os) = _toolContext;
+    final isTargeted = extensionName != null;
 
     try {
       await _extensionManager.ensureInitialized(
-        includeWorkspaceMembers: extensionName == null,
+        includeWorkspaceMembers: !isTargeted,
         requiredServices: const <String>{ArtifactService.serviceNamespace},
       );
+    } on ToolExit {
+      rethrow;
+    } on ToolExtensionException catch (e) {
+      final String detail = e.message.trim();
+      throwToolExit(
+        detail.isNotEmpty
+            ? 'Failed to initialize tool extensions for artifacts: $detail'
+            : 'Failed to initialize tool extensions for artifacts.',
+      );
     } on Object catch (e) {
+      if (isTargeted || failOnError) {
+        throwToolExit('Failed to initialize tool extensions for artifacts: $e');
+      }
       logger.printTrace('Failed to initialize extension manager for artifacts: $e');
       return const <String, ResolvedExtensionArtifact>{};
     }
@@ -237,7 +250,6 @@ class ExtensionArtifactManager {
     final HostPlatform currentHostPlatform = os.hostPlatform;
     final String engineVersion = _engineVersion;
     final String? engineGitRevision = _engineGitRevision;
-    final isTargeted = extensionName != null;
     final queryErrors = <String>[];
 
     final resolvedArtifacts = <String, ResolvedExtensionArtifact>{};
@@ -464,7 +476,7 @@ class ExtensionArtifactManager {
         );
       }
       final File localZipFile = fs.file(normalizedPath);
-      final String contentSha = await _computeFileSha256(localZipFile);
+      final String contentSha = await _computeFileSha256(localZipFile, artifactName: dep.name);
       return _ensureLocalZipExtracted(
         extensionName,
         dep,
@@ -516,11 +528,38 @@ class ExtensionArtifactManager {
     return ResolvedExtensionArtifact(path: normalizedPath, stampFile: stampFile);
   }
 
-  Future<String> _computeFileSha256(File file) async {
+  Future<String> _computeFileSha256(File file, {required String artifactName}) async {
     final digestSink = AccumulatorSink<Digest>();
     final ByteConversionSink hashSink = sha256.startChunkedConversion(digestSink);
     try {
       await file.openRead().forEach(hashSink.add);
+    } on FileSystemException catch (e) {
+      throwToolExit('Failed to read local artifact "$artifactName" from "${file.path}": $e');
+    } finally {
+      hashSink.close();
+    }
+    return digestSink.events.single.toString();
+  }
+
+  Future<String> _copyAndComputeFileSha256(
+    File sourceFile,
+    File destinationFile, {
+    required String artifactName,
+  }) async {
+    final digestSink = AccumulatorSink<Digest>();
+    final ByteConversionSink hashSink = sha256.startChunkedConversion(digestSink);
+    try {
+      final RandomAccessFile out = destinationFile.openSync(mode: FileMode.writeOnly);
+      try {
+        await for (final List<int> chunk in sourceFile.openRead()) {
+          out.writeFromSync(chunk);
+          hashSink.add(chunk);
+        }
+      } finally {
+        out.closeSync();
+      }
+    } on FileSystemException catch (e) {
+      throwToolExit('Failed to read local artifact "$artifactName" from "${sourceFile.path}": $e');
     } finally {
       hashSink.close();
     }
@@ -588,6 +627,22 @@ class ExtensionArtifactManager {
             'Extracting local artifact "${dep.name}" for extension "$extensionName"...',
           );
           try {
+            // Stage a private copy while re-computing SHA-256 so concurrent
+            // modifications to localZipFile cannot poison the content-addressed cache.
+            final File stagedZip = stagingDir.childFile('archive.zip');
+            final String stagedSha = await _copyAndComputeFileSha256(
+              localZipFile,
+              stagedZip,
+              artifactName: dep.name,
+            );
+            if (stagedSha != contentSha) {
+              throwToolExit(
+                'Local zip artifact "${dep.name}" for extension "$extensionName" at '
+                '"${localZipFile.path}" changed during extraction '
+                '(expected SHA-256 $contentSha, actual $stagedSha). '
+                'Retry once the archive is no longer being modified.',
+              );
+            }
             _installExtractedZip(
               artifactName: dep.name,
               destDir: destDir,
@@ -596,7 +651,7 @@ class ExtensionArtifactManager {
               extensionName: extensionName,
               sourceDescription: '${dep.localUri}',
               stagingDir: stagingDir,
-              zipFile: localZipFile,
+              zipFile: stagedZip,
             );
           } finally {
             status.stop();

@@ -324,6 +324,76 @@ void main() {
       expect(manager.lastRequiredServices, const <String>{ArtifactService.serviceNamespace});
     });
 
+    test('propagates ensureInitialized failures when failOnError is true, targeted, or error is ToolExit/ToolExtensionException', () async {
+      ExtensionArtifactManager managerWithInitError(void Function() onInit) {
+        return ExtensionArtifactManager(
+          extensionManager: _ThrowingInitExtensionManager(onInit),
+          featureFlags: TestFeatureFlags(isToolExtensionsEnabled: true),
+          toolContext: FakeToolContext(fs: fs, logger: logger, os: osUtils),
+        );
+      }
+
+      // Unexpected initialization error degrades gracefully on default aggregate precache,
+      // but fails with ToolExit when failOnError is true or when targeted.
+      final ExtensionArtifactManager unexpectedErrManager = managerWithInitError(
+        () => throw StateError('broken package config'),
+      );
+      expect(await unexpectedErrManager.ensureArtifactsDownloaded(), isEmpty);
+      await expectLater(
+        unexpectedErrManager.ensureArtifactsDownloaded(failOnError: true),
+        throwsA(
+          isA<ToolExit>().having(
+            (ToolExit e) => e.message,
+            'message',
+            contains(
+              'Failed to initialize tool extensions for artifacts: '
+              'Bad state: broken package config',
+            ),
+          ),
+        ),
+      );
+      await expectLater(
+        unexpectedErrManager.ensureArtifactsDownloaded(extensionName: 'my_ext'),
+        throwsA(
+          isA<ToolExit>().having(
+            (ToolExit e) => e.message,
+            'message',
+            contains(
+              'Failed to initialize tool extensions for artifacts: '
+              'Bad state: broken package config',
+            ),
+          ),
+        ),
+      );
+
+      // ToolExtensionException and ToolExit always propagate even when failOnError is false.
+      final ExtensionArtifactManager domainErrManager = managerWithInitError(
+        () => throw const ToolExtensionException('extension startup failed'),
+      );
+      await expectLater(
+        domainErrManager.ensureArtifactsDownloaded(),
+        throwsA(
+          isA<ToolExit>().having(
+            (ToolExit e) => e.message,
+            'message',
+            'Failed to initialize tool extensions for artifacts: extension startup failed',
+          ),
+        ),
+      );
+
+      final ExtensionArtifactManager toolExitManager = managerWithInitError(
+        () => throwToolExit('fatal extension init failure', exitCode: 2),
+      );
+      await expectLater(
+        toolExitManager.ensureArtifactsDownloaded(),
+        throwsA(
+          isA<ToolExit>()
+              .having((ToolExit e) => e.message, 'message', 'fatal extension init failure')
+              .having((ToolExit e) => e.exitCode, 'exitCode', 2),
+        ),
+      );
+    });
+
     test('passes both Cache.engineRevision as engineVersion and FlutterVersion.engineRevision as engineGitRevision', () async {
       const contentHash = 'acceb75c6721eb600961771666b0c830499b127e';
       const gitCommitSha = '27a5b50c6cc7e0150c5ee63e62bf2bf8c7e80a97';
@@ -1418,6 +1488,106 @@ void main() {
       expect(execOsUtils.unzipCount, 3);
     });
 
+    test('detects concurrent local zip modification between SHA-256 check and staging without poisoning cache', () async {
+      final List<int> v1Bytes = utf8.encode('local zip v1');
+      final v1Sha = sha256.convert(v1Bytes).toString();
+      final List<int> v2Bytes = utf8.encode('local zip v2 mutated');
+      final v2Sha = sha256.convert(v2Bytes).toString();
+      var mutated = false;
+      late final MemoryFileSystem mutatingFs;
+      mutatingFs = MemoryFileSystem.test(
+        opHandle: (String context, FileSystemOp operation) {
+          // Mutate the local zip right after initial hashing when the cache lock is
+          // acquired, before the staging copy re-reads and verifies the archive.
+          if (context.endsWith('.lock') && !mutated) {
+            mutated = true;
+            mutatingFs.file('/local/overrides/racing.zip').writeAsBytesSync(v2Bytes);
+          }
+        },
+      );
+      final File racingZip = mutatingFs.file('/local/overrides/racing.zip')
+        ..createSync(recursive: true)
+        ..writeAsBytesSync(v1Bytes);
+      final Directory cacheDir = mutatingFs.directory('/toctou_cache');
+      final trackingOs = _UnzipTrackingOsUtils();
+
+      final ExtensionArtifactManager artifactManager = createHarness(
+        artifacts: <ArtifactDependency>[
+          ArtifactDependency.local(
+            name: 'engine',
+            localUri: racingZip.uri,
+            archiveFormat: ArchiveFormat.zip,
+          ),
+        ],
+        cacheDir: cacheDir,
+        extensionName: 'toctou_ext',
+        fileSystem: mutatingFs,
+        os: trackingOs,
+      ).artifactManager;
+
+      await expectLater(
+        artifactManager.ensureArtifactsDownloaded(),
+        throwsA(
+          isA<ToolExit>().having(
+            (ToolExit e) => e.message,
+            'message',
+            allOf(contains('changed during extraction'), contains(v1Sha), contains(v2Sha)),
+          ),
+        ),
+      );
+      // Unzip must never run and the cache entry for v1Sha must remain absent.
+      expect(trackingOs.unzipCount, 0);
+      final Directory v1Dest = cacheDir.childDirectory('toctou_ext').childDirectory(v1Sha);
+      expect(v1Dest.childDirectory('engine').existsSync(), isFalse);
+      expect(v1Dest.childFile('.engine.sha256').existsSync(), isFalse);
+    });
+
+    test('unzips local zip from private staged copy so concurrent overwrite during unzip cannot poison cache', () async {
+      final List<int> v1Bytes = utf8.encode('local zip v1 stable');
+      final v1Sha = sha256.convert(v1Bytes).toString();
+      final List<int> v2Bytes = utf8.encode('local zip v2 overwritten during unzip');
+      final File localZip = fs.file('/local/overrides/staged.zip')
+        ..createSync(recursive: true)
+        ..writeAsBytesSync(v1Bytes);
+      final Directory cacheDir = fs.directory('/staged_zip_cache');
+      String? unzippedSourcePath;
+      List<int>? unzippedSourceBytes;
+
+      final stagingCheckingOs = _UnzipTrackingOsUtils(
+        customUnzipWithFile: (File zipFile, Directory targetDir) {
+          // Overwrite the original localZip while unzip is running.
+          localZip.writeAsBytesSync(v2Bytes);
+          unzippedSourcePath = zipFile.path;
+          unzippedSourceBytes = zipFile.readAsBytesSync();
+          targetDir.childFile('extracted.txt')
+            ..createSync(recursive: true)
+            ..writeAsStringSync('from staged copy');
+        },
+      );
+
+      final ExtensionArtifactManager artifactManager = createHarness(
+        artifacts: <ArtifactDependency>[
+          ArtifactDependency.local(
+            name: 'engine',
+            localUri: localZip.uri,
+            archiveFormat: ArchiveFormat.zip,
+          ),
+        ],
+        cacheDir: cacheDir,
+        extensionName: 'staged_ext',
+        os: stagingCheckingOs,
+      ).artifactManager;
+
+      final Map<String, ResolvedExtensionArtifact> resolved = await artifactManager
+          .ensureArtifactsDownloaded();
+      expect(unzippedSourcePath, isNot(equals(localZip.path)));
+      expect(unzippedSourceBytes, equals(v1Bytes));
+      expect(
+        resolved['engine']?.path,
+        cacheDir.childDirectory('staged_ext').childDirectory(v1Sha).childDirectory('engine').path,
+      );
+    });
+
     test('rejects missing local zip, directory local zip, and missing or symlinked executables in local zip', () async {
       final Directory dirNamedZip = fs.directory('/local/overrides/not_a_file.zip')
         ..createSync(recursive: true);
@@ -1916,9 +2086,14 @@ void main() {
 }
 
 class _UnzipTrackingOsUtils extends FakeOperatingSystemUtils {
-  _UnzipTrackingOsUtils({this.customUnzip, this.extractedFiles = const <String>['extracted.txt']});
+  _UnzipTrackingOsUtils({
+    this.customUnzip,
+    this.customUnzipWithFile,
+    this.extractedFiles = const <String>['extracted.txt'],
+  });
 
   final void Function(Directory targetDirectory)? customUnzip;
+  final void Function(File zipFile, Directory targetDirectory)? customUnzipWithFile;
   final List<String> extractedFiles;
   int unzipCount = 0;
 
@@ -1928,6 +2103,10 @@ class _UnzipTrackingOsUtils extends FakeOperatingSystemUtils {
   @override
   void unzip(File file, Directory targetDirectory) {
     unzipCount++;
+    if (customUnzipWithFile case final void Function(File, Directory) callback) {
+      callback(file, targetDirectory);
+      return;
+    }
     if (customUnzip case final void Function(Directory) callback) {
       callback(targetDirectory);
       return;
@@ -1960,6 +2139,21 @@ final class _RecordingExtensionManager extends FakeExtensionManager {
   }) async {
     lastIncludeWorkspaceMembers = includeWorkspaceMembers;
     lastRequiredServices = requiredServices;
+  }
+}
+
+final class _ThrowingInitExtensionManager extends FakeExtensionManager {
+  _ThrowingInitExtensionManager(this._onInit);
+
+  final void Function() _onInit;
+
+  @override
+  Future<void> ensureInitialized({
+    bool includeWorkspaceMembers = false,
+    Set<String>? requiredServices,
+    Directory? startDir,
+  }) async {
+    _onInit();
   }
 }
 
