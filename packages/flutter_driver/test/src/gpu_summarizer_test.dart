@@ -3,7 +3,7 @@
 // found in the LICENSE file.
 
 import 'package:flutter_driver/flutter_driver.dart';
-import 'package:flutter_driver/src/driver/gpu_sumarizer.dart';
+import 'package:flutter_driver/src/driver/gpu_summarizer.dart';
 
 import '../common.dart';
 
@@ -15,7 +15,7 @@ TimelineEvent newGPUTraceEvent(double ms) => TimelineEvent(<String, dynamic>{
 
 void main() {
   test('Can process GPU frame times.', () {
-    final summarizer = GpuSumarizer(<TimelineEvent>[
+    final summarizer = GpuSummarizer(<TimelineEvent>[
       newGPUTraceEvent(4.233),
       newGPUTraceEvent(7.22),
       newGPUTraceEvent(9.1),

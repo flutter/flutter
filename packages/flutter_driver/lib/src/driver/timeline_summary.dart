@@ -11,7 +11,7 @@ import 'package:path/path.dart' as path;
 import 'common.dart';
 import 'frame_request_pending_latency_summarizer.dart';
 import 'gc_summarizer.dart';
-import 'gpu_sumarizer.dart';
+import 'gpu_summarizer.dart';
 import 'memory_summarizer.dart';
 import 'percentile_utils.dart';
 import 'profiling_summarizer.dart';
@@ -278,8 +278,8 @@ class TimelineSummary {
     );
     final FrameRequestPendingLatencySummarizer frameRequestPendingLatencySummarizer =
         _frameRequestPendingLatencySummarizer();
-    final GpuSumarizer gpuSummarizer = _gpuSumarizer();
-    final GPUMemorySumarizer memorySumarizer = _memorySummarizer();
+    final GpuSummarizer gpuSummarizer = _gpuSummarizer();
+    final GPUMemorySummarizer memorySummarizer = _memorySummarizer();
 
     final timelineSummary = <String, dynamic>{
       'average_frame_build_time_millis': computeAverageFrameBuildTimeMillis(),
@@ -371,10 +371,10 @@ class TimelineSummary {
       '90th_percentile_gpu_frame_time': gpuSummarizer.computePercentileGPUTime(90.0),
       '99th_percentile_gpu_frame_time': gpuSummarizer.computePercentileGPUTime(99.0),
       'worst_gpu_frame_time': gpuSummarizer.computeWorstGPUTime(),
-      'average_gpu_memory_mb': memorySumarizer.computeAverageMemoryUsage(),
-      '90th_percentile_gpu_memory_mb': memorySumarizer.computePercentileMemoryUsage(90.0),
-      '99th_percentile_gpu_memory_mb': memorySumarizer.computePercentileMemoryUsage(99.0),
-      'worst_gpu_memory_mb': memorySumarizer.computeWorstMemoryUsage(),
+      'average_gpu_memory_mb': memorySummarizer.computeAverageMemoryUsage(),
+      '90th_percentile_gpu_memory_mb': memorySummarizer.computePercentileMemoryUsage(90.0),
+      '99th_percentile_gpu_memory_mb': memorySummarizer.computePercentileMemoryUsage(99.0),
+      'worst_gpu_memory_mb': memorySummarizer.computeWorstMemoryUsage(),
     };
 
     timelineSummary.addAll(profilingSummary);
@@ -539,8 +539,9 @@ class TimelineSummary {
 
   GCSummarizer _gcSummarizer() => GCSummarizer.fromEvents(_extractEventsWithNames(kGCRootEvents));
 
-  GpuSumarizer _gpuSumarizer() => GpuSumarizer(_extractEventsWithNames(GpuSumarizer.kGpuEvents));
+  GpuSummarizer _gpuSummarizer() =>
+      GpuSummarizer(_extractEventsWithNames(GpuSummarizer.kGpuEvents));
 
-  GPUMemorySumarizer _memorySummarizer() =>
-      GPUMemorySumarizer(_extractEventsWithNames(GPUMemorySumarizer.kMemoryEvents));
+  GPUMemorySummarizer _memorySummarizer() =>
+      GPUMemorySummarizer(_extractEventsWithNames(GPUMemorySummarizer.kMemoryEvents));
 }

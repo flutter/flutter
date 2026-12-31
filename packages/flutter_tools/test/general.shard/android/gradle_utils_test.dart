@@ -1080,7 +1080,7 @@ pluginManagement {
         // Unknown values.
         KgpAgpTestData(
           false,
-          kgpVersion: oldestDocumentedKgpCompatabilityVersion,
+          kgpVersion: oldestDocumentedKgpCompatibilityVersion,
           agpVersion: oldestConsideredAgpVersion,
         ),
         // Null values:

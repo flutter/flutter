@@ -63,15 +63,15 @@ class SwiftPackageManagerIntegrationMigration extends ProjectMigrator {
   static const _flutterFrameworkLocalOverrideFileIdentifier = '784666492D4C4C64000A1A5F';
 
   /// New identifier for a plugin in an example app PBXFileReference.
-  static const _flutterPluginLocalOverrideFileIdenitifier = '78DABEA22ED26510000E7860';
+  static const _flutterPluginLocalOverrideFileIdentifier = '78DABEA22ED26510000E7860';
 
   /// New identifier for FlutterGeneratedPluginSwiftPackage PBXFileReference.
-  static const _flutterPluginsSwiftPackageFileIdentifer = '78E0A7A72DC9AD7400C4905E';
+  static const _flutterPluginsSwiftPackageFileIdentifier = '78E0A7A72DC9AD7400C4905E';
 
-  /// Existing iOS identifer for Flutter PBXGroup.
+  /// Existing iOS identifier for Flutter PBXGroup.
   static const _iosFlutterGroupIdentifier = '9740EEB11CF90186004384FC';
 
-  /// Existing macOS identifer for Flutter PBXGroup.
+  /// Existing macOS identifier for Flutter PBXGroup.
   static const _macosFlutterGroupIdentifier = '33CEB47122A05771004F2AC0';
 
   /// Existing iOS identifier for Runner PBXFrameworksBuildPhase.
@@ -516,13 +516,13 @@ $newContent
   bool _areOptionalFilesMigrated(File xcodeProjectInfoFile) {
     final String fileContents = xcodeProjectInfoFile.readAsStringSync();
     final bool flutterGeneratedPackageAsFileReference = fileContents.contains(
-      '$_flutterPluginsSwiftPackageFileIdentifer /* $kFlutterGeneratedPluginSwiftPackageName */ = {isa = PBXFileReference',
+      '$_flutterPluginsSwiftPackageFileIdentifier /* $kFlutterGeneratedPluginSwiftPackageName */ = {isa = PBXFileReference',
     );
 
     var pluginExampleAppMigrated = true;
     if (_examplePlugin != null) {
       final bool pluginPackageAsFileReference = fileContents.contains(
-        '$_flutterPluginLocalOverrideFileIdenitifier /* ${_examplePlugin.name} */ = {isa = PBXFileReference',
+        '$_flutterPluginLocalOverrideFileIdentifier /* ${_examplePlugin.name} */ = {isa = PBXFileReference',
       );
       final bool flutterFrameworkMigrated = fileContents.contains(
         '$_flutterFrameworkLocalOverrideFileIdentifier /* $kFlutterGeneratedFrameworkSwiftPackageTargetName */ = {isa = PBXFileReference',
@@ -541,13 +541,13 @@ $newContent
     final bool packageFileReferenceMigrated = _isFileReferenceMigrated(
       projectInfo,
       logErrorIfNotMigrated: logErrorIfNotMigrated,
-      identifer: _flutterPluginsSwiftPackageFileIdentifer,
+      identifier: _flutterPluginsSwiftPackageFileIdentifier,
       name: kFlutterGeneratedPluginSwiftPackageName,
     );
     final bool packageGroupMigrated = _isGroupMigrated(
       projectInfo,
       logErrorIfNotMigrated: logErrorIfNotMigrated,
-      fileReferenceIdentifier: _flutterPluginsSwiftPackageFileIdentifer,
+      fileReferenceIdentifier: _flutterPluginsSwiftPackageFileIdentifier,
     );
 
     // Validate plugin is added (for example app only)
@@ -556,19 +556,19 @@ $newContent
       final bool localPluginFileReferenceMigrated = _isFileReferenceMigrated(
         projectInfo,
         logErrorIfNotMigrated: logErrorIfNotMigrated,
-        identifer: _flutterPluginLocalOverrideFileIdenitifier,
+        identifier: _flutterPluginLocalOverrideFileIdentifier,
         name: _examplePlugin.name,
       );
       final bool localPluginGroupMigrated = _isGroupMigrated(
         projectInfo,
         logErrorIfNotMigrated: logErrorIfNotMigrated,
-        fileReferenceIdentifier: _flutterPluginLocalOverrideFileIdenitifier,
+        fileReferenceIdentifier: _flutterPluginLocalOverrideFileIdentifier,
       );
       // Validate FlutterFramework is added to example app
       final bool frameworkFileReferenceMigrated = _isFileReferenceMigrated(
         projectInfo,
         logErrorIfNotMigrated: logErrorIfNotMigrated,
-        identifer: _flutterFrameworkLocalOverrideFileIdentifier,
+        identifier: _flutterFrameworkLocalOverrideFileIdentifier,
         name: kFlutterGeneratedFrameworkSwiftPackageTargetName,
       );
       final bool frameworkPackageGroupMigrated = _isGroupMigrated(
@@ -702,18 +702,18 @@ $newContent
 
   void _ensureOptionalIdentifiersNotUsed(String originalProjectContents) {
     if (!originalProjectContents.contains(
-          '$_flutterPluginsSwiftPackageFileIdentifer /* $kFlutterGeneratedPluginSwiftPackageName */',
+          '$_flutterPluginsSwiftPackageFileIdentifier /* $kFlutterGeneratedPluginSwiftPackageName */',
         ) &&
-        originalProjectContents.contains(_flutterPluginsSwiftPackageFileIdentifer)) {
+        originalProjectContents.contains(_flutterPluginsSwiftPackageFileIdentifier)) {
       throw SwiftPackageManagerMigrationException(
         'Duplicate id found for $kFlutterGeneratedPluginSwiftPackageName PBXFileReference.',
       );
     }
     if (_examplePlugin != null) {
       if (!originalProjectContents.contains(
-            '$_flutterPluginLocalOverrideFileIdenitifier /* ${_examplePlugin.name} */',
+            '$_flutterPluginLocalOverrideFileIdentifier /* ${_examplePlugin.name} */',
           ) &&
-          originalProjectContents.contains(_flutterPluginLocalOverrideFileIdenitifier)) {
+          originalProjectContents.contains(_flutterPluginLocalOverrideFileIdentifier)) {
         throw SwiftPackageManagerMigrationException(
           'Duplicate id found for ${_examplePlugin.name} PBXFileReference.',
           analyticsMessage: 'Duplicate id found for plugin PBXFileReference.',
@@ -758,10 +758,10 @@ $newContent
   bool _isFileReferenceMigrated(
     ParsedProjectInfo projectInfo, {
     bool logErrorIfNotMigrated = false,
-    required String identifer,
+    required String identifier,
     required String name,
   }) {
-    final bool migrated = projectInfo.fileReferenceIdentifiers.contains(identifer);
+    final bool migrated = projectInfo.fileReferenceIdentifiers.contains(identifier);
     if (logErrorIfNotMigrated && !migrated) {
       logger.printError('PBXFileReference for $name was not migrated or was migrated incorrectly.');
     }
@@ -775,7 +775,7 @@ $newContent
     required String name,
     required String path,
   }) {
-    if (_isFileReferenceMigrated(projectInfo, identifer: identifier, name: name)) {
+    if (_isFileReferenceMigrated(projectInfo, identifier: identifier, name: name)) {
       logger.printTrace('PBXFileReference for $identifier already migrated. Skipping...');
       return lines;
     }
@@ -1239,7 +1239,7 @@ $newContent
     lines = _migrateFileReference(
       lines,
       projectInfo,
-      identifier: _flutterPluginsSwiftPackageFileIdentifer,
+      identifier: _flutterPluginsSwiftPackageFileIdentifier,
       name: kFlutterGeneratedPluginSwiftPackageName,
       path: _xcodeProject.flutterPluginSwiftPackageDirectory.path.replaceAll(
         _xcodeProject.ephemeralDirectory.path,
@@ -1249,7 +1249,7 @@ $newContent
     lines = _migrateGroup(
       lines,
       projectInfo,
-      _flutterPluginsSwiftPackageFileIdentifer,
+      _flutterPluginsSwiftPackageFileIdentifier,
       kFlutterGeneratedPluginSwiftPackageName,
     );
 
@@ -1278,14 +1278,14 @@ $newContent
       lines = _migrateFileReference(
         lines,
         projectInfo,
-        identifier: _flutterPluginLocalOverrideFileIdenitifier,
+        identifier: _flutterPluginLocalOverrideFileIdentifier,
         name: _examplePlugin.name,
         path: _examplePlugin.path,
       );
       lines = _migrateGroup(
         lines,
         projectInfo,
-        _flutterPluginLocalOverrideFileIdenitifier,
+        _flutterPluginLocalOverrideFileIdentifier,
         _examplePlugin.name,
       );
     }
