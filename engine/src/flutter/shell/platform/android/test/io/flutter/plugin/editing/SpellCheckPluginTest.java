@@ -1,6 +1,7 @@
 package io.flutter.plugin.editing;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertThrows;
 import static org.mockito.Mockito.any;
 import static org.mockito.Mockito.eq;
 import static org.mockito.Mockito.isNull;
@@ -42,6 +43,13 @@ public class SpellCheckPluginTest {
     ByteBuffer encodedMethodCall = StandardMethodCodec.INSTANCE.encodeMethodCall(methodCall);
     binaryMessageHandler.onMessage(
         (ByteBuffer) encodedMethodCall.flip(), mock(BinaryMessenger.BinaryReply.class));
+  }
+
+  private static void sendInitiateSpellCheck(
+      SpellCheckChannel spellCheckChannel, String text, MethodChannel.Result result) {
+    ArrayList<String> arguments = new ArrayList<String>(Arrays.asList("en-US", text));
+    spellCheckChannel.parsingMethodHandler.onMethodCall(
+        new MethodCall("SpellCheck.initiateSpellCheck", arguments), result);
   }
 
   @SuppressWarnings("deprecation")
@@ -107,6 +115,69 @@ public class SpellCheckPluginTest {
 
     verify(mockResult).error("error", "Previous spell check request still pending.", null);
     verify(spellCheckPlugin, never()).performSpellCheck("en-US", "Hello, wrold!");
+  }
+
+  @Test
+  public void initiateSpellCheckRespondsWithErrorWhenSpellCheckerIsUnavailable() {
+    SpellCheckChannel spellCheckChannel = new SpellCheckChannel(mock(DartExecutor.class));
+    TextServicesManager fakeTextServicesManager = mock(TextServicesManager.class);
+    SpellCheckPlugin spellCheckPlugin =
+        new SpellCheckPlugin(fakeTextServicesManager, spellCheckChannel);
+    MethodChannel.Result mockResult = mock(MethodChannel.Result.class);
+    Locale english_US = new Locale.Builder().setLanguage("en").setRegion("US").build();
+
+    when(fakeTextServicesManager.newSpellCheckerSession(null, english_US, spellCheckPlugin, true))
+        .thenReturn(null);
+
+    sendInitiateSpellCheck(spellCheckChannel, "Hello, wrold!", mockResult);
+
+    verify(mockResult)
+        .error(
+            "error",
+            "No spell checker is available for locale en-US. It may be turned off or set to another"
+                + " language in the device settings.",
+            null);
+  }
+
+  @Test
+  public void initiateSpellCheckSucceedsAfterSpellCheckerBecomesAvailable() {
+    SpellCheckChannel spellCheckChannel = new SpellCheckChannel(mock(DartExecutor.class));
+    TextServicesManager fakeTextServicesManager = mock(TextServicesManager.class);
+    SpellCheckPlugin spellCheckPlugin =
+        new SpellCheckPlugin(fakeTextServicesManager, spellCheckChannel);
+    MethodChannel.Result mockResult = mock(MethodChannel.Result.class);
+    Locale english_US = new Locale.Builder().setLanguage("en").setRegion("US").build();
+
+    when(fakeTextServicesManager.newSpellCheckerSession(null, english_US, spellCheckPlugin, true))
+        .thenReturn(null, mock(SpellCheckerSession.class));
+
+    sendInitiateSpellCheck(spellCheckChannel, "Hello, wrold!", mock(MethodChannel.Result.class));
+    sendInitiateSpellCheck(spellCheckChannel, "Hello, wrold!", mockResult);
+    spellCheckPlugin.onGetSentenceSuggestions(new SentenceSuggestionsInfo[] {});
+
+    verify(mockResult).success(new ArrayList<HashMap<String, Object>>());
+  }
+
+  @Test
+  public void initiateSpellCheckSucceedsAfterRequestWithEmptyText() {
+    SpellCheckChannel spellCheckChannel = new SpellCheckChannel(mock(DartExecutor.class));
+    TextServicesManager fakeTextServicesManager = mock(TextServicesManager.class);
+    SpellCheckPlugin spellCheckPlugin =
+        new SpellCheckPlugin(fakeTextServicesManager, spellCheckChannel);
+    MethodChannel.Result mockResult = mock(MethodChannel.Result.class);
+    Locale english_US = new Locale.Builder().setLanguage("en").setRegion("US").build();
+
+    when(fakeTextServicesManager.newSpellCheckerSession(null, english_US, spellCheckPlugin, true))
+        .thenReturn(mock(SpellCheckerSession.class));
+
+    // TextInfo does not accept empty text.
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> sendInitiateSpellCheck(spellCheckChannel, "", mock(MethodChannel.Result.class)));
+    sendInitiateSpellCheck(spellCheckChannel, "Hello, wrold!", mockResult);
+    spellCheckPlugin.onGetSentenceSuggestions(new SentenceSuggestionsInfo[] {});
+
+    verify(mockResult).success(new ArrayList<HashMap<String, Object>>());
   }
 
   @Test
