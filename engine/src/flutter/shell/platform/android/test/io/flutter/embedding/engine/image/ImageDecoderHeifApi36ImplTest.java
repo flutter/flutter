@@ -6,6 +6,7 @@ package io.flutter.embedding.engine.image;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
 
 import android.graphics.Bitmap;
 import android.graphics.Color;
@@ -79,5 +80,16 @@ public class ImageDecoderHeifApi36ImplTest {
     assertEquals(100, result.getWidth());
     assertEquals(200, result.getHeight());
     assertEquals(Color.BLUE, result.getPixel(100 - 1, 0));
+  }
+
+  // Regression test for https://github.com/flutter/flutter/issues/196793.
+  @Test
+  public void decodeImageFallback_returnsNullForUndecodableRotatedImage() {
+    ByteBuffer buffer = ByteBuffer.wrap(new byte[] {0, 1, 2, 3});
+    Metadata metadata = new Metadata();
+    metadata.rotation = 90;
+    metadata.orientation = ExifInterface.ORIENTATION_NORMAL;
+
+    assertNull(decoder.decodeImageFallback(buffer, metadata));
   }
 }
