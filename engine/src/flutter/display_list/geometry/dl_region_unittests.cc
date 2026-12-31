@@ -449,5 +449,46 @@ TEST(DisplayListRegion, TestAgainstSkRegion) {
   }
 }
 
+TEST(DisplayListRegion, EmptyRectConstructor) {
+  for (const DlIRect& empty_rect : {
+           DlIRect(),
+           DlIRect::MakeLTRB(10, 20, 10, 30),
+           DlIRect::MakeLTRB(10, 20, 30, 20),
+           DlIRect::MakeLTRB(30, 20, 10, 40),
+           DlIRect::MakeLTRB(10, 40, 30, 20),
+       }) {
+    DlRegion region(empty_rect);
+    EXPECT_TRUE(region.isEmpty());
+    EXPECT_TRUE(region.isSimple());
+    EXPECT_FALSE(region.isComplex());
+    EXPECT_TRUE(region.bounds().IsEmpty());
+    EXPECT_EQ(region.bounds(), DlIRect());
+    EXPECT_TRUE(region.getRects().empty());
+  }
+}
+
+TEST(DisplayListRegion, VectorWithOnlyEmptyRects) {
+  DlRegion region({
+      DlIRect(),
+      DlIRect::MakeLTRB(10, 20, 10, 30),
+      DlIRect::MakeLTRB(30, 40, 20, 10),
+  });
+  EXPECT_TRUE(region.isEmpty());
+  EXPECT_EQ(region.bounds(), DlIRect());
+  EXPECT_TRUE(region.getRects().empty());
+}
+
+TEST(DisplayListRegion, VectorWithMixedEmptyAndNonEmptyRects) {
+  std::vector<DlIRect> rects_in{
+      DlIRect::MakeLTRB(0, 0, 0, 50),    DlIRect::MakeLTRB(10, 10, 50, 50),
+      DlIRect::MakeLTRB(20, 20, 10, 30), DlIRect::MakeLTRB(100, 100, 100, 100),
+      DlIRect::MakeLTRB(30, 30, 70, 70),
+  };
+  DlRegion region(rects_in);
+  SkRegion sk_region;
+  sk_region.setRects(ToSkIRects(rects_in.data()), rects_in.size());
+  CheckEquality(region, sk_region);
+}
+
 }  // namespace testing
 }  // namespace flutter

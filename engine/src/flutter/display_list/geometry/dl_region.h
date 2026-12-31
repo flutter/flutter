@@ -20,11 +20,12 @@ class DlRegion {
   /// Creates an empty region.
   DlRegion() = default;
 
-  /// Creates region by bulk adding the rectangles.
-  /// Matches SkRegion::op(rect, SkRegion::kUnion_Op) behavior.
+  /// Creates region by bulk adding the rectangles. Empty rectangles are
+  /// ignored. Matches SkRegion::op(rect, SkRegion::kUnion_Op) behavior.
   explicit DlRegion(const std::vector<DlIRect>& rects);
 
-  /// Creates region covering area of a rectangle.
+  /// Creates region covering area of a rectangle. An empty rectangle produces
+  /// an empty region.
   explicit DlRegion(const DlIRect& rect);
 
   DlRegion(const DlRegion&) = default;
@@ -49,7 +50,7 @@ class DlRegion {
   std::vector<DlIRect> getRects(bool deband = true) const;
 
   /// Returns maximum and minimum axis values of rectangles in this region.
-  /// If region is empty returns SKIRect::MakeEmpty().
+  /// If region is empty returns an empty DlIRect().
   const DlIRect& bounds() const { return bounds_; }
 
   /// Returns whether this region intersects with a rectangle.
