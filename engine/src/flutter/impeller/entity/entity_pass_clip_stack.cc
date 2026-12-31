@@ -4,10 +4,30 @@
 
 #include "impeller/entity/entity_pass_clip_stack.h"
 
+#include <cmath>
+
 #include "flutter/fml/logging.h"
 #include "impeller/entity/contents/clip_contents.h"
 
 namespace impeller {
+
+std::optional<Rect> EntityPassClipStack::RoundAxisAlignedIntersectClipCoverage(
+    const Rect& coverage,
+    bool is_aa) {
+  constexpr Scalar kThreshold = 0.124;
+  if (!is_aa ||
+      (std::abs(std::round(coverage.GetLeft()) - coverage.GetLeft()) <=
+           kThreshold &&
+       std::abs(std::round(coverage.GetTop()) - coverage.GetTop()) <=
+           kThreshold &&
+       std::abs(std::round(coverage.GetRight()) - coverage.GetRight()) <=
+           kThreshold &&
+       std::abs(std::round(coverage.GetBottom()) - coverage.GetBottom()) <=
+           kThreshold)) {
+    return Rect::Round(coverage);
+  }
+  return std::nullopt;
+}
 
 EntityPassClipStack::EntityPassClipStack(const Rect& initial_coverage_rect) {
   subpass_state_.push_back(SubpassState{
@@ -160,18 +180,10 @@ EntityPassClipStack::ClipStateResult EntityPassClipStack::RecordClip(
   std::optional<Rect> coverage_value = clip_coverage.coverage;
   if (!clip_coverage.is_difference_or_non_square &&
       coverage_value.has_value()) {
-    const Rect& coverage = coverage_value.value();
-    constexpr Scalar threshold = 0.124;
-    if (!is_aa ||
-        (std::abs(std::round(coverage.GetLeft()) - coverage.GetLeft()) <=
-             threshold &&
-         std::abs(std::round(coverage.GetTop()) - coverage.GetTop()) <=
-             threshold &&
-         std::abs(std::round(coverage.GetRight()) - coverage.GetRight()) <=
-             threshold &&
-         std::abs(std::round(coverage.GetBottom()) - coverage.GetBottom()) <=
-             threshold)) {
-      coverage_value = Rect::Round(clip_coverage.coverage.value());
+    std::optional<Rect> rounded =
+        RoundAxisAlignedIntersectClipCoverage(coverage_value.value(), is_aa);
+    if (rounded.has_value()) {
+      coverage_value = rounded;
       should_render = false;
     }
   }

@@ -5,6 +5,9 @@
 #ifndef FLUTTER_IMPELLER_ENTITY_ENTITY_PASS_CLIP_STACK_H_
 #define FLUTTER_IMPELLER_ENTITY_ENTITY_PASS_CLIP_STACK_H_
 
+#include <optional>
+#include <vector>
+
 #include "impeller/entity/contents/clip_contents.h"
 #include "impeller/geometry/rect.h"
 
@@ -51,6 +54,14 @@ class EntityPassClipStack {
   explicit EntityPassClipStack(const Rect& initial_coverage_rect);
 
   ~EntityPassClipStack() = default;
+
+  /// @brief Rounds the global coverage of an axis-aligned intersect clip
+  ///        rectangle when it can be enforced with a pass scissor instead of a
+  ///        depth write (`!is_aa` or edges within ~0.125 px of an integer).
+  ///        Returns `std::nullopt` if depth clipping is required.
+  static std::optional<Rect> RoundAxisAlignedIntersectClipCoverage(
+      const Rect& coverage,
+      bool is_aa);
 
   std::optional<Rect> CurrentClipCoverage() const;
 

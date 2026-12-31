@@ -1988,5 +1988,117 @@ TEST_P(DisplayListTest, FirstPassDispatcherKeepsLargeTextWithoutPath) {
   });
 }
 
+// Regression test for https://github.com/flutter/flutter/issues/196978.
+//
+// Non-anti-aliased axis-aligned intersect clips (and nearly integral
+// anti-aliased ones) round their coverage to the nearest pixel in
+// EntityPassClipStack::RecordClip. FirstPassDispatcher must apply the same
+// rounding so that nested DisplayLists entering that sub-pixel strip are not
+// culled during glyph collection and then dispatched without prepared glyphs
+// during rendering.
+TEST_P(DisplayListTest,
+       FirstPassDispatcherMatchesRoundedClipCoverageForNestedText) {
+  AiksContext aiks_context(GetContext(),
+                           std::make_shared<TypographerContextSkia>());
+  ContentContext& content_context = aiks_context.GetContentContext();
+
+  std::shared_ptr<flutter::DlTextImpeller> child_text =
+      flutter::DlTextImpeller::MakeFromBlob(
+          SkTextBlob::MakeFromString("hello", CreateTestFontOfSize(20)));
+  DlRect text_bounds = child_text->GetBounds();
+  ASSERT_FALSE(text_bounds.IsEmpty());
+
+  // Place the text so its top edge is at y = 0.25 in the child DisplayList.
+  flutter::DisplayListBuilder child_builder(/*prepare_rtree=*/true);
+  child_builder.DrawText(child_text, -text_bounds.GetLeft(),
+                         0.25f - text_bounds.GetTop(), flutter::DlPaint());
+  sk_sp<flutter::DisplayList> child_dl = child_builder.Build();
+  ASSERT_TRUE(child_dl->has_rtree());
+
+  // Clip bottom at 100.5 rounds to 101.0 in EntityPassClipStack::RecordClip
+  // when is_aa is false. Translating the child to y = 100.6 places the text
+  // top at 100.85, inside [100.5, 101.0), while the unrounded local cull
+  // bottom (-0.1) rounds out to 0 < 0.25.
+  flutter::DisplayListBuilder builder;
+  builder.DrawText(
+      flutter::DlTextImpeller::MakeFromBlob(
+          SkTextBlob::MakeFromString("seed", CreateTestFontOfSize(12))),
+      10, 30, flutter::DlPaint());
+  builder.Save();
+  builder.ClipRect(DlRect::MakeLTRB(0, 0, 200, 100.5f),
+                   flutter::DlClipOp::kIntersect, /*is_aa=*/false);
+  builder.Translate(0, 100.6f);
+  builder.DrawDisplayList(child_dl);
+  builder.Restore();
+  sk_sp<flutter::DisplayList> display_list = builder.Build();
+
+  std::shared_ptr<Texture> texture =
+      DisplayListToTexture(display_list, ISize{200, 200}, aiks_context);
+  ASSERT_NE(texture, nullptr);
+
+  {
+    const std::shared_ptr<GlyphAtlas>& atlas =
+        content_context.GetLazyGlyphAtlas()->CreateOrGetGlyphAtlas(
+            *GetContext(), content_context.GetTransientsDataBuffer(),
+            GlyphAtlas::Type::kAlphaBitmap);
+    ASSERT_TRUE(atlas && atlas->IsValid());
+
+    bool found_hard_edge_font = false;
+    atlas->IterateGlyphs([&](const ScaledFont& scaled_font,
+                             const SubpixelGlyph& glyph, const Rect& rect) {
+      if (scaled_font.font.GetMetrics().point_size == 20) {
+        found_hard_edge_font = true;
+      }
+      return true;
+    });
+    EXPECT_TRUE(found_hard_edge_font);
+    content_context.GetLazyGlyphAtlas()->ResetTextFrames();
+  }
+
+  // Nearly integral anti-aliased clips (within 0.124 px of an integer) also
+  // round in EntityPassClipStack::RecordClip.
+  std::shared_ptr<flutter::DlTextImpeller> aa_child_text =
+      flutter::DlTextImpeller::MakeFromBlob(
+          SkTextBlob::MakeFromString("world", CreateTestFontOfSize(24)));
+  DlRect aa_text_bounds = aa_child_text->GetBounds();
+  ASSERT_FALSE(aa_text_bounds.IsEmpty());
+
+  flutter::DisplayListBuilder aa_child_builder(/*prepare_rtree=*/true);
+  aa_child_builder.DrawText(aa_child_text, -aa_text_bounds.GetLeft(),
+                            0.02f - aa_text_bounds.GetTop(),
+                            flutter::DlPaint());
+  sk_sp<flutter::DisplayList> aa_child_dl = aa_child_builder.Build();
+  ASSERT_TRUE(aa_child_dl->has_rtree());
+
+  flutter::DisplayListBuilder aa_builder;
+  aa_builder.Save();
+  aa_builder.ClipRect(DlRect::MakeLTRB(0, 0, 200, 100.9f),
+                      flutter::DlClipOp::kIntersect, /*is_aa=*/true);
+  aa_builder.Translate(0, 100.95f);
+  aa_builder.DrawDisplayList(aa_child_dl);
+  aa_builder.Restore();
+  sk_sp<flutter::DisplayList> aa_display_list = aa_builder.Build();
+
+  std::shared_ptr<Texture> aa_texture =
+      DisplayListToTexture(aa_display_list, ISize{200, 200}, aiks_context);
+  ASSERT_NE(aa_texture, nullptr);
+
+  const std::shared_ptr<GlyphAtlas>& atlas =
+      content_context.GetLazyGlyphAtlas()->CreateOrGetGlyphAtlas(
+          *GetContext(), content_context.GetTransientsDataBuffer(),
+          GlyphAtlas::Type::kAlphaBitmap);
+  ASSERT_TRUE(atlas && atlas->IsValid());
+
+  bool found_nearly_integral_aa_font = false;
+  atlas->IterateGlyphs([&](const ScaledFont& scaled_font,
+                           const SubpixelGlyph& glyph, const Rect& rect) {
+    if (scaled_font.font.GetMetrics().point_size == 24) {
+      found_nearly_integral_aa_font = true;
+    }
+    return true;
+  });
+  EXPECT_TRUE(found_nearly_integral_aa_font);
+}
+
 }  // namespace testing
 }  // namespace impeller
