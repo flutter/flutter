@@ -89,6 +89,8 @@ void main() {
           }),
         );
         expect(buildTargets.single.targetPlatform, 'linux-x64');
+        expect(buildTargets.single.targetOs, 'linux');
+        expect(buildTargets.single.shaderTargets, equals(const <ExtensionShaderTarget>{.sksl}));
 
         final Object? assembleTargetsResult = await handlers['getAssembleTargets']!(
           const <String, Object?>{},

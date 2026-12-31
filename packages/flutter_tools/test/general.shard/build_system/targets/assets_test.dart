@@ -1129,6 +1129,115 @@ flutter:
       isTrue,
     );
   });
+
+  test('CopyAssets uses extension shader defines and keeps android default without them', () async {
+    final artifacts = Artifacts.test(fileSystem: fileSystem);
+    final String impellerc = artifacts.getHostArtifact(HostArtifact.impellerc).path;
+    const fragPath = '/shaders/my_shader.frag';
+    fileSystem.file(impellerc).createSync(recursive: true);
+    fileSystem.file(fragPath).createSync(recursive: true);
+    writePackageConfigFiles(directory: fileSystem.currentDirectory, mainLibName: 'shader_app');
+    fileSystem.file('pubspec.yaml').writeAsStringSync('''
+name: shader_app
+flutter:
+  shaders:
+    - shaders/my_shader.frag
+''');
+
+    final processManager = FakeProcessManager.empty();
+    final cases = <(String dirName, Map<String, String> defines, List<String> flags)>[
+      ('explicit', <String, String>{kExtensionShaderTargets: 'sksl'}, const <String>['--sksl']),
+      (
+        'macos_os',
+        <String, String>{kTargetPlatform: 'linux-x64', kExtensionTargetOs: 'macos'},
+        const <String>['--sksl', '--runtime-stage-metal'],
+      ),
+      (
+        'custom_os',
+        <String, String>{kTargetPlatform: 'custom-embedder-arm64', kExtensionTargetOs: 'custom_os'},
+        const <String>['--sksl'],
+      ),
+      (
+        'builtin_default',
+        <String, String>{kTargetPlatform: 'ios'},
+        const <String>[
+          '--sksl',
+          '--runtime-stage-gles',
+          '--runtime-stage-gles3',
+          '--runtime-stage-vulkan',
+        ],
+      ),
+    ];
+
+    for (final (String dirName, Map<String, String> defines, List<String> flags) in cases) {
+      final env = Environment.test(
+        fileSystem.currentDirectory,
+        artifacts: artifacts,
+        buildDir: fileSystem.directory('/.dart_tool/flutter_build/$dirName'),
+        defines: <String, String>{kBuildMode: BuildMode.debug.cliName, ...defines},
+        featureFlags: TestFeatureFlags(),
+        fileSystem: fileSystem,
+        logger: logger,
+        processManager: processManager,
+      )..buildDir.createSync(recursive: true);
+      final outPath = '${env.buildDir.path}/flutter_assets/shaders/my_shader.frag';
+      processManager.addCommand(
+        FakeCommand(
+          command: <String>[
+            impellerc,
+            ...flags,
+            '--iplr',
+            '--sl=$outPath',
+            '--spirv=$outPath.spirv',
+            '--input=$fragPath',
+            '--input-type=frag',
+            '--include=/shaders',
+            '--include=/./shader_lib',
+          ],
+          onRun: (_) {
+            fileSystem.file(outPath).createSync(recursive: true);
+          },
+        ),
+      );
+      await const CopyAssets().build(env);
+      expect(fileSystem.file(outPath), exists);
+    }
+    expect(processManager, hasNoRemainingExpectations);
+  });
+
+  test('CopyAssets skips platform-filtered assets for custom extension targets', () async {
+    fileSystem.file('assets/android_only.png').createSync(recursive: true);
+    fileSystem.file('assets/shared.png').createSync(recursive: true);
+    writePackageConfigFiles(directory: fileSystem.currentDirectory, mainLibName: 'filtered_app');
+    fileSystem.file('pubspec.yaml').writeAsStringSync('''
+name: filtered_app
+flutter:
+  assets:
+    - assets/shared.png
+    - path: assets/android_only.png
+      platforms:
+        - android
+''');
+
+    final env = Environment.test(
+      fileSystem.currentDirectory,
+      artifacts: Artifacts.test(fileSystem: fileSystem),
+      buildDir: fileSystem.directory('/.dart_tool/flutter_build/custom_os_filter'),
+      defines: <String, String>{
+        kBuildMode: BuildMode.debug.cliName,
+        kTargetPlatform: 'custom-embedder-arm64',
+        kExtensionTargetOs: 'custom_os',
+      },
+      featureFlags: TestFeatureFlags(),
+      fileSystem: fileSystem,
+      logger: logger,
+      processManager: FakeProcessManager.empty(),
+    )..buildDir.createSync(recursive: true);
+    await const CopyAssets().build(env);
+    expect(env.buildDir.childFile('flutter_assets/assets/shared.png'), exists);
+    expect(env.buildDir.childFile('flutter_assets/assets/android_only.png'), isNot(exists));
+    expect(logger.traceText, contains('Target platform: unsupported'));
+  });
 }
 
 // Runs CopyAssets in isolation without LinkHooks/KernelSnapshot dependencies

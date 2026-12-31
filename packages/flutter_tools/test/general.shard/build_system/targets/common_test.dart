@@ -22,6 +22,7 @@ import 'package:test/fake.dart';
 import '../../../src/common.dart';
 import '../../../src/fake_process_manager.dart';
 import '../../../src/fakes.dart';
+import '../../../src/package_config.dart';
 
 const kBoundaryKey = '4d2d9609-c662-4571-afde-31410f96caa6';
 const kElfAot = '--snapshot_kind=app-aot-elf';
@@ -894,6 +895,142 @@ void main() {
       environment.outputDir.childFile('vmservice_snapshot.dill').readAsStringSync(),
       'vmservice dill',
     );
+  });
+
+  test('KernelSnapshot forwards supported kExtensionTargetOs and omits unsupported ones', () async {
+    writePackageConfigFiles(directory: fileSystem.currentDirectory, mainLibName: 'app');
+    final String sdkPath = artifacts.getArtifactPath(
+      Artifact.flutterPatchedSdkPath,
+      mode: BuildMode.release,
+    );
+    final cases = <(String dirName, String targetOs, List<String> targetOsArgs)>[
+      ('linux', 'linux', const <String>['--target-os', 'linux']),
+      ('custom_os', 'custom_os', const <String>[]),
+    ];
+
+    for (final (String dirName, String targetOs, List<String> targetOsArgs) in cases) {
+      final env = Environment.test(
+        fileSystem.currentDirectory,
+        artifacts: artifacts,
+        buildDir: fileSystem.directory('/.dart_tool/flutter_build/$dirName'),
+        defines: <String, String>{
+          kBuildMode: BuildMode.release.cliName,
+          kTargetPlatform: 'custom-embedder-arm64',
+          kExtensionTargetOs: targetOs,
+        },
+        featureFlags: TestFeatureFlags(),
+        fileSystem: fileSystem,
+        logger: logger,
+        processManager: processManager,
+      )..buildDir.createSync(recursive: true);
+      final String buildDir = env.buildDir.path;
+      processManager.addCommand(
+        FakeCommand(
+          command: <String>[
+            artifacts.getArtifactPath(Artifact.engineDartAotRuntime),
+            artifacts.getArtifactPath(Artifact.frontendServerSnapshotForEngineDartSdk),
+            '--sdk-root',
+            '$sdkPath/',
+            '--target=flutter',
+            '--no-print-incremental-dependencies',
+            ...buildModeOptions(BuildMode.release, <String>[]),
+            '--aot',
+            '--tfa',
+            ...targetOsArgs,
+            '--packages',
+            '/.dart_tool/package_config.json',
+            '--output-dill',
+            '$buildDir/app.dill',
+            '--depfile',
+            '$buildDir/kernel_snapshot_program.d',
+            '--verbosity=error',
+            '--recorded-uses=$buildDir/recorded_uses.json',
+            'package:app/main.dart',
+          ],
+          stdout: 'result $kBoundaryKey\n$kBoundaryKey\n$kBoundaryKey $buildDir/app.dill 0\n',
+          onRun: (_) {
+            fileSystem.file('$buildDir/recorded_uses.json').createSync();
+          },
+        ),
+      );
+      await const KernelSnapshot().build(env);
+    }
+
+    expect(processManager, hasNoRemainingExpectations);
+  });
+
+  test('KernelSnapshot links platform kernel in debug mode based on kExtensionTargetOs', () async {
+    writePackageConfigFiles(directory: fileSystem.currentDirectory, mainLibName: 'app');
+    final String sdkPath = artifacts.getArtifactPath(
+      Artifact.flutterPatchedSdkPath,
+      mode: BuildMode.debug,
+    );
+    final cases = <(String targetOs, bool linkPlatform)>[('custom_os', true), ('android', false)];
+
+    for (final (String targetOs, bool linkPlatform) in cases) {
+      final env = Environment.test(
+        fileSystem.currentDirectory,
+        artifacts: artifacts,
+        buildDir: fileSystem.directory('/.dart_tool/flutter_build/${targetOs}_debug'),
+        defines: <String, String>{
+          kBuildMode: BuildMode.debug.cliName,
+          kTargetPlatform: 'custom-embedder-arm64',
+          kExtensionTargetOs: targetOs,
+        },
+        featureFlags: TestFeatureFlags(),
+        fileSystem: fileSystem,
+        logger: logger,
+        processManager: processManager,
+      )..buildDir.createSync(recursive: true);
+      final String buildDir = env.buildDir.path;
+      processManager.addCommand(
+        FakeCommand(
+          command: <String>[
+            artifacts.getArtifactPath(Artifact.engineDartAotRuntime),
+            artifacts.getArtifactPath(Artifact.frontendServerSnapshotForEngineDartSdk),
+            '--sdk-root',
+            '$sdkPath/',
+            '--target=flutter',
+            '--no-print-incremental-dependencies',
+            ...buildModeOptions(BuildMode.debug, <String>[]),
+            '--track-creation-locations',
+            if (!linkPlatform) '--no-link-platform',
+            '--packages',
+            '/.dart_tool/package_config.json',
+            '--output-dill',
+            '$buildDir/app.dill',
+            '--depfile',
+            '$buildDir/kernel_snapshot_program.d',
+            '--incremental',
+            '--initialize-from-dill',
+            '$buildDir/app.dill',
+            '--verbosity=error',
+            'package:app/main.dart',
+          ],
+          stdout: 'result $kBoundaryKey\n$kBoundaryKey\n$kBoundaryKey $buildDir/app.dill 0\n',
+        ),
+      );
+      await const KernelSnapshot().build(env);
+    }
+
+    expect(processManager, hasNoRemainingExpectations);
+  });
+
+  test('KernelSnapshot throws on unknown TargetPlatform without extension defines', () async {
+    final env = Environment.test(
+      fileSystem.currentDirectory,
+      artifacts: artifacts,
+      defines: <String, String>{
+        kBuildMode: BuildMode.release.cliName,
+        kTargetPlatform: 'unknown-platform',
+      },
+      featureFlags: TestFeatureFlags(),
+      fileSystem: fileSystem,
+      logger: logger,
+      processManager: processManager,
+    )..buildDir.createSync(recursive: true);
+
+    await expectLater(() => const KernelSnapshot().build(env), throwsException);
   });
 }
 

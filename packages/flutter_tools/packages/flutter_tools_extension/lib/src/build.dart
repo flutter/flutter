@@ -17,8 +17,14 @@ import 'protocol_base/service.dart';
 /// subcommands via [BuildService.buildTargets].
 @immutable
 abstract base class BuildTarget {
-  const BuildTarget({required this.description, required this.outputDir, this.targetPlatform})
-    : assert(targetPlatform == null || targetPlatform != '');
+  const BuildTarget({
+    required this.description,
+    required this.outputDir,
+    this.shaderTargets,
+    this.targetOs,
+    this.targetPlatform,
+  }) : assert(targetOs == null || targetOs != ''),
+       assert(targetPlatform == null || targetPlatform != '');
 
   /// The user-readable name of the target (exposed as `flutter build <name>`).
   ///
@@ -27,6 +33,22 @@ abstract base class BuildTarget {
 
   /// Description of what this target builds.
   final String description;
+
+  /// Explicit non-empty set of shader targets to compile for this target during
+  /// asset bundling, or `null` to derive defaults from [targetOs] (or from
+  /// [targetPlatform] / the device target platform when [targetOs] is `null`).
+  ///
+  /// Empty sets are rejected by [ExtensionBuildTarget] when targets are
+  /// serialized by [BuildService].
+  final Set<ExtensionShaderTarget>? shaderTargets;
+
+  /// Underlying operating system identifier for this target (such as `'linux'`
+  /// for Linux-based custom embedders, or a custom OS identifier).
+  ///
+  /// During `flutter assemble`, built-in Dart VM OS names are forwarded as
+  /// `--target-os` when passed via `-dExtensionTargetOs`; custom values are not
+  /// forwarded.
+  final String? targetOs;
 
   /// The target platform identifier (e.g. `'linux-x64'`, `'custom-embedder-arm64'`),
   /// or `null` if this target is platform-agnostic.
@@ -186,6 +208,8 @@ abstract base class BuildService extends ToolExtensionService {
             hostArtifacts: target.hostArtifacts,
             name: target.name,
             outputDir: target.outputDir,
+            shaderTargets: target.shaderTargets,
+            targetOs: target.targetOs,
             targetPlatform: target.targetPlatform,
           ).toMap(),
         )

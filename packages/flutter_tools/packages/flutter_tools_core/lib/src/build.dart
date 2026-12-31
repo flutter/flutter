@@ -92,6 +92,25 @@ enum BuildMode {
   String toString() => cliName;
 }
 
+/// Shader compilation targets supported by the Flutter tool's `impellerc`
+/// shader compiler.
+enum ExtensionShaderTarget {
+  /// Skia Shading Language (SkSL) runtime stage bundle.
+  sksl,
+
+  /// OpenGL ES 2.0 Impeller shader target.
+  gles,
+
+  /// OpenGL ES 3.0 Impeller shader target.
+  gles3,
+
+  /// Vulkan Impeller shader target.
+  vulkan,
+
+  /// Apple Metal Impeller shader target.
+  metal,
+}
+
 /// Representation of a custom `flutter build` subcommand target provided by a tool extension.
 @immutable
 class ExtensionBuildTarget {
@@ -99,10 +118,17 @@ class ExtensionBuildTarget {
     required this.description,
     required this.name,
     required this.outputDir,
-    this.targetPlatform,
     this.artifacts = const <ExtensionArtifact>{},
     this.hostArtifacts = const <ExtensionHostArtifact>{},
+    this.shaderTargets,
+    this.targetOs,
+    this.targetPlatform,
   }) : assert(isValidName(name), 'Invalid build target name "$name". $_invalidNameMessage'),
+       assert(
+         shaderTargets == null || shaderTargets.isNotEmpty,
+         'shaderTargets must not be empty.',
+       ),
+       assert(targetOs == null || targetOs != ''),
        assert(targetPlatform == null || targetPlatform != '');
 
   /// Deserializes an [ExtensionBuildTarget] from a JSON-serializable map.
@@ -111,16 +137,43 @@ class ExtensionBuildTarget {
     if (!isValidName(name)) {
       throw FormatException('Invalid "$nameKey" field: "$name". $_invalidNameMessage');
     }
+    final String? targetOs = json.nullableField<String>(targetOsKey);
+    if (targetOs != null && targetOs.isEmpty) {
+      throw const FormatException(
+        'Invalid "$targetOsKey" in ExtensionBuildTarget: must not be empty.',
+      );
+    }
     final String? targetPlatform = json.nullableField<String>(targetPlatformKey);
     if (targetPlatform != null && targetPlatform.isEmpty) {
       throw const FormatException(
         'Invalid "$targetPlatformKey" in ExtensionBuildTarget: must not be empty.',
       );
     }
+    Set<ExtensionShaderTarget>? shaderTargets;
+    if (json[shaderTargetsKey] != null) {
+      final targets = <ExtensionShaderTarget>{};
+      for (final String rawTarget in json.stringIterable(shaderTargetsKey)) {
+        try {
+          targets.add(ExtensionShaderTarget.values.byName(rawTarget));
+        } on ArgumentError {
+          throw FormatException(
+            'Invalid "$shaderTargetsKey" element in ExtensionBuildTarget: "$rawTarget".',
+          );
+        }
+      }
+      if (targets.isEmpty) {
+        throw const FormatException(
+          'Invalid "$shaderTargetsKey" in ExtensionBuildTarget: must not be empty.',
+        );
+      }
+      shaderTargets = Set<ExtensionShaderTarget>.unmodifiable(targets);
+    }
     return ExtensionBuildTarget(
       description: json.requiredField<String>(descriptionKey),
       name: name,
       outputDir: json.requiredField<String>(outputDirKey),
+      shaderTargets: shaderTargets,
+      targetOs: targetOs,
       targetPlatform: targetPlatform,
       artifacts: <ExtensionArtifact>{
         for (final String name in json.stringIterable(artifactsKey)) ExtensionArtifact(name),
@@ -159,6 +212,12 @@ class ExtensionBuildTarget {
   /// Map key for [outputDir].
   static const String outputDirKey = 'outputDir';
 
+  /// Map key for [shaderTargets].
+  static const String shaderTargetsKey = 'shaderTargets';
+
+  /// Map key for [targetOs].
+  static const String targetOsKey = 'targetOs';
+
   /// Map key for [targetPlatform].
   static const String targetPlatformKey = 'targetPlatform';
 
@@ -180,6 +239,20 @@ class ExtensionBuildTarget {
   ///
   /// Must match [isValidName].
   final String name;
+
+  /// The non-empty set of shader compilation targets used when bundling shaders
+  /// for this target, or `null` to derive defaults from [targetOs] (or from
+  /// [targetPlatform] / the device target platform when [targetOs] is `null`).
+  final Set<ExtensionShaderTarget>? shaderTargets;
+
+  /// The target operating system name (e.g. `'linux'`, `'android'`, `'fuchsia'`),
+  /// or `null` if unspecified.
+  ///
+  /// During `flutter assemble`, built-in Dart VM OS names are forwarded as
+  /// `--target-os` to the Dart front-end compiler when passed via
+  /// `-dExtensionTargetOs`; custom values are not forwarded.
+  // TODO(bkonyi): Inject targetOs automatically via build.runAssemble instead of requiring -dExtensionTargetOs, https://github.com/flutter/flutter/issues/197914.
+  final String? targetOs;
 
   /// The target platform identifier (e.g. `'linux-x64'`, `'custom-embedder-arm64'`),
   /// or `null` if this target is platform-agnostic.
@@ -218,6 +291,8 @@ class ExtensionBuildTarget {
   Map<String, Object?> toMap() => <String, Object?>{
     descriptionKey: description,
     nameKey: name,
+    shaderTargetsKey: ?shaderTargets?.map((ExtensionShaderTarget t) => t.name).toList(),
+    targetOsKey: ?targetOs,
     targetPlatformKey: ?targetPlatform,
     artifactsKey: artifacts.map((ExtensionArtifact a) => a.name).toList(),
     hostArtifactsKey: hostArtifacts.map((ExtensionHostArtifact a) => a.name).toList(),
@@ -227,6 +302,7 @@ class ExtensionBuildTarget {
   @override
   String toString() =>
       'ExtensionBuildTarget(name: $name, targetPlatform: $targetPlatform, '
+      'targetOs: $targetOs, shaderTargets: $shaderTargets, '
       'description: $description, artifacts: $artifacts, '
       'hostArtifacts: $hostArtifacts, outputDir: $outputDir)';
 
@@ -236,6 +312,8 @@ class ExtensionBuildTarget {
         (other is ExtensionBuildTarget &&
             other.description == description &&
             other.name == name &&
+            _setEquality.equals(other.shaderTargets, shaderTargets) &&
+            other.targetOs == targetOs &&
             other.targetPlatform == targetPlatform &&
             other.outputDir == outputDir &&
             _setEquality.equals(other.artifacts, artifacts) &&
@@ -246,6 +324,8 @@ class ExtensionBuildTarget {
   int get hashCode => Object.hash(
     description,
     name,
+    shaderTargets == null ? null : Object.hashAllUnordered(shaderTargets!),
+    targetOs,
     targetPlatform,
     outputDir,
     Object.hashAllUnordered(artifacts),

@@ -42,6 +42,8 @@ const _standardAssembleDefineKeys = <String>{
   kDartObfuscation,
   kDeferredComponents,
   kExtensionConfigDefines,
+  kExtensionShaderTargets,
+  kExtensionTargetOs,
   kExtraFrontEndOptions,
   kExtraGenSnapshotOptions,
   kFileSystemRoots,

@@ -5,6 +5,7 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
 
+import 'package:flutter_tools_core/flutter_tools_core.dart' show ExtensionShaderTarget;
 import 'package:meta/meta.dart';
 import 'package:pool/pool.dart';
 import 'package:process/process.dart';
@@ -22,6 +23,30 @@ import '../../devfs.dart';
 import '../build_system.dart';
 import '../depfile.dart';
 
+/// Parses a comma-separated [kExtensionShaderTargets] define string into a
+/// non-empty set of [ExtensionShaderTarget] values, or returns `null` if [raw]
+/// is null or empty.
+Set<ExtensionShaderTarget>? parseExtensionShaderTargets(String? raw) {
+  if (raw == null || raw.isEmpty) {
+    return null;
+  }
+  final targets = <ExtensionShaderTarget>{};
+  for (final String token in raw.split(',')) {
+    final String trimmed = token.trim();
+    if (trimmed.isNotEmpty) {
+      try {
+        targets.add(ExtensionShaderTarget.values.byName(trimmed));
+      } on ArgumentError {
+        throwToolExit('Invalid $kExtensionShaderTargets value "$trimmed".');
+      }
+    }
+  }
+  if (targets.isEmpty) {
+    throwToolExit('Invalid $kExtensionShaderTargets value "$raw".');
+  }
+  return targets;
+}
+
 /// A wrapper around [ShaderCompiler] to support hot reload of shader sources.
 class DevelopmentShaderCompiler {
   DevelopmentShaderCompiler({
@@ -29,12 +54,16 @@ class DevelopmentShaderCompiler {
     required FileSystem fileSystem,
     required Logger logger,
     @visibleForTesting math.Random? random,
+    this._shaderTargets,
+    this._targetPlatformOverride,
   }) : _fileSystem = fileSystem,
        _logger = logger,
        _depfileService = DepfileService(fileSystem: fileSystem, logger: logger),
        _random = random ?? math.Random();
 
   final ShaderCompiler _shaderCompiler;
+  final Set<ExtensionShaderTarget>? _shaderTargets;
+  final TargetPlatform? _targetPlatformOverride;
   final FileSystem _fileSystem;
   final Logger _logger;
   final DepfileService _depfileService;
@@ -80,7 +109,8 @@ class DevelopmentShaderCompiler {
       final bool success = await _shaderCompiler.compileShader(
         input: inputFile,
         outputPath: output.path,
-        targetPlatform: _targetPlatform,
+        targetPlatform: _targetPlatformOverride ?? _targetPlatform,
+        shaderTargets: _shaderTargets,
         fatal: false,
         depfilePath: depfile.path,
       );
@@ -179,12 +209,22 @@ class ShaderCompiler {
       case .fuchsia || .tester:
         return <String>['--sksl', '--runtime-stage-vulkan'];
 
-      case .web:
+      case .web || .unsupported:
         return <String>['--sksl'];
-
-      case .unsupported:
-        TargetPlatform.throwUnsupportedTarget();
     }
+  }
+
+  List<String> _shaderTargetsFromExtensionShaderTargets(Set<ExtensionShaderTarget> shaderTargets) {
+    return <String>[
+      for (final ExtensionShaderTarget target in shaderTargets)
+        switch (target) {
+          .sksl => '--sksl',
+          .gles => '--runtime-stage-gles',
+          .gles3 => '--runtime-stage-gles3',
+          .vulkan => '--runtime-stage-vulkan',
+          .metal => '--runtime-stage-metal',
+        },
+    ];
   }
 
   /// The [Source] inputs that targets using this should depend on.
@@ -209,9 +249,11 @@ class ShaderCompiler {
     required File input,
     required String outputPath,
     required TargetPlatform targetPlatform,
+    Set<ExtensionShaderTarget>? shaderTargets,
     bool fatal = true,
     String? depfilePath,
   }) async {
+    assert(shaderTargets == null || shaderTargets.isNotEmpty, 'shaderTargets must not be empty.');
     final File impellerc = _fs.file(_artifacts.getHostArtifact(HostArtifact.impellerc));
     if (!impellerc.existsSync()) {
       throw ShaderCompilerException._(
@@ -239,13 +281,15 @@ class ShaderCompiler {
       var failure = false;
       var retryWithoutSksl = false;
 
-      final List<String> shaderTargets = _shaderTargetsFromTargetPlatform(targetPlatform);
-      final List<String> cmd = makeImpellercCommand(shaderTargets);
+      final List<String> resolvedShaderTargets = shaderTargets != null
+          ? _shaderTargetsFromExtensionShaderTargets(shaderTargets)
+          : _shaderTargetsFromTargetPlatform(targetPlatform);
+      final List<String> cmd = makeImpellercCommand(resolvedShaderTargets);
       _logger.printTrace('impellerc command: $cmd');
       ProcessResult result = await _runCommand(cmd);
       if (result.exitCode != 0) {
         // Maybe retry impellerc command without --sksl.
-        if (!(shaderTargets.length > 1 && shaderTargets.contains('--sksl'))) {
+        if (!(resolvedShaderTargets.length > 1 && resolvedShaderTargets.contains('--sksl'))) {
           // The original command did not target sksl or targeted only sksl, so
           // we can't retry without --sksl.
           _logger.printError('impellerc failure: ${result.stderr}');
@@ -256,8 +300,8 @@ class ShaderCompiler {
       }
 
       if (retryWithoutSksl) {
-        shaderTargets.remove('--sksl');
-        final List<String> retryCmd = makeImpellercCommand(shaderTargets);
+        resolvedShaderTargets.remove('--sksl');
+        final List<String> retryCmd = makeImpellercCommand(resolvedShaderTargets);
         _logger.printTrace('Retrying impellerc command without sksl: $retryCmd');
         final ProcessResult retryResult = await _runCommand(retryCmd);
         if (retryResult.exitCode != 0) {
