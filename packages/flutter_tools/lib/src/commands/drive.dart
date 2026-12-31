@@ -376,6 +376,7 @@ class DriveCommand extends RunCommandBase<DriveCommandContext> {
         : fs.file(applicationBinaryPath);
 
     var screenshotTaken = false;
+    int? testResult;
     try {
       final String? useExistingApp = getValue(_useExistingApp);
       if (useExistingApp == null) {
@@ -420,7 +421,7 @@ class DriveCommand extends RunCommandBase<DriveCommandContext> {
         _registerScreenshotCallbacks(device, fs.directory(screenshot));
       }
 
-      final int testResult = await testResultFuture;
+      testResult = await testResultFuture;
 
       if (timeoutTimer != null) {
         timeoutTimer!.cancel();
@@ -448,6 +449,18 @@ class DriveCommand extends RunCommandBase<DriveCommandContext> {
         await _takeScreenshot(device, fs.directory(screenshot));
       }
       rethrow;
+    } finally {
+      if (testResult == null) {
+        // Keep logs flowing through the VM connection failure delay and any
+        // failure screenshot, even when the test process never starts.
+        _unregisterScreenshotCallbacks();
+        try {
+          await driverService.cancelLogSubscription();
+        } on Object catch (error, stackTrace) {
+          // Preserve the original drive failure.
+          logger.printTrace('Failed to cancel device log subscription: $error\n$stackTrace');
+        }
+      }
     }
 
     return FlutterCommandResult.success();

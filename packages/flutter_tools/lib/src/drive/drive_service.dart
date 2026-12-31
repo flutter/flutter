@@ -93,6 +93,11 @@ class DriveTestSpecification {
 
 /// An interface for the `flutter driver` integration test operations.
 abstract class DriverService {
+  /// Stops forwarding device logs without affecting the running application.
+  ///
+  /// Services that do not subscribe to device logs have nothing to cancel.
+  Future<void> cancelLogSubscription() async {}
+
   /// Install and launch the application for the provided [device].
   Future<void> start(
     BuildInfo buildInfo,
@@ -136,10 +141,19 @@ class FlutterDriverService extends DriverService {
   final VMServiceConnector _vmServiceConnector;
   final Duration _logFlushDelay;
 
+  StreamSubscription<String>? _logSubscription;
   Device? _device;
   ApplicationPackage? _applicationPackage;
   late String _vmServiceUri;
   late FlutterVmService _vmService;
+
+  @override
+  Future<void> cancelLogSubscription() async {
+    // Device.dispose() can tear down port forwards or wait for or stop a
+    // running app on other platforms. Only release this driver's listener.
+    await _logSubscription?.cancel();
+    _logSubscription = null;
+  }
 
   @override
   Future<void> start(
@@ -231,7 +245,7 @@ class FlutterDriverService extends DriverService {
     _device = device;
 
     final DeviceLogReader logReader = await device.getLogReader(app: _applicationPackage);
-    logReader.logLines.listen(logger.printStatus);
+    _logSubscription = logReader.logLines.listen(logger.printStatus);
 
     try {
       if (debuggingOptions.enableDds) {

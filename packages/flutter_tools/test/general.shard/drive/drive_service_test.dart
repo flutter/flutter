@@ -518,7 +518,12 @@ void main() {
     } on Exception catch (e) {
       expect(e.toString(), contains('Failed to connect to VM service'));
     }
-    expect(logReader.isListened, true);
+    expect(logReader.hasListener, isTrue);
+    await driverService.cancelLogSubscription();
+    expect(logReader.hasListener, isFalse);
+    expect(device.didDispose, isFalse);
+    expect(device.didStopApp, isFalse);
+    expect(device.didUninstallApp, isFalse);
   });
 
   group('DriveTestSpecification', () {
@@ -720,16 +725,13 @@ class FakeDartDevelopmentService extends Fake
 
 class FakeDeviceLogReader implements DeviceLogReader {
   final StreamController<String> _logLinesController = StreamController<String>.broadcast();
-  bool isListened = false;
+  bool get hasListener => _logLinesController.hasListener;
 
   @override
   String get name => 'fake_log_reader';
 
   @override
-  Stream<String> get logLines {
-    isListened = true;
-    return _logLinesController.stream;
-  }
+  Stream<String> get logLines => _logLinesController.stream;
 
   @override
   Future<void> dispose() async {
