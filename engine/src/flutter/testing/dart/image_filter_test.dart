@@ -3,6 +3,7 @@
 // found in the LICENSE file.
 
 import 'dart:async';
+import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui';
 
@@ -409,6 +410,58 @@ void main() async {
         'blur(30.0, 30.0, mirror)',
       ),
     );
+  });
+
+  // An image from a file has mipmaps, an image from a picture doesn't. Their blur
+  // has to look the same.
+  test('ImageFilter - blur of an image from a file', () async {
+    Future<Uint8List> render(Image image, Paint paint) async {
+      final recorder = PictureRecorder();
+      Canvas(recorder).drawImage(image, Offset.zero, paint);
+      final Image result = await recorder.endRecording().toImage(image.width, image.height);
+      final ByteData bytes = (await result.toByteData())!;
+      result.dispose();
+      return bytes.buffer.asUint8List();
+    }
+
+    for (final (int size, int distance) in const <(int, int)>[(128, 2), (128, 4), (201, 5)]) {
+      // Lines with a height of one pixel.
+      final recorder = PictureRecorder();
+      final canvas = Canvas(recorder)..drawPaint(Paint()..color = green);
+      for (var y = 0; y < size; y += distance) {
+        canvas.drawRect(
+          Rect.fromLTWH(0, y.toDouble(), size.toDouble(), 1),
+          Paint()
+            ..isAntiAlias = false
+            ..color = red,
+        );
+      }
+      final Image fromPicture = await recorder.endRecording().toImage(size, size);
+      final ByteData png = (await fromPicture.toByteData(format: ImageByteFormat.png))!;
+      final Codec codec = await instantiateImageCodec(png.buffer.asUint8List());
+      final Image fromFile = (await codec.getNextFrame()).image;
+
+      for (final FilterQuality quality in FilterQuality.values) {
+        for (final sigma in <double>[2, 8, 14, 30, 100]) {
+          final paint = Paint()
+            ..filterQuality = quality
+            ..imageFilter = makeBlur(sigma, sigma, TileMode.clamp);
+          final Uint8List expected = await render(fromPicture, paint);
+          final Uint8List actual = await render(fromFile, paint);
+          var maxDifference = 0;
+          for (var i = 0; i < actual.length; i++) {
+            maxDifference = math.max(maxDifference, (actual[i] - expected[i]).abs());
+          }
+          expect(
+            maxDifference,
+            lessThan(8),
+            reason: 'size: $size, distance: $distance, sigma: $sigma, $quality',
+          );
+        }
+      }
+      fromPicture.dispose();
+      fromFile.dispose();
+    }
   });
 
   // Tests that FilterQuality.<value> produces the expected golden file.

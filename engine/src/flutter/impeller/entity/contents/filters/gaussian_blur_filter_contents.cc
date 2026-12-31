@@ -411,17 +411,18 @@ absl::StatusOr<RenderTarget> MakeDownsampleSubpass(
     Entity::TileMode tile_mode) {
   using VS = TextureFillVertexShader;
 
-  // If the texture already had mip levels generated, then we can use the
-  // original downsample shader.
+  // One read gives the average of up to 2x2 pixels. That's all it takes if the
+  // input isn't scaled down by more than that.
   //
-  // Bounded blur must not use existing mip levels, since bounded blurs need to
-  // treat out-of-bounds pixels as transparent.
-  bool may_reuse_mipmap =
-      !pass_args.uv_bounds.has_value() &&
-      (pass_args.effective_scalar.x >= 0.5f ||
-       (!input_texture->NeedsMipmapGeneration() &&
-        input_texture->GetTextureDescriptor().mip_count > 1));
-  if (may_reuse_mipmap) {
+  // It doesn't help if the texture already has mip levels. Their pixels don't
+  // line up with the blocks that become one pixel here, and the sampler of an
+  // image doesn't read them at all with a filter quality below medium.
+  //
+  // Bounded blurs need to treat out-of-bounds pixels as transparent, which only
+  // the other shader does.
+  bool needs_only_one_read =
+      !pass_args.uv_bounds.has_value() && pass_args.effective_scalar.x >= 0.5f;
+  if (needs_only_one_read) {
     ContentContext::SubpassCallback subpass_callback =
         [&](const ContentContext& renderer, RenderPass& pass) {
           HostBuffer& data_host_buffer = renderer.GetTransientsDataBuffer();
@@ -450,6 +451,7 @@ absl::StatusOr<RenderTarget> MakeDownsampleSubpass(
           SetTileMode(&linear_sampler_descriptor, renderer, tile_mode);
           linear_sampler_descriptor.mag_filter = MinMagFilter::kLinear;
           linear_sampler_descriptor.min_filter = MinMagFilter::kLinear;
+          linear_sampler_descriptor.mip_filter = MipFilter::kBase;
           TextureFillVertexShader::BindFrameInfo(
               pass, data_host_buffer.EmplaceUniform(frame_info));
           TextureFillFragmentShader::BindFragInfo(
@@ -531,6 +533,7 @@ absl::StatusOr<RenderTarget> MakeDownsampleSubpass(
           SetTileMode(&linear_sampler_descriptor, renderer, tile_mode);
           linear_sampler_descriptor.mag_filter = MinMagFilter::kLinear;
           linear_sampler_descriptor.min_filter = MinMagFilter::kLinear;
+          linear_sampler_descriptor.mip_filter = MipFilter::kBase;
           TextureFillVertexShader::BindFrameInfo(
               pass, data_host_buffer.EmplaceUniform(frame_info));
           TextureDownsampleFragmentShader::BindFragInfo(
