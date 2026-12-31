@@ -1080,20 +1080,26 @@ class VerboseLogger extends DelegatingLogger {
     final String indent = ''.padLeft(prefix.length);
     final String indentMessage = message.replaceAll('\n', '\n$indent');
 
+    // The message has already been wrapped by `wrapText` according to the
+    // caller's `wrap` argument, so the delegate must not wrap it again.
     switch (type) {
       case _LogType.error:
-        super.printError(prefix + terminal.bolden(indentMessage));
+        super.printError(prefix + terminal.bolden(indentMessage), wrap: false);
         if (stackTrace != null) {
           super.printError(indent + stackTrace.toString().replaceAll('\n', '\n$indent'));
         }
       case _LogType.warning:
-        super.printWarning(prefix + terminal.bolden(indentMessage), fatal: fatal);
+        super.printWarning(prefix + terminal.bolden(indentMessage), fatal: fatal, wrap: false);
       case _LogType.status:
-        super.printStatus(prefix + terminal.bolden(indentMessage));
+        super.printStatus(prefix + terminal.bolden(indentMessage), wrap: false);
       case _LogType.trace:
         // This seems wrong, since there is a 'printTrace' to call on the
         // superclass, but it's actually the entire point of this logger: to
         // make things more verbose than they normally would be.
+        //
+        // Unlike the other log types, `printTrace` has no `wrap` parameter and
+        // the message has not been pre-wrapped, so the delegate applies its
+        // output preferences exactly once.
         super.printStatus(prefix + indentMessage);
     }
   }
