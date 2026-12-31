@@ -91,6 +91,11 @@ SkParagraphStyle _toSkParagraphStyle(EngineParagraphStyle style, CkFontCollectio
     properties.softHyphenString = hyphenCharacter;
   }
 
+  final bool? fakeMissingFontStyles = style.fakeMissingFontStyles;
+  if (fakeMissingFontStyles != null) {
+    properties.fakeMissingFontStyles = fakeMissingFontStyles;
+  }
+
   return canvasKit.ParagraphStyle(properties);
 }
 

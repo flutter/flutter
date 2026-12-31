@@ -407,6 +407,7 @@ abstract class ParagraphStyle {
     Locale? locale,
     Hyphens? hyphens,
     String? hyphenCharacter,
+    bool? fakeMissingFontStyles,
   }) => engine.isWebParagraphEnabled
       ? engine.WebParagraphStyle(
           textAlign: textAlign,
@@ -423,6 +424,7 @@ abstract class ParagraphStyle {
           locale: locale,
           hyphens: hyphens,
           hyphenCharacter: hyphenCharacter,
+          fakeMissingFontStyles: fakeMissingFontStyles,
         )
       : engine.EngineParagraphStyle(
           textAlign: textAlign,
@@ -439,6 +441,7 @@ abstract class ParagraphStyle {
           locale: locale,
           hyphens: hyphens,
           hyphenCharacter: hyphenCharacter,
+          fakeMissingFontStyles: fakeMissingFontStyles,
         );
 }
 

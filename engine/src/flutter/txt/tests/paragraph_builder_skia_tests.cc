@@ -59,4 +59,15 @@ TEST_F(SkiaParagraphBuilderTests, SoftHyphenString) {
   style.soft_hyphen_string = u"";
   ASSERT_EQ(builder.TxtToSkia(style).getSoftHyphenString(), SkString(""));
 }
+
+TEST_F(SkiaParagraphBuilderTests, FakeMissingFontStyles) {
+  ParagraphStyle style;
+  auto collection = std::make_shared<FontCollection>();
+  ParagraphBuilderSkia builder(style, collection, false);
+
+  EXPECT_TRUE(builder.TxtToSkia(style).fakeMissingFontStyles());
+
+  style.fake_missing_font_styles = false;
+  EXPECT_FALSE(builder.TxtToSkia(style).fakeMissingFontStyles());
+}
 }  // namespace txt
