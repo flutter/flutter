@@ -234,7 +234,13 @@ std::optional<Entity> FilterContents::GetEntity(
   Entity entity_with_local_transform = entity.Clone();
   entity_with_local_transform.SetTransform(GetTransform(entity.GetTransform()));
 
-  std::optional<Rect> coverage = GetLocalCoverage(entity_with_local_transform);
+  std::optional<Rect> effective_coverage_hint =
+      Rect::Intersection(GetCoverageHint(), coverage_hint);
+  std::optional<Rect> coverage = GetFilterCoverage(
+      inputs_, entity_with_local_transform, effect_transform_);
+  if (effective_coverage_hint.has_value() && coverage.has_value()) {
+    coverage = coverage->Intersection(effective_coverage_hint.value());
+  }
   if (!coverage.has_value() || coverage->IsEmpty()) {
     return std::nullopt;
   }
@@ -244,7 +250,7 @@ std::optional<Entity> FilterContents::GetEntity(
                       entity_with_local_transform,  //
                       effect_transform_,            //
                       coverage.value(),             //
-                      coverage_hint                 //
+                      effective_coverage_hint       //
   );
 }
 

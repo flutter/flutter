@@ -3,9 +3,12 @@
 // found in the LICENSE file.
 
 #include "flutter/testing/testing.h"
+#include "gmock/gmock.h"
 #include "impeller/entity/contents/content_context.h"
 #include "impeller/entity/contents/filters/filter_contents.h"
+#include "impeller/entity/contents/solid_color_contents.h"
 #include "impeller/entity/entity_playground.h"
+#include "impeller/entity/geometry/cover_geometry.h"
 #include "impeller/geometry/geometry_asserts.h"
 
 namespace impeller {
@@ -164,6 +167,83 @@ TEST_P(MorphologyFilterContentsTest,
       EXPECT_NEAR(top_expansion, bottom_expansion, 0.5);
     }
   }
+}
+
+TEST(MorphologyFilterContentsTest, MaximumCoveragePreserved) {
+  auto dilate = FilterContents::MakeMorphology(
+      FilterInput::Make(Rect::MakeMaximum()), Radius{5}, Radius{5},
+      FilterContents::MorphType::kDilate);
+  auto erode = FilterContents::MakeMorphology(
+      FilterInput::Make(Rect::MakeMaximum()), Radius{5}, Radius{5},
+      FilterContents::MorphType::kErode);
+
+  Entity entity;
+  EXPECT_EQ(dilate->GetCoverage(entity), Rect::MakeMaximum());
+  EXPECT_EQ(erode->GetCoverage(entity), Rect::MakeMaximum());
+}
+
+TEST_P(MorphologyFilterContentsTest, RenderCoverGeometryWithCoverageHint) {
+  CoverGeometry geom;
+  auto solid_contents = std::make_shared<SolidColorContents>(&geom);
+  solid_contents->SetColor(Color::Red());
+
+  const Rect coverage_hint = Rect::MakeXYWH(0, 0, 200, 200);
+  ContentContext& renderer = GetContentContext();
+
+  for (auto morph_type : {FilterContents::MorphType::kDilate,
+                          FilterContents::MorphType::kErode}) {
+    auto filter = FilterContents::MakeMorphology(
+        FilterInput::Make(solid_contents), Radius{5}, Radius{5}, morph_type);
+    Entity entity;
+
+    std::optional<Entity> result =
+        filter->GetEntity(renderer, entity, coverage_hint);
+
+    ASSERT_TRUE(result.has_value());
+    std::optional<Rect> result_coverage = result->GetCoverage();
+    ASSERT_TRUE(result_coverage.has_value());
+    EXPECT_TRUE(RectNear(result_coverage.value(), coverage_hint));
+  }
+}
+
+namespace {
+class MockFilterInput : public FilterInput {
+ public:
+  MOCK_METHOD(std::optional<Snapshot>,
+              GetSnapshot,
+              (std::string_view label,
+               const ContentContext& renderer,
+               const Entity& entity,
+               std::optional<Rect> coverage_limit,
+               int32_t mip_count),
+              (const, override));
+  MOCK_METHOD(std::optional<Rect>,
+              GetCoverage,
+              (const Entity& entity),
+              (const, override));
+};
+}  // namespace
+
+TEST_P(MorphologyFilterContentsTest,
+       FractionalRadiusExpandsInputCoverageLimitByCeil) {
+  auto mock_input = std::make_shared<::testing::NiceMock<MockFilterInput>>();
+  ON_CALL(*mock_input, GetCoverage(::testing::_))
+      .WillByDefault(::testing::Return(Rect::MakeMaximum()));
+
+  const Rect coverage_hint = Rect::MakeXYWH(0, 0, 200, 200);
+  const Rect expected_input_limit = coverage_hint.Expand(Point(2, 0));
+  EXPECT_CALL(
+      *mock_input,
+      GetSnapshot(::testing::_, ::testing::_, ::testing::_,
+                  std::optional<Rect>(expected_input_limit), ::testing::_))
+      .WillOnce(::testing::Return(std::nullopt));
+
+  auto filter = FilterContents::MakeDirectionalMorphology(
+      mock_input, Radius{1.5f}, Vector2(1, 0),
+      FilterContents::MorphType::kErode);
+  Entity entity;
+
+  filter->GetEntity(GetContentContext(), entity, coverage_hint);
 }
 
 }  // namespace testing

@@ -43,8 +43,15 @@ std::optional<Entity> RuntimeEffectFilterContents::RenderFilter(
     return std::nullopt;
   }
 
-  std::optional<Snapshot> input_snapshot =
-      inputs[0]->GetSnapshot("RuntimeEffectContents", renderer, entity);
+  // Only bound unbounded inputs (such as CoverGeometry); cropping finite inputs
+  // changes the snapshot dimensions passed to `u_size` in fragment shaders.
+  std::optional<Rect> input_coverage = inputs[0]->GetCoverage(entity);
+  std::optional<Rect> input_coverage_limit =
+      (input_coverage.has_value() && input_coverage->IsMaximum())
+          ? coverage_hint
+          : std::nullopt;
+  std::optional<Snapshot> input_snapshot = inputs[0]->GetSnapshot(
+      "RuntimeEffectContents", renderer, entity, input_coverage_limit);
   if (!input_snapshot.has_value()) {
     return std::nullopt;
   }

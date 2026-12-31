@@ -4,8 +4,11 @@
 
 #include "flutter/testing/testing.h"
 #include "gmock/gmock.h"
+#include "impeller/entity/contents/filters/color_filter_contents.h"
 #include "impeller/entity/contents/filters/matrix_filter_contents.h"
+#include "impeller/entity/contents/solid_color_contents.h"
 #include "impeller/entity/entity_playground.h"
+#include "impeller/entity/geometry/cover_geometry.h"
 #include "impeller/geometry/geometry_asserts.h"
 
 namespace impeller {
@@ -209,6 +212,77 @@ TEST_P(MatrixFilterContentsTest, RenderCoverageMatchesGetCoverageSubpassScale) {
       contents.GetEntity(renderer, entity, /*coverage_hint=*/{});
   expectRenderCoverageEqual(result, contents.GetCoverage(entity),
                             Rect::MakeXYWH(300, 600, 300, 300));
+}
+
+TEST(MatrixFilterContentsTest, MaximumCoveragePreserved) {
+  MatrixFilterContents contents;
+  contents.SetMatrix(Matrix::MakeScale({2.0, 2.0, 1.0}));
+  FilterInput::Vector inputs = {FilterInput::Make(Rect::MakeMaximum())};
+  Entity entity;
+  EXPECT_EQ(contents.GetFilterCoverage(inputs, entity, Matrix()),
+            Rect::MakeMaximum());
+
+  Entity singular_entity;
+  singular_entity.SetTransform(Matrix::MakeScale({0.0, 0.0, 1.0}));
+  EXPECT_EQ(contents.GetFilterCoverage(inputs, singular_entity, Matrix()),
+            std::nullopt);
+
+  contents.SetMatrix(Matrix::MakeScale({0.0, 0.0, 1.0}));
+  EXPECT_EQ(contents.GetFilterCoverage(inputs, entity, Matrix()), std::nullopt);
+}
+
+TEST_P(MatrixFilterContentsTest, RenderCoverGeometryWithCoverageHint) {
+  CoverGeometry geom;
+  auto solid_contents = std::make_shared<SolidColorContents>(&geom);
+  solid_contents->SetColor(Color::Red());
+
+  MatrixFilterContents filter;
+  filter.SetInputs({FilterInput::Make(solid_contents)});
+  filter.SetMatrix(Matrix::MakeTranslation({25.0f, 25.0f, 0.0f}) *
+                   Matrix::MakeScale({0.5f, 0.5f, 1.0f}));
+
+  const Rect coverage_hint = Rect::MakeXYWH(0, 0, 200, 200);
+  Entity entity;
+  std::optional<Entity> result =
+      filter.GetEntity(GetContentContext(), entity, coverage_hint);
+  ASSERT_TRUE(result.has_value());
+  std::optional<Rect> result_coverage = result->GetCoverage();
+  ASSERT_TRUE(result_coverage.has_value());
+  EXPECT_TRUE(RectNear(result_coverage.value(), coverage_hint));
+}
+
+TEST_P(MatrixFilterContentsTest,
+       SubpassAppendModeWithComposedInnerFilterPreservesOrigin) {
+  std::shared_ptr<Texture> texture = MakeTexture(ISize(500, 500));
+  ASSERT_NE(texture, nullptr);
+  ColorMatrix identity_matrix = {
+      1, 0, 0, 0, 0,  //
+      0, 1, 0, 0, 0,  //
+      0, 0, 1, 0, 0,  //
+      0, 0, 0, 1, 0,  //
+  };
+  std::shared_ptr<FilterContents> inner_filter =
+      ColorFilterContents::MakeColorMatrix(FilterInput::Make(texture),
+                                           identity_matrix);
+
+  MatrixFilterContents filter;
+  filter.SetInputs({FilterInput::Make(inner_filter)});
+  filter.SetMatrix(Matrix::MakeTranslation({-50.0f, 0.0f, 0.0f}) *
+                   Matrix::MakeScale({0.5f, 0.5f, 1.0f}));
+  filter.SetRenderingMode(
+      Entity::RenderingMode::kSubpassAppendSnapshotTransform);
+
+  const Rect coverage_hint = Rect::MakeXYWH(0, 0, 200, 200);
+  Entity entity;
+  std::optional<Entity> result =
+      filter.GetEntity(GetContentContext(), entity, coverage_hint);
+  ASSERT_TRUE(result.has_value());
+  std::optional<Rect> result_coverage = result->GetCoverage();
+  ASSERT_TRUE(result_coverage.has_value());
+  // Input texture [0, 500] scaled by 0.5 and shifted by -50 covers [-50, 200];
+  // intersected with coverage_hint [0, 200], the output must start at x = 0,
+  // not shifted right by 50px.
+  EXPECT_TRUE(RectNear(result_coverage.value(), coverage_hint));
 }
 
 }  // namespace testing

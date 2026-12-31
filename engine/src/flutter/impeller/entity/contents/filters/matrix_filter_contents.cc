@@ -44,6 +44,28 @@ Matrix CalculateSubpassTransform(const Matrix& snapshot_transform,
            snapshot_transform;
   }
 }
+Matrix CalculateFilterTransform(const Matrix& input_transform,
+                                const Matrix& effect_transform,
+                                const Matrix& matrix,
+                                Entity::RenderingMode rendering_mode) {
+  if (rendering_mode ==
+      Entity::RenderingMode::kSubpassAppendSnapshotTransform) {
+    // In append mode, the filter matrix is applied in the input's snapshot
+    // coordinate space (e.g. an un-translated backdrop texture). Conjugating by
+    // the input transform preserves that origin even if the input snapshot is
+    // cropped by `input_coverage_limit`.
+    return input_transform * effect_transform * matrix *
+           effect_transform.Invert() * input_transform.Invert();
+  }
+  if (rendering_mode ==
+      Entity::RenderingMode::kSubpassPrependSnapshotTransform) {
+    // For subpass backdrop filters, `effect_transform` carries the captured
+    // scene CTM while `entity.GetTransform()` is the screen-space subpass
+    // offset.
+    return effect_transform * matrix * effect_transform.Invert();
+  }
+  return input_transform * matrix * input_transform.Invert();
+}
 }  // namespace
 
 std::optional<Entity> MatrixFilterContents::RenderFilter(
@@ -53,54 +75,38 @@ std::optional<Entity> MatrixFilterContents::RenderFilter(
     const Matrix& effect_transform,
     const Rect& coverage,
     const std::optional<Rect>& coverage_hint) const {
-  auto snapshot = inputs[0]->GetSnapshot("Matrix", renderer, entity);
+  if (inputs.empty()) {
+    return std::nullopt;
+  }
+
+  Matrix input_transform =
+      rendering_mode_ == Entity::RenderingMode::kSubpassAppendSnapshotTransform
+          ? inputs[0]->GetTransform(entity)
+          : entity.GetTransform();
+  Matrix filter_transform = CalculateFilterTransform(
+      input_transform, effect_transform, matrix_, rendering_mode_);
+
+  std::optional<Rect> input_coverage_limit;
+  if (coverage_hint.has_value()) {
+    if (!matrix_.IsFinite() || !matrix_.IsInvertible() ||
+        !filter_transform.IsFinite() || !filter_transform.IsInvertible()) {
+      return std::nullopt;
+    }
+    Matrix inverse = filter_transform.Invert();
+    if (!inverse.IsFinite()) {
+      return std::nullopt;
+    }
+    input_coverage_limit = coverage_hint->TransformAndClipBounds(inverse);
+  }
+
+  auto snapshot =
+      inputs[0]->GetSnapshot("Matrix", renderer, entity, input_coverage_limit);
   if (!snapshot.has_value()) {
     return std::nullopt;
   }
 
-  if (rendering_mode_ ==
-          Entity::RenderingMode::kSubpassPrependSnapshotTransform ||
-      rendering_mode_ ==
-          Entity::RenderingMode::kSubpassAppendSnapshotTransform) {
-    // There are two special quirks with how Matrix filters behave when used as
-    // subpass backdrop filters:
-    //
-    // 1. For subpass backdrop filters, the snapshot transform is always just a
-    //    translation that positions the parent pass texture correctly relative
-    //    to the subpass texture. However, this translation always needs to be
-    //    applied in screen space.
-    //
-    //    Since we know the snapshot transform will always have an identity
-    //    basis in this case, we safely reverse the order and apply the filter's
-    //    matrix within the snapshot transform space.
-    //
-    // 2. The filter's matrix needs to be applied within the space defined by
-    //    the scene's current transformation matrix (CTM). For example: If the
-    //    CTM is scaled up, then translations applied by the matrix should be
-    //    magnified accordingly.
-    //
-    //    To accomplish this, we sandwitch the filter's matrix within the CTM in
-    //    both cases. But notice that for the subpass backdrop filter case, we
-    //    use the "effect transform" instead of the Entity's transform!
-    //
-    //    That's because in the subpass backdrop filter case, the Entity's
-    //    transform isn't actually the captured CTM of the scene like it usually
-    //    is; instead, it's just a screen space translation that offsets the
-    //    backdrop texture (as mentioned above). And so we sneak the subpass's
-    //    captured CTM in through the effect transform.
-    //
-    snapshot->transform = CalculateSubpassTransform(
-        snapshot->transform, effect_transform, matrix_, rendering_mode_);
-  } else {
-    snapshot->transform = entity.GetTransform() *           //
-                          matrix_ *                         //
-                          entity.GetTransform().Invert() *  //
-                          snapshot->transform;
-  }
+  snapshot->transform = filter_transform * snapshot->transform;
   snapshot->sampler_descriptor = sampler_descriptor_;
-  if (!snapshot.has_value()) {
-    return std::nullopt;
-  }
   return Entity::FromSnapshot(snapshot.value(), entity.GetBlendMode());
 }
 
@@ -110,11 +116,15 @@ std::optional<Rect> MatrixFilterContents::GetFilterSourceCoverage(
   auto transform = effect_transform *          //
                    matrix_ *                   //
                    effect_transform.Invert();  //
-  if (!transform.IsInvertible()) {
+  if (!matrix_.IsFinite() || !matrix_.IsInvertible() || !transform.IsFinite() ||
+      !transform.IsInvertible()) {
     return std::nullopt;
   }
   auto inverse = transform.Invert();
-  return output_limit.TransformBounds(inverse);
+  if (!inverse.IsFinite()) {
+    return std::nullopt;
+  }
+  return output_limit.TransformAndClipBounds(inverse);
 }
 
 std::optional<Rect> MatrixFilterContents::GetFilterCoverage(
@@ -129,8 +139,17 @@ std::optional<Rect> MatrixFilterContents::GetFilterCoverage(
   if (!coverage.has_value()) {
     return std::nullopt;
   }
-
   Matrix input_transform = inputs[0]->GetTransform(entity);
+  if (coverage->IsMaximum()) {
+    Matrix filter_transform = CalculateFilterTransform(
+        input_transform, effect_transform, matrix_, rendering_mode_);
+    if (!matrix_.IsFinite() || !matrix_.IsInvertible() ||
+        !filter_transform.IsFinite() || !filter_transform.IsInvertible() ||
+        !filter_transform.Invert().IsFinite()) {
+      return std::nullopt;
+    }
+    return Rect::MakeMaximum();
+  }
   if (rendering_mode_ ==
           Entity::RenderingMode::kSubpassPrependSnapshotTransform ||
       rendering_mode_ ==

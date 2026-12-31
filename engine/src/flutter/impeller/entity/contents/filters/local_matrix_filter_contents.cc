@@ -38,7 +38,7 @@ std::optional<Entity> LocalMatrixFilterContents::RenderFilter(
     const Rect& coverage,
     const std::optional<Rect>& coverage_hint) const {
   std::optional<Snapshot> snapshot =
-      inputs[0]->GetSnapshot("LocalMatrix", renderer, entity);
+      inputs[0]->GetSnapshot("LocalMatrix", renderer, entity, coverage_hint);
   if (!snapshot.has_value()) {
     return std::nullopt;
   }

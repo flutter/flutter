@@ -32,7 +32,7 @@ std::optional<Entity> SrgbToLinearFilterContents::RenderFilter(
   using FS = SrgbToLinearFilterPipeline::FragmentShader;
 
   auto input_snapshot =
-      inputs[0]->GetSnapshot("SrgbToLinear", renderer, entity);
+      inputs[0]->GetSnapshot("SrgbToLinear", renderer, entity, coverage_hint);
   if (!input_snapshot.has_value()) {
     return std::nullopt;
   }

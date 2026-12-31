@@ -53,7 +53,19 @@ std::optional<Entity> DirectionalMorphologyFilterContents::RenderFilter(
     return std::nullopt;
   }
 
-  auto input_snapshot = inputs[0]->GetSnapshot("Morphology", renderer, entity);
+  auto transform = entity.GetTransform() * effect_transform.Basis();
+  auto transformed_radius =
+      transform.TransformDirection(direction_ * radius_.radius);
+
+  std::optional<Rect> input_coverage_limit = coverage_hint;
+  if (coverage_hint.has_value() && radius_.radius >= kEhCloseEnough) {
+    Vector2 abs_radius = transformed_radius.Abs();
+    input_coverage_limit = coverage_hint->Expand(
+        Point(std::ceil(abs_radius.x), std::ceil(abs_radius.y)));
+  }
+
+  auto input_snapshot = inputs[0]->GetSnapshot("Morphology", renderer, entity,
+                                               input_coverage_limit);
   if (!input_snapshot.has_value()) {
     return std::nullopt;
   }
@@ -86,9 +98,6 @@ std::optional<Entity> DirectionalMorphologyFilterContents::RenderFilter(
     VS::FrameInfo frame_info;
     frame_info.mvp = Matrix::MakeOrthographic(ISize(1, 1));
 
-    auto transform = entity.GetTransform() * effect_transform.Basis();
-    auto transformed_radius =
-        transform.TransformDirection(direction_ * radius_.radius);
     auto transformed_texture_vertices =
         Rect::MakeSize(input_snapshot->texture->GetSize())
             .GetTransformedPoints(input_snapshot->transform);
@@ -175,6 +184,9 @@ std::optional<Rect> DirectionalMorphologyFilterContents::GetFilterCoverage(
   auto coverage = inputs[0]->GetCoverage(entity);
   if (!coverage.has_value()) {
     return std::nullopt;
+  }
+  if (coverage->IsMaximum()) {
+    return Rect::MakeMaximum();
   }
   auto transform = inputs[0]->GetTransform(entity) * effect_transform.Basis();
   auto transformed_vector =

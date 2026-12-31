@@ -13,6 +13,7 @@
 #include "flutter/display_list/geometry/dl_path_builder.h"
 #include "flutter/display_list/testing/dl_test_snippets.h"
 #include "fml/logging.h"
+#include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "impeller/core/device_buffer.h"
 #include "impeller/core/formats.h"
@@ -26,6 +27,7 @@
 #include "impeller/entity/contents/filters/filter_contents.h"
 #include "impeller/entity/contents/filters/gaussian_blur_filter_contents.h"
 #include "impeller/entity/contents/filters/inputs/filter_input.h"
+#include "impeller/entity/contents/filters/runtime_effect_filter_contents.h"
 #include "impeller/entity/contents/linear_gradient_contents.h"
 #include "impeller/entity/contents/radial_gradient_contents.h"
 #include "impeller/entity/contents/runtime_effect_contents.h"
@@ -2120,6 +2122,136 @@ TEST_P(EntityTest, TiledTextureContentsRenderToSnapshotNullTexture) {
   contents.SetTexture(nullptr);
   auto snapshot = contents.RenderToSnapshot(GetContentContext(), Entity(), {});
   EXPECT_FALSE(snapshot.has_value());
+}
+
+TEST_P(EntityTest, TiledTextureContentsRenderToSnapshotRespectsCoverageLimit) {
+  auto texture = CreateTextureForFixture("table_mountain_nx.png");
+  ASSERT_NE(texture, nullptr);
+  auto geom = Geometry::MakeCover();
+  TiledTextureContents contents(geom.get());
+  contents.SetTexture(texture);
+  contents.SetTileModes(Entity::TileMode::kRepeat, Entity::TileMode::kRepeat);
+
+  const Rect coverage_limit = Rect::MakeXYWH(10, 20, 100, 80);
+  auto snapshot = contents.RenderToSnapshot(GetContentContext(), Entity(),
+                                            {.coverage_limit = coverage_limit});
+  ASSERT_TRUE(snapshot.has_value());
+  EXPECT_EQ(snapshot->GetCoverage(), coverage_limit);
+}
+
+TEST_P(EntityTest,
+       FilterContentsComposedWithCoverGeometryRespectsCoverageHint) {
+  auto texture = CreateTextureForFixture("table_mountain_nx.png");
+  ASSERT_NE(texture, nullptr);
+  auto geom = Geometry::MakeCover();
+  auto tiled_contents = std::make_shared<TiledTextureContents>(geom.get());
+  tiled_contents->SetTexture(texture);
+  tiled_contents->SetTileModes(Entity::TileMode::kRepeat,
+                               Entity::TileMode::kRepeat);
+
+  ColorMatrix rotate_rgb = {
+      0, 1, 0, 0, 0,  //
+      0, 0, 1, 0, 0,  //
+      1, 0, 0, 0, 0,  //
+      0, 0, 0, 1, 0,  //
+  };
+  std::shared_ptr<FilterContents> color_filter =
+      ColorFilterContents::MakeColorMatrix(FilterInput::Make(tiled_contents),
+                                           rotate_rgb);
+  auto blur_filter = FilterContents::MakeGaussianBlur(
+      FilterInput::Make(color_filter), Sigma{4.0f}, Sigma{4.0f},
+      Entity::TileMode::kRepeat);
+
+  const Rect coverage_hint = Rect::MakeXYWH(0, 0, 200, 200);
+  Entity entity;
+
+  std::optional<Entity> result =
+      blur_filter->GetEntity(GetContentContext(), entity, coverage_hint);
+
+  ASSERT_TRUE(result.has_value());
+  std::optional<Rect> result_coverage = result->GetCoverage();
+  ASSERT_TRUE(result_coverage.has_value());
+  const Scalar blur_padding =
+      std::ceil(GaussianBlurFilterContents::CalculateBlurRadius(
+          GaussianBlurFilterContents::ScaleSigma(4.0f)));
+  // Input snapshot is expanded by blur_padding and the downsample pass adds
+  // another blur_padding gutter.
+  EXPECT_TRUE(RectNear(result_coverage.value(),
+                       coverage_hint.Expand(blur_padding * 2)));
+}
+
+TEST_P(EntityTest, BlendFilterNestedInMatrixFilterIgnoresOuterCoverageHint) {
+  auto geom = Geometry::MakeCover();
+  auto solid_contents = std::make_shared<SolidColorContents>(geom.get());
+  solid_contents->SetColor(Color::Red());
+
+  auto blend_filter = ColorFilterContents::MakeBlend(
+      BlendMode::kSrcOver, {FilterInput::Make(solid_contents)}, Color::Blue());
+  blend_filter->SetAbsorbOpacity(ColorFilterContents::AbsorbOpacity::kNo);
+  auto matrix_filter = FilterContents::MakeMatrixFilter(
+      FilterInput::Make(std::static_pointer_cast<FilterContents>(blend_filter)),
+      Matrix::MakeTranslation({300.0f, 0.0f, 0.0f}), {});
+
+  const Rect coverage_hint = Rect::MakeXYWH(0, 0, 200, 200);
+  matrix_filter->SetCoverageHint(coverage_hint);
+  Entity entity;
+  entity.SetContents(matrix_filter);
+  std::optional<Entity> result =
+      matrix_filter->GetEntity(GetContentContext(), entity, coverage_hint);
+  ASSERT_TRUE(result.has_value());
+  std::optional<Rect> result_coverage = result->GetCoverage();
+  ASSERT_TRUE(result_coverage.has_value());
+  EXPECT_TRUE(RectNear(result_coverage.value(), coverage_hint));
+}
+
+namespace {
+class MockRuntimeEffectFilterInput : public FilterInput {
+ public:
+  MOCK_METHOD(std::optional<Snapshot>,
+              GetSnapshot,
+              (std::string_view label,
+               const ContentContext& renderer,
+               const Entity& entity,
+               std::optional<Rect> coverage_limit,
+               int32_t mip_count),
+              (const, override));
+  MOCK_METHOD(std::optional<Rect>,
+              GetCoverage,
+              (const Entity& entity),
+              (const, override));
+};
+}  // namespace
+
+TEST_P(EntityTest,
+       RuntimeEffectFilterForwardsCoverageHintOnlyForMaximumInputs) {
+  const Rect coverage_hint = Rect::MakeXYWH(0, 0, 200, 200);
+  Entity entity;
+
+  auto unbounded_input =
+      std::make_shared<::testing::NiceMock<MockRuntimeEffectFilterInput>>();
+  ON_CALL(*unbounded_input, GetCoverage(::testing::_))
+      .WillByDefault(::testing::Return(Rect::MakeMaximum()));
+  EXPECT_CALL(*unbounded_input,
+              GetSnapshot(::testing::_, ::testing::_, ::testing::_,
+                          std::optional<Rect>(coverage_hint), ::testing::_))
+      .WillOnce(::testing::Return(std::nullopt));
+
+  RuntimeEffectFilterContents unbounded_filter;
+  unbounded_filter.SetInputs({unbounded_input});
+  unbounded_filter.GetEntity(GetContentContext(), entity, coverage_hint);
+
+  auto finite_input =
+      std::make_shared<::testing::NiceMock<MockRuntimeEffectFilterInput>>();
+  ON_CALL(*finite_input, GetCoverage(::testing::_))
+      .WillByDefault(::testing::Return(Rect::MakeXYWH(0, 0, 100, 100)));
+  EXPECT_CALL(*finite_input,
+              GetSnapshot(::testing::_, ::testing::_, ::testing::_,
+                          std::optional<Rect>(std::nullopt), ::testing::_))
+      .WillOnce(::testing::Return(std::nullopt));
+
+  RuntimeEffectFilterContents finite_filter;
+  finite_filter.SetInputs({finite_input});
+  finite_filter.GetEntity(GetContentContext(), entity, coverage_hint);
 }
 
 TEST_P(EntityTest, PointFieldGeometryCoverage) {
