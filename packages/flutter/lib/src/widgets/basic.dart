@@ -3257,6 +3257,49 @@ class UnconstrainedBox extends StatelessWidget {
 /// ** See code in examples/api/lib/widgets/basic/fractionally_sized_box.0.dart **
 /// {@end-tool}
 ///
+/// ## Behavior in a [Row] or [Column]
+///
+/// The factors are fractions of the largest size that the parent allows.
+///
+/// A [Row] or [Column] gives its non-flexible children unbounded constraints in
+/// the main axis, where a factor (the [widthFactor] in a [Row] or the
+/// [heightFactor] in a [Column]) causes a layout error. If the [Row] or
+/// [Column] is itself bounded in that axis, consider wrapping the
+/// [FractionallySizedBox] in a [Flexible] or an [Expanded].
+///
+/// The factor then applies to the space allotted to that flexible child, not to
+/// the whole [Row] or [Column]. With an [Expanded], the box fills its share and
+/// [alignment] positions the child within it. With a [Flexible], the box is
+/// only as large as its child, which takes the given fraction of that share,
+/// and the space left unused is not given to the siblings.
+///
+/// The factor for the cross axis (the [heightFactor] in a [Row] or the
+/// [widthFactor] in a [Column]) needs no wrapper, as long as the [Row] or
+/// [Column] is bounded in that axis.
+///
+/// {@tool snippet}
+///
+/// In this [Column], each [Placeholder] takes a quarter of the height, and the
+/// bottom half stays empty.
+///
+/// ```dart
+/// const Column(
+///   children: <Widget>[
+///     Flexible(
+///       child: FractionallySizedBox(heightFactor: 0.5, child: Placeholder()),
+///     ),
+///     Flexible(
+///       child: FractionallySizedBox(heightFactor: 0.5, child: Placeholder()),
+///     ),
+///   ],
+/// )
+/// ```
+/// {@end-tool}
+///
+/// To size several children as fractions of the whole [Row] or [Column],
+/// consider giving [Expanded] widgets suitable flex factors, with a [Spacer]
+/// for any space to leave empty.
+///
 /// See also:
 ///
 ///  * [Align], which sizes itself based on its child's size and positions
@@ -3264,6 +3307,8 @@ class UnconstrainedBox extends StatelessWidget {
 ///  * [OverflowBox], a widget that imposes different constraints on its child
 ///    than it gets from its parent, possibly allowing the child to overflow the
 ///    parent.
+///  * [Flexible] and [Expanded], which divide the free space of a [Row] or
+///    [Column] among children according to their flex factors.
 ///  * The [catalog of layout widgets](https://flutter.dev/widgets/layout/).
 class FractionallySizedBox extends SingleChildRenderObjectWidget {
   /// Creates a widget that sizes its child to a fraction of the total available space.
