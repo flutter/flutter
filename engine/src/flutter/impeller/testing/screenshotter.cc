@@ -4,6 +4,8 @@
 
 #include "flutter/impeller/testing/screenshotter.h"
 
+#include "flutter/impeller/testing/readback_screenshot.h"
+
 namespace impeller {
 namespace testing {
 
@@ -45,6 +47,9 @@ std::unique_ptr<Screenshot> Screenshotter::MakeScreenshot(
 
     case Context::BackendType::kVulkan:
       return MakeVulkanScreenshot(context, texture);
+
+    case Context::BackendType::kD3D11:
+      return ReadbackScreenshot::MakeFromTexture(context, texture);
   }
 }
 
