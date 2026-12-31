@@ -722,11 +722,8 @@ static void SetThreadPriority(FlutterThreadPriority priority) {
   flutterArguments.platform_message_callback = (FlutterPlatformMessageCallback)OnPlatformMessage;
   flutterArguments.update_semantics_callback2 = [](const FlutterSemanticsUpdate2* update,
                                                    void* user_data) {
-    // TODO(dkwingsmt): This callback only supports single-view, therefore it
-    // only operates on the implicit view. To support multi-view, we need a
-    // way to pass in the ID (probably through FlutterSemanticsUpdate).
     FlutterEngine* engine = (__bridge FlutterEngine*)user_data;
-    [[engine viewControllerForIdentifier:kFlutterImplicitViewId] updateSemantics:update];
+    [[engine viewControllerForIdentifier:update->view_id] updateSemantics:update];
   };
   flutterArguments.custom_dart_entrypoint = entrypoint.UTF8String;
   flutterArguments.shutdown_dart_vm_when_done = true;
@@ -1261,8 +1258,17 @@ static void SetThreadPriority(FlutterThreadPriority priority) {
 
 - (void)dispatchSemanticsAction:(FlutterSemanticsAction)action
                        toTarget:(uint16_t)target
+                         inView:(FlutterViewIdentifier)viewIdentifier
                        withData:(fml::MallocMapping)data {
-  _embedderAPI.DispatchSemanticsAction(_engine, target, action, data.GetMapping(), data.GetSize());
+  FlutterSendSemanticsActionInfo info{
+      .struct_size = sizeof(FlutterSendSemanticsActionInfo),
+      .view_id = viewIdentifier,
+      .node_id = target,
+      .action = action,
+      .data = data.GetMapping(),
+      .data_length = data.GetSize(),
+  };
+  _embedderAPI.SendSemanticsAction(_engine, &info);
 }
 
 - (FlutterPlatformViewController*)platformViewController {
