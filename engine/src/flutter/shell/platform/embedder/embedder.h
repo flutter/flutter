@@ -2850,7 +2850,16 @@ typedef struct {
   const FlutterCompositor* compositor;
 
   /// Max size of the old gen heap for the Dart VM in MB, or 0 for unlimited, -1
-  /// for default value.
+  /// for the Dart VM default value.
+  ///
+  /// Note that zero-initializing `FlutterProjectArgs` leaves this field at 0
+  /// (unlimited). Embedders that want the Dart VM's default heap limit should
+  /// explicitly set this field to -1.
+  ///
+  /// If a non-negative `--old-gen-heap-size` switch is passed via
+  /// `command_line_argv`, it is honored unless this field is set to a positive
+  /// value. When no non-negative `--old-gen-heap-size` switch is passed, this
+  /// field's value is used (0 for unlimited, -1 for the Dart VM default).
   ///
   /// See also:
   /// https://github.com/dart-lang/sdk/blob/ca64509108b3e7219c50d6c52877c85ab6a35ff2/runtime/vm/flag_list.h#L150
