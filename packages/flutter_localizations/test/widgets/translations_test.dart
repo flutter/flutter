@@ -32,4 +32,18 @@ void main() {
     );
     expect(ug.textDirection, TextDirection.rtl);
   });
+
+  testWidgets('Central Kurdish (ckb) uses RTL and Tajik (tg) uses LTR', (
+    WidgetTester tester,
+  ) async {
+    final WidgetsLocalizations ckb = await GlobalWidgetsLocalizations.delegate.load(
+      const Locale('ckb'),
+    );
+    expect(ckb.textDirection, TextDirection.rtl);
+
+    final WidgetsLocalizations tg = await GlobalWidgetsLocalizations.delegate.load(
+      const Locale('tg'),
+    );
+    expect(tg.textDirection, TextDirection.ltr);
+  });
 }
