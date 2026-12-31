@@ -1595,6 +1595,113 @@ void main() {
       expect(renderSliver.layoutDimensions.crossAxisExtent, 800.0);
     },
   );
+
+  testWidgets('ListView.builder(itemExtent) updates maxScrollExtent when itemCount changes', (
+    WidgetTester tester,
+  ) async {
+    final count = ValueNotifier<int?>(200);
+    final controller = ScrollController();
+    addTearDown(count.dispose);
+    addTearDown(controller.dispose);
+
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: ValueListenableBuilder<int?>(
+          valueListenable: count,
+          builder: (BuildContext context, int? n, Widget? child) => ListView.builder(
+            controller: controller,
+            itemExtent: 30.0,
+            itemCount: n,
+            itemBuilder: (BuildContext context, int i) => Text('row $i $n'),
+          ),
+        ),
+      ),
+    );
+
+    expect(controller.position.maxScrollExtent, 200 * 30.0 - 600.0);
+
+    count.value = 1000;
+    await tester.pump();
+    expect(controller.position.maxScrollExtent, 1000 * 30.0 - 600.0);
+
+    count.value = null;
+    await tester.pump();
+    expect(controller.position.maxScrollExtent, double.infinity);
+
+    count.value = 100;
+    await tester.pump();
+    expect(controller.position.maxScrollExtent, 100 * 30.0 - 600.0);
+  });
+
+  testWidgets(
+    'ListView.builder without itemExtent updates maxScrollExtent when itemCount changes',
+    (WidgetTester tester) async {
+      final count = ValueNotifier<int>(50);
+      final controller = ScrollController();
+      addTearDown(count.dispose);
+      addTearDown(controller.dispose);
+
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: ValueListenableBuilder<int>(
+            valueListenable: count,
+            builder: (BuildContext context, int n, Widget? child) => ListView.builder(
+              controller: controller,
+              scrollCacheExtent: const ScrollCacheExtent.pixels(250.0),
+              itemCount: n,
+              itemBuilder: (BuildContext context, int i) =>
+                  SizedBox(height: 50.0, child: Text('Item $i')),
+            ),
+          ),
+        ),
+      );
+
+      // Keep the trailing child outside the cache extent so the sliver does not underflow.
+      expect(find.text('Item 49', skipOffstage: false), findsNothing);
+      expect(controller.position.maxScrollExtent, 50 * 50.0 - 600.0);
+
+      count.value = 51;
+      await tester.pump();
+      expect(controller.position.maxScrollExtent, 51 * 50.0 - 600.0);
+
+      count.value = 30;
+      await tester.pump();
+      expect(controller.position.maxScrollExtent, 30 * 50.0 - 600.0);
+    },
+  );
+
+  testWidgets('SliverMultiBoxAdaptorElement does not relayout when shouldRebuild is false', (
+    WidgetTester tester,
+  ) async {
+    final controller = ScrollController();
+    addTearDown(controller.dispose);
+
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: ListView.custom(
+          controller: controller,
+          childrenDelegate: const _NoRebuildDelegate(50),
+        ),
+      ),
+    );
+
+    expect(controller.position.maxScrollExtent, 50 * 50.0 - 600.0);
+
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: ListView.custom(
+          controller: controller,
+          childrenDelegate: const _NoRebuildDelegate(5),
+        ),
+      ),
+    );
+
+    expect(controller.position.maxScrollExtent, 50 * 50.0 - 600.0);
+  });
 }
 
 bool isRight(Offset a, Offset b) => b.dx > a.dx;
@@ -1771,4 +1878,24 @@ class TestGridLayout implements SliverGridLayout {
     }
     return 0;
   }
+}
+
+class _NoRebuildDelegate extends SliverChildDelegate {
+  const _NoRebuildDelegate(this.count);
+
+  final int count;
+
+  @override
+  Widget? build(BuildContext context, int index) {
+    if (index < 0 || index >= count) {
+      return null;
+    }
+    return SizedBox(height: 50.0, child: Text('Item $index'));
+  }
+
+  @override
+  int? get estimatedChildCount => count;
+
+  @override
+  bool shouldRebuild(covariant _NoRebuildDelegate oldDelegate) => false;
 }
