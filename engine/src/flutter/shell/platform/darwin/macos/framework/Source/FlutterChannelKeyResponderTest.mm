@@ -286,4 +286,54 @@ TEST_F(FlutterChannelKeyResponderTest, FollowsLayoutMap) {
   [responses removeAllObjects];
 }
 
+TEST_F(FlutterChannelKeyResponderTest, SyncModifiersRightControl) {
+  FakeMessageChannel* channel = [[FakeMessageChannel alloc] init];
+  FlutterChannelKeyResponder* responder =
+      [[FlutterChannelKeyResponder alloc] initWithChannel:channel];
+
+  channel.nextResponse = @{@"handled" : @YES};
+  // Left Control down (NX_CONTROLMASK | NX_DEVICELCTLKEYMASK | NX_NONCOALSESCEDMASK = 0x40101).
+  [responder syncModifiersIfNeeded:0x40101 timestamp:0];
+
+  ASSERT_EQ([channel.messages count], 1u);
+  EXPECT_STREQ([[channel.messages lastObject][@"keymap"] UTF8String], "macos");
+  EXPECT_STREQ([[channel.messages lastObject][@"type"] UTF8String], "keydown");
+  EXPECT_EQ([[channel.messages lastObject][@"keyCode"] intValue], 0x3b);
+  EXPECT_EQ([[channel.messages lastObject][@"modifiers"] intValue], 0x40001);
+
+  [channel.messages removeAllObjects];
+
+  // Right Control down while Left Control is still held (0x42101).
+  [responder syncModifiersIfNeeded:0x42101 timestamp:0];
+
+  ASSERT_EQ([channel.messages count], 1u);
+  EXPECT_STREQ([[channel.messages lastObject][@"keymap"] UTF8String], "macos");
+  EXPECT_STREQ([[channel.messages lastObject][@"type"] UTF8String], "keydown");
+  EXPECT_EQ([[channel.messages lastObject][@"keyCode"] intValue], 0x3e);
+  EXPECT_EQ([[channel.messages lastObject][@"modifiers"] intValue], 0x42001);
+
+  [channel.messages removeAllObjects];
+
+  // Left Control up while Right Control remains held (0x42100); combined Control flag must stay
+  // set.
+  [responder syncModifiersIfNeeded:0x42100 timestamp:0];
+
+  ASSERT_EQ([channel.messages count], 1u);
+  EXPECT_STREQ([[channel.messages lastObject][@"keymap"] UTF8String], "macos");
+  EXPECT_STREQ([[channel.messages lastObject][@"type"] UTF8String], "keyup");
+  EXPECT_EQ([[channel.messages lastObject][@"keyCode"] intValue], 0x3b);
+  EXPECT_EQ([[channel.messages lastObject][@"modifiers"] intValue], 0x42000);
+
+  [channel.messages removeAllObjects];
+
+  // Right Control up.
+  [responder syncModifiersIfNeeded:0x100 timestamp:0];
+
+  ASSERT_EQ([channel.messages count], 1u);
+  EXPECT_STREQ([[channel.messages lastObject][@"keymap"] UTF8String], "macos");
+  EXPECT_STREQ([[channel.messages lastObject][@"type"] UTF8String], "keyup");
+  EXPECT_EQ([[channel.messages lastObject][@"keyCode"] intValue], 0x3e);
+  EXPECT_EQ([[channel.messages lastObject][@"modifiers"] intValue], 0x0);
+}
+
 }  // namespace flutter::testing
