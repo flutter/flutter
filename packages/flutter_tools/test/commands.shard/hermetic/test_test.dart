@@ -1459,6 +1459,48 @@ dev_dependencies:
       expect(testRunner.lastDebuggingOptionsValue.enableHcpp, isNull);
     });
 
+    test(
+      'forwards an explicit --[no-]enable-skoretext and defaults to null when omitted',
+      () async {
+        final testRunner = FakeFlutterTestRunner(0);
+
+        final enabledCommand = TestCommand(context: createTestContext(), testRunner: testRunner);
+        await createTestCommandRunner(enabledCommand)
+            .run(const <String>['test', '--no-pub', '--enable-skoretext']);
+        expect(testRunner.lastDebuggingOptionsValue.enableSkoretext, isTrue);
+
+        final disabledCommand = TestCommand(context: createTestContext(), testRunner: testRunner);
+        await createTestCommandRunner(disabledCommand)
+            .run(const <String>['test', '--no-pub', '--no-enable-skoretext']);
+        expect(testRunner.lastDebuggingOptionsValue.enableSkoretext, isFalse);
+
+        final defaultCommand = TestCommand(context: createTestContext(), testRunner: testRunner);
+        await createTestCommandRunner(defaultCommand).run(const <String>['test', '--no-pub']);
+        expect(testRunner.lastDebuggingOptionsValue.enableSkoretext, isNull);
+      },
+    );
+
+    test(
+      'forwards an explicit --[no-]enable-skunicode-apple and defaults to null when omitted',
+      () async {
+        final testRunner = FakeFlutterTestRunner(0);
+
+        final enabledCommand = TestCommand(context: createTestContext(), testRunner: testRunner);
+        await createTestCommandRunner(enabledCommand)
+            .run(const <String>['test', '--no-pub', '--enable-skunicode-apple']);
+        expect(testRunner.lastDebuggingOptionsValue.enableSkunicodeApple, isTrue);
+
+        final disabledCommand = TestCommand(context: createTestContext(), testRunner: testRunner);
+        await createTestCommandRunner(disabledCommand)
+            .run(const <String>['test', '--no-pub', '--no-enable-skunicode-apple']);
+        expect(testRunner.lastDebuggingOptionsValue.enableSkunicodeApple, isFalse);
+
+        final defaultCommand = TestCommand(context: createTestContext(), testRunner: testRunner);
+        await createTestCommandRunner(defaultCommand).run(const <String>['test', '--no-pub']);
+        expect(testRunner.lastDebuggingOptionsValue.enableSkunicodeApple, isNull);
+      },
+    );
+
     test('uninstallApp defaults to true', () async {
       final testRunner = FakeFlutterTestRunner(0);
 
@@ -1742,6 +1784,8 @@ resolution: workspace
           'machine',
           'enable-flutter-gpu',
           'enable-hcpp',
+          'enable-skoretext',
+          'enable-skunicode-apple',
           'enable-embedder-api',
           'deprecated-js-interop',
           'fatal-warnings',
