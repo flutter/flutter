@@ -220,19 +220,15 @@ class PipelineLibraryGLES final
       const PipelineDescriptor& desc,
       std::shared_ptr<UniqueHandleGLES> program_handle);
 
-  /// The reactor operations that fulfill the promise may be dropped without
-  /// running (e.g. if the reactor is collected at shutdown), so the promise
-  /// must fulfill itself when destroyed. Destroying an unfulfilled
-  /// `std::promise` aborts because exceptions are disabled.
-  using PipelinePromise =
-      NoExceptionPromise<std::shared_ptr<Pipeline<PipelineDescriptor>>>;
-
   //----------------------------------------------------------------------------
   /// @brief      The state of a pipeline being created, shared between
   ///             `StartPipelineCreation` and `FinishPipelineCreation`.
   ///
   struct PipelineCreation {
-    std::shared_ptr<PipelinePromise> promise;
+    /// Fulfills itself with null if destroyed first, since the reactor
+    /// operations may be dropped without running (e.g. if the reactor is
+    /// collected at shutdown).
+    std::shared_ptr<PipelinePromise<PipelineDescriptor>> promise;
     std::weak_ptr<PipelineLibrary> weak_library;
     PipelineDescriptor descriptor;
     std::shared_ptr<const ShaderFunction> vert_function;
