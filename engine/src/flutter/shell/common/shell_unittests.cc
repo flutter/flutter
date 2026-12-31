@@ -4617,6 +4617,278 @@ TEST_F(ShellTest, PointerPacketsAreDispatchedSynchronouslyWhenOnUIThread) {
   ASSERT_FALSE(DartVMRef::IsInstanceRunning());
 }
 
+// Verifies that, with merged platform and UI threads, the microtasks scheduled
+// by a platform message run before the next platform message is dispatched.
+TEST_F(ShellTest, PlatformMessagesFlushMicrotasks) {
+  Settings settings = CreateSettingsForFixture();
+  ThreadHost thread_host("io.flutter.test." + GetCurrentTestName() + ".",
+                         ThreadHost::Type::kPlatform);
+  auto task_runner = thread_host.platform_thread->GetTaskRunner();
+  TaskRunners task_runners("test", task_runner, task_runner, task_runner,
+                           task_runner);
+  auto shell = CreateShell(settings, task_runners);
+
+  std::vector<std::string> log;
+  AddFfiNativeCallback(
+      "NotifyMessage", CREATE_FFI_LAMBDA([&](Dart_Handle message) {
+        log.push_back(tonic::DartConverter<std::string>::FromDart(message));
+      }));
+
+  auto configuration = RunConfiguration::InferFromSettings(settings);
+  configuration.SetEntrypoint("testPlatformMessagesMicrotask");
+  RunEngine(shell.get(), std::move(configuration));
+
+  std::vector<std::string> log_after_dispatch;
+  fml::AutoResetWaitableEvent latch;
+  task_runners.GetPlatformTaskRunner()->PostTask([&] {
+    for (const char* channel : {"first", "second"}) {
+      SendPlatformMessage(shell.get(),
+                          std::make_unique<PlatformMessage>(channel, nullptr));
+    }
+    log_after_dispatch = log;
+    latch.Signal();
+  });
+  latch.Wait();
+
+  EXPECT_EQ(log_after_dispatch,
+            (std::vector<std::string>{"first received", "first microtask",
+                                      "second received", "second microtask"}));
+
+  DestroyShell(std::move(shell), task_runners);
+  ASSERT_FALSE(DartVMRef::IsInstanceRunning());
+}
+
+// Verifies that platform messages that are dispatched while Dart code is on the
+// stack run after that code has returned, and before the messages that follow.
+TEST_F(ShellTest, ReentrantPlatformMessagesAreDeferredInOrder) {
+  Settings settings = CreateSettingsForFixture();
+  ThreadHost thread_host("io.flutter.test." + GetCurrentTestName() + ".",
+                         ThreadHost::Type::kPlatform);
+  auto task_runner = thread_host.platform_thread->GetTaskRunner();
+  TaskRunners task_runners("test", task_runner, task_runner, task_runner,
+                           task_runner);
+  auto shell = CreateShell(settings, task_runners);
+
+  std::vector<std::string> log;
+  AddFfiNativeCallback(
+      "NotifyMessage", CREATE_FFI_LAMBDA([&](Dart_Handle message) {
+        log.push_back(tonic::DartConverter<std::string>::FromDart(message));
+      }));
+  AddFfiNativeCallback(
+      "NotifyNative", CREATE_FFI_LAMBDA([&]() {
+        for (const char* channel : {"nested 1", "nested 2"}) {
+          SendPlatformMessage(
+              shell.get(), std::make_unique<PlatformMessage>(channel, nullptr));
+        }
+      }));
+
+  auto configuration = RunConfiguration::InferFromSettings(settings);
+  configuration.SetEntrypoint("testPlatformMessagesMicrotask");
+  RunEngine(shell.get(), std::move(configuration));
+
+  std::vector<std::string> log_after_dispatch;
+  PostSync(task_runner, [&] {
+    for (const char* channel : {"reentrant", "next"}) {
+      SendPlatformMessage(shell.get(),
+                          std::make_unique<PlatformMessage>(channel, nullptr));
+    }
+    log_after_dispatch = log;
+    log.clear();
+  });
+  EXPECT_EQ(log_after_dispatch, (std::vector<std::string>{
+                                    "reentrant received", "reentrant returned",
+                                    "reentrant microtask"}));
+
+  // Once the deferred messages have run, messages are synchronous again.
+  std::vector<std::string> log_of_deferred;
+  PostSync(task_runner, [&] {
+    log_of_deferred = log;
+    log.clear();
+    SendPlatformMessage(shell.get(),
+                        std::make_unique<PlatformMessage>("last", nullptr));
+    log_after_dispatch = log;
+  });
+  EXPECT_EQ(log_of_deferred,
+            (std::vector<std::string>{"nested 1 received", "nested 1 microtask",
+                                      "nested 2 received", "nested 2 microtask",
+                                      "next received", "next microtask"}));
+  EXPECT_EQ(log_after_dispatch,
+            (std::vector<std::string>{"last received", "last microtask"}));
+
+  DestroyShell(std::move(shell), task_runners);
+  ASSERT_FALSE(DartVMRef::IsInstanceRunning());
+}
+
+// Verifies that, with merged platform and UI threads, the microtasks scheduled
+// by a view focus event run before the next event is dispatched.
+TEST_F(ShellTest, ViewFocusEventsFlushMicrotasks) {
+  Settings settings = CreateSettingsForFixture();
+  ThreadHost thread_host("io.flutter.test." + GetCurrentTestName() + ".",
+                         ThreadHost::Type::kPlatform);
+  auto task_runner = thread_host.platform_thread->GetTaskRunner();
+  TaskRunners task_runners("test", task_runner, task_runner, task_runner,
+                           task_runner);
+  auto shell = CreateShell(settings, task_runners);
+
+  std::vector<std::string> log;
+  AddFfiNativeCallback(
+      "NotifyMessage", CREATE_FFI_LAMBDA([&](Dart_Handle message) {
+        log.push_back(tonic::DartConverter<std::string>::FromDart(message));
+      }));
+
+  auto configuration = RunConfiguration::InferFromSettings(settings);
+  configuration.SetEntrypoint("testViewFocusEventMicrotask");
+  RunEngine(shell.get(), std::move(configuration));
+
+  std::vector<std::string> log_after_dispatch;
+  fml::AutoResetWaitableEvent latch;
+  task_runners.GetPlatformTaskRunner()->PostTask([&] {
+    for (int64_t view_id : {1, 2}) {
+      shell->GetPlatformView()->SendViewFocusEvent(ViewFocusEvent(
+          view_id, ViewFocusState::kFocused, ViewFocusDirection::kUndefined));
+    }
+    log_after_dispatch = log;
+    latch.Signal();
+  });
+  latch.Wait();
+
+  EXPECT_EQ(log_after_dispatch,
+            (std::vector<std::string>{"1 received", "1 microtask", "2 received",
+                                      "2 microtask"}));
+
+  DestroyShell(std::move(shell), task_runners);
+  ASSERT_FALSE(DartVMRef::IsInstanceRunning());
+}
+
+// Verifies that, with merged platform and UI threads, the microtasks scheduled
+// by view and display updates run before the next event is dispatched.
+TEST_F(ShellTest, MetricsChangesFlushMicrotasks) {
+  Settings settings = CreateSettingsForFixture();
+  ThreadHost thread_host("io.flutter.test." + GetCurrentTestName() + ".",
+                         ThreadHost::Type::kPlatform);
+  auto task_runner = thread_host.platform_thread->GetTaskRunner();
+  TaskRunners task_runners("test", task_runner, task_runner, task_runner,
+                           task_runner);
+  auto shell = CreateShell(settings, task_runners);
+
+  std::vector<std::string> log;
+  AddFfiNativeCallback(
+      "NotifyMessage", CREATE_FFI_LAMBDA([&](Dart_Handle message) {
+        log.push_back(tonic::DartConverter<std::string>::FromDart(message));
+      }));
+
+  auto configuration = RunConfiguration::InferFromSettings(settings);
+  configuration.SetEntrypoint("testMetricsChangedMicrotask");
+  RunEngine(shell.get(), std::move(configuration));
+
+  std::vector<std::string> log_after_dispatch;
+  PostSync(task_runner, [&] {
+    auto platform_view = shell->GetPlatformView();
+    platform_view->AddView(1, ViewportMetrics{1, 10, 10, 0, 0},
+                           [](bool added) { EXPECT_TRUE(added); });
+    platform_view->SetViewportMetrics(1, ViewportMetrics{1, 20, 10, 0, 0});
+    platform_view->RemoveView(1, [](bool removed) { EXPECT_TRUE(removed); });
+    std::vector<std::unique_ptr<Display>> displays;
+    displays.push_back(std::make_unique<Display>(1, 60, 800, 600, 1));
+    shell->OnDisplayUpdates(std::move(displays));
+    log_after_dispatch = log;
+  });
+
+  EXPECT_EQ(log_after_dispatch,
+            (std::vector<std::string>{"views 0:0 1:10, displays 0", "microtask",
+                                      "views 0:0 1:20, displays 0", "microtask",
+                                      "views 0:0, displays 0", "microtask",
+                                      "views 0:0, displays 1", "microtask"}));
+
+  DestroyShell(std::move(shell), task_runners);
+  ASSERT_FALSE(DartVMRef::IsInstanceRunning());
+}
+
+// Verifies that views are added, resized and removed synchronously while Dart
+// code is on the stack, but that their microtasks only run once that code has
+// returned.
+TEST_F(ShellTest, ReentrantViewUpdatesAreSynchronous) {
+  Settings settings = CreateSettingsForFixture();
+  ThreadHost thread_host("io.flutter.test." + GetCurrentTestName() + ".",
+                         ThreadHost::Type::kPlatform);
+  auto task_runner = thread_host.platform_thread->GetTaskRunner();
+  TaskRunners task_runners("test", task_runner, task_runner, task_runner,
+                           task_runner);
+  auto shell = CreateShell(settings, task_runners);
+
+  std::vector<std::string> log;
+  AddFfiNativeCallback(
+      "NotifyMessage", CREATE_FFI_LAMBDA([&](Dart_Handle message) {
+        log.push_back(tonic::DartConverter<std::string>::FromDart(message));
+      }));
+  AddFfiNativeCallback(
+      "NotifyNative", CREATE_FFI_LAMBDA([&]() {
+        auto platform_view = shell->GetPlatformView();
+        platform_view->AddView(1, ViewportMetrics{1, 10, 10, 0, 0},
+                               [](bool added) { EXPECT_TRUE(added); });
+        platform_view->SetViewportMetrics(1, ViewportMetrics{1, 20, 10, 0, 0});
+        platform_view->RemoveView(1,
+                                  [](bool removed) { EXPECT_TRUE(removed); });
+      }));
+
+  auto configuration = RunConfiguration::InferFromSettings(settings);
+  configuration.SetEntrypoint("testMetricsChangedMicrotask");
+  RunEngine(shell.get(), std::move(configuration));
+
+  std::vector<std::string> log_after_dispatch;
+  PostSync(task_runner, [&] {
+    SendPlatformMessage(
+        shell.get(), std::make_unique<PlatformMessage>("reentrant", nullptr));
+    log_after_dispatch = log;
+  });
+
+  EXPECT_EQ(log_after_dispatch,
+            (std::vector<std::string>{
+                "views 0:0 1:10, displays 0", "views 0:0 1:20, displays 0",
+                "views 0:0, displays 0", "reentrant returned", "microtask",
+                "microtask", "microtask"}));
+
+  DestroyShell(std::move(shell), task_runners);
+  ASSERT_FALSE(DartVMRef::IsInstanceRunning());
+}
+
+// Verifies that a deferred library error is never reported to Dart
+// synchronously, like the result of a successful load.
+TEST_F(ShellTest, LoadDartDeferredLibraryErrorIsPosted) {
+  Settings settings = CreateSettingsForFixture();
+  ThreadHost thread_host("io.flutter.test." + GetCurrentTestName() + ".",
+                         ThreadHost::Type::kPlatform);
+  auto task_runner = thread_host.platform_thread->GetTaskRunner();
+  TaskRunners task_runners("test", task_runner, task_runner, task_runner,
+                           task_runner);
+  auto shell = CreateShell(settings, task_runners);
+
+  auto configuration = RunConfiguration::InferFromSettings(settings);
+  configuration.SetEntrypoint("emptyMain");
+  RunEngine(shell.get(), std::move(configuration));
+
+  // The loading unit doesn't exist, so an error is logged once the call reaches
+  // the Dart VM.
+  std::unique_ptr<fml::testing::LogCapture> log_capture;
+  std::string log_after_call;
+  PostSync(task_runner, [&] {
+    log_capture = std::make_unique<fml::testing::LogCapture>();
+    PlatformView::Delegate* delegate = shell.get();
+    delegate->LoadDartDeferredLibraryError(-1, "error", /*transient=*/true);
+    log_after_call = log_capture->str();
+  });
+  std::string log_after_task;
+  PostSync(task_runner, [&] {
+    log_after_task = log_capture->str();
+    log_capture.reset();
+  });
+  EXPECT_EQ(log_after_call, "");
+  EXPECT_THAT(log_after_task, ::testing::HasSubstr("Invalid loading unit"));
+
+  DestroyShell(std::move(shell), task_runners);
+  ASSERT_FALSE(DartVMRef::IsInstanceRunning());
+}
+
 TEST_F(ShellTest, DiesIfSoftwareRenderingAndImpellerAreEnabledDeathTest) {
 #if defined(OS_FUCHSIA)
   GTEST_SKIP() << "Fuchsia";
