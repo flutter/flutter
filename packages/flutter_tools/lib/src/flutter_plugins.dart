@@ -2,6 +2,8 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+import 'package:flutter_tools_core/flutter_tools_core.dart'
+    show ExtensionBuildTarget, ExtensionPlugin;
 import 'package:meta/meta.dart';
 import 'package:package_config/package_config.dart';
 import 'package:path/path.dart' as path; // flutter_ignore: package_path_import
@@ -111,6 +113,7 @@ Future<Plugin?> _pluginFromPackage(
   required FileSystem fileSystem,
   required bool isDevDependency,
   required Logger logger,
+  Iterable<String> extraPlatformKeys = const <String>[],
   PubspecCache? pubspecCache,
 }) async {
   YamlMap? pubspec;
@@ -156,6 +159,7 @@ Future<Plugin?> _pluginFromPackage(
     flutterConstraint,
     dependencies == null ? <String>[] : <String>[...dependencies.keys.cast<String>()],
     appDependencies: appDependencies,
+    extraPlatformKeys: extraPlatformKeys,
     isDevDependency: isDevDependency,
   );
 }
@@ -166,6 +170,7 @@ Future<Plugin?> _pluginFromPackage(
 Future<List<Plugin>> findPlugins(
   FlutterProject project, {
   required Logger logger,
+  Iterable<String> extraPlatformKeys = const <String>[],
   PackageConfig? packageConfig,
   PackageGraph? packageGraph,
   PubspecCache? pubspecCache,
@@ -212,6 +217,7 @@ Future<List<Plugin>> findPlugins(
       packageName,
       dependency.rootUri,
       project.manifest.dependencies,
+      extraPlatformKeys: extraPlatformKeys,
       isDevDependency: dependency.isExclusiveDevDependency,
       logger: logger,
       fileSystem: fs,
@@ -1699,9 +1705,85 @@ List<Plugin> resolvePluginImplementationsForPlatform(
     plugins,
     logger: logger,
     pluginResolutionType: _PluginResolutionType.nativeOrDart,
+    extraPlatformKeys: <String>[platformKey],
     quiet: quiet,
   );
-  return pluginsByPlatform[platformKey] ?? [];
+  return pluginsByPlatform[platformKey] ?? const <Plugin>[];
+}
+
+/// Resolves and serializes [ExtensionPlugin]s for [platformKey] from [plugins].
+///
+/// When [includeDevDependencies] is `false` (for example in release builds),
+/// dev-only plugins ([Plugin.isDevDependency]) are excluded before resolution,
+/// matching [injectPlugins].
+List<ExtensionPlugin> resolveExtensionPluginsForPlatform(
+  List<Plugin> plugins,
+  String platformKey, {
+  required FileSystem fileSystem,
+  required Logger logger,
+  bool includeDevDependencies = true,
+}) {
+  final List<Plugin> candidatePlugins = includeDevDependencies
+      ? plugins
+      : plugins.where((Plugin plugin) => !plugin.isDevDependency).toList();
+  final List<Plugin> resolved = resolvePluginImplementationsForPlatform(
+    candidatePlugins,
+    platformKey,
+    logger: logger,
+  );
+  final result = <ExtensionPlugin>[];
+  for (final plugin in resolved) {
+    final Map<String, Object?> configuration;
+    if (plugin.rawPlatformConfigurations[platformKey] case final YamlMap yaml) {
+      try {
+        configuration = yamlMapToPlatformConfiguration(yaml);
+      } on FormatException catch (e) {
+        throwToolExit(
+          'Invalid "$platformKey" plugin specification in "${plugin.name}": ${e.message}',
+        );
+      }
+    } else {
+      configuration = const <String, Object?>{};
+    }
+    result.add(
+      ExtensionPlugin(
+        name: plugin.name,
+        path: fileSystem.directory(plugin.path).absolute.uri,
+        configuration: configuration,
+      ),
+    );
+  }
+  return result;
+}
+
+/// Resolves [ExtensionPlugin]s for [target] in [project] when
+/// [ExtensionBuildTarget.pluginPlatformKey] is configured.
+///
+/// Returns an empty list if [ExtensionBuildTarget.pluginPlatformKey] is unset
+/// or [project] has no `pubspec.yaml`. When [releaseMode] is `true`,
+/// dev-only plugin dependencies are excluded.
+Future<List<ExtensionPlugin>> resolveExtensionBuildTargetPlugins({
+  required Logger logger,
+  required FlutterProject project,
+  required bool releaseMode,
+  required ExtensionBuildTarget target,
+}) async {
+  final String? pluginPlatformKey = target.pluginPlatformKey;
+  if (pluginPlatformKey == null || !project.pubspecFile.existsSync()) {
+    return const <ExtensionPlugin>[];
+  }
+  final List<Plugin> foundPlugins = await findPlugins(
+    project,
+    extraPlatformKeys: <String>[pluginPlatformKey],
+    logger: logger,
+  );
+  return resolveExtensionPluginsForPlatform(
+    foundPlugins,
+    pluginPlatformKey,
+    fileSystem: project.directory.fileSystem,
+    includeDevDependencies: !releaseMode,
+    logger: logger,
+  );
 }
 
 /// Resolves the plugin implementations for all platforms.
@@ -1749,6 +1831,7 @@ Map<String, List<Plugin>> _resolvePluginImplementations(
   List<Plugin> plugins, {
   required Logger logger,
   required _PluginResolutionType pluginResolutionType,
+  Iterable<String> extraPlatformKeys = const <String>[],
   bool quiet = false,
 }) {
   final pluginsByPlatform = <String, List<Plugin>>{
@@ -1758,6 +1841,7 @@ Map<String, List<Plugin>> _resolvePluginImplementations(
     MacOSPlugin.kConfigKey: <Plugin>[],
     WindowsPlugin.kConfigKey: <Plugin>[],
     WebPlugin.kConfigKey: <Plugin>[],
+    for (final String key in extraPlatformKeys) key: <Plugin>[],
   };
 
   var hasPluginPubspecError = false;
