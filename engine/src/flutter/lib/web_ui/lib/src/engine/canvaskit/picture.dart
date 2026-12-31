@@ -2,6 +2,7 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+import 'dart:js_interop';
 import 'dart:typed_data';
 
 import 'package:ui/ui.dart' as ui;
@@ -91,16 +92,38 @@ class CkPicture implements BackendPicture {
 
 /// The CanvasKit [BackendPictureRecorder], wrapping an [SkPictureRecorder].
 class CkPictureRecorder implements BackendPictureRecorder {
+  // Cache as a JS-backed Float32List so `.toJS` unwraps without copying per
+  // picture on dart2wasm (a zero-cost cast on dart2js).
+  static final Float32List _kLargestSkRect = toSkRect(ui.Rect.largest).toJS.toDart;
+
   SkPictureRecorder? _skRecorder;
+  bool _isUnbounded = false;
 
   @override
   BackendCanvas beginRecording(ui.Rect cullRect) {
     final SkPictureRecorder recorder = _skRecorder = SkPictureRecorder();
-    return CkCanvas(recorder.beginRecording(toSkRect(cullRect)));
+    // Use Skia's unbounded recording mode for ui.Rect.largest (both omitted
+    // and explicit, matching native dart:ui) so SkNoPixelsDevice keeps origin
+    // (0, 0); anchoring it at (-1e9, -1e9) quantizes float32 recording-time
+    // clip queries to 64px multiples.
+    _isUnbounded = cullRect == ui.Rect.largest;
+    return CkCanvas(
+      recorder.beginRecording(_isUnbounded ? null : toSkRect(cullRect)),
+      isUnbounded: _isUnbounded,
+    );
   }
 
   @override
-  BackendPicture endRecording() => CkPicture(_skRecorder!.finishRecordingAsPicture());
+  BackendPicture endRecording() {
+    // Finalize unbounded recordings with ui.Rect.largest so infinite draws
+    // (drawColor/drawPaint) report ui.Rect.largest instead of Skia's
+    // SkRectPriv::MakeLargeS32() fallback (±(1 << 29)), matching Skwasm,
+    // while huge finite draws are clamped and normal finite draws stay tight.
+    if (_isUnbounded) {
+      return CkPicture(_skRecorder!.finishRecordingAsPictureWithCull(_kLargestSkRect));
+    }
+    return CkPicture(_skRecorder!.finishRecordingAsPicture());
+  }
 
   @override
   void dispose() {

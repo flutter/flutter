@@ -1480,10 +1480,24 @@ extension type SkPictureRecorder._(JSObject _) implements SkDeletable {
   external SkPictureRecorder();
 
   @JS('beginRecording')
-  external SkCanvas _beginRecording(JSFloat32Array bounds, bool computeBounds);
-  SkCanvas beginRecording(Float32List bounds) => _beginRecording(bounds.toJS, true);
+  external SkCanvas _beginRecording(JSFloat32Array? bounds, bool computeBounds);
+
+  /// Begins recording drawing commands with bounding-box computation enabled.
+  ///
+  /// When [bounds] is `null`, CanvasKit starts an unbounded recording at origin
+  /// `(0, 0)` until clipped.
+  SkCanvas beginRecording(Float32List? bounds) => _beginRecording(bounds?.toJS, true);
 
   external SkPicture finishRecordingAsPicture();
+
+  @JS('finishRecordingAsPictureWithCull')
+  external SkPicture _finishRecordingAsPictureWithCull(JSFloat32Array cullRect);
+
+  /// Finishes recording and uses [cullRect] as the outer bound for BBH
+  /// op-bounds computation (clamping unbounded draws like `drawPaint` to
+  /// [cullRect] while trimming finite draws tightly within it).
+  SkPicture finishRecordingAsPictureWithCull(Float32List cullRect) =>
+      _finishRecordingAsPictureWithCull(cullRect.toJS);
 }
 
 /// We do not use the `delete` method (which may be removed in the future anyway).

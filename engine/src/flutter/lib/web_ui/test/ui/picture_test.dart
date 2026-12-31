@@ -471,8 +471,8 @@ Future<void> testMain() async {
       final picture = recorder.endRecording() as EnginePicture;
       final ui.Rect bounds = picture.cullRect;
       // Since the drawColor command fills the entire canvas, the computed
-      // bounds default to the cullRect that is passed in when the
-      // PictureRecorder is created, ie ui.Rect.largest.
+      // bounds default to ui.Rect.largest (passed at beginRecording on Skwasm
+      // and at endRecording on CanvasKit).
       expect(bounds, equals(ui.Rect.largest));
       picture.dispose();
     });
@@ -485,6 +485,117 @@ Future<void> testMain() async {
       final picture = recorder.endRecording() as EnginePicture;
       expect(picture.cullRect, cullRect);
       picture.dispose();
+    });
+
+    test('cullRect handles empty recordings, drawPaint, and empty explicit cullRect', () {
+      ui.Rect recordCullRect(void Function(ui.Canvas) draw, [ui.Rect? cullRect]) {
+        final recorder = ui.PictureRecorder();
+        draw(ui.Canvas(recorder, cullRect));
+        final picture = recorder.endRecording() as EnginePicture;
+        try {
+          return picture.cullRect;
+        } finally {
+          picture.dispose();
+        }
+      }
+
+      expect(recordCullRect((ui.Canvas _) {}), ui.Rect.zero);
+      expect(
+        recordCullRect(
+          (ui.Canvas canvas) => canvas.drawPaint(ui.Paint()..color = const ui.Color(0xFF00FF00)),
+        ),
+        ui.Rect.largest,
+      );
+      expect(
+        recordCullRect(
+          (ui.Canvas canvas) => canvas.drawColor(const ui.Color(0xFFFF0000), ui.BlendMode.src),
+          ui.Rect.zero,
+        ),
+        ui.Rect.zero,
+      );
+    });
+
+    test('draws nested picture near clipRect edge under scaling transform layer', () async {
+      const surfaceWidth = 1800;
+      const surfaceHeight = 40;
+      const red = ui.Color(0xFFFF0000);
+      const redPixel = <int>[0xFF, 0x00, 0x00, 0xFF];
+      const transparentPixel = <int>[0x00, 0x00, 0x00, 0x00];
+      // Under scale(0.5), clipRect(0, 0, 1724, 1218) maps to right edge 862,
+      // which straddles the 64px float32 quantization boundary at 832 (x=1664)
+      // when SkNoPixelsDevice is anchored at (-1e9, -1e9) — and x=1636 after
+      // pre-translating by (402, 56).
+      const insideXs = <int>[1500, 1600, 1636, 1680, 1700];
+      const outsideX = 1740;
+      const allXs = <int>[...insideXs, outsideX];
+      final scale2 = Float64List.fromList(<double>[
+        2, 0, 0, 0, //
+        0, 2, 0, 0, //
+        0, 0, 1, 0, //
+        0, 0, 0, 1, //
+      ]);
+
+      // Single-operation nested picture triggers Skia's single-op drawPicture
+      // unroll/quickReject path.
+      final ui.Picture nestedPicture = drawPicture((ui.Canvas canvas) {
+        canvas.drawRect(const ui.Rect.fromLTWH(0, 0, 16, 16), ui.Paint()..color = red);
+      });
+      addTearDown(nestedPicture.dispose);
+
+      List<int> pixelAt(ByteData bytes, int x, int y) {
+        final int offset = (y * surfaceWidth + x) * 4;
+        return bytes.buffer.asUint8List(bytes.offsetInBytes + offset, 4);
+      }
+
+      Future<ByteData> renderCase({ui.Offset preTranslate = ui.Offset.zero}) async {
+        final ui.Picture outerPicture = drawPicture((ui.Canvas canvas) {
+          if (preTranslate != ui.Offset.zero) {
+            canvas.translate(preTranslate.dx, preTranslate.dy);
+          }
+          canvas.scale(0.5);
+          canvas.clipRect(const ui.Rect.fromLTWH(0, 0, 1724, 1218));
+          for (final x in allXs) {
+            canvas.save();
+            canvas.translate(x.toDouble(), 8);
+            canvas.drawPicture(nestedPicture);
+            canvas.restore();
+          }
+        });
+        ui.Scene? scene;
+        ui.Image? image;
+        try {
+          final builder = ui.SceneBuilder();
+          if (preTranslate != ui.Offset.zero) {
+            builder.pushOffset(-preTranslate.dx * 2, -preTranslate.dy * 2);
+          }
+          builder.pushTransform(scale2);
+          builder.addPicture(ui.Offset.zero, outerPicture);
+          builder.pop();
+          if (preTranslate != ui.Offset.zero) {
+            builder.pop();
+          }
+          scene = builder.build();
+          image = await scene.toImage(surfaceWidth, surfaceHeight);
+          return (await image.toByteData())!;
+        } finally {
+          image?.dispose();
+          scene?.dispose();
+          outerPicture.dispose();
+        }
+      }
+
+      void expectDrawnPositions(ByteData bytes, {required String label}) {
+        for (final x in insideXs) {
+          expect(pixelAt(bytes, x + 8, 16), redPixel, reason: '$label at x=$x');
+        }
+        expect(pixelAt(bytes, outsideX + 8, 16), transparentPixel, reason: '$label at x=$outsideX');
+      }
+
+      expectDrawnPositions(await renderCase(), label: 'clipped');
+      expectDrawnPositions(
+        await renderCase(preTranslate: const ui.Offset(402, 56)),
+        label: 'pre-translated',
+      );
     });
 
     test('approximateBytesUsed', () async {
