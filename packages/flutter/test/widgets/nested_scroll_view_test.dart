@@ -835,6 +835,115 @@ void main() {
     expect(tester.renderObject<RenderBox>(find.byType(AppBar)).size.height, 200.0);
   });
 
+  group('NestedScrollView header physics', () {
+    Widget buildView(
+      GlobalKey<NestedScrollViewState> key, {
+      ScrollPhysics? physics,
+      ScrollBehavior? scrollBehavior,
+    }) {
+      return Directionality(
+        textDirection: TextDirection.ltr,
+        child: NestedScrollView(
+          key: key,
+          physics: physics,
+          scrollBehavior: scrollBehavior,
+          headerSliverBuilder: (BuildContext context, bool innerBoxIsScrolled) => const <Widget>[
+            SliverToBoxAdapter(child: SizedBox(height: 200.0)),
+          ],
+          body: ListView(children: const <Widget>[SizedBox(height: 2000.0)]),
+        ),
+      );
+    }
+
+    testWidgets('a downward fling expands the header after the list reaches the top', (
+      WidgetTester tester,
+    ) async {
+      // Regression test for https://github.com/flutter/flutter/issues/74328
+      final key = GlobalKey<NestedScrollViewState>();
+      await tester.pumpWidget(buildView(key));
+      final ScrollPosition outer = key.currentState!.outerController.position;
+      final ScrollPosition inner = key.currentState!.innerController.position;
+      inner.jumpTo(200.0);
+      await tester.pumpAndSettle();
+      expect(outer.pixels, outer.maxScrollExtent);
+
+      await tester.fling(find.byType(ListView), const Offset(0.0, 100.0), 500.0);
+      await tester.pumpAndSettle();
+      expect(inner.pixels, inner.minScrollExtent);
+      expect(outer.pixels, lessThan(outer.maxScrollExtent));
+    }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+
+    testWidgets('an upward fling collapses the header before scrolling the list', (
+      WidgetTester tester,
+    ) async {
+      // Regression test for https://github.com/flutter/flutter/issues/59440
+      final key = GlobalKey<NestedScrollViewState>();
+      await tester.pumpWidget(buildView(key));
+      final ScrollPosition outer = key.currentState!.outerController.position;
+      final ScrollPosition inner = key.currentState!.innerController.position;
+
+      await tester.fling(find.byType(ListView), const Offset(0.0, -100.0), 500.0);
+      // Check the first frame in which the list moves.
+      while (inner.pixels == inner.minScrollExtent && tester.binding.hasScheduledFrame) {
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      expect(inner.pixels, greaterThan(inner.minScrollExtent));
+      expect(outer.pixels, outer.maxScrollExtent);
+      await tester.pumpAndSettle();
+    }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+
+    testWidgets('inherits the ballistic simulation while clamping the header', (
+      WidgetTester tester,
+    ) async {
+      final key = GlobalKey<NestedScrollViewState>();
+      await tester.pumpWidget(
+        ScrollConfiguration(
+          behavior: const ScrollBehavior().copyWith(physics: const BouncingScrollPhysics()),
+          child: buildView(key, physics: const AlwaysScrollableScrollPhysics()),
+        ),
+      );
+      final ScrollPosition outer = key.currentState!.outerController.position;
+      expect(
+        outer.physics.createBallisticSimulation(outer, 500.0),
+        isA<BouncingScrollSimulation>(),
+      );
+      expect(outer.physics.applyBoundaryConditions(outer, -10.0), -10.0);
+      expect(outer.physics.applyBoundaryConditions(outer, outer.maxScrollExtent + 10.0), 10.0);
+    });
+
+    testWidgets('explicit header physics override the scroll behavior', (
+      WidgetTester tester,
+    ) async {
+      final key = GlobalKey<NestedScrollViewState>();
+      final ScrollBehavior behavior = const ScrollBehavior().copyWith(
+        physics: const BouncingScrollPhysics(),
+      );
+      await tester.pumpWidget(buildView(key, scrollBehavior: behavior));
+      ScrollPosition outer = key.currentState!.outerController.position;
+      expect(
+        outer.physics.createBallisticSimulation(outer, 500.0),
+        isA<BouncingScrollSimulation>(),
+      );
+
+      await tester.pumpWidget(
+        buildView(key, physics: const ClampingScrollPhysics(), scrollBehavior: behavior),
+      );
+      outer = key.currentState!.outerController.position;
+      expect(
+        outer.physics.createBallisticSimulation(outer, 500.0),
+        isA<ClampingScrollSimulation>(),
+      );
+    });
+
+    testWidgets('preserves disabled scrolling permissions', (WidgetTester tester) async {
+      final key = GlobalKey<NestedScrollViewState>();
+      await tester.pumpWidget(buildView(key, physics: const NeverScrollableScrollPhysics()));
+      final ScrollPhysics physics = key.currentState!.outerController.position.physics;
+      expect(physics.allowUserScrolling, isFalse);
+      expect(physics.allowImplicitScrolling, isFalse);
+    });
+  });
+
   testWidgets('NestedScrollViews with custom physics', (WidgetTester tester) async {
     await tester.pumpWidget(
       Directionality(
