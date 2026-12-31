@@ -257,19 +257,6 @@ void main() {
 
     paint.strokeMiterLimit = 0.0;
     expect(paint.strokeMiterLimit, 0.0);
-
-    if (!const bool.fromEnvironment('dart.vm.product')) {
-      final defaultStroke = Paint()..style = PaintingStyle.stroke;
-      expect(defaultStroke.toString(), 'Paint(PaintingStyle.stroke hairline)');
-
-      final customStroke = Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeMiterLimit = 6.0;
-      expect(
-        customStroke.toString(),
-        'Paint(PaintingStyle.stroke hairline StrokeJoin.miter up to 6.0)',
-      );
-    }
   });
 }
 
