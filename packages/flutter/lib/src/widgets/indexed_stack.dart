@@ -420,17 +420,21 @@ class Visibility extends StatelessWidget {
   /// is set to true, then focus events will reach the child subtree.
   final bool maintainFocusability;
 
-  /// Tells the visibility state of an element in the tree based off its
-  /// ancestor [Visibility] elements.
+  /// Whether the given context is visible according to its ancestor
+  /// [Visibility] and [IndexedStack] widgets.
   ///
-  /// If there's one or more [Visibility] widgets in the ancestor tree, this
-  /// will return true if and only if all of those widgets have [visible] set
-  /// to true. If there is no [Visibility] widget in the ancestor tree of the
-  /// specified build context, this will return true.
+  /// Returns false if an ancestor hides the subtree containing the context.
+  /// A [Visibility] widget hides its [child] when [visible] is false, but does
+  /// not hide its [replacement]. A hidden child can remain in the tree when
+  /// [maintainState] is true. An [IndexedStack] hides its unselected children.
+  /// If no ancestor hides the context, returns true.
   ///
-  /// This will register a dependency from the specified context on any
-  /// [Visibility] elements in the ancestor tree, such that if any of their
-  /// visibilities changes, the specified context will be rebuilt.
+  /// Other widgets that hide their children, such as [SliverVisibility],
+  /// [Offstage], and [Opacity], do not affect the result.
+  ///
+  /// This registers a dependency from the specified context on the
+  /// [Visibility] and [IndexedStack] ancestors that determine the result, so
+  /// that the context is rebuilt when the result changes.
   static bool of(BuildContext context) {
     var isVisible = true;
     var ancestorContext = context;
@@ -469,9 +473,12 @@ class Visibility extends StatelessWidget {
       } else {
         assert(!maintainAnimation);
         assert(!maintainState);
-        result = visible ? child : replacement;
+        // Only the widget being shown is in the tree, so its subtree is
+        // visible whether it is the child or the replacement.
+        return _VisibilityScope(isVisible: true, child: visible ? child : replacement);
       }
     }
+    // The child is kept in the tree, and is hidden when not visible.
     return _VisibilityScope(isVisible: visible, child: result);
   }
 
