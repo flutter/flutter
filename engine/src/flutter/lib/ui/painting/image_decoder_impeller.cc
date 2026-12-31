@@ -182,8 +182,21 @@ absl::StatusOr<DecodedBitmap> DecodeToBitmap(
     const std::shared_ptr<impeller::Allocator>& allocator) {
   std::shared_ptr<SkBitmap> bitmap = std::make_shared<SkBitmap>();
   bitmap->setInfo(image_info);
+  // Images without a color space are treated as sRGB.
+  sk_sp<SkColorSpace> source_color_space = base_image_info.refColorSpace();
+  if (!source_color_space) {
+    source_color_space = SkColorSpace::MakeSRGB();
+  }
+  // When decoding needs a color space conversion, SkCodec may convert in
+  // place, reading every decoded row back from the destination. Reads from
+  // write-combined memory are very slow, so use host-cached memory instead.
+  // See https://github.com/flutter/flutter/issues/177805.
+  const bool needs_color_space_conversion =
+      descriptor->is_compressed() &&
+      !SkColorSpace::Equals(source_color_space.get(), image_info.colorSpace());
   std::shared_ptr<ImpellerAllocator> bitmap_allocator =
-      std::make_shared<ImpellerAllocator>(allocator);
+      std::make_shared<ImpellerAllocator>(
+          allocator, /*host_reads=*/needs_color_space_conversion);
 
   if (descriptor->is_compressed()) {
     if (!bitmap->tryAllocPixels(bitmap_allocator.get())) {
@@ -776,8 +789,9 @@ void ImageDecoderImpeller::Decode(fml::RefPtr<ImageDescriptor> descriptor,
 }
 
 ImpellerAllocator::ImpellerAllocator(
-    std::shared_ptr<impeller::Allocator> allocator)
-    : allocator_(std::move(allocator)) {}
+    std::shared_ptr<impeller::Allocator> allocator,
+    bool host_reads)
+    : allocator_(std::move(allocator)), host_reads_(host_reads) {}
 
 std::shared_ptr<impeller::DeviceBuffer> ImpellerAllocator::GetDeviceBuffer()
     const {
@@ -796,6 +810,7 @@ bool ImpellerAllocator::allocPixelRef(SkBitmap* bitmap) {
 
   impeller::DeviceBufferDescriptor descriptor;
   descriptor.storage_mode = impeller::StorageMode::kHostVisible;
+  descriptor.readback = host_reads_;
   descriptor.size = ((bitmap->height() - 1) * bitmap->rowBytes()) +
                     (bitmap->width() * bitmap->bytesPerPixel());
 
