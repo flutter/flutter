@@ -410,37 +410,66 @@ void main() {
         throwsToolExit(
           message:
               'Unable to upgrade Flutter: Your Flutter checkout '
-              'is currently not on a release branch.\n'
-              'Use "flutter channel" to switch to an official channel, and retry. '
+              'is currently not on a release branch. This happens after checking '
+              'out a specific version with git.\n'
+              'To get the latest stable version, run "flutter channel stable" '
+              'and then "flutter upgrade". To list the other channels, run '
+              '"flutter channel".\n'
               'Alternatively, re-install Flutter by going to https://flutter.dev/setup.',
         ),
       );
       expect(processManager, hasNoRemainingExpectations);
     });
 
-    test('fetchLatestVersion throws toolExit if no upstream configured', () async {
-      processManager.addCommands(const <FakeCommand>[
-        FakeCommand(command: <String>['git', 'fetch', '--tags']),
-        FakeCommand(
-          command: <String>['git', 'rev-parse', '--verify', '@{upstream}'],
-          exception: ProcessException('git', <String>[
-            'rev-parse',
-            '--verify',
-            '@{upstream}',
-          ], 'fatal: no upstream configured for branch'),
-        ),
-      ]);
+    group('fetchLatestVersion throws toolExit if no upstream configured', () {
+      setUp(() {
+        processManager.addCommands(const <FakeCommand>[
+          FakeCommand(command: <String>['git', 'fetch', '--tags']),
+          FakeCommand(
+            command: <String>['git', 'rev-parse', '--verify', '@{upstream}'],
+            exception: ProcessException('git', <String>[
+              'rev-parse',
+              '--verify',
+              '@{upstream}',
+            ], 'fatal: no upstream configured for branch'),
+          ),
+        ]);
+      });
 
-      await expectLater(
-        () async => realCommandRunner.fetchLatestVersion(localVersion: FakeFlutterVersion()),
-        throwsToolExit(
-          message:
-              'Unable to upgrade Flutter: The current Flutter '
-              'branch/channel is not tracking any remote repository.\n'
-              'Re-install Flutter by going to https://flutter.dev/setup.',
-        ),
-      );
-      expect(processManager, hasNoRemainingExpectations);
+      test('and says how to track an official channel again', () async {
+        await expectLater(
+          () async => realCommandRunner.fetchLatestVersion(
+            localVersion: FakeFlutterVersion(branch: 'beta'),
+          ),
+          throwsToolExit(
+            message:
+                'Unable to upgrade Flutter: The current Flutter '
+                'branch/channel is not tracking any remote repository.\n'
+                'To track the "beta" channel again, run this command and then "flutter upgrade":\n'
+                '  git -C "${getFlutterRoot()}" branch --set-upstream-to=origin/beta beta\n'
+                'Alternatively, re-install Flutter by going to https://flutter.dev/setup.',
+          ),
+        );
+        expect(processManager, hasNoRemainingExpectations);
+      });
+
+      test('and says how to leave a branch that is not a channel', () async {
+        await expectLater(
+          () async => realCommandRunner.fetchLatestVersion(
+            localVersion: FakeFlutterVersion(branch: kUserBranch),
+          ),
+          throwsToolExit(
+            message:
+                'Unable to upgrade Flutter: The current Flutter '
+                'branch/channel is not tracking any remote repository.\n'
+                'To get the latest stable version, run "flutter channel stable" '
+                'and then "flutter upgrade". To list the other channels, run '
+                '"flutter channel".\n'
+                'Alternatively, re-install Flutter by going to https://flutter.dev/setup.',
+          ),
+        );
+        expect(processManager, hasNoRemainingExpectations);
+      });
     });
 
     test('git exception during attemptReset throwsToolExit', () async {
