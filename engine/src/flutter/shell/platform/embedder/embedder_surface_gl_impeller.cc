@@ -3,6 +3,7 @@
 // found in the LICENSE file.
 
 #include "flutter/shell/platform/embedder/embedder_surface_gl_impeller.h"
+#include "flutter/fml/closure.h"
 
 #include <utility>
 
@@ -93,9 +94,14 @@ EmbedderSurfaceGLImpeller::EmbedderSurfaceGLImpeller(
       !gl_dispatch_table_.gl_proc_resolver) {
     return;
   }
-  // Certain GL backends need to made current before any GL
+  // Certain GL backends need to be made current before any GL
   // state can be accessed.
-  gl_dispatch_table_.gl_make_current_callback();
+  if (!gl_dispatch_table_.gl_make_current_callback()) {
+    FML_LOG(ERROR) << "Could not make the GL context current.";
+    return;
+  }
+  fml::ScopedCleanupClosure clear_current(
+      [&]() { gl_dispatch_table_.gl_clear_current_callback(); });
 
   auto gl = std::make_unique<impeller::ProcTableGLES>(
       gl_dispatch_table_.gl_proc_resolver);
@@ -122,7 +128,6 @@ EmbedderSurfaceGLImpeller::EmbedderSurfaceGLImpeller(
     return;
   }
 
-  gl_dispatch_table_.gl_clear_current_callback();
   if (impeller_flags.use_sdfs) {
     FML_LOG(IMPORTANT) << "Using the Impeller rendering backend (OpenGLESSDF).";
   } else {

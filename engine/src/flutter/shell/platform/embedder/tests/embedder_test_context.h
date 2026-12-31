@@ -123,6 +123,14 @@ class EmbedderTestContext {
   // Runs the vsync callback.
   void RunVsyncCallback(intptr_t baton);
 
+  using DeferredResolveCallback =
+      std::function<bool(const FlutterDeferredRendererResolveInfo*)>;
+
+  void SetDeferredResolveCallback(DeferredResolveCallback callback);
+
+  bool RunDeferredResolveCallback(
+      const FlutterDeferredRendererResolveInfo* info);
+
   // TODO(gw280): encapsulate these properly for subclasses to use
  protected:
   // This allows the builder to access the hooks.
@@ -152,6 +160,7 @@ class EmbedderTestContext {
   NextSceneCallback next_scene_callback_;
   DlMatrix root_surface_transformation_;
   std::function<void(intptr_t)> vsync_callback_ = nullptr;
+  DeferredResolveCallback deferred_resolve_callback_ = nullptr;
 
   static VoidCallback GetIsolateCreateCallbackHook();
 

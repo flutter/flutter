@@ -1224,6 +1224,126 @@ TEST_F(EmbedderTest, CanSwapOutVulkanCallsWithImpeller) {
   EXPECT_TRUE(g_vulkan_proc_info.did_call_queue_submit);
 }
 
+TEST_F(EmbedderTest,
+       DeferredRendererVulkanImpellerFallbackOnContextCreateFailure) {
+  auto& context =
+      static_cast<EmbedderTestContextVulkan&>(GetVulkanImpellerContext());
+  EmbedderConfigBuilder builder(context);
+  builder.SetDartEntrypoint("render_impeller_test");
+  builder.SetSurface(DlISize(800, 600));
+  builder.SetCompositor();
+  builder.SetRenderTargetType(
+      EmbedderTestBackingStoreProducer::RenderTargetType::kVulkanImage);
+
+  FlutterEngineResult failed_vk_result = kSuccess;
+  FlutterEngineResult valid_vk_result = kInvalidArguments;
+
+  fml::ScopedCleanupClosure reset_proc_info([] { g_vulkan_proc_info.Reset(); });
+  builder.SetDeferredRenderer([&](const FlutterDeferredRendererResolveInfo*
+                                      info) -> bool {
+    // First submit a Vulkan config whose vkCreateShaderModule fails,
+    // exercising ContextVK::Create failure and in-callback retry.
+    FlutterRendererConfig broken_vk = context.GetRendererConfig();
+    auto* real_cb = broken_vk.vulkan.get_instance_proc_address_callback;
+    g_vulkan_proc_info.get_instance_proc_addr =
+        reinterpret_cast<PFN_vkGetInstanceProcAddr>(real_cb(
+            &context, broken_vk.vulkan.instance, "vkGetInstanceProcAddr"));
+    broken_vk.vulkan.get_instance_proc_address_callback =
+        [](void* user_data, FlutterVulkanInstanceHandle instance,
+           const char* name) -> void* {
+      if (std::string_view(name) == "vkGetInstanceProcAddr") {
+        return reinterpret_cast<void*>(static_cast<PFN_vkGetInstanceProcAddr>(
+            [](VkInstance inst, const char* proc_name) -> PFN_vkVoidFunction {
+              if (std::string_view(proc_name) == "vkCreateShaderModule") {
+                return reinterpret_cast<PFN_vkVoidFunction>(
+                    static_cast<PFN_vkCreateShaderModule>(
+                        [](VkDevice, const VkShaderModuleCreateInfo*,
+                           const VkAllocationCallbacks*,
+                           VkShaderModule*) -> VkResult {
+                          return VK_ERROR_INITIALIZATION_FAILED;
+                        }));
+              }
+              return g_vulkan_proc_info.get_instance_proc_addr(inst, proc_name);
+            }));
+      }
+      return reinterpret_cast<void*>(g_vulkan_proc_info.get_instance_proc_addr(
+          static_cast<VkInstance>(instance), name));
+    };
+    failed_vk_result = info->set_config(info->renderer, &broken_vk);
+
+    // Retry with the real Vulkan config in the same resolve_callback.
+    valid_vk_result =
+        info->set_config(info->renderer, &context.GetRendererConfig());
+    return valid_vk_result == kSuccess;
+  });
+
+  fml::AutoResetWaitableEvent latch;
+  context.GetCompositor().SetNextPresentCallback(
+      [&](FlutterViewId view_id, const FlutterLayer** layers,
+          size_t layers_count) { latch.Signal(); });
+
+  auto engine = builder.LaunchEngine();
+  ASSERT_TRUE(engine.is_valid());
+
+  FlutterWindowMetricsEvent event = {};
+  event.struct_size = sizeof(event);
+  event.width = 800;
+  event.height = 600;
+  event.pixel_ratio = 1.0;
+  ASSERT_EQ(FlutterEngineSendWindowMetricsEvent(engine.get(), &event),
+            kSuccess);
+
+  ASSERT_FALSE(latch.WaitWithTimeout(fml::TimeDelta::FromSeconds(30)))
+      << "no frame reached the compositor";
+  ASSERT_EQ(failed_vk_result, kInternalInconsistency);
+  ASSERT_EQ(valid_vk_result, kSuccess);
+}
+
+TEST_F(EmbedderTest, DeferredRendererVulkanImpellerExternalTextureRace) {
+  auto& context = GetEmbedderContext<EmbedderTestContextVulkan>();
+  EmbedderConfigBuilder builder(context);
+  fml::AutoResetWaitableEvent present_latch;
+  ConfigureTextureTest(context, builder, present_latch,
+                       /*enable_impeller=*/true);
+  SetExternalTexture(context, CreateRGBATestImage, VK_FORMAT_R8G8B8A8_UNORM);
+
+  fml::AutoResetWaitableEvent entered_latch;
+  fml::AutoResetWaitableEvent release_latch;
+
+  builder.SetDeferredRenderer(
+      [&](const FlutterDeferredRendererResolveInfo* info) -> bool {
+        entered_latch.Signal();
+        release_latch.Wait();
+        return info->set_config(info->renderer, &context.GetRendererConfig()) ==
+               kSuccess;
+      });
+
+  auto rendered_scene = context.GetNextSceneImage();
+  auto engine = builder.LaunchEngine();
+  ASSERT_TRUE(engine.is_valid());
+  fml::ScopedCleanupClosure unblock_raster(
+      [&release_latch]() { release_latch.Signal(); });
+
+  // Wait until resolve_callback is blocked on the raster thread, then register
+  // the external texture from the platform thread before resolution completes.
+  ASSERT_FALSE(entered_latch.WaitWithTimeout(fml::TimeDelta::FromSeconds(30)));
+  ASSERT_EQ(FlutterEngineRegisterExternalTexture(engine.get(), kTextureId),
+            kSuccess);
+
+  release_latch.Signal();
+
+  FlutterWindowMetricsEvent event = {};
+  event.struct_size = sizeof(event);
+  event.width = kWidth;
+  event.height = kHeight;
+  event.pixel_ratio = 1.0;
+  ASSERT_EQ(FlutterEngineSendWindowMetricsEvent(engine.get(), &event),
+            kSuccess);
+
+  WaitAndVerifyFrame(present_latch, rendered_scene,
+                     "external_texture_impeller.png");
+}
+
 #endif  // IMPELLER_SUPPORTS_RENDERING
 
 }  // namespace testing

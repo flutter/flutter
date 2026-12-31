@@ -94,6 +94,11 @@ class EmbedderConfigBuilder {
 
   void SetSurface(DlISize surface_size) { context_.SetSurface(surface_size); }
 
+  void SetRendererConfig(const FlutterRendererConfig& config);
+
+  void SetDeferredRenderer(
+      EmbedderTestContext::DeferredResolveCallback callback);
+
   void SetRenderTargetType(
       EmbedderTestBackingStoreProducer::RenderTargetType type,
       FlutterSoftwarePixelFormat software_pixfmt =
@@ -119,6 +124,7 @@ class EmbedderConfigBuilder {
   std::vector<std::string> command_line_arguments_;
   std::vector<std::string> dart_entrypoint_arguments_;
   std::string log_tag_;
+  std::optional<FlutterRendererConfig> renderer_config_override_;
 
   UniqueEngine SetupEngine(bool run) const;
 

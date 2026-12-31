@@ -166,6 +166,19 @@ void EmbedderTestContext::SetViewFocusChangeRequestCallback(
   view_focus_change_request_callback_ = callback;
 }
 
+void EmbedderTestContext::SetDeferredResolveCallback(
+    DeferredResolveCallback callback) {
+  deferred_resolve_callback_ = std::move(callback);
+}
+
+bool EmbedderTestContext::RunDeferredResolveCallback(
+    const FlutterDeferredRendererResolveInfo* info) {
+  if (!deferred_resolve_callback_) {
+    return false;
+  }
+  return deferred_resolve_callback_(info);
+}
+
 void EmbedderTestContext::PlatformMessageCallback(
     const FlutterPlatformMessage* message) {
   if (platform_message_callback_) {

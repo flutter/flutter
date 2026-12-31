@@ -811,6 +811,57 @@ TEST_F(EmbedderTest, CanRenderPlatformViewWithImpeller) {
   ASSERT_TRUE(ImageMatchesFixture("impeller_render_platform_view.png", rendered_scene));
 }
 
+TEST_F(EmbedderTest, DeferredRendererResolvesMetal) {
+  auto& context = GetEmbedderContext<EmbedderTestContextMetal>();
+  EmbedderConfigBuilder builder(context);
+  builder.SetDartEntrypoint("can_render_scene_without_custom_compositor");
+  builder.SetSurface(DlISize(800, 600));
+
+  builder.SetDeferredRenderer([&](const FlutterDeferredRendererResolveInfo* info) -> bool {
+    return info->set_config(info->renderer, &context.GetRendererConfig()) == kSuccess;
+  });
+
+  auto rendered_scene = context.GetNextSceneImage();
+
+  auto engine = builder.LaunchEngine();
+  ASSERT_TRUE(engine.is_valid());
+
+  FlutterWindowMetricsEvent event = {};
+  event.struct_size = sizeof(event);
+  event.width = 800;
+  event.height = 600;
+  event.pixel_ratio = 1.0;
+  ASSERT_EQ(FlutterEngineSendWindowMetricsEvent(engine.get(), &event), kSuccess);
+
+  ASSERT_TRUE(ImageMatchesFixture("scene_without_custom_compositor.png", rendered_scene));
+}
+
+TEST_F(EmbedderTest, DeferredRendererResolvesMetalImpeller) {
+  auto& context = GetEmbedderContext<EmbedderTestContextMetal>();
+  EmbedderConfigBuilder builder(context);
+  builder.AddCommandLineArgument("--enable-impeller");
+  builder.SetDartEntrypoint("can_render_scene_without_custom_compositor");
+  builder.SetSurface(DlISize(800, 600));
+
+  builder.SetDeferredRenderer([&](const FlutterDeferredRendererResolveInfo* info) -> bool {
+    return info->set_config(info->renderer, &context.GetRendererConfig()) == kSuccess;
+  });
+
+  auto rendered_scene = context.GetNextSceneImage();
+
+  auto engine = builder.LaunchEngine();
+  ASSERT_TRUE(engine.is_valid());
+
+  FlutterWindowMetricsEvent event = {};
+  event.struct_size = sizeof(event);
+  event.width = 800;
+  event.height = 600;
+  event.pixel_ratio = 1.0;
+  ASSERT_EQ(FlutterEngineSendWindowMetricsEvent(engine.get(), &event), kSuccess);
+
+  ASSERT_TRUE(ImageMatchesFixture("scene_without_custom_compositor.png", rendered_scene));
+}
+
 }  // namespace testing
 }  // namespace flutter
 

@@ -4316,6 +4316,411 @@ TEST_F(EmbedderTest, PlatformThreadIsolatesWithCustomPlatformTaskRunner) {
   ASSERT_EQ(platform_thread_id, ffi_call_thread_id);
 }
 
+TEST_F(EmbedderTest, DeferredRendererNullCallbackRejected) {
+  auto& context = GetEmbedderContext<EmbedderTestContextSoftware>();
+  EmbedderConfigBuilder builder(context);
+  builder.SetSurface(DlISize(1, 1));
+  builder.SetDartEntrypoint("draw_solid_red");
+
+  FlutterRendererConfig deferred_config = {};
+  deferred_config.type = kDeferred;
+  deferred_config.deferred.struct_size = sizeof(FlutterDeferredRendererConfig);
+  deferred_config.deferred.resolve_callback = nullptr;
+  builder.SetRendererConfig(deferred_config);
+
+  auto engine = builder.InitializeEngine();
+  ASSERT_FALSE(engine.is_valid());
+}
+
+TEST_F(EmbedderTest, DeferredRendererNonBlockingStartupAndRender) {
+  auto& context = GetEmbedderContext<EmbedderTestContextSoftware>();
+  EmbedderConfigBuilder builder(context);
+  builder.SetSurface(DlISize(800, 600));
+  builder.SetDartEntrypoint("draw_solid_red");
+
+  const std::thread::id platform_thread_id = std::this_thread::get_id();
+  std::thread::id resolve_thread_id;
+  void* observed_user_data = nullptr;
+  size_t observed_struct_size = 0;
+  fml::AutoResetWaitableEvent entered_latch;
+  fml::AutoResetWaitableEvent release_latch;
+  std::atomic<bool> resolved{false};
+
+  builder.SetDeferredRenderer(
+      [&](const FlutterDeferredRendererResolveInfo* info) -> bool {
+        observed_struct_size = info->struct_size;
+        observed_user_data = info->user_data;
+        resolve_thread_id = std::this_thread::get_id();
+        entered_latch.Signal();
+        release_latch.Wait();
+        auto result =
+            info->set_config(info->renderer, &context.GetRendererConfig());
+        resolved.store(result == kSuccess);
+        return result == kSuccess;
+      });
+
+  auto engine = builder.InitializeEngine();
+  ASSERT_TRUE(engine.is_valid());
+  // Ensure an early ASSERT failure unblocks the raster thread before
+  // ~UniqueEngine() drains it.
+  fml::ScopedCleanupClosure unblock_raster(
+      [&release_latch]() { release_latch.Signal(); });
+
+  ASSERT_EQ(FlutterEngineRunInitialized(engine.get()), kSuccess);
+  ASSERT_FALSE(resolved.load());
+
+  ASSERT_FALSE(entered_latch.WaitWithTimeout(fml::TimeDelta::FromSeconds(30)));
+  ASSERT_NE(platform_thread_id, resolve_thread_id);
+  ASSERT_EQ(observed_struct_size, sizeof(FlutterDeferredRendererResolveInfo));
+  ASSERT_EQ(observed_user_data, &context);
+
+  fml::AutoResetWaitableEvent frame_latch;
+  ASSERT_EQ(
+      FlutterEngineSetNextFrameCallback(
+          engine.get(),
+          [](void* user_data) {
+            static_cast<fml::AutoResetWaitableEvent*>(user_data)->Signal();
+          },
+          &frame_latch),
+      kSuccess);
+
+  release_latch.Signal();
+
+  FlutterWindowMetricsEvent event = {};
+  event.struct_size = sizeof(event);
+  event.width = 800;
+  event.height = 600;
+  event.pixel_ratio = 1.0;
+  ASSERT_EQ(FlutterEngineSendWindowMetricsEvent(engine.get(), &event),
+            kSuccess);
+
+  ASSERT_FALSE(frame_latch.WaitWithTimeout(fml::TimeDelta::FromSeconds(30)));
+  ASSERT_TRUE(resolved.load());
+}
+
+TEST_F(EmbedderTest, DeferredRendererRejectsInvalidAndSupportsFallback) {
+  auto& context = GetEmbedderContext<EmbedderTestContextSoftware>();
+  EmbedderConfigBuilder builder(context);
+  builder.SetSurface(DlISize(800, 600));
+  builder.SetDartEntrypoint("draw_solid_red");
+
+  FlutterEngineResult null_renderer_result = kSuccess;
+  FlutterEngineResult null_config_result = kSuccess;
+  FlutterEngineResult nested_deferred_result = kSuccess;
+  FlutterEngineResult invalid_software_result = kSuccess;
+  FlutterEngineResult valid_software_result = kInvalidArguments;
+  FlutterEngineResult duplicate_result = kSuccess;
+
+  builder.SetDeferredRenderer(
+      [&](const FlutterDeferredRendererResolveInfo* info) -> bool {
+        null_renderer_result =
+            info->set_config(nullptr, &context.GetRendererConfig());
+        null_config_result = info->set_config(info->renderer, nullptr);
+
+        FlutterRendererConfig nested = {};
+        nested.type = kDeferred;
+        nested.deferred.struct_size = sizeof(FlutterDeferredRendererConfig);
+        nested_deferred_result = info->set_config(info->renderer, &nested);
+
+        FlutterRendererConfig invalid_software = {};
+        invalid_software.type = kSoftware;
+        invalid_software.software.struct_size =
+            sizeof(FlutterSoftwareRendererConfig);
+        invalid_software.software.surface_present_callback = nullptr;
+        invalid_software_result =
+            info->set_config(info->renderer, &invalid_software);
+
+        valid_software_result =
+            info->set_config(info->renderer, &context.GetRendererConfig());
+        duplicate_result =
+            info->set_config(info->renderer, &context.GetRendererConfig());
+        return valid_software_result == kSuccess;
+      });
+
+  auto engine = builder.LaunchEngine();
+  ASSERT_TRUE(engine.is_valid());
+
+  fml::AutoResetWaitableEvent frame_latch;
+  ASSERT_EQ(
+      FlutterEngineSetNextFrameCallback(
+          engine.get(),
+          [](void* user_data) {
+            static_cast<fml::AutoResetWaitableEvent*>(user_data)->Signal();
+          },
+          &frame_latch),
+      kSuccess);
+
+  FlutterWindowMetricsEvent event = {};
+  event.struct_size = sizeof(event);
+  event.width = 800;
+  event.height = 600;
+  event.pixel_ratio = 1.0;
+  ASSERT_EQ(FlutterEngineSendWindowMetricsEvent(engine.get(), &event),
+            kSuccess);
+
+  ASSERT_FALSE(frame_latch.WaitWithTimeout(fml::TimeDelta::FromSeconds(30)));
+  ASSERT_EQ(null_renderer_result, kInvalidArguments);
+  ASSERT_EQ(null_config_result, kInvalidArguments);
+  ASSERT_EQ(nested_deferred_result, kInvalidArguments);
+  ASSERT_EQ(invalid_software_result, kInvalidArguments);
+  ASSERT_EQ(valid_software_result, kSuccess);
+  ASSERT_EQ(duplicate_result, kInvalidArguments);
+}
+
+TEST_F(EmbedderTest, DeferredRendererRejectsSoftwareWhenImpellerEnabled) {
+  auto& context = GetEmbedderContext<EmbedderTestContextSoftware>();
+  EmbedderConfigBuilder builder(context);
+  builder.AddCommandLineArgument("--enable-impeller");
+  builder.SetSurface(DlISize(1, 1));
+  builder.SetDartEntrypoint("draw_solid_red");
+
+  FlutterEngineResult software_result = kSuccess;
+  fml::AutoResetWaitableEvent done_latch;
+
+  builder.SetDeferredRenderer(
+      [&](const FlutterDeferredRendererResolveInfo* info) -> bool {
+        software_result =
+            info->set_config(info->renderer, &context.GetRendererConfig());
+        done_latch.Signal();
+        return software_result == kSuccess;
+      });
+
+  auto engine = builder.LaunchEngine();
+  ASSERT_TRUE(engine.is_valid());
+  ASSERT_FALSE(done_latch.WaitWithTimeout(fml::TimeDelta::FromSeconds(30)));
+  engine.reset();
+  ASSERT_EQ(software_result, kInvalidArguments);
+}
+
+TEST_F(EmbedderTest,
+       DeferredRendererReturnTrueWithoutSetConfigShutsDownCleanly) {
+  auto& context = GetEmbedderContext<EmbedderTestContextSoftware>();
+  EmbedderConfigBuilder builder(context);
+  builder.SetSurface(DlISize(1, 1));
+  builder.SetDartEntrypoint("draw_solid_red");
+
+  fml::AutoResetWaitableEvent done_latch;
+  builder.SetDeferredRenderer(
+      [&](const FlutterDeferredRendererResolveInfo* info) -> bool {
+        done_latch.Signal();
+        return true;
+      });
+
+  auto engine = builder.LaunchEngine();
+  ASSERT_TRUE(engine.is_valid());
+  ASSERT_FALSE(done_latch.WaitWithTimeout(fml::TimeDelta::FromSeconds(30)));
+  engine.reset();
+}
+
+TEST_F(EmbedderTest, DeferredRendererFailedResolutionShutsDownCleanly) {
+  auto& context = GetEmbedderContext<EmbedderTestContextSoftware>();
+  EmbedderConfigBuilder builder(context);
+  builder.SetSurface(DlISize(1, 1));
+  builder.SetDartEntrypoint("draw_solid_red");
+
+  fml::AutoResetWaitableEvent done_latch;
+  builder.SetDeferredRenderer(
+      [&](const FlutterDeferredRendererResolveInfo* info) -> bool {
+        done_latch.Signal();
+        return false;
+      });
+
+  auto engine = builder.LaunchEngine();
+  ASSERT_TRUE(engine.is_valid());
+  ASSERT_FALSE(done_latch.WaitWithTimeout(fml::TimeDelta::FromSeconds(30)));
+
+  FlutterWindowMetricsEvent event = {};
+  event.struct_size = sizeof(event);
+  event.width = 100;
+  event.height = 100;
+  event.pixel_ratio = 1.0;
+  ASSERT_EQ(FlutterEngineSendWindowMetricsEvent(engine.get(), &event),
+            kSuccess);
+  engine.reset();
+}
+
+TEST_F(EmbedderTest, DeferredRendererEarlyShutdownDuringResolution) {
+  auto& context = GetEmbedderContext<EmbedderTestContextSoftware>();
+  EmbedderConfigBuilder builder(context);
+  builder.SetSurface(DlISize(1, 1));
+  builder.SetDartEntrypoint("draw_solid_red");
+
+  fml::AutoResetWaitableEvent entered_latch;
+  fml::AutoResetWaitableEvent release_latch;
+  std::atomic<bool> resolve_finished{false};
+
+  builder.SetDeferredRenderer(
+      [&](const FlutterDeferredRendererResolveInfo* info) -> bool {
+        entered_latch.Signal();
+        release_latch.Wait();
+        bool ok = info->set_config(info->renderer,
+                                   &context.GetRendererConfig()) == kSuccess;
+        resolve_finished.store(true);
+        return ok;
+      });
+
+  auto engine = builder.LaunchEngine();
+  ASSERT_TRUE(engine.is_valid());
+  fml::ScopedCleanupClosure unblock_raster(
+      [&release_latch]() { release_latch.Signal(); });
+  ASSERT_FALSE(entered_latch.WaitWithTimeout(fml::TimeDelta::FromSeconds(30)));
+
+  std::thread releaser([&release_latch]() {
+    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    release_latch.Signal();
+  });
+
+  engine.reset();
+  releaser.join();
+  ASSERT_TRUE(resolve_finished.load());
+}
+
+#if defined(SHELL_ENABLE_GL) && IMPELLER_SUPPORTS_RENDERING
+TEST_F(EmbedderTest, DeferredRendererGLImpellerFailureClearsCurrentContext) {
+  auto& context = GetEmbedderContext<EmbedderTestContextSoftware>();
+  EmbedderConfigBuilder builder(context);
+  builder.AddCommandLineArgument("--enable-impeller");
+  builder.SetSurface(DlISize(800, 600));
+  builder.SetDartEntrypoint("draw_solid_red");
+  builder.SetCompositor();
+
+  std::atomic<int> make_current_calls{0};
+  std::atomic<int> clear_current_calls{0};
+  std::atomic<int> surface_transform_calls{0};
+  FlutterEngineResult failed_gl_result = kSuccess;
+  fml::AutoResetWaitableEvent done_latch;
+
+  static std::atomic<int>* g_make_calls = nullptr;
+  static std::atomic<int>* g_clear_calls = nullptr;
+  static std::atomic<int>* g_transform_calls = nullptr;
+  g_make_calls = &make_current_calls;
+  g_clear_calls = &clear_current_calls;
+  g_transform_calls = &surface_transform_calls;
+  fml::ScopedCleanupClosure reset_counts([] {
+    g_make_calls = nullptr;
+    g_clear_calls = nullptr;
+    g_transform_calls = nullptr;
+  });
+
+  builder.SetDeferredRenderer(
+      [&](const FlutterDeferredRendererResolveInfo* info) -> bool {
+        FlutterRendererConfig failing_gl = {};
+        failing_gl.type = kOpenGL;
+        failing_gl.open_gl.struct_size = sizeof(FlutterOpenGLRendererConfig);
+        failing_gl.open_gl.make_current = [](void*) -> bool {
+          g_make_calls->fetch_add(1);
+          return true;
+        };
+        failing_gl.open_gl.clear_current = [](void*) -> bool {
+          g_clear_calls->fetch_add(1);
+          return true;
+        };
+        failing_gl.open_gl.present = [](void*) -> bool { return true; };
+        failing_gl.open_gl.fbo_callback = [](void*) -> uint32_t { return 0; };
+        failing_gl.open_gl.gl_proc_resolver = [](void*, const char*) -> void* {
+          return nullptr;
+        };
+        failing_gl.open_gl.surface_transformation =
+            [](void*) -> FlutterTransformation {
+          g_transform_calls->fetch_add(1);
+          return FlutterTransformation{1, 0, 0, 0, 1, 0, 0, 0, 1};
+        };
+
+        failed_gl_result = info->set_config(info->renderer, &failing_gl);
+        done_latch.Signal();
+        return false;
+      });
+
+  auto engine = builder.LaunchEngine();
+  ASSERT_TRUE(engine.is_valid());
+  ASSERT_FALSE(done_latch.WaitWithTimeout(fml::TimeDelta::FromSeconds(30)));
+  engine.reset();
+
+  ASSERT_EQ(failed_gl_result, kInternalInconsistency);
+  ASSERT_EQ(make_current_calls.load(), 1);
+  ASSERT_EQ(clear_current_calls.load(), 1);
+  ASSERT_EQ(surface_transform_calls.load(), 0);
+}
+#endif  // defined(SHELL_ENABLE_GL) && IMPELLER_SUPPORTS_RENDERING
+
+TEST_F(EmbedderTest, DeferredRendererMergedPlatformAndRasterTaskRunner) {
+  auto& context = GetEmbedderContext<EmbedderTestContextSoftware>();
+  auto shared_task_runner = CreateNewThread("test_merged_platform_raster");
+
+  std::mutex engine_mutex;
+  UniqueEngine engine;
+
+  EmbedderTestTaskRunner test_task_runner(
+      shared_task_runner, [&](FlutterTask task) {
+        std::scoped_lock lock(engine_mutex);
+        if (!engine.is_valid()) {
+          return;
+        }
+        ASSERT_EQ(FlutterEngineRunTask(engine.get(), &task), kSuccess);
+      });
+
+  std::thread::id shared_thread_id;
+  std::thread::id resolve_thread_id;
+  std::atomic<bool> resolved{false};
+  fml::AutoResetWaitableEvent frame_latch;
+
+  shared_task_runner->PostTask([&]() {
+    shared_thread_id = std::this_thread::get_id();
+    EmbedderConfigBuilder builder(context);
+    const auto task_runner_description =
+        test_task_runner.GetFlutterTaskRunnerDescription();
+    builder.SetSurface(DlISize(800, 600));
+    builder.SetPlatformTaskRunner(&task_runner_description);
+    builder.SetRenderTaskRunner(&task_runner_description);
+    builder.SetDartEntrypoint("draw_solid_red");
+    builder.SetDeferredRenderer(
+        [&](const FlutterDeferredRendererResolveInfo* info) -> bool {
+          resolve_thread_id = std::this_thread::get_id();
+          auto result =
+              info->set_config(info->renderer, &context.GetRendererConfig());
+          resolved.store(result == kSuccess);
+          return result == kSuccess;
+        });
+
+    auto launched = builder.LaunchEngine();
+    ASSERT_TRUE(launched.is_valid());
+    ASSERT_TRUE(resolved.load());
+    ASSERT_EQ(shared_thread_id, resolve_thread_id);
+
+    ASSERT_EQ(
+        FlutterEngineSetNextFrameCallback(
+            launched.get(),
+            [](void* user_data) {
+              static_cast<fml::AutoResetWaitableEvent*>(user_data)->Signal();
+            },
+            &frame_latch),
+        kSuccess);
+
+    FlutterWindowMetricsEvent event = {};
+    event.struct_size = sizeof(event);
+    event.width = 800;
+    event.height = 600;
+    event.pixel_ratio = 1.0;
+    ASSERT_EQ(FlutterEngineSendWindowMetricsEvent(launched.get(), &event),
+              kSuccess);
+
+    std::scoped_lock lock(engine_mutex);
+    engine = std::move(launched);
+  });
+
+  ASSERT_FALSE(frame_latch.WaitWithTimeout(fml::TimeDelta::FromSeconds(30)));
+
+  fml::AutoResetWaitableEvent kill_latch;
+  shared_task_runner->PostTask([&]() {
+    {
+      std::scoped_lock lock(engine_mutex);
+      engine.reset();
+    }
+    kill_latch.Signal();
+  });
+  ASSERT_FALSE(kill_latch.WaitWithTimeout(fml::TimeDelta::FromSeconds(30)));
+}
+
 }  // namespace testing
 }  // namespace flutter
 
