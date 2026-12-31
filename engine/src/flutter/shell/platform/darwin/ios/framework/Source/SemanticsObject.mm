@@ -240,10 +240,9 @@ CGRect ConvertRectToGlobal(SemanticsObject* reference, CGRect local_rect) {
   // contentOffset is 0.0, only the scroll down action is available.
   _scrollView.frame = self.accessibilityFrame;
   _scrollView.contentSize = [self contentSizeInternal];
-  // See the documentation on `isDoingSystemScrolling`.
-  if (!_scrollView.isDoingSystemScrolling) {
-    [_scrollView setContentOffset:self.contentOffsetInternal animated:NO];
-  }
+  // FlutterSemanticsScrollView ignores iOS-initiated scroll offset changes;
+  // the scroll offset can only be updated from the framework.
+  [_scrollView setContentOffsetFromFramework:self.contentOffsetInternal];
 }
 
 - (float)scrollExtentMax {

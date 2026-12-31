@@ -504,7 +504,8 @@ class MockDelegate : public PlatformView::Delegate {
   XCTAssertEqual(firstView.subviews.count, 0ul);
   scrollable_view.frame = CGRectMake(1, 2, 3, 4);
   scrollable_view.contentSize = CGSizeMake(5, 6);
-  scrollable_view.contentOffset = CGPointMake(7, 8);
+  [scrollable_view setContentOffsetFromFramework:CGPointMake(7, 8)];
+  XCTAssertFalse(CGPointEqualToPoint(scrollable_view.contentOffset, expected_content_offset));
 
   platform_view->SetOwnerViewController(secondViewController);
   XCTAssertEqual(secondView.subviews.count, 1ul);

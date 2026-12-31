@@ -9,13 +9,14 @@
 
 FLUTTER_ASSERT_ARC
 
-@implementation FlutterSemanticsScrollView
+@implementation FlutterSemanticsScrollView {
+  BOOL _isUpdatingContentOffsetFromFramework;
+}
 
 - (instancetype)initWithSemanticsObject:(SemanticsObject*)semanticsObject {
   self = [super initWithFrame:CGRectZero];
   if (self) {
     _semanticsObject = semanticsObject;
-    _isDoingSystemScrolling = NO;
     self.delegate = self;
     // FlutterSemanticsScrollView is an invisible accessibility proxy UIScrollView that mirrors the
     // Dart scrollable's contentOffset for assistive technologies and draws nothing itself. On iOS
@@ -165,14 +166,38 @@ FLUTTER_ASSERT_ARC
   return NSNotFound;
 }
 
+- (void)setContentOffsetFromFramework:(CGPoint)contentOffset {
+  BOOL wasUpdating = _isUpdatingContentOffsetFromFramework;
+  _isUpdatingContentOffsetFromFramework = YES;
+  [super setContentOffset:contentOffset animated:NO];
+  _isUpdatingContentOffsetFromFramework = wasUpdating;
+}
+
+- (void)setContentOffset:(CGPoint)contentOffset {
+  // Ignore UIKit-initiated offset updates; only the framework drives scrolling.
+  if (_isUpdatingContentOffsetFromFramework) {
+    [super setContentOffset:contentOffset];
+  }
+}
+
+- (void)setContentOffset:(CGPoint)contentOffset animated:(BOOL)animated {
+  // Ignore UIKit-initiated offset updates; only the framework drives scrolling.
+}
+
+- (void)scrollRectToVisible:(CGRect)rect animated:(BOOL)animated {
+  // Ignore UIKit-initiated scroll requests; only the framework drives scrolling.
+}
+
 - (void)scrollViewWillEndDragging:(UIScrollView*)scrollView
                      withVelocity:(CGPoint)velocity
               targetContentOffset:(inout CGPoint*)targetContentOffset {
-  _isDoingSystemScrolling = YES;
-}
-
-- (void)scrollViewDidEndDecelerating:(UIScrollView*)scrollView {
-  _isDoingSystemScrolling = NO;
+  // This scroll view is not hit-testable, so this is the iOS focus
+  // engine (Full Keyboard Access) scrolling to reveal the focused item.
+  // Cancel it: the framework scrolls the item into view instead (see
+  // -[SemanticsObject didUpdateFocusInContext:withAnimationCoordinator:]), and
+  // this scroll view follows the framework's scroll offset. Letting both
+  // scroll makes them fight, and the focus highlight ends up offscreen.
+  *targetContentOffset = scrollView.contentOffset;
 }
 
 @end
