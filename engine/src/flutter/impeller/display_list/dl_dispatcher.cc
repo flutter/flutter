@@ -944,11 +944,16 @@ absl::StatusOr<CanvasDlDispatcher> CanvasDlDispatcher::Create(
     bool has_root_backdrop_filter,
     flutter::DlBlendMode max_root_blend_mode,
     IRect32 cull_rect) {
+  const bool can_finish_on_external_target =
+      has_root_backdrop_filter &&
+      cull_rect == IRect32::MakeSize(render_target.GetRenderTargetSize()) &&
+      max_root_blend_mode <= Entity::kLastPipelineBlendMode &&
+      render_target.HasVerifiedExternalMSAA4();
   absl::StatusOr<Canvas> canvas = Canvas::Create(
       renderer, render_target, is_onscreen,
       has_root_backdrop_filter ||
           RequiresReadbackForBlends(renderer, max_root_blend_mode),
-      cull_rect);
+      cull_rect, can_finish_on_external_target);
   if (!canvas.ok()) {
     return canvas.status();
   }

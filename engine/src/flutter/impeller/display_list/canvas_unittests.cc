@@ -67,12 +67,14 @@ RenderTarget CreateTestRenderTarget(ContentContext& context,
 std::unique_ptr<Canvas> CreateTestCanvas(
     ContentContext& context,
     std::optional<Rect> cull_rect = std::nullopt,
-    bool requires_readback = false) {
+    bool requires_readback = false,
+    bool can_finish_on_external_target = false) {
   RenderTarget render_target = CreateTestRenderTarget(context);
 
   absl::StatusOr<Canvas> canvas =
       Canvas::Create(context, render_target, /*is_onscreen=*/false,
-                     /*requires_readback=*/requires_readback, cull_rect);
+                     /*requires_readback=*/requires_readback, cull_rect,
+                     can_finish_on_external_target);
   FML_CHECK(canvas.ok()) << canvas.status();
   return std::make_unique<Canvas>(std::move(*canvas));
 }
@@ -180,6 +182,68 @@ TEST_P(AiksTest, BackdropCountDownNormal) {
                     /*total_content_depth=*/1);
   canvas->Restore();
   EXPECT_FALSE(canvas->RequiresReadback());
+}
+
+TEST_P(AiksTest, LastExternalBackdropWithoutFramebufferFetch) {
+  auto& context = GetContentContext();
+  if (context.GetDeviceCapabilities().SupportsFramebufferFetch() ||
+      !context.GetDeviceCapabilities().SupportsOffscreenMSAA()) {
+    GTEST_SKIP() << "Requires offscreen MSAA without framebuffer fetch.";
+  }
+  const auto blur =
+      flutter::DlImageFilter::MakeBlur(4, 4, flutter::DlTileMode::kClamp);
+  const auto rect = Rect::MakeXYWH(0, 0, 50, 50);
+  for (const bool can_finish : {false, true}) {
+    auto canvas = CreateTestCanvas(context, std::nullopt,
+                                   /*requires_readback=*/true, can_finish);
+    canvas->SetBackdropData({}, 2);
+    canvas->DrawRect(rect, {.color = Color::Azure()});
+    canvas->SaveLayer({}, rect, blur.get(),
+                      ContentBoundsPromise::kContainsContents, 1);
+    canvas->Restore();
+    EXPECT_TRUE(canvas->RequiresReadback());
+    canvas->SaveLayer({}, rect, blur.get(),
+                      ContentBoundsPromise::kContainsContents, 1);
+    canvas->Restore();
+    EXPECT_EQ(!can_finish, canvas->RequiresReadback());
+    canvas->EndReplay();
+  }
+}
+
+TEST_P(AiksTest, BackdropGroupKeepsRootReadableAfterLastBackdropInput) {
+  auto& context = GetContentContext();
+  if (context.GetDeviceCapabilities().SupportsFramebufferFetch() ||
+      !context.GetDeviceCapabilities().SupportsOffscreenMSAA()) {
+    GTEST_SKIP() << "Requires offscreen MSAA without framebuffer fetch.";
+  }
+  auto canvas = CreateTestCanvas(context, std::nullopt,
+                                 /*requires_readback=*/true,
+                                 /*can_finish_on_external_target=*/true);
+  const auto rect = Rect::MakeXYWH(0, 0, 50, 50);
+  const auto blur =
+      flutter::DlImageFilter::MakeBlur(4, 4, flutter::DlTileMode::kClamp);
+  constexpr int64_t kSharedId = 7;
+  canvas->SetBackdropData(
+      {{kSharedId, {.backdrop_count = 2, .coverage_union = rect}}}, 3);
+  canvas->DrawRect(rect, {.color = Color::Azure()});
+  canvas->SaveLayer({}, rect, blur.get(),
+                    ContentBoundsPromise::kContainsContents, 1, false,
+                    kSharedId);
+  canvas->Restore();
+
+  // The independent filter captures the last backdrop input. The second
+  // grouped layer will still draw its children directly into the root pass.
+  canvas->SaveLayer({}, rect, blur.get(),
+                    ContentBoundsPromise::kContainsContents, 1);
+  canvas->Restore();
+  ASSERT_TRUE(canvas->RequiresReadback());
+  canvas->SaveLayer({}, rect, blur.get(),
+                    ContentBoundsPromise::kContainsContents, 1, false,
+                    kSharedId);
+  canvas->DrawRect(
+      rect, {.color = Color::Red(), .blend_mode = BlendMode::kDifference});
+  canvas->Restore();
+  canvas->EndReplay();
 }
 
 TEST_P(AiksTest, BackdropCountDownBackdropId) {
