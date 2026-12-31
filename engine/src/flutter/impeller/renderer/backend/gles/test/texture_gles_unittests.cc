@@ -18,6 +18,7 @@
 #include "impeller/renderer/backend/gles/proc_table_gles.h"
 #include "impeller/renderer/backend/gles/test/mock_gles.h"
 #include "impeller/renderer/blit_pass.h"
+#include "impeller/renderer/capabilities.h"
 #include "impeller/renderer/command_buffer.h"
 #include "impeller/renderer/command_queue.h"
 
@@ -25,6 +26,22 @@ namespace impeller::testing {
 
 using TextureGLESTest = PlaygroundTest;
 INSTANTIATE_OPENGLES_PLAYGROUND_SUITE(TextureGLESTest);
+
+TEST_P(TextureGLESTest, RejectsTexture3DAllocation) {
+  auto context = GetContext();
+  ASSERT_TRUE(context);
+  EXPECT_FALSE(context->GetCapabilities()->SupportsTexture3D());
+  EXPECT_EQ(context->GetCapabilities()->GetMaximumTexture3DSize(), 0u);
+
+  ScopedValidationDisable disable_validation;
+  EXPECT_FALSE(context->GetResourceAllocator()->CreateTexture(TextureDescriptor{
+      .storage_mode = StorageMode::kDevicePrivate,
+      .type = TextureType::kTexture3D,
+      .format = PixelFormat::kR8G8B8A8UNormInt,
+      .size = {2, 2},
+      .depth = 2,
+  }));
+}
 
 TEST_P(TextureGLESTest, CanSetSyncFence) {
   ContextGLES& context_gles = ContextGLES::Cast(*GetContext());

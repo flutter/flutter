@@ -120,6 +120,12 @@ class CapabilitiesGLES final
   // |Capabilities|
   bool SupportsTextureArrays() const override;
 
+  // |Capabilities|
+  bool SupportsTexture3D() const override;
+
+  // |Capabilities|
+  uint32_t GetMaximumTexture3DSize() const override;
+
   /// @brief Which vertex attribute formats beyond the OpenGL ES 2.0 floor this
   ///        context can consume, used to translate a `VertexAttributeFormat`
   ///        into its `glVertexAttribPointer` arguments.
