@@ -392,6 +392,96 @@ void main() {
       expect(target1, isNot(equals(target2)));
       expect(target1.hashCode, isNot(equals(target2.hashCode)));
     });
+
+    test('serializes, deserializes, and resolves per-BuildMode artifactsByMode and hostArtifactsByMode', () {
+      final target = ExtensionBuildTarget(
+        description: 'Mode-aware build target',
+        name: 'mode-aware-build',
+        outputDir: '{OUTPUT_DIR}/custom',
+        targetPlatform: 'embedder-arm64',
+        artifacts: const <ExtensionArtifact>{ExtensionArtifact('engine')},
+        artifactsByMode: const <BuildMode, Set<ExtensionArtifact>>{
+          BuildMode.debug: <ExtensionArtifact>{ExtensionArtifact('engine')},
+          BuildMode.release: <ExtensionArtifact>{
+            ExtensionArtifact('engine'),
+            ExtensionArtifact('gen_snapshot'),
+          },
+        },
+        hostArtifacts: const <ExtensionHostArtifact>{ExtensionHostArtifact('clang')},
+        hostArtifactsByMode: const <BuildMode, Set<ExtensionHostArtifact>>{
+          BuildMode.release: <ExtensionHostArtifact>{
+            ExtensionHostArtifact('clang'),
+            ExtensionHostArtifact('llvm-strip'),
+          },
+        },
+      );
+
+      expect(target.artifactsForMode(BuildMode.debug), const <ExtensionArtifact>{
+        ExtensionArtifact('engine'),
+      });
+      expect(target.artifactsForMode(BuildMode.release), const <ExtensionArtifact>{
+        ExtensionArtifact('engine'),
+        ExtensionArtifact('gen_snapshot'),
+      });
+      // Unspecified mode falls back to default artifacts.
+      expect(target.artifactsForMode(BuildMode.profile), const <ExtensionArtifact>{
+        ExtensionArtifact('engine'),
+      });
+      expect(target.hostArtifactsForMode(BuildMode.debug), const <ExtensionHostArtifact>{
+        ExtensionHostArtifact('clang'),
+      });
+      expect(target.hostArtifactsForMode(BuildMode.release), const <ExtensionHostArtifact>{
+        ExtensionHostArtifact('clang'),
+        ExtensionHostArtifact('llvm-strip'),
+      });
+
+      final Map<String, Object?> map = target.toMap();
+      expect(map[ExtensionBuildTarget.artifactsByModeKey], <String, List<String>>{
+        'debug': <String>['engine'],
+        'release': <String>['engine', 'gen_snapshot'],
+      });
+      expect(map[ExtensionBuildTarget.hostArtifactsByModeKey], <String, List<String>>{
+        'release': <String>['clang', 'llvm-strip'],
+      });
+
+      final parsed = ExtensionBuildTarget.fromJson(map);
+      expect(parsed, equals(target));
+      expect(parsed.hashCode, equals(target.hashCode));
+
+      // Omitted from toMap when empty.
+      final plainTarget = ExtensionBuildTarget(
+        description: 'Plain target',
+        name: 'plain-target',
+        outputDir: '{OUTPUT_DIR}/plain',
+      );
+      expect(plainTarget.toMap().containsKey(ExtensionBuildTarget.artifactsByModeKey), isFalse);
+      expect(plainTarget.toMap().containsKey(ExtensionBuildTarget.hostArtifactsByModeKey), isFalse);
+
+      // Invalid artifactsByMode payloads throw FormatException.
+      final validBase = <String, Object?>{
+        'description': 'Mode-aware build target',
+        'name': 'mode-aware-build',
+        'outputDir': '{OUTPUT_DIR}/custom',
+      };
+      for (final invalidMap in <Object?>[
+        'not-a-map',
+        <String, Object?>{
+          'invalid_mode': <String>['engine'],
+        },
+        <String, Object?>{'debug': 'not-a-list'},
+        <String, Object?>{
+          'debug': <Object?>[123],
+        },
+      ]) {
+        expect(
+          () => ExtensionBuildTarget.fromJson(<String, Object?>{
+            ...validBase,
+            ExtensionBuildTarget.artifactsByModeKey: invalidMap,
+          }),
+          throwsFormatException,
+        );
+      }
+    });
   });
 
   group('ExtensionAssembleTarget', () {

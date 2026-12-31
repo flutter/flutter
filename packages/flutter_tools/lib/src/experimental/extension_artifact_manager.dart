@@ -103,11 +103,21 @@ class ExtensionArtifactManager {
   /// concurrent artifact requests within the same process.
   final _inFlightDownloads = <String, Future<ResolvedExtensionArtifact>>{};
 
-  /// The current Flutter engine revision from the tool cache, or
-  /// [_defaultEngineVersion] (`'unknown'`) when the revision is empty.
+  /// The current Flutter content-aware engine hash from the tool cache
+  /// (`Cache.engineRevision`, matching `engineContentHash` in
+  /// `flutter --version --machine`), or [_defaultEngineVersion] (`'unknown'`)
+  /// when the revision is empty.
   String get _engineVersion {
     final String revision = _toolContext.cache.engineRevision.trim();
     return revision.isNotEmpty ? revision : _defaultEngineVersion;
+  }
+
+  /// The current Flutter engine Git commit SHA from
+  /// `FlutterVersion.engineRevision` (matching `engineRevision` in
+  /// `flutter --version --machine`), or `null` when unavailable or empty.
+  String? get _engineGitRevision {
+    final String revision = _toolContext.flutterVersion.engineRevision.trim();
+    return revision.isNotEmpty ? revision : null;
   }
 
   /// Returns the root shared content-addressed cache directory for tool extension artifacts.
@@ -151,14 +161,21 @@ class ExtensionArtifactManager {
   /// Queries active extensions implementing [ArtifactService] (or only the
   /// extension matching [extensionName] when specified) and ensures required
   /// artifacts for the current engine version, host platform, optional
-  /// [targetPlatforms], and optional [artifactNames] filter are resolved on
-  /// disk or downloaded and verified in the shared cache.
+  /// [targetPlatforms], optional [buildModes], and optional [artifactNames]
+  /// filter are resolved on disk or downloaded and verified in the shared
+  /// cache.
   ///
   /// When [artifactNames] is non-null, only artifacts whose
   /// [ArtifactDependency.name] is in [artifactNames] are resolved or downloaded
   /// (returning an empty map immediately without querying extensions when
   /// [artifactNames] is empty). When [targetPlatforms] is `null`, artifacts for
   /// all target platforms supported by each queried extension are requested.
+  /// When [buildModes] is `null`, artifacts for all build modes are requested.
+  ///
+  /// Dependencies returned by an extension are deduplicated by
+  /// `(name, normalizedTargetPlatform, buildMode)` so a logical artifact name
+  /// can be reused across distinct target platforms and build modes without
+  /// dropping variants during multi-target precaching.
   ///
   /// Returns a map from each resolved artifact's [ArtifactDependency.name] to
   /// its [ResolvedExtensionArtifact], or an empty map when tool extensions are
@@ -167,18 +184,26 @@ class ExtensionArtifactManager {
   ///
   /// When [extensionName] is specified (such as during a targeted `flutter build`
   /// or `flutter run`), any error thrown while querying
-  /// [ArtifactService.listRequiredArtifacts] exits via [ToolExit] (using the
-  /// extension's clean message for [ToolExtensionException]); when
-  /// [extensionName] is `null` (such as during aggregate `flutter precache`),
-  /// workspace member extensions are included during discovery, the error is
-  /// logged as a warning, and remaining extensions continue.
+  /// [ArtifactService.listRequiredArtifacts] fails fast via [ToolExit] (using
+  /// the extension's clean message for [ToolExtensionException]).
+  ///
+  /// When [extensionName] is `null` (such as during `flutter precache`),
+  /// workspace member extensions are included during discovery, and all active
+  /// extensions are processed before surfacing any [ToolExtensionException]
+  /// failures via [ToolExit] (as well as unexpected RPC/payload errors when
+  /// [failOnError] is `true`). When [failOnError] is `false`, unexpected
+  /// non-[ToolExtensionException] errors log a warning and remaining extensions
+  /// continue.
   /// Artifacts whose [ArtifactDependency.name] satisfies [isBuiltInArtifactName]
   /// log a warning and are skipped.
   ///
-  /// When [force] is `true`, existing cached remote artifacts are re-downloaded.
+  /// When [force] is `true`, existing cached remote artifacts are re-downloaded
+  /// and cached local zip archives are re-extracted.
   Future<Map<String, ResolvedExtensionArtifact>> ensureArtifactsDownloaded({
     Set<String>? artifactNames,
+    Set<BuildMode>? buildModes,
     String? extensionName,
+    bool failOnError = false,
     bool force = false,
     Set<String>? targetPlatforms,
   }) async {
@@ -187,13 +212,26 @@ class ExtensionArtifactManager {
       return const <String, ResolvedExtensionArtifact>{};
     }
     final ToolContext(:Logger logger, :OperatingSystemUtils os) = _toolContext;
+    final isTargeted = extensionName != null;
 
     try {
       await _extensionManager.ensureInitialized(
-        includeWorkspaceMembers: extensionName == null,
+        includeWorkspaceMembers: !isTargeted,
         requiredServices: const <String>{ArtifactService.serviceNamespace},
       );
+    } on ToolExit {
+      rethrow;
+    } on ToolExtensionException catch (e) {
+      final String detail = e.message.trim();
+      throwToolExit(
+        detail.isNotEmpty
+            ? 'Failed to initialize tool extensions for artifacts: $detail'
+            : 'Failed to initialize tool extensions for artifacts.',
+      );
     } on Object catch (e) {
+      if (isTargeted || failOnError) {
+        throwToolExit('Failed to initialize tool extensions for artifacts: $e');
+      }
       logger.printTrace('Failed to initialize extension manager for artifacts: $e');
       return const <String, ResolvedExtensionArtifact>{};
     }
@@ -211,8 +249,11 @@ class ExtensionArtifactManager {
 
     final HostPlatform currentHostPlatform = os.hostPlatform;
     final String engineVersion = _engineVersion;
+    final String? engineGitRevision = _engineGitRevision;
+    final queryErrors = <String>[];
 
     final resolvedArtifacts = <String, ResolvedExtensionArtifact>{};
+    final resolvedSpecificity = <String, int>{};
     for (final ext in artifactExtensions) {
       if (!ArtifactDependency.isValidSinglePathSegment(ext.extensionName)) {
         logger.printWarning(
@@ -222,25 +263,39 @@ class ExtensionArtifactManager {
       }
       final List<ArtifactDependency> dependencies = await _queryExtensionArtifacts(
         ext,
+        buildModes: buildModes,
         currentHostPlatform: currentHostPlatform,
+        engineGitRevision: engineGitRevision,
         engineVersion: engineVersion,
-        failOnError: extensionName != null,
+        failFast: isTargeted,
+        failOnUnexpectedError: isTargeted || failOnError,
         logger: logger,
+        recordedErrors: queryErrors,
         targetPlatforms: targetPlatforms,
       );
 
-      final seenForExtension = <String>{};
+      final seenForExtension = <(String, String?, BuildMode?)>{};
       for (final dep in dependencies) {
         if (!dep.matchesPlatforms(
           currentHostPlatform: currentHostPlatform,
           targetPlatforms: targetPlatforms,
+          buildModes: buildModes,
         )) {
           continue;
         }
-        if (!seenForExtension.add(dep.name)) {
+        final String? normalizedTargetPlatform = dep.targetPlatform != null
+            ? ArtifactDependency.normalizeTargetPlatform(dep.targetPlatform!)
+            : null;
+        if (!seenForExtension.add((dep.name, normalizedTargetPlatform, dep.buildMode))) {
+          final platformSuffix = dep.targetPlatform != null
+              ? ' for target platform "${dep.targetPlatform}"'
+              : '';
+          final modeSuffix = dep.buildMode != null
+              ? ' for build mode "${dep.buildMode!.cliName}"'
+              : '';
           logger.printWarning(
-            'Extension "${ext.extensionName}" declared duplicate artifact "${dep.name}"; '
-            'keeping the first declaration.',
+            'Extension "${ext.extensionName}" declared duplicate artifact "${dep.name}"'
+            '$platformSuffix$modeSuffix; keeping the first declaration.',
           );
           continue;
         }
@@ -255,9 +310,10 @@ class ExtensionArtifactManager {
           continue;
         }
         final ResolvedExtensionArtifact resolved = switch (dep) {
-          final LocalArtifactDependency localDep => _resolveLocalArtifact(
+          final LocalArtifactDependency localDep => await _resolveLocalArtifact(
             ext.extensionName,
             localDep,
+            force: force,
           ),
           final RemoteArtifactDependency remoteDep => await _ensureRemoteArtifactCached(
             ext.extensionName,
@@ -265,27 +321,79 @@ class ExtensionArtifactManager {
             force: force,
           ),
         };
-        resolvedArtifacts.putIfAbsent(dep.name, () => resolved);
+        final int specificity = _matchSpecificity(
+          dep,
+          normalizedTargetPlatform: normalizedTargetPlatform,
+          requestedTargetPlatforms: targetPlatforms,
+        );
+        final ResolvedExtensionArtifact? existing = resolvedArtifacts[dep.name];
+        if (existing == null) {
+          resolvedArtifacts[dep.name] = resolved;
+          resolvedSpecificity[dep.name] = specificity;
+        } else if (specificity > resolvedSpecificity[dep.name]!) {
+          resolvedArtifacts[dep.name] = ResolvedExtensionArtifact(
+            path: resolved.path,
+            downloaded: existing.downloaded || resolved.downloaded,
+            stampFile: resolved.stampFile,
+          );
+          resolvedSpecificity[dep.name] = specificity;
+        } else if (!existing.downloaded && resolved.downloaded) {
+          resolvedArtifacts[dep.name] = ResolvedExtensionArtifact(
+            path: existing.path,
+            downloaded: true,
+            stampFile: existing.stampFile,
+          );
+        }
       }
+    }
+    if (queryErrors.isNotEmpty) {
+      throwToolExit(queryErrors.join('\n'));
     }
     return resolvedArtifacts;
   }
 
+  static int _matchSpecificity(
+    ArtifactDependency dep, {
+    required String? normalizedTargetPlatform,
+    required Set<String>? requestedTargetPlatforms,
+  }) {
+    var score = 0;
+    if (normalizedTargetPlatform != null) {
+      final bool exactPlatformMatch =
+          requestedTargetPlatforms != null &&
+          requestedTargetPlatforms.any(
+            (String p) => ArtifactDependency.normalizeTargetPlatform(p) == normalizedTargetPlatform,
+          );
+      score += exactPlatformMatch ? 4 : 2;
+    }
+    if (dep.buildMode != null) {
+      score += 1;
+    }
+    return score;
+  }
+
   /// Queries [ext] over JSON-RPC via [ArtifactService.listRequiredArtifactsMethod]
   /// for the list of [ArtifactDependency] descriptors required for the given
-  /// [engineVersion], [currentHostPlatform], and optional [targetPlatforms].
+  /// [engineVersion] (content-aware engine hash), optional [engineGitRevision]
+  /// (engine Git commit SHA), [currentHostPlatform], optional [targetPlatforms],
+  /// and optional [buildModes].
   ///
-  /// When [ArtifactService.listRequiredArtifacts] fails (including a
-  /// [ToolExtensionException], RPC failure, or malformed payload), throws a
-  /// [ToolExit] if [failOnError] is `true`, or logs a warning and returns an
-  /// empty list otherwise so a single failing extension does not abort artifact
-  /// resolution for other extensions.
+  /// When [failFast] is `true`, throws a [ToolExit] immediately on any error.
+  /// Otherwise, records [ToolExtensionException] failures (and unexpected
+  /// errors when [failOnUnexpectedError] is `true`) in [recordedErrors] so
+  /// remaining extensions can still complete before [ensureArtifactsDownloaded]
+  /// exits via [ToolExit], and logs warnings for unexpected errors when
+  /// [failOnUnexpectedError] is `false`.
   Future<List<ArtifactDependency>> _queryExtensionArtifacts(
     ExtensionConnection ext, {
+    required Set<BuildMode>? buildModes,
     required HostPlatform currentHostPlatform,
+    required String? engineGitRevision,
     required String engineVersion,
-    required bool failOnError,
+    required bool failFast,
+    required bool failOnUnexpectedError,
     required Logger logger,
+    required List<String> recordedErrors,
     required Set<String>? targetPlatforms,
   }) async {
     try {
@@ -293,9 +401,12 @@ class ExtensionArtifactManager {
         ArtifactService.listRequiredArtifactsMethod,
         params: <String, Object?>{
           ArtifactService.engineVersionParam: engineVersion,
+          ArtifactService.engineGitRevisionParam: ?engineGitRevision,
           ArtifactService.hostPlatformParam: currentHostPlatform.cliName,
           if (targetPlatforms != null)
             ArtifactService.targetPlatformsParam: targetPlatforms.toList(),
+          if (buildModes != null)
+            ArtifactService.buildModesParam: buildModes.map((BuildMode m) => m.cliName).toList(),
         },
       );
       return ArtifactDependency.listFromJson(result);
@@ -304,32 +415,77 @@ class ExtensionArtifactManager {
       final message = detail.isNotEmpty
           ? 'Failed to query artifacts from extension (package:${ext.extensionName}): $detail'
           : 'Failed to query artifacts from extension (package:${ext.extensionName}).';
-      if (failOnError) {
+      if (failFast) {
         throwToolExit(message);
       }
-      logger.printWarning(message);
+      recordedErrors.add(message);
       return const <ArtifactDependency>[];
     } on Object catch (e) {
       final message = 'Failed to query artifacts from extension (package:${ext.extensionName}): $e';
-      if (failOnError) {
+      if (failFast) {
         throwToolExit(message);
       }
-      logger.printWarning(message);
+      if (failOnUnexpectedError) {
+        recordedErrors.add(message);
+      } else {
+        logger.printWarning(message);
+      }
       return const <ArtifactDependency>[];
     }
   }
 
-  /// Resolves a [LocalArtifactDependency] directly to its unpacked local
-  /// filesystem path after verifying that [LocalArtifactDependency.localUri]
-  /// (and optional [LocalArtifactDependency.stampUri]) exist on disk.
+  /// Resolves a [LocalArtifactDependency] on disk.
+  ///
+  /// For unpacked artifacts ([ArchiveFormat.none]), returns the normalized path
+  /// directly without touching the shared cache (ensuring execute permissions
+  /// on POSIX hosts when [LocalArtifactDependency.isExecutable] is `true`).
+  ///
+  /// For local `.zip` archives ([ArchiveFormat.zip]), computes the archive's
+  /// SHA-256 digest and extracts it into the shared content-addressed cache
+  /// under `<cacheDir>/<extensionName>/<sha256>/<dep.name>` with a `.sha256`
+  /// stamp file and POSIX `chmod +x` applied to declared
+  /// [LocalArtifactDependency.executables].
   ///
   /// Throws a [ToolExit] if [LocalArtifactDependency.localUri] or a non-null
-  /// [LocalArtifactDependency.stampUri] does not exist on disk.
-  ResolvedExtensionArtifact _resolveLocalArtifact(
+  /// [LocalArtifactDependency.stampUri] does not exist on disk, has an
+  /// unexpected entity type, or fails archive extraction or executable
+  /// validation.
+  Future<ResolvedExtensionArtifact> _resolveLocalArtifact(
     String extensionName,
-    LocalArtifactDependency dep,
-  ) {
-    final FileSystem fs = _toolContext.fs;
+    LocalArtifactDependency dep, {
+    required bool force,
+  }) async {
+    final ToolContext(:FileSystem fs, :OperatingSystemUtils os, :Platform platform) = _toolContext;
+    if (dep.isZipArchive) {
+      final String localPath = _fromLocalFileUri(
+        fs,
+        dep.localUri,
+        description: 'localUri for local artifact "${dep.name}" for extension "$extensionName"',
+      );
+      final String normalizedPath = fs.path.normalize(localPath);
+      final FileSystemEntityType entityType = fs.typeSync(normalizedPath);
+      if (entityType == FileSystemEntityType.directory) {
+        throwToolExit(
+          'Local zip artifact "${dep.name}" for extension "$extensionName" at "$localPath" '
+          'must be a file, not a directory.',
+        );
+      }
+      if (entityType != FileSystemEntityType.file) {
+        throwToolExit(
+          'Local artifact "${dep.name}" for extension "$extensionName" was not found at "$localPath".',
+        );
+      }
+      final File localZipFile = fs.file(normalizedPath);
+      final String contentSha = await _computeFileSha256(localZipFile, artifactName: dep.name);
+      return _ensureLocalZipExtracted(
+        extensionName,
+        dep,
+        localZipFile: localZipFile,
+        contentSha: contentSha,
+        force: force,
+      );
+    }
+
     File? stampFile;
     if (dep.stampUri case final Uri stampUri) {
       final String stampPath = _fromLocalFileUri(
@@ -357,7 +513,163 @@ class ExtensionArtifactManager {
         'Local artifact "${dep.name}" for extension "$extensionName" was not found at "$localPath".',
       );
     }
+    if (dep.isExecutable) {
+      if (entityType != FileSystemEntityType.file) {
+        throwToolExit(
+          'Executable local artifact "${dep.name}" for extension "$extensionName" at "$localPath" '
+          'must be a file, not a directory.',
+        );
+      }
+      final File localFile = fs.file(normalizedPath);
+      if (!platform.isWindows && (localFile.statSync().mode & _ownerExecuteModeBit) == 0) {
+        os.makeExecutable(localFile);
+      }
+    }
     return ResolvedExtensionArtifact(path: normalizedPath, stampFile: stampFile);
+  }
+
+  Future<String> _computeFileSha256(File file, {required String artifactName}) async {
+    final digestSink = AccumulatorSink<Digest>();
+    final ByteConversionSink hashSink = sha256.startChunkedConversion(digestSink);
+    try {
+      await file.openRead().forEach(hashSink.add);
+    } on FileSystemException catch (e) {
+      throwToolExit('Failed to read local artifact "$artifactName" from "${file.path}": $e');
+    } finally {
+      hashSink.close();
+    }
+    return digestSink.events.single.toString();
+  }
+
+  Future<String> _copyAndComputeFileSha256(
+    File sourceFile,
+    File destinationFile, {
+    required String artifactName,
+  }) async {
+    final digestSink = AccumulatorSink<Digest>();
+    final ByteConversionSink hashSink = sha256.startChunkedConversion(digestSink);
+    try {
+      final RandomAccessFile out = destinationFile.openSync(mode: FileMode.writeOnly);
+      try {
+        await for (final List<int> chunk in sourceFile.openRead()) {
+          out.writeFromSync(chunk);
+          hashSink.add(chunk);
+        }
+      } finally {
+        out.closeSync();
+      }
+    } on FileSystemException catch (e) {
+      throwToolExit('Failed to read local artifact "$artifactName" from "${sourceFile.path}": $e');
+    } finally {
+      hashSink.close();
+    }
+    return digestSink.events.single.toString();
+  }
+
+  Future<ResolvedExtensionArtifact> _ensureLocalZipExtracted(
+    String extensionName,
+    LocalArtifactDependency dep, {
+    required File localZipFile,
+    required String contentSha,
+    required bool force,
+  }) async {
+    final Directory destDir = artifactsCacheDirectory
+        .childDirectory(extensionName)
+        .childDirectory(contentSha);
+    final String destinationPath = destDir.fileSystem.path.join(destDir.path, dep.name);
+    if (_inFlightDownloads[destinationPath] case final Future<ResolvedExtensionArtifact> existing) {
+      return existing;
+    }
+
+    final ToolContext(:FileSystem fs, :Logger logger, :Platform platform) = _toolContext;
+    final Directory artifactDir = destDir.childDirectory(dep.name);
+    final File stampFile = destDir.childFile('.${dep.name}$_sha256StampSuffix');
+    final String expectedStamp = _expectedStampContent(
+      executables: dep.executables,
+      expectedSha: contentSha,
+    );
+    final resolved = ResolvedExtensionArtifact(path: artifactDir.path, stampFile: stampFile);
+
+    bool isCached() {
+      if (!_isExtractedZipCached(
+        artifactDir: artifactDir,
+        stampFile: stampFile,
+        expectedStamp: expectedStamp,
+      )) {
+        return false;
+      }
+      logger.printTrace(
+        'Local zip artifact "${dep.name}" for extension "$extensionName" already extracted.',
+      );
+      return true;
+    }
+
+    if (!force && isCached()) {
+      return resolved;
+    }
+
+    final Future<ResolvedExtensionArtifact> extractFuture = () async {
+      destDir.createSync(recursive: true);
+      final File lockFile = fs.file('${destDir.path}$_lockFileSuffix');
+      await fs.runLocked<void>(
+        lockPath: lockFile.path,
+        logger: logger,
+        platform: platform,
+        warningMessage:
+            'Waiting for another flutter command to finish extracting artifact "${dep.name}" '
+            'for extension "$extensionName"...',
+        scope: () async {
+          if (!force && isCached()) {
+            return;
+          }
+          final Directory stagingDir = destDir.createTempSync('.tmp_${dep.name}_');
+          final Status status = logger.startProgress(
+            'Extracting local artifact "${dep.name}" for extension "$extensionName"...',
+          );
+          try {
+            // Stage a private copy while re-computing SHA-256 so concurrent
+            // modifications to localZipFile cannot poison the content-addressed cache.
+            final File stagedZip = stagingDir.childFile('archive.zip');
+            final String stagedSha = await _copyAndComputeFileSha256(
+              localZipFile,
+              stagedZip,
+              artifactName: dep.name,
+            );
+            if (stagedSha != contentSha) {
+              throwToolExit(
+                'Local zip artifact "${dep.name}" for extension "$extensionName" at '
+                '"${localZipFile.path}" changed during extraction '
+                '(expected SHA-256 $contentSha, actual $stagedSha). '
+                'Retry once the archive is no longer being modified.',
+              );
+            }
+            _installExtractedZip(
+              artifactName: dep.name,
+              destDir: destDir,
+              executables: dep.executables,
+              expectedStamp: expectedStamp,
+              extensionName: extensionName,
+              sourceDescription: '${dep.localUri}',
+              stagingDir: stagingDir,
+              zipFile: stagedZip,
+            );
+          } finally {
+            status.stop();
+            if (stagingDir.existsSync()) {
+              stagingDir.deleteSync(recursive: true);
+            }
+          }
+        },
+      );
+      return resolved;
+    }();
+
+    _inFlightDownloads[destinationPath] = extractFuture;
+    try {
+      return await extractFuture;
+    } finally {
+      unawaited(_inFlightDownloads.remove(destinationPath));
+    }
   }
 
   String _fromLocalFileUri(FileSystem fs, Uri uri, {required String description}) {
@@ -401,7 +713,10 @@ class ExtensionArtifactManager {
     final Directory artifactDir = destDir.childDirectory(dep.name);
     final File stampFile = destDir.childFile('.${dep.name}$_sha256StampSuffix');
     final bool isZip = dep.isZipArchive;
-    final String expectedStamp = _expectedStampContent(dep, expectedSha);
+    final String expectedStamp = _expectedStampContent(
+      executables: dep.executables,
+      expectedSha: expectedSha,
+    );
     final resolved = ResolvedExtensionArtifact(
       path: isZip ? artifactDir.path : artifactFile.path,
       stampFile: isZip ? stampFile : null,
@@ -409,14 +724,11 @@ class ExtensionArtifactManager {
 
     bool isArtifactCached() {
       if (isZip) {
-        if (!artifactDir.existsSync() || !stampFile.existsSync()) {
-          return false;
-        }
-        try {
-          if (stampFile.readAsStringSync() != expectedStamp) {
-            return false;
-          }
-        } on FileSystemException {
+        if (!_isExtractedZipCached(
+          artifactDir: artifactDir,
+          stampFile: stampFile,
+          expectedStamp: expectedStamp,
+        )) {
           return false;
         }
       } else {
@@ -497,12 +809,30 @@ class ExtensionArtifactManager {
     }
   }
 
-  String _expectedStampContent(RemoteArtifactDependency dep, String expectedSha) {
-    if (dep.executables.isEmpty) {
+  static String _expectedStampContent({
+    required Set<String> executables,
+    required String expectedSha,
+  }) {
+    if (executables.isEmpty) {
       return expectedSha;
     }
-    final List<String> sortedExecutables = dep.executables.toList()..sort();
+    final List<String> sortedExecutables = executables.toList()..sort();
     return '$expectedSha\n${sortedExecutables.join('\n')}';
+  }
+
+  static bool _isExtractedZipCached({
+    required Directory artifactDir,
+    required File stampFile,
+    required String expectedStamp,
+  }) {
+    if (!artifactDir.existsSync() || !stampFile.existsSync()) {
+      return false;
+    }
+    try {
+      return stampFile.readAsStringSync() == expectedStamp;
+    } on FileSystemException {
+      return false;
+    }
   }
 
   /// Streams the artifact from [RemoteArtifactDependency.url] into [stagingFile]
@@ -564,46 +894,78 @@ Actual:   $actualDigest''');
     required Directory stagingDir,
     required File stagingFile,
   }) {
+    if (dep.isZipArchive) {
+      _installExtractedZip(
+        artifactName: dep.name,
+        destDir: destDir,
+        executables: dep.executables,
+        expectedStamp: _expectedStampContent(
+          executables: dep.executables,
+          expectedSha: dep.sha256.toLowerCase(),
+        ),
+        extensionName: extensionName,
+        sourceDescription: '${dep.url}',
+        stagingDir: stagingDir,
+        zipFile: stagingFile,
+      );
+      return;
+    }
     final ToolContext(:FileSystem fs, :OperatingSystemUtils os) = _toolContext;
     final String targetPath = fs.path.join(destDir.path, dep.name);
     final File stampFile = destDir.childFile('.${dep.name}$_sha256StampSuffix');
-    final FileSystemEntity stagedEntity;
-    File? stagingStamp;
-    if (dep.isZipArchive) {
-      final Directory extractedDir = stagingDir.childDirectory(_extractedDirName)
-        ..createSync(recursive: true);
-      try {
-        os.unzip(stagingFile, extractedDir);
-      } on ToolExit {
-        rethrow;
-      } on Object catch (e) {
-        throwToolExit('Failed to extract artifact "${dep.name}" from ${dep.url}: $e');
-      }
-      _applyArchiveExecutablePermissions(
-        dep: dep,
-        extensionName: extensionName,
-        extractedDir: extractedDir,
-        fs: fs,
-        os: os,
-      );
-      stagingStamp = stagingDir.childFile(_sha256StampSuffix)
-        ..writeAsStringSync(_expectedStampContent(dep, dep.sha256.toLowerCase()));
-      stagedEntity = extractedDir;
-    } else {
-      if (dep.isExecutable) {
-        os.makeExecutable(stagingFile);
-      }
-      stagedEntity = stagingFile;
+    if (dep.isExecutable) {
+      os.makeExecutable(stagingFile);
     }
     if (stampFile.existsSync()) {
       stampFile.deleteSync();
     }
-    if (dep.isZipArchive ||
-        fs.typeSync(targetPath, followLinks: false) != FileSystemEntityType.file) {
+    if (fs.typeSync(targetPath, followLinks: false) != FileSystemEntityType.file) {
       _deleteEntityIfExists(fs, targetPath);
     }
-    stagedEntity.renameSync(targetPath);
-    stagingStamp?.renameSync(stampFile.path);
+    stagingFile.renameSync(targetPath);
+  }
+
+  /// Extracts [zipFile] into a temporary directory under [stagingDir], applies
+  /// declared POSIX [executables] permissions, and atomically installs the
+  /// extracted directory and `.sha256` stamp file into [destDir].
+  void _installExtractedZip({
+    required String artifactName,
+    required Directory destDir,
+    required Set<String> executables,
+    required String expectedStamp,
+    required String extensionName,
+    required String sourceDescription,
+    required Directory stagingDir,
+    required File zipFile,
+  }) {
+    final ToolContext(:FileSystem fs, :OperatingSystemUtils os) = _toolContext;
+    final String targetPath = fs.path.join(destDir.path, artifactName);
+    final File stampFile = destDir.childFile('.$artifactName$_sha256StampSuffix');
+    final Directory extractedDir = stagingDir.childDirectory(_extractedDirName)
+      ..createSync(recursive: true);
+    try {
+      os.unzip(zipFile, extractedDir);
+    } on ToolExit {
+      rethrow;
+    } on Object catch (e) {
+      throwToolExit('Failed to extract artifact "$artifactName" from $sourceDescription: $e');
+    }
+    _applyArchiveExecutablePermissions(
+      artifactName: artifactName,
+      executables: executables,
+      extensionName: extensionName,
+      extractedDir: extractedDir,
+      fs: fs,
+      os: os,
+    );
+    final File stagingStamp = stagingDir.childFile(_sha256StampSuffix)
+      ..writeAsStringSync(expectedStamp);
+    if (stampFile.existsSync()) {
+      stampFile.deleteSync();
+    }
+    _deleteEntityIfExists(fs, targetPath);
+    extractedDir.renameSync(targetPath);
+    stagingStamp.renameSync(stampFile.path);
   }
 
   void _deleteEntityIfExists(FileSystem fs, String path) {
@@ -621,30 +983,31 @@ Actual:   $actualDigest''');
     }
   }
 
-  /// Validates every entry in [RemoteArtifactDependency.executables] within
-  /// [extractedDir] (rejecting missing files and symbolic links along any
-  /// directory or file segment) and marks each file executable.
+  /// Validates every entry in [executables] within [extractedDir] (rejecting
+  /// missing files and symbolic links along any directory or file segment) and
+  /// marks each file executable.
   void _applyArchiveExecutablePermissions({
-    required RemoteArtifactDependency dep,
+    required String artifactName,
+    required Set<String> executables,
     required String extensionName,
     required Directory extractedDir,
     required FileSystem fs,
     required OperatingSystemUtils os,
   }) {
-    for (final String relativePath in dep.executables) {
+    for (final relativePath in executables) {
       final List<String> segments = relativePath.split('/');
       String currentPath = extractedDir.path;
       for (var i = 0; i < segments.length - 1; i++) {
         currentPath = fs.path.join(currentPath, segments[i]);
         if (fs.isLinkSync(currentPath)) {
           throwToolExit(
-            'Executable "$relativePath" in artifact "${dep.name}" for extension '
+            'Executable "$relativePath" in artifact "$artifactName" for extension '
             '"$extensionName" traverses a symbolic link.',
           );
         }
         if (!fs.directory(currentPath).existsSync()) {
           throwToolExit(
-            'Executable "$relativePath" declared by artifact "${dep.name}" for extension '
+            'Executable "$relativePath" declared by artifact "$artifactName" for extension '
             '"$extensionName" was not found in the extracted archive.',
           );
         }
@@ -652,14 +1015,14 @@ Actual:   $actualDigest''');
       final String execPath = fs.path.join(currentPath, segments.last);
       if (fs.isLinkSync(execPath)) {
         throwToolExit(
-          'Executable "$relativePath" in artifact "${dep.name}" for extension '
+          'Executable "$relativePath" in artifact "$artifactName" for extension '
           '"$extensionName" must not be a symbolic link.',
         );
       }
       final File execFile = fs.file(execPath);
       if (!execFile.existsSync()) {
         throwToolExit(
-          'Executable "$relativePath" declared by artifact "${dep.name}" for extension '
+          'Executable "$relativePath" declared by artifact "$artifactName" for extension '
           '"$extensionName" was not found in the extracted archive.',
         );
       }

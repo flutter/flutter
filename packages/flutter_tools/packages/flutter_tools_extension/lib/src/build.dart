@@ -56,10 +56,27 @@ abstract base class BuildTarget {
 
   /// Engine artifacts required by this build target, resolved for [targetPlatform]
   /// and the active [BuildMode].
+  ///
+  /// Override [artifactsForMode] instead if the required artifact set varies by
+  /// [BuildMode] (for example, requesting `gen_snapshot` only in profile and
+  /// release builds).
   Set<ExtensionArtifact> get artifacts => const <ExtensionArtifact>{};
 
+  /// Returns the engine artifacts required by this build target for [mode].
+  ///
+  /// Defaults to [artifacts].
+  Set<ExtensionArtifact> artifactsForMode(BuildMode mode) => artifacts;
+
   /// Host-side build tool or library artifacts required by this build target.
+  ///
+  /// Override [hostArtifactsForMode] instead if the required host artifact set
+  /// varies by [BuildMode].
   Set<ExtensionHostArtifact> get hostArtifacts => const <ExtensionHostArtifact>{};
+
+  /// Returns the host artifacts required by this build target for [mode].
+  ///
+  /// Defaults to [hostArtifacts].
+  Set<ExtensionHostArtifact> hostArtifactsForMode(BuildMode mode) => hostArtifacts;
 
   /// Executes the build target, returning an [ExtensionBuildResult] on success
   /// or throwing a [ToolExtensionException] on failure.
@@ -178,19 +195,41 @@ abstract base class BuildService extends ToolExtensionService {
   Future<void> shutdown() async {}
 
   Future<List<Map<String, Object?>>> _getBuildTargetsRpc(Map<String, Object?> _) async {
-    return buildTargets
-        .map(
-          (BuildTarget target) => ExtensionBuildTarget(
-            artifacts: target.artifacts,
-            description: target.description,
-            hostArtifacts: target.hostArtifacts,
-            name: target.name,
-            outputDir: target.outputDir,
-            targetPlatform: target.targetPlatform,
-          ).toMap(),
-        )
-        .toList();
+    return buildTargets.map((BuildTarget target) {
+      final Set<ExtensionArtifact> defaultArtifacts = target.artifacts;
+      final artifactsByMode = <BuildMode, Set<ExtensionArtifact>>{
+        for (final BuildMode mode in BuildMode.values) mode: target.artifactsForMode(mode),
+      };
+      final bool hasModeSpecificArtifacts = artifactsByMode.values.any(
+        (Set<ExtensionArtifact> modeSet) => !_setsEqual(modeSet, defaultArtifacts),
+      );
+
+      final Set<ExtensionHostArtifact> defaultHostArtifacts = target.hostArtifacts;
+      final hostArtifactsByMode = <BuildMode, Set<ExtensionHostArtifact>>{
+        for (final BuildMode mode in BuildMode.values) mode: target.hostArtifactsForMode(mode),
+      };
+      final bool hasModeSpecificHostArtifacts = hostArtifactsByMode.values.any(
+        (Set<ExtensionHostArtifact> modeSet) => !_setsEqual(modeSet, defaultHostArtifacts),
+      );
+
+      return ExtensionBuildTarget(
+        artifacts: defaultArtifacts,
+        artifactsByMode: hasModeSpecificArtifacts
+            ? artifactsByMode
+            : const <BuildMode, Set<ExtensionArtifact>>{},
+        description: target.description,
+        hostArtifacts: defaultHostArtifacts,
+        hostArtifactsByMode: hasModeSpecificHostArtifacts
+            ? hostArtifactsByMode
+            : const <BuildMode, Set<ExtensionHostArtifact>>{},
+        name: target.name,
+        outputDir: target.outputDir,
+        targetPlatform: target.targetPlatform,
+      ).toMap();
+    }).toList();
   }
+
+  static bool _setsEqual<T>(Set<T> a, Set<T> b) => a.length == b.length && a.containsAll(b);
 
   Future<List<Map<String, Object?>>> _getAssembleTargetsRpc(Map<String, Object?> _) async {
     return assembleTargets

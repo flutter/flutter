@@ -5,6 +5,7 @@
 import 'package:collection/collection.dart';
 import 'package:meta/meta.dart';
 
+import 'build.dart';
 import 'json_utils.dart';
 
 /// Matches a single-segment lowercase ASCII alphanumeric identifier.
@@ -221,7 +222,7 @@ final class HostPlatform {
   String toString() => 'HostPlatform.$name';
 }
 
-/// Supported archive formats for [RemoteArtifactDependency].
+/// Supported archive formats for [ArtifactDependency].
 enum ArchiveFormat {
   /// A single file stored verbatim without extraction.
   none('none'),
@@ -250,7 +251,7 @@ enum ArchiveFormat {
 /// Representation of an artifact dependency required by a tool extension.
 @immutable
 sealed class ArtifactDependency {
-  ArtifactDependency({required this.name, this.hostPlatform, this.targetPlatform}) {
+  ArtifactDependency({required this.name, this.buildMode, this.hostPlatform, this.targetPlatform}) {
     if (!isValidSinglePathSegment(name)) {
       throw FormatException(
         'Invalid artifact dependency name (expected a single path segment): "$name"',
@@ -268,25 +269,40 @@ sealed class ArtifactDependency {
     required String sha256,
     required Uri url,
     ArchiveFormat? archiveFormat,
+    BuildMode? buildMode,
     Set<String> executables,
     HostPlatform? hostPlatform,
     bool isExecutable,
     String? targetPlatform,
   }) = RemoteArtifactDependency;
 
-  /// Creates a local [ArtifactDependency] that resolves directly to [localUri]
-  /// on the host filesystem without downloading or caching.
+  /// Creates a local [ArtifactDependency] that resolves to [localUri] on the
+  /// host filesystem without downloading from a remote server.
   ///
-  /// [localUri] must point to an unpacked file or directory on disk matching the
-  /// layout expected by build targets consuming [name]. Providing [stampUri] is
+  /// When [archiveFormat] is [ArchiveFormat.none] (the default), [localUri]
+  /// must point to an unpacked file or directory on disk matching the layout
+  /// expected by build targets consuming [name]. Providing [stampUri] is
   /// strongly recommended when [localUri] is a directory so `flutter assemble`
-  /// tracks only the stamp file instead of walking the directory tree.
+  /// tracks only the stamp file instead of walking the directory tree. Set
+  /// [isExecutable] to `true` to ensure a single-file binary has POSIX execute
+  /// permissions.
   ///
-  /// Throws a [FormatException] if [name], [localUri], or [stampUri] is invalid.
+  /// When [archiveFormat] is [ArchiveFormat.zip], [localUri] must point to a
+  /// `.zip` file on disk; the host extracts it into the content-addressed
+  /// extension artifact cache (keyed by the archive's SHA-256 digest), applies
+  /// `chmod +x` to any relative paths in [executables] on POSIX hosts, and
+  /// tracks staleness with a host-managed `.sha256` stamp file.
+  ///
+  /// Throws a [FormatException] if [name], [localUri], [stampUri],
+  /// [executables], or [isExecutable] is invalid.
   factory ArtifactDependency.local({
     required Uri localUri,
     required String name,
+    ArchiveFormat archiveFormat,
+    BuildMode? buildMode,
+    Set<String> executables,
     HostPlatform? hostPlatform,
+    bool isExecutable,
     Uri? stampUri,
     String? targetPlatform,
   }) = LocalArtifactDependency;
@@ -297,6 +313,8 @@ sealed class ArtifactDependency {
   /// Throws a [FormatException] if any required field is missing or invalid.
   factory ArtifactDependency.fromJson(Map<String, Object?> json) {
     final String name = json.requiredField<String>(nameKey);
+    final String? buildModeName = json.nullableField<String>(buildModeKey);
+    final BuildMode? buildMode = buildModeName != null ? _parseBuildMode(buildModeName) : null;
     final String? hostPlatformName = json.nullableField<String>(hostPlatformKey);
     final HostPlatform? hostPlatform = hostPlatformName != null
         ? HostPlatform.fromName(hostPlatformName)
@@ -315,6 +333,7 @@ sealed class ArtifactDependency {
           sha256: json.requiredField<String>(sha256Key),
           url: uri,
           archiveFormat: ArchiveFormat.fromName(json.requiredField<String>(archiveFormatKey)),
+          buildMode: buildMode,
           executables: json.stringIterable(executablesKey).toSet(),
           hostPlatform: hostPlatform,
           isExecutable: json.optionalField<bool>(isExecutableKey, defaultValue: false),
@@ -325,6 +344,10 @@ sealed class ArtifactDependency {
         final Uri localUri =
             Uri.tryParse(localUriStr) ??
             (throw FormatException('Invalid artifact dependency localUri: "$localUriStr"'));
+        final String? archiveFormatName = json.nullableField<String>(archiveFormatKey);
+        final ArchiveFormat archiveFormat = archiveFormatName != null
+            ? ArchiveFormat.fromName(archiveFormatName)
+            : ArchiveFormat.none;
         final String? stampUriStr = json.nullableField<String>(stampUriKey);
         final Uri? stampUri = stampUriStr != null
             ? (Uri.tryParse(stampUriStr) ??
@@ -333,12 +356,24 @@ sealed class ArtifactDependency {
         return LocalArtifactDependency(
           localUri: localUri,
           name: name,
+          archiveFormat: archiveFormat,
+          buildMode: buildMode,
+          executables: json.stringIterable(executablesKey).toSet(),
           hostPlatform: hostPlatform,
+          isExecutable: json.optionalField<bool>(isExecutableKey, defaultValue: false),
           stampUri: stampUri,
           targetPlatform: targetPlatform,
         );
       default:
         throw FormatException('Invalid artifact dependency type: "$type"');
+    }
+  }
+
+  static BuildMode _parseBuildMode(String value) {
+    try {
+      return BuildMode.fromCliName(value);
+    } on ArgumentError {
+      throw FormatException('Invalid artifact dependency buildMode: "$value"');
     }
   }
 
@@ -381,6 +416,34 @@ sealed class ArtifactDependency {
     return true;
   }
 
+  /// Validates [executables] and [isExecutable] consistency against [archiveFormat].
+  static void _validateExecutableOptions({
+    required String name,
+    required ArchiveFormat archiveFormat,
+    required Set<String> executables,
+    required bool isExecutable,
+  }) {
+    for (final entry in executables) {
+      if (!_isValidExecutableSubpath(entry)) {
+        throw FormatException('Invalid artifact dependency executable path: "$entry"');
+      }
+    }
+    if (archiveFormat == .none && executables.isNotEmpty) {
+      throw FormatException(
+        'Artifact dependency "$name" cannot specify "$executablesKey" when '
+        '"$archiveFormatKey" is "${ArchiveFormat.none.cliName}"; '
+        'use "$isExecutableKey" instead.',
+      );
+    }
+    if (archiveFormat != .none && isExecutable) {
+      throw FormatException(
+        'Artifact dependency "$name" cannot set "$isExecutableKey" to true when '
+        '"$archiveFormatKey" is "${archiveFormat.cliName}"; '
+        'use "$executablesKey" instead.',
+      );
+    }
+  }
+
   /// Discriminator value for [RemoteArtifactDependency].
   static const String remoteType = 'remote';
 
@@ -389,6 +452,9 @@ sealed class ArtifactDependency {
 
   /// Map key for [RemoteArtifactDependency.archiveFormat].
   static const String archiveFormatKey = 'archiveFormat';
+
+  /// Map key for [buildMode].
+  static const String buildModeKey = 'buildMode';
 
   /// Map key for [RemoteArtifactDependency.executables].
   static const String executablesKey = 'executables';
@@ -441,14 +507,21 @@ sealed class ArtifactDependency {
     ];
   }
 
-  /// The unique single-segment identifier of the artifact within the extension.
+  /// The single-segment logical identifier of the artifact within the extension.
   ///
   /// The host uses [name] as the local cache entry name and as the lookup key in
-  /// the `resolvedArtifacts` map passed to extension build targets. Names must
-  /// be unique across target platforms within the owning extension (include the
-  /// target platform in [name] when declaring per-target variants); if multiple
-  /// matching declarations share a [name], the host warns and keeps the first.
+  /// the `resolvedArtifacts` map passed to extension build targets. Logical
+  /// names may be reused across distinct [targetPlatform] and [buildMode]
+  /// variants within the same extension; if multiple matching declarations share
+  /// the same `(name, targetPlatform, buildMode)` tuple, the host warns and
+  /// keeps the first.
   final String name;
+
+  /// Optional build mode this artifact is intended for (for example,
+  /// [BuildMode.debug] or [BuildMode.release]).
+  ///
+  /// When `null`, the artifact applies to all build modes.
+  final BuildMode? buildMode;
 
   /// Optional host platform this artifact is intended for.
   final HostPlatform? hostPlatform;
@@ -462,7 +535,9 @@ sealed class ArtifactDependency {
   /// prefixes such as `'linux'` matching `'linux-x64'`).
   final String? targetPlatform;
 
-  static String _normalizeTargetPlatform(String platform) {
+  /// Normalizes a target platform identifier by mapping the `'macos'` OS alias
+  /// to `'darwin'` (including `'macos-<arch>'` -> `'darwin-<arch>'`).
+  static String normalizeTargetPlatform(String platform) {
     if (platform == _macosAlias) {
       return _darwinOsName;
     }
@@ -472,22 +547,33 @@ sealed class ArtifactDependency {
     return platform;
   }
 
-  /// Returns whether this artifact matches [currentHostPlatform] and optional
-  /// [targetPlatforms].
+  /// Returns whether this artifact matches [currentHostPlatform], optional
+  /// [targetPlatforms], and optional [buildModes].
   ///
   /// When [targetPlatforms] is provided and [targetPlatform] is non-null, a
   /// target platform matches if it equals [targetPlatform] or either is an
   /// `<os>` prefix of `<os>-<arch>` (e.g. `'linux'` matches `'linux-x64'`, and
   /// `'macos'` and `'darwin'` are treated as aliases). When [targetPlatforms]
   /// is empty, only target-agnostic artifacts (`targetPlatform == null`) match.
-  bool matchesPlatforms({required HostPlatform currentHostPlatform, Set<String>? targetPlatforms}) {
+  ///
+  /// When [buildModes] is provided and [buildMode] is non-null, the artifact
+  /// matches only if [buildModes] contains [buildMode]. When [buildModes] is
+  /// empty, only mode-agnostic artifacts (`buildMode == null`) match.
+  bool matchesPlatforms({
+    required HostPlatform currentHostPlatform,
+    Set<String>? targetPlatforms,
+    Set<BuildMode>? buildModes,
+  }) {
     if (hostPlatform != null && hostPlatform != currentHostPlatform) {
       return false;
     }
+    if (buildModes != null && buildMode != null && !buildModes.contains(buildMode)) {
+      return false;
+    }
     if (targetPlatforms != null && targetPlatform != null) {
-      final String depTarget = _normalizeTargetPlatform(targetPlatform!);
+      final String depTarget = normalizeTargetPlatform(targetPlatform!);
       return targetPlatforms.any((String p) {
-        final String requested = _normalizeTargetPlatform(p);
+        final String requested = normalizeTargetPlatform(p);
         return depTarget == requested ||
             depTarget.startsWith('$requested-') ||
             requested.startsWith('$depTarget-');
@@ -517,6 +603,7 @@ final class RemoteArtifactDependency extends ArtifactDependency {
     required this.sha256,
     required this.url,
     ArchiveFormat? archiveFormat,
+    super.buildMode,
     Set<String> executables = const <String>{},
     super.hostPlatform,
     this.isExecutable = false,
@@ -535,25 +622,12 @@ final class RemoteArtifactDependency extends ArtifactDependency {
         'Invalid artifact dependency URL (expected http/https with host): "$url"',
       );
     }
-    for (final String entry in this.executables) {
-      if (!ArtifactDependency._isValidExecutableSubpath(entry)) {
-        throw FormatException('Invalid artifact dependency executable path: "$entry"');
-      }
-    }
-    if (this.archiveFormat == .none && this.executables.isNotEmpty) {
-      throw FormatException(
-        'Artifact dependency "$name" cannot specify "${ArtifactDependency.executablesKey}" when '
-        '"${ArtifactDependency.archiveFormatKey}" is "${ArchiveFormat.none.cliName}"; '
-        'use "${ArtifactDependency.isExecutableKey}" instead.',
-      );
-    }
-    if (this.archiveFormat != .none && isExecutable) {
-      throw FormatException(
-        'Artifact dependency "$name" cannot set "${ArtifactDependency.isExecutableKey}" to true when '
-        '"${ArtifactDependency.archiveFormatKey}" is "${this.archiveFormat.cliName}"; '
-        'use "${ArtifactDependency.executablesKey}" instead.',
-      );
-    }
+    ArtifactDependency._validateExecutableOptions(
+      name: name,
+      archiveFormat: this.archiveFormat,
+      executables: this.executables,
+      isExecutable: isExecutable,
+    );
   }
 
   static const _setEquality = SetEquality<String>();
@@ -597,6 +671,7 @@ final class RemoteArtifactDependency extends ArtifactDependency {
     ArtifactDependency.archiveFormatKey: archiveFormat.cliName,
     if (executables.isNotEmpty) ArtifactDependency.executablesKey: executables.toList(),
     if (isExecutable) ArtifactDependency.isExecutableKey: isExecutable,
+    ArtifactDependency.buildModeKey: ?buildMode?.cliName,
     ArtifactDependency.hostPlatformKey: ?hostPlatform?.cliName,
     ArtifactDependency.targetPlatformKey: ?targetPlatform,
   };
@@ -611,6 +686,7 @@ final class RemoteArtifactDependency extends ArtifactDependency {
             other.archiveFormat == archiveFormat &&
             _setEquality.equals(other.executables, executables) &&
             other.isExecutable == isExecutable &&
+            other.buildMode == buildMode &&
             other.hostPlatform == hostPlatform &&
             other.targetPlatform == targetPlatform);
   }
@@ -623,6 +699,7 @@ final class RemoteArtifactDependency extends ArtifactDependency {
     archiveFormat,
     _setEquality.hash(executables),
     isExecutable,
+    buildMode,
     hostPlatform,
     targetPlatform,
   );
@@ -631,36 +708,60 @@ final class RemoteArtifactDependency extends ArtifactDependency {
   String toString() =>
       'RemoteArtifactDependency(name: $name, url: $url, sha256: $sha256, '
       'archiveFormat: ${archiveFormat.cliName}, executables: $executables, '
-      'isExecutable: $isExecutable, hostPlatform: $hostPlatform, '
-      'targetPlatform: $targetPlatform)';
+      'isExecutable: $isExecutable, buildMode: $buildMode, '
+      'hostPlatform: $hostPlatform, targetPlatform: $targetPlatform)';
 }
 
-/// A local [ArtifactDependency] that resolves directly to [localUri] on the
-/// host filesystem without downloading or caching.
+/// A local [ArtifactDependency] that resolves to [localUri] on the host
+/// filesystem without downloading from a remote server.
+///
+/// Supports both unpacked files/directories ([ArchiveFormat.none], default) and
+/// local `.zip` archive overrides ([ArchiveFormat.zip]) that are extracted into
+/// the content-addressed extension artifact cache with optional POSIX
+/// executable permissions ([executables] or [isExecutable]).
 @immutable
 final class LocalArtifactDependency extends ArtifactDependency {
   /// Creates a [LocalArtifactDependency].
   ///
-  /// [localUri] must be a valid `file:` URI pointing to an already-extracted
-  /// local artifact file or directory on disk matching the unpacked layout
-  /// expected by build targets consuming [name].
+  /// When [archiveFormat] is [ArchiveFormat.none] (the default), [localUri]
+  /// must be a valid `file:` URI pointing to an already-extracted local
+  /// artifact file or directory on disk matching the unpacked layout expected
+  /// by build targets consuming [name].
+  ///
+  /// When [archiveFormat] is [ArchiveFormat.zip], [localUri] must be a valid
+  /// `file:` URI pointing to a `.zip` archive file (not ending with `/`).
   ///
   /// [stampUri], when provided, must be a valid `file:` URI pointing to a stamp
-  /// file (not ending with `/`) whose contents change whenever the
-  /// directory-based local artifact is rebuilt. The build system compares the
-  /// stamp by content hash, so updating only its modification time has no effect.
+  /// file (not ending with `/`) whose contents change whenever a
+  /// directory-based local artifact is rebuilt. It cannot be combined with
+  /// [ArchiveFormat.zip], which uses host-managed `.sha256` extraction stamps.
   ///
-  /// Throws a [FormatException] if [name], [localUri], or [stampUri] is invalid.
+  /// Throws a [FormatException] if [name], [localUri], [stampUri],
+  /// [executables], or [isExecutable] is invalid.
   LocalArtifactDependency({
     required this.localUri,
     required super.name,
+    this.archiveFormat = ArchiveFormat.none,
+    super.buildMode,
+    Set<String> executables = const <String>{},
     super.hostPlatform,
+    this.isExecutable = false,
     this.stampUri,
     super.targetPlatform,
-  }) {
+  }) : executables = Set<String>.unmodifiable(executables) {
     if (!localUri.isValidFileUri && !localUri.isValidDirectoryUri) {
       throw FormatException(
         'Invalid artifact dependency localUri (expected absolute file: URI): "$localUri"',
+      );
+    }
+    if (archiveFormat == .zip && !localUri.isValidFileUri) {
+      throw FormatException(
+        'Local zip artifact dependency "$name" must use a file URI (not a directory): "$localUri"',
+      );
+    }
+    if (isExecutable && !localUri.isValidFileUri) {
+      throw FormatException(
+        'Executable local artifact dependency "$name" must use a file URI (not a directory): "$localUri"',
       );
     }
     if (stampUri != null && !stampUri!.isValidFileUri) {
@@ -668,21 +769,60 @@ final class LocalArtifactDependency extends ArtifactDependency {
         'Invalid artifact dependency stampUri (expected absolute file: URI): "$stampUri"',
       );
     }
+    if (archiveFormat == .zip && stampUri != null) {
+      throw FormatException(
+        'Local zip artifact dependency "$name" cannot specify "${ArtifactDependency.stampUriKey}"; '
+        'zip archives use host-managed extraction stamps.',
+      );
+    }
+    ArtifactDependency._validateExecutableOptions(
+      name: name,
+      archiveFormat: archiveFormat,
+      executables: this.executables,
+      isExecutable: isExecutable,
+    );
   }
 
-  /// The `file:` URI of the local artifact file or directory on the host.
+  static const _setEquality = SetEquality<String>();
+
+  /// The archive format of the local artifact (defaults to [ArchiveFormat.none]).
+  final ArchiveFormat archiveFormat;
+
+  /// Relative in-tree POSIX file paths within an extracted local `.zip` archive
+  /// that must be marked executable (`chmod +x`) on POSIX hosts after
+  /// extraction (for example, `const <String>{'gen_snapshot'}`).
+  ///
+  /// Entries must stay strictly within the extracted directory (rejecting
+  /// `'.'`, `'..'`, absolute paths, and symlinks). For single-file local
+  /// binaries ([ArchiveFormat.none]), set [isExecutable] instead.
+  final Set<String> executables;
+
+  /// Whether a single-file local artifact ([ArchiveFormat.none]) must be marked
+  /// executable (`chmod +x`) on POSIX hosts.
+  final bool isExecutable;
+
+  /// The `file:` URI of the local artifact file, directory, or `.zip` archive
+  /// on the host.
   final Uri localUri;
 
   /// Optional `file:` URI of a stamp file used to track staleness for
   /// directory-based local artifacts.
   final Uri? stampUri;
 
+  /// Whether this local artifact is a `.zip` archive that must be extracted
+  /// into a directory.
+  bool get isZipArchive => archiveFormat == .zip;
+
   @override
   Map<String, Object?> toMap() => <String, Object?>{
     ArtifactDependency.typeKey: ArtifactDependency.localType,
     ArtifactDependency.nameKey: name,
     ArtifactDependency.localUriKey: localUri.toString(),
+    if (archiveFormat != .none) ArtifactDependency.archiveFormatKey: archiveFormat.cliName,
+    if (executables.isNotEmpty) ArtifactDependency.executablesKey: executables.toList(),
+    if (isExecutable) ArtifactDependency.isExecutableKey: isExecutable,
     ArtifactDependency.stampUriKey: ?stampUri?.toString(),
+    ArtifactDependency.buildModeKey: ?buildMode?.cliName,
     ArtifactDependency.hostPlatformKey: ?hostPlatform?.cliName,
     ArtifactDependency.targetPlatformKey: ?targetPlatform,
   };
@@ -693,16 +833,32 @@ final class LocalArtifactDependency extends ArtifactDependency {
         (other is LocalArtifactDependency &&
             other.name == name &&
             other.localUri == localUri &&
+            other.archiveFormat == archiveFormat &&
+            _setEquality.equals(other.executables, executables) &&
+            other.isExecutable == isExecutable &&
             other.stampUri == stampUri &&
+            other.buildMode == buildMode &&
             other.hostPlatform == hostPlatform &&
             other.targetPlatform == targetPlatform);
   }
 
   @override
-  int get hashCode => Object.hash(name, localUri, stampUri, hostPlatform, targetPlatform);
+  int get hashCode => Object.hash(
+    name,
+    localUri,
+    archiveFormat,
+    _setEquality.hash(executables),
+    isExecutable,
+    stampUri,
+    buildMode,
+    hostPlatform,
+    targetPlatform,
+  );
 
   @override
   String toString() =>
-      'LocalArtifactDependency(name: $name, localUri: $localUri, stampUri: $stampUri, '
-      'hostPlatform: $hostPlatform, targetPlatform: $targetPlatform)';
+      'LocalArtifactDependency(name: $name, localUri: $localUri, '
+      'archiveFormat: ${archiveFormat.cliName}, executables: $executables, '
+      'isExecutable: $isExecutable, stampUri: $stampUri, '
+      'buildMode: $buildMode, hostPlatform: $hostPlatform, targetPlatform: $targetPlatform)';
 }

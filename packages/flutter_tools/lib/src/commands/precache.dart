@@ -2,6 +2,8 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+import 'package:flutter_tools_core/flutter_tools_core.dart' show ArtifactDependency;
+
 import '../base/common.dart';
 import '../base/logger.dart';
 import '../base/os.dart';
@@ -10,6 +12,7 @@ import '../cache.dart';
 import '../experimental/extension_artifact_manager.dart';
 import '../features.dart';
 import '../runner/flutter_command.dart';
+import '../runner/flutter_command_runner.dart' show FlutterGlobalOptions;
 
 /// The flutter precache command allows downloading of cache artifacts without
 /// the use of device/artifact autodetection.
@@ -86,6 +89,20 @@ class PrecacheCommand extends FlutterCommand<FlutterCommandContext> {
       help: 'Override the architecture of host artifacts to precache.',
       hide: !verboseHelp,
     );
+    final bool hideExtensionOptions = !verboseHelp && !context.featureFlags.isToolExtensionsEnabled;
+    argParser.addFlag(
+      'extension-artifacts',
+      help: 'Precache artifacts for active tool extensions.',
+      hide: hideExtensionOptions,
+    );
+    argParser.addMultiOption(
+      'extension-target-platform',
+      valueHelp: 'platform',
+      help:
+          'Precache tool extension artifacts for the specified target platform(s) '
+          '(for example, "linux-arm64"). Implies --extension-artifacts.',
+      hide: hideExtensionOptions,
+    );
   }
 
   final ExtensionArtifactManager? _extensionArtifactManager;
@@ -151,6 +168,22 @@ class PrecacheCommand extends FlutterCommand<FlutterCommandContext> {
       }
     });
 
+    final bool extensionsExplicitlyDisabled =
+        argResults!.wasParsed('extension-artifacts') && !boolArg('extension-artifacts');
+    final List<String> rawExtensionPlatforms = stringsArg('extension-target-platform');
+    if (extensionsExplicitlyDisabled && rawExtensionPlatforms.isNotEmpty) {
+      throwToolExit('--extension-target-platform requires --extension-artifacts');
+    }
+    for (final rawPlatform in rawExtensionPlatforms) {
+      final String trimmed = rawPlatform.trim();
+      if (!ArtifactDependency.isValidSinglePathSegment(trimmed)) {
+        throwToolExit(
+          'Invalid value "$rawPlatform" for --extension-target-platform: '
+          'expected a single path segment.',
+        );
+      }
+    }
+
     return super.validateCommand();
   }
 
@@ -162,16 +195,45 @@ class PrecacheCommand extends FlutterCommand<FlutterCommandContext> {
       :Logger logger,
       :Platform platform,
     ) = context;
+    final bool extensionsParsed = argResults!.wasParsed('extension-artifacts');
+    final bool extensionsFlag = boolArg('extension-artifacts');
+    final bool extensionsExplicitlyDisabled = extensionsParsed && !extensionsFlag;
+    final globalExtensionsDisabled = globalResults?[FlutterGlobalOptions.kExtensionsFlag] == false;
+    final explicitExtensionPlatforms = <String>{
+      for (final String targetPlatform in stringsArg('extension-target-platform'))
+        targetPlatform.trim(),
+    };
+    final bool explicitlyRequestedExtensions =
+        (extensionsParsed && extensionsFlag) || explicitExtensionPlatforms.isNotEmpty;
+
+    if (explicitlyRequestedExtensions && globalExtensionsDisabled) {
+      throwToolExit(
+        'Cannot precache extension artifacts when tool extensions are disabled via '
+        '"--no-${FlutterGlobalOptions.kExtensionsFlag}".',
+      );
+    }
+    if (explicitlyRequestedExtensions &&
+        (!featureFlags.isToolExtensionsEnabled || _extensionArtifactManager == null)) {
+      throwToolExit(
+        'Tool extensions are not enabled. Enable them with '
+        '"flutter config --enable-tool-extensions".',
+      );
+    }
+
     // Re-lock the cache.
     if (platform.environment['FLUTTER_ALREADY_LOCKED'] != 'true') {
       await cache.lock();
     }
     final bool force = boolArg('force');
-    if (force) {
+    final bool includeAllPlatforms = boolArg('all-platforms');
+    final Set<String> explicitlyEnabled = _explicitArtifactSelections();
+    final bool extensionsOnly =
+        explicitlyRequestedExtensions && !includeAllPlatforms && explicitlyEnabled.isEmpty;
+
+    if (force && !extensionsOnly) {
       cache.clearStampFiles();
     }
 
-    final bool includeAllPlatforms = boolArg('all-platforms');
     if (includeAllPlatforms) {
       cache.includeAllPlatforms = true;
     }
@@ -191,35 +253,46 @@ class PrecacheCommand extends FlutterCommand<FlutterCommandContext> {
       }
       cache.osUtils.hostPlatformOverride = overridePlatform;
     }
-    final Set<String> explicitlyEnabled = _explicitArtifactSelections();
-    cache.platformOverrideArtifacts = explicitlyEnabled;
 
-    // If the user did not provide any artifact flags, then download
-    // all artifacts that correspond to an enabled platform.
-    final bool downloadDefaultArtifacts = explicitlyEnabled.isEmpty;
     final Map<String, String> umbrellaForArtifact = _umbrellaForArtifactMap();
     final requiredArtifacts = <DevelopmentArtifact>{};
-    for (final DevelopmentArtifact artifact in DevelopmentArtifact.values) {
-      if (artifact.feature != null && !featureFlags.isEnabled(artifact.feature!)) {
-        continue;
-      }
+    final bool downloadDefaultArtifacts = explicitlyEnabled.isEmpty && !extensionsOnly;
+    final bool cacheUpToDate;
+    if (extensionsOnly) {
+      cacheUpToDate = true;
+    } else {
+      cache.platformOverrideArtifacts = explicitlyEnabled;
 
-      final String argumentName = umbrellaForArtifact[artifact.name] ?? artifact.name;
-      if (includeAllPlatforms || boolArg(argumentName) || downloadDefaultArtifacts) {
-        requiredArtifacts.add(artifact);
+      // If the user did not provide any artifact flags, then download
+      // all artifacts that correspond to an enabled platform.
+      for (final DevelopmentArtifact artifact in DevelopmentArtifact.values) {
+        if (artifact.feature != null && !featureFlags.isEnabled(artifact.feature!)) {
+          continue;
+        }
+
+        final String argumentName = umbrellaForArtifact[artifact.name] ?? artifact.name;
+        if (includeAllPlatforms || boolArg(argumentName) || downloadDefaultArtifacts) {
+          requiredArtifacts.add(artifact);
+        }
+      }
+      cacheUpToDate = await cache.isUpToDate();
+      if (!cacheUpToDate) {
+        await cache.updateAll(requiredArtifacts);
       }
     }
-    final bool cacheUpToDate = await cache.isUpToDate();
-    if (!cacheUpToDate) {
-      await cache.updateAll(requiredArtifacts);
-    }
+
     var downloadedExtensionArtifacts = false;
-    if (_extensionArtifactManager != null) {
+    if (_extensionArtifactManager != null &&
+        !extensionsExplicitlyDisabled &&
+        !globalExtensionsDisabled) {
       final Set<String>? targetPlatforms;
-      if (includeAllPlatforms || downloadDefaultArtifacts) {
+      if (explicitExtensionPlatforms.isNotEmpty) {
+        targetPlatforms = explicitExtensionPlatforms;
+      } else if (explicitlyRequestedExtensions || includeAllPlatforms || downloadDefaultArtifacts) {
         // Built-in DevelopmentArtifact flags do not enumerate out-of-tree extension
-        // target platforms, so pass null on default or --all-platforms runs to let
-        // active extensions precache their own target platforms for this host.
+        // target platforms, so pass null on default, --all-platforms, or
+        // --extension-artifacts runs to let active extensions precache their own
+        // target platforms for this host.
         targetPlatforms = null;
       } else {
         targetPlatforms = <String>{
@@ -234,7 +307,11 @@ class PrecacheCommand extends FlutterCommand<FlutterCommandContext> {
       }
       if (targetPlatforms == null || targetPlatforms.isNotEmpty) {
         final Map<String, ResolvedExtensionArtifact> resolved = await _extensionArtifactManager
-            .ensureArtifactsDownloaded(targetPlatforms: targetPlatforms, force: force);
+            .ensureArtifactsDownloaded(
+              failOnError: explicitlyRequestedExtensions,
+              force: force,
+              targetPlatforms: targetPlatforms,
+            );
         downloadedExtensionArtifacts = resolved.values.any(
           (ResolvedExtensionArtifact artifact) => artifact.downloaded,
         );

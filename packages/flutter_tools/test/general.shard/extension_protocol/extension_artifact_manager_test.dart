@@ -22,6 +22,7 @@ import 'package:flutter_tools/src/experimental/extension_artifact_manager.dart';
 import 'package:flutter_tools/src/experimental/extension_discovery.dart';
 import 'package:flutter_tools/src/experimental/extension_manager.dart';
 import 'package:flutter_tools/src/features.dart';
+import 'package:flutter_tools/src/version.dart';
 import 'package:flutter_tools_core/flutter_tools_core.dart';
 import 'package:flutter_tools_extension/flutter_tools_extension.dart';
 import 'package:flutter_tools_extension_linux_prototype/flutter_tools_extension_linux_prototype.dart';
@@ -36,23 +37,38 @@ import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart';
 
 final class _FakeArtifactService extends ArtifactService {
-  _FakeArtifactService(this.artifacts, {this.targetPlatformsObserver});
+  _FakeArtifactService(
+    this.artifacts, {
+    this.targetPlatformsObserver,
+    this.buildModesObserver,
+    this.engineVersionsObserver,
+  });
 
   final List<ArtifactDependency> artifacts;
   final SendPort? targetPlatformsObserver;
+  final SendPort? buildModesObserver;
+  final SendPort? engineVersionsObserver;
 
   @override
   Future<List<ArtifactDependency>> listRequiredArtifacts({
     required String engineVersion,
     required HostPlatform hostPlatform,
     Set<String>? targetPlatforms,
+    Set<BuildMode>? buildModes,
+    String? engineGitRevision,
   }) async {
     targetPlatformsObserver?.send(targetPlatforms?.toList());
+    buildModesObserver?.send(buildModes?.map((BuildMode m) => m.cliName).toList());
+    engineVersionsObserver?.send(<String, String?>{
+      'engineVersion': engineVersion,
+      'engineGitRevision': engineGitRevision,
+    });
     return <ArtifactDependency>[
       for (final ArtifactDependency artifact in artifacts)
         if (artifact.matchesPlatforms(
           currentHostPlatform: hostPlatform,
           targetPlatforms: targetPlatforms,
+          buildModes: buildModes,
         ))
           artifact,
     ];
@@ -69,6 +85,8 @@ final class _ThrowingArtifactService extends ArtifactService {
     required String engineVersion,
     required HostPlatform hostPlatform,
     Set<String>? targetPlatforms,
+    Set<BuildMode>? buildModes,
+    String? engineGitRevision,
   }) async {
     throw ToolExtensionException(errorMessage);
   }
@@ -76,6 +94,8 @@ final class _ThrowingArtifactService extends ArtifactService {
 
 ExtensionEntryPoint _createArtifactEntryPoint({
   List<ArtifactDependency> artifacts = const <ArtifactDependency>[],
+  SendPort? buildModesObserver,
+  SendPort? engineVersionsObserver,
   String extensionName = 'custom_ext',
   List<ToolExtensionService>? services,
   Set<String>? supportedPlatforms = const <String>{'linux'},
@@ -86,7 +106,12 @@ ExtensionEntryPoint _createArtifactEntryPoint({
       sendPort,
       services ??
           <ToolExtensionService>[
-            _FakeArtifactService(artifacts, targetPlatformsObserver: targetPlatformsObserver),
+            _FakeArtifactService(
+              artifacts,
+              buildModesObserver: buildModesObserver,
+              engineVersionsObserver: engineVersionsObserver,
+              targetPlatformsObserver: targetPlatformsObserver,
+            ),
           ],
       extensionName: extensionName,
       supportedPlatforms: supportedPlatforms,
@@ -98,6 +123,7 @@ ArtifactDependency _remoteArtifact(
   String name,
   String sha256, {
   ArchiveFormat? archiveFormat,
+  BuildMode? buildMode,
   Set<String> executables = const <String>{},
   HostPlatform? hostPlatform = HostPlatform.linux_x64,
   bool isExecutable = false,
@@ -105,6 +131,7 @@ ArtifactDependency _remoteArtifact(
   String? url,
 }) => ArtifactDependency.remote(
   archiveFormat: archiveFormat,
+  buildMode: buildMode,
   executables: executables,
   hostPlatform: hostPlatform,
   isExecutable: isExecutable,
@@ -128,12 +155,15 @@ void main() {
 
     ({ExtensionArtifactManager artifactManager, ExtensionManager manager}) createHarness({
       List<ArtifactDependency>? artifacts,
+      SendPort? buildModesObserver,
       Cache? cache,
       Directory? cacheDir,
+      SendPort? engineVersionsObserver,
       List<ExtensionEntryPoint>? entryPoints,
       String extensionName = 'custom_ext',
       FeatureFlags? featureFlags,
       FileSystem? fileSystem,
+      FlutterVersion? flutterVersion,
       HttpClient? httpClient,
       FeatureFlags? managerFeatureFlags,
       OperatingSystemUtils? os,
@@ -148,6 +178,8 @@ void main() {
           <ExtensionEntryPoint>[
             _createArtifactEntryPoint(
               artifacts: artifacts ?? const <ArtifactDependency>[],
+              buildModesObserver: buildModesObserver,
+              engineVersionsObserver: engineVersionsObserver,
               extensionName: extensionName,
               services: services,
               targetPlatformsObserver: targetPlatformsObserver,
@@ -155,6 +187,7 @@ void main() {
           ];
       final toolContext = FakeToolContext(
         cache: cache,
+        flutterVersion: flutterVersion,
         fs: fileSystem ?? fs,
         logger: logger,
         os: os ?? osUtils,
@@ -289,6 +322,113 @@ void main() {
       expect(await artifactManager.ensureArtifactsDownloaded(extensionName: 'my_ext'), isEmpty);
       expect(manager.lastIncludeWorkspaceMembers, isFalse);
       expect(manager.lastRequiredServices, const <String>{ArtifactService.serviceNamespace});
+    });
+
+    test('propagates ensureInitialized failures when failOnError is true, targeted, or error is ToolExit/ToolExtensionException', () async {
+      ExtensionArtifactManager managerWithInitError(void Function() onInit) {
+        return ExtensionArtifactManager(
+          extensionManager: _ThrowingInitExtensionManager(onInit),
+          featureFlags: TestFeatureFlags(isToolExtensionsEnabled: true),
+          toolContext: FakeToolContext(fs: fs, logger: logger, os: osUtils),
+        );
+      }
+
+      // Unexpected initialization error degrades gracefully on default aggregate precache,
+      // but fails with ToolExit when failOnError is true or when targeted.
+      final ExtensionArtifactManager unexpectedErrManager = managerWithInitError(
+        () => throw StateError('broken package config'),
+      );
+      expect(await unexpectedErrManager.ensureArtifactsDownloaded(), isEmpty);
+      await expectLater(
+        unexpectedErrManager.ensureArtifactsDownloaded(failOnError: true),
+        throwsA(
+          isA<ToolExit>().having(
+            (ToolExit e) => e.message,
+            'message',
+            contains(
+              'Failed to initialize tool extensions for artifacts: '
+              'Bad state: broken package config',
+            ),
+          ),
+        ),
+      );
+      await expectLater(
+        unexpectedErrManager.ensureArtifactsDownloaded(extensionName: 'my_ext'),
+        throwsA(
+          isA<ToolExit>().having(
+            (ToolExit e) => e.message,
+            'message',
+            contains(
+              'Failed to initialize tool extensions for artifacts: '
+              'Bad state: broken package config',
+            ),
+          ),
+        ),
+      );
+
+      // ToolExtensionException and ToolExit always propagate even when failOnError is false.
+      final ExtensionArtifactManager domainErrManager = managerWithInitError(
+        () => throw const ToolExtensionException('extension startup failed'),
+      );
+      await expectLater(
+        domainErrManager.ensureArtifactsDownloaded(),
+        throwsA(
+          isA<ToolExit>().having(
+            (ToolExit e) => e.message,
+            'message',
+            'Failed to initialize tool extensions for artifacts: extension startup failed',
+          ),
+        ),
+      );
+
+      final ExtensionArtifactManager toolExitManager = managerWithInitError(
+        () => throwToolExit('fatal extension init failure', exitCode: 2),
+      );
+      await expectLater(
+        toolExitManager.ensureArtifactsDownloaded(),
+        throwsA(
+          isA<ToolExit>()
+              .having((ToolExit e) => e.message, 'message', 'fatal extension init failure')
+              .having((ToolExit e) => e.exitCode, 'exitCode', 2),
+        ),
+      );
+    });
+
+    test('passes both Cache.engineRevision as engineVersion and FlutterVersion.engineRevision as engineGitRevision', () async {
+      const contentHash = 'acceb75c6721eb600961771666b0c830499b127e';
+      const gitCommitSha = '27a5b50c6cc7e0150c5ee63e62bf2bf8c7e80a97';
+      final versionsPort = ReceivePort();
+      addTearDown(versionsPort.close);
+
+      final ExtensionArtifactManager artifactManager = createHarness(
+        cache: FakeCache(engineRevision: contentHash, fileSystem: fs),
+        engineVersionsObserver: versionsPort.sendPort,
+        flutterVersion: FakeFlutterVersion(
+          engineContentHash: contentHash,
+          engineRevision: gitCommitSha,
+        ),
+      ).artifactManager;
+
+      await artifactManager.ensureArtifactsDownloaded();
+      expect(await versionsPort.first, <String, String?>{
+        'engineVersion': contentHash,
+        'engineGitRevision': gitCommitSha,
+      });
+
+      // Empty revisions fall back to 'unknown' for engineVersion and omit engineGitRevision.
+      final emptyVersionsPort = ReceivePort();
+      addTearDown(emptyVersionsPort.close);
+      final ExtensionArtifactManager emptyVersionManager = createHarness(
+        cache: FakeCache(engineRevision: '   ', fileSystem: fs),
+        engineVersionsObserver: emptyVersionsPort.sendPort,
+        flutterVersion: FakeFlutterVersion(engineRevision: '   '),
+      ).artifactManager;
+
+      await emptyVersionManager.ensureArtifactsDownloaded();
+      expect(await emptyVersionsPort.first, <String, String?>{
+        'engineVersion': 'unknown',
+        'engineGitRevision': null,
+      });
     });
 
     test('downloads and verifies artifact by SHA-256 into content-addressed cache and skips on cache hit', () async {
@@ -811,56 +951,178 @@ void main() {
       );
     });
 
+    test('deduplicates by (name, targetPlatform, buildMode) so same name downloads across architectures and modes without warning', () async {
+      final List<int> x64Debug = utf8.encode('x64 debug payload');
+      final x64DebugSha = sha256.convert(x64Debug).toString();
+      final List<int> arm64Debug = utf8.encode('arm64 debug payload');
+      final arm64DebugSha = sha256.convert(arm64Debug).toString();
+      final List<int> arm64Release = utf8.encode('arm64 release payload');
+      final arm64ReleaseSha = sha256.convert(arm64Release).toString();
+      final downloadedUrls = <Uri>[];
+      final buildModesPort = ReceivePort();
+      addTearDown(buildModesPort.close);
+
+      final ExtensionArtifactManager artifactManager = createHarness(
+        artifacts: <ArtifactDependency>[
+          _remoteArtifact(
+            'engine',
+            x64DebugSha,
+            buildMode: BuildMode.debug,
+            targetPlatform: 'linux-x64',
+            url: 'https://example.com/linux-x64-debug',
+          ),
+          _remoteArtifact(
+            'engine',
+            arm64DebugSha,
+            buildMode: BuildMode.debug,
+            targetPlatform: 'linux-arm64',
+            url: 'https://example.com/linux-arm64-debug',
+          ),
+          _remoteArtifact(
+            'engine',
+            arm64ReleaseSha,
+            buildMode: BuildMode.release,
+            targetPlatform: 'linux-arm64',
+            url: 'https://example.com/linux-arm64-release',
+          ),
+        ],
+        buildModesObserver: buildModesPort.sendPort,
+        cacheDir: fs.directory('/variant_multi_cache'),
+        extensionName: 'variant_ext',
+        httpClient: _FakeHttpClient((Uri url) async {
+          downloadedUrls.add(url);
+          if (url.path.contains('linux-x64-debug')) {
+            return _FakeHttpClientResponse(HttpStatus.ok, x64Debug);
+          }
+          if (url.path.contains('linux-arm64-debug')) {
+            return _FakeHttpClientResponse(HttpStatus.ok, arm64Debug);
+          }
+          return _FakeHttpClientResponse(HttpStatus.ok, arm64Release);
+        }),
+      ).artifactManager;
+
+      // Targeted build downloads only the requested architecture and build mode.
+      final Map<String, ResolvedExtensionArtifact> targeted = await artifactManager
+          .ensureArtifactsDownloaded(
+            buildModes: const <BuildMode>{BuildMode.debug},
+            extensionName: 'variant_ext',
+            targetPlatforms: const <String>{'linux-x64'},
+          );
+      expect(downloadedUrls, <Uri>[Uri.parse('https://example.com/linux-x64-debug')]);
+      expect(
+        targeted['engine'],
+        ResolvedExtensionArtifact(
+          path: '/variant_multi_cache/variant_ext/$x64DebugSha/engine',
+          downloaded: true,
+        ),
+      );
+      expect(logger.warningText, isEmpty);
+
+      // Precache (`targetPlatforms: null`, `buildModes: null`) downloads remaining variants
+      // without dropping architectures or modes, and reports downloaded: true even though the
+      // first declaration was already cached.
+      final Map<String, ResolvedExtensionArtifact> precached = await artifactManager
+          .ensureArtifactsDownloaded();
+      expect(downloadedUrls, <Uri>[
+        Uri.parse('https://example.com/linux-x64-debug'),
+        Uri.parse('https://example.com/linux-arm64-debug'),
+        Uri.parse('https://example.com/linux-arm64-release'),
+      ]);
+      expect(precached['engine']?.downloaded, isTrue);
+      expect(logger.warningText, isEmpty);
+
+      // Targeted release build for arm64 resolves the release variant without downloading again.
+      final Map<String, ResolvedExtensionArtifact> releaseResolved = await artifactManager
+          .ensureArtifactsDownloaded(
+            buildModes: const <BuildMode>{BuildMode.release},
+            extensionName: 'variant_ext',
+            targetPlatforms: const <String>{'linux-arm64'},
+          );
+      expect(downloadedUrls, hasLength(3));
+      expect(
+        releaseResolved['engine'],
+        ResolvedExtensionArtifact(path: '/variant_multi_cache/variant_ext/$arm64ReleaseSha/engine'),
+      );
+    });
+
+    test('warns on duplicate (name, normalizedTargetPlatform, buildMode) tuple including macos/darwin alias', () async {
+      final List<int> content = utf8.encode('dup payload');
+      final contentSha256 = sha256.convert(content).toString();
+      final downloadedUrls = <Uri>[];
+
+      final ExtensionArtifactManager artifactManager = createHarness(
+        artifacts: <ArtifactDependency>[
+          _remoteArtifact(
+            'engine',
+            contentSha256,
+            buildMode: BuildMode.release,
+            targetPlatform: 'macos-arm64',
+            url: 'https://example.com/first',
+          ),
+          _remoteArtifact(
+            'engine',
+            contentSha256,
+            buildMode: BuildMode.release,
+            targetPlatform: 'darwin-arm64',
+            url: 'https://example.com/duplicate',
+          ),
+        ],
+        cacheDir: fs.directory('/alias_dup_cache'),
+        extensionName: 'alias_ext',
+        httpClient: _FakeHttpClient((Uri url) async {
+          downloadedUrls.add(url);
+          return _FakeHttpClientResponse(HttpStatus.ok, content);
+        }),
+      ).artifactManager;
+
+      await artifactManager.ensureArtifactsDownloaded();
+      expect(downloadedUrls, <Uri>[Uri.parse('https://example.com/first')]);
+      expect(
+        logger.warningText,
+        contains(
+          'Extension "alias_ext" declared duplicate artifact "engine" '
+          'for target platform "darwin-arm64" for build mode "release"; '
+          'keeping the first declaration.',
+        ),
+      );
+    });
+
     test(
-      'warns and keeps first declaration when same name matches multiple targetPlatforms',
+      'prefers more specific (targetPlatform, buildMode) match when resolving by name',
       () async {
-        final List<int> content = utf8.encode('variant payload');
-        final contentSha256 = sha256.convert(content).toString();
-        final downloadedUrls = <Uri>[];
+        final List<int> genericPayload = utf8.encode('generic');
+        final genericSha = sha256.convert(genericPayload).toString();
+        final List<int> exactPayload = utf8.encode('exact');
+        final exactSha = sha256.convert(exactPayload).toString();
 
         final ExtensionArtifactManager artifactManager = createHarness(
           artifacts: <ArtifactDependency>[
+            _remoteArtifact('engine', genericSha, url: 'https://example.com/generic'),
             _remoteArtifact(
-              'shared_bin',
-              contentSha256,
+              'engine',
+              exactSha,
+              buildMode: BuildMode.release,
               targetPlatform: 'linux-x64',
-              url: 'https://example.com/linux-x64',
-            ),
-            _remoteArtifact(
-              'shared_bin',
-              contentSha256,
-              targetPlatform: 'linux-arm64',
-              url: 'https://example.com/linux-arm64',
+              url: 'https://example.com/exact',
             ),
           ],
-          cacheDir: fs.directory('/variant_dup_cache'),
-          extensionName: 'variant_ext',
+          cacheDir: fs.directory('/spec_cache'),
+          extensionName: 'spec_ext',
           httpClient: _FakeHttpClient((Uri url) async {
-            downloadedUrls.add(url);
-            return _FakeHttpClientResponse(HttpStatus.ok, content);
+            return _FakeHttpClientResponse(
+              HttpStatus.ok,
+              url.path.contains('exact') ? exactPayload : genericPayload,
+            );
           }),
         ).artifactManager;
 
-        await artifactManager.ensureArtifactsDownloaded(targetPlatforms: const <String>{'linux'});
-        expect(downloadedUrls, <Uri>[Uri.parse('https://example.com/linux-x64')]);
-        expect(
-          logger.warningText,
-          contains(
-            'Extension "variant_ext" declared duplicate artifact "shared_bin"; '
-            'keeping the first declaration.',
-          ),
-        );
-
-        logger.clear();
-        await artifactManager.ensureArtifactsDownloaded();
-        expect(downloadedUrls, <Uri>[Uri.parse('https://example.com/linux-x64')]);
-        expect(
-          logger.warningText,
-          contains(
-            'Extension "variant_ext" declared duplicate artifact "shared_bin"; '
-            'keeping the first declaration.',
-          ),
-        );
+        final Map<String, ResolvedExtensionArtifact> resolved = await artifactManager
+            .ensureArtifactsDownloaded(
+              buildModes: const <BuildMode>{BuildMode.release},
+              extensionName: 'spec_ext',
+              targetPlatforms: const <String>{'linux-x64'},
+            );
+        expect(resolved['engine']?.path, '/spec_cache/spec_ext/$exactSha/engine');
       },
     );
 
@@ -1154,6 +1416,301 @@ void main() {
       });
     });
 
+    test('extracts LocalArtifactDependency zip archives into content-addressed cache with executable permissions and re-extracts on content change', () async {
+      final List<int> zipV1Bytes = utf8.encode('local engine zip v1');
+      final zipV1Sha = sha256.convert(zipV1Bytes).toString();
+      final List<int> zipV2Bytes = utf8.encode('local engine zip v2');
+      final zipV2Sha = sha256.convert(zipV2Bytes).toString();
+      final File localZip = fs.file('/local/overrides/engine.zip')
+        ..createSync(recursive: true)
+        ..writeAsBytesSync(zipV1Bytes);
+      final execOsUtils = _UnzipTrackingOsUtils(
+        extractedFiles: const <String>['gen_snapshot', 'bin/ld.lld', 'lib/libflutter.so'],
+      );
+      final Directory cacheDir = fs.directory('/local_zip_cache');
+
+      final ExtensionArtifactManager artifactManager = createHarness(
+        artifacts: <ArtifactDependency>[
+          ArtifactDependency.local(
+            name: 'engine',
+            localUri: localZip.uri,
+            archiveFormat: ArchiveFormat.zip,
+            executables: const <String>{'gen_snapshot', 'bin/ld.lld'},
+            hostPlatform: HostPlatform.linux_x64,
+            targetPlatform: 'custom-embedder-arm64',
+          ),
+        ],
+        cacheDir: cacheDir,
+        extensionName: 'local_zip_ext',
+        os: execOsUtils,
+      ).artifactManager;
+
+      final Map<String, ResolvedExtensionArtifact> resolvedV1 = await artifactManager
+          .ensureArtifactsDownloaded(targetPlatforms: const <String>{'custom-embedder-arm64'});
+      final Directory destV1 = cacheDir.childDirectory('local_zip_ext').childDirectory(zipV1Sha);
+      final Directory extractedV1 = destV1.childDirectory('engine');
+      final File stampV1 = destV1.childFile('.engine.sha256');
+      expect(resolvedV1, <String, ResolvedExtensionArtifact>{
+        'engine': ResolvedExtensionArtifact(path: extractedV1.path, stampFile: stampV1),
+      });
+      expect(execOsUtils.unzipCount, 1);
+      expect(extractedV1.childFile('gen_snapshot').existsSync(), isTrue);
+      expect(stampV1.readAsStringSync(), '$zipV1Sha\nbin/ld.lld\ngen_snapshot');
+      expect(
+        execOsUtils.chmods.map((List<String> c) => fs.path.basename(c[0])),
+        unorderedEquals(<String>['gen_snapshot', 'ld.lld']),
+      );
+
+      // Warm cache hit does not re-extract.
+      await artifactManager.ensureArtifactsDownloaded(
+        targetPlatforms: const <String>{'custom-embedder-arm64'},
+      );
+      expect(execOsUtils.unzipCount, 1);
+
+      // Passing force: true re-extracts.
+      await artifactManager.ensureArtifactsDownloaded(
+        force: true,
+        targetPlatforms: const <String>{'custom-embedder-arm64'},
+      );
+      expect(execOsUtils.unzipCount, 2);
+
+      // Updating the local zip file changes its SHA-256 and extracts to a new cache entry.
+      localZip.writeAsBytesSync(zipV2Bytes);
+      final Map<String, ResolvedExtensionArtifact> resolvedV2 = await artifactManager
+          .ensureArtifactsDownloaded(targetPlatforms: const <String>{'custom-embedder-arm64'});
+      final Directory destV2 = cacheDir.childDirectory('local_zip_ext').childDirectory(zipV2Sha);
+      expect(resolvedV2, <String, ResolvedExtensionArtifact>{
+        'engine': ResolvedExtensionArtifact(
+          path: destV2.childDirectory('engine').path,
+          stampFile: destV2.childFile('.engine.sha256'),
+        ),
+      });
+      expect(execOsUtils.unzipCount, 3);
+    });
+
+    test('detects concurrent local zip modification between SHA-256 check and staging without poisoning cache', () async {
+      final List<int> v1Bytes = utf8.encode('local zip v1');
+      final v1Sha = sha256.convert(v1Bytes).toString();
+      final List<int> v2Bytes = utf8.encode('local zip v2 mutated');
+      final v2Sha = sha256.convert(v2Bytes).toString();
+      var mutated = false;
+      late final MemoryFileSystem mutatingFs;
+      mutatingFs = MemoryFileSystem.test(
+        opHandle: (String context, FileSystemOp operation) {
+          // Mutate the local zip right after initial hashing when the cache lock is
+          // acquired, before the staging copy re-reads and verifies the archive.
+          if (context.endsWith('.lock') && !mutated) {
+            mutated = true;
+            mutatingFs.file('/local/overrides/racing.zip').writeAsBytesSync(v2Bytes);
+          }
+        },
+      );
+      final File racingZip = mutatingFs.file('/local/overrides/racing.zip')
+        ..createSync(recursive: true)
+        ..writeAsBytesSync(v1Bytes);
+      final Directory cacheDir = mutatingFs.directory('/toctou_cache');
+      final trackingOs = _UnzipTrackingOsUtils();
+
+      final ExtensionArtifactManager artifactManager = createHarness(
+        artifacts: <ArtifactDependency>[
+          ArtifactDependency.local(
+            name: 'engine',
+            localUri: racingZip.uri,
+            archiveFormat: ArchiveFormat.zip,
+          ),
+        ],
+        cacheDir: cacheDir,
+        extensionName: 'toctou_ext',
+        fileSystem: mutatingFs,
+        os: trackingOs,
+      ).artifactManager;
+
+      await expectLater(
+        artifactManager.ensureArtifactsDownloaded(),
+        throwsA(
+          isA<ToolExit>().having(
+            (ToolExit e) => e.message,
+            'message',
+            allOf(contains('changed during extraction'), contains(v1Sha), contains(v2Sha)),
+          ),
+        ),
+      );
+      // Unzip must never run and the cache entry for v1Sha must remain absent.
+      expect(trackingOs.unzipCount, 0);
+      final Directory v1Dest = cacheDir.childDirectory('toctou_ext').childDirectory(v1Sha);
+      expect(v1Dest.childDirectory('engine').existsSync(), isFalse);
+      expect(v1Dest.childFile('.engine.sha256').existsSync(), isFalse);
+    });
+
+    test('unzips local zip from private staged copy so concurrent overwrite during unzip cannot poison cache', () async {
+      final List<int> v1Bytes = utf8.encode('local zip v1 stable');
+      final v1Sha = sha256.convert(v1Bytes).toString();
+      final List<int> v2Bytes = utf8.encode('local zip v2 overwritten during unzip');
+      final File localZip = fs.file('/local/overrides/staged.zip')
+        ..createSync(recursive: true)
+        ..writeAsBytesSync(v1Bytes);
+      final Directory cacheDir = fs.directory('/staged_zip_cache');
+      String? unzippedSourcePath;
+      List<int>? unzippedSourceBytes;
+
+      final stagingCheckingOs = _UnzipTrackingOsUtils(
+        customUnzipWithFile: (File zipFile, Directory targetDir) {
+          // Overwrite the original localZip while unzip is running.
+          localZip.writeAsBytesSync(v2Bytes);
+          unzippedSourcePath = zipFile.path;
+          unzippedSourceBytes = zipFile.readAsBytesSync();
+          targetDir.childFile('extracted.txt')
+            ..createSync(recursive: true)
+            ..writeAsStringSync('from staged copy');
+        },
+      );
+
+      final ExtensionArtifactManager artifactManager = createHarness(
+        artifacts: <ArtifactDependency>[
+          ArtifactDependency.local(
+            name: 'engine',
+            localUri: localZip.uri,
+            archiveFormat: ArchiveFormat.zip,
+          ),
+        ],
+        cacheDir: cacheDir,
+        extensionName: 'staged_ext',
+        os: stagingCheckingOs,
+      ).artifactManager;
+
+      final Map<String, ResolvedExtensionArtifact> resolved = await artifactManager
+          .ensureArtifactsDownloaded();
+      expect(unzippedSourcePath, isNot(equals(localZip.path)));
+      expect(unzippedSourceBytes, equals(v1Bytes));
+      expect(
+        resolved['engine']?.path,
+        cacheDir.childDirectory('staged_ext').childDirectory(v1Sha).childDirectory('engine').path,
+      );
+    });
+
+    test('rejects missing local zip, directory local zip, and missing or symlinked executables in local zip', () async {
+      final Directory dirNamedZip = fs.directory('/local/overrides/not_a_file.zip')
+        ..createSync(recursive: true);
+      final File missingZip = fs.file('/local/overrides/missing.zip');
+      final File validZip = fs.file('/local/overrides/valid.zip')
+        ..createSync(recursive: true)
+        ..writeAsBytesSync(utf8.encode('local zip bytes'));
+
+      final ExtensionArtifactManager missingManager = createHarness(
+        artifacts: <ArtifactDependency>[
+          ArtifactDependency.local(
+            name: 'engine',
+            localUri: missingZip.uri,
+            archiveFormat: ArchiveFormat.zip,
+          ),
+        ],
+        cacheDir: fs.directory('/local_zip_err_cache'),
+        extensionName: 'local_err_ext',
+      ).artifactManager;
+      await expectLater(
+        missingManager.ensureArtifactsDownloaded(),
+        throwsA(
+          isA<ToolExit>().having(
+            (ToolExit e) => e.message,
+            'message',
+            contains('Local artifact "engine" for extension "local_err_ext" was not found'),
+          ),
+        ),
+      );
+
+      final ExtensionArtifactManager dirManager = createHarness(
+        artifacts: <ArtifactDependency>[
+          ArtifactDependency.local(
+            name: 'engine',
+            localUri: Uri.file(dirNamedZip.path, windows: false),
+            archiveFormat: ArchiveFormat.zip,
+          ),
+        ],
+        cacheDir: fs.directory('/local_zip_err_cache'),
+        extensionName: 'local_err_ext',
+      ).artifactManager;
+      await expectLater(
+        dirManager.ensureArtifactsDownloaded(),
+        throwsA(
+          isA<ToolExit>().having(
+            (ToolExit e) => e.message,
+            'message',
+            contains('must be a file, not a directory'),
+          ),
+        ),
+      );
+
+      final symlinkOs = _UnzipTrackingOsUtils(
+        customUnzip: (Directory targetDir) {
+          fs.file('/outside/gen_snapshot')
+            ..createSync(recursive: true)
+            ..writeAsStringSync('outside');
+          targetDir.childLink('gen_snapshot').createSync('/outside/gen_snapshot');
+        },
+      );
+      final ExtensionArtifactManager symlinkManager = createHarness(
+        artifacts: <ArtifactDependency>[
+          ArtifactDependency.local(
+            name: 'engine',
+            localUri: validZip.uri,
+            archiveFormat: ArchiveFormat.zip,
+            executables: const <String>{'gen_snapshot'},
+          ),
+        ],
+        cacheDir: fs.directory('/local_zip_err_cache'),
+        extensionName: 'local_err_ext',
+        os: symlinkOs,
+      ).artifactManager;
+      await expectLater(
+        symlinkManager.ensureArtifactsDownloaded(),
+        throwsA(
+          isA<ToolExit>().having(
+            (ToolExit e) => e.message,
+            'message',
+            contains('must not be a symbolic link'),
+          ),
+        ),
+      );
+      expect(symlinkOs.chmods, isEmpty);
+    });
+
+    test(
+      'applies chmod a+x to single-file LocalArtifactDependency with isExecutable on POSIX',
+      () async {
+        final localFs = LocalFileSystem.test(signals: Signals.test());
+        final Directory tempDir = localFs.systemTempDirectory.createTempSync(
+          'flutter_ext_local_exec_',
+        );
+        addTearDown(() => tempDir.deleteSync(recursive: true));
+
+        final File localTool = tempDir.childFile('gen_snapshot')
+          ..writeAsStringSync('#!/bin/sh\necho local\n');
+        final trackingOs = _UnzipTrackingOsUtils();
+
+        final ExtensionArtifactManager artifactManager = createHarness(
+          artifacts: <ArtifactDependency>[
+            ArtifactDependency.local(
+              name: 'local_tool',
+              localUri: localTool.uri,
+              isExecutable: true,
+            ),
+          ],
+          cacheDir: tempDir.childDirectory('unused_cache'),
+          extensionName: 'local_exec_ext',
+          fileSystem: localFs,
+          os: trackingOs,
+        ).artifactManager;
+
+        final Map<String, ResolvedExtensionArtifact> resolved = await artifactManager
+            .ensureArtifactsDownloaded();
+        expect(resolved['local_tool']?.path, localTool.path);
+        expect(trackingOs.chmods, <List<String>>[
+          <String>[localTool.path, 'a+x'],
+        ]);
+      },
+      skip: const LocalPlatform().isWindows, // [intended] POSIX file mode bits.
+    );
+
     test('throws ToolExit when local artifact or stampUri is missing on disk', () async {
       final File localEngineBin = fs.file('/local/engine/out/host_debug_unopt/gen_snapshot')
         ..createSync(recursive: true)
@@ -1343,21 +1900,39 @@ void main() {
         }),
       ).artifactManager;
 
-      // Aggregate precache (`extensionName: null`) logs clean message and continues.
-      final Map<String, ResolvedExtensionArtifact> precached = await artifactManager
-          .ensureArtifactsDownloaded();
-      expect(downloadCount, 1);
-      expect(precached.keys, equals(const <String>{'healthy_bin'}));
-      expect(
-        logger.warningText,
-        contains(
-          'Failed to query artifacts from extension (package:failing_ext): '
-          'No prebuilt binaries published for engine revision engine_rev_123.',
+      // Aggregate precache (`extensionName: null`) finishes healthy extensions and
+      // surfaces ToolExtensionException via ToolExit instead of exiting 0 with a warning.
+      await expectLater(
+        artifactManager.ensureArtifactsDownloaded(),
+        throwsA(
+          isA<ToolExit>()
+              .having(
+                (ToolExit e) => e.message,
+                'message',
+                contains(
+                  'Failed to query artifacts from extension (package:failing_ext): '
+                  'No prebuilt binaries published for engine revision engine_rev_123.',
+                ),
+              )
+              .having(
+                (ToolExit e) => e.message,
+                'no ToolExtensionException prefix',
+                isNot(contains('ToolExtensionException')),
+              )
+              .having(
+                (ToolExit e) => e.message,
+                'no RpcException prefix',
+                isNot(contains('RpcException')),
+              )
+              .having((ToolExit e) => e.message, 'no error code', isNot(contains('-32001'))),
         ),
       );
-      expect(logger.warningText, isNot(contains('ToolExtensionException')));
-      expect(logger.warningText, isNot(contains('RpcException')));
-      expect(logger.warningText, isNot(contains('-32001')));
+      expect(downloadCount, 1);
+      expect(
+        fs.file('/domain_error_cache/healthy_ext/$contentSha256/healthy_bin').existsSync(),
+        isTrue,
+      );
+      expect(logger.warningText, isEmpty);
 
       // Targeted build/run (`extensionName: 'failing_ext'`) surfaces ToolExit.
       await expectLater(
@@ -1389,7 +1964,7 @@ void main() {
       );
     });
 
-    test('fails fast on malformed listRequiredArtifacts payload for targeted calls while warning on aggregate precache', () async {
+    test('fails fast on malformed listRequiredArtifacts payload for targeted calls and failOnError precache while warning on default aggregate precache', () async {
       void malformedEntryPoint(SendPort sendPort) {
         final channel = IsolateChannel<Object?>.connectSend(sendPort);
         final peer = json_rpc.Peer.withoutJson(channel)
@@ -1419,6 +1994,20 @@ void main() {
         contains(
           'Failed to query artifacts from extension (package:malformed_ext): '
           'FormatException: Invalid artifact dependency list',
+        ),
+      );
+
+      await expectLater(
+        artifactManager.ensureArtifactsDownloaded(failOnError: true),
+        throwsA(
+          isA<ToolExit>().having(
+            (ToolExit e) => e.message,
+            'message',
+            contains(
+              'Failed to query artifacts from extension (package:malformed_ext): '
+              'FormatException: Invalid artifact dependency list',
+            ),
+          ),
         ),
       );
 
@@ -1497,9 +2086,14 @@ void main() {
 }
 
 class _UnzipTrackingOsUtils extends FakeOperatingSystemUtils {
-  _UnzipTrackingOsUtils({this.customUnzip, this.extractedFiles = const <String>['extracted.txt']});
+  _UnzipTrackingOsUtils({
+    this.customUnzip,
+    this.customUnzipWithFile,
+    this.extractedFiles = const <String>['extracted.txt'],
+  });
 
   final void Function(Directory targetDirectory)? customUnzip;
+  final void Function(File zipFile, Directory targetDirectory)? customUnzipWithFile;
   final List<String> extractedFiles;
   int unzipCount = 0;
 
@@ -1509,6 +2103,10 @@ class _UnzipTrackingOsUtils extends FakeOperatingSystemUtils {
   @override
   void unzip(File file, Directory targetDirectory) {
     unzipCount++;
+    if (customUnzipWithFile case final void Function(File, Directory) callback) {
+      callback(file, targetDirectory);
+      return;
+    }
     if (customUnzip case final void Function(Directory) callback) {
       callback(targetDirectory);
       return;
@@ -1541,6 +2139,21 @@ final class _RecordingExtensionManager extends FakeExtensionManager {
   }) async {
     lastIncludeWorkspaceMembers = includeWorkspaceMembers;
     lastRequiredServices = requiredServices;
+  }
+}
+
+final class _ThrowingInitExtensionManager extends FakeExtensionManager {
+  _ThrowingInitExtensionManager(this._onInit);
+
+  final void Function() _onInit;
+
+  @override
+  Future<void> ensureInitialized({
+    bool includeWorkspaceMembers = false,
+    Set<String>? requiredServices,
+    Directory? startDir,
+  }) async {
+    _onInit();
   }
 }
 

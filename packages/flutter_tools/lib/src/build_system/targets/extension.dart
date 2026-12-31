@@ -157,6 +157,7 @@ class ExtensionTarget extends Target {
     required this._buildManager,
     required this._dependencyResolver,
     this._extensionArtifacts = const <String, ResolvedExtensionArtifact>{},
+    this._extensionArtifactsByMode = const <BuildMode?, Map<String, ResolvedExtensionArtifact>>{},
   });
 
   /// The extension-defined assemble target.
@@ -165,6 +166,7 @@ class ExtensionTarget extends Target {
   final ExtensionBuildManager _buildManager;
   final DependencyResolverCallback _dependencyResolver;
   final Map<String, ResolvedExtensionArtifact> _extensionArtifacts;
+  final Map<BuildMode?, Map<String, ResolvedExtensionArtifact>> _extensionArtifactsByMode;
 
   @override
   String get name => assembleTarget.name;
@@ -190,6 +192,7 @@ class ExtensionTarget extends Target {
           s,
           defaultTargetPlatform: _defaultTargetPlatform,
           extensionArtifacts: _extensionArtifacts,
+          extensionArtifactsByMode: _extensionArtifactsByMode,
           targetPlatformName: assembleTarget.targetPlatform,
         ),
       )
@@ -207,6 +210,7 @@ class ExtensionTarget extends Target {
           s,
           defaultTargetPlatform: _defaultTargetPlatform,
           extensionArtifacts: _extensionArtifacts,
+          extensionArtifactsByMode: _extensionArtifactsByMode,
           targetPlatformName: assembleTarget.targetPlatform,
         ),
       )
@@ -238,6 +242,7 @@ class ExtensionTarget extends Target {
             defaultBuildMode: mode,
             defaultTargetPlatform: _defaultTargetPlatform,
             extensionArtifacts: _extensionArtifacts,
+            extensionArtifactsByMode: _extensionArtifactsByMode,
             targetPlatformName: assembleTarget.targetPlatform,
           ),
         )
@@ -283,6 +288,7 @@ class ExtensionTarget extends Target {
       artifacts: artifacts,
       buildMode: mode,
       extensionArtifacts: _extensionArtifacts,
+      extensionArtifactsByMode: _extensionArtifactsByMode,
       target: assembleTarget,
     );
 
@@ -430,38 +436,67 @@ const _targetPlatformIndependentArtifacts = <ExtensionArtifact>{
   BuiltInArtifacts.icuData,
 };
 
-/// Returns the non-built-in artifact names declared on [target] (excluding
-/// built-in engine and host artifacts, which always resolve from [Artifacts]).
-Set<String> customArtifactNamesForBuildTarget(ExtensionBuildTarget target) => <String>{
-  for (final ExtensionArtifact artifact in target.artifacts)
-    if (!isBuiltInArtifactName(artifact.name)) artifact.name,
-  for (final ExtensionHostArtifact artifact in target.hostArtifacts)
-    if (!isBuiltInArtifactName(artifact.name)) artifact.name,
-};
+/// Returns the non-built-in artifact names declared on [target] for [buildMode]
+/// (or across all declared modes when [buildMode] is `null`), excluding
+/// built-in engine and host artifacts, which always resolve from [Artifacts].
+Set<String> customArtifactNamesForBuildTarget(ExtensionBuildTarget target, {BuildMode? buildMode}) {
+  if (buildMode != null) {
+    return <String>{
+      for (final ExtensionArtifact artifact in target.artifactsForMode(buildMode))
+        if (!isBuiltInArtifactName(artifact.name)) artifact.name,
+      for (final ExtensionHostArtifact artifact in target.hostArtifactsForMode(buildMode))
+        if (!isBuiltInArtifactName(artifact.name)) artifact.name,
+    };
+  }
+  return <String>{
+    for (final ExtensionArtifact artifact in target.artifacts)
+      if (!isBuiltInArtifactName(artifact.name)) artifact.name,
+    for (final Set<ExtensionArtifact> modeArtifacts in target.artifactsByMode.values)
+      for (final ExtensionArtifact artifact in modeArtifacts)
+        if (!isBuiltInArtifactName(artifact.name)) artifact.name,
+    for (final ExtensionHostArtifact artifact in target.hostArtifacts)
+      if (!isBuiltInArtifactName(artifact.name)) artifact.name,
+    for (final Set<ExtensionHostArtifact> modeHostArtifacts in target.hostArtifactsByMode.values)
+      for (final ExtensionHostArtifact artifact in modeHostArtifacts)
+        if (!isBuiltInArtifactName(artifact.name)) artifact.name,
+  };
+}
 
-/// Returns the non-built-in artifact names and optional target platform
-/// requested by [target]'s inputs (`null` when [ExtensionAssembleTarget.targetPlatform]
-/// is empty).
+/// Returns the non-built-in artifact names grouped by effective [BuildMode]
+/// (`null` when neither `source.mode` nor [defaultBuildMode] is known) and the
+/// optional target platform requested by [target]'s inputs (`null` when
+/// [ExtensionAssembleTarget.targetPlatform] is empty).
+///
+/// Grouping by effective [BuildMode] ensures that assemble targets combining
+/// inputs with different build modes query and resolve each mode independently
+/// rather than mixing variants under a flat artifact name map.
 ///
 /// Throws a [ToolExit] if a custom [ExtensionArtifactSource] specifies a
 /// `platform` override.
-({Set<String> artifactNames, Set<String>? targetPlatforms}) customArtifactRequestsForAssembleTarget(
-  ExtensionAssembleTarget target,
-) {
-  final artifactNames = <String>{};
+({Map<BuildMode?, Set<String>> artifactNamesByMode, Set<String>? targetPlatforms})
+customArtifactRequestsForAssembleTarget(
+  ExtensionAssembleTarget target, {
+  BuildMode? defaultBuildMode,
+}) {
+  final artifactNamesByMode = <BuildMode?, Set<String>>{};
   for (final ExtensionSource source in target.inputs) {
     if (source
-        case ExtensionArtifactSource(:final ExtensionArtifact artifact, :final String? platform)
+        case ExtensionArtifactSource(
+          :final ExtensionArtifact artifact,
+          :final BuildMode? mode,
+          :final String? platform,
+        )
         when !isBuiltInArtifactName(artifact.name)) {
       _rejectCustomArtifactPlatform(artifact.name, platform);
-      artifactNames.add(artifact.name);
+      final BuildMode? effectiveMode = mode ?? defaultBuildMode;
+      (artifactNamesByMode[effectiveMode] ??= <String>{}).add(artifact.name);
     } else if (source case ExtensionHostArtifactSource(:final ExtensionHostArtifact artifact)
         when !isBuiltInArtifactName(artifact.name)) {
-      artifactNames.add(artifact.name);
+      (artifactNamesByMode[defaultBuildMode] ??= <String>{}).add(artifact.name);
     }
   }
   return (
-    artifactNames: artifactNames,
+    artifactNamesByMode: artifactNamesByMode,
     targetPlatforms: target.targetPlatform.isEmpty ? null : <String>{target.targetPlatform},
   );
 }
@@ -478,10 +513,25 @@ void _rejectCustomArtifactPlatform(String name, String? platform) {
 ResolvedExtensionArtifact _requireCustomArtifact(
   String name,
   Map<String, ResolvedExtensionArtifact> extensionArtifacts, {
+  Map<BuildMode?, Map<String, ResolvedExtensionArtifact>> extensionArtifactsByMode =
+      const <BuildMode?, Map<String, ResolvedExtensionArtifact>>{},
   String kind = 'artifact',
+  BuildMode? mode,
   String? platform,
 }) {
   _rejectCustomArtifactPlatform(name, platform);
+  if (extensionArtifactsByMode.isNotEmpty) {
+    if (extensionArtifactsByMode[mode]?[name] case final ResolvedExtensionArtifact resolved) {
+      return resolved;
+    }
+    if (mode == null) {
+      for (final Map<String, ResolvedExtensionArtifact> bucket in extensionArtifactsByMode.values) {
+        if (bucket[name] case final ResolvedExtensionArtifact resolved) {
+          return resolved;
+        }
+      }
+    }
+  }
   if (extensionArtifacts[name] case final ResolvedExtensionArtifact custom) {
     return custom;
   }
@@ -509,7 +559,7 @@ Map<String, String> resolveExtensionBuildTargetArtifacts({
 }) {
   final TargetPlatform? targetPlatform = _tryResolveTargetPlatform(target.targetPlatform);
   final resolvedArtifacts = <String, String>{};
-  for (final ExtensionArtifact artifact in target.artifacts) {
+  for (final ExtensionArtifact artifact in target.artifactsForMode(buildMode)) {
     if (_builtInArtifacts[artifact.name] case final Artifact builtIn) {
       if (targetPlatform == null && !_targetPlatformIndependentArtifacts.contains(artifact)) {
         final reason = target.targetPlatform != null
@@ -532,7 +582,7 @@ Map<String, String> resolveExtensionBuildTargetArtifacts({
       ).path;
     }
   }
-  for (final ExtensionHostArtifact artifact in target.hostArtifacts) {
+  for (final ExtensionHostArtifact artifact in target.hostArtifactsForMode(buildMode)) {
     if (_builtInHostArtifacts[artifact.name] case final HostArtifact builtIn) {
       resolvedArtifacts[artifact.name] = artifacts.getHostArtifact(builtIn).path;
     } else {
@@ -561,6 +611,8 @@ Map<String, String> resolveExtensionAssembleTargetArtifacts({
   required ExtensionAssembleTarget target,
   Map<String, ResolvedExtensionArtifact> extensionArtifacts =
       const <String, ResolvedExtensionArtifact>{},
+  Map<BuildMode?, Map<String, ResolvedExtensionArtifact>> extensionArtifactsByMode =
+      const <BuildMode?, Map<String, ResolvedExtensionArtifact>>{},
 }) {
   final TargetPlatform? defaultTargetPlatform = _tryResolveTargetPlatform(target.targetPlatform);
   final resolvedArtifacts = <String, String>{};
@@ -573,6 +625,7 @@ Map<String, String> resolveExtensionAssembleTargetArtifacts({
         :final String? platform,
         :final BuildMode? mode,
       ):
+        final BuildMode effectiveMode = mode ?? buildMode;
         final String path;
         if (_builtInArtifacts[artifact.name] case final Artifact builtIn) {
           final TargetPlatform? resolvedPlatform = _resolveArtifactTargetPlatform(
@@ -584,10 +637,16 @@ Map<String, String> resolveExtensionAssembleTargetArtifacts({
           path = artifacts.getArtifactPath(
             builtIn,
             platform: resolvedPlatform,
-            mode: mode ?? buildMode,
+            mode: effectiveMode,
           );
         } else {
-          path = _requireCustomArtifact(artifact.name, extensionArtifacts, platform: platform).path;
+          path = _requireCustomArtifact(
+            artifact.name,
+            extensionArtifacts,
+            extensionArtifactsByMode: extensionArtifactsByMode,
+            mode: effectiveMode,
+            platform: platform,
+          ).path;
         }
         final String? existingPath = resolvedArtifacts[artifact.name];
         if (existingPath != null && existingPath != path) {
@@ -604,7 +663,9 @@ Map<String, String> resolveExtensionAssembleTargetArtifacts({
           resolvedArtifacts[artifact.name] = _requireCustomArtifact(
             artifact.name,
             extensionArtifacts,
+            extensionArtifactsByMode: extensionArtifactsByMode,
             kind: 'host artifact',
+            mode: buildMode,
           ).path;
         }
     }
@@ -657,6 +718,7 @@ Source _toHostSource(
   ExtensionSource source, {
   required TargetPlatform? defaultTargetPlatform,
   required Map<String, ResolvedExtensionArtifact> extensionArtifacts,
+  required Map<BuildMode?, Map<String, ResolvedExtensionArtifact>> extensionArtifactsByMode,
   required String targetPlatformName,
   BuildMode? defaultBuildMode,
 }) => switch (source) {
@@ -681,14 +743,26 @@ Source _toHostSource(
         mode: mode ?? defaultBuildMode,
       ),
       null => _ExtensionArtifactInputSource(
-        _requireCustomArtifact(artifact.name, extensionArtifacts, platform: platform),
+        _requireCustomArtifact(
+          artifact.name,
+          extensionArtifacts,
+          extensionArtifactsByMode: extensionArtifactsByMode,
+          mode: mode ?? defaultBuildMode,
+          platform: platform,
+        ),
       ),
     },
   ExtensionHostArtifactSource(:final ExtensionHostArtifact artifact) =>
     switch (_builtInHostArtifacts[artifact.name]) {
       final HostArtifact builtIn => Source.hostArtifact(builtIn),
       null => _ExtensionArtifactInputSource(
-        _requireCustomArtifact(artifact.name, extensionArtifacts, kind: 'host artifact'),
+        _requireCustomArtifact(
+          artifact.name,
+          extensionArtifacts,
+          extensionArtifactsByMode: extensionArtifactsByMode,
+          kind: 'host artifact',
+          mode: defaultBuildMode,
+        ),
       ),
     },
 };

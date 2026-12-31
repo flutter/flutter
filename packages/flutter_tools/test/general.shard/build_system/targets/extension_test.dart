@@ -1249,10 +1249,122 @@ void main() {
         ExtensionSource.hostArtifact(ExtensionHostArtifact('custom_host_tool')),
       ],
     );
-    final (:Set<String> artifactNames, :Set<String>? targetPlatforms) =
+    final (:Map<BuildMode?, Set<String>> artifactNamesByMode, :Set<String>? targetPlatforms) =
         customArtifactRequestsForAssembleTarget(emptyPlatformTarget);
-    expect(artifactNames, equals(const <String>{'custom_sdk', 'custom_host_tool'}));
+    expect(
+      artifactNamesByMode,
+      equals(const <BuildMode?, Set<String>>{
+        null: <String>{'custom_sdk', 'custom_host_tool'},
+      }),
+    );
     expect(targetPlatforms, isNull);
+
+    final (
+      artifactNamesByMode: Map<BuildMode?, Set<String>> modeArtifactNamesByMode,
+      targetPlatforms: Set<String>? resolvedTargetPlatforms,
+    ) = customArtifactRequestsForAssembleTarget(
+      ExtensionAssembleTarget(
+        description: 'Mode-specific assemble target',
+        name: 'mode-assemble',
+        targetPlatform: 'embedder-arm64',
+        inputs: const <ExtensionSource>[
+          ExtensionSource.artifact(ExtensionArtifact('custom_sdk')),
+          ExtensionSource.artifact(ExtensionArtifact('custom_aot'), mode: BuildMode.release),
+          ExtensionSource.hostArtifact(ExtensionHostArtifact('custom_host_tool')),
+        ],
+      ),
+      defaultBuildMode: BuildMode.profile,
+    );
+    expect(
+      modeArtifactNamesByMode,
+      equals(const <BuildMode?, Set<String>>{
+        BuildMode.profile: <String>{'custom_sdk', 'custom_host_tool'},
+        BuildMode.release: <String>{'custom_aot'},
+      }),
+    );
+    expect(resolvedTargetPlatforms, equals(const <String>{'embedder-arm64'}));
+
+    // Verify mode-keyed resolution selects exact mode variants and detects conflicts across modes.
+    final multiModeAssembleTarget = ExtensionAssembleTarget(
+      description: 'Multi-mode custom artifact assemble target',
+      name: 'multi-mode-assemble',
+      targetPlatform: 'embedder-arm64',
+      inputs: const <ExtensionSource>[
+        ExtensionSource.artifact(ExtensionArtifact('engine')),
+        ExtensionSource.artifact(ExtensionArtifact('aot_tool'), mode: BuildMode.release),
+      ],
+    );
+    expect(
+      resolveExtensionAssembleTargetArtifacts(
+        artifacts: artifacts,
+        buildMode: BuildMode.debug,
+        extensionArtifactsByMode: const <BuildMode?, Map<String, ResolvedExtensionArtifact>>{
+          BuildMode.debug: <String, ResolvedExtensionArtifact>{
+            'engine': ResolvedExtensionArtifact(path: '/cache/debug/engine'),
+          },
+          BuildMode.release: <String, ResolvedExtensionArtifact>{
+            'engine': ResolvedExtensionArtifact(path: '/cache/release/engine'),
+            'aot_tool': ResolvedExtensionArtifact(path: '/cache/release/aot_tool'),
+          },
+        },
+        target: multiModeAssembleTarget,
+      ),
+      equals(const <String, String>{
+        'engine': '/cache/debug/engine',
+        'aot_tool': '/cache/release/aot_tool',
+      }),
+    );
+
+    // Missing release variant for mode-override input must fail instead of falling back to debug.
+    expect(
+      () => resolveExtensionAssembleTargetArtifacts(
+        artifacts: artifacts,
+        buildMode: BuildMode.debug,
+        extensionArtifactsByMode: const <BuildMode?, Map<String, ResolvedExtensionArtifact>>{
+          BuildMode.debug: <String, ResolvedExtensionArtifact>{
+            'engine': ResolvedExtensionArtifact(path: '/cache/debug/engine'),
+            'aot_tool': ResolvedExtensionArtifact(path: '/cache/debug/aot_tool'),
+          },
+        },
+        target: multiModeAssembleTarget,
+      ),
+      throwsToolExit(
+        message:
+            'Requested artifact "aot_tool" is not a built-in artifact and was not provided '
+            "by the extension's ArtifactService for this host and target platform.",
+      ),
+    );
+
+    // Conflicting custom artifact modes for the same logical name must fail with ToolExit.
+    final conflictingCustomModeTarget = ExtensionAssembleTarget(
+      description: 'Conflicting custom artifact modes',
+      name: 'conflicting-custom-modes',
+      targetPlatform: 'embedder-arm64',
+      inputs: const <ExtensionSource>[
+        ExtensionSource.artifact(ExtensionArtifact('engine'), mode: BuildMode.debug),
+        ExtensionSource.artifact(ExtensionArtifact('engine'), mode: BuildMode.release),
+      ],
+    );
+    expect(
+      () => resolveExtensionAssembleTargetArtifacts(
+        artifacts: artifacts,
+        buildMode: BuildMode.debug,
+        extensionArtifactsByMode: const <BuildMode?, Map<String, ResolvedExtensionArtifact>>{
+          BuildMode.debug: <String, ResolvedExtensionArtifact>{
+            'engine': ResolvedExtensionArtifact(path: '/cache/debug/engine'),
+          },
+          BuildMode.release: <String, ResolvedExtensionArtifact>{
+            'engine': ResolvedExtensionArtifact(path: '/cache/release/engine'),
+          },
+        },
+        target: conflictingCustomModeTarget,
+      ),
+      throwsToolExit(
+        message:
+            'Assemble target "conflicting-custom-modes" requested artifact "engine" '
+            'for multiple target platforms or build modes.',
+      ),
+    );
 
     final buildTarget = ExtensionBuildTarget(
       description: 'Build target with misplaced built-in names',
@@ -1262,14 +1374,76 @@ void main() {
         ExtensionArtifact('impellerc'),
         ExtensionArtifact('custom_engine_bin'),
       },
+      artifactsByMode: const <BuildMode, Set<ExtensionArtifact>>{
+        BuildMode.debug: <ExtensionArtifact>{ExtensionArtifact('custom_engine_bin')},
+        BuildMode.release: <ExtensionArtifact>{
+          ExtensionArtifact('custom_engine_bin'),
+          ExtensionArtifact('custom_gen_snapshot'),
+        },
+      },
       hostArtifacts: const <ExtensionHostArtifact>{
         ExtensionHostArtifact('icuData'),
         ExtensionHostArtifact('custom_host_bin'),
       },
+      hostArtifactsByMode: const <BuildMode, Set<ExtensionHostArtifact>>{
+        BuildMode.release: <ExtensionHostArtifact>{
+          ExtensionHostArtifact('custom_host_bin'),
+          ExtensionHostArtifact('custom_strip_tool'),
+        },
+      },
     );
     expect(
       customArtifactNamesForBuildTarget(buildTarget),
+      equals(const <String>{
+        'custom_engine_bin',
+        'custom_gen_snapshot',
+        'custom_host_bin',
+        'custom_strip_tool',
+      }),
+    );
+    expect(
+      customArtifactNamesForBuildTarget(buildTarget, buildMode: BuildMode.debug),
       equals(const <String>{'custom_engine_bin', 'custom_host_bin'}),
+    );
+    expect(
+      customArtifactNamesForBuildTarget(buildTarget, buildMode: BuildMode.release),
+      equals(const <String>{
+        'custom_engine_bin',
+        'custom_gen_snapshot',
+        'custom_host_bin',
+        'custom_strip_tool',
+      }),
+    );
+
+    final modeTarget = ExtensionBuildTarget(
+      description: 'Mode-specific build target',
+      name: 'mode-specific-build',
+      outputDir: '{OUTPUT_DIR}/out',
+      artifactsByMode: const <BuildMode, Set<ExtensionArtifact>>{
+        BuildMode.debug: <ExtensionArtifact>{ExtensionArtifact('custom_engine_bin')},
+        BuildMode.release: <ExtensionArtifact>{
+          ExtensionArtifact('custom_engine_bin'),
+          ExtensionArtifact('custom_gen_snapshot'),
+        },
+      },
+      hostArtifactsByMode: const <BuildMode, Set<ExtensionHostArtifact>>{
+        BuildMode.debug: <ExtensionHostArtifact>{ExtensionHostArtifact('custom_host_bin')},
+      },
+    );
+    expect(
+      resolveExtensionBuildTargetArtifacts(
+        artifacts: artifacts,
+        buildMode: BuildMode.debug,
+        extensionArtifacts: const <String, ResolvedExtensionArtifact>{
+          'custom_engine_bin': ResolvedExtensionArtifact(path: '/cache/debug_engine'),
+          'custom_host_bin': ResolvedExtensionArtifact(path: '/cache/host_bin'),
+        },
+        target: modeTarget,
+      ),
+      equals(const <String, String>{
+        'custom_engine_bin': '/cache/debug_engine',
+        'custom_host_bin': '/cache/host_bin',
+      }),
     );
   });
 

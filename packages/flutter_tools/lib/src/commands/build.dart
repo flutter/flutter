@@ -172,17 +172,18 @@ class ExtensionBuildSubCommand extends BuildSubCommand<ExtensionBuildSubCommandC
       :ExtensionBuildManager extensionBuildManager,
       :FileSystem fs,
     ) = context;
+    final Directory projectDir = fs.currentDirectory;
+    final BuildInfo buildInfo = await getBuildInfo();
     final String? targetPlatform = target.targetPlatform;
     final Map<String, ResolvedExtensionArtifact> extensionArtifacts =
         extensionArtifactManager != null
         ? await extensionArtifactManager.ensureArtifactsDownloaded(
-            artifactNames: customArtifactNamesForBuildTarget(target),
+            artifactNames: customArtifactNamesForBuildTarget(target, buildMode: buildInfo.mode),
+            buildModes: <BuildMode>{buildInfo.mode},
             extensionName: extensionBuildManager.extensionNameForBuildTarget(target.name),
             targetPlatforms: targetPlatform != null ? <String>{targetPlatform} : null,
           )
         : const <String, ResolvedExtensionArtifact>{};
-    final Directory projectDir = fs.currentDirectory;
-    final BuildInfo buildInfo = await getBuildInfo();
     final Directory outputDir = resolveExtensionOutputDir(
       buildMode: buildInfo.mode,
       buildOutputDir: projectDir.childDirectory(getBuildDirectory(config, fs)),
