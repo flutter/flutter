@@ -29,7 +29,10 @@ enum KeyEventType {
 
 /// The source device for the key event.
 ///
-/// Not all platforms supply an accurate type.
+/// Not all platforms supply an accurate type. [KeyEventDeviceType.keyboard] is
+/// also what an event carries when the platform reports no device type, when
+/// the engine synthesizes the event, and when the source the platform reports
+/// has no value in this enum.
 // Must match the KeyEventDeviceType enum in ui/window/key_data.h.
 enum KeyEventDeviceType {
   /// The device is a keyboard.
