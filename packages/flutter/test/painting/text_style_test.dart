@@ -520,17 +520,24 @@ void main() {
     expect(redBlueBothPaintMerged.color, null);
     expect(redBlueBothPaintMerged.foreground, bluePaintTextStyle.foreground);
 
+    // A later color replaces an earlier Paint.
     final TextStyle redPaintBlueColorMerged = redPaintTextStyle.merge(blueTextStyle);
-    expect(redPaintBlueColorMerged.color, null);
-    expect(redPaintBlueColorMerged.foreground, redPaintTextStyle.foreground);
+    expect(redPaintBlueColorMerged.color, blue);
+    expect(redPaintBlueColorMerged.foreground, isNull);
+
+    final TextStyle redPaintBlueColorCopied = redPaintTextStyle.copyWith(color: blue);
+    expect(redPaintBlueColorCopied.color, blue);
+    expect(redPaintBlueColorCopied.foreground, isNull);
+    expect(redPaintTextStyle.copyWith(fontSize: 10).foreground, redPaintTextStyle.foreground);
 
     final TextStyle blueColorRedPaintMerged = blueTextStyle.merge(redPaintTextStyle);
     expect(blueColorRedPaintMerged.color, null);
     expect(blueColorRedPaintMerged.foreground, redPaintTextStyle.foreground);
 
     // apply
-    expect(redPaintTextStyle.apply(color: blue).color, isNull);
-    expect(redPaintTextStyle.apply(color: blue).foreground!.color, red);
+    expect(redPaintTextStyle.apply(color: blue).color, blue);
+    expect(redPaintTextStyle.apply(color: blue).foreground, isNull);
+    expect(redPaintTextStyle.apply(fontSizeDelta: 0).foreground, redPaintTextStyle.foreground);
     expect(redTextStyle.apply(color: blue).color, blue);
 
     // lerp
@@ -583,17 +590,24 @@ void main() {
     expect(redBlueBothPaintMerged.backgroundColor, null);
     expect(redBlueBothPaintMerged.background, bluePaintTextStyle.background);
 
+    // A later color replaces an earlier Paint.
     final TextStyle redPaintBlueColorMerged = redPaintTextStyle.merge(blueTextStyle);
-    expect(redPaintBlueColorMerged.backgroundColor, null);
-    expect(redPaintBlueColorMerged.background, redPaintTextStyle.background);
+    expect(redPaintBlueColorMerged.backgroundColor, blue);
+    expect(redPaintBlueColorMerged.background, isNull);
+
+    final TextStyle redPaintBlueColorCopied = redPaintTextStyle.copyWith(backgroundColor: blue);
+    expect(redPaintBlueColorCopied.backgroundColor, blue);
+    expect(redPaintBlueColorCopied.background, isNull);
+    expect(redPaintTextStyle.copyWith(fontSize: 10).background, redPaintTextStyle.background);
 
     final TextStyle blueColorRedPaintMerged = blueTextStyle.merge(redPaintTextStyle);
     expect(blueColorRedPaintMerged.backgroundColor, null);
     expect(blueColorRedPaintMerged.background, redPaintTextStyle.background);
 
     // apply
-    expect(redPaintTextStyle.apply(backgroundColor: blue).backgroundColor, isNull);
-    expect(redPaintTextStyle.apply(backgroundColor: blue).background!.color, red);
+    expect(redPaintTextStyle.apply(backgroundColor: blue).backgroundColor, blue);
+    expect(redPaintTextStyle.apply(backgroundColor: blue).background, isNull);
+    expect(redPaintTextStyle.apply(fontSizeDelta: 0).background, redPaintTextStyle.background);
     expect(redTextStyle.apply(backgroundColor: blue).backgroundColor, blue);
 
     // lerp
