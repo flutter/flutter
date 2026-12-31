@@ -115,6 +115,26 @@ Future<void> testMain() async {
     expect(buildNarrowGlyphParagraph().maxIntrinsicWidth, lessThan(12.0));
   });
 
+  test('Empty paragraph with an explicit height has finite metrics without fonts', () {
+    final FlutterFontCollection collection = renderer.fontCollection;
+    addTearDown(() async {
+      collection.clear();
+      await collection.loadAssetFonts(await fetchFontManifest(fakeAssetManager));
+    });
+
+    // Proportional leading must handle a zero intrinsic line height when
+    // there is no font to provide metrics.
+    collection.clear();
+    final builder = ui.ParagraphBuilder(ui.ParagraphStyle(fontSize: 14, height: 1.43));
+    final ui.Paragraph paragraph = builder.build();
+    addTearDown(paragraph.dispose);
+    paragraph.layout(const ui.ParagraphConstraints(width: 320));
+
+    expect(paragraph.height.isFinite, isTrue);
+    expect(paragraph.alphabeticBaseline.isFinite, isTrue);
+    expect(paragraph.ideographicBaseline.isFinite, isTrue);
+  });
+
   test('Loading invalid font from data returns false', () async {
     final FlutterFontCollection collection = renderer.fontCollection;
     final List<int> invalidFontData = utf8.encode('This is not valid font data');
