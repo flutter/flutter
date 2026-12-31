@@ -163,16 +163,19 @@ void main() {
       );
     });
 
-    test('succeeds for binary non-UTF-8 file under 1000 bytes on ErrorHandlingFileSystem', () {
-      final fs = ErrorHandlingFileSystem(
-        delegate: MemoryFileSystem.test(),
-        platform: FakePlatform(),
-      );
-      final File outputFile = fs.file('flutter_01.skp')
-        ..writeAsBytesSync(const <int>[0x89, 0x50, 0x4E, 0x47, 0xFF, 0xFE, 0xFD]);
+    test(
+      'succeeds for binary non-UTF-8 file under 1000 bytes on ErrorHandlingFileSystem',
+      () {
+        final fs = ErrorHandlingFileSystem(
+          delegate: MemoryFileSystem.test(),
+          platform: FakePlatform(),
+        );
+        final File outputFile = fs.file('flutter_01.skp')
+          ..writeAsBytesSync(const <int>[0x89, 0x50, 0x4E, 0x47, 0xFF, 0xFE, 0xFD]);
 
-      expect(() => ScreenshotCommand.ensureOutputIsNotJsonRpcError(outputFile), returnsNormally);
-    });
+        expect(() => ScreenshotCommand.ensureOutputIsNotJsonRpcError(outputFile), returnsNormally);
+      },
+    );
   });
 
   group('Screenshot for devices unsupported for project', () {
