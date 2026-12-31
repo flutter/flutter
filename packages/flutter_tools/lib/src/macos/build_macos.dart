@@ -86,6 +86,15 @@ final _filteredOutput = RegExp(
   r').)*$',
 );
 
+/// Matches the codesign line that names a file directly in the app's
+/// Contents/MacOS directory, that is, the app's main executable, as the
+/// component that is not signed:
+///
+/// ```none
+/// In subcomponent: /path/to/build/Hçüşaböc Özel.app/Contents/MacOS/Hçüşaböc Özel
+/// ```
+final _unsignedMainExecutable = RegExp(r'In subcomponent: .*\.app/Contents/MacOS/[^/]+$');
+
 /// Builds the macOS project through xcodebuild.
 // TODO(zanderso): refactor to share code with the existing iOS code.
 Future<void> buildMacOS({
@@ -323,6 +332,8 @@ Future<void> buildMacOS({
 
   var hasMacOSMinDeploymentTargetIssue = false;
   String? macOSMinDeploymentTarget;
+  var hasUnsignedCodeObject = false;
+  var hasUnsignedMainExecutable = false;
   try {
     if (archs != null && excludedArchs != null && excludedArchs.contains(archs)) {
       throwToolExit(
@@ -378,6 +389,12 @@ Future<void> buildMacOS({
             macOSMinDeploymentTarget = match.group(1);
           }
         }
+        if (line.contains('code object is not signed at all')) {
+          hasUnsignedCodeObject = true;
+        }
+        if (_unsignedMainExecutable.hasMatch(line.trimRight())) {
+          hasUnsignedMainExecutable = true;
+        }
         if (verboseLogging) {
           return line;
         }
@@ -394,6 +411,23 @@ Future<void> buildMacOS({
         _macOSDeploymentTargetTooLowMessage(macOSMinDeploymentTarget),
         emphasis: true,
       );
+    }
+    // codesign does not recognize the main executable when its file name has
+    // characters with a decomposed Unicode form, such as ç, が or 한, and the
+    // name is written in composed form, as Xcode writes it. codesign then
+    // reports the main executable itself as an unsigned subcomponent. Other
+    // non-ASCII names, such as 日本, sign normally, so they never reach the
+    // hint: their codesign failures name other components.
+    //
+    // The non-ASCII check limits the hint to the cases that an ASCII
+    // EXECUTABLE_NAME fixes. EXECUTABLE_NAME defaults to PRODUCT_NAME.
+    final String? executableName =
+        buildSettings['EXECUTABLE_NAME'] ?? buildSettings['PRODUCT_NAME'];
+    if (hasUnsignedCodeObject &&
+        hasUnsignedMainExecutable &&
+        executableName != null &&
+        executableName.runes.any((int r) => r > 0x7F)) {
+      logger.printError(_macOSNonAsciiExecutableNameMessage(executableName), emphasis: true);
     }
     throwToolExit('Build process failed');
   }
@@ -570,6 +604,20 @@ File? _createDisabledSandboxEntitlementFile(
     ),
   );
   return disabledSandboxEntitlementFile;
+}
+
+String _macOSNonAsciiExecutableNameMessage(String executableName) {
+  return '''
+════════════════════════════════════════════════════════════════════════════════
+The app could not be signed. Its executable is named "$executableName"
+(by default, after PRODUCT_NAME), and codesign does not recognize an executable
+whose name has characters with a decomposed Unicode form, such as ç, é, が or 한,
+as the app's executable.
+
+To keep the app's name, give the executable an ASCII name instead. Add a line
+like this one to macos/Runner/Configs/AppInfo.xcconfig:
+  EXECUTABLE_NAME = MyApp
+════════════════════════════════════════════════════════════════════════════════''';
 }
 
 String _macOSDeploymentTargetTooLowMessage(String? minVersion) {
