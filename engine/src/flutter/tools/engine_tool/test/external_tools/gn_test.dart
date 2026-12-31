@@ -57,8 +57,9 @@ void main() {
           ),
         ],
       );
-      io.Directory(p.join(testEnv.environment.engine.flutterDir.path, 'fml'))
-          .createSync(recursive: true);
+      io.Directory(
+        p.join(testEnv.environment.engine.flutterDir.path, 'fml'),
+      ).createSync(recursive: true);
     });
 
     tearDown(() {
@@ -122,6 +123,48 @@ void main() {
           allOf([contains('Failed to parse JSON'), contains('not json')]),
         ),
       ),
+    );
+  });
+
+  test('gn.desc logs leading GN warnings and parses trailing JSON', () async {
+    final testEnv = TestEnvironment.withTestEngine(
+      cannedProcesses: [
+        CannedProcess(
+          (List<String> command) => command.contains('desc'),
+          stdout:
+              'WARNING at build arg file (use "gn args <out_dir>" to edit):45:39: Build argument has no effect.\r\n'
+              'dart_use_fallback_root_certificates = true\r\n'
+              'The build continued as if that argument was unspecified.\r\n'
+              '\r\n'
+              '{\r\n'
+              '  "//flutter/fml:fml_unittests": {\r\n'
+              '    "outputs": ["//out/host_debug/fml_unittests.exe"],\r\n'
+              '    "testonly": true,\r\n'
+              '    "type": "executable"\r\n'
+              '  }\r\n'
+              '}\r\n',
+        ),
+      ],
+    );
+    addTearDown(testEnv.cleanup);
+
+    final gn = Gn.fromEnvironment(testEnv.environment);
+    final List<BuildTarget> targets = await gn.desc(
+      'out/host_debug',
+      TargetPattern('//flutter/fml', 'fml_unittests'),
+    );
+    expect(targets, hasLength(1));
+    expect(
+      targets.single,
+      ExecutableBuildTarget(
+        label: Label('//flutter/fml', 'fml_unittests'),
+        testOnly: true,
+        executable: 'out/host_debug/fml_unittests.exe',
+      ),
+    );
+    expect(
+      testEnv.testLogs.map((r) => r.message).join('\n'),
+      contains('dart_use_fallback_root_certificates'),
     );
   });
 

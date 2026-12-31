@@ -100,9 +100,26 @@ interface class Gn {
       );
     }
 
+    final String rawStdout = process.stdout;
+    var jsonStdout = rawStdout;
+    if (!rawStdout.trimLeft().startsWith('{')) {
+      // `gn desc --format=json` can emit `WARNING at build arg file ...`
+      // diagnostics to stdout ahead of the JSON object (for example when an
+      // unused build arg is set in args.gn). Surface any leading diagnostics
+      // as warnings and parse the JSON payload starting at the opening brace.
+      final int jsonLineStart = rawStdout.indexOf(RegExp(r'(^|\r?\n)\s*\{'));
+      if (jsonLineStart >= 0) {
+        final String leading = rawStdout.substring(0, jsonLineStart).trim();
+        if (leading.isNotEmpty) {
+          _environment.logger.warning(leading);
+        }
+        jsonStdout = rawStdout.substring(rawStdout.indexOf('{', jsonLineStart));
+      }
+    }
+
     final JsonObject result;
     try {
-      result = JsonObject.parse(process.stdout);
+      result = JsonObject.parse(jsonStdout);
     } on FormatException catch (e) {
       _environment.logger.fatal(
         'Failed to parse JSON output from `gn desc`:\n$e\n${process.stdout}',
