@@ -38,10 +38,16 @@ const String _endGeneratedMark = '// END GENERATED ICONS';
 const String _beginPlatformAdaptiveGeneratedMark = '// BEGIN GENERATED PLATFORM ADAPTIVE ICONS';
 const String _endPlatformAdaptiveGeneratedMark = '// END GENERATED PLATFORM ADAPTIVE ICONS';
 
-const Map<String, List<String>> _platformAdaptiveIdentifiers = <String, List<String>>{
-  // Mapping of Flutter IDs to an Android/agnostic ID and an iOS ID.
-  // Flutter IDs can be anything, but should be chosen to be agnostic.
-  'arrow_back': <String>['arrow_back', 'arrow_back_ios'],
+/// Maps the Flutter ID of each platform-adaptive icon to the IDs of the icons
+/// it uses: the first on Android, Fuchsia, Linux, and Windows, and the second
+/// on iOS and macOS.
+///
+/// Flutter IDs can be anything, but should be chosen to be platform agnostic.
+@visibleForTesting
+const Map<String, List<String>> platformAdaptiveIdentifiers = <String, List<String>>{
+  // arrow_back_ios is not horizontally centered, so arrow_back_ios_new is used
+  // instead. See https://github.com/flutter/flutter/issues/145907.
+  'arrow_back': <String>['arrow_back', 'arrow_back_ios_new'],
   'arrow_forward': <String>['arrow_forward', 'arrow_forward_ios'],
   'flip_camera': <String>['flip_camera_android', 'flip_camera_ios'],
   'more': <String>['more_vert', 'more_horiz'],
@@ -345,7 +351,7 @@ String _regenerateIconsFile(
     if (line.contains(_beginPlatformAdaptiveGeneratedMark)) {
       generating = true;
       final platformAdaptiveDeclarations = <String>[];
-      _platformAdaptiveIdentifiers.forEach((String flutterId, List<String> ids) {
+      platformAdaptiveIdentifiers.forEach((String flutterId, List<String> ids) {
         // Automatically finds and generates all icon declarations.
         for (final style in <String>['', '_outlined', '_rounded', '_sharp']) {
           try {
