@@ -1759,7 +1759,38 @@ class TextPainter {
     assert(_debugAssertTextLayoutIsValid);
     assert(!_debugNeedsRelayout);
     final _TextPainterLayoutCacheWithOffset cachedLayout = _layoutCache!;
-    return cachedLayout.paragraph.getPositionForOffset(offset - cachedLayout.paintOffset);
+    final ui.Paragraph paragraph = cachedLayout.paragraph;
+    final Offset paragraphOffset = offset - cachedLayout.paintOffset;
+    final TextPosition position = paragraph.getPositionForOffset(paragraphOffset);
+
+    // When the last bidi run and the paragraph have opposite directions, the
+    // paragraph maps the empty space past the end of the last line to the start
+    // of that run, while the end-of-text caret is painted there. Resolve that
+    // space to the end of the text so hit-testing matches the caret.
+    final int textLength = plainText.length;
+    // If maxLines truncates the text, the last visible line doesn't end the
+    // text, so the position found by the paragraph is kept.
+    if (position.offset == textLength ||
+        paragraph.numberOfLines < 1 ||
+        paragraph.didExceedMaxLines) {
+      return position;
+    }
+    // The code unit the position is attached to.
+    final int codeUnitOffset = switch (position.affinity) {
+      TextAffinity.upstream => position.offset - 1,
+      TextAffinity.downstream => position.offset,
+    };
+    if (paragraph.getLineNumberAt(codeUnitOffset) != paragraph.numberOfLines - 1) {
+      return position;
+    }
+    // Using the caret's location instead of the line's bounds accounts for
+    // trailing whitespace, which doesn't contribute to the line's width.
+    final double endOfTextDx = cachedLayout.layout._endOfTextCaretMetrics.offset.dx;
+    final bool isPastEndOfText = switch (cachedLayout.layout.writingDirection) {
+      TextDirection.ltr => paragraphOffset.dx > endOfTextDx,
+      TextDirection.rtl => paragraphOffset.dx < endOfTextDx,
+    };
+    return isPastEndOfText ? TextPosition(offset: textLength) : position;
   }
 
   /// {@template flutter.painting.TextPainter.getWordBoundary}
