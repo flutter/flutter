@@ -930,7 +930,13 @@ class OneFrameImageStreamCompleter extends ImageStreamCompleter {
     InformationCollector? informationCollector,
   }) {
     image.then<void>(
-      setImage,
+      (ImageInfo imageInfo) {
+        if (_disposed) {
+          imageInfo.dispose();
+          return;
+        }
+        setImage(imageInfo);
+      },
       onError: (Object error, StackTrace stack) {
         reportError(
           context: ErrorDescription('resolving a single-frame image stream'),
@@ -1048,6 +1054,10 @@ class MultiFrameImageStreamCompleter extends ImageStreamCompleter {
   bool _frameCallbackScheduled = false;
 
   void _handleCodecReady(ui.Codec codec) {
+    if (_disposed) {
+      codec.dispose();
+      return;
+    }
     _codec = codec;
     assert(_codec != null);
 
@@ -1123,6 +1133,8 @@ class MultiFrameImageStreamCompleter extends ImageStreamCompleter {
     }
     if (_codec == null) {
       // codec was disposed during getNextFrame
+      _nextFrame?.image.dispose();
+      _nextFrame = null;
       return;
     }
 
