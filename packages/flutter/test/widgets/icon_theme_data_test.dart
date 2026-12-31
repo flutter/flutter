@@ -55,9 +55,9 @@ void main() {
 
       expect(lerped.size, 4.0);
       expect(lerped.fill, 0.125);
-      expect(lerped.weight, 150.0);
+      expect(lerped.weight, 450.0);
       expect(lerped.grade, 6.25);
-      expect(lerped.opticalSize, 11.25);
+      expect(lerped.opticalSize, 47.25);
       expect(lerped.color, isSameColorAs(const Color(0x40FFFFFF)));
       expect(lerped.opacity, 0.25);
       expect(lerped.shadows, const <Shadow>[
@@ -76,14 +76,31 @@ void main() {
 
       expect(lerped.size, 12.0);
       expect(lerped.fill, 0.375);
-      expect(lerped.weight, 450.0);
+      expect(lerped.weight, 550.0);
       expect(lerped.grade, 18.75);
-      expect(lerped.opticalSize, 33.75);
+      expect(lerped.opticalSize, 45.75);
       expect(lerped.color, isSameColorAs(const Color(0xBFFFFFFF)));
       expect(lerped.opacity, 0.75);
       expect(lerped.shadows, const <Shadow>[
         Shadow(color: Color(0xFFFFFFFF), blurRadius: 0.75, offset: Offset(0.75, 0.75)),
       ]);
+    });
+
+    test('uses the fallback for a missing weight and optical size', () {
+      const unset = IconThemeData();
+      const set = IconThemeData(weight: 700, opticalSize: 40);
+
+      final IconThemeData atStart = IconThemeData.lerp(unset, set, 0.0);
+      expect(atStart.weight, isNull);
+      expect(atStart.opticalSize, isNull);
+
+      final IconThemeData halfway = IconThemeData.lerp(unset, set, 0.5);
+      expect(halfway.weight, 550.0);
+      expect(halfway.opticalSize, 44.0);
+
+      final IconThemeData atEnd = IconThemeData.lerp(set, unset, 1.0);
+      expect(atEnd.weight, isNull);
+      expect(atEnd.opticalSize, isNull);
     });
 
     test('with both null', () {
