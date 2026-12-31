@@ -30,6 +30,7 @@ import org.gradle.process.ExecOperations
 import java.io.File
 import java.io.IOException
 import java.nio.charset.StandardCharsets
+import java.util.Locale
 import java.util.Properties
 import com.android.build.api.dsl.BuildType as DslBuildType
 
@@ -155,9 +156,11 @@ object FlutterPluginUtils {
     // Kotlin's capitalize function is deprecated, but the suggested replacement uses syntax that
     // our minimum version doesn't support yet. Centralize the use to one place, so that when our
     // minimum version does support the replacement we can replace by changing a single line.
+    // Locale.ROOT, as AGP uses for its task names: with a Turkish default locale, "internal"
+    // would become "İnternal", and "assembleİnternalRelease" would match no AGP task.
     @JvmStatic
     @Suppress("DEPRECATION")
-    internal fun capitalize(string: String): String = string.capitalize()
+    internal fun capitalize(string: String): String = string.capitalize(Locale.ROOT)
 
     @OptIn(ExperimentalStdlibApi::class)
     internal fun lowercase(string: String): String = string.lowercase()
