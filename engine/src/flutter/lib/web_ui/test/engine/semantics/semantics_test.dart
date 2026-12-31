@@ -7430,6 +7430,129 @@ void _testSemanticsTraversalOrder() {
       'flt-semantic-node-2 flt-semantic-node-3 flt-semantic-node-8',
     );
   });
+
+  // Regression test for https://github.com/flutter/flutter/issues/196971.
+  test('aria-owns is cleaned up when the traversal child is removed', () async {
+    semantics()
+      ..debugOverrideTimestampFunction(() => _testTime)
+      ..semanticsEnabled = true;
+
+    final tester = SemanticsTester(owner());
+
+    // Node 1 is the button. The tooltip gets a new id each time it is shown.
+    void pumpTree({int? tooltipId}) {
+      tester.updateNode(
+        id: 0,
+        rect: const ui.Rect.fromLTRB(0, 0, 100, 60),
+        children: <SemanticsNodeUpdate>[
+          tester.updateNode(id: 1, rect: const ui.Rect.fromLTRB(0, 0, 100, 20)),
+          if (tooltipId != null)
+            tester.updateNode(
+              id: tooltipId,
+              rect: const ui.Rect.fromLTRB(0, 20, 100, 40),
+              traversalParent: 1,
+            ),
+        ],
+      );
+      tester.apply();
+    }
+
+    String ariaOwns() => tester.getSemanticsObject(1).element.getAttribute('aria-owns') ?? '';
+
+    pumpTree();
+    for (final tooltipId in <int>[7, 8]) {
+      pumpTree(tooltipId: tooltipId);
+      expect(ariaOwns(), 'flt-semantic-node-$tooltipId');
+
+      pumpTree();
+      expect(owner().debugSemanticsTree, isNot(contains(tooltipId)));
+      expect(ariaOwns(), isEmpty);
+    }
+  });
+
+  test('traversal parent and child can be removed in the same update', () async {
+    semantics()
+      ..debugOverrideTimestampFunction(() => _testTime)
+      ..semanticsEnabled = true;
+
+    final tester = SemanticsTester(owner());
+    tester.updateNode(
+      id: 0,
+      rect: const ui.Rect.fromLTRB(0, 0, 100, 60),
+      children: <SemanticsNodeUpdate>[
+        tester.updateNode(id: 1, rect: const ui.Rect.fromLTRB(0, 0, 100, 20)),
+        tester.updateNode(id: 2, rect: const ui.Rect.fromLTRB(0, 20, 100, 40), traversalParent: 1),
+      ],
+    );
+    tester.apply();
+    expect(tester.getSemanticsObject(1).element.getAttribute('aria-owns'), 'flt-semantic-node-2');
+
+    tester.updateNode(id: 0, rect: const ui.Rect.fromLTRB(0, 0, 100, 60));
+    tester.apply();
+    expect(owner().debugSemanticsTree!.keys, <int>[0]);
+  });
+
+  test('aria-owns keeps the remaining traversal children when one is removed', () async {
+    semantics()
+      ..debugOverrideTimestampFunction(() => _testTime)
+      ..semanticsEnabled = true;
+
+    final tester = SemanticsTester(owner());
+    tester.updateNode(
+      id: 0,
+      rect: const ui.Rect.fromLTRB(0, 0, 100, 60),
+      children: <SemanticsNodeUpdate>[
+        tester.updateNode(id: 1, rect: const ui.Rect.fromLTRB(0, 0, 100, 20)),
+        tester.updateNode(id: 2, rect: const ui.Rect.fromLTRB(0, 20, 100, 40), traversalParent: 1),
+        tester.updateNode(id: 3, rect: const ui.Rect.fromLTRB(0, 20, 100, 40), traversalParent: 1),
+      ],
+    );
+    tester.apply();
+    expect(
+      tester.getSemanticsObject(1).element.getAttribute('aria-owns'),
+      'flt-semantic-node-2 flt-semantic-node-3',
+    );
+
+    tester.updateNode(
+      id: 0,
+      rect: const ui.Rect.fromLTRB(0, 0, 100, 60),
+      children: <SemanticsNodeUpdate>[
+        tester.updateNode(id: 1, rect: const ui.Rect.fromLTRB(0, 0, 100, 20)),
+        tester.updateNode(id: 3, rect: const ui.Rect.fromLTRB(0, 20, 100, 40), traversalParent: 1),
+      ],
+    );
+    tester.apply();
+    expect(tester.getSemanticsObject(1).element.getAttribute('aria-owns'), 'flt-semantic-node-3');
+  });
+
+  test('aria-owns is cleaned up when the traversal parent is unset', () async {
+    semantics()
+      ..debugOverrideTimestampFunction(() => _testTime)
+      ..semanticsEnabled = true;
+
+    final tester = SemanticsTester(owner());
+    tester.updateNode(
+      id: 0,
+      rect: const ui.Rect.fromLTRB(0, 0, 100, 60),
+      children: <SemanticsNodeUpdate>[
+        tester.updateNode(id: 1, rect: const ui.Rect.fromLTRB(0, 0, 100, 20)),
+        tester.updateNode(id: 2, rect: const ui.Rect.fromLTRB(0, 20, 100, 40), traversalParent: 1),
+      ],
+    );
+    tester.apply();
+    expect(tester.getSemanticsObject(1).element.getAttribute('aria-owns'), 'flt-semantic-node-2');
+
+    tester.updateNode(
+      id: 0,
+      rect: const ui.Rect.fromLTRB(0, 0, 100, 60),
+      children: <SemanticsNodeUpdate>[
+        tester.updateNode(id: 1, rect: const ui.Rect.fromLTRB(0, 0, 100, 20)),
+        tester.updateNode(id: 2, rect: const ui.Rect.fromLTRB(0, 20, 100, 40)),
+      ],
+    );
+    tester.apply();
+    expect(tester.getSemanticsObject(1).element.getAttribute('aria-owns'), isNull);
+  });
 }
 
 void _testSemanticsValidationResult() {
