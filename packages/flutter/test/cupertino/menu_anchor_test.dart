@@ -4227,9 +4227,8 @@ void main() {
           ),
         );
 
-        final TestGesture gesture = await tester.createGesture(kind: ui.PointerDeviceKind.mouse);
+        final TestGesture gesture = await tester.startHover(find.text(Tag.a.text));
         addTearDown(gesture.removePointer);
-        await gesture.addPointer(location: tester.getCenter(find.text(Tag.a.text)));
 
         await tester.pump();
 

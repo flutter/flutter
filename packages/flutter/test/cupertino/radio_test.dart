@@ -10,7 +10,6 @@ library;
 
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -834,12 +833,11 @@ void main() {
         ),
       ),
     );
-    final TestGesture gesture = await tester.createGesture(
-      kind: PointerDeviceKind.mouse,
+    final TestGesture gesture = await tester.startHover(
+      find.byType(CupertinoRadio<int>),
       pointer: 1,
     );
     addTearDown(gesture.removePointer);
-    await gesture.addPointer(location: tester.getCenter(find.byType(CupertinoRadio<int>)));
     await tester.pump();
     await gesture.moveTo(tester.getCenter(find.byType(CupertinoRadio<int>)));
     expect(
@@ -867,12 +865,11 @@ void main() {
         ),
       ),
     );
-    final TestGesture gesture = await tester.createGesture(
-      kind: PointerDeviceKind.mouse,
+    final TestGesture gesture = await tester.startHover(
+      find.byType(CupertinoRadio<int>),
       pointer: 1,
     );
     addTearDown(gesture.removePointer);
-    await gesture.addPointer(location: tester.getCenter(find.byType(CupertinoRadio<int>)));
     await tester.pump();
 
     // Test hovered case.
@@ -913,12 +910,11 @@ void main() {
         home: Center(child: CupertinoRadio<int>(value: 1, groupValue: 1, onChanged: (int? i) {})),
       ),
     );
-    final TestGesture gesture = await tester.createGesture(
-      kind: PointerDeviceKind.mouse,
+    final TestGesture gesture = await tester.startHover(
+      find.byType(CupertinoRadio<int>),
       pointer: 1,
     );
     addTearDown(gesture.removePointer);
-    await gesture.addPointer(location: tester.getCenter(find.byType(CupertinoRadio<int>)));
     await tester.pump();
     await gesture.moveTo(tester.getCenter(find.byType(CupertinoRadio<int>)));
     expect(
