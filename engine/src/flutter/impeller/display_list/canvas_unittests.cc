@@ -2,6 +2,7 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+#include <functional>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -328,6 +329,108 @@ TEST_P(AiksTest, BackdropGroupSharedSnapshotReservesContentDepth) {
   auto it = backdrop_map.find(1);
   ASSERT_TRUE(it != backdrop_map.end());
   EXPECT_TRUE(it->second.shared_filter_snapshot.has_value());
+}
+
+// The backdrop of a save layer doesn't contain what is behind a filter outside
+// of it.
+TEST_P(AiksTest, BackdropIsOnlySharedInsideOfItsSaveLayer) {
+  ContentContext& context = GetContentContext();
+  auto canvas = CreateTestCanvas(context, Rect::MakeLTRB(0, 0, 100, 100),
+                                 /*requires_readback=*/true);
+  std::unordered_map<int64_t, BackdropData> data;
+  data[1] = BackdropData{
+      .backdrop_count = 4,
+      .coverage_union = Rect::MakeLTRB(0, 0, 100, 100),
+  };
+  canvas->SetBackdropData(data, 4);
+
+  auto blur =
+      flutter::DlImageFilter::MakeBlur(4, 4, flutter::DlTileMode::kClamp);
+  auto add_backdrop_filter = [&]() {
+    canvas->SaveLayer({}, std::nullopt, blur.get(),
+                      ContentBoundsPromise::kContainsContents,
+                      /*total_content_depth=*/1,
+                      /*can_distribute_opacity=*/false,
+                      /*backdrop_id=*/1);
+    canvas->Restore();
+  };
+  auto add_save_layer = [&](const std::function<void()>& draw) {
+    canvas->SaveLayer({}, flutter::DlRect::MakeLTRB(0, 0, 50, 50),
+                      /*backdrop_filter=*/nullptr,
+                      ContentBoundsPromise::kContainsContents,
+                      /*total_content_depth=*/4,
+                      /*can_distribute_opacity=*/false);
+    draw();
+    canvas->Restore();
+  };
+  const BackdropData& backdrop = canvas->GetBackdropData().at(1);
+
+  canvas->DrawRect(flutter::DlRect::MakeLTRB(0, 0, 100, 100),
+                   {.color = Color::Azure()});
+  std::shared_ptr<Texture> layer_texture;
+  add_save_layer([&] {
+    add_backdrop_filter();
+    layer_texture = backdrop.texture_slot;
+    EXPECT_NE(layer_texture, nullptr);
+    add_backdrop_filter();
+    EXPECT_EQ(backdrop.texture_slot, layer_texture);
+  });
+  EXPECT_EQ(backdrop.texture_slot, nullptr);
+  EXPECT_FALSE(backdrop.shared_filter_snapshot.has_value());
+
+  add_backdrop_filter();
+  std::shared_ptr<Texture> root_texture = backdrop.texture_slot;
+  EXPECT_NE(root_texture, nullptr);
+  EXPECT_NE(root_texture, layer_texture);
+  add_save_layer([&] {
+    add_backdrop_filter();
+    EXPECT_EQ(backdrop.texture_slot, root_texture);
+  });
+  EXPECT_EQ(backdrop.texture_slot, root_texture);
+}
+
+// A backdrop with an id can be read more than once. The onscreen texture can't
+// be read, so all filters have to be counted until the last one.
+TEST_P(AiksTest, BackdropCountDownBackdropIdInSaveLayer) {
+  ContentContext& context = GetContentContext();
+  if (!context.GetDeviceCapabilities().SupportsFramebufferFetch()) {
+    GTEST_SKIP() << "Test requires device with framebuffer fetch";
+  }
+  auto canvas = CreateTestCanvas(context, Rect::MakeLTRB(0, 0, 100, 100),
+                                 /*requires_readback=*/true);
+  // 4 backdrop filters, 2 with same id.
+  std::unordered_map<int64_t, BackdropData> data;
+  data[1] = BackdropData{.backdrop_count = 2};
+  canvas->SetBackdropData(data, 4);
+
+  auto blur =
+      flutter::DlImageFilter::MakeBlur(4, 4, flutter::DlTileMode::kClamp);
+  auto add_backdrop_filter = [&](std::optional<int64_t> backdrop_id) {
+    canvas->SaveLayer({}, std::nullopt, blur.get(),
+                      ContentBoundsPromise::kContainsContents,
+                      /*total_content_depth=*/1,
+                      /*can_distribute_opacity=*/false, backdrop_id);
+    canvas->Restore();
+  };
+
+  canvas->DrawRect(flutter::DlRect::MakeLTRB(0, 0, 50, 50),
+                   {.color = Color::Azure()});
+  // The first filter with the id is in a save layer, the second one isn't.
+  canvas->SaveLayer({}, flutter::DlRect::MakeLTRB(0, 0, 50, 50),
+                    /*backdrop_filter=*/nullptr,
+                    ContentBoundsPromise::kContainsContents,
+                    /*total_content_depth=*/4,
+                    /*can_distribute_opacity=*/false);
+  add_backdrop_filter(1);
+  canvas->Restore();
+  EXPECT_TRUE(canvas->RequiresReadback());
+  add_backdrop_filter(1);
+  EXPECT_TRUE(canvas->RequiresReadback());
+
+  add_backdrop_filter(std::nullopt);
+  EXPECT_TRUE(canvas->RequiresReadback());
+  add_backdrop_filter(std::nullopt);
+  EXPECT_FALSE(canvas->RequiresReadback());
 }
 
 // We only know the total number of backdrop filters, not the number of backdrop

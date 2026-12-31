@@ -4,6 +4,7 @@
 
 #include "impeller/display_list/canvas.h"
 
+#include <algorithm>
 #include <memory>
 #include <optional>
 #include <unordered_map>
@@ -1936,10 +1937,9 @@ void Canvas::SaveLayer(const Paint& paint,
   std::shared_ptr<FilterContents> backdrop_filter_contents;
   Point local_position = Point(0, 0);
   if (backdrop_filter) {
-    local_position =
-        adjusted_subpass_coverage.GetOrigin() - GetGlobalPassPosition();
-
     std::shared_ptr<Texture> input_texture;
+    // The global position of the pass that the backdrop is read from.
+    Point backdrop_position = GetGlobalPassPosition();
 
     // If the backdrop ID is not nullopt and there is more than one usage
     // of it in the current scene, cache the backdrop texture and remove it from
@@ -1948,7 +1948,7 @@ void Canvas::SaveLayer(const Paint& paint,
     BackdropData* backdrop_data = nullptr;
     // If we've reached this point, there is at least one backdrop filter. But
     // potentially more if there is a backdrop id. We may conditionally set this
-    // to a higher value in the if block below.
+    // to a different value in the if block below.
     size_t backdrop_count = 1;
     if (backdrop_id.has_value()) {
       std::unordered_map<int64_t, BackdropData>::iterator backdrop_data_it =
@@ -1957,13 +1957,21 @@ void Canvas::SaveLayer(const Paint& paint,
         backdrop_data = &backdrop_data_it->second;
         will_cache_backdrop_texture =
             backdrop_data_it->second.backdrop_count > 1;
-        backdrop_count = backdrop_data_it->second.backdrop_count;
+        backdrop_count =
+            backdrop_data->backdrop_count - backdrop_data->counted_down;
+        if (render_passes_.size() > 1u) {
+          // Only the root pass has all other passes inside of it, so that every
+          // filter that is still to come can share its backdrop. Here, some of
+          // them may be outside of the current pass and have to read another
+          // one.
+          backdrop_count = std::min<size_t>(backdrop_count, 1u);
+        }
+        backdrop_data->counted_down += backdrop_count;
       }
     }
+    backdrop_count_ -= backdrop_count;
 
     if (!will_cache_backdrop_texture || !backdrop_data->texture_slot) {
-      backdrop_count_ -= backdrop_count;
-
       // The onscreen texture can be flipped to if:
       // 1. The device supports framebuffer fetch
       // 2. There are no more backdrop filters
@@ -1983,10 +1991,14 @@ void Canvas::SaveLayer(const Paint& paint,
 
       if (will_cache_backdrop_texture) {
         backdrop_data->texture_slot = input_texture;
+        backdrop_data->texture_position = backdrop_position;
+        backdrop_data->texture_pass_count = render_passes_.size();
       }
     } else {
       input_texture = backdrop_data->texture_slot;
+      backdrop_position = backdrop_data->texture_position;
     }
+    local_position = adjusted_subpass_coverage.GetOrigin() - backdrop_position;
 
     backdrop_filter_contents =
         WrapInput(renderer_, backdrop_filter,
@@ -1994,7 +2006,7 @@ void Canvas::SaveLayer(const Paint& paint,
     backdrop_filter_contents->SetEffectTransform(
         transform_stack_.back().transform.Basis());
     backdrop_filter_contents->SetLocalToPassTransform(
-        Matrix::MakeTranslation(Vector3(-GetGlobalPassPosition())) *
+        Matrix::MakeTranslation(Vector3(-backdrop_position)) *
         transform_stack_.back().transform);
     backdrop_filter_contents->SetRenderingMode(
         transform_stack_.back().transform.HasTranslation()
@@ -2008,7 +2020,8 @@ void Canvas::SaveLayer(const Paint& paint,
       if (backdrop_data->all_filters_equal &&
           !backdrop_data->shared_filter_snapshot.has_value()) {
         Contents::SnapshotOptions snapshot_options = {
-            .coverage_limit = backdrop_data->coverage_union,
+            .coverage_limit =
+                backdrop_data->coverage_union.Shift(-backdrop_position),
         };
         backdrop_data->shared_filter_snapshot =
             backdrop_filter_contents->RenderToSnapshot(renderer_, {},
@@ -2021,8 +2034,9 @@ void Canvas::SaveLayer(const Paint& paint,
         const Snapshot& snapshot = maybe_snapshot.value();
         std::shared_ptr<TextureContents> contents = TextureContents::MakeRect(
             subpass_coverage.Shift(-GetGlobalPassPosition()));
-        auto scaled =
-            subpass_coverage.TransformBounds(snapshot.transform.Invert());
+        // The snapshot is relative to the pass that the backdrop is read from.
+        auto scaled = subpass_coverage.Shift(-backdrop_position)
+                          .TransformBounds(snapshot.transform.Invert());
         contents->SetTexture(snapshot.texture);
         contents->SetSourceRect(scaled);
         contents->SetSamplerDescriptor(snapshot.sampler_descriptor);
@@ -2130,6 +2144,16 @@ bool Canvas::Restore() {
     render_passes_.pop_back();
     // Force the render pass to be constructed if it never was.
     lazy_render_pass.GetInlinePassContext()->GetRenderPass();
+
+    // Nothing that follows is inside of this pass, so it can't share a backdrop
+    // that was read from it.
+    for (auto& [backdrop_id, backdrop_data] : backdrop_data_) {
+      if (backdrop_data.texture_pass_count > render_passes_.size()) {
+        backdrop_data.texture_slot = nullptr;
+        backdrop_data.texture_pass_count = 0;
+        backdrop_data.shared_filter_snapshot = std::nullopt;
+      }
+    }
 
     SaveLayerState save_layer_state = save_layer_state_.back();
     save_layer_state_.pop_back();
