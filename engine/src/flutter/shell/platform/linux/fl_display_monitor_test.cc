@@ -32,3 +32,28 @@ TEST_F(FlDisplayMonitorTest, Test) {
   fl_display_monitor_start(monitor);
   EXPECT_TRUE(called);
 }
+
+// Checks a refresh rate change is reported to the engine.
+TEST_F(FlDisplayMonitorTest, RefreshRateChanged) {
+  StartEngine();
+
+  g_autoptr(FlDisplayMonitor) monitor =
+      fl_display_monitor_new(engine, gdk_display_get_default());
+  fl_display_monitor_start(monitor);
+
+  int update_count = 0;
+  fl_engine_get_embedder_api(engine)->NotifyDisplayUpdate = MOCK_ENGINE_PROC(
+      NotifyDisplayUpdate,
+      ([&update_count](auto engine, FlutterEngineDisplaysUpdateType update_type,
+                       const FlutterEngineDisplay* displays,
+                       size_t displays_length) {
+        update_count++;
+        return kSuccess;
+      }));
+
+  GdkMonitor* gdk_monitor =
+      gdk_display_get_monitor(gdk_display_get_default(), 0);
+  ASSERT_NE(gdk_monitor, nullptr);
+  g_object_notify(G_OBJECT(gdk_monitor), "refresh-rate");
+  EXPECT_GT(update_count, 0);
+}
