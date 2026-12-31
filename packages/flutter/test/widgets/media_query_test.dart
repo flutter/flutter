@@ -2129,4 +2129,32 @@ void main() {
 
     expect(find.text('24-hour'), findsOneWidget);
   });
+
+  testWidgets('MediaQuery.fromView updates when hourFormatPreference changes at runtime', (
+    WidgetTester tester,
+  ) async {
+    addTearDown(tester.platformDispatcher.clearHourFormatPreferenceTestValue);
+    await tester.pumpWidget(
+      MediaQuery.fromView(
+        view: tester.view,
+        child: Builder(
+          builder: (BuildContext context) {
+            return Text(
+              MediaQuery.hourFormatPreferenceOf(context).name,
+              textDirection: TextDirection.ltr,
+            );
+          },
+        ),
+      ),
+    );
+    expect(find.text('unspecified'), findsOneWidget);
+
+    tester.platformDispatcher.hourFormatPreferenceTestValue = HourFormatPreference.hour12;
+    await tester.pump();
+    expect(find.text('hour12'), findsOneWidget);
+
+    tester.platformDispatcher.hourFormatPreferenceTestValue = HourFormatPreference.hour24;
+    await tester.pump();
+    expect(find.text('hour24'), findsOneWidget);
+  });
 }

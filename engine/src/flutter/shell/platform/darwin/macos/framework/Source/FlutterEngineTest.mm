@@ -1468,6 +1468,7 @@ TEST_F(FlutterEngineTest, ReportsHourFormat) {
     __weak id message;
     [invocation getArgument:&message atIndex:2];
     EXPECT_EQ(message[@"alwaysUse24HourFormat"], @(expectedValue));
+    EXPECT_EQ(message[@"use24HourFormat"], @(expectedValue));
   }));
 
   id mockHourFormat = OCMClassMock([FlutterHourFormat class]);

@@ -1179,6 +1179,7 @@ static void SetThreadPriority(FlutterThreadPriority priority) {
     // TODO(jonahwilliams): https://github.com/flutter/flutter/issues/32006.
     @"textScaleFactor" : @1.0,
     @"alwaysUse24HourFormat" : @([FlutterHourFormat isAlwaysUse24HourFormat]),
+    @"use24HourFormat" : @([FlutterHourFormat isAlwaysUse24HourFormat]),
   }];
 }
 

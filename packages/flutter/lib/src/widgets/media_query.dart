@@ -27,6 +27,8 @@ import 'debug.dart';
 import 'framework.dart';
 import 'inherited_model.dart';
 
+export 'dart:ui' show HourFormatPreference;
+
 // Examples can assume:
 // late BuildContext context;
 
@@ -85,6 +87,9 @@ enum _MediaQueryAspect {
 
   /// Specifies the aspect corresponding to [MediaQueryData.alwaysUse24HourFormat].
   alwaysUse24HourFormat,
+
+  /// Specifies the aspect corresponding to [MediaQueryData.hourFormatPreference].
+  hourFormatPreference,
 
   /// Specifies the aspect corresponding to [MediaQueryData.accessibleNavigation].
   accessibleNavigation,
@@ -226,6 +231,7 @@ class MediaQueryData {
     this.systemGestureInsets = EdgeInsets.zero,
     this.viewPadding = EdgeInsets.zero,
     this.alwaysUse24HourFormat = false,
+    this.hourFormatPreference = ui.HourFormatPreference.unspecified,
     this.accessibleNavigation = false,
     this.invertColors = false,
     this.highContrast = false,
@@ -356,6 +362,8 @@ class MediaQueryData {
           view.platformDispatcher.accessibilityFeatures.onOffSwitchLabels,
       alwaysUse24HourFormat =
           platformData?.alwaysUse24HourFormat ?? view.platformDispatcher.alwaysUse24HourFormat,
+      hourFormatPreference =
+          platformData?.hourFormatPreference ?? view.platformDispatcher.hourFormatPreference,
       navigationMode = platformData?.navigationMode ?? NavigationMode.traditional,
       gestureSettings = DeviceGestureSettings.fromView(view),
       displayFeatures = view.displayFeatures,
@@ -664,6 +672,15 @@ class MediaQueryData {
   ///   `Intl.DateTimeFormat.resolvedOptions().hourCycle`.
   final bool alwaysUse24HourFormat;
 
+  /// The user's preferred hour format for displaying time, as reported by the
+  /// platform.
+  ///
+  /// Unlike [alwaysUse24HourFormat], this distinguishes between an explicit
+  /// 12-hour preference ([ui.HourFormatPreference.hour12]) and the absence of a
+  /// platform preference ([ui.HourFormatPreference.unspecified]), such as on
+  /// Web where [alwaysUse24HourFormat] is always false.
+  final ui.HourFormatPreference hourFormatPreference;
+
   /// Whether the user is using an accessibility service like TalkBack or
   /// VoiceOver to interact with the application.
   ///
@@ -935,6 +952,7 @@ class MediaQueryData {
     EdgeInsets? viewInsets,
     EdgeInsets? systemGestureInsets,
     bool? alwaysUse24HourFormat,
+    ui.HourFormatPreference? hourFormatPreference,
     bool? highContrast,
     bool? onOffSwitchLabels,
     bool? disableAnimations,
@@ -962,6 +980,7 @@ class MediaQueryData {
       viewInsets: viewInsets ?? this.viewInsets,
       systemGestureInsets: systemGestureInsets ?? this.systemGestureInsets,
       alwaysUse24HourFormat: alwaysUse24HourFormat ?? this.alwaysUse24HourFormat,
+      hourFormatPreference: hourFormatPreference ?? this.hourFormatPreference,
       invertColors: invertColors ?? this.invertColors,
       highContrast: highContrast ?? this.highContrast,
       onOffSwitchLabels: onOffSwitchLabels ?? this.onOffSwitchLabels,
@@ -1011,6 +1030,7 @@ class MediaQueryData {
       viewInsets: viewInsets,
       systemGestureInsets: systemGestureInsets,
       alwaysUse24HourFormat: alwaysUse24HourFormat,
+      hourFormatPreference: hourFormatPreference,
       invertColors: invertColors,
       highContrast: highContrast,
       onOffSwitchLabels: onOffSwitchLabels,
@@ -1047,6 +1067,7 @@ class MediaQueryData {
       viewInsets: viewInsets,
       systemGestureInsets: systemGestureInsets,
       alwaysUse24HourFormat: alwaysUse24HourFormat,
+      hourFormatPreference: hourFormatPreference,
       invertColors: invertColors,
       highContrast: highContrast,
       onOffSwitchLabels: onOffSwitchLabels,
@@ -1252,6 +1273,7 @@ class MediaQueryData {
         other.viewInsets == viewInsets &&
         other.systemGestureInsets == systemGestureInsets &&
         other.alwaysUse24HourFormat == alwaysUse24HourFormat &&
+        other.hourFormatPreference == hourFormatPreference &&
         other.highContrast == highContrast &&
         other.onOffSwitchLabels == onOffSwitchLabels &&
         other.disableAnimations == disableAnimations &&
@@ -1293,6 +1315,7 @@ class MediaQueryData {
     Object.hashAll(displayFeatures),
     supportsShowingSystemContextMenu,
     Object.hash(
+      hourFormatPreference,
       lineHeightScaleFactorOverride,
       letterSpacingOverride,
       wordSpacingOverride,
@@ -1313,6 +1336,7 @@ class MediaQueryData {
       'viewInsets: $viewInsets',
       'systemGestureInsets: $systemGestureInsets',
       'alwaysUse24HourFormat: $alwaysUse24HourFormat',
+      'hourFormatPreference: $hourFormatPreference',
       'accessibleNavigation: $accessibleNavigation',
       'highContrast: $highContrast',
       'onOffSwitchLabels: $onOffSwitchLabels',
@@ -2001,6 +2025,28 @@ class MediaQuery extends InheritedModel<_MediaQueryAspect> {
   static bool? maybeAlwaysUse24HourFormatOf(BuildContext context) =>
       _maybeOf(context, _MediaQueryAspect.alwaysUse24HourFormat)?.alwaysUse24HourFormat;
 
+  /// Returns [MediaQueryData.hourFormatPreference] for the nearest
+  /// [MediaQuery] ancestor or throws an exception, if no such ancestor exists.
+  ///
+  /// Use of this method will cause the given [context] to rebuild any time that
+  /// the [MediaQueryData.hourFormatPreference] property of the ancestor
+  /// [MediaQuery] changes.
+  ///
+  /// {@macro flutter.widgets.media_query.MediaQuery.dontUseOf}
+  static ui.HourFormatPreference hourFormatPreferenceOf(BuildContext context) =>
+      _of(context, _MediaQueryAspect.hourFormatPreference).hourFormatPreference;
+
+  /// Returns [MediaQueryData.hourFormatPreference] for the nearest
+  /// [MediaQuery] ancestor or null, if no such ancestor exists.
+  ///
+  /// Use of this method will cause the given [context] to rebuild any time that
+  /// the [MediaQueryData.hourFormatPreference] property of the ancestor
+  /// [MediaQuery] changes.
+  ///
+  /// {@macro flutter.widgets.media_query.MediaQuery.dontUseMaybeOf}
+  static ui.HourFormatPreference? maybeHourFormatPreferenceOf(BuildContext context) =>
+      _maybeOf(context, _MediaQueryAspect.hourFormatPreference)?.hourFormatPreference;
+
   /// Returns [MediaQueryData.accessibleNavigation] for the nearest [MediaQuery]
   /// ancestor or throws an exception, if no such ancestor exists.
   ///
@@ -2395,6 +2441,8 @@ class MediaQuery extends InheritedModel<_MediaQueryAspect> {
               data.accessibleNavigation != oldWidget.data.accessibleNavigation,
             _MediaQueryAspect.alwaysUse24HourFormat =>
               data.alwaysUse24HourFormat != oldWidget.data.alwaysUse24HourFormat,
+            _MediaQueryAspect.hourFormatPreference =>
+              data.hourFormatPreference != oldWidget.data.hourFormatPreference,
             _MediaQueryAspect.supportsShowingSystemContextMenu =>
               data.supportsShowingSystemContextMenu !=
                   oldWidget.data.supportsShowingSystemContextMenu,

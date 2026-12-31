@@ -23,6 +23,7 @@ import 'dart:ui'
         Brightness,
         DartPerformanceMode,
         Display,
+        HourFormatPreference,
         DisplayCornerRadii,
         DisplayFeature,
         ErrorCallback,
@@ -1474,6 +1475,9 @@ class _DebugViewMetricsPlatformDispatcher implements ui.PlatformDispatcher {
   @override
   bool get alwaysUse24HourFormat =>
       _override?.alwaysUse24HourFormat ?? _dispatcher.alwaysUse24HourFormat;
+
+  @override
+  ui.HourFormatPreference get hourFormatPreference => _dispatcher.hourFormatPreference;
 
   @override
   ui.Brightness get platformBrightness =>

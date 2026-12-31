@@ -1816,6 +1816,7 @@ static FlutterPointerDeviceKind DeviceKindFromTouchType(UITouch* touch) {
   [self.engine.settingsChannel sendMessage:@{
     @"textScaleFactor" : @(self.textScaleFactor),
     @"alwaysUse24HourFormat" : @(FlutterHourFormat.isAlwaysUse24HourFormat),
+    @"use24HourFormat" : @(FlutterHourFormat.isAlwaysUse24HourFormat),
     @"platformBrightness" : self.brightnessMode,
     @"platformContrast" : self.contrastMode,
     @"nativeSpellCheckServiceDefined" : @YES,

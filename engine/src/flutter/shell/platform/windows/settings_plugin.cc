@@ -13,6 +13,7 @@ namespace {
 constexpr char kChannelName[] = "flutter/settings";
 
 constexpr char kAlwaysUse24HourFormat[] = "alwaysUse24HourFormat";
+constexpr char kUse24HourFormat[] = "use24HourFormat";
 constexpr char kTextScaleFactor[] = "textScaleFactor";
 constexpr char kPlatformBrightness[] = "platformBrightness";
 
@@ -69,8 +70,10 @@ SettingsPlugin::~SettingsPlugin() {
 void SettingsPlugin::SendSettings() {
   rapidjson::Document settings(rapidjson::kObjectType);
   auto& allocator = settings.GetAllocator();
-  settings.AddMember(kAlwaysUse24HourFormat, GetAlwaysUse24HourFormat(),
+  bool always_use_24_hour_format = GetAlwaysUse24HourFormat();
+  settings.AddMember(kAlwaysUse24HourFormat, always_use_24_hour_format,
                      allocator);
+  settings.AddMember(kUse24HourFormat, always_use_24_hour_format, allocator);
   settings.AddMember(kTextScaleFactor, GetTextScaleFactor(), allocator);
 
   if (GetPreferredBrightness() == PlatformBrightness::kDark) {

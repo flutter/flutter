@@ -8,6 +8,7 @@ import 'dart:ui'
         Brightness,
         Display,
         FlutterView,
+        HourFormatPreference,
         Locale,
         PlatformDispatcher,
         Size,
@@ -116,6 +117,20 @@ void main() {
       },
       propertyFaker: (TestWidgetsFlutterBinding binding, bool fakeValue) {
         binding.platformDispatcher.alwaysUse24HourFormatTestValue = fakeValue;
+      },
+    );
+  });
+
+  testWidgets('TestPlatformDispatcher can fake hourFormatPreference', (WidgetTester tester) async {
+    verifyPropertyFaked<HourFormatPreference>(
+      tester: tester,
+      realValue: PlatformDispatcher.instance.hourFormatPreference,
+      fakeValue: HourFormatPreference.hour12,
+      propertyRetriever: () {
+        return WidgetsBinding.instance.platformDispatcher.hourFormatPreference;
+      },
+      propertyFaker: (TestWidgetsFlutterBinding binding, HourFormatPreference fakeValue) {
+        binding.platformDispatcher.hourFormatPreferenceTestValue = fakeValue;
       },
     );
   });

@@ -1074,6 +1074,9 @@ class EnginePlatformDispatcher extends ui.PlatformDispatcher {
   @override
   bool get alwaysUse24HourFormat => configuration.alwaysUse24HourFormat;
 
+  @override
+  ui.HourFormatPreference get hourFormatPreference => configuration.hourFormatPreference;
+
   /// Watches for resize changes on an off-screen invisible element to
   /// recalculate [lineHeightScaleFactorOverride], [letterSpacingOverride],
   /// [wordSpacingOverride], and [paragraphSpacingOverride].
@@ -1959,6 +1962,7 @@ class PlatformConfiguration {
   const PlatformConfiguration({
     this.accessibilityFeatures = EngineAccessibilityFeatures.defaultFeatures,
     this.alwaysUse24HourFormat = false,
+    this.hourFormatPreference = ui.HourFormatPreference.unspecified,
     this.semanticsEnabled = false,
     this.platformBrightness = ui.Brightness.light,
     this.textScaleFactor = 1.0,
@@ -1976,6 +1980,7 @@ class PlatformConfiguration {
   PlatformConfiguration apply({
     ui.AccessibilityFeatures? accessibilityFeatures,
     bool? alwaysUse24HourFormat,
+    ui.HourFormatPreference? hourFormatPreference,
     bool? semanticsEnabled,
     ui.Brightness? platformBrightness,
     double? textScaleFactor,
@@ -1990,6 +1995,7 @@ class PlatformConfiguration {
     return PlatformConfiguration(
       accessibilityFeatures: accessibilityFeatures ?? this.accessibilityFeatures,
       alwaysUse24HourFormat: alwaysUse24HourFormat ?? this.alwaysUse24HourFormat,
+      hourFormatPreference: hourFormatPreference ?? this.hourFormatPreference,
       semanticsEnabled: semanticsEnabled ?? this.semanticsEnabled,
       platformBrightness: platformBrightness ?? this.platformBrightness,
       textScaleFactor: textScaleFactor ?? this.textScaleFactor,
@@ -2016,6 +2022,7 @@ class PlatformConfiguration {
   PlatformConfiguration copyWith({
     ui.AccessibilityFeatures? accessibilityFeatures,
     bool? alwaysUse24HourFormat,
+    ui.HourFormatPreference? hourFormatPreference,
     bool? semanticsEnabled,
     ui.Brightness? platformBrightness,
     double? textScaleFactor,
@@ -2030,6 +2037,7 @@ class PlatformConfiguration {
     return PlatformConfiguration(
       accessibilityFeatures: accessibilityFeatures ?? this.accessibilityFeatures,
       alwaysUse24HourFormat: alwaysUse24HourFormat ?? this.alwaysUse24HourFormat,
+      hourFormatPreference: hourFormatPreference ?? this.hourFormatPreference,
       semanticsEnabled: semanticsEnabled ?? this.semanticsEnabled,
       platformBrightness: platformBrightness ?? this.platformBrightness,
       textScaleFactor: textScaleFactor ?? this.textScaleFactor,
@@ -2046,6 +2054,7 @@ class PlatformConfiguration {
 
   final ui.AccessibilityFeatures accessibilityFeatures;
   final bool alwaysUse24HourFormat;
+  final ui.HourFormatPreference hourFormatPreference;
   final bool semanticsEnabled;
   final ui.Brightness platformBrightness;
   final double textScaleFactor;

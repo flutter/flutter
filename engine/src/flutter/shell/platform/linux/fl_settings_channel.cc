@@ -10,6 +10,7 @@
 static constexpr char kChannelName[] = "flutter/settings";
 static constexpr char kTextScaleFactorKey[] = "textScaleFactor";
 static constexpr char kAlwaysUse24HourFormatKey[] = "alwaysUse24HourFormat";
+static constexpr char kUse24HourFormatKey[] = "use24HourFormat";
 static constexpr char kPlatformBrightnessKey[] = "platformBrightness";
 static constexpr char kPlatformBrightnessLight[] = "light";
 static constexpr char kPlatformBrightnessDark[] = "dark";
@@ -58,6 +59,8 @@ void fl_settings_channel_send(
   fl_value_set_string_take(message, kTextScaleFactorKey,
                            fl_value_new_float(text_scale_factor));
   fl_value_set_string_take(message, kAlwaysUse24HourFormatKey,
+                           fl_value_new_bool(always_use_24_hour_format));
+  fl_value_set_string_take(message, kUse24HourFormatKey,
                            fl_value_new_bool(always_use_24_hour_format));
   const gchar* platform_brightness_string;
   switch (platform_brightness) {

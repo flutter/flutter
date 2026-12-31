@@ -470,6 +470,26 @@ class TestPlatformDispatcher implements PlatformDispatcher {
   }
 
   @override
+  HourFormatPreference get hourFormatPreference =>
+      _hourFormatPreferenceTestValue ?? _platformDispatcher.hourFormatPreference;
+  HourFormatPreference? _hourFormatPreferenceTestValue;
+
+  /// Hides the real hour format preference and reports the given
+  /// [hourFormatPreferenceTestValue] instead.
+  // ignore: avoid_setters_without_getters
+  set hourFormatPreferenceTestValue(HourFormatPreference hourFormatPreferenceTestValue) {
+    _hourFormatPreferenceTestValue = hourFormatPreferenceTestValue;
+    onAlwaysUse24HourFormatChanged?.call();
+  }
+
+  /// Deletes any existing test hour format preference and returns to using the
+  /// real value.
+  void clearHourFormatPreferenceTestValue() {
+    _hourFormatPreferenceTestValue = null;
+    onAlwaysUse24HourFormatChanged?.call();
+  }
+
+  @override
   VoidCallback? get onAlwaysUse24HourFormatChanged =>
       _platformDispatcher.onAlwaysUse24HourFormatChanged;
   @override

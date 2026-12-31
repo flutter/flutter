@@ -1875,7 +1875,8 @@ extern NSNotificationName const FlutterViewControllerWillDealloc;
   id mockHourFormat = OCMClassMock([FlutterHourFormat class]);
   OCMStub([mockHourFormat isAlwaysUse24HourFormat]).andReturn(YES);
   OCMExpect([settingsChannel sendMessage:[OCMArg checkWithBlock:^BOOL(id message) {
-                               return [message[@"alwaysUse24HourFormat"] isEqual:@(YES)];
+                               return [message[@"alwaysUse24HourFormat"] isEqual:@(YES)] &&
+                                      [message[@"use24HourFormat"] isEqual:@(YES)];
                              }]]);
   [vc onUserSettingsChanged:nil];
   [mockHourFormat stopMocking];
@@ -1884,7 +1885,8 @@ extern NSNotificationName const FlutterViewControllerWillDealloc;
   mockHourFormat = OCMClassMock([FlutterHourFormat class]);
   OCMStub([mockHourFormat isAlwaysUse24HourFormat]).andReturn(NO);
   OCMExpect([settingsChannel sendMessage:[OCMArg checkWithBlock:^BOOL(id message) {
-                               return [message[@"alwaysUse24HourFormat"] isEqual:@(NO)];
+                               return [message[@"alwaysUse24HourFormat"] isEqual:@(NO)] &&
+                                      [message[@"use24HourFormat"] isEqual:@(NO)];
                              }]]);
   [vc onUserSettingsChanged:nil];
   [mockHourFormat stopMocking];

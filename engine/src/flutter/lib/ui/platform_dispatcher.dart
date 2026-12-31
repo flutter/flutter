@@ -1148,6 +1148,17 @@ class PlatformDispatcher {
   /// This option is used by [showTimePicker].
   bool get alwaysUse24HourFormat => _configuration.alwaysUse24HourFormat;
 
+  /// The user's preferred hour format for displaying time, as reported by the
+  /// platform.
+  ///
+  /// Unlike [alwaysUse24HourFormat], this distinguishes between an explicit
+  /// 12-hour preference ([HourFormatPreference.hour12]) and the absence of a
+  /// platform preference ([HourFormatPreference.unspecified]).
+  ///
+  /// The [onAlwaysUse24HourFormatChanged] callback is called whenever this
+  /// value changes.
+  HourFormatPreference get hourFormatPreference => _configuration.hourFormatPreference;
+
   /// The system-suggested height of the text, as a multiple of the font size.
   ///
   /// This value takes precedence over any text height specified at the
@@ -1326,6 +1337,11 @@ class PlatformDispatcher {
 
     final double textScaleFactor = (data['textScaleFactor']! as num).toDouble();
     final alwaysUse24HourFormat = data['alwaysUse24HourFormat']! as bool;
+    final HourFormatPreference hourFormatPreference = switch (data['use24HourFormat'] as bool?) {
+      true => HourFormatPreference.hour24,
+      false => HourFormatPreference.hour12,
+      null => HourFormatPreference.unspecified,
+    };
     final nativeSpellCheckServiceDefined = data['nativeSpellCheckServiceDefined'] as bool?;
     if (nativeSpellCheckServiceDefined != null) {
       _nativeSpellCheckServiceDefined = nativeSpellCheckServiceDefined;
@@ -1357,7 +1373,8 @@ class PlatformDispatcher {
         previousConfiguration.platformBrightness != platformBrightness;
     final textScaleFactorChanged = previousConfiguration.textScaleFactor != textScaleFactor;
     final alwaysUse24HourFormatChanged =
-        previousConfiguration.alwaysUse24HourFormat != alwaysUse24HourFormat;
+        previousConfiguration.alwaysUse24HourFormat != alwaysUse24HourFormat ||
+        previousConfiguration.hourFormatPreference != hourFormatPreference;
     final systemFontFamilyChanged = previousConfiguration.systemFontFamily != systemFontFamily;
     if (!platformBrightnessChanged &&
         !textScaleFactorChanged &&
@@ -1369,6 +1386,7 @@ class PlatformDispatcher {
     _configuration = previousConfiguration.copyWith(
       textScaleFactor: textScaleFactor,
       alwaysUse24HourFormat: alwaysUse24HourFormat,
+      hourFormatPreference: hourFormatPreference,
       platformBrightness: platformBrightness,
       systemFontFamily: systemFontFamily,
       configurationId: configurationId,
@@ -1924,6 +1942,7 @@ class _PlatformConfiguration {
   const _PlatformConfiguration({
     this.accessibilityFeatures = const AccessibilityFeatures._(0),
     this.alwaysUse24HourFormat = false,
+    this.hourFormatPreference = HourFormatPreference.unspecified,
     this.semanticsEnabled = false,
     this.platformBrightness = Brightness.light,
     this.textScaleFactor = 1.0,
@@ -1940,6 +1959,7 @@ class _PlatformConfiguration {
   _PlatformConfiguration copyWith({
     AccessibilityFeatures? accessibilityFeatures,
     bool? alwaysUse24HourFormat,
+    HourFormatPreference? hourFormatPreference,
     bool? semanticsEnabled,
     Brightness? platformBrightness,
     double? textScaleFactor,
@@ -1951,6 +1971,7 @@ class _PlatformConfiguration {
     return _PlatformConfiguration(
       accessibilityFeatures: accessibilityFeatures ?? this.accessibilityFeatures,
       alwaysUse24HourFormat: alwaysUse24HourFormat ?? this.alwaysUse24HourFormat,
+      hourFormatPreference: hourFormatPreference ?? this.hourFormatPreference,
       semanticsEnabled: semanticsEnabled ?? this.semanticsEnabled,
       platformBrightness: platformBrightness ?? this.platformBrightness,
       textScaleFactor: textScaleFactor ?? this.textScaleFactor,
@@ -1971,6 +1992,10 @@ class _PlatformConfiguration {
   /// The setting indicating whether time should always be shown in the 24-hour
   /// format.
   final bool alwaysUse24HourFormat;
+
+  /// The user's preferred hour format for displaying time, as reported by the
+  /// platform.
+  final HourFormatPreference hourFormatPreference;
 
   /// Whether the user has requested that updateSemantics be called when the
   /// semantic contents of a view changes.
@@ -2138,6 +2163,28 @@ class _ViewConfiguration {
   String toString() {
     return '$runtimeType[size: $size]';
   }
+}
+
+/// The user's preferred hour format for displaying time, as reported by the
+/// platform.
+///
+/// See also:
+///
+///  * [PlatformDispatcher.alwaysUse24HourFormat], which reports a boolean
+///    value and cannot distinguish between an explicit 12-hour preference and
+///    the absence of a platform preference.
+///  * [PlatformDispatcher.hourFormatPreference], which exposes this preference.
+enum HourFormatPreference {
+  /// The platform does not specify an explicit 12-hour or 24-hour preference.
+  ///
+  /// Callers should fall back to the default time format for the active locale.
+  unspecified,
+
+  /// The user explicitly prefers a 12-hour clock format (with AM/PM).
+  hour12,
+
+  /// The user explicitly prefers a 24-hour clock format.
+  hour24,
 }
 
 /// Various important time points in the lifetime of a frame.

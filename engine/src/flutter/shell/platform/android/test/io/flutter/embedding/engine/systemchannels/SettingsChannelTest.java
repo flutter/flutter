@@ -17,7 +17,9 @@ import androidx.test.ext.junit.runners.AndroidJUnit4;
 import io.flutter.embedding.engine.dart.DartExecutor;
 import io.flutter.embedding.engine.systemchannels.SettingsChannel.ConfigurationQueue.SentConfiguration;
 import io.flutter.plugin.common.BasicMessageChannel;
+import io.flutter.plugin.common.JSONMessageCodec;
 import java.nio.ByteBuffer;
+import java.util.Map;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.mockito.ArgumentCaptor;
@@ -111,6 +113,42 @@ public class SettingsChannelTest {
     assertEquals(
         config6.generationNumber,
         queue.getConfiguration(config6.generationNumber).generationNumber);
+  }
+
+  @Test
+  public void setUse24HourFormatSendsBothAlwaysAndUse24HourFormat() {
+    final DartExecutor executor = mock(DartExecutor.class);
+    executor.onAttachedToJNI();
+    final SettingsChannel settingsChannel = new SettingsChannel(executor);
+
+    final ArgumentCaptor<ByteBuffer> messageCaptor = ArgumentCaptor.forClass(ByteBuffer.class);
+
+    settingsChannel.startMessage().setUse24HourFormat(true).send();
+    verify(executor).send(eq("flutter/settings"), messageCaptor.capture(), isNull());
+
+    messageCaptor.getValue().rewind();
+    @SuppressWarnings("unchecked")
+    final Map<String, Object> messageTrue =
+        (Map<String, Object>) JSONMessageCodec.INSTANCE.decodeMessage(messageCaptor.getValue());
+    assertEquals(true, messageTrue.get("alwaysUse24HourFormat"));
+    assertEquals(true, messageTrue.get("use24HourFormat"));
+
+    final DartExecutor executorFalse = mock(DartExecutor.class);
+    executorFalse.onAttachedToJNI();
+    final SettingsChannel settingsChannelFalse = new SettingsChannel(executorFalse);
+    final ArgumentCaptor<ByteBuffer> messageCaptorFalse =
+        ArgumentCaptor.forClass(ByteBuffer.class);
+
+    settingsChannelFalse.startMessage().setUse24HourFormat(false).send();
+    verify(executorFalse).send(eq("flutter/settings"), messageCaptorFalse.capture(), isNull());
+
+    messageCaptorFalse.getValue().rewind();
+    @SuppressWarnings("unchecked")
+    final Map<String, Object> messageFalse =
+        (Map<String, Object>)
+            JSONMessageCodec.INSTANCE.decodeMessage(messageCaptorFalse.getValue());
+    assertEquals(false, messageFalse.get("alwaysUse24HourFormat"));
+    assertEquals(false, messageFalse.get("use24HourFormat"));
   }
 
   // TODO(LongCatIsLooong): add tests for API 34 code path.

@@ -131,6 +131,8 @@ abstract class PlatformDispatcher {
 
   bool get alwaysUse24HourFormat;
 
+  HourFormatPreference get hourFormatPreference => HourFormatPreference.unspecified;
+
   double get textScaleFactor;
 
   bool get nativeSpellCheckServiceDefined => false;
@@ -326,6 +328,8 @@ class FrameTiming {
         'frameNumber: ${_data.last})';
   }
 }
+
+enum HourFormatPreference { unspecified, hour12, hour24 }
 
 enum AppLifecycleState { detached, resumed, inactive, hidden, paused }
 

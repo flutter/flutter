@@ -29,6 +29,7 @@ public class SettingsChannel {
   private static final String NATIVE_SPELL_CHECK_SERVICE_DEFINED = "nativeSpellCheckServiceDefined";
   private static final String BRIEFLY_SHOW_PASSWORD = "brieflyShowPassword";
   private static final String ALWAYS_USE_24_HOUR_FORMAT = "alwaysUse24HourFormat";
+  private static final String USE_24_HOUR_FORMAT = "use24HourFormat";
   private static final String PLATFORM_BRIGHTNESS = "platformBrightness";
   private static final String CONFIGURATION_ID = "configurationId";
 
@@ -93,6 +94,7 @@ public class SettingsChannel {
     @NonNull
     public MessageBuilder setUse24HourFormat(boolean use24HourFormat) {
       message.put(ALWAYS_USE_24_HOUR_FORMAT, use24HourFormat);
+      message.put(USE_24_HOUR_FORMAT, use24HourFormat);
       return this;
     }
 
