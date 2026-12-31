@@ -4814,6 +4814,42 @@ Future<void> testMain() async {
       expect(textEditingDeltaState.composingExtent, 9);
     });
 
+    for (final String suffix in <String>['', ' and more']) {
+      test('Infer a suggestion replacement with a stale caret and suffix "$suffix"', () {
+        // WebKit may replace a word before selectionchange reports the selected range.
+        final previous = EditingState(text: 'Hello wor$suffix', baseOffset: 9, extentOffset: 9);
+        final current = EditingState(text: 'Hello world$suffix', baseOffset: 11, extentOffset: 11);
+        final delta = TextEditingDeltaState.inferDeltaState(
+          current,
+          previous,
+          TextEditingDeltaState(
+            oldText: previous.text,
+            deltaText: 'world',
+            deltaStart: 9,
+            deltaEnd: 9,
+          ),
+        );
+
+        expect(delta.deltaStart, 6);
+        expect(delta.deltaEnd, 9);
+        expect(
+          delta.oldText.replaceRange(delta.deltaStart, delta.deltaEnd, delta.deltaText),
+          current.text,
+        );
+      });
+    }
+
+    test('Infer a replacement when the inserted text has overlapping matches', () {
+      final delta = TextEditingDeltaState.inferDeltaState(
+        EditingState(text: 'aaa', baseOffset: 3, extentOffset: 3),
+        EditingState(text: 'aab', baseOffset: 3, extentOffset: 3),
+        TextEditingDeltaState(oldText: 'aab', deltaText: 'aa', deltaStart: 3, deltaEnd: 3),
+      );
+
+      expect(delta.deltaStart, 1);
+      expect(delta.deltaEnd, 3);
+    });
+
     test('Verify correct delta is inferred for double space to insert a period', () {
       final newEditState = EditingState(text: 'hello. ', baseOffset: 7, extentOffset: 7);
       final lastEditState = EditingState(text: 'hello ', baseOffset: 6, extentOffset: 6);

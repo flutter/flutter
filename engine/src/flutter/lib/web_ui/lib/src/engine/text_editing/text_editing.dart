@@ -880,7 +880,7 @@ class TextEditingDeltaState {
   ///
   /// We then verify that the delta we collected results in the text contained within the new editing state
   /// when applied to the last editing state. If it is not then we use our new editing state as the source of truth,
-  /// and use regex to find the correct [deltaStart] and [deltaEnd].
+  /// and use matches of [deltaText] to find the correct [deltaStart] and [deltaEnd].
   static TextEditingDeltaState inferDeltaState(
     EditingState newEditingState,
     EditingState? lastEditingState,
@@ -960,36 +960,28 @@ class TextEditingDeltaState {
       final isDeltaVerified = textAfterDelta == newEditingState.text;
 
       if (!isDeltaVerified) {
-        // 1. Find all matches for deltaText.
-        // 2. Apply matches/replacement to oldText until oldText matches the
-        // new editing state's text value.
-        final bool isPeriodInsertion = newTextEditingDeltaState.deltaText.contains('.');
-        final deltaTextPattern = RegExp(RegExp.escape(newTextEditingDeltaState.deltaText));
-        for (final Match match in deltaTextPattern.allMatches(newEditingState.text)) {
-          String textAfterMatch;
-          int actualEnd;
-          final bool isMatchWithinOldTextBounds =
-              match.start >= 0 && match.end <= newTextEditingDeltaState.oldText.length;
-          if (!isMatchWithinOldTextBounds) {
-            actualEnd = match.start + newTextEditingDeltaState.deltaText.length - 1;
-            textAfterMatch = _replace(
-              newTextEditingDeltaState.oldText,
-              newTextEditingDeltaState.deltaText,
-              ui.TextRange(start: match.start, end: actualEnd),
-            );
-          } else {
-            actualEnd = actualEnd = isPeriodInsertion ? match.end - 1 : match.end;
-            textAfterMatch = _replace(
-              newTextEditingDeltaState.oldText,
-              newTextEditingDeltaState.deltaText,
-              ui.TextRange(start: match.start, end: actualEnd),
-            );
+        // WebKit can replace a suggestion before selectionchange reports the
+        // selected word. Its length follows from the change in text length.
+        final String oldText = newTextEditingDeltaState.oldText;
+        final String deltaText = newTextEditingDeltaState.deltaText;
+        final String newText = newEditingState.text;
+        final int replacedLength = oldText.length + deltaText.length - newText.length;
+        if (replacedLength >= 0) {
+          // A replacement must start in the common prefix or just after it.
+          // The last such match leaves the shortest suffix to verify and
+          // also handles overlapping matches (e.g. replacing "ab" in "aab" with "aa").
+          int prefixLength = 0;
+          while (prefixLength < math.min(oldText.length, newText.length) &&
+              oldText.codeUnitAt(prefixLength) == newText.codeUnitAt(prefixLength)) {
+            prefixLength++;
           }
-
-          if (textAfterMatch == newEditingState.text) {
-            newTextEditingDeltaState.deltaStart = match.start;
-            newTextEditingDeltaState.deltaEnd = actualEnd;
-            break;
+          final int start = newText.lastIndexOf(deltaText, prefixLength);
+          if (start != -1) {
+            final range = ui.TextRange(start: start, end: start + replacedLength);
+            if (_replace(oldText, deltaText, range) == newText) {
+              newTextEditingDeltaState.deltaStart = range.start;
+              newTextEditingDeltaState.deltaEnd = range.end;
+            }
           }
         }
       }
