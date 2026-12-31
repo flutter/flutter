@@ -4,6 +4,7 @@
 
 #include "impeller/entity/contents/text_contents.h"
 
+#include <algorithm>
 #include <cstring>
 #include <optional>
 #include <utility>
@@ -117,6 +118,31 @@ Scalar AttractToOne(Scalar x) {
 }
 
 }  // namespace
+
+Scalar TextContents::ComputeDarkTextCoverageGamma(Scalar luma) {
+  // The contrast ramp above is anchored at 1.0 for black text, so black gets
+  // no correction from it. On Windows the glyphs come from DirectWrite and the
+  // coverage reaches the atlas unmodified, so black is the one colour left
+  // with a ramp that is too shallow, which reads as soft small text. Remapping
+  // the coverage itself with a power curve reaches the faintest edge pixels
+  // that the binomial contrast form cannot move.
+  //
+  // The gamma is held at full strength at or below kDarkTextLumaFull and fades
+  // to nothing by kDarkTextLumaRange. Saturating the dark end matters: a linear
+  // fade gives #1A1A1A only 64% of the correction, which is the near-black most
+  // themes use for body text.
+  constexpr Scalar kDarkTextLumaRange = 0.26f;  // no effect above ~#464646
+  constexpr Scalar kDarkTextLumaFull = 0.20f;   // full effect below ~#333333
+  // 1.40 is calibrated against Windows-native text rendering: measured total
+  // ink reaches 100.6% of native ClearType at 12-14px YaHei. 1.26 matches
+  // Chrome's grayscale AA instead (~97.6%), and 1.60 overshoots native
+  // (~104.4% ink, +16% dark-core pixels), reading as heavier than the OS.
+  constexpr Scalar kDarkTextCoverageGamma = 1.0f / 1.40f;
+  const Scalar dark = std::clamp((kDarkTextLumaRange - luma) /
+                                     (kDarkTextLumaRange - kDarkTextLumaFull),
+                                 0.0f, 1.0f);
+  return 1.0f + (kDarkTextCoverageGamma - 1.0f) * dark;
+}
 
 size_t TextContents::ComputeVertexData(
     VS::PerVertexData* vtx_contents,
@@ -333,8 +359,17 @@ bool TextContents::Render(const ContentContext& renderer,
     Scalar luma =
         color.red * 0.2126f + color.green * 0.7152f + color.blue * 0.0722f;
     frag_info.text_contrast = 1.0f + luma * kMaxGammaCorrection;
+#if FML_OS_WIN
+    // Only Windows needs this: FreeType on Linux bakes the device gamma into
+    // the mask during rasterisation, but the DirectWrite mask reaches the
+    // atlas unmodified. See ComputeDarkTextCoverageGamma for the ramp shape.
+    frag_info.text_coverage_gamma = ComputeDarkTextCoverageGamma(luma);
+#else
+    frag_info.text_coverage_gamma = 1.0f;
+#endif
   } else {
     frag_info.text_contrast = 1.0f;
+    frag_info.text_coverage_gamma = 1.0f;
   }
 
   FS::BindFragInfo(
