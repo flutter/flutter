@@ -713,6 +713,40 @@ void main() {
     );
   });
 
+  // Regression test for https://github.com/flutter/flutter/issues/199222.
+  testWidgets('AnimatedList does not rebuild items when viewInsets change', (
+    WidgetTester tester,
+  ) async {
+    addTearDown(tester.view.resetViewInsets);
+    var builds = 0;
+    late EdgeInsets viewInsets;
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: AnimatedList(
+          initialItemCount: 1,
+          itemBuilder: (BuildContext context, int index, Animation<double> animation) {
+            builds++;
+            return Builder(
+              builder: (BuildContext context) {
+                viewInsets = MediaQuery.viewInsetsOf(context);
+                return const SizedBox(height: 50);
+              },
+            );
+          },
+        ),
+      ),
+    );
+    expect(builds, 1);
+    expect(viewInsets, EdgeInsets.zero);
+
+    tester.view.viewInsets = FakeViewPadding(bottom: 100 * tester.view.devicePixelRatio);
+    await tester.pump();
+
+    expect(builds, 1);
+    expect(viewInsets.bottom, 100);
+  });
+
   testWidgets('AnimatedList applies MediaQuery padding', (WidgetTester tester) async {
     const padding = EdgeInsets.all(30.0);
     EdgeInsets? innerMediaQueryPadding;
