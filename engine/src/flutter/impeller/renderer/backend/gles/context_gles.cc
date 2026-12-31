@@ -171,6 +171,17 @@ std::shared_ptr<CommandQueue> ContextGLES::GetCommandQueue() const {
 }
 
 // |Context|
+void ContextGLES::ClearCachedTransients() {
+  if (!IsValid()) {
+    return;
+  }
+  // The reactor deletes released handles before it runs an operation. The flush
+  // submits the deletions, since no frame may follow.
+  [[maybe_unused]] auto result = reactor_->AddOperation(
+      [](const ReactorGLES& reactor) { reactor.GetProcTable().Flush(); });
+}
+
+// |Context|
 void ContextGLES::ResetThreadLocalState() const {
   if (!IsValid()) {
     return;
