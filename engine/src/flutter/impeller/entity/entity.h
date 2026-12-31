@@ -38,8 +38,13 @@ class Entity {
     /// rather than local space, and so some filters (namely,
     /// MatrixFilterContents) need to interpret the given EffectTransform as the
     /// current transform matrix.
-    kSubpassAppendSnapshotTransform,
-    kSubpassPrependSnapshotTransform,
+    kSubpass,
+
+    /// In backdrop mode, the Entity places the texture of the parent pass in
+    /// the subpass that the filtered backdrop is rendered to. The current
+    /// transform matrix, relative to the parent pass, is the
+    /// LocalToPassTransform.
+    kBackdrop,
   };
 
   /// An enum to define how to repeat, fold, or omit colors outside of the

@@ -11,7 +11,7 @@
 #include <vector>
 
 #include "display_list/dl_sampling_options.h"
-#include "display_list/effects/dl_image_filter.h"
+#include "display_list/effects/dl_image_filters.h"
 #include "flutter/fml/logging.h"
 #include "fml/closure.h"
 #include "impeller/base/validation.h"
@@ -1001,10 +1001,35 @@ void FirstPassDispatcher::save() {
 }
 
 namespace {
+/// Whether the result of a backdrop filter depends on where the local space of
+/// the canvas is, because a part of the filter is defined in it. The result of
+/// other filters stays the same when the canvas is translated, but not when it
+/// is scaled, because their radius is in that space too.
+bool DependsOnLocalSpace(const flutter::DlImageFilter& filter) {
+  switch (filter.type()) {
+    case flutter::DlImageFilterType::kMatrix:
+    case flutter::DlImageFilterType::kLocalMatrix:
+      return true;
+    case flutter::DlImageFilterType::kBlur:
+      return filter.asBlur()->bounds().has_value();
+    case flutter::DlImageFilterType::kCompose: {
+      const flutter::DlComposeImageFilter* compose = filter.asCompose();
+      return DependsOnLocalSpace(*compose->outer()) ||
+             DependsOnLocalSpace(*compose->inner());
+    }
+    case flutter::DlImageFilterType::kDilate:
+    case flutter::DlImageFilterType::kErode:
+    case flutter::DlImageFilterType::kRuntimeEffect:
+    case flutter::DlImageFilterType::kColorFilter:
+      return false;
+  }
+}
+
 void RecordBackdropData(
     std::unordered_map<int64_t, BackdropData>* backdrop_data,
     int64_t backdrop_id,
     const std::shared_ptr<flutter::DlImageFilter>& shared_backdrop,
+    const Matrix& transform,
     const Rect& layer_coverage) {
   auto existing = backdrop_data->find(backdrop_id);
   if (existing == backdrop_data->end()) {
@@ -1014,13 +1039,20 @@ void RecordBackdropData(
                      .texture_slot = nullptr,
                      .shared_filter_snapshot = std::nullopt,
                      .last_backdrop = shared_backdrop,
+                     .last_transform = transform,
                      .coverage_union = layer_coverage};
   } else {
     BackdropData& data = existing->second;
     data.backdrop_count++;
     if (data.all_filters_equal) {
-      data.all_filters_equal = (*data.last_backdrop == *shared_backdrop);
+      const bool is_same_space =
+          DependsOnLocalSpace(*shared_backdrop)
+              ? data.last_transform == transform
+              : data.last_transform.Basis() == transform.Basis();
+      data.all_filters_equal =
+          is_same_space && *data.last_backdrop == *shared_backdrop;
       data.last_backdrop = shared_backdrop;
+      data.last_transform = transform;
     }
     data.coverage_union = data.coverage_union.Union(layer_coverage);
   }
@@ -1045,7 +1077,7 @@ void FirstPassDispatcher::saveLayer(const DlRect& bounds,
           layer_coverage.IntersectionOrEmpty(bounds.TransformBounds(matrix_));
     }
     RecordBackdropData(&backdrop_data_, backdrop_id.value(), backdrop->shared(),
-                       layer_coverage);
+                       matrix_, layer_coverage);
   }
 
   // This dispatcher does not track enough state to accurately compute

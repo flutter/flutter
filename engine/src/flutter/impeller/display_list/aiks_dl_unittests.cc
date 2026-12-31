@@ -824,6 +824,34 @@ TEST_P(AiksTest, MatrixBackdropFilterWithTranslation) {
   ASSERT_TRUE(OpenPlaygroundHere(builder.Build()));
 }
 
+// The blur's result is larger than its input, so it is placed with an offset.
+// The outer matrix has to scale that offset too.
+TEST_P(AiksTest, ComposeBackdropMatrixOuterBlurInner) {
+  DisplayListBuilder builder;
+  builder.DrawPaint(DlPaint().setColor(DlColor::kWhite()));
+  builder.DrawRect(DlRect::MakeXYWH(100, 100, 50, 50),
+                   DlPaint().setColor(DlColor::kBlue()));
+
+  auto blur = DlImageFilter::MakeBlur(10, 10, DlTileMode::kClamp);
+  auto matrix = DlImageFilter::MakeMatrix(DlMatrix::MakeScale({2, 2, 1}),
+                                          DlImageSampling::kLinear);
+  auto backdrop_filter =
+      DlImageFilter::MakeCompose(/*outer=*/matrix, /*inner=*/blur);
+  DlPaint save_paint;
+  save_paint.setBlendMode(DlBlendMode::kSrc);
+  builder.SaveLayer(std::nullopt, &save_paint, backdrop_filter.get());
+  builder.Restore();
+
+  // The blurred square has to be centered in this outline.
+  DlPaint outline;
+  outline.setColor(DlColor::kGreen());
+  outline.setDrawStyle(DlDrawStyle::kStroke);
+  outline.setStrokeWidth(2);
+  builder.DrawRect(DlRect::MakeXYWH(200, 200, 100, 100), outline);
+
+  ASSERT_TRUE(OpenPlaygroundHere(builder.Build()));
+}
+
 // Regression test for https://github.com/flutter/flutter/issues/194846.
 TEST_P(AiksTest, BackdropFilterWithFractionalOriginIsNotShifted) {
   DisplayListBuilder builder;
