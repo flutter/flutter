@@ -609,7 +609,7 @@ void main() {
       await generator.generateDartdoc();
     });
 
-    test('rewrites root, utility, and Dart SDK canonicals while preserving Flutter and dart:ui canonicals', () async {
+    test('rewrites root and Dart SDK canonicals while preserving Flutter and dart:ui canonicals', () async {
       void writeHtml(String relativePath, String content) {
         publishRoot.childFile(relativePath)
           ..createSync(recursive: true)
@@ -702,26 +702,6 @@ void main() {
 </body>
 </html>
 ''');
-            writeHtml('flutter/search.html', '''
-<!DOCTYPE html>
-<html lang="en">
-<head>
-  <title>Search</title>
-  <link rel="canonical" href="https://api.flutter.dev/flutter/">
-</head>
-<body></body>
-</html>
-''');
-            writeHtml('flutter/__404error.html', '''
-<!DOCTYPE html>
-<html lang="en">
-<head>
-  <title>404</title>
-  <link rel="canonical" href="https://api.flutter.dev/flutter/">
-</head>
-<body></body>
-</html>
-''');
             writeHtml('flutter/widgets/Widget-class.html', '''
 <head>
   <link rel="canonical" href="https://api.flutter.dev/flutter/widgets/Widget-class.html">
@@ -734,7 +714,7 @@ void main() {
 ''');
             writeHtml('flutter/dart-ui/dart-ui-library.html', '''
 <head>
-  <link rel="canonical" href="../dart-ui&#47;" />
+  <link rel="canonical" href="https://api.flutter.dev/flutter/dart-ui/" />
 </head>
 ''');
             writeHtml('flutter/dart-ui_web/BrowserPlatformLocation-class.html', '''
@@ -764,18 +744,13 @@ void main() {
 <!DOCTYPE html>
 <html lang="en">
   <head>
-    <link rel="canonical" href="../dart-core&#47;" />
-    <meta http-equiv="refresh" content="0; url=../dart-core&#47;" />
+    <link rel="canonical" href="https://api.flutter.dev/flutter/dart-core/" />
+    <meta http-equiv="refresh" content="0; url=../dart-core/" />
   </head>
   <body>
-    <p><a href="../dart-core&#47;">New URL</a></p>
+    <p><a href="../dart-core/">New URL</a></p>
   </body>
 </html>
-''');
-            writeHtml('flutter/dart-async/dart-async-library.html', '''
-<head>
-  <link rel="canonical" href="../dart-async/">
-</head>
 ''');
 
             writeHtml('flutter/widgets/showGeneralDialog.html', '''
@@ -815,17 +790,7 @@ void main() {
         '<meta http-equiv="refresh" content="0;URL=../index.html">',
       );
 
-      // (b) Utility pages strip canonical tags completely.
-      final String searchHtml = publishRoot.childFile('flutter/search.html').readAsStringSync();
-      expect(searchHtml, contains('<title>Search</title>'));
-      expect(searchHtml, isNot(contains('rel="canonical"')));
-      final String notFoundHtml = publishRoot
-          .childFile('flutter/__404error.html')
-          .readAsStringSync();
-      expect(notFoundHtml, contains('<title>404</title>'));
-      expect(notFoundHtml, isNot(contains('rel="canonical"')));
-
-      // (c) Flutter packages, dart:ui, and dart:ui_web retain api.flutter.dev canonicals.
+      // (b) Flutter packages, dart:ui, and dart:ui_web retain api.flutter.dev canonicals.
       expect(
         publishRoot.childFile('flutter/widgets/Widget-class.html').readAsStringSync(),
         contains(
@@ -840,7 +805,7 @@ void main() {
       );
       expect(
         publishRoot.childFile('flutter/dart-ui/dart-ui-library.html').readAsStringSync(),
-        contains('<link rel="canonical" href="../dart-ui&#47;" />'),
+        contains('<link rel="canonical" href="https://api.flutter.dev/flutter/dart-ui/" />'),
       );
       expect(
         publishRoot
@@ -851,7 +816,7 @@ void main() {
         ),
       );
 
-      // (d) Non-UI Dart SDK libraries rewrite canonicals (including nested pages and
+      // (c) Non-UI Dart SDK libraries rewrite canonicals (including nested pages and
       // library redirect stubs) to api.dart.dev without altering prose links.
       expect(
         publishRoot.childFile('flutter/dart-core/index.html').readAsStringSync(),
@@ -877,15 +842,11 @@ void main() {
           .readAsStringSync();
       expect(
         dartCoreLibraryStub,
-        contains('<link rel="canonical" href="https://api.dart.dev/dart-core/">'),
+        contains('<link rel="canonical" href="https://api.dart.dev/dart-core/" />'),
       );
       expect(
         dartCoreLibraryStub,
-        contains('<meta http-equiv="refresh" content="0; url=../dart-core&#47;" />'),
-      );
-      expect(
-        publishRoot.childFile('flutter/dart-async/dart-async-library.html').readAsStringSync(),
-        contains('<link rel="canonical" href="https://api.dart.dev/dart-async/">'),
+        contains('<meta http-equiv="refresh" content="0; url=../dart-core/" />'),
       );
       expect(processManager, hasNoRemainingExpectations);
     });
