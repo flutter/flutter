@@ -31,6 +31,7 @@ import 'framework.dart';
 import 'indexed_stack.dart';
 import 'localizations.dart';
 import 'media_query.dart';
+import 'text_plugin.dart';
 import 'view.dart';
 import 'widget_span.dart';
 
@@ -6588,6 +6589,7 @@ class RichText extends MultiChildRenderObjectWidget {
     this.hyphens = ui.Hyphens.manual,
     this.selectionRegistrar,
     this.selectionColor,
+    this.textPlugins,
   }) : assert(maxLines == null || maxLines > 0),
        assert(selectionRegistrar == null || selectionColor != null),
        assert(
@@ -6702,6 +6704,23 @@ class RichText extends MultiChildRenderObjectWidget {
   /// widgets.
   final Color? selectionColor;
 
+  /// The [TextPlugin]s that are given this text, in the order in which their
+  /// attributes are applied.
+  ///
+  /// The span that is laid out is [text] with the attributes of the plugins.
+  /// [text] itself is not changed.
+  ///
+  /// If null or empty, no plugin is given this text.
+  final List<TextPlugin>? textPlugins;
+
+  @override
+  MultiChildRenderObjectElement createElement() => _RichTextElement(this);
+
+  // [text] with the attributes of the text plugins.
+  InlineSpan _attributedText(BuildContext context) {
+    return context is _RichTextElement ? context.attribute(this) : text;
+  }
+
   double _getDevicePixelRatio(BuildContext context) =>
       MediaQuery.maybeDevicePixelRatioOf(context) ?? View.maybeOf(context)?.devicePixelRatio ?? 1.0;
 
@@ -6719,7 +6738,7 @@ class RichText extends MultiChildRenderObjectWidget {
   RenderParagraph createRenderObject(BuildContext context) {
     assert(textDirection != null || debugCheckHasDirectionality(context));
     return RenderParagraph(
-      text,
+      _attributedText(context),
       textAlign: textAlign,
       textDirection: textDirection ?? Directionality.of(context),
       softWrap: softWrap,
@@ -6741,7 +6760,7 @@ class RichText extends MultiChildRenderObjectWidget {
   void updateRenderObject(BuildContext context, RenderParagraph renderObject) {
     assert(textDirection != null || debugCheckHasDirectionality(context));
     renderObject
-      ..text = text
+      ..text = _attributedText(context)
       ..textAlign = textAlign
       ..textDirection = textDirection ?? Directionality.of(context)
       ..softWrap = softWrap
@@ -6797,6 +6816,7 @@ class RichText extends MultiChildRenderObjectWidget {
       ),
     );
     properties.add(EnumProperty<Hyphens>('hyphens', hyphens, defaultValue: Hyphens.manual));
+    properties.add(IterableProperty<TextPlugin>('textPlugins', textPlugins, defaultValue: null));
   }
 }
 
@@ -8489,6 +8509,41 @@ class _RenderColoredBox extends RenderProxyBoxWithHitTestBehavior {
     }
     if (child != null) {
       context.paintChild(child!, offset);
+    }
+  }
+}
+
+// The element of a [RichText]. It keeps the delegates of the text for its
+// text plugins, and applies their attributes when the text is built.
+class _RichTextElement extends MultiChildRenderObjectElement {
+  _RichTextElement(RichText super.widget);
+
+  // Created for the first plugin, so that a text without plugins has none.
+  TextDelegateHost? _host;
+
+  // The text of [widget] with the attributes of its plugins.
+  InlineSpan attribute(RichText widget) {
+    final List<TextPlugin>? plugins = widget.textPlugins;
+    if (plugins == null || plugins.isEmpty) {
+      _host?.removeAll();
+      return widget.text;
+    }
+    return (_host ??= TextDelegateHost(this)).attribute(widget.text, plugins);
+  }
+
+  @override
+  void deactivate() {
+    // The text is not in the tree any more. If it comes back, it is added to
+    // its plugins again when it is built.
+    _host?.removeAll();
+    super.deactivate();
+  }
+
+  @override
+  void activate() {
+    super.activate();
+    if (_host != null) {
+      markNeedsBuild();
     }
   }
 }
