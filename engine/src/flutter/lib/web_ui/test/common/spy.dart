@@ -5,7 +5,7 @@
 import 'dart:async';
 import 'dart:typed_data';
 
-import 'package:quiver/testing/async.dart';
+import 'package:fake_async/fake_async.dart';
 import 'package:ui/src/engine.dart' hide window;
 import 'package:ui/ui.dart';
 

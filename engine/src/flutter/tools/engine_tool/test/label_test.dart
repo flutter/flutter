@@ -82,6 +82,24 @@ void main() {
       expect(Label('//foo/bar').toNinjaLabel(), 'foo/bar:bar');
       expect(Label('//foo/bar', 'baz').toNinjaLabel(), 'foo/bar:baz');
     });
+
+    test('parses a label in the root package', () {
+      expect(Label.parse('//:default'), Label('//', 'default'));
+      expect(
+        Label.parseGn('//:default(//build/toolchain/mac:clang_arm64)'),
+        Label('//', 'default'),
+      );
+    });
+
+    test('rejects a root package label without a target', () {
+      expect(() => Label.parse('//'), throwsFormatException);
+      expect(() => Label.parse('//:'), throwsFormatException);
+    });
+
+    test('converts a root package label to string and ninja format', () {
+      expect(Label('//', 'default').toString(), '//:default');
+      expect(Label('//', 'default').toNinjaLabel(), 'default');
+    });
   });
 
   group('TargetPattern', () {
@@ -103,12 +121,21 @@ void main() {
     test('converts to string', () {
       expect(TargetPattern('//foo/bar').toString(), '//foo/bar:bar');
       expect(TargetPattern('//foo/bar', 'baz').toString(), '//foo/bar:baz');
+      expect(TargetPattern('//foo/bar/...').toString(), '//foo/bar/...');
+      expect(TargetPattern('//...').toString(), '//...');
+      expect(TargetPattern.parse('//foo/bar/...').toString(), '//foo/bar/...');
     });
 
     test('converts to the GN format', () {
       expect(TargetPattern('//foo/bar/...').toGnPattern(), 'foo/bar/*');
       expect(TargetPattern('//foo/bar', 'baz').toGnPattern(), 'foo/bar:baz');
       expect(TargetPattern('//foo/bar', 'all').toGnPattern(), 'foo/bar:*');
+    });
+
+    test('supports the root package', () {
+      expect(TargetPattern.parse('//:default'), TargetPattern('//', 'default'));
+      expect(TargetPattern('//', 'default').toGnPattern(), ':default');
+      expect(TargetPattern('//', 'all').toGnPattern(), ':*');
     });
   });
 }

@@ -509,7 +509,12 @@ def run_cc_tests(
       make_test('testing_unittests'),
       make_test('tonic_unittests'),
       # The image release unit test can take a while on slow machines.
-      make_test('ui_unittests', flags=repeat_flags + ['--timeout=90']),
+      make_test(
+          'ui_unittests',
+          flags=repeat_flags + ['--timeout=90'],
+          # Points the Vulkan loader at the locally built SwiftShader ICD.
+          extra_env={'VK_DRIVER_FILES': os.path.join(build_dir, 'vk_swiftshader_icd.json')},
+      ),
   ]
 
   if not is_windows():

@@ -7,6 +7,9 @@
 #import <XCTest/XCTest.h>
 
 #import "flutter/shell/platform/darwin/common/availability_version_check.h"
+#import "flutter/shell/platform/darwin/common/framework/Headers/FlutterMacros.h"
+
+FLUTTER_ASSERT_ARC
 
 @interface AvailabilityVersionCheckTest : XCTestCase
 @end

@@ -240,7 +240,9 @@ static void update_semantics_cb(FlView* self,
     return;
   }
 
-  fl_view_accessible_handle_update_semantics(self->view_accessible, update);
+  fl_view_accessible_handle_update_semantics(
+      self->view_accessible, update,
+      gtk_widget_get_scale_factor(GTK_WIDGET(self)));
 }
 
 // Invoked by the engine right before the engine is restarted.

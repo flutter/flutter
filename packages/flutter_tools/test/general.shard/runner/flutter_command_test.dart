@@ -8,7 +8,6 @@ import 'dart:io' as io;
 import 'package:args/args.dart';
 import 'package:args/command_runner.dart';
 import 'package:file/memory.dart';
-import 'package:flutter_tools/src/asset.dart';
 import 'package:flutter_tools/src/base/common.dart';
 import 'package:flutter_tools/src/base/error_handling_io.dart';
 import 'package:flutter_tools/src/base/exit.dart';
@@ -22,8 +21,6 @@ import 'package:flutter_tools/src/base/terminal.dart';
 import 'package:flutter_tools/src/base/time.dart';
 import 'package:flutter_tools/src/base/user_messages.dart';
 import 'package:flutter_tools/src/build_info.dart';
-import 'package:flutter_tools/src/build_system/build_system.dart';
-import 'package:flutter_tools/src/build_system/build_targets.dart';
 import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/commands/run.dart' show RunCommand;
 import 'package:flutter_tools/src/context/tool_context.dart';
@@ -47,7 +44,6 @@ import '../../src/contexts.dart';
 import '../../src/fake_devices.dart';
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart';
-import '../../src/test_build_system.dart';
 import '../../src/test_flutter_command_runner.dart';
 import 'utils.dart';
 
@@ -151,9 +147,11 @@ void main() {
 
     test('cache lock is held during pub get', () async {
       final ToolContext toolContext = createToolContext(cacheOverride: lockTrackingCache);
-      final flutterCommand = DummyFlutterCommandWithPub(toolContext: toolContext);
-      final runner = TestFlutterCommandRunner(pub: lockCheckingPub, toolContext: toolContext)
-        ..addCommand(flutterCommand);
+      final flutterCommand = DummyFlutterCommandWithPub(
+        pub: lockCheckingPub,
+        toolContext: toolContext,
+      );
+      final runner = TestFlutterCommandRunner(toolContext: toolContext)..addCommand(flutterCommand);
       await runner.run(<String>['dummypub']);
 
       expect(lockCheckingPub.pubGetCalled, isTrue);
@@ -174,6 +172,7 @@ void main() {
         var lockHeldDuringAfterCacheLockReleased = true;
         final ToolContext toolContext = createToolContext(cacheOverride: lockTrackingCache);
         final flutterCommand = _AfterCacheLockReleasedCommand(
+          pub: lockCheckingPub,
           toolContext: toolContext,
           onAfterCacheLockReleased: () {
             lockHeldDuringAfterCacheLockReleased = lockTrackingCache.isLockHeld;
@@ -183,7 +182,7 @@ void main() {
             events.add('runCommand');
           },
         );
-        final runner = TestFlutterCommandRunner(pub: lockCheckingPub, toolContext: toolContext)
+        final runner = TestFlutterCommandRunner(toolContext: toolContext)
           ..addCommand(flutterCommand);
         await runner.run(<String>['dummypub']);
 
@@ -2035,7 +2034,11 @@ class FakeCache extends Fake implements Cache {
   List<Set<DevelopmentArtifact>> artifacts = <Set<DevelopmentArtifact>>[];
 
   @override
-  Future<void> updateAll(Set<DevelopmentArtifact> requiredArtifacts, {bool offline = false}) async {
+  Future<void> updateAll(
+    Set<DevelopmentArtifact> requiredArtifacts, {
+    bool offline = false,
+    bool force = false,
+  }) async {
     artifacts.add(requiredArtifacts.toSet());
   }
 
@@ -2079,7 +2082,6 @@ CommandRunner<void> _createValidationRunner(ToolContext toolContext) {
   final deviceManager = FakeDeviceManager()..attachedDevices = <Device>[FakeDevice('name', 'id')];
   return TestFlutterCommandRunner(
     deviceManager: deviceManager,
-    doctor: FakeDoctor(),
     featureFlags: TestFeatureFlags(),
     toolContext: toolContext,
   )..addCommand(
@@ -2088,17 +2090,9 @@ CommandRunner<void> _createValidationRunner(ToolContext toolContext) {
 }
 
 class _TestRunCommandThatOnlyValidates extends RunCommand {
-  _TestRunCommandThatOnlyValidates({required ToolContext toolContext, super.deviceManager})
+  _TestRunCommandThatOnlyValidates({required ToolContext toolContext, DeviceManager? deviceManager})
     : super(
-        context: TestTargetDevicesCommandContext(
-          deviceManager: deviceManager,
-          toolContext: toolContext,
-        ),
-        appleContext: FakeAppleContext(),
-        assetBundleFactory: _FakeAssetBundleFactory(),
-        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-        buildTargets: const NoOpBuildTargets(),
-        devtoolsLauncher: FakeDevtoolsLauncher(),
+        context: TestRunCommandContext(deviceManager: deviceManager, toolContext: toolContext),
       );
 
   @override
@@ -2113,18 +2107,18 @@ class _TestRunCommandThatOnlyValidates extends RunCommand {
   bool get shouldRunPub => false;
 }
 
-class _FakeAssetBundleFactory extends Fake implements AssetBundleFactory {}
-
 class FakeFeature extends Feature {
   const FakeFeature({required super.name, super.runtimeId, required this.enabled});
 
   final bool enabled;
 }
 
-class DummyFlutterCommandWithPub extends FlutterCommand<FlutterCommandContext>
-    with PubAndToolingCommandMixin<FlutterCommandContext> {
-  DummyFlutterCommandWithPub({required ToolContext toolContext})
-    : super(context: TestFlutterCommandContext(toolContext: toolContext)) {
+class DummyFlutterCommandWithPub extends FlutterCommand<PubAndToolingCommandContext>
+    with PubAndToolingCommandMixin<PubAndToolingCommandContext> {
+  DummyFlutterCommandWithPub({required ToolContext toolContext, Pub? pub})
+    : super(
+        context: TestPubAndToolingCommandContext(pub: pub, toolContext: toolContext),
+      ) {
     CommonOptions.pub.addTo(argParser);
   }
 
@@ -2148,6 +2142,7 @@ class _AfterCacheLockReleasedCommand extends DummyFlutterCommandWithPub {
     required super.toolContext,
     required this.onAfterCacheLockReleased,
     required this.onRunCommand,
+    super.pub,
   });
 
   final void Function() onAfterCacheLockReleased;
@@ -2182,6 +2177,7 @@ class FakeLockTrackingCache extends Fake implements Cache {
   Future<void> updateAll(
     Set<DevelopmentArtifact> requiredArtifacts, {
     bool offline = false,
+    bool force = false,
   }) async {}
 
   @override

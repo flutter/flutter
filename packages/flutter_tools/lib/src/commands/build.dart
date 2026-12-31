@@ -13,8 +13,10 @@ import '../base/logger.dart';
 import '../build_info.dart';
 import '../build_system/targets/extension.dart';
 import '../cache.dart';
+import '../experimental/extension_artifact_manager.dart';
 import '../experimental/extension_build_manager.dart';
 import '../runner/flutter_command.dart';
+import '../runner/flutter_command_runner.dart' show FlutterGlobalOptions;
 import 'build_aar.dart';
 import 'build_apk.dart';
 import 'build_appbundle.dart';
@@ -126,7 +128,11 @@ abstract class BuildSubCommand<C extends PubAndToolingCommandContext> extends Fl
 
 /// Dependencies required by [ExtensionBuildSubCommand].
 abstract interface class ExtensionBuildSubCommandContext
-    implements ArtifactsProvider, ExtensionBuildManagerProvider, PubAndToolingCommandContext {}
+    implements
+        ArtifactsProvider,
+        ExtensionArtifactManagerProvider,
+        ExtensionBuildManagerProvider,
+        PubAndToolingCommandContext {}
 
 /// A dynamically registered `flutter build` subcommand backed by a tool extension.
 class ExtensionBuildSubCommand extends BuildSubCommand<ExtensionBuildSubCommandContext> {
@@ -136,9 +142,14 @@ class ExtensionBuildSubCommand extends BuildSubCommand<ExtensionBuildSubCommandC
     required super.verboseHelp,
   }) {
     registerOptionBundle(const BuildModeOptionsBundle());
+    registerOptionBundle(const CommonBuildOptionsBundle());
+    registerOptionBundle(const DartCompileOptionsBundle());
     argParser.addDescriptors(const <OptionDescriptor<Object?>>[
-      CommonOptions.target,
-      CommonOptions.pub,
+      BuildInfoOptions.splitDebugInfo,
+      BuildInfoOptions.obfuscate,
+      BuildInfoOptions.extraFrontEndOptions,
+      BuildInfoOptions.extraGenSnapshotOptions,
+      BuildInfoOptions.trackWidgetCreation,
     ], verboseHelp: verboseHelp);
   }
 
@@ -157,9 +168,19 @@ class ExtensionBuildSubCommand extends BuildSubCommand<ExtensionBuildSubCommandC
       :Artifacts artifacts,
       :Cache cache,
       :Config config,
+      :ExtensionArtifactManager? extensionArtifactManager,
       :ExtensionBuildManager extensionBuildManager,
       :FileSystem fs,
     ) = context;
+    final String? targetPlatform = target.targetPlatform;
+    final Map<String, ResolvedExtensionArtifact> extensionArtifacts =
+        extensionArtifactManager != null
+        ? await extensionArtifactManager.ensureArtifactsDownloaded(
+            artifactNames: customArtifactNamesForBuildTarget(target),
+            extensionName: extensionBuildManager.extensionNameForBuildTarget(target.name),
+            targetPlatforms: targetPlatform != null ? <String>{targetPlatform} : null,
+          )
+        : const <String, ResolvedExtensionArtifact>{};
     final Directory projectDir = fs.currentDirectory;
     final BuildInfo buildInfo = await getBuildInfo();
     final Directory outputDir = resolveExtensionOutputDir(
@@ -172,28 +193,35 @@ class ExtensionBuildSubCommand extends BuildSubCommand<ExtensionBuildSubCommandC
     final Map<String, String> resolvedArtifacts = resolveExtensionBuildTargetArtifacts(
       artifacts: artifacts,
       buildMode: buildInfo.mode,
+      extensionArtifacts: extensionArtifacts,
       target: target,
     );
+    final String? targetDeviceId = switch (globalResults?[FlutterGlobalOptions.kDeviceIdOption]) {
+      final String id when id.isNotEmpty => id,
+      _ => null,
+    };
 
-    final ExtensionBuildResult result = await extensionBuildManager.build(
-      buildMode: buildInfo.mode,
-      flutterRoot: fs.directory(cache.flutterRoot).uri,
-      mainPath: targetFile,
-      outputDir: outputDir.uri,
-      projectRoot: projectDir.uri,
-      resolvedArtifacts: resolvedArtifacts,
-      targetName: target.name,
-    );
-
-    if (result.success) {
-      return FlutterCommandResult.success();
-    } else {
-      final String? errorMessage = result.errorMessage;
-      throwToolExit(
-        errorMessage != null && errorMessage.isNotEmpty
-            ? 'Build failed: $errorMessage'
-            : 'Build failed.',
+    try {
+      await extensionBuildManager.build(
+        context: createExtensionBuildContext(
+          buildInfo: buildInfo,
+          defaultBuildName: project.manifest.buildName,
+          defaultBuildNumber: project.manifest.buildNumber,
+          fileSystem: fs,
+          flutterRoot: fs.directory(cache.flutterRoot).uri,
+          mainPath: fs.file(targetFile).absolute.path,
+          outputDir: outputDir,
+          projectDir: projectDir,
+          resolvedArtifacts: resolvedArtifacts,
+          targetDeviceId: targetDeviceId,
+          targetPlatform: target.targetPlatform,
+        ),
+        targetName: target.name,
       );
+    } on ToolExtensionException catch (e) {
+      throwToolExit(e.message.isNotEmpty ? 'Build failed: ${e.message}' : 'Build failed.');
     }
+
+    return FlutterCommandResult.success();
   }
 }

@@ -138,19 +138,17 @@ enum AccessibilityFocusBlockType {
   /// The AccessibilityFocusBlockType when two nodes get merged.
   AccessibilityFocusBlockType _merge(AccessibilityFocusBlockType other) {
     // 1. If either is blockSubtree, the result is blockSubtree.
-    if (this == AccessibilityFocusBlockType.blockSubtree ||
-        other == AccessibilityFocusBlockType.blockSubtree) {
-      return AccessibilityFocusBlockType.blockSubtree;
+    if (this == blockSubtree || other == blockSubtree) {
+      return blockSubtree;
     }
 
     // 2. If either is blockNode, the result is blockNode
-    if (this == AccessibilityFocusBlockType.blockNode ||
-        other == AccessibilityFocusBlockType.blockNode) {
-      return AccessibilityFocusBlockType.blockNode;
+    if (this == blockNode || other == blockNode) {
+      return blockNode;
     }
 
     // 3. If neither is blockSubtree nor blockNode, both must be none.
-    return AccessibilityFocusBlockType.none;
+    return none;
   }
 }
 
@@ -1445,7 +1443,9 @@ class SemanticsData with Diagnosticable {
   /// The locale for this semantics node.
   ///
   /// Assistive technologies uses this property to correctly interpret the
-  /// content of this semantics node.
+  /// content of this semantics node. When null, the node's content uses the
+  /// application locale reported via [PlatformDispatcher.setApplicationLocale]
+  /// (or the platform default if none was set).
   final Locale? locale;
 
   /// {@macro flutter.semantics.SemanticsProperties.maxValue}
@@ -3558,6 +3558,15 @@ class SemanticsNode with DiagnosticableTreeMixin {
   bool get _isTraversalParent => _traversalParentIdentifier != null;
   bool get _isTraversalChild => _traversalChildIdentifier != null;
 
+  /// Whether `child` has this node as its traversal parent.
+  ///
+  /// A node can be the traversal parent of one `OverlayPortal` and the hit-test
+  /// parent of another portal's overlay child, for example when the other
+  /// portal's `Overlay` is inside this portal's child.
+  bool _isTraversalParentOf(SemanticsNode child) {
+    return _isTraversalParent && child._traversalChildIdentifier == _traversalParentIdentifier;
+  }
+
   /// A textual description of this node.
   ///
   /// The reading direction is given by [textDirection].
@@ -4204,7 +4213,7 @@ class SemanticsNode with DiagnosticableTreeMixin {
     if (kIsWeb) {
       return false;
     }
-    if (_isTraversalChild && !(parent?._isTraversalParent ?? false)) {
+    if (_isTraversalChild && !(parent?._isTraversalParentOf(this) ?? false)) {
       final SemanticsNode? traversalParent =
           owner!._traversalParentNodes[_traversalChildIdentifier];
       if (traversalParent == null) {
@@ -4239,7 +4248,7 @@ class SemanticsNode with DiagnosticableTreeMixin {
     if (_children == null) {
       return const <SemanticsNode>[];
     }
-    if (kIsWeb || _isTraversalParent) {
+    if (kIsWeb) {
       return _children!;
     }
 
@@ -4384,9 +4393,9 @@ class SemanticsNode with DiagnosticableTreeMixin {
 
     final updatedChildren = <SemanticsNode>[];
     for (final SemanticsNode child in _children!) {
-      if (child._isTraversalChild && !_isTraversalParent) {
+      if (child._isTraversalChild && !_isTraversalParentOf(child)) {
         // If the child node is a traversal child, but the current node is
-        // not a traversal parent, it means the child node should be
+        // not its traversal parent, it means the child node should be
         // grafted to be a child of a traversal parent node that has the
         // same identifier as the child. So this child should be removed from
         // the current node's children list; i.e., we don't add it to
@@ -4435,7 +4444,9 @@ class SemanticsNode with DiagnosticableTreeMixin {
           }
         }
         for (final SemanticsNode node in traversalChildren) {
-          if (node.attached) {
+          // A traversal child whose hit-test parent is this node is already in
+          // updatedChildren, at its position in _children.
+          if (node.attached && node.parent != this) {
             updatedChildren.add(node);
           }
         }

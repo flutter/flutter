@@ -49,7 +49,7 @@ typedef DevicePixelRatioGetter = double? Function(int viewId);
 /// Converts from engine pointer data to framework pointer events.
 ///
 /// This takes [PointerDataPacket] objects, as received from the engine via
-/// [dart:ui.PlatformDispatcher.onPointerDataPacket], and converts them to
+/// [PlatformDispatcher.onPointerDataPacket], and converts them to
 /// [PointerEvent] objects.
 abstract final class PointerEventConverter {
   /// Expand the given packet of pointer data into a sequence of framework

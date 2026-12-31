@@ -52,7 +52,9 @@ class FakeTextureSource final : public impeller::TextureSourceVK {
   ~FakeTextureSource() override { destroyed_.Signal(); }
 
   // |TextureSourceVK|
-  vk::Image GetImage() const override { return {}; }
+  vk::Image GetImage() const override {
+    return vk::Image(reinterpret_cast<VkImage>(0x1234));
+  }
 
   // |TextureSourceVK|
   vk::ImageView GetImageView() const override { return {}; }

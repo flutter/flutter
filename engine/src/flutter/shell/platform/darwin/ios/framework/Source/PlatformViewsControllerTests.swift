@@ -7,9 +7,6 @@ import UIKit
 
 @testable import InternalFlutterSwift
 
-// The Swift name of the type under test, which is still implemented in Objective-C.
-private typealias PlatformViewsController = FlutterPlatformViewsController
-
 /// The view type that `makeController(view:)` registers a factory for.
 private let fakeViewType = "fake"
 
@@ -62,7 +59,7 @@ private func send(
 ) -> Any? {
   var result: Any?
   var resultCalled = false
-  controller.onMethodCall(FlutterMethodCall(methodName: method, arguments: arguments)) {
+  controller.handle(FlutterMethodCall(methodName: method, arguments: arguments)) {
     result = $0
     resultCalled = true
   }

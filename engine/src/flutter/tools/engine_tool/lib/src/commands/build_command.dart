@@ -41,7 +41,11 @@ et build //flutter/fml:fml_benchmarks  # Build a specific target in `//flutter/f
     final plan = BuildPlan.fromArgResults(argResults!, environment, builds: builds);
 
     final List<String> commandLineTargets = argResults!.rest;
-    if (commandLineTargets.isNotEmpty &&
+    final List<TargetPattern>? patterns = parseTargetPatterns(environment, commandLineTargets);
+    if (patterns == null) {
+      return 1;
+    }
+    if (patterns.isNotEmpty &&
         !await ensureBuildDir(environment, plan.build, enableRbe: plan.useRbe)) {
       return 1;
     }
@@ -50,24 +54,27 @@ et build //flutter/fml:fml_benchmarks  # Build a specific target in `//flutter/f
     // TODO(matanlurey): Can be optimized in cases where wildcards are not used.
     final gn = Gn.fromEnvironment(environment);
     final allTargets = <Label>{};
-    for (final pattern in commandLineTargets) {
-      final TargetPattern target = TargetPattern.parse(pattern);
+    final unmatched = <TargetPattern>[];
+    for (final TargetPattern target in patterns) {
       final List<BuildTarget> targets = await gn.desc('out/${plan.build.ninja.config}', target);
+      if (targets.isEmpty) {
+        unmatched.add(target);
+      }
       allTargets.addAll(targets.map((target) => target.label));
     }
 
-    // Warn that we've discarded some targets.
-    // Other warnings should have been emitted above, so if this ends up being
-    // unneccesarily noisy, we can remove it or limit it to verbose mode.
-    if (allTargets.length < commandLineTargets.length) {
-      // Report which targets were not found.
-      final Iterable<String> notFound = commandLineTargets.where(
-        (target) => !allTargets.contains(Label.parse(target)),
+    // Never fall through to an empty target list, which ninja treats as
+    // "build everything", and never silently drop part of what was requested.
+    if (unmatched.isNotEmpty) {
+      environment.logger.error(
+        'Nothing was built. These target patterns matched no buildable targets:\n'
+        '${unmatched.map((pattern) => '  $pattern').join('\n')}\n'
+        '\n'
+        'Either no such target exists (see any warnings above), or the pattern '
+        'only matched GN target types that "et build" does not support yet, '
+        'such as source_set.',
       );
-      environment.logger.warning(
-        'One or more targets specified did not match any build targets:\n\n'
-        '${notFound.join('\n')}',
-      );
+      return 1;
     }
 
     return runBuild(

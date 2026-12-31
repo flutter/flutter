@@ -121,6 +121,8 @@ void InitBuiltinLibrariesForIsolate(const std::string& script_uri,
   result = Dart_SetNativeResolver(io_lib, dart::bin::IONativeLookup,
                                   dart::bin::IONativeSymbol);
   FML_CHECK(!tonic::CheckAndHandleError(result));
+  result = Dart_SetFfiNativeResolver(io_lib, dart::bin::IOFfiNativeLookup);
+  FML_CHECK(!tonic::CheckAndHandleError(result));
 
   // dart:zircon ---------------------------------------------------------------
 

@@ -5,9 +5,12 @@
 #import "flutter/shell/platform/darwin/macos/framework/Source/FlutterPlatformViewController.h"
 
 #import "flutter/shell/platform/darwin/common/framework/Headers/FlutterChannels.h"
+#import "flutter/shell/platform/darwin/common/framework/Headers/FlutterMacros.h"
 #import "flutter/shell/platform/darwin/macos/framework/Source/TestFlutterPlatformView.h"
 
 #include "flutter/testing/testing.h"
+
+FLUTTER_ASSERT_ARC
 
 // A factory that returns nil, which plugins aren't supposed to do.
 @interface NilFlutterPlatformViewFactory : NSObject <FlutterPlatformViewFactory>

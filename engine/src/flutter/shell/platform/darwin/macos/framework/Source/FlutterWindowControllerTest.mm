@@ -8,6 +8,7 @@
 #import "flutter/shell/platform/common/isolate_scope.h"
 #import "flutter/shell/platform/common/windowing.h"
 
+#import "flutter/shell/platform/darwin/common/framework/Headers/FlutterMacros.h"
 #import "flutter/shell/platform/darwin/macos/framework/Source/FlutterDartProject_Internal.h"
 #import "flutter/shell/platform/darwin/macos/framework/Source/FlutterEngineTestUtils.h"
 #import "flutter/shell/platform/darwin/macos/framework/Source/FlutterEngine_Internal.h"
@@ -15,6 +16,8 @@
 #import "flutter/shell/platform/darwin/macos/framework/Source/FlutterWindowController.h"
 #import "flutter/testing/testing.h"
 #import "third_party/googletest/googletest/include/gtest/gtest.h"
+
+FLUTTER_ASSERT_ARC
 
 // CREATE_NATIVE_ENTRY is leaky.
 // NOLINTBEGIN(clang-analyzer-core.StackAddressEscape)

@@ -470,7 +470,7 @@ class _LocalizationsScope extends InheritedWidget {
 ///
 /// This class is effectively an [InheritedWidget]. If it's rebuilt with
 /// a new `locale` or a different list of delegates or any of its
-/// delegates' [LocalizationsDelegate.shouldReload()] methods returns true,
+/// delegates' [LocalizationsDelegate.shouldReload] methods returns true,
 /// then widgets that have created a dependency by calling
 /// `Localizations.of(context)` will be rebuilt after the resources
 /// for the new locale have been loaded.

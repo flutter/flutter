@@ -70,7 +70,7 @@ class Registrar extends BinaryMessenger {
   /// from this object.
   ///
   /// This method uses a function called `setPluginHandler` in
-  /// the [dart:ui_web] library. That function is only available when
+  /// the dart:[ui_web] library. That function is only available when
   /// compiling for the web.
   void registerMessageHandler() {
     ui_web.setPluginHandler(handleFrameworkMessage);

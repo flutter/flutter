@@ -66,37 +66,28 @@ static vk::Viewport ToVkViewport(const Viewport& viewport) {
       .setMaxDepth(viewport.depth_range.z_far);
 }
 
-static size_t GetVKClearValues(
-    const RenderTarget& target,
-    std::array<vk::ClearValue, kMaxAttachments>& values) {
-  size_t offset = 0u;
-  target.IterateAllColorAttachments(
-      [&values, &offset](size_t index,
-                         const ColorAttachment& attachment) -> bool {
-        values.at(offset++) = VKClearValueFromColor(attachment.clear_color);
-        if (attachment.resolve_texture) {
-          values.at(offset++) = VKClearValueFromColor(attachment.clear_color);
-        }
-        return true;
-      });
-
-  const auto& depth = target.GetDepthAttachment();
-  const auto& stencil = target.GetStencilAttachment();
-
-  if (depth.has_value()) {
-    values.at(offset++) = VKClearValueFromDepthStencil(
-        stencil ? stencil->clear_stencil : 0u, depth->clear_depth);
-  } else if (stencil.has_value()) {
-    values.at(offset++) = VKClearValueFromDepthStencil(
-        stencil->clear_stencil, depth ? depth->clear_depth : 0.0f);
-  }
-  return offset;
+static RenderPassKeyVK::Attachment MakeAttachmentKey(
+    size_t index,
+    const Attachment& attachment) {
+  const TextureVK& texture = TextureVK::Cast(*attachment.texture);
+  const TextureDescriptor& desc = texture.GetTextureDescriptor();
+  return RenderPassKeyVK::Attachment{
+      .index = static_cast<uint32_t>(index),
+      .format = desc.format,
+      .sample_count = desc.sample_count,
+      .load_action = attachment.load_action,
+      .store_action = attachment.store_action,
+      .initial_layout = attachment.load_action == LoadAction::kLoad
+                            ? texture.GetLayout()
+                            : vk::ImageLayout::eUndefined,
+  };
 }
 
 /// Calls `callback` with each image view a framebuffer for `target` holds, in
 /// attachment order. This order must match the render pass built by
-/// `RenderPassVK::ConfigureRenderPassBuilder`: color attachments (each followed
-/// by its resolve), then depth-stencil, then stencil.
+/// `ConfigureRenderPassBuilder` and the `FramebufferAttachmentsVK` the
+/// constructor gathers: color attachments (each followed by its resolve), then
+/// depth-stencil, then stencil.
 template <typename Callback>
 static void IterateFramebufferAttachments(const RenderTarget& target,
                                           const Callback& callback) {
@@ -120,39 +111,29 @@ static void IterateFramebufferAttachments(const RenderTarget& target,
   }
 }
 
-void RenderPassVK::ConfigureRenderPassBuilder(RenderPassBuilderVK& builder,
-                                              bool is_swapchain) const {
-  render_target_.IterateAllColorAttachments([&](size_t bind_point,
-                                                const ColorAttachment&
-                                                    attachment) -> bool {
-    builder.SetColorAttachment(
-        bind_point,                                                           //
-        attachment.texture->GetTextureDescriptor().format,                    //
-        attachment.texture->GetTextureDescriptor().sample_count,              //
-        attachment.load_action,                                               //
-        attachment.store_action,                                              //
-        /*current_layout=*/TextureVK::Cast(*attachment.texture).GetLayout(),  //
-        /*is_swapchain=*/is_swapchain);
-    return true;
-  });
-
-  if (auto depth = render_target_.GetDepthAttachment(); depth.has_value()) {
-    builder.SetDepthStencilAttachment(
-        depth->texture->GetTextureDescriptor().format,                   //
-        depth->texture->GetTextureDescriptor().sample_count,             //
-        depth->load_action,                                              //
-        depth->store_action,                                             //
-        /*current_layout=*/TextureVK::Cast(*depth->texture).GetLayout()  //
-    );
-  } else if (auto stencil = render_target_.GetStencilAttachment();
-             stencil.has_value()) {
-    builder.SetStencilAttachment(
-        stencil->texture->GetTextureDescriptor().format,                   //
-        stencil->texture->GetTextureDescriptor().sample_count,             //
-        stencil->load_action,                                              //
-        stencil->store_action,                                             //
-        /*current_layout=*/TextureVK::Cast(*stencil->texture).GetLayout()  //
-    );
+static void ConfigureRenderPassBuilder(RenderPassBuilderVK& builder,
+                                       const RenderPassKeyVK& key) {
+  for (const RenderPassKeyVK::Attachment& color : key.colors) {
+    builder.SetColorAttachment(color.index, color.format, color.sample_count,
+                               color.load_action, color.store_action,
+                               color.initial_layout, key.is_swapchain);
+  }
+  const RenderPassKeyVK::Attachment& depth_stencil = key.depth_stencil;
+  switch (key.depth_stencil_kind) {
+    case RenderPassKeyVK::DepthStencilKind::kNone:
+      break;
+    case RenderPassKeyVK::DepthStencilKind::kDepthStencil:
+      builder.SetDepthStencilAttachment(
+          depth_stencil.format, depth_stencil.sample_count,
+          depth_stencil.load_action, depth_stencil.store_action,
+          depth_stencil.initial_layout);
+      break;
+    case RenderPassKeyVK::DepthStencilKind::kStencil:
+      builder.SetStencilAttachment(
+          depth_stencil.format, depth_stencil.sample_count,
+          depth_stencil.load_action, depth_stencil.store_action,
+          depth_stencil.initial_layout);
+      break;
   }
 }
 
@@ -187,53 +168,108 @@ RenderPassVK::RenderPassVK(const std::shared_ptr<const Context>& context,
     return;
   }
 
-  const ColorAttachment& color0 = render_target_.GetColorAttachment(0);
-  color_image_vk_ = color0.texture;
-  resolve_image_vk_ = color0.resolve_texture;
-
   const auto& vk_context = ContextVK::Cast(*context);
   command_buffer_vk_ = command_buffer_->GetCommandBuffer();
-  render_target_.IterateAllAttachments([&](const auto& attachment) -> bool {
-    command_buffer_->Track(attachment.texture);
-    command_buffer_->Track(attachment.resolve_texture);
-    return true;
-  });
+
+  // One walk over the attachments tracks them and gathers the cache keys and
+  // clear values, so a cache hit does not walk the render target again.
+  RenderPassKeyVK render_pass_key;
+  FramebufferAttachmentsVK framebuffer_attachments;
+  std::array<vk::ClearValue, kMaxAttachments> clears;
+  size_t clear_count = 0u;
+  uint32_t cache_mip_level = 0u;
+  uint32_t cache_slice = 0u;
+  render_target_.IterateAllColorAttachments(
+      [&](size_t index, const ColorAttachment& attachment) -> bool {
+        command_buffer_->Track(attachment.texture);
+        command_buffer_->Track(attachment.resolve_texture);
+        if (index == 0u) {
+          color_image_vk_ = attachment.texture;
+          resolve_image_vk_ = attachment.resolve_texture;
+          cache_mip_level = attachment.mip_level;
+          cache_slice = attachment.slice;
+        }
+        render_pass_key.colors.push_back(MakeAttachmentKey(index, attachment));
+        framebuffer_attachments.push_back(
+            {.source_id =
+                 TextureVK::Cast(*attachment.texture).GetTextureSourceID(),
+             .mip_level = attachment.mip_level,
+             .slice = attachment.slice});
+        clears.at(clear_count++) =
+            VKClearValueFromColor(attachment.clear_color);
+        if (attachment.resolve_texture) {
+          // The resolve texture resolves into its own base level/layer.
+          framebuffer_attachments.push_back(
+              {.source_id = TextureVK::Cast(*attachment.resolve_texture)
+                                .GetTextureSourceID()});
+          clears.at(clear_count++) =
+              VKClearValueFromColor(attachment.clear_color);
+        }
+        return true;
+      });
+
+  const std::optional<DepthAttachment>& depth =
+      render_target_.GetDepthAttachment();
+  const std::optional<StencilAttachment>& stencil =
+      render_target_.GetStencilAttachment();
+  if (depth.has_value()) {
+    command_buffer_->Track(depth->texture);
+    command_buffer_->Track(depth->resolve_texture);
+  }
+  if (stencil.has_value()) {
+    command_buffer_->Track(stencil->texture);
+    command_buffer_->Track(stencil->resolve_texture);
+  }
+  // A depth attachment carries the stencil too, so a stencil attachment only
+  // gets its own slot without one.
+  if (depth.has_value()) {
+    render_pass_key.depth_stencil_kind =
+        RenderPassKeyVK::DepthStencilKind::kDepthStencil;
+    render_pass_key.depth_stencil = MakeAttachmentKey(0u, *depth);
+    framebuffer_attachments.push_back(
+        {.source_id = TextureVK::Cast(*depth->texture).GetTextureSourceID(),
+         .mip_level = depth->mip_level,
+         .slice = depth->slice});
+    clears.at(clear_count++) = VKClearValueFromDepthStencil(
+        stencil.has_value() ? stencil->clear_stencil : 0u, depth->clear_depth);
+  } else if (stencil.has_value()) {
+    render_pass_key.depth_stencil_kind =
+        RenderPassKeyVK::DepthStencilKind::kStencil;
+    render_pass_key.depth_stencil = MakeAttachmentKey(0u, *stencil);
+    framebuffer_attachments.push_back(
+        {.source_id = TextureVK::Cast(*stencil->texture).GetTextureSourceID(),
+         .mip_level = stencil->mip_level,
+         .slice = stencil->slice});
+    clears.at(clear_count++) =
+        VKClearValueFromDepthStencil(stencil->clear_stencil, 0.0f);
+  }
 
   SampleCount sample_count =
       color_image_vk_->GetTextureDescriptor().sample_count;
   // The render pass and framebuffer are cached on the texture color0 renders
   // or resolves into, per subresource. Within that, a render pass is reused
-  // only for equal attachment descriptions (which carry the load and store
-  // ops and layouts), and a framebuffer only for the same attachment views.
-  const uint32_t cache_mip_level = color0.mip_level;
-  const uint32_t cache_slice = color0.slice;
+  // only for an equal key (which carries the load and store ops and layouts),
+  // and a framebuffer only for the same attachment views.
   TextureVK& frame_data_texture = TextureVK::Cast(
       resolve_image_vk_ ? *resolve_image_vk_ : *color_image_vk_);
   const bool is_swapchain = frame_data_texture.IsSwapchainImage();
+  render_pass_key.is_swapchain = is_swapchain;
 
-  RenderPassBuilderVK builder;
-  ConfigureRenderPassBuilder(builder, is_swapchain);
-  const RenderPassDescriptionVK description = builder.GetDescription();
-
-  FramebufferAttachmentsVK framebuffer_attachments;
-  IterateFramebufferAttachments(
-      render_target_,
-      [&framebuffer_attachments](const TextureVK& texture, uint32_t mip_level,
-                                 uint32_t slice) {
-        framebuffer_attachments.push_back({.source = texture.GetTextureSource(),
-                                           .mip_level = mip_level,
-                                           .slice = slice});
-      });
-
-  FramebufferAndRenderPass frame_data = frame_data_texture.GetCachedFrameData(
-      sample_count, cache_mip_level, cache_slice, description,
+  FramebufferAndRenderPass cached = frame_data_texture.GetCachedFrameData(
+      sample_count, cache_mip_level, cache_slice, render_pass_key,
       framebuffer_attachments);
+  // Only what had to be created is stored, so a cache hit writes nothing.
+  FramebufferAndRenderPass created;
 
   const auto& target_size = render_target_.GetRenderTargetSize();
 
-  render_pass_ = frame_data.render_pass
-                     ? frame_data.render_pass
-                     : CreateVKRenderPass(vk_context, builder);
+  render_pass_ = std::move(cached.render_pass);
+  if (!render_pass_) {
+    RenderPassBuilderVK builder;
+    ConfigureRenderPassBuilder(builder, render_pass_key);
+    render_pass_ = created.render_pass =
+        CreateVKRenderPass(vk_context, builder);
+  }
   if (!render_pass_) {
     VALIDATION_LOG << "Could not create renderpass.";
     is_valid_ = false;
@@ -243,9 +279,11 @@ RenderPassVK::RenderPassVK(const std::shared_ptr<const Context>& context,
   // A cached framebuffer may have been created with a different render pass.
   // That is fine, since render passes that only differ in load and store ops
   // and layouts are compatible.
-  auto framebuffer = (frame_data.framebuffer == nullptr)
-                         ? CreateVKFramebuffer(vk_context, *render_pass_)
-                         : frame_data.framebuffer;
+  SharedHandleVK<vk::Framebuffer> framebuffer = std::move(cached.framebuffer);
+  if (!framebuffer) {
+    framebuffer = created.framebuffer =
+        CreateVKFramebuffer(vk_context, *render_pass_);
+  }
   if (!framebuffer) {
     VALIDATION_LOG << "Could not create framebuffer.";
     is_valid_ = false;
@@ -258,12 +296,11 @@ RenderPassVK::RenderPassVK(const std::shared_ptr<const Context>& context,
     return;
   }
 
-  frame_data.framebuffer = framebuffer;
-  frame_data.render_pass = render_pass_;
-
-  frame_data_texture.SetCachedFrameData(frame_data, sample_count,
-                                        cache_mip_level, cache_slice,
-                                        description, framebuffer_attachments);
+  if (created.render_pass || created.framebuffer) {
+    frame_data_texture.SetCachedFrameData(
+        created, sample_count, cache_mip_level, cache_slice, render_pass_key,
+        framebuffer_attachments);
+  }
 
   // If the resolve image exists and has mipmaps, transition mip levels besides
   // the base to shader read only in preparation for mipmap generation.
@@ -282,9 +319,6 @@ RenderPassVK::RenderPassVK(const std::shared_ptr<const Context>& context,
       TextureVK::Cast(*resolve_image_vk_).SetLayout(barrier);
     }
   }
-
-  std::array<vk::ClearValue, kMaxAttachments> clears;
-  size_t clear_count = GetVKClearValues(render_target_, clears);
 
   vk::RenderPassBeginInfo pass_info;
   pass_info.renderPass = *render_pass_;
@@ -319,13 +353,12 @@ RenderPassVK::RenderPassVK(const std::shared_ptr<const Context>& context,
   }
 
   // Depth and stencil attachments end the pass in the builder's finalLayout.
-  if (auto depth = render_target_.GetDepthAttachment(); depth.has_value()) {
+  if (depth.has_value()) {
     TextureVK::Cast(*depth->texture)
         .SetLayoutWithoutEncoding(
             vk::ImageLayout::eDepthStencilAttachmentOptimal);
   }
-  if (auto stencil = render_target_.GetStencilAttachment();
-      stencil.has_value()) {
+  if (stencil.has_value()) {
     TextureVK::Cast(*stencil->texture)
         .SetLayoutWithoutEncoding(
             vk::ImageLayout::eDepthStencilAttachmentOptimal);

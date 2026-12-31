@@ -334,7 +334,7 @@ class IOSDevice extends Device {
     required this._xcode,
     required this._xcodeProjectInterpreter,
     required this._templateRenderer,
-    required ToolContext super.toolContext,
+    required this.toolContext,
   }) : _iproxy = iProxy,
        super(
          category: Category.mobile,
@@ -347,6 +347,9 @@ class IOSDevice extends Device {
       return;
     }
   }
+
+  @protected
+  final ToolContext toolContext;
 
   final String? _sdkVersion;
   final String? _modelCode;
