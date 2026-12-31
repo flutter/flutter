@@ -11,6 +11,33 @@ import 'system_channels.dart';
 
 /// Controls specific aspects of the system navigation stack.
 abstract final class SystemNavigator {
+  static int _frameworkHandlesBackSequence = 0;
+  static int _lastAppliedFrameworkHandlesBackSequence = 0;
+
+  /// Allocates a monotonically increasing sequence number for a deferred
+  /// framework back-handling update.
+  ///
+  /// Used internally by `WidgetsApp` together with
+  /// [flushDeferredFrameworkHandlesBack] to preserve recency ordering against
+  /// direct calls to [setFrameworkHandlesBack].
+  @internal
+  static int nextFrameworkHandlesBackSequence() => ++_frameworkHandlesBackSequence;
+
+  /// Sends [frameworkHandlesBack] to the platform only if [sequence] is newer
+  /// than the most recent update already sent via [setFrameworkHandlesBack] or
+  /// this method.
+  @internal
+  static Future<void> flushDeferredFrameworkHandlesBack(
+    bool frameworkHandlesBack, {
+    required int sequence,
+  }) async {
+    if (sequence <= _lastAppliedFrameworkHandlesBackSequence) {
+      return;
+    }
+    _lastAppliedFrameworkHandlesBackSequence = sequence;
+    return _sendFrameworkHandlesBack(frameworkHandlesBack);
+  }
+
   /// Informs the platform of whether or not the Flutter framework will handle
   /// back events.
   ///
@@ -24,6 +51,11 @@ abstract final class SystemNavigator {
   ///    [migration guide](https://developer.android.com/guide/navigation/predictive-back-gesture)
   ///    for predictive back in native Android apps.
   static Future<void> setFrameworkHandlesBack(bool frameworkHandlesBack) async {
+    _lastAppliedFrameworkHandlesBackSequence = ++_frameworkHandlesBackSequence;
+    return _sendFrameworkHandlesBack(frameworkHandlesBack);
+  }
+
+  static Future<void> _sendFrameworkHandlesBack(bool frameworkHandlesBack) async {
     // Currently, this method call is only relevant on Android.
     if (kIsWeb) {
       return;

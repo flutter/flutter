@@ -341,8 +341,7 @@ public class FlutterActivity extends Activity
       Intent intent =
           new Intent(context, activityClass)
               .putExtra(EXTRA_INITIAL_ROUTE, initialRoute)
-              .putExtra(EXTRA_BACKGROUND_MODE, backgroundMode)
-              .putExtra(EXTRA_DESTROY_ENGINE_WITH_ACTIVITY, true);
+              .putExtra(EXTRA_BACKGROUND_MODE, backgroundMode);
       if (dartEntrypointArgs != null) {
         intent.putExtra(EXTRA_DART_ENTRYPOINT_ARGS, new ArrayList(dartEntrypointArgs));
       }
@@ -587,8 +586,7 @@ public class FlutterActivity extends Activity
           .putExtra(EXTRA_DART_ENTRYPOINT, dartEntrypoint)
           .putExtra(EXTRA_INITIAL_ROUTE, initialRoute)
           .putExtra(EXTRA_CACHED_ENGINE_GROUP_ID, cachedEngineGroupId)
-          .putExtra(EXTRA_BACKGROUND_MODE, backgroundMode)
-          .putExtra(EXTRA_DESTROY_ENGINE_WITH_ACTIVITY, true);
+          .putExtra(EXTRA_BACKGROUND_MODE, backgroundMode);
     }
   }
 
@@ -596,6 +594,8 @@ public class FlutterActivity extends Activity
   // FlutterActivity and FlutterFragment. See the FlutterActivityAndFragmentDelegate
   // implementation for details about why it exists.
   @VisibleForTesting protected FlutterActivityAndFragmentDelegate delegate;
+
+  @Nullable private Boolean shouldDestroyCachedEngineWithActivity;
 
   @NonNull private LifecycleRegistry lifecycle;
 
@@ -635,12 +635,11 @@ public class FlutterActivity extends Activity
 
     super.onCreate(savedInstanceState);
 
-    if (savedInstanceState != null) {
-      boolean frameworkHandlesBack =
-          savedInstanceState.getBoolean(
-              FlutterActivityAndFragmentDelegate.ON_BACK_CALLBACK_ENABLED_KEY);
-      setFrameworkHandlesBack(frameworkHandlesBack);
-    }
+    Intent intent = getIntent();
+    shouldDestroyCachedEngineWithActivity =
+        getCachedEngineId() != null
+            && intent != null
+            && intent.getBooleanExtra(EXTRA_DESTROY_ENGINE_WITH_ACTIVITY, false);
 
     delegate = new FlutterActivityAndFragmentDelegate(this);
     delegate.onAttach(this);
@@ -904,6 +903,7 @@ public class FlutterActivity extends Activity
             + " connection to the engine "
             + getFlutterEngine()
             + " evicted by another attaching activity");
+    setFrameworkHandlesBack(false);
     if (delegate != null) {
       delegate.onDestroyView();
       delegate.onDetach();
@@ -1072,7 +1072,8 @@ public class FlutterActivity extends Activity
   @Override
   @Nullable
   public String getCachedEngineId() {
-    if (getIntent().hasExtra(EXTRA_CACHED_ENGINE_ID)) {
+    Intent intent = getIntent();
+    if (intent != null && intent.hasExtra(EXTRA_CACHED_ENGINE_ID)) {
       return IntentUtils.safeGetStringExtra(this, EXTRA_CACHED_ENGINE_ID);
     }
     return null;
@@ -1098,23 +1099,39 @@ public class FlutterActivity extends Activity
    * {@code FlutterActivity} is destroyed.
    *
    * <p>The default value is {@code true} in cases where {@code FlutterActivity} created its own
-   * {@link io.flutter.embedding.engine.FlutterEngine}, and {@code false} in cases where a cached
-   * {@link io.flutter.embedding.engine.FlutterEngine} was provided.
+   * {@link io.flutter.embedding.engine.FlutterEngine}, and {@code false} in cases where a cached or
+   * custom {@link io.flutter.embedding.engine.FlutterEngine} was provided via {@link
+   * #withCachedEngine(String)} or {@link #provideFlutterEngine(Context)}.
+   *
+   * <p>Subclasses that return a newly constructed {@link io.flutter.embedding.engine.FlutterEngine}
+   * from {@link #provideFlutterEngine(Context)} and want it destroyed with this activity should
+   * override this method to return {@code true}. For host-provided engines, engine provenance is
+   * only known while attached (after {@link #onCreate(Bundle)} attaches the delegate and before
+   * {@link #release()} clears it).
    */
   @Override
   public boolean shouldDestroyEngineWithHost() {
-    boolean explicitDestructionRequested =
+    if (delegate != null && delegate.getFlutterEngine() != null) {
+      if (delegate.getAttachedCachedEngineId() != null) {
+        if (shouldDestroyCachedEngineWithActivity != null) {
+          return shouldDestroyCachedEngineWithActivity;
+        }
+        Intent intent = getIntent();
         // TODO(camsim99): Migrate to IntentUtils.safeGetBooleanExtra()
-        getIntent().getBooleanExtra(EXTRA_DESTROY_ENGINE_WITH_ACTIVITY, false);
-    if (getCachedEngineId() != null || delegate.isFlutterEngineFromHost()) {
-      // Only destroy a cached engine if explicitly requested by app developer.
-      return explicitDestructionRequested;
-    } else {
-      // If this Activity created the FlutterEngine, destroy it by default unless
-      // explicitly requested not to.
-      // TODO(camsim99): Migrate to IntentUtils.safeGetBooleanExtra()
-      return getIntent().getBooleanExtra(EXTRA_DESTROY_ENGINE_WITH_ACTIVITY, true);
+        return intent != null && intent.getBooleanExtra(EXTRA_DESTROY_ENGINE_WITH_ACTIVITY, false);
+      }
+      // Created engines are destroyed by default; host-provided engines (via provideFlutterEngine)
+      // outlive this Activity by default unless subclasses override shouldDestroyEngineWithHost().
+      return !delegate.isFlutterEngineFromHost();
     }
+    if (getCachedEngineId() != null) {
+      Intent intent = getIntent();
+      // TODO(camsim99): Migrate to IntentUtils.safeGetBooleanExtra()
+      // Only destroy a cached engine if explicitly requested by app developer.
+      return intent != null && intent.getBooleanExtra(EXTRA_DESTROY_ENGINE_WITH_ACTIVITY, false);
+    }
+    // Before attach (when provenance is not yet known), default to destroying the engine.
+    return true;
   }
 
   /**
@@ -1318,7 +1335,10 @@ public class FlutterActivity extends Activity
    * io.flutter.embedding.engine.FlutterEngine}.
    *
    * <p>This hook is where a cached {@link io.flutter.embedding.engine.FlutterEngine} should be
-   * provided, if a cached {@link FlutterEngine} is desired.
+   * provided, if a cached {@link FlutterEngine} is desired. By default, a provided {@link
+   * FlutterEngine} is not destroyed when this {@code FlutterActivity} is destroyed; the provider is
+   * responsible for destroying it, or overriding {@link #shouldDestroyEngineWithHost()} to return
+   * {@code true}.
    */
   @Nullable
   @Override
@@ -1533,7 +1553,7 @@ public class FlutterActivity extends Activity
     return true;
   }
 
-  @Override
+  /** Returns whether this activity's back callback is currently registered. */
   public boolean getBackCallbackState() {
     return hasRegisteredBackCallback;
   }
