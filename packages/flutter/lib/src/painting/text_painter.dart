@@ -1258,10 +1258,13 @@ class TextPainter {
 
   /// Computes the visual position of the glyphs for painting the text.
   ///
-  /// The text will layout with a width that's as close to its max intrinsic
-  /// width (or its longest line, if [textWidthBasis] is set to
-  /// [TextWidthBasis.parent]) as possible while still being greater than or
-  /// equal to `minWidth` and less than or equal to `maxWidth`.
+  /// The layout [width] is based on [maxIntrinsicWidth], or on the width of the
+  /// longest line when [textWidthBasis] is [TextWidthBasis.longestLine]. It is
+  /// clamped between `minWidth` and `maxWidth`.
+  ///
+  /// `minWidth` can be used to reserve space for [textAlign]. For example, with
+  /// [TextAlign.center], `minWidth: 100.0` centers a short single line within a
+  /// layout 100 logical pixels wide.
   ///
   /// The [text] and [textDirection] properties must be non-null before this is
   /// called.
@@ -1354,7 +1357,10 @@ class TextPainter {
   /// The [paint] method reads this flag only in debug mode.
   bool debugPaintTextLayoutBoxes = false;
 
-  /// Paints the text onto the given canvas at the given offset.
+  /// Paints the laid-out text onto `canvas`.
+  ///
+  /// The `offset` places the top-left corner of the text layout on the canvas.
+  /// [textAlign] positions the text horizontally within the layout's [width].
   ///
   /// Valid only after [layout] has been called.
   ///
