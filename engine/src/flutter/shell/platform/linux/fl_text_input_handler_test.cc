@@ -2,6 +2,7 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+#include <optional>
 #include <utility>
 
 #include "flutter/shell/platform/linux/fl_binary_messenger_private.h"
@@ -37,18 +38,33 @@ struct InputConfig {
   const gchar* input_type = "TextInputType.text";
   const gchar* input_action = "TextInputAction.none";
   gboolean enable_delta_model = false;
+  std::optional<bool> obscure_text = std::nullopt;
+  std::optional<bool> autocorrect = std::nullopt;
 };
+
+static FlValue* build_config(InputConfig config) {
+  FlValue* value = build_map({
+      {"inputAction", fl_value_new_string(config.input_action)},
+      {"inputType", build_map({
+                        {"name", fl_value_new_string(config.input_type)},
+                    })},
+      {"enableDeltaModel", fl_value_new_bool(config.enable_delta_model)},
+  });
+  if (config.obscure_text.has_value()) {
+    fl_value_set_string_take(value, "obscureText",
+                             fl_value_new_bool(*config.obscure_text));
+  }
+  if (config.autocorrect.has_value()) {
+    fl_value_set_string_take(value, "autocorrect",
+                             fl_value_new_bool(*config.autocorrect));
+  }
+  return value;
+}
 
 static FlValue* build_input_config(InputConfig config) {
   return build_list({
       fl_value_new_int(config.client_id),
-      build_map({
-          {"inputAction", fl_value_new_string(config.input_action)},
-          {"inputType", build_map({
-                            {"name", fl_value_new_string(config.input_type)},
-                        })},
-          {"enableDeltaModel", fl_value_new_bool(config.enable_delta_model)},
-      }),
+      build_config(config),
   });
 }
 
@@ -1243,6 +1259,122 @@ TEST_F(FlTextInputHandlerTest, DefaultInputPurposeAndHints) {
                             .client_id = 1,
                             .input_type = "TextInputType.text",
                         });
+}
+
+TEST_F(FlTextInputHandlerTest, InputPurposeObscuredText) {
+  EXPECT_CALL(mock_gtk,
+              g_object_set(::testing::_, ::testing::StrEq("input-purpose"),
+                           GTK_INPUT_PURPOSE_PASSWORD));
+  EXPECT_CALL(mock_gtk,
+              g_object_set(::testing::_, ::testing::StrEq("input-hints"),
+                           GTK_INPUT_HINT_NONE));
+
+  set_client(messenger, {
+                            .client_id = 1,
+                            .obscure_text = true,
+                        });
+}
+
+TEST_F(FlTextInputHandlerTest, InputPurposeObscuredNumber) {
+  EXPECT_CALL(mock_gtk,
+              g_object_set(::testing::_, ::testing::StrEq("input-purpose"),
+                           GTK_INPUT_PURPOSE_PIN));
+  EXPECT_CALL(mock_gtk,
+              g_object_set(::testing::_, ::testing::StrEq("input-hints"),
+                           GTK_INPUT_HINT_NONE));
+
+  set_client(messenger, {
+                            .client_id = 1,
+                            .input_type = "TextInputType.number",
+                            .obscure_text = true,
+                        });
+}
+
+TEST_F(FlTextInputHandlerTest, InputHintsAutocorrectDisabled) {
+  EXPECT_CALL(mock_gtk,
+              g_object_set(::testing::_, ::testing::StrEq("input-purpose"),
+                           GTK_INPUT_PURPOSE_FREE_FORM));
+  EXPECT_CALL(mock_gtk,
+              g_object_set(::testing::_, ::testing::StrEq("input-hints"),
+                           GTK_INPUT_HINT_NO_SPELLCHECK));
+
+  set_client(messenger, {
+                            .client_id = 1,
+                            .autocorrect = false,
+                        });
+}
+
+TEST_F(FlTextInputHandlerTest, InputHintsMultilineAutocorrectDisabled) {
+  EXPECT_CALL(mock_gtk,
+              g_object_set(::testing::_, ::testing::StrEq("input-purpose"),
+                           GTK_INPUT_PURPOSE_FREE_FORM));
+  EXPECT_CALL(
+      mock_gtk,
+      g_object_set(::testing::_, ::testing::StrEq("input-hints"),
+                   static_cast<gint>(GTK_INPUT_HINT_NO_SPELLCHECK |
+                                     GTK_INPUT_HINT_UPPERCASE_SENTENCES)));
+
+  set_client(messenger, {
+                            .client_id = 1,
+                            .input_type = "TextInputType.multiline",
+                            .obscure_text = false,
+                            .autocorrect = false,
+                        });
+}
+
+TEST_F(FlTextInputHandlerTest, InputHintsMultilineAutocorrectEnabled) {
+  EXPECT_CALL(mock_gtk,
+              g_object_set(::testing::_, ::testing::StrEq("input-purpose"),
+                           GTK_INPUT_PURPOSE_FREE_FORM));
+  EXPECT_CALL(
+      mock_gtk,
+      g_object_set(::testing::_, ::testing::StrEq("input-hints"),
+                   static_cast<gint>(GTK_INPUT_HINT_SPELLCHECK |
+                                     GTK_INPUT_HINT_UPPERCASE_SENTENCES)));
+
+  set_client(messenger, {
+                            .client_id = 1,
+                            .input_type = "TextInputType.multiline",
+                            .obscure_text = false,
+                            .autocorrect = true,
+                        });
+}
+
+TEST_F(FlTextInputHandlerTest, UpdateConfigInputPurposeAndHints) {
+  set_client(messenger, {.client_id = 1});
+
+  ::testing::InSequence sequence;
+  EXPECT_CALL(mock_gtk,
+              g_object_set(::testing::_, ::testing::StrEq("input-purpose"),
+                           GTK_INPUT_PURPOSE_PIN));
+  EXPECT_CALL(mock_gtk,
+              g_object_set(::testing::_, ::testing::StrEq("input-hints"),
+                           GTK_INPUT_HINT_NO_SPELLCHECK));
+  EXPECT_CALL(mock_gtk,
+              g_object_set(::testing::_, ::testing::StrEq("input-purpose"),
+                           GTK_INPUT_PURPOSE_FREE_FORM));
+  EXPECT_CALL(mock_gtk,
+              g_object_set(::testing::_, ::testing::StrEq("input-hints"),
+                           GTK_INPUT_HINT_NONE));
+
+  for (InputConfig config : {
+           InputConfig{.input_type = "TextInputType.number",
+                       .obscure_text = true,
+                       .autocorrect = false},
+           InputConfig{},
+       }) {
+    gboolean called = FALSE;
+    g_autoptr(FlValue) args = build_config(config);
+    fl_mock_binary_messenger_invoke_json_method(
+        messenger, "flutter/textinput", "TextInput.updateConfig", args,
+        [](FlMockBinaryMessenger* messenger, FlMethodResponse* response,
+           gpointer user_data) {
+          *static_cast<gboolean*>(user_data) = TRUE;
+          EXPECT_TRUE(FL_IS_METHOD_SUCCESS_RESPONSE(response));
+        },
+        &called);
+    EXPECT_TRUE(called);
+  }
 }
 
 TEST_F(FlTextInputHandlerTest, UpdateConfig) {
