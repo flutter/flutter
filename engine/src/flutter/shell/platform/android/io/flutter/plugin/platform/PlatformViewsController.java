@@ -697,8 +697,6 @@ public class PlatformViewsController implements PlatformViewsAccessibilityDelega
     flutterView.addView(viewWrapper);
     viewWrappers.append(request.viewId, viewWrapper);
 
-    maybeInvokeOnFlutterViewAttached(platformView);
-
     return textureId;
   }
 

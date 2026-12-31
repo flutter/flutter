@@ -274,6 +274,263 @@ public class PlatformViewsControllerTest {
     platformViewsController.disposePlatformView(viewId);
   }
 
+  @Test
+  @Config(shadows = {ShadowFlutterJNI.class, ShadowPlatformTaskQueue.class})
+  public void
+      textureLayerComposition_notifiesOnFlutterViewAttachedOnceOnCreationAndAcrossReattach() {
+    PlatformViewsController platformViewsController = new PlatformViewsController();
+    FlutterJNI jni = new FlutterJNI();
+    platformViewsController.setFlutterJNI(jni);
+    FlutterView initFlutterView = attach(jni, platformViewsController);
+
+    int platformViewId = 0;
+    PlatformView platformView = mock(PlatformView.class);
+    when(platformView.getView()).thenReturn(new View(ApplicationProvider.getApplicationContext()));
+    platformViewsController
+        .getRegistry()
+        .registerViewFactory(
+            "testType",
+            new PlatformViewFactory(StandardMessageCodec.INSTANCE) {
+              @Override
+              public PlatformView create(Context context, int viewId, Object args) {
+                return platformView;
+              }
+            });
+
+    createPlatformView(
+        jni, platformViewsController, platformViewId, "testType", /* hybrid=*/ false);
+    assertNotNull(platformViewsController.getViewWrapper(platformViewId));
+    assertFalse(platformViewsController.usesVirtualDisplay(platformViewId));
+
+    verify(platformView, times(1)).onFlutterViewAttached(initFlutterView);
+    verify(platformView, never()).onFlutterViewDetached();
+
+    platformViewsController.detachFromView();
+    verify(platformView, times(1)).onFlutterViewDetached();
+
+    FlutterView newFlutterView = mock(FlutterView.class);
+    platformViewsController.attachToView(newFlutterView);
+
+    InOrder inOrder = inOrder(platformView);
+    inOrder.verify(platformView, times(1)).onFlutterViewAttached(initFlutterView);
+    inOrder.verify(platformView, times(1)).onFlutterViewDetached();
+    inOrder.verify(platformView, times(1)).onFlutterViewAttached(newFlutterView);
+    verify(platformView, times(2)).onFlutterViewAttached(any());
+    verify(platformView, times(1)).onFlutterViewDetached();
+
+    platformViewsController.disposePlatformView(platformViewId);
+  }
+
+  @Test
+  @Config(shadows = {ShadowFlutterJNI.class, ShadowPlatformTaskQueue.class})
+  public void configureForTextureLayerComposition_doesNotDuplicateOnFlutterViewAttached() {
+    PlatformViewsController platformViewsController = new PlatformViewsController();
+    FlutterJNI jni = new FlutterJNI();
+    platformViewsController.setFlutterJNI(jni);
+    attach(jni, platformViewsController);
+
+    platformViewsController
+        .getRegistry()
+        .registerViewFactory(
+            CountingPlatformView.VIEW_TYPE_ID,
+            new PlatformViewFactory(StandardMessageCodec.INSTANCE) {
+              @Override
+              public PlatformView create(Context context, int viewId, Object args) {
+                return new CountingPlatformView(context);
+              }
+            });
+
+    int viewId = 0;
+    final PlatformViewCreationRequest request =
+        new PlatformViewCreationRequest(
+            viewId,
+            CountingPlatformView.VIEW_TYPE_ID,
+            0,
+            0,
+            128,
+            128,
+            View.LAYOUT_DIRECTION_LTR,
+            null);
+    PlatformView pView = platformViewsController.createPlatformView(request, true);
+    CountingPlatformView cpv = (CountingPlatformView) pView;
+    platformViewsController.configureForTextureLayerComposition(pView, request);
+
+    assertEquals(1, cpv.attachCalls);
+    assertEquals(0, cpv.detachCalls);
+    platformViewsController.disposePlatformView(viewId);
+  }
+
+  @Test
+  @Config(shadows = {ShadowFlutterJNI.class, ShadowPlatformTaskQueue.class})
+  public void hybridComposition_notifiesOnFlutterViewAttachedOnceOnCreationAndAcrossReattach() {
+    PlatformViewsController platformViewsController = new PlatformViewsController();
+    FlutterJNI jni = new FlutterJNI();
+    jni.attachToNative();
+    platformViewsController.setFlutterJNI(jni);
+    FlutterView initFlutterView = attach(jni, platformViewsController);
+
+    int platformViewId = 0;
+    PlatformView platformView = mock(PlatformView.class);
+    when(platformView.getView()).thenReturn(new View(ApplicationProvider.getApplicationContext()));
+    platformViewsController
+        .getRegistry()
+        .registerViewFactory(
+            "testType",
+            new PlatformViewFactory(StandardMessageCodec.INSTANCE) {
+              @Override
+              public PlatformView create(Context context, int viewId, Object args) {
+                return platformView;
+              }
+            });
+
+    createPlatformView(jni, platformViewsController, platformViewId, "testType", /* hybrid=*/ true);
+    assertNotNull(platformViewsController.getPlatformViewById(platformViewId));
+
+    verify(platformView, times(1)).onFlutterViewAttached(initFlutterView);
+    verify(platformView, never()).onFlutterViewDetached();
+
+    platformViewsController.detachFromView();
+    verify(platformView, times(1)).onFlutterViewDetached();
+
+    FlutterView newFlutterView = mock(FlutterView.class);
+    platformViewsController.attachToView(newFlutterView);
+
+    InOrder inOrder = inOrder(platformView);
+    inOrder.verify(platformView, times(1)).onFlutterViewAttached(initFlutterView);
+    inOrder.verify(platformView, times(1)).onFlutterViewDetached();
+    inOrder.verify(platformView, times(1)).onFlutterViewAttached(newFlutterView);
+    verify(platformView, times(2)).onFlutterViewAttached(any());
+    verify(platformView, times(1)).onFlutterViewDetached();
+
+    platformViewsController.disposePlatformView(platformViewId);
+  }
+
+  @Test
+  @Config(shadows = {ShadowFlutterJNI.class, ShadowPlatformTaskQueue.class})
+  public void hybridComposition_createdBeforeAttachToView_notifiesOnceOnAttach() {
+    PlatformViewsController platformViewsController = new PlatformViewsController();
+    FlutterJNI jni = new FlutterJNI();
+    jni.attachToNative();
+    platformViewsController.setFlutterJNI(jni);
+    DartExecutor executor = new DartExecutor(jni, mock(AssetManager.class));
+    executor.onAttachedToJNI();
+    Context context = ApplicationProvider.getApplicationContext();
+    PlatformViewsController2 secondController = new PlatformViewsController2();
+    secondController.setRegistry(new PlatformViewRegistryImpl());
+    PlatformViewsControllerDelegator delegator =
+        new PlatformViewsControllerDelegator(platformViewsController, secondController);
+    delegator.attach(context, mock(TextureRegistry.class), executor);
+
+    int platformViewId = 0;
+    PlatformView platformView = mock(PlatformView.class);
+    when(platformView.getView()).thenReturn(new View(context));
+    platformViewsController
+        .getRegistry()
+        .registerViewFactory(
+            "testType",
+            new PlatformViewFactory(StandardMessageCodec.INSTANCE) {
+              @Override
+              public PlatformView create(Context ctx, int viewId, Object args) {
+                return platformView;
+              }
+            });
+
+    createPlatformView(jni, platformViewsController, platformViewId, "testType", /* hybrid=*/ true);
+    verify(platformView, never()).onFlutterViewAttached(any());
+
+    FlutterView flutterView = mock(FlutterView.class);
+    platformViewsController.attachToView(flutterView);
+    verify(platformView, times(1)).onFlutterViewAttached(flutterView);
+    verify(platformView, never()).onFlutterViewDetached();
+
+    platformViewsController.detachFromView();
+    verify(platformView, times(1)).onFlutterViewDetached();
+
+    platformViewsController.disposePlatformView(platformViewId);
+  }
+
+  @Test
+  @Config(
+      shadows = {ShadowFlutterJNI.class, ShadowPlatformTaskQueue.class, ShadowPresentation.class})
+  public void virtualDisplayFallback_notifiesOnFlutterViewAttachedOnce() {
+    PlatformViewsController platformViewsController = new PlatformViewsController();
+    FlutterJNI jni = new FlutterJNI();
+    platformViewsController.setFlutterJNI(jni);
+    FlutterView flutterView = attach(jni, platformViewsController);
+
+    int platformViewId = 0;
+    PlatformView platformView = mock(PlatformView.class);
+    SurfaceView surfaceView = mock(SurfaceView.class);
+    when(surfaceView.getContext()).thenReturn(mock(MutableContextWrapper.class));
+    when(surfaceView.getLayoutParams()).thenReturn(new LayoutParams(1, 1));
+    when(platformView.getView()).thenReturn(surfaceView);
+    platformViewsController
+        .getRegistry()
+        .registerViewFactory(
+            "testType",
+            new PlatformViewFactory(StandardMessageCodec.INSTANCE) {
+              @Override
+              public PlatformView create(Context context, int viewId, Object args) {
+                return platformView;
+              }
+            });
+
+    createPlatformView(
+        jni, platformViewsController, platformViewId, "testType", /* hybrid=*/ false);
+    assertTrue(platformViewsController.usesVirtualDisplay(platformViewId));
+    verify(platformView, times(1)).onFlutterViewAttached(flutterView);
+    verify(platformView, never()).onFlutterViewDetached();
+
+    platformViewsController.disposePlatformView(platformViewId);
+  }
+
+  @Test
+  @Config(shadows = {ShadowFlutterJNI.class, ShadowPlatformTaskQueue.class})
+  public void hybridFallback_notifiesOnFlutterViewAttachedOnce() {
+    PlatformViewsController platformViewsController = new PlatformViewsController();
+    FlutterJNI jni = new FlutterJNI();
+    jni.attachToNative();
+    platformViewsController.setFlutterJNI(jni);
+    FlutterView flutterView = attach(jni, platformViewsController);
+
+    int platformViewId = 0;
+    PlatformView platformView = mock(PlatformView.class);
+    when(platformView.getView())
+        .thenReturn(new SurfaceView(ApplicationProvider.getApplicationContext()));
+    platformViewsController
+        .getRegistry()
+        .registerViewFactory(
+            "testType",
+            new PlatformViewFactory(StandardMessageCodec.INSTANCE) {
+              @Override
+              public PlatformView create(Context context, int viewId, Object args) {
+                return platformView;
+              }
+            });
+
+    Map<String, Object> args = new HashMap<>();
+    args.put("hybrid", false);
+    args.put("hybridFallback", true);
+    args.put("id", platformViewId);
+    args.put("viewType", "testType");
+    args.put("direction", View.LAYOUT_DIRECTION_LTR);
+    args.put("width", 1.0);
+    args.put("height", 1.0);
+    jni.handlePlatformMessage(
+        "flutter/platform_views",
+        encodeMethodCall(new MethodCall("create", args)),
+        /*replyId=*/ 0,
+        /*messageData=*/ 0);
+
+    assertNotNull(platformViewsController.getPlatformViewById(platformViewId));
+    assertNull(platformViewsController.getViewWrapper(platformViewId));
+    assertFalse(platformViewsController.usesVirtualDisplay(platformViewId));
+    verify(platformView, times(1)).onFlutterViewAttached(flutterView);
+    verify(platformView, never()).onFlutterViewDetached();
+
+    platformViewsController.disposePlatformView(platformViewId);
+  }
+
   @Ignore
   @Test
   public void itCancelsOldPresentationOnResize() {

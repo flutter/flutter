@@ -23,6 +23,11 @@ public interface PlatformView {
    * <p>This means that our associated {@link io.flutter.embedding.engine.FlutterEngine} can now
    * render a UI and interact with the user.
    *
+   * <p>This method may be called multiple times during the lifetime of a {@code PlatformView} if
+   * the {@link io.flutter.embedding.engine.FlutterEngine} is detached from and reattached to a
+   * {@link View} (for example, across configuration changes), with {@link #onFlutterViewDetached()}
+   * called in between.
+   *
    * <p>Some platform views may have unusual dependencies on the {@link View} that renders Flutter
    * UIs, such as unique keyboard interactions. That {@link View} is provided here for those
    * purposes. Use of this {@link View} should be avoided if it is not absolutely necessary, because
