@@ -65,6 +65,9 @@ void main() {
     final String signPathBar;
     final String dylibPathBuz;
     final String signPathBuz;
+    // The flutter tester dylibs are prepared here, and then moved into place.
+    const stagedPathBar = '/build/native_assets/macos_staging_rand0/libbar.dylib';
+    const stagedPathBuz = '/build/native_assets/macos_staging_rand0/libbuz.dylib';
 
     if (flutterTester) {
       // Just the dylib.
@@ -103,9 +106,10 @@ void main() {
                 'lipo',
                 '-create',
                 '-output',
-                dylibPathBar,
+                stagedPathBar,
                 '${isArm64 ? 'arm64' : 'x64'}/libbar.dylib',
               ],
+              onRun: (_) => fileSystem.file(stagedPathBar).createSync(),
             ),
             if (buildMode == BuildMode.release) ...<FakeCommand>[
               FakeCommand(
@@ -117,11 +121,11 @@ void main() {
               FakeCommand(command: <Pattern>['xcrun', 'strip', '-x', '-S', dylibPathBar]),
             ],
             FakeCommand(
-              command: <Pattern>['xcrun', 'otool', '-D', dylibPathBar],
+              command: const <Pattern>['xcrun', 'otool', '-D', stagedPathBar],
               stdout: <String>[
-                '$dylibPathBar (architecture x86_64):',
+                '$stagedPathBar (architecture x86_64):',
                 '@rpath/libbar.dylib',
-                '$dylibPathBar (architecture arm64):',
+                '$stagedPathBar (architecture arm64):',
                 '@rpath/libbar.dylib',
               ].join('\n'),
             ),
@@ -131,9 +135,10 @@ void main() {
                 'lipo',
                 '-create',
                 '-output',
-                dylibPathBuz,
+                stagedPathBuz,
                 '${isArm64 ? 'arm64' : 'x64'}/libbuz.dylib',
               ],
+              onRun: (_) => fileSystem.file(stagedPathBuz).createSync(),
             ),
             if (buildMode == BuildMode.release) ...<FakeCommand>[
               FakeCommand(
@@ -145,9 +150,9 @@ void main() {
               FakeCommand(command: <Pattern>['xcrun', 'strip', '-x', '-S', dylibPathBuz]),
             ],
             FakeCommand(
-              command: <Pattern>['xcrun', 'otool', '-D', dylibPathBuz],
+              command: const <Pattern>['xcrun', 'otool', '-D', stagedPathBuz],
               stdout: <String>[
-                '$dylibPathBuz (architecture ${isArm64 ? 'arm64' : 'x86_64'}):',
+                '$stagedPathBuz (architecture ${isArm64 ? 'arm64' : 'x86_64'}):',
                 '@rpath/libbuz.dylib',
               ].join('\n'),
             ),
@@ -163,7 +168,7 @@ void main() {
                 '-change',
                 '@rpath/libbuz.dylib',
                 dylibPathBuz,
-                dylibPathBar,
+                stagedPathBar,
               ],
             ),
             FakeCommand(
@@ -174,7 +179,7 @@ void main() {
                 '--sign',
                 '-',
                 if (buildMode == BuildMode.debug) '--timestamp=none',
-                signPathBar,
+                stagedPathBar,
               ],
             ),
             FakeCommand(
@@ -188,8 +193,8 @@ void main() {
                 dylibPathBar,
                 '-change',
                 '@rpath/libbuz.dylib',
-                signPathBuz,
-                signPathBuz,
+                dylibPathBuz,
+                stagedPathBuz,
               ],
             ),
             FakeCommand(
@@ -200,7 +205,7 @@ void main() {
                 '--sign',
                 '-',
                 if (buildMode == BuildMode.debug) '--timestamp=none',
-                signPathBuz,
+                stagedPathBuz,
               ],
             ),
           ] else ...<FakeCommand>[
@@ -473,6 +478,9 @@ void main() {
         }
         const barPath = '/build/native_assets/macos/libbar.dylib';
         const buzPath = '/build/native_assets/macos/libbuz.dylib';
+        const stagedBarPath = '/staging/libbar.dylib';
+        const stagedBuzPath = '/staging/libbuz.dylib';
+        fileSystem.directory('/build/native_assets/macos').createSync(recursive: true);
         const changeDependencies = <String>[
           '-change',
           '@rpath/libbuz.dylib',
@@ -483,18 +491,32 @@ void main() {
         ];
         processManager.addCommands(<FakeCommand>[
           const FakeCommand(
-            command: <String>['xcrun', 'lipo', '-create', '-output', buzPath, 'arm64/libbuz.dylib'],
+            command: <String>[
+              'xcrun',
+              'lipo',
+              '-create',
+              '-output',
+              stagedBuzPath,
+              'arm64/libbuz.dylib',
+            ],
           ),
           const FakeCommand(
-            command: <String>['xcrun', 'otool', '-D', buzPath],
-            stdout: '$buzPath (architecture arm64):\n@rpath/libbuz.dylib',
+            command: <String>['xcrun', 'otool', '-D', stagedBuzPath],
+            stdout: '$stagedBuzPath (architecture arm64):\n@rpath/libbuz.dylib',
           ),
           const FakeCommand(
-            command: <String>['xcrun', 'lipo', '-create', '-output', barPath, 'arm64/libbar.dylib'],
+            command: <String>[
+              'xcrun',
+              'lipo',
+              '-create',
+              '-output',
+              stagedBarPath,
+              'arm64/libbar.dylib',
+            ],
           ),
           const FakeCommand(
-            command: <String>['xcrun', 'otool', '-D', barPath],
-            stdout: '$barPath (architecture arm64):\n@rpath/libbar.dylib',
+            command: <String>['xcrun', 'otool', '-D', stagedBarPath],
+            stdout: '$stagedBarPath (architecture arm64):\n@rpath/libbar.dylib',
           ),
           // libbuz has room, and references libbar by its path.
           const FakeCommand(
@@ -504,7 +526,7 @@ void main() {
               '-id',
               buzPath,
               ...changeDependencies,
-              buzPath,
+              stagedBuzPath,
             ],
           ),
           const FakeCommand(
@@ -515,7 +537,7 @@ void main() {
               '--sign',
               '-',
               '--timestamp=none',
-              buzPath,
+              stagedBuzPath,
             ],
           ),
           // libbar has no room for its path, so it keeps its install name and
@@ -527,13 +549,13 @@ void main() {
               '-id',
               barPath,
               ...changeDependencies,
-              barPath,
+              stagedBarPath,
             ],
             exitCode: 1,
             stderr: doesNotFit,
           ),
           const FakeCommand(
-            command: <String>['xcrun', 'install_name_tool', ...changeDependencies, barPath],
+            command: <String>['xcrun', 'install_name_tool', ...changeDependencies, stagedBarPath],
           ),
           const FakeCommand(
             command: <String>[
@@ -543,12 +565,13 @@ void main() {
               '--sign',
               '-',
               '--timestamp=none',
-              barPath,
+              stagedBarPath,
             ],
           ),
         ]);
 
         final List<File> installedFiles = await copyNativeCodeAssetsMacOSFlutterTester(
+          Uri.directory('/staging/'),
           Uri.directory('/build/native_assets/macos/'),
           <Uri, List<FlutterCodeAsset>>{
             Uri.file('libbuz.dylib'): <FlutterCodeAsset>[codeAsset('buz')],
@@ -561,7 +584,10 @@ void main() {
           processUtils: ProcessUtils(processManager: processManager, logger: logger),
         );
 
-        expect(installedFiles.map((File file) => file.path), <String>[buzPath, barPath]);
+        expect(installedFiles.map((File file) => file.path), <String>[
+          stagedBuzPath,
+          stagedBarPath,
+        ]);
         expect(processManager, hasNoRemainingExpectations);
         expect(
           logger.warningText,
@@ -588,13 +614,21 @@ void main() {
       fileSystem.directory('/real_build/native_assets/macos').createSync(recursive: true);
       fileSystem.link('/linked_build').createSync('/real_build');
       const barPath = '/linked_build/native_assets/macos/libbar.dylib';
+      const stagedBarPath = '/staging/libbar.dylib';
       processManager.addCommands(<FakeCommand>[
         const FakeCommand(
-          command: <String>['xcrun', 'lipo', '-create', '-output', barPath, 'arm64/libbar.dylib'],
+          command: <String>[
+            'xcrun',
+            'lipo',
+            '-create',
+            '-output',
+            stagedBarPath,
+            'arm64/libbar.dylib',
+          ],
         ),
         const FakeCommand(
-          command: <String>['xcrun', 'otool', '-D', barPath],
-          stdout: '$barPath (architecture arm64):\n@rpath/libbar.dylib',
+          command: <String>['xcrun', 'otool', '-D', stagedBarPath],
+          stdout: '$stagedBarPath (architecture arm64):\n@rpath/libbar.dylib',
         ),
         const FakeCommand(
           command: <String>[
@@ -605,7 +639,7 @@ void main() {
             '-change',
             '@rpath/libbar.dylib',
             barPath,
-            barPath,
+            stagedBarPath,
           ],
           exitCode: 1,
           stderr: doesNotFit,
@@ -614,6 +648,7 @@ void main() {
 
       await expectLater(
         copyNativeCodeAssetsMacOSFlutterTester(
+          Uri.directory('/staging/'),
           Uri.directory('/linked_build/native_assets/macos/'),
           <Uri, List<FlutterCodeAsset>>{
             Uri.file('libbar.dylib'): <FlutterCodeAsset>[codeAsset('bar')],

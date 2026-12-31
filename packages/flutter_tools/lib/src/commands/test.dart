@@ -8,6 +8,7 @@ import 'package:package_config/package_config_types.dart';
 import '../asset.dart';
 import '../base/common.dart';
 import '../base/config.dart';
+import '../base/error_handling_io.dart';
 import '../base/file_system.dart';
 import '../base/io.dart';
 import '../base/logger.dart';
@@ -638,7 +639,10 @@ Ensure that the file is a valid UTF-8 encoded Dart test file.''');
       final File copiedNativeAssetsManifest = testAssetDirectory.childFile(
         'NativeAssetsManifest.json',
       );
-      await fs.file(nativeAssetsManifest).copy(copiedNativeAssetsManifest.path);
+      ErrorHandlingFileSystem.replaceContentsIfChanged(
+        copiedNativeAssetsManifest,
+        fs.file(nativeAssetsManifest).readAsStringSync(),
+      );
     }
 
     int? jobs = getValue(_concurrency);

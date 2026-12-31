@@ -2748,6 +2748,58 @@ Please ensure that the SDK and/or project is installed in a location that has re
     });
   });
 
+  group('replaceContentsIfChanged', () {
+    late FileExceptionHandler exceptionHandler;
+    late FileSystem fileSystem;
+    late File file;
+
+    setUp(() {
+      exceptionHandler = FileExceptionHandler();
+      fileSystem = ErrorHandlingFileSystem(
+        delegate: MemoryFileSystem.test(opHandle: exceptionHandler.opHandle),
+        platform: linuxPlatform,
+      );
+      file = fileSystem.directory('build').childFile('manifest.json');
+      file.parent.createSync();
+    });
+
+    test('creates a missing file', () {
+      ErrorHandlingFileSystem.replaceContentsIfChanged(file, 'new');
+
+      expect(file.readAsStringSync(), 'new');
+      expect(file.parent.listSync(), hasLength(1));
+    });
+
+    test('replaces a file without writing to it or deleting it', () {
+      file.writeAsStringSync('old');
+      for (final operation in <FileSystemOp>[.write, .delete]) {
+        exceptionHandler.addError(file, operation, FileSystemException('In use', file.path));
+      }
+
+      ErrorHandlingFileSystem.replaceContentsIfChanged(file, 'new');
+
+      expect(file.readAsStringSync(), 'new');
+      expect(file.parent.listSync(), hasLength(1));
+    });
+
+    test('does not touch a file that already has the contents', () {
+      file.writeAsStringSync('same');
+      exceptionHandler.addTempError(FileSystemOp.create, const FileSystemException('Not needed'));
+
+      ErrorHandlingFileSystem.replaceContentsIfChanged(file, 'same');
+
+      expect(file.readAsStringSync(), 'same');
+    });
+
+    test('replaces a file that is not valid UTF-8', () {
+      file.writeAsBytesSync(<int>[0xFF, 0xFE]);
+
+      ErrorHandlingFileSystem.replaceContentsIfChanged(file, 'new');
+
+      expect(file.readAsStringSync(), 'new');
+    });
+  });
+
   group('readAsStringSync', () {
     const invalidUtf8Bytes = <int>[0xFF, 0xFE, 0x41];
 

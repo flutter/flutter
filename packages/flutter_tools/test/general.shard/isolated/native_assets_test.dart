@@ -35,6 +35,8 @@ import '../../src/fakes.dart';
 import '../../src/package_config.dart';
 import 'fake_native_assets_build_runner.dart';
 
+final _anyPath = RegExp('.+');
+
 void main() {
   late FakeProcessManager processManager;
   late Environment environment;
@@ -527,7 +529,7 @@ CMAKE_LINKER:FILEPATH=/usr/bin/ld.ldd
       );
     }
 
-    test('overwrites existing native_assets.json in place without deleting it '
+    test('replaces existing native_assets.json without deleting it '
         'while still deleting stale code assets '
         '(regression test for https://github.com/flutter/flutter/issues/196121)', () async {
       final exceptionHandler = FileExceptionHandler();
@@ -613,6 +615,140 @@ CMAKE_LINKER:FILEPATH=/usr/bin/ld.ldd
         ),
       );
     });
+  });
+
+  group('installCodeAssets for flutter test', () {
+    FlutterCodeAsset codeAsset(String name, File file) => FlutterCodeAsset(
+      codeAsset: CodeAsset(
+        package: 'bar',
+        name: name,
+        linkMode: DynamicLoadingBundled(),
+        file: file.uri,
+      ),
+      os: OS.current,
+      architecture: Architecture.current,
+    );
+
+    Future<void> runInstall({
+      required FileSystem fileSystem,
+      required Directory targetDirectory,
+      required List<FlutterCodeAsset> codeAssets,
+    }) => installCodeAssets(
+      dartHookResult: DartHooksResult(
+        buildStart: DateTime(2026),
+        buildEnd: DateTime(2026),
+        codeAssets: codeAssets,
+        dataAssets: const [],
+        dependencies: <Uri>[],
+      ),
+      environmentDefines: <String, String>{kBuildMode: BuildMode.debug.cliName},
+      targetPlatform: .tester,
+      projectUri: fileSystem.directory('/project').uri,
+      fileSystem: fileSystem,
+      logger: logger,
+      processManager: processManager,
+      nativeAssetsFileUri: targetDirectory.parent
+          .childFile(InstallCodeAssets.nativeAssetsFilename)
+          .uri,
+      targetUri: targetDirectory.uri,
+    );
+
+    test(
+      'replaces code assets without deleting them first '
+      '(regression test for https://github.com/flutter/flutter/issues/199130)',
+      () async {
+        final exceptionHandler = FileExceptionHandler();
+        final FileSystem fs = MemoryFileSystem.test(opHandle: exceptionHandler.opHandle);
+        final File source = fs.file('/hook/libbar.dylib')
+          ..createSync(recursive: true)
+          ..writeAsStringSync('new');
+        final Directory targetDirectory = fs.directory('/project/build/native_assets/host')
+          ..createSync(recursive: true);
+        final File installed = targetDirectory.childFile('libbar.dylib')..writeAsStringSync('old');
+        final File stale = targetDirectory.childFile('libstale.dylib')..createSync();
+        // A concurrent `flutter test` can load the installed file at any time.
+        exceptionHandler.addError(
+          installed,
+          FileSystemOp.delete,
+          FileSystemException('Deleted while in use', installed.path),
+        );
+        if (const LocalPlatform().isMacOS) {
+          processManager.addCommands(<FakeCommand>[
+            FakeCommand(
+              command: <Pattern>['xcrun', 'lipo', '-create', '-output', _anyPath, _anyPath],
+              onRun: (List<String> command) => source.copySync(command[4]),
+            ),
+            FakeCommand(
+              command: <Pattern>['xcrun', 'otool', '-D', _anyPath],
+              stdout: 'libbar.dylib:\n@rpath/libbar.dylib',
+            ),
+            FakeCommand(
+              command: <Pattern>[
+                'xcrun',
+                'install_name_tool',
+                '-id',
+                installed.path,
+                '-change',
+                '@rpath/libbar.dylib',
+                installed.path,
+                _anyPath,
+              ],
+            ),
+            FakeCommand(
+              command: <Pattern>[
+                'xcrun',
+                'codesign',
+                '--force',
+                '--sign',
+                '-',
+                '--timestamp=none',
+                _anyPath,
+              ],
+              onRun: (List<String> command) {
+                expect(command.last, isNot(installed.path));
+                expect(installed.readAsStringSync(), 'old');
+              },
+            ),
+          ]);
+        }
+
+        await runInstall(
+          fileSystem: fs,
+          targetDirectory: targetDirectory,
+          codeAssets: <FlutterCodeAsset>[codeAsset('bar.dart', source)],
+        );
+
+        expect(processManager, hasNoRemainingExpectations);
+        expect(installed.readAsStringSync(), 'new');
+        expect(stale, isNot(exists));
+        expect(
+          targetDirectory.parent.listSync().map((FileSystemEntity entity) => entity.basename),
+          unorderedEquals(<String>['host', InstallCodeAssets.nativeAssetsFilename]),
+        );
+      },
+      skip: const LocalPlatform().isWindows, // [intended] Windows cannot replace a loaded library.
+    );
+
+    test(
+      'installs a file that several code assets share',
+      () async {
+        final FileSystem fs = MemoryFileSystem.test();
+        final File source = fs.file('/hook/libbar.so')..createSync(recursive: true);
+        final Directory targetDirectory = fs.directory('/project/build/native_assets/linux');
+
+        await runInstall(
+          fileSystem: fs,
+          targetDirectory: targetDirectory,
+          codeAssets: <FlutterCodeAsset>[
+            codeAsset('bar.dart', source),
+            codeAsset('baz.dart', source),
+          ],
+        );
+
+        expect(targetDirectory.childFile('libbar.so'), exists);
+      },
+      skip: !const LocalPlatform().isLinux, // [intended] macOS combines the files with lipo.
+    );
   });
 
   group('findRunPackageName', () {

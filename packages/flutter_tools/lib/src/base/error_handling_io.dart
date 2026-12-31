@@ -159,6 +159,28 @@ class ErrorHandlingFileSystem extends ForwardingFileSystem {
     return true;
   }
 
+  /// Writes [contents] to [file], unless it already has them.
+  ///
+  /// The new contents are renamed into place, so that a concurrent process never
+  /// finds [file] missing or incomplete.
+  static void replaceContentsIfChanged(File file, String contents) {
+    try {
+      if (noExitOnFailure(file.readAsStringSync) == contents) {
+        return;
+      }
+    } on FileSystemException {
+      // Missing or unreadable, so it has to be written.
+    }
+    // Next to the file, because a rename is only atomic within a volume.
+    final Directory tempDir = file.parent.createTempSync('${file.basename}_');
+    try {
+      final File tempFile = tempDir.childFile(file.basename)..writeAsStringSync(contents);
+      tempFile.renameSync(file.path);
+    } finally {
+      deleteIfExists(tempDir, recursive: true);
+    }
+  }
+
   static var _noExitOnFailure = false;
 
   @override

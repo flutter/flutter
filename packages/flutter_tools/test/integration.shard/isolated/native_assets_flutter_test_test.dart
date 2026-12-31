@@ -11,10 +11,12 @@
 @Timeout(Duration(minutes: 10))
 library;
 
+import 'dart:io' show ProcessResult;
+
 import 'package:file/file.dart';
 
 import '../../src/common.dart';
-import '../test_utils.dart' show platform;
+import '../test_utils.dart' show ProcessResultMatcher, flutterBin, platform;
 import '../transition_test_utils.dart';
 import 'native_assets_test_utils.dart';
 
@@ -41,6 +43,31 @@ void main() {
       }
     });
   });
+
+  // Regression test for https://github.com/flutter/flutter/issues/199130.
+  test(
+    'concurrent flutter test runs with native assets',
+    () async {
+      await inTempDir((Directory tempDirectory) async {
+        final Directory packageDirectory = await createTestProject(packageName, tempDirectory);
+        Future<ProcessResult> runTests() => processManager.run(<String>[
+          flutterBin,
+          'test',
+          '--no-pub',
+        ], workingDirectory: packageDirectory.path);
+
+        // Fills the hook cache, so that the concurrent runs install their code
+        // assets at about the same time.
+        expect(await runTests(), const ProcessResultMatcher());
+
+        final List<ProcessResult> results = await Future.wait(<Future<ProcessResult>>[
+          for (var i = 0; i < 6; i++) runTests(),
+        ]);
+        expect(results, everyElement(const ProcessResultMatcher()));
+      });
+    },
+    skip: platform.isWindows, // [intended] Windows cannot replace a loaded library.
+  );
 
   test(
     'flutter test with a native asset whose header has no room for its path',
