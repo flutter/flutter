@@ -216,6 +216,12 @@ class GenerateLocalizationsCommand extends FlutterCommand<GenerateLocalizationsC
           'By default this is false for backwards compatibility, in which case "=0", "=1" '
           'and "=2" are treated as "zero", "one" and "two".',
     );
+    argParser.addFlag(
+      'use-intl4x',
+      help:
+          'Whether to generate localizations using package:intl4x instead of package:intl. '
+          'By default this is false for backwards compatibility.',
+    );
   }
 
   @override
