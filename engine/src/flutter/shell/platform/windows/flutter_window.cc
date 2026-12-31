@@ -346,6 +346,7 @@ void FlutterWindow::OnResetImeComposing() {
   // on to end the composition.
   ime_composing_ = false;
   ime_composing_implicitly_ = false;
+  ime_composition_overlapped_ = false;
 }
 
 bool FlutterWindow::OnBitmapSurfaceCleared() {
@@ -1011,6 +1012,13 @@ void FlutterWindow::OnImeStartComposition(UINT const message,
     ime_composing_implicitly_ = false;
     return;
   }
+  if (ime_composing_) {
+    // The previous composition has not ended. Its result and its
+    // WM_IME_ENDCOMPOSITION may still arrive, after this composition's text.
+    // See https://github.com/flutter/flutter/issues/189491.
+    ime_composition_overlapped_ = true;
+    return;
+  }
   BeginImeComposition();
 }
 
@@ -1036,6 +1044,12 @@ void FlutterWindow::OnImeComposition(UINT const message,
   if (lparam & GCS_RESULTSTR) {
     // Read the committed composing string.
     std::optional<std::u16string> text = text_input_manager_->GetResultString();
+    if (text && text->empty() && ime_composition_overlapped_ && wparam != 0) {
+      // The result of a composition that a later one overlapped arrives once
+      // the IME holds the later composition's text, so the result string reads
+      // empty. The result's character is in wparam.
+      text = std::u16string(1, static_cast<char16_t>(wparam));
+    }
     if (text) {
       if (!ime_composing_) {
         // No WM_IME_STARTCOMPOSITION preceded this message.
@@ -1047,6 +1061,15 @@ void FlutterWindow::OnImeComposition(UINT const message,
                                                 text->length());
       OnComposeChange(*text, pos);
       OnComposeCommit();
+      if (ime_composition_overlapped_ && !(lparam & GCS_COMPSTR)) {
+        // The result replaced the later composition's text, which was
+        // composed before it arrived. Show that text again.
+        std::optional<std::u16string> composing =
+            text_input_manager_->GetComposingString();
+        if (composing && !composing->empty()) {
+          OnComposeChange(*composing, static_cast<int>(composing->length()));
+        }
+      }
     }
   }
   std::optional<std::u16string> composing_text;
@@ -1087,6 +1110,16 @@ void FlutterWindow::OnImeComposition(UINT const message,
 void FlutterWindow::OnImeEndComposition(UINT const message,
                                         WPARAM const wparam,
                                         LPARAM const lparam) {
+  if (ime_composition_overlapped_) {
+    ime_composition_overlapped_ = false;
+    std::optional<std::u16string> composing =
+        text_input_manager_->GetComposingString();
+    if (composing && !composing->empty()) {
+      // This ends the composition that a later one overlapped. The later
+      // composition is still in progress.
+      return;
+    }
+  }
   if (HasQueuedImeResult()) {
     // The legacy Microsoft Korean IME sends WM_IME_ENDCOMPOSITION before the
     // result string when a non-Hangul key such as space, a digit or
@@ -1119,6 +1152,7 @@ void FlutterWindow::BeginImeComposition() {
 
 void FlutterWindow::EndImeComposition() {
   ime_end_composition_deferred_ = false;
+  ime_composition_overlapped_ = false;
   ime_composing_ = false;
   ime_composing_implicitly_ = false;
   text_input_manager_->DestroyImeWindow();

@@ -866,6 +866,125 @@ TEST(MockWindow, OnImeCompositionResultAfterEndCompositionIsIgnored) {
   window.InjectWindowMessage(WM_IME_COMPOSITION, 0, GCS_RESULTSTR);
 }
 
+// Regression test for https://github.com/flutter/flutter/issues/189491.
+// Typing fast, the Microsoft Korean IME may begin the next syllable's
+// composition before it has ended the previous one. Here "햄" is being composed
+// when "ㅜ" splits it into "해" and "무": the IME sends the start and the text
+// of "무" first, then the result "해", which reads empty since the IME already
+// holds "무" (wparam has it), and then the previous composition's end.
+TEST(MockWindow, OnImeCompositionOverlappingCompositionKeepsBothSyllables) {
+  auto windows_proc_table = std::make_unique<MockWindowsProcTable>();
+  auto* text_input_manager = new MockImmTextInputManager();
+  std::unique_ptr<TextInputManager> text_input_manager_ptr(text_input_manager);
+  MockWindow window(std::move(windows_proc_table),
+                    std::move(text_input_manager_ptr));
+  EXPECT_CALL(*text_input_manager, ReadImmString(GCS_COMPSTR))
+      .WillOnce(Return(std::optional<std::u16string>(std::u16string(u"햄"))))
+      .WillOnce(Return(std::optional<std::u16string>(std::u16string(u"무"))))
+      .WillOnce(Return(std::optional<std::u16string>(std::u16string(u"무"))))
+      .WillOnce(Return(std::optional<std::u16string>(std::u16string(u"무"))))
+      .WillOnce(Return(std::optional<std::u16string>(std::u16string(u"물"))));
+  EXPECT_CALL(*text_input_manager, ReadImmString(GCS_RESULTSTR))
+      .WillOnce(Return(std::optional<std::u16string>(std::u16string())));
+
+  {
+    InSequence dummy;
+    EXPECT_CALL(window, OnComposeBegin()).Times(1);
+    EXPECT_CALL(window, OnComposeChange(std::u16string(u"햄"), 1)).Times(1);
+    EXPECT_CALL(window, OnComposeChange(std::u16string(u"무"), 1)).Times(1);
+    EXPECT_CALL(window, OnComposeChange(std::u16string(u"해"), 1)).Times(1);
+    EXPECT_CALL(window, OnComposeCommit()).Times(1);
+    EXPECT_CALL(window, OnComposeChange(std::u16string(u"무"), 1)).Times(1);
+    EXPECT_CALL(window, OnComposeChange(std::u16string(u"물"), 1)).Times(1);
+  }
+  EXPECT_CALL(window, OnComposeEnd()).Times(0);
+  EXPECT_CALL(window, OnText(_)).Times(0);
+  ON_CALL(window, OnImeComposition)
+      .WillByDefault(Invoke(&window, &MockWindow::CallOnImeComposition));
+  EXPECT_CALL(window, OnImeComposition(_, _, _)).Times(4);
+
+  window.InjectWindowMessage(WM_IME_STARTCOMPOSITION, 0, 0);
+  window.InjectWindowMessage(WM_IME_COMPOSITION, 0, GCS_COMPSTR);
+  window.InjectWindowMessage(WM_IME_STARTCOMPOSITION, 0, 0);
+  window.InjectWindowMessage(WM_IME_COMPOSITION, 0, GCS_COMPSTR);
+  window.InjectWindowMessage(WM_IME_COMPOSITION, u'해', GCS_RESULTSTR);
+  window.InjectWindowMessage(WM_IME_ENDCOMPOSITION, 0, 0);
+  // The composition of "무" goes on.
+  window.InjectWindowMessage(WM_IME_COMPOSITION, 0, GCS_COMPSTR);
+}
+
+// A WM_IME_ENDCOMPOSITION after an overlapping WM_IME_STARTCOMPOSITION still
+// ends the composition once nothing is left to compose.
+TEST(MockWindow, OnImeEndCompositionAfterOverlappingStartEndsComposition) {
+  auto windows_proc_table = std::make_unique<MockWindowsProcTable>();
+  auto* text_input_manager = new MockImmTextInputManager();
+  std::unique_ptr<TextInputManager> text_input_manager_ptr(text_input_manager);
+  MockWindow window(std::move(windows_proc_table),
+                    std::move(text_input_manager_ptr));
+  EXPECT_CALL(*text_input_manager, ReadImmString(GCS_COMPSTR))
+      .WillOnce(Return(std::optional<std::u16string>(std::u16string(u"가"))))
+      .WillOnce(Return(std::optional<std::u16string>(std::u16string(u"각"))))
+      .WillRepeatedly(Return(std::optional<std::u16string>(std::u16string())));
+  EXPECT_CALL(*text_input_manager, ReadImmString(GCS_RESULTSTR))
+      .WillOnce(Return(std::optional<std::u16string>(std::u16string(u"각"))));
+
+  // Nothing is queued when WM_IME_ENDCOMPOSITION arrives.
+  EXPECT_CALL(window, Win32PeekMessage(_, WM_IME_COMPOSITION,
+                                       WM_IME_COMPOSITION, PM_NOREMOVE))
+      .WillOnce(Return(FALSE));
+
+  {
+    InSequence dummy;
+    EXPECT_CALL(window, OnComposeBegin()).Times(1);
+    EXPECT_CALL(window, OnComposeChange(std::u16string(u"가"), 1)).Times(1);
+    EXPECT_CALL(window, OnComposeChange(std::u16string(u"각"), 1)).Times(2);
+    EXPECT_CALL(window, OnComposeCommit()).Times(1);
+    EXPECT_CALL(window, OnComposeEnd()).Times(1);
+  }
+  EXPECT_CALL(window, OnText(_)).Times(0);
+  ON_CALL(window, OnImeComposition)
+      .WillByDefault(Invoke(&window, &MockWindow::CallOnImeComposition));
+  EXPECT_CALL(window, OnImeComposition(_, _, _)).Times(3);
+
+  window.InjectWindowMessage(WM_IME_STARTCOMPOSITION, 0, 0);
+  window.InjectWindowMessage(WM_IME_COMPOSITION, 0, GCS_COMPSTR);
+  window.InjectWindowMessage(WM_IME_STARTCOMPOSITION, 0, 0);
+  window.InjectWindowMessage(WM_IME_COMPOSITION, 0, GCS_COMPSTR);
+  window.InjectWindowMessage(WM_IME_COMPOSITION, u'각', GCS_RESULTSTR);
+  window.InjectWindowMessage(WM_IME_ENDCOMPOSITION, 0, 0);
+}
+
+// Without an overlapping composition, an empty result string is applied as it
+// reads, whatever wparam holds.
+TEST(MockWindow, OnImeCompositionEmptyResultIgnoresWparamWithoutOverlap) {
+  auto windows_proc_table = std::make_unique<MockWindowsProcTable>();
+  auto* text_input_manager = new MockImmTextInputManager();
+  std::unique_ptr<TextInputManager> text_input_manager_ptr(text_input_manager);
+  MockWindow window(std::move(windows_proc_table),
+                    std::move(text_input_manager_ptr));
+  EXPECT_CALL(*text_input_manager, ReadImmString(GCS_COMPSTR))
+      .WillOnce(Return(std::optional<std::u16string>(std::u16string(u"가"))));
+  EXPECT_CALL(*text_input_manager, ReadImmString(GCS_RESULTSTR))
+      .WillOnce(Return(std::optional<std::u16string>(std::u16string())));
+
+  {
+    InSequence dummy;
+    EXPECT_CALL(window, OnComposeBegin()).Times(1);
+    EXPECT_CALL(window, OnComposeChange(std::u16string(u"가"), 1)).Times(1);
+    EXPECT_CALL(window, OnComposeChange(std::u16string(), 0)).Times(1);
+    EXPECT_CALL(window, OnComposeCommit()).Times(1);
+  }
+  EXPECT_CALL(window, OnComposeEnd()).Times(0);
+  EXPECT_CALL(window, OnText(_)).Times(0);
+  ON_CALL(window, OnImeComposition)
+      .WillByDefault(Invoke(&window, &MockWindow::CallOnImeComposition));
+  EXPECT_CALL(window, OnImeComposition(_, _, _)).Times(2);
+
+  window.InjectWindowMessage(WM_IME_STARTCOMPOSITION, 0, 0);
+  window.InjectWindowMessage(WM_IME_COMPOSITION, 0, GCS_COMPSTR);
+  window.InjectWindowMessage(WM_IME_COMPOSITION, u'가', GCS_RESULTSTR);
+}
+
 // The queued result belongs to the composition being reset, so it must not be
 // applied to whichever text input client comes next.
 TEST(MockWindow, OnResetImeComposingEndsDeferredComposition) {
