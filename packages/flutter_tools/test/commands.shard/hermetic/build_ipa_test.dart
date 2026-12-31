@@ -1204,6 +1204,47 @@ void main() {
     );
   });
 
+  for (final asset in <String>['AppIcon.appiconset', 'LaunchImage.imageset']) {
+    test('Warns about malformed $asset Contents.json and exports the IPA', () async {
+      final contentsPath = 'ios/Runner/Assets.xcassets/$asset/Contents.json';
+      createMinimalMockProjectFiles();
+      fileSystem.file(contentsPath)
+        ..createSync(recursive: true)
+        ..writeAsStringSync('{"images": [],}');
+      fakeProcessManager.addCommands(<FakeCommand>[
+        setUpFakeXcodeBuildHandler(),
+        exportArchiveCommand(exportOptionsPlist: _exportOptionsPlist),
+      ]);
+
+      final BuildCommand command = createBuildCommand();
+      await createTestCommandRunner(command).run(<String>['build', 'ipa', '--no-pub']);
+
+      expect(logger.warningText, contains('Invalid JSON in "$contentsPath".'));
+      expect(fakeProcessManager, hasNoRemainingExpectations);
+    });
+  }
+
+  test('Warns when launch image Contents.json is a JSON array and exports the IPA', () async {
+    const contentsPath = 'ios/Runner/Assets.xcassets/LaunchImage.imageset/Contents.json';
+    createMinimalMockProjectFiles();
+    fileSystem.file(contentsPath)
+      ..createSync(recursive: true)
+      ..writeAsStringSync('[]');
+    fakeProcessManager.addCommands(<FakeCommand>[
+      setUpFakeXcodeBuildHandler(),
+      exportArchiveCommand(exportOptionsPlist: _exportOptionsPlist),
+    ]);
+
+    final BuildCommand command = createBuildCommand();
+    await createTestCommandRunner(command).run(<String>['build', 'ipa', '--no-pub']);
+
+    expect(
+      logger.warningText,
+      contains('Invalid JSON structure in "$contentsPath". Expected a JSON object.'),
+    );
+    expect(fakeProcessManager, hasNoRemainingExpectations);
+  });
+
   test('Validate template app icons with conflicts', () async {
     const projectIconContentsJsonPath =
         'ios/Runner/Assets.xcassets/AppIcon.appiconset/Contents.json';
