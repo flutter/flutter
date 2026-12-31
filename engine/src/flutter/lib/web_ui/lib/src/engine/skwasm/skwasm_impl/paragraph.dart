@@ -639,19 +639,6 @@ class SkwasmParagraphBuilder implements BackendParagraphBuilder {
 /// Using a specialized local extension rather than a generic List<int>.generate
 /// prevents dart2wasm from dynamically boxing the primitive integers into
 /// heap-allocated objects ($BoxedInt / struct allocations) during copy blocks.
-extension on Pointer<Uint8> {
-  Uint8List toUint8List(int length) {
-    final list = Uint8List(length);
-    for (int i = length - 1; i >= 0; i--) {
-      list[i] = this[i];
-    }
-    return list;
-  }
-}
-
-/// Using a specialized local extension rather than a generic List<int>.generate
-/// prevents dart2wasm from dynamically boxing the primitive integers into
-/// heap-allocated objects ($BoxedInt / struct allocations) during copy blocks.
 extension on Pointer<Uint32> {
   Uint32List toUint32List(int length) {
     final list = Uint32List(length);

@@ -279,3 +279,20 @@ T withStackScope<T>(T Function(StackScope scope) f) {
   stackRestore(stack);
   return result;
 }
+
+/// Copies bytes out of wasm memory.
+extension Uint8PointerToList on Pointer<Uint8> {
+  /// Copies the [length] bytes at this pointer into a new [Uint8List].
+  ///
+  /// Copy with this method rather than with `List<int>.generate`, which boxes
+  /// each integer, or with a loop inline in an async function, where dart2wasm
+  /// keeps the loop variable in a context object and allocates a new one for
+  /// each iteration.
+  Uint8List toUint8List(int length) {
+    final list = Uint8List(length);
+    for (int i = length - 1; i >= 0; i--) {
+      list[i] = this[i];
+    }
+    return list;
+  }
+}
