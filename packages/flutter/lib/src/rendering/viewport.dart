@@ -22,6 +22,7 @@ import 'layer.dart';
 import 'object.dart';
 import 'proxy_box.dart';
 import 'sliver.dart';
+import 'sliver_multi_box_adaptor.dart';
 import 'viewport_offset.dart';
 
 /// The amount of additional content to display and lay out around the viewport.
@@ -466,6 +467,141 @@ abstract class RenderViewportBase<ParentDataClass extends ContainerParentDataMix
 
   bool _hasSetCacheExtentStyle;
 
+  bool _deferringSliverGarbage = false;
+  bool _needsDeferredGarbage = true;
+  bool _markingNeedsLayoutFromOffset = false;
+  double? _lastMainAxisExtent;
+  double? _lastCrossAxisExtent;
+  double? _lastMinPixels;
+  double? _lastMaxPixels;
+  List<RenderSliverMultiBoxAdaptor>? _deferredGarbageSlivers;
+
+  void _markNeedsLayoutFromOffset() {
+    _markingNeedsLayoutFromOffset = true;
+    try {
+      markNeedsLayout();
+    } finally {
+      _markingNeedsLayoutFromOffset = false;
+    }
+  }
+
+  @override
+  void markNeedsLayout() {
+    // Pure offset changes only shift the viewport window and cannot shrink
+    // slivers or invalidate child layout offsets. Defer garbage only when
+    // layout is dirtied by another source, dimensions change, or offset is
+    // outside the previous valid range.
+    if (!_markingNeedsLayoutFromOffset) {
+      _needsDeferredGarbage = true;
+    }
+    super.markNeedsLayout();
+  }
+
+  /// Registers [sliver] to have its deferred garbage flushed once the current
+  /// viewport layout retry loop settles.
+  ///
+  /// Returns false when no deferred-garbage scope is active.
+  @internal
+  bool deferSliverGarbage(RenderSliverMultiBoxAdaptor sliver) {
+    if (!_deferringSliverGarbage) {
+      return false;
+    }
+    final List<RenderSliverMultiBoxAdaptor> slivers = _deferredGarbageSlivers ??=
+        <RenderSliverMultiBoxAdaptor>[];
+    if (!slivers.contains(sliver)) {
+      slivers.add(sliver);
+    }
+    return true;
+  }
+
+  bool _beginDeferredGarbageScope(double mainAxisExtent, double crossAxisExtent) {
+    assert(!_deferringSliverGarbage);
+    final bool shouldDefer =
+        _needsDeferredGarbage ||
+        mainAxisExtent != _lastMainAxisExtent ||
+        crossAxisExtent != _lastCrossAxisExtent ||
+        _lastMinPixels == null ||
+        _lastMaxPixels == null ||
+        !(offset.pixels >= _lastMinPixels! && offset.pixels <= _lastMaxPixels!);
+    _needsDeferredGarbage = false;
+    if (shouldDefer) {
+      _deferringSliverGarbage = true;
+    }
+    return shouldDefer;
+  }
+
+  void _recordDeferredGarbageBounds(
+    double mainAxisExtent,
+    double crossAxisExtent,
+    double minPixels,
+    double maxPixels,
+  ) {
+    _lastMainAxisExtent = mainAxisExtent;
+    _lastCrossAxisExtent = crossAxisExtent;
+    _lastMinPixels = minPixels;
+    _lastMaxPixels = maxPixels;
+  }
+
+  void _clearDeferredGarbageBounds() {
+    _lastMinPixels = null;
+    _lastMaxPixels = null;
+    _needsDeferredGarbage = true;
+  }
+
+  /// Flushes any [RenderSliverMultiBoxAdaptor] nodes registered during the
+  /// viewport layout retry loop once the loop finishes or exits abnormally.
+  void _finishDeferredGarbageScope({required bool succeeded}) {
+    final bool wasDeferring = _deferringSliverGarbage;
+    _deferringSliverGarbage = false;
+    if (!succeeded) {
+      _needsDeferredGarbage = true;
+    }
+    if (!wasDeferring) {
+      return;
+    }
+    final List<RenderSliverMultiBoxAdaptor>? deferredSlivers = _deferredGarbageSlivers;
+    _deferredGarbageSlivers = null;
+    if (deferredSlivers == null) {
+      return;
+    }
+    Object? firstError;
+    StackTrace? firstStackTrace;
+    invokeLayoutCallback<BoxConstraints>((BoxConstraints constraints) {
+      for (final RenderSliverMultiBoxAdaptor sliver in deferredSlivers) {
+        if (!_isDescendantInSameSubtree(sliver)) {
+          sliver.cancelDeferredGarbageRegistration();
+          continue;
+        }
+        try {
+          sliver.flushDeferredGarbage();
+        } catch (error, stackTrace) {
+          if (firstError == null) {
+            firstError = error;
+            firstStackTrace = stackTrace;
+          }
+        }
+      }
+    });
+    if (firstError != null) {
+      _needsDeferredGarbage = true;
+      Error.throwWithStackTrace(firstError!, firstStackTrace!);
+    }
+  }
+
+  bool _isDescendantInSameSubtree(RenderObject node) {
+    if (node.owner != owner) {
+      return false;
+    }
+    RenderObject? ancestor = node.parent;
+    while (ancestor != null) {
+      if (ancestor == this) {
+        return true;
+      }
+      ancestor = ancestor.parent;
+    }
+    return false;
+  }
+
   /// Report the semantics of this node, for example for accessibility purposes.
   ///
   /// [RenderViewportBase] adds [RenderViewport.useTwoPaneSemantics] to the
@@ -550,11 +686,11 @@ abstract class RenderViewportBase<ParentDataClass extends ContainerParentDataMix
       return;
     }
     if (attached) {
-      _offset.removeListener(markNeedsLayout);
+      _offset.removeListener(_markNeedsLayoutFromOffset);
     }
     _offset = value;
     if (attached) {
-      _offset.addListener(markNeedsLayout);
+      _offset.addListener(_markNeedsLayoutFromOffset);
     }
     // We need to go through layout even if the new offset has the same pixels
     // value as the old offset so that we will apply our viewport and content
@@ -709,12 +845,13 @@ abstract class RenderViewportBase<ParentDataClass extends ContainerParentDataMix
   @override
   void attach(PipelineOwner owner) {
     super.attach(owner);
-    _offset.addListener(markNeedsLayout);
+    _offset.addListener(_markNeedsLayoutFromOffset);
+    _needsDeferredGarbage = true;
   }
 
   @override
   void detach() {
-    _offset.removeListener(markNeedsLayout);
+    _offset.removeListener(_markNeedsLayoutFromOffset);
     super.detach();
   }
 
@@ -1730,6 +1867,7 @@ class RenderViewport extends RenderViewportBase<SliverPhysicalContainerParentDat
       _minScrollExtent = 0.0;
       _maxScrollExtent = 0.0;
       _hasVisualOverflow = false;
+      _clearDeferredGarbageBounds();
       offset.applyContentDimensions(0.0, 0.0);
       return;
     }
@@ -1744,25 +1882,38 @@ class RenderViewport extends RenderViewportBase<SliverPhysicalContainerParentDat
     final int maxLayoutCycles = _maxLayoutCyclesPerChild * childCount;
 
     double correction;
+    double? minPixels;
+    double? maxPixels;
     var count = 0;
-    do {
-      correction = _attemptLayout(
-        mainAxisExtent,
-        crossAxisExtent,
-        offset.pixels + centerOffsetAdjustment,
-      );
-      if (correction != 0.0) {
-        offset.correctBy(correction);
-      } else {
-        if (offset.applyContentDimensions(
-          math.min(0.0, _minScrollExtent + mainAxisExtent * anchor),
-          math.max(0.0, _maxScrollExtent - mainAxisExtent * (1.0 - anchor)),
-        )) {
-          break;
+    var succeeded = false;
+    _beginDeferredGarbageScope(mainAxisExtent, crossAxisExtent);
+    try {
+      do {
+        correction = _attemptLayout(
+          mainAxisExtent,
+          crossAxisExtent,
+          offset.pixels + centerOffsetAdjustment,
+        );
+        if (correction != 0.0) {
+          offset.correctBy(correction);
+        } else {
+          minPixels = math.min(0.0, _minScrollExtent + mainAxisExtent * anchor);
+          maxPixels = math.max(0.0, _maxScrollExtent - mainAxisExtent * (1.0 - anchor));
+          if (offset.applyContentDimensions(minPixels, maxPixels)) {
+            break;
+          }
         }
-      }
-      count += 1;
-    } while (count < maxLayoutCycles);
+        count += 1;
+      } while (count < maxLayoutCycles);
+      succeeded = count < maxLayoutCycles && minPixels != null && maxPixels != null;
+    } finally {
+      _finishDeferredGarbageScope(succeeded: succeeded);
+    }
+    if (succeeded) {
+      _recordDeferredGarbageBounds(mainAxisExtent, crossAxisExtent, minPixels, maxPixels);
+    } else {
+      _clearDeferredGarbageBounds();
+    }
     assert(() {
       if (count >= maxLayoutCycles) {
         assert(count != 1);
@@ -2120,6 +2271,7 @@ class RenderShrinkWrappingViewport extends RenderViewportBase<SliverLogicalConta
       _maxScrollExtent = 0.0;
       _shrinkWrapExtent = 0.0;
       _hasVisualOverflow = false;
+      _clearDeferredGarbageBounds();
       offset.applyContentDimensions(0.0, 0.0);
       return;
     }
@@ -2132,26 +2284,33 @@ class RenderShrinkWrappingViewport extends RenderViewportBase<SliverLogicalConta
     };
 
     double correction;
-    double effectiveExtent;
-    while (true) {
-      correction = _attemptLayout(mainAxisExtent, crossAxisExtent, offset.pixels);
-      if (correction != 0.0) {
-        offset.correctBy(correction);
-      } else {
-        effectiveExtent = switch (axis) {
-          Axis.vertical => constraints.constrainHeight(_shrinkWrapExtent),
-          Axis.horizontal => constraints.constrainWidth(_shrinkWrapExtent),
-        };
-        final bool didAcceptViewportDimension = offset.applyViewportDimension(effectiveExtent);
-        final bool didAcceptContentDimension = offset.applyContentDimensions(
-          0.0,
-          math.max(0.0, _maxScrollExtent - effectiveExtent),
-        );
-        if (didAcceptViewportDimension && didAcceptContentDimension) {
-          break;
+    late double effectiveExtent;
+    double? maxPixels;
+    var succeeded = false;
+    _beginDeferredGarbageScope(mainAxisExtent, crossAxisExtent);
+    try {
+      while (true) {
+        correction = _attemptLayout(mainAxisExtent, crossAxisExtent, offset.pixels);
+        if (correction != 0.0) {
+          offset.correctBy(correction);
+        } else {
+          effectiveExtent = switch (axis) {
+            Axis.vertical => constraints.constrainHeight(_shrinkWrapExtent),
+            Axis.horizontal => constraints.constrainWidth(_shrinkWrapExtent),
+          };
+          final bool didAcceptViewportDimension = offset.applyViewportDimension(effectiveExtent);
+          maxPixels = math.max(0.0, _maxScrollExtent - effectiveExtent);
+          final bool didAcceptContentDimension = offset.applyContentDimensions(0.0, maxPixels);
+          if (didAcceptViewportDimension && didAcceptContentDimension) {
+            break;
+          }
         }
       }
+      succeeded = true;
+    } finally {
+      _finishDeferredGarbageScope(succeeded: succeeded);
     }
+    _recordDeferredGarbageBounds(mainAxisExtent, crossAxisExtent, 0.0, maxPixels);
     size = switch (axis) {
       Axis.vertical => constraints.constrainDimensions(crossAxisExtent, effectiveExtent),
       Axis.horizontal => constraints.constrainDimensions(effectiveExtent, crossAxisExtent),

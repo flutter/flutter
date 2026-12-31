@@ -15,6 +15,7 @@ import 'box.dart';
 import 'object.dart';
 import 'sliver.dart';
 import 'sliver_fixed_extent_list.dart';
+import 'viewport.dart';
 
 /// A delegate used by [RenderSliverMultiBoxAdaptor] to manage its children.
 ///
@@ -169,6 +170,10 @@ class SliverMultiBoxAdaptorParentData extends SliverLogicalParentData
   bool get keptAlive => _keptAlive;
   bool _keptAlive = false;
 
+  // True while parked in RenderSliverMultiBoxAdaptor._deferredGarbageBucket
+  // waiting for the enclosing viewport's layout retry loop to settle.
+  bool _deferredGarbage = false;
+
   @override
   String toString() => 'index=$index; ${keepAlive ? "keepAlive; " : ""}${super.toString()}';
 }
@@ -231,6 +236,118 @@ abstract class RenderSliverMultiBoxAdaptor extends RenderSliver
   /// The nodes being kept alive despite not being visible.
   final Map<int, RenderBox> _keepAliveBucket = <int, RenderBox>{};
 
+  // Children collected as garbage during an intermediate viewport layout pass.
+  // Parked separately from [_keepAliveBucket] so keep-alive semantics stay
+  // unchanged while surviving children remain reclaimable across layout retries.
+  final Map<int, RenderBox> _deferredGarbageBucket = <int, RenderBox>{};
+
+  bool _registeredForDeferredGarbage = false;
+  bool _flushingDeferredGarbage = false;
+  bool _isDroppingDeferredGarbage = false;
+  VoidCallback? _onDeferredGarbageFlushed;
+
+  /// Defers [callback] until [_deferredGarbageBucket] is flushed at the end
+  /// of the enclosing viewport's layout retry loop.
+  ///
+  /// Returns false when no deferred garbage is parked, in which case the caller
+  /// should invoke the callback immediately.
+  @internal
+  bool deferDidFinishLayout(VoidCallback callback) {
+    if (_deferredGarbageBucket.isEmpty) {
+      _onDeferredGarbageFlushed = null;
+      return false;
+    }
+    _onDeferredGarbageFlushed = callback;
+    return true;
+  }
+
+  /// Clears deferred-garbage registration when the enclosing viewport exits its
+  /// layout loop after this sliver was reparented out of that viewport subtree.
+  ///
+  /// If this sliver is still attached under a different viewport whose
+  /// deferred-garbage scope is active, ownership transfers to that viewport.
+  @internal
+  void cancelDeferredGarbageRegistration() {
+    _registeredForDeferredGarbage = false;
+    if (_deferredGarbageBucket.isNotEmpty && attached && _tryDeferGarbage()) {
+      return;
+    }
+    _onDeferredGarbageFlushed = null;
+  }
+
+  /// Removes any children still parked in [_deferredGarbageBucket] after the
+  /// enclosing viewport finishes its layout retry loop.
+  @internal
+  void flushDeferredGarbage() {
+    _registeredForDeferredGarbage = false;
+    final VoidCallback? onFlushed = _onDeferredGarbageFlushed;
+    _onDeferredGarbageFlushed = null;
+    if (_deferredGarbageBucket.isEmpty) {
+      if (onFlushed != null && attached) {
+        onFlushed();
+      }
+      return;
+    }
+    _flushingDeferredGarbage = true;
+    Object? firstError;
+    StackTrace? firstStackTrace;
+    try {
+      final List<RenderBox> children = _deferredGarbageBucket.values.toList();
+      for (final child in children) {
+        final childParentData = child.parentData as SliverMultiBoxAdaptorParentData?;
+        if (childParentData == null || !childParentData._deferredGarbage) {
+          continue;
+        }
+        if (childParentData.keepAlive) {
+          final int index = childParentData.index!;
+          assert(_deferredGarbageBucket[index] == child);
+          _deferredGarbageBucket.remove(index);
+          childParentData._deferredGarbage = false;
+          _keepAliveBucket[index] = child;
+          childParentData._keptAlive = true;
+        } else {
+          assert(child.parent == this);
+          try {
+            _childManager.removeChild(child);
+            assert(child.parent == null);
+          } catch (error, stackTrace) {
+            if (firstError == null) {
+              firstError = error;
+              firstStackTrace = stackTrace;
+            }
+          }
+        }
+      }
+      assert(firstError != null || _deferredGarbageBucket.isEmpty);
+    } finally {
+      _flushingDeferredGarbage = false;
+    }
+    if (firstError != null) {
+      Error.throwWithStackTrace(firstError, firstStackTrace!);
+    }
+    if (onFlushed != null && _deferredGarbageBucket.isEmpty && attached) {
+      onFlushed();
+    }
+  }
+
+  bool _tryDeferGarbage() {
+    if (_registeredForDeferredGarbage) {
+      return true;
+    }
+    RenderObject? node = parent;
+    while (node != null) {
+      if (node is RenderViewportBase) {
+        if (!node.deferSliverGarbage(this)) {
+          return false;
+        }
+        _registeredForDeferredGarbage = true;
+        return true;
+      }
+      node = node.parent;
+    }
+    return false;
+  }
+
   late List<RenderBox> _debugDanglingKeepAlives;
 
   /// Indicates whether integrity check is enabled.
@@ -255,7 +372,7 @@ abstract class RenderSliverMultiBoxAdaptor extends RenderSliver
   void adoptChild(RenderObject child) {
     super.adoptChild(child);
     final childParentData = child.parentData! as SliverMultiBoxAdaptorParentData;
-    if (!childParentData._keptAlive) {
+    if (!childParentData._keptAlive && !childParentData._deferredGarbage) {
       childManager.didAdoptChild(child as RenderBox);
     }
   }
@@ -281,6 +398,7 @@ abstract class RenderSliverMultiBoxAdaptor extends RenderSliver
   @override
   void insert(RenderBox child, {RenderBox? after}) {
     assert(!_keepAliveBucket.containsValue(child));
+    assert(!_deferredGarbageBucket.containsValue(child));
     super.insert(child, after: after);
     assert(firstChild != null);
     assert(_debugVerifyChildOrder());
@@ -288,23 +406,26 @@ abstract class RenderSliverMultiBoxAdaptor extends RenderSliver
 
   @override
   void move(RenderBox child, {RenderBox? after}) {
-    // There are two scenarios:
+    // There are three scenarios:
     //
-    // 1. The child is not keptAlive.
+    // 1. The child is neither keptAlive nor deferred garbage.
     // The child is in the childList maintained by ContainerRenderObjectMixin.
     // We can call super.move and update parentData with the new slot.
     //
     // 2. The child is keptAlive.
     // In this case, the child is no longer in the childList but might be stored in
     // [_keepAliveBucket]. We need to update the location of the child in the bucket.
+    //
+    // 3. The child is parked in [_deferredGarbageBucket].
+    // Update its index in that bucket the same way as [_keepAliveBucket].
     final childParentData = child.parentData! as SliverMultiBoxAdaptorParentData;
-    if (!childParentData.keptAlive) {
+    if (!childParentData.keptAlive && !childParentData._deferredGarbage) {
       super.move(child, after: after);
       childManager.didAdoptChild(child); // updates the slot in the parentData
       // Its slot may change even if super.move does not change the position.
       // In this case, we still want to mark as needs layout.
       markNeedsLayout();
-    } else {
+    } else if (childParentData.keptAlive) {
       // If the child in the bucket is not current child, that means someone has
       // already moved and replaced current child, and we cannot remove this child.
       if (_keepAliveBucket[childParentData.index] == child) {
@@ -326,12 +447,38 @@ abstract class RenderSliverMultiBoxAdaptor extends RenderSliver
         return true;
       }());
       _keepAliveBucket[childParentData.index!] = child;
+    } else {
+      if (_deferredGarbageBucket[childParentData.index] == child) {
+        _deferredGarbageBucket.remove(childParentData.index);
+      }
+      childManager.didAdoptChild(child);
+      _deferredGarbageBucket[childParentData.index!] = child;
     }
   }
 
   @override
   void remove(RenderBox child) {
     final childParentData = child.parentData! as SliverMultiBoxAdaptorParentData;
+    if (childParentData._deferredGarbage) {
+      assert(_deferredGarbageBucket[childParentData.index] == child);
+      _deferredGarbageBucket.remove(childParentData.index);
+      childParentData._deferredGarbage = false;
+      if (_flushingDeferredGarbage) {
+        // Removing a child parked outside the active child list cannot affect
+        // this sliver's already-settled layout or geometry. Suppress the
+        // markNeedsLayout call from dropChild so this sliver is not left dirty
+        // inside a clean viewport.
+        _isDroppingDeferredGarbage = true;
+        try {
+          dropChild(child);
+        } finally {
+          _isDroppingDeferredGarbage = false;
+        }
+      } else {
+        dropChild(child);
+      }
+      return;
+    }
     if (!childParentData._keptAlive) {
       super.remove(child);
       return;
@@ -346,10 +493,22 @@ abstract class RenderSliverMultiBoxAdaptor extends RenderSliver
   }
 
   @override
+  void markNeedsLayout() {
+    if (_isDroppingDeferredGarbage) {
+      return;
+    }
+    super.markNeedsLayout();
+  }
+
+  @override
   void removeAll() {
     super.removeAll();
     _keepAliveBucket.values.forEach(dropChild);
     _keepAliveBucket.clear();
+    _deferredGarbageBucket.values.forEach(dropChild);
+    _deferredGarbageBucket.clear();
+    _registeredForDeferredGarbage = false;
+    _onDeferredGarbageFlushed = null;
   }
 
   void _createOrObtainChild(int index, {required RenderBox? after}) {
@@ -363,6 +522,14 @@ abstract class RenderSliverMultiBoxAdaptor extends RenderSliver
         child.parentData = childParentData;
         insert(child, after: after);
         childParentData._keptAlive = false;
+      } else if (_deferredGarbageBucket.containsKey(index)) {
+        final RenderBox child = _deferredGarbageBucket.remove(index)!;
+        final childParentData = child.parentData! as SliverMultiBoxAdaptorParentData;
+        assert(childParentData._deferredGarbage);
+        dropChild(child);
+        child.parentData = childParentData;
+        insert(child, after: after);
+        childParentData._deferredGarbage = false;
       } else {
         _childManager.createChild(index, after: after);
       }
@@ -373,11 +540,20 @@ abstract class RenderSliverMultiBoxAdaptor extends RenderSliver
     final childParentData = child.parentData! as SliverMultiBoxAdaptorParentData;
     if (childParentData.keepAlive) {
       assert(!childParentData._keptAlive);
+      assert(!childParentData._deferredGarbage);
       remove(child);
       _keepAliveBucket[childParentData.index!] = child;
       child.parentData = childParentData;
       super.adoptChild(child);
       childParentData._keptAlive = true;
+    } else if (_tryDeferGarbage()) {
+      assert(!childParentData._keptAlive);
+      assert(!childParentData._deferredGarbage);
+      remove(child);
+      _deferredGarbageBucket[childParentData.index!] = child;
+      child.parentData = childParentData;
+      super.adoptChild(child);
+      childParentData._deferredGarbage = true;
     } else {
       assert(child.parent == this);
       _childManager.removeChild(child);
@@ -391,6 +567,9 @@ abstract class RenderSliverMultiBoxAdaptor extends RenderSliver
     for (final RenderBox child in _keepAliveBucket.values) {
       child.attach(owner);
     }
+    for (final RenderBox child in _deferredGarbageBucket.values) {
+      child.attach(owner);
+    }
   }
 
   @override
@@ -399,18 +578,23 @@ abstract class RenderSliverMultiBoxAdaptor extends RenderSliver
     for (final RenderBox child in _keepAliveBucket.values) {
       child.detach();
     }
+    for (final RenderBox child in _deferredGarbageBucket.values) {
+      child.detach();
+    }
   }
 
   @override
   void redepthChildren() {
     super.redepthChildren();
     _keepAliveBucket.values.forEach(redepthChild);
+    _deferredGarbageBucket.values.forEach(redepthChild);
   }
 
   @override
   void visitChildren(RenderObjectVisitor visitor) {
     super.visitChildren(visitor);
     _keepAliveBucket.values.forEach(visitor);
+    _deferredGarbageBucket.values.forEach(visitor);
   }
 
   @override
@@ -610,6 +794,12 @@ abstract class RenderSliverMultiBoxAdaptor extends RenderSliver
           return !childParentData.keepAlive;
         }).isEmpty,
       );
+      // If this sliver was previously reparented out of a deferring viewport
+      // into a context with no active deferral scope, drain any orphaned
+      // entries so they are not retained past the current layout.
+      if (_deferredGarbageBucket.isNotEmpty && !_tryDeferGarbage()) {
+        flushDeferredGarbage();
+      }
     });
   }
 
@@ -669,7 +859,9 @@ abstract class RenderSliverMultiBoxAdaptor extends RenderSliver
   @override
   bool paintsChild(RenderBox child) {
     final childParentData = child.parentData as SliverMultiBoxAdaptorParentData?;
-    return childParentData?.index != null && !_keepAliveBucket.containsKey(childParentData!.index);
+    return childParentData?.index != null &&
+        !childParentData!._deferredGarbage &&
+        !_keepAliveBucket.containsKey(childParentData.index);
   }
 
   @override
@@ -796,6 +988,17 @@ abstract class RenderSliverMultiBoxAdaptor extends RenderSliver
         children.add(
           _keepAliveBucket[index]!.toDiagnosticsNode(
             name: 'child with index $index (kept alive but not laid out)',
+            style: DiagnosticsTreeStyle.offstage,
+          ),
+        );
+      }
+    }
+    if (_deferredGarbageBucket.isNotEmpty) {
+      final List<int> indices = _deferredGarbageBucket.keys.toList()..sort();
+      for (final index in indices) {
+        children.add(
+          _deferredGarbageBucket[index]!.toDiagnosticsNode(
+            name: 'child with index $index (pending garbage collection)',
             style: DiagnosticsTreeStyle.offstage,
           ),
         );
