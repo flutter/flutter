@@ -633,7 +633,7 @@ class PlatformMenu extends PlatformMenuItem with DiagnosticableTreeMixin {
     return <String, Object?>{
       _kIdKey: getId(item),
       _kLabelKey: item.label,
-      if (item.tooltip != null) _kTooltipKey: item.tooltip,
+      _kTooltipKey: ?item.tooltip,
       _kEnabledKey: item.menus.isNotEmpty,
       _kChildrenKey: result,
     };
@@ -817,7 +817,7 @@ class PlatformMenuItem with Diagnosticable {
     return <String, Object?>{
       _kIdKey: getId(item),
       _kLabelKey: item.label,
-      if (item.tooltip != null) _kTooltipKey: item.tooltip,
+      _kTooltipKey: ?item.tooltip,
       _kEnabledKey: item.onSelected != null || item.onSelectedIntent != null,
       ...?shortcut?.serializeForMenu().toChannelRepresentation(),
     };

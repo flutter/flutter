@@ -647,7 +647,7 @@ class DebugViewMetricsOverride with Diagnosticable {
   /// Metrics that are not overridden are omitted from the result.
   Map<String, Object?> toJson() {
     return <String, Object?>{
-      if (devicePixelRatio != null) 'devicePixelRatio': devicePixelRatio,
+      'devicePixelRatio': ?devicePixelRatio,
       if (physicalSize != null)
         'physicalSize': <String, Object?>{
           'width': physicalSize!.width,
@@ -663,18 +663,18 @@ class DebugViewMetricsOverride with Diagnosticable {
       if (viewInsets != null) 'viewInsets': _viewPaddingToJson(viewInsets!),
       if (systemGestureInsets != null)
         'systemGestureInsets': _viewPaddingToJson(systemGestureInsets!),
-      if (alwaysUse24HourFormat != null) 'alwaysUse24HourFormat': alwaysUse24HourFormat,
-      if (accessibleNavigation != null) 'accessibleNavigation': accessibleNavigation,
-      if (invertColors != null) 'invertColors': invertColors,
-      if (disableAnimations != null) 'disableAnimations': disableAnimations,
-      if (boldText != null) 'boldText': boldText,
-      if (reduceMotion != null) 'reduceMotion': reduceMotion,
-      if (highContrast != null) 'highContrast': highContrast,
-      if (onOffSwitchLabels != null) 'onOffSwitchLabels': onOffSwitchLabels,
-      if (supportsAnnounce != null) 'supportsAnnounce': supportsAnnounce,
-      if (autoPlayAnimatedImages != null) 'autoPlayAnimatedImages': autoPlayAnimatedImages,
-      if (autoPlayVideos != null) 'autoPlayVideos': autoPlayVideos,
-      if (deterministicCursor != null) 'deterministicCursor': deterministicCursor,
+      'alwaysUse24HourFormat': ?alwaysUse24HourFormat,
+      'accessibleNavigation': ?accessibleNavigation,
+      'invertColors': ?invertColors,
+      'disableAnimations': ?disableAnimations,
+      'boldText': ?boldText,
+      'reduceMotion': ?reduceMotion,
+      'highContrast': ?highContrast,
+      'onOffSwitchLabels': ?onOffSwitchLabels,
+      'supportsAnnounce': ?supportsAnnounce,
+      'autoPlayAnimatedImages': ?autoPlayAnimatedImages,
+      'autoPlayVideos': ?autoPlayVideos,
+      'deterministicCursor': ?deterministicCursor,
     };
   }
 

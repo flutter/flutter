@@ -647,9 +647,7 @@ class _ShowVisibilityState extends State<_ShowVisibility> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (widget.onDidChangeDependencies != null) {
-      widget.onDidChangeDependencies!();
-    }
+    widget.onDidChangeDependencies?.call();
   }
 
   @override

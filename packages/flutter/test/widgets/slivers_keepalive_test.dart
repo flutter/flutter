@@ -404,13 +404,9 @@ class _SwitchingChildBuilderTest extends State<SwitchingChildBuilderTest> {
   void initState() {
     super.initState();
     children = widget.children;
-    _mapKeyToIndex = <Key, int>{};
-    for (var index = 0; index < children.length; index += 1) {
-      final Key? key = children[index].key;
-      if (key != null) {
-        _mapKeyToIndex[key] = index;
-      }
-    }
+    _mapKeyToIndex = <Key, int>{
+      for (var index = 0; index < children.length; index += 1) ?children[index].key: index,
+    };
   }
 
   @override
@@ -418,13 +414,9 @@ class _SwitchingChildBuilderTest extends State<SwitchingChildBuilderTest> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.children != widget.children) {
       children = widget.children;
-      _mapKeyToIndex = <Key, int>{};
-      for (var index = 0; index < children.length; index += 1) {
-        final Key? key = children[index].key;
-        if (key != null) {
-          _mapKeyToIndex[key] = index;
-        }
-      }
+      _mapKeyToIndex = <Key, int>{
+        for (var index = 0; index < children.length; index += 1) ?children[index].key: index,
+      };
     }
   }
 
