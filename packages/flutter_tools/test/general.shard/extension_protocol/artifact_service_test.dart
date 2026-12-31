@@ -23,18 +23,21 @@ final class _TestArtifactService extends ArtifactService {
     required String engineVersion,
     required HostPlatform hostPlatform,
     Set<String>? targetPlatforms,
+    Set<BuildMode>? buildModes,
   }) async {
     return <ArtifactDependency>[
       for (final String targetPlatform in targetPlatforms ?? const <String>{'default-target'})
-        ArtifactDependency.remote(
-          name: 'test-artifact-${hostPlatform.cliName}-$targetPlatform',
-          sha256: _testSha256,
-          url: Uri.parse(
-            'https://example.com/$engineVersion/${hostPlatform.cliName}/$targetPlatform.zip',
+        for (final BuildMode? mode in buildModes ?? const <BuildMode?>[null])
+          ArtifactDependency.remote(
+            name: 'test-artifact-${hostPlatform.cliName}-$targetPlatform',
+            sha256: _testSha256,
+            url: Uri.parse(
+              'https://example.com/$engineVersion/${hostPlatform.cliName}/$targetPlatform${mode != null ? '/${mode.cliName}' : ''}.zip',
+            ),
+            buildMode: mode,
+            hostPlatform: hostPlatform,
+            targetPlatform: targetPlatform,
           ),
-          hostPlatform: hostPlatform,
-          targetPlatform: targetPlatform,
-        ),
     ];
   }
 }
@@ -92,13 +95,18 @@ void main() {
           ArtifactService.engineVersionParam: _testEngineVersion,
           ArtifactService.hostPlatformParam: 'freebsd-x64',
           ArtifactService.targetPlatformsParam: const <String>['freebsd-x64'],
+          ArtifactService.buildModesParam: const <String>['debug', 'release'],
         },
       );
       final List<ArtifactDependency> customHostDeps = ArtifactDependency.listFromJson(
         customHostResponse,
       );
-      expect(customHostDeps, hasLength(1));
-      expect(customHostDeps.single.hostPlatform, HostPlatform('freebsd', .x64));
+      expect(customHostDeps, hasLength(2));
+      expect(customHostDeps.first.hostPlatform, HostPlatform('freebsd', .x64));
+      expect(
+        customHostDeps.map((ArtifactDependency d) => d.buildMode),
+        unorderedEquals(<BuildMode>[BuildMode.debug, BuildMode.release]),
+      );
     });
 
     test('throws RpcException on missing or invalid engineVersion or hostPlatform', () async {
@@ -164,6 +172,24 @@ void main() {
             ArtifactService.engineVersionParam: _testEngineVersion,
             ArtifactService.hostPlatformParam: 'linux-x64',
             ArtifactService.targetPlatformsParam: 123,
+          },
+        ),
+        throwsA(
+          isA<json_rpc.RpcException>().having(
+            (json_rpc.RpcException e) => e.code,
+            'code',
+            error_code.INVALID_PARAMS,
+          ),
+        ),
+      );
+
+      await expectLater(
+        conn.sendRequest(
+          ArtifactService.listRequiredArtifactsMethod,
+          params: const <String, Object?>{
+            ArtifactService.engineVersionParam: _testEngineVersion,
+            ArtifactService.hostPlatformParam: 'linux-x64',
+            ArtifactService.buildModesParam: <String>['not-a-mode'],
           },
         ),
         throwsA(

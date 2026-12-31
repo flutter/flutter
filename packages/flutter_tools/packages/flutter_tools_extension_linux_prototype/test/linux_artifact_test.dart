@@ -76,5 +76,43 @@ void main() {
         isEmpty,
       );
     });
+
+    test('filters artifacts by buildModes when specified', () async {
+      final modeArtifacts = <ArtifactDependency>[
+        ArtifactDependency.remote(
+          name: 'linux-engine',
+          sha256: testSha256,
+          url: Uri.parse('https://example.com/linux-x64/debug.zip'),
+          buildMode: BuildMode.debug,
+          hostPlatform: HostPlatform.linux_x64,
+          targetPlatform: testTargetPlatform,
+        ),
+        ArtifactDependency.remote(
+          name: 'linux-engine',
+          sha256: testSha256,
+          url: Uri.parse('https://example.com/linux-x64/release.zip'),
+          buildMode: BuildMode.release,
+          hostPlatform: HostPlatform.linux_x64,
+          targetPlatform: testTargetPlatform,
+        ),
+      ];
+      final service = LinuxArtifactService(artifacts: modeArtifacts);
+
+      final List<ArtifactDependency> releaseDeps = await service.listRequiredArtifacts(
+        engineVersion: testEngineVersion,
+        hostPlatform: HostPlatform.linux_x64,
+        targetPlatforms: const <String>{testTargetPlatform},
+        buildModes: const <BuildMode>{BuildMode.release},
+      );
+      expect(releaseDeps, hasLength(1));
+      expect(releaseDeps.single.buildMode, BuildMode.release);
+
+      final List<ArtifactDependency> allDeps = await service.listRequiredArtifacts(
+        engineVersion: testEngineVersion,
+        hostPlatform: HostPlatform.linux_x64,
+        targetPlatforms: const <String>{testTargetPlatform},
+      );
+      expect(allDeps, hasLength(2));
+    });
   });
 }

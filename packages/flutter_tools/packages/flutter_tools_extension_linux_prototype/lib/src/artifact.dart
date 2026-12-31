@@ -17,12 +17,14 @@ final class LinuxArtifactService extends ArtifactService {
     required String engineVersion,
     required HostPlatform hostPlatform,
     Set<String>? targetPlatforms,
+    Set<BuildMode>? buildModes,
   }) async {
     return <ArtifactDependency>[
       for (final ArtifactDependency artifact in _artifacts)
         if (artifact.matchesPlatforms(
           currentHostPlatform: hostPlatform,
           targetPlatforms: targetPlatforms,
+          buildModes: buildModes,
         ))
           artifact,
     ];

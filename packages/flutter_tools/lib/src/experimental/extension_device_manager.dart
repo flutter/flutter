@@ -1097,10 +1097,11 @@ class ExtensionBackedDevice extends Device {
       projectDir: projectDir,
       target: target,
     );
-    final String? targetPlatform = target.targetPlatform;
+    final String? targetPlatform = _targetDevice.targetPlatform ?? target.targetPlatform;
     final Map<String, ResolvedExtensionArtifact> extensionArtifacts = await _artifactManager
         .ensureArtifactsDownloaded(
-          artifactNames: customArtifactNamesForBuildTarget(target),
+          artifactNames: customArtifactNamesForBuildTarget(target, buildMode: buildMode),
+          buildModes: <BuildMode>{buildMode},
           extensionName: _buildManager.extensionNameForBuildTarget(buildTargetName),
           targetPlatforms: targetPlatform != null ? <String>{targetPlatform} : null,
         );

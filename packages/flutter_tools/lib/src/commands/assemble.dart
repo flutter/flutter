@@ -274,15 +274,32 @@ class AssembleCommand extends FlutterCommand<AssembleCommandContext> {
       }
 
       final ExtensionArtifactManager? artifactManager = context.extensionArtifactManager;
+      final BuildMode? activeBuildMode = switch (_cliDefines[kBuildMode]) {
+        final String modeName => () {
+          try {
+            return BuildMode.fromCliName(modeName);
+          } on ArgumentError {
+            return null;
+          }
+        }(),
+        null => null,
+      };
       for (final targetName in reachableNames) {
         final (ExtensionAssembleTarget target, String extensionName) =
             extensionTargets[targetName]!;
-        final (:Set<String> artifactNames, :Set<String>? targetPlatforms) =
-            customArtifactRequestsForAssembleTarget(target);
+        final (
+          :Set<String> artifactNames,
+          :Set<BuildMode>? buildModes,
+          :Set<String>? targetPlatforms,
+        ) = customArtifactRequestsForAssembleTarget(
+          target,
+          defaultBuildMode: activeBuildMode,
+        );
         final Map<String, ResolvedExtensionArtifact> extensionArtifacts =
             artifactManager != null && artifactNames.isNotEmpty
             ? await artifactManager.ensureArtifactsDownloaded(
                 artifactNames: artifactNames,
+                buildModes: buildModes,
                 extensionName: extensionName,
                 targetPlatforms: targetPlatforms,
               )

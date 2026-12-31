@@ -19,6 +19,12 @@ export 'build_system/source.dart';
 
 const _listEquality = ListEquality<Object?>();
 const _setEquality = SetEquality<Object?>();
+const _modeArtifactsEquality = MapEquality<BuildMode, Set<ExtensionArtifact>>(
+  values: SetEquality<ExtensionArtifact>(),
+);
+const _modeHostArtifactsEquality = MapEquality<BuildMode, Set<ExtensionHostArtifact>>(
+  values: SetEquality<ExtensionHostArtifact>(),
+);
 
 final _upperRegex = RegExp(r'[A-Z]');
 
@@ -101,9 +107,27 @@ class ExtensionBuildTarget {
     required this.outputDir,
     this.targetPlatform,
     this.artifacts = const <ExtensionArtifact>{},
+    Map<BuildMode, Set<ExtensionArtifact>> artifactsByMode =
+        const <BuildMode, Set<ExtensionArtifact>>{},
     this.hostArtifacts = const <ExtensionHostArtifact>{},
+    Map<BuildMode, Set<ExtensionHostArtifact>> hostArtifactsByMode =
+        const <BuildMode, Set<ExtensionHostArtifact>>{},
   }) : assert(isValidName(name), 'Invalid build target name "$name". $_invalidNameMessage'),
-       assert(targetPlatform == null || targetPlatform != '');
+       assert(targetPlatform == null || targetPlatform != ''),
+       artifactsByMode = Map<BuildMode, Set<ExtensionArtifact>>.unmodifiable(
+         <BuildMode, Set<ExtensionArtifact>>{
+           for (final MapEntry(:BuildMode key, :Set<ExtensionArtifact> value)
+               in artifactsByMode.entries)
+             key: Set<ExtensionArtifact>.unmodifiable(value),
+         },
+       ),
+       hostArtifactsByMode = Map<BuildMode, Set<ExtensionHostArtifact>>.unmodifiable(
+         <BuildMode, Set<ExtensionHostArtifact>>{
+           for (final MapEntry(:BuildMode key, :Set<ExtensionHostArtifact> value)
+               in hostArtifactsByMode.entries)
+             key: Set<ExtensionHostArtifact>.unmodifiable(value),
+         },
+       );
 
   /// Deserializes an [ExtensionBuildTarget] from a JSON-serializable map.
   factory ExtensionBuildTarget.fromJson(Map<String, Object?> json) {
@@ -125,11 +149,66 @@ class ExtensionBuildTarget {
       artifacts: <ExtensionArtifact>{
         for (final String name in json.stringIterable(artifactsKey)) ExtensionArtifact(name),
       },
+      artifactsByMode: _parseArtifactsByMode<ExtensionArtifact>(
+        json,
+        artifactsByModeKey,
+        ExtensionArtifact.new,
+      ),
       hostArtifacts: <ExtensionHostArtifact>{
         for (final String name in json.stringIterable(hostArtifactsKey))
           ExtensionHostArtifact(name),
       },
+      hostArtifactsByMode: _parseArtifactsByMode<ExtensionHostArtifact>(
+        json,
+        hostArtifactsByModeKey,
+        ExtensionHostArtifact.new,
+      ),
     );
+  }
+
+  static Map<BuildMode, Set<T>> _parseArtifactsByMode<T>(
+    Map<String, Object?> json,
+    String key,
+    T Function(String) wrap,
+  ) {
+    final Object? raw = json[key];
+    if (raw == null) {
+      return const <BuildMode, Set<Never>>{};
+    }
+    if (raw is! Map<Object?, Object?>) {
+      throw FormatException(
+        'Invalid "$key": expected Map<String, List<String>>, got ${raw.runtimeType}.',
+      );
+    }
+    final result = <BuildMode, Set<T>>{};
+    for (final MapEntry(:Object? key, :Object? value) in raw.entries) {
+      if (key is! String) {
+        throw FormatException(
+          'Invalid mode key in "$key": expected String, got ${key.runtimeType}.',
+        );
+      }
+      final BuildMode mode;
+      try {
+        mode = BuildMode.fromCliName(key);
+      } on ArgumentError {
+        throw FormatException('Invalid build mode "$key" in ExtensionBuildTarget.');
+      }
+      if (value is! Iterable<Object?>) {
+        throw FormatException(
+          'Invalid artifact list for mode "$key": expected Iterable<String>, got ${value.runtimeType}.',
+        );
+      }
+      result[mode] = <T>{
+        for (final Object? item in value)
+          if (item is String)
+            wrap(item)
+          else
+            throw FormatException(
+              'Invalid artifact element for mode "$key": expected String, got ${item.runtimeType}.',
+            ),
+      };
+    }
+    return result;
   }
 
   static final _validNamePattern = RegExp(r'^[a-z][a-z0-9_-]*$');
@@ -147,11 +226,17 @@ class ExtensionBuildTarget {
   /// Map key for [artifacts].
   static const String artifactsKey = 'artifacts';
 
+  /// Map key for [artifactsByMode].
+  static const String artifactsByModeKey = 'artifactsByMode';
+
   /// Map key for [description].
   static const String descriptionKey = 'description';
 
   /// Map key for [hostArtifacts].
   static const String hostArtifactsKey = 'hostArtifacts';
+
+  /// Map key for [hostArtifactsByMode].
+  static const String hostArtifactsByModeKey = 'hostArtifactsByMode';
 
   /// Map key for [name].
   static const String nameKey = 'name';
@@ -200,8 +285,27 @@ class ExtensionBuildTarget {
   /// and the active [BuildMode].
   final Set<ExtensionArtifact> artifacts;
 
+  /// Optional per-[BuildMode] overrides for [artifacts].
+  ///
+  /// When an entry exists for the active [BuildMode], [artifactsForMode]
+  /// returns that mode's set instead of [artifacts].
+  final Map<BuildMode, Set<ExtensionArtifact>> artifactsByMode;
+
   /// Host-side build tool or library artifacts required by this build target.
   final Set<ExtensionHostArtifact> hostArtifacts;
+
+  /// Optional per-[BuildMode] overrides for [hostArtifacts].
+  ///
+  /// When an entry exists for the active [BuildMode], [hostArtifactsForMode]
+  /// returns that mode's set instead of [hostArtifacts].
+  final Map<BuildMode, Set<ExtensionHostArtifact>> hostArtifactsByMode;
+
+  /// Returns the engine artifacts required by this build target for [mode].
+  Set<ExtensionArtifact> artifactsForMode(BuildMode mode) => artifactsByMode[mode] ?? artifacts;
+
+  /// Returns the host artifacts required by this build target for [mode].
+  Set<ExtensionHostArtifact> hostArtifactsForMode(BuildMode mode) =>
+      hostArtifactsByMode[mode] ?? hostArtifacts;
 
   /// The directory pattern used by `flutter build` to determine this target's
   /// output directory, for example
@@ -220,7 +324,19 @@ class ExtensionBuildTarget {
     nameKey: name,
     targetPlatformKey: ?targetPlatform,
     artifactsKey: artifacts.map((ExtensionArtifact a) => a.name).toList(),
+    if (artifactsByMode.isNotEmpty)
+      artifactsByModeKey: <String, List<String>>{
+        for (final MapEntry(:BuildMode key, :Set<ExtensionArtifact> value)
+            in artifactsByMode.entries)
+          key.cliName: value.map((ExtensionArtifact a) => a.name).toList(),
+      },
     hostArtifactsKey: hostArtifacts.map((ExtensionHostArtifact a) => a.name).toList(),
+    if (hostArtifactsByMode.isNotEmpty)
+      hostArtifactsByModeKey: <String, List<String>>{
+        for (final MapEntry(:BuildMode key, :Set<ExtensionHostArtifact> value)
+            in hostArtifactsByMode.entries)
+          key.cliName: value.map((ExtensionHostArtifact a) => a.name).toList(),
+      },
     outputDirKey: outputDir,
   };
 
@@ -228,7 +344,8 @@ class ExtensionBuildTarget {
   String toString() =>
       'ExtensionBuildTarget(name: $name, targetPlatform: $targetPlatform, '
       'description: $description, artifacts: $artifacts, '
-      'hostArtifacts: $hostArtifacts, outputDir: $outputDir)';
+      'artifactsByMode: $artifactsByMode, hostArtifacts: $hostArtifacts, '
+      'hostArtifactsByMode: $hostArtifactsByMode, outputDir: $outputDir)';
 
   @override
   bool operator ==(Object other) {
@@ -239,7 +356,9 @@ class ExtensionBuildTarget {
             other.targetPlatform == targetPlatform &&
             other.outputDir == outputDir &&
             _setEquality.equals(other.artifacts, artifacts) &&
-            _setEquality.equals(other.hostArtifacts, hostArtifacts));
+            _modeArtifactsEquality.equals(other.artifactsByMode, artifactsByMode) &&
+            _setEquality.equals(other.hostArtifacts, hostArtifacts) &&
+            _modeHostArtifactsEquality.equals(other.hostArtifactsByMode, hostArtifactsByMode));
   }
 
   @override
@@ -249,7 +368,9 @@ class ExtensionBuildTarget {
     targetPlatform,
     outputDir,
     Object.hashAllUnordered(artifacts),
+    _modeArtifactsEquality.hash(artifactsByMode),
     Object.hashAllUnordered(hostArtifacts),
+    _modeHostArtifactsEquality.hash(hostArtifactsByMode),
   );
 }
 

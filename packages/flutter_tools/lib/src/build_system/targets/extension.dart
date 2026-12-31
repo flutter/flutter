@@ -430,38 +430,76 @@ const _targetPlatformIndependentArtifacts = <ExtensionArtifact>{
   BuiltInArtifacts.icuData,
 };
 
-/// Returns the non-built-in artifact names declared on [target] (excluding
-/// built-in engine and host artifacts, which always resolve from [Artifacts]).
-Set<String> customArtifactNamesForBuildTarget(ExtensionBuildTarget target) => <String>{
-  for (final ExtensionArtifact artifact in target.artifacts)
-    if (!isBuiltInArtifactName(artifact.name)) artifact.name,
-  for (final ExtensionHostArtifact artifact in target.hostArtifacts)
-    if (!isBuiltInArtifactName(artifact.name)) artifact.name,
-};
+/// Returns the non-built-in artifact names declared on [target] for [buildMode]
+/// (or across all declared modes when [buildMode] is `null`), excluding
+/// built-in engine and host artifacts, which always resolve from [Artifacts].
+Set<String> customArtifactNamesForBuildTarget(ExtensionBuildTarget target, {BuildMode? buildMode}) {
+  if (buildMode != null) {
+    return <String>{
+      for (final ExtensionArtifact artifact in target.artifactsForMode(buildMode))
+        if (!isBuiltInArtifactName(artifact.name)) artifact.name,
+      for (final ExtensionHostArtifact artifact in target.hostArtifactsForMode(buildMode))
+        if (!isBuiltInArtifactName(artifact.name)) artifact.name,
+    };
+  }
+  return <String>{
+    for (final ExtensionArtifact artifact in target.artifacts)
+      if (!isBuiltInArtifactName(artifact.name)) artifact.name,
+    for (final Set<ExtensionArtifact> modeArtifacts in target.artifactsByMode.values)
+      for (final ExtensionArtifact artifact in modeArtifacts)
+        if (!isBuiltInArtifactName(artifact.name)) artifact.name,
+    for (final ExtensionHostArtifact artifact in target.hostArtifacts)
+      if (!isBuiltInArtifactName(artifact.name)) artifact.name,
+    for (final Set<ExtensionHostArtifact> modeHostArtifacts in target.hostArtifactsByMode.values)
+      for (final ExtensionHostArtifact artifact in modeHostArtifacts)
+        if (!isBuiltInArtifactName(artifact.name)) artifact.name,
+  };
+}
 
-/// Returns the non-built-in artifact names and optional target platform
-/// requested by [target]'s inputs (`null` when [ExtensionAssembleTarget.targetPlatform]
-/// is empty).
+/// Returns the non-built-in artifact names, optional build modes, and optional
+/// target platform requested by [target]'s inputs (`null` when
+/// [ExtensionAssembleTarget.targetPlatform] is empty or a custom input's build
+/// mode cannot be determined from [defaultBuildMode] or `source.mode`).
 ///
 /// Throws a [ToolExit] if a custom [ExtensionArtifactSource] specifies a
 /// `platform` override.
-({Set<String> artifactNames, Set<String>? targetPlatforms}) customArtifactRequestsForAssembleTarget(
-  ExtensionAssembleTarget target,
-) {
+({Set<String> artifactNames, Set<BuildMode>? buildModes, Set<String>? targetPlatforms})
+customArtifactRequestsForAssembleTarget(
+  ExtensionAssembleTarget target, {
+  BuildMode? defaultBuildMode,
+}) {
   final artifactNames = <String>{};
+  final requestedModes = <BuildMode>{};
+  var hasUnspecifiedMode = false;
   for (final ExtensionSource source in target.inputs) {
     if (source
-        case ExtensionArtifactSource(:final ExtensionArtifact artifact, :final String? platform)
+        case ExtensionArtifactSource(
+          :final ExtensionArtifact artifact,
+          :final BuildMode? mode,
+          :final String? platform,
+        )
         when !isBuiltInArtifactName(artifact.name)) {
       _rejectCustomArtifactPlatform(artifact.name, platform);
       artifactNames.add(artifact.name);
+      final BuildMode? effectiveMode = mode ?? defaultBuildMode;
+      if (effectiveMode != null) {
+        requestedModes.add(effectiveMode);
+      } else {
+        hasUnspecifiedMode = true;
+      }
     } else if (source case ExtensionHostArtifactSource(:final ExtensionHostArtifact artifact)
         when !isBuiltInArtifactName(artifact.name)) {
       artifactNames.add(artifact.name);
+      if (defaultBuildMode != null) {
+        requestedModes.add(defaultBuildMode);
+      } else {
+        hasUnspecifiedMode = true;
+      }
     }
   }
   return (
     artifactNames: artifactNames,
+    buildModes: hasUnspecifiedMode || requestedModes.isEmpty ? null : requestedModes,
     targetPlatforms: target.targetPlatform.isEmpty ? null : <String>{target.targetPlatform},
   );
 }
@@ -509,7 +547,7 @@ Map<String, String> resolveExtensionBuildTargetArtifacts({
 }) {
   final TargetPlatform? targetPlatform = _tryResolveTargetPlatform(target.targetPlatform);
   final resolvedArtifacts = <String, String>{};
-  for (final ExtensionArtifact artifact in target.artifacts) {
+  for (final ExtensionArtifact artifact in target.artifactsForMode(buildMode)) {
     if (_builtInArtifacts[artifact.name] case final Artifact builtIn) {
       if (targetPlatform == null && !_targetPlatformIndependentArtifacts.contains(artifact)) {
         final reason = target.targetPlatform != null
@@ -532,7 +570,7 @@ Map<String, String> resolveExtensionBuildTargetArtifacts({
       ).path;
     }
   }
-  for (final ExtensionHostArtifact artifact in target.hostArtifacts) {
+  for (final ExtensionHostArtifact artifact in target.hostArtifactsForMode(buildMode)) {
     if (_builtInHostArtifacts[artifact.name] case final HostArtifact builtIn) {
       resolvedArtifacts[artifact.name] = artifacts.getHostArtifact(builtIn).path;
     } else {

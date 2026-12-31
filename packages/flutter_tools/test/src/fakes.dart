@@ -1343,18 +1343,21 @@ class FakeExtensionArtifactManager extends Fake implements ExtensionArtifactMana
   bool ensureArtifactsDownloadedCalled = false;
   bool requestedForce = false;
   Set<String>? requestedArtifactNames;
+  Set<BuildMode>? requestedBuildModes;
   String? requestedExtensionName;
   Set<String>? requestedTargetPlatforms;
 
   @override
   Future<Map<String, ResolvedExtensionArtifact>> ensureArtifactsDownloaded({
     Set<String>? artifactNames,
+    Set<BuildMode>? buildModes,
     String? extensionName,
     bool force = false,
     Set<String>? targetPlatforms,
   }) async {
     ensureArtifactsDownloadedCalled = true;
     requestedArtifactNames = artifactNames;
+    requestedBuildModes = buildModes;
     requestedExtensionName = extensionName;
     requestedForce = force;
     requestedTargetPlatforms = targetPlatforms;

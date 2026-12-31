@@ -404,11 +404,21 @@ final class _ArtifactAwareArtifactService extends ArtifactService {
     required String engineVersion,
     required HostPlatform hostPlatform,
     Set<String>? targetPlatforms,
+    Set<BuildMode>? buildModes,
   }) async {
     return <ArtifactDependency>[
       ArtifactDependency.local(
         localUri: _localSdkUri,
         name: _customArtifactName,
+        buildMode: BuildMode.release,
+        hostPlatform: HostPlatform.linux_x64,
+        targetPlatform: 'custom-embedder-arm64',
+      ),
+      ArtifactDependency.remote(
+        name: _customArtifactName,
+        buildMode: BuildMode.debug,
+        sha256: 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855',
+        url: Uri.parse('https://127.0.0.1:1/unreachable-debug.zip'),
         hostPlatform: HostPlatform.linux_x64,
         targetPlatform: 'custom-embedder-arm64',
       ),

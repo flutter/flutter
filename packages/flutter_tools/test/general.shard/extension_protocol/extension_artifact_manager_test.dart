@@ -36,23 +36,27 @@ import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart';
 
 final class _FakeArtifactService extends ArtifactService {
-  _FakeArtifactService(this.artifacts, {this.targetPlatformsObserver});
+  _FakeArtifactService(this.artifacts, {this.targetPlatformsObserver, this.buildModesObserver});
 
   final List<ArtifactDependency> artifacts;
   final SendPort? targetPlatformsObserver;
+  final SendPort? buildModesObserver;
 
   @override
   Future<List<ArtifactDependency>> listRequiredArtifacts({
     required String engineVersion,
     required HostPlatform hostPlatform,
     Set<String>? targetPlatforms,
+    Set<BuildMode>? buildModes,
   }) async {
     targetPlatformsObserver?.send(targetPlatforms?.toList());
+    buildModesObserver?.send(buildModes?.map((BuildMode m) => m.cliName).toList());
     return <ArtifactDependency>[
       for (final ArtifactDependency artifact in artifacts)
         if (artifact.matchesPlatforms(
           currentHostPlatform: hostPlatform,
           targetPlatforms: targetPlatforms,
+          buildModes: buildModes,
         ))
           artifact,
     ];
@@ -69,6 +73,7 @@ final class _ThrowingArtifactService extends ArtifactService {
     required String engineVersion,
     required HostPlatform hostPlatform,
     Set<String>? targetPlatforms,
+    Set<BuildMode>? buildModes,
   }) async {
     throw ToolExtensionException(errorMessage);
   }
@@ -76,6 +81,7 @@ final class _ThrowingArtifactService extends ArtifactService {
 
 ExtensionEntryPoint _createArtifactEntryPoint({
   List<ArtifactDependency> artifacts = const <ArtifactDependency>[],
+  SendPort? buildModesObserver,
   String extensionName = 'custom_ext',
   List<ToolExtensionService>? services,
   Set<String>? supportedPlatforms = const <String>{'linux'},
@@ -86,7 +92,11 @@ ExtensionEntryPoint _createArtifactEntryPoint({
       sendPort,
       services ??
           <ToolExtensionService>[
-            _FakeArtifactService(artifacts, targetPlatformsObserver: targetPlatformsObserver),
+            _FakeArtifactService(
+              artifacts,
+              buildModesObserver: buildModesObserver,
+              targetPlatformsObserver: targetPlatformsObserver,
+            ),
           ],
       extensionName: extensionName,
       supportedPlatforms: supportedPlatforms,
@@ -98,6 +108,7 @@ ArtifactDependency _remoteArtifact(
   String name,
   String sha256, {
   ArchiveFormat? archiveFormat,
+  BuildMode? buildMode,
   Set<String> executables = const <String>{},
   HostPlatform? hostPlatform = HostPlatform.linux_x64,
   bool isExecutable = false,
@@ -105,6 +116,7 @@ ArtifactDependency _remoteArtifact(
   String? url,
 }) => ArtifactDependency.remote(
   archiveFormat: archiveFormat,
+  buildMode: buildMode,
   executables: executables,
   hostPlatform: hostPlatform,
   isExecutable: isExecutable,
@@ -128,6 +140,7 @@ void main() {
 
     ({ExtensionArtifactManager artifactManager, ExtensionManager manager}) createHarness({
       List<ArtifactDependency>? artifacts,
+      SendPort? buildModesObserver,
       Cache? cache,
       Directory? cacheDir,
       List<ExtensionEntryPoint>? entryPoints,
@@ -148,6 +161,7 @@ void main() {
           <ExtensionEntryPoint>[
             _createArtifactEntryPoint(
               artifacts: artifacts ?? const <ArtifactDependency>[],
+              buildModesObserver: buildModesObserver,
               extensionName: extensionName,
               services: services,
               targetPlatformsObserver: targetPlatformsObserver,
@@ -811,56 +825,178 @@ void main() {
       );
     });
 
+    test('deduplicates by (name, targetPlatform, buildMode) so same name downloads across architectures and modes without warning', () async {
+      final List<int> x64Debug = utf8.encode('x64 debug payload');
+      final x64DebugSha = sha256.convert(x64Debug).toString();
+      final List<int> arm64Debug = utf8.encode('arm64 debug payload');
+      final arm64DebugSha = sha256.convert(arm64Debug).toString();
+      final List<int> arm64Release = utf8.encode('arm64 release payload');
+      final arm64ReleaseSha = sha256.convert(arm64Release).toString();
+      final downloadedUrls = <Uri>[];
+      final buildModesPort = ReceivePort();
+      addTearDown(buildModesPort.close);
+
+      final ExtensionArtifactManager artifactManager = createHarness(
+        artifacts: <ArtifactDependency>[
+          _remoteArtifact(
+            'engine',
+            x64DebugSha,
+            buildMode: BuildMode.debug,
+            targetPlatform: 'linux-x64',
+            url: 'https://example.com/linux-x64-debug',
+          ),
+          _remoteArtifact(
+            'engine',
+            arm64DebugSha,
+            buildMode: BuildMode.debug,
+            targetPlatform: 'linux-arm64',
+            url: 'https://example.com/linux-arm64-debug',
+          ),
+          _remoteArtifact(
+            'engine',
+            arm64ReleaseSha,
+            buildMode: BuildMode.release,
+            targetPlatform: 'linux-arm64',
+            url: 'https://example.com/linux-arm64-release',
+          ),
+        ],
+        buildModesObserver: buildModesPort.sendPort,
+        cacheDir: fs.directory('/variant_multi_cache'),
+        extensionName: 'variant_ext',
+        httpClient: _FakeHttpClient((Uri url) async {
+          downloadedUrls.add(url);
+          if (url.path.contains('linux-x64-debug')) {
+            return _FakeHttpClientResponse(HttpStatus.ok, x64Debug);
+          }
+          if (url.path.contains('linux-arm64-debug')) {
+            return _FakeHttpClientResponse(HttpStatus.ok, arm64Debug);
+          }
+          return _FakeHttpClientResponse(HttpStatus.ok, arm64Release);
+        }),
+      ).artifactManager;
+
+      // Targeted build downloads only the requested architecture and build mode.
+      final Map<String, ResolvedExtensionArtifact> targeted = await artifactManager
+          .ensureArtifactsDownloaded(
+            buildModes: const <BuildMode>{BuildMode.debug},
+            extensionName: 'variant_ext',
+            targetPlatforms: const <String>{'linux-x64'},
+          );
+      expect(downloadedUrls, <Uri>[Uri.parse('https://example.com/linux-x64-debug')]);
+      expect(
+        targeted['engine'],
+        ResolvedExtensionArtifact(
+          path: '/variant_multi_cache/variant_ext/$x64DebugSha/engine',
+          downloaded: true,
+        ),
+      );
+      expect(logger.warningText, isEmpty);
+
+      // Precache (`targetPlatforms: null`, `buildModes: null`) downloads remaining variants
+      // without dropping architectures or modes, and reports downloaded: true even though the
+      // first declaration was already cached.
+      final Map<String, ResolvedExtensionArtifact> precached = await artifactManager
+          .ensureArtifactsDownloaded();
+      expect(downloadedUrls, <Uri>[
+        Uri.parse('https://example.com/linux-x64-debug'),
+        Uri.parse('https://example.com/linux-arm64-debug'),
+        Uri.parse('https://example.com/linux-arm64-release'),
+      ]);
+      expect(precached['engine']?.downloaded, isTrue);
+      expect(logger.warningText, isEmpty);
+
+      // Targeted release build for arm64 resolves the release variant without downloading again.
+      final Map<String, ResolvedExtensionArtifact> releaseResolved = await artifactManager
+          .ensureArtifactsDownloaded(
+            buildModes: const <BuildMode>{BuildMode.release},
+            extensionName: 'variant_ext',
+            targetPlatforms: const <String>{'linux-arm64'},
+          );
+      expect(downloadedUrls, hasLength(3));
+      expect(
+        releaseResolved['engine'],
+        ResolvedExtensionArtifact(path: '/variant_multi_cache/variant_ext/$arm64ReleaseSha/engine'),
+      );
+    });
+
+    test('warns on duplicate (name, normalizedTargetPlatform, buildMode) tuple including macos/darwin alias', () async {
+      final List<int> content = utf8.encode('dup payload');
+      final contentSha256 = sha256.convert(content).toString();
+      final downloadedUrls = <Uri>[];
+
+      final ExtensionArtifactManager artifactManager = createHarness(
+        artifacts: <ArtifactDependency>[
+          _remoteArtifact(
+            'engine',
+            contentSha256,
+            buildMode: BuildMode.release,
+            targetPlatform: 'macos-arm64',
+            url: 'https://example.com/first',
+          ),
+          _remoteArtifact(
+            'engine',
+            contentSha256,
+            buildMode: BuildMode.release,
+            targetPlatform: 'darwin-arm64',
+            url: 'https://example.com/duplicate',
+          ),
+        ],
+        cacheDir: fs.directory('/alias_dup_cache'),
+        extensionName: 'alias_ext',
+        httpClient: _FakeHttpClient((Uri url) async {
+          downloadedUrls.add(url);
+          return _FakeHttpClientResponse(HttpStatus.ok, content);
+        }),
+      ).artifactManager;
+
+      await artifactManager.ensureArtifactsDownloaded();
+      expect(downloadedUrls, <Uri>[Uri.parse('https://example.com/first')]);
+      expect(
+        logger.warningText,
+        contains(
+          'Extension "alias_ext" declared duplicate artifact "engine" '
+          'for target platform "darwin-arm64" for build mode "release"; '
+          'keeping the first declaration.',
+        ),
+      );
+    });
+
     test(
-      'warns and keeps first declaration when same name matches multiple targetPlatforms',
+      'prefers more specific (targetPlatform, buildMode) match when resolving by name',
       () async {
-        final List<int> content = utf8.encode('variant payload');
-        final contentSha256 = sha256.convert(content).toString();
-        final downloadedUrls = <Uri>[];
+        final List<int> genericPayload = utf8.encode('generic');
+        final genericSha = sha256.convert(genericPayload).toString();
+        final List<int> exactPayload = utf8.encode('exact');
+        final exactSha = sha256.convert(exactPayload).toString();
 
         final ExtensionArtifactManager artifactManager = createHarness(
           artifacts: <ArtifactDependency>[
+            _remoteArtifact('engine', genericSha, url: 'https://example.com/generic'),
             _remoteArtifact(
-              'shared_bin',
-              contentSha256,
+              'engine',
+              exactSha,
+              buildMode: BuildMode.release,
               targetPlatform: 'linux-x64',
-              url: 'https://example.com/linux-x64',
-            ),
-            _remoteArtifact(
-              'shared_bin',
-              contentSha256,
-              targetPlatform: 'linux-arm64',
-              url: 'https://example.com/linux-arm64',
+              url: 'https://example.com/exact',
             ),
           ],
-          cacheDir: fs.directory('/variant_dup_cache'),
-          extensionName: 'variant_ext',
+          cacheDir: fs.directory('/spec_cache'),
+          extensionName: 'spec_ext',
           httpClient: _FakeHttpClient((Uri url) async {
-            downloadedUrls.add(url);
-            return _FakeHttpClientResponse(HttpStatus.ok, content);
+            return _FakeHttpClientResponse(
+              HttpStatus.ok,
+              url.path.contains('exact') ? exactPayload : genericPayload,
+            );
           }),
         ).artifactManager;
 
-        await artifactManager.ensureArtifactsDownloaded(targetPlatforms: const <String>{'linux'});
-        expect(downloadedUrls, <Uri>[Uri.parse('https://example.com/linux-x64')]);
-        expect(
-          logger.warningText,
-          contains(
-            'Extension "variant_ext" declared duplicate artifact "shared_bin"; '
-            'keeping the first declaration.',
-          ),
-        );
-
-        logger.clear();
-        await artifactManager.ensureArtifactsDownloaded();
-        expect(downloadedUrls, <Uri>[Uri.parse('https://example.com/linux-x64')]);
-        expect(
-          logger.warningText,
-          contains(
-            'Extension "variant_ext" declared duplicate artifact "shared_bin"; '
-            'keeping the first declaration.',
-          ),
-        );
+        final Map<String, ResolvedExtensionArtifact> resolved = await artifactManager
+            .ensureArtifactsDownloaded(
+              buildModes: const <BuildMode>{BuildMode.release},
+              extensionName: 'spec_ext',
+              targetPlatforms: const <String>{'linux-x64'},
+            );
+        expect(resolved['engine']?.path, '/spec_cache/spec_ext/$exactSha/engine');
       },
     );
 

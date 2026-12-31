@@ -151,14 +151,21 @@ class ExtensionArtifactManager {
   /// Queries active extensions implementing [ArtifactService] (or only the
   /// extension matching [extensionName] when specified) and ensures required
   /// artifacts for the current engine version, host platform, optional
-  /// [targetPlatforms], and optional [artifactNames] filter are resolved on
-  /// disk or downloaded and verified in the shared cache.
+  /// [targetPlatforms], optional [buildModes], and optional [artifactNames]
+  /// filter are resolved on disk or downloaded and verified in the shared
+  /// cache.
   ///
   /// When [artifactNames] is non-null, only artifacts whose
   /// [ArtifactDependency.name] is in [artifactNames] are resolved or downloaded
   /// (returning an empty map immediately without querying extensions when
   /// [artifactNames] is empty). When [targetPlatforms] is `null`, artifacts for
   /// all target platforms supported by each queried extension are requested.
+  /// When [buildModes] is `null`, artifacts for all build modes are requested.
+  ///
+  /// Dependencies returned by an extension are deduplicated by
+  /// `(name, normalizedTargetPlatform, buildMode)` so a logical artifact name
+  /// can be reused across distinct target platforms and build modes without
+  /// dropping variants during multi-target precaching.
   ///
   /// Returns a map from each resolved artifact's [ArtifactDependency.name] to
   /// its [ResolvedExtensionArtifact], or an empty map when tool extensions are
@@ -178,6 +185,7 @@ class ExtensionArtifactManager {
   /// When [force] is `true`, existing cached remote artifacts are re-downloaded.
   Future<Map<String, ResolvedExtensionArtifact>> ensureArtifactsDownloaded({
     Set<String>? artifactNames,
+    Set<BuildMode>? buildModes,
     String? extensionName,
     bool force = false,
     Set<String>? targetPlatforms,
@@ -213,6 +221,7 @@ class ExtensionArtifactManager {
     final String engineVersion = _engineVersion;
 
     final resolvedArtifacts = <String, ResolvedExtensionArtifact>{};
+    final resolvedSpecificity = <String, int>{};
     for (final ext in artifactExtensions) {
       if (!ArtifactDependency.isValidSinglePathSegment(ext.extensionName)) {
         logger.printWarning(
@@ -222,6 +231,7 @@ class ExtensionArtifactManager {
       }
       final List<ArtifactDependency> dependencies = await _queryExtensionArtifacts(
         ext,
+        buildModes: buildModes,
         currentHostPlatform: currentHostPlatform,
         engineVersion: engineVersion,
         failOnError: extensionName != null,
@@ -229,18 +239,28 @@ class ExtensionArtifactManager {
         targetPlatforms: targetPlatforms,
       );
 
-      final seenForExtension = <String>{};
+      final seenForExtension = <(String, String?, BuildMode?)>{};
       for (final dep in dependencies) {
         if (!dep.matchesPlatforms(
           currentHostPlatform: currentHostPlatform,
           targetPlatforms: targetPlatforms,
+          buildModes: buildModes,
         )) {
           continue;
         }
-        if (!seenForExtension.add(dep.name)) {
+        final String? normalizedTargetPlatform = dep.targetPlatform != null
+            ? ArtifactDependency.normalizeTargetPlatform(dep.targetPlatform!)
+            : null;
+        if (!seenForExtension.add((dep.name, normalizedTargetPlatform, dep.buildMode))) {
+          final platformSuffix = dep.targetPlatform != null
+              ? ' for target platform "${dep.targetPlatform}"'
+              : '';
+          final modeSuffix = dep.buildMode != null
+              ? ' for build mode "${dep.buildMode!.cliName}"'
+              : '';
           logger.printWarning(
-            'Extension "${ext.extensionName}" declared duplicate artifact "${dep.name}"; '
-            'keeping the first declaration.',
+            'Extension "${ext.extensionName}" declared duplicate artifact "${dep.name}"'
+            '$platformSuffix$modeSuffix; keeping the first declaration.',
           );
           continue;
         }
@@ -265,15 +285,58 @@ class ExtensionArtifactManager {
             force: force,
           ),
         };
-        resolvedArtifacts.putIfAbsent(dep.name, () => resolved);
+        final int specificity = _matchSpecificity(
+          dep,
+          normalizedTargetPlatform: normalizedTargetPlatform,
+          requestedTargetPlatforms: targetPlatforms,
+        );
+        final ResolvedExtensionArtifact? existing = resolvedArtifacts[dep.name];
+        if (existing == null) {
+          resolvedArtifacts[dep.name] = resolved;
+          resolvedSpecificity[dep.name] = specificity;
+        } else if (specificity > resolvedSpecificity[dep.name]!) {
+          resolvedArtifacts[dep.name] = ResolvedExtensionArtifact(
+            path: resolved.path,
+            downloaded: existing.downloaded || resolved.downloaded,
+            stampFile: resolved.stampFile,
+          );
+          resolvedSpecificity[dep.name] = specificity;
+        } else if (!existing.downloaded && resolved.downloaded) {
+          resolvedArtifacts[dep.name] = ResolvedExtensionArtifact(
+            path: existing.path,
+            downloaded: true,
+            stampFile: existing.stampFile,
+          );
+        }
       }
     }
     return resolvedArtifacts;
   }
 
+  static int _matchSpecificity(
+    ArtifactDependency dep, {
+    required String? normalizedTargetPlatform,
+    required Set<String>? requestedTargetPlatforms,
+  }) {
+    var score = 0;
+    if (normalizedTargetPlatform != null) {
+      final bool exactPlatformMatch =
+          requestedTargetPlatforms != null &&
+          requestedTargetPlatforms.any(
+            (String p) => ArtifactDependency.normalizeTargetPlatform(p) == normalizedTargetPlatform,
+          );
+      score += exactPlatformMatch ? 4 : 2;
+    }
+    if (dep.buildMode != null) {
+      score += 1;
+    }
+    return score;
+  }
+
   /// Queries [ext] over JSON-RPC via [ArtifactService.listRequiredArtifactsMethod]
   /// for the list of [ArtifactDependency] descriptors required for the given
-  /// [engineVersion], [currentHostPlatform], and optional [targetPlatforms].
+  /// [engineVersion], [currentHostPlatform], optional [targetPlatforms], and
+  /// optional [buildModes].
   ///
   /// When [ArtifactService.listRequiredArtifacts] fails (including a
   /// [ToolExtensionException], RPC failure, or malformed payload), throws a
@@ -282,6 +345,7 @@ class ExtensionArtifactManager {
   /// resolution for other extensions.
   Future<List<ArtifactDependency>> _queryExtensionArtifacts(
     ExtensionConnection ext, {
+    required Set<BuildMode>? buildModes,
     required HostPlatform currentHostPlatform,
     required String engineVersion,
     required bool failOnError,
@@ -296,6 +360,8 @@ class ExtensionArtifactManager {
           ArtifactService.hostPlatformParam: currentHostPlatform.cliName,
           if (targetPlatforms != null)
             ArtifactService.targetPlatformsParam: targetPlatforms.toList(),
+          if (buildModes != null)
+            ArtifactService.buildModesParam: buildModes.map((BuildMode m) => m.cliName).toList(),
         },
       );
       return ArtifactDependency.listFromJson(result);

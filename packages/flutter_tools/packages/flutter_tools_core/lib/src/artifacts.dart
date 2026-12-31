@@ -5,6 +5,7 @@
 import 'package:collection/collection.dart';
 import 'package:meta/meta.dart';
 
+import 'build.dart';
 import 'json_utils.dart';
 
 /// Matches a single-segment lowercase ASCII alphanumeric identifier.
@@ -250,7 +251,7 @@ enum ArchiveFormat {
 /// Representation of an artifact dependency required by a tool extension.
 @immutable
 sealed class ArtifactDependency {
-  ArtifactDependency({required this.name, this.hostPlatform, this.targetPlatform}) {
+  ArtifactDependency({required this.name, this.buildMode, this.hostPlatform, this.targetPlatform}) {
     if (!isValidSinglePathSegment(name)) {
       throw FormatException(
         'Invalid artifact dependency name (expected a single path segment): "$name"',
@@ -268,6 +269,7 @@ sealed class ArtifactDependency {
     required String sha256,
     required Uri url,
     ArchiveFormat? archiveFormat,
+    BuildMode? buildMode,
     Set<String> executables,
     HostPlatform? hostPlatform,
     bool isExecutable,
@@ -286,6 +288,7 @@ sealed class ArtifactDependency {
   factory ArtifactDependency.local({
     required Uri localUri,
     required String name,
+    BuildMode? buildMode,
     HostPlatform? hostPlatform,
     Uri? stampUri,
     String? targetPlatform,
@@ -297,6 +300,8 @@ sealed class ArtifactDependency {
   /// Throws a [FormatException] if any required field is missing or invalid.
   factory ArtifactDependency.fromJson(Map<String, Object?> json) {
     final String name = json.requiredField<String>(nameKey);
+    final String? buildModeName = json.nullableField<String>(buildModeKey);
+    final BuildMode? buildMode = buildModeName != null ? _parseBuildMode(buildModeName) : null;
     final String? hostPlatformName = json.nullableField<String>(hostPlatformKey);
     final HostPlatform? hostPlatform = hostPlatformName != null
         ? HostPlatform.fromName(hostPlatformName)
@@ -315,6 +320,7 @@ sealed class ArtifactDependency {
           sha256: json.requiredField<String>(sha256Key),
           url: uri,
           archiveFormat: ArchiveFormat.fromName(json.requiredField<String>(archiveFormatKey)),
+          buildMode: buildMode,
           executables: json.stringIterable(executablesKey).toSet(),
           hostPlatform: hostPlatform,
           isExecutable: json.optionalField<bool>(isExecutableKey, defaultValue: false),
@@ -333,12 +339,21 @@ sealed class ArtifactDependency {
         return LocalArtifactDependency(
           localUri: localUri,
           name: name,
+          buildMode: buildMode,
           hostPlatform: hostPlatform,
           stampUri: stampUri,
           targetPlatform: targetPlatform,
         );
       default:
         throw FormatException('Invalid artifact dependency type: "$type"');
+    }
+  }
+
+  static BuildMode _parseBuildMode(String value) {
+    try {
+      return BuildMode.fromCliName(value);
+    } on ArgumentError {
+      throw FormatException('Invalid artifact dependency buildMode: "$value"');
     }
   }
 
@@ -389,6 +404,9 @@ sealed class ArtifactDependency {
 
   /// Map key for [RemoteArtifactDependency.archiveFormat].
   static const String archiveFormatKey = 'archiveFormat';
+
+  /// Map key for [buildMode].
+  static const String buildModeKey = 'buildMode';
 
   /// Map key for [RemoteArtifactDependency.executables].
   static const String executablesKey = 'executables';
@@ -441,14 +459,21 @@ sealed class ArtifactDependency {
     ];
   }
 
-  /// The unique single-segment identifier of the artifact within the extension.
+  /// The single-segment logical identifier of the artifact within the extension.
   ///
   /// The host uses [name] as the local cache entry name and as the lookup key in
-  /// the `resolvedArtifacts` map passed to extension build targets. Names must
-  /// be unique across target platforms within the owning extension (include the
-  /// target platform in [name] when declaring per-target variants); if multiple
-  /// matching declarations share a [name], the host warns and keeps the first.
+  /// the `resolvedArtifacts` map passed to extension build targets. Logical
+  /// names may be reused across distinct [targetPlatform] and [buildMode]
+  /// variants within the same extension; if multiple matching declarations share
+  /// the same `(name, targetPlatform, buildMode)` tuple, the host warns and
+  /// keeps the first.
   final String name;
+
+  /// Optional build mode this artifact is intended for (for example,
+  /// [BuildMode.debug] or [BuildMode.release]).
+  ///
+  /// When `null`, the artifact applies to all build modes.
+  final BuildMode? buildMode;
 
   /// Optional host platform this artifact is intended for.
   final HostPlatform? hostPlatform;
@@ -462,7 +487,9 @@ sealed class ArtifactDependency {
   /// prefixes such as `'linux'` matching `'linux-x64'`).
   final String? targetPlatform;
 
-  static String _normalizeTargetPlatform(String platform) {
+  /// Normalizes a target platform identifier by mapping the `'macos'` OS alias
+  /// to `'darwin'` (including `'macos-<arch>'` -> `'darwin-<arch>'`).
+  static String normalizeTargetPlatform(String platform) {
     if (platform == _macosAlias) {
       return _darwinOsName;
     }
@@ -472,22 +499,33 @@ sealed class ArtifactDependency {
     return platform;
   }
 
-  /// Returns whether this artifact matches [currentHostPlatform] and optional
-  /// [targetPlatforms].
+  /// Returns whether this artifact matches [currentHostPlatform], optional
+  /// [targetPlatforms], and optional [buildModes].
   ///
   /// When [targetPlatforms] is provided and [targetPlatform] is non-null, a
   /// target platform matches if it equals [targetPlatform] or either is an
   /// `<os>` prefix of `<os>-<arch>` (e.g. `'linux'` matches `'linux-x64'`, and
   /// `'macos'` and `'darwin'` are treated as aliases). When [targetPlatforms]
   /// is empty, only target-agnostic artifacts (`targetPlatform == null`) match.
-  bool matchesPlatforms({required HostPlatform currentHostPlatform, Set<String>? targetPlatforms}) {
+  ///
+  /// When [buildModes] is provided and [buildMode] is non-null, the artifact
+  /// matches only if [buildModes] contains [buildMode]. When [buildModes] is
+  /// empty, only mode-agnostic artifacts (`buildMode == null`) match.
+  bool matchesPlatforms({
+    required HostPlatform currentHostPlatform,
+    Set<String>? targetPlatforms,
+    Set<BuildMode>? buildModes,
+  }) {
     if (hostPlatform != null && hostPlatform != currentHostPlatform) {
       return false;
     }
+    if (buildModes != null && buildMode != null && !buildModes.contains(buildMode)) {
+      return false;
+    }
     if (targetPlatforms != null && targetPlatform != null) {
-      final String depTarget = _normalizeTargetPlatform(targetPlatform!);
+      final String depTarget = normalizeTargetPlatform(targetPlatform!);
       return targetPlatforms.any((String p) {
-        final String requested = _normalizeTargetPlatform(p);
+        final String requested = normalizeTargetPlatform(p);
         return depTarget == requested ||
             depTarget.startsWith('$requested-') ||
             requested.startsWith('$depTarget-');
@@ -517,6 +555,7 @@ final class RemoteArtifactDependency extends ArtifactDependency {
     required this.sha256,
     required this.url,
     ArchiveFormat? archiveFormat,
+    super.buildMode,
     Set<String> executables = const <String>{},
     super.hostPlatform,
     this.isExecutable = false,
@@ -597,6 +636,7 @@ final class RemoteArtifactDependency extends ArtifactDependency {
     ArtifactDependency.archiveFormatKey: archiveFormat.cliName,
     if (executables.isNotEmpty) ArtifactDependency.executablesKey: executables.toList(),
     if (isExecutable) ArtifactDependency.isExecutableKey: isExecutable,
+    ArtifactDependency.buildModeKey: ?buildMode?.cliName,
     ArtifactDependency.hostPlatformKey: ?hostPlatform?.cliName,
     ArtifactDependency.targetPlatformKey: ?targetPlatform,
   };
@@ -611,6 +651,7 @@ final class RemoteArtifactDependency extends ArtifactDependency {
             other.archiveFormat == archiveFormat &&
             _setEquality.equals(other.executables, executables) &&
             other.isExecutable == isExecutable &&
+            other.buildMode == buildMode &&
             other.hostPlatform == hostPlatform &&
             other.targetPlatform == targetPlatform);
   }
@@ -623,6 +664,7 @@ final class RemoteArtifactDependency extends ArtifactDependency {
     archiveFormat,
     _setEquality.hash(executables),
     isExecutable,
+    buildMode,
     hostPlatform,
     targetPlatform,
   );
@@ -631,8 +673,8 @@ final class RemoteArtifactDependency extends ArtifactDependency {
   String toString() =>
       'RemoteArtifactDependency(name: $name, url: $url, sha256: $sha256, '
       'archiveFormat: ${archiveFormat.cliName}, executables: $executables, '
-      'isExecutable: $isExecutable, hostPlatform: $hostPlatform, '
-      'targetPlatform: $targetPlatform)';
+      'isExecutable: $isExecutable, buildMode: $buildMode, '
+      'hostPlatform: $hostPlatform, targetPlatform: $targetPlatform)';
 }
 
 /// A local [ArtifactDependency] that resolves directly to [localUri] on the
@@ -654,6 +696,7 @@ final class LocalArtifactDependency extends ArtifactDependency {
   LocalArtifactDependency({
     required this.localUri,
     required super.name,
+    super.buildMode,
     super.hostPlatform,
     this.stampUri,
     super.targetPlatform,
@@ -683,6 +726,7 @@ final class LocalArtifactDependency extends ArtifactDependency {
     ArtifactDependency.nameKey: name,
     ArtifactDependency.localUriKey: localUri.toString(),
     ArtifactDependency.stampUriKey: ?stampUri?.toString(),
+    ArtifactDependency.buildModeKey: ?buildMode?.cliName,
     ArtifactDependency.hostPlatformKey: ?hostPlatform?.cliName,
     ArtifactDependency.targetPlatformKey: ?targetPlatform,
   };
@@ -694,15 +738,17 @@ final class LocalArtifactDependency extends ArtifactDependency {
             other.name == name &&
             other.localUri == localUri &&
             other.stampUri == stampUri &&
+            other.buildMode == buildMode &&
             other.hostPlatform == hostPlatform &&
             other.targetPlatform == targetPlatform);
   }
 
   @override
-  int get hashCode => Object.hash(name, localUri, stampUri, hostPlatform, targetPlatform);
+  int get hashCode =>
+      Object.hash(name, localUri, stampUri, buildMode, hostPlatform, targetPlatform);
 
   @override
   String toString() =>
       'LocalArtifactDependency(name: $name, localUri: $localUri, stampUri: $stampUri, '
-      'hostPlatform: $hostPlatform, targetPlatform: $targetPlatform)';
+      'buildMode: $buildMode, hostPlatform: $hostPlatform, targetPlatform: $targetPlatform)';
 }

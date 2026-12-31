@@ -2,6 +2,7 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+import 'dart:async';
 import 'dart:isolate';
 
 import 'package:args/command_runner.dart';
@@ -1115,6 +1116,7 @@ void main() {
         fakeArtifactManager.requestedArtifactNames,
         equals(const <String>{'custom-ext-artifact'}),
       );
+      expect(fakeArtifactManager.requestedBuildModes, equals(const <BuildMode>{BuildMode.release}));
       expect(fakeArtifactManager.requestedExtensionName, 'unknown_extension');
       expect(fakeArtifactManager.requestedTargetPlatforms, equals(const <String>{'linux-x64'}));
 
@@ -1969,7 +1971,198 @@ dev_dependencies:
       expect(recordedInputs, contains(localSdkStamp.path));
       expect(recordedInputs, isNot(contains('/local/custom_sdk/libcustom.so')));
     });
+
+    test(
+      'BuildTarget.artifactsForMode only resolves artifacts for the active build mode',
+      () async {
+        final logger = BufferLogger.test();
+        final featureFlags = TestFeatureFlags(isToolExtensionsEnabled: true);
+        final Directory debugEngineDir = fs.directory('/local/engine_debug')
+          ..createSync(recursive: true);
+        final Directory releaseEngineDir = fs.directory('/local/engine_release')
+          ..createSync(recursive: true);
+        final File releaseGenSnapshot = fs.file('/local/gen_snapshot_release')
+          ..createSync(recursive: true);
+        final resolvedPort = ReceivePort();
+        addTearDown(resolvedPort.close);
+
+        final toolContext = FakeToolContext(
+          artifacts: Artifacts.test(fileSystem: fs),
+          cache: cache,
+          fs: fs,
+          logger: logger,
+          processManager: FakeProcessManager.any(),
+        );
+        final manager = ExtensionManager(
+          entryPoints: <ExtensionEntryPoint>[
+            _createModeScopedEntryPoint(
+              debugEngineUri: debugEngineDir.uri,
+              releaseEngineUri: releaseEngineDir.uri,
+              releaseGenSnapshotUri: releaseGenSnapshot.uri,
+              resolvedPort: resolvedPort.sendPort,
+            ),
+          ],
+          featureFlags: featureFlags,
+          toolContext: toolContext,
+        );
+        addTearDown(manager.dispose);
+        final buildManager = ExtensionBuildManager(
+          extensionManager: manager,
+          featureFlags: featureFlags,
+          logger: logger,
+        );
+        final artifactManager = ExtensionArtifactManager(
+          cacheDir: fs.directory('/mode_scoped_cache'),
+          extensionManager: manager,
+          featureFlags: featureFlags,
+          toolContext: toolContext,
+        );
+
+        final command = BuildCommand(
+          context: TestBuildCommandContext(
+            artifacts: Artifacts.test(fileSystem: fs),
+            buildSystem: TestBuildSystem.all(BuildResult(success: true)),
+            cache: cache,
+            extensionArtifactManager: artifactManager,
+            extensionBuildManager: buildManager,
+            featureFlags: featureFlags,
+            fs: fs,
+            logger: logger,
+            processManager: FakeProcessManager.any(),
+            templateLocator: const TemplateLocator(flutterRoot: ''),
+            templateRenderer: FakeTemplateRenderer(),
+          ),
+        );
+        final CommandRunner<void> runner = createTestCommandRunner(
+          command,
+          null,
+          toolContext,
+          featureFlags,
+        );
+        final resultsIterator = StreamIterator<Object?>(resolvedPort);
+        addTearDown(resultsIterator.cancel);
+
+        // Debug build resolves only the debug engine and does not fetch release gen_snapshot.
+        await runner.run(<String>['build', 'mode-scoped-build', '--debug', '--no-pub']);
+        expect(await resultsIterator.moveNext(), isTrue);
+        expect(resultsIterator.current, <String, Object?>{'custom_engine': debugEngineDir.path});
+
+        // Release build resolves both the release engine and release gen_snapshot.
+        await runner.run(<String>['build', 'mode-scoped-build', '--release', '--no-pub']);
+        expect(await resultsIterator.moveNext(), isTrue);
+        expect(resultsIterator.current, <String, Object?>{
+          'custom_engine': releaseEngineDir.path,
+          'custom_gen_snapshot': releaseGenSnapshot.path,
+        });
+      },
+    );
   });
+}
+
+final class _ModeScopedArtifactService extends ArtifactService {
+  _ModeScopedArtifactService({
+    required this.debugEngineUri,
+    required this.releaseEngineUri,
+    required this.releaseGenSnapshotUri,
+  });
+
+  final Uri debugEngineUri;
+  final Uri releaseEngineUri;
+  final Uri releaseGenSnapshotUri;
+
+  @override
+  Future<List<ArtifactDependency>> listRequiredArtifacts({
+    required String engineVersion,
+    required HostPlatform hostPlatform,
+    Set<String>? targetPlatforms,
+    Set<BuildMode>? buildModes,
+  }) async {
+    return <ArtifactDependency>[
+      ArtifactDependency.local(
+        localUri: debugEngineUri,
+        name: 'custom_engine',
+        buildMode: BuildMode.debug,
+        hostPlatform: HostPlatform.linux_x64,
+        targetPlatform: 'custom-embedder-arm64',
+      ),
+      ArtifactDependency.local(
+        localUri: releaseEngineUri,
+        name: 'custom_engine',
+        buildMode: BuildMode.release,
+        hostPlatform: HostPlatform.linux_x64,
+        targetPlatform: 'custom-embedder-arm64',
+      ),
+      ArtifactDependency.local(
+        localUri: releaseGenSnapshotUri,
+        name: 'custom_gen_snapshot',
+        buildMode: BuildMode.release,
+        hostPlatform: HostPlatform.linux_x64,
+        targetPlatform: 'custom-embedder-arm64',
+      ),
+    ];
+  }
+}
+
+final class _ModeScopedBuildTarget extends BuildTarget {
+  const _ModeScopedBuildTarget(this._resolvedPort)
+    : super(
+        description: 'Mode-scoped build target',
+        outputDir: '{OUTPUT_DIR}/mode_scoped/{BUILD_MODE}',
+        targetPlatform: 'custom-embedder-arm64',
+      );
+
+  final SendPort _resolvedPort;
+
+  @override
+  String get name => 'mode-scoped-build';
+
+  @override
+  Set<ExtensionArtifact> artifactsForMode(BuildMode mode) => switch (mode) {
+    BuildMode.debug ||
+    BuildMode.jitRelease => const <ExtensionArtifact>{ExtensionArtifact('custom_engine')},
+    BuildMode.profile || BuildMode.release => const <ExtensionArtifact>{
+      ExtensionArtifact('custom_engine'),
+      ExtensionArtifact('custom_gen_snapshot'),
+    },
+  };
+
+  @override
+  Future<ExtensionBuildResult> build(ExtensionBuildContext context) async {
+    _resolvedPort.send(context.resolvedArtifacts);
+    return const ExtensionBuildResult();
+  }
+}
+
+final class _ModeScopedBuildService extends BuildService {
+  _ModeScopedBuildService(this._resolvedPort);
+
+  final SendPort _resolvedPort;
+
+  @override
+  List<BuildTarget> get buildTargets => <BuildTarget>[_ModeScopedBuildTarget(_resolvedPort)];
+}
+
+ExtensionEntryPoint _createModeScopedEntryPoint({
+  required Uri debugEngineUri,
+  required Uri releaseEngineUri,
+  required Uri releaseGenSnapshotUri,
+  required SendPort resolvedPort,
+}) {
+  return (SendPort sendPort) {
+    ToolExtensionEntryPoint.run(
+      sendPort,
+      <ToolExtensionService>[
+        _ModeScopedArtifactService(
+          debugEngineUri: debugEngineUri,
+          releaseEngineUri: releaseEngineUri,
+          releaseGenSnapshotUri: releaseGenSnapshotUri,
+        ),
+        _ModeScopedBuildService(resolvedPort),
+      ],
+      extensionName: 'mode_scoped_ext',
+      supportedPlatforms: const <String>{'linux'},
+    );
+  };
 }
 
 final class _AssembleCustomArtifactService extends ArtifactService {
@@ -1983,6 +2176,7 @@ final class _AssembleCustomArtifactService extends ArtifactService {
     required String engineVersion,
     required HostPlatform hostPlatform,
     Set<String>? targetPlatforms,
+    Set<BuildMode>? buildModes,
   }) async {
     return <ArtifactDependency>[
       ArtifactDependency.local(
