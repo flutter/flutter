@@ -128,7 +128,7 @@ void ContainerLayer::PrerollChildren(PrerollContext* context,
 
   bool child_has_platform_view = false;
   bool child_has_texture_layer = false;
-  bool all_renderable_state_flags = LayerStateStack::kCallerCanApplyAnything;
+  int all_renderable_state_flags = LayerStateStack::kCallerCanApplyAnything;
 
   for (auto& layer : layers_) {
     // Reset context->has_platform_view and context->has_texture_layer to false
@@ -149,6 +149,13 @@ void ContainerLayer::PrerollChildren(PrerollContext* context,
       // children, but will fail with a grid or other arbitrary 2D layout.
       // See https://github.com/flutter/flutter/issues/93899
       all_renderable_state_flags = 0;
+    } else if (!child_paint_bounds->IsEmpty() &&
+               !layer->paint_bounds().IsEmpty()) {
+      // Only opacity distributes cleanly across multiple non-overlapping
+      // children; color filters (which may modify transparent black) and
+      // image filters (which sample across sibling boundaries) require a
+      // group saveLayer.
+      all_renderable_state_flags &= LayerStateStack::kCallerCanApplyOpacity;
     }
     *child_paint_bounds = child_paint_bounds->Union(layer->paint_bounds());
 
