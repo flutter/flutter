@@ -1399,6 +1399,109 @@ extern NSNotificationName const FlutterViewControllerWillDealloc;
   OCMVerifyAll(mockEngine);
 }
 
+#if defined(__IPHONE_OS_VERSION_MAX_ALLOWED) && __IPHONE_OS_VERSION_MAX_ALLOWED >= 270100
+// Returns the vertical bar edge that the view controller sends to the engine when its view
+// reports `edge` and `viewLayoutDirection` in an app whose layout direction is
+// `appLayoutDirection`.
+- (int)verticalBarEdgeSentForEdge:(UIVerticalBarEdge)edge
+               appLayoutDirection:(UIUserInterfaceLayoutDirection)appLayoutDirection
+              viewLayoutDirection:(UITraitEnvironmentLayoutDirection)viewLayoutDirection
+    API_AVAILABLE(ios(27.1)) {
+  // A fresh engine mock per call, so stubs from earlier calls can't capture the metrics.
+  id engineMock = OCMClassMock([FlutterEngine class]);
+  OCMStub([engineMock textInputPlugin]).andReturn(self.mockTextInputPlugin);
+  FlutterViewController* viewController = [[FlutterViewController alloc] initWithEngine:engineMock
+                                                                                nibName:nil
+                                                                                 bundle:nil];
+  FlutterViewController* viewControllerMock = OCMPartialMock(viewController);
+  UIView* view = [self setUpMockView:viewControllerMock
+                              screen:[self setUpMockScreen]
+                           viewFrame:CGRectMake(0, 0, 400, 800)
+                      convertedFrame:CGRectZero];
+  id traitCollectionMock = OCMClassMock([UITraitCollection class]);
+  OCMStub([traitCollectionMock verticalBarEdge]).andReturn(edge);
+  OCMStub([traitCollectionMock layoutDirection]).andReturn(viewLayoutDirection);
+  id viewMock = OCMPartialMock(view);
+  OCMStub([viewMock traitCollection]).andReturn(traitCollectionMock);
+  OCMStub([engineMock viewController]).andReturn(viewController);
+
+  id viewClassMock = OCMClassMock([UIView class]);
+  OCMStub(ClassMethod([viewClassMock userInterfaceLayoutDirectionForSemanticContentAttribute:
+                                         UISemanticContentAttributeUnspecified]))
+      .andReturn(appLayoutDirection);
+
+  __block int sentEdge = -2;
+  flutter::ViewportMetrics viewportMetrics;
+  OCMStub([engineMock updateViewportMetrics:viewportMetrics])
+      .ignoringNonObjectArgs()
+      .andDo(^(NSInvocation* invocation) {
+        flutter::ViewportMetrics sentMetrics;
+        [invocation getArgument:&sentMetrics atIndex:2];
+        sentEdge = sentMetrics.vertical_bar_edge;
+      });
+
+  [viewControllerMock viewSafeAreaInsetsDidChange];
+
+  [viewClassMock stopMocking];
+  [viewMock stopMocking];
+  [(id)viewControllerMock stopMocking];
+  [engineMock stopMocking];
+  return sentEdge;
+}
+#endif  // __IPHONE_OS_VERSION_MAX_ALLOWED >= 270100
+
+- (void)testViewportMetricsReportVerticalBarEdgeAsPhysicalSide {
+#if defined(__IPHONE_OS_VERSION_MAX_ALLOWED) && __IPHONE_OS_VERSION_MAX_ALLOWED >= 270100
+  if (@available(iOS 27.1, *)) {
+    // The logical edge follows the layout direction of the app, so the result must be the same for
+    // every layout direction of the view, including an unspecified one.
+    for (NSNumber* viewLayoutDirection in @[
+           @(UITraitEnvironmentLayoutDirectionUnspecified),
+           @(UITraitEnvironmentLayoutDirectionLeftToRight),
+           @(UITraitEnvironmentLayoutDirectionRightToLeft)
+         ]) {
+      UITraitEnvironmentLayoutDirection direction =
+          static_cast<UITraitEnvironmentLayoutDirection>(viewLayoutDirection.integerValue);
+      XCTAssertEqual([self verticalBarEdgeSentForEdge:UIVerticalBarEdgeLeading
+                                   appLayoutDirection:UIUserInterfaceLayoutDirectionLeftToRight
+                                  viewLayoutDirection:direction],
+                     1,  // VerticalBarEdge.left
+                     @"view layout direction: %@", viewLayoutDirection);
+      XCTAssertEqual([self verticalBarEdgeSentForEdge:UIVerticalBarEdgeTrailing
+                                   appLayoutDirection:UIUserInterfaceLayoutDirectionLeftToRight
+                                  viewLayoutDirection:direction],
+                     2,  // VerticalBarEdge.right
+                     @"view layout direction: %@", viewLayoutDirection);
+      XCTAssertEqual([self verticalBarEdgeSentForEdge:UIVerticalBarEdgeLeading
+                                   appLayoutDirection:UIUserInterfaceLayoutDirectionRightToLeft
+                                  viewLayoutDirection:direction],
+                     2,  // VerticalBarEdge.right
+                     @"view layout direction: %@", viewLayoutDirection);
+      XCTAssertEqual([self verticalBarEdgeSentForEdge:UIVerticalBarEdgeTrailing
+                                   appLayoutDirection:UIUserInterfaceLayoutDirectionRightToLeft
+                                  viewLayoutDirection:direction],
+                     1,  // VerticalBarEdge.left
+                     @"view layout direction: %@", viewLayoutDirection);
+    }
+    return;
+  }
+#endif
+  XCTSkip(@"UITraitCollection.verticalBarEdge requires iOS 27.1.");
+}
+
+- (void)testViewportMetricsReportUnspecifiedVerticalBarEdgeAsNone {
+#if defined(__IPHONE_OS_VERSION_MAX_ALLOWED) && __IPHONE_OS_VERSION_MAX_ALLOWED >= 270100
+  if (@available(iOS 27.1, *)) {
+    XCTAssertEqual([self verticalBarEdgeSentForEdge:UIVerticalBarEdgeUnspecified
+                                 appLayoutDirection:UIUserInterfaceLayoutDirectionLeftToRight
+                                viewLayoutDirection:UITraitEnvironmentLayoutDirectionLeftToRight],
+                   0);  // VerticalBarEdge.none
+    return;
+  }
+#endif
+  XCTSkip(@"UITraitCollection.verticalBarEdge requires iOS 27.1.");
+}
+
 - (void)testUpdatedViewportMetricsDoesResizeFlutterViewWhenAutoResizable {
   FlutterEngine* mockEngine = OCMPartialMock([[FlutterEngine alloc] init]);
   [mockEngine createShell:@"" libraryURI:@"" initialRoute:nil];
