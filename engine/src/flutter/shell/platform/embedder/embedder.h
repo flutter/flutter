@@ -2647,6 +2647,67 @@ typedef void (*FlutterLogMessageCallback)(const char* /* tag */,
 /// FlutterEngine instance in AOT mode.
 typedef struct _FlutterEngineAOTData* FlutterEngineAOTData;
 
+/// @brief Asset descriptor passed across the Embedder API.
+typedef struct {
+  /// The size of this struct. Must be sizeof(FlutterAsset).
+  size_t struct_size;
+  /// Pointer to the asset data buffer. Must be non-null if `size > 0`.
+  const uint8_t* data;
+  /// Size of the asset data buffer in bytes.
+  size_t size;
+  /// User data passed to `asset_free_callback`.
+  void* user_data;
+  /// Optional callback invoked when the engine has finished using the asset
+  /// mapping. This callback may be invoked from any thread (including engine
+  /// worker pool threads) and may be invoked after `FlutterEngineShutdown`
+  /// returns (for example, kernel mappings shared across an isolate group or
+  /// retained by the Dart VM service isolate). The buffer and `user_data` must
+  /// remain valid until this callback is invoked, and this callback must not
+  /// rely on the FlutterAssetResolver's `user_data`, which may already have
+  /// been destroyed.
+  VoidCallback asset_free_callback;
+} FlutterAsset;
+
+/// @brief Information passed to `FlutterFindAssetCallback`.
+typedef struct {
+  /// The size of this struct. Must be sizeof(FlutterFindAssetInfo).
+  size_t struct_size;
+  /// The `FlutterAssetResolver.user_data`.
+  void* user_data;
+  /// The name of the asset to find.
+  const char* asset_name;
+} FlutterFindAssetInfo;
+
+/// @brief Callback invoked to find and map an asset by name.
+///
+/// The `FlutterFindAssetInfo` is only guaranteed to be valid during this
+/// callback.
+/// Callers should restrict access within `asset_out->struct_size`.
+/// This callback may be invoked concurrently from any thread and
+/// must be thread-safe.
+/// Returns true if the asset was found and `asset_out` was populated.
+typedef bool (*FlutterFindAssetCallback)(const FlutterFindAssetInfo* info,
+                                         FlutterAsset* asset_out);
+
+/// @brief Asset resolver for embedder integration.
+typedef struct {
+  /// The size of this struct. Must be sizeof(FlutterAssetResolver).
+  size_t struct_size;
+  /// User data passed to `find_asset_callback` (via
+  /// `FlutterFindAssetInfo.user_data`) and `destruction_callback`.
+  /// Must remain valid until `destruction_callback` is invoked.
+  void* user_data;
+  /// Callback invoked to find and map an asset by name.
+  FlutterFindAssetCallback find_asset_callback;
+  /// Optional callback invoked when the engine has finished using the asset
+  /// resolver and will no longer call `find_asset_callback`.
+  /// Only invoked if `FlutterEngineInitialize` succeeds.
+  /// This callback may be called from any thread (including engine worker
+  /// pool threads) and may be called after `FlutterEngineShutdown` returns
+  /// (for example, if a background asset load is still in flight).
+  VoidCallback destruction_callback;
+} FlutterAssetResolver;
+
 typedef struct {
   /// The size of this struct. Must be sizeof(FlutterProjectArgs).
   size_t struct_size;
@@ -2961,6 +3022,16 @@ typedef struct {
   /// If true, the engine will decode images in wide gamut color spaces
   /// (Display P3) when supported. If false, images are decoded to sRGB.
   bool enable_wide_gamut;
+
+  /// Optional custom asset resolver for loading Flutter assets.
+  ///
+  /// Allows the embedder to provide custom asset loading logic (e.g., loading
+  /// assets from platform-specific packaging formats or in-memory bundles).
+  ///
+  /// At least one of `assets_path` or `asset_resolver` must be provided. When
+  /// both are specified, `asset_resolver` is queried first, and `assets_path`
+  /// is used as a fallback if `find_asset_callback` returns `false`.
+  const FlutterAssetResolver* asset_resolver;
 } FlutterProjectArgs;
 
 typedef struct {

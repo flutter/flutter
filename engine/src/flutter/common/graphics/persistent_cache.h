@@ -121,9 +121,9 @@ class PersistentCache : public GrContextOptions::PersistentCache {
   /// Set the asset manager from which PersistentCache can load SkLSs. A nullptr
   /// can be provided to clear the asset manager.
   static void SetAssetManager(std::shared_ptr<AssetManager> value);
-  static std::shared_ptr<AssetManager> asset_manager() {
-    return asset_manager_;
-  }
+  /// Clear the asset manager if it still matches `expected`.
+  static void ClearAssetManager(const std::shared_ptr<AssetManager>& expected);
+  static std::shared_ptr<AssetManager> asset_manager();
 
   static bool cache_sksl() { return cache_sksl_; }
 
@@ -137,6 +137,7 @@ class PersistentCache : public GrContextOptions::PersistentCache {
  private:
   static std::string cache_base_path_;
 
+  static std::mutex asset_manager_mutex_;
   static std::shared_ptr<AssetManager> asset_manager_;
 
   static std::mutex instance_mutex_;

@@ -19,22 +19,27 @@ namespace flutter {
 RunConfiguration RunConfiguration::InferFromSettings(
     const Settings& settings,
     const fml::RefPtr<fml::TaskRunner>& io_worker,
-    IsolateLaunchType launch_type) {
-  auto asset_manager = std::make_shared<AssetManager>();
+    IsolateLaunchType launch_type,
+    std::shared_ptr<AssetManager> asset_manager) {
+  if (!asset_manager) {
+    asset_manager = std::make_shared<AssetManager>();
+  }
 
   if (fml::UniqueFD::traits_type::IsValid(settings.assets_dir)) {
     asset_manager->PushBack(std::make_unique<DirectoryAssetBundle>(
         fml::Duplicate(settings.assets_dir), true));
   }
 
-  asset_manager->PushBack(std::make_unique<DirectoryAssetBundle>(
-      fml::OpenDirectory(settings.assets_path.c_str(), false,
-                         fml::FilePermission::kRead),
-      true));
+  if (!settings.assets_path.empty()) {
+    asset_manager->PushBack(std::make_unique<DirectoryAssetBundle>(
+        fml::OpenDirectory(settings.assets_path.c_str(), false,
+                           fml::FilePermission::kRead),
+        true));
+  }
 
   return {IsolateConfiguration::InferFromSettings(settings, asset_manager,
                                                   io_worker, launch_type),
-          asset_manager};
+          std::move(asset_manager)};
 }
 
 RunConfiguration::RunConfiguration(

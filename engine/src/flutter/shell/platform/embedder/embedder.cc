@@ -2175,6 +2175,136 @@ CreateEmbedderSemanticsUpdateCallback(const FlutterProjectArgs* args,
   return nullptr;
 }
 
+namespace flutter {
+
+namespace {
+
+class EmbedderAssetMapping : public fml::Mapping {
+ public:
+  EmbedderAssetMapping(const uint8_t* data,
+                       size_t size,
+                       void* user_data,
+                       VoidCallback asset_free_callback)
+      : data_(data),
+        size_(size),
+        user_data_(user_data),
+        asset_free_callback_(asset_free_callback) {}
+
+  ~EmbedderAssetMapping() override {
+    if (asset_free_callback_) {
+      asset_free_callback_(user_data_);
+    }
+  }
+
+  size_t GetSize() const override { return size_; }
+
+  const uint8_t* GetMapping() const override {
+    if (data_ == nullptr && size_ == 0) {
+      static const uint8_t kEmptyByte = 0;
+      return &kEmptyByte;
+    }
+    return data_;
+  }
+
+  bool IsDontNeedSafe() const override { return false; }
+
+ private:
+  const uint8_t* data_;
+  size_t size_;
+  void* user_data_;
+  VoidCallback asset_free_callback_;
+
+  FML_DISALLOW_COPY_AND_ASSIGN(EmbedderAssetMapping);
+};
+
+}  // namespace
+
+class EmbedderAssetResolver final : public AssetResolver {
+ public:
+  explicit EmbedderAssetResolver(const FlutterAssetResolver* resolver)
+      : user_data_(SAFE_ACCESS(resolver, user_data, nullptr)),
+        find_asset_callback_(
+            SAFE_ACCESS(resolver, find_asset_callback, nullptr)),
+        destruction_callback_(
+            SAFE_ACCESS(resolver, destruction_callback, nullptr)) {}
+
+  ~EmbedderAssetResolver() override {
+    if (destruction_callback_) {
+      destruction_callback_(user_data_);
+    }
+  }
+
+  void DisarmDestructionCallback() { destruction_callback_ = nullptr; }
+
+  bool IsValid() const override { return find_asset_callback_ != nullptr; }
+
+  bool IsValidAfterAssetManagerChange() const override { return true; }
+
+  AssetResolver::AssetResolverType GetType() const override {
+    return AssetResolver::AssetResolverType::kEmbedderAssetResolver;
+  }
+
+  const EmbedderAssetResolver* as_embedder_asset_resolver() const override {
+    return this;
+  }
+
+  std::unique_ptr<fml::Mapping> GetAsMapping(
+      const std::string& asset_name) const override {
+    if (!find_asset_callback_) {
+      return nullptr;
+    }
+    FlutterAsset asset = {};
+    asset.struct_size = sizeof(FlutterAsset);
+    FlutterFindAssetInfo info = {};
+    info.struct_size = sizeof(FlutterFindAssetInfo);
+    info.user_data = user_data_;
+    info.asset_name = asset_name.c_str();
+    const bool found = find_asset_callback_(&info, &asset);
+    if (asset.struct_size != sizeof(FlutterAsset)) {
+      FML_LOG(ERROR) << "Embedder modified the asset struct size for asset: "
+                     << asset_name;
+      return nullptr;
+    }
+    if (!found) {
+      if (asset.asset_free_callback) {
+        asset.asset_free_callback(asset.user_data);
+      }
+      return nullptr;
+    }
+    if (asset.data == nullptr && asset.size > 0) {
+      FML_LOG(ERROR) << "Asset resolver returned null data with non-zero "
+                        "size for asset: "
+                     << asset_name;
+      if (asset.asset_free_callback) {
+        asset.asset_free_callback(asset.user_data);
+      }
+      return nullptr;
+    }
+    return std::make_unique<EmbedderAssetMapping>(
+        asset.data, asset.size, asset.user_data, asset.asset_free_callback);
+  }
+
+  bool operator==(const AssetResolver& other) const override {
+    const EmbedderAssetResolver* other_resolver =
+        other.as_embedder_asset_resolver();
+    if (!other_resolver) {
+      return false;
+    }
+    return user_data_ == other_resolver->user_data_ &&
+           find_asset_callback_ == other_resolver->find_asset_callback_ &&
+           destruction_callback_ == other_resolver->destruction_callback_;
+  }
+
+ private:
+  void* user_data_;
+  FlutterFindAssetCallback find_asset_callback_;
+  VoidCallback destruction_callback_;
+
+  FML_DISALLOW_COPY_AND_ASSIGN(EmbedderAssetResolver);
+};
+
+}  // namespace flutter
+
 FlutterEngineResult FlutterEngineRun(size_t version,
                                      const FlutterRendererConfig* config,
                                      const FlutterProjectArgs* args,
@@ -2215,10 +2345,18 @@ FlutterEngineResult FlutterEngineInitialize(size_t version,
                               "The Flutter project arguments were missing.");
   }
 
-  if (SAFE_ACCESS(args, assets_path, nullptr) == nullptr) {
+  const char* assets_path = SAFE_ACCESS(args, assets_path, nullptr);
+  const FlutterAssetResolver* asset_resolver =
+      SAFE_ACCESS(args, asset_resolver, nullptr);
+  if (assets_path == nullptr && asset_resolver == nullptr) {
+    return LOG_EMBEDDER_ERROR(kInvalidArguments,
+                              "Flutter project arguments must specify "
+                              "assets_path or asset_resolver.");
+  }
+  if (asset_resolver != nullptr &&
+      SAFE_ACCESS(asset_resolver, find_asset_callback, nullptr) == nullptr) {
     return LOG_EMBEDDER_ERROR(
-        kInvalidArguments,
-        "The assets path in the Flutter project arguments was missing.");
+        kInvalidArguments, "Asset resolver must specify find_asset_callback.");
   }
 
   if (SAFE_ACCESS(args, main_path__unused__, nullptr) != nullptr) {
@@ -2282,7 +2420,7 @@ FlutterEngineResult FlutterEngineInitialize(size_t version,
   }
 
   settings.icu_data_path = icu_data_path;
-  settings.assets_path = args->assets_path;
+  settings.assets_path = assets_path != nullptr ? assets_path : "";
   settings.leak_vm = !SAFE_ACCESS(args, shutdown_dart_vm_when_done, false);
   settings.old_gen_heap_size = SAFE_ACCESS(args, dart_old_gen_heap_size, -1);
   settings.enable_wide_gamut = SAFE_ACCESS(args, enable_wide_gamut, false);
@@ -2292,7 +2430,7 @@ FlutterEngineResult FlutterEngineInitialize(size_t version,
     const std::string kApplicationKernelSnapshotFileName = "kernel_blob.bin";
     std::string application_kernel_path = fml::paths::JoinPaths(
         {settings.assets_path, kApplicationKernelSnapshotFileName});
-    if (!fml::IsFile(application_kernel_path)) {
+    if (asset_resolver == nullptr && !fml::IsFile(application_kernel_path)) {
       return LOG_EMBEDDER_ERROR(
           kInvalidArguments,
           "Not running in AOT mode but could not resolve the kernel binary.");
@@ -2643,8 +2781,45 @@ FlutterEngineResult FlutterEngineInitialize(size_t version,
     }
   };
 
-  auto run_configuration =
-      flutter::RunConfiguration::InferFromSettings(settings);
+  flutter::EmbedderAssetResolver* embedder_asset_resolver = nullptr;
+  std::shared_ptr<flutter::AssetManager> asset_manager;
+  std::weak_ptr<flutter::AssetManager> weak_asset_manager;
+  if (asset_resolver != nullptr) {
+    asset_manager = std::make_shared<flutter::AssetManager>();
+    auto resolver =
+        std::make_unique<flutter::EmbedderAssetResolver>(asset_resolver);
+    if (!resolver->IsValid()) {
+      resolver->DisarmDestructionCallback();
+      return LOG_EMBEDDER_ERROR(kInvalidArguments,
+                                "Asset resolver was invalid.");
+    }
+    embedder_asset_resolver = resolver.get();
+    asset_manager->PushBack(std::move(resolver));
+    weak_asset_manager = asset_manager;
+    // Use weak pointer in case settings.leak_vm is set.
+    settings.vmservice_kernel =
+        [weak_asset_manager]() -> std::unique_ptr<fml::Mapping> {
+      if (auto manager = weak_asset_manager.lock()) {
+        return manager->GetAsMapping("vmservice_snapshot.dill");
+      }
+      return nullptr;
+    };
+  }
+
+  fml::ScopedCleanupClosure cleanup_asset_resolver([&]() {
+    if (embedder_asset_resolver != nullptr) {
+      embedder_asset_resolver->DisarmDestructionCallback();
+    }
+#if !SLIMPELLER
+    if (auto manager = weak_asset_manager.lock()) {
+      flutter::PersistentCache::ClearAssetManager(manager);
+    }
+#endif
+  });
+
+  auto run_configuration = flutter::RunConfiguration::InferFromSettings(
+      settings, nullptr, flutter::IsolateLaunchType::kNewGroup,
+      std::move(asset_manager));
 
   if (SAFE_ACCESS(args, custom_dart_entrypoint, nullptr) != nullptr) {
     auto dart_entrypoint = std::string{args->custom_dart_entrypoint};
@@ -2687,6 +2862,8 @@ FlutterEngineResult FlutterEngineInitialize(size_t version,
       on_create_rasterizer,                 //
       std::move(external_texture_resolver)  //
   );
+
+  cleanup_asset_resolver.Release();
 
   // Release the ownership of the embedder engine to the caller.
   *engine_out = reinterpret_cast<FLUTTER_API_SYMBOL(FlutterEngine)>(

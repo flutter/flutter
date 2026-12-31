@@ -145,6 +145,10 @@ struct Settings {
   MappingCallback vmservice_snapshot_data;
   MappingCallback vmservice_snapshot_instr;
 
+  // Callback returning a mapping for the VM service isolate kernel binary
+  // (used in JIT mode and checked before filesystem search paths).
+  MappingCallback vmservice_kernel;
+
   std::string application_kernel_asset;       // deprecated
   std::string application_kernel_list_asset;  // deprecated
   MappingsCallback application_kernels;
