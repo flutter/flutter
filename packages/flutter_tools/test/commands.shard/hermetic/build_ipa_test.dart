@@ -8,6 +8,7 @@ import 'package:args/command_runner.dart';
 import 'package:file/memory.dart';
 import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/logger.dart';
+import 'package:flutter_tools/src/base/os.dart';
 import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/base/version.dart';
 import 'package:flutter_tools/src/build_system/build_system.dart';
@@ -64,10 +65,11 @@ class FakePlistUtils extends Fake implements PlistParser {
   final fileContents = <String, Map<String, Object>>{};
 
   @override
-  T? getValueFromFile<T>(String plistFilePath, String key) {
-    final Map<String, Object>? plistFile = fileContents[plistFilePath];
-    return plistFile == null ? null : plistFile[key] as T?;
-  }
+  Map<String, Object> parseFile(String plistFilePath) =>
+      fileContents[plistFilePath] ?? const <String, Object>{};
+
+  @override
+  T? getValueFromFile<T>(String plistFilePath, String key) => parseFile(plistFilePath)[key] as T?;
 }
 
 void main() {
@@ -137,6 +139,7 @@ void main() {
   }
 
   BuildCommand createBuildCommand({
+    OperatingSystemUtils? osUtils,
     Platform? platform,
     XcodeProjectInterpreter? xcodeProjectInterpreter,
   }) {
@@ -154,7 +157,7 @@ void main() {
       fileSystemUtils: FileSystemUtils(fileSystem: fileSystem, platform: targetPlatform),
       flutterVersion: FakeFlutterVersion(),
       logger: logger,
-      osUtils: FakeOperatingSystemUtils(),
+      osUtils: osUtils ?? FakeOperatingSystemUtils(),
       platform: targetPlatform,
       plistParser: plistUtils,
       processManager: fakeProcessManager,
@@ -863,6 +866,7 @@ void main() {
   test('ipa build invokes xcode build export archive when passed plist', () async {
     final String outputPath = fileSystem.path.relative(fileSystem.path.join('build', 'ios', 'ipa'));
     final File exportOptions = fileSystem.file('ExportOptions.plist')..createSync();
+    plistUtils.fileContents[exportOptions.path] = <String, String>{'destination': 'export'};
     final BuildCommand command = createBuildCommand();
     fakeProcessManager.addCommands(<FakeCommand>[
       setUpFakeXcodeBuildHandler(),
@@ -882,6 +886,42 @@ void main() {
         ),
       ),
     );
+    expect(fakeProcessManager, hasNoRemainingExpectations);
+  });
+
+  test('ipa build reports a direct upload without a local IPA directory', () async {
+    final File exportOptions = fileSystem.file('/ExportOptions.plist')..createSync();
+    plistUtils.fileContents[exportOptions.path] = <String, String>{
+      'method': 'app-store',
+      'destination': 'upload',
+    };
+    createMinimalMockProjectFiles();
+    fakeProcessManager.addCommands(<FakeCommand>[
+      const FakeCommand(
+        command: <String>['chmod', '755', '/ios/Flutter/flutter_export_environment.sh'],
+      ),
+      setUpFakeXcodeBuildHandler(
+        onRun: (_) =>
+            fileSystem.directory('/build/ios/archive/Runner.xcarchive').createSync(recursive: true),
+      ),
+      exportArchiveCommand(exportOptionsPlist: exportOptions.path),
+    ]);
+    final BuildCommand command = createBuildCommand(
+      osUtils: OperatingSystemUtils(
+        fileSystem: fileSystem,
+        logger: logger,
+        platform: macosPlatform,
+        processManager: fakeProcessManager,
+      )..hostPlatformOverride = HostPlatform.darwin_arm64,
+    );
+
+    await createTestCommandRunner(command)
+        .run(<String>['build', 'ipa', '--no-pub', '--export-options-plist', exportOptions.path]);
+
+    expect(fileSystem.directory('/build/ios/ipa').existsSync(), isFalse);
+    expect(logger.statusText, contains('Uploaded IPA to App Store Connect'));
+    expect(logger.statusText, isNot(contains('Built IPA to')));
+    expect(logger.statusText, isNot(contains('To upload to the App Store')));
     expect(fakeProcessManager, hasNoRemainingExpectations);
   });
 
