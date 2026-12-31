@@ -111,12 +111,22 @@ source_set("libcxx") {
   }
 }
 
+# Kept in a config so these flags come after //build/config/compiler:optimize's
+# cflags_cc (GN emits target-local cflags_cc before configs).
+config("libcxx_nolto_flags") {
+  cflags_cc = [
+    "-fno-lto",
+    "-fno-whole-program-vtables",
+    "-fno-virtual-function-elimination",
+  ]
+}
+
 source_set("libcxx_nolto") {
   visibility = [ ":*" ]
 
   sources = [ "src/new.cpp" ]
 
-  cflags_cc = [ "-fno-lto" ]
+  configs += [ ":libcxx_nolto_flags" ]
 
   deps = [ "//flutter/third_party/libcxxabi" ]
 
