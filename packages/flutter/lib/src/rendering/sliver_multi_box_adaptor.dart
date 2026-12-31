@@ -413,6 +413,46 @@ abstract class RenderSliverMultiBoxAdaptor extends RenderSliver
     _keepAliveBucket.values.forEach(visitor);
   }
 
+  /// Visits the children in the order of their index, with the children that
+  /// are kept alive at the place of their index and not at the end.
+  ///
+  /// The order is reversed if the children are laid out from the bottom to
+  /// the top, as in a vertical scroll view that is reversed.
+  @override
+  void visitChildrenInReadingOrder(RenderObjectVisitor visitor) {
+    // Known only after layout. Before that, the order of the index is used.
+    final bool reversed =
+        geometry != null &&
+        applyGrowthDirectionToAxisDirection(
+              constraints.axisDirection,
+              constraints.growthDirection,
+            ) ==
+            AxisDirection.up;
+    if (_keepAliveBucket.isEmpty && !reversed) {
+      super.visitChildren(visitor);
+      return;
+    }
+    // The children of the child list are in the order of their index. The
+    // kept-alive children are sorted, and the two are merged.
+    final List<int> keptAlive = _keepAliveBucket.keys.toList()..sort();
+    final children = <RenderBox>[];
+    var nextKeptAlive = 0;
+    for (RenderBox? child = firstChild; child != null; child = childAfter(child)) {
+      final int? index = (child.parentData! as SliverMultiBoxAdaptorParentData).index;
+      while (index != null &&
+          nextKeptAlive < keptAlive.length &&
+          keptAlive[nextKeptAlive] < index) {
+        children.add(_keepAliveBucket[keptAlive[nextKeptAlive]]!);
+        nextKeptAlive += 1;
+      }
+      children.add(child);
+    }
+    for (; nextKeptAlive < keptAlive.length; nextKeptAlive += 1) {
+      children.add(_keepAliveBucket[keptAlive[nextKeptAlive]]!);
+    }
+    (reversed ? children.reversed : children).forEach(visitor);
+  }
+
   @override
   void visitChildrenForSemantics(RenderObjectVisitor visitor) {
     super.visitChildren(visitor);
