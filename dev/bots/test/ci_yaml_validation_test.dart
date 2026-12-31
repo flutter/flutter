@@ -7,10 +7,12 @@ library;
 
 import 'dart:io' as io;
 
+import 'package:flutter_devicelab/framework/bazel_tasks.dart';
 import 'package:path/path.dart' as p;
 import 'package:source_span/source_span.dart';
 import 'package:yaml/yaml.dart';
 
+import '../devicelab_bazel.dart';
 import './common.dart';
 
 void main() {
@@ -125,6 +127,30 @@ void main() {
             );
           });
         }
+      });
+    }
+  });
+
+  // A devicelab task whose Bazel test is on trial runs in the checkout after
+  // a test that failed (dev/devicelab's kBazelTasksOnTrial): the step of its
+  // Linux builder, the one that runs the test, has to hold both.
+  group('devicelab tasks whose Bazel test is on trial', () {
+    final _CiYaml ciYaml = _CiYaml.parse(p.join(flutterRoot, '.ci.yaml'));
+
+    for (final String task in kBazelTasksOnTrial) {
+      test('Linux $task gives its step the time of the test and of the task', () {
+        final _CiYamlTarget target = ciYaml.targets.singleWhere(
+          (_CiYamlTarget target) => target.name == 'Linux $task',
+        );
+        printOnFailure(target.span.message('One or more errors occurred validating'));
+        expect(target.properties['task_name'], task);
+        expect(
+          int.parse(target.properties['test_timeout_secs'] as String? ?? '0'),
+          greaterThanOrEqualTo(kDevicelabTrialStepSeconds),
+          reason:
+              'test_timeout_secs: the recipe ends the step after 30 minutes otherwise, '
+              'and the test may take ${kDevicelabTrialTestTimeout ~/ 60} of them before the task.',
+        );
       });
     }
   });

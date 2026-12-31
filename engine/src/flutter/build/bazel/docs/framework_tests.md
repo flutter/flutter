@@ -1051,8 +1051,41 @@ engine_dependency_proxy_test reads the Maven repository the Gradle plugin
 takes the engine from, and expects the storage's: it is a test of the
 prebuilt engine alone.
 
-CI does not run the tasks this way: the recipe runs the runner in the
-checkout, as before.
+The runner hands a task to Bazel itself when the task is one of
+`kBazelTasks` (lib/framework/bazel_tasks.dart; the BUILD file may declare
+more tests than that list names, and a task that is not named runs in the
+checkout on its builder as it did): on a Linux bot
+`dart bin/test_runner.dart test -t <task>` -- the recipe's command,
+unchanged -- starts dev/bots' devicelab_bazel.dart, which runs
+`bazelisk test //dev/devicelab:<task>` as a shard runs its tests
+(bazel.dart: bazelisk, the Bazel home, the prebuilt engine, a bot's
+options, the machine's `JAVA_HOME` and `ANDROID_HOME` handed on, a Gradle
+home under Bazel's own) with the test's output as it comes. The recipe
+reads the runner's word on flakiness (`flaky: true`) among the last ten
+lines of its step's output, and Bazel's summary comes after the test's:
+so the script says the runner's line again as its own last line. Off a
+bot the runner hands a task over when told to (`--bazel`): a person's
+`test -t` on a workstation stays what it was. `--no-bazel` runs the task
+in the checkout on a bot too, and so does a run with a device, a local
+engine or arguments for the task.
+
 The runner's results file (`--results-file`, which the recipe passes) is
-not written by such a test: the runner asks git for the commit it records
-in it, and the facsimile is no git repository.
+the outer run's to write. It records the checkout's commit, which the
+runner asks git for, and the facsimile is no checkout: so the runner
+inside the test leaves the task's result among the test's outputs
+(`--task-result-file`; task_result.json), and devicelab_bazel.dart makes
+the results file of it as the runner would have. A test that left no task
+result -- it did not run, or ended before its runner had one -- fails the
+run and writes no results file.
+
+A task's test starts on its builder on trial (`kBazelTasksOnTrial`). A
+bot's run of such a task whose test fails -- the task in it, the build
+before it, or Bazel itself -- goes on to run the task in the checkout, and
+that run is the task's result: the trial fails the builder only where the
+task in the checkout fails. Both runs have to fit in the builder's step,
+which the recipe ends after 30 minutes unless .ci.yaml says otherwise: a
+test on trial gets twenty minutes (`--test_timeout`), and its builder's
+step 45 (`test_timeout_secs`; dev/bots' ci_yaml_validation_test holds
+.ci.yaml to it). A run that says `--bazel` is no trial: it wants the
+test's result. A task leaves the trial when its test has passed on its
+builder.

@@ -42,7 +42,11 @@ Such a test is a devicelab run and is tagged as one:
 
 The runner's results file (`--results-file`, which the recipe passes) is
 not written here: the runner asks git for the commit it records, and the
-facsimile is no git repository.
+facsimile is no git repository. The test leaves the task's result among its
+outputs instead (the runner's `--task-result-file`), and the run that
+started the test makes the results file of it: dev/devicelab's runner hands
+a task that has a test to Bazel (lib/framework/bazel_tasks.dart, through
+dev/bots' devicelab_bazel.dart), in the checkout, where git answers.
 """
 
 load(":flutter_tool_test.bzl", "flutter_tool_facsimile_test")
@@ -56,6 +60,10 @@ _TAGS = [
     "no-remote-exec",
     "resources:memory:10240",
 ]
+
+# The file a task's test leaves the task's result in, among its outputs
+# (dev/bots' devicelab_bazel.dart reads it by this name).
+TASK_RESULT_FILE = "task_result.json"
 
 def devicelab_task_commands(task):
     """The commands of a task's run: the devicelab recipe's own.
@@ -72,7 +80,13 @@ def devicelab_task_commands(task):
         # The workspace's packages, resolved from the facsimile's pub cache:
         # the runner is a program of a workspace member.
         "flutter pub get",
-        "dart bin/test_runner.dart test -t %s" % task,
+        # The runner, as the recipe starts it -- and told two things a run
+        # inside a test needs: not to hand the task to Bazel again, and to
+        # leave the task's result among the test's outputs, for the run that
+        # started the test (dev/bots' devicelab_bazel.dart) to make the
+        # results file of. The runner cannot write that file here: it asks
+        # git for the commit it records, and the facsimile is no checkout.
+        "dart bin/test_runner.dart test --no-bazel -t %s --task-result-file \"$TEST_UNDECLARED_OUTPUTS_DIR/%s\"" % (task, TASK_RESULT_FILE),
     ]
 
 def devicelab_task_tags(tags = []):

@@ -5,24 +5,30 @@
 """Unit tests of devicelab_task.bzl: a task's commands and its tags."""
 
 load("@bazel_skylib//lib:unittest.bzl", "asserts", "unittest")
-load(":devicelab_task.bzl", "devicelab_task_commands", "devicelab_task_tags")
+load(":devicelab_task.bzl", "TASK_RESULT_FILE", "devicelab_task_commands", "devicelab_task_tags")
 
 def _commands_test_impl(ctx):
     env = unittest.begin(ctx)
 
     # The recipe's two commands, in its order: the packages, then the
-    # runner with the task by name -- and no results file, which the runner
-    # cannot write without git.
+    # runner with the task by name. The runner is told not to hand the task
+    # to Bazel again, and to leave the task's result among the test's
+    # outputs -- and not to write its results file, which it cannot without
+    # git.
     asserts.equals(
         env,
         [
             "flutter pub get",
-            "dart bin/test_runner.dart test -t gradle_plugin_light_apk_test",
+            "dart bin/test_runner.dart test --no-bazel -t gradle_plugin_light_apk_test --task-result-file \"$TEST_UNDECLARED_OUTPUTS_DIR/task_result.json\"",
         ],
         devicelab_task_commands("gradle_plugin_light_apk_test"),
     )
+    asserts.equals(env, "task_result.json", TASK_RESULT_FILE)
     for command in devicelab_task_commands("build_aar_module_test"):
         asserts.false(env, "--results-file" in command, command)
+    runner = devicelab_task_commands("build_aar_module_test")[-1]
+    asserts.true(env, " --no-bazel " in runner, runner)
+    asserts.true(env, " -t build_aar_module_test " in runner, runner)
     return unittest.end(env)
 
 _commands_test = unittest.make(_commands_test_impl)

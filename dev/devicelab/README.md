@@ -93,6 +93,25 @@ By default, DeviceLab tests have an automatic retry logic built in. Any failing 
 ../../bin/cache/dart-sdk/bin/dart bin/test_runner.dart test --exit -t {NAME_OF_TEST}
 ```
 
+### Running a test under Bazel
+
+Some tests that need no device have a Bazel test (`//dev/devicelab:{NAME_OF_TEST}`,
+declared in `BUILD.bazel`). On a Linux bot the runner runs that test in
+place of the task, for the tests listed in `lib/framework/bazel_tasks.dart`.
+To do the same on a Linux workstation, pass `--bazel`:
+
+```sh
+../../bin/cache/dart-sdk/bin/dart bin/test_runner.dart test --bazel -t {NAME_OF_TEST}
+```
+
+The test runs on the prebuilt engine in `bin/cache`, with the Android SDK
+and the JDK that `ANDROID_HOME` and `JAVA_HOME` name. `--no-bazel` runs the
+task in the checkout on a bot too.
+
+A test starts on its bot on trial (`kBazelTasksOnTrial` in the same file):
+when it fails there, the task runs in the checkout after it, and that run
+is the task's result. A run with `--bazel` is no trial.
+
 ### Running tests against a local engine build
 
 To run device lab tests against a local engine build, pass the appropriate

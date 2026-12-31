@@ -37,6 +37,10 @@ dart_package_tests(
     # The Dart SDK, which run_test, runner_test and build_test_task_test run
     # on the package's scripts as ../../bin/cache/dart-sdk/bin/dart.
     cache = {HOST_DART_SDK + "//:dart": "dart-sdk"},
+    # bazel_tasks_test holds the tasks the runner hands to Bazel
+    # (lib/framework/bazel_tasks.dart) to the ones this file declares as
+    # tests, below: it reads the file.
+    data = ["BUILD.bazel"],
     # runner_test starts thirty of those VMs at once and gives each a minute
     # to report (a regression test of a shutdown race): the machine's CPUs,
     # not a remote worker's two.

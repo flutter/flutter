@@ -2,7 +2,12 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:flutter_devicelab/framework/runner.dart';
+import 'package:flutter_devicelab/framework/task_result.dart';
+import 'package:path/path.dart' as path;
 import 'package:vm_service/vm_service.dart';
 
 import 'common.dart';
@@ -37,6 +42,65 @@ void main() {
       expect(printLog.length, 2);
       expect(printLog[0], 'Consistently failed across all 3 executions.');
       expect(printLog[1], 'flaky: false');
+    });
+
+    group('with a task result file', () {
+      late Directory directory;
+      late File file;
+
+      setUp(() {
+        directory = Directory.systemTemp.createTempSync('devicelab_runner_test.');
+        file = File(path.join(directory.path, 'task_result.json'));
+      });
+
+      tearDown(() {
+        directory.deleteSync(recursive: true);
+      });
+
+      TaskResult written() {
+        return TaskResult.fromJson(json.decode(file.readAsStringSync()) as Map<String, dynamic>);
+      }
+
+      test('writes the result of a task that succeeds.', () async {
+        printLog = <String>[];
+        await runTasks(
+          <String>['smoke_test_success'],
+          isolateParams: isolateParams,
+          print: print,
+          logs: printLog,
+          taskResultPath: file.path,
+        );
+        expect(printLog, <String>['Test passed on first attempt.', 'flaky: false']);
+        expect(written().succeeded, isTrue);
+      });
+
+      test('writes the result of a task that fails every time: the last one.', () async {
+        printLog = <String>[];
+        // What an earlier attempt left is not what stands at the end.
+        file.writeAsStringSync('an earlier attempt');
+        await runTasks(
+          <String>['smoke_test_failure'],
+          isolateParams: isolateParams,
+          print: print,
+          logs: printLog,
+          taskResultPath: file.path,
+        );
+        expect(printLog, <String>['Consistently failed across all 3 executions.', 'flaky: false']);
+        final TaskResult result = written();
+        expect(result.failed, isTrue);
+        expect(result.message, 'Failed');
+      });
+
+      test('writes none without the path.', () async {
+        printLog = <String>[];
+        await runTasks(
+          <String>['smoke_test_success'],
+          isolateParams: isolateParams,
+          print: print,
+          logs: printLog,
+        );
+        expect(directory.listSync(), isEmpty);
+      });
     });
 
     test('Ensures task results are received before task process shuts down.', () async {

@@ -2,12 +2,26 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+import 'dart:io';
+
 import 'package:args/command_runner.dart';
 
+import '../framework/bazel_tasks.dart';
 import '../framework/runner.dart';
 
 class TestCommand extends Command<void> {
   TestCommand() {
+    argParser.addFlag(
+      'bazel',
+      defaultsTo: null,
+      help:
+          'Run a task that has a Bazel test (//dev/devicelab:<task>) as that\n'
+          'test, on a Linux host; --no-bazel runs it in this checkout. On by\n'
+          'default on a LUCI bot, off anywhere else. A run with a device, a\n'
+          'local engine, task arguments, an emulator, --silent or --exit is\n'
+          'always in this checkout. On a bot, a task whose test is on trial\n'
+          'runs in this checkout after a test that failed.',
+    );
     argParser.addOption(
       'task',
       abbr: 't',
@@ -83,6 +97,13 @@ class TestCommand extends Command<void> {
       'silent',
       help: 'Suppresses standard output and only print standard error output.',
     );
+    argParser.addOption(
+      'task-result-file',
+      help:
+          '[Flutter infrastructure] File path for the result the task\n'
+          'reported, as JSON. A run inside a Bazel test writes it for the\n'
+          'run that started the test, which writes the results file.',
+    );
     argParser.addFlag('use-emulator', help: 'Use an emulator instead of a device to run tests.');
   }
 
@@ -98,8 +119,47 @@ class TestCommand extends Command<void> {
     // Prepend '--' to convert args to options when passed to task
     final List<String> taskArgs = taskArgsRaw.map((String taskArg) => '--$taskArg').toList();
     print(taskArgs);
+    final task = argResults!['task'] as String;
+    final bool silent = (argResults!['silent'] as bool?) ?? false;
+    final bool useEmulator = (argResults!['use-emulator'] as bool?) ?? false;
+    final exitOnFirstTestFailure = argResults!['exit'] as bool;
+    final asked = argResults!['bazel'] as bool?;
+    if (handsTaskToBazel(
+      task,
+      asked: asked,
+      plain:
+          taskArgs.isEmpty &&
+          !silent &&
+          !useEmulator &&
+          !exitOnFirstTestFailure &&
+          argResults!['device-id'] == null &&
+          argResults!['local-engine'] == null &&
+          argResults!['local-engine-host'] == null &&
+          argResults!['local-engine-src-path'] == null &&
+          argResults!['task-result-file'] == null,
+      isLinux: Platform.isLinux,
+      environment: Platform.environment,
+    )) {
+      final bool trial = isBazelTrial(task, asked: asked);
+      final int bazelExitCode = await runTaskUnderBazel(
+        task,
+        trial: trial,
+        resultsPath: argResults!['results-file'] as String?,
+        luciBuilder: argResults!['luci-builder'] as String?,
+        gitBranch: argResults!['git-branch'] as String?,
+      );
+      if (bazelExitCode == 0 || !trial) {
+        exitCode = bazelExitCode;
+        return;
+      }
+      // The test is on trial (kBazelTasksOnTrial): the task itself decides.
+      print(
+        '$task failed as its Bazel test (exit code $bazelExitCode). The test is on trial: '
+        'the task runs in this checkout now, and that run is its result.',
+      );
+    }
     await runTasks(
-      <String>[argResults!['task'] as String],
+      <String>[task],
       deviceId: argResults!['device-id'] as String?,
       gitBranch: argResults!['git-branch'] as String?,
       localEngine: argResults!['local-engine'] as String?,
@@ -107,10 +167,11 @@ class TestCommand extends Command<void> {
       localEngineSrcPath: argResults!['local-engine-src-path'] as String?,
       luciBuilder: argResults!['luci-builder'] as String?,
       resultsPath: argResults!['results-file'] as String?,
-      silent: (argResults!['silent'] as bool?) ?? false,
-      useEmulator: (argResults!['use-emulator'] as bool?) ?? false,
+      taskResultPath: argResults!['task-result-file'] as String?,
+      silent: silent,
+      useEmulator: useEmulator,
       taskArgs: taskArgs,
-      exitOnFirstTestFailure: argResults!['exit'] as bool,
+      exitOnFirstTestFailure: exitOnFirstTestFailure,
     );
   }
 }
