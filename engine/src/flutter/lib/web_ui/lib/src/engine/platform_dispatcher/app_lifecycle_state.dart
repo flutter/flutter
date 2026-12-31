@@ -75,6 +75,11 @@ class _BrowserAppLifecycleState extends AppLifecycleState {
     _subscriptions
       ..add(_viewManager.onViewCreated.listen(_onViewCountChanged))
       ..add(_viewManager.onViewDisposed.listen(_onViewCountChanged));
+    // The page may already be hidden, e.g. when it is loaded in a background
+    // tab. No 'visibilitychange' event fires in that case until it is shown.
+    if (domDocument.visibilityState == 'hidden') {
+      onAppLifecycleStateChange(ui.AppLifecycleState.hidden);
+    }
   }
 
   @override
@@ -107,6 +112,8 @@ class _BrowserAppLifecycleState extends AppLifecycleState {
   void _onViewCountChanged(int _) {
     if (_viewManager.views.isEmpty) {
       onAppLifecycleStateChange(ui.AppLifecycleState.detached);
+    } else if (domDocument.visibilityState == 'hidden') {
+      onAppLifecycleStateChange(ui.AppLifecycleState.hidden);
     } else {
       onAppLifecycleStateChange(ui.AppLifecycleState.resumed);
     }
