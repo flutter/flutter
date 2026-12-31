@@ -21,6 +21,19 @@ TEST_F(DartVMTest, SimpleInitialization) {
   ASSERT_TRUE(vm);
 }
 
+TEST_F(DartVMTest, ServiceProtocolDisabledInRelease) {
+  ASSERT_FALSE(DartVMRef::IsInstanceRunning());
+  auto vm = DartVMRef::Create(CreateSettingsForFixture());
+  ASSERT_TRUE(vm);
+#if FLUTTER_RELEASE
+  EXPECT_EQ(vm->GetServiceProtocol(), nullptr);
+  EXPECT_EQ(DartVMRef::GetServiceProtocol(), nullptr);
+#else
+  EXPECT_NE(vm->GetServiceProtocol(), nullptr);
+  EXPECT_EQ(DartVMRef::GetServiceProtocol(), vm->GetServiceProtocol());
+#endif
+}
+
 TEST_F(DartVMTest, SimpleIsolateNameServer) {
   ASSERT_FALSE(DartVMRef::IsInstanceRunning());
   auto vm = DartVMRef::Create(CreateSettingsForFixture());

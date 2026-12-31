@@ -2,6 +2,8 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+#if !FLUTTER_RELEASE
+
 #define RAPIDJSON_HAS_STDSTRING 1
 
 #include "flutter/runtime/service_protocol.h"
@@ -292,3 +294,5 @@ bool ServiceProtocol::HandleListViewsMethod(
 }
 
 }  // namespace flutter
+
+#endif  // !FLUTTER_RELEASE

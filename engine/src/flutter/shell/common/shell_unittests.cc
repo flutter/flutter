@@ -2505,6 +2505,9 @@ TEST_F(ShellTest, CanRegisterImageDecoders) {
 }
 
 TEST_F(ShellTest, OnServiceProtocolGetSkSLsWorks) {
+#if FLUTTER_RELEASE
+  GTEST_SKIP() << "Service protocol is disabled in release builds.";
+#else
   fml::ScopedTemporaryDirectory base_dir;
   ASSERT_TRUE(base_dir.fd().is_valid());
   PersistentCache::SetCacheDirectoryPath(base_dir.path());
@@ -2556,6 +2559,7 @@ TEST_F(ShellTest, OnServiceProtocolGetSkSLsWorks) {
                           (expected_json2 == buffer.GetString());
   ASSERT_TRUE(json_is_expected) << buffer.GetString() << " is not equal to "
                                 << expected_json1 << " or " << expected_json2;
+#endif  // FLUTTER_RELEASE
 }
 
 TEST_F(ShellTest, RasterizerScreenshot) {
@@ -2670,6 +2674,9 @@ TEST_F(ShellTest, RasterizerMakeImpellerSnapshotDoesNotGenerateMipmaps) {
 }
 
 TEST_F(ShellTest, OnServiceProtocolEstimateRasterCacheMemoryWorks) {
+#if FLUTTER_RELEASE
+  GTEST_SKIP() << "Service protocol is disabled in release builds.";
+#else
   Settings settings = CreateSettingsForFixture();
   std::unique_ptr<Shell> shell = CreateShell(settings);
 
@@ -2772,6 +2779,7 @@ TEST_F(ShellTest, OnServiceProtocolEstimateRasterCacheMemoryWorks) {
   ASSERT_EQ(actual_json, expected_json);
 
   DestroyShell(std::move(shell));
+#endif  // FLUTTER_RELEASE
 }
 
 // TODO(https://github.com/flutter/flutter/issues/100273): Disabled due to
@@ -3046,6 +3054,9 @@ TEST_F(ShellTest, IgnoresMetricsUpdateToInvalidView) {
 }
 
 TEST_F(ShellTest, OnServiceProtocolSetAssetBundlePathWorks) {
+#if FLUTTER_RELEASE
+  GTEST_SKIP() << "Service protocol is disabled in release builds.";
+#else
   Settings settings = CreateSettingsForFixture();
   std::unique_ptr<Shell> shell = CreateShell(settings);
   RunConfiguration configuration =
@@ -3089,6 +3100,7 @@ TEST_F(ShellTest, OnServiceProtocolSetAssetBundlePathWorks) {
   ASSERT_TRUE(can_access_resource);
 
   DestroyShell(std::move(shell));
+#endif  // FLUTTER_RELEASE
 }
 
 TEST_F(ShellTest, EngineRootIsolateLaunchesDontTakeVMDataSettings) {

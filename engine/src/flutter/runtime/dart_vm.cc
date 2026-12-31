@@ -272,8 +272,10 @@ DartVM::DartVM(const std::shared_ptr<const DartVMData>& vm_data,
           [runner = concurrent_message_loop_->GetTaskRunner()](
               const fml::closure& work) { runner->PostTask(work); }),
       vm_data_(vm_data),
-      isolate_name_server_(std::move(isolate_name_server)),
-      service_protocol_(std::make_shared<ServiceProtocol>()) {
+#if !FLUTTER_RELEASE
+      service_protocol_(std::make_shared<ServiceProtocol>()),
+#endif  // !FLUTTER_RELEASE
+      isolate_name_server_(std::move(isolate_name_server)) {
   TRACE_EVENT0("flutter", "DartVMInitializer");
 
   gVMLaunchCount++;
@@ -284,7 +286,9 @@ DartVM::DartVM(const std::shared_ptr<const DartVMData>& vm_data,
 
   FML_DCHECK(vm_data_);
   FML_DCHECK(isolate_name_server_);
+#if !FLUTTER_RELEASE
   FML_DCHECK(service_protocol_);
+#endif  // !FLUTTER_RELEASE
 
   if (!dart::bin::Platform::Initialize(false)) {
     FML_LOG(FATAL) << "Dart platform-specific initialization failed";
@@ -513,7 +517,11 @@ const Settings& DartVM::GetSettings() const {
 }
 
 std::shared_ptr<ServiceProtocol> DartVM::GetServiceProtocol() const {
+#if !FLUTTER_RELEASE
   return service_protocol_;
+#else   // !FLUTTER_RELEASE
+  return nullptr;
+#endif  // !FLUTTER_RELEASE
 }
 
 std::shared_ptr<IsolateNameServer> DartVM::GetIsolateNameServer() const {
