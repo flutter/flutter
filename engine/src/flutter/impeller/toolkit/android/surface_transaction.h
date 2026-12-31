@@ -5,6 +5,7 @@
 #ifndef FLUTTER_IMPELLER_TOOLKIT_ANDROID_SURFACE_TRANSACTION_H_
 #define FLUTTER_IMPELLER_TOOLKIT_ANDROID_SURFACE_TRANSACTION_H_
 
+#include <cstdint>
 #include <functional>
 #include <map>
 
@@ -22,6 +23,8 @@ class HardwareBuffer;
 /// created by the flutter engine or was borrowed from Java for platform
 /// interop.
 struct WrappedSurfaceTransaction {
+  using PublishCallback = std::function<bool(uint64_t cancel_handle)>;
+
   ASurfaceTransaction* tx = nullptr;
 
   /// Whether this SurfaceTransaction was created by the engine or imported from
@@ -29,8 +32,14 @@ struct WrappedSurfaceTransaction {
   bool owned = true;
 
   /// Invoked after all native writes into a borrowed (non-owned) transaction
-  /// have completed, to hand the transaction back to Java for application.
-  std::function<void()> publish_callback;
+  /// have completed, to hand the transaction back to Java for application along
+  /// with a non-zero handle that Java can pass to
+  /// `SurfaceTransaction::CancelUnapplied` if the transaction is discarded
+  /// without ever being applied. Returns `true` if Java accepted the
+  /// transaction, or `false` if publication failed (in which case
+  /// `SurfaceTransaction::Apply` retires the handle without invoking
+  /// `on_cancel` and returns `false`).
+  PublishCallback publish_callback;
 
   bool operator==(const WrappedSurfaceTransaction& other) const {
     return other.tx == tx;
@@ -59,7 +68,46 @@ class SurfaceTransaction {
   ///
   static bool IsAvailableOnPlatform();
 
+  using OnCommitCallback = std::function<void()>;
+  using OnCancelCallback = std::function<void()>;
+  using PublishCallback = WrappedSurfaceTransaction::PublishCallback;
+
+  //----------------------------------------------------------------------------
+  /// @brief      Retires a borrowed transaction's pending completion entry when
+  ///             Java discards the transaction without applying it to
+  ///             SurfaceFlinger. Invokes the `OnCancelCallback` passed to
+  ///             `Apply` (if any) at most once and frees the registered state
+  ///             so a dropped transaction cannot leak. Safe to call with 0 or
+  ///             a handle that was already completed or canceled.
+  ///
+  /// @note       Thread safe.
+  ///
+  static void CancelUnapplied(uint64_t handle);
+
+  //----------------------------------------------------------------------------
+  /// @brief      Unregisters a pending borrowed transaction handle without
+  ///             invoking either its completion or cancellation callback. Used
+  ///             when the owning swapchain tears down so registry entries
+  ///             cannot outlive a lost window draw, while late callbacks become
+  ///             safe no-ops.
+  ///
+  /// @note       Thread safe.
+  ///
+  static void RetirePendingHandle(uint64_t handle);
+
   SurfaceTransaction();
+
+  //----------------------------------------------------------------------------
+  /// @brief      Creates a natively owned transaction with an optional commit
+  ///             callback invoked via `ASurfaceTransaction_setOnCommit` once
+  ///             SurfaceFlinger has committed the applied transaction.
+  ///
+  ///             If the transaction cannot be created, is destroyed without
+  ///             being applied, or `ASurfaceTransaction_setOnCommit` is
+  ///             unavailable (API < 31), the callback is destroyed without
+  ///             being invoked so any RAII guard it holds can clean up.
+  ///
+  explicit SurfaceTransaction(OnCommitCallback on_commit_callback);
 
   ~SurfaceTransaction();
 
@@ -72,14 +120,18 @@ class SurfaceTransaction {
   ///
   /// @param[in]  transaction       The borrowed transaction.
   /// @param[in]  publish_callback  Invoked from `Apply` once all native writes
-  ///                               into the transaction have completed. This
-  ///                               is the point at which it is safe for Java to
-  ///                               merge, apply, or close the transaction.
+  ///                               into the transaction have completed, passing
+  ///                               the cancellation handle registered for this
+  ///                               transaction. This is the point at which it
+  ///                               is safe for Java to merge, apply, or close
+  ///                               the transaction.
   ///
   SurfaceTransaction(ASurfaceTransaction* transaction,
-                     std::function<void()> publish_callback);
+                     PublishCallback publish_callback);
 
   bool IsValid() const;
+
+  bool IsOwned() const;
 
   //----------------------------------------------------------------------------
   /// @brief      Encodes that the updated contents of a surface control are
@@ -127,13 +179,23 @@ class SurfaceTransaction {
   ///             call to apply. It is not necessary to wait for transaction
   ///             completion to collect the transaction handle.
   ///
-  /// @param[in]  callback  The callback
+  /// @param[in]  callback          The callback invoked when SurfaceFlinger
+  ///                               completes an applied transaction.
+  /// @param[in]  on_cancel         Optional callback invoked instead of
+  ///                               `callback` if a borrowed transaction is
+  ///                               discarded unapplied via `CancelUnapplied`.
+  /// @param[out] out_cancel_handle Optional output receiving the registered
+  ///                               token for a borrowed transaction (0 for
+  ///                               owned transactions).
   ///
-  /// @return     `true` if the surface transaction was applied. `true` does not
-  ///             indicate the application was completed however. Only the
-  ///             invocation of the callback denotes transaction completion.
+  /// @return     `true` if the surface transaction was applied (or published
+  ///             for borrowed transactions). `true` does not indicate the
+  ///             application was completed however. Only the invocation of the
+  ///             callback denotes transaction completion.
   ///
-  [[nodiscard]] bool Apply(OnCompleteCallback callback = nullptr);
+  [[nodiscard]] bool Apply(OnCompleteCallback callback = nullptr,
+                           OnCancelCallback on_cancel = nullptr,
+                           uint64_t* out_cancel_handle = nullptr);
 
   //----------------------------------------------------------------------------
   /// @brief      Set the new parent control of the given control. If the new
@@ -165,6 +227,7 @@ class SurfaceTransaction {
 
   fml::UniqueObject<WrappedSurfaceTransaction, UniqueASurfaceTransactionTraits>
       transaction_;
+  OnCommitCallback on_commit_callback_;
 };
 
 }  // namespace impeller::android

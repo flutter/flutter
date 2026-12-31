@@ -133,9 +133,11 @@ class PlatformViewAndroidJNIImpl final : public PlatformViewAndroidJNI {
 
   // New Platform View Support.
   ASurfaceTransaction* createTransaction(
-      std::function<void()>& out_publish_callback) override;
+      std::function<bool(uint64_t)>& out_publish_callback) override;
 
-  void sealFrameTransactions() override;
+  int64_t sealFrameTransactions() override;
+
+  void discardPendingTransactions() override;
 
   void swapTransaction() override;
 
@@ -159,7 +161,11 @@ class PlatformViewAndroidJNIImpl final : public PlatformViewAndroidJNI {
 
   void hideOverlaySurface2() override;
 
+  bool onBeginFrame2(bool wait_for_direct_commit, int64_t frame_id) override;
+
   void onEndFrame2() override;
+
+  void onDirectTransactionsCommitted() override;
 
   void MaybeResizeSurfaceView(int32_t width, int32_t height) const override;
 

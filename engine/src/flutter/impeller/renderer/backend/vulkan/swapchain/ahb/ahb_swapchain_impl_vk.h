@@ -8,6 +8,7 @@
 #include <atomic>
 #include <cstdint>
 #include <memory>
+#include <unordered_map>
 #include <vector>
 
 #include "flutter/fml/closure.h"
@@ -136,17 +137,35 @@ class AHBSwapchainImplVK final
   std::shared_ptr<AHBTexturePoolVK> pool_;
   std::shared_ptr<SwapchainTransientsVK> transients_;
 
-  // Guards `currently_displayed_texture_`, `last_completed_present_id_`, and
-  // `in_flight_textures_`.
+  struct PendingBorrowedPresent {
+    uint64_t registry_handle = 0;
+    fml::UniqueFD cancel_fence;
+    bool requires_fence_on_cancel = false;
+  };
+
+  // Guards `currently_displayed_texture_`, `last_completed_present_id_`,
+  // `in_flight_textures_`, and `pending_borrowed_presents_`.
   Mutex currently_displayed_texture_mutex_;
   std::shared_ptr<AHBTextureSourceVK> currently_displayed_texture_
       IPLR_GUARDED_BY(currently_displayed_texture_mutex_);
   // Only written while holding currently_displayed_texture_mutex_ (so it stays
-  // consistent with currently_displayed_texture_). Atomic so the raster thread
-  // can read it in AcquireNextDrawable without the lock.
-  std::atomic<uint64_t> last_completed_present_id_ = 0;
+  // consistent with currently_displayed_texture_).
+  uint64_t last_completed_present_id_
+      IPLR_GUARDED_BY(currently_displayed_texture_mutex_) = 0;
   std::vector<std::shared_ptr<AHBTextureSourceVK>> in_flight_textures_
       IPLR_GUARDED_BY(currently_displayed_texture_mutex_);
+  // Owned cancellation state for pending borrowed transactions, keyed by
+  // `present_id`. Keeping the duplicated acquire fence and registry handle here
+  // ensures swapchain destruction closes all FDs and unregisters all pending
+  // tokens immediately if a window tears down before applyTransactionOnDraw
+  // commits.
+  std::unordered_map<uint64_t, PendingBorrowedPresent>
+      pending_borrowed_presents_
+          IPLR_GUARDED_BY(currently_displayed_texture_mutex_);
+  // Counts presents whose SurfaceTransaction has neither completed nor been
+  // canceled. Read on the raster thread in AcquireNextDrawable without taking
+  // the lock.
+  std::atomic<uint64_t> outstanding_presents_{0};
 
   std::vector<std::unique_ptr<AHBFrameSynchronizerVK>> frame_data_;
   size_t frame_index_ = 0;
@@ -180,6 +199,10 @@ class AHBSwapchainImplVK final
   void OnTextureUpdatedOnSurfaceControl(
       const std::weak_ptr<AHBTextureSourceVK>& weak_texture,
       ASurfaceTransactionStats* stats,
+      uint64_t present_id);
+
+  void OnTexturePresentationCanceled(
+      const std::weak_ptr<AHBTextureSourceVK>& weak_texture,
       uint64_t present_id);
 };
 

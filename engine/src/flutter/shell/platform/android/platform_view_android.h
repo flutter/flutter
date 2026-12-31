@@ -8,6 +8,7 @@
 #include <atomic>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -17,6 +18,7 @@
 #include "flutter/shell/common/platform_view.h"
 #include "flutter/shell/common/snapshot_surface_producer.h"
 #include "flutter/shell/platform/android/context/android_context.h"
+#include "flutter/shell/platform/android/external_view_embedder/surface_transaction_router.h"
 #include "flutter/shell/platform/android/jni/platform_view_android_jni.h"
 #include "flutter/shell/platform/android/platform_message_handler_android.h"
 #include "flutter/shell/platform/android/platform_view_android_delegate/platform_view_android_delegate.h"
@@ -28,9 +30,11 @@ namespace flutter {
 
 class AndroidSurfaceFactoryImpl : public AndroidSurfaceFactory {
  public:
-  AndroidSurfaceFactoryImpl(const std::shared_ptr<AndroidContext>& context,
-                            bool enable_impeller,
-                            bool lazy_shader_mode);
+  AndroidSurfaceFactoryImpl(
+      const std::shared_ptr<AndroidContext>& context,
+      std::shared_ptr<SurfaceTransactionRouter> transaction_router,
+      bool enable_impeller,
+      bool lazy_shader_mode);
 
   ~AndroidSurfaceFactoryImpl() override;
 
@@ -38,6 +42,7 @@ class AndroidSurfaceFactoryImpl : public AndroidSurfaceFactory {
 
  private:
   const std::shared_ptr<AndroidContext>& android_context_;
+  const std::shared_ptr<SurfaceTransactionRouter> transaction_router_;
   const bool enable_impeller_;
   const bool lazy_shader_mode_;
 };
@@ -132,12 +137,41 @@ class PlatformViewAndroid final : public PlatformView {
   /// @brief Whether the SurfaceControl based swapchain is enabled and active.
   bool IsSurfaceControlEnabled() const;
 
+  //----------------------------------------------------------------------------
+  /// @brief      Called from Java (on the platform thread) once the
+  ///             transaction that PlatformViewsController2 handed to the View
+  ///             hierarchy has been committed by SurfaceFlinger, or once
+  ///             deferred/unapplied frames are dropped without being applied.
+  ///             |count| is the number of platform-routed frames accounted for
+  ///             by that commit or drop (which may be > 1 when deferred frames
+  ///             coalesced in PlatformViewsController2). Until every such frame
+  ///             is reported, subsequent frames keep routing through the
+  ///             platform thread; see |SurfaceTransactionRouter|.
+  ///
+  void OnPlatformFramesCommitted(int32_t count);
+
+  //----------------------------------------------------------------------------
+  /// @brief      Called from Java (on the platform thread) to inform
+  ///             |SurfaceTransactionRouter| whether PlatformViewsController2
+  ///             still has pending overlay reparent or visibility sync work
+  ///             that must run in commitActiveFrame().
+  ///
+  void SetHasPendingOverlaySync(bool pending);
+
+  const std::shared_ptr<SurfaceTransactionRouter>&
+  GetTransactionRouterForTesting() const {
+    return transaction_router_;
+  }
+
   // |PlatformView|
   void SetupImpellerContext() override;
 
  private:
   const std::shared_ptr<PlatformViewAndroidJNI> jni_facade_;
   std::shared_ptr<AndroidContext> android_context_;
+  // Shared by the surfaces created through |surface_factory_| and the HCPP
+  // view embedder; see |SurfaceTransactionRouter|.
+  const std::shared_ptr<SurfaceTransactionRouter> transaction_router_;
   std::shared_ptr<AndroidSurfaceFactoryImpl> surface_factory_;
 
   PlatformViewAndroidDelegate platform_view_android_delegate_;
@@ -150,6 +184,12 @@ class PlatformViewAndroid final : public PlatformView {
   // outlive this object.
   const std::shared_ptr<std::atomic<uint64_t>> surface_generation_ =
       std::make_shared<std::atomic<uint64_t>>(0);
+  // Last non-empty surface size observed on the raster thread for the current
+  // surface generation. Used so NotifyChanged only signals OnSurfaceResized()
+  // when dimensions actually change (Android delivers an initial
+  // surfaceChanged immediately after every surfaceCreated at the same size).
+  const std::shared_ptr<std::optional<DlISize>> last_surface_size_ =
+      std::make_shared<std::optional<DlISize>>();
   bool android_meets_hcpp_criteria_ = false;
 
   // |PlatformView|

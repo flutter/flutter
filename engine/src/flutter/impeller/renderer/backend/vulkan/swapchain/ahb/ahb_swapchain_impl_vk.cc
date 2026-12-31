@@ -4,6 +4,8 @@
 
 #include "impeller/renderer/backend/vulkan/swapchain/ahb/ahb_swapchain_impl_vk.h"
 
+#include <fcntl.h>
+
 #include "fml/closure.h"
 #include "impeller/base/validation.h"
 #include "impeller/renderer/backend/vulkan/command_buffer_vk.h"
@@ -84,6 +86,21 @@ AHBSwapchainImplVK::AHBSwapchainImplVK(
 }
 
 AHBSwapchainImplVK::~AHBSwapchainImplVK() {
+  // Retire any borrowed transaction tokens still pending (for example if a
+  // window tore down after applyTransactionOnDraw before SurfaceFlinger ran
+  // OnComplete) and close their duplicated fence FDs immediately without
+  // prematurely recycling potentially submitted textures.
+  std::unordered_map<uint64_t, PendingBorrowedPresent> pending_to_retire;
+  {
+    Lock lock(currently_displayed_texture_mutex_);
+    pending_to_retire = std::move(pending_borrowed_presents_);
+    pending_borrowed_presents_.clear();
+  }
+  for (const auto& [id, pending] : pending_to_retire) {
+    if (pending.registry_handle != 0) {
+      android::SurfaceTransaction::RetirePendingHandle(pending.registry_handle);
+    }
+  }
   // Ensure that the Vulkan device is idle before member destructors destroy
   // objects that the device may have been using.
   WaitIdle();
@@ -122,11 +139,8 @@ std::unique_ptr<Surface> AHBSwapchainImplVK::AcquireNextDrawable() {
   // If too many presents are still waiting for their transaction to complete
   // (e.g. the display is off), skip the frame instead of allocating another
   // image.
-  const uint64_t last_present_id = next_present_id_ - 1;
-  const uint64_t outstanding_presents =
-      last_present_id -
-      last_completed_present_id_.load(std::memory_order_relaxed);
-  if (outstanding_presents >= kMaxOutstandingPresents) {
+  if (outstanding_presents_.load(std::memory_order_acquire) >=
+      kMaxOutstandingPresents) {
     return nullptr;
   }
 
@@ -205,18 +219,46 @@ bool AHBSwapchainImplVK::Present(
 
   android::SurfaceTransaction transaction =
       (cb_) ? cb_() : impeller::android::SurfaceTransaction();
+  if (!transaction.IsValid()) {
+    VALIDATION_LOG << "Could not create surface transaction for swapchain.";
+    return false;
+  }
+  std::optional<fml::UniqueFD> exported_fence = present_ready->ExportFD();
+  if (!exported_fence.has_value()) {
+    // Vulkan failed to export the sync FD (distinct from returning -1 on
+    // VK_SUCCESS for an already-signaled semaphore). Do not hand an unfenced
+    // buffer to SurfaceFlinger while GPU writes may still be in flight.
+    VALIDATION_LOG << "Could not export acquire fence for swapchain present.";
+    return false;
+  }
+  fml::UniqueFD acquire_fence = std::move(*exported_fence);
+  const bool is_borrowed = !transaction.IsOwned();
+  const bool requires_fence_on_cancel = acquire_fence.is_valid();
+  fml::UniqueFD cancel_fence;
+  if (is_borrowed && acquire_fence.is_valid()) {
+    cancel_fence.reset(::fcntl(acquire_fence.get(), F_DUPFD_CLOEXEC, 0));
+  }
   if (!transaction.SetContents(control.get(),               //
                                texture->GetBackingStore(),  //
-                               present_ready->CreateFD()    //
+                               std::move(acquire_fence)     //
                                )) {
     VALIDATION_LOG << "Could not set swapchain image contents on the surface "
                       "control.";
     return false;
   }
   const uint64_t present_id = next_present_id_++;
+  outstanding_presents_.fetch_add(1, std::memory_order_acq_rel);
   {
     Lock lock(currently_displayed_texture_mutex_);
     in_flight_textures_.push_back(texture);
+    if (is_borrowed) {
+      pending_borrowed_presents_.emplace(
+          present_id, PendingBorrowedPresent{
+                          /*registry_handle=*/0,
+                          /*cancel_fence=*/std::move(cancel_fence),
+                          /*requires_fence_on_cancel=*/requires_fence_on_cancel,
+                      });
+    }
   }
   // Only capture a weak reference to `AHBTextureSourceVK` (the transaction
   // already retains the underlying AHardwareBuffer via `SetContents`) so
@@ -224,19 +266,53 @@ bool AHBSwapchainImplVK::Present(
   // past swapchain teardown. A narrow pre-existing race remains if the binder
   // thread promotes `weak` right before `AHBSwapchainVK` drops its last
   // reference to `this`.
-  const bool applied =
-      transaction.Apply([present_id, weak = weak_from_this(),
-                         weak_texture = std::weak_ptr<AHBTextureSourceVK>(
-                             texture)](ASurfaceTransactionStats* stats) {
+  auto weak_texture = std::weak_ptr<AHBTextureSourceVK>(texture);
+  android::SurfaceTransaction::OnCancelCallback on_cancel;
+  if (is_borrowed) {
+    on_cancel = [weak = weak_from_this(), weak_texture, present_id]() {
+      auto thiz = weak.lock();
+      if (!thiz) {
+        return;
+      }
+      thiz->OnTexturePresentationCanceled(weak_texture, present_id);
+    };
+  }
+  uint64_t registry_handle = 0;
+  const bool applied = transaction.Apply(
+      [present_id, weak = weak_from_this(),
+       weak_texture](ASurfaceTransactionStats* stats) {
         auto thiz = weak.lock();
         if (!thiz) {
           return;
         }
         thiz->OnTextureUpdatedOnSurfaceControl(weak_texture, stats, present_id);
-      });
+      },
+      std::move(on_cancel), is_borrowed ? &registry_handle : nullptr);
   if (!applied) {
+    outstanding_presents_.fetch_sub(1, std::memory_order_acq_rel);
+    fml::UniqueFD render_ready_fence;
+    bool requires_fence = false;
+    {
+      Lock lock(currently_displayed_texture_mutex_);
+      std::erase(in_flight_textures_, texture);
+      if (is_borrowed) {
+        auto it = pending_borrowed_presents_.find(present_id);
+        if (it != pending_borrowed_presents_.end()) {
+          render_ready_fence = std::move(it->second.cancel_fence);
+          requires_fence = it->second.requires_fence_on_cancel;
+          pending_borrowed_presents_.erase(it);
+        }
+      }
+    }
+    if (is_borrowed && (!requires_fence || render_ready_fence.is_valid())) {
+      pool_->Push(texture, std::move(render_ready_fence));
+    }
+  } else if (is_borrowed && registry_handle != 0) {
     Lock lock(currently_displayed_texture_mutex_);
-    std::erase(in_flight_textures_, texture);
+    auto it = pending_borrowed_presents_.find(present_id);
+    if (it != pending_borrowed_presents_.end()) {
+      it->second.registry_handle = registry_handle;
+    }
   }
   return applied;
 }
@@ -379,15 +455,15 @@ void AHBSwapchainImplVK::OnTextureUpdatedOnSurfaceControl(
     const std::weak_ptr<AHBTextureSourceVK>& weak_texture,
     ASurfaceTransactionStats* stats,
     uint64_t present_id) {
+  outstanding_presents_.fetch_sub(1, std::memory_order_acq_rel);
   auto texture = weak_texture.lock();
-  if (!texture) {
-    return;
-  }
-
   auto control = surface_control_.lock();
-  if (!control) {
+  if (!texture || !control) {
     Lock lock(currently_displayed_texture_mutex_);
-    std::erase(in_flight_textures_, texture);
+    pending_borrowed_presents_.erase(present_id);
+    if (texture) {
+      std::erase(in_flight_textures_, texture);
+    }
     return;
   }
 
@@ -411,10 +487,10 @@ void AHBSwapchainImplVK::OnTextureUpdatedOnSurfaceControl(
   std::shared_ptr<AHBTextureSourceVK> texture_to_recycle;
   {
     Lock lock(currently_displayed_texture_mutex_);
+    pending_borrowed_presents_.erase(present_id);
     std::erase(in_flight_textures_, texture);
-    if (present_id >
-        last_completed_present_id_.load(std::memory_order_relaxed)) {
-      last_completed_present_id_.store(present_id, std::memory_order_relaxed);
+    if (present_id > last_completed_present_id_) {
+      last_completed_present_id_ = present_id;
       texture_to_recycle = std::move(currently_displayed_texture_);
       currently_displayed_texture_ = std::move(texture);
     } else {
@@ -422,6 +498,37 @@ void AHBSwapchainImplVK::OnTextureUpdatedOnSurfaceControl(
     }
   }
   pool_->Push(std::move(texture_to_recycle), std::move(render_ready_fence));
+}
+
+void AHBSwapchainImplVK::OnTexturePresentationCanceled(
+    const std::weak_ptr<AHBTextureSourceVK>& weak_texture,
+    uint64_t present_id) {
+  outstanding_presents_.fetch_sub(1, std::memory_order_acq_rel);
+  fml::UniqueFD render_ready_fence;
+  bool requires_fence = false;
+  auto texture = weak_texture.lock();
+  {
+    Lock lock(currently_displayed_texture_mutex_);
+    auto it = pending_borrowed_presents_.find(present_id);
+    if (it != pending_borrowed_presents_.end()) {
+      render_ready_fence = std::move(it->second.cancel_fence);
+      requires_fence = it->second.requires_fence_on_cancel;
+      pending_borrowed_presents_.erase(it);
+    }
+    if (texture) {
+      std::erase(in_flight_textures_, texture);
+    }
+  }
+  if (!texture) {
+    return;
+  }
+  // If exporting or duplicating the GPU present-ready fence failed, drop the
+  // texture instead of recycling it without a fence (which could risk a GPU
+  // WAW hazard while the prior submission is still writing to it).
+  if (requires_fence && !render_ready_fence.is_valid()) {
+    return;
+  }
+  pool_->Push(std::move(texture), std::move(render_ready_fence));
 }
 
 }  // namespace impeller

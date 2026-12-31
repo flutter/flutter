@@ -6,12 +6,14 @@
 #define FLUTTER_SHELL_PLATFORM_ANDROID_EXTERNAL_VIEW_EMBEDDER_EXTERNAL_VIEW_EMBEDDER_2_H_
 
 #include <memory>
+#include <optional>
 #include <unordered_map>
 
 #include "flutter/common/task_runners.h"
 #include "flutter/flow/embedded_views.h"
 #include "flutter/shell/platform/android/context/android_context.h"
 #include "flutter/shell/platform/android/external_view_embedder/surface_pool.h"
+#include "flutter/shell/platform/android/external_view_embedder/surface_transaction_router.h"
 #include "flutter/shell/platform/android/jni/platform_view_android_jni.h"
 #include "flutter/shell/platform/android/surface/android_surface.h"
 #include "third_party/abseil-cpp/absl/container/flat_hash_set.h"
@@ -37,6 +39,7 @@ class AndroidExternalViewEmbedder2 final : public ExternalViewEmbedder {
       const AndroidContext& android_context,
       std::shared_ptr<PlatformViewAndroidJNI> jni_facade,
       std::shared_ptr<AndroidSurfaceFactory> surface_factory,
+      std::shared_ptr<SurfaceTransactionRouter> transaction_router,
       const TaskRunners& task_runners);
 
   // |ExternalViewEmbedder|
@@ -111,6 +114,12 @@ class AndroidExternalViewEmbedder2 final : public ExternalViewEmbedder {
   // Holds surfaces. Allows to recycle surfaces or allocate new ones.
   const std::unique_ptr<SurfacePool> surface_pool_;
 
+  // Selects, per frame, whether swapchain transactions are applied by the
+  // raster thread or routed through the platform thread, and tracks the
+  // platform-routed frames that SurfaceFlinger has not committed yet. Shared
+  // with the surfaces created by |surface_factory_|.
+  const std::shared_ptr<SurfaceTransactionRouter> transaction_router_;
+
   // The task runners.
   const TaskRunners task_runners_;
 
@@ -150,6 +159,29 @@ class AndroidExternalViewEmbedder2 final : public ExternalViewEmbedder {
 
   // The set of platform views that were visible in the last frame.
   absl::flat_hash_set<int64_t> views_visible_last_frame_;
+
+  // The size of the root canvas on the last submitted frame, used to detect
+  // surface resizes that require ViewRootImpl BLAST synchronization.
+  // Written on the raster thread in |SubmitFlutterView|, and reset in
+  // |DestroySurfaces| (called from |Shell::OnPlatformViewDestroyed| on the
+  // platform thread after the |Rasterizer::Teardown| latch completes, so no
+  // |SubmitFlutterView| can race it).
+  std::optional<DlISize> last_submitted_frame_size_;
+
+  // A content-size resize recorded in |PrepareFlutterView| to be delivered
+  // inside the matching frame's platform task (between |onBeginFrame2| and
+  // |swapTransaction|) so View layout changes stay gated behind the direct
+  // commit drain barrier and synchronized with the resized buffer.
+  // Accessed only on the raster thread.
+  std::optional<DlISize> pending_surface_resize_;
+
+  // Whether |PrepareFlutterView| has ever observed a non-empty frame size.
+  // Distinguishes initial launch (0x0 -> first non-empty size, which posts
+  // MaybeResizeSurfaceView asynchronously so launch stays on Route::kDirect)
+  // from a later collapse-and-restore (non-empty -> 0x0 -> non-empty, which
+  // must stay synchronized via |pending_surface_resize_|).
+  // Accessed only on the raster thread.
+  bool has_prepared_non_empty_frame_ = false;
 
   // Destroys the surfaces created from the surface factory.
   // This method schedules a task on the platform thread, and waits for

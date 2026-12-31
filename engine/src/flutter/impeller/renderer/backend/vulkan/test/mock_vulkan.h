@@ -31,6 +31,10 @@ using DeviceWaitIdleCallback =
 using QueueSubmitCallback =
     std::function<std::remove_pointer_t<PFN_vkQueueSubmit>>;
 
+/// A replacement implementation of `vkGetSemaphoreFdKHR`.
+using GetSemaphoreFdCallback =
+    std::function<std::remove_pointer_t<PFN_vkGetSemaphoreFdKHR>>;
+
 /// A replacement implementation of `vkImportSemaphoreFdKHR`.
 using ImportSemaphoreFdCallback =
     std::function<std::remove_pointer_t<PFN_vkImportSemaphoreFdKHR>>;
@@ -186,6 +190,14 @@ class MockVulkanContextBuilder {
     return *this;
   }
 
+  /// Sets the callback that implements `vkGetSemaphoreFdKHR`. It is only
+  /// called for exports on the thread that built the context.
+  MockVulkanContextBuilder& SetGetSemaphoreFdCallback(
+      GetSemaphoreFdCallback get_semaphore_fd_callback) {
+    get_semaphore_fd_callback_ = std::move(get_semaphore_fd_callback);
+    return *this;
+  }
+
   /// Sets the callback that implements `vkImportSemaphoreFdKHR`. It is only
   /// called for imports on the thread that built the context.
   MockVulkanContextBuilder& SetImportSemaphoreFdCallback(
@@ -227,6 +239,7 @@ class MockVulkanContextBuilder {
   GetPipelineCacheDataCallback get_pipeline_cache_data_callback_;
   DeviceWaitIdleCallback device_wait_idle_callback_;
   QueueSubmitCallback queue_submit_callback_;
+  GetSemaphoreFdCallback get_semaphore_fd_callback_;
   ImportSemaphoreFdCallback import_semaphore_fd_callback_;
   int compression_exhausted_create_image_failures_ = 0;
 };

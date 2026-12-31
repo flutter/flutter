@@ -5,9 +5,11 @@
 #include "flutter/shell/platform/android/external_view_embedder/external_view_embedder_2.h"
 
 #include <cmath>
+#include <utility>
 
 #include "display_list/dl_color.h"
 #include "flow/view_slicer.h"
+#include "flutter/fml/closure.h"
 #include "flutter/fml/logging.h"
 #include "flutter/fml/synchronization/waitable_event.h"
 #include "flutter/fml/trace_event.h"
@@ -39,6 +41,7 @@ AndroidExternalViewEmbedder2::AndroidExternalViewEmbedder2(
     const AndroidContext& android_context,
     std::shared_ptr<PlatformViewAndroidJNI> jni_facade,
     std::shared_ptr<AndroidSurfaceFactory> surface_factory,
+    std::shared_ptr<SurfaceTransactionRouter> transaction_router,
     const TaskRunners& task_runners)
     : ExternalViewEmbedder(),
       android_context_(android_context),
@@ -46,7 +49,10 @@ AndroidExternalViewEmbedder2::AndroidExternalViewEmbedder2(
       surface_factory_(std::move(surface_factory)),
       surface_pool_(
           std::make_unique<SurfacePool>(/*use_new_surface_methods=*/true)),
-      task_runners_(task_runners) {}
+      transaction_router_(std::move(transaction_router)),
+      task_runners_(task_runners) {
+  FML_DCHECK(transaction_router_);
+}
 
 // |ExternalViewEmbedder|
 void AndroidExternalViewEmbedder2::PrerollCompositeEmbeddedView(
@@ -91,24 +97,109 @@ void AndroidExternalViewEmbedder2::SubmitFlutterView(
     GrDirectContext* context,
     const std::shared_ptr<impeller::AiksContext>& aiks_context,
     std::unique_ptr<SurfaceFrame> frame) {
-  TRACE_EVENT0("flutter", "AndroidExternalViewEmbedder2::SubmitFlutterView");
+  const bool frame_size_changed = last_submitted_frame_size_.has_value() &&
+                                  *last_submitted_frame_size_ != frame_size_;
+  const std::optional<DlISize> resize_to_apply =
+      std::exchange(pending_surface_resize_, std::nullopt);
+  const bool surface_resized = transaction_router_->ConsumeSurfaceResized();
+
+  // Read |HasUncommittedPlatformFrames| before |HasPendingOverlaySync| so that
+  // when Java records pending overlay sync before releasing the last
+  // uncommitted platform frame count, this load pair cannot miss both.
+  const bool has_uncommitted_platform_frames =
+      transaction_router_->HasUncommittedPlatformFrames();
+  const bool has_pending_overlay_sync =
+      transaction_router_->HasPendingOverlaySync();
+
+  // A frame mutates View state when it displays or hides platform views,
+  // resizes the FlutterView or root swapchain, or flushes pending overlay
+  // reparent/visibility sync; those frames must reach SurfaceFlinger together
+  // with the View hierarchy draw, which only the platform thread can arrange
+  // (AttachedSurfaceControl.applyTransactionOnDraw).
+  const bool primary_uses_java_transactions =
+      FrameHasPlatformLayers() || !views_visible_last_frame_.empty() ||
+      frame_size_changed || resize_to_apply.has_value() || surface_resized ||
+      has_pending_overlay_sync;
+  // Direct and platform-routed transactions are applied with different apply
+  // tokens, so SurfaceFlinger does not order them against each other. Keep
+  // routing platform -> direct transitions through the platform thread until
+  // Java reports every prior platform frame committed or dropped
+  // (PlatformViewAndroid::OnPlatformFramesCommitted). For direct -> platform
+  // transitions, the posted platform task arms a non-blocking drain check on
+  // |SurfaceTransactionRouter| so Java defers View mutations and the platform
+  // transaction until all prior direct frames have committed; see
+  // |SurfaceTransactionRouter|.
+  const bool uses_java_transactions =
+      primary_uses_java_transactions || has_uncommitted_platform_frames;
+
+  TRACE_EVENT1("flutter", "AndroidExternalViewEmbedder2::SubmitFlutterView",
+               "route", uses_java_transactions ? "platform" : "direct");
+
+  // The route is read by the swapchain of every surface submitted below, so it
+  // is latched for the whole submission rather than consumed per surface.
+  const SurfaceTransactionRouter::Route route =
+      uses_java_transactions ? SurfaceTransactionRouter::Route::kPlatform
+                             : SurfaceTransactionRouter::Route::kDirect;
+  transaction_router_->SetFrameRoute(route);
+  fml::ScopedCleanupClosure restore_transaction_route(
+      [router = transaction_router_]() {
+        router->SetFrameRoute(SurfaceTransactionRouter::Route::kDirect);
+      });
 
   if (!FrameHasPlatformLayers()) {
-    frame->Submit();
-    jni_facade_->sealFrameTransactions();
-    // This task must not use `this`: the embedder may be destroyed before the
-    // platform thread gets to run it.
-    task_runners_.GetPlatformTaskRunner()->PostTask(fml::MakeCopyable(
-        [jni_facade = jni_facade_, overlay_layer_state = overlay_layer_state_,
-         views_visible_last_frame = views_visible_last_frame_]() {
-          HideOverlayLayerIfNeeded(jni_facade.get(), overlay_layer_state.get());
-          for (int64_t view_id : views_visible_last_frame) {
-            jni_facade->hidePlatformView2(view_id);
-          }
+    const bool frame_submitted = frame->Submit();
+    if (frame_submitted) {
+      last_submitted_frame_size_ = frame_size_;
+    }
+    if (uses_java_transactions) {
+      if (!frame_submitted) {
+        // The root surface failed to submit on Route::kPlatform (for example,
+        // createTransaction() returned null or publish failed). Reset any
+        // in-progress pending frame state in Java, restore resize flags, and
+        // keep views_visible_last_frame_ intact so a retry frame still
+        // reconciles View state instead of mutating Views without a matching
+        // buffer.
+        jni_facade_->discardPendingTransactions();
+        if (resize_to_apply.has_value() &&
+            !pending_surface_resize_.has_value()) {
+          pending_surface_resize_ = resize_to_apply;
+        }
+        if (surface_resized) {
+          transaction_router_->OnSurfaceResized();
+        }
+        return;
+      }
+      // Every path that posts a platform task calling swapTransaction() must
+      // call sealFrameTransactions() once to keep the per-frame queue paired
+      // 1:1.
+      const int64_t frame_id = jni_facade_->sealFrameTransactions();
+      transaction_router_->OnPlatformFrameSubmitted();
+      // This task must not use `this`: the embedder may be destroyed before the
+      // platform thread gets to run it.
+      task_runners_.GetPlatformTaskRunner()->PostTask(fml::MakeCopyable(
+          [jni_facade = jni_facade_, overlay_layer_state = overlay_layer_state_,
+           transaction_router = transaction_router_,
+           views_visible_last_frame = views_visible_last_frame_,
+           resize_to_apply, frame_id]() {
+            const bool wait_for_direct_commit =
+                transaction_router->ArmDirectDrainNotificationIfNeeded();
+            if (!jni_facade->onBeginFrame2(wait_for_direct_commit, frame_id)) {
+              return;
+            }
+            if (resize_to_apply.has_value()) {
+              jni_facade->MaybeResizeSurfaceView(resize_to_apply->width,
+                                                 resize_to_apply->height);
+            }
+            HideOverlayLayerIfNeeded(jni_facade.get(),
+                                     overlay_layer_state.get());
+            for (int64_t view_id : views_visible_last_frame) {
+              jni_facade->hidePlatformView2(view_id);
+            }
 
-          jni_facade->swapTransaction();
-          jni_facade->onEndFrame2();
-        }));
+            jni_facade->swapTransaction();
+            jni_facade->onEndFrame2();
+          }));
+    }
     views_visible_last_frame_.clear();
     return;
   }
@@ -177,15 +268,32 @@ void AndroidExternalViewEmbedder2::SubmitFlutterView(
     overlay_canvas->RestoreToCount(restore_count);
   }
   const bool overlay_layer_has_content_this_frame = (overlay_frame != nullptr);
+  bool overlay_submitted = true;
   if (overlay_frame != nullptr) {
     overlay_frame->set_submit_info({.frame_boundary = false});
-    overlay_frame->Submit();
+    overlay_submitted = overlay_frame->Submit();
   }
 
-  frame->Submit();
+  const bool root_submitted = frame->Submit();
+  if (!overlay_submitted || !root_submitted) {
+    // One or both surfaces failed to submit on Route::kPlatform (for example,
+    // createTransaction() returned null). Discard any transaction published by
+    // the surviving surface so it cannot leak into a later frame's batch, and
+    // restore resize flags for the retry frame.
+    jni_facade_->discardPendingTransactions();
+    if (resize_to_apply.has_value() && !pending_surface_resize_.has_value()) {
+      pending_surface_resize_ = resize_to_apply;
+    }
+    if (surface_resized) {
+      transaction_router_->OnSurfaceResized();
+    }
+    return;
+  }
+  last_submitted_frame_size_ = frame_size_;
   // Every path that posts a platform task calling swapTransaction() must call
   // sealFrameTransactions() once to keep the per-frame queue paired 1:1.
-  jni_facade_->sealFrameTransactions();
+  const int64_t frame_id = jni_facade_->sealFrameTransactions();
+  transaction_router_->OnPlatformFrameSubmitted();
   // This task must not use `this`: the embedder may be destroyed before the
   // platform thread gets to run it.
   task_runners_.GetPlatformTaskRunner()->PostTask(fml::MakeCopyable(
@@ -194,7 +302,18 @@ void AndroidExternalViewEmbedder2::SubmitFlutterView(
        slices = std::move(slices_),
        views_visible_last_frame = views_visible_last_frame_,
        overlay_layer_state = overlay_layer_state_,
-       overlay_layer_has_content_this_frame]() mutable -> void {
+       transaction_router = transaction_router_,
+       overlay_layer_has_content_this_frame, resize_to_apply,
+       frame_id]() mutable -> void {
+        const bool wait_for_direct_commit =
+            transaction_router->ArmDirectDrainNotificationIfNeeded();
+        if (!jni_facade->onBeginFrame2(wait_for_direct_commit, frame_id)) {
+          return;
+        }
+        if (resize_to_apply.has_value()) {
+          jni_facade->MaybeResizeSurfaceView(resize_to_apply->width,
+                                             resize_to_apply->height);
+        }
         if (overlay_layer_has_content_this_frame) {
           ShowOverlayLayerIfNeeded(jni_facade.get(), overlay_layer_state.get());
         } else {
@@ -269,13 +388,25 @@ void AndroidExternalViewEmbedder2::PrepareFlutterView(
   // The singular overlay surface is persistent, so it is resized in place by
   // |SurfacePool::GetLayer| rather than destroyed and recreated here.
   if (frame_size_ != frame_size) {
-    // This should not block to prevent deadlocks with
-    // setViewportMetrics.
-    task_runners_.GetPlatformTaskRunner()->PostTask(fml::MakeCopyable(
-        [jni_facade = jni_facade_, frame_size = frame_size]() {
-          jni_facade->MaybeResizeSurfaceView(frame_size.width,
-                                             frame_size.height);
-        }));
+    if (!has_prepared_non_empty_frame_ && !frame_size.IsEmpty()) {
+      // On initial launch (before any non-empty frame has been prepared) there
+      // is no previous buffer on screen to keep in sync with; deliver the
+      // resize callback asynchronously without forcing the first frame onto
+      // Route::kPlatform.
+      task_runners_.GetPlatformTaskRunner()->PostTask([jni_facade = jni_facade_,
+                                                       frame_size]() {
+        jni_facade->MaybeResizeSurfaceView(frame_size.width, frame_size.height);
+      });
+    } else {
+      // Record subsequent size changes (including collapse/restore through
+      // 0x0) so |SubmitFlutterView| delivers |MaybeResizeSurfaceView| inside
+      // the frame's platform task (gated by |onBeginFrame2| and synchronized
+      // with the resized buffer).
+      pending_surface_resize_ = frame_size;
+    }
+  }
+  if (!frame_size.IsEmpty()) {
+    has_prepared_non_empty_frame_ = true;
   }
   surface_pool_->SetFrameSize(frame_size);
 
@@ -305,6 +436,16 @@ void AndroidExternalViewEmbedder2::Teardown() {
 
 // |ExternalViewEmbedder|
 void AndroidExternalViewEmbedder2::DestroySurfaces() {
+  last_submitted_frame_size_ = std::nullopt;
+  // Discard any stale root-swapchain resize signal from the torn-down surface.
+  transaction_router_->ConsumeSurfaceResized();
+  // |transaction_router_| is intentionally left alone: frames deferred in
+  // PlatformViewsController2's queuedFrame are reported when detachFromView()
+  // drops them, and frames already handed to ViewRootImpl may still commit on
+  // a subsequent traversal; resetting the count could let a direct frame
+  // overtake a still-pending ViewRootImpl transaction. If ViewRootImpl is torn
+  // down without applying that transaction, the router degrades fail-safely to
+  // the platform route.
   if (!surface_pool_->HasLayers() && !surface_pool_->HasJavaOverlay()) {
     return;
   }

@@ -5,6 +5,8 @@
 #ifndef FLUTTER_IMPELLER_RENDERER_BACKEND_VULKAN_SWAPCHAIN_AHB_EXTERNAL_SEMAPHORE_VK_H_
 #define FLUTTER_IMPELLER_RENDERER_BACKEND_VULKAN_SWAPCHAIN_AHB_EXTERNAL_SEMAPHORE_VK_H_
 
+#include <optional>
+
 #include "flutter/fml/unique_fd.h"
 #include "impeller/renderer/backend/vulkan/shared_object_vk.h"
 #include "impeller/renderer/backend/vulkan/vk.h"
@@ -70,6 +72,14 @@ class ExternalSemaphoreVK {
   ///             descriptor.
   ///
   fml::UniqueFD CreateFD() const;
+
+  //----------------------------------------------------------------------------
+  /// @brief      Like `CreateFD`, but distinguishes a Vulkan export failure
+  ///             (`std::nullopt`) from a successful export of an already-
+  ///             signaled semaphore (an engaged optional holding an invalid
+  ///             `fml::UniqueFD`).
+  ///
+  std::optional<fml::UniqueFD> ExportFD() const;
 
   const vk::Semaphore& GetHandle() const;
 

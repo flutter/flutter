@@ -11,6 +11,7 @@ import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
@@ -284,6 +285,127 @@ public class FlutterJNITest {
 
     // --- Verify Results ---
     verify(platformViewsController, times(1)).onEndFrame();
+  }
+
+  @Test
+  @Config(minSdk = API_LEVELS.API_34)
+  public void beginFrame2_callsPlatformViewsController2() {
+    PlatformViewsController2 platformViewsController2 = mock(PlatformViewsController2.class);
+    when(platformViewsController2.onBeginFrame(false, 1L)).thenReturn(true);
+    when(platformViewsController2.onBeginFrame(true, 2L)).thenReturn(false);
+
+    FlutterJNI flutterJNI = new FlutterJNI();
+    flutterJNI.setPlatformViewsController2(platformViewsController2);
+
+    assertTrue(flutterJNI.beginFrame2(false, 1L));
+    assertFalse(flutterJNI.beginFrame2(true, 2L));
+
+    verify(platformViewsController2, times(1)).onBeginFrame(false, 1L);
+    verify(platformViewsController2, times(1)).onBeginFrame(true, 2L);
+  }
+
+  @Test
+  @Config(minSdk = API_LEVELS.API_34)
+  public void onDirectTransactionsCommitted_callsPlatformViewsController2AndNoOpsWhenNull() {
+    FlutterJNI withoutController = new FlutterJNI();
+    withoutController.onDirectTransactionsCommitted();
+
+    PlatformViewsController2 platformViewsController2 = mock(PlatformViewsController2.class);
+    FlutterJNI flutterJNI = new FlutterJNI();
+    flutterJNI.setPlatformViewsController2(platformViewsController2);
+
+    flutterJNI.onDirectTransactionsCommitted();
+
+    verify(platformViewsController2, times(1)).onDirectTransactionsCommitted();
+  }
+
+  @Test
+  public void onEndFrameTransactionCommitted_noOpsWhenDetachedOrNonPositive() {
+    FlutterJNI detachedJNI = new FlutterJNI();
+    // Should not throw or attempt to call native when detached.
+    detachedJNI.onEndFrameTransactionCommitted(1);
+    detachedJNI.onEndFrameTransactionCommitted(0);
+    detachedJNI.onEndFrameTransactionCommitted(-1);
+
+    // Non-positive counts must also no-op even when attached (otherwise calling the unlinked
+    // native method under Robolectric would throw UnsatisfiedLinkError).
+    FlutterJNITester attachedJNI = new FlutterJNITester(true);
+    attachedJNI.onEndFrameTransactionCommitted(0);
+    attachedJNI.onEndFrameTransactionCommitted(-2);
+  }
+
+  @Test
+  public void setHasPendingOverlaySync_noOpsWhenDetached() {
+    FlutterJNI detachedJNI = new FlutterJNI();
+    detachedJNI.setHasPendingOverlaySync(true);
+    detachedJNI.setHasPendingOverlaySync(false);
+  }
+
+  @Test
+  public void cancelUnappliedTransaction_noOpsWhenHandleZeroOrLibraryNotLoaded() {
+    FlutterJNI jni = new FlutterJNI();
+    jni.cancelUnappliedTransaction(0L);
+    jni.cancelUnappliedTransaction(42L);
+  }
+
+  @Test
+  @Config(minSdk = API_LEVELS.API_34)
+  public void publishTransaction_forwardsCancelHandleToPlatformViewsController2() {
+    PlatformViewsController2 platformViewsController2 = mock(PlatformViewsController2.class);
+    FlutterJNI flutterJNI = new FlutterJNI();
+    flutterJNI.setPlatformViewsController2(platformViewsController2);
+    android.view.SurfaceControl.Transaction tx =
+        mock(android.view.SurfaceControl.Transaction.class);
+
+    flutterJNI.publishTransaction(tx, 77L);
+
+    verify(platformViewsController2, times(1)).publishTransaction(tx, 77L);
+  }
+
+  @Test
+  @Config(minSdk = API_LEVELS.API_34)
+  public void frameTransactionLifecycleForwardsFrameIdAndDiscardToPlatformViewsController2() {
+    PlatformViewsController2 platformViewsController2 = mock(PlatformViewsController2.class);
+    when(platformViewsController2.sealFrameTransactions()).thenReturn(9L);
+    when(platformViewsController2.onBeginFrame(true, 9L)).thenReturn(true);
+    when(platformViewsController2.onBeginFrame(false, 8L)).thenReturn(false);
+
+    FlutterJNI flutterJNI = new FlutterJNI();
+    flutterJNI.setPlatformViewsController2(platformViewsController2);
+
+    assertEquals(9L, flutterJNI.sealFrameTransactions());
+    assertTrue(flutterJNI.beginFrame2(/* waitForDirectCommit= */ true, /* frameId= */ 9L));
+    assertFalse(flutterJNI.beginFrame2(/* waitForDirectCommit= */ false, /* frameId= */ 8L));
+    flutterJNI.discardPendingTransactions();
+
+    verify(platformViewsController2, times(1)).sealFrameTransactions();
+    verify(platformViewsController2, times(1)).onBeginFrame(true, 9L);
+    verify(platformViewsController2, times(1)).onBeginFrame(false, 8L);
+    verify(platformViewsController2, times(1)).discardPendingTransactions();
+  }
+
+  @Test
+  @Config(minSdk = API_LEVELS.API_34)
+  public void maybeResizeSurfaceView_defersThroughPlatformViewsController2WhenDeferring() {
+    PlatformViewsController2 controller = mock(PlatformViewsController2.class);
+    FlutterUiResizeListener listener = mock(FlutterUiResizeListener.class);
+    FlutterJNI flutterJNI = new FlutterJNI();
+    flutterJNI.setPlatformViewsController2(controller);
+    flutterJNI.addResizingFlutterUiListener(listener);
+
+    final Runnable[] capturedOp = new Runnable[1];
+    when(controller.deferResizeOperationIfNeeded(any(Runnable.class)))
+        .thenAnswer(
+            invocation -> {
+              capturedOp[0] = invocation.getArgument(0);
+              return true;
+            });
+
+    flutterJNI.maybeResizeSurfaceView(300, 400);
+    verify(listener, never()).resizeEngineView(anyInt(), anyInt());
+
+    capturedOp[0].run();
+    verify(listener, times(1)).resizeEngineView(300, 400);
   }
 
   @Test

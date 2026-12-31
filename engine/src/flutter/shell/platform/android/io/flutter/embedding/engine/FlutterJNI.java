@@ -1518,9 +1518,18 @@ public class FlutterJNI {
   @SuppressWarnings("unused")
   @UiThread
   public void maybeResizeSurfaceView(int width, int height) {
-    for (FlutterUiResizeListener listener : flutterUiResizeListeners) {
-      listener.resizeEngineView(width, height);
+    Runnable resize =
+        () -> {
+          for (FlutterUiResizeListener listener : flutterUiResizeListeners) {
+            listener.resizeEngineView(width, height);
+          }
+        };
+    if (platformViewsController2 != null
+        && Build.VERSION.SDK_INT >= API_LEVELS.API_34
+        && platformViewsController2.deferResizeOperationIfNeeded(resize)) {
+      return;
     }
+    resize.run();
   }
   // ----- End Engine Lifecycle Support ----
 
@@ -1539,27 +1548,39 @@ public class FlutterJNI {
   }
 
   // Called from the raster thread once it is done writing into a transaction returned by
-  // createUnpublishedTransaction. If this throws, the native caller logs the exception and applies
-  // the transaction itself rather than dropping it.
+  // createUnpublishedTransaction. If this throws, the native caller logs the exception and retires
+  // the cancellation handle when dropping the transaction.
   @SuppressWarnings("unused")
   @SuppressLint("NewApi")
-  public void publishTransaction(SurfaceControl.Transaction tx) {
+  public void publishTransaction(SurfaceControl.Transaction tx, long cancelHandle) {
     if (platformViewsController2 == null) {
       throw new IllegalStateException(
           "publishTransaction called without a PlatformViewsController2");
     }
-    platformViewsController2.publishTransaction(tx);
+    platformViewsController2.publishTransaction(tx, cancelHandle);
   }
 
   // Called from the raster thread after the frame's surface submissions have published their
   // transactions and before the corresponding platform-thread task is posted.
   @SuppressWarnings("unused")
   @SuppressLint("NewApi")
-  public void sealFrameTransactions() {
+  public long sealFrameTransactions() {
     if (platformViewsController2 == null) {
       throw new RuntimeException("");
     }
-    platformViewsController2.sealFrameTransactions();
+    return platformViewsController2.sealFrameTransactions();
+  }
+
+  // Called from the raster thread when a platform-routed frame fails to submit cleanly so any
+  // transactions published earlier in that frame are discarded immediately instead of leaking into
+  // a later frame.
+  @SuppressWarnings("unused")
+  @SuppressLint("NewApi")
+  public void discardPendingTransactions() {
+    if (platformViewsController2 == null) {
+      return;
+    }
+    platformViewsController2.discardPendingTransactions();
   }
 
   @SuppressWarnings("unused")
@@ -1575,12 +1596,91 @@ public class FlutterJNI {
   @SuppressWarnings("unused")
   @SuppressLint("NewApi")
   @UiThread
+  public boolean beginFrame2(boolean waitForDirectCommit, long frameId) {
+    if (platformViewsController2 == null) {
+      throw new RuntimeException("beginFrame2 called without a PlatformViewsController2");
+    }
+    return platformViewsController2.onBeginFrame(waitForDirectCommit, frameId);
+  }
+
+  @SuppressWarnings("unused")
+  @SuppressLint("NewApi")
+  @UiThread
   public void endFrame2() {
     if (platformViewsController2 == null) {
       throw new RuntimeException("");
     }
     platformViewsController2.onEndFrame();
   }
+
+  /**
+   * Notifies {@link PlatformViewsController2} that all prior direct-routed swapchain transactions
+   * have been committed by SurfaceFlinger, so any platform-routed frame deferred by {@link
+   * #beginFrame2(boolean, long)} can now apply its View mutations and transaction.
+   */
+  @SuppressWarnings("unused")
+  @SuppressLint("NewApi")
+  @UiThread
+  public void onDirectTransactionsCommitted() {
+    ensureRunningOnMainThread();
+    if (platformViewsController2 == null) {
+      return;
+    }
+    platformViewsController2.onDirectTransactionsCommitted();
+  }
+
+  /**
+   * Reports that {@code count} submitted platform-routed frames have been committed by
+   * SurfaceFlinger, dropped without being applied, or rejected as stale in {@link
+   * #beginFrame2(boolean, long)}.
+   *
+   * <p>Multiple deferred frames may coalesce into a single transaction or be dropped together on
+   * detach, so {@code count} may be greater than 1. The engine keeps routing swapchain frames
+   * through the platform thread until the sum of reported counts matches every submitted platform
+   * frame.
+   */
+  @UiThread
+  public void onEndFrameTransactionCommitted(int count) {
+    ensureRunningOnMainThread();
+    if (count <= 0 || !isAttached()) {
+      // Nothing to report, or the engine was destroyed while the frame was pending.
+      return;
+    }
+    nativeOnEndFrameTransactionCommitted(nativeShellHolderId, count);
+  }
+
+  private native void nativeOnEndFrameTransactionCommitted(long nativeShellHolderId, int count);
+
+  /**
+   * Notifies the engine whether {@link PlatformViewsController2} has pending overlay work (deferred
+   * reparent or visibility re-sync) that must be applied inside a platform-routed frame.
+   */
+  @UiThread
+  public void setHasPendingOverlaySync(boolean pending) {
+    ensureRunningOnMainThread();
+    if (!isAttached()) {
+      return;
+    }
+    nativeSetHasPendingOverlaySync(nativeShellHolderId, pending);
+  }
+
+  private native void nativeSetHasPendingOverlaySync(long nativeShellHolderId, boolean pending);
+
+  /**
+   * Retires a native completion handle registered on a published raster {@link
+   * SurfaceControl.Transaction} that was discarded in Java without being applied to SurfaceFlinger.
+   *
+   * <p>Does not rely on {@link #isAttached()} because pending transactions can be discarded while
+   * the engine is detaching.
+   */
+  public void cancelUnappliedTransaction(long cancelHandle) {
+    if (cancelHandle == 0L || !FlutterJNI.loadLibraryCalled) {
+      return;
+    }
+    nativeCancelUnappliedTransaction(cancelHandle);
+  }
+
+  private native void nativeCancelUnappliedTransaction(long cancelHandle);
 
   // Called from the raster thread (or any thread) to allocate the HCPP overlay SurfaceControl at
   // the requested buffer size in physical pixels.

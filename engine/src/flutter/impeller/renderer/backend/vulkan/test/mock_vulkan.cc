@@ -268,6 +268,7 @@ struct MockVulkanState {
   GetPipelineCacheDataCallback get_pipeline_cache_data_callback;
   DeviceWaitIdleCallback device_wait_idle_callback;
   QueueSubmitCallback queue_submit_callback;
+  GetSemaphoreFdCallback get_semaphore_fd_callback;
   ImportSemaphoreFdCallback import_semaphore_fd_callback;
   // When > 0, the next vkCreateImage for a fixed-rate-compressed image returns
   // VK_ERROR_COMPRESSION_EXHAUSTED_EXT and decrements (models PowerVR).
@@ -1200,6 +1201,10 @@ void vkDestroySemaphore(VkDevice device,
 VkResult vkGetSemaphoreFdKHR(VkDevice device,
                              const VkSemaphoreGetFdInfoKHR* pGetFdInfo,
                              int* pFd) {
+  if (g_mock_vulkan_state && GetMockVulkanState().get_semaphore_fd_callback) {
+    return GetMockVulkanState().get_semaphore_fd_callback(device, pGetFdInfo,
+                                                          pFd);
+  }
   *pFd = -1;
   return VK_SUCCESS;
 }
@@ -1601,6 +1606,7 @@ ContextVK::Settings MockVulkanContextBuilder::PrepareSettings() {
       get_pipeline_cache_data_callback_;
   g_mock_vulkan_state->device_wait_idle_callback = device_wait_idle_callback_;
   g_mock_vulkan_state->queue_submit_callback = queue_submit_callback_;
+  g_mock_vulkan_state->get_semaphore_fd_callback = get_semaphore_fd_callback_;
   g_mock_vulkan_state->import_semaphore_fd_callback =
       import_semaphore_fd_callback_;
   g_mock_vulkan_state->compression_exhausted_create_image_failures =

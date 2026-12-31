@@ -72,9 +72,11 @@ AndroidContext::ContextSettings PlatformViewAndroid::CreateContextSettings(
 
 AndroidSurfaceFactoryImpl::AndroidSurfaceFactoryImpl(
     const std::shared_ptr<AndroidContext>& context,
+    std::shared_ptr<SurfaceTransactionRouter> transaction_router,
     bool enable_impeller,
     bool lazy_shader_mode)
     : android_context_(context),
+      transaction_router_(std::move(transaction_router)),
       enable_impeller_(enable_impeller),
       lazy_shader_mode_(lazy_shader_mode) {}
 
@@ -84,7 +86,8 @@ std::unique_ptr<AndroidSurface> AndroidSurfaceFactoryImpl::CreateSurface() {
   if (android_context_->IsDynamicSelection()) {
     auto cast_ptr = std::static_pointer_cast<AndroidContextDynamicImpeller>(
         android_context_);
-    return std::make_unique<AndroidSurfaceDynamicImpeller>(cast_ptr);
+    return std::make_unique<AndroidSurfaceDynamicImpeller>(cast_ptr,
+                                                           transaction_router_);
   }
   switch (android_context_->RenderingApi()) {
 #if !SLIMPELLER
@@ -99,11 +102,13 @@ std::unique_ptr<AndroidSurface> AndroidSurfaceFactoryImpl::CreateSurface() {
           std::static_pointer_cast<AndroidContextGLImpeller>(android_context_));
     case AndroidRenderingAPI::kImpellerVulkan:
       return std::make_unique<AndroidSurfaceVKImpeller>(
-          std::static_pointer_cast<AndroidContextVKImpeller>(android_context_));
+          std::static_pointer_cast<AndroidContextVKImpeller>(android_context_),
+          transaction_router_);
     case AndroidRenderingAPI::kImpellerAutoselect: {
       auto cast_ptr = std::static_pointer_cast<AndroidContextDynamicImpeller>(
           android_context_);
-      return std::make_unique<AndroidSurfaceDynamicImpeller>(cast_ptr);
+      return std::make_unique<AndroidSurfaceDynamicImpeller>(
+          cast_ptr, transaction_router_);
     }
   }
   FML_UNREACHABLE();
@@ -164,6 +169,14 @@ PlatformViewAndroid::PlatformViewAndroid(
     : PlatformView(delegate, task_runners),
       jni_facade_(jni_facade),
       android_context_(android_context),
+      transaction_router_(std::make_shared<SurfaceTransactionRouter>(
+          SurfaceTransactionRouter::MakePlatformDrainCallback(
+              task_runners.GetPlatformTaskRunner(),
+              [jni_facade]() {
+                if (jni_facade) {
+                  jni_facade->onDirectTransactionsCommitted();
+                }
+              }))),
       platform_view_android_delegate_(jni_facade),
       platform_message_handler_(new PlatformMessageHandlerAndroid(jni_facade)) {
   if (android_context_) {
@@ -171,6 +184,7 @@ PlatformViewAndroid::PlatformViewAndroid(
         << "Could not create surface from invalid Android context.";
     surface_factory_ = std::make_shared<AndroidSurfaceFactoryImpl>(
         android_context_,                                      //
+        transaction_router_,                                   //
         delegate.OnPlatformViewGetSettings().enable_impeller,  //
         delegate.OnPlatformViewGetSettings()
             .impeller_enable_lazy_shader_mode  //
@@ -206,10 +220,17 @@ void PlatformViewAndroid::NotifyCreated(
   // rasterizer on the raster task runner before destroying `platform_view_`.
   PlatformView::NotifyCreatedDeferred(
       [this, generation, native_window = std::move(native_window),
-       jni_facade = jni_facade_]() mutable -> std::unique_ptr<Surface> {
+       jni_facade = jni_facade_,
+       last_surface_size =
+           last_surface_size_]() mutable -> std::unique_ptr<Surface> {
         if (surface_generation_->load() != generation) {
           return nullptr;
         }
+        const DlISize window_size =
+            native_window ? native_window->GetSize() : DlISize();
+        *last_surface_size = window_size.IsEmpty()
+                                 ? std::nullopt
+                                 : std::optional<DlISize>(window_size);
         if (android_surface_) {
           android_surface_->SetNativeWindow(std::move(native_window),
                                             jni_facade);
@@ -230,9 +251,22 @@ void PlatformViewAndroid::NotifySurfaceWindowChanged(
     fml::TaskRunner::RunNowOrPostTask(
         task_runners_.GetRasterTaskRunner(),
         [&latch, surface = android_surface_.get(),
-         native_window = std::move(native_window), jni_facade = jni_facade_]() {
+         native_window = std::move(native_window), jni_facade = jni_facade_,
+         transaction_router = transaction_router_,
+         last_surface_size = last_surface_size_]() {
+          const DlISize window_size =
+              native_window ? native_window->GetSize() : DlISize();
+          const bool size_changed = last_surface_size->has_value() &&
+                                    !window_size.IsEmpty() &&
+                                    **last_surface_size != window_size;
+          *last_surface_size = window_size.IsEmpty()
+                                   ? std::nullopt
+                                   : std::optional<DlISize>(window_size);
           surface->TeardownOnScreenContext();
           surface->SetNativeWindow(native_window, jni_facade);
+          if (size_changed && transaction_router) {
+            transaction_router->OnSurfaceResized();
+          }
           latch.Signal();
         });
     latch.Wait();
@@ -249,7 +283,9 @@ void PlatformViewAndroid::NotifyDestroyed() {
     fml::AutoResetWaitableEvent latch;
     fml::TaskRunner::RunNowOrPostTask(
         task_runners_.GetRasterTaskRunner(),
-        [&latch, surface = android_surface_.get()]() {
+        [&latch, surface = android_surface_.get(),
+         last_surface_size = last_surface_size_]() {
+          *last_surface_size = std::nullopt;
           surface->TeardownOnScreenContext();
           latch.Signal();
         });
@@ -272,11 +308,21 @@ void PlatformViewAndroid::NotifyChanged(const DlISize& size) {
   // the shared generation, which keeps `surface` from being used after that.
   task_runners_.GetRasterTaskRunner()->PostTask(
       [surface = android_surface_.get(),
-       surface_generation = surface_generation_, generation, size]() {
+       surface_generation = surface_generation_,
+       transaction_router = transaction_router_,
+       last_surface_size = last_surface_size_, generation, size]() {
         if (surface_generation->load() != generation) {
           return;
         }
         surface->OnScreenSurfaceResize(size);
+        const bool size_changed =
+            last_surface_size->has_value() && **last_surface_size != size;
+        if (!size.IsEmpty()) {
+          *last_surface_size = size;
+        }
+        if (size_changed && transaction_router) {
+          transaction_router->OnSurfaceResized();
+        }
       });
 }
 
@@ -469,7 +515,7 @@ std::shared_ptr<ExternalViewEmbedder>
 PlatformViewAndroid::CreateExternalViewEmbedder() {
   return std::make_shared<AndroidExternalViewEmbedderWrapper>(
       android_meets_hcpp_criteria_, *android_context_, jni_facade_,
-      surface_factory_, task_runners_);
+      surface_factory_, transaction_router_, task_runners_);
 }
 
 // |PlatformView|
@@ -610,6 +656,14 @@ bool PlatformViewAndroid::IsSurfaceControlEnabled() const {
              AndroidRenderingAPI::kImpellerVulkan &&
          impeller::ContextVK::Cast(*android_context_->GetImpellerContext())
              .GetShouldEnableSurfaceControlSwapchain();
+}
+
+void PlatformViewAndroid::OnPlatformFramesCommitted(int32_t count) {
+  transaction_router_->OnPlatformFramesCommitted(count);
+}
+
+void PlatformViewAndroid::SetHasPendingOverlaySync(bool pending) {
+  transaction_router_->SetHasPendingOverlaySync(pending);
 }
 
 void PlatformViewAndroid::SetupImpellerContext() {

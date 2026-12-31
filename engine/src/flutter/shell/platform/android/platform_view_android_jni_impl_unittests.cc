@@ -22,6 +22,7 @@
 #include "flutter/shell/platform/android/platform_view_android.h"
 #include "flutter/shell/platform/android/platform_view_android_jni_impl.h"
 #include "impeller/toolkit/android/proc_table.h"
+#include "impeller/toolkit/android/surface_transaction.h"
 
 namespace flutter {
 namespace testing {
@@ -152,11 +153,17 @@ TEST_F(PlatformViewAndroidJNIImplTest,
   });
 
   bool publish_called = false;
+  uint64_t received_cancel_handle = 0;
   EXPECT_CALL(mock_env, CallVoidMethodV(kFlutterJniObj, _, _))
       .WillOnce([&](jobject, jmethodID, va_list args) {
-        // publishTransaction must receive the same transaction, while the
-        // global ref is still keeping it alive.
-        EXPECT_EQ(va_arg(args, jobject), kJavaTxObj);
+        // publishTransaction must receive the same transaction and cancel
+        // handle while the global ref is still keeping it alive.
+        va_list args_copy;
+        va_copy(args_copy, args);
+        EXPECT_EQ(va_arg(args_copy, jobject), kJavaTxObj);
+        received_cancel_handle =
+            static_cast<uint64_t>(va_arg(args_copy, jlong));
+        va_end(args_copy);
         EXPECT_TRUE(global_ref_alive);
         publish_called = true;
       });
@@ -164,20 +171,21 @@ TEST_F(PlatformViewAndroidJNIImplTest,
   fml::jni::JavaObjectWeakGlobalRef flutter_jni_ref(&mock_env, kFlutterJniObj);
   PlatformViewAndroidJNIImpl android_jni(flutter_jni_ref);
 
-  std::function<void()> publish_cb;
+  std::function<bool(uint64_t)> publish_cb;
   ASurfaceTransaction* tx = android_jni.createTransaction(publish_cb);
   EXPECT_EQ(tx, kNativeTx);
   ASSERT_NE(publish_cb, nullptr);
   EXPECT_TRUE(global_ref_alive);
   EXPECT_FALSE(publish_called);
 
-  publish_cb();
+  EXPECT_TRUE(publish_cb(/*cancel_handle=*/42u));
   EXPECT_TRUE(publish_called);
+  EXPECT_EQ(received_cancel_handle, 42u);
   EXPECT_FALSE(global_ref_alive);
 }
 
 TEST_F(PlatformViewAndroidJNIImplTest,
-       PublishAppliesNativelyIfFlutterJNIWasCollected) {
+       PublishCancelsUnappliedIfFlutterJNIWasCollected) {
   MockJNIEnvProvider env_provider;
   MockJNIEnv& mock_env = env_provider.env();
 
@@ -188,6 +196,8 @@ TEST_F(PlatformViewAndroidJNIImplTest,
   auto& proc_table = impeller::android::GetMutableProcTable();
   auto* real_from_java = proc_table.ASurfaceTransaction_fromJava.proc;
   auto* real_apply = proc_table.ASurfaceTransaction_apply.proc;
+  auto* real_set_on_complete =
+      proc_table.ASurfaceTransaction_setOnComplete.proc;
   proc_table.ASurfaceTransaction_fromJava.proc =
       [](JNIEnv*, jobject) -> ASurfaceTransaction* {
     return reinterpret_cast<ASurfaceTransaction*>(0x3003);
@@ -197,15 +207,19 @@ TEST_F(PlatformViewAndroidJNIImplTest,
   proc_table.ASurfaceTransaction_apply.proc = [](ASurfaceTransaction* tx) {
     applied_tx = tx;
   };
+  proc_table.ASurfaceTransaction_setOnComplete.proc =
+      [](ASurfaceTransaction*, void*, ASurfaceTransaction_OnComplete) {};
   struct RestoreProcs {
     impeller::android::ProcTable& table;
     decltype(real_from_java) from_java;
     decltype(real_apply) apply;
+    decltype(real_set_on_complete) set_on_complete;
     ~RestoreProcs() {
       table.ASurfaceTransaction_fromJava.proc = from_java;
       table.ASurfaceTransaction_apply.proc = apply;
+      table.ASurfaceTransaction_setOnComplete.proc = set_on_complete;
     }
-  } restore{proc_table, real_from_java, real_apply};
+  } restore{proc_table, real_from_java, real_apply, real_set_on_complete};
 
   // Resolving the weak FlutterJNI ref goes through NewLocalRef. Once
   // `flutter_jni_collected` is set, model the object having been collected.
@@ -230,9 +244,6 @@ TEST_F(PlatformViewAndroidJNIImplTest,
         return obj;
       });
   EXPECT_CALL(mock_env, DeleteGlobalRef(kJavaTxObj)).WillOnce([&](jobject) {
-    // The transaction must be applied before the global ref stops keeping the
-    // Java object (and therefore the native handle) alive.
-    EXPECT_NE(applied_tx, nullptr);
     global_ref_alive = false;
   });
 
@@ -242,20 +253,112 @@ TEST_F(PlatformViewAndroidJNIImplTest,
   fml::jni::JavaObjectWeakGlobalRef flutter_jni_ref(&mock_env, kFlutterJniObj);
   PlatformViewAndroidJNIImpl android_jni(flutter_jni_ref);
 
-  std::function<void()> publish_cb;
+  std::function<bool(uint64_t)> publish_cb;
   ASurfaceTransaction* tx = android_jni.createTransaction(publish_cb);
   ASSERT_NE(tx, nullptr);
   ASSERT_NE(publish_cb, nullptr);
 
   flutter_jni_collected = true;
-  publish_cb();
-  EXPECT_EQ(applied_tx, tx);
+  int cancel_calls = 0;
+  uint64_t out_handle = 999u;
+  impeller::android::SurfaceTransaction wrapped(tx, publish_cb);
+  EXPECT_FALSE(wrapped.Apply(nullptr, [&]() { cancel_calls++; }, &out_handle));
+  // Failed publication returns false and retires the registry handle directly
+  // without invoking on_cancel (avoiding double-accounting in the caller) or
+  // applying an untracked native transaction.
+  EXPECT_EQ(applied_tx, nullptr);
+  EXPECT_EQ(out_handle, 0u);
+  EXPECT_EQ(cancel_calls, 0);
   EXPECT_FALSE(global_ref_alive);
 
-  // A second invocation must not touch the transaction again.
-  applied_tx = nullptr;
-  publish_cb();
+  // A second invocation returns false and does not touch the transaction again.
+  EXPECT_FALSE(publish_cb(0u));
   EXPECT_EQ(applied_tx, nullptr);
+  EXPECT_EQ(cancel_calls, 0);
+}
+
+TEST_F(PlatformViewAndroidJNIImplTest,
+       PublishExceptionReturnsFalseFromApplyWithoutInvokingOnCancel) {
+  MockJNIEnvProvider env_provider;
+  MockJNIEnv& mock_env = env_provider.env();
+
+  const jobject kFlutterJniObj = reinterpret_cast<jobject>(0x1001);
+  const jobject kJavaTxObj = reinterpret_cast<jobject>(0x2002);
+
+  auto& proc_table = impeller::android::GetMutableProcTable();
+  auto* real_from_java = proc_table.ASurfaceTransaction_fromJava.proc;
+  auto* real_apply = proc_table.ASurfaceTransaction_apply.proc;
+  auto* real_set_on_complete =
+      proc_table.ASurfaceTransaction_setOnComplete.proc;
+  proc_table.ASurfaceTransaction_fromJava.proc =
+      [](JNIEnv*, jobject) -> ASurfaceTransaction* {
+    return reinterpret_cast<ASurfaceTransaction*>(0x3004);
+  };
+  static ASurfaceTransaction* applied_tx;
+  static void* registered_ctx;
+  static ASurfaceTransaction_OnComplete registered_fn;
+  applied_tx = nullptr;
+  registered_ctx = nullptr;
+  registered_fn = nullptr;
+  proc_table.ASurfaceTransaction_apply.proc = [](ASurfaceTransaction* tx) {
+    applied_tx = tx;
+  };
+  proc_table.ASurfaceTransaction_setOnComplete.proc =
+      [](ASurfaceTransaction*, void* ctx, ASurfaceTransaction_OnComplete fn) {
+        registered_ctx = ctx;
+        registered_fn = fn;
+      };
+  struct RestoreProcTable {
+    impeller::android::ProcTable& table;
+    decltype(real_from_java) from_java;
+    decltype(real_apply) apply;
+    decltype(real_set_on_complete) set_on_complete;
+    ~RestoreProcTable() {
+      table.ASurfaceTransaction_fromJava.proc = from_java;
+      table.ASurfaceTransaction_apply.proc = apply;
+      table.ASurfaceTransaction_setOnComplete.proc = set_on_complete;
+    }
+  } restore{proc_table, real_from_java, real_apply, real_set_on_complete};
+
+  EXPECT_CALL(mock_env, GetObjectRefType(_))
+      .WillRepeatedly(Return(JNILocalRefType));
+  EXPECT_CALL(mock_env, NewLocalRef(_)).WillRepeatedly(ReturnArg<0>());
+  EXPECT_CALL(mock_env, DeleteLocalRef(_)).WillRepeatedly(Return());
+  EXPECT_CALL(mock_env, NewWeakGlobalRef(_)).WillRepeatedly(ReturnArg<0>());
+  EXPECT_CALL(mock_env, DeleteWeakGlobalRef(_)).WillRepeatedly(Return());
+  EXPECT_CALL(mock_env, CallObjectMethodV(kFlutterJniObj, _, _))
+      .WillOnce(Return(kJavaTxObj));
+  EXPECT_CALL(mock_env, NewGlobalRef(kJavaTxObj)).WillOnce(Return(kJavaTxObj));
+  EXPECT_CALL(mock_env, DeleteGlobalRef(kJavaTxObj)).Times(1);
+  // First ExceptionCheck (after createUnpublishedTransaction) succeeds;
+  // second ExceptionCheck (after publishTransaction) reports a Java exception.
+  EXPECT_CALL(mock_env, ExceptionCheck())
+      .WillOnce(Return(JNI_FALSE))
+      .WillOnce(Return(JNI_TRUE));
+  EXPECT_CALL(mock_env, ExceptionDescribe()).Times(1);
+  EXPECT_CALL(mock_env, ExceptionClear()).Times(1);
+  EXPECT_CALL(mock_env, CallVoidMethodV(kFlutterJniObj, _, _)).Times(1);
+
+  fml::jni::JavaObjectWeakGlobalRef flutter_jni_ref(&mock_env, kFlutterJniObj);
+  PlatformViewAndroidJNIImpl android_jni(flutter_jni_ref);
+
+  std::function<bool(uint64_t)> publish_cb;
+  ASurfaceTransaction* tx = android_jni.createTransaction(publish_cb);
+  ASSERT_NE(tx, nullptr);
+
+  int complete_calls = 0;
+  int cancel_calls = 0;
+  impeller::android::SurfaceTransaction wrapped(tx, publish_cb);
+  EXPECT_FALSE(wrapped.Apply([&](auto) { complete_calls++; },
+                             [&]() { cancel_calls++; }));
+  EXPECT_EQ(applied_tx, nullptr);
+  EXPECT_EQ(cancel_calls, 0);
+  // Registry entry was retired on publish failure, so a late OnComplete is a
+  // no-op.
+  ASSERT_NE(registered_fn, nullptr);
+  registered_fn(registered_ctx,
+                reinterpret_cast<ASurfaceTransactionStats*>(0x1));
+  EXPECT_EQ(complete_calls, 0);
 }
 
 TEST_F(PlatformViewAndroidJNIImplTest, SetViewportMetricsEmptyArrays) {
@@ -895,6 +998,200 @@ TEST_F(PlatformViewAndroidJNIImplTest,
   ASSERT_NE(empty_resolved, nullptr);
   EXPECT_TRUE(empty_resolved->empty());
   EXPECT_EQ(tracker.ActiveCount(), 0u);
+}
+
+TEST_F(PlatformViewAndroidJNIImplTest,
+       OnBeginFrame2AndDirectTransactionsCommittedForwardToJava) {
+  MockJNIEnvProvider env_provider;
+  MockJNIEnv& mock_env = env_provider.env();
+  LocalRefTracker tracker;
+  tracker.InstallDefaults(mock_env);
+
+  const jobject kFlutterJniObj = reinterpret_cast<jobject>(0x1001);
+  EXPECT_CALL(mock_env, ExceptionCheck()).WillRepeatedly(Return(JNI_FALSE));
+
+  std::vector<std::pair<bool, int64_t>> begin_frame_args;
+  int direct_committed_calls = 0;
+  int discard_pending_calls = 0;
+  EXPECT_CALL(mock_env, CallLongMethodV(kFlutterJniObj, _, _))
+      .WillOnce(Return(static_cast<jlong>(42)));
+  EXPECT_CALL(mock_env, CallBooleanMethodV(kFlutterJniObj, _, _))
+      .Times(2)
+      .WillOnce([&](jobject, jmethodID, va_list args) -> jboolean {
+        va_list copy;
+        va_copy(copy, args);
+        bool wait = va_arg(copy, int) != 0;
+        int64_t frame_id = static_cast<int64_t>(va_arg(copy, jlong));
+        va_end(copy);
+        begin_frame_args.emplace_back(wait, frame_id);
+        return JNI_TRUE;
+      })
+      .WillOnce([&](jobject, jmethodID, va_list args) -> jboolean {
+        va_list copy;
+        va_copy(copy, args);
+        bool wait = va_arg(copy, int) != 0;
+        int64_t frame_id = static_cast<int64_t>(va_arg(copy, jlong));
+        va_end(copy);
+        begin_frame_args.emplace_back(wait, frame_id);
+        return JNI_FALSE;
+      });
+  EXPECT_CALL(mock_env, CallVoidMethodV(kFlutterJniObj, _, _))
+      .Times(2)
+      .WillOnce([&](jobject, jmethodID, va_list) { ++discard_pending_calls; })
+      .WillOnce([&](jobject, jmethodID, va_list) { ++direct_committed_calls; });
+
+  fml::jni::JavaObjectWeakGlobalRef flutter_jni_ref(&mock_env, kFlutterJniObj);
+  PlatformViewAndroidJNIImpl android_jni(flutter_jni_ref);
+
+  EXPECT_EQ(android_jni.sealFrameTransactions(), 42);
+  EXPECT_TRUE(android_jni.onBeginFrame2(/*wait_for_direct_commit=*/false, 42));
+  EXPECT_FALSE(android_jni.onBeginFrame2(/*wait_for_direct_commit=*/true, 41));
+  android_jni.discardPendingTransactions();
+  android_jni.onDirectTransactionsCommitted();
+
+  EXPECT_THAT(begin_frame_args,
+              ElementsAre(std::make_pair(false, 42), std::make_pair(true, 41)));
+  EXPECT_EQ(discard_pending_calls, 1);
+  EXPECT_EQ(direct_committed_calls, 1);
+  EXPECT_EQ(tracker.ActiveCount(), 0u);
+}
+
+TEST_F(PlatformViewAndroidJNIImplTest,
+       NativeTransactionRouterAndCancelCallbacksAreRegistered) {
+  MockJNIEnvProvider env_provider;
+  MockJNIEnv& mock_env = env_provider.env();
+
+  using OnEndFrameCommittedFn = void (*)(JNIEnv*, jobject, jlong, jint);
+  using SetPendingOverlaySyncFn = void (*)(JNIEnv*, jobject, jlong, jboolean);
+  using CancelUnappliedTxFn = void (*)(JNIEnv*, jobject, jlong);
+
+  OnEndFrameCommittedFn on_end_frame_committed = nullptr;
+  SetPendingOverlaySyncFn set_pending_overlay_sync = nullptr;
+  CancelUnappliedTxFn cancel_unapplied_tx = nullptr;
+
+  const jclass kPlaceholderClass = reinterpret_cast<jclass>(100);
+  const jfieldID kPlaceholderFieldID = reinterpret_cast<jfieldID>(200);
+  const jmethodID kPlaceholderMethodID = reinterpret_cast<jmethodID>(300);
+
+  EXPECT_CALL(mock_env, GetObjectRefType(_))
+      .WillRepeatedly(Return(JNILocalRefType));
+  EXPECT_CALL(mock_env, NewLocalRef(_)).WillRepeatedly(ReturnArg<0>());
+  EXPECT_CALL(mock_env, DeleteLocalRef(_)).WillRepeatedly(Return());
+  EXPECT_CALL(mock_env, NewGlobalRef(_)).WillRepeatedly(ReturnArg<0>());
+  EXPECT_CALL(mock_env, DeleteGlobalRef(_)).WillRepeatedly(Return());
+  EXPECT_CALL(mock_env, FindClass(_)).WillRepeatedly(Return(kPlaceholderClass));
+  EXPECT_CALL(mock_env, GetFieldID(_, _, _))
+      .WillRepeatedly(Return(kPlaceholderFieldID));
+  EXPECT_CALL(mock_env, GetMethodID(_, _, _))
+      .WillRepeatedly(Return(kPlaceholderMethodID));
+  EXPECT_CALL(mock_env, GetStaticFieldID(_, _, _))
+      .WillRepeatedly(Return(kPlaceholderFieldID));
+  EXPECT_CALL(mock_env, GetStaticObjectField(_, _))
+      .WillRepeatedly(Return(reinterpret_cast<jobject>(400)));
+  EXPECT_CALL(mock_env, GetStaticMethodID(_, _, _))
+      .WillRepeatedly(Return(kPlaceholderMethodID));
+  EXPECT_CALL(mock_env, ExceptionCheck()).WillRepeatedly(Return(JNI_FALSE));
+
+  EXPECT_CALL(mock_env, RegisterNatives(_, _, _))
+      .WillRepeatedly([&](jclass, const JNINativeMethod* methods,
+                          jint nMethods) {
+        for (jint i = 0; i < nMethods; ++i) {
+          if (strcmp(methods[i].name, "nativeOnEndFrameTransactionCommitted") ==
+              0) {
+            on_end_frame_committed =
+                reinterpret_cast<OnEndFrameCommittedFn>(methods[i].fnPtr);
+          } else if (strcmp(methods[i].name,
+                            "nativeSetHasPendingOverlaySync") == 0) {
+            set_pending_overlay_sync =
+                reinterpret_cast<SetPendingOverlaySyncFn>(methods[i].fnPtr);
+          } else if (strcmp(methods[i].name,
+                            "nativeCancelUnappliedTransaction") == 0) {
+            cancel_unapplied_tx =
+                reinterpret_cast<CancelUnappliedTxFn>(methods[i].fnPtr);
+          }
+        }
+        return 0;
+      });
+
+  PlatformViewAndroid::Register(&mock_env);
+  ASSERT_NE(on_end_frame_committed, nullptr);
+  ASSERT_NE(set_pending_overlay_sync, nullptr);
+  ASSERT_NE(cancel_unapplied_tx, nullptr);
+
+  // Verify nativeCancelUnappliedTransaction invokes the registered OnCancel.
+  auto& set_on_complete = impeller::android::GetMutableProcTable()
+                              .ASurfaceTransaction_setOnComplete;
+  auto* prev_set_on_complete = set_on_complete.proc;
+  set_on_complete.proc = [](ASurfaceTransaction*, void*,
+                            ASurfaceTransaction_OnComplete) {};
+  struct RestoreProc {
+    decltype(set_on_complete.proc)* slot;
+    decltype(set_on_complete.proc) prev;
+    ~RestoreProc() { *slot = prev; }
+  } restore{&set_on_complete.proc, prev_set_on_complete};
+
+  uint64_t handle = 0;
+  int canceled = 0;
+  impeller::android::SurfaceTransaction tx(
+      reinterpret_cast<ASurfaceTransaction*>(0x5555), [&](uint64_t h) {
+        handle = h;
+        return true;
+      });
+  ASSERT_TRUE(tx.Apply(nullptr, [&]() { ++canceled; }));
+  ASSERT_NE(handle, 0u);
+  cancel_unapplied_tx(&mock_env, reinterpret_cast<jobject>(123),
+                      static_cast<jlong>(handle));
+  EXPECT_EQ(canceled, 1);
+
+  // Verify nativeOnEndFrameTransactionCommitted and
+  // nativeSetHasPendingOverlaySync forward to PlatformViewAndroid's
+  // SurfaceTransactionRouter.
+  Settings settings;
+  settings.enable_software_rendering = false;
+  auto jni = std::make_shared<JNIMock>();
+  auto holder = std::make_unique<AndroidShellHolder>(
+      settings, jni, AndroidRenderingAPI::kImpellerOpenGLES);
+  const auto& router =
+      holder->GetPlatformView()->GetTransactionRouterForTesting();
+  ASSERT_NE(router, nullptr);
+
+  router->OnPlatformFrameSubmitted();
+  EXPECT_TRUE(router->HasUncommittedPlatformFrames());
+  on_end_frame_committed(&mock_env, reinterpret_cast<jobject>(123),
+                         reinterpret_cast<jlong>(holder.get()), 1);
+  EXPECT_FALSE(router->HasUncommittedPlatformFrames());
+
+  EXPECT_FALSE(router->HasPendingOverlaySync());
+  set_pending_overlay_sync(&mock_env, reinterpret_cast<jobject>(123),
+                           reinterpret_cast<jlong>(holder.get()), JNI_TRUE);
+  EXPECT_TRUE(router->HasPendingOverlaySync());
+  set_pending_overlay_sync(&mock_env, reinterpret_cast<jobject>(123),
+                           reinterpret_cast<jlong>(holder.get()), JNI_FALSE);
+  EXPECT_FALSE(router->HasPendingOverlaySync());
+}
+
+TEST_F(PlatformViewAndroidJNIImplDeathTest,
+       HidePlatformView2FailsFastOnJavaException) {
+  EXPECT_EXIT(
+      {
+        MockJNIEnvProvider env_provider;
+        MockJNIEnv& mock_env = env_provider.env();
+        LocalRefTracker tracker;
+        tracker.InstallDefaults(mock_env);
+
+        const jobject kFlutterJniObj = reinterpret_cast<jobject>(0x1001);
+        EXPECT_CALL(mock_env, CallVoidMethodV(kFlutterJniObj, _, _))
+            .WillOnce(Return());
+        EXPECT_CALL(mock_env, ExceptionCheck()).WillOnce(Return(JNI_TRUE));
+        EXPECT_CALL(mock_env, ExceptionDescribe()).WillOnce(Return());
+        EXPECT_CALL(mock_env, ExceptionClear()).WillOnce(Return());
+
+        fml::jni::JavaObjectWeakGlobalRef flutter_jni_ref(&mock_env,
+                                                          kFlutterJniObj);
+        PlatformViewAndroidJNIImpl android_jni(flutter_jni_ref);
+        android_jni.hidePlatformView2(42);
+      },
+      ::testing::KilledBySignal(SIGABRT), "");
 }
 
 }  // namespace testing
