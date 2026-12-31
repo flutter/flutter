@@ -1163,7 +1163,10 @@ class _ModalScopeState<T> extends State<_ModalScope<T>> {
   // This should be called to wrap any changes to route.isCurrent, route.canPop,
   // and route.offstage.
   void _routeSetState(VoidCallback fn) {
-    if (widget.route.isCurrent && !_shouldIgnoreFocusRequest && _shouldRequestFocus) {
+    if (widget.route.isCurrent &&
+        !widget.route._ignoreFocusRequestOnPopNext &&
+        !_shouldIgnoreFocusRequest &&
+        _shouldRequestFocus) {
       widget.route.navigator!.focusNode.enclosingScope?.setFirstFocus(focusScopeNode);
     }
     setState(fn);
@@ -2200,8 +2203,33 @@ abstract class ModalRoute<T> extends TransitionRoute<T> with LocalHistoryRoute<T
       receivedTransition = null;
     }
     super.didChangeNext(nextRoute);
+    if (nextRoute == null) {
+      _requestFocusOnPopNext = null;
+    } else {
+      _requestFocusOnPopNext ??= _shouldRequestFocusOnPopNext;
+    }
     changedInternalState();
   }
+
+  /// Whether the focus scope of this route should request focus when the
+  /// route above it is popped.
+  ///
+  /// This is recorded in [didChangeNext] when a route is first placed above
+  /// this route, before the focus moves to that route. It is null when no
+  /// route is above this route.
+  bool? _requestFocusOnPopNext;
+
+  bool get _shouldRequestFocusOnPopNext {
+    final FocusScopeNode? focusScopeNode = _scopeKey.currentState?.focusScopeNode;
+    // A focus scope that has lost focus but still has a focused child was
+    // unfocused, for example by calling `FocusScope.of(context).unfocus()`.
+    // Requesting focus for it would refocus that child.
+    return focusScopeNode == null || focusScopeNode.hasFocus || focusScopeNode.focusedChild == null;
+  }
+
+  /// Whether [didPopNext] is calling [changedInternalState] for a route whose
+  /// focus scope should not request focus.
+  bool _ignoreFocusRequestOnPopNext = false;
 
   @override
   void didPopNext(Route<dynamic> nextRoute) {
@@ -2213,7 +2241,13 @@ abstract class ModalRoute<T> extends TransitionRoute<T> with LocalHistoryRoute<T
       receivedTransition = null;
     }
     super.didPopNext(nextRoute);
-    changedInternalState();
+    _ignoreFocusRequestOnPopNext = !(_requestFocusOnPopNext ?? true);
+    _requestFocusOnPopNext = null;
+    try {
+      changedInternalState();
+    } finally {
+      _ignoreFocusRequestOnPopNext = false;
+    }
     _maybeDispatchNavigationNotification();
   }
 
