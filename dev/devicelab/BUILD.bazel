@@ -9,9 +9,13 @@
 # build_defs/dart/dart_test.bzl).
 #
 #   bazel test //dev/devicelab:tests
+#
+# And the package's tasks that need no device, each as a test (the last
+# rule below).
 
 load("@host_platform//:host.bzl", "HOST_DART_SDK")
 load("//build_defs/dart:dart_test.bzl", "dart_package_tests")
+load("//build_defs/dart:devicelab_task.bzl", "devicelab_task")
 
 package(default_visibility = ["//visibility:public"])
 
@@ -51,3 +55,23 @@ dart_package_tests(
         ],
     ),
 )
+
+# The tasks that need no device, each as a test: the recipe's commands in
+# this directory inside the flutter tool's SDK facsimile
+# (build_defs/dart/devicelab_task.bzl). They build with Gradle, with the
+# machine's Android SDK and JDK and the network, and run when they are
+# named:
+#
+#   bazel test --config=prebuilt_engine //dev/devicelab:gradle_plugin_light_apk_test \
+#       --test_env=JAVA_HOME --test_env=ANDROID_HOME
+[
+    devicelab_task(
+        name = task,
+        facsimile = "//packages/flutter_tools:devicelab_android_facsimile",
+    )
+    for task in [
+        "gradle_plugin_bundle_test",
+        "gradle_plugin_fat_apk_test",
+        "gradle_plugin_light_apk_test",
+    ]
+]

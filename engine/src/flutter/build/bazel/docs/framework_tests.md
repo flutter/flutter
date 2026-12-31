@@ -997,3 +997,50 @@ host with `gcloud` credentials for the instance), `FLUTTER_BAZEL_RBE=0`
 in the environment is the former for a run, and `kBazelRbeOnBots`
 (bazel.dart) is the default -- the engine builds' bazel_ci.py has the same
 three (ci.md), so that the two can be compared on the bots.
+
+### The devicelab's tasks that need no device: a task as a test
+
+dev/devicelab's tasks are programs CI runs one to a builder: the devicelab
+recipe runs `flutter pub get` in dev/devicelab and then
+`dart bin/test_runner.dart test -t <task>` there. The runner starts
+`bin/tasks/<task>.dart`, takes its result over the VM service, runs a
+failed task again (twice) and says in its last lines whether the result
+was flaky. Most tasks drive a phone. The ones that build an app, a plugin
+or a module with Gradle and look at what the build made need none, and
+`devicelab_task` (build_defs/dart/devicelab_task.bzl) makes such a task a
+test: the recipe's two commands, run in dev/devicelab inside the flutter
+tool's SDK facsimile (`flutter_tool_facsimile_test`). The runner and the
+task find the SDK they drive two directories above their working
+directory, and that is the facsimile: its `flutter`, its `dart`, its
+engine. The test passes when the runner exits with 0, which it does when
+the task succeeded in one of its attempts.
+
+```sh
+bazel test --config=prebuilt_engine //dev/devicelab:gradle_plugin_light_apk_test \
+    --test_env=JAVA_HOME --test_env=ANDROID_HOME
+```
+
+The facsimile is the Android tool shard's with the machine's own Android
+SDK and JDK (`//packages/flutter_tools:devicelab_android_facsimile`;
+`android_host_build_tools`, as the two shards with a JDK or an SDK of
+their builder's have them): a task's builder names both among its
+dependencies, and some tasks exist to try the JDK their builder brings.
+Without the two variables the launcher stops and says which is missing.
+Gradle's distribution and libraries come from the network into the test's
+own Gradle home, or into a shared one
+(`--//build_defs/android:gradle_home`; build_defs/android/build_tools.bzl).
+
+A task's test is tagged as the devicelab run it is: `manual` (no pattern
+takes it; it runs when it is named), `external` (it runs every time: the
+SDK, the JDK and Gradle's libraries are no inputs Bazel knows),
+`no-remote-exec`, and `exclusive`. The task's framework starts the SDK's
+adb server, which listens on the machine's port while the test runs and
+ends with it; a task on its builder has the machine to itself, and so
+here.
+
+Three tasks are declared: gradle_plugin_bundle_test,
+gradle_plugin_fat_apk_test and gradle_plugin_light_apk_test. CI does not
+run them this way: the recipe runs the runner in the checkout, as before.
+The runner's results file (`--results-file`, which the recipe passes) is
+not written by such a test: the runner asks git for the commit it records
+in it, and the facsimile is no git repository.
