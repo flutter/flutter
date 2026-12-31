@@ -193,6 +193,9 @@ bool BlitCopyBufferToTextureCommandGLES::Encode(
       texture_type = GL_TEXTURE_2D_ARRAY;
       texture_target = GL_TEXTURE_2D_ARRAY;
       break;
+    case TextureType::kTexture3D:
+      VALIDATION_LOG << "3D textures are not supported on OpenGL ES.";
+      return false;
     case TextureType::kTextureExternalOES:
       texture_type = GL_TEXTURE_EXTERNAL_OES;
       texture_target = GL_TEXTURE_EXTERNAL_OES;
