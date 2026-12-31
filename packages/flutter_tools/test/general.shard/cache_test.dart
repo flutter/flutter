@@ -288,6 +288,26 @@ void main() {
       expect(artifact2.didUpdate, true);
     });
 
+    test('should update up to date cached artifacts when force is true', () async {
+      final artifact1 = FakeSecondaryCachedArtifact()..upToDate = true;
+      final artifact2 = FakeSecondaryCachedArtifact()..upToDate = false;
+      final artifact3 = FakeSecondaryCachedArtifact()
+        ..upToDate = true
+        ..developmentArtifact = DevelopmentArtifact.iOS;
+      final FileSystem fileSystem = MemoryFileSystem.test();
+
+      final cache = Cache.test(
+        fileSystem: fileSystem,
+        artifacts: <CachedArtifact>[artifact1, artifact2, artifact3],
+        processManager: FakeProcessManager.any(),
+      );
+
+      await cache.updateAll(<DevelopmentArtifact>{DevelopmentArtifact.universal}, force: true);
+      expect(artifact1.didUpdate, true);
+      expect(artifact2.didUpdate, true);
+      expect(artifact3.didUpdate, false);
+    });
+
     test('should skip EngineCachedArtifacts when local engine is provided', () async {
       final artifact1 = FakeSecondaryCachedArtifact()..upToDate = false;
       final fileSystem = MemoryFileSystem.test();
@@ -321,6 +341,28 @@ void main() {
       await cacheWithArtifacts.updateAll(<DevelopmentArtifact>{DevelopmentArtifact.universal});
       expect(artifact1.didUpdate, true);
       expect(artifact2.didUpdate, false);
+    });
+
+    test('should skip EngineCachedArtifacts and engine_stamp when local engine is provided and force is true', () async {
+      final artifact1 = FakeSecondaryCachedArtifact()..upToDate = true;
+      final fileSystem = MemoryFileSystem.test();
+      final cache = Cache.test(fileSystem: fileSystem, processManager: FakeProcessManager.any());
+      final artifact2 = FakeEngineCachedArtifact(cache)..upToDate = true;
+      final artifact3 = FakeEngineStampArtifact()..upToDate = true;
+
+      final cacheWithArtifacts = Cache.test(
+        fileSystem: fileSystem,
+        artifacts: <CachedArtifact>[artifact1, artifact2, artifact3],
+        isLocalEngineBuilder: () => true,
+        processManager: FakeProcessManager.any(),
+      );
+
+      await cacheWithArtifacts.updateAll(<DevelopmentArtifact>{
+        DevelopmentArtifact.universal,
+      }, force: true);
+      expect(artifact1.didUpdate, true);
+      expect(artifact2.didUpdate, false);
+      expect(artifact3.didUpdate, false);
     });
 
     test(
@@ -2223,7 +2265,7 @@ class FakeSecondaryCachedArtifact extends Fake implements CachedArtifact {
   }
 
   @override
-  DevelopmentArtifact get developmentArtifact => DevelopmentArtifact.universal;
+  DevelopmentArtifact developmentArtifact = DevelopmentArtifact.universal;
 
   @override
   String get displayName => artifactName;

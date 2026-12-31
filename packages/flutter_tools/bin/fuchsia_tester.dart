@@ -15,7 +15,6 @@ import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/base/process.dart';
 import 'package:flutter_tools/src/base/signals.dart';
 import 'package:flutter_tools/src/build_info.dart';
-import 'package:flutter_tools/src/context/tool_context.dart';
 import 'package:flutter_tools/src/context/tool_dependencies.dart';
 import 'package:flutter_tools/src/device.dart';
 import 'package:flutter_tools/src/isolated/mustache_template.dart';
@@ -43,6 +42,17 @@ const _kRequiredOptions = <String>[
 const _kOptionCoverage = 'coverage';
 const _kOptionCoveragePath = 'coverage-path';
 
+/// Dependencies required by the Fuchsia test runner.
+abstract interface class FuchsiaTesterContext
+    implements CoverageCollectorContext, FlutterProjectFactoryProvider, FlutterTestRunnerContext {}
+
+/// Entry-point dependency wrapper exposing [ToolDependencies] as a
+/// [FuchsiaTesterContext] without importing `lib/src/test/` into
+/// `lib/src/context/tool_dependencies.dart`.
+class _FuchsiaTesterDependencies extends ToolDependencies implements FuchsiaTesterContext {
+  _FuchsiaTesterDependencies(super.other) : super.from();
+}
+
 Future<void> main(List<String> args) async {
   final shutdownHooks = ShutdownHooks();
   final fs = LocalFileSystem(LocalSignals.instance, Signals.defaultExitSignals, shutdownHooks);
@@ -52,10 +62,11 @@ Future<void> main(List<String> args) async {
       analytics: const NoOpAnalytics(),
       flutterRoot: tempDir.path,
       fs: fs,
+      nativeAssetsBuilder: const TestCompilerNativeAssetsBuilderImpl(),
       shutdownHooks: shutdownHooks,
       templateRenderer: const MustacheTemplateRenderer(),
     );
-    await run(args, toolContext: dependencies.toolContext);
+    await run(args, context: _FuchsiaTesterDependencies(dependencies));
   } finally {
     await fs.dispose();
   }
@@ -66,15 +77,15 @@ Future<void> main(List<String> args) async {
 
 Future<void> run(
   List<String> args, {
-  required ToolContext toolContext,
+  required FuchsiaTesterContext context,
   TestWrapper testWrapper = const TestWrapper(),
 }) async {
-  final ToolContext(
+  final FuchsiaTesterContext(
     :Artifacts artifacts,
     :FileSystem fs,
     :Platform platform,
     :FlutterProjectFactory projectFactory,
-  ) = toolContext;
+  ) = context;
 
   final parser = ArgParser()
     ..addOption(_kOptionPackages, help: 'The .dart_tool/package_config.json file')
@@ -146,10 +157,10 @@ Future<void> run(
       fs.path.absolute(argResults[_kOptionPackages] as String),
     );
     collector = CoverageCollector(
+      context: context,
       libraryNames: libraryNames,
       packagesPath: packagesPath,
       resolver: await CoverageCollector.getResolver(packagesPath),
-      toolContext: toolContext,
     );
     if (!argResults.options.contains(_kOptionTestDirectory)) {
       throwToolExit('Use of --coverage requires setting --test-directory');
@@ -176,11 +187,7 @@ Future<void> run(
     packageConfigPath: fs.path.normalize(fs.path.absolute(argResults[_kOptionPackages] as String)),
   );
   final debuggingOptions = DebuggingOptions.enabled(buildInfo);
-  final testRunner = FlutterTestRunner(
-    analytics: const NoOpAnalytics(),
-    templateRenderer: const MustacheTemplateRenderer(),
-    toolContext: toolContext,
-  );
+  final testRunner = FlutterTestRunner(context: context);
   exitCode = await testRunner.runTests(
     testWrapper,
     tests.keys.map(Uri.file).toList(),
@@ -193,7 +200,6 @@ Future<void> run(
       concurrency: math.max(1, platform.numberOfProcessors - 2),
       icudtlPath: fs.path.absolute(argResults[_kOptionIcudtl] as String),
       coverageDirectory: coverageDirectory,
-      nativeAssetsBuilder: const TestCompilerNativeAssetsBuilderImpl(),
     ),
   );
 

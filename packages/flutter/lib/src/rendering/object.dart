@@ -6119,13 +6119,17 @@ class _RenderObjectSemantics extends _SemanticsFragment with DiagnosticableTreeM
   /// rect doesn't clip the content).
   void ensureGeometry() {
     assert(!geometryDirty);
+    // The root is a relayout boundary, so its geometry is cleared when it is
+    // laid out again. Its layout may move its children without changing their
+    // size, so all of them need a new geometry.
+    final bool rootGeometryCleared = isRoot && geometry == null;
     if (isRoot) {
       if (geometry?.rect != renderObject.semanticBounds) {
         markNeedsBuild();
       }
       geometry = _SemanticsGeometry.root(renderObject.semanticBounds);
     }
-    _updateChildGeometry(onlyDirtyChildren: true);
+    _updateChildGeometry(onlyDirtyChildren: !rootGeometryCleared);
   }
 
   void _updateChildGeometry({bool onlyDirtyChildren = false}) {
@@ -6218,9 +6222,17 @@ class _RenderObjectSemantics extends _SemanticsFragment with DiagnosticableTreeM
       final bool isSemanticsHidden =
           configProvider.original.isHidden ||
           (!(parentData?.mergeIntoParent ?? false) && newGeometry.hidden);
-      final sizeChanged = currentGeometry.rect.size != newGeometry.rect.size;
+      // The rect is already clipped, so a clip that moves without changing the
+      // visible part of this node, for example while scrolling, is ignored.
+      final bool rectChanged =
+          !(currentGeometry.rect.isEmpty && newGeometry.rect.isEmpty) &&
+          currentGeometry.rect != newGeometry.rect;
+      final bool transformChanged = !MatrixUtils.matrixEquals(
+        currentGeometry.transform,
+        newGeometry.transform,
+      );
       final visibilityChanged = configProvider.effective.isHidden != isSemanticsHidden;
-      if (!sizeChanged && !visibilityChanged) {
+      if (!rectChanged && !transformChanged && !visibilityChanged) {
         return;
       }
     }

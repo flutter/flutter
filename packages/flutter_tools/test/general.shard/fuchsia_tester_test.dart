@@ -6,17 +6,28 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:file/memory.dart';
+import 'package:flutter_tools/src/application_package.dart';
 import 'package:flutter_tools/src/artifacts.dart';
+import 'package:flutter_tools/src/base/bot_detector.dart';
+import 'package:flutter_tools/src/base/config.dart';
 import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/logger.dart';
+import 'package:flutter_tools/src/base/os.dart';
 import 'package:flutter_tools/src/base/platform.dart';
+import 'package:flutter_tools/src/base/process.dart';
+import 'package:flutter_tools/src/base/template.dart';
+import 'package:flutter_tools/src/base/terminal.dart';
+import 'package:flutter_tools/src/base/time.dart';
 import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/context/tool_context.dart';
 import 'package:flutter_tools/src/context/tool_dependencies.dart';
+import 'package:flutter_tools/src/native_assets.dart';
+import 'package:flutter_tools/src/project.dart';
 import 'package:flutter_tools/src/test/coverage_collector.dart';
 import 'package:flutter_tools/src/test/flutter_platform.dart';
 import 'package:flutter_tools/src/test/test_device.dart';
 import 'package:flutter_tools/src/test/test_wrapper.dart';
+import 'package:flutter_tools/src/version.dart';
 import 'package:test/fake.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 import 'package:vm_service/vm_service.dart';
@@ -86,7 +97,7 @@ void main() {
         shell: shellFile.path,
         tests: testsManifestFile.path,
       ),
-      toolContext: toolContext,
+      context: _TestFuchsiaTesterContext(toolContext: toolContext),
       testWrapper: testWrapper,
     );
 
@@ -186,7 +197,7 @@ void main() {
           testDirectory: testDir.path,
           tests: testsManifestFile.path,
         ),
-        toolContext: toolContext,
+        context: _TestFuchsiaTesterContext(toolContext: toolContext),
         testWrapper: testWrapper,
       );
 
@@ -233,7 +244,7 @@ void main() {
           shell: shellAsDir.path,
           tests: testsManifestFile.path,
         ),
-        toolContext: toolContext,
+        context: _TestFuchsiaTesterContext(toolContext: toolContext),
         testWrapper: _FakeTestWrapper(),
       ),
       throwsToolExit(message: 'Cannot find Flutter shell at'),
@@ -262,13 +273,79 @@ void main() {
           shell: shellFile.path,
           tests: testsManifestFile.path,
         ),
-        toolContext: toolContext,
+        context: _TestFuchsiaTesterContext(toolContext: toolContext),
         testWrapper: _FakeTestWrapper(),
       ),
       throwsToolExit(message: 'Cannot find SDK files at'),
     );
   });
 }
+
+class _TestFuchsiaTesterContext implements fuchsia_tester.FuchsiaTesterContext {
+  _TestFuchsiaTesterContext({required this.toolContext});
+
+  @override
+  final ToolContext toolContext;
+
+  @override
+  Analytics get analytics => const NoOpAnalytics();
+
+  @override
+  final ApplicationPackageFactory applicationPackageFactory = _FakeApplicationPackageFactory();
+
+  @override
+  Artifacts get artifacts => toolContext.artifacts;
+
+  @override
+  BotDetector get botDetector => toolContext.botDetector;
+
+  @override
+  Cache get cache => toolContext.cache;
+
+  @override
+  Config get config => toolContext.config;
+
+  @override
+  FileSystem get fs => toolContext.fs;
+
+  @override
+  FlutterVersion get flutterVersion => toolContext.flutterVersion;
+
+  @override
+  Logger get logger => toolContext.logger;
+
+  @override
+  TestCompilerNativeAssetsBuilder? get nativeAssetsBuilder => toolContext.nativeAssetsBuilder;
+
+  @override
+  OperatingSystemUtils get os => toolContext.os;
+
+  @override
+  Platform get platform => toolContext.platform;
+
+  @override
+  ProcessManager get processManager => toolContext.processManager;
+
+  @override
+  ProcessUtils get processUtils => toolContext.processUtils;
+
+  @override
+  FlutterProjectFactory get projectFactory => toolContext.projectFactory;
+
+  @override
+  ShutdownHooks get shutdownHooks => toolContext.shutdownHooks;
+
+  @override
+  SystemClock get systemClock => toolContext.systemClock;
+
+  @override
+  TemplateRenderer get templateRenderer => FakeTemplateRenderer();
+
+  @override
+  AnsiTerminal get terminal => toolContext.terminal;
+}
+
+class _FakeApplicationPackageFactory extends Fake implements ApplicationPackageFactory {}
 
 List<String> _testerArgs({
   required String icudtl,

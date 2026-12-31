@@ -1595,7 +1595,7 @@ typedef struct {
 typedef struct {
   /// The size of this struct. Must be sizeof(FlutterLocaleStringAttribute).
   size_t struct_size;
-  // The locale of this attribute.
+  /// The locale of this attribute as a BCP 47 language tag.
   const char* locale;
 } FlutterLocaleStringAttribute;
 
@@ -1713,7 +1713,7 @@ typedef struct {
 ///
 /// @see https://api.flutter.dev/flutter/semantics/SemanticsNode-class.html
 typedef struct {
-  /// The size of this struct. Must be sizeof(FlutterSemanticsNode).
+  /// The size of this struct. Must be sizeof(FlutterSemanticsNode2).
   size_t struct_size;
   /// The unique identifier for this node.
   int32_t id;
@@ -1818,6 +1818,35 @@ typedef struct {
   /// This is usually used for UI testing with tools that work by querying the
   /// native accessibility, like UI Automator, XCUITest, or Appium.
   const char* identifier;
+  /// The locale of the content of this node, such as its label, value, and
+  /// hint, as a BCP 47 language tag.
+  ///
+  /// Always non-null. An empty string indicates that no locale was set on this
+  /// node or any of its ancestors, in which case the embedder should fall back
+  /// to the application's locale (or the platform default if none was set).
+  /// The framework propagates a locale set on a node onto each of its
+  /// descendants, so embedders do not need to walk ancestor nodes.
+  ///
+  /// Substring ranges within `label`, `hint`, or `value` may override this
+  /// locale via `FlutterLocaleStringAttribute` entries in their corresponding
+  /// attribute arrays.
+  const char* locale;
+  /// The minimum value of the node. Used in conjunction with `value` to define
+  /// the current value and range of a node. A typical usage is for progress
+  /// indicators, where `value` represents the current progress and `min_value`
+  /// defines the minimum possible value.
+  ///
+  /// Always non-null. An empty string indicates that no minimum value was set.
+  /// This string might not be numeric.
+  const char* min_value;
+  /// The maximum value of the node. Used in conjunction with `value` to define
+  /// the current value and range of a node. A typical usage is for progress
+  /// indicators, where `value` represents the current progress and `max_value`
+  /// defines the maximum possible value.
+  ///
+  /// Always non-null. An empty string indicates that no maximum value was set.
+  /// This string might not be numeric.
+  const char* max_value;
 } FlutterSemanticsNode2;
 
 /// `FlutterSemanticsCustomAction` ID used as a sentinel to signal the end of a
@@ -1870,7 +1899,7 @@ typedef struct {
 /// @see
 /// https://api.flutter.dev/flutter/semantics/CustomSemanticsAction-class.html
 typedef struct {
-  /// The size of the struct. Must be sizeof(FlutterSemanticsCustomAction).
+  /// The size of the struct. Must be sizeof(FlutterSemanticsCustomAction2).
   size_t struct_size;
   /// The unique custom action or action override ID.
   int32_t id;
@@ -3871,7 +3900,7 @@ typedef FlutterEngineResult (*FlutterEngineSendViewFocusEventFnPtr)(
 
 /// Function-pointer-based versions of the APIs above.
 typedef struct {
-  /// The size of this struct. Must be sizeof(FlutterEngineProcs).
+  /// The size of this struct. Must be sizeof(FlutterEngineProcTable).
   size_t struct_size;
 
   FlutterEngineCreateAOTDataFnPtr CreateAOTData;

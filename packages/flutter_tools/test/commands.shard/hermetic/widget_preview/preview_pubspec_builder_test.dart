@@ -159,6 +159,7 @@ class _FakeRecordingPub extends Fake implements Pub {
     required PubContext context,
     PubOutputMode outputMode = PubOutputMode.all,
     FlutterProject? project,
+    bool suppressAnalytics = true,
     bool touchesPackageConfig = false,
   }) async {
     interactiveArguments.add(arguments);

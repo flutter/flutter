@@ -765,7 +765,7 @@ const _dartPluginRegistryTemplate = '''
 // Generated file. Do not edit.
 //
 
-// @dart = 2.13
+// @dart = 3.0
 // ignore_for_file: type=lint
 
 {{#methodChannelPlugins}}

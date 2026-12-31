@@ -21,7 +21,7 @@ import 'package:flutter_tools/src/test/test_golden_comparator.dart';
 import 'package:process/process.dart';
 
 import '../src/common.dart';
-import '../src/fakes.dart';
+import '../src/test_runner_contexts.dart';
 import 'test_data/integration_tests_project.dart';
 import 'test_utils.dart';
 
@@ -88,7 +88,8 @@ void main() {
       platform: platform,
       operatingSystemUtils: cache.osUtils,
     );
-    final toolContext = FakeToolContext(
+    final shutdownHooks = ShutdownHooks();
+    final compilerContext = TestCompilerTestContext(
       artifacts: artifacts,
       cache: cache,
       config: Config.test(logger: logger),
@@ -96,7 +97,8 @@ void main() {
       logger: logger,
       platform: platform,
       processManager: testProcessManager,
-      shutdownHooks: ShutdownHooks(),
+      shutdownHooks: shutdownHooks,
+      templateRenderer: const MustacheTemplateRenderer(),
     );
     final compiler = TestCompiler(
       BuildInfo(
@@ -106,16 +108,17 @@ void main() {
         packageConfigPath: packageConfig.path,
       ),
       project,
-      templateRenderer: const MustacheTemplateRenderer(),
-      toolContext: toolContext,
+      context: compilerContext,
     );
     final comparator = TestGoldenComparator(
       compilerFactory: () => compiler,
       flutterTesterBinPath: artifacts.getArtifactPath(.flutterTester),
-      toolContext: toolContext,
+      fs: fs,
+      logger: logger,
+      processManager: testProcessManager,
     );
     addTearDown(() async {
-      await toolContext.shutdownHooks.runShutdownHooks(logger);
+      await shutdownHooks.runShutdownHooks(logger);
       await compiler.dispose();
       for (final Process process in testProcessManager.startedProcesses) {
         process.kill();
